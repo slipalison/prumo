@@ -202,7 +202,7 @@ describe("Desempenho", () => {
     // A rentabilidade continua à vista.
     expect(within(await stat("Em 12 meses")).getByText("+1,23%")).toBeInTheDocument();
     // A resposta do topo é feita de percentuais: fica.
-    expect(screen.getByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/)).toBeInTheDocument();
+    expect(document.querySelector(".page-header__summary")).toHaveTextContent(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
   });
 
   it("rentabilidade: o título é a conclusão, a carteira é a linha da mensagem e cada linha tem o nome na ponta", async () => {

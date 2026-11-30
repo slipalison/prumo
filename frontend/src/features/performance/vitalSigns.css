@@ -1,0 +1,61 @@
+/*
+ * Sinais vitais: a faixa de seis números do topo do Desempenho. Cada número é
+ * um bloco com o traço, a comparação escrita, o que falta e o link para a
+ * visão que o detalha; os blocos têm a mesma altura e o link fica embaixo.
+ */
+
+.vital-signs .stat__detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.vital {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.vital .sparkline {
+  display: block;
+  max-width: 100%;
+  height: 28px;
+  margin-block: var(--space-1);
+}
+
+.vital .sparkline--empty {
+  height: 28px;
+}
+
+.vital__compare {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.vital__note {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* O link ocupa o pé do bloco e tem alvo de toque de 44 px; a seta segue o texto, mesmo quebrado em duas linhas. */
+.vital__link,
+.vital__retry {
+  align-self: flex-start;
+  margin-top: auto;
+  padding-block: calc((44px - 1.3em) / 2);
+  color: var(--gold-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.vital__retry {
+  padding-inline: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+}

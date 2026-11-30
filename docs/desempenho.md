@@ -631,6 +631,61 @@ composição é a rentabilidade da janela pelo método de cotas.
 - A diferença vai em %, não em p.p.: é a diferença composta, a mesma do
   "0,57% abaixo do CDI" da faixa do topo.
 
+## Sinais vitais
+
+No topo do Desempenho, uma faixa que responde "como a carteira está e para onde
+está indo?" em um olhar. É a visão 10 da proposta de visões de saúde, e junta
+as outras: não calcula nada novo, repete a conta de cada visão
+(`features/performance/vitalSignsStory.ts`, componente em `VitalSigns.tsx`,
+que recebe as consultas por props; `VitalSignsSection.tsx` as pede).
+
+**Janela fixa de 12 meses**, qualquer que seja o chip da tela: a faixa é um
+retrato do último ano, e as visões que ela resume (Risco, Carteira, Renda) têm
+a janela de 12 meses como padrão. O link da Rentabilidade põe o chip em "12
+meses" antes de rolar até o painel, para o gráfico mostrar o mesmo período do
+número.
+
+| Número | Conta (a mesma da visão) | Comparação escrita | Traço | Leva a |
+|---|---|---|---|---|
+| Rentabilidade | `/performance?period=12m`: `% do CDI` (`percentOf`); no negativo, o próprio retorno | diferença composta contra o CDI (`excessOver`), com seta e tom | curva da carteira | painel da rentabilidade (rola e põe o foco nele) |
+| Oscilação | `/risk?window=12m`: volatilidade da carteira | p.p. contra o Ibovespa (sem tom: o tamanho da oscilação não é bom nem ruim) | `rolling_volatility` | Risco |
+| Queda desde o pico | `drawdown_series` de `/risk`: último ponto da carteira (`drawdownNow`) | "abaixo do pico de dd/mm/aaaa" e a maior queda da janela | `drawdown_series`, com o zero na escala | Risco |
+| Distância da meta | `/history/allocation?period=12m`: Σ \|fatia − meta\| ÷ 2 no último mês com foto (`summedDistance`) | contra o primeiro mês, em palavras (sem seta em p.p.) | soma mês a mês | Carteira |
+| Concentração | `/history/allocation`: 1 ÷ Σ peso² (`concentrationOf`) | contra o primeiro mês, em palavras | número mês a mês | Carteira |
+| Renda de 12 meses | `/income/summary`: `total_12m` contra `total_prev_12m` | `Delta` em % (fica com o olho fechado, como na Renda) | `rollingTwelve` do `/income/history` mensal | Renda |
+
+Nenhuma rota nova: a faixa pede `/performance`, `/risk`, `/history/allocation`,
+`/income/summary` e `/income/history` com os mesmos parâmetros das telas de
+origem, então o cache do TanStack é o mesmo e o número da faixa é o da visão
+(os testes conferem cada um contra a tela dele).
+
+**A frase do título** é montada pelas mesmas regras, sem nota nem semáforo:
+"Em 12 meses, a carteira rendeu 96% do CDI, oscilou menos da metade do
+Ibovespa e está 2,10% abaixo do pico; a Renda Fixa está 34,8 p.p. acima da
+meta." A razão da oscilação usa as faixas do Risco (`volatilityRelation`); a
+classe é a mais longe da meta no último mês com foto (a de `gapPhrase`). Cada
+parte só entra se o dado existe. Série mais nova que um ano troca "Em 12
+meses" por "Desde dd/mm/aaaa" (`periodPhrase`).
+
+**Carteira nova** (dado faltando): o número que existe aparece e o que falta
+vem escrito no lugar do outro ("A oscilação precisa de 20 pregões de série (há
+12)", "O histórico aparece quando a carteira tiver fotos de dois meses
+diferentes", "Sem metas por classe"), sem traço e sem quebrar a faixa. Uma
+consulta que falha só afeta os números que dependem dela e oferece "Tentar de
+novo". Enquanto a consulta não chega, o número é um esqueleto.
+
+**Olho fechado:** o valor da renda sai pela máscara (`money.compact`), no texto
+e no que o leitor de tela lê; a frase e os outros cinco números são percentuais,
+p.p. e contagens, e ficam. Não há seta de R$ (a única seta em % é a da renda,
+como no número do topo da Renda); distância da meta e concentração dizem o
+sentido em palavras.
+
+**Limites:** o número de distância da meta e o de concentração são os do último
+mês com foto do `/history/allocation`, não os ao vivo da Carteira de hoje (a
+diferença é a de um dia sem foto, e a visão da Carteira que os detalha usa a
+mesma série). A meta é a de cada mês quando já está registrada, a de hoje
+antes disso (`targets_recorded_from`).
+
 ## Conferência passo a passo
 
 O caso fictício abaixo foi feito à mão e é conferido duas vezes: pela regra

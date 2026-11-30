@@ -31,6 +31,8 @@ import {
   returnSubtitle,
   returnTitle,
 } from "./performanceStory";
+import { VitalSignsSection } from "./VitalSignsSection";
+import { RETURN_PANEL } from "./vitalSignsStory";
 import { YearByYearPanel } from "./YearByYearPanel";
 
 const PERIODS: Array<{ id: PerformancePeriod; label: string }> = [
@@ -120,12 +122,31 @@ function PerformanceOverview() {
           </MagneticButton>
         </GlassCard>
       )}
-      {worth.data && perf.data && <Loaded worth={worth.data} perf={perf.data} period={period} />}
+      {worth.data && perf.data && (
+        <Loaded worth={worth.data} perf={perf.data} period={period} onShowReturn={() => setPeriod("12m")} />
+      )}
     </Page>
   );
 }
 
-function Loaded({ worth, perf, period }: Readonly<{ worth: NetWorth; perf: Performance; period: PerformancePeriod }>) {
+type LoadedProps = Readonly<{
+  worth: NetWorth;
+  perf: Performance;
+  period: PerformancePeriod;
+  /** Põe o chip nos 12 meses (a janela dos sinais vitais) antes de levar até a rentabilidade. */
+  onShowReturn: () => void;
+}>;
+
+/** Leva até um painel desta tela e põe o foco nele (o teclado continua de lá). */
+function jumpTo(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  target.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  target.focus({ preventScroll: true });
+}
+
+function Loaded({ worth, perf, period, onShowReturn }: LoadedProps) {
   const money = useMoney();
   if (!perf.starts_on) {
     return (
@@ -156,6 +177,13 @@ function Loaded({ worth, perf, period }: Readonly<{ worth: NetWorth; perf: Perfo
           todo dia, às 19h, a carteira ganha uma foto.
         </p>
       )}
+      <VitalSignsSection
+        onJump={(id) => {
+          // Os números são dos últimos 12 meses: o painel da rentabilidade mostra a mesma janela.
+          if (id === RETURN_PANEL) onShowReturn();
+          jumpTo(id);
+        }}
+      />
       <section aria-label="Resumo do desempenho">
         <StatStrip items={statsOf(perf, worth, period, money)} />
       </section>
@@ -331,6 +359,8 @@ function ReturnCard({ perf, period }: Readonly<{ perf: Performance; period: Perf
       info={notes ?? "Cada linha é a rentabilidade acumulada no período, a partir de zero no primeiro fechamento."}
       infoLabel="De quando é cada índice"
       className="return-card"
+      id={RETURN_PANEL}
+      tabIndex={-1}
     >
       {perf.points.length > 1 ? (
         <LineChart
