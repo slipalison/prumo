@@ -1,0 +1,1013 @@
+//! Mercado no Postgres (migração 0041): os pregões da COTAHIST, os emissores
+//! do universo na B3, a tabela pronta do rastreador, os seguidos e os filtros
+//! guardados. Regra pura em `domain::market`; tarefa em `crate::market`.
+//!
+//! Toda escrita da tarefa é uma transação curta com `pg_advisory_xact_lock`, e
+//! a vez de cada réplica é uma reserva (`claimed_until`), como nos fundamentos.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use rust_decimal::Decimal;
+use sqlx::{FromRow, Postgres, QueryBuilder};
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use super::{decode_error, Store, StoreError};
+use crate::domain::income_auto::CashAnnouncement;
+use crate::domain::market::{
+    Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
+};
+
+fn pg_interval(duration: time::Duration) -> String {
+    format!("{} seconds", duration.whole_seconds())
+}
+
+async fn lock(tx: &mut sqlx::Transaction<'_, Postgres>, key: &str) -> Result<(), StoreError> {
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(format!("market:{key}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// O que se sabe de um pregão.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionState {
+    pub status: String,
+    pub attempted_at: Option<OffsetDateTime>,
+}
+
+type IssuerStateRow = (
+    String,
+    Option<OffsetDateTime>,
+    Option<OffsetDateTime>,
+    Option<String>,
+);
+
+/// O que se sabe de um emissor do universo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuerState {
+    pub fetched_at: Option<OffsetDateTime>,
+    pub attempted_at: Option<OffsetDateTime>,
+    pub failed: bool,
+}
+
+/// O que a página do emissor na B3 diz, pronto para gravar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuerFacts {
+    pub venue: &'static str,
+    pub trading_name: Option<String>,
+    pub total_shares: Option<Decimal>,
+    /// Só companhia: o código CVM, que vai para `b3_issuer_cvm`.
+    pub cvm_code: Option<i32>,
+    pub cash: Vec<CashAnnouncement>,
+}
+
+/// Um papel nos últimos pregões: o último fechamento, o anterior e o volume.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct UniverseQuote {
+    pub symbol: String,
+    pub isin: String,
+    pub kind: String,
+    pub short_name: String,
+    pub traded: Decimal,
+    pub close: Option<Decimal>,
+    pub close_date: Option<Date>,
+    pub previous_close: Option<Decimal>,
+}
+
+/// O emissor lido na B3.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuerRecord {
+    pub trading_name: Option<String>,
+    pub total_shares: Option<Decimal>,
+}
+
+/// Quando a tabela do rastreador foi refeita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenRun {
+    pub computed_at: Option<OffsetDateTime>,
+    pub session: Option<Date>,
+}
+
+/// As opções de setor e segmento de uma tabela, com quantos papéis cada uma
+/// tem (para a pessoa escolher, nunca para ordenar por "melhor").
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Facets {
+    pub sectors: Vec<(String, i64)>,
+    pub segments: Vec<(String, i64)>,
+    pub total: i64,
+}
+
+/// Um filtro guardado.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedScreen {
+    pub id: Uuid,
+    pub name: String,
+    pub criteria: serde_json::Value,
+    pub created_at: OffsetDateTime,
+}
+
+/// As colunas de indicador de `market_screen`, na ordem de [`Indicator::ALL`].
+const SCREEN_COLUMNS: &str =
+    "symbol, kind, issuer, isin, name, price, price_date, previous_close, \
+     liquidity, sessions, sector, subsector, segment, price_to_earnings, price_to_book, \
+     dividend_yield, roe, net_margin, ebitda_margin, net_debt_to_ebitda, net_debt_to_equity, \
+     revenue_cagr, earnings_cagr, market_cap, vacancy, net_assets, earnings_per_share, \
+     book_value_per_share, dividends_12m, judicial_recovery, gaps";
+
+#[derive(FromRow)]
+struct ScreenDbRow {
+    symbol: String,
+    kind: String,
+    issuer: String,
+    isin: String,
+    name: String,
+    price: Decimal,
+    price_date: Date,
+    previous_close: Option<Decimal>,
+    liquidity: Option<Decimal>,
+    sessions: i32,
+    sector: Option<String>,
+    subsector: Option<String>,
+    segment: Option<String>,
+    price_to_earnings: Option<Decimal>,
+    price_to_book: Option<Decimal>,
+    dividend_yield: Option<Decimal>,
+    roe: Option<Decimal>,
+    net_margin: Option<Decimal>,
+    ebitda_margin: Option<Decimal>,
+    net_debt_to_ebitda: Option<Decimal>,
+    net_debt_to_equity: Option<Decimal>,
+    revenue_cagr: Option<Decimal>,
+    earnings_cagr: Option<Decimal>,
+    market_cap: Option<Decimal>,
+    vacancy: Option<Decimal>,
+    net_assets: Option<Decimal>,
+    earnings_per_share: Option<Decimal>,
+    book_value_per_share: Option<Decimal>,
+    dividends_12m: Option<Decimal>,
+    judicial_recovery: Option<bool>,
+    gaps: sqlx::types::Json<BTreeMap<String, String>>,
+}
+
+impl ScreenDbRow {
+    fn into_row(self) -> Result<ScreenRow, StoreError> {
+        let kind = Kind::parse(&self.kind).ok_or_else(|| decode_error(&self.kind))?;
+        let mut values = BTreeMap::new();
+        let columns = [
+            (Indicator::Price, Some(self.price)),
+            (Indicator::Liquidity, self.liquidity),
+            (Indicator::PriceToEarnings, self.price_to_earnings),
+            (Indicator::PriceToBook, self.price_to_book),
+            (Indicator::DividendYield, self.dividend_yield),
+            (Indicator::Roe, self.roe),
+            (Indicator::NetMargin, self.net_margin),
+            (Indicator::EbitdaMargin, self.ebitda_margin),
+            (Indicator::NetDebtToEbitda, self.net_debt_to_ebitda),
+            (Indicator::NetDebtToEquity, self.net_debt_to_equity),
+            (Indicator::RevenueCagr, self.revenue_cagr),
+            (Indicator::EarningsCagr, self.earnings_cagr),
+            (Indicator::MarketCap, self.market_cap),
+            (Indicator::Vacancy, self.vacancy),
+            (Indicator::NetAssets, self.net_assets),
+        ];
+        for (indicator, value) in columns {
+            if let Some(value) = value {
+                values.insert(indicator, value.normalize());
+            }
+        }
+        let gaps = self
+            .gaps
+            .0
+            .into_iter()
+            .filter_map(|(key, gap)| Indicator::parse(&key).map(|i| (i, gap)))
+            .collect();
+        Ok(ScreenRow {
+            symbol: self.symbol,
+            kind,
+            issuer: self.issuer,
+            isin: self.isin,
+            name: self.name,
+            price: self.price.normalize(),
+            price_date: self.price_date,
+            previous_close: self.previous_close.map(|d| d.normalize()),
+            liquidity: self.liquidity.map(|d| d.normalize()),
+            sessions: self.sessions,
+            sector: self.sector,
+            subsector: self.subsector,
+            segment: self.segment,
+            values,
+            gaps,
+            earnings_per_share: self.earnings_per_share.map(|d| d.normalize()),
+            book_value_per_share: self.book_value_per_share.map(|d| d.normalize()),
+            dividends_12m: self.dividends_12m.map(|d| d.normalize()),
+            total_shares: None,
+            judicial_recovery: self.judicial_recovery,
+        })
+    }
+}
+
+/// O `where` dos critérios, só com nomes de coluna da lista fixa
+/// ([`Indicator::column`]) e valores como parâmetro.
+fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria) {
+    builder.push(" where kind = any(");
+    builder.push_bind(
+        criteria
+            .universe
+            .kinds()
+            .iter()
+            .map(|k| (*k).to_owned())
+            .collect::<Vec<String>>(),
+    );
+    builder.push(")");
+    for (indicator, range) in &criteria.ranges {
+        if range.min.is_none() && range.max.is_none() {
+            continue;
+        }
+        let column = indicator.column();
+        builder.push(" and (");
+        if criteria.include_missing.contains(indicator) {
+            builder.push(column).push(" is null or (");
+        } else {
+            builder.push("(");
+        }
+        builder.push(column).push(" is not null");
+        if let Some(min) = range.min {
+            builder
+                .push(" and ")
+                .push(column)
+                .push(" >= ")
+                .push_bind(min);
+        }
+        if let Some(max) = range.max {
+            builder
+                .push(" and ")
+                .push(column)
+                .push(" <= ")
+                .push_bind(max);
+        }
+        builder.push("))");
+    }
+    if !criteria.sectors.is_empty() {
+        builder
+            .push(" and sector = any(")
+            .push_bind(&criteria.sectors)
+            .push(")");
+    }
+    if !criteria.segments.is_empty() {
+        builder
+            .push(" and segment = any(")
+            .push_bind(criteria.segments.clone())
+            .push(")");
+    }
+    if criteria.exclude_judicial_recovery {
+        builder.push(" and judicial_recovery is not true");
+    }
+}
+
+impl Store {
+    // ------------------------------------------------------------ pregões --
+
+    /// O estado dos pregões a partir de `from`.
+    pub async fn market_sessions(
+        &self,
+        from: Date,
+    ) -> Result<HashMap<Date, SessionState>, StoreError> {
+        let rows: Vec<(Date, String, Option<OffsetDateTime>)> = sqlx::query_as(
+            "select trade_date, status, attempted_at from market_sessions where trade_date >= $1",
+        )
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(date, status, attempted_at)| {
+                (
+                    date,
+                    SessionState {
+                        status,
+                        attempted_at,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// Reserva a leitura de um pregão. `false`: outra réplica está lendo, ou
+    /// o pregão já foi lido.
+    pub async fn claim_market_session(
+        &self,
+        date: Date,
+        now: OffsetDateTime,
+        lease: time::Duration,
+    ) -> Result<bool, StoreError> {
+        let claimed: Option<(Date,)> = sqlx::query_as(
+            "insert into market_sessions as s (trade_date, status, claimed_until)
+             values ($1, 'pending', $2::timestamptz + $3::interval)
+             on conflict (trade_date) do update set claimed_until = excluded.claimed_until
+              where s.status <> 'read'
+                and (s.claimed_until is null or s.claimed_until <= $2::timestamptz)
+             returning trade_date",
+        )
+        .bind(date)
+        .bind(now)
+        .bind(pg_interval(lease))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(claimed.is_some())
+    }
+
+    /// Grava os papéis de um pregão (troca o que havia dele) e o marca lido.
+    pub async fn save_market_session(
+        &self,
+        date: Date,
+        quotes: &[SessionQuote],
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        let symbols: Vec<&str> = quotes.iter().map(|q| q.symbol.as_str()).collect();
+        let isins: Vec<&str> = quotes.iter().map(|q| q.isin.as_str()).collect();
+        let kinds: Vec<&str> = quotes.iter().map(|q| q.kind.as_str()).collect();
+        let names: Vec<&str> = quotes.iter().map(|q| q.short_name.as_str()).collect();
+        let closes: Vec<Option<Decimal>> = quotes.iter().map(|q| q.close).collect();
+        let traded: Vec<Decimal> = quotes.iter().map(|q| q.traded_value).collect();
+        let trades: Vec<i32> = quotes.iter().map(|q| q.trades).collect();
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, "sessions").await?;
+        sqlx::query("delete from market_quotes where trade_date = $1")
+            .bind(date)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "insert into market_quotes
+                (symbol, trade_date, isin, kind, short_name, close, traded_value, trades)
+             select symbol, $1, isin, kind, short_name, close, traded_value, trades
+               from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::numeric[],
+                           $7::numeric[], $8::int[])
+                    as q (symbol, isin, kind, short_name, close, traded_value, trades)",
+        )
+        .bind(date)
+        .bind(&symbols)
+        .bind(&isins)
+        .bind(&kinds)
+        .bind(&names)
+        .bind(&closes)
+        .bind(&traded)
+        .bind(&trades)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "insert into market_sessions (trade_date, status, rows, attempted_at, claimed_until, last_error)
+             values ($1, 'read', $2, $3, null, null)
+             on conflict (trade_date) do update set
+                status = 'read', rows = excluded.rows, attempted_at = excluded.attempted_at,
+                claimed_until = null, last_error = null",
+        )
+        .bind(date)
+        .bind(i32::try_from(quotes.len()).unwrap_or(i32::MAX))
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// O pregão não veio: `absent` (404) ou `failed`, com o motivo.
+    pub async fn record_market_session(
+        &self,
+        date: Date,
+        status: &str,
+        error: Option<&str>,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "insert into market_sessions (trade_date, status, attempted_at, last_error)
+             values ($1, $2, $3, $4)
+             on conflict (trade_date) do update set
+                status = excluded.status, attempted_at = excluded.attempted_at,
+                last_error = excluded.last_error, claimed_until = null
+              where market_sessions.status <> 'read'",
+        )
+        .bind(date)
+        .bind(status)
+        .bind(now)
+        .bind(error)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Apaga o que ficou para trás da janela guardada.
+    pub async fn prune_market(&self, before: Date) -> Result<(), StoreError> {
+        sqlx::query("delete from market_quotes where trade_date < $1")
+            .bind(before)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("delete from market_sessions where trade_date < $1")
+            .bind(before)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Os últimos `count` pregões lidos, do mais novo para o mais velho.
+    pub async fn market_read_sessions(&self, count: i64) -> Result<Vec<Date>, StoreError> {
+        let rows: Vec<(Date,)> = sqlx::query_as(
+            "select trade_date from market_sessions where status = 'read'
+              order by trade_date desc limit $1",
+        )
+        .bind(count)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(d,)| d).collect())
+    }
+
+    /// Cada papel dos pregões dados: o último fechamento e a data, o anterior,
+    /// o volume somado e o ISIN, o tipo e o nome do pregão mais novo.
+    pub async fn market_universe_quotes(
+        &self,
+        sessions: &[Date],
+    ) -> Result<Vec<UniverseQuote>, StoreError> {
+        if sessions.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_as(
+            "select symbol,
+                    (array_agg(isin order by trade_date desc))[1] as isin,
+                    (array_agg(kind order by trade_date desc))[1] as kind,
+                    (array_agg(short_name order by trade_date desc))[1] as short_name,
+                    sum(traded_value) as traded,
+                    (array_agg(close order by trade_date desc) filter (where close is not null))[1] as close,
+                    (array_agg(trade_date order by trade_date desc) filter (where close is not null))[1] as close_date,
+                    (array_agg(close order by trade_date desc) filter (where close is not null))[2] as previous_close
+               from market_quotes
+              where trade_date = any($1)
+              group by symbol
+              order by symbol",
+        )
+        .bind(sessions)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// O último fechamento da COTAHIST antes de `date`, por símbolo (a base da
+    /// variação do dia com o preço ao vivo).
+    pub async fn market_close_before(
+        &self,
+        symbols: &[String],
+        date: Date,
+    ) -> Result<HashMap<String, (Date, Decimal)>, StoreError> {
+        let rows: Vec<(String, Date, Decimal)> = sqlx::query_as(
+            "select distinct on (symbol) symbol, trade_date, close
+               from market_quotes
+              where symbol = any($1) and trade_date < $2 and close is not null
+              order by symbol, trade_date desc",
+        )
+        .bind(symbols)
+        .bind(date)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(s, d, c)| (s, (d, c.normalize())))
+            .collect())
+    }
+
+    // ----------------------------------------------------------- emissores --
+
+    /// Os emissores dos papéis negociados desde `since`, com o tipo.
+    pub async fn market_universe_issuers(
+        &self,
+        since: Date,
+    ) -> Result<Vec<(String, &'static str)>, StoreError> {
+        let rows: Vec<(String, bool)> = sqlx::query_as(
+            "select substr(symbol, 1, 4) as issuer, bool_or(kind = 'fund') as fund
+               from market_quotes where trade_date >= $1
+              group by 1 order by 1",
+        )
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(issuer, fund)| (issuer, if fund { "fund" } else { "company" }))
+            .collect())
+    }
+
+    pub async fn market_issuer_states(&self) -> Result<HashMap<String, IssuerState>, StoreError> {
+        let rows: Vec<IssuerStateRow> = sqlx::query_as(
+            "select issuer, fetched_at, attempted_at, last_error from market_issuers",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(issuer, fetched_at, attempted_at, error)| {
+                (
+                    issuer,
+                    IssuerState {
+                        fetched_at,
+                        attempted_at,
+                        failed: error.is_some(),
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// Reserva a leitura de um emissor. `false`: outra réplica está lendo.
+    pub async fn claim_market_issuer(
+        &self,
+        issuer: &str,
+        venue: &str,
+        now: OffsetDateTime,
+        lease: time::Duration,
+    ) -> Result<bool, StoreError> {
+        let claimed: Option<(String,)> = sqlx::query_as(
+            "insert into market_issuers as i (issuer, venue, claimed_until)
+             values ($1, $2, $3::timestamptz + $4::interval)
+             on conflict (issuer) do update set claimed_until = excluded.claimed_until,
+                venue = excluded.venue
+              where i.claimed_until is null or i.claimed_until <= $3::timestamptz
+             returning issuer",
+        )
+        .bind(issuer)
+        .bind(venue)
+        .bind(now)
+        .bind(pg_interval(lease))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(claimed.is_some())
+    }
+
+    /// Grava o que a B3 disse do emissor: as ações (ou cotas), o nome de
+    /// pregão, os proventos (trocados inteiros) e, na companhia, o código CVM
+    /// e as ações no mesmo lugar dos fundamentos (`b3_issuer_cvm`).
+    pub async fn save_market_issuer(
+        &self,
+        issuer: &str,
+        facts: &IssuerFacts,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, issuer).await?;
+        sqlx::query(
+            "insert into market_issuers
+                (issuer, venue, trading_name, total_shares, fetched_at, attempted_at, claimed_until, last_error)
+             values ($1, $2, $3, $4, $5, $5, null, null)
+             on conflict (issuer) do update set
+                venue = excluded.venue, trading_name = excluded.trading_name,
+                total_shares = excluded.total_shares, fetched_at = excluded.fetched_at,
+                attempted_at = excluded.attempted_at, claimed_until = null, last_error = null",
+        )
+        .bind(issuer)
+        .bind(facts.venue)
+        .bind(facts.trading_name.as_deref())
+        .bind(facts.total_shares)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("delete from market_dividends where issuer = $1")
+            .bind(issuer)
+            .execute(&mut *tx)
+            .await?;
+        let isins: Vec<&str> = facts.cash.iter().map(|c| c.isin.as_str()).collect();
+        let records: Vec<Date> = facts.cash.iter().map(|c| c.record_date).collect();
+        let labels: Vec<&str> = facts.cash.iter().map(|c| c.label.as_str()).collect();
+        let rates: Vec<Decimal> = facts.cash.iter().map(|c| c.rate).collect();
+        let pays: Vec<Option<Date>> = facts.cash.iter().map(|c| c.pay_date).collect();
+        sqlx::query(
+            "insert into market_dividends (issuer, isin, record_date, label, rate, pay_date)
+             select $1, isin, record_date, label, rate, pay_date
+               from unnest($2::text[], $3::date[], $4::text[], $5::numeric[], $6::date[])
+                    as d (isin, record_date, label, rate, pay_date)",
+        )
+        .bind(issuer)
+        .bind(&isins)
+        .bind(&records)
+        .bind(&labels)
+        .bind(&rates)
+        .bind(&pays)
+        .execute(&mut *tx)
+        .await?;
+        if facts.venue == "company" {
+            sqlx::query(
+                "insert into b3_issuer_cvm (issuer, cvm_code, total_shares, fetched_at)
+                 values ($1, $2, $3, $4)
+                 on conflict (issuer) do update set
+                    cvm_code = excluded.cvm_code, total_shares = excluded.total_shares,
+                    fetched_at = excluded.fetched_at",
+            )
+            .bind(issuer)
+            .bind(facts.cvm_code)
+            .bind(facts.total_shares)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A leitura do emissor falhou: o gravado continua valendo.
+    pub async fn record_market_issuer_failure(
+        &self,
+        issuer: &str,
+        error: &str,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "update market_issuers set attempted_at = $2, last_error = $3, claimed_until = null
+              where issuer = $1",
+        )
+        .bind(issuer)
+        .bind(now)
+        .bind(error.chars().take(300).collect::<String>())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Os códigos CVM das companhias do universo (para os fundamentos lerem os
+    /// balanços delas também).
+    pub async fn market_company_codes(&self) -> Result<BTreeSet<i32>, StoreError> {
+        let rows: Vec<(i32,)> = sqlx::query_as(
+            "select distinct b.cvm_code from b3_issuer_cvm b
+               join market_issuers m on m.issuer = b.issuer
+              where m.venue = 'company' and b.cvm_code is not null",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(c,)| c).collect())
+    }
+
+    /// Os emissores já lidos na B3 (nome e ações).
+    pub async fn market_issuer_records(
+        &self,
+        issuers: &[String],
+    ) -> Result<HashMap<String, IssuerRecord>, StoreError> {
+        let rows: Vec<(String, Option<String>, Option<Decimal>)> = sqlx::query_as(
+            "select issuer, trading_name, total_shares from market_issuers
+              where issuer = any($1) and fetched_at is not null",
+        )
+        .bind(issuers)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(issuer, trading_name, total_shares)| {
+                (
+                    issuer,
+                    IssuerRecord {
+                        trading_name,
+                        total_shares: total_shares.map(|d| d.normalize()),
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// Os proventos de cada ISIN (data com, valor por cota).
+    pub async fn market_dividends(
+        &self,
+        isins: &[String],
+    ) -> Result<HashMap<String, Vec<(Date, Decimal)>>, StoreError> {
+        let rows: Vec<(String, Date, Decimal)> = sqlx::query_as(
+            "select isin, record_date, rate from market_dividends where isin = any($1)
+              order by isin, record_date",
+        )
+        .bind(isins)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out: HashMap<String, Vec<(Date, Decimal)>> = HashMap::new();
+        for (isin, date, rate) in rows {
+            out.entry(isin).or_default().push((date, rate.normalize()));
+        }
+        Ok(out)
+    }
+
+    // ----------------------------------------------------------- tabela --
+
+    pub async fn market_screen_run(&self) -> Result<ScreenRun, StoreError> {
+        let row: Option<(Option<OffsetDateTime>, Option<Date>)> =
+            sqlx::query_as("select computed_at, session from market_screen_runs")
+                .fetch_optional(&self.pool)
+                .await?;
+        let (computed_at, session) = row.unwrap_or((None, None));
+        Ok(ScreenRun {
+            computed_at,
+            session,
+        })
+    }
+
+    /// Reserva o refazer da tabela. `false`: outra réplica está refazendo.
+    pub async fn claim_market_screen(
+        &self,
+        now: OffsetDateTime,
+        lease: time::Duration,
+    ) -> Result<bool, StoreError> {
+        let claimed: Option<(bool,)> = sqlx::query_as(
+            "insert into market_screen_runs as r (id, claimed_until)
+             values (true, $1::timestamptz + $2::interval)
+             on conflict (id) do update set claimed_until = excluded.claimed_until
+              where r.claimed_until is null or r.claimed_until <= $1::timestamptz
+             returning id",
+        )
+        .bind(now)
+        .bind(pg_interval(lease))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(claimed.is_some())
+    }
+
+    pub async fn release_market_screen(&self) -> Result<(), StoreError> {
+        sqlx::query("update market_screen_runs set claimed_until = null")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Troca a tabela inteira, numa transação: quem lê no meio vê a velha.
+    pub async fn replace_market_screen(
+        &self,
+        rows: &[ScreenRow],
+        session: Option<Date>,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, "screen").await?;
+        sqlx::query("delete from market_screen")
+            .execute(&mut *tx)
+            .await?;
+        for chunk in rows.chunks(200) {
+            let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+                "insert into market_screen ({SCREEN_COLUMNS}, computed_at) "
+            ));
+            builder.push_values(chunk, |mut b, row| {
+                let value = |i: Indicator| row.value(i);
+                let gaps: BTreeMap<&str, &str> = row
+                    .gaps
+                    .iter()
+                    .map(|(i, g)| (i.column(), g.as_str()))
+                    .collect();
+                b.push_bind(row.symbol.clone())
+                    .push_bind(row.kind.as_str())
+                    .push_bind(row.issuer.clone())
+                    .push_bind(row.isin.clone())
+                    .push_bind(row.name.clone())
+                    .push_bind(row.price)
+                    .push_bind(row.price_date)
+                    .push_bind(row.previous_close)
+                    .push_bind(row.liquidity)
+                    .push_bind(row.sessions)
+                    .push_bind(row.sector.clone())
+                    .push_bind(row.subsector.clone())
+                    .push_bind(row.segment.clone())
+                    .push_bind(value(Indicator::PriceToEarnings))
+                    .push_bind(value(Indicator::PriceToBook))
+                    .push_bind(value(Indicator::DividendYield))
+                    .push_bind(value(Indicator::Roe))
+                    .push_bind(value(Indicator::NetMargin))
+                    .push_bind(value(Indicator::EbitdaMargin))
+                    .push_bind(value(Indicator::NetDebtToEbitda))
+                    .push_bind(value(Indicator::NetDebtToEquity))
+                    .push_bind(value(Indicator::RevenueCagr))
+                    .push_bind(value(Indicator::EarningsCagr))
+                    .push_bind(value(Indicator::MarketCap))
+                    .push_bind(value(Indicator::Vacancy))
+                    .push_bind(value(Indicator::NetAssets))
+                    .push_bind(row.earnings_per_share)
+                    .push_bind(row.book_value_per_share)
+                    .push_bind(row.dividends_12m)
+                    .push_bind(row.judicial_recovery)
+                    .push_bind(sqlx::types::Json(
+                        serde_json::to_value(&gaps).unwrap_or_default(),
+                    ))
+                    .push_bind(now);
+            });
+            builder.build().execute(&mut *tx).await?;
+        }
+        sqlx::query(
+            "insert into market_screen_runs (id, computed_at, session, claimed_until)
+             values (true, $1, $2, null)
+             on conflict (id) do update set computed_at = excluded.computed_at,
+                session = excluded.session, claimed_until = null",
+        )
+        .bind(now)
+        .bind(session)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Uma página do rastreador: as linhas que passam nos critérios, na ordem
+    /// pedida (sem número vai para o fim), e o total.
+    pub async fn market_screen_page(
+        &self,
+        criteria: &Criteria,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(i64, Vec<ScreenRow>), StoreError> {
+        let mut count: QueryBuilder<Postgres> =
+            QueryBuilder::new("select count(*) from market_screen");
+        push_criteria(&mut count, criteria);
+        let (total,): (i64,) = count.build_query_as().fetch_one(&self.pool).await?;
+
+        let mut select: QueryBuilder<Postgres> =
+            QueryBuilder::new(format!("select {SCREEN_COLUMNS} from market_screen"));
+        push_criteria(&mut select, criteria);
+        let sort = criteria.sort.unwrap_or(SortKey::Field(SortField::Symbol));
+        let direction = match criteria.direction {
+            Direction::Asc => " asc",
+            Direction::Desc => " desc",
+        };
+        select
+            .push(" order by ")
+            .push(sort.column())
+            .push(direction)
+            .push(" nulls last, symbol asc limit ")
+            .push_bind(limit)
+            .push(" offset ")
+            .push_bind(offset);
+        let rows: Vec<ScreenDbRow> = select.build_query_as().fetch_all(&self.pool).await?;
+        let rows = rows
+            .into_iter()
+            .map(ScreenDbRow::into_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((total, rows))
+    }
+
+    /// Os setores e segmentos de uma tabela, com a contagem.
+    pub async fn market_screen_facets(&self, universe: Universe) -> Result<Facets, StoreError> {
+        let kinds: Vec<String> = universe.kinds().iter().map(|k| (*k).to_owned()).collect();
+        let group = |column: &'static str| {
+            let kinds = kinds.clone();
+            async move {
+                // `column` é um de dois nomes fixos, nunca texto de fora.
+                let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                    "select {column}, count(*) from market_screen
+                      where kind = any($1) and {column} is not null
+                      group by {column} order by {column}"
+                )))
+                .bind(&kinds)
+                .fetch_all(&self.pool)
+                .await?;
+                Ok::<_, StoreError>(rows)
+            }
+        };
+        let sectors = group("sector").await?;
+        let segments = group("segment").await?;
+        let (total,): (i64,) =
+            sqlx::query_as("select count(*) from market_screen where kind = any($1)")
+                .bind(&kinds)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(Facets {
+            sectors,
+            segments,
+            total,
+        })
+    }
+
+    /// As linhas prontas dos símbolos dados.
+    pub async fn market_screen_rows(
+        &self,
+        symbols: &[String],
+    ) -> Result<HashMap<String, ScreenRow>, StoreError> {
+        let rows: Vec<ScreenDbRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select {SCREEN_COLUMNS} from market_screen where symbol = any($1)"
+        )))
+        .bind(symbols)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| r.into_row().map(|row| (row.symbol.clone(), row)))
+            .collect()
+    }
+
+    // ----------------------------------------------------------- seguidos --
+
+    pub async fn market_follows(
+        &self,
+        user: Uuid,
+    ) -> Result<Vec<(String, OffsetDateTime)>, StoreError> {
+        Ok(sqlx::query_as(
+            "select symbol, created_at from market_follows where user_id = $1
+              order by symbol",
+        )
+        .bind(user)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Segue um símbolo. `false`: já seguia.
+    pub async fn follow_symbol(
+        &self,
+        user: Uuid,
+        symbol: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, StoreError> {
+        let inserted = sqlx::query(
+            "insert into market_follows (user_id, symbol, created_at) values ($1, $2, $3)
+             on conflict do nothing",
+        )
+        .bind(user)
+        .bind(symbol)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(inserted.rows_affected() > 0)
+    }
+
+    pub async fn unfollow_symbol(&self, user: Uuid, symbol: &str) -> Result<(), StoreError> {
+        let deleted = sqlx::query("delete from market_follows where user_id = $1 and symbol = $2")
+            .bind(user)
+            .bind(symbol)
+            .execute(&self.pool)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Os símbolos que alguém segue (para a cotação e o preço ao vivo).
+    pub async fn followed_symbols(&self) -> Result<Vec<String>, StoreError> {
+        let rows: Vec<(String,)> =
+            sqlx::query_as("select distinct symbol from market_follows order by symbol")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().map(|(s,)| s).collect())
+    }
+
+    // ---------------------------------------------------- filtros guardados --
+
+    pub async fn saved_screens(&self, user: Uuid) -> Result<Vec<SavedScreen>, StoreError> {
+        let rows: Vec<(
+            Uuid,
+            String,
+            sqlx::types::Json<serde_json::Value>,
+            OffsetDateTime,
+        )> = sqlx::query_as(
+            "select id, name, criteria, created_at from market_saved_screens
+                  where user_id = $1 order by name",
+        )
+        .bind(user)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, criteria, created_at)| SavedScreen {
+                id,
+                name,
+                criteria: criteria.0,
+                created_at,
+            })
+            .collect())
+    }
+
+    pub async fn save_screen(
+        &self,
+        user: Uuid,
+        name: &str,
+        criteria: &serde_json::Value,
+        now: OffsetDateTime,
+    ) -> Result<SavedScreen, StoreError> {
+        let id = Uuid::new_v4();
+        let result = sqlx::query(
+            "insert into market_saved_screens (id, user_id, name, criteria, created_at)
+             values ($1, $2, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(name)
+        .bind(sqlx::types::Json(criteria))
+        .bind(now)
+        .execute(&self.pool)
+        .await;
+        match result {
+            Ok(_) => Ok(SavedScreen {
+                id,
+                name: name.to_owned(),
+                criteria: criteria.clone(),
+                created_at: now,
+            }),
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(StoreError::Duplicate),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub async fn delete_screen(&self, user: Uuid, id: Uuid) -> Result<(), StoreError> {
+        let deleted =
+            sqlx::query("delete from market_saved_screens where user_id = $1 and id = $2")
+                .bind(user)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
+    }
+}

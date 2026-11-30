@@ -18,6 +18,7 @@ mod income_auto;
 mod income_history;
 mod ledger;
 mod live;
+mod market;
 mod news;
 mod objectives;
 mod ops;
@@ -348,6 +349,26 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/results", get(results::list))
         .route("/news", get(news::list))
         .route("/fii/magic-number", get(news::magic_number))
+        // Mercado: rastreador, página de qualquer ativo, seguidos e filtros.
+        .route("/market/screen", post(market::screen))
+        .route("/market/assets/{symbol}", get(market::asset))
+        .route(
+            "/market/assets/{symbol}/fundamentals",
+            get(market::fundamentals),
+        )
+        .route("/market/follows", get(market::follows).post(market::follow))
+        .route(
+            "/market/follows/{symbol}",
+            axum::routing::delete(market::unfollow),
+        )
+        .route(
+            "/market/screens",
+            get(market::saved_screens).post(market::save_screen),
+        )
+        .route(
+            "/market/screens/{id}",
+            axum::routing::delete(market::delete_screen),
+        )
         .route(
             "/income/goal",
             get(income::get_goal)

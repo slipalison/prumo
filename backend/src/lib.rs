@@ -25,6 +25,7 @@ pub mod icons;
 pub mod income;
 pub mod income_auto;
 pub mod live;
+pub mod market;
 pub mod news;
 pub mod objectives;
 pub mod performance;
@@ -255,6 +256,20 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     });
     if fundamentals.enabled() {
         Arc::clone(&fundamentals).spawn(fundamentals::CHECK_EVERY);
+    }
+    // Mercado: o universo de ações e FIIs da B3 (COTAHIST e a página de cada
+    // emissor) e a tabela do rastreador. Na chave dos fundamentos, que lê os
+    // balanços das companhias do universo.
+    if config.fundamentals_enabled {
+        Arc::new(
+            market::MarketService::new(
+                store.clone(),
+                Arc::new(market::b3::B3Series::new(http.clone())),
+                Arc::new(market::b3::B3Supplements::new(http.clone())),
+            )
+            .with_fundamentals(Arc::clone(&fundamentals)),
+        )
+        .spawn(market::CHECK_EVERY);
     }
     // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
     // DFP) e dos FIIs (Fundos.NET), na mesma chave dos fundamentos.

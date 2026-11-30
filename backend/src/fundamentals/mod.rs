@@ -221,6 +221,28 @@ pub fn fund_due(known: Option<&B3Fund>, now: OffsetDateTime) -> bool {
     }
 }
 
+/// Companhias lidas por passada num arquivo de DFP ou ITR: medido no ITR de
+/// 2026 (651 companhias, 194 mil linhas guardáveis), 150 companhias deixam a
+/// passada abaixo de ~12 MB.
+pub const CODES_PER_PASS: usize = 150;
+
+/// As companhias de uma leitura, em passadas.
+pub fn passes(codes: &BTreeSet<i32>) -> Vec<HashSet<i32>> {
+    let list: Vec<i32> = codes.iter().copied().collect();
+    if list.is_empty() {
+        return vec![HashSet::new()];
+    }
+    list.chunks(CODES_PER_PASS)
+        .map(|chunk| chunk.iter().copied().collect())
+        .collect()
+}
+
+/// A mesma versão do arquivo entre duas passadas. Sem validador nenhum (o
+/// servidor não diz), não há como saber: vale como a mesma.
+fn same_file(a: &Validators, b: &Validators) -> bool {
+    (a.is_empty() && b.is_empty()) || a.same_version(b)
+}
+
 /// Os arquivos de uma rodada: os de companhia só com companhia na carteira,
 /// os de FII só com FII.
 pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
@@ -314,7 +336,15 @@ impl FundamentalsService {
     /// Um ativo da B3 entrou na carteira (ou mudou de símbolo): a próxima
     /// rodada vem já, sem esperar a hora.
     pub fn prefetch(&self, market: Market, symbol: Option<&str>) {
-        if self.enabled() && market == Market::B3 && symbol.is_some() {
+        if market == Market::B3 && symbol.is_some() {
+            self.wake();
+        }
+    }
+
+    /// Adianta a próxima rodada (o universo do mercado ganhou companhia com
+    /// código CVM, `crate::market`).
+    pub fn wake(&self) {
+        if self.enabled() {
             self.wake.notify_one();
         }
     }
@@ -456,13 +486,19 @@ impl FundamentalsService {
         self.resolve_codes(&issuers, now, &mut report).await;
         let funds: Vec<String> = wanted.funds.iter().cloned().collect();
         self.resolve_funds(&funds, now, &mut report).await;
-        let codes: BTreeSet<i32> = match self.store.issuer_codes(&issuers).await {
+        let mut codes: BTreeSet<i32> = match self.store.issuer_codes(&issuers).await {
             Ok(known) => known.values().filter_map(|c| c.cvm_code).collect(),
             Err(error) => {
                 tracing::error!(error = %error, "codigos CVM ilegiveis");
                 return report;
             }
         };
+        // As companhias do universo do mercado (o rastreador e a página de
+        // qualquer ativo, `crate::market`) também têm os balanços lidos.
+        match self.store.market_company_codes().await {
+            Ok(universe) => codes.extend(universe),
+            Err(error) => tracing::error!(error = %error, "companhias do mercado ilegiveis"),
+        }
         let states = match self.store.cvm_source_states().await {
             Ok(states) => states,
             Err(error) => {
@@ -598,15 +634,42 @@ impl FundamentalsService {
                     ),
                     _ => (wanted.clone(), wanted.clone()),
                 };
-                let codes: HashSet<i32> = read.into_iter().collect();
-                let filings = download
-                    .parse(move |reader| cvm::parse_company_archive(reader, kind, year, &codes))
-                    .await
-                    .map_err(|e| e.to_string())?;
-                store
-                    .save_company_filings(&key, &filings, &validators, &scanned, now)
-                    .await
-                    .map(|_| ())
+                // Em passadas de até [`CODES_PER_PASS`] companhias: o que fica
+                // em memória é o de uma passada (o universo do mercado tem
+                // ~400 companhias; o ITR aberto, 780 MB). Cada passada baixa o
+                // arquivo de novo e grava o que leu.
+                let base: BTreeSet<i32> = scanned.difference(&read).copied().collect();
+                let passes = passes(&read);
+                let mut done = base;
+                let mut body = Some(download);
+                for codes in passes {
+                    let download = match body.take() {
+                        Some(download) => download,
+                        None => match download::open(http, &url, None).await {
+                            Ok(Opened::Body(download)) => download,
+                            Ok(Opened::NotModified) => break,
+                            Err(error) => return Err(error.to_string()),
+                        },
+                    };
+                    // O arquivo mudou no meio: o que já foi gravado vale para a
+                    // versão anterior, e a próxima rodada lê de novo o resto.
+                    if !same_file(&download.validators, &validators) {
+                        break;
+                    }
+                    let filings = download
+                        .parse({
+                            let codes = codes.clone();
+                            move |reader| cvm::parse_company_archive(reader, kind, year, &codes)
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    done.extend(codes);
+                    store
+                        .save_company_filings(&key, &filings, &validators, &done, now)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(())
             }
             Source::Registry => {
                 let list = download
@@ -805,6 +868,23 @@ mod tests {
             fetched_at: None,
         };
         assert!(code_due(Some(&claimed_only), now));
+    }
+
+    #[test]
+    fn a_big_read_is_split_in_passes() {
+        assert_eq!(passes(&set(&[])), vec![HashSet::new()]);
+        let many: BTreeSet<i32> = (1..=320).collect();
+        let split = passes(&many);
+        assert_eq!(split.len(), 3);
+        assert_eq!(split.iter().map(HashSet::len).sum::<usize>(), 320);
+        assert!(split.iter().all(|p| p.len() <= CODES_PER_PASS));
+        let v = |etag: &str| Validators {
+            etag: Some(etag.to_owned()),
+            last_modified: None,
+        };
+        assert!(same_file(&v("a"), &v("a")));
+        assert!(!same_file(&v("a"), &v("b")));
+        assert!(same_file(&Validators::default(), &Validators::default()));
     }
 
     #[test]

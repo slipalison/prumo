@@ -1,0 +1,624 @@
+//! Mercado (docs/mercado.md, contrato em docs/api.md § Mercado): o rastreador,
+//! a página de qualquer ativo da B3, os ativos seguidos e os filtros guardados.
+//! Nada aqui é da carteira: não entra no aporte nem no patrimônio.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::Json;
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime, UtcOffset};
+use uuid::Uuid;
+
+use super::fundamentals::{AssetFundamentalsDto, FundMarketDto, RatesDto};
+use super::references::{CdiDto, RealRateDto};
+use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
+use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::fundamentals::AssetFundamentals;
+use crate::domain::income::today_in_brazil;
+use crate::domain::income_auto::parse_ticker;
+use crate::domain::market::{change, reprice, Criteria, Kind, ScreenRow};
+use crate::error::{ApiError, ApiResult};
+use crate::fund_indicators;
+use crate::market::probe_asset;
+use crate::store::market::{Facets, SavedScreen};
+use crate::store::StoreError;
+
+/// Linhas por página do rastreador: a tabela inteira de um tipo cabe em uma.
+pub const MAX_PAGE_SIZE: u32 = 500;
+const DEFAULT_PAGE_SIZE: u32 = 500;
+const MAX_FOLLOWS: usize = 200;
+
+fn number(value: Decimal) -> f64 {
+    value.to_f64().unwrap_or(0.0)
+}
+
+fn day(date: Date) -> String {
+    format!(
+        "{:04}-{:02}-{:02}",
+        date.year(),
+        u8::from(date.month()),
+        date.day()
+    )
+}
+
+/// Uma linha como a tela lê: os números em `values`, os motivos em `gaps`.
+#[derive(Debug, Serialize)]
+pub struct MarketRowDto {
+    pub symbol: String,
+    pub kind: Kind,
+    pub name: String,
+    pub issuer: String,
+    pub sector: Option<String>,
+    pub subsector: Option<String>,
+    pub segment: Option<String>,
+    pub price: f64,
+    pub price_date: String,
+    pub liquidity: Option<f64>,
+    pub sessions: i32,
+    pub values: BTreeMap<&'static str, f64>,
+    pub gaps: BTreeMap<&'static str, String>,
+    pub judicial_recovery: Option<bool>,
+    pub followed: bool,
+    pub in_portfolio: bool,
+}
+
+impl MarketRowDto {
+    fn new(row: &ScreenRow, followed: bool, in_portfolio: bool) -> Self {
+        Self {
+            symbol: row.symbol.clone(),
+            kind: row.kind,
+            name: row.name.clone(),
+            issuer: row.issuer.clone(),
+            sector: row.sector.clone(),
+            subsector: row.subsector.clone(),
+            segment: row.segment.clone(),
+            price: number(row.price),
+            price_date: day(row.price_date),
+            liquidity: row.liquidity.map(number),
+            sessions: row.sessions,
+            values: row
+                .values
+                .iter()
+                .map(|(i, v)| (i.column(), number(*v)))
+                .collect(),
+            gaps: row
+                .gaps
+                .iter()
+                .map(|(i, g)| (i.column(), g.clone()))
+                .collect(),
+            judicial_recovery: row.judicial_recovery,
+            followed,
+            in_portfolio,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct FacetDto {
+    pub name: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FacetsDto {
+    pub sectors: Vec<FacetDto>,
+    pub segments: Vec<FacetDto>,
+    /// Papéis na tabela do tipo, sem filtro.
+    pub universe: i64,
+}
+
+impl From<Facets> for FacetsDto {
+    fn from(facets: Facets) -> Self {
+        let list = |items: Vec<(String, i64)>| {
+            items
+                .into_iter()
+                .map(|(name, count)| FacetDto { name, count })
+                .collect()
+        };
+        Self {
+            sectors: list(facets.sectors),
+            segments: list(facets.segments),
+            universe: facets.total,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ScreenPageDto {
+    /// O pregão mais novo da tabela; `null` antes da primeira leitura.
+    pub as_of: Option<String>,
+    pub computed_at: Option<OffsetDateTime>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+    pub rows: Vec<MarketRowDto>,
+    pub facets: FacetsDto,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ScreenRequest {
+    pub criteria: Criteria,
+    #[serde(default)]
+    pub page: Option<u32>,
+    #[serde(default)]
+    pub page_size: Option<u32>,
+}
+
+/// O que a pessoa segue e o que tem na carteira, para marcar as linhas.
+async fn marks(
+    state: &AppState,
+    user: Uuid,
+) -> ApiResult<(HashSet<String>, HashMap<String, Uuid>)> {
+    let followed = state
+        .store
+        .market_follows(user)
+        .await?
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    let held = state
+        .store
+        .assets(user)
+        .await?
+        .into_iter()
+        .filter(|a| matches!(a.asset_class, AssetClass::BrStocks | AssetClass::BrReits))
+        .filter_map(|a| a.symbol.map(|s| (s.to_uppercase(), a.id)))
+        .collect();
+    Ok((followed, held))
+}
+
+/// `POST /market/screen`: as linhas que passam nos critérios da pessoa.
+pub async fn screen(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(request): ApiJson<ScreenRequest>,
+) -> ApiResult<Json<ScreenPageDto>> {
+    request
+        .criteria
+        .validate()
+        .map_err(|e| ApiError::validation(e.to_string()))?;
+    let page = request.page.unwrap_or(1).max(1);
+    let page_size = request
+        .page_size
+        .unwrap_or(DEFAULT_PAGE_SIZE)
+        .clamp(1, MAX_PAGE_SIZE);
+    let offset = i64::from(page - 1) * i64::from(page_size);
+    let (total, rows) = state
+        .store
+        .market_screen_page(&request.criteria, i64::from(page_size), offset)
+        .await?;
+    let facets = state
+        .store
+        .market_screen_facets(request.criteria.universe)
+        .await?;
+    let run = state.store.market_screen_run().await?;
+    let (followed, held) = marks(&state, user.id).await?;
+    Ok(Json(ScreenPageDto {
+        as_of: run.session.map(day),
+        computed_at: run.computed_at,
+        total,
+        page,
+        page_size,
+        rows: rows
+            .iter()
+            .map(|r| {
+                MarketRowDto::new(
+                    r,
+                    followed.contains(&r.symbol),
+                    held.contains_key(&r.symbol),
+                )
+            })
+            .collect(),
+        facets: facets.into(),
+    }))
+}
+
+/// O preço de agora de um papel: o ao vivo (o mesmo `quotes` da carteira),
+/// quando ele é mais novo que o fechamento da tabela; a variação do dia contra
+/// o fechamento do pregão anterior ao dele.
+#[derive(Debug, Serialize)]
+pub struct PriceNowDto {
+    pub price: f64,
+    /// `live`: cotação ao vivo (Yahoo, com o atraso do dado gratuito);
+    /// `close`: o fechamento da série diária da B3.
+    pub source: &'static str,
+    pub as_of: OffsetDateTime,
+    pub previous_close: Option<f64>,
+    pub previous_date: Option<String>,
+    /// Fração (0,012 = +1,2%).
+    pub day_change: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MarketAssetDto {
+    #[serde(flatten)]
+    pub row: MarketRowDto,
+    pub isin: String,
+    pub now: PriceNowDto,
+    /// O id do ativo na carteira, se a pessoa tem.
+    pub asset_id: Option<Uuid>,
+    pub computed_at: Option<OffsetDateTime>,
+}
+
+fn brazil_date(at: OffsetDateTime) -> Date {
+    UtcOffset::from_hms(-3, 0, 0).map_or(at.date(), |o| at.to_offset(o).date())
+}
+
+fn close_time(date: Date) -> OffsetDateTime {
+    // O fechamento da B3 é às 17h de Brasília (20h UTC); a hora é só a marca.
+    date.with_hms(20, 0, 0).map_or(
+        OffsetDateTime::UNIX_EPOCH,
+        time::PrimitiveDateTime::assume_utc,
+    )
+}
+
+/// Põe o preço de agora nas linhas (o ao vivo, quando mais novo).
+async fn priced(
+    state: &AppState,
+    rows: Vec<ScreenRow>,
+) -> ApiResult<Vec<(ScreenRow, PriceNowDto)>> {
+    let symbols: Vec<String> = rows
+        .iter()
+        .filter_map(|r| Market::B3.quote_symbol(&r.symbol))
+        .collect();
+    let live = state.store.quotes(&symbols).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    let mut wanted_before: Vec<(usize, Date)> = Vec::new();
+    for mut row in rows {
+        let quote = Market::B3
+            .quote_symbol(&row.symbol)
+            .and_then(|s| live.get(&s))
+            .filter(|q| q.currency == "BRL" && q.price > Decimal::ZERO)
+            .filter(|q| brazil_date(q.as_of()) >= row.price_date);
+        let now = match quote {
+            Some(q) => {
+                let at = q.as_of();
+                reprice(&mut row, q.price);
+                wanted_before.push((out.len(), brazil_date(at)));
+                PriceNowDto {
+                    price: number(q.price),
+                    source: "live",
+                    as_of: at,
+                    previous_close: None,
+                    previous_date: None,
+                    day_change: None,
+                }
+            }
+            None => PriceNowDto {
+                price: number(row.price),
+                source: "close",
+                as_of: close_time(row.price_date),
+                previous_close: row.previous_close.map(number),
+                previous_date: None,
+                day_change: change(row.price, row.previous_close).map(number),
+            },
+        };
+        out.push((row, now));
+    }
+    // A base do ao vivo: o último fechamento da série antes do dia da cotação.
+    for (index, date) in wanted_before {
+        let symbol = out[index].0.symbol.clone();
+        let before = state
+            .store
+            .market_close_before(std::slice::from_ref(&symbol), date)
+            .await?;
+        if let Some((previous_date, previous)) = before.get(&symbol) {
+            let (row, now) = &mut out[index];
+            now.previous_close = Some(number(*previous));
+            now.previous_date = Some(day(*previous_date));
+            now.day_change = change(row.price, Some(*previous)).map(number);
+        }
+    }
+    Ok(out)
+}
+
+fn valid_symbol(raw: &str) -> ApiResult<String> {
+    let upper = raw.trim().to_ascii_uppercase();
+    match parse_ticker(&upper) {
+        Some(ticker) if ticker.code == upper => Ok(upper),
+        _ => Err(ApiError::not_found()),
+    }
+}
+
+/// `GET /market/assets/{symbol}`: a página de qualquer ação ou FII da B3.
+pub async fn asset(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(symbol): ApiPath<String>,
+) -> ApiResult<Json<MarketAssetDto>> {
+    let symbol = valid_symbol(&symbol)?;
+    let mut found = state
+        .store
+        .market_screen_rows(std::slice::from_ref(&symbol))
+        .await?;
+    let row = found.remove(&symbol).ok_or_else(ApiError::not_found)?;
+    let run = state.store.market_screen_run().await?;
+    let (followed, held) = marks(&state, user.id).await?;
+    let (row, now) = priced(&state, vec![row])
+        .await?
+        .pop()
+        .ok_or_else(ApiError::internal)?;
+    Ok(Json(MarketAssetDto {
+        isin: row.isin.clone(),
+        asset_id: held.get(&row.symbol).copied(),
+        row: MarketRowDto::new(
+            &row,
+            followed.contains(&row.symbol),
+            held.contains_key(&row.symbol),
+        ),
+        now,
+        computed_at: run.computed_at,
+    }))
+}
+
+#[derive(Debug, Serialize)]
+pub struct FollowDto {
+    pub symbol: String,
+    pub followed_at: OffsetDateTime,
+    /// `null` quando o papel não está na tabela (deixou de negociar, ou a
+    /// tabela ainda não foi montada).
+    pub asset: Option<MarketAssetDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FollowsDto {
+    pub follows: Vec<FollowDto>,
+    pub computed_at: Option<OffsetDateTime>,
+}
+
+/// `GET /market/follows`: os ativos que a pessoa segue, com o preço de agora.
+pub async fn follows(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<FollowsDto>> {
+    let list = state.store.market_follows(user.id).await?;
+    let symbols: Vec<String> = list.iter().map(|(s, _)| s.clone()).collect();
+    let rows = state.store.market_screen_rows(&symbols).await?;
+    let run = state.store.market_screen_run().await?;
+    let (_, held) = marks(&state, user.id).await?;
+    let mut priced_rows: HashMap<String, (ScreenRow, PriceNowDto)> =
+        priced(&state, rows.into_values().collect())
+            .await?
+            .into_iter()
+            .map(|(row, now)| (row.symbol.clone(), (row, now)))
+            .collect();
+    Ok(Json(FollowsDto {
+        follows: list
+            .into_iter()
+            .map(|(symbol, followed_at)| {
+                let asset = priced_rows
+                    .remove(&symbol)
+                    .map(|(row, now)| MarketAssetDto {
+                        isin: row.isin.clone(),
+                        asset_id: held.get(&row.symbol).copied(),
+                        row: MarketRowDto::new(&row, true, held.contains_key(&row.symbol)),
+                        now,
+                        computed_at: run.computed_at,
+                    });
+                FollowDto {
+                    symbol,
+                    followed_at,
+                    asset,
+                }
+            })
+            .collect(),
+        computed_at: run.computed_at,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FollowRequest {
+    pub symbol: String,
+}
+
+/// `POST /market/follows`: segue um papel do universo. O preço ao vivo passa
+/// a acompanhá-lo (a cotação e a assinatura do streamer).
+pub async fn follow(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(request): ApiJson<FollowRequest>,
+) -> ApiResult<StatusCode> {
+    let symbol =
+        valid_symbol(&request.symbol).map_err(|_| ApiError::validation("Simbolo invalido."))?;
+    let known = state
+        .store
+        .market_screen_rows(std::slice::from_ref(&symbol))
+        .await?;
+    if !known.contains_key(&symbol) {
+        return Err(ApiError::validation(
+            "Simbolo fora do universo de acoes e FIIs da B3.",
+        ));
+    }
+    if state.store.market_follows(user.id).await?.len() >= MAX_FOLLOWS {
+        return Err(ApiError::validation("Limite de 200 ativos seguidos."));
+    }
+    let created = state
+        .store
+        .follow_symbol(user.id, &symbol, OffsetDateTime::now_utc())
+        .await?;
+    if created {
+        // Cotação agora e o streamer refaz a assinatura; falha não é erro.
+        let _ = state.quotes.quote_now(Market::B3, &symbol).await;
+    }
+    Ok(if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::NO_CONTENT
+    })
+}
+
+/// `DELETE /market/follows/{symbol}`.
+pub async fn unfollow(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(symbol): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    let symbol = valid_symbol(&symbol)?;
+    state.store.unfollow_symbol(user.id, &symbol).await?;
+    state.quotes.live().resync();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize)]
+pub struct SavedScreenDto {
+    pub id: Uuid,
+    pub name: String,
+    pub criteria: serde_json::Value,
+    pub created_at: OffsetDateTime,
+}
+
+impl From<SavedScreen> for SavedScreenDto {
+    fn from(s: SavedScreen) -> Self {
+        Self {
+            id: s.id,
+            name: s.name,
+            criteria: s.criteria,
+            created_at: s.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SavedScreensDto {
+    pub screens: Vec<SavedScreenDto>,
+}
+
+pub async fn saved_screens(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<SavedScreensDto>> {
+    let screens = state.store.saved_screens(user.id).await?;
+    Ok(Json(SavedScreensDto {
+        screens: screens.into_iter().map(SavedScreenDto::from).collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveScreenRequest {
+    pub name: String,
+    pub criteria: serde_json::Value,
+}
+
+const MAX_SAVED: usize = 50;
+
+/// `POST /market/screens`: guarda os critérios com um nome.
+pub async fn save_screen(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(request): ApiJson<SaveScreenRequest>,
+) -> ApiResult<(StatusCode, Json<SavedScreenDto>)> {
+    let name = request.name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(ApiError::validation(
+            "O nome precisa ter de 1 a 60 caracteres.",
+        ));
+    }
+    let criteria: Criteria = serde_json::from_value(request.criteria.clone())
+        .map_err(|e| ApiError::validation(e.to_string()))?;
+    criteria
+        .validate()
+        .map_err(|e| ApiError::validation(e.to_string()))?;
+    if state.store.saved_screens(user.id).await?.len() >= MAX_SAVED {
+        return Err(ApiError::validation("Limite de 50 filtros guardados."));
+    }
+    let saved = state
+        .store
+        .save_screen(user.id, name, &request.criteria, OffsetDateTime::now_utc())
+        .await
+        .map_err(|e| match e {
+            StoreError::Duplicate => ApiError {
+                status: StatusCode::CONFLICT,
+                code: "screen_name_taken",
+                title: "Ja existe um filtro com esse nome",
+                detail: "Escolha outro nome para o filtro.".to_owned(),
+            },
+            other => other.into(),
+        })?;
+    Ok((StatusCode::CREATED, Json(saved.into())))
+}
+
+pub async fn delete_screen(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    state.store.delete_screen(user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FundamentalsQuery {
+    /// `br_stocks` ou `br_reits`; sem ela, o tipo da tabela do mercado.
+    #[serde(default)]
+    pub class: Option<AssetClass>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SymbolFundamentalsDto {
+    pub asset: AssetFundamentalsDto,
+    pub rates: RatesDto,
+}
+
+/// `GET /market/assets/{symbol}/fundamentals`: os fundamentos de um papel
+/// pelo símbolo, da carteira ou não (as seções da folha do ativo e da página
+/// de qualquer ativo).
+pub async fn fundamentals(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(symbol): ApiPath<String>,
+    ApiQuery(query): ApiQuery<FundamentalsQuery>,
+) -> ApiResult<Json<SymbolFundamentalsDto>> {
+    let symbol = valid_symbol(&symbol)?;
+    let kind = match query.class {
+        Some(AssetClass::BrReits) => Kind::Fund,
+        Some(AssetClass::BrStocks) => Kind::Stock,
+        Some(_) => return Err(ApiError::validation("Classe sem fundamentos.")),
+        None => state
+            .store
+            .market_screen_rows(std::slice::from_ref(&symbol))
+            .await?
+            .remove(&symbol)
+            .map(|r| r.kind)
+            .ok_or_else(ApiError::not_found)?,
+    };
+    let probe = probe_asset(&symbol, kind);
+    let by_symbol = state.store.fundamentals_for_assets(&[&probe]).await?;
+    let fundamentals = by_symbol
+        .get(&symbol)
+        .cloned()
+        .unwrap_or(AssetFundamentals::Unsupported(
+            crate::domain::fundamentals::Unsupported::Pending,
+        ));
+    let (_, held) = marks(&state, user.id).await?;
+    let today = today_in_brazil(OffsetDateTime::now_utc());
+    let mut dto = AssetFundamentalsDto::new(
+        held.get(&symbol).copied().unwrap_or(Uuid::nil()),
+        &symbol,
+        &fundamentals,
+    );
+    if let (Some(fund), AssetFundamentals::Fund(_)) = (dto.fund.as_mut(), &fundamentals) {
+        let price = match Market::B3.quote_symbol(&symbol) {
+            Some(quote) => state
+                .store
+                .quotes(std::slice::from_ref(&quote))
+                .await?
+                .remove(&quote)
+                .map(|q| q.price),
+            None => None,
+        };
+        let market =
+            fund_indicators::market_of(&state.store, &[(symbol.clone(), price)], today).await?;
+        fund.market = market.get(&symbol).map(FundMarketDto::from);
+    }
+    Ok(Json(SymbolFundamentalsDto {
+        asset: dto,
+        rates: RatesDto {
+            cdi_12m: state.store.cdi_12m(today).await?.map(CdiDto::from),
+            real_rate: state.store.real_rate().await?.map(RealRateDto::from),
+        },
+    }))
+}

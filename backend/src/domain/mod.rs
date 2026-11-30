@@ -24,6 +24,7 @@ pub mod income;
 pub mod income_auto;
 pub mod income_history;
 pub mod ledger;
+pub mod market;
 pub mod market_rates;
 pub mod monthly_stats;
 pub mod net_worth;

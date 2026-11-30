@@ -478,10 +478,25 @@ impl QuoteService {
         Ok(quote)
     }
 
-    /// Todas as carteiras.
+    /// Todas as carteiras e os ativos seguidos (docs/mercado.md).
     pub async fn refresh_all(&self) -> RefreshReport {
+        let followed = match self.store.followed_symbols().await {
+            Ok(followed) => followed,
+            Err(error) => {
+                tracing::error!(error = %error, "seguidos ilegiveis");
+                Vec::new()
+            }
+        };
         match self.store.tracked_symbols().await {
-            Ok(symbols) => self.refresh(&symbols).await,
+            Ok(mut symbols) => {
+                for symbol in followed {
+                    let target = (Market::B3, symbol);
+                    if !symbols.contains(&target) {
+                        symbols.push(target);
+                    }
+                }
+                self.refresh(&symbols).await
+            }
             Err(error) => {
                 tracing::error!(error = %error, "nao foi possivel listar os simbolos");
                 RefreshReport::default()

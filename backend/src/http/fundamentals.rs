@@ -349,7 +349,7 @@ pub struct AssetFundamentalsDto {
 }
 
 impl AssetFundamentalsDto {
-    fn new(asset_id: Uuid, symbol: &str, fundamentals: &AssetFundamentals) -> Self {
+    pub(crate) fn new(asset_id: Uuid, symbol: &str, fundamentals: &AssetFundamentals) -> Self {
         let (kind, company, fund, reason) = match fundamentals {
             AssetFundamentals::Company(m) => (
                 FundamentalsKind::Company,

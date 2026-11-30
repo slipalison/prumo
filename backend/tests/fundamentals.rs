@@ -1365,3 +1365,61 @@ async fn a_fund_report_without_the_balance_is_read_again_in_full() {
         .await;
     assert_eq!(cvm.hits(route).await, (2, 0));
 }
+
+/// O universo do mercado (docs/mercado.md): as companhias com código CVM em
+/// `market_issuers` também têm os balanços lidos, em passadas de até 150
+/// companhias (cada passada baixa o arquivo de novo e grava o que leu).
+#[tokio::test]
+async fn the_market_universe_is_read_in_passes() {
+    let db = database().await;
+    let cvm = FakeCvm::start().await;
+    let companies: Vec<(i32, u32, Numbers, Numbers)> = (0..160)
+        .map(|i| (90_000 + i, 1, numbers(1000, 100), numbers(900, 90)))
+        .collect();
+    cvm.serve(
+        "/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv",
+        latin1(&registry()),
+        "\"cad-1\"",
+    )
+    .await;
+    cvm.serve(DFP_2025, dfp(2025, &companies), "\"dfp-2025\"")
+        .await;
+    for i in 0..160 {
+        db.store
+            .save_market_issuer(
+                &format!("U{i:03}"),
+                &prumo::store::market::IssuerFacts {
+                    venue: "company",
+                    trading_name: None,
+                    total_shares: Some(dec!(1000)),
+                    cvm_code: Some(90_000 + i),
+                    cash: Vec::new(),
+                },
+                NOW,
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(db.store.market_company_codes().await.unwrap().len(), 160);
+    let codes = FakeCodes::with(&[]);
+    let report = service(&db.store, &cvm, Arc::clone(&codes))
+        .round(NOW)
+        .await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    assert_eq!(cvm.hits(DFP_2025).await, (2, 0), "duas passadas");
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect(&db.url)
+        .await
+        .unwrap();
+    let (filings,): (i64,) =
+        sqlx::query_as("select count(distinct cvm_code) from cvm_filings where kind = 'annual'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(filings, 160);
+    // Todas lidas nesta versão: a rodada seguinte, no mesmo dia, não baixa.
+    service(&db.store, &cvm, Arc::clone(&codes))
+        .round(NOW + time::Duration::minutes(5))
+        .await;
+    assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
+}

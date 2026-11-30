@@ -158,15 +158,22 @@ impl LiveQuotes {
         }
     }
 
-    /// O que assinar: todo símbolo de ativo que já tem cotação no banco, mais o
-    /// câmbio das moedas que aparecem. Sem cotação o streamer não teria moeda
+    /// O que assinar: todo símbolo de ativo (e de ativo seguido) que já tem
+    /// cotação no banco, mais o câmbio das moedas que aparecem. Sem cotação o streamer não teria moeda
     /// para o preço — esse símbolo espera o `chart`. O título do Tesouro fica
     /// de fora: o preço dele vem da tabela diária, não de bolsa.
     async fn wanted(&self) -> Result<BTreeSet<String>, StoreError> {
-        let symbols: Vec<String> = self
-            .store
-            .tracked_symbols()
-            .await?
+        let mut tracked = self.store.tracked_symbols().await?;
+        // Os ativos que alguém segue fora da carteira (docs/mercado.md): só
+        // somam símbolos à assinatura, nunca tiram um da carteira.
+        tracked.extend(
+            self.store
+                .followed_symbols()
+                .await?
+                .into_iter()
+                .map(|symbol| (crate::domain::asset_class::Market::B3, symbol)),
+        );
+        let symbols: Vec<String> = tracked
             .into_iter()
             .filter(|(market, _)| market.from_provider())
             .filter_map(|(market, symbol)| market.quote_symbol(&symbol))

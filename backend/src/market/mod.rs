@@ -1,0 +1,629 @@
+//! Mercado: a tarefa que mantém o universo de ações e FIIs da B3 e a tabela
+//! pronta do rastreador (docs/mercado.md).
+//!
+//! Uma rodada por hora, três passos, cada um falhando sozinho (o gravado
+//! continua valendo):
+//!
+//! 1. **Pregões.** Os arquivos diários da COTAHIST que faltam nos últimos 45
+//!    dias de pregão (o primeiro preenchimento lê ~30 arquivos de ~600 KB;
+//!    depois, um por dia). Lido em memória e descartado: só ficam os papéis do
+//!    universo, ~800 linhas por pregão.
+//! 2. **Emissores.** A página pública de cada emissor do universo na B3, a cada
+//!    3 dias: número de ações, código CVM (os fundamentos passam a ler os
+//!    balanços dessa companhia) e os proventos de ~12 meses. Uma pausa entre
+//!    pedidos, como nas outras buscas na B3.
+//! 3. **A tabela.** Refeita quando chega pregão novo, quando um emissor foi
+//!    lido, ou a cada 6 horas (os balanços da CVM mudam sem aviso), em lotes de
+//!    50 papéis (os fundamentos de cada lote são lidos do banco e soltos).
+//!
+//! Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco.
+
+pub mod b3;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rust_decimal::Decimal;
+use time::{Date, OffsetDateTime, UtcOffset};
+
+use self::b3::{IssuerSource, SessionSource};
+use crate::domain::asset_class::AssetClass;
+use crate::domain::ceiling::CeilingChoice;
+use crate::domain::income::today_in_brazil;
+use crate::domain::market::{
+    average_liquidity, parse_cotahist, screen_row, Classification, Kind, ScreenInput, ScreenRow,
+    LIQUIDITY_SESSIONS,
+};
+use crate::domain::sector::SectorSource;
+use crate::domain::tax::calendar::is_trading_day;
+use crate::domain::tax_book::TaxInstrument;
+use crate::fundamentals::FundamentalsService;
+use crate::store::market::{IssuerState, SessionState, UniverseQuote};
+use crate::store::{Asset, Store, StoreError};
+
+pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Quantos dias de calendário para trás a tarefa procura pregão faltando.
+pub const SESSION_WINDOW_DAYS: i64 = 45;
+/// O que fica guardado da série (o resto é apagado).
+pub const KEEP_DAYS: i64 = 120;
+/// Pregão que não veio (feriado fora do calendário, arquivo atrasado): tenta de
+/// novo depois disto, só nos últimos dias.
+pub const ABSENT_RETRY: time::Duration = time::Duration::hours(3);
+pub const ABSENT_RETRY_DAYS: i64 = 5;
+pub const FAILED_RETRY: time::Duration = time::Duration::hours(1);
+/// A B3 publica o arquivo do dia no começo da noite.
+pub const PUBLISHED_AT_HOUR: u8 = 20;
+/// O emissor é lido de novo depois disto (proventos novos, ações novas).
+pub const ISSUER_TTL: time::Duration = time::Duration::days(3);
+pub const ISSUER_RETRY: time::Duration = time::Duration::hours(6);
+/// Teto de emissores lidos por rodada (o universo tem ~800).
+pub const MAX_ISSUERS_PER_ROUND: usize = 400;
+/// A tabela é refeita no máximo a cada... e no mínimo a cada...
+pub const SCREEN_MAX_AGE: time::Duration = time::Duration::hours(6);
+pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
+/// Pausa entre dois pedidos à B3.
+pub const PAUSE: Duration = Duration::from_millis(800);
+/// Papéis por lote no refazer da tabela.
+const BATCH: usize = 50;
+
+fn brazil(now: OffsetDateTime) -> OffsetDateTime {
+    UtcOffset::from_hms(-3, 0, 0).map_or(now, |offset| now.to_offset(offset))
+}
+
+/// Dia de pregão pelo calendário do Prumo; ano fora da tabela, dia útil.
+fn trading_day(date: Date) -> bool {
+    is_trading_day(date).unwrap_or_else(|_| {
+        !matches!(
+            date.weekday(),
+            time::Weekday::Saturday | time::Weekday::Sunday
+        )
+    })
+}
+
+/// Se o pregão `date` precisa ser lido agora.
+pub fn session_due(date: Date, state: Option<&SessionState>, now: OffsetDateTime) -> bool {
+    let local = brazil(now);
+    let today = local.date();
+    if date > today || !trading_day(date) {
+        return false;
+    }
+    if date == today && local.hour() < PUBLISHED_AT_HOUR {
+        return false;
+    }
+    let Some(state) = state else {
+        return true;
+    };
+    let since =
+        |at: Option<OffsetDateTime>, wait: time::Duration| at.is_none_or(|at| now - at >= wait);
+    match state.status.as_str() {
+        "read" => false,
+        "absent" => {
+            (today - date).whole_days() <= ABSENT_RETRY_DAYS
+                && since(state.attempted_at, ABSENT_RETRY)
+        }
+        "failed" => since(state.attempted_at, FAILED_RETRY),
+        _ => true,
+    }
+}
+
+/// Os pregões a ler agora, do mais novo para o mais velho.
+pub fn sessions_due(states: &HashMap<Date, SessionState>, now: OffsetDateTime) -> Vec<Date> {
+    let today = brazil(now).date();
+    (0..=SESSION_WINDOW_DAYS)
+        .map(|back| today - time::Duration::days(back))
+        .filter(|date| session_due(*date, states.get(date), now))
+        .collect()
+}
+
+/// Os emissores a ler agora: nunca lidos primeiro, depois os mais velhos; o
+/// que falhou há pouco espera.
+pub fn issuers_due(
+    universe: &[(String, &'static str)],
+    states: &HashMap<String, IssuerState>,
+    now: OffsetDateTime,
+    limit: usize,
+) -> Vec<(String, &'static str)> {
+    let mut due: Vec<(Option<OffsetDateTime>, String, &'static str)> = universe
+        .iter()
+        .filter_map(|(issuer, venue)| {
+            let state = states.get(issuer);
+            let failed_recently = state.is_some_and(|s| {
+                s.failed && s.attempted_at.is_some_and(|at| now - at < ISSUER_RETRY)
+            });
+            let fetched = state.and_then(|s| s.fetched_at);
+            let stale = fetched.is_none_or(|at| now - at >= ISSUER_TTL);
+            (stale && !failed_recently).then(|| (fetched, issuer.clone(), *venue))
+        })
+        .collect();
+    due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    due.into_iter()
+        .take(limit)
+        .map(|(_, issuer, venue)| (issuer, venue))
+        .collect()
+}
+
+/// O ativo "de mentira" (sem id, sem quantidade) para ler os fundamentos de um
+/// papel fora da carteira pelo mesmo caminho da carteira.
+pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
+    let class = if kind == Kind::Fund {
+        AssetClass::BrReits
+    } else {
+        AssetClass::BrStocks
+    };
+    Asset {
+        id: uuid::Uuid::nil(),
+        asset_class: class,
+        symbol: Some(symbol.to_owned()),
+        display_name: symbol.to_owned(),
+        quantity: Decimal::ZERO,
+        manual_price: None,
+        score_override: None,
+        listed_on_b3: true,
+        treasury: false,
+        ceiling: CeilingChoice::None,
+        tax_instrument: TaxInstrument::default_for(class, true, Some(symbol), symbol),
+        tax_instrument_custom: false,
+    }
+}
+
+/// O que uma rodada fez.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RoundReport {
+    pub sessions_read: usize,
+    pub sessions_absent: usize,
+    pub sessions_failed: usize,
+    pub issuers_fetched: usize,
+    pub issuers_failed: usize,
+    /// Linhas da tabela refeita; `None` se não foi refeita.
+    pub screen_rows: Option<usize>,
+}
+
+pub struct MarketService {
+    store: Store,
+    sessions: Option<Arc<dyn SessionSource>>,
+    issuers: Option<Arc<dyn IssuerSource>>,
+    fundamentals: Option<Arc<FundamentalsService>>,
+    pause: Duration,
+}
+
+impl MarketService {
+    pub fn new(
+        store: Store,
+        sessions: Arc<dyn SessionSource>,
+        issuers: Arc<dyn IssuerSource>,
+    ) -> Self {
+        Self {
+            store,
+            sessions: Some(sessions),
+            issuers: Some(issuers),
+            fundamentals: None,
+            pause: PAUSE,
+        }
+    }
+
+    /// Avisa os fundamentos quando uma companhia nova do universo ganha código
+    /// CVM (eles passam a ler os balanços dela na próxima rodada).
+    pub fn with_fundamentals(mut self, fundamentals: Arc<FundamentalsService>) -> Self {
+        self.fundamentals = Some(fundamentals);
+        self
+    }
+
+    /// Pausa entre pedidos à B3 (os testes usam zero).
+    pub fn with_pause(mut self, pause: Duration) -> Self {
+        self.pause = pause;
+        self
+    }
+
+    async fn sync_sessions(&self, now: OffsetDateTime, report: &mut RoundReport) {
+        let Some(source) = &self.sessions else {
+            return;
+        };
+        let from = brazil(now).date() - time::Duration::days(SESSION_WINDOW_DAYS);
+        let states = match self.store.market_sessions(from).await {
+            Ok(states) => states,
+            Err(error) => {
+                tracing::error!(error = %error, "pregoes ilegiveis");
+                return;
+            }
+        };
+        let mut first = true;
+        for date in sessions_due(&states, now) {
+            match self.store.claim_market_session(date, now, CLAIM_FOR).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error = %error, "reserva do pregao falhou");
+                    continue;
+                }
+            }
+            if !first {
+                tokio::time::sleep(self.pause).await;
+            }
+            first = false;
+            let outcome = match source.session(date).await {
+                Ok(None) => self
+                    .store
+                    .record_market_session(date, "absent", None, now)
+                    .await
+                    .map(|()| "absent"),
+                Ok(Some(text)) => match parse_cotahist(&text, Some(date)) {
+                    Ok((_, quotes)) if !quotes.is_empty() => self
+                        .store
+                        .save_market_session(date, &quotes, now)
+                        .await
+                        .map(|()| "read"),
+                    Ok(_) => self
+                        .store
+                        .record_market_session(date, "failed", Some("arquivo sem papeis"), now)
+                        .await
+                        .map(|()| "failed"),
+                    Err(reason) => self
+                        .store
+                        .record_market_session(date, "failed", Some(&reason.to_string()), now)
+                        .await
+                        .map(|()| "failed"),
+                },
+                Err(reason) => {
+                    tracing::warn!(date = %date, reason = %reason, "pregao nao lido");
+                    self.store
+                        .record_market_session(date, "failed", Some(&reason), now)
+                        .await
+                        .map(|()| "failed")
+                }
+            };
+            match outcome {
+                Ok("read") => report.sessions_read += 1,
+                Ok("absent") => report.sessions_absent += 1,
+                Ok(_) => report.sessions_failed += 1,
+                Err(error) => {
+                    report.sessions_failed += 1;
+                    tracing::error!(date = %date, error = %error, "pregao nao gravado");
+                }
+            }
+        }
+        let keep_from = brazil(now).date() - time::Duration::days(KEEP_DAYS);
+        if let Err(error) = self.store.prune_market(keep_from).await {
+            tracing::error!(error = %error, "serie antiga nao apagada");
+        }
+    }
+
+    async fn sync_issuers(&self, now: OffsetDateTime, report: &mut RoundReport) {
+        let Some(source) = &self.issuers else {
+            return;
+        };
+        let since = brazil(now).date() - time::Duration::days(SESSION_WINDOW_DAYS);
+        let (universe, states) = match (
+            self.store.market_universe_issuers(since).await,
+            self.store.market_issuer_states().await,
+        ) {
+            (Ok(universe), Ok(states)) => (universe, states),
+            (Err(error), _) | (_, Err(error)) => {
+                tracing::error!(error = %error, "emissores do universo ilegiveis");
+                return;
+            }
+        };
+        let mut first = true;
+        let mut new_codes = false;
+        for (issuer, venue) in issuers_due(&universe, &states, now, MAX_ISSUERS_PER_ROUND) {
+            match self
+                .store
+                .claim_market_issuer(&issuer, venue, now, CLAIM_FOR)
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error = %error, "reserva do emissor falhou");
+                    continue;
+                }
+            }
+            if !first {
+                tokio::time::sleep(self.pause).await;
+            }
+            first = false;
+            match source.issuer(&issuer, venue).await {
+                Ok(facts) => {
+                    let had_code = states.get(&issuer).is_some_and(|s| s.fetched_at.is_some());
+                    match self.store.save_market_issuer(&issuer, &facts, now).await {
+                        Ok(()) => {
+                            report.issuers_fetched += 1;
+                            new_codes |= facts.cvm_code.is_some() && !had_code;
+                        }
+                        Err(error) => {
+                            report.issuers_failed += 1;
+                            tracing::error!(issuer = %issuer, error = %error, "emissor nao gravado");
+                        }
+                    }
+                }
+                Err(reason) => {
+                    report.issuers_failed += 1;
+                    tracing::warn!(issuer = %issuer, reason = %reason, "emissor indisponivel na B3");
+                    if let Err(error) = self
+                        .store
+                        .record_market_issuer_failure(&issuer, &reason, now)
+                        .await
+                    {
+                        tracing::error!(error = %error, "falha do emissor nao registrada");
+                    }
+                }
+            }
+        }
+        if new_codes {
+            if let Some(fundamentals) = &self.fundamentals {
+                fundamentals.wake();
+            }
+        }
+    }
+
+    /// Refaz a tabela do rastreador se venceu. `Ok(None)`: não precisou (ou
+    /// outra réplica está refazendo).
+    async fn refresh_screen(
+        &self,
+        now: OffsetDateTime,
+        changed: bool,
+    ) -> Result<Option<usize>, StoreError> {
+        let sessions = self
+            .store
+            .market_read_sessions(LIQUIDITY_SESSIONS as i64)
+            .await?;
+        let Some(latest) = sessions.first().copied() else {
+            return Ok(None);
+        };
+        let run = self.store.market_screen_run().await?;
+        let due = changed
+            || run.session.is_none_or(|s| s < latest)
+            || run.computed_at.is_none_or(|at| now - at >= SCREEN_MAX_AGE);
+        if !due || !self.store.claim_market_screen(now, CLAIM_FOR).await? {
+            return Ok(None);
+        }
+        let rows = match self.build_screen(&sessions, now).await {
+            Ok(rows) => rows,
+            Err(error) => {
+                self.store.release_market_screen().await?;
+                return Err(error);
+            }
+        };
+        self.store
+            .replace_market_screen(&rows, Some(latest), now)
+            .await?;
+        Ok(Some(rows.len()))
+    }
+
+    /// Monta as linhas a partir do que está guardado (nada vai à rede).
+    pub async fn build_screen(
+        &self,
+        sessions: &[Date],
+        now: OffsetDateTime,
+    ) -> Result<Vec<ScreenRow>, StoreError> {
+        build_screen(&self.store, sessions, now).await
+    }
+
+    /// Uma rodada inteira.
+    pub async fn round(&self, now: OffsetDateTime) -> RoundReport {
+        let mut report = RoundReport::default();
+        self.sync_sessions(now, &mut report).await;
+        self.sync_issuers(now, &mut report).await;
+        let changed = report.sessions_read > 0 || report.issuers_fetched > 0;
+        match self.refresh_screen(now, changed).await {
+            Ok(rows) => report.screen_rows = rows,
+            Err(error) => tracing::error!(error = %error, "tabela do rastreador nao refeita"),
+        }
+        report
+    }
+
+    pub fn spawn(self: Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(every);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                ticker.tick().await;
+                let report = self.round(OffsetDateTime::now_utc()).await;
+                tracing::info!(
+                    sessions_read = report.sessions_read,
+                    sessions_failed = report.sessions_failed,
+                    issuers_fetched = report.issuers_fetched,
+                    issuers_failed = report.issuers_failed,
+                    screen_rows = report.screen_rows,
+                    "mercado conferido"
+                );
+            }
+        })
+    }
+}
+
+fn kind_of(quote: &UniverseQuote) -> Option<Kind> {
+    Kind::parse(&quote.kind)
+}
+
+/// As linhas da tabela, em lotes: os fundamentos de cada lote são lidos pelo
+/// caminho da carteira (`fundamentals_for_assets`) e soltos.
+pub async fn build_screen(
+    store: &Store,
+    sessions: &[Date],
+    now: OffsetDateTime,
+) -> Result<Vec<ScreenRow>, StoreError> {
+    let today = today_in_brazil(now);
+    let quotes = store.market_universe_quotes(sessions).await?;
+    let issuers: Vec<String> = quotes
+        .iter()
+        .map(|q| q.symbol.get(..4).unwrap_or(&q.symbol).to_owned())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let records = store.market_issuer_records(&issuers).await?;
+    let isins: Vec<String> = quotes.iter().map(|q| q.isin.clone()).collect();
+    let dividends = store.market_dividends(&isins).await?;
+    let keys: Vec<(SectorSource, String)> = quotes
+        .iter()
+        .filter_map(|q| {
+            let source = match kind_of(q)? {
+                Kind::Fund => SectorSource::CvmReits,
+                _ => SectorSource::B3Stocks,
+            };
+            Some((source, q.symbol.get(..4)?.to_owned()))
+        })
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let sectors = store.sector_reference(&keys).await?;
+    let empty: Vec<(Date, Decimal)> = Vec::new();
+    let mut rows = Vec::with_capacity(quotes.len());
+    for batch in quotes.chunks(BATCH) {
+        let probes: Vec<Asset> = batch
+            .iter()
+            .filter_map(|q| kind_of(q).map(|k| probe_asset(&q.symbol, k)))
+            .collect();
+        let refs: Vec<&Asset> = probes.iter().collect();
+        let fundamentals = store.fundamentals_for_assets(&refs).await?;
+        for quote in batch {
+            let (Some(kind), Some(price), Some(price_date)) =
+                (kind_of(quote), quote.close, quote.close_date)
+            else {
+                continue;
+            };
+            let issuer = quote.symbol.get(..4).unwrap_or(&quote.symbol);
+            let record = records.get(issuer);
+            let source = if kind == Kind::Fund {
+                SectorSource::CvmReits
+            } else {
+                SectorSource::B3Stocks
+            };
+            let classification = sectors
+                .get(&(source, issuer.to_owned()))
+                .map(|info| Classification {
+                    sector: Some(info.sector.clone()),
+                    subsector: info.subsector.clone(),
+                    segment: info.segment.clone(),
+                })
+                .unwrap_or_default();
+            let input = ScreenInput {
+                symbol: &quote.symbol,
+                kind,
+                isin: &quote.isin,
+                short_name: &quote.short_name,
+                price,
+                price_date,
+                previous_close: quote.previous_close,
+                liquidity: average_liquidity(&[quote.traded], sessions.len()),
+                sessions: i32::try_from(sessions.len()).unwrap_or(i32::MAX),
+                trading_name: record.and_then(|r| r.trading_name.as_deref()),
+                fundamentals: fundamentals.get(&quote.symbol),
+                classification,
+                dividends: record.map(|_| dividends.get(&quote.isin).unwrap_or(&empty).as_slice()),
+                total_shares: record.and_then(|r| r.total_shares),
+                today,
+            };
+            rows.push(screen_row(&input));
+        }
+    }
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::{date, datetime};
+
+    fn state(status: &str, ago: Option<time::Duration>, now: OffsetDateTime) -> SessionState {
+        SessionState {
+            status: status.to_owned(),
+            attempted_at: ago.map(|a| now - a),
+        }
+    }
+
+    #[test]
+    fn a_session_is_read_once_after_it_is_published() {
+        // Segunda, 30/11/2026, 15h em Brasília.
+        let afternoon = datetime!(2026-11-30 18:00 UTC);
+        let evening = datetime!(2026-11-30 23:30 UTC);
+        let monday = date!(2026 - 11 - 30);
+        assert!(!session_due(monday, None, afternoon));
+        assert!(session_due(monday, None, evening));
+        // Fim de semana e futuro, nunca.
+        assert!(!session_due(date!(2026 - 11 - 29), None, evening));
+        assert!(!session_due(date!(2026 - 12 - 01), None, evening));
+        let friday = date!(2026 - 11 - 27);
+        assert!(!session_due(
+            friday,
+            Some(&state("read", None, evening)),
+            evening
+        ));
+        assert!(session_due(
+            friday,
+            Some(&state("pending", None, evening)),
+            evening
+        ));
+        // Ausente: de novo em 3 horas, só nos últimos dias.
+        let absent = state("absent", Some(time::Duration::hours(1)), evening);
+        assert!(!session_due(friday, Some(&absent), evening));
+        let absent = state("absent", Some(time::Duration::hours(4)), evening);
+        assert!(session_due(friday, Some(&absent), evening));
+        assert!(!session_due(date!(2026 - 11 - 02), Some(&absent), evening));
+        // Falha: de novo em uma hora.
+        let failed = state("failed", Some(time::Duration::minutes(10)), evening);
+        assert!(!session_due(friday, Some(&failed), evening));
+        let failed = state("failed", Some(time::Duration::hours(2)), evening);
+        assert!(session_due(friday, Some(&failed), evening));
+        // A janela: ~30 pregões em 45 dias, do mais novo ao mais velho.
+        let due = sessions_due(&HashMap::new(), evening);
+        assert_eq!(due.first(), Some(&monday));
+        assert!(due.len() >= 28 && due.len() <= 33, "{}", due.len());
+        assert!(due.windows(2).all(|w| w[0] > w[1]));
+        // Ano fora do calendário: dia útil.
+        assert!(trading_day(date!(2040 - 01 - 03)));
+        assert!(!trading_day(date!(2040 - 01 - 07)));
+    }
+
+    #[test]
+    fn issuers_are_read_every_few_days_oldest_first() {
+        let now = datetime!(2026-11-30 12:00 UTC);
+        let universe = vec![
+            ("AAAA".to_owned(), "company"),
+            ("BBBB".to_owned(), "fund"),
+            ("CCCC".to_owned(), "company"),
+            ("DDDD".to_owned(), "company"),
+            ("EEEE".to_owned(), "company"),
+        ];
+        let mut states = HashMap::new();
+        let fetched = |days: i64| IssuerState {
+            fetched_at: Some(now - time::Duration::days(days)),
+            attempted_at: Some(now - time::Duration::days(days)),
+            failed: false,
+        };
+        states.insert("AAAA".to_owned(), fetched(1));
+        states.insert("CCCC".to_owned(), fetched(5));
+        states.insert(
+            "DDDD".to_owned(),
+            IssuerState {
+                fetched_at: None,
+                attempted_at: Some(now - time::Duration::hours(1)),
+                failed: true,
+            },
+        );
+        states.insert("EEEE".to_owned(), fetched(4));
+        let due = issuers_due(&universe, &states, now, 10);
+        assert_eq!(
+            due,
+            vec![
+                ("BBBB".to_owned(), "fund"),
+                ("CCCC".to_owned(), "company"),
+                ("EEEE".to_owned(), "company"),
+            ]
+        );
+        assert_eq!(issuers_due(&universe, &states, now, 1).len(), 1);
+    }
+
+    #[test]
+    fn the_probe_asset_has_the_class_of_the_kind() {
+        assert_eq!(
+            probe_asset("FAKE11", Kind::Fund).asset_class,
+            AssetClass::BrReits
+        );
+        assert_eq!(
+            probe_asset("FICT11", Kind::Unit).asset_class,
+            AssetClass::BrStocks
+        );
+        assert!(probe_asset("FICT3", Kind::Stock).listed_on_b3);
+    }
+}

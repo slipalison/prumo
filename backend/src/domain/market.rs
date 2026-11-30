@@ -1,0 +1,1369 @@
+//! Mercado: as regras puras do universo de ações e FIIs da B3, do rastreador e
+//! dos ativos seguidos (docs/mercado.md).
+//!
+//! - **A série diária da B3 (COTAHIST).** Um arquivo de texto por pregão, uma
+//!   linha de 245 caracteres por papel e mercado, com campos de largura fixa.
+//!   [`parse_cotahist`] fica só com o universo: ações (ISIN com `ACN`), units
+//!   (`CDA`) e FIIs (código BDI 12, ISIN com `CTF`), do mercado à vista. O preço
+//!   é o do **lote padrão**, dividido pelo **fator de cotação** (o papel cotado
+//!   por lote de mil vale o preço ÷ 1000 por unidade); o fracionário só soma o
+//!   volume, nunca o preço.
+//! - **O rastreador** é uma tabela pronta ([`ScreenRow`]): cada indicador é
+//!   número ou motivo, como nos fundamentos. Os filtros ([`Criteria`]) são
+//!   critérios da pessoa; o Prumo não ordena por "melhor" nem dá nota.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration};
+
+use super::fundamentals::{AssetFundamentals, Figure};
+use super::income_auto::parse_ticker;
+
+/// O tamanho de uma linha da COTAHIST (sem a quebra).
+pub const LINE: usize = 245;
+/// Pregões na liquidez média diária.
+pub const LIQUIDITY_SESSIONS: usize = 30;
+/// Janela dos proventos de 12 meses (pela data com).
+pub const DIVIDEND_WINDOW_DAYS: i64 = 365;
+
+/// O que é o papel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Ação (ON, PN, PNA...).
+    Stock,
+    /// Unit: certificado com mais de uma ação dentro.
+    Unit,
+    /// Cota de FII.
+    Fund,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Stock => "stock",
+            Kind::Unit => "unit",
+            Kind::Fund => "fund",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "stock" => Some(Kind::Stock),
+            "unit" => Some(Kind::Unit),
+            "fund" => Some(Kind::Fund),
+            _ => None,
+        }
+    }
+
+    /// Ação e unit são da companhia; o FII, do fundo.
+    pub fn universe(self) -> Universe {
+        match self {
+            Kind::Stock | Kind::Unit => Universe::Stocks,
+            Kind::Fund => Universe::Funds,
+        }
+    }
+}
+
+/// As duas tabelas do rastreador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Universe {
+    Stocks,
+    Funds,
+}
+
+impl Universe {
+    pub fn kinds(self) -> &'static [&'static str] {
+        match self {
+            Universe::Stocks => &["stock", "unit"],
+            Universe::Funds => &["fund"],
+        }
+    }
+}
+
+// ----------------------------------------------------------- COTAHIST --
+
+/// Um papel do universo num pregão.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionQuote {
+    pub symbol: String,
+    pub isin: String,
+    pub kind: Kind,
+    pub short_name: String,
+    /// Preço de fechamento por unidade, no lote padrão; `None` se só o
+    /// fracionário negociou.
+    pub close: Option<Decimal>,
+    /// Volume em reais, lote padrão mais fracionário.
+    pub traded_value: Decimal,
+    pub trades: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CotahistError {
+    #[error("cotahist sem cabecalho")]
+    MissingHeader,
+    #[error("cotahist com linha ilegivel na posicao {0}")]
+    BadLine(usize),
+    #[error("cotahist de {found}, esperado {expected}")]
+    WrongDate { expected: Date, found: Date },
+}
+
+fn field(line: &[u8], from: usize, to: usize) -> &str {
+    std::str::from_utf8(&line[from..to]).unwrap_or("").trim()
+}
+
+fn latin1_field(line: &[u8], from: usize, to: usize) -> String {
+    line[from..to]
+        .iter()
+        .map(|&b| char::from(b))
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn integer(line: &[u8], from: usize, to: usize) -> Option<i64> {
+    field(line, from, to).parse().ok()
+}
+
+/// Um preço da B3: inteiro com duas casas implícitas.
+fn cents(line: &[u8], from: usize, to: usize) -> Option<Decimal> {
+    integer(line, from, to).map(|v| Decimal::new(v, 2))
+}
+
+fn ymd(text: &str) -> Option<Date> {
+    if text.len() != 8 {
+        return None;
+    }
+    let year: i32 = text[..4].parse().ok()?;
+    let month: u8 = text[4..6].parse().ok()?;
+    let day: u8 = text[6..8].parse().ok()?;
+    Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day).ok()
+}
+
+/// O que o papel é, pelo código BDI, o tipo de mercado e o ISIN; `None` fora
+/// do universo (opção, termo, BDR, ETF, FIAGRO, direito, recibo...).
+pub fn classify(bdi: &str, market: &str, isin: &str) -> Option<Kind> {
+    if !isin.starts_with("BR") || isin.len() != 12 {
+        return None;
+    }
+    let class = &isin[6..9];
+    match (market, bdi, class) {
+        // Lote padrão e os regimes especiais (recuperação judicial e
+        // extrajudicial, concordata, intervenção): a ação continua no universo.
+        ("010", "02" | "05" | "06" | "07" | "08" | "09" | "11", "ACN") => Some(Kind::Stock),
+        ("010", "02" | "05" | "06" | "07" | "08" | "09" | "11", "CDA") => Some(Kind::Unit),
+        ("010", "12", "CTF") => Some(Kind::Fund),
+        _ => None,
+    }
+}
+
+/// Lê o arquivo de um pregão (o `.TXT` de dentro do zip). Devolve a data do
+/// arquivo e os papéis do universo. O fracionário (`PETR4F`, mercado 020)
+/// soma o volume e os negócios ao papel do lote padrão do mesmo ISIN; papel que
+/// só negociou no fracionário entra sem preço.
+pub fn parse_cotahist(
+    text: &[u8],
+    expected: Option<Date>,
+) -> Result<(Date, Vec<SessionQuote>), CotahistError> {
+    let mut lines = text
+        .split(|&b| b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l));
+    let header = lines.next().ok_or(CotahistError::MissingHeader)?;
+    if !header.starts_with(b"00COTAHIST") || header.len() < 31 {
+        return Err(CotahistError::MissingHeader);
+    }
+    let date = ymd(field(header, 23, 31)).ok_or(CotahistError::MissingHeader)?;
+    if let Some(expected) = expected {
+        if expected != date {
+            return Err(CotahistError::WrongDate {
+                expected,
+                found: date,
+            });
+        }
+    }
+    let mut standard: BTreeMap<String, SessionQuote> = BTreeMap::new();
+    // Volume do fracionário por ISIN, para somar depois.
+    let mut odd_lots: BTreeMap<String, (Decimal, i32, String, String)> = BTreeMap::new();
+    for (index, line) in lines.enumerate() {
+        if line.is_empty() || line.starts_with(b"99") {
+            continue;
+        }
+        if !line.starts_with(b"01") {
+            continue;
+        }
+        if line.len() < LINE {
+            return Err(CotahistError::BadLine(index + 2));
+        }
+        let bdi = field(line, 10, 12);
+        let market = field(line, 24, 27);
+        let isin = field(line, 230, 242);
+        let symbol = field(line, 12, 24);
+        let bad = || CotahistError::BadLine(index + 2);
+        let volume = cents(line, 170, 188).ok_or_else(bad)?;
+        let trades = i32::try_from(integer(line, 147, 152).ok_or_else(bad)?).map_err(|_| bad())?;
+        if market == "020" && bdi == "96" {
+            let entry = odd_lots.entry(isin.to_owned()).or_insert((
+                Decimal::ZERO,
+                0,
+                symbol.trim_end_matches('F').to_owned(),
+                latin1_field(line, 27, 39),
+            ));
+            entry.0 += volume;
+            entry.1 += trades;
+            continue;
+        }
+        let Some(kind) = classify(bdi, market, isin) else {
+            continue;
+        };
+        if parse_ticker(symbol).is_none_or(|t| t.code != symbol) {
+            continue;
+        }
+        let factor = integer(line, 210, 217).filter(|f| *f > 0).ok_or_else(bad)?;
+        let close = cents(line, 108, 121)
+            .filter(|p| *p > Decimal::ZERO)
+            .map(|p| (p / Decimal::from(factor)).normalize());
+        standard.insert(
+            symbol.to_owned(),
+            SessionQuote {
+                symbol: symbol.to_owned(),
+                isin: isin.to_owned(),
+                kind,
+                short_name: latin1_field(line, 27, 39),
+                close,
+                traded_value: volume,
+                trades,
+            },
+        );
+    }
+    let mut by_isin: BTreeMap<String, String> = BTreeMap::new();
+    for quote in standard.values() {
+        by_isin
+            .entry(quote.isin.clone())
+            .or_insert_with(|| quote.symbol.clone());
+    }
+    for (isin, (volume, trades, symbol, name)) in odd_lots {
+        if let Some(main) = by_isin.get(&isin).and_then(|s| standard.get_mut(s)) {
+            main.traded_value += volume;
+            main.trades += trades;
+            continue;
+        }
+        // Só o fracionário negociou: entra o volume, sem preço, se o papel é do
+        // universo (o ISIN diz; o BDI do fracionário é sempre 96).
+        let kind = match isin.get(6..9) {
+            Some("ACN") => Kind::Stock,
+            Some("CDA") => Kind::Unit,
+            _ => continue,
+        };
+        if parse_ticker(&symbol).is_none_or(|t| t.code != symbol) {
+            continue;
+        }
+        standard.insert(
+            symbol.clone(),
+            SessionQuote {
+                symbol,
+                isin,
+                kind,
+                short_name: name,
+                close: None,
+                traded_value: volume,
+                trades,
+            },
+        );
+    }
+    Ok((date, standard.into_values().collect()))
+}
+
+/// O nome do arquivo do pregão na B3 (`COTAHIST_D27112026.ZIP`).
+pub fn session_file(date: Date) -> String {
+    format!(
+        "COTAHIST_D{:02}{:02}{:04}.ZIP",
+        date.day(),
+        u8::from(date.month()),
+        date.year()
+    )
+}
+
+// ----------------------------------------------------------- medidas --
+
+/// Liquidez média diária: o volume dos últimos `sessions` pregões do mercado
+/// (dia sem negócio do papel conta como zero) dividido pelos pregões.
+/// `None` sem pregão.
+pub fn average_liquidity(traded: &[Decimal], sessions: usize) -> Option<Decimal> {
+    if sessions == 0 {
+        return None;
+    }
+    let total: Decimal = traded.iter().copied().sum();
+    Some((total / Decimal::from(sessions)).round_dp(2))
+}
+
+/// Os proventos por cota com data com nos 365 dias até `today`.
+pub fn dividends_12m(events: &[(Date, Decimal)], today: Date) -> Decimal {
+    let since = today - Duration::days(DIVIDEND_WINDOW_DAYS);
+    events
+        .iter()
+        .filter(|(record, _)| *record > since && *record <= today)
+        .map(|(_, rate)| *rate)
+        .sum()
+}
+
+/// A variação de `previous` a `price` (fração); `None` sem base.
+pub fn change(price: Decimal, previous: Option<Decimal>) -> Option<Decimal> {
+    let previous = previous.filter(|p| *p > Decimal::ZERO)?;
+    Some((price / previous - Decimal::ONE).round_dp(6))
+}
+
+// ------------------------------------------------------------ indicadores --
+
+/// Um indicador do rastreador. O nome é também a coluna de `market_screen`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Indicator {
+    Price,
+    Liquidity,
+    PriceToEarnings,
+    PriceToBook,
+    DividendYield,
+    Roe,
+    NetMargin,
+    EbitdaMargin,
+    NetDebtToEbitda,
+    NetDebtToEquity,
+    RevenueCagr,
+    EarningsCagr,
+    MarketCap,
+    Vacancy,
+    NetAssets,
+}
+
+impl Indicator {
+    pub const ALL: [Indicator; 15] = [
+        Indicator::Price,
+        Indicator::Liquidity,
+        Indicator::PriceToEarnings,
+        Indicator::PriceToBook,
+        Indicator::DividendYield,
+        Indicator::Roe,
+        Indicator::NetMargin,
+        Indicator::EbitdaMargin,
+        Indicator::NetDebtToEbitda,
+        Indicator::NetDebtToEquity,
+        Indicator::RevenueCagr,
+        Indicator::EarningsCagr,
+        Indicator::MarketCap,
+        Indicator::Vacancy,
+        Indicator::NetAssets,
+    ];
+
+    /// A coluna em `market_screen` (só estes nomes vão para o SQL).
+    pub fn column(self) -> &'static str {
+        match self {
+            Indicator::Price => "price",
+            Indicator::Liquidity => "liquidity",
+            Indicator::PriceToEarnings => "price_to_earnings",
+            Indicator::PriceToBook => "price_to_book",
+            Indicator::DividendYield => "dividend_yield",
+            Indicator::Roe => "roe",
+            Indicator::NetMargin => "net_margin",
+            Indicator::EbitdaMargin => "ebitda_margin",
+            Indicator::NetDebtToEbitda => "net_debt_to_ebitda",
+            Indicator::NetDebtToEquity => "net_debt_to_equity",
+            Indicator::RevenueCagr => "revenue_cagr",
+            Indicator::EarningsCagr => "earnings_cagr",
+            Indicator::MarketCap => "market_cap",
+            Indicator::Vacancy => "vacancy",
+            Indicator::NetAssets => "net_assets",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Indicator::ALL.into_iter().find(|i| i.column() == value)
+    }
+
+    /// Se o indicador existe na tabela.
+    pub fn applies_to(self, universe: Universe) -> bool {
+        match self {
+            Indicator::Price
+            | Indicator::Liquidity
+            | Indicator::PriceToBook
+            | Indicator::DividendYield => true,
+            Indicator::Vacancy | Indicator::NetAssets => universe == Universe::Funds,
+            _ => universe == Universe::Stocks,
+        }
+    }
+}
+
+/// Uma linha pronta do rastreador.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenRow {
+    pub symbol: String,
+    pub kind: Kind,
+    pub issuer: String,
+    pub isin: String,
+    pub name: String,
+    pub price: Decimal,
+    pub price_date: Date,
+    pub previous_close: Option<Decimal>,
+    pub liquidity: Option<Decimal>,
+    pub sessions: i32,
+    /// Empresa: setor, subsetor e segmento da B3. FII: o tipo pelo balanço
+    /// (em `sector`) e o segmento que o administrador declara (em `segment`).
+    pub sector: Option<String>,
+    pub subsector: Option<String>,
+    pub segment: Option<String>,
+    pub values: BTreeMap<Indicator, Decimal>,
+    pub gaps: BTreeMap<Indicator, String>,
+    pub earnings_per_share: Option<Decimal>,
+    pub book_value_per_share: Option<Decimal>,
+    pub dividends_12m: Option<Decimal>,
+    pub total_shares: Option<Decimal>,
+    pub judicial_recovery: Option<bool>,
+}
+
+impl ScreenRow {
+    pub fn value(&self, indicator: Indicator) -> Option<Decimal> {
+        self.values.get(&indicator).copied()
+    }
+
+    fn set(&mut self, indicator: Indicator, cell: Result<Decimal, String>) {
+        match cell {
+            Ok(value) => {
+                self.values.insert(indicator, value);
+                self.gaps.remove(&indicator);
+            }
+            Err(gap) => {
+                self.values.remove(&indicator);
+                self.gaps.insert(indicator, gap);
+            }
+        }
+    }
+}
+
+/// A classificação do emissor (a referência de setor).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Classification {
+    pub sector: Option<String>,
+    pub subsector: Option<String>,
+    pub segment: Option<String>,
+}
+
+/// O que entra numa linha.
+#[derive(Debug, Clone)]
+pub struct ScreenInput<'a> {
+    pub symbol: &'a str,
+    pub kind: Kind,
+    pub isin: &'a str,
+    pub short_name: &'a str,
+    pub price: Decimal,
+    pub price_date: Date,
+    pub previous_close: Option<Decimal>,
+    pub liquidity: Option<Decimal>,
+    pub sessions: i32,
+    /// Nome de pregão da B3, quando o emissor já foi lido.
+    pub trading_name: Option<&'a str>,
+    pub fundamentals: Option<&'a AssetFundamentals>,
+    pub classification: Classification,
+    /// Os proventos do ISIN (data com, valor por cota); `None`: o emissor
+    /// ainda não foi lido na B3.
+    pub dividends: Option<&'a [(Date, Decimal)]>,
+    /// Ações (ou cotas) que a B3 informa.
+    pub total_shares: Option<Decimal>,
+    pub today: Date,
+}
+
+fn gap_of(figure: Figure) -> String {
+    figure
+        .gap()
+        .map_or("not_reported", |g| g.as_str())
+        .to_owned()
+}
+
+fn of_figure(figure: Figure) -> Result<Decimal, String> {
+    figure.value().ok_or_else(|| gap_of(figure))
+}
+
+/// O motivo de um indicador de fundamentos faltar quando o ativo inteiro não
+/// tem fundamentos (ou ainda não foi lido).
+fn without_fundamentals(fundamentals: Option<&AssetFundamentals>) -> String {
+    match fundamentals {
+        Some(AssetFundamentals::Unsupported(reason)) => reason.as_str().to_owned(),
+        _ => "pending".to_owned(),
+    }
+}
+
+/// Preço sobre uma medida por ação: sem número, o motivo; base zero ou
+/// negativa (prejuízo, patrimônio negativo), `non_positive_base`.
+fn ratio(price: Decimal, base: Result<Decimal, String>) -> Result<Decimal, String> {
+    let base = base?;
+    if base <= Decimal::ZERO {
+        return Err("non_positive_base".to_owned());
+    }
+    Ok((price / base).round_dp(6))
+}
+
+fn round(value: Decimal) -> Decimal {
+    value.round_dp(6).normalize()
+}
+
+/// Monta a linha do rastreador. Toda medida é número ou motivo; a unit (uma
+/// cesta de ações) não tem P/L, P/VP nem valor de mercado pelo preço dela.
+pub fn screen_row(input: &ScreenInput<'_>) -> ScreenRow {
+    let issuer = input.symbol.get(..4).unwrap_or(input.symbol).to_owned();
+    let mut name = input
+        .trading_name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(input.short_name)
+        .to_owned();
+    let mut row = ScreenRow {
+        symbol: input.symbol.to_owned(),
+        kind: input.kind,
+        issuer,
+        isin: input.isin.to_owned(),
+        name: String::new(),
+        price: input.price,
+        price_date: input.price_date,
+        previous_close: input.previous_close,
+        liquidity: input.liquidity,
+        sessions: input.sessions,
+        sector: input.classification.sector.clone(),
+        subsector: input.classification.subsector.clone(),
+        segment: input.classification.segment.clone(),
+        values: BTreeMap::new(),
+        gaps: BTreeMap::new(),
+        earnings_per_share: None,
+        book_value_per_share: None,
+        dividends_12m: input
+            .dividends
+            .map(|events| dividends_12m(events, input.today)),
+        total_shares: input.total_shares,
+        judicial_recovery: None,
+    };
+    row.set(Indicator::Price, Ok(input.price));
+    row.set(
+        Indicator::Liquidity,
+        input.liquidity.ok_or_else(|| "no_trades".to_owned()),
+    );
+    match input.kind.universe() {
+        Universe::Stocks => company_cells(&mut row, input),
+        Universe::Funds => fund_cells(&mut row, input),
+    }
+    if name.is_empty() {
+        name.clone_from(&row.symbol);
+    }
+    row.name = name;
+    reprice(&mut row, input.price);
+    row
+}
+
+fn company_cells(row: &mut ScreenRow, input: &ScreenInput<'_>) {
+    let company = match input.fundamentals {
+        Some(AssetFundamentals::Company(metrics)) => Some(metrics.as_ref()),
+        _ => None,
+    };
+    let missing = without_fundamentals(input.fundamentals);
+    let Some(company) = company else {
+        for indicator in [
+            Indicator::Roe,
+            Indicator::NetMargin,
+            Indicator::EbitdaMargin,
+            Indicator::NetDebtToEbitda,
+            Indicator::NetDebtToEquity,
+            Indicator::RevenueCagr,
+            Indicator::EarningsCagr,
+        ] {
+            row.set(indicator, Err(missing.clone()));
+        }
+        row.gaps.insert(Indicator::PriceToEarnings, missing.clone());
+        row.gaps.insert(Indicator::PriceToBook, missing);
+        return;
+    };
+    row.judicial_recovery = company.judicial_recovery;
+    row.earnings_per_share = company.earnings_per_share.value();
+    row.book_value_per_share = company.book_value_per_share.value();
+    if row.earnings_per_share.is_none() {
+        row.gaps.insert(
+            Indicator::PriceToEarnings,
+            gap_of(company.earnings_per_share),
+        );
+    }
+    if row.book_value_per_share.is_none() {
+        row.gaps
+            .insert(Indicator::PriceToBook, gap_of(company.book_value_per_share));
+    }
+    match company.trailing.as_ref() {
+        Some(period) => {
+            row.set(Indicator::Roe, of_figure(period.roe).map(round));
+            row.set(
+                Indicator::NetMargin,
+                of_figure(period.net_margin).map(round),
+            );
+            row.set(
+                Indicator::EbitdaMargin,
+                of_figure(period.ebitda_margin).map(round),
+            );
+            row.set(
+                Indicator::NetDebtToEbitda,
+                of_figure(period.net_debt_to_ebitda).map(round),
+            );
+            row.set(
+                Indicator::NetDebtToEquity,
+                of_figure(period.net_debt_to_equity).map(round),
+            );
+        }
+        None => {
+            for indicator in [
+                Indicator::Roe,
+                Indicator::NetMargin,
+                Indicator::EbitdaMargin,
+                Indicator::NetDebtToEbitda,
+                Indicator::NetDebtToEquity,
+            ] {
+                row.set(indicator, Err("no_filing".to_owned()));
+            }
+        }
+    }
+    row.set(
+        Indicator::RevenueCagr,
+        of_figure(company.revenue_cagr).map(round),
+    );
+    row.set(
+        Indicator::EarningsCagr,
+        of_figure(company.earnings_cagr).map(round),
+    );
+    if row.total_shares.is_none() {
+        row.total_shares = company.shares;
+    }
+}
+
+fn fund_cells(row: &mut ScreenRow, input: &ScreenInput<'_>) {
+    let fund = match input.fundamentals {
+        Some(AssetFundamentals::Fund(metrics)) => Some(metrics.as_ref()),
+        _ => None,
+    };
+    let Some(fund) = fund else {
+        let missing = without_fundamentals(input.fundamentals);
+        row.gaps.insert(Indicator::PriceToBook, missing.clone());
+        row.set(Indicator::Vacancy, Err(missing.clone()));
+        row.set(Indicator::NetAssets, Err(missing));
+        return;
+    };
+    row.book_value_per_share = fund.nav_per_share.value();
+    if row.book_value_per_share.is_none() {
+        row.gaps
+            .insert(Indicator::PriceToBook, gap_of(fund.nav_per_share));
+    }
+    row.set(Indicator::Vacancy, of_figure(fund.vacancy).map(round));
+    row.set(
+        Indicator::NetAssets,
+        of_figure(fund.net_assets).map(|v| v.round_dp(2)),
+    );
+}
+
+/// Refaz os indicadores que dependem do preço (P/L, P/VP, rendimento de 12
+/// meses, valor de mercado) com outro preço: o ao vivo, na página do ativo e
+/// nos seguidos. Os motivos de fundamentos guardados ficam.
+pub fn reprice(row: &mut ScreenRow, price: Decimal) {
+    row.price = price;
+    row.values.insert(Indicator::Price, price);
+    let unit = row.kind == Kind::Unit;
+    if row.kind.universe() == Universe::Stocks {
+        if unit {
+            row.set(Indicator::PriceToEarnings, Err("unit".to_owned()));
+            row.set(Indicator::MarketCap, Err("unit".to_owned()));
+        } else {
+            if let Some(eps) = row.earnings_per_share {
+                row.set(Indicator::PriceToEarnings, ratio(price, Ok(eps)));
+            }
+            let cap = row
+                .total_shares
+                .map(|shares| (shares * price).round_dp(2))
+                .ok_or_else(|| "no_shares".to_owned());
+            row.set(Indicator::MarketCap, cap);
+        }
+    }
+    if unit {
+        row.set(Indicator::PriceToBook, Err("unit".to_owned()));
+    } else if let Some(book) = row.book_value_per_share {
+        row.set(Indicator::PriceToBook, ratio(price, Ok(book)));
+    }
+    let dy = match row.dividends_12m {
+        None => Err("no_dividend_data".to_owned()),
+        Some(paid) if price > Decimal::ZERO => Ok((paid / price).round_dp(6)),
+        Some(_) => Err("no_price".to_owned()),
+    };
+    row.set(Indicator::DividendYield, dy);
+}
+
+// --------------------------------------------------------------- filtros --
+
+/// Uma faixa: os dois lados opcionais, inclusive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Range {
+    #[serde(default)]
+    pub min: Option<Decimal>,
+    #[serde(default)]
+    pub max: Option<Decimal>,
+}
+
+/// Por onde ordenar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SortKey {
+    Field(SortField),
+    Indicator(Indicator),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortField {
+    Symbol,
+    Name,
+    Sector,
+    Segment,
+}
+
+impl SortKey {
+    pub fn column(self) -> &'static str {
+        match self {
+            SortKey::Field(SortField::Symbol) => "symbol",
+            SortKey::Field(SortField::Name) => "name",
+            SortKey::Field(SortField::Sector) => "sector",
+            SortKey::Field(SortField::Segment) => "segment",
+            SortKey::Indicator(indicator) => indicator.column(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    #[default]
+    Asc,
+    Desc,
+}
+
+/// Os critérios da pessoa no rastreador. Nada aqui é "o melhor": são faixas,
+/// listas e a ordem que ela escolheu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Criteria {
+    pub universe: Universe,
+    #[serde(default)]
+    pub ranges: BTreeMap<Indicator, Range>,
+    /// Indicadores em que quem não tem o número também passa no filtro.
+    #[serde(default)]
+    pub include_missing: BTreeSet<Indicator>,
+    /// Empresa: setor da B3; FII: o tipo pelo balanço.
+    #[serde(default)]
+    pub sectors: Vec<String>,
+    /// Empresa: segmento da B3; FII: o segmento declarado.
+    #[serde(default)]
+    pub segments: Vec<String>,
+    /// Tirar as empresas em recuperação judicial.
+    #[serde(default)]
+    pub exclude_judicial_recovery: bool,
+    #[serde(default)]
+    pub sort: Option<SortKey>,
+    #[serde(default)]
+    pub direction: Direction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CriteriaError {
+    #[error("indicador {0} nao existe nesta tabela")]
+    NotApplicable(&'static str),
+    #[error("faixa invertida em {0}")]
+    Inverted(&'static str),
+    #[error("lista grande demais")]
+    TooMany,
+    #[error("texto grande demais")]
+    TooLong,
+}
+
+pub const MAX_LIST: usize = 60;
+const MAX_TEXT: usize = 120;
+
+impl Criteria {
+    pub fn validate(&self) -> Result<(), CriteriaError> {
+        for (indicator, range) in &self.ranges {
+            if !indicator.applies_to(self.universe) {
+                return Err(CriteriaError::NotApplicable(indicator.column()));
+            }
+            if let (Some(min), Some(max)) = (range.min, range.max) {
+                if min > max {
+                    return Err(CriteriaError::Inverted(indicator.column()));
+                }
+            }
+        }
+        for indicator in &self.include_missing {
+            if !indicator.applies_to(self.universe) {
+                return Err(CriteriaError::NotApplicable(indicator.column()));
+            }
+        }
+        if let Some(SortKey::Indicator(indicator)) = self.sort {
+            if !indicator.applies_to(self.universe) {
+                return Err(CriteriaError::NotApplicable(indicator.column()));
+            }
+        }
+        if self.sectors.len() > MAX_LIST || self.segments.len() > MAX_LIST {
+            return Err(CriteriaError::TooMany);
+        }
+        if self
+            .sectors
+            .iter()
+            .chain(&self.segments)
+            .any(|s| s.chars().count() > MAX_TEXT)
+        {
+            return Err(CriteriaError::TooLong);
+        }
+        Ok(())
+    }
+
+    /// Se a linha passa (a mesma regra do SQL, para a demonstração e os
+    /// testes).
+    pub fn accepts(&self, row: &ScreenRow) -> bool {
+        if row.kind.universe() != self.universe {
+            return false;
+        }
+        let ranges_ok = self
+            .ranges
+            .iter()
+            .all(|(indicator, range)| match row.value(*indicator) {
+                None => self.include_missing.contains(indicator),
+                Some(value) => {
+                    range.min.is_none_or(|min| value >= min)
+                        && range.max.is_none_or(|max| value <= max)
+                }
+            });
+        let listed = |list: &[String], value: &Option<String>| {
+            list.is_empty() || value.as_ref().is_some_and(|v| list.contains(v))
+        };
+        ranges_ok
+            && listed(&self.sectors, &row.sector)
+            && listed(&self.segments, &row.segment)
+            && !(self.exclude_judicial_recovery && row.judicial_recovery == Some(true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::fundamentals::{
+        CompanyMetrics, FundMetrics, Gap, PeriodFigures, Template, Unsupported, YearCount,
+    };
+    use proptest::prelude::*;
+    use rust_decimal_macros::dec;
+    use time::macros::date;
+
+    /// Um papel numa linha da COTAHIST.
+    struct Paper<'a> {
+        bdi: &'a str,
+        symbol: &'a str,
+        market: &'a str,
+        name: &'a str,
+        spec: &'a str,
+        close_cents: i64,
+        trades: i64,
+        volume_cents: i64,
+        factor: i64,
+        isin: &'a str,
+    }
+
+    /// Lote padrão, fator 1, um negócio de R$ 1,00.
+    fn paper<'a>(bdi: &'a str, symbol: &'a str, isin: &'a str) -> Paper<'a> {
+        Paper {
+            bdi,
+            symbol,
+            market: "010",
+            name: "FICTICIA",
+            spec: "ON",
+            close_cents: 100,
+            trades: 1,
+            volume_cents: 100,
+            factor: 1,
+            isin,
+        }
+    }
+
+    /// A linha no formato real (245 caracteres).
+    fn line(p: &Paper<'_>) -> String {
+        let mut s = String::new();
+        s.push_str("01");
+        s.push_str("20261127");
+        s.push_str(p.bdi);
+        s.push_str(&format!("{:<12}", p.symbol));
+        s.push_str(p.market);
+        s.push_str(&format!("{:<12}", p.name));
+        s.push_str(&format!("{:<10}", p.spec));
+        s.push_str("   ");
+        s.push_str("R$  ");
+        for _ in 0..7 {
+            s.push_str(&format!("{:013}", p.close_cents));
+        }
+        s.push_str(&format!("{:05}", p.trades));
+        s.push_str(&format!("{:018}", 1000));
+        s.push_str(&format!("{:018}", p.volume_cents));
+        s.push_str(&format!("{:013}", 0));
+        s.push('0');
+        s.push_str("99991231");
+        s.push_str(&format!("{:07}", p.factor));
+        s.push_str(&format!("{:013}", 0));
+        s.push_str(&format!("{:<12}", p.isin));
+        s.push_str("100");
+        assert_eq!(s.len(), LINE, "{s}");
+        s
+    }
+
+    fn file(lines: &[String]) -> Vec<u8> {
+        let mut text = format!("{:<245}", "00COTAHIST.2026BOVESPA 20261127");
+        text.push_str("\r\n");
+        for l in lines {
+            text.push_str(l);
+            text.push_str("\r\n");
+        }
+        text.push_str(&format!(
+            "{:<245}\r\n",
+            "99COTAHIST.2026BOVESPA 20261127000000004"
+        ));
+        text.into_bytes()
+    }
+
+    #[test]
+    fn the_file_keeps_stocks_units_and_reits_with_the_unit_price() {
+        let fict = Paper {
+            spec: "PN      N2",
+            close_cents: 4214,
+            trades: 900,
+            volume_cents: 274_400_141_200,
+            ..paper("02", "FICT4", "BRFICTACNPR6")
+        };
+        let odd = Paper {
+            market: "020",
+            close_cents: 4213,
+            trades: 20,
+            volume_cents: 1_128_878_855,
+            ..paper("96", "FICT4F", "BRFICTACNPR6")
+        };
+        let fund = Paper {
+            name: "FII FAKE",
+            spec: "CI",
+            close_cents: 15172,
+            ..paper("12", "FAKE11", "BRFAKECTF007")
+        };
+        // Cotado por lote de mil: o preço por unidade é ÷ 1000.
+        let thousand = Paper {
+            close_cents: 125_000,
+            factor: 1000,
+            ..paper("02", "LOTE3", "BRLOTEACNOR1")
+        };
+        // Só fracionário: volume sem preço.
+        let only_odd = Paper {
+            market: "020",
+            volume_cents: 10_000,
+            ..paper("96", "ONLY3F", "BRONLYACNOR2")
+        };
+        let lines: Vec<String> = [
+            fict,
+            odd,
+            paper("02", "FICT11", "BRFICTCDAM10"),
+            fund,
+            thousand,
+            // Fora do universo: ETF, BDR, opção, direito.
+            paper("14", "ETFX11", "BRETFXCTF005"),
+            paper("34", "AAPL34", "BRAAPLBDR004"),
+            Paper {
+                market: "070",
+                ..paper("78", "FICTA420", "BRFICTACNPR6")
+            },
+            Paper {
+                factor: 100,
+                ..paper("10", "FICT1", "BRFICTD01OR4")
+            },
+            only_odd,
+        ]
+        .iter()
+        .map(line)
+        .collect();
+        let (date, quotes) = parse_cotahist(&file(&lines), Some(date!(2026 - 11 - 27))).unwrap();
+        assert_eq!(date, date!(2026 - 11 - 27));
+        let by = |s: &str| quotes.iter().find(|q| q.symbol == s).cloned().unwrap();
+        assert_eq!(quotes.len(), 5);
+        let fict = by("FICT4");
+        assert_eq!(fict.kind, Kind::Stock);
+        assert_eq!(fict.close, Some(dec!(42.14)));
+        // Lote padrão + fracionário.
+        assert_eq!(fict.traded_value, dec!(2744001412.00) + dec!(11288788.55));
+        assert_eq!(fict.trades, 920);
+        assert_eq!(by("FICT11").kind, Kind::Unit);
+        assert_eq!(by("FAKE11").kind, Kind::Fund);
+        assert_eq!(by("FAKE11").short_name, "FII FAKE");
+        assert_eq!(by("LOTE3").close, Some(dec!(1.25)));
+        let only = by("ONLY3");
+        assert_eq!(only.close, None);
+        assert_eq!(only.traded_value, dec!(100));
+    }
+
+    #[test]
+    fn a_file_of_another_day_or_without_header_is_refused() {
+        assert_eq!(
+            parse_cotahist(&file(&[]), Some(date!(2026 - 11 - 26))),
+            Err(CotahistError::WrongDate {
+                expected: date!(2026 - 11 - 26),
+                found: date!(2026 - 11 - 27)
+            })
+        );
+        assert_eq!(
+            parse_cotahist(b"<html>manutencao</html>", None),
+            Err(CotahistError::MissingHeader)
+        );
+        let mut broken = file(&[]);
+        broken.extend_from_slice(b"01short\r\n");
+        assert!(matches!(
+            parse_cotahist(&broken, None),
+            Err(CotahistError::BadLine(_))
+        ));
+    }
+
+    #[test]
+    fn file_names_and_kinds() {
+        assert_eq!(
+            session_file(date!(2026 - 03 - 02)),
+            "COTAHIST_D02032026.ZIP"
+        );
+        for kind in [Kind::Stock, Kind::Unit, Kind::Fund] {
+            assert_eq!(Kind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(Kind::parse("etf"), None);
+        assert_eq!(classify("08", "010", "BRFICTACNOR1"), Some(Kind::Stock));
+        assert_eq!(classify("12", "010", "BRFICTACNOR1"), None);
+        assert_eq!(classify("02", "010", "USFICTACNOR1"), None);
+        for indicator in Indicator::ALL {
+            assert_eq!(Indicator::parse(indicator.column()), Some(indicator));
+        }
+        assert!(Indicator::Vacancy.applies_to(Universe::Funds));
+        assert!(!Indicator::Vacancy.applies_to(Universe::Stocks));
+        assert!(!Indicator::Roe.applies_to(Universe::Funds));
+        assert_eq!(Universe::Stocks.kinds(), &["stock", "unit"]);
+    }
+
+    #[test]
+    fn liquidity_dividends_and_change() {
+        assert_eq!(average_liquidity(&[dec!(100), dec!(50)], 3), Some(dec!(50)));
+        assert_eq!(average_liquidity(&[], 0), None);
+        let today = date!(2026 - 11 - 30);
+        let events = [
+            (date!(2025 - 11 - 30), dec!(9)),
+            (date!(2025 - 12 - 01), dec!(1)),
+            (date!(2026 - 11 - 30), dec!(2)),
+            (date!(2026 - 12 - 15), dec!(5)),
+        ];
+        assert_eq!(dividends_12m(&events, today), dec!(3));
+        assert_eq!(change(dec!(11), Some(dec!(10))), Some(dec!(0.1)));
+        assert_eq!(change(dec!(11), Some(dec!(0))), None);
+        assert_eq!(change(dec!(11), None), None);
+    }
+
+    fn figure(value: Decimal) -> Figure {
+        Figure::known(value)
+    }
+
+    fn period() -> PeriodFigures {
+        let gap = Figure::missing(Gap::NotReported);
+        PeriodFigures {
+            period_start: date!(2025 - 10 - 01),
+            period_end: date!(2026 - 09 - 30),
+            template: Template::Commercial,
+            sources: Vec::new(),
+            revenue: figure(dec!(1000)),
+            net_income: figure(dec!(100)),
+            equity: figure(dec!(500)),
+            equity_controlling: figure(dec!(500)),
+            gross_debt: gap,
+            cash: gap,
+            net_debt: gap,
+            ebit: gap,
+            depreciation_amortization: gap,
+            ebitda: gap,
+            operating_cash_flow: gap,
+            roe: figure(dec!(0.2)),
+            net_margin: figure(dec!(0.1)),
+            ebitda_margin: Figure::missing(Gap::Holding),
+            net_debt_to_ebitda: Figure::missing(Gap::Holding),
+            net_debt_to_equity: figure(dec!(0.5)),
+        }
+    }
+
+    fn company(eps: Figure) -> AssetFundamentals {
+        let count = YearCount {
+            positive: 0,
+            known: 0,
+            window: 5,
+            gap: Some(Gap::NoFiling),
+        };
+        AssetFundamentals::Company(Box::new(CompanyMetrics {
+            cvm_code: 99901,
+            name: "CIA FICTICIA SA".into(),
+            template: Template::Commercial,
+            holding: false,
+            judicial_recovery: Some(false),
+            issuer_status: None,
+            registration_status: None,
+            years: Vec::new(),
+            trailing: Some(period()),
+            profitable_years: count,
+            positive_operating_cash_years: count,
+            revenue_cagr: figure(dec!(0.05)),
+            earnings_cagr: Figure::missing(Gap::InsufficientHistory),
+            latest_filing: None,
+            shares: Some(dec!(1000)),
+            earnings_per_share: eps,
+            book_value_per_share: figure(dec!(20)),
+            synced_at: None,
+        }))
+    }
+
+    fn input<'a>(
+        kind: Kind,
+        fundamentals: Option<&'a AssetFundamentals>,
+        dividends: Option<&'a [(Date, Decimal)]>,
+    ) -> ScreenInput<'a> {
+        ScreenInput {
+            symbol: "FICT3",
+            kind,
+            isin: "BRFICTACNOR1",
+            short_name: "FICTICIA",
+            price: dec!(10),
+            price_date: date!(2026 - 11 - 27),
+            previous_close: Some(dec!(9.5)),
+            liquidity: Some(dec!(1000000)),
+            sessions: 30,
+            trading_name: Some("FICTICIA SA"),
+            fundamentals,
+            classification: Classification {
+                sector: Some("Bens Industriais".into()),
+                subsector: None,
+                segment: Some("Motores".into()),
+            },
+            dividends,
+            total_shares: None,
+            today: date!(2026 - 11 - 30),
+        }
+    }
+
+    #[test]
+    fn a_company_row_has_each_indicator_or_its_reason() {
+        let fundamentals = company(figure(dec!(2)));
+        let events = [(date!(2026 - 06 - 01), dec!(0.6))];
+        let row = screen_row(&input(Kind::Stock, Some(&fundamentals), Some(&events)));
+        assert_eq!(row.name, "FICTICIA SA");
+        assert_eq!(row.issuer, "FICT");
+        assert_eq!(row.value(Indicator::PriceToEarnings), Some(dec!(5)));
+        assert_eq!(row.value(Indicator::PriceToBook), Some(dec!(0.5)));
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0.06)));
+        assert_eq!(row.value(Indicator::Roe), Some(dec!(0.2)));
+        assert_eq!(row.value(Indicator::MarketCap), Some(dec!(10000)));
+        assert_eq!(row.gaps[&Indicator::EbitdaMargin], "holding");
+        assert_eq!(row.gaps[&Indicator::EarningsCagr], "insufficient_history");
+        assert_eq!(row.judicial_recovery, Some(false));
+
+        // Prejuízo: P/L sem número.
+        let loss = company(figure(dec!(-1)));
+        let row = screen_row(&input(Kind::Stock, Some(&loss), None));
+        assert_eq!(row.gaps[&Indicator::PriceToEarnings], "non_positive_base");
+        assert_eq!(row.gaps[&Indicator::DividendYield], "no_dividend_data");
+
+        // Unit: nem P/L, nem P/VP, nem valor de mercado pelo preço dela.
+        let row = screen_row(&input(Kind::Unit, Some(&fundamentals), Some(&events)));
+        assert_eq!(row.gaps[&Indicator::PriceToEarnings], "unit");
+        assert_eq!(row.gaps[&Indicator::PriceToBook], "unit");
+        assert_eq!(row.gaps[&Indicator::MarketCap], "unit");
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0.06)));
+    }
+
+    #[test]
+    fn without_fundamentals_the_reason_is_written() {
+        let row = screen_row(&input(Kind::Stock, None, Some(&[])));
+        assert_eq!(row.gaps[&Indicator::Roe], "pending");
+        assert_eq!(row.gaps[&Indicator::PriceToEarnings], "pending");
+        // Sem provento nos 12 meses que a B3 lista: 0%, número de verdade.
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0)));
+        let unsupported = AssetFundamentals::Unsupported(Unsupported::NoCvmCode);
+        let row = screen_row(&input(Kind::Stock, Some(&unsupported), None));
+        assert_eq!(row.gaps[&Indicator::PriceToBook], "no_cvm_code");
+        assert_eq!(row.gaps[&Indicator::MarketCap], "no_shares");
+    }
+
+    fn fund(nav: Figure) -> AssetFundamentals {
+        AssetFundamentals::Fund(Box::new(FundMetrics {
+            cnpj: "00.000.000/0001-91".into(),
+            issuer: "FAKE".into(),
+            name: "FII FICTICIO".into(),
+            reference_date: date!(2026 - 10 - 31),
+            net_assets: figure(dec!(1000000.123)),
+            shares: figure(dec!(10000)),
+            nav_per_share: nav,
+            price: None,
+            price_to_book: Figure::missing(Gap::NoQuote),
+            vacancy: Figure::missing(Gap::NoRentalProperty),
+            vacancy_reference_date: None,
+            total_assets: figure(dec!(1100000)),
+            cash_share: figure(dec!(0.05)),
+            synced_at: None,
+        }))
+    }
+
+    #[test]
+    fn a_fund_row_uses_the_value_per_share_and_the_b3_dividends() {
+        let fundamentals = fund(figure(dec!(12.5)));
+        let events = [
+            (date!(2026 - 10 - 31), dec!(0.1)),
+            (date!(2026 - 09 - 30), dec!(0.1)),
+        ];
+        let mut base = input(Kind::Fund, Some(&fundamentals), Some(&events));
+        base.trading_name = None;
+        let row = screen_row(&base);
+        assert_eq!(row.name, "FICTICIA");
+        assert_eq!(row.value(Indicator::PriceToBook), Some(dec!(0.8)));
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0.02)));
+        assert_eq!(row.value(Indicator::NetAssets), Some(dec!(1000000.12)));
+        assert_eq!(row.gaps[&Indicator::Vacancy], "no_rental_property");
+        assert!(!row.gaps.contains_key(&Indicator::Roe));
+        let missing = screen_row(&input(Kind::Fund, None, None));
+        assert_eq!(missing.gaps[&Indicator::PriceToBook], "pending");
+        let negative = fund(Figure::missing(Gap::NonPositiveBase));
+        let row = screen_row(&input(Kind::Fund, Some(&negative), None));
+        assert_eq!(row.gaps[&Indicator::PriceToBook], "non_positive_base");
+    }
+
+    #[test]
+    fn the_live_price_redoes_only_what_depends_on_it() {
+        let fundamentals = company(figure(dec!(2)));
+        let events = [(date!(2026 - 06 - 01), dec!(0.6))];
+        let mut row = screen_row(&input(Kind::Stock, Some(&fundamentals), Some(&events)));
+        reprice(&mut row, dec!(20));
+        assert_eq!(row.value(Indicator::PriceToEarnings), Some(dec!(10)));
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0.03)));
+        assert_eq!(row.value(Indicator::Roe), Some(dec!(0.2)));
+        assert_eq!(row.value(Indicator::Price), Some(dec!(20)));
+    }
+
+    fn criteria(universe: Universe) -> Criteria {
+        Criteria {
+            universe,
+            ranges: BTreeMap::new(),
+            include_missing: BTreeSet::new(),
+            sectors: Vec::new(),
+            segments: Vec::new(),
+            exclude_judicial_recovery: false,
+            sort: None,
+            direction: Direction::Asc,
+        }
+    }
+
+    #[test]
+    fn criteria_are_the_persons_and_missing_data_passes_only_if_asked() {
+        let fundamentals = company(figure(dec!(2)));
+        let row = screen_row(&input(Kind::Stock, Some(&fundamentals), None));
+        let mut c = criteria(Universe::Stocks);
+        assert!(c.accepts(&row));
+        c.ranges.insert(
+            Indicator::PriceToEarnings,
+            Range {
+                min: Some(dec!(0)),
+                max: Some(dec!(6)),
+            },
+        );
+        assert!(c.accepts(&row));
+        c.ranges.insert(
+            Indicator::DividendYield,
+            Range {
+                min: Some(dec!(0.05)),
+                max: None,
+            },
+        );
+        // Sem dado de provento: fora, a menos que a pessoa queira.
+        assert!(!c.accepts(&row));
+        c.include_missing.insert(Indicator::DividendYield);
+        assert!(c.accepts(&row));
+        c.sectors = vec!["Financeiro".into()];
+        assert!(!c.accepts(&row));
+        c.sectors = vec!["Bens Industriais".into()];
+        assert!(c.accepts(&row));
+        assert!(!criteria(Universe::Funds).accepts(&row));
+        assert!(c.validate().is_ok());
+    }
+
+    #[test]
+    fn invalid_criteria_are_refused() {
+        let mut c = criteria(Universe::Funds);
+        c.ranges.insert(Indicator::Roe, Range::default());
+        assert_eq!(c.validate(), Err(CriteriaError::NotApplicable("roe")));
+        let mut c = criteria(Universe::Stocks);
+        c.ranges.insert(
+            Indicator::Price,
+            Range {
+                min: Some(dec!(2)),
+                max: Some(dec!(1)),
+            },
+        );
+        assert_eq!(c.validate(), Err(CriteriaError::Inverted("price")));
+        let mut c = criteria(Universe::Stocks);
+        c.sort = Some(SortKey::Indicator(Indicator::Vacancy));
+        assert!(c.validate().is_err());
+        let mut c = criteria(Universe::Stocks);
+        c.include_missing.insert(Indicator::NetAssets);
+        assert!(c.validate().is_err());
+        let mut c = criteria(Universe::Stocks);
+        c.sectors = vec!["x".into(); MAX_LIST + 1];
+        assert_eq!(c.validate(), Err(CriteriaError::TooMany));
+        let mut c = criteria(Universe::Stocks);
+        c.segments = vec!["x".repeat(200)];
+        assert_eq!(c.validate(), Err(CriteriaError::TooLong));
+    }
+
+    #[test]
+    fn criteria_round_trip_through_json() {
+        let json = serde_json::json!({
+            "universe": "funds",
+            "ranges": {"price_to_book": {"min": 0.8, "max": 1.0}, "liquidity": {"min": 100000}},
+            "include_missing": ["vacancy"],
+            "sectors": ["Tijolo"],
+            "sort": "dividend_yield",
+            "direction": "desc"
+        });
+        let c: Criteria = serde_json::from_value(json).unwrap();
+        assert_eq!(c.sort, Some(SortKey::Indicator(Indicator::DividendYield)));
+        assert_eq!(c.direction, Direction::Desc);
+        assert_eq!(c.ranges[&Indicator::Liquidity].min, Some(dec!(100000)));
+        let by_name: Criteria =
+            serde_json::from_value(serde_json::json!({"universe": "stocks", "sort": "name"}))
+                .unwrap();
+        assert_eq!(by_name.sort.map(SortKey::column), Some("name"));
+        assert!(c.validate().is_ok());
+    }
+
+    proptest! {
+        #[test]
+        fn liquidity_is_never_above_the_largest_day(days in proptest::collection::vec(0i64..1_000_000_000, 0..30), extra in 0usize..10) {
+            let traded: Vec<Decimal> = days.iter().map(|d| Decimal::new(*d, 2)).collect();
+            let sessions = traded.len() + extra;
+            if let Some(avg) = average_liquidity(&traded, sessions) {
+                let largest = traded.iter().copied().max().unwrap_or(Decimal::ZERO);
+                prop_assert!(avg <= largest + dec!(0.01));
+                prop_assert!(avg >= Decimal::ZERO);
+            }
+        }
+
+        #[test]
+        fn a_range_accepts_exactly_its_inside(value in -1000i64..1000, min in -1000i64..1000, width in 0i64..500) {
+            let fundamentals = company(figure(Decimal::ONE));
+            let mut row = screen_row(&input(Kind::Stock, Some(&fundamentals), None));
+            row.values.insert(Indicator::Roe, Decimal::from(value));
+            let mut c = criteria(Universe::Stocks);
+            c.ranges.insert(Indicator::Roe, Range { min: Some(Decimal::from(min)), max: Some(Decimal::from(min + width)) });
+            prop_assert_eq!(c.accepts(&row), value >= min && value <= min + width);
+        }
+    }
+}
