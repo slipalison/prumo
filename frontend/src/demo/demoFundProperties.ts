@@ -4,7 +4,8 @@ import { sampleFundProperties, sampleProperty, unknownFund, vacancyPoint } from 
 
 /*
  * Os imóveis dos FIIs na demonstração: dois fundos fictícios, um que informa a
- * receita por imóvel (KNRI11) e um que não informa (HGLG11), com nomes em caixa
+ * receita por imóvel (KNRI11, e o FAKE11 da página de qualquer ativo) e um que
+ * não informa (HGLG11), com nomes em caixa
  * alta como a CVM traz, um imóvel sem estado no endereço e outros tipos
  * (em construção, terreno). Nomes, endereços e números INVENTADOS.
  */
@@ -69,6 +70,8 @@ export const demoFundPropertiesHandlers = [
   http.get("/api/v1/funds/:symbol/properties", ({ params }) => {
     const symbol = String(params.symbol);
     if (symbol === "KNRI11") return HttpResponse.json(demoMixedFund());
+    // O FII da página de qualquer ativo (fora da carteira): a seção dos imóveis aparece lá também.
+    if (symbol === "FAKE11") return HttpResponse.json({ ...demoMixedFund(), symbol });
     if (symbol === "HGLG11") return HttpResponse.json(demoLogisticsFund());
     return HttpResponse.json(unknownFund(symbol));
   }),

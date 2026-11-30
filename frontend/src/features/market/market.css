@@ -21,8 +21,14 @@
   gap: var(--space-3);
 }
 
+/* Numa mesma fileira os critérios têm a mesma altura, e dentro de cada um os
+   campos e o "Incluir quem não tem o dado" vão para o pé: o nome que quebra em
+   duas linhas não desce mais os campos só daquele critério, e as caixas de
+   marcar ficam na mesma linha. O critério sem a caixa de marcar (preço,
+   liquidez) guarda o lugar dela, e os campos dele também se alinham. */
 .market-range {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
   margin: 0;
@@ -32,8 +38,21 @@
   background: var(--surface-sunken);
 }
 
+/* A legenda flutuante deixa de ser o rótulo sobre a borda e vira a primeira
+   linha da caixa (continua sendo o nome do grupo para o leitor de tela). */
 .market-range legend {
-  padding: 0 var(--space-1);
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--space-1);
+  padding: 0;
+}
+
+.market-range__inputs {
+  margin-top: auto;
+}
+
+.market-range:not(:has(.market-range__missing)) .market-range__inputs {
+  margin-bottom: calc(var(--text-sm) * 1.5 + var(--space-1));
 }
 
 .market-range__inputs {
@@ -219,6 +238,28 @@
 
 /* Seção da folha que não se aplica ao papel (FII de papel não tem imóveis)
    não deixa um cartão vazio na página. */
-.panel.market-section:not(:has(section)) {
+.panel.market-section:not(:has(section)),
+.market-stack:not(:has(.market-section section)),
+.market-properties:empty {
   display: none;
+}
+
+/* As seções curtas empilham na coluna da direita; a última estica até a
+   altura da vizinha, e as duas colunas fecham na mesma linha. */
+.market-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-grid);
+  min-width: 0;
+}
+
+.market-stack > .panel:last-of-type {
+  flex: 1;
+}
+
+/* Os imóveis são um painel compacto na folha do ativo; aqui, entre os painéis
+   da página, levam o recheio de todos. */
+.market-properties > .panel--compact {
+  gap: var(--space-3);
+  padding: var(--pad-panel);
 }

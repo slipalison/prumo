@@ -171,7 +171,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
       )}
       {asset.judicial_recovery && <p className="inline-notice">Em recuperação judicial, segundo o cadastro da CVM.</p>}
       <StatStrip items={stats(asset)} />
-      <Grid cols={2} alignStart>
+      <Grid cols={2}>
         <Panel title="Indicadores" subtitle="Razões em %, múltiplos em ×; “—” é número que não existe para o papel (o motivo fica no cursor e para o leitor de tela).">
           <IndicatorGrid asset={asset} />
         </Panel>
@@ -179,22 +179,28 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
           <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now.price} />
         </Panel>
       </Grid>
-      <Grid cols={2} alignStart>
+      {/* As seções da folha do ativo, na ordem da folha: os meses (a mais alta)
+          à esquerda; as curtas (notícias e número mágico) empilhadas à direita,
+          na mesma altura; os imóveis, uma tabela larga, na linha inteira (já
+          vêm num painel próprio, sem moldura em volta). */}
+      <Grid cols={2} className="market-sections">
         <Panel className="market-section">
           <TypicalMonthsSection symbol={asset.symbol} assetClass={assetClass} listedOnB3 />
         </Panel>
-        <Panel className="market-section">
-          <NewsSection symbol={asset.symbol} />
-        </Panel>
-        {assetClass === "br_reits" && (
-          <>
+        <div className="market-stack">
+          <Panel className="market-section">
+            <NewsSection symbol={asset.symbol} />
+          </Panel>
+          {assetClass === "br_reits" && (
             <Panel className="market-section">
               <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
             </Panel>
-            <Panel className="market-section">
-              <FundPropertiesSection symbol={asset.symbol} assetClass={assetClass} />
-            </Panel>
-          </>
+          )}
+        </div>
+        {assetClass === "br_reits" && (
+          <div className="span-full market-properties">
+            <FundPropertiesSection symbol={asset.symbol} assetClass={assetClass} />
+          </div>
         )}
       </Grid>
       <FundamentalsYearly symbol={asset.symbol} assetClass={assetClass} />
