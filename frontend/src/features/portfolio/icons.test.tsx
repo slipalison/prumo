@@ -27,7 +27,7 @@ describe("Carteira", () => {
       quote_at: TREASURY_AT,
     });
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
 
     const row = (name: RegExp) => screen.getAllByRole("button").find((b) => name.test(b.textContent ?? ""));
     const itsa = row(/ITSA4/) as HTMLElement;
@@ -49,7 +49,7 @@ describe("Carteira", () => {
 
   it("sem logo nenhum no servidor, a carteira inteira usa as iniciais", async () => {
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     expect(document.querySelectorAll("img.asset-icon__img")).toHaveLength(0);
     expect(document.querySelectorAll(".asset-icon").length).toBeGreaterThan(3);
   });
@@ -59,7 +59,7 @@ describe("Busca de símbolo", () => {
   it("cada sugestão tem o ícone: logo, iniciais, cripto e Tesouro", async () => {
     setIcons(LOGOS);
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await user.click(screen.getByRole("button", { name: "Adicionar ativo" }));
     const dialog = await screen.findByRole("dialog", { name: "Novo ativo" });
     const combobox = within(dialog).getByRole("combobox", { name: "Ticker ou nome" });
@@ -93,7 +93,7 @@ describe("Lista de logos", () => {
       }),
     );
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await waitFor(() => expect(document.querySelectorAll("img.asset-icon__img").length).toBeGreaterThan(0));
     expect(document.querySelectorAll(".asset-icon").length).toBeGreaterThan(5);
     expect(calls).toBe(1);

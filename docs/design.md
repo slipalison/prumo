@@ -366,16 +366,32 @@ estão em [layout.md](layout.md).
      registrada) o caixa é gasto primeiro e nunca passa do registrado: `cash_used`
      = o menor entre o caixa incluído e a soma dos marcados.
 3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte.
-4. Botão **Calcular** (Enter também calcula).
+4. Botão **Calcular** (Enter também calcula). Com o plano na tela, ele vira
+   **Recalcular**, secundário (contorno, sem dourado): a ação principal passa a
+   ser registrar o que foi comprado, e a tela tem um único botão dourado cheio
+   ("Registrar N comprados"). Mudar o valor descarta o plano, e o "Calcular"
+   volta a ser o primário.
 5. A **linha de cima** (docs/layout.md, 7.1): no desktop (a partir de 1000 px
    de conteúdo) o campo fica na coluna da esquerda, compacto (prumo e pergunta
-   na mesma linha), e ao lado dele **A carteira** (rosca e barras por classe,
-   um ⓘ explica o traço da meta). **Antes do cálculo** o painel mostra a
-   carteira **de hoje** (sem "depois", sem alternância): o campo já nasce no
-   lugar e no tamanho em que vai ficar, em vez de pular da página inteira para
-   a coluna quando o plano chega, e a pessoa vê o ponto de partida enquanto
-   decide quanto aportar. **Com o plano** o mesmo painel vira **A carteira
-   depois do aporte** (Antes/Depois; o pedaço dourado é o que o aporte soma).
+   na mesma linha), e ao lado dele **a carteira por classe** (`BalancePanel`, um ⓘ
+   explica o traço da meta). A visão principal são as **barras com a meta e a
+   distância escrita** ("70,8% · meta 35,0% · 35,8 p.p. acima"), da classe mais
+   longe da meta para a mais perto; a **rosca** é a outra visão do mesmo dado,
+   no seletor do cabeçalho (`Segmented` + `useViewChoice`, chave
+   `aportar.classes`, a escolha fica lembrada). **Antes do cálculo** o painel
+   mostra a carteira **de hoje**, com o título "Renda Fixa está 34,8 p.p. acima
+   da meta" (a mesma regra da Carteira): o campo já nasce no lugar e no
+   tamanho em que vai ficar e a pessoa vê o ponto de partida enquanto decide
+   quanto aportar. **Com o plano**, o título diz o que o aporte faz: "O aporte
+   aproxima 4 classes da meta; Renda Fixa segue 32,4 p.p. acima" (as classes
+   cuja distância até a meta diminui e a que segue mais longe depois;
+   "Este aporte não aproxima nenhuma classe da meta" ou "Com este aporte,
+   todas as classes ficam na meta" nos extremos). Cada barra mostra
+   "23,3% → 24,4%" (o depois em dourado só onde entra dinheiro; a fatia de
+   quem não recebe também muda, porque o total cresce), o pedaço dourado do
+   aporte e a distância **depois** do aporte. Na rosca, a alternância
+   **Antes/Depois** (nasce no antes e escorrega para o depois) e o título
+   "Renda Fixa é 67,4% da carteira depois do aporte".
    Sem carteira para mostrar, o campo fica sozinho e centrado. Em uma coluna só
    (celular, iPad em pé) a ordem é a mesma do desktop e a do DOM, sem `order`
    no CSS: campo, carteira, "Compre N ativos", Avisos e Objetivos.
@@ -387,9 +403,13 @@ estão em [layout.md](layout.md).
      no rodapé; desligado enquanto nada está marcado).
    - **Cartões** numa linha, até onde couberem (mínimo de 200 px), quebrando
      para a seguinte; dois por linha no celular: classe, ticker em destaque,
-     nome, valor, "**12 cotas** × R$ 53,81" e a renda do cartão.
+     nome, valor, "**12 cotas** × R$ 53,81" e a renda do cartão. A linha do
+     nome existe em todo cartão (vazia no título do Tesouro), então o valor e
+     as cotas caem na mesma altura lado a lado; as referências "Sem teto" e o
+     "Comprei" vão para o rodapé do cartão.
    - Abaixo, dois painéis lado a lado: **Avisos (N)** e **Seus objetivos**.
-   - Avisos em linguagem simples ("Ações Internacionais está abaixo da meta,
+   - Avisos em linguagem simples (no painel largo, a ação fica à direita da
+     frase, na mesma linha; no estreito, embaixo dela) ("Ações Internacionais está abaixo da meta,
      mas você não tem nenhum ativo lá — R$ 37.800 ficaram sem destino"), cada
      um com a ação que resolve. "XPTO3 está a R$ 32,50, acima do seu teto de
      R$ 30,00" (ou "acima do seu teto pelo Graham de R$ 30,00") abre a folha do
@@ -449,42 +469,76 @@ estão em [layout.md](layout.md).
 
 ### 2. Carteira
 
-- Layout denso (docs/layout.md § 7.3): `<Page>` com título e um botão
-  **Adicionar ativo** no cabeçalho (some o botão flutuante), uma **faixa de
-  cinco cartões** e, abaixo, a grade `main-aside` (2/3 + 1/3): à esquerda um
-  painel por classe, à direita a rosca por classe, as roscas por setor e o
-  histórico de aportes recolhido. Em 1440×900 a tela mede ~1,3 (antes 3,0).
-- A faixa: **Patrimônio** (count-up; a linha do rótulo traz o **● Ao vivo**
-  com o aviso "B3 com 15 min de atraso", "Conectando ao vivo…" ou a hora da
-  última cotação, e o botão de atualizar), **Resultado do dia**, **Lucro
-  total**, **Abaixo do ideal** e **Análise**. No celular o patrimônio e a
-  análise ocupam a linha inteira.
-- **Resultado do dia**: "▲ +R$ 496,60" e, embaixo, "+1,51% desde o fechamento
-  de 24/11" — o quanto a carteira ganhou ou perdeu desde o fechamento anterior,
-  no preço ao vivo; a compra do dia entra pelo preço pago (conta em
-  `docs/painel.md`). Seta, sinal e cor juntos. No celular sai só a data; o
-  percentual fica. Com o olho fechado, o real vira máscara (sem seta nem cor) e
-  o percentual fica.
-- **Lucro total**: "+R$ 3.150" — o ganho de capital (realizado + não
-  realizado) mais os proventos recebidos. Um ⓘ ("Como se chega no lucro
-  total") abre as três parcelas. O sinal é escrito (`+` / `−`), nunca só cor, e
-  anda com o preço ao vivo (o evento `prices` leva o bloco). Quando algum ativo
-  está sem preço médio, sem cotação ou com uma venda de custo desconhecido, o
-  rótulo vira "Lucro total (parcial)" e o ⓘ diz quem falta ("Parcial: falta o
-  preço médio de HGLG11 …"): o número é só do que se sabe, nada é estimado.
-  Venda de ativo que já saiu da carteira tem aviso próprio no mesmo ⓘ. Com o
-  olho fechado, o ⓘ também sai mascarado.
-- Um painel por classe, na ordem fixa: numa linha, o nome, a barra com o
-  marcador de prumo e "% atual · meta %"; embaixo, **uma linha por ativo**
+**A pergunta da tela é "A carteira está na meta?"**, e a resposta vem no
+`summary` do cabeçalho, pela regra do título da distância
+(`features/portfolio/portfolioStory.ts`, `goalTitle`): "Renda Fixa está 34,8
+p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo." A classe mais
+longe da meta, no sentido dela; com outra a 5 p.p. ou mais no sentido oposto,
+ela entra junto; todas a até **0,5 p.p.** (a mesma folga do selo "abaixo do
+ideal", `IDEAL_TOLERANCE`): "Todas as classes estão na meta". Sem meta
+nenhuma, o resumo diz isso e leva às Metas.
+
+- Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e o botão
+  **Adicionar ativo** no cabeçalho, **uma faixa só de cinco números** e, abaixo,
+  a grade `main-aside`: à esquerda um painel por classe; à direita, no topo, a
+  **Distância da meta**, depois setores, o histórico de aportes recolhido e as
+  classes sem meta e sem ativo (chips). A **Composição** fecha a tela, recolhida.
+  No DOM (e no celular) a Distância da meta vem antes das classes: é a resposta;
+  com duas colunas ela vai para o topo da direita por `grid-template-areas`.
+  Em 1440×900 a tela mede ~1,37 (antes 2,06).
+- **A faixa** (cartões de vidro, cada um uma região com nome):
+  - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
+    ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
+    proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
+    "Conectando ao vivo…" ou a hora da última cotação) com o botão de atualizar.
+    Olho fechado: "R$ •••• no mês", sem seta nem palavra.
+  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11")
+    e o botão **Altas e baixas**, que abre logo abaixo da faixa a região
+    "Altas e baixas de hoje" (antes o painel "Hoje na carteira"): o dia por
+    classe, que filtra, e as cinco maiores altas e baixas. O total do dia não
+    se repete lá. `aria-expanded` e `aria-controls` no botão.
+  - **Rentabilidade no mês** (TWR, duas casas) contra o mês anterior ("abaixo
+    de outubro (+2,31%)"); contra o CDI do mês quando o servidor mandar (dado
+    novo, ver o plano).
+  - **Lucro total** (as três parcelas e o que falta no ⓘ).
+  - **Análise**: os pontos a ver e, embaixo, "2 ativos abaixo do ideal" (com o ⓘ
+    do ideal; some sem nenhum ativo que receba aporte).
+  - "Proventos no mês" e "Aporte no mês" **saíram** (decisão do dono): estão na
+    Renda e no histórico de aportes.
+  - No celular, duas por linha: patrimônio e resultado do dia na linha inteira
+    (o "Altas e baixas" sobe para a linha do rótulo), rentabilidade e lucro
+    lado a lado, a Análise embaixo.
+- **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
+  conclusão do resumo; o subtítulo "Fatia de hoje menos a meta, em p.p.; até
+  0,5 p.p. é na meta". Uma barra divergente por classe a partir da meta (o
+  zero, tracejado, com "meta" escrito no alto), para a direita acima e para a
+  esquerda abaixo, da mais longe para a mais perto; cinza, com a classe do
+  título em dourado; a distância escrita na ponta da linha ("34,8 p.p. acima",
+  "na meta"). O leitor de tela ouve a lista com a fatia e a meta de cada uma.
+  A **rosca por classe** (com a legenda escrita e o título "Renda Fixa é
+  69,8% da carteira") é a outra visão, no seletor do cabeçalho (chave
+  `carteira.classes`).
+- Um painel por classe, **na ordem da distância até a meta** (a mais longe em
+  cima; classe com meta e sem ativo no fim, com o convite para cadastrar): numa
+  linha, o nome, a barra com o marcador de prumo, "% atual · meta %" e a
+  **distância escrita** em texto neutro ("34,8 p.p. acima", "na meta": acima
+  da meta não é bom nem ruim); embaixo, **uma linha por ativo**
   (botão que abre a folha): ícone, ticker e nome, quantidade · preço · PM, valor,
   rentabilidade, fatia da classe × ideal (com a barra fina) e a nota. A linha
   inteira é um botão (e não uma `<table>`) porque o teste de privacidade
   (`components/privacy.test.tsx`, congelado) lê quantidade e "da classe" no
   próprio botão da linha. Classe sem ativo diz "Tem meta e nenhum ativo." (o
   resto no ⓘ) com o botão Adicionar; classes sem meta e sem ativo ficam numa
-  linha de chips.
-- A rosca por classe tem **legenda escrita** (nome e %). Cada classe com setor
-  conhecido ganha o seu painel de rosca por setor (por tipo de fundo nos FIIs).
+  linha de chips, na coluna da direita.
+- **Setores** (`SectorBreakdown`): o título conta o maior setor da classe
+  ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
+  horizontais ordenadas, cinza, com o maior em dourado ("Outros setores" e
+  "Sem setor" no fim, em cinza); a rosca com a lista é a outra visão (chave
+  `carteira.setores`). Com um setor só (100%), só a frase, sem desenho.
+- **Composição** (Sankey), recolhida no fim da tela, na largura inteira: o
+  título conta o maior item do último nível ("Tesouro IPCA+ 2035 é 69,8% da
+  carteira"); o diagrama e as barras empilhadas são as duas visões (chave
+  `carteira.composicao`; no celular só as barras); a tabela num recolher.
 - **Atual × ideal por ativo.** Sob cada ativo que recebe aporte (nota > 0 e
   preço), uma barra fina com um traço no ideal, e o texto "25,3% da classe ·
   ideal 30,0%". O ideal é a fatia `nota ÷ soma das notas` que o motor usa
@@ -495,8 +549,8 @@ estão em [layout.md](layout.md).
   tom neutro): o ideal não muda por causa do teto, e o selo explica por que o
   ativo não recebe agora. Ativo sem nota ou sem
   preço não tem ideal nem selo: mostra só "% da classe" e o aviso que já tinha.
-  Na faixa do topo, o cartão **Abaixo do ideal** ("2 ativos", ou "Nenhum
-  ativo"; o ⓘ explica o ideal); ele não aparece sem nenhum ativo que receba.
+  No celular a barra fina sai (o texto já diz os dois números e o selo cabe na
+  mesma linha), e o único ativo da classe (100% de 100%) não gasta a linha.
   Tudo acompanha o preço ao vivo, porque o evento `prices` leva o ideal.
 - A **rentabilidade** é a própria coluna: `+9,2%` / `−3,0%`, em verde ou
   vermelho, com o **sinal escrito** (cor nunca sozinha; a seta ▲/▼ continua
@@ -516,7 +570,8 @@ estão em [layout.md](layout.md).
   tamanho da folha; antes 1,9–2,4), em duas colunas: à esquerda o resumo
   ("Hoje" e a nota ao vivo), a quantidade com stepper, a chave **Usar preço
   manual** e a linha **Teto de preço** lado a lado, o imposto e o checklist em linhas
-  (pergunta e sim/não na mesma linha) ou o controle de nota manual (0–10) para
+  (pergunta e sim/não na mesma linha; a resposta marcada leva o dourado da
+  escolha do app, igual no Sim e no Não, sem verde nem vermelho) ou o controle de nota manual (0–10) para
   cripto e renda fixa; à direita os **Lançamentos** e os **Fundamentos**. As
   dicas (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos,
   o que são os lançamentos) são ⓘ; a do imposto fica à vista porque muda com a
@@ -581,6 +636,11 @@ estão em [layout.md](layout.md).
     ativo"), liquidez média diária (30 pregões, e a de 90 embaixo) e o CAGR dos
     proventos por cota e da cota (3 anos, e o de 5 embaixo). Reais da
     liquidez passam pelo olho de ocultar valores;
+  - com a regra de Qualidade ligada na Análise, o número leva embaixo, em
+    texto neutro e menor, o corte dela: ROE "acima da regra de 10%", dívida
+    sobre EBITDA "abaixo da regra de 3,0×", P/VP "acima da regra de 1,10",
+    vacância "igual à regra de 15%" (os cortes do Prumo em
+    `domain/analysis/quality.rs`); regra desligada, só o número;
   - número que falta é "—", com o motivo no `title` e em texto `sr-only`
     ("base zero ou negativa", "a conta não veio no balanço"), nunca zero;
   - a fonte e as datas no ⓘ do título ("De onde vêm os fundamentos"): "Fonte:
@@ -1799,10 +1859,12 @@ valor e itens.
 
 ## Painel da Carteira
 
-Faixa do mês, composição e "Hoje na carteira" (`docs/painel.md`). Seta, sinal e
-palavra ("acima"/"abaixo"/"alta"/"baixa") andam juntos; a cor só reforça. Os
-rótulos do Sankey mostram só percentual; reais ficam na tabela e na faixa, todos
-por `useMoney`. No celular o diagrama dá lugar às barras empilhadas.
+A variação do mês no patrimônio, a rentabilidade do mês, a composição
+(recolhida no fim) e as altas e baixas de hoje (a um toque do "Resultado do
+dia"), em `docs/painel.md`. Seta, sinal e palavra ("acima"/"abaixo"/"alta"/
+"baixa") andam juntos; a cor só reforça. Os rótulos do Sankey mostram só
+percentual; reais ficam na tabela e na faixa, todos por `useMoney`. No celular
+o diagrama dá lugar às barras empilhadas.
 
 ## Ocultar valores
 

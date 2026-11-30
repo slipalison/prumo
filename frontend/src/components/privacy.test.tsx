@@ -50,7 +50,7 @@ const eye = () => screen.getByRole("button", { name: "Ocultar valores" });
 
 async function openPortfolio() {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   await screen.findByText(/R\$\s120\.132,23/);
   return rendered;
 }
@@ -95,7 +95,7 @@ describe("Ocultar valores", () => {
     expect(historyCard).toHaveTextContent("•• KNRI11 · •• BTC");
     // O que não é valor segue: percentuais, nomes, notas.
     expect(knri).toHaveTextContent("da classe");
-    expect(screen.getByRole("img", { name: /Carteira por classe: Ações Nacionais/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /p\.p\. acima da meta/ })).toBeInTheDocument();
   });
 
   it("o leitor de tela também lê a máscara: nem o texto só para leitor guarda o valor", async () => {
@@ -126,7 +126,7 @@ describe("Ocultar valores", () => {
     first.unmount();
 
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await waitFor(() => expect(eye()).toHaveAttribute("aria-pressed", "true"));
     await screen.findByRole("region", { name: "Fundos Imobiliários" });
     expectNoMoney();
@@ -290,7 +290,7 @@ describe("Ocultar valores", () => {
     });
     // O título soma ao patrimônio: a abertura padrão espera o total sem ele.
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const rf = screen.getByRole("region", { name: "Renda Fixa" });
     expect(await within(rf).findByText(/0,35 títulos · R\$\s20\.305,65/)).toBeInTheDocument();
 
@@ -377,7 +377,7 @@ describe("Ocultar valores", () => {
 
   it("o botão de olho não carrega valor nenhum no nome", async () => {
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     expect(eye().getAttribute("aria-label")).toBe("Ocultar valores");
   });
 });

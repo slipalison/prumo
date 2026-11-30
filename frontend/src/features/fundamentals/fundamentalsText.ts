@@ -1,3 +1,4 @@
+import type { AnalysisRuleId } from "../../api/analysisTypes";
 import type { AccountTemplate, FundamentalsGap, UnsupportedReason } from "../../api/fundamentalsTypes";
 
 /** O que a pessoa lê no lugar de um número que falta. */
@@ -44,7 +45,7 @@ export const NOT_APPLICABLE_TEXT: Record<NotApplicableReason, string> = {
   insurer:
     "Seguradora: o plano de contas da CVM para seguradora não tem receita líquida, dívida nem EBITDA. O que vale para ela é lucro, patrimônio e ROE.",
   holding:
-    "Holding: o lucro vem das empresas em que ela tem participação (equivalência patrimonial) e não passa pela receita. Margem sobre a receita passaria de 100% sem dizer nada; dívida sobre EBITDA e crescimento da receita também não se aplicam.",
+    "Holding: o lucro vem das participações, não da receita; margem, dívida sobre EBITDA e crescimento da receita não se aplicam.",
 };
 
 /** A dica quando só se sabe que é instituição financeira (o motivo `financial_template`). */
@@ -60,3 +61,37 @@ export const UNSUPPORTED_TEXT: Record<UnsupportedReason, string> = {
   fund_not_found: "O fundo não aparece no informe mensal da CVM.",
   pending: "Buscando os dados na CVM. Volte em alguns minutos.",
 };
+
+/**
+ * O corte por ativo de uma regra de Qualidade da Análise: o número que a regra
+ * usa para dizer se a empresa ou o fundo passa. Os cortes são do Prumo (as
+ * constantes de `backend/src/domain/analysis/quality.rs`, as mesmas que o
+ * texto das regras cita); a regra ligada é a escolha da pessoa.
+ */
+export type QualityCut = {
+  rule: AnalysisRuleId;
+  /** O corte, na unidade do número da folha (fração no ROE e na vacância, vezes na dívida, razão no P/VP). */
+  limit: number;
+  /** Como o corte se escreve: "10%", "3,0×", "1,10", "15%". */
+  label: string;
+};
+
+export const QUALITY_CUTS = {
+  roe: { rule: "quality_roe", limit: 0.1, label: "10%" },
+  leverage: { rule: "quality_leverage", limit: 3, label: "3,0×" },
+  priceToBook: { rule: "quality_fii_pvp", limit: 1.1, label: "1,10" },
+  vacancy: { rule: "quality_fii_vacancy", limit: 0.15, label: "15%" },
+} as const satisfies Record<string, QualityCut>;
+
+/**
+ * O número contra o corte da regra da pessoa, em texto neutro (sem verde nem
+ * vermelho: a folha informa, a Análise é quem diz o que passa): "acima da
+ * regra de 10%". Curto para caber numa linha da coluna. Sem a regra ligada, ou
+ * sem o número, nada.
+ */
+export function cutNote(cut: QualityCut, value: number | null, enabled: ReadonlySet<AnalysisRuleId>): string | null {
+  if (value === null || !enabled.has(cut.rule)) return null;
+  const diff = value - cut.limit;
+  if (Math.abs(diff) < 1e-9) return `igual à regra de ${cut.label}`;
+  return `${diff > 0 ? "acima" : "abaixo"} da regra de ${cut.label}`;
+}

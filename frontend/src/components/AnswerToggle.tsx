@@ -12,13 +12,16 @@ type AnswerToggleProps = {
 };
 
 const OPTIONS = [
-  { answer: true, label: "Sim", tone: "yes" },
-  { answer: false, label: "Não", tone: "no" },
+  { answer: true, label: "Sim" },
+  { answer: false, label: "Não" },
 ] as const;
 
 /**
  * Sim / Não em pílulas. Tocar na opção já marcada desfaz (volta para sem
- * resposta, que não conta na nota). O destaque escorrega entre as duas.
+ * resposta, que não conta na nota). O destaque escorrega entre as duas e é o
+ * da escolha do app (o dourado do segmentado), igual para as duas: "Sim" não
+ * é "bom" nem "Não" é "ruim", é só a resposta marcada. Verde e vermelho ficam
+ * para alta e baixa.
  */
 export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: Readonly<AnswerToggleProps>) {
   return (
@@ -31,7 +34,7 @@ export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: 
             <button
               key={option.label}
               type="button"
-              className={cx("answer__pill", `answer__pill--${option.tone}`, active && "is-active")}
+              className={cx("answer__pill", active && "is-active")}
               aria-pressed={active}
               disabled={disabled}
               onClick={() => onChange(active ? null : option.answer)}
@@ -39,7 +42,7 @@ export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: 
               {active && (
                 <motion.span
                   layoutId={`answer-knob-${questionId}`}
-                  className="answer__knob"
+                  className="answer__knob segmented__knob"
                   transition={SPRING.snappy}
                 />
               )}

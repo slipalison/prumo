@@ -7,7 +7,7 @@ import { server } from "../../test/server";
 
 async function openPortfolio() {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   return rendered;
 }
 

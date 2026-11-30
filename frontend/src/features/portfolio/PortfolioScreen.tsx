@@ -1,75 +1,62 @@
 import { motion } from "motion/react";
 import { useState } from "react";
-import { errorMessage } from "../../api/client";
-import { useRefreshQuotes } from "../../api/queries";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
-import { CountUp } from "../../components/CountUp";
 import { Disclosure } from "../../components/Disclosure";
-import { Donut } from "../../components/Donut";
 import { GlassCard } from "../../components/GlassCard";
-import { IconAlert, IconArrowDown, IconPlus, IconRefresh } from "../../components/icons";
+import { IconAlert, IconArrowDown, IconPlus } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
-import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
-import { LiveBadge } from "../../components/LiveBadge";
+import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
-import { PriceFlash, TrendMark } from "../../components/PriceFlash";
+import { PriceFlash } from "../../components/PriceFlash";
 import { ScoreBadge } from "../../components/ScoreBadge";
-import { useToast } from "../../components/toastContext";
 import { acceptsB3Listing, CLASS_META, classColor, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { formatPercent, plural } from "../../lib/format";
-import { countBelowIdeal, hasIdeal, readIdeal, type IdealReading } from "../../lib/ideal";
-import { useLiveStatus } from "../../lib/liveStatus";
+import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
+import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
 import { SPRING, STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
-import { AnalysisSummary } from "../analysis/AnalysisSummary";
-import { formatSignedPercent } from "../../lib/format";
 import "../ledger/ledger.css";
 import { AddAssetSheet } from "./AddAssetSheet";
+import { ClassGoalPanel } from "./ClassGoalPanel";
+import { CompositionPanel } from "./CompositionPanel";
 import { ContributionHistory } from "./ContributionHistory";
-import { DayResultCard } from "./DayResultCard";
-import { useNarrow } from "./useNarrow";
 import { EditAssetSheet } from "./EditAssetSheet";
-import { PanelDetails } from "./PanelDetails";
-import { PanelStrip } from "./PanelStrip";
-import { ProfitSummary } from "./ProfitSummary";
+import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
+import { PortfolioStrip } from "./PortfolioStrip";
 import { SectorBreakdown } from "./SectorBreakdown";
+import { useNarrow } from "./useNarrow";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
+
+/** A resposta de "a carteira está na meta?" no topo da tela, pela regra do título da distância. */
+function GoalAnswer({ classes }: Readonly<{ classes: ClassSummary[] }>) {
+  const shares = classShares(classes);
+  if (!hasTargets(shares)) {
+    return (
+      <>
+        Sem metas por classe ainda: <a href="#/ajustes/metas">defina em Metas</a> para ver o que está fora delas.
+      </>
+    );
+  }
+  const answer = goalTitle(shares);
+  return answer ? <>{answer}.</> : null;
+}
 
 export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const [adding, setAdding] = useState<{ open: boolean; initialClass?: AssetClass }>({ open: false });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [justCreated, setJustCreated] = useState<Asset | null>(null);
-  const refresh = useRefreshQuotes();
-  const toast = useToast();
-  const live = useLiveStatus();
-  const belowIdeal = countBelowIdeal(portfolio.assets);
-  const delayedB3 = portfolio.assets.some((a) => a.listed_on_b3 && a.price_source === "quote");
 
   const editing =
     portfolio.assets.find((a) => a.id === editingId) ?? (justCreated?.id === editingId ? justCreated : null);
-  const shown = portfolio.classes.filter((c) => c.asset_count > 0 || c.target_percent > 0);
+  const shown = classOrder(portfolio.classes);
   const others = portfolio.classes.filter((c) => c.asset_count === 0 && c.target_percent === 0);
   const sectorClasses = shown.filter((c) => c.asset_count > 0);
   const narrow = useNarrow();
-
-  const refreshQuotes = () => {
-    refresh.mutate(undefined, {
-      onSuccess: (result) => {
-        const failed = result.failed.length ? ` Sem resposta: ${result.failed.join(", ")}.` : "";
-        toast({
-          tone: result.failed.length ? "info" : "success",
-          message: `${result.refreshed} ${plural(result.refreshed, ["cotação atualizada", "cotações atualizadas"])}.${failed}`,
-        });
-      },
-      onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
-    });
-  };
 
   const sectors = sectorClasses.map((c) => (
     <SectorBreakdown
@@ -84,9 +71,10 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   return (
     <Page className="portfolio">
       <PageHeader
-        title="Tudo o que você tem, no eixo certo"
+        title="A carteira está na meta?"
+        summary={<GoalAnswer classes={portfolio.classes} />}
         infoLabel="Sobre a Carteira"
-        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje. Toque num ativo para editar, lançar compra ou venda, ver os fundamentos e dar a nota."
+        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para editar, lançar compra ou venda, ver os fundamentos e dar a nota."
         actions={
           <MagneticButton onClick={() => openAdd()}>
             <IconPlus width={18} height={18} /> Adicionar ativo
@@ -94,39 +82,13 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         }
       />
 
-      <PanelStrip portfolio={portfolio} />
+      <PortfolioStrip portfolio={portfolio} />
 
-      <div className="portfolio__strip">
-        <GlassCard as="section" className="stat-card stat-card--hero" aria-label="Patrimônio">
-          <span className="stat-card__label">Patrimônio</span>
-          <div className="portfolio__total-line">
-            <CountUp value={portfolio.total_value} className="display-number" />
-            <TrendMark value={portfolio.total_value} />
-          </div>
-          <div className="portfolio__quotes">
-            <LiveBadge status={live} updatedAt={portfolio.quotes_updated_at} delayedB3={delayedB3} />
-            <button
-              type="button"
-              className={cx("icon-btn icon-btn--sm", refresh.isPending && "is-spinning")}
-              aria-label="Atualizar cotações"
-              onClick={refreshQuotes}
-              disabled={refresh.isPending}
-            >
-              <IconRefresh />
-            </button>
-          </div>
-        </GlassCard>
+      <Grid cols="main-aside" alignStart className="portfolio__layout">
+        <div className="portfolio__goal">
+          <ClassGoalPanel classes={portfolio.classes} assetCount={portfolio.assets.length} />
+        </div>
 
-        <DayResultCard assets={portfolio.assets} />
-
-        <ProfitSummary profit={portfolio.profit} />
-
-        {hasIdeal(portfolio.assets) && <BelowIdealStat count={belowIdeal} />}
-
-        <AnalysisSummary />
-      </div>
-
-      <Grid cols="main-aside" alignStart>
         <div className="portfolio__classes">
           {shown.map((summary, index) => (
             <ClassSection
@@ -139,6 +101,18 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
             />
           ))}
 
+        </div>
+
+        <div className="portfolio__aside">
+          {narrow ? (
+            // No celular o setor é secundário: fica recolhido, a um toque.
+            <Disclosure summary="Por setor e por tipo de fundo" className="portfolio__sectors">
+              {sectors}
+            </Disclosure>
+          ) : (
+            sectors
+          )}
+          <ContributionHistory />
           {others.length > 0 && (
             <GlassCard as="section" className="more-classes" aria-label="Outras classes">
               <p className="more-classes__label">Sem meta e sem ativo:</p>
@@ -159,22 +133,9 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
             </GlassCard>
           )}
         </div>
-
-        <div className="portfolio__aside">
-          <ClassDonut portfolio={portfolio} />
-          {narrow ? (
-            // No celular o setor é secundário: fica recolhido, a um toque.
-            <Disclosure summary="Por setor e por tipo de fundo" className="portfolio__sectors">
-              {sectors}
-            </Disclosure>
-          ) : (
-            sectors
-          )}
-          <ContributionHistory />
-        </div>
       </Grid>
 
-      <PanelDetails portfolio={portfolio} />
+      <CompositionPanel assets={portfolio.assets} />
 
       <AddAssetSheet
         open={adding.open}
@@ -203,62 +164,6 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   );
 }
 
-/** Quantos ativos estão abaixo da fatia ideal da própria classe. */
-function BelowIdealStat({ count }: Readonly<{ count: number }>) {
-  return (
-    <GlassCard as="section" className={cx("stat-card", count > 0 && "is-below")} aria-label="Abaixo do ideal">
-      <span className="stat-card__label">
-        Abaixo do ideal
-        <InfoTip label="Sobre o ideal de cada ativo" align="start">
-          O ideal de um ativo é a fatia que o aporte mira dentro da classe: a nota dele dividida pela soma das notas de quem
-          recebe aporte. Está abaixo quando passa de 0,5 ponto percentual aquém.
-        </InfoTip>
-      </span>
-      <strong className="stat-card__value">
-        {count > 0 && <IconArrowDown width={16} height={16} />}
-        {count > 0 ? `${count} ${plural(count, ["ativo", "ativos"])}` : "Nenhum ativo"}
-      </strong>
-      <span className="stat-card__detail">{count > 0 ? "abaixo do ideal da classe" : "abaixo do ideal"}</span>
-    </GlassCard>
-  );
-}
-
-/** A rosca por classe, com a legenda escrita: o nome e a fatia nunca dependem da cor. */
-function ClassDonut({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
-  const held = portfolio.classes.filter((c) => c.current_value > 0);
-  return (
-    <Panel title="Por classe" className="class-donut">
-      <div className="class-donut__body">
-        <Donut
-          size={112}
-          thickness={13}
-          label={`Carteira por classe: ${held
-            .map((c) => `${CLASS_META[c.asset_class].label} ${formatPercent(c.current_percent)}`)
-            .join(", ")}`}
-          segments={portfolio.classes.map((c) => ({
-            key: c.asset_class,
-            value: c.current_value,
-            color: classColor(c.asset_class),
-            label: CLASS_META[c.asset_class].label,
-          }))}
-        >
-          <strong className="donut__number donut__number--sm">{portfolio.assets.length}</strong>
-          <span className="donut__caption">{plural(portfolio.assets.length, ["ativo", "ativos"])}</span>
-        </Donut>
-        <ul className="sector-legend class-donut__legend">
-          {held.map((c) => (
-            <li key={c.asset_class} className="sector-legend__item">
-              <span className="sector-legend__dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
-              <span className="sector-legend__name">{CLASS_META[c.asset_class].label}</span>
-              <span className="sector-legend__value">{formatPercent(c.current_percent)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Panel>
-  );
-}
-
 type ClassSectionProps = {
   index: number;
   summary: ClassSummary;
@@ -270,6 +175,7 @@ type ClassSectionProps = {
 function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassSectionProps>) {
   const meta = CLASS_META[summary.asset_class];
   const headingId = `class-${summary.asset_class}`;
+  const gap = summary.current_percent - summary.target_percent;
 
   return (
     <motion.div
@@ -294,6 +200,7 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
           <span className="class-panel__numbers">
             {formatPercent(summary.current_percent)} <span className="muted">· meta {formatPercent(summary.target_percent)}</span>
           </span>
+          <span className={cx("class-panel__gap", isOnTarget(gap) && "is-on-target")}>{gapPhrase(gap)}</span>
         </header>
         {assets.length === 0 ? (
           <div className="class-card__empty">
@@ -429,11 +336,16 @@ function ceilingBlockOf(asset: Asset): CeilingBlock {
   return null;
 }
 
+/** O único ativo da classe que recebe aporte: é sempre 100% dela e o ideal também, então não há o que comparar. */
+const SOLE = 99.95;
+
 function IdealLine({ reading, ceiling }: Readonly<{ reading: IdealReading; ceiling: CeilingBlock }>) {
   const scale = Math.min(Math.max(reading.idealShare, reading.currentShare, 1) * 1.15, 100);
   const at = (value: number) => `${Math.min((value / scale) * 100, 100)}%`;
+  const sole = reading.idealShare >= SOLE && reading.currentShare >= SOLE;
   return (
-    <span className="asset-row__ideal">
+    // O único da classe: no celular a linha sai (portfolio.css), para não gastar uma linha dizendo 100% de 100%.
+    <span className={cx("asset-row__ideal", sole && !reading.below && !ceiling && "is-sole")}>
       <span className="asset-row__ideal-text">
         {formatPercent(reading.currentShare)} da classe <span className="muted">· ideal {formatPercent(reading.idealShare)}</span>
       </span>

@@ -653,7 +653,7 @@ describe("Impostos", () => {
 describe("Instrumento fiscal na folha do ativo", () => {
   it("mostra o padrão, troca e volta ao padrão", async () => {
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     await user.click(within(stocks).getByRole("button", { name: /ITSA4/ }));
     const dialog = await screen.findByRole("dialog", { name: "ITSA4" });
@@ -679,7 +679,7 @@ describe("Instrumento fiscal na folha do ativo", () => {
 
   it("renda fixa por valor não tem a escolha", async () => {
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const rf = screen.getByRole("region", { name: "Renda Fixa" });
     // Na carteira fictícia, a renda fixa é por valor (sem ticker).
     await user.click(within(rf).getByRole("button", { name: /Tesouro IPCA\+ 2035/ }));

@@ -37,6 +37,12 @@ const formatQuick = (value: number) => formatBRL(value).replace(",00", "");
 
 type ContributeScreenProps = { portfolio: Portfolio };
 
+/** O texto do botão do valor: calculando, refazer a conta do plano na tela, ou calcular. */
+function submitLabel(pending: boolean, planned: boolean): string {
+  if (pending) return "Equilibrando…";
+  return planned ? "Recalcular" : "Calcular";
+}
+
 /** O prumo do campo: balança enquanto calcula, comemora o registro e assenta com o plano. */
 function plumbStateOf(pending: boolean, registered: boolean, planned: boolean): PlumbState {
   if (pending) return "swinging";
@@ -207,9 +213,18 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
                 </motion.button>
               ))}
             </fieldset>
-            <MagneticButton type="submit" disabled={amount <= 0} loading={planMutation.isPending} className="ask__submit">
-              {planMutation.isPending ? "Equilibrando…" : "Calcular"}
-              {!planMutation.isPending && <IconArrowRight />}
+            {/* Com o plano na tela, a ação principal é registrar o que foi
+                comprado: refazer a conta vira secundário ("Recalcular"). Mudar
+                o valor descarta o plano, e "Calcular" volta a ser o primário. */}
+            <MagneticButton
+              type="submit"
+              variant={plan ? "ghost" : "primary"}
+              disabled={amount <= 0}
+              loading={planMutation.isPending}
+              className="ask__submit"
+            >
+              {submitLabel(planMutation.isPending, plan !== null)}
+              {!planMutation.isPending && !plan && <IconArrowRight />}
             </MagneticButton>
           </form>
           {noGoals && (

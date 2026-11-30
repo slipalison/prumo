@@ -11,7 +11,7 @@ import { formatTradeDate, kindLabel, kindsFor, priceLabel, quantityDelta, quanti
 
 async function openAsset(symbol: RegExp, name: string) {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   await rendered.user.click(screen.getByRole("button", { name: symbol }));
   const dialog = await screen.findByRole("dialog", { name });
   const ledger = within(dialog).getByRole("region", { name: "Lançamentos" });
@@ -24,7 +24,7 @@ const lastRequest = (method: string, path: string) =>
 describe("Lançamentos", () => {
   it("a linha da Carteira mostra preço médio e rentabilidade, só quando há custo", async () => {
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     const itsa = within(stocks).getByRole("button", { name: /ITSA4/ });
     expect(within(itsa).getByText(/2\.500 ações · R\$\s11,20 · PM R\$\s10,00/)).toBeInTheDocument();
@@ -247,7 +247,7 @@ describe("Lançamentos", () => {
   it("o cadastro aceita o preço médio de entrada e, na renda fixa, o aplicado", async () => {
     const rendered = renderApp("carteira");
     const { user } = rendered;
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await user.click(screen.getByRole("button", { name: "Adicionar ativo" }));
     let dialog = await screen.findByRole("dialog", { name: "Novo ativo" });
     await user.type(within(dialog).getByRole("combobox", { name: "Ticker ou nome" }), "kncr");
@@ -299,7 +299,7 @@ describe("Lançamentos com os valores ocultos", () => {
   it("PM, custo, resultado, lucro e o livro saem mascarados; a rentabilidade em % fica", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     const itsa = within(stocks).getByRole("button", { name: /ITSA4/ });
     expect(itsa).toHaveTextContent(`PM ${MASK_BRL}`);

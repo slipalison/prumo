@@ -1,30 +1,37 @@
 # Painel da Carteira
 
-Quatro blocos na tela Carteira: a faixa de indicadores do mês, o cartão
-"Resultado do dia" na faixa do patrimônio, a composição e "Hoje na carteira".
-Informa o que aconteceu; não recomenda nada.
+O que a faixa do topo da Carteira conta do mês e do dia, a composição
+(recolhida no fim da tela) e as altas e baixas de hoje (a um toque do cartão
+"Resultado do dia"). Informa o que aconteceu; não recomenda nada.
 
-## Faixa de indicadores (`GET /portfolio/month`)
+## O mês na faixa do topo (`GET /portfolio/month`)
 
 Tudo sai da série diária (`portfolio_snapshots`, mais a foto parcial de hoje).
 
-- **Patrimônio no mês**: patrimônio ao vivo menos o patrimônio do último dia
-  do mês anterior (e o percentual sobre ele). A conta final é feita na tela com
-  o total ao vivo; o servidor entrega o patrimônio do fim do mês anterior.
-  Inclui aportes e proventos.
-- **Rentabilidade**: TWR pela cota, do fechamento do mês anterior até hoje; ao
-  lado, a do mês anterior (do fechamento de dois meses atrás ao do mês passado).
-  Série que começou no meio do mês mede da primeira cota (`full_window: false`).
-- **Proventos**: soma do `income` (líquido) dos dias do mês; o anterior, inteiro.
-- **Aporte**: soma do `net_flow` dos dias (aportes menos retiradas).
+- **Variação do patrimônio no mês**, sob o patrimônio: patrimônio ao vivo menos
+  o patrimônio do último dia do mês anterior ("▲ R$ 9.858,23 acima do fim de
+  outubro"). A conta final é feita na tela com o total ao vivo; o servidor
+  entrega o patrimônio do fim do mês anterior. Inclui aportes e proventos.
+- **Rentabilidade no mês** (cartão próprio): TWR pela cota, do fechamento do
+  mês anterior até hoje, com duas casas; ao lado, a do mês anterior (do
+  fechamento de dois meses atrás ao do mês passado). Série que começou no meio
+  do mês mede da primeira cota (`full_window: false`).
+- Proventos e aporte do mês (`current.income`, `current.contribution`) seguem
+  na resposta, mas **saíram da Carteira** (decisão do dono): estão na Renda e no
+  histórico de aportes.
 
 Mês em andamento contra mês fechado tende a mostrar menos; o ⓘ avisa. O sentido
 vem escrito ("acima", "abaixo", "igual"), nunca só pela seta ou cor. Com os
-valores ocultos, os reais viram máscara e a comparação deles some.
-Conta: `backend/src/domain/panel.rs`.
+valores ocultos, a variação do patrimônio vira "R$ •••• no mês", sem seta nem
+palavra; o percentual da rentabilidade fica. Sem série (ou com a API fora), a
+variação e o cartão da rentabilidade não aparecem. Conta:
+`backend/src/domain/panel.rs`.
 
 ## Composição (só tela, sobre `GET /portfolio`)
 
+Recolhida no fim da Carteira, na largura inteira; o título conta o maior item
+do último nível ("Tesouro IPCA+ 2035 é 69,8% da carteira"). Diagrama e barras
+empilhadas são as duas visões, no seletor do cabeçalho, com a escolha lembrada.
 Árvore carteira → classe → ... com altura proporcional ao valor. Último nível
 à escolha: **Setor** (em FIIs, o tipo do fundo), **Segmento** (pula o setor) ou
 **Ativo** (carteira → classe → setor → ativo). Sem classificação da fonte,
@@ -34,7 +41,7 @@ sobreporiam ficam de fora (a tabela traz tudo). SVG próprio, sem dependência.
 No celular só há as barras empilhadas (uma por classe, legenda escrita). A
 tabela "Ver como tabela" dá valor e fatia de cada item.
 
-## Hoje na carteira e Resultado do dia (`GET /portfolio/day-reference`)
+## Resultado do dia e altas e baixas de hoje (`GET /portfolio/day-reference`)
 
 O servidor devolve, por ativo cotado, o **fechamento anterior**: o preço na
 última foto diária anterior ao dia da cotação (fim de semana: cotação de sexta
@@ -75,10 +82,10 @@ entram.
   Diz contra qual fechamento mediu (o mais recente). Com os valores ocultos, o
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
   API fora, o cartão some.
-- **Hoje na carteira** (painel ao lado da composição): o mesmo total na
-  primeira linha, o dia por classe (resultado e % sobre a base da classe) e as
-  5 maiores altas e baixas pela **variação do preço** (preço agora ÷
-  fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
+- **Altas e baixas de hoje** (a região que o botão "Altas e baixas" do cartão
+  abre logo abaixo da faixa; o total do dia fica só no cartão): o dia por
+  classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
+  pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
   e ativo vendido inteiro contam no total e na classe, mas não nas listas.
 
 Em ativo no exterior a variação inclui o câmbio (valores em reais).

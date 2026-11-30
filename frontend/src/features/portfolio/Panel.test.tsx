@@ -15,11 +15,12 @@ const MONEY = /R\$\s*\d/;
 
 async function openPortfolio() {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   return rendered;
 }
 
-const strip = () => screen.findByRole("region", { name: "Indicadores do mês" });
+/** Um cartão da faixa do topo, pelo nome da região. */
+const card = (name: string) => screen.findByRole("region", { name });
 
 /** Texto da região mais os atributos que o leitor de tela lê no lugar dele. */
 function heardIn(root: HTMLElement): string[] {
@@ -39,44 +40,34 @@ afterEach(() => {
   window.matchMedia = realMatchMedia;
 });
 
-describe("Faixa de indicadores do mês", () => {
-  it("mostra os quatro números, cada um contra o mês anterior, com o sentido escrito", async () => {
+describe("Faixa de números do topo", () => {
+  it("o patrimônio traz a variação do mês e a rentabilidade, o mês anterior; proventos e aporte do mês saem", async () => {
     await openPortfolio();
-    const region = await strip();
-    const stat = (label: RegExp) => within(region).getByText(label).closest(".stat") as HTMLElement;
-
     // 120.132,23 contra os 112.000,00 do fim de outubro.
-    const patrimony = stat(/^Patrimônio no mês/);
-    expect(patrimony).toHaveTextContent(/\+R\$\s8\.132,23/);
-    expect(patrimony).toHaveTextContent("+7,3% · acima do fim de outubro");
+    const patrimony = await card("Patrimônio");
+    await waitFor(() => expect(patrimony).toHaveTextContent(/▲\s?R\$\s8\.132,23 acima do fim de outubro/));
 
-    const ret = stat(/^Rentabilidade em novembro/);
-    expect(ret).toHaveTextContent("+1,8%");
-    expect(ret).toHaveTextContent("abaixo de outubro (+2,3%)");
+    const ret = await card("Rentabilidade no mês");
+    expect(ret).toHaveTextContent("+1,84%");
+    expect(ret).toHaveTextContent("abaixo de outubro (+2,31%)");
 
-    const income = stat(/^Proventos em novembro/);
-    expect(income).toHaveTextContent(/R\$\s410,25/);
-    expect(income).toHaveTextContent(/acima de outubro \(R\$\s380,00\)/);
-
-    const contribution = stat(/^Aporte em novembro/);
-    expect(contribution).toHaveTextContent(/R\$\s1\.750,00/);
-    expect(contribution).toHaveTextContent(/acima de outubro \(R\$\s1\.200,00\)/);
+    expect(screen.queryByText(/^Proventos em /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Aporte em /)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Indicadores do mês" })).not.toBeInTheDocument();
   });
 
   it("diz abaixo e igual, sem depender da cor", async () => {
     panelState.month = sampleMonth({
       previous_month_end: { date: "2026-10-30", value: 130_000 },
       current_return: { from: "2026-10-30", to: "2026-11-25", return_percent: -0.8, full_window: true },
-      current: { income: 380, contribution: 0 },
-      previous: { income: 380, contribution: 0 },
+      previous_return: { from: "2026-09-30", to: "2026-10-30", return_percent: -0.8, full_window: true },
     });
     await openPortfolio();
-    const region = await strip();
-    expect(region).toHaveTextContent(/−R\$\s9\.867,77/);
-    expect(region).toHaveTextContent("−7,6% · abaixo do fim de outubro");
-    expect(region).toHaveTextContent("−0,8%");
-    expect(region).toHaveTextContent(/igual a outubro \(R\$\s380,00\)/);
-    expect(region).toHaveTextContent("Nada neste mês nem em outubro");
+    const patrimony = await card("Patrimônio");
+    await waitFor(() => expect(patrimony).toHaveTextContent(/▼\s?R\$\s9\.867,77 abaixo do fim de outubro/));
+    const ret = await card("Rentabilidade no mês");
+    expect(ret).toHaveTextContent("−0,80%");
+    expect(ret).toHaveTextContent("igual a outubro (−0,80%)");
   });
 
   it("série que começou no meio do mês: janela curta e sem mês anterior para comparar", async () => {
@@ -87,64 +78,71 @@ describe("Faixa de indicadores do mês", () => {
       previous: { income: 0, contribution: 0 },
     });
     await openPortfolio();
-    const region = await strip();
-    expect(region).toHaveTextContent("A carteira ainda não tem um fim de mês para comparar.");
-    expect(region).toHaveTextContent("Sem outubro para comparar · desde 12/11");
-    expect(region).toHaveTextContent(/R\$\s410,25/);
+    const ret = await card("Rentabilidade no mês");
+    expect(ret).toHaveTextContent("Sem outubro para comparar · desde 12/11");
+    expect(await card("Patrimônio")).not.toHaveTextContent(/fim de outubro/);
   });
 
   it("sem dias para medir a rentabilidade, diz isso", async () => {
     panelState.month = sampleMonth({ current_return: null });
     await openPortfolio();
-    expect(await strip()).toHaveTextContent("Ainda sem dias para medir neste mês.");
+    expect(await card("Rentabilidade no mês")).toHaveTextContent("Ainda sem dias para medir neste mês.");
   });
 
-  it("sem série ou com a API fora, a faixa não aparece e a carteira segue", async () => {
+  it("sem série, a rentabilidade do mês não aparece e a carteira segue", async () => {
     panelState.month = sampleMonth({ as_of: null });
     await openPortfolio();
     await waitFor(() => expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument());
-    expect(screen.queryByRole("region", { name: "Indicadores do mês" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
+    expect(await card("Patrimônio")).not.toHaveTextContent(/fim de outubro/);
   });
 
   it("a API fora não derruba a tela", async () => {
     server.use(http.get("/api/v1/portfolio/month", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
     await openPortfolio();
     expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Indicadores do mês" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
   });
 
-  it("com o olho fechado, os reais viram máscara e a comparação deles some; os percentuais ficam", async () => {
+  it("com o olho fechado, a variação do patrimônio vira máscara sem sentido; o percentual do mês fica", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     await openPortfolio();
-    const region = await strip();
-    for (const text of heardIn(region)) expect(text).not.toMatch(MONEY);
-    expect(region).toHaveTextContent(MASK_BRL);
-    expect(region).toHaveTextContent("+7,3% · acima do fim de outubro");
-    expect(region).toHaveTextContent("abaixo de outubro (+2,3%)");
-    expect(region).toHaveTextContent("outubro inteiro, valores ocultos");
-    // Sem "acima de outubro" para o que é dinheiro: diria se o mês foi maior.
-    expect(region).not.toHaveTextContent(/acima de outubro \(/);
+    const patrimony = await card("Patrimônio");
+    await waitFor(() => expect(patrimony).toHaveTextContent(`${MASK_BRL} no mês`));
+    for (const text of heardIn(patrimony)) expect(text).not.toMatch(MONEY);
+    expect(patrimony).not.toHaveTextContent(/acima|abaixo|▲|▼/);
+    expect(await card("Rentabilidade no mês")).toHaveTextContent("abaixo de outubro (+2,31%)");
   });
 });
 
 describe("Composição", () => {
-  const region = () => screen.findByRole("region", { name: "Composição" });
+  /** A composição fica recolhida no fim da tela: abre e devolve o bloco. */
+  async function region(user: Awaited<ReturnType<typeof openPortfolio>>["user"]) {
+    const block = await screen.findByRole("region", { name: "Composição da carteira" });
+    await user.click(within(block).getByText("Composição da carteira", { selector: ".disclosure__summary span" }));
+    return block;
+  }
 
-  it("abre no diagrama até o ativo, com a descrição para o leitor de tela", async () => {
-    await openPortfolio();
-    const panel = await region();
-    const diagram = within(panel).getByRole("img", { name: /^Composição da carteira até ativo: Renda Fixa 70,8%, Ações Nacionais 23,3%/ });
+  it("começa recolhida no fim; aberta, mostra o diagrama até o ativo com a conclusão e a descrição", async () => {
+    const { user } = await openPortfolio();
+    const block = await screen.findByRole("region", { name: "Composição da carteira" });
+    expect(block.querySelector("details")).not.toHaveAttribute("open");
+    const panel = await region(user);
+    expect(within(panel).getByRole("heading", { name: /^Tesouro IPCA\+ 2035 é 70,8% da carteira$/ })).toBeInTheDocument();
+    const diagram = within(panel).getByRole("img", { name: /Composição da carteira até ativo: Renda Fixa 70,8%, Ações Nacionais 23,3%/ });
+    expect(diagram.getAttribute("aria-label")).toMatch(/^Tesouro IPCA\+ 2035 é 70,8% da carteira\./);
     expect(diagram.getAttribute("aria-label")).toMatch(/Fundos Imobiliários \d+,\d%/);
     // Nome e fatia no próprio desenho; reais só na tabela.
     expect(diagram).toHaveTextContent("Carteira");
     expect(diagram).toHaveTextContent("ITSA4");
     expect(diagram.textContent).not.toMatch(MONEY);
     expect(within(panel).getByRole("button", { name: "Ativo", pressed: true })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Diagrama", pressed: true })).toBeInTheDocument();
   });
 
   it("troca o último nível: setor, segmento e ativo", async () => {
     const { user } = await openPortfolio();
-    const panel = await region();
+    const panel = await region(user);
     await user.click(within(panel).getByRole("button", { name: "Setor" }));
     const bySector = within(panel).getByRole("img", { name: /até setor/ });
     expect(bySector).toHaveTextContent("Financeiro");
@@ -160,7 +158,7 @@ describe("Composição", () => {
 
   it("a tabela traz cada valor em reais e a fatia da carteira", async () => {
     const { user } = await openPortfolio();
-    const panel = await region();
+    const panel = await region(user);
     await user.click(within(panel).getByText("Ver como tabela"));
     const table = within(panel).getByRole("table", { name: /Composição da carteira: valor e fatia/ });
     const row = within(table).getByRole("row", { name: /ITSA4/ });
@@ -170,30 +168,35 @@ describe("Composição", () => {
     expect(within(table).getByRole("row", { name: /^Ações Nacionais Classe/ })).toHaveTextContent("Classe");
   });
 
-  it("as barras empilhadas escrevem o nome e a fatia de cada parte, por classe", async () => {
-    const { user } = await openPortfolio();
-    const panel = await region();
+  it("as barras empilhadas são a outra visão, e a escolha fica lembrada", async () => {
+    const { user, unmount } = await openPortfolio();
+    const panel = await region(user);
     await user.click(within(panel).getByRole("button", { name: "Barras" }));
     await user.click(within(panel).getByRole("button", { name: "Setor" }));
-    expect(within(panel).queryByRole("img", { name: /^Composição da carteira até/ })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("img", { name: /Composição da carteira até/ })).not.toBeInTheDocument();
     const fiis = within(panel).getByRole("list", { name: "Fundos Imobiliários por setor" });
     expect(within(fiis).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tijolo70,3%", "Papel13,0%", "Sem setor16,7%"]);
+    unmount();
+
+    const again = await openPortfolio();
+    const reopened = await region(again.user);
+    expect(within(reopened).getByRole("button", { name: "Barras", pressed: true })).toBeInTheDocument();
   });
 
-  it("no celular só há as barras, sem a escolha de vista", async () => {
+  it("no celular só há as barras, sem a escolha de visão", async () => {
     window.matchMedia = (query: string) =>
       ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList;
-    await openPortfolio();
-    const panel = await region();
-    expect(within(panel).queryByRole("group", { name: "Vista" })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole("img", { name: /^Composição da carteira até/ })).not.toBeInTheDocument();
+    const { user } = await openPortfolio();
+    const panel = await region(user);
+    expect(within(panel).queryByRole("group", { name: "Ver a composição como" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("img", { name: /Composição da carteira até/ })).not.toBeInTheDocument();
     expect(within(panel).getByRole("list", { name: "Ações Nacionais por ativo" })).toBeInTheDocument();
   });
 
   it("sem posição com valor, explica e não desenha", async () => {
     getDb().assets = [];
-    await openPortfolio();
-    const panel = await region();
+    const { user } = await openPortfolio();
+    const panel = await region(user);
     expect(panel).toHaveTextContent("Sem ativo com valor ainda");
     expect(within(panel).queryByRole("img")).not.toBeInTheDocument();
   });
@@ -201,7 +204,7 @@ describe("Composição", () => {
   it("com o olho fechado, nada em reais aparece, nem na tabela", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     const { user } = await openPortfolio();
-    const panel = await region();
+    const panel = await region(user);
     await user.click(within(panel).getByText("Ver como tabela"));
     for (const text of heardIn(panel)) expect(text).not.toMatch(MONEY);
     const row = within(panel).getByRole("row", { name: /ITSA4/ });
@@ -235,11 +238,11 @@ function livePrices(): LivePrices {
 }
 
 describe("Resultado do dia", () => {
-  const card = () => screen.findByRole("region", { name: "Resultado do dia" });
+  const dayCard = () => card("Resultado do dia");
 
   it("mostra o ganho da carteira no dia, em reais e em %, com o fechamento de referência", async () => {
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     // Ações +500,00 e FIIs −3,40 sobre R$ 32.868,25.
     expect(result).toHaveTextContent(/\+R\$\s496,60/);
     expect(result).toHaveTextContent("+1,51%");
@@ -253,7 +256,7 @@ describe("Resultado do dia", () => {
       assets: panelState.references.assets.map((r) => (r.asset_id === "a-knri" ? { ...r, previous_quantity: 5, bought: 710 } : r)),
     };
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     // KNRI11 passa de +20,00 para +10,00 (só as 5 de ontem andaram de 140 para 142).
     expect(result).toHaveTextContent(/\+R\$\s486,60/);
   });
@@ -263,7 +266,7 @@ describe("Resultado do dia", () => {
       assets: panelState.references.assets.map((r) => (r.asset_id === "a-itsa" ? { ...r, previous_close: 11.5 } : r)),
     };
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     // ITSA4 2.500 × (11,20 − 11,50) = −750,00; FIIs −3,40.
     expect(result).toHaveTextContent(/−R\$\s753,40/);
     // Sobre R$ 34.118,25 (o ITSA4 do fechamento a 11,50).
@@ -273,7 +276,7 @@ describe("Resultado do dia", () => {
 
   it("anda com o preço ao vivo", async () => {
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const knri = getDb().assets.find((a) => a.id === "a-knri");
     if (knri) knri.quote_price = 150;
@@ -285,7 +288,7 @@ describe("Resultado do dia", () => {
   it("sem fechamento anterior, diz que ainda não há", async () => {
     panelState.references = { assets: [] };
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     expect(result).toHaveTextContent("—");
     expect(result).toHaveTextContent("sem fechamento anterior ainda");
   });
@@ -293,36 +296,47 @@ describe("Resultado do dia", () => {
   it("a API fora não derruba a tela: o cartão some", async () => {
     server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
     await openPortfolio();
-    await screen.findByRole("region", { name: "Composição" });
+    await screen.findByRole("region", { name: "Composição da carteira" });
     expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Altas e baixas" })).not.toBeInTheDocument();
   });
 
   it("com o olho fechado, o valor vira máscara; o percentual fica", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     await openPortfolio();
-    const result = await card();
+    const result = await dayCard();
     for (const text of heardIn(result)) expect(text).not.toMatch(MONEY);
     expect(result).toHaveTextContent(MASK_BRL);
     expect(result).toHaveTextContent("+1,51%");
   });
 });
 
-describe("Hoje na carteira", () => {
-  const region = () => screen.findByRole("region", { name: "Hoje na carteira" });
+describe("Altas e baixas de hoje", () => {
+  /** As altas e baixas ficam recolhidas: o botão do "Resultado do dia" abre a região logo abaixo da faixa. */
+  async function region(user: Awaited<ReturnType<typeof openPortfolio>>["user"]) {
+    const toggle = within(await card("Resultado do dia")).getByRole("button", { name: "Altas e baixas" });
+    await user.click(toggle);
+    return screen.findByRole("region", { name: "Altas e baixas de hoje" });
+  }
   const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((li) => li.textContent);
 
-  it("abre com o dia da carteira inteira, a soma das classes", async () => {
-    await openPortfolio();
-    const panel = await region();
-    const total = panel.querySelector(".today__total") as HTMLElement;
-    expect(total).toHaveTextContent("Carteira no dia");
-    expect(total).toHaveTextContent("+1,5%");
-    expect(total).toHaveTextContent(/\+R\$\s496,60/);
+  it("começa recolhida; o botão do resultado do dia abre e fecha, e o total não se repete", async () => {
+    const { user } = await openPortfolio();
+    const toggle = within(await card("Resultado do dia")).getByRole("button", { name: "Altas e baixas" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
+    await user.click(toggle);
+    const panel = await screen.findByRole("region", { name: "Altas e baixas de hoje" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).not.toHaveTextContent("Carteira no dia");
+    await user.click(toggle);
+    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
   });
 
   it("lista as maiores altas e baixas do dia, com o sentido escrito, e deixa de fora o que não mexeu", async () => {
-    await openPortfolio();
-    const panel = await region();
+    const { user } = await openPortfolio();
+    const panel = await region(user);
     const gainers = within(panel).getByRole("region", { name: "Maiores altas" });
     expect(names(gainers)).toEqual(["ITSA4 (Ações Nacionais)alta de +1,8%", "KNRI11 (Fundos Imobiliários)alta de +1,4%"]);
     const losers = within(panel).getByRole("region", { name: "Maiores baixas" });
@@ -334,7 +348,7 @@ describe("Hoje na carteira", () => {
 
   it("mostra o dia por classe e filtra pela classe escolhida", async () => {
     const { user } = await openPortfolio();
-    const panel = await region();
+    const panel = await region(user);
     const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
     const stocks = within(classes).getByRole("button", { name: /Ações BR/ });
     expect(stocks).toHaveTextContent(/baixa|alta/);
@@ -354,8 +368,8 @@ describe("Hoje na carteira", () => {
   });
 
   it("anda com o preço ao vivo", async () => {
-    await openPortfolio();
-    const panel = await region();
+    const { user } = await openPortfolio();
+    const panel = await region(user);
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const knri = getDb().assets.find((a) => a.id === "a-knri");
     if (knri) knri.quote_price = 150;
@@ -365,23 +379,18 @@ describe("Hoje na carteira", () => {
     await waitFor(() => expect(names(gainers)[0]).toBe("KNRI11 (Fundos Imobiliários)alta de +7,1%"));
   });
 
-  it("sem fechamento anterior para nenhum ativo, explica", async () => {
+  it("sem fechamento anterior para nenhum ativo, o cartão diz que ainda não há e não oferece as altas e baixas", async () => {
     panelState.references = { assets: [] };
     await openPortfolio();
-    expect(await region()).toHaveTextContent("Ainda sem fechamento anterior para medir o dia");
-  });
-
-  it("a API fora não derruba a tela: o painel do dia some", async () => {
-    server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
-    await openPortfolio();
-    await screen.findByRole("region", { name: "Composição" });
-    expect(screen.queryByRole("region", { name: "Hoje na carteira" })).not.toBeInTheDocument();
+    const result = await card("Resultado do dia");
+    expect(result).toHaveTextContent("sem fechamento anterior ainda");
+    expect(within(result).queryByRole("button", { name: "Altas e baixas" })).not.toBeInTheDocument();
   });
 
   it("com o olho fechado, o valor por classe vira máscara; o percentual fica", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    await openPortfolio();
-    const panel = await region();
+    const { user } = await openPortfolio();
+    const panel = await region(user);
     for (const text of heardIn(panel)) expect(text).not.toMatch(MONEY);
     const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
     expect(classes).toHaveTextContent(MASK_BRL);

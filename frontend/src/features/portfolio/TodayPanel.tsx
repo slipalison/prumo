@@ -56,12 +56,14 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
 }
 
 /**
- * "Hoje na carteira": como o preço dos ativos andou contra o fechamento
- * anterior, por classe, com as maiores altas e baixas. A variação usa o preço
- * ao vivo (a tela se atualiza com o stream); o fechamento anterior vem da série
- * diária. Informa o que aconteceu; não diz o que fazer.
+ * "Altas e baixas de hoje": como o preço dos ativos andou contra o fechamento
+ * anterior, por classe, com as maiores altas e baixas. Abre logo abaixo da
+ * faixa, pelo botão do "Resultado do dia" (o total do dia já está no cartão, e
+ * não se repete aqui). A variação usa o preço ao vivo (a tela se atualiza com
+ * o stream); o fechamento anterior vem da série diária. Informa o que
+ * aconteceu; não diz o que fazer.
  */
-export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
+export function TodayPanel({ id, assets }: Readonly<{ id: string; assets: Asset[] }>) {
   const references = useDayReferences();
   const money = useMoney();
   const [filter, setFilter] = useState<AssetClass | null>(null);
@@ -80,22 +82,16 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
 
   return (
     <Panel
-      title="Hoje na carteira"
+      id={id}
+      title="Altas e baixas de hoje"
       className="today"
-      info="Quanto o preço de cada ativo andou contra o fechamento do pregão anterior, no preço ao vivo. Fora do pregão, vale a última cotação contra o fechamento antes dela. O valor em reais é o que cada posição ganhou ou perdeu desde o fechamento: a compra feita depois dele conta a partir do preço pago, com as taxas, e a venda, até o preço de venda. Ativo com preço manual ou renda fixa por valor não entra. É um retrato do dia, não um sinal de compra ou venda."
-      infoLabel="Sobre Hoje na carteira"
+      info="Quanto o preço de cada ativo andou contra o fechamento do pregão anterior, no preço ao vivo. Fora do pregão, vale a última cotação contra o fechamento antes dela. O valor em reais é o que cada classe ganhou ou perdeu desde o fechamento: a compra feita depois dele conta a partir do preço pago, com as taxas, e a venda, até o preço de venda. Ativo com preço manual ou renda fixa por valor não entra. É um retrato do dia, não um sinal de compra ou venda."
+      infoLabel="Sobre as altas e baixas de hoje"
     >
       {byClass.length === 0 || total === null ? (
         <p className="field__hint">Ainda sem fechamento anterior para medir o dia. Ele aparece depois do primeiro fechamento diário da carteira.</p>
       ) : (
-        <>
-          <p className="today__total">
-            <span className="today__total-label">Carteira no dia</span>
-            <span className="today__class-numbers">
-              <Change percent={total.percent} direction={signDirection(Math.round(total.percent * 10) / 10, 0.05)} />
-              <span className="today__class-money">{signedMoney(money, total.delta)}</span>
-            </span>
-          </p>
+        <div className="today__body">
           <ul className="today__classes" aria-label="Variação do dia por classe">
             {byClass.map((c) => {
               const direction = signDirection(Math.round(c.percent * 10) / 10, 0.05);
@@ -125,7 +121,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
             <MoverList title="Maiores altas" movers={gainers} showClass={active === null} />
             <MoverList title="Maiores baixas" movers={losers} showClass={active === null} />
           </div>
-        </>
+        </div>
       )}
     </Panel>
   );

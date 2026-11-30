@@ -192,7 +192,7 @@ describe("avisos do teto e do limite no plano", () => {
 describe("teto de preço na folha do ativo", () => {
   async function openItsa() {
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     await rendered.user.click(within(stocks).getByRole("button", { name: /ITSA4/ }));
     const dialog = await screen.findByRole("dialog", { name: "ITSA4" });
@@ -261,7 +261,7 @@ describe("teto de preço na folha do ativo", () => {
 
   it("FII: VP e Rendimento no lugar de Bazin e Graham; método sem valor avisa que tira o ativo do aporte", async () => {
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const fiis = screen.getByRole("region", { name: "Fundos Imobiliários" });
     await rendered.user.click(within(fiis).getByRole("button", { name: /TRXF11/ }));
     const dialog = await screen.findByRole("dialog", { name: "TRXF11" });
@@ -351,7 +351,7 @@ describe("selo acima do teto na Carteira", () => {
   it("o ativo acima do teto mostra o selo, e o ideal dele não muda", async () => {
     setCeiling("a-itsa", manual(10));
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     const row = within(stocks).getByRole("button", { name: /ITSA4/ });
     expect(within(row).getByText("acima do teto")).toBeInTheDocument();
@@ -364,7 +364,7 @@ describe("selo acima do teto na Carteira", () => {
     const stored = getDb().assets.find((a) => a.id === "a-knri");
     if (stored) stored.ceiling = { method: "nav", value: null, unavailable_reason: "no_fundamentals" };
     renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const fiis = screen.getByRole("region", { name: "Fundos Imobiliários" });
     const row = within(fiis).getByRole("button", { name: /KNRI11/ });
     expect(within(row).getByText("teto sem valor")).toBeInTheDocument();
@@ -406,7 +406,7 @@ describe("teto e limite com o olho fechado", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     setCeiling("a-itsa", manual(10));
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     const stocks = screen.getByRole("region", { name: "Ações Nacionais" });
     await user.click(within(stocks).getByRole("button", { name: /ITSA4/ }));
     const dialog = await screen.findByRole("dialog", { name: "ITSA4" });

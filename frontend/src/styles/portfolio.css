@@ -49,7 +49,8 @@
 }
 
 /* No celular, duas por linha: o patrimônio e, logo abaixo, o resultado do dia
-   ocupam a linha inteira; lucro e "abaixo do ideal" dividem a seguinte. */
+   ocupam a linha inteira; a rentabilidade do mês e o lucro dividem a
+   seguinte, e a Análise fica com a última. */
 @container page (max-width: 559px) {
   .portfolio__strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -57,6 +58,25 @@
 
   .portfolio__strip > .day-result {
     grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  /* De linha inteira, o "Altas e baixas" sobe para a linha do rótulo. */
+  .portfolio__strip > .day-result > :not(.day-result__toggle) {
+    grid-column: 1 / -1;
+  }
+
+  .portfolio__strip > .day-result > .stat-card__label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .portfolio__strip > .day-result > .day-result__toggle {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
   }
 
   /* Meia largura não comporta "+R$ 3.120,00" no tamanho do desktop sem partir
@@ -81,14 +101,20 @@
     grid-column: 1;
   }
 
-  .portfolio__strip > .health-summary .stat-card__detail {
+  .portfolio__strip > .health-summary .stat-card__value,
+  .portfolio__strip > .health-summary .health-summary__ideal {
+    grid-column: 1;
+  }
+
+  .portfolio__strip > .health-summary .health-summary__link {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
   }
 
   /* A explicação curta sob o número sai: o rótulo e o ⓘ já dizem o que é. O
-     resultado do dia, de linha inteira, fica com o percentual e a data. */
-  .portfolio__strip > .stat-card:not(.stat-card--hero):not(.health-summary):not(.day-result) .stat-card__detail {
+     resultado do dia, de linha inteira, fica com o percentual e a data, e a
+     rentabilidade do mês, com a comparação. */
+  .portfolio__strip > .stat-card:not(.stat-card--hero):not(.health-summary):not(.day-result):not(.month-return) .stat-card__detail {
     display: none;
   }
 }
@@ -132,9 +158,6 @@
   color: var(--danger);
 }
 
-.stat-card.is-below .stat-card__value {
-  color: var(--gold-text);
-}
 
 .stat-card__detail {
   color: var(--text-muted);
@@ -146,6 +169,11 @@
   min-height: 28px;
 }
 
+/* A variação do mês sob o patrimônio: o sentido na seta e na palavra. */
+.stat-card--hero .delta {
+  font-weight: 600;
+}
+
 .portfolio__total-line {
   display: flex;
   align-items: center;
@@ -153,10 +181,9 @@
 }
 
 .portfolio__quotes {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
 }
 
 .portfolio__quotes .icon-btn {
@@ -164,6 +191,34 @@
 }
 
 /* ---------- Colunas ---------- */
+
+/* A distância da meta vem primeiro no DOM (é a resposta da tela): no celular
+   fica logo abaixo da faixa, antes das classes; com duas colunas, vai para o
+   topo da coluna da direita, e as classes ocupam a da esquerda inteira. */
+@container (min-width: 1000px) {
+  .portfolio__layout {
+    grid-template-areas:
+      "classes goal"
+      "classes aside";
+    grid-template-rows: auto 1fr;
+  }
+
+  .portfolio__goal {
+    grid-area: goal;
+  }
+
+  .portfolio__classes {
+    grid-area: classes;
+  }
+
+  .portfolio__aside {
+    grid-area: aside;
+  }
+}
+
+.portfolio__goal {
+  min-width: 0;
+}
 
 .portfolio__sectors {
   display: flex;
@@ -212,8 +267,8 @@
 
 .class-panel__head {
   display: grid;
-  grid-template-columns: auto minmax(60px, 1fr) auto;
-  grid-template-areas: "title bar numbers";
+  grid-template-columns: auto minmax(60px, 1fr) auto auto;
+  grid-template-areas: "title bar numbers gap";
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
@@ -243,12 +298,28 @@
   white-space: nowrap;
 }
 
+/* A distância até a meta: texto neutro (estar acima ou abaixo não é bom nem
+   ruim), com a palavra dizendo o sentido. */
+.class-panel__gap {
+  grid-area: gap;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.class-panel__gap.is-on-target {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
 @container (max-width: 519px) {
   .class-panel__head {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "title numbers"
-      "bar bar";
+      "bar gap";
     gap: var(--space-1) var(--space-3);
   }
 }
@@ -422,6 +493,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Linha estreita (celular): a barra fina sai e o selo cabe na mesma linha do
+   texto, que já diz a fatia e o ideal; a barra volta no painel largo. */
+.asset-row .ideal-bar {
+  display: none;
+}
+
+/* Sem o que comparar (o único ativo da classe), a linha do ideal some no celular. */
+.asset-row__ideal.is-sole {
+  display: none;
+}
+
 .asset-row__score {
   grid-area: score;
   display: inline-flex;
@@ -459,6 +541,14 @@
     display: block;
   }
 
+  .asset-row .ideal-bar {
+    display: block;
+  }
+
+  .asset-row__ideal.is-sole {
+    display: flex;
+  }
+
   .asset-row__qty {
     overflow: visible;
     font-size: var(--text-xs);
@@ -472,6 +562,153 @@
 }
 
 /* ---------- Painel lateral ---------- */
+
+/* O seletor de visão no cabeçalho (Carteira e Aportar): com o título longo
+   (a conclusão), ele desce para a linha de baixo, à direita, em vez de
+   espremer o título. */
+:is(.portfolio, .contribute) .panel__head:has(> .panel__actions > .segmented) {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+:is(.portfolio, .contribute) .panel__head:has(> .panel__actions > .segmented) > .panel__title {
+  flex: 1 1 16rem;
+}
+
+/* ---------- Distância da meta ---------- */
+
+/* Nome · barra divergente a partir da meta · a distância escrita. As linhas
+   dividem as colunas (subgrid), para as barras começarem todas no mesmo x. */
+.goal-distance {
+  display: grid;
+  grid-template-columns: max-content minmax(72px, 1fr) max-content;
+  gap: var(--space-1) var(--space-3);
+}
+
+.goal-distance__scale {
+  position: relative;
+  grid-column: 2;
+  height: 14px;
+}
+
+.goal-distance__list {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goal-distance__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 24px;
+}
+
+.goal-distance__name {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.goal-distance__row.is-focus .goal-distance__name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.goal-distance__track {
+  position: relative;
+  height: 14px;
+}
+
+/* A meta é o zero: a linha tracejada de referência atravessa todas as linhas. */
+.goal-distance__zero {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: var(--goal-zero);
+  border-left: 1.5px dashed var(--chart-reference);
+}
+
+.goal-distance__bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 3px;
+  background: var(--series-context);
+}
+
+.goal-distance__row.is-focus .goal-distance__bar {
+  background: var(--series-focus);
+}
+
+.goal-distance__value {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.goal-distance__row.is-focus .goal-distance__value {
+  color: var(--text);
+}
+
+.goal-distance__row.is-on-target .goal-distance__value {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+/* O rótulo "meta" no alto da linha tracejada, alinhado com a coluna das barras. */
+.goal-distance__meta {
+  position: absolute;
+  left: var(--goal-zero);
+  transform: translateX(-50%);
+  color: var(--chart-label);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* Painel estreito: o nome e a distância numa linha, a barra embaixo. */
+@container (max-width: 299px) {
+  .goal-distance {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .goal-distance__scale {
+    grid-column: 1 / -1;
+  }
+
+  .goal-distance__list {
+    row-gap: var(--space-1);
+  }
+
+  .goal-distance__row {
+    grid-template-areas:
+      "name value"
+      "track track";
+    row-gap: 4px;
+    padding-bottom: var(--space-1);
+  }
+
+  .goal-distance__name {
+    grid-area: name;
+  }
+
+  .goal-distance__value {
+    grid-area: value;
+  }
+
+  .goal-distance__track {
+    grid-area: track;
+  }
+}
 
 .class-donut__body {
   display: flex;
@@ -701,6 +938,12 @@
 
 .edit-asset__checklist .answer__pill {
   min-height: 34px;
+}
+
+/* A resposta marcada leva a tinta da escolha do app (sobre o dourado do
+   segmentado), nos dois temas. */
+.answer__pills .answer__pill.is-active {
+  color: var(--gold-ink);
 }
 
 /* Salvar e remover numa barra que acompanha a rolagem da folha. */
