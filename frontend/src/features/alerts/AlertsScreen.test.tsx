@@ -190,6 +190,8 @@ describe("Alertas: exemplo do resumo", () => {
   it("mostra só os tipos ligados e acompanha a escolha de 'sem valores'", async () => {
     const { user } = open(linkedAlerts());
     const digest = await screen.findByRole("group", { name: "Exemplo do resumo" });
+    // Que o exemplo é fictício está à vista, no subtítulo do painel, não só no ⓘ.
+    expect(screen.getByRole("region", { name: "Como o resumo fica" })).toHaveAccessibleDescription("Exemplo com dados fictícios");
     expect(within(digest).getByText("Proventos amanhã")).toBeInTheDocument();
     expect(digest).toHaveTextContent(/KNRI11 paga amanhã: R\$\s90,00 líquidos\./);
 

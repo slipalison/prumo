@@ -117,7 +117,8 @@ criptografada de ponta a ponta: o Telegram consegue ler. Por isso:
 Nomes de ativos e percentuais sempre vão (sem eles o aviso não diz nada).
 O olho de ocultar valores da barra é outra coisa: esconde a **tela** neste
 navegador; a escolha "sem valores" vale para o que **sai do servidor**. A tela
-mostra um exemplo do resumo (com dados fictícios) que segue as duas.
+mostra um exemplo do resumo (com dados fictícios, dito no subtítulo do
+painel) que segue as duas.
 
 O texto do resumo, do teste e das respostas do bot (`/start`, `/stop`, código
 inválido ou vencido) é o que você lê no Telegram, que é UTF-8: vai em português

@@ -616,9 +616,11 @@ estão em [layout.md](layout.md).
 
 ### 4. Ajustes › Critérios
 
-- Duas listas (Ações e Imobiliário) lado a lado, num painel cada, com o número
-  de perguntas no canto: perguntas editáveis no lugar, adicionar, remover,
-  restaurar padrão.
+- Duas listas (Ações e Imobiliário) lado a lado, num painel cada. O subtítulo
+  do painel diz quantas perguntas são, para que classes valem e quantos ativos
+  usam ("3 perguntas · vale para Ações Nacionais e Ações Internacionais · 1
+  ativo usa"); o selo dourado com a contagem saiu (dourado é dinheiro).
+  Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
 - A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
 
 ### 5.1 Comparar ativos (`#/analise/comparar`)
@@ -1458,9 +1460,10 @@ a configuração do bot estão em [alertas.md](alertas.md).
    e que o olho só esconde a tela) e **Salvar alertas**. Erros
    ficam ao lado do campo (`role="alert"`) e travam o botão; "Descartar
    mudanças" volta ao salvo.
-4. **Como o resumo fica.** Um exemplo, com dados **fictícios** (dito no ⓘ), só dos tipos
-   ligados, no texto exato do servidor (com acento, como chega no Telegram). Acompanha
-   "Sem valores no resumo" na hora, antes de salvar.
+4. **Como o resumo fica.** Um exemplo, com dados **fictícios** (dito à vista, no
+   subtítulo do painel: "Exemplo com dados fictícios"), só dos tipos ligados, no texto
+   exato do servidor (com acento, como chega no Telegram). Acompanha "Sem valores no
+   resumo" na hora, antes de salvar.
 
 Com o olho fechado (ver "Ocultar valores"): a tela só tem valor em reais no
 exemplo do resumo, e ali cada `R$` vira `R$ ••••`, inclusive para o leitor de

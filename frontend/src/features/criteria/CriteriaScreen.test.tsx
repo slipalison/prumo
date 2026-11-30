@@ -15,8 +15,11 @@ const card = (name: string) => screen.getByRole("region", { name });
 describe("Critérios", () => {
   it("lista as duas listas com quem as usa", async () => {
     await openCriteria();
-    expect(within(card("Ações")).getByText(/Ações Nacionais e Ações Internacionais · 1 ativo usa/)).toBeInTheDocument();
-    expect(within(card("Imobiliário")).getByText(/5 ativos usam/)).toBeInTheDocument();
+    // A contagem e o alcance de cada lista são o subtítulo do painel (e a descrição da região).
+    expect(card("Ações")).toHaveAccessibleDescription(
+      `${getDb().checklists.stocks.length} perguntas · vale para Ações Nacionais e Ações Internacionais · 1 ativo usa`,
+    );
+    expect(card("Imobiliário")).toHaveAccessibleDescription(/^6 perguntas · vale para .* · 5 ativos usam$/);
     expect(within(card("Imobiliário")).getAllByRole("listitem")).toHaveLength(6);
   });
 
