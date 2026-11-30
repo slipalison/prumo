@@ -43,6 +43,9 @@
   --gap-stack: var(--space-3);
   --row-height: 40px;
   --touch: 44px;
+  /* Onde um cabeçalho preso ao rolar para no celular: abaixo da marca e dos
+     botões que flutuam no topo (14 px + 44 px), com um respiro. */
+  --sticky-top-mobile: 64px;
 
   /* Texto: os tamanhos que a interface densa usa. */
   --text-2xs: 0.7rem;

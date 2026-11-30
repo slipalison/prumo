@@ -55,7 +55,7 @@
 .typical__cell {
   position: relative;
   /* Mais baixa que a linha padrão: são até dezenas de ativos, e o número cabe. */
-  height: calc(var(--row-height) * 0.8);
+  height: calc(var(--row-height) * 0.7);
   padding: 0 2px;
   border-radius: 6px;
   color: var(--text-subtle);
@@ -138,17 +138,34 @@
   color: var(--text);
 }
 
-/* Abaixo de 1000 px as 13 colunas não cabem: cada ativo vira um bloco com os
-   meses em grade (quatro por linha; seis desde 300 px), o nome do mês antes do
-   número, sem rolagem lateral. A semântica de tabela fica. */
+/* Abaixo de 1000 px as 13 colunas não cabem: o nome do ativo sobe para uma
+   linha própria e os 12 meses ficam numa fileira só embaixo dele, com o
+   cabeçalho dos meses visível e preso ao topo enquanto a lista rola. Antes cada
+   ativo era um bloco de duas fileiras de seis, com o nome do mês repetido em
+   cada célula (~130 px por ativo; 25 ativos passavam de 3.500 px no celular).
+   A semântica de tabela fica. */
 @container (max-width: 999px) {
   .typical__table,
+  .typical__table thead,
   .typical__table tbody,
   .typical__table tfoot {
     display: block;
   }
 
-  .typical__table thead {
+  .typical__table tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 2px;
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .typical__table thead tr {
+    padding: var(--space-1) 0;
+  }
+
+  /* "Ativo" só para o leitor de tela: o nome de cada ativo já encabeça a linha dele. */
+  .typical__table thead th:first-child {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -157,12 +174,8 @@
     white-space: nowrap;
   }
 
-  .typical__table tr {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 3px;
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid var(--border);
+  .typical__table thead th {
+    padding: 0;
   }
 
   .typical__table tbody tr:last-child {
@@ -177,15 +190,85 @@
   .typical__table tbody th,
   .typical__table tfoot th {
     grid-column: 1 / -1;
+    font-size: var(--text-xs);
+    line-height: 1.4;
   }
 
   .typical__cell,
   .typical__count {
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    gap: 1px;
     height: auto;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 4px;
+    font-size: var(--text-2xs);
+  }
+
+  /* O ponto vai ao canto, acima da linha do número (que ocupa quase a célula toda). */
+  .typical__cell.is-recent::after {
+    top: 1px;
+    right: 1px;
+    width: 4px;
+    height: 4px;
+  }
+}
+
+/* O cabeçalho dos meses acompanha a rolagem: com dezenas de ativos, a coluna de
+   cada mês continua nomeada. No celular ele para abaixo da marca e dos botões
+   que flutuam no topo da tela. */
+.typical__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-popover);
+}
+
+@container (max-width: 999px) {
+  .typical__table thead th {
+    position: static;
+    background: none;
+  }
+
+  .typical__table thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-popover);
+  }
+}
+
+@media (max-width: 959px) {
+  .typical__table thead,
+  .typical__table thead th {
+    top: var(--sticky-top-mobile);
+  }
+}
+
+/* Contêiner muito estreito (abaixo de 300 px): doze colunas não cabem nem
+   assim; cada ativo volta a ser um bloco com os meses em grade de quatro, o nome
+   do mês antes do número. */
+@container (max-width: 299px) {
+  .typical__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .typical__table tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    padding: var(--space-2) 0;
+  }
+
+  .typical__cell,
+  .typical__count {
+    flex-direction: column;
+    gap: 1px;
     min-height: var(--touch);
     padding: 2px 4px;
   }
@@ -196,17 +279,6 @@
     font-size: var(--text-2xs);
     font-weight: 600;
     text-transform: capitalize;
-  }
-
-  .typical__count {
-    align-items: center;
-    padding-top: 2px;
-  }
-}
-
-@container (min-width: 300px) and (max-width: 999px) {
-  .typical__table tr {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
