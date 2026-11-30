@@ -101,6 +101,8 @@ describe("Resultados trimestrais", () => {
     expect(within(chart).getByRole("img")).toHaveAccessibleName(/5 empresas no gráfico/);
     expect(chart).toHaveAccessibleName("4 de 5 empresas aumentaram lucro e receita contra o trimestre anterior");
     expect(chart.querySelectorAll(".results-bubbles__dot.is-focus")).toHaveLength(4);
+    // A escolha é lembrada neste navegador (o seletor de visão comum).
+    expect(window.localStorage.getItem("prumo.view.resultados.lucro-receita")).toBe("previous_quarter");
   });
 
   it("oito trimestres por empresa, com o prejuízo para baixo", async () => {
