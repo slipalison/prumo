@@ -563,18 +563,6 @@
 
 /* ---------- Painel lateral ---------- */
 
-/* O seletor de visão no cabeçalho (Carteira e Aportar): com o título longo
-   (a conclusão), ele desce para a linha de baixo, à direita, em vez de
-   espremer o título. */
-:is(.portfolio, .contribute) .panel__head:has(> .panel__actions > .segmented) {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-}
-
-:is(.portfolio, .contribute) .panel__head:has(> .panel__actions > .segmented) > .panel__title {
-  flex: 1 1 16rem;
-}
-
 /* ---------- Distância da meta ---------- */
 
 /* Nome · barra divergente a partir da meta · a distância escrita. As linhas

@@ -177,6 +177,32 @@
   margin-left: auto;
 }
 
+/* Cabeçalho com segmentado (seletor de visão, horizonte): com o título-conclusão
+   longo, o segmentado desce para a linha de baixo, à direita, em vez de
+   espremer o título ou quebrar o texto dos botões (docs/design.md, "Mais de uma
+   visão do mesmo dado"). */
+.panel__head:has(> .panel__actions > .segmented) {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+.panel__head:has(> .panel__actions > .segmented) > .panel__title {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.panel__actions:has(> .segmented) {
+  flex: none;
+}
+
+/* No painel estreito, os botões do segmentado encolhem o recheio para três
+   opções caberem lado a lado no celular. */
+@container (max-width: 560px) {
+  .panel__actions .segmented__option {
+    padding: 0 var(--space-3);
+  }
+}
+
 .panel__body {
   display: flex;
   flex-direction: column;

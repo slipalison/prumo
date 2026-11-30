@@ -16,6 +16,7 @@ import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Disclosure } from "../../components/Disclosure";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
@@ -43,6 +44,13 @@ const DRIVER_LABEL: Record<ProjectionDriver, string> = {
 
 type Overrides = Omit<ProjectionQuery, "months">;
 
+type Horizon = "12" | "24";
+
+const HORIZONS: ReadonlyArray<{ id: Horizon; label: string }> = [
+  { id: "12", label: "12 meses" },
+  { id: "24", label: "24 meses" },
+];
+
 /**
  * A renda dos próximos 12 ou 24 meses em três cenários, por tipo de ativo: o
  * FII de papel acompanha o CDI esperado (Selic do Focus), o de tijolo o
@@ -69,13 +77,12 @@ export function IncomeProjectionPanel() {
       infoLabel="Como a renda é projetada"
       info="Parte da estimativa acima (o que cada cota pagou em 12 meses, líquido do IR retido, vezes as cotas de hoje) e leva para a frente mês a mês, no mesmo calendário dos últimos 12 meses. FII de papel: a renda × o CDI esperado ÷ o CDI médio dos 12 meses que passaram. FII de tijolo: a renda × o IPCA esperado acumulado (o reajuste dos aluguéis). Ações e o resto: a média do que pagou (até 5 anos), sem crescimento. O pessimista e o otimista tiram e somam a amplitude por ano. É um cenário com premissas, não uma promessa; os pagamentos já anunciados estão em Próximos pagamentos."
       actions={
-        <fieldset className="proj-toggle" aria-label="Horizonte da projeção">
-          {([12, 24] as const).map((m) => (
-            <button key={m} type="button" aria-pressed={months === m} onClick={() => setMonths(m)}>
-              {m} meses
-            </button>
-          ))}
-        </fieldset>
+        <Segmented
+          label="Horizonte da projeção"
+          options={HORIZONS}
+          value={String(months) as Horizon}
+          onChange={(value) => setMonths(Number(value) as 12 | 24)}
+        />
       }
     >
       {projection.isPending && <Skeleton height={160} radius={16} />}

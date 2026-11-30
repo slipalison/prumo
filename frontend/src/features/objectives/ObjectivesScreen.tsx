@@ -8,6 +8,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { IconCheck, IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
@@ -223,6 +224,12 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
   );
 }
 
+/** A leitura da curva: reais da época ou de hoje. */
+const BASIS_OPTIONS: ReadonlyArray<{ id: CurveBasis; label: string }> = [
+  { id: "nominal", label: "Reais da época" },
+  { id: "today", label: "Reais de hoje" },
+];
+
 type ProjectionProps = {
   objective: Objective;
   defaults: ObjectivesDefaults;
@@ -253,14 +260,13 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
       </h4>
       {curve && curve.points.length > 1 && (
         <>
-          <fieldset className="proj-toggle" aria-label={`Leitura da curva: ${name}`}>
-            <button type="button" aria-pressed={basis === "nominal"} onClick={() => onBasis("nominal")}>
-              Reais da época
-            </button>
-            <button type="button" aria-pressed={basis === "today"} onClick={() => onBasis("today")}>
-              Reais de hoje
-            </button>
-          </fieldset>
+          <Segmented<CurveBasis>
+            label={`Leitura da curva: ${name}`}
+            options={BASIS_OPTIONS}
+            value={basis}
+            onChange={onBasis}
+            className="proj-basis"
+          />
           <ProjectionChart
             curve={curve}
             target={objective.target}
