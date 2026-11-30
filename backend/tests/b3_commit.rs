@@ -1290,9 +1290,9 @@ async fn the_imported_payment_replaces_the_automatic_one() {
     // O automático (anúncio × livro): JCP de 0,50 bruto, pago em 12/06/2025.
     let automatic = Uuid::new_v4();
     sqlx::query(
-        "insert into income_events (id, user_id, asset_id, symbol, display_name, kind, ex_date,
+        "insert into income_events (id, user_id, portfolio_id, asset_id, symbol, display_name, kind, ex_date,
              pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref)
-         values ($1, $2, $3, 'WEGE3', 'WEG', 'jcp', '2025-05-21', '2025-06-12', 0.5, 100, 50,
+         values ($1, $2, $2, $3, 'WEGE3', 'WEG', 'jcp', '2025-05-21', '2025-06-12', 0.5, 100, 50,
                  7.5, 42.5, 'b3_announcement', 'b3a:BRWEGEACNOR0:JRS-CAP-PROPRIO:2025-05-20:0.5')",
     )
     .bind(automatic)

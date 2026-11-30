@@ -330,7 +330,7 @@ async fn migration_keeps_saved_rules_and_accepts_the_new_ones() {
     .await;
     assert!(before.is_err());
 
-    migrator.run(&pool).await.unwrap();
+    migrator.run_to(44, &pool).await.unwrap();
 
     let rows: Vec<(String, bool, Option<String>)> = sqlx::query_as(
         "select rule, enabled, threshold::text from health_rules where user_id = $1 order by rule",

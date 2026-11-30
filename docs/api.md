@@ -27,10 +27,9 @@ Em desenvolvimento, `AUTH_MODE=dev` aceita toda requisição como
 ## Carteiras
 
 A pessoa pode ter várias carteiras independentes e ver a soma delas
-("Todas"). **Nesta versão só existe a carteira 1** (criar outra entra com a
-versão de contração do banco, `POST /portfolios`); o contrato abaixo já vale e
-é o que as rotas por carteira passam a seguir. Migração e canário em
-[`carteiras-migracao.md`](carteiras-migracao.md).
+("Todas"): `POST /portfolios` cria, `PATCH /portfolios/{id}` renomeia,
+reordena, troca o titular do IR e arquiva. Migração (0045 expandir, 0046
+contrair) e canário em [`carteiras-migracao.md`](carteiras-migracao.md).
 
 A carteira 1 tem o mesmo id da pessoa. **Rota sem prefixo = carteira 1, para
 sempre**: nada do que existe hoje muda.
@@ -240,10 +239,8 @@ portfolio_required`):
 
 `null` tira a carteira do IR. Responde `200` com
 `{ "portfolio_id": "…", "taxpayer": { "id", "name", "is_self" } | null }`.
-Titular que não é da pessoa: `422 validation_failed`. **Até a contração
-(0046)**, um titular que não é o "Eu" responde `422 taxpayer_unavailable`
-(as chaves do IR por pessoa seguem de pé para o pod velho do canário); o "Eu"
-e `null` já valem.
+Titular que não é da pessoa: `422 validation_failed`. É o mesmo que
+`PATCH /portfolios/{id}` com `taxpayer_id`.
 
 ### `GET /api/v1/portfolios`
 
@@ -259,8 +256,40 @@ As carteiras da pessoa, arquivadas inclusive, na ordem dela.
 ```
 
 `first`: a carteira das rotas sem prefixo. `taxpayer_id`: o titular do IR
-(nulo = carteira fora do IR). O seletor de carteira só aparece com duas ou
-mais.
+(nulo = carteira fora do IR). `can_create`: `POST /portfolios` aceita mais uma
+(cada pessoa tem até 20 carteiras, arquivadas inclusive). O seletor de
+carteira só aparece com duas ou mais.
+
+### `POST /api/v1/portfolios`
+
+```json
+{ "name": "Reserva" }
+```
+
+Responde `201` com a carteira (mesma forma de um item da lista): no fim da
+ordem, no IR do titular "Eu", com o caixa começando hoje (Brasília). Nome de 1
+a 60 caracteres (aparado), único entre as carteiras da pessoa: repetido é
+`409 portfolio_name_taken`; vazio ou longo, `422 validation_failed`; acima do
+limite, `422 portfolio_limit`.
+
+### `PATCH /api/v1/portfolios/{id}`
+
+```json
+{ "name": "Aposentadoria", "position": 1, "taxpayer_id": null, "archived": true }
+```
+
+Rota da pessoa (sem prefixo: `/portfolios/{id}` sem resto não é prefixo).
+Só o que veio muda, tudo ou nada; responde `200` com a carteira.
+
+- `name`: as mesmas regras do `POST` (`409 portfolio_name_taken`).
+- `position`: a posição nova, a partir de 1 (acima do total vai para o fim);
+  as outras andam uma casa e a ordem volta a ser 1, 2, 3…
+- `taxpayer_id`: o titular do IR (da pessoa, senão `422 validation_failed`);
+  `null` tira a carteira do IR.
+- `archived`: `true` arquiva (sai de "Todas" e do seletor, continua
+  respondendo pelo id), `false` desarquiva. A carteira 1 não arquiva:
+  `422 first_portfolio_not_archivable`.
+- Carteira que não existe ou é de outra pessoa: `404`.
 
 ### O que a tela ainda espera da contração (suposições da fatia D)
 
@@ -376,9 +405,8 @@ pub async fn insert_transaction(&self, user: Uuid, portfolio: PortfolioId, new: 
   `market_follows`, `market_saved_screens`. Do mercado (de todos): cotações,
   preços, índices, B3, CVM, fundamentos, imóveis, notícias, universo do
   rastreador.
-- Teste com duas carteiras: `common::add_portfolio(&db.url, user, "Reserva",
-  2)`; se a tabela ainda tem a chave por pessoa (meta, ajuste do aporte,
-  regra, provento importado, IR), antes `common::release_person_keys(&db.url)`.
+- Teste com duas carteiras: `common::create_portfolio(&app.router, "Reserva")`
+  (o `POST /portfolios` de verdade) devolve o id da carteira nova.
 
 ## Classes de ativo
 
@@ -496,7 +524,9 @@ Ativo com nota 0 não recebe aporte.
 | `taxpayer_name_taken` | 409 | titular com o nome de outro titular da pessoa |
 | `taxpayer_is_self` | 422 | `DELETE /taxpayers/{id}` do titular "Eu" |
 | `taxpayer_in_use` | 409 | `DELETE /taxpayers/{id}` de titular que ainda tem carteira |
-| `taxpayer_unavailable` | 422 | `PUT /tax/taxpayer` com titular que não é o "Eu", antes da contração 0046 |
+| `portfolio_name_taken` | 409 | `POST`/`PATCH /portfolios` com o nome de outra carteira da pessoa |
+| `portfolio_limit` | 422 | `POST /portfolios` com a pessoa já no limite de carteiras |
+| `first_portfolio_not_archivable` | 422 | `PATCH /portfolios/{id}` arquivando a carteira 1 |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |

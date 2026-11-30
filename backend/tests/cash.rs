@@ -792,7 +792,8 @@ async fn migration_starts_the_cash_after_the_last_contribution() {
         .unwrap();
     }
 
-    migrator.run(&pool).await.unwrap();
+    // Até a última antes das carteiras: a 0046 tira `users.cash_since`.
+    migrator.run_to(44, &pool).await.unwrap();
 
     let since = |user: Uuid| {
         let pool = pool.clone();

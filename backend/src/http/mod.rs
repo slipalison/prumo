@@ -300,7 +300,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
     let api = Router::new()
         .route("/info", get(handlers::info))
         .route("/me", get(handlers::me))
-        .route("/portfolios", get(portfolios::list))
+        .route(
+            "/portfolios",
+            get(portfolios::list).post(portfolios::create),
+        )
+        .route("/portfolios/{id}", patch(portfolios::update))
         .route("/portfolio", get(handlers::portfolio))
         .route("/portfolio/stream", get(live::portfolio_stream))
         .route("/portfolio/month", get(panel::month))

@@ -150,7 +150,7 @@ async fn migration_0045_puts_everything_in_the_first_portfolio() {
         .await
         .is_err());
 
-    migrator.run(&pool).await.unwrap();
+    migrator.run_to(45, &pool).await.unwrap();
 
     // Carteira 1 e titular "Eu" de cada pessoa, com o id dela e o caixa dela.
     let portfolios: Vec<(Uuid, Uuid, String, i16, Option<Uuid>, bool)> = sqlx::query_as(
@@ -493,8 +493,8 @@ async fn migration_0045_puts_everything_in_the_first_portfolio() {
     drop(container);
 }
 
-/// O `ensure_user` cria a carteira 1 e o titular mesmo sem o gatilho (que a
-/// 0046 pode tirar), e não duplica nada quando eles já existem.
+/// O `ensure_user` cria a carteira 1 e o titular mesmo sem o gatilho de
+/// `users`, e não duplica nada quando eles já existem.
 #[tokio::test]
 async fn ensure_user_creates_the_first_portfolio() {
     let db = database().await;
@@ -565,7 +565,7 @@ async fn prefix_points_to_a_portfolio_of_the_person() {
         json!({ "portfolios": [{
             "id": user, "name": "Minha carteira", "position": 1, "first": true,
             "taxpayer_id": user, "archived": false
-        }]})
+        }], "can_create": true })
     );
 
     // Sem prefixo, com o prefixo da carteira 1 e com "Todas": a mesma carteira.
@@ -672,7 +672,6 @@ async fn prefix_points_to_a_portfolio_of_the_person() {
         format!("/api/v1/portfolios/{user}/portfolios"),
         "/api/v1/portfolios/all/icons/KNRI11".to_owned(),
         "/api/v1/portfolios/all/nao-existe".to_owned(),
-        format!("/api/v1/portfolios/{user}"),
         "/api/v1/portfolios/all/".to_owned(),
     ] {
         assert_eq!(
@@ -718,7 +717,7 @@ async fn extractors_resolve_the_scope() {
         &dir.path(),
     );
     let user = db.store.ensure_user("extratores@prumo.test").await.unwrap();
-    let second = add_portfolio(&db.url, user, "Reserva", 2).await;
+    let second = create_portfolio(&app.router, "Reserva").await;
     let router = probes(app.state.clone());
 
     let plain = get(&router, "/api/v1/portfolio").await;
@@ -766,44 +765,179 @@ async fn extractors_resolve_the_scope() {
     assert_eq!(listed.body["portfolios"][1]["first"], false);
 }
 
-/// Duas carteiras da mesma pessoa gravam o mesmo dado depois de soltas as
-/// chaves por pessoa (o que a 0046 fará): o ajudante das fatias funciona.
+/// A contração sobre um banco que viveu a 0045: dado gravado pelo código de
+/// antes (sem as colunas novas, preenchido pelos gatilhos) e uma foto sem o
+/// custo da compra. Depois da 0046, as chaves são por carteira e por titular,
+/// linha sem carteira falha, `users.cash_since` saiu, a foto nula foi
+/// marcada para refazer e a pessoa nova continua nascendo com carteira.
 #[tokio::test]
-async fn two_portfolios_hold_the_same_rows_once_person_keys_are_released() {
-    let db = database().await;
-    let pool = PgPool::connect(&db.url).await.unwrap();
-    let user = db.store.ensure_user("duas@prumo.test").await.unwrap();
-    let second = add_portfolio(&db.url, user, "Aposentadoria", 2).await;
-    release_person_keys(&db.url).await;
-    for portfolio in [user, second] {
-        for sql in [
-            "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $2, 'crypto', 100)",
-            "insert into allocation_settings (user_id, portfolio_id, max_asset_bp) values ($1, $2, 1000)",
-            "insert into portfolio_snapshots (user_id, portfolio_id, date, market_value, net_flow, quota_value, quotas, taken_at, purchase_cost)
-             values ($1, $2, '2026-01-05', 1, 1, 1, 1, now(), 0)",
-        ] {
-            sqlx::query(sql)
-                .bind(user)
-                .bind(portfolio)
-                .execute(&pool)
-                .await
-                .unwrap_or_else(|e| panic!("{sql}: {e}"));
-        }
+async fn migration_0046_keys_rows_by_portfolio_and_taxpayer() {
+    let container = Postgres::default()
+        .with_tag("17-alpine")
+        .start()
+        .await
+        .expect("postgres no docker");
+    let port = container.get_host_port_ipv4(5432).await.unwrap();
+    let host = container.get_host().await.unwrap();
+    let pool = PgPool::connect(&format!(
+        "postgres://postgres:postgres@{host}:{port}/postgres"
+    ))
+    .await
+    .unwrap();
+    let migrator = sqlx::migrate!("./migrations");
+    migrator.run_to(44, &pool).await.unwrap();
+    let user = Uuid::new_v4();
+    sqlx::query("insert into users (id, email) values ($1, 'contracao@prumo.test')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    seed_before_0045(&pool, user).await;
+    migrator.run_to(45, &pool).await.unwrap();
+    // Gravado pelo código da 0045 (o pod do canário anterior).
+    exec(
+        &pool,
+        "insert into portfolio_snapshots (user_id, date, market_value, net_flow, quota_value, quotas, taken_at)
+         values ($1, '2026-01-06', 1000, 0, 1, 1000, now())",
+        user,
+    )
+    .await;
+    sqlx::query("delete from performance_rebuilds")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    migrator.run(&pool).await.unwrap();
+
+    // A foto sem custo da compra virou zero e a série ficou marcada desde ela.
+    assert_eq!(
+        count(
+            &pool,
+            "select count(*) from portfolio_snapshots where purchase_cost is null"
+        )
+        .await,
+        0
+    );
+    let marks: Vec<(Uuid, Date)> =
+        sqlx::query_as("select portfolio_id, dirty_since from performance_rebuilds")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marks, vec![(user, date!(2026 - 01 - 05))]);
+    assert!(
+        sqlx::query("update portfolio_snapshots set purchase_cost = null")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    // Linha sem carteira (ou sem titular, ou sem escopo) não cai mais na 1.
+    for sql in [
+        "insert into contributions (id, user_id, amount) values (gen_random_uuid(), $1, 10)",
+        "insert into goals (user_id, asset_class, target_bp) values ($1, 'crypto', 100)",
+        "insert into tax_withholding_informed (user_id, year, month, amount) values ($1, 2026, 1, 1)",
+        "insert into alert_seen (user_id, kind, key) values ($1, 'class_drift', 'crypto')",
+    ] {
+        assert!(
+            sqlx::query(sql).bind(user).execute(&pool).await.is_err(),
+            "{sql}"
+        );
     }
-    // A chave por carteira continua valendo.
+    // Objetivo sem carteira é o de "Todas".
+    exec(
+        &pool,
+        "insert into objectives (id, user_id, kind, target) values (gen_random_uuid(), $1, 'net_worth', 9)",
+        user,
+    )
+    .await;
+    assert_eq!(
+        count(
+            &pool,
+            "select count(*) from objectives where portfolio_id is null"
+        )
+        .await,
+        1
+    );
+
+    // Segunda carteira e segundo titular da mesma pessoa gravam o que a
+    // primeira já tem: as chaves por pessoa saíram.
+    let (second, other) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("insert into taxpayers (id, user_id, name) values ($1, $2, 'Filha')")
+        .bind(other)
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into portfolios (id, user_id, name, position, taxpayer_id, cash_since)
+         values ($1, $2, 'Reserva', 2, $3, '2026-01-01')",
+    )
+    .bind(second)
+    .bind(user)
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for sql in [
+        "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $2, 'br_reits', 10000)",
+        "insert into allocation_settings (user_id, portfolio_id, max_asset_bp) values ($1, $2, 1500)",
+        "insert into health_rules (user_id, portfolio_id, rule, enabled) values ($1, $2, 'max_asset', true)",
+        "insert into income_events (id, user_id, portfolio_id, display_name, kind, pay_date, amount_per_unit, quantity, gross, net, source, external_ref)
+         values (gen_random_uuid(), $1, $2, 'Fundo ficticio', 'reit_income', '2026-02-13', 1, 10, 10, 10, 'b3_import', 'b3:linha-1')",
+    ] {
+        sqlx::query(sql)
+            .bind(user)
+            .bind(second)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+    }
+    for sql in [
+        "insert into tax_carryforward (user_id, taxpayer_id, year) values ($1, $2, 2025)",
+        "insert into tax_darf_payments (user_id, taxpayer_id, year, month, code, amount) values ($1, $2, 2025, 3, '6015', 1)",
+        "insert into tax_withholding_informed (user_id, taxpayer_id, year, month, amount) values ($1, $2, 2025, 3, 1)",
+    ] {
+        sqlx::query(sql)
+            .bind(user)
+            .bind(other)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+    }
+    // A chave nova continua valendo dentro da carteira.
     assert!(sqlx::query(
-        "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $1, 'crypto', 100)"
+        "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $1, 'br_reits', 1)"
     )
     .bind(user)
     .execute(&pool)
     .await
     .is_err());
+
+    // O caixa é só da carteira; a pessoa nova ganha carteira com caixa de hoje.
+    assert!(sqlx::query("select cash_since from users")
+        .execute(&pool)
+        .await
+        .is_err());
+    let newcomer = Uuid::new_v4();
+    sqlx::query("insert into users (id, email) values ($1, 'contracao-nova@prumo.test')")
+        .bind(newcomer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (since, today): (Date, Date) = sqlx::query_as(
+        "select cash_since, (now() at time zone 'America/Sao_Paulo')::date from portfolios where id = $1",
+    )
+    .bind(newcomer)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(since, today);
+    drop(container);
 }
 
-/// A foto grava o custo da compra; a foto sem ele marca a série da carteira
-/// para refazer, uma vez (remarcar adiaria a reconstrução para sempre).
+/// A foto grava o custo da compra, e o banco não aceita foto sem ele.
 #[tokio::test]
-async fn snapshots_without_purchase_cost_are_marked_once() {
+async fn snapshots_keep_the_purchase_cost() {
     let db = database().await;
     let pool = PgPool::connect(&db.url).await.unwrap();
     let user = db.store.ensure_user("custo@prumo.test").await.unwrap();
@@ -834,51 +968,26 @@ async fn snapshots_without_purchase_cost_are_marked_once() {
         )
         .await
         .unwrap();
-    let costs: Vec<(Date, Option<Decimal>)> = sqlx::query_as(
+    let costs: Vec<(Date, Decimal)> = sqlx::query_as(
         "select date, purchase_cost from portfolio_snapshots where portfolio_id = $1 order by date",
     )
     .bind(user)
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(
-        costs,
-        vec![
-            (d1, Some(dec!(-1.5))),
-            (d2, Some(dec!(9))),
-            (d3, Some(dec!(0)))
-        ]
-    );
-    assert_eq!(db.store.mark_missing_purchase_cost().await.unwrap(), 0);
-
-    // Como o pod velho grava (sem a coluna).
-    sqlx::query("update portfolio_snapshots set purchase_cost = null where date >= $1")
-        .bind(d2)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(db.store.mark_missing_purchase_cost().await.unwrap(), 1);
-    let first = db
-        .store
-        .dirty_since(PortfolioId(user))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(first.since, d2);
-    assert_eq!(db.store.mark_missing_purchase_cost().await.unwrap(), 0);
-    let again = db
-        .store
-        .dirty_since(PortfolioId(user))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(again.marked_at, first.marked_at);
-    // A foto lida sem a coluna conta como custo zero.
+    assert_eq!(costs, vec![(d1, dec!(-1.5)), (d2, dec!(9)), (d3, dec!(0))]);
     let read = db
         .store
-        .snapshot_before(PortfolioId(user), d3 + time::Duration::days(1))
+        .snapshot_before(PortfolioId(user), d3)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(read.purchase_cost, Decimal::ZERO);
+    assert_eq!(read.purchase_cost, dec!(9));
+    assert!(sqlx::query(
+        "update portfolio_snapshots set purchase_cost = null where portfolio_id = $1"
+    )
+    .bind(user)
+    .execute(&pool)
+    .await
+    .is_err());
 }

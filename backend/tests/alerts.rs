@@ -1118,8 +1118,7 @@ async fn each_taxpayer_has_its_own_exemption_warning() {
     let alerts = service(&db.store, &fake);
     let gil = person(&db, &alerts, "gil-titulares@prumo.test", 9101).await;
     let router = &gil.app.router;
-    let family = add_portfolio(&db.url, gil.user, "Da Ana", 2).await;
-    release_person_keys(&db.url).await;
+    let family = create_portfolio(router, "Da Ana").await;
     let ana = post(router, "/api/v1/taxpayers", json!({ "name": "Ana" })).await;
     assert_eq!(ana.status, StatusCode::CREATED, "{}", ana.text);
     let linked = put(

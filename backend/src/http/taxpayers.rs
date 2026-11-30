@@ -259,19 +259,6 @@ pub async fn set_portfolio_taxpayer(
                 .ok_or_else(|| ApiError::validation("Esse titular nao existe."))?,
         ),
     };
-    if taxpayer.as_ref().is_some_and(|t| !t.is_self)
-        && !state.store.person_tax_keys_released().await?
-    {
-        // Até a 0046, as chaves do IR por pessoa (0015/0029) seguem de pé para
-        // o pod velho do canário: o saldo, o DARF pago e o IR retido de um
-        // segundo titular bateriam nas do "Eu".
-        return Err(ApiError {
-            status: StatusCode::UNPROCESSABLE_ENTITY,
-            code: "taxpayer_unavailable",
-            title: "Outro titular ainda indisponivel",
-            detail: "Carteira de outro titular entra com a proxima versao do banco.".to_owned(),
-        });
-    }
     let id = portfolio.as_uuid();
     if !state
         .store

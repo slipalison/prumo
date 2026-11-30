@@ -19,12 +19,14 @@ use axum::http::{Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{AppState, CurrentUser};
+use super::dto::patch_value;
+use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::portfolio::{split_prefix, PortfolioId, Scope, Selector};
 use crate::error::{ApiError, ApiResult};
+use crate::store::portfolios::{Portfolio, PortfolioChanges, PortfolioRefusal, MAX_PORTFOLIOS};
 
 /// Rotas da pessoa (ou do mercado): não aceitam prefixo de carteira. As que
 /// marcam "está na carteira" olham a união das carteiras da pessoa. Caminho
@@ -33,6 +35,7 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/info",
     "/me",
     "/portfolios",
+    "/portfolios/{id}",
     "/symbols",
     "/quotes/refresh",
     "/checklists/{checklist}/questions",
@@ -293,9 +296,91 @@ pub struct PortfolioDto {
     pub archived: bool,
 }
 
+impl PortfolioDto {
+    fn of(user: Uuid, p: Portfolio) -> Self {
+        Self {
+            id: p.id.as_uuid(),
+            first: p.id.is_first_of(user),
+            name: p.name,
+            position: p.position,
+            taxpayer_id: p.taxpayer_id,
+            archived: p.archived_at.is_some(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct PortfoliosResponse {
     pub portfolios: Vec<PortfolioDto>,
+    /// `POST /portfolios` aceita mais uma (abaixo do limite de carteiras).
+    pub can_create: bool,
+}
+
+/// `POST /portfolios`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePortfolioRequest {
+    pub name: String,
+}
+
+/// `PATCH /portfolios/{id}`: só o que veio muda; `taxpayer_id: null` tira a
+/// carteira do IR.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatePortfolioRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub position: Option<i16>,
+    #[serde(default, deserialize_with = "patch_value")]
+    pub taxpayer_id: Option<Option<Uuid>>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+/// Tamanho do nome da carteira (o mesmo da tabela).
+const NAME_LIMIT: usize = 60;
+
+fn clean_name(name: &str) -> ApiResult<String> {
+    let name = name.trim();
+    let length = name.chars().count();
+    if length == 0 {
+        return Err(ApiError::validation(
+            "O nome da carteira nao pode ficar vazio.",
+        ));
+    }
+    if length > NAME_LIMIT {
+        return Err(ApiError::validation(format!(
+            "O nome da carteira vai ate {NAME_LIMIT} caracteres."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+fn refused(refusal: PortfolioRefusal) -> ApiError {
+    match refusal {
+        PortfolioRefusal::NotFound => ApiError::not_found(),
+        PortfolioRefusal::NameTaken => ApiError {
+            status: StatusCode::CONFLICT,
+            code: "portfolio_name_taken",
+            title: "Carteira com esse nome ja existe",
+            detail: "Ja ha uma carteira com esse nome. Escolha outro.".to_owned(),
+        },
+        PortfolioRefusal::FirstNotArchived => ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            code: "first_portfolio_not_archivable",
+            title: "A primeira carteira nao e arquivada",
+            detail: "A primeira carteira e a das telas sem carteira escolhida; ela nao pode ser arquivada."
+                .to_owned(),
+        },
+        PortfolioRefusal::UnknownTaxpayer => ApiError::validation("Esse titular nao existe."),
+        PortfolioRefusal::Limit => ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            code: "portfolio_limit",
+            title: "Limite de carteiras",
+            detail: format!("Cada pessoa tem ate {MAX_PORTFOLIOS} carteiras, arquivadas inclusive."),
+        },
+    }
 }
 
 /// `GET /portfolios`: as carteiras da pessoa, arquivadas inclusive.
@@ -303,25 +388,61 @@ pub async fn list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<Json<PortfoliosResponse>> {
-    let portfolios = state
+    let portfolios: Vec<PortfolioDto> = state
         .store
         .portfolios(user.id)
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "carteiras nao lidas");
-            ApiError::internal()
-        })?
+        .await?
         .into_iter()
-        .map(|p| PortfolioDto {
-            id: p.id.as_uuid(),
-            first: p.id.is_first_of(user.id),
-            name: p.name,
-            position: p.position,
-            taxpayer_id: p.taxpayer_id,
-            archived: p.archived_at.is_some(),
-        })
+        .map(|p| PortfolioDto::of(user.id, p))
         .collect();
-    Ok(Json(PortfoliosResponse { portfolios }))
+    Ok(Json(PortfoliosResponse {
+        can_create: portfolios.len() < MAX_PORTFOLIOS,
+        portfolios,
+    }))
+}
+
+/// `POST /portfolios`: uma carteira nova, no fim da ordem e no IR do "Eu".
+pub async fn create(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(body): ApiJson<CreatePortfolioRequest>,
+) -> ApiResult<(StatusCode, Json<PortfolioDto>)> {
+    let name = clean_name(&body.name)?;
+    let created = state
+        .store
+        .create_portfolio(user.id, &name)
+        .await?
+        .map_err(refused)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(PortfolioDto::of(user.id, created)),
+    ))
+}
+
+/// `PATCH /portfolios/{id}`: nome, posição, titular do IR e arquivar.
+pub async fn update(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdatePortfolioRequest>,
+) -> ApiResult<Json<PortfolioDto>> {
+    let changes = PortfolioChanges {
+        name: body.name.as_deref().map(clean_name).transpose()?,
+        position: match body.position {
+            Some(p) if p < 1 => {
+                return Err(ApiError::validation("A posicao comeca em 1."));
+            }
+            p => p,
+        },
+        taxpayer_id: body.taxpayer_id,
+        archived: body.archived,
+    };
+    let updated = state
+        .store
+        .update_portfolio(user.id, PortfolioId(id), &changes)
+        .await?
+        .map_err(refused)?;
+    Ok(Json(PortfolioDto::of(user.id, updated)))
 }
 
 #[cfg(test)]

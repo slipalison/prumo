@@ -21,7 +21,7 @@ use prumo::domain::risk::{history_start, RiskWindow};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::performance::{local_date, Performance};
 use prumo::quotes::Quote;
-use prumo::store::{Snapshot, Store};
+use prumo::store::Snapshot;
 use rust_decimal::prelude::FromPrimitive;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -919,31 +919,27 @@ async fn migration_marks_existing_series_for_the_price_sync() {
     .await
     .unwrap();
 
-    let store = Store::from_pool(pool.clone());
-    store.migrate().await.unwrap();
-    assert_eq!(
-        store
-            .dirty_since(PortfolioId(fresh))
-            .await
-            .unwrap()
-            .unwrap()
-            .since,
-        d2
-    );
-    assert_eq!(
-        store
-            .dirty_since(PortfolioId(marked))
-            .await
-            .unwrap()
-            .unwrap()
-            .since,
-        older
-    );
-    assert!(store
-        .dirty_since(PortfolioId(none))
+    // Até a última antes das carteiras: a 0046 marca de novo, desde a primeira
+    // foto, toda série com foto sem o custo da compra (que estas não têm).
+    sqlx::migrate!("./migrations")
+        .run_to(44, &pool)
         .await
-        .unwrap()
-        .is_none());
+        .unwrap();
+    let dirty = |user: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let row: Option<(Date,)> =
+                sqlx::query_as("select dirty_since from performance_rebuilds where user_id = $1")
+                    .bind(user)
+                    .fetch_optional(&pool)
+                    .await
+                    .unwrap();
+            row.map(|(since,)| since)
+        }
+    };
+    assert_eq!(dirty(fresh).await, Some(d2));
+    assert_eq!(dirty(marked).await, Some(older));
+    assert_eq!(dirty(none).await, None);
 }
 
 /// Fechamento ruim da fonte (fictício: um FII genérico com a escala errada em

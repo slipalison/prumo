@@ -100,9 +100,9 @@ async fn each_taxpayer_has_its_own_assessment() {
     );
     let user = db.store.ensure_user("titulares@prumo.test").await.unwrap();
     let pool = PgPool::connect(&db.url).await.unwrap();
-    let reserve = add_portfolio(&db.url, user, "Reserva", 2).await;
-    let family = add_portfolio(&db.url, user, "Da Ana", 3).await;
-    let outside = add_portfolio(&db.url, user, "Fora do IR", 4).await;
+    let reserve = create_portfolio(&app.router, "Reserva").await;
+    let family = create_portfolio(&app.router, "Da Ana").await;
+    let outside = create_portfolio(&app.router, "Fora do IR").await;
 
     // --- cadastro de titulares (rota da pessoa) --------------------------
     let created = post(
@@ -123,21 +123,6 @@ async fn each_taxpayer_has_its_own_assessment() {
     let scoped = get(&app.router, &format!("/api/v1/portfolios/{user}/taxpayers")).await;
     assert_eq!(scoped.status, StatusCode::NOT_FOUND, "rota da pessoa");
 
-    // Até a 0046 (chaves do IR por pessoa de pé), carteira de outro titular
-    // fica para depois; o "Eu" e "fora do IR" já valem.
-    let early = put(
-        &app.router,
-        &format!("/api/v1/portfolios/{family}/tax/taxpayer"),
-        json!({ "taxpayer_id": ana }),
-    )
-    .await;
-    assert_eq!(
-        early.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        early.text
-    );
-    assert_eq!(early.body["code"], "taxpayer_unavailable");
     let out = put(
         &app.router,
         &format!("/api/v1/portfolios/{outside}/tax/taxpayer"),
@@ -150,7 +135,6 @@ async fn each_taxpayer_has_its_own_assessment() {
         json!({ "portfolio_id": outside, "taxpayer": null })
     );
 
-    release_person_keys(&db.url).await;
     let linked = put(
         &app.router,
         &format!("/api/v1/portfolios/{family}/tax/taxpayer"),

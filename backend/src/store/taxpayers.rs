@@ -213,21 +213,4 @@ impl Store {
                 .await?;
         Ok(done.rows_affected() == 1)
     }
-
-    /// `true` quando as chaves do IR por pessoa da 0015/0029 já saíram (a
-    /// contração 0046 as derruba): só então um titular que não é o "Eu" grava
-    /// saldo, DARF pago e IR retido sem bater na chave do "Eu". Basta olhar a
-    /// do saldo: as três saem juntas.
-    pub async fn person_tax_keys_released(&self) -> Result<bool, StoreError> {
-        let (released,): (bool,) = sqlx::query_as(
-            "select not exists (
-                 select 1 from pg_index i
-                   join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
-                  where i.indrelid = 'tax_carryforward'::regclass
-                    and i.indisunique and i.indnkeyatts = 1 and a.attname = 'user_id')",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(released)
-    }
 }

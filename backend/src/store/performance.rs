@@ -338,9 +338,7 @@ impl Store {
         date: Date,
     ) -> Result<Option<Snapshot>, StoreError> {
         let row: Option<SnapshotRow> = sqlx::query_as(
-            // Nulo (foto de antes da 0045) lê como zero: a marca de
-            // `mark_missing_purchase_cost` refaz a foto.
-            "select date, market_value, net_flow, income, coalesce(purchase_cost, 0) as purchase_cost,
+            "select date, market_value, net_flow, income, purchase_cost,
                     quota_value, quotas, positions::text as positions, taken_at
                from portfolio_snapshots where portfolio_id = $1 and date < $2
               order by date desc limit 1",
@@ -411,25 +409,6 @@ impl Store {
         Ok(())
     }
 
-    /// Marca para refazer, desde a primeira foto sem o custo da compra, a série
-    /// de cada carteira que tem foto assim. A carteira que já está marcada
-    /// desde antes fica como está: remarcar trocaria o `marked_at` e a espera
-    /// da reconstrução (`REBUILD_SETTLE`) nunca venceria.
-    pub async fn mark_missing_purchase_cost(&self) -> Result<u64, StoreError> {
-        let marked = sqlx::query(
-            "select performance_mark_dirty(n.portfolio_id, n.since)
-               from (select portfolio_id, min(date) as since
-                       from portfolio_snapshots
-                      where purchase_cost is null
-                      group by portfolio_id) n
-              where not exists (select 1 from performance_rebuilds r
-                                 where r.portfolio_id = n.portfolio_id and r.dirty_since <= n.since)",
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(marked.rows_affected())
-    }
-
     /// Apaga a série inteira da carteira (o livro ficou vazio).
     pub async fn clear_snapshots(&self, portfolio: PortfolioId) -> Result<(), StoreError> {
         sqlx::query("delete from portfolio_snapshots where portfolio_id = $1")
@@ -439,14 +418,13 @@ impl Store {
         Ok(())
     }
 
-    /// A série inteira da carteira, em ordem. O custo da compra nulo (foto de
-    /// antes da 0045, que a reconstrução refaz) lê como zero.
+    /// A série inteira da carteira, em ordem.
     pub async fn snapshot_points(
         &self,
         portfolio: PortfolioId,
     ) -> Result<Vec<SnapshotPoint>, StoreError> {
         let rows: Vec<(Date, Decimal, Decimal, Decimal, Decimal, Decimal)> = sqlx::query_as(
-            "select date, market_value, net_flow, income, coalesce(purchase_cost, 0), quota_value
+            "select date, market_value, net_flow, income, purchase_cost, quota_value
                from portfolio_snapshots
               where portfolio_id = $1 order by date",
         )

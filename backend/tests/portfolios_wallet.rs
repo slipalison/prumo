@@ -32,8 +32,8 @@ fn ids(list: &Value, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// Uma pessoa com duas carteiras ("Minha carteira" e "Reserva"), as chaves por
-/// pessoa já soltas (o que a 0046 fará).
+/// Uma pessoa com duas carteiras ("Minha carteira" e "Reserva", criada pelo
+/// `POST /portfolios`).
 struct Two {
     db: Database,
     app: TestApp,
@@ -48,8 +48,7 @@ impl Two {
         let dir = tempfile_dir::Dir::new();
         let app = app(&db.store, email, FakeQuotes::with_market(), &dir.path());
         let user = db.store.ensure_user(email).await.unwrap();
-        let second = add_portfolio(&db.url, user, "Reserva", 2).await;
-        release_person_keys(&db.url).await;
+        let second = create_portfolio(&app.router, "Reserva").await;
         // O caixa das duas conta desde o começo do ano dos lançamentos.
         let pool = PgPool::connect(&db.url).await.unwrap();
         sqlx::query("update portfolios set cash_since = '2026-01-01' where user_id = $1")

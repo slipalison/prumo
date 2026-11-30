@@ -641,9 +641,8 @@ Com várias carteiras (migração 0045, `docs/carteiras-migracao.md`):
   apuração dele; o do outro titular leva o nome ("Ana já vendeu 85% do limite
   de isenção de ações do mês"). A chave do aviso do "Eu" é a de antes das
   carteiras (nada é reenviado); a de outro titular leva o id dele.
-- Até a contração 0046, as chaves por pessoa das três tabelas de § 7.4 seguem
-  de pé para o pod velho do canário, e por isso ligar uma carteira a um
-  titular que não é o "Eu" espera a 0046 (`taxpayer_unavailable`).
+- As três tabelas de § 7.4 têm a chave pelo titular desde a contração 0046:
+  carteira de outro titular grava o saldo, o DARF pago e o IR retido dele.
 
 ## 8. A tela Impostos
 

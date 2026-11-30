@@ -126,8 +126,7 @@ async fn two() -> Two {
     let dir = tempfile_dir::Dir::new();
     let app = common::app(&db.store, EMAIL, FakeQuotes::with_market(), &dir.path());
     let user = db.store.ensure_user(EMAIL).await.unwrap();
-    let second = add_portfolio(&db.url, user, "Reserva", 2).await;
-    release_person_keys(&db.url).await;
+    let second = create_portfolio(&app.router, "Reserva").await;
     let pool = PgPool::connect(&db.url).await.unwrap();
     let today = local_date(OffsetDateTime::now_utc());
     let first_day = today - Duration::days(DAYS);

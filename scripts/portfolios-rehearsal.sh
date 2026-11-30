@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ensaio da migração das carteiras (0045) sobre uma CÓPIA local do banco de
+# Ensaio das migrações das carteiras (0045, 0046) sobre uma CÓPIA local do banco de
 # produção. Passo a passo em docs/carteiras-migracao.md, "Ensaio sobre dump".
 #
 # Este script não tem dado nenhum: ele captura as respostas da API e as tabelas
@@ -18,9 +18,10 @@
 #       Copia as tabelas de dado da pessoa para o esquema `rehearsal`.
 #   scripts/portfolios-rehearsal.sh sql-check
 #       `except` nos dois sentidos contra a cópia; sai com 1 se algo mudou.
-#   scripts/portfolios-rehearsal.sh old-writes-check
-#       Depois de gravar pelo binário velho com a 0045 aplicada: confere que
-#       toda linha está na carteira 1 e que a foto sem custo da compra marcou.
+#   scripts/portfolios-rehearsal.sh old-writes-check <api-do-velho> [carteira]
+#       O binário velho em cima do banco já migrado (o canário): grava e apaga
+#       um ativo, um lançamento, um provento e um objetivo fictícios, e lê a
+#       carteira dada (criada pelo novo) e "Todas"; sai com 1 se algo falhar.
 #
 # Variáveis:
 #   API   base da API (padrão http://127.0.0.1:18510/api/v1)
@@ -101,17 +102,18 @@ NORMALIZE='walk(if type == "object" then with_entries(select(.key | endswith("_a
 NORMALIZE="$NORMALIZE"' | if type == "object" then del(.taxpayer, .pending_transfers) | (if has("closing") then del(.doubts) else . end) else . end'
 
 file_for() {
-  printf '%s' "$1" | sed -e 's#^/##' -e 's#[/?&=]#_#g'
+  local route="$1"
+  printf '%s' "$route" | sed -e 's#^/##' -e 's#[/?&=]#_#g'
 }
 
 capture() {
   local dir="$1" prefix="${2:-}"
   mkdir -p "$dir"
   local routes=("${ROUTES[@]}")
-  if [ "$prefix" != "/portfolios/all" ]; then
+  if [[ "$prefix" != "/portfolios/all" ]]; then
     routes+=("${ONE_PORTFOLIO_ROUTES[@]}")
   fi
-  if [ -z "$prefix" ]; then
+  if [[ -z "$prefix" ]]; then
     routes+=("${PERSON_ROUTES[@]}")
   fi
   local failed=0
@@ -120,11 +122,15 @@ capture() {
     out="$dir/$(file_for "$route").json"
     local status
     status=$(curl -sS -o "$out.raw" -w '%{http_code}' "$API$prefix$route")
-    if [ "$status" != "200" ]; then
+    # Recusa de regra (um 422 de ano sem regra de IR, por exemplo) é resposta e
+    # entra na comparação com o status; erro do servidor ou sem resposta, não.
+    if [[ "$status" == 000 || "$status" == 5* ]]; then
       echo "falhou: $status $prefix$route" >&2
       failed=1
+      rm -f "$out.raw"
+      continue
     fi
-    $JQ -S "$NORMALIZE" < "$out.raw" > "$out"
+    $JQ -S --argjson status "$status" "{status: \$status, body: ($NORMALIZE)}" < "$out.raw" > "$out"
     rm -f "$out.raw"
   done
   echo "capturadas ${#routes[@]} rotas em $dir"
@@ -139,7 +145,7 @@ compare() {
   for file in "$b"/*.json; do
     local name
     name=$(basename "$file")
-    if [ ! -f "$a/$name" ]; then
+    if [[ ! -f "$a/$name" ]]; then
       echo "falta em $a: $name"
       different=1
       continue
@@ -150,7 +156,7 @@ compare() {
       different=1
     fi
   done
-  if [ "$different" = 0 ]; then
+  if [[ "$different" = 0 ]]; then
     echo "iguais: $a = $b"
   fi
   return "$different"
@@ -158,9 +164,9 @@ compare() {
 
 wait_rebuild() {
   local tries=0
-  until [ "$($PSQL -c 'select count(*) from performance_rebuilds')" = "0" ]; do
+  until [[ "$($PSQL -c 'select count(*) from performance_rebuilds')" = "0" ]]; do
     tries=$((tries + 1))
-    if [ "$tries" -gt 120 ]; then
+    if [[ "$tries" -gt 120 ]]; then
       echo "a fila de series a refazer nao esvaziou em 10 minutos" >&2
       return 1
     fi
@@ -170,10 +176,11 @@ wait_rebuild() {
 }
 
 # As colunas de antes da 0045: a mesma consulta vale antes e depois dela.
-SNAPSHOT_COLS="user_id, date, market_value, net_flow, income, quota_value, quotas, positions::text"
-ASSET_COLS="id, user_id, asset_class, symbol, display_name, quantity, cost_basis, realized_gain, manual_price, max_price, ceiling_method, listed_on_b3, treasury, tax_instrument"
-TRANSACTION_COLS="id, user_id, asset_id, kind, trade_date, quantity, unit_price, fees, currency, fx_rate, source, external_ref, contribution_id"
-INCOME_COLS="id, user_id, asset_id, kind, ex_date, pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref, provisional"
+SNAPSHOT_COLS="user_id, portfolio_id, date, market_value, net_flow, income, quota_value, quotas, positions::text"
+ASSET_COLS="id, user_id, portfolio_id, asset_class, symbol, display_name, quantity, cost_basis, realized_gain, manual_price, max_price, ceiling_method, listed_on_b3, treasury, tax_instrument"
+TRANSACTION_COLS="id, user_id, portfolio_id, asset_id, kind, trade_date, quantity, unit_price, fees, currency, fx_rate, source, external_ref, contribution_id"
+PORTFOLIO_COLS="id, user_id, name, position, taxpayer_id, cash_since, archived_at"
+INCOME_COLS="id, user_id, portfolio_id, asset_id, kind, ex_date, pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref, provisional"
 
 sql_save() {
   $PSQL <<SQL
@@ -183,8 +190,9 @@ create table rehearsal.portfolio_snapshots as select $SNAPSHOT_COLS from portfol
 create table rehearsal.assets as select $ASSET_COLS from assets;
 create table rehearsal.transactions as select $TRANSACTION_COLS from transactions;
 create table rehearsal.income_events as select $INCOME_COLS from income_events;
-create table rehearsal.contributions as select id, user_id, amount, cash_used, created_at from contributions;
-create table rehearsal.users as select id, email, cash_since, income_auto from users;
+create table rehearsal.contributions as select id, user_id, portfolio_id, amount, cash_used, created_at from contributions;
+create table rehearsal.users as select id, email, income_auto from users;
+create table rehearsal.portfolios as select $PORTFOLIO_COLS from portfolios;
 SQL
   echo "copia salva no esquema rehearsal"
 }
@@ -213,18 +221,23 @@ select 'income_events', count(*) from (
   (select $INCOME_COLS from income_events except select $INCOME_COLS from rehearsal.income_events)) d
 union all
 select 'contributions', count(*) from (
-  (select id, user_id, amount, cash_used, created_at from rehearsal.contributions
-   except select id, user_id, amount, cash_used, created_at from contributions)
+  (select id, user_id, portfolio_id, amount, cash_used, created_at from rehearsal.contributions
+   except select id, user_id, portfolio_id, amount, cash_used, created_at from contributions)
   union all
-  (select id, user_id, amount, cash_used, created_at from contributions
-   except select id, user_id, amount, cash_used, created_at from rehearsal.contributions)) d
+  (select id, user_id, portfolio_id, amount, cash_used, created_at from contributions
+   except select id, user_id, portfolio_id, amount, cash_used, created_at from rehearsal.contributions)) d
 union all
 select 'users', count(*) from (
-  (select id, email, cash_since, income_auto from rehearsal.users
-   except select id, email, cash_since, income_auto from users)
+  (select id, email, income_auto from rehearsal.users
+   except select id, email, income_auto from users)
   union all
-  (select id, email, cash_since, income_auto from users
-   except select id, email, cash_since, income_auto from rehearsal.users)) d;
+  (select id, email, income_auto from users
+   except select id, email, income_auto from rehearsal.users)) d
+union all
+select 'portfolios', count(*) from (
+  (select $PORTFOLIO_COLS from rehearsal.portfolios except select $PORTFOLIO_COLS from portfolios)
+  union all
+  (select $PORTFOLIO_COLS from portfolios except select $PORTFOLIO_COLS from rehearsal.portfolios)) d;
 SQL
 )
   echo "$wrong"
@@ -235,30 +248,39 @@ SQL
   echo "tabelas iguais a copia"
 }
 
-old_writes_check() {
-  local wrong
-  wrong=$($PSQL <<'SQL'
-select t, n from (
-  select 'assets' t, count(*) n from assets where portfolio_id <> user_id
-  union all select 'transactions', count(*) from transactions where portfolio_id <> user_id
-  union all select 'income_events', count(*) from income_events where portfolio_id <> user_id
-  union all select 'contributions', count(*) from contributions where portfolio_id <> user_id
-  union all select 'goals', count(*) from goals where portfolio_id <> user_id
-  union all select 'goal_history', count(*) from goal_history where portfolio_id <> user_id
-  union all select 'objectives', count(*) from objectives where portfolio_id <> user_id
-  union all select 'portfolio_snapshots', count(*) from portfolio_snapshots where portfolio_id <> user_id
-  union all select 'performance_rebuilds', count(*) from performance_rebuilds where portfolio_id <> user_id
-  union all select 'portfolios sem dono', count(*) from users u
-             where not exists (select 1 from portfolios p where p.id = u.id)
-) c where n > 0;
-SQL
-)
-  if [ -n "$wrong" ]; then
-    echo "$wrong"
-    echo "gravacao do binario velho fora da carteira 1" >&2
+# Um pedido à API do velho que tem de dar 2xx; imprime o corpo.
+must() {
+  local method="$1" url="$2" body="${3:-}" out status
+  out=$(mktemp)
+  if [[ -n "$body" ]]; then
+    status=$(curl -sS -o "$out" -w '%{http_code}' -X "$method" -H 'content-type: application/json' -d "$body" "$url")
+  else
+    status=$(curl -sS -o "$out" -w '%{http_code}' -X "$method" "$url")
+  fi
+  cat "$out"
+  rm -f "$out"
+  if [[ "$status" != 2* ]]; then
+    echo "falhou: $status $method $url" >&2
     return 1
   fi
-  echo "toda gravacao do binario velho caiu na carteira 1"
+}
+
+old_writes_check() {
+  local api="$1" other="${2:-}" asset income objective today
+  today=$(date +%F)
+  asset=$(must POST "$api/assets"     '{"asset_class":"fixed_income","display_name":"Ensaio CDB ficticio","amount":100,"score_override":1}'     | $JQ -r '.id')
+  must POST "$api/transactions"     "{\"asset_id\":\"$asset\",\"kind\":\"adjustment\",\"trade_date\":\"$today\",\"quantity\":5}" > /dev/null
+  income=$(must POST "$api/income"     "{\"asset_id\":\"$asset\",\"kind\":\"other\",\"pay_date\":\"$today\",\"amount_per_unit\":1,\"quantity\":1}"     | $JQ -r '.id')
+  objective=$(must POST "$api/objectives" '{"kind":"net_worth","target":123456}' | $JQ -r '.id')
+  must DELETE "$api/objectives/$objective" > /dev/null
+  must DELETE "$api/income/$income" > /dev/null
+  must DELETE "$api/assets/$asset" > /dev/null
+  must GET "$api/portfolios/all/portfolio" > /dev/null
+  if [[ -n "$other" ]]; then
+    must GET "$api/portfolios/$other/portfolio" > /dev/null
+    must GET "$api/portfolios/$other/transactions" > /dev/null
+  fi
+  echo "o binario velho grava, apaga e le no banco migrado"
 }
 
 case "${1:-}" in
@@ -267,7 +289,7 @@ case "${1:-}" in
   wait-rebuild) wait_rebuild ;;
   sql-save) sql_save ;;
   sql-check) sql_check ;;
-  old-writes-check) old_writes_check ;;
+  old-writes-check) old_writes_check "${2:?api do velho}" "${3:-}" ;;
   *)
     sed -n '2,30p' "$0"
     exit 2

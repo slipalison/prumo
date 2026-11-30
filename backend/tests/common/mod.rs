@@ -261,44 +261,15 @@ pub fn find<'a>(list: &'a Value, key: &str, value: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{key}={value} nao encontrado em {list}"))
 }
 
-/// Uma carteira a mais da pessoa, direto no banco: criar carteira pela API
-/// (`POST /portfolios`) só entra na versão de contração (0046). Para os
-/// testes de isolamento entre carteiras.
-pub async fn add_portfolio(url: &str, user: uuid::Uuid, name: &str, position: i16) -> uuid::Uuid {
-    let pool = sqlx::PgPool::connect(url).await.unwrap();
-    let id = uuid::Uuid::new_v4();
-    sqlx::query(
-        "insert into portfolios (id, user_id, name, position, taxpayer_id, cash_since)
-         select $1, id, $3, $4, id, cash_since from users where id = $2",
+/// Uma carteira a mais da pessoa, pelo `POST /portfolios` de verdade (no fim
+/// da ordem, no IR do "Eu"). Devolve o id dela.
+pub async fn create_portfolio(router: &Router, name: &str) -> uuid::Uuid {
+    let created = post(
+        router,
+        "/api/v1/portfolios",
+        serde_json::json!({ "name": name }),
     )
-    .bind(id)
-    .bind(user)
-    .bind(name)
-    .bind(position)
-    .execute(&pool)
-    .await
-    .unwrap();
-    pool.close().await;
-    id
-}
-
-/// Derruba as chaves únicas por pessoa que ficam de pé na 0045 só porque o
-/// código velho as cita num `on conflict` (e que a 0046 derruba): sem isso,
-/// uma segunda carteira da mesma pessoa não grava meta, ajuste do aporte,
-/// regra da análise, provento importado com o mesmo `external_ref` nem IR de
-/// outro titular. Para os testes com duas carteiras enquanto a 0046 não existe.
-pub async fn release_person_keys(url: &str) {
-    let pool = sqlx::PgPool::connect(url).await.unwrap();
-    for statement in [
-        "alter table goals drop constraint goals_pkey",
-        "alter table allocation_settings drop constraint allocation_settings_pkey",
-        "alter table health_rules drop constraint health_rules_pkey",
-        "drop index income_events_one_external_ref",
-        "alter table tax_carryforward drop constraint tax_carryforward_pkey",
-        "alter table tax_darf_payments drop constraint tax_darf_payments_pkey",
-        "alter table tax_withholding_informed drop constraint tax_withholding_informed_pkey",
-    ] {
-        sqlx::query(statement).execute(&pool).await.unwrap();
-    }
-    pool.close().await;
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    created.body["id"].as_str().unwrap().parse().unwrap()
 }

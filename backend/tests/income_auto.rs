@@ -585,9 +585,9 @@ async fn manual_and_imported_income_always_win() {
     // O extrato da B3 chega depois com o JCP (líquido por cota): o
     // importado vence e o automático sai.
     sqlx::query(
-        "insert into income_events (id, user_id, asset_id, symbol, display_name, kind, pay_date,
+        "insert into income_events (id, user_id, portfolio_id, asset_id, symbol, display_name, kind, pay_date,
              amount_per_unit, quantity, gross, withholding, net, source, external_ref)
-         values ($1, $2, $3, 'FICT4', 'FICT4', 'jcp', '2026-04-20', 0.165, 100, 20, 3.5, 16.5,
+         values ($1, $2, $2, $3, 'FICT4', 'FICT4', 'jcp', '2026-04-20', 0.165, 100, 20, 3.5, 16.5,
                  'b3_import', 'b3:v1:income:fict')",
     )
     .bind(Uuid::new_v4())
@@ -873,8 +873,7 @@ async fn each_portfolio_has_its_own_automatics() {
     let gil = person(&db, "auto-gil@prumo.test").await;
     let fict = add_asset(&gil, "br_stocks", "FICT4").await;
     trade(&gil, &fict, "buy", date!(2026 - 01 - 05), 10).await;
-    let reserve = add_portfolio(&db.url, gil.user, "Reserva", 2).await;
-    release_person_keys(&db.url).await;
+    let reserve = create_portfolio(&gil.app.router, "Reserva").await;
     let pool = PgPool::connect(&db.url).await.unwrap();
     let other = Uuid::new_v4();
     sqlx::query(
@@ -1100,9 +1099,9 @@ async fn migration_0018_keeps_income_and_turns_the_switch_on() {
     assert!(on);
     let insert = |source: &'static str| {
         sqlx::query(
-            "insert into income_events (id, user_id, symbol, display_name, kind, pay_date,
+            "insert into income_events (id, user_id, portfolio_id, symbol, display_name, kind, pay_date,
                  amount_per_unit, quantity, gross, withholding, net, source, external_ref)
-             values ($1, $2, 'FICT4', 'Ficticia', 'dividend', '2025-02-10', 1, 10, 10, 0, 10, $3, $4)",
+             values ($1, $2, $2, 'FICT4', 'Ficticia', 'dividend', '2025-02-10', 1, 10, 10, 0, 10, $3, $4)",
         )
         .bind(Uuid::new_v4())
         .bind(user)

@@ -79,8 +79,9 @@ async fn classify(pool: &PgPool) {
 /// desempenho não roda no teste).
 async fn snapshots(pool: &PgPool, email: &str) {
     sqlx::query(
-        "insert into portfolio_snapshots (user_id, date, market_value, net_flow, quota_value, quotas, taken_at)
-         select u.id, d::date, 5000, 0, 1, 5000, now()
+        "insert into portfolio_snapshots
+             (user_id, portfolio_id, date, market_value, net_flow, quota_value, quotas, taken_at, purchase_cost)
+         select u.id, u.id, d::date, 5000, 0, 1, 5000, now(), 0
            from users u, generate_series('2026-02-01'::date, '2026-03-31'::date, '1 day') d
           where u.email = $1",
     )
@@ -94,9 +95,9 @@ async fn snapshots(pool: &PgPool, email: &str) {
 async fn removed_income(pool: &PgPool, email: &str) {
     sqlx::query(
         "insert into income_events
-            (id, user_id, asset_id, symbol, display_name, kind, pay_date, amount_per_unit, quantity,
-             gross, withholding, net, source)
-         select gen_random_uuid(), u.id, null, 'OLDX11', 'Fundo Ficticio', 'reit_income', '2026-03-14',
+            (id, user_id, portfolio_id, asset_id, symbol, display_name, kind, pay_date, amount_per_unit,
+             quantity, gross, withholding, net, source)
+         select gen_random_uuid(), u.id, u.id, null, 'OLDX11', 'Fundo Ficticio', 'reit_income', '2026-03-14',
                 2, 10, 20, 0, 20, 'manual'
            from users u where u.email = $1",
     )

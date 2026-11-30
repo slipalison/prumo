@@ -1195,7 +1195,7 @@ async fn migration_0021_keeps_the_saved_rules_and_accepts_the_new_ones() {
     .await;
     assert!(quality_early.is_err());
 
-    migrator.run(&pool).await.unwrap();
+    migrator.run_to(44, &pool).await.unwrap();
 
     let rows: Vec<(String, bool, Option<String>)> = sqlx::query_as(
         "select rule, enabled, threshold::text from health_rules where user_id = $1 order by rule",
@@ -1279,7 +1279,9 @@ async fn migration_0021_keeps_the_saved_rules_and_accepts_the_new_ones() {
         .await
         .unwrap();
 
-    // O código lê a configuração antiga pela Análise e pela Saúde.
+    // O código lê a configuração antiga pela Análise e pela Saúde, com o banco
+    // nas migrações de agora (a regra vai para a carteira 1).
+    migrator.run(&pool).await.unwrap();
     let store = prumo::store::Store::from_pool(pool.clone());
     let config = store.analysis_config(PortfolioId(user)).await.unwrap();
     use prumo::domain::analysis::RuleId;

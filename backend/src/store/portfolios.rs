@@ -13,6 +13,46 @@ use crate::domain::portfolio::{PortfolioId, Scope};
 pub const FIRST_PORTFOLIO_NAME: &str = "Minha carteira";
 /// Nome do titular da própria pessoa.
 pub const SELF_TAXPAYER_NAME: &str = "Eu";
+/// Quantas carteiras uma pessoa pode ter (arquivadas inclusive): "Todas" e as
+/// tarefas diárias percorrem cada uma.
+pub const MAX_PORTFOLIOS: usize = 20;
+
+/// O que muda numa carteira (`PATCH /portfolios/{id}`); `None` = fica.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortfolioChanges {
+    pub name: Option<String>,
+    /// A posição nova (1 = primeira); as outras se ajeitam em volta.
+    pub position: Option<i16>,
+    /// `Some(None)` tira a carteira do IR.
+    pub taxpayer_id: Option<Option<Uuid>>,
+    pub archived: Option<bool>,
+}
+
+/// Por que a criação ou a mudança não entrou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortfolioRefusal {
+    NotFound,
+    /// Outra carteira da pessoa já tem esse nome.
+    NameTaken,
+    /// A carteira 1 não é arquivada (a rota sem prefixo aponta para ela).
+    FirstNotArchived,
+    /// O titular não é da pessoa.
+    UnknownTaxpayer,
+    /// A pessoa já tem [`MAX_PORTFOLIOS`].
+    Limit,
+}
+
+const PORTFOLIO_COLUMNS: &str = "id, name, position, taxpayer_id, cash_since, archived_at";
+
+/// Uma escrita por pessoa de cada vez na lista de carteiras: duas criações
+/// não passam juntas do limite, duas reordenações não se cruzam.
+async fn lock_person(tx: &mut DbTransaction<'_, Postgres>, user: Uuid) -> Result<(), StoreError> {
+    sqlx::query("select pg_advisory_xact_lock(hashtext('portfolios:' || $1::text))")
+        .bind(user)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Portfolio {
@@ -75,6 +115,155 @@ impl Store {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(from_row))
+    }
+
+    /// Uma carteira nova no fim da ordem, no IR do titular "Eu", com o caixa
+    /// começando hoje (Brasília).
+    pub async fn create_portfolio(
+        &self,
+        user: Uuid,
+        name: &str,
+    ) -> Result<Result<Portfolio, PortfolioRefusal>, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock_person(&mut tx, user).await?;
+        let (count, last): (i64, Option<i16>) =
+            sqlx::query_as("select count(*), max(position) from portfolios where user_id = $1")
+                .bind(user)
+                .fetch_one(&mut *tx)
+                .await?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_PORTFOLIOS {
+            return Ok(Err(PortfolioRefusal::Limit));
+        }
+        let created: Result<PortfolioRow, sqlx::Error> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "insert into portfolios (id, user_id, name, position, taxpayer_id, cash_since)
+             select $1, $2, $3, $4, t.id, (now() at time zone 'America/Sao_Paulo')::date
+               from taxpayers t where t.user_id = $2 and t.is_self
+             returning {PORTFOLIO_COLUMNS}"
+            )))
+            .bind(Uuid::new_v4())
+            .bind(user)
+            .bind(name)
+            .bind(last.unwrap_or(0).saturating_add(1))
+            .fetch_one(&mut *tx)
+            .await;
+        let row = match created {
+            Ok(row) => row,
+            Err(error) if super::is_unique_violation(&error) => {
+                return Ok(Err(PortfolioRefusal::NameTaken))
+            }
+            Err(error) => return Err(error.into()),
+        };
+        tx.commit().await?;
+        Ok(Ok(from_row(row)))
+    }
+
+    /// Muda nome, posição, titular e arquivamento de uma carteira da pessoa,
+    /// tudo ou nada.
+    pub async fn update_portfolio(
+        &self,
+        user: Uuid,
+        id: PortfolioId,
+        changes: &PortfolioChanges,
+    ) -> Result<Result<Portfolio, PortfolioRefusal>, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock_person(&mut tx, user).await?;
+        let found: Option<(Uuid,)> =
+            sqlx::query_as("select id from portfolios where user_id = $1 and id = $2")
+                .bind(user)
+                .bind(id.0)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if found.is_none() {
+            return Ok(Err(PortfolioRefusal::NotFound));
+        }
+        if changes.archived == Some(true) && id.is_first_of(user) {
+            return Ok(Err(PortfolioRefusal::FirstNotArchived));
+        }
+        if let Some(name) = &changes.name {
+            let renamed =
+                sqlx::query("update portfolios set name = $3 where user_id = $1 and id = $2")
+                    .bind(user)
+                    .bind(id.0)
+                    .bind(name)
+                    .execute(&mut *tx)
+                    .await;
+            match renamed {
+                Ok(_) => {}
+                Err(error) if super::is_unique_violation(&error) => {
+                    return Ok(Err(PortfolioRefusal::NameTaken))
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if let Some(taxpayer) = changes.taxpayer_id {
+            if let Some(taxpayer) = taxpayer {
+                let known: Option<(Uuid,)> =
+                    sqlx::query_as("select id from taxpayers where user_id = $1 and id = $2")
+                        .bind(user)
+                        .bind(taxpayer)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                if known.is_none() {
+                    return Ok(Err(PortfolioRefusal::UnknownTaxpayer));
+                }
+            }
+            sqlx::query("update portfolios set taxpayer_id = $3 where user_id = $1 and id = $2")
+                .bind(user)
+                .bind(id.0)
+                .bind(taxpayer)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(archived) = changes.archived {
+            sqlx::query(
+                "update portfolios
+                    set archived_at = case when $3 then coalesce(archived_at, now()) end
+                  where user_id = $1 and id = $2",
+            )
+            .bind(user)
+            .bind(id.0)
+            .bind(archived)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(position) = changes.position {
+            // A ordem inteira de novo, 1, 2, 3…: a carteira vai para a posição
+            // pedida (limitada às que existem) e as outras andam uma casa.
+            let order: Vec<(Uuid,)> = sqlx::query_as(
+                "select id from portfolios where user_id = $1 order by position, name, id",
+            )
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut ids: Vec<Uuid> = order
+                .into_iter()
+                .map(|(p,)| p)
+                .filter(|p| *p != id.0)
+                .collect();
+            let at = usize::try_from(position.max(1) - 1)
+                .unwrap_or(0)
+                .min(ids.len());
+            ids.insert(at, id.0);
+            sqlx::query(
+                "update portfolios p set position = o.n
+                   from unnest($2::uuid[]) with ordinality as o (id, n)
+                  where p.user_id = $1 and p.id = o.id",
+            )
+            .bind(user)
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await?;
+        }
+        let row: PortfolioRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select {PORTFOLIO_COLUMNS} from portfolios where user_id = $1 and id = $2"
+        )))
+        .bind(user)
+        .bind(id.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Ok(from_row(row)))
     }
 
     /// As carteiras de "Todas": as não arquivadas, na ordem da pessoa.
