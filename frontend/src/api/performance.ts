@@ -1,6 +1,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
-import type { BenchmarkCode, ClassesPerformance, NetWorth, Performance, PerformancePeriod } from "./performanceTypes";
+import type {
+  Attribution,
+  BenchmarkCode,
+  ClassesPerformance,
+  NetWorth,
+  Performance,
+  PerformancePeriod,
+} from "./performanceTypes";
 
 export const performanceApi = {
   netWorth: (period: PerformancePeriod) =>
@@ -12,6 +19,8 @@ export const performanceApi = {
     ),
   classes: (period: PerformancePeriod) =>
     request<ClassesPerformance>("GET", `/performance/classes?period=${encodeURIComponent(period)}`),
+  attribution: (period: PerformancePeriod) =>
+    request<Attribution>("GET", `/performance/attribution?period=${encodeURIComponent(period)}`),
 };
 
 export const performanceKeys = {
@@ -19,6 +28,8 @@ export const performanceKeys = {
   performance: (period: PerformancePeriod) => ["performance", period] as const,
   /** Sob "performance": quem invalida o desempenho (a importação da B3) leva as classes junto. */
   classes: (period: PerformancePeriod) => ["performance", "classes", period] as const,
+  /** Também sob "performance", pelo mesmo motivo. */
+  attribution: (period: PerformancePeriod) => ["performance", "attribution", period] as const,
 };
 
 /** Os índices que a tela compara; a legenda liga e desliga cada um. */
@@ -55,6 +66,15 @@ export function usePerformanceClasses(period: PerformancePeriod) {
   return useQuery({
     queryKey: performanceKeys.classes(period),
     queryFn: () => performanceApi.classes(period),
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => whileRebuilding(query.state.data),
+  });
+}
+
+export function usePerformanceAttribution(period: PerformancePeriod) {
+  return useQuery({
+    queryKey: performanceKeys.attribution(period),
+    queryFn: () => performanceApi.attribution(period),
     placeholderData: keepPreviousData,
     refetchInterval: (query) => whileRebuilding(query.state.data),
   });

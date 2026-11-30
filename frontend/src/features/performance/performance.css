@@ -181,12 +181,14 @@
 }
 
 /* A legenda só aparece onde os rótulos da ponta das linhas saem (painel estreito). */
-.worth-legend {
+.worth-legend,
+.rolling-legend {
   display: none;
 }
 
 @container (max-width: 479px) {
-  .worth-legend {
+  .worth-legend,
+  .rolling-legend {
     display: block;
   }
 }
@@ -387,5 +389,318 @@
 @container (min-width: 480px) {
   .return-legend__value {
     display: none;
+  }
+}
+
+/* Patrimônio × aportado: o selo "Hoje é parcial" e o seletor de visão juntos no canto do cabeçalho. */
+.worth-card > .panel__head {
+  flex-wrap: wrap;
+}
+
+.worth-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Mês a mês: barras empilhadas do zero (aporte, mercado, proventos) e o traço da soma do mês. */
+.bridge-bars {
+  margin: 0;
+}
+
+.bridge-bars__plot {
+  position: relative;
+}
+
+.bridge-bars__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.bridge-bars__grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+.bridge-bars__baseline {
+  stroke: var(--chart-baseline);
+  stroke-width: 1;
+}
+
+.bridge-bars__axis {
+  fill: var(--chart-label);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bridge-bars__hit {
+  fill: transparent;
+}
+
+.bridge-bars__part {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.bridge-bars__svg:hover .bridge-bars__part {
+  opacity: 0.55;
+}
+
+.bridge-bars__month:hover > .bridge-bars__part {
+  opacity: 1;
+}
+
+/* A soma do mês: um traço fino na tinta do texto, por cima das barras (não é uma série com cor). */
+.bridge-bars__total-line {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.bridge-bars__total {
+  fill: var(--surface-strong);
+  stroke: var(--text);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.bridge-bars__value {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--surface-strong);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.bridge-bars__legend {
+  margin-top: var(--space-2);
+}
+
+.bridge-bars__key {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.bridge-bars__key.is-contributions {
+  background: var(--series-context);
+}
+
+.bridge-bars__key.is-market {
+  background: var(--series-portfolio);
+}
+
+.bridge-bars__key.is-income {
+  box-shadow: inset 0 0 0 1px var(--series-context);
+  background: repeating-linear-gradient(45deg, var(--series-context) 0 2px, transparent 2px 5px);
+}
+
+.bridge-bars__key.is-total {
+  width: 18px;
+  height: 2px;
+  border-radius: 0;
+  background: var(--text-muted);
+}
+
+/* De onde veio o retorno: barras divergentes em p.p. a partir do zero (tracejado). */
+/* A barra tem teto de largura: no painel largo, o valor fica perto da ponta dela, não do outro lado da tela. */
+.contrib-bars {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(96px, 36rem) max-content;
+  gap: var(--space-1) var(--space-3);
+}
+
+.contrib-bars.has-details {
+  grid-template-columns: minmax(7rem, max-content) minmax(96px, 36rem) max-content max-content max-content;
+}
+
+.contrib-bars__head {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-align: right;
+}
+
+.contrib-bars__list {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contrib-bars__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 24px;
+}
+
+.contrib-bars__name {
+  display: inline-flex;
+  flex-direction: column;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.contrib-bars__note {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.contrib-bars__row.is-focus .contrib-bars__name,
+.contrib-bars__row.is-total .contrib-bars__name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.contrib-bars__track {
+  position: relative;
+  height: 14px;
+}
+
+.contrib-bars__zero {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: var(--contrib-zero);
+  border-left: 1.5px dashed var(--chart-baseline);
+}
+
+.contrib-bars__bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 3px;
+  background: var(--series-context);
+}
+
+.contrib-bars__row.is-focus .contrib-bars__bar {
+  background: var(--series-focus);
+}
+
+/* Os outros somados: o mesmo cinza, listrado (não é um ativo). */
+.contrib-bars__row.is-rest .contrib-bars__bar {
+  background: repeating-linear-gradient(45deg, var(--series-context) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--series-context);
+}
+
+/* A carteira é a soma, não uma parte: contornada na tinta do texto. */
+.contrib-bars__bar.is-total {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-muted);
+}
+
+.contrib-bars__row.is-total {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.contrib-bars__value,
+.contrib-bars__detail {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.contrib-bars__value {
+  font-weight: 600;
+}
+
+.contrib-bars__row.is-focus .contrib-bars__value,
+.contrib-bars__row.is-total .contrib-bars__value {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Na linha larga, o cabeçalho das colunas nomeia os números; o rótulo junto do número só no estreito. */
+.contrib-bars__detail-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Painel estreito: o nome e o valor em cima, a barra embaixo; o peso e a rentabilidade numa linha só. */
+@container (max-width: 640px) {
+  .contrib-bars,
+  .contrib-bars.has-details {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .contrib-bars__head {
+    display: none;
+  }
+
+  .contrib-bars__row {
+    grid-template-areas:
+      "name value"
+      "track track"
+      "detail detail";
+    row-gap: 4px;
+    padding-bottom: var(--space-1);
+  }
+
+  .contrib-bars__name {
+    grid-area: name;
+  }
+
+  .contrib-bars__value {
+    grid-area: value;
+  }
+
+  .contrib-bars__track {
+    grid-area: track;
+  }
+
+  .contrib-bars__detail {
+    grid-row: 3;
+    color: var(--text-subtle);
+    font-size: var(--text-xs);
+    text-align: left;
+  }
+
+  .contrib-bars__detail + .contrib-bars__detail {
+    text-align: right;
+  }
+
+  .contrib-bars__detail-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+/* Por ativo: as barras e a tabela inteira lado a lado no painel largo; uma embaixo da outra no estreito. */
+.attribution-assets {
+  display: grid;
+  gap: var(--space-4) var(--space-6);
+  align-items: start;
+}
+
+@container (min-width: 1000px) {
+  .attribution-assets {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   }
 }

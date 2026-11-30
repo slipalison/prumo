@@ -6,10 +6,12 @@ import type {
   PerformancePeriod,
 } from "../../api/performanceTypes";
 import { CLASS_META } from "../../lib/assetClasses";
-import { isoDay } from "../../lib/dates";
-import { formatPercent, formatSignedPercent } from "../../lib/format";
+import { isoDay, isoMonthLabel } from "../../lib/dates";
+import { formatPercent, formatPoints, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { direction, excessOver, percentOf, relationWord } from "../../lib/story";
+import type { BridgeMonth } from "./bridgeMonths";
+import { ROLLING_MIN_WINDOWS, type RollingWindow } from "./rollingCdi";
 
 /*
  * Os títulos-conclusão do Desempenho (docs/design.md, "Gráficos e números").
@@ -194,4 +196,106 @@ export function monthsTitle(perf: Performance, compare: BenchmarkCode | null): s
   return `A carteira ficou acima do ${versus.label} em ${versus.above} de ${versus.compared} ${
     versus.compared === 1 ? "mês" : "meses"
   }`;
+}
+
+/**
+ * O título de "12 meses móveis": em quantas janelas de 12 meses (terminadas
+ * no fim de cada mês) a carteira rendeu acima do CDI da mesma janela, pela
+ * diferença composta ("Em 9 das últimas 12 janelas de 12 meses, a carteira
+ * rendeu acima do CDI"). Empate não conta. Com menos de 12 janelas (24 meses
+ * de série), uma janela boa pesaria demais: o título diz só o que o gráfico é.
+ */
+export function rollingTitle(windows: readonly RollingWindow[]): string {
+  const total = windows.length;
+  if (total < ROLLING_MIN_WINDOWS) return "Rentabilidade em 12 meses contra o CDI, mês a mês";
+  const above = windows.filter((w) => direction(w.excess) === "up").length;
+  if (above === total) return `Em todas as últimas ${total} janelas de 12 meses, a carteira rendeu acima do CDI`;
+  if (above === 0) return `Em nenhuma das últimas ${total} janelas de 12 meses a carteira rendeu acima do CDI`;
+  return `Em ${above} das últimas ${total} janelas de 12 meses, a carteira rendeu acima do CDI`;
+}
+
+/** O que o gráfico de 12 meses móveis mede, com o primeiro e o último fim de mês. */
+export function rollingSubtitle(windows: readonly RollingWindow[]): string {
+  const measured = "Rentabilidade em 12 meses contra o CDI da mesma janela (diferença composta, em %), a cada fim de mês";
+  const first = windows[0];
+  const last = windows.at(-1);
+  if (!first || !last) return measured;
+  if (first === last) return `${measured}: ${isoMonthLabel(last.end)}`;
+  return `${measured}, de ${isoMonthLabel(first.end)} a ${isoMonthLabel(last.end)}`;
+}
+
+/**
+ * O título de "Mês a mês" do patrimônio: quanto o aporte e o mercado somaram
+ * no período e em quantos meses o mercado passou do aporte ("Em 12 meses, o
+ * aporte somou R$ 18 mil e o mercado somou R$ 8,6 mil; o mercado passou do
+ * aporte em 4 de 13 meses"). Retirada e queda pelo nome ("as retiradas
+ * somaram", "o mercado tirou"). Com o olho fechado, o valor e o sentido também
+ * são informação: o título diz só o que o gráfico é.
+ */
+export function bridgeTitle(
+  months: readonly BridgeMonth[],
+  bridge: NetWorthBridge | null,
+  period: PerformancePeriod,
+  money: Money,
+): string {
+  const span = bridge?.from ? periodPhrase(period, { from: bridge.from, to: bridge.to }) : "desde o começo";
+  if (money.hidden || months.length === 0) return `Aporte, mercado e proventos, mês a mês, ${span}`;
+  const contributions = months.reduce((acc, m) => acc + m.contributions, 0);
+  const market = months.reduce((acc, m) => acc + m.market, 0);
+  const flows = direction(contributions);
+  let put = "não houve aporte";
+  if (flows === "up") put = `o aporte somou ${money.compact(contributions)}`;
+  else if (flows === "down") put = `as retiradas passaram dos aportes em ${money.compact(Math.abs(contributions))}`;
+  const moved = direction(market);
+  let made = "o mercado ficou parado";
+  if (moved === "up") made = `o mercado somou ${money.compact(market)}`;
+  else if (moved === "down") made = `o mercado tirou ${money.compact(Math.abs(market))}`;
+  const beat = months.filter((m) => direction(m.market - m.contributions) === "up").length;
+  const count =
+    beat === 0
+      ? "o mercado não passou do aporte em nenhum mês"
+      : `o mercado passou do aporte em ${beat} de ${months.length} ${months.length === 1 ? "mês" : "meses"}`;
+  return `${capitalize(span)}, ${put} e ${made}; ${count}`;
+}
+
+/** Uma linha da atribuição, com o nome que a tela mostra. */
+export type ContributionLine = { label: string; contribution: number };
+
+/** Uma linha negativa só entra no título quando tira pelo menos isto (em p.p.). */
+export const TITLE_NEGATIVE_PP = { classes: 0.5, assets: 0.1 } as const;
+
+/**
+ * O título de "De onde veio o retorno": quem mais contribuiu e o total da
+ * carteira ("Ações Nacionais trouxe 4,10 p.p. dos 11,40% da carteira em 12
+ * meses"), e quem mais tirou, quando tirou pelo menos `negative` p.p. (";
+ * Criptomoedas tirou 0,90 p.p."). Na queda, quem mais tirou vem primeiro ("A
+ * carteira caiu 3,10% em 12 meses; Criptomoedas tirou 4,20 p.p."). É fato
+ * sobre o período, nunca ranking de "melhor ativo". Sem linha ou sem dia
+ * medido, só o que o gráfico é.
+ */
+export function attributionTitle(
+  lines: readonly ContributionLine[],
+  total: number | null,
+  period: PerformancePeriod,
+  window: Performance["window"],
+  negative: number,
+): string {
+  const span = periodPhrase(period, window);
+  const fallback = `De onde veio a rentabilidade ${span}`;
+  if (total === null || lines.length === 0 || !window || window.from === window.to) return fallback;
+  const sorted = [...lines].sort((a, b) => b.contribution - a.contribution);
+  const top = sorted[0];
+  const bottom = sorted.at(-1);
+  if (!top || !bottom) return fallback;
+  const gave = (line: ContributionLine) => `${line.label} trouxe ${formatPoints(line.contribution, 2)}`;
+  const took = (line: ContributionLine) => `${line.label} tirou ${formatPoints(Math.abs(line.contribution), 2)}`;
+  if (direction(total) === "down") {
+    const fall = `A carteira caiu ${formatPercent(Math.abs(total), 2)} ${span}`;
+    if (direction(bottom.contribution) !== "down") return fall;
+    const extra = direction(top.contribution) === "up" ? `; ${gave(top)}` : "";
+    return `${fall}; ${took(bottom)}${extra}`;
+  }
+  if (direction(top.contribution) !== "up") return fallback;
+  const lead = `${gave(top)} dos ${formatPercent(total, 2)} da carteira ${span}`;
+  return bottom.contribution <= -negative ? `${lead}; ${took(bottom)}` : lead;
 }

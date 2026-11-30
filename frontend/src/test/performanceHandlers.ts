@@ -1,5 +1,6 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type {
+  Attribution,
   ClassesPerformance,
   NetWorth,
   Performance,
@@ -169,6 +170,72 @@ export function sampleClasses(overrides: Partial<ClassesPerformance> = {}): Clas
   };
 }
 
+/**
+ * De onde veio o retorno, FICTÍCIO: duas classes e três ativos (um vendido no
+ * meio do período, outro que só pagou provento depois de vender); as
+ * contribuições somam `total_pp`.
+ */
+export function sampleAttribution(overrides: Partial<Attribution> = {}): Attribution {
+  return {
+    period: "12m",
+    rebuilding_since: null,
+    window: { from: "2026-11-23", to: "2026-11-25" },
+    return_percent: 1.2345,
+    total_pp: 1.23,
+    classes: [
+      {
+        asset_class: "br_reits",
+        contribution_pp: 1.88,
+        return_percent: 2.15,
+        average_weight_percent: 69.2953,
+        from: "2026-11-23",
+        to: "2026-11-25",
+      },
+      {
+        asset_class: "crypto",
+        contribution_pp: -0.65,
+        return_percent: -1.5,
+        average_weight_percent: 30.7047,
+        from: "2026-11-24",
+        to: "2026-11-25",
+      },
+    ],
+    assets: [
+      {
+        asset_id: "a-knri",
+        label: "KNRI11",
+        asset_class: "br_reits",
+        contribution_pp: 1.6,
+        return_percent: 2.4,
+        average_weight_percent: 69.2953,
+        from: "2026-11-23",
+        to: "2026-11-25",
+      },
+      {
+        asset_id: "a-hglg",
+        label: "HGLG11",
+        asset_class: "br_reits",
+        contribution_pp: 0.28,
+        return_percent: null,
+        average_weight_percent: 0,
+        from: null,
+        to: null,
+      },
+      {
+        asset_id: "a-btc",
+        label: "BTC",
+        asset_class: "crypto",
+        contribution_pp: -0.65,
+        return_percent: -1.5,
+        average_weight_percent: 30.7047,
+        from: "2026-11-24",
+        to: "2026-11-25",
+      },
+    ],
+    ...overrides,
+  };
+}
+
 /** A série de quem ainda não tem livro: tudo vazio, nada inventado. */
 export const emptyNetWorth = (): NetWorth => sampleNetWorth({ starts_on: null, points: [], summary: null });
 
@@ -186,8 +253,12 @@ export const emptyPerformance = (): Performance =>
 
 export const emptyClasses = (): ClassesPerformance => sampleClasses({ window: null, classes: [] });
 
+export const emptyAttribution = (): Attribution =>
+  sampleAttribution({ window: null, return_percent: null, total_pp: null, classes: [], assets: [] });
+
 export const performanceHandlers: HttpHandler[] = [
   http.get("/api/v1/history/net-worth", () => HttpResponse.json(emptyNetWorth())),
   http.get("/api/v1/performance/classes", () => HttpResponse.json(emptyClasses())),
+  http.get("/api/v1/performance/attribution", () => HttpResponse.json(emptyAttribution())),
   http.get("/api/v1/performance", () => HttpResponse.json(emptyPerformance())),
 ];

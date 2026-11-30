@@ -146,3 +146,34 @@ export type ClassesPerformance = {
   window: { from: string; to: string } | null;
   classes: ClassPerformance[];
 };
+
+/** Uma linha de `GET /performance/attribution`: uma classe ou um ativo. */
+export type AttributionShare = {
+  /** Contribuição para a rentabilidade da carteira, em p.p., com 2 casas; a lista soma `total_pp`. */
+  contribution_pp: number;
+  /** Rentabilidade própria (método de cotas) nos dias em que teve dinheiro; `null` se não teve. */
+  return_percent: number | null;
+  /** Peso médio na carteira, dia a dia, em %. */
+  average_weight_percent: number;
+  /** O primeiro e o último dia medidos; `null` se não teve dinheiro no período. */
+  from: string | null;
+  to: string | null;
+};
+
+export type ClassAttribution = AttributionShare & { asset_class: AssetClass };
+
+export type AssetAttribution = AttributionShare & { asset_id: string; label: string; asset_class: AssetClass };
+
+/** Contrato de `GET /performance/attribution` (docs/api.md): de onde veio o retorno do período. */
+export type Attribution = {
+  period: PerformancePeriod;
+  rebuilding_since: string | null;
+  window: { from: string; to: string } | null;
+  /** A rentabilidade da carteira no período (4 casas, a de `GET /performance`). */
+  return_percent: number | null;
+  /** A mesma com 2 casas: a soma das contribuições, por classe e por ativo. */
+  total_pp: number | null;
+  /** Da maior contribuição para a menor. */
+  classes: ClassAttribution[];
+  assets: AssetAttribution[];
+};

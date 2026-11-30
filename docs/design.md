@@ -1055,6 +1055,22 @@ gráfico tem o título-conclusão montado por uma função de
   rem). No painel estreito, onde os rótulos da ponta saem, uma legenda embaixo
   traz o nome e o valor. O selo "Hoje é parcial" fica no cabeçalho do painel,
   e "o ponto de hoje usa o preço do momento" no ⓘ.
+- **Patrimônio × aportado › Mês a mês** (visão 5 de `visoes-saude.md`, no
+  seletor **Linhas | Mês a mês** do cabeçalho, ao lado do selo "Hoje é
+  parcial"; chave `desempenho.patrimonio`): a ponte do período continua em
+  cima, e no lugar das linhas, uma barra por mês empilhada a partir do zero —
+  **aporte** em cinza, **mercado** em dourado (a mensagem: o que o dinheiro fez
+  sozinho) e **proventos** em cinza listrado; o negativo (resgate maior que o
+  aporte, mês de queda) vai para baixo. Um traço fino na tinta do texto liga a
+  **soma de cada mês**, e a do maior mês vem escrita. Legenda embaixo (as
+  partes não têm ponta para o rótulo direto), balão por mês e tabela para o
+  leitor de tela, com os dias do mês incompleto. O título soma o aporte e o
+  mercado e conta em quantos meses o mercado passou do aporte
+  (`bridgeTitle`): "Em 12 meses, o aporte somou R$ 14 mil e o mercado somou
+  R$ 8,3 mil; o mercado passou do aporte em 3 de 13 meses" ("as retiradas
+  passaram dos aportes em R$ X", "o mercado tirou R$ X"). Olho fechado: o
+  título diz só "Aporte, mercado e proventos, mês a mês, em 12 meses", e
+  eixo, balão, valor escrito e tabela saem pela máscara, sem sinal.
 - **Por classe e ano a ano** (`Grid cols="aside-main"`, alinhados no topo; uma
   coluna abaixo de 1000 px, com Por classe primeiro).
 - **Por classe**: o título conta quantas classes bateram o índice delas
@@ -1092,6 +1108,39 @@ gráfico tem o título-conclusão montado por uma função de
   índice, menor e mais apagada, sob cada ano. No acumulado, uma casa decimal.
   Índice publicado só até antes do fim (o IPCA) ganha a nota "IPCA publicado
   até DD/MM/AAAA" sob a tabela.
+- **Ano a ano › 12 meses móveis** (visão 2, terceira opção do seletor **Ano |
+  Acumulado | 12 meses móveis**; o "Comparar com" some, a referência é o
+  CDI): a diferença composta entre a carteira e o CDI em cada janela de 12
+  meses terminada no fim de um mês, numa linha. O zero é o CDI (azul,
+  tracejado, "CDI 0,00%" na ponta); a carteira é a linha da mensagem
+  (dourado), sem cor de "bom" acima do zero (o sinal e a palavra dizem). Em
+  cima, **Última janela**, **Maior diferença** e **Menor diferença**, cada uma
+  com "acima/abaixo do CDI" e os meses da janela. O título conta as janelas
+  acima (`rollingTitle`): "Em 8 das últimas 12 janelas de 12 meses, a
+  carteira rendeu acima do CDI" ("Em todas…", "Em nenhuma…"); sem 24 meses de
+  série, só "Rentabilidade em 12 meses contra o CDI, mês a mês". Com menos de
+  duas janelas, uma frase diz quando a linha aparece. No painel estreito,
+  uma legenda diz qual linha é qual.
+- **De onde veio o retorno** (visão 3, painel inteiro abaixo do Por classe e
+  do ano a ano; `GET /performance/attribution`, método em `desempenho.md`):
+  responde "quem fez o resultado?". Seletor **Por classe | Por ativo** (chave
+  `desempenho.atribuicao`). Barras divergentes em p.p. a partir do zero
+  (tracejado), cinza, a linha do título em dourado, o valor com sinal na
+  ponta; a última linha é **Sua carteira**, contornada (é a soma, não uma
+  parte) — as linhas somam a rentabilidade da carteira. A barra tem teto de
+  largura (36 rem) para o valor não ficar do outro lado da tela. Por classe,
+  ao lado de cada barra, o **peso médio** e a **rentabilidade** da classe.
+  Por ativo, os 10 que mais trouxeram e os 10 que mais tiraram com barra
+  própria, os outros somados em "Outros N" (listrado, entre os dois lados), e
+  a **tabela inteira aberta** ao lado (embaixo no estreito): ativo (com a
+  classe e "desde/até DD/MM" ou "só proventos"), contribuição, peso médio e
+  rentabilidade ("sem dia com dinheiro" quando só pagou provento depois da
+  venda). O título (`attributionTitle`): "Renda Fixa trouxe 5,61 p.p. dos
+  13,95% da carteira em 12 meses; Criptomoedas tirou 0,56 p.p." (quem tirou
+  entra a partir de 0,5 p.p. por classe e 0,1 p.p. por ativo); na queda, "A
+  carteira caiu 3,10% em 12 meses; BTC tirou 4,20 p.p.". A contribuição vai
+  com **2 casas** (e não 1, como outros p.p.): ela soma a rentabilidade, que
+  tem 2. É fato sobre o período, nunca ranking de "melhor ativo".
 - **Série longa:** a série começa no primeiro lançamento do livro (anos, depois
   de importar a B3). As datas das pontas do eixo e o resumo do leitor de tela
   levam o ano quando a série passa de um ano.

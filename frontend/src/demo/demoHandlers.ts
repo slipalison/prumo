@@ -15,6 +15,7 @@ import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
 import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
+import { demoAttribution } from "./demoAttribution";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoResults } from "../test/resultsHandlers";
@@ -69,7 +70,8 @@ const wave = (i: number, drift: number, amp: number, freq: number) =>
 function demoNetWorth(period: PerformancePeriod): NetWorth {
   const days = periodDays(period);
   const points = days.map((date, i) => {
-    const invested = 90_000 + Math.floor(i / 30) * 1_500;
+    // Um aporte por mês e, num mês, um resgate maior que ele (o mês a mês mostra o aporte negativo).
+    const invested = 90_000 + Math.floor(i / 30) * 1_500 - (i >= days.length - 100 ? 4_000 : 0);
     const market = Math.round((invested * (1 + wave(i, 0.0002, 0.02, 40))) * 100) / 100;
     return {
       date,
@@ -188,13 +190,14 @@ function demoPerformance(period: PerformancePeriod): Performance {
     ibov: [n, n, n, n, n, n, n, n, n, n, -1.1, -4.3],
     ifix: [n, n, n, n, n, n, n, n, n, n, -0.4, -0.7],
   }, null);
-  const y2025 = demoYear(2025, [0.8, 0.5, -0.9, 1.6, 0.4, 0.9, -0.3, 1.2, 0.6, 0.2, 1.4, 0.9], 12.8, {
+  // Meses que ora passam, ora ficam abaixo do CDI: as janelas de 12 meses móveis cruzam o zero.
+  const y2025 = demoYear(2025, [1.8, 0.5, -0.9, 2.6, 1.4, 0.9, -0.3, 2.2, 1.6, 0.2, 2.4, 1.9], 12.8, {
     cdi: [1.01, 0.99, 0.96, 1.06, 1.14, 1.1, 1.28, 1.16, 1.22, 1.28, 1.05, 1.22],
     ipca: [0.16, 1.31, 0.56, 0.43, 0.26, 0.24, 0.26, -0.11, 0.48, 0.09, 0.18, 0.33],
     ibov: [4.86, -2.64, 6.08, 3.69, 1.45, 1.33, -4.17, 6.28, 3.4, 2.26, 6.37, 1.29],
     ifix: [-3.07, 3.34, 6.14, 3.01, 1.44, 0.63, -1.36, 1.15, 3.25, 0.12, 1.86, 1.8],
   }, y2024);
-  const y2026 = demoYear(2026, [1.2, -0.4, 0.9, 1.4, -1.1, 0.6, 1.8, 0.3, -0.2, 1.1, 0.7, n], 12.1, {
+  const y2026 = demoYear(2026, [2.2, -0.4, 1.9, 1.4, -1.1, 1.6, 2.8, 0.3, -0.2, 2.1, 0.7, n], 12.1, {
     cdi: [1.16, 0.99, 1.08, 1.05, 1.12, 1.09, 1.18, 1.1, 1.06, 1.14, 0.95, n],
     ipca: [0.33, 0.7, 0.41, 0.38, 0.29, 0.21, 0.19, 0.1, 0.25, 0.3, n, n],
     ibov: [1.4, 1.7, -0.8, 2.2, -1.5, 0.9, 2.4, -0.6, 1.1, 0.4, -2.7, n],
@@ -228,16 +231,16 @@ function demoPerformance(period: PerformancePeriod): Performance {
     summary: { twelve_months: versus("2025-11-25", true), since_start: versus("2024-11-25", true) },
     years,
     months_summary: {
-      best: { year: 2026, month: 7, return_percent: 1.8 },
+      best: { year: 2026, month: 7, return_percent: 2.8 },
       worst: { year: 2026, month: 5, return_percent: -1.1 },
       positive: 20,
       negative: 5,
       flat: 0,
       versus: [
-        { code: "cdi", label: "CDI", above: 11, compared: 25 },
-        { code: "ipca", label: "IPCA", above: 19, compared: 24 },
-        { code: "ibov", label: "Ibovespa", above: 12, compared: 25 },
-        { code: "ifix", label: "IFIX", above: 13, compared: 25 },
+        { code: "cdi", label: "CDI", above: 14, compared: 25 },
+        { code: "ipca", label: "IPCA", above: 18, compared: 24 },
+        { code: "ibov", label: "Ibovespa", above: 13, compared: 25 },
+        { code: "ifix", label: "IFIX", above: 17, compared: 25 },
       ],
     },
   };
@@ -438,6 +441,10 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/history/net-worth", ({ request }) => HttpResponse.json(demoNetWorth(asPeriod(request)))),
   http.get("/api/v1/performance", ({ request }) => HttpResponse.json(demoPerformance(asPeriod(request)))),
   http.get("/api/v1/performance/classes", ({ request }) => HttpResponse.json(demoClasses(asPeriod(request)))),
+  http.get("/api/v1/performance/attribution", ({ request }) => {
+    const period = asPeriod(request);
+    return HttpResponse.json(demoAttribution(period, demoPerformance(period), demoClasses(period)));
+  }),
   // O risco de uma carteira grande (36 ativos): o desenho medido com a matriz cheia.
   http.get("/api/v1/risk", ({ request }) =>
     HttpResponse.json(largeRisk((new URL(request.url).searchParams.get("window") as RiskWindow | null) ?? "12m")),

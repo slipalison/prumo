@@ -7,9 +7,11 @@ import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { direction } from "../../lib/story";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
-import { monthsTitle } from "./performanceStory";
+import { monthsTitle, rollingSubtitle, rollingTitle } from "./performanceStory";
+import { RollingCdiChart } from "./RollingCdiChart";
+import { rollingWindows } from "./rollingCdi";
 
-type Mode = "year" | "accumulated";
+type Mode = "year" | "accumulated" | "rolling";
 
 /** O painel no `useViewChoice`: a visão escolhida da tabela (Ano ou Acumulado). */
 const YEAR_VIEW = "desempenho.ano-a-ano";
@@ -20,7 +22,14 @@ export const YEAR_VIEW_KEY = VIEW_CHOICE_PREFIX + YEAR_VIEW;
 const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
   { id: "year", label: "Ano" },
   { id: "accumulated", label: "Acumulado" },
+  { id: "rolling", label: "12 meses móveis" },
 ];
+
+const TABLE_INFO =
+  "Cada mês mede do último fechamento do mês anterior ao último do mês; o mês corrente vai até hoje. O índice da linha de baixo é medido nas mesmas janelas da carteira. Os meses acima do índice são os que a carteira rendeu mais que ele na mesma janela; mês em que o índice ainda não foi publicado não conta.";
+
+const ROLLING_INFO =
+  "Cada ponto é uma janela de 12 meses fechados, terminada no fim de um mês: a rentabilidade da carteira na janela contra a do CDI na mesma janela, pela diferença composta (a mesma do topo da tela). O primeiro mês da série começa no meio e não abre janela, e o mês corrente entra quando fecha. A conclusão aparece com 12 janelas (24 meses de série): com menos, um ano bom pesaria demais.";
 
 /**
  * Ano a ano: a tabela mês × ano em dois modos — "Ano" (cada mês por si) e
@@ -31,23 +40,41 @@ const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
  * docs/desempenho.md ("Ano a ano").
  */
 export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
-  const [mode, setMode] = useViewChoice<Mode>(YEAR_VIEW, ["year", "accumulated"], "year");
+  const [mode, setMode] = useViewChoice<Mode>(YEAR_VIEW, ["year", "accumulated", "rolling"], "year");
+  const rolling = mode === "rolling";
+  const windows = rolling ? rollingWindows(perf) : [];
   const available = perf.benchmarks.map((b) => ({ code: b.code, label: b.label }));
   const [chosen, setChosen] = useState<BenchmarkCode | "none">("cdi");
   const compare = available.find((b) => b.code === chosen) ?? null;
   const selectId = useId();
   const measured =
     mode === "year" ? "Rentabilidade de cada mês e do ano" : "Rentabilidade acumulada do começo da série ao fim de cada mês";
+  const title = rolling ? rollingTitle(windows) : monthsTitle(perf, compare?.code ?? null);
+  let subtitle = compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured;
+  if (rolling) subtitle = rollingSubtitle(windows);
+  let body = <RollingCdiChart windows={windows} title={title} />;
+  if (!rolling) {
+    body =
+      perf.years.length === 0 ? (
+        <p className="field__hint">A tabela aparece quando um mês tiver dois fechamentos.</p>
+      ) : (
+        <>
+          <StatStrip inset className="year-stats" items={monthStats(perf)} />
+          <YearTable perf={perf} mode={mode} compare={compare} />
+        </>
+      );
+  }
   return (
     <Panel
       className="year-panel"
-      title={monthsTitle(perf, compare?.code ?? null)}
-      subtitle={compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured}
-      info="Cada mês mede do último fechamento do mês anterior ao último do mês; o mês corrente vai até hoje. O índice da linha de baixo é medido nas mesmas janelas da carteira. Os meses acima do índice são os que a carteira rendeu mais que ele na mesma janela; mês em que o índice ainda não foi publicado não conta."
-      infoLabel="Como se mede cada mês"
+      title={title}
+      subtitle={subtitle}
+      info={rolling ? ROLLING_INFO : TABLE_INFO}
+      infoLabel={rolling ? "Como se mede cada janela de 12 meses" : "Como se mede cada mês"}
       actions={
         <div className="year-table__controls">
-          <Segmented label="Modo da tabela" options={MODES} value={mode} onChange={setMode} />
+          <Segmented label="Visão do ano a ano" options={MODES} value={mode} onChange={setMode} />
+          {!rolling && (
           <label className="year-table__compare" htmlFor={selectId}>
             <span>Comparar com</span>
             <select
@@ -64,17 +91,11 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
               ))}
             </select>
           </label>
+          )}
         </div>
       }
     >
-      {perf.years.length === 0 ? (
-        <p className="field__hint">A tabela aparece quando um mês tiver dois fechamentos.</p>
-      ) : (
-        <>
-          <StatStrip inset className="year-stats" items={monthStats(perf)} />
-          <YearTable perf={perf} mode={mode} compare={compare} />
-        </>
-      )}
+      {body}
     </Panel>
   );
 }
@@ -124,7 +145,11 @@ function Cell({ value, digits }: Readonly<{ value: number | null | undefined; di
   return <td className={`is-${direction(value)}`}>{formatSignedPercent(value, digits)}</td>;
 }
 
-function YearTable({ perf, mode, compare }: Readonly<{ perf: Performance; mode: Mode; compare: Compare }>) {
+function YearTable({
+  perf,
+  mode,
+  compare,
+}: Readonly<{ perf: Performance; mode: Exclude<Mode, "rolling">; compare: Compare }>) {
   const accumulated = mode === "accumulated";
   const newest = perf.years.at(-1);
   const index = compare && newest ? newest.benchmarks[compare.code] : undefined;

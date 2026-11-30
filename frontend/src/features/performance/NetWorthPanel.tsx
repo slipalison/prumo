@@ -2,12 +2,26 @@ import type { NetWorth, NetWorthBridge, PerformancePeriod } from "../../api/perf
 import { Legend } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
 import { isoDay, spansYears } from "../../lib/dates";
 import type { Money } from "../../lib/money";
 import { signedMoney } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { direction } from "../../lib/story";
-import { marketTitle } from "./performanceStory";
+import { useViewChoice } from "../../lib/viewChoice";
+import { bridgeMonths } from "./bridgeMonths";
+import { MonthlyBridgeChart } from "./MonthlyBridgeChart";
+import { bridgeTitle, marketTitle } from "./performanceStory";
+
+type View = "lines" | "months";
+
+/** O painel no `useViewChoice`: Linhas (a principal) ou Mês a mês. */
+const WORTH_VIEW = "desempenho.patrimonio";
+
+const VIEWS: ReadonlyArray<{ id: View; label: string }> = [
+  { id: "lines", label: "Linhas" },
+  { id: "months", label: "Mês a mês" },
+];
 
 /**
  * Patrimônio × aportado: a curva do patrimônio contra o dinheiro aportado
@@ -22,6 +36,64 @@ import { marketTitle } from "./performanceStory";
  * o nome e o valor de cada uma ficam na ponta.
  */
 export function NetWorthPanel({ worth, period }: Readonly<{ worth: NetWorth; period: PerformancePeriod }>) {
+  const money = useMoney();
+  const [view, setView] = useViewChoice<View>(WORTH_VIEW, ["lines", "months"], "lines");
+  const last = worth.points.at(-1);
+  if (!last) return null;
+  const first = worth.points[0]?.date ?? last.date;
+  const months = view === "months" ? bridgeMonths(worth) : [];
+  const title = view === "months" ? bridgeTitle(months, worth.summary, period, money) : marketTitle(worth.summary, period, money);
+  const range = `de ${isoDay(first, true)} a ${isoDay(last.date, true)}`;
+  const today = last.partial
+    ? ` O ponto de hoje (${isoDay(last.date)}) usa o preço do momento; a foto do dia é tirada depois do fechamento.`
+    : "";
+  return (
+    <Panel
+      title={title}
+      subtitle={
+        view === "months"
+          ? `Variação do patrimônio em cada mês: aporte, mercado e proventos, em reais, ${range}`
+          : `Patrimônio e dinheiro aportado, em reais, ${range}`
+      }
+      info={
+        view === "months" ? (
+          <>
+            Cada barra é um mês: o aporte (o que você pôs menos o que tirou), o mercado (o que o preço fez com o
+            dinheiro) e os proventos (que saíram da carteira para você), do último fechamento do mês anterior ao último
+            do mês. O que é negativo vai para baixo do zero; o traço liga a soma de cada mês. O primeiro e o último mês
+            podem estar pela metade: o balão diz os dias. Os meses somam a ponte do período, acima.
+            {today}
+          </>
+        ) : (
+          <>
+            A linha tracejada é o dinheiro que você pôs menos o que tirou (compras com taxas, vendas, resgates). A
+            distância até o patrimônio é o que o mercado fez. Os proventos saíram da carteira para você: ficam ao
+            lado, e o que você reinvestiu entrou como aporte.
+            {today}
+          </>
+        )
+      }
+      infoLabel={view === "months" ? "Como ler o mês a mês" : "Como ler patrimônio × aportado"}
+      actions={
+        <div className="worth-card__actions">
+          {last.partial && <span className="perf-card__badge">Hoje é parcial</span>}
+          <Segmented label="Visão do patrimônio" options={VIEWS} value={view} onChange={setView} />
+        </div>
+      }
+      className="worth-card"
+    >
+      {worth.summary && <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, money)} />}
+      {view === "months" ? (
+        <MonthlyBridgeChart months={months} title={title} />
+      ) : (
+        <WorthLines worth={worth} title={title} />
+      )}
+    </Panel>
+  );
+}
+
+/** As duas linhas: o patrimônio (a mensagem) e o aportado (a base dela), com o nome e o valor na ponta. */
+function WorthLines({ worth, title }: Readonly<{ worth: NetWorth; title: string }>) {
   const money = useMoney();
   const last = worth.points.at(-1);
   if (!last) return null;
@@ -43,24 +115,8 @@ export function NetWorthPanel({ worth, period }: Readonly<{ worth: NetWorth; per
       values: worth.points.map((p) => p.market_value),
     },
   ];
-  const title = marketTitle(worth.summary, period, money);
   return (
-    <Panel
-      title={title}
-      subtitle={`Patrimônio e dinheiro aportado, em reais, de ${isoDay(first, true)} a ${isoDay(last.date, true)}`}
-      info={
-        <>
-          A linha tracejada é o dinheiro que você pôs menos o que tirou (compras com taxas, vendas, resgates). A
-          distância até o patrimônio é o que o mercado fez. Os proventos saíram da carteira para você: ficam ao
-          lado, e o que você reinvestiu entrou como aporte.
-          {last.partial && ` O ponto de hoje (${isoDay(last.date)}) usa o preço do momento; a foto do dia é tirada depois do fechamento.`}
-        </>
-      }
-      infoLabel="Como ler patrimônio × aportado"
-      actions={last.partial ? <span className="perf-card__badge">Hoje é parcial</span> : undefined}
-      className="worth-card"
-    >
-      {worth.summary && <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, money)} />}
+    <>
       <LineChart
         dates={worth.points.map((p) => p.date)}
         series={series}
@@ -83,7 +139,7 @@ export function NetWorthPanel({ worth, period }: Readonly<{ worth: NetWorth; per
           }))}
         />
       </div>
-    </Panel>
+    </>
   );
 }
 

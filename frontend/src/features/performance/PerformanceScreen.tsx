@@ -18,6 +18,7 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { parseSection, useHash } from "../../lib/route";
 import { RISK_SECTION, RiskLink, RiskScreen } from "../risk/RiskScreen";
+import { AttributionPanel } from "./AttributionPanel";
 import { ClassReturnsPanel } from "./ClassReturnsPanel";
 import { NetWorthPanel } from "./NetWorthPanel";
 import "./performance.css";
@@ -166,6 +167,7 @@ function Loaded({ worth, perf, period }: Readonly<{ worth: NetWorth; perf: Perfo
         <ClassReturnsPanel period={period} />
         <YearByYearPanel perf={perf} />
       </Grid>
+      <AttributionPanel period={period} />
     </>
   );
 }
