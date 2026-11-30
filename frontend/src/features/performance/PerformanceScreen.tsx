@@ -32,7 +32,7 @@ import {
   returnTitle,
 } from "./performanceStory";
 import { VitalSignsSection } from "./VitalSignsSection";
-import { RETURN_PANEL } from "./vitalSignsStory";
+import { RETURN_PANEL, VITALS_PERIOD } from "./vitalSignsStory";
 import { YearByYearPanel } from "./YearByYearPanel";
 
 const PERIODS: Array<{ id: PerformancePeriod; label: string }> = [
@@ -72,8 +72,10 @@ function PerformanceOverview() {
   const worth = useNetWorth(period);
   const perf = usePerformance(period);
   // A resposta da tela, pela mesma regra do título do gráfico: muda junto com
-  // o chip, o título e o primeiro número da faixa.
-  const answer = perf.data?.starts_on ? returnAnswer(perf.data, period) : null;
+  // o chip, o título e o primeiro número da faixa. Nos 12 meses quem responde é
+  // o título dos sinais vitais logo abaixo (a mesma frase, mais as outras): o
+  // cabeçalho não a repete e volta a dizer a resposta quando o chip muda.
+  const answer = period === VITALS_PERIOD || !perf.data?.starts_on ? null : returnAnswer(perf.data, period);
 
   return (
     <Page className="performance">
@@ -123,7 +125,7 @@ function PerformanceOverview() {
         </GlassCard>
       )}
       {worth.data && perf.data && (
-        <Loaded worth={worth.data} perf={perf.data} period={period} onShowReturn={() => setPeriod("12m")} />
+        <Loaded worth={worth.data} perf={perf.data} period={period} onShowReturn={() => setPeriod(VITALS_PERIOD)} />
       )}
     </Page>
   );

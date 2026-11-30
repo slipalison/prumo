@@ -1,6 +1,6 @@
 import type { AllocationPoint } from "../../api/allocationHistoryTypes";
 import type { IncomeSummary } from "../../api/incomeTypes";
-import type { Performance } from "../../api/performanceTypes";
+import type { Performance, PerformancePeriod } from "../../api/performanceTypes";
 import type { Risk } from "../../api/riskTypes";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
@@ -72,6 +72,9 @@ export const NO_VALUE = "—";
 
 /** O `id` do painel da rentabilidade, na tela Desempenho. */
 export const RETURN_PANEL = "painel-rentabilidade";
+
+/** A janela dos sinais vitais: sempre os últimos 12 meses, seja qual for o chip da tela. */
+export const VITALS_PERIOD = "12m" satisfies PerformancePeriod;
 export const RISK_ROUTE = "#/desempenho/risco";
 export const PORTFOLIO_ROUTE = "#/carteira";
 export const INCOME_ROUTE = "#/renda";

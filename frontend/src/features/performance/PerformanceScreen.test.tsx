@@ -63,6 +63,15 @@ async function stat(label: string) {
   return within(summary).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
 }
 
+/** O título dos sinais vitais (a resposta da tela nos 12 meses), quando ele já tem o número. */
+async function vitalsTitle() {
+  return waitFor(() => {
+    const title = document.querySelector(".vital-signs .panel__title");
+    expect(title).not.toHaveTextContent("Sinais vitais da carteira");
+    return title as HTMLElement;
+  });
+}
+
 /** Abre o ⓘ de nome `name` dentro de `root` e devolve o texto que ele mostra. */
 async function openTip(user: ReturnType<typeof userEvent.setup>, root: HTMLElement, name: string) {
   const button = within(root).getByRole("button", { name });
@@ -201,8 +210,8 @@ describe("Desempenho", () => {
     expect(market).not.toHaveClass("stat--down");
     // A rentabilidade continua à vista.
     expect(within(await stat("Em 12 meses")).getByText("+1,23%")).toBeInTheDocument();
-    // A resposta do topo é feita de percentuais: fica.
-    expect(document.querySelector(".page-header__summary")).toHaveTextContent(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
+    // A resposta do topo é feita de percentuais: fica (nos 12 meses, no título dos sinais vitais).
+    expect(await vitalsTitle()).toHaveTextContent(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
   });
 
   it("rentabilidade: o título é a conclusão, a carteira é a linha da mensagem e cada linha tem o nome na ponta", async () => {
@@ -310,7 +319,9 @@ describe("Desempenho", () => {
       ),
     );
     const { user } = await open();
-    expect(await screen.findByText("Em 12 meses, a carteira rendeu 96% do CDI: +13,95% contra +14,60%.")).toBeInTheDocument();
+    // Nos 12 meses a resposta é o começo do título dos sinais vitais, e o cabeçalho não a repete.
+    expect(await vitalsTitle()).toHaveTextContent(/^Em 12 meses, a carteira rendeu 96% do CDI/);
+    expect(document.querySelector(".page-header__summary")).toBeNull();
     expect(screen.getByRole("region", { name: "A carteira rendeu 96% do CDI em 12 meses" })).toBeInTheDocument();
     const twelve = await stat("Em 12 meses");
     expect(twelve).toHaveTextContent("+13,95%");
@@ -325,6 +336,11 @@ describe("Desempenho", () => {
     expect(ytdStat).toHaveTextContent("+8,00%");
     expect(ytdStat).toHaveTextContent("3,57% abaixo do CDI (67% do CDI)");
     expect(screen.queryByText("Em 12 meses", { selector: "dt" })).toBeNull();
+
+    // De volta aos 12 meses, o cabeçalho cala de novo; os sinais vitais seguem com a resposta.
+    await user.click(screen.getByRole("button", { name: "12 meses" }));
+    await waitFor(() => expect(document.querySelector(".page-header__summary")).toBeNull());
+    expect(await vitalsTitle()).toHaveTextContent(/^Em 12 meses, a carteira rendeu 96% do CDI/);
   });
 
   it("CDI do período ainda não publicado: o número fica, a comparação diz que falta, a resposta não inventa razão", async () => {
@@ -334,20 +350,23 @@ describe("Desempenho", () => {
         benchmarks: [{ code: "cdi", label: "CDI", return_percent: null, as_of: null }],
       }),
     );
-    await open();
+    const { user } = await open();
     const period = await stat("Em 12 meses");
     expect(period).toHaveTextContent("+1,23%");
     expect(period).toHaveTextContent("O CDI do período ainda não foi publicado.a série começa em 23/11/2026");
+    // Fora dos 12 meses a resposta volta ao cabeçalho, sem inventar a razão.
+    await user.click(screen.getByRole("button", { name: "2 anos" }));
     expect(await screen.findByText("Desde 23/11/2026, a carteira rendeu +1,23%.")).toHaveClass("page-header__summary");
   });
 
   it("o Risco é um link nas ações do cabeçalho, não o resumo", async () => {
     serve(worthFixture(), perfFixture());
-    await open();
+    const { user } = await open();
     const header = screen.getByRole("heading", { name: "Você está ganhando do CDI?" }).closest("header") as HTMLElement;
     const risk = within(header).getByRole("link", { name: "Risco" });
     expect(risk).toHaveAttribute("href", "#/desempenho/risco");
     expect(risk.closest(".page-header__actions")).not.toBeNull();
+    await user.click(within(header).getByRole("button", { name: "2 anos" }));
     const answer = await within(header).findByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
     expect(answer).toHaveClass("page-header__summary");
   });
