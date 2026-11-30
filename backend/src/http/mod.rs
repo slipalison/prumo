@@ -11,6 +11,7 @@ mod compare;
 pub mod dto;
 mod fund_properties;
 mod fundamentals;
+mod fundamentals_history;
 mod handlers;
 pub(crate) mod health;
 mod icons;
@@ -345,6 +346,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/cash", get(cash::show))
         .route("/fundamentals", get(fundamentals::list))
         .route("/funds/{symbol}/properties", get(fund_properties::show))
+        .route("/fundamentals/history", get(fundamentals_history::history))
+        .route("/fundamentals/holding", get(fundamentals_history::holding))
         .route("/compare", get(compare::indicators))
         .route("/compare/returns", get(compare::returns))
         .route("/agenda", get(agenda::show))

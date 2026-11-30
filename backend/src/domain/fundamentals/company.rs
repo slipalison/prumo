@@ -236,8 +236,26 @@ pub fn keeps_line(statement: Statement, code: &str, description: &str) -> bool {
         }
         Statement::Assets => code == "1.01.01" || code == "1.01.02",
         Statement::CashFlow => code == "6.01",
-        Statement::ValueAdded => code == "7.04.01",
+        Statement::ValueAdded => code == "7.04.01" || is_distribution(code, description),
     }
+}
+
+/// Os proventos do exercício na DVA: os filhos da "Remuneração de Capitais
+/// Próprios" (7.08.04 no plano comercial, 7.09.04 nos bancos, 7.11.04 nas
+/// seguradoras) que são os juros sobre capital próprio e os dividendos.
+pub fn is_distribution(code: &str, description: &str) -> bool {
+    let mut parts = code.split('.');
+    let (Some("7"), Some(_), Some("04"), Some(_), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    let d = fold(description);
+    d.starts_with("juros sobre o capital proprio") || d == "dividendos"
 }
 
 /// O plano de contas da demonstração, pela descrição da conta 3.01.
@@ -429,22 +447,33 @@ pub struct CompanyMetrics {
 
 /// As contas de uma coluna de um documento, ainda sem as razões.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Raw {
-    template: Template,
-    start: Date,
-    end: Date,
-    revenue: Figure,
-    ebit: Figure,
-    depreciation: Figure,
-    net_income: Figure,
+pub(super) struct Raw {
+    pub template: Template,
+    pub start: Date,
+    pub end: Date,
+    pub revenue: Figure,
+    pub ebit: Figure,
+    pub depreciation: Figure,
+    pub net_income: Figure,
     /// O resultado de equivalência patrimonial (a parte do lucro das
     /// coligadas e controladas não consolidadas); `None` sem a conta.
-    equity_income: Option<Decimal>,
-    operating_cash: Figure,
-    equity: Figure,
-    equity_controlling: Figure,
-    gross_debt: Figure,
-    cash: Figure,
+    pub equity_income: Option<Decimal>,
+    pub operating_cash: Figure,
+    pub equity: Figure,
+    pub equity_controlling: Figure,
+    pub gross_debt: Figure,
+    pub cash: Figure,
+    /// DRE 3.03, o resultado bruto (plano comercial).
+    pub gross_profit: Figure,
+    /// DRE 3.07, o resultado antes dos tributos sobre o lucro (plano comercial).
+    pub pretax_income: Figure,
+    /// DRE 3.08, o imposto de renda e a contribuição social (negativo quando é
+    /// despesa; plano comercial).
+    pub income_tax: Figure,
+    /// Juros sobre capital próprio + dividendos do exercício, da DVA (todo
+    /// plano). As duas linhas em zero com lucro diferente de zero: a companhia
+    /// não separou (`NotReported`), não "pagou zero".
+    pub distributions: Figure,
 }
 
 /// O lucro de uma coluna: o total e, quando a demonstração divide de verdade,
@@ -521,6 +550,29 @@ impl<'a> Columnar<'a> {
         })
     }
 
+    /// Juros sobre capital próprio + dividendos da DVA ([`is_distribution`]).
+    fn distributions(&self, net_income: Figure) -> Figure {
+        let lines: Vec<&Line> = self
+            .lines
+            .iter()
+            .copied()
+            .filter(|l| {
+                l.statement == Statement::ValueAdded && is_distribution(&l.code, &l.description)
+            })
+            .collect();
+        if lines.is_empty() {
+            return Figure::missing(Gap::NotReported);
+        }
+        let total: Decimal = lines.iter().map(|l| l.value).sum();
+        // A Vale entrega as duas linhas em zero e põe tudo em "lucros retidos"
+        // (medido nas DFP de 2010 a 2025): com lucro, divisão não preenchida.
+        // Com prejuízo, zero de proventos é o que costuma ser.
+        if total.is_zero() && net_income.value().is_some_and(|v| v > Decimal::ZERO) {
+            return Figure::missing(Gap::NotReported);
+        }
+        Figure::known(total)
+    }
+
     fn net_income(&self) -> Figure {
         self.profit_parts()
             .map_or(Figure::missing(Gap::NotReported), |p| {
@@ -573,7 +625,7 @@ impl<'a> Columnar<'a> {
 
 /// As contas de uma coluna. `None` quando a coluna não tem resultado (a DFP
 /// da companhia recém-aberta não traz exercício anterior).
-fn raw(filing: &Filing, column: Column) -> Option<Raw> {
+pub(super) fn raw(filing: &Filing, column: Column) -> Option<Raw> {
     let view = Columnar::of(filing, column);
     let anchor = view
         .lines
@@ -594,10 +646,17 @@ fn raw(filing: &Filing, column: Column) -> Option<Raw> {
         None => f(),
         Some(gap) => Figure::missing(gap),
     };
+    let net_income = view.net_income();
     Some(Raw {
         template,
         start,
         end,
+        gross_profit: commercial(&|| view.checked(Statement::Income, "3.03", "resultado bruto")),
+        pretax_income: commercial(&|| {
+            view.checked(Statement::Income, "3.07", "resultado antes dos tributos")
+        }),
+        income_tax: commercial(&|| view.checked(Statement::Income, "3.08", "imposto de renda")),
+        distributions: view.distributions(net_income),
         revenue: commercial(&|| {
             view.find(Statement::Income, "3.01")
                 .map_or(Figure::missing(Gap::NotReported), |l| {
@@ -615,7 +674,7 @@ fn raw(filing: &Filing, column: Column) -> Option<Raw> {
             let d = view.checked(Statement::ValueAdded, "7.04.01", "deprecia");
             d.value().map_or(d, |v| Figure::known(v.abs()))
         }),
-        net_income: view.net_income(),
+        net_income,
         equity_income: view.equity_income(),
         operating_cash: commercial(&|| view.checked(Statement::CashFlow, "6.01", "operaciona")),
         equity,
@@ -634,7 +693,7 @@ fn raw(filing: &Filing, column: Column) -> Option<Raw> {
 /// Holding de participações: o setor do cadastro e a equivalência patrimonial
 /// de pelo menos [`HOLDING_EQUITY_SHARE`] do lucro (em módulo; prejuízo também
 /// conta) no período.
-fn is_holding(registration: Option<&Registration>, raw: &Raw) -> bool {
+pub(super) fn is_holding(registration: Option<&Registration>, raw: &Raw) -> bool {
     let sector = registration
         .and_then(|r| r.sector.as_deref())
         .is_some_and(is_holding_sector);
@@ -649,7 +708,7 @@ fn is_holding(registration: Option<&Registration>, raw: &Raw) -> bool {
 
 /// Na holding, as medidas que supõem o lucro vindo da receita não se aplicam.
 /// O motivo de banco e seguradora (o plano não tem a conta) fica.
-fn not_for_holding(figure: Figure, holding: bool) -> Figure {
+pub(super) fn not_for_holding(figure: Figure, holding: bool) -> Figure {
     match figure.gap() {
         Some(Gap::FinancialTemplate | Gap::UnknownTemplate) => figure,
         _ if holding => Figure::missing(Gap::Holding),
@@ -735,6 +794,10 @@ fn trailing(filings: &[Filing], annual: &(Raw, FilingRef)) -> (Raw, Vec<FilingRe
                     equity_controlling: c.equity_controlling,
                     gross_debt: c.gross_debt,
                     cash: c.cash,
+                    gross_profit: flow(a.gross_profit, c.gross_profit, p.gross_profit),
+                    pretax_income: flow(a.pretax_income, c.pretax_income, p.pretax_income),
+                    income_tax: flow(a.income_tax, c.income_tax, p.income_tax),
+                    distributions: flow(a.distributions, c.distributions, p.distributions),
                 };
                 return (
                     ttm,
@@ -801,23 +864,15 @@ fn cagr(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> Figure
     })
 }
 
-/// Os indicadores da companhia `cvm_code` a partir dos documentos dela.
-/// `None` sem documento nenhum.
-pub fn company_metrics(
-    cvm_code: i32,
-    filings: &[Filing],
-    registration: Option<&Registration>,
-    shares: Option<Decimal>,
-    synced_at: Option<OffsetDateTime>,
-) -> Option<CompanyMetrics> {
-    let latest = filings
-        .iter()
-        .max_by_key(|f| (f.reference_date, f.kind == FilingKind::Annual, f.version))?;
+/// A escolha de um exercício: veio da coluna do exercício entregue, a data e
+/// a versão do documento.
+pub(super) type YearKey = (bool, Date, i32);
 
-    // Um candidato por exercício: o da coluna do exercício entregue vence o da
-    // coluna de comparação do ano seguinte; entre iguais, o documento mais novo.
-    type Key = (bool, Date, i32);
-    let mut by_year: BTreeMap<i32, (Key, Raw, FilingRef)> = BTreeMap::new();
+/// Um candidato por exercício (o ano do fim do período): o da coluna do
+/// exercício entregue vence o da coluna de comparação do ano seguinte; entre
+/// iguais, o documento mais novo.
+pub(super) fn annual_by_year(filings: &[Filing]) -> BTreeMap<i32, (YearKey, Raw, FilingRef)> {
+    let mut by_year: BTreeMap<i32, (YearKey, Raw, FilingRef)> = BTreeMap::new();
     for filing in filings.iter().filter(|f| f.kind == FilingKind::Annual) {
         for column in [Column::Current, Column::Previous] {
             let Some(r) = raw(filing, column) else {
@@ -835,6 +890,23 @@ pub fn company_metrics(
             by_year.insert(year, (key, r, reference(filing, column)));
         }
     }
+    by_year
+}
+
+/// Os indicadores da companhia `cvm_code` a partir dos documentos dela.
+/// `None` sem documento nenhum.
+pub fn company_metrics(
+    cvm_code: i32,
+    filings: &[Filing],
+    registration: Option<&Registration>,
+    shares: Option<Decimal>,
+    synced_at: Option<OffsetDateTime>,
+) -> Option<CompanyMetrics> {
+    let latest = filings
+        .iter()
+        .max_by_key(|f| (f.reference_date, f.kind == FilingKind::Annual, f.version))?;
+
+    let by_year = annual_by_year(filings);
     let last_year = by_year
         .iter()
         .filter(|(_, (key, _, _))| key.0)
@@ -1677,6 +1749,37 @@ mod tests {
         assert!(!keeps_line(Statement::CashFlow, "6.01.01", "Caixa"));
         assert!(keeps_line(Statement::ValueAdded, "7.04.01", "Depreciação"));
         assert!(!keeps_line(Statement::ValueAdded, "7.01", "Receitas"));
+        // Os proventos do exercício, nos três planos.
+        assert!(keeps_line(
+            Statement::ValueAdded,
+            "7.08.04.01",
+            "Juros sobre o Capital Próprio"
+        ));
+        assert!(keeps_line(
+            Statement::ValueAdded,
+            "7.09.04.02",
+            "Dividendos"
+        ));
+        assert!(keeps_line(
+            Statement::ValueAdded,
+            "7.11.04.02",
+            "Dividendos"
+        ));
+        assert!(!keeps_line(
+            Statement::ValueAdded,
+            "7.08.04.03",
+            "Lucros Retidos / Prejuízo do Período"
+        ));
+        assert!(!keeps_line(
+            Statement::ValueAdded,
+            "7.06.03.01",
+            "Dividendos"
+        ));
+        assert!(!keeps_line(
+            Statement::ValueAdded,
+            "7.08.04.02.01",
+            "Dividendos"
+        ));
     }
 
     #[test]

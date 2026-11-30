@@ -1,0 +1,292 @@
+/* Histórico ano a ano e desconto de holding: as seções da folha do ativo (e
+   da página de qualquer ativo) que recebem o símbolo
+   (docs/design.md § Folha do ativo, docs/fundamentos.md). */
+
+.fy-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.fy--empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A tabela inteira: indicadores nas linhas, anos nas colunas. Larga demais,
+   rola de lado dentro do bloco (a página nunca); o nome do indicador fica
+   preso à esquerda para a linha não perder o rótulo. */
+.fy-table .data-table__table {
+  min-width: max-content;
+}
+
+.fy-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.fy-table td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fy-table__name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.fy-table__group {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.fy-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.fy-picker select {
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+}
+
+/* As barras de um indicador por ano. */
+.year-bars {
+  margin: 0;
+  container-type: inline-size;
+}
+
+.year-bars__plot {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 180px;
+  padding-top: var(--space-4);
+}
+
+.year-bars__col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.year-bars__up {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid var(--chart-baseline, var(--border-strong));
+}
+
+.year-bars__down {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+/* Cinza por padrão; o ano mais novo com número em destaque. */
+.year-bars__bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 36px;
+  min-height: 1px;
+  border-radius: 3px 3px 0 0;
+  background: var(--series-context);
+}
+
+.year-bars__bar.is-focus {
+  background: var(--series-focus);
+}
+
+.year-bars__bar.is-negative {
+  border-radius: 0 0 3px 3px;
+  background: repeating-linear-gradient(-45deg, var(--danger) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+/* O número do ano em destaque, escrito sobre a barra. */
+.year-bars__value {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-bottom: 2px;
+  transform: translateX(-50%);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.year-bars__value.is-below {
+  top: 100%;
+  bottom: auto;
+  margin-top: 2px;
+}
+
+/* Ano sem número: marca baixa e vazada sobre a linha do zero. */
+.year-bars__gap {
+  display: block;
+  width: 100%;
+  max-width: 36px;
+  height: 5px;
+  border: 1px dashed var(--text-subtle);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+.year-bars__year {
+  margin-top: 4px;
+  color: var(--chart-label, var(--text-subtle));
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Estreito: um ano sim, um não (o mais novo sempre), para não encavalar. */
+@container (max-width: 560px) {
+  .year-bars__col.is-minor .year-bars__year {
+    visibility: hidden;
+  }
+}
+
+/* Desconto de holding: a barra das participações e a da holding, na mesma escala. */
+.holding-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.holding-bars__plot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.holding-bars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.holding-bars__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.holding-bars__track {
+  display: block;
+  height: 18px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.holding-bars__stack {
+  display: flex;
+  height: 100%;
+}
+
+.holding-bars__part {
+  display: block;
+  height: 100%;
+  border-right: 1px solid var(--surface);
+}
+
+.holding-bars__holding {
+  display: block;
+  height: 100%;
+  background: var(--series-focus);
+}
+
+.holding-bars__value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: right;
+}
+
+.holding-bars__legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.holding-bars__legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.holding-bars__swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.holding-bars__name {
+  overflow-wrap: anywhere;
+}
+
+.holding-bars__num {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.holding-outside {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.holding-outside__title {
+  margin: 0 0 var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.holding-outside ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+@media (max-width: 520px) {
+  .holding-bars__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .holding-bars__track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}

@@ -8,6 +8,7 @@ import { resetCompare } from "./compareHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
+import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
@@ -39,6 +40,7 @@ afterEach(() => {
   resetCompare();
   resetFundamentals();
   resetFundProperties();
+  resetFundamentalsHistory();
   resetResults();
   resetTaxDb();
   resetMarket();

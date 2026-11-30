@@ -24,6 +24,8 @@
 pub mod b3;
 pub mod cvm;
 pub mod download;
+pub mod reference;
+pub mod views;
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -57,9 +59,17 @@ pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
 /// código" espera uma semana.
 pub const CODE_FOUND_TTL: time::Duration = time::Duration::hours(20);
 pub const CODE_MISSING_TTL: time::Duration = time::Duration::days(7);
-/// Exercícios de DFP lidos: o ano corrente e os cinco anteriores (a janela é
-/// de cinco exercícios, e o do ano corrente quase sempre ainda não saiu).
-pub const ANNUAL_FILES: i32 = 6;
+/// A primeira DFP dos dados abertos da CVM (a de 2010 traz também 2009, na
+/// coluna de comparação): o histórico ano a ano lê todas, do ano corrente
+/// até esta.
+pub const FIRST_ANNUAL_YEAR: i32 = 2010;
+/// O primeiro informe mensal e trimestral de FII dos dados abertos.
+pub const FIRST_FUND_YEAR: i32 = 2016;
+/// A versão do leitor de DFP: a 1 guarda também os proventos da DVA (o
+/// payout). Arquivo lido por versão menor é lido de novo, inteiro.
+pub const ANNUAL_READER_VERSION: i32 = 1;
+/// A versão do leitor do Formulário de Referência.
+pub const REFERENCE_READER_VERSION: i32 = 1;
 /// Pausa entre duas requisições à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Espera depois de um ativo novo, para juntar vários (importação da B3).
@@ -75,6 +85,10 @@ pub enum Source {
     Quarterly(i32),
     FundMonthly(i32),
     FundQuarterly(i32),
+    /// Formulário de Referência (participações, posição acionária, capital).
+    ReferenceForm(i32),
+    /// Formulário Cadastral (códigos de negociação).
+    RegistrationForm(i32),
 }
 
 impl Source {
@@ -86,6 +100,8 @@ impl Source {
             Source::Quarterly(year) => format!("quarterly:{year}"),
             Source::FundMonthly(year) => format!("fund_monthly:{year}"),
             Source::FundQuarterly(year) => format!("fund_quarterly:{year}"),
+            Source::ReferenceForm(year) => format!("reference_form:{year}"),
+            Source::RegistrationForm(year) => format!("registration_form:{year}"),
         }
     }
 
@@ -96,11 +112,25 @@ impl Source {
             Source::Quarterly(year) => cvm::path(FilingKind::Quarterly, year),
             Source::FundMonthly(year) => cvm::fund_monthly_path(year),
             Source::FundQuarterly(year) => cvm::fund_quarterly_path(year),
+            Source::ReferenceForm(year) => reference::reference_path(year),
+            Source::RegistrationForm(year) => reference::registration_path(year),
         }
     }
 
     fn company_file(self) -> bool {
-        matches!(self, Source::Annual(_) | Source::Quarterly(_))
+        matches!(
+            self,
+            Source::Annual(_) | Source::Quarterly(_) | Source::ReferenceForm(_)
+        )
+    }
+
+    /// A versão do leitor deste arquivo (`cvm_sources.reader_version`).
+    pub fn reader_version(self) -> i32 {
+        match self {
+            Source::Annual(_) => ANNUAL_READER_VERSION,
+            Source::ReferenceForm(_) => REFERENCE_READER_VERSION,
+            _ => 0,
+        }
     }
 }
 
@@ -115,14 +145,26 @@ pub enum Mode {
     Extend(BTreeSet<i32>),
 }
 
-/// Se o arquivo precisa ser lido agora, e como.
+/// Se o arquivo precisa ser lido agora, e como. Arquivo lido por um leitor de
+/// versão menor que a deste código é lido de novo, inteiro (sem o GET
+/// condicional: a CVM responderia 304).
 pub fn due(
     source: Source,
     state: Option<&SourceState>,
     wanted: &BTreeSet<i32>,
     now: OffsetDateTime,
 ) -> Option<Mode> {
-    due_with(source.company_file(), state, wanted, now)
+    let mode = due_with(source.company_file(), state, wanted, now);
+    match state {
+        Some(state)
+            if state.checked_at.is_some()
+                && state.reader_version < source.reader_version()
+                && !failed_recently(state, now) =>
+        {
+            Some(Mode::Full)
+        }
+        _ => mode,
+    }
 }
 
 /// A mesma regra para qualquer arquivo da CVM (a Agenda lê outros):
@@ -244,13 +286,23 @@ fn same_file(a: &Validators, b: &Validators) -> bool {
 }
 
 /// Os arquivos de uma rodada: os de companhia só com companhia na carteira,
-/// os de FII só com FII.
+/// os de FII só com FII. Os anos mais novos primeiro (a tela de hoje usa
+/// eles); depois o histórico, até o primeiro arquivo aberto.
 pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
     let mut list = Vec::new();
     if companies {
         list.push(Source::Registry);
-        list.extend((year - ANNUAL_FILES + 1..=year).rev().map(Source::Annual));
+        list.extend(
+            (FIRST_ANNUAL_YEAR.min(year)..=year)
+                .rev()
+                .map(Source::Annual),
+        );
         list.extend([Source::Quarterly(year), Source::Quarterly(year - 1)]);
+        list.extend([Source::ReferenceForm(year), Source::ReferenceForm(year - 1)]);
+        list.extend([
+            Source::RegistrationForm(year),
+            Source::RegistrationForm(year - 1),
+        ]);
     }
     if funds {
         list.extend([
@@ -259,8 +311,18 @@ pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
             Source::FundQuarterly(year),
             Source::FundQuarterly(year - 1),
         ]);
+        let older = FIRST_FUND_YEAR.min(year - 1)..=year - 2;
+        for old in older.rev() {
+            list.extend([Source::FundMonthly(old), Source::FundQuarterly(old)]);
+        }
     }
     list
+}
+
+/// Os informes de FII que a tela de hoje usa (o ano corrente e o anterior):
+/// os outros só alimentam o histórico ano a ano.
+pub fn recent_fund_year(file_year: i32, year: i32) -> bool {
+    file_year >= year - 1
 }
 
 /// O que uma rodada fez.
@@ -509,7 +571,7 @@ impl FundamentalsService {
         let year = today_in_brazil(now).year();
         for source in sources(year, !codes.is_empty(), !wanted.funds.is_empty()) {
             let key = source.key();
-            let incomplete = self.incomplete(source).await;
+            let incomplete = self.incomplete(source, year).await;
             if with_backfill(
                 due(source, states.get(&key), &codes, now),
                 incomplete,
@@ -562,12 +624,16 @@ impl FundamentalsService {
     }
 
     /// Se o gravado a partir de `source` ainda não tem tudo que este código lê
-    /// dele: só o informe mensal de FII, enquanto houver fundo do ano sem o
-    /// ativo total e o caixa ([`with_backfill`]).
-    async fn incomplete(&self, source: Source) -> bool {
+    /// dele: só o informe mensal de FII dos dois anos recentes (os que gravam
+    /// `cvm_funds`), enquanto houver fundo do ano sem o ativo total e o caixa
+    /// ([`with_backfill`]).
+    async fn incomplete(&self, source: Source, current: i32) -> bool {
         let Source::FundMonthly(year) = source else {
             return false;
         };
+        if !recent_fund_year(year, current) {
+            return false;
+        }
         match self.store.fund_balance_missing(year).await {
             Ok(missing) => missing,
             Err(error) => {
@@ -588,6 +654,7 @@ impl FundamentalsService {
         wanted: &BTreeSet<i32>,
         now: OffsetDateTime,
     ) -> Result<bool, String> {
+        let current = today_in_brazil(now).year();
         let key = source.key();
         let url = format!("{}{}", self.base, source.path());
         let known = match mode {
@@ -605,7 +672,7 @@ impl FundamentalsService {
             Ok(Opened::Body(download)) => download,
             Err(FetchError::NotFound) => {
                 self.store
-                    .record_cvm_source_absent(&key, wanted, now)
+                    .record_cvm_source_absent_read(&key, wanted, source.reader_version(), now)
                     .await
                     .map_err(|e| e.to_string())?;
                 return Ok(false);
@@ -637,12 +704,16 @@ impl FundamentalsService {
                 // Em passadas de até [`CODES_PER_PASS`] companhias: o que fica
                 // em memória é o de uma passada (o universo do mercado tem
                 // ~400 companhias; o ITR aberto, 780 MB). Cada passada baixa o
-                // arquivo de novo e grava o que leu.
+                // arquivo de novo e grava o que leu. A versão do leitor só é
+                // gravada com a última passada lida por inteiro, da mesma versão
+                // do arquivo: leitura pela metade (falha, arquivo trocado no
+                // meio) deixa a versão de antes, e a próxima rodada relê.
                 let base: BTreeSet<i32> = scanned.difference(&read).copied().collect();
                 let passes = passes(&read);
+                let last = passes.len();
                 let mut done = base;
                 let mut body = Some(download);
-                for codes in passes {
+                for (index, codes) in passes.into_iter().enumerate() {
                     let download = match body.take() {
                         Some(download) => download,
                         None => match download::open(http, &url, None).await {
@@ -664,8 +735,9 @@ impl FundamentalsService {
                         .await
                         .map_err(|e| e.to_string())?;
                     done.extend(codes);
+                    let whole = (index + 1 == last).then_some(source.reader_version());
                     store
-                        .save_company_filings(&key, &filings, &validators, &done, now)
+                        .save_company_filings_read(&key, &filings, &validators, &done, whole, now)
                         .await
                         .map_err(|e| e.to_string())?;
                 }
@@ -684,7 +756,13 @@ impl FundamentalsService {
                     .await
                     .map_err(|e| e.to_string())?;
                 store
-                    .save_fund_monthly(&key, &monthly.reports, &monthly.months, &validators, now)
+                    .save_fund_monthly_years(
+                        &key,
+                        &monthly,
+                        recent_fund_year(year, current),
+                        &validators,
+                        now,
+                    )
                     .await
             }
             Source::FundQuarterly(year) => {
@@ -706,7 +784,54 @@ impl FundamentalsService {
                         }
                     })
                     .collect();
-                store.save_fund_vacancy(&key, &rows, &validators, now).await
+                store
+                    .save_fund_quarterly_years(
+                        &key,
+                        &rows,
+                        recent_fund_year(year, current),
+                        &validators,
+                        now,
+                    )
+                    .await
+            }
+            Source::ReferenceForm(year) => {
+                let codes: Vec<i32> = wanted.iter().copied().collect();
+                let holders: HashSet<String> = store
+                    .holder_cnpjs(&codes)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_values()
+                    .collect();
+                let list: Vec<String> = holders.iter().cloned().collect();
+                let known = store
+                    .known_investees(&list)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let form = download
+                    .parse(move |reader| {
+                        reference::parse_reference_form(reader, year, &holders, &known)
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .save_reference_form(
+                        &key,
+                        &form,
+                        &validators,
+                        wanted,
+                        source.reader_version(),
+                        now,
+                    )
+                    .await
+            }
+            Source::RegistrationForm(year) => {
+                let rows = download
+                    .parse(move |reader| reference::parse_registration_form(reader, year))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .save_registration_form(&key, &rows, &validators, now)
+                    .await
             }
         };
         saved.map(|()| true).map_err(|e| e.to_string())
@@ -754,6 +879,7 @@ mod tests {
             attempted_at: failed.or(checked).map(|ago| now - ago),
             checked_at: checked.map(|ago| now - ago),
             last_error: failed.map(|_| "fora".to_owned()),
+            reader_version: 1,
         }
     }
 
@@ -888,14 +1014,53 @@ mod tests {
     }
 
     #[test]
+    fn a_file_read_by_an_older_reader_is_read_again_in_full() {
+        let now = datetime!(2026-11-26 12:00 UTC);
+        let annual = Source::Annual(2015);
+        let mut old = state(Some(time::Duration::hours(2)), None, &[1], now);
+        old.reader_version = 0;
+        assert_eq!(due(annual, Some(&old), &set(&[1]), now), Some(Mode::Full));
+        // O ITR não tem versão de leitor: segue a regra de sempre.
+        assert_eq!(
+            due(Source::Quarterly(2026), Some(&old), &set(&[1]), now),
+            None
+        );
+        // Falhou há pouco: espera.
+        let mut failed = state(
+            Some(time::Duration::days(3)),
+            Some(time::Duration::hours(1)),
+            &[1],
+            now,
+        );
+        failed.reader_version = 0;
+        assert_eq!(due(annual, Some(&failed), &set(&[1]), now), None);
+        let fresh = state(Some(time::Duration::hours(2)), None, &[1], now);
+        assert_eq!(due(annual, Some(&fresh), &set(&[1]), now), None);
+    }
+
+    #[test]
     fn the_files_of_a_round() {
         let all = sources(2026, true, true);
-        assert_eq!(all.len(), 1 + 6 + 2 + 4);
-        assert!(all.contains(&Source::Annual(2021)));
-        assert!(!all.contains(&Source::Annual(2020)));
+        // Cadastro, 17 DFP (2010 a 2026), 2 ITR, 2 FRE, 2 FCA; 11 anos de
+        // informe mensal e trimestral de FII (2016 a 2026).
+        assert_eq!(all.len(), 1 + 17 + 2 + 2 + 2 + 22);
+        assert!(all.contains(&Source::Annual(2010)));
+        assert!(!all.contains(&Source::Annual(2009)));
         assert!(all.contains(&Source::Quarterly(2025)));
+        assert!(all.contains(&Source::ReferenceForm(2025)));
+        assert!(all.contains(&Source::FundQuarterly(2016)));
+        assert!(!all.contains(&Source::FundMonthly(2015)));
+        // Os anos mais novos primeiro.
+        assert_eq!(all[1], Source::Annual(2026));
         assert!(sources(2026, false, false).is_empty());
-        assert_eq!(sources(2026, false, true).len(), 4);
+        assert_eq!(sources(2026, false, true).len(), 22);
+        assert!(recent_fund_year(2025, 2026));
+        assert!(!recent_fund_year(2024, 2026));
+        assert_eq!(Source::ReferenceForm(2026).key(), "reference_form:2026");
+        assert_eq!(
+            Source::RegistrationForm(2026).path(),
+            "/dados/CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_2026.zip"
+        );
         assert_eq!(Source::Annual(2025).key(), "annual:2025");
         assert_eq!(Source::FundQuarterly(2026).key(), "fund_quarterly:2026");
         assert_eq!(

@@ -3634,6 +3634,178 @@ fictícios:
   exatamente 100% (o campo preenchido com "sim"):
   `{ "value": null, "gap": "implausible" }`.
 
+### `GET /api/v1/fundamentals/history?symbol=WEGE3&class=br_stocks`
+
+O histórico ano a ano de **um símbolo** (não de um ativo da carteira: a folha
+do ativo e a página de qualquer ativo usam a mesma rota). `class` é
+`br_stocks` (padrão) ou `br_reits`; outra classe responde `kind:
+"unsupported"`. Símbolo fora de 4 a 12 letras e dígitos: `422`. O balanço é o
+que a tarefa dos fundamentos já gravou (só de quem alguém tem na carteira:
+os outros vêm `pending`); o preço e os proventos de cada ano são buscados sob
+demanda no cache do comparador (uma conferência por símbolo por dia). Método,
+fórmulas e limites em
+[`fundamentos.md`](fundamentos.md#histórico-ano-a-ano). Números fictícios:
+
+```json
+{
+  "symbol": "INDU3",
+  "kind": "company",
+  "company": {
+    "cvm_code": 99901,
+    "name": "INDUSTRIA FICTICIA S.A.",
+    "template": "commercial",
+    "holding": false,
+    "shares_basis": "current_adjusted_by_splits",
+    "current_shares": 100000000,
+    "years": [
+      { "year": 2013, "figures": null },
+      {
+        "year": 2024,
+        "figures": {
+          "period_start": "2024-01-01",
+          "period_end": "2024-12-31",
+          "source": { "kind": "annual", "reference_date": "2024-12-31", "version": 1, "scope": "consolidated", "column": "current" },
+          "template": "commercial",
+          "revenue": { "value": 1000000000, "gap": null },
+          "net_income": { "value": 135000000, "gap": null },
+          "gross_margin": { "value": 0.4, "gap": null },
+          "ebit_margin": { "value": 0.2, "gap": null },
+          "net_margin": { "value": 0.135, "gap": null },
+          "roe": { "value": 0.135, "gap": null },
+          "roic": { "value": 0.125, "gap": null },
+          "net_debt_to_ebitda": { "value": 0.8, "gap": null },
+          "payout": { "value": 0.4, "gap": null },
+          "price_date": "2024-12-30",
+          "price": { "value": 27, "gap": null },
+          "shares": { "value": 10000000, "gap": null },
+          "market_cap": { "value": 270000000, "gap": null },
+          "price_to_earnings": { "value": 2, "gap": null },
+          "price_to_book": { "value": 0.27, "gap": null },
+          "dividend_yield": { "value": 0.05, "gap": null },
+          "ev_to_ebit": { "value": 2.35, "gap": null }
+        }
+      }
+    ]
+  },
+  "fund": null,
+  "reason": null
+}
+```
+
+- `kind`: `company`, `fund` ou `unsupported` (com `reason`, os mesmos de
+  `GET /fundamentals`).
+- `company.years`: todos os exercícios que a CVM tem (DFP de 2010 em diante;
+  a de 2010 traz 2009 na comparação), do mais velho ao mais novo, sem pular
+  ano: `figures: null` é ano sem balanço entre dois entregues. Razões em fração;
+  `net_debt_to_ebitda`, `price_to_earnings` e `ev_to_ebit` em vezes;
+  `price_to_book` como razão; valores em reais.
+- `roic` vem com `gap: "tax_rate_undefined"` quando a taxa efetiva de IR da
+  DRE fica fora de 0 a 100%. `payout` com `not_reported` quando a DVA não
+  separa juros sobre capital e dividendos (as duas linhas em zero com lucro).
+  Banco e seguradora: as contas que o plano não tem vêm `financial_template`;
+  holding: margens, ROIC, dívida ÷ EBITDA e EV/EBIT vêm `holding`.
+- Indicadores de mercado: `price` é o fechamento real do último pregão até o
+  fim do exercício (`price_date`, até 10 dias antes; senão `no_quote`);
+  `shares` são as ações daquele dia pela base `shares_basis` (as de hoje da
+  B3 divididas pelos desdobramentos, grupamentos e bonificações depois da
+  data); `dividend_yield` usa os proventos por ação com data ex no exercício
+  (`insufficient_history` quando o histórico de proventos começa depois do
+  início dele).
+
+FII (`class=br_reits`), anos fechados até o ano passado:
+
+```json
+{
+  "symbol": "FICT11",
+  "kind": "fund",
+  "company": null,
+  "fund": {
+    "cnpj": "00.000.000/0001-91",
+    "name": "FUNDO FICTICIO FII",
+    "years": [
+      {
+        "year": 2025,
+        "nav_reference_date": "2025-12-01",
+        "nav_per_share": { "value": 107, "gap": null },
+        "price_date": "2025-12-30",
+        "price": { "value": 109, "gap": null },
+        "price_to_book": { "value": 1.018692, "gap": null },
+        "dividends_per_share": { "value": 10.1, "gap": null },
+        "dividend_yield": { "value": 0.092661, "gap": null },
+        "vacancy_reference_date": "2025-12-31",
+        "vacancy": { "value": 0.06, "gap": null }
+      }
+    ]
+  },
+  "reason": null
+}
+```
+
+- `nav_per_share`: patrimônio ÷ cotas do informe mensal mais novo do ano
+  (`nav_reference_date`); sem informe guardado do ano, `no_filing`.
+- `vacancy`: a vacância física do informe trimestral mais novo do ano; sem
+  ele, `no_quarterly_report`.
+
+### `GET /api/v1/fundamentals/holding?symbol=ITSA4`
+
+O desconto de holding de uma ação: o valor de mercado da holding contra a
+soma das participações dela em companhias listadas, a diferença e a
+composição. Método e limites em
+[`fundamentos.md`](fundamentos.md#desconto-de-holding). Números fictícios:
+
+```json
+{
+  "symbol": "HOLD4",
+  "kind": "holding",
+  "holding": {
+    "name": "HOLDING FICTICIA S.A.",
+    "stakes_reference": "2026-12-31",
+    "holding_value": 80000000000,
+    "stakes_value": 100000000000,
+    "discount": 0.2,
+    "gap": null,
+    "counted": [
+      {
+        "investee_cnpj": "22222222000122",
+        "name": "BANCO FICTICIO S.A.",
+        "declared_percent": 37.5,
+        "counted_percent": 37.49,
+        "common": 4000000000,
+        "preferred": 200000,
+        "common_ticker": "BFIC3",
+        "preferred_ticker": "BFIC4",
+        "common_price": 22.5,
+        "preferred_price": 25,
+        "value": 90000000000,
+        "weight": 0.9,
+        "via": ["INTERMEDIARIA FICTICIA S.A."],
+        "changed_on": "2026-05-19"
+      }
+    ],
+    "outside": [
+      { "investee_cnpj": "44444444000144", "name": "SANEAMENTO FICTICIO S.A.", "declared_percent": 13.27, "issue": "not_listed" }
+    ]
+  },
+  "reason": null
+}
+```
+
+- `kind`: `holding` (a companhia é holding de participações, o mesmo
+  `holding` de `GET /fundamentals`), `not_holding` (tem balanço, não é
+  holding) ou `unsupported` (com `reason`).
+- `discount`: `1 − holding_value ÷ stakes_value`, em fração (positivo: a
+  holding vale menos que as participações). `null` com `gap`:
+  `no_listed_stakes`, `incomplete_stakes` (alguma participação listada ficou
+  fora) ou `no_holding_value`.
+- `counted`: as participações listadas que entraram, do maior valor para o
+  menor: as ações ON e PN da holding na investida (posição acionária, direto e
+  pelas intermediárias de `via`), a cotação de agora de cada código, o valor e
+  o peso (fração do total). `declared_percent` e `counted_percent` de 0 a 100.
+- `outside[].issue`: `not_listed`, `quantity_not_declared` (a posição
+  acionária não traz a holding: abaixo de 5% de cada classe),
+  `position_mismatch` (a soma não fecha com o declarado por mais de 0,5
+  ponto), `position_unverified`, `class_not_traded` ou `no_quote`.
+
 ## Agenda
 
 A linha do tempo dos ativos da carteira: data com e pagamento dos proventos,

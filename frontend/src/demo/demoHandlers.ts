@@ -17,6 +17,7 @@ import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
 import { demoAttribution } from "./demoAttribution";
 import { demoFundPropertiesHandlers } from "./demoFundProperties";
+import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoObjectivesHandler } from "./demoObjectivesDesign";
@@ -460,6 +461,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/cash", () => HttpResponse.json(sampleCash())),
   http.get("/api/v1/results", () => HttpResponse.json({ assets: demoResults() })),
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),
+  ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
   demoObjectivesHandler,
   sampleProjectionHandler,

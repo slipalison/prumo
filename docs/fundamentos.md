@@ -3,9 +3,9 @@
 Os indicadores fundamentalistas de cada empresa e de cada FII da carteira, de
 fontes públicas e gratuitas: os **dados abertos da CVM** e, para ligar o
 ticker à companhia e contar as ações, a **página pública do emissor na B3**.
-Servem à folha do ativo (seção "Fundamentos") e à Análise da carteira
-(dimensão Qualidade, pontos de atenção e o Graham), que os consome pelo
-contrato do fim deste arquivo.
+Servem à folha do ativo (seção "Fundamentos", o histórico ano a ano e o
+desconto de holding) e à Análise da carteira (dimensão Qualidade, pontos de
+atenção e o Graham), que os consome pelo contrato do fim deste arquivo.
 
 **Nada é inventado.** Toda medida é o número ou o motivo de não haver número
 (`gap`). Conta que o plano do banco não tem, patrimônio negativo no
@@ -16,6 +16,11 @@ O código: regra pura em `backend/src/domain/fundamentals.rs` (com
 `backend/src/fundamentals/cvm.rs`, download em `fundamentals/download.rs`, a B3
 em `fundamentals/b3.rs`, a tarefa em `fundamentals/mod.rs`, o banco em
 `store/fundamentals.rs` (migrações 0020 e 0031) e a rota em `http/fundamentals.rs`.
+O histórico ano a ano e o desconto de holding: regra em
+`domain/fundamentals/history.rs` e `holding.rs`, o Formulário de Referência e
+o Cadastral em `fundamentals/reference.rs`, a junção com preço e proventos em
+`fundamentals/views.rs`, o banco em `store/fundamentals_history.rs` (migração
+0039) e as rotas em `http/fundamentals_history.rs`.
 Os resultados trimestrais e a série mensal dos FIIs, que saem dos mesmos
 arquivos, estão em [resultados.md](resultados.md).
 Os imóveis de cada FII e a vacância por trimestre têm módulo próprio (ver
@@ -33,6 +38,13 @@ Conferidas em 26/11/2026 (todas respondem 200, sem login nem chave):
 | Informe mensal de FII | `.../FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_<ANO>.zip` | `geral` (ISIN, nome) e `complemento` (patrimônio líquido, cotas emitidas e o rendimento do mês sobre o valor patrimonial, de cada mês) |
 | Informe trimestral de FII | `.../FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_<ANO>.zip` | `geral` (o informe de cada trimestre), `imovel` (cada imóvel: nome, endereço, área, vacância, inadimplência e parte da receita) e `terreno`; os fundamentos leem o informe mais novo, e os [imóveis](#imóveis-do-fii) guardam todos os trimestres |
 | Emissor na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/<base64>` | `codeCVM` e `totalNumberShares` |
+| Formulário de Referência (FRE) | `.../CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_<ANO>.zip` | `participacao_sociedade` (o percentual declarado em cada sociedade), `posicao_acionaria` (acionistas com 5% ou mais de uma classe, e os acionistas deles) e `capital_social` (capital emitido por classe, em ações) |
+| Formulário Cadastral (FCA) | `.../CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_<ANO>.zip` | `valor_mobiliario`: os códigos de negociação em bolsa de cada companhia |
+
+O FRE e o FCA foram conferidos em 30/11/2026 (mesmo host, sem login): o FRE
+do ano tem 8 MB compactado (57 MB aberto), o FCA, 360 KB. Os informes de FII
+até 2022 chamam as colunas de `CNPJ_Fundo` e `Nome_Fundo` (sem o "Classe"): o
+leitor aceita os dois nomes.
 
 Formato dos CSV da CVM: `;` como separador, ISO-8859-1 (latin1), datas ISO,
 ponto decimal. **Sem aspas como delimitador**: há descrição com aspas no meio
@@ -123,11 +135,20 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
 - **Ativo novo dispara a busca:** cadastrar (ou importar da B3) uma ação ou FII
   acorda a tarefa, que roda 30 s depois (para juntar vários ativos de uma
   importação), sem esperar a hora.
-- **Arquivos lidos:** cadastro; DFP do ano corrente e dos cinco anteriores
-  (seis arquivos, ~13 MB cada); ITR do ano corrente e do anterior (~30 MB cada);
-  informes de FII do ano corrente e do anterior (~1,5 MB e ~2 MB). Arquivo do
-  ano que ainda não existe (janeiro) responde 404 e é conferido de novo no dia
-  seguinte.
+- **Arquivos lidos:** cadastro; **todas as DFP abertas**, do ano corrente até
+  a de 2010 (17 arquivos; de 9 a 13 MB cada, ~180 MB ao todo); ITR do ano
+  corrente e do anterior (~30 MB cada); FRE e FCA do ano corrente e do
+  anterior; informes de FII de **2016 em diante** (de 60 KB a 2 MB cada). Os
+  anos mais novos vêm primeiro na rodada. Arquivo do ano que ainda não existe
+  (janeiro) responde 404 e é conferido de novo no dia seguinte.
+- **Os arquivos antigos quase nunca mudam** (as DFP de 2010 a 2019 têm a mesma
+  data desde agosto de 2024): a conferência diária deles é um 304 sem corpo.
+  Companhia nova na carteira faz ler de novo, só para ela, cada arquivo de
+  companhia (as 17 DFP, em fluxo: ~180 MB de rede, a memória de sempre).
+- **Os informes de FII antigos** (do ano retrasado para trás) só alimentam o
+  histórico ano a ano (`cvm_fund_years`): não tocam o informe de hoje
+  (`cvm_funds`) nem a série mensal (`cvm_fund_months`), que a escolha do fundo
+  de um emissor disputado lê com a janela de dois anos de sempre.
 - **Em fluxo:** o corpo é lido enquanto chega, entrada a entrada do `.zip` e
   linha a linha do CSV, sem guardar o arquivo em memória nem em disco (o pod tem
   192 MiB; o ITR aberto passa de 700 MB). As demonstrações que o Prumo não usa
@@ -145,6 +166,11 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   arquivo naquele instante, e é com ele que a réplica decide se lê: a lista
   lida no começo da rodada pode estar velha, porque a outra réplica pode ter
   acabado de ler o arquivo e soltado a reserva.
+- **Leitor novo relê o arquivo** (`cvm_sources.reader_version`, migração
+  0039): o leitor de DFP passou a guardar os proventos da DVA (o payout), e
+  arquivo lido por uma versão menor do leitor é lido de novo, inteiro. A versão
+  é gravada pelo código que lê; o pod antigo do canário não conhece a coluna e
+  não a mexe, então não "consome" a releitura.
 - `FUNDAMENTALS_ENABLED=false` desliga as buscas; o gravado continua servido.
 - **A Agenda lê outros arquivos da CVM** com as mesmas peças (GET condicional,
   `cvm_sources`, reserva, `due_with`): o IPE do ano (fato relevante,
@@ -158,7 +184,10 @@ balanço inteiro: na DRE, as contas de nível 1 e as de nível 2 com
 "controlador" ou "equivalência patrimonial" na descrição (3.04.06, que diz se
 a companhia é holding); no BPP, as de nível 1, a 2.01.04, a 2.02.01 e as
 de nível 2 com "controlador"; no BPA, 1.01.01 e 1.01.02; na DFC, 6.01; na DVA,
-7.04.01. Por documento (DFP ou ITR de uma data), a versão mais alta. (A data
+7.04.01 e os proventos do exercício (os filhos de "Remuneração de Capitais
+Próprios" que são juros sobre capital próprio e dividendos: 7.08.04.01 e
+7.08.04.02 no plano comercial, 7.09.04.x nos bancos, 7.11.04.x nas
+seguradoras; medido nas DFP de 2025, os três únicos lugares dessas contas). Por documento (DFP ou ITR de uma data), a versão mais alta. (A data
 de entrega de cada documento é da Agenda: `cvm_filing_receipts`.)
 
 - **Reapresentação:** `VERSAO` maior vence; um arquivo velho com versão menor
@@ -513,6 +542,211 @@ Três fundos públicos, a saída do código de produção contra o CSV lido à p
   cada fundo mostra a mesma coisa sem inventar o peso.
 - Sem mapa: exigiria tiles de um serviço externo.
 
+## Histórico ano a ano
+
+O que cada empresa e cada FII mostra em cada ano que os dados abertos da CVM
+cobrem, numa tabela inteira (os anos nas colunas) e, no seletor, num gráfico
+por indicador. Seção da folha do ativo que recebe o símbolo
+(`FundamentalsHistorySection`), pela rota
+[`GET /fundamentals/history`](api.md#get-apiv1fundamentalshistorysymbolwege3classbr_stocks).
+A conta é feita na leitura (`domain::fundamentals::history`): mudar a regra não
+pede baixar de novo.
+
+### Companhias: um exercício por coluna
+
+Todos os exercícios das DFP guardadas, de 2009 (a coluna de comparação da DFP
+de 2010) ao último entregue, sem pular ano (o ano sem balanço entre dois
+entregues fica vazio). A escolha de cada exercício é a da série de cinco anos:
+o exercício entregue (`ÚLTIMO`) vence a coluna de comparação do ano seguinte.
+
+| Medida | Fórmula | Sem número quando |
+|---|---|---|
+| Receita líquida, lucro líquido | as de "Contas e fórmulas" (o lucro dos controladores) | |
+| Margem bruta | DRE 3.03 ("Resultado Bruto") ÷ receita | receita ≤ 0; holding |
+| Margem EBIT | DRE 3.05 ÷ receita | receita ≤ 0; holding |
+| Margem líquida | lucro ÷ receita | receita ≤ 0; holding |
+| ROE | lucro ÷ patrimônio dos controladores no fim do exercício | patrimônio ≤ 0 |
+| ROIC | `EBIT × (1 − t) ÷ (patrimônio total + dívida bruta − caixa)`, com `t = −IR ÷ resultado antes dos tributos` (DRE 3.08 e 3.07) | `t` fora de 0 a 1 ou resultado antes do IR ≤ 0 (`tax_rate_undefined`); capital investido ≤ 0; holding |
+| Dívida líquida ÷ EBITDA | a de "Contas e fórmulas" | EBITDA ≤ 0; holding |
+| Payout | (juros sobre capital próprio + dividendos da DVA) ÷ lucro | lucro ≤ 0; DVA sem as duas contas, ou as duas em zero com lucro (`not_reported`) |
+
+**ROIC sem chute.** A alíquota de 34% seria uma suposição; a taxa efetiva da
+própria DRE é dado. Quando ela não tem sentido (crédito fiscal que deixa o IR
+positivo, prejuízo antes do imposto), o ROIC fica sem número, com o motivo, em
+vez de usar outra taxa. O capital investido é o do fim do exercício (a mesma
+escolha do ROE).
+
+**Payout pela DVA.** Os juros sobre capital próprio (brutos do IR na fonte) e
+os dividendos que a DVA distribui do lucro do exercício, a regra de
+competência. Há companhia que entrega as duas linhas em zero e põe tudo em
+"lucros retidos" (a Vale, em todas as DFP de 2010 a 2025, embora pague
+dividendos): a mesma lição da divisão do lucro em zero, divisão não preenchida
+não é "pagou zero".
+
+### Os indicadores de mercado no fim do exercício
+
+| Medida | Fórmula |
+|---|---|
+| Cotação | o fechamento real do último pregão até o fim do exercício (até 10 dias antes; senão `no_quote`) |
+| Ações | o total de hoje da B3 ÷ o produto dos fatores dos desdobramentos, grupamentos e bonificações com data depois do fim do exercício (`price_splits`, os eventos do Yahoo) |
+| Valor de mercado | cotação × ações |
+| P/L | valor de mercado ÷ lucro (lucro ≤ 0: sem número) |
+| P/VP | valor de mercado ÷ patrimônio dos controladores |
+| EV/EBIT | (valor de mercado + dívida líquida) ÷ EBIT (holding, banco e seguradora: não se aplica) |
+| Dividend yield | proventos por ação com data ex no exercício ÷ a cotação |
+
+- **O fechamento real.** `price_history` guarda o preço que se pagava no dia
+  (o ajuste do Yahoo desfeito, ver [desempenho.md](desempenho.md)); o preço e
+  os eventos vêm do mesmo cache do comparador, buscados sob demanda na
+  primeira vez que alguém abre o histórico (uma conferência por símbolo por
+  dia, do primeiro exercício até hoje).
+- **As ações daquele dia** saem da contagem de hoje desfeitos os eventos que
+  mudam a contagem sem mudar o valor (desdobramento, grupamento,
+  bonificação). **Emissão, recompra e cancelamento entre a data e hoje não
+  entram**: numa companhia que fez uma oferta de ações grande, o valor de
+  mercado dos anos de antes sai maior do que foi. A resposta diz a base
+  (`shares_basis: "current_adjusted_by_splits"`). A contagem por ano da CVM
+  existe (`composicao_capital` da DFP, de 2018 em diante), mas sem escala
+  (ver "Número de ações"): no mesmo arquivo de 2025, a WEG informa
+  4.197.317.998 ações e o Itaú Unibanco 11.026.869 (milhares).
+- **Os proventos do ano** são os do cache da estimativa de renda
+  (`dividend_history`, do Yahoo, brutos, na base de ações de hoje), voltados à
+  base do fim do exercício pelos mesmos fatores. O cache pede 10 anos: ano que
+  começa antes do primeiro provento conhecido fica sem DY
+  (`insufficient_history`), nunca com zero.
+
+### FIIs: um ano por coluna
+
+Os anos fechados (até o ano passado), do primeiro com informe guardado (2016,
+o primeiro aberto) ou com fechamento.
+
+| Medida | Fórmula |
+|---|---|
+| Rendimento por cota | proventos por cota com data ex no ano (na base de cotas do fim do ano) |
+| Dividend yield | rendimento por cota ÷ fechamento real do último pregão do ano |
+| Valor patrimonial por cota | patrimônio ÷ cotas do informe mensal mais novo do ano (em geral, dezembro) |
+| P/VP | fechamento do último pregão do ano ÷ valor patrimonial por cota |
+| Vacância física | a de "FII", do informe trimestral mais novo do ano |
+
+Cada ano de cada fundo listado fica em `cvm_fund_years` (migração 0039): o
+patrimônio e as cotas do mês mais novo do arquivo mensal do ano, e a vacância
+do trimestre mais novo do arquivo trimestral; cada lado só é trocado por um
+informe igual ou mais novo do mesmo ano.
+
+### A tela
+
+Título-conclusão por função testada (`features/fundamentals/historyStory.ts`):
+em quantos dos últimos cinco anos o indicador subiu contra o ano anterior ("O
+lucro cresceu em 4 dos últimos 5 anos"; "A margem líquida subiu em 3 dos
+últimos 5 anos"). Só conta o par de anos seguidos com os dois números; no
+lucro, na receita e no rendimento por cota, só é alta o ano com o número
+positivo (prejuízo menor não é lucro maior). Sem par para comparar, o título
+diz só o que é ("Lucro líquido por ano"). A tabela abre com o título do lucro
+(FII: do rendimento por cota); o gráfico, com o do indicador escolhido no
+seletor (a escolha é lembrada). Nenhum juízo: "cresceu", "subiu", nunca
+"melhorou".
+
+### Conferido contra o CSV cru
+
+Leitor do Prumo nos arquivos reais de 30/11/2026 (DFP de 2010 a 2025), contra
+as linhas do CSV, companhias públicas:
+
+- **WEG (5410), 2025:** receita (3.01) R$ 40.804.110 mil e resultado bruto
+  (3.03) R$ 13.681.633 mil: margem bruta 33,53%. Lucro dos controladores
+  (3.11.01) R$ 6.376.219 mil sobre o patrimônio dos controladores (2.03
+  menos 2.03.09: 18.553.364 − 1.136.179): ROE 36,61%. Taxa efetiva 1.371.719 ÷
+  8.147.677 (3.08 ÷ 3.07) = 16,84%; EBIT (3.05) 7.998.741 × 0,8316 sobre o
+  capital investido 15.864.321 (2.03 + 2.01.04 + 2.02.01 − 1.01.01 − 1.01.02):
+  ROIC 41,93%. JCP (7.08.04.01) 1.662.728 + dividendos (7.08.04.02) 2.153.023
+  sobre o lucro: payout 59,84%. O Prumo deu os mesmos números.
+- **Petrobras (9512), 2010:** ROE 11,47% (35.189.366 ÷ 306.765.182) e ROIC
+  9,14% (taxa efetiva 25,42%; capital investido 371.798.056). De 2014 a 2016,
+  prejuízo: P/L e payout sem número (`non_positive_base`), ROIC sem taxa
+  efetiva.
+- **Vale (4170), 2010 a 2025:** JCP e dividendos da DVA em zero todos os anos,
+  com "lucros retidos" igual ao resultado: payout `not_reported` nos anos de
+  lucro.
+- **Itaúsa (7617), 2025:** IR (3.08) positivo, R$ 161.000 mil de crédito, sobre
+  R$ 16.389.000 mil antes dos tributos: taxa efetiva negativa, ROIC sem número
+  (e, por ser holding, `holding` antes disso).
+- **Velocidade:** as 16 DFP de 2010 a 2025 lidas para quatro companhias em
+  3,7 s (binário de release, em fluxo).
+
+## Desconto de holding
+
+Para holding listada (o mesmo `holding` dos fundamentos: setor de
+participações no cadastro e a equivalência patrimonial com pelo menos metade
+do lucro), o valor de mercado das participações em companhias listadas contra
+o valor de mercado da holding. Seção da folha (`HoldingDiscountSection`, por
+símbolo) pela rota
+[`GET /fundamentals/holding`](api.md#get-apiv1fundamentalsholdingsymbolitsa4).
+Regra em `domain::fundamentals::holding`.
+
+**Definição (escrita na tela):** `desconto = 1 − valor da holding ÷ soma das
+participações listadas`, a preço de agora. Positivo: a holding vale menos que
+as participações; negativo: vale mais. É o fato, sem "barato" ou "caro". As
+participações sem ação em bolsa ficam fora da soma, mas o mercado as conta no
+valor da holding: parte da diferença é o valor delas (a tela diz isso).
+
+### De onde sai cada número
+
+| Peça | Fonte |
+|---|---|
+| As participações e o percentual declarado | FRE da holding, `participacao_sociedade` (`Participacao_Emissor`, % do capital total), da versão mais nova |
+| Se a investida é listada, e os códigos | FCA, `valor_mobiliario`: ações ON, PN e units com `Mercado = Bolsa` e sem `Data_Fim_Negociacao` |
+| Quantas ações de cada classe a holding tem | FRE da investida, `posicao_acionaria`: as linhas da holding como acionista direta, mais, para cada linha dela dentro de uma intermediária que é acionista direta da investida, `Percentual_Total_Acoes_Circulacao ÷ 100 × ações da intermediária` |
+| O capital da investida e da holding, por classe | FRE, `capital_social`, linha "Capital Emitido" (a aprovada por último na versão mais nova) |
+| Cotação de cada código | a cotação guardada no Prumo; sem ela, a do provedor agora (sem gravar, como no comparador) |
+
+- **Valor de uma participação:** ações ON × cotação da ON + ações PN × cotação
+  da PN. Cada classe com ações precisa de um código único (a PN de mais de
+  uma classe, ou só em unit, fica fora com `class_not_traded`).
+- **Valor da holding:** capital emitido ON × cotação da ON + PN × cotação da
+  PN (com as ações em tesouraria, como o LPA).
+- **Conferência:** a soma da posição acionária sobre o capital da investida
+  tem de fechar com o percentual que a holding declara, até **0,5 ponto**;
+  passou disso, a participação fica fora (`position_mismatch`). A diferença
+  pequena vem das datas das duas tabelas e da base com ou sem as ações em
+  tesouraria. Sem o capital ou o percentual para conferir:
+  `position_unverified`.
+- **O desconto só sai com todas as participações listadas contadas**
+  (`incomplete_stakes`): a soma seria menor que a verdadeira, e o desconto,
+  falso.
+
+### O que a fonte aberta não dá (e o Prumo não inventa)
+
+A posição acionária do FRE só traz quem tem **5% ou mais de uma classe**.
+Participação menor aparece só como percentual na lista da holding, e o
+percentual não diz a classe nem se a base tem as ações em tesouraria: a
+quantidade sairia de uma suposição. Ela fica fora com
+`quantity_not_declared`, e o desconto da holding fica sem número. As notas
+explicativas da DFP (onde a holding escreve a quantidade) não estão nos dados
+abertos estruturados. Exemplo medido em 30/11/2026: a Bradespar declara 3,60%
+da Vale, e a Vale tem cerca de 6% do capital em tesouraria; % do total ou das
+ações em circulação mudaria a conta em 6% — sem a quantidade declarada, o
+Prumo diz que não dá.
+
+### Conferido contra o CSV cru (FRE de 2026)
+
+- **Itaúsa no Itaú Unibanco:** 2.202.446.151 ON + 191.842 PN direto, e
+  66,532% da IUPAR, que tem 2.905.107.629 ON do Itaú: 4.135.272.359 ON e
+  191.842 PN, 37,504% dos 11.026.869.192 do capital emitido, contra 37,52%
+  declarados pela Itaúsa (0,016 ponto).
+- **Itaúsa na Alpargatas, na Dexco e na Motiva:** 30,442% contra 30,16%,
+  37,279% contra 37,75% e 10,330% contra 10,38% (abaixo de 0,5 ponto).
+- **Bradespar na Vale:** 3,60% declarados e nenhuma linha na posição acionária
+  da Vale: `quantity_not_declared`, sem desconto.
+
+### Quando busca
+
+O FRE e o FCA entram na rodada dos fundamentos (ano corrente e anterior, GET
+condicional uma vez por dia). Do FRE o leitor guarda só: as participações das
+companhias da carteira (`cvm_holding_stakes`), as posições delas nas
+investidas declaradas (`cvm_holding_positions`, a versão mais nova do
+formulário da investida troca as dela) e o capital das duas
+(`cvm_share_capital`). Do FCA, os códigos de todas as companhias
+(`cvm_tickers`, ~1.500 linhas). Companhia nova na carteira relê o FRE.
+
 ## Motivos (`gap`)
 
 | Código | Quer dizer |
@@ -530,6 +764,7 @@ Três fundos públicos, a saída do código de produção contra o CSV lido à p
 | `no_shares` | sem número de ações (B3) ou de cotas (informe), ou zero |
 | `holding` | holding de participações: o lucro vem das participadas, a medida não se aplica |
 | `implausible` | número informado fora do possível (rendimento mensal de FII negativo ou acima de 10%) |
+| `tax_rate_undefined` | a taxa efetiva de IR da DRE fica fora de 0 a 100% (crédito fiscal, prejuízo antes do IR): sem ROIC |
 
 E por que um ativo inteiro fica sem fundamentos (`reason`):
 
@@ -560,6 +795,13 @@ E por que um ativo inteiro fica sem fundamentos (`reason`):
   pede contato pessoal no User-Agent, ver `docs/saude.md`).
 - **Dados atrasam:** a DFP sai até março do ano seguinte e o ITR até 45 dias
   depois do trimestre; o Prumo mostra a data do documento e a da conferência.
+- **Histórico de mercado:** as ações de cada ano são as de hoje desfeitos os
+  desdobramentos (emissão e recompra não entram); o DY anual só cobre os 10
+  anos do cache de proventos.
+- **Desconto de holding:** só com a quantidade de ações declarada (5% ou mais
+  de uma classe) e conferida; participação menor deixa o desconto sem número.
+  O histórico e o desconto de um ativo que ninguém tem na carteira ficam
+  `pending` (a rodada só lê as companhias e os fundos das carteiras).
 
 ## Contrato para a Análise (estável)
 

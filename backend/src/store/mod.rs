@@ -14,6 +14,7 @@ mod compare;
 pub mod fund_issuer;
 pub mod fund_properties;
 pub mod fundamentals;
+pub mod fundamentals_history;
 mod goal_history;
 pub mod health;
 pub mod icons;

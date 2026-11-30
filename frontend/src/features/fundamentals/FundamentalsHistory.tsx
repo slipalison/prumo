@@ -1,0 +1,263 @@
+import { useFundamentalsHistory, type HistoryClass } from "../../api/fundamentalsHistory";
+import type { CompanyHistory, FundHistory } from "../../api/fundamentalsHistoryTypes";
+import type { Figure } from "../../api/fundamentalsTypes";
+import { DataTable, type DataColumn } from "../../components/DataTable";
+import { Panel } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
+import { Skeleton } from "../../components/Skeleton";
+import type { Money } from "../../lib/money";
+import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
+import { GAP_TEXT, UNSUPPORTED_TEXT } from "./fundamentalsText";
+import {
+  COMPANY_INDICATORS,
+  FUND_INDICATORS,
+  companyFigure,
+  companyValues,
+  fundFigure,
+  fundValues,
+  indicatorTitle,
+  type CompanyIndicatorId,
+  type FundIndicatorId,
+  type Indicator,
+  type IndicatorUnit,
+  type YearValue,
+} from "./historyStory";
+import { HoldingDiscountSection } from "./HoldingDiscountSection";
+import { valueText, yearSpan } from "./historyText";
+import { Missing } from "./Missing";
+import { YearBars, type YearBar } from "./YearBars";
+import "./fundamentalsHistory.css";
+
+const VIEWS = ["table", "chart"] as const;
+type View = (typeof VIEWS)[number];
+const VIEW_OPTIONS = [
+  { id: "table", label: "Tabela" },
+  { id: "chart", label: "Gráfico" },
+] as const;
+
+function cell(money: Money, unit: IndicatorUnit, figure: Figure | null) {
+  if (figure === null) return <Missing gap="no_filing" />;
+  if (figure.value === null) return <Missing gap={figure.gap} />;
+  return valueText(money, unit, figure.value);
+}
+
+type Row<Id extends string> = Indicator<Id>;
+
+
+type YearColumn = { year: number; figure: (id: string) => Figure | null };
+
+/** A tabela inteira: os indicadores nas linhas, os anos nas colunas (o mais novo primeiro). */
+function YearTable<Id extends string>({
+  caption,
+  indicators,
+  years,
+  money,
+}: Readonly<{ caption: string; indicators: readonly Row<Id>[]; years: YearColumn[]; money: Money }>) {
+  const newestFirst = [...years].reverse();
+  const columns: DataColumn<Row<Id>>[] = [
+    {
+      key: "indicator",
+      label: "Indicador",
+      rowHeader: true,
+      cell: (row) => (
+        <span className="fy-table__name">
+          <span className="fy-table__group">{row.group}</span>
+          {row.label}
+        </span>
+      ),
+    },
+    ...newestFirst.map<DataColumn<Row<Id>>>((y) => ({
+      key: String(y.year),
+      label: String(y.year),
+      align: "end",
+      cell: (row) => cell(money, row.unit, y.figure(row.id)),
+    })),
+  ];
+  return (
+    <DataTable
+      caption={caption}
+      columns={columns}
+      rows={indicators}
+      rowKey={(row) => row.id}
+      stack={false}
+      className="fy-table"
+    />
+  );
+}
+
+function barsOf<Id extends string>(money: Money, indicator: Indicator<Id>, values: YearValue[], figures: (Figure | null)[]): YearBar[] {
+  return values.map((v, i) => {
+    const figure = figures[i] ?? null;
+    if (v.value === null) {
+      const gap = figure === null ? "no_filing" : figure.gap;
+      const reason = gap ? GAP_TEXT[gap] : "sem número";
+      return { year: v.year, value: null, text: "—", title: `${v.year}: ${reason}` };
+    }
+    const text = valueText(money, indicator.unit, v.value);
+    return { year: v.year, value: v.value, text, title: `${v.year}: ${text}` };
+  });
+}
+
+/** O seletor do indicador do gráfico (a escolha é lembrada). */
+function IndicatorPicker<Id extends string>({
+  indicators,
+  value,
+  onChange,
+}: Readonly<{ indicators: readonly Indicator<Id>[]; value: Id; onChange: (id: Id) => void }>) {
+  return (
+    <label className="fy-picker">
+      <span>Indicador</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as Id)}>
+        {indicators.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+type HistoryBodyProps<Id extends string> = {
+  symbol: string;
+  indicators: readonly Indicator<Id>[];
+  /** O indicador do título da tabela (a pergunta principal). */
+  headline: Id;
+  columns: YearColumn[];
+  values: (id: Id) => YearValue[];
+  figures: (id: Id) => (Figure | null)[];
+  subtitle: string;
+  info: string;
+  money: Money;
+  storageKey: string;
+};
+
+function HistoryBody<Id extends string>(props: Readonly<HistoryBodyProps<Id>>) {
+  const { indicators, headline, values, figures, money, symbol } = props;
+  const [view, setView] = useViewChoice<View>(`${props.storageKey}.visao`, VIEWS, "table");
+  const ids = indicators.map((i) => i.id);
+  const [chosen, setChosen] = useViewChoice<Id>(`${props.storageKey}.indicador`, ids, headline);
+  const wanted = view === "chart" ? chosen : headline;
+  const shown = indicators.find((i) => i.id === wanted) ?? indicators.find((i) => i.id === headline);
+  if (!shown) return null;
+  const title = indicatorTitle(shown, values(shown.id));
+  const bars = barsOf(money, shown, values(shown.id), figures(shown.id));
+  return (
+    <Panel
+      className="fy"
+      titleAs="h3"
+      title={title}
+      subtitle={props.subtitle}
+      info={props.info}
+      infoLabel="De onde vem o histórico"
+      actions={<Segmented label={`Visão do histórico de ${symbol}`} options={VIEW_OPTIONS} value={view} onChange={setView} />}
+    >
+      {view === "table" ? (
+        <YearTable
+          caption={`Indicadores de ${symbol} por ano`}
+          indicators={indicators}
+          years={props.columns}
+          money={money}
+        />
+      ) : (
+        <>
+          <IndicatorPicker indicators={indicators} value={chosen} onChange={setChosen} />
+          <YearBars
+            bars={bars}
+            indicator={shown.label}
+            label={`${title}. ${bars.map((b) => `${b.year}: ${b.text}`).join("; ")}.`}
+          />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function CompanyBody({ symbol, company, money }: Readonly<{ symbol: string; company: CompanyHistory; money: Money }>) {
+  const years = company.years;
+  const span = yearSpan(years.map((y) => y.year));
+  const info = [
+    "Fonte: CVM, DFP de cada exercício (a coluna do próprio ano; sem ela, a de comparação do ano seguinte).",
+    "Margens sobre a receita líquida; ROE pelo patrimônio dos controladores no fim do ano; ROIC = EBIT × (1 − taxa efetiva de IR da própria DRE) ÷ (patrimônio + dívida líquida); payout = juros sobre capital próprio + dividendos da DVA ÷ lucro.",
+    "Indicadores de mercado no último pregão até o fim do exercício: valor de mercado = fechamento do dia × ações daquele dia (as de hoje, da B3, desfeitos os desdobramentos, grupamentos e bonificações depois da data; emissões e recompras não entram). Dividend yield = proventos por ação com data ex no exercício ÷ o mesmo fechamento.",
+  ].join(" ");
+  return (
+    <HistoryBody
+      symbol={symbol}
+      indicators={COMPANY_INDICATORS}
+      headline="net_income"
+      columns={years.map((y) => ({ year: y.year, figure: (id) => companyFigure(y, id as CompanyIndicatorId) }))}
+      values={(id) => companyValues(years, id)}
+      figures={(id) => years.map((y) => companyFigure(y, id))}
+      subtitle={`Exercícios de ${span}; razões em %, múltiplos em vezes, valores em reais`}
+      info={info}
+      money={money}
+      storageKey="ativo.historico.empresa"
+    />
+  );
+}
+
+function FundBody({ symbol, fund, money }: Readonly<{ symbol: string; fund: FundHistory; money: Money }>) {
+  const years = fund.years;
+  const span = yearSpan(years.map((y) => y.year));
+  const info =
+    "Fonte: CVM, informe mensal (patrimônio e cotas do último mês de cada ano) e trimestral (vacância física do último trimestre); proventos e fechamentos do Yahoo. Rendimento por cota = proventos com data ex no ano; DY = esse rendimento ÷ o fechamento do último pregão do ano; P/VP = esse fechamento ÷ o valor patrimonial por cota.";
+  return (
+    <HistoryBody
+      symbol={symbol}
+      indicators={FUND_INDICATORS}
+      headline="dividends_per_share"
+      columns={years.map((y) => ({ year: y.year, figure: (id) => fundFigure(y, id as FundIndicatorId) }))}
+      values={(id) => fundValues(years, id)}
+      figures={(id) => years.map((y) => fundFigure(y, id))}
+      subtitle={`Anos fechados de ${span}; rendimento em reais por cota, DY e vacância em %`}
+      info={info}
+      money={money}
+      storageKey="ativo.historico.fii"
+    />
+  );
+}
+
+type SectionProps = { symbol: string; assetClass: HistoryClass };
+
+/**
+ * O histórico ano a ano de um ativo (ação ou FII da B3): a tabela inteira com
+ * os anos nas colunas e, no seletor, o gráfico de um indicador. Recebe o
+ * símbolo, não um ativo da carteira: a página de qualquer ativo monta a mesma
+ * seção.
+ */
+export function FundamentalsHistorySection({ symbol, assetClass }: Readonly<SectionProps>) {
+  const query = useFundamentalsHistory(symbol, assetClass);
+  const money = useMoney();
+  if (query.isPending) return <Skeleton height={120} />;
+  if (query.isError) return <p className="field__hint">Não consegui carregar o histórico agora.</p>;
+  const data = query.data;
+  if (data.kind === "company" && data.company.years.length > 0) {
+    return <CompanyBody symbol={symbol} company={data.company} money={money} />;
+  }
+  if (data.kind === "fund" && data.fund.years.length > 0) {
+    return <FundBody symbol={symbol} fund={data.fund} money={money} />;
+  }
+  const reason = data.kind === "unsupported" ? UNSUPPORTED_TEXT[data.reason] : "A CVM ainda não tem um ano fechado deste ativo.";
+  return (
+    <section className="fy fy--empty" aria-label="Histórico ano a ano">
+      <h3 className="section-title">Histórico ano a ano</h3>
+      <p className="field__hint">{reason}</p>
+    </section>
+  );
+}
+
+/**
+ * Na folha do ativo: o histórico ano a ano e, nas ações, o desconto de
+ * holding (que não aparece em quem não é holding). Ação Nacional e FII só.
+ */
+export function FundamentalsYearly({ symbol, assetClass }: Readonly<{ symbol: string | null; assetClass: string }>) {
+  if (!symbol || (assetClass !== "br_stocks" && assetClass !== "br_reits")) return null;
+  return (
+    <div className="fy-sections">
+      <FundamentalsHistorySection symbol={symbol} assetClass={assetClass} />
+      {assetClass === "br_stocks" && <HoldingDiscountSection symbol={symbol} />}
+    </div>
+  );
+}

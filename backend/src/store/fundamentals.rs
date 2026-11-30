@@ -54,6 +54,9 @@ pub struct SourceState {
     /// A última leitura que deu certo (200 lido ou 304).
     pub checked_at: Option<OffsetDateTime>,
     pub last_error: Option<String>,
+    /// A versão do leitor que leu o arquivo (migração 0039): leitor novo que
+    /// guarda mais contas relê o arquivo lido por um de versão menor.
+    pub reader_version: i32,
 }
 
 /// A vacância de um fundo, pronta para gravar.
@@ -116,10 +119,26 @@ type SourceRow = (
     Option<OffsetDateTime>,
     Option<OffsetDateTime>,
     Option<String>,
+    i32,
 );
 
+/// Grava a versão do leitor que acabou de ler o arquivo (na mesma transação
+/// de `mark_checked`).
+pub(super) async fn set_reader_version(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &str,
+    version: i32,
+) -> Result<(), StoreError> {
+    sqlx::query("update cvm_sources set reader_version = $2 where source = $1")
+        .bind(key)
+        .bind(version)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 fn source_state(
-    (source, etag, last_modified, scanned, attempted_at, checked_at, last_error): SourceRow,
+    (source, etag, last_modified, scanned, attempted_at, checked_at, last_error, reader_version): SourceRow,
 ) -> (String, SourceState) {
     (
         source,
@@ -132,6 +151,7 @@ fn source_state(
             attempted_at,
             checked_at,
             last_error,
+            reader_version,
         },
     )
 }
@@ -311,7 +331,8 @@ impl Store {
 
     pub async fn cvm_source_states(&self) -> Result<HashMap<String, SourceState>, StoreError> {
         let rows: Vec<SourceRow> = sqlx::query_as(
-            "select source, etag, last_modified, scanned_codes, attempted_at, checked_at, last_error
+            "select source, etag, last_modified, scanned_codes, attempted_at, checked_at, last_error,
+                    reader_version
                from cvm_sources",
         )
         .fetch_all(&self.pool)
@@ -337,7 +358,7 @@ impl Store {
              on conflict (source) do update set claimed_until = excluded.claimed_until
               where s.claimed_until is null or s.claimed_until <= $2::timestamptz
              returning source, etag, last_modified, scanned_codes, attempted_at, checked_at,
-                       last_error",
+                       last_error, reader_version",
         )
         .bind(key)
         .bind(now)
@@ -413,6 +434,24 @@ impl Store {
         Ok(())
     }
 
+    /// O arquivo do ano ainda não existe (404), conferido por um leitor de
+    /// versão `reader_version`: a próxima versão do leitor também não precisa
+    /// ler o que não existe.
+    pub async fn record_cvm_source_absent_read(
+        &self,
+        key: &str,
+        scanned: &BTreeSet<i32>,
+        reader_version: i32,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, key).await?;
+        mark_checked(&mut tx, key, &Validators::default(), scanned, now).await?;
+        set_reader_version(&mut tx, key, reader_version).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Grava os documentos lidos de um arquivo. Um documento só troca o
     /// gravado se a versão (`VERSAO`) for igual ou maior: reapresentação vence,
     /// arquivo velho não desfaz reapresentação.
@@ -422,6 +461,21 @@ impl Store {
         filings: &[Filing],
         validators: &Validators,
         scanned: &BTreeSet<i32>,
+        now: OffsetDateTime,
+    ) -> Result<usize, StoreError> {
+        self.save_company_filings_read(key, filings, validators, scanned, None, now)
+            .await
+    }
+
+    /// Como [`Store::save_company_filings`], gravando também a versão do
+    /// leitor que leu o arquivo (`None`: deixa a gravada como está).
+    pub async fn save_company_filings_read(
+        &self,
+        key: &str,
+        filings: &[Filing],
+        validators: &Validators,
+        scanned: &BTreeSet<i32>,
+        reader_version: Option<i32>,
         now: OffsetDateTime,
     ) -> Result<usize, StoreError> {
         let mut tx = self.pool.begin().await?;
@@ -493,6 +547,9 @@ impl Store {
             .await?;
         }
         mark_checked(&mut tx, key, validators, scanned, now).await?;
+        if let Some(version) = reader_version {
+            set_reader_version(&mut tx, key, version).await?;
+        }
         tx.commit().await?;
         Ok(written)
     }
@@ -566,6 +623,21 @@ impl Store {
         validators: &Validators,
         now: OffsetDateTime,
     ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, key).await?;
+        Self::write_fund_monthly(&mut tx, reports, months, now).await?;
+        mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// O informe mensal e a série de meses, na transação de quem chama.
+    pub(super) async fn write_fund_monthly(
+        tx: &mut Transaction<'_, Postgres>,
+        reports: &[FundReport],
+        months: &[FundMonth],
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
         let cnpjs: Vec<&str> = reports.iter().map(|r| r.cnpj.as_str()).collect();
         let issuers: Vec<&str> = reports.iter().map(|r| r.issuer.as_str()).collect();
         let isins: Vec<&str> = reports.iter().map(|r| r.isin.as_str()).collect();
@@ -576,8 +648,6 @@ impl Store {
         let shares: Vec<Option<Decimal>> = reports.iter().map(|r| r.shares).collect();
         let totals: Vec<Option<Decimal>> = reports.iter().map(|r| r.total_assets).collect();
         let liquid: Vec<Option<Decimal>> = reports.iter().map(|r| r.liquid_assets).collect();
-        let mut tx = self.pool.begin().await?;
-        lock(&mut tx, key).await?;
         // `balance_read`: a linha já tem o ativo total e o caixa lidos por este
         // código (migração 0037; `Store::fund_balance_missing`).
         sqlx::query(
@@ -609,7 +679,7 @@ impl Store {
         .bind(&totals)
         .bind(&liquid)
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if !months.is_empty() {
             let cnpjs: Vec<&str> = months.iter().map(|m| m.cnpj.as_str()).collect();
@@ -641,11 +711,9 @@ impl Store {
             .bind(&shares)
             .bind(&yields)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
-        tx.commit().await?;
         Ok(())
     }
 
@@ -673,6 +741,20 @@ impl Store {
         validators: &Validators,
         now: OffsetDateTime,
     ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock(&mut tx, key).await?;
+        Self::write_fund_vacancy(&mut tx, rows, now).await?;
+        mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A vacância do informe trimestral, na transação de quem chama.
+    pub(super) async fn write_fund_vacancy(
+        tx: &mut Transaction<'_, Postgres>,
+        rows: &[FundVacancy],
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
         let cnpjs: Vec<&str> = rows.iter().map(|r| r.cnpj.as_str()).collect();
         let dates: Vec<Date> = rows.iter().map(|r| r.vacancy.reference_date).collect();
         let values: Vec<Option<Decimal>> = rows.iter().map(|r| r.vacancy.value.value()).collect();
@@ -684,8 +766,6 @@ impl Store {
             .iter()
             .map(|r| i32::try_from(r.vacancy.properties).unwrap_or(i32::MAX))
             .collect();
-        let mut tx = self.pool.begin().await?;
-        lock(&mut tx, key).await?;
         sqlx::query(
             "insert into cvm_fund_vacancy as v
                 (cnpj, reference_date, version, vacancy, vacancy_gap, properties, updated_at)
@@ -704,10 +784,8 @@ impl Store {
         .bind(&gaps)
         .bind(&counts)
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
-        tx.commit().await?;
         Ok(())
     }
 

@@ -22,7 +22,9 @@ export type FundamentalsGap =
   /** Holding de participações: margens, dívida sobre EBITDA e CAGR da receita não se aplicam. */
   | "holding"
   /** O número informado está fora do possível (erro de preenchimento). */
-  | "implausible";
+  | "implausible"
+  /** A taxa efetiva de IR da DRE fica fora de 0 a 100%: sem ROIC. */
+  | "tax_rate_undefined";
 
 export type Figure = { value: number | null; gap: FundamentalsGap | null };
 

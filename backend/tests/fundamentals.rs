@@ -456,9 +456,11 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
         .await;
     assert_eq!(report.codes_fetched, 2);
     assert_eq!(report.failed, 0, "{report:?}");
-    // Cadastro + 5 DFP + 4 informes lidos; DFP 2026 e os dois ITR não existem.
+    // Cadastro + 5 DFP + 4 informes lidos. Não existem (404): a DFP de 2026 e
+    // as de 2010 a 2020 (o histórico), os dois ITR, o FRE e o FCA dos dois
+    // anos e os informes de FII de 2016 a 2024.
     assert_eq!(report.updated, 10, "{report:?}");
-    assert_eq!(report.unchanged, 3, "{report:?}");
+    assert_eq!(report.unchanged, 1 + 11 + 2 + 4 + 18, "{report:?}");
 
     let map = db.store.fundamentals_for_user(user).await.unwrap();
     assert_eq!(map.len(), 5, "o CDB sem símbolo não entra");

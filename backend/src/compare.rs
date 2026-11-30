@@ -200,7 +200,12 @@ pub struct Sources<'a> {
 /// Garante o preço histórico de `symbol` desde `from`: busca o que o cache não
 /// cobre (para trás, ou os desdobramentos conferidos há mais de um dia) e
 /// guarda. Falha da fonte não derruba nada: vale o que já está no cache.
-async fn ensure_prices(sources: &Sources<'_>, symbol: &str, from: Date, now: OffsetDateTime) {
+pub(crate) async fn ensure_prices(
+    sources: &Sources<'_>,
+    symbol: &str,
+    from: Date,
+    now: OffsetDateTime,
+) {
     if let Err(error) = try_ensure_prices(sources, symbol, from, now).await {
         tracing::warn!(symbol = %symbol, error = %error, "preco do comparador nao guardado");
     }

@@ -395,6 +395,15 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
     Ok(list)
 }
 
+/// A coluna com o nome de hoje ou com o de antes (os informes de FII até 2022
+/// usam `CNPJ_Fundo` e `Nome_Fundo`, sem o "Classe").
+fn either(columns: &Columns, name: &str, old: &str) -> Result<usize, FetchError> {
+    columns
+        .optional(name)
+        .or_else(|| columns.optional(old))
+        .ok_or_else(|| format_error(format!("falta a coluna {name}")))
+}
+
 /// A linha mais nova de cada fundo (`Data_Referencia`, e no empate a `Versao`).
 struct Latest<T> {
     rows: HashMap<String, ((Date, i32), T)>,
@@ -424,7 +433,8 @@ struct FundKeys {
 impl FundKeys {
     fn read(columns: &Columns) -> Result<Self, FetchError> {
         Ok(Self {
-            cnpj: columns.index("CNPJ_Fundo_Classe")?,
+            // Os informes até 2022 chamam a coluna de `CNPJ_Fundo`.
+            cnpj: either(columns, "CNPJ_Fundo_Classe", "CNPJ_Fundo")?,
             reference: columns.index("Data_Referencia")?,
             version: columns.index("Versao")?,
         })
@@ -451,6 +461,27 @@ impl FundKeys {
 pub struct FundMonthly {
     pub reports: Vec<FundReport>,
     pub months: Vec<FundMonth>,
+}
+
+impl FundMonthly {
+    /// O mês mais novo de cada fundo no arquivo (na versão maior): o
+    /// patrimônio e as cotas do fim do ano, para o histórico ano a ano.
+    pub fn year_end(&self) -> Vec<FundMonth> {
+        let mut newest: HashMap<&str, &FundMonth> = HashMap::new();
+        for month in &self.months {
+            let key = (month.reference_date, month.version);
+            if newest
+                .get(month.cnpj.as_str())
+                .is_some_and(|kept| (kept.reference_date, kept.version) >= key)
+            {
+                continue;
+            }
+            newest.insert(month.cnpj.as_str(), month);
+        }
+        let mut list: Vec<FundMonth> = newest.into_values().cloned().collect();
+        list.sort_by(|a, b| a.cnpj.cmp(&b.cnpj));
+        list
+    }
 }
 
 /// As quatro contas do grupo "ativos para manter liquidez" do `ativo_passivo`,
@@ -489,7 +520,7 @@ pub fn parse_fund_monthly<R: Read>(mut reader: R, year: i32) -> Result<FundMonth
             let columns = Columns::read(&mut csv)?;
             let keys = FundKeys::read(&columns)?;
             let isin = columns.index("Codigo_ISIN")?;
-            let fund = columns.index("Nome_Fundo_Classe")?;
+            let fund = either(&columns, "Nome_Fundo_Classe", "Nome_Fundo")?;
             let mut record = csv::ByteRecord::new();
             while csv.read_byte_record(&mut record).map_err(format_error)? {
                 if let Some((cnpj, key)) = keys.of(&record) {

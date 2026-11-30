@@ -18,6 +18,7 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { CeilingPicker } from "../ceiling/CeilingPicker";
 import { MagicNumberSection } from "../calculators/MagicNumberSection";
+import { FundamentalsYearly } from "../fundamentals/FundamentalsHistory";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
@@ -699,6 +700,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
           <FundPropertiesSection symbol={asset.symbol} assetClass={asset.asset_class} />
         </div>
       </Grid>
+      <FundamentalsYearly symbol={asset.symbol} assetClass={asset.asset_class} />
 
       {(update.isError || remove.isError) && (
         <p className="form-error" role="alert">

@@ -16,6 +16,7 @@ export const GAP_TEXT: Record<FundamentalsGap, string> = {
   no_shares: "sem o número de ações ou de cotas",
   holding: "não se aplica a holding (o lucro vem das participações)",
   implausible: "valor informado fora do possível (erro de preenchimento)",
+  tax_rate_undefined: "taxa efetiva de IR fora de 0 a 100% (crédito fiscal ou prejuízo antes do IR): sem a taxa da própria companhia",
 };
 
 /** Por que um indicador de empresa não se aplica. */

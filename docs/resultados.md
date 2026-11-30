@@ -38,9 +38,10 @@ conta que a companhia faz:
   trimestre; um ITR que falta tira o trimestre dele e o seguinte. Nada é
   estimado.
 - **Os arquivos lidos** são os dos fundamentos: ITR do ano corrente e do
-  anterior e as DFP dos seis anos. Com as colunas de comparação, isso cobre o
-  1º trimestre de dois anos atrás em diante: os **oito trimestres** da série e
-  o trimestre de um ano antes do mais novo.
+  anterior e as DFP (todas, de 2010 em diante, desde o histórico ano a ano).
+  Com as colunas de comparação, isso cobre o 1º trimestre de dois anos atrás
+  em diante: os **oito trimestres** da série e o trimestre de um ano antes do
+  mais novo.
 - **Exercício fora do ano civil** funciona: o trimestre é contado dentro do
   exercício (`fiscal_quarter`), e a tela escreve os meses ("jul–set/2026")
   quando o exercício não é o ano civil.

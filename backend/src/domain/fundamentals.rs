@@ -19,6 +19,8 @@
 
 pub mod company;
 pub mod fund;
+pub mod history;
+pub mod holding;
 pub mod quarters;
 
 use rust_decimal::Decimal;
@@ -35,6 +37,15 @@ pub use company::{
 pub use fund::{
     cash_share, fund_metrics, fund_months, physical_vacancy, FundMetrics, FundMonth,
     FundMonthFigures, FundReport, RentalProperty, Vacancy, MAX_MONTHLY_YIELD,
+};
+pub use history::{
+    annual_history, close_on_or_before, dividends_in, fund_history, market_year,
+    split_factor_after, AnnualFigures, AnnualRow, FundYear, FundYearReport, MarketInputs,
+    MarketYear, SharesBasis,
+};
+pub use holding::{
+    holding_discount, look_through, CountedStake, DiscountGap, HoldingDiscount, OutsideStake,
+    Position, ShareCapital, ShareKind, ShareholderRow, StakeInput, StakeIssue, Ticker,
 };
 pub use quarters::{
     quarterly_results, Change, Comparison, Quarter, QuarterMethod, QuarterlyResults, Receipts,
@@ -84,6 +95,10 @@ pub enum Gap {
     /// O número informado está fora do possível (rendimento do mês negativo ou
     /// acima de 10%): erro de preenchimento, não um número.
     Implausible,
+    /// A taxa efetiva do imposto sobre o lucro (IR ÷ resultado antes dos
+    /// tributos) fica fora de 0 a 100% (crédito fiscal, prejuízo antes do
+    /// imposto): o ROIC não tem a taxa da própria companhia.
+    TaxRateUndefined,
 }
 
 impl Gap {
@@ -102,10 +117,11 @@ impl Gap {
             Gap::NoShares => "no_shares",
             Gap::Holding => "holding",
             Gap::Implausible => "implausible",
+            Gap::TaxRateUndefined => "tax_rate_undefined",
         }
     }
 
-    pub const ALL: [Gap; 13] = [
+    pub const ALL: [Gap; 14] = [
         Gap::FinancialTemplate,
         Gap::UnknownTemplate,
         Gap::NotReported,
@@ -119,6 +135,7 @@ impl Gap {
         Gap::NoShares,
         Gap::Holding,
         Gap::Implausible,
+        Gap::TaxRateUndefined,
     ];
 
     pub fn parse(value: &str) -> Option<Self> {
