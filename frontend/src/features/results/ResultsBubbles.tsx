@@ -157,7 +157,7 @@ export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>)
             const r = radius(p.weight);
             const cx = sx(p.x);
             const cy = sy(p.y);
-            const side = sides.get(p.assetId);
+            const side = sides.get(p.assetId)?.side;
             const spot = side ? labelSpot(side, cx, cy, r) : null;
             return (
               <g key={p.assetId}>

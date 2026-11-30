@@ -4,9 +4,11 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Risk } from "../../api/riskTypes";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
+import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { renderApp } from "../../test/render";
 import { largeRisk, sampleRisk } from "../../test/riskHandlers";
 import { server } from "../../test/server";
+import { strongestPairs } from "./riskStory";
 import {
   describeCoefficient,
   drawdownDates,
@@ -39,13 +41,11 @@ async function open() {
   return rendered;
 }
 
-/** Abre a matriz recolhida e devolve o painel dela. */
-async function openMatrix(user: ReturnType<typeof userEvent.setup>) {
+/** O painel da matriz: aberto, sem recolher; `order` escolhe a ordem dela pelo seletor. */
+async function matrixPanel(user?: ReturnType<typeof userEvent.setup>, order?: "Por grupo" | "Por peso") {
   const panel = await screen.findByRole("region", { name: "Correlação entre os ativos" });
-  const details = panel.querySelector("details") as HTMLDetailsElement;
-  expect(details.open).toBe(false);
-  await user.click(within(panel).getByText("Correlação entre os ativos"));
-  expect(details.open).toBe(true);
+  expect(panel.querySelector("details")).toBeNull();
+  if (user && order) await user.click(within(within(panel).getByRole("group", { name: "Ordem da matriz" })).getByRole("button", { name: order }));
   return panel;
 }
 
@@ -123,11 +123,13 @@ describe("Risco", () => {
     expect(asked[0]).toBe("/api/v1/risk?window=12m");
   });
 
-  it("a correlação é uma tabela com os números, recolhida, e destaca os pares que mais andam juntos", async () => {
+  it("a correlação é uma tabela com os números, aberta, e destaca os pares que mais andam juntos", async () => {
     serve(sampleRisk());
     const { user } = await open();
-    const panel = await openMatrix(user);
-    expect(panel).toHaveTextContent("7 ativos");
+    // Na ordem do peso (a do servidor), as colunas ficam onde estavam.
+    const panel = await matrixPanel(user, "Por peso");
+    expect(panel).toHaveAccessibleDescription("7 ativos, do maior peso para o menor");
+    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.correlacao`)).toBe("peso");
     const table = within(panel).getByRole("table", { name: /Correlação dos retornos diários entre os ativos/ });
     expect(within(table).getAllByRole("columnheader")).toHaveLength(7);
     const row = within(table).getByRole("row", { name: /^HGLG11/ });
@@ -143,13 +145,43 @@ describe("Risco", () => {
     expect(within(btc).getAllByRole("cell")[4]).toHaveClass("is-neg");
     // A tinta é um cinza só (cor de índice nenhuma): liso quando andam juntos, listrado no sentido oposto.
     expect((cells[3] as HTMLElement).style.getPropertyValue("--heat")).toBe("50%");
-    // Os pares, em texto, no painel ao lado do gráfico; o título é o par mais forte.
+    // Os pares, em texto, no painel ao lado do gráfico: os oito maiores da matriz; o título é o par mais forte.
     const side = await screen.findByRole("region", { name: "HGLG11 e BTLG11 são o par que mais anda junto (0,71)" });
     const pairs = within(within(side).getByRole("list")).getAllByRole("listitem");
-    expect(pairs).toHaveLength(5);
+    expect(pairs).toHaveLength(8);
     expect(pairs[0]).toHaveTextContent("HGLG11 e BTLG110,71andam juntos fortemente");
+    expect(pairs[6]).toHaveTextContent("KNRI11 e MXRF110,35andam juntos fracamente");
+    expect(pairs[7]).toHaveTextContent("HGLG11 e MXRF110,33andam juntos fracamente");
+    // Os mesmos oito levam o contorno na matriz.
+    expect(table.querySelectorAll(".corr__cell.is-top")).toHaveLength(16);
     // A matriz pequena não é densa.
     expect(table).not.toHaveClass("corr--dense");
+  });
+
+  it("a matriz abre por grupo: quem anda junto fica lado a lado, e a escolha da ordem é lembrada", async () => {
+    serve(sampleRisk());
+    const { user } = await open();
+    const panel = await matrixPanel();
+    expect(panel).toHaveAccessibleDescription(
+      "7 ativos; quem anda junto fica lado a lado, e os grupos viram blocos perto da diagonal",
+    );
+    const group = within(panel).getByRole("group", { name: "Ordem da matriz" });
+    expect(within(group).getByRole("button", { name: "Por grupo" })).toHaveAttribute("aria-pressed", "true");
+    const table = within(panel).getByRole("table", { name: /Correlação dos retornos diários/ });
+    const rows = within(table).getAllByRole("rowheader").map((cell) => cell.textContent);
+    // Os FIIs, que andam juntos, num trecho só; o BTC, que não anda com ninguém, numa ponta.
+    const fiis = ["HGLG11", "KNRI11", "BTLG11", "TRXF11", "MXRF11"].map((name) => rows.indexOf(name));
+    expect(Math.max(...fiis) - Math.min(...fiis)).toBe(4);
+    expect([0, rows.length - 1]).toContain(rows.indexOf("BTC"));
+    // O par mais forte fica colado.
+    expect(Math.abs(rows.indexOf("HGLG11") - rows.indexOf("BTLG11"))).toBe(1);
+    // As colunas seguem a mesma ordem das linhas, e o número continua o do par.
+    const columns = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(columns).toEqual(rows);
+    const hglg = within(table).getByRole("row", { name: /^HGLG11/ });
+    expect(within(hglg).getAllByRole("cell")[columns.indexOf("BTLG11")]).toHaveTextContent("0,71");
+    await user.click(within(group).getByRole("button", { name: "Por peso" }));
+    expect(within(within(table).getAllByRole("row")[1] as HTMLElement).getByRole("rowheader")).toHaveTextContent("ITSA4");
   });
 
   it("as maiores partes do risco ficam ao lado do gráfico, em barras duplas com o peso", async () => {
@@ -167,10 +199,10 @@ describe("Risco", () => {
     expect((items[0] as HTMLElement).querySelector(".risk-shares__bars")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("carteira grande: a matriz fica densa, com o nome das colunas inteiro", async () => {
+  it("carteira grande: a matriz fica densa, com o nome das colunas inteiro, e a tabela vem inteira", async () => {
     serve((window) => largeRisk(window as Risk["window"]));
     const { user } = await open();
-    await openMatrix(user);
+    await matrixPanel(user, "Por peso");
     const table = await screen.findByRole("table", { name: /Correlação dos retornos diários/ });
     expect(table).toHaveClass("corr--dense");
     expect(within(table).getAllByRole("columnheader")).toHaveLength(34);
@@ -181,22 +213,27 @@ describe("Risco", () => {
     const cell = (r: number, c: number) => within(rows[r] as HTMLElement).getAllByRole("cell")[c];
     expect(cell(3, 3)).toHaveTextContent("1");
     expect(cell(2, 17)?.textContent).toBe(cell(17, 2)?.textContent);
-    // A tabela por ativo mostra os 10 com a maior parte do risco; o resto fica a um toque.
+    // A tabela por ativo vem inteira: os 36, sem "mostrar os outros".
     const panel = await screen.findByRole("region", { name: "Por ativo" });
+    expect(panel).toHaveAccessibleDescription("36 ativos, da maior parte do risco para a menor");
     const assets = () => within(panel).getByRole("table");
-    expect(within(assets()).getAllByRole("row")).toHaveLength(1 + 2 + 10);
-    expect(within(assets()).queryByRole("row", { name: /^CDB Banco Fictício/ })).toBeNull();
-    const more = within(panel).getByRole("button", { name: "Mostrar os outros 26 ativos" });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-    await user.click(more);
-    expect(more).toHaveAttribute("aria-expanded", "true");
-    expect(more).toHaveTextContent("Mostrar só os 10 primeiros");
     expect(within(assets()).getAllByRole("row")).toHaveLength(1 + 2 + 36);
+    expect(within(panel).queryByRole("button", { name: /Mostrar/ })).toBeNull();
     // Fora da matriz e da conta (no fim, pelo peso): o CDB (sem série) e o título com juros semestrais.
+    const names = () => within(assets()).getAllByRole("rowheader").map((cell) => cell.textContent ?? "");
+    expect(names().at(-2)).toMatch(/^CDB Banco Fictício/);
     expect(within(assets()).getByRole("row", { name: /^CDB Banco Fictício/ })).toHaveTextContent("Sem preço de mercado");
     expect(within(assets()).getByRole("row", { name: /^Tesouro IPCA\+ com Juros/ })).toHaveTextContent("Paga juros");
-    await user.click(more);
-    expect(within(assets()).getAllByRole("row")).toHaveLength(1 + 2 + 10);
+    // Pelo peso (a ordem da Carteira), o CDB, que pesa mais, sobe.
+    await user.click(within(within(panel).getByRole("group", { name: "Ordem da tabela" })).getByRole("button", { name: "Peso" }));
+    expect(panel).toHaveAccessibleDescription("36 ativos, do maior peso para o menor");
+    expect(names().slice(0, 2)).toEqual(["Sua carteira", "Ibovespa"]);
+    const weights = within(assets())
+      .getAllByRole("row")
+      .slice(3)
+      .map((row) => Number.parseFloat((within(row).getAllByRole("cell")[1]?.textContent ?? "0").replace(",", ".")));
+    expect(weights).toEqual([...weights].sort((a, b) => b - a));
+    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.por-ativo`)).toBe("peso");
   });
 
   it("a tabela por ativo traz a carteira, o Ibovespa e por que cada ativo tem ou não número", async () => {
@@ -232,21 +269,57 @@ describe("Risco", () => {
     expect(cdb).toHaveClass("risk-row--muted");
   });
 
-  it("o risco × retorno desenha cada ativo e as referências, com o valor no ponteiro", async () => {
+  it("o risco × retorno abre com todos os ativos, cada um com o nome e a cor da classe", async () => {
     serve(sampleRisk());
     await open();
     const panel = await screen.findByRole("region", { name: "A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" });
     expect(panel).toHaveAccessibleDescription(
-      "Volatilidade ao ano × retorno em 12 meses; cada círculo é um ativo, e a área é o peso",
+      "Volatilidade ao ano × retorno em 12 meses; cada círculo é um ativo, e a área é o peso; a cor é a classe",
     );
+    const group = within(panel).getByRole("group", { name: "Ativos no gráfico" });
+    expect(within(group).getByRole("button", { name: "Todos" })).toHaveAttribute("aria-pressed", "true");
+    const chart = within(panel).getByRole("img", { name: /^A carteira oscilou 8,4% ao ano/ });
+    const bubbles = [...chart.querySelectorAll<HTMLElement>(".bubble--asset")];
+    expect(bubbles).toHaveLength(7);
+    // Todo ativo com o nome à vista, nenhum como destaque.
+    expect(bubbles.map((b) => b.textContent).sort()).toEqual(["BTC", "BTLG11", "HGLG11", "ITSA4", "KNRI11", "MXRF11", "TRXF11"]);
+    expect(chart.querySelectorAll(".bubble--asset.is-named")).toHaveLength(0);
+    // A cor é a da classe; o Ibovespa vira contexto (cinza), com o nome.
+    const knri = chart.querySelector<HTMLElement>("[data-key='a-knri']");
+    expect(knri).toHaveClass("has-color");
+    expect(knri?.style.getPropertyValue("--bubble-color")).toBe("var(--c-br_reits)");
+    expect(chart.querySelector<HTMLElement>("[data-key='a-btc']")?.style.getPropertyValue("--bubble-color")).toBe("var(--c-crypto)");
+    const ibov = chart.querySelector<HTMLElement>("[data-key='benchmark']");
+    expect(ibov?.style.getPropertyValue("--bubble-color")).toBe("var(--series-context)");
+    expect(ibov).toHaveTextContent("Ibovespa");
+    // A chave das cores: só as classes que estão no desenho.
+    const key = within(panel).getByRole("list", { name: "Cor de cada classe" });
+    expect(within(key).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Ações Nacionais",
+      "Fundos Imobiliários",
+      "Criptomoedas",
+    ]);
+  });
+
+  it("na visão Destaques, os ativos ficam cinza e só os cinco do risco levam o nome; a escolha é lembrada", async () => {
+    serve(sampleRisk());
+    const { user } = await open();
+    const panel = await screen.findByRole("region", { name: "A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" });
+    await user.click(within(within(panel).getByRole("group", { name: "Ativos no gráfico" })).getByRole("button", { name: "Destaques" }));
+    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.risco-retorno`)).toBe("destaques");
+    expect(panel).toHaveAccessibleDescription(
+      "Volatilidade ao ano × retorno em 12 meses; cada círculo é um ativo, e a área é o peso; com nome, os 5 com a maior parte do risco",
+    );
+    expect(within(panel).queryByRole("list", { name: "Cor de cada classe" })).toBeNull();
     // O resumo do leitor de tela começa pela conclusão.
     const chart = within(panel).getByRole("img", { name: /^A carteira oscilou 8,4% ao ano.*Risco × retorno em 12 meses/ });
     expect(chart).toHaveAccessibleName(expect.stringContaining("ITSA4, volatilidade 21,4% ao ano, retorno +18,20%"));
     expect(chart).toHaveAccessibleName(expect.stringContaining("Sua carteira, volatilidade 8,4% ao ano"));
     expect(chart).toHaveAccessibleName(expect.stringContaining("Ibovespa"));
     expect(chart.querySelectorAll(".bubble--asset")).toHaveLength(7);
+    expect(chart.querySelectorAll(".bubble--asset.has-color")).toHaveLength(0);
     expect(chart.querySelector(".bubble--portfolio")).not.toBeNull();
-    expect(chart.querySelector(".bubble--benchmark")).not.toBeNull();
+    expect(chart.querySelector(".bubble--benchmark")).not.toHaveClass("has-color");
     // Só os cinco com a maior parte do risco levam o nome (os mesmos do painel ao lado); os outros, no ponteiro.
     const named = [...chart.querySelectorAll(".bubble--asset.is-named")].map((b) => b.getAttribute("data-key"));
     expect(named.sort()).toEqual(["a-btc", "a-btlg", "a-hglg", "a-itsa", "a-trxf"]);
@@ -376,13 +449,30 @@ describe("Risco", () => {
   it("o leitor de tela anda pela matriz com o nome das duas pontas", async () => {
     serve(sampleRisk());
     const { user } = await open();
-    await openMatrix(user);
+    await matrixPanel();
     const table = await screen.findByRole("table", { name: /Correlação dos retornos diários/ });
     expect(within(table).getByRole("rowheader", { name: "ITSA4" })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "BTC" })).toBeInTheDocument();
     // A régua da cor é enfeite: o número já está escrito.
     expect(document.querySelector(".corr-scale")).toHaveAttribute("aria-hidden", "true");
     await user.tab();
+  });
+});
+
+describe("os pares que mais andam juntos", () => {
+  it("são os maiores valores fora da diagonal, sem par sem número, do maior para o menor", () => {
+    const ids = ["a", "b", "c"];
+    const values = [
+      [1, 0.4, null],
+      [0.4, 1, 0.9],
+      [null, 0.9, 1],
+    ];
+    expect(strongestPairs(ids, values, 5)).toEqual([
+      { a: "b", b: "c", value: 0.9 },
+      { a: "a", b: "b", value: 0.4 },
+    ]);
+    expect(strongestPairs(ids, values, 1)).toHaveLength(1);
+    expect(strongestPairs([], [], 3)).toEqual([]);
   });
 });
 

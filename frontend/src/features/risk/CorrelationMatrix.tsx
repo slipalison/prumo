@@ -9,7 +9,7 @@ type CorrelationMatrixProps = {
   ids: string[];
   values: Array<Array<number | null>>;
   /** Os pares destacados (os que mais andam juntos). */
-  pairs: RiskPair[];
+  pairs: ReadonlyArray<Pick<RiskPair, "a" | "b">>;
   caption: string;
 };
 

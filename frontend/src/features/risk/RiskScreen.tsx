@@ -1,18 +1,21 @@
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useRisk } from "../../api/risk";
 import type { AssetRisk, Risk, RiskMetrics, RiskWindow } from "../../api/riskTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
-import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
-import { BubbleChart, type Bubble } from "./BubbleChart";
+import { useViewChoice } from "../../lib/viewChoice";
+import { BubbleChart, type Bubble, type BubbleKey } from "./BubbleChart";
 import { CorrelationMatrix, CorrelationScale } from "./CorrelationMatrix";
+import { clusterOrder } from "./correlationOrder";
 import {
   describeCoefficient,
   drawdownDates,
@@ -22,17 +25,51 @@ import {
   windowLabel,
   WINDOWS,
 } from "./riskFormat";
-import { byRiskShare, pairsTitle, riskAnswer, riskReturnTitle, sharesTitle, topShares } from "./riskStory";
+import {
+  byRiskShare,
+  byWeight,
+  pairsTitle,
+  riskAnswer,
+  riskReturnTitle,
+  sharesTitle,
+  strongestPairs,
+  topShares,
+} from "./riskStory";
 import "../performance/performance.css";
 import "./risk.css";
 
 /** A subrota do Desempenho: `#/desempenho/risco`. */
 export const RISK_SECTION = "risco";
 
-/** Quantos ativos levam o nome no gráfico e entram nas maiores partes do risco. */
+/** Quantos ativos entram nas maiores partes do risco (e levam o nome na visão "Destaques"). */
 const HIGHLIGHTS = 5;
-/** Quantos ativos a tabela mostra antes de "Mostrar os outros". */
-const TABLE_ROWS = 10;
+/** Quantos pares que mais andam juntos o painel ao lado do gráfico lista (e a matriz contorna). */
+const PAIRS = 8;
+
+/**
+ * As visões do risco × retorno (docs/design.md, "Mais de uma visão do mesmo
+ * dado"): todos os ativos com o nome e a cor da classe (a principal: a pessoa
+ * quer ver cada ativo), ou só os destaques, em cinza, para a leitura limpa.
+ */
+type ChartView = "todos" | "destaques";
+const CHART_VIEWS: ReadonlyArray<{ id: ChartView; label: string }> = [
+  { id: "todos", label: "Todos" },
+  { id: "destaques", label: "Destaques" },
+];
+
+/** A ordem da matriz: os que andam juntos lado a lado (a principal) ou a do peso. */
+type MatrixOrder = "grupos" | "peso";
+const MATRIX_ORDERS: ReadonlyArray<{ id: MatrixOrder; label: string }> = [
+  { id: "grupos", label: "Por grupo" },
+  { id: "peso", label: "Por peso" },
+];
+
+/** A ordem da tabela por ativo: pela parte do risco (a pergunta da tela) ou pelo peso (como na Carteira). */
+type TableOrder = "risco" | "peso";
+const TABLE_ORDERS: ReadonlyArray<{ id: TableOrder; label: string }> = [
+  { id: "risco", label: "Parte do risco" },
+  { id: "peso", label: "Peso" },
+];
 
 /**
  * O link do Desempenho para esta tela, nas ações do cabeçalho (é navegação:
@@ -124,6 +161,7 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
     );
   }
   const top = topShares(risk.assets, HIGHLIGHTS);
+  const pairs = strongestPairs(risk.correlation.asset_ids, risk.correlation.values, PAIRS);
   return (
     <>
       {risk.rebuilding_since && (
@@ -140,17 +178,16 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
       <section aria-label="Resumo do risco">
         <StatStrip items={summary(risk)} />
       </section>
-      {/* O gráfico (curto) divide a linha com os destaques, que têm altura
-          parecida; a matriz (consulta) vem recolhida, e a tabela por ativo,
-          ordenada pela parte do risco, embaixo, na largura inteira. */}
+      {/* O gráfico divide a linha com os destaques, que repartem a altura dele;
+          embaixo, na largura inteira e abertas, a matriz e a tabela por ativo. */}
       <Grid cols="main-aside">
         <RiskReturnPanel risk={risk} priced={priced} named={new Set(top.map((a) => a.asset_id))} />
         <div className="risk__aside">
-          <PairsPanel risk={risk} />
+          <PairsPanel risk={risk} pairs={pairs} />
           <SharesPanel risk={risk} top={top} />
         </div>
       </Grid>
-      <CorrelationPanel risk={risk} />
+      <CorrelationPanel risk={risk} pairs={pairs} />
       <AssetsPanel risk={risk} />
     </>
   );
@@ -224,26 +261,30 @@ function summary(risk: Risk): Stat[] {
 
 /**
  * Risco × retorno. O título compara a oscilação da carteira com a do
- * Ibovespa; os ativos são contexto (cinza), a carteira e o Ibovespa levam a
- * cor e a forma deles, e só os cinco ativos com a maior parte do risco levam o
- * nome (os mesmos do painel ao lado); os outros mostram o nome no ponteiro.
+ * Ibovespa. Duas visões, no seletor do painel: **Todos** (a principal) dá a
+ * cada ativo o nome e a cor da classe dele, e o Ibovespa vira contexto
+ * (cinza), porque o assunto passa a ser os ativos; **Destaques** deixa os
+ * ativos em cinza, com o nome só nos cinco com a maior parte do risco (os
+ * mesmos do painel ao lado), e o Ibovespa na cor dele. A carteira é sempre o
+ * losango dourado.
  */
 function RiskReturnPanel({
   risk,
   priced,
   named,
 }: Readonly<{ risk: Risk; priced: AssetRisk[]; named: ReadonlySet<string> }>) {
-  const bubbles: Bubble[] = priced
-    .filter((a) => a.metrics?.volatility_percent != null && a.metrics.return_percent != null)
-    .map((a) => ({
-      key: a.asset_id,
-      label: a.label,
-      x: a.metrics?.volatility_percent ?? 0,
-      y: a.metrics?.return_percent ?? 0,
-      weight: a.weight_percent,
-      kind: "asset" as const,
-      named: named.has(a.asset_id),
-    }));
+  const [view, setView] = useViewChoice<ChartView>("risco.risco-retorno", ["todos", "destaques"], "todos");
+  const all = view === "todos";
+  const plotted = priced.filter((a) => a.metrics?.volatility_percent != null && a.metrics.return_percent != null);
+  const bubbles: Bubble[] = plotted.map((a) => ({
+    key: a.asset_id,
+    label: a.label,
+    x: a.metrics?.volatility_percent ?? 0,
+    y: a.metrics?.return_percent ?? 0,
+    weight: a.weight_percent,
+    kind: "asset" as const,
+    ...(all ? { color: classColor(a.asset_class) } : { named: named.has(a.asset_id) }),
+  }));
   const assetCount = bubbles.length;
   const p = risk.portfolio;
   if (p?.volatility_percent != null && p.return_percent != null) {
@@ -251,18 +292,34 @@ function RiskReturnPanel({
   }
   const b = risk.benchmark;
   if (b?.volatility_percent != null && b.return_percent != null) {
-    bubbles.push({ key: "benchmark", label: b.label, x: b.volatility_percent, y: b.return_percent, kind: "benchmark" });
+    bubbles.push({
+      key: "benchmark",
+      label: b.label,
+      x: b.volatility_percent,
+      y: b.return_percent,
+      kind: "benchmark",
+      // Com os ativos coloridos, o Ibovespa é contexto: cinza, com o nome.
+      ...(all ? { color: "var(--series-context)" } : {}),
+    });
   }
+  const present = new Set(plotted.map((a) => a.asset_class));
+  const colorKey: BubbleKey[] = ASSET_CLASSES.filter((c) => present.has(c)).map((c) => ({
+    key: c,
+    label: CLASS_META[c].label,
+    color: classColor(c),
+  }));
   const title = riskReturnTitle(risk);
   const label = `${title}. Risco × retorno em ${windowLabel(risk.window)}: ${bubbles
     .map((x) => `${x.label}, volatilidade ${formatVolatility(x.x)}, retorno ${formatSignedPercent(x.y, 2)}`)
     .join("; ")}.`;
+  const measure = `Volatilidade ao ano × retorno em ${windowLabel(risk.window)}; cada círculo é um ativo, e a área é o peso`;
   return (
     <Panel
       title={title}
-      subtitle={`Volatilidade ao ano × retorno em ${windowLabel(risk.window)}; cada círculo é um ativo, e a área é o peso`}
-      info="Cada círculo é um ativo: mais à direita, mais ele oscilou; mais acima, mais rendeu na janela (com proventos, em reais); a área é o peso na carteira. A carteira (losango) e o Ibovespa (quadrado) ficam de referência, e os cinco ativos com a maior parte do risco levam o nome. Os números de todos estão na tabela por ativo."
+      subtitle={all ? `${measure}; a cor é a classe` : `${measure}; com nome, os ${HIGHLIGHTS} com a maior parte do risco`}
+      info="Cada círculo é um ativo: mais à direita, mais ele oscilou; mais acima, mais rendeu na janela (com proventos, em reais); a área é o peso na carteira. A carteira (losango) e o Ibovespa (quadrado) ficam de referência. Em Todos, cada ativo leva o nome (com um fio quando não cabe ao lado) e a cor da classe; em Destaques, só os cinco com a maior parte do risco levam o nome. Os números de todos estão na tabela por ativo."
       infoLabel="Como ler o risco × retorno"
+      actions={assetCount > 0 ? <Segmented label="Ativos no gráfico" options={CHART_VIEWS} value={view} onChange={setView} /> : undefined}
     >
       {assetCount === 0 ? (
         <p className="field__hint">
@@ -273,17 +330,18 @@ function RiskReturnPanel({
           <p className="bubble-chart__axis-name" aria-hidden="true">
             ↑ Retorno em {windowLabel(risk.window)}
           </p>
-          <BubbleChart bubbles={bubbles} label={label} />
+          <BubbleChart bubbles={bubbles} label={label} allNames={all} colorKey={all ? colorKey : undefined} />
         </>
       )}
     </Panel>
   );
 }
 
+type Pair = { a: string; b: string; value: number };
+
 /** Os pares que mais andam juntos, em texto (na matriz, com contorno). */
-function PairsPanel({ risk }: Readonly<{ risk: Risk }>) {
+function PairsPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: Pair[] }>) {
   const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
-  const pairs = risk.correlation.top_pairs;
   const [first] = pairs;
   const title = pairsTitle(
     first ? { a: byId.get(first.a) ?? "?", b: byId.get(first.b) ?? "?", value: first.value } : null,
@@ -361,12 +419,18 @@ function SharesPanel({ risk, top }: Readonly<{ risk: Risk; top: AssetRisk[] }>) 
 }
 
 /**
- * A matriz de correlação é consulta: vem recolhida (a mensagem está no painel
- * dos pares), com a contagem de ativos na linha que abre.
+ * A matriz de correlação, aberta: a mensagem curta está no painel dos pares, e
+ * aqui fica a consulta inteira. A ordem principal agrupa quem anda junto
+ * (`clusterOrder`), para os grupos virarem blocos perto da diagonal; a outra é
+ * a do peso, a mesma da Carteira.
  */
-function CorrelationPanel({ risk }: Readonly<{ risk: Risk }>) {
+function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: Pair[] }>) {
+  const [order, setOrder] = useViewChoice<MatrixOrder>("risco.correlacao", ["grupos", "peso"], "grupos");
   const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
-  const ids = risk.correlation.asset_ids;
+  const all = risk.correlation.asset_ids;
+  const sequence = order === "grupos" ? clusterOrder(risk.correlation.values) : all.map((_, i) => i);
+  const ids = sequence.map((i) => all[i] ?? "");
+  const values = sequence.map((i) => sequence.map((j) => risk.correlation.values[i]?.[j] ?? null));
   const labels = ids.map((id) => byId.get(id) ?? "?");
   const left = risk.assets.filter((a) => a.status === "ok" && !a.in_correlation).map((a) => a.label);
   const outside = left.length > 0 && (
@@ -374,7 +438,7 @@ function CorrelationPanel({ risk }: Readonly<{ risk: Risk }>) {
       Fora da matriz, com menos de {risk.limits.min_common} pregões na janela: {left.join(", ")}.
     </p>
   );
-  if (ids.length < 2) {
+  if (all.length < 2) {
     return (
       <Panel compact title="Correlação entre os ativos">
         <p className="field__hint">
@@ -385,23 +449,35 @@ function CorrelationPanel({ risk }: Readonly<{ risk: Risk }>) {
     );
   }
   return (
-    <Panel compact className="corr-card" aria-label="Correlação entre os ativos">
-      <Disclosure summary="Correlação entre os ativos" count={`${ids.length} ativos`}>
-        <p className="field__hint">
-          Correlação dos retornos diários (com proventos, em reais; o ativo dos EUA já convertido), só nos pregões em que
-          os dois têm preço, com pelo menos {risk.limits.min_common} em comum. Perto de 1: sobem e caem juntos; perto de
-          0: sem relação; perto de −1: um sobe quando o outro cai.
-        </p>
-        <CorrelationScale />
-        <CorrelationMatrix
-          labels={labels}
-          ids={ids}
-          values={risk.correlation.values}
-          pairs={risk.correlation.top_pairs}
-          caption={`Correlação dos retornos diários entre os ativos, em ${windowLabel(risk.window)}`}
-        />
-        {outside}
-      </Disclosure>
+    <Panel
+      compact
+      className="corr-card"
+      title="Correlação entre os ativos"
+      subtitle={
+        order === "grupos"
+          ? `${ids.length} ativos; quem anda junto fica lado a lado, e os grupos viram blocos perto da diagonal`
+          : `${ids.length} ativos, do maior peso para o menor`
+      }
+      info={
+        <>
+          Correlação dos retornos diários (com proventos, em reais; o ativo dos EUA já convertido), só nos pregões em que os
+          dois têm preço, com pelo menos {risk.limits.min_common} em comum. Perto de 1: sobem e caem juntos; perto de 0: sem
+          relação; perto de −1: um sobe quando o outro cai. Por grupo, a ordem junta os ativos mais parecidos (agrupamento
+          pela média da distância 1 − correlação).
+        </>
+      }
+      infoLabel="Como ler a correlação"
+      actions={<Segmented label="Ordem da matriz" options={MATRIX_ORDERS} value={order} onChange={setOrder} />}
+    >
+      <CorrelationScale />
+      <CorrelationMatrix
+        labels={labels}
+        ids={ids}
+        values={values}
+        pairs={pairs}
+        caption={`Correlação dos retornos diários entre os ativos, em ${windowLabel(risk.window)}`}
+      />
+      {outside}
     </Panel>
   );
 }
@@ -516,53 +592,43 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
   ];
 }
 
+/**
+ * A tabela por ativo, inteira: todos os ativos, com a carteira e o Ibovespa de
+ * referência no topo. A ordem principal é a da parte do risco (a pergunta da
+ * tela); a outra, a do peso, é a da Carteira.
+ */
 function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
-  const [all, setAll] = useState(false);
-  const tableId = useId();
-  const assets = byRiskShare(risk.assets);
-  // Com poucos ativos a mais, a tabela vem inteira: "mostrar mais 1" não poupa nada.
-  const folds = assets.length > TABLE_ROWS + 2;
-  const shown = folds && !all ? assets.slice(0, TABLE_ROWS) : assets;
+  const [order, setOrder] = useViewChoice<TableOrder>("risco.por-ativo", ["risco", "peso"], "risco");
+  const assets = order === "risco" ? byRiskShare(risk.assets) : byWeight(risk.assets);
   const rows: Row[] = [
     { kind: "reference", key: "portfolio", label: "Sua carteira", metrics: risk.portfolio },
     ...(risk.benchmark ? [{ kind: "reference" as const, key: "benchmark", label: risk.benchmark.label, metrics: risk.benchmark }] : []),
-    ...shown.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
+    ...assets.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
   ];
+  const sorted = order === "risco" ? "da maior parte do risco para a menor" : "do maior peso para o menor";
   return (
     <Panel
       title="Por ativo"
+      subtitle={`${risk.assets.length} ativos, ${sorted}`}
       flush
       info={
         <>
           Volatilidade, retorno e queda de cada ativo na janela, com os proventos e em reais. A parte do risco é quanto da
           oscilação da carteira de hoje vem de cada ativo: peso × o quanto ele anda com a carteira, dividido pela
-          oscilação dela (as partes somam 100%; negativa quando o ativo anda contra o resto). Os ativos vêm da maior parte
-          do risco para a menor.
+          oscilação dela (as partes somam 100%; negativa quando o ativo anda contra o resto).
         </>
       }
       infoLabel="Como se calcula cada coluna"
+      actions={<Segmented label="Ordem da tabela" options={TABLE_ORDERS} value={order} onChange={setOrder} />}
     >
-      <div id={tableId}>
-        <DataTable
-          className="risk-table"
-          caption={`Risco por ativo em ${windowLabel(risk.window)}, da maior parte do risco para a menor, com a carteira e o Ibovespa de referência`}
-          columns={assetColumns(risk)}
-          rows={rows}
-          rowKey={(row) => row.key}
-          rowClassName={rowClass}
-        />
-      </div>
-      {folds && (
-        <button
-          type="button"
-          className="risk-more"
-          aria-expanded={all}
-          aria-controls={tableId}
-          onClick={() => setAll((open) => !open)}
-        >
-          {all ? `Mostrar só os ${TABLE_ROWS} primeiros` : `Mostrar os outros ${assets.length - TABLE_ROWS} ativos`}
-        </button>
-      )}
+      <DataTable
+        className="risk-table"
+        caption={`Risco por ativo em ${windowLabel(risk.window)}, ${sorted}, com a carteira e o Ibovespa de referência`}
+        columns={assetColumns(risk)}
+        rows={rows}
+        rowKey={(row) => row.key}
+        rowClassName={rowClass}
+      />
     </Panel>
   );
 }

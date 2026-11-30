@@ -2,7 +2,9 @@
  * Risco. Só as séries comuns de `styles/tokens.css` (docs/design.md, "Cor"):
  * a carteira em `--series-portfolio` (losango), o Ibovespa em `--series-ibov`
  * (quadrado) e os ativos em `--series-context` (círculo cinza: contexto, não
- * a mensagem). A correlação também é um cinza só, para nenhuma cor de índice
+ * a mensagem) na visão Destaques; na visão Todos, cada ativo na cor da classe
+ * (`--c-<classe>`, o assunto passa a ser os ativos) e o Ibovespa em cinza.
+ * A correlação é um cinza só, para nenhuma cor de índice
  * (o azul é o CDI) ganhar outro dono: a força vira a intensidade da tinta (até
  * 70%, e o número escrito mantém contraste ≥ 4,5:1 nos dois temas), e o sinal
  * vira o padrão: liso quando os ativos andam juntos, listrado quando andam em
@@ -68,9 +70,18 @@ a.risk-link {
   min-width: 0;
 }
 
+/* Todos os nomes: o desenho fica mais alto, para os nomes com fio acharem lugar. */
+.bubble-chart--tall {
+  --bubble-height: 400px;
+}
+
 @container page (min-width: 1500px) {
   .bubble-chart {
     --bubble-height: 320px;
+  }
+
+  .bubble-chart--tall {
+    --bubble-height: 460px;
   }
 }
 
@@ -174,6 +185,26 @@ a.risk-link {
   box-shadow: 0 0 0 2px var(--surface-strong);
 }
 
+/* A bolha na cor da classe (visão Todos): o miolo translúcido e o anel cheio. */
+.bubble--asset.has-color {
+  background: color-mix(in srgb, var(--bubble-color) 38%, transparent);
+  box-shadow:
+    inset 0 0 0 2px var(--bubble-color),
+    0 0 0 2px var(--surface-strong);
+}
+
+.bubble--asset.has-color.is-hover {
+  box-shadow:
+    inset 0 0 0 2px var(--bubble-color),
+    0 0 0 2px var(--surface-strong),
+    0 0 0 4px var(--border-strong);
+}
+
+/* O Ibovespa como contexto (visão Todos): o quadrado no cinza. */
+.bubble--benchmark.has-color {
+  background: var(--bubble-color);
+}
+
 .bubble--asset.is-hover {
   z-index: 3;
   box-shadow:
@@ -228,6 +259,73 @@ a.risk-link {
   transform: translateX(-50%);
 }
 
+/* O nome na camada de cima, posicionado em pixels do desenho (com o fio,
+   quando fica longe da bolha): nenhuma bolha o cobre. */
+.bubble__label--free {
+  z-index: 3;
+}
+
+/* A carteira e o Ibovespa, as referências do título, na tinta do texto. */
+.bubble__label--free.is-reference {
+  color: var(--text);
+}
+
+.bubble-chart__leaders {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.bubble-chart__leaders line {
+  stroke: var(--chart-label);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+/* Embaixo do desenho: a chave das cores (as classes) e quantos nomes não couberam. */
+.bubble-chart__foot {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.bubble-chart__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  list-style: none;
+}
+
+.bubble-chart__key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bubble-chart__key-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bubble-color) 38%, transparent);
+  box-shadow: inset 0 0 0 2px var(--bubble-color);
+}
+
+.bubble-chart__unnamed {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
 .bubble-chart__tooltip {
   transform: translate(14px, -50%);
 }
@@ -279,7 +377,7 @@ a.risk-link {
    o nome das colunas e das linhas fixo nas bordas. */
 .corr__scroll {
   position: relative;
-  max-height: min(34rem, 70vh);
+  max-height: min(52rem, 82vh);
   overflow: auto;
   border-radius: var(--r-sm);
 }
@@ -528,16 +626,11 @@ a.risk-link {
   font-size: var(--text-xs);
 }
 
-/* A matriz recolhida: o painel é só a linha que abre. */
-.corr-card .disclosure__count {
-  white-space: nowrap;
-}
-
-.corr-card .disclosure__body {
+/* A matriz aberta: a régua, a tabela e quem ficou de fora, em coluna. */
+.corr-card .panel__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-top: var(--space-2);
 }
 
 /* ---------------- Por ativo ---------------- */
@@ -564,6 +657,18 @@ a.risk-link {
 
 .risk-dd__dates {
   white-space: nowrap;
+}
+
+/* Tabela larga: a queda e as datas na mesma linha, e a linha da tabela fica
+   com a altura de uma linha só (a tabela vem inteira; cada linha conta). As
+   datas vão à esquerda do número (a ordem de leitura continua número, datas),
+   para os números ficarem alinhados na borda direita da coluna. */
+@container (min-width: 1000px) {
+  .risk-table .risk-dd {
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
 }
 
 .risk-ref {
@@ -601,28 +706,6 @@ a.risk-link {
   height: 100%;
   border-radius: inherit;
   background: var(--series-context);
-}
-
-/* "Mostrar os outros N ativos": o resto da tabela, sob demanda. */
-.risk-more {
-  align-self: flex-start;
-  min-height: var(--touch);
-  margin: 0 var(--pad-panel) var(--space-2);
-  padding: 0 var(--space-1);
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-md);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.risk-more:hover {
-  color: var(--text);
 }
 
 /* Estreita (celular): cada ativo vira um bloco de três colunas (peso,

@@ -79,6 +79,11 @@ export function byRiskShare(assets: readonly AssetRisk[]): AssetRisk[] {
   });
 }
 
+/** Os ativos pelo peso, do maior para o menor (a ordem da Carteira); no empate, pelo nome. */
+export function byWeight(assets: readonly AssetRisk[]): AssetRisk[] {
+  return [...assets].sort((a, b) => b.weight_percent - a.weight_percent || a.label.localeCompare(b.label, "pt-BR"));
+}
+
 /** Os `count` ativos com a maior parte do risco da carteira de hoje (só os que entram na conta). */
 export function topShares(assets: readonly AssetRisk[], count: number): AssetRisk[] {
   return byRiskShare(assets)
@@ -98,6 +103,30 @@ export function sharesTitle(top: readonly AssetRisk[]): string {
     first.weight_percent,
     1,
   )} do peso`;
+}
+
+/**
+ * Os `count` pares com a maior correlação da matriz, fora a diagonal, do maior
+ * para o menor (no empate, na ordem da matriz). Par sem número (poucos pregões
+ * em comum) não entra. É a mesma conta dos pares do servidor, com mais pares:
+ * o painel ao lado do gráfico tem lugar para eles.
+ */
+export function strongestPairs(
+  ids: readonly string[],
+  values: ReadonlyArray<ReadonlyArray<number | null>>,
+  count: number,
+): Array<{ a: string; b: string; value: number }> {
+  const pairs: Array<{ a: string; b: string; value: number }> = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const value = values[i]?.[j];
+      const a = ids[i];
+      const b = ids[j];
+      if (value != null && a !== undefined && b !== undefined) pairs.push({ a, b, value });
+    }
+  }
+  // `sort` é estável: no empate, fica a ordem da matriz.
+  return pairs.sort((x, y) => y.value - x.value).slice(0, count);
 }
 
 /**
