@@ -17,8 +17,9 @@ use serde::Serialize;
 use time::Date;
 
 use super::dto::decimal_out;
-use super::tax::{check_year, load, tax_error, today, PaidDto};
-use super::{ApiPath, AppState, CurrentUser};
+use super::tax::{check_year, load, pending_of, tax_error, today, PaidDto, PendingTransferDto};
+use super::taxpayers::{TaxScope, TaxpayerDto};
+use super::{ApiPath, AppState};
 use crate::domain::income_auto::parse_ticker;
 use crate::domain::tax::irpf::{Payer, PayerSource};
 use crate::domain::tax::program::{
@@ -219,6 +220,8 @@ impl ProgramMonthDto {
 
 #[derive(Debug, Serialize)]
 pub struct ProgramDto {
+    /// O titular (o CPF) da declaração.
+    pub taxpayer: TaxpayerDto,
     pub year: i32,
     /// O exercício: a declaração do ano vai no programa IRPF do ano seguinte.
     pub exercise: i32,
@@ -227,6 +230,9 @@ pub struct ProgramDto {
     pub months: Vec<ProgramMonthDto>,
     /// Pontos de `docs/ir.md` § 5 que mexem num campo das fichas.
     pub doubts: Vec<Doubt>,
+    /// Transferências com outro titular: pendentes, sem imposto; o ticker
+    /// não entra nas fichas.
+    pub pending_transfers: Vec<PendingTransferDto>,
 }
 
 /// De que cadastro sai o CNPJ do emissor do bem: companhia (ação, BDR) ou
@@ -247,11 +253,11 @@ fn registry(instrument: Instrument) -> Option<Registry> {
 /// `GET /tax/irpf/{year}/program`: as fichas do programa IRPF do ano.
 pub async fn program(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath(year): ApiPath<i32>,
 ) -> ApiResult<Json<ProgramDto>> {
     let year = check_year(year)?;
-    let loaded = load(&state.store, user.id, today()).await?;
+    let loaded = load(&state.store, &scope, today()).await?;
     let sheets = program_sheets(&loaded.input(), year).map_err(tax_error)?;
 
     let mut companies: HashSet<String> = HashSet::new();
@@ -273,7 +279,7 @@ pub async fn program(
     let funds: Vec<String> = funds.into_iter().collect();
     let (by_company, by_fund): (HashMap<String, Payer>, HashMap<String, Payer>) =
         state.store.tax_payers(&companies, &funds).await?;
-    let payments = state.store.darf_payments(user.id, year).await?;
+    let payments = state.store.darf_payments(scope.taxpayer.id, year).await?;
 
     let assets = sheets
         .assets
@@ -287,7 +293,10 @@ pub async fn program(
             ProgramAssetDto::new(asset, payer)
         })
         .collect();
+    let mut doubts = program_doubts(&sheets);
+    doubts.extend(loaded.doubts());
     Ok(Json(ProgramDto {
+        taxpayer: TaxpayerDto::from(&scope.taxpayer),
         year,
         exercise: year + 1,
         since_year: loaded.since_year,
@@ -297,7 +306,8 @@ pub async fn program(
             .iter()
             .map(|month| ProgramMonthDto::new(year, month, &payments))
             .collect(),
-        doubts: program_doubts(&sheets),
+        doubts,
+        pending_transfers: pending_of(&loaded),
     }))
 }
 

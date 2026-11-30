@@ -95,6 +95,10 @@ PERSON_ROUTES=(
 # `taken_at`, `quote_updated_at`…), que muda de uma rodada para a outra sem
 # mudar a conta.
 NORMALIZE='walk(if type == "object" then with_entries(select(.key | endswith("_at") | not)) else . end)'
+# Campos que a versão nova só acrescenta, sem mudar a conta: o IR por titular
+# (`taxpayer`, `pending_transfers` e as dúvidas do titular em `/tax/months`,
+# o único com `closing`). Saem das duas capturas (no velho, não existem).
+NORMALIZE="$NORMALIZE"' | if type == "object" then del(.taxpayer, .pending_transfers) | (if has("closing") then del(.doubts) else . end) else . end'
 
 file_for() {
   printf '%s' "$1" | sed -e 's#^/##' -e 's#[/?&=]#_#g'

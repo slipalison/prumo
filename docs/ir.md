@@ -11,6 +11,10 @@ O cálculo mora em `backend/src/domain/tax.rs` e `backend/src/domain/tax/`
 (domínio puro, sem banco nem rede). Esta página diz **que regra vale em cada
 ano, de onde ela vem** e o que o Prumo **não** calcula.
 
+O IR é **por titular** (o CPF), não por carteira: a apuração junta todas as
+carteiras do mesmo titular, e a de outro titular (carteira de familiar) é à
+parte (§ 7.5).
+
 - Fontes consultadas em **25/11/2026**; as do IR retido pela regra, da multa e
   dos juros do DARF em atraso e da Selic do mês (§§ 2.7 e 2.11), em
   **27/11/2026**; as do que o programa IRPF importa e do leiaute da DIRPF
@@ -62,7 +66,8 @@ mudou de 2025 para 2026 foi o JCP e a retenção sobre dividendos altos (§ 2.9)
   não consome o prejuízo acumulado.
 - Custo: média ponderada dos custos unitários, com corretagem e emolumentos
   somados à compra e abatidos da venda. A média é por ativo, mesmo em
-  corretoras diferentes. Fonte: IN RFB 1.585/2015, arts. 56, § 3º, e 58; P&R
+  corretoras diferentes (e, no Prumo, em carteiras diferentes do mesmo
+  titular: § 7.5). Fonte: IN RFB 1.585/2015, arts. 56, § 3º, e 58; P&R
   708, 719 e 720.
 - Desdobramento e grupamento não mudam o custo total (art. 58, § 7º, II; P&R
   722). Bonificação entra pelo valor capitalizado por ação que a empresa
@@ -381,6 +386,9 @@ todas de uma vez.
   muda a conta. A multa e os juros (§ 2.11) são calculados para o dia que a
   pessoa escolhe, não lidos do DARF pago.
 - Declaração em conjunto, espólio e não residente.
+- Transferência de ativos entre pessoas (doação, herança, venda fora da
+  bolsa): a transferência entre carteiras de titulares diferentes fica
+  pendente, sem imposto (§ 7.5 e dúvida 5.15).
 - CNPJ da fonte pagadora fora do cadastro da CVM (§ 2.10): a linha sai pelo
   ticker, e a pessoa confere no informe de rendimentos.
 
@@ -447,6 +455,19 @@ todas de uma vez.
     pago" nas duas fichas. O Prumo mostra o DARF pago uma vez, no mês de
     apuração (o que juntou meses abaixo de R$ 10, no último deles, que é o mês
     em que ele aparece a pagar). Confirmar como repartir e em que mês informar.
+15. **Transferência entre carteiras de titulares diferentes.** Ações que
+    saem da carteira de um CPF para a de outro (ou para uma carteira fora do
+    IR) podem ser doação (com ITCMD estadual e, quando o bem vai por valor
+    acima do da declaração, ganho de capital de quem doa; a Lei 9.532/1997,
+    art. 23, trata da doação em adiantamento da legítima), venda
+    entre pessoas fora da bolsa (ganho de capital no GCAP, não renda variável)
+    ou só um acerto de cadastro (a ação sempre foi do outro). O livro não diz
+    qual. O Prumo **não calcula imposto nenhum** sobre o ticker transferido: ele
+    sai da conta dos dois titulares, inteiro (inclusive as vendas de antes da
+    transferência, como os outros eventos que tiram o ticker, § 7.2), e
+    aparece como pendente ("O que não foi calculado" e a lista de
+    transferências pendentes). Confirmar com o contador o que foi e como
+    declarar, nos dois CPFs.
 
 ## 6. Como ler a saída
 
@@ -527,6 +548,8 @@ símbolo. Cada ticker é convertido na ordem do livro.
 | `adjustment` que zera a posição | o ticker sai (se foi venda, falta o preço) |
 | `amortization` | o lançamento sai e vira aviso: o custo fica maior que o real |
 | `redemption` | o ticker sai (é regra de renda fixa) |
+| `transfer_out` / `transfer_in` entre carteiras do mesmo titular | nada: as duas pernas saem (a posição e o custo do CPF não mudam) |
+| `transfer_out` / `transfer_in` com outro titular ou carteira fora do IR | o ticker sai, pendente (§ 7.5, dúvida 5.15) |
 
 - **Desdobramento e grupamento.** A B3 informa as cotas recebidas ou
   perdidas, e o livro guarda assim; o domínio do IR quer o fator. A conversão
@@ -567,6 +590,9 @@ do IR, conferida em teste).
 
 ### 7.4 Saldo de antes do Prumo e DARF pago
 
+As três tabelas abaixo são **por titular** (`taxpayer_id`, migração 0045): o
+saldo, a marca de pago e o IR retido de um titular nunca valem para outro.
+
 - `tax_carryforward` (0015): o prejuízo a compensar por grupo e o imposto
   abaixo do mínimo ainda não pago, como estavam em 1º de janeiro do primeiro
   ano apurado (`year`). Sem linha, a conta começa do zero no primeiro ano com
@@ -580,9 +606,53 @@ do IR, conferida em teste).
 - `tax_selic_monthly` (0029): a Selic de cada mês fechado (SGS 4390), dado
   público compartilhado entre as carteiras, para os juros do DARF em atraso.
 
+### 7.5 Por titular (várias carteiras)
+
+A Receita apura por CPF: o preço médio é um só por ativo, o limite de R$ 20
+mil é do total vendido pela pessoa no mês, e o prejuízo a compensar é dela.
+Com várias carteiras (migração 0045, `docs/carteiras-migracao.md`):
+
+- **Titular** (`taxpayers`): quem declara (o CPF, sem guardar o número). Toda
+  pessoa tem o "Eu"; a carteira de familiar ganha outro titular.
+  `portfolios.taxpayer_id` diz de quem é cada carteira; nulo = fora do IR.
+- **A apuração de um titular** lê o livro e os proventos de **todas** as
+  carteiras dele, arquivadas inclusive (a venda aconteceu), e `tax_book::book`
+  junta tudo por ticker: preço médio único por CPF (o mesmo ticker em duas
+  carteiras), o day trade casado entre carteiras (compra numa e venda na outra
+  no mesmo dia), o isentômetro com as vendas de todas, o prejuízo, os DARFs, o
+  IR retido, Bens e Direitos e a ficha a ficha (§ 9.4) do titular.
+- **Outro titular, apuração à parte** (resposta 4 do dono): isenção, prejuízo
+  a compensar, DARF, IR retido, saldo de antes do Prumo e Bens e Direitos
+  próprios. Nunca soma com os do "Eu". Carteira **fora do IR** não entra em
+  apuração nenhuma.
+- **Rotas**: `/portfolios/{pid}/tax/*` apura o titular da carteira (duas
+  carteiras do mesmo titular dão a mesma resposta); "Todas" apura o "Eu";
+  carteira fora do IR responde `not_taxed` (`docs/api.md`, "IR por titular").
+- **Transferência entre carteiras** (`transfer_out`/`transfer_in`, com o custo
+  médio): não é venda. Entre carteiras do mesmo titular é **não-evento**: as
+  duas pernas saem do livro do IR, e a posição e o custo do CPF seguem iguais.
+  Com outro titular, ou com carteira fora do IR, não há regra segura (dúvida
+  5.15): o ticker sai da conta dos dois lados e aparece como **pendente**, sem
+  imposto calculado.
+- O mesmo ticker com instrumento fiscal diferente em duas carteiras do mesmo
+  titular (FII numa, ETF na outra) não fecha: o ticker sai
+  (`conflicting_instruments`), como no livro de uma carteira só.
+- **Isentômetro no Telegram** (`tax_exemption`): um aviso por titular, com a
+  apuração dele; o do outro titular leva o nome ("Ana já vendeu 85% do limite
+  de isenção de ações do mês"). A chave do aviso do "Eu" é a de antes das
+  carteiras (nada é reenviado); a de outro titular leva o id dele.
+- Até a contração 0046, as chaves por pessoa das três tabelas de § 7.4 seguem
+  de pé para o pod velho do canário, e por isso ligar uma carteira a um
+  titular que não é o "Eu" espera a 0046 (`taxpayer_unavailable`).
+
 ## 8. A tela Impostos
 
 Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
+
+- A tela é do **titular** da carteira escolhida ("Todas" = o "Eu"), com o
+  nome dele no topo quando a pessoa tem mais de um; carteira fora do IR diz
+  isso em vez da apuração. A transferência com outro titular aparece como
+  pendente, com a dúvida 5.15 (§ 7.5).
 
 - A **resposta do topo**: DARF em atraso ou a pagar de todos os anos com
   regra (soma, vencimento e o link para a linha de cada mês), ou "Nenhum DARF
@@ -617,8 +687,8 @@ Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
   Fiagro (5.2), os códigos da declaração (5.3), a cripto por venda (5.4), o
   DARF de novembro perto de 31/12 (5.5), a sobra de IR retido (5.6), o
   dividendo com retenção (5.7), o JCP líquido (5.8) e, nas fichas, ETF e BDR
-  em "Mercado à vista – ações" (5.12), o 1% do day trade de FII (5.13) e o
-  DARF pago (5.14).
+  em "Mercado à vista – ações" (5.12), o 1% do day trade de FII (5.13), o
+  DARF pago (5.14) e, no titular, a transferência entre titulares (5.15).
 - O **saldo de antes do Prumo**, para informar e editar.
 - O olho fechado mascara todo R$ e toda quantidade (percentuais e datas
   ficam), inclusive na discriminação das fichas e no nome dos botões. O

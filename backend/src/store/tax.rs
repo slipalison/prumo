@@ -1,8 +1,14 @@
-//! O que o IR lê e grava no Postgres: o livro inteiro com o instrumento fiscal
-//! de cada ativo, o saldo de prejuízo de antes do Prumo e os DARFs pagos.
-//! Tudo filtra pelo dono.
+//! O que o IR lê e grava no Postgres, por titular (o CPF; migração 0045): o
+//! livro de todas as carteiras do titular com o instrumento fiscal de cada
+//! ativo, os proventos recebidos, o saldo de prejuízo de antes do Prumo, os
+//! DARFs pagos e o IR retido informado.
+//!
+//! O livro é o das carteiras com `portfolios.taxpayer_id` do titular
+//! (arquivadas inclusive: a venda aconteceu). Uma transferência entre duas
+//! carteiras dele não é evento para o IR e sai do livro; para (ou de) outro
+//! titular, ou uma carteira fora do IR, vira [`PendingTransfer`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rust_decimal::Decimal;
 use sqlx::FromRow;
@@ -11,10 +17,13 @@ use uuid::Uuid;
 
 use super::{decode_error, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
+use crate::domain::income::IncomeKind;
 use crate::domain::ledger::{Entry, Kind};
 use crate::domain::tax::irpf::{format_cnpj, Payer, PayerSource};
 use crate::domain::tax::YearMonth;
-use crate::domain::tax_book::{LedgerLine, TaxInstrument};
+use crate::domain::tax_book::{
+    Counterpart, ForeignTransfer, LedgerLine, TaxInstrument, TransferDirection,
+};
 
 /// O saldo que a pessoa traz de antes do primeiro ano apurado, como estava em
 /// 1º de janeiro de `year`.
@@ -40,6 +49,54 @@ pub struct DarfPayment {
     pub paid_at: OffsetDateTime,
 }
 
+/// Uma transferência entre carteiras de titulares diferentes, com os nomes
+/// para a tela ("pendente").
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingTransfer {
+    pub transfer: ForeignTransfer,
+    /// A carteira do titular apurado.
+    pub portfolio: String,
+    /// A carteira do outro lado (`None`: a outra perna não existe).
+    pub counterpart_portfolio: Option<String>,
+    /// O titular do outro lado (`None`: carteira fora do IR).
+    pub counterpart_taxpayer: Option<String>,
+}
+
+/// O livro de um titular, pronto para `tax_book::book_for_taxpayer`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TaxLedger {
+    pub lines: Vec<LedgerLine>,
+    pub pending: Vec<PendingTransfer>,
+}
+
+impl TaxLedger {
+    /// As pernas pendentes, do jeito que o domínio recebe.
+    pub fn foreign_transfers(&self) -> Vec<ForeignTransfer> {
+        self.pending.iter().map(|p| p.transfer.clone()).collect()
+    }
+}
+
+/// Um provento recebido (sem estimativa, pago até hoje), com o que o IR usa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaxIncome {
+    pub asset_id: Option<Uuid>,
+    pub symbol: Option<String>,
+    pub display_name: String,
+    pub kind: IncomeKind,
+    pub pay_date: Date,
+    pub gross: Decimal,
+    pub withholding: Decimal,
+}
+
+impl TaxIncome {
+    /// O ticker ou, sem ele, o nome.
+    pub fn payer_label(&self) -> String {
+        self.symbol
+            .clone()
+            .unwrap_or_else(|| self.display_name.clone())
+    }
+}
+
 #[derive(FromRow)]
 struct LedgerRow {
     seq: i64,
@@ -53,6 +110,22 @@ struct LedgerRow {
     display_name: String,
     asset_class: String,
     tax_instrument: Option<String>,
+    portfolio_name: String,
+    counterpart_portfolio_id: Option<Uuid>,
+    counterpart_portfolio: Option<String>,
+    counterpart_taxpayer: Option<String>,
+    counterpart_taxed: Option<bool>,
+}
+
+#[derive(FromRow)]
+struct IncomeRow {
+    asset_id: Option<Uuid>,
+    symbol: Option<String>,
+    display_name: String,
+    kind: String,
+    pay_date: Date,
+    gross: Decimal,
+    withholding: Decimal,
 }
 
 #[derive(FromRow)]
@@ -76,25 +149,39 @@ struct PaymentRow {
 }
 
 impl Store {
-    /// O livro inteiro da pessoa (sem o teto da listagem), cada lançamento com
-    /// o instrumento fiscal do ativo. Lançamento de ativo já removido usa o
-    /// padrão da foto que ele guardou (classe, símbolo e nome); fora da B3 só
-    /// as classes da B3.
-    pub async fn tax_ledger(&self, user: Uuid) -> Result<Vec<LedgerLine>, StoreError> {
+    /// O livro inteiro do titular (das carteiras `portfolios`, sem o teto da
+    /// listagem), cada lançamento com o instrumento fiscal do ativo.
+    /// Lançamento de ativo já removido usa o padrão da foto que ele guardou
+    /// (classe, símbolo e nome); fora da B3 só as classes da B3.
+    ///
+    /// Transferência: as duas pernas entre carteiras do titular saem (não é
+    /// evento); a perna de uma transferência com outro titular (ou com
+    /// carteira fora do IR) vira [`PendingTransfer`].
+    pub async fn tax_ledger(&self, portfolios: &[Uuid]) -> Result<TaxLedger, StoreError> {
         let rows: Vec<LedgerRow> = sqlx::query_as(
             "select t.seq, t.kind, t.trade_date, t.quantity, t.unit_price, t.fees, t.fx_rate,
                     coalesce(a.symbol, t.symbol) as symbol,
                     coalesce(a.display_name, t.display_name) as display_name,
                     coalesce(a.asset_class, t.asset_class) as asset_class,
-                    a.tax_instrument
+                    a.tax_instrument,
+                    p.name as portfolio_name,
+                    o.portfolio_id as counterpart_portfolio_id,
+                    op.name as counterpart_portfolio,
+                    ot.name as counterpart_taxpayer,
+                    op.taxpayer_id is not null as counterpart_taxed
                from transactions t
-               left join assets a on a.id = t.asset_id and a.user_id = t.user_id
-              where t.user_id = $1
+               join portfolios p on p.id = t.portfolio_id
+               left join assets a on a.id = t.asset_id and a.portfolio_id = t.portfolio_id
+               left join transactions o on o.transfer_id = t.transfer_id and o.id <> t.id
+               left join portfolios op on op.id = o.portfolio_id
+               left join taxpayers ot on ot.id = op.taxpayer_id
+              where t.portfolio_id = any($1)
               order by t.trade_date, t.seq",
         )
-        .bind(user)
+        .bind(portfolios)
         .fetch_all(&self.pool)
         .await?;
+        let own: HashSet<Uuid> = portfolios.iter().copied().collect();
         // O ticker que ainda está na carteira dá o instrumento também aos
         // lançamentos antigos dele (de um cadastro removido e refeito).
         let mut live: HashMap<String, TaxInstrument> = HashMap::new();
@@ -104,14 +191,47 @@ impl Store {
                 live.entry(symbol.clone()).or_insert(instrument);
             }
         }
-        let mut lines = Vec::with_capacity(rows.len());
+        let mut ledger = TaxLedger::default();
         for row in rows {
-            let class = AssetClass::parse(&row.asset_class)
-                .ok_or_else(|| decode_error(&row.asset_class))?;
             let key = row
                 .symbol
                 .clone()
                 .unwrap_or_else(|| row.display_name.clone());
+            let kind = Kind::parse(&row.kind).ok_or_else(|| decode_error(&row.kind))?;
+            let direction = match kind {
+                Kind::TransferOut => Some(TransferDirection::Out),
+                Kind::TransferIn => Some(TransferDirection::In),
+                _ => None,
+            };
+            if let Some(direction) = direction {
+                if row
+                    .counterpart_portfolio_id
+                    .is_some_and(|id| own.contains(&id))
+                {
+                    // Entre carteiras do mesmo CPF: a posição e o custo seguem.
+                    continue;
+                }
+                ledger.pending.push(PendingTransfer {
+                    transfer: ForeignTransfer {
+                        key,
+                        date: row.trade_date,
+                        quantity: row.quantity.normalize(),
+                        unit_cost: row.unit_price.map(|p| p.normalize()),
+                        direction,
+                        counterpart: if row.counterpart_taxed == Some(true) {
+                            Counterpart::OtherTaxpayer
+                        } else {
+                            Counterpart::NotTaxed
+                        },
+                    },
+                    portfolio: row.portfolio_name,
+                    counterpart_portfolio: row.counterpart_portfolio,
+                    counterpart_taxpayer: row.counterpart_taxpayer,
+                });
+                continue;
+            }
+            let class = AssetClass::parse(&row.asset_class)
+                .ok_or_else(|| decode_error(&row.asset_class))?;
             let instrument = match &row.tax_instrument {
                 Some(text) => TaxInstrument::parse(text).ok_or_else(|| decode_error(text))?,
                 None => match live.get(&key) {
@@ -124,11 +244,11 @@ impl Store {
                     ),
                 },
             };
-            lines.push(LedgerLine {
+            ledger.lines.push(LedgerLine {
                 key,
                 instrument,
                 entry: Entry {
-                    kind: Kind::parse(&row.kind).ok_or_else(|| decode_error(&row.kind))?,
+                    kind,
                     trade_date: row.trade_date,
                     seq: row.seq,
                     quantity: row.quantity.normalize(),
@@ -138,19 +258,72 @@ impl Store {
                 },
             });
         }
-        Ok(lines)
+        Ok(ledger)
     }
 
+    /// O instrumento fiscal de cada ativo das carteiras do titular.
+    pub async fn tax_instruments(
+        &self,
+        portfolios: &[Uuid],
+    ) -> Result<HashMap<Uuid, TaxInstrument>, StoreError> {
+        let rows: Vec<(Uuid, String)> =
+            sqlx::query_as("select id, tax_instrument from assets where portfolio_id = any($1)")
+                .bind(portfolios)
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|(id, text)| {
+                TaxInstrument::parse(&text)
+                    .map(|instrument| (id, instrument))
+                    .ok_or_else(|| StoreError::from(decode_error(&text)))
+            })
+            .collect()
+    }
+
+    /// Os proventos que o titular recebeu até `today` nas carteiras dele: a
+    /// estimativa não é fato, e o provisionado (pagamento no futuro) ainda
+    /// não aconteceu.
+    pub async fn tax_incomes(
+        &self,
+        portfolios: &[Uuid],
+        today: Date,
+    ) -> Result<Vec<TaxIncome>, StoreError> {
+        let rows: Vec<IncomeRow> = sqlx::query_as(
+            "select asset_id, symbol, display_name, kind, pay_date, gross, withholding
+               from income_events
+              where portfolio_id = any($1) and source <> 'estimate' and pay_date <= $2
+              order by pay_date, created_at, id",
+        )
+        .bind(portfolios)
+        .bind(today)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(TaxIncome {
+                    kind: IncomeKind::parse(&row.kind).ok_or_else(|| decode_error(&row.kind))?,
+                    asset_id: row.asset_id,
+                    symbol: row.symbol,
+                    display_name: row.display_name,
+                    pay_date: row.pay_date,
+                    gross: row.gross,
+                    withholding: row.withholding,
+                })
+            })
+            .collect()
+    }
+
+    /// O saldo de antes do Prumo do titular.
     pub async fn tax_carryforward(
         &self,
-        user: Uuid,
+        taxpayer: Uuid,
     ) -> Result<Option<StoredCarryforward>, StoreError> {
         let row: Option<CarryforwardRow> = sqlx::query_as(
             "select year, common_loss, day_trade_loss, real_estate_fund_loss, agribusiness_fund_loss,
                     pending_exchange_darf, pending_capital_gain_darf
-               from tax_carryforward where user_id = $1",
+               from tax_carryforward where taxpayer_id = $1",
         )
-        .bind(user)
+        .bind(taxpayer)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| StoredCarryforward {
@@ -167,14 +340,15 @@ impl Store {
     pub async fn set_tax_carryforward(
         &self,
         user: Uuid,
+        taxpayer: Uuid,
         value: &StoredCarryforward,
     ) -> Result<(), StoreError> {
         sqlx::query(
             "insert into tax_carryforward
-                (user_id, year, common_loss, day_trade_loss, real_estate_fund_loss, agribusiness_fund_loss,
-                 pending_exchange_darf, pending_capital_gain_darf, updated_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, now())
-             on conflict (user_id) do update set
+                (user_id, taxpayer_id, year, common_loss, day_trade_loss, real_estate_fund_loss,
+                 agribusiness_fund_loss, pending_exchange_darf, pending_capital_gain_darf, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+             on conflict (taxpayer_id) do update set
                 year = excluded.year,
                 common_loss = excluded.common_loss,
                 day_trade_loss = excluded.day_trade_loss,
@@ -185,6 +359,7 @@ impl Store {
                 updated_at = now()",
         )
         .bind(user)
+        .bind(taxpayer)
         .bind(value.year)
         .bind(value.common_loss)
         .bind(value.day_trade_loss)
@@ -197,17 +372,17 @@ impl Store {
         Ok(())
     }
 
-    /// Os DARFs que a pessoa marcou como pagos num ano.
+    /// Os DARFs do titular marcados como pagos num ano.
     pub async fn darf_payments(
         &self,
-        user: Uuid,
+        taxpayer: Uuid,
         year: i32,
     ) -> Result<Vec<DarfPayment>, StoreError> {
         let rows: Vec<PaymentRow> = sqlx::query_as(
             "select year, month, code, amount, paid_at from tax_darf_payments
-              where user_id = $1 and year = $2 order by month, code",
+              where taxpayer_id = $1 and year = $2 order by month, code",
         )
-        .bind(user)
+        .bind(taxpayer)
         .bind(year)
         .fetch_all(&self.pool)
         .await?;
@@ -227,19 +402,21 @@ impl Store {
     pub async fn mark_darf_paid(
         &self,
         user: Uuid,
+        taxpayer: Uuid,
         year: i32,
         month: u8,
         code: &str,
         amount: Decimal,
     ) -> Result<DarfPayment, StoreError> {
         let row: PaymentRow = sqlx::query_as(
-            "insert into tax_darf_payments (user_id, year, month, code, amount)
-             values ($1, $2, $3, $4, $5)
-             on conflict (user_id, year, month, code) do update set
+            "insert into tax_darf_payments (user_id, taxpayer_id, year, month, code, amount)
+             values ($1, $2, $3, $4, $5, $6)
+             on conflict (taxpayer_id, year, month, code) do update set
                 amount = excluded.amount, paid_at = now()
              returning year, month, code, amount, paid_at",
         )
         .bind(user)
+        .bind(taxpayer)
         .bind(year)
         .bind(i16::from(month))
         .bind(code)
@@ -255,15 +432,16 @@ impl Store {
         })
     }
 
-    /// O IR retido que a pessoa informou, por mês (todos os anos).
+    /// O IR retido que a pessoa informou para o titular, por mês (todos os
+    /// anos).
     pub async fn informed_withholding(
         &self,
-        user: Uuid,
+        taxpayer: Uuid,
     ) -> Result<BTreeMap<YearMonth, Decimal>, StoreError> {
         let rows: Vec<(i32, i16, Decimal)> = sqlx::query_as(
-            "select year, month, amount from tax_withholding_informed where user_id = $1",
+            "select year, month, amount from tax_withholding_informed where taxpayer_id = $1",
         )
-        .bind(user)
+        .bind(taxpayer)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
@@ -278,16 +456,18 @@ impl Store {
     pub async fn set_informed_withholding(
         &self,
         user: Uuid,
+        taxpayer: Uuid,
         period: YearMonth,
         amount: Decimal,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "insert into tax_withholding_informed (user_id, year, month, amount)
-             values ($1, $2, $3, $4)
-             on conflict (user_id, year, month) do update set
+            "insert into tax_withholding_informed (user_id, taxpayer_id, year, month, amount)
+             values ($1, $2, $3, $4, $5)
+             on conflict (taxpayer_id, year, month) do update set
                 amount = excluded.amount, updated_at = now()",
         )
         .bind(user)
+        .bind(taxpayer)
         .bind(period.year)
         .bind(i16::from(period.month))
         .bind(amount)
@@ -299,13 +479,13 @@ impl Store {
     /// Volta o mês para a retenção pela regra. `false` se não havia valor.
     pub async fn clear_informed_withholding(
         &self,
-        user: Uuid,
+        taxpayer: Uuid,
         period: YearMonth,
     ) -> Result<bool, StoreError> {
         let done = sqlx::query(
-            "delete from tax_withholding_informed where user_id = $1 and year = $2 and month = $3",
+            "delete from tax_withholding_informed where taxpayer_id = $1 and year = $2 and month = $3",
         )
-        .bind(user)
+        .bind(taxpayer)
         .bind(period.year)
         .bind(i16::from(period.month))
         .execute(&self.pool)
@@ -419,15 +599,15 @@ impl Store {
     /// Tira a marca de pago. `false` se não havia.
     pub async fn unmark_darf_paid(
         &self,
-        user: Uuid,
+        taxpayer: Uuid,
         year: i32,
         month: u8,
         code: &str,
     ) -> Result<bool, StoreError> {
         let done = sqlx::query(
-            "delete from tax_darf_payments where user_id = $1 and year = $2 and month = $3 and code = $4",
+            "delete from tax_darf_payments where taxpayer_id = $1 and year = $2 and month = $3 and code = $4",
         )
-        .bind(user)
+        .bind(taxpayer)
         .bind(year)
         .bind(i16::from(month))
         .bind(code)

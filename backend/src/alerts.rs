@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::domain::alerts::{
     self as rules, AlertConfig, AlertKind, CeilingAsset, ClassShare, DigestGroup, Item,
-    LINK_CODE_TTL_MINUTES,
+    OtherTaxpayer, LINK_CODE_TTL_MINUTES,
 };
 use crate::domain::health::{self, Warning};
 use crate::domain::portfolio::{PortfolioId, Scope};
@@ -600,13 +600,16 @@ impl AlertService {
         })
     }
 
-    /// O isentômetro de ações do mês de hoje, da mesma apuração de
-    /// `GET /tax/months` (vendas de ações em operação comum contra o limite do
-    /// ano, `rules_for`). Sem apuração (ano sem regra, livro que não fecha para
-    /// o IR) o alerta simplesmente não diz nada: isso não derruba o resumo.
+    /// O isentômetro de ações do mês de hoje de cada titular (o CPF) da
+    /// pessoa, da mesma apuração de `GET /tax/months` (vendas de ações em
+    /// operação comum de todas as carteiras do titular contra o limite do ano,
+    /// `rules_for`). Outro titular (carteira de familiar) tem o aviso dele, com
+    /// o nome, nunca somado com o do "Eu". Sem apuração (ano sem regra, livro
+    /// que não fecha para o IR) o titular simplesmente não diz nada: isso não
+    /// derruba o resumo.
     async fn tax_exemption(&self, user: Uuid, config: &AlertConfig, today: Date) -> Vec<Item> {
-        let assessment = match tax::assessment_for(&self.store, user, today, today.year()).await {
-            Ok(assessment) => assessment,
+        let assessments = match tax::assessments_for(&self.store, user, today, today.year()).await {
+            Ok(assessments) => assessments,
             Err(error) => {
                 if error.code != "tax_year_not_covered" {
                     tracing::warn!(code = error.code, "isentometro sem apuracao");
@@ -615,24 +618,47 @@ impl AlertService {
             }
         };
         let month = u8::from(today.month());
-        let status = assessment
-            .months
-            .iter()
-            .find(|m| m.period.year == today.year() && m.period.month == month)
-            .and_then(|m| {
-                m.exemptions
-                    .iter()
-                    .find(|e| e.id == ExemptionId::StockSales)
-            });
         let threshold = config
             .get(AlertKind::TaxExemption)
             .threshold
             .or_else(|| AlertKind::TaxExemption.default_threshold())
             .unwrap_or(Decimal::ONE_HUNDRED);
-        status
-            .and_then(|s| rules::exemption_alert(today.year(), month, s.sales, s.limit, threshold))
-            .into_iter()
-            .collect()
+        let mut items = Vec::new();
+        for (taxpayer, assessment) in assessments {
+            let assessment = match assessment {
+                Ok(assessment) => assessment,
+                Err(error) => {
+                    tracing::warn!(code = error.code, "isentometro sem apuracao");
+                    continue;
+                }
+            };
+            let status = assessment
+                .months
+                .iter()
+                .find(|m| m.period.year == today.year() && m.period.month == month)
+                .and_then(|m| {
+                    m.exemptions
+                        .iter()
+                        .find(|e| e.id == ExemptionId::StockSales)
+                });
+            let Some(mut item) = status.and_then(|s| {
+                rules::exemption_alert(today.year(), month, s.sales, s.limit, threshold)
+            }) else {
+                continue;
+            };
+            if let Item::TaxExemption {
+                taxpayer: ref mut other,
+                ..
+            } = item
+            {
+                *other = (!taxpayer.is_self).then(|| OtherTaxpayer {
+                    id: taxpayer.id,
+                    name: taxpayer.name.clone(),
+                });
+            }
+            items.push(item);
+        }
+        items
     }
 
     /// Os proventos da carteira que caem amanhã, somados por pagador.

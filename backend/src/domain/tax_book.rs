@@ -180,6 +180,10 @@ pub enum SkipReason {
     IncomeFromAbroad,
     /// Provento de ETF, cripto ou ativo fora do IR do Prumo.
     IncomeOutOfScope,
+    /// Transferência para (ou de) uma carteira de outro titular ou fora do
+    /// IR: doação, venda entre pessoas ou acerto de cadastro? O Prumo não sabe
+    /// (`docs/ir.md` § 5.15) e não calcula imposto nela. O ticker sai.
+    TransferBetweenTaxpayers,
 }
 
 /// Uma linha de "não calculado".
@@ -228,15 +232,7 @@ pub fn book(lines: &[LedgerLine]) -> Book {
                 .push(whole(key, SkipReason::ConflictingInstruments));
             continue;
         }
-        // A transferência entre carteiras não é negócio nem evento para o IR
-        // (resposta 1 do dono): as duas pernas têm o mesmo ticker e se anulam
-        // no livro do titular. A apuração por titular (fatia C) decide a
-        // transferência entre titulares diferentes.
-        let mut entries: Vec<Entry> = group
-            .iter()
-            .map(|line| line.entry.clone())
-            .filter(|entry| !entry.kind.is_transfer())
-            .collect();
+        let mut entries: Vec<Entry> = group.iter().map(|line| line.entry.clone()).collect();
         entries.sort_by(ledger_order);
         let Some(instrument) = first.instrument() else {
             out.skipped
@@ -252,6 +248,73 @@ pub fn book(lines: &[LedgerLine]) -> Book {
             Err(skipped) => out.skipped.push(skipped),
         }
     }
+    out
+}
+
+// ------------------------------------------- transferência entre titulares --
+
+/// Para que lado a transferência leva as cotas, vista do titular apurado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransferDirection {
+    /// As cotas saem de uma carteira do titular.
+    Out,
+    /// As cotas entram numa carteira do titular.
+    In,
+}
+
+/// O que está do outro lado da transferência.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Counterpart {
+    /// Carteira de outro titular (outro CPF).
+    OtherTaxpayer,
+    /// Carteira fora do IR (sem titular).
+    NotTaxed,
+}
+
+/// Uma perna de transferência entre carteiras de titulares diferentes (ou
+/// com uma carteira fora do IR). Entre carteiras do mesmo titular a
+/// transferência não é evento para o IR (a posição e o custo do CPF não
+/// mudam) e nem chega aqui: quem lê o livro tira as duas pernas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForeignTransfer {
+    /// O ticker (ou o nome, sem ticker), como em [`LedgerLine::key`].
+    pub key: String,
+    pub date: Date,
+    pub quantity: Decimal,
+    /// O custo médio por unidade que a transferência levou, em reais.
+    pub unit_cost: Option<Decimal>,
+    pub direction: TransferDirection,
+    pub counterpart: Counterpart,
+}
+
+/// O livro de um titular (o CPF): o de todas as carteiras dele juntas, por
+/// ticker, como o de [`book`]. O ticker com transferência para (ou de) outro
+/// titular sai inteiro da conta, como os outros eventos que o IR do Prumo
+/// não sabe tratar: sem saber se foi doação ou venda, ele não calcula
+/// imposto nenhum sobre esse ticker e o mostra como pendente.
+pub fn book_for_taxpayer(lines: &[LedgerLine], transfers: &[ForeignTransfer]) -> Book {
+    let mut pending: BTreeMap<&str, Date> = BTreeMap::new();
+    for transfer in transfers {
+        pending
+            .entry(transfer.key.as_str())
+            .and_modify(|date| *date = (*date).min(transfer.date))
+            .or_insert(transfer.date);
+    }
+    let kept: Vec<LedgerLine> = lines
+        .iter()
+        .filter(|line| !pending.contains_key(line.key.as_str()))
+        .cloned()
+        .collect();
+    let mut out = book(&kept);
+    out.skipped
+        .extend(pending.into_iter().map(|(key, date)| Skipped {
+            subject: key.to_owned(),
+            date: Some(date),
+            reason: SkipReason::TransferBetweenTaxpayers,
+            amount: None,
+        }));
     out
 }
 
@@ -364,6 +427,14 @@ impl Conversion<'_> {
     fn events_of_day<'e>(&mut self, day: &'e [Entry]) -> Result<Vec<&'e Entry>, Skipped> {
         let mut trades: Vec<&Entry> = Vec::new();
         for entry in day {
+            if matches!(entry.kind, Kind::TransferOut | Kind::TransferIn) {
+                // Transferência entre carteiras do mesmo titular (resposta 1
+                // do dono): não é negócio nem evento; as duas pernas, no mesmo
+                // ticker, se anulam no livro do CPF. Quem lê o livro já as
+                // tira, e a com outro titular nem chega aqui
+                // ([`book_for_taxpayer`] tira o ticker, pendente).
+                continue;
+            }
             if entry.kind == Kind::Opening && self.held > Decimal::ZERO {
                 self.opening_mid_book(entry);
             } else if is_event(entry.kind) {
@@ -592,6 +663,9 @@ pub enum Doubt {
     FundDayTradeWithholding,
     /// § 5.14: em que mês e em que ficha vai o DARF 6015 pago.
     DarfPaidSheet,
+    /// § 5.15: transferência entre carteiras de titulares diferentes (doação,
+    /// venda entre pessoas?): pendente, sem imposto calculado.
+    TransferBetweenTaxpayers,
 }
 
 /// As dúvidas que mexem num número do mês.
@@ -699,6 +773,78 @@ mod tests {
             instrument,
             entry,
         }
+    }
+
+    #[test]
+    fn a_transfer_to_another_taxpayer_leaves_only_its_ticker_pending() {
+        let stock = |kind, day, seq, quantity, price| {
+            line(
+                "XMPL3",
+                TaxInstrument::Stock,
+                entry(kind, day, seq, quantity, Some(price)),
+            )
+        };
+        let fund = |kind, day, seq, quantity, price| {
+            line(
+                "FICT11",
+                TaxInstrument::RealEstateFund,
+                entry(kind, day, seq, quantity, Some(price)),
+            )
+        };
+        let lines = vec![
+            stock(Kind::Buy, date!(2025 - 03 - 03), 1, dec!(100), dec!(10)),
+            stock(Kind::Sell, date!(2025 - 03 - 10), 2, dec!(40), dec!(12)),
+            fund(Kind::Buy, date!(2025 - 03 - 03), 3, dec!(10), dec!(100)),
+            fund(Kind::Sell, date!(2025 - 08 - 01), 4, dec!(5), dec!(110)),
+        ];
+        let transfer = |day, direction| ForeignTransfer {
+            key: "FICT11".into(),
+            date: day,
+            quantity: dec!(5),
+            unit_cost: Some(dec!(100)),
+            direction,
+            counterpart: Counterpart::OtherTaxpayer,
+        };
+        let transfers = [
+            transfer(date!(2025 - 09 - 01), TransferDirection::In),
+            transfer(date!(2025 - 07 - 01), TransferDirection::Out),
+        ];
+        let out = book_for_taxpayer(&lines, &transfers);
+        // O outro ticker sai igual ao livro sem a transferência.
+        let alone = book(&lines[..2]);
+        assert_eq!(out.openings, alone.openings);
+        assert_eq!(out.operations, alone.operations);
+        // O ticker transferido sai inteiro, com a data da primeira perna.
+        assert_eq!(
+            out.skipped,
+            vec![Skipped {
+                subject: "FICT11".into(),
+                date: Some(date!(2025 - 07 - 01)),
+                reason: SkipReason::TransferBetweenTaxpayers,
+                amount: None,
+            }]
+        );
+        // Sem transferência com outro titular, é o livro de sempre.
+        assert_eq!(book_for_taxpayer(&lines, &[]), book(&lines));
+    }
+
+    #[test]
+    fn the_two_legs_of_an_inner_transfer_are_not_an_event() {
+        let stock = |kind, seq, quantity, price| {
+            line(
+                "XMPL3",
+                TaxInstrument::Stock,
+                entry(kind, date!(2025 - 03 - 03), seq, quantity, price),
+            )
+        };
+        let plain = vec![
+            stock(Kind::Buy, 1, dec!(100), Some(dec!(10))),
+            stock(Kind::Sell, 4, dec!(40), Some(dec!(12))),
+        ];
+        let mut moved = plain.clone();
+        moved.insert(1, stock(Kind::TransferOut, 2, dec!(60), Some(dec!(10))));
+        moved.insert(2, stock(Kind::TransferIn, 3, dec!(60), Some(dec!(10))));
+        assert_eq!(book(&moved), book(&plain));
     }
 
     #[test]

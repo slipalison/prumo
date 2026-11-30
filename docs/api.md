@@ -59,7 +59,8 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 `/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
-`/market/*`, `/icons*`. As que marcam "está na carteira" (comparador, mercado,
+`/market/*`, `/icons*`, `/taxpayers*`
+(titulares do IR, abaixo). As que marcam "está na carteira" (comparador, mercado,
 fundamentos) olham a **união** das carteiras da pessoa
 (`Store::person_scope`). A lista exata é `PERSON_ROUTES` em
 `backend/src/http/portfolios.rs`. (`/news` e `/fii/magic-number` saíram desta
@@ -76,8 +77,8 @@ prefixo, e o número mágico conta as cotas dela.)
 /analysis/rules` só com o Bazin e os prêmios dos FIIs (da pessoa; mandar
 regra em "Todas" é `422 portfolio_required`); os objetivos de "Todas" (`GET`
 e `POST /objectives`, `POST /objectives/impact`, `PATCH`/`DELETE
-/objectives/{id}`, `/income/goal`); e o IR (`/tax/*`, leitura e escrita), que
-em `all` é o do titular "Eu". A lista exata é `ALL_ROUTES`, no mesmo arquivo.
+/objectives/{id}`, `/income/goal`); e o IR (`/tax/*`, leitura e escrita, menos
+`PUT /tax/taxpayer`), que em `all` é o do titular "Eu". A lista exata é `ALL_ROUTES`, no mesmo arquivo.
 
 **Proibidas em "Todas"** (`422 portfolio_required`): todo o resto, em
 particular `POST /plans`, `POST /contributions`, `PUT /goals`, escrita em
@@ -171,6 +172,79 @@ só a linha, a parte traz o valor da última leitura.)
   e as ligações em [`/imports/b3/institutions`](#ligações-de-corretora-apiv1importsb3institutions)
   (rota da pessoa).
 
+### IR por titular
+
+O IR é por **CPF** (o titular), não por carteira. `portfolios.taxpayer_id` diz
+de quem é cada carteira; nulo = fora do IR. Toda pessoa tem o titular "Eu"
+(`is_self`, com o id dela, dono da carteira 1); carteira de familiar ganha
+outro titular e é apurada **à parte** (resposta 4 do dono). Regra em
+[`ir.md` § 7.5](ir.md).
+
+| Rota `/tax/*` | Apura |
+|---|---|
+| sem prefixo | o titular da carteira 1 (o "Eu", se ninguém mudou) |
+| `/portfolios/{pid}/tax/*` | o titular da carteira `pid`, com o livro de **todas** as carteiras dele (arquivadas inclusive) |
+| `/portfolios/all/tax/*` | o "Eu" (mesmo que a carteira 1 seja de outro) |
+| carteira sem titular | `404 not_taxed` |
+
+- Duas carteiras do mesmo titular dão a mesma resposta (o mesmo CPF); as de
+  titulares diferentes nunca se somam: isentômetro, prejuízo a compensar,
+  DARFs, IR retido, saldo de antes do Prumo, Bens e Direitos e a ficha a ficha
+  são do titular.
+- A marca de DARF pago, o IR retido informado e o saldo (`PUT`/`POST`/`DELETE`
+  em `/tax/*`) gravam no titular da carteira do prefixo.
+- `GET /tax/rules/{year}` é a tabela da lei: igual para todos, não pede
+  titular (não dá `not_taxed`).
+- Transferência entre carteiras do mesmo titular não é evento (posição e custo
+  seguem). Com outro titular (ou carteira fora do IR) fica **pendente**: o
+  ticker sai da conta, aparece em `skipped` (`transfer_between_taxpayers`) e
+  em `pending_transfers`, e a dúvida `transfer_between_taxpayers` (ir.md
+  § 5.15) entra em `doubts`.
+
+#### `GET /api/v1/taxpayers`
+
+Os titulares da pessoa, "Eu" primeiro, cada um com as carteiras dele
+(arquivadas inclusive, na ordem da pessoa):
+
+```json
+{
+  "taxpayers": [
+    { "id": "…", "name": "Eu", "is_self": true, "portfolio_ids": ["…", "…"] },
+    { "id": "…", "name": "Ana", "is_self": false, "portfolio_ids": ["…"] }
+  ]
+}
+```
+
+#### `POST /api/v1/taxpayers` e `PATCH /api/v1/taxpayers/{id}`
+
+`{ "name": "Ana" }`. O nome vai sem espaços nas pontas, de 1 a 60
+caracteres (`422 validation_failed`) e único entre os titulares da pessoa
+(`409 taxpayer_name_taken`). `POST` responde `201` com
+`{ "id", "name", "is_self": false }`; `PATCH` (o "Eu" também pode mudar de
+nome), `200` com o mesmo objeto, ou `404`.
+
+#### `DELETE /api/v1/taxpayers/{id}`
+
+`204`. O "Eu" não sai (`422 taxpayer_is_self`); titular com carteira também
+não (`409 taxpayer_in_use`: troque o titular dela antes). O saldo, os DARFs
+pagos e o IR retido do titular saem com ele.
+
+#### `PUT /api/v1/portfolios/{pid}/tax/taxpayer`
+
+De quem é o IR da carteira (sem prefixo, a carteira 1; `all` é `422
+portfolio_required`):
+
+```json
+{ "taxpayer_id": "…" }
+```
+
+`null` tira a carteira do IR. Responde `200` com
+`{ "portfolio_id": "…", "taxpayer": { "id", "name", "is_self" } | null }`.
+Titular que não é da pessoa: `422 validation_failed`. **Até a contração
+(0046)**, um titular que não é o "Eu" responde `422 taxpayer_unavailable`
+(as chaves do IR por pessoa seguem de pé para o pod velho do canário); o "Eu"
+e `null` já valem.
+
 ### `GET /api/v1/portfolios`
 
 As carteiras da pessoa, arquivadas inclusive, na ordem dela.
@@ -256,7 +330,9 @@ pub async fn insert_transaction(&self, user: Uuid, portfolio: PortfolioId, new: 
 - IR por titular: `tax_carryforward`, `tax_darf_payments`,
   `tax_withholding_informed` têm `taxpayer_id` (o "Eu" tem o id da pessoa);
   `on conflict (taxpayer_id, …)`. A apuração junta o livro das carteiras com
-  `portfolios.taxpayer_id` do titular.
+  `portfolios.taxpayer_id` do titular (`http::taxpayers::TaxScope`, que o
+  handler de `/tax/*` recebe no lugar de `CurrentUser`; o store do IR filtra
+  `portfolio_id = any($carteiras do titular)` e `taxpayer_id = $1`).
 - `alert_seen.scope_id`: a carteira (meta, teto, objetivo, saúde) ou o titular
   (isenção do IR).
 - Lock por carteira com a chave da carteira: `cash:{portfolio_id}`,
@@ -397,6 +473,11 @@ Ativo com nota 0 não recebe aporte.
 | `tax_year_not_covered` | 422 | IR de um ano sem regra cadastrada (hoje só 2025 e 2026); nunca a regra de outro ano |
 | `tax_year_before_balance` | 422 | IR de um ano antes do saldo de prejuízo informado |
 | `tax_book_invalid` | 422 | o livro não fecha para o IR (o detalhe diz o ticker) |
+| `not_taxed` | 404 | rota `/tax/*` de uma carteira sem titular no IR (ver [IR por titular](#ir-por-titular)) |
+| `taxpayer_name_taken` | 409 | titular com o nome de outro titular da pessoa |
+| `taxpayer_is_self` | 422 | `DELETE /taxpayers/{id}` do titular "Eu" |
+| `taxpayer_in_use` | 409 | `DELETE /taxpayers/{id}` de titular que ainda tem carteira |
+| `taxpayer_unavailable` | 422 | `PUT /tax/taxpayer` com titular que não é o "Eu", antes da contração 0046 |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |
@@ -3394,7 +3475,11 @@ entra, nem a meta de renda (a renda que o aporte soma já está no plano,
 
 Estimativa do IR sobre bolsa e cripto a partir do livro e dos proventos. A
 regra (por ano-calendário, com a fonte de cada número), a ligação com o livro e
-o que fica fora estão em [`docs/ir.md`](ir.md). Tudo pelo dono.
+o que fica fora estão em [`docs/ir.md`](ir.md). Tudo **por titular** (o CPF):
+o livro e os proventos de todas as carteiras dele, nunca os de outro titular
+(ver [IR por titular](#ir-por-titular)). As respostas de `/tax/months`,
+`/tax/irpf/{year}`, `/tax/irpf/{year}/program` e `/tax/carryforward` trazem
+`taxpayer: { "id", "name", "is_self" }`, o titular apurado.
 
 **Instrumento fiscal** (`tax_instrument` do ativo): `stock`, `etf`, `bdr`,
 `real_estate_fund`, `agribusiness_fund`, `crypto` ou `unsupported` (renda fixa,
@@ -3412,6 +3497,7 @@ janeiro do ano seguinte.
 
 ```json
 {
+  "taxpayer": { "id": "…", "name": "Eu", "is_self": true },
   "year": 2026,
   "since_year": 2025,
   "covered_years": [2025, 2026],
@@ -3453,8 +3539,15 @@ janeiro do ano seguinte.
     "pending_darf": { "exchange_net_gain": 0.0, "capital_gain": 0.0 }
   },
   "skipped": [
-    { "subject": "KNRI11", "date": "2026-03-10", "reason": "amortization", "amount": 10.0 }
-  ]
+    { "subject": "KNRI11", "date": "2026-03-10", "reason": "amortization", "amount": 10.0 },
+    { "subject": "FICT11", "date": "2026-07-01", "reason": "transfer_between_taxpayers", "amount": null }
+  ],
+  "pending_transfers": [
+    { "symbol": "FICT11", "date": "2026-07-01", "quantity": 50.0, "unit_cost": 100.0,
+      "direction": "out", "counterpart": "other_taxpayer", "portfolio": "Minha carteira",
+      "counterpart_portfolio": "Da Ana", "counterpart_taxpayer": "Ana" }
+  ],
+  "doubts": ["transfer_between_taxpayers"]
 }
 ```
 
@@ -3479,8 +3572,18 @@ janeiro do ano seguinte.
 - `skipped`: o que ficou fora da conta. `reason`: `unsupported_instrument`,
   `unknown_opening_cost`, `redemption`, `amortization`, `adjustment` (entrou
   como no livro, com aviso), `adjustment_closes_position`,
-  `event_without_position`, `conflicting_instruments`. `date` nulo = o ativo
-  inteiro.
+  `event_without_position`, `conflicting_instruments` (o mesmo ticker com
+  instrumentos diferentes, também em duas carteiras do titular),
+  `transfer_between_taxpayers` (transferência com outro titular ou com
+  carteira fora do IR: pendente, sem imposto). `date` nulo = o ativo inteiro.
+- `pending_transfers`: cada perna de transferência com outro titular, de
+  qualquer ano (o ticker sai da conta inteira). `direction`: `out` (saiu de
+  uma carteira deste titular) ou `in`; `counterpart`: `other_taxpayer` ou
+  `not_taxed` (carteira fora do IR; aí `counterpart_taxpayer` é `null`);
+  `unit_cost`: o custo médio por unidade que a transferência levou;
+  `portfolio`/`counterpart_portfolio`: os nomes das carteiras dos dois lados.
+- `doubts` (do titular inteiro, fora dos meses): `transfer_between_taxpayers`
+  quando há transferência pendente.
 
 ### `GET /api/v1/tax/irpf/{year}`
 
@@ -3536,7 +3639,9 @@ A declaração do ano-calendário.
   a mesma empresa pagou mais de R$ 50 mil, com `gross`, a retenção de 10% pela
   regra (`withholding_by_rule`) e o `withheld` que veio no provento.
 - `doubts`: `irpf_codes`, `withholding_leftover`, `dividend_withholding`,
-  `interest_on_equity_net`.
+  `interest_on_equity_net` e `transfer_between_taxpayers`.
+- `taxpayer` e `pending_transfers`: como em `/tax/months`; o ticker pendente
+  não entra em `assets`.
 
 ### `GET /api/v1/tax/irpf/{year}/program`
 
@@ -3603,8 +3708,9 @@ rendimentos vêm de `GET /tax/irpf/{year}` (a tela junta os dois).
 - `darfs`: os DARFs a pagar do mês (`payable`), com a marca `paid` (a mesma de
   `/tax/months`).
 - `doubts`: `irpf_codes`, `agribusiness_separate_from_real_estate`,
-  `spot_stocks_line` (houve ETF ou BDR), `fund_day_trade_withholding` e
-  `darf_paid_sheet` (houve DARF 6015).
+  `spot_stocks_line` (houve ETF ou BDR), `fund_day_trade_withholding`,
+  `darf_paid_sheet` (houve DARF 6015) e `transfer_between_taxpayers`.
+- `taxpayer` e `pending_transfers`: como em `/tax/months`.
 - Ano sem regra: `422 tax_year_not_covered`.
 
 ### `POST /api/v1/tax/darfs/{year}/{month}/paid`
@@ -3693,6 +3799,7 @@ regra):
 
 ```json
 {
+  "taxpayer": { "id": "…", "name": "Eu", "is_self": true },
   "year": 2025,
   "informed": true,
   "covered_years": [2025, 2026],

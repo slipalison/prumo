@@ -35,6 +35,7 @@ mod results;
 mod risk;
 pub(crate) mod tax;
 mod tax_program;
+mod taxpayers;
 mod treasury;
 mod typical_months;
 mod yoc;
@@ -437,6 +438,12 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route(
             "/tax/carryforward",
             get(tax::get_carryforward).put(tax::put_carryforward),
+        )
+        .route("/tax/taxpayer", put(taxpayers::set_portfolio_taxpayer))
+        .route("/taxpayers", get(taxpayers::list).post(taxpayers::create))
+        .route(
+            "/taxpayers/{id}",
+            patch(taxpayers::rename).delete(taxpayers::remove),
         )
         .fallback(|| async { ApiError::not_found() })
         .layer(RequestBodyLimitLayer::new(64 * 1024))

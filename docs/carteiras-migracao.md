@@ -102,6 +102,9 @@ Só depois de a N inteira no ar (nenhum pod velho):
 4. `purchase_cost` `not null` (se nenhuma foto nula sobrar) e o
    `mark_missing_purchase_cost` sai do código;
 5. só então `POST /portfolios` e o seletor visível.
+6. tirar a trava `taxpayer_unavailable` de `PUT /tax/taxpayer` e
+   `Store::person_tax_keys_released` (com as chaves do IR por pessoa fora,
+   carteira de outro titular passa a valer; `docs/ir.md` § 7.5).
 
 ## Ensaio sobre dump
 

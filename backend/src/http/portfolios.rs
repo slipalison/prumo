@@ -58,6 +58,8 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/icons/{symbol}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
     "/imports/b3/institutions",
+    "/taxpayers",
+    "/taxpayers/{id}",
 ];
 
 /// O que "Todas" aceita (método, rota): a leitura da soma das carteiras, os

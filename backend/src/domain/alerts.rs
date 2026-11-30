@@ -207,14 +207,23 @@ pub enum Item {
     },
     Health(Warning),
     /// Vendas de ações do mês perto do limite de isenção (`over: false`) ou
-    /// acima dele (`over: true`).
+    /// acima dele (`over: true`), de um titular (o CPF). `taxpayer: None` é o
+    /// "Eu"; outro titular (carteira de familiar) tem o isentômetro dele.
     TaxExemption {
         year: i32,
         month: u8,
         sales: Decimal,
         limit: Decimal,
         over: bool,
+        taxpayer: Option<OtherTaxpayer>,
     },
+}
+
+/// O titular de um aviso do IR quando não é o "Eu".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherTaxpayer {
+    pub id: Uuid,
+    pub name: String,
 }
 
 impl Item {
@@ -237,12 +246,20 @@ impl Item {
             Item::PriceBelowCeiling { asset_id, .. } => format!("asset:{asset_id}"),
             Item::ObjectiveAchieved { id, .. } => format!("objective:{id}"),
             // Um aviso ao chegar perto e outro ao passar, por mês.
+            // O do "Eu" mantém a chave de antes das carteiras (nada reenviado).
             Item::TaxExemption {
-                year, month, over, ..
-            } => format!(
-                "stocks:{year}-{month:02}:{}",
-                if *over { "over" } else { "near" }
-            ),
+                year,
+                month,
+                over,
+                taxpayer,
+                ..
+            } => {
+                let side = if *over { "over" } else { "near" };
+                match taxpayer {
+                    None => format!("stocks:{year}-{month:02}:{side}"),
+                    Some(other) => format!("stocks:{}:{year}-{month:02}:{side}", other.id),
+                }
+            }
             Item::Health(warning) => format!(
                 "{}:{}",
                 warning.rule.as_str(),
@@ -340,6 +357,7 @@ pub fn exemption_alert(
         sales,
         limit,
         over,
+        taxpayer: None,
     })
 }
 
@@ -445,15 +463,22 @@ fn describe(item: &Item, hide_values: bool) -> String {
         }
         Item::Health(warning) => describe_health(warning, hide_values),
         Item::TaxExemption {
-            sales, limit, over, ..
+            sales,
+            limit,
+            over,
+            taxpayer,
+            ..
         } => {
             let used = pct(*sales * Decimal::ONE_HUNDRED / *limit);
+            let who = taxpayer
+                .as_ref()
+                .map_or("Você", |other| other.name.as_str());
             let mut text = if *over {
                 format!(
-                    "Você já vendeu {used} do limite de isenção de ações do mês: passou dele, e o lucro das ações vendidas no mês passa a ser tributado."
+                    "{who} já vendeu {used} do limite de isenção de ações do mês: passou dele, e o lucro das ações vendidas no mês passa a ser tributado."
                 )
             } else {
-                format!("Você já vendeu {used} do limite de isenção de ações do mês.")
+                format!("{who} já vendeu {used} do limite de isenção de ações do mês.")
             };
             if !hide_values {
                 if *over {
@@ -874,6 +899,38 @@ mod tests {
     }
 
     #[test]
+    fn another_taxpayer_has_its_own_exemption_warning() {
+        let id = Uuid::from_u128(7);
+        let Some(Item::TaxExemption {
+            year,
+            month,
+            sales,
+            limit,
+            over,
+            ..
+        }) = exemption_alert(2026, 11, dec!(16500), dec!(20000), dec!(80))
+        else {
+            panic!("sem aviso");
+        };
+        let other = Item::TaxExemption {
+            year,
+            month,
+            sales,
+            limit,
+            over,
+            taxpayer: Some(OtherTaxpayer {
+                id,
+                name: "Titular ficticio".into(),
+            }),
+        };
+        assert_eq!(other.key(), format!("stocks:{id}:2026-11:near"));
+        assert_eq!(
+            describe(&other, true),
+            "Titular ficticio já vendeu 82,5% do limite de isenção de ações do mês."
+        );
+    }
+
+    #[test]
     fn the_exemption_text_has_values_only_when_allowed() {
         let near = exemption_alert(2026, 11, dec!(16500), dec!(20000), dec!(80)).unwrap();
         assert_eq!(
@@ -1232,6 +1289,7 @@ mod tests {
                     sales: Decimal::new(i64::from(sales), 2),
                     limit: Decimal::new(i64::from(limit), 2),
                     over: sales > limit,
+                    taxpayer: None,
                 }
             }),
             (1u32..100_000_000, any::<u128>()).prop_map(|(target, n)| Item::ObjectiveAchieved {

@@ -1109,6 +1109,79 @@ async fn the_stock_exemption_warns_near_the_limit_and_again_above_it() {
     );
 }
 
+/// Isentômetro por titular (o CPF): a carteira de outro titular tem o aviso
+/// dela, com o nome, e as vendas dela nunca somam no do "Eu".
+#[tokio::test]
+async fn each_taxpayer_has_its_own_exemption_warning() {
+    let db = database().await;
+    let fake = FakeTelegram::new();
+    let alerts = service(&db.store, &fake);
+    let gil = person(&db, &alerts, "gil-titulares@prumo.test", 9101).await;
+    let router = &gil.app.router;
+    let family = add_portfolio(&db.url, gil.user, "Da Ana", 2).await;
+    release_person_keys(&db.url).await;
+    let ana = post(router, "/api/v1/taxpayers", json!({ "name": "Ana" })).await;
+    assert_eq!(ana.status, StatusCode::CREATED, "{}", ana.text);
+    let linked = put(
+        router,
+        &format!("/api/v1/portfolios/{family}/tax/taxpayer"),
+        json!({ "taxpayer_id": ana.body["id"] }),
+    )
+    .await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.text);
+
+    // Primeira apuração, sem venda no mês: guarda sem avisar.
+    alerts.run_digest(noon(0)).await.unwrap();
+
+    // "Eu" vende R$ 10.000 (50%); Ana, R$ 17.000 (85%). Juntas passariam do
+    // limite; cada uma sozinha, só a Ana chega perto.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let day = local_date(noon(1));
+    for (portfolio, sold) in [(gil.user, 200), (family, 340)] {
+        let asset = Uuid::new_v4();
+        sqlx::query(
+            "insert into assets (id, user_id, portfolio_id, asset_class, symbol, display_name, quantity, listed_on_b3, tax_instrument)
+             values ($1, $2, $3, 'br_stocks', 'WEGE3', 'WEG', 0, true, 'stock')",
+        )
+        .bind(asset)
+        .bind(gil.user)
+        .bind(portfolio)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (kind, date, quantity, price) in [
+            ("buy", date!(2025 - 03 - 10), 1000, 40),
+            ("sell", day, sold, 50),
+        ] {
+            sqlx::query(
+                "insert into transactions (id, user_id, portfolio_id, asset_id, symbol, asset_class, display_name, kind, trade_date, quantity, unit_price)
+                 values (gen_random_uuid(), $1, $2, $3, 'WEGE3', 'br_stocks', 'WEG', $4, $5, $6, $7)",
+            )
+            .bind(gil.user)
+            .bind(portfolio)
+            .bind(asset)
+            .bind(kind)
+            .bind(date)
+            .bind(rust_decimal::Decimal::from(quantity))
+            .bind(rust_decimal::Decimal::from(price))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    // No dia seguinte, só o aviso da Ana.
+    let report = alerts.run_digest(noon(1)).await.unwrap();
+    assert_eq!(report.sent, 1);
+    let texts = fake.texts_to(gil.chat);
+    let text = texts.last().unwrap();
+    assert!(
+        text.contains("Ana já vendeu 85% do limite de isenção de ações do mês."),
+        "{text}"
+    );
+    assert!(!text.contains("Você já vendeu"), "{text}");
+}
+
 /// Um ano sem regra de IR cadastrada (2031): o isentômetro fica indisponível e
 /// desligado, não pode ser ligado, e o resumo segue sem ele e sem erro.
 #[tokio::test]

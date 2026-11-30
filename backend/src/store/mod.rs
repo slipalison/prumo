@@ -24,6 +24,7 @@ pub mod portfolios;
 pub mod results;
 pub mod sectors;
 pub mod tax;
+pub mod taxpayers;
 
 use std::collections::{BTreeSet, HashMap};
 

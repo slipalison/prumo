@@ -3,13 +3,18 @@
 //! pagadora, com o CNPJ da CVM), a marca de DARF pago, a multa e os juros do
 //! DARF em atraso, o IR retido que a pessoa informa, a tabela de regras do ano
 //! com as fontes e o saldo de prejuízo que a pessoa traz de antes do Prumo.
-//! Tudo pelo dono.
+//!
+//! Tudo por titular (o CPF, [`TaxScope`]): o livro e os proventos de todas as
+//! carteiras dele juntos (preço médio único por ticker, day trade entre
+//! carteiras), e a isenção, o prejuízo, os DARFs, o IR retido e o saldo dele,
+//! nunca somados com os de outro titular. A transferência para outro titular
+//! fica pendente, sem imposto (`docs/ir.md` § 7.5).
 //!
 //! A regra mora em `domain::tax` (por ano-calendário, com a fonte de cada
 //! número); a ligação com o livro, em `domain::tax_book`. Ano sem regra
 //! cadastrada é erro (`tax_year_not_covered`), nunca a regra de outro ano.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -21,10 +26,10 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::{decimal, decimal_out};
+use super::taxpayers::{TaxScope, TaxpayerDto};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
-use crate::domain::income::{today_in_brazil, IncomeSource};
+use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
-use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::tax::irpf::{
     annual_report, AnnualReport, AssetLine, Income, IncomeLine, PayerAmount, PayerSource,
 };
@@ -38,11 +43,12 @@ use crate::domain::tax::rules::{
 };
 use crate::domain::tax::{Instrument, TaxError, YearMonth};
 use crate::domain::tax_book::{
-    self, annual_doubts, month_doubts, payer_registry, Book, Doubt, PayerRegistry, Payment,
-    SkipReason, Skipped,
+    self, annual_doubts, month_doubts, payer_registry, Book, Counterpart, Doubt, PayerRegistry,
+    Payment, SkipReason, Skipped, TransferDirection,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::store::tax::{DarfPayment, StoredCarryforward};
+use crate::store::tax::{DarfPayment, PendingTransfer, StoredCarryforward};
+use crate::store::taxpayers::Taxpayer;
 use crate::store::Store;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -132,6 +138,54 @@ impl From<&Skipped> for SkippedDto {
             amount: s.amount,
         }
     }
+}
+
+/// Uma transferência com outro titular (ou com carteira fora do IR):
+/// pendente, sem imposto calculado; o ticker sai da conta.
+#[derive(Debug, Serialize)]
+pub struct PendingTransferDto {
+    pub symbol: String,
+    #[serde(with = "iso_date")]
+    pub date: Date,
+    #[serde(with = "decimal_out")]
+    pub quantity: Decimal,
+    /// O custo médio por unidade que a transferência levou, em reais.
+    #[serde(with = "decimal_out::option")]
+    pub unit_cost: Option<Decimal>,
+    pub direction: TransferDirection,
+    pub counterpart: Counterpart,
+    /// A carteira deste titular.
+    pub portfolio: String,
+    /// A carteira do outro lado.
+    pub counterpart_portfolio: Option<String>,
+    /// O titular do outro lado (`null`: carteira fora do IR).
+    pub counterpart_taxpayer: Option<String>,
+}
+
+impl From<&PendingTransfer> for PendingTransferDto {
+    fn from(p: &PendingTransfer) -> Self {
+        Self {
+            symbol: p.transfer.key.clone(),
+            date: p.transfer.date,
+            quantity: p.transfer.quantity,
+            unit_cost: p.transfer.unit_cost,
+            direction: p.transfer.direction,
+            counterpart: p.transfer.counterpart,
+            portfolio: p.portfolio.clone(),
+            counterpart_portfolio: p.counterpart_portfolio.clone(),
+            counterpart_taxpayer: p.counterpart_taxpayer.clone(),
+        }
+    }
+}
+
+/// As transferências pendentes do titular, de qualquer ano: o ticker sai da
+/// conta inteira, então vale para todo ano.
+pub(crate) fn pending_of(loaded: &Loaded) -> Vec<PendingTransferDto> {
+    loaded
+        .pending
+        .iter()
+        .map(PendingTransferDto::from)
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -396,6 +450,8 @@ impl BalanceDto {
 
 #[derive(Debug, Serialize)]
 pub struct MonthsDto {
+    /// O titular apurado (o CPF): o livro de todas as carteiras dele.
+    pub taxpayer: TaxpayerDto,
     pub year: i32,
     /// O primeiro ano apurado (o saldo informado vale em 1º de janeiro dele).
     pub since_year: i32,
@@ -407,6 +463,12 @@ pub struct MonthsDto {
     pub closing: BalanceDto,
     /// O que ficou fora da conta, e por quê.
     pub skipped: Vec<SkippedDto>,
+    /// Transferências com outro titular: pendentes, sem imposto (todas, de
+    /// qualquer ano: o ticker sai da conta inteira).
+    pub pending_transfers: Vec<PendingTransferDto>,
+    /// Pontos de `docs/ir.md` § 5 que valem para o titular inteiro (hoje, a
+    /// transferência entre titulares, 5.15).
+    pub doubts: Vec<Doubt>,
 }
 
 #[derive(Debug, Serialize)]
@@ -525,6 +587,7 @@ impl From<&IncomeLine> for IncomeLineDto {
 
 #[derive(Debug, Serialize)]
 pub struct IrpfDto {
+    pub taxpayer: TaxpayerDto,
     pub year: i32,
     pub since_year: i32,
     pub covered_years: Vec<i32>,
@@ -539,13 +602,23 @@ pub struct IrpfDto {
     pub darf_total: Decimal,
     pub doubts: Vec<Doubt>,
     pub skipped: Vec<SkippedDto>,
+    /// Transferências com outro titular: pendentes, sem imposto.
+    pub pending_transfers: Vec<PendingTransferDto>,
 }
 
 impl IrpfDto {
-    fn new(report: &AnnualReport, since_year: i32, skipped: Vec<SkippedDto>) -> Self {
+    fn new(
+        report: &AnnualReport,
+        loaded: &Loaded,
+        taxpayer: &Taxpayer,
+        skipped: Vec<SkippedDto>,
+    ) -> Self {
+        let mut doubts = annual_doubts(report);
+        doubts.extend(loaded.doubts());
         Self {
+            taxpayer: TaxpayerDto::from(taxpayer),
             year: report.year,
-            since_year,
+            since_year: loaded.since_year,
             covered_years: covered_years(),
             assets: report.assets.iter().map(AssetLineDto::from).collect(),
             exempt_income: report
@@ -561,14 +634,16 @@ impl IrpfDto {
             year_end: BalanceDto::new(&report.losses_at_year_end, &report.pending_darf_at_year_end),
             withholding_left: report.withholding_left,
             darf_total: report.darf_total,
-            doubts: annual_doubts(report),
+            doubts,
             skipped,
+            pending_transfers: pending_of(loaded),
         }
     }
 }
 
 #[derive(Debug, Serialize)]
 pub struct CarryforwardDto {
+    pub taxpayer: TaxpayerDto,
     /// O saldo vale em 1º de janeiro deste ano (o primeiro apurado).
     pub year: i32,
     /// A pessoa já informou (sem isso, tudo zero no primeiro ano com regra).
@@ -589,9 +664,10 @@ pub struct CarryforwardDto {
 }
 
 impl CarryforwardDto {
-    fn new(stored: Option<StoredCarryforward>) -> Self {
+    fn new(taxpayer: &Taxpayer, stored: Option<StoredCarryforward>) -> Self {
         let value = stored.unwrap_or_else(|| empty_carryforward(first_covered_year()));
         Self {
+            taxpayer: TaxpayerDto::from(taxpayer),
             year: value.year,
             informed: stored.is_some(),
             covered_years: covered_years(),
@@ -970,9 +1046,10 @@ pub(crate) fn today() -> Date {
 }
 
 /// O livro, os proventos recebidos, o IR retido informado e o saldo de
-/// partida da pessoa, prontos para o domínio.
+/// partida do titular, prontos para o domínio.
 pub(crate) struct Loaded {
     book: Book,
+    pending: Vec<PendingTransfer>,
     incomes: Vec<Income>,
     income_skipped: Vec<Skipped>,
     carryforward: Carryforward,
@@ -990,26 +1067,25 @@ impl Loaded {
             informed_withholding: self.informed_withholding.clone(),
         }
     }
+
+    /// As dúvidas de § 5 que valem para o titular inteiro.
+    pub(crate) fn doubts(&self) -> Vec<Doubt> {
+        if self.pending.is_empty() {
+            Vec::new()
+        } else {
+            vec![Doubt::TransferBetweenTaxpayers]
+        }
+    }
 }
 
-pub(crate) async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Loaded> {
-    let lines = store.tax_ledger(user).await?;
-    let book = tax_book::book(&lines);
+/// O que o IR do titular lê: o livro e os proventos das carteiras dele, e o
+/// saldo, o IR retido e os DARFs pagos dele.
+pub(crate) async fn load(store: &Store, scope: &TaxScope, today: Date) -> ApiResult<Loaded> {
+    let ledger = store.tax_ledger(&scope.portfolios).await?;
+    let book = tax_book::book_for_taxpayer(&ledger.lines, &ledger.foreign_transfers());
 
-    let instruments: HashMap<_, _> = store
-        .assets(&Scope::One(PortfolioId::first_of(user)))
-        .await?
-        .into_iter()
-        .map(|asset| (asset.id, asset.tax_instrument))
-        .collect();
-    // O que a pessoa recebeu: a estimativa não é fato, e o provisionado
-    // (pagamento no futuro) ainda não aconteceu.
-    let events: Vec<_> = store
-        .income_ledger(&Scope::One(PortfolioId::first_of(user)))
-        .await?
-        .into_iter()
-        .filter(|event| event.source != IncomeSource::Estimate && event.pay_date <= today)
-        .collect();
+    let instruments = store.tax_instruments(&scope.portfolios).await?;
+    let events = store.tax_incomes(&scope.portfolios, today).await?;
     let mut payments: Vec<(Payment, Option<String>)> = events
         .into_iter()
         .map(|event| {
@@ -1034,14 +1110,16 @@ pub(crate) async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Lo
     let payments: Vec<Payment> = payments.into_iter().map(|(payment, _)| payment).collect();
     let (incomes, income_skipped) = tax_book::incomes(&payments);
 
-    let stored = store.tax_carryforward(user).await?;
+    let taxpayer = scope.taxpayer.id;
+    let stored = store.tax_carryforward(taxpayer).await?;
     let start = stored.unwrap_or_else(|| empty_carryforward(first_covered_year()));
     Ok(Loaded {
         book,
+        pending: ledger.pending,
         incomes,
         income_skipped,
         carryforward: domain_carryforward(&start),
-        informed_withholding: store.informed_withholding(user).await?,
+        informed_withholding: store.informed_withholding(taxpayer).await?,
         since_year: start.year,
     })
 }
@@ -1080,27 +1158,44 @@ async fn fill_payers(store: &Store, payments: &mut [(Payment, Option<String>)]) 
 
 async fn months_of(
     state: &AppState,
-    user: &CurrentUser,
+    scope: &TaxScope,
     year: i32,
 ) -> ApiResult<(Loaded, Assessment)> {
     let year = check_year(year)?;
-    let loaded = load(&state.store, user.id, today()).await?;
+    let loaded = load(&state.store, scope, today()).await?;
     let assessment = assess(&loaded.input(), year).map_err(tax_error)?;
     Ok((loaded, assessment))
 }
 
-/// A apuração de IR de `year` para quem não é uma requisição (o resumo de
-/// alertas): a mesma de `GET /tax/months`, com a mesma regra por ano. Ano sem
-/// regra volta como `tax_year_not_covered`.
-pub(crate) async fn assessment_for(
+/// A apuração de IR de `year` de cada titular da pessoa que tem carteira, para
+/// quem não é uma requisição (o resumo de alertas): a mesma de
+/// `GET /tax/months`, com a mesma regra por ano, um titular de cada vez (um
+/// erro num não esconde o outro). Ano sem regra volta como
+/// `tax_year_not_covered`.
+pub(crate) async fn assessments_for(
     store: &Store,
     user: Uuid,
     today: Date,
     year: i32,
-) -> ApiResult<Assessment> {
+) -> ApiResult<Vec<(Taxpayer, ApiResult<Assessment>)>> {
     let year = check_year(year)?;
-    let loaded = load(store, user, today).await?;
-    assess(&loaded.input(), year).map_err(tax_error)
+    let mut out = Vec::new();
+    for entry in store.taxpayers(user).await? {
+        if entry.portfolios.is_empty() {
+            continue;
+        }
+        let scope = TaxScope {
+            user,
+            taxpayer: entry.taxpayer,
+            portfolios: entry.portfolios,
+        };
+        let assessment = match load(store, &scope, today).await {
+            Ok(loaded) => assess(&loaded.input(), year).map_err(tax_error),
+            Err(error) => Err(error),
+        };
+        out.push((scope.taxpayer, assessment));
+    }
+    Ok(out)
 }
 
 fn darf_code(code: &str) -> ApiResult<&'static str> {
@@ -1172,14 +1267,15 @@ fn amount(name: &str, value: Decimal) -> ApiResult<Decimal> {
 /// `GET /tax/months?year=`: os 12 meses do ano (o ano de hoje, sem `year`).
 pub async fn months(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiQuery(query): ApiQuery<YearQuery>,
 ) -> ApiResult<Json<MonthsDto>> {
     let today = today();
     let year = query.year.unwrap_or(today.year());
-    let (loaded, assessment) = months_of(&state, &user, year).await?;
-    let payments = state.store.darf_payments(user.id, year).await?;
+    let (loaded, assessment) = months_of(&state, &scope, year).await?;
+    let payments = state.store.darf_payments(scope.taxpayer.id, year).await?;
     Ok(Json(MonthsDto {
+        taxpayer: TaxpayerDto::from(&scope.taxpayer),
         year,
         since_year: loaded.since_year,
         covered_years: covered_years(),
@@ -1192,17 +1288,19 @@ pub async fn months(
             .collect(),
         closing: BalanceDto::new(&assessment.closing.losses, &assessment.closing.pending_darf),
         skipped: loaded.book.skipped.iter().map(SkippedDto::from).collect(),
+        pending_transfers: pending_of(&loaded),
+        doubts: loaded.doubts(),
     }))
 }
 
 /// `GET /tax/irpf/{year}`: Bens e Direitos, rendimentos e o saldo do ano.
 pub async fn irpf(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath(year): ApiPath<i32>,
 ) -> ApiResult<Json<IrpfDto>> {
     let year = check_year(year)?;
-    let loaded = load(&state.store, user.id, today()).await?;
+    let loaded = load(&state.store, &scope, today()).await?;
     let report = annual_report(&loaded.input(), &loaded.incomes, year).map_err(tax_error)?;
     let skipped = loaded
         .book
@@ -1216,20 +1314,25 @@ pub async fn irpf(
         )
         .map(SkippedDto::from)
         .collect();
-    Ok(Json(IrpfDto::new(&report, loaded.since_year, skipped)))
+    Ok(Json(IrpfDto::new(
+        &report,
+        &loaded,
+        &scope.taxpayer,
+        skipped,
+    )))
 }
 
 /// `POST /tax/darfs/{year}/{month}/paid`: marca o DARF do mês como pago, com o
 /// valor de agora. Só um DARF que existe (a pagar) pode ser marcado.
 pub async fn mark_paid(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiJson(body): ApiJson<PaidRequest>,
 ) -> ApiResult<Json<DarfDto>> {
     let month = month_number(month)?;
     let code = darf_code(&body.code)?;
-    let (_, assessment) = months_of(&state, &user, year).await?;
+    let (_, assessment) = months_of(&state, &scope, year).await?;
     let darf = assessment
         .months
         .iter()
@@ -1239,7 +1342,14 @@ pub async fn mark_paid(
         .ok_or_else(|| not_due(code, year, month))?;
     let paid = state
         .store
-        .mark_darf_paid(user.id, year, month, code, darf.amount)
+        .mark_darf_paid(
+            scope.user,
+            scope.taxpayer.id,
+            year,
+            month,
+            code,
+            darf.amount,
+        )
         .await?;
     Ok(Json(DarfDto::new(darf, Some(&paid))))
 }
@@ -1247,7 +1357,7 @@ pub async fn mark_paid(
 /// `DELETE /tax/darfs/{year}/{month}/paid?code=`: tira a marca.
 pub async fn unmark_paid(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiQuery(query): ApiQuery<CodeQuery>,
 ) -> ApiResult<StatusCode> {
@@ -1255,7 +1365,7 @@ pub async fn unmark_paid(
     let code = darf_code(&query.code)?;
     if state
         .store
-        .unmark_darf_paid(user.id, year, month, code)
+        .unmark_darf_paid(scope.taxpayer.id, year, month, code)
         .await?
     {
         Ok(StatusCode::NO_CONTENT)
@@ -1276,14 +1386,14 @@ pub async fn rules(_user: CurrentUser, ApiPath(year): ApiPath<i32>) -> ApiResult
 /// (a pagar).
 pub async fn late(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiQuery(query): ApiQuery<LateQuery>,
 ) -> ApiResult<Json<LateDto>> {
     let month = month_number(month)?;
     let code = darf_code(&query.code)?;
     let pay_on = pay_date(query.pay_on.as_deref(), today())?;
-    let (_, assessment) = months_of(&state, &user, year).await?;
+    let (_, assessment) = months_of(&state, &scope, year).await?;
     let darf = assessment
         .months
         .iter()
@@ -1311,7 +1421,7 @@ pub async fn late(
 /// `PUT /tax/withholding/{year}/{month}`: o IR retido do mês, da nota.
 pub async fn put_withholding(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiJson(body): ApiJson<WithholdingRequest>,
 ) -> ApiResult<Json<InformedWithholdingDto>> {
@@ -1319,7 +1429,7 @@ pub async fn put_withholding(
     let value = amount("O IR retido", body.amount)?;
     state
         .store
-        .set_informed_withholding(user.id, period, value)
+        .set_informed_withholding(scope.user, scope.taxpayer.id, period, value)
         .await?;
     Ok(Json(InformedWithholdingDto {
         year: period.year,
@@ -1331,13 +1441,13 @@ pub async fn put_withholding(
 /// `DELETE /tax/withholding/{year}/{month}`: volta o mês para a regra.
 pub async fn delete_withholding(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
 ) -> ApiResult<StatusCode> {
     let period = period_of(year, month)?;
     if state
         .store
-        .clear_informed_withholding(user.id, period)
+        .clear_informed_withholding(scope.taxpayer.id, period)
         .await?
     {
         Ok(StatusCode::NO_CONTENT)
@@ -1349,16 +1459,16 @@ pub async fn delete_withholding(
 /// `GET /tax/carryforward`: o saldo de antes do Prumo (zero se não informado).
 pub async fn get_carryforward(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
 ) -> ApiResult<Json<CarryforwardDto>> {
-    let stored = state.store.tax_carryforward(user.id).await?;
-    Ok(Json(CarryforwardDto::new(stored)))
+    let stored = state.store.tax_carryforward(scope.taxpayer.id).await?;
+    Ok(Json(CarryforwardDto::new(&scope.taxpayer, stored)))
 }
 
 /// `PUT /tax/carryforward`: troca o saldo inteiro.
 pub async fn put_carryforward(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: TaxScope,
     ApiJson(body): ApiJson<CarryforwardRequest>,
 ) -> ApiResult<Json<CarryforwardDto>> {
     let value = StoredCarryforward {
@@ -1370,8 +1480,11 @@ pub async fn put_carryforward(
         pending_exchange_darf: amount("O DARF 6015 acumulado", body.pending_exchange_darf)?,
         pending_capital_gain_darf: amount("O DARF 4600 acumulado", body.pending_capital_gain_darf)?,
     };
-    state.store.set_tax_carryforward(user.id, &value).await?;
-    Ok(Json(CarryforwardDto::new(Some(value))))
+    state
+        .store
+        .set_tax_carryforward(scope.user, scope.taxpayer.id, &value)
+        .await?;
+    Ok(Json(CarryforwardDto::new(&scope.taxpayer, Some(value))))
 }
 
 #[cfg(test)]
