@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import type { AssetRisk, Risk, RiskMetrics, RiskWindow } from "../api/riskTypes";
+import type { AssetRisk, CurvePoint, Diversification, Risk, RiskMetrics, RiskWindow } from "../api/riskTypes";
 import type { AssetClass } from "../api/types";
 
 /**
@@ -65,7 +65,7 @@ export function sampleRisk(window: RiskWindow = "12m"): Risk {
     from: FROM[window],
     to: "2026-11-26",
     trading_days: DAYS[window],
-    limits: { min_returns: 20, min_common: 60, trading_days_per_year: 252 },
+    limits: { min_returns: 20, min_common: 60, trading_days_per_year: 252, rolling_days: 63 },
     rebuilding_since: null,
     portfolio: m(8.42, 11.37, -6.85),
     benchmark: { code: "ibov", label: "Ibovespa", ...m(17.9, 9.12, -12.4, null) },
@@ -91,10 +91,169 @@ export function sampleRisk(window: RiskWindow = "12m"): Risk {
         { a: "a-hglg", b: "a-trxf", value: 0.52, days: DAYS[window] },
       ],
     },
+    drawdown_series: sampleDrawdownSeries(window),
+    rolling_volatility: sampleRollingVolatility(window),
   };
 }
 
 const WINDOWS: readonly RiskWindow[] = ["6m", "12m", "24m", "36m", "60m"];
+
+/* ---------------- As curvas da queda e da volatilidade móvel (fictícias) ---------------- */
+
+type Anchor = readonly [string, number];
+
+const DAY_MS = 86_400_000;
+const time = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+
+/** Os dias úteis de `from` a `to` (os pregões fictícios), como `AAAA-MM-DD`. */
+function weekdays(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let t = time(from); t <= time(to); t += DAY_MS) {
+    const day = new Date(t);
+    if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6) days.push(day.toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+/** A interpolação linear entre as âncoras (antes da primeira e depois da última, o valor delas). */
+function between(anchors: readonly Anchor[], iso: string): number {
+  const t = time(iso);
+  const first = anchors[0];
+  const last = anchors.at(-1);
+  if (!first || !last) return 0;
+  if (t <= time(first[0])) return first[1];
+  if (t >= time(last[0])) return last[1];
+  const at = anchors.findIndex(([date]) => time(date) >= t);
+  const [fromDate, fromValue] = anchors[at - 1] ?? first;
+  const [toDate, toValue] = anchors[at] ?? last;
+  const share = (t - time(fromDate)) / (time(toDate) - time(fromDate));
+  return fromValue + (toValue - fromValue) * share;
+}
+
+/**
+ * Um balanço fixo para a curva não ser uma poligonal reta. Some até 2 dias
+ * de cada âncora (o pico, o fundo e a volta ficam exatos) e cresce até o
+ * máximo 4 dias depois.
+ */
+function wobble(anchors: readonly Anchor[], iso: string, i: number, amplitude: number): number {
+  const nearest = Math.min(...anchors.map(([date]) => Math.abs(time(date) - time(iso)) / DAY_MS));
+  return Math.sin(i * 1.7) * Math.cos(i * 0.37) * amplitude * Math.min(1, Math.max(0, nearest - 2) / 4);
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** A queda da carteira: pico em 04/03, fundo de −6,85% em 08/04, volta em 21/05, novo pico em 12/10 e −2,1% hoje. */
+const OWN_DRAWDOWN: readonly Anchor[] = [
+  ["2025-11-26", 0],
+  ["2026-01-15", 0],
+  ["2026-02-10", -2.4],
+  ["2026-03-04", 0],
+  ["2026-04-08", -6.85],
+  ["2026-05-21", 0],
+  ["2026-07-06", 0],
+  ["2026-08-05", -3.1],
+  ["2026-09-10", -0.8],
+  ["2026-10-12", 0],
+  ["2026-11-26", -2.1],
+];
+
+/** A do Ibovespa: mesmo pico, queda de −12,4% que ainda não voltou, −8,4% hoje. */
+const INDEX_DRAWDOWN: readonly Anchor[] = [
+  ["2025-11-26", 0],
+  ["2026-03-04", 0],
+  ["2026-04-08", -12.4],
+  ["2026-06-10", -9],
+  ["2026-09-01", -7],
+  ["2026-11-26", -8.4],
+];
+
+/** A volatilidade de 63 pregões: a da carteira cai de 11,2% (há 6 meses) para 8,0%; a do Ibovespa fica perto de 17%. */
+const OWN_VOLATILITY: readonly Anchor[] = [
+  ["2026-02-25", 10.8],
+  ["2026-05-26", 11.2],
+  ["2026-08-14", 9.6],
+  ["2026-11-26", 8],
+];
+const INDEX_VOLATILITY: readonly Anchor[] = [
+  ["2026-02-25", 16],
+  ["2026-05-26", 19.5],
+  ["2026-08-14", 18.2],
+  ["2026-11-26", 16.8],
+];
+
+/**
+ * A queda desde o pico de cada pregão da janela (`drawdown_series`): nunca
+ * acima de zero, com o pico, o fundo e a volta exatos nas âncoras.
+ */
+export function sampleDrawdownSeries(window: RiskWindow): CurvePoint[] {
+  return weekdays(FROM[window], "2026-11-26").map((date, i) => {
+    const wobbled = (anchors: readonly Anchor[]) =>
+      round3(Math.min(0, between(anchors, date) + wobble(anchors, date, i, 0.15)));
+    return { date, portfolio: wobbled(OWN_DRAWDOWN), benchmark: wobbled(INDEX_DRAWDOWN) };
+  });
+}
+
+/** A volatilidade móvel (`rolling_volatility`): só depois de 63 pregões na janela, como o servidor. */
+export function sampleRollingVolatility(window: RiskWindow, days = 63): CurvePoint[] {
+  return weekdays(FROM[window], "2026-11-26")
+    .map((date, i) => ({ date, i }))
+    .filter(({ i }) => i >= days)
+    .map(({ date, i }) => ({
+      date,
+      portfolio: round3(between(OWN_VOLATILITY, date) + wobble(OWN_VOLATILITY, date, i, 0.35)),
+      benchmark: round3(between(INDEX_VOLATILITY, date) + wobble(INDEX_VOLATILITY, date, i, 0.5)),
+    }));
+}
+
+/** O nome do ativo na matriz de exemplo, para os pares opostos. */
+const NAMES: Record<string, string> = {
+  "a-itsa": "ITSA4",
+  "a-hglg": "HGLG11",
+  "a-knri": "KNRI11",
+  "a-btlg": "BTLG11",
+  "a-trxf": "TRXF11",
+  "a-mxrf": "MXRF11",
+  "a-btc": "BTC",
+};
+
+/**
+ * A diversificação de um `Risk` de exemplo: a média simples dos pares da
+ * matriz e os 5 de menor correlação, a mesma conta do servidor. As janelas
+ * mais longas andam um pouco mais separadas (a média cai com o tempo) e, nas
+ * mais curtas, entram menos ativos.
+ */
+export function sampleDiversification(risk: Risk = sampleRisk()): Diversification {
+  const { asset_ids: ids, values } = risk.correlation;
+  const label = (id: string) => risk.assets.find((a) => a.asset_id === id)?.label ?? NAMES[id] ?? id;
+  const pairs = values.flatMap((row, r) =>
+    row.flatMap((value, c) => (c > r && value !== null ? [{ r, c, value }] : [])),
+  );
+  const mean = pairs.reduce((sum, p) => sum + p.value, 0) / Math.max(pairs.length, 1);
+  const lowest = [...pairs]
+    .sort((x, y) => x.value - y.value || x.r - y.r || x.c - y.c)
+    .slice(0, 5)
+    .map(({ r, c, value }) => ({
+      a: ids[r] ?? "",
+      b: ids[c] ?? "",
+      a_label: label(ids[r] ?? ""),
+      b_label: label(ids[c] ?? ""),
+      value,
+      days: 249,
+    }));
+  const slope: Record<RiskWindow, number> = { "6m": 0.05, "12m": 0, "24m": -0.03, "36m": -0.05, "60m": -0.06 };
+  return {
+    to: "2026-11-26",
+    min_common: 60,
+    rebuilding_since: null,
+    windows: WINDOWS.map((window) => ({
+      window,
+      assets: ids.length,
+      pairs: pairs.length,
+      average: round2(mean + slope[window]),
+      lowest_pairs: lowest,
+    })),
+  };
+}
 
 export const riskHandlers = [
   http.get("/api/v1/risk", ({ request }) => {
@@ -114,6 +273,7 @@ export const riskHandlers = [
     }
     return HttpResponse.json(sampleRisk(window));
   }),
+  http.get("/api/v1/risk/diversification", () => HttpResponse.json(sampleDiversification())),
 ];
 
 type Group = "stock" | "fii" | "bond" | "crypto" | "us";

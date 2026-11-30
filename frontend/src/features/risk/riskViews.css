@@ -1,0 +1,129 @@
+/*
+ * As visões da saúde do Risco: queda desde o pico, volatilidade móvel e
+ * diversificação (docs/risco.md). Só as séries comuns de `styles/tokens.css`:
+ * a carteira em `--series-portfolio`, o Ibovespa em `--series-ibov`, o resto em
+ * cinza (`--series-context`) e a mensagem em `--series-focus`. Nenhuma cor de
+ * "bom" ou "ruim": o sinal e a palavra escritos dizem o sentido.
+ */
+
+/* A legenda com os valores só entra quando o painel é estreito demais para o rótulo da ponta (docs/design.md, "Rótulo direto"). */
+.risk-legend {
+  display: none;
+}
+
+@container (max-width: 479px) {
+  .risk-legend {
+    display: block;
+  }
+}
+
+/* As marcas da maior queda, escritas com a data: o número liga cada uma à bolinha do desenho. */
+.risk-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.risk-marks__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.risk-marks__item strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-marks__dot {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border: 2px solid var(--series-portfolio);
+  border-radius: 50%;
+  background: var(--surface-strong);
+  color: var(--text);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.risk-marks__item--open {
+  color: var(--text-subtle);
+}
+
+/* A correlação média por janela: barras na mesma escala (de 0 a 1), cinza; a janela escolhida na cor da mensagem. */
+.risk-avg {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.risk-avg__row {
+  display: grid;
+  grid-template-columns: minmax(4.5em, 5.5em) minmax(0, 1fr) 3em;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 2px;
+  font-size: var(--text-sm);
+}
+
+.risk-avg__label {
+  color: var(--text-muted);
+}
+
+.risk-avg__row.is-selected .risk-avg__label {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.risk-avg__bar {
+  display: block;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+}
+
+.risk-avg__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--series-context);
+}
+
+.risk-avg__row.is-selected .risk-avg__bar > span {
+  background: var(--series-focus);
+}
+
+.risk-avg__value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.risk-avg__note {
+  grid-column: 2 / -1;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* Painel largo: a nota cabe na mesma linha, e as cinco janelas ocupam pouca altura. */
+@container (min-width: 560px) {
+  .risk-avg__row {
+    grid-template-columns: minmax(4.5em, 5.5em) minmax(0, 1fr) 3em 12em;
+  }
+
+  .risk-avg__note {
+    grid-column: auto;
+  }
+}

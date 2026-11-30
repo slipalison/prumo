@@ -36,6 +36,13 @@ pub const MIN_COMMON_RETURNS: usize = 60;
 pub const MAX_STALE_DAYS: i64 = 10;
 /// Quantos pares a tela destaca como os que mais andam juntos.
 pub const TOP_PAIRS: usize = 5;
+/// Quantos pares a tela destaca como os que mais andam em sentido oposto.
+pub const LOWEST_PAIRS: usize = 5;
+/// A janela da volatilidade móvel, em pregões (uns três meses).
+pub const ROLLING_DAYS: usize = 63;
+/// Retornos mínimos dentro da janela móvel: até 3 pregões sem retorno (série
+/// que parou por dias) ainda dão o número; com menos, o ponto não existe.
+pub const MIN_ROLLING_RETURNS: usize = 60;
 /// Folga antes do começo da janela: o fechamento de base fica antes dela.
 const BASE_MARGIN_DAYS: i64 = 10;
 
@@ -245,6 +252,53 @@ pub fn max_drawdown(points: &[(Date, f64)]) -> Option<Drawdown> {
     })
 }
 
+/// A queda de cada data em relação ao maior nível visto até ela, em fração
+/// (0 no pico, −0,25 = 25% abaixo). É a mesma conta de [`max_drawdown`], data
+/// a data: o menor valor da série é a queda máxima. Onde a série não tem nível
+/// (antes de começar, depois de parar), `None`.
+pub fn drawdown_series(levels: &[Option<f64>]) -> Vec<Option<f64>> {
+    let mut peak: Option<f64> = None;
+    levels
+        .iter()
+        .map(|level| {
+            let value = (*level)?;
+            let top = peak.map_or(value, |p| p.max(value));
+            peak = Some(top);
+            Some(value / top - 1.0)
+        })
+        .collect()
+}
+
+/// A volatilidade anualizada dos `window` retornos que terminam em cada data
+/// (a posição `i` olha as posições `i-window+1..=i`), pela mesma
+/// [`annualized_volatility`] do topo da tela. A posição 0 de uma série
+/// alinhada é a base e nunca tem retorno, então o primeiro ponto é o de
+/// índice `window`; a série que começa depois dela só tem ponto a partir da
+/// janela inteira. Retorno que falta no meio da janela (série que parou) é
+/// pulado, e com menos de [`MIN_ROLLING_RETURNS`] retornos o ponto é `None`.
+pub fn rolling_volatility(returns: &[Option<f64>], window: usize) -> Vec<Option<f64>> {
+    let needed = MIN_ROLLING_RETURNS.min(window);
+    // A janela só vale inteira dentro da série: o começo dela não é "pregão sem
+    // retorno", é série que ainda não existia.
+    let first = returns.iter().position(Option::is_some);
+    (0..returns.len())
+        .map(|i| {
+            if first.is_none_or(|f| i + 1 < f + window) {
+                return None;
+            }
+            let inside: Vec<f64> = returns[i + 1 - window..=i]
+                .iter()
+                .flatten()
+                .copied()
+                .collect();
+            if inside.len() < needed {
+                return None;
+            }
+            annualized_volatility(&inside)
+        })
+        .collect()
+}
+
 /// O que a tela mostra de uma série na janela.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
@@ -353,9 +407,8 @@ pub struct Pair {
     pub days: usize,
 }
 
-/// Os `n` pares (fora da diagonal) com a maior correlação, do maior para o
-/// menor; no empate, a ordem das linhas.
-pub fn top_pairs(matrix: &[Vec<Option<(f64, usize)>>], n: usize) -> Vec<Pair> {
+/// Os pares da matriz (fora da diagonal) que têm número, na ordem das linhas.
+fn pairs_of(matrix: &[Vec<Option<(f64, usize)>>]) -> Vec<Pair> {
     let mut pairs: Vec<Pair> = Vec::new();
     for (a, row) in matrix.iter().enumerate() {
         for (b, cell) in row.iter().enumerate().skip(a + 1) {
@@ -369,6 +422,13 @@ pub fn top_pairs(matrix: &[Vec<Option<(f64, usize)>>], n: usize) -> Vec<Pair> {
             }
         }
     }
+    pairs
+}
+
+/// Os `n` pares (fora da diagonal) com a maior correlação, do maior para o
+/// menor; no empate, a ordem das linhas.
+pub fn top_pairs(matrix: &[Vec<Option<(f64, usize)>>], n: usize) -> Vec<Pair> {
+    let mut pairs = pairs_of(matrix);
     pairs.sort_by(|x, y| {
         y.value
             .total_cmp(&x.value)
@@ -376,6 +436,32 @@ pub fn top_pairs(matrix: &[Vec<Option<(f64, usize)>>], n: usize) -> Vec<Pair> {
     });
     pairs.truncate(n);
     pairs
+}
+
+/// Os `n` pares com a menor correlação (os que mais andam em sentido oposto,
+/// ou os que menos andam juntos), do menor para o maior; no empate, a ordem das
+/// linhas.
+pub fn lowest_pairs(matrix: &[Vec<Option<(f64, usize)>>], n: usize) -> Vec<Pair> {
+    let mut pairs = pairs_of(matrix);
+    pairs.sort_by(|x, y| {
+        x.value
+            .total_cmp(&y.value)
+            .then((x.a, x.b).cmp(&(y.a, y.b)))
+    });
+    pairs.truncate(n);
+    pairs
+}
+
+/// A correlação média simples dos pares da matriz (fora da diagonal, só os que
+/// têm número) e quantos pares entraram. `None` sem nenhum par. É a medida
+/// honesta e fácil de explicar; a ponderada pelo peso não existe aqui.
+pub fn average_correlation(matrix: &[Vec<Option<(f64, usize)>>]) -> Option<(f64, usize)> {
+    let pairs = pairs_of(matrix);
+    if pairs.is_empty() {
+        return None;
+    }
+    let total: f64 = pairs.iter().map(|p| p.value).sum();
+    Some((total / pairs.len() as f64, pairs.len()))
 }
 
 /// Um ativo na conta da contribuição para o risco.
@@ -622,6 +708,92 @@ mod tests {
         assert_eq!((top[0].a, top[0].b), (0, 1));
         assert!(close(top[0].value, 1.0));
         assert!(top[0].value >= top[1].value);
+    }
+
+    #[test]
+    fn lowest_pairs_and_average_by_hand() {
+        let a: Vec<Option<f64>> = (0..70).map(|i| Some(((i * 7) % 11) as f64)).collect();
+        let minus: Vec<Option<f64>> = a.iter().map(|x| x.map(|v| -2.0 * v)).collect();
+        let c: Vec<Option<f64>> = (0..70).map(|i| Some(((i * 5) % 13) as f64)).collect();
+        let matrix = correlation_matrix(&[&a, &minus, &c]);
+        let low = lowest_pairs(&matrix, 2);
+        assert_eq!(low.len(), 2);
+        assert_eq!((low[0].a, low[0].b), (0, 1));
+        assert!(close(low[0].value, -1.0));
+        assert!(low[0].value <= low[1].value);
+        // A média é a dos três pares, cada um uma vez (a diagonal fica fora).
+        let (average, count) = average_correlation(&matrix).unwrap();
+        let sum = matrix[0][1].unwrap().0 + matrix[0][2].unwrap().0 + matrix[1][2].unwrap().0;
+        assert_eq!(count, 3);
+        assert!(close(average, sum / 3.0));
+        // Par sem número (poucas datas) não entra; sem nenhum par, sem média.
+        let late: Vec<Option<f64>> = (0..70)
+            .map(|i| (i >= 30).then_some(1.0 + i as f64))
+            .collect();
+        let sparse = correlation_matrix(&[&a, &late]);
+        assert_eq!(average_correlation(&sparse), None);
+        assert!(lowest_pairs(&sparse, 5).is_empty());
+        assert_eq!(average_correlation(&[]), None);
+    }
+
+    #[test]
+    fn drawdown_series_by_hand_and_its_minimum_is_the_max_drawdown() {
+        let d = days(date!(2026 - 01 - 01), 7);
+        let values = [100.0, 120.0, 90.0, 96.0, 84.0, 121.0, 110.0];
+        let levels: Vec<Option<f64>> = values.iter().map(|v| Some(*v)).collect();
+        let series = drawdown_series(&levels);
+        let expected = [0.0, 0.0, -0.25, -0.2, -0.3, 0.0, 110.0 / 121.0 - 1.0];
+        for (got, want) in series.iter().zip(expected) {
+            assert!(close(got.unwrap(), want), "{got:?} {want}");
+        }
+        let points: Levels = d.iter().copied().zip(values).collect();
+        let worst = series.iter().flatten().copied().fold(0.0, f64::min);
+        assert!(close(worst, max_drawdown(&points).unwrap().depth));
+        // Onde a série não tem nível, não há queda (e o pico não é inventado).
+        let gap = drawdown_series(&[None, Some(10.0), None, Some(9.0)]);
+        assert_eq!(gap[0], None);
+        assert_eq!(gap[2], None);
+        assert!(close(gap[3].unwrap(), -0.1));
+    }
+
+    #[test]
+    fn rolling_volatility_ends_where_the_top_number_does() {
+        // 64 níveis = base + 63 retornos: o último ponto da linha móvel é a
+        // própria volatilidade da janela de 63 pregões do topo da tela.
+        let calendar = days(date!(2026 - 01 - 01), 64);
+        let levels: Vec<Option<f64>> = (0..64)
+            .map(|i| Some(100.0 * (1.0 + 0.01 * ((i * 7) % 5) as f64 - 0.02)))
+            .collect();
+        let daily = returns(&levels);
+        let rolling = rolling_volatility(&daily, ROLLING_DAYS);
+        assert_eq!(rolling.len(), 64);
+        assert!(rolling[..ROLLING_DAYS].iter().all(Option::is_none));
+        let tip = rolling[63].unwrap();
+        let top = metrics(&calendar, &levels).unwrap().volatility.unwrap();
+        assert!(close(tip, top), "{tip} {top}");
+    }
+
+    #[test]
+    fn rolling_volatility_tolerates_few_gaps_and_needs_enough_days() {
+        // Série que para por 3 pregões: 60 de 63 retornos, o ponto existe.
+        let mut daily: Vec<Option<f64>> = (0..130)
+            .map(|i| Some(if i % 2 == 0 { 0.01 } else { -0.01 }))
+            .collect();
+        daily[0] = None;
+        for gap in &mut daily[100..103] {
+            *gap = None;
+        }
+        let rolling = rolling_volatility(&daily, ROLLING_DAYS);
+        assert!(rolling[110].is_some());
+        // O mesmo, com 4 sem retorno dentro da janela: sem ponto.
+        daily[103] = None;
+        let rolling = rolling_volatility(&daily, ROLLING_DAYS);
+        assert_eq!(rolling[110], None);
+        // Janela totalmente a frente de uma série curta: sem ponto nenhum.
+        assert!(rolling_volatility(&daily[..40], ROLLING_DAYS)
+            .iter()
+            .all(Option::is_none));
+        assert!(rolling_volatility(&[], ROLLING_DAYS).is_empty());
     }
 
     #[test]

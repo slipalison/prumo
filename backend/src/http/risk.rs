@@ -1,19 +1,23 @@
 //! Risco da carteira: volatilidade, queda máxima, correlação e risco × retorno
 //! (handler e DTOs). Método e limites em `docs/risco.md`.
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
+use uuid::Uuid;
 
 use super::{ApiQuery, AppState, CurrentUser};
 use crate::domain::risk::{
-    Drawdown, Metrics, RiskWindow, MIN_COMMON_RETURNS, MIN_RETURNS, TRADING_DAYS_PER_YEAR,
+    Drawdown, Metrics, RiskWindow, MIN_COMMON_RETURNS, MIN_RETURNS, ROLLING_DAYS,
+    TRADING_DAYS_PER_YEAR,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
-use crate::risk::{self as service, AssetRisk, ModelReport, PairReport};
+use crate::risk::{self as service, AssetRisk, CurvePoint, ModelReport, PairReport};
 
 #[derive(Debug, Deserialize)]
 pub struct RiskQuery {
@@ -173,6 +177,27 @@ pub struct LimitsDto {
     min_returns: usize,
     min_common: usize,
     trading_days_per_year: f64,
+    /// Pregões da janela da volatilidade móvel (`rolling_volatility`).
+    rolling_days: usize,
+}
+
+/// Uma data de uma curva: o valor da carteira e o do Ibovespa, em %. Cada lado
+/// é `null` onde a série não existe ou não tem pregões bastantes.
+#[derive(Debug, Serialize)]
+pub struct CurvePointDto {
+    date: String,
+    portfolio: Option<f64>,
+    benchmark: Option<f64>,
+}
+
+impl From<&CurvePoint> for CurvePointDto {
+    fn from(p: &CurvePoint) -> Self {
+        Self {
+            date: day(p.date),
+            portfolio: p.portfolio.map(percent),
+            benchmark: p.benchmark.map(percent),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -189,6 +214,11 @@ pub struct RiskResponse {
     model: Option<ModelDto>,
     assets: Vec<AssetDto>,
     correlation: CorrelationDto,
+    /// Queda desde o pico da janela, em % (0 no pico, negativo abaixo). O menor
+    /// valor de cada lado é a queda máxima de `portfolio` e `benchmark`.
+    drawdown_series: Vec<CurvePointDto>,
+    /// Volatilidade dos últimos `limits.rolling_days` pregões, anualizada, em %.
+    rolling_volatility: Vec<CurvePointDto>,
 }
 
 pub async fn risk(
@@ -212,6 +242,7 @@ pub async fn risk(
             min_returns: MIN_RETURNS,
             min_common: MIN_COMMON_RETURNS,
             trading_days_per_year: TRADING_DAYS_PER_YEAR,
+            rolling_days: ROLLING_DAYS,
         },
         rebuilding_since,
         portfolio: report.portfolio.map(MetricsDto::from),
@@ -237,6 +268,100 @@ pub async fn risk(
                 .collect(),
             top_pairs: report.correlation.pairs.iter().map(PairDto::from).collect(),
         },
+        drawdown_series: report
+            .drawdown_series
+            .iter()
+            .map(CurvePointDto::from)
+            .collect(),
+        rolling_volatility: report
+            .rolling_volatility
+            .iter()
+            .map(CurvePointDto::from)
+            .collect(),
+    }))
+}
+
+/// Um par da diversificação, com o nome dos dois ativos.
+#[derive(Debug, Serialize)]
+pub struct LabeledPairDto {
+    a: String,
+    b: String,
+    a_label: String,
+    b_label: String,
+    value: f64,
+    days: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DiversificationWindowDto {
+    window: &'static str,
+    /// Ativos que entram na matriz da janela (com pregões bastantes nela).
+    assets: usize,
+    /// Pares com número, fora da diagonal.
+    pairs: usize,
+    /// Média simples da correlação dos pares; `null` sem nenhum par.
+    average: Option<f64>,
+    /// Os pares de menor correlação, do menor para o maior.
+    lowest_pairs: Vec<LabeledPairDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DiversificationResponse {
+    /// O último pregão guardado.
+    to: Option<String>,
+    min_common: usize,
+    rebuilding_since: Option<String>,
+    /// Uma por janela, da menor para a maior (6m, 12m, 24m, 36m, 60m).
+    windows: Vec<DiversificationWindowDto>,
+}
+
+/// A correlação média dos pares em cada janela e os pares que mais andam em
+/// sentido oposto: as cinco janelas de uma vez, sobre o que já está no banco.
+pub async fn diversification(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<DiversificationResponse>> {
+    let reports =
+        service::report_all_windows(&state.store, user.id, OffsetDateTime::now_utc()).await?;
+    let rebuilding_since = state
+        .store
+        .dirty_since(user.id)
+        .await?
+        .map(|dirty| day(dirty.since));
+    // Os nomes são os da carteira de hoje, os mesmos em todas as janelas.
+    let labels: HashMap<Uuid, &str> = reports
+        .iter()
+        .flat_map(|r| r.assets.iter())
+        .map(|a| (a.asset_id, a.label.as_str()))
+        .collect();
+    let name = |id: Uuid| labels.get(&id).copied().unwrap_or_default().to_owned();
+    let windows = reports
+        .iter()
+        .map(|r| DiversificationWindowDto {
+            window: r.window.as_str(),
+            assets: r.correlation.assets.len(),
+            pairs: r.correlation.average.map_or(0, |(_, count)| count),
+            average: r.correlation.average.map(|(value, _)| coefficient(value)),
+            lowest_pairs: r
+                .correlation
+                .lowest_pairs
+                .iter()
+                .map(|p| LabeledPairDto {
+                    a: p.a.to_string(),
+                    b: p.b.to_string(),
+                    a_label: name(p.a),
+                    b_label: name(p.b),
+                    value: coefficient(p.value),
+                    days: p.days,
+                })
+                .collect(),
+        })
+        .collect();
+    Ok(Json(DiversificationResponse {
+        to: reports.last().and_then(|r| r.to).map(day),
+        min_common: MIN_COMMON_RETURNS,
+        rebuilding_since,
+        windows,
     }))
 }
 

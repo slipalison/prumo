@@ -1,4 +1,4 @@
-# Risco: volatilidade, queda máxima, correlação e risco × retorno
+# Risco: volatilidade, queda máxima, correlação, diversificação e risco × retorno
 
 A tela `#/desempenho/risco` (o chip "Risco →" nas ações do cabeçalho do
 Desempenho) pergunta "sua carteira oscila mais que o Ibovespa?" e responde
@@ -191,6 +191,63 @@ para menos com 20 pontos). `MIN_COMMON_RETURNS = 60` (uns 3 meses de pregões):
 com 60 pontos, dois ativos sem relação nenhuma ainda mostram correlação de até
 ±0,13 por acaso; com menos, o número diria pouco. A matriz não mostra o par com
 menos de 60 pregões em comum (`—`).
+
+### As curvas no tempo: queda desde o pico e volatilidade móvel
+
+As duas curvas vêm no mesmo `GET /risk` (`drawdown_series` e
+`rolling_volatility`), da **mesma série alinhada** e **pelas mesmas funções**
+dos números do topo da tela, para a ponta de cada linha bater sempre com eles:
+
+- **Queda desde o pico** (`domain::risk::drawdown_series`): em cada pregão com
+  nível, `nível / maior nível visto até ali − 1`, com o maior nível contado
+  desde o fechamento de base. É a conta de `max_drawdown` data a data, então o
+  **menor valor da série é a queda máxima** do topo (o teste de integração
+  confere: `portfolio.drawdown.depth_percent` e `benchmark.drawdown.depth_percent`
+  são o mínimo de cada coluna, e o Ibovespa bate com a conta feita à mão). A
+  série da carteira só existe com retornos bastantes (`MIN_RETURNS`), como a
+  queda máxima; o pico, o fundo e a volta que a tela marca são os do
+  `drawdown` da faixa, não uma segunda conta.
+- **Volatilidade móvel** (`domain::risk::rolling_volatility`): o mesmo
+  `annualized_volatility` (desvio-padrão amostral × √252) dos **63 retornos** que
+  terminam em cada pregão (`ROLLING_DAYS`, uns três meses). Dentro da janela, o
+  primeiro ponto é o 63º pregão depois da base; a carteira mais nova que a
+  janela só tem ponto a partir de 63 retornos dela. Retorno que falta dentro
+  da janela móvel (uma série que parou por dias) é pulado, com o mínimo de 60 dos
+  63 (`MIN_ROLLING_RETURNS`); abaixo disso o ponto é `null`, e o do Ibovespa que
+  falta num pregão não quebra a conta (o último fechamento vale por até 10 dias,
+  como em toda a tela). **A ponta é a volatilidade dos últimos 63 pregões; o
+  número do topo é a da janela inteira.** São a mesma conta em janelas
+  diferentes: coincidem só quando a janela tem 63 retornos (o teste
+  `rolling_volatility_ends_where_the_top_number_does` prova isso). A tela diz
+  "dos últimos 63 pregões" no subtítulo e no ⓘ para ninguém estranhar a
+  diferença.
+- Cada ponto da curva da carteira e do Ibovespa fica `null` onde a série não
+  existe; a lista só traz as datas em que ao menos um dos lados existe (vazia
+  sem série nenhuma). Janela de 5 anos: ~1.250 pontos por curva, uns 50 kB.
+
+### Diversificação: a correlação média por janela
+
+`GET /risk/diversification` devolve, para cada uma das cinco janelas, a
+**média simples** dos pares da matriz de correlação (fora da diagonal, só os
+pares com `MIN_COMMON_RETURNS` pregões em comum) e os 5 pares de **menor**
+correlação (`lowest_pairs`, `domain::risk::average_correlation` e
+`lowest_pairs`). A média ponderada pelo peso não existe aqui: a simples é a
+medida honesta e fácil de explicar.
+
+**Por que uma consulta no servidor e não cinco chamadas ao `/risk`.** Cada
+`/risk` lê do banco o histórico de todos os ativos (a carteira, os fechamentos,
+os desdobramentos e os proventos); cinco chamadas leriam cinco vezes o mesmo
+dado, e a tela ficaria com cinco estados de carregamento e de erro. A consulta
+lê **uma vez**, com a folga da janela mais longa, e a conta de cada janela
+(`risk::report_all_windows`) recorta as séries a partir da folga da própria
+janela, de modo que o resultado é o de `/risk?window=` daquela janela (o teste
+de integração confere a média e o par de menor valor de cada uma contra a
+matriz do `/risk`). Nada é buscado na hora.
+
+Limite: cada janela conta os ativos que **já tinham** pregões bastantes nela;
+a janela de 5 anos pode ter menos ativos que a de 6 meses. Por isso cada linha
+da tela diz quantos ativos e pares entraram. Um ativo novo entra na média das
+janelas curtas antes de entrar na das longas.
 
 ### Conferência à mão (dado fictício)
 

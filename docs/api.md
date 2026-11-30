@@ -1472,8 +1472,9 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
 ### `GET /api/v1/risk?window=12m`
 
 Risco da carteira e de cada ativo na janela: volatilidade anualizada, retorno,
-queda máxima (com as datas), correlação entre os ativos e a parte de cada um no
-risco da carteira de hoje. Método, fórmulas e limites em
+queda máxima (com as datas), correlação entre os ativos, a parte de cada um no
+risco da carteira de hoje e as duas curvas no tempo (queda desde o pico e
+volatilidade móvel). Método, fórmulas e limites em
 [`risco.md`](risco.md). Lê só o banco (a sincronia em segundo plano enche o
 histórico). Percentuais de 0 a 100 com 2 casas; correlação de −1 a 1 com 3.
 
@@ -1485,7 +1486,7 @@ histórico). Percentuais de 0 a 100 com 2 casas; correlação de −1 a 1 com 3.
   "from": "2025-11-26",
   "to": "2026-11-26",
   "trading_days": 249,
-  "limits": { "min_returns": 20, "min_common": 60, "trading_days_per_year": 252.0 },
+  "limits": { "min_returns": 20, "min_common": 60, "trading_days_per_year": 252.0, "rolling_days": 63 },
   "rebuilding_since": null,
   "portfolio": {
     "from": "2025-11-26", "to": "2026-11-26", "full_window": true, "returns": 249,
@@ -1505,7 +1506,16 @@ histórico). Percentuais de 0 a 100 com 2 casas; correlação de −1 a 1 com 3.
     "asset_ids": ["…", "…"],
     "values": [[1.0, 0.31], [0.31, 1.0]],
     "top_pairs": [{ "a": "…", "b": "…", "value": 0.31, "days": 249 }]
-  }
+  },
+  "drawdown_series": [
+    { "date": "2025-11-26", "portfolio": null, "benchmark": 0.0 },
+    { "date": "2026-03-04", "portfolio": 0.0, "benchmark": 0.0 },
+    { "date": "2026-04-08", "portfolio": -6.85, "benchmark": -12.4 }
+  ],
+  "rolling_volatility": [
+    { "date": "2026-02-25", "portfolio": 10.8, "benchmark": 16.0 },
+    { "date": "2026-11-26", "portfolio": 8.0, "benchmark": 16.8 }
+  ]
 }
 ```
 
@@ -1537,6 +1547,56 @@ histórico). Percentuais de 0 a 100 com 2 casas; correlação de −1 a 1 com 3.
   `min_common` retornos), na ordem de `asset_ids`; `values[i][j]` é `null` no
   par com menos de `min_common` pregões em comum. `top_pairs`: os 5 maiores
   valores fora da diagonal, do maior para o menor.
+- `drawdown_series`: a queda de cada pregão da janela em relação ao maior nível
+  visto desde o fechamento de base, em % (0 no pico, negativo abaixo), um ponto
+  por pregão. É a conta da queda máxima, data a data: **o menor valor de
+  `portfolio` é o `portfolio.drawdown.depth_percent`**, e o do `benchmark`, o do
+  `benchmark.drawdown`. Cada lado é `null` onde a série não existe (a carteira
+  mais nova que a janela) e em toda a série que tem menos de `min_returns`
+  retornos (como a queda máxima). Só as datas em que ao menos um lado existe;
+  vazia sem série nenhuma.
+- `rolling_volatility`: a volatilidade dos últimos `limits.rolling_days` (63)
+  pregões que terminam em cada data, anualizada, em %, pelo mesmo desvio-padrão
+  do `volatility_percent`. O primeiro ponto é o 63º pregão depois do
+  fechamento de base (ou depois do começo da série, na carteira nova); retorno
+  que falta dentro da janela (série que parou) é pulado, com no mínimo 60 dos
+  63, senão o ponto é `null`. **A ponta da linha é a volatilidade dos últimos 63
+  pregões, não a da janela inteira do topo**: as duas coincidem só quando a
+  janela tem 63 retornos. Vazia (ou só com o `benchmark`) quando a série não
+  tem 63 pregões na janela.
+
+### `GET /api/v1/risk/diversification`
+
+A **diversificação do risco** nas cinco janelas de uma vez: a correlação média
+dos pares de ativos em cada janela e os pares que menos andam juntos. Uma
+leitura do banco (a da janela mais longa) e a conta de cada janela sobre ela,
+a mesma de `GET /risk?window=`: a `average` de cada janela é a média simples
+dos valores fora da diagonal da matriz daquele `/risk`, e `lowest_pairs[0]` é
+o menor deles. Não busca nada na hora. Método em [`risco.md`](risco.md).
+
+```json
+{
+  "to": "2026-11-26",
+  "min_common": 60,
+  "rebuilding_since": null,
+  "windows": [
+    {
+      "window": "12m", "assets": 7, "pairs": 21, "average": 0.34,
+      "lowest_pairs": [
+        { "a": "…", "b": "…", "a_label": "IVVB11", "b_label": "Tesouro Selic 2029", "value": -0.21, "days": 249 }
+      ]
+    }
+  ]
+}
+```
+
+- `windows`: sempre as cinco (`6m`, `12m`, `24m`, `36m`, `60m`), da menor para
+  a maior. `assets`: os ativos na matriz da janela (com pelo menos `min_common`
+  pregões nela: a janela longa só conta quem já existia). `pairs`: os pares com
+  número. `average`: a média simples da correlação, 3 casas; `null` sem nenhum
+  par. `lowest_pairs`: até 5 pares, do menor valor para o maior (negativo =
+  anda em sentido oposto), com o nome dos dois ativos.
+- Nenhum valor em reais.
 
 ### `POST /api/v1/imports/b3/preview`
 

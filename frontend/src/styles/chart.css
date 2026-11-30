@@ -206,6 +206,25 @@
   pointer-events: none;
 }
 
+/* Ponto marcado (o pico, o fundo e a volta de uma queda): bolinha numerada, ligada ao texto que o painel escreve ao lado. */
+.chart__mark {
+  position: absolute;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 2px solid var(--series-context);
+  border-radius: 50%;
+  background: var(--surface-strong);
+  color: var(--text);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 .chart__tooltip {
   position: absolute;
   top: 0;

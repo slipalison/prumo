@@ -23,7 +23,7 @@ import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
 import { demoTypicalMonthsHandlers } from "./demoTypicalMonths";
 import { sampleImpact } from "../test/objectivesHandlers";
 import { sampleProjectionHandler } from "../test/projectionHandlers";
-import { largeRisk } from "../test/riskHandlers";
+import { largeRisk, sampleDiversification } from "../test/riskHandlers";
 import type { RiskWindow } from "../api/riskTypes";
 
 /*
@@ -442,6 +442,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/risk", ({ request }) =>
     HttpResponse.json(largeRisk((new URL(request.url).searchParams.get("window") as RiskWindow | null) ?? "12m")),
   ),
+  http.get("/api/v1/risk/diversification", () => HttpResponse.json(sampleDiversification(largeRisk()))),
   http.get("/api/v1/income/summary", () => HttpResponse.json(demoIncomeSummary())),
   http.get("/api/v1/income", () => HttpResponse.json(demoIncomeEvents())),
   ...demoIncomeHistoryHandlers(),

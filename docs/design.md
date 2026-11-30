@@ -1170,6 +1170,45 @@ subnavegação.
   hoje** (a volatilidade da carteira de hoje na janela e quanto dela está na
   conta). Série curta ou mais nova que a janela: "histórico curto: N pregões"
   e "a série começa em DD/MM/AAAA" escritos no detalhe, nunca número inventado.
+- **Queda desde o pico e volatilidade móvel** (`Grid cols={2}`, logo abaixo da
+  faixa; o desenho do tempo vem antes do risco × retorno, que é o retrato da
+  janela inteira). Visões da saúde 1 e 6 de
+  `visoes-saude` (proposta do design); abrem à vista, sem
+  seletor (cada uma é um gráfico só). Os dados vêm no `/risk`
+  (`drawdown_series`, `rolling_volatility`), pela mesma conta dos números da
+  faixa ([`risco.md`](risco.md#as-curvas-no-tempo-queda-desde-o-pico-e-volatilidade-móvel)):
+  - **Queda desde o pico** (`DrawdownPanel`, `drawdownTitle`): título com onde a
+    carteira está hoje ("A carteira está 2,10% abaixo do pico de 12/10/2026";
+    "A carteira está no pico, renovado em 26/11/2026"). Subtítulo com a maior
+    queda e a referência (`drawdownSummary`): "A maior queda em 12 meses foi de
+    6,85% e levou 56 pregões para voltar; a do Ibovespa, 12,40%, ainda não
+    voltou." (pregões do pico à volta). Gráfico "subaquático": 0% em cima, a
+    carteira em dourado (série da mensagem) com a área até o zero, o Ibovespa em
+    linha fina violeta e tracejada (no Risco a pergunta é contra ele), rótulo
+    direto na ponta ("Sua carteira −2,10%"), eixo redondo (`signedPercentTick`).
+    A maior queda da carteira leva três **bolinhas numeradas** no desenho
+    (`LineChart marks`: 1 pico, 2 fundo, 3 volta) e, embaixo, a lista com os
+    mesmos números e as datas escritas ("1 Pico 04/03/2026 · 2 Fundo 08/04/2026,
+    −6,85% · 3 Volta ao pico 21/05/2026"); queda aberta: "Ainda não voltou ao
+    pico", sem a terceira marca. Duas casas em todo o painel (como a queda máxima
+    da faixa). Sem série: "O gráfico aparece com a carteira ou o Ibovespa com
+    pelo menos 20 pregões na janela"; sem a carteira (nova), só o Ibovespa, sem
+    marca.
+  - **Volatilidade móvel** (`RollingVolatilityPanel`, `volatilityTitle`): título
+    com a oscilação de hoje contra a de 6 meses atrás ("A oscilação da carteira
+    caiu de 11,2% para 8,0% ao ano em 6 meses"; mudança menor que 1 p.p. é
+    "está em 8,6% ao ano, como há 6 meses (8,3%)"; linha com menos de 6 meses,
+    só "está em 8,0% ao ano"). Subtítulo: "Volatilidade dos últimos 63 pregões,
+    levada para o ano, em %; hoje a carteira oscila menos da metade do
+    Ibovespa (16,8%)" (as palavras da razão do topo). Duas linhas (carteira
+    dourada, Ibovespa violeta tracejado), eixo do zero, rótulo na ponta. **A
+    ponta é a volatilidade dos últimos 63 pregões, não o número do topo (a
+    janela inteira)**: o subtítulo e o ⓘ dizem isso. Série com menos de 63
+    pregões na janela: estado vazio com o motivo; carteira sem 63 pregões, só o
+    Ibovespa, com a nota.
+  - Nos dois, no painel estreito (< 480 px) o rótulo da ponta sai e a legenda
+    (`Legend`) traz os valores. Nenhuma cor de bom ou ruim: o sinal e a palavra
+    escritos dizem o sentido.
 - **Gráfico e destaques lado a lado** (`Grid cols="main-aside"`): o gráfico,
   que tem altura fixa, divide a linha com dois painéis compactos que repartem a
   altura dele (sem vão embaixo de nenhum lado, com 7 ou com 36 ativos):
@@ -1215,6 +1254,24 @@ subnavegação.
     parte do risco (dourada, a mensagem) sobre o peso (cinza), com "11,1% do
     risco" e "3,0% do peso" escritos ao lado; a barra de cima maior que a de
     baixo é o ativo que pesa mais no risco do que na carteira.
+- **Diversificação do risco** (`Grid cols={2}`, entre o risco × retorno e a
+  matriz; visão da saúde 9 de `visoes-saude`; `DiversificationRow`,
+  `GET /risk/diversification`, uma consulta para as cinco janelas, com o
+  carregando e o erro só dela: a matriz e a tabela seguem na tela). Abre à
+  vista:
+  - **Correlação média por janela** (`CorrelationAveragePanel`, `averageTitle`):
+    "Em média, os pares andam juntos 0,34 em 12 meses; em 5 anos, 0,28" (a
+    janela escolhida contra a de 5 anos; escolhida a de 5 anos, contra a de 12
+    meses; abaixo de 0,2 "quase não andam juntos", negativa "em sentido
+    oposto"). Cinco barras horizontais na **mesma escala (0 a 1)**, cinza, a
+    janela do chip do topo em `--series-focus`, o número à direita e "N ativos,
+    M pares" (cada janela só conta quem já existia nela). É média simples.
+  - **Pares que menos andam juntos** (`OppositePairsPanel`, `oppositeTitle`):
+    os 5 de menor correlação na janela do chip, no mesmo desenho da lista dos
+    que andam juntos (valor com sinal e a força em palavras). Título: "IVVB11 e
+    Tesouro Selic 2029 são o par que mais anda em sentido oposto (−0,21)"; acima
+    de −0,2 "Nenhum par anda em sentido oposto: o menor valor é 0,02" (a mesma
+    régua de 0,2 do painel dos pares que andam juntos). Destaque neutro.
 - **Correlação entre os ativos** (largura inteira, embaixo), **aberta**: título
   "Correlação entre os ativos", o método no ⓘ, a régua e a matriz, uma
   `<table>` de verdade com o número escrito em cada célula (duas casas, sinal
@@ -1265,6 +1322,12 @@ subnavegação.
   outros, contados embaixo do desenho). Sem rolagem lateral da página em
   nenhuma largura nem tema; a matriz rola de lado por dentro no iPad deitado
   (+47 px), no iPad em pé e no celular, com as bordas fixas.
+  Com as três visões da saúde (queda desde o pico, volatilidade móvel e
+  diversificação; onda 4), 1440×900 **4,78** telas (4.301 px) e celular
+  390×844 13,8 (11.676 px), tema escuro e claro, sem rolagem lateral da página
+  nem texto cortado: a queda e a volatilidade dividem uma linha (411 px de
+  altura) e a diversificação outra (uns 270 px).
+
 ### 7. Ajustes › Importar da B3
 
 - Duas colunas: "Suas planilhas" e, ao lado, o passo a passo em quatro itens

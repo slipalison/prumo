@@ -81,6 +81,36 @@ fn max_drawdown(levels: &[f64]) -> f64 {
     worst
 }
 
+/// A volatilidade dos 63 retornos que terminam em `end` (64 níveis), a mesma
+/// conta do topo da tela, feita à mão.
+fn rolling(levels: &[f64], end: usize) -> f64 {
+    volatility(&levels[end - 63..=end])
+}
+
+/// Os valores de uma coluna (`portfolio` ou `benchmark`) de uma curva, com a data.
+fn column<'a>(curve: &'a Value, side: &str) -> Vec<(&'a str, Option<f64>)> {
+    curve
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["date"].as_str().unwrap(), p[side].as_f64()))
+        .collect()
+}
+
+/// Os pares da matriz de um `/risk` (fora da diagonal, só os que têm número).
+fn off_diagonal(body: &Value) -> Vec<f64> {
+    let values = body["correlation"]["values"].as_array().unwrap();
+    let mut out = Vec::new();
+    for (i, row) in values.iter().enumerate() {
+        for cell in row.as_array().unwrap().iter().skip(i + 1) {
+            if let Some(v) = cell.as_f64() {
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
 fn number(value: &Value) -> f64 {
     value.as_f64().unwrap_or_else(|| panic!("numero: {value}"))
 }
@@ -339,6 +369,74 @@ async fn risk_route_end_to_end() {
         .collect();
     near(&portfolio["volatility_percent"], volatility(&quotas));
 
+    // A queda desde o pico: a mesma conta da queda máxima, data a data. O menor
+    // valor de cada lado é o número do topo; a linha do Ibovespa é a conta feita
+    // à mão sobre os mesmos pregões; a carteira só existe depois da primeira foto.
+    assert_eq!(body["limits"]["rolling_days"], 63);
+    let drawdown = &body["drawdown_series"];
+    let bench_drawdown = column(drawdown, "benchmark");
+    assert_eq!(bench_drawdown.len(), end - base + 1);
+    assert_eq!(bench_drawdown[0].1, Some(0.0));
+    assert_eq!(bench_drawdown.last().unwrap().0, calendar[end].to_string());
+    let mut peak = ibov[base];
+    for (offset, (date, value)) in bench_drawdown.iter().enumerate() {
+        let i = base + offset;
+        assert_eq!(*date, calendar[i].to_string());
+        peak = peak.max(ibov[i]);
+        near(&json!(value), ibov[i] / peak - 1.0);
+    }
+    let lowest =
+        |col: &[(&str, Option<f64>)]| col.iter().filter_map(|(_, v)| *v).fold(0.0, f64::min);
+    assert_eq!(
+        lowest(&bench_drawdown),
+        number(&benchmark["drawdown"]["depth_percent"])
+    );
+    let portfolio_drawdown = column(drawdown, "portfolio");
+    assert_eq!(portfolio_drawdown[0].1, None);
+    assert!(portfolio_drawdown.iter().any(|(_, v)| v.is_some()));
+    let depth = &portfolio["drawdown"]["depth_percent"];
+    assert_eq!(lowest(&portfolio_drawdown), number(depth));
+    assert!(portfolio_drawdown
+        .iter()
+        .flat_map(|(_, v)| *v)
+        .all(|v| v <= 0.0));
+
+    // A volatilidade móvel: 63 retornos por ponto, pelo mesmo desvio-padrão do
+    // topo. O primeiro ponto é o 63º pregão depois da base; a ponta é a conta
+    // dos últimos 63 retornos feita à mão, no Ibovespa e na carteira.
+    let rolling_curve = &body["rolling_volatility"];
+    let bench_rolling = column(rolling_curve, "benchmark");
+    assert_eq!(bench_rolling.len(), end - base - 62);
+    assert_eq!(bench_rolling[0].0, calendar[base + 63].to_string());
+    assert_eq!(bench_rolling.last().unwrap().0, calendar[end].to_string());
+    near(&json!(bench_rolling.last().unwrap().1), rolling(&ibov, end));
+    let middle = bench_rolling.len() / 2;
+    near(
+        &json!(bench_rolling[middle].1),
+        rolling(&ibov, base + 63 + middle),
+    );
+    let portfolio_rolling = column(rolling_curve, "portfolio");
+    let tip = portfolio_rolling.last().unwrap();
+    assert_eq!(tip.0, calendar[end].to_string());
+    let quota_levels: Vec<f64> = calendar[base..=end]
+        .iter()
+        .filter_map(|d| quota_on.get(d).copied())
+        .collect();
+    near(
+        &json!(tip.1),
+        rolling(&quota_levels, quota_levels.len() - 1),
+    );
+    // Antes de 63 retornos da carteira não há volatilidade móvel dela.
+    let first_portfolio = portfolio_rolling
+        .iter()
+        .position(|(_, v)| v.is_some())
+        .unwrap();
+    let first_photo_index = calendar.iter().position(|d| *d >= first_photo).unwrap();
+    assert_eq!(
+        portfolio_rolling[first_portfolio].0,
+        calendar[first_photo_index + 63].to_string()
+    );
+
     // Correlação: os três com série, simétrica, 1 na diagonal; o par que mais
     // anda junto é o dos dois que seguem o índice.
     let ids: Vec<String> = ["WEGE3", "KNRI11", "AAPL"]
@@ -384,6 +482,48 @@ async fn risk_route_end_to_end() {
     assert!((number(&model["covered_weight_percent"]) - covered).abs() < 0.05);
     assert!(number(&model["volatility_percent"]) > 0.0);
 
+    // A diversificação: as cinco janelas de uma vez, a mesma conta de cada
+    // `/risk?window=` (a média simples dos pares, os de menor correlação).
+    let diversification = get(&app.router, "/api/v1/risk/diversification").await;
+    assert_eq!(
+        diversification.status,
+        StatusCode::OK,
+        "{}",
+        diversification.text
+    );
+    let windows = diversification.body["windows"].as_array().unwrap();
+    let names: Vec<&str> = windows
+        .iter()
+        .map(|w| w["window"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["6m", "12m", "24m", "36m", "60m"]);
+    assert_eq!(diversification.body["to"], calendar[end].to_string());
+    for window in windows {
+        let name = window["window"].as_str().unwrap();
+        let single = get(&app.router, &format!("/api/v1/risk?window={name}")).await;
+        let values = off_diagonal(&single.body);
+        assert_eq!(window["pairs"], values.len(), "{name}");
+        assert_eq!(
+            window["assets"],
+            single.body["correlation"]["asset_ids"]
+                .as_array()
+                .unwrap()
+                .len()
+        );
+        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        assert!(
+            (number(&window["average"]) - mean).abs() < 0.002,
+            "{name} {mean}"
+        );
+        let low = window["lowest_pairs"].as_array().unwrap();
+        assert_eq!(low.len(), 3);
+        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!((number(&low[0]["value"]) - min).abs() < 0.002, "{name}");
+        assert!(number(&low[0]["value"]) <= number(&low[1]["value"]));
+        let label = low[0]["a_label"].as_str().unwrap();
+        assert!(["WEGE3", "KNRI11", "AAPL"].contains(&label), "{label}");
+    }
+
     // Janela de 5 anos: a série só tem ~14 meses, nada cobre a janela inteira.
     let long = get(&app.router, "/api/v1/risk?window=60m").await;
     assert_eq!(long.status, StatusCode::OK, "{}", long.text);
@@ -409,6 +549,19 @@ async fn risk_route_end_to_end() {
         .as_array()
         .unwrap()
         .is_empty());
+    // Sem a carteira (outra pessoa, o mesmo Ibovespa no banco): as curvas só
+    // têm o lado do índice, e a da carteira não é inventada.
+    for curve in ["drawdown_series", "rolling_volatility"] {
+        let points = column(&empty.body[curve], "portfolio");
+        assert!(!points.is_empty() && points.iter().all(|(_, v)| v.is_none()));
+    }
+    let none = get(&other.router, "/api/v1/risk/diversification").await;
+    assert_eq!(none.status, StatusCode::OK, "{}", none.text);
+    let none_windows = none.body["windows"].as_array().unwrap();
+    assert_eq!(none_windows.len(), 5);
+    assert!(none_windows
+        .iter()
+        .all(|w| w["average"].is_null() && w["pairs"] == 0 && w["lowest_pairs"] == json!([])));
 }
 
 /// Fechamentos e desdobramentos em memória; guarda cada pedido.

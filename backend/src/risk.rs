@@ -15,13 +15,14 @@ use uuid::Uuid;
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::compare;
 use crate::domain::risk::{
-    self as rules, Holding, Metrics, RiskWindow, MIN_COMMON_RETURNS, TOP_PAIRS,
+    self as rules, Holding, Metrics, RiskWindow, LOWEST_PAIRS, MIN_COMMON_RETURNS, ROLLING_DAYS,
+    TOP_PAIRS,
 };
 use crate::domain::treasury::Bond;
 use crate::history::{IndexCode, Series};
 use crate::performance::{local_date, price_currency, price_symbol};
 use crate::quotes::fx_symbol;
-use crate::service::{self, AssetView};
+use crate::service::{self, AssetView, PortfolioView};
 use crate::store::{Store, StoreError};
 
 /// Folga antes do começo da janela ao ler o banco: o fechamento de base fica
@@ -101,6 +102,21 @@ pub struct CorrelationReport {
     pub values: Vec<Vec<Option<f64>>>,
     /// Os pares que mais andam juntos, do maior para o menor.
     pub pairs: Vec<PairReport>,
+    /// Os pares que menos andam juntos (os mais negativos), do menor para o
+    /// maior.
+    pub lowest_pairs: Vec<PairReport>,
+    /// A média simples dos pares com número (fora da diagonal) e quantos
+    /// entraram; `None` sem nenhum par.
+    pub average: Option<(f64, usize)>,
+}
+
+/// Uma data de uma curva com o valor da carteira e o do Ibovespa; cada lado é
+/// `None` onde a série não existe (ou não tem pregões bastantes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CurvePoint {
+    pub date: Date,
+    pub portfolio: Option<f64>,
+    pub benchmark: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,6 +134,13 @@ pub struct RiskReport {
     /// Do maior peso para o menor.
     pub assets: Vec<AssetRisk>,
     pub correlation: CorrelationReport,
+    /// A queda de cada pregão em relação ao pico da janela, em fração (0 no
+    /// pico). O menor valor de cada lado é a queda máxima de `portfolio` e de
+    /// `benchmark`. Só as datas em que ao menos um lado existe.
+    pub drawdown_series: Vec<CurvePoint>,
+    /// A volatilidade dos últimos [`ROLLING_DAYS`] pregões, anualizada, pela
+    /// mesma conta do topo da tela. Só as datas em que ao menos um lado existe.
+    pub rolling_volatility: Vec<CurvePoint>,
 }
 
 /// O que se sabe da série de um ativo antes de ler os preços.
@@ -209,18 +232,26 @@ fn asset_levels(
     }
 }
 
-/// O risco da carteira da pessoa na janela que termina hoje.
-pub async fn report(
-    store: &Store,
-    user: Uuid,
-    window: RiskWindow,
-    now: OffsetDateTime,
-) -> Result<RiskReport, StoreError> {
-    let today = local_date(now);
-    let start = window.start(today);
-    let load_from = start - Duration::days(LOAD_MARGIN_DAYS);
+/// Tudo o que o risco lê do banco para uma janela, ou para várias de uma vez
+/// (a janela mais longa carrega o que as menores usam).
+struct Loaded {
+    view: PortfolioView,
+    today: Date,
+    closes: HashMap<String, Series>,
+    splits: HashMap<String, Series>,
+    dividends: HashMap<String, Series>,
+    ibov: Series,
+    quotas: Series,
+}
 
-    let view = service::portfolio(store, user).await?;
+/// Da data `from` em diante, numa série em ordem crescente.
+fn since(series: &[(Date, Decimal)], from: Date) -> Series {
+    let start = series.partition_point(|(date, _)| *date < from);
+    series[start..].to_vec()
+}
+
+/// Os candidatos, do maior peso para o menor.
+fn candidates_of(view: &PortfolioView) -> Vec<Candidate<'_>> {
     let mut candidates: Vec<Candidate<'_>> = view
         .assets
         .iter()
@@ -232,19 +263,37 @@ pub async fn report(
             .total_cmp(&x.weight)
             .then_with(|| x.view.label().cmp(&y.view.label()))
     });
+    candidates
+}
 
-    let priced: BTreeSet<String> = candidates
-        .iter()
-        .filter_map(|c| c.symbol.as_ref().map(|(s, _)| s.clone()))
-        .collect();
-    let mut symbols: BTreeSet<String> = priced.clone();
-    symbols.extend(
-        candidates
+/// Lê do banco o que a janela `window` (e as menores) precisa.
+async fn load(
+    store: &Store,
+    user: Uuid,
+    window: RiskWindow,
+    now: OffsetDateTime,
+) -> Result<Loaded, StoreError> {
+    let today = local_date(now);
+    let load_from = window.start(today) - Duration::days(LOAD_MARGIN_DAYS);
+
+    let view = service::portfolio(store, user).await?;
+    let (priced, symbols) = {
+        let candidates = candidates_of(&view);
+        let priced: BTreeSet<String> = candidates
             .iter()
-            .filter_map(|c| c.symbol.as_ref().and_then(|(_, fx)| fx.clone())),
-    );
-    let priced: Vec<String> = priced.into_iter().collect();
-    let symbols: Vec<String> = symbols.into_iter().collect();
+            .filter_map(|c| c.symbol.as_ref().map(|(s, _)| s.clone()))
+            .collect();
+        let mut symbols: BTreeSet<String> = priced.clone();
+        symbols.extend(
+            candidates
+                .iter()
+                .filter_map(|c| c.symbol.as_ref().and_then(|(_, fx)| fx.clone())),
+        );
+        (
+            priced.into_iter().collect::<Vec<String>>(),
+            symbols.into_iter().collect::<Vec<String>>(),
+        )
+    };
     let closes = store.price_series(&symbols, load_from, today).await?;
     let splits = store.price_splits(&priced).await?;
     let dividends: HashMap<String, Series> = store
@@ -263,6 +312,85 @@ pub async fn report(
     let ibov = store
         .index_series(IndexCode::Ibov, load_from, today)
         .await?;
+    let quotas: Series = store
+        .snapshot_points(user)
+        .await?
+        .into_iter()
+        .filter(|p| p.date >= load_from)
+        .map(|p| (p.date, p.quota_value))
+        .collect();
+    Ok(Loaded {
+        view,
+        today,
+        closes,
+        splits,
+        dividends,
+        ibov,
+        quotas,
+    })
+}
+
+/// A curva da carteira e a do Ibovespa lado a lado, só nas datas em que ao
+/// menos uma existe.
+fn curve(
+    calendar: &[Date],
+    portfolio: &[Option<f64>],
+    benchmark: &[Option<f64>],
+) -> Vec<CurvePoint> {
+    calendar
+        .iter()
+        .zip(portfolio.iter().zip(benchmark))
+        .filter(|(_, (p, b))| p.is_some() || b.is_some())
+        .map(|(date, (p, b))| CurvePoint {
+            date: *date,
+            portfolio: *p,
+            benchmark: *b,
+        })
+        .collect()
+}
+
+/// O risco da carteira da pessoa na janela que termina hoje.
+pub async fn report(
+    store: &Store,
+    user: Uuid,
+    window: RiskWindow,
+    now: OffsetDateTime,
+) -> Result<RiskReport, StoreError> {
+    let loaded = load(store, user, window, now).await?;
+    Ok(compute(&loaded, window))
+}
+
+/// O risco em cada uma das janelas de uma vez: uma leitura do banco (a da
+/// janela mais longa) e a conta de cada janela sobre ela, a mesma de
+/// [`report`]. Dá a correlação média por janela da visão de diversificação.
+pub async fn report_all_windows(
+    store: &Store,
+    user: Uuid,
+    now: OffsetDateTime,
+) -> Result<Vec<RiskReport>, StoreError> {
+    let loaded = load(store, user, RiskWindow::LONGEST, now).await?;
+    Ok(RiskWindow::ALL
+        .into_iter()
+        .map(|window| compute(&loaded, window))
+        .collect())
+}
+
+/// A conta da janela sobre o que foi lido. Só entra a série a partir da folga
+/// antes do começo da janela, para o resultado ser o mesmo de ler só ela.
+fn compute(loaded: &Loaded, window: RiskWindow) -> RiskReport {
+    let today = loaded.today;
+    let start = window.start(today);
+    let load_from = start - Duration::days(LOAD_MARGIN_DAYS);
+
+    let candidates = candidates_of(&loaded.view);
+    let closes: HashMap<String, Series> = loaded
+        .closes
+        .iter()
+        .map(|(symbol, series)| (symbol.clone(), since(series, load_from)))
+        .collect();
+    let (splits, dividends) = (&loaded.splits, &loaded.dividends);
+    let ibov = since(&loaded.ibov, load_from);
+    let quotas = since(&loaded.quotas, load_from);
 
     // Os pregões: as datas do Ibovespa e de todo fechamento da B3 guardado, de
     // segunda a sexta (fonte que date um ponto pelo UTC não cria pregão no
@@ -295,29 +423,39 @@ pub async fn report(
         })
     };
 
-    let quotas: Series = store
-        .snapshot_points(user)
-        .await?
-        .into_iter()
-        .filter(|p| p.date >= load_from)
-        .map(|p| (p.date, p.quota_value))
-        .collect();
-    let portfolio = measure(&rules::align(&rules::levels(&quotas), &calendar));
-    let benchmark = measure(&rules::align(&rules::levels(&ibov), &calendar));
+    let portfolio_levels = rules::align(&rules::levels(&quotas), &calendar);
+    let benchmark_levels = rules::align(&rules::levels(&ibov), &calendar);
+    let portfolio = measure(&portfolio_levels);
+    let benchmark = measure(&benchmark_levels);
+
+    // As curvas, pelas mesmas séries e pelas mesmas contas dos números do
+    // topo: a queda só existe para quem tem retornos bastantes (como a queda
+    // máxima), e a volatilidade móvel para quem tem os pregões da janela dela.
+    let drawdown_of = |metrics: Option<Metrics>, levels: &[Option<f64>]| {
+        if metrics.is_some_and(|m| m.enough()) {
+            rules::drawdown_series(levels)
+        } else {
+            vec![None; levels.len()]
+        }
+    };
+    let drawdown_series = curve(
+        &calendar,
+        &drawdown_of(portfolio, &portfolio_levels),
+        &drawdown_of(benchmark, &benchmark_levels),
+    );
+    let rolling_volatility = curve(
+        &calendar,
+        &rules::rolling_volatility(&rules::returns(&portfolio_levels), ROLLING_DAYS),
+        &rules::rolling_volatility(&rules::returns(&benchmark_levels), ROLLING_DAYS),
+    );
 
     let mut assets: Vec<AssetRisk> = Vec::with_capacity(candidates.len());
     let mut returns: Vec<Vec<Option<f64>>> = Vec::with_capacity(candidates.len());
     for c in &candidates {
         let (metrics, daily) = match &c.symbol {
             Some((symbol, fx)) => {
-                let levels = asset_levels(
-                    symbol,
-                    fx.as_deref(),
-                    &closes,
-                    &splits,
-                    &dividends,
-                    &calendar,
-                );
+                let levels =
+                    asset_levels(symbol, fx.as_deref(), &closes, splits, dividends, &calendar);
                 (measure(&levels), rules::returns(&levels))
             }
             None => (None, Vec::new()),
@@ -348,6 +486,12 @@ pub async fn report(
         .collect();
     let series: Vec<&[Option<f64>]> = in_matrix.iter().map(|&i| returns[i].as_slice()).collect();
     let matrix = rules::correlation_matrix(&series);
+    let pair_report = |p: rules::Pair| PairReport {
+        a: assets[in_matrix[p.a]].asset_id,
+        b: assets[in_matrix[p.b]].asset_id,
+        value: p.value,
+        days: p.days,
+    };
     let correlation = CorrelationReport {
         assets: in_matrix.iter().map(|&i| assets[i].asset_id).collect(),
         values: matrix
@@ -356,13 +500,13 @@ pub async fn report(
             .collect(),
         pairs: rules::top_pairs(&matrix, TOP_PAIRS)
             .into_iter()
-            .map(|p| PairReport {
-                a: assets[in_matrix[p.a]].asset_id,
-                b: assets[in_matrix[p.b]].asset_id,
-                value: p.value,
-                days: p.days,
-            })
+            .map(pair_report)
             .collect(),
+        lowest_pairs: rules::lowest_pairs(&matrix, LOWEST_PAIRS)
+            .into_iter()
+            .map(pair_report)
+            .collect(),
+        average: rules::average_correlation(&matrix),
     };
 
     // A contribuição: só quem cobre a janela inteira, com os pesos de hoje.
@@ -389,7 +533,7 @@ pub async fn report(
         }
     });
 
-    Ok(RiskReport {
+    RiskReport {
         window,
         from: calendar.first().copied(),
         to: calendar.last().copied(),
@@ -399,7 +543,9 @@ pub async fn report(
         model,
         assets,
         correlation,
-    })
+        drawdown_series,
+        rolling_volatility,
+    }
 }
 
 #[cfg(test)]

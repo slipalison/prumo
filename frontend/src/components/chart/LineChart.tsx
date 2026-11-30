@@ -24,6 +24,23 @@ export type ChartSeries = {
   values: Array<number | null>;
 };
 
+/**
+ * Um ponto marcado no desenho (o pico, o fundo e a volta de uma queda): uma
+ * bolinha numerada na posição da data, na altura do valor. O número liga a
+ * marca ao texto que quem usa escreve ao lado (data e valor), então o desenho
+ * em si é só para quem vê.
+ */
+export type ChartMark = {
+  key: string;
+  /** Posição na lista de datas. */
+  index: number;
+  value: number;
+  /** O que vai dentro da bolinha ("1", "2", "3"). */
+  text: string;
+  /** Cor da borda: a da série marcada. */
+  color: string;
+};
+
 type LineChartProps = {
   dates: string[];
   series: ChartSeries[];
@@ -51,6 +68,8 @@ type LineChartProps = {
   endLabels?: boolean;
   /** Como a data do balão e das pontas do eixo aparece (padrão: `dd/mm/aaaa`). Série mensal: `nov/2026`. */
   formatDate?: (date: string) => string;
+  /** Pontos marcados sobre o desenho (ver `ChartMark`). */
+  marks?: ChartMark[];
 };
 
 const W = 640;
@@ -86,11 +105,18 @@ function linePath(values: Array<number | null>, s: NiceScale): string {
   return path.trim();
 }
 
+/**
+ * A área até a base, do primeiro ao último valor da série (uma série que
+ * começa depois ou termina antes das datas do gráfico, como a carteira mais
+ * nova que a janela, preenche só o trecho que tem). Buraco no meio: sem área.
+ */
 function areaPath(values: Array<number | null>, s: NiceScale): string {
+  const first = values.findIndex((v) => v !== null);
+  const last = values.length - 1 - [...values].reverse().findIndex((v) => v !== null);
+  if (first < 0 || values.slice(first, last + 1).includes(null)) return "";
   const line = linePath(values, s);
-  if (!line || values.includes(null)) return "";
   const base = yAt(Math.max(s.min, 0), s).toFixed(2);
-  return `${line} L${xAt(values.length - 1, values.length).toFixed(2)} ${base} L${xAt(0, values.length).toFixed(2)} ${base} Z`;
+  return `${line} L${xAt(last, values.length).toFixed(2)} ${base} L${xAt(first, values.length).toFixed(2)} ${base} Z`;
 }
 
 /**
@@ -128,6 +154,7 @@ export function LineChart({
   scale,
   endLabels = false,
   formatDate,
+  marks = [],
 }: Readonly<LineChartProps>) {
   const [hover, setHover] = useState<number | null>(null);
   const reveal = useId();
@@ -241,6 +268,20 @@ export function LineChart({
             );
           })}
         </svg>
+        {marks.map((mark) => (
+          <span
+            key={mark.key}
+            className="chart__mark"
+            style={{
+              left: `clamp(10px, ${(xAt(mark.index, count) / W) * 100}%, calc(100% - 10px))`,
+              top: `${(yAt(mark.value, s) / H) * 100}%`,
+              borderColor: mark.color,
+            }}
+            aria-hidden="true"
+          >
+            {mark.text}
+          </span>
+        ))}
         {series.flatMap((line) =>
           line.values.map((value, index) =>
             isIsolated(line.values, index) && value !== null && value !== undefined ? (

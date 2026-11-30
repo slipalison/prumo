@@ -16,6 +16,9 @@ import { useViewChoice } from "../../lib/viewChoice";
 import { BubbleChart, type Bubble, type BubbleKey } from "./BubbleChart";
 import { CorrelationMatrix, CorrelationScale } from "./CorrelationMatrix";
 import { clusterOrder } from "./correlationOrder";
+import { DiversificationRow } from "./DiversificationPanels";
+import { DrawdownPanel } from "./DrawdownPanel";
+import { RollingVolatilityPanel } from "./RollingVolatilityPanel";
 import {
   describeCoefficient,
   drawdownDates,
@@ -178,8 +181,14 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
       <section aria-label="Resumo do risco">
         <StatStrip items={summary(risk)} />
       </section>
+      {/* Do resumo ao detalhe: a queda e a oscilação no tempo (as duas linhas da janela, lado a lado). */}
+      <Grid cols={2}>
+        <DrawdownPanel risk={risk} />
+        <RollingVolatilityPanel risk={risk} />
+      </Grid>
       {/* O gráfico divide a linha com os destaques, que repartem a altura dele;
-          embaixo, na largura inteira e abertas, a matriz e a tabela por ativo. */}
+          embaixo, a diversificação (média por janela e os pares opostos) e, na
+          largura inteira e abertas, a matriz e a tabela por ativo. */}
       <Grid cols="main-aside">
         <RiskReturnPanel risk={risk} priced={priced} named={new Set(top.map((a) => a.asset_id))} />
         <div className="risk__aside">
@@ -187,6 +196,7 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
           <SharesPanel risk={risk} top={top} />
         </div>
       </Grid>
+      <DiversificationRow selected={risk.window} />
       <CorrelationPanel risk={risk} pairs={pairs} />
       <AssetsPanel risk={risk} />
     </>
