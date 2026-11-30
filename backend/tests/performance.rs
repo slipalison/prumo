@@ -717,7 +717,7 @@ async fn crypto_class_with_same_day_adjustments(db: &Database, dir: &tempfile_di
 }
 
 /// Ações dos EUA e cripto contra os índices delas em reais, pelo caminho
-/// inteiro: os fechamentos do `^GSPC`, do `BTC-USD` e do dólar entram por
+/// inteiro: os fechamentos do `^SP500TR`, do `BTC-USD` e do dólar entram por
 /// `price_history` (com o filtro de fechamento ruim, como os de qualquer
 /// ativo) e a leitura monta o S&P 500 e o Bitcoin em reais. Base próprio
 /// (os mesmos símbolos com outros preços no teste de cripto acima).
@@ -758,19 +758,19 @@ async fn foreign_classes_measure_against_indexes_in_reais() {
     ] {
         history.set_close("AAPL", date, aapl);
         history.set_close("USDBRL=X", date, usd);
-        history.set_close("^GSPC", date, sp500);
+        history.set_close("^SP500TR", date, sp500);
         history.set_close("BTC-USD", date, btc);
     }
     let job = Performance::new(db.store.clone(), history.clone());
     job.run_daily(now).await.unwrap();
 
     // Na primeira rodada ainda não há foto: o índice começa um pouco antes do
-    // lançamento mais antigo. Ninguém tem `^GSPC`; ele não vira índice
+    // lançamento mais antigo. Ninguém tem `^SP500TR`; ele não vira índice
     // guardado em `index_history`, e o fechamento ruim ficou de fora.
     let requests = history.requests.lock().unwrap().clone();
     let sp500_from = requests
         .iter()
-        .filter(|r| r.0 == "^GSPC")
+        .filter(|r| r.0 == "^SP500TR")
         .map(|r| r.1)
         .min()
         .expect("o S&P 500 foi pedido");
@@ -782,10 +782,10 @@ async fn foreign_classes_measure_against_indexes_in_reais() {
         db.store.index_bounds(IndexCode::Sp500Brl).await.unwrap(),
         None
     );
-    let sp500 = ["^GSPC".to_owned()];
+    let sp500 = ["^SP500TR".to_owned()];
     assert!(db.store.closes_on(&sp500, d1).await.unwrap().is_empty());
     assert_eq!(
-        db.store.closes_on(&sp500, d2).await.unwrap()["^GSPC"],
+        db.store.closes_on(&sp500, d2).await.unwrap()["^SP500TR"],
         dec!(6120)
     );
 

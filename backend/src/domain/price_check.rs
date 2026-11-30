@@ -206,8 +206,8 @@ mod tests {
         assert!(settled("KNRI11.SA", today, evening));
         assert!(settled("^BVSP", today, evening));
         assert!(settled("AAPL", today, evening));
-        assert!(settled("^GSPC", today, evening));
-        assert!(!settled("^GSPC", today, afternoon));
+        assert!(settled("^SP500TR", today, evening));
+        assert!(!settled("^SP500TR", today, afternoon));
         assert!(!settled("USDBRL=X", today, evening));
         assert!(!settled("BTC-USD", today, evening));
         // O preço do Tesouro de hoje é o publicado.

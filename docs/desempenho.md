@@ -228,7 +228,7 @@ sem gravar, e marcam o ponto com `partial: true`.
 | IPCA | BCB/SGS série 433 | % no mês, datado no dia 1º | `index_history`, `ipca` |
 | Ibovespa | Yahoo `chart`, `^BVSP` | pontos | `index_history`, `ibov` |
 | IFIX | estatísticas históricas da B3 (`GetPortfolioDay`) | pontos | `index_history`, `ifix` |
-| S&P 500 em reais (`sp500_brl`) | Yahoo `chart`, `^GSPC` × `USDBRL=X` | reais | os dois em `price_history`; o nível é montado na leitura |
+| S&P 500 em reais (`sp500_brl`) | Yahoo `chart`, `^SP500TR` (com dividendos) × `USDBRL=X` | reais | os dois em `price_history`; o nível é montado na leitura |
 | Bitcoin em reais (`btc_brl`) | Yahoo `chart`, `BTC-USD` × `USDBRL=X` | reais | os dois em `price_history`; o nível é montado na leitura |
 | Ativos e câmbio | Yahoo `chart` diário com `events=split` (`KNRI11.SA`, `AAPL`, `BTC-USD`, `USDBRL=X`) | moeda do símbolo, fechamento real | `price_history` |
 | Título do Tesouro (`TD-IPCA-20350515`) | CSV do Tesouro Transparente, preço de resgate (`PU Venda Manha`) | reais | `price_history` |
@@ -278,12 +278,12 @@ Ativo de preço manual não é pedido (o manual vence a cotação).
 **S&P 500 e Bitcoin em reais.** São as referências das classes de fora (Por
 classe, abaixo) e não existem prontos na fonte: o Yahoo cota o S&P 500 em
 pontos de dólar e não cota bitcoin em reais (`BTC-BRL` responde 404, medido
-em 25/11/2026). Cada um é o fechamento de um símbolo do Yahoo (`^GSPC`,
-`BTC-USD`) vezes o dólar do dia (`USDBRL=X`):
+em 25/11/2026). Cada um é o fechamento de um símbolo do Yahoo (`^SP500TR`,
+o S&P 500 com os dividendos reinvestidos, e `BTC-USD`) vezes o dólar do dia (`USDBRL=X`):
 
 - os três símbolos seguem **o caminho de gravação dos preços**, como os de um
   ativo (a sincronia de `sync_prices`, sem dono): só o que falta, a barra de
-  hoje do `^GSPC` só depois das 19h de Brasília, o dólar e o bitcoin nunca no
+  hoje do `^SP500TR` só depois das 19h de Brasília, o dólar e o bitcoin nunca no
   dia corrente, a revisão dos últimos 7 dias e o filtro de fechamento ruim.
   Começam um pouco antes da primeira foto de qualquer carteira (antes da
   primeira foto, do lançamento mais antigo), como os outros índices. O
@@ -559,10 +559,12 @@ a cota (`cota = (P − F + R − C) / cotas de ontem × P / (P − C)`; com
   às 19h o pregão do câmbio (até 23:59 GMT) ainda não fechou, e hoje vale a
   cotação do momento (o fechamento chega no dia seguinte e refaz o dia).
 - O Yahoo não é fonte oficial (já é a fonte da cotação); o IFIX vem da B3. O
-  S&P 500 em reais é o índice de preço (`^GSPC`), não um ETF como o IVVB11:
-  ele não conta os dividendos, e a classe conta os proventos recebidos. Contra
-  ele, a classe sai com essa vantagem (o dividendo do índice, pouco mais de 1%
-  ao ano).
+  S&P 500 em reais é o índice com os dividendos reinvestidos (`^SP500TR`),
+  não um ETF como o IVVB11: a classe conta os proventos recebidos, e o índice
+  de preço (`^GSPC`) a deixaria com a vantagem do dividendo (pouco mais de 1%
+  ao ano). O dividendo do índice entra bruto; o investidor daqui recebe o
+  dele com 30% retidos nos EUA, então a classe ainda sai um pouco abaixo por
+  esse motivo.
 - **S&P 500 e Bitcoin em reais** só aparecem como referência das classes de
   fora (Por classe). A API aceita os dois em `benchmarks` de
   `GET /performance`, mas a tela não os pede no gráfico da carteira: a pergunta

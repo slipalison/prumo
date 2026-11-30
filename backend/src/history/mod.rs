@@ -29,8 +29,9 @@ pub enum IndexCode {
     /// IFIX, o índice dos fundos imobiliários da B3, fechamento em pontos
     /// (estatísticas históricas da B3).
     Ifix,
-    /// S&P 500 em reais: o fechamento do `^GSPC` vezes o dólar do dia
-    /// (`USDBRL=X`), a referência de ações e REITs dos EUA.
+    /// S&P 500 em reais: o fechamento do `^SP500TR` (o índice com os
+    /// dividendos reinvestidos) vezes o dólar do dia (`USDBRL=X`), a
+    /// referência de ações e REITs dos EUA.
     Sp500Brl,
     /// Bitcoin em reais: o fechamento do `BTC-USD` vezes o dólar do dia, a
     /// referência de cripto.
@@ -124,8 +125,10 @@ impl IndexCode {
 
 /// Símbolo do Ibovespa no Yahoo.
 pub const IBOV_SYMBOL: &str = "^BVSP";
-/// Símbolo do S&P 500 no Yahoo (pontos, bolsa dos EUA).
-pub const SP500_SYMBOL: &str = "^GSPC";
+/// Símbolo do S&P 500 com dividendos reinvestidos no Yahoo (pontos, bolsa dos
+/// EUA). A classe conta os proventos recebidos; o índice de preço (`^GSPC`)
+/// deixaria a classe com a vantagem do dividendo, pouco mais de 1% ao ano.
+pub const SP500_SYMBOL: &str = "^SP500TR";
 /// Bitcoin em dólar no Yahoo, o mesmo símbolo do cripto da carteira. O Yahoo
 /// não cota bitcoin em reais (`BTC-BRL` responde 404; ver
 /// `Market::quote_symbol`).
@@ -289,7 +292,7 @@ mod tests {
         assert_eq!(
             IndexCode::Sp500Brl.source(),
             IndexSource::Closes {
-                symbol: "^GSPC",
+                symbol: "^SP500TR",
                 fx: "USDBRL=X"
             }
         );

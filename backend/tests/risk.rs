@@ -556,7 +556,7 @@ async fn price_sync_keeps_splits_and_the_long_history() {
     asked.sort_unstable();
     assert_eq!(
         asked,
-        ["BTC-USD", "KNRI11.SA", "USDBRL=X", "WEGE3.SA", "^GSPC"],
+        ["BTC-USD", "KNRI11.SA", "USDBRL=X", "WEGE3.SA", "^SP500TR"],
         "{later:?}"
     );
     assert!(later
