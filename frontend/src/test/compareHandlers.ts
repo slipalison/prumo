@@ -123,7 +123,7 @@ export function sampleTable(keys: readonly string[]): CompareTable {
       group: "company",
       unit: "percent",
       direction: "higher",
-      cells: assets.map(roeCell),
+      cells: assets.map((asset, i) => roeCell(asset, i)),
     });
   }
   if (assets.some((a) => a.family === "fund")) {

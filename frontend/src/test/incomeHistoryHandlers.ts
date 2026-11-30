@@ -83,7 +83,7 @@ export function historyFrom(incomes: FakeIncome[], params: HistoryParams, today:
   }
   const ordered = [...groups.values()].sort((a, b) => b.total - a.total || (a.label ?? "").localeCompare(b.label ?? "") || a.key.localeCompare(b.key));
   const order = new Map(ordered.map((g, i) => [g.key, i]));
-  const starts = [...sums.keys()].sort();
+  const starts = [...sums.keys()].sort((a, b) => a.localeCompare(b));
   const buckets: HistoryBucket[] = [];
   const first = starts[0];
   if (first) {
@@ -201,8 +201,9 @@ function heatYear(incomes: FakeIncome[], year: number, params: HeatmapParams, to
 export function heatmapFrom(incomes: FakeIncome[], params: HeatmapParams, today: string, base: MonthBase): IncomeHeatmap {
   if (incomes.length === 0) return { today, ...params, years: [] };
   const dates = incomes.map((i) => dateOf(i, params.basis));
-  const firstYear = Number(dates.reduce((a, b) => (a < b ? a : b)).slice(0, 4));
-  const lastDate = dates.reduce((a, b) => (a > b ? a : b));
+  const [firstDate = today] = dates;
+  const firstYear = Number(dates.reduce((a, b) => (a < b ? a : b), firstDate).slice(0, 4));
+  const lastDate = dates.reduce((a, b) => (a > b ? a : b), firstDate);
   const lastYear = Number((lastDate > today ? lastDate : today).slice(0, 4));
   const years: HeatYear[] = [];
   for (let year = lastYear; year >= firstYear; year -= 1) years.push(heatYear(incomes, year, params, today, base));
