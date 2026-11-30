@@ -37,7 +37,7 @@ export function ItemIncome({ monthly }: Readonly<{ monthly: number | null }>) {
   if (monthly === null || monthly <= 0) return null;
   return (
     <span className="plan-card__income" title="Estimativa pelo que a cota pagou nos últimos 12 meses, líquida do IR retido na fonte">
-      +~{money.brl(monthly)}/mês de renda
+      ~{money.brl(monthly)}/mês de renda
     </span>
   );
 }

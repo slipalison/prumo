@@ -164,7 +164,7 @@ describe("Aportar com o olho fechado", () => {
     const line = within(result).getByText(/Este aporte soma/).closest("p") as HTMLElement;
     expect(line).toHaveTextContent(`~${MASK_BRL}/mês de renda`);
     expect(line).toHaveTextContent(`de ${MASK_BRL} para ${MASK_BRL} por mês`);
-    expect(within(result).getByText(`+~${MASK_BRL}/mês de renda`)).toBeInTheDocument();
+    expect(within(result).getByText(`~${MASK_BRL}/mês de renda`)).toBeInTheDocument();
     expectNoMoney();
   });
 });

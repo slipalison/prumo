@@ -37,8 +37,8 @@ describe("Aportar: a renda que o plano soma", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    expect(within(result).getByText(/\+~R\$\s20,25\/mês de renda/)).toBeInTheDocument();
-    expect(within(result).getByText(/\+~R\$\s15,15\/mês de renda/)).toBeInTheDocument();
+    expect(within(result).getByText(/~R\$\s20,25\/mês de renda/)).toBeInTheDocument();
+    expect(within(result).getByText(/~R\$\s15,15\/mês de renda/)).toBeInTheDocument();
     expect(within(result).getAllByText(/\/mês de renda/)).toHaveLength(2);
   });
 
