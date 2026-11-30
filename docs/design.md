@@ -582,11 +582,30 @@ estão em [layout.md](layout.md).
   fica num ⓘ ao lado ("O que cada perfil pronto faz") e a frase "os aportes vão
   sempre para o que está mais longe da meta" no ⓘ do título.
 - Um controle deslizante por classe, com a cor da classe, em duas colunas
-  dentro do painel "Metas por classe" (uma coluna no celular).
-- À direita (embaixo, no celular), "Resumo das metas": o anel de soma e a rosca
-  lado a lado; o anel mostra o total, fica verde e "estala" (pulso) ao chegar em
-  100%. Botão **Salvar** só habilita em 100%; botão **Equilibrar** distribui o
-  que falta/sobra proporcionalmente.
+  dentro do painel "Metas por classe" (uma coluna no celular). O botão do
+  controle é a meta; um **traço fino no trilho** marca onde a classe está hoje,
+  e a linha de baixo diz os dois números e a distância: "hoje 69,8% · ▲ 34,8
+  p.p. acima da meta" (o mesmo traço, pequeno, antes de "hoje", liga a frase ao
+  desenho). A distância é o `Delta` com `better="none"` (estar acima ou abaixo
+  da meta não é bom nem ruim) e acompanha o controle enquanto ele anda. Dentro
+  de 0,5 p.p. (`IDEAL_TOLERANCE`, a folga do selo "abaixo do ideal") é "na
+  meta" e o traço sai, para não cortar o botão. A frase é a descrição do
+  controle para o leitor de tela (`aria-describedby`), e o valor lido é "35%".
+  As frases saem de `features/goals/goalsStory.ts`, testado.
+- À direita (embaixo, no celular), "Resumo das metas": o anel de soma, com
+  os botões ao lado, **Salvar** (a ação principal) em cima de **Equilibrar**. O anel
+  mostra o total, fica verde e "estala" (pulso) ao chegar em 100%; o brilho dele
+  passa da caixa do desenho, sem quadrado em volta. Salvar só habilita em 100%;
+  Equilibrar distribui o que falta/sobra proporcionalmente.
+- A **rosca da composição** é a outra forma de ver os controles: fica no mesmo
+  painel, recolhida ("Composição das metas", com a contagem de classes), e
+  abre com o título-conclusão ("Renda Fixa tem a maior meta: 35%"; empate cita
+  as duas), a rosca na cor das classes e, ao lado, o nome e o valor de cada
+  fatia, da maior para a menor. Acompanha os controles antes de salvar. Uma
+  classe só é frase ("Todas as metas em Renda Fixa."), sem rosca; sem meta
+  nenhuma, o recolher não aparece. Recolhida, para as duas formas do mesmo dado
+  não ficarem abertas ao mesmo tempo por padrão; o anel não vira alternativa
+  dela porque é ele que libera o Salvar.
 - Embaixo do resumo, o painel **Limite por ativo**, com o próprio **Salvar limite** (não
   depende das metas fecharem 100%): uma chave "Limitar a concentração" que diz
   o estado salvo ("Desligado: cada ativo recebe pela nota, sem teto." / "Ligado

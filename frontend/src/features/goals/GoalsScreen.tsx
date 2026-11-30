@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useSaveGoals } from "../../api/queries";
 import type { AssetClass, GoalTargets, Portfolio } from "../../api/types";
+import { Delta } from "../../components/Delta";
+import { Disclosure } from "../../components/Disclosure";
 import { Donut } from "../../components/Donut";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
@@ -9,9 +11,10 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { formatPercent } from "../../lib/format";
+import { formatPercent, plural } from "../../lib/format";
 import { balanceTargets, isComplete, PRESETS, sameTargets, sumTargets, targetsFromClasses } from "../../lib/goals";
 import { ConcentrationLimitCard } from "../allocation/ConcentrationLimitCard";
+import { composition, goalGap, pointsMagnitude, trackPosition } from "./goalsStory";
 import { SumRing } from "./SumRing";
 
 type GoalsScreenProps = { portfolio: Portfolio };
@@ -31,6 +34,7 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
   const sum = sumTargets(draft);
   const complete = isComplete(draft);
   const dirty = !sameTargets(draft, saved);
+  const parts = composition(draft);
   const current = Object.fromEntries(portfolio.classes.map((c) => [c.asset_class, c.current_percent])) as Record<
     AssetClass,
     number
@@ -90,7 +94,10 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
           <Grid cols={2} className="goals__sliders">
             {ASSET_CLASSES.map((assetClass) => {
               const id = `goal-${assetClass}`;
+              const nowId = `${id}-now`;
               const value = draft[assetClass];
+              const now = current[assetClass] ?? 0;
+              const gap = goalGap(now, value);
               return (
                 <div key={assetClass} className="goal-row" style={{ ["--class-color" as string]: classColor(assetClass) }}>
                   <div className="goal-row__head">
@@ -100,18 +107,36 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
                     </label>
                     <span className="goal-row__value">{formatPercent(value, 0)}</span>
                   </div>
-                  <input
-                    id={id}
-                    className="range range--class"
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={value}
-                    style={{ ["--fill" as string]: `${value}%` }}
-                    onChange={(event) => change({ ...draft, [assetClass]: Number(event.target.value) })}
-                  />
-                  <span className="goal-row__now">hoje {formatPercent(current[assetClass] ?? 0)}</span>
+                  {/* O traço fino no trilho é onde a classe está hoje: a distância até o
+                      botão do controle (a meta) é o que a frase de baixo diz. Na meta, o
+                      próprio botão marca o lugar e o traço sai (não corta o botão). */}
+                  <div className="goal-row__track" style={{ ["--today" as string]: trackPosition(now) }}>
+                    <input
+                      id={id}
+                      className="range range--class"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={value}
+                      aria-valuetext={formatPercent(value, 0)}
+                      aria-describedby={nowId}
+                      style={{ ["--fill" as string]: `${value}%` }}
+                      onChange={(event) => change({ ...draft, [assetClass]: Number(event.target.value) })}
+                    />
+                    {gap !== 0 && <span className="goal-row__today" aria-hidden="true" />}
+                  </div>
+                  <p id={nowId} className="goal-row__now">
+                    <span className="goal-row__now-mark" aria-hidden="true" />
+                    hoje {formatPercent(now)} ·{" "}
+                    <Delta
+                      value={gap}
+                      format={pointsMagnitude}
+                      reference="da meta"
+                      better="none"
+                      equal="na meta"
+                    />
+                  </p>
                 </div>
               );
             })}
@@ -120,39 +145,64 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
 
         <div className="goals__side">
           <Panel as="aside" title="Resumo das metas" className="goals__summary">
+            {/* O anel é a mensagem (a soma fecha 100%?) e fica sempre à vista: é ele
+                que libera o Salvar. A rosca é outra forma de ver os controles, a
+                um clique, recolhida embaixo. */}
             <div className="goals__figures">
               <SumRing sum={sum} />
-              <Donut
-                size={120}
-                thickness={12}
-                label="Distribuição das metas"
-                segments={ASSET_CLASSES.map((c) => ({
-                  key: c,
-                  value: draft[c],
-                  color: classColor(c),
-                  label: CLASS_META[c].label,
-                }))}
-              />
+              <div className="goals__actions">
+                <MagneticButton disabled={!complete || !dirty} loading={save.isPending} onClick={submit}>
+                  Salvar
+                </MagneticButton>
+                <MagneticButton variant="ghost" magnetic={false} disabled={sum === 0 || complete} onClick={() => change(balanceTargets(draft))}>
+                  Equilibrar
+                </MagneticButton>
+                {dirty && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setTouched(false);
+                      setDraft(saved);
+                    }}
+                  >
+                    Descartar mudanças
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="goals__actions">
-              <MagneticButton variant="ghost" magnetic={false} disabled={sum === 0 || complete} onClick={() => change(balanceTargets(draft))}>
-                Equilibrar
-              </MagneticButton>
-              <MagneticButton disabled={!complete || !dirty} loading={save.isPending} onClick={submit}>
-                Salvar
-              </MagneticButton>
-            </div>
-            {dirty && (
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setTouched(false);
-                  setDraft(saved);
-                }}
+            {parts.title && (
+              <Disclosure
+                className="goals__composition"
+                summary="Composição das metas"
+                count={`${parts.rows.length} ${plural(parts.rows.length, ["classe", "classes"])}`}
               >
-                Descartar mudanças
-              </button>
+                <p className="goals__composition-title">{parts.title}</p>
+                {!parts.single && (
+                  <div className="goals__composition-body">
+                    <Donut
+                      size={112}
+                      thickness={12}
+                      label={`Composição das metas: ${parts.title}.`}
+                      segments={parts.rows.map((row) => ({
+                        key: row.key,
+                        value: row.value,
+                        color: classColor(row.key),
+                        label: row.label,
+                      }))}
+                    />
+                    <ul className="goals__composition-list">
+                      {parts.rows.map((row) => (
+                        <li key={row.key} style={{ ["--class-color" as string]: classColor(row.key) }}>
+                          <span className="dot" aria-hidden="true" />
+                          <span className="goals__composition-name">{row.label}</span>
+                          <span className="goals__composition-value">{formatPercent(row.value, 0)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </Disclosure>
             )}
           </Panel>
 
