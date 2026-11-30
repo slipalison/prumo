@@ -196,7 +196,8 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   | Setor, ativo escolhido no comparador | `--sector-*`, `--cmp-*` | categorias sem cor fixa no produto |
 
 - A cor de uma coisa vale quando ela é o assunto; quando é contexto, ela vira
-  cinza (o Ibovespa é violeta no comparador e cinza no gráfico contra o CDI).
+  cinza (o Ibovespa é violeta no Risco, onde a pergunta é contra ele, e cinza
+  no gráfico contra o CDI e no comparador, onde os ativos são o assunto).
   A cor **nunca muda de dono**: azul é o CDI, não "os ativos".
 - Verde e vermelho (`--success`, `--danger`) são só **direção de valor** (alta e
   baixa, ou bom e ruim pela comparação), sempre com sinal, seta ou palavra.
