@@ -3,6 +3,8 @@ import type { Analysis, Mix } from "../../api/analysisTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { PROFILE_LABEL } from "../../lib/analysisText";
 import { formatPercent } from "../../lib/format";
+import { IDEAL_TOLERANCE } from "../../lib/ideal";
+import { direction, relationWord } from "../../lib/story";
 
 type Profile = Analysis["profile"];
 
@@ -43,14 +45,18 @@ function MixBar({ title, mix, empty }: Readonly<{ title: string; mix: Mix | null
   );
 }
 
-/** Quanto a renda variável de agora está acima ou abaixo da meta, em uma frase. */
-function comparison(profile: Profile): string | null {
+/**
+ * Quanto a renda variável de agora está acima ou abaixo da meta, em uma frase.
+ * "No perfil" usa a mesma folga do selo "abaixo do ideal" da Carteira
+ * (`IDEAL_TOLERANCE`), para as duas telas nunca se contradizerem.
+ */
+function comparison(profile: Profile): { text: string; off: boolean } | null {
   const { current, target } = profile;
   if (!current || !target) return null;
   const gap = current.variable - target.variable;
-  if (Math.abs(gap) < 1) return "A sua carteira está no perfil que as suas metas pedem.";
-  const points = Math.abs(gap).toFixed(1).replace(".", ",");
-  return `A renda variável está ${points} pontos percentuais ${gap > 0 ? "acima" : "abaixo"} do que as suas metas pedem.`;
+  if (Math.abs(gap) <= IDEAL_TOLERANCE) return { text: "A sua carteira está no perfil que as suas metas pedem.", off: false };
+  const points = formatPercent(Math.abs(gap), 1).replace("%", " p.p.");
+  return { text: `A renda variável está ${points} ${relationWord(direction(gap))} do que as suas metas pedem.`, off: true };
 }
 
 /**
@@ -81,7 +87,20 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
         mix={profile.target}
         empty="Defina as metas por classe, em Ajustes, Metas, para comparar com o que você tem."
       />
-      {note && <p className="profile__note">{note}</p>}
+      {note && (
+        <p className="profile__note">
+          {note.text}
+          {/* A distância de cada classe até a meta está na Carteira: aqui só a soma da renda variável. */}
+          {note.off && (
+            <>
+              {" "}
+              <a className="profile__link" href="#/carteira">
+                Ver por classe na Carteira
+              </a>
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }

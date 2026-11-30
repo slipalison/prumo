@@ -7,10 +7,10 @@ import {
   choiceOf,
   draftChanges,
   draftOf,
-  formatIsoDay,
   fundYieldMath,
   methodPhrase,
   methodValue,
+  pointsText,
   realRateText,
   referenceFamily,
 } from "./ceilingText";
@@ -27,10 +27,12 @@ const fund = (label: string): FundReference => {
 };
 
 describe("ceilingText", () => {
-  it("a data do servidor vira dd/mm/aaaa, sem fuso", () => {
-    expect(formatIsoDay("2026-11-19")).toBe("19/11/2026");
-    expect(formatIsoDay("2026-01-01T00:00:00Z")).toBe("01/01/2026");
-    expect(formatIsoDay("ontem")).toBe("ontem");
+  it("o prêmio em pontos percentuais, com uma ou duas casas", () => {
+    expect(pointsText(2.5)).toBe("2,5 p.p.");
+    expect(pointsText(3)).toBe("3,0 p.p.");
+    expect(pointsText(2.25)).toBe("2,25 p.p.");
+    expect(pointsText(1.1)).toBe("1,1 p.p.");
+    expect(pointsText(0)).toBe("0,0 p.p.");
   });
 
   it("só ações e FIIs da B3, com ticker, têm referências", () => {

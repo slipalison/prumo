@@ -206,3 +206,14 @@
     align-items: flex-start;
   }
 }
+
+/* Na escolha do teto, o veredito ("aprova" / "não aprova") já está no ícone e
+   no texto: o chip fica mais leve que o nome do método, sem fundo nem borda
+   de cor, e só o ícone leva o tom (o chip do plano, no Aportar, continua o
+   dele). */
+.ceiling-option__chip.price-ref--approves,
+.ceiling-option__chip.price-ref--rejects {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-muted);
+}

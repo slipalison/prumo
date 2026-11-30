@@ -9,6 +9,8 @@ import type {
   StockReference,
 } from "../api/ceilingTypes";
 import type { AssetClass } from "../api/types";
+import { tickDigits } from "./chartScale";
+import { isoDay } from "./dates";
 import { formatPercent } from "./format";
 import type { Money } from "./money";
 
@@ -63,17 +65,21 @@ export const FAMILY_METHODS: Record<ReferenceFamily, CeilingMethod[]> = {
   fund: ["nav", "fund_yield", "combined"],
 };
 
-/** `2026-11-19` → `19/11/2026` (a data como o servidor manda, sem fuso). */
-export function formatIsoDay(day: string): string {
-  const [year, month, date] = day.slice(0, 10).split("-");
-  return year && month && date ? `${date}/${month}/${year}` : day;
-}
+/** `2026-11-19` (ou um instante, `2026-11-19T…`) → `19/11/2026`: a data como o servidor manda, sem fuso. */
+const formatIsoDay = (day: string) => isoDay(day.slice(0, 10), true);
 
 /** Percentual com duas casas: "7,12%". */
 const pct = (value: number) => formatPercent(value, 2);
-/** Pontos percentuais com uma ou duas casas: "2,5 p.p.". */
-const pp = (value: number) =>
-  `${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} p.p.`;
+
+/**
+ * Um prêmio em pontos percentuais, com uma ou duas casas ("2,5 p.p.",
+ * "2,25 p.p."): a conta do alvo mostra o prêmio como a pessoa o digitou.
+ */
+export function pointsText(value: number): string {
+  return formatPercent(value, Math.min(Math.max(tickDigits(value), 1), 2)).replace("%", " p.p.");
+}
+
+const pp = pointsText;
 
 /** O valor de hoje de um método nas referências de um ativo. */
 export function methodValue(item: StockReference | FundReference, method: CeilingMethod): { value: number | null; gap: ReferenceGap | null } {
