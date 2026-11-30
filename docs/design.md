@@ -268,9 +268,28 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 | Um número só | número grande com a comparação (`Delta`) |
 | Valores exatos para consultar | tabela (`DataTable`) |
 
-No Prumo, evite: rosca com mais de três fatias quando a tabela ao lado já diz
-as partes; diagrama de fluxo (Sankey) para composição; legenda longe do dado;
-cinco séries com o mesmo peso e cinco cores; eixo duplo; 3D.
+No Prumo, evite: legenda longe do dado; cinco séries com o mesmo peso e cinco
+cores; eixo duplo; 3D.
+
+### Mais de uma visão do mesmo dado
+
+Ter outra forma de ver o mesmo dado (barras e rosca, barras e mapa de calor,
+o fluxo do Sankey) não é problema: é escolha de quem lê. O que não pode é a
+tela empilhar as duas abertas.
+
+- A visão que abre é a **principal**: a que responde a pergunta do painel
+  (barras ordenadas para comparar, linha para o tempo).
+- As outras ficam a um clique, no **seletor de visão** do canto de ações do
+  `Panel`: o `Segmented` (`components/Segmented.tsx`) com a escolha lembrada
+  por `useViewChoice` (`lib/viewChoice.ts`, chave `<tela>.<painel>`). Um
+  componente só, no mesmo lugar, em todo o produto.
+- Quando trocar de visão esconderia algo de que a tela depende (o anel das
+  Metas libera o Salvar), a alternativa vai **recolhida** (`Disclosure`) no
+  mesmo painel.
+- Cada visão segue as regras desta seção: título-conclusão, uma cor por
+  coisa, rótulo direto. A rosca nomeia as fatias junto delas.
+- Caso degenerado não é visão: uma rosca de uma fatia só (100% num setor)
+  vira frase.
 
 ### Acessibilidade do gráfico
 
