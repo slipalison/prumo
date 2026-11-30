@@ -455,7 +455,7 @@ function InstitutionsPanel({ portfolios }: Readonly<{ portfolios: PortfolioSumma
           {p.name}
         </option>
       ))}
-      <option value={ASK}>Perguntar na importação</option>
+      <option value={ASK}>Perguntar na prévia</option>
     </>
   );
 
@@ -496,7 +496,7 @@ function InstitutionsPanel({ portfolios }: Readonly<{ portfolios: PortfolioSumma
                 id={nameId}
                 className="text-input"
                 value={institution}
-                placeholder="Corretora, como vem na planilha"
+                placeholder="Nome na planilha"
                 onChange={(event) => setInstitution(event.target.value)}
               />
               <label htmlFor={targetId} className="sr-only">

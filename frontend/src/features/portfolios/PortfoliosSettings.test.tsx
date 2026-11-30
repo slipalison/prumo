@@ -113,7 +113,7 @@ describe("Ajustes › Carteiras", () => {
     const panel = screen.getByRole("region", { name: "Importação da B3" });
     const existing = await within(panel).findByRole("combobox", { name: "CORRETORA EXEMPLO S/A" });
     expect(existing).toHaveValue(FIRST_PORTFOLIO_ID);
-    await user.selectOptions(existing, "Perguntar na importação");
+    await user.selectOptions(existing, "Perguntar na prévia");
     expect(await screen.findByText("CORRETORA EXEMPLO S/A: a importação pergunta.")).toBeInTheDocument();
     expect(getScopeState().institutions[0]?.portfolio_id).toBeNull();
 

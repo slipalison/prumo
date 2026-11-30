@@ -2165,7 +2165,7 @@ independente e "Todas" é a soma, só de leitura.
   lado, os **titulares do IR** (incluir quem apura à parte, resposta 4) e as
   **ligações corretora → carteira** da importação da B3 (resposta 3: cada
   corretora manda as linhas dela para uma carteira, ou "Perguntar na
-  importação"). **"Nova carteira"** só cria quando `GET /portfolios` traz
+  prévia"). **"Nova carteira"** só cria quando `GET /portfolios` traz
   `can_create: true`; sem o campo (hoje), o botão fica `aria-disabled` com a
   frase "Criar outra carteira chega na próxima versão do Prumo." — decisão:
   um campo do servidor diz o que ele sabe fazer, sem a tela tentar um `POST` às
