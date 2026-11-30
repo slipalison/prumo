@@ -53,6 +53,14 @@
     justify-content: flex-end;
   }
 
+  /* O título quebra dentro do espaço dele, e o ⓘ fica na mesma linha. */
+  .income-history .panel__title,
+  .income-projection .panel__title,
+  .payers-panel .panel__title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   /* As três vistas do histórico cabem lado a lado no celular. */
   .panel__actions .income-history__segmented .segmented__option {
     padding: 0 var(--space-3);
