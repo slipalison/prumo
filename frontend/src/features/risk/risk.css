@@ -567,14 +567,22 @@ a.risk-link {
   font-size: var(--text-xs);
 }
 
-/* Painel estreito: a leitura desce para baixo do par, e o número fica ao lado do nome. */
+/* Painel estreito (celular): as três colunas não cabem; cada par volta a ser
+   uma linha corrida, que quebra só quando precisa (colunas aqui dobrariam a
+   altura da lista). */
 @container (max-width: 340px) {
-  .risk-list {
-    grid-template-columns: minmax(0, 1fr) max-content;
+  .risk-list,
+  .risk-list__item {
+    display: block;
   }
 
+  .risk-list__item + .risk-list__item {
+    margin-top: var(--space-1);
+  }
+
+  .risk-list__value,
   .risk-list__note {
-    grid-column: 1 / -1;
+    margin-left: var(--space-2);
   }
 }
 

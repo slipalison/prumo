@@ -43,7 +43,7 @@
 .market-range legend {
   float: left;
   width: 100%;
-  margin: 0 0 var(--space-1);
+  margin: 0;
   padding: 0;
 }
 
@@ -51,8 +51,11 @@
   margin-top: auto;
 }
 
-.market-range:not(:has(.market-range__missing)) .market-range__inputs {
-  margin-bottom: calc(var(--text-sm) * 1.5 + var(--space-1));
+/* Só quando há critérios lado a lado: numa coluna (celular) não há com quem alinhar. */
+@container (min-width: 520px) {
+  .market-range:not(:has(.market-range__missing)) .market-range__inputs {
+    margin-bottom: calc(var(--text-sm) * 1.5 + var(--space-1));
+  }
 }
 
 .market-range__inputs {
