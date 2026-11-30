@@ -44,16 +44,71 @@
   }
 }
 
-/* ---------- Rosca por setor, no painel lateral da Carteira ---------- */
+/* ---------- Setor e tipo de fundo, no painel lateral da Carteira ---------- */
 
 .sector-breakdown {
   gap: var(--space-3);
 }
 
-.sector-breakdown__class {
-  margin-left: auto;
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
+/* Um setor só: a frase (o título) basta, sem corpo. */
+.sector-breakdown--single > .panel__body:empty {
+  display: none;
+}
+
+/* Barras ordenadas: nome · barra · parte, com as barras começando no mesmo x. */
+.sector-bars {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(64px, 1fr) max-content;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sector-bars__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.sector-bars__name {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sector-bars__track {
+  height: 12px;
+}
+
+.sector-bars__bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--series-context);
+  transform-origin: left;
+}
+
+.sector-bars__value {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sector-bars__row.is-focus .sector-bars__name,
+.sector-bars__row.is-focus .sector-bars__value {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.sector-bars__row.is-focus .sector-bars__bar {
+  background: var(--series-focus);
 }
 
 .sector-breakdown__body {
@@ -119,6 +174,18 @@
 
 .health-summary__title {
   font-size: 1.3rem;
+}
+
+/* "2 ativos abaixo do ideal", sob os pontos a ver: a seta e o texto juntos. */
+.health-summary__ideal {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.health-summary__ideal svg {
+  flex: none;
+  color: var(--gold-text);
 }
 
 .health-summary__link {

@@ -7,7 +7,7 @@ import { getDb, server } from "../../test/server";
 
 async function openPortfolio() {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   return rendered;
 }
 
@@ -27,18 +27,63 @@ describe("Carteira", () => {
     const intl = screen.getByRole("region", { name: "Ações Internacionais" });
     expect(within(intl).getByText(/Tem meta e nenhum ativo/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Outras classes" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Carteira por classe: Ações Nacionais/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" })).toBeInTheDocument();
     expect(screen.getByText("Nenhum aporte registrado ainda.", { exact: false })).toBeInTheDocument();
   });
 
-  it("a rosca por classe tem legenda escrita; o botão de adicionar fica no cabeçalho", async () => {
+  it("a pergunta da tela tem a resposta no topo, e as classes vêm da mais longe da meta para a mais perto", async () => {
     await openPortfolio();
-    const donut = screen.getByRole("region", { name: "Por classe" });
+    expect(screen.getByText("Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo.")).toBeInTheDocument();
+    const order = screen
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-labelledby"))
+      .filter((id): id is string => id?.startsWith("class-") ?? false);
+    // Renda Fixa (35,8 p.p.), Ações Nacionais (6,7), FIIs (4,6), Criptomoedas (4,4); a classe com meta e sem ativo, no fim.
+    expect(order).toEqual(["class-fixed_income", "class-br_stocks", "class-br_reits", "class-crypto", "class-intl_stocks"]);
+    const fixed = screen.getByRole("region", { name: "Renda Fixa" });
+    expect(fixed).toHaveTextContent("70,8% · meta 35,0%35,8 p.p. acima");
+  });
+
+  it("a distância da meta: uma linha por classe, a mais longe em destaque, e o que é na meta dito assim", async () => {
+    await openPortfolio();
+    const panel = screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
+    expect(panel).toHaveTextContent("Fatia de hoje menos a meta, em p.p.; até 0,5 p.p. é na meta");
+    const rows = within(within(panel).getByRole("list", { name: "Distância de cada classe até a meta" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.firstChild?.textContent)).toEqual([
+      "Renda Fixa",
+      "Ações Internacionais",
+      "Ações Nacionais",
+      "Fundos Imobiliários",
+      "Criptomoedas",
+    ]);
+    expect(rows[0]).toHaveClass("is-focus");
+    expect(rows[0]).toHaveTextContent("35,8 p.p. acima (70,8% da carteira, meta 35,0%)");
+    expect(rows[1]).toHaveTextContent("20,0 p.p. abaixo");
+    expect(rows[1]).not.toHaveClass("is-focus");
+  });
+
+  it("a rosca por classe é a outra visão, com legenda escrita e título próprio; a escolha fica lembrada", async () => {
+    const { user, unmount } = await openPortfolio();
+    const panel = screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
+    await user.click(within(panel).getByRole("button", { name: "Rosca" }));
+    const donut = screen.getByRole("region", { name: "Renda Fixa é 70,8% da carteira" });
     expect(within(donut).getByRole("img", { name: /Carteira por classe: Ações Nacionais/ })).toBeInTheDocument();
     // O nome e a fatia estão escritos: a cor só ajuda a achar.
     expect(within(donut).getByText("Ações Nacionais")).toBeInTheDocument();
     expect(within(donut).getByText("23,3%")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Adicionar ativo" })).toHaveLength(1);
+    unmount();
+
+    await openPortfolio();
+    expect(screen.getByRole("region", { name: "Renda Fixa é 70,8% da carteira" })).toBeInTheDocument();
+  });
+
+  it("sem meta nenhuma, a tela diz isso e leva às Metas", async () => {
+    for (const key of Object.keys(getDb().goals)) getDb().goals[key as keyof ReturnType<typeof getDb>["goals"]] = 0;
+    await openPortfolio();
+    expect(screen.getByText(/Sem metas por classe ainda/, { selector: ".page-header__summary" })).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "Distância da meta" });
+    expect(within(panel).getByRole("link", { name: "Defina em Metas" })).toHaveAttribute("href", "#/ajustes/metas");
   });
 
   it("o histórico de aportes começa recolhido e diz quantos há", async () => {

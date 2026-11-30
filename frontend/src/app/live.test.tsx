@@ -174,7 +174,7 @@ describe("stream de preços", () => {
 describe("Carteira ao vivo", () => {
   async function openLive() {
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     return rendered;
   }

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useDayReferences } from "../../api/panel";
 import type { Asset } from "../../api/types";
 import { GlassCard } from "../../components/GlassCard";
+import { IconChevronDown } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { dayMovers, dayTotal, signDirection } from "../../lib/panel";
@@ -18,15 +19,24 @@ const INFO =
 /** O percentual com duas casas, como a tela mostra: `+0,00%` não existe. */
 const shownPercent = (percent: number) => Math.round(percent * 100) / 100;
 
+type DayResultCardProps = {
+  assets: Asset[];
+  /** O `id` da região das altas e baixas, que o botão abre e fecha logo abaixo da faixa. */
+  moversId: string;
+  moversOpen: boolean;
+  onToggleMovers: () => void;
+};
+
 /**
  * "Resultado do dia": o ganho ou a perda da carteira desde o fechamento
  * anterior, em reais e em %, ao lado do patrimônio. Anda com o preço ao vivo
  * (o stream atualiza os ativos); o fechamento e os negócios depois dele vêm de
- * `GET /portfolio/day-reference`. Com os valores ocultos, os reais viram
- * máscara e o percentual fica. Enquanto carrega, ou se a API falhar, não
- * aparece.
+ * `GET /portfolio/day-reference`. As maiores altas e baixas ficam recolhidas, a
+ * um toque ("Altas e baixas"), numa região logo abaixo da faixa. Com os valores
+ * ocultos, os reais viram máscara e o percentual fica. Enquanto carrega, ou se
+ * a API falhar, não aparece.
  */
-export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
+export function DayResultCard({ assets, moversId, moversOpen, onToggleMovers }: Readonly<DayResultCardProps>) {
   const references = useDayReferences();
   const money = useMoney();
   const total = useMemo(() => dayTotal(dayMovers(assets, references.data?.assets ?? [])), [assets, references.data]);
@@ -71,6 +81,15 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
         <span className={cx("day-change", `day-change--${signDirection(percent, 0.005)}`)}>{formatSignedPercent(percent, 2)}</span>{" "}
         <span className="day-result__since">desde o fechamento de {isoDay(total.since)}</span>
       </span>
+      <button
+        type="button"
+        className={cx("link-btn day-result__toggle", moversOpen && "is-open")}
+        aria-expanded={moversOpen}
+        aria-controls={moversOpen ? moversId : undefined}
+        onClick={onToggleMovers}
+      >
+        Altas e baixas <IconChevronDown width={16} height={16} />
+      </button>
     </GlassCard>
   );
 }

@@ -24,7 +24,7 @@ describe("Shell", () => {
     await user.click(screen.getByRole("link", { name: "Critérios" }));
     expect(await screen.findByRole("heading", { name: "As perguntas que dão a nota" })).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Carteira" }));
-    expect(await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A carteira está na meta?" })).toBeInTheDocument();
   });
 
   it("mostra o esqueleto e depois o erro com tentar de novo", async () => {
@@ -58,14 +58,14 @@ describe("Shell", () => {
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     expect(scrollTo).not.toHaveBeenCalled();
     await user.click(screen.getByRole("link", { name: "Carteira" }));
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" }));
     scrollTo.mockRestore();
   });
 
   it("voltar para Aportar põe o foco no campo de valor", async () => {
     const { user } = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await user.click(screen.getByRole("link", { name: "Aportar" }));
     const input = await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
     await waitFor(() => expect(input).toHaveFocus());

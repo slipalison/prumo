@@ -1,0 +1,183 @@
+import type { AssetClass, ClassSummary } from "../../api/types";
+import { CLASS_META } from "../../lib/assetClasses";
+import { formatPercent, plural } from "../../lib/format";
+import { IDEAL_TOLERANCE } from "../../lib/ideal";
+import type { CompositionNode } from "../../lib/composition";
+import type { SectorSlice } from "../../lib/sectors";
+
+/*
+ * Os títulos-conclusão da Carteira e do Aportar (docs/design.md, "Gráficos e
+ * números"). Cada um é uma regra pura sobre o dado da tela: fato, nunca
+ * conselho. Nenhum leva R$ (só percentuais e p.p.), então o olho fechado não
+ * muda nada aqui.
+ */
+
+/**
+ * Até quantos p.p. de distância uma classe está "na meta": a mesma folga do
+ * selo "abaixo do ideal" (`IDEAL_TOLERANCE`), para o título nunca contradizer o
+ * selo.
+ */
+export const ON_TARGET = IDEAL_TOLERANCE;
+
+/** A partir de quantos p.p. a segunda classe, no sentido oposto, entra no título. */
+export const SECOND_CLASS_FROM = 5;
+
+/** A fatia de hoje e a meta de uma classe, em % da carteira (0–100). */
+export type ClassShare = { assetClass: AssetClass; current: number; target: number };
+
+/** A classe com a distância até a meta: `gap` = atual − meta, em p.p. (positivo: acima). */
+export type ClassGap = ClassShare & { gap: number };
+
+/** As classes da carteira na forma das regras de título. */
+export function classShares(classes: readonly ClassSummary[]): ClassShare[] {
+  return classes.map((c) => ({ assetClass: c.asset_class, current: c.current_percent, target: c.target_percent }));
+}
+
+/** A distância de uma classe até a meta, para ordenar os painéis: a mais longe primeiro. */
+const distanceOf = (c: ClassSummary) => Math.abs(c.current_percent - c.target_percent);
+
+/**
+ * Os painéis de classe na ordem da distância até a meta (a mais longe em
+ * cima); classe com meta e sem ativo vai para o fim, onde fica o convite para
+ * cadastrar. Classe sem meta e sem ativo não tem painel (vira chip).
+ */
+export function classOrder(classes: readonly ClassSummary[]): ClassSummary[] {
+  const shown = classes.filter((c) => c.asset_count > 0 || c.target_percent > 0);
+  const byDistance = (list: ClassSummary[]) => [...list].sort((a, b) => distanceOf(b) - distanceOf(a));
+  return [...byDistance(shown.filter((c) => c.asset_count > 0)), ...byDistance(shown.filter((c) => c.asset_count === 0))];
+}
+
+/** Alguma classe tem meta: sem nenhuma, não há distância para contar. */
+export function hasTargets(classes: readonly ClassShare[]): boolean {
+  return classes.some((c) => c.target > 0);
+}
+
+/** Na meta: a até `ON_TARGET` p.p. dela, para cima ou para baixo. */
+export function isOnTarget(gap: number): boolean {
+  return Math.abs(gap) <= ON_TARGET;
+}
+
+/**
+ * A distância de cada classe que tem meta ou valor, da mais longe para a mais
+ * perto (no empate, a ordem de entrada). Classe sem meta e sem valor fica de
+ * fora: não há o que medir.
+ */
+export function classGaps(classes: readonly ClassShare[]): ClassGap[] {
+  return classes
+    .filter((c) => c.target > 0 || c.current > 0)
+    .map((c) => ({ ...c, gap: c.current - c.target }))
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+}
+
+/** `34,8 p.p.`: o módulo de uma diferença entre percentuais, com uma casa. */
+export function points(magnitude: number): string {
+  return `${formatPercent(Math.abs(magnitude), 1).replace("%", "")} p.p.`;
+}
+
+/** "34,8 p.p. acima", "7,0 p.p. abaixo" ou "na meta" (até `ON_TARGET`). */
+export function gapPhrase(gap: number): string {
+  if (isOnTarget(gap)) return "na meta";
+  return `${points(gap)} ${gap > 0 ? "acima" : "abaixo"}`;
+}
+
+const label = (assetClass: AssetClass) => CLASS_META[assetClass].label;
+
+/**
+ * A resposta de "a carteira está na meta?": a classe mais longe e o sentido
+ * ("Renda Fixa está 34,8 p.p. acima da meta"); com outra classe a
+ * `SECOND_CLASS_FROM` p.p. ou mais no sentido oposto, ela entra junto (";
+ * Ações Internacionais, 20,0 p.p. abaixo"). Todas a até `ON_TARGET`: "Todas as
+ * classes estão na meta". Sem meta nenhuma, ou sem classe para medir, `null`:
+ * a tela diz só o que o gráfico é.
+ */
+export function goalTitle(classes: readonly ClassShare[]): string | null {
+  if (!hasTargets(classes)) return null;
+  const gaps = classGaps(classes);
+  const first = gaps[0];
+  if (!first) return null;
+  if (isOnTarget(first.gap)) return "Todas as classes estão na meta";
+  const lead = `${label(first.assetClass)} está ${gapPhrase(first.gap)} da meta`;
+  const second = gaps.find((g) => Math.sign(g.gap) === -Math.sign(first.gap) && Math.abs(g.gap) >= SECOND_CLASS_FROM);
+  return second ? `${lead}; ${label(second.assetClass)}, ${gapPhrase(second.gap)}` : lead;
+}
+
+/** O que a "Distância da meta" mede, sob o título. */
+export const GOAL_SUBTITLE = "Fatia de hoje menos a meta, em p.p.; até 0,5 p.p. é na meta";
+
+/** A classe no plano: a meta, a fatia antes e a fatia depois do aporte (0–100). */
+export type PlanShare = { assetClass: AssetClass; target: number; before: number; after: number };
+
+/**
+ * O que o aporte fez com a distância até a meta: quantas classes ficam mais
+ * perto dela ("O aporte aproxima 4 classes da meta") e, depois, a que segue
+ * mais longe ("; Renda Fixa segue 32,4 p.p. acima"), se passar de `ON_TARGET`.
+ * Todas na meta depois: "Com este aporte, todas as classes ficam na meta".
+ * Nenhuma mais perto: "Este aporte não aproxima nenhuma classe da meta".
+ */
+export function planTitle(classes: readonly PlanShare[]): string | null {
+  const shown = classes.filter((c) => c.target > 0 || c.before > 0 || c.after > 0);
+  if (shown.length === 0 || !shown.some((c) => c.target > 0)) return null;
+  const distance = (c: PlanShare, share: number) => Math.abs(share - c.target);
+  const closer = shown.filter((c) => distance(c, c.after) < distance(c, c.before) - 0.005).length;
+  const worst = [...shown].sort((a, b) => distance(b, b.after) - distance(a, a.after))[0];
+  if (!worst || isOnTarget(worst.after - worst.target)) return "Com este aporte, todas as classes ficam na meta";
+  const rest = `${label(worst.assetClass)} segue ${gapPhrase(worst.after - worst.target)}`;
+  if (closer === 0) return `Este aporte não aproxima nenhuma classe da meta; ${rest}`;
+  return `O aporte aproxima ${closer} ${plural(closer, ["classe", "classes"])} da meta; ${rest}`;
+}
+
+/** O que as barras do plano medem, sob o título. */
+export const PLAN_SUBTITLE = "Fatia de cada classe depois do aporte, com a meta; o trecho dourado é o que ele soma";
+
+/**
+ * A rosca por classe conta a maior parte: "Renda Fixa é 69,8% da carteira"
+ * (com "hoje" ou "depois do aporte" quando a tela compara os dois). Sem
+ * classe com valor, `null`.
+ */
+export function shareTitle(shares: ReadonlyArray<{ assetClass: AssetClass; share: number }>, when = ""): string | null {
+  const largest = [...shares].sort((a, b) => b.share - a.share)[0];
+  if (!largest || largest.share <= 0) return null;
+  return `${label(largest.assetClass)} é ${formatPercent(largest.share)} da carteira${when ? ` ${when}` : ""}`;
+}
+
+/** O que a rosca por classe mede, sob o título. */
+export const SHARE_SUBTITLE = "Parte de cada classe no patrimônio";
+
+/** "das Ações Nacionais", "dos Fundos Imobiliários": a classe com o artigo, para a frase do setor. */
+const OF_CLASS: Partial<Record<AssetClass, string>> = {
+  br_stocks: "das Ações Nacionais",
+  br_reits: "dos Fundos Imobiliários",
+};
+
+/**
+ * O maior setor da classe e a parte dele: "Financeiro é 100,0% das Ações
+ * Nacionais", "Tijolo é 55,4% dos Fundos Imobiliários". "Outros setores" e
+ * "Sem setor" não entram na frase (não são um setor). Sem setor conhecido,
+ * `null`.
+ */
+export function sectorTitle(slices: readonly SectorSlice[], assetClass: AssetClass): string | null {
+  const largest = slices.find((s) => s.kind === "sector");
+  if (!largest) return null;
+  return `${largest.label} é ${formatPercent(largest.percent)} ${OF_CLASS[assetClass] ?? `de ${label(assetClass)}`}`;
+}
+
+/** O que as barras de setor medem, sob o título. */
+export function sectorSubtitle(assetClass: AssetClass): string {
+  return assetClass === "br_reits"
+    ? "Parte de cada tipo de fundo no valor dos Fundos Imobiliários"
+    : `Parte de cada setor no valor ${OF_CLASS[assetClass] ?? `de ${label(assetClass)}`}`;
+}
+
+/**
+ * A composição conta o maior item do último nível: "Tesouro IPCA+ 2035 é 69,8%
+ * da carteira". "Outros" e "Sem setor/segmento" não entram (não são um item).
+ * Sem item, `null`.
+ */
+export function compositionTitle(nodes: readonly CompositionNode[]): string | null {
+  const last = Math.max(0, ...nodes.map((n) => n.column));
+  if (last === 0) return null;
+  const largest = nodes
+    .filter((n) => n.column === last && n.kind !== "others" && !n.label.startsWith("Sem "))
+    .sort((a, b) => b.value - a.value)[0];
+  return largest ? `${largest.label} é ${formatPercent(largest.percent)} da carteira` : null;
+}

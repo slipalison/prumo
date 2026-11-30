@@ -100,7 +100,7 @@ describe("Folha do ativo: yield on cost", () => {
   async function openAsset(symbol: RegExp, report: YieldReport) {
     server.use(http.get("/api/v1/income/yield-on-cost", () => HttpResponse.json(report)));
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await rendered.user.click(screen.getByRole("button", { name: symbol }));
     const dialog = await screen.findByRole("dialog");
     return { ...rendered, ledger: within(dialog).getByRole("region", { name: "Lançamentos" }) };

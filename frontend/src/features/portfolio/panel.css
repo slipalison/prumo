@@ -1,7 +1,7 @@
 /*
- * Painel da Carteira: faixa de indicadores do mês, composição (Sankey e
- * barras) e "Hoje na carteira". Cor nunca é a única pista: seta, sinal e
- * palavra andam juntos (docs/design.md).
+ * Painel da Carteira: a faixa de números, a composição (Sankey e barras) e as
+ * altas e baixas de hoje. Cor nunca é a única pista: seta, sinal e palavra
+ * andam juntos (docs/design.md).
  */
 
 /* ================= Setas e variações ================= */
@@ -50,6 +50,28 @@
 }
 
 /* ================= Composição ================= */
+
+/* Recolhida no fim da Carteira: o cabeçalho (conclusão, ⓘ, nível e visão)
+   aparece quando abre. */
+.composition .disclosure__body {
+  padding-top: var(--space-2);
+}
+
+.composition__inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.composition__head {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+.composition__head > .panel__title {
+  flex: 1 1 16rem;
+}
 
 .composition__controls {
   display: flex;
@@ -174,20 +196,40 @@
   white-space: nowrap;
 }
 
-/* ================= Hoje na carteira ================= */
-
-/* A carteira inteira, antes das classes: a mesma linha delas, sem ser botão. */
-.today__total {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-2);
-  padding: 0 var(--space-3);
+/* "Altas e baixas": o botão que abre a região logo abaixo da faixa. A seta
+   vira quando ela está aberta (o estado também vem no `aria-expanded`). */
+.day-result__toggle {
+  align-self: flex-start;
+  min-height: 32px;
+  margin-top: 2px;
+  font-size: var(--text-sm);
 }
 
-.today__total-label {
-  font-weight: 700;
+.day-result__toggle svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.day-result__toggle.is-open svg {
+  transform: rotate(180deg);
+}
+
+/* ================= Altas e baixas de hoje ================= */
+
+/* As classes (que filtram) e as duas listas lado a lado quando cabem. */
+.today__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@container (min-width: 760px) {
+  .today__body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: start;
+  }
+
+  .today__movers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .today__classes {
@@ -286,13 +328,3 @@
   font-weight: 600;
 }
 
-/* Faixa do mês: o número nunca quebra no meio (no celular, a fonte encolhe). */
-.panel-strip .stat__value {
-  overflow-wrap: normal;
-  white-space: nowrap;
-  font-size: clamp(1.05rem, 4.6vw, 1.3rem);
-}
-
-.composition-wrap {
-  min-width: 0;
-}

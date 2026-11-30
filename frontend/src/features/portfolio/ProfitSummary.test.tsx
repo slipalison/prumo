@@ -29,7 +29,7 @@ function withProfit(profit: Profit) {
 
 async function openPortfolio() {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   const region = await screen.findByRole("region", { name: "Lucro total" });
   return { ...rendered, region };
 }
