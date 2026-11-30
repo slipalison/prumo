@@ -24,7 +24,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_OUT = "layout-shots";
@@ -36,14 +36,26 @@ function isInside(root, target) {
   return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
 }
 
-/** A pasta das capturas pedida na linha de comando; fora das permitidas, encerra com a lista delas. */
+/**
+ * A pasta das capturas pedida na linha de comando; fora das permitidas, encerra
+ * com a lista delas. O caminho devolvido é montado a partir da raiz permitida e
+ * dos nomes de pasta do pedido, um a um (sem `..`, sem ponto, sem separador
+ * dentro do nome): o texto digitado nunca vira o caminho que se escreve.
+ */
 function outputDir(requested) {
-  const out = resolve(requested ?? DEFAULT_OUT);
+  const wanted = resolve(requested ?? DEFAULT_OUT);
   const allowed = [resolve(DEFAULT_OUT), resolve(FRONTEND_DIR, "..", "..", DEFAULT_OUT), FRONTEND_DIR];
-  if (allowed.some((root) => isInside(root, out))) return out;
-  console.error(`Pasta das capturas recusada: ${out}`);
-  console.error(["Use uma pasta dentro de:", ...allowed.map((root) => `  ${root}`)].join("\n"));
-  process.exit(1);
+  const root = allowed.find((candidate) => isInside(candidate, wanted));
+  if (root === undefined) {
+    console.error(`Pasta das capturas recusada: ${wanted}`);
+    console.error(["Use uma pasta dentro de:", ...allowed.map((candidate) => `  ${candidate}`)].join("\n"));
+    process.exit(1);
+  }
+  const names = relative(root, wanted)
+    .split(sep)
+    .filter((name) => name !== "" && name !== "." && name !== "..")
+    .map((name) => basename(name));
+  return join(root, ...names);
 }
 
 const OUT = outputDir(process.argv[2]);
