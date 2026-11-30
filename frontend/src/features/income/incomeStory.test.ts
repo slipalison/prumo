@@ -346,7 +346,7 @@ describe("historyStory", () => {
     const series: Series[] = [
       { key: "class:br_reits", label: "FIIs", color: "var(--c-br_reits)", members: ["class:br_reits"] },
       { key: "class:br_stocks", label: "Ações BR", color: "var(--c-br_stocks)", members: ["class:br_stocks"] },
-      { key: "others", label: "Outros (3)", color: "var(--c-intl_fixed_income)", members: ["a", "b", "c"] },
+      { key: "others", label: "Outros (3)", color: "var(--cat-other)", members: ["a", "b", "c"] },
     ];
     const all = monthsFrom("2024-12", 24, (m) => [
       ["class:br_reits", m >= "2025-12" ? 60 : 50],

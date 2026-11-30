@@ -9,7 +9,7 @@ export type SectorSlice = {
   value: number;
   /** Fatia do valor da classe (0–100). */
   percent: number;
-  /** Cor da rosca: `var(--sector-N)` ou um dos tons neutros. */
+  /** Cor da rosca: `var(--cat-N)` ou um dos tons neutros. */
   color: string;
   kind: "sector" | "other" | "none";
 };
@@ -49,15 +49,15 @@ export function sectorSlices(assets: Asset[], assetClass: AssetClass): SectorSli
     label,
     value,
     percent: share(value),
-    color: `var(--sector-${index + 1})`,
+    color: `var(--cat-${index + 1})`,
     kind: "sector",
   }));
   const rest = sorted.slice(SECTOR_COLORS).reduce((acc, [, value]) => acc + value, 0);
   if (rest > 0) {
-    slices.push({ key: "other", label: "Outros setores", value: rest, percent: share(rest), color: "var(--sector-other)", kind: "other" });
+    slices.push({ key: "other", label: "Outros setores", value: rest, percent: share(rest), color: "var(--cat-other)", kind: "other" });
   }
   if (unclassified > 0) {
-    slices.push({ key: "none", label: "Sem setor", value: unclassified, percent: share(unclassified), color: "var(--sector-none)", kind: "none" });
+    slices.push({ key: "none", label: "Sem setor", value: unclassified, percent: share(unclassified), color: "var(--cat-none)", kind: "none" });
   }
   return slices;
 }

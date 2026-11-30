@@ -159,8 +159,8 @@ describe("setor na carteira", () => {
       ["Papel", "sector"],
       ["Sem setor", "none"],
     ]);
-    expect(slices[0]?.color).toBe("var(--sector-1)");
-    expect(slices[2]?.color).toBe("var(--sector-none)");
+    expect(slices[0]?.color).toBe("var(--cat-1)");
+    expect(slices[2]?.color).toBe("var(--cat-none)");
     // Tijolo: KNRI 1420 + HGLG 1689,6 + BTLG 1418,25 de 6441,05 (com Papel 837 e TRXF 1076,2).
     expect(slices[0]?.percent).toBeCloseTo(70.3, 1);
     expect(slices.reduce((acc, s) => acc + s.percent, 0)).toBeCloseTo(100, 1);
@@ -177,7 +177,7 @@ describe("setor na carteira", () => {
     }));
     const slices = sectorSlices(many, "br_stocks");
     expect(slices).toHaveLength(8);
-    expect(slices.at(-1)).toMatchObject({ label: "Outros setores", kind: "other", color: "var(--sector-other)" });
+    expect(slices.at(-1)).toMatchObject({ label: "Outros setores", kind: "other", color: "var(--cat-other)" });
     expect(slices.filter((s) => s.kind === "sector")).toHaveLength(7);
   });
 

@@ -193,7 +193,7 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   | Contexto | `--series-context` (cinza) | índice que não é a referência da pergunta, barra comum |
   | Meta, limite, teto | `--chart-reference` (tracejado na tinta de texto) | a meta de renda no mês a mês |
   | Classe | `--c-<classe>` | só quando o assunto do gráfico é a classe (composição) |
-  | Setor, ativo escolhido no comparador | `--sector-*`, `--cmp-*` | categorias sem cor fixa no produto |
+  | Setor, pagador, ativo escolhido no comparador | `--cat-*`, `--cmp-*` | categorias sem cor fixa no produto (nunca as cores das classes) |
 
 - A cor de uma coisa vale quando ela é o assunto; quando é contexto, ela vira
   cinza (o Ibovespa é violeta no Risco, onde a pergunta é contra ele, e cinza
@@ -896,8 +896,9 @@ limites, o perfil e os destaques são percentuais e ficam à vista. O título do
 Tesouro Direto (renda fixa) não tem setor e aparece nos achados pelo nome
 ("Tesouro IPCA+ 2035"), não pela chave `TD-…`.
 
-A paleta dos setores (`--sector-1` a `--sector-7`, `--sector-other`,
-`--sector-none`) tem tom próprio nos dois temas e fica em `styles/health.css`;
+A paleta de categorias (`--cat-1` a `--cat-7`, `--cat-other`, `--cat-none`),
+usada nos setores e nos pagadores da Renda, tem tom próprio nos dois temas e
+fica em `styles/tokens.css`;
 todos passam de 3:1 sobre o fundo (elementos gráficos), e o texto de cada fatia
 está na lista. O resto da Análise mora em `styles/analysis.css`.
 

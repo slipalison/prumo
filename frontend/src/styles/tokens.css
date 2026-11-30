@@ -116,6 +116,17 @@
   --series-ibov: #9887ef;
   --series-ifix: #00a888;
   --series-context: #626b85;
+  /* Categorias sem cor fixa no produto (setores, pagadores): sempre com o
+     nome ao lado; "outros" e "sem setor" em tons neutros. */
+  --cat-1: #6ea8fe;
+  --cat-2: #f6b756;
+  --cat-3: #5ad1b4;
+  --cat-4: #e48bd1;
+  --cat-5: #a592f2;
+  --cat-6: #f08a6c;
+  --cat-7: #9ccc65;
+  --cat-other: #8892ad;
+  --cat-none: #6b7390;
   /* A marca que carrega a mensagem quando ela não é a carteira (o mês que
      chegou à meta): o mesmo dourado, com nome do papel. */
   --series-focus: var(--series-portfolio);
@@ -182,6 +193,15 @@
   --series-ibov: #6a4ce2;
   --series-ifix: #008a70;
   --series-context: #848da5;
+  --cat-1: #2f6fd6;
+  --cat-2: #9c6210;
+  --cat-3: #0f8f77;
+  --cat-4: #c0399f;
+  --cat-5: #6c4fd6;
+  --cat-6: #c2563a;
+  --cat-7: #5f8a1f;
+  --cat-other: #5b6580;
+  --cat-none: #77809a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -239,5 +259,14 @@
     --series-ibov: #6a4ce2;
     --series-ifix: #008a70;
     --series-context: #848da5;
+    --cat-1: #2f6fd6;
+    --cat-2: #9c6210;
+    --cat-3: #0f8f77;
+    --cat-4: #c0399f;
+    --cat-5: #6c4fd6;
+    --cat-6: #c2563a;
+    --cat-7: #5f8a1f;
+    --cat-other: #5b6580;
+    --cat-none: #77809a;
   }
 }

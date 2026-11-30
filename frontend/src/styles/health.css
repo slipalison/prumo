@@ -4,46 +4,6 @@
  * nome de cada setor estão escritos).
  */
 
-/* ---------- Paleta dos setores (7 + "outros" + "sem setor") ---------- */
-
-:root {
-  --sector-1: #6ea8fe;
-  --sector-2: #f6b756;
-  --sector-3: #5ad1b4;
-  --sector-4: #e48bd1;
-  --sector-5: #a592f2;
-  --sector-6: #f08a6c;
-  --sector-7: #9ccc65;
-  --sector-other: #8892ad;
-  --sector-none: #6b7390;
-}
-
-[data-theme="light"] {
-  --sector-1: #2f6fd6;
-  --sector-2: #9c6210;
-  --sector-3: #0f8f77;
-  --sector-4: #c0399f;
-  --sector-5: #6c4fd6;
-  --sector-6: #c2563a;
-  --sector-7: #5f8a1f;
-  --sector-other: #5b6580;
-  --sector-none: #77809a;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    --sector-1: #2f6fd6;
-    --sector-2: #9c6210;
-    --sector-3: #0f8f77;
-    --sector-4: #c0399f;
-    --sector-5: #6c4fd6;
-    --sector-6: #c2563a;
-    --sector-7: #5f8a1f;
-    --sector-other: #5b6580;
-    --sector-none: #77809a;
-  }
-}
-
 /* ---------- Setor e tipo de fundo, no painel lateral da Carteira ---------- */
 
 .sector-breakdown {

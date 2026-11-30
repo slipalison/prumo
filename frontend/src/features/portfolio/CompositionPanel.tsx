@@ -27,9 +27,9 @@ const VIEWS: readonly SegmentedOption<View>[] = [
 
 /** A cor de cada fatia nas barras: as dos setores da Carteira, e um tom neutro para "Outros" e "Sem …". */
 function sliceColor(node: CompositionNode, index: number): string {
-  if (node.kind === "others") return "var(--sector-other)";
-  if (node.label.startsWith("Sem ")) return "var(--sector-none)";
-  return `var(--sector-${(index % 7) + 1})`;
+  if (node.kind === "others") return "var(--cat-other)";
+  if (node.label.startsWith("Sem ")) return "var(--cat-none)";
+  return `var(--cat-${(index % 7) + 1})`;
 }
 
 /** Uma barra empilhada por classe: a largura é a fatia dentro da classe, e a legenda escreve cada nome e fatia. */

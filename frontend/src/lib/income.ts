@@ -92,19 +92,19 @@ export type PayerSlice = {
 export const OTHERS_KEY = "others";
 
 /**
- * Seis tons que a interface já usa, sempre ao lado do nome (o sétimo é o de
- * "Outros"): as fatias da rosca de "Quem pagou" e os grupos de segmento e de
+ * Seis tons da paleta de categorias (`--cat-*`), sempre ao lado do nome
+ * ("Outros" no tom neutro), nunca as cores das classes: as fatias da rosca de "Quem pagou" e os grupos de segmento e de
  * ativo do histórico.
  */
 export const PAYER_COLORS = [
-  "var(--c-br_reits)",
-  "var(--c-br_stocks)",
-  "var(--c-intl_stocks)",
-  "var(--c-us_reits)",
-  "var(--c-crypto)",
-  "var(--c-fixed_income)",
+  "var(--cat-1)",
+  "var(--cat-2)",
+  "var(--cat-3)",
+  "var(--cat-4)",
+  "var(--cat-5)",
+  "var(--cat-6)",
 ] as const;
-export const OTHERS_COLOR = "var(--c-intl_fixed_income)";
+export const OTHERS_COLOR = "var(--cat-other)";
 const SHOWN_PAYERS = PAYER_COLORS.length;
 
 /** A chave de um pagador: o id do ativo, ou o nome de quem não é ativo. */
