@@ -1,7 +1,15 @@
-import type { Performance, PerformancePeriod } from "../../api/performanceTypes";
+import type {
+  BenchmarkCode,
+  ClassesPerformance,
+  NetWorthBridge,
+  Performance,
+  PerformancePeriod,
+} from "../../api/performanceTypes";
+import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
-import { percentOf } from "../../lib/story";
+import type { Money } from "../../lib/money";
+import { direction, percentOf, relationWord } from "../../lib/story";
 
 /*
  * Os títulos-conclusão do Desempenho (docs/design.md, "Gráficos e números").
@@ -59,6 +67,58 @@ export function periodPhrase(period: PerformancePeriod, window: Performance["win
   return PERIOD_PHRASE[period];
 }
 
+/** O rótulo do primeiro número da faixa, pelo chip: "Em 12 meses", "No ano"… e "Desde o início" em "Tudo". */
+export function periodLabel(period: PerformancePeriod): string {
+  if (period === "all") return "Desde o início";
+  return capitalize(PERIOD_PHRASE[period]);
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Quanto `value` rendeu a mais (ou a menos) que `reference` no mesmo período,
+ * em %: a diferença composta de docs/desempenho.md, `(1 + a) / (1 + b) − 1`
+ * (a mesma do "acima do CDI" que o servidor manda para 12 meses e desde o
+ * início). Sem um dos dois, ou com a referência que perdeu tudo, `null`.
+ */
+export function excessOver(value: number | null | undefined, reference: number | null | undefined): number | null {
+  if (value === null || value === undefined || reference === null || reference === undefined) return null;
+  const base = 1 + reference / 100;
+  if (!Number.isFinite(value) || !Number.isFinite(reference) || base <= 0) return null;
+  return ((1 + value / 100) / base - 1) * 100;
+}
+
+/** A rentabilidade do CDI no período da tela, se veio. */
+export function cdiReturn(perf: Performance): number | null {
+  return perf.benchmarks.find((b) => b.code === "cdi")?.return_percent ?? null;
+}
+
+/**
+ * A resposta da tela, no resumo do cabeçalho, pela mesma regra do
+ * `returnTitle`: "Em 12 meses, a carteira rendeu 96% do CDI: +13,95% contra
+ * +14,60%." Sem dois fechamentos no período, nada (a tela diz de quando a
+ * série começa).
+ */
+export function returnAnswer(perf: Performance, period: PerformancePeriod): string | null {
+  const value = perf.return_percent;
+  if (value === null || !perf.window || perf.window.from === perf.window.to) return null;
+  const span = capitalize(periodPhrase(period, perf.window));
+  const cdi = cdiReturn(perf);
+  if (value < 0) {
+    const fall = `${span}, a carteira caiu ${formatPercent(Math.abs(value), 2)}`;
+    return cdi === null ? `${fall}.` : `${fall}; o CDI rendeu ${formatSignedPercent(cdi, 2)}.`;
+  }
+  const own = formatSignedPercent(value, 2);
+  const ratio = percentOf(value, cdi);
+  if (ratio !== null && cdi !== null) {
+    return `${span}, a carteira rendeu ${formatPercent(ratio, 0)} do CDI: ${own} contra ${formatSignedPercent(cdi, 2)}.`;
+  }
+  if (cdi !== null) return `${span}, a carteira rendeu ${own}; o CDI, ${formatSignedPercent(cdi, 2)}.`;
+  return `${span}, a carteira rendeu ${own}.`;
+}
+
 /**
  * O título do gráfico "Rentabilidade contra os índices": quanto a carteira
  * rendeu em percentual do CDI no período ("A carteira rendeu 96% do CDI em 12
@@ -69,7 +129,7 @@ export function returnTitle(perf: Performance, period: PerformancePeriod): strin
   const span = periodPhrase(period, perf.window);
   const value = perf.return_percent;
   if (value === null) return `Rentabilidade da carteira ${span}`;
-  const cdi = perf.benchmarks.find((b) => b.code === "cdi")?.return_percent ?? null;
+  const cdi = cdiReturn(perf);
   if (value < 0) {
     const fall = `A carteira caiu ${formatPercent(Math.abs(value), 2)} ${span}`;
     return cdi === null ? fall : `${fall}; o CDI rendeu ${formatSignedPercent(cdi, 2)}`;
@@ -83,4 +143,68 @@ export function returnTitle(perf: Performance, period: PerformancePeriod): strin
 export function returnSubtitle(perf: Performance): string {
   if (!perf.window) return "Rentabilidade acumulada no período";
   return `Rentabilidade acumulada, de ${isoDay(perf.window.from, true)} a ${isoDay(perf.window.to, true)}`;
+}
+
+/**
+ * O título de "Patrimônio × aportado": o que o mercado fez com o dinheiro no
+ * período ("O mercado somou R$ 8,6 mil aos R$ 18 mil aportados em 12 meses";
+ * "tirou R$ X dos R$ Y aportados" na baixa). Sem base, "desde o começo". Com o
+ * olho fechado, o valor e o sentido também são informação: o título diz só o
+ * que o gráfico é.
+ */
+export function marketTitle(bridge: NetWorthBridge | null, period: PerformancePeriod, money: Money): string {
+  const span = bridge?.from ? periodPhrase(period, { from: bridge.from, to: bridge.to }) : "desde o começo";
+  if (!bridge || money.hidden) return `Patrimônio × aportado ${span}`;
+  const market = direction(bridge.market);
+  if (market === "flat") return `O mercado não mexeu no patrimônio ${span}`;
+  const verb = market === "up" ? "somou" : "tirou";
+  let flows = "";
+  const contributions = direction(bridge.contributions);
+  if (contributions === "up") {
+    flows = ` ${market === "up" ? "aos" : "dos"} ${money.compact(bridge.contributions)} aportados`;
+  } else if (contributions === "down") {
+    flows = `, com ${money.compact(Math.abs(bridge.contributions))} retirados`;
+  }
+  return `O mercado ${verb} ${money.compact(Math.abs(bridge.market))}${flows} ${span}`;
+}
+
+/**
+ * O título de "Por classe": entre as classes que têm índice (com dado no
+ * período), quantas renderam acima dele, pela diferença composta ("2 de 3
+ * classes renderam acima do índice delas em 12 meses"). Com uma só, ela e o
+ * índice pelo nome; sem nenhuma, só o que o painel é.
+ */
+export function classesTitle(data: ClassesPerformance, period: PerformancePeriod): string {
+  const span = periodPhrase(period, data.window);
+  const compared = data.classes.flatMap((row) => {
+    const excess = excessOver(row.return_percent, row.benchmark?.return_percent);
+    return excess === null || !row.benchmark ? [] : [{ row, index: row.benchmark.label, dir: direction(excess) }];
+  });
+  const [only] = compared;
+  if (!only) return `Rentabilidade por classe ${span}`;
+  if (compared.length === 1) {
+    const relation = only.dir === "flat" ? "igual ao" : `${relationWord(only.dir)} do`;
+    return `${CLASS_META[only.row.asset_class].label} rendeu ${relation} ${only.index} ${span}`;
+  }
+  const total = compared.length;
+  const above = compared.filter((c) => c.dir === "up").length;
+  if (above === 0) return `Nenhuma das ${total} classes rendeu acima do índice dela ${span}`;
+  if (above === total) return `As ${total} classes renderam acima do índice delas ${span}`;
+  const one = above === 1;
+  return `${above} de ${total} classes ${one ? "rendeu" : "renderam"} acima do índice ${one ? "dela" : "delas"} ${span}`;
+}
+
+/**
+ * O título do ano a ano: em quantos meses a carteira ficou acima do índice de
+ * "Comparar com" ("A carteira ficou acima do CDI em 11 de 25 meses"), contando
+ * só os meses em que o índice tinha dado. Sem índice escolhido, só o que a
+ * tabela é; sem mês com dado do índice, isso.
+ */
+export function monthsTitle(perf: Performance, compare: BenchmarkCode | null): string {
+  const versus = perf.months_summary.versus.find((v) => v.code === compare);
+  if (!versus) return "Ano a ano";
+  if (versus.compared === 0) return `Ainda não há mês com o ${versus.label} para comparar`;
+  return `A carteira ficou acima do ${versus.label} em ${versus.above} de ${versus.compared} ${
+    versus.compared === 1 ? "mês" : "meses"
+  }`;
 }

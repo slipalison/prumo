@@ -2,29 +2,41 @@ import { errorMessage } from "../../api/client";
 import { usePerformanceClasses } from "../../api/performance";
 import type { ClassPerformance, ClassesPerformance, PerformancePeriod } from "../../api/performanceTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { Delta } from "../../components/Delta";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
-import { cx } from "../../lib/cx";
-import { formatPercent } from "../../lib/format";
+import { isoDay, spansYears } from "../../lib/dates";
+import { formatPercent, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { isoDay, spansYears } from "../../lib/dates";
-import { formatSignedPercent } from "../../lib/format";
-import { direction } from "../../lib/story";
+import { classesTitle, excessOver } from "./performanceStory";
 
 const INFO =
-  "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. Ao lado, o índice da classe na mesma janela: IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa.";
+  "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. O índice da classe é medido na mesma janela (IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa), e a diferença é composta, como a do CDI no topo da tela. As outras classes ainda não têm um índice no Prumo.";
 
 /**
- * Por classe: o peso de cada classe ao lado da rentabilidade dela no período
- * da tela, e o índice de referência na mesma janela (docs/desempenho.md, "Por
- * classe").
+ * Por classe: que classe rendeu mais ou menos que o índice dela no período da
+ * tela (docs/desempenho.md, "Por classe"). O título conta quantas bateram o
+ * índice; cada linha traz o peso, a rentabilidade e a diferença contra o
+ * índice (`Delta`, que leva o tom: a rentabilidade sozinha fica sem cor).
  */
 export function ClassReturnsPanel({ period }: Readonly<{ period: PerformancePeriod }>) {
   const query = usePerformanceClasses(period);
+  const data = query.data;
+  const range = data?.window;
   return (
-    <Panel title="Por classe" info={INFO} infoLabel="Como se calcula o desempenho por classe">
+    <Panel
+      className="classes-card"
+      title={data ? classesTitle(data, period) : "Por classe"}
+      subtitle={
+        range
+          ? `Rentabilidade de cada classe e do índice dela, de ${isoDay(range.from, true)} a ${isoDay(range.to, true)}`
+          : undefined
+      }
+      info={INFO}
+      infoLabel="Como se calcula o desempenho por classe"
+    >
       {query.isPending && <Skeleton height={160} radius={14} />}
       {query.isError && (
         <div className="perf-classes__error" role="alert">
@@ -34,7 +46,7 @@ export function ClassReturnsPanel({ period }: Readonly<{ period: PerformancePeri
           </button>
         </div>
       )}
-      {query.data && <ClassTable data={query.data} />}
+      {data && <ClassTable data={data} />}
     </Panel>
   );
 }
@@ -43,11 +55,13 @@ function ClassTable({ data }: Readonly<{ data: ClassesPerformance }>) {
   const money = useMoney();
   const range = data.window;
   const withYear = spansYears(range?.from, range?.to);
+  // Do maior peso para o menor: o que mais pesa no resultado vem primeiro.
+  const rows = [...data.classes].sort((a, b) => b.weight_percent - a.weight_percent);
   return (
     <DataTable
-      caption="Peso e rentabilidade de cada classe no período"
+      caption="Peso, rentabilidade e diferença contra o índice de cada classe no período"
       columns={columns(money, range, withYear)}
-      rows={data.classes}
+      rows={rows}
       rowKey={(row) => row.asset_class}
       className="perf-classes"
       empty="Nenhuma classe teve patrimônio no período."
@@ -61,6 +75,25 @@ function partialNote(row: ClassPerformance, range: ClassesPerformance["window"],
   if (row.from > range.from) return `desde ${isoDay(row.from, withYear)}`;
   if (row.to < range.to) return `até ${isoDay(row.to, withYear)}`;
   return null;
+}
+
+/** A diferença contra o índice da classe, com o índice entre parênteses; sem índice (ou sem dado), dito em texto. */
+function VersusIndex({ row }: Readonly<{ row: ClassPerformance }>) {
+  const index = row.benchmark;
+  if (!index) return <span className="perf-classes__missing">sem índice de referência</span>;
+  if (index.return_percent === null) {
+    return <span className="perf-classes__missing">{index.label} sem dado no período</span>;
+  }
+  return (
+    <Delta
+      className="perf-classes__delta"
+      value={excessOver(row.return_percent, index.return_percent)}
+      format={(v) => formatPercent(v, 2)}
+      reference={`do ${index.label}`}
+      equal={`igual ao ${index.label}`}
+      note={`(${formatSignedPercent(index.return_percent, 2)})`}
+    />
+  );
 }
 
 function columns(
@@ -100,28 +133,12 @@ function columns(
       key: "return",
       label: "Rentabilidade",
       align: "end",
-      cell: (row) => (
-        <strong className={cx("perf-classes__return", `is-${direction(row.return_percent)}`)}>
-          {formatSignedPercent(row.return_percent, 2)}
-        </strong>
-      ),
+      cell: (row) => <strong className="perf-classes__return">{formatSignedPercent(row.return_percent, 2)}</strong>,
     },
     {
-      key: "benchmark",
-      label: "Índice",
-      align: "end",
-      cell: (row) =>
-        row.benchmark ? (
-          <span className="perf-classes__index">
-            {row.benchmark.label}{" "}
-            {row.benchmark.return_percent === null ? "sem dado" : formatSignedPercent(row.benchmark.return_percent, 2)}
-          </span>
-        ) : (
-          <>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">sem índice para a classe</span>
-          </>
-        ),
+      key: "versus",
+      label: "Contra o índice",
+      cell: (row) => <VersusIndex row={row} />,
     },
     {
       key: "value",

@@ -1,8 +1,9 @@
 # Risco: volatilidade, queda máxima, correlação e risco × retorno
 
-A tela `#/desempenho/risco` (link no cabeçalho do Desempenho) responde "quanto
-a minha carteira e cada ativo oscilaram, qual foi a maior queda e quanto os
-ativos andam juntos". É **retrato do passado** na janela escolhida: não é
+A tela `#/desempenho/risco` (o chip "Risco →" nas ações do cabeçalho do
+Desempenho) pergunta "sua carteira oscila mais que o Ibovespa?" e responde
+quanto a carteira e cada ativo oscilaram, qual foi a maior queda e quanto os
+ativos andam juntos. É **retrato do passado** na janela escolhida: não é
 previsão, não diz o que comprar nem vender, e não classifica ativo nenhum como
 melhor ou pior. O destaque dos pares que mais andam juntos é neutro: diz o
 número, não o que fazer com ele.
@@ -172,7 +173,9 @@ Com `r_t` os retornos diários da janela, `n` quantos são:
   oscilasse: o peso dele dilui `σ_p`.
 - **Parte do risco** de cada ativo (decomposição de Euler):
   `wᵢ · cov(rᵢ, R) / var(R)`. As partes somam 100%; uma parte negativa quer
-  dizer que o ativo andou contra o resto na janela e tirou oscilação.
+  dizer que o ativo andou contra o resto na janela e tirou oscilação. É ela
+  que ordena a tabela por ativo da tela e escolhe os cinco destaques (o nome no
+  risco × retorno e as barras de "maiores partes do risco").
 
 **Quem entra em quê:**
 

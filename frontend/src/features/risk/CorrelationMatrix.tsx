@@ -13,11 +13,15 @@ type CorrelationMatrixProps = {
   caption: string;
 };
 
-/** A tinta da célula: a força da correlação vira opacidade, o sinal vira o tom. */
+/**
+ * A tinta da célula: a força da correlação vira a intensidade do cinza; o
+ * sinal vira o padrão (liso quando andam juntos, listrado quando andam em
+ * sentidos opostos).
+ */
 function heat(value: number | null): { className?: string; style?: CSSProperties } {
   if (value === null) return { className: "is-empty" };
-  // No máximo 45% de tinta: o número continua com contraste de texto nos dois temas.
-  const strength = `${Math.round(Math.min(Math.abs(value), 1) * 45)}%`;
+  // No máximo 70% de tinta: o número continua com contraste de texto (≥ 4,5:1) nos dois temas.
+  const strength = `${Math.round(Math.min(Math.abs(value), 1) * 70)}%`;
   return {
     className: value >= 0 ? "is-pos" : "is-neg",
     style: { ["--heat" as string]: strength },
@@ -30,9 +34,10 @@ export const DENSE_FROM = 10;
 /**
  * A matriz de correlação é uma tabela de verdade (`<th scope>` nas duas
  * pontas): o leitor de tela anda por linha e coluna e ouve o número; quem vê
- * tem a cor por trás de cada número (laranja quando andam juntos, azul quando
- * andam em sentidos opostos, mais forte quanto mais perto de 1 ou de −1). O
- * número está sempre escrito, então a cor nunca é a única pista. Os pares de
+ * tem a tinta por trás de cada número, num cinza só (cor de índice nenhum):
+ * mais forte quanto mais perto de 1 ou de −1, lisa quando andam juntos e
+ * listrada quando andam em sentidos opostos. O número está sempre escrito,
+ * com o sinal, então a tinta nunca é a única pista. Os pares de
  * destaque levam um contorno e estão listados ao lado, em texto. Com muitos
  * ativos, a matriz rola por dentro numa altura limitada, com o nome das linhas
  * e das colunas fixo nas bordas.
@@ -97,7 +102,7 @@ export function CorrelationMatrix({ labels, ids, values, pairs, caption }: Reado
   );
 }
 
-/** A régua da cor: −1, 0 e 1 com o que cada ponta quer dizer. */
+/** A régua da tinta: −1 (listrado), 0 e 1 (liso), com o que cada ponta quer dizer. */
 export function CorrelationScale() {
   return (
     <div className="corr-scale" aria-hidden="true">

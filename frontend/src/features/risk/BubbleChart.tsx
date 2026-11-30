@@ -15,6 +15,12 @@ export type Bubble = {
   /** Peso na carteira, em % (só os ativos; as referências não têm). */
   weight?: number;
   kind: "asset" | "portfolio" | "benchmark";
+  /**
+   * O ativo leva o nome à vista (os destaques da tela); `false`: só ocupa o
+   * lugar dele, e o nome aparece no ponteiro. A carteira e o Ibovespa sempre
+   * levam o nome.
+   */
+  named?: boolean;
 };
 
 type BubbleChartProps = {
@@ -28,8 +34,6 @@ const H = 280;
 const R_MIN = 6;
 const R_MAX = 24;
 const MARK = 14;
-/** Sem a medida do gráfico (teste, primeira pintura), os de maior peso levam o nome. */
-const FALLBACK_LABELS = 6;
 
 /** O raio pela área: a bolha com o dobro do peso tem o dobro da área. */
 function radius(weight: number, largest: number): number {
@@ -39,11 +43,13 @@ function radius(weight: number, largest: number): number {
 
 /**
  * Risco × retorno: cada ativo é uma bolha (x = volatilidade anualizada, y =
- * retorno na janela, área = peso na carteira); a carteira (losango) e o
- * Ibovespa (quadrado) ficam de referência, com forma própria além da cor. As
- * bolhas são HTML posicionado sobre a grade em SVG: continuam redondas e com
- * texto legível em qualquer largura. O desenho é `role="img"` com um resumo;
- * quem lê a tela tem a tabela por ativo, com os mesmos números.
+ * retorno na janela, área = peso na carteira), em cinza de contexto; a
+ * carteira (losango dourado) e o Ibovespa (quadrado violeta) são as
+ * referências, com forma própria além da cor. Só os destaques (`named`) e as
+ * referências levam o nome à vista. As bolhas são HTML posicionado sobre a
+ * grade em SVG: continuam redondas e com texto legível em qualquer largura. O
+ * desenho é `role="img"` com um resumo; quem lê a tela tem a tabela por ativo,
+ * com os mesmos números.
  */
 export function BubbleChart({ bubbles, label }: Readonly<BubbleChartProps>) {
   const [hover, setHover] = useState<string | null>(null);
@@ -86,21 +92,15 @@ export function BubbleChart({ bubbles, label }: Readonly<BubbleChartProps>) {
       label: bubble.label,
       kind: bubble.kind,
       weight: bubble.weight,
+      named: bubble.named,
       cx: (left(bubble.x) / 100) * size.width,
       cy: (top(bubble.y) / 100) * size.height,
       r: diameter(bubble) / 2,
     }));
     sides = placeLabels(marks, size.width, size.height);
   } else {
-    const named = bubbles
-      .filter((b) => b.kind !== "asset")
-      .concat(
-        bubbles
-          .filter((b) => b.kind === "asset")
-          .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))
-          .slice(0, FALLBACK_LABELS),
-      );
-    sides = new Map(named.map((b) => [b.key, sideOf(b.x)]));
+    // Sem a medida do desenho (teste, primeira pintura): o nome de quem leva nome, do lado que a borda deixa.
+    sides = new Map(bubbles.filter((b) => b.kind !== "asset" || b.named !== false).map((b) => [b.key, sideOf(b.x)]));
   }
   // As bolhas maiores atrás, para as pequenas não sumirem embaixo delas.
   const order = [...bubbles].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
@@ -138,7 +138,7 @@ export function BubbleChart({ bubbles, label }: Readonly<BubbleChartProps>) {
           return (
             <span
               key={b.key}
-              className={cx("bubble", `bubble--${b.kind}`, hover === b.key && "is-hover")}
+              className={cx("bubble", `bubble--${b.kind}`, b.named === true && "is-named", hover === b.key && "is-hover")}
               style={{ left: `${left(b.x)}%`, top: `${top(b.y)}%`, width: d, height: d }}
               onPointerEnter={() => setHover(b.key)}
               onPointerDown={() => setHover(b.key)}

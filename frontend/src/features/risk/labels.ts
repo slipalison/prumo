@@ -8,6 +8,8 @@ export type Mark = {
   kind: "asset" | "portfolio" | "benchmark";
   /** Peso na carteira (só os ativos): o maior escolhe o lugar primeiro. */
   weight?: number;
+  /** `false`: a marca só ocupa o lugar (o nome dela não aparece à vista). Padrão: leva o nome se couber. */
+  named?: boolean;
   cx: number;
   cy: number;
   r: number;
@@ -28,16 +30,23 @@ const KIND_RANK: Record<Mark["kind"], number> = { portfolio: 0, benchmark: 1, as
  * Onde vai o nome de cada marca, sem encostar em outra marca nem em outro
  * nome: a carteira e o Ibovespa primeiro, depois os ativos do maior peso para
  * o menor; cada um tenta à direita, à esquerda, em cima e embaixo, sem sair do
- * desenho. A carteira e o Ibovespa sempre levam o nome: sem lugar livre, ele
- * pode passar por cima de uma bolha (nunca de outro nome). Ativo que não cabe
- * fica sem nome à vista (aparece no ponteiro, e está na tabela por ativo).
+ * desenho. A carteira, o Ibovespa e os destaques (`named: true`) sempre levam
+ * o nome: sem lugar livre, ele pode passar por cima de uma bolha (nunca de
+ * outro nome, e o de um destaque nunca da carteira nem do Ibovespa). O outro
+ * ativo que não cabe, ou que só ocupa o lugar (`named: false`), fica sem nome
+ * à vista (aparece no ponteiro, e está na tabela por ativo).
  */
 export function placeLabels(marks: Mark[], width: number, height: number): Map<string, Side> {
   const placed = new Map<string, Side>();
   const taken: Box[] = marks.map(({ cx, cy, r }) => ({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r }));
-  const order = [...marks].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (b.weight ?? 0) - (a.weight ?? 0));
+  const order = marks
+    .filter((mark) => mark.kind !== "asset" || mark.named !== false)
+    .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (b.weight ?? 0) - (a.weight ?? 0));
   const labels: Box[] = [];
-  for (const { key, label, kind, cx, cy, r } of order) {
+  const references: Box[] = marks
+    .filter((mark) => mark.kind !== "asset")
+    .map(({ cx, cy, r }) => ({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r }));
+  for (const { key, label, kind, named, cx, cy, r } of order) {
     const w = label.length * CHAR_W + 2;
     const options: Array<[Side, Box]> = [
       ["right", { x0: cx + r + 4, y0: cy - LABEL_H / 2, x1: cx + r + 4 + w, y1: cy + LABEL_H / 2 }],
@@ -48,11 +57,11 @@ export function placeLabels(marks: Mark[], width: number, height: number): Map<s
     const inside = ([, box]: [Side, Box]) =>
       box.x0 >= 0 && box.x1 <= width && box.y0 >= -LABEL_H / 2 && box.y1 <= height + LABEL_H / 2;
     // Nenhuma opção encosta na própria marca: todas começam depois do raio.
+    const always = kind !== "asset" || named === true;
+    const blocked = kind === "asset" ? [...labels, ...references] : labels;
     const fit =
       options.find((option) => inside(option) && !taken.some((other) => overlaps(option[1], other))) ??
-      (kind === "asset"
-        ? undefined
-        : options.find((option) => inside(option) && !labels.some((other) => overlaps(option[1], other))));
+      (always ? options.find((option) => inside(option) && !blocked.some((other) => overlaps(option[1], other))) : undefined);
     if (fit) {
       placed.set(key, fit[0]);
       taken.push(fit[1]);

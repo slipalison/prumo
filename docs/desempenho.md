@@ -336,6 +336,13 @@ o preço do momento.
 rentabilidade em porcentagem do CDI (`carteira / CDI`, "118% do CDI"), só
 quando o CDI subiu.
 
+A API manda essa diferença pronta para 12 meses e desde o início
+(`summary.twelve_months`, `summary.since_start`). Para o **período escolhido**
+(o primeiro número da faixa da tela, que segue o chip) e para cada **classe
+contra o índice dela**, a tela faz a mesma conta com as rentabilidades que já
+vêm no período (`excessOver`, em `features/performance/performanceStory.ts`):
+nada novo no servidor, e a mesma fórmula nos três lugares.
+
 ## Períodos
 
 `month` (desde o fechamento do último dia do mês passado), `ytd` (desde 31/12),
@@ -401,6 +408,11 @@ soma das classes). **Índice da classe**, na mesma janela da classe: IFIX para
 FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa; as outras classes
 não têm um índice no Prumo e ficam sem (Ações e REITs dos EUA, cripto, renda
 fixa internacional).
+
+Na tela, a diferença de cada classe para o índice dela é a composta, como a do
+CDI (`(1 + classe) / (1 + índice) − 1`), e o título do painel conta quantas
+das classes com índice ficaram acima dele no período; a classe sem índice diz
+"sem índice de referência", nunca "—".
 
 Conferido com proptest: com uma classe só, a rentabilidade da classe medida
 do zero na base é a da carteira na mesma janela (a série desde o primeiro

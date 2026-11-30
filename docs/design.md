@@ -846,46 +846,91 @@ sem rolagem lateral nem bloco que role de lado.
 Na barra principal, depois de Carteira.
 
 Responde "estou ganhando do CDI?". Método e limites em
-[`desempenho.md`](desempenho.md).
+[`desempenho.md`](desempenho.md). Segue "Gráficos e números": cada painel de
+gráfico tem o título-conclusão montado por uma função de
+`features/performance/performanceStory.ts` (testada em cada ramo) e o
+`subtitle` com o que mede.
 
-- **Layout denso** (`<Page>`, `docs/layout.md` § 7.4): o título é uma linha com
-  o ⓘ da explicação do método, e os chips de período (Mês · Ano atual · 12
-  meses · 2 anos · 5 anos · Tudo) ficam à direita dele, nas ações do cabeçalho;
-  no celular, duas linhas de três. O período vale para todos os painéis (menos
-  o ano a ano, que é a série inteira).
-- **Faixa de seis números** (`StatStrip`, uma linha no desktop, duas colunas no
-  celular): **Últimos 12 meses** e **Desde o início**, com a rentabilidade
-  assinada (`+1,23%`, sem cor) e, por baixo, a comparação (`Delta`) "▲ 1,13%
-  acima do CDI (118% do CDI)", em verde acima e em vermelho abaixo do CDI; as
-  datas e "o CDI rendeu +0,10%" ficam no ⓘ do número, e "a série ainda não tem
-  12 meses" fica escrito no detalhe. Depois **Patrimônio**, **Aplicado**,
-  **Ganho** (o ganho é o do preço: no ⓘ) e **Proventos**.
+- **Pergunta e resposta no topo** (`<Page>`, `docs/layout.md` § 7.4): o título
+  é a pergunta, com o ⓘ do método; logo abaixo, no `summary`, a resposta pela
+  mesma regra do gráfico do CDI (`returnAnswer`): "Em 12 meses, a carteira
+  rendeu 96% do CDI: +13,95% contra +14,60%." (na queda, "a carteira caiu
+  2,50%; o CDI rendeu +14,60%"; série mais nova que o período, "Desde
+  27/03/2026, …"; sem dois fechamentos, nada). A resposta fica numa medida de
+  leitura (até ~62 caracteres por linha). À direita, nas ações, os chips de
+  período (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo; no celular,
+  duas linhas de três) e, separado deles, o chip-link **Risco →** (é
+  navegação, não ocupa o lugar da resposta). O período vale para todos os
+  painéis (menos o ano a ano, que é a série inteira); trocar o chip troca
+  juntos a resposta, o título do gráfico e o primeiro número.
+- **Faixa de números** (`StatStrip`, uma linha no desktop, duas colunas no
+  celular): o primeiro é **o período escolhido**, com o rótulo do chip ("Em 12
+  meses", "No ano", "No mês", "Em 2 anos", "Em 5 anos"): a rentabilidade
+  assinada (`+13,95%`, sem cor) e, por baixo, o `Delta` contra o CDI do mesmo
+  período, "▼ 0,57% abaixo do CDI (96% do CDI)", com a diferença composta de
+  `desempenho.md` calculada pela tela a partir de `GET /performance`
+  (`excessOver`). Série mais nova que o período: "a série começa em
+  DD/MM/AAAA" no detalhe. Ao lado, **Desde o início** (o do servidor); em
+  "Tudo" os dois são o mesmo e fica um só. As datas e "o CDI rendeu +14,60%"
+  ficam no ⓘ do número. Depois **Patrimônio**, **Aplicado**, **Ganho** (o do
+  preço: no ⓘ) e **Proventos**.
 - **Os dois gráficos lado a lado** (`Grid cols={2}`, uma coluna abaixo de 640
   px de conteúdo; 196 px de altura, 270 px em monitor largo): **Patrimônio ×
-  aportado**, com a área dourada do patrimônio e a linha tracejada neutra do
-  aportado acumulado, e **Rentabilidade contra os índices**. O selo "Hoje é
-  parcial" continua escrito no título do primeiro, e o texto "o ponto de hoje
-  usa o preço do momento" vai no ⓘ do painel.
-- **A ponte do período**, em `StatStrip inset` acima do gráfico de patrimônio:
-  **Na base** (o patrimônio no fechamento de base, com a data; some quando o
-  período começa do zero), **Aportes** (ou **Aportado**, desde o começo),
-  **Mercado** (com sinal, alta/baixa) e **Proventos** (o ⓘ diz que saíram da
-  carteira e que o reinvestido está nos aportes). Com o olho fechado, valor e
-  sinal somem.
+  aportado** e **Rentabilidade contra os índices**.
+- **Patrimônio × aportado**: o título diz o que o mercado fez com o dinheiro
+  (`marketTitle`): "O mercado somou R$ 8,6 mil aos R$ 18 mil aportados em 12
+  meses"; na baixa, "tirou R$ X dos R$ Y aportados"; com retirada no período,
+  ", com R$ Y retirados"; sem base, "desde o começo"; mercado parado, "O
+  mercado não mexeu no patrimônio". Com o olho fechado o valor e o sentido
+  também são informação, e o título diz só "Patrimônio × aportado em 12
+  meses". Embaixo, "Patrimônio e dinheiro aportado, em reais, de DD/MM/AAAA a
+  DD/MM/AAAA". A ponte do período vem acima do gráfico numa linha só
+  (`StatStrip inset`, quatro colunas iguais, ou três quando o período começa
+  do zero; duas por linha no painel estreito): **Na base** (o patrimônio no
+  fechamento de base, com a data; some quando o período começa do zero),
+  **Aportes** (ou **Aportado**, desde o começo), **Mercado** (com sinal,
+  alta/baixa; o ⓘ diz que é a distância entre as duas linhas) e **Proventos**
+  (o ⓘ diz que saíram da carteira e que o reinvestido está nos aportes). O
+  gráfico: o patrimônio é a linha da mensagem (dourado, traço grosso, por
+  cima, sem área) e o aportado a base dela (cinza de contexto, tracejado); a
+  escala **não força o zero** (a mensagem é a distância entre as duas, que no
+  zero se colavam no alto do desenho), e o nome e o valor de cada linha ficam
+  na ponta ("Patrimônio R$ 116,6 mil", numa coluna de rótulos mais larga, 11,5
+  rem). No painel estreito, onde os rótulos da ponta saem, uma legenda embaixo
+  traz o nome e o valor. O selo "Hoje é parcial" fica no cabeçalho do painel,
+  e "o ponto de hoje usa o preço do momento" no ⓘ.
 - **Por classe e ano a ano** (`Grid cols="aside-main"`, alinhados no topo; uma
-  coluna abaixo de 1000 px, com Por classe primeiro): **Por classe** é uma
-  `DataTable` (classe, peso com barra fina de um tom só, rentabilidade com sinal,
-  índice da classe, patrimônio só na tabela larga); a classe que entrou ou
-  zerou no período diz "desde DD/MM" ou "até DD/MM" sob o nome. Empilhada (painel
-  estreito), cada classe é uma linha de três números com o rótulo em cima.
-  **Ano a ano** substitui o "Mês a mês": segmentado **Ano | Acumulado** e o
-  seletor **Comparar com** (Nenhum, CDI, IPCA, Ibovespa, IFIX; padrão CDI) no
-  cabeçalho, que quebra para baixo do título no celular; uma faixa com **Melhor
-  mês**, **Pior mês**, **Meses positivos** ("20 de 25", os negativos no detalhe)
-  e **Acima do <índice>** ("11 de 25", meses com dado do índice); a tabela com
-  uma linha do índice, menor e mais apagada, sob cada ano. No acumulado, uma
-  casa decimal. Índice publicado só até antes do fim (o IPCA) ganha a nota
-  "IPCA publicado até DD/MM/AAAA" sob a tabela.
+  coluna abaixo de 1000 px, com Por classe primeiro).
+- **Por classe**: o título conta quantas classes bateram o índice delas
+  (`classesTitle`), entre as que têm índice com dado, pela diferença composta:
+  "2 de 3 classes renderam acima do índice delas em 12 meses" ("1 de 3 classes
+  rendeu…", "As 3 classes…", "Nenhuma das 3 classes…"); com uma classe só, ela
+  e o índice pelo nome ("Renda Fixa rendeu abaixo do CDI em 12 meses"); sem
+  nenhuma, "Rentabilidade por classe em 12 meses". Embaixo, "Rentabilidade de
+  cada classe e do índice dela, de DD/MM/AAAA a DD/MM/AAAA". A `DataTable`, do
+  maior peso para o menor: classe (com "desde DD/MM" ou "até DD/MM" sob o nome
+  quando entrou ou zerou no período), peso (com barra fina cinza: é
+  magnitude), rentabilidade com sinal **sem cor** (o tom vai na comparação),
+  **Contra o índice** (`Delta` "▲ 2,24% acima do Ibovespa (+7,42%)", verde
+  acima e vermelho abaixo) e o patrimônio só na tabela larga. Classe sem índice
+  diz "sem índice de referência"; índice sem dado, "Ibovespa sem dado no
+  período". No painel estreito (empilhada), cada classe em duas linhas: o nome
+  e a rentabilidade; embaixo, a diferença contra o índice e "Peso 41,2%".
+- **Ano a ano** (substitui o "Mês a mês"): o título conta os meses acima do
+  índice de **Comparar com** (`monthsTitle`): "A carteira ficou acima do CDI
+  em 11 de 25 meses" (meses em que o índice tinha dado; "Ainda não há mês com o
+  IPCA para comparar" quando nenhum tinha; com "Nenhum", "Ano a ano"). Embaixo,
+  o que se mede: "Rentabilidade de cada mês e do ano, com o CDI nas mesmas
+  janelas" (no acumulado, "Rentabilidade acumulada do começo da série ao fim de
+  cada mês, …"). No cabeçalho, o seletor de visão **Ano | Acumulado** (a
+  escolha fica lembrada neste navegador, `useStoredChoice`) e **Comparar com**
+  (Nenhum, CDI, IPCA, Ibovespa, IFIX; padrão CDI), que quebram para baixo do
+  título quando não cabem. Uma faixa com **Melhor mês**, **Pior mês** e
+  **Meses positivos** ("20 de 25", os negativos no detalhe); a contagem acima
+  do índice está no título e não se repete na faixa. A tabela tem uma linha do
+  índice, menor e mais apagada, sob cada ano. No acumulado, uma casa decimal.
+  Índice publicado só até antes do fim (o IPCA) ganha a nota "IPCA publicado
+  até DD/MM/AAAA" sob a tabela.
 - **Série longa:** a série começa no primeiro lançamento do livro (anos, depois
   de importar a B3). As datas das pontas do eixo e o resumo do leitor de tela
   levam o ano quando a série passa de um ano.
@@ -894,57 +939,69 @@ Responde "estou ganhando do CDI?". Método e limites em
   com os lançamentos novos. Os números se acertam em instantes." e a tela
   pergunta de novo a cada 5 s até acabar.
 - **Rentabilidade contra os índices** (piloto de "Gráficos e números"): o
-  título é a resposta da tela, montado por `returnTitle`
-  (`performanceStory.ts`): "A carteira rendeu 96% do CDI em 12 meses" (a razão
-  `carteira / CDI` do período, a mesma conta de `desempenho.md`); com a
-  carteira no negativo, "A carteira caiu 2,50% em 12 meses; o CDI rendeu
-  +14,60%"; sem CDI que subiu, a rentabilidade sozinha; com a série mais nova
-  que o período, "desde 27/03/2026". Embaixo, "Rentabilidade acumulada, de
-  25/11/2025 a 25/11/2026". A carteira é a linha da mensagem (dourado, traço
-  grosso, por cima), o CDI a referência (azul) e IPCA, Ibovespa e IFIX
-  contexto (cinza, cada um com o próprio tracejado); o nome e o valor de cada
-  linha ficam na ponta dela. Embaixo do gráfico, "Índices no gráfico" liga e
-  desliga cada índice (`aria-pressed`); no painel estreito, onde os rótulos da
-  ponta saem, ela traz os valores e a carteira. Eixo redondo com o zero. Ao
-  passar o ponteiro (ou tocar), uma régua vertical marca o dia e uma caixa
-  lista o valor de cada linha. Índice sem dado no período aparece como "sem
-  dado", nunca como zero; o ⓘ do painel diz até quando cada índice foi
-  publicado e quem ainda está sem dado.
-- **Ano a ano:** os anos (o mais novo em cima), os doze meses e o ano (ou o
-  acumulado); no celular rola de lado dentro do painel, e no iPad em pé e no
-  desktop cabe sem rolar. É também a alternativa ao gráfico para leitor de tela
-  (o gráfico é `role="img"` com um resumo em texto); a linha do índice tem o
-  ano no nome lido ("2026, CDI").
+  título é a resposta da tela, montado por `returnTitle`: "A carteira rendeu
+  96% do CDI em 12 meses" (a razão `carteira / CDI` do período, a mesma conta de
+  `desempenho.md`); com a carteira no negativo, "A carteira caiu 2,50% em 12
+  meses; o CDI rendeu +14,60%"; sem CDI que subiu, a rentabilidade sozinha; com
+  a série mais nova que o período, "desde 27/03/2026". Embaixo, "Rentabilidade
+  acumulada, de 25/11/2025 a 25/11/2026". A carteira é a linha da mensagem
+  (dourado, traço grosso, por cima), o CDI a referência (azul) e IPCA,
+  Ibovespa e IFIX contexto (cinza, cada um com o próprio tracejado); o nome e o
+  valor de cada linha ficam na ponta dela. Embaixo do gráfico, "Índices no
+  gráfico" liga e desliga cada índice (`aria-pressed`); no painel estreito,
+  onde os rótulos da ponta saem, ela traz os valores e a carteira. Eixo redondo
+  com o zero. Ao passar o ponteiro (ou tocar), uma régua vertical marca o dia e
+  uma caixa lista o valor de cada linha. Índice sem dado no período aparece
+  como "sem dado", nunca como zero; o ⓘ do painel diz até quando cada índice
+  foi publicado e quem ainda está sem dado.
+- **Ano a ano, a tabela:** os anos (o mais novo em cima), os doze meses e o ano
+  (ou o acumulado); no celular rola de lado dentro do painel, e no iPad em pé e
+  no desktop cabe sem rolar. É também a alternativa ao gráfico para leitor de
+  tela (o gráfico é `role="img"` com um resumo que começa pelo título); a linha
+  do índice tem o ano no nome lido ("2026, CDI").
 - **Gráficos:** o `LineChart` comum (`components/chart`), que se desenha ao
   entrar (recorte com mola), com grade discreta e eixo redondo, zero marcado
   na rentabilidade. As cores são as séries comuns de "Gráficos e números"
-  (`--series-*`: carteira dourado, CDI azul, IPCA laranja, Ibovespa violeta,
-  IFIX verde-água, contexto cinza), validadas para contraste ≥ 3:1 nos dois
-  temas, e cada índice tem o próprio tracejado (o IFIX, traço-ponto-ponto),
-  para a cor não ser a única pista. Texto nunca usa a cor da série. Alta e
-  baixa levam sinal (+/−) além do verde/vermelho.
-- **Olho fechado:** todo valor em R$ (os números da faixa, o eixo e a
-  régua do gráfico de patrimônio e o resumo para o leitor de tela) sai por
-  `useMoney()` como `R$ ••••`, e o ganho perde o sinal e a cor. As
-  rentabilidades são percentuais e ficam à vista, como na Carteira.
+  (`--series-*`): o azul só no CDI, o dourado na carteira e no patrimônio, o
+  resto em cinza de contexto; cada índice tem o próprio tracejado (o IFIX,
+  traço-ponto-ponto), para a cor não ser a única pista. Texto nunca usa a cor
+  da série. Alta e baixa levam sinal (+/−) além do verde/vermelho.
+- **Olho fechado:** todo valor em R$ (os números da faixa e da ponte, o título
+  e o eixo do gráfico de patrimônio, os rótulos da ponta, a legenda, a régua e
+  o resumo para o leitor de tela) sai por `useMoney()` como `R$ ••••`; o ganho
+  e o mercado perdem o sinal e a cor, e o título do patrimônio perde o
+  "somou/tirou". As rentabilidades e a resposta do topo são percentuais e
+  ficam à vista, como na Carteira.
 - **Estado vazio honesto:** sem lançamento, "Ainda não há série" com o caminho
-  para a Carteira e para a importação da B3; com uma foto só, "A série começa em DD/MM/AAAA" e nenhum
-  número inventado.
+  para a Carteira e para a importação da B3; com uma foto só, "A série começa
+  em DD/MM/AAAA" e nenhum número inventado (nem resposta no topo).
+- **Medido** (demonstração, tema escuro): 1440×900 1,51 → **1,30** telas,
+  1920×1080 1,21 → 1,14, iPad deitado 1,32 → 1,17, iPad em pé
+  1,26 → 1,32, celular 3,48 → 3,64. Sem rolagem lateral da
+  página; a tabela do ano a ano rola de lado por dentro só no celular.
 
 ### 6.1 Desempenho › Risco (`#/desempenho/risco`)
 
-Responde "quanto a carteira e cada ativo oscilaram, qual foi a maior queda e
-quanto os ativos andam juntos". Método em [`risco.md`](risco.md). Entrada: um
-link na linha de resumo do cabeçalho do Desempenho ("Risco: volatilidade, queda
-máxima e correlação →"); a volta é o chip "← Rentabilidade". Quem integra
-transforma os links das subrotas numa subnavegação.
+Responde "sua carteira oscila mais que o Ibovespa?", e com ela quanto cada
+ativo oscilou, qual foi a maior queda e quanto os ativos andam juntos. Método
+em [`risco.md`](risco.md). Os títulos-conclusão saem de
+`features/risk/riskStory.ts` (testada em cada ramo). Entrada: o chip-link
+**Risco →** nas ações do cabeçalho do Desempenho; a volta é o chip **←
+Rentabilidade**. Quem integra transforma os links das subrotas numa
+subnavegação.
 
-- **Cabeçalho**: "Risco da carteira", sobrancelha "Desempenho", o ⓘ diz que é
-  retrato do passado, com proventos e em reais, não previsão nem
-  recomendação; à direita, os chips da janela (6 meses · **12 meses** · 2 anos ·
-  3 anos · 5 anos). Embaixo, uma linha: "12 meses: do fechamento de
-  26/11/2025 ao último fechamento guardado, 26/11/2026 (249 pregões; o de hoje
-  entra depois do fechamento)" — o fim é sempre um pregão até hoje, em Brasília.
+- **Pergunta e resposta no topo**: sobrancelha "Desempenho", o título
+  "Sua carteira oscila mais que o Ibovespa?" com o ⓘ (retrato do passado, com
+  proventos e em reais, não previsão nem recomendação) e, no `summary`, a
+  resposta (`riskAnswer`): "Em 12 meses, a carteira oscilou 8,4% ao ano, menos
+  da metade do Ibovespa (17,9%); a maior queda foi de 6,85%, já recuperada."
+  ("ainda não recuperada"; "não houve queda na janela"; sem a volatilidade da
+  carteira, nada). A resposta fica numa medida de leitura (até ~62
+  caracteres), para os chips da janela (6 meses · **12 meses** · 2 anos · 3
+  anos · 5 anos) caberem à direita. Embaixo, uma linha: "12 meses: do
+  fechamento de 26/11/2025 ao último fechamento guardado, 26/11/2026 (249
+  pregões; o de hoje entra depois do fechamento)" — o fim é sempre um pregão
+  até hoje, em Brasília.
 - **Faixa de quatro números** (`StatStrip`): **Volatilidade da carteira** ("8,4%
   ao ano", com "Ibovespa 17,9% ao ano" embaixo), **Queda máxima** (assinada, com
   "de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026" ou "ainda não
@@ -955,48 +1012,71 @@ transforma os links das subrotas numa subnavegação.
 - **Gráfico e destaques lado a lado** (`Grid cols="main-aside"`): o gráfico,
   que tem altura fixa, divide a linha com dois painéis compactos que repartem a
   altura dele (sem vão embaixo de nenhum lado, com 7 ou com 36 ativos):
-  - **Risco × retorno** (2/3): bolhas (x = volatilidade ao ano, y = retorno na
-    janela, área = peso). Ativos em azul (o do CDI no Desempenho), a carteira
-    num losango âmbar e o Ibovespa num quadrado violeta — a forma é a segunda
-    pista, além da cor, e a legenda diz as três. Os nomes vão ao lado das
-    marcas sem encostar em outra marca nem em outro nome (a carteira e o
-    Ibovespa sempre; o ativo que não cabe mostra o nome e os números no
-    ponteiro). O desenho é `role="img"` com um resumo; a tabela por ativo tem
-    todos os números.
-  - **Os pares que mais andam juntos** e **As maiores partes do risco** (1/3,
-    um embaixo do outro): os 5 maiores valores da matriz ("HGLG11 e BTLG11
-    0,71 andam juntos fortemente") e os 5 ativos com a maior parte do risco
-    ("ITSA4 61,2% · peso 23,3%"), em texto. Destaque neutro: o maior valor, sem
-    juízo.
-- **Correlação entre os ativos** (largura inteira, embaixo): a matriz é uma
-  `<table>` de verdade, com o número escrito em cada célula (duas casas, sinal
-  escrito) e a cor por trás: laranja-avermelhado quando andam juntos, azul
-  quando andam em sentidos opostos, mais forte quanto mais perto de ±1 (no
-  máximo 45% de tinta, para o número manter contraste de texto nos dois
-  temas). Uma régua (−1 sentidos opostos · 0 sem relação · 1 juntos) explica a
-  cor; os 5 pares do painel ao lado levam contorno. Com mais de 10 ativos a
-  matriz fica densa (letra menor, nome das colunas na vertical, quebrando em
-  linhas para não cortar nome longo de título); rola por dentro numa altura
-  limitada (até 34 rem ou 70% da janela), com o nome das linhas e das colunas
-  fixo nas bordas. Painel estreito (iPad em pé, celular) e matriz grande: rola
-  também de lado, dentro do painel.
+  - **Risco × retorno** (2/3): o título compara a oscilação da carteira com a
+    do Ibovespa pela razão carteira ÷ Ibovespa (`riskReturnTitle`): "A carteira
+    oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" (< 0,5 "menos da
+    metade do"; < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí
+    "2,3 vezes o"); sem o Ibovespa, só a carteira; sem a carteira, "Risco ×
+    retorno em 12 meses". Embaixo, "Volatilidade ao ano × retorno em 12 meses;
+    cada círculo é um ativo, e a área é o peso" (no lugar da legenda). Os ativos
+    são contexto, em cinza (`--series-context`); a carteira é um losango
+    dourado e o Ibovespa um quadrado violeta (a forma é a segunda pista, além
+    da cor). Só levam o nome à vista a carteira, o Ibovespa e os **cinco ativos
+    com a maior parte do risco** (os mesmos do painel ao lado, com o anel na
+    tinta do texto apagado): o nome desses pode passar por cima de uma bolha,
+    nunca de outro nome; os outros ativos mostram o nome e os números no
+    ponteiro. O desenho é `role="img"` com um resumo que começa pelo título; a
+    tabela por ativo tem todos os números.
+  - **Os pares que mais andam juntos** (1/3, em cima): o título é o par mais
+    forte (`pairsTitle`): "BTC e ETH são o par que mais anda junto (0,81)"
+    (abaixo de 0,2, "Nenhum par anda junto: o maior valor é 0,15"); a lista dos
+    5 maiores valores da matriz ("IVVB11 e VNQ 0,80 andam juntos fortemente").
+    Destaque neutro: o maior valor, sem juízo.
+  - **As maiores partes do risco** (1/3, embaixo): o título é o ativo que mais
+    pesa no risco e o peso dele (`sharesTitle`): "BTC responde por 11,1% do
+    risco com 3,0% do peso". Os cinco, em **barras duplas** na mesma escala: a
+    parte do risco (dourada, a mensagem) sobre o peso (cinza), com "11,1% do
+    risco" e "3,0% do peso" escritos ao lado; a barra de cima maior que a de
+    baixo é o ativo que pesa mais no risco do que na carteira.
+- **Correlação entre os ativos** (largura inteira, embaixo) é consulta: vem
+  **recolhida** (`Disclosure`), uma linha com "Correlação entre os ativos" e a
+  contagem ("34 ativos"); a mensagem dela está no painel dos pares. Aberta: o
+  método em uma frase, a régua e a matriz, uma `<table>` de verdade com o
+  número escrito em cada célula (duas casas, sinal escrito). A tinta por trás é
+  **um cinza só** (`--series-context`, cor de índice nenhuma: o azul é do
+  CDI), mais forte quanto mais perto de ±1 (até 70%, e o número mantém
+  contraste de texto nos dois temas), **lisa** quando andam juntos e
+  **listrada** quando andam em sentidos opostos; a régua (−1 sentidos opostos ·
+  0 sem relação · 1 juntos) mostra os dois padrões, e os 5 pares do painel ao
+  lado levam contorno. Com mais de 10 ativos a matriz fica densa (letra menor,
+  nome das colunas na vertical, quebrando em linhas para não cortar nome longo
+  de título); rola por dentro numa altura limitada (até 34 rem ou 70% da
+  janela), com o nome das linhas e das colunas fixo nas bordas. Painel estreito
+  e matriz grande: rola também de lado, dentro do painel. Ativo fora da matriz
+  (menos pregões que o mínimo) é dito embaixo dela.
 - **Por ativo** (`DataTable`, largura inteira): a carteira e o Ibovespa de
-  referência no topo (fundo afundado), depois cada ativo do maior peso para o
-  menor: peso, volatilidade, retorno, queda máxima (com "04/03/26 a 08/04/26 ·
-  recuperou em 21/05/26" numa linha menor; o `title` diz pico e fundo por
-  extenso) e a parte do risco (número + barrinha). O ativo sem número diz por
-  quê na própria linha (sem preço de mercado, paga juros no caminho, histórico
-  curto, histórico mais curto que a janela). No celular, cada ativo vira um
-  bloco de três colunas com o nome da coluna em cima do número.
+  referência no topo (fundo afundado), depois cada ativo **da maior parte do
+  risco para a menor** (a pergunta desta tela é risco, não peso; no empate e
+  para quem está fora da conta, no fim, pelo peso). A parte do risco é a
+  primeira coluna depois do nome (número + barrinha cinza), depois peso,
+  volatilidade, retorno e queda máxima (com "04/03/26 a 08/04/26 · recuperou em
+  21/05/26" numa linha menor; o `title` diz pico e fundo por extenso). O ativo
+  sem número diz por quê na própria linha (sem preço de mercado, paga juros no
+  caminho, histórico curto, histórico mais curto que a janela). Com mais de 12
+  ativos, a tabela mostra os **10 primeiros** e um botão "Mostrar os outros 26
+  ativos" (`aria-expanded`) abre o resto ("Mostrar só os 10 primeiros" fecha).
+  No celular, cada ativo vira um bloco de três colunas com o nome da coluna em
+  cima do número.
 - **Olho fechado**: a tela não tem valor em reais (pesos, volatilidades e
   correlações são percentuais e números puros e ficam à vista, como na
   Carteira); o teste confere que nada que se vê ou se ouve traz "R$".
 - **Medido** (demonstração com uma carteira fictícia de 36 ativos, 34 na
-  matriz; tickers curtos e nomes longos de título): 1440×900 4,18 telas,
-  1920×1080 3,54, iPad 1024×1366 3,15, celular 390×844 10,6 (a tabela por ativo
-  é quem cresce). Sem rolagem lateral da página em nenhuma largura nem tema; em
-  1440 e 1920 a matriz cabe na largura; no iPad em pé e no celular ela rola de
-  lado por dentro (+397 e +993 px), com as bordas fixas.
+  matriz; tickers curtos e nomes longos de título; tema escuro): 1440×900 4,18
+  → **1,90** telas, 1920×1080 3,54 → 1,63, iPad deitado 3,67 →
+  1,67, iPad em pé 3,16 → 1,64, celular 390×844 10,6 →
+  4,87. Sem rolagem lateral da página em nenhuma largura nem tema;
+  aberta, a matriz cabe na largura em 1440 e 1920 e rola de lado por dentro no
+  iPad deitado (+47 px), no iPad em pé e no celular, com as bordas fixas.
 
 ### 7. Ajustes › Importar da B3
 
