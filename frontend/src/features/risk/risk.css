@@ -531,15 +531,24 @@ a.risk-link {
   flex: 1;
 }
 
+/* Os pares em três colunas que se alinham de linha a linha (subgrade): o par,
+   o coeficiente com o sinal alinhado à direita e a leitura dele. Antes o número
+   vinha colado ao nome e cada linha começava num lugar. */
 .risk-list {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
-  padding-left: 1.4em;
+  padding: 0;
   font-size: var(--text-sm);
+  list-style: none;
 }
 
 .risk-list__item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
   color: var(--text-muted);
 }
 
@@ -548,15 +557,25 @@ a.risk-link {
 }
 
 .risk-list__value {
-  margin-left: var(--space-2);
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
 .risk-list__note {
-  margin-left: var(--space-2);
   color: var(--text-subtle);
   font-size: var(--text-xs);
+}
+
+/* Painel estreito: a leitura desce para baixo do par, e o número fica ao lado do nome. */
+@container (max-width: 340px) {
+  .risk-list {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .risk-list__note {
+    grid-column: 1 / -1;
+  }
 }
 
 /* As maiores partes do risco em barras duplas, na mesma escala: a parte do
