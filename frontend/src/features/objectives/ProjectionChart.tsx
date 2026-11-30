@@ -87,7 +87,7 @@ function yearly(points: CurvePoint[]): number[] {
  * onde o base cruza a meta e o mês escrito ao lado (a data que o título do
  * cartão cita). Passar o ponteiro mostra o mês e os três cenários. Quem lê a
  * tela tem o resumo, que começa pela conclusão, e uma tabela de ano em ano;
- * todo valor passa pelo "ocultar valores".
+ * cada valor passa pelo "ocultar valores".
  */
 export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: Readonly<ProjectionChartProps>) {
   const money = useMoney();

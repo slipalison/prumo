@@ -7,7 +7,8 @@ import { Delta } from "../../components/Delta";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { isoDay } from "../../lib/dates";
-import { formatPercent } from "../../lib/format";
+import { formatPercent, plural } from "../../lib/format";
+import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue, MarketLinks } from "./MarketParts";
@@ -18,9 +19,15 @@ import "./market.css";
 /** A variação do dia com o sentido escrito: "▲ 1,20% acima do fechamento de 27/11". */
 export function DayChange({ follow }: Readonly<{ follow: Follow }>) {
   const now = follow.asset?.now;
-  if (!now || now.day_change === null) return <span title="sem fechamento anterior">—</span>;
+  if (now?.day_change == null) return <span title="sem fechamento anterior">—</span>;
   const reference = now.previous_date ? `do fechamento de ${isoDay(now.previous_date)}` : "do fechamento anterior";
   return <Delta value={now.day_change * 100} format={(m) => formatPercent(m, 2)} reference={reference} better="none" />;
+}
+
+/** O título do painel da tabela: quantos ativos estão seguidos. */
+function followedTitle(count: number): string {
+  if (count === 0) return "Seguidos";
+  return `${count} ${plural(count, ["ativo seguido", "ativos seguidos"])}`;
 }
 
 function FollowSearch() {
@@ -54,27 +61,14 @@ function FollowSearch() {
           );
         }}
       />
-      {notice && (
-        <p className="field__hint" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <output className="field__hint market-search__notice">{notice}</output>}
     </div>
   );
 }
 
-/**
- * Ativos seguidos fora da carteira (`#/analise/seguidos`): preço de agora,
- * variação do dia, DY de 12 meses e P/L (ação) ou P/VP (FII), com o link para
- * a página do ativo. Não entram no aporte nem no patrimônio.
- */
-export function FollowsScreen() {
-  const follows = useFollows();
-  const toggle = useFollowToggle();
-  const money = useMoney();
-  const list = follows.data?.follows ?? [];
-
-  const columns: DataColumn<Follow>[] = [
+/** As colunas da tabela de seguidos; `onUnfollow` deixa de seguir o ativo da linha. */
+function followColumns(money: Money, onUnfollow: (symbol: string) => void): DataColumn<Follow>[] {
+  return [
     {
       key: "asset",
       label: "Ativo",
@@ -139,12 +133,24 @@ export function FollowsScreen() {
       label: "Ação",
       align: "end",
       cell: (f) => (
-        <button type="button" className="link-btn" onClick={() => toggle.mutate({ symbol: f.symbol, follow: false })}>
+        <button type="button" className="link-btn" onClick={() => onUnfollow(f.symbol)}>
           Deixar de seguir<span className="sr-only"> {f.symbol}</span>
         </button>
       ),
     },
   ];
+}
+
+/**
+ * Ativos seguidos fora da carteira (`#/analise/seguidos`): preço de agora,
+ * variação do dia, DY de 12 meses e P/L (ação) ou P/VP (FII), com o link para
+ * a página do ativo. Não entram no aporte nem no patrimônio.
+ */
+export function FollowsScreen() {
+  const follows = useFollows();
+  const toggle = useFollowToggle();
+  const money = useMoney();
+  const list = follows.data?.follows ?? [];
 
   return (
     <Page className="market">
@@ -159,7 +165,7 @@ export function FollowsScreen() {
         <FollowSearch />
       </Panel>
       <Panel
-        title={list.length > 0 ? `${list.length} ${list.length === 1 ? "ativo seguido" : "ativos seguidos"}` : "Seguidos"}
+        title={followedTitle(list.length)}
         subtitle="Preço de agora, variação sobre o fechamento anterior, DY de 12 meses e P/L (ações) ou P/VP (FIIs)."
       >
         {follows.isPending && <Skeleton height={120} />}
@@ -171,7 +177,7 @@ export function FollowsScreen() {
         {follows.data && (
           <DataTable
             caption="Ativos seguidos"
-            columns={columns}
+            columns={followColumns(money, (symbol) => toggle.mutate({ symbol, follow: false }))}
             rows={list}
             rowKey={(f) => f.symbol}
             cozy

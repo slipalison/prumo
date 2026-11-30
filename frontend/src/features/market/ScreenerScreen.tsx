@@ -65,7 +65,7 @@ function RangeField({ indicator, draft, includeMissing, onDraft, onIncludeMissin
       {indicator !== "price" && indicator !== "liquidity" && (
         <label className="market-range__missing">
           <input type="checkbox" checked={includeMissing} onChange={(event) => onIncludeMissing(event.target.checked)} />
-          Incluir quem não tem o dado
+          <span>Incluir quem não tem o dado</span>
         </label>
       )}
     </fieldset>
@@ -210,10 +210,16 @@ function SortHeader({ label, title, active, direction, onClick }: Readonly<{ lab
     <button type="button" className="market-sort" aria-label={title} onClick={onClick}>
       {label}
       <span aria-hidden="true" className="market-sort__arrow">
-        {active ? (direction === "asc" ? "▲" : "▼") : "↕"}
+        {sortArrow(active, direction)}
       </span>
     </button>
   );
+}
+
+/** A seta do cabeçalho: o sentido da ordem na coluna ativa, ou a dupla nas outras. */
+function sortArrow(active: boolean, direction: "asc" | "desc"): string {
+  if (!active) return "↕";
+  return direction === "asc" ? "▲" : "▼";
 }
 
 function sortState(active: boolean, direction: "asc" | "desc"): "ascending" | "descending" | "none" {
@@ -221,13 +227,13 @@ function sortState(active: boolean, direction: "asc" | "desc"): "ascending" | "d
   return direction === "asc" ? "ascending" : "descending";
 }
 
-/** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<TableProps>) {
+/** As colunas da tabela do rastreador, todas ordenáveis (o cabeçalho é um botão). */
+function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc", onSort: (key: Sort) => void): DataColumn<MarketRow>[] {
   const column = (key: Sort, label: string, title: string): Pick<DataColumn<MarketRow>, "header" | "sort"> => ({
     header: <SortHeader label={label} title={title} active={sort === key} direction={direction} onClick={() => onSort(key)} />,
     sort: sortState(sort === key, direction),
   });
-  const columns: DataColumn<MarketRow>[] = [
+  return [
     {
       key: "symbol",
       label: "Ativo",
@@ -276,10 +282,14 @@ function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<Table
       }),
     ),
   ];
+}
+
+/** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
+function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<TableProps>) {
   return (
     <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
-      columns={columns}
+      columns={screenColumns(universe, sort, direction, onSort)}
       rows={rows}
       rowKey={(row) => row.symbol}
       className="market-table"
@@ -358,7 +368,7 @@ export function ScreenerScreen() {
             {universe === "stocks" && (
               <label className="market-range__missing">
                 <input type="checkbox" checked={choice.excludeRecovery} onChange={(event) => update({ excludeRecovery: event.target.checked })} />
-                Tirar as empresas em recuperação judicial
+                <span>Tirar as empresas em recuperação judicial</span>
               </label>
             )}
             <button type="button" className="link-btn" onClick={() => setChoice(EMPTY)}>
@@ -392,7 +402,7 @@ export function ScreenerScreen() {
             {errorMessage(screen.error)}
           </p>
         )}
-        {data && data.facets.universe === 0 && (
+        {data?.facets.universe === 0 && (
           <p className="data-table__empty">A tabela do mercado ainda está sendo montada (a primeira leitura dos pregões e dos emissores leva alguns minutos).</p>
         )}
         {data && data.facets.universe > 0 && (

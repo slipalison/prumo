@@ -77,7 +77,7 @@ function capitalizeWord(word: string, first: boolean): string {
 /**
  * O nome (ou o endereço) de um imóvel como o fundo escreveu, só mais fácil de
  * ler: espaços repetidos (e os espaços sem quebra do arquivo) viram um, e o
- * texto TODO EM CAIXA ALTA vira "Caixa Alta" (as palavras de ligação ficam em
+ * texto inteiro em CAIXA ALTA vira "Caixa Alta" (as palavras de ligação ficam em
  * minúscula; códigos com número ou sublinhado, siglas sem vogal e os estados
  * ficam como estão). Texto que já mistura maiúscula e minúscula não é tocado: o
  * dado não muda, só a leitura.

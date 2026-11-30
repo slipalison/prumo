@@ -47,15 +47,10 @@ type Row<Id extends string> = Indicator<Id>;
 
 type YearColumn = { year: number; figure: (id: string) => Figure | null };
 
-/** A tabela inteira: os indicadores nas linhas, os anos nas colunas (o mais novo primeiro). */
-function YearTable<Id extends string>({
-  caption,
-  indicators,
-  years,
-  money,
-}: Readonly<{ caption: string; indicators: readonly Row<Id>[]; years: YearColumn[]; money: Money }>) {
+/** As colunas da tabela: o nome do indicador e um ano por coluna (o mais novo primeiro). */
+function yearColumns<Id extends string>(years: YearColumn[], money: Money): DataColumn<Row<Id>>[] {
   const newestFirst = [...years].reverse();
-  const columns: DataColumn<Row<Id>>[] = [
+  return [
     {
       key: "indicator",
       label: "Indicador",
@@ -74,10 +69,19 @@ function YearTable<Id extends string>({
       cell: (row) => cell(money, row.unit, y.figure(row.id)),
     })),
   ];
+}
+
+/** A tabela inteira: os indicadores nas linhas, os anos nas colunas (o mais novo primeiro). */
+function YearTable<Id extends string>({
+  caption,
+  indicators,
+  years,
+  money,
+}: Readonly<{ caption: string; indicators: readonly Row<Id>[]; years: YearColumn[]; money: Money }>) {
   return (
     <DataTable
       caption={caption}
-      columns={columns}
+      columns={yearColumns<Id>(years, money)}
       rows={indicators}
       rowKey={(row) => row.id}
       stack={false}
@@ -143,6 +147,7 @@ function HistoryBody<Id extends string>(props: Readonly<HistoryBodyProps<Id>>) {
   if (!shown) return null;
   const title = indicatorTitle(shown, values(shown.id));
   const bars = barsOf(money, shown, values(shown.id), figures(shown.id));
+  const barsText = bars.map((b) => `${b.year}: ${b.text}`).join("; ");
   return (
     <Panel
       className="fy"
@@ -166,7 +171,7 @@ function HistoryBody<Id extends string>(props: Readonly<HistoryBodyProps<Id>>) {
           <YearBars
             bars={bars}
             indicator={shown.label}
-            label={`${title}. ${bars.map((b) => `${b.year}: ${b.text}`).join("; ")}.`}
+            label={`${title}. ${barsText}.`}
           />
         </>
       )}

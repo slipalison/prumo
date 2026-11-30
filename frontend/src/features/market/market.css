@@ -110,6 +110,11 @@
   max-width: 28rem;
 }
 
+/* O aviso é um `<output>` (anunciado pelo leitor de tela): em bloco, como o parágrafo que era. */
+.market-search__notice {
+  display: block;
+}
+
 /* ---- Tabelas ---- */
 
 .market-sort {

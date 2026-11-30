@@ -74,9 +74,7 @@ export function MarketSearch({ label = "Abrir um ativo da B3" }: Readonly<{ labe
         }}
       />
       {notice && (
-        <p className="field__hint" role="status">
-          {notice}
-        </p>
+        <output className="field__hint market-search__notice">{notice}</output>
       )}
     </div>
   );

@@ -26,11 +26,26 @@ export function PropertyList({ properties, revenue, caption }: Readonly<Property
   const usable = revenueUsable({ revenue });
   const rows = sortedProperties(properties, usable);
   const position = new Map(rows.map((row, at) => [row, at]));
-  const share = (p: FundProperty, value: number | null) => {
-    if (!isRental(p)) return <Dash reason="não se aplica a este tipo de imóvel" />;
-    return value === null ? <Dash /> : percent(value);
-  };
-  const columns: DataColumn<FundProperty>[] = [
+  return (
+    <DataTable
+      caption={caption}
+      className="fund-properties__table"
+      columns={propertyColumns(usable)}
+      rows={rows}
+      rowKey={(p) => `${position.get(p) ?? 0}-${p.kind}`}
+    />
+  );
+}
+
+/** A parte de uma medida (vacância, inadimplência, receita) que só vale para o imóvel para renda. */
+function share(p: FundProperty, value: number | null) {
+  if (!isRental(p)) return <Dash reason="não se aplica a este tipo de imóvel" />;
+  return value === null ? <Dash /> : percent(value);
+}
+
+/** As colunas da tabela; a da receita só traz número quando a soma dos imóveis faz sentido (`usable`). */
+function propertyColumns(usable: boolean): DataColumn<FundProperty>[] {
+  return [
     {
       key: "name",
       label: "Imóvel",
@@ -85,13 +100,4 @@ export function PropertyList({ properties, revenue, caption }: Readonly<Property
       cell: (p) => (usable ? share(p, p.revenue_share) : <Dash />),
     },
   ];
-  return (
-    <DataTable
-      caption={caption}
-      className="fund-properties__table"
-      columns={columns}
-      rows={rows}
-      rowKey={(p) => `${position.get(p) ?? 0}-${p.kind}`}
-    />
-  );
 }
