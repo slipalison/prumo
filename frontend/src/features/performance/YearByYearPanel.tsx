@@ -1,20 +1,23 @@
-import { motion } from "motion/react";
 import { useId, useState } from "react";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { direction } from "../../lib/story";
+import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { monthsTitle } from "./performanceStory";
-import { useStoredChoice } from "./useStoredChoice";
 
 type Mode = "year" | "accumulated";
 
-/** Onde fica a visão escolhida da tabela (Ano ou Acumulado), neste navegador. */
-export const YEAR_VIEW_KEY = "prumo.performance.year-view";
+/** O painel no `useViewChoice`: a visão escolhida da tabela (Ano ou Acumulado). */
+const YEAR_VIEW = "desempenho.ano-a-ano";
 
-const MODES: Array<{ id: Mode; label: string }> = [
+/** Onde essa escolha fica guardada neste navegador. */
+export const YEAR_VIEW_KEY = VIEW_CHOICE_PREFIX + YEAR_VIEW;
+
+const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
   { id: "year", label: "Ano" },
   { id: "accumulated", label: "Acumulado" },
 ];
@@ -28,12 +31,11 @@ const MODES: Array<{ id: Mode; label: string }> = [
  * docs/desempenho.md ("Ano a ano").
  */
 export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
-  const [mode, setMode] = useStoredChoice<Mode>(YEAR_VIEW_KEY, ["year", "accumulated"], "year");
+  const [mode, setMode] = useViewChoice<Mode>(YEAR_VIEW, ["year", "accumulated"], "year");
   const available = perf.benchmarks.map((b) => ({ code: b.code, label: b.label }));
   const [chosen, setChosen] = useState<BenchmarkCode | "none">("cdi");
   const compare = available.find((b) => b.code === chosen) ?? null;
   const selectId = useId();
-  const knob = useId();
   const measured =
     mode === "year" ? "Rentabilidade de cada mês e do ano" : "Rentabilidade acumulada do começo da série ao fim de cada mês";
   return (
@@ -45,20 +47,7 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
       infoLabel="Como se mede cada mês"
       actions={
         <div className="year-table__controls">
-          <fieldset className="segmented" aria-label="Modo da tabela">
-            {MODES.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                className={cx("segmented__option", mode === option.id && "is-active")}
-                aria-pressed={mode === option.id}
-                onClick={() => setMode(option.id)}
-              >
-                {mode === option.id && <motion.span layoutId={knob} className="segmented__knob" />}
-                <span className="segmented__label">{option.label}</span>
-              </button>
-            ))}
-          </fieldset>
+          <Segmented label="Modo da tabela" options={MODES} value={mode} onChange={setMode} />
           <label className="year-table__compare" htmlFor={selectId}>
             <span>Comparar com</span>
             <select

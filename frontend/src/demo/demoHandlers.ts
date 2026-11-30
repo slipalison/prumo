@@ -210,7 +210,8 @@ function demoPerformance(period: PerformancePeriod): Performance {
     return_percent: portfolio,
     cdi_percent: cdi,
     cdi_as_of: iso(TODAY),
-    excess_over_cdi: Math.round((portfolio - cdi) * 100) / 100,
+    // Diferença composta, a mesma conta do servidor (docs/desempenho.md).
+    excess_over_cdi: Math.round(((1 + portfolio / 100) / (1 + cdi / 100) - 1) * 10000) / 100,
     percent_of_cdi: cdi > 0 ? Math.round((portfolio / cdi) * 100) : null,
     full_window: full,
   });
