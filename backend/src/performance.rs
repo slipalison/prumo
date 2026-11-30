@@ -136,6 +136,21 @@ impl Need {
     }
 }
 
+/// O símbolo e o câmbio dos índices feitos de fechamentos entram como os de um
+/// ativo, desde `start`.
+fn add_index_closes(
+    needs: &mut BTreeMap<String, Need>,
+    fx: &mut BTreeMap<String, Need>,
+    start: Date,
+) {
+    for code in IndexCode::ALL {
+        if let IndexSource::Closes { symbol, fx: rate } = code.source() {
+            needs.entry(symbol.to_owned()).or_default().reach(start);
+            fx.entry(rate.to_owned()).or_default().reach(start);
+        }
+    }
+}
+
 /// Um título do Tesouro que precisa de histórico.
 struct BondNeed {
     symbol: String,
@@ -330,6 +345,48 @@ impl Performance {
     /// entraram.
     async fn sync_prices(&self, now: OffsetDateTime, revise: Revise) -> Result<usize, StoreError> {
         let today = local_date(now);
+        let (mut needs, first_trade) = self.held_needs(today).await?;
+        let mut fx = self.currency_needs(&needs).await?;
+        // O S&P 500 e o Bitcoin em reais são feitos de fechamentos: o símbolo e
+        // o câmbio entram como os de um ativo (o mesmo caminho de gravação, com
+        // a regra do pregão aberto, a revisão e o filtro de fechamento ruim),
+        // desde o começo dos outros índices. Sem dono: o fechamento que chega
+        // por eles não suja a série de ninguém. Antes da primeira foto, o
+        // começo é o lançamento mais antigo (a série vai começar nele).
+        let first_trade = first_trade.map(|d| d - Duration::days(INDEX_LOOKBACK_DAYS));
+        if let Some(start) = [self.index_start().await?, first_trade]
+            .into_iter()
+            .flatten()
+            .min()
+        {
+            add_index_closes(&mut needs, &mut fx, start);
+        }
+        let mut stored = 0;
+        let mut bonds: BTreeMap<Bond, BondNeed> = BTreeMap::new();
+        for (symbol, need) in needs.into_iter().chain(fx) {
+            let Some(from) = need.from else { continue };
+            if need.market == Some(Market::Treasury) {
+                if let Some((bond, bond_need)) =
+                    self.bond_to_fetch(symbol, from, need, today).await?
+                {
+                    bonds.insert(bond, bond_need);
+                }
+                continue;
+            }
+            stored += self
+                .sync_symbol(&symbol, from, &need.holders, now, revise)
+                .await?;
+        }
+        stored += self.sync_bonds(bonds, now).await?;
+        Ok(stored)
+    }
+
+    /// O que cada ativo com livro precisa de histórico (símbolo da cotação →
+    /// desde quando e de quem) e o dia do lançamento mais antigo de todos.
+    async fn held_needs(
+        &self,
+        today: Date,
+    ) -> Result<(BTreeMap<String, Need>, Option<Date>), StoreError> {
         let risk_from = risk::history_start(today);
         let mut needs: BTreeMap<String, Need> = BTreeMap::new();
         let mut first_trade: Option<Date> = None;
@@ -355,10 +412,18 @@ impl Performance {
                     .add(from, held.market, held.user);
             }
         }
+        Ok((needs, first_trade))
+    }
+
+    /// O câmbio de cada moeda que não é o real, para os ativos que a usam.
+    async fn currency_needs(
+        &self,
+        needs: &BTreeMap<String, Need>,
+    ) -> Result<BTreeMap<String, Need>, StoreError> {
         let listed: Vec<String> = needs.keys().cloned().collect();
         let currencies = self.store.quote_currency_of(&listed).await?;
         let mut fx: BTreeMap<String, Need> = BTreeMap::new();
-        for (symbol, need) in &needs {
+        for (symbol, need) in needs {
             let (Some(from), Some(market)) = (need.from, need.market) else {
                 continue;
             };
@@ -373,53 +438,33 @@ impl Performance {
                 rate.add(from, Market::Us, *user);
             }
         }
-        // O S&P 500 e o Bitcoin em reais são feitos de fechamentos: o símbolo e
-        // o câmbio entram como os de um ativo (o mesmo caminho de gravação, com
-        // a regra do pregão aberto, a revisão e o filtro de fechamento ruim),
-        // desde o começo dos outros índices. Sem dono: o fechamento que chega
-        // por eles não suja a série de ninguém. Antes da primeira foto, o
-        // começo é o lançamento mais antigo (a série vai começar nele).
-        let first_trade = first_trade.map(|d| d - Duration::days(INDEX_LOOKBACK_DAYS));
-        if let Some(start) = [self.index_start().await?, first_trade]
-            .into_iter()
-            .flatten()
-            .min()
-        {
-            for code in IndexCode::ALL {
-                if let IndexSource::Closes { symbol, fx: rate } = code.source() {
-                    needs.entry(symbol.to_owned()).or_default().reach(start);
-                    fx.entry(rate.to_owned()).or_default().reach(start);
-                }
-            }
+        Ok(fx)
+    }
+
+    /// O título do Tesouro cuja tabela precisa ser baixada, ou `None`. O preço
+    /// de hoje é a cotação do dia; a tabela só é baixada quando falta dia de
+    /// antes do que já está guardado.
+    async fn bond_to_fetch(
+        &self,
+        symbol: String,
+        from: Date,
+        need: Need,
+        today: Date,
+    ) -> Result<Option<(Bond, BondNeed)>, StoreError> {
+        let covered = self.store.price_covered_from(&symbol).await?;
+        if from >= today || covered.is_some_and(|c| from >= c) {
+            return Ok(None);
         }
-        let mut stored = 0;
-        let mut bonds: BTreeMap<Bond, BondNeed> = BTreeMap::new();
-        for (symbol, need) in needs.into_iter().chain(fx) {
-            let Some(from) = need.from else { continue };
-            if need.market == Some(Market::Treasury) {
-                // O preço de hoje é a cotação do dia; a tabela só é baixada
-                // quando falta dia de antes do que já está guardado.
-                let covered = self.store.price_covered_from(&symbol).await?;
-                if from < today && covered.is_none_or(|c| from < c) {
-                    if let Some(bond) = Bond::from_symbol(&symbol) {
-                        bonds.insert(
-                            bond,
-                            BondNeed {
-                                symbol,
-                                from,
-                                holders: need.holders,
-                            },
-                        );
-                    }
-                }
-                continue;
-            }
-            stored += self
-                .sync_symbol(&symbol, from, &need.holders, now, revise)
-                .await?;
-        }
-        stored += self.sync_bonds(bonds, now).await?;
-        Ok(stored)
+        Ok(Bond::from_symbol(&symbol).map(|bond| {
+            (
+                bond,
+                BondNeed {
+                    symbol,
+                    from,
+                    holders: need.holders,
+                },
+            )
+        }))
     }
 
     async fn sync_symbol(

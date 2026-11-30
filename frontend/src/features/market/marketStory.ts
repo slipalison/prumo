@@ -19,15 +19,20 @@ export function hasCriteria(criteria: Criteria): boolean {
   return ranges || (criteria.sectors?.length ?? 0) > 0 || (criteria.segments?.length ?? 0) > 0 || Boolean(criteria.exclude_judicial_recovery);
 }
 
+/** "361 ações negociadas nos últimos pregões" (sem critério): o gênero e o número concordam com o papel. */
+function tradedTitle(universeSize: number, label: { one: string; plural: string }, fem: boolean): string {
+  const one = universeSize === 1;
+  const noun = one ? label.one : label.plural;
+  const traded = `negociad${fem ? "a" : "o"}${one ? "" : "s"}`;
+  return `${universeSize} ${noun} ${traded} nos últimos pregões`;
+}
+
 /** "32 de 361 ações passam nos seus critérios"; sem critério, "As 361 ações negociadas nos últimos pregões". */
 export function screenerTitle(total: number, universeSize: number, universe: Universe, criteria: Criteria): string {
   const label = UNIVERSE_LABEL[universe];
-  if (universeSize === 0) return `Nenhum${universe === "stocks" ? "a" : ""} ${label.one} na tabela ainda`;
   const fem = universe === "stocks";
-  if (!hasCriteria(criteria)) {
-    const one = universeSize === 1;
-    return `${universeSize} ${one ? label.one : label.plural} negociad${fem ? "a" : "o"}${one ? "" : "s"} nos últimos pregões`;
-  }
+  if (universeSize === 0) return `Nenhum${fem ? "a" : ""} ${label.one} na tabela ainda`;
+  if (!hasCriteria(criteria)) return tradedTitle(universeSize, label, fem);
   if (total === 0) return `Nenhum${fem ? "a" : ""} d${fem ? "as" : "os"} ${universeSize} ${label.plural} passa nos seus critérios`;
   return `${total} de ${universeSize} ${label.plural} ${total === 1 ? "passa" : "passam"} nos seus critérios`;
 }

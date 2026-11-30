@@ -159,7 +159,7 @@ pub fn parse_reference_form<R: Read>(
     let capital_name = format!("fre_cia_aberta_capital_social_{year}.csv");
     let stakes_name = format!("fre_cia_aberta_participacao_sociedade_{year}.csv");
     let positions_name = format!("fre_cia_aberta_posicao_acionaria_{year}.csv");
-    let mut capital: Newest<(Option<Date>, Decimal, Decimal)> = Newest::new();
+    let mut capital: Newest<CapitalLine> = Newest::new();
     let mut stakes: Newest<DeclaredStake> = Newest::new();
     let mut shareholders: Newest<ShareholderRow> = Newest::new();
     let mut seen = (false, false, false);
@@ -169,104 +169,13 @@ pub fn parse_reference_form<R: Read>(
         let name = entry_name(&entry)?;
         if name == capital_name {
             seen.0 = true;
-            let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
-            let columns = Columns::read(&mut csv)?;
-            let form = FormColumns::read(&columns)?;
-            let kind = columns.index("Tipo_Capital")?;
-            let approved = columns.index("Data_Autorizacao_Aprovacao")?;
-            let common = columns.index("Quantidade_Acoes_Ordinarias")?;
-            let preferred = columns.index("Quantidade_Acoes_Preferenciais")?;
-            let mut record = csv::ByteRecord::new();
-            while csv.read_byte_record(&mut record).map_err(format_error)? {
-                if fold(&text(&record, kind)) != "capital emitido" {
-                    continue;
-                }
-                let Some((company, key)) = form.of(&record) else {
-                    continue;
-                };
-                let (Some(on), pn) = (number(&record, common), number(&record, preferred)) else {
-                    continue;
-                };
-                capital.offer(
-                    company,
-                    key,
-                    (date(&record, approved), on, pn.unwrap_or_default()),
-                );
-            }
+            read_capital(entry, &mut capital)?;
         } else if name == stakes_name {
             seen.1 = true;
-            let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
-            let columns = Columns::read(&mut csv)?;
-            let form = FormColumns::read(&columns)?;
-            let investee_name = columns.index("Razao_Social")?;
-            let investee = columns.index("CNPJ")?;
-            let percent = columns.index("Participacao_Emissor")?;
-            let mut record = csv::ByteRecord::new();
-            while csv.read_byte_record(&mut record).map_err(format_error)? {
-                let Some((holder, key)) = form.of(&record) else {
-                    continue;
-                };
-                if !holders.contains(&holder) {
-                    continue;
-                }
-                let investee_cnpj = cnpj_digits(&text(&record, investee));
-                if !valid_cnpj(&investee_cnpj) || investee_cnpj == holder {
-                    continue;
-                }
-                stakes.offer(
-                    holder.clone(),
-                    key,
-                    DeclaredStake {
-                        holder_cnpj: holder,
-                        investee_cnpj,
-                        investee_name: text(&record, investee_name).chars().take(200).collect(),
-                        percent: number(&record, percent)
-                            .filter(|p| (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(p)),
-                        form: key,
-                    },
-                );
-            }
+            read_stakes(entry, holders, &mut stakes)?;
         } else if name == positions_name {
             seen.2 = true;
-            let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
-            let columns = Columns::read(&mut csv)?;
-            let form = FormColumns::read(&columns)?;
-            let id = columns.index("ID_Acionista")?;
-            let holder_name = columns.index("Acionista")?;
-            let holder = columns.index("CPF_CNPJ_Acionista")?;
-            let related = columns.index("ID_Acionista_Relacionado")?;
-            let common = columns.index("Quantidade_Acao_Ordinaria_Circulacao")?;
-            let preferred = columns.index("Quantidade_Acao_Preferencial_Circulacao")?;
-            let percent = columns.index("Percentual_Total_Acoes_Circulacao")?;
-            let changed = columns.optional("Data_Ultima_Alteracao");
-            let mut record = csv::ByteRecord::new();
-            while csv.read_byte_record(&mut record).map_err(format_error)? {
-                let Some((company, key)) = form.of(&record) else {
-                    continue;
-                };
-                let holder_cnpj = cnpj_digits(&text(&record, holder));
-                let related_id = Some(text(&record, related)).filter(|r| !r.is_empty());
-                // Guarda os acionistas diretos de toda companhia (a intermediária
-                // de uma holding é um deles) e, dos acionistas dos acionistas, só
-                // as linhas das holdings.
-                if related_id.is_some() && !holders.contains(&holder_cnpj) {
-                    continue;
-                }
-                shareholders.offer(
-                    company,
-                    key,
-                    ShareholderRow {
-                        id: text(&record, id),
-                        related_id,
-                        holder: holder_cnpj,
-                        name: text(&record, holder_name).chars().take(200).collect(),
-                        common: number(&record, common).unwrap_or_default(),
-                        preferred: number(&record, preferred).unwrap_or_default(),
-                        percent_total: number(&record, percent),
-                        changed_on: changed.and_then(|i| date(&record, i)),
-                    },
-                );
-            }
+            read_shareholders(entry, holders, &mut shareholders)?;
         }
     }
     if !(seen.0 && seen.1 && seen.2) {
@@ -274,6 +183,144 @@ pub fn parse_reference_form<R: Read>(
             "formulario de referencia de {year} incompleto"
         )));
     }
+    Ok(assemble_form(
+        capital,
+        stakes,
+        shareholders,
+        holders,
+        known_investees,
+    ))
+}
+
+/// Uma linha de capital emitido: a data de aprovação e as ações ordinárias e preferenciais.
+type CapitalLine = (Option<Date>, Decimal, Decimal);
+
+/// O capital emitido de cada companhia, na versão mais nova do formulário.
+fn read_capital<R: Read>(entry: R, capital: &mut Newest<CapitalLine>) -> Result<(), FetchError> {
+    let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
+    let columns = Columns::read(&mut csv)?;
+    let form = FormColumns::read(&columns)?;
+    let kind = columns.index("Tipo_Capital")?;
+    let approved = columns.index("Data_Autorizacao_Aprovacao")?;
+    let common = columns.index("Quantidade_Acoes_Ordinarias")?;
+    let preferred = columns.index("Quantidade_Acoes_Preferenciais")?;
+    let mut record = csv::ByteRecord::new();
+    while csv.read_byte_record(&mut record).map_err(format_error)? {
+        if fold(&text(&record, kind)) != "capital emitido" {
+            continue;
+        }
+        let Some((company, key)) = form.of(&record) else {
+            continue;
+        };
+        let (Some(on), pn) = (number(&record, common), number(&record, preferred)) else {
+            continue;
+        };
+        capital.offer(
+            company,
+            key,
+            (date(&record, approved), on, pn.unwrap_or_default()),
+        );
+    }
+    Ok(())
+}
+
+/// As participações declaradas pelas `holders`, na versão mais nova do formulário.
+fn read_stakes<R: Read>(
+    entry: R,
+    holders: &HashSet<String>,
+    stakes: &mut Newest<DeclaredStake>,
+) -> Result<(), FetchError> {
+    let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
+    let columns = Columns::read(&mut csv)?;
+    let form = FormColumns::read(&columns)?;
+    let investee_name = columns.index("Razao_Social")?;
+    let investee = columns.index("CNPJ")?;
+    let percent = columns.index("Participacao_Emissor")?;
+    let mut record = csv::ByteRecord::new();
+    while csv.read_byte_record(&mut record).map_err(format_error)? {
+        let Some((holder, key)) = form.of(&record) else {
+            continue;
+        };
+        if !holders.contains(&holder) {
+            continue;
+        }
+        let investee_cnpj = cnpj_digits(&text(&record, investee));
+        if !valid_cnpj(&investee_cnpj) || investee_cnpj == holder {
+            continue;
+        }
+        stakes.offer(
+            holder.clone(),
+            key,
+            DeclaredStake {
+                holder_cnpj: holder,
+                investee_cnpj,
+                investee_name: text(&record, investee_name).chars().take(200).collect(),
+                percent: number(&record, percent)
+                    .filter(|p| (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(p)),
+                form: key,
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Os acionistas de cada companhia, na versão mais nova do formulário.
+fn read_shareholders<R: Read>(
+    entry: R,
+    holders: &HashSet<String>,
+    shareholders: &mut Newest<ShareholderRow>,
+) -> Result<(), FetchError> {
+    let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
+    let columns = Columns::read(&mut csv)?;
+    let form = FormColumns::read(&columns)?;
+    let id = columns.index("ID_Acionista")?;
+    let holder_name = columns.index("Acionista")?;
+    let holder = columns.index("CPF_CNPJ_Acionista")?;
+    let related = columns.index("ID_Acionista_Relacionado")?;
+    let common = columns.index("Quantidade_Acao_Ordinaria_Circulacao")?;
+    let preferred = columns.index("Quantidade_Acao_Preferencial_Circulacao")?;
+    let percent = columns.index("Percentual_Total_Acoes_Circulacao")?;
+    let changed = columns.optional("Data_Ultima_Alteracao");
+    let mut record = csv::ByteRecord::new();
+    while csv.read_byte_record(&mut record).map_err(format_error)? {
+        let Some((company, key)) = form.of(&record) else {
+            continue;
+        };
+        let holder_cnpj = cnpj_digits(&text(&record, holder));
+        let related_id = Some(text(&record, related)).filter(|r| !r.is_empty());
+        // Guarda os acionistas diretos de toda companhia (a intermediária
+        // de uma holding é um deles) e, dos acionistas dos acionistas, só
+        // as linhas das holdings.
+        if related_id.is_some() && !holders.contains(&holder_cnpj) {
+            continue;
+        }
+        shareholders.offer(
+            company,
+            key,
+            ShareholderRow {
+                id: text(&record, id),
+                related_id,
+                holder: holder_cnpj,
+                name: text(&record, holder_name).chars().take(200).collect(),
+                common: number(&record, common).unwrap_or_default(),
+                preferred: number(&record, preferred).unwrap_or_default(),
+                percent_total: number(&record, percent),
+                changed_on: changed.and_then(|i| date(&record, i)),
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Junta o que foi lido nas linhas do formulário: participações, posições nas
+/// investidas, investidas com acionistas e capital, tudo em ordem estável.
+fn assemble_form(
+    capital: Newest<CapitalLine>,
+    stakes: Newest<DeclaredStake>,
+    shareholders: Newest<ShareholderRow>,
+    holders: &HashSet<String>,
+    known_investees: &HashSet<String>,
+) -> ReferenceForm {
     let mut form = ReferenceForm::default();
     let mut investees: HashSet<String> = known_investees.clone();
     for (_, (_, rows)) in stakes.rows {
@@ -327,7 +374,7 @@ pub fn parse_reference_form<R: Read>(
     });
     form.investees.sort();
     form.capital.sort_by(|a, b| a.cnpj.cmp(&b.cnpj));
-    Ok(form)
+    form
 }
 
 /// Um código de negociação em bolsa do Formulário Cadastral.

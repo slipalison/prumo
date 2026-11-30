@@ -258,8 +258,8 @@ function marked(r: MarketRow): MarketRow {
   return { ...r, followed: state.follows.has(r.symbol), in_portfolio: state.held.has(r.symbol) };
 }
 
-function accepts(criteria: Criteria, r: MarketRow): boolean {
-  if (!KINDS[criteria.universe].includes(r.kind)) return false;
+/** Passa nas faixas? Sem o dado, só se a pessoa marcou "incluir quem não tem o dado" para o indicador. */
+function inRanges(criteria: Criteria, r: MarketRow): boolean {
   for (const [key, range] of Object.entries(criteria.ranges ?? {})) {
     if (!range || ((range.min ?? null) === null && (range.max ?? null) === null)) continue;
     const indicator = key as Indicator;
@@ -268,11 +268,20 @@ function accepts(criteria: Criteria, r: MarketRow): boolean {
       if (!(criteria.include_missing ?? []).includes(indicator)) return false;
       continue;
     }
-    if (range.min !== undefined && range.min !== null && value < range.min) return false;
-    if (range.max !== undefined && range.max !== null && value > range.max) return false;
+    if (value < (range.min ?? Number.NEGATIVE_INFINITY) || value > (range.max ?? Number.POSITIVE_INFINITY)) return false;
   }
-  if ((criteria.sectors ?? []).length > 0 && !criteria.sectors?.includes(r.sector ?? "")) return false;
-  if ((criteria.segments ?? []).length > 0 && !criteria.segments?.includes(r.segment ?? "")) return false;
+  return true;
+}
+
+/** Sem lista escolhida, tudo passa; com lista, só o valor que está nela. */
+function inList(chosen: readonly string[] | undefined, value: string | null): boolean {
+  return !chosen || chosen.length === 0 || chosen.includes(value ?? "");
+}
+
+function accepts(criteria: Criteria, r: MarketRow): boolean {
+  if (!KINDS[criteria.universe].includes(r.kind)) return false;
+  if (!inRanges(criteria, r)) return false;
+  if (!inList(criteria.sectors, r.sector) || !inList(criteria.segments, r.segment)) return false;
   return !(criteria.exclude_judicial_recovery && r.judicial_recovery === true);
 }
 

@@ -50,6 +50,23 @@ const MOMENTS: readonly SegmentedOption<Moment>[] = [
   { id: "after", label: "Depois" },
 ];
 
+const INFO_PLAN =
+  "Cada barra é uma classe. O traço com o peso marca a meta; o trecho dourado é o que este aporte soma. A distância escrita é a de depois do aporte; até 0,5 p.p. conta como na meta.";
+const INFO_TODAY =
+  "Cada barra é uma classe. O traço com o peso marca a meta; até 0,5 p.p. de distância conta como na meta. Calcule um aporte para ver como ela fica depois.";
+
+/** Quando a rosca vale: sem plano não há "quando" a dizer. */
+function whenText(planned: boolean, showAfter: boolean): string {
+  if (!planned) return "";
+  return showAfter ? "depois do aporte" : "hoje";
+}
+
+/** O que o gráfico mede, sob o título, na visão escolhida. */
+function subtitleOf(view: BalanceView, planned: boolean): string {
+  if (view === "donut") return SHARE_SUBTITLE;
+  return planned ? PLAN_SUBTITLE : GOAL_SUBTITLE;
+}
+
 /** A distância que o painel mostra: a de hoje, ou a de depois do aporte. */
 const shareOf = (c: BalanceClass, planned: boolean) => (planned ? c.percent_after : c.percent_before);
 
@@ -110,7 +127,6 @@ function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; pla
  */
 export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }: Readonly<BalancePanelProps>) {
   const reduce = useReducedMotion();
-  const money = useMoney();
   const planned = mode === "plan";
   const [view, setView] = useViewChoice<BalanceView>("aportar.classes", ["bars", "donut"], "bars");
   const [moment, setMoment] = useState<Moment>(planned && reduce ? "after" : "before");
@@ -126,13 +142,12 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
   if (shown.length === 0) return null;
 
   const showAfter = planned && moment === "after";
-  const when = planned ? (showAfter ? "depois do aporte" : "hoje") : "";
   const barsTitle = planned
     ? planTitle(shown.map((c) => ({ assetClass: c.asset_class, target: c.target_percent, before: c.percent_before, after: c.percent_after })))
     : goalTitle(shown.map((c) => ({ assetClass: c.asset_class, current: c.percent_before, target: c.target_percent })));
   const donutTitle = shareTitle(
     shown.map((c) => ({ assetClass: c.asset_class, share: showAfter ? c.percent_after : c.percent_before })),
-    when,
+    whenText(planned, showAfter),
   );
   const fallback = planned ? "A carteira depois do aporte" : "A carteira hoje";
 
@@ -140,51 +155,70 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
     <Panel
       className="plan-balance"
       title={(view === "bars" ? barsTitle : donutTitle) ?? fallback}
-      subtitle={view === "bars" ? (planned ? PLAN_SUBTITLE : GOAL_SUBTITLE) : SHARE_SUBTITLE}
+      subtitle={subtitleOf(view, planned)}
       infoLabel="Como ler a carteira"
-      info={
-        planned
-          ? "Cada barra é uma classe. O traço com o peso marca a meta; o trecho dourado é o que este aporte soma. A distância escrita é a de depois do aporte; até 0,5 p.p. conta como na meta."
-          : "Cada barra é uma classe. O traço com o peso marca a meta; até 0,5 p.p. de distância conta como na meta. Calcule um aporte para ver como ela fica depois."
-      }
+      info={planned ? INFO_PLAN : INFO_TODAY}
       actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}
     >
       {view === "bars" ? (
         <ClassBars classes={shown} planned={planned} />
       ) : (
-        <div className="plan-balance__body">
-          <Donut
-            size={132}
-            thickness={12}
-            label={donutTitle ?? fallback}
-            segments={classes.map((c) => ({
-              key: c.asset_class,
-              value: showAfter ? c.percent_after : c.percent_before,
-              color: classColor(c.asset_class),
-              label: CLASS_META[c.asset_class].label,
-            }))}
-          >
-            <span className="donut__caption">{showAfter ? "depois" : "hoje"}</span>
-            <strong className="donut__number donut__number--sm">{money.compact(showAfter ? totalAfter : totalBefore)}</strong>
-          </Donut>
-          <div className="plan-balance__side">
-            {planned && (
-              <Segmented label="Comparar" options={MOMENTS} value={moment} onChange={setMoment} className="plan-balance__moment" />
-            )}
-            <ul className="sector-legend plan-balance__legend">
-              {[...shown]
-                .sort((a, b) => shareOf(b, showAfter) - shareOf(a, showAfter))
-                .map((c) => (
-                  <li key={c.asset_class} className="sector-legend__item">
-                    <span className="sector-legend__dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
-                    <span className="sector-legend__name">{CLASS_META[c.asset_class].label}</span>
-                    <span className="sector-legend__value">{formatPercent(shareOf(c, showAfter))}</span>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        </div>
+        <BalanceDonut
+          classes={classes}
+          shown={shown}
+          label={donutTitle ?? fallback}
+          total={showAfter ? totalAfter : totalBefore}
+          showAfter={showAfter}
+          moment={planned ? { value: moment, onChange: setMoment } : null}
+        />
       )}
     </Panel>
+  );
+}
+
+type BalanceDonutProps = {
+  classes: BalanceClass[];
+  shown: BalanceClass[];
+  label: string;
+  total: number;
+  showAfter: boolean;
+  /** A alternância Antes/Depois; `null` sem plano (só há "hoje"). */
+  moment: { value: Moment; onChange: (moment: Moment) => void } | null;
+};
+
+/** A rosca com a lista ao lado, no "antes" ou no "depois" do aporte. */
+function BalanceDonut({ classes, shown, label, total, showAfter, moment }: Readonly<BalanceDonutProps>) {
+  const money = useMoney();
+  return (
+    <div className="plan-balance__body">
+      <Donut
+        size={132}
+        thickness={12}
+        label={label}
+        segments={classes.map((c) => ({
+          key: c.asset_class,
+          value: showAfter ? c.percent_after : c.percent_before,
+          color: classColor(c.asset_class),
+          label: CLASS_META[c.asset_class].label,
+        }))}
+      >
+        <span className="donut__caption">{showAfter ? "depois" : "hoje"}</span>
+        <strong className="donut__number donut__number--sm">{money.compact(total)}</strong>
+      </Donut>
+      <div className="plan-balance__side">
+        {moment && <Segmented label="Comparar" options={MOMENTS} value={moment.value} onChange={moment.onChange} className="plan-balance__moment" />}
+        <ul className="sector-legend plan-balance__legend">
+          {[...shown]
+            .sort((a, b) => shareOf(b, showAfter) - shareOf(a, showAfter))
+            .map((c) => (
+              <li key={c.asset_class} className="sector-legend__item">
+                <span className="sector-legend__dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
+                <span className="sector-legend__name">{CLASS_META[c.asset_class].label}</span>
+                <span className="sector-legend__value">{formatPercent(shareOf(c, showAfter))}</span>
+              </li>
+            ))}
+        </ul>
+      </div>
+    </div>
   );
 }

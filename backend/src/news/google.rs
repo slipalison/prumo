@@ -16,7 +16,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 use time::format_description::well_known::Rfc2822;
 use time::OffsetDateTime;
@@ -134,52 +134,74 @@ fn headline(raw: &RawItem) -> Option<Headline> {
     })
 }
 
+/// Onde o leitor está no feed: dentro de um `<item>` (com o que já leu dele) e em
+/// qual campo. Fora de um item, nada do que vem é guardado.
+#[derive(Default)]
+struct ItemCursor {
+    item: Option<RawItem>,
+    field: Option<String>,
+}
+
+impl ItemCursor {
+    /// Abriu uma tag: `item` começa um item novo; qualquer outra, dentro de um item, é o campo.
+    fn open(&mut self, name: String) {
+        if name == "item" {
+            self.item = Some(RawItem::default());
+            self.field = None;
+        } else if self.item.is_some() {
+            self.field = Some(name);
+        }
+    }
+
+    /// Fechou uma tag: o fim de `item` devolve o item lido; o campo termina em qualquer fechamento.
+    fn close(&mut self, name: &str) -> Option<RawItem> {
+        let finished = if name == "item" {
+            self.item.take()
+        } else {
+            None
+        };
+        self.field = None;
+        finished
+    }
+
+    /// Texto do campo aberto (fora de item ou de campo, é descartado).
+    fn text(&mut self, text: &str) {
+        if let (Some(raw), Some(name)) = (self.item.as_mut(), self.field.as_deref()) {
+            push(raw, name, text);
+        }
+    }
+}
+
+/// O texto de `&#233;` ou de `&amp;`; entidade que não é predefinida fica de fora.
+fn reference_text(reference: &BytesRef<'_>) -> Result<Option<String>, String> {
+    if let Some(c) = reference.resolve_char_ref().map_err(unreadable)? {
+        return Ok(Some(c.to_string()));
+    }
+    Ok(quick_xml::escape::resolve_predefined_entity(reference).map(str::to_owned))
+}
+
 /// As manchetes de um feed RSS 2.0. Item sem data, sem link https ou sem título
 /// é pulado; XML quebrado é erro (e o gravado fica).
 pub fn parse_feed(xml: &str) -> Result<Vec<Headline>, String> {
     let mut reader = Reader::from_str(xml);
     let mut headlines = Vec::new();
-    let mut item: Option<RawItem> = None;
-    let mut field: Option<String> = None;
+    let mut cursor = ItemCursor::default();
     loop {
         match reader.read_event().map_err(unreadable)? {
-            Event::Start(e) => {
-                let name = e.name().as_ref().to_owned();
-                if name == "item" {
-                    item = Some(RawItem::default());
-                    field = None;
-                } else if item.is_some() {
-                    field = Some(name);
-                }
-            }
+            Event::Start(e) => cursor.open(e.name().as_ref().to_owned()),
             Event::End(e) => {
-                if e.name().as_ref() == "item" {
-                    if let Some(raw) = item.take() {
-                        headlines.extend(headline(&raw));
-                        if headlines.len() >= MAX_ITEMS {
-                            break;
-                        }
+                if let Some(raw) = cursor.close(e.name().as_ref()) {
+                    headlines.extend(headline(&raw));
+                    if headlines.len() >= MAX_ITEMS {
+                        break;
                     }
                 }
-                field = None;
             }
-            Event::Text(t) => {
-                if let (Some(raw), Some(name)) = (item.as_mut(), field.as_deref()) {
-                    push(raw, name, &t.xml10_content());
-                }
-            }
-            Event::CData(t) => {
-                if let (Some(raw), Some(name)) = (item.as_mut(), field.as_deref()) {
-                    push(raw, name, &t.into_inner());
-                }
-            }
+            Event::Text(t) => cursor.text(&t.xml10_content()),
+            Event::CData(t) => cursor.text(&t.into_inner()),
             Event::GeneralRef(r) => {
-                if let (Some(raw), Some(name)) = (item.as_mut(), field.as_deref()) {
-                    if let Some(c) = r.resolve_char_ref().map_err(unreadable)? {
-                        push(raw, name, &c.to_string());
-                    } else if let Some(entity) = quick_xml::escape::resolve_predefined_entity(&r) {
-                        push(raw, name, entity);
-                    }
+                if let Some(text) = reference_text(&r)? {
+                    cursor.text(&text);
                 }
             }
             Event::Eof => break,
@@ -236,6 +258,23 @@ mod tests {
         assert_eq!(list[0].item_id, "AAA");
         // CDATA vale como texto.
         assert_eq!(list[1].title, "Outra manchete sobre FICT3");
+    }
+
+    #[test]
+    fn reads_character_references_and_drops_unknown_entities() {
+        let xml = r#"<rss><channel><item><title>Caf&#233; sobe &lt;10%&naoexiste; - Veiculo</title>
+<link>https://news.google.com/rss/articles/EEE</link><guid>EEE</guid>
+<pubDate>Fri, 27 Nov 2026 22:39:57 GMT</pubDate><source url="https://v.example">Veiculo</source></item></channel></rss>"#;
+        let list = parse_feed(xml).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].title, "Café sobe <10%");
+        assert_eq!(list[0].outlet.as_deref(), Some("Veiculo"));
+    }
+
+    #[test]
+    fn text_outside_an_item_is_not_kept() {
+        let xml = r#"<rss><channel><title>solto</title><link>https://news.google.com/x</link></channel></rss>"#;
+        assert!(parse_feed(xml).unwrap().is_empty());
     }
 
     #[test]

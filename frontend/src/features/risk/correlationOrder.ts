@@ -1,3 +1,6 @@
+/** Um grupo de ativos na junção: a ordem interna e o primeiro ativo (pela ordem de entrada). */
+type Cluster = { id: number; order: number[]; first: number };
+
 /**
  * A ordem da matriz de correlação que põe lado a lado os ativos que andam
  * juntos: agrupamento hierárquico pela média (UPGMA) sobre a distância
@@ -18,7 +21,6 @@ export function clusterOrder(values: ReadonlyArray<ReadonlyArray<number | null>>
     return value === null ? 1 : 1 - Math.max(-1, Math.min(1, value));
   };
 
-  type Cluster = { id: number; order: number[]; first: number };
   const key = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
   const between = new Map<string, number>();
   let active: Cluster[] = Array.from({ length: n }, (_, i) => ({ id: i, order: [i], first: i }));
@@ -29,17 +31,7 @@ export function clusterOrder(values: ReadonlyArray<ReadonlyArray<number | null>>
 
   let nextId = n;
   while (active.length > 1) {
-    let pick: [Cluster, Cluster] | null = null;
-    let best = Number.POSITIVE_INFINITY;
-    for (const [i, a] of active.entries()) {
-      for (const b of active.slice(i + 1)) {
-        const d = gap(a, b);
-        if (d < best - 1e-12) {
-          best = d;
-          pick = [a, b];
-        }
-      }
-    }
+    const pick = closestPair(active, gap);
     if (!pick) break;
     const [a, b] = pick;
     const [left, right] = a.first < b.first ? [a, b] : [b, a];
@@ -54,6 +46,25 @@ export function clusterOrder(values: ReadonlyArray<ReadonlyArray<number | null>>
     active = [...rest, merged].sort((x, y) => x.first - y.first);
   }
   return active[0]?.order ?? [];
+}
+
+/**
+ * O par de grupos mais próximo; no empate, o que vem primeiro na ordem de
+ * entrada. `null` quando não há par.
+ */
+function closestPair(active: readonly Cluster[], gap: (a: Cluster, b: Cluster) => number): [Cluster, Cluster] | null {
+  let pick: [Cluster, Cluster] | null = null;
+  let best = Number.POSITIVE_INFINITY;
+  for (const [i, a] of active.entries()) {
+    for (const b of active.slice(i + 1)) {
+      const d = gap(a, b);
+      if (d < best - 1e-12) {
+        best = d;
+        pick = [a, b];
+      }
+    }
+  }
+  return pick;
 }
 
 /**

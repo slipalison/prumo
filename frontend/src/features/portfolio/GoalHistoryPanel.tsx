@@ -149,23 +149,6 @@ export function GoalHistoryPanel() {
       : "Quanto da carteira teria de mudar de lugar para chegar nas metas, em p.p.";
   const subtitle = ready ? `${measure}, até ${isoDay(last.date, true)}, ${note}` : measure;
 
-  let body;
-  if (query.isPending) {
-    body = <Skeleton height={180} radius={16} />;
-  } else if (query.isError) {
-    body = <p className="field__hint">Não consegui carregar o histórico agora.</p>;
-  } else if (!ready) {
-    body = <p className="field__hint">{HISTORY_EMPTY}</p>;
-  } else if (!hasTarget) {
-    body = (
-      <p className="field__hint">
-        Sem metas por classe ainda. <a href="#/ajustes/metas">Defina em Metas</a> para ver a distância ao longo do tempo.
-      </p>
-    );
-  } else {
-    body = view === "classes" ? <Multiples points={points} grid={grid} /> : <Sum points={points} grid={grid} />;
-  }
-
   return (
     <Panel
       className="hist-panel"
@@ -180,7 +163,40 @@ export function GoalHistoryPanel() {
         </>
       }
     >
-      {body}
+      <HistoryBody
+        isPending={query.isPending}
+        isError={query.isError}
+        ready={ready}
+        hasTarget={hasTarget}
+        view={view}
+        points={points}
+        grid={grid}
+      />
     </Panel>
   );
+}
+
+type HistoryBodyProps = {
+  isPending: boolean;
+  isError: boolean;
+  ready: boolean;
+  hasTarget: boolean;
+  view: DistanceView;
+  points: readonly AllocationPoint[];
+  grid: MonthGrid;
+};
+
+/** O que o painel mostra: a espera, o erro, o aviso de falta de dado ou de meta, ou a visão escolhida. */
+function HistoryBody({ isPending, isError, ready, hasTarget, view, points, grid }: Readonly<HistoryBodyProps>) {
+  if (isPending) return <Skeleton height={180} radius={16} />;
+  if (isError) return <p className="field__hint">Não consegui carregar o histórico agora.</p>;
+  if (!ready) return <p className="field__hint">{HISTORY_EMPTY}</p>;
+  if (!hasTarget) {
+    return (
+      <p className="field__hint">
+        Sem metas por classe ainda. <a href="#/ajustes/metas">Defina em Metas</a> para ver a distância ao longo do tempo.
+      </p>
+    );
+  }
+  return view === "classes" ? <Multiples points={points} grid={grid} /> : <Sum points={points} grid={grid} />;
 }
