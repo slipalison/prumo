@@ -162,7 +162,7 @@
   font-size: var(--text-sm);
 }
 
-/* O que se lê uma vez: a conta por tipo e por ativo e a troca das premissas. */
+/* O que se abre quando precisa: a conta de cada ativo e a troca das premissas. */
 .income-projection__more {
   display: flex;
   flex-wrap: wrap;
@@ -183,10 +183,10 @@
   display: none;
 }
 
+/* A conta por tipo, à vista: a frase que liga a estimativa à projeção e a tabela. */
 .income-projection__account {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-2);
 }
 
 .income-projection__form {

@@ -56,11 +56,12 @@ const HORIZONS: ReadonlyArray<{ id: Horizon; label: string }> = [
  * FII de papel acompanha o CDI esperado (Selic do Focus), o de tijolo o
  * reajuste pelo IPCA do Focus e o resto fica na média do que pagou.
  *
- * À vista fica o resumo: o título é o cenário base, o subtítulo traz os outros
- * dois cenários, as barras mostram o mês a mês (o mês mais alto escrito) e as
- * premissas, com a data do Focus, ficam embaixo (projeção é cenário com
- * premissas à vista). A conta por tipo e por ativo fica recolhida, e "Trocar
- * premissas" refaz a conta com as da pessoa.
+ * Tudo à vista: o título é o cenário base, o subtítulo traz os outros dois
+ * cenários, as barras mostram o mês a mês (o mês mais alto escrito), e embaixo
+ * vêm a conta por tipo (de onde sai cada parte do cenário) e as premissas, com
+ * a data do Focus (projeção é cenário com premissas à vista). Recolhidos ficam
+ * só a lista por ativo (a conta de cada um) e "Trocar premissas", que refaz a
+ * conta com as da pessoa.
  */
 export function IncomeProjectionPanel() {
   const money = useMoney();
@@ -113,19 +114,17 @@ function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
   return (
     <div className="income-projection__body">
       <ProjectedBars months={data.months} conclusion={projectionTitle(data, money)} />
+      <div className="income-projection__account">
+        <Reconciliation data={data} money={money} />
+        <GroupTable data={data} money={money} />
+      </div>
       <PremisesLine premises={data.premises} months={data.months} />
       {data.missing.length > 0 && (
         <p className="field__hint">Sem estimativa, fora da conta: {data.missing.join(", ")}.</p>
       )}
       <div className="income-projection__more">
-        <Disclosure summary="A conta, por tipo e por ativo" count={`${data.groups.length} ${data.groups.length === 1 ? "tipo" : "tipos"}`}>
-          <div className="income-projection__account">
-            <Reconciliation data={data} money={money} />
-            <GroupTable data={data} money={money} />
-            <Disclosure summary="Por ativo" count={data.assets.length}>
-              <AssetTable data={data} money={money} />
-            </Disclosure>
-          </div>
+        <Disclosure summary="Por ativo" count={data.assets.length}>
+          <AssetTable data={data} money={money} />
         </Disclosure>
         <PremisesForm premises={data.premises} overrides={overrides} onOverrides={onOverrides} />
       </div>

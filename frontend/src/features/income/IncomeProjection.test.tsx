@@ -24,9 +24,12 @@ async function openIncome() {
 const loaded = (panel: HTMLElement, months = 12) =>
   waitFor(() => expect(panel).toHaveAccessibleName(new RegExp(`^Cenário base: R\\$\\s[\\d.,]+(\\smil)? em ${months} meses, R\\$\\s[\\d.,]+ por mês em média$`)));
 
-/** Abre "A conta, por tipo e por ativo" (recolhida: o resumo fica à vista). */
-async function openAccount(user: { click: (element: Element) => Promise<void> }, panel: HTMLElement) {
-  await user.click(within(panel).getByText("A conta, por tipo e por ativo"));
+/** A conta por tipo está à vista: nada a abrir (só "Por ativo" e "Trocar premissas" ficam recolhidos). */
+function accountInView(panel: HTMLElement) {
+  expect(within(panel).queryByText("A conta, por tipo e por ativo")).not.toBeInTheDocument();
+  const types = within(panel).getByRole("table", { name: "Renda projetada por tipo" });
+  expect(types.closest("details")).toBeNull();
+  return types;
 }
 
 /** As consultas que a tela fez à projeção, com os parâmetros. */
@@ -61,9 +64,8 @@ describe("Renda: renda projetada", () => {
     expect(ticks[0]).toBe("0");
     for (const tick of ticks.slice(1)) expect(tick).toMatch(/^R\$\s\d+(,\d)?(\smil)?$/);
 
-    // A conta por tipo fica recolhida, com o resumo à vista.
-    await openAccount(user, panel);
-    const types = within(panel).getByRole("table", { name: "Renda projetada por tipo" });
+    // A conta por tipo fica à vista, embaixo das barras.
+    const types = accountInView(panel);
     expect(within(types).getByRole("rowheader", { name: "FII de papel" })).toBeInTheDocument();
     expect(within(types).getByText("acompanha o CDI esperado")).toBeInTheDocument();
     expect(within(types).getByText("reajuste pelo IPCA esperado")).toBeInTheDocument();
@@ -180,7 +182,7 @@ describe("Renda: renda projetada", () => {
     });
     const { user, panel } = await openIncome();
     await loaded(panel);
-    await openAccount(user, panel);
+    accountInView(panel);
     expect(await within(panel).findByText(/A estimativa de hoje é/)).toHaveTextContent(
       /A projeção parte de R\$\s250,00: no exterior usa a média de 3 anos, acima dos 12 meses, que vieram abaixo do habitual \(R\$\s5,00 por mês a mais\); e deixa de fora R\$\s2,50 por mês de ativos sem tipo de renda na projeção\./,
     );
@@ -220,7 +222,7 @@ describe("Renda: renda projetada", () => {
     server.use(sampleProjectionHandler);
     const { user, panel } = await openIncome();
     await waitFor(() => expect(panel).toHaveAccessibleName("Cenário base: R$ •••• em 12 meses, R$ •••• por mês em média"));
-    await openAccount(user, panel);
+    accountInView(panel);
     await user.click(within(panel).getByText("Por ativo"));
     const plot = within(panel).getByTestId("projection-bars");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue(box);
