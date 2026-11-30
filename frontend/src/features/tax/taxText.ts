@@ -6,10 +6,10 @@ import { MONTH_NAMES } from "../../lib/dates";
  * a responsabilidade. O resto vai no ⓘ ao lado.
  */
 export const DISCLAIMER =
-  "O Prumo estima o imposto a partir do que você lançou: não substitui o contador, o programa da Receita nem o informe da corretora. A responsabilidade pelo que vai para a Receita é de quem declara.";
+  "É uma estimativa: não substitui o contador nem o informe da corretora. A responsabilidade é de quem declara.";
 
 export const DISCLAIMER_MORE =
-  "Confira cada DARF e cada linha da declaração antes de pagar ou entregar. Erro de imposto gera multa e juros.";
+  "O Prumo calcula a partir do que você lançou. Não é orientação tributária e não substitui o programa da Receita. Confira cada DARF e cada linha da declaração antes de pagar ou entregar: erro de imposto gera multa e juros.";
 
 export const INSTRUMENT_LABEL: Record<TaxInstrument, string> = {
   stock: "Ação ou unit",
@@ -92,15 +92,8 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   interest_on_equity_net: "JCP levado pelo valor líquido",
 };
 
-
 export function monthName(month: number): string {
   return MONTH_NAMES[month - 1] ?? String(month);
-}
-
-/** `2025-06-30` → `30/06/2025`, sem fuso (a data já é o dia). */
-export function isoDay(iso: string): string {
-  const [year, month, day] = iso.split("-");
-  return year && month && day ? `${day}/${month}/${year}` : iso;
 }
 
 /** `0.15` → `15%`; `0.175` → `17,5%`; `0.00005` → `0,005%`. */

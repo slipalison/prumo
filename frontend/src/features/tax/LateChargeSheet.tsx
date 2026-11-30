@@ -4,7 +4,8 @@ import type { Darf, LateCharge, SelicMonth, TaxMonth } from "../../api/taxTypes"
 import { Sheet } from "../../components/Sheet";
 import { Skeleton } from "../../components/Skeleton";
 import { useMoney } from "../../lib/privacy";
-import { isoDay, monthName, periodName, rateText } from "./taxText";
+import { isoDay } from "../../lib/dates";
+import { monthName, periodName, rateText } from "./taxText";
 import { useLateCharge } from "./useTax";
 
 type LateChargeSheetProps = {
@@ -38,7 +39,7 @@ export function LateChargeSheet({ month, darf, today, open, onClose }: Readonly<
       open={open}
       onClose={onClose}
       title={`DARF ${darf.code} de ${period} em atraso`}
-      description={`Venceu em ${isoDay(darf.due_date)}. Escolha o dia do pagamento para ver a multa e os juros.`}
+      description={`Venceu em ${isoDay(darf.due_date, true)}. Escolha o dia do pagamento para ver a multa e os juros.`}
     >
       <div className="tax-late">
         <div className="field">
@@ -73,7 +74,7 @@ function LateBreakdown({ charge }: Readonly<{ charge: LateCharge }>) {
   if (charge.days_late === 0) {
     return (
       <output className="tax-facts">
-        Pago até {isoDay(charge.due_date)}, o DARF vai sem multa nem juros: {money.brl(charge.principal)}.
+        Pago até {isoDay(charge.due_date, true)}, o DARF vai sem multa nem juros: {money.brl(charge.principal)}.
       </output>
     );
   }
@@ -109,7 +110,7 @@ function LateBreakdown({ charge }: Readonly<{ charge: LateCharge }>) {
           <dd>{charge.interest === null ? <span className="tax-empty">–</span> : money.brl(charge.interest)}</dd>
         </div>
         <div className="tax-late__total">
-          <dt>Total a pagar em {isoDay(charge.pay_date)}</dt>
+          <dt>Total a pagar em {isoDay(charge.pay_date, true)}</dt>
           <dd>{charge.total === null ? <span className="tax-empty">–</span> : money.brl(charge.total)}</dd>
         </div>
       </dl>
@@ -121,7 +122,7 @@ function LateBreakdown({ charge }: Readonly<{ charge: LateCharge }>) {
       )}
       <p className="field__hint">
         No DARF: código {charge.code}, período de apuração {String(charge.month).padStart(2, "0")}/{charge.year}, vencimento{" "}
-        {isoDay(charge.due_date)}, com o principal, a multa e os juros em campos próprios. É uma estimativa: confira no Sicalc da
+        {isoDay(charge.due_date, true)}, com o principal, a multa e os juros em campos próprios. É uma estimativa: confira no Sicalc da
         Receita antes de pagar.
       </p>
       <p className="tax-source">

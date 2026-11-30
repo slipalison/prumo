@@ -48,26 +48,56 @@
   min-width: 0;
 }
 
+/* --- Resposta do topo: DARF em atraso, a pagar ou em dia --- */
+
+/* O selo é o mesmo da tabela; com atraso, a frase sobe para a tinta do texto (é o que a tela tem de mais importante). */
+.tax-answer--bad {
+  color: var(--text);
+}
+
+.tax-answer .status-pill {
+  margin-right: var(--space-1);
+  vertical-align: 1px;
+}
+
+/* O mês citado é um link dentro da frase: sublinhado (a cor não é a única pista) e sem a altura de botão. */
+.tax-answer__link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tax-answer__link:hover {
+  text-decoration-thickness: 2px;
+}
+
 /* --- Isentômetro --- */
 
 .tax-meter p {
   margin: 0;
 }
 
-.tax-meter__month {
-  color: var(--text-subtle);
-  font-size: var(--text-sm);
-}
-
+/* As vendas contra o limite e o percentual, na mesma linha, acima da barra. */
 .tax-meter__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
   color: var(--text-muted);
   font-size: var(--text-md);
 }
 
 .tax-meter__value strong {
-  display: block;
   font-family: var(--font-display);
-  font-size: 1.6rem;
+  font-size: var(--text-lg);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -137,6 +167,17 @@
 
 .tax-month-name {
   text-transform: capitalize;
+}
+
+/* O mês aberto pela resposta do topo: o foco vai para o nome, e a linha fica marcada. */
+.tax-month-name:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+  border-radius: var(--r-sm);
+}
+
+.tax-months .tax-row--target > * {
+  background: color-mix(in srgb, var(--gold) 9%, transparent);
 }
 
 .tax-empty {

@@ -1,7 +1,8 @@
 import type { Skipped } from "../../api/taxTypes";
 import { useMoney } from "../../lib/privacy";
 import { FoldPanel } from "../income/FoldPanel";
-import { isoDay, SKIP_TEXT } from "./taxText";
+import { isoDay } from "../../lib/dates";
+import { SKIP_TEXT } from "./taxText";
 
 /** O que ficou fora da conta, com o motivo de cada item; fechado, só a contagem. */
 export function SkippedPanel({ skipped }: Readonly<{ skipped: Skipped[] }>) {
@@ -15,7 +16,7 @@ export function SkippedPanel({ skipped }: Readonly<{ skipped: Skipped[] }>) {
           {skipped.map((item) => (
             <li key={`${item.subject}-${item.date ?? ""}-${item.reason}`}>
               <strong>{item.subject}</strong>
-              {item.date && <> · {isoDay(item.date)}</>}
+              {item.date && <> · {isoDay(item.date, true)}</>}
               {item.amount !== null && <> · {money.brl(item.amount)}</>}
               <span className="field__hint">{SKIP_TEXT[item.reason]}</span>
             </li>

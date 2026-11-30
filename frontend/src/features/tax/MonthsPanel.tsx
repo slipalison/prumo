@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import type { Balance, CapitalGain, Darf, Pool, PoolResult, TaxMonth, TaxMonths } from "../../api/taxTypes";
 import { DataTable, StatusPill, type DataColumn, type Status } from "../../components/DataTable";
@@ -6,10 +6,12 @@ import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { useToast } from "../../components/toastContext";
+import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
 import { DoubtTip } from "./DoubtTip";
 import { LateChargeSheet } from "./LateChargeSheet";
-import { isoDay, monthName, POOL_LABEL, rateText, SHORT_INSTRUMENT } from "./taxText";
+import { isoDay } from "../../lib/dates";
+import { monthName, POOL_LABEL, rateText, SHORT_INSTRUMENT } from "./taxText";
 import { useDarfPaid, useInformedWithholding } from "./useTax";
 
 const stockSales = (month: TaxMonth) => {
@@ -57,14 +59,21 @@ function LossCell({ month }: Readonly<{ month: TaxMonth }>) {
   );
 }
 
+/** O `id` do nome do mês na tabela: o alvo dos links da resposta do topo. */
+const monthAnchor = (prefix: string, month: number) => `${prefix}-mes-${month}`;
+
 /** As colunas da tabela dos meses; `today` decide o que está em atraso. */
-function monthColumns(today: string): DataColumn<TaxMonth>[] {
+function monthColumns(today: string, anchor: string): DataColumn<TaxMonth>[] {
   return [
     {
       key: "month",
       label: "Mês",
       rowHeader: true,
-      cell: (month) => <span className="tax-month-name">{monthName(month.month)}</span>,
+      cell: (month) => (
+        <span id={monthAnchor(anchor, month.month)} className="tax-month-name" tabIndex={-1}>
+          {monthName(month.month)}
+        </span>
+      ),
     },
     { key: "sales", label: "Vendas de ações", align: "end", cell: (month) => <Amount value={stockSales(month)} /> },
     { key: "tax", label: "Imposto do mês", align: "end", cell: (month) => <Amount value={monthTax(month)} /> },
@@ -81,15 +90,29 @@ function monthColumns(today: string): DataColumn<TaxMonth>[] {
   ];
 }
 
+/** Leva até a linha do mês e põe o foco no nome dele (o teclado continua de lá). */
+function jumpTo(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  target.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
+  target.focus({ preventScroll: true });
+}
+
 /**
  * Os doze meses do ano numa tabela: vendas de ações, imposto, DARF (com o
  * vencimento embaixo), o prejuízo a compensar de cada grupo e a situação (a
  * pagar, em atraso ou pago, com o botão que muda e a calculadora do atraso).
  * O que fica depois da tabela é o saldo de 1º de janeiro e o que passa para o
- * ano seguinte.
+ * ano seguinte. `target`: o mês que a resposta do topo mandou ver, destacado e
+ * com o foco.
  */
-export function MonthsPanel({ data }: Readonly<{ data: TaxMonths }>) {
+export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths; target?: number | null }>) {
   const money = useMoney();
+  const anchor = useId();
+  useEffect(() => {
+    if (target !== null) jumpTo(monthAnchor(anchor, target));
+  }, [anchor, target, data.year]);
   const pendingDarf = (data.closing.pending_darf.exchange_net_gain ?? 0) + (data.closing.pending_darf.capital_gain ?? 0);
   const opening = (data.months[0]?.pools ?? []).filter((p) => p.loss_before > 0);
 
@@ -101,10 +124,10 @@ export function MonthsPanel({ data }: Readonly<{ data: TaxMonths }>) {
     >
       <DataTable
         caption={`DARF por mês em ${data.year}`}
-        columns={monthColumns(data.today)}
+        columns={monthColumns(data.today, anchor)}
         rows={data.months}
         rowKey={(month) => String(month.month)}
-        rowClassName={(month) => (isQuiet(month) ? "tax-row--quiet" : undefined)}
+        rowClassName={(month) => cx(isQuiet(month) && "tax-row--quiet", month.month === target && "tax-row--target") || undefined}
         className="tax-months"
       />
       <p className="tax-closing">
@@ -131,7 +154,7 @@ function DarfCell({ month }: Readonly<{ month: TaxMonth }>) {
       {payable.map((darf) => (
         <span key={darf.code} className="tax-line">
           {darf.code} · {money.brl(darf.amount)}
-          <span className="tax-line tax-line--muted">vence em {isoDay(darf.due_date)}</span>
+          <span className="tax-line tax-line--muted">vence em {isoDay(darf.due_date, true)}</span>
         </span>
       ))}
       {pending.map((darf) => (
