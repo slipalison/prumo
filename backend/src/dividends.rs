@@ -52,6 +52,12 @@ pub trait DividendProvider: Send + Sync {
     /// O histórico dos últimos 10 anos de `provider_symbol` (`KNRI11.SA`). Um
     /// símbolo que não paga nada volta com `events` vazio.
     async fn history(&self, provider_symbol: &str) -> Result<DividendHistory, DividendError>;
+
+    /// `false` quando não há provedor (fonte desligada por configuração): quem
+    /// agenda buscas nem tenta, porque desligado não é falha.
+    fn enabled(&self) -> bool {
+        true
+    }
 }
 
 /// Sem provedor: `QUOTES_ENABLED=false`.
@@ -59,6 +65,10 @@ pub struct DisabledDividends;
 
 #[async_trait]
 impl DividendProvider for DisabledDividends {
+    fn enabled(&self) -> bool {
+        false
+    }
+
     async fn history(&self, _provider_symbol: &str) -> Result<DividendHistory, DividendError> {
         Err(DividendError::Unavailable(
             "historico de dividendos desligado".into(),

@@ -149,6 +149,12 @@ impl IncomeService {
         Self::new(store, Arc::new(DisabledDividends))
     }
 
+    /// Há provedor para buscar o histórico? Sem ele (`QUOTES_ENABLED=false`) o
+    /// serviço só lê o cache, e não há busca a agendar nem falha a registrar.
+    pub fn enabled(&self) -> bool {
+        self.provider.enabled()
+    }
+
     /// Estima a renda mensal de cada ativo que paga dividendo, **só com o que
     /// está no banco** (os anúncios da B3 e o cache do Yahoo): não fala com
     /// nenhum provedor. `today` é o dia de Brasília.
@@ -183,6 +189,9 @@ impl IncomeService {
     /// falharam há pouco. Devolve quantos foram buscados. Fica fora do caminho
     /// de qualquer requisição: demora o que o provedor demorar.
     pub async fn fill(&self, symbols: &[String], now: OffsetDateTime) -> usize {
+        if !self.enabled() {
+            return 0;
+        }
         let cache = self.store.dividend_cache(symbols).await.unwrap_or_default();
         let stale = self.stale(symbols, &cache, now);
         for batch in stale.chunks(FETCH_BATCH) {
@@ -215,6 +224,9 @@ impl IncomeService {
     /// Busca em segundo plano o histórico de um ativo recém-criado (ou que
     /// mudou de mercado), para a primeira estimativa já o encontrar.
     pub fn prefetch(self: &Arc<Self>, market: Market, symbol: Option<&str>) {
+        if !self.enabled() {
+            return;
+        }
         let Some(symbol) = payer_symbol(market, symbol) else {
             return;
         };

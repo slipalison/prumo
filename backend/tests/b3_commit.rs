@@ -1071,6 +1071,42 @@ async fn old_history_marks_the_whole_series_dirty_and_the_log_stays_clean() {
     );
 }
 
+/// Fonte desligada (`QUOTES_ENABLED=false`) não é falha: cadastrar ativo não
+/// agenda a busca do histórico de dividendos, então não há tarefa em segundo
+/// plano que escreva no log (nem com o ticker) quando calhar de rodar.
+#[tokio::test]
+async fn a_disabled_dividend_source_schedules_no_fetch_and_logs_nothing() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = app(
+        &db.store,
+        "desligada@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    assert!(!app.state.income.enabled());
+    let capture = LogCapture::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(capture.clone())
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    let created = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 10 }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    // Sem nada agendado, o `settle` volta na hora e o log segue sem a busca.
+    app.state.income.settle().await;
+    drop(guard);
+    let logged = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();
+    assert!(!logged.contains("KNRI11"), "{logged}");
+    assert!(!logged.contains("dividendos"), "{logged}");
+}
+
 #[tokio::test]
 async fn importing_years_of_history_does_not_fill_the_cash() {
     let db = database().await;
