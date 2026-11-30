@@ -81,7 +81,7 @@ function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; pla
                       <span className={cx(c.allocated > 0 && "gold")}>{formatPercent(c.percent_after)}</span>
                     </>
                   )}
-                  <span className="muted"> · meta {formatPercent(c.target_percent)}</span>
+                  <span className="muted plan__bar-meta"> · meta {formatPercent(c.target_percent)}</span>
                 </span>
                 <span className={cx("plan__bar-gap", isOnTarget(gap) && "is-on-target")}>{gapPhrase(gap)}</span>
               </span>

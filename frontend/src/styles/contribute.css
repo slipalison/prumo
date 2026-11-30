@@ -417,13 +417,23 @@
   list-style: none;
 }
 
+/* No cartão estreito (dois por linha no celular), o chip mais longo
+   ("Rendimento R$ 99,79") passava da borda do cartão: ele cabe na largura e o
+   valor desce para a linha de baixo quando precisa. */
+.price-refs__list > li {
+  max-width: 100%;
+}
+
 .price-ref {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 0 4px;
+  max-width: 100%;
   padding: 2px 8px 2px 6px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 12px;
+  text-align: left;
   color: var(--text);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -593,6 +603,15 @@
 .plan__bar-gap.is-on-target {
   color: var(--text-subtle);
   font-weight: 500;
+}
+
+/* Painel estreito (celular): o número da meta sai da linha para o nome, a
+   fatia e a distância caberem juntos; a meta segue no prumo da barra e no nome
+   acessível dela ("…, meta 35,0%"). */
+@container (max-width: 459px) {
+  .plan-balance .plan__bar-meta {
+    display: none;
+  }
 }
 
 /* A rosca (a outra visão): ao lado, a alternância Antes/Depois e a legenda escrita. */
