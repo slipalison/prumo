@@ -41,6 +41,32 @@ describe("nomes das marcas do risco × retorno", () => {
     expect(bottom.get("X")).toBe("bottom");
   });
 
+  it("quem não é destaque só ocupa o lugar: nem leva nome, nem deixa outro nome passar por cima", () => {
+    const marks = [
+      mark("ITSA4", 50, 50, { weight: 9, named: true }),
+      mark("KNRI11", 100, 50, { weight: 1, named: false }),
+    ];
+    const sides = placeLabels(marks, 400, 200);
+    expect(sides.has("KNRI11")).toBe(false);
+    // À direita do ITSA4 está o KNRI11: o nome vai para outro lado.
+    expect(sides.get("ITSA4")).not.toBe("right");
+  });
+
+  it("o destaque leva o nome mesmo por cima de uma bolha, mas nunca por cima da carteira", () => {
+    const marks = [
+      mark("BTC", 100, 100, { weight: 1, named: true }),
+      mark("A", 116, 100, { weight: 5, named: false, r: 9 }),
+      mark("B", 84, 100, { weight: 5, named: false, r: 9 }),
+      mark("C", 100, 84, { weight: 5, named: false, r: 9 }),
+      mark("D", 100, 116, { weight: 5, named: false, r: 9 }),
+      mark("Sua carteira", 128, 100, { kind: "portfolio" }),
+    ];
+    const sides = placeLabels(marks, 400, 200);
+    expect(sides.has("BTC")).toBe(true);
+    expect(sides.get("BTC")).not.toBe("right");
+    expect(sides.has("A")).toBe(false);
+  });
+
   it("a carteira leva o nome mesmo por cima de uma bolha", () => {
     const marks = [
       mark("Sua carteira", 30, 100, { kind: "portfolio" }),

@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useRisk } from "../../api/risk";
 import type { AssetRisk, Risk, RiskMetrics, RiskWindow } from "../../api/riskTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
-import { formatPercent } from "../../lib/format";
 import { isoDay } from "../../lib/dates";
-import { formatSignedPercent } from "../../lib/format";
+import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { BubbleChart, type Bubble } from "./BubbleChart";
 import { CorrelationMatrix, CorrelationScale } from "./CorrelationMatrix";
 import {
@@ -22,20 +22,26 @@ import {
   windowLabel,
   WINDOWS,
 } from "./riskFormat";
+import { byRiskShare, pairsTitle, riskAnswer, riskReturnTitle, sharesTitle, topShares } from "./riskStory";
 import "../performance/performance.css";
 import "./risk.css";
 
 /** A subrota do Desempenho: `#/desempenho/risco`. */
 export const RISK_SECTION = "risco";
 
+/** Quantos ativos levam o nome no gráfico e entram nas maiores partes do risco. */
+const HIGHLIGHTS = 5;
+/** Quantos ativos a tabela mostra antes de "Mostrar os outros". */
+const TABLE_ROWS = 10;
+
 /**
- * O link do cabeçalho do Desempenho para esta tela (uma linha só na tela-mãe;
- * quem integra transforma os links das subrotas numa subnavegação).
+ * O link do Desempenho para esta tela, nas ações do cabeçalho (é navegação:
+ * não ocupa o lugar da resposta da tela). A seta é desenho.
  */
 export function RiskLink() {
   return (
-    <a className="risk-entry" href={`#/desempenho/${RISK_SECTION}`}>
-      Risco: volatilidade, queda máxima e correlação →
+    <a className="chip chip--quick risk-link" href={`#/desempenho/${RISK_SECTION}`}>
+      Risco <span aria-hidden="true">→</span>
     </a>
   );
 }
@@ -48,12 +54,14 @@ export function RiskLink() {
 export function RiskScreen() {
   const [selected, setSelected] = useState<RiskWindow>("12m");
   const risk = useRisk(selected);
+  const answer = risk.data ? riskAnswer(risk.data) : null;
 
   return (
     <Page className="risk">
       <PageHeader
         eyebrow="Desempenho"
-        title="Risco da carteira"
+        title="Sua carteira oscila mais que o Ibovespa?"
+        summary={answer ?? undefined}
         info={
           <>
             Quanto a carteira e cada ativo oscilaram na janela, a maior queda, quanto os ativos andam juntos e de onde vem
@@ -65,7 +73,7 @@ export function RiskScreen() {
         actions={
           <>
             <a className="chip chip--quick risk-link" href="#/desempenho">
-              ← Rentabilidade
+              <span aria-hidden="true">←</span> Rentabilidade
             </a>
             <fieldset className="chips" aria-label="Janela">
               {WINDOWS.map((w) => (
@@ -115,6 +123,7 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
       </GlassCard>
     );
   }
+  const top = topShares(risk.assets, HIGHLIGHTS);
   return (
     <>
       {risk.rebuilding_since && (
@@ -132,13 +141,13 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
         <StatStrip items={summary(risk)} />
       </section>
       {/* O gráfico (curto) divide a linha com os destaques, que têm altura
-          parecida; a matriz, que cresce com o número de ativos, vem embaixo, na
-          largura inteira: nada fica com um vão ao lado. */}
+          parecida; a matriz (consulta) vem recolhida, e a tabela por ativo,
+          ordenada pela parte do risco, embaixo, na largura inteira. */}
       <Grid cols="main-aside">
-        <RiskReturnPanel risk={risk} priced={priced} />
+        <RiskReturnPanel risk={risk} priced={priced} named={new Set(top.map((a) => a.asset_id))} />
         <div className="risk__aside">
           <PairsPanel risk={risk} />
-          <SharesPanel risk={risk} />
+          <SharesPanel risk={risk} top={top} />
         </div>
       </Grid>
       <CorrelationPanel risk={risk} />
@@ -213,7 +222,17 @@ function summary(risk: Risk): Stat[] {
   return items;
 }
 
-function RiskReturnPanel({ risk, priced }: Readonly<{ risk: Risk; priced: AssetRisk[] }>) {
+/**
+ * Risco × retorno. O título compara a oscilação da carteira com a do
+ * Ibovespa; os ativos são contexto (cinza), a carteira e o Ibovespa levam a
+ * cor e a forma deles, e só os cinco ativos com a maior parte do risco levam o
+ * nome (os mesmos do painel ao lado); os outros mostram o nome no ponteiro.
+ */
+function RiskReturnPanel({
+  risk,
+  priced,
+  named,
+}: Readonly<{ risk: Risk; priced: AssetRisk[]; named: ReadonlySet<string> }>) {
   const bubbles: Bubble[] = priced
     .filter((a) => a.metrics?.volatility_percent != null && a.metrics.return_percent != null)
     .map((a) => ({
@@ -223,6 +242,7 @@ function RiskReturnPanel({ risk, priced }: Readonly<{ risk: Risk; priced: AssetR
       y: a.metrics?.return_percent ?? 0,
       weight: a.weight_percent,
       kind: "asset" as const,
+      named: named.has(a.asset_id),
     }));
   const assetCount = bubbles.length;
   const p = risk.portfolio;
@@ -233,29 +253,17 @@ function RiskReturnPanel({ risk, priced }: Readonly<{ risk: Risk; priced: AssetR
   if (b?.volatility_percent != null && b.return_percent != null) {
     bubbles.push({ key: "benchmark", label: b.label, x: b.volatility_percent, y: b.return_percent, kind: "benchmark" });
   }
-  const label = `Risco × retorno em ${windowLabel(risk.window)}: ${bubbles
+  const title = riskReturnTitle(risk);
+  const label = `${title}. Risco × retorno em ${windowLabel(risk.window)}: ${bubbles
     .map((x) => `${x.label}, volatilidade ${formatVolatility(x.x)}, retorno ${formatSignedPercent(x.y, 2)}`)
     .join("; ")}.`;
   return (
     <Panel
-      title="Risco × retorno"
-      info="Cada bolha é um ativo: mais à direita, mais ele oscilou; mais acima, mais rendeu na janela (com proventos, em reais); a área é o peso na carteira. A carteira e o Ibovespa ficam de referência. Os números estão na tabela por ativo."
+      title={title}
+      subtitle={`Volatilidade ao ano × retorno em ${windowLabel(risk.window)}; cada círculo é um ativo, e a área é o peso`}
+      info="Cada círculo é um ativo: mais à direita, mais ele oscilou; mais acima, mais rendeu na janela (com proventos, em reais); a área é o peso na carteira. A carteira (losango) e o Ibovespa (quadrado) ficam de referência, e os cinco ativos com a maior parte do risco levam o nome. Os números de todos estão na tabela por ativo."
       infoLabel="Como ler o risco × retorno"
     >
-      <ul className="legend" aria-label="Marcas do gráfico">
-        <li className="legend__item">
-          <span className="risk-key risk-key--asset" aria-hidden="true" />
-          <span>Ativos (área = peso)</span>
-        </li>
-        <li className="legend__item">
-          <span className="risk-key risk-key--portfolio" aria-hidden="true" />
-          <span>Sua carteira</span>
-        </li>
-        <li className="legend__item">
-          <span className="risk-key risk-key--benchmark" aria-hidden="true" />
-          <span>Ibovespa</span>
-        </li>
-      </ul>
       {assetCount === 0 ? (
         <p className="field__hint">
           O gráfico aparece com um ativo que tenha pelo menos {risk.limits.min_returns} pregões de preço na janela.
@@ -276,10 +284,14 @@ function RiskReturnPanel({ risk, priced }: Readonly<{ risk: Risk; priced: AssetR
 function PairsPanel({ risk }: Readonly<{ risk: Risk }>) {
   const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
   const pairs = risk.correlation.top_pairs;
+  const [first] = pairs;
+  const title = pairsTitle(
+    first ? { a: byId.get(first.a) ?? "?", b: byId.get(first.b) ?? "?", value: first.value } : null,
+  );
   return (
     <Panel
       compact
-      title="Os pares que mais andam juntos"
+      title={title}
       info="Os maiores valores da matriz de correlação, fora a diagonal: os ativos que mais subiram e caíram nos mesmos pregões da janela."
       infoLabel="De onde saem os pares"
     >
@@ -304,16 +316,19 @@ function PairsPanel({ risk }: Readonly<{ risk: Risk }>) {
   );
 }
 
-/** As maiores partes do risco da carteira de hoje (a lista inteira está na tabela). */
-function SharesPanel({ risk }: Readonly<{ risk: Risk }>) {
-  const top = risk.assets
-    .filter((a) => a.risk_share_percent !== null)
-    .sort((a, b) => (b.risk_share_percent ?? 0) - (a.risk_share_percent ?? 0))
-    .slice(0, 5);
+/**
+ * As maiores partes do risco da carteira de hoje, em barras duplas: a parte
+ * do risco (a mensagem, dourada) sobre o peso (cinza), na mesma escala; quem
+ * tem a barra de cima maior que a de baixo pesa mais no risco do que na
+ * carteira. A lista inteira está na tabela por ativo.
+ */
+function SharesPanel({ risk, top }: Readonly<{ risk: Risk; top: AssetRisk[] }>) {
+  const largest = Math.max(...top.flatMap((a) => [a.risk_share_percent ?? 0, a.weight_percent]), 0);
+  const width = (value: number) => `${largest > 0 ? Math.min(Math.max(value / largest, 0), 1) * 100 : 0}%`;
   return (
     <Panel
       compact
-      title="As maiores partes do risco"
+      title={sharesTitle(top)}
       info="De onde vem a oscilação da carteira de hoje: peso × o quanto o ativo anda com a carteira, dividido pela oscilação dela. As partes de todos somam 100%; a lista inteira está na tabela por ativo."
       infoLabel="Como se calcula a parte do risco"
     >
@@ -322,52 +337,71 @@ function SharesPanel({ risk }: Readonly<{ risk: Risk }>) {
           Aparecem com ativos que tenham histórico na janela inteira (pelo menos {risk.limits.min_common} pregões).
         </p>
       ) : (
-        <ol className="risk-list">
-          {top.map((asset) => (
-            <li key={asset.asset_id} className="risk-list__item">
-              <span className="risk-list__name">{asset.label}</span>
-              <strong className="risk-list__value">{formatPercent(asset.risk_share_percent ?? 0, 1)}</strong>
-              <span className="risk-list__note">peso {formatPercent(asset.weight_percent, 1)}</span>
-            </li>
-          ))}
+        <ol className="risk-shares">
+          {top.map((asset) => {
+            const share = asset.risk_share_percent ?? 0;
+            return (
+              <li key={asset.asset_id} className="risk-shares__item">
+                <span className="risk-shares__name">{asset.label}</span>
+                <span className="risk-shares__bars" aria-hidden="true">
+                  <span className="risk-shares__bar risk-shares__bar--risk" style={{ width: width(share) }} />
+                  <span className="risk-shares__bar risk-shares__bar--weight" style={{ width: width(asset.weight_percent) }} />
+                </span>
+                <span className="risk-shares__values">
+                  <strong>{formatPercent(share, 1)} do risco</strong>
+                  <span>{formatPercent(asset.weight_percent, 1)} do peso</span>
+                </span>
+              </li>
+            );
+          })}
         </ol>
       )}
     </Panel>
   );
 }
 
+/**
+ * A matriz de correlação é consulta: vem recolhida (a mensagem está no painel
+ * dos pares), com a contagem de ativos na linha que abre.
+ */
 function CorrelationPanel({ risk }: Readonly<{ risk: Risk }>) {
   const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
   const ids = risk.correlation.asset_ids;
   const labels = ids.map((id) => byId.get(id) ?? "?");
   const left = risk.assets.filter((a) => a.status === "ok" && !a.in_correlation).map((a) => a.label);
-  return (
-    <Panel
-      title="Correlação entre os ativos"
-      info={`Correlação dos retornos diários (com proventos, em reais; o ativo dos EUA já convertido), só nos pregões em que os dois têm preço, com pelo menos ${risk.limits.min_common} em comum. Perto de 1: sobem e caem juntos; perto de 0: sem relação; perto de −1: um sobe quando o outro cai.`}
-      infoLabel="Como se calcula a correlação"
-    >
-      {ids.length < 2 ? (
+  const outside = left.length > 0 && (
+    <p className="field__hint">
+      Fora da matriz, com menos de {risk.limits.min_common} pregões na janela: {left.join(", ")}.
+    </p>
+  );
+  if (ids.length < 2) {
+    return (
+      <Panel compact title="Correlação entre os ativos">
         <p className="field__hint">
           A correlação precisa de dois ativos com pelo menos {risk.limits.min_common} pregões em comum na janela.
         </p>
-      ) : (
-        <>
-          <CorrelationScale />
-          <CorrelationMatrix
-            labels={labels}
-            ids={ids}
-            values={risk.correlation.values}
-            pairs={risk.correlation.top_pairs}
-            caption={`Correlação dos retornos diários entre os ativos, em ${windowLabel(risk.window)}`}
-          />
-        </>
-      )}
-      {left.length > 0 && (
+        {outside}
+      </Panel>
+    );
+  }
+  return (
+    <Panel compact className="corr-card" aria-label="Correlação entre os ativos">
+      <Disclosure summary="Correlação entre os ativos" count={`${ids.length} ativos`}>
         <p className="field__hint">
-          Fora da matriz, com menos de {risk.limits.min_common} pregões na janela: {left.join(", ")}.
+          Correlação dos retornos diários (com proventos, em reais; o ativo dos EUA já convertido), só nos pregões em que
+          os dois têm preço, com pelo menos {risk.limits.min_common} em comum. Perto de 1: sobem e caem juntos; perto de
+          0: sem relação; perto de −1: um sobe quando o outro cai.
         </p>
-      )}
+        <CorrelationScale />
+        <CorrelationMatrix
+          labels={labels}
+          ids={ids}
+          values={risk.correlation.values}
+          pairs={risk.correlation.top_pairs}
+          caption={`Correlação dos retornos diários entre os ativos, em ${windowLabel(risk.window)}`}
+        />
+        {outside}
+      </Disclosure>
     </Panel>
   );
 }
@@ -434,6 +468,24 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
       },
     },
     {
+      key: "share",
+      label: "Parte do risco",
+      align: "end",
+      cell: (row) => {
+        if (row.kind === "reference") return row.key === "portfolio" && risk.model ? "100%" : "—";
+        const share = row.asset.risk_share_percent;
+        if (share === null) return "—";
+        return (
+          <span className="risk-share">
+            <span className="risk-share__bar" aria-hidden="true">
+              <span style={{ width: `${Math.min(Math.max(share, 0), 100)}%` }} />
+            </span>
+            {formatPercent(share, 1)}
+          </span>
+        );
+      },
+    },
+    {
       key: "weight",
       label: "Peso",
       align: "end",
@@ -461,32 +513,20 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
       align: "end",
       cell: (row) => <DrawdownCell metrics={metricsOf(row)} />,
     },
-    {
-      key: "share",
-      label: "Parte do risco",
-      align: "end",
-      cell: (row) => {
-        if (row.kind === "reference") return row.key === "portfolio" && risk.model ? "100%" : "—";
-        const share = row.asset.risk_share_percent;
-        if (share === null) return "—";
-        return (
-          <span className="risk-share">
-            <span className="risk-share__bar" aria-hidden="true">
-              <span style={{ width: `${Math.min(Math.max(share, 0), 100)}%` }} />
-            </span>
-            {formatPercent(share, 1)}
-          </span>
-        );
-      },
-    },
   ];
 }
 
 function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
+  const [all, setAll] = useState(false);
+  const tableId = useId();
+  const assets = byRiskShare(risk.assets);
+  // Com poucos ativos a mais, a tabela vem inteira: "mostrar mais 1" não poupa nada.
+  const folds = assets.length > TABLE_ROWS + 2;
+  const shown = folds && !all ? assets.slice(0, TABLE_ROWS) : assets;
   const rows: Row[] = [
     { kind: "reference", key: "portfolio", label: "Sua carteira", metrics: risk.portfolio },
     ...(risk.benchmark ? [{ kind: "reference" as const, key: "benchmark", label: risk.benchmark.label, metrics: risk.benchmark }] : []),
-    ...risk.assets.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
+    ...shown.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
   ];
   return (
     <Panel
@@ -496,19 +536,33 @@ function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
         <>
           Volatilidade, retorno e queda de cada ativo na janela, com os proventos e em reais. A parte do risco é quanto da
           oscilação da carteira de hoje vem de cada ativo: peso × o quanto ele anda com a carteira, dividido pela
-          oscilação dela (as partes somam 100%; negativa quando o ativo anda contra o resto).
+          oscilação dela (as partes somam 100%; negativa quando o ativo anda contra o resto). Os ativos vêm da maior parte
+          do risco para a menor.
         </>
       }
       infoLabel="Como se calcula cada coluna"
     >
-      <DataTable
-        className="risk-table"
-        caption={`Risco por ativo em ${windowLabel(risk.window)}, com a carteira e o Ibovespa de referência`}
-        columns={assetColumns(risk)}
-        rows={rows}
-        rowKey={(row) => row.key}
-        rowClassName={rowClass}
-      />
+      <div id={tableId}>
+        <DataTable
+          className="risk-table"
+          caption={`Risco por ativo em ${windowLabel(risk.window)}, da maior parte do risco para a menor, com a carteira e o Ibovespa de referência`}
+          columns={assetColumns(risk)}
+          rows={rows}
+          rowKey={(row) => row.key}
+          rowClassName={rowClass}
+        />
+      </div>
+      {folds && (
+        <button
+          type="button"
+          className="risk-more"
+          aria-expanded={all}
+          aria-controls={tableId}
+          onClick={() => setAll((open) => !open)}
+        >
+          {all ? `Mostrar só os ${TABLE_ROWS} primeiros` : `Mostrar os outros ${assets.length - TABLE_ROWS} ativos`}
+        </button>
+      )}
     </Panel>
   );
 }

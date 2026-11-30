@@ -1,32 +1,13 @@
 /*
- * Risco. A carteira e o Ibovespa usam as séries comuns de `styles/tokens.css`
- * (`--series-portfolio`, `--series-ibov`); os ativos ainda têm cor própria
- * (`--risk-asset`), cada marca com a própria forma (bolha, losango,
- * quadrado). A correlação é divergente: laranja-avermelhado quando os ativos
- * andam juntos, azul quando andam em sentidos opostos, transparente (o fundo
- * do painel) no zero. A tinta
- * vai até 45%: o número escrito na célula mantém contraste ≥ 4,5:1 nos dois
- * temas, e é ele, não a cor, quem diz o valor.
+ * Risco. Só as séries comuns de `styles/tokens.css` (docs/design.md, "Cor"):
+ * a carteira em `--series-portfolio` (losango), o Ibovespa em `--series-ibov`
+ * (quadrado) e os ativos em `--series-context` (círculo cinza: contexto, não
+ * a mensagem). A correlação também é um cinza só, para nenhuma cor de índice
+ * (o azul é o CDI) ganhar outro dono: a força vira a intensidade da tinta (até
+ * 70%, e o número escrito mantém contraste ≥ 4,5:1 nos dois temas), e o sinal
+ * vira o padrão: liso quando os ativos andam juntos, listrado quando andam em
+ * sentidos opostos. O número, com o sinal, é quem diz o valor.
  */
-:root {
-  --risk-asset: #338ced;
-  --risk-pos: #f0605d;
-  --risk-neg: #338ced;
-}
-
-[data-theme="light"] {
-  --risk-asset: #257de0;
-  --risk-pos: #d8383a;
-  --risk-neg: #257de0;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    --risk-asset: #257de0;
-    --risk-pos: #d8383a;
-    --risk-neg: #257de0;
-  }
-}
 
 /* A escolha da janela é um <fieldset> (o grupo nativo): sem a moldura, o recuo e a largura mínima padrão. */
 .risk fieldset.chips {
@@ -53,6 +34,11 @@
   font-size: var(--text-md);
 }
 
+/* A resposta da tela numa medida de leitura: quebra em duas linhas antes de empurrar a janela para baixo do título. */
+.risk .page-header__summary {
+  max-width: 62ch;
+}
+
 .risk__window {
   margin: 0;
   padding: 0 var(--space-1);
@@ -66,53 +52,13 @@
   font-size: var(--text-xs);
 }
 
+/* A ida e a volta entre Rentabilidade e Risco: um chip-link nas ações do cabeçalho. */
 a.risk-link {
+  gap: var(--space-1);
   text-decoration: none;
 }
 
-/* O link do Desempenho para cá, na linha de resumo do cabeçalho. */
-.risk-entry {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
-}
-
-.risk-entry:hover {
-  color: var(--text);
-}
-
 /* ---------------- Risco × retorno ---------------- */
-
-.risk-key {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
-.risk-key--asset {
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--risk-asset) 55%, transparent);
-  box-shadow: inset 0 0 0 2px var(--risk-asset);
-}
-
-.risk-key--portfolio {
-  width: 11px;
-  height: 11px;
-  background: var(--series-portfolio);
-  transform: rotate(45deg);
-}
-
-.risk-key--benchmark {
-  border-radius: 2px;
-  background: var(--series-ibov);
-}
 
 .bubble-chart {
   display: grid;
@@ -190,9 +136,19 @@ a.risk-link {
 
 /* O anel na cor do fundo separa as bolhas que se encostam. */
 .bubble--asset {
-  background: color-mix(in srgb, var(--risk-asset) 50%, transparent);
+  background: color-mix(in srgb, var(--series-context) 45%, transparent);
   box-shadow:
-    inset 0 0 0 2px var(--risk-asset),
+    inset 0 0 0 2px var(--series-context),
+    0 0 0 2px var(--surface-strong);
+}
+
+/* Os destaques (as maiores partes do risco, com o nome ao lado): o anel na
+   tinta do texto apagado, para o nome e a marca se ligarem. */
+.bubble--asset.is-named {
+  /* Acima das outras bolhas: o nome do destaque pode passar por cima delas, nunca por baixo. */
+  z-index: 2;
+  box-shadow:
+    inset 0 0 0 2px var(--text-muted),
     0 0 0 2px var(--surface-strong);
 }
 
@@ -221,7 +177,7 @@ a.risk-link {
 .bubble--asset.is-hover {
   z-index: 3;
   box-shadow:
-    inset 0 0 0 2px var(--risk-asset),
+    inset 0 0 0 2px var(--text-muted),
     0 0 0 2px var(--surface-strong),
     0 0 0 4px var(--border-strong);
 }
@@ -288,16 +244,26 @@ a.risk-link {
   margin-bottom: var(--space-2);
 }
 
+/* A régua: listrada e mais forte para a esquerda (−1), lisa e mais forte para a direita (1). */
 .corr-scale__bar {
-  height: 8px;
+  position: relative;
+  height: 10px;
+  overflow: hidden;
   border-radius: var(--r-pill);
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--risk-neg) 45%, transparent),
-    transparent 50%,
-    color-mix(in srgb, var(--risk-pos) 45%, transparent)
-  );
+  background: linear-gradient(to right, transparent 50%, color-mix(in srgb, var(--series-context) 70%, transparent));
   box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.corr-scale__bar::before {
+  position: absolute;
+  inset: 0 50% 0 0;
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--series-context) 70%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+  mask-image: linear-gradient(to right, black, transparent);
+  content: "";
 }
 
 .corr-scale__labels {
@@ -410,11 +376,15 @@ a.risk-link {
 }
 
 .corr__cell.is-pos {
-  background: color-mix(in srgb, var(--risk-pos) var(--heat), transparent);
+  background: color-mix(in srgb, var(--series-context) var(--heat), transparent);
 }
 
 .corr__cell.is-neg {
-  background: color-mix(in srgb, var(--risk-neg) var(--heat), transparent);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--series-context) var(--heat), transparent) 0 3px,
+    transparent 3px 6px
+  );
 }
 
 .corr__cell.is-empty {
@@ -494,6 +464,82 @@ a.risk-link {
   font-size: var(--text-xs);
 }
 
+/* As maiores partes do risco em barras duplas, na mesma escala: a parte do
+   risco (dourada, a mensagem) sobre o peso (cinza). O valor de cada uma vai
+   escrito ao lado, com o nome do que mede. */
+.risk-shares {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.risk-shares__item {
+  display: grid;
+  grid-template-columns: minmax(3.5em, 7em) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.risk-shares__name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.risk-shares__bars {
+  display: grid;
+  gap: 2px;
+}
+
+.risk-shares__bar {
+  display: block;
+  min-width: 2px;
+  height: 7px;
+  border-radius: var(--r-pill);
+}
+
+.risk-shares__bar--risk {
+  background: var(--series-focus);
+}
+
+.risk-shares__bar--weight {
+  background: var(--series-context);
+}
+
+.risk-shares__values {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.risk-shares__values strong {
+  color: var(--text);
+}
+
+.risk-shares__values span {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* A matriz recolhida: o painel é só a linha que abre. */
+.corr-card .disclosure__count {
+  white-space: nowrap;
+}
+
+.corr-card .disclosure__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
 /* ---------------- Por ativo ---------------- */
 
 .risk-asset,
@@ -548,11 +594,35 @@ a.risk-link {
   background: var(--surface-sunken);
 }
 
+/* Na tabela (consulta) a barra é magnitude, em cinza; o dourado da parte do
+   risco fica para o painel das maiores partes, onde ela é a mensagem. */
 .risk-share__bar > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--risk-asset);
+  background: var(--series-context);
+}
+
+/* "Mostrar os outros N ativos": o resto da tabela, sob demanda. */
+.risk-more {
+  align-self: flex-start;
+  min-height: var(--touch);
+  margin: 0 var(--pad-panel) var(--space-2);
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.risk-more:hover {
+  color: var(--text);
 }
 
 /* Estreita (celular): cada ativo vira um bloco de três colunas (peso,
