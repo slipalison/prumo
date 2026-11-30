@@ -9,7 +9,7 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
-import { direction, percentOf, relationWord } from "../../lib/story";
+import { direction, excessOver, percentOf, relationWord } from "../../lib/story";
 
 /*
  * Os títulos-conclusão do Desempenho (docs/design.md, "Gráficos e números").
@@ -75,19 +75,6 @@ export function periodLabel(period: PerformancePeriod): string {
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/**
- * Quanto `value` rendeu a mais (ou a menos) que `reference` no mesmo período,
- * em %: a diferença composta de docs/desempenho.md, `(1 + a) / (1 + b) − 1`
- * (a mesma do "acima do CDI" que o servidor manda para 12 meses e desde o
- * início). Sem um dos dois, ou com a referência que perdeu tudo, `null`.
- */
-export function excessOver(value: number | null | undefined, reference: number | null | undefined): number | null {
-  if (value === null || value === undefined || reference === null || reference === undefined) return null;
-  const base = 1 + reference / 100;
-  if (!Number.isFinite(value) || !Number.isFinite(reference) || base <= 0) return null;
-  return ((1 + value / 100) / base - 1) * 100;
 }
 
 /** A rentabilidade do CDI no período da tela, se veio. */

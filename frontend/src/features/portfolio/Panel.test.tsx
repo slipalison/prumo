@@ -49,6 +49,9 @@ describe("Faixa de números do topo", () => {
 
     const ret = await card("Rentabilidade no mês");
     expect(ret).toHaveTextContent("+1,84%");
+    // Com o CDI do mês, a comparação com ele é a resposta: leva a seta e o tom; o número, não.
+    expect(ret).toHaveTextContent(/▲\s?0,91% acima do CDI no mês \(200% do CDI\)/);
+    expect(within(ret).getByText("+1,84%")).not.toHaveClass("is-up");
     expect(ret).toHaveTextContent("abaixo de outubro (+2,31%)");
 
     expect(screen.queryByText(/^Proventos em /)).not.toBeInTheDocument();
@@ -68,6 +71,8 @@ describe("Faixa de números do topo", () => {
     const ret = await card("Rentabilidade no mês");
     expect(ret).toHaveTextContent("−0,80%");
     expect(ret).toHaveTextContent("igual a outubro (−0,80%)");
+    // Sem o CDI do mês (os primeiros dias), não compara com ele.
+    expect(ret).not.toHaveTextContent("CDI");
   });
 
   it("série que começou no meio do mês: janela curta e sem mês anterior para comparar", async () => {

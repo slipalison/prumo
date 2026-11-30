@@ -10,7 +10,8 @@ import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { classesTitle, excessOver } from "./performanceStory";
+import { excessOver } from "../../lib/story";
+import { classesTitle } from "./performanceStory";
 
 const INFO =
   "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. O índice da classe é medido na mesma janela (IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa, S&P 500 em reais para Ações Internacionais e REITs, Bitcoin em reais para Criptomoedas), e a diferença é composta, como a do CDI no topo da tela. Os índices de fora vão em reais pelo dólar do dia, como a classe: o câmbio entra nos dois. Renda Fixa Internacional ainda não tem um índice no Prumo.";

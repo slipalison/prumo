@@ -14,11 +14,12 @@ import { TrendMark } from "../../components/PriceFlash";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
-import { formatSignedPercent, plural } from "../../lib/format";
+import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { countBelowIdeal, hasIdeal } from "../../lib/ideal";
 import { useLiveStatus } from "../../lib/liveStatus";
 import { compare, directionWord, monthName, patrimonyChange, previousMonthStart, signDirection } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
+import { excessOver, percentOf } from "../../lib/story";
 import { AnalysisSummary } from "../analysis/AnalysisSummary";
 import { DayResultCard } from "./DayResultCard";
 import { DeltaArrow } from "./DeltaArrow";
@@ -30,7 +31,7 @@ const PATRIMONY_INFO =
   "A linha sob o número é quanto o patrimônio andou desde o fechamento do último dia do mês anterior. Inclui os aportes e os proventos recebidos; a rentabilidade do mês, ao lado, descarta o aporte.";
 
 const RETURN_INFO =
-  "Rentabilidade do mês pelo método de cotas (TWR): só o que preço e proventos fizeram, sem o aporte. Mede do fechamento do mês anterior até o último dia da série. O mês anterior está inteiro: um mês em andamento contra um fechado tende a mostrar menos.";
+  "Rentabilidade do mês pelo método de cotas (TWR): só o que preço e proventos fizeram, sem o aporte. Mede do fechamento do mês anterior até o último dia da série. O CDI é o acumulado na mesma janela, até a última taxa publicada (a de hoje sai amanhã). O mês anterior está inteiro: um mês em andamento contra um fechado tende a mostrar menos.";
 
 /** O patrimônio ao vivo, com a variação do mês embaixo (contra o fim do mês anterior). */
 function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; month: PanelMonth | null }>) {
@@ -117,21 +118,45 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
   }
   const previous = month.previous_return;
   const since = current.full_window ? "" : ` · desde ${isoDay(current.from)}`;
-  const direction = signDirection(current.return_percent, 0.005);
-  let detail = `Sem ${previousName} para comparar${since}`;
+  let previousText = `Sem ${previousName} para comparar${since}`;
   if (previous) {
     const versus = compare(current.return_percent, previous.return_percent, 0.005);
     const word = versus === "equal" ? "igual a" : `${directionWord(versus)} de`;
-    detail = `${word} ${previousName} (${formatSignedPercent(previous.return_percent, 2)})${since}`;
+    previousText = `${word} ${previousName} (${formatSignedPercent(previous.return_percent, 2)})${since}`;
   }
+  const cdi = current.cdi_percent;
+  if (cdi === null) {
+    // Sem o CDI do mês (os primeiros dias, antes de sair a taxa): compara com o mês anterior,
+    // e o número leva o tom do próprio sinal.
+    const direction = signDirection(current.return_percent, 0.005);
+    return (
+      <GlassCard as="section" className="stat-card month-return" aria-label={label}>
+        {head}
+        <strong className={cx("stat-card__value", direction === "above" && "is-up", direction === "below" && "is-down")}>
+          <DeltaArrow direction={direction} />
+          {formatSignedPercent(current.return_percent, 2)}
+        </strong>
+        <span className="stat-card__detail">{previousText}</span>
+      </GlassCard>
+    );
+  }
+  // Com o CDI, a comparação com ele é a resposta (como no Desempenho): ela leva a seta e o tom;
+  // o número fica sem cor, com o sinal escrito.
+  const ofCdi = percentOf(current.return_percent, cdi);
   return (
     <GlassCard as="section" className="stat-card month-return" aria-label={label}>
       {head}
-      <strong className={cx("stat-card__value", direction === "above" && "is-up", direction === "below" && "is-down")}>
-        <DeltaArrow direction={direction} />
-        {formatSignedPercent(current.return_percent, 2)}
-      </strong>
-      <span className="stat-card__detail">{detail}</span>
+      <strong className="stat-card__value">{formatSignedPercent(current.return_percent, 2)}</strong>
+      <span className="stat-card__detail">
+        <Delta
+          value={excessOver(current.return_percent, cdi)}
+          format={(v) => formatPercent(v, 2)}
+          reference="do CDI no mês"
+          equal="igual ao CDI no mês"
+          note={ofCdi === null ? undefined : `(${formatPercent(ofCdi, 0)} do CDI)`}
+        />
+      </span>
+      <span className="stat-card__detail month-return__previous">{previousText}</span>
     </GlassCard>
   );
 }

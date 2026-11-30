@@ -262,8 +262,10 @@ describe("Ocultar valores", () => {
 
     // O selo ao vivo continua dizendo o estado, e nenhum valor.
     expect(await screen.findByText("Ao vivo")).toBeInTheDocument();
-    expect(screen.queryByText("▲")).not.toBeInTheDocument();
-    expect(screen.queryByText("▼")).not.toBeInTheDocument();
+    // Nenhuma seta de preço ou de patrimônio. A única seta que fica é a da rentabilidade do mês
+    // contra o CDI: compara dois percentuais (o "+1,84%" já está à vista) e não diz nada em reais.
+    const arrows = [...screen.queryAllByText("▲"), ...screen.queryAllByText("▼")];
+    expect(arrows.filter((arrow) => !arrow.closest(".month-return"))).toEqual([]);
     expect(document.querySelector(".price-flash__value--up")).toBeNull();
     expectNoMoney();
 

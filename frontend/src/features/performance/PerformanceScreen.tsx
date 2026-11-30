@@ -21,10 +21,9 @@ import { RISK_SECTION, RiskLink, RiskScreen } from "../risk/RiskScreen";
 import { ClassReturnsPanel } from "./ClassReturnsPanel";
 import { NetWorthPanel } from "./NetWorthPanel";
 import "./performance.css";
-import { direction, percentOf } from "../../lib/story";
+import { direction, excessOver, percentOf } from "../../lib/story";
 import {
   cdiReturn,
-  excessOver,
   periodLabel,
   periodPhrase,
   returnAnswer,

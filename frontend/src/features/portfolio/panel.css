@@ -328,3 +328,8 @@
   font-weight: 600;
 }
 
+
+/* Rentabilidade no mês: com o CDI na primeira linha, o mês anterior vem embaixo, mais apagado. */
+.month-return__previous {
+  color: var(--text-subtle);
+}

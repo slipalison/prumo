@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatAxisBRL, formatSignedBRL, formatSignedPercent, formatSignedPoints } from "./format";
 import { createMoney, signedMoney, signedQuantity } from "./money";
-import { direction, percentOf, relationWord, tone } from "./story";
+import { direction, excessOver, percentOf, relationWord, tone } from "./story";
 
 describe("direction", () => {
   it("diz o sentido e trata o quase zero como parado", () => {
@@ -73,5 +73,20 @@ describe("formatAxisBRL", () => {
     expect(formatAxisBRL(2.5)).toMatch(/^R\$\s2,50$/);
     expect(formatAxisBRL(2500)).toMatch(/^R\$\s2,5\smil$/);
     expect(createMoney(true).axis(750)).toBe("R$ ••••");
+  });
+});
+
+describe("excessOver", () => {
+  it("é a diferença composta, não a subtração", () => {
+    expect(excessOver(13.95, 14.6)).toBeCloseTo(-0.5672, 3);
+    expect(excessOver(17.2, 14.6)).toBeCloseTo(2.2688, 3);
+    expect(excessOver(5, 5)).toBeCloseTo(0, 9);
+  });
+
+  it("sem um dos dois, ou com a referência que perdeu tudo, não compara", () => {
+    expect(excessOver(null, 14.6)).toBeNull();
+    expect(excessOver(13.95, undefined)).toBeNull();
+    expect(excessOver(10, -100)).toBeNull();
+    expect(excessOver(Number.NaN, 1)).toBeNull();
   });
 });

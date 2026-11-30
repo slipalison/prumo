@@ -4,7 +4,6 @@ import { createMoney } from "../../lib/money";
 import { sampleClasses, samplePerformance } from "../../test/performanceHandlers";
 import {
   classesTitle,
-  excessOver,
   marketTitle,
   monthsTitle,
   periodLabel,
@@ -52,21 +51,6 @@ describe("periodLabel", () => {
     expect(periodLabel("2y")).toBe("Em 2 anos");
     expect(periodLabel("5y")).toBe("Em 5 anos");
     expect(periodLabel("all")).toBe("Desde o início");
-  });
-});
-
-describe("excessOver", () => {
-  it("é a diferença composta, não a subtração", () => {
-    expect(excessOver(13.95, 14.6)).toBeCloseTo(-0.5672, 3);
-    expect(excessOver(17.2, 14.6)).toBeCloseTo(2.2688, 3);
-    expect(excessOver(5, 5)).toBeCloseTo(0, 9);
-  });
-
-  it("sem um dos dois, ou com a referência que perdeu tudo, não compara", () => {
-    expect(excessOver(null, 14.6)).toBeNull();
-    expect(excessOver(13.95, undefined)).toBeNull();
-    expect(excessOver(10, -100)).toBeNull();
-    expect(excessOver(Number.NaN, 1)).toBeNull();
   });
 });
 
