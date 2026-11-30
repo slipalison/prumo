@@ -56,9 +56,15 @@ async function openPerformance() {
   return rendered;
 }
 
-/** O painel dos sinais vitais (o título dele é a frase do topo). */
+/**
+ * O painel dos sinais vitais (o título dele é a frase do topo), depois que os
+ * seis números chegaram: o título cresce a cada consulta que responde, então
+ * achar o painel não basta (sem a espera, o teste lia a frase pela metade).
+ */
 async function vitalPanel() {
-  return screen.findByRole("region", { name: /^Em 12 meses, a carteira rendeu/ });
+  const panel = await screen.findByRole("region", { name: /^Em 12 meses, a carteira rendeu/ });
+  await waitFor(() => expect(within(panel).queryByText(/^Carregando /)).toBeNull());
+  return panel;
 }
 
 /** Um dos seis números (o rótulo é o `dt`; o número, a comparação e o link ficam na mesma caixa). */
@@ -74,7 +80,7 @@ describe("Sinais vitais: a faixa do topo do Desempenho", () => {
     await openPerformance();
     const panel = await vitalPanel();
     expect(panel).toHaveAccessibleName(
-      /^Em 12 meses, a carteira rendeu 96% do CDI, oscilou menos da metade do Ibovespa e está \d,\d\d% abaixo do pico; a Renda Fixa está 35,8 p\.p\. acima da meta\.$/,
+      /^Em 12 meses, a carteira rendeu 96% do CDI, oscilou menos da metade do Ibovespa e está \d,\d\d% abaixo do pico; Renda Fixa está 35,8 p\.p\. acima da meta\.$/,
     );
     expect(panel).toHaveTextContent("Últimos 12 meses");
     await waitFor(() => expect(within(panel).getAllByRole("term").map((t) => t.textContent?.replace("Sobre", ""))).toHaveLength(6));

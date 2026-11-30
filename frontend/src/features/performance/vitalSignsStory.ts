@@ -216,9 +216,11 @@ export function drawdownSign(risk: Risk): VitalSign {
 // ───────────────────────── distância somada até as metas ─────────────────────────
 
 /**
- * A classe mais longe da meta no ponto, em palavras. `note`: "Renda Fixa está
- * 34,8 p.p. acima da meta"; `clause`, para dentro da frase do topo: "a Renda
- * Fixa está 34,8 p.p. acima da meta". Todas na meta, ou sem meta, a frase diz
+ * A classe mais longe da meta no ponto, em palavras: "Renda Fixa está 34,8
+ * p.p. acima da meta", sem artigo nas duas formas, como nos outros títulos do
+ * app (um artigo fixo erra com o nome no plural ou no masculino: "a Ações
+ * Internacionais"). `note` é a do cartão; `clause`, para dentro da frase do
+ * topo, só muda o "todas" minúsculo. Todas na meta, ou sem meta, a frase diz
  * isso (ou `null`).
  */
 export function leadingGap(point: AllocationPoint, form: "note" | "clause"): string | null {
@@ -226,7 +228,7 @@ export function leadingGap(point: AllocationPoint, form: "note" | "clause"): str
   if (!lead) return null;
   if (isOnTarget(lead.gap)) return form === "note" ? "Todas as classes com meta estão na meta" : "todas as classes com meta estão na meta";
   const name = CLASS_META[lead.assetClass].label;
-  return `${form === "note" ? "" : "a "}${name} está ${gapPhrase(lead.gap)} da meta`;
+  return `${name} está ${gapPhrase(lead.gap)} da meta`;
 }
 
 /** Σ |fatia − meta| ÷ 2 no último mês com foto, contra o primeiro da janela (a soma do painel da Carteira). */

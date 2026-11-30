@@ -159,7 +159,12 @@ describe("sinais vitais: distância da meta e concentração (o /history/allocat
 
   it("a classe mais longe da meta, no cartão e dentro da frase", () => {
     expect(leadingGap(NOW, "note")).toBe("Renda Fixa está 20,0 p.p. acima da meta");
-    expect(leadingGap(NOW, "clause")).toBe("a Renda Fixa está 20,0 p.p. acima da meta");
+    // Sem artigo: o nome da classe pode ser singular ou plural, feminino ou masculino.
+    expect(leadingGap(NOW, "clause")).toBe("Renda Fixa está 20,0 p.p. acima da meta");
+    const plural = point("2026-11-25", [["intl_stocks", 0, 30], ["fixed_income", 100, 70]], [100]);
+    expect(leadingGap(plural, "note")).toBe("Ações Internacionais está 30,0 p.p. abaixo da meta");
+    expect(leadingGap(plural, "clause")).toBe("Ações Internacionais está 30,0 p.p. abaixo da meta");
+    expect(vitalHeadline({ allocation: [plural] })).toBe("Em 12 meses, Ações Internacionais está 30,0 p.p. abaixo da meta.");
     const onTarget = point("2026-11-25", [["fixed_income", 40, 40], ["br_stocks", 60, 60]], [40, 60]);
     expect(leadingGap(onTarget, "clause")).toBe("todas as classes com meta estão na meta");
   });
@@ -215,14 +220,14 @@ describe("sinais vitais: a frase do topo", () => {
   it("junta as regras de cada número, sem nota nem semáforo", () => {
     const text = vitalHeadline({ performance: twelveMonths(), risk: sampleRisk("12m"), allocation: [START, NOW] });
     expect(text).toMatch(
-      /^Em 12 meses, a carteira rendeu 96% do CDI, oscilou menos da metade do Ibovespa e está \d,\d\d% abaixo do pico; a Renda Fixa está 20,0 p\.p\. acima da meta\.$/,
+      /^Em 12 meses, a carteira rendeu 96% do CDI, oscilou menos da metade do Ibovespa e está \d,\d\d% abaixo do pico; Renda Fixa está 20,0 p\.p\. acima da meta\.$/,
     );
   });
 
   it("cada parte só entra se o dado existe", () => {
     expect(vitalHeadline({})).toBeNull();
     expect(vitalHeadline({ performance: twelveMonths() })).toBe("Em 12 meses, a carteira rendeu 96% do CDI.");
-    expect(vitalHeadline({ allocation: [NOW] })).toBe("Em 12 meses, a Renda Fixa está 20,0 p.p. acima da meta.");
+    expect(vitalHeadline({ allocation: [NOW] })).toBe("Em 12 meses, Renda Fixa está 20,0 p.p. acima da meta.");
     const falling = vitalHeadline({ performance: { ...twelveMonths(), return_percent: -3.2 } });
     expect(falling).toBe("Em 12 meses, a carteira caiu 3,20%.");
   });
