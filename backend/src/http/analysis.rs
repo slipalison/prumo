@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::dto::optional_decimal;
 use super::health::{number, sources_dto, RuleChange, SectorSourceDto, WarningDto};
+use super::portfolios::portfolio_required;
 use super::references::{MarketDto, ReferencesDto};
 use super::{ApiJson, AppState, CurrentUser};
 use crate::analysis::{self as service, AnalysisReport};
@@ -34,8 +35,9 @@ use crate::domain::analysis::{
 use crate::domain::asset_class::AssetClass;
 use crate::domain::health::{RuleSetting, Unit};
 use crate::domain::income::today_in_brazil;
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
-use crate::store::SettingsChange;
+use crate::store::{rules_portfolio, SettingsChange};
 
 fn day(date: Date) -> String {
     date.format(format_description!("[year]-[month]-[day]"))
@@ -572,11 +574,13 @@ pub struct ConfigRequest {
 pub async fn analysis(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<AnalysisDto>> {
-    let fundamentals = state.store.fundamentals_for_user(user.id).await?;
+    let fundamentals = state.store.fundamentals_for_scope(&scope).await?;
     let report = service::report(
         &state.store,
         user.id,
+        &scope,
         OffsetDateTime::now_utc(),
         &fundamentals,
     )
@@ -585,8 +589,14 @@ pub async fn analysis(
     Ok(Json(AnalysisDto::new(&report, sources_dto(&sources))))
 }
 
-async fn config_response(state: &AppState, user: uuid::Uuid) -> ApiResult<ConfigDto> {
-    let config = state.store.analysis_config(user).await?;
+/// As regras da carteira (em "Todas", as da carteira 1, que valem lá) e as
+/// referências da pessoa.
+async fn config_response(
+    state: &AppState,
+    user: uuid::Uuid,
+    scope: &Scope,
+) -> ApiResult<ConfigDto> {
+    let config = state.store.analysis_config(rules_portfolio(scope)).await?;
     let ctx = crate::ceiling::context(
         &state.store,
         user,
@@ -596,13 +606,21 @@ async fn config_response(state: &AppState, user: uuid::Uuid) -> ApiResult<Config
     Ok(ConfigDto::new(&config, &ctx))
 }
 
-pub async fn rules(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<ConfigDto>> {
-    Ok(Json(config_response(&state, user.id).await?))
+pub async fn rules(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    scope: Scope,
+) -> ApiResult<Json<ConfigDto>> {
+    Ok(Json(config_response(&state, user.id, &scope).await?))
 }
 
+/// Grava as regras na carteira e o Bazin e os prêmios dos FIIs na pessoa (o
+/// mesmo corpo de antes). Em "Todas" só as referências da pessoa mudam:
+/// mandar regra é `422 portfolio_required` (cada carteira tem as suas).
 pub async fn save_rules(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiJson(body): ApiJson<ConfigRequest>,
 ) -> ApiResult<Json<ConfigDto>> {
     if body.rules.is_empty()
@@ -614,7 +632,11 @@ pub async fn save_rules(
             "Informe ao menos uma regra, o rendimento-alvo do Bazin ou um premio dos FIIs.",
         ));
     }
-    let current = state.store.analysis_config(user.id).await?;
+    if scope.is_all() && !body.rules.is_empty() {
+        return Err(portfolio_required());
+    }
+    let portfolio = rules_portfolio(&scope);
+    let current = state.store.analysis_config(portfolio).await?;
     let mut changes = Vec::with_capacity(body.rules.len());
     for (rule, change) in body.rules {
         if change.enabled.is_none() && change.threshold.is_none() {
@@ -653,9 +675,9 @@ pub async fn save_rules(
     };
     state
         .store
-        .save_analysis(user.id, &changes, settings)
+        .save_analysis(user.id, portfolio, &changes, settings)
         .await?;
-    Ok(Json(config_response(&state, user.id).await?))
+    Ok(Json(config_response(&state, user.id, &scope).await?))
 }
 
 #[cfg(test)]

@@ -41,6 +41,7 @@ use crate::domain::fundamentals::{coverage, Coverage, FilingKind};
 use crate::domain::income::estimate::{b3_unit_payments, yahoo_unit_payments};
 use crate::domain::income::{today_in_brazil, DividendPoint, IncomeKind};
 use crate::domain::income_auto::{cash_kind, ex_date_after, CashAnnouncement};
+use crate::domain::portfolio::Scope;
 use crate::domain::tax::calendar::{covered_years, trading_closures};
 use crate::fundamentals::download::{self, FetchError, Opened, Validators};
 use crate::fundamentals::{due_with, Mode, CLAIM_FOR};
@@ -448,14 +449,14 @@ fn b3_sourced(asset: &Asset) -> bool {
         )
 }
 
-/// Os proventos da Renda da pessoa, só dos ativos que ela tem cadastrados.
+/// Os proventos da Renda do alcance, só dos ativos cadastrados nele.
 async fn income_items(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     assets: &HashMap<Uuid, Asset>,
 ) -> Result<Vec<IncomeItem>, StoreError> {
     Ok(store
-        .income_ledger(user)
+        .income_ledger(scope)
         .await?
         .into_iter()
         .filter_map(|e| {
@@ -659,21 +660,22 @@ fn receipt_document(receipt: &FilingReceipt) -> Document {
     }
 }
 
-/// A Agenda da pessoa em `[from, to]`, só com o que está no banco.
+/// A Agenda do alcance (uma carteira ou "Todas") em `[from, to]`, só com o
+/// que está no banco.
 pub async fn agenda(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     today: Date,
     from: Date,
     to: Date,
 ) -> Result<Agenda, StoreError> {
     let assets: HashMap<Uuid, Asset> = store
-        .assets(user)
+        .assets(scope)
         .await?
         .into_iter()
         .map(|a| (a.id, a))
         .collect();
-    let income = income_items(store, user, &assets).await?;
+    let income = income_items(store, scope, &assets).await?;
     let declared = declared_income(store, &assets, today).await?;
 
     let mut undated = Vec::new();
@@ -683,7 +685,7 @@ pub async fn agenda(
         .filter(|(_, rows)| !rows.is_empty())
         .collect();
     if !pending.is_empty() {
-        let ledgers = store.entries_by_asset(user).await?;
+        let ledgers = store.entries_by_asset(scope).await?;
         for (declared, rows) in pending {
             let (Some(asset), Some(entries)) = (
                 assets.get(&declared.asset_id),
@@ -758,19 +760,19 @@ pub async fn agenda(
     })
 }
 
-/// Os proventos a receber da pessoa que estão fora do padrão.
+/// Os proventos a receber do alcance que estão fora do padrão.
 pub async fn unusual_income(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     today: Date,
 ) -> Result<Vec<UnusualIncome>, StoreError> {
     let assets: HashMap<Uuid, Asset> = store
-        .assets(user)
+        .assets(scope)
         .await?
         .into_iter()
         .map(|a| (a.id, a))
         .collect();
-    let income = income_items(store, user, &assets).await?;
+    let income = income_items(store, scope, &assets).await?;
     let declared = declared_income(store, &assets, today).await?;
     // Uma por data com: as parcelas a receber da mesma data com são um item só.
     let mut list: Vec<UnusualIncome> = Vec::new();

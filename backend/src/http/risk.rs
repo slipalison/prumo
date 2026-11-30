@@ -11,6 +11,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{ApiQuery, AppState, CurrentUser};
+use crate::domain::portfolio::Scope;
 use crate::domain::risk::{
     Drawdown, Metrics, RiskWindow, MIN_COMMON_RETURNS, MIN_RETURNS, ROLLING_DAYS,
     TRADING_DAYS_PER_YEAR,
@@ -224,15 +225,19 @@ pub struct RiskResponse {
 pub async fn risk(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<RiskQuery>,
 ) -> ApiResult<Json<RiskResponse>> {
     let window = window(&query)?;
-    let report = service::report(&state.store, user.id, window, OffsetDateTime::now_utc()).await?;
-    let rebuilding_since = state
-        .store
-        .dirty_since(user.id)
-        .await?
-        .map(|dirty| day(dirty.since));
+    let report = service::report(
+        &state.store,
+        user.id,
+        &scope,
+        window,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    let rebuilding_since = state.store.rebuilding_since(&scope).await?.map(day);
     Ok(Json(RiskResponse {
         window: window.as_str(),
         from: report.from.map(day),
@@ -320,14 +325,12 @@ pub struct DiversificationResponse {
 pub async fn diversification(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<DiversificationResponse>> {
     let reports =
-        service::report_all_windows(&state.store, user.id, OffsetDateTime::now_utc()).await?;
-    let rebuilding_since = state
-        .store
-        .dirty_since(user.id)
-        .await?
-        .map(|dirty| day(dirty.since));
+        service::report_all_windows(&state.store, user.id, &scope, OffsetDateTime::now_utc())
+            .await?;
+    let rebuilding_since = state.store.rebuilding_since(&scope).await?.map(day);
     // Os nomes são os da carteira de hoje, os mesmos em todas as janelas.
     let labels: HashMap<Uuid, &str> = reports
         .iter()

@@ -392,6 +392,17 @@ FII esconde a troca de juro que move o preço dele).
   endereço antigo `#/ajustes/saude` continua abrindo e troca o endereço pelo novo
   sem entrada nova no histórico.
 
+## Várias carteiras
+
+As regras são de cada carteira; o rendimento-alvo do Bazin e os prêmios dos
+FIIs são da pessoa e valem em todas (o teto de um papel é o mesmo em qualquer
+carteira). `PUT /analysis/rules` com o prefixo de uma carteira grava as regras
+nela e o Bazin e os prêmios na pessoa — o corpo é o mesmo de antes. Em
+"Todas", a Análise avalia a soma das carteiras com as regras da carteira 1, o
+mesmo papel (classe e símbolo) somado; o `PUT` de "Todas" só aceita o Bazin e
+os prêmios (regra é `422 portfolio_required`), e o `GET` mostra as regras da
+carteira 1.
+
 ## Limites conhecidos
 
 - O `min_yield` e o `min_paying_share` não sabem **quando** cada ativo foi

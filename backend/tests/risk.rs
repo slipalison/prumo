@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::dividends::{DividendEvent, DividendHistory};
 use prumo::domain::performance::Quota;
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::domain::price_check::revise_from;
 use prumo::domain::risk::{history_start, RiskWindow};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
@@ -126,6 +127,11 @@ fn near(actual: &Value, expected_fraction: f64) {
 
 fn asset<'a>(body: &'a Value, label: &str) -> &'a Value {
     find(&body["assets"], "label", label)
+}
+
+/// A carteira 1 da pessoa.
+fn first(user: Uuid) -> Scope {
+    Scope::One(PortfolioId(user))
 }
 
 #[tokio::test]
@@ -294,7 +300,7 @@ async fn risk_route_end_to_end() {
         date = date.next_day().unwrap();
     }
     db.store
-        .replace_snapshots(user, Some(first_photo), first_photo, &photos)
+        .replace_snapshots(PortfolioId(user), Some(first_photo), first_photo, &photos)
         .await
         .unwrap();
 
@@ -801,7 +807,7 @@ async fn an_open_session_waits_for_the_close_and_recent_revisions_land() {
 
     // A correção marca a série de quem tem o ativo desde a data corrigida; a
     // de um dia fora da janela de revisão não muda nada.
-    if let Some(dirty) = db.store.dirty_since(user).await.unwrap() {
+    if let Some(dirty) = db.store.dirty_since(PortfolioId(user)).await.unwrap() {
         db.store.clear_dirty(&dirty).await.unwrap();
     }
     let evening = at(day + Duration::days(1), 20, 0);
@@ -814,7 +820,12 @@ async fn an_open_session_waits_for_the_close_and_recent_revisions_land() {
         dec!(82.3)
     );
     assert_eq!(
-        db.store.dirty_since(user).await.unwrap().unwrap().since,
+        db.store
+            .dirty_since(PortfolioId(user))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
         day
     );
     let old = day - Duration::days(20);
@@ -910,12 +921,29 @@ async fn migration_marks_existing_series_for_the_price_sync() {
 
     let store = Store::from_pool(pool.clone());
     store.migrate().await.unwrap();
-    assert_eq!(store.dirty_since(fresh).await.unwrap().unwrap().since, d2);
     assert_eq!(
-        store.dirty_since(marked).await.unwrap().unwrap().since,
+        store
+            .dirty_since(PortfolioId(fresh))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
+        d2
+    );
+    assert_eq!(
+        store
+            .dirty_since(PortfolioId(marked))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
         older
     );
-    assert!(store.dirty_since(none).await.unwrap().is_none());
+    assert!(store
+        .dirty_since(PortfolioId(none))
+        .await
+        .unwrap()
+        .is_none());
 }
 
 /// Fechamento ruim da fonte (fictício: um FII genérico com a escala errada em
@@ -944,7 +972,7 @@ async fn bad_closes_from_the_source_are_dropped_and_cleaned() {
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
     let user = db.store.ensure_user(email).await.unwrap();
-    if let Some(dirty) = db.store.dirty_since(user).await.unwrap() {
+    if let Some(dirty) = db.store.dirty_since(PortfolioId(user)).await.unwrap() {
         db.store.clear_dirty(&dirty).await.unwrap();
     }
     let d = |day: u8| Date::from_calendar_date(2026, time::Month::January, day).unwrap();
@@ -964,7 +992,12 @@ async fn bad_closes_from_the_source_are_dropped_and_cleaned() {
         .await
         .unwrap();
     assert_eq!(first, vec![d(14), d(15), d(16)]);
-    assert!(db.store.dirty_since(user).await.unwrap().is_none());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_none());
     // A volta chega: os dois dias ruins saem e a série é refeita desde o 15.
     let back = db
         .store
@@ -986,7 +1019,12 @@ async fn bad_closes_from_the_source_are_dropped_and_cleaned() {
         .unwrap()
         .is_empty());
     assert_eq!(
-        db.store.dirty_since(user).await.unwrap().unwrap().since,
+        db.store
+            .dirty_since(PortfolioId(user))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
         d(15)
     );
     // Pedir de novo o trecho inteiro (como a conferência dos desdobramentos
@@ -1093,24 +1131,42 @@ async fn the_window_ends_today_in_brasilia() {
         friday + Duration::days(1),
         time::Time::from_hms(1, 30, 0).unwrap(),
     );
-    let report = prumo::risk::report(&db.store, user, RiskWindow::TwelveMonths, late)
-        .await
-        .unwrap();
+    let report = prumo::risk::report(
+        &db.store,
+        user,
+        &first(user),
+        RiskWindow::TwelveMonths,
+        late,
+    )
+    .await
+    .unwrap();
     assert_eq!(report.to, Some(friday));
     // Domingo: o sábado com fechamento não é pregão; o fim é a sexta.
     let sunday = OffsetDateTime::new_utc(
         friday + Duration::days(2),
         time::Time::from_hms(15, 0, 0).unwrap(),
     );
-    let report = prumo::risk::report(&db.store, user, RiskWindow::TwelveMonths, sunday)
-        .await
-        .unwrap();
+    let report = prumo::risk::report(
+        &db.store,
+        user,
+        &first(user),
+        RiskWindow::TwelveMonths,
+        sunday,
+    )
+    .await
+    .unwrap();
     assert_eq!(report.to, Some(friday));
     // 23h30 de quinta em Brasília = 02h30 de sexta em UTC: termina na quinta.
     let thursday_night = OffsetDateTime::new_utc(friday, time::Time::from_hms(2, 30, 0).unwrap());
-    let report = prumo::risk::report(&db.store, user, RiskWindow::TwelveMonths, thursday_night)
-        .await
-        .unwrap();
+    let report = prumo::risk::report(
+        &db.store,
+        user,
+        &first(user),
+        RiskWindow::TwelveMonths,
+        thursday_night,
+    )
+    .await
+    .unwrap();
     assert_eq!(report.to, Some(friday - Duration::days(1)));
     assert_eq!(
         report.from,

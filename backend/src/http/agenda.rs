@@ -12,7 +12,7 @@ use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::decimal_out;
-use super::{ApiQuery, AppState, CurrentUser};
+use super::{ApiQuery, AppState};
 use crate::agenda::{self, UnusualIncome};
 use crate::domain::agenda::unusual::{Basis, Direction, Reference, Unusual};
 use crate::domain::agenda::{
@@ -22,6 +22,7 @@ use crate::domain::agenda::{
 use crate::domain::asset_class::AssetClass;
 use crate::domain::fundamentals::FilingKind;
 use crate::domain::income::{today_in_brazil, IncomeKind, IncomeSource};
+use crate::domain::portfolio::Scope;
 use crate::domain::tax::calendar::Closure;
 use crate::error::{ApiError, ApiResult};
 use crate::store::Asset;
@@ -315,7 +316,7 @@ pub struct AgendaDto {
 
 pub async fn show(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<AgendaQuery>,
 ) -> ApiResult<Json<AgendaDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
@@ -330,7 +331,7 @@ pub async fn show(
             "O periodo precisa comecar antes de terminar e ter no maximo {MAX_RANGE_DAYS} dias."
         )));
     }
-    let agenda = agenda::agenda(&state.store, user.id, today, from, to).await?;
+    let agenda = agenda::agenda(&state.store, &scope, today, from, to).await?;
     Ok(Json(AgendaDto {
         today,
         from,
@@ -385,10 +386,10 @@ pub struct UnusualIncomeListDto {
 
 pub async fn unusual_income(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<UnusualIncomeListDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let items = agenda::unusual_income(&state.store, user.id, today).await?;
+    let items = agenda::unusual_income(&state.store, &scope, today).await?;
     Ok(Json(UnusualIncomeListDto {
         items: items.iter().map(UnusualIncomeDto::from).collect(),
     }))

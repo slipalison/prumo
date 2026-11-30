@@ -113,6 +113,88 @@ pub fn purchase_cost(current: &[Position], purchases: &[Purchase]) -> Decimal {
     round_cents(cost)
 }
 
+/// O que a foto de um dia guarda de dinheiro, sem a cota: patrimônio (`P`),
+/// fluxo (`F`), proventos recebidos (`R`) e custo da compra (`C`). Os quatro
+/// somam entre carteiras; a cota, não.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayTotals {
+    pub date: Date,
+    pub market_value: Decimal,
+    pub net_flow: Decimal,
+    pub income: Decimal,
+    pub purchase_cost: Decimal,
+}
+
+/// Um dia de várias carteiras juntas: as somas do dia e a cota refeita sobre
+/// elas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AggregateDay {
+    pub totals: DayTotals,
+    pub quota: Quota,
+}
+
+/// A série de várias carteiras juntas ("Todas"): em cada data de qualquer
+/// uma, a soma de `P`, `F`, `R` e `C` das carteiras e a cota pela mesma conta
+/// de [`advance_day`] sobre as somas — `advance_day(ontem, ΣP, ΣF − ΣR, ΣC)`,
+/// como a reconstrução faz com uma carteira só. É o mesmo que refazer a série
+/// sobre o livro de todas juntas: cada parcela de `P`, `F`, `R` e `C` é uma
+/// soma por ativo, e os ativos de carteiras diferentes não se misturam.
+/// Somar cotas não vale (cada série começa em 1 num dia diferente).
+///
+/// - Cada série entra em ordem de data, sem data repetida.
+/// - Antes do primeiro dia de uma carteira, ela não existe (soma zero); o
+///   primeiro dia dela traz o patrimônio inteiro no fluxo, como sempre.
+/// - Dia que falta no meio (ou depois do fim) de uma série repete o
+///   patrimônio do último dia dela, sem fluxo, provento nem custo: a mesma
+///   regra do fim de semana, que repete o preço de sexta.
+/// - A transferência entre carteiras sai do fluxo de uma e entra no da outra
+///   pelo mesmo valor no mesmo dia: some na soma.
+///
+/// Com uma série só, devolve a mesma cota que ela guardou.
+pub fn aggregate(series: &[Vec<DayTotals>]) -> Vec<AggregateDay> {
+    let mut dates: Vec<Date> = series.iter().flatten().map(|d| d.date).collect();
+    dates.sort_unstable();
+    dates.dedup();
+    let mut cursors = vec![0usize; series.len()];
+    let mut last_value: Vec<Option<Decimal>> = vec![None; series.len()];
+    let mut quota: Option<Quota> = None;
+    let mut out = Vec::with_capacity(dates.len());
+    for date in dates {
+        let mut totals = DayTotals {
+            date,
+            market_value: Decimal::ZERO,
+            net_flow: Decimal::ZERO,
+            income: Decimal::ZERO,
+            purchase_cost: Decimal::ZERO,
+        };
+        for (i, days) in series.iter().enumerate() {
+            match days.get(cursors[i]).filter(|d| d.date == date) {
+                Some(day) => {
+                    cursors[i] += 1;
+                    last_value[i] = Some(day.market_value);
+                    totals.market_value += day.market_value;
+                    totals.net_flow += day.net_flow;
+                    totals.income += day.income;
+                    totals.purchase_cost += day.purchase_cost;
+                }
+                None => totals.market_value += last_value[i].unwrap_or(Decimal::ZERO),
+            }
+        }
+        let next = advance_day(
+            quota,
+            totals.market_value,
+            totals.net_flow - totals.income,
+            totals.purchase_cost,
+        );
+        quota = Some(next);
+        out.push(AggregateDay {
+            totals,
+            quota: next,
+        });
+    }
+    out
+}
+
 /// Um ativo na foto do dia.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position {

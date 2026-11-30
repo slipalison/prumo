@@ -789,7 +789,7 @@ fn float(value: Decimal) -> f64 {
 /// As curvas de rentabilidade normalizadas em 0% no começo.
 pub async fn curves(
     sources: &Sources<'_>,
-    user: Uuid,
+    scope: &crate::domain::portfolio::Scope,
     subjects: &[Subject],
     request: &CurveRequest,
     now: OffsetDateTime,
@@ -883,7 +883,7 @@ pub async fn curves(
         });
     }
     if request.portfolio {
-        let points = portfolio_series(store, user, now).await?;
+        let points = portfolio_series(store, scope, now).await?;
         let levels: Levels = points.iter().map(|p| (p.date, p.quota_value)).collect();
         let reason = levels.is_empty().then_some("no_series");
         inputs.push(Input {

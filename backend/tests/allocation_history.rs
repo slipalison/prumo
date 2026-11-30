@@ -11,6 +11,7 @@ use common::*;
 use prumo::domain::allocation::Targets;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::performance::{Position, Quota};
+use prumo::domain::portfolio::PortfolioId;
 use prumo::store::Snapshot;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -133,7 +134,14 @@ async fn the_allocation_history_end_to_end() {
         .set_goals(user, first, date!(2026 - 08 - 25))
         .await
         .unwrap();
-    assert_eq!(db.store.goal_versions(user).await.unwrap().len(), 1);
+    assert_eq!(
+        db.store
+            .goal_versions(PortfolioId(user))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     db.store
         .set_goals(user, draft, date!(2026 - 10 - 05))
         .await
@@ -142,7 +150,7 @@ async fn the_allocation_history_end_to_end() {
         .set_goals(user, last, date!(2026 - 10 - 05))
         .await
         .unwrap();
-    let versions = db.store.goal_versions(user).await.unwrap();
+    let versions = db.store.goal_versions(PortfolioId(user)).await.unwrap();
     assert_eq!(versions.len(), 2);
     assert_eq!(
         (versions[0].from, versions[0].targets),
@@ -153,7 +161,7 @@ async fn the_allocation_history_end_to_end() {
         (date!(2026 - 10 - 05), last)
     );
     // A meta de agora segue em `goals`.
-    assert_eq!(db.store.goals(user).await.unwrap(), last);
+    assert_eq!(db.store.goals(PortfolioId(user)).await.unwrap(), last);
 
     // Fotos: julho (antes do primeiro registro), dois dias de agosto (vale o
     // último), setembro, nada em outubro (lacuna), dois de novembro, e uma foto
@@ -200,7 +208,7 @@ async fn the_allocation_history_end_to_end() {
         ),
     ];
     db.store
-        .replace_snapshots(user, None, date!(2001 - 01 - 01), &days)
+        .replace_snapshots(PortfolioId(user), None, date!(2001 - 01 - 01), &days)
         .await
         .unwrap();
 
@@ -306,7 +314,14 @@ async fn the_allocation_history_end_to_end() {
     )
     .await;
     assert_eq!(same.status, StatusCode::OK, "{}", same.text);
-    assert_eq!(db.store.goal_versions(user).await.unwrap().len(), 2);
+    assert_eq!(
+        db.store
+            .goal_versions(PortfolioId(user))
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
     let changed = put(
         &app.router,
         "/api/v1/goals",
@@ -314,7 +329,7 @@ async fn the_allocation_history_end_to_end() {
     )
     .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
-    let versions = db.store.goal_versions(user).await.unwrap();
+    let versions = db.store.goal_versions(PortfolioId(user)).await.unwrap();
     assert_eq!(versions.len(), 3);
     assert_eq!(
         versions[2].targets.get(AssetClass::BrStocks),

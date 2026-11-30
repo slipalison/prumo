@@ -7,7 +7,7 @@
 //! por réplica). A vez de cada réplica é uma reserva no banco
 //! (`claimed_until`), como nos proventos automáticos.
 //!
-//! A leitura ([`Store::fundamentals_for_user`]) faz a conta na hora, com a
+//! A leitura ([`Store::fundamentals_for_scope`]) faz a conta na hora, com a
 //! regra pura de `domain::fundamentals`: mudar a regra não pede baixar de novo.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -15,7 +15,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use rust_decimal::Decimal;
 use sqlx::{FromRow, Postgres, Transaction};
 use time::{Date, OffsetDateTime};
-use uuid::Uuid;
 
 use super::{decode_error, Asset, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
@@ -850,17 +849,17 @@ impl Store {
     /// BDR, ativo de fora da B3 e o que ainda não foi buscado vêm como
     /// [`AssetFundamentals::Unsupported`] com o motivo. Ativo sem símbolo
     /// (renda fixa por valor) não entra.
-    pub async fn fundamentals_for_user(
+    pub async fn fundamentals_for_scope(
         &self,
-        user: Uuid,
+        scope: &crate::domain::portfolio::Scope,
     ) -> Result<HashMap<String, AssetFundamentals>, StoreError> {
-        let assets = self.assets(user).await?;
+        let assets = self.assets(scope).await?;
         let assets: Vec<&Asset> = assets.iter().collect();
         self.fundamentals_for_assets(&assets).await
     }
 
     /// Os indicadores só dos ativos dados (o aviso do aporte lê só os do
-    /// plano). Mesmo resultado de [`Store::fundamentals_for_user`] para eles.
+    /// plano). Mesmo resultado de [`Store::fundamentals_for_scope`] para eles.
     pub async fn fundamentals_for_assets(
         &self,
         assets: &[&Asset],

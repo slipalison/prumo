@@ -8,11 +8,12 @@ use serde::{Deserialize, Serialize};
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
 
-use super::{ApiQuery, AppState, CurrentUser};
+use super::{ApiQuery, AppState};
 use crate::domain::attribution as attribution_rules;
 use crate::domain::monthly_stats::MonthMark;
 use crate::domain::net_worth::Bridge;
 use crate::domain::performance::{month_index, to_percent, Accrued, Period, Window};
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 use crate::performance::attribution as attribution_service;
@@ -75,13 +76,10 @@ fn percent(fraction: Decimal) -> f64 {
     money(to_percent(fraction, PERCENT_DP))
 }
 
-/// A data da marca de "sujo", se a série da pessoa espera ser refeita.
-async fn rebuilding_since(state: &AppState, user: uuid::Uuid) -> ApiResult<Option<String>> {
-    Ok(state
-        .store
-        .dirty_since(user)
-        .await?
-        .map(|dirty| day(dirty.since)))
+/// A data da marca de "sujo", se a série do alcance espera ser refeita (em
+/// "Todas", a marca mais antiga das carteiras).
+async fn rebuilding_since(state: &AppState, scope: &Scope) -> ApiResult<Option<String>> {
+    Ok(state.store.rebuilding_since(scope).await?.map(day))
 }
 
 #[derive(Debug, Serialize)]
@@ -160,18 +158,18 @@ pub struct NetWorthResponse {
 
 pub async fn net_worth(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<NetWorthResponse>> {
     let period = period(&query)?;
     let now = OffsetDateTime::now_utc();
-    let points = service::series(&state.store, user.id, now).await?;
+    let points = service::series(&state.store, &scope, now).await?;
     let today = service::local_date(now);
     let worth = service::net_worth(&points, period, today);
     Ok(Json(NetWorthResponse {
         period: period.as_str(),
         starts_on: points.first().map(|p| day(p.date)),
-        rebuilding_since: rebuilding_since(&state, user.id).await?,
+        rebuilding_since: rebuilding_since(&state, &scope).await?,
         points: worth.iter().map(NetWorthPointDto::from).collect(),
         summary: service::net_worth_bridge(&points, period, today).map(BridgeDto::from),
     }))
@@ -390,20 +388,20 @@ pub struct PerformanceResponse {
 
 pub async fn performance(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<PerformanceResponse>> {
     let period = period(&query)?;
     let codes = benchmarks(&query)?;
     let now = OffsetDateTime::now_utc();
     let today = service::local_date(now);
-    let points = service::series(&state.store, user.id, now).await?;
+    let points = service::series(&state.store, &scope, now).await?;
     let indexes = service::load_indexes(&state.store, &codes, &points, today).await?;
     let report = service::performance(&points, period, &codes, &indexes, today);
     Ok(Json(PerformanceResponse {
         period: period.as_str(),
         starts_on: report.starts_on.map(day),
-        rebuilding_since: rebuilding_since(&state, user.id).await?,
+        rebuilding_since: rebuilding_since(&state, &scope).await?,
         window: report.window.map(WindowDto::from),
         return_percent: report.window.map(|w| percent(w.ret)),
         benchmarks: report
@@ -497,16 +495,16 @@ pub struct ClassesResponse {
 
 pub async fn classes(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<ClassesResponse>> {
     let period = period(&query)?;
     let report =
-        class_service::class_report(&state.store, user.id, period, OffsetDateTime::now_utc())
+        class_service::class_report(&state.store, &scope, period, OffsetDateTime::now_utc())
             .await?;
     Ok(Json(ClassesResponse {
         period: period.as_str(),
-        rebuilding_since: rebuilding_since(&state, user.id).await?,
+        rebuilding_since: rebuilding_since(&state, &scope).await?,
         window: report.window.map(WindowDto::from),
         classes: report
             .window
@@ -597,18 +595,18 @@ fn by_contribution<T>(rows: Vec<(T, Decimal)>) -> Vec<(T, Decimal)> {
 
 pub async fn attribution(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<AttributionResponse>> {
     let period = period(&query)?;
     let report = attribution_service::attribution_report(
         &state.store,
-        user.id,
+        &scope,
         period,
         OffsetDateTime::now_utc(),
     )
     .await?;
-    let rebuilding_since = rebuilding_since(&state, user.id).await?;
+    let rebuilding_since = rebuilding_since(&state, &scope).await?;
     let Some(result) = report.attribution else {
         return Ok(Json(AttributionResponse {
             period: period.as_str(),

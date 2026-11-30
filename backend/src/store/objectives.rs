@@ -1,7 +1,11 @@
 //! Objetivos (patrimônio, valor numa classe e a meta de renda mensal), as
 //! premissas da projeção de cada um e o que a projeção lê do livro: as
-//! compras dos últimos 12 meses. A meta de renda é uma por pessoa e também
+//! compras dos últimos 12 meses. A meta de renda é uma por alcance e também
 //! tem as rotas de `/income/goal` (`store/income.rs`).
+//!
+//! Objetivo é de uma carteira ou de "Todas" (resposta 5 do dono):
+//! `portfolio_id` nulo é o objetivo do conjunto, medido sobre a soma das
+//! carteiras. A carteira lê os dela; "Todas" lê os nulos da pessoa.
 
 use rust_decimal::Decimal;
 use sqlx::FromRow;
@@ -11,6 +15,7 @@ use uuid::Uuid;
 use super::{decode_error, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::ObjectiveKind;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
 
 /// As premissas que a pessoa informou; `None` = o padrão da projeção
@@ -127,15 +132,54 @@ pub struct ObjectiveChanges {
     pub income_mode: Option<Option<IncomeMode>>,
 }
 
+/// De quem são os objetivos de um alcance, para o filtro
+/// [`owner_filter!`]: a carteira (`$1`), ou, em "Todas", os sem carteira da
+/// pessoa (`$1` nulo, `$2` a pessoa).
+pub(super) fn owner_binds(scope: &Scope) -> (Option<Uuid>, Option<Uuid>) {
+    match scope {
+        Scope::One(portfolio) => (Some(portfolio.as_uuid()), None),
+        Scope::All { user, .. } => (None, Some(*user)),
+    }
+}
+
+/// O filtro SQL dos objetivos de um alcance, com [`owner_binds`] em `$1` e `$2`.
+macro_rules! owner_filter {
+    () => {
+        "(portfolio_id = $1 or ($1::uuid is null and portfolio_id is null and user_id = $2))"
+    };
+}
+pub(super) use owner_filter;
+
+/// A chave do lock da meta de renda de um alcance. A carteira 1 tem a chave
+/// de antes (o id da pessoa).
+pub(super) fn income_goal_lock(user: Uuid, portfolio: Option<PortfolioId>) -> String {
+    match portfolio {
+        Some(portfolio) => format!("income_goal:{}", portfolio.as_uuid()),
+        None => format!("income_goal:all:{user}"),
+    }
+}
+
+/// O alcance em que um objetivo é medido: a carteira, ou "Todas" da pessoa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectiveOwner {
+    pub user: Uuid,
+    /// `None` = objetivo de "Todas".
+    pub portfolio: Option<PortfolioId>,
+}
+
 impl Store {
-    /// Os objetivos da pessoa, do mais antigo para o mais novo, a meta de
-    /// renda mensal inclusive.
-    pub async fn objectives(&self, user: Uuid) -> Result<Vec<Objective>, StoreError> {
+    /// Os objetivos do alcance, do mais antigo para o mais novo, a meta de
+    /// renda mensal inclusive. "Todas" lê só os objetivos de "Todas".
+    pub async fn objectives(&self, scope: &Scope) -> Result<Vec<Objective>, StoreError> {
+        let (portfolio, user) = owner_binds(scope);
         let rows: Vec<ObjectiveRow> = sqlx::query_as(concat!(
             "select ",
             objective_columns!(),
-            " from objectives where user_id = $1 order by created_at, id"
+            " from objectives where ",
+            owner_filter!(),
+            " order by created_at, id"
         ))
+        .bind(portfolio)
         .bind(user)
         .fetch_all(&self.pool)
         .await?;
@@ -145,23 +189,29 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Grava um objetivo. A meta de renda é uma por pessoa: se já existe,
-    /// `Duplicate` (o lock é o mesmo de `set_income_goal`, então dois pedidos
-    /// ao mesmo tempo não criam duas).
+    /// Grava um objetivo da carteira (ou de "Todas", `portfolio` `None`). A
+    /// meta de renda é uma por alcance: se já existe, `Duplicate` (o lock é o
+    /// mesmo de `set_income_goal`, então dois pedidos ao mesmo tempo não criam
+    /// duas).
     pub async fn insert_objective(
         &self,
-        user: Uuid,
+        owner: ObjectiveOwner,
         new: &NewObjective,
     ) -> Result<Objective, StoreError> {
+        let ObjectiveOwner { user, portfolio } = owner;
+        let portfolio = portfolio.map(PortfolioId::as_uuid);
         let mut tx = self.pool.begin().await?;
         if new.kind == ObjectiveKind::MonthlyIncome {
             sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-                .bind(format!("income_goal:{user}"))
+                .bind(income_goal_lock(user, owner.portfolio))
                 .execute(&mut *tx)
                 .await?;
-            let (exists,): (bool,) = sqlx::query_as(
-                "select exists (select 1 from objectives where user_id = $1 and kind = 'monthly_income')",
-            )
+            let (exists,): (bool,) = sqlx::query_as(concat!(
+                "select exists (select 1 from objectives where ",
+                owner_filter!(),
+                " and kind = 'monthly_income')"
+            ))
+            .bind(portfolio)
             .bind(user)
             .fetch_one(&mut *tx)
             .await?;
@@ -174,8 +224,8 @@ impl Store {
             "insert into objectives
                  (id, user_id, kind, asset_class, target, monthly_contribution, real_return,
                   inflation, reinvest_income, income_growth, income_yield, scenario_spread,
-                  income_mode)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                  income_mode, portfolio_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
              returning ",
             objective_columns!()
         ))
@@ -192,6 +242,7 @@ impl Store {
         .bind(p.income_yield)
         .bind(p.scenario_spread)
         .bind(new.income_mode.map(IncomeMode::as_str))
+        .bind(portfolio)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -200,33 +251,37 @@ impl Store {
 
     /// Troca os campos dados. Meta nova é conquista nova: mudar o valor da
     /// meta, ou o que a meta de renda mede, apaga o `achieved_at`. `None` se o
-    /// objetivo não existe ou é de outra pessoa.
+    /// objetivo não existe ou é de outro alcance (outra carteira, ou "Todas").
     pub async fn update_objective(
         &self,
-        user: Uuid,
+        scope: &Scope,
         id: Uuid,
         changes: &ObjectiveChanges,
     ) -> Result<Option<Objective>, StoreError> {
         let mode = changes.income_mode.map(|m| m.map(IncomeMode::as_str));
+        let (portfolio, user) = owner_binds(scope);
         let row: Option<ObjectiveRow> = sqlx::query_as(concat!(
             "update objectives set
                  achieved_at = case
-                     when $3::numeric is not null and $3 <> target then null
-                     when $18 and coalesce($19::text, 'average') <> coalesce(income_mode, 'average') then null
+                     when $4::numeric is not null and $4 <> target then null
+                     when $19 and coalesce($20::text, 'average') <> coalesce(income_mode, 'average') then null
                      else achieved_at end,
-                 target = coalesce($3, target),
-                 monthly_contribution = case when $4 then $5 else monthly_contribution end,
-                 real_return = case when $6 then $7 else real_return end,
-                 inflation = case when $8 then $9 else inflation end,
-                 reinvest_income = case when $10 then $11 else reinvest_income end,
-                 income_growth = case when $12 then $13 else income_growth end,
-                 income_yield = case when $14 then $15 else income_yield end,
-                 scenario_spread = case when $16 then $17 else scenario_spread end,
-                 income_mode = case when $18 then $19 else income_mode end
-              where user_id = $1 and id = $2
+                 target = coalesce($4, target),
+                 monthly_contribution = case when $5 then $6 else monthly_contribution end,
+                 real_return = case when $7 then $8 else real_return end,
+                 inflation = case when $9 then $10 else inflation end,
+                 reinvest_income = case when $11 then $12 else reinvest_income end,
+                 income_growth = case when $13 then $14 else income_growth end,
+                 income_yield = case when $15 then $16 else income_yield end,
+                 scenario_spread = case when $17 then $18 else scenario_spread end,
+                 income_mode = case when $19 then $20 else income_mode end
+              where ",
+            owner_filter!(),
+            " and id = $3
               returning ",
             objective_columns!()
         ))
+        .bind(portfolio)
         .bind(user)
         .bind(id)
         .bind(changes.target)
@@ -251,25 +306,33 @@ impl Store {
         Ok(row.map(Objective::try_from).transpose()?)
     }
 
-    pub async fn delete_objective(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
-        let done = sqlx::query("delete from objectives where user_id = $1 and id = $2")
-            .bind(user)
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+    /// Apaga o objetivo do alcance (`false`: não existe nele).
+    pub async fn delete_objective(&self, scope: &Scope, id: Uuid) -> Result<bool, StoreError> {
+        let (portfolio, user) = owner_binds(scope);
+        let done = sqlx::query(concat!(
+            "delete from objectives where ",
+            owner_filter!(),
+            " and id = $3"
+        ))
+        .bind(portfolio)
+        .bind(user)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         Ok(done.rows_affected() > 0)
     }
 
     /// As compras do livro desde `since`, em reais, uma linha por lançamento
     /// (valor mais taxas, no câmbio do lançamento), e a data da primeira compra
     /// de todas. `asset_class` filtra pela classe do lançamento; sem ela entra
-    /// tudo.
+    /// tudo. Em "Todas", as compras de todas as carteiras.
     ///
     /// "Compra" é o lançamento `buy`: saldo inicial, bonificação e ajuste não
-    /// são dinheiro que a pessoa pôs na carteira; venda e resgate não abatem.
+    /// são dinheiro que a pessoa pôs na carteira; venda e resgate não abatem
+    /// (nem a transferência entre carteiras, que não é dinheiro novo).
     pub async fn buys_since(
         &self,
-        user: Uuid,
+        scope: &Scope,
         asset_class: Option<AssetClass>,
         since: Date,
     ) -> Result<(Vec<(Date, Decimal)>, Option<Date>), StoreError> {
@@ -278,36 +341,40 @@ impl Store {
             "select trade_date,
                     (quantity * unit_price + fees) * coalesce(fx_rate, 1)
                from transactions
-              where user_id = $1 and kind = 'buy' and trade_date >= $2
+              where portfolio_id = any($1) and kind = 'buy' and trade_date >= $2
                 and ($3::text is null or asset_class = $3)
               order by trade_date, seq",
         )
-        .bind(user)
+        .bind(scope.ids())
         .bind(since)
         .bind(class)
         .fetch_all(&self.pool)
         .await?;
         let (first,): (Option<Date>,) = sqlx::query_as(
             "select min(trade_date) from transactions
-              where user_id = $1 and kind = 'buy' and ($2::text is null or asset_class = $2)",
+              where portfolio_id = any($1) and kind = 'buy' and ($2::text is null or asset_class = $2)",
         )
-        .bind(user)
+        .bind(scope.ids())
         .bind(class)
         .fetch_one(&self.pool)
         .await?;
         Ok((buys, first))
     }
 
-    /// Os objetivos que ainda não foram atingidos, de todos os tipos (a meta
-    /// de renda mensal inclusive).
-    pub async fn open_objectives(&self, user: Uuid) -> Result<Vec<Objective>, StoreError> {
+    /// Os objetivos do alcance que ainda não foram atingidos, de todos os
+    /// tipos (a meta de renda mensal inclusive).
+    pub async fn open_objectives(&self, scope: &Scope) -> Result<Vec<Objective>, StoreError> {
+        let (portfolio, user) = owner_binds(scope);
         let rows: Vec<ObjectiveRow> = sqlx::query_as(concat!(
             "select ",
             objective_columns!(),
             " from objectives
-              where user_id = $1 and achieved_at is null
+              where ",
+            owner_filter!(),
+            " and achieved_at is null
               order by created_at, id"
         ))
+        .bind(portfolio)
         .bind(user)
         .fetch_all(&self.pool)
         .await?;
@@ -317,14 +384,23 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// As pessoas com algum objetivo ainda aberto.
-    pub async fn users_with_open_objectives(&self) -> Result<Vec<Uuid>, StoreError> {
-        let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "select distinct user_id from objectives where achieved_at is null order by user_id",
+    /// Cada alcance (carteira, ou "Todas" de uma pessoa) com algum objetivo
+    /// ainda aberto.
+    pub async fn owners_with_open_objectives(&self) -> Result<Vec<ObjectiveOwner>, StoreError> {
+        let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "select distinct user_id, portfolio_id from objectives
+              where achieved_at is null
+              order by user_id, portfolio_id nulls first",
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(user, portfolio)| ObjectiveOwner {
+                user,
+                portfolio: portfolio.map(PortfolioId),
+            })
+            .collect())
     }
 
     /// Grava a data de conquista, só se ainda não houver uma. `true` se esta

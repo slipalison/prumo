@@ -38,6 +38,7 @@ use crate::domain::asset_class::{AssetClass, Checklist, Market, UnitKind};
 use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::tax_book::TaxInstrument;
 use crate::live::Tick;
 use crate::quotes::Quote;
@@ -49,7 +50,7 @@ mod retro;
 mod treasury;
 
 pub use alerts::{AchievedObjective, AlertSettings};
-pub use analysis::{ReferenceSettings, SettingsChange};
+pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset};
 pub use performance::{JobLock, Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
@@ -64,7 +65,9 @@ mod projection;
 
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
-pub use objectives::{NewObjective, Objective, ObjectiveChanges, ObjectivePremises};
+pub use objectives::{
+    NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
+};
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;
@@ -433,10 +436,11 @@ impl Store {
         Ok(id)
     }
 
-    pub async fn goals(&self, user: Uuid) -> Result<Targets, StoreError> {
+    /// As metas da carteira ("Todas" não tem meta: cada carteira tem as suas).
+    pub async fn goals(&self, portfolio: PortfolioId) -> Result<Targets, StoreError> {
         let rows: Vec<(String, i32)> =
-            sqlx::query_as("select asset_class, target_bp from goals where user_id = $1")
-                .bind(user)
+            sqlx::query_as("select asset_class, target_bp from goals where portfolio_id = $1")
+                .bind(portfolio.as_uuid())
                 .fetch_all(&self.pool)
                 .await?;
         let mut targets = Targets::default();
@@ -472,13 +476,14 @@ impl Store {
         Ok(())
     }
 
-    pub async fn assets(&self, user: Uuid) -> Result<Vec<Asset>, StoreError> {
+    /// Os ativos do alcance (em "Todas", os de cada carteira, sem juntar).
+    pub async fn assets(&self, scope: &Scope) -> Result<Vec<Asset>, StoreError> {
         let rows: Vec<AssetRow> = sqlx::query_as(concat!(
             "select ",
             asset_columns!(),
-            " from assets where user_id = $1 order by created_at, id"
+            " from assets where portfolio_id = any($1) order by created_at, id"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -487,13 +492,14 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    pub async fn asset(&self, user: Uuid, id: Uuid) -> Result<Option<Asset>, StoreError> {
+    /// O ativo, se for do alcance (de outra carteira = não existe).
+    pub async fn asset(&self, scope: &Scope, id: Uuid) -> Result<Option<Asset>, StoreError> {
         let row: Option<AssetRow> = sqlx::query_as(concat!(
             "select ",
             asset_columns!(),
-            " from assets where user_id = $1 and id = $2"
+            " from assets where portfolio_id = any($1) and id = $2"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;

@@ -18,6 +18,7 @@ use super::{ApiQuery, AppState, CurrentUser};
 use crate::compare::{self, Column, CompareError, Curve, CurveKind, CurveRequest, Sources};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::compare::{self as rules, Direction, Family, Group, Mark, Period, Row, Unit};
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 
@@ -131,7 +132,10 @@ async fn subjects(
     user: &CurrentUser,
     list: Option<&str>,
 ) -> ApiResult<Vec<compare::Subject>> {
-    let portfolio = state.store.assets(user.id).await?;
+    let portfolio = state
+        .store
+        .assets(&state.store.person_scope(user.id).await?)
+        .await?;
     Ok(compare::resolve(&portfolio, list.unwrap_or_default())?)
 }
 
@@ -267,6 +271,7 @@ fn benchmarks(list: Option<&str>) -> ApiResult<Vec<IndexCode>> {
 pub async fn returns(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<ReturnsQuery>,
 ) -> ApiResult<Json<ReturnsResponse>> {
     let period = match query.period.as_deref().map(str::trim) {
@@ -284,7 +289,7 @@ pub async fn returns(
     };
     let subjects = subjects(&state, &user, query.assets.as_deref()).await?;
     let now = OffsetDateTime::now_utc();
-    let curves = compare::curves(&sources(&state), user.id, &subjects, &request, now).await?;
+    let curves = compare::curves(&sources(&state), &scope, &subjects, &request, now).await?;
     Ok(Json(ReturnsResponse {
         period: curves.period.as_str(),
         total_return: request.total_return,

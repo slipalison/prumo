@@ -864,6 +864,98 @@ async fn each_person_has_their_own_switch_and_their_own_automatics() {
     assert_eq!(automatic(&income_list(&fabio).await).len(), 1);
 }
 
+/// Várias carteiras (fictícias): o mesmo papel em duas carteiras recebe o
+/// automático em cada uma, com as cotas de cada livro; o apagado numa não
+/// volta nela e não some da outra.
+#[tokio::test]
+async fn each_portfolio_has_its_own_automatics() {
+    let db = database().await;
+    let gil = person(&db, "auto-gil@prumo.test").await;
+    let fict = add_asset(&gil, "br_stocks", "FICT4").await;
+    trade(&gil, &fict, "buy", date!(2026 - 01 - 05), 10).await;
+    let reserve = add_portfolio(&db.url, gil.user, "Reserva", 2).await;
+    release_person_keys(&db.url).await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    let other = Uuid::new_v4();
+    sqlx::query(
+        "insert into assets (id, user_id, portfolio_id, asset_class, symbol, display_name, quantity,
+                             listed_on_b3, tax_instrument, cost_basis)
+         values ($1, $2, $3, 'br_stocks', 'FICT4', 'FICT4', 30, true, 'stock', 300)",
+    )
+    .bind(other)
+    .bind(gil.user)
+    .bind(reserve)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into transactions (id, user_id, portfolio_id, asset_id, symbol, asset_class,
+                                   display_name, kind, trade_date, quantity, unit_price)
+         values (gen_random_uuid(), $1, $2, $3, 'FICT4', 'br_stocks', 'FICT4', 'buy',
+                 '2026-01-05', 30, 10)",
+    )
+    .bind(gil.user)
+    .bind(reserve)
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let source = Arc::new(FakeSource::default());
+    source.set(
+        "FICT",
+        vec![cash(
+            date!(2026 - 03 - 02),
+            "DIVIDENDO",
+            dec!(1),
+            Some(date!(2026 - 03 - 20)),
+        )],
+        Vec::new(),
+    );
+    let auto = service(&db.store, source);
+    let report = auto.round(now()).await;
+    assert_eq!((report.users, report.inserted), (1, 2), "{report:?}");
+
+    let in_reserve = |router: axum::Router| async move {
+        let reply = get(
+            &router,
+            &format!("/api/v1/portfolios/{reserve}/income?limit=1000"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+        reply.body.as_array().unwrap().clone()
+    };
+    let mine = income_list(&gil).await;
+    let theirs = in_reserve(gil.app.router.clone()).await;
+    assert_eq!(automatic(&mine).len(), 1);
+    assert_eq!(automatic(&theirs).len(), 1);
+    assert_eq!(num(&automatic(&mine)[0]["quantity"]), dec!(10));
+    assert_eq!(num(&automatic(&theirs)[0]["quantity"]), dec!(30));
+    assert_eq!(automatic(&theirs)[0]["asset_id"], other.to_string());
+
+    // Apagado na Reserva: não volta lá e continua na carteira 1.
+    let id = automatic(&theirs)[0]["id"].as_str().unwrap().to_owned();
+    let gone = delete(
+        &gil.app.router,
+        &format!("/api/v1/portfolios/{reserve}/income/{id}"),
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    let report = auto.round(now() + time::Duration::hours(1)).await;
+    assert_eq!(report.inserted, 0, "{report:?}");
+    assert!(automatic(&in_reserve(gil.app.router.clone()).await).is_empty());
+    assert_eq!(automatic(&income_list(&gil).await).len(), 1);
+
+    // Desligar apaga os de todas as carteiras.
+    let off = put(
+        &gil.app.router,
+        "/api/v1/income/auto",
+        json!({ "enabled": false }),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    assert!(automatic(&income_list(&gil).await).is_empty());
+}
+
 // ------------------------------------------------- caixa e alerta leem igual --
 
 struct SilentTelegram {

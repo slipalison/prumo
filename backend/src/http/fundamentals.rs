@@ -395,8 +395,9 @@ pub async fn list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<Json<FundamentalsDto>> {
-    let by_symbol = state.store.fundamentals_for_user(user.id).await?;
-    let view = service::portfolio(&state.store, user.id).await?;
+    let person = state.store.person_scope(user.id).await?;
+    let by_symbol = state.store.fundamentals_for_scope(&person).await?;
+    let view = service::portfolio(&state.store, user.id, &person).await?;
     let today = today_in_brazil(OffsetDateTime::now_utc());
     // O histórico de mercado só dos FIIs com informe (os outros não mostram).
     let funds: Vec<(String, Option<Decimal>)> = view

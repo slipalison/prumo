@@ -192,14 +192,16 @@ perda no dia do evento.
 
 - **A tarefa diária** (`SNAPSHOT_AT`, padrão `19:00` de Brasília, depois do
   fechamento da B3; `off` desliga tudo, inclusive a reconstrução): baixa o
-  preço que falta, refaz a série de cada pessoa do dia seguinte à última foto
+  preço que falta, refaz a série de cada carteira (arquivada inclusive) do dia
+  seguinte à última foto
   até hoje (a foto de hoje é sempre refeita: rodar duas vezes no mesmo dia dá
   o mesmo resultado) e baixa o que falta dos índices. Se o processo sobe
   depois do horário, roda na hora.
 - **O livro mudou no passado** (importação da B3, lançamento antigo digitado,
   editado ou apagado, provento, ativo que mudou de símbolo ou de preço
-  manual): gatilhos no Postgres (migração `0013`) marcam a série da pessoa
-  como suja desde a menor data envolvida (`performance_rebuilds.dirty_since`).
+  manual): gatilhos no Postgres (migração `0013`, por carteira desde a
+  `0045`) marcam a série da carteira como suja desde a menor data envolvida
+  (`performance_rebuilds.dirty_since`).
   Marcar no banco pega toda escrita, venha da tela, do "Já comprei" ou da
   importação, sem cada caminho precisar lembrar. Uma tarefa em segundo plano
   olha as marcas a cada 10 s e refaz cada série **só dali em diante**: continua
@@ -210,11 +212,12 @@ perda no dia do evento.
   caminho fica para a rodada seguinte).
 - **Preço que chega para um dia que já passou** (o histórico de um ativo novo,
   o fechamento de ontem do câmbio) marca como suja, daquele dia em diante, a
-  série de quem tem o ativo.
+  série de cada carteira que tem o ativo.
 - A cotação ao vivo (o evento `prices`) **não** mexe na série: ela muda o
   ponto parcial de hoje, calculado na hora em cada leitura.
 - Enquanto a série espera ser refeita, as rotas dizem desde quando
-  (`rebuilding_since`) e a tela avisa e pergunta de novo a cada 5 s.
+  (`rebuilding_since`; em "Todas", a marca mais antiga das carteiras) e a tela
+  avisa e pergunta de novo a cada 5 s.
 
 **Duas réplicas:** a tarefa diária e a reconstrução usam o mesmo advisory lock
 `JOB_LOCK_KEY` (`pg_try_advisory_lock`, sem esperar): só uma réplica escreve
@@ -227,6 +230,77 @@ caches só inserem data nova.
 **Hoje parcial:** antes da foto do dia, as rotas calculam hoje na hora (da
 última foto até hoje, com a cotação do momento onde ainda não há fechamento),
 sem gravar, e marcam o ponto com `partial: true`.
+
+## Várias carteiras: a série de "Todas"
+
+Cada carteira tem a própria série, gravada (`portfolio_snapshots`, uma foto
+por carteira e dia). A de "Todas" (`/portfolios/all/…`) **não é gravada**: é
+calculada na leitura (`performance::series` com `Scope::All`, regra pura em
+`domain::performance::aggregate`), das séries das carteiras não arquivadas.
+
+**Somar cotas não vale.** Cada carteira começa com a cota 1 num dia diferente
+e tem o próprio número de cotas; a soma (ou a média) das cotas não mede nada.
+O que soma entre carteiras é o dinheiro do dia: patrimônio `P`, fluxo `F`,
+proventos `R` e custo da compra `C` — os quatro são somas por ativo, e os
+ativos de carteiras diferentes não se misturam. Então "Todas" é a mesma conta
+da cota aplicada às somas do dia `d`:
+
+```
+ΣP_d = Σ P_d(carteira)     ΣF_d = Σ F_d(carteira)
+ΣR_d = Σ R_d(carteira)     ΣC_d = Σ C_d(carteira)
+
+cota_d = advance_day(cota_{d−1}, ΣP_d, ΣF_d − ΣR_d, ΣC_d)
+       = (ΣP_d − ΣF_d + ΣR_d − ΣC_d) / cotas_{d−1} × ΣP_d / (ΣP_d − ΣC_d)
+cotas_d = ΣP_d / cota_d          (primeiro dia: cota 1)
+```
+
+É exatamente a série que sairia de refazer o livro de todas as carteiras
+juntas (o proptest `aggregate_is_the_book_of_all_portfolios`, em
+`domain/retro.rs`, confere dia a dia: patrimônio, fluxo, provento, custo e
+cota iguais; e o agregado de uma carteira só é a própria série dela). Com uma
+carteira só, "Todas" responde o mesmo que ela.
+
+- **Carteira que começa depois** entra no dia do primeiro lançamento dela,
+  com o patrimônio inteiro no fluxo (como toda série começa): não é ganho.
+- **Dia que falta no meio de uma série** (a tarefa não rodou) repete o
+  patrimônio do último dia daquela carteira, sem fluxo, provento nem custo —
+  a regra do fim de semana. A soma não cai a zero.
+- **A foto de hoje** de cada carteira entra como sempre (gravada ou parcial);
+  o ponto de "Todas" é parcial se alguma das carteiras estiver parcial.
+- **Transferência entre carteiras** (`transfer_out` numa, `transfer_in` na
+  outra, mesmo dia, mesmo ativo): em cada carteira é retirada e aporte pelo
+  preço do dia; em "Todas", `ΣF` se anula e a cota é a de quem não mexeu em
+  nada. Não é aporte nem resgate. (A perna da transferência entra na série
+  pelo preço do dia, sem custo da compra: é o que o livro da fatia A grava.)
+
+**Exemplo fictício.** Carteira A: R$ 1.000 no dia 1, R$ 1.100 no dia 2 (o
+preço subiu 10%) e R$ 1.100 no dia 3. Carteira B: nasce no dia 2 com R$ 500 e
+vale R$ 550 no dia 3 (+10%).
+
+| Dia | ΣP | ΣF | Cota de "Todas" | Cotas |
+|---|---|---|---|---|
+| 1 | 1.000 | 1.000 | 1 | 1.000 |
+| 2 | 1.600 | 500 | (1.600 − 500) / 1.000 = 1,1 | 1.454,545… |
+| 3 | 1.650 | 0 | 1.650 / 1.454,545… = 1,134375 | 1.454,545… |
+
+"Todas" rendeu 13,44% no período: os 10% da A no dia 2 (só ela existia) e,
+no dia 3, os R$ 50 da B sobre os R$ 1.600 do conjunto (3,125%). A média das
+cotas (A em 1,1 e B em 1,1) daria 10% — errado: a B já entrou no dia 2 pelo
+preço do dia.
+
+Transferência no mesmo exemplo: se no dia 2 a A tivesse mandado metade das
+cotas (R$ 550 pelo preço do dia) para a B, seria `F = −550` na A e
+`F = +550` na B; em "Todas", `ΣF = 0` e `ΣP = 1.100`: a cota vai a 1,1 como
+se nada tivesse acontecido.
+
+**O que mais vem da soma.** Patrimônio × aportado (`/history/net-worth`) lê
+`ΣP`, `ΣF` e `ΣR` da mesma série. Risco (`/risk`) mede a cota de "Todas" (só
+fotos gravadas) e os pesos e correlações da união das posições: o mesmo papel
+em duas carteiras é uma posição só. Por classe, atribuição
+(`/performance/classes`, `/performance/attribution`) e alocação no tempo
+(`/history/allocation`) refazem os ativos de todas as carteiras juntos (cada
+ativo com o próprio livro). A alocação de "Todas" com mais de uma carteira não
+tem meta (`has_targets: false`).
 
 ## Fontes
 

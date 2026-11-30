@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use sqlx::FromRow;
 use time::{Date, OffsetDateTime};
-use uuid::Uuid;
 
 use super::decode_error;
 use super::{Store, StoreError};
@@ -18,6 +17,7 @@ use crate::domain::fundamentals::{
     fund_months, quarterly_results, AssetFundamentals, FilingKind, FundMonth, FundMonthFigures,
     QuarterlyResults, Receipts, Template, Unsupported,
 };
+use crate::domain::portfolio::Scope;
 
 /// Quantos meses a série do FII mostra.
 pub const FUND_MONTHS: usize = 12;
@@ -69,14 +69,15 @@ struct MonthRow {
 }
 
 impl Store {
-    /// Os resultados dos ativos da carteira da pessoa, por símbolo, com a
-    /// mesma cobertura dos fundamentos (ETF, BDR, fora da B3 e o que ainda não
-    /// foi buscado vêm como [`AssetResults::Unsupported`] com o motivo).
-    pub async fn results_for_user(
+    /// Os resultados dos ativos do alcance (uma carteira ou "Todas"), por
+    /// símbolo, com a mesma cobertura dos fundamentos (ETF, BDR, fora da B3 e
+    /// o que ainda não foi buscado vêm como [`AssetResults::Unsupported`] com o
+    /// motivo).
+    pub async fn results_for_scope(
         &self,
-        user: Uuid,
+        scope: &Scope,
     ) -> Result<HashMap<String, AssetResults>, StoreError> {
-        let fundamentals = self.fundamentals_for_user(user).await?;
+        let fundamentals = self.fundamentals_for_scope(scope).await?;
         let codes: Vec<i32> = fundamentals
             .values()
             .filter_map(|f| match f {

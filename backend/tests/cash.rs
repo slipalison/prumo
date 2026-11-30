@@ -17,6 +17,7 @@ use common::*;
 use prumo::auth::DevAuthenticator;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
 use prumo::domain::income::today_in_brazil;
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::http::dto::LivePricesDto;
 use prumo::http::{AppState, BuildInfo};
 use prumo::income::IncomeService;
@@ -735,7 +736,9 @@ async fn total_profit_is_capital_gain_plus_income_and_says_when_partial(
 
     // O stream carrega o mesmo bloco: o ganho não realizado muda com o preço.
     let user = env.store.ensure_user("cx-lucro@prumo.test").await.unwrap();
-    let view = service::portfolio(&env.store, user).await.unwrap();
+    let view = service::portfolio(&env.store, user, &Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     let live = serde_json::to_value(LivePricesDto::from(&view)).unwrap();
     assert_eq!(live["profit"]["total"], 486.0);
     assert_eq!(live["profit"]["partial"], true);

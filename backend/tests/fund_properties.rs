@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::fundamentals::{FundMonth, FundReport};
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fund_properties::PropertiesService;
 use prumo::fundamentals::download::Validators;
@@ -688,7 +689,11 @@ async fn the_fundamentals_card_skips_a_quarter_filled_with_ones_and_says_which()
     service(&db.store, &cvm).round(NOW).await;
 
     // Sem a guarda o card mostraria 80% (4 de 5 imóveis a 100%, todos de 1000 m²).
-    let by_symbol = db.store.fundamentals_for_user(user).await.unwrap();
+    let by_symbol = db
+        .store
+        .fundamentals_for_scope(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     let Some(prumo::domain::fundamentals::AssetFundamentals::Fund(fund)) = by_symbol.get("FLAG11")
     else {
         panic!("FLAG11: {by_symbol:?}");

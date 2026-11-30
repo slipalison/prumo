@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::dto::decimal_out;
 use super::{ApiQuery, AppState, CurrentUser};
 use crate::domain::income::today_in_brazil;
+use crate::domain::portfolio::Scope;
 use crate::domain::projection::income::{project, Driver, Group, IncomePremises};
 use crate::domain::projection::rates::PathSource;
 use crate::domain::projection::{fraction, percent, to_decimal, DEFAULT_SPREAD_PERCENT};
@@ -198,6 +199,7 @@ fn totals(low: f64, base: f64, high: f64) -> TotalsDto {
 pub async fn income_projection(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<ProjectionQuery>,
 ) -> ApiResult<Json<IncomeProjectionDto>> {
     let horizon = query.months.unwrap_or(HORIZONS[0]);
@@ -216,7 +218,7 @@ pub async fn income_projection(
 
     let now = OffsetDateTime::now_utc();
     let today = today_in_brazil(now);
-    let view = service::portfolio(&state.store, user.id).await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let income = state.income.estimate(&view, today).await;
     let outlook = Outlook::load(&state.store, today).await?;
     let path = outlook.path(today, horizon, cdi, ipca);

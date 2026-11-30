@@ -390,3 +390,16 @@ vezes as cotas da data com, **líquido**, arredondado como o provento
 automático; pelo Yahoo, a conta de antes (na base do provedor), líquida dos
 30% nos EUA e bruta numa ação da B3 (o Yahoo não separa o JCP). É o que o yield
 on cost usa quando nada foi recebido.
+
+## Várias carteiras
+
+Ligar e desligar é da pessoa (`users.income_auto`, `/income/auto` sem
+prefixo) e vale para todas as carteiras. A rodada refaz carteira por carteira
+(arquivadas inclusive), cada uma numa transação com o lock dela
+(`income_auto:{carteira}`; a carteira 1 tem a chave de antes, o id da pessoa):
+o livro, os proventos conhecidos e os automáticos apagados
+(`income_auto_dismissed.portfolio_id`) são da carteira. O mesmo papel em duas
+carteiras recebe o automático em cada uma, com as cotas de cada livro.
+Desligar apaga os automáticos de todas, com o lock de cada carteira na ordem
+do id. A tela mostra a união: os papéis cobertos aparecem uma vez; cada
+pendência de evento em ações é de um ativo, de uma carteira.

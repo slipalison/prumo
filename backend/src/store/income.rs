@@ -1,8 +1,10 @@
 //! Proventos, a meta de renda mensal das rotas de `/income/goal` (o tipo
 //! `Objective` mora em `store/objectives.rs`) e o cache do histórico de
 //! dividendos por cota.
-//! Tudo o que é da pessoa filtra pelo dono; o cache de dividendos é
-//! compartilhado, como `quotes`.
+//! Provento é por carteira: a leitura recebe o alcance (`portfolio_id =
+//! any($1)`, "Todas" lê todas) e a escrita, a carteira. A meta de renda é do
+//! alcance (`store/objectives.rs`). O cache de dividendos é compartilhado,
+//! como `quotes`.
 
 use std::collections::HashMap;
 
@@ -11,15 +13,21 @@ use sqlx::FromRow;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use super::objectives::{objective_columns, Objective, ObjectiveRow};
+use super::objectives::{
+    income_goal_lock, objective_columns, owner_binds, owner_filter, Objective, ObjectiveOwner,
+    ObjectiveRow,
+};
 use super::{decode_error, is_unique_violation, Store, StoreError};
 use crate::dividends::{DividendEvent, DividendHistory};
 use crate::domain::income::{status, Entry, IncomeAmounts, IncomeKind, IncomeSource, IncomeStatus};
+use crate::domain::portfolio::{PortfolioId, Scope};
 
 /// Um provento gravado.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IncomeEvent {
     pub id: Uuid,
+    /// A carteira do provento (em "Todas", cada um diz de qual veio).
+    pub portfolio_id: PortfolioId,
     pub asset_id: Option<Uuid>,
     pub symbol: Option<String>,
     pub display_name: String,
@@ -109,6 +117,7 @@ pub struct IncomeFilter {
 #[derive(FromRow)]
 struct IncomeRow {
     id: Uuid,
+    portfolio_id: Uuid,
     asset_id: Option<Uuid>,
     symbol: Option<String>,
     display_name: String,
@@ -126,7 +135,7 @@ struct IncomeRow {
 
 macro_rules! income_columns {
     () => {
-        "id, asset_id, symbol, display_name, kind, ex_date, pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref"
+        "id, portfolio_id, asset_id, symbol, display_name, kind, ex_date, pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref"
     };
 }
 
@@ -136,6 +145,7 @@ impl TryFrom<IncomeRow> for IncomeEvent {
     fn try_from(row: IncomeRow) -> Result<Self, Self::Error> {
         Ok(IncomeEvent {
             id: row.id,
+            portfolio_id: PortfolioId(row.portfolio_id),
             asset_id: row.asset_id,
             symbol: row.symbol,
             display_name: row.display_name,
@@ -162,17 +172,17 @@ pub struct CachedDividends {
 }
 
 impl Store {
-    /// Os proventos da pessoa, do pagamento mais novo para o mais velho.
+    /// Os proventos do alcance, do pagamento mais novo para o mais velho.
     pub async fn income_events(
         &self,
-        user: Uuid,
+        scope: &Scope,
         filter: &IncomeFilter,
     ) -> Result<Vec<IncomeEvent>, StoreError> {
         let rows: Vec<IncomeRow> = sqlx::query_as(concat!(
             "select ",
             income_columns!(),
             " from income_events
-              where user_id = $1
+              where portfolio_id = any($1)
                 and ($2::date is null or pay_date >= $2)
                 and ($3::date is null or pay_date <= $3)
                 and ($4::uuid is null or asset_id = $4)
@@ -182,7 +192,7 @@ impl Store {
               order by pay_date desc, created_at desc, id
               limit $7"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .bind(filter.from)
         .bind(filter.to)
         .bind(filter.asset)
@@ -197,15 +207,15 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Todo o livro de proventos, do pagamento mais velho para o mais novo —
-    /// o que a tela Renda soma.
-    pub async fn income_ledger(&self, user: Uuid) -> Result<Vec<IncomeEvent>, StoreError> {
+    /// Todo o livro de proventos do alcance, do pagamento mais velho para o
+    /// mais novo — o que a tela Renda soma.
+    pub async fn income_ledger(&self, scope: &Scope) -> Result<Vec<IncomeEvent>, StoreError> {
         let rows: Vec<IncomeRow> = sqlx::query_as(concat!(
             "select ",
             income_columns!(),
-            " from income_events where user_id = $1 order by pay_date, created_at, id"
+            " from income_events where portfolio_id = any($1) order by pay_date, created_at, id"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -214,35 +224,38 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    /// O provento, se for do alcance.
     pub async fn income_event(
         &self,
-        user: Uuid,
+        scope: &Scope,
         id: Uuid,
     ) -> Result<Option<IncomeEvent>, StoreError> {
         let row: Option<IncomeRow> = sqlx::query_as(concat!(
             "select ",
             income_columns!(),
-            " from income_events where user_id = $1 and id = $2"
+            " from income_events where portfolio_id = any($1) and id = $2"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(IncomeEvent::try_from).transpose()?)
     }
 
-    /// Grava um provento. `Duplicate` quando o `external_ref` já existe para a
-    /// pessoa (a importação repetida não duplica).
+    /// Grava um provento na carteira. `Duplicate` quando o `external_ref` já
+    /// existe na carteira (a importação repetida não duplica).
     pub async fn insert_income_event(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         new: &NewIncomeEvent,
     ) -> Result<IncomeEvent, StoreError> {
         let result: Result<IncomeRow, sqlx::Error> = sqlx::query_as(concat!(
             "insert into income_events
                 (id, user_id, asset_id, symbol, display_name, kind, ex_date, pay_date,
-                 amount_per_unit, quantity, gross, withholding, net, source, external_ref)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                 amount_per_unit, quantity, gross, withholding, net, source, external_ref,
+                 portfolio_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              returning ",
             income_columns!()
         ))
@@ -261,6 +274,7 @@ impl Store {
         .bind(new.amounts.net)
         .bind(new.source.as_str())
         .bind(&new.external_ref)
+        .bind(portfolio.as_uuid())
         .fetch_one(&self.pool)
         .await;
         match result {
@@ -274,7 +288,7 @@ impl Store {
     /// veio de extrato é o que o extrato diz.
     pub async fn update_manual_income_event(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         id: Uuid,
         fields: &IncomeFields,
     ) -> Result<Option<IncomeEvent>, StoreError> {
@@ -282,11 +296,11 @@ impl Store {
             "update income_events set
                 kind = $3, ex_date = $4, pay_date = $5, amount_per_unit = $6,
                 quantity = $7, gross = $8, withholding = $9, net = $10
-              where user_id = $1 and id = $2 and source = 'manual'
+              where portfolio_id = $1 and id = $2 and source = 'manual'
               returning ",
             income_columns!()
         ))
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .bind(fields.kind.as_str())
         .bind(fields.ex_date)
@@ -303,34 +317,43 @@ impl Store {
 
     /// Apaga um provento. O automático apagado (`b3_announcement`) fica
     /// lembrado na mesma instrução, para a próxima rodada não o recriar.
-    pub async fn delete_income_event(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
+    pub async fn delete_income_event(
+        &self,
+        portfolio: PortfolioId,
+        id: Uuid,
+    ) -> Result<bool, StoreError> {
         let (deleted,): (i64,) = sqlx::query_as(
             "with gone as (
-                 delete from income_events where user_id = $1 and id = $2
-                 returning source, external_ref
+                 delete from income_events where portfolio_id = $1 and id = $2
+                 returning user_id, portfolio_id, source, external_ref
              ), remembered as (
-                 insert into income_auto_dismissed (user_id, external_ref)
-                 select $1, external_ref from gone
+                 insert into income_auto_dismissed (user_id, portfolio_id, external_ref)
+                 select user_id, portfolio_id, external_ref from gone
                   where source = 'b3_announcement' and external_ref is not null
                  on conflict do nothing
              )
              select count(*) from gone",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .fetch_one(&self.pool)
         .await?;
         Ok(deleted == 1)
     }
 
-    /// A meta de renda mensal da pessoa, se houver.
-    pub async fn income_goal(&self, user: Uuid) -> Result<Option<Objective>, StoreError> {
+    /// A meta de renda mensal do alcance (a da carteira, ou a de "Todas"), se
+    /// houver.
+    pub async fn income_goal(&self, scope: &Scope) -> Result<Option<Objective>, StoreError> {
+        let (portfolio, user) = owner_binds(scope);
         let row: Option<ObjectiveRow> = sqlx::query_as(concat!(
             "select ",
             objective_columns!(),
-            " from objectives where user_id = $1 and kind = 'monthly_income'
+            " from objectives where ",
+            owner_filter!(),
+            " and kind = 'monthly_income'
               order by created_at desc, id limit 1"
         ))
+        .bind(portfolio)
         .bind(user)
         .fetch_optional(&self.pool)
         .await?;
@@ -338,25 +361,30 @@ impl Store {
     }
 
     /// Cria a meta de renda mensal ou troca o valor da que existe (e zera a
-    /// data de conquista: meta nova, conquista nova). Uma meta por pessoa; o
+    /// data de conquista: meta nova, conquista nova). Uma meta por alcance; o
     /// lock da transação impede dois `PUT` simultâneos de criarem duas.
     pub async fn set_income_goal(
         &self,
-        user: Uuid,
+        owner: ObjectiveOwner,
         target: Decimal,
     ) -> Result<Objective, StoreError> {
+        let ObjectiveOwner { user, portfolio } = owner;
+        let portfolio = portfolio.map(PortfolioId::as_uuid);
         let mut tx = self.pool.begin().await?;
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-            .bind(format!("income_goal:{user}"))
+            .bind(income_goal_lock(user, owner.portfolio))
             .execute(&mut *tx)
             .await?;
         let updated: Option<ObjectiveRow> = sqlx::query_as(concat!(
-            "update objectives set target = $2, achieved_at = null
-              where user_id = $1 and kind = 'monthly_income'
+            "update objectives set target = $3, achieved_at = null
+              where ",
+            owner_filter!(),
+            " and kind = 'monthly_income'
               returning ",
             objective_columns!()
         ))
-        .bind(user)
+        .bind(portfolio)
+        .bind(Some(user))
         .bind(target)
         .fetch_optional(&mut *tx)
         .await?;
@@ -364,13 +392,14 @@ impl Store {
             Some(row) => row,
             None => {
                 sqlx::query_as(concat!(
-                    "insert into objectives (id, user_id, kind, target)
-                     values ($1, $2, 'monthly_income', $3) returning ",
+                    "insert into objectives (id, user_id, kind, target, portfolio_id)
+                     values ($1, $2, 'monthly_income', $3, $4) returning ",
                     objective_columns!()
                 ))
                 .bind(Uuid::new_v4())
                 .bind(user)
                 .bind(target)
+                .bind(portfolio)
                 .fetch_one(&mut *tx)
                 .await?
             }
@@ -379,12 +408,17 @@ impl Store {
         Ok(Objective::try_from(row)?)
     }
 
-    pub async fn delete_income_goal(&self, user: Uuid) -> Result<bool, StoreError> {
-        let done =
-            sqlx::query("delete from objectives where user_id = $1 and kind = 'monthly_income'")
-                .bind(user)
-                .execute(&self.pool)
-                .await?;
+    pub async fn delete_income_goal(&self, scope: &Scope) -> Result<bool, StoreError> {
+        let (portfolio, user) = owner_binds(scope);
+        let done = sqlx::query(concat!(
+            "delete from objectives where ",
+            owner_filter!(),
+            " and kind = 'monthly_income'"
+        ))
+        .bind(portfolio)
+        .bind(user)
+        .execute(&self.pool)
+        .await?;
         Ok(done.rows_affected() > 0)
     }
 

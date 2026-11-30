@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::{decode_error, Asset, AssetRow, NewAsset, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::ledger::{self, Entry, Kind, Position};
+use crate::domain::portfolio::Scope;
 
 /// De onde veio o lançamento.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -438,11 +439,11 @@ impl Store {
 
     /// A posição em cache de cada ativo da pessoa. Uma leitura indexada de
     /// `assets`, sem tocar no livro: é o que a carteira (e o stream) usa.
-    pub async fn positions(&self, user: Uuid) -> Result<HashMap<Uuid, Position>, StoreError> {
+    pub async fn positions(&self, scope: &Scope) -> Result<HashMap<Uuid, Position>, StoreError> {
         let rows: Vec<(Uuid, Decimal, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
-            "select id, quantity, cost_basis, realized_gain from assets where user_id = $1",
+            "select id, quantity, cost_basis, realized_gain from assets where portfolio_id = any($1)",
         )
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows

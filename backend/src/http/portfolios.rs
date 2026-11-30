@@ -47,8 +47,6 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/fundamentals/holding",
     "/funds/{symbol}/properties",
     "/compare",
-    "/news",
-    "/fii/magic-number",
     "/market/screen",
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
@@ -84,6 +82,10 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/income/goal"),
     ("GET", "/cash"),
     ("GET", "/analysis"),
+    // As regras de "Todas" são as da carteira 1; em "Todas" o `PUT` só muda o
+    // Bazin e os prêmios dos FIIs, que são da pessoa (regra é 422).
+    ("GET", "/analysis/rules"),
+    ("PUT", "/analysis/rules"),
     ("GET", "/health"),
     ("GET", "/history/net-worth"),
     ("GET", "/history/allocation"),
@@ -96,6 +98,9 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/agenda/unusual-income"),
     ("GET", "/results"),
     ("GET", "/compare/returns"),
+    // Sem símbolo: as notícias dos papéis do alcance (em "Todas", a união).
+    ("GET", "/news"),
+    ("GET", "/fii/magic-number"),
     ("GET", "/objectives"),
     ("POST", "/objectives"),
     ("POST", "/objectives/impact"),

@@ -25,6 +25,7 @@ use prumo::domain::fundamentals::{
     Unsupported,
 };
 use prumo::domain::fundamentals::{FundMonth, FundReport};
+use prumo::domain::portfolio::{PortfolioId, Scope as PortfolioScope};
 use prumo::domain::sector::SectorSource;
 use prumo::domain::tax::irpf::PayerSource;
 use prumo::fundamentals::b3::{parse_issuer, B3Issuers, IssuerDirectory, IssuerInfo, ListedFund};
@@ -441,7 +442,11 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
     let codes = FakeCodes::with(&[("UMUM", Some(99901)), ("ETFX", None)]);
 
     // Antes da primeira rodada: tudo pendente, nada inventado.
-    let before = db.store.fundamentals_for_user(user).await.unwrap();
+    let before = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(
         before.get("UMUM3"),
         Some(&AssetFundamentals::Unsupported(Unsupported::Pending))
@@ -462,7 +467,11 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
     assert_eq!(report.updated, 10, "{report:?}");
     assert_eq!(report.unchanged, 1 + 11 + 2 + 4 + 18, "{report:?}");
 
-    let map = db.store.fundamentals_for_user(user).await.unwrap();
+    let map = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(map.len(), 5, "o CDB sem símbolo não entra");
     let m = company(&map, "UMUM3");
     assert_eq!(m.cvm_code, 99901);
@@ -616,7 +625,11 @@ async fn a_new_company_reads_the_files_again_for_it_alone() {
     assert_eq!(report.updated, 5, "{report:?}");
     assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
 
-    let map = db.store.fundamentals_for_user(other).await.unwrap();
+    let map = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(other)))
+        .await
+        .unwrap();
     let m = company(&map, "DOIS3");
     assert_eq!(m.judicial_recovery, Some(true));
     let y = m.years[4].figures.as_ref().unwrap();
@@ -624,7 +637,11 @@ async fn a_new_company_reads_the_files_again_for_it_alone() {
     assert_eq!(y.roe.gap(), Some(Gap::NonPositiveBase));
     assert_eq!(m.earnings_cagr.gap(), Some(Gap::NonPositiveEndpoint));
     // A primeira companhia continua inteira.
-    let first = db.store.fundamentals_for_user(user).await.unwrap();
+    let first = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(company(&first, "UMUM3").profitable_years.known, 5);
 
     // Tudo lido: a rodada seguinte não baixa nada.
@@ -655,7 +672,11 @@ async fn a_source_out_of_service_keeps_the_last_good_data() {
         .round(NOW + time::Duration::hours(21))
         .await;
     assert!(report.failed >= 5, "{report:?}");
-    let map = db.store.fundamentals_for_user(user).await.unwrap();
+    let map = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(company(&map, "UMUM3").profitable_years.known, 5);
     assert!(matches!(
         map.get("FICT11"),
@@ -682,7 +703,10 @@ async fn a_source_out_of_service_keeps_the_last_good_data() {
     assert!(broken.failed >= 5, "{broken:?}");
     assert_eq!(
         company(
-            &db.store.fundamentals_for_user(user).await.unwrap(),
+            &db.store
+                .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+                .await
+                .unwrap(),
             "UMUM3"
         )
         .profitable_years
@@ -704,7 +728,11 @@ async fn a_source_out_of_service_keeps_the_last_good_data() {
         .round(NOW + time::Duration::hours(29))
         .await;
     assert_eq!(b3_down.codes_failed, 1);
-    let map = db.store.fundamentals_for_user(newcomer).await.unwrap();
+    let map = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(newcomer)))
+        .await
+        .unwrap();
     assert_eq!(
         map.get("SEMB3"),
         Some(&AssetFundamentals::Unsupported(Unsupported::Pending))
@@ -803,7 +831,10 @@ async fn a_restatement_wins_and_an_older_version_never_undoes_it() {
     let revenue = |store: &Store| {
         let store = store.clone();
         async move {
-            let map = store.fundamentals_for_user(user).await.unwrap();
+            let map = store
+                .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+                .await
+                .unwrap();
             company(&map, "NOVE3").years[4]
                 .figures
                 .as_ref()
@@ -849,7 +880,11 @@ async fn a_restatement_wins_and_an_older_version_never_undoes_it() {
         )
         .await
         .unwrap();
-    let pending = db.store.fundamentals_for_user(other).await.unwrap();
+    let pending = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(other)))
+        .await
+        .unwrap();
     assert_eq!(
         pending.get("ZERO3"),
         Some(&AssetFundamentals::Unsupported(Unsupported::Pending))
@@ -859,7 +894,11 @@ async fn a_restatement_wins_and_an_older_version_never_undoes_it() {
         .save_company_filings("annual:2025", &[], &v, &both, NOW)
         .await
         .unwrap();
-    let none = db.store.fundamentals_for_user(other).await.unwrap();
+    let none = db
+        .store
+        .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(other)))
+        .await
+        .unwrap();
     assert_eq!(
         none.get("ZERO3"),
         Some(&AssetFundamentals::Unsupported(Unsupported::NoFilings))
@@ -962,7 +1001,7 @@ async fn a_new_asset_wakes_the_task_without_waiting_the_hour() {
         async move {
             matches!(
                 store
-                    .fundamentals_for_user(user)
+                    .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
                     .await
                     .unwrap()
                     .get("WEGE3"),
@@ -1164,7 +1203,12 @@ async fn two_funds_on_one_isin_resolve_to_the_same_fund_everywhere() {
     let issuers = vec!["FICT".to_owned()];
 
     // Sem a B3: o que declara o ISIN há mais tempo, em todos os caminhos.
-    let fund = fund_of(&store.fundamentals_for_user(user).await.unwrap());
+    let fund = fund_of(
+        &store
+            .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+            .await
+            .unwrap(),
+    );
     assert_eq!(fund.cnpj, OLD_FUND);
     assert_eq!(fund.nav_per_share.value(), Some(dec!(100)));
     let (_, payers) = store.tax_payers(&[], &issuers).await.unwrap();
@@ -1215,7 +1259,12 @@ async fn two_funds_on_one_isin_resolve_to_the_same_fund_everywhere() {
     );
     // O informe falso da rodada traz um terceiro fundo com o mesmo ISIN: a B3
     // manda.
-    let fund = fund_of(&store.fundamentals_for_user(user).await.unwrap());
+    let fund = fund_of(
+        &store
+            .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
+            .await
+            .unwrap(),
+    );
     assert_eq!(fund.cnpj, NEW_FUND);
     assert_eq!(fund.nav_per_share.value(), Some(dec!(0.75)));
     assert_eq!(
@@ -1258,7 +1307,7 @@ async fn two_funds_on_one_isin_resolve_to_the_same_fund_everywhere() {
         .unwrap();
     assert_eq!(
         store
-            .fundamentals_for_user(user)
+            .fundamentals_for_scope(&PortfolioScope::One(PortfolioId(user)))
             .await
             .unwrap()
             .get("FICT11"),

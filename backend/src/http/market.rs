@@ -162,7 +162,7 @@ async fn marks(
         .collect();
     let held = state
         .store
-        .assets(user)
+        .assets(&state.store.person_scope(user).await?)
         .await?
         .into_iter()
         .filter(|a| matches!(a.asset_class, AssetClass::BrStocks | AssetClass::BrReits))

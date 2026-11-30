@@ -11,6 +11,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::{decimal, decimal_out, optional_decimal, PlanDto};
+use super::portfolios::WritablePortfolio;
 use super::yoc::{PortfolioYieldDto, YieldDto, YieldReport};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::{Market, UnitKind};
@@ -20,6 +21,7 @@ use crate::domain::income::{
     amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
     IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ProgressBasis,
 };
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
 use crate::domain::projection::progress::{Estimated, Received};
 use crate::domain::yoc::asset_yield;
@@ -28,7 +30,8 @@ use crate::income::PortfolioIncome;
 use crate::objectives::{estimated_income, income_progress, needs_estimate, received_income};
 use crate::service;
 use crate::store::{
-    Asset, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent, Objective, StoreError,
+    Asset, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent, Objective, ObjectiveOwner,
+    StoreError,
 };
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -123,6 +126,8 @@ pub struct IncomeGoalRequest {
 #[derive(Debug, Serialize)]
 pub struct IncomeEventDto {
     pub id: Uuid,
+    /// A carteira do provento (em "Todas", de qual delas veio).
+    pub portfolio_id: PortfolioId,
     pub asset_id: Option<Uuid>,
     pub symbol: Option<String>,
     pub display_name: String,
@@ -150,6 +155,7 @@ impl IncomeEventDto {
     fn new(event: &IncomeEvent, today: Date) -> Self {
         Self {
             id: event.id,
+            portfolio_id: event.portfolio_id,
             asset_id: event.asset_id,
             symbol: event.symbol.clone(),
             display_name: event.display_name.clone(),
@@ -511,10 +517,10 @@ async fn goal_with_progress(
 
 async fn summary_of(
     state: &AppState,
-    user: Uuid,
+    scope: &Scope,
     today: Date,
 ) -> ApiResult<(IncomeSummary, Vec<IncomeEvent>)> {
-    let ledger = state.store.income_ledger(user).await?;
+    let ledger = state.store.income_ledger(scope).await?;
     let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
     Ok((summarize(&entries, today), ledger))
 }
@@ -522,13 +528,18 @@ async fn summary_of(
 /// A meta com o progresso, para as rotas que não calculam o resumo inteiro: a
 /// estimativa só é buscada quando o livro ainda não tem nada recebido na
 /// janela do modo da meta.
-async fn goal_for(state: &AppState, user: Uuid, objective: Objective) -> ApiResult<GoalDto> {
+async fn goal_for(
+    state: &AppState,
+    user: Uuid,
+    scope: &Scope,
+    objective: Objective,
+) -> ApiResult<GoalDto> {
     let (today, now) = today_and_now();
-    let ledger = state.store.income_ledger(user).await?;
+    let ledger = state.store.income_ledger(scope).await?;
     let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
     let received = received_income(&entries, today);
     let estimated = if needs_estimate(&objective, received) {
-        let view = service::portfolio(&state.store, user).await?;
+        let view = service::portfolio(&state.store, user, scope).await?;
         estimated_income(&state.income.estimate(&view, today).await)
     } else {
         Estimated::default()
@@ -540,7 +551,7 @@ async fn goal_for(state: &AppState, user: Uuid, objective: Objective) -> ApiResu
 /// renda fixa por valor não há cota, e o valor recebido é "1 × valor".
 async fn entitled_quantity(
     state: &AppState,
-    user: Uuid,
+    portfolio: PortfolioId,
     asset: &Asset,
     ex_date: Option<Date>,
     pay_date: Option<Date>,
@@ -550,7 +561,10 @@ async fn entitled_quantity(
     let quantity = match asset.market().unit_kind() {
         UnitKind::Value => Decimal::ONE,
         UnitKind::Whole | UnitKind::Fractional | UnitKind::Hundredth => {
-            let entries = state.store.asset_entries(user, asset.id).await?;
+            let entries = state
+                .store
+                .asset_entries(&Scope::One(portfolio), asset.id)
+                .await?;
             quantity_on(&entries, on).map_err(StoreError::Ledger)?
         }
     };
@@ -564,7 +578,7 @@ async fn entitled_quantity(
 
 pub async fn list(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<IncomeQuery>,
 ) -> ApiResult<Json<Vec<IncomeEventDto>>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT);
@@ -587,7 +601,7 @@ pub async fn list(
         today,
         limit,
     };
-    let events = state.store.income_events(user.id, &filter).await?;
+    let events = state.store.income_events(&scope, &filter).await?;
     Ok(Json(
         events
             .iter()
@@ -599,11 +613,12 @@ pub async fn list(
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateIncomeRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let asset = state
         .store
-        .asset(user.id, body.asset_id)
+        .asset(&Scope::One(portfolio), body.asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let quantity = match body.quantity {
@@ -611,7 +626,7 @@ pub async fn create(
         None => {
             // Sem quantidade, vale a do livro na data com.
             let entitled =
-                entitled_quantity(&state, user.id, &asset, body.ex_date, Some(body.pay_date))
+                entitled_quantity(&state, portfolio, &asset, body.ex_date, Some(body.pay_date))
                     .await?;
             if entitled.quantity <= Decimal::ZERO {
                 return Err(ApiError::validation(format!(
@@ -647,7 +662,10 @@ pub async fn create(
         source: IncomeSource::Manual,
         external_ref: None,
     };
-    let event = state.store.insert_income_event(user.id, &new).await?;
+    let event = state
+        .store
+        .insert_income_event(user.id, portfolio, &new)
+        .await?;
     let (today, _) = today_and_now();
     Ok((
         StatusCode::CREATED,
@@ -657,13 +675,14 @@ pub async fn create(
 
 pub async fn update(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateIncomeRequest>,
 ) -> ApiResult<Json<IncomeEventDto>> {
+    let scope = Scope::One(portfolio);
     let current = state
         .store
-        .income_event(user.id, id)
+        .income_event(&scope, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if current.source != IncomeSource::Manual {
@@ -675,7 +694,7 @@ pub async fn update(
     let market = match current.asset_id {
         Some(asset_id) => state
             .store
-            .asset(user.id, asset_id)
+            .asset(&scope, asset_id)
             .await?
             .map_or(Market::B3, |asset| {
                 asset
@@ -695,7 +714,7 @@ pub async fn update(
     )?;
     let event = state
         .store
-        .update_manual_income_event(user.id, id, &fields)
+        .update_manual_income_event(portfolio, id, &fields)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let (today, _) = today_and_now();
@@ -704,10 +723,10 @@ pub async fn update(
 
 pub async fn delete(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_income_event(user.id, id).await? {
+    if state.store.delete_income_event(portfolio, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
@@ -717,17 +736,18 @@ pub async fn delete(
 pub async fn summary(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<IncomeSummaryDto>> {
     let (today, now) = today_and_now();
-    let (summary, ledger) = summary_of(&state, user.id, today).await?;
-    let view = service::portfolio(&state.store, user.id).await?;
+    let (summary, ledger) = summary_of(&state, &scope, today).await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let estimate = state
         .income
-        .estimate_with_ledger(user.id, &view, today)
+        .estimate_with_ledger(&scope, &view, today)
         .await;
     let yields = YieldReport::build(&view, &summary, &estimate);
 
-    let goal = match state.store.income_goal(user.id).await? {
+    let goal = match state.store.income_goal(&scope).await? {
         Some(objective) => {
             let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
             Some(
@@ -837,25 +857,30 @@ pub async fn summary(
 /// A tela usa para mostrar, antes de lançar, a quantidade que o servidor vai usar.
 pub async fn entitlement(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiQuery(query): ApiQuery<EntitlementQuery>,
 ) -> ApiResult<Json<EntitlementDto>> {
     let asset = state
         .store
-        .asset(user.id, query.asset)
+        .asset(&Scope::One(portfolio), query.asset)
         .await?
         .ok_or_else(ApiError::not_found)?;
     Ok(Json(
-        entitled_quantity(&state, user.id, &asset, query.ex_date, query.pay_date).await?,
+        entitled_quantity(&state, portfolio, &asset, query.ex_date, query.pay_date).await?,
     ))
 }
 
+/// A meta de renda do alcance: a da carteira, ou a de "Todas" (medida sobre a
+/// soma das carteiras).
 pub async fn get_goal(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<Option<GoalDto>>> {
-    match state.store.income_goal(user.id).await? {
-        Some(objective) => Ok(Json(Some(goal_for(&state, user.id, objective).await?))),
+    match state.store.income_goal(&scope).await? {
+        Some(objective) => Ok(Json(Some(
+            goal_for(&state, user.id, &scope, objective).await?,
+        ))),
         None => Ok(Json(None)),
     }
 }
@@ -863,18 +888,20 @@ pub async fn get_goal(
 pub async fn set_goal(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiJson(body): ApiJson<IncomeGoalRequest>,
 ) -> ApiResult<Json<GoalDto>> {
     let target = positive("A meta de renda", body.target)?;
-    let objective = state.store.set_income_goal(user.id, target).await?;
-    Ok(Json(goal_for(&state, user.id, objective).await?))
+    let owner = ObjectiveOwner {
+        user: user.id,
+        portfolio: scope.one(),
+    };
+    let objective = state.store.set_income_goal(owner, target).await?;
+    Ok(Json(goal_for(&state, user.id, &scope, objective).await?))
 }
 
-pub async fn delete_goal(
-    State(state): State<AppState>,
-    user: CurrentUser,
-) -> ApiResult<StatusCode> {
-    if state.store.delete_income_goal(user.id).await? {
+pub async fn delete_goal(State(state): State<AppState>, scope: Scope) -> ApiResult<StatusCode> {
+    if state.store.delete_income_goal(&scope).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())

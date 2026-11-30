@@ -10,6 +10,7 @@ use crate::domain::allocation::Targets;
 use crate::domain::allocation_history::{GoalVersion, MonthEnd};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::performance::Position;
+use crate::domain::portfolio::{PortfolioId, Scope};
 
 /// As metas de uma versão, lidas das linhas `(classe, pontos-base)`.
 fn targets_of(rows: &[(String, i32)]) -> Result<Targets, sqlx::Error> {
@@ -69,13 +70,16 @@ pub(super) async fn record_goal_version(
 }
 
 impl Store {
-    /// As versões das metas da pessoa, da mais antiga para a mais nova.
-    pub async fn goal_versions(&self, user: Uuid) -> Result<Vec<GoalVersion>, StoreError> {
+    /// As versões das metas da carteira, da mais antiga para a mais nova.
+    pub async fn goal_versions(
+        &self,
+        portfolio: PortfolioId,
+    ) -> Result<Vec<GoalVersion>, StoreError> {
         let rows: Vec<(Date, String, i32)> = sqlx::query_as(
             "select effective_on, asset_class, target_bp from goal_history
-              where user_id = $1 order by effective_on",
+              where portfolio_id = $1 order by effective_on",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .fetch_all(&self.pool)
         .await?;
         let mut versions: Vec<(Date, Vec<(String, i32)>)> = Vec::new();
@@ -97,30 +101,39 @@ impl Store {
             .map_err(StoreError::from)
     }
 
-    /// A última foto de cada mês da pessoa, a partir de `from` (todas, sem ele),
-    /// com as posições. Mês sem foto não aparece.
+    /// A última foto de cada mês do alcance, a partir de `from` (todas, sem
+    /// ele), com as posições. Em "Todas", a última de cada carteira no mês,
+    /// juntas (os ativos de carteiras diferentes não se misturam), na data da
+    /// mais nova. Mês sem foto não aparece.
     pub async fn month_end_positions(
         &self,
-        user: Uuid,
+        scope: &Scope,
         from: Option<Date>,
     ) -> Result<Vec<MonthEnd>, StoreError> {
         let rows: Vec<(Date, String)> = sqlx::query_as(
-            "select distinct on (date_trunc('month', date)) date, positions::text
+            "select distinct on (portfolio_id, date_trunc('month', date)) date, positions::text
                from portfolio_snapshots
-              where user_id = $1 and ($2::date is null or date >= $2)
-              order by date_trunc('month', date), date desc",
+              where portfolio_id = any($1) and ($2::date is null or date >= $2)
+              order by portfolio_id, date_trunc('month', date), date desc",
         )
-        .bind(user)
+        .bind(scope.ids())
         .bind(from)
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
-            .map(|(date, positions)| {
-                let positions: Vec<Position> = serde_json::from_str(&positions)
-                    .map_err(|e| sqlx::Error::Decode(format!("posicoes da foto: {e}").into()))?;
-                Ok(MonthEnd { date, positions })
-            })
-            .collect::<Result<_, sqlx::Error>>()
-            .map_err(StoreError::from)
+        let mut months: std::collections::BTreeMap<(i32, u8), MonthEnd> =
+            std::collections::BTreeMap::new();
+        for (date, positions) in rows {
+            let positions: Vec<Position> = serde_json::from_str(&positions)
+                .map_err(|e| sqlx::Error::Decode(format!("posicoes da foto: {e}").into()))?;
+            let month = months
+                .entry((date.year(), u8::from(date.month())))
+                .or_insert(MonthEnd {
+                    date,
+                    positions: Vec::new(),
+                });
+            month.date = month.date.max(date);
+            month.positions.extend(positions);
+        }
+        Ok(months.into_values().collect())
     }
 }

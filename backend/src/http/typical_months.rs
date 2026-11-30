@@ -27,6 +27,7 @@ use super::{ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::{normalize_symbol, AssetClass, Market};
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::record_date_before;
+use crate::domain::portfolio::Scope;
 use crate::domain::typical_months::{
     analyze, Analysis, Cadence, MonthStat, Payment, WINDOW_MONTHS,
 };
@@ -208,13 +209,14 @@ fn targets_of_query(query: &TypicalQuery) -> ApiResult<Option<Target>> {
 pub async fn show(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<TypicalQuery>,
 ) -> ApiResult<Json<TypicalMonthsDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let targets: Vec<Target> = match targets_of_query(&query)? {
         Some(target) => vec![target],
         None => {
-            let view = service::portfolio(&state.store, user.id).await?;
+            let view = service::portfolio(&state.store, user.id, &scope).await?;
             view.assets
                 .iter()
                 .filter_map(|a| {

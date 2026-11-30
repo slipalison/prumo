@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use super::dto::LivePricesDto;
 use super::{AppState, CurrentUser};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::live::Changed;
 use crate::service;
@@ -41,7 +42,12 @@ pub async fn portfolio_stream(
     // Ouve antes de ler: um preço que mude entre a leitura e o laço não se
     // perde.
     let changes = state.quotes.live().subscribe();
-    let view = service::portfolio(&state.store, user.id).await?;
+    let view = service::portfolio(
+        &state.store,
+        user.id,
+        &Scope::One(PortfolioId::first_of(user.id)),
+    )
+    .await?;
     let first = LivePricesDto::from(&view);
     let event = prices_event(&first)
         .map_err(|_| ApiError::internal())?
@@ -127,7 +133,7 @@ async fn feed(
                 }
                 // Avisos que chegaram juntos viram uma leitura só.
                 while changes.try_recv().is_ok() {}
-                let view = match service::portfolio(&state.store, user).await {
+                let view = match service::portfolio(&state.store, user, &Scope::One(PortfolioId::first_of(user))).await {
                     Ok(view) => view,
                     Err(error) => {
                         tracing::warn!(error = %error, "carteira ao vivo nao recalculada");

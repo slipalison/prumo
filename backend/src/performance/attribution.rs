@@ -18,6 +18,7 @@ use super::{labeled_asset_histories, local_date, quota_points, series, window};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::attribution::{self, Attribution};
 use crate::domain::performance::{Period, Window};
+use crate::domain::portfolio::Scope;
 use crate::store::{Store, StoreError};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,12 +33,12 @@ pub struct AttributionReport {
 
 pub async fn attribution_report(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     period: Period,
     now: OffsetDateTime,
 ) -> Result<AttributionReport, StoreError> {
     let today = local_date(now);
-    let points = series(store, user, now).await?;
+    let points = series(store, scope, now).await?;
     let Some(window) = window(&points, period, today) else {
         return Ok(AttributionReport {
             period,
@@ -46,9 +47,9 @@ pub async fn attribution_report(
             labels: HashMap::new(),
         });
     };
-    let histories = labeled_asset_histories(store, user, window.from, window.to, now).await?;
+    let histories = labeled_asset_histories(store, scope, window.from, window.to, now).await?;
     let income = store
-        .received_income_by_asset(user, window.from, window.to)
+        .received_income_by_asset(scope, window.from, window.to)
         .await?;
     let labels = histories
         .iter()

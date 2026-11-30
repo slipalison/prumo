@@ -13,6 +13,7 @@ use std::str::FromStr;
 use axum::http::StatusCode;
 use common::*;
 use prumo::domain::ledger::{self, Entry, Kind};
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::store::{Store, TransactionFilter};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -49,7 +50,10 @@ async fn assert_book_matches(store: &Store, pool: &PgPool) {
         .await
         .unwrap();
     for (user,) in users {
-        let positions = store.positions(user).await.unwrap();
+        let positions = store
+            .positions(&Scope::One(PortfolioId(user)))
+            .await
+            .unwrap();
         let all = store
             .transactions(user, TransactionFilter::default())
             .await
@@ -287,7 +291,10 @@ async fn migration_turns_existing_data_into_a_ledger() {
             list
         }
     };
-    let positions = store.positions(user).await.unwrap();
+    let positions = store
+        .positions(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
 
     // d > 0: saldo inicial de custo desconhecido, ANTES da compra do aporte.
     let knri = book("knri").await;

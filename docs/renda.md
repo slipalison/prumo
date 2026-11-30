@@ -186,6 +186,17 @@ provento fica fora da conta)".
 - Com o olho fechado, os reais saem mascarados; DY e yield on cost ficam
   (percentual não é patrimônio, a mesma regra do resto da Renda).
 
+### Várias carteiras
+
+Com o prefixo de uma carteira (`/portfolios/{id}/income/…`), o histórico, o
+mapa de calor, o yield on cost, a estimativa, a projeção e os meses típicos
+leem só o livro e os ativos dela. Em "Todas", a soma: o livro de todas, os
+ativos de todas (o mesmo papel em duas carteiras são dois ativos, cada um com
+a própria estimativa; o total é o mesmo) e, no DY do mapa de calor, o
+patrimônio médio do mês somado dia a dia entre as carteiras. Cada provento diz
+de que carteira veio (`portfolio_id`). A meta de renda é uma por alcance: a de
+cada carteira e a de "Todas", medida sobre a soma.
+
 ## 4. Limites
 
 - O DY é da **carteira inteira**; não há filtro por classe nem por ativo.

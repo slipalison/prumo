@@ -237,6 +237,15 @@ duas casas, como as outras regras).
 que a tabela aceita; as linhas existentes ficam como estão. Quem nunca mexeu
 nas duas regras novas passa a vê-las ligadas, com 12 meses e 25%.
 
+## Várias carteiras
+
+As regras são de cada carteira (`health_rules.portfolio_id`): ligar, desligar
+ou mudar o limite numa não mexe na outra. "Todas" não tem regra própria: a
+Saúde de "Todas" avalia a soma das carteiras com as regras da carteira 1 (com
+uma carteira só, responde o mesmo que ela), e o mesmo papel em duas carteiras
+conta como um ativo só (a concentração é a do papel). Mudar regra em "Todas" é
+`422 portfolio_required`.
+
 ## Operação
 
 - Variável `SECTORS_ENABLED` (padrão `true`): `false` desliga as buscas (os

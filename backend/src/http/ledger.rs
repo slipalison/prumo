@@ -17,6 +17,7 @@ use super::dto::{decimal, decimal_out, optional_decimal, patch_decimal};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError, PriceRule};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::store::{Asset, NewTransaction, Transaction, TransactionFields, TransactionFilter};
 
@@ -331,7 +332,7 @@ pub async fn create(
 ) -> ApiResult<impl IntoResponse> {
     let asset = state
         .store
-        .asset(user.id, body.asset_id)
+        .asset(&Scope::One(PortfolioId::first_of(user.id)), body.asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let fields = validated(
@@ -369,7 +370,7 @@ pub async fn update(
     })?;
     let asset = state
         .store
-        .asset(user.id, asset_id)
+        .asset(&Scope::One(PortfolioId::first_of(user.id)), asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let mut fields = current.fields;

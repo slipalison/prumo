@@ -9,17 +9,17 @@
 
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
-use uuid::Uuid;
 
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{summarize, today_in_brazil, Entry, GoalProgress, ObjectiveKind};
 use crate::domain::objectives::is_reached;
+use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::IncomeMode;
 use crate::domain::projection::progress::{progress, received_floor, Estimated, Received};
 use crate::income::PortfolioIncome;
 use crate::projection::portfolio_shape;
 use crate::service::{self, PortfolioView};
-use crate::store::{IncomeEvent, Objective, Store, StoreError};
+use crate::store::{IncomeEvent, Objective, ObjectiveOwner, Store, StoreError};
 
 /// O que o objetivo de patrimônio ou de classe mede na carteira de agora.
 /// `None` na meta de renda mensal, que se mede pelo livro de proventos.
@@ -77,26 +77,38 @@ pub fn needs_estimate(objective: &Objective, received: Received) -> bool {
     }
 }
 
-/// Grava a data de conquista dos objetivos abertos da pessoa que já chegaram à
-/// meta (patrimônio, classe e renda mensal). Devolve quantos foram gravados
-/// agora. A meta de renda só conquista com proventos recebidos, nunca pela
-/// estimativa, como na tela Renda.
+/// O alcance em que os objetivos de um dono são medidos: a carteira, ou a soma
+/// das carteiras da pessoa ("Todas").
+pub async fn objective_scope(store: &Store, owner: ObjectiveOwner) -> Result<Scope, StoreError> {
+    match owner.portfolio {
+        Some(portfolio) => Ok(Scope::One(portfolio)),
+        None => store.person_scope(owner.user).await,
+    }
+}
+
+/// Grava a data de conquista dos objetivos abertos do dono (uma carteira, ou
+/// "Todas" da pessoa) que já chegaram à meta (patrimônio, classe e renda
+/// mensal), medidos no alcance dele. Devolve quantos foram gravados agora. A
+/// meta de renda só conquista com proventos recebidos, nunca pela estimativa,
+/// como na tela Renda.
 pub async fn record_achieved_for(
     store: &Store,
-    user: Uuid,
+    owner: ObjectiveOwner,
     now: OffsetDateTime,
 ) -> Result<usize, StoreError> {
-    let open = store.open_objectives(user).await?;
+    let user = owner.user;
+    let scope = objective_scope(store, owner).await?;
+    let open = store.open_objectives(&scope).await?;
     if open.is_empty() {
         return Ok(0);
     }
     let view = if open.iter().any(|o| o.kind != ObjectiveKind::MonthlyIncome) {
-        Some(service::portfolio(store, user).await?)
+        Some(service::portfolio(store, user, &scope).await?)
     } else {
         None
     };
     let received = if open.iter().any(|o| o.kind == ObjectiveKind::MonthlyIncome) {
-        let ledger = store.income_ledger(user).await?;
+        let ledger = store.income_ledger(&scope).await?;
         let entries: Vec<_> = ledger.iter().map(IncomeEvent::entry).collect();
         Some(received_income(&entries, today_in_brazil(now)))
     } else {
@@ -120,12 +132,13 @@ pub async fn record_achieved_for(
     Ok(recorded)
 }
 
-/// A apuração de todas as pessoas com objetivo aberto. Falha numa pessoa é
-/// registrada e não impede as outras; o que falhou é refeito na próxima rodada.
+/// A apuração de cada carteira (e de cada "Todas") com objetivo aberto. Falha
+/// numa é registrada e não impede as outras; o que falhou é refeito na
+/// próxima rodada.
 pub async fn record_achieved(store: &Store, now: OffsetDateTime) -> Result<usize, StoreError> {
     let mut total = 0;
-    for user in store.users_with_open_objectives().await? {
-        match record_achieved_for(store, user, now).await {
+    for owner in store.owners_with_open_objectives().await? {
+        match record_achieved_for(store, owner, now).await {
             Ok(count) => total += count,
             Err(error) => {
                 tracing::error!(error = %error, "objetivos da carteira nao apurados");

@@ -100,6 +100,28 @@ O alerta só lê `objectives.achieved_at`, que a tarefa diária dos objetivos
 preenche para todas as pessoas (e a tela, ao abrir). Um objetivo que a tarefa
 marcou durante a noite entra no resumo da manhã.
 
+## Várias carteiras
+
+O resumo é um só por pessoa (um chat), e percorre as carteiras não
+arquivadas:
+
+- **De cada carteira:** classe fora da meta, teto de preço, análise da
+  carteira (com as regras dela) e os proventos de amanhã. O que já foi avisado
+  fica guardado por carteira (`alert_seen.scope_id` = a carteira).
+- **Da pessoa:** objetivo atingido (de qualquer carteira ou de "Todas") e o
+  isentômetro (do titular). O que já foi avisado fica com `scope_id` = o id da
+  pessoa — que é o da carteira 1 e o do titular "Eu".
+- **Com uma carteira só**, a mensagem é a de sempre. Com mais de uma, cada
+  carteira vem com o nome dela por cima das seções (`== Reserva ==`), na
+  ordem das carteiras; o isentômetro vem antes, sem nome; o objetivo atingido
+  vai no grupo da carteira dele, e o de "Todas" num grupo "Todas as
+  carteiras" no fim.
+- **Nada é reenviado na mudança para várias carteiras:** o que já valia antes
+  ficou gravado no id da pessoa, que é o da carteira 1. Uma carteira **nova**
+  não tem nada guardado: no primeiro resumo depois de criada, o que já vale
+  nela (uma classe fora da meta, um papel no teto) é avisado uma vez, como
+  novidade daquela carteira.
+
 ## Valores no resumo
 
 O resumo atravessa os servidores do **Telegram**. Conversa com bot **não** é

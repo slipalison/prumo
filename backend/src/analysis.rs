@@ -24,13 +24,14 @@ use crate::domain::analysis::{
 use crate::domain::fundamentals::AssetFundamentals;
 use crate::domain::income::today_in_brazil;
 use crate::domain::performance::months_before;
+use crate::domain::portfolio::Scope;
 use crate::domain::retro;
 use crate::domain::sector::SectorSource;
 use crate::history::IndexCode;
 use crate::performance::{self as series, Indexes};
 use crate::quotes::fx_symbol;
 use crate::service::{self, AssetView, PortfolioView};
-use crate::store::{Store, StoreError};
+use crate::store::{rules_portfolio, Store, StoreError};
 
 /// O fechamento de base dos 12 meses pode ser de até 10 dias antes da data
 /// (fim de semana, feriado, papel sem negócio): mais velho que isso o preço
@@ -89,19 +90,36 @@ pub fn unclassified_count(view: &PortfolioView) -> usize {
 }
 
 /// Os ativos como as regras os enxergam.
+/// Os ativos como as regras os leem. Em "Todas", o mesmo papel (classe e
+/// símbolo) em mais de uma carteira é um ativo só, com a soma do valor e do
+/// custo: a concentração é a do papel, não a de cada pedaço.
 pub fn analysis_assets(view: &PortfolioView) -> Vec<AnalysisAsset> {
-    view.assets
-        .iter()
-        .map(|a| AnalysisAsset {
-            id: a.asset.id,
-            label: a.label(),
-            asset_class: a.asset.asset_class,
-            symbol: a.asset.symbol.clone(),
-            value: a.current_value,
-            sector: a.sector.as_ref().map(|s| s.sector.clone()),
-            cost_basis: a.performance.cost_basis,
-        })
-        .collect()
+    let mut out: Vec<AnalysisAsset> = Vec::with_capacity(view.assets.len());
+    for a in &view.assets {
+        let symbol = a.asset.symbol.clone();
+        let same = out.iter_mut().find(|o| {
+            symbol.is_some() && o.symbol == symbol && o.asset_class == a.asset.asset_class
+        });
+        match same {
+            Some(same) => {
+                same.value += a.current_value;
+                same.cost_basis = same
+                    .cost_basis
+                    .zip(a.performance.cost_basis)
+                    .map(|(x, y)| x + y);
+            }
+            None => out.push(AnalysisAsset {
+                id: a.asset.id,
+                label: a.label(),
+                asset_class: a.asset.asset_class,
+                symbol,
+                value: a.current_value,
+                sector: a.sector.as_ref().map(|s| s.sector.clone()),
+                cost_basis: a.performance.cost_basis,
+            }),
+        }
+    }
+    out
 }
 
 fn index_code(benchmark: Benchmark) -> IndexCode {
@@ -115,11 +133,11 @@ fn index_code(benchmark: Benchmark) -> IndexCode {
 /// A rentabilidade da carteira e as comparações com os índices.
 async fn returns_facts(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     now: OffsetDateTime,
     today: Date,
 ) -> Result<ReturnsFacts, StoreError> {
-    let points = series::series(store, user, now).await?;
+    let points = series::series(store, scope, now).await?;
     let quotas = series::quota_points(&points);
     let codes = Benchmark::ALL.map(index_code);
     let indexes: Indexes = series::load_indexes(store, &codes, &points, today).await?;
@@ -145,7 +163,7 @@ async fn returns_facts(
 /// rentabilidade desde a compra.
 async fn build_highlights(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     view: &PortfolioView,
     today: Date,
 ) -> Result<HighlightsReport, StoreError> {
@@ -173,7 +191,7 @@ async fn build_highlights(
     }
     let symbols: Vec<String> = symbols.into_iter().collect();
     let closes = store.price_series(&symbols, base_day, today).await?;
-    let entries = store.ledger_entries(user).await?;
+    let entries = store.ledger_entries(scope).await?;
     let empty = retro::Series::new();
     let price_12m = rank(owned.iter().filter_map(|a| {
         let symbol = series::price_symbol(a)?;
@@ -224,18 +242,21 @@ async fn build_references(
     crate::ceiling::report(store, user, &assets, today, Some(fundamentals)).await
 }
 
-/// A análise inteira da carteira da pessoa.
+/// A análise inteira do alcance (uma carteira ou "Todas"). As regras são as
+/// da carteira; em "Todas", as da carteira 1 (`store::rules_portfolio`). O
+/// teto e o Bazin são da pessoa.
 pub async fn report(
     store: &Store,
     user: Uuid,
+    scope: &Scope,
     now: OffsetDateTime,
     fundamentals: &HashMap<String, AssetFundamentals>,
 ) -> Result<AnalysisReport, StoreError> {
     let today = today_in_brazil(now);
-    let view = service::portfolio(store, user).await?;
-    let config: AnalysisConfig = store.analysis_config(user).await?;
-    let income = store.income_history(user, today).await?;
-    let returns = returns_facts(store, user, now, today).await?;
+    let view = service::portfolio(store, user, scope).await?;
+    let config: AnalysisConfig = store.analysis_config(rules_portfolio(scope)).await?;
+    let income = store.income_history(scope, today).await?;
+    let returns = returns_facts(store, scope, now, today).await?;
     let assets = analysis_assets(&view);
     let quality = quality::quality_assets(&assets, fundamentals);
     let results: Vec<RuleResult> = rules::evaluate(
@@ -268,7 +289,7 @@ pub async fn report(
             ),
             target: profile::target(view.targets),
         },
-        highlights: build_highlights(store, user, &view, today).await?,
+        highlights: build_highlights(store, scope, &view, today).await?,
         references,
         fund_indicators,
         unclassified_count: unclassified_count(&view),

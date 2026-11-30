@@ -1,7 +1,9 @@
-//! O que a Análise guarda da pessoa: as regras que ela mexeu (a mesma tabela
-//! `health_rules` da Saúde, agora com as regras de dividendos e de
-//! rentabilidade), o rendimento-alvo da referência de Bazin e os prêmios do
-//! rendimento-alvo dos FIIs.
+//! O que a Análise guarda: as regras que a pessoa mexeu em cada carteira (a
+//! mesma tabela `health_rules` da Saúde, agora com as regras de dividendos e
+//! de rentabilidade) e, da pessoa (valem em todas as carteiras), o
+//! rendimento-alvo da referência de Bazin e os prêmios do rendimento-alvo dos
+//! FIIs. "Todas" não tem regra própria: avalia com as da carteira 1
+//! ([`rules_portfolio`]).
 
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -11,15 +13,29 @@ use crate::domain::analysis::fund_references::Premiums;
 use crate::domain::analysis::references::DEFAULT_BAZIN_YIELD;
 use crate::domain::analysis::{AnalysisConfig, RuleId};
 use crate::domain::health::RuleSetting;
+use crate::domain::portfolio::{PortfolioId, Scope};
+
+/// A carteira cujas regras valem no alcance: a própria, ou, em "Todas", a
+/// carteira 1 (com uma carteira só, "Todas" responde o mesmo que ela).
+pub fn rules_portfolio(scope: &Scope) -> PortfolioId {
+    match scope {
+        Scope::One(portfolio) => *portfolio,
+        Scope::All { user, .. } => PortfolioId::first_of(*user),
+    }
+}
 
 impl Store {
-    /// As regras da pessoa: o que ela salvou por cima do padrão.
-    pub async fn analysis_config(&self, user: Uuid) -> Result<AnalysisConfig, StoreError> {
-        let rows: Vec<(String, bool, Option<Decimal>)> =
-            sqlx::query_as("select rule, enabled, threshold from health_rules where user_id = $1")
-                .bind(user)
-                .fetch_all(&self.pool)
-                .await?;
+    /// As regras da carteira: o que a pessoa salvou por cima do padrão.
+    pub async fn analysis_config(
+        &self,
+        portfolio: PortfolioId,
+    ) -> Result<AnalysisConfig, StoreError> {
+        let rows: Vec<(String, bool, Option<Decimal>)> = sqlx::query_as(
+            "select rule, enabled, threshold from health_rules where portfolio_id = $1",
+        )
+        .bind(portfolio.as_uuid())
+        .fetch_all(&self.pool)
+        .await?;
         let mut config = AnalysisConfig::default();
         for (rule, enabled, threshold) in rows {
             let rule = RuleId::parse(&rule).ok_or_else(|| decode_error(&rule))?;
@@ -37,23 +53,26 @@ impl Store {
         Ok(config)
     }
 
-    /// Grava as regras dadas (as outras ficam como estão) e, do que vier, o
-    /// rendimento-alvo do Bazin e os prêmios dos FIIs, tudo ou nada.
+    /// Grava as regras dadas na carteira (as outras ficam como estão) e, do que
+    /// vier, o rendimento-alvo do Bazin e os prêmios dos FIIs da pessoa, tudo
+    /// ou nada.
     pub async fn save_analysis(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         rules: &[(RuleId, RuleSetting)],
         settings: SettingsChange,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         for (rule, setting) in rules {
             sqlx::query(
-                "insert into health_rules (user_id, rule, enabled, threshold)
-                 values ($1, $2, $3, $4)
-                 on conflict (user_id, rule) do update set
+                "insert into health_rules (user_id, portfolio_id, rule, enabled, threshold)
+                 values ($1, $2, $3, $4, $5)
+                 on conflict (portfolio_id, rule) do update set
                     enabled = excluded.enabled, threshold = excluded.threshold",
             )
             .bind(user)
+            .bind(portfolio.as_uuid())
             .bind(rule.as_str())
             .bind(setting.enabled)
             .bind(setting.threshold)

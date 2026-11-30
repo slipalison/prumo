@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::compare;
+use crate::domain::portfolio::Scope;
 use crate::domain::risk::{
     self as rules, Holding, Metrics, RiskWindow, LOWEST_PAIRS, MIN_COMMON_RETURNS, ROLLING_DAYS,
     TOP_PAIRS,
@@ -250,14 +251,25 @@ fn since(series: &[(Date, Decimal)], from: Date) -> Series {
     series[start..].to_vec()
 }
 
-/// Os candidatos, do maior peso para o menor.
+/// Os candidatos, do maior peso para o menor. O mesmo papel em mais de uma
+/// carteira ("Todas") é uma posição só, com a soma dos pesos: a correlação de
+/// um papel com ele mesmo não diz nada.
 fn candidates_of(view: &PortfolioView) -> Vec<Candidate<'_>> {
-    let mut candidates: Vec<Candidate<'_>> = view
+    let mut candidates: Vec<Candidate<'_>> = Vec::new();
+    for a in view
         .assets
         .iter()
         .filter(|a| a.asset.quantity > Decimal::ZERO)
-        .map(|a| candidate(a, view.total_value))
-        .collect();
+    {
+        let next = candidate(a, view.total_value);
+        match candidates
+            .iter_mut()
+            .find(|c| c.symbol.is_some() && c.symbol == next.symbol)
+        {
+            Some(same) => same.weight += next.weight,
+            None => candidates.push(next),
+        }
+    }
     candidates.sort_by(|x, y| {
         y.weight
             .total_cmp(&x.weight)
@@ -270,13 +282,14 @@ fn candidates_of(view: &PortfolioView) -> Vec<Candidate<'_>> {
 async fn load(
     store: &Store,
     user: Uuid,
+    scope: &Scope,
     window: RiskWindow,
     now: OffsetDateTime,
 ) -> Result<Loaded, StoreError> {
     let today = local_date(now);
     let load_from = window.start(today) - Duration::days(LOAD_MARGIN_DAYS);
 
-    let view = service::portfolio(store, user).await?;
+    let view = service::portfolio(store, user, scope).await?;
     let (priced, symbols) = {
         let candidates = candidates_of(&view);
         let priced: BTreeSet<String> = candidates
@@ -312,8 +325,8 @@ async fn load(
     let ibov = store
         .index_series(IndexCode::Ibov, load_from, today)
         .await?;
-    let quotas: Series = store
-        .snapshot_points(user)
+    // Em "Todas", a cota da soma das carteiras (`performance::aggregate`).
+    let quotas: Series = crate::performance::stored_series(store, scope)
         .await?
         .into_iter()
         .filter(|p| p.date >= load_from)
@@ -349,14 +362,15 @@ fn curve(
         .collect()
 }
 
-/// O risco da carteira da pessoa na janela que termina hoje.
+/// O risco do alcance (uma carteira ou "Todas") na janela que termina hoje.
 pub async fn report(
     store: &Store,
     user: Uuid,
+    scope: &Scope,
     window: RiskWindow,
     now: OffsetDateTime,
 ) -> Result<RiskReport, StoreError> {
-    let loaded = load(store, user, window, now).await?;
+    let loaded = load(store, user, scope, window, now).await?;
     Ok(compute(&loaded, window))
 }
 
@@ -366,9 +380,10 @@ pub async fn report(
 pub async fn report_all_windows(
     store: &Store,
     user: Uuid,
+    scope: &Scope,
     now: OffsetDateTime,
 ) -> Result<Vec<RiskReport>, StoreError> {
-    let loaded = load(store, user, RiskWindow::LONGEST, now).await?;
+    let loaded = load(store, user, scope, RiskWindow::LONGEST, now).await?;
     Ok(RiskWindow::ALL
         .into_iter()
         .map(|window| compute(&loaded, window))

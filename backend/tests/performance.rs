@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use common::*;
+use prumo::domain::portfolio::PortfolioId;
 use prumo::domain::price_check::revise_from;
 use prumo::domain::risk::history_start;
 use prumo::domain::treasury::Bond;
@@ -117,7 +118,7 @@ async fn backdate(router: &axum::Router, asset_id: &str, date: Date) {
 async fn snapshot_rows(db: &Database, email: &str) -> Vec<(Date, Decimal, Decimal, Decimal)> {
     let user = db.store.ensure_user(email).await.unwrap();
     db.store
-        .snapshot_points(user)
+        .snapshot_points(PortfolioId(user))
         .await
         .unwrap()
         .into_iter()

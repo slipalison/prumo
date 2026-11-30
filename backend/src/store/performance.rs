@@ -1,4 +1,4 @@
-//! Séries de referência, fechamentos e as fotos diárias da carteira.
+//! Séries de referência, fechamentos e as fotos diárias de cada carteira.
 
 use std::collections::HashMap;
 
@@ -9,7 +9,8 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{Store, StoreError};
-use crate::domain::performance::{Position, Quota};
+use crate::domain::performance::{DayTotals, Position, Quota};
+use crate::domain::portfolio::PortfolioId;
 use crate::domain::retro::in_reais;
 use crate::history::{IndexCode, IndexSource, Series};
 
@@ -35,7 +36,22 @@ pub struct SnapshotPoint {
     pub market_value: Decimal,
     pub net_flow: Decimal,
     pub income: Decimal,
+    /// O custo da compra do dia: "Todas" refaz a cota com a soma dele.
+    pub purchase_cost: Decimal,
     pub quota_value: Decimal,
+}
+
+impl SnapshotPoint {
+    /// O dinheiro do dia, sem a cota: o que soma entre carteiras.
+    pub fn totals(&self) -> DayTotals {
+        DayTotals {
+            date: self.date,
+            market_value: self.market_value,
+            net_flow: self.net_flow,
+            income: self.income,
+            purchase_cost: self.purchase_cost,
+        }
+    }
 }
 
 #[derive(FromRow)]
@@ -292,17 +308,18 @@ impl Store {
         Ok(rows.into_iter().map(|(c,)| c).collect())
     }
 
-    /// Quem entra na tarefa diária: quem tem ativo ou já tem série.
-    pub async fn snapshot_users(&self) -> Result<Vec<Uuid>, StoreError> {
+    /// Quem entra na tarefa diária: cada carteira (arquivada inclusive: a
+    /// série dela continua respondendo pelo id) que tem ativo ou já tem série.
+    pub async fn snapshot_portfolios(&self) -> Result<Vec<PortfolioId>, StoreError> {
         let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "select id from users u
-              where exists (select 1 from assets a where a.user_id = u.id)
-                 or exists (select 1 from portfolio_snapshots s where s.user_id = u.id)
-              order by id",
+            "select id from portfolios p
+              where exists (select 1 from assets a where a.portfolio_id = p.id)
+                 or exists (select 1 from portfolio_snapshots s where s.portfolio_id = p.id)
+              order by user_id, position, id",
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
+        Ok(rows.into_iter().map(|(id,)| PortfolioId(id)).collect())
     }
 
     /// A primeira foto de qualquer carteira: de onde as séries de referência
@@ -314,10 +331,10 @@ impl Store {
         Ok(date)
     }
 
-    /// A última foto da pessoa antes de `date`.
+    /// A última foto da carteira antes de `date`.
     pub async fn snapshot_before(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         date: Date,
     ) -> Result<Option<Snapshot>, StoreError> {
         let row: Option<SnapshotRow> = sqlx::query_as(
@@ -325,23 +342,23 @@ impl Store {
             // `mark_missing_purchase_cost` refaz a foto.
             "select date, market_value, net_flow, income, coalesce(purchase_cost, 0) as purchase_cost,
                     quota_value, quotas, positions::text as positions, taken_at
-               from portfolio_snapshots where user_id = $1 and date < $2
+               from portfolio_snapshots where portfolio_id = $1 and date < $2
               order by date desc limit 1",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(date)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(Snapshot::try_from).transpose()?)
     }
 
-    /// Troca a série da pessoa a partir de `from` pelos dias dados, numa
+    /// Troca a série da carteira a partir de `from` pelos dias dados, numa
     /// transação: some tudo de `from` em diante e entra o que foi refeito. Com
     /// `starts_on`, some também o que ficou antes do começo da série (o
     /// lançamento mais antigo foi apagado ou mudou de data).
     pub async fn replace_snapshots(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         starts_on: Option<Date>,
         from: Date,
         days: &[Snapshot],
@@ -349,9 +366,9 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "delete from portfolio_snapshots
-              where user_id = $1 and (date >= $2 or ($3::date is not null and date < $3))",
+              where portfolio_id = $1 and (date >= $2 or ($3::date is not null and date < $3))",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(from)
         .bind(starts_on)
         .execute(&mut *tx)
@@ -368,14 +385,16 @@ impl Store {
             let column = |f: fn(&Snapshot) -> Decimal| chunk.iter().map(f).collect::<Vec<_>>();
             sqlx::query(
                 "insert into portfolio_snapshots
-                    (user_id, date, market_value, net_flow, income, quota_value, quotas, positions, taken_at,
-                     purchase_cost)
-                 select $1, d, mv, nf, inc, qv, q, p::jsonb, t, pc
-                   from unnest($2::date[], $3::numeric[], $4::numeric[], $5::numeric[], $6::numeric[],
+                    (user_id, portfolio_id, date, market_value, net_flow, income, quota_value, quotas,
+                     positions, taken_at, purchase_cost)
+                 select o.user_id, o.id, d, mv, nf, inc, qv, q, p::jsonb, t, pc
+                   from portfolios o,
+                        unnest($2::date[], $3::numeric[], $4::numeric[], $5::numeric[], $6::numeric[],
                                $7::numeric[], $8::text[], $9::timestamptz[], $10::numeric[])
-                     as x (d, mv, nf, inc, qv, q, p, t, pc)",
+                     as x (d, mv, nf, inc, qv, q, p, t, pc)
+                  where o.id = $1",
             )
-            .bind(user)
+            .bind(portfolio.as_uuid())
             .bind(chunk.iter().map(|d| d.date).collect::<Vec<_>>())
             .bind(column(|d| d.market_value))
             .bind(column(|d| d.net_flow))
@@ -411,33 +430,41 @@ impl Store {
         Ok(marked.rows_affected())
     }
 
-    /// Apaga a série inteira da pessoa (o livro ficou vazio).
-    pub async fn clear_snapshots(&self, user: Uuid) -> Result<(), StoreError> {
-        sqlx::query("delete from portfolio_snapshots where user_id = $1")
-            .bind(user)
+    /// Apaga a série inteira da carteira (o livro ficou vazio).
+    pub async fn clear_snapshots(&self, portfolio: PortfolioId) -> Result<(), StoreError> {
+        sqlx::query("delete from portfolio_snapshots where portfolio_id = $1")
+            .bind(portfolio.as_uuid())
             .execute(&self.pool)
             .await?;
         Ok(())
     }
 
-    /// A série inteira da pessoa, em ordem.
-    pub async fn snapshot_points(&self, user: Uuid) -> Result<Vec<SnapshotPoint>, StoreError> {
-        let rows: Vec<(Date, Decimal, Decimal, Decimal, Decimal)> = sqlx::query_as(
-            "select date, market_value, net_flow, income, quota_value from portfolio_snapshots
-              where user_id = $1 order by date",
+    /// A série inteira da carteira, em ordem. O custo da compra nulo (foto de
+    /// antes da 0045, que a reconstrução refaz) lê como zero.
+    pub async fn snapshot_points(
+        &self,
+        portfolio: PortfolioId,
+    ) -> Result<Vec<SnapshotPoint>, StoreError> {
+        let rows: Vec<(Date, Decimal, Decimal, Decimal, Decimal, Decimal)> = sqlx::query_as(
+            "select date, market_value, net_flow, income, coalesce(purchase_cost, 0), quota_value
+               from portfolio_snapshots
+              where portfolio_id = $1 order by date",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
             .map(
-                |(date, market_value, net_flow, income, quota_value)| SnapshotPoint {
-                    date,
-                    market_value,
-                    net_flow,
-                    income,
-                    quota_value: quota_value.normalize(),
+                |(date, market_value, net_flow, income, purchase_cost, quota_value)| {
+                    SnapshotPoint {
+                        date,
+                        market_value,
+                        net_flow,
+                        income,
+                        purchase_cost,
+                        quota_value: quota_value.normalize(),
+                    }
                 },
             )
             .collect())

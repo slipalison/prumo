@@ -24,6 +24,7 @@ use super::dto::{decimal, decimal_out};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::income::{today_in_brazil, IncomeSource};
 use crate::domain::income_auto::parse_ticker;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::tax::irpf::{
     annual_report, AnnualReport, AssetLine, Income, IncomeLine, PayerAmount, PayerSource,
 };
@@ -996,7 +997,7 @@ pub(crate) async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Lo
     let book = tax_book::book(&lines);
 
     let instruments: HashMap<_, _> = store
-        .assets(user)
+        .assets(&Scope::One(PortfolioId::first_of(user)))
         .await?
         .into_iter()
         .map(|asset| (asset.id, asset.tax_instrument))
@@ -1004,7 +1005,7 @@ pub(crate) async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Lo
     // O que a pessoa recebeu: a estimativa não é fato, e o provisionado
     // (pagamento no futuro) ainda não aconteceu.
     let events: Vec<_> = store
-        .income_ledger(user)
+        .income_ledger(&Scope::One(PortfolioId::first_of(user)))
         .await?
         .into_iter()
         .filter(|event| event.source != IncomeSource::Estimate && event.pay_date <= today)

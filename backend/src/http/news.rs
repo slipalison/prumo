@@ -1,7 +1,8 @@
 //! `GET /api/v1/news`: as manchetes dos ativos (título, veículo, data e link),
 //! e `GET /api/v1/fii/magic-number`: os números de mercado que a conta do
 //! "número mágico" do FII precisa (preço, último rendimento por cota e quantas
-//! cotas a pessoa tem). Só leem o banco: nenhuma requisição espera a fonte. A
+//! cotas a pessoa tem). Os dois olham a carteira do prefixo (em "Todas", a
+//! união; sem prefixo, a carteira 1). Só leem o banco: nenhuma requisição espera a fonte. A
 //! regra de ligar a manchete ao ativo está em `domain::news`; o contrato, em
 //! `docs/api.md`.
 
@@ -14,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
 
 use super::dto::decimal_out;
-use super::{ApiQuery, AppState, CurrentUser};
+use super::{ApiQuery, AppState};
 use crate::domain::asset_class::Market;
 use crate::domain::news::clean_symbol;
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -30,7 +32,8 @@ const MAX_LIMIT: i64 = 200;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewsQuery {
-    /// Um ticker; sem ele, os de todos os ativos da B3 da pessoa.
+    /// Um ticker; sem ele, os de todos os ativos da B3 da carteira (em
+    /// "Todas", de todas).
     pub symbol: Option<String>,
     pub days: Option<i64>,
     pub limit: Option<i64>,
@@ -61,7 +64,7 @@ pub struct NewsDto {
 
 pub async fn list(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<NewsQuery>,
 ) -> ApiResult<Json<NewsDto>> {
     let days = query.days.unwrap_or(DEFAULT_DAYS);
@@ -78,7 +81,7 @@ pub async fn list(
         None => {
             let held: BTreeSet<String> = state
                 .store
-                .assets(user.id)
+                .assets(&scope)
                 .await?
                 .iter()
                 .filter(|a| a.market() == Market::B3)
@@ -141,14 +144,15 @@ pub struct MagicNumberDto {
     /// A data ex desse rendimento.
     #[serde(with = "iso_date::option")]
     pub last_yield_ex_date: Option<Date>,
-    /// Quantas cotas a pessoa tem; `null` se o ativo não está na carteira dela.
+    /// Quantas cotas a carteira tem (em "Todas", a soma); `null` se o ativo
+    /// não está nela.
     #[serde(with = "decimal_out::option")]
     pub owned: Option<Decimal>,
 }
 
 pub async fn magic_number(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<MagicQuery>,
 ) -> ApiResult<Json<MagicNumberDto>> {
     let symbol = clean_symbol(&query.symbol)
@@ -165,7 +169,7 @@ pub async fn magic_number(
         .filter(|e| e.amount > Decimal::ZERO);
     let owned = state
         .store
-        .assets(user.id)
+        .assets(&scope)
         .await?
         .into_iter()
         .filter(|a| a.market() == Market::B3)

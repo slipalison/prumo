@@ -20,6 +20,7 @@ use crate::domain::income_history::{
     history, segment_of, AmountKind, Bucket, DateBasis, Group, GroupKey, Grouping, History,
     HistoryEvent, HistoryOptions, Interval, Split,
 };
+use crate::domain::portfolio::Scope;
 use crate::error::ApiResult;
 use crate::service;
 use crate::store::IncomeEvent;
@@ -267,11 +268,12 @@ fn today() -> Date {
 pub async fn show_history(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<HistoryQuery>,
 ) -> ApiResult<Json<HistoryDto>> {
     let today = today();
-    let ledger = state.store.income_ledger(user.id).await?;
-    let view = service::portfolio(&state.store, user.id).await?;
+    let ledger = state.store.income_ledger(&scope).await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let classes: Classification = view
         .assets
         .iter()
@@ -292,17 +294,17 @@ pub async fn show_history(
 
 pub async fn show_heatmap(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<HeatmapQuery>,
 ) -> ApiResult<Json<HeatmapDto>> {
     let today = today();
-    let ledger = state.store.income_ledger(user.id).await?;
+    let ledger = state.store.income_ledger(&scope).await?;
     let events = history_events(&ledger, &Classification::new());
     let years = match range(&events, query.basis, today) {
         None => Vec::new(),
         Some((from, to)) => {
-            let market = state.store.monthly_market_values(user.id).await?;
-            let books = state.store.entries_by_asset(user.id).await?;
+            let market = state.store.monthly_market_values(&scope).await?;
+            let books = state.store.entries_by_asset(&scope).await?;
             let costs = monthly_costs(&books, from, to, today);
             for asset in &costs.broken {
                 tracing::error!(asset = %asset, "livro nao fecha no mapa de calor da renda");

@@ -18,6 +18,7 @@ use common::*;
 use http_body_util::BodyExt;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::ledger::Kind;
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::store::{NewAsset, NewContributionItem, Source, Store, TransactionFilter};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -408,7 +409,7 @@ async fn counts(pool: &PgPool, user: Uuid) -> (i64, i64, i64) {
 
 async fn asset_by_symbol(store: &Store, user: Uuid, symbol: &str) -> prumo::store::Asset {
     store
-        .assets(user)
+        .assets(&Scope::One(PortfolioId(user)))
         .await
         .unwrap()
         .into_iter()
@@ -531,7 +532,11 @@ async fn preview_marks_lines_and_commit_writes_everything_once() {
     let wege = asset_by_symbol(&db.store, user, "WEGE3").await;
     assert_eq!(wege.asset_class, AssetClass::BrStocks);
     assert_eq!(wege.quantity, dec!(170));
-    let positions = db.store.positions(user).await.unwrap();
+    let positions = db
+        .store
+        .positions(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     // 2000 de custo; a venda de 30 das 200 (depois do desdobro) tira 300.
     assert_eq!(positions[&wege.id].cost_basis, Some(dec!(1700)));
     assert_eq!(positions[&wege.id].realized_gain, Some(dec!(750)));
@@ -562,7 +567,11 @@ async fn preview_marks_lines_and_commit_writes_everything_once() {
         .find(|t| t.fields.kind == Kind::Opening)
         .unwrap();
     assert_eq!(opening.fields.unit_price, Some(dec!(100)));
-    let income = db.store.income_ledger(user).await.unwrap();
+    let income = db
+        .store
+        .income_ledger(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     let jcp = income.iter().find(|i| i.kind.as_str() == "jcp").unwrap();
     assert_eq!(
         (jcp.gross, jcp.withholding, jcp.net),
@@ -776,7 +785,11 @@ async fn the_received_payment_replaces_the_provisioned_one_without_adding() {
         "replaces_provisioned"
     );
     assert_eq!(done.body["summary"]["income_replaced"], 1);
-    let income = db.store.income_ledger(user).await.unwrap();
+    let income = db
+        .store
+        .income_ledger(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(income.len(), 1);
     assert_eq!(income[0].net, dec!(99.5));
     assert_eq!(income[0].pay_date.to_string(), "2025-06-12");
@@ -792,7 +805,14 @@ async fn the_received_payment_replaces_the_provisioned_one_without_adding() {
     let (seen, done) = import(&app.router, &announced, json!({})).await;
     assert_eq!(line(&seen, "WEGE3", "income", 0)["status"], "existing");
     assert_eq!(done.body["summary"]["income_new"], 0);
-    assert_eq!(db.store.income_ledger(user).await.unwrap().len(), 1);
+    assert_eq!(
+        db.store
+            .income_ledger(&Scope::One(PortfolioId(user)))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     // Renda lê o livro: um pagamento só.
     let list = get(&app.router, "/api/v1/income").await;
     assert_eq!(list.body.as_array().unwrap().len(), 1);
@@ -893,7 +913,11 @@ async fn corporate_events_and_the_existing_book() {
         .as_deref()
         .unwrap()
         .starts_with("b3:v1:trade:"));
-    let position = db.store.positions(user).await.unwrap()[&wege.id];
+    let position = db
+        .store
+        .positions(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap()[&wege.id];
     assert_eq!(position.quantity, dec!(110));
     // O custo agora é conhecido: 50 × 40 + 10 × 50 (o desdobro não muda o custo).
     assert_eq!(position.cost_basis, Some(dec!(2500)));
@@ -914,7 +938,11 @@ async fn corporate_events_and_the_existing_book() {
     )];
     let (_, done) = import(&app.router, &grouped, json!({})).await;
     assert_eq!(done.status, StatusCode::OK, "{}", done.text);
-    let position = db.store.positions(user).await.unwrap()[&wege.id];
+    let position = db
+        .store
+        .positions(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap()[&wege.id];
     assert_eq!(
         (position.quantity, position.cost_basis),
         (dec!(11), Some(dec!(2500)))
@@ -968,7 +996,11 @@ async fn each_person_imports_into_their_own_book() {
     let alice_asset = asset_by_symbol(&db.store, alice_id, "WEGE3").await;
     let bruno_asset = asset_by_symbol(&db.store, bruno_id, "WEGE3").await;
     assert_ne!(alice_asset.id, bruno_asset.id);
-    let bruno_income = db.store.income_ledger(bruno_id).await.unwrap();
+    let bruno_income = db
+        .store
+        .income_ledger(&Scope::One(PortfolioId(bruno_id)))
+        .await
+        .unwrap();
     assert_eq!(bruno_income[0].asset_id, Some(bruno_asset.id));
 }
 
@@ -1021,7 +1053,12 @@ async fn old_history_marks_the_whole_series_dirty_and_the_log_stays_clean() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(db.store.dirty_since(user).await.unwrap().is_none());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_none());
 
     let capture = LogCapture::default();
     let subscriber = tracing_subscriber::fmt()
@@ -1063,7 +1100,12 @@ async fn old_history_marks_the_whole_series_dirty_and_the_log_stays_clean() {
 
     // Os gatilhos da série marcaram a pessoa como suja desde o lançamento mais
     // antigo da importação: a tarefa refaz a série inteira, não só hoje.
-    let dirty = db.store.dirty_since(user).await.unwrap().unwrap();
+    let dirty = db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(dirty.since.to_string(), "2020-03-10");
     assert_eq!(
         asset_by_symbol(&db.store, user, "WEGE3").await.quantity,
@@ -1270,7 +1312,11 @@ async fn the_imported_payment_replaces_the_automatic_one() {
         "replaces_automatic"
     );
     assert_eq!(done.body["summary"]["income_replaced"], 1);
-    let income = db.store.income_ledger(user).await.unwrap();
+    let income = db
+        .store
+        .income_ledger(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(income.len(), 1);
     assert_eq!(income[0].id, automatic);
     assert_eq!(income[0].source.as_str(), "b3_import");
@@ -1284,5 +1330,12 @@ async fn the_imported_payment_replaces_the_automatic_one() {
     // A rodada seguinte nunca mexe no importado.
     let outcome = db.store.regenerate_income_auto(user).await.unwrap();
     assert_eq!(outcome.inserted, 0);
-    assert_eq!(db.store.income_ledger(user).await.unwrap().len(), 1);
+    assert_eq!(
+        db.store
+            .income_ledger(&Scope::One(PortfolioId(user)))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }

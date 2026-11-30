@@ -552,11 +552,38 @@ fn describe_health(warning: &Warning, hide_values: bool) -> String {
     text
 }
 
+/// Os avisos de uma carteira no resumo. `name: None` é o grupo sem título
+/// (uma carteira só, ou o que é da pessoa, como o IR).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DigestGroup {
+    pub name: Option<String>,
+    pub items: Vec<Item>,
+}
+
 /// A mensagem do dia, ou `None` sem nada a dizer. Com `hide_values`, nenhum
 /// valor em reais: só nomes e percentuais (o teto de preço e o aporte
 /// necessário somem; o provento diz só quem paga).
 pub fn render_digest(today: Date, items: &[Item], hide_values: bool) -> Option<String> {
-    if items.is_empty() {
+    render_digest_groups(
+        today,
+        &[DigestGroup {
+            name: None,
+            items: items.to_vec(),
+        }],
+        hide_values,
+    )
+}
+
+/// O resumo de quem tem mais de uma carteira: cada grupo com o nome da
+/// carteira por cima das seções dela, na ordem dada. Grupo vazio não aparece;
+/// grupo sem nome não tem título (é o que sai com uma carteira só).
+pub fn render_digest_groups(
+    today: Date,
+    groups: &[DigestGroup],
+    hide_values: bool,
+) -> Option<String> {
+    let total: usize = groups.iter().map(|g| g.items.len()).sum();
+    if total == 0 {
         return None;
     }
     let mut text = format!(
@@ -566,36 +593,52 @@ pub fn render_digest(today: Date, items: &[Item], hide_values: bool) -> Option<S
     );
     let mut used = text.len();
     let mut shown = 0usize;
-    'sections: for kind in AlertKind::ALL {
-        let lines: Vec<String> = items
-            .iter()
-            .filter(|i| i.kind() == kind)
-            .map(|i| format!("- {}", describe(i, hide_values)))
-            .collect();
-        if lines.is_empty() {
-            continue;
-        }
-        let title = format!("\n\n{}", section_title(kind));
-        let mut titled = false;
-        for line in lines {
-            let extra = line.len() + 1 + if titled { 0 } else { title.len() };
-            if used + extra > MESSAGE_BUDGET {
-                break 'sections;
+    'groups: for group in groups.iter().filter(|g| !g.items.is_empty()) {
+        let heading = group
+            .name
+            .as_ref()
+            .map(|name| format!("\n\n== {name} =="))
+            .unwrap_or_default();
+        let mut headed = heading.is_empty();
+        for kind in AlertKind::ALL {
+            let lines: Vec<String> = group
+                .items
+                .iter()
+                .filter(|i| i.kind() == kind)
+                .map(|i| format!("- {}", describe(i, hide_values)))
+                .collect();
+            if lines.is_empty() {
+                continue;
             }
-            if !titled {
-                text.push_str(&title);
-                titled = true;
+            let title = format!("\n\n{}", section_title(kind));
+            let mut titled = false;
+            for line in lines {
+                let extra = line.len()
+                    + 1
+                    + if titled { 0 } else { title.len() }
+                    + if headed { 0 } else { heading.len() };
+                if used + extra > MESSAGE_BUDGET {
+                    break 'groups;
+                }
+                if !headed {
+                    text.push_str(&heading);
+                    headed = true;
+                }
+                if !titled {
+                    text.push_str(&title);
+                    titled = true;
+                }
+                used += extra;
+                text.push('\n');
+                text.push_str(&line);
+                shown += 1;
             }
-            used += extra;
-            text.push('\n');
-            text.push_str(&line);
-            shown += 1;
         }
     }
-    if shown < items.len() {
+    if shown < total {
         text.push_str(&format!(
             "\n\n... e mais {} aviso(s). Abra o Prumo para ver tudo.",
-            items.len() - shown
+            total - shown
         ));
     }
     Some(text)
@@ -953,6 +996,61 @@ mod tests {
         assert!(text.contains("ITSA4 voltou a ficar no seu teto de preço ou abaixo."));
         assert!(text.contains("Objetivo de renda mensal atingido."));
         assert!(text.contains("KNRI11 está com 23,5% da carteira (limite 15%)."));
+    }
+
+    /// Mais de uma carteira (fictícias): o nome de cada uma por cima das
+    /// seções dela; o grupo da pessoa (sem nome) e o vazio não ganham título.
+    #[test]
+    fn the_digest_of_several_portfolios_names_each_one() {
+        let all = one_of_each();
+        let groups = [
+            DigestGroup {
+                name: None,
+                items: Vec::new(),
+            },
+            DigestGroup {
+                name: Some("Aposentadoria".into()),
+                items: vec![all[0].clone(), all[2].clone()],
+            },
+            DigestGroup {
+                name: Some("Reserva".into()),
+                items: vec![all[3].clone()],
+            },
+        ];
+        let text = render_digest_groups(date!(2026 - 11 - 25), &groups, false).unwrap();
+        assert_eq!(
+            text,
+            "Prumo – resumo de 25/11\n\
+             \n\
+             == Aposentadoria ==\n\
+             \n\
+             Proventos amanhã\n\
+             - KNRI11 paga amanhã: R$ 90,00 líquidos.\n\
+             \n\
+             No seu teto de preço\n\
+             - ITSA4 voltou a ficar no seu teto de preço: R$ 9,50 (teto R$ 10,00).\n\
+             \n\
+             == Reserva ==\n\
+             \n\
+             Objetivos atingidos\n\
+             - Objetivo de renda mensal atingido: R$ 3.000,00."
+        );
+        // Um grupo sem nome é o resumo de sempre.
+        assert_eq!(
+            render_digest_groups(
+                date!(2026 - 11 - 25),
+                &[DigestGroup {
+                    name: None,
+                    items: all.clone()
+                }],
+                false
+            ),
+            render_digest(date!(2026 - 11 - 25), &all, false)
+        );
+        assert_eq!(
+            render_digest_groups(date!(2026 - 11 - 25), &groups[..1], false),
+            None
+        );
     }
 
     #[test]

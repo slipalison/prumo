@@ -18,6 +18,7 @@ use crate::domain::cash::{
     check_use, replay, sale_proceeds, CashState, CashUseError, Movement, MovementKind,
 };
 use crate::domain::ledger::{Entry, Kind};
+use crate::domain::portfolio::Scope;
 
 /// Quantos movimentos o detalhe do caixa mostra (os mais novos).
 pub const RECENT_SHOWN: usize = 30;
@@ -60,14 +61,14 @@ struct BookRow {
 /// transação) que quem chama já tem.
 pub(super) async fn entries_by_asset_in(
     conn: &mut PgConnection,
-    user: Uuid,
+    scope: &Scope,
 ) -> Result<HashMap<Uuid, Vec<Entry>>, StoreError> {
     let rows: Vec<BookRow> = sqlx::query_as(
         "select asset_id, seq, kind, trade_date, quantity, unit_price, fees, fx_rate
-           from transactions where user_id = $1 and asset_id is not null
+           from transactions where portfolio_id = any($1) and asset_id is not null
           order by trade_date, seq",
     )
-    .bind(user)
+    .bind(scope.ids())
     .fetch_all(&mut *conn)
     .await?;
     let mut by_asset: HashMap<Uuid, Vec<Entry>> = HashMap::new();
@@ -236,17 +237,17 @@ impl Store {
     /// dos dois.
     pub async fn profit_inputs(
         &self,
-        user: Uuid,
+        scope: &Scope,
         today: Date,
     ) -> Result<(Decimal, bool), StoreError> {
         let (income, removed): (Decimal, bool) = sqlx::query_as(
             "select coalesce(sum(net), 0),
                     exists (select 1 from transactions
-                             where user_id = $1 and asset_id is null
+                             where portfolio_id = any($1) and asset_id is null
                                and kind in ('sell', 'redemption', 'amortization'))
-               from income_events where user_id = $1 and pay_date <= $2",
+               from income_events where portfolio_id = any($1) and pay_date <= $2",
         )
-        .bind(user)
+        .bind(scope.ids())
         .bind(today)
         .fetch_one(&self.pool)
         .await?;
@@ -257,15 +258,19 @@ impl Store {
     /// na data com e a estimativa de renda precisam.
     pub async fn entries_by_asset(
         &self,
-        user: Uuid,
+        scope: &Scope,
     ) -> Result<HashMap<Uuid, Vec<Entry>>, StoreError> {
         let mut conn = self.pool.acquire().await?;
-        entries_by_asset_in(&mut conn, user).await
+        entries_by_asset_in(&mut conn, scope).await
     }
 
-    /// O livro de um ativo da pessoa (vazio se o ativo não existe ou não tem lançamento).
-    pub async fn asset_entries(&self, user: Uuid, asset: Uuid) -> Result<Vec<Entry>, StoreError> {
-        let mut all = self.entries_by_asset(user).await?;
+    /// O livro de um ativo do alcance (vazio se o ativo não existe ou não tem lançamento).
+    pub async fn asset_entries(
+        &self,
+        scope: &Scope,
+        asset: Uuid,
+    ) -> Result<Vec<Entry>, StoreError> {
+        let mut all = self.entries_by_asset(scope).await?;
         Ok(all.remove(&asset).unwrap_or_default())
     }
 }

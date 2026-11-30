@@ -290,6 +290,15 @@ mostra a mesma renda a outros rendimentos lado a lado (4, 6, 8, 10 e 12%, mais o
 escolhido). Também diz quanto o patrimônio de hoje já paga e o que falta. Exemplo
 fictício: R$ 5.000 por mês a 8% ao ano pedem R$ 750.000.
 
+### Várias carteiras
+
+Objetivo é de uma carteira ou de "Todas" (resposta 5 do dono). O de uma
+carteira é medido sobre ela (patrimônio, classe, renda, a média de aporte dos
+últimos 12 meses e a rentabilidade do Desempenho dela); o de "Todas" sobre a
+soma das carteiras não arquivadas (a cota de "Todas" e as compras de todas).
+A tarefa diária apura cada carteira e o "Todas" de cada pessoa. A meta de
+renda mensal é uma por alcance.
+
 ### Número mágico de FII
 
 `número mágico = ⌈preço da cota ÷ rendimento por cota de um mês⌉`: com tantas

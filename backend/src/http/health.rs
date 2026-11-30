@@ -17,6 +17,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::dto::optional_decimal;
+use super::portfolios::WritablePortfolio;
 use super::{ApiJson, AppState, CurrentUser};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::health::{
@@ -24,9 +25,11 @@ use crate::domain::health::{
     Warning,
 };
 use crate::domain::income::today_in_brazil;
+use crate::domain::portfolio::Scope;
 use crate::domain::sector::SectorSource;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
+use crate::store::rules_portfolio;
 use crate::store::sectors::SyncState;
 
 pub(crate) mod number {
@@ -259,17 +262,30 @@ pub struct RulesRequest {
 // --------------------------------------------------------------- handlers --
 
 /// Os ativos da carteira como as regras os enxergam.
+/// Os ativos como as regras os leem. Em "Todas", o mesmo papel (classe e
+/// símbolo) em mais de uma carteira é um ativo só, com a soma do valor.
 pub(crate) fn health_assets(view: &PortfolioView) -> Vec<HealthAsset> {
-    view.assets
-        .iter()
-        .map(|a| HealthAsset {
-            id: a.asset.id,
-            label: a.label(),
-            asset_class: a.asset.asset_class,
-            value: a.current_value,
-            sector: a.sector.as_ref().map(|s| s.sector.clone()),
-        })
-        .collect()
+    let mut out: Vec<(Option<&str>, HealthAsset)> = Vec::with_capacity(view.assets.len());
+    for a in &view.assets {
+        let symbol = a.asset.symbol.as_deref();
+        match out
+            .iter_mut()
+            .find(|(s, o)| symbol.is_some() && *s == symbol && o.asset_class == a.asset.asset_class)
+        {
+            Some((_, same)) => same.value += a.current_value,
+            None => out.push((
+                symbol,
+                HealthAsset {
+                    id: a.asset.id,
+                    label: a.label(),
+                    asset_class: a.asset.asset_class,
+                    value: a.current_value,
+                    sector: a.sector.as_ref().map(|s| s.sector.clone()),
+                },
+            )),
+        }
+    }
+    out.into_iter().map(|(_, asset)| asset).collect()
 }
 
 pub(crate) fn sources_dto(states: &[(SectorSource, SyncState)]) -> Vec<SectorSourceDto> {
@@ -287,15 +303,18 @@ pub(crate) fn sources_dto(states: &[(SectorSource, SyncState)]) -> Vec<SectorSou
         .collect()
 }
 
+/// A saúde do alcance. Em "Todas", as regras da carteira 1
+/// (`store::rules_portfolio`).
 pub async fn health(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<HealthDto>> {
-    let view = service::portfolio(&state.store, user.id).await?;
-    let config = state.store.health_config(user.id).await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
+    let config = state.store.health_config(rules_portfolio(&scope)).await?;
     let assets = health_assets(&view);
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let income = state.store.income_history(user.id, today).await?;
+    let income = state.store.income_history(&scope, today).await?;
     let evaluation = health::evaluate(&config, &assets, view.targets, &income);
     let states = state.store.sector_sync_states().await?;
 
@@ -325,21 +344,22 @@ pub async fn health(
 
 pub async fn rules(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
 ) -> ApiResult<Json<RulesResponse>> {
-    let config = state.store.health_config(user.id).await?;
+    let config = state.store.health_config(portfolio).await?;
     Ok(Json(RulesResponse::from_config(&config)))
 }
 
 pub async fn save_rules(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<RulesRequest>,
 ) -> ApiResult<Json<RulesResponse>> {
     if body.rules.is_empty() {
         return Err(ApiError::validation("Informe ao menos uma regra."));
     }
-    let current = state.store.health_config(user.id).await?;
+    let current = state.store.health_config(portfolio).await?;
     let mut changes = Vec::with_capacity(body.rules.len());
     for (rule, change) in body.rules {
         if change.enabled.is_none() && change.threshold.is_none() {
@@ -364,8 +384,11 @@ pub async fn save_rules(
             },
         ));
     }
-    state.store.save_health_rules(user.id, &changes).await?;
-    let config = state.store.health_config(user.id).await?;
+    state
+        .store
+        .save_health_rules(user.id, portfolio, &changes)
+        .await?;
+    let config = state.store.health_config(portfolio).await?;
     Ok(Json(RulesResponse::from_config(&config)))
 }
 

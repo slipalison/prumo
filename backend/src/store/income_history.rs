@@ -4,26 +4,29 @@
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
-use uuid::Uuid;
 
 use super::{Store, StoreError};
 use crate::domain::income::YearMonth;
+use crate::domain::portfolio::Scope;
 
 impl Store {
-    /// A média do patrimônio das fotos de cada mês da pessoa (uma foto por dia
-    /// corrido, desde o primeiro lançamento do livro). Mês sem foto não aparece.
+    /// A média do patrimônio das fotos de cada mês do alcance (uma foto por dia
+    /// corrido, desde o primeiro lançamento do livro; em "Todas", a soma das
+    /// carteiras em cada dia). Mês sem foto não aparece.
     pub async fn monthly_market_values(
         &self,
-        user: Uuid,
+        scope: &Scope,
     ) -> Result<BTreeMap<YearMonth, Decimal>, StoreError> {
         let rows: Vec<(i32, i32, Decimal)> = sqlx::query_as(
             "select extract(year from date)::int, extract(month from date)::int,
-                    round(avg(market_value), 6)
-               from portfolio_snapshots
-              where user_id = $1
+                    round(avg(total), 6)
+               from (select date, sum(market_value) as total
+                       from portfolio_snapshots
+                      where portfolio_id = any($1)
+                      group by date) d
               group by 1, 2",
         )
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows

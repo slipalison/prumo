@@ -23,6 +23,7 @@ use crate::domain::asset_class::{normalize_symbol, AssetClass, Checklist, Market
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{check_for_unit, Kind};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::treasury::Bond;
 use crate::error::{ApiError, ApiResult};
 use crate::service;
@@ -115,7 +116,8 @@ fn today() -> time::Date {
 }
 
 async fn asset_response(state: &AppState, user: Uuid, id: Uuid) -> ApiResult<AssetDto> {
-    let view = service::portfolio(&state.store, user).await?;
+    let view =
+        service::portfolio(&state.store, user, &Scope::One(PortfolioId::first_of(user))).await?;
     let ceilings = ceiling::resolve_ceilings(&state.store, user, &view, today()).await?;
     view.asset(id)
         .map(|a| AssetDto::new(a, ceilings.get(&id).copied().unwrap_or_default()))
@@ -137,7 +139,12 @@ pub async fn portfolio(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<Json<PortfolioDto>> {
-    let view = service::portfolio(&state.store, user.id).await?;
+    let view = service::portfolio(
+        &state.store,
+        user.id,
+        &Scope::One(PortfolioId::first_of(user.id)),
+    )
+    .await?;
     // O teto de hoje de quem escolheu um método (sem nenhum, nada a mais é lido).
     let ceilings = ceiling::resolve_ceilings(&state.store, user.id, &view, today()).await?;
     Ok(Json(PortfolioDto::new(&view, &ceilings)))
@@ -315,7 +322,7 @@ pub async fn update_asset(
 ) -> ApiResult<Json<AssetDto>> {
     let asset = state
         .store
-        .asset(user.id, id)
+        .asset(&Scope::One(PortfolioId::first_of(user.id)), id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if asset.treasury && body.listed_on_b3 == Some(true) {
@@ -580,7 +587,7 @@ pub async fn refresh_quotes(
     }
     let targets: Vec<(Market, String)> = state
         .store
-        .assets(user.id)
+        .assets(&state.store.person_scope(user.id).await?)
         .await?
         .into_iter()
         .filter_map(|a| {

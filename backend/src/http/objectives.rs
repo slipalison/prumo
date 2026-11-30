@@ -27,6 +27,7 @@ use crate::domain::objectives::{
     FALLBACK_REAL_RETURN,
 };
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
+use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::{
     chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start, TargetBasis,
 };
@@ -41,7 +42,8 @@ use crate::projection::{
 };
 use crate::service::{self, PortfolioView};
 use crate::store::{
-    IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectivePremises, StoreError,
+    IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
+    StoreError,
 };
 
 /// Quantos itens o corpo de `/objectives/impact` aceita (o plano tem um por ativo).
@@ -486,6 +488,8 @@ struct Defaults {
 struct Evaluator<'a> {
     state: &'a AppState,
     user: Uuid,
+    /// Onde os objetivos são medidos: a carteira, ou a soma ("Todas").
+    scope: Scope,
     now: OffsetDateTime,
     today: Date,
     view: PortfolioView,
@@ -497,15 +501,16 @@ struct Evaluator<'a> {
 }
 
 impl<'a> Evaluator<'a> {
-    async fn new(state: &'a AppState, user: Uuid) -> ApiResult<Self> {
+    async fn new(state: &'a AppState, user: Uuid, scope: &Scope) -> ApiResult<Self> {
         let now = OffsetDateTime::now_utc();
         let today = today_in_brazil(now);
-        let view = service::portfolio(&state.store, user).await?;
+        let view = service::portfolio(&state.store, user, scope).await?;
         let income = state.income.estimate(&view, today).await;
         let outlook = Outlook::load(&state.store, today).await?;
         Ok(Self {
             state,
             user,
+            scope: scope.clone(),
             now,
             today,
             view,
@@ -529,17 +534,15 @@ impl<'a> Evaluator<'a> {
         }
         let inflation = self.outlook.default_inflation(self.today);
         let expected = fraction(inflation.percent);
-        let points: Vec<QuotaPoint> = self
-            .state
-            .store
-            .snapshot_points(self.user)
-            .await?
-            .into_iter()
-            .map(|p| QuotaPoint {
-                date: p.date,
-                value: p.quota_value,
-            })
-            .collect();
+        let points: Vec<QuotaPoint> =
+            crate::performance::stored_series(&self.state.store, &self.scope)
+                .await?
+                .into_iter()
+                .map(|p| QuotaPoint {
+                    date: p.date,
+                    value: p.quota_value,
+                })
+                .collect();
         let measured =
             period_return(&points, months_before(self.today, 12), self.today).and_then(|w| {
                 let annual = annualize(w.ret, (w.to - w.from).whole_days())?;
@@ -578,7 +581,11 @@ impl<'a> Evaluator<'a> {
             return Ok(*found);
         }
         let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
-        let (buys, first) = self.state.store.buys_since(self.user, class, since).await?;
+        let (buys, first) = self
+            .state
+            .store
+            .buys_since(&self.scope, class, since)
+            .await?;
         let average = average_monthly_contribution(&buys, first, self.today);
         self.averages.insert(class, average);
         Ok(average)
@@ -586,7 +593,7 @@ impl<'a> Evaluator<'a> {
 
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
         if self.entries.is_none() {
-            let ledger = self.state.store.income_ledger(self.user).await?;
+            let ledger = self.state.store.income_ledger(&self.scope).await?;
             self.entries = Some(ledger.iter().map(IncomeEvent::entry).collect());
         }
         Ok(self.entries.as_deref().unwrap_or(&[]))
@@ -823,12 +830,15 @@ impl<'a> Evaluator<'a> {
 
 // --------------------------------------------------------------- handlers --
 
+/// Os objetivos do alcance: os da carteira, ou os de "Todas" (medidos sobre a
+/// soma das carteiras). "Todas" não lista os de cada carteira.
 pub async fn list(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<ObjectivesDto>> {
-    let stored = state.store.objectives(user.id).await?;
-    let mut evaluator = Evaluator::new(&state, user.id).await?;
+    let stored = state.store.objectives(&scope).await?;
+    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
     let defaults = evaluator.defaults_dto().await?;
     let mut objectives = Vec::with_capacity(stored.len());
     for objective in stored {
@@ -852,9 +862,11 @@ fn premises_of(body: &CreateObjectiveRequest) -> ApiResult<ObjectivePremises> {
     })
 }
 
+/// Cria o objetivo da carteira do prefixo, ou de "Todas" (`/portfolios/all/`).
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiJson(body): ApiJson<CreateObjectiveRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let asset_class = match (body.kind, body.asset_class) {
@@ -883,7 +895,11 @@ pub async fn create(
         premises: premises_of(&body)?,
         income_mode: body.income_mode,
     };
-    let objective = match state.store.insert_objective(user.id, &new).await {
+    let owner = ObjectiveOwner {
+        user: user.id,
+        portfolio: scope.one(),
+    };
+    let objective = match state.store.insert_objective(owner, &new).await {
         Ok(objective) => objective,
         Err(StoreError::Duplicate) => {
             return Err(ApiError::validation(
@@ -892,7 +908,7 @@ pub async fn create(
         }
         Err(error) => return Err(error.into()),
     };
-    let dto = Evaluator::new(&state, user.id)
+    let dto = Evaluator::new(&state, user.id, &scope)
         .await?
         .evaluate(objective)
         .await?;
@@ -902,6 +918,7 @@ pub async fn create(
 pub async fn update(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateObjectiveRequest>,
 ) -> ApiResult<Json<ObjectiveDto>> {
@@ -917,7 +934,7 @@ pub async fn update(
         income_mode: body.income_mode,
     };
     if changes.income_mode.is_some() {
-        let stored = state.store.objectives(user.id).await?;
+        let stored = state.store.objectives(&scope).await?;
         match stored.iter().find(|o| o.id == id) {
             None => return Err(ApiError::not_found()),
             Some(o) if o.kind != ObjectiveKind::MonthlyIncome => {
@@ -930,10 +947,10 @@ pub async fn update(
     }
     let objective = state
         .store
-        .update_objective(user.id, id, &changes)
+        .update_objective(&scope, id, &changes)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let dto = Evaluator::new(&state, user.id)
+    let dto = Evaluator::new(&state, user.id, &scope)
         .await?
         .evaluate(objective)
         .await?;
@@ -942,10 +959,10 @@ pub async fn update(
 
 pub async fn delete(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_objective(user.id, id).await? {
+    if state.store.delete_objective(&scope, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
@@ -960,6 +977,7 @@ pub async fn delete(
 pub async fn impact(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiJson(body): ApiJson<ImpactRequest>,
 ) -> ApiResult<Json<ImpactDto>> {
     if body.items.len() > MAX_IMPACT_ITEMS {
@@ -978,8 +996,8 @@ pub async fn impact(
     }
     let total_added: Decimal = added.values().sum();
 
-    let stored = state.store.objectives(user.id).await?;
-    let mut evaluator = Evaluator::new(&state, user.id).await?;
+    let stored = state.store.objectives(&scope).await?;
+    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
     let mut entries = Vec::new();
     for objective in stored
         .into_iter()

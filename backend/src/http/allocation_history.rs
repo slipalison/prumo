@@ -13,9 +13,11 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::decimal_out;
-use super::{ApiQuery, AppState, CurrentUser};
+use super::{ApiQuery, AppState};
+use crate::domain::allocation::Targets;
 use crate::domain::allocation_history::{self, AllocationPoint};
 use crate::domain::performance::Period;
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::performance::local_date;
 
@@ -118,13 +120,18 @@ pub struct AllocationHistoryResponse {
     /// Desde quando as metas estão registradas; antes disso, cada mês compara
     /// com a meta de hoje. `null` sem nenhuma meta gravada.
     targets_recorded_from: Option<String>,
+    /// `false` em "Todas" com mais de uma carteira: lá não há meta (cada
+    /// carteira tem a sua), e `target_percent` vem zero.
+    has_targets: bool,
     assets: Vec<HistoryAssetDto>,
     points: Vec<PointDto>,
 }
 
+/// A distribuição de cada fim de mês do alcance. Em "Todas" com mais de uma
+/// carteira não há meta: só a distribuição real.
 pub async fn show(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<AllocationQuery>,
 ) -> ApiResult<Json<AllocationHistoryResponse>> {
     let period = period(&query)?;
@@ -132,10 +139,15 @@ pub async fn show(
     let today = local_date(OffsetDateTime::now_utc());
     // "Tudo" não tem base; os outros períodos medem do fim do mês da base em diante.
     let from = (period != Period::All).then(|| period.start(today, today));
-    let months = state.store.month_end_positions(user.id, from).await?;
-    let assets = state.store.assets(user.id).await?;
-    let versions = state.store.goal_versions(user.id).await?;
-    let current = state.store.goals(user.id).await?;
+    let months = state.store.month_end_positions(&scope, from).await?;
+    let assets = state.store.assets(&scope).await?;
+    let (versions, current) = match scope.single() {
+        Some(portfolio) => (
+            state.store.goal_versions(portfolio).await?,
+            state.store.goals(portfolio).await?,
+        ),
+        None => (Vec::new(), Targets::default()),
+    };
 
     let classes_of: HashMap<_, _> = assets.iter().map(|a| (a.id, a.asset_class)).collect();
     let points = allocation_history::history(&months, &classes_of, &versions, current);
@@ -157,6 +169,7 @@ pub async fn show(
         period: period.as_str(),
         step: "month",
         targets_recorded_from: versions.first().map(|v| day(v.from)),
+        has_targets: scope.single().is_some(),
         assets: catalog,
         points: points.iter().map(PointDto::from).collect(),
     }))

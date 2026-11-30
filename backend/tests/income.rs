@@ -18,6 +18,7 @@ use prumo::auth::DevAuthenticator;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
 use prumo::domain::asset_class::Market;
 use prumo::domain::income::{today_in_brazil, IncomeKind, IncomeSource};
+use prumo::domain::portfolio::PortfolioId;
 use prumo::http::{AppState, BuildInfo};
 use prumo::income::IncomeService;
 use prumo::live::LiveQuotes;
@@ -475,6 +476,7 @@ async fn manual_events_are_calculated_filtered_and_owned(env: &Env, dir: &tempfi
         .store
         .insert_income_event(
             user_id,
+            PortfolioId(user_id),
             &NewIncomeEvent {
                 asset_id: None,
                 symbol: Some("XPML11".into()),
@@ -1151,22 +1153,22 @@ async fn store_keeps_one_event_per_external_ref(env: &Env) {
         external_ref: reference.map(str::to_owned),
     };
     env.store
-        .insert_income_event(user, &new(Some("b3:1")))
+        .insert_income_event(user, PortfolioId(user), &new(Some("b3:1")))
         .await
         .unwrap();
     assert!(matches!(
         env.store
-            .insert_income_event(user, &new(Some("b3:1")))
+            .insert_income_event(user, PortfolioId(user), &new(Some("b3:1")))
             .await,
         Err(StoreError::Duplicate)
     ));
     // Sem referência não há o que repetir; outra pessoa pode ter a mesma.
     env.store
-        .insert_income_event(user, &new(None))
+        .insert_income_event(user, PortfolioId(user), &new(None))
         .await
         .unwrap();
     env.store
-        .insert_income_event(user, &new(None))
+        .insert_income_event(user, PortfolioId(user), &new(None))
         .await
         .unwrap();
     let neighbour = env
@@ -1175,7 +1177,7 @@ async fn store_keeps_one_event_per_external_ref(env: &Env) {
         .await
         .unwrap();
     env.store
-        .insert_income_event(neighbour, &new(Some("b3:1")))
+        .insert_income_event(neighbour, PortfolioId(neighbour), &new(Some("b3:1")))
         .await
         .unwrap();
 }

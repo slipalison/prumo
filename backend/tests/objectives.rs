@@ -15,12 +15,13 @@ use common::*;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::income::{today_in_brazil, ObjectiveKind};
 use prumo::domain::performance::Quota;
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::history::IndexCode;
 use prumo::history::{HistoryError, HistoryProvider, Series};
 use prumo::objectives::{record_achieved, record_achieved_for};
 use prumo::performance::Performance;
 use prumo::store::Snapshot;
-use prumo::store::{NewObjective, ObjectivePremises};
+use prumo::store::{NewObjective, ObjectiveOwner, ObjectivePremises};
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
 use time::macros::format_description;
@@ -78,6 +79,14 @@ async fn net_worth(p: &Person) -> f64 {
 
 fn objective<'a>(list: &'a Value, id: &str) -> &'a Value {
     find(&list["objectives"], "id", id)
+}
+
+/// O dono de um objetivo da carteira 1 da pessoa.
+fn mine(user: uuid::Uuid) -> ObjectiveOwner {
+    ObjectiveOwner {
+        user,
+        portfolio: Some(PortfolioId(user)),
+    }
 }
 
 #[tokio::test]
@@ -677,7 +686,7 @@ async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile
         })
         .collect();
     db.store
-        .replace_snapshots(id, None, start, &days)
+        .replace_snapshots(PortfolioId(id), None, start, &days)
         .await
         .unwrap();
     let measured = post(
@@ -897,13 +906,16 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     // Criados direto no banco: nenhuma rota os avalia.
     let reached_total = db
         .store
-        .insert_objective(user, &new_objective(ObjectiveKind::NetWorth, None, 100))
+        .insert_objective(
+            mine(user),
+            &new_objective(ObjectiveKind::NetWorth, None, 100),
+        )
         .await
         .unwrap();
     let reached_class = db
         .store
         .insert_objective(
-            user,
+            mine(user),
             &new_objective(ObjectiveKind::ClassValue, Some(AssetClass::BrReits), 100),
         )
         .await
@@ -911,7 +923,7 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     let open_class = db
         .store
         .insert_objective(
-            user,
+            mine(user),
             &new_objective(ObjectiveKind::ClassValue, Some(AssetClass::Crypto), 5000),
         )
         .await
@@ -919,7 +931,7 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     let theirs = db
         .store
         .insert_objective(
-            db.store.ensure_user(&other.email).await.unwrap(),
+            mine(db.store.ensure_user(&other.email).await.unwrap()),
             &new_objective(ObjectiveKind::NetWorth, None, 1_000_000_000),
         )
         .await
@@ -928,17 +940,21 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     // Duas réplicas ao mesmo tempo: cada objetivo é gravado uma vez só.
     let now = OffsetDateTime::now_utc();
     let (first, second) = tokio::join!(
-        record_achieved_for(&db.store, user, now),
-        record_achieved_for(&db.store, user, now),
+        record_achieved_for(&db.store, mine(user), now),
+        record_achieved_for(&db.store, mine(user), now),
     );
     assert_eq!(first.unwrap() + second.unwrap(), 3);
 
-    let open = db.store.open_objectives(user).await.unwrap();
+    let open = db
+        .store
+        .open_objectives(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].id, open_class.id);
     // Idempotente: outra rodada não grava nem mexe na data.
     assert_eq!(
-        record_achieved_for(&db.store, user, now + Duration::hours(1))
+        record_achieved_for(&db.store, mine(user), now + Duration::hours(1))
             .await
             .unwrap(),
         0
@@ -968,7 +984,9 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     // O objetivo de outra pessoa não foi tocado.
     let theirs_now = db
         .store
-        .open_objectives(db.store.ensure_user(&other.email).await.unwrap())
+        .open_objectives(&Scope::One(PortfolioId(
+            db.store.ensure_user(&other.email).await.unwrap(),
+        )))
         .await
         .unwrap();
     assert_eq!(theirs_now.len(), 1);
@@ -977,7 +995,10 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     // A tarefa diária faz a apuração sozinha, com o lock de job.
     let later = db
         .store
-        .insert_objective(user, &new_objective(ObjectiveKind::NetWorth, None, 200))
+        .insert_objective(
+            mine(user),
+            &new_objective(ObjectiveKind::NetWorth, None, 200),
+        )
         .await
         .unwrap();
     let job = Performance::new(db.store.clone(), std::sync::Arc::new(NoHistory));
@@ -986,7 +1007,7 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     assert!(report.objectives >= 1, "{report:?}");
     assert!(!db
         .store
-        .open_objectives(user)
+        .open_objectives(&Scope::One(PortfolioId(user)))
         .await
         .unwrap()
         .iter()

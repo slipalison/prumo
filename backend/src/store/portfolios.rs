@@ -7,7 +7,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{Store, StoreError};
-use crate::domain::portfolio::PortfolioId;
+use crate::domain::portfolio::{PortfolioId, Scope};
 
 /// Nome da carteira 1 de quem chega. Texto que a pessoa lê.
 pub const FIRST_PORTFOLIO_NAME: &str = "Minha carteira";
@@ -88,6 +88,16 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|(id,)| PortfolioId(id)).collect())
+    }
+
+    /// A união das carteiras da pessoa ("Todas"): o alcance das rotas da
+    /// pessoa que marcam "está na carteira" e das tarefas que olham a pessoa
+    /// inteira.
+    pub async fn person_scope(&self, user: Uuid) -> Result<Scope, StoreError> {
+        Ok(Scope::All {
+            user,
+            ids: self.active_portfolio_ids(user).await?,
+        })
     }
 }
 

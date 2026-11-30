@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::routing;
 use axum::{Json, Router};
 use common::*;
-use prumo::domain::portfolio::Scope;
+use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::http::portfolios::{scoped, WritablePortfolio};
 use prumo::http::AppState;
 use prumo::store::Snapshot;
@@ -827,7 +827,7 @@ async fn snapshots_without_purchase_cost_are_marked_once() {
     );
     db.store
         .replace_snapshots(
-            user,
+            PortfolioId(user),
             None,
             d1,
             &[day(d1, dec!(-1.5)), day(d2, dec!(9)), day(d3, dec!(0))],
@@ -858,15 +858,25 @@ async fn snapshots_without_purchase_cost_are_marked_once() {
         .await
         .unwrap();
     assert_eq!(db.store.mark_missing_purchase_cost().await.unwrap(), 1);
-    let first = db.store.dirty_since(user).await.unwrap().unwrap();
+    let first = db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(first.since, d2);
     assert_eq!(db.store.mark_missing_purchase_cost().await.unwrap(), 0);
-    let again = db.store.dirty_since(user).await.unwrap().unwrap();
+    let again = db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(again.marked_at, first.marked_at);
     // A foto lida sem a coluna conta como custo zero.
     let read = db
         .store
-        .snapshot_before(user, d3 + time::Duration::days(1))
+        .snapshot_before(PortfolioId(user), d3 + time::Duration::days(1))
         .await
         .unwrap()
         .unwrap();

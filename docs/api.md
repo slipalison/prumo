@@ -59,27 +59,32 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 `/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
-`/news`, `/fii/magic-number`, `/market/*`, `/icons*`. As que marcam "está na
-carteira" (comparador, mercado, notícias, fundamentos) olham a **união** das
-carteiras da pessoa. A lista exata é `PERSON_ROUTES` em
-`backend/src/http/portfolios.rs`.
+`/market/*`, `/icons*`. As que marcam "está na carteira" (comparador, mercado,
+fundamentos) olham a **união** das carteiras da pessoa
+(`Store::person_scope`). A lista exata é `PERSON_ROUTES` em
+`backend/src/http/portfolios.rs`. (`/news` e `/fii/magic-number` saíram desta
+lista na fatia B: sem símbolo, as notícias são dos papéis da carteira do
+prefixo, e o número mágico conta as cotas dela.)
 
 **Rotas de "Todas"** (`all`), só estas: leitura de `/portfolio` (e `/stream`,
 `/month`, `/day-reference`), `/assets/{id}/references`, `/contributions`,
 `/transactions`, `/income` (e `/summary`, `/yield-on-cost`, `/projection`,
 `/history`, `/typical-months`, `/heatmap`), `/cash`, `/analysis`, `/health`,
 `/history/net-worth`, `/history/allocation`, `/performance*`, `/risk*`,
-`/agenda*`, `/results`, `/compare/returns`; os objetivos de "Todas" (`GET` e
-`POST /objectives`, `POST /objectives/impact`, `PATCH`/`DELETE
+`/agenda*`, `/results`, `/compare/returns`, `/news`, `/fii/magic-number`,
+`GET /analysis/rules` (as regras da carteira 1, que valem em "Todas") e `PUT
+/analysis/rules` só com o Bazin e os prêmios dos FIIs (da pessoa; mandar
+regra em "Todas" é `422 portfolio_required`); os objetivos de "Todas" (`GET`
+e `POST /objectives`, `POST /objectives/impact`, `PATCH`/`DELETE
 /objectives/{id}`, `/income/goal`); e o IR (`/tax/*`, leitura e escrita), que
 em `all` é o do titular "Eu". A lista exata é `ALL_ROUTES`, no mesmo arquivo.
 
 **Proibidas em "Todas"** (`422 portfolio_required`): todo o resto, em
 particular `POST /plans`, `POST /contributions`, `PUT /goals`, escrita em
 `/assets`, `/transactions` e `/income`, `GET`/`PUT /settings/allocation`,
-`/health/rules`, `/analysis/rules`, `GET /income/entitlement` e a importação
-da B3. Em "Todas" não existe meta, regra nem ajuste do aporte: cada carteira
-tem os seus.
+`/health/rules`, regra em `PUT /analysis/rules`, `GET /income/entitlement` e a
+importação da B3. Em "Todas" não existe meta, regra nem ajuste do aporte: cada
+carteira tem os seus.
 
 O que "Todas" responde (a fatia de cada área implementa): a soma das carteiras
 não arquivadas. Posições do mesmo símbolo juntadas, com a quebra por carteira;
@@ -88,6 +93,43 @@ cota de "Todas" é a conta da cota aplicada à soma do patrimônio, do fluxo, do
 proventos e do custo da compra do dia (somar cotas não vale), e a
 transferência entre carteiras se anula no fluxo. Com uma carteira só, "Todas"
 responde exatamente o que a carteira 1 responde.
+
+### O que a leitura responde em cada alcance (fatia B)
+
+Renda, desempenho, risco, objetivos, análise, saúde, agenda, resultados,
+notícias e número mágico, com o prefixo de uma carteira, leem só ela; com
+`all`, a soma das carteiras não arquivadas. Os campos são os mesmos da rota
+sem prefixo, com estes acréscimos e regras:
+
+| Rota | Em "Todas" |
+|---|---|
+| `/income`, `/income/summary` (`upcoming`) | os proventos de todas; cada evento traz `portfolio_id` (campo novo, também numa carteira só) |
+| `/income/summary`, `/yield-on-cost`, `/projection`, `/history`, `/heatmap`, `/typical-months` | somas sobre o livro e os ativos de todas; o mesmo papel em duas carteiras são dois ativos (cada um com a estimativa dele; o total é o mesmo) |
+| `/income/goal` | a meta de renda de "Todas" (objetivo com `portfolio_id` nulo), medida sobre a soma; independente da meta de cada carteira (uma por alcance) |
+| `/history/net-worth`, `/performance` | `ΣP`, `ΣF`, `ΣR` e a cota de "Todas" (`domain::performance::aggregate`, [desempenho.md](desempenho.md#várias-carteiras-a-série-de-todas)); `rebuilding_since` é a marca mais antiga das carteiras |
+| `/performance/classes`, `/performance/attribution` | os ativos de todas, cada um com o próprio livro; na atribuição, o mesmo papel em duas carteiras são duas linhas (uma por carteira) |
+| `/history/allocation` | as posições de todas no fim de cada mês; campo novo `has_targets` (`false` em "Todas" com mais de uma carteira: sem meta, `target_percent` zero) |
+| `/risk`, `/risk/diversification` | a cota de "Todas" e a união das posições: o mesmo papel em duas carteiras é uma posição (pesos somados) |
+| `/analysis`, `/health` | os ativos de todas, o mesmo papel (classe e símbolo) somado; as regras são as da carteira 1; o Bazin é da pessoa |
+| `/results` | um item por papel, com o peso somado |
+| `/agenda*` | os eventos dos ativos e proventos de todas |
+| `/news` (sem `symbol`) | os papéis da B3 de todas (a união); numa carteira, os dela |
+| `/fii/magic-number` | `owned` = a soma das cotas das carteiras (numa carteira, as dela; `null` se não tem) |
+| `/objectives` | só os objetivos de "Todas" (`portfolio_id` nulo), medidos sobre a soma; criar, editar e apagar com `all` mexe nesses. A carteira lê e mexe só nos dela (`id` de outro alcance é `404`) |
+
+A escrita de provento (`POST`/`PATCH`/`DELETE /income`, `GET
+/income/entitlement`) e das regras da saúde (`/health/rules`) é de uma
+carteira só: o ativo e o provento precisam ser da carteira do prefixo (de
+outra carteira = `404`). As regras da análise (`PUT /analysis/rules`) vão para
+a carteira do prefixo; o Bazin e os prêmios dos FIIs, para a pessoa (valem em
+todas as carteiras).
+
+As tarefas em segundo plano percorrem as carteiras: a foto diária e a
+reconstrução da série (`snapshot_portfolios`, `performance_rebuilds` por
+carteira), os proventos automáticos (por carteira, com o lock da carteira; a
+chave liga e desliga para todas), os objetivos atingidos (cada carteira e o
+"Todas" de cada pessoa) e o resumo diário dos alertas (cada carteira com o
+nome dela, ver [alertas.md](alertas.md)).
 
 ### `GET /api/v1/portfolios`
 
@@ -185,7 +227,14 @@ pub async fn insert_transaction(&self, user: Uuid, portfolio: PortfolioId, new: 
   portfolio_id`; corretora sem ligação pergunta na prévia.
 - Desempenho: `portfolio_snapshots.purchase_cost` (custo da compra do dia) é
   gravado com a foto; "Todas" soma `market_value`, `net_flow`, `income` e
-  `purchase_cost` por dia.
+  `purchase_cost` por dia. A série gravada é por carteira (`snapshot_points`,
+  `replace_snapshots`, `dirty_since` recebem `PortfolioId`); a de "Todas" é
+  `performance::series(&Scope::All{..})`, calculada na leitura.
+- `service::portfolio(store, user, &Scope)`: a carteira (ou "Todas") pronta
+  para a tela. A meta só existe com uma carteira (`Scope::single`): em
+  "Todas" com mais de uma, `Targets::default()`.
+- Regras da análise e da saúde de um alcance: `store::rules_portfolio(&scope)`
+  (a própria carteira; em "Todas", a carteira 1).
 - Por pessoa, sem carteira: `users` (`income_auto`), `checklist_questions`,
   `analysis_settings`, `alert_settings`, `alert_types`, `alert_link_codes`,
   `market_follows`, `market_saved_screens`. Do mercado (de todos): cotações,
@@ -1394,7 +1443,12 @@ mesmo bloco de `references.market` da Análise: os prêmios dos FIIs (padrões
 Muda só as regras e os campos enviados; o resto fica como está. Cada regra leva
 `enabled`, `threshold` ou os dois; `bazin_yield`, `brick_premium` e
 `paper_premium` são opcionais, mas o corpo precisa de ao menos uma regra ou um
-deles (vazio é `422`). Responde como o `GET`.
+deles (vazio é `422`). Responde como o `GET`. As regras são da carteira do
+prefixo (sem prefixo, a carteira 1); `bazin_yield`, `brick_premium` e
+`paper_premium` são da pessoa e valem em todas as carteiras. Em "Todas"
+(`/portfolios/all/analysis/rules`) só esses três: mandar regra é `422
+portfolio_required`; o `GET` de "Todas" mostra as regras da carteira 1, as que
+a Análise e a Saúde de "Todas" usam.
 Tudo ou nada: um valor inválido não grava nada.
 
 - `threshold` de percentual: maior que 0 e até 100, com até duas casas. De
@@ -1431,6 +1485,7 @@ mês (o mês corrente traz a última foto até agora); mês sem foto não vira p
   "period": "12m",
   "step": "month",
   "targets_recorded_from": "2026-12-01",
+  "has_targets": true,
   "assets": [
     { "asset_id": "…", "symbol": "ITSA4", "name": "Itaúsa", "asset_class": "br_stocks" },
     { "asset_id": "…", "symbol": null, "name": "Tesouro IPCA+ 2035", "asset_class": "fixed_income" }
@@ -2268,6 +2323,7 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 ```json
 {
   "id": "…",
+  "portfolio_id": "…",
   "asset_id": "8f0c…",
   "symbol": "ITSA4",
   "display_name": "Itaúsa",
@@ -2285,6 +2341,7 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 }
 ```
 
+- `portfolio_id`: a carteira do provento (em "Todas", de qual delas veio).
 - `kind`: `dividend`, `jcp`, `reit_income`, `amortization` ou `other`.
 - `gross = amount_per_unit × quantity` (centavos). `withholding` é o IR retido
   na fonte: **no JCP, 15% do bruto até 2025 e 17,5% desde 2026** (pela
@@ -2707,7 +2764,7 @@ Parâmetros (tudo opcional, `deny_unknown_fields`):
 ### Meta de renda: `/api/v1/income/goal`
 
 A meta de renda mensal (`kind = monthly_income` na tabela `objectives`). Uma por
-pessoa.
+alcance: a da carteira do prefixo, ou a de "Todas" (medida sobre a soma).
 
 - `GET`: a meta com o progresso, ou `null` sem meta.
 - `PUT { "target": 800 }`: cria ou troca o valor (maior que zero) e zera a data
@@ -2952,7 +3009,7 @@ antigos).
 ## Objetivos
 
 Patrimônio total (`net_worth`), valor numa classe (`class_value`, com
-`asset_class`) e a meta de renda mensal (`monthly_income`, uma por pessoa — a
+`asset_class`) e a meta de renda mensal (`monthly_income`, uma por alcance — a
 mesma de [`/income/goal`](#meta-de-renda-apiv1incomegoal), que a tela Renda
 usa). Ficam na tabela `objectives`. O nome **não** é `goals`: no Prumo, `goals`
 são as metas por classe (`PUT /goals`).
@@ -2962,7 +3019,11 @@ otimista), a meta lida de dois jeitos (em reais da época e em reais de hoje) e
 a curva projetada, sempre com as premissas que a conta usou. Método, fórmulas,
 padrões e limites em [`projecao.md`](projecao.md). É cenário, não promessa.
 
-Toda rota filtra pela pessoa: o `id` de outra pessoa é `404`.
+Objetivo é de uma carteira ou de "Todas" (resposta 5 do dono): com o prefixo de
+uma carteira, as rotas leem, criam e mexem nos dela, medidos sobre ela; com
+`/portfolios/all/`, nos de "Todas" (`portfolio_id` nulo), medidos sobre a soma
+das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
+(outra carteira, "Todas" ou outra pessoa) é `404`.
 
 ### `GET /api/v1/objectives`
 
@@ -4164,7 +4225,8 @@ número mágico em [`projecao.md`](projecao.md#número-mágico-de-fii).
 
 As manchetes, da mais nova para a mais velha. `symbol` (opcional, de 4 a 12 letras
 e dígitos, sem `.SA`): um ticker qualquer, esteja ou não na carteira; sem ele, os
-ativos da B3 da pessoa. `days` de 1 a 90 (padrão 30) e `limit` de 1 a 200 (padrão
+ativos da B3 da carteira do prefixo (sem prefixo, a carteira 1; em "Todas", os
+de todas). `days` de 1 a 90 (padrão 30) e `limit` de 1 a 200 (padrão
 100). Parâmetro fora disso ou desconhecido: `422`. A mesma matéria que cita dois
 tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
 
@@ -4206,8 +4268,9 @@ ticker da B3 serve. Sem cotação ou histórico guardados os campos vêm `null`
 }
 ```
 
-`owned` é `null` quando o ativo não está na carteira da pessoa; `price` e
-`last_yield` só vêm em reais (`null` para outra moeda).
+`owned` é `null` quando o ativo não está na carteira (a do prefixo; em "Todas",
+a soma das carteiras); `price` e `last_yield` só vêm em reais (`null` para outra
+moeda).
 
 ## Resultados
 

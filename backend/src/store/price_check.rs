@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rust_decimal::Decimal;
 use time::{Date, Duration, OffsetDateTime};
-use uuid::Uuid;
 
 use super::{Store, StoreError};
+use crate::domain::portfolio::PortfolioId;
 use crate::domain::price_check::{bad_closes, revise_from, settled};
 use crate::history::Series;
 
@@ -292,15 +292,15 @@ impl Store {
         self.mark_symbol_holders(symbol, since).await
     }
 
-    /// Marca como suja, desde `since`, a série de quem tem um ativo cotado por
+    /// Marca como suja, desde `since`, a série de cada carteira que tem um ativo cotado por
     /// `symbol` (o símbolo da fonte: `KNRI11.SA`, `AAPL`, `TD-…`).
     async fn mark_symbol_holders(&self, symbol: &str, since: Date) -> Result<(), StoreError> {
-        let holders: Vec<Uuid> = self
+        let holders: Vec<PortfolioId> = self
             .held_symbols()
             .await?
             .into_iter()
             .filter(|held| held.market.quote_symbol(&held.symbol).as_deref() == Some(symbol))
-            .map(|held| held.user)
+            .map(|held| held.portfolio)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();

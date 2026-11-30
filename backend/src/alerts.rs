@@ -12,7 +12,7 @@
 //!   apuração marca o dia da pessoa (`last_run_on`) antes de soltar o lock, e
 //!   quem pega o lock depois não encontra mais ninguém devido.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,9 +22,11 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::domain::alerts::{
-    self as rules, AlertConfig, AlertKind, CeilingAsset, ClassShare, Item, LINK_CODE_TTL_MINUTES,
+    self as rules, AlertConfig, AlertKind, CeilingAsset, ClassShare, DigestGroup, Item,
+    LINK_CODE_TTL_MINUTES,
 };
 use crate::domain::health::{self, Warning};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::tax::rules::{covered_years, ExemptionId};
 use crate::http::health::health_assets;
 use crate::http::tax;
@@ -382,6 +384,14 @@ impl AlertService {
     }
 
     /// O resumo de uma pessoa. `true` se enviou, `false` se não havia nada.
+    ///
+    /// Percorre as carteiras não arquivadas: meta, teto, saúde e proventos de
+    /// amanhã são de cada carteira (o que já foi avisado fica em
+    /// `alert_seen.scope_id` = a carteira). Objetivo atingido e o isentômetro
+    /// são da pessoa (`scope_id` = o id dela, que é o da carteira 1 e o do
+    /// titular "Eu"): as chaves de antes continuam valendo, nada é reenviado.
+    /// Com uma carteira só, a mensagem é a de sempre; com mais, cada carteira
+    /// vem com o nome dela por cima.
     async fn digest_for(
         &self,
         api: &Arc<dyn TelegramApi>,
@@ -393,57 +403,150 @@ impl AlertService {
             return Ok(false);
         };
         let (config, seeded) = self.store.alert_config(user).await?;
-        let view = service::portfolio(&self.store, user).await?;
+        let portfolios: Vec<(PortfolioId, String)> = self
+            .store
+            .portfolios(user)
+            .await?
+            .into_iter()
+            .filter(|p| p.archived_at.is_none())
+            .map(|p| (p.id, p.name))
+            .collect();
+        let several = portfolios.len() > 1;
+        let active: Vec<AlertKind> = config.active(tax_year_covered(today.year())).collect();
+        let mut ledger = SeenLedger {
+            user,
+            config: &config,
+            seeded: &seeded,
+            replace: Vec::new(),
+        };
 
-        let mut items: Vec<Item> = Vec::new();
-        // Tipos de transição: o que vale agora, para comparar com o que já foi avisado.
-        let mut replace: Vec<(AlertKind, Vec<String>)> = Vec::new();
-        for kind in config.active(tax_year_covered(today.year())) {
-            let found = self.collect(user, kind, &config, &view, today).await?;
-            if !kind.is_transition() {
-                items.extend(found);
-                continue;
-            }
-            let keys: Vec<String> = found.iter().map(Item::key).collect();
-            if seeded.contains(&kind) {
-                let seen = self.store.alert_seen(user, kind).await?;
-                items.extend(rules::new_items(found, &seen));
-                replace.push((kind, keys));
-            } else {
-                // Primeira apuração do tipo: guarda o que já vale, sem avisar.
-                self.store
-                    .replace_alert_seen(user, kind, config.get(kind), &keys)
-                    .await?;
+        // O que é da pessoa: um grupo sem nome, antes das carteiras.
+        let mut person: Vec<Item> = Vec::new();
+        let mut achieved: Vec<(Option<PortfolioId>, Item)> = Vec::new();
+        for kind in active.iter().copied().filter(|k| !per_portfolio(*k)) {
+            let found = match kind {
+                AlertKind::ObjectiveAchieved => self.achieved(user).await?,
+                _ => self
+                    .tax_exemption(user, &config, today)
+                    .await
+                    .into_iter()
+                    .map(|item| (None, item))
+                    .collect(),
+            };
+            let keys: Vec<String> = found.iter().map(|(_, item)| item.key()).collect();
+            let fresh = ledger.fresh(self, user, kind, keys).await?;
+            for (portfolio, item) in found {
+                if !fresh.contains(&item.key()) {
+                    continue;
+                }
+                match kind {
+                    AlertKind::ObjectiveAchieved => achieved.push((portfolio, item)),
+                    _ => person.push(item),
+                }
             }
         }
 
-        let sent = match rules::render_digest(today, &items, settings.hide_values) {
+        let mut groups: Vec<DigestGroup> = vec![DigestGroup {
+            name: None,
+            items: person,
+        }];
+        for (portfolio, name) in &portfolios {
+            let view = service::portfolio(&self.store, user, &Scope::One(*portfolio)).await?;
+            let mut items: Vec<Item> = Vec::new();
+            for kind in active.iter().copied().filter(|k| per_portfolio(*k)) {
+                let found = self
+                    .collect(user, *portfolio, kind, &config, &view, today)
+                    .await?;
+                if !kind.is_transition() {
+                    items.extend(found);
+                    continue;
+                }
+                let keys: Vec<String> = found.iter().map(Item::key).collect();
+                let fresh = ledger.fresh(self, portfolio.as_uuid(), kind, keys).await?;
+                items.extend(found.into_iter().filter(|i| fresh.contains(&i.key())));
+            }
+            // O objetivo atingido da carteira vai no grupo dela.
+            items.extend(
+                achieved
+                    .iter()
+                    .filter(|(of, _)| *of == Some(*portfolio))
+                    .map(|(_, item)| item.clone()),
+            );
+            groups.push(DigestGroup {
+                name: several.then(|| name.clone()),
+                items,
+            });
+        }
+        // Os de "Todas" e os de carteira arquivada (que saiu do resumo) não se
+        // perdem: vão no grupo "Todas as carteiras".
+        let listed: Vec<PortfolioId> = portfolios.iter().map(|(id, _)| *id).collect();
+        let together: Vec<Item> = achieved
+            .into_iter()
+            .filter(|(of, _)| of.is_none_or(|id| !listed.contains(&id)))
+            .map(|(_, item)| item)
+            .collect();
+        match groups.first_mut() {
+            Some(first) if !several => first.items.extend(together),
+            _ => groups.push(DigestGroup {
+                name: Some(ALL_PORTFOLIOS.to_owned()),
+                items: together,
+            }),
+        }
+        // Uma carteira só: um grupo, sem nome, na ordem dos tipos (o de sempre).
+        if !several {
+            let items: Vec<Item> = groups.drain(..).flat_map(|g| g.items).collect();
+            groups.push(DigestGroup { name: None, items });
+        }
+
+        let sent = match rules::render_digest_groups(today, &groups, settings.hide_values) {
             Some(text) => {
                 self.deliver(api, chat, &text).await?;
                 true
             }
             None => false,
         };
-        for (kind, keys) in replace {
+        for (scope, kind, keys) in ledger.replace {
             self.store
-                .replace_alert_seen(user, kind, config.get(kind), &keys)
+                .replace_alert_seen(user, scope, kind, config.get(kind), &keys)
                 .await?;
         }
         self.store.mark_alert_run(user, today).await?;
         Ok(sent)
     }
 
-    /// O que vale hoje para um tipo.
+    /// Os objetivos atingidos da pessoa, com a carteira de cada um (`None` =
+    /// objetivo de "Todas").
+    async fn achieved(&self, user: Uuid) -> Result<Vec<(Option<PortfolioId>, Item)>, AlertError> {
+        Ok(self
+            .store
+            .achieved_objectives(user)
+            .await?
+            .into_iter()
+            .map(|o| {
+                (
+                    o.portfolio,
+                    Item::ObjectiveAchieved {
+                        id: o.id,
+                        kind: o.kind,
+                        target: o.target,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// O que vale hoje para um tipo numa carteira.
     async fn collect(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         kind: AlertKind,
         config: &AlertConfig,
         view: &service::PortfolioView,
         today: Date,
     ) -> Result<Vec<Item>, AlertError> {
         Ok(match kind {
-            AlertKind::IncomeTomorrow => self.income_tomorrow(user, today).await?,
+            AlertKind::IncomeTomorrow => self.income_tomorrow(portfolio, today).await?,
             AlertKind::ClassDrift => {
                 let limit = config
                     .get(kind)
@@ -478,20 +581,14 @@ impl AlertService {
                     .collect();
                 rules::below_ceiling(&assets)
             }
-            AlertKind::ObjectiveAchieved => self
-                .store
-                .achieved_objectives(user)
-                .await?
-                .into_iter()
-                .map(|o| Item::ObjectiveAchieved {
-                    id: o.id,
-                    kind: o.kind,
-                    target: o.target,
-                })
-                .collect(),
+            // Da pessoa: apurados uma vez, fora da carteira (`digest_for`).
+            AlertKind::ObjectiveAchieved | AlertKind::TaxExemption => Vec::new(),
             AlertKind::HealthWarning => {
-                let health_config = self.store.health_config(user).await?;
-                let income = self.store.income_history(user, today).await?;
+                let health_config = self.store.health_config(portfolio).await?;
+                let income = self
+                    .store
+                    .income_history(&Scope::One(portfolio), today)
+                    .await?;
                 let evaluation =
                     health::evaluate(&health_config, &health_assets(view), view.targets, &income);
                 evaluation
@@ -500,7 +597,6 @@ impl AlertService {
                     .map(|w: Warning| Item::Health(w))
                     .collect()
             }
-            AlertKind::TaxExemption => self.tax_exemption(user, config, today).await,
         })
     }
 
@@ -539,15 +635,19 @@ impl AlertService {
             .collect()
     }
 
-    /// Os proventos que caem amanhã, somados por pagador.
-    async fn income_tomorrow(&self, user: Uuid, today: Date) -> Result<Vec<Item>, AlertError> {
+    /// Os proventos da carteira que caem amanhã, somados por pagador.
+    async fn income_tomorrow(
+        &self,
+        portfolio: PortfolioId,
+        today: Date,
+    ) -> Result<Vec<Item>, AlertError> {
         let Some(tomorrow) = today.next_day() else {
             return Ok(Vec::new());
         };
         let events = self
             .store
             .income_events(
-                user,
+                &Scope::One(portfolio),
                 &IncomeFilter {
                     from: Some(tomorrow),
                     to: Some(tomorrow),
@@ -599,6 +699,54 @@ impl AlertService {
 }
 
 /// Dez caracteres sem I, O, 0 e 1 (fáceis de confundir ao digitar): 50 bits.
+/// O nome do grupo dos objetivos de "Todas" no resumo (texto que a pessoa lê).
+const ALL_PORTFOLIOS: &str = "Todas as carteiras";
+
+/// Os tipos apurados em cada carteira; os outros (objetivo atingido e
+/// isentômetro) são da pessoa.
+fn per_portfolio(kind: AlertKind) -> bool {
+    !matches!(kind, AlertKind::ObjectiveAchieved | AlertKind::TaxExemption)
+}
+
+/// O que já foi avisado, tipo a tipo e alcance a alcance, e o que vale agora.
+/// O novo só é gravado depois do envio (`replace`): se a mensagem falhar, o
+/// aviso sai de novo na próxima rodada.
+struct SeenLedger<'a> {
+    user: Uuid,
+    config: &'a AlertConfig,
+    seeded: &'a HashSet<AlertKind>,
+    replace: Vec<(Uuid, AlertKind, Vec<String>)>,
+}
+
+impl SeenLedger<'_> {
+    /// As chaves de `keys` que viram aviso no alcance `scope`: as que não
+    /// valiam na última apuração. Na primeira apuração do tipo, nenhuma: o
+    /// que já vale é guardado sem avisar.
+    async fn fresh(
+        &mut self,
+        alerts: &AlertService,
+        scope: Uuid,
+        kind: AlertKind,
+        keys: Vec<String>,
+    ) -> Result<HashSet<String>, AlertError> {
+        if !self.seeded.contains(&kind) {
+            alerts
+                .store
+                .replace_alert_seen(self.user, scope, kind, self.config.get(kind), &keys)
+                .await?;
+            return Ok(HashSet::new());
+        }
+        let seen = alerts.store.alert_seen(self.user, scope, kind).await?;
+        let fresh = keys
+            .iter()
+            .filter(|k| !seen.contains(*k))
+            .cloned()
+            .collect();
+        self.replace.push((scope, kind, keys));
+        Ok(fresh)
+    }
+}
+
 fn random_code() -> String {
     let bytes = *Uuid::new_v4().as_bytes();
     bytes[..CODE_LEN]

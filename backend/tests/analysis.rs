@@ -15,6 +15,7 @@ use common::*;
 use prumo::dividends::{DividendEvent, DividendHistory};
 use prumo::domain::income::{today_in_brazil, YearMonth};
 use prumo::domain::market_rates::RealRate;
+use prumo::domain::portfolio::PortfolioId;
 use prumo::domain::sector::{FundComposition, FundType, SectorSource};
 use prumo::domain::treasury::{Bond, BondKind};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
@@ -1280,7 +1281,7 @@ async fn migration_0021_keeps_the_saved_rules_and_accepts_the_new_ones() {
 
     // O código lê a configuração antiga pela Análise e pela Saúde.
     let store = prumo::store::Store::from_pool(pool.clone());
-    let config = store.analysis_config(user).await.unwrap();
+    let config = store.analysis_config(PortfolioId(user)).await.unwrap();
     use prumo::domain::analysis::RuleId;
     assert!(!config.get(RuleId::MaxAsset).enabled);
     assert_eq!(config.get(RuleId::MaxAsset).threshold, Some(dec!(12.5)));
@@ -1295,6 +1296,6 @@ async fn migration_0021_keeps_the_saved_rules_and_accepts_the_new_ones() {
         store.reference_settings(user).await.unwrap().bazin_yield,
         dec!(7.5)
     );
-    let health = store.health_config(user).await.unwrap();
+    let health = store.health_config(PortfolioId(user)).await.unwrap();
     assert!(!health.get(prumo::domain::health::RuleId::MaxAsset).enabled);
 }

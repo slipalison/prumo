@@ -37,6 +37,7 @@ use crate::domain::income::estimate::{
     EstimateSource, UnitPayment,
 };
 use crate::domain::income::DividendPoint;
+use crate::domain::portfolio::Scope;
 use crate::quotes::fx_symbol;
 use crate::service::{AssetView, PortfolioView};
 use crate::store::{CachedDividends, Store};
@@ -164,24 +165,24 @@ impl IncomeService {
     }
 
     /// Como [`IncomeService::estimate`], e ainda calcula `trailing_12m` de cada
-    /// ativo com a quantidade que o livro de `user` tinha na data com.
+    /// ativo com a quantidade que o livro do alcance tinha na data com.
     pub async fn estimate_with_ledger(
         &self,
-        user: Uuid,
+        scope: &Scope,
         view: &PortfolioView,
         today: Date,
     ) -> PortfolioIncome {
-        self.estimate_with(Some(user), view, today).await
+        self.estimate_with(Some(scope), view, today).await
     }
 
     async fn estimate_with(
         &self,
-        user: Option<Uuid>,
+        scope: Option<&Scope>,
         view: &PortfolioView,
         today: Date,
     ) -> PortfolioIncome {
         let assets: Vec<&AssetView> = view.assets.iter().collect();
-        estimate_assets(&self.store, user, &assets, today).await
+        estimate_assets(&self.store, scope, &assets, today).await
     }
 
     /// Busca no provedor, e guarda, o histórico dos símbolos (do provedor,
@@ -321,17 +322,17 @@ impl IncomeService {
 /// A estimativa de `assets`, só com o banco (os anúncios da B3 e o cache do
 /// Yahoo). É a conta de [`IncomeService::estimate`]; as referências de preço dos
 /// FIIs (`crate::ceiling`) leem daqui os proventos por cota de 12 meses, para a
-/// renda e o Rendimento contarem o mesmo ano. Com `user`, calcula também o
-/// `trailing_12m` pelo livro.
+/// renda e o Rendimento contarem o mesmo ano. Com o alcance, calcula também o
+/// `trailing_12m` pelo livro dele.
 pub async fn estimate_assets(
     store: &Store,
-    user: Option<Uuid>,
+    scope: Option<&Scope>,
     assets: &[&AssetView],
     today: Date,
 ) -> PortfolioIncome {
     let now = OffsetDateTime::now_utc();
-    let ledgers = match user {
-        Some(user) => store.entries_by_asset(user).await.unwrap_or_else(|error| {
+    let ledgers = match scope {
+        Some(scope) => store.entries_by_asset(scope).await.unwrap_or_else(|error| {
             tracing::error!(error = %error, "livro ilegivel para a estimativa");
             HashMap::new()
         }),
@@ -422,7 +423,7 @@ pub async fn estimate_assets(
                 EstimateSource::B3,
                 b3_unit_payments(&announced.cash, &announced.stock, payer.class, today),
                 announced.fetched_at,
-                user.map(|_| {
+                scope.map(|_| {
                     b3_trailing_income(&announced.cash, payer.class, entries, today)
                         .map(|total| total.net)
                 }),
@@ -431,7 +432,7 @@ pub async fn estimate_assets(
                 EstimateSource::Yahoo,
                 history.clone(),
                 *fetched_at,
-                user.map(|_| {
+                scope.map(|_| {
                     trailing_income(points, today, entries)
                         .map(|gross| round_cents(gross * rate * (Decimal::ONE - foreign)))
                 }),

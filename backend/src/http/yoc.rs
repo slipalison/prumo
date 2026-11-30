@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::dto::decimal_out;
 use super::{AppState, CurrentUser};
 use crate::domain::income::{summarize, today_in_brazil, Entry, IncomeSummary};
+use crate::domain::portfolio::Scope;
 use crate::domain::yoc::{
     asset_yield, portfolio_yield, AssetYield, HeldAsset, PortfolioYield, YieldBasis, YieldGap,
 };
@@ -173,15 +174,16 @@ impl YieldReport {
 pub async fn show(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<YieldReportDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let ledger = state.store.income_ledger(user.id).await?;
+    let ledger = state.store.income_ledger(&scope).await?;
     let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
     let summary = summarize(&entries, today);
-    let view = service::portfolio(&state.store, user.id).await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let estimate = state
         .income
-        .estimate_with_ledger(user.id, &view, today)
+        .estimate_with_ledger(&scope, &view, today)
         .await;
     Ok(Json(YieldReport::build(&view, &summary, &estimate).dto()))
 }

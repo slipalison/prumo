@@ -329,6 +329,12 @@ regra pura em `backend/src/domain/news.rs`; a tarefa e o feed em
 (migração `0042_news.sql`); rota em `backend/src/http/news.rs`; tela em
 `frontend/src/features/news/`. Contrato em [api.md](api.md#notícias-e-número-mágico).
 
+**Várias carteiras.** Sem `symbol`, `/news` lê os papéis da B3 da carteira
+do prefixo (sem prefixo, a carteira 1; em "Todas", a união das carteiras), e o
+número mágico (`/fii/magic-number`) conta as cotas dela (em "Todas", a soma).
+A Agenda e os proventos fora do padrão de uma carteira são os dos ativos e
+proventos dela; os de "Todas", os de todas.
+
 ### O que se guarda (e o que não)
 
 **Só título, veículo, data de publicação e link.** O texto da matéria nunca é

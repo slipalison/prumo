@@ -20,6 +20,7 @@ use crate::domain::income_auto::{
     isin_for, parse_ticker, pending_stock_events, plan, AutoAsset, AutoIncome, AutoPlan,
     CashAnnouncement, KnownIncome, PendingStockEvent, StockAnnouncement, Venue,
 };
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::income_auto::{issuers_of, Listing, Supplement};
 
 /// O que a rodada de uma pessoa gravou.
@@ -143,14 +144,14 @@ struct B3Asset {
     venue: Venue,
 }
 
-/// Os ativos da B3 da pessoa que têm código de negociação.
-async fn b3_assets(conn: &mut PgConnection, user: Uuid) -> Result<Vec<B3Asset>, StoreError> {
+/// Os ativos da B3 do alcance que têm código de negociação.
+async fn b3_assets(conn: &mut PgConnection, scope: &Scope) -> Result<Vec<B3Asset>, StoreError> {
     let rows: Vec<AssetRow> = sqlx::query_as(
         "select id, asset_class, symbol, display_name, listed_on_b3, treasury
-           from assets where user_id = $1 and symbol is not null
+           from assets where portfolio_id = any($1) and symbol is not null
           order by id",
     )
-    .bind(user)
+    .bind(scope.ids())
     .fetch_all(&mut *conn)
     .await?;
     let mut assets = Vec::new();
@@ -205,11 +206,11 @@ async fn stock_announcements(
     Ok(rows.into_iter().map(StockAnnouncement::from).collect())
 }
 
-/// Os ativos da B3 da pessoa com o ISIN resolvido (cadastro da B3 ou a regra
+/// Os ativos da B3 do alcance com o ISIN resolvido (cadastro da B3 ou a regra
 /// do tipo de papel entre os ISIN que o emissor anunciou) e o livro.
 async fn auto_assets(
     conn: &mut PgConnection,
-    user: Uuid,
+    scope: &Scope,
     known_isins: &HashMap<String, Vec<String>>,
     assets: Vec<B3Asset>,
 ) -> Result<Vec<AutoAsset>, StoreError> {
@@ -222,7 +223,7 @@ async fn auto_assets(
     .await?
     .into_iter()
     .collect();
-    let mut entries = entries_by_asset_in(conn, user).await?;
+    let mut entries = entries_by_asset_in(conn, scope).await?;
     Ok(assets
         .into_iter()
         .map(|a| {
@@ -273,14 +274,17 @@ fn isins_by_issuer_owned(rows: Vec<(String, String)>) -> HashMap<String, Vec<Str
     )
 }
 
-async fn known_income(conn: &mut PgConnection, user: Uuid) -> Result<Vec<KnownIncome>, StoreError> {
+async fn known_income(
+    conn: &mut PgConnection,
+    portfolio: PortfolioId,
+) -> Result<Vec<KnownIncome>, StoreError> {
     let rows: Vec<KnownRow> = sqlx::query_as(
         "select id, asset_id, symbol, display_name, kind, ex_date, pay_date, amount_per_unit,
                 quantity, gross, withholding, net, source, external_ref
-           from income_events where user_id = $1 and source <> 'estimate'
+           from income_events where portfolio_id = $1 and source <> 'estimate'
           order by pay_date, created_at, id",
     )
-    .bind(user)
+    .bind(portfolio.as_uuid())
     .fetch_all(&mut *conn)
     .await?;
     rows.into_iter()
@@ -306,32 +310,39 @@ async fn known_income(conn: &mut PgConnection, user: Uuid) -> Result<Vec<KnownIn
         .map_err(StoreError::from)
 }
 
-async fn lock_user(conn: &mut PgConnection, user: Uuid) -> Result<(), StoreError> {
+async fn lock_portfolio(conn: &mut PgConnection, portfolio: Uuid) -> Result<(), StoreError> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(income_auto_lock(user))
+        .bind(income_auto_lock(portfolio))
         .execute(&mut *conn)
         .await?;
     Ok(())
 }
 
-/// A chave do lock da pessoa: a rodada e a importação da B3 dela entram uma de
-/// cada vez (a importação pode trocar um automático pelo importado).
-pub(super) fn income_auto_lock(user: Uuid) -> String {
-    format!("income_auto:{user}")
+/// A chave do lock da carteira: a rodada e a importação da B3 dela entram uma
+/// de cada vez (a importação pode trocar um automático pelo importado). A
+/// carteira 1 tem a chave de antes (o id da pessoa).
+pub(super) fn income_auto_lock(portfolio: Uuid) -> String {
+    format!("income_auto:{portfolio}")
 }
 
-async fn delete_all_automatic(conn: &mut PgConnection, user: Uuid) -> Result<usize, StoreError> {
-    let done =
-        sqlx::query("delete from income_events where user_id = $1 and source = 'b3_announcement'")
-            .bind(user)
-            .execute(&mut *conn)
-            .await?;
+/// Apaga os automáticos das carteiras dadas.
+async fn delete_all_automatic(
+    conn: &mut PgConnection,
+    portfolios: &[Uuid],
+) -> Result<usize, StoreError> {
+    let done = sqlx::query(
+        "delete from income_events where portfolio_id = any($1) and source = 'b3_announcement'",
+    )
+    .bind(portfolios)
+    .execute(&mut *conn)
+    .await?;
     Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
 }
 
 async fn apply_plan(
     conn: &mut PgConnection,
     user: Uuid,
+    portfolio: PortfolioId,
     plan: &AutoPlan,
 ) -> Result<AutoOutcome, StoreError> {
     let mut outcome = AutoOutcome {
@@ -341,9 +352,9 @@ async fn apply_plan(
     if !plan.delete.is_empty() {
         let done = sqlx::query(
             "delete from income_events
-              where user_id = $1 and id = any($2) and source = 'b3_announcement'",
+              where portfolio_id = $1 and id = any($2) and source = 'b3_announcement'",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(&plan.delete)
         .execute(&mut *conn)
         .await?;
@@ -355,9 +366,9 @@ async fn apply_plan(
                 asset_id = $3, symbol = $4, display_name = $5, kind = $6, ex_date = $7,
                 pay_date = $8, amount_per_unit = $9, quantity = $10, gross = $11,
                 withholding = $12, net = $13
-              where user_id = $1 and id = $2 and source = 'b3_announcement'",
+              where portfolio_id = $1 and id = $2 and source = 'b3_announcement'",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .bind(auto.asset_id)
         .bind(&auto.symbol)
@@ -378,9 +389,11 @@ async fn apply_plan(
         let done = sqlx::query(
             "insert into income_events
                 (id, user_id, asset_id, symbol, display_name, kind, ex_date, pay_date,
-                 amount_per_unit, quantity, gross, withholding, net, source, external_ref)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'b3_announcement', $14)
-             on conflict (user_id, external_ref) where external_ref is not null do nothing",
+                 amount_per_unit, quantity, gross, withholding, net, source, external_ref,
+                 portfolio_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'b3_announcement', $14,
+                     $15)
+             on conflict (portfolio_id, external_ref) where external_ref is not null do nothing",
         )
         .bind(Uuid::new_v4())
         .bind(user)
@@ -396,6 +409,7 @@ async fn apply_plan(
         .bind(auto.amounts.withholding)
         .bind(auto.amounts.net)
         .bind(&auto.external_ref)
+        .bind(portfolio.as_uuid())
         .execute(&mut *conn)
         .await?;
         outcome.inserted += usize::try_from(done.rows_affected()).unwrap_or(0);
@@ -684,13 +698,36 @@ impl Store {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
-    /// Refaz os automáticos da pessoa: o plano do domínio, gravado numa
-    /// transação só, sob o lock da pessoa. Só escreve o que mudou (a série de
-    /// desempenho só fica suja quando um provento de fato muda). Desligado:
-    /// apaga todos.
+    /// Refaz os automáticos da pessoa (ligar e desligar é dela), carteira por
+    /// carteira, arquivadas inclusive: cada uma com o próprio livro, os
+    /// próprios proventos e os próprios apagados. Devolve
+    /// a soma.
     pub async fn regenerate_income_auto(&self, user: Uuid) -> Result<AutoOutcome, StoreError> {
+        let mut total = AutoOutcome::default();
+        for portfolio in self.portfolios(user).await? {
+            let outcome = self
+                .regenerate_portfolio_income_auto(user, portfolio.id)
+                .await?;
+            total.inserted += outcome.inserted;
+            total.updated += outcome.updated;
+            total.deleted += outcome.deleted;
+            total.covered += outcome.covered;
+        }
+        Ok(total)
+    }
+
+    /// Refaz os automáticos de uma carteira: o plano do domínio, gravado numa
+    /// transação só, sob o lock da carteira. Só escreve o que mudou (a série
+    /// de desempenho só fica suja quando um provento de fato muda). Desligado:
+    /// apaga todos os da carteira.
+    async fn regenerate_portfolio_income_auto(
+        &self,
+        user: Uuid,
+        portfolio: PortfolioId,
+    ) -> Result<AutoOutcome, StoreError> {
+        let scope = Scope::One(portfolio);
         let mut tx = self.pool.begin().await?;
-        lock_user(&mut tx, user).await?;
+        lock_portfolio(&mut tx, portfolio.as_uuid()).await?;
         let enabled: Option<(bool,)> =
             sqlx::query_as("select income_auto from users where id = $1")
                 .bind(user)
@@ -699,11 +736,11 @@ impl Store {
         let outcome = match enabled {
             None => AutoOutcome::default(),
             Some((false,)) => AutoOutcome {
-                deleted: delete_all_automatic(&mut tx, user).await?,
+                deleted: delete_all_automatic(&mut tx, &scope.ids()).await?,
                 ..AutoOutcome::default()
             },
             Some((true,)) => {
-                let assets = b3_assets(&mut tx, user).await?;
+                let assets = b3_assets(&mut tx, &scope).await?;
                 let issuers = issuers(&assets);
                 let announcements = cash_announcements(&mut tx, &issuers).await?;
                 let known_isins = isins_by_issuer(
@@ -711,12 +748,12 @@ impl Store {
                         .iter()
                         .map(|a| (a.issuer.as_str(), a.isin.as_str())),
                 );
-                let assets = auto_assets(&mut tx, user, &known_isins, assets).await?;
-                let known = known_income(&mut tx, user).await?;
+                let assets = auto_assets(&mut tx, &scope, &known_isins, assets).await?;
+                let known = known_income(&mut tx, portfolio).await?;
                 let dismissed: HashSet<String> = sqlx::query_as::<_, (String,)>(
-                    "select external_ref from income_auto_dismissed where user_id = $1",
+                    "select external_ref from income_auto_dismissed where portfolio_id = $1",
                 )
-                .bind(user)
+                .bind(portfolio.as_uuid())
                 .fetch_all(&mut *tx)
                 .await?
                 .into_iter()
@@ -726,42 +763,55 @@ impl Store {
                 for asset in &plan.skipped {
                     tracing::warn!(user = %user, asset = %asset, "livro nao fecha: automaticos do ativo mantidos");
                 }
-                apply_plan(&mut tx, user, &plan).await?
+                apply_plan(&mut tx, user, portfolio, &plan).await?
             }
         };
         tx.commit().await?;
         Ok(outcome)
     }
 
-    /// Liga ou desliga os automáticos da pessoa. Desligar apaga os automáticos
-    /// na mesma transação; ligar não grava nada aqui (quem chama refaz).
+    /// Liga ou desliga os automáticos da pessoa (em todas as carteiras).
+    /// Desligar apaga os automáticos na mesma transação, com o lock de cada
+    /// carteira (na ordem do id: duas chamadas não se travam); ligar não grava
+    /// nada aqui (quem chama refaz).
     pub async fn set_income_auto(&self, user: Uuid, enabled: bool) -> Result<(), StoreError> {
+        let mut portfolios: Vec<Uuid> = self
+            .portfolios(user)
+            .await?
+            .into_iter()
+            .map(|p| p.id.as_uuid())
+            .collect();
+        portfolios.sort();
         let mut tx = self.pool.begin().await?;
-        lock_user(&mut tx, user).await?;
+        for portfolio in &portfolios {
+            lock_portfolio(&mut tx, *portfolio).await?;
+        }
         sqlx::query("update users set income_auto = $2 where id = $1")
             .bind(user)
             .bind(enabled)
             .execute(&mut *tx)
             .await?;
         if !enabled {
-            delete_all_automatic(&mut tx, user).await?;
+            delete_all_automatic(&mut tx, &portfolios).await?;
         }
         tx.commit().await?;
         Ok(())
     }
 
-    /// A chave, a data da busca e as pendências de eventos em ações da pessoa.
+    /// A chave, a data da busca e as pendências de eventos em ações da pessoa
+    /// (a união das carteiras: cada pendência é de um ativo, de uma carteira).
     pub async fn income_auto_state(
         &self,
         user: Uuid,
         today: Date,
     ) -> Result<IncomeAutoState, StoreError> {
+        let scope = self.person_scope(user).await?;
         let mut conn = self.pool.acquire().await?;
         let (enabled,): (bool,) = sqlx::query_as("select income_auto from users where id = $1")
             .bind(user)
             .fetch_one(&mut *conn)
             .await?;
-        let assets = b3_assets(&mut conn, user).await?;
+        let assets = b3_assets(&mut conn, &scope).await?;
         let issuers = issuers(&assets);
         let fetched_at: Option<(Option<OffsetDateTime>, i64)> = sqlx::query_as(
             "select min(fetched_at), count(fetched_at) from b3_issuer_fetches where issuer = any($1)",
@@ -776,7 +826,7 @@ impl Store {
                 .map(|a| (a.issuer.as_str(), a.isin.as_str()))
                 .chain(stock.iter().map(|s| (s.issuer.as_str(), s.isin.as_str()))),
         );
-        let assets = auto_assets(&mut conn, user, &known_isins, assets).await?;
+        let assets = auto_assets(&mut conn, &scope, &known_isins, assets).await?;
         let mut pending: Vec<PendingStockEvent> = assets
             .iter()
             .flat_map(|a| pending_stock_events(a, &stock, today))
@@ -794,8 +844,11 @@ impl Store {
                 unmatched.push(asset.symbol.clone());
             }
         }
+        // O mesmo papel em duas carteiras aparece uma vez.
         covered.sort();
+        covered.dedup();
         unmatched.sort();
+        unmatched.dedup();
         Ok(IncomeAutoState {
             enabled,
             fetched_at: fetched_at.and_then(|(at, _)| at),

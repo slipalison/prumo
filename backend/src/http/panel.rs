@@ -18,6 +18,7 @@ use super::dto::decimal_out;
 use super::{AppState, CurrentUser};
 use crate::domain::panel::{self, DayPoint, MonthEnd, MonthReturn, MonthSummary, MonthTotals};
 use crate::domain::performance::to_percent;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::ApiResult;
 use crate::history::IndexCode;
 use crate::performance::{local_date, price_symbol, series};
@@ -141,17 +142,21 @@ impl MonthDto {
 pub async fn month(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<MonthDto>> {
     let now = OffsetDateTime::now_utc();
     let today = local_date(now);
-    let points: Vec<DayPoint> = series(&state.store, user.id, now)
-        .await?
-        .into_iter()
-        .map(|p| DayPoint {
-            date: p.date,
-            market_value: p.market_value,
-            net_flow: p.net_flow,
-            income: p.income,
-            quota_value: p.quota_value,
-        })
-        .collect();
+    let points: Vec<DayPoint> = series(
+        &state.store,
+        &Scope::One(PortfolioId::first_of(user.id)),
+        now,
+    )
+    .await?
+    .into_iter()
+    .map(|p| DayPoint {
+        date: p.date,
+        market_value: p.market_value,
+        net_flow: p.net_flow,
+        income: p.income,
+        quota_value: p.quota_value,
+    })
+    .collect();
     let cdi = match panel::cdi_from(&points, today) {
         Some(from) => {
             state
@@ -197,7 +202,12 @@ pub async fn day_reference(
     user: CurrentUser,
 ) -> ApiResult<Json<DayReferencesDto>> {
     let today = local_date(OffsetDateTime::now_utc());
-    let view = service::portfolio(&state.store, user.id).await?;
+    let view = service::portfolio(
+        &state.store,
+        user.id,
+        &Scope::One(PortfolioId::first_of(user.id)),
+    )
+    .await?;
     // Cada ativo mede contra a foto anterior ao dia da cotação dele: no fim de
     // semana a cotação de sexta mede contra quinta, não contra ela mesma.
     let mut by_price_date: BTreeMap<Date, Vec<&service::AssetView>> = BTreeMap::new();
@@ -213,7 +223,11 @@ pub async fn day_reference(
     }
     let mut snapshots = Vec::new();
     for (price_date, group) in by_price_date {
-        if let Some(snapshot) = state.store.snapshot_before(user.id, price_date).await? {
+        if let Some(snapshot) = state
+            .store
+            .snapshot_before(PortfolioId::first_of(user.id), price_date)
+            .await?
+        {
             snapshots.push((price_date, snapshot, group));
         }
     }

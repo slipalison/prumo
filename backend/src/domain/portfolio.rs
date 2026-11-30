@@ -64,6 +64,18 @@ impl Scope {
     pub fn is_all(&self) -> bool {
         matches!(self, Scope::All { .. })
     }
+
+    /// A carteira, quando o alcance é uma só — inclusive "Todas" com uma
+    /// carteira só, que responde o mesmo que ela (metas, por exemplo).
+    pub fn single(&self) -> Option<PortfolioId> {
+        match self {
+            Scope::One(id) => Some(*id),
+            Scope::All { ids, .. } => match ids.as_slice() {
+                [only] => Some(*only),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// O que vem logo depois de `/api/v1/portfolios/` no caminho.
@@ -130,6 +142,13 @@ mod tests {
         assert_eq!(all.ids(), vec![a.0, b.0]);
         assert_eq!(all.one(), None);
         assert!(all.is_all());
+        assert_eq!(all.single(), None);
+        assert_eq!(one.single(), Some(a));
+        let alone = Scope::All {
+            user: a.0,
+            ids: vec![a],
+        };
+        assert_eq!(alone.single(), Some(a));
     }
 
     #[test]

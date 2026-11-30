@@ -1,4 +1,5 @@
-//! Desempenho: a série da carteira (refeita a partir do livro), a tarefa
+//! Desempenho: a série de cada carteira (refeita a partir do livro), a de
+//! "Todas" (somada na leitura, `domain::performance::aggregate`), a tarefa
 //! diária (fechamentos, foto do dia, índices), a reconstrução em segundo plano
 //! quando o livro muda no passado, e o que as telas de patrimônio e
 //! rentabilidade leem. A regra está em [`crate::domain::performance`] e
@@ -20,7 +21,6 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use time::macros::offset;
 use time::{Date, Duration, OffsetDateTime, Time, UtcOffset};
-use uuid::Uuid;
 
 use crate::domain::asset_class::{AssetClass, Market, UnitKind};
 use crate::domain::fund_market::TRADED_LOOKBACK_DAYS;
@@ -30,6 +30,7 @@ use crate::domain::net_worth::{self, Bridge, FlowPoint};
 use crate::domain::performance::{
     self as rules, Accrued, MonthCell, Period, QuotaPoint, Versus, Window, YearRow,
 };
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::price_check;
 use crate::domain::retro::{self, AssetHistory, Series, Start};
 use crate::domain::risk;
@@ -120,14 +121,14 @@ enum Revise {
 struct Need {
     from: Option<Date>,
     market: Option<Market>,
-    holders: BTreeSet<Uuid>,
+    holders: BTreeSet<PortfolioId>,
 }
 
 impl Need {
-    fn add(&mut self, from: Date, market: Market, user: Uuid) {
+    fn add(&mut self, from: Date, market: Market, portfolio: PortfolioId) {
         self.reach(from);
         self.market.get_or_insert(market);
-        self.holders.insert(user);
+        self.holders.insert(portfolio);
     }
 
     /// O histórico precisa chegar até `from` (o que vier antes vence).
@@ -155,7 +156,7 @@ fn add_index_closes(
 struct BondNeed {
     symbol: String,
     from: Date,
-    holders: BTreeSet<Uuid>,
+    holders: BTreeSet<PortfolioId>,
 }
 
 pub struct Performance {
@@ -201,8 +202,8 @@ impl Performance {
         // O cache inteiro conferido: fechamento ruim que entrou antes de a volta
         // chegar sai agora, e a série de quem o tinha é refeita logo abaixo.
         report.bad_closes = self.store.clean_bad_closes().await?;
-        for user in self.store.snapshot_users().await? {
-            match self.daily_series(user, today, now).await {
+        for portfolio in self.store.snapshot_portfolios().await? {
+            match self.daily_series(portfolio, today, now).await {
                 Ok(true) => report.snapshots += 1,
                 Ok(false) => {}
                 Err(error) => {
@@ -224,18 +225,18 @@ impl Performance {
         Ok(report)
     }
 
-    /// A série da pessoa até hoje: do dia seguinte à última foto (a de hoje é
-    /// sempre refeita) ou desde a marca de "sujo", o que vier primeiro.
+    /// A série da carteira até hoje: do dia seguinte à última foto (a de hoje
+    /// é sempre refeita) ou desde a marca de "sujo", o que vier primeiro.
     async fn daily_series(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         today: Date,
         now: OffsetDateTime,
     ) -> Result<bool, StoreError> {
-        let dirty = self.store.dirty_since(user).await?;
-        let next = match self.store.last_snapshot_date(user).await? {
+        let dirty = self.store.dirty_since(portfolio).await?;
+        let next = match self.store.last_snapshot_date(portfolio).await? {
             Some(last) => Some(last + Duration::days(1)),
-            None => self.store.first_trade_date(user).await?,
+            None => self.store.first_trade_date(portfolio).await?,
         };
         let since = [next, dirty.map(|d| d.since)]
             .into_iter()
@@ -243,7 +244,7 @@ impl Performance {
             .min()
             .map(|d| d.min(today));
         let written = match since {
-            Some(since) => rebuild_series(&self.store, user, since, today, now).await? > 0,
+            Some(since) => rebuild_series(&self.store, portfolio, since, today, now).await? > 0,
             None => false,
         };
         if let Some(dirty) = dirty {
@@ -329,10 +330,10 @@ impl Performance {
         // foto parcial que a rota calcula na hora.
         let end = self
             .store
-            .last_snapshot_date(dirty.user)
+            .last_snapshot_date(dirty.portfolio)
             .await?
             .map_or(yesterday, |last| last.max(yesterday));
-        let days = rebuild_series(&self.store, dirty.user, dirty.since, end, now).await?;
+        let days = rebuild_series(&self.store, dirty.portfolio, dirty.since, end, now).await?;
         self.store.clear_dirty(dirty).await?;
         Ok(days)
     }
@@ -412,7 +413,7 @@ impl Performance {
                 needs
                     .entry(symbol)
                     .or_default()
-                    .add(from, held.market, held.user);
+                    .add(from, held.market, held.portfolio);
             }
         }
         Ok((needs, first_trade))
@@ -437,8 +438,8 @@ impl Performance {
                 continue;
             }
             let rate = fx.entry(fx_symbol(&currency)).or_default();
-            for user in &need.holders {
-                rate.add(from, Market::Us, *user);
+            for portfolio in &need.holders {
+                rate.add(from, Market::Us, *portfolio);
             }
         }
         Ok(fx)
@@ -474,7 +475,7 @@ impl Performance {
         &self,
         symbol: &str,
         from: Date,
-        holders: &BTreeSet<Uuid>,
+        holders: &BTreeSet<PortfolioId>,
         now: OffsetDateTime,
         revise: Revise,
     ) -> Result<usize, StoreError> {
@@ -528,7 +529,7 @@ impl Performance {
         {
             widen_to(&mut ranges, traded_from, today);
         }
-        let holders: Vec<Uuid> = holders.iter().copied().collect();
+        let holders: Vec<PortfolioId> = holders.iter().copied().collect();
         let mut stored = 0;
         for (start, end, backward) in ranges.into_iter().filter(|(s, e, _)| s <= e) {
             match self.history.chart(symbol, start, end).await {
@@ -601,7 +602,7 @@ impl Performance {
                 .set_price_coverage(&need.symbol, need.from)
                 .await?;
             if let Some(first) = inserted.first().filter(|d| **d < today) {
-                let holders: Vec<Uuid> = need.holders.into_iter().collect();
+                let holders: Vec<PortfolioId> = need.holders.into_iter().collect();
                 self.store.mark_dirty(&holders, *first).await?;
             }
         }
@@ -788,21 +789,33 @@ pub(crate) fn price_currency(view: &AssetView) -> String {
     }
 }
 
-/// O livro e os preços de cada ativo da pessoa de `from` a `to`, como a série
+/// O livro e os preços de cada ativo do alcance de `from` a `to`, como a série
 /// os vê, com a classe de cada um. No dia de hoje, o ativo sem fechamento vale
-/// pelo preço que a tela mostra (cotação do momento ou preço manual).
+/// pelo preço que a tela mostra (cotação do momento ou preço manual). Em
+/// "Todas", os ativos de todas as carteiras (cada um com o próprio livro).
 pub(crate) async fn asset_histories(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     from: Date,
     to: Date,
     now: OffsetDateTime,
 ) -> Result<Vec<(AssetClass, AssetHistory)>, StoreError> {
-    Ok(labeled_asset_histories(store, user, from, to, now)
+    Ok(labeled_asset_histories(store, scope, from, to, now)
         .await?
         .into_iter()
         .map(|a| (a.class, a.history))
         .collect())
+}
+
+/// A dona do alcance: a carteira (`PortfolioView`) pede os critérios dela.
+pub(crate) async fn owner(store: &Store, scope: &Scope) -> Result<uuid::Uuid, StoreError> {
+    match scope {
+        Scope::All { user, .. } => Ok(*user),
+        Scope::One(portfolio) => store
+            .portfolio_owner(*portfolio)
+            .await?
+            .ok_or(StoreError::NotFound),
+    }
 }
 
 /// Um ativo da série com o nome que a tela mostra.
@@ -815,14 +828,15 @@ pub(crate) struct LabeledHistory {
 /// [`asset_histories`] com o nome de cada ativo.
 pub(crate) async fn labeled_asset_histories(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     from: Date,
     to: Date,
     now: OffsetDateTime,
 ) -> Result<Vec<LabeledHistory>, StoreError> {
     let today = local_date(now);
-    let view = service::portfolio(store, user).await?;
-    let mut entries = store.ledger_entries(user).await?;
+    let user = owner(store, scope).await?;
+    let view = service::portfolio(store, user, scope).await?;
+    let mut entries = store.ledger_entries(scope).await?;
     let mut symbols: BTreeSet<String> = BTreeSet::new();
     for asset in &view.assets {
         if let Some(symbol) = price_symbol(asset) {
@@ -835,7 +849,7 @@ pub(crate) async fn labeled_asset_histories(
     }
     let symbols: Vec<String> = symbols.into_iter().collect();
     let closes = store.price_series(&symbols, from, to).await?;
-    let stored = store.snapshot_prices(user, from, to).await?;
+    let stored = store.snapshot_prices(scope, from, to).await?;
     let empty = Series::new();
     Ok(view
         .assets
@@ -871,11 +885,11 @@ pub(crate) async fn labeled_asset_histories(
         .collect())
 }
 
-/// Os dias de `from` a `to` da série da pessoa, calculados e não gravados.
+/// Os dias de `from` a `to` da série da carteira, calculados e não gravados.
 /// `previous` é a foto do dia anterior a `from` (sem ela, `from` abre a série).
 async fn compute_days(
     store: &Store,
-    user: Uuid,
+    portfolio: PortfolioId,
     from: Date,
     to: Date,
     previous: Option<&Snapshot>,
@@ -884,12 +898,13 @@ async fn compute_days(
     if from > to {
         return Ok(Vec::new());
     }
-    let assets: Vec<AssetHistory> = asset_histories(store, user, from, to, now)
+    let scope = Scope::One(portfolio);
+    let assets: Vec<AssetHistory> = asset_histories(store, &scope, from, to, now)
         .await?
         .into_iter()
         .map(|(_, history)| history)
         .collect();
-    let income = store.received_income(user, from, to).await?;
+    let income = store.received_income(&scope, from, to).await?;
     let start = previous.map(|p| Start {
         quota: p.quota,
         positions: &p.positions,
@@ -919,25 +934,25 @@ fn widen_to(ranges: &mut Vec<(Date, Date, bool)>, from: Date, today: Date) {
     }
 }
 
-/// Refaz e grava a série da pessoa de `since` até `end`. Continua da foto
+/// Refaz e grava a série da carteira de `since` até `end`. Continua da foto
 /// anterior a `since` quando ela existe; senão (ou se o livro passou a começar
 /// antes), refaz desde o primeiro lançamento. O que ficou antes do primeiro
 /// lançamento sai. Devolve quantos dias gravou.
 pub async fn rebuild_series(
     store: &Store,
-    user: Uuid,
+    portfolio: PortfolioId,
     since: Date,
     end: Date,
     now: OffsetDateTime,
 ) -> Result<usize, StoreError> {
-    let Some(first) = store.first_trade_date(user).await? else {
-        store.clear_snapshots(user).await?;
+    let Some(first) = store.first_trade_date(portfolio).await? else {
+        store.clear_snapshots(portfolio).await?;
         return Ok(0);
     };
     let mut from = since.max(first);
     let previous = if from > first {
         store
-            .snapshot_before(user, from)
+            .snapshot_before(portfolio, from)
             .await?
             .filter(|p| p.date >= first)
     } else {
@@ -949,31 +964,31 @@ pub async fn rebuild_series(
         // seguinte à última foto.
         Some(p) => from = from.min(p.date + Duration::days(1)),
     }
-    let days = compute_days(store, user, from, end, previous.as_ref(), now).await?;
+    let days = compute_days(store, portfolio, from, end, previous.as_ref(), now).await?;
     store
-        .replace_snapshots(user, Some(first), from, &days)
+        .replace_snapshots(portfolio, Some(first), from, &days)
         .await?;
     Ok(days.len())
 }
 
-/// A foto de hoje, sem gravar: a série desde a última foto até hoje, com o
-/// preço do momento onde ainda não há fechamento. `None` para quem não tem
-/// livro nem série.
+/// A foto de hoje da carteira, sem gravar: a série desde a última foto até
+/// hoje, com o preço do momento onde ainda não há fechamento. `None` para a
+/// carteira sem livro nem série.
 pub async fn compute_snapshot(
     store: &Store,
-    user: Uuid,
+    portfolio: PortfolioId,
     now: OffsetDateTime,
 ) -> Result<Option<Snapshot>, StoreError> {
     let today = local_date(now);
-    let previous = store.snapshot_before(user, today).await?;
+    let previous = store.snapshot_before(portfolio, today).await?;
     let from = match &previous {
         Some(p) => p.date + Duration::days(1),
-        None => match store.first_trade_date(user).await? {
+        None => match store.first_trade_date(portfolio).await? {
             Some(first) => first,
             None => return Ok(None),
         },
     };
-    let mut days = compute_days(store, user, from, today, previous.as_ref(), now).await?;
+    let mut days = compute_days(store, portfolio, from, today, previous.as_ref(), now).await?;
     Ok(days.pop())
 }
 
@@ -984,19 +999,89 @@ pub struct SeriesPoint {
     pub market_value: Decimal,
     pub net_flow: Decimal,
     pub income: Decimal,
+    /// O custo da compra do dia (`domain::performance::purchase_cost`).
+    pub purchase_cost: Decimal,
     pub quota_value: Decimal,
     /// A foto de hoje calculada na hora, antes da tarefa do fechamento.
     pub partial: bool,
 }
 
-/// A série gravada mais a foto parcial de hoje, se a de hoje ainda não existe.
+impl SeriesPoint {
+    fn totals(&self) -> rules::DayTotals {
+        rules::DayTotals {
+            date: self.date,
+            market_value: self.market_value,
+            net_flow: self.net_flow,
+            income: self.income,
+            purchase_cost: self.purchase_cost,
+        }
+    }
+}
+
+/// A série do alcance, com a foto parcial de hoje. Uma carteira: a série
+/// gravada dela. "Todas": a soma das séries das carteiras, com a cota refeita
+/// sobre a soma (`domain::performance::aggregate`), calculada aqui, sem
+/// guardar; com uma carteira só, é a série dela.
 pub async fn series(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     now: OffsetDateTime,
 ) -> Result<Vec<SeriesPoint>, StoreError> {
+    scope_series(store, scope, Some(now)).await
+}
+
+/// Só as fotos gravadas do alcance, sem a parcial de hoje (o risco mede
+/// pregões fechados). "Todas" soma como [`series`].
+pub async fn stored_series(store: &Store, scope: &Scope) -> Result<Vec<SeriesPoint>, StoreError> {
+    scope_series(store, scope, None).await
+}
+
+async fn scope_series(
+    store: &Store,
+    scope: &Scope,
+    now: Option<OffsetDateTime>,
+) -> Result<Vec<SeriesPoint>, StoreError> {
+    let ids = match scope {
+        Scope::One(portfolio) => return portfolio_series(store, *portfolio, now).await,
+        Scope::All { ids, .. } => ids,
+    };
+    let mut each = Vec::with_capacity(ids.len());
+    for portfolio in ids {
+        each.push(portfolio_series(store, *portfolio, now).await?);
+    }
+    let partial: BTreeSet<Date> = each
+        .iter()
+        .flatten()
+        .filter(|p| p.partial)
+        .map(|p| p.date)
+        .collect();
+    let totals: Vec<Vec<rules::DayTotals>> = each
+        .iter()
+        .map(|points| points.iter().map(SeriesPoint::totals).collect())
+        .collect();
+    Ok(rules::aggregate(&totals)
+        .into_iter()
+        .map(|day| SeriesPoint {
+            date: day.totals.date,
+            market_value: day.totals.market_value,
+            net_flow: day.totals.net_flow,
+            income: day.totals.income,
+            purchase_cost: day.totals.purchase_cost,
+            quota_value: day.quota.value,
+            partial: partial.contains(&day.totals.date),
+        })
+        .collect())
+}
+
+/// A série gravada da carteira mais, com `now`, a foto parcial de hoje, se a
+/// de hoje ainda não existe.
+async fn portfolio_series(
+    store: &Store,
+    portfolio: PortfolioId,
+    now: Option<OffsetDateTime>,
+) -> Result<Vec<SeriesPoint>, StoreError> {
     let mut points: Vec<SeriesPoint> = store
-        .snapshot_points(user)
+        .snapshot_points(portfolio)
         .await?
         .into_iter()
         .map(|p| SeriesPoint {
@@ -1004,18 +1089,23 @@ pub async fn series(
             market_value: p.market_value,
             net_flow: p.net_flow,
             income: p.income,
+            purchase_cost: p.purchase_cost,
             quota_value: p.quota_value,
             partial: false,
         })
         .collect();
+    let Some(now) = now else {
+        return Ok(points);
+    };
     let today = local_date(now);
     if points.last().is_none_or(|p| p.date < today) {
-        if let Some(snapshot) = compute_snapshot(store, user, now).await? {
+        if let Some(snapshot) = compute_snapshot(store, portfolio, now).await? {
             points.push(SeriesPoint {
                 date: snapshot.date,
                 market_value: snapshot.market_value,
                 net_flow: snapshot.net_flow,
                 income: snapshot.income,
+                purchase_cost: snapshot.purchase_cost,
                 quota_value: snapshot.quota.value,
                 partial: true,
             });
@@ -1438,6 +1528,7 @@ mod tests {
             market_value,
             net_flow,
             income: Decimal::ZERO,
+            purchase_cost: Decimal::ZERO,
             quota_value: quota,
             partial: false,
         }

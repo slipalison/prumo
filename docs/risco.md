@@ -295,6 +295,15 @@ Custo: um pedido ao Yahoo por símbolo para trás (uns 1.250 fechamentos, ~60 kB
 uma vez só; depois, o pedido diário de sempre. A tabela do Tesouro (~15 MB, em
 fluxo) é baixada uma vez para os títulos sem cupom que faltam.
 
+## Várias carteiras
+
+Numa carteira, o risco é o dela. Em "Todas", a curva da carteira é a cota de
+"Todas" (a soma das carteiras, [desempenho.md](desempenho.md#várias-carteiras-a-série-de-todas),
+só com fotos gravadas) e os pesos, a correlação e o risco por ativo saem da
+união das posições: o mesmo papel em duas carteiras é uma posição só, com os
+pesos somados (a correlação de um papel com ele mesmo não diz nada). A série
+"refazendo" (`rebuilding_since`) é a marca mais antiga entre as carteiras.
+
 ## Limites
 
 - **Fonte única** (Yahoo) para preço, desdobramento e provento por cota: dado

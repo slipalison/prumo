@@ -12,12 +12,12 @@
 
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
-use uuid::Uuid;
 
 use super::{accrue, load_indexes, local_date, series, window};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::class_returns::{self, ClassReturn};
 use crate::domain::performance::{Accrued, Period, Window};
+use crate::domain::portfolio::Scope;
 use crate::history::IndexCode;
 use crate::store::{Store, StoreError};
 
@@ -57,12 +57,12 @@ pub struct ClassesReport {
 /// As classes da carteira no período, na ordem da interface.
 pub async fn class_report(
     store: &Store,
-    user: Uuid,
+    scope: &Scope,
     period: Period,
     now: OffsetDateTime,
 ) -> Result<ClassesReport, StoreError> {
     let today = local_date(now);
-    let points = series(store, user, now).await?;
+    let points = series(store, scope, now).await?;
     let Some(window) = window(&points, period, today) else {
         return Ok(ClassesReport {
             period,
@@ -70,9 +70,9 @@ pub async fn class_report(
             classes: Vec::new(),
         });
     };
-    let assets = super::asset_histories(store, user, window.from, window.to, now).await?;
+    let assets = super::asset_histories(store, scope, window.from, window.to, now).await?;
     let income = store
-        .received_income_by_asset(user, window.from, window.to)
+        .received_income_by_asset(scope, window.from, window.to)
         .await?;
     let returns = class_returns::class_returns(&assets, &income, window.from, window.to);
     let codes: Vec<IndexCode> = returns

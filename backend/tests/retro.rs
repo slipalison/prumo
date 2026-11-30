@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use common::*;
+use prumo::domain::portfolio::PortfolioId;
 use prumo::history::PublicHistory;
 use prumo::performance::{Performance, JOB_LOCK_KEY};
 use prumo::quotes::Quote;
@@ -159,7 +160,7 @@ struct Row {
 
 async fn rows(store: &Store, user: Uuid) -> Vec<(Date, Row)> {
     store
-        .snapshot_points(user)
+        .snapshot_points(PortfolioId(user))
         .await
         .unwrap()
         .into_iter()
@@ -314,7 +315,12 @@ async fn hand_case_matches_the_document(
         db.store.closes_on(&wege, D4).await.unwrap()["WEGE3.SA"],
         dec!(21.5)
     );
-    assert!(db.store.dirty_since(user).await.unwrap().is_none());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_none());
 
     // A tela: desde o início, 12 meses e a tabela mês × ano.
     let all = get(&app.router, "/api/v1/performance?period=all").await;
@@ -362,7 +368,12 @@ async fn hand_case_matches_the_document(
         )
         .await
         .unwrap();
-    assert!(db.store.dirty_since(user).await.unwrap().is_none());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_none());
     user
 }
 
@@ -378,7 +389,12 @@ async fn editing_an_old_entry_redoes_only_from_its_date(
         FakeQuotes::with_market(),
         &dir.path(),
     );
-    let first_day = db.store.snapshot_before(user, D2).await.unwrap().unwrap();
+    let first_day = db
+        .store
+        .snapshot_before(PortfolioId(user), D2)
+        .await
+        .unwrap()
+        .unwrap();
     let list = get(&app.router, "/api/v1/transactions").await;
     let find = |kind: &str, date: Date| {
         list.body
@@ -398,13 +414,22 @@ async fn editing_an_old_entry_redoes_only_from_its_date(
     )
     .await;
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.text);
-    let dirty = db.store.dirty_since(user).await.unwrap().unwrap();
+    let dirty = db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(dirty.since, D2);
     let report = job.run_pending(later()).await.unwrap();
     assert_eq!(report.users, 1, "{report:?}");
     // O dia 1 não foi tocado: a mesma foto, da mesma hora.
     assert_eq!(
-        db.store.snapshot_before(user, D2).await.unwrap().unwrap(),
+        db.store
+            .snapshot_before(PortfolioId(user), D2)
+            .await
+            .unwrap()
+            .unwrap(),
         first_day
     );
     let series = rows(&db.store, user).await;
@@ -422,7 +447,15 @@ async fn editing_an_old_entry_redoes_only_from_its_date(
     let event = income.body[0]["id"].as_str().unwrap().to_owned();
     let removed = delete(&app.router, &format!("/api/v1/income/{event}")).await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.text);
-    assert_eq!(db.store.dirty_since(user).await.unwrap().unwrap().since, D3);
+    assert_eq!(
+        db.store
+            .dirty_since(PortfolioId(user))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
+        D3
+    );
     job.run_pending(later()).await.unwrap();
     let series = rows(&db.store, user).await;
     assert_eq!(on(&series, D3).income, dec!(0));
@@ -485,19 +518,34 @@ async fn entry_before_the_first_moves_the_start(
 /// Duas réplicas: quem não pega o lock pula e a marca fica. Marca recém-feita
 /// espera assentar (a importação ainda pode estar gravando).
 async fn one_replica_and_settling(db: &Database, job: &Performance, user: Uuid) {
-    db.store.mark_dirty(&[user], D4).await.unwrap();
+    db.store.mark_dirty(&[PortfolioId(user)], D4).await.unwrap();
     let fresh = job.run_pending(OffsetDateTime::now_utc()).await.unwrap();
     assert_eq!(fresh.users, 0);
-    assert!(db.store.dirty_since(user).await.unwrap().is_some());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_some());
 
     let held = db.store.try_job_lock(JOB_LOCK_KEY).await.unwrap().unwrap();
     let skipped = job.run_pending(later()).await.unwrap();
     assert!(!skipped.ran);
-    assert!(db.store.dirty_since(user).await.unwrap().is_some());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_some());
     held.release().await;
     let done = job.run_pending(later()).await.unwrap();
     assert!(done.ran && done.users == 1, "{done:?}");
-    assert!(db.store.dirty_since(user).await.unwrap().is_none());
+    assert!(db
+        .store
+        .dirty_since(PortfolioId(user))
+        .await
+        .unwrap()
+        .is_none());
 }
 
 /// O título do Tesouro: o histórico sai do CSV, uma vez, só do título da
@@ -570,7 +618,7 @@ async fn treasury_history_is_downloaded_once(
     // Remover a pessoa leva a série e a marca juntas (o gatilho não tropeça
     // na remoção em cascata).
     let pool = PgPoolOptions::new().connect(&db.url).await.unwrap();
-    db.store.mark_dirty(&[user], D2).await.unwrap();
+    db.store.mark_dirty(&[PortfolioId(user)], D2).await.unwrap();
     sqlx::query("delete from users where id = $1")
         .bind(user)
         .execute(&pool)
@@ -655,10 +703,14 @@ async fn migration_marks_existing_ledgers() {
 
     let store = Store::from_pool(pool.clone());
     store.migrate().await.unwrap();
-    let dirty = store.dirty_since(user).await.unwrap().unwrap();
+    let dirty = store.dirty_since(PortfolioId(user)).await.unwrap().unwrap();
     assert_eq!(dirty.since, D1);
-    assert!(store.dirty_since(empty).await.unwrap().is_none());
-    let points = store.snapshot_points(user).await.unwrap();
+    assert!(store
+        .dirty_since(PortfolioId(empty))
+        .await
+        .unwrap()
+        .is_none());
+    let points = store.snapshot_points(PortfolioId(user)).await.unwrap();
     assert_eq!(points[0].income, dec!(0));
 }
 
@@ -728,6 +780,18 @@ async fn purchase_cost_migration_rebuilds_every_series() {
 
     let store = Store::from_pool(pool.clone());
     store.migrate().await.unwrap();
-    assert_eq!(store.dirty_since(user).await.unwrap().unwrap().since, D2);
-    assert!(store.dirty_since(empty).await.unwrap().is_none());
+    assert_eq!(
+        store
+            .dirty_since(PortfolioId(user))
+            .await
+            .unwrap()
+            .unwrap()
+            .since,
+        D2
+    );
+    assert!(store
+        .dirty_since(PortfolioId(empty))
+        .await
+        .unwrap()
+        .is_none());
 }

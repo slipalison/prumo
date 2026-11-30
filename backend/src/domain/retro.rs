@@ -285,7 +285,9 @@ pub fn rebuild(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::performance::{monthly_table, period_return, QuotaPoint};
+    use crate::domain::performance::{
+        aggregate, monthly_table, period_return, DayTotals, QuotaPoint,
+    };
     use proptest::prelude::*;
     use rust_decimal_macros::dec;
     use time::macros::date;
@@ -761,5 +763,132 @@ mod tests {
                 .fold(Decimal::ONE, |acc, row| acc * (Decimal::ONE + row.total));
             prop_assert!((table - Decimal::ONE - whole).abs() < dec!(0.0000000001));
         }
+
+        /// "Todas" (`performance::aggregate`): o agregado de uma série é a
+        /// própria série, e o de duas carteiras é a série refeita sobre o livro
+        /// das duas juntas — patrimônio, fluxo, provento, custo da compra e
+        /// cota, dia a dia, exatos. Compras acima e abaixo do fechamento, com
+        /// taxa, vendas e proventos, cada carteira começando num dia.
+        #[test]
+        fn aggregate_is_the_book_of_all_portfolios(
+            prices in prop::collection::vec(arb_prices(20), 3),
+            starts in (0usize..10, 0usize..10),
+            premiums in prop::collection::vec((-50i64..300, 0i64..500), 3),
+            trades in prop::collection::vec((0usize..3, 0usize..20, 1u32..50, -50i64..300, 0i64..500, prop::bool::ANY), 0..12),
+            income in prop::collection::vec((0usize..20, 1i64..100_000, prop::bool::ANY), 0..6),
+        ) {
+            // Ativos 0 e 1 na carteira A, ativo 2 na B; cada um nasce com mil
+            // cotas no primeiro dia da carteira.
+            let book_of = |i: usize| if i < 2 { 0 } else { 1 };
+            let start = |book: usize| if book == 0 { starts.0 } else { starts.1 };
+            let price = |i: usize, at: usize, cents: i64| prices[i][at] + Decimal::new(cents, 2);
+            let mut assets: Vec<AssetHistory> = (0..3)
+                .map(|i| {
+                    let at = start(book_of(i));
+                    let (premium, fee) = premiums[i];
+                    let buy = fees(
+                        entry(Kind::Buy, day(at), 0, dec!(1000), Some(price(i, at, premium))),
+                        Decimal::new(fee, 2),
+                    );
+                    asset(Uuid::from_u128(i as u128 + 1), vec![buy], series(&prices[i]))
+                })
+                .collect();
+            for (n, (i, at, q, premium, fee, sell)) in trades.iter().enumerate() {
+                let at = (*at).max(start(book_of(*i)));
+                let kind = if *sell { Kind::Sell } else { Kind::Buy };
+                let e = fees(
+                    entry(kind, day(at), n as i64 + 1, Decimal::from(*q), Some(price(*i, at, *premium))),
+                    Decimal::new(*fee, 2),
+                );
+                assets[*i].entries.push(e);
+            }
+            let mut received: [Vec<(Date, Decimal)>; 2] = [Vec::new(), Vec::new()];
+            for (at, cents, in_a) in &income {
+                let book = usize::from(!*in_a);
+                received[book].push((day((*at).max(start(book))), Decimal::new(*cents, 2)));
+            }
+            let last = day(19);
+            let a = rebuild(&assets[..2], &received[0], None, day(starts.0), last);
+            let b = rebuild(&assets[2..], &received[1], None, day(starts.1), last);
+            let both: Vec<(Date, Decimal)> = received.concat();
+            let joined = rebuild(&assets, &both, None, day(starts.0.min(starts.1)), last);
+
+            let totals = |days: &[Day]| -> Vec<DayTotals> {
+                days.iter()
+                    .map(|d| DayTotals {
+                        date: d.date,
+                        market_value: d.market_value,
+                        net_flow: d.net_flow,
+                        income: d.income,
+                        purchase_cost: d.purchase_cost,
+                    })
+                    .collect()
+            };
+            let alone = aggregate(&[totals(&a)]);
+            prop_assert_eq!(alone.len(), a.len());
+            for (x, y) in alone.iter().zip(&a) {
+                prop_assert_eq!(x.quota, y.quota, "{}", y.date);
+            }
+            let all = aggregate(&[totals(&a), totals(&b)]);
+            prop_assert_eq!(all.len(), joined.len());
+            for (x, y) in all.iter().zip(&joined) {
+                prop_assert_eq!(x.totals, totals(std::slice::from_ref(y))[0]);
+                prop_assert_eq!(x.quota, y.quota, "{}", y.date);
+            }
+        }
+    }
+
+    /// Transferência entre carteiras (fictícia): sai de uma pelo preço do dia
+    /// e entra na outra pelo mesmo valor. Em cada carteira é retirada e
+    /// aporte; em "Todas", o fluxo se anula e a cota é a de quem não mexeu em
+    /// nada.
+    #[test]
+    fn transfer_between_portfolios_vanishes_in_the_aggregate() {
+        let day_of = |d: Date, p: Decimal, f: Decimal| DayTotals {
+            date: d,
+            market_value: p,
+            net_flow: f,
+            income: Decimal::ZERO,
+            purchase_cost: Decimal::ZERO,
+        };
+        // Dez cotas a 100 na A; em D2 o preço vai a 110 e cinco vão para a B.
+        let a = vec![
+            day_of(D1, dec!(1000), dec!(1000)),
+            day_of(D2, dec!(550), dec!(-550)),
+        ];
+        let b = vec![day_of(D2, dec!(550), dec!(550))];
+        let all = aggregate(&[a, b]);
+        assert_eq!(all[1].totals.market_value, dec!(1100));
+        assert_eq!(all[1].totals.net_flow, Decimal::ZERO);
+        assert_eq!(all[1].quota.value, dec!(1.1));
+    }
+
+    /// Dia que falta numa série (a tarefa não rodou) repete o patrimônio do
+    /// último dia dela, sem fluxo: a soma não cai a zero.
+    #[test]
+    fn missing_day_repeats_the_last_value() {
+        let day_of = |d: Date, p: Decimal, f: Decimal| DayTotals {
+            date: d,
+            market_value: p,
+            net_flow: f,
+            income: Decimal::ZERO,
+            purchase_cost: Decimal::ZERO,
+        };
+        let a = vec![
+            day_of(D1, dec!(1000), dec!(1000)),
+            day_of(D2, dec!(1000), Decimal::ZERO),
+            day_of(D3, dec!(1100), Decimal::ZERO),
+        ];
+        let b = vec![
+            day_of(D1, dec!(500), dec!(500)),
+            day_of(D3, dec!(500), dec!(0)),
+        ];
+        let all = aggregate(&[a, b]);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[1].totals.market_value, dec!(1500));
+        assert_eq!(all[1].quota.value, dec!(1));
+        // D3: a A subiu 10%, a B ficou: 1.600 / 1.500.
+        assert_eq!(all[2].quota.value.round_dp(6), dec!(1.066667));
+        assert!(aggregate(&[]).is_empty());
     }
 }

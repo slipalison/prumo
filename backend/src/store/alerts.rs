@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{decode_error, Store, StoreError};
 use crate::domain::alerts::{AlertConfig, AlertKind, TypeSetting, DEFAULT_SEND_AT};
 use crate::domain::income::ObjectiveKind;
+use crate::domain::portfolio::PortfolioId;
 
 /// O canal e as preferências de envio de uma pessoa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,8 @@ impl Default for AlertSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AchievedObjective {
     pub id: Uuid,
+    /// A carteira do objetivo; `None` = objetivo de "Todas".
+    pub portfolio: Option<PortfolioId>,
     pub kind: ObjectiveKind,
     pub target: Decimal,
 }
@@ -157,41 +160,49 @@ impl Store {
         Ok(())
     }
 
-    /// O que já valia na última apuração do tipo.
+    /// O que já valia na última apuração do tipo no alcance `scope` (a
+    /// carteira, ou o titular no IR; a carteira 1 e o titular "Eu" têm o id
+    /// da pessoa, então as chaves de antes continuam valendo para eles).
     pub async fn alert_seen(
         &self,
         user: Uuid,
+        scope: Uuid,
         kind: AlertKind,
     ) -> Result<HashSet<String>, StoreError> {
-        let rows: Vec<(String,)> =
-            sqlx::query_as("select key from alert_seen where user_id = $1 and kind = $2")
-                .bind(user)
-                .bind(kind.as_str())
-                .fetch_all(&self.pool)
-                .await?;
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "select key from alert_seen where user_id = $1 and scope_id = $2 and kind = $3",
+        )
+        .bind(user)
+        .bind(scope)
+        .bind(kind.as_str())
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rows.into_iter().map(|(key,)| key).collect())
     }
 
-    /// Troca o que já valia por `keys` e marca o tipo como apurado.
+    /// Troca o que já valia no alcance por `keys` e marca o tipo como apurado.
     pub async fn replace_alert_seen(
         &self,
         user: Uuid,
+        scope: Uuid,
         kind: AlertKind,
         setting: TypeSetting,
         keys: &[String],
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("delete from alert_seen where user_id = $1 and kind = $2")
+        sqlx::query("delete from alert_seen where user_id = $1 and scope_id = $2 and kind = $3")
             .bind(user)
+            .bind(scope)
             .bind(kind.as_str())
             .execute(&mut *tx)
             .await?;
         if !keys.is_empty() {
             sqlx::query(
-                "insert into alert_seen (user_id, kind, key)
-                 select $1, $2, unnest($3::text[]) on conflict do nothing",
+                "insert into alert_seen (user_id, scope_id, kind, key)
+                 select $1, $2, $3, unnest($4::text[]) on conflict do nothing",
             )
             .bind(user)
+            .bind(scope)
             .bind(kind.as_str())
             .bind(keys)
             .execute(&mut *tx)
@@ -212,22 +223,24 @@ impl Store {
         Ok(())
     }
 
-    /// Os objetivos já atingidos (`achieved_at` preenchido).
+    /// Os objetivos já atingidos (`achieved_at` preenchido) da pessoa, de
+    /// todas as carteiras e de "Todas".
     pub async fn achieved_objectives(
         &self,
         user: Uuid,
     ) -> Result<Vec<AchievedObjective>, StoreError> {
-        let rows: Vec<(Uuid, String, Decimal)> = sqlx::query_as(
-            "select id, kind, target from objectives
+        let rows: Vec<(Uuid, Option<Uuid>, String, Decimal)> = sqlx::query_as(
+            "select id, portfolio_id, kind, target from objectives
               where user_id = $1 and achieved_at is not null order by created_at, id",
         )
         .bind(user)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(|(id, kind, target)| {
+            .map(|(id, portfolio, kind, target)| {
                 Ok(AchievedObjective {
                     id,
+                    portfolio: portfolio.map(PortfolioId),
                     kind: ObjectiveKind::parse(&kind).ok_or_else(|| decode_error(&kind))?,
                     target,
                 })

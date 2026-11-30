@@ -14,6 +14,7 @@ use crate::domain::asset_class::{AssetClass, Market, UnitKind};
 use crate::domain::ceiling::Ceiling;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{self, Performance, Position};
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::profit::{total_profit, AssetProfit, TotalProfit};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::domain::sector::{reference_key, SectorInfo, SectorSource};
@@ -186,15 +187,26 @@ fn sector_key(asset: &Asset) -> Option<(SectorSource, String)> {
     reference_key(asset.asset_class, asset.symbol.as_deref()?)
 }
 
-/// A carteira inteira, pronta para a tela.
-pub async fn portfolio(store: &Store, user: Uuid) -> Result<PortfolioView, StoreError> {
-    let targets = store.goals(user).await?;
-    let assets = store.assets(user).await?;
+/// A carteira inteira (ou "Todas"), pronta para a tela. Os critérios são da
+/// pessoa; ativos, posições e lucro, do alcance; meta só existe numa carteira
+/// ("Todas" com mais de uma mostra só a distribuição real).
+pub async fn portfolio(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+) -> Result<PortfolioView, StoreError> {
+    // "Todas" com várias carteiras não tem meta (cada carteira tem as suas);
+    // com uma só, as dela.
+    let targets = match scope.single() {
+        Some(portfolio) => store.goals(portfolio).await?,
+        None => Targets::default(),
+    };
+    let assets = store.assets(scope).await?;
     let questions = store.questions(user).await?;
     let answers = store.answers(user).await?;
     // O cache da posição (livro já consolidado): uma leitura de `assets`, sem
     // refazer o livro — o stream chama isto a cada preço que muda.
-    let positions = store.positions(user).await?;
+    let positions = store.positions(scope).await?;
 
     let symbols: Vec<String> = assets
         .iter()
@@ -320,7 +332,7 @@ pub async fn portfolio(store: &Store, user: Uuid) -> Result<PortfolioView, Store
         .collect();
     let quotes_updated_at = views.iter().filter_map(|v| v.quote_updated_at).min();
     let (income_received, removed_assets) = store
-        .profit_inputs(user, today_in_brazil(OffsetDateTime::now_utc()))
+        .profit_inputs(scope, today_in_brazil(OffsetDateTime::now_utc()))
         .await?;
     let profit_assets: Vec<AssetProfit> = views
         .iter()
@@ -351,7 +363,7 @@ pub async fn plan(
     user: Uuid,
     amount: Decimal,
 ) -> Result<(Plan, PortfolioView), StoreError> {
-    let view = portfolio(store, user).await?;
+    let view = portfolio(store, user, &Scope::One(PortfolioId::first_of(user))).await?;
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let ceilings = crate::ceiling::resolve_ceilings(store, user, &view, today).await?;
     let holdings: Vec<Holding> = view

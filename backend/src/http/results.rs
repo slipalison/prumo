@@ -22,6 +22,7 @@ use crate::domain::fundamentals::{
     Change, Comparison, FundMonthFigures, Gap, Quarter, QuarterMethod, Template, TopLine,
     Unsupported, RATIO_DP,
 };
+use crate::domain::portfolio::Scope;
 use crate::error::ApiResult;
 use crate::service;
 use crate::store::results::{AssetResults, CompanyResults, FundResults};
@@ -270,21 +271,35 @@ fn weight(value: Decimal, total: Decimal) -> Option<Decimal> {
         .map(|w| w.round_dp(RATIO_DP).normalize())
 }
 
-pub async fn list(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<ResultsDto>> {
-    let by_symbol = state.store.results_for_user(user.id).await?;
-    let portfolio = service::portfolio(&state.store, user.id).await?;
+/// Os resultados de cada papel do alcance. Em "Todas", o mesmo papel em mais
+/// de uma carteira aparece uma vez, com o peso somado.
+pub async fn list(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    scope: Scope,
+) -> ApiResult<Json<ResultsDto>> {
+    let by_symbol = state.store.results_for_scope(&scope).await?;
+    let portfolio = service::portfolio(&state.store, user.id, &scope).await?;
     let total = portfolio.total_value;
+    let mut held: Vec<(Uuid, &str, Decimal)> = Vec::new();
+    for view in &portfolio.assets {
+        let Some(symbol) = view.asset.symbol.as_deref() else {
+            continue;
+        };
+        match held.iter_mut().find(|(_, s, _)| *s == symbol) {
+            Some((_, _, value)) => *value += view.current_value,
+            None => held.push((view.asset.id, symbol, view.current_value)),
+        }
+    }
     Ok(Json(ResultsDto {
-        assets: portfolio
-            .assets
-            .iter()
-            .filter_map(|view| {
-                let symbol = view.asset.symbol.as_deref()?;
+        assets: held
+            .into_iter()
+            .filter_map(|(id, symbol, value)| {
                 let results = by_symbol.get(symbol)?;
                 Some(AssetResultsDto::new(
-                    view.asset.id,
+                    id,
                     symbol,
-                    weight(view.current_value, total),
+                    weight(value, total),
                     results,
                 ))
             })
