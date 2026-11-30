@@ -242,6 +242,17 @@ describe("Página de um ativo do mercado", () => {
     expect(screen.getByRole("link", { name: "Na sua carteira" })).toHaveAttribute("href", "#/carteira");
     expect(screen.getAllByText("0,95×").length).toBeGreaterThan(0);
     expect(screen.getByText("Tipo pelo balanço")).toBeInTheDocument();
+    // As seções da folha que servem a qualquer ativo, montadas pelo símbolo.
+    expect(await screen.findByRole("region", { name: "Meses em que costuma pagar" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Notícias" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Número mágico" })).toBeInTheDocument();
+  });
+
+  it("uma ação mostra os meses em que costuma pagar e as notícias, sem número mágico", async () => {
+    renderApp("analise/ativo/ALFA4");
+    expect(await screen.findByRole("region", { name: "Meses em que costuma pagar" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Notícias" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Número mágico" })).not.toBeInTheDocument();
   });
 
   it("um ticker fora do universo diz o que cobre, e a busca abre outro", async () => {

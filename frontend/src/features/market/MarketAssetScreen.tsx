@@ -12,7 +12,10 @@ import { formatDateTime, formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { navigate } from "../../lib/route";
 import { ReturnsPanel } from "../compare/ReturnsPanel";
+import { MagicNumberSection } from "../calculators/MagicNumberSection";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
+import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
+import { NewsSection } from "../news/NewsSection";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { IndicatorValue, MarketLinks, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
@@ -173,6 +176,19 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
         <Panel className="market-fundamentals">
           <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now.price} />
         </Panel>
+      </Grid>
+      <Grid cols={2} alignStart>
+        <Panel className="market-section">
+          <TypicalMonthsSection symbol={asset.symbol} assetClass={assetClass} listedOnB3 />
+        </Panel>
+        <Panel className="market-section">
+          <NewsSection symbol={asset.symbol} />
+        </Panel>
+        {assetClass === "br_reits" && (
+          <Panel className="market-section">
+            <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
+          </Panel>
+        )}
       </Grid>
       <ReturnsPanel keys={[`${asset.symbol}:${assetClass}`]} />
       <AddAssetSheet
