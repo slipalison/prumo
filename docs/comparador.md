@@ -27,7 +27,9 @@ patrimonial por cota), o tipo do fundo pelo balanço e o setor da B3.
   empresas uma linha por ativo diz por quê.
 - **Ativo fora da carteira.** Preço histórico e proventos vêm do Yahoo na hora e
   ficam no cache (`price_history`, `dividend_history`). Fundamentos só se já
-  estiverem no banco; senão `not_tracked`. Nunca dispara a CVM.
+  estiverem no banco; senão `not_tracked`. Nunca dispara a CVM. Desde o mercado
+  ([mercado.md](mercado.md)), as ações e FIIs negociados na B3 já têm os
+  balanços no banco: `not_tracked` sobra para o que está fora desse universo.
 - DY = proventos brutos com data ex nos últimos 365 dias ÷ preço. Retorno de
   12 meses = preço, sem proventos, ajustado por desdobramento. Ao lado do nome
   da linha do DY, o CDI de 12 meses depois do IR e o juro real da NTN-B de

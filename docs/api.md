@@ -3909,3 +3909,106 @@ align_start, from, to, dates, series }`. `series[]`: `key`, `kind` (`asset`,
 `reason` (`no_price_history`, `no_series`, `no_index_data`), `includes_income`,
 `converted_to_brl`. Cada curva abre em 0% na data base; `align_start` parte da
 data em que todas existem.
+
+## Mercado
+
+O universo de ações (inclui units) e FIIs negociados na B3 nos últimos
+pregões, fora da carteira: o rastreador por critérios da pessoa, a página de
+qualquer ativo, os seguidos e os filtros guardados. Nada aqui entra no aporte
+nem no patrimônio. Método, fontes, fórmulas e limites em
+[`mercado.md`](mercado.md). Tudo sai do que a tarefa guardou: nenhuma
+requisição espera a B3 ou a CVM.
+
+**Linha do mercado** (`MarketRow`): `symbol`, `kind` (`stock`, `unit`, `fund`),
+`name` (nome de pregão da B3, ou o nome curto da série), `issuer`, `sector`,
+`subsector`, `segment` (ação: setor, subsetor e segmento da B3; FII: o tipo pelo
+balanço em `sector` e o segmento declarado em `segment`), `price` (fechamento do
+lote padrão, por unidade), `price_date`, `liquidity` (média diária de
+`sessions` pregões), `sessions`, `values` e `gaps`, `judicial_recovery`,
+`followed`, `in_portfolio`. `values` traz o número de cada indicador que existe
+para o papel; `gaps`, o motivo de cada um que não existe — nunca os dois, nunca
+zero no lugar. Indicadores: `price`, `liquidity`, `price_to_earnings`,
+`price_to_book`, `dividend_yield`, `roe`, `net_margin`, `ebitda_margin`,
+`net_debt_to_ebitda`, `net_debt_to_equity`, `revenue_cagr`, `earnings_cagr`,
+`market_cap` (ações); `price`, `liquidity`, `price_to_book`, `dividend_yield`,
+`vacancy`, `net_assets` (FIIs). Razões em fração (`0.05` é 5%). Motivos: os de
+`GET /fundamentals` (`gap` e `reason`) mais `unit` (P/L, P/VP e valor de
+mercado de uma unit), `no_dividend_data` (página do emissor na B3 ainda não
+lida), `no_trades`, `no_price`, `no_shares`, `non_positive_base` (prejuízo ou
+patrimônio ≤ 0 no P/L e no P/VP).
+
+### `POST /api/v1/market/screen`
+
+Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
+500 linhas; padrão 500). `Criteria`:
+
+```json
+{
+  "universe": "stocks",
+  "ranges": { "dividend_yield": { "min": 0.06 }, "liquidity": { "min": 1000000 } },
+  "include_missing": ["dividend_yield"],
+  "sectors": ["Utilidade Pública"],
+  "segments": [],
+  "exclude_judicial_recovery": false,
+  "sort": "price_to_earnings",
+  "direction": "asc"
+}
+```
+
+- `universe`: `stocks` ou `funds`. Faixa com indicador de outra tabela, faixa
+  invertida (`min > max`), lista com mais de 60 itens ou texto com mais de 120
+  caracteres: `422`.
+- Sem número, o papel **sai** de uma faixa, a menos que o indicador esteja em
+  `include_missing`. Sem faixa, nada é cortado (não há liquidez mínima
+  escondida).
+- `sort`: um indicador, ou `symbol`, `name`, `sector`, `segment`; padrão
+  `symbol`. Sem número vai para o fim nas duas direções; empate, pelo ticker.
+
+Resposta: `{ as_of, computed_at, total, page, page_size, rows: MarketRow[],
+facets: { sectors: [{name, count}], segments: [...], universe } }`. `as_of` é o
+pregão mais novo da tabela (`null` antes da primeira montagem); `facets` são as
+opções da tabela inteira do tipo (para a pessoa escolher), e `universe`, quantos
+papéis ela tem sem filtro.
+
+### `GET /api/v1/market/assets/{symbol}`
+
+A página de um papel do universo (`404` fora dele): a `MarketRow` mais `isin`,
+`asset_id` (o ativo na carteira da pessoa, ou `null`), `computed_at` e `now`:
+
+```json
+{ "price": 43.0, "source": "live", "as_of": "2026-11-30T19:00:00Z",
+  "previous_close": 40.0, "previous_date": "2026-11-27", "day_change": 0.075 }
+```
+
+`source: "live"` quando a cotação ao vivo do Prumo (a mesma da carteira) é do
+dia do fechamento ou mais nova; então P/L, P/VP, DY e valor de mercado em
+`values` são refeitos com ela, e a variação é contra o último fechamento da
+série **antes** do dia da cotação. Senão `source: "close"`, com a variação entre
+os dois últimos fechamentos.
+
+### `GET /api/v1/market/assets/{symbol}/fundamentals?class=br_stocks`
+
+Os fundamentos de um papel pelo símbolo, da carteira ou não (a seção da folha
+do ativo e a da página de qualquer ativo): `{ asset: AssetFundamentals, rates }`,
+os mesmos formatos de `GET /fundamentals` (`asset_id` nulo, `000…`, fora da
+carteira). `class`: `br_stocks` ou `br_reits` (outra classe: `422`); sem ela,
+o tipo da tabela do mercado (`404` fora dela).
+
+### Seguidos: `/api/v1/market/follows`
+
+- `GET /market/follows` → `{ follows: [{ symbol, followed_at, asset }],
+  computed_at }`, com `asset` no formato de `GET /market/assets/{symbol}` (ou
+  `null` se o papel saiu da tabela).
+- `PUT /market/follows/{symbol}` → `204` (seguir de novo não muda nada). Fora do
+  universo, ou mais de 200 seguidos: `422`. O símbolo passa a ser cotado na
+  rodada de 15 minutos e entra na assinatura do preço ao vivo.
+- `DELETE /market/follows/{symbol}` → `204`; não seguia: `404`.
+
+### Filtros guardados: `/api/v1/market/screens`
+
+- `GET /market/screens` → `{ screens: [{ id, name, criteria, created_at }] }`,
+  em ordem de nome.
+- `POST /market/screens` com `{ name, criteria }` → `201` com o filtro. Nome de
+  1 a 60 caracteres (aparado); critério inválido como no rastreador; mais de 50
+  filtros: `422`. Nome repetido: `409` com `code: "screen_name_taken"`.
+- `DELETE /market/screens/{id}` → `204`; de outra pessoa ou inexistente: `404`.

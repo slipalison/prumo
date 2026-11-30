@@ -10,7 +10,8 @@
 //
 // `MEASURE_URL` troca o endereço (padrão http://localhost:5180),
 // `MEASURE_VIEWPORTS` escolhe as larguras (veja `ALL_VIEWPORTS`) e
-// `MEASURE_THEME=light` mede no tema claro (padrão: escuro). Escreve
+// `MEASURE_THEME=light` mede no tema claro (padrão: escuro) e `MEASURE_ONLY`
+// (prefixos de id, separados por vírgula) mede só parte das telas e folhas. Escreve
 // `medidas.json` e `medidas.md` na pasta das capturas, mais um PNG de página
 // inteira por tela, folha e largura. Também aponta rolagem lateral: da página,
 // da folha e de qualquer tabela ou bloco que rola de lado por dentro.
@@ -65,6 +66,9 @@ const ALL_VIEWPORTS = [
 const only = process.env.MEASURE_VIEWPORTS?.split(",");
 const THEME = process.env.MEASURE_THEME === "light" ? "light" : "dark";
 const VIEWPORTS = only ? ALL_VIEWPORTS.filter((v) => only.includes(v.name)) : ALL_VIEWPORTS;
+// `MEASURE_ONLY=analise-rastreador,folha-ativo` mede só as telas e folhas cujo id começa assim.
+const prefixes = process.env.MEASURE_ONLY?.split(",").filter(Boolean);
+const wanted = (item) => !prefixes || prefixes.some((prefix) => item.id.startsWith(prefix));
 
 /** Espera a tela assentar: rede parada e as entradas animadas terminadas. */
 async function settle(page) {
@@ -93,6 +97,12 @@ const SCREENS = [
   { id: "analise", path: "analise" },
   { id: "analise-resultados", path: "analise/resultados" },
   { id: "analise-comparar", path: "analise/comparar?ativos=ITSA4,KNRI11,HGLG11" },
+  // Mercado: o rastreador (ações e FIIs), os seguidos e a página de um ativo.
+  { id: "analise-rastreador", path: "analise/rastreador" },
+  { id: "analise-rastreador-fiis", path: "analise/rastreador", setup: (page) => page.getByRole("button", { name: "FIIs", exact: true }).click() },
+  { id: "analise-seguidos", path: "analise/seguidos" },
+  { id: "analise-ativo-acao", path: "analise/ativo/FORT3" },
+  { id: "analise-ativo-fii", path: "analise/ativo/FAKE11" },
   { id: "ajustes-metas", path: "ajustes/metas" },
   { id: "ajustes-criterios", path: "ajustes/criterios" },
   { id: "ajustes-objetivos", path: "ajustes/objetivos" },
@@ -268,10 +278,10 @@ async function captureViewport(browser, viewport) {
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(`[${viewport.name}] erro na página:`, error.message));
 
-  for (const screen of SCREENS) {
+  for (const screen of SCREENS.filter(wanted)) {
     await captureScreen(page, viewport, screen); // NOSONAR: uma página só; cada tela navega, recarrega e mede nela, uma depois da outra.
   }
-  for (const sheet of SHEETS) {
+  for (const sheet of SHEETS.filter(wanted)) {
     await captureSheet(page, viewport, sheet); // NOSONAR: mesma página; a folha anterior fecha antes de a próxima abrir.
   }
   await context.close();

@@ -1,0 +1,188 @@
+# Mercado: qualquer ativo, seguidos e rastreador
+
+Três telas da Análise que olham além da carteira:
+
+- **Página de qualquer ativo** (`#/analise/ativo/<SÍMBOLO>`): ação, unit ou FII
+  da B3, aberta pela busca de ticker, pelo rastreador e pelos seguidos.
+- **Seguidos** (`#/analise/seguidos`): ativos que a pessoa acompanha sem ter na
+  carteira.
+- **Rastreador** (`#/analise/rastreador`): o universo inteiro de ações e FIIs,
+  filtrado pelos critérios da pessoa.
+
+**Nada daqui entra no aporte nem no patrimônio.** O Prumo informa, não
+recomenda: o rastreador não tem lista pronta ("as mais baratas", "as melhores"),
+nota nem ranking; a ordem é a que a pessoa escolhe, e o padrão é o ticker. A
+página do ativo não tem teto, referências de preço nem "comprar": tem "Seguir" e
+"Adicionar à carteira" (o cadastro de sempre, com o ticker já escrito).
+
+O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
+`backend/src/market/` (`b3.rs` são as fontes), o banco em
+`backend/src/store/market.rs` (migração 0041), as rotas em
+`backend/src/http/market.rs` (contrato em [api.md](api.md#mercado)) e as telas em
+`frontend/src/features/market/`.
+
+## Fontes
+
+| Fonte | Endereço | Tamanho | Quando | O que dá |
+|---|---|---|---|---|
+| Série diária de cotações da B3 (COTAHIST) | `https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D<DDMMAAAA>.ZIP` | ~600 KB compactado, ~4 MB aberto (pregão de 27/11/2026) | um arquivo por pregão, publicado no começo da noite (o de 27/11 saiu às 20h31 de Brasília) | fechamento, volume e ISIN de todo papel negociado |
+| Página do emissor na B3 | `sistemaswebb3-listados.b3.com.br/.../GetListedSupplementCompany` e `.../GetListedSupplementFunds` (as mesmas dos proventos automáticos e dos fundamentos) | ~10 KB | cada emissor do universo a cada 3 dias | total de ações (ou de cotas), código CVM, nome de pregão e os proventos em dinheiro de ~12 meses, por ISIN |
+| Dados abertos da CVM | os mesmos arquivos de [fundamentos.md](fundamentos.md) | — | os mesmos | balanços das companhias e informes dos FIIs |
+| Classificação setorial da B3 e tipo de FII pelo balanço | os mesmos de [saude.md](saude.md) (`sector_reference`) | — | os mesmos | setor, subsetor e segmento; tipo e segmento declarado |
+
+**Host novo: só `bvmf.bmfbovespa.com.br`** (para o `egress` do deploy). Pública,
+sem login, chave nem cadastro; responde 200 direto (está atrás da Cloudflare,
+mas sem desafio). Pedido pelo `http_client()` do app, que se identifica de forma
+genérica. Antes da publicação do dia, e em dia sem pregão, responde 404.
+
+### Lendo a COTAHIST
+
+Texto de largura fixa, uma linha de 245 caracteres por papel e mercado
+(cabeçalho `00`, papéis `01`, rodapé `99`). Campos usados: data (3–10), código
+BDI (11–12), código de negociação (13–24), tipo de mercado (25–27), nome curto
+(28–39), último preço (109–121), negócios (148–152), volume (171–188), fator de
+cotação (211–217) e ISIN (231–242). Preço e volume têm duas casas implícitas.
+
+- **Universo.** Mercado à vista (`010`), código BDI de lote padrão ou de regime
+  especial (`02`, `05`–`09`, `11`) com ISIN de ação (`ACN`) ou de unit (`CDA`),
+  e FII (BDI `12`, ISIN `CTF`). Ficam fora opção, termo, BDR (`BDR`), ETF (BDI
+  `14`, também `CTF`), FIAGRO (BDI `13`), direito e recibo, e o ticker que não é
+  4 caracteres + 1 ou 2 dígitos. Medido no pregão de 27/11/2026: 650 papéis
+  (361 ações, 30 delas só no fracionário naquele dia; 11 units; 278 FIIs).
+- **Preço por unidade.** O preço é o do **lote padrão** dividido pelo **fator de
+  cotação** (papel cotado por lote de mil tem fator 1000: R$ 1.250,00 vira
+  R$ 1,25). O fracionário (`PETR4F`, mercado `020`, BDI `96`) nunca dá preço:
+  só soma volume e negócios ao papel do mesmo ISIN. Papel que só negociou no
+  fracionário naquele pregão entra sem preço; o preço dele é o último pregão
+  com lote padrão.
+- Arquivo de outro dia, sem cabeçalho ou com linha curta é **falha**, não
+  "pregão vazio".
+
+## A tarefa
+
+Uma rodada por hora (`market::MarketService`), na chave dos fundamentos
+(`FUNDAMENTALS_ENABLED`). Cada passo falha sozinho; o que estava gravado
+continua valendo.
+
+1. **Pregões.** Os dias de pregão (calendário do Prumo, `domain::tax::calendar`)
+   dos últimos 45 dias que ainda não foram lidos: na primeira vez, ~30 arquivos;
+   depois, um por dia. O do dia só depois das 20h de Brasília. Arquivo ausente
+   (404) tenta de novo em 3 horas, só nos últimos 5 dias (um feriado que o
+   calendário não conhece não fica tentando para sempre); falha, em 1 hora. Fica
+   guardada a janela de 120 dias (`market_quotes`), ~800 linhas por pregão.
+2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
+   depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
+   pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
+   para `b3_issuer_cvm`, o mesmo lugar dos fundamentos; os proventos, para
+   `market_dividends` (trocados inteiros a cada leitura). Emissor com código CVM
+   novo acorda a tarefa dos fundamentos.
+3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão,
+   quando um emissor foi lido ou a cada 6 horas (os balanços mudam sem aviso). Os
+   fundamentos são lidos em lotes de 50 papéis pelo mesmo caminho da carteira
+   (`Store::fundamentals_for_assets`) e soltos; a troca da tabela é uma
+   transação (quem lê no meio vê a velha).
+
+Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco
+(`claimed_until`, 30 minutos) e cada gravação é uma transação curta com
+`pg_advisory_xact_lock`.
+
+### Os balanços do universo
+
+Os fundamentos liam só as companhias das carteiras. Agora a rodada deles soma os
+códigos CVM das companhias do universo (`Store::market_company_codes`). Para a
+memória do pod (192 MiB), cada arquivo de DFP e ITR é lido em **passadas de até
+150 companhias** (`fundamentals::CODES_PER_PASS`): cada passada baixa o arquivo
+de novo, guarda só as contas que o Prumo usa e grava. Medido no ITR de 2026: 651
+companhias, 194 mil linhas guardáveis nas duas visões (consolidada e
+individual); 150 companhias deixam a passada abaixo de ~12 MB. O universo tem
+~400 companhias, então um arquivo que mudou é lido em 3 passadas (o ITR tem
+~30 MB compactado). Se o arquivo muda entre duas passadas, o que já foi gravado
+fica para a versão anterior e a rodada seguinte lê o resto. Arquivo que não
+mudou continua respondendo 304, sem download.
+
+## As contas
+
+Toda medida é número ou motivo (`gaps`), nunca zero no lugar. As contas de
+balanço são as de [fundamentos.md](fundamentos.md) (`company_metrics`,
+`fund_metrics`): ROE, margens, dívida, CAGR, LPA e VPA saem dali, com os mesmos
+"não se aplica" de banco, seguradora e holding.
+
+| Indicador | Conta | Sem número quando |
+|---|---|---|
+| Preço | último fechamento do lote padrão ÷ fator de cotação | — |
+| Liquidez média diária | soma do volume (lote padrão + fracionário) dos últimos 30 pregões lidos ÷ o número desses pregões (30, depois da primeira montagem); dia sem negócio do papel conta como zero | — |
+| P/L | preço ÷ LPA (lucro dos controladores de 12 meses ÷ total de ações da B3) | LPA ≤ 0 (`non_positive_base`); unit (`unit`); sem balanço (motivo dos fundamentos) |
+| P/VP (ação) | preço ÷ VPA | VPA ≤ 0; unit |
+| P/VP (FII) | preço ÷ valor patrimonial por cota (informe mensal da CVM) | sem informe |
+| DY 12 meses | soma dos proventos em dinheiro por cota que a B3 lista para o **ISIN do papel**, com data com nos 365 dias até hoje, ÷ preço | página do emissor ainda não lida (`no_dividend_data`) |
+| Valor de mercado | total de ações da B3 × preço do papel (a mesma aproximação do comparador; com ON e PN, usa o preço do papel da linha) | unit; sem o total de ações |
+| Vacância, patrimônio (FII) | os dos fundamentos | os dos fundamentos |
+
+- **Unit**: o preço é de uma cesta de ações (a TAEE11 é uma ON e duas PN, por
+  exemplo) e o lucro e o patrimônio são por ação. P/L, P/VP e valor de mercado
+  pelo preço da unit enganariam: vêm como `unit`. O DY vale, porque a B3 lista o
+  provento por ISIN, inclusive o da unit.
+- **DY**: o que a B3 lista na página do emissor (cerca de 12 meses; conferido em
+  30/11/2026: os 12 rendimentos mensais de um FII, de novembro a outubro, e os
+  anúncios de uma companhia de dezembro a agosto). Bruto (JCP com o IR na
+  fonte). Sem provento nos 12 meses é 0%, um número de verdade. O DY da carteira
+  (a Renda) e o do comparador continuam com as fontes deles.
+- **Setor**: da classificação setorial da B3; **tipo de FII**: o do balanço
+  (tijolo, papel, híbrido, fundo de fundos, `sectors::cvm`), e o segmento é o
+  que o administrador declara.
+- **Preço ao vivo** na página do ativo e nos seguidos: a cotação do Prumo (a
+  mesma da carteira), quando é do dia do fechamento ou mais nova. Então P/L, P/VP,
+  DY e valor de mercado são refeitos com ela (`domain::market::reprice`), e a
+  variação do dia é contra o último fechamento da série antes do dia da
+  cotação. O rastreador usa sempre o fechamento (uma régua só para a tabela).
+
+## Rastreador
+
+- **Critérios da pessoa**: faixa (mínimo e máximo) de cada indicador da tabela,
+  na unidade da tela (% nas razões, × nos múltiplos, R$ no preço, na liquidez e
+  no valor de mercado); setor e segmento; tirar as empresas em recuperação
+  judicial. Sem critério, a tabela traz o universo inteiro do tipo.
+- **Liquidez mínima é um filtro à vista**, o primeiro da lista, e começa vazio:
+  não há corte escondido.
+- **Sem o dado, só se a pessoa quiser**: papel sem número num indicador com
+  faixa sai do resultado, a menos que ela marque "incluir quem não tem o dado".
+- **Tabela inteira**: todas as linhas que passam (a consulta é paginada no
+  servidor, de 500 em 500, e a tela busca todas as páginas). Toda coluna ordena
+  (`aria-sort`); sem número vai para o fim. O título diz quantos passam ("32 de
+  361 ações passam nos seus critérios"), nunca quais são "os melhores".
+- **Filtros guardados**: os critérios com um nome (até 50 por pessoa),
+  aplicados num toque.
+
+## Seguidos
+
+Lista própria (`market_follows`), por pessoa, de papéis do universo (até 200).
+A tela mostra o preço de agora, a variação do dia, o DY de 12 meses e o P/L
+(ação) ou o P/VP (FII), com o link para a página do ativo. Os seguidos entram na
+cotação de 15 minutos e na assinatura do streamer de preço ao vivo (só somam
+símbolos; a carteira não perde nenhum), e o título conta quantos subiram e
+caíram no último pregão.
+
+## Página de qualquer ativo
+
+O preço de agora com a variação, os indicadores da tabela do mercado (todos, com
+o motivo de cada "—"), a seção **Fundamentos** da folha do ativo (agora montada
+pelo símbolo e pela classe, `FundamentalsSection`) e a rentabilidade comparada
+do comparador com o CDI e o Ibovespa. Seções novas de outras áreas recebem
+`symbol` e a classe e entram aqui com uma linha.
+
+## Limites
+
+- **Atraso**: o fechamento é do último pregão publicado (a B3 publica à noite);
+  o preço ao vivo tem o atraso do dado gratuito. Os balanços atrasam como em
+  [fundamentos.md](fundamentos.md).
+- **Primeira montagem**: depois do deploy, a série leva uma rodada (~30
+  arquivos pequenos) e as páginas dos ~800 emissores, duas rodadas; até lá o
+  DY vem como `no_dividend_data`, e os balanços das companhias novas para os
+  fundamentos chegam na rodada seguinte deles (`pending`).
+- **ON e PN**: o LPA e o VPA são da companhia (total de ações); o P/L de cada
+  classe usa o preço dela, como nos sites de cotação.
+- **Ações em tesouraria** contam no total (a B3 não as separa).
+- **ETF, BDR e FIAGRO** ficam fora do universo (não entregam balanço à CVM, ou
+  não são FII).
+- O universo é o que negociou nos últimos 30 pregões: papel sem negócio nesse
+  tempo some da tabela (e o seguido mostra "fora da tabela do mercado agora").

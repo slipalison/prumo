@@ -28,7 +28,7 @@ export const INDICATOR: Record<Indicator, IndicatorMeta> = {
   net_debt_to_equity: { label: "Dív./PL", long: "Dívida líquida sobre patrimônio", unit: "multiple" },
   revenue_cagr: { label: "Receita 5a", long: "Receita, crescimento anual em 5 anos (CAGR)", unit: "growth" },
   earnings_cagr: { label: "Lucro 5a", long: "Lucro, crescimento anual em 5 anos (CAGR)", unit: "growth" },
-  market_cap: { label: "Valor de mercado", long: "Valor de mercado (preço × total de ações)", unit: "compact" },
+  market_cap: { label: "Valor merc.", long: "Valor de mercado (preço × total de ações)", unit: "compact" },
   vacancy: { label: "Vacância", long: "Vacância física", unit: "percent" },
   net_assets: { label: "Patrimônio", long: "Patrimônio líquido do fundo", unit: "compact" },
 };

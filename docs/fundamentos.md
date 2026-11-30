@@ -110,7 +110,11 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   `Last-Modified`): a CVM responde **304** quando nada mudou, e nada é baixado.
   O emissor na B3 é conferido uma vez por dia (o número de ações muda com
   desdobramento e grupamento); "a B3 não tem código" espera uma semana.
-- **Só as companhias da carteira** (de todas as pessoas) saem do arquivo. Cada
+- **As companhias da carteira** (de todas as pessoas) **e as do universo do
+  mercado** ([mercado.md](mercado.md#os-balanços-do-universo): as ações
+  negociadas na B3, cujo código CVM a página do emissor deu) saem do arquivo,
+  em passadas de até 150 companhias (`CODES_PER_PASS`, para caber nos 192 MiB
+  do pod; cada passada baixa o arquivo de novo). Cada
   arquivo guarda os códigos CVM que a versão lida já cobriu
   (`cvm_sources.scanned_codes`). Companhia nova na carteira, numa versão já
   lida, obriga a ler o arquivo de novo **só para ela**; o resto fica como está.

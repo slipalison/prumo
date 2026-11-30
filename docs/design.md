@@ -768,6 +768,32 @@ bloco das empresas diz por quê, por ativo. Método em `docs/comparador.md`.
   parágrafo só, que termina em "Retorno passado: não prevê o que vem depois nem
   diz qual ativo escolher."
 
+### 5.3 Mercado: rastreador, seguidos e página de qualquer ativo
+
+Links "Rastreador" e "Seguidos" no topo da Análise; a página de um ativo abre
+pela busca de ticker, pelo rastreador e pelos seguidos
+(`#/analise/ativo/<SÍMBOLO>`). Método em `docs/mercado.md`.
+
+- **Rastreador** (`#/analise/rastreador`): o título da tela é a pergunta ("Que
+  papéis da B3 passam nos seus critérios?") e o resumo, a contagem
+  (`marketStory.ts`). Painel "Seus critérios" com o seletor Ações | FIIs (a
+  escolha é lembrada), uma faixa por indicador (mínimo, máximo, unidade e
+  "incluir quem não tem o dado"; liquidez primeiro), setor e segmento como lista
+  que vira fichas, filtros guardados e a busca. Embaixo, a tabela inteira com
+  toda coluna ordenável pelo cabeçalho (`aria-sort`, seta escrita); nas ações o
+  setor vai sob o nome, para os 13 indicadores caberem em 1440 sem rolar de
+  lado. Nenhum número leva cor de bom ou ruim.
+- **Seguidos** (`#/analise/seguidos`): busca para seguir e a tabela (preço com a
+  origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
+  na célula, liquidez, "Deixar de seguir").
+- **Página do ativo**: eyebrow com tipo, setor e segmento; resumo "FORT3 está a
+  R$ 42,00 (…), +5,00% sobre o fechamento de …"; ações Seguir/Seguindo
+  (`aria-pressed`), Adicionar à carteira (ou "Na sua carteira"), Comparar; faixa
+  de números (preço, DY, P/L, P/VP, liquidez), Indicadores e Fundamentos lado a
+  lado e a rentabilidade comparada. Sem teto, referências de preço ou "comprar".
+- R$ passa por `useMoney()` em tudo: tabelas, resumo, faixa de números e
+  leitor de tela (o campo de filtro mostra o que a pessoa digitou).
+
 ### 5. Análise (tela de topo) e suas regras (seção de Ajustes)
 
 A Análise (`#/analise`) fica na barra principal, entre Desempenho e Ajustes. Ela

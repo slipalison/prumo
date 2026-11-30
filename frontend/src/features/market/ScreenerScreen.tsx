@@ -240,6 +240,7 @@ function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<Table
           </a>
           <span className="market-asset__name">
             {row.name}
+            {universe === "stocks" && row.sector && ` · ${row.sector}`}
             {row.kind === "unit" && ` · ${KIND_LABEL.unit}`}
             {row.in_portfolio && " · na carteira"}
             {row.followed && " · seguindo"}
@@ -247,14 +248,15 @@ function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<Table
         </span>
       ),
     },
-    {
-      key: "sector",
-      label: universe === "stocks" ? "Setor" : "Tipo",
-      ...column("sector", universe === "stocks" ? "Setor" : "Tipo", `Ordenar por ${universe === "stocks" ? "setor" : "tipo"}`),
-      cell: (row) => row.sector ?? "—",
-    },
+    // Nas ações, o setor vai sob o nome (a tabela de 13 indicadores cabe sem rolar de lado).
     ...(universe === "funds"
       ? [
+          {
+            key: "sector",
+            label: "Tipo",
+            ...column("sector", "Tipo", "Ordenar por tipo"),
+            cell: (row: MarketRow) => row.sector ?? "—",
+          },
           {
             key: "segment",
             label: "Segmento",
