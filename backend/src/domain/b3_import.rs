@@ -1718,7 +1718,11 @@ impl Merged {
 }
 
 /// Os totais da prévia e o período que as linhas cobrem.
-fn summary_of(assets: &[AssetGroup], unrecognized: usize, ignored: usize) -> PreviewSummary {
+pub(crate) fn summary_of(
+    assets: &[AssetGroup],
+    unrecognized: usize,
+    ignored: usize,
+) -> PreviewSummary {
     let dates: Vec<Date> = assets
         .iter()
         .flat_map(|asset| {
@@ -1826,6 +1830,36 @@ fn name_from_product(product: &str) -> Option<String> {
         _ => product.trim(),
     };
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// O mesmo ativo com só parte das linhas (as de uma carteira, na importação
+/// pela corretora): a chave, o nome e o palpite de classe ficam os do ativo
+/// inteiro; os totais são refeitos com as linhas que ficaram.
+pub(crate) fn with_lines(
+    group: &AssetGroup,
+    trades: Vec<TradeLine>,
+    events: Vec<EventLine>,
+    income: Vec<IncomeLine>,
+) -> AssetGroup {
+    let builder = GroupBuilder {
+        name: group.name.clone(),
+        treasury: group.treasury,
+        trades,
+        events,
+        income,
+    };
+    AssetGroup {
+        key: group.key.clone(),
+        name: group.name.clone(),
+        suggested_class: group.suggested_class,
+        class_basis: group.class_basis,
+        listed_on_b3: group.listed_on_b3,
+        treasury: group.treasury,
+        totals: totals_of(&builder),
+        trades: builder.trades,
+        events: builder.events,
+        income: builder.income,
+    }
 }
 
 fn totals_of(group: &GroupBuilder) -> AssetTotals {

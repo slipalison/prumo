@@ -228,7 +228,15 @@ pub fn book(lines: &[LedgerLine]) -> Book {
                 .push(whole(key, SkipReason::ConflictingInstruments));
             continue;
         }
-        let mut entries: Vec<Entry> = group.iter().map(|line| line.entry.clone()).collect();
+        // A transferência entre carteiras não é negócio nem evento para o IR
+        // (resposta 1 do dono): as duas pernas têm o mesmo ticker e se anulam
+        // no livro do titular. A apuração por titular (fatia C) decide a
+        // transferência entre titulares diferentes.
+        let mut entries: Vec<Entry> = group
+            .iter()
+            .map(|line| line.entry.clone())
+            .filter(|entry| !entry.kind.is_transfer())
+            .collect();
         entries.sort_by(ledger_order);
         let Some(instrument) = first.instrument() else {
             out.skipped

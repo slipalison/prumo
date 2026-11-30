@@ -1,5 +1,5 @@
-//! A configuração do motor do aporte: o limite de concentração por pessoa
-//! (docs/api.md § `/settings/allocation`).
+//! A configuração do motor do aporte: o limite de concentração por carteira
+//! (docs/api.md § `/settings/allocation`). "Todas" não tem aporte: 422.
 
 use axum::extract::State;
 use axum::Json;
@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::dto::patch_decimal;
+use super::portfolios::WritablePortfolio;
 use super::{ApiJson, AppState, CurrentUser};
 use crate::domain::allocation::{Limits, FULL_BP};
 use crate::error::{ApiError, ApiResult};
@@ -67,21 +68,25 @@ fn max_asset_bp(percent: Decimal) -> ApiResult<u32> {
 
 pub async fn settings(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
 ) -> ApiResult<Json<AllocationSettingsDto>> {
-    let limits = state.store.allocation_limits(user.id).await?;
+    let limits = state.store.allocation_limits(portfolio).await?;
     Ok(Json(limits.into()))
 }
 
 pub async fn save_settings(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<AllocationSettingsRequest>,
 ) -> ApiResult<Json<AllocationSettingsDto>> {
     let limits = Limits {
         max_asset_bp: body.max_asset_percent.map(max_asset_bp).transpose()?,
     };
-    state.store.set_allocation_limits(user.id, limits).await?;
+    state
+        .store
+        .set_allocation_limits(user.id, portfolio, limits)
+        .await?;
     Ok(Json(limits.into()))
 }
 

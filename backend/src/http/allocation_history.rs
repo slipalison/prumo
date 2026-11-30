@@ -1,6 +1,7 @@
 //! `GET /api/v1/history/allocation`: a fatia de cada classe e de cada ativo no
 //! fim de cada mês, com a meta que valia no mês. A conta está em
-//! `domain::allocation_history`; o método, em `docs/painel.md`.
+//! `domain::allocation_history`; o método, em `docs/painel.md`. Em "Todas",
+//! a soma das carteiras e nenhuma meta (cada carteira tem as suas).
 
 use std::collections::{HashMap, HashSet};
 

@@ -59,6 +59,22 @@ pub struct AssetView {
     pub sector: Option<SectorInfo>,
     /// Preço médio, custo e rentabilidade, do cache do livro.
     pub performance: Performance,
+    /// De que carteira vem a posição: uma parte por ativo de carteira. Numa
+    /// carteira, uma só; em "Todas", o mesmo papel de várias carteiras vira
+    /// uma linha, com uma parte de cada.
+    pub parts: Vec<AssetPart>,
+}
+
+/// O pedaço de uma posição que está numa carteira.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetPart {
+    pub portfolio_id: PortfolioId,
+    /// O ativo daquela carteira.
+    pub asset_id: Uuid,
+    pub quantity: Decimal,
+    pub current_value: Decimal,
+    /// A posição do livro daquele ativo (custo e lucro sem arredondar).
+    pub position: Position,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -187,30 +203,30 @@ fn sector_key(asset: &Asset) -> Option<(SectorSource, String)> {
     reference_key(asset.asset_class, asset.symbol.as_deref()?)
 }
 
-/// A carteira inteira (ou "Todas"), pronta para a tela. Os critérios são da
-/// pessoa; ativos, posições e lucro, do alcance; meta só existe numa carteira
-/// ("Todas" com mais de uma mostra só a distribuição real).
+/// A carteira (ou "Todas") inteira, pronta para a tela. Os critérios são da
+/// pessoa; ativos, posições e lucro, do alcance. Em "Todas": as posições do
+/// mesmo papel (classe e símbolo) juntadas numa linha, com a parte de cada
+/// carteira; meta só existe numa carteira (`Scope::single`: "Todas" com mais
+/// de uma mostra só a distribuição real, alvo zero em toda classe).
 pub async fn portfolio(
     store: &Store,
     user: Uuid,
     scope: &Scope,
 ) -> Result<PortfolioView, StoreError> {
-    // "Todas" com várias carteiras não tem meta (cada carteira tem as suas);
-    // com uma só, as dela.
     let targets = match scope.single() {
         Some(portfolio) => store.goals(portfolio).await?,
         None => Targets::default(),
     };
-    let assets = store.assets(scope).await?;
+    let assets = store.portfolio_assets(scope).await?;
     let questions = store.questions(user).await?;
-    let answers = store.answers(user).await?;
+    let answers = store.answers(scope).await?;
     // O cache da posição (livro já consolidado): uma leitura de `assets`, sem
     // refazer o livro — o stream chama isto a cada preço que muda.
     let positions = store.positions(scope).await?;
 
     let symbols: Vec<String> = assets
         .iter()
-        .filter_map(|a| a.symbol.as_deref().and_then(|s| a.market().quote_symbol(s)))
+        .filter_map(|(_, a)| a.symbol.as_deref().and_then(|s| a.market().quote_symbol(s)))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -226,7 +242,7 @@ pub async fn portfolio(
 
     let keys: Vec<_> = assets
         .iter()
-        .filter_map(sector_key)
+        .filter_map(|(_, a)| sector_key(a))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -240,9 +256,9 @@ pub async fn portfolio(
             .insert(answer.question_id, answer.answer);
     }
 
-    let mut views: Vec<AssetView> = assets
+    let views: Vec<AssetView> = assets
         .into_iter()
-        .map(|mut asset| {
+        .map(|(portfolio_id, mut asset)| {
             // Quantidade e custo da mesma leitura: o valor e o custo batem
             // mesmo que um lançamento entre entre as duas consultas.
             let position = positions.get(&asset.id).copied().unwrap_or(Position {
@@ -273,6 +289,13 @@ pub async fn portfolio(
             let sector = sector_key(&asset).and_then(|key| sectors.get(&key).cloned());
             let performance =
                 ledger::performance(&position, unit_price.map(|_| current_value), unit);
+            let parts = vec![AssetPart {
+                portfolio_id,
+                asset_id: asset.id,
+                quantity: asset.quantity,
+                current_value,
+                position,
+            }];
             AssetView {
                 asset,
                 unit_price,
@@ -287,9 +310,15 @@ pub async fn portfolio(
                 answers,
                 sector,
                 performance,
+                parts,
             }
         })
         .collect();
+    let mut views = if scope.is_all() {
+        merge_views(views)
+    } else {
+        views
+    };
 
     let total_value: Decimal = views.iter().map(|v| v.current_value).sum();
     let mut class_values = [Decimal::ZERO; 7];
@@ -356,14 +385,80 @@ pub async fn portfolio(
     })
 }
 
+/// O que junta dois ativos de carteiras diferentes numa linha de "Todas": a
+/// classe e o símbolo. Sem símbolo (renda fixa por valor), cada ativo é a
+/// própria linha.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum MergeKey {
+    Symbol(AssetClass, String),
+    Alone(Uuid),
+}
+
+fn merge_key(asset: &Asset) -> MergeKey {
+    match &asset.symbol {
+        Some(symbol) => MergeKey::Symbol(asset.asset_class, symbol.clone()),
+        None => MergeKey::Alone(asset.id),
+    }
+}
+
+/// Soma as posições do livro: o custo (e o lucro) só é conhecido se o de
+/// todas as partes for.
+fn sum_positions(parts: &[AssetPart]) -> Position {
+    let sum = |values: Vec<Option<Decimal>>| values.into_iter().sum::<Option<Decimal>>();
+    Position {
+        quantity: parts.iter().map(|p| p.quantity).sum(),
+        cost_basis: sum(parts.iter().map(|p| p.position.cost_basis).collect()),
+        realized_gain: sum(parts.iter().map(|p| p.position.realized_gain).collect()),
+    }
+}
+
+/// "Todas": junta as linhas do mesmo papel, na ordem da primeira aparição (a
+/// ordem das carteiras). A linha juntada fica com o id, o cadastro, o preço, a
+/// nota e as respostas do ativo da primeira carteira; quantidade, valor, custo
+/// e lucro são a soma das partes.
+fn merge_views(views: Vec<AssetView>) -> Vec<AssetView> {
+    let mut order: Vec<MergeKey> = Vec::new();
+    let mut groups: HashMap<MergeKey, Vec<AssetView>> = HashMap::new();
+    for view in views {
+        let key = merge_key(&view.asset);
+        if !groups.contains_key(&key) {
+            order.push(key.clone());
+        }
+        groups.entry(key).or_default().push(view);
+    }
+    order
+        .into_iter()
+        .filter_map(|key| groups.remove(&key))
+        .filter_map(|group| {
+            let mut group = group.into_iter();
+            let mut merged = group.next()?;
+            for other in group {
+                merged.parts.extend(other.parts);
+            }
+            if merged.parts.len() > 1 {
+                let position = sum_positions(&merged.parts);
+                merged.asset.quantity = position.quantity;
+                merged.current_value = merged.parts.iter().map(|p| p.current_value).sum();
+                merged.performance = ledger::performance(
+                    &position,
+                    merged.unit_price.map(|_| merged.current_value),
+                    merged.asset.market().unit_kind(),
+                );
+            }
+            Some(merged)
+        })
+        .collect()
+}
+
 /// O plano para `amount` e a carteira de onde ele saiu. O teto de cada ativo
 /// é o de hoje, pela escolha da pessoa (`crate::ceiling::resolve_ceilings`).
 pub async fn plan(
     store: &Store,
     user: Uuid,
+    portfolio_id: PortfolioId,
     amount: Decimal,
 ) -> Result<(Plan, PortfolioView), StoreError> {
-    let view = portfolio(store, user, &Scope::One(PortfolioId::first_of(user))).await?;
+    let view = portfolio(store, user, &Scope::One(portfolio_id)).await?;
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let ceilings = crate::ceiling::resolve_ceilings(store, user, &view, today).await?;
     let holdings: Vec<Holding> = view
@@ -371,7 +466,7 @@ pub async fn plan(
         .iter()
         .map(|a| a.holding(ceilings.get(&a.asset.id).copied().unwrap_or_default()))
         .collect();
-    let limits = store.allocation_limits(user).await?;
+    let limits = store.allocation_limits(portfolio_id).await?;
     let plan = allocation::plan(amount, view.targets, &holdings, limits);
     Ok((plan, view))
 }
@@ -568,6 +663,99 @@ mod tests {
                 traded_at: None,
             },
         )
+    }
+
+    fn view(
+        asset: Asset,
+        portfolio: PortfolioId,
+        value: Decimal,
+        cost: Option<Decimal>,
+    ) -> AssetView {
+        let position = Position {
+            quantity: asset.quantity,
+            cost_basis: cost,
+            realized_gain: Some(dec!(1)),
+        };
+        let unit = asset.market().unit_kind();
+        AssetView {
+            unit_price: Some(value / asset.quantity),
+            currency: "BRL".into(),
+            price_source: PriceSource::Quote,
+            quote_updated_at: None,
+            current_value: value,
+            class_percent: Decimal::ZERO,
+            ideal_class_percent: Decimal::ZERO,
+            score: 5,
+            score_source: ScoreSource::Manual,
+            answers: HashMap::new(),
+            sector: None,
+            performance: ledger::performance(&position, Some(value), unit),
+            parts: vec![AssetPart {
+                portfolio_id: portfolio,
+                asset_id: asset.id,
+                quantity: asset.quantity,
+                current_value: value,
+                position,
+            }],
+            asset,
+        }
+    }
+
+    #[test]
+    fn all_portfolios_join_the_same_ticker_and_keep_each_part() {
+        let (a, b) = (PortfolioId(Uuid::new_v4()), PortfolioId(Uuid::new_v4()));
+        let knri_a = Asset {
+            quantity: dec!(10),
+            ..asset(AssetClass::BrReits, Some("KNRI11"), None)
+        };
+        let knri_b = Asset {
+            quantity: dec!(5),
+            ..asset(AssetClass::BrReits, Some("KNRI11"), None)
+        };
+        let cdb_a = asset(AssetClass::FixedIncome, None, None);
+        let cdb_b = asset(AssetClass::FixedIncome, None, None);
+        let first_id = knri_a.id;
+        let merged = merge_views(vec![
+            view(knri_a, a, dec!(1420), Some(dec!(1300))),
+            view(cdb_a, a, dec!(1), Some(dec!(1))),
+            view(knri_b, b, dec!(710), Some(dec!(600))),
+            view(cdb_b, b, dec!(1), None),
+        ]);
+        // O mesmo papel vira uma linha; renda fixa sem símbolo, não.
+        assert_eq!(merged.len(), 3);
+        let knri = &merged[0];
+        assert_eq!(knri.asset.id, first_id);
+        assert_eq!(knri.asset.quantity, dec!(15));
+        assert_eq!(knri.current_value, dec!(2130));
+        assert_eq!(knri.parts.len(), 2);
+        assert_eq!(knri.parts[1].portfolio_id, b);
+        assert_eq!(knri.performance.cost_basis, Some(dec!(1900)));
+        assert_eq!(knri.performance.average_price, Some(dec!(126.66666667)));
+        assert_eq!(knri.performance.unrealized_gain, Some(dec!(230)));
+        assert_eq!(knri.performance.realized_gain, Some(dec!(2)));
+        // Custo desconhecido numa parte: desconhecido na linha.
+        let unknown = merge_views(vec![
+            view(
+                Asset {
+                    quantity: dec!(1),
+                    ..asset(AssetClass::BrStocks, Some("WEGE3"), None)
+                },
+                a,
+                dec!(50),
+                Some(dec!(40)),
+            ),
+            view(
+                Asset {
+                    quantity: dec!(1),
+                    ..asset(AssetClass::BrStocks, Some("WEGE3"), None)
+                },
+                b,
+                dec!(50),
+                None,
+            ),
+        ]);
+        assert_eq!(unknown[0].performance.cost_basis, None);
+        assert_eq!(unknown[0].performance.unrealized_gain, None);
     }
 
     #[test]

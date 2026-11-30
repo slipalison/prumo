@@ -61,10 +61,19 @@ pub enum Kind {
     /// ou marcação a mercado). É o que a edição da quantidade na folha do
     /// ativo grava.
     Adjustment,
+    /// Transferência para outra carteira da mesma pessoa (a perna da origem):
+    /// as cotas saem pelo custo médio, sem lucro realizado — não é venda. O
+    /// preço, opcional, é o custo médio por unidade em reais que a perna de
+    /// destino recebe (nulo = custo desconhecido); quem o mantém em dia é o
+    /// livro (`store::ledger`), não a pessoa.
+    TransferOut,
+    /// Transferência de outra carteira (a perna do destino): as cotas entram
+    /// com o custo médio da origem (`unit_price`; nulo = desconhecido).
+    TransferIn,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Opening,
         Kind::Buy,
         Kind::Sell,
@@ -74,6 +83,8 @@ impl Kind {
         Kind::Amortization,
         Kind::Redemption,
         Kind::Adjustment,
+        Kind::TransferOut,
+        Kind::TransferIn,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -87,6 +98,8 @@ impl Kind {
             Kind::Amortization => "amortization",
             Kind::Redemption => "redemption",
             Kind::Adjustment => "adjustment",
+            Kind::TransferOut => "transfer_out",
+            Kind::TransferIn => "transfer_in",
         }
     }
 
@@ -98,7 +111,9 @@ impl Kind {
     pub fn price_rule(self) -> PriceRule {
         match self {
             Kind::Buy | Kind::Sell | Kind::Redemption | Kind::Amortization => PriceRule::Required,
-            Kind::Opening | Kind::Bonus => PriceRule::Optional,
+            Kind::Opening | Kind::Bonus | Kind::TransferOut | Kind::TransferIn => {
+                PriceRule::Optional
+            }
             Kind::Split | Kind::ReverseSplit | Kind::Adjustment => PriceRule::Forbidden,
         }
     }
@@ -117,19 +132,35 @@ impl Kind {
     }
 
     /// Faz sentido em renda fixa por valor, onde a "quantidade" é o saldo em
-    /// reais: aplicação, resgate, saldo inicial e atualização do saldo.
+    /// reais: aplicação, resgate, saldo inicial, atualização do saldo e a
+    /// transferência de parte do saldo para outra carteira.
     pub fn applies_to_value(self) -> bool {
         matches!(
             self,
-            Kind::Opening | Kind::Buy | Kind::Redemption | Kind::Adjustment
+            Kind::Opening
+                | Kind::Buy
+                | Kind::Redemption
+                | Kind::Adjustment
+                | Kind::TransferOut
+                | Kind::TransferIn
         )
+    }
+
+    /// Uma das duas pernas de uma transferência entre carteiras.
+    pub fn is_transfer(self) -> bool {
+        matches!(self, Kind::TransferOut | Kind::TransferIn)
     }
 
     /// Quanto o lançamento muda a quantidade (amortização não muda).
     pub fn quantity_delta(self, quantity: Decimal) -> Decimal {
         match self {
-            Kind::Opening | Kind::Buy | Kind::Split | Kind::Bonus | Kind::Adjustment => quantity,
-            Kind::Sell | Kind::Redemption | Kind::ReverseSplit => -quantity,
+            Kind::Opening
+            | Kind::Buy
+            | Kind::Split
+            | Kind::Bonus
+            | Kind::Adjustment
+            | Kind::TransferIn => quantity,
+            Kind::Sell | Kind::Redemption | Kind::ReverseSplit | Kind::TransferOut => -quantity,
             Kind::Amortization => Decimal::ZERO,
         }
     }
@@ -344,6 +375,48 @@ fn reduce_at_average(
     ))
 }
 
+/// Tira `quantity` da posição pelo custo médio, sem lucro: a transferência
+/// para outra carteira não é venda. O custo que sai vai com as cotas (a perna
+/// de destino o recebe pelo preço que o livro mantém em dia).
+fn transfer_out(
+    position: Position,
+    entry: &Entry,
+) -> Result<(Position, Option<Decimal>), LedgerError> {
+    let date = entry.trade_date;
+    let q = entry.quantity;
+    if q > position.quantity {
+        return Err(exceeds(entry, position.quantity));
+    }
+    let remaining = sub(position.quantity, q, date)?;
+    let cost_basis = match position.cost_basis {
+        _ if remaining.is_zero() => Some(Decimal::ZERO),
+        Some(cost) => {
+            let removed = mul(cost, q, date)?
+                .checked_div(position.quantity)
+                .ok_or(LedgerError::Overflow { date })?;
+            Some(sub(cost, removed, date)?)
+        }
+        None => None,
+    };
+    Ok((
+        Position {
+            quantity: remaining,
+            cost_basis,
+            realized_gain: position.realized_gain,
+        },
+        Some(Decimal::ZERO),
+    ))
+}
+
+/// O preço da perna de uma transferência: o custo médio por unidade em reais
+/// da posição de onde as cotas saem, em 8 casas. `None` com custo
+/// desconhecido ou sem posição.
+pub fn transfer_price(before: &Position) -> Option<Decimal> {
+    before
+        .average_price()
+        .map(|p| p.round_dp_with_strategy(8, RoundingStrategy::MidpointAwayFromZero))
+}
+
 fn accumulate(
     total: Option<Decimal>,
     delta: Option<Decimal>,
@@ -392,6 +465,14 @@ pub fn apply(
             let added = gross(entry, entry.unit_price.unwrap_or_default())?;
             Ok((grow(Some(added))?, zero))
         }
+        Kind::TransferIn => {
+            let added = match entry.unit_price {
+                Some(price) => Some(gross(entry, price)?),
+                None => None,
+            };
+            Ok((grow(added)?, zero))
+        }
+        Kind::TransferOut => transfer_out(position, entry),
         Kind::Split => Ok((grow(zero)?, zero)),
         Kind::ReverseSplit => {
             if q >= position.quantity {
@@ -607,6 +688,73 @@ mod tests {
         // 50 × 15 − 5 − 50 × 11,10
         assert_eq!(steps[2].realized, Some(dec!(190)));
         assert_eq!(last.realized_gain, Some(dec!(190)));
+    }
+
+    #[test]
+    fn a_transfer_moves_shares_at_the_average_cost_without_profit() {
+        let entries = [
+            entry(Kind::Buy, 2, 1, dec!(100), Some(dec!(10))),
+            entry(Kind::Buy, 3, 2, dec!(100), Some(dec!(12))),
+            entry(Kind::TransferOut, 4, 3, dec!(50), Some(dec!(11))),
+        ];
+        let steps = replay(&entries).unwrap();
+        assert_eq!(transfer_price(&steps[1].position), Some(dec!(11)));
+        let after = steps[2].position;
+        // Saem 50 cotas e 550 de custo: o preço médio fica, nada é realizado.
+        assert_eq!(after.quantity, dec!(150));
+        assert_eq!(after.cost_basis, Some(dec!(1650)));
+        assert_eq!(after.average_price(), Some(dec!(11)));
+        assert_eq!(after.realized_gain, Some(dec!(0)));
+        assert_eq!(steps[2].realized, Some(dec!(0)));
+        // Tudo sai: custo zero, sem resto de arredondamento.
+        let all = [
+            entry(Kind::Buy, 2, 1, dec!(3), Some(dec!(10))),
+            entry(Kind::TransferOut, 4, 2, dec!(3), Some(dec!(10))),
+        ];
+        assert_eq!(position(&all).unwrap(), Position::EMPTY);
+        // Mais do que havia: recusado como a venda.
+        let too_much = [
+            entry(Kind::Buy, 2, 1, dec!(3), Some(dec!(10))),
+            entry(Kind::TransferOut, 4, 2, dec!(4), None),
+        ];
+        assert!(matches!(
+            position(&too_much),
+            Err(LedgerError::ExceedsPosition {
+                kind: "transfer_out",
+                ..
+            })
+        ));
+        // Custo desconhecido na origem: segue desconhecido, sem preço.
+        let unknown = [
+            entry(Kind::Opening, 2, 1, dec!(10), None),
+            entry(Kind::TransferOut, 4, 2, dec!(4), None),
+        ];
+        let steps = replay(&unknown).unwrap();
+        assert_eq!(transfer_price(&steps[0].position), None);
+        assert_eq!(steps[1].position.cost_basis, None);
+        assert_eq!(steps[1].position.quantity, dec!(6));
+    }
+
+    #[test]
+    fn the_receiving_leg_enters_at_the_price_it_carries() {
+        let entries = [
+            entry(Kind::Buy, 2, 1, dec!(10), Some(dec!(20))),
+            entry(Kind::TransferIn, 3, 2, dec!(10), Some(dec!(11))),
+        ];
+        let p = position(&entries).unwrap();
+        assert_eq!((p.quantity, p.cost_basis), (dec!(20), Some(dec!(310))));
+        assert_eq!(p.average_price(), Some(dec!(15.5)));
+        let unknown = [entry(Kind::TransferIn, 3, 1, dec!(10), None)];
+        assert_eq!(position(&unknown).unwrap().cost_basis, None);
+        // Transferência não tem taxa e tem quantidade positiva.
+        assert!(apply(
+            Position::EMPTY,
+            &with_fees(entry(Kind::TransferIn, 3, 1, dec!(1), None), dec!(1))
+        )
+        .is_err());
+        assert!(Kind::TransferOut.is_transfer() && !Kind::Sell.is_transfer());
+        assert!(Kind::TransferIn.applies_to_value());
+        assert_eq!(Kind::parse("transfer_out"), Some(Kind::TransferOut));
     }
 
     #[test]

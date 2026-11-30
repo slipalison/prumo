@@ -1,6 +1,7 @@
-//! `GET /api/v1/cash`: o caixa da pessoa — o que os proventos e as vendas
+//! `GET /api/v1/cash`: o caixa da carteira — o que os proventos e as vendas
 //! deixaram e ainda não foi aportado. A regra está em `domain::cash`; o campo
 //! do aporte oferece o saldo ("+ R$ X em caixa — incluir?") e o motor não muda.
+//! Em "Todas", a soma dos caixas das carteiras (só leitura).
 
 use axum::extract::State;
 use axum::Json;
@@ -9,9 +10,10 @@ use serde::Serialize;
 use time::{Date, OffsetDateTime};
 
 use super::dto::decimal_out;
-use super::{AppState, CurrentUser};
+use super::AppState;
 use crate::domain::cash::MovementKind;
 use crate::domain::income::today_in_brazil;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::ApiResult;
 use crate::store::CashReport;
 
@@ -27,6 +29,8 @@ pub struct CashSourceDto {
 
 #[derive(Debug, Serialize)]
 pub struct CashMovementDto {
+    /// A carteira do movimento ("Todas" junta os de todas).
+    pub portfolio_id: PortfolioId,
     #[serde(with = "iso_date")]
     pub date: Date,
     pub kind: MovementKind,
@@ -79,7 +83,8 @@ impl From<&CashReport> for CashDto {
             recent: report
                 .recent
                 .iter()
-                .map(|m| CashMovementDto {
+                .map(|(portfolio_id, m)| CashMovementDto {
+                    portfolio_id: *portfolio_id,
                     date: m.date,
                     kind: m.kind,
                     label: m.label.clone(),
@@ -90,8 +95,8 @@ impl From<&CashReport> for CashDto {
     }
 }
 
-pub async fn show(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<CashDto>> {
+pub async fn show(State(state): State<AppState>, scope: Scope) -> ApiResult<Json<CashDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let report = state.store.cash(user.id, today).await?;
+    let report = state.store.cash(&scope, today).await?;
     Ok(Json(CashDto::from(&report)))
 }

@@ -341,6 +341,50 @@ nunca dentro dele:
   (o que o aporte soma e a renda de antes e de depois). É informação sobre o
   plano: nenhum ativo ganha ou perde cota por render mais ou menos.
 
+## Várias carteiras
+
+O motor roda **numa carteira**: as metas (`goals`, com o histórico em
+`goal_history`), o limite de concentração (`allocation_settings`), o caixa e
+os ativos são dela. `POST /plans`, `POST /contributions`, `PUT /goals` e
+`/settings/allocation` levam o prefixo da carteira (`/portfolios/{id}/…`; sem
+prefixo, a carteira 1) e recusam "Todas" com `422 portfolio_required`: não há
+um aporte de "Todas" a dividir. "Todas" mostra a distribuição real somada, sem
+meta (com uma carteira só, as metas dela). Os critérios dos checklists são da
+pessoa (resposta 6 do dono): a nota de um papel usa as mesmas perguntas em
+qualquer carteira, com as respostas do ativo daquela carteira.
+
+### Transferência entre carteiras
+
+Levar cotas de uma carteira à outra (`POST /transfers`, resposta 1 do dono)
+**não é venda nem compra**: duas pernas no livro com o mesmo `transfer_id`,
+`transfer_out` no ativo da origem e `transfer_in` no ativo do mesmo papel no
+destino (criado com o cadastro da origem, se não existir), mesma data e
+quantidade.
+
+- **Custo:** as duas pernas levam o custo médio por unidade da origem na data
+  (`domain::ledger::transfer_price`, 8 casas). A origem perde o custo médio do
+  que saiu e não realiza lucro; o destino soma `quantidade × custo médio`.
+  Custo desconhecido na origem segue desconhecido no destino. O livro mantém o
+  preço em dia: quando a origem muda (um lançamento antigo editado), o preço
+  das duas pernas é refeito e o destino também, na mesma transação.
+- **Validação:** carteiras diferentes da mesma pessoa, destino ativo,
+  quantidade dentro da posição na data (o livro recusa como a venda) e da
+  unidade do ativo. Apagar ou editar (data e quantidade) uma perna mexe nas
+  duas; se o destino já vendeu o que recebeu, o livro não fecha e nada muda.
+- **Caixa:** nenhum (não entrou nem saiu dinheiro).
+- **IR:** não é evento (`domain::tax_book` ignora as duas pernas, que têm o
+  mesmo ticker e se anulam no livro do titular); a apuração entre titulares
+  diferentes é da fatia do IR.
+- **Desempenho:** na série de cada carteira (`domain::retro::movement`), a
+  perna é fluxo pelo **valor de mercado do dia**, como a posição que vem de
+  fora: sai da origem (−) e entra no destino (+) pelo preço do dia — renda
+  fixa por valor, pelo próprio valor. A cota de nenhuma das duas mexe por
+  causa da transferência. Em "Todas", a soma dos fluxos das carteiras no dia
+  se anula (mesmo papel, mesmo preço): não é aporte nem resgate.
+- **Variação do dia** (`/portfolio/day-reference`): as cotas transferidas
+  contam como se já estivessem na carteira que as recebeu no fechamento;
+  somadas as carteiras, a variação do dia é a mesma.
+
 ## Problemas que este desenho evita
 
 Vistos em calculadoras de rebalanceamento por aí:

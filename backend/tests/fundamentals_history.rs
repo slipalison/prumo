@@ -407,6 +407,7 @@ async fn user(store: &Store, email: &str) {
     store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: AssetClass::BrStocks,
                 symbol: Some("INDU3".into()),
@@ -981,6 +982,7 @@ async fn a_round_reads_the_old_filings_the_forms_and_the_old_fund_reports() {
         db.store
             .insert_asset(
                 owner,
+                prumo::domain::portfolio::PortfolioId::first_of(owner),
                 &NewAsset {
                     asset_class: class,
                     symbol: Some(symbol.into()),

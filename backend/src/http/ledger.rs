@@ -1,4 +1,5 @@
-//! `/api/v1/transactions`: o livro de lançamentos (docs/api.md § Lançamentos).
+//! `/api/v1/transactions`: o livro de lançamentos (docs/api.md § Lançamentos),
+//! e `/api/v1/transfers`: a transferência entre carteiras (§ Transferência).
 //!
 //! Validação aqui; a conta da posição em `domain::ledger`; a gravação, com a
 //! posição refeita na mesma transação, em `store::ledger`.
@@ -14,12 +15,15 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::{decimal, decimal_out, optional_decimal, patch_decimal};
+use super::portfolios::WritablePortfolio;
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError, PriceRule};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::{ApiError, ApiResult};
-use crate::store::{Asset, NewTransaction, Transaction, TransactionFields, TransactionFilter};
+use crate::store::{
+    Asset, NewTransaction, NewTransfer, Transaction, TransactionFields, TransactionFilter, Transfer,
+};
 
 /// Teto de quantidade, preço e taxa (10^15), como no resto da API.
 fn max_number() -> Decimal {
@@ -100,6 +104,20 @@ pub struct UpdateTransactionRequest {
     pub fx_rate: Option<Option<Decimal>>,
 }
 
+/// `POST /transfers`: da carteira da rota (a origem) para `to_portfolio_id`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateTransferRequest {
+    /// O ativo na carteira de origem.
+    pub asset_id: Uuid,
+    pub to_portfolio_id: Uuid,
+    #[serde(deserialize_with = "date_in")]
+    pub trade_date: Date,
+    /// Cotas (ou o saldo em reais, na renda fixa por valor).
+    #[serde(deserialize_with = "decimal")]
+    pub quantity: Decimal,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransactionQuery {
@@ -116,6 +134,8 @@ pub struct TransactionQuery {
 #[derive(Debug, Serialize)]
 pub struct TransactionDto {
     pub id: Uuid,
+    /// A carteira do lançamento ("Todas" lista os de todas).
+    pub portfolio_id: PortfolioId,
     pub asset_id: Option<Uuid>,
     pub symbol: Option<String>,
     pub display_name: String,
@@ -135,6 +155,8 @@ pub struct TransactionDto {
     pub source: &'static str,
     pub external_ref: Option<String>,
     pub contribution_id: Option<Uuid>,
+    /// As duas pernas de uma transferência entre carteiras têm o mesmo.
+    pub transfer_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -143,6 +165,7 @@ impl From<&Transaction> for TransactionDto {
     fn from(t: &Transaction) -> Self {
         Self {
             id: t.id,
+            portfolio_id: t.portfolio_id,
             asset_id: t.asset_id,
             symbol: t.symbol.clone(),
             display_name: t.display_name.clone(),
@@ -157,7 +180,36 @@ impl From<&Transaction> for TransactionDto {
             source: t.source.as_str(),
             external_ref: t.external_ref.clone(),
             contribution_id: t.contribution_id,
+            transfer_id: t.transfer_id,
             created_at: t.created_at,
+        }
+    }
+}
+
+/// A transferência gravada: as duas pernas.
+#[derive(Debug, Serialize)]
+pub struct TransferDto {
+    pub transfer_id: Uuid,
+    /// A perna da origem (`transfer_out`).
+    #[serde(rename = "out")]
+    pub out_leg: TransactionDto,
+    /// A perna do destino (`transfer_in`).
+    #[serde(rename = "in")]
+    pub in_leg: TransactionDto,
+    /// O ativo que recebeu as cotas na carteira de destino.
+    pub to_asset_id: Option<Uuid>,
+    /// O ativo do destino foi criado agora (o papel não estava lá).
+    pub created_asset: bool,
+}
+
+impl From<&Transfer> for TransferDto {
+    fn from(t: &Transfer) -> Self {
+        Self {
+            transfer_id: t.id,
+            out_leg: TransactionDto::from(&t.out),
+            in_leg: TransactionDto::from(&t.into),
+            to_asset_id: t.into.asset_id,
+            created_asset: t.created_asset,
         }
     }
 }
@@ -175,6 +227,8 @@ fn kind_label(kind: &str) -> &'static str {
         Some(Kind::Bonus) => "A bonificacao",
         Some(Kind::Amortization) => "A amortizacao",
         Some(Kind::Redemption) => "O resgate",
+        Some(Kind::TransferOut) => "A transferencia para outra carteira",
+        Some(Kind::TransferIn) => "A transferencia de outra carteira",
         Some(Kind::Adjustment) | None => "O ajuste",
     }
 }
@@ -218,6 +272,11 @@ fn currency(text: Option<&str>) -> ApiResult<String> {
 fn validated(asset: &Asset, mut f: TransactionFields) -> ApiResult<TransactionFields> {
     let unit = asset.market().unit_kind();
     let kind = f.kind;
+    if kind.is_transfer() {
+        return Err(ApiError::validation(
+            "Transferencia entre carteiras se lanca em /transfers.",
+        ));
+    }
     if f.quantity.abs() > max_number() {
         return Err(ApiError::validation("Quantidade grande demais."));
     }
@@ -303,7 +362,7 @@ fn validated(asset: &Asset, mut f: TransactionFields) -> ApiResult<TransactionFi
 
 pub async fn list(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
     ApiQuery(query): ApiQuery<TransactionQuery>,
 ) -> ApiResult<Json<Vec<TransactionDto>>> {
     if let (Some(from), Some(to)) = (query.from, query.to) {
@@ -314,7 +373,7 @@ pub async fn list(
     let list = state
         .store
         .transactions(
-            user.id,
+            &scope,
             TransactionFilter {
                 asset_id: query.asset_id,
                 from: query.from,
@@ -328,11 +387,12 @@ pub async fn list(
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateTransactionRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let asset = state
         .store
-        .asset(&Scope::One(PortfolioId::first_of(user.id)), body.asset_id)
+        .asset(&Scope::One(portfolio), body.asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let fields = validated(
@@ -349,28 +409,67 @@ pub async fn create(
     )?;
     let stored = state
         .store
-        .insert_transaction(user.id, &NewTransaction::manual(asset.id, fields))
+        .insert_transaction(
+            user.id,
+            portfolio,
+            &NewTransaction::manual(asset.id, fields),
+        )
         .await?;
     Ok((StatusCode::CREATED, Json(TransactionDto::from(&stored))))
 }
 
+/// A edição de uma perna de transferência: só a data e a quantidade, que
+/// mudam nas duas pernas. O resto (preço, taxa, moeda, tipo) é do livro.
+async fn update_transfer_leg(
+    state: &AppState,
+    portfolio: PortfolioId,
+    current: &Transaction,
+    body: &UpdateTransactionRequest,
+) -> ApiResult<Json<TransactionDto>> {
+    let other_fields = body.unit_price.is_some()
+        || body.fees.is_some()
+        || body.currency.is_some()
+        || body.fx_rate.is_some()
+        || body.kind.is_some_and(|k| k != current.fields.kind);
+    if other_fields {
+        return Err(ApiError::validation(crate::store::TRANSFER_ONLY));
+    }
+    if let Some(quantity) = body.quantity {
+        transfer_quantity(quantity)?;
+    }
+    let transfer = state
+        .store
+        .update_transfer(portfolio, current.id, body.trade_date, body.quantity)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let leg = if transfer.out.id == current.id {
+        &transfer.out
+    } else {
+        &transfer.into
+    };
+    Ok(Json(TransactionDto::from(leg)))
+}
+
 pub async fn update(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateTransactionRequest>,
 ) -> ApiResult<Json<TransactionDto>> {
     let current = state
         .store
-        .transaction(user.id, id)
+        .transaction(portfolio, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    if current.transfer_id.is_some() {
+        return update_transfer_leg(&state, portfolio, &current, &body).await;
+    }
     let asset_id = current.asset_id.ok_or_else(|| {
         ApiError::validation("O ativo deste lancamento foi removido; so da para apagar.")
     })?;
     let asset = state
         .store
-        .asset(&Scope::One(PortfolioId::first_of(user.id)), asset_id)
+        .asset(&Scope::One(portfolio), asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let mut fields = current.fields;
@@ -398,7 +497,7 @@ pub async fn update(
     let fields = validated(&asset, fields)?;
     let stored = state
         .store
-        .update_transaction(user.id, id, &fields)
+        .update_transaction(portfolio, id, &fields)
         .await?
         .ok_or_else(ApiError::not_found)?;
     Ok(Json(TransactionDto::from(&stored)))
@@ -406,14 +505,45 @@ pub async fn update(
 
 pub async fn delete(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_transaction(user.id, id).await? {
+    if state.store.delete_transaction(portfolio, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
     }
+}
+
+fn transfer_quantity(quantity: Decimal) -> ApiResult<Decimal> {
+    if quantity <= Decimal::ZERO || quantity > max_number() {
+        return Err(ApiError::validation(
+            "A quantidade transferida precisa ser maior que zero.",
+        ));
+    }
+    Ok(quantity)
+}
+
+/// `POST /transfers`: transfere cotas do ativo da carteira da rota para outra
+/// carteira da pessoa, pelo custo médio. Não é venda nem aporte.
+pub async fn create_transfer(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiJson(body): ApiJson<CreateTransferRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let new = NewTransfer {
+        asset_id: body.asset_id,
+        to: PortfolioId(body.to_portfolio_id),
+        trade_date: body.trade_date,
+        quantity: transfer_quantity(body.quantity)?,
+    };
+    let transfer = state.store.transfer(user.id, portfolio, &new).await?;
+    if transfer.created_asset {
+        // O papel novo no destino: o streamer já o tem (mesmo símbolo).
+        state.quotes.live().resync();
+    }
+    Ok((StatusCode::CREATED, Json(TransferDto::from(&transfer))))
 }
 
 #[cfg(test)]
@@ -549,6 +679,16 @@ mod tests {
             ),
             (rf.clone(), fields(Kind::Split, dec!(1), None), "renda fixa"),
             (
+                fii.clone(),
+                fields(Kind::TransferOut, dec!(1), None),
+                "/transfers",
+            ),
+            (
+                fii.clone(),
+                fields(Kind::TransferIn, dec!(1), Some(dec!(1))),
+                "/transfers",
+            ),
+            (
                 rf.clone(),
                 fields(Kind::Buy, dec!(1), Some(dec!(2))),
                 "so o valor",
@@ -610,6 +750,13 @@ mod tests {
             r#"{"asset_id":"00000000-0000-0000-0000-000000000001","kind":"buy","trade_date":"01/03/2026","quantity":1}"#
         )
         .is_err());
+        let transfer: CreateTransferRequest = serde_json::from_str(
+            r#"{"asset_id":"00000000-0000-0000-0000-000000000001","to_portfolio_id":"00000000-0000-0000-0000-000000000002","trade_date":"2026-03-01","quantity":"10"}"#,
+        )
+        .unwrap();
+        assert_eq!(transfer.quantity, dec!(10));
+        assert!(transfer_quantity(dec!(0)).is_err());
+        assert!(transfer_quantity(dec!(1e16)).is_err());
         let patch: UpdateTransactionRequest = serde_json::from_str(
             r#"{"unit_price": null, "trade_date": "2026-01-02", "quantity": 3, "fees": 1}"#,
         )

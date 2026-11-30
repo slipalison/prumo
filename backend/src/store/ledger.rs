@@ -9,8 +9,17 @@
 //!
 //! A leitura da carteira (e o stream ao vivo, que a recalcula a cada preço)
 //! só lê o cache: o livro não é refeito na leitura.
+//!
+//! **Transferência entre carteiras** (resposta 1 do dono): duas pernas com o
+//! mesmo `transfer_id`, `transfer_out` no ativo da origem e `transfer_in` no
+//! ativo do destino, mesma data e quantidade. As duas levam o custo médio por
+//! unidade da origem na data (`domain::ledger::transfer_price`). Quem mantém
+//! esse preço em dia é o [`rebuild`]: ao refazer o ativo da origem, ele confere
+//! o preço de cada `transfer_out` contra a posição de antes dela e, se mudou
+//! (um lançamento antigo editado, por exemplo), troca o preço das duas pernas
+//! e refaz também o ativo do destino — na mesma transação.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use rust_decimal::Decimal;
 use sqlx::{FromRow, Postgres, Transaction as DbTransaction};
@@ -20,7 +29,7 @@ use uuid::Uuid;
 use super::{decode_error, Asset, AssetRow, NewAsset, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::ledger::{self, Entry, Kind, Position};
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 
 /// De onde veio o lançamento.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +70,8 @@ impl Source {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transaction {
     pub id: Uuid,
+    /// A carteira do lançamento ("Todas" lista os de todas).
+    pub portfolio_id: PortfolioId,
     /// Ordem de entrada no livro.
     pub seq: i64,
     /// `None` depois que o ativo foi removido (o lançamento fica de histórico).
@@ -72,6 +83,8 @@ pub struct Transaction {
     pub source: Source,
     pub external_ref: Option<String>,
     pub contribution_id: Option<Uuid>,
+    /// As duas pernas de uma transferência entre carteiras têm o mesmo.
+    pub transfer_id: Option<Uuid>,
     pub created_at: OffsetDateTime,
 }
 
@@ -176,14 +189,15 @@ pub const LIST_LIMIT: i64 = 5000;
 
 macro_rules! transaction_columns {
     () => {
-        "id, seq, asset_id, symbol, asset_class, display_name, kind, trade_date, quantity, unit_price, \
-         fees, currency, fx_rate, source, external_ref, contribution_id, created_at"
+        "id, portfolio_id, seq, asset_id, symbol, asset_class, display_name, kind, trade_date, quantity, \
+         unit_price, fees, currency, fx_rate, source, external_ref, contribution_id, transfer_id, created_at"
     };
 }
 
 #[derive(FromRow)]
 struct TransactionRow {
     id: Uuid,
+    portfolio_id: Uuid,
     seq: i64,
     asset_id: Option<Uuid>,
     symbol: Option<String>,
@@ -199,6 +213,7 @@ struct TransactionRow {
     source: String,
     external_ref: Option<String>,
     contribution_id: Option<Uuid>,
+    transfer_id: Option<Uuid>,
     created_at: OffsetDateTime,
 }
 
@@ -208,6 +223,7 @@ impl TryFrom<TransactionRow> for Transaction {
     fn try_from(row: TransactionRow) -> Result<Self, Self::Error> {
         Ok(Transaction {
             id: row.id,
+            portfolio_id: PortfolioId(row.portfolio_id),
             seq: row.seq,
             asset_id: row.asset_id,
             symbol: row.symbol,
@@ -226,6 +242,7 @@ impl TryFrom<TransactionRow> for Transaction {
             source: Source::parse(&row.source).ok_or_else(|| decode_error(&row.source))?,
             external_ref: row.external_ref,
             contribution_id: row.contribution_id,
+            transfer_id: row.transfer_id,
             created_at: row.created_at,
         })
     }
@@ -240,7 +257,18 @@ struct EntryRow {
     unit_price: Option<Decimal>,
     fees: Decimal,
     fx_rate: Option<Decimal>,
+    transfer_id: Option<Uuid>,
 }
+
+/// Quantos ativos uma escrita refaz, no máximo, seguindo transferências
+/// encadeadas (A → B → C…). Passar disso é um ciclo que não fecha.
+const MAX_TRANSFER_HOPS: usize = 64;
+
+mod transfers;
+
+use transfers::delete_transfer;
+pub(crate) use transfers::TRANSFER_ONLY;
+pub use transfers::{NewTransfer, Transfer};
 
 /// Hoje, no horário de Brasília — a data do negócio do que o Prumo grava
 /// sozinho (cadastro, ajuste, "Já comprei"). A mesma conta da migração.
@@ -251,38 +279,51 @@ pub(crate) async fn today(tx: &mut DbTransaction<'_, Postgres>) -> Result<Date, 
     Ok(today)
 }
 
-/// O ativo da pessoa, travado até o fim da transação.
+/// O ativo da carteira, travado até o fim da transação.
 pub(crate) async fn lock_asset(
     tx: &mut DbTransaction<'_, Postgres>,
-    user: Uuid,
+    portfolio: PortfolioId,
     id: Uuid,
 ) -> Result<Option<Asset>, StoreError> {
     let row: Option<AssetRow> = sqlx::query_as(concat!(
         "select ",
         asset_columns!(),
-        " from assets where user_id = $1 and id = $2 for update"
+        " from assets where portfolio_id = $1 and id = $2 for update"
     ))
-    .bind(user)
+    .bind(portfolio.as_uuid())
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
     Ok(row.map(Asset::try_from).transpose()?)
 }
 
-/// Grava um lançamento do ativo (já travado). Não refaz a posição: quem chama
-/// termina com [`rebuild`].
+/// Grava um lançamento do ativo (já travado) na carteira dele. Não refaz a
+/// posição: quem chama termina com [`rebuild`].
 pub(crate) async fn insert_row(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
+    portfolio: PortfolioId,
     asset: &Asset,
     new: &NewTransaction,
+) -> Result<Transaction, StoreError> {
+    insert_entry(tx, user, portfolio, asset, new, None).await
+}
+
+async fn insert_entry(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    asset: &Asset,
+    new: &NewTransaction,
+    transfer_id: Option<Uuid>,
 ) -> Result<Transaction, StoreError> {
     let f = &new.fields;
     let result: Result<TransactionRow, sqlx::Error> = sqlx::query_as(concat!(
         "insert into transactions
-            (id, user_id, asset_id, symbol, asset_class, display_name, kind, trade_date, quantity,
-             unit_price, fees, currency, fx_rate, source, external_ref, contribution_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+            (id, user_id, portfolio_id, asset_id, symbol, asset_class, display_name, kind, trade_date,
+             quantity, unit_price, fees, currency, fx_rate, source, external_ref, contribution_id,
+             transfer_id)
+         values ($1, $2, $17, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $18)
          returning ",
         transaction_columns!()
     ))
@@ -302,6 +343,8 @@ pub(crate) async fn insert_row(
     .bind(new.source.as_str())
     .bind(&new.external_ref)
     .bind(new.contribution_id)
+    .bind(portfolio.as_uuid())
+    .bind(transfer_id)
     .fetch_one(&mut **tx)
     .await;
     match result {
@@ -311,21 +354,49 @@ pub(crate) async fn insert_row(
     }
 }
 
-/// Refaz a posição do ativo a partir do livro inteiro e grava o cache. Erro
-/// do livro desfaz a transação de quem chamou.
+/// Refaz a posição do ativo a partir do livro inteiro e grava o cache; segue
+/// as transferências cujo preço mudou e refaz o ativo do destino delas. Erro
+/// do livro (em qualquer um dos ativos) desfaz a transação de quem chamou.
 pub(crate) async fn rebuild(
     tx: &mut DbTransaction<'_, Postgres>,
     asset_id: Uuid,
 ) -> Result<Position, StoreError> {
+    let mut pending = VecDeque::new();
+    let position = rebuild_one(tx, asset_id, &mut pending).await?;
+    let mut hops = 0;
+    while let Some(next) = pending.pop_front() {
+        hops += 1;
+        if hops > MAX_TRANSFER_HOPS {
+            return Err(StoreError::Invalid(
+                "Transferencias encadeadas demais para refazer.".into(),
+            ));
+        }
+        sqlx::query("select id from assets where id = $1 for update")
+            .bind(next)
+            .execute(&mut **tx)
+            .await?;
+        rebuild_one(tx, next, &mut pending).await?;
+    }
+    Ok(position)
+}
+
+/// Refaz um ativo. Cada `transfer_out` cujo preço não é o custo médio de antes
+/// dela ganha o preço certo (nas duas pernas), e o ativo do destino entra em
+/// `pending`.
+async fn rebuild_one(
+    tx: &mut DbTransaction<'_, Postgres>,
+    asset_id: Uuid,
+    pending: &mut VecDeque<Uuid>,
+) -> Result<Position, StoreError> {
     let rows: Vec<EntryRow> = sqlx::query_as(
-        "select seq, kind, trade_date, quantity, unit_price, fees, fx_rate
+        "select seq, kind, trade_date, quantity, unit_price, fees, fx_rate, transfer_id
            from transactions where asset_id = $1 order by trade_date, seq",
     )
     .bind(asset_id)
     .fetch_all(&mut **tx)
     .await?;
     let entries = rows
-        .into_iter()
+        .iter()
         .map(|r| {
             Ok(Entry {
                 kind: Kind::parse(&r.kind).ok_or_else(|| decode_error(&r.kind))?,
@@ -338,7 +409,37 @@ pub(crate) async fn rebuild(
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
-    let position = ledger::position(&entries).map_err(StoreError::Ledger)?;
+    let steps = ledger::replay(&entries).map_err(StoreError::Ledger)?;
+    let mut before = Position::EMPTY;
+    for step in &steps {
+        if step.entry.kind == Kind::TransferOut {
+            let price = ledger::transfer_price(&before);
+            if price != step.entry.unit_price {
+                let row = rows.iter().find(|r| r.seq == step.entry.seq);
+                if let Some(transfer) = row.and_then(|r| r.transfer_id) {
+                    let destinations: Vec<(Option<Uuid>,)> = sqlx::query_as(
+                        "update transactions set unit_price = $2
+                          where transfer_id = $1
+                         returning case when kind = 'transfer_in' then asset_id end",
+                    )
+                    .bind(transfer)
+                    .bind(price)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                    for (destination,) in destinations {
+                        match destination {
+                            Some(id) if id != asset_id && !pending.contains(&id) => {
+                                pending.push_back(id);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        before = step.position;
+    }
+    let position = steps.last().map_or(Position::EMPTY, |s| s.position);
     sqlx::query(
         "update assets set quantity = $2, cost_basis = $3, realized_gain = $4, updated_at = now()
           where id = $1",
@@ -367,6 +468,7 @@ async fn check_date(tx: &mut DbTransaction<'_, Postgres>, date: Date) -> Result<
 pub(crate) async fn adjust_to(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
+    portfolio: PortfolioId,
     asset: &Asset,
     quantity: Decimal,
 ) -> Result<bool, StoreError> {
@@ -378,6 +480,7 @@ pub(crate) async fn adjust_to(
     insert_row(
         tx,
         user,
+        portfolio,
         asset,
         &NewTransaction::manual(
             asset.id,
@@ -389,25 +492,25 @@ pub(crate) async fn adjust_to(
 }
 
 impl Store {
-    /// Lançamentos da pessoa, do mais novo para o mais antigo (data, depois
+    /// Lançamentos do alcance, do mais novo para o mais antigo (data, depois
     /// ordem de entrada), até [`LIST_LIMIT`].
     pub async fn transactions(
         &self,
-        user: Uuid,
+        scope: &Scope,
         filter: TransactionFilter,
     ) -> Result<Vec<Transaction>, StoreError> {
         let rows: Vec<TransactionRow> = sqlx::query_as(concat!(
             "select ",
             transaction_columns!(),
             " from transactions
-              where user_id = $1
+              where portfolio_id = any($1)
                 and ($2::uuid is null or asset_id = $2)
                 and ($3::date is null or trade_date >= $3)
                 and ($4::date is null or trade_date <= $4)
               order by trade_date desc, seq desc
               limit $5"
         ))
-        .bind(user)
+        .bind(scope.ids())
         .bind(filter.asset_id)
         .bind(filter.from)
         .bind(filter.to)
@@ -420,24 +523,25 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Um lançamento da carteira (de outra carteira = não existe).
     pub async fn transaction(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         id: Uuid,
     ) -> Result<Option<Transaction>, StoreError> {
         let row: Option<TransactionRow> = sqlx::query_as(concat!(
             "select ",
             transaction_columns!(),
-            " from transactions where user_id = $1 and id = $2"
+            " from transactions where portfolio_id = $1 and id = $2"
         ))
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(Transaction::try_from).transpose()?)
     }
 
-    /// A posição em cache de cada ativo da pessoa. Uma leitura indexada de
+    /// A posição em cache de cada ativo do alcance. Uma leitura indexada de
     /// `assets`, sem tocar no livro: é o que a carteira (e o stream) usa.
     pub async fn positions(&self, scope: &Scope) -> Result<HashMap<Uuid, Position>, StoreError> {
         let rows: Vec<(Uuid, Decimal, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
@@ -462,47 +566,53 @@ impl Store {
     }
 
     /// Grava um lançamento e refaz a posição. `NotFound` se o ativo não é da
-    /// pessoa; [`StoreError::Ledger`] se o livro não fecha.
+    /// carteira; [`StoreError::Ledger`] se o livro não fecha.
     pub async fn insert_transaction(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         new: &NewTransaction,
     ) -> Result<Transaction, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let asset = lock_asset(&mut tx, user, new.asset_id)
+        let asset = lock_asset(&mut tx, portfolio, new.asset_id)
             .await?
             .ok_or(StoreError::NotFound)?;
         check_date(&mut tx, new.fields.trade_date).await?;
-        let stored = insert_row(&mut tx, user, &asset, new).await?;
+        let stored = insert_row(&mut tx, user, portfolio, &asset, new).await?;
         rebuild(&mut tx, asset.id).await?;
         tx.commit().await?;
         Ok(stored)
     }
 
     /// Troca os campos de um lançamento e refaz a posição desde o começo:
-    /// mexer num lançamento antigo muda tudo o que vem depois dele.
+    /// mexer num lançamento antigo muda tudo o que vem depois dele. A perna de
+    /// uma transferência não passa por aqui ([`Store::update_transfer`]).
     pub async fn update_transaction(
         &self,
-        user: Uuid,
+        portfolio: PortfolioId,
         id: Uuid,
         fields: &TransactionFields,
     ) -> Result<Option<Transaction>, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<(Option<Uuid>,)> =
-            sqlx::query_as("select asset_id from transactions where user_id = $1 and id = $2")
-                .bind(user)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let Some((asset_id,)) = owner else {
+        let owner: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "select asset_id, transfer_id from transactions where portfolio_id = $1 and id = $2",
+        )
+        .bind(portfolio.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((asset_id, transfer_id)) = owner else {
             return Ok(None);
         };
+        if transfer_id.is_some() || fields.kind.is_transfer() {
+            return Err(StoreError::Invalid(TRANSFER_ONLY.into()));
+        }
         let asset_id = asset_id.ok_or_else(|| {
             StoreError::Invalid("O ativo deste lancamento foi removido; so da para apagar.".into())
         })?;
         // Trava o ativo antes de tocar no lançamento: duas edições do mesmo
         // ativo entram uma de cada vez.
-        lock_asset(&mut tx, user, asset_id)
+        lock_asset(&mut tx, portfolio, asset_id)
             .await?
             .ok_or(StoreError::NotFound)?;
         check_date(&mut tx, fields.trade_date).await?;
@@ -510,11 +620,11 @@ impl Store {
             "update transactions set
                 kind = $3, trade_date = $4, quantity = $5, unit_price = $6, fees = $7,
                 currency = $8, fx_rate = $9
-              where user_id = $1 and id = $2
+              where portfolio_id = $1 and id = $2
               returning ",
             transaction_columns!()
         ))
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .bind(fields.kind.as_str())
         .bind(fields.trade_date)
@@ -531,23 +641,34 @@ impl Store {
     }
 
     /// Apaga um lançamento e refaz a posição. Apagar a compra que sustenta
-    /// uma venda posterior é recusado.
-    pub async fn delete_transaction(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
+    /// uma venda posterior é recusado. Apagar uma perna de transferência apaga
+    /// as duas (e refaz os dois ativos).
+    pub async fn delete_transaction(
+        &self,
+        portfolio: PortfolioId,
+        id: Uuid,
+    ) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<(Option<Uuid>,)> =
-            sqlx::query_as("select asset_id from transactions where user_id = $1 and id = $2")
-                .bind(user)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let Some((asset_id,)) = owner else {
+        let owner: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "select asset_id, transfer_id from transactions where portfolio_id = $1 and id = $2",
+        )
+        .bind(portfolio.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((asset_id, transfer_id)) = owner else {
             return Ok(false);
         };
-        if let Some(asset_id) = asset_id {
-            lock_asset(&mut tx, user, asset_id).await?;
+        if let Some(transfer) = transfer_id {
+            delete_transfer(&mut tx, transfer).await?;
+            tx.commit().await?;
+            return Ok(true);
         }
-        sqlx::query("delete from transactions where user_id = $1 and id = $2")
-            .bind(user)
+        if let Some(asset_id) = asset_id {
+            lock_asset(&mut tx, portfolio, asset_id).await?;
+        }
+        sqlx::query("delete from transactions where portfolio_id = $1 and id = $2")
+            .bind(portfolio.as_uuid())
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -562,11 +683,12 @@ impl Store {
     pub async fn insert_asset_with_opening(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         new: &NewAsset,
         cost: OpeningCost,
     ) -> Result<Asset, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let asset = super::insert_asset_row(&mut tx, user, new).await?;
+        let asset = super::insert_asset_row(&mut tx, user, portfolio, new).await?;
         if new.quantity.is_zero() {
             tx.commit().await?;
             return Ok(asset);
@@ -580,15 +702,24 @@ impl Store {
         };
         match cost {
             OpeningCost::Unknown => {
-                insert_row(&mut tx, user, &asset, &opening(new.quantity, None)).await?;
+                insert_row(
+                    &mut tx,
+                    user,
+                    portfolio,
+                    &asset,
+                    &opening(new.quantity, None),
+                )
+                .await?;
             }
             OpeningCost::AveragePrice(price) => {
-                insert_row(&mut tx, user, &asset, &opening(new.quantity, Some(price))).await?;
+                let row = opening(new.quantity, Some(price));
+                insert_row(&mut tx, user, portfolio, &asset, &row).await?;
             }
             OpeningCost::Invested(invested) => {
                 insert_row(
                     &mut tx,
                     user,
+                    portfolio,
                     &asset,
                     &opening(invested, Some(Decimal::ONE)),
                 )
@@ -599,7 +730,7 @@ impl Store {
                         asset.id,
                         TransactionFields::brl(Kind::Adjustment, date, growth, None),
                     );
-                    insert_row(&mut tx, user, &asset, &adjustment).await?;
+                    insert_row(&mut tx, user, portfolio, &asset, &adjustment).await?;
                 }
             }
         }

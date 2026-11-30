@@ -45,6 +45,11 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// A carteira 1 da pessoa (a das rotas sem prefixo).
+    pub fn first_of(user: Uuid) -> Self {
+        Scope::One(PortfolioId::first_of(user))
+    }
+
     /// As carteiras do alcance, para o `any($1)`.
     pub fn ids(&self) -> Vec<Uuid> {
         match self {

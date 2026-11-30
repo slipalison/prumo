@@ -51,6 +51,14 @@ tem `C` nulo: a reconstrução em segundo plano refaz a série da carteira (a co
 sai igual; a conta não mudou) até não sobrar nenhuma
 ([carteiras-migracao.md](carteiras-migracao.md)).
 
+**Transferência entre carteiras** (`transfer_out`/`transfer_in`): na série de
+cada carteira, a perna é fluxo pelo valor de mercado do dia (a quantidade que
+mudou × o preço do dia; renda fixa por valor, pelo próprio valor), como a
+posição que vem de fora — `F` negativo na origem, positivo no destino, sem
+`C`. A cota de nenhuma das duas mexe por causa dela, e em "Todas" a soma dos
+`F` do dia se anula: não é aporte nem resgate. Detalhes em
+[alocacao.md](alocacao.md#transferência-entre-carteiras).
+
 **Por que o custo é de todo o dinheiro do dia.** Até 27/11/2026 a conta era
 `(P − F + R) / cotas_ontem`: o custo da compra caía inteiro sobre as cotas de
 ontem. Com uma base pequena e uma compra grande, isso não mede nada: uma cota

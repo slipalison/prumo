@@ -132,6 +132,7 @@ fn empty_book() -> Book {
         assets: Vec::new(),
         entries: Vec::new(),
         transaction_refs: HashSet::new(),
+        foreign_income_refs: HashSet::new(),
         income: Vec::new(),
         treasury_symbols: Vec::new(),
         today: date!(2026 - 11 - 25),
@@ -359,6 +360,7 @@ fn reimporting_finds_everything_and_writes_nothing() {
         assets: vec![held(id, dec!(30))],
         entries: vec![imported],
         transaction_refs: HashSet::from(["b3:v1:trade:a".to_owned()]),
+        foreign_income_refs: HashSet::new(),
         income: vec![BookIncome {
             id: Uuid::new_v4(),
             symbol: Some("WEGE3".into()),
@@ -694,6 +696,7 @@ fn a_reverse_split_with_credit_and_debit_is_one_event() {
     let book = Book {
         assets: vec![held(id, dec!(10))],
         transaction_refs: HashSet::from([stored]),
+        foreign_income_refs: HashSet::new(),
         ..empty_book()
     };
     let p = plan(&preview(vec![g2]), &book, &Decisions::default());

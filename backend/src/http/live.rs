@@ -5,6 +5,10 @@
 //! muda no banco. Comentário de keep-alive a cada 15 s segura a conexão no
 //! Cloudflare (100 s sem byte derrubam) e no Envoy do Istio.
 //!
+//! A carteira vai no caminho (`/portfolios/{pid}/portfolio/stream`): o
+//! `EventSource` não manda cabeçalho. Em "Todas", o evento é o de "Todas" e
+//! os símbolos acompanhados são a união dos das carteiras.
+//!
 //! A conexão termina sozinha quando a credencial do Access vence — o
 //! `EventSource` reconecta e o Access confere a sessão de novo — e quando o
 //! processo começa a encerrar, para o desligamento gracioso não esperar por
@@ -22,11 +26,10 @@ use futures_util::stream;
 use time::OffsetDateTime;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::Instant;
-use uuid::Uuid;
 
 use super::dto::LivePricesDto;
 use super::{AppState, CurrentUser};
-use crate::domain::portfolio::{PortfolioId, Scope};
+use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::live::Changed;
 use crate::service;
@@ -38,16 +41,12 @@ const RETRY: Duration = Duration::from_secs(3);
 pub async fn portfolio_stream(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Response> {
     // Ouve antes de ler: um preço que mude entre a leitura e o laço não se
     // perde.
     let changes = state.quotes.live().subscribe();
-    let view = service::portfolio(
-        &state.store,
-        user.id,
-        &Scope::One(PortfolioId::first_of(user.id)),
-    )
-    .await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let first = LivePricesDto::from(&view);
     let event = prices_event(&first)
         .map_err(|_| ApiError::internal())?
@@ -59,7 +58,10 @@ pub async fn portfolio_stream(
     let deadline = user.expires_at.map(deadline_for);
     tokio::spawn(feed(
         state,
-        user.id,
+        Viewer {
+            user: user.id,
+            scope,
+        },
         view.quote_symbols(),
         first,
         changes,
@@ -106,11 +108,17 @@ async fn until(deadline: Option<Instant>) {
     }
 }
 
-/// Mantém a conexão de uma pessoa: a cada aviso que toca um símbolo dela,
-/// recalcula a carteira e manda o evento se algum número mudou.
+/// Mantém a conexão de uma carteira (ou de "Todas"): a cada aviso que toca um
+/// símbolo dela, recalcula a carteira e manda o evento se algum número mudou.
+/// De quem é a conexão e de qual carteira (ou "Todas") ela fala.
+struct Viewer {
+    user: uuid::Uuid,
+    scope: Scope,
+}
+
 async fn feed(
     state: AppState,
-    user: Uuid,
+    viewer: Viewer,
     mut watched: BTreeSet<String>,
     mut last: LivePricesDto,
     mut changes: broadcast::Receiver<Changed>,
@@ -133,7 +141,7 @@ async fn feed(
                 }
                 // Avisos que chegaram juntos viram uma leitura só.
                 while changes.try_recv().is_ok() {}
-                let view = match service::portfolio(&state.store, user, &Scope::One(PortfolioId::first_of(user))).await {
+                let view = match service::portfolio(&state.store, viewer.user, &viewer.scope).await {
                     Ok(view) => view,
                     Err(error) => {
                         tracing::warn!(error = %error, "carteira ao vivo nao recalculada");

@@ -51,11 +51,12 @@ mod treasury;
 
 pub use alerts::{AchievedObjective, AlertSettings};
 pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
-pub use b3_import::{Applied, CreatedAsset};
+pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
 pub use performance::{JobLock, Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
 
 pub use cash::{CashReport, RECENT_SHOWN};
+pub(crate) use ledger::TRANSFER_ONLY;
 
 mod income;
 mod income_auto;
@@ -209,6 +210,8 @@ pub struct ContributionItem {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contribution {
     pub id: Uuid,
+    /// A carteira do aporte ("Todas" lista os de todas).
+    pub portfolio_id: PortfolioId,
     pub created_at: OffsetDateTime,
     pub amount: Decimal,
     /// Quanto do aporte veio do caixa (o resto é dinheiro de fora).
@@ -219,6 +222,7 @@ pub struct Contribution {
 #[derive(FromRow)]
 struct AssetRow {
     id: Uuid,
+    portfolio_id: Uuid,
     asset_class: String,
     symbol: Option<String>,
     display_name: String,
@@ -254,6 +258,7 @@ struct QuoteRow {
 #[derive(FromRow)]
 struct ContributionRow {
     id: Uuid,
+    portfolio_id: Uuid,
     created_at: OffsetDateTime,
     amount: Decimal,
     cash_used: Decimal,
@@ -274,14 +279,15 @@ struct ContributionItemRow {
 /// aceita SQL estático (`&'static str`), e a lista é a única parte repetida.
 macro_rules! asset_columns {
     () => {
-        "id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, ceiling_method, tax_instrument, tax_instrument_custom"
+        "id, portfolio_id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, ceiling_method, tax_instrument, tax_instrument_custom"
     };
 }
 
 pub mod ledger;
 
 pub use ledger::{
-    NewTransaction, OpeningCost, Source, Transaction, TransactionFields, TransactionFilter,
+    NewTransaction, NewTransfer, OpeningCost, Source, Transaction, TransactionFields,
+    TransactionFilter, Transfer,
 };
 
 fn decode_error(what: &str) -> sqlx::Error {
@@ -451,27 +457,30 @@ impl Store {
         Ok(targets)
     }
 
-    /// Grava as metas de agora e, se mudaram, a versão que vale desde `today`
-    /// (o histórico que a distância da meta no tempo compara com cada mês).
+    /// Grava as metas de agora da carteira e, se mudaram, a versão que vale
+    /// desde `today` (o histórico que a distância da meta no tempo compara com
+    /// cada mês).
     pub async fn set_goals(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         targets: Targets,
         today: Date,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         for class in AssetClass::ALL {
             sqlx::query(
-                "insert into goals (user_id, asset_class, target_bp) values ($1, $2, $3)
-                 on conflict (user_id, asset_class) do update set target_bp = excluded.target_bp",
+                "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $2, $3, $4)
+                 on conflict (portfolio_id, asset_class) do update set target_bp = excluded.target_bp",
             )
             .bind(user)
+            .bind(portfolio.as_uuid())
             .bind(class.as_str())
             .bind(i32::try_from(targets.get(class)).unwrap_or(0))
             .execute(&mut *tx)
             .await?;
         }
-        goal_history::record_goal_version(&mut tx, user, targets, today).await?;
+        goal_history::record_goal_version(&mut tx, user, portfolio, targets, today).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -492,6 +501,30 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Os ativos do alcance, cada um com a carteira dele: pela ordem das
+    /// carteiras e, dentro de cada uma, pela ordem de cadastro.
+    pub async fn portfolio_assets(
+        &self,
+        scope: &Scope,
+    ) -> Result<Vec<(PortfolioId, Asset)>, StoreError> {
+        let rows: Vec<AssetRow> = sqlx::query_as(concat!(
+            "select ",
+            asset_columns!(),
+            " from assets where portfolio_id = any($1)
+              order by array_position($1, portfolio_id), created_at, id"
+        ))
+        .bind(scope.ids())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let portfolio = PortfolioId(row.portfolio_id);
+                Ok((portfolio, Asset::try_from(row)?))
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(StoreError::from)
+    }
+
     /// O ativo, se for do alcance (de outra carteira = não existe).
     pub async fn asset(&self, scope: &Scope, id: Uuid) -> Result<Option<Asset>, StoreError> {
         let row: Option<AssetRow> = sqlx::query_as(concat!(
@@ -506,27 +539,34 @@ impl Store {
         Ok(row.map(Asset::try_from).transpose()?)
     }
 
-    /// Cadastra o ativo; com quantidade, ela entra no livro como saldo
-    /// inicial de custo desconhecido (ver [`Store::insert_asset_with_opening`]).
-    pub async fn insert_asset(&self, user: Uuid, new: &NewAsset) -> Result<Asset, StoreError> {
-        self.insert_asset_with_opening(user, new, OpeningCost::Unknown)
+    /// Cadastra o ativo na carteira; com quantidade, ela entra no livro como
+    /// saldo inicial de custo desconhecido (ver
+    /// [`Store::insert_asset_with_opening`]).
+    pub async fn insert_asset(
+        &self,
+        user: Uuid,
+        portfolio: PortfolioId,
+        new: &NewAsset,
+    ) -> Result<Asset, StoreError> {
+        self.insert_asset_with_opening(user, portfolio, new, OpeningCost::Unknown)
             .await
     }
 
-    /// Edita o ativo. Quantidade diferente da atual vira um ajuste no livro,
-    /// datado hoje, na mesma transação.
+    /// Edita o ativo da carteira. Quantidade diferente da atual vira um ajuste
+    /// no livro, datado hoje, na mesma transação.
     pub async fn update_asset(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         id: Uuid,
         patch: &AssetPatch,
     ) -> Result<Option<Asset>, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let Some(current) = ledger::lock_asset(&mut tx, user, id).await? else {
+        let Some(current) = ledger::lock_asset(&mut tx, portfolio, id).await? else {
             return Ok(None);
         };
         if let Some(quantity) = patch.quantity {
-            if ledger::adjust_to(&mut tx, user, &current, quantity).await? {
+            if ledger::adjust_to(&mut tx, user, portfolio, &current, quantity).await? {
                 ledger::rebuild(&mut tx, id).await?;
             }
         }
@@ -559,12 +599,12 @@ impl Store {
                 tax_instrument = $11,
                 tax_instrument_custom = $12,
                 updated_at = now()
-             where user_id = $1 and id = $2
+             where portfolio_id = $1 and id = $2
              returning ",
             asset_columns!(),
             ""
         ))
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(id)
         .bind(&patch.display_name)
         .bind(patch.manual_price.is_some())
@@ -583,22 +623,23 @@ impl Store {
         Ok(Some(Asset::try_from(row)?))
     }
 
-    pub async fn delete_asset(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
-        let done = sqlx::query("delete from assets where user_id = $1 and id = $2")
-            .bind(user)
+    pub async fn delete_asset(&self, portfolio: PortfolioId, id: Uuid) -> Result<bool, StoreError> {
+        let done = sqlx::query("delete from assets where portfolio_id = $1 and id = $2")
+            .bind(portfolio.as_uuid())
             .bind(id)
             .execute(&self.pool)
             .await?;
         Ok(done.rows_affected() == 1)
     }
 
-    pub async fn answers(&self, user: Uuid) -> Result<Vec<Answer>, StoreError> {
+    /// As respostas dos checklists dos ativos do alcance.
+    pub async fn answers(&self, scope: &Scope) -> Result<Vec<Answer>, StoreError> {
         let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
             "select a.asset_id, a.question_id, a.answer
                from asset_answers a join assets s on s.id = a.asset_id
-              where s.user_id = $1",
+              where s.portfolio_id = any($1)",
         )
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -885,6 +926,7 @@ impl Store {
     pub async fn record_contribution(
         &self,
         user: Uuid,
+        portfolio: PortfolioId,
         amount: Decimal,
         cash_used: Decimal,
         items: &[NewContributionItem],
@@ -893,19 +935,20 @@ impl Store {
         let id = Uuid::new_v4();
         let date = ledger::today(&mut tx).await?;
         if cash_used > Decimal::ZERO {
-            cash::reserve(&mut tx, user, round_cents(amount), cash_used, date).await?;
+            cash::reserve(&mut tx, portfolio, round_cents(amount), cash_used, date).await?;
         }
         let (created_at,): (OffsetDateTime,) =
-            sqlx::query_as("insert into contributions (id, user_id, amount, cash_used) values ($1, $2, $3, $4) returning created_at")
+            sqlx::query_as("insert into contributions (id, user_id, portfolio_id, amount, cash_used) values ($1, $2, $3, $4, $5) returning created_at")
                 .bind(id)
                 .bind(user)
+                .bind(portfolio.as_uuid())
                 .bind(amount)
                 .bind(cash_used)
                 .fetch_one(&mut *tx)
                 .await?;
         let mut stored = Vec::with_capacity(items.len());
         for item in items {
-            let asset = ledger::lock_asset(&mut tx, user, item.asset_id)
+            let asset = ledger::lock_asset(&mut tx, portfolio, item.asset_id)
                 .await?
                 .ok_or(StoreError::NotFound)?;
             let value = round_cents(item.quantity * item.unit_price);
@@ -938,7 +981,7 @@ impl Store {
                 external_ref: None,
                 contribution_id: Some(id),
             };
-            ledger::insert_row(&mut tx, user, &asset, &buy).await?;
+            ledger::insert_row(&mut tx, user, portfolio, &asset, &buy).await?;
             ledger::rebuild(&mut tx, asset.id).await?;
             sqlx::query(
                 "insert into contribution_items
@@ -967,6 +1010,7 @@ impl Store {
         tx.commit().await?;
         Ok(Contribution {
             id,
+            portfolio_id: portfolio,
             created_at,
             amount,
             cash_used,
@@ -974,12 +1018,14 @@ impl Store {
         })
     }
 
-    pub async fn contributions(&self, user: Uuid) -> Result<Vec<Contribution>, StoreError> {
+    /// Os aportes do alcance, do mais novo para o mais velho (até 200).
+    pub async fn contributions(&self, scope: &Scope) -> Result<Vec<Contribution>, StoreError> {
         let rows: Vec<ContributionRow> = sqlx::query_as(
-            "select id, created_at, amount, cash_used from contributions where user_id = $1
+            "select id, portfolio_id, created_at, amount, cash_used from contributions
+              where portfolio_id = any($1)
               order by created_at desc, id limit 200",
         )
-        .bind(user)
+        .bind(scope.ids())
         .fetch_all(&self.pool)
         .await?;
         let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
@@ -1009,6 +1055,7 @@ impl Store {
             .map(|r| Contribution {
                 items: by_contribution.remove(&r.id).unwrap_or_default(),
                 id: r.id,
+                portfolio_id: PortfolioId(r.portfolio_id),
                 created_at: r.created_at,
                 amount: r.amount,
                 cash_used: r.cash_used,
@@ -1021,11 +1068,12 @@ impl Store {
 async fn insert_asset_row(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
+    portfolio: PortfolioId,
     new: &NewAsset,
 ) -> Result<Asset, StoreError> {
     let result: Result<AssetRow, sqlx::Error> = sqlx::query_as(concat!(
-        "insert into assets (id, user_id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, tax_instrument, ceiling_method)
-         values ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12) returning ",
+        "insert into assets (id, user_id, portfolio_id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, tax_instrument, ceiling_method)
+         values ($1, $2, $13, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12) returning ",
         asset_columns!(),
         ""
     ))
@@ -1049,6 +1097,7 @@ async fn insert_asset_row(
         .as_str(),
     )
     .bind(ceiling_columns(new.ceiling).0)
+    .bind(portfolio.as_uuid())
     .fetch_one(&mut **tx)
     .await;
     match result {

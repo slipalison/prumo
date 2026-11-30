@@ -989,7 +989,7 @@ async fn cash_and_the_daily_alert_read_the_automatic_income() {
     let gil = person(&db, "auto-gil@prumo.test").await;
     let fict = add_asset(&gil, "br_stocks", "FICT4").await;
     trade(&gil, &fict, "buy", date!(2026 - 01 - 05), 10).await;
-    sqlx::query("update users set cash_since = '2026-01-01' where id = $1")
+    sqlx::query("update portfolios set cash_since = '2026-01-01' where id = $1")
         .bind(gil.user)
         .execute(&pool)
         .await

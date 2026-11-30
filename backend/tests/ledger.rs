@@ -55,7 +55,10 @@ async fn assert_book_matches(store: &Store, pool: &PgPool) {
             .await
             .unwrap();
         let all = store
-            .transactions(user, TransactionFilter::default())
+            .transactions(
+                &prumo::domain::portfolio::Scope::first_of(user),
+                TransactionFilter::default(),
+            )
             .await
             .unwrap();
         for (asset, cached) in positions {
@@ -279,7 +282,7 @@ async fn migration_turns_existing_data_into_a_ledger() {
         async move {
             let mut list = store
                 .transactions(
-                    owner,
+                    &prumo::domain::portfolio::Scope::first_of(owner),
                     TransactionFilter {
                         asset_id: Some(id),
                         ..Default::default()
@@ -374,7 +377,10 @@ async fn migration_turns_existing_data_into_a_ledger() {
     // Cada pessoa só tem o próprio livro; o item órfão não virou lançamento.
     assert_eq!(book("theirs").await.len(), 1);
     let mine = store
-        .transactions(user, TransactionFilter::default())
+        .transactions(
+            &prumo::domain::portfolio::Scope::first_of(user),
+            TransactionFilter::default(),
+        )
         .await
         .unwrap();
     assert!(mine.iter().all(|t| t.asset_id != Some(ids["theirs"])));
@@ -392,7 +398,10 @@ async fn migration_turns_existing_data_into_a_ledger() {
         .await
         .unwrap();
     let history = store
-        .transactions(user, TransactionFilter::default())
+        .transactions(
+            &prumo::domain::portfolio::Scope::first_of(user),
+            TransactionFilter::default(),
+        )
         .await
         .unwrap();
     assert!(history

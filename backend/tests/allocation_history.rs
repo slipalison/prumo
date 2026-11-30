@@ -127,11 +127,21 @@ async fn the_allocation_history_end_to_end() {
         (AssetClass::FixedIncome, 5000),
     ]);
     db.store
-        .set_goals(user, first, date!(2026 - 08 - 20))
+        .set_goals(
+            user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
+            first,
+            date!(2026 - 08 - 20),
+        )
         .await
         .unwrap();
     db.store
-        .set_goals(user, first, date!(2026 - 08 - 25))
+        .set_goals(
+            user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
+            first,
+            date!(2026 - 08 - 25),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -143,11 +153,21 @@ async fn the_allocation_history_end_to_end() {
         1
     );
     db.store
-        .set_goals(user, draft, date!(2026 - 10 - 05))
+        .set_goals(
+            user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
+            draft,
+            date!(2026 - 10 - 05),
+        )
         .await
         .unwrap();
     db.store
-        .set_goals(user, last, date!(2026 - 10 - 05))
+        .set_goals(
+            user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
+            last,
+            date!(2026 - 10 - 05),
+        )
         .await
         .unwrap();
     let versions = db.store.goal_versions(PortfolioId(user)).await.unwrap();

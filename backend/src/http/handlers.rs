@@ -13,8 +13,9 @@ use uuid::Uuid;
 use super::dto::{
     AssetDto, ContributionDto, ContributionRequest, CreateAssetRequest, GoalsRequest,
     GoalsResponse, InfoResponse, MeResponse, PlanDto, PlanRequest, PortfolioDto, QuestionDto,
-    QuestionRequest, RefreshDto, SymbolDto, SymbolQuery, UpdateAssetRequest,
+    QuestionRequest, RefreshDto, ScopeDto, SymbolDto, SymbolQuery, UpdateAssetRequest,
 };
+use super::portfolios::WritablePortfolio;
 use super::references::ceiling_choice;
 use super::{treasury, ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::ceiling;
@@ -115,9 +116,13 @@ fn today() -> time::Date {
     today_in_brazil(time::OffsetDateTime::now_utc())
 }
 
-async fn asset_response(state: &AppState, user: Uuid, id: Uuid) -> ApiResult<AssetDto> {
-    let view =
-        service::portfolio(&state.store, user, &Scope::One(PortfolioId::first_of(user))).await?;
+async fn asset_response(
+    state: &AppState,
+    user: Uuid,
+    portfolio: PortfolioId,
+    id: Uuid,
+) -> ApiResult<AssetDto> {
+    let view = service::portfolio(&state.store, user, &Scope::One(portfolio)).await?;
     let ceilings = ceiling::resolve_ceilings(&state.store, user, &view, today()).await?;
     view.asset(id)
         .map(|a| AssetDto::new(a, ceilings.get(&id).copied().unwrap_or_default()))
@@ -135,24 +140,40 @@ pub async fn me(user: CurrentUser) -> Json<MeResponse> {
     Json(MeResponse { email: user.email })
 }
 
+/// A carteira da resposta, como o DTO a descreve.
+pub(super) async fn scope_dto(state: &AppState, user: Uuid, scope: &Scope) -> ApiResult<ScopeDto> {
+    match scope.one() {
+        None => Ok(ScopeDto::all()),
+        Some(id) => {
+            let found = state
+                .store
+                .portfolio(user, id)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+            Ok(ScopeDto::One {
+                id,
+                name: found.name,
+            })
+        }
+    }
+}
+
 pub async fn portfolio(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<PortfolioDto>> {
-    let view = service::portfolio(
-        &state.store,
-        user.id,
-        &Scope::One(PortfolioId::first_of(user.id)),
-    )
-    .await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     // O teto de hoje de quem escolheu um método (sem nenhum, nada a mais é lido).
     let ceilings = ceiling::resolve_ceilings(&state.store, user.id, &view, today()).await?;
-    Ok(Json(PortfolioDto::new(&view, &ceilings)))
+    let described = scope_dto(&state, user.id, &scope).await?;
+    Ok(Json(PortfolioDto::new(described, &view, &ceilings)))
 }
 
 pub async fn set_goals(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<GoalsRequest>,
 ) -> ApiResult<Json<GoalsResponse>> {
     let mut targets = Targets::default();
@@ -178,7 +199,10 @@ pub async fn set_goals(
             sum.normalize()
         )));
     }
-    state.store.set_goals(user.id, targets, today()).await?;
+    state
+        .store
+        .set_goals(user.id, portfolio, targets, today())
+        .await?;
     let response = AssetClass::ALL
         .into_iter()
         .map(|c| (c, f64::from(targets.get(c)) / 100.0))
@@ -189,6 +213,7 @@ pub async fn set_goals(
 pub async fn create_asset(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateAssetRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let class = body.asset_class;
@@ -303,26 +328,27 @@ pub async fn create_asset(
     };
     let asset = state
         .store
-        .insert_asset_with_opening(user.id, &new, cost)
+        .insert_asset_with_opening(user.id, portfolio, &new, cost)
         .await?;
     // O histórico de dividendos chega em segundo plano, para a estimativa de
     // renda já o encontrar; a resposta não espera.
     state.income.prefetch(market, asset.symbol.as_deref());
     state.icons.prefetch(market, asset.symbol.as_deref());
     state.fundamentals.prefetch(market, asset.symbol.as_deref());
-    let dto = asset_response(&state, user.id, asset.id).await?;
+    let dto = asset_response(&state, user.id, portfolio, asset.id).await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn update_asset(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateAssetRequest>,
 ) -> ApiResult<Json<AssetDto>> {
     let asset = state
         .store
-        .asset(&Scope::One(PortfolioId::first_of(user.id)), id)
+        .asset(&Scope::One(portfolio), id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if asset.treasury && body.listed_on_b3 == Some(true) {
@@ -390,7 +416,7 @@ pub async fn update_asset(
     };
     state
         .store
-        .update_asset(user.id, id, &patch)
+        .update_asset(user.id, portfolio, id, &patch)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if let Some(answers) = body.answers {
@@ -407,15 +433,15 @@ pub async fn update_asset(
         state.icons.prefetch(market, asset.symbol.as_deref());
         state.fundamentals.prefetch(market, asset.symbol.as_deref());
     }
-    Ok(Json(asset_response(&state, user.id, id).await?))
+    Ok(Json(asset_response(&state, user.id, portfolio, id).await?))
 }
 
 pub async fn delete_asset(
     State(state): State<AppState>,
-    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_asset(user.id, id).await? {
+    if state.store.delete_asset(portfolio, id).await? {
         // O streamer deixa de acompanhar o símbolo, se ninguém mais o tem.
         state.quotes.live().resync();
         Ok(StatusCode::NO_CONTENT)
@@ -479,10 +505,11 @@ pub async fn delete_question(
 pub async fn plan(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<PlanRequest>,
 ) -> ApiResult<Json<PlanDto>> {
     let amount = non_negative("O valor do aporte", body.amount)?;
-    let (plan, view) = service::plan(&state.store, user.id, amount).await?;
+    let (plan, view) = service::plan(&state.store, user.id, portfolio, amount).await?;
     // Só o cache: o plano não espera o provedor de dividendos.
     let today = today();
     let income = state.income.estimate(&view, today).await;
@@ -498,6 +525,7 @@ pub async fn plan(
 pub async fn record_contribution(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<ContributionRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let amount = non_negative("O valor do aporte", body.amount)?;
@@ -526,7 +554,7 @@ pub async fn record_contribution(
     }
     let contribution = state
         .store
-        .record_contribution(user.id, amount, cash_used, &items)
+        .record_contribution(user.id, portfolio, amount, cash_used, &items)
         .await?;
     Ok((
         StatusCode::CREATED,
@@ -536,9 +564,9 @@ pub async fn record_contribution(
 
 pub async fn contributions(
     State(state): State<AppState>,
-    user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<Vec<ContributionDto>>> {
-    let list = state.store.contributions(user.id).await?;
+    let list = state.store.contributions(&scope).await?;
     Ok(Json(list.iter().map(ContributionDto::from).collect()))
 }
 
@@ -585,6 +613,7 @@ pub async fn refresh_quotes(
             failed: Vec::new(),
         }));
     }
+    // Rota da pessoa: os papéis de todas as carteiras.
     let targets: Vec<(Market, String)> = state
         .store
         .assets(&state.store.person_scope(user.id).await?)

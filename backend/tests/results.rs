@@ -332,6 +332,7 @@ async fn holding(
     store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: class,
                 symbol: Some(symbol.to_owned()),

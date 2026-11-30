@@ -553,7 +553,10 @@ async fn preview_marks_lines_and_commit_writes_everything_once() {
     assert_eq!(bond.quantity, dec!(1.5));
     let ledger = db
         .store
-        .transactions(user, TransactionFilter::default())
+        .transactions(
+            &prumo::domain::portfolio::Scope::first_of(user),
+            TransactionFilter::default(),
+        )
         .await
         .unwrap();
     assert_eq!(ledger.len(), 7);
@@ -660,6 +663,7 @@ async fn nothing_is_written_when_the_preview_is_stale_blocked_or_fails() {
     db.store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: AssetClass::BrStocks,
                 symbol: Some("WEGE3".into()),
@@ -839,6 +843,7 @@ async fn corporate_events_and_the_existing_book() {
         .store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: AssetClass::BrStocks,
                 symbol: Some("WEGE3".into()),
@@ -856,6 +861,7 @@ async fn corporate_events_and_the_existing_book() {
     db.store
         .record_contribution(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             dec!(500),
             Decimal::ZERO,
             &[NewContributionItem {
@@ -903,7 +909,10 @@ async fn corporate_events_and_the_existing_book() {
 
     let ledger = db
         .store
-        .transactions(user, TransactionFilter::default())
+        .transactions(
+            &prumo::domain::portfolio::Scope::first_of(user),
+            TransactionFilter::default(),
+        )
         .await
         .unwrap();
     assert!(ledger.iter().all(|t| t.fields.kind != Kind::Opening));
@@ -1162,7 +1171,7 @@ async fn importing_years_of_history_does_not_fill_the_cash() {
     );
     let user = db.store.ensure_user("caixa@prumo.test").await.unwrap();
     // O caixa conta a partir de 01/01/2025.
-    sqlx::query("update users set cash_since = '2025-01-01' where id = $1")
+    sqlx::query("update portfolios set cash_since = '2025-01-01' where id = $1")
         .bind(user)
         .execute(&pool)
         .await

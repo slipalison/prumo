@@ -121,9 +121,15 @@ pub struct BookIncome {
 pub struct Book {
     pub assets: Vec<BookAsset>,
     pub entries: Vec<BookEntry>,
-    /// Todo `external_ref` do livro da pessoa, inclusive de ativo removido.
+    /// Todo `external_ref` do livro da pessoa, de todas as carteiras,
+    /// inclusive de ativo removido: a linha já gravada noutra carteira (a
+    /// corretora mudou de carteira depois) não entra de novo.
     pub transaction_refs: HashSet<String>,
+    /// Os proventos da carteira.
     pub income: Vec<BookIncome>,
+    /// O `external_ref` dos proventos das outras carteiras da pessoa: o mesmo
+    /// cuidado dos lançamentos.
+    pub foreign_income_refs: HashSet<String>,
     /// Símbolos `TD-...` que a tabela do Tesouro conhece.
     pub treasury_symbols: Vec<String>,
     /// Hoje, no horário de Brasília: a data com de um provento a receber
@@ -721,6 +727,9 @@ fn rank_of(kind: Kind) -> u8 {
         Kind::ReverseSplit => 6,
         Kind::Sell => 7,
         Kind::Redemption => 8,
+        // O plano não grava transferência; ela só aparece no livro lido.
+        Kind::TransferIn => 9,
+        Kind::TransferOut => 10,
     }
 }
 
@@ -1500,6 +1509,7 @@ fn plan_income(
         .income
         .iter()
         .filter_map(|i| i.external_ref.as_deref())
+        .chain(book.foreign_income_refs.iter().map(String::as_str))
         .collect();
     let mine: Vec<&BookIncome> = book
         .income

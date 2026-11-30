@@ -2,9 +2,14 @@
 //! e o caixa que cada aporte consumiu) e deixa o domínio refazer o saldo. Não
 //! há tabela de saldo — ver `migrations/0012_cash.sql`.
 //!
+//! O caixa é **por carteira** (`portfolios.cash_since`): cada uma junta os
+//! próprios proventos e vendas e paga os próprios aportes. "Todas" é a soma,
+//! só para ler (cada saldo cortado em zero na própria carteira).
+//!
 //! O registro do aporte que usa o caixa confere o saldo **dentro da mesma
-//! transação** que o grava, sob um lock por pessoa: dois aportes ao mesmo
-//! tempo não gastam o mesmo dinheiro duas vezes.
+//! transação** que o grava, sob um lock por carteira (`cash:{carteira}`; a
+//! carteira 1 tem a chave de antes, a da pessoa): dois aportes ao mesmo tempo
+//! não gastam o mesmo dinheiro duas vezes.
 
 use std::collections::HashMap;
 
@@ -18,19 +23,21 @@ use crate::domain::cash::{
     check_use, replay, sale_proceeds, CashState, CashUseError, Movement, MovementKind,
 };
 use crate::domain::ledger::{Entry, Kind};
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 
 /// Quantos movimentos o detalhe do caixa mostra (os mais novos).
 pub const RECENT_SHOWN: usize = 30;
 
-/// O caixa da pessoa: o saldo, de onde ele veio e os movimentos mais novos.
+/// O caixa do alcance: o saldo, de onde ele veio e os movimentos mais novos.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CashReport {
-    /// O dia (Brasília) a partir do qual o caixa conta.
+    /// O dia (Brasília) a partir do qual o caixa conta (em "Todas", o mais
+    /// antigo das carteiras).
     pub since: Date,
     pub state: CashState,
-    /// Do mais novo para o mais velho, até [`RECENT_SHOWN`].
-    pub recent: Vec<Movement>,
+    /// Do mais novo para o mais velho, até [`RECENT_SHOWN`], cada um com a
+    /// carteira dele.
+    pub recent: Vec<(PortfolioId, Movement)>,
 }
 
 #[derive(FromRow)]
@@ -57,7 +64,7 @@ struct BookRow {
     fx_rate: Option<Decimal>,
 }
 
-/// O livro de cada ativo da pessoa, na ordem do livro, numa conexão (ou
+/// O livro de cada ativo do alcance, na ordem do livro, numa conexão (ou
 /// transação) que quem chama já tem.
 pub(super) async fn entries_by_asset_in(
     conn: &mut PgConnection,
@@ -86,30 +93,31 @@ pub(super) async fn entries_by_asset_in(
     Ok(by_asset)
 }
 
-/// O dia (Brasília) em que o caixa da pessoa começa a contar.
-async fn cash_since(conn: &mut PgConnection, user: Uuid) -> Result<Date, StoreError> {
-    let (since,): (Date,) = sqlx::query_as("select cash_since from users where id = $1")
-        .bind(user)
+/// O dia (Brasília) em que o caixa da carteira começa a contar.
+async fn cash_since(conn: &mut PgConnection, portfolio: PortfolioId) -> Result<Date, StoreError> {
+    let (since,): (Date,) = sqlx::query_as("select cash_since from portfolios where id = $1")
+        .bind(portfolio.as_uuid())
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound)?;
     Ok(since)
 }
 
-/// Todo movimento de caixa de `since` até `today`, sem ordem.
+/// Todo movimento de caixa da carteira de `since` até `today`, sem ordem.
 async fn load_movements(
     conn: &mut PgConnection,
-    user: Uuid,
+    portfolio: PortfolioId,
     since: Date,
     today: Date,
 ) -> Result<Vec<Movement>, StoreError> {
+    let portfolio = portfolio.as_uuid();
     let mut movements = Vec::new();
 
     let income: Vec<(Date, Decimal, String)> = sqlx::query_as(
         "select pay_date, net, coalesce(symbol, display_name) from income_events
-          where user_id = $1 and pay_date >= $2 and pay_date <= $3 and net > 0",
+          where portfolio_id = $1 and pay_date >= $2 and pay_date <= $3 and net > 0",
     )
-    .bind(user)
+    .bind(portfolio)
     .bind(since)
     .bind(today)
     .fetch_all(&mut *conn)
@@ -125,10 +133,10 @@ async fn load_movements(
         "select seq, kind, trade_date, quantity, unit_price, fees, fx_rate,
                 coalesce(symbol, display_name) as label
            from transactions
-          where user_id = $1 and kind in ('sell', 'redemption')
+          where portfolio_id = $1 and kind in ('sell', 'redemption')
             and trade_date >= $2 and trade_date <= $3",
     )
-    .bind(user)
+    .bind(portfolio)
     .bind(since)
     .bind(today)
     .fetch_all(&mut *conn)
@@ -156,10 +164,10 @@ async fn load_movements(
     let contributions: Vec<(Date, Decimal)> = sqlx::query_as(
         "select (created_at at time zone 'America/Sao_Paulo')::date, cash_used
            from contributions
-          where user_id = $1 and cash_used > 0
+          where portfolio_id = $1 and cash_used > 0
             and (created_at at time zone 'America/Sao_Paulo')::date >= $2",
     )
-    .bind(user)
+    .bind(portfolio)
     .bind(since)
     .fetch_all(&mut *conn)
     .await?;
@@ -172,24 +180,50 @@ async fn load_movements(
     Ok(movements)
 }
 
-/// O caixa da pessoa agora (`today` é o dia de Brasília).
+/// O caixa da carteira agora (`today` é o dia de Brasília).
 async fn report(
     conn: &mut PgConnection,
-    user: Uuid,
+    portfolio: PortfolioId,
     today: Date,
 ) -> Result<CashReport, StoreError> {
-    let since = cash_since(conn, user).await?;
-    let movements = load_movements(conn, user, since, today).await?;
+    let since = cash_since(conn, portfolio).await?;
+    let movements = load_movements(conn, portfolio, since, today).await?;
     let state = replay(&movements, since);
-    let mut recent = movements;
-    // Mais novos primeiro; no mesmo dia, o que entra antes do que sai.
-    recent.sort_by_key(|m| (std::cmp::Reverse(m.date), u8::from(!m.kind.is_inflow())));
-    recent.truncate(RECENT_SHOWN);
-    Ok(CashReport {
+    let mut report = CashReport {
         since,
         state,
-        recent,
-    })
+        recent: movements.into_iter().map(|m| (portfolio, m)).collect(),
+    };
+    sort_recent(&mut report.recent);
+    Ok(report)
+}
+
+/// Mais novos primeiro; no mesmo dia, o que entra antes do que sai. Corta em
+/// [`RECENT_SHOWN`].
+fn sort_recent(recent: &mut Vec<(PortfolioId, Movement)>) {
+    recent.sort_by_key(|(_, m)| (std::cmp::Reverse(m.date), u8::from(!m.kind.is_inflow())));
+    recent.truncate(RECENT_SHOWN);
+}
+
+/// "Todas": a soma dos caixas. Cada carteira refaz o próprio (o saldo de uma
+/// nunca paga o aporte de outra), e os totais somam.
+fn sum(reports: Vec<CashReport>) -> Option<CashReport> {
+    let mut reports = reports.into_iter();
+    let mut total = reports.next()?;
+    for report in reports {
+        total.since = total.since.min(report.since);
+        let (a, b) = (&mut total.state, report.state);
+        a.balance += b.balance;
+        a.income_in += b.income_in;
+        a.income_count += b.income_count;
+        a.sales_in += b.sales_in;
+        a.sales_count += b.sales_count;
+        a.contributions_out += b.contributions_out;
+        a.adjustment += b.adjustment;
+        total.recent.extend(report.recent);
+    }
+    sort_recent(&mut total.recent);
+    Some(total)
 }
 
 /// O texto de um valor em reais para mensagem de erro (sem acento, vírgula).
@@ -197,20 +231,20 @@ fn reais(value: Decimal) -> String {
     format!("R$ {:.2}", value.round_dp(2)).replace('.', ",")
 }
 
-/// Confere, dentro da transação do aporte, que o caixa cobre `cash_used`.
-/// Trava a pessoa: o saldo lido aqui é o saldo do commit.
+/// Confere, dentro da transação do aporte, que o caixa da carteira cobre
+/// `cash_used`. Trava a carteira: o saldo lido aqui é o saldo do commit.
 pub(crate) async fn reserve(
     conn: &mut PgConnection,
-    user: Uuid,
+    portfolio: PortfolioId,
     amount: Decimal,
     cash_used: Decimal,
     today: Date,
 ) -> Result<(), StoreError> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(format!("cash:{user}"))
+        .bind(format!("cash:{}", portfolio.as_uuid()))
         .execute(&mut *conn)
         .await?;
-    let balance = report(conn, user, today).await?.state.balance;
+    let balance = report(conn, portfolio, today).await?.state.balance;
     check_use(amount, cash_used, balance).map_err(|error| {
         StoreError::Invalid(match error {
             CashUseError::AboveAmount => {
@@ -226,15 +260,19 @@ pub(crate) async fn reserve(
 }
 
 impl Store {
-    /// O caixa da pessoa: saldo, de onde veio e os movimentos mais novos.
-    pub async fn cash(&self, user: Uuid, today: Date) -> Result<CashReport, StoreError> {
+    /// O caixa do alcance: saldo, de onde veio e os movimentos mais novos. Em
+    /// "Todas", a soma dos caixas das carteiras.
+    pub async fn cash(&self, scope: &Scope, today: Date) -> Result<CashReport, StoreError> {
         let mut conn = self.pool.acquire().await?;
-        report(&mut conn, user, today).await
+        let mut reports = Vec::new();
+        for id in scope.ids() {
+            reports.push(report(&mut conn, PortfolioId(id), today).await?);
+        }
+        sum(reports).ok_or(StoreError::NotFound)
     }
 
-    /// Quanto de provento líquido a pessoa já recebeu (pagamento até `today`)
-    /// e se há venda de ativo já removido da carteira — o lucro total precisa
-    /// dos dois.
+    /// Quanto de provento líquido o alcance já recebeu (pagamento até `today`)
+    /// e se há venda de ativo já removido — o lucro total precisa dos dois.
     pub async fn profit_inputs(
         &self,
         scope: &Scope,

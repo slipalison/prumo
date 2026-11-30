@@ -205,7 +205,15 @@ pub fn day_trades<'a>(entries: impl IntoIterator<Item = &'a Entry>, after: Date)
             }
             Kind::Split | Kind::Bonus => trades.quantity += entry.quantity,
             Kind::ReverseSplit => trades.quantity -= entry.quantity,
-            Kind::Opening | Kind::Adjustment | Kind::Amortization => {}
+            // A transferência entre carteiras leva junto a variação do dia: as
+            // cotas contam como se já estivessem na carteira que as recebeu
+            // no fechamento (e não na que as mandou). Somadas as carteiras, a
+            // variação do dia é a mesma.
+            Kind::Opening
+            | Kind::Adjustment
+            | Kind::Amortization
+            | Kind::TransferOut
+            | Kind::TransferIn => {}
         }
     }
     trades.bought = round_cents(trades.bought);

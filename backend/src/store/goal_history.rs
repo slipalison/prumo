@@ -28,20 +28,21 @@ fn targets_of(rows: &[(String, i32)]) -> Result<Targets, sqlx::Error> {
 pub(super) async fn record_goal_version(
     tx: &mut Transaction<'_, Postgres>,
     user: Uuid,
+    portfolio: PortfolioId,
     targets: Targets,
     today: Date,
 ) -> Result<(), sqlx::Error> {
     let (latest,): (Option<Date>,) =
-        sqlx::query_as("select max(effective_on) from goal_history where user_id = $1")
-            .bind(user)
+        sqlx::query_as("select max(effective_on) from goal_history where portfolio_id = $1")
+            .bind(portfolio.as_uuid())
             .fetch_one(&mut **tx)
             .await?;
     if let Some(on) = latest {
         let rows: Vec<(String, i32)> = sqlx::query_as(
             "select asset_class, target_bp from goal_history
-              where user_id = $1 and effective_on = $2",
+              where portfolio_id = $1 and effective_on = $2",
         )
-        .bind(user)
+        .bind(portfolio.as_uuid())
         .bind(on)
         .fetch_all(&mut **tx)
         .await?;
@@ -49,20 +50,21 @@ pub(super) async fn record_goal_version(
             return Ok(());
         }
     }
-    sqlx::query("delete from goal_history where user_id = $1 and effective_on = $2")
-        .bind(user)
+    sqlx::query("delete from goal_history where portfolio_id = $1 and effective_on = $2")
+        .bind(portfolio.as_uuid())
         .bind(today)
         .execute(&mut **tx)
         .await?;
     for class in AssetClass::ALL {
         sqlx::query(
-            "insert into goal_history (user_id, effective_on, asset_class, target_bp)
-             values ($1, $2, $3, $4)",
+            "insert into goal_history (user_id, portfolio_id, effective_on, asset_class, target_bp)
+             values ($1, $5, $2, $3, $4)",
         )
         .bind(user)
         .bind(today)
         .bind(class.as_str())
         .bind(i32::try_from(targets.get(class)).unwrap_or(0))
+        .bind(portfolio.as_uuid())
         .execute(&mut **tx)
         .await?;
     }

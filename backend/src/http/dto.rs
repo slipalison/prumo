@@ -20,9 +20,11 @@ use crate::domain::allocation::{ClassOutcome, Notice, Plan};
 use crate::domain::analysis::references::ReferenceGap;
 use crate::domain::asset_class::{AssetClass, Checklist};
 use crate::domain::ceiling::{Ceiling, CeilingMethod};
+use crate::domain::ledger::Performance;
+use crate::domain::portfolio::PortfolioId;
 use crate::domain::scoring::ScoreSource;
 use crate::domain::tax_book::TaxInstrument;
-use crate::service::{AssetView, ClassView, PortfolioView};
+use crate::service::{AssetPart, AssetView, ClassView, PortfolioView};
 use crate::store::{Contribution, ContributionItem, Question};
 
 pub(crate) mod decimal_out {
@@ -310,6 +312,44 @@ pub struct AssetDto {
     /// O que o ativo é para o IR, e o que o Prumo escolheria sozinho.
     pub tax_instrument: TaxInstrument,
     pub tax_instrument_default: TaxInstrument,
+    /// A posição por carteira: uma parte numa carteira; em "Todas", uma por
+    /// carteira que tem o papel (a linha é a soma delas).
+    pub portfolios: Vec<AssetPartDto>,
+}
+
+/// O pedaço de uma posição que está numa carteira.
+#[derive(Debug, Serialize)]
+pub struct AssetPartDto {
+    pub portfolio_id: PortfolioId,
+    /// O ativo naquela carteira (em "Todas", o `id` da linha é o da primeira).
+    pub asset_id: Uuid,
+    #[serde(with = "decimal_out")]
+    pub quantity: Decimal,
+    #[serde(with = "decimal_out")]
+    pub current_value: Decimal,
+    /// Do livro daquela carteira. Nulo = desconhecido.
+    #[serde(with = "decimal_out::option")]
+    pub cost_basis: Option<Decimal>,
+    #[serde(with = "decimal_out::option")]
+    pub average_price: Option<Decimal>,
+}
+
+impl AssetPartDto {
+    fn new(part: &AssetPart, unit: crate::domain::asset_class::UnitKind) -> Self {
+        let Performance {
+            cost_basis,
+            average_price,
+            ..
+        } = crate::domain::ledger::performance(&part.position, None, unit);
+        Self {
+            portfolio_id: part.portfolio_id,
+            asset_id: part.asset_id,
+            quantity: part.quantity,
+            current_value: part.current_value,
+            cost_basis,
+            average_price,
+        }
+    }
 }
 
 impl AssetDto {
@@ -346,6 +386,11 @@ impl AssetDto {
             return_percent: a.performance.return_percent,
             tax_instrument: a.asset.tax_instrument,
             tax_instrument_default: a.asset.tax_instrument_default(),
+            portfolios: a
+                .parts
+                .iter()
+                .map(|part| AssetPartDto::new(part, a.asset.market().unit_kind()))
+                .collect(),
         }
     }
 }
@@ -372,8 +417,25 @@ impl ChecklistsDto {
     }
 }
 
+/// De qual carteira a resposta fala: `{ "id", "name" }` de uma, ou `"all"`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum ScopeDto {
+    One { id: PortfolioId, name: String },
+    All(&'static str),
+}
+
+impl ScopeDto {
+    pub fn all() -> Self {
+        ScopeDto::All("all")
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct PortfolioDto {
+    /// A carteira da resposta, ou `"all"` em "Todas" (que não tem meta: o
+    /// `target_percent` de toda classe é 0).
+    pub scope: ScopeDto,
     #[serde(with = "decimal_out")]
     pub total_value: Decimal,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -387,8 +449,9 @@ pub struct PortfolioDto {
 
 impl PortfolioDto {
     /// A carteira com o teto de hoje de cada ativo.
-    pub fn new(p: &PortfolioView, ceilings: &HashMap<Uuid, Ceiling>) -> Self {
+    pub fn new(scope: ScopeDto, p: &PortfolioView, ceilings: &HashMap<Uuid, Ceiling>) -> Self {
         Self {
+            scope,
             total_value: p.total_value,
             quotes_updated_at: p.quotes_updated_at,
             classes: p.classes.iter().map(ClassDto::from).collect(),
@@ -713,6 +776,7 @@ impl From<&ContributionItem> for ContributionItemDto {
 #[derive(Debug, Serialize)]
 pub struct ContributionDto {
     pub id: Uuid,
+    pub portfolio_id: PortfolioId,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "decimal_out")]
@@ -729,6 +793,7 @@ impl From<&Contribution> for ContributionDto {
     fn from(c: &Contribution) -> Self {
         Self {
             id: c.id,
+            portfolio_id: c.portfolio_id,
             created_at: c.created_at,
             amount: c.amount,
             cash_used: c.cash_used,

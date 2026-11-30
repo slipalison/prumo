@@ -29,7 +29,7 @@ use crate::domain::ceiling::{
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::market_rates::{Cdi12m, RealRate};
-use crate::domain::portfolio::{PortfolioId, Scope};
+use crate::domain::portfolio::Scope;
 use crate::domain::sector::{FundComposition, FundType};
 use crate::error::{ApiError, ApiResult};
 use crate::fund_indicators::{self, FundIndicators};
@@ -437,14 +437,10 @@ impl ReferencesDto {
 pub async fn asset_references(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<ReferencesDto>> {
-    let view = service::portfolio(
-        &state.store,
-        user.id,
-        &Scope::One(PortfolioId::first_of(user.id)),
-    )
-    .await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     let asset = view.asset(id).ok_or_else(ApiError::not_found)?;
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let report = ceiling::report(&state.store, user.id, &[asset], today, None).await?;

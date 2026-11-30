@@ -82,9 +82,10 @@ em `all` é o do titular "Eu". A lista exata é `ALL_ROUTES`, no mesmo arquivo.
 **Proibidas em "Todas"** (`422 portfolio_required`): todo o resto, em
 particular `POST /plans`, `POST /contributions`, `PUT /goals`, escrita em
 `/assets`, `/transactions` e `/income`, `GET`/`PUT /settings/allocation`,
-`/health/rules`, regra em `PUT /analysis/rules`, `GET /income/entitlement` e a
-importação da B3. Em "Todas" não existe meta, regra nem ajuste do aporte: cada
-carteira tem os seus.
+`/health/rules`, regra em `PUT /analysis/rules`, `GET /income/entitlement`,
+`POST /transfers` e a importação da B3. Em "Todas" não existe meta, regra nem
+ajuste do aporte: cada carteira tem os seus (com uma carteira só, "Todas"
+mostra as metas dela, porque é ela).
 
 O que "Todas" responde (a fatia de cada área implementa): a soma das carteiras
 não arquivadas. Posições do mesmo símbolo juntadas, com a quebra por carteira;
@@ -130,6 +131,45 @@ carteira), os proventos automáticos (por carteira, com o lock da carteira; a
 chave liga e desliga para todas), os objetivos atingidos (cada carteira e o
 "Todas" de cada pessoa) e o resumo diário dos alertas (cada carteira com o
 nome dela, ver [alertas.md](alertas.md)).
+### Carteira, aporte, livro, caixa e importação por carteira
+
+O que cada rota da carteira devolve com o prefixo (os detalhes de cada uma
+estão na seção dela):
+
+| Rota | Numa carteira | Em "Todas" |
+|---|---|---|
+| `GET /portfolio` | os ativos dela; `scope: { "id", "name" }` | `scope: "all"`; o mesmo papel (classe + símbolo) de várias carteiras numa linha (id, cadastro, preço, nota e respostas do ativo da primeira carteira; quantidade, valor, custo e lucro somados); renda fixa sem símbolo não junta; `target_percent` 0 em toda classe |
+| cada ativo de `/portfolio` | `portfolios`: uma parte | `portfolios`: uma parte por carteira que tem o papel |
+| `GET /portfolio/stream` | o evento `prices` da carteira | o de "Todas"; acompanha a união dos símbolos |
+| `GET /portfolio/day-reference` | a foto da carteira | por linha, a soma das partes (cada uma contra a foto da carteira dela) |
+| `GET /portfolio/month` | a série da carteira | a série de "Todas" (`series(&scope)`, a soma; ver a tabela da leitura acima) |
+| `GET /transactions`, `/contributions` | os dela | os de todas, com `portfolio_id` |
+| `GET /cash` | o caixa dela (`portfolios.cash_since`) | a soma dos caixas (cada um cortado em zero na própria carteira); `since` = o mais antigo; `recent[].portfolio_id` |
+| `GET /history/allocation` | metas e histórico dela | a soma, sem meta |
+| `POST /plans`, `POST /contributions`, `PUT /goals`, `GET`/`PUT /settings/allocation`, escrita em `/assets` e `/transactions`, `POST /transfers`, importação da B3 | na carteira | `422 portfolio_required` |
+
+O ativo de cada linha de `/portfolio` ganha:
+
+```json
+"portfolios": [
+  { "portfolio_id": "…", "asset_id": "…", "quantity": 10, "current_value": 1420.0,
+    "cost_basis": 1300.0, "average_price": 130.0 }
+]
+```
+
+(`cost_basis`/`average_price` nulos = desconhecidos; o preço ao vivo atualiza
+só a linha, a parte traz o valor da última leitura.)
+
+- **Por id:** ativo, lançamento e perna de transferência de outra carteira são
+  `404` nas rotas da carteira (`where id = $1 and portfolio_id = $2`).
+- **Mesmo papel em duas carteiras** é permitido (resposta 2 do dono).
+- **Locks:** o aporte que usa o caixa trava `cash:{carteira}`; a importação,
+  `b3_import:{carteira}` de cada carteira do envio. Na carteira 1 são as
+  chaves de antes (o id da pessoa).
+- **Transferência entre carteiras:** [`POST /transfers`](#post-apiv1transfers).
+- **Importação da B3 pela corretora:** [`POST /imports/b3/preview`](#post-apiv1importsb3preview)
+  e as ligações em [`/imports/b3/institutions`](#ligações-de-corretora-apiv1importsb3institutions)
+  (rota da pessoa).
 
 ### `GET /api/v1/portfolios`
 
@@ -175,7 +215,8 @@ pub async fn create(
 }
 ```
 
-Sem prefixo, `Scope` é `Scope::One(PortfolioId::first_of(user.id))`.
+Sem prefixo, `Scope` é `Scope::One(PortfolioId::first_of(user.id))`
+(`Scope::first_of(user.id)`).
 `Scope::All { user, ids }` traz as carteiras não arquivadas (nunca vazio).
 
 **Store.** Leitura recebe `&Scope`; escrita recebe `PortfolioId` (com o `user`,
@@ -2079,6 +2120,66 @@ e quantidade são número JSON.
     fora não trava). `plan.digest` resume tudo o que seria gravado; a gravação
     pede o mesmo.
 
+**Várias carteiras: cada corretora numa carteira** (resposta 3 do dono). O
+extrato da B3 é do CPF inteiro. As linhas vão para as carteiras pela coluna
+"Instituição": com uma carteira (ativa) só, tudo vai para ela; senão vale a
+escolha da tela (`decisions.institutions`), depois a ligação gravada
+([`/imports/b3/institutions`](#ligações-de-corretora-apiv1importsb3institutions)),
+e a corretora sem nenhuma das duas fica **por escolher** e trava a gravação.
+A rota é de uma carteira (`all` é `422 portfolio_required`): é a sugestão da
+tela para a corretora nova. Cada carteira tem o próprio plano. A resposta
+ganha:
+
+```json
+{
+  "plan": { "...": "o plano da carteira da rota (com uma carteira só, o plano inteiro)" },
+  "plans": [
+    { "portfolio_id": "…", "name": "Minha carteira", "plan": { "...": "como plan" } },
+    { "portfolio_id": "…", "name": "Reserva", "plan": { "...": "como plan" } }
+  ],
+  "institutions": [
+    { "key": "corretora ficticia s.a.", "name": "CORRETORA FICTÍCIA S.A.", "lines": 12,
+      "portfolio_id": "…", "source": "link" },
+    { "key": "outra dtvm", "name": "OUTRA DTVM", "lines": 3, "portfolio_id": null, "source": null }
+  ],
+  "needs_portfolio": 1,
+  "digest": "…",
+  "ready": false
+}
+```
+
+- `institutions[].key`: o texto da planilha sem acento, caixa nem espaço a
+  mais (vazio = linhas sem corretora, que não viram ligação). `source`:
+  `only_portfolio`, `choice` ou `link`; `null` = por escolher.
+- `plans`: a carteira da rota primeiro (sempre, mesmo sem linhas), depois as
+  outras que recebem linhas. `plan` é `plans[0].plan`.
+- `digest`: o que a gravação confere. Com só a carteira da rota recebendo
+  linhas, é `plan.digest` (o de sempre); senão, o resumo dos planos e dos
+  destinos.
+- `ready`: todos os planos prontos e `needs_portfolio` zero.
+- Linha já gravada noutra carteira da pessoa (a corretora mudou de carteira
+  depois) aparece como `existing` (`same_ref`): não duplica. Para mudar
+  posição de carteira, use a [transferência](#post-apiv1transfers).
+
+Decisões a mais:
+
+```json
+{
+  "institutions": {
+    "outra dtvm": { "portfolio_id": "…", "remember": true }
+  },
+  "portfolios": {
+    "<id da carteira>": { "assets": { "WEGE3": { "opening": { "quantity": 5 } } } }
+  }
+}
+```
+
+`institutions`: a carteira de cada corretora neste envio (carteira que não é
+da pessoa ou arquivada é `422`); `remember: true` grava a ligação junto com a
+importação (a linha sem corretora não vira ligação: `422`). `portfolios`: as
+decisões de uma carteira por cima das de `assets` (o saldo inicial do mesmo
+papel em duas carteiras é de cada uma).
+
 Erros: `401` sem credencial; `413 payload_too_large` acima de 10 MiB; `422`
 sem arquivo, com mais de 10 arquivos, fora de `multipart/form-data` ou com
 `decisions` inválidas; `422 unreadable_file` se a leitura de um arquivo entrar
@@ -2095,8 +2196,9 @@ decisões** da última prévia, mais o `digest` dela na parte `decisions`:
 { "digest": "9c1f0a3b5d7e9f11a2b4c6d8e0f1a3b5", "assets": { "KNRI11": { "asset_class": "br_reits" } } }
 ```
 
-O servidor relê os arquivos, trava a carteira da pessoa, refaz o plano ali
-dentro e grava só se o `digest` for o mesmo. Numa transação: cria os ativos
+O servidor relê os arquivos, trava cada carteira do envio
+(`b3_import:{carteira}`), refaz os planos ali dentro e grava só se o `digest`
+for o mesmo (o `digest` do envio, não o de um plano). Numa transação: cria os ativos
 novos, troca os saldos iniciais e ajustes digitados pelo saldo inicial do
 plano, grava os lançamentos (`source: "b3_import"`, `external_ref` da linha)
 e refaz a posição de cada ativo, dá o `external_ref` ao lançamento digitado
@@ -2106,11 +2208,13 @@ arquivos grava zero.
 
 ```json
 {
-  "summary": { "assets_created": 3, "assets_updated": 1, "transactions_new": 6, "income_new": 3, "income_replaced": 1, "...": "como plan.summary" },
-  "not_imported": [ { "key": "WEGE3", "external_ref": "b3:v1:income:...", "reason_code": "provisioned_without_date" } ],
+  "summary": { "assets_created": 3, "assets_updated": 1, "transactions_new": 6, "income_new": 3, "income_replaced": 1, "...": "como plan.summary, somado" },
+  "portfolios": [ { "portfolio_id": "…", "summary": { "...": "o da carteira" } } ],
+  "not_imported": [ { "portfolio_id": "…", "key": "WEGE3", "external_ref": "b3:v1:income:...", "reason_code": "provisioned_without_date" } ],
   "skipped_assets": ["BOVV11"],
   "unrecognized": 2,
-  "ignored": 4
+  "ignored": 4,
+  "linked_institutions": 1
 }
 ```
 
@@ -2124,9 +2228,29 @@ proventos e vendas antigos. A resposta sai com `Cache-Control: no-store`.
 
 Erros: os de `preview`; `422 validation_failed` sem `digest`;
 `409 preview_stale` quando o plano refeito não é o conferido (nada gravado:
-confira a prévia de novo); `422 import_blocked` com conflito ou classe por
-confirmar (nada gravado); `409 asset_already_exists` se outro pedido criou o
-mesmo ativo no meio (nada gravado).
+confira a prévia de novo); `422 import_blocked` com conflito, classe por
+confirmar ou corretora sem carteira (nada gravado); `409 asset_already_exists`
+se outro pedido criou o mesmo ativo no meio (nada gravado).
+
+### Ligações de corretora: `/api/v1/imports/b3/institutions`
+
+Rota da pessoa (sem prefixo de carteira: o extrato é do CPF).
+
+`GET` — as corretoras ligadas, pela chave:
+
+```json
+{ "institutions": [ { "institution": "outra dtvm", "portfolio_id": "…" } ] }
+```
+
+`PUT` — liga (ou troca) uma corretora; `portfolio_id: null` desliga.
+Responde a lista nova.
+
+```json
+{ "institution": "OUTRA DTVM", "portfolio_id": "…" }
+```
+
+`institution` vira a chave (sem acento, caixa nem espaço a mais); vazia é
+`422`. Carteira que não é da pessoa ou está arquivada: `422`.
 
 ## Lançamentos
 
@@ -2150,6 +2274,8 @@ médio. O código é `backend/src/domain/ledger.rs`.
 | `bonus` | soma | opcional: custo atribuído por cota | soma `qtd × preço` (zero sem preço) |
 | `amortization` | igual (`quantity` = cotas que receberam) | obrigatório: valor por cota | cai `qtd × preço`; o que passar do custo é lucro realizado |
 | `adjustment` | soma, **com sinal** | — | igual; zera se a posição zerar |
+| `transfer_out` | tira (não passa da posição) | o custo médio da origem na data (o livro escreve) | sai o custo médio do que saiu; **nada é realizado** |
+| `transfer_in` | soma | o mesmo da perna de saída; `null` = custo desconhecido | soma `qtd × preço` |
 
 - **Ordem do livro:** data do negócio (`trade_date`) e, no mesmo dia, a ordem
   em que o lançamento entrou. É ela que decide "a posição naquela data".
@@ -2192,17 +2318,22 @@ médio. O código é `backend/src/domain/ledger.rs`.
 - **Ativo removido:** o livro dele fica como histórico, com `asset_id: null` e
   a foto de `symbol`, `asset_class` e `display_name`. Lançamento de ativo
   removido só pode ser apagado.
+- **Transferência entre carteiras** (`transfer_out`/`transfer_in`): só por
+  [`POST /transfers`](#post-apiv1transfers); `POST`/`PATCH /transactions` com
+  esses tipos é `422`. As duas pernas têm o mesmo `transfer_id`.
 
 ### `GET /api/v1/transactions?asset_id=…&from=AAAA-MM-DD&to=AAAA-MM-DD`
 
-Os lançamentos da pessoa, do mais novo para o mais antigo (data, depois ordem
-de entrada), até 5.000. Todos os filtros são opcionais; as datas incluem as
+Os lançamentos da carteira (em "Todas", de todas, cada um com o
+`portfolio_id`), do mais novo para o mais antigo (data, depois ordem de
+entrada), até 5.000. Todos os filtros são opcionais; as datas incluem as
 pontas. `from` depois de `to` é `422`.
 
 ```json
 [
   {
     "id": "…",
+    "portfolio_id": "…",
     "asset_id": "…",
     "symbol": "KNRI11",
     "display_name": "Kinea Renda Imobiliária",
@@ -2217,6 +2348,7 @@ pontas. `from` depois de `to` é `422`.
     "source": "manual",
     "external_ref": null,
     "contribution_id": null,
+    "transfer_id": null,
     "created_at": "2026-03-02T14:10:00Z"
   }
 ]
@@ -2236,7 +2368,8 @@ Ativo em dólar:
 
 `unit_price`, `fees` (padrão 0), `currency` (padrão `BRL`) e `fx_rate` seguem
 a tabela acima. Responde `201` com o lançamento; a posição do ativo já vem
-refeita no próximo `GET /portfolio`. Ativo que não é da pessoa: `404`.
+refeita no próximo `GET /portfolio`. Ativo que não é da carteira da rota (de
+outra carteira ou de outra pessoa): `404`.
 
 ### `PATCH /api/v1/transactions/{id}`
 
@@ -2245,10 +2378,53 @@ Qualquer subconjunto de `kind`, `trade_date`, `quantity`, `unit_price`,
 ativo não muda. O livro inteiro é refeito; `422 exceeds_position` se a
 edição deixar alguma data negativa. Responde `200` com o lançamento.
 
+Numa perna de transferência só `trade_date` e `quantity` mudam, e mudam **nas
+duas pernas** (os dois ativos são refeitos); qualquer outro campo é `422`.
+Responde com a perna pedida.
+
 ### `DELETE /api/v1/transactions/{id}`
 
 `204`. Apagar a compra que sustenta uma venda posterior é `422
-exceeds_position`.
+exceeds_position`. Apagar uma perna de transferência apaga as duas; se o
+destino já vendeu o que recebeu, `422 exceeds_position` e nada muda.
+
+### `POST /api/v1/transfers`
+
+Transfere cotas de um ativo da carteira da rota (a origem; sem prefixo, a
+carteira 1; `all` é `422 portfolio_required`) para outra carteira da mesma
+pessoa, **mantendo o custo médio** (resposta 1 do dono). Não é venda (nada é
+realizado; o IR não vê evento) nem aporte/retirada em "Todas".
+
+```json
+{ "asset_id": "…", "to_portfolio_id": "…", "trade_date": "2026-03-10", "quantity": 5 }
+```
+
+- `quantity`: cotas (inteiras na B3 e nos EUA, centésimos no Tesouro) ou, na
+  renda fixa por valor, o saldo em reais que muda de carteira.
+- O papel no destino é o ativo da mesma classe e símbolo (sem símbolo, o mesmo
+  nome); sem ele, o ativo é criado com o cadastro da origem (nome, marca da B3,
+  preço manual, nota, teto, instrumento do IR e as respostas dos checklists).
+- O preço das duas pernas é o custo médio por unidade da origem na data (8
+  casas), e o livro o mantém em dia: editar um lançamento antigo da origem
+  refaz o preço e o destino.
+
+`201`:
+
+```json
+{
+  "transfer_id": "…",
+  "out": { "id": "…", "portfolio_id": "<origem>", "kind": "transfer_out", "quantity": 5, "unit_price": 110.0, "transfer_id": "…", "…": "…" },
+  "in":  { "id": "…", "portfolio_id": "<destino>", "kind": "transfer_in",  "quantity": 5, "unit_price": 110.0, "transfer_id": "…", "…": "…" },
+  "to_asset_id": "…",
+  "created_asset": true
+}
+```
+
+| Recusa | Resposta |
+|---|---|
+| ativo que não é da carteira da rota | `404 not_found` |
+| quantidade além da posição na data (ou antes da compra) | `422 exceeds_position` |
+| destino = origem, carteira que não é da pessoa, arquivada; data no futuro; quantidade fora da unidade; o mesmo papel no destino em outro mercado | `422 validation_failed` |
 
 ### Custo da leitura
 
@@ -2974,9 +3150,15 @@ caixa: já foi gasto, ou nunca foi do Prumo — sem isso, todo dividendo recebid
 vida da pessoa viraria "caixa" no primeiro dia, e importar anos de extrato da B3
 faria o mesmo. Quem já existia começa no dia **seguinte** ao do último aporte (a
 regra de "proventos desde o último aporte" que o Prumo mostrava) ou, sem aporte,
-hoje; quem chega depois, no dia em que chega. A data é `users.cash_since`
+hoje; quem chega depois, no dia em que chega. A data era `users.cash_since`
 (migração 0012, que também cria `contributions.cash_used`, `0` nos aportes
-antigos).
+antigos) e, com as várias carteiras, é `portfolios.cash_since`.
+
+**Por carteira.** Cada carteira tem o próprio caixa: os proventos e as vendas
+dela, os aportes dela (o saldo de uma nunca paga o aporte de outra). "Todas" é
+a soma, só para ler: cada caixa refeito na própria carteira (cortado em zero
+lá) e os totais somados; `since` é o mais antigo. A transferência entre
+carteiras não mexe no caixa (não é venda).
 
 ### `GET /api/v1/cash`
 
@@ -2989,9 +3171,9 @@ antigos).
   "used": 100.0,
   "adjustment": 0.0,
   "recent": [
-    { "date": "2026-11-20", "kind": "sale", "label": "ITSA4", "amount": 300.0 },
-    { "date": "2026-11-14", "kind": "income", "label": "KNRI11", "amount": 12.0 },
-    { "date": "2026-11-02", "kind": "contribution", "label": "Aporte", "amount": 100.0 }
+    { "portfolio_id": "…", "date": "2026-11-20", "kind": "sale", "label": "ITSA4", "amount": 300.0 },
+    { "portfolio_id": "…", "date": "2026-11-14", "kind": "income", "label": "KNRI11", "amount": 12.0 },
+    { "portfolio_id": "…", "date": "2026-11-02", "kind": "contribution", "label": "Aporte", "amount": 100.0 }
   ]
 }
 ```

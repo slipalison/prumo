@@ -9,6 +9,15 @@
 //! mesmo (senão, `409 preview_stale`). Assim nenhum arquivo nem plano fica em
 //! disco, em banco ou em memória entre um pedido e outro.
 //!
+//! **Várias carteiras.** O extrato é do CPF inteiro; cada corretora (coluna
+//! "Instituição") vai para uma carteira (`domain::b3_institutions`): uma
+//! carteira só leva tudo; senão vale a escolha da tela, depois a ligação
+//! gravada, e a corretora sem nenhuma das duas fica por escolher (trava a
+//! gravação). Cada carteira tem o próprio plano; o `digest` do envio junta os
+//! planos e os destinos (com só a carteira da rota, é o `digest` do plano
+//! dela, como sempre foi). A rota é de uma carteira (`all` é 422): é ela que
+//! a tela sugere para a corretora nova e o `plan` da resposta é o dela.
+//!
 //! Os arquivos são sensíveis. Eles ficam na memória do pedido, nunca vão para
 //! disco, e nada do conteúdo (nem nome de ativo, nem quantidade) vai para o log
 //! nem para mensagem de erro. O log desta rota diz no máximo "falhou".
@@ -22,17 +31,23 @@ use axum::routing::post;
 use axum::{Json, Router};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::dto::{decimal, optional_decimal};
-use super::{AppState, CurrentUser};
+use super::portfolios::WritablePortfolio;
+use super::{ApiJson, AppState, CurrentUser};
 use crate::b3_xlsx;
 use crate::domain::asset_class::AssetClass;
-use crate::domain::b3_import::{build_preview, read_file, FileOutcome, Preview};
-use crate::domain::b3_plan::{
-    self, AssetAction, AssetDecision, Decisions, LineState, OpeningChoice, Plan, PlanSummary,
+use crate::domain::b3_import::{build_preview, read_file, FileOutcome, Preview, PreviewSummary};
+use crate::domain::b3_institutions::{
+    self, combined_digest, institution_key, Institution, Route, RouteSource,
 };
+use crate::domain::b3_plan::{
+    self, AssetAction, AssetDecision, Book, Decisions, LineState, OpeningChoice, Plan, PlanSummary,
+};
+use crate::domain::portfolio::PortfolioId;
 use crate::error::{ApiError, ApiResult};
-use crate::store::Applied;
+use crate::store::{Applied, InstitutionLink};
 
 /// Teto do corpo destas rotas (todos os arquivos juntos). O resto da API fica
 /// no teto de 64 KiB de `http/mod.rs`.
@@ -79,15 +94,16 @@ fn preview_stale() -> ApiError {
     }
 }
 
-/// 422: ainda há conflito ou classe por confirmar. Só contagens, sem conteúdo.
-fn import_blocked(summary: &PlanSummary) -> ApiError {
+/// 422: ainda há conflito, classe ou carteira por escolher. Só contagens, sem
+/// conteúdo.
+fn import_blocked(summary: &PlanSummary, needs_portfolio: usize) -> ApiError {
     ApiError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
         code: "import_blocked",
         title: "Importacao travada",
         detail: format!(
-            "Resolva antes de importar: {} ativo(s) com conflito e {} com a classe por confirmar.",
-            summary.conflicts, summary.needs_confirmation
+            "Resolva antes de importar: {} ativo(s) com conflito, {} com a classe por confirmar e {} corretora(s) sem carteira.",
+            summary.conflicts, summary.needs_confirmation, needs_portfolio
         ),
     }
 }
@@ -123,8 +139,33 @@ pub struct DecisionsRequest {
     /// O `plan.digest` da prévia conferida. Obrigatório no commit.
     #[serde(default)]
     pub digest: Option<String>,
+    /// As decisões por ativo, para todas as carteiras.
     #[serde(default)]
     pub assets: BTreeMap<String, AssetDecisionRequest>,
+    /// As decisões de uma carteira (por id), por cima das de `assets`: o
+    /// saldo inicial do mesmo papel em duas carteiras é de cada uma.
+    #[serde(default)]
+    pub portfolios: BTreeMap<Uuid, PortfolioDecisionsRequest>,
+    /// A carteira de cada corretora, pela chave da prévia
+    /// (`institutions[].key`).
+    #[serde(default)]
+    pub institutions: BTreeMap<String, InstitutionChoiceRequest>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioDecisionsRequest {
+    #[serde(default)]
+    pub assets: BTreeMap<String, AssetDecisionRequest>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstitutionChoiceRequest {
+    pub portfolio_id: Uuid,
+    /// Gravar a escolha como ligação (na gravação, junto com a importação).
+    #[serde(default)]
+    pub remember: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -147,9 +188,20 @@ pub struct OpeningRequest {
     pub unit_price: Option<Decimal>,
 }
 
-fn decisions_of(request: &DecisionsRequest) -> ApiResult<Decisions> {
+/// As decisões que valem numa carteira: as gerais e, por cima, as dela.
+fn decisions_for(request: &DecisionsRequest, portfolio: PortfolioId) -> ApiResult<Decisions> {
+    let mut decisions = asset_decisions(&request.assets)?;
+    if let Some(own) = request.portfolios.get(&portfolio.as_uuid()) {
+        decisions
+            .assets
+            .extend(asset_decisions(&own.assets)?.assets);
+    }
+    Ok(decisions)
+}
+
+fn asset_decisions(requests: &BTreeMap<String, AssetDecisionRequest>) -> ApiResult<Decisions> {
     let mut assets = BTreeMap::new();
-    for (key, decision) in &request.assets {
+    for (key, decision) in requests {
         let opening = match &decision.opening {
             Some(opening) => {
                 let price_ok = opening
@@ -246,39 +298,235 @@ async fn read_preview(files: Vec<(String, Vec<u8>)>) -> ApiResult<Preview> {
 
 // --------------------------------------------------------------- rotas --
 
-/// A prévia com o plano: o que é novo, o que já existe e o que conflita.
+/// Uma corretora do envio e para onde ela vai.
+#[derive(Debug, Serialize)]
+pub struct InstitutionDto {
+    /// A chave para as decisões (`decisions.institutions`); vazia para as
+    /// linhas sem corretora.
+    pub key: String,
+    /// Como a planilha escreve; `null` sem corretora.
+    pub name: Option<String>,
+    pub lines: usize,
+    /// A carteira que recebe as linhas; `null` = por escolher (trava a gravação).
+    pub portfolio_id: Option<PortfolioId>,
+    pub source: Option<RouteSource>,
+}
+
+/// O plano de uma carteira que recebe linhas.
+#[derive(Debug, Serialize)]
+pub struct PortfolioPlanDto {
+    pub portfolio_id: PortfolioId,
+    pub name: String,
+    pub plan: Plan,
+}
+
+/// A prévia com os planos: o que é novo, o que já existe e o que conflita.
 #[derive(Debug, Serialize)]
 pub struct PreviewResponse {
     #[serde(flatten)]
     pub preview: Preview,
+    /// O plano da carteira da rota (com uma carteira só, o plano inteiro).
     pub plan: Plan,
+    /// O plano de cada carteira que recebe linhas, a da rota primeiro.
+    pub plans: Vec<PortfolioPlanDto>,
+    pub institutions: Vec<InstitutionDto>,
+    /// Corretoras sem carteira.
+    pub needs_portfolio: usize,
+    /// O que a gravação confere (`decisions.digest`).
+    pub digest: String,
+    /// Todos os planos prontos e nenhuma corretora por escolher.
+    pub ready: bool,
+}
+
+/// O que a divisão pela corretora precisa saber da pessoa.
+struct Routing {
+    home: PortfolioId,
+    names: BTreeMap<PortfolioId, String>,
+    found: Vec<Institution>,
+    routes: BTreeMap<String, Route>,
+    /// A prévia de cada carteira; a da rota sempre (vazia, se nada vai para ela).
+    parts: BTreeMap<PortfolioId, Preview>,
+}
+
+impl Routing {
+    fn needs_portfolio(&self) -> usize {
+        self.routes
+            .values()
+            .filter(|r| r.portfolio.is_none())
+            .count()
+    }
+
+    /// A rota primeiro, depois as outras na ordem do id.
+    fn order(&self) -> Vec<PortfolioId> {
+        let mut order = vec![self.home];
+        order.extend(self.parts.keys().filter(|p| **p != self.home));
+        order
+    }
+}
+
+fn empty_preview(preview: &Preview) -> Preview {
+    Preview {
+        files: preview.files.clone(),
+        assets: Vec::new(),
+        unrecognized: Vec::new(),
+        ignored: Vec::new(),
+        summary: PreviewSummary::default(),
+    }
+}
+
+/// Para onde vai cada corretora e a prévia de cada carteira.
+async fn routing(
+    state: &AppState,
+    user: uuid::Uuid,
+    home: PortfolioId,
+    preview: &Preview,
+    request: &DecisionsRequest,
+) -> ApiResult<Routing> {
+    let portfolios = state.store.portfolios(user).await?;
+    let active: Vec<PortfolioId> = portfolios
+        .iter()
+        .filter(|p| p.archived_at.is_none())
+        .map(|p| p.id)
+        .collect();
+    let names = portfolios.into_iter().map(|p| (p.id, p.name)).collect();
+    let links: BTreeMap<String, PortfolioId> = state
+        .store
+        .b3_institutions(user)
+        .await?
+        .into_iter()
+        .map(|link| (link.institution, link.portfolio_id))
+        .collect();
+    let mut choices = BTreeMap::new();
+    for (key, choice) in &request.institutions {
+        let portfolio = PortfolioId(choice.portfolio_id);
+        if !active.contains(&portfolio) {
+            return Err(ApiError::validation(
+                "A carteira escolhida para a corretora nao existe ou esta arquivada.",
+            ));
+        }
+        choices.insert(institution_key(Some(key)), portfolio);
+    }
+    let found = b3_institutions::institutions(preview);
+    let routes = b3_institutions::route(&found, &active, &links, &choices);
+    let mut parts = b3_institutions::split(preview, &routes);
+    parts.entry(home).or_insert_with(|| empty_preview(preview));
+    Ok(Routing {
+        home,
+        names,
+        found,
+        routes,
+        parts,
+    })
+}
+
+/// Os planos de cada carteira, na ordem de [`Routing::order`].
+fn plans_of(
+    routing: &Routing,
+    books: &BTreeMap<PortfolioId, Book>,
+    request: &DecisionsRequest,
+) -> ApiResult<Vec<(PortfolioId, Plan)>> {
+    routing
+        .order()
+        .into_iter()
+        .map(|portfolio| {
+            let part = &routing.parts[&portfolio];
+            let book = books.get(&portfolio).ok_or_else(ApiError::internal)?;
+            let decisions = decisions_for(request, portfolio)?;
+            Ok((portfolio, b3_plan::plan(part, book, &decisions)))
+        })
+        .collect()
+}
+
+fn digest_of(routing: &Routing, plans: &[(PortfolioId, Plan)]) -> String {
+    let digests: Vec<(PortfolioId, &str)> = plans
+        .iter()
+        .map(|(p, plan)| (*p, plan.digest.as_str()))
+        .collect();
+    combined_digest(routing.home, &digests, &routing.routes)
 }
 
 pub async fn preview(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(home): WritablePortfolio,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> ApiResult<Json<PreviewResponse>> {
     let upload = read_upload(multipart).await?;
-    let decisions = decisions_of(&upload.decisions)?;
+    // Confere as decisões antes de ler as planilhas.
+    decisions_for(&upload.decisions, home)?;
     let preview = read_preview(upload.files).await?;
-    let book = state.store.b3_book(user.id).await?;
-    let plan = b3_plan::plan(&preview, &book, &decisions);
-    Ok(Json(PreviewResponse { preview, plan }))
+    let routing = routing(&state, user.id, home, &preview, &upload.decisions).await?;
+    let mut books = BTreeMap::new();
+    for portfolio in routing.parts.keys() {
+        books.insert(*portfolio, state.store.b3_book(user.id, *portfolio).await?);
+    }
+    let plans = plans_of(&routing, &books, &upload.decisions)?;
+    let needs_portfolio = routing.needs_portfolio();
+    let digest = digest_of(&routing, &plans);
+    let ready = needs_portfolio == 0 && plans.iter().all(|(_, plan)| plan.ready);
+    let institutions = routing
+        .found
+        .iter()
+        .map(|institution| {
+            let route = routing.routes.get(&institution.key);
+            InstitutionDto {
+                key: institution.key.clone(),
+                name: institution.name.clone(),
+                lines: institution.lines,
+                portfolio_id: route.and_then(|r| r.portfolio),
+                source: route.and_then(|r| r.source),
+            }
+        })
+        .collect();
+    let plans: Vec<PortfolioPlanDto> = plans
+        .into_iter()
+        .map(|(portfolio_id, plan)| PortfolioPlanDto {
+            portfolio_id,
+            name: routing
+                .names
+                .get(&portfolio_id)
+                .cloned()
+                .unwrap_or_default(),
+            plan,
+        })
+        .collect();
+    let plan = plans
+        .first()
+        .map(|p| p.plan.clone())
+        .ok_or_else(ApiError::internal)?;
+    Ok(Json(PreviewResponse {
+        preview,
+        plan,
+        plans,
+        institutions,
+        needs_portfolio,
+        digest,
+        ready,
+    }))
 }
 
 /// Uma linha que ficou de fora do que foi gravado.
 #[derive(Debug, Serialize)]
 pub struct NotImportedDto {
+    pub portfolio_id: PortfolioId,
     pub key: String,
     pub external_ref: String,
     pub reason_code: &'static str,
 }
 
+/// O que a gravação fez numa carteira.
+#[derive(Debug, Serialize)]
+pub struct PortfolioCommitDto {
+    pub portfolio_id: PortfolioId,
+    pub summary: PlanSummary,
+}
+
 /// O que a gravação fez.
 #[derive(Debug, Serialize)]
 pub struct CommitResponse {
+    /// A soma das carteiras.
     pub summary: PlanSummary,
+    pub portfolios: Vec<PortfolioCommitDto>,
     /// Linhas lidas que não entraram, com o motivo.
     pub not_imported: Vec<NotImportedDto>,
     /// Ativos que a pessoa deixou de fora.
@@ -287,20 +535,67 @@ pub struct CommitResponse {
     pub unrecognized: usize,
     /// Linhas deixadas de fora de propósito na leitura (liquidação, repetida...).
     pub ignored: usize,
+    /// Corretoras que viraram ligação nesta gravação.
+    pub linked_institutions: usize,
 }
 
 enum Refusal {
     Stale,
     Blocked(PlanSummary),
+    Invalid(ApiError),
+}
+
+/// A soma dos resumos das carteiras.
+fn summary_sum<'a>(summaries: impl IntoIterator<Item = &'a PlanSummary>) -> PlanSummary {
+    let mut total = PlanSummary::default();
+    for s in summaries {
+        total.assets_created += s.assets_created;
+        total.assets_updated += s.assets_updated;
+        total.assets_skipped += s.assets_skipped;
+        total.transactions_new += s.transactions_new;
+        total.transactions_existing += s.transactions_existing;
+        total.income_new += s.income_new;
+        total.income_replaced += s.income_replaced;
+        total.income_existing += s.income_existing;
+        total.openings += s.openings;
+        total.not_imported += s.not_imported;
+        total.conflicts += s.conflicts;
+        total.needs_confirmation += s.needs_confirmation;
+    }
+    total
+}
+
+/// As corretoras que a pessoa pediu para lembrar. A linha sem corretora não
+/// vira ligação.
+fn links_to_remember(request: &DecisionsRequest) -> ApiResult<Vec<InstitutionLink>> {
+    let mut links = Vec::new();
+    for (key, choice) in &request.institutions {
+        if !choice.remember {
+            continue;
+        }
+        let institution = institution_key(Some(key));
+        if institution.is_empty() {
+            return Err(ApiError::validation(
+                "Linha sem corretora nao vira ligacao: escolha a carteira a cada envio.",
+            ));
+        }
+        links.push(InstitutionLink {
+            institution,
+            portfolio_id: PortfolioId(choice.portfolio_id),
+        });
+    }
+    Ok(links)
 }
 
 pub async fn commit(
     State(state): State<AppState>,
     user: CurrentUser,
+    WritablePortfolio(home): WritablePortfolio,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> ApiResult<Json<CommitResponse>> {
     let upload = read_upload(multipart).await?;
-    let decisions = decisions_of(&upload.decisions)?;
+    decisions_for(&upload.decisions, home)?;
+    let remember = links_to_remember(&upload.decisions)?;
     let digest = upload
         .decisions
         .digest
@@ -310,26 +605,38 @@ pub async fn commit(
             ApiError::validation("Envie o resumo (digest) da previa que voce conferiu.")
         })?;
     let preview = read_preview(upload.files).await?;
+    let routing = routing(&state, user.id, home, &preview, &upload.decisions).await?;
+    let needs_portfolio = routing.needs_portfolio();
+    let targets: Vec<PortfolioId> = routing.parts.keys().copied().collect();
     let outcome = state
         .store
-        .commit_b3_import(user.id, |book| {
-            let plan = b3_plan::plan(&preview, book, &decisions);
-            if plan.digest != digest {
+        .commit_b3_import(user.id, &targets, &remember, |books| {
+            let plans = plans_of(&routing, books, &upload.decisions).map_err(Refusal::Invalid)?;
+            let ready = plans.iter().all(|(_, plan)| plan.ready);
+            if digest_of(&routing, &plans) != digest {
                 Err(Refusal::Stale)
-            } else if !plan.ready {
-                Err(Refusal::Blocked(plan.summary.clone()))
+            } else if !ready || needs_portfolio > 0 {
+                Err(Refusal::Blocked(summary_sum(
+                    plans.iter().map(|(_, p)| &p.summary),
+                )))
             } else {
-                Ok(plan)
+                Ok(plans)
             }
         })
         .await?;
     let applied = match outcome {
         Ok(applied) => applied,
         Err(Refusal::Stale) => return Err(preview_stale()),
-        Err(Refusal::Blocked(summary)) => return Err(import_blocked(&summary)),
+        Err(Refusal::Blocked(summary)) => return Err(import_blocked(&summary, needs_portfolio)),
+        Err(Refusal::Invalid(error)) => return Err(error),
     };
     after_commit(&state, &applied);
-    Ok(Json(response_of(&preview, &applied)))
+    Ok(Json(response_of(
+        &preview,
+        &routing,
+        &applied,
+        remember.len(),
+    )))
 }
 
 /// Depois de gravar, os ativos novos buscam cotação e histórico de dividendos
@@ -357,40 +664,135 @@ fn after_commit(state: &AppState, applied: &Applied) {
     }
 }
 
-fn response_of(preview: &Preview, applied: &Applied) -> CommitResponse {
+fn response_of(
+    preview: &Preview,
+    routing: &Routing,
+    applied: &Applied,
+    linked_institutions: usize,
+) -> CommitResponse {
     let mut not_imported = Vec::new();
-    for asset in &preview.assets {
-        let refs = asset
-            .trades
-            .iter()
-            .map(|t| &t.external_ref)
-            .chain(asset.events.iter().map(|e| &e.external_ref))
-            .chain(asset.income.iter().map(|i| &i.external_ref));
-        for external_ref in refs {
-            if let Some(line) = applied.plan.lines.get(external_ref) {
-                if line.status == LineState::NotImported {
-                    not_imported.push(NotImportedDto {
-                        key: asset.key.clone(),
-                        external_ref: external_ref.clone(),
-                        reason_code: line.reason_code.unwrap_or("not_imported"),
-                    });
+    for (portfolio, plan) in &applied.plans {
+        let Some(part) = routing.parts.get(portfolio) else {
+            continue;
+        };
+        for asset in &part.assets {
+            let refs = asset
+                .trades
+                .iter()
+                .map(|t| &t.external_ref)
+                .chain(asset.events.iter().map(|e| &e.external_ref))
+                .chain(asset.income.iter().map(|i| &i.external_ref));
+            for external_ref in refs {
+                if let Some(line) = plan.lines.get(external_ref) {
+                    if line.status == LineState::NotImported {
+                        not_imported.push(NotImportedDto {
+                            portfolio_id: *portfolio,
+                            key: asset.key.clone(),
+                            external_ref: external_ref.clone(),
+                            reason_code: line.reason_code.unwrap_or("not_imported"),
+                        });
+                    }
                 }
             }
         }
     }
     CommitResponse {
-        summary: applied.plan.summary.clone(),
+        summary: summary_sum(applied.plans.iter().map(|(_, p)| &p.summary)),
+        portfolios: applied
+            .plans
+            .iter()
+            .map(|(portfolio_id, plan)| PortfolioCommitDto {
+                portfolio_id: *portfolio_id,
+                summary: plan.summary.clone(),
+            })
+            .collect(),
         not_imported,
         skipped_assets: applied
-            .plan
-            .assets
+            .plans
             .iter()
+            .flat_map(|(_, plan)| plan.assets.iter())
             .filter(|a| a.action == AssetAction::Skip)
             .map(|a| a.key.clone())
             .collect(),
         unrecognized: preview.unrecognized.len(),
         ignored: preview.ignored.iter().map(|i| i.count).sum(),
+        linked_institutions,
     }
+}
+
+// ------------------------------------------------- ligações de corretora --
+
+/// Uma corretora ligada a uma carteira.
+#[derive(Debug, Serialize)]
+pub struct InstitutionLinkDto {
+    /// A chave da corretora (o texto da planilha sem acento nem caixa).
+    pub institution: String,
+    pub portfolio_id: PortfolioId,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstitutionLinksResponse {
+    pub institutions: Vec<InstitutionLinkDto>,
+}
+
+/// `PUT /imports/b3/institutions`: liga a corretora a uma carteira, ou
+/// desliga com `portfolio_id: null`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstitutionLinkRequest {
+    /// Como a planilha escreve (ou a chave da prévia): vira a chave.
+    pub institution: String,
+    pub portfolio_id: Option<Uuid>,
+}
+
+async fn links_response(state: &AppState, user: Uuid) -> ApiResult<InstitutionLinksResponse> {
+    let institutions = state
+        .store
+        .b3_institutions(user)
+        .await?
+        .into_iter()
+        .map(|link| InstitutionLinkDto {
+            institution: link.institution,
+            portfolio_id: link.portfolio_id,
+        })
+        .collect();
+    Ok(InstitutionLinksResponse { institutions })
+}
+
+/// `GET /imports/b3/institutions`: as ligações da pessoa (rota da pessoa).
+pub async fn institutions(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<InstitutionLinksResponse>> {
+    Ok(Json(links_response(&state, user.id).await?))
+}
+
+pub async fn save_institution(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(body): ApiJson<InstitutionLinkRequest>,
+) -> ApiResult<Json<InstitutionLinksResponse>> {
+    let institution = institution_key(Some(&body.institution));
+    if institution.is_empty() {
+        return Err(ApiError::validation("Informe a corretora."));
+    }
+    if let Some(id) = body.portfolio_id {
+        let portfolio = state
+            .store
+            .portfolio(user.id, PortfolioId(id))
+            .await?
+            .ok_or_else(|| ApiError::validation("A carteira da ligacao nao existe."))?;
+        if portfolio.archived_at.is_some() {
+            return Err(ApiError::validation(
+                "A carteira da ligacao esta arquivada.",
+            ));
+        }
+    }
+    state
+        .store
+        .set_b3_institution(user.id, &institution, body.portfolio_id.map(PortfolioId))
+        .await?;
+    Ok(Json(links_response(&state, user.id).await?))
 }
 
 /// Um arquivo cuja leitura entrou em pânico. Guarda só o nome que a pessoa
@@ -443,6 +845,56 @@ fn outcome_of(bytes: &[u8]) -> FileOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decisions_of_a_portfolio_override_the_general_ones() {
+        let portfolio = PortfolioId(Uuid::new_v4());
+        let request: DecisionsRequest = serde_json::from_value(serde_json::json!({
+            "assets": { "WEGE3": { "skip": true }, "KNRI11": { "asset_class": "br_reits" } },
+            "portfolios": { portfolio.as_uuid().to_string(): { "assets": { "WEGE3": { "opening": { "quantity": 5 } } } } },
+            "institutions": { "Corretora Ficticia": { "portfolio_id": portfolio.as_uuid(), "remember": true }, "": { "portfolio_id": portfolio.as_uuid() } }
+        }))
+        .unwrap();
+        let own = decisions_for(&request, portfolio).unwrap();
+        assert!(!own.assets["WEGE3"].skip);
+        assert_eq!(
+            own.assets["WEGE3"].opening.unwrap().quantity,
+            Decimal::from(5)
+        );
+        assert_eq!(own.assets["KNRI11"].asset_class, Some(AssetClass::BrReits));
+        let other = decisions_for(&request, PortfolioId(Uuid::new_v4())).unwrap();
+        assert!(other.assets["WEGE3"].skip);
+        let links = links_to_remember(&request).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].institution, "corretora ficticia");
+        // Pedir para lembrar a linha sem corretora é recusado.
+        let bad: DecisionsRequest = serde_json::from_value(serde_json::json!({
+            "institutions": { " ": { "portfolio_id": portfolio.as_uuid(), "remember": true } }
+        }))
+        .unwrap();
+        assert!(links_to_remember(&bad).is_err());
+    }
+
+    #[test]
+    fn summaries_add_up() {
+        let one = PlanSummary {
+            assets_created: 1,
+            transactions_new: 3,
+            conflicts: 1,
+            ..PlanSummary::default()
+        };
+        let total = summary_sum([&one, &one]);
+        assert_eq!(
+            (
+                total.assets_created,
+                total.transactions_new,
+                total.conflicts
+            ),
+            (2, 6, 2)
+        );
+        let blocked = import_blocked(&total, 3);
+        assert!(blocked.detail.contains("3 corretora(s)"));
+    }
 
     #[test]
     fn display_name_keeps_only_the_file_name() {

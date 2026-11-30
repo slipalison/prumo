@@ -205,6 +205,7 @@ async fn asset(store: &Store, user: Uuid, symbol: &str) {
     store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: AssetClass::BrReits,
                 symbol: Some(symbol.to_owned()),

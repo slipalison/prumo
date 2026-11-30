@@ -16,14 +16,16 @@ use uuid::Uuid;
 
 use super::dto::decimal_out;
 use super::{AppState, CurrentUser};
-use crate::domain::panel::{self, DayPoint, MonthEnd, MonthReturn, MonthSummary, MonthTotals};
+use crate::domain::panel::{
+    self, DayPoint, DayReference, MonthEnd, MonthReturn, MonthSummary, MonthTotals,
+};
 use crate::domain::performance::to_percent;
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::ApiResult;
 use crate::history::IndexCode;
 use crate::performance::{local_date, price_symbol, series};
 use crate::service::{self, PriceSource};
-use crate::store::{Transaction, TransactionFilter};
+use crate::store::{Snapshot, Transaction, TransactionFilter};
 
 /// Casas do percentual (0,0123%).
 const PERCENT_DP: u32 = 4;
@@ -139,24 +141,20 @@ impl MonthDto {
     }
 }
 
-pub async fn month(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<MonthDto>> {
+pub async fn month(State(state): State<AppState>, scope: Scope) -> ApiResult<Json<MonthDto>> {
     let now = OffsetDateTime::now_utc();
     let today = local_date(now);
-    let points: Vec<DayPoint> = series(
-        &state.store,
-        &Scope::One(PortfolioId::first_of(user.id)),
-        now,
-    )
-    .await?
-    .into_iter()
-    .map(|p| DayPoint {
-        date: p.date,
-        market_value: p.market_value,
-        net_flow: p.net_flow,
-        income: p.income,
-        quota_value: p.quota_value,
-    })
-    .collect();
+    let points: Vec<DayPoint> = series(&state.store, &scope, now)
+        .await?
+        .into_iter()
+        .map(|p| DayPoint {
+            date: p.date,
+            market_value: p.market_value,
+            net_flow: p.net_flow,
+            income: p.income,
+            quota_value: p.quota_value,
+        })
+        .collect();
     let cdi = match panel::cdi_from(&points, today) {
         Some(from) => {
             state
@@ -197,20 +195,35 @@ pub struct DayReferencesDto {
     assets: Vec<DayReferenceDto>,
 }
 
+/// A referência de uma linha da carteira juntando as partes dela (em "Todas",
+/// o mesmo papel em várias carteiras): só existe se toda parte tem a sua; as
+/// quantidades e o dinheiro somam, e o fechamento é o mesmo (mesmo papel).
+fn joined(references: Vec<Option<DayReference>>) -> Option<DayReference> {
+    let mut references = references.into_iter();
+    let mut total = references.next()??;
+    for reference in references {
+        let reference = reference?;
+        total.previous_close = total.previous_close.or(reference.previous_close);
+        total.date = total.date.max(reference.date);
+        total.previous_quantity += reference.previous_quantity;
+        total.bought += reference.bought;
+        total.sold += reference.sold;
+    }
+    Some(total)
+}
+
 pub async fn day_reference(
     State(state): State<AppState>,
     user: CurrentUser,
+    scope: Scope,
 ) -> ApiResult<Json<DayReferencesDto>> {
     let today = local_date(OffsetDateTime::now_utc());
-    let view = service::portfolio(
-        &state.store,
-        user.id,
-        &Scope::One(PortfolioId::first_of(user.id)),
-    )
-    .await?;
+    let view = service::portfolio(&state.store, user.id, &scope).await?;
     // Cada ativo mede contra a foto anterior ao dia da cotação dele: no fim de
-    // semana a cotação de sexta mede contra quinta, não contra ela mesma.
-    let mut by_price_date: BTreeMap<Date, Vec<&service::AssetView>> = BTreeMap::new();
+    // semana a cotação de sexta mede contra quinta, não contra ela mesma. A
+    // foto é a da carteira de cada parte.
+    let mut wanted: Vec<(PortfolioId, Date)> = Vec::new();
+    let mut priced: Vec<(Date, &service::AssetView)> = Vec::new();
     for asset in &view.assets {
         let (Some(_), Some(at), PriceSource::Quote) = (
             price_symbol(asset),
@@ -219,60 +232,70 @@ pub async fn day_reference(
         ) else {
             continue;
         };
-        by_price_date.entry(local_date(at)).or_default().push(asset);
+        let price_date = local_date(at);
+        priced.push((price_date, asset));
+        for part in &asset.parts {
+            if !wanted.contains(&(part.portfolio_id, price_date)) {
+                wanted.push((part.portfolio_id, price_date));
+            }
+        }
     }
-    let mut snapshots = Vec::new();
-    for (price_date, group) in by_price_date {
-        if let Some(snapshot) = state
-            .store
-            .snapshot_before(PortfolioId::first_of(user.id), price_date)
-            .await?
-        {
-            snapshots.push((price_date, snapshot, group));
+    let mut snapshots: BTreeMap<(PortfolioId, Date), Snapshot> = BTreeMap::new();
+    for (portfolio, price_date) in wanted {
+        if let Some(snapshot) = state.store.snapshot_before(portfolio, price_date).await? {
+            snapshots.insert((portfolio, price_date), snapshot);
         }
     }
     // Os lançamentos depois da foto mais antiga, de uma vez: a quantidade de
     // agora já conta todos eles, então nenhum fica de fora (nem o de data
     // futura).
-    let entries = match snapshots.iter().map(|(_, s, _)| s.date).min() {
+    let entries = match snapshots.values().map(|s| s.date).min() {
         Some(oldest) => {
             let filter = TransactionFilter {
                 asset_id: None,
                 from: Some(oldest + Duration::days(1)),
                 to: None,
             };
-            state.store.transactions(user.id, filter).await?
+            state.store.transactions(&scope, filter).await?
         }
         None => Vec::new(),
     };
     let mut assets = Vec::new();
-    for (price_date, snapshot, group) in snapshots {
-        for asset in group {
-            let id = asset.asset.id;
-            let position = snapshot.positions.iter().find(|p| p.asset_id == id);
-            let own: Vec<_> = entries
-                .iter()
-                .filter(|t| t.asset_id == Some(id))
-                .map(Transaction::entry)
-                .collect();
-            let trades = panel::day_trades(&own, snapshot.date);
-            if let Some(reference) = panel::day_reference(
-                position,
-                snapshot.date,
-                price_date,
-                today,
-                asset.asset.quantity,
-                trades,
-            ) {
-                assets.push(DayReferenceDto {
-                    asset_id: id,
-                    previous_close: reference.previous_close,
-                    date: day(reference.date),
-                    previous_quantity: reference.previous_quantity,
-                    bought: reference.bought,
-                    sold: reference.sold,
-                });
-            }
+    for (price_date, asset) in priced {
+        let references = asset
+            .parts
+            .iter()
+            .map(|part| {
+                let snapshot = snapshots.get(&(part.portfolio_id, price_date))?;
+                let position = snapshot
+                    .positions
+                    .iter()
+                    .find(|p| p.asset_id == part.asset_id);
+                let own: Vec<_> = entries
+                    .iter()
+                    .filter(|t| t.asset_id == Some(part.asset_id))
+                    .map(Transaction::entry)
+                    .collect();
+                let trades = panel::day_trades(&own, snapshot.date);
+                panel::day_reference(
+                    position,
+                    snapshot.date,
+                    price_date,
+                    today,
+                    part.quantity,
+                    trades,
+                )
+            })
+            .collect();
+        if let Some(reference) = joined(references) {
+            assets.push(DayReferenceDto {
+                asset_id: asset.asset.id,
+                previous_close: reference.previous_close,
+                date: day(reference.date),
+                previous_quantity: reference.previous_quantity,
+                bought: reference.bought,
+                sold: reference.sold,
+            });
         }
     }
     Ok(Json(DayReferencesDto { assets }))
@@ -284,6 +307,27 @@ mod tests {
     use crate::domain::performance::Accrued;
     use rust_decimal_macros::dec;
     use time::macros::date;
+
+    #[test]
+    fn a_joined_reference_needs_every_part_and_sums_them() {
+        let one = |quantity: Decimal, close: Option<Decimal>| DayReference {
+            previous_close: close,
+            date: date!(2026 - 11 - 24),
+            previous_quantity: quantity,
+            bought: dec!(10),
+            sold: dec!(1),
+        };
+        let both = joined(vec![
+            Some(one(dec!(5), None)),
+            Some(one(dec!(3), Some(dec!(9)))),
+        ])
+        .unwrap();
+        assert_eq!(both.previous_quantity, dec!(8));
+        assert_eq!(both.previous_close, Some(dec!(9)));
+        assert_eq!((both.bought, both.sold), (dec!(20), dec!(2)));
+        assert_eq!(joined(vec![Some(one(dec!(5), None)), None]), None);
+        assert_eq!(joined(Vec::new()), None);
+    }
 
     #[test]
     fn an_empty_series_serializes_with_nulls_and_zeros() {

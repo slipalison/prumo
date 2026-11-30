@@ -340,6 +340,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/transactions/{id}",
             patch(ledger::update).delete(ledger::delete),
         )
+        .route("/transfers", post(ledger::create_transfer))
+        .route(
+            "/imports/b3/institutions",
+            get(b3_import::institutions).put(b3_import::save_institution),
+        )
         .route("/income", get(income::list).post(income::create))
         .route("/income/summary", get(income::summary))
         .route("/income/entitlement", get(income::entitlement))

@@ -337,12 +337,64 @@ sobrepõe, grava zero: tudo já existe pelo `external_ref`.
   seria redundante (a tarefa a sobrescreve) e deixaria o passado errado até
   lá; a tela mostra o aviso de reconstrução enquanto isso.
 - **Caixa:** é calculado do livro e só conta provento recebido e venda a
-  partir de `users.cash_since`. Importar anos de histórico não enche o caixa:
+  partir do `cash_since` da carteira (`portfolios.cash_since`). Importar anos de histórico não enche o caixa:
   só o que tem data de `cash_since` em diante entra (por exemplo, uma venda
   de ontem que o "Já comprei" não registrou).
 - **Renda:** lê o livro de proventos direto, sem cache no servidor.
 - **Ativos novos** buscam cotação e histórico de dividendos em segundo plano.
 - **Tela:** invalida carteira, lançamentos, Renda, caixa, saúde e Desempenho.
+
+## Várias carteiras: cada corretora numa carteira
+
+O extrato da B3 é do CPF inteiro, de todas as corretoras. Quem tem mais de uma
+carteira (aposentadoria numa corretora, reserva noutra) liga cada corretora a
+uma carteira (resposta 3 do dono); as linhas vão para a carteira pela coluna
+**"Instituição"**, que as quatro planilhas trazem. A regra pura é
+`backend/src/domain/b3_institutions.rs`.
+
+**A chave da corretora** é o texto da coluna sem acento, caixa nem espaço a
+mais (`CORRETORA FICTÍCIA  S.A.` e `Corretora Ficticia S.A.` são a mesma);
+linha sem corretora tem a chave vazia.
+
+**Para onde vai cada corretora**, nesta ordem:
+
+1. com uma carteira ativa só, tudo vai para ela, sem pergunta (é o caso de
+   todo mundo até a segunda carteira existir: nada muda);
+2. a escolha da tela neste envio (`decisions.institutions`);
+3. a ligação gravada (`portfolio_b3_institutions`, por pessoa), se a carteira
+   dela não estiver arquivada;
+4. sem nada disso, a corretora fica **por escolher**: as linhas dela não entram
+   em plano nenhum e a gravação fica travada (`422 import_blocked`) até a
+   pessoa escolher.
+
+A escolha com `remember: true` vira ligação na mesma transação da gravação; a
+ligação também se grava e se desfaz em `PUT /imports/b3/institutions`. Linha
+sem corretora não vira ligação: escolhe-se a cada envio.
+
+**Um plano por carteira.** Cada ativo da prévia é dividido pelas carteiras das
+corretoras das linhas (o palpite de classe e o nome ficam os do ativo inteiro;
+os totais são refeitos com as linhas de cada carteira), e cada carteira tem o
+próprio plano contra o próprio livro: saldo inicial, conflito e o que já
+existe são de cada uma. O mesmo papel comprado em duas corretoras ligadas a
+carteiras diferentes vira um ativo em cada carteira (mesmo ticker em duas
+carteiras é permitido). As decisões de `assets` valem para todas as
+carteiras; `decisions.portfolios[id].assets` vale por cima, numa carteira só
+(o saldo inicial do mesmo papel em duas carteiras é de cada uma).
+
+**O `digest` do envio** junta o `digest` de cada plano e o destino de cada
+corretora: mudar uma escolha muda o `digest`, e a prévia velha não grava.
+Quando só a carteira da rota recebe linhas, ele é o `digest` do plano dela,
+como sempre foi.
+
+**Sem duplicar entre carteiras.** O `external_ref` que já está no livro de
+qualquer carteira da pessoa conta como "já existe" (lançamentos e proventos):
+se a corretora mudou de carteira depois de uma importação, reimportar não
+duplica as linhas antigas na carteira nova. Para levar a posição de uma
+carteira à outra, use a transferência (`POST /transfers`).
+
+**Locks.** A gravação trava `b3_import:{carteira}` de cada carteira do envio,
+em ordem (a da carteira 1 é a chave de antes, o id da pessoa), e espera a
+rodada dos proventos automáticos (a chave da pessoa e a de cada carteira).
 
 ## Privacidade
 

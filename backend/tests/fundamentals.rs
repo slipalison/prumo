@@ -379,6 +379,7 @@ async fn asset(store: &Store, user: Uuid, class: AssetClass, symbol: Option<&str
     store
         .insert_asset(
             user,
+            prumo::domain::portfolio::PortfolioId::first_of(user),
             &NewAsset {
                 asset_class: class,
                 symbol: symbol.map(str::to_owned),

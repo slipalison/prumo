@@ -8,8 +8,10 @@
 //! - o **preço** é o último observado em ou antes do dia, em reais (o
 //!   fechamento real, ou o que a foto daquele dia guardou);
 //! - o **fluxo** sai dos lançamentos do dia ([`movement`]): compra e venda pelo
-//!   dinheiro que de fato entrou ou saiu, com as taxas; saldo inicial e ajuste
-//!   de ativo cotado pelo preço do dia; evento societário sem dinheiro;
+//!   dinheiro que de fato entrou ou saiu, com as taxas; saldo inicial, ajuste e
+//!   transferência entre carteiras de ativo cotado pelo preço do dia (a
+//!   transferência de renda fixa por valor, pelo valor); evento societário sem
+//!   dinheiro;
 //! - o **provento** recebido no dia (data de pagamento, valor líquido) é
 //!   retorno: entra na cota como dinheiro que a carteira rendeu e saiu para a
 //!   pessoa, e não conta como aporte nem como retirada.
@@ -91,7 +93,14 @@ pub fn movement(entry: &Entry, by_value: bool) -> Option<Purchase> {
         Kind::ReverseSplit => (-q, Decimal::ZERO),
         // Na renda fixa por valor o saldo inicial é o próprio valor aplicado.
         Kind::Opening if by_value => (q, q),
-        Kind::Opening | Kind::Adjustment => return None,
+        // Transferência entre carteiras: na renda fixa por valor, o saldo que
+        // sai (ou entra) é o próprio valor.
+        Kind::TransferIn if by_value => (q, q),
+        Kind::TransferOut if by_value => (-q, -q),
+        // Ativo cotado: as cotas saem (ou entram) pelo preço do dia, como a
+        // posição que veio de fora. Em "Todas" a saída de uma carteira e a
+        // entrada na outra se anulam no fluxo (mesmo dia, mesmo preço).
+        Kind::Opening | Kind::Adjustment | Kind::TransferOut | Kind::TransferIn => return None,
     };
     Some(Purchase {
         asset_id: Uuid::nil(),
@@ -521,6 +530,72 @@ mod tests {
         // Tirou 4 à mão: retirada pelo preço do dia.
         assert_eq!(days[1].net_flow, dec!(-100));
         assert_eq!(days[1].quota.value, dec!(1.25));
+    }
+
+    #[test]
+    fn a_transfer_between_portfolios_is_flow_at_the_price_of_the_day_and_cancels_out() {
+        let prices = vec![(D1, dec!(100)), (D2, dec!(110)), (D3, dec!(121))];
+        let buy = entry(Kind::Buy, D1, 1, dec!(10), Some(dec!(100)));
+        // Carteira de origem: 4 cotas saem em D2, pelo custo médio (R$ 100).
+        let origin = asset(
+            Uuid::from_u128(1),
+            vec![
+                buy.clone(),
+                entry(Kind::TransferOut, D2, 2, dec!(4), Some(dec!(100))),
+            ],
+            prices.clone(),
+        );
+        let destination = asset(
+            Uuid::from_u128(2),
+            vec![entry(Kind::TransferIn, D2, 3, dec!(4), Some(dec!(100)))],
+            prices.clone(),
+        );
+        let alone = asset(Uuid::from_u128(1), vec![buy], prices);
+        let from = rebuild(&[origin], &[], None, D1, D3);
+        let to = rebuild(&[destination], &[], None, D1, D3);
+        let without = rebuild(&[alone], &[], None, D1, D3);
+        // Sai e entra pelo valor de mercado do dia (4 × 110), não pelo custo.
+        assert_eq!(from[1].net_flow, dec!(-440));
+        assert_eq!(to[1].net_flow, dec!(440));
+        assert_eq!(from[1].net_flow + to[1].net_flow, Decimal::ZERO);
+        assert_eq!(from[1].purchase_cost + to[1].purchase_cost, Decimal::ZERO);
+        // A cota da origem é a de quem não transferiu; a do destino começa no
+        // dia e anda com o preço.
+        assert_eq!(quotas(&from), quotas(&without));
+        assert_eq!(to[2].quota.value, dec!(1.1));
+        // "Todas" (`performance::aggregate`): a transferência some na soma e a
+        // cota é a de quem não transferiu nada.
+        let totals = |days: &[Day]| -> Vec<crate::domain::performance::DayTotals> {
+            days.iter()
+                .map(|d| crate::domain::performance::DayTotals {
+                    date: d.date,
+                    market_value: d.market_value,
+                    net_flow: d.net_flow,
+                    income: d.income,
+                    purchase_cost: d.purchase_cost,
+                })
+                .collect()
+        };
+        let all = crate::domain::performance::aggregate(&[totals(&from), totals(&to)]);
+        let alone = crate::domain::performance::aggregate(&[totals(&without)]);
+        let values = |days: &[crate::domain::performance::AggregateDay]| -> Vec<Decimal> {
+            days.iter().map(|d| d.quota.value).collect()
+        };
+        assert_eq!(values(&all), values(&alone));
+        assert_eq!(all[1].totals.net_flow, Decimal::ZERO);
+        // Renda fixa por valor: o saldo sai e entra pelo próprio valor.
+        let out = movement(
+            &entry(Kind::TransferOut, D2, 1, dec!(300), Some(dec!(1))),
+            true,
+        )
+        .unwrap();
+        assert_eq!((out.quantity, out.value), (dec!(-300), dec!(-300)));
+        let into = movement(&entry(Kind::TransferIn, D2, 1, dec!(300), None), true).unwrap();
+        assert_eq!((into.quantity, into.value), (dec!(300), dec!(300)));
+        assert_eq!(
+            movement(&entry(Kind::TransferIn, D2, 1, dec!(3), None), false),
+            None
+        );
     }
 
     #[test]

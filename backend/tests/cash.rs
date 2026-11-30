@@ -141,8 +141,8 @@ fn day_date(offset: i64) -> Date {
 /// Recua o início do caixa da pessoa: uma pessoa nova só conta o que vem de hoje em diante.
 async fn start_cash_at(env: &Env, p: &Person, days_ago: i32) {
     sqlx::query(
-        "update users set cash_since = (now() at time zone 'America/Sao_Paulo')::date - $2::int
-          where email = $1",
+        "update portfolios set cash_since = (now() at time zone 'America/Sao_Paulo')::date - $2::int
+          where user_id = (select id from users where email = $1)",
     )
     .bind(&p.email)
     .bind(days_ago)
