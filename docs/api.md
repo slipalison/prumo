@@ -737,8 +737,10 @@ Método em `docs/painel.md`.
   "as_of": "2026-11-25",
   "month_starts_on": "2026-11-01",
   "previous_month_end": { "date": "2026-10-30", "value": 112000.0 },
-  "current_return": { "from": "2026-10-30", "to": "2026-11-25", "return_percent": 1.84, "full_window": true },
-  "previous_return": { "from": "2026-09-30", "to": "2026-10-30", "return_percent": 2.31, "full_window": true },
+  "current_return": { "from": "2026-10-30", "to": "2026-11-25", "return_percent": 1.84, "full_window": true,
+                      "cdi_percent": 0.92, "cdi_as_of": "2026-11-25" },
+  "previous_return": { "from": "2026-09-30", "to": "2026-10-30", "return_percent": 2.31, "full_window": true,
+                       "cdi_percent": 1.05, "cdi_as_of": "2026-10-30" },
   "current": { "income": 410.25, "contribution": 1500.0 },
   "previous": { "income": 380.0, "contribution": 1200.0 }
 }
@@ -747,6 +749,14 @@ Método em `docs/painel.md`.
 `as_of` é `null` sem série (os demais vêm nulos ou zerados). `previous_month_end`
 e `previous_return` são `null` quando a série começou depois. `income` é líquido;
 `contribution`, aportes menos retiradas.
+
+`cdi_percent` é o CDI acumulado na **mesma janela** da rentabilidade (de `from`,
+o fechamento de base, até a última taxa publicada), em %, com 4 casas;
+`cdi_as_of` é até onde ele foi (o dia seguinte à última taxa: o CDI de hoje sai
+amanhã, então no mês corrente ele costuma ir até hoje e a carteira até agora).
+Os dois são `null` quando nenhuma taxa da janela foi publicada (nos primeiros
+dias do mês, antes de sair a taxa do dia de base). Com eles a tela diz "x% do CDI no mês" (`return_percent ÷
+cdi_percent`, só com o CDI positivo; ver `percentOf` em `docs/design.md`).
 
 ### `GET /api/v1/portfolio/day-reference`
 

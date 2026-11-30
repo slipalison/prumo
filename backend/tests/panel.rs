@@ -126,6 +126,22 @@ async fn panel_end_to_end() {
         month.body["previous_month_end"].is_object(),
         yesterday < first_of_month
     );
+    // A rentabilidade do mês mede de ontem (a primeira foto ou o fim do mês
+    // passado) a hoje; o CDI vai na mesma janela e, sem taxa publicada,
+    // fica sem número.
+    let current = &month.body["current_return"];
+    assert_eq!(current["from"], yesterday.to_string());
+    assert_eq!(current["cdi_percent"], Value::Null);
+    assert_eq!(current["cdi_as_of"], Value::Null);
+    // Com a taxa de ontem publicada (fictícia), o CDI rende de ontem para hoje.
+    db.store
+        .upsert_index(IndexCode::Cdi, &vec![(yesterday, dec!(0.05))])
+        .await
+        .unwrap();
+    let with_cdi = get(&app.router, "/api/v1/portfolio/month").await;
+    let current = &with_cdi.body["current_return"];
+    assert_eq!(current["cdi_percent"], 0.05);
+    assert_eq!(current["cdi_as_of"], today.to_string());
 
     // O fechamento anterior vem da foto de ontem, não da cotação de agora.
     let reference = get(&app.router, "/api/v1/portfolio/day-reference").await;

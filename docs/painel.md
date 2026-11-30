@@ -15,6 +15,15 @@ Tudo sai da série diária (`portfolio_snapshots`, mais a foto parcial de hoje).
 - **Rentabilidade**: TWR pela cota, do fechamento do mês anterior até hoje; ao
   lado, a do mês anterior (do fechamento de dois meses atrás ao do mês passado).
   Série que começou no meio do mês mede da primeira cota (`full_window: false`).
+- **CDI do mês**: em cada rentabilidade, o CDI acumulado na mesma janela, da
+  mesma base (o último fechamento do mês anterior, ou a primeira cota) até a
+  última taxa publicada (`cdi_percent`, `cdi_as_of`), pela conta do Desempenho
+  (`Π (1 + taxa/100) − 1` sobre as datas `base <= d < fim`). O CDI de hoje só
+  sai amanhã: no mês corrente ele vai até hoje, e a carteira até agora (a foto
+  parcial). Sem taxa publicada na janela (nos primeiros dias do mês, antes de
+  sair a taxa do dia de base), os dois vêm `null` e a tela não compara. Com
+  eles, a tela diz "x% do CDI no mês" (`percentOf`, só com o CDI positivo; com
+  ele parado, a diferença).
 - **Proventos**: soma do `income` (líquido) dos dias do mês; o anterior, inteiro.
 - **Aporte**: soma do `net_flow` dos dias (aportes menos retiradas).
 
