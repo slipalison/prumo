@@ -45,7 +45,7 @@ export const NOT_APPLICABLE_TEXT: Record<NotApplicableReason, string> = {
   insurer:
     "Seguradora: o plano de contas da CVM para seguradora não tem receita líquida, dívida nem EBITDA. O que vale para ela é lucro, patrimônio e ROE.",
   holding:
-    "Holding: o lucro vem das participações (equivalência patrimonial), não da receita; por isso margem, dívida sobre EBITDA e crescimento da receita não se aplicam.",
+    "Holding: o lucro vem das participações, não da receita; margem, dívida sobre EBITDA e crescimento da receita não se aplicam.",
 };
 
 /** A dica quando só se sabe que é instituição financeira (o motivo `financial_template`). */
@@ -85,12 +85,13 @@ export const QUALITY_CUTS = {
 
 /**
  * O número contra o corte da regra da pessoa, em texto neutro (sem verde nem
- * vermelho: a folha informa, a Análise é quem diz o que passa): "acima de 10%
- * (sua regra)". Sem a regra ligada, ou sem o número, nada.
+ * vermelho: a folha informa, a Análise é quem diz o que passa): "acima da
+ * regra de 10%". Curto para caber numa linha da coluna. Sem a regra ligada, ou
+ * sem o número, nada.
  */
 export function cutNote(cut: QualityCut, value: number | null, enabled: ReadonlySet<AnalysisRuleId>): string | null {
   if (value === null || !enabled.has(cut.rule)) return null;
   const diff = value - cut.limit;
-  if (Math.abs(diff) < 1e-9) return `igual a ${cut.label} (sua regra)`;
-  return `${diff > 0 ? "acima" : "abaixo"} de ${cut.label} (sua regra)`;
+  if (Math.abs(diff) < 1e-9) return `igual à regra de ${cut.label}`;
+  return `${diff > 0 ? "acima" : "abaixo"} da regra de ${cut.label}`;
 }

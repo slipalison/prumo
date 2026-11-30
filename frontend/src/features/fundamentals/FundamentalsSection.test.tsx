@@ -90,10 +90,10 @@ describe("Fundamentos na folha do ativo", () => {
     setFundamentals([company()]);
     const { section } = await openSection(/ITSA4/, "ITSA4");
     await within(section).findByText("Últimos 12 meses, até 30/09/2026");
-    await waitFor(() => expect(value(section, "ROE")).toHaveTextContent("15,0%acima de 10% (sua regra)"));
-    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("1,0×abaixo de 3,0× (sua regra)");
+    await waitFor(() => expect(value(section, "ROE")).toHaveTextContent("15,0%acima da regra de 10%"));
+    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("1,0×abaixo da regra de 3,0×");
     // Margem líquida não tem regra com corte por empresa: fica só o número.
-    expect(value(section, "Margem líquida")).not.toHaveTextContent("sua regra");
+    expect(value(section, "Margem líquida")).not.toHaveTextContent("da regra");
     expect(section.querySelector(".fundamentals__rule")).not.toHaveClass("is-up");
   });
 
@@ -102,15 +102,15 @@ describe("Fundamentos na folha do ativo", () => {
     state.rules = state.rules.map((r) => (r.rule === "quality_roe" ? { ...r, enabled: false } : r));
     setFundamentals([company()]);
     const { section } = await openSection(/ITSA4/, "ITSA4");
-    await waitFor(() => expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("(sua regra)"));
-    expect(value(section, "ROE")).not.toHaveTextContent("sua regra");
+    await waitFor(() => expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("da regra de 3,0×"));
+    expect(value(section, "ROE")).not.toHaveTextContent("da regra");
   });
 
   it("FII: P/VP e vacância contra os cortes das regras, inclusive no empate", async () => {
     setFundamentals([fund()]);
     const { section } = await openSection(/KNRI11/, "KNRI11");
-    await waitFor(() => expect(value(section, "Vacância física")).toHaveTextContent("15,0%igual a 15% (sua regra)"));
-    expect(value(section, "P/VP")).toHaveTextContent("acima de 1,10 (sua regra)");
+    await waitFor(() => expect(value(section, "Vacância física")).toHaveTextContent("15,0%igual à regra de 15%"));
+    expect(value(section, "P/VP")).toHaveTextContent("acima da regra de 1,10");
   });
 
   it("mostra os números da companhia com o período, a fonte e a data", async () => {

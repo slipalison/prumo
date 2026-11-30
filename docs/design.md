@@ -636,10 +636,10 @@ nenhuma, o resumo diz isso e leva às Metas.
     proventos por cota e da cota (3 anos, e o de 5 embaixo). Reais da
     liquidez passam pelo olho de ocultar valores;
   - com a regra de Qualidade ligada na Análise, o número leva embaixo, em
-    texto neutro e menor, o corte dela: ROE "acima de 10% (sua regra)", dívida
-    sobre EBITDA "abaixo de 3,0×", P/VP "acima de 1,10", vacância "igual a
-    15%" (os cortes do Prumo em `domain/analysis/quality.rs`); regra desligada,
-    só o número;
+    texto neutro e menor, o corte dela: ROE "acima da regra de 10%", dívida
+    sobre EBITDA "abaixo da regra de 3,0×", P/VP "acima da regra de 1,10",
+    vacância "igual à regra de 15%" (os cortes do Prumo em
+    `domain/analysis/quality.rs`); regra desligada, só o número;
   - número que falta é "—", com o motivo no `title` e em texto `sr-only`
     ("base zero ou negativa", "a conta não veio no balanço"), nunca zero;
   - a fonte e as datas no ⓘ do título ("De onde vêm os fundamentos"): "Fonte:
