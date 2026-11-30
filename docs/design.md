@@ -1332,14 +1332,27 @@ Seção de Ajustes (`#/ajustes/impostos`, uma linha em `SETTINGS_SECTIONS`).
 Responde "devo DARF este mês?" e "o que vai na declaração?" sem esconder que é
 estimativa. A regra e a ligação com o livro estão em `docs/ir.md`.
 
-**Layout denso** (`<Page>`; 1,8 tela em 1440x900, antes 4,3): o título "Imposto de
+**Layout denso** (`<Page>`; 2,18 telas em 1440x900, antes 4,3): o título "Imposto de
 renda" é uma linha com o ⓘ da explicação, e os chips do ano-calendário ficam à
 direita dele.
 
+0. **Resposta do topo** (`taxStory.ts`), no resumo do cabeçalho: se há DARF
+   em atraso ou a pagar, **de todos os anos com regra** (o DARF de dezembro
+   vence em janeiro, no ano seguinte), com o mesmo `StatusPill` da tabela e
+   cada mês citado como link: "**Em atraso**: 3 DARFs somam R$ 1.498,80: junho
+   de 2025, maio de 2026 e setembro de 2026." (os a pagar vão no fim: "Mais 1 a
+   pagar até 31/12/2026."); sem atraso, "**A pagar**: 1 DARF de R$ 120,00 até
+   31/12/2026: novembro de 2026."; sem nada, "**Em dia**: Nenhum DARF em
+   aberto.". Com atraso, a frase sobe para a tinta do texto. O link do mês abre
+   o ano dele, rola até a linha, põe o foco no nome do mês e marca a linha;
+   trocar de ano pelos chips tira a marca. Mais de três meses em atraso: só o
+   mais antigo vai citado. Os valores vão com centavos (é o que se paga). Sem
+   todos os anos lidos, a tela não afirma nada (sem resumo).
 1. **Aviso de responsabilidade**, sempre visível no topo (`role="note"`), em
-   faixa dourada e **em uma linha**: estimativa, não substitui o contador, a
-   responsabilidade é de quem declara. "Confira cada DARF… multa e juros" vai
-   no ⓘ da faixa.
+   faixa dourada e **em uma linha** em 1440: "É uma estimativa: não substitui o
+   contador nem o informe da corretora. A responsabilidade é de quem declara."
+   O cálculo a partir do que foi lançado, "não é orientação tributária", o
+   programa da Receita e "Confira cada DARF… multa e juros" vão no ⓘ da faixa.
 2. **Ano-calendário**: chips com os anos que têm regra (hoje 2025 e 2026). Abre
    no ano de hoje; sem regra para ele, no último com regra. Ano sem regra no
    servidor vira um cartão de erro com o motivo ("ainda não a de 2027"), nunca
@@ -1369,11 +1382,19 @@ direita dele.
    janeiro e o de 31/12. As regras do prejuízo (cada grupo só com o seu;
    cripto não compensa) estão no ⓘ do painel.
 4. **Isentômetro** do mês de hoje (dezembro, num ano passado), na coluna da
-   direita: o número grande das vendas de ações, "de R$ 20.000,00 isentos", a
-   barra (a mesma `LimitBar` dos avisos, com o fio de prumo no limite e o
-   percentual em texto) e a frase: dentro do limite, quanto ainda cabe; passou,
-   "o lucro das ações neste mês paga 15%", em vermelho e escrito (a cor só
-   reforça). O lembrete de que ETF, BDR e FII não têm essa isenção vai no ⓘ;
+   direita. O **título é a conclusão** (`exemptionTitle`): "Ainda cabem R$
+   8.000,00 em vendas de ações isentas em novembro", "As vendas de ações de
+   novembro passaram R$ 5.000,00 do limite de isenção" ou, no ano que passou,
+   "As vendas de ações de dezembro de 2025 ficaram R$ X abaixo do limite de
+   isenção" / "Nenhuma venda de ações em dezembro de 2025"; o R$ com centavos
+   (o compacto arredondaria para cima o que ainda cabe) e pela máscara. O
+   subtítulo diz o que se mede: "Isentômetro: vendas de ações e units no mês
+   contra o limite de 20 mil reais". Embaixo, "R$ 12.000,00 de R$ 20.000,00" e
+   o percentual na mesma linha, a barra (a `LimitBar`: cinza de contexto dentro
+   do limite, vermelha só quando passa, e o fio neutro no limite, sem o prumo
+   dourado da meta) e a frase do que isso faz com o lucro: "O lucro das ações em
+   operação comum neste mês é isento." ou "Passou do limite: o lucro das ações
+   neste mês paga 15%.", em vermelho e escrito (a cor só reforça). O lembrete de que ETF, BDR e FII não têm essa isenção vai no ⓘ;
    a cripto contra o limite dela continua escrita quando houve venda.
    Abaixo, o **Saldo de antes do Prumo**: o que foi informado (ou "a conta começa
    do zero em 1º de janeiro de 2025") e "Informar saldo"/"Editar saldo", que
@@ -1495,24 +1516,57 @@ percentual e fica.
 ### 13. Agenda
 
 Aba entre Renda e Desempenho (`#/agenda`, uma linha em `APP_ROUTES`, ícone de
-folha de calendário). Responde "o que acontece com os meus ativos este mês?",
-só com os ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+folha de calendário). Responde "o que vem para os meus ativos?", só com os
+ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+
+```
+Agenda da carteira ⓘ                               [Linha do tempo | Calendário]
+Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← resposta
+[● Data com 2] [● Pagamento 2] …                              [Classe] [Ativo]
+┌ Próximos 30 dias ⓘ                      [Próximos 30 dias | Por mês] ┐
+│ 30 de novembro a 30 de dezembro de 2026                                │
+│ Antes de hoje em novembro  9 eventos                               ⌄   │
+│ Seg., 30 de nov. HOJE   Nada hoje.                                     │
+│ Sex., 4 de dez.  [● Fora do padrão] MX  Corte de 25% no rendimento…    │
+└────────────────────────────────────────────────────────────────────────┘
+```
 
 - **Cabeçalho**: "Agenda da carteira", o ⓘ (o que entra e "informa, não
-  recomenda") e, à direita, a alternância **Linha do tempo / Calendário**
-  (`segmented`, `aria-pressed`).
-- **Mês**: ‹ mês ›, com "Voltar para hoje" quando é outro mês. A consulta é o
-  mês inteiro; trocar de mês mantém o anterior na tela até o novo chegar.
+  recomenda"), a **resposta** no resumo e, à direita, o seletor de visão
+  **Linha do tempo / Calendário** (`Segmented`, escolha lembrada por
+  `useViewChoice`, chave `agenda.visao`). Fica no topo da tela, não num painel,
+  porque as duas visões trocam a tela inteira (no calendário são dois painéis).
+- **Resposta do topo** (`agendaStory.ts`): o período e o que há nele, contado
+  por tipo, o dinheiro primeiro: "Nos próximos 30 dias: 2 pagamentos (R$
+  18,50), 2 datas com, 1 provento fora do padrão e mais 3 eventos." A soma dos
+  pagamentos é o líquido, compacto, com "~" quando algum valor ainda é
+  estimado; mais de quatro tipos viram três e "mais N eventos". Com filtro, "com
+  esses filtros"; sem nada, "Nada na agenda nos próximos 30 dias.". No mês, "Em
+  dezembro de 2026: …".
+- **Período**: a linha do tempo **abre nos próximos 30 dias** (de hoje a 30
+  dias depois, numa consulta só, do primeiro dia do mês para o que passou do mês
+  caber no recolher). O `Segmented` **Próximos 30 dias / Por mês** fica no
+  canto de ações do painel e não é lembrado: a tela sempre abre no que vem. Por
+  mês (e no calendário), ‹ › andam de mês em mês (o nome acessível diz para
+  onde: "Ver dezembro de 2026") e "Voltar para hoje" aparece fora do mês de
+  hoje. Trocar de período deixa o anterior à vista, apagado (`aria-busy`), até
+  o novo chegar. O "hoje" é o do servidor: se o relógio do aparelho discorda, a
+  consulta segue o dele.
 - **Filtros**: um chip por tipo (Data com, Pagamento, Fora do padrão,
   Resultado, Fato relevante, Comunicados e avisos, Sem pregão), com o ponto da
-  cor do tipo e quantos há no mês, ligado e desligado com `aria-pressed`; a
-  **classe** e o **ativo** em listas (o ativo só oferece os da classe), e
-  "Limpar filtros". No celular as duas listas ficam lado a lado.
-- **Linha do tempo** (painel): os dias com evento, cada um com o nome do dia
-  ("Qua., 2 de dez."); **hoje** tem a etiqueta e aparece mesmo sem evento
-  ("Nada hoje."); os dias que passaram ficam mais apagados. Cada linha: o
-  **selo do tipo** (cor + nome: "Data com", "Assembleia"...), o ícone do ativo, o
-  código e o que é, um detalhe ("data ex 11/11 · paga em 24/11", "entregue à
+  cor do tipo e quantos há no período da resposta (nos 30 dias, de hoje em
+  diante: o chip e a frase contam igual), ligado e desligado com
+  `aria-pressed`; a **classe** e o **ativo** em listas (o ativo só oferece os da
+  classe), e "Limpar filtros". No celular as duas listas ficam lado a lado.
+- **Linha do tempo** (painel): nos próximos 30 dias, **hoje no topo**, com a
+  etiqueta e mesmo sem evento ("Nada hoje."), e os dias que vêm em ordem; o que
+  já passou no mês fica acima de hoje num recolher fechado ("Antes de hoje em
+  novembro · 9 eventos", `Disclosure`), que abre na ordem do calendário; sem
+  nada depois de hoje, "Nada mais até 30 de dezembro.". Por mês, o mês inteiro,
+  com os dias que passaram mais apagados. Cada dia tem o nome ("Qua., 2 de
+  dez."). Cada linha: o **selo do tipo** (o mesmo ponto colorido do chip e o
+  nome, "Data com", "Assembleia"..., com o texto na tinta do texto; a cor só
+  reforça), o ícone do ativo, o código e o que é, um detalhe ("data ex 11/11 · paga em 24/11", "entregue à
   CVM", o assunto do documento) e, à direita, o **líquido** do provento
   ("~R$ 41,25" no "a definir") ou **Abrir** (o documento original, nova aba,
   nome acessível "Abrir o documento: Fato relevante de ITSA4 (abre em nova
@@ -1532,13 +1586,15 @@ só com os ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
   Data com"). Hoje tem borda dourada; o escolhido, fundo dourado; o dia sem
   pregão é listrado. Ao lado (abaixo, no celular), o painel do dia escolhido com
   as mesmas linhas da linha do tempo.
-- **Vazio**: "Nada na agenda de novembro de 2026 com esses filtros." Mês depois
-  do calendário de pregões cadastrado: uma linha avisa que os dias sem pregão
-  ainda não aparecem.
-- **Olho fechado**: líquido, valor por cota e habitual viram "R$ ••••",
-  inclusive no texto só de leitor de tela.
+- **Vazio**: "Nada na agenda de novembro de 2026 com esses filtros." Período
+  depois do calendário de pregões cadastrado: uma linha avisa que os dias sem
+  pregão ainda não aparecem.
+- **Olho fechado**: líquido, valor por cota, habitual e a soma da resposta do
+  topo viram "R$ ••••" (a contagem fica), inclusive no texto só de leitor de
+  tela.
 - Medido no `dev:demo` (1440 e 390, claro e escuro): sem rolagem lateral nem
-  texto cortado; a linha do tempo tem 1,3 tela em 1440x900 e o calendário 1,0.
+  texto cortado; a linha do tempo tem 1,27 tela em 1440x900 (antes 1,31) e o
+  calendário 1,02.
 
 ### Histórico
 
