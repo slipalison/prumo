@@ -3,6 +3,7 @@
 mod agenda;
 mod alerts;
 mod allocation;
+mod allocation_history;
 mod analysis;
 mod b3_import;
 mod cash;
@@ -367,6 +368,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/symbols", get(handlers::symbols))
         .route("/quotes/refresh", post(handlers::refresh_quotes))
         .route("/history/net-worth", get(performance::net_worth))
+        .route("/history/allocation", get(allocation_history::show))
         .route("/performance", get(performance::performance))
         .route("/performance/classes", get(performance::classes))
         .route("/risk", get(risk::risk))

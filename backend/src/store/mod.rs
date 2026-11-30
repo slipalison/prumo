@@ -13,6 +13,7 @@ mod cash;
 mod compare;
 pub mod fund_issuer;
 pub mod fundamentals;
+mod goal_history;
 pub mod health;
 pub mod icons;
 pub mod results;
@@ -24,7 +25,7 @@ use std::collections::{BTreeSet, HashMap};
 use rust_decimal::Decimal;
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{FromRow, Postgres, Transaction as DbTransaction};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::domain::allocation::{round_cents, Targets};
@@ -440,7 +441,14 @@ impl Store {
         Ok(targets)
     }
 
-    pub async fn set_goals(&self, user: Uuid, targets: Targets) -> Result<(), StoreError> {
+    /// Grava as metas de agora e, se mudaram, a versão que vale desde `today`
+    /// (o histórico que a distância da meta no tempo compara com cada mês).
+    pub async fn set_goals(
+        &self,
+        user: Uuid,
+        targets: Targets,
+        today: Date,
+    ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         for class in AssetClass::ALL {
             sqlx::query(
@@ -453,6 +461,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        goal_history::record_goal_version(&mut tx, user, targets, today).await?;
         tx.commit().await?;
         Ok(())
     }

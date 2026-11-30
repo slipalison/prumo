@@ -171,7 +171,7 @@ pub async fn set_goals(
             sum.normalize()
         )));
     }
-    state.store.set_goals(user.id, targets).await?;
+    state.store.set_goals(user.id, targets, today()).await?;
     let response = AssetClass::ALL
         .into_iter()
         .map(|c| (c, f64::from(targets.get(c)) / 100.0))

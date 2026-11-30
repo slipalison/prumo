@@ -344,7 +344,10 @@ retry: 3000
 
 Classe ausente vale 0. Cada valor entre 0 e 100, até duas casas. A soma tem de
 ser 100 — senão `422 targets_must_sum_100`. Responde `200` com
-`{ "targets": { …as sete classes… } }`.
+`{ "targets": { …as sete classes… } }`. Quando o conjunto muda, o servidor também
+grava uma versão no histórico das metas (ver `GET /history/allocation`); gravar o
+mesmo conjunto de novo não cria versão, e duas mudanças no mesmo dia (Brasília)
+ficam com a última.
 
 ### `POST /api/v1/assets`
 
@@ -1239,6 +1242,59 @@ Tudo ou nada: um valor inválido não grava nada.
 
 Patrimônio no tempo e rentabilidade contra os índices. Método, fontes e
 limites em [desempenho.md](desempenho.md). Tudo pelo dono, como o resto.
+
+### `GET /api/v1/history/allocation?period=12m&step=month`
+
+A fatia de cada classe e de cada ativo no fim de cada mês, com a meta que valia
+no mês: a base da "distância da meta ao longo do tempo" e da concentração no
+tempo da Carteira. Método e limites em [`painel.md`](painel.md).
+
+`period`: `month`, `ytd`, `12m` (padrão), `2y`, `5y` ou `all`, como no
+Desempenho (os pontos vão do fim do mês da base em diante). `step`: só `month`
+(outro valor, `422`). Um ponto por mês **com foto**, no último dia gravado do
+mês (o mês corrente traz a última foto até agora); mês sem foto não vira ponto.
+
+```json
+{
+  "period": "12m",
+  "step": "month",
+  "targets_recorded_from": "2026-12-01",
+  "assets": [
+    { "asset_id": "…", "symbol": "ITSA4", "name": "Itaúsa", "asset_class": "br_stocks" },
+    { "asset_id": "…", "symbol": null, "name": "Tesouro IPCA+ 2035", "asset_class": "fixed_income" }
+  ],
+  "points": [
+    {
+      "date": "2026-10-30",
+      "classes": [
+        { "asset_class": "br_stocks", "percent": 23.0, "target_percent": 30.0 },
+        { "asset_class": "intl_stocks", "percent": 0.0, "target_percent": 20.0 },
+        { "asset_class": "fixed_income", "percent": 77.0, "target_percent": 35.0 }
+      ],
+      "assets": [
+        { "asset_id": "…", "percent": 77.0 },
+        { "asset_id": "…", "percent": 23.0 }
+      ]
+    }
+  ]
+}
+```
+
+- `percent`: a fatia, em % da carteira (0–100, quatro casas), pelo valor de cada
+  posição na foto do dia. `classes` traz as classes com fatia **ou** com meta
+  naquele mês (a que não vem tinha as duas em zero); `assets`, os ativos com
+  valor, do maior para o menor.
+- `target_percent`: a meta da classe naquele mês (0 = sem meta). Vem da última
+  versão do histórico das metas que já valia no dia do ponto; **antes da
+  primeira versão**, a meta de hoje.
+- `targets_recorded_from`: o dia da primeira versão registrada (a migração 0038
+  grava a meta de quem já tinha, no dia do deploy); `null` sem nenhuma meta. A
+  tela usa para dizer "contra a meta de cada mês desde dd/mm/aaaa; antes, a de
+  hoje".
+- `assets`: o cadastro de hoje dos ativos que aparecem nos pontos. A classe é a
+  de **hoje** (a foto guarda ativo, quantidade e preço, não a classe do dia); o
+  ativo que saiu do cadastro fica fora da conta (da fatia e do total).
+- Sem foto, `points` e `assets` vêm `[]`.
 
 ### `GET /api/v1/history/net-worth?period=12m`
 

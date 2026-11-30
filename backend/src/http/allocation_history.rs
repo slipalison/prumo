@@ -1,0 +1,194 @@
+//! `GET /api/v1/history/allocation`: a fatia de cada classe e de cada ativo no
+//! fim de cada mês, com a meta que valia no mês. A conta está em
+//! `domain::allocation_history`; o método, em `docs/painel.md`.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::extract::State;
+use axum::Json;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use time::macros::format_description;
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use super::dto::decimal_out;
+use super::{ApiQuery, AppState, CurrentUser};
+use crate::domain::allocation_history::{self, AllocationPoint};
+use crate::domain::performance::Period;
+use crate::error::{ApiError, ApiResult};
+use crate::performance::local_date;
+
+#[derive(Debug, Deserialize)]
+pub struct AllocationQuery {
+    period: Option<String>,
+    step: Option<String>,
+}
+
+fn period(query: &AllocationQuery) -> ApiResult<Period> {
+    match query.period.as_deref().map(str::trim) {
+        None | Some("") => Ok(Period::TwelveMonths),
+        Some(value) => Period::parse(value).ok_or_else(|| {
+            ApiError::validation("O periodo precisa ser month, ytd, 12m, 2y, 5y ou all.")
+        }),
+    }
+}
+
+/// Só há um passo: o fim de cada mês. O parâmetro existe para o contrato poder
+/// crescer sem mudar a rota.
+fn check_step(query: &AllocationQuery) -> ApiResult<()> {
+    match query.step.as_deref().map(str::trim) {
+        None | Some("" | "month") => Ok(()),
+        Some(_) => Err(ApiError::validation("O passo precisa ser month.")),
+    }
+}
+
+fn day(date: Date) -> String {
+    date.format(format_description!("[year]-[month]-[day]"))
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ClassShareDto {
+    asset_class: &'static str,
+    /// A fatia da classe na carteira do mês, em % (0–100).
+    #[serde(with = "decimal_out")]
+    percent: Decimal,
+    /// A meta da classe no mês, em %; 0 = sem meta.
+    #[serde(with = "decimal_out")]
+    target_percent: Decimal,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AssetShareDto {
+    asset_id: Uuid,
+    /// A fatia do ativo na carteira do mês, em % (0–100).
+    #[serde(with = "decimal_out")]
+    percent: Decimal,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct PointDto {
+    /// O último dia com foto do mês.
+    date: String,
+    classes: Vec<ClassShareDto>,
+    assets: Vec<AssetShareDto>,
+}
+
+impl From<&AllocationPoint> for PointDto {
+    fn from(point: &AllocationPoint) -> Self {
+        Self {
+            date: day(point.date),
+            classes: point
+                .classes
+                .iter()
+                .map(|c| ClassShareDto {
+                    asset_class: c.asset_class.as_str(),
+                    percent: c.percent,
+                    target_percent: c.target_percent,
+                })
+                .collect(),
+            assets: point
+                .assets
+                .iter()
+                .map(|a| AssetShareDto {
+                    asset_id: a.asset_id,
+                    percent: a.percent,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Quem é cada ativo que aparece nos pontos, pelo cadastro de hoje.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct HistoryAssetDto {
+    asset_id: Uuid,
+    /// `null` na renda fixa por valor.
+    symbol: Option<String>,
+    name: String,
+    /// A classe de hoje: a foto não guarda a do dia.
+    asset_class: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AllocationHistoryResponse {
+    period: &'static str,
+    step: &'static str,
+    /// Desde quando as metas estão registradas; antes disso, cada mês compara
+    /// com a meta de hoje. `null` sem nenhuma meta gravada.
+    targets_recorded_from: Option<String>,
+    assets: Vec<HistoryAssetDto>,
+    points: Vec<PointDto>,
+}
+
+pub async fn show(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiQuery(query): ApiQuery<AllocationQuery>,
+) -> ApiResult<Json<AllocationHistoryResponse>> {
+    let period = period(&query)?;
+    check_step(&query)?;
+    let today = local_date(OffsetDateTime::now_utc());
+    // "Tudo" não tem base; os outros períodos medem do fim do mês da base em diante.
+    let from = (period != Period::All).then(|| period.start(today, today));
+    let months = state.store.month_end_positions(user.id, from).await?;
+    let assets = state.store.assets(user.id).await?;
+    let versions = state.store.goal_versions(user.id).await?;
+    let current = state.store.goals(user.id).await?;
+
+    let classes_of: HashMap<_, _> = assets.iter().map(|a| (a.id, a.asset_class)).collect();
+    let points = allocation_history::history(&months, &classes_of, &versions, current);
+    let shown: HashSet<Uuid> = points
+        .iter()
+        .flat_map(|p| p.assets.iter().map(|a| a.asset_id))
+        .collect();
+    let catalog = assets
+        .into_iter()
+        .filter(|a| shown.contains(&a.id))
+        .map(|a| HistoryAssetDto {
+            asset_id: a.id,
+            symbol: a.symbol,
+            name: a.display_name,
+            asset_class: a.asset_class.as_str(),
+        })
+        .collect();
+    Ok(Json(AllocationHistoryResponse {
+        period: period.as_str(),
+        step: "month",
+        targets_recorded_from: versions.first().map(|v| day(v.from)),
+        assets: catalog,
+        points: points.iter().map(PointDto::from).collect(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query(period: Option<&str>, step: Option<&str>) -> AllocationQuery {
+        AllocationQuery {
+            period: period.map(str::to_owned),
+            step: step.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_period_defaults_to_twelve_months_and_rejects_unknown_ones() {
+        assert_eq!(period(&query(None, None)).unwrap(), Period::TwelveMonths);
+        assert_eq!(
+            period(&query(Some(" "), None)).unwrap(),
+            Period::TwelveMonths
+        );
+        assert_eq!(period(&query(Some("all"), None)).unwrap(), Period::All);
+        assert_eq!(period(&query(Some("2y"), None)).unwrap(), Period::TwoYears);
+        assert!(period(&query(Some("7d"), None)).is_err());
+    }
+
+    #[test]
+    fn the_only_step_is_the_month() {
+        assert!(check_step(&query(None, None)).is_ok());
+        assert!(check_step(&query(None, Some("month"))).is_ok());
+        assert!(check_step(&query(None, Some("week"))).is_err());
+    }
+}

@@ -3,6 +3,7 @@
 pub mod agenda;
 pub mod alerts;
 pub mod allocation;
+pub mod allocation_history;
 pub mod analysis;
 pub mod asset_class;
 pub mod b3_import;
