@@ -6,11 +6,15 @@ import {
   HISTORY_INTERVALS,
   type AmountKind,
   type DateBasis,
+  type HeatYear,
+  type HistoryBucket,
   type HistoryGrouping,
   type HistoryInterval,
   type IncomeHistory as History,
 } from "../../api/incomeHistoryTypes";
+import type { IncomeYear } from "../../api/incomeTypes";
 import { Panel } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import {
   AMOUNT_LABEL,
@@ -23,18 +27,31 @@ import {
   seriesTotals,
   type HeatMetric,
   type PeriodId,
+  type Series,
 } from "../../lib/incomeHistory";
 import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
 import { HistoryBars } from "./HistoryBars";
 import { IncomeHeatmap } from "./IncomeHeatmap";
-import { Segmented } from "./Segmented";
+import { historyStory, type HistoryStory } from "./incomeStory";
+import { YearTable } from "./YearTable";
 
-type View = "bars" | "heatmap";
+type View = "bars" | "heatmap" | "table";
 
+/** O segmentado das escolhas do histórico quebra linha quando não cabe (o do cabeçalho, não). */
+const SEGMENTED = "income-history__segmented";
+
+/**
+ * As visões do histórico, a principal primeiro: as barras respondem "a renda
+ * está crescendo?"; o mapa de calor e o "Ano por mês" são o mesmo dado para
+ * consultar mês a mês (com cor e DY/YoC, ou só os números).
+ */
 const VIEWS = [
   { id: "bars", label: "Barras" },
   { id: "heatmap", label: "Mapa de calor" },
+  { id: "table", label: "Ano por mês" },
 ] as const;
+const VIEW_IDS = VIEWS.map((v) => v.id);
 
 const BASES = [
   { id: "payment", label: BASIS_LABEL.payment },
@@ -66,9 +83,31 @@ const INTERVAL_IN_CAPTION: Record<HistoryInterval, string> = {
   year: "ano",
 };
 
+/** O período à vista, na frase do subtítulo. */
+const PERIOD_PHRASE: Record<PeriodId, string> = {
+  "12m": "nos últimos 12 meses",
+  "24m": "nos últimos 2 anos",
+  "60m": "nos últimos 5 anos",
+  all: "desde o primeiro provento",
+};
+
+/** O que o mapa de calor mostra, no subtítulo. */
+const HEAT_SUBTITLE: Record<HeatMetric, string> = {
+  amount: "Em reais",
+  dy: "DY do mês (provento ÷ patrimônio médio)",
+  yoc: "Yield on cost do mês (provento ÷ custo médio)",
+};
+
+/** O "Ano por mês" é o mapa de calor em reais, sem a cor: os mesmos números, a mesma data e o mesmo valor. */
+const yearsOf = (years: HeatYear[]): IncomeYear[] =>
+  years.map((y) => ({ year: y.year, months: y.months.map((cell) => cell.amount), total: y.total.amount }));
+
+const dateWord = (basis: DateBasis) => (basis === "payment" ? "data de pagamento" : "data com");
+const amountWord = (value: AmountKind) => (value === "net" ? "líquidos" : "brutos");
+
 /** "pela data de pagamento, líquidos": o que as escolhas de cima dizem, para as legendas. */
 function contextOf(basis: DateBasis, value: AmountKind): string {
-  return `pela ${basis === "payment" ? "data de pagamento" : "data com"}, ${value === "net" ? "líquidos" : "brutos"}`;
+  return `pela ${dateWord(basis)}, ${amountWord(value)}`;
 }
 
 type SelectProps<T extends string> = {
@@ -100,14 +139,37 @@ function Select<T extends string>({ label, value, options, names, onChange }: Re
 const PERIOD_NAMES = Object.fromEntries(PERIODS.map((p) => [p.id, p.label])) as Record<PeriodId, string>;
 const PERIOD_IDS = PERIODS.map((p) => p.id);
 
+/** O que as barras mostram no período escolhido: os intervalos, as séries e a conclusão (`null` sem provento à vista). */
+type BarsView = { visible: HistoryBucket[]; series: Series[]; story: HistoryStory | null };
+
+function useBarsView(history: History | undefined, period: PeriodId): BarsView | null {
+  const money = useMoney();
+  return useMemo(() => {
+    if (!history) return null;
+    const visible = bucketsInPeriod(history.buckets, history.interval, period, history.today);
+    const series = seriesOf(history.groups, visible);
+    const sum = visible.reduce((acc, b) => acc + b.received + b.upcoming, 0);
+    const story =
+      sum > 0
+        ? historyStory({ all: history.buckets, visible, series, interval: history.interval, grouping: history.group, today: history.today }, money)
+        : null;
+    return { visible, series, story };
+  }, [history, period, money]);
+}
+
 /**
  * O histórico de proventos para explorar: barras por mês, trimestre, semestre
  * ou ano, pela data de pagamento ou pela data com, por classe, segmento ou
  * ativo, líquido ou bruto; e o mapa de calor mês × ano em R$, DY ou yield on
  * cost. A data e o valor valem para as duas vistas.
+ *
+ * Três visões no seletor do cabeçalho, a escolha lembrada: nas barras (a
+ * principal) o título é a conclusão (o recebido do último ano contra o do ano
+ * anterior, por `historyStory`); o mapa de calor e o "Ano por mês" são tabelas
+ * de consulta e levam um rótulo.
  */
 export function IncomeHistory() {
-  const [view, setView] = useState<View>("bars");
+  const [view, setView] = useViewChoice<View>("renda.historico", VIEW_IDS, "bars");
   const [basis, setBasis] = useState<DateBasis>("payment");
   const [value, setValue] = useState<AmountKind>("net");
   const [interval, chooseInterval] = useState<HistoryInterval>("month");
@@ -115,80 +177,94 @@ export function IncomeHistory() {
   const [period, setPeriod] = useState<PeriodId>("24m");
   const [metric, setMetric] = useState<HeatMetric>("amount");
   const history = useIncomeHistory({ interval, basis, group, value });
-  const heatmap = useIncomeHeatmap({ basis, value }, view === "heatmap");
+  const heatmap = useIncomeHeatmap({ basis, value }, view !== "bars");
   const context = contextOf(basis, value);
+  const bars = useBarsView(history.data, period);
+
+  let title = "Histórico de proventos";
+  let subtitle: string | undefined;
+  if (view === "heatmap") {
+    title = "Proventos por mês e ano";
+    subtitle = `${HEAT_SUBTITLE[metric]}, ${context}`;
+  } else if (view === "table") {
+    title = "Proventos por mês e ano";
+    subtitle = `Em reais, ${context}; o total de cada ano na última coluna`;
+  } else if (bars?.story && history.data) {
+    title = bars.story.title;
+    subtitle = `Proventos ${amountWord(value)} por ${INTERVAL_IN_CAPTION[history.data.interval]}, pela ${dateWord(basis)}, ${PERIOD_PHRASE[period]}`;
+  }
 
   return (
     <Panel
-      title="Histórico"
+      title={title}
+      subtitle={subtitle}
       className="income-history"
       info={
         <>
           Pela data de pagamento, o provento entra no mês em que caiu; pela data com, no mês em que o direito foi garantido (o último pregão antes da
           data ex; sem data ex, vale o pagamento). O líquido é o que caiu na conta: sem o IR do JCP (15% até 2025, 17,5% desde 2026) e os 30% retidos
-          nos EUA; o bruto é antes disso. No mapa, o DY é o provento do mês ÷ o patrimônio médio da carteira no mês, e o yield on cost, o provento do mês
-          ÷ o custo médio (o que você pagou).
+          nos EUA; o bruto é antes disso. Nas barras, o título compara o recebido dos últimos 12 meses (até o mês de hoje; por trimestre, semestre e
+          ano, os intervalos fechados do último ano) com o do ano anterior. No mapa, o DY é o provento do mês ÷ o patrimônio médio da carteira no
+          mês, e o yield on cost, o provento do mês ÷ o custo médio (o que você pagou).
         </>
       }
       infoLabel="Como ler o histórico"
-      actions={<Segmented label="Vista do histórico" options={VIEWS} value={view} onChange={setView} />}
+      actions={<Segmented label="Visão do histórico" options={VIEWS} value={view} onChange={setView} className={SEGMENTED} />}
     >
       <div className="income-history__controls">
-        <Segmented label="Data do provento" options={BASES} value={basis} onChange={setBasis} />
-        <Segmented label="Valor" options={AMOUNTS} value={value} onChange={setValue} />
-        {view === "bars" ? (
+        <Segmented label="Data do provento" options={BASES} value={basis} onChange={setBasis} className={SEGMENTED} />
+        <Segmented label="Valor" options={AMOUNTS} value={value} onChange={setValue} className={SEGMENTED} />
+        {view === "bars" && (
           <>
             <Select label="Intervalo" value={interval} options={HISTORY_INTERVALS} names={INTERVAL_LABEL} onChange={chooseInterval} />
             <Select label="Agrupar por" value={group} options={HISTORY_GROUPINGS} names={GROUPING_LABEL} onChange={setGroup} />
             <Select label="Período" value={period} options={PERIOD_IDS} names={PERIOD_NAMES} onChange={setPeriod} />
           </>
-        ) : (
-          <Segmented label="Métrica do mapa" options={METRICS} value={metric} onChange={setMetric} />
         )}
+        {view === "heatmap" && <Segmented label="Métrica do mapa" options={METRICS} value={metric} onChange={setMetric} className={SEGMENTED} />}
       </div>
 
       {view === "bars" && (
         <>
           {history.isPending && <Skeleton height={220} radius={16} />}
           {history.isError && <p className="field__hint">Não consegui carregar o histórico: {errorMessage(history.error)}</p>}
-          {history.data && <HistoryView history={history.data} period={period} context={context} />}
+          {history.data && bars && <HistoryView history={history.data} bars={bars} period={period} context={context} />}
         </>
       )}
-      {view === "heatmap" && (
+      {view !== "bars" && (
         <>
           {heatmap.isPending && <Skeleton height={220} radius={16} />}
-          {heatmap.isError && <p className="field__hint">Não consegui carregar o mapa de calor: {errorMessage(heatmap.error)}</p>}
-          {heatmap.data &&
-            (heatmap.data.years.length > 0 ? (
-              <IncomeHeatmap years={heatmap.data.years} metric={metric} context={context} />
-            ) : (
-              <p className="field__hint">Nenhum provento lançado ainda.</p>
-            ))}
+          {heatmap.isError && <p className="field__hint">Não consegui carregar os proventos por mês: {errorMessage(heatmap.error)}</p>}
+          {heatmap.data && heatmap.data.years.length === 0 && <p className="field__hint">Nenhum provento lançado ainda.</p>}
+          {heatmap.data && heatmap.data.years.length > 0 && view === "heatmap" && (
+            <IncomeHeatmap years={heatmap.data.years} metric={metric} context={context} />
+          )}
+          {heatmap.data && heatmap.data.years.length > 0 && view === "table" && (
+            <YearTable years={yearsOf(heatmap.data.years)} caption={`Proventos por ano e por mês, em reais, ${context}`} />
+          )}
         </>
       )}
     </Panel>
   );
 }
 
-function HistoryView({ history, period, context }: Readonly<{ history: History; period: PeriodId; context: string }>) {
+type HistoryViewProps = { history: History; bars: BarsView; period: PeriodId; context: string };
+
+function HistoryView({ history, bars, period, context }: Readonly<HistoryViewProps>) {
   const money = useMoney();
-  const visible = useMemo(
-    () => bucketsInPeriod(history.buckets, history.interval, period, history.today),
-    [history.buckets, history.interval, period, history.today],
-  );
-  const series = useMemo(() => seriesOf(history.groups, visible), [history.groups, visible]);
+  const { visible, series, story } = bars;
   const totals = useMemo(() => seriesTotals(visible, series), [visible, series]);
   const hasUpcoming = visible.some((b) => b.upcoming > 0);
   const sum = visible.reduce((acc, b) => acc + b.received + b.upcoming, 0);
 
-  if (sum <= 0) {
+  if (!story) {
     return <p className="field__hint">Nenhum provento nesse período.</p>;
   }
   const caption = `Proventos por ${INTERVAL_IN_CAPTION[history.interval]}, ${context}, ${PERIOD_NAMES[period].toLowerCase()}`;
   const grouped = history.group !== "total";
   return (
     <>
-      <HistoryBars buckets={visible} series={series} interval={history.interval} caption={caption} />
+      <HistoryBars buckets={visible} series={series} interval={history.interval} caption={caption} story={story} />
       <ul className="income-legend history-legend" aria-label="Legenda">
         {series.map((s) => (
           <li key={s.key}>
@@ -202,6 +278,11 @@ function HistoryView({ history, period, context }: Readonly<{ history: History; 
             )}
           </li>
         ))}
+        {story.focusLabel && (
+          <li>
+            <span className="income-legend__swatch income-legend__swatch--focus" aria-hidden="true" /> {story.focusLabel}
+          </li>
+        )}
         {hasUpcoming && (
           <li>
             <span className="income-legend__swatch income-legend__swatch--upcoming" aria-hidden="true" /> A receber

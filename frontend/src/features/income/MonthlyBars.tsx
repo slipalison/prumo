@@ -4,14 +4,15 @@ import type { IncomeMonth } from "../../api/incomeTypes";
 import { niceScale } from "../../lib/chartScale";
 import { useMoney } from "../../lib/privacy";
 import { barGeometry, barsSummary, monthLabel, monthShort } from "../../lib/income";
+import { bucketLong } from "../../lib/incomeHistory";
 import { DURATION, SPRING, STAGGER } from "../../lib/motion";
 import { useWidth } from "../../lib/useElementSize";
 import { monthRange, monthsAtGoal } from "./incomeStory";
 import "./monthlyBars.css";
 
-/** `2025-12` → "dezembro de 2025". */
+/** `2025-12` → "Dezembro de 2025". */
 function monthTitle(month: string): string {
-  const text = new Date(`${month}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+  const text = bucketLong(month, "month");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

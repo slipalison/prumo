@@ -1,11 +1,13 @@
 import { motion } from "motion/react";
 import { useId } from "react";
 import type { HistoryBucket, HistoryInterval } from "../../api/incomeHistoryTypes";
-import { niceCeiling } from "../../lib/income";
+import { niceScale } from "../../lib/chartScale";
 import { bucketLong, bucketShort, labelStep, segmentsOf, type Segment, type Series } from "../../lib/incomeHistory";
+import type { Money } from "../../lib/money";
 import { SPRING, STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
+import { inWindow, type Bracket, type HistoryStory } from "./incomeStory";
 
 type HistoryBarsProps = {
   buckets: HistoryBucket[];
@@ -13,6 +15,8 @@ type HistoryBarsProps = {
   interval: HistoryInterval;
   /** O nome do gráfico, que a tabela escondida repete na legenda dela. */
   caption: string;
+  /** A conclusão do painel: o resumo do leitor de tela começa por ela; os intervalos dourados e as somas das janelas vêm dela. */
+  story: HistoryStory;
 };
 
 const FALLBACK_WIDTH = 640;
@@ -22,20 +26,27 @@ const NARROW_HEIGHT = 176;
 const LEFT = 56;
 const RIGHT = 8;
 const TOP = 10;
+/** O espaço das duas janelas que o título compara, acima das barras. */
+const BRACKET_SPACE = 26;
 const BOTTOM = 26;
 const MAX_BAR = 48;
 /** O vão de superfície entre duas partes empilhadas. */
 const GAP = 2;
 /** Uma parte nunca some de vez: o menor desenho visível. */
 const MIN_PART = 1;
+/** A partir desta largura, a janela leva o nome ("Últimos 12 meses: R$ 4,6 mil"); abaixo, só a soma. */
+const LONG_LABEL = 200;
+/** Abaixo desta largura, a janela não leva texto (o título e a legenda dizem). */
+const MIN_LABEL = 64;
 
 type Piece = { key: string; color: string; colorIndex: number; upcoming: boolean; y: number; height: number };
 
 /**
  * As partes de uma barra de baixo para cima: em cada grupo, o recebido e depois
- * o a receber, com um vão de superfície entre duas partes.
+ * o a receber, com um vão de superfície entre duas partes. O recebido de um
+ * intervalo que o título compara (`focus`) é dourado.
  */
-function stack(segments: Segment[], series: Series[], scale: (value: number) => number, baseY: number): Piece[] {
+function stack(segments: Segment[], series: Series[], scale: (value: number) => number, baseY: number, focus: boolean): Piece[] {
   const pieces: Piece[] = [];
   let top = baseY;
   for (const segment of segments) {
@@ -49,7 +60,7 @@ function stack(segments: Segment[], series: Series[], scale: (value: number) => 
       top -= full;
       pieces.push({
         key: `${segment.series.key}-${upcoming ? "upcoming" : "received"}`,
-        color: segment.series.color,
+        color: focus && !upcoming ? "var(--series-focus)" : segment.series.color,
         colorIndex,
         upcoming,
         y: top + GAP,
@@ -60,27 +71,61 @@ function stack(segments: Segment[], series: Series[], scale: (value: number) => 
   return pieces;
 }
 
+type BracketMarkProps = { bracket: Bracket; buckets: HistoryBucket[]; slot: number; recent: boolean; money: Money };
+
+/** A chave sobre uma janela, com a soma do recebido nela. Só para quem vê: o título e a tabela dizem o mesmo. */
+function BracketMark({ bracket, buckets, slot, recent, money }: Readonly<BracketMarkProps>) {
+  const inside = buckets.flatMap((b, index) => (inWindow(b.start, bracket) ? [index] : []));
+  const first = inside[0];
+  const last = inside.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const x1 = LEFT + slot * first + 2;
+  const x2 = LEFT + slot * (last + 1) - 2;
+  const width = x2 - x1;
+  const y = TOP + 18;
+  const value = money.compact(bracket.total);
+  let text: string | null = null;
+  if (width >= LONG_LABEL) text = `${bracket.label}: ${value}`;
+  else if (width >= MIN_LABEL) text = value;
+  return (
+    <g className={recent ? "history-bars__window is-recent" : "history-bars__window"} aria-hidden="true">
+      <path d={`M${x1} ${y + 5}V${y}H${x2}V${y + 5}`} className="history-bars__window-line" />
+      {text && (
+        <text x={(x1 + x2) / 2} y={y - 5} textAnchor="middle" className="history-bars__window-label">
+          {text}
+        </text>
+      )}
+    </g>
+  );
+}
+
 /**
  * Barras empilhadas do histórico: uma parte por grupo, de baixo para cima na
  * ordem da legenda (a do histórico inteiro), e dentro de cada parte o recebido
- * cheio e o a receber listrado na mesma cor. A cor nunca é a única pista: a
- * legenda dá o nome e o total de cada grupo, o balão de cada barra lista as
- * partes e uma tabela escondida traz todos os números para o leitor de tela.
+ * cheio e o a receber listrado na mesma cor. No total, as barras são cinza e o
+ * recebido da janela que o título compara é dourado, com a soma de cada janela
+ * escrita numa chave sobre ela. A cor nunca é a única pista: a legenda dá o
+ * nome e o total de cada grupo, o balão de cada barra lista as partes e uma
+ * tabela escondida traz todos os números para o leitor de tela.
  */
-export function HistoryBars({ buckets, series, interval, caption }: Readonly<HistoryBarsProps>) {
+export function HistoryBars({ buckets, series, interval, caption, story }: Readonly<HistoryBarsProps>) {
   const patternBase = useId();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const plotW = Math.max(width - LEFT - RIGHT, 1);
+  // A chave das janelas sai da altura das barras: o gráfico tem a mesma altura com ou sem ela.
   const height = width < NARROW ? NARROW_HEIGHT : HEIGHT;
-  const plotH = height - TOP - BOTTOM;
-  const baseY = TOP + plotH;
-  const tallest = Math.max(...buckets.map((b) => b.received + b.upcoming), 0);
-  const ceiling = niceCeiling(tallest);
+  const top = story.brackets ? TOP + BRACKET_SPACE : TOP;
+  const plotH = height - top - BOTTOM;
+  const baseY = top + plotH;
+  const scaleOf = niceScale(
+    buckets.map((b) => b.received + b.upcoming),
+    { includeZero: true, count: 3 },
+  );
+  const ceiling = scaleOf.max || 1;
   const slot = plotW / Math.max(buckets.length, 1);
   const barWidth = Math.max(Math.min(slot * 0.62, MAX_BAR), 2);
   const step = labelStep(slot);
-  const ticks = [0, ceiling / 2, ceiling];
   const patternOf = (index: number) => `${patternBase}-hatch-${index}`;
   const scale = (value: number) => (value / ceiling) * plotH;
 
@@ -90,7 +135,7 @@ export function HistoryBars({ buckets, series, interval, caption }: Readonly<His
         <svg // NOSONAR: gráfico em SVG; role="img" com aria-label é o que o nomeia, não há tag nativa equivalente
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`${caption}. Os números estão na tabela a seguir.`}
+          aria-label={`${story.title}. ${caption}. Os números estão na tabela a seguir.`}
           className="history-bars__svg"
         >
           <defs>
@@ -100,17 +145,23 @@ export function HistoryBars({ buckets, series, interval, caption }: Readonly<His
               </pattern>
             ))}
           </defs>
-          {ticks.map((tick) => {
+          {scaleOf.ticks.map((tick) => {
             const y = baseY - scale(tick);
             return (
               <g key={tick}>
-                <line x1={LEFT} x2={width - RIGHT} y1={y} y2={y} className="history-bars__grid" />
+                <line x1={LEFT} x2={width - RIGHT} y1={y} y2={y} className={tick === 0 ? "history-bars__baseline" : "history-bars__grid"} />
                 <text x={LEFT - 8} y={y + 4} textAnchor="end" className="history-bars__axis">
-                  {tick === 0 ? "0" : money.compact(tick)}
+                  {tick === 0 ? "0" : money.axis(tick)}
                 </text>
               </g>
             );
           })}
+          {story.brackets && (
+            <>
+              <BracketMark bracket={story.brackets.previous} buckets={buckets} slot={slot} recent={false} money={money} />
+              <BracketMark bracket={story.brackets.recent} buckets={buckets} slot={slot} recent money={money} />
+            </>
+          )}
           {buckets.map((bucket, index) => {
             const x = LEFT + slot * index + (slot - barWidth) / 2;
             const segments = segmentsOf(bucket, series);
@@ -124,8 +175,8 @@ export function HistoryBars({ buckets, series, interval, caption }: Readonly<His
                   {`${bucketLong(bucket.start, interval)}: ${money.brl(bucket.received + bucket.upcoming)}${upcoming}${breakdown}`}
                 </title>
                 {/* A área do balão é a coluna inteira, não só a barra. */}
-                <rect x={LEFT + slot * index} y={TOP} width={slot} height={plotH} className="history-bars__hit" />
-                {stack(segments, series, scale, baseY).map((piece) => (
+                <rect x={LEFT + slot * index} y={top} width={slot} height={plotH} className="history-bars__hit" />
+                {stack(segments, series, scale, baseY, story.focus.has(bucket.start)).map((piece) => (
                   <motion.rect
                     key={piece.key}
                     x={x}

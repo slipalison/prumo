@@ -10,10 +10,10 @@ import type {
 } from "../api/incomeHistoryTypes";
 import { CLASS_META } from "./assetClasses";
 import { formatPercent } from "./format";
-import { MONTH_HEADERS, monthLabel, OTHERS_COLOR, PAYER_COLORS } from "./income";
+import { monthLabel, OTHERS_COLOR, PAYER_COLORS } from "./income";
 import { MASK_BRL, type Money } from "./money";
 import { hasSectorSource } from "./sectors";
-import { MONTH_NAMES } from "./dates";
+import { MONTH_NAMES, MONTH_SHORT } from "./dates";
 
 /*
  * O histórico de proventos e o mapa de calor da Renda, do jeito que a tela os
@@ -58,11 +58,12 @@ export function shiftMonth(start: string, n: number): string {
   return `${year}-${String(month).padStart(2, "0")}`;
 }
 
-const SPAN: Record<HistoryInterval, number> = { month: 1, quarter: 3, half_year: 6, year: 12 };
+/** Quantos meses cada intervalo cobre. */
+export const INTERVAL_MONTHS: Record<HistoryInterval, number> = { month: 1, quarter: 3, half_year: 6, year: 12 };
 
 /** O primeiro mês do intervalo que contém `month` (a mesma conta do servidor). */
 export function intervalStart(month: string, interval: HistoryInterval): string {
-  const span = SPAN[interval];
+  const span = INTERVAL_MONTHS[interval];
   const first = Math.floor((monthOf(month) - 1) / span) * span + 1;
   return `${month.slice(0, 4)}-${String(first).padStart(2, "0")}`;
 }
@@ -142,12 +143,13 @@ export type Series = {
 };
 
 /**
- * A cor própria do grupo: a da classe, a do total, a do que saiu da carteira
- * ou, para segmento e ativo, a da posição dele na lista; `null` quando ele vai
- * para "Outros".
+ * A cor própria do grupo: a da classe, a do que saiu da carteira ou, para
+ * segmento e ativo, a da posição dele na lista; `null` quando ele vai para
+ * "Outros". O total é cinza (docs/design.md, "Cor"): o dourado vai só nos
+ * intervalos que o título compara.
  */
 function ownColor(group: HistoryGroup, ranked: number | null): string | null {
-  if (group.kind === "total") return "var(--gold-text)";
+  if (group.kind === "total") return "var(--series-context)";
   if (group.kind === "class") return group.asset_class ? `var(--c-${group.asset_class})` : REMOVED_COLOR;
   if (group.kind === "removed") return REMOVED_COLOR;
   if (ranked !== null && ranked < PAYER_COLORS.length) return PAYER_COLORS[ranked] ?? OTHERS_COLOR;
@@ -180,7 +182,7 @@ export function seriesOf(groups: HistoryGroup[], visible: HistoryBucket[]): Seri
 export type Segment = { series: Series; received: number; upcoming: number };
 
 /** As partes de um intervalo por série, na ordem das séries (de baixo para cima no gráfico). */
-export function segmentsOf(bucket: HistoryBucket, series: Series[]): Segment[] {
+export function segmentsOf(bucket: HistoryBucket, series: readonly Series[]): Segment[] {
   const byKey = new Map(bucket.groups.map((p) => [p.key, p]));
   return series
     .map((s) => {
@@ -195,7 +197,7 @@ export function segmentsOf(bucket: HistoryBucket, series: Series[]): Segment[] {
 }
 
 /** A soma de cada série nos intervalos à vista: o número da legenda. */
-export function seriesTotals(visible: HistoryBucket[], series: Series[]): Map<string, number> {
+export function seriesTotals(visible: readonly HistoryBucket[], series: readonly Series[]): Map<string, number> {
   const totals = new Map<string, number>(series.map((s) => [s.key, 0]));
   for (const bucket of visible) {
     for (const segment of segmentsOf(bucket, series)) {
@@ -253,8 +255,6 @@ export function heatLevel(value: number | null, max: number): number {
   return Math.min(HEAT_LEVELS, Math.max(1, Math.ceil((value / max) * HEAT_LEVELS)));
 }
 
-const wholeBrl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-
 /**
  * Reais que cabem na célula: com centavos até R$ 100, sem centavos até mil e
  * `R$ 1,2 mil` daí para cima. O valor exato vai no texto do leitor de tela e no
@@ -263,7 +263,8 @@ const wholeBrl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
 export function heatMoney(value: number, money: Money): string {
   if (money.hidden) return MASK_BRL;
   if (Math.abs(value) >= 1000) return money.compact(value);
-  return Math.abs(value) >= 100 ? wholeBrl.format(value) : money.brl(value);
+  // De R$ 100 a mil, o real inteiro (a marca de eixo: sem centavo).
+  return Math.abs(value) >= 100 ? money.axis(Math.round(value)) : money.brl(value);
 }
 
 /** O texto curto da célula: `R$ 12,34`, `R$ 275`, `R$ 1,2 mil`, `0,72%` ou `–`. */
@@ -290,7 +291,7 @@ export function heatDetail(cell: HeatCell, metric: HeatMetric, money: Money): st
 }
 
 /** `jan`, `fev`... para o cabeçalho e para o nome do mês na célula empilhada. */
-export const HEAT_MONTHS = MONTH_HEADERS;
+export const HEAT_MONTHS = MONTH_SHORT;
 
 /** `março de 2026`, para o balão e a legenda da célula. */
 export function monthName(year: number, index: number): string {

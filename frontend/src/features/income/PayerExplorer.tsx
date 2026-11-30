@@ -4,14 +4,17 @@ import type { IncomePayer } from "../../api/incomeTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { IconArrowRight, IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { OTHERS_KEY, payerSlices, type PayerSlice } from "../../lib/income";
 import { enterUp } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
 import { yieldText } from "../../lib/yieldOnCost";
 import { FilterChip } from "./FilterChip";
+import { payersTitle } from "./incomeStory";
 import { PayerDonut } from "./PayerDonut";
 import { ScrollRegion } from "./ScrollRegion";
 
@@ -23,21 +26,37 @@ type PayerExplorerProps = {
   onSelect: (key: string | null) => void;
 };
 
+type View = "bars" | "donut";
+
+/** A principal primeiro: a barra na linha responde "de quem vem a renda?" sem tirar o olho da tabela. */
+const VIEWS = [
+  { id: "bars", label: "Barras" },
+  { id: "donut", label: "Rosca" },
+] as const;
+const VIEW_IDS = VIEWS.map((v) => v.id);
+
 /**
- * "Quem pagou": a rosca e a tabela dos 12 meses para explorar.
+ * "Quem pagou": a tabela dos 12 meses para explorar, com o título que diz a
+ * concentração (o maior pagador e a parte dele). Duas visões do mesmo dado, no
+ * seletor do cabeçalho (a escolha é lembrada por `useViewChoice`):
  *
- * - Clicar (ou Enter) num pagador, na tabela ou na fatia, o destaca e filtra as
- *   listas de pagamento; clicar de novo, ou no "x" do selo no cabeçalho, limpa.
- * - Clicar em "Outros" **entra no grupo**: a rosca passa a mostrar só quem está
- *   lá dentro e a tabela vira a lista dos pagadores do grupo, com o "Voltar a
- *   todos os pagadores" no topo. A lista longa ocupa o espaço que antes sobrava
- *   no painel, e o foco vai para o "Voltar" (e volta para "Outros" ao sair).
- * - Passar o mouse, focar ou tocar numa fatia, ou numa linha, mostra o nome e o
- *   valor no meio da rosca e acende os dois. Com o olho fechado, todo R$ (o do
- *   meio, o do nome acessível) sai mascarado.
+ * - **Barras** (a principal): a parte de cada pagador escrita e desenhada numa
+ *   barra de 0 a 100% na própria linha; cinza, e a do pagador que filtra em
+ *   dourado.
+ * - **Rosca**: a rosca ao lado da tabela, que vira a legenda dela (o ponto da
+ *   cor ao lado do nome). Passar o mouse, focar ou tocar numa fatia, ou numa
+ *   linha, mostra o nome e o valor no meio da rosca e acende os dois.
+ *
+ * Nas duas: clicar (ou Enter) num pagador o destaca e filtra as listas de
+ * pagamento; clicar de novo, ou no "x" do selo, limpa. Clicar em "Outros"
+ * **entra no grupo**: a tabela (e a rosca) passa a mostrar só quem está lá, com
+ * o "Voltar a todos os pagadores" no cabeçalho; o foco vai para o "Voltar" (e
+ * volta para "Outros" ao sair). Com o olho fechado, todo R$ sai mascarado.
  */
 export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<PayerExplorerProps>) {
   const money = useMoney();
+  const [view, setView] = useViewChoice<View>("renda.pagadores", VIEW_IDS, "bars");
+  const donut = view === "donut";
   const slices = useMemo(() => payerSlices(payers), [payers]);
   const others = slices.find((s) => s.key === OTHERS_KEY) ?? null;
   const [inside, setInside] = useState(false);
@@ -48,13 +67,13 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
   const scroller = useRef<HTMLDivElement>(null);
 
   const group = inside && others ? others : null;
-  const view = group ? group.members : slices;
+  const rows = group ? group.members : slices;
   const viewTotal = group ? group.total : total;
-  const selectedSlice = selected ? slices.concat(others?.members ?? []).find((s) => s.key === selected) ?? null : null;
+  const selectedSlice = selected ? (slices.concat(others?.members ?? []).find((s) => s.key === selected) ?? null) : null;
 
   // O arco ou a linha da tela (e não de outra): o que o ponteiro toca vale mais que o filtro.
-  const activeKey = hover ?? (selected && view.some((s) => s.key === selected) ? selected : null);
-  const active = view.find((s) => s.key === activeKey) ?? null;
+  const activeKey = hover ?? (selected && rows.some((s) => s.key === selected) ? selected : null);
+  const active = rows.find((s) => s.key === activeKey) ?? null;
 
   // O botão em que a pessoa clicou some da tela: o foco acompanha para onde ela foi.
   useEffect(() => {
@@ -88,21 +107,20 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
     else onSelect(selected === key ? null : key);
   };
 
-  const percentOf = (slice: PayerSlice) => `${formatPercent(slice.percent)} da renda`;
+  const shareOf = (slice: PayerSlice) => `${formatPercent(slice.percent)} da renda`;
   const arcLabel = (slice: PayerSlice) =>
     slice.key === OTHERS_KEY
-      ? `${slice.label}: ${money.brl(slice.total)}, ${percentOf(slice)}. Ver quem está no grupo`
-      : `${slice.label}: ${money.brl(slice.total)}, ${percentOf(slice)}`;
-
+      ? `${slice.label}: ${money.brl(slice.total)}, ${shareOf(slice)}. Ver quem está no grupo`
+      : `${slice.label}: ${money.brl(slice.total)}, ${shareOf(slice)}`;
   const inGroup = group ? ` dentro de ${group.label}` : "";
-  const shares = view.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ");
-  const donutLabel = `Renda dos últimos 12 meses por pagador${inGroup}: ${shares}`;
+  const donutLabel = `Renda dos últimos 12 meses por pagador${inGroup}: ${rows.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ")}`;
 
   return (
     <Panel
-      title="Quem pagou"
+      title={payersTitle(payers)}
+      subtitle="Proventos líquidos recebidos por pagador, nos últimos 12 meses"
       className="payers-panel"
-      info="O que cada pagador somou nos últimos 12 meses e o yield on cost dele (a renda ÷ o que você pagou). Clique num pagador para filtrar os pagamentos ao lado; clique em Outros para ver quem está lá."
+      info="O que cada pagador somou nos últimos 12 meses, a parte dele na renda e o yield on cost dele (a renda ÷ o que você pagou). Clique num pagador para filtrar os pagamentos; clique em Outros para ver quem está lá. Barras e Rosca mostram o mesmo dado de dois jeitos."
       infoLabel="Como explorar Quem pagou"
       actions={
         <>
@@ -113,37 +131,44 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
             </button>
           )}
           {selectedSlice && <FilterChip label={selectedSlice.label} onClear={() => onSelect(null)} />}
+          <Segmented label="Visão de Quem pagou" options={VIEWS} value={view} onChange={setView} className="income-history__segmented" />
         </>
       }
     >
-      <motion.div key={group ? "inside" : "all"} className="payers" {...enterUp}>
-        <PayerDonut
-          arcs={view.map((s) => ({
-            key: s.key,
-            value: s.total,
-            color: s.color,
-            label: arcLabel(s),
-            pressed: s.key === OTHERS_KEY ? undefined : selected === s.key,
-          }))}
-          label={donutLabel}
-          activeKey={activeKey}
-          onActive={lightUp}
-          onPick={pick}
+      <motion.div key={`${view}-${group ? "inside" : "all"}`} className={cx("payers", donut && "payers--donut")} {...enterUp}>
+        {donut && (
+          <PayerDonut
+            arcs={rows.map((s) => ({
+              key: s.key,
+              value: s.total,
+              color: s.color,
+              label: arcLabel(s),
+              pressed: s.key === OTHERS_KEY ? undefined : selected === s.key,
+            }))}
+            label={donutLabel}
+            activeKey={activeKey}
+            onActive={lightUp}
+            onPick={pick}
+          >
+            {active ? (
+              <>
+                <span className="donut__caption payers__center-name">{active.label}</span>
+                <strong className="donut__number donut__number--sm">{money.brl(active.total)}</strong>
+                <span className="donut__caption">{formatPercent(active.percent)}</span>
+              </>
+            ) : (
+              <>
+                <span className="donut__caption">{group ? group.label : "12 meses"}</span>
+                <strong className="donut__number donut__number--sm">{money.compact(viewTotal)}</strong>
+              </>
+            )}
+          </PayerDonut>
+        )}
+        <ScrollRegion
+          scrollRef={scroller}
+          className="payers__scroll"
+          label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}
         >
-          {active ? (
-            <>
-              <span className="donut__caption payers__center-name">{active.label}</span>
-              <strong className="donut__number donut__number--sm">{money.brl(active.total)}</strong>
-              <span className="donut__caption">{formatPercent(active.percent)}</span>
-            </>
-          ) : (
-            <>
-              <span className="donut__caption">{group ? group.label : "12 meses"}</span>
-              <strong className="donut__number donut__number--sm">{money.compact(viewTotal)}</strong>
-            </>
-          )}
-        </PayerDonut>
-        <ScrollRegion scrollRef={scroller} className="payers__scroll" label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}>
           <table className="payers__table">
             <caption className="sr-only">{group ? `Quem pagou dentro de ${group.label}` : "Quem pagou nos últimos 12 meses"}</caption>
             <thead>
@@ -152,7 +177,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
                 <th scope="col" className="is-end">
                   Recebido
                 </th>
-                <th scope="col" className="is-end">
+                <th scope="col" className="payers__share-head">
                   % da renda
                 </th>
                 <th scope="col" className="is-end">
@@ -161,16 +186,16 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
               </tr>
             </thead>
             <tbody>
-              {view.map((slice) => {
+              {rows.map((slice) => {
                 const isOthers = slice.key === OTHERS_KEY;
                 const isSelected = selected === slice.key;
                 return (
                   <tr
                     key={slice.key}
                     data-key={slice.key}
-                    className={cx(isSelected && "is-selected", slice.key === activeKey && "is-active")}
-                    onPointerEnter={() => setHover(slice.key)}
-                    onPointerLeave={() => setHover(null)}
+                    className={cx(isSelected && "is-selected", donut && slice.key === activeKey && "is-active")}
+                    onPointerEnter={donut ? () => setHover(slice.key) : undefined}
+                    onPointerLeave={donut ? () => setHover(null) : undefined}
                   >
                     <th scope="row">
                       <button
@@ -179,10 +204,11 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
                         className="payers__pick"
                         aria-pressed={isOthers ? undefined : isSelected}
                         onClick={() => pick(slice.key)}
-                        onFocus={() => setHover(slice.key)}
-                        onBlur={() => setHover(null)}
+                        onFocus={donut ? () => setHover(slice.key) : undefined}
+                        onBlur={donut ? () => setHover(null) : undefined}
                       >
-                        <span className="dot" style={{ background: slice.color }} aria-hidden="true" />
+                        {/* Na rosca, o ponto é a legenda: liga a linha à fatia. */}
+                        {donut && <span className="dot" style={{ background: slice.color }} aria-hidden="true" />}
                         {!isOthers && <AssetIcon size="sm" {...iconSubjectOfLabel(slice.label)} />}
                         <span className="payers__name">{slice.label}</span>
                         {isOthers && (
@@ -197,8 +223,14 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
                     <td className="is-end payers__value">
                       <strong>{money.brl(slice.total)}</strong>
                     </td>
-                    <td className="is-end muted payers__share">
-                      {formatPercent(slice.percent)}
+                    <td className="payers__share">
+                      {/* A barra vai de 0 a 100% da renda: o tamanho é a parte, não a posição no ranking. */}
+                      {!donut && (
+                        <span className="payers__bar" aria-hidden="true">
+                          <span className="payers__bar-fill" style={{ width: `${Math.min(Math.max(slice.percent, 0), 100)}%` }} />
+                        </span>
+                      )}
+                      <span className="payers__percent">{formatPercent(slice.percent)}</span>
                     </td>
                     <td className="is-end payers__yield">
                       {slice.yield && (

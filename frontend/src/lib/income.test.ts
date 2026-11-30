@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncomeMonth, IncomePayer } from "../api/incomeTypes";
-import {
-  barGeometry,
-  barsSummary,
-  formatDay,
-  formatIsoDate,
-  formatIsoDay,
-  monthLabel,
-  monthShort,
-  niceCeiling,
-  payerSlices,
-  previewAmounts,
-} from "./income";
+import { barGeometry, barsSummary, formatIsoDate, formatIsoDay, monthLabel, monthShort, payerSlices, previewAmounts } from "./income";
 
 const money = (value: number) => `R$ ${value.toFixed(2)}`;
 
@@ -39,11 +28,6 @@ describe("datas e meses", () => {
     expect(formatIsoDate("2026-11-25")).toBe("25/11/2026");
     expect(formatIsoDay("2026-11-05")).toBe("05/11");
     expect(formatIsoDate("ontem")).toBe("ontem");
-  });
-
-  it("formata um instante como dia e ignora lixo", () => {
-    expect(formatDay("2026-11-25T15:00:00Z")).toMatch(/2026/);
-    expect(formatDay("nao-e-data")).toBe("");
   });
 });
 
@@ -87,17 +71,6 @@ describe("payerSlices", () => {
 });
 
 describe("gráfico de barras", () => {
-  it("arredonda o teto do eixo para um número redondo", () => {
-    expect(niceCeiling(0)).toBe(1);
-    expect(niceCeiling(-4)).toBe(1);
-    expect(niceCeiling(0.7)).toBe(1);
-    expect(niceCeiling(37)).toBe(50);
-    expect(niceCeiling(210)).toBe(250);
-    expect(niceCeiling(1000)).toBe(1000);
-    expect(niceCeiling(1001)).toBe(2000);
-    expect(niceCeiling(7600)).toBe(10000);
-  });
-
   const months: IncomeMonth[] = [
     { month: "2026-10", received: 50, upcoming: 0 },
     { month: "2026-11", received: 100, upcoming: 50 },

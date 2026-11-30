@@ -378,22 +378,30 @@ function WithholdingField({ id, text, onChange, defaultPreview, usListed, aboveG
 }
 
 /** A prévia de bruto, imposto retido e líquido; sem valor, o que falta preencher. */
+/**
+ * A prévia da conta, como num recibo: bruto, IR retido e, embaixo de um
+ * filete, o líquido em destaque; os valores alinhados à direita, para a
+ * subtração se ler de cima para baixo.
+ */
 function PreviewLine({ preview }: Readonly<{ preview: Amounts | null }>) {
   const money = useMoney();
   return (
     <div className="income-preview" aria-live="polite">
       {preview ? (
-        <>
-          <span>
-            Bruto <strong>{money.brl(preview.gross)}</strong>
-          </span>
-          <span>
-            IR retido <strong>{money.brl(preview.withholding)}</strong>
-          </span>
-          <span>
-            Líquido <strong className="gold">{money.brl(preview.net)}</strong>
-          </span>
-        </>
+        <dl className="income-preview__list">
+          <div className="income-preview__row">
+            <dt>Bruto</dt>
+            <dd>{money.brl(preview.gross)}</dd>
+          </div>
+          <div className="income-preview__row">
+            <dt>IR retido</dt>
+            <dd>{money.brl(preview.withholding)}</dd>
+          </div>
+          <div className="income-preview__row income-preview__row--net">
+            <dt>Líquido</dt>
+            <dd>{money.brl(preview.net)}</dd>
+          </div>
+        </dl>
       ) : (
         <span className="field__hint">Preencha o valor para ver o líquido.</span>
       )}

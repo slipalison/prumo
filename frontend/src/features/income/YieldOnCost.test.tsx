@@ -33,7 +33,7 @@ describe("Renda: yield on cost", () => {
   it("mostra o yield de cada pagador e pede o preço médio de quem não tem", async () => {
     openSummary();
     renderApp("renda");
-    const payers = await screen.findByRole("region", { name: "Quem pagou" });
+    const payers = await screen.findByRole("region", { name: /pagou/ });
     const knri = within(payers).getByText("KNRI11").closest("tr") as HTMLElement;
     expect(knri).toHaveTextContent(/yield on cost 7,\d%/);
     const mxrf = within(payers).getByText("MXRF11").closest("tr") as HTMLElement;
@@ -90,7 +90,7 @@ describe("Renda: yield on cost", () => {
     await user.click(within(stat).getByRole("button", { name: "Sobre Yield on cost (parcial)" }));
     expect(within(stat).getByRole("status")).toHaveTextContent(MASK_BRL);
     expect(stats.textContent ?? "").not.toMatch(/R\$\s*\d/);
-    const payers = await screen.findByRole("region", { name: "Quem pagou" });
+    const payers = await screen.findByRole("region", { name: /pagou/ });
     expect(within(payers).getAllByText(/yield on cost/).length).toBeGreaterThan(0);
     expect(payers.textContent ?? "").not.toMatch(/R\$\s*\d/);
   });

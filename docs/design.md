@@ -1187,149 +1187,222 @@ subnavegação.
 
 ### 8. Renda
 
-Aba entre Carteira e Desempenho (uma linha em `APP_ROUTES`). Responde "quanto minha carteira paga?" sem virar
-planilha: uma meta no topo, o resto por baixo.
+Aba entre Carteira e Desempenho (uma linha em `APP_ROUTES`). O título é a
+pergunta, "Quanto sua carteira paga?", com o ⓘ da explicação e o botão
+**Lançar provento** à direita; logo abaixo, no `summary` do `PageHeader`, a
+**resposta** (`incomeAnswer`, em `features/income/incomeStory.ts`): "Em 12
+meses entraram R$ 4,6 mil (R$ 381,25 por mês, em média): 76% da meta de R$
+500,00 por mês." Na meta pelo piso, a frase diz o menor mês ("…; o menor mês,
+R$ 150,00, ficou em 30% da meta de R$ 500,00"); com a meta medida pela
+estimativa, "pela estimativa, a carteira de hoje chega a…"; sem nada recebido,
+"Nenhum provento recebido em 12 meses; pela estimativa, a carteira de hoje paga
+~R$ 410,50 por mês." Com o olho fechado, todo R$ sai "R$ ••••" e o percentual
+fica.
 
-**Layout denso** (`<Page>`; meta ≤ 1,2 tela em 1440x900, ver `docs/layout.md`
-§ 7.4): o título "Quanto sua carteira paga?" é uma linha com o ⓘ da explicação
-e o botão **Lançar provento** à direita.
+**Ordem** (do resumo ao detalhe): meta e números; mês a mês e próximos
+pagamentos; quem pagou e estimativa; histórico; renda projetada; proventos
+lançados (recolhido).
 
-1. **Meta de renda mensal** (painel à esquerda do topo). Número grande (média
-   mensal dos 12 meses recebidos), barra de progresso até a meta
+**Hierarquia das rendas por mês.** Há quatro números de "renda por mês", com
+definições diferentes, e eles não têm o mesmo peso: o **recebido** é o fato
+(o número grande e dourado da meta, o "Recebido em 12 meses" e a resposta do
+topo); a **estimativa** (a carteira de hoje) e o **cenário** (a projeção)
+aparecem menores, no tamanho de título de painel, e sempre com a palavra
+escrita ("estimativa" na etiqueta e o "~" no número; "Cenário base" no
+título). Nenhum número de renda por mês fora do topo aparece sem uma das duas.
+
+**Mais de uma visão do mesmo dado** (a regra em "Gráficos e números"): Quem
+pagou tem barras e rosca; o Histórico, barras, mapa de calor e ano por mês. O
+painel abre na **visão principal**, a que responde a pergunta dele, e as outras
+ficam a um clique no seletor de visão do cabeçalho (`components/Segmented`),
+com a escolha lembrada por `useViewChoice` (`renda.pagadores`,
+`renda.historico`). Duas visões do mesmo dado nunca ficam abertas uma embaixo
+da outra. No painel estreito, o seletor desce para a linha de baixo do título,
+à direita, sem espremer nem quebrar o texto dos botões.
+
+**Layout denso** (`<Page>`; medidas em `docs/layout.md`):
+
+1. **Meta de renda mensal** (coluna larga do topo, `Grid cols="main-aside"`, a
+   mesma linha de colunas das faixas de baixo). Número grande (o recebido) com
+   o que ele é escrito ao lado: "recebidos por mês" ou, na meta pelo **piso**
+   (escolhida em Ajustes › Objetivos), "recebidos no menor mês" (o menor mês
+   recebido dos 12 fechados). Barra de progresso até a meta
    (`role="progressbar"` com texto para o leitor de tela: "R$ 135 de R$ 800 por
-   mês, 17%"), "Editar meta" no cabeçalho do painel e a data em que foi
-   atingida, quando foi. A explicação da base ("Média do que você recebeu…") vai
-   no ⓘ. Sem nada recebido ainda, a barra usa a **estimativa** e fica listrada,
-   com a etiqueta "estimativa" ao lado do número: o desenho muda, não só a cor.
-   Na meta pelo **piso** (escolhida em Ajustes › Objetivos), o número é o menor
-   mês recebido dos 12 fechados e diz "no menor mês". Sob a barra, uma linha com
-   a data do cenário base e a faixa ("Cenário base: mar/2031. Faixa: …") e o
-   link "Ver projeção e premissas" para Objetivos; se a consulta falha, a linha
-   some.
-2. **Quatro números** (`StatStrip` à direita da meta, em 2x2 na altura do painel
-   da meta): recebido em 12 meses, média por mês, a receber e o **yield on
-   cost** da carteira. O yield é a renda dos 12 meses sobre o que foi pago; a
-   conta ("Renda dos últimos 12 meses (recebida) ÷ o que você pagou. Hoje: R$ X
-   sobre R$ Y") está no ⓘ. Sem recebido, a renda é a estimada, e o número diz
-   "(estimado)", e o ⓘ, "estimada, não é extrato". Ativo sem preço médio sai da
-   conta: o rótulo vira "Yield on cost (parcial)" e o ⓘ diz quem ficou de fora.
-   Sem nenhum custo conhecido, no lugar do número vem "informe o preço médio".
+   mês, 17%"), "Editar meta" no cabeçalho e a data em que foi atingida, quando
+   foi ("Meta atingida em 05/10/2026"). A explicação da base vai no ⓘ. Sem nada
+   recebido ainda, a barra usa a **estimativa** e fica listrada, com a etiqueta
+   "estimativa" ao lado do número: o desenho muda, não só a cor. Sob a barra,
+   uma linha com a data do cenário base e a faixa ("Cenário base: mar/2031.
+   Faixa: …") e o link "Ver projeção e premissas" para Objetivos; se a consulta
+   falha, a linha some.
+2. **Três números** (`StatStrip` na coluna estreita, em duas linhas da altura
+   da meta): **Recebido em 12 meses** na linha inteira (o fato, em dourado; na
+   meta pelo piso, "R$ X por mês, em média" embaixo), e lado a lado **A
+   receber** (com "N pagamentos"; "20 ou mais pagamentos" quando a lista do
+   servidor chega ao limite) e o **yield on cost** da carteira. A "Média por
+   mês" saiu da faixa: ela já é o número da meta (no piso, vai no detalhe do
+   recebido). O yield é a renda dos 12 meses sobre o que foi pago; a conta
+   ("Renda dos últimos 12 meses (recebida) ÷ o que você pagou. Hoje: R$ X
+   sobre R$ Y") está no ⓘ. Sem recebido, a renda é a estimada, e o ⓘ diz
+   "estimada, não é extrato". Ativo sem preço médio sai da conta: o rótulo vira
+   "Yield on cost (parcial)" e o ⓘ diz quem ficou de fora. Sem nenhum custo
+   conhecido, no lugar do número vem "informe o preço médio". Quando a API
+   trouxer o recebido dos 12 meses anteriores, o "Recebido em 12 meses" ganha o
+   `Delta` contra ele.
 3. **Mês a mês** (linha do meio, 2/3; piloto de "Gráficos e números"): o
-   título é a conclusão, montado por `monthlyTitle` (`incomeStory.ts`) só com
-   os meses fechados (o de hoje ainda recebe): com meta, "6 dos 11 meses
-   fechados chegaram à meta de R$ 500,00" (ou "Todos os…", "Nenhum dos…");
-   sem meta, "4 dos 11 meses fechados ficaram sem provento" ou, sem mês vazio,
-   "A renda foi de R$ 150,00 a R$ 640,00 por mês nos 11 meses fechados". Com o
-   olho fechado, "meta de R$ ••••". Embaixo, "Proventos líquidos por mês, de
-   dez/2025 a nov/2026". Barras em SVG próprio com Motion, desenhadas na
-   largura real do painel (a barra não passa de 48 px), **cinza**; com meta, o
-   mês fechado que chegou a ela fica **dourado** ("Chegou à meta" na legenda);
-   sem meta, o valor do maior e do menor mês vai escrito sobre a barra. O
-   recebido é cheio e embaixo; o a receber é **listrado** e em cima; a meta é
-   uma referência tracejada neutra com o valor na própria linha; eixo redondo
-   do zero, sem centavo; o ponteiro acende o mês. A legenda dá nome a cada
-   desenho e uma tabela escondida (`sr-only`) traz os 12 meses para o leitor de
-   tela; o resumo do desenho começa pelo título. À
-   direita (1/3), **Próximos pagamentos** (data, ativo, tipo e líquido; o
-   provento que o Prumo calculou do anúncio da B3 leva o selo **"automático
-   (B3)"**, borda pontilhada e texto; o provento cujo valor por cota se afastou
-   do habitual leva o selo da Agenda, **"Corte de 25%"** em vermelho ou
-   **"Aumento de 71%"** em verde — "· 3 parcelas" quando a data com paga em
-   parcelas, e o mesmo selo em cada uma —, com a referência no texto só de
-   leitor de tela)
-   com a **altura do mês a mês**: a lista
-   rola por dentro, então pagamento demais não alonga a página. O painel
-   **Eventos anunciados pela B3** (só com os automáticos ligados e alguma
-   pendência: uma frase por bonificação, desdobramento ou grupamento e as cotas
-   da data com) fica embaixo dela.
-4. **Quem pagou** (linha de baixo, 2/3, ao lado da estimativa): para **explorar**.
-   A rosca e uma tabela (Pagador, Recebido, % da renda, Yield on cost: "6,2%" ou
-   "informe o preço médio"); os seis maiores um a um e o resto em "Outros (N)",
-   sem yield.
-   - **Entrar em "Outros"** (decisão: a rosca *entra* no grupo, em vez de expandir
-     por baixo ou abrir folha). Clicar em "Outros" na tabela, ou na fatia (ou
-     Enter nela), troca a rosca e a tabela pelas dos N pagadores de dentro, com
-     o mesmo valor, parte e yield on cost de cada um, e um "← Voltar a todos os
-     pagadores" no cabeçalho do painel; o foco vai para o "Voltar" e, ao voltar,
-     para "Outros". Razão: a lista de 19 ganha a mesma área da de 7, sem
-     empurrar a página nem esticar o painel ao lado; folha esconderia a rosca,
-     e expandir por baixo faria a página pular. A tabela tem altura fixa
-     (20 rem, 34 rem no celular) e rola por dentro; uma linha cortada embaixo
-     mostra que há mais.
-   - **Filtrar por pagador.** Clicar numa linha (ou na fatia) a destaca (fundo
-     dourado, filete e "✓" no nome, `aria-pressed`) e filtra **Próximos
-     pagamentos** e **Proventos lançados** só por ele; um selo "Filtro: BBDC4 ✕"
-     no cabeçalho dos painéis filtrados limpa; clicar de novo no pagador também.
-     Sem pagamento dele, a lista diz isso. O filtro de quem está dentro de
-     "Outros" some ao voltar (a linha dele não está mais à vista).
-   - **A rosca responde** ao mouse, ao foco e ao toque: o meio mostra o nome, o
-     valor e a parte de quem está aceso (senão, "12 meses" e o total), o arco
-     engorda e os outros escurecem; a linha da tabela acende junto, e passar
-     numa fatia traz a linha dela para a janela da tabela. Cada arco é um
-     botão com nome ("BBDC4: R$ 529,58, 9,6% da renda"); o teclado entra por
-     uma parada só (as setas, Home e End andam entre as fatias; Enter ou
-     Espaço escolhem). Com o olho fechado, o meio, o nome acessível e a tabela
-     saem mascarados.
-   - No celular a rosca sai (a tabela já diz tudo, em duas linhas por pagador).
-5. **Estimativa da carteira de hoje** (linha de baixo, 1/3): "~R$ 410 por mês,
-   líquido" em destaque com a etiqueta "estimativa" e, menor embaixo, "bruto
-   ~R$ 440 por mês" (só quando os dois diferem). O líquido desconta o IR
-   retido na fonte (o do JCP e os 30% das ações e REITs dos EUA), como o
-   "Recebido em 12 meses" ao lado. Quando algum ativo está
-   **acima do habitual**, uma linha com ícone de alerta diz "~R$ X/mês de N
-   ativos acima do habitual", com um ⓘ ("pagamentos acima do habitual, como
-   antecipações; a estimativa pode cair quando saírem da janela"). A tabela
-   dos **quatro** papéis que mais rendem (eram cinco: com o bruto e a linha de
-   "acima do habitual", cinco linhas deixavam o painel mais alto que o "Quem
-   pagou" ao lado) tem Ativo, Por mês e Média 5 anos, cada célula em até duas
-   linhas dentro da altura de linha de sempre:
-   - **Ativo**: ícone, código e um rótulo pequeno da fonte ("B3" ou "Yahoo"; o
-     leitor de tela ouve "fonte: anúncios da B3" ou "fonte: Yahoo"). No celular o ícone sai para a tabela caber sem rolar de lado.
-   - **Por mês**: o líquido em destaque e, menor embaixo, "bruto R$ Y" quando
-     difere.
-   - **Média 5 anos**: a média por mês do que o ativo costuma pagar e, embaixo,
-     a marca **"acima do habitual"** com ícone, texto e borda tracejada — nunca
-     só a cor (no painel o texto visível é "acima"; o leitor de tela ouve
-     "acima do habitual", e a linha do total logo acima diz por extenso). Sem a
-     marca e com menos de 5 anos de histórico, embaixo, quantos ("3 anos");
-     com menos de 2, "histórico curto".
-   Os papéis sem nenhuma fonte ficam listados embaixo. Com mais de quatro,
-   **"Ver todos os N ativos"** abre a folha **"Estimativa por ativo"** com a
-   lista inteira, do que mais rende ao que menos: Ativo, Cotas, Por cota (o que
-   ela pagou em 12 meses, líquido com o bruto embaixo), Por mês e Média 5 anos;
-   no rodapé, o total líquido com o bruto entre parênteses e a mesma linha de
-   "acima do habitual" (na folha a marca vem por extenso). Foi folha, e não expandir no painel, para a lista de
-   30 linhas não esticar o painel nem deixar um vazio no "Quem pagou" ao lado.
-   No ⓘ do título: de onde vem cada número (B3 para ações e FIIs, Yahoo para o
-   resto e de reserva, bruto) e que não é extrato. Com o olho fechado, tudo
-   isso sai mascarado: líquido, bruto, média, o total marcado e o ⓘ.
-6. **Renda projetada** (painel na largura inteira, componente
-   `IncomeProjectionPanel`; método em [`projecao.md`](projecao.md)): a renda
-   dos próximos 12 ou 24 meses (botões segmentados no cabeçalho) em três
-   cenários. Em cima, uma `StatStrip` com o total do base (e a média por mês),
-   o pessimista e o otimista. Embaixo, barras mensais do base com um traço do
-   pessimista ao otimista — o mesmo calendário dos últimos 12 meses (a ação que
-   paga em maio e novembro aparece em maio e novembro); o ponteiro mostra o
-   mês, a faixa e cada tipo. Uma linha liga a projeção à estimativa logo acima,
-   com os números calculados: "A estimativa de hoje é R$ X por mês (12 meses). A
-   projeção parte de R$ Y: nas ações usa a média de 5 anos, sem o que veio acima
-   do habitual (R$ Z por mês a menos)." (iguais, "A projeção parte da estimativa
-   de hoje"). Depois, a tabela por tipo (FII de papel, de tijolo, híbrido ou de
-   fundos, ações, exterior), com "como anda" escrito ("acompanha o CDI
-   esperado", "reajuste pelo IPCA esperado", "a média, sem crescimento") e a
-   coluna **"Ponto de partida, por mês"**, cada valor com a origem embaixo ("12
-   meses; anda com o CDI do Focus", "média de 5 anos"); "Por ativo" recolhido,
-   com a mesma coluna (na média do habitual, os 12 meses entre parênteses). As premissas ficam **à vista** numa lista curta (o CDI de
-   hoje e o do fim do período, a base do papel, o IPCA, a amplitude e a data da
-   pesquisa do Focus), e "Trocar premissas" (recolhido) refaz a conta com o
-   CDI, o IPCA e a amplitude da pessoa, sem gravar nada ("Voltar ao Focus"
-   desfaz). Sem ativo com estimativa, uma frase diz que não há o que projetar;
-   se a consulta falha, o painel diz e a tela segue. Com o olho fechado, todo
-   valor sai mascarado (barras sem número, balão, tabelas e o resumo do leitor
-   de tela); percentuais e datas ficam.
-7. **Ano por mês:** tabela real (`<table>`), uma linha por ano, na largura
-   inteira. Abaixo de 760 px de largura (celular), cada ano vira um bloco com os
-   meses em grade e o nome do mês antes do valor, sem rolagem lateral.
+   título é a conclusão, montado por `monthlyTitle` só com os meses fechados
+   (o de hoje ainda recebe): com meta, "6 dos 11 meses fechados chegaram à meta
+   de R$ 500,00" (ou "Todos os…", "Nenhum dos…"); sem meta, "4 dos 11 meses
+   fechados ficaram sem provento" ou, sem mês vazio, "A renda foi de R$ 150,00
+   a R$ 640,00 por mês nos 11 meses fechados". Embaixo, "Proventos líquidos por
+   mês, de dez/2025 a nov/2026". Barras em SVG próprio com Motion, desenhadas
+   na largura real do painel (a barra não passa de 48 px), **cinza**; com meta,
+   o mês fechado que chegou a ela fica **dourado** ("Chegou à meta" na
+   legenda); sem meta, o valor do maior e do menor mês vai escrito sobre a
+   barra. O recebido é cheio e embaixo; o a receber é **listrado** e em cima; a
+   meta é uma referência tracejada neutra com o valor na própria linha; eixo
+   redondo do zero, sem centavo; o ponteiro acende o mês. A legenda dá nome a
+   cada desenho e uma tabela escondida (`sr-only`) traz os 12 meses para o
+   leitor de tela; o resumo do desenho começa pelo título. À direita (1/3),
+   **Próximos pagamentos** (data, ativo, tipo e líquido; o provento que o Prumo
+   calculou do anúncio da B3 leva o selo **"automático (B3)"**, borda
+   pontilhada e texto; o provento cujo valor por cota se afastou do habitual
+   leva o selo da Agenda, **"Corte de 25%"** em vermelho ou **"Aumento de 71%"**
+   em verde — "· 3 parcelas" quando a data com paga em parcelas, e o mesmo selo
+   em cada uma —, com a referência no texto só de leitor de tela) com a
+   **altura do mês a mês**: a lista rola por dentro, então pagamento demais não
+   alonga a página. O painel **Eventos anunciados pela B3** (só com os
+   automáticos ligados e alguma pendência) fica embaixo dela.
+4. **Quem pagou** (linha de baixo, 2/3, ao lado da estimativa): para
+   **explorar**. O título diz a concentração (`payersTitle`): o maior pagador e
+   a parte dele, "ALFA3 pagou 17,1% da renda dos últimos 12 meses"; quando há
+   mais de três pagadores e os três maiores passam de metade, "; os três
+   maiores, 57,0%"; um só, "KNRI11 pagou toda a renda dos últimos 12 meses".
+   Embaixo, "Proventos líquidos recebidos por pagador, nos últimos 12 meses". A
+   tabela (Pagador, Recebido, % da renda, Yield on cost: "6,2%" ou "informe o
+   preço médio") traz os seis maiores um a um e o resto em "Outros (N)", sem
+   yield. Duas visões no seletor do cabeçalho:
+   - **Barras** (a principal): na coluna "% da renda", uma barra de 0 a 100% da
+     renda (o tamanho é a parte, não a posição no ranking) e o número; cinza, e
+     a do pagador que filtra em dourado.
+   - **Rosca**: a rosca ao lado da tabela (em cima dela no painel estreito: a
+     pessoa escolheu a rosca, ela não some no celular), e a tabela vira a
+     legenda (o ponto da cor ao lado do nome). A rosca responde ao mouse, ao
+     foco e ao toque: o meio mostra o nome, o valor e a parte de quem está aceso
+     (senão, "12 meses" e o total), o arco engorda e os outros escurecem; a
+     linha da tabela acende junto, e passar numa fatia traz a linha dela para a
+     janela da tabela. Cada arco é um botão com nome ("BBDC4: R$ 529,58, 9,6% da
+     renda"); o teclado entra por uma parada só (as setas, Home e End andam
+     entre as fatias; Enter ou Espaço escolhem).
+   - Nas duas, **entrar em "Outros"**: clicar em "Outros" (na tabela, na fatia
+     ou Enter nela) troca a tabela (e a rosca) pela dos N pagadores de dentro,
+     com o mesmo valor, parte e yield on cost de cada um, e um "← Voltar a
+     todos os pagadores" no cabeçalho; o foco vai para o "Voltar" e, ao voltar,
+     para "Outros". A tabela tem altura fixa (20 rem, 34 rem no celular) e rola
+     por dentro; uma linha cortada embaixo mostra que há mais.
+   - Nas duas, **filtrar por pagador**: clicar numa linha (ou na fatia) a
+     destaca (fundo dourado, filete e "✓" no nome, `aria-pressed`) e filtra
+     **Próximos pagamentos** e **Proventos lançados** só por ele; um selo
+     "Filtro: BBDC4 ✕" no cabeçalho dos painéis filtrados limpa; clicar de novo
+     no pagador também. Sem pagamento dele, a lista diz isso. O filtro de quem
+     está dentro de "Outros" some ao voltar.
+   - Com o olho fechado, o meio da rosca, o nome acessível dos arcos e a tabela
+     saem mascarados; o título (percentual) fica.
+5. **Estimativa da carteira de hoje** (linha de baixo, 1/3): o **título é o
+   número**, "~R$ 2,1 mil por mês com a carteira de hoje" (`estimateTitle`),
+   com a etiqueta "estimativa" à direita, no tamanho de título (menor que o
+   recebido do topo); embaixo, "Por mês, líquido do IR retido na fonte; bruto
+   ~R$ 2.133,80" (o bruto só quando difere). Sem nenhum ativo ainda (o
+   histórico chega em segundo plano), o título é "Estimativa da carteira de
+   hoje" e o corpo diz "Estimativa indisponível por enquanto." O líquido
+   desconta o IR retido na fonte (o do JCP e os 30% das ações e REITs dos EUA),
+   como o "Recebido em 12 meses". Quando algum ativo está **acima do
+   habitual**, uma linha com ícone de alerta diz "~R$ X/mês de N ativos acima do
+   habitual", com um ⓘ. A tabela dos **quatro** papéis que mais rendem tem
+   Ativo (com o rótulo pequeno da fonte, "B3" ou "Yahoo"), Por mês (o líquido
+   em destaque e, menor embaixo, "bruto R$ Y" quando difere) e Média 5 anos (a
+   média por mês do habitual e, embaixo, a marca **"acima do habitual"** com
+   ícone, texto e borda tracejada — no painel o texto visível é "acima" —, ou
+   quantos anos entraram, ou "histórico curto"). Os papéis sem nenhuma fonte
+   ficam listados embaixo. Com mais de quatro, **"Ver todos os N ativos"** abre a
+   folha **"Estimativa por ativo"** com a lista inteira (Ativo, Cotas, Por
+   cota, Por mês e Média 5 anos; no rodapé, o total). No ⓘ do título: de onde
+   vem cada número e que não é extrato. Com o olho fechado, tudo isso sai
+   mascarado, inclusive o título e o subtítulo.
+6. **Histórico** (largura inteira; só com provento no livro). Três visões no
+   seletor do cabeçalho — **Barras** (a principal), **Mapa de calor** e **Ano
+   por mês** —; embaixo do título, as escolhas que valem para todas, **Pagamento
+   | Data com** e **Líquido | Bruto**, e as de cada visão: nas barras,
+   **Intervalo** (mês, trimestre, semestre, ano), **Agrupar por** (total,
+   classe, segmento, ativo) e **Período** (12 meses, 2 anos — o padrão —, 5
+   anos, tudo); no mapa, **R$ | DY | YoC**. O ⓘ do título explica a data com, o
+   líquido, a comparação do título e as duas contas do mapa. Método em
+   [renda.md](renda.md).
+   - **Barras**: o título é a conclusão (`historyStory`): o recebido do último
+     ano contra o do ano anterior, "Nos últimos 12 meses entraram R$ 8,3 mil, 8%
+     acima dos 12 anteriores". Por mês, as janelas são os 12 meses até o de hoje
+     (a mesma do "Recebido em 12 meses") e os 12 antes deles; por trimestre,
+     semestre e ano, os intervalos **fechados** do último ano ("Nos 4 últimos
+     trimestres fechados…", "Em 2025 entraram R$ X, 25% acima de 2024"). Só
+     compara quando o livro chega até a janela anterior e o período à vista a
+     mostra; senão, só o recebido ("Nos últimos 12 meses entraram R$ 690,00").
+     Agrupado, a frase é a do maior grupo ("Maior classe nos últimos 12 meses:
+     FIIs, com R$ 515,00, 18% acima dos 12 anteriores"; "Outros" só quando não
+     há outro). Embaixo, "Proventos líquidos por mês, pela data de pagamento,
+     nos últimos 2 anos". No total, as barras são **cinza** e o recebido da
+     janela que o título compara é **dourado** ("Últimos 12 meses" na legenda),
+     com uma chave sobre cada janela e a soma escrita ("12 anteriores: R$ 7,7
+     mil", "Últimos 12 meses: R$ 8,3 mil"; só o valor quando a janela é
+     estreita). Agrupado, cada grupo tem a cor dele (classe, a da classe;
+     segmento e ativo, as seis cores de "Quem pagou" pela ordem do histórico
+     inteiro, e o resto em "Outros (N)"; ativo apagado é cinza), sem dourado.
+     SVG próprio na largura real do painel (barra até 48 px), uma parte por
+     grupo, de baixo para cima na ordem da legenda, com um vão de 2 px entre as
+     partes; dentro de cada parte o recebido é cheio e o a receber, listrado na
+     mesma cor. Eixo redondo (`niceScale`) com `money.axis`. Os rótulos do eixo
+     rareiam para não se encostar (`nov/26`, `4T26`, `2S26`, `2026`). A legenda
+     dá o nome e o total de cada grupo no período e o total; o balão de cada
+     barra lista as partes; a tabela escondida, cada intervalo × grupo; o resumo
+     do desenho começa pelo título. Período sem provento: "Nenhum provento nesse
+     período." (e o título "Histórico de proventos").
+   - **Mapa de calor** e **Ano por mês**: tabelas de consulta, com o rótulo
+     "Proventos por mês e ano". O mapa: um ano por linha, janeiro a dezembro e o
+     total ("Total" em R$, "No ano" em DY e YoC); cada célula traz o número e um
+     fundo dourado em cinco passos pela fração do maior mês — a cor só reforça
+     o número; zero e sem base ficam "–"; o mês com algo a receber tem borda
+     tracejada; o parcial, um `*`; embaixo, a escala ("menos ▪▪▪▪▪ mais"). O
+     **Ano por mês** são os mesmos reais do mapa, só os números (a mesma data e o
+     mesmo valor escolhidos), com o total do ano em dourado. Abaixo de 760 px
+     (ano por mês) ou 1000 px (mapa) de largura do painel, cada ano vira um
+     bloco com os meses em grade e o nome do mês antes do valor: sem rolagem
+     lateral.
+   - Com o olho fechado, todo R$ (título, chave das janelas, eixo, legenda,
+     balão, células, tabela escondida) sai mascarado; percentual, DY e YoC
+     ficam.
+7. **Renda projetada** (largura inteira, `IncomeProjectionPanel`; método em
+   [`projecao.md`](projecao.md)): a renda dos próximos 12 ou 24 meses (botões
+   no cabeçalho) em três cenários. **À vista fica o resumo**: o título é o
+   cenário base (`projectionTitle`), "Cenário base: R$ 3 mil em 12 meses, R$
+   247,62 por mês em média"; o subtítulo, o período e os outros dois cenários,
+   "Proventos líquidos por mês, de dez/2026 a nov/2027. Pessimista: R$
+   2.936,81; otimista: R$ 3.005,83." (era uma faixa de três números). Barras
+   mensais do base em **cinza** (cenário, não a carteira de hoje) com o traço do
+   pessimista ao otimista — o mesmo calendário dos últimos 12 meses —, o **mês
+   mais alto** com o valor escrito sobre ele ("R$ 497,98 em mai/2027"), eixo
+   redondo; o ponteiro mostra o mês, a faixa e cada tipo. Embaixo, as
+   **premissas à vista** numa linha corrida (o CDI de hoje e o do fim do
+   período, a base do papel, o IPCA, a amplitude e a data da pesquisa do Focus)
+   e, quando há, quem ficou fora da conta. **Recolhida**, "A conta, por tipo e
+   por ativo": a linha que liga a projeção à estimativa ("A estimativa de hoje
+   é R$ X por mês (12 meses). A projeção parte de R$ Y: …"), a tabela por tipo
+   (com "como anda" e a coluna **"Ponto de partida, por mês"**, cada valor com a
+   origem embaixo) e "Por ativo" (recolhido dentro dela). "Trocar premissas"
+   (recolhido) refaz a conta com o CDI, o IPCA e a amplitude da pessoa, sem
+   gravar nada ("Voltar ao Focus" desfaz). Sem ativo com estimativa, o título é
+   "Renda projetada" e uma frase diz que não há o que projetar; se a consulta
+   falha, o painel diz e a tela segue. Com o olho fechado, todo valor sai
+   mascarado (título, subtítulo, valor do mês mais alto, balão, tabelas e o
+   resumo do leitor de tela); percentuais e datas ficam.
 8. **Proventos lançados:** painel recolhido (`FoldPanel`, `<details>`) com a
    contagem; aberto, a lista com apagar (confirmação na própria linha). O
    automático tem o mesmo selo, e a confirmação diz que ele não volta na
@@ -1339,49 +1412,14 @@ e o botão **Lançar provento** à direita.
    livro na data com** (não a de hoje): o campo mostra o número que o servidor
    vai usar ("Em branco vale o que o livro tinha na data com (09/11/2026)") e ele
    muda quando a data ex muda. Sem cotas naquela data, a folha avisa e só deixa
-   lançar com a quantidade informada. A
-   prévia mostra bruto, IR retido e líquido (JCP perde 15% até 2025 e 17,5%
-   desde 2026, pela data de pagamento; dividendo e rendimento de ação ou REIT
-   dos EUA, 30%, com um ⓘ que explica) e fala com `aria-live`. O campo
-   "Imposto retido" já vem com esse padrão e é editável (`0` vale); em
-   branco, o servidor aplica o mesmo padrão. Só vale para o lançamento novo:
-   o que já está gravado não muda. Renda fixa por valor pede só o valor recebido. A folha não
-   mudou no redesenho (cabe em uma tela).
-10. **Histórico** (entre a renda projetada e o "Ano por mês", na largura
-    inteira; só com provento no livro). Um painel com duas vistas, escolhidas no
-    segmentado do cabeçalho: **Barras** e **Mapa de calor**. Embaixo do título,
-    as escolhas que valem para as duas — **Pagamento | Data com** e **Líquido |
-    Bruto** (segmentados) — e as de cada vista: nas barras, três listas
-    (`<select>` com rótulo): **Intervalo** (mês, trimestre, semestre, ano),
-    **Agrupar por** (total, classe, segmento, ativo) e **Período** (12 meses,
-    2 anos — o padrão —, 5 anos, tudo); no mapa, **R$ | DY | YoC**. O ⓘ do título
-    explica a data com, o líquido e as duas contas do mapa. Método em
-    [renda.md](renda.md).
-    - **Barras**: SVG próprio na largura real do painel (barra até 48 px), uma
-      parte por grupo, de baixo para cima na ordem da legenda, com um vão de 2 px
-      entre as partes; dentro de cada parte o recebido é cheio e o a receber,
-      listrado na mesma cor. Classe tem a cor da classe; segmento e ativo, as
-      seis cores de "Quem pagou" pela ordem do histórico inteiro (a cor segue o
-      grupo, não muda com o período) e o resto em "Outros (N)"; ativo apagado é
-      cinza. Os rótulos do eixo rareiam para não se encostar (`nov/26`, `4T26`,
-      `2S26`, `2026`). A legenda dá o nome e o total de cada grupo no período e o
-      total; o balão de cada barra lista as partes; a tabela escondida, cada
-      intervalo × grupo. Período sem provento: "Nenhum provento nesse período."
-    - **Mapa de calor**: tabela real, um ano por linha, janeiro a dezembro e o
-      total ("Total" em R$, "No ano" em DY e YoC). Cada célula traz o número (R$
-      com centavos até R$ 100, sem centavos até mil, "R$ 1,2 mil" depois; DY e
-      YoC com duas casas) e um fundo dourado em cinco passos pela fração do maior
-      mês — a cor só reforça o número; zero e sem base ficam "–" e sem cor, e o
-      total do ano não entra na escala. O mês com algo a receber tem borda
-      tracejada; o parcial (provento fora da conta), um `*`. Embaixo, a escala
-      ("menos ▪▪▪▪▪ mais"), "inclui a receber" e, em DY e YoC, "* parcial". O
-      leitor de tela ouve o valor exato e a conta de cada célula ("0,83%: R$ 41,25
-      do patrimônio médio de R$ 5.000,00"), que também vai no balão do mouse.
-      Abaixo de 1000 px de largura do painel, cada ano vira um bloco com os meses
-      em grade (seis por linha; quatro no celular) e o nome do mês antes do valor:
-      sem rolagem lateral.
-    - Com o olho fechado, todo R$ (eixo, legenda, balão, células, tabela
-      escondida) sai mascarado; DY e YoC ficam.
+   lançar com a quantidade informada. A prévia é um **recibo**: bruto, IR
+   retido e, embaixo de um filete, o líquido em destaque, com os valores
+   alinhados à direita (JCP perde 15% até 2025 e 17,5% desde 2026, pela data de
+   pagamento; dividendo e rendimento de ação ou REIT dos EUA, 30%, com um ⓘ que
+   explica), e fala com `aria-live`. O campo "Imposto retido" já vem com esse
+   padrão e é editável (`0` vale); em branco, o servidor aplica o mesmo padrão.
+   Só vale para o lançamento novo: o que já está gravado não muda. Renda fixa
+   por valor pede só o valor recebido.
 
 Na tela **Aportar**:
 

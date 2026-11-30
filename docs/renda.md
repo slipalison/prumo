@@ -2,11 +2,12 @@
 
 A tela Renda responde "quanto minha carteira paga?". Este documento é do
 painel **Histórico**: o livro de proventos somado do jeito que a pessoa escolhe
-(barras) e o **mapa de calor** mês × ano em reais, DY e yield on cost. A
-estimativa de 12 meses, a média de 5 anos, o "ano por mês", "Quem pagou" e os
-próximos pagamentos continuam como estão (estimativa em
-[proventos-automaticos.md](proventos-automaticos.md), § 9; desenho em
-[design.md](design.md), Renda).
+(barras), o **mapa de calor** mês × ano em reais, DY e yield on cost, e o **ano
+por mês** (os mesmos reais do mapa, só os números) — três visões do mesmo
+painel, escolhidas no seletor do cabeçalho. A estimativa de 12 meses, a média
+de 5 anos, "Quem pagou" e os próximos pagamentos estão em
+[proventos-automaticos.md](proventos-automaticos.md), § 9; o desenho, em
+[design.md](design.md), Renda.
 
 Código: regra em `backend/src/domain/income_history.rs` e
 `backend/src/domain/income_history/heatmap.rs`, rotas em
@@ -75,10 +76,22 @@ gravado é o que aconteceu (`015b542`: "lançamentos já gravados não mudam").
   - Ativo **apagado** da carteira continua no histórico: pelo nome no
     agrupamento por ativo e como "Ativos removidos" por classe e segmento (o
     evento guarda o símbolo, não a classe).
-- **Cores**: a ordem dos grupos é a do **histórico inteiro** (do que mais pagou
-  ao que menos), e a cor segue o grupo, não a posição no período à vista —
-  trocar o período não repinta ninguém. Segmento e ativo levam as seis cores de
-  "Quem pagou"; o sétimo em diante vai para "Outros (N)".
+- **Cores**: no total, as barras são cinza e o recebido da janela que o título
+  compara é dourado (abaixo). Agrupado, a ordem dos grupos é a do **histórico
+  inteiro** (do que mais pagou ao que menos), e a cor segue o grupo, não a
+  posição no período à vista — trocar o período não repinta ninguém. Segmento e
+  ativo levam as seis cores de "Quem pagou"; o sétimo em diante vai para
+  "Outros (N)".
+- **Título** (a conclusão, `historyStory` em
+  `frontend/src/features/income/incomeStory.ts`): o recebido do último ano
+  contra o do ano anterior. Por mês, os 12 meses até o de hoje (a mesma janela
+  do "Recebido em 12 meses" do topo) contra os 12 antes deles; por trimestre,
+  semestre e ano, os intervalos fechados do último ano (o de hoje ainda está
+  pela metade) contra os do ano anterior. Conta o recebido, sem o a receber.
+  Só compara quando o livro começa antes da janela anterior e o período à vista
+  a mostra (com 12 meses à vista, não há com o que comparar na tela); senão, o
+  título diz só o recebido da janela recente. Agrupado, a frase é a do maior
+  grupo da janela recente.
 - **Acessível**: a cor nunca é a única pista. A legenda dá o nome e o total de
   cada grupo no período; o balão de cada barra lista as partes; o a receber é
   listrado; uma tabela escondida traz cada intervalo × grupo para o leitor de

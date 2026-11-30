@@ -8,20 +8,63 @@
   min-width: 0;
 }
 
+/* Os três números em duas linhas: o recebido (o fato da tela) na linha
+   inteira, o a receber e o yield on cost lado a lado embaixo. Com duas colunas
+   de página, acompanham a altura do painel da meta. */
 .income-top__stats .stat-strip {
   flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 1fr;
 }
 
-/* Com espaço, os quatro números em 2x2 acompanham a altura do painel da meta. */
-@container page (min-width: 1000px) {
-  .income-top__stats .stat-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.income-top__stats .stat:first-child {
+  grid-column: 1 / -1;
 }
 
 .income-top__stats .stat {
   justify-content: center;
+}
+
+/* Título-conclusão longo e um controle no cabeçalho (histórico, projeção): o
+   controle nunca espreme nem quebra o texto dos botões; no painel estreito ele
+   desce para a linha de baixo, à direita, e o título fica com a linha toda. */
+.income-history .panel__actions,
+.income-projection .panel__actions,
+.payers-panel .panel__actions {
+  flex: none;
+}
+
+/* O seletor de vista do cabeçalho fica numa linha só. */
+.panel__actions .income-history__segmented {
+  flex-wrap: nowrap;
+}
+
+@container (max-width: 560px) {
+  .income-history .panel__head,
+  .income-projection .panel__head,
+  .payers-panel .panel__head {
+    flex-wrap: wrap;
+  }
+
+  .income-history .panel__actions,
+  .income-projection .panel__actions,
+  .payers-panel .panel__actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+
+  /* O título quebra dentro do espaço dele, e o ⓘ fica na mesma linha. */
+  .income-history .panel__title,
+  .income-projection .panel__title,
+  .payers-panel .panel__title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* As três vistas do histórico cabem lado a lado no celular. */
+  .panel__actions .income-history__segmented .segmented__option {
+    padding: 0 var(--space-3);
+  }
 }
 
 /* --- Meta e estimativa --- */
@@ -309,14 +352,9 @@
   background: var(--series-focus);
 }
 
+/* O a receber é o listrado (o desenho, não a cor): cinza, como a barra dele. */
 .income-legend__swatch--upcoming {
-  border: 1.2px dashed var(--gold-text);
-  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--gold-text) 65%, transparent) 3px 5px);
-}
-
-/* No "Mês a mês" o a receber é cinza, como a barra dele. */
-.income-bars .income-legend__swatch--upcoming {
-  border-color: var(--series-context);
+  border: 1.2px dashed var(--series-context);
   background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--series-context) 80%, transparent) 3px 5px);
 }
 
@@ -389,7 +427,7 @@
   padding: var(--space-2) 0 var(--space-1);
 }
 
-/* --- Ano x mês --- */
+/* --- Ano por mês (uma vista do histórico) --- */
 
 .income-table-wrap {
   overflow-x: auto;
@@ -521,6 +559,7 @@
   }
 }
 
+
 /* --- Linha de baixo: Quem pagou e a estimativa, na mesma altura --- */
 
 .income-explore > .panel > .panel__body {
@@ -538,17 +577,11 @@
   min-width: 0;
 }
 
-/* O painel é o contêiner: a rosca ao lado da tabela quando cabe. */
+/* Na vista em rosca, a rosca fica ao lado da tabela quando cabe; estreita,
+   em cima dela (a pessoa escolheu a rosca: ela não some no celular). */
 @container (min-width: 520px) {
-  .payers {
+  .payers--donut {
     flex-direction: row;
-  }
-}
-
-/* Estreito (celular): sem a rosca, a tabela já diz o nome, o valor e a parte de cada um. */
-@container (max-width: 420px) {
-  .payers > .donut {
-    display: none;
   }
 }
 
@@ -633,6 +666,7 @@
   transition: background var(--dur-fast) var(--ease-out);
 }
 
+.payers__table tbody tr:hover,
 .payers__table tbody tr.is-active {
   background: var(--surface-hover);
 }
@@ -696,6 +730,43 @@
   display: none;
 }
 
+/* A parte na renda: a barra de 0 a 100% e o número escrito à direita dela.
+   Cinza por padrão; o pagador que filtra fica dourado (a mensagem do momento). */
+.payers__table .payers__share-head,
+.payers__table .payers__share {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.payers__bar {
+  display: inline-block;
+  width: 96px;
+  height: 6px;
+  margin-right: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--chart-grid);
+  vertical-align: middle;
+}
+
+.payers__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--series-context);
+}
+
+.payers__table tbody tr.is-selected .payers__bar-fill {
+  background: var(--series-focus);
+}
+
+.payers__percent {
+  display: inline-block;
+  min-width: 3.4em;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* O meio da rosca: o nome de quem está aceso, em uma linha. */
 .payers__center-name {
   max-width: 100px;
@@ -747,6 +818,14 @@
   .payers__table tbody td.payers__share {
     grid-column: 1;
     text-align: left;
+  }
+
+  .payers__bar {
+    width: 56px;
+  }
+
+  .payers__percent {
+    min-width: 0;
   }
 
   .payers__table tbody td.payers__yield {
@@ -819,17 +898,6 @@
   }
 }
 
-.estimate__head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.estimate__gross--total {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
 /* A fonte do ativo: pequena e discreta, ao lado do código. */
 .estimate__source {
   padding: 0 5px;
@@ -894,20 +962,46 @@
 
 /* --- Formulário e prévia --- */
 
+/* A prévia como recibo: rótulo à esquerda, valor à direita, o líquido embaixo
+   de um filete e em destaque (o dinheiro que cai na conta, em dourado). */
 .income-preview {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--r-md);
   background: var(--surface-sunken);
   color: var(--text-muted);
 }
 
-.income-preview strong {
+.income-preview__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.income-preview__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  line-height: 1.4;
+}
+
+.income-preview__row dd {
+  margin: 0;
   color: var(--text);
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
+}
+
+.income-preview__row--net {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.income-preview__row--net dd {
+  color: var(--gold-text);
+  font-weight: 700;
 }
 
 /* --- A rosca de Quem pagou: o arco aceso engorda e os outros escurecem --- */

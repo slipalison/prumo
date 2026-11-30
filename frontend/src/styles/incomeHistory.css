@@ -119,14 +119,42 @@
 }
 
 .history-bars__grid {
-  stroke: var(--border);
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+.history-bars__baseline {
+  stroke: var(--chart-baseline);
   stroke-width: 1;
 }
 
 .history-bars__axis {
-  fill: var(--text-subtle);
+  fill: var(--chart-label);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* As duas janelas que o título compara: a chave no tom da série (dourado na
+   recente, cinza na anterior) e a soma em tinta de texto, nunca na cor dela. */
+.history-bars__window-line {
+  fill: none;
+  stroke: var(--series-context);
+  stroke-width: 1.5;
+}
+
+.history-bars__window.is-recent .history-bars__window-line {
+  stroke: var(--series-focus);
+}
+
+.history-bars__window-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-bars__window.is-recent .history-bars__window-label {
+  fill: var(--text);
+  font-weight: 600;
 }
 
 .history-bars__hit {
