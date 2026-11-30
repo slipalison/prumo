@@ -153,9 +153,6 @@ export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>)
           <text className="results-bubbles__axis" x={PAD.left + 4} y={PAD.top - 6}>
             ↑ receita
           </text>
-          <text className="results-bubbles__axis results-bubbles__axis--quadrant" x={PAD.left + plotW} y={PAD.top - 6} textAnchor="end">
-            lucro e receita subiram ↗
-          </text>
           {ordered.map((p) => {
             const r = radius(p.weight);
             const cx = sx(p.x);

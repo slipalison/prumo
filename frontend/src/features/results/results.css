@@ -154,15 +154,14 @@
   stroke: var(--series-focus);
 }
 
-/* O canto de cima à direita (lucro e receita subiram), levemente marcado. */
+/* O canto de cima à direita (lucro e receita subiram), levemente marcado; o
+   que ele quer dizer está no ⓘ do painel (um rótulo ali encavalava com o nome
+   da bolha mais alta no celular). */
 .results-bubbles__quadrant {
   fill: var(--series-focus);
   fill-opacity: 0.06;
 }
 
-.results-bubbles__axis--quadrant {
-  font-weight: 500;
-}
 
 .results-bubbles__dot:hover {
   fill-opacity: 0.6;

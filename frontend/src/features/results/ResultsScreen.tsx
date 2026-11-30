@@ -250,7 +250,7 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
             title={bubblesTitle}
             subtitle={growthSubtitle(mode)}
             infoLabel="Como ler as bolhas"
-            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. Saiu do prejuízo conta como lucro maior; prejuízo menor, não. Não é ranking: mostra quem teve o quê no trimestre."
+            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. O canto marcado, acima e à direita do zero, é onde lucro e receita subiram: as bolhas dele são as que o título conta. Saiu do prejuízo conta como lucro maior; prejuízo menor, não. Não é ranking: mostra quem teve o quê no trimestre."
             actions={
               <fieldset className="segmented" aria-label="Comparar o trimestre">
                 {(["year_ago", "previous_quarter"] as const).map((option) => (

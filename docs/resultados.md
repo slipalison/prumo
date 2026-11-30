@@ -119,7 +119,7 @@ Alterna entre "contra o ano anterior" e "contra o trimestre anterior".
   antes"). Nunca nomeia a "melhor".
 - As bolhas são cinza; só as do canto de cima à direita (lucro e receita
   subiram), que são as que o título conta, levam a cor de destaque, e o canto
-  tem um fundo leve com o rótulo "lucro e receita subiram".
+  tem um fundo leve (o ⓘ do painel diz o que ele é).
 - **A resposta da tela**, sob o título dela, é a mesma conta contra um ano
   antes, com quem saiu ou entrou no prejuízo citado pelo nome ("No trimestre
   mais novo, 4 de 5 empresas aumentaram lucro e receita contra um ano antes;
