@@ -24,6 +24,7 @@ import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
+import { signedQuantity } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import {
   ACTION_LABEL,
@@ -596,7 +597,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
         <td className="is-end">
           <TradeTotal quantity={totals.sold_quantity} value={totals.sold_value} />
         </td>
-        <td className="is-end">{asset.trades.length > 0 ? money.quantity(totals.net_quantity, true) : "—"}</td>
+        <td className="is-end">{asset.trades.length > 0 ? signedQuantity(money, totals.net_quantity, true) : "—"}</td>
         <td className="is-end">
           <IncomeTotal received={totals.income_received} provisioned={totals.income_provisioned} />
         </td>

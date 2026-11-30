@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatAxisBRL, formatSignedBRL, formatSignedPercent, formatSignedPoints } from "./format";
-import { createMoney, signedMoney } from "./money";
+import { createMoney, signedMoney, signedQuantity } from "./money";
 import { direction, percentOf, relationWord, tone } from "./story";
 
 describe("direction", () => {
@@ -62,6 +62,8 @@ describe("formatadores com sinal", () => {
     expect(formatSignedBRL(0.001)).toMatch(/^R\$\s0,00$/);
     expect(signedMoney(createMoney(false), -3)).toMatch(/^−R\$\s3,00$/);
     expect(signedMoney(createMoney(true), -3)).toBe("R$ ••••");
+    expect(signedQuantity(createMoney(false), -400, false)).toBe("−400");
+    expect(signedQuantity(createMoney(true), -400, false)).toBe(createMoney(true).quantity(-400, false));
   });
 });
 

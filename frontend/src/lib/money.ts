@@ -1,4 +1,4 @@
-import { formatAxisBRL, formatBRL, formatCompactBRL, formatQuantity, formatSignedBRL } from "./format";
+import { formatAxisBRL, formatBRL, formatCompactBRL, formatQuantity, formatSignedBRL, formatSignedQuantity } from "./format";
 
 /** O que aparece no lugar de um valor em reais quando os valores estão ocultos. */
 export const MASK_BRL = "R$ ••••";
@@ -49,4 +49,9 @@ export function createMoney(hidden: boolean): Money {
  */
 export function signedMoney(money: Money, value: number): string {
   return money.hidden ? money.brl(value) : formatSignedBRL(value);
+}
+
+/** Variação de quantidade com o sinal escrito; com o olho fechado, só a máscara (sem o sentido). */
+export function signedQuantity(money: Money, value: number, fractional: boolean): string {
+  return money.hidden ? money.quantity(value, fractional) : formatSignedQuantity(value, fractional);
 }

@@ -6,15 +6,26 @@ const brlCompact = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
 });
 
+/**
+ * O menos tipográfico (U+2212) no lugar do hífen que o Intl escreve
+ * (`−R$ 3,00`, `−3,8%`, `−2.900`). O que arredonda a zero sai sem sinal: nada
+ * de `-0,0%`.
+ */
+function typographicMinus(text: string): string {
+  if (!text.startsWith("-")) return text;
+  const magnitude = text.slice(1);
+  return /[1-9]/.test(magnitude) ? `−${magnitude}` : magnitude;
+}
+
 /** `R$ 1.234,56` (com espaço inseparável, como o Intl escreve). */
 export function formatBRL(value: number): string {
-  return brl.format(Number.isFinite(value) ? value : 0);
+  return typographicMinus(brl.format(Number.isFinite(value) ? value : 0));
 }
 
 /** `R$ 136 mil` — para avisos, onde centavo é ruído. Abaixo de mil, valor cheio. */
 export function formatCompactBRL(value: number): string {
   if (Math.abs(value) < 1000) return formatBRL(value);
-  return brlCompact.format(value);
+  return typographicMinus(brlCompact.format(value));
 }
 
 const brlWhole = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -26,13 +37,13 @@ const brlWhole = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
  */
 export function formatAxisBRL(value: number): string {
   if (Math.abs(value) >= 1000) return formatCompactBRL(value);
-  return Number.isInteger(value) ? brlWhole.format(value) : formatBRL(value);
+  return Number.isInteger(value) ? typographicMinus(brlWhole.format(value)) : formatBRL(value);
 }
 
 /** `3,8%`. Percentuais chegam de 0 a 100, nunca de 0 a 1. */
 export function formatPercent(value: number, digits = 1): string {
   const safe = Number.isFinite(value) ? value : 0;
-  return `${safe.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  return `${typographicMinus(safe.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }))}%`;
 }
 
 /**
@@ -63,8 +74,15 @@ export function formatSignedBRL(value: number): string {
 
 /** Quantidade: inteira sem casas; fracionada com até 8, sem zeros à direita. */
 export function formatQuantity(value: number, fractional: boolean): string {
-  if (!fractional) return Math.round(value).toLocaleString("pt-BR");
-  return value.toLocaleString("pt-BR", { maximumFractionDigits: 8 });
+  if (!fractional) return typographicMinus(Math.round(value).toLocaleString("pt-BR"));
+  return typographicMinus(value.toLocaleString("pt-BR", { maximumFractionDigits: 8 }));
+}
+
+/** Variação de quantidade, com o sinal escrito: `+55` / `−2.900` / `0`. */
+export function formatSignedQuantity(value: number, fractional: boolean): string {
+  const text = formatQuantity(Math.abs(value), fractional);
+  if (!/[1-9]/.test(text)) return text;
+  return value > 0 ? `+${text}` : `−${text}`;
 }
 
 export function plural(count: number, [singular, pluralForm]: [string, string]): string {

@@ -16,12 +16,14 @@ import { celebrate, originFrom, prefersReducedMotion } from "./celebrate";
 import { cx } from "./cx";
 import {
   formatBRL,
+  formatAxisBRL,
   formatCompactBRL,
   formatDateTime,
   formatDay,
   formatPercent,
   formatQuantity,
   formatRelative,
+  formatSignedQuantity,
   parseDecimal,
   plural,
 } from "./format";
@@ -64,6 +66,16 @@ describe("format", () => {
     expect(formatQuantity(1500, false)).toBe("1.500");
     expect(formatQuantity(0.0045, true)).toBe("0,0045");
     expect(formatQuantity(2.5, true)).toBe("2,5");
+    expect(formatQuantity(-2900, false)).toBe("−2.900");
+    expect(formatQuantity(-0.0001, false)).toBe("0");
+    expect(formatSignedQuantity(55, false)).toBe("+55");
+    expect(formatSignedQuantity(-2900, false)).toBe("−2.900");
+    expect(formatSignedQuantity(0.2, false)).toBe("0");
+    expect(nbsp(formatBRL(-3))).toBe("−R$ 3,00");
+    expect(nbsp(formatCompactBRL(-136000))).toBe("−R$ 136 mil");
+    expect(nbsp(formatAxisBRL(-750))).toBe("−R$ 750");
+    expect(formatPercent(-3.84)).toBe("−3,8%");
+    expect(formatPercent(-0.04)).toBe("0,0%");
   });
 
   it("escolhe singular e plural", () => {
