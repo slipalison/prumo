@@ -135,6 +135,18 @@
   white-space: nowrap;
 }
 
+/* Nas pontas, o número encosta no lado de dentro (não sai do painel). */
+.year-bars__col:last-child .year-bars__value {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.year-bars__col:first-child .year-bars__value {
+  left: 0;
+  transform: none;
+}
+
 .year-bars__value.is-below {
   top: 100%;
   bottom: auto;
