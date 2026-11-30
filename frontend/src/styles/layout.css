@@ -228,6 +228,8 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-strong);
+  /* O número se mede pela largura da própria caixa (abaixo). */
+  container-type: inline-size;
 }
 
 /* Dentro de um painel: sem moldura, só o fundo afundado. */
@@ -249,10 +251,14 @@
   font-weight: 600;
 }
 
+/* Tipografia fluida pela caixa: 1,3 rem quando cabe; na caixa estreita (quatro
+   números num painel de meia largura, duas colunas no celular) o número encolhe
+   até 1 rem antes de quebrar. Quebrar no meio ("R$ 19.880,0" / "0") é o último
+   recurso, para texto que não cabe nem assim. */
 .stat__value {
   overflow-wrap: anywhere;
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: clamp(1rem, 13cqi, 1.3rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;

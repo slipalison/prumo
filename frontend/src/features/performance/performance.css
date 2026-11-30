@@ -103,12 +103,6 @@
   font-weight: 700;
 }
 
-/* Os números do topo cabem em duas colunas no celular sem quebrar o valor ao meio. */
-.performance .stat__value {
-  overflow-wrap: normal;
-  font-size: clamp(0.98rem, 4.2vw, 1.3rem);
-}
-
 /* O período: uma linha no desktop; no celular, duas linhas de três (seis chips não cabem em 390 px). */
 .performance .page-header__actions .chip {
   padding-inline: var(--space-3);
