@@ -1362,18 +1362,11 @@
   filter: drop-shadow(0 0 4px var(--gold-glow));
 }
 
-/* A barra de limite (Análise, Impostos): a barra de classe com o fio de prumo no limite. */
+/* A barra de limite (Análise, Impostos): a barra de classe com o fio no limite; a cor do
+   preenchimento vem da `LimitBar` (cinza dentro do limite, vermelha acima). */
 
 .limit-bar {
   margin: 10px 0 6px;
-}
-
-.limit-bar__fill {
-  background: var(--info);
-}
-
-.limit-bar__fill--over {
-  background: var(--danger);
 }
 
 /* ================= Prumo ================= */
