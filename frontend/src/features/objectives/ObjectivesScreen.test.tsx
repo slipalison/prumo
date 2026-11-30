@@ -54,9 +54,14 @@ describe("Objetivos (Ajustes)", () => {
     const bar = within(active).getByRole("progressbar", { name: "Progresso: Patrimônio total" });
     expect(bar).toHaveAttribute("aria-valuenow", "25");
     expect(bar.getAttribute("aria-valuetext")).toMatch(/R\$\s250\.000,00 de R\$\s1\.000\.000,00, 25,0%/);
-    expect(within(active).getByText("Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4 meses).")).toBeInTheDocument();
-    expect(within(active).getByText("Faixa: mar/2030 no otimista, set/2032 no pessimista.")).toBeInTheDocument();
-    expect(within(active).getByText(/poder de compra de hoje.*mai\/2032 no base/)).toBeInTheDocument();
+    // A frase do cenário base é o título do gráfico; as outras datas, uma lista de definição.
+    expect(
+      within(active).getByRole("heading", { name: "Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4 meses).", level: 4 }),
+    ).toBeInTheDocument();
+    const dates = within(active).getByLabelText("Outras datas: Patrimônio total");
+    expect(dates).toHaveTextContent("Otimistamar/2030");
+    expect(dates).toHaveTextContent("Pessimistaset/2032");
+    expect(dates).toHaveTextContent("Poder de compra de hojemai/2032 no base");
 
     const done = screen.getByRole("article", { name: "Valor em Fundos Imobiliários" });
     expect(within(done).getByRole("status")).toHaveTextContent("Concluído em 15/10/2026.");
@@ -133,13 +138,19 @@ describe("Objetivos (Ajustes)", () => {
     const { user } = await openObjectives([sampleObjective()]);
     const card = await screen.findByRole("article", { name: "Patrimônio total" });
     const chart = within(card).getByRole("img");
-    expect(chart.getAttribute("aria-label")).toMatch(/em reais da época: no cenário base, de R\$\s250\smil hoje/);
+    // O resumo começa pela conclusão: a data que o ponto marca.
+    expect(chart.getAttribute("aria-label")).toMatch(
+      /em reais da época: no cenário base, a meta de R\$\s1\smi chega em mar\/2031\. A curva vai de R\$\s250\smil hoje/,
+    );
+    // O ponto do cruzamento traz a data do título; na leitura "Reais de hoje", a do poder de compra de hoje.
+    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mar/2031");
     // A tabela de ano em ano, para o leitor de tela.
     expect(within(card).getByRole("table", { name: /de ano em ano/ })).toBeInTheDocument();
 
     await user.click(within(card).getByRole("button", { name: "Reais de hoje" }));
     expect(within(card).getByRole("button", { name: "Reais de hoje" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/em reais de hoje/);
+    expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/em reais de hoje: no cenário base, a meta de R\$\s1\smi chega em mai\/2032/);
+    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mai/2032");
 
     const plot = within(card).getByTestId("projection-plot");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({ left: 0, width: 200, top: 0, height: 150, right: 200, bottom: 150, x: 0, y: 0, toJSON: () => ({}) });
@@ -149,9 +160,25 @@ describe("Objetivos (Ajustes)", () => {
     expect(card.querySelector(".proj-chart__tooltip")).toBeNull();
   });
 
-  it("diz quando a conta não chega à meta", async () => {
-    await openObjectives([sampleObjective({ projection: { state: "unreachable", months: null, month: null } })]);
+  it("diz quando a conta não chega à meta, sem ponto de cruzamento no desenho", async () => {
+    const unreachable = { state: "unreachable", months: null, month: null } as const;
+    await openObjectives([
+      sampleObjective({
+        projection: unreachable,
+        scenarios: {
+          pessimistic: { nominal: unreachable, today: unreachable },
+          base: { nominal: unreachable, today: unreachable },
+          optimistic: { nominal: unreachable, today: unreachable },
+        },
+      }),
+    ]);
     expect(await screen.findByText(/nada leva a conta até a meta\. Informe um aporte mensal/)).toBeInTheDocument();
+    const card = screen.getByRole("article", { name: "Patrimônio total" });
+    expect(card.querySelector(".proj-chart__cross")).toBeNull();
+    expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/a curva não chega à meta de R\$\s1\smi no período do gráfico/);
+    expect(within(card).getByLabelText("Outras datas: Patrimônio total")).toHaveTextContent(
+      "Otimista e pessimistanão chegaPoder de compra de hojenão chega",
+    );
   });
 
   it("sem objetivo, convida a criar o primeiro", async () => {

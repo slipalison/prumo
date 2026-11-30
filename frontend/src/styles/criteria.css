@@ -4,19 +4,6 @@
 
 /* ================= Critérios ================= */
 
-.checklist__count {
-  display: grid;
-  place-items: center;
-  min-width: 32px;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold-text);
-  font-family: var(--font-display);
-  font-weight: 700;
-}
-
 .checklist__list {
   display: flex;
   flex-direction: column;

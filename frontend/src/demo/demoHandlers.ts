@@ -15,16 +15,12 @@ import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
 import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
+import { demoImportB3Handlers } from "./demoImportB3Design";
+import { demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
-import {
-  achievedObjective,
-  defaultObjectivesResponse,
-  sampleImpact,
-  sampleIncomeObjective,
-  sampleObjective,
-} from "../test/objectivesHandlers";
+import { sampleImpact } from "../test/objectivesHandlers";
 import { sampleProjectionHandler } from "../test/projectionHandlers";
 import { largeRisk } from "../test/riskHandlers";
 import type { RiskWindow } from "../api/riskTypes";
@@ -452,17 +448,8 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/results", () => HttpResponse.json({ assets: demoResults() })),
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
-  http.get("/api/v1/objectives", () =>
-    HttpResponse.json({
-      ...defaultObjectivesResponse,
-      objectives: [
-        sampleObjective(),
-        sampleObjective({ id: "o-fii", kind: "class_value", asset_class: "br_reits", target: 200_000, current: 82_000, percent: 41 }),
-        sampleIncomeObjective({ id: "g-1", target: 500, income_mode: "floor", current: 410.5, percent: 82.1 }),
-        achievedObjective(),
-      ],
-    }),
-  ),
+  demoObjectivesHandler,
   sampleProjectionHandler,
   http.post("/api/v1/objectives/impact", () => HttpResponse.json({ objectives: [sampleImpact()] })),
+  ...demoImportB3Handlers,
 ];

@@ -22,6 +22,7 @@ import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
+import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import {
@@ -309,10 +310,13 @@ function PreviewResult({
     { label: "Eventos", value: summary.events },
     { label: "Não entendidas", value: summary.unrecognized },
   ];
+  // Só o conflito tem cor de estado: é o único número que trava o Importar. O
+  // resto é neutro, e o vermelho nunca vai sozinho (o rótulo diz "Conflitos").
+  const conflicts = plan.summary.conflicts;
   const against: Stat[] = [
     { label: "Entram", value: entering },
     { label: "Já existem", value: existing },
-    { label: "Conflitos", value: plan.summary.conflicts },
+    { label: "Conflitos", value: <span className={cx(conflicts > 0 && "import-summary__conflicts")}>{conflicts}</span> },
     { label: "Ficam de fora", value: plan.summary.not_imported },
   ];
   return (
@@ -442,9 +446,6 @@ function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<Tabl
               Proventos recebidos
             </th>
             <th scope="col" className="is-end">
-              A receber
-            </th>
-            <th scope="col" className="is-end">
               Linhas
             </th>
           </tr>
@@ -468,7 +469,44 @@ function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<Tabl
   );
 }
 
-const orDash = (value: number, text: string) => (value > 0 ? text : "—");
+/**
+ * Os proventos de um ativo: o recebido em cima e o que está a receber
+ * embaixo, dito com as palavras ("R$ 9,00 a receber", que quebra em duas
+ * linhas quando a coluna aperta). Uma coluna só no lugar de duas, para a
+ * tabela caber também no iPad deitado.
+ */
+function IncomeTotal({ received, provisioned }: Readonly<{ received: number; provisioned: number }>) {
+  const money = useMoney();
+  if (received <= 0 && provisioned <= 0) return <>—</>;
+  return (
+    <>
+      {received > 0 && <span className="import-table__qty">{money.brl(received)}</span>}
+      {received > 0 && provisioned > 0 && <span className="sr-only"> · </span>}
+      {provisioned > 0 && (
+        <span className="import-table__value import-table__value--wrap">
+          {money.brl(provisioned)} <span className="import-table__keep">a receber</span>
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * Compras ou vendas de um ativo: a quantidade em cima e o valor embaixo, mais
+ * apagado. Empilhados, os dois cabem numa coluna estreita e a tabela inteira
+ * fica à vista no computador. O "·" entre eles é só para o leitor de tela.
+ */
+function TradeTotal({ quantity, value }: Readonly<{ quantity: number; value: number }>) {
+  const money = useMoney();
+  if (quantity <= 0) return <>—</>;
+  return (
+    <>
+      <span className="import-table__qty">{money.quantity(quantity, true)}</span>
+      <span className="sr-only"> · </span>
+      <span className="import-table__value">{money.brl(value)}</span>
+    </>
+  );
+}
 
 /** O título do Tesouro não tem código: o "key" já é o nome dele. */
 const titleOf = (asset: { treasury: boolean; key: string }) => (asset.treasury ? "Tesouro Direto" : asset.key);
@@ -553,17 +591,15 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
           </span>
         </td>
         <td className="is-end">
-          {orDash(
-            totals.bought_quantity,
-            `${money.quantity(totals.bought_quantity, true)} · ${money.brl(totals.bought_value)}`,
-          )}
+          <TradeTotal quantity={totals.bought_quantity} value={totals.bought_value} />
         </td>
         <td className="is-end">
-          {orDash(totals.sold_quantity, `${money.quantity(totals.sold_quantity, true)} · ${money.brl(totals.sold_value)}`)}
+          <TradeTotal quantity={totals.sold_quantity} value={totals.sold_value} />
         </td>
         <td className="is-end">{asset.trades.length > 0 ? money.quantity(totals.net_quantity, true) : "—"}</td>
-        <td className="is-end">{orDash(totals.income_received, money.brl(totals.income_received))}</td>
-        <td className="is-end">{orDash(totals.income_provisioned, money.brl(totals.income_provisioned))}</td>
+        <td className="is-end">
+          <IncomeTotal received={totals.income_received} provisioned={totals.income_provisioned} />
+        </td>
         <td className="is-end">
           <button
             type="button"
@@ -572,7 +608,10 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
             aria-controls={detailId}
             onClick={onToggle}
           >
-            {expanded ? "Esconder" : `Ver ${count} ${plural(count, ["linha", "linhas"])}`}
+            {/* Curto à vista ("2 linhas"); o nome inteiro, com o verbo e o ativo,
+                fica para o leitor de tela ("Ver 2 linhas de ITSA4"). */}
+            {!expanded && <span className="sr-only">Ver </span>}
+            {expanded ? "Esconder" : `${count} ${plural(count, ["linha", "linhas"])}`}
             <span className="sr-only">
               {expanded ? " linhas" : ""} de {title}
             </span>
@@ -581,7 +620,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
       </tr>
       {expanded && (
         <tr id={detailId}>
-          <td colSpan={9}>
+          <td colSpan={8}>
             <ul className="import-lines" aria-label={`Linhas de ${title}`}>
               {asset.trades.map((trade) => (
                 <li key={trade.external_ref}>

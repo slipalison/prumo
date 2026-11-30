@@ -602,11 +602,30 @@ estão em [layout.md](layout.md).
   fica num ⓘ ao lado ("O que cada perfil pronto faz") e a frase "os aportes vão
   sempre para o que está mais longe da meta" no ⓘ do título.
 - Um controle deslizante por classe, com a cor da classe, em duas colunas
-  dentro do painel "Metas por classe" (uma coluna no celular).
-- À direita (embaixo, no celular), "Resumo das metas": o anel de soma e a rosca
-  lado a lado; o anel mostra o total, fica verde e "estala" (pulso) ao chegar em
-  100%. Botão **Salvar** só habilita em 100%; botão **Equilibrar** distribui o
-  que falta/sobra proporcionalmente.
+  dentro do painel "Metas por classe" (uma coluna no celular). O botão do
+  controle é a meta; um **traço fino no trilho** marca onde a classe está hoje,
+  e a linha de baixo diz os dois números e a distância: "hoje 69,8% · ▲ 34,8
+  p.p. acima da meta" (o mesmo traço, pequeno, antes de "hoje", liga a frase ao
+  desenho). A distância é o `Delta` com `better="none"` (estar acima ou abaixo
+  da meta não é bom nem ruim) e acompanha o controle enquanto ele anda. Dentro
+  de 0,5 p.p. (`IDEAL_TOLERANCE`, a folga do selo "abaixo do ideal") é "na
+  meta" e o traço sai, para não cortar o botão. A frase é a descrição do
+  controle para o leitor de tela (`aria-describedby`), e o valor lido é "35%".
+  As frases saem de `features/goals/goalsStory.ts`, testado.
+- À direita (embaixo, no celular), "Resumo das metas": o anel de soma, com
+  os botões ao lado, **Salvar** (a ação principal) em cima de **Equilibrar**. O anel
+  mostra o total, fica verde e "estala" (pulso) ao chegar em 100%; o brilho dele
+  passa da caixa do desenho, sem quadrado em volta. Salvar só habilita em 100%;
+  Equilibrar distribui o que falta/sobra proporcionalmente.
+- A **rosca da composição** é a outra forma de ver os controles: fica no mesmo
+  painel, recolhida ("Composição das metas", com a contagem de classes), e
+  abre com o título-conclusão ("Renda Fixa tem a maior meta: 35%"; empate cita
+  as duas), a rosca na cor das classes e, ao lado, o nome e o valor de cada
+  fatia, da maior para a menor. Acompanha os controles antes de salvar. Uma
+  classe só é frase ("Todas as metas em Renda Fixa."), sem rosca; sem meta
+  nenhuma, o recolher não aparece. Recolhida, para as duas formas do mesmo dado
+  não ficarem abertas ao mesmo tempo por padrão; o anel não vira alternativa
+  dela porque é ele que libera o Salvar.
 - Embaixo do resumo, o painel **Limite por ativo**, com o próprio **Salvar limite** (não
   depende das metas fecharem 100%): uma chave "Limitar a concentração" que diz
   o estado salvo ("Desligado: cada ativo recebe pela nota, sem teto." / "Ligado
@@ -617,9 +636,11 @@ estão em [layout.md](layout.md).
 
 ### 4. Ajustes › Critérios
 
-- Duas listas (Ações e Imobiliário) lado a lado, num painel cada, com o número
-  de perguntas no canto: perguntas editáveis no lugar, adicionar, remover,
-  restaurar padrão.
+- Duas listas (Ações e Imobiliário) lado a lado, num painel cada. O subtítulo
+  do painel diz quantas perguntas são, para que classes valem e quantos ativos
+  usam ("3 perguntas · vale para Ações Nacionais e Ações Internacionais · 1
+  ativo usa"); o selo dourado com a contagem saiu (dourado é dinheiro).
+  Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
 - A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
 
 ### 5.1 Comparar ativos (`#/analise/comparar`)
@@ -1128,10 +1149,17 @@ subnavegação.
   o motivo em português.
 - Prévia: duas faixas de números (o que foi lido; e, contra a carteira,
   quantas linhas **entram**, **já existem**, **conflitam** e **ficam de
-  fora**). Tabela compacta agrupada por ativo (rola de lado no celular): classe (num ativo novo, um seletor com a sugestão; no que
-  já está na carteira, a classe dele), a situação (selo com texto: "entra na carteira",
-  "já está na carteira", "nada novo", "deixado de fora", mais "conflito" e
-  "confira a classe"), compras, vendas, saldo dos negócios e proventos. Cada
+  fora**). Só o número de conflitos leva cor de estado (vermelho, quando há):
+  é o único que trava o Importar; os outros ficam neutros. Tabela compacta
+  agrupada por ativo, em oito colunas que cabem inteiras no computador e no
+  iPad deitado; no iPad em pé e no celular ela rola de lado dentro do próprio
+  bloco, sem empurrar a página: classe (num ativo novo, um seletor com a
+  sugestão; no que já está na carteira, a classe dele), a situação (selo com
+  texto: "entra na carteira", "já está na carteira", "nada novo", "deixado de
+  fora", mais "conflito" e "confira a classe"), compras e vendas (a quantidade
+  em cima e o valor embaixo, mais apagado), saldo dos negócios, proventos
+  recebidos (com o que está a receber embaixo: "R$ 9,00 a receber") e o botão
+  curto "2 linhas" (o leitor de tela ouve "Ver 2 linhas de ITSA4"). Cada
   linha que expande diz o destino dela: "— entra", "— já existe: é o
   lançamento que você já fez", "— fica de fora: a receber sem data"...
 - **Conferir antes de importar:** um bloco por ativo que pede atenção —
@@ -1389,17 +1417,28 @@ Método inteiro em [`projecao.md`](projecao.md).
   (todo mês)"), a meta ("R$ 3.000 por mês" na renda), a barra de progresso
   (`role="progressbar"`, com "R$ 250 mil de R$ 1 mi, 25,0%" para o leitor de
   tela; na renda, a etiqueta "estimativa" ou "recebido" ao lado do número) e:
-  - a frase do **cenário base** ("Cenário base: a meta chega em mar/2031
-    (daqui a 4 anos e 4 meses).");
-  - a **faixa** ("Faixa: mar/2030 no otimista, set/2032 no pessimista.") e a
-    leitura com o poder de compra de hoje ("Com o poder de compra de hoje (a
-    meta corrigida pela inflação): mai/2032 no base.");
+  - a frase do **cenário base** como **título do gráfico** (um `h4` no
+    cartão): "Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4
+    meses).";
   - a **curva** (`ProjectionChart`, SVG próprio): a linha do base em dourado,
     a faixa do pessimista ao otimista no mesmo tom transparente e a meta
-    tracejada com o rótulo "Meta"; dois botões segmentados trocam a leitura
-    ("Reais da época" / "Reais de hoje"), cada uma com a sua curva e a meta na
-    mesma altura; o ponteiro mostra o mês e os três cenários; o leitor de tela
-    tem um resumo e uma tabela de ano em ano; a legenda dá nome a cada traço;
+    tracejada na cor de referência (`--chart-reference`) com o nome "Meta" na
+    própria linha (no começo, onde a curva ainda não chegou). Um **ponto
+    dourado** marca onde a linha do base cruza a meta, com o mês escrito ao
+    lado: é a data do título em "Reais da época" e a do poder de compra de hoje
+    em "Reais de hoje" (dois botões segmentados trocam a leitura, cada uma com
+    a sua curva e a meta na mesma altura). A data do ponto é a do servidor, a
+    mesma conta da curva (`projecao.md`, "A curva"), posta na escala dos pontos
+    por `features/objectives/objectivesStory.ts`; o texto fica do lado em que a
+    linha do base não passa. Sem data (mais de 100 anos, não chega), sem ponto.
+    O eixo vai de R$ 0 a um teto redondo (`niceScale`, três intervalos, para o
+    formato compacto não arredondar o teto); o ponteiro mostra o mês e os três
+    cenários; o leitor de tela tem um resumo que começa pela conclusão ("no
+    cenário base, a meta de R$ 1 mi chega em mar/2031") e uma tabela de ano em
+    ano; a legenda dá nome ao base e à faixa (a meta já tem o nome na linha);
+  - as **outras datas** numa lista de definição, como as premissas: "Otimista
+    mar/2030", "Pessimista set/2032" (uma linha só, "Otimista e pessimista",
+    quando caem no mesmo mês) e "Poder de compra de hoje mai/2032 no base";
   - as **premissas, sempre à vista**, numa lista de definição compacta (rótulo à
     esquerda, número à direita, "· sua" quando a pessoa informou): aporte,
     rentabilidade real (no patrimônio e na classe), inflação, proventos
@@ -1576,9 +1615,10 @@ a configuração do bot estão em [alertas.md](alertas.md).
    e que o olho só esconde a tela) e **Salvar alertas**. Erros
    ficam ao lado do campo (`role="alert"`) e travam o botão; "Descartar
    mudanças" volta ao salvo.
-4. **Como o resumo fica.** Um exemplo, com dados **fictícios** (dito no ⓘ), só dos tipos
-   ligados, no texto exato do servidor (com acento, como chega no Telegram). Acompanha
-   "Sem valores no resumo" na hora, antes de salvar.
+4. **Como o resumo fica.** Um exemplo, com dados **fictícios** (dito à vista, no
+   subtítulo do painel: "Exemplo com dados fictícios"), só dos tipos ligados, no texto
+   exato do servidor (com acento, como chega no Telegram). Acompanha "Sem valores no
+   resumo" na hora, antes de salvar.
 
 Com o olho fechado (ver "Ocultar valores"): a tela só tem valor em reais no
 exemplo do resumo, e ali cada `R$` vira `R$ ••••`, inclusive para o leitor de

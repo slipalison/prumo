@@ -79,16 +79,8 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
     <Panel
       className="checklist"
       title={CHECKLIST_LABEL[kind]}
-      actions={
-        <span className="checklist__count">
-          {questions.length}
-          <span className="sr-only"> {plural(questions.length, ["pergunta", "perguntas"])}</span>
-        </span>
-      }
+      subtitle={`${questions.length} ${plural(questions.length, ["pergunta", "perguntas"])} · vale para ${classes} · ${usage} ${plural(usage, ["ativo usa", "ativos usam"])}`}
     >
-      <p className="field__hint">
-        Vale para {classes} · {usage} {plural(usage, ["ativo usa", "ativos usam"])}
-      </p>
 
       <ol className="checklist__list">
         <AnimatePresence initial={false}>

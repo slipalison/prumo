@@ -20,7 +20,46 @@ describe("Metas", () => {
     expect(screen.getByRole("status", { name: /Soma das metas: 100%\. Fechou 100%/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Equilibrar" })).toBeDisabled();
-    expect(screen.getByText("hoje 23,3%")).toBeInTheDocument();
+    expect(slider("Ações Nacionais")).toHaveAccessibleDescription("hoje 23,3% · 6,7 p.p. abaixo da meta");
+  });
+
+  it("cada controle diz onde a classe está hoje e a distância até a meta, que acompanha o controle", async () => {
+    await openGoals();
+    const row = (label: string) => slider(label).closest(".goal-row") as HTMLElement;
+    expect(slider("Ações Nacionais")).toHaveAttribute("aria-valuetext", "30%");
+    expect(row("Ações Nacionais").querySelector(".goal-row__today")).not.toBeNull();
+    // Abaixo da meta: a seta e a palavra dizem o sentido; o tom é neutro (distância não é bom nem ruim).
+    expect(within(row("Ações Nacionais")).getByText(/6,7 p\.p\. abaixo da meta/)).toHaveClass("delta--neutral");
+
+    fireEvent.change(slider("Ações Nacionais"), { target: { value: "20" } });
+    expect(slider("Ações Nacionais")).toHaveAccessibleDescription("hoje 23,3% · 3,3 p.p. acima da meta");
+
+    // Dentro da folga do selo "abaixo do ideal" (0,5 p.p.) é "na meta", e o traço sai.
+    fireEvent.change(slider("Ações Nacionais"), { target: { value: "23" } });
+    expect(slider("Ações Nacionais")).toHaveAccessibleDescription("hoje 23,3% · na meta");
+    expect(row("Ações Nacionais").querySelector(".goal-row__today")).toBeNull();
+  });
+
+  it("o resumo é o anel da soma; a rosca da composição é a visão alternativa, recolhida", async () => {
+    const { user } = await openGoals();
+    const summary = screen.getByRole("complementary", { name: "Resumo das metas" });
+    expect(within(summary).getByRole("status", { name: /Soma das metas/ })).toBeInTheDocument();
+    const fold = within(summary).getByText("Composição das metas").closest("details") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(within(fold).getByText("5 classes")).toBeInTheDocument();
+
+    await user.click(within(summary).getByText("Composição das metas"));
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByText("Renda Fixa tem a maior meta: 35%")).toBeInTheDocument();
+    expect(within(fold).getByRole("img", { name: "Composição das metas: Renda Fixa tem a maior meta: 35%." })).toBeInTheDocument();
+    // Cada fatia com o nome e o valor ao lado, da maior para a menor.
+    const items = within(fold).getAllByRole("listitem").map((item) => item.textContent);
+    expect(items[0]).toBe("Renda Fixa35%");
+    expect(items.at(-1)).toBe("Criptomoedas5%");
+
+    // Acompanha os controles, antes de salvar.
+    fireEvent.change(slider("Ações Nacionais"), { target: { value: "35" } });
+    expect(within(fold).getByText("Ações Nacionais e Renda Fixa têm a maior meta: 35% cada")).toBeInTheDocument();
   });
 
   it("passou de 100: equilibrar fecha a conta e salvar grava", async () => {

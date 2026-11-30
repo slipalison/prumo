@@ -178,7 +178,8 @@ mesmas decisões e a mesma carteira dão sempre o mesmo `digest`.
 
 Conflito trava a gravação (`422 import_blocked`) até a pessoa ajustar o saldo
 inicial ou deixar o ativo de fora. Classe só pelo código também trava até ela
-confirmar.
+confirmar. Na tela, por isso, o número de conflitos é o único da faixa "contra
+a carteira" com cor de estado (`docs/design.md`, § 7).
 
 **O "Já comprei" que também está na B3.** Um lançamento digitado (compra do
 aporte, lançamento manual) sem `external_ref`, do mesmo ativo, tipo, data e

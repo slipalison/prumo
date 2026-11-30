@@ -417,8 +417,9 @@ function PreferencesCard({ alerts, telegram }: Readonly<{ alerts: Alerts; telegr
         <Panel
           className="alerts__card"
           title="Como o resumo fica"
+          subtitle="Exemplo com dados fictícios"
           infoLabel="Sobre o exemplo do resumo"
-          info="Exemplo com dados fictícios, só para mostrar o formato. Acompanha os tipos ligados e a escolha de sem valores."
+          info="Só para mostrar o formato: os nomes e os valores não são os seus. Acompanha os tipos ligados e a escolha de sem valores, antes de salvar."
         >
           {preview.length === 0 ? (
             <p>Nenhum tipo ligado: nada será enviado.</p>

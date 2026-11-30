@@ -88,8 +88,30 @@
   text-align: right;
 }
 
-.goal-row .range {
+/* O trilho com o traço de hoje. O traço segue o centro do botão do controle
+   (26 px no Chrome e no Safari): no 0% ele fica sob o botão, no 100% também,
+   e a distância entre o traço e o botão é a distância até a meta. */
+.goal-row__track {
+  --thumb: 26px;
+  position: relative;
   grid-column: 1 / -1;
+}
+
+/* Bloco: em linha, o controle deixaria o vão do descendente embaixo dele. */
+.goal-row__track .range {
+  display: block;
+}
+
+.goal-row__today {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--today, 0) / 100);
+  width: 2px;
+  height: 18px;
+  border-radius: 1px;
+  background: var(--text);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .goal-row__now {
@@ -99,7 +121,19 @@
   font-size: var(--text-xs);
 }
 
-/* À direita: a soma, a rosca, os botões e, embaixo, o limite por ativo. */
+/* O mesmo traço, pequeno, antes de "hoje": liga a frase ao desenho do trilho. */
+.goal-row__now-mark {
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  margin-right: 6px;
+  border-radius: 1px;
+  background: var(--text);
+  vertical-align: -0.1em;
+}
+
+/* À direita: a soma com os botões ao lado, a composição recolhida e, embaixo,
+   o limite por ativo. */
 .goals__side {
   display: flex;
   flex-direction: column;
@@ -111,28 +145,73 @@
   align-items: stretch;
 }
 
+/* O anel e, ao lado, Salvar (a ação principal) em cima de Equilibrar. */
 .goals__figures {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-around;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .goals__actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex: 1 1 0;
+  flex-direction: column;
   gap: var(--space-2);
-  width: 100%;
+  min-width: 0;
 }
 
 .goals__actions .btn {
-  flex: 1 1 130px;
+  width: 100%;
 }
 
-.goals__summary .link-btn {
+.goals__actions .link-btn {
   align-self: center;
+}
+
+/* A rosca da composição: a visão alternativa dos controles, recolhida. A cor
+   é a da classe (o assunto é a classe) e cada fatia tem o nome e o valor ao
+   lado, da maior para a menor. */
+.goals__composition {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.goals__composition-title {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.goals__composition-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.goals__composition-list {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.goals__composition-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.goals__composition-name {
+  color: var(--text-muted);
+}
+
+.goals__composition-value {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 /* Limite por ativo (guarda-corpo do motor) */
@@ -143,8 +222,15 @@
 
 .sum-ring {
   position: relative;
+  flex: none;
   width: 120px;
   height: 120px;
+}
+
+/* O brilho do anel passa da caixa do desenho: cortado nela, virava um
+   quadrado claro em volta do anel. */
+.sum-ring svg {
+  overflow: visible;
 }
 
 .sum-ring__track {
