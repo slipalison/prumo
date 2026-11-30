@@ -3,7 +3,9 @@ import type { AgendaDocument, AgendaEvent } from "../../api/agendaTypes";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { ITSA, KNRI, sampleMonth } from "../../test/agendaHandlers";
 import {
+  addDays,
   addMonths,
+  aheadRange,
   ALL_TYPES,
   assetNames,
   badgeLabel,
@@ -15,13 +17,12 @@ import {
   dayLong,
   daysIn,
   formatUnit,
-  fullDate,
   monthOf,
   monthRange,
   monthTitle,
   passes,
   resultsTitle,
-  shortDate,
+  spanText,
   todayInBrazil,
   unitText,
   installmentsText,
@@ -63,12 +64,20 @@ describe("datas da agenda", () => {
     expect(monthOf("2026-11-27")).toEqual({ year: 2026, month: 11 });
   });
 
+  it("abre do começo do mês de hoje até 30 dias à frente, na virada do mês e do ano", () => {
+    expect(addDays("2026-11-30", 30)).toBe("2026-12-30");
+    expect(addDays("2026-12-15", 30)).toBe("2027-01-14");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(aheadRange("2026-11-30")).toEqual({ from: "2026-11-01", to: "2026-12-30" });
+    expect(aheadRange("2026-12-01")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    expect(spanText("2026-11-30", "2026-12-30")).toBe("30 de novembro a 30 de dezembro de 2026");
+    expect(spanText("2026-12-15", "2027-01-14")).toBe("15 de dezembro de 2026 a 14 de janeiro de 2027");
+  });
+
   it("escreve as datas em português", () => {
     expect(monthTitle({ year: 2026, month: 11 })).toBe("novembro de 2026");
     expect(dayHeading("2026-12-02")).toMatch(/qua.*2.*dez/);
     expect(dayLong("2026-12-02")).toBe("quarta-feira, 2 de dezembro");
-    expect(shortDate("2026-12-02")).toBe("02/12");
-    expect(fullDate("2026-12-02")).toBe("02/12/2026");
     // 01h de 28/11 em UTC ainda é 27/11 em Brasília.
     expect(todayInBrazil(new Date("2026-11-28T01:00:00Z"))).toBe("2026-11-27");
   });

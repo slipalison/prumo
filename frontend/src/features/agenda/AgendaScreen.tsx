@@ -1,23 +1,30 @@
-import { motion } from "motion/react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useAgenda } from "../../api/agenda";
 import type { Agenda, AgendaEvent, AgendaEventType } from "../../api/agendaTypes";
 import { errorMessage } from "../../api/client";
 import type { AssetClass, Portfolio } from "../../api/types";
+import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
+import { MONTH_NAMES } from "../../lib/dates";
 import { formatDateTime } from "../../lib/format";
+import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
 import { AgendaEventItem } from "./AgendaEventItem";
+import { agendaAnswer } from "./agendaStory";
 import {
   addMonths,
+  aheadRange,
   ALL_TYPES,
   byDay,
   dayHeading,
   dayLong,
+  dayMonth,
   EVENT_TYPE_LABEL,
   FILTER_ORDER,
   keyedEvents,
@@ -25,6 +32,7 @@ import {
   monthRange,
   monthTitle,
   passes,
+  spanText,
   todayInBrazil,
   type AgendaFilter,
   type YearMonth,
@@ -33,29 +41,82 @@ import { MonthCalendar } from "./MonthCalendar";
 
 type View = "timeline" | "calendar";
 
-const VIEWS: { id: View; label: string }[] = [
+const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
   { id: "calendar", label: "Calendário" },
 ];
 
+const VIEW_IDS = VIEWS.map((view) => view.id);
+
+/** A escolha entre linha do tempo e calendário, lembrada (`useViewChoice`, chave `<tela>.<painel>`). */
+export const AGENDA_VIEW_KEY = "agenda.visao";
+
+/** O período da linha do tempo: abre nos próximos 30 dias (o pedido do dono); "Por mês" anda de mês em mês. */
+type Scope = "ahead" | "month";
+
+const SCOPES: SegmentedOption<Scope>[] = [
+  { id: "ahead", label: "Próximos 30 dias" },
+  { id: "month", label: "Por mês" },
+];
+
+const NO_FILTER: AgendaFilter = { types: ALL_TYPES, assetClass: null, assetId: null };
+
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+const sameMonth = (a: YearMonth, b: YearMonth) => a.year === b.year && a.month === b.month;
+
+const isNarrowed = (filter: AgendaFilter) =>
+  filter.types.size !== ALL_TYPES.size || filter.assetClass !== null || filter.assetId !== null;
+
 /**
- * A Agenda (`#/agenda`): os eventos dos ativos da carteira num mês, em linha do
- * tempo ou calendário, com filtro por tipo, classe e ativo. Informa; não
- * recomenda.
+ * O que a tela mostra: os próximos 30 dias (a linha do tempo abre assim, com o
+ * que passou do mês num recolher) ou um mês inteiro (o calendário, e a linha
+ * do tempo em "Por mês").
+ */
+type Period = { kind: "ahead"; from: string; to: string } | { kind: "month"; month: YearMonth; from: string; to: string };
+
+function periodOf(view: View, scope: Scope, month: YearMonth | null, today: string): Period {
+  if (view === "timeline" && scope === "ahead") return { kind: "ahead", ...aheadRange(today) };
+  const shown = month ?? monthOf(today);
+  return { kind: "month", month: shown, ...monthRange(shown) };
+}
+
+/** Os eventos que a resposta do topo conta: de hoje em diante nos 30 dias; o mês inteiro no mês. */
+function counted(events: AgendaEvent[], period: Period, today: string): AgendaEvent[] {
+  return period.kind === "ahead" ? events.filter((e) => e.date >= today && e.date <= period.to) : events;
+}
+
+const periodPhrase = (period: Period) => (period.kind === "ahead" ? "Nos próximos 30 dias" : `Em ${monthTitle(period.month)}`);
+
+/**
+ * A Agenda (`#/agenda`): o que vem para os ativos da carteira. Abre nos
+ * próximos 30 dias, em linha do tempo, com a resposta no topo; o calendário e
+ * os outros meses ficam a um toque. Filtra por tipo, classe e ativo. Informa;
+ * não recomenda.
  */
 export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
-  const [view, setView] = useState<View>("timeline");
-  const [month, setMonth] = useState<YearMonth>(() => monthOf(todayInBrazil()));
-  const [filter, setFilter] = useState<AgendaFilter>({ types: ALL_TYPES, assetClass: null, assetId: null });
-  const { from, to } = monthRange(month);
-  const agenda = useAgenda(from, to);
+  const money = useMoney();
+  const [view, setView] = useViewChoice<View>(AGENDA_VIEW_KEY, VIEW_IDS, "timeline");
+  // Não é lembrado: a Agenda sempre abre no que vem.
+  const [scope, setScope] = useState<Scope>("ahead");
+  // `null`: o mês de hoje (segue o "hoje" do servidor).
+  const [month, setMonth] = useState<YearMonth | null>(null);
+  const [filter, setFilter] = useState<AgendaFilter>(NO_FILTER);
+  // O "hoje" que vale é o do servidor (Brasília): se o relógio daqui discorda, a consulta segue o dele.
+  const [today, setToday] = useState(todayInBrazil);
+  const period = periodOf(view, scope, month, today);
+  const agenda = useAgenda(period.from, period.to);
+  const serverToday = agenda.data?.today;
+  if (serverToday !== undefined && serverToday !== today) setToday(serverToday);
+
+  const shown = useMemo(() => agenda.data?.events.filter((e) => passes(e, filter)) ?? [], [agenda.data, filter]);
+  const summary = agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
 
   return (
     <Page className="agenda">
       <PageHeader
         title="Agenda da carteira"
+        summary={summary}
         infoLabel="Sobre a Agenda"
         info={
           <>
@@ -64,10 +125,9 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
             Informa, não recomenda.
           </>
         }
-        actions={<ViewToggle view={view} onChange={setView} />}
+        // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.
+        actions={<Segmented label="Como ver a agenda" options={VIEWS} value={view} onChange={setView} />}
       />
-
-      <MonthNav month={month} onChange={setMonth} today={agenda.data?.today ?? todayInBrazil()} />
 
       {agenda.isPending && <Skeleton height={240} radius={22} />}
       {agenda.isError && (
@@ -78,94 +138,134 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
         </GlassCard>
       )}
       {agenda.data && (
-        <Loaded agenda={agenda.data} portfolio={portfolio} filter={filter} onFilter={setFilter} view={view} month={month} />
+        <Loaded
+          agenda={agenda.data}
+          events={shown}
+          portfolio={portfolio}
+          filter={filter}
+          onFilter={setFilter}
+          view={view}
+          period={period}
+          today={today}
+          busy={agenda.isPlaceholderData}
+          nav={<PeriodNav view={view} scope={scope} onScope={setScope} month={month} today={today} onMonth={setMonth} />}
+        />
       )}
     </Page>
   );
 }
 
-function ViewToggle({ view, onChange }: Readonly<{ view: View; onChange: (view: View) => void }>) {
-  return (
-    <fieldset className="segmented" aria-label="Como ver a agenda">
-      {VIEWS.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          className={cx("segmented__option", view === option.id && "is-active")}
-          aria-pressed={view === option.id}
-          onClick={() => onChange(option.id)}
-        >
-          {view === option.id && <motion.span layoutId="agenda-view" className="segmented__knob" />}
-          <span className="segmented__label">{option.label}</span>
-        </button>
-      ))}
-    </fieldset>
-  );
-}
+type PeriodNavProps = {
+  view: View;
+  scope: Scope;
+  onScope: (scope: Scope) => void;
+  month: YearMonth | null;
+  today: string;
+  onMonth: (month: YearMonth | null) => void;
+};
 
-function MonthNav({ month, onChange, today }: Readonly<{ month: YearMonth; onChange: (month: YearMonth) => void; today: string }>) {
+/**
+ * A troca de período, no canto de ações do painel. Na linha do tempo, o
+ * `Segmented` "Próximos 30 dias / Por mês"; por mês (e no calendário), ‹ ›
+ * andam de mês em mês (cada seta diz para onde vai) e "Voltar para hoje"
+ * aparece fora do mês de hoje.
+ */
+function PeriodNav({ view, scope, onScope, month, today, onMonth }: Readonly<PeriodNavProps>) {
   const current = monthOf(today);
-  const isCurrent = current.year === month.year && current.month === month.month;
+  const base = month ?? current;
+  const previous = addMonths(base, -1);
+  const next = addMonths(base, 1);
+  const byMonth = view === "calendar" || scope === "month";
   return (
-    <nav className="agenda-month" aria-label="Mês da agenda">
-      <button type="button" className="icon-btn" aria-label="Mês anterior" onClick={() => onChange(addMonths(month, -1))}>
-        ‹
-      </button>
-      <h2 className="agenda-month__title" aria-live="polite">
-        {capitalize(monthTitle(month))}
-      </h2>
-      <button type="button" className="icon-btn" aria-label="Próximo mês" onClick={() => onChange(addMonths(month, 1))}>
-        ›
-      </button>
-      {!isCurrent && (
-        <button type="button" className="link-btn" onClick={() => onChange(current)}>
-          Voltar para hoje
-        </button>
+    <div className="agenda-period">
+      {view === "timeline" && <Segmented label="Período da linha do tempo" options={SCOPES} value={scope} onChange={onScope} />}
+      {byMonth && (
+        <nav className="agenda-period__months" aria-label="Mês da agenda">
+          {!sameMonth(base, current) && (
+            <button type="button" className="link-btn" onClick={() => onMonth(null)}>
+              Voltar para hoje
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Ver ${monthTitle(previous)}`}
+            title={capitalize(monthTitle(previous))}
+            onClick={() => onMonth(previous)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Ver ${monthTitle(next)}`}
+            title={capitalize(monthTitle(next))}
+            onClick={() => onMonth(next)}
+          >
+            ›
+          </button>
+        </nav>
       )}
-    </nav>
+    </div>
   );
 }
 
 type LoadedProps = {
   agenda: Agenda;
+  /** Os eventos do período que passam no filtro. */
+  events: AgendaEvent[];
   portfolio: Portfolio;
   filter: AgendaFilter;
   onFilter: (filter: AgendaFilter) => void;
   view: View;
-  month: YearMonth;
+  period: Period;
+  today: string;
+  /** O período mudou e a consulta nova ainda não chegou: o anterior fica, apagado. */
+  busy: boolean;
+  nav: ReactNode;
 };
 
-function Loaded({ agenda, portfolio, filter, onFilter, view, month }: Readonly<LoadedProps>) {
-  const shown = useMemo(() => agenda.events.filter((e) => passes(e, filter)), [agenda.events, filter]);
+function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, today, busy, nav }: Readonly<LoadedProps>) {
+  // Quantos há de cada tipo no período da resposta do topo (nos 30 dias, de hoje em diante): o chip e a frase contam igual.
   const counts = useMemo(() => {
     const byType = new Map<AgendaEventType, number>();
     const others = { ...filter, types: ALL_TYPES };
-    for (const event of agenda.events.filter((e) => passes(e, others))) {
+    for (const event of counted(agenda.events.filter((e) => passes(e, others)), period, today)) {
       byType.set(event.type, (byType.get(event.type) ?? 0) + 1);
     }
     return byType;
-  }, [agenda.events, filter]);
-  const beyondCalendar = agenda.calendar_until !== null && month.year > agenda.calendar_until;
+  }, [agenda.events, filter, period, today]);
+  const beyondCalendar = agenda.calendar_until !== null && Number(period.to.slice(0, 4)) > agenda.calendar_until;
+  const title = (
+    <span aria-live="polite">{period.kind === "ahead" ? "Próximos 30 dias" : capitalize(monthTitle(period.month))}</span>
+  );
 
   return (
     <>
       <AgendaFilters portfolio={portfolio} filter={filter} onFilter={onFilter} counts={counts} />
       {beyondCalendar && (
         <p className="field__hint agenda-note">
-          O calendário de pregões da B3 está cadastrado até {agenda.calendar_until}: os dias sem pregão deste mês ainda não
+          O calendário de pregões da B3 está cadastrado até {agenda.calendar_until}: os dias sem pregão deste período ainda não
           aparecem.
         </p>
       )}
-      {view === "calendar" ? (
-        <CalendarView agenda={agenda} events={shown} month={month} />
+      {view === "calendar" && period.kind === "month" ? (
+        <CalendarView agenda={agenda} events={events} month={period.month} today={today} title={title} nav={nav} busy={busy} />
       ) : (
         <Panel
-          title="Linha do tempo"
+          title={title}
+          subtitle={period.kind === "ahead" ? capitalize(spanText(today, period.to)) : undefined}
           info={<Freshness agenda={agenda} />}
           infoLabel="De onde vêm os documentos"
+          actions={nav}
           className="agenda-timeline"
+          aria-busy={busy}
         >
-          <Timeline events={shown} today={agenda.today} month={month} />
+          {period.kind === "ahead" ? (
+            <AheadTimeline events={events} today={today} to={period.to} narrowed={isNarrowed(filter)} />
+          ) : (
+            <MonthTimeline events={events} today={today} month={period.month} />
+          )}
         </Panel>
       )}
     </>
@@ -211,7 +311,6 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
     else next.add(type);
     onFilter({ ...filter, types: next });
   };
-  const narrowed = filter.types.size !== ALL_TYPES.size || filter.assetClass !== null || filter.assetId !== null;
 
   return (
     <section className="agenda-filters" aria-label="Filtros da agenda">
@@ -267,8 +366,8 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
             ))}
           </select>
         </div>
-        {narrowed && (
-          <button type="button" className="link-btn" onClick={() => onFilter({ types: ALL_TYPES, assetClass: null, assetId: null })}>
+        {isNarrowed(filter) && (
+          <button type="button" className="link-btn" onClick={() => onFilter(NO_FILTER)}>
             Limpar filtros
           </button>
         )}
@@ -277,55 +376,110 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
   );
 }
 
-function EmptyMonth({ month }: Readonly<{ month: YearMonth }>) {
-  return <p className="field__hint">Nada na agenda de {monthTitle(month)} com esses filtros.</p>;
+/** Um dia da linha do tempo: o nome do dia, a etiqueta de hoje e as linhas. */
+function Day({ day, list, today }: Readonly<{ day: string; list: AgendaEvent[]; today: string }>) {
+  return (
+    <li className={cx("agenda-day", day < today && "is-past", day === today && "is-today")}>
+      <h3 className="agenda-day__title">
+        <time dateTime={day}>{capitalize(dayHeading(day))}</time>
+        {day === today && <span className="agenda-day__today">hoje</span>}
+      </h3>
+      {list.length === 0 ? (
+        <p className="field__hint agenda-day__empty">Nada hoje.</p>
+      ) : (
+        <ul className="agenda-list">
+          {keyedEvents(list).map(({ key, event }) => (
+            <AgendaEventItem key={key} event={event} past={day < today} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+const eventCount = (n: number) => `${n} ${n === 1 ? "evento" : "eventos"}`;
+
+/**
+ * Os próximos 30 dias: hoje no topo (sempre, mesmo sem evento: é o "você está
+ * aqui"), os dias que vêm em ordem e, acima de hoje, o que já passou neste mês
+ * num recolher fechado, que abre na ordem do calendário.
+ */
+function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: AgendaEvent[]; today: string; to: string; narrowed: boolean }>) {
+  const days = [...byDay(events).entries()];
+  const past = days.filter(([day]) => day < today);
+  const coming = days.filter(([day]) => day > today && day <= to);
+  const todays = days.find(([day]) => day === today)?.[1] ?? [];
+  const pastEvents = past.reduce((sum, [, list]) => sum + list.length, 0);
+  const monthName = MONTH_NAMES[monthOf(today).month - 1];
+
+  return (
+    <>
+      {past.length > 0 && (
+        <Disclosure className="agenda-past" summary={`Antes de hoje em ${monthName}`} count={eventCount(pastEvents)}>
+          <ol className="agenda-days">
+            {past.map(([day, list]) => (
+              <Day key={day} day={day} list={list} today={today} />
+            ))}
+          </ol>
+        </Disclosure>
+      )}
+      <ol className="agenda-days">
+        <Day day={today} list={todays} today={today} />
+        {coming.map(([day, list]) => (
+          <Day key={day} day={day} list={list} today={today} />
+        ))}
+      </ol>
+      {coming.length === 0 && (
+        <p className="field__hint agenda-note">
+          Nada mais até {dayMonth(to)}
+          {narrowed ? " com esses filtros" : ""}.
+        </p>
+      )}
+    </>
+  );
 }
 
 /**
- * Os dias do mês com evento, na ordem; os que passaram mais apagados. Hoje
- * sempre aparece quando é deste mês, mesmo sem evento: é o "você está aqui".
+ * Um mês inteiro, na ordem, com os dias que passaram mais apagados. Hoje
+ * aparece quando é deste mês, mesmo sem evento.
  */
-function Timeline({ events, today, month }: Readonly<{ events: AgendaEvent[]; today: string; month: YearMonth }>) {
+function MonthTimeline({ events, today, month }: Readonly<{ events: AgendaEvent[]; today: string; month: YearMonth }>) {
   const grouped = byDay(events);
-  if (grouped.size === 0) return <EmptyMonth month={month} />;
+  if (grouped.size === 0) return <p className="field__hint">Nada na agenda de {monthTitle(month)} com esses filtros.</p>;
   const { from, to } = monthRange(month);
   if (today >= from && today <= to && !grouped.has(today)) grouped.set(today, []);
   const days = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
   return (
     <ol className="agenda-days">
       {days.map(([day, list]) => (
-        <li key={day} className={cx("agenda-day", day < today && "is-past", day === today && "is-today")}>
-          <h3 className="agenda-day__title">
-            <time dateTime={day}>{capitalize(dayHeading(day))}</time>
-            {day === today && <span className="agenda-day__today">hoje</span>}
-          </h3>
-          {list.length === 0 ? (
-            <p className="field__hint agenda-day__empty">Nada hoje.</p>
-          ) : (
-            <ul className="agenda-list">
-              {keyedEvents(list).map(({ key, event }) => (
-                <AgendaEventItem key={key} event={event} past={day < today} />
-              ))}
-            </ul>
-          )}
-        </li>
+        <Day key={day} day={day} list={list} today={today} />
       ))}
     </ol>
   );
 }
 
-function CalendarView({ agenda, events, month }: Readonly<{ agenda: Agenda; events: AgendaEvent[]; month: YearMonth }>) {
+type CalendarViewProps = {
+  agenda: Agenda;
+  events: AgendaEvent[];
+  month: YearMonth;
+  today: string;
+  title: ReactNode;
+  nav: ReactNode;
+  busy: boolean;
+};
+
+function CalendarView({ agenda, events, month, today, title, nav, busy }: Readonly<CalendarViewProps>) {
   const days = useMemo(() => byDay(events), [events]);
   const { from, to } = monthRange(month);
-  const fallback = agenda.today >= from && agenda.today <= to ? agenda.today : ([...days.keys()][0] ?? from);
+  const fallback = today >= from && today <= to ? today : ([...days.keys()][0] ?? from);
   const [picked, setPicked] = useState<string | null>(null);
   const selected = picked && picked >= from && picked <= to ? picked : fallback;
   const list = days.get(selected) ?? [];
 
   return (
     <Grid cols="main-aside" className="agenda-calendar-grid" alignStart>
-      <Panel title="Calendário" info={<Freshness agenda={agenda} />} infoLabel="De onde vêm os documentos">
-        <MonthCalendar month={month} days={days} today={agenda.today} selected={selected} onSelect={setPicked} />
+      <Panel title={title} info={<Freshness agenda={agenda} />} infoLabel="De onde vêm os documentos" actions={nav} className="agenda-calendar-panel" aria-busy={busy}>
+        <MonthCalendar month={month} days={days} today={today} selected={selected} onSelect={setPicked} />
       </Panel>
       <Panel title={capitalize(dayLong(selected))} className="agenda-day-panel" aria-live="polite">
         {list.length === 0 ? (
@@ -333,7 +487,7 @@ function CalendarView({ agenda, events, month }: Readonly<{ agenda: Agenda; even
         ) : (
           <ul className="agenda-list">
             {keyedEvents(list).map(({ key, event }) => (
-              <AgendaEventItem key={key} event={event} past={selected < agenda.today} />
+              <AgendaEventItem key={key} event={event} past={selected < today} />
             ))}
           </ul>
         )}

@@ -265,17 +265,26 @@ cota em 3 parcelas; o maior pagamento dos 12 meses foi de R$ 0,20").
 
 ## 5. A tela
 
-- **Mês**: a consulta é do primeiro ao último dia do mês escolhido (‹ ›,
-  "Voltar para hoje").
-- **Linha do tempo**: os dias com evento, em ordem; hoje sempre aparece
-  (mesmo vazio); os dias que passaram ficam mais apagados.
+- **Resposta do topo**: o que há no período, contado por tipo, com a soma
+  líquida dos pagamentos ("Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2
+  datas com e 1 resultado."). Segue os filtros.
+- **Período**: a linha do tempo abre nos **próximos 30 dias**, numa consulta só
+  (`from` = primeiro dia do mês de hoje, `to` = hoje + 30 dias: a rota já aceita
+  qualquer período de até 400 dias). "Por mês" (e o calendário) consulta do
+  primeiro ao último dia do mês escolhido (‹ ›, "Voltar para hoje"). O "hoje" é
+  o que o servidor devolve.
+- **Linha do tempo**: nos próximos 30 dias, hoje no topo (mesmo vazio), os dias
+  que vêm em ordem e o que passou do mês num recolher fechado acima de hoje;
+  por mês, o mês inteiro, com os dias que passaram mais apagados.
 - **Calendário**: o mês de domingo a sábado; cada dia é um botão com os tipos
   em pontos coloridos (o nome dos tipos está no rótulo do botão) e a lista do
   dia ao lado. Dia sem pregão é listrado.
-- **Filtros**: os tipos (com quantos há no mês), a classe e o ativo (o ativo
-  só oferece os da classe escolhida). "Limpar filtros" volta tudo.
-- **Ocultar valores**: todo R$ (líquido do provento, valor por cota e habitual)
-  passa por `useMoney()`, inclusive o texto só de leitor de tela.
+- **Filtros**: os tipos (com quantos há no período da resposta), a classe e
+  o ativo (o ativo só oferece os da classe escolhida). "Limpar filtros" volta
+  tudo.
+- **Ocultar valores**: todo R$ (líquido do provento, valor por cota, habitual
+  e a soma da resposta do topo) passa por `useMoney()`, inclusive o texto só de
+  leitor de tela.
 - O ⓘ diz quando cada fonte foi conferida.
 
 ## 6. Limites
