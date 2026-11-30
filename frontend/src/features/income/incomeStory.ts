@@ -264,10 +264,23 @@ function seriesReceived(buckets: readonly HistoryBucket[], series: readonly Seri
   return totals;
 }
 
+/** Abaixo de meio ponto (em módulo), a renda ficou no mesmo nível: "18%" sai sem casa. */
+export const CHANGE_EPSILON = 0.5;
+
+const growth = (recent: number, previous: number) => ((recent - previous) / previous) * 100;
+
+/**
+ * Quanto a renda de uma janela mudou contra a anterior, em % ("+18" é 18%
+ * acima). `null` sem a anterior ou com ela em zero (não há o que dividir).
+ */
+export function changePercent(recent: number, previous: number | null): number | null {
+  return previous === null || previous <= 0 ? null : growth(recent, previous);
+}
+
 /** "18% acima dos 12 anteriores", "no mesmo nível de 2024". */
 function changeText(recent: number, previous: number, words: string): string {
-  const change = ((recent - previous) / previous) * 100;
-  const dir = direction(change, 0.5);
+  const change = growth(recent, previous);
+  const dir = direction(change, CHANGE_EPSILON);
   if (dir === "flat") return `no mesmo nível ${words}`;
   return `${formatPercent(Math.abs(change), 0)} ${relationWord(dir)} ${words}`;
 }

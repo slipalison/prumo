@@ -74,6 +74,23 @@ describe("Renda com o olho fechado", () => {
     expect(screen.getByText(/^Em 12 meses entraram R\$ •••• \(R\$ •••• por mês, em média\): \d+% da meta de R\$ •••• por mês\.$/)).toBeInTheDocument();
   });
 
+  it("o Delta do recebido contra os 12 anteriores fica (é %), o R$ deles não", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    const summary = { ...sampleSummary(), total_prev_12m: 940 };
+    server.use(
+      http.get("/api/v1/income/summary", () => HttpResponse.json(summary)),
+      http.get("/api/v1/income", () => HttpResponse.json([sampleEvent()])),
+    );
+    const { user } = renderApp("renda");
+    const stats = await screen.findByRole("region", { name: "Resumo dos últimos 12 meses" });
+    const stat = within(stats).getByText("Recebido em 12 meses").closest(".stat") as HTMLElement;
+    expect(stat.querySelector(".stat__value")).toHaveTextContent(MASK_BRL);
+    expect(stat.querySelector(".delta")).toHaveTextContent("▲25% acima dos 12 anteriores");
+    await user.click(within(stat).getByRole("button", { name: "Sobre Recebido em 12 meses" }));
+    expect(within(stat).getByRole("status")).toHaveTextContent(`quando entraram ${MASK_BRL}`);
+    expectNoMoney(stat);
+  });
+
   it("fechar o olho na própria tela mascara tudo e abrir devolve os números", async () => {
     openSummaryWithData();
     const { user } = renderApp("renda");

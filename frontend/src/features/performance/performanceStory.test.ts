@@ -212,10 +212,11 @@ describe("classesTitle", () => {
   const stocks = row("br_stocks", 9.83, { label: "Ibovespa", value: 7.42 });
   const reits = row("br_reits", 11.63, { label: "IFIX", value: 8.12 });
   const fixed = row("fixed_income", 12.43, { label: "CDI", value: 12.94 });
-  const crypto = row("crypto", -6.32, null);
+  // A única classe sem índice no Prumo.
+  const foreignBonds = row("intl_fixed_income", 4.1, null);
 
   it("quantas das classes com índice renderam acima dele", () => {
-    expect(classesTitle(data([stocks, reits, fixed, crypto]), "12m")).toBe(
+    expect(classesTitle(data([stocks, reits, fixed, foreignBonds]), "12m")).toBe(
       "2 de 3 classes renderam acima do índice delas em 12 meses",
     );
     expect(classesTitle(data([stocks, fixed, row("br_reits", 1, { label: "IFIX", value: 8 })]), "12m")).toBe(
@@ -229,8 +230,20 @@ describe("classesTitle", () => {
     expect(classesTitle(data(down), "12m")).toBe("Nenhuma das 2 classes rendeu acima do índice dela em 12 meses");
   });
 
+  it("os índices de fora vão pelo nome, em reais", () => {
+    const usStocks = row("intl_stocks", 18.2, { label: "S&P 500 em reais", value: 21.4 });
+    expect(classesTitle(data([usStocks, foreignBonds]), "12m")).toBe(
+      "Ações Internacionais rendeu abaixo do S&P 500 em reais em 12 meses",
+    );
+    const bitcoin = row("crypto", 40.5, { label: "Bitcoin em reais", value: 35.1 });
+    expect(classesTitle(data([bitcoin]), "12m")).toBe("Criptomoedas rendeu acima do Bitcoin em reais em 12 meses");
+    expect(classesTitle(data([usStocks, bitcoin, stocks]), "12m")).toBe(
+      "2 de 3 classes renderam acima do índice delas em 12 meses",
+    );
+  });
+
   it("com uma classe só, ela e o índice pelo nome", () => {
-    expect(classesTitle(data([fixed, crypto]), "12m")).toBe("Renda Fixa rendeu abaixo do CDI em 12 meses");
+    expect(classesTitle(data([fixed, foreignBonds]), "12m")).toBe("Renda Fixa rendeu abaixo do CDI em 12 meses");
     expect(classesTitle(data([row("br_reits", 2, { label: "IFIX", value: 1 })]), "12m")).toBe(
       "Fundos Imobiliários rendeu acima do IFIX em 12 meses",
     );
@@ -240,7 +253,7 @@ describe("classesTitle", () => {
   });
 
   it("sem índice com dado, só o que o painel é", () => {
-    expect(classesTitle(data([crypto, row("br_stocks", 3, { label: "Ibovespa", value: null })]), "12m")).toBe(
+    expect(classesTitle(data([foreignBonds, row("br_stocks", 3, { label: "Ibovespa", value: null })]), "12m")).toBe(
       "Rentabilidade por classe em 12 meses",
     );
     expect(classesTitle(sampleClasses({ window: null, classes: [] }), "ytd")).toBe("Rentabilidade por classe no ano");

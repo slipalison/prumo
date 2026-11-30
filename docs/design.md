@@ -1032,9 +1032,14 @@ gráfico tem o título-conclusão montado por uma função de
   quando entrou ou zerou no período), peso (com barra fina cinza: é
   magnitude), rentabilidade com sinal **sem cor** (o tom vai na comparação),
   **Contra o índice** (`Delta` "▲ 2,24% acima do Ibovespa (+7,42%)", verde
-  acima e vermelho abaixo) e o patrimônio só na tabela larga. Classe sem índice
-  diz "sem índice de referência"; índice sem dado, "Ibovespa sem dado no
-  período". No painel estreito (empilhada), cada classe em duas linhas: o nome
+  acima e vermelho abaixo) e o patrimônio só na tabela larga. Os índices das
+  classes de fora vão pelo nome, em reais: "S&P 500 em reais" (Ações
+  Internacionais e REITs) e "Bitcoin em reais" (Criptomoedas). Eles não entram
+  no gráfico de rentabilidade nem em **Comparar com**: a pergunta da tela é o
+  CDI, e a escala do bitcoin achataria o desenho; por isso não têm cor própria
+  (na tabela, o tom é do `Delta`). Classe sem índice (só Renda Fixa
+  Internacional) diz "sem índice de referência"; índice sem dado, "Ibovespa
+  sem dado no período". No painel estreito (empilhada), cada classe em duas linhas: o nome
   e a rentabilidade; embaixo, a diferença contra o índice e "Peso 41,2%".
 - **Ano a ano** (substitui o "Mês a mês"): o título conta os meses acima do
   índice de **Comparar com** (`monthsTitle`): "A carteira ficou acima do CDI
@@ -1307,9 +1312,15 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    sobre R$ Y") está no ⓘ. Sem recebido, a renda é a estimada, e o ⓘ diz
    "estimada, não é extrato". Ativo sem preço médio sai da conta: o rótulo vira
    "Yield on cost (parcial)" e o ⓘ diz quem ficou de fora. Sem nenhum custo
-   conhecido, no lugar do número vem "informe o preço médio". Quando a API
-   trouxer o recebido dos 12 meses anteriores, o "Recebido em 12 meses" ganha o
-   `Delta` contra ele.
+   conhecido, no lugar do número vem "informe o preço médio". O "Recebido em
+   12 meses" tem o `Delta` contra os 12 meses antes deles (`total_prev_12m`, as
+   mesmas janelas do título do Histórico): "▲ 25% acima dos 12 anteriores",
+   sem casa, verde acima e vermelho abaixo, "no mesmo nível dos 12 anteriores"
+   com menos de meio ponto. Sem os 12 anteriores (o livro não chega a eles, ou
+   eles não tiveram renda), sem `Delta`. O ⓘ do número diz a janela e o valor
+   ("Contra os 12 meses antes deles, de dez/2024 a nov/2025, quando entraram R$
+   X"). Com o olho fechado o `Delta` fica (é percentual) e o R$ do ⓘ sai
+   mascarado. Na meta pelo piso, "R$ X por mês, em média" vai na linha de baixo.
 3. **Mês a mês** (linha do meio, 2/3; piloto de "Gráficos e números"): o
    título é a conclusão, montado por `monthlyTitle` só com os meses fechados
    (o de hoje ainda recebe): com meta, "6 dos 11 meses fechados chegaram à meta

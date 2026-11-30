@@ -3,7 +3,8 @@
 //!
 //! - **Mês**: tudo sai da série diária da carteira (`portfolio_snapshots`).
 //!   A rentabilidade é a variação da cota (TWR, `domain::performance`), então
-//!   aporte não vira rendimento. Proventos e aportes são a soma dos dias do mês.
+//!   aporte não vira rendimento; ao lado, o CDI acumulado na mesma janela.
+//!   Proventos e aportes são a soma dos dias do mês.
 //! - **Dia**: o fechamento anterior de um ativo é o preço guardado na última
 //!   foto diária anterior à data da cotação dele. O painel compara a cotação ao
 //!   vivo com esse número. Para o resultado em reais, vai junto o que os
@@ -17,7 +18,7 @@ use time::{Date, Duration};
 use super::allocation::round_cents;
 use super::cash::sale_proceeds;
 use super::ledger::{Entry, Kind};
-use super::performance::{period_return, Position, QuotaPoint};
+use super::performance::{daily_rate_accrued, period_return, Accrued, Position, QuotaPoint};
 
 /// Quantos dias a foto de referência pode ficar atrás da data da cotação: além
 /// disso a "variação do dia" mediria outra coisa (série com buraco).
@@ -54,6 +55,10 @@ pub struct MonthReturn {
     pub ret: Decimal,
     /// `false`: a série começou no meio do mês e a janela ficou mais curta.
     pub full: bool,
+    /// O CDI acumulado na mesma janela, de `from` até o último dia com taxa
+    /// publicada (`as_of`; o CDI de hoje só sai amanhã). `as_of: None`: nenhuma
+    /// taxa publicada na janela.
+    pub cdi: Accrued,
 }
 
 /// O que entrou num mês.
@@ -92,7 +97,12 @@ fn totals(points: &[DayPoint], from: Date, to: Date) -> MonthTotals {
         })
 }
 
-fn month_return(quotas: &[QuotaPoint], from: Date, to: Date) -> Option<MonthReturn> {
+fn month_return(
+    quotas: &[QuotaPoint],
+    cdi: &[(Date, Decimal)],
+    from: Date,
+    to: Date,
+) -> Option<MonthReturn> {
     period_return(quotas, from, to)
         .filter(|w| w.to > w.from)
         .map(|w| MonthReturn {
@@ -100,24 +110,51 @@ fn month_return(quotas: &[QuotaPoint], from: Date, to: Date) -> Option<MonthRetu
             to: w.to,
             ret: w.ret,
             full: w.from <= from,
+            cdi: daily_rate_accrued(cdi, w.from, w.to),
         })
 }
 
-/// O resumo do mês de `today` contra o mês anterior. `None` sem série.
-/// `points` vem em ordem de data.
-pub fn month_summary(points: &[DayPoint], today: Date) -> Option<MonthSummary> {
-    let last = points.iter().rev().find(|p| p.date <= today)?;
-    let month_start = first_of_month(today);
-    let previous_end = month_start - Duration::days(1);
-    let previous_start = first_of_month(previous_end);
-    let before_previous_end = previous_start - Duration::days(1);
-    let quotas: Vec<QuotaPoint> = points
+fn quotas(points: &[DayPoint]) -> Vec<QuotaPoint> {
+    points
         .iter()
         .map(|p| QuotaPoint {
             date: p.date,
             value: p.quota_value,
         })
-        .collect();
+        .collect()
+}
+
+/// O fim do mês anterior ao de `today` e o do mês antes dele: os fechamentos
+/// de onde o mês corrente e o anterior são medidos.
+fn month_ends(today: Date) -> (Date, Date) {
+    let previous_end = first_of_month(today) - Duration::days(1);
+    (
+        previous_end,
+        first_of_month(previous_end) - Duration::days(1),
+    )
+}
+
+/// Desde quando o CDI precisa estar à mão para [`month_summary`]: a base da
+/// janela do mês anterior (o último fechamento do mês retrasado ou, na série
+/// mais nova, a primeira foto), a mais antiga das duas. `None` sem série.
+pub fn cdi_from(points: &[DayPoint], today: Date) -> Option<Date> {
+    let (_, before_previous_end) = month_ends(today);
+    period_return(&quotas(points), before_previous_end, today).map(|w| w.from)
+}
+
+/// O resumo do mês de `today` contra o mês anterior, com o CDI (`cdi`, taxa
+/// diária em %, desde [`cdi_from`]) nas mesmas janelas. `None` sem série.
+/// `points` vem em ordem de data.
+pub fn month_summary(
+    points: &[DayPoint],
+    cdi: &[(Date, Decimal)],
+    today: Date,
+) -> Option<MonthSummary> {
+    let last = points.iter().rev().find(|p| p.date <= today)?;
+    let month_start = first_of_month(today);
+    let (previous_end, before_previous_end) = month_ends(today);
+    let previous_start = first_of_month(previous_end);
+    let quotas = quotas(points);
     Some(MonthSummary {
         as_of: last.date,
         patrimony: last.market_value,
@@ -129,8 +166,8 @@ pub fn month_summary(points: &[DayPoint], today: Date) -> Option<MonthSummary> {
                 date: p.date,
                 value: p.market_value,
             }),
-        current_return: month_return(&quotas, previous_end, today),
-        previous_return: month_return(&quotas, before_previous_end, previous_end),
+        current_return: month_return(&quotas, cdi, previous_end, today),
+        previous_return: month_return(&quotas, cdi, before_previous_end, previous_end),
         current: totals(points, month_start, today),
         previous: totals(points, previous_start, previous_end),
     })
@@ -296,7 +333,7 @@ mod tests {
 
     #[test]
     fn summarizes_the_month_against_the_previous() {
-        let s = month_summary(&series(), date!(2026 - 11 - 25)).unwrap();
+        let s = month_summary(&series(), &[], date!(2026 - 11 - 25)).unwrap();
         assert_eq!(s.as_of, date!(2026 - 11 - 25));
         assert_eq!(s.patrimony, dec!(1450));
         assert_eq!(
@@ -318,6 +355,39 @@ mod tests {
         assert_eq!(s.current.contribution, dec!(200));
         assert_eq!(s.previous.income, dec!(12));
         assert_eq!(s.previous.contribution, dec!(100));
+    }
+
+    #[test]
+    fn the_cdi_runs_in_the_same_window_up_to_the_last_published_rate() {
+        // Taxas fictícias, em % ao dia. A de cada data rende dela para o dia
+        // útil seguinte: a de 25/11 (hoje) ainda não conta.
+        let cdi = [
+            (date!(2026 - 09 - 29), dec!(0.06)),
+            (date!(2026 - 10 - 15), dec!(0.05)),
+            (date!(2026 - 10 - 30), dec!(0.05)),
+            (date!(2026 - 11 - 03), dec!(0.05)),
+            (date!(2026 - 11 - 04), dec!(0.04)),
+            (date!(2026 - 11 - 24), dec!(0.05)),
+            (date!(2026 - 11 - 25), dec!(0.05)),
+        ];
+        let today = date!(2026 - 11 - 25);
+        assert_eq!(cdi_from(&series(), today), Some(date!(2026 - 09 - 30)));
+        let s = month_summary(&series(), &cdi, today).unwrap();
+        let current = s.current_return.unwrap();
+        assert_eq!(
+            current.cdi.ret,
+            dec!(1.0005) * dec!(1.0004) * dec!(1.0005) - Decimal::ONE
+        );
+        assert_eq!(current.cdi.as_of, Some(date!(2026 - 11 - 25)));
+        // Outubro: de 30/09 a 31/10, a taxa de 29/09 fica de fora.
+        let previous = s.previous_return.unwrap();
+        assert_eq!(previous.cdi.ret, dec!(1.0005) * dec!(1.0005) - Decimal::ONE);
+        assert_eq!(previous.cdi.as_of, Some(date!(2026 - 10 - 31)));
+
+        // CDI ainda sem nenhuma taxa no mês: sem data, para a tela não comparar.
+        let late = month_summary(&series(), &cdi[..3], today).unwrap();
+        assert_eq!(late.current_return.unwrap().cdi.as_of, None);
+        assert_eq!(cdi_from(&[], today), None);
     }
 
     #[test]
@@ -345,7 +415,7 @@ mod tests {
                 dec!(1.1),
             ),
         ];
-        let s = month_summary(&points, date!(2026 - 11 - 02)).unwrap();
+        let s = month_summary(&points, &[], date!(2026 - 11 - 02)).unwrap();
         let previous = s.previous_return.unwrap();
         assert!(!previous.full);
         assert_eq!(previous.from, date!(2026 - 10 - 20));
@@ -371,7 +441,11 @@ mod tests {
                 dec!(1.05),
             ),
         ];
-        let s = month_summary(&points, date!(2026 - 11 - 25)).unwrap();
+        assert_eq!(
+            cdi_from(&points, date!(2026 - 11 - 25)),
+            Some(date!(2026 - 11 - 03))
+        );
+        let s = month_summary(&points, &[], date!(2026 - 11 - 25)).unwrap();
         assert_eq!(s.previous_month_end, None);
         assert_eq!(s.previous_return, None);
         assert_eq!(s.previous, MonthTotals::default());
@@ -389,10 +463,10 @@ mod tests {
             dec!(0),
             dec!(1),
         )];
-        let s = month_summary(&points, date!(2026 - 11 - 25)).unwrap();
+        let s = month_summary(&points, &[], date!(2026 - 11 - 25)).unwrap();
         assert_eq!(s.current_return, None);
         assert_eq!(s.current.contribution, dec!(1000));
-        assert_eq!(month_summary(&[], date!(2026 - 11 - 25)), None);
+        assert_eq!(month_summary(&[], &[], date!(2026 - 11 - 25)), None);
     }
 
     #[test]
@@ -420,7 +494,7 @@ mod tests {
                 dec!(1.071),
             ),
         ];
-        let s = month_summary(&points, date!(2027 - 01 - 15)).unwrap();
+        let s = month_summary(&points, &[], date!(2027 - 01 - 15)).unwrap();
         assert_eq!(s.previous_month_end.unwrap().date, date!(2026 - 12 - 30));
         assert_eq!(s.current_return.unwrap().ret, dec!(0.05));
         assert_eq!(s.previous_return.unwrap().ret, dec!(0.02));
@@ -637,7 +711,7 @@ mod tests {
                 })
                 .collect();
             let today = points.last().unwrap().date;
-            let s = month_summary(&points, today).unwrap();
+            let s = month_summary(&points, &[], today).unwrap();
             let (year, month) = (today.year(), u8::from(today.month()));
             let key = |p: &DayPoint| (p.date.year(), u8::from(p.date.month()));
             let previous_key = if month == 1 { (year - 1, 12) } else { (year, month - 1) };

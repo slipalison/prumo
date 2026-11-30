@@ -1,18 +1,49 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { DayReferences, PanelMonth } from "../api/panelTypes";
+import type { DayReferences, MonthReturn, PanelMonth } from "../api/panelTypes";
+
+/** Uma rentabilidade de mês trocada no teste: sem o CDI, ela vem sem taxa publicada (`null`). */
+type ReturnOverride = Omit<MonthReturn, "cdi_percent" | "cdi_as_of"> &
+  Partial<Pick<MonthReturn, "cdi_percent" | "cdi_as_of">>;
+
+type MonthOverrides = Omit<Partial<PanelMonth>, "current_return" | "previous_return"> & {
+  current_return?: ReturnOverride | null;
+  previous_return?: ReturnOverride | null;
+};
+
+const withCdi = (value: ReturnOverride | null): MonthReturn | null =>
+  value && { cdi_percent: null, cdi_as_of: null, ...value };
 
 /** O mês FICTÍCIO do painel: novembro de 2026, com outubro fechado para comparar. */
-export function sampleMonth(overrides: Partial<PanelMonth> = {}): PanelMonth {
-  return {
+export function sampleMonth(overrides: MonthOverrides = {}): PanelMonth {
+  const { current_return, previous_return, ...rest } = overrides;
+  const month: PanelMonth = {
     as_of: "2026-11-25",
     month_starts_on: "2026-11-01",
     previous_month_end: { date: "2026-10-30", value: 112_000 },
-    current_return: { from: "2026-10-30", to: "2026-11-25", return_percent: 1.84, full_window: true },
-    previous_return: { from: "2026-09-30", to: "2026-10-30", return_percent: 2.31, full_window: true },
+    // O CDI fictício do mês: a carteira rendeu 1,84% contra 0,92% do CDI (200% do CDI).
+    current_return: {
+      from: "2026-10-30",
+      to: "2026-11-25",
+      return_percent: 1.84,
+      full_window: true,
+      cdi_percent: 0.92,
+      cdi_as_of: "2026-11-25",
+    },
+    previous_return: {
+      from: "2026-09-30",
+      to: "2026-10-30",
+      return_percent: 2.31,
+      full_window: true,
+      cdi_percent: 1.05,
+      cdi_as_of: "2026-10-30",
+    },
     current: { income: 410.25, contribution: 1750 },
     previous: { income: 380, contribution: 1200 },
-    ...overrides,
+    ...rest,
   };
+  if (current_return !== undefined) month.current_return = withCdi(current_return);
+  if (previous_return !== undefined) month.previous_return = withCdi(previous_return);
+  return month;
 }
 
 /**

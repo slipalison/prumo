@@ -282,7 +282,7 @@ function demoClasses(period: PerformancePeriod): ClassesPerformance {
         from,
         to,
         full_window: true,
-        benchmark: null,
+        benchmark: { code: "sp500_brl", label: "S&P 500 em reais", return_percent: r(16.8), as_of: "2026-11-24" },
       },
       {
         asset_class: "crypto",
@@ -292,7 +292,7 @@ function demoClasses(period: PerformancePeriod): ClassesPerformance {
         from: days[Math.floor(days.length / 3)] ?? from,
         to,
         full_window: false,
-        benchmark: null,
+        benchmark: { code: "btc_brl", label: "Bitcoin em reais", return_percent: r(-9.1), as_of: "2026-11-24" },
       },
       {
         asset_class: "fixed_income",

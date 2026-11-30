@@ -164,7 +164,8 @@ comprar para a carteira ficar o mais perto possível das suas metas.
 - **Desempenho** — patrimônio × aportado (quanto da variação veio de aporte,
   quanto do mercado, e os proventos) e rentabilidade pelo método de cotas, com
   os proventos como retorno, contra CDI, IPCA, Ibovespa e IFIX (da B3); o peso
-  e a rentabilidade de cada classe, ao lado do índice dela; e o ano a ano
+  e a rentabilidade de cada classe, ao lado do índice dela (S&P 500 em reais
+  para as ações e REITs dos EUA, Bitcoin em reais para cripto); e o ano a ano
   (mês a mês ou acumulado, melhor e pior mês, meses acima do índice), de um mês
   a cinco anos ou tudo. A série começa no primeiro
   lançamento do livro: importou a B3, o histórico aparece desde a primeira

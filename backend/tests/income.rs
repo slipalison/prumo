@@ -621,6 +621,7 @@ async fn summary_sums_the_ledger(env: &Env, dir: &tempfile_dir::Dir) {
     let empty = get(&me.router, "/api/v1/income/summary").await;
     assert_eq!(empty.status, StatusCode::OK, "{}", empty.text);
     assert_eq!(empty.body["total_12m"], 0.0);
+    assert_eq!(empty.body["total_prev_12m"], Value::Null);
     assert_eq!(empty.body["monthly_average"], 0.0);
     assert_eq!(empty.body["months"].as_array().unwrap().len(), 12);
     assert_eq!(empty.body["by_payer"], json!([]));
@@ -687,6 +688,22 @@ async fn summary_sums_the_ledger(env: &Env, dir: &tempfile_dir::Dir) {
     assert_eq!(next.len(), 1);
     assert_eq!(next[0]["status"], "upcoming");
     assert_eq!(next[0]["symbol"], "KNRI11");
+    // O livro começa há 420 dias, no meio dos 12 meses anteriores: sem eles.
+    assert_eq!(body["total_prev_12m"], Value::Null);
+
+    // Um provento de 800 dias atrás (antes do primeiro dos 12 meses
+    // anteriores, seja qual for o dia de hoje) cobre a janela anterior
+    // inteira: ela soma só o dividendo de 420 dias.
+    let old = post(
+        &me.router,
+        "/api/v1/income",
+        json!({ "asset_id": itsa, "kind": "dividend", "pay_date": days_from_today(-800), "amount_per_unit": 1.0, "quantity": 100 }),
+    )
+    .await;
+    assert_eq!(old.status, StatusCode::CREATED, "{}", old.text);
+    let covered = get(&me.router, "/api/v1/income/summary").await;
+    assert_eq!(money(&covered.body["total_prev_12m"]), dec!(900.00));
+    assert_eq!(money(&covered.body["total_12m"]), dec!(53.00));
 }
 
 async fn estimate_comes_from_the_cache_the_background_fills(env: &Env, dir: &tempfile_dir::Dir) {

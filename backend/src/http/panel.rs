@@ -19,6 +19,7 @@ use super::{AppState, CurrentUser};
 use crate::domain::panel::{self, DayPoint, MonthEnd, MonthReturn, MonthSummary, MonthTotals};
 use crate::domain::performance::to_percent;
 use crate::error::ApiResult;
+use crate::history::IndexCode;
 use crate::performance::{local_date, price_symbol, series};
 use crate::service::{self, PriceSource};
 use crate::store::{Transaction, TransactionFilter};
@@ -56,6 +57,13 @@ pub struct MonthReturnDto {
     return_percent: Decimal,
     /// `false`: a série começou no meio do mês, e a janela é mais curta.
     full_window: bool,
+    /// O CDI acumulado de `from` até `cdi_as_of`, em %; `null` sem taxa
+    /// publicada na janela.
+    #[serde(with = "decimal_out::option")]
+    cdi_percent: Option<Decimal>,
+    /// Até onde o CDI foi: o dia seguinte à última taxa publicada (o CDI de
+    /// hoje sai amanhã).
+    cdi_as_of: Option<String>,
 }
 
 impl From<MonthReturn> for MonthReturnDto {
@@ -65,6 +73,8 @@ impl From<MonthReturn> for MonthReturnDto {
             to: day(r.to),
             return_percent: to_percent(r.ret, PERCENT_DP),
             full_window: r.full,
+            cdi_percent: r.cdi.as_of.map(|_| to_percent(r.cdi.ret, PERCENT_DP)),
+            cdi_as_of: r.cdi.as_of.map(day),
         }
     }
 }
@@ -142,8 +152,17 @@ pub async fn month(State(state): State<AppState>, user: CurrentUser) -> ApiResul
             quota_value: p.quota_value,
         })
         .collect();
+    let cdi = match panel::cdi_from(&points, today) {
+        Some(from) => {
+            state
+                .store
+                .index_series(IndexCode::Cdi, from, today)
+                .await?
+        }
+        None => Vec::new(),
+    };
     Ok(Json(MonthDto::build(
-        panel::month_summary(&points, today),
+        panel::month_summary(&points, &cdi, today),
         today,
     )))
 }
@@ -248,6 +267,7 @@ pub async fn day_reference(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::performance::Accrued;
     use rust_decimal_macros::dec;
     use time::macros::date;
 
@@ -268,8 +288,31 @@ mod tests {
             to: date!(2026 - 11 - 25),
             ret: dec!(0.0123456),
             full: true,
+            cdi: Accrued {
+                ret: dec!(0.0091234),
+                as_of: Some(date!(2026 - 11 - 25)),
+            },
         });
         assert_eq!(dto.return_percent, dec!(1.2346));
         assert_eq!(dto.from, "2026-10-31");
+        assert_eq!(dto.cdi_percent, Some(dec!(0.9123)));
+        assert_eq!(dto.cdi_as_of.as_deref(), Some("2026-11-25"));
+    }
+
+    #[test]
+    fn a_window_without_a_published_rate_has_no_cdi() {
+        let dto = MonthReturnDto::from(MonthReturn {
+            from: date!(2026 - 11 - 30),
+            to: date!(2026 - 12 - 01),
+            ret: dec!(0.001),
+            full: true,
+            cdi: Accrued {
+                ret: Decimal::ZERO,
+                as_of: None,
+            },
+        });
+        let json = serde_json::to_value(&dto).unwrap();
+        assert!(json["cdi_percent"].is_null());
+        assert!(json["cdi_as_of"].is_null());
     }
 }

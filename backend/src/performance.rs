@@ -34,7 +34,7 @@ use crate::domain::price_check;
 use crate::domain::retro::{self, AssetHistory, Series, Start};
 use crate::domain::risk;
 use crate::domain::treasury::Bond;
-use crate::history::{HistoryError, HistoryProvider, IndexCode, IBOV_SYMBOL};
+use crate::history::{HistoryError, HistoryProvider, IndexCode, IndexSource, IBOV_SYMBOL};
 use crate::quotes::fx_symbol;
 use crate::service::{self, AssetView, PriceSource};
 use crate::store::{DirtySeries, Snapshot, Store, StoreError};
@@ -124,9 +124,14 @@ struct Need {
 
 impl Need {
     fn add(&mut self, from: Date, market: Market, user: Uuid) {
-        self.from = Some(self.from.map_or(from, |f| f.min(from)));
+        self.reach(from);
         self.market.get_or_insert(market);
         self.holders.insert(user);
+    }
+
+    /// O histórico precisa chegar até `from` (o que vier antes vence).
+    fn reach(&mut self, from: Date) {
+        self.from = Some(self.from.map_or(from, |f| f.min(from)));
     }
 }
 
@@ -316,15 +321,19 @@ impl Performance {
     /// O histórico de preço de cada ativo com livro, desde o lançamento mais
     /// antigo dele ou desde o começo da janela mais longa do risco
     /// (`domain::risk::history_start`), o que vier antes, e o do câmbio da
-    /// moeda dele. Para cada símbolo baixa só o que falta: para trás, antes do
-    /// que já foi pedido; para a frente, depois do último dia guardado. Preço
-    /// que chega para um dia que já passou marca como suja, dali em diante, a
-    /// série de quem tem o ativo. Devolve quantos dias entraram.
+    /// moeda dele; e os fechamentos dos índices feitos de fechamentos
+    /// (`IndexSource::Closes`). Para cada símbolo baixa só o que falta: para
+    /// trás, antes do que já foi pedido; para a frente, depois do último dia
+    /// guardado. Preço que chega para um dia que já passou marca como suja,
+    /// dali em diante, a série de quem tem o ativo. Devolve quantos dias
+    /// entraram.
     async fn sync_prices(&self, now: OffsetDateTime, revise: Revise) -> Result<usize, StoreError> {
         let today = local_date(now);
         let risk_from = risk::history_start(today);
         let mut needs: BTreeMap<String, Need> = BTreeMap::new();
+        let mut first_trade: Option<Date> = None;
         for held in self.store.held_symbols().await? {
+            first_trade = Some(first_trade.map_or(held.first_trade, |f| f.min(held.first_trade)));
             if held.manual_price {
                 continue;
             }
@@ -361,6 +370,25 @@ impl Performance {
             let rate = fx.entry(fx_symbol(&currency)).or_default();
             for user in &need.holders {
                 rate.add(from, Market::Us, *user);
+            }
+        }
+        // O S&P 500 e o Bitcoin em reais são feitos de fechamentos: o símbolo e
+        // o câmbio entram como os de um ativo (o mesmo caminho de gravação, com
+        // a regra do pregão aberto, a revisão e o filtro de fechamento ruim),
+        // desde o começo dos outros índices. Sem dono: o fechamento que chega
+        // por eles não suja a série de ninguém. Antes da primeira foto, o
+        // começo é o lançamento mais antigo (a série vai começar nele).
+        let first_trade = first_trade.map(|d| d - Duration::days(INDEX_LOOKBACK_DAYS));
+        if let Some(start) = [self.index_start().await?, first_trade]
+            .into_iter()
+            .flatten()
+            .min()
+        {
+            for code in IndexCode::ALL {
+                if let IndexSource::Closes { symbol, fx: rate } = code.source() {
+                    needs.entry(symbol.to_owned()).or_default().reach(start);
+                    fx.entry(rate.to_owned()).or_default().reach(start);
+                }
             }
         }
         let mut stored = 0;
@@ -539,14 +567,15 @@ impl Performance {
     /// cobre sempre pelo menos [`CDI_LOOKBACK_DAYS`], com ou sem carteira.
     async fn sync_indexes(&self, now: OffsetDateTime, revise: Revise) -> Result<usize, StoreError> {
         let today = local_date(now);
-        let first = self
-            .store
-            .first_snapshot_date()
-            .await?
-            .map(|first| first - Duration::days(INDEX_LOOKBACK_DAYS));
+        let first = self.index_start().await?;
         let cdi_floor = today - Duration::days(CDI_LOOKBACK_DAYS);
         let mut stored = 0;
         for code in IndexCode::ALL {
+            // O índice feito de fechamentos não tem série na fonte: os
+            // fechamentos dele vêm com os preços (`sync_prices`).
+            if matches!(code.source(), IndexSource::Closes { .. }) {
+                continue;
+            }
             let start = match (code, first) {
                 (IndexCode::Cdi, first) => first.map_or(cdi_floor, |f| f.min(cdi_floor)),
                 (_, Some(first)) => first,
@@ -598,6 +627,16 @@ impl Performance {
             }
         }
         Ok(stored)
+    }
+
+    /// Desde quando os índices são guardados: um pouco antes da primeira foto
+    /// de qualquer carteira, para haver base. `None` sem nenhuma foto.
+    async fn index_start(&self) -> Result<Option<Date>, StoreError> {
+        Ok(self
+            .store
+            .first_snapshot_date()
+            .await?
+            .map(|first| first - Duration::days(INDEX_LOOKBACK_DAYS)))
     }
 
     /// Agenda a tarefa no horário `at` de Brasília, todo dia, até o processo
@@ -1018,7 +1057,9 @@ pub fn accrue(code: IndexCode, values: &[(Date, Decimal)], from: Date, to: Date)
     match code {
         IndexCode::Cdi | IndexCode::Selic => rules::daily_rate_accrued(values, from, to),
         IndexCode::Ipca => rules::monthly_rate_accrued(values, from, to),
-        IndexCode::Ibov | IndexCode::Ifix => rules::level_accrued(values, from, to),
+        IndexCode::Ibov | IndexCode::Ifix | IndexCode::Sp500Brl | IndexCode::BtcBrl => {
+            rules::level_accrued(values, from, to)
+        }
     }
 }
 

@@ -545,12 +545,20 @@ async fn price_sync_keeps_splits_and_the_long_history() {
 
     // Rodar de novo no mesmo dia não refaz a conferência longa (as duas listas
     // estão completas): pede o que falta e, no mínimo, os últimos dias de novo
-    // (a revisão da fonte).
+    // (a revisão da fonte). Um pedido por símbolo: os dois ativos e os três
+    // dos índices feitos de fechamentos (S&P 500, bitcoin e o dólar), que
+    // seguem o mesmo caminho.
     let again = now + Duration::minutes(1);
     job.run_daily(again).await.unwrap();
     let all = history.requests.lock().unwrap().clone();
     let later = &all[requests.len()..];
-    assert_eq!(later.len(), 2, "{later:?}");
+    let mut asked: Vec<&str> = later.iter().map(|r| r.0.as_str()).collect();
+    asked.sort_unstable();
+    assert_eq!(
+        asked,
+        ["BTC-USD", "KNRI11.SA", "USDBRL=X", "WEGE3.SA", "^GSPC"],
+        "{later:?}"
+    );
     assert!(later
         .iter()
         .all(|r| r.1 > from && r.1 <= revise_from(again) && r.2 == today));

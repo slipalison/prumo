@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useIncomeEvents, useIncomeSummary } from "../../api/incomeQueries";
 import type { IncomeEvent, IncomeSummary } from "../../api/incomeTypes";
 import type { Portfolio } from "../../api/types";
+import { Delta } from "../../components/Delta";
 import { GlassCard } from "../../components/GlassCard";
 import { IconPlus } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
-import { plural } from "../../lib/format";
+import { isoMonthLabel } from "../../lib/dates";
+import { formatPercent, plural } from "../../lib/format";
+import { shiftMonth } from "../../lib/incomeHistory";
 import { payerKey } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -21,7 +24,7 @@ import { FoldPanel } from "./FoldPanel";
 import { IncomeGoalCard } from "./IncomeGoalCard";
 import { IncomeProjectionPanel } from "./IncomeProjectionPanel";
 import { IncomeHistory } from "./IncomeHistory";
-import { incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
+import { CHANGE_EPSILON, changePercent, incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
@@ -153,27 +156,66 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
 const UPCOMING_LIMIT = 20;
 
 /**
- * Os três números ao lado da meta. O recebido de 12 meses é o fato (em
- * dourado); a média por mês já é o número da meta, então só aparece aqui
- * quando a meta conta pelo menor mês. O yield on cost é a renda dos 12 meses
- * sobre o que foi pago; ativo de custo desconhecido sai da conta, e o número
- * diz que é parcial (o nome de quem ficou de fora está no ⓘ).
+ * O recebido de 12 meses: o fato (em dourado), com o `Delta` contra os 12
+ * meses antes deles quando o livro cobre essa janela inteira (o servidor manda
+ * `null` senão) e ela teve renda. A diferença é em %, então fica com o olho
+ * fechado; o R$ dos 12 anteriores, no ⓘ, sai mascarado. Na meta pelo piso, a
+ * média por mês vai embaixo.
+ */
+function receivedStat(summary: IncomeSummary, money: Money): Stat {
+  const previous = summary.total_prev_12m;
+  const change = changePercent(summary.total_12m, previous);
+  const lines: ReactNode[] = [];
+  if (change !== null) {
+    lines.push(
+      <Delta
+        key="versus"
+        value={change}
+        format={(v) => formatPercent(v, 0)}
+        reference="dos 12 anteriores"
+        epsilon={CHANGE_EPSILON}
+      />,
+    );
+  }
+  if (summary.goal?.mode === "floor") {
+    lines.push(
+      <span key="average" className="income-top__average">
+        {money.brl(summary.monthly_average)} por mês, em média
+      </span>,
+    );
+  }
+  const first = summary.months[0]?.month;
+  const info =
+    change !== null && previous !== null && first
+      ? `Contra os 12 meses antes deles, de ${isoMonthLabel(shiftMonth(first, -12))} a ${isoMonthLabel(
+          shiftMonth(first, -1),
+        )}, quando entraram ${money.brl(previous)}: líquido, pela data de pagamento.`
+      : undefined;
+  return {
+    id: "received",
+    label: "Recebido em 12 meses",
+    value: money.brl(summary.total_12m),
+    tone: "gold",
+    ...(lines.length > 0 ? { detail: <>{lines}</> } : {}),
+    ...(info ? { info } : {}),
+  };
+}
+
+/**
+ * Os três números ao lado da meta. O recebido de 12 meses é o fato
+ * (`receivedStat`); a média por mês já é o número da meta, então só aparece
+ * aqui quando a meta conta pelo menor mês. O yield on cost é a renda dos 12
+ * meses sobre o que foi pago; ativo de custo desconhecido sai da conta, e o
+ * número diz que é parcial (o nome de quem ficou de fora está no ⓘ).
  */
 function statsOf(summary: IncomeSummary, money: Money): Stat[] {
   const y = summary.yield_on_cost;
   const count = summary.upcoming.length;
-  const floor = summary.goal?.mode === "floor";
   let payments: string | undefined;
   if (count >= UPCOMING_LIMIT) payments = `${UPCOMING_LIMIT} ou mais pagamentos`;
   else if (count > 0) payments = `${count} ${plural(count, ["pagamento", "pagamentos"])}`;
   return [
-    {
-      id: "received",
-      label: "Recebido em 12 meses",
-      value: money.brl(summary.total_12m),
-      tone: "gold",
-      ...(floor ? { detail: `${money.brl(summary.monthly_average)} por mês, em média` } : {}),
-    },
+    receivedStat(summary, money),
     { id: "upcoming", label: "A receber", value: money.brl(summary.upcoming_total), ...(payments ? { detail: payments } : {}) },
     {
       id: "yield",

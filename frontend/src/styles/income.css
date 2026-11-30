@@ -25,6 +25,11 @@
   justify-content: center;
 }
 
+/* Na meta pelo piso, a média por mês vai numa linha própria, sob o Delta. */
+.income-top__average {
+  display: block;
+}
+
 /* O segmentado de vista do cabeçalho fica numa linha só (no corpo do histórico
    a mesma classe quebra linha). A quebra do cabeçalho é a regra comum de
    `layout.css`. */

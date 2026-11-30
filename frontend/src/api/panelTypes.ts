@@ -3,13 +3,17 @@
 /** O patrimônio no último dia do mês anterior. */
 export type MonthEnd = { date: string; value: number };
 
-/** Rentabilidade (TWR pela cota) de um mês, em %. */
+/** Rentabilidade (TWR pela cota) de um mês, em %, e o CDI na mesma janela. */
 export type MonthReturn = {
   from: string;
   to: string;
   return_percent: number;
   /** `false`: a série começou no meio do mês e a janela ficou mais curta. */
   full_window: boolean;
+  /** O CDI acumulado de `from` até `cdi_as_of`, em %; `null` sem taxa publicada na janela. */
+  cdi_percent: number | null;
+  /** Até onde o CDI foi (`YYYY-MM-DD`): o dia seguinte à última taxa publicada; o CDI de hoje sai amanhã. */
+  cdi_as_of: string | null;
 };
 
 export type MonthTotals = {

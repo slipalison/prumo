@@ -91,7 +91,11 @@ gravado é o que aconteceu (`015b542`: "lançamentos já gravados não mudam").
   Só compara quando o livro começa antes da janela anterior e o período à vista
   a mostra (com 12 meses à vista, não há com o que comparar na tela); senão, o
   título diz só o recebido da janela recente. Agrupado, a frase é a do maior
-  grupo da janela recente.
+  grupo da janela recente. O `Delta` do "Recebido em 12 meses" do topo usa as
+  mesmas duas janelas por mês, vindas do resumo (`total_prev_12m` em
+  [api.md](api.md#get-apiv1incomesummary)): o mesmo livro dá o mesmo
+  percentual nos dois lugares. Como o mês de hoje ainda recebe, no começo do
+  mês as duas comparações tendem a sair menores que no fim dele.
 - **Acessível**: a cor nunca é a única pista. A legenda dá o nome e o total de
   cada grupo no período; o balão de cada barra lista as partes; o a receber é
   listrado; uma tabela escondida traz cada intervalo × grupo para o leitor de

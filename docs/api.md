@@ -737,8 +737,10 @@ Método em `docs/painel.md`.
   "as_of": "2026-11-25",
   "month_starts_on": "2026-11-01",
   "previous_month_end": { "date": "2026-10-30", "value": 112000.0 },
-  "current_return": { "from": "2026-10-30", "to": "2026-11-25", "return_percent": 1.84, "full_window": true },
-  "previous_return": { "from": "2026-09-30", "to": "2026-10-30", "return_percent": 2.31, "full_window": true },
+  "current_return": { "from": "2026-10-30", "to": "2026-11-25", "return_percent": 1.84, "full_window": true,
+                      "cdi_percent": 0.92, "cdi_as_of": "2026-11-25" },
+  "previous_return": { "from": "2026-09-30", "to": "2026-10-30", "return_percent": 2.31, "full_window": true,
+                       "cdi_percent": 1.05, "cdi_as_of": "2026-10-30" },
   "current": { "income": 410.25, "contribution": 1500.0 },
   "previous": { "income": 380.0, "contribution": 1200.0 }
 }
@@ -747,6 +749,14 @@ Método em `docs/painel.md`.
 `as_of` é `null` sem série (os demais vêm nulos ou zerados). `previous_month_end`
 e `previous_return` são `null` quando a série começou depois. `income` é líquido;
 `contribution`, aportes menos retiradas.
+
+`cdi_percent` é o CDI acumulado na **mesma janela** da rentabilidade (de `from`,
+o fechamento de base, até a última taxa publicada), em %, com 4 casas;
+`cdi_as_of` é até onde ele foi (o dia seguinte à última taxa: o CDI de hoje sai
+amanhã, então no mês corrente ele costuma ir até hoje e a carteira até agora).
+Os dois são `null` quando nenhuma taxa da janela foi publicada (nos primeiros
+dias do mês, antes de sair a taxa do dia de base). Com eles a tela diz "x% do CDI no mês" (`return_percent ÷
+cdi_percent`, só com o CDI positivo; ver `percentOf` em `docs/design.md`).
 
 ### `GET /api/v1/portfolio/day-reference`
 
@@ -1285,7 +1295,9 @@ meses e desde o início, a tabela mês × ano (ano a ano) e o resumo dos meses.
 Percentuais de 0 a 100, com 4 casas.
 
 `period` como acima. `benchmarks`: lista de `cdi`, `selic`, `ipca`, `ibov`,
-`ifix` (padrão `cdi,ipca,ibov,ifix`; índice desconhecido é `422`).
+`ifix`, `sp500_brl` (S&P 500 em reais) e `btc_brl` (Bitcoin em reais) (padrão
+`cdi,ipca,ibov,ifix`; índice desconhecido é `422`). Os dois últimos são as
+referências das classes de fora; a tela não os pede aqui.
 
 ```json
 {
@@ -1380,7 +1392,7 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
       "benchmark": { "code": "ifix", "label": "IFIX", "return_percent": 1.0, "as_of": "2026-11-26" } },
     { "asset_class": "crypto", "market_value": 0.0, "weight_percent": 0.0,
       "return_percent": -3.1, "from": "2025-11-27", "to": "2026-03-10", "full_window": false,
-      "benchmark": null }
+      "benchmark": { "code": "btc_brl", "label": "Bitcoin em reais", "return_percent": 4.2, "as_of": "2026-03-09" } }
   ]
 }
 ```
@@ -1393,8 +1405,12 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
   (`market_value` 0). `full_window`: a classe mede o período inteiro.
 - `weight_percent`: patrimônio da classe no fim ÷ patrimônio da carteira.
 - `benchmark`: IFIX para `br_reits`, Ibovespa para `br_stocks`, CDI para
-  `fixed_income`; `null` nas outras classes. `return_percent: null` quando o
-  índice não tem dado na janela.
+  `fixed_income`, S&P 500 em reais (`sp500_brl`, label `"S&P 500 em reais"`)
+  para `intl_stocks` e `us_reits`, Bitcoin em reais (`btc_brl`, label
+  `"Bitcoin em reais"`) para `crypto`; `null` só em `intl_fixed_income`.
+  `return_percent: null` quando o índice não tem dado na janela. Os índices de
+  fora são o fechamento do Yahoo vezes o dólar do dia
+  ([desempenho.md](desempenho.md#fontes)).
 - `period` inválido é `422`. Método em [desempenho.md](desempenho.md#por-classe).
 
 ### `GET /api/v1/risk?window=12m`
@@ -2019,6 +2035,7 @@ O que a tela Renda precisa, numa chamada.
 {
   "today": "2026-11-25",
   "total_12m": 1620.0,
+  "total_prev_12m": 1350.0,
   "monthly_average": 135.0,
   "upcoming_total": 90.0,
   "months": [{ "month": "2025-12", "received": 120.0, "upcoming": 0.0 }],
@@ -2065,6 +2082,13 @@ O que a tela Renda precisa, numa chamada.
   do mesmo mês que ainda vai cair (só o mês corrente pode ter).
 - `total_12m`: soma do **recebido** nos 12 meses. `monthly_average = total_12m
   ÷ 12`. `upcoming_total`: tudo que ainda vai cair, de qualquer mês.
+- `total_prev_12m`: soma do recebido nos **12 meses civis imediatamente antes**
+  dos de `total_12m` (com hoje em novembro de 2026, de dezembro de 2024 a
+  novembro de 2025), pela mesma data de pagamento e o mesmo líquido. São os "12
+  anteriores" do histórico da tela ([renda.md](renda.md#2-barras)). `null`
+  quando o livro não cobre essa janela inteira — o primeiro provento do livro
+  cai depois do primeiro mês dela: meia janela não se compara. Coberta e sem
+  nada recebido nela, é `0`. Regra em `domain::income::previous_12m`.
 - `by_payer`: o recebido nos 12 meses por ativo, do maior para o menor, com a
   parte (`percent`, soma 100) de cada um e o seu `yield_on_cost` (abaixo).
 - `years`: todos os anos com evento, do mais novo ao mais velho; `months` vai de

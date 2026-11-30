@@ -3,7 +3,12 @@
 import type { AssetClass } from "./types";
 
 export type PerformancePeriod = "month" | "ytd" | "12m" | "2y" | "5y" | "all";
-export type BenchmarkCode = "cdi" | "selic" | "ipca" | "ibov" | "ifix";
+/**
+ * Os índices da API. `sp500_brl` (S&P 500 em reais) e `btc_brl` (Bitcoin em
+ * reais) são as referências das classes de fora (`/performance/classes`); a
+ * tela não os pede no gráfico da carteira (`SCREEN_BENCHMARKS`).
+ */
+export type BenchmarkCode = "cdi" | "selic" | "ipca" | "ibov" | "ifix" | "sp500_brl" | "btc_brl";
 
 export type NetWorthPoint = {
   /** `AAAA-MM-DD`, dia em Brasília. */

@@ -123,6 +123,9 @@ export function demoIncomeSummary(): IncomeSummary {
   return {
     ...base,
     total_12m: SUM,
+    // O histórico da demonstração começa em maio de 2024: cobre os 12 meses
+    // anteriores, que pagaram uns 14% menos (fictício).
+    total_prev_12m: round2(SUM / 1.14),
     monthly_average: round2(SUM / 12),
     months: base.months.map((m) => ({ ...m, received: round2(m.received * scale) })),
     goal: base.goal && { ...base.goal, mode: "floor", current_monthly: round2(SUM / 12), percent: round2((SUM / 12 / base.goal.target) * 100) },

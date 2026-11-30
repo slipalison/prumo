@@ -1,8 +1,9 @@
 //! Desempenho por classe: o peso de cada classe no patrimônio e a
 //! rentabilidade dela no período, ao lado do índice que serve de referência
 //! para a classe (IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para
-//! Renda Fixa). A regra está em [`crate::domain::class_returns`]; o método, em
-//! `docs/desempenho.md` ("Por classe").
+//! Renda Fixa, S&P 500 em reais para ações e REITs dos EUA, Bitcoin em reais
+//! para cripto). A regra está em [`crate::domain::class_returns`]; o método,
+//! em `docs/desempenho.md` ("Por classe").
 //!
 //! A janela é a mesma da rentabilidade da carteira no período (o fechamento
 //! de base até o último ponto, que pode ser o de hoje, parcial). A série de
@@ -20,18 +21,18 @@ use crate::domain::performance::{Accrued, Period, Window};
 use crate::history::IndexCode;
 use crate::store::{Store, StoreError};
 
-/// O índice que a tela põe ao lado de cada classe. `None`: o Prumo não tem um
-/// índice que represente a classe (ações e REITs dos EUA, cripto, renda fixa
-/// internacional).
+/// O índice que a tela põe ao lado de cada classe. Os de fora do Brasil são
+/// medidos em reais, como a classe (o patrimônio dela é em reais): S&P 500
+/// para ações e REITs dos EUA, Bitcoin para cripto. `None`: o Prumo não tem um
+/// índice que represente a classe (renda fixa internacional).
 pub fn reference_index(class: AssetClass) -> Option<IndexCode> {
     match class {
         AssetClass::BrStocks => Some(IndexCode::Ibov),
         AssetClass::BrReits => Some(IndexCode::Ifix),
         AssetClass::FixedIncome => Some(IndexCode::Cdi),
-        AssetClass::IntlStocks
-        | AssetClass::UsReits
-        | AssetClass::Crypto
-        | AssetClass::IntlFixedIncome => None,
+        AssetClass::IntlStocks | AssetClass::UsReits => Some(IndexCode::Sp500Brl),
+        AssetClass::Crypto => Some(IndexCode::BtcBrl),
+        AssetClass::IntlFixedIncome => None,
     }
 }
 
@@ -125,14 +126,11 @@ mod tests {
             reference_index(AssetClass::FixedIncome),
             Some(IndexCode::Cdi)
         );
-        for class in [
-            AssetClass::IntlStocks,
-            AssetClass::UsReits,
-            AssetClass::Crypto,
-            AssetClass::IntlFixedIncome,
-        ] {
-            assert_eq!(reference_index(class), None);
+        for class in [AssetClass::IntlStocks, AssetClass::UsReits] {
+            assert_eq!(reference_index(class), Some(IndexCode::Sp500Brl));
         }
+        assert_eq!(reference_index(AssetClass::Crypto), Some(IndexCode::BtcBrl));
+        assert_eq!(reference_index(AssetClass::IntlFixedIncome), None);
     }
 
     #[test]
