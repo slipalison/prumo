@@ -313,6 +313,10 @@ pub struct IncomeSummary {
     pub months: Vec<MonthTotals>,
     /// Líquido **recebido** nos 12 meses.
     pub total_12m: Decimal,
+    /// Líquido **recebido** nos 12 meses civis imediatamente antes desses
+    /// (`previous_window`), pela mesma data de pagamento. `None` quando o livro
+    /// não chega ao primeiro deles: janela pela metade não se compara.
+    pub total_prev_12m: Option<Decimal>,
     /// `total_12m / 12`, em centavos.
     pub monthly_average: Decimal,
     /// Líquido que ainda vai cair (pagamento depois de hoje), de qualquer mês.
@@ -322,10 +326,46 @@ pub struct IncomeSummary {
     pub years: Vec<YearRow>,
 }
 
-/// Soma o livro: janela de 12 meses, média, pagadores e a tabela ano × mês.
+/// O primeiro mês da janela de 12 meses que termina no mês de `today`.
+fn window_start(today: Date) -> YearMonth {
+    YearMonth::of(today).shift(1 - i32::try_from(WINDOW_MONTHS).unwrap_or(12))
+}
+
+/// Os 12 meses civis imediatamente antes da janela de `total_12m` (primeiro e
+/// último): com hoje em novembro de 2026, de dezembro de 2024 a novembro de
+/// 2025. São os "12 anteriores" do histórico da tela Renda.
+pub fn previous_window(today: Date) -> (YearMonth, YearMonth) {
+    let first = window_start(today);
+    let span = i32::try_from(WINDOW_MONTHS).unwrap_or(12);
+    (first.shift(-span), first.shift(-1))
+}
+
+/// O líquido recebido nos 12 meses anteriores (`previous_window`), pela data
+/// de pagamento, como `total_12m`. Só quando o livro cobre a janela inteira:
+/// o primeiro provento cai no primeiro mês dela ou antes. Com o livro
+/// começando no meio da janela, a soma seria de meia janela e a comparação
+/// mentiria: `None`.
+pub fn previous_12m(entries: &[Entry], today: Date) -> Option<Decimal> {
+    let (first, last) = previous_window(today);
+    let start = entries.iter().map(|e| YearMonth::of(e.pay_date)).min()?;
+    (start <= first).then(|| {
+        entries
+            .iter()
+            .filter(|e| {
+                let month = YearMonth::of(e.pay_date);
+                month >= first
+                    && month <= last
+                    && status(e.pay_date, today) == IncomeStatus::Received
+            })
+            .map(|e| e.net)
+            .sum()
+    })
+}
+
+/// Soma o livro: janela de 12 meses, a dos 12 anteriores, média, pagadores e
+/// a tabela ano × mês.
 pub fn summarize(entries: &[Entry], today: Date) -> IncomeSummary {
-    let current = YearMonth::of(today);
-    let first = current.shift(1 - i32::try_from(WINDOW_MONTHS).unwrap_or(12));
+    let first = window_start(today);
     let mut months: Vec<MonthTotals> = (0..WINDOW_MONTHS)
         .map(|i| MonthTotals {
             month: first.shift(i32::try_from(i).unwrap_or(0)),
@@ -375,6 +415,7 @@ pub fn summarize(entries: &[Entry], today: Date) -> IncomeSummary {
     IncomeSummary {
         months,
         total_12m,
+        total_prev_12m: previous_12m(entries, today),
         monthly_average: round_cents(total_12m / Decimal::from(WINDOW_MONTHS)),
         upcoming_total,
         by_payer,
@@ -800,6 +841,57 @@ mod tests {
     }
 
     #[test]
+    fn the_previous_twelve_months_come_right_before_the_window() {
+        let today = date!(2026 - 11 - 25);
+        let (first, last) = previous_window(today);
+        assert_eq!(
+            (first.label(), last.label()),
+            ("2024-12".into(), "2025-11".into())
+        );
+        // Janeiro: os 12 anteriores atravessam a virada do ano.
+        let (first, last) = previous_window(date!(2027 - 01 - 03));
+        assert_eq!(
+            (first.label(), last.label()),
+            ("2025-02".into(), "2026-01".into())
+        );
+    }
+
+    #[test]
+    fn the_previous_twelve_months_need_the_ledger_to_cover_them() {
+        let today = date!(2026 - 11 - 25);
+        let window = [
+            entry(date!(2026 - 11 - 14), dec!(100.00), "KNRI11"),
+            entry(date!(2025 - 11 - 28), dec!(80.00), "KNRI11"),
+            entry(date!(2025 - 03 - 10), dec!(50.00), "ITSA4"),
+        ];
+        // O livro começa em março de 2025, no meio da janela (dez/2024 a
+        // nov/2025): meia janela não se compara.
+        assert_eq!(summarize(&window, today).total_prev_12m, None);
+        assert_eq!(previous_12m(&[], today), None);
+
+        // Com um provento no primeiro mês da janela, ela está coberta: entram
+        // os de dez/2024 a nov/2025 (o dia 28 de novembro de 2025 inclusive,
+        // que é mês inteiro); o de nov/2026 é da janela de agora.
+        let mut covered = window.to_vec();
+        covered.push(entry(date!(2024 - 12 - 31), dec!(20.00), "ITSA4"));
+        let summary = summarize(&covered, today);
+        assert_eq!(summary.total_prev_12m, Some(dec!(150.00)));
+        assert_eq!(summary.total_12m, dec!(100.00));
+
+        // Livro mais velho que a janela: o de antes dela não entra na soma.
+        let mut older = covered.clone();
+        older.push(entry(date!(2024 - 06 - 05), dec!(999.00), "ITSA4"));
+        assert_eq!(summarize(&older, today).total_prev_12m, Some(dec!(150.00)));
+
+        // Coberta e sem nada recebido nela: zero é o fato, não falta de dado.
+        let quiet = [
+            entry(date!(2024 - 10 - 01), dec!(10.00), "ITSA4"),
+            entry(date!(2026 - 02 - 01), dec!(10.00), "ITSA4"),
+        ];
+        assert_eq!(previous_12m(&quiet, today), Some(dec!(0)));
+    }
+
+    #[test]
     fn year_table_has_every_event_in_its_month() {
         let today = date!(2026 - 11 - 25);
         let entries = [
@@ -905,7 +997,7 @@ mod tests {
         /// A soma dos 12 meses é o total recebido, e cada pagador soma o mesmo.
         #[test]
         fn window_totals_agree(
-            offsets in proptest::collection::vec(-500i64..200, 0..40),
+            offsets in proptest::collection::vec(-900i64..200, 0..40),
             cents in proptest::collection::vec(1i64..1_000_000, 40),
         ) {
             let today = date!(2026 - 11 - 25);
@@ -936,6 +1028,16 @@ mod tests {
             let every: Decimal = entries.iter().map(|e| e.net).sum();
             let years: Decimal = summary.years.iter().map(|y| y.total).sum();
             prop_assert_eq!(years, every);
+            // Os 12 anteriores são a janela de 12 meses vista do fim de
+            // novembro de 2025, quando todos já tinham sido recebidos; sem
+            // livro até o começo deles, nada.
+            let then = summarize(&entries, date!(2025 - 11 - 30));
+            let start = entries.iter().map(|e| YearMonth::of(e.pay_date)).min();
+            if start.is_some_and(|s| s <= then.months[0].month) {
+                prop_assert_eq!(summary.total_prev_12m, Some(then.total_12m));
+            } else {
+                prop_assert_eq!(summary.total_prev_12m, None);
+            }
         }
     }
 }

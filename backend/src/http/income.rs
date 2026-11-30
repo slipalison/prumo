@@ -321,6 +321,10 @@ pub struct IncomeSummaryDto {
     /// Líquido recebido nos 12 meses que terminam no mês de hoje.
     #[serde(with = "decimal_out")]
     pub total_12m: Decimal,
+    /// Líquido recebido nos 12 meses civis antes desses; `null` quando o livro
+    /// não chega ao primeiro deles (`domain::income::previous_12m`).
+    #[serde(with = "decimal_out::option")]
+    pub total_prev_12m: Option<Decimal>,
     #[serde(with = "decimal_out")]
     pub monthly_average: Decimal,
     /// Líquido que ainda vai cair (pagamento depois de hoje).
@@ -777,6 +781,7 @@ pub async fn summary(
     Ok(Json(IncomeSummaryDto {
         today,
         total_12m: summary.total_12m,
+        total_prev_12m: summary.total_prev_12m,
         monthly_average: summary.monthly_average,
         upcoming_total: summary.upcoming_total,
         months: summary

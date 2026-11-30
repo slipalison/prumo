@@ -106,6 +106,70 @@ describe("Renda: sem proventos", () => {
   });
 });
 
+describe("Renda: o recebido contra os 12 meses anteriores", () => {
+  /** O número "Recebido em 12 meses" da faixa do topo. */
+  async function receivedStat() {
+    const stats = await screen.findByRole("region", { name: "Resumo dos últimos 12 meses" });
+    const label = within(stats).getByText("Recebido em 12 meses");
+    return label.closest(".stat") as HTMLElement;
+  }
+
+  it("com os 12 anteriores, o número ganha a seta, a palavra e o tom; o ⓘ diz a janela e o valor", async () => {
+    // O exemplo recebeu R$ 1.175,00 em 12 meses; os 12 anteriores, R$ 940,00: 25% acima.
+    useSummary({ ...sampleSummary(), total_prev_12m: 940 });
+    const { user } = await openIncome();
+    const stat = await receivedStat();
+    const delta = stat.querySelector(".delta");
+    expect(delta).toHaveTextContent("▲25% acima dos 12 anteriores");
+    expect(delta).toHaveClass("delta--good");
+    expect(await openTip(user, stat, "Sobre Recebido em 12 meses")).toHaveTextContent(
+      /^Contra os 12 meses antes deles, de dez\/2024 a nov\/2025, quando entraram R\$\s940,00: líquido, pela data de pagamento\.$/,
+    );
+  });
+
+  it("abaixo é ruim (vermelho), perto de zero é o mesmo nível", async () => {
+    useSummary({ ...sampleSummary(), total_prev_12m: 1250 });
+    await openIncome();
+    const down = (await receivedStat()).querySelector(".delta");
+    expect(down).toHaveTextContent("▼6% abaixo dos 12 anteriores");
+    expect(down).toHaveClass("delta--bad");
+  });
+
+  it("no mesmo nível, sem seta", async () => {
+    useSummary({ ...sampleSummary(), total_prev_12m: 1172 });
+    await openIncome();
+    const flat = (await receivedStat()).querySelector(".delta");
+    expect(flat).toHaveTextContent("no mesmo nível dos 12 anteriores");
+    expect(flat?.querySelector(".delta__arrow")).toBeNull();
+  });
+
+  it("sem os 12 anteriores (o livro não chega a eles), não compara nem explica", async () => {
+    useSummary(sampleSummary());
+    await openIncome();
+    const stat = await receivedStat();
+    expect(stat.querySelector(".delta")).toBeNull();
+    expect(stat.querySelector(".stat__detail")).toBeNull();
+    expect(within(stat).queryByRole("button", { name: "Sobre Recebido em 12 meses" })).toBeNull();
+  });
+
+  it("na meta pelo piso, a média vai embaixo do Delta", async () => {
+    const base = sampleSummary();
+    useSummary({ ...base, total_prev_12m: 940, goal: base.goal && { ...base.goal, mode: "floor" } });
+    await openIncome();
+    const detail = (await receivedStat()).querySelector(".stat__detail");
+    expect(detail?.querySelector(".delta")).toHaveTextContent("25% acima dos 12 anteriores");
+    expect(detail?.querySelector(".income-top__average")).toHaveTextContent(/por mês, em média$/);
+  });
+
+  it("os 12 anteriores zerados não dão percentual", async () => {
+    useSummary({ ...sampleSummary(), total_prev_12m: 0 });
+    await openIncome();
+    const stat = await receivedStat();
+    expect(stat.querySelector(".delta")).toBeNull();
+    expect(within(stat).queryByRole("button", { name: "Sobre Recebido em 12 meses" })).toBeNull();
+  });
+});
+
 describe("Renda: com proventos", () => {
   it("mostra os 12 meses, a barra da meta, os próximos pagamentos e a estimativa", async () => {
     const summary = sampleSummary();

@@ -71,6 +71,7 @@ export function emptySummary(): IncomeSummary {
   return {
     today: "2026-11-25",
     total_12m: 0,
+    total_prev_12m: null,
     monthly_average: 0,
     upcoming_total: 0,
     months: emptyMonths(),
@@ -100,6 +101,8 @@ export function sampleSummary(): IncomeSummary {
   return {
     today: "2026-11-25",
     total_12m: total,
+    // O livro começa em dez/2025: não cobre os 12 meses anteriores.
+    total_prev_12m: null,
     monthly_average: Math.round((total / 12) * 100) / 100,
     upcoming_total: 90,
     months,

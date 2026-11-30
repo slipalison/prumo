@@ -1246,9 +1246,15 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    sobre R$ Y") está no ⓘ. Sem recebido, a renda é a estimada, e o ⓘ diz
    "estimada, não é extrato". Ativo sem preço médio sai da conta: o rótulo vira
    "Yield on cost (parcial)" e o ⓘ diz quem ficou de fora. Sem nenhum custo
-   conhecido, no lugar do número vem "informe o preço médio". Quando a API
-   trouxer o recebido dos 12 meses anteriores, o "Recebido em 12 meses" ganha o
-   `Delta` contra ele.
+   conhecido, no lugar do número vem "informe o preço médio". O "Recebido em
+   12 meses" tem o `Delta` contra os 12 meses antes deles (`total_prev_12m`, as
+   mesmas janelas do título do Histórico): "▲ 25% acima dos 12 anteriores",
+   sem casa, verde acima e vermelho abaixo, "no mesmo nível dos 12 anteriores"
+   com menos de meio ponto. Sem os 12 anteriores (o livro não chega a eles, ou
+   eles não tiveram renda), sem `Delta`. O ⓘ do número diz a janela e o valor
+   ("Contra os 12 meses antes deles, de dez/2024 a nov/2025, quando entraram R$
+   X"). Com o olho fechado o `Delta` fica (é percentual) e o R$ do ⓘ sai
+   mascarado. Na meta pelo piso, "R$ X por mês, em média" vai na linha de baixo.
 3. **Mês a mês** (linha do meio, 2/3; piloto de "Gráficos e números"): o
    título é a conclusão, montado por `monthlyTitle` só com os meses fechados
    (o de hoje ainda recebe): com meta, "6 dos 11 meses fechados chegaram à meta

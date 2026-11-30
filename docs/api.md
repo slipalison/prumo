@@ -2019,6 +2019,7 @@ O que a tela Renda precisa, numa chamada.
 {
   "today": "2026-11-25",
   "total_12m": 1620.0,
+  "total_prev_12m": 1350.0,
   "monthly_average": 135.0,
   "upcoming_total": 90.0,
   "months": [{ "month": "2025-12", "received": 120.0, "upcoming": 0.0 }],
@@ -2065,6 +2066,13 @@ O que a tela Renda precisa, numa chamada.
   do mesmo mês que ainda vai cair (só o mês corrente pode ter).
 - `total_12m`: soma do **recebido** nos 12 meses. `monthly_average = total_12m
   ÷ 12`. `upcoming_total`: tudo que ainda vai cair, de qualquer mês.
+- `total_prev_12m`: soma do recebido nos **12 meses civis imediatamente antes**
+  dos de `total_12m` (com hoje em novembro de 2026, de dezembro de 2024 a
+  novembro de 2025), pela mesma data de pagamento e o mesmo líquido. São os "12
+  anteriores" do histórico da tela ([renda.md](renda.md#2-barras)). `null`
+  quando o livro não cobre essa janela inteira — o primeiro provento do livro
+  cai depois do primeiro mês dela: meia janela não se compara. Coberta e sem
+  nada recebido nela, é `0`. Regra em `domain::income::previous_12m`.
 - `by_payer`: o recebido nos 12 meses por ativo, do maior para o menor, com a
   parte (`percent`, soma 100) de cada um e o seu `yield_on_cost` (abaixo).
 - `years`: todos os anos com evento, do mais novo ao mais velho; `months` vai de

@@ -158,6 +158,11 @@ export type IncomeGoal = {
 export type IncomeSummary = {
   today: string;
   total_12m: number;
+  /**
+   * O recebido nos 12 meses civis antes dos de `total_12m`; `null` quando o livro
+   * não chega ao primeiro deles (janela pela metade não se compara).
+   */
+  total_prev_12m: number | null;
   monthly_average: number;
   upcoming_total: number;
   months: IncomeMonth[];

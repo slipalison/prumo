@@ -5,6 +5,7 @@ import type { IncomeProjection } from "../../api/projectionTypes";
 import { shiftMonth, type Series } from "../../lib/incomeHistory";
 import { createMoney } from "../../lib/money";
 import {
+  changePercent,
   closedMonths,
   estimateSubtitle,
   estimateTitle,
@@ -44,6 +45,16 @@ const MONTHS: IncomeMonth[] = [
 ];
 
 const FULL = MONTHS.map((m) => ({ ...m, received: m.received || 150 }));
+
+describe("changePercent", () => {
+  it("é a mudança em % contra a janela anterior; sem ela, ou com ela zerada, não há", () => {
+    expect(changePercent(1175, 940)).toBe(25);
+    expect(changePercent(900, 1000)).toBeCloseTo(-10);
+    expect(changePercent(0, 1000)).toBe(-100);
+    expect(changePercent(500, null)).toBeNull();
+    expect(changePercent(500, 0)).toBeNull();
+  });
+});
 
 describe("meses fechados", () => {
   it("são os anteriores ao mês de hoje", () => {

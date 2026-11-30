@@ -25,6 +25,11 @@
   justify-content: center;
 }
 
+/* Na meta pelo piso, a média por mês vai numa linha própria, sob o Delta. */
+.income-top__average {
+  display: block;
+}
+
 /* Título-conclusão longo e um controle no cabeçalho (histórico, projeção): o
    controle nunca espreme nem quebra o texto dos botões; no painel estreito ele
    desce para a linha de baixo, à direita, e o título fica com a linha toda. */
