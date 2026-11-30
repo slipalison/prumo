@@ -1,0 +1,91 @@
+import { useId } from "react";
+import { DataTable, type DataColumn } from "../../components/DataTable";
+import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { MoneyInput } from "../../components/MoneyInput";
+import { incomeByYield, incomeNeed } from "../../lib/calculators";
+import { formatPercent } from "../../lib/format";
+import { useMoney } from "../../lib/privacy";
+import { incomeProgress, incomeTitle } from "./calculatorsStory";
+import { DecimalField } from "./Fields";
+import { useEditable } from "./useEditable";
+
+type Prefill = {
+  /** O patrimônio de hoje. */
+  current: number;
+  /** O rendimento líquido da carteira de hoje, em % ao ano (`null` sem proventos). */
+  portfolioYield: number | null;
+};
+
+/** O rendimento de partida quando a carteira ainda não tem um medido. */
+const DEFAULT_YIELD = 8;
+const COMPARED_YIELDS = [4, 6, 8, 10, 12];
+
+type Row = { yieldPercent: number; required: number };
+
+/**
+ * Renda com proventos: quanto patrimônio paga R$ X por mês a um rendimento que
+ * a pessoa escolhe (proventos de 12 meses ÷ patrimônio). O rendimento é
+ * premissa dela: o Prumo não diz qual é o "certo", e mostra a mesma conta em
+ * alguns outros lado a lado.
+ */
+export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
+  const money = useMoney();
+  const ids = { income: useId(), current: useId() };
+  const [income, setIncome] = useEditable(5000);
+  const [current, setCurrent] = useEditable(prefill.current);
+  const [yieldPercent, setYield] = useEditable(prefill.portfolioYield ? Math.round(prefill.portfolioYield * 10) / 10 : DEFAULT_YIELD);
+
+  const need = incomeNeed(income, yieldPercent, current);
+  const compared: Row[] = incomeByYield(income, [...new Set([...COMPARED_YIELDS, yieldPercent])].sort((a, b) => a - b));
+  const columns: DataColumn<Row>[] = [
+    { key: "yield", label: "Rendimento ao ano", rowHeader: true, cell: (row) => formatPercent(row.yieldPercent) },
+    { key: "required", label: "Patrimônio necessário", align: "end", cell: (row) => money.brl(row.required) },
+    { key: "missing", label: "Falta do que você tem", align: "end", cell: (row) => money.brl(Math.max(0, row.required - current)) },
+  ];
+
+  return (
+    <Grid cols="aside-main" alignStart className="calc-grid">
+      <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
+        <div className="calc-form">
+          <MoneyInput id={ids.income} label="Renda que quer por mês" value={income} onChange={setIncome} />
+          <DecimalField
+            label="Rendimento em proventos"
+            value={yieldPercent}
+            onChange={setYield}
+            suffix="% ao ano"
+            min={0.1}
+            max={50}
+            hint={
+              prefill.portfolioYield
+                ? `Você escolhe. O rendimento líquido da sua carteira hoje é de ${formatPercent(prefill.portfolioYield)} ao ano.`
+                : "Você escolhe: proventos de 12 meses ÷ patrimônio."
+            }
+          />
+          <MoneyInput id={ids.current} label="Patrimônio de hoje" value={current} onChange={setCurrent} />
+        </div>
+      </Panel>
+      <Panel
+        title={incomeTitle(income, yieldPercent, need, money)}
+        subtitle="Cenário com as premissas ao lado, não promessa: o rendimento muda de ano para ano"
+        info="Patrimônio necessário = renda por mês × 12 ÷ rendimento ao ano. O rendimento é o que o patrimônio paga em proventos (já líquido, se você quiser a renda líquida). Provento não é garantido: a empresa ou o fundo pode pagar menos, ou mais."
+        infoLabel="Como a conta é feita"
+        className="calc-result"
+      >
+        {need && (
+          <>
+            <StatStrip
+              inset
+              items={[
+                { label: "Patrimônio necessário", value: money.brl(need.required), tone: "gold" },
+                { label: "Você tem", value: money.brl(current), detail: `${formatPercent(need.covered * 100, 0)} da renda` },
+                { label: "Falta", value: money.brl(need.missing) },
+              ]}
+            />
+            <p>{incomeProgress(need, money)}</p>
+          </>
+        )}
+        <DataTable caption="A mesma renda a outros rendimentos" columns={columns} rows={compared} rowKey={(row) => String(row.yieldPercent)} />
+      </Panel>
+    </Grid>
+  );
+}

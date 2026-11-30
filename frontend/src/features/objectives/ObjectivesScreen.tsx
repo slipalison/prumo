@@ -16,6 +16,7 @@ import { formatDay, formatPercent } from "../../lib/format";
 import { baseText, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { SPRING } from "../../lib/motion";
+import { CalculatorsPanel } from "../calculators/CalculatorsPanel";
 import { dateRows } from "./objectivesStory";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
@@ -66,6 +67,8 @@ export function ObjectivesScreen() {
         </GlassCard>
       )}
       {objectives.data && <Loaded data={objectives.data} onEdit={(objective) => setSheet({ objective })} />}
+
+      <CalculatorsPanel defaults={objectives.data?.defaults ?? FALLBACK_DEFAULTS} />
 
       <ObjectiveSheet
         open={sheet !== null}

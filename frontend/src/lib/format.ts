@@ -22,6 +22,13 @@ export function formatBRL(value: number): string {
   return typographicMinus(brl.format(Number.isFinite(value) ? value : 0));
 }
 
+const brlPerShare = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** `R$ 0,0953`: o valor por cota, com até 4 casas (o centavo some o que o rendimento de um FII tem de fino). */
+export function formatBRLPerShare(value: number): string {
+  return typographicMinus(brlPerShare.format(Number.isFinite(value) ? value : 0));
+}
+
 /** `R$ 136 mil` — para avisos, onde centavo é ruído. Abaixo de mil, valor cheio. */
 export function formatCompactBRL(value: number): string {
   if (Math.abs(value) < 1000) return formatBRL(value);

@@ -87,6 +87,7 @@ const SCREENS = [
   { id: "renda", path: "renda" },
   { id: "agenda", path: "agenda" },
   { id: "agenda-calendario", path: "agenda", setup: (page) => page.getByRole("button", { name: "Calendário" }).click() },
+  { id: "agenda-noticias", path: "agenda", setup: (page) => page.getByRole("button", { name: "Notícias" }).click() },
   { id: "desempenho", path: "desempenho" },
   { id: "desempenho-risco", path: "desempenho/risco" },
   { id: "analise", path: "analise" },
@@ -95,6 +96,16 @@ const SCREENS = [
   { id: "ajustes-metas", path: "ajustes/metas" },
   { id: "ajustes-criterios", path: "ajustes/criterios" },
   { id: "ajustes-objetivos", path: "ajustes/objetivos" },
+  { id: "ajustes-calc-reserva", path: "ajustes/objetivos", setup: (page) => page.getByRole("button", { name: "Reserva de emergência" }).click() },
+  { id: "ajustes-calc-renda", path: "ajustes/objetivos", setup: (page) => page.getByRole("button", { name: "Renda com proventos" }).click() },
+  {
+    id: "ajustes-calc-magico",
+    path: "ajustes/objetivos",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Número mágico de FII" }).click();
+      await page.getByLabel("Fundo", { exact: true }).selectOption("KNRI11");
+    },
+  },
   { id: "ajustes-analise", path: "ajustes/analise" },
   { id: "ajustes-importar-b3", path: "ajustes/importar-b3" },
   { id: "ajustes-impostos", path: "ajustes/impostos" },

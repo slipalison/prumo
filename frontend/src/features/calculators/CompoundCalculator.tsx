@@ -1,0 +1,87 @@
+import { useId } from "react";
+import { DataTable, type DataColumn } from "../../components/DataTable";
+import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { MoneyInput } from "../../components/MoneyInput";
+import { futureValue, monthsToTarget, yearByYear, type YearRow } from "../../lib/calculators";
+import { useMoney } from "../../lib/privacy";
+import { compoundTitle } from "./calculatorsStory";
+import { DecimalField } from "./Fields";
+import { useEditable } from "./useEditable";
+
+type Prefill = { initial: number; monthly: number };
+
+const MAX_YEARS = 60;
+
+/** Os anos que a tabela mostra: todos até 15; depois, de 5 em 5 e o último. */
+function shownYears(rows: YearRow[]): YearRow[] {
+  if (rows.length <= 15) return rows;
+  return rows.filter((row) => row.year % 5 === 0 || row.year === rows.length);
+}
+
+/**
+ * Juros compostos: quanto tempo até um valor, ou quanto vira em N anos, com
+ * o que a pessoa já tem, o que aporta por mês e a taxa que ela escolher. A conta
+ * é um cenário com as premissas à vista, não uma promessa.
+ */
+export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
+  const money = useMoney();
+  const ids = { initial: useId(), monthly: useId(), target: useId() };
+  const [initial, setInitial] = useEditable(prefill.initial);
+  const [monthly, setMonthly] = useEditable(prefill.monthly);
+  const [target, setTarget] = useEditable(0);
+  const [rate, setRate] = useEditable(8);
+  const [years, setYears] = useEditable(20);
+
+  const input = { initial, monthly, annualRate: rate };
+  const horizon = Math.min(Math.max(Math.round(years), 1), MAX_YEARS);
+  const months = target > 0 ? monthsToTarget(input, target) : null;
+  const balance = futureValue(input, horizon * 12);
+  const rows = yearByYear(input, horizon);
+  const invested = initial + monthly * horizon * 12;
+
+  const columns: DataColumn<YearRow>[] = [
+    { key: "year", label: "Ano", rowHeader: true, cell: (row) => `${row.year}º ano` },
+    { key: "invested", label: "Você pôs", align: "end", cell: (row) => money.brl(row.invested) },
+    { key: "interest", label: "Juros", align: "end", cell: (row) => money.brl(row.interest) },
+    { key: "balance", label: "Saldo", align: "end", cell: (row) => money.brl(row.balance) },
+  ];
+
+  return (
+    <Grid cols="aside-main" alignStart className="calc-grid">
+      <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
+        <div className="calc-form">
+          <MoneyInput id={ids.initial} label="O que você já tem" value={initial} onChange={setInitial} />
+          <MoneyInput id={ids.monthly} label="Aporte por mês" value={monthly} onChange={setMonthly} />
+          <DecimalField
+            label="Taxa ao ano"
+            value={rate}
+            onChange={setRate}
+            suffix="% ao ano"
+            min={-50}
+            max={100}
+            hint="Efetiva, a que você escolher. Use a taxa acima da inflação para ler em reais de hoje."
+          />
+          <MoneyInput id={ids.target} label="Valor que quer alcançar (opcional)" value={target} onChange={setTarget} />
+          <DecimalField label="Horizonte" value={years} onChange={setYears} suffix="anos" digits={0} min={1} max={MAX_YEARS} />
+        </div>
+      </Panel>
+      <Panel
+        title={compoundTitle({ target, months, horizonYears: horizon, balance }, money)}
+        subtitle="Cenário com as premissas ao lado, não promessa: o aporte entra no fim de cada mês"
+        info="Saldo = o que você já tem rendendo à taxa escolhida, mais cada aporte mensal rendendo desde o mês em que entra. A taxa anual vira uma taxa mensal equivalente. Sem imposto, taxa nem inflação: se você usar uma taxa acima da inflação, o saldo está em reais de hoje."
+        infoLabel="Como a conta é feita"
+        className="calc-result"
+      >
+        <StatStrip
+          inset
+          items={[
+            { label: `Saldo em ${horizon} ${horizon === 1 ? "ano" : "anos"}`, value: money.brl(balance), tone: "gold" },
+            { label: "Você pôs", value: money.brl(invested), detail: "o que já tinha mais os aportes" },
+            { label: "Juros", value: money.brl(balance - invested), detail: "o que a taxa somou" },
+          ]}
+        />
+        <DataTable caption="O saldo ano a ano" columns={columns} rows={shownYears(rows)} rowKey={(row) => String(row.year)} />
+      </Panel>
+    </Grid>
+  );
+}
