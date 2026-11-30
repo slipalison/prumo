@@ -3,7 +3,6 @@ import { errorMessage } from "../../api/client";
 import { useSaveGoals } from "../../api/queries";
 import type { AssetClass, GoalTargets, Portfolio } from "../../api/types";
 import { Delta } from "../../components/Delta";
-import { Disclosure } from "../../components/Disclosure";
 import { Donut } from "../../components/Donut";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
@@ -11,7 +10,7 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { formatPercent, plural } from "../../lib/format";
+import { formatPercent } from "../../lib/format";
 import { balanceTargets, isComplete, PRESETS, sameTargets, sumTargets, targetsFromClasses } from "../../lib/goals";
 import { ConcentrationLimitCard } from "../allocation/ConcentrationLimitCard";
 import { composition, goalGap, pointsMagnitude, trackPosition } from "./goalsStory";
@@ -145,9 +144,9 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
 
         <div className="goals__side">
           <Panel as="aside" title="Resumo das metas" className="goals__summary">
-            {/* O anel é a mensagem (a soma fecha 100%?) e fica sempre à vista: é ele
-                que libera o Salvar. A rosca é outra forma de ver os controles, a
-                um clique, recolhida embaixo. */}
+            {/* O anel é a mensagem (a soma fecha 100%?): é ele que libera o Salvar,
+                ao lado. Embaixo, à vista, a rosca: a composição das metas, outra
+                forma de ver os controles. */}
             <div className="goals__figures">
               <SumRing sum={sum} />
               <div className="goals__actions">
@@ -172,11 +171,7 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
               </div>
             </div>
             {parts.title && (
-              <Disclosure
-                className="goals__composition"
-                summary="Composição das metas"
-                count={`${parts.rows.length} ${plural(parts.rows.length, ["classe", "classes"])}`}
-              >
+              <section className="goals__composition" aria-label="Composição das metas">
                 <p className="goals__composition-title">{parts.title}</p>
                 {!parts.single && (
                   <div className="goals__composition-body">
@@ -202,7 +197,7 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
                     </ul>
                   </div>
                 )}
-              </Disclosure>
+              </section>
             )}
           </Panel>
 

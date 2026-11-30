@@ -173,6 +173,7 @@
    lado, da maior para a menor. */
 .goals__composition {
   margin-top: var(--space-1);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
 

@@ -40,16 +40,12 @@ describe("Metas", () => {
     expect(row("Ações Nacionais").querySelector(".goal-row__today")).toBeNull();
   });
 
-  it("o resumo é o anel da soma; a rosca da composição é a visão alternativa, recolhida", async () => {
-    const { user } = await openGoals();
+  it("o resumo é o anel da soma, com a rosca da composição à vista embaixo", async () => {
+    await openGoals();
     const summary = screen.getByRole("complementary", { name: "Resumo das metas" });
     expect(within(summary).getByRole("status", { name: /Soma das metas/ })).toBeInTheDocument();
-    const fold = within(summary).getByText("Composição das metas").closest("details") as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    expect(within(fold).getByText("5 classes")).toBeInTheDocument();
-
-    await user.click(within(summary).getByText("Composição das metas"));
-    expect(fold.open).toBe(true);
+    const fold = within(summary).getByRole("region", { name: "Composição das metas" });
+    expect(fold.closest("details")).toBeNull();
     expect(within(fold).getByText("Renda Fixa tem a maior meta: 35%")).toBeInTheDocument();
     expect(within(fold).getByRole("img", { name: "Composição das metas: Renda Fixa tem a maior meta: 35%." })).toBeInTheDocument();
     // Cada fatia com o nome e o valor ao lado, da maior para a menor.
