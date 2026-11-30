@@ -28,6 +28,7 @@ import {
 } from "../../lib/ceilingText";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
+import { useIsAllScope } from "../../app/portfolioScope";
 import { useMoney } from "../../lib/privacy";
 import type { Figure } from "../../api/fundamentalsTypes";
 import { FundMarketGrid } from "../fundamentals/FundIndicators";
@@ -148,8 +149,9 @@ function priceToBookOf(item: FundReference): Figure {
   return { value: item.unit_price / item.nav.value, gap: null };
 }
 
-function tailColumns(onChoose: (item: Item) => void): DataColumn<Item>[] {
-  return [
+/** `onChoose` nulo ("Todas", só de leitura): sem a coluna de escolher o teto, que vale numa carteira. */
+function tailColumns(onChoose: ((item: Item) => void) | null): DataColumn<Item>[] {
+  const columns: DataColumn<Item>[] = [
     {
       key: "mine",
       label: "Seu teto",
@@ -173,13 +175,14 @@ function tailColumns(onChoose: (item: Item) => void): DataColumn<Item>[] {
           className="btn btn--ghost reference__choose"
           aria-haspopup="dialog"
           aria-label={`Escolher o teto de ${item.label}`}
-          onClick={() => onChoose(item)}
+          onClick={() => onChoose?.(item)}
         >
           Teto <IconChevronDown width={14} height={14} />
         </button>
       ),
     },
   ];
+  return onChoose ? columns : columns.slice(0, 2);
 }
 
 function TodayCell({ price }: { price: number | null }) {
@@ -187,7 +190,7 @@ function TodayCell({ price }: { price: number | null }) {
   return price === null ? <span className="references__muted">Sem preço</span> : <>{money.brl(price)}</>;
 }
 
-function stockColumns(references: References, money: Money, onChoose: (item: Item) => void): DataColumn<StockReference>[] {
+function stockColumns(references: References, money: Money, onChoose: ((item: Item) => void) | null): DataColumn<StockReference>[] {
   const tip = (item: StockReference, method: "bazin" | "graham" | "combined") =>
     methodTip(item, method, references.market, references.bazin_yield, money);
   return [
@@ -212,7 +215,7 @@ function stockColumns(references: References, money: Money, onChoose: (item: Ite
 function fundColumns(
   references: References,
   money: Money,
-  onChoose: (item: Item) => void,
+  onChoose: ((item: Item) => void) | null,
   opened: ReadonlySet<string>,
   onToggle: (item: FundReference) => void,
 ): DataColumn<FundReference>[] {
@@ -284,6 +287,7 @@ export function ReferencesCard({ references }: Readonly<{ references: References
   const toast = useToast();
   const client = useQueryClient();
   const update = useUpdateAsset();
+  const readOnly = useIsAllScope();
   const [choosing, setChoosing] = useState<{ item: Item; draft: CeilingDraft } | null>(null);
   const [open, setOpen] = useState(false);
   // Os FIIs com a linha de indicadores aberta (fechada por padrão: a altura
@@ -374,7 +378,7 @@ export function ReferencesCard({ references }: Readonly<{ references: References
               caption="Ações"
               className="references__table"
               cozy
-              columns={stockColumns(references, money, choose)}
+              columns={stockColumns(references, money, readOnly ? null : choose)}
               rows={references.stocks}
               rowKey={(item) => item.asset_id}
             />
@@ -384,7 +388,7 @@ export function ReferencesCard({ references }: Readonly<{ references: References
               caption="FIIs"
               className="references__table references__table--funds"
               cozy
-              columns={fundColumns(references, money, choose, expanded, toggle)}
+              columns={fundColumns(references, money, readOnly ? null : choose, expanded, toggle)}
               rows={references.funds}
               rowKey={(item) => item.asset_id}
               detail={fundDetail}

@@ -11,6 +11,7 @@ import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
 import { STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
+import { useIsAllScope } from "../../app/portfolioScope";
 
 const payer = (event: IncomeEvent) => event.symbol ?? event.display_name;
 
@@ -71,6 +72,8 @@ export function UpcomingList({
 
 /** Os proventos lançados, do mais novo para o mais velho; o lançado à mão se apaga. */
 export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent[]; filteredBy?: string }>) {
+  // Em "Todas" a lista é só de leitura: apagar vale numa carteira.
+  const readOnly = useIsAllScope();
   const [confirming, setConfirming] = useState<string | null>(null);
   const remove = useDeleteIncome();
   const money = useMoney();
@@ -110,7 +113,8 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
               {STATUS_LABEL[event.status]}
             </span>
             <strong className="income-row__value">{money.brl(event.net)}</strong>
-            {asking ? (
+            {readOnly && <span aria-hidden="true" />}
+            {!readOnly && asking && (
               <fieldset
                 className="income-row__confirm"
                 aria-label={
@@ -126,7 +130,8 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
                   Manter
                 </button>
               </fieldset>
-            ) : (
+            )}
+            {!readOnly && !asking && (
               <button
                 type="button"
                 className="icon-btn icon-btn--sm icon-btn--danger"

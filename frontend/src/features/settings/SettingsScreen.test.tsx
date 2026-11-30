@@ -41,6 +41,7 @@ describe("Navegação e Ajustes", () => {
       "Impostos",
       "Alertas",
       "Proventos automáticos",
+      "Carteiras",
     ]);
     expect(within(sections).getByRole("link", { name: "Metas por classe" })).toHaveAttribute("aria-current", "page");
     expect(within(sections).getByRole("link", { name: "Critérios" })).not.toHaveAttribute("aria-current");

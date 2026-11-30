@@ -23,6 +23,7 @@ import { ProfileCard } from "./ProfileCard";
 import { ReferencesCard } from "./ReferencesCard";
 import { verdictHint } from "./analysisStory";
 import { useAnalysis } from "./useAnalysis";
+import { useIsAllScope } from "../../app/portfolioScope";
 
 /**
  * Análise da carteira: o que olhar além da meta por classe. Quatro dimensões
@@ -51,6 +52,7 @@ export function AnalysisScreen() {
 
 function AnalysisReport() {
   const analysis = useAnalysis();
+  const all = useIsAllScope();
 
   return (
     <Page className="analysis">
@@ -78,9 +80,12 @@ function AnalysisReport() {
             <a className="link-btn" href="#/analise/seguidos">
               Seguidos
             </a>
-            <a className="link-btn" href="#/ajustes/analise">
-              Ajustar as regras
-            </a>
+            {/* As regras são de cada carteira: em "Todas" só os fatos. */}
+            {!all && (
+              <a className="link-btn" href="#/ajustes/analise">
+                Ajustar as regras
+              </a>
+            )}
           </>
         }
       />

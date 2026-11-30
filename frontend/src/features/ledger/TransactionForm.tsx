@@ -285,7 +285,7 @@ type MaskedInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "o
  * a máscara (é o que o leitor de tela lê também), como o `MoneyInput`; no
  * foco, o número para editar.
  */
-function MaskedInput({ value, onChange, mask, ref, ...rest }: Readonly<MaskedInputProps>) {
+export function MaskedInput({ value, onChange, mask, ref, ...rest }: Readonly<MaskedInputProps>) {
   const money = useMoney();
   const [focused, setFocused] = useState(false);
   const masked = money.hidden && !focused && mask !== null && value !== "";

@@ -39,7 +39,11 @@ export function ContributionHistory() {
                 transition={{ delay: Math.min(index, 8) * STAGGER }}
               >
                 <div className="history__head">
-                  <span className="history__date">{formatDateTime(contribution.created_at)}</span>
+                  <span className="history__date">
+                    {formatDateTime(contribution.created_at)}
+                    {/* Em "Todas", de que carteira foi o aporte. */}
+                    {contribution.portfolio_name && <span className="muted"> · {contribution.portfolio_name}</span>}
+                  </span>
                   <strong className="history__value">{money.brl(contribution.invested)}</strong>
                 </div>
                 <p className="history__items">

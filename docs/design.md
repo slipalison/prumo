@@ -355,8 +355,8 @@ estão em [layout.md](layout.md).
   com o ícone, e o nome de todas continua no link para o leitor de tela.
 - Ajustes agrupa **seções** (`SETTINGS_SECTIONS`,
   `frontend/src/features/settings/sections.ts`): Metas por classe, Critérios,
-  Objetivos, Análise, Importar da B3, Impostos e Alertas.
-  Seção nova também é uma linha. Com espaço (≥ 1000 px de conteúdo), a lista
+  Objetivos, Análise, Importar da B3, Impostos, Alertas, Proventos automáticos
+  e Carteiras (§ 14). Seção nova também é uma linha. Com espaço (≥ 1000 px de conteúdo), a lista
   de seções é uma **coluna à esquerda**, fixa ao rolar, e a seção ocupa o
   resto; mais estreito (celular, iPad em pé), as seções viram **pílulas numa
   linha só** que rola de lado, com a seção aberta trazida à vista. Os links
@@ -2112,6 +2112,85 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
 - Medido no `dev:demo` (1440 e 390, claro e escuro): sem rolagem lateral nem
   texto cortado; a linha do tempo tem 1,27 tela em 1440x900 (antes 1,31) e o
   calendário 1,02.
+
+### 14. Várias carteiras: seletor, "Todas" e Ajustes › Carteiras
+
+Contrato em [`api.md`](api.md#carteiras); plano em `onda5-carteiras-plano.md`
+(fora do repositório). A tela segue a regra do servidor: cada carteira é
+independente e "Todas" é a soma, só de leitura.
+
+- **Prefixo.** `api/scope.ts` guarda a carteira escolhida (`setScope`) e
+  `scoped("/assets")` vira `/portfolios/{pid}/assets`; cada `api/*.ts` passa por
+  `scoped(...)` só nas rotas por carteira (as da pessoa — `/me`, `/alerts`,
+  `/market/…`, `/portfolios`, `/taxpayers` — ficam sem prefixo). O stream lê a
+  carteira a cada conexão (`streamUrl()`). Sem carteira conhecida (servidor de
+  antes das carteiras: `GET /portfolios` 404), o caminho vai sem prefixo, que é
+  a carteira 1, e o seletor não aparece.
+- **Um cache por carteira.** `PortfolioScopeRoot` (em `App.tsx`) lê
+  `GET /portfolios` com o `QueryClient` da pessoa e monta o app com
+  `<QueryClientProvider key={pid}>`, um `QueryClient` por carteira guardado num
+  mapa: nenhuma `queryKey` muda, nada de uma carteira aparece na outra, e voltar
+  a uma carteira já vista é instantâneo (o que ficou velho, como o destino de
+  uma transferência, é relido por baixo). A escolha fica em
+  `localStorage["prumo.portfolio"]`; id que não existe, ou arquivado, cai na
+  primeira pela ordem; "Todas" guardada com uma carteira só abre a carteira (sem
+  o seletor, não haveria como sair dela).
+- **Seletor** (`features/portfolios/PortfolioSwitcher.tsx`), **só com duas
+  carteiras ativas ou mais**, junto da marca, acima das telas: no trilho
+  estreito, um botão com o ícone e o nome embaixo (o menu abre ao lado do
+  trilho); no trilho largo, em uma linha; no celular, no alto, ao lado da marca
+  (o nome "Prumo" cede o lugar). Botão de menu (`aria-haspopup="menu"`) com as
+  carteiras ativas e "Todas" como itens de escolha única (`menuitemradio`,
+  `aria-checked`) e "Gerenciar carteiras…" (→ `#/ajustes/carteiras`); setas,
+  Home/End, Esc e Tab como num menu do sistema; tocar fora fecha.
+- **"Todas"** (`allowsAll` em `APP_ROUTES`, `singleAction` em
+  `SETTINGS_SECTIONS`): Aportar pede a carteira ("Aportar em qual carteira?",
+  um botão por carteira); Carteira, Renda, Agenda, Desempenho e Análise abrem
+  com a soma, e no lugar dos botões de escrita fica a frase "Em Todas você vê a
+  soma das N carteiras. Para … escolha uma:" com um botão por carteira
+  (`AllScopeNote`). Ajustes › Metas, Análise e Importar da B3 dão lugar à mesma
+  frase; Critérios, Objetivos (os de "Todas", resposta 5), Impostos (o titular
+  "Eu"), Alertas, Proventos automáticos e Carteiras abrem igual. Na Carteira:
+  sem meta (a pergunta vira "Como está a soma das carteiras?", a classe mostra
+  só a fatia, o painel por classe só a rosca), sem ideal na linha do ativo, e o
+  ativo que está em mais de uma carteira leva o selo "em N carteiras"; tocar
+  nele abre a **quebra por carteira** (quantidade, valor, fatia, preço médio e
+  "Abrir", que troca para aquela carteira). O histórico de aportes diz a
+  carteira de cada um. Na Análise, sem "Ajustar as regras" nem a coluna de
+  escolher o teto.
+- **Ajustes › Carteiras** (`PortfoliosSettings`): uma linha por carteira com
+  subir/descer (a ordem do seletor), o nome (renomear na linha), o IR ("Conta
+  no meu IR", "IR de Ana (à parte)" ou "Fora do IR") e arquivar/reativar (a
+  carteira 1 não se arquiva); as arquivadas numa lista à vista, embaixo. Ao
+  lado, os **titulares do IR** (incluir quem apura à parte, resposta 4) e as
+  **ligações corretora → carteira** da importação da B3 (resposta 3: cada
+  corretora manda as linhas dela para uma carteira, ou "Perguntar na
+  importação"). **"Nova carteira"** só cria quando `GET /portfolios` traz
+  `can_create: true`; sem o campo (hoje), o botão fica `aria-disabled` com a
+  frase "Criar outra carteira chega na próxima versão do Prumo." — decisão:
+  um campo do servidor diz o que ele sabe fazer, sem a tela tentar um `POST` às
+  cegas para descobrir pelo 405. Rota que o servidor ainda não tem
+  (`/taxpayers`, `/imports/b3/institutions`: 404/405) vira "chegam com a
+  próxima versão do servidor" no painel, não erro.
+- **Transferir para outra carteira** (resposta 1): no livro do ativo, com outra
+  carteira ativa e posição acima de zero, "Transferir para outra carteira" abre
+  o formulário (carteira de destino, quantidade ou valor, data) com o preço
+  médio e o custo que vão junto ("não é venda para o IR nem aporte no
+  desempenho") e o disponível. As duas pernas (`transfer_out`/`transfer_in`)
+  aparecem no livro como "Transferência para/de outra carteira", sem editar nem
+  apagar ("entre carteiras"): desfaz-se transferindo de volta.
+- **Olho fechado**: a quebra por carteira, o formulário de transferência (preço
+  médio, custo, disponível) e o aviso de sucesso passam por `useMoney()`. O nome
+  da carteira não é valor e fica à vista.
+- **Testes**: o banco falso resolve o prefixo como o servidor
+  (`test/scope.ts`, com `PERSON_ROUTES`/`ALL_ROUTES` conferidas letra por letra
+  contra `backend/src/http/portfolios.rs`) e **falha o teste** que pede rota por
+  carteira sem prefixo, rota da pessoa com prefixo ou rota de escrita em "Todas"
+  — a prova de que "Todas" não oferece escrita. Um banco por carteira
+  (`getDb(pid)`, `seedDb`), `scopedPath("/assets")` para o handler que quer o
+  `pid`. A demonstração tem duas carteiras fictícias ("Aposentadoria" e
+  "Reserva", com o mesmo KNRI11 nas duas) e o stream da demonstração lê o `pid`
+  do caminho.
 
 ### Histórico
 

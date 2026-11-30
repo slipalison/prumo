@@ -1,5 +1,7 @@
 import { motion } from "motion/react";
+import { usePortfolioScope } from "../app/portfolioScope";
 import { APP_ROUTES, type RouteId } from "../app/routes";
+import { PortfolioSwitcher } from "../features/portfolios/PortfolioSwitcher";
 import { cx } from "../lib/cx";
 import { Logo } from "./Logo";
 import { PrivacyToggle } from "./PrivacyToggle";
@@ -15,13 +17,18 @@ type NavBarProps = {
 /**
  * Uma navegação só: barra de abas embaixo no celular, trilho à esquerda a
  * partir de 960px (a troca é só CSS). O destaque da aba escorrega. As entradas
- * saem de `APP_ROUTES`. O olho dos valores fica junto do tema, no canto.
+ * saem de `APP_ROUTES`. O olho dos valores fica junto do tema, no canto. Com
+ * duas carteiras ou mais, o seletor de carteira fica junto da marca, acima das
+ * telas (no celular, no alto, ao lado dela).
  */
 export function NavBar({ route, email, version }: Readonly<NavBarProps>) {
+  const { portfolios, selection } = usePortfolioScope();
+  const scoped = portfolios.length >= 2 && selection !== null;
   return (
-    <nav className="nav" aria-label="Principal">
+    <nav className={cx("nav", scoped && "nav--scoped")} aria-label="Principal">
       <div className="nav__brand">
         <Logo />
+        <PortfolioSwitcher />
       </div>
       <ul className="nav__list">
         {APP_ROUTES.map(({ id, label, Icon }) => {

@@ -1,13 +1,14 @@
 import { setupWorker } from "msw/browser";
-import type { LivePrices } from "../api/types";
-import { toPortfolio } from "../test/fixtures";
 import { allHandlers, getDb } from "../test/handlers";
 import { demoExtraAssets, demoHandlers } from "./demoHandlers";
+import { demoPrices, seedDemoPortfolios } from "./demoPortfolios";
 
 /**
  * O stream da carteira na demonstração: o service worker do msw não
  * intercepta `EventSource`, então este manda um evento `prices` com a carteira
- * falsa logo ao abrir — o selo fica "Ao vivo", como no app de verdade.
+ * falsa logo ao abrir — o selo fica "Ao vivo", como no app de verdade. A
+ * carteira vem do caminho (`/portfolios/{pid}/portfolio/stream`), como no
+ * servidor: trocar de carteira abre outro stream, com os preços dela.
  */
 class DemoEventSource extends EventTarget {
   static readonly CONNECTING = 0;
@@ -24,8 +25,7 @@ class DemoEventSource extends EventTarget {
     setTimeout(() => {
       if (this.readyState === DemoEventSource.CLOSED) return;
       this.readyState = DemoEventSource.OPEN;
-      const db = getDb();
-      const prices: LivePrices = toPortfolio(db.assets, db.goals, db.checklists);
+      const prices = demoPrices(this.url);
       this.dispatchEvent(new MessageEvent("prices", { data: JSON.stringify(prices) }));
     }, 300);
   }
@@ -45,6 +45,7 @@ export async function startDemo(): Promise<void> {
   window.EventSource = DemoEventSource as unknown as typeof EventSource;
   // Um FII híbrido e um fundo de fundos fictícios: a Análise mostra um de cada tipo.
   getDb().assets.push(...demoExtraAssets());
+  seedDemoPortfolios();
   const worker = setupWorker(...demoHandlers, ...allHandlers);
   await worker.start({ onUnhandledRequest: "bypass", quiet: true });
 }

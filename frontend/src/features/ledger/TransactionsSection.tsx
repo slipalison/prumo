@@ -4,7 +4,7 @@ import { useYieldOnCost } from "../../api/incomeQueries";
 import { useDeleteTransaction, useTransactions } from "../../api/ledger";
 import type { Transaction } from "../../api/ledgerTypes";
 import type { Asset } from "../../api/types";
-import { IconEdit, IconPlus, IconTrash } from "../../components/icons";
+import { IconArrowRight, IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
@@ -15,7 +15,9 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { yieldText } from "../../lib/yieldOnCost";
 import { signedMoney } from "../../lib/money";
-import { formatTradeDate, kindLabel, quantityDelta } from "./kinds";
+import { formatTradeDate, isTransfer, kindLabel, quantityDelta } from "./kinds";
+import { useOtherPortfolios } from "../../app/portfolioScope";
+import { TransferForm } from "../portfolios/TransferForm";
 import { TransactionForm } from "./TransactionForm";
 import "./ledger.css";
 
@@ -87,8 +89,11 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
   // Só quem rendeu provento tem yield para mostrar; o resto ficaria em "0,0%".
   const assetYield = yields.data?.assets.find((y) => y.asset_id === asset.id);
   const showYield = assetYield !== undefined && assetYield.income_12m > 0;
-  // `"new"`: o formulário de lançamento novo; um id: a edição daquele.
+  // `"new"`: o formulário de lançamento novo; `"transfer"`: transferir para
+  // outra carteira; um id: a edição daquele.
   const [editing, setEditing] = useState<string | null>(null);
+  // Transferir só com outra carteira ativa para receber, e algo para mandar.
+  const canTransfer = useOtherPortfolios().length > 0 && asset.quantity > 0;
   const [focusPrice, setFocusPrice] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const remove = useDeleteTransaction();
@@ -133,6 +138,11 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
             }}
           >
             <IconPlus width={16} height={16} /> Adicionar
+          </button>
+        )}
+        {canTransfer && editing !== "transfer" && (
+          <button type="button" className="link-btn" onClick={() => setEditing("transfer")}>
+            <IconArrowRight width={16} height={16} /> Transferir para outra carteira
           </button>
         )}
       </div>
@@ -190,6 +200,7 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
       )}
 
       {editing === "new" && <TransactionForm asset={asset} onDone={close} />}
+      {editing === "transfer" && <TransferForm asset={asset} onDone={close} />}
 
       {list.isPending && <Skeleton height={48} radius={14} />}
       {list.isError && <p className="field__hint">Não consegui carregar os lançamentos agora.</p>}
@@ -218,7 +229,11 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
                   <span className="ledger-row__detail">{detail(t, asset, unit, money)}</span>
                 </div>
                 <span className="ledger-row__date">{date}</span>
-                {confirming === t.id ? (
+                {isTransfer(t.kind) && (
+                  // As duas pernas nascem juntas: desfaz-se transferindo de volta, não apagando uma.
+                  <span className="ledger-row__actions field__hint">entre carteiras</span>
+                )}
+                {!isTransfer(t.kind) && confirming === t.id && (
                   <fieldset className="ledger-row__confirm" aria-label={`Apagar ${label} de ${date}`}>
                     <MagneticButton variant="danger" magnetic={false} loading={remove.isPending} onClick={() => confirmRemove(t.id)}>
                       Apagar
@@ -227,7 +242,8 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
                       Cancelar
                     </MagneticButton>
                   </fieldset>
-                ) : (
+                )}
+                {!isTransfer(t.kind) && confirming !== t.id && (
                   <div className="ledger-row__actions">
                     <button
                       type="button"

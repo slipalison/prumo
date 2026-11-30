@@ -133,6 +133,12 @@ const SCREENS = [
   { id: "ajustes-impostos", path: "ajustes/impostos" },
   { id: "ajustes-alertas", path: "ajustes/alertas" },
   { id: "ajustes-proventos-automaticos", path: "ajustes/proventos-automaticos" },
+  // Várias carteiras (a demonstração tem duas: o seletor aparece em toda tela).
+  { id: "ajustes-carteiras", path: "ajustes/carteiras" },
+  { id: "seletor-aberto", path: "carteira", setup: (page) => page.getByRole("button", { name: /Trocar de carteira/ }).click() },
+  { id: "todas-carteira", path: "carteira", portfolio: "all" },
+  { id: "todas-aportar", path: "aportar", portfolio: "all" },
+  { id: "todas-renda", path: "renda", portfolio: "all" },
   { id: "ajustes-importar-b3-previa", path: "ajustes/importar-b3", setup: async (page) => { await page.locator('input[type="file"]').setInputFiles({ name: "negociacao.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("demo") }); await page.getByRole("button", { name: "Ler planilhas" }).click(); await page.getByRole("region", { name: "O que entraria" }).waitFor(); } },
 ];
 
@@ -178,7 +184,28 @@ const SHEETS = [
   { id: "folha-objetivo", path: "ajustes/objetivos", open: (page) => page.getByRole("button", { name: "Novo objetivo" }).click() },
   { id: "folha-teto", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de ITSA4/ }).click() },
   { id: "folha-teto-fii", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de KNRI11/ }).click() },
+  {
+    id: "folha-transferir",
+    path: "carteira",
+    open: async (page) => {
+      await page.getByRole("button", { name: /ITSA4/ }).first().click();
+      await page.getByRole("button", { name: /Transferir para outra carteira/ }).click();
+    },
+  },
+  { id: "folha-todas-ativo", path: "carteira", portfolio: "all", open: (page) => page.getByRole("button", { name: /KNRI11/ }).first().click() },
 ];
+
+/**
+ * A carteira em que a tela abre (`portfolio`: um id ou "all"); sem ela, a
+ * primeira. A escolha mora no `localStorage` e a página é a mesma para todas as
+ * telas, então cada uma diz a sua antes de recarregar.
+ */
+async function choosePortfolio(page, portfolio) {
+  await page.evaluate((value) => {
+    if (value) window.localStorage.setItem("prumo.portfolio", value);
+    else window.localStorage.removeItem("prumo.portfolio");
+  }, portfolio ?? null);
+}
 
 /** Blocos que rolam de lado por dentro (tabela larga, lista de pílulas): quais e quanto passa. */
 function innerScrollers() {
@@ -249,6 +276,7 @@ function record(byId, id, viewportName, data) {
 /** Abre a tela do zero (recarregando), faz o preparo dela, mede e tira a captura de página inteira. */
 async function captureScreen(page, viewport, screen) {
   await page.goto(`${BASE}/#/${screen.path}`);
+  await choosePortfolio(page, screen.portfolio);
   await page.reload();
   await settle(page);
   if (screen.setup) {
@@ -265,6 +293,7 @@ async function captureScreen(page, viewport, screen) {
 /** Abre a tela da folha, abre a folha, mede e tira a captura; no fim, fecha a folha. */
 async function captureSheet(page, viewport, sheet) {
   await page.goto(`${BASE}/#/${sheet.path}`);
+  await choosePortfolio(page, sheet.portfolio);
   await page.reload();
   await settle(page);
   try {

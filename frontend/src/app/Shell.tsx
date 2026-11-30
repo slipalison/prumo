@@ -7,7 +7,9 @@ import { ErrorState } from "../components/ErrorState";
 import { NavBar } from "../components/NavBar";
 import { ScreenSkeleton } from "../components/Skeleton";
 import { useRoute } from "../lib/route";
-import { APP_ROUTES, ROUTE_IDS } from "./routes";
+import { ChoosePortfolio } from "../features/portfolios/AllScope";
+import { useIsAllScope } from "./portfolioScope";
+import { APP_ROUTES, ROUTE_IDS, type RouteId } from "./routes";
 import { useLivePrices } from "./useLivePrices";
 import { screenTransition } from "../lib/motion";
 
@@ -20,8 +22,17 @@ function scrollToTop(): void {
   window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 }
 
+/** Em "Todas", a tela que vale para uma carteira só pede a carteira. */
+const SINGLE_REASON: Partial<Record<RouteId, string>> = {
+  aportar: "O aporte segue as metas, as notas e o caixa de uma carteira: cada uma tem os seus.",
+};
+
 function Screen({ route, portfolio }: Readonly<{ route: (typeof APP_ROUTES)[number]; portfolio: Portfolio }>) {
+  const all = useIsAllScope();
   const { Screen: Current } = route;
+  if (all && !route.allowsAll) {
+    return <ChoosePortfolio screen={route.label} reason={SINGLE_REASON[route.id] ?? "Esta tela vale para uma carteira só."} />;
+  }
   return <Current portfolio={portfolio} />;
 }
 

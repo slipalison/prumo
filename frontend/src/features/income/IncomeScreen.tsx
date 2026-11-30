@@ -27,6 +27,8 @@ import { IncomeHistory } from "./IncomeHistory";
 import { TypicalMonthsPanel } from "./TypicalMonthsPanel";
 import { CHANGE_EPSILON, changePercent, incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
+import { useIsAllScope } from "../../app/portfolioScope";
+import { AllScopeNote } from "../portfolios/AllScope";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
 import { FilterChip } from "./FilterChip";
@@ -38,6 +40,7 @@ const RECENT = 30;
 type IncomeScreenProps = { portfolio: Portfolio };
 
 export function IncomeScreen({ portfolio }: Readonly<IncomeScreenProps>) {
+  const all = useIsAllScope();
   const summary = useIncomeSummary();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
@@ -50,11 +53,14 @@ export function IncomeScreen({ portfolio }: Readonly<IncomeScreenProps>) {
         info="Dividendos, JCP e rendimentos: o que você recebeu, o que vem aí e a meta de renda por mês."
         infoLabel="Sobre a tela Renda"
         actions={
-          <MagneticButton onClick={() => setAdding(true)}>
-            <IconPlus /> Lançar provento
-          </MagneticButton>
+          all ? undefined : (
+            <MagneticButton onClick={() => setAdding(true)}>
+              <IconPlus /> Lançar provento
+            </MagneticButton>
+          )
         }
       />
+      {all && <AllScopeNote action="lançar ou apagar um provento" />}
 
       {summary.isPending && <Skeleton height={180} radius={22} />}
       {summary.isError && (
@@ -67,7 +73,7 @@ export function IncomeScreen({ portfolio }: Readonly<IncomeScreenProps>) {
       {summary.data && <Loaded summary={summary.data} />}
 
       <AddIncomeSheet
-        open={adding}
+        open={adding && !all}
         onClose={() => setAdding(false)}
         assets={portfolio.assets}
         today={summary.data?.today ?? new Date().toISOString().slice(0, 10)}

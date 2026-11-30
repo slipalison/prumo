@@ -20,6 +20,9 @@ import { SPRING, STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import "../ledger/ledger.css";
+import { useIsAllScope } from "../../app/portfolioScope";
+import { AllScopeNote } from "../portfolios/AllScope";
+import { HoldingsSheet } from "../portfolios/HoldingsSheet";
 import { AddAssetSheet } from "./AddAssetSheet";
 import { ClassGoalPanel } from "./ClassGoalPanel";
 import { CompositionPanel } from "./CompositionPanel";
@@ -51,9 +54,22 @@ function GoalAnswer({ classes }: Readonly<{ classes: ClassSummary[] }>) {
   return answer ? <>{answer}.</> : null;
 }
 
+/** Em "Todas" não há meta (cada carteira tem as suas): a pergunta vira a da distribuição. */
+function AllAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
+  const spread = assets.filter((a) => (a.holdings?.length ?? 0) > 1).length;
+  return (
+    <>
+      A soma das carteiras, sem meta: cada carteira tem as suas.
+      {spread > 0 && ` ${spread} ${spread === 1 ? "ativo está" : "ativos estão"} em mais de uma.`}
+    </>
+  );
+}
+
 export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
+  const all = useIsAllScope();
   const [adding, setAdding] = useState<{ open: boolean; initialClass?: AssetClass }>({ open: false });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [holdingsOf, setHoldingsOf] = useState<Asset | null>(null);
   const [justCreated, setJustCreated] = useState<Asset | null>(null);
 
   const editing =
@@ -76,25 +92,28 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   return (
     <Page className="portfolio">
       <PageHeader
-        title="A carteira está na meta?"
-        summary={<GoalAnswer classes={portfolio.classes} />}
+        title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
+        summary={all ? <AllAnswer assets={portfolio.assets} /> : <GoalAnswer classes={portfolio.classes} />}
         infoLabel="Sobre a Carteira"
         info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para editar, lançar compra ou venda, ver os fundamentos e dar a nota."
         actions={
           <>
             {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
-            <MagneticButton onClick={() => openAdd()}>
-              <IconPlus width={18} height={18} /> Adicionar ativo
-            </MagneticButton>
+            {!all && (
+              <MagneticButton onClick={() => openAdd()}>
+                <IconPlus width={18} height={18} /> Adicionar ativo
+              </MagneticButton>
+            )}
           </>
         }
       />
+      {all && <AllScopeNote action="adicionar, editar ou lançar num ativo" />}
 
       <PortfolioStrip portfolio={portfolio} />
 
       <Grid cols="main-aside" alignStart className="portfolio__layout">
         <div className="portfolio__goal">
-          <ClassGoalPanel classes={portfolio.classes} assetCount={portfolio.assets.length} />
+          <ClassGoalPanel classes={portfolio.classes} assetCount={portfolio.assets.length} withGoals={!all} />
         </div>
 
         <div className="portfolio__classes">
@@ -104,8 +123,8 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
               index={index}
               summary={summary}
               assets={portfolio.assets.filter((a) => a.asset_class === summary.asset_class)}
-              onEdit={(asset) => setEditingId(asset.id)}
-              onAdd={() => openAdd(summary.asset_class)}
+              onEdit={(asset) => (all ? setHoldingsOf(asset) : setEditingId(asset.id))}
+              onAdd={all ? undefined : () => openAdd(summary.asset_class)}
             />
           ))}
 
@@ -124,7 +143,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
             sectors
           )}
           <ContributionHistory />
-          {others.length > 0 && (
+          {!all && others.length > 0 && (
             <GlassCard as="section" className="more-classes" aria-label="Outras classes">
               <p className="more-classes__label">Sem meta e sem ativo:</p>
               <div className="chips">
@@ -156,6 +175,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
       <CompositionPanel assets={portfolio.assets} />
 
+      <HoldingsSheet asset={holdingsOf} onClose={() => setHoldingsOf(null)} />
       <AddAssetSheet
         open={adding.open}
         initialClass={adding.initialClass}
@@ -188,7 +208,8 @@ type ClassSectionProps = {
   summary: ClassSummary;
   assets: Asset[];
   onEdit: (asset: Asset) => void;
-  onAdd: () => void;
+  /** Sem ele ("Todas"), a classe não tem meta nem botão de adicionar. */
+  onAdd?: () => void;
 };
 
 function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassSectionProps>) {
@@ -217,9 +238,10 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
             <ClassBar assetClass={summary.asset_class} current={summary.current_percent} target={summary.target_percent} />
           </div>
           <span className="class-panel__numbers">
-            {formatPercent(summary.current_percent)} <span className="muted">· meta {formatPercent(summary.target_percent)}</span>
+            {formatPercent(summary.current_percent)}
+            {onAdd && <span className="muted"> · meta {formatPercent(summary.target_percent)}</span>}
           </span>
-          <span className={cx("class-panel__gap", isOnTarget(gap) && "is-on-target")}>{gapPhrase(gap)}</span>
+          {onAdd && <span className={cx("class-panel__gap", isOnTarget(gap) && "is-on-target")}>{gapPhrase(gap)}</span>}
         </header>
         {assets.length === 0 ? (
           <div className="class-card__empty">
@@ -231,15 +253,17 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
                 </InfoTip>
               )}
             </span>
-            <button type="button" className="link-btn" onClick={onAdd}>
-              <IconPlus width={16} height={16} /> Adicionar
-            </button>
+            {onAdd && (
+              <button type="button" className="link-btn" onClick={onAdd}>
+                <IconPlus width={16} height={16} /> Adicionar
+              </button>
+            )}
           </div>
         ) : (
           <ul className="asset-list">
             {assets.map((asset) => (
               <li key={asset.id}>
-                <AssetRow asset={asset} classAssets={assets} onClick={() => onEdit(asset)} />
+                <AssetRow asset={asset} classAssets={assets} withIdeal={onAdd !== undefined} onClick={() => onEdit(asset)} />
               </li>
             ))}
           </ul>
@@ -274,7 +298,15 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
  * um botão que abre a folha; no celular as mesmas peças empilham em duas ou
  * três linhas (container query do painel, ver `portfolio.css`).
  */
-function AssetRow({ asset, classAssets, onClick }: Readonly<{ asset: Asset; classAssets: Asset[]; onClick: () => void }>) {
+type AssetRowProps = {
+  asset: Asset;
+  classAssets: Asset[];
+  /** `false` em "Todas": o ideal vem da meta e das notas de cada carteira, e a soma não tem meta. */
+  withIdeal: boolean;
+  onClick: () => void;
+};
+
+function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowProps>) {
   const money = useMoney();
   const ideal = readIdeal(asset, classAssets);
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
@@ -303,6 +335,9 @@ function AssetRow({ asset, classAssets, onClick }: Readonly<{ asset: Asset; clas
                 B3
               </span>
             )}
+            {(asset.holdings?.length ?? 0) > 1 && (
+              <span className="asset-row__tag">em {asset.holdings?.length} carteiras</span>
+            )}
           </span>
           <span className="asset-row__name">
             {subtitleOf(asset, quantityLine)}
@@ -314,7 +349,7 @@ function AssetRow({ asset, classAssets, onClick }: Readonly<{ asset: Asset; clas
         <PriceFlash value={asset.current_value}>{money.brl(asset.current_value)}</PriceFlash>
       </span>
       <span className="asset-row__return-cell">{asset.return_percent !== null && <ReturnMark percent={asset.return_percent} />}</span>
-      {ideal.counts ? (
+      {withIdeal && ideal.counts ? (
         <IdealLine reading={ideal} ceiling={ceilingBlockOf(asset)} />
       ) : (
         <span className="asset-row__ideal">

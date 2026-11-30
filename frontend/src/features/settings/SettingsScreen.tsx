@@ -6,6 +6,8 @@ import { cx } from "../../lib/cx";
 import { enterUp } from "../../lib/motion";
 import { parseSection, useHash } from "../../lib/route";
 import { SETTINGS_SECTIONS } from "./sections";
+import { useIsAllScope } from "../../app/portfolioScope";
+import { AllScopeNote } from "../portfolios/AllScope";
 
 type SettingsScreenProps = { portfolio: Portfolio };
 
@@ -20,6 +22,7 @@ type SettingsScreenProps = { portfolio: Portfolio };
  * largura (a seção é o contêiner das grades dela).
  */
 export function SettingsScreen({ portfolio }: Readonly<SettingsScreenProps>) {
+  const all = useIsAllScope();
   const requested = parseSection(useHash());
   const section = SETTINGS_SECTIONS.find((s) => s.id === requested) ?? SETTINGS_SECTIONS[0];
   const list = useRef<HTMLUListElement>(null);
@@ -34,6 +37,7 @@ export function SettingsScreen({ portfolio }: Readonly<SettingsScreenProps>) {
 
   if (!section) return null;
   const { Component } = section;
+  const single = all && section.singleAction !== undefined;
 
   return (
     <Page className="settings">
@@ -64,7 +68,14 @@ export function SettingsScreen({ portfolio }: Readonly<SettingsScreenProps>) {
           animate={enterUp.animate}
           transition={enterUp.transition}
         >
-          <Component portfolio={portfolio} />
+          {single ? (
+            <section className="settings__single" aria-label={section.label}>
+              <h1 className="page-header__title">{section.label}</h1>
+              <AllScopeNote action={section.singleAction ?? ""} />
+            </section>
+          ) : (
+            <Component portfolio={portfolio} />
+          )}
         </motion.div>
       </div>
     </Page>

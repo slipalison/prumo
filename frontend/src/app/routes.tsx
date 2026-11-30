@@ -19,6 +19,12 @@ export type AppRoute = {
   label: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
   Screen: ComponentType<{ portfolio: Portfolio }>;
+  /**
+   * A tela abre em "Todas" (a soma das carteiras, só de leitura). Sem isso, em
+   * "Todas" ela pede a carteira: Aportar vale para uma carteira só (metas,
+   * ativos e caixa são de cada uma).
+   */
+  allowsAll: boolean;
 };
 
 /**
@@ -27,13 +33,13 @@ export type AppRoute = {
  * desta lista.
  */
 export const APP_ROUTES = [
-  { id: "aportar", label: "Aportar", Icon: IconCoins, Screen: ContributeScreen },
-  { id: "carteira", label: "Carteira", Icon: IconWallet, Screen: PortfolioScreen },
-  { id: "renda", label: "Renda", Icon: IconIncome, Screen: IncomeScreen },
-  { id: "agenda", label: "Agenda", Icon: IconAgenda, Screen: AgendaScreen },
-  { id: "desempenho", label: "Desempenho", Icon: IconChart, Screen: PerformanceScreen },
-  { id: "analise", label: "Análise", Icon: IconAnalysis, Screen: AnalysisScreen },
-  { id: "ajustes", label: "Ajustes", Icon: IconSliders, Screen: SettingsScreen },
+  { id: "aportar", label: "Aportar", Icon: IconCoins, Screen: ContributeScreen, allowsAll: false },
+  { id: "carteira", label: "Carteira", Icon: IconWallet, Screen: PortfolioScreen, allowsAll: true },
+  { id: "renda", label: "Renda", Icon: IconIncome, Screen: IncomeScreen, allowsAll: true },
+  { id: "agenda", label: "Agenda", Icon: IconAgenda, Screen: AgendaScreen, allowsAll: true },
+  { id: "desempenho", label: "Desempenho", Icon: IconChart, Screen: PerformanceScreen, allowsAll: true },
+  { id: "analise", label: "Análise", Icon: IconAnalysis, Screen: AnalysisScreen, allowsAll: true },
+  { id: "ajustes", label: "Ajustes", Icon: IconSliders, Screen: SettingsScreen, allowsAll: true },
 ] as const satisfies readonly AppRoute[];
 
 export type RouteId = (typeof APP_ROUTES)[number]["id"];

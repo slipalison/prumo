@@ -14,7 +14,12 @@ const VIEWS: readonly SegmentedOption<ClassView>[] = [
   { id: "donut", label: "Rosca" },
 ];
 
-type ClassGoalPanelProps = { classes: ClassSummary[]; assetCount: number };
+type ClassGoalPanelProps = {
+  classes: ClassSummary[];
+  assetCount: number;
+  /** `false` em "Todas": sem meta, só a distribuição real (a rosca), sem a troca de visão. */
+  withGoals?: boolean;
+};
 
 /**
  * A carteira por classe, ao lado das classes: a visão principal é a
@@ -22,8 +27,9 @@ type ClassGoalPanelProps = { classes: ClassSummary[]; assetCount: number };
  * escrita, é a outra visão do mesmo dado, a um clique no cabeçalho, e a
  * escolha fica lembrada. Cada visão tem o seu título-conclusão.
  */
-export function ClassGoalPanel({ classes, assetCount }: Readonly<ClassGoalPanelProps>) {
-  const [view, setView] = useViewChoice<ClassView>("carteira.classes", ["bars", "donut"], "bars");
+export function ClassGoalPanel({ classes, assetCount, withGoals = true }: Readonly<ClassGoalPanelProps>) {
+  const [chosen, setView] = useViewChoice<ClassView>("carteira.classes", ["bars", "donut"], "bars");
+  const view = withGoals ? chosen : "donut";
   const shares = classShares(classes);
   const held = classes.filter((c) => c.current_value > 0);
   const heldShares = held.map((c) => `${CLASS_META[c.asset_class].label} ${formatPercent(c.current_percent)}`).join(", ");
@@ -37,7 +43,9 @@ export function ClassGoalPanel({ classes, assetCount }: Readonly<ClassGoalPanelP
       className="class-goal"
       title={title}
       subtitle={view === "bars" ? GOAL_SUBTITLE : SHARE_SUBTITLE}
-      actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}
+      actions={
+        withGoals ? <Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} /> : undefined
+      }
     >
       {view === "bars" &&
         (hasTargets(shares) ? (
