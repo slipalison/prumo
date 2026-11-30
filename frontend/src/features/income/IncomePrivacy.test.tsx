@@ -68,7 +68,10 @@ describe("Renda com o olho fechado", () => {
     const monthsTable = screen.getByRole("table", { name: "Renda líquida por mês, últimos 12 meses" });
     expect(within(monthsTable).getAllByText(MASK_BRL).length).toBeGreaterThan(12);
     expect(screen.getAllByText("KNRI11").length).toBeGreaterThan(0);
-    expect(screen.getByRole("heading", { name: "Quem pagou" })).toBeInTheDocument();
+    // O título de Quem pagou é percentual: fica.
+    expect(screen.getByRole("heading", { name: "KNRI11 pagou 60,0% da renda dos últimos 12 meses" })).toBeInTheDocument();
+    // A resposta da tela também passa pela máscara; o percentual da meta fica.
+    expect(screen.getByText(/^Em 12 meses entraram R\$ •••• \(R\$ •••• por mês, em média\): \d+% da meta de R\$ •••• por mês\.$/)).toBeInTheDocument();
   });
 
   it("fechar o olho na própria tela mascara tudo e abrir devolve os números", async () => {
@@ -126,11 +129,12 @@ describe("Renda com o olho fechado", () => {
     ]);
     server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)));
     const { user } = renderApp("renda");
-    const estimate = await screen.findByRole("region", { name: "Estimativa da carteira de hoje" });
+    const estimate = await screen.findByRole("region", { name: /carteira de hoje/ });
     expect(within(estimate).getByRole("table", { name: "Os ativos que mais rendem na estimativa" })).toBeInTheDocument();
     // Líquido, bruto, média e o total de quem está acima do habitual: tudo mascarado.
     expect(within(estimate).getAllByText(`~${MASK_BRL}`).length).toBeGreaterThan(2);
-    expect(within(estimate).getByText(`bruto ~${MASK_BRL} por mês`)).toBeInTheDocument();
+    expect(estimate).toHaveAccessibleName(`~${MASK_BRL} por mês com a carteira de hoje`);
+    expect(estimate).toHaveAccessibleDescription(`Por mês, líquido do IR retido na fonte; bruto ~${MASK_BRL}`);
     expect(within(estimate).getByText(`~${MASK_BRL}/mês`)).toBeInTheDocument();
     await user.click(within(estimate).getByRole("button", { name: "O que é acima do habitual" }));
     expectNoMoney();

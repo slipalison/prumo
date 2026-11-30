@@ -10,8 +10,7 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
-import { formatPercent } from "../../lib/format";
-import { formatDay } from "../../lib/income";
+import { formatDay, formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { SPRING } from "../../lib/motion";
 import { IncomeGoalProjection } from "./IncomeGoalProjection";
@@ -34,6 +33,16 @@ function goalInfo(floor: boolean, basis: IncomeGoal["basis"]): string {
   return basis === "received"
     ? "Média do que você recebeu nos últimos 12 meses."
     : "Estimativa pelo que cada cota pagou nos últimos 12 meses, líquida do IR retido na fonte como o recebido. Ainda não há proventos recebidos lançados.";
+}
+
+/**
+ * Ao lado do número, o que ele é: o recebido (por mês ou no menor mês) ou, sem
+ * nada recebido, a estimativa, que leva a etiqueta ao lado (docs/design.md,
+ * Renda: o recebido é o fato; a estimativa sempre diz que é estimativa).
+ */
+function perText(floor: boolean, basis: IncomeGoal["basis"]): string {
+  if (basis === "estimate") return floor ? " no menor mês" : " por mês";
+  return floor ? " recebidos no menor mês" : " recebidos por mês";
 }
 
 /**
@@ -64,7 +73,7 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
     >
       <p className="income-goal__now">
         <CountUp value={current} className="income-goal__value" />
-        <span className="income-goal__per">{floor ? " no menor mês" : " por mês"}</span>
+        <span className="income-goal__per">{perText(floor, basis)}</span>
         {basis === "estimate" && <span className="income-tag"> estimativa</span>}
       </p>
 

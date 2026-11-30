@@ -14,14 +14,16 @@ import type {
 } from "../../api/projectionTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Disclosure } from "../../components/Disclosure";
-import { Panel, StatStrip } from "../../components/Layout";
+import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { niceScale } from "../../lib/chartScale";
+import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, parseDecimal } from "../../lib/format";
-import { formatIsoDate } from "../../lib/income";
 import type { Money } from "../../lib/money";
-import { formatMonth, formatPoints } from "../../lib/objectives";
+import { formatPoints } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { peakMonth, projectionSubtitle, projectionTitle } from "./incomeStory";
 import "../objectives/projection.css";
 import "./incomeProjection.css";
 
@@ -44,17 +46,25 @@ type Overrides = Omit<ProjectionQuery, "months">;
 /**
  * A renda dos próximos 12 ou 24 meses em três cenários, por tipo de ativo: o
  * FII de papel acompanha o CDI esperado (Selic do Focus), o de tijolo o
- * reajuste pelo IPCA do Focus e o resto fica na média do que pagou. As
- * premissas e a data do Focus ficam à vista, e a pessoa troca as que quiser.
+ * reajuste pelo IPCA do Focus e o resto fica na média do que pagou.
+ *
+ * À vista fica o resumo: o título é o cenário base, o subtítulo traz os outros
+ * dois cenários, as barras mostram o mês a mês (o mês mais alto escrito) e as
+ * premissas, com a data do Focus, ficam embaixo (projeção é cenário com
+ * premissas à vista). A conta por tipo e por ativo fica recolhida, e "Trocar
+ * premissas" refaz a conta com as da pessoa.
  */
 export function IncomeProjectionPanel() {
+  const money = useMoney();
   const [months, setMonths] = useState<12 | 24>(12);
   const [overrides, setOverrides] = useState<Overrides>({});
   const projection = useIncomeProjection({ months, ...overrides });
+  const data = projection.data;
 
   return (
     <Panel
-      title="Renda projetada"
+      title={data ? projectionTitle(data, money) : "Renda projetada"}
+      subtitle={data ? projectionSubtitle(data, money) : undefined}
       className="income-projection"
       infoLabel="Como a renda é projetada"
       info="Parte da estimativa acima (o que cada cota pagou em 12 meses, líquido do IR retido, vezes as cotas de hoje) e leva para a frente mês a mês, no mesmo calendário dos últimos 12 meses. FII de papel: a renda × o CDI esperado ÷ o CDI médio dos 12 meses que passaram. FII de tijolo: a renda × o IPCA esperado acumulado (o reajuste dos aluguéis). Ações e o resto: a média do que pagou (até 5 anos), sem crescimento. O pessimista e o otimista tiram e somam a amplitude por ano. É um cenário com premissas, não uma promessa; os pagamentos já anunciados estão em Próximos pagamentos."
@@ -85,7 +95,6 @@ type LoadedProps = { data: IncomeProjection; overrides: Overrides; onOverrides: 
 
 function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
   const money = useMoney();
-  const horizon = data.premises.horizon_months;
   if (data.assets.length === 0) {
     return (
       <p className="field__hint">
@@ -96,31 +105,23 @@ function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
   }
   return (
     <div className="income-projection__body">
-      <StatStrip
-        inset
-        items={[
-          {
-            id: "base",
-            label: `Base, ${horizon} meses`,
-            value: money.brl(data.totals.base),
-            detail: `${money.brl(data.totals.base / horizon)} por mês, em média`,
-            tone: "gold",
-          },
-          { id: "low", label: "Pessimista", value: money.brl(data.totals.low) },
-          { id: "high", label: "Otimista", value: money.brl(data.totals.high) },
-        ]}
-      />
-      <ProjectedBars months={data.months} />
-      <Reconciliation data={data} money={money} />
-      <GroupTable data={data} money={money} />
-      <Disclosure summary="Por ativo" count={data.assets.length}>
-        <AssetTable data={data} money={money} />
-      </Disclosure>
+      <ProjectedBars months={data.months} conclusion={projectionTitle(data, money)} />
       <PremisesLine premises={data.premises} months={data.months} />
       {data.missing.length > 0 && (
         <p className="field__hint">Sem estimativa, fora da conta: {data.missing.join(", ")}.</p>
       )}
-      <PremisesForm premises={data.premises} overrides={overrides} onOverrides={onOverrides} />
+      <div className="income-projection__more">
+        <Disclosure summary="A conta, por tipo e por ativo" count={`${data.groups.length} ${data.groups.length === 1 ? "tipo" : "tipos"}`}>
+          <div className="income-projection__account">
+            <Reconciliation data={data} money={money} />
+            <GroupTable data={data} money={money} />
+            <Disclosure summary="Por ativo" count={data.assets.length}>
+              <AssetTable data={data} money={money} />
+            </Disclosure>
+          </div>
+        </Disclosure>
+        <PremisesForm premises={data.premises} overrides={overrides} onOverrides={onOverrides} />
+      </div>
     </div>
   );
 }
@@ -128,12 +129,20 @@ function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
 const H = 150;
 const W = 640;
 
-/** As barras do cenário base, mês a mês, com o traço do pessimista ao otimista. */
-function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
+/**
+ * As barras do cenário base, mês a mês, com o traço do pessimista ao otimista.
+ * Cinza (cenário não é a carteira de hoje); o mês mais alto leva o valor
+ * escrito, e o eixo marca números redondos.
+ */
+function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth[]; conclusion: string }>) {
   const money = useMoney();
   const [hover, setHover] = useState<number | null>(null);
   const count = months.length;
-  const max = Math.max(...months.map((m) => m.high), 0) * 1.08 || 1;
+  const scale = niceScale(
+    months.map((m) => m.high),
+    { includeZero: true, count: 3 },
+  );
+  const max = scale.max || 1;
   const slot = W / Math.max(count, 1);
   const barW = Math.min(slot * 0.6, 40);
   const y = (v: number) => H - (Math.max(v, 0) / max) * H;
@@ -147,17 +156,26 @@ function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
   const left = hover === null ? 0 : ((hover + 0.5) / count) * 100;
   const first = months[0];
   const last = months[count - 1];
+  const peakIndex = peakMonth(months);
+  const peak = peakIndex === null ? undefined : months[peakIndex];
+  const peakLeft = peakIndex === null ? 0 : ((peakIndex + 0.5) / count) * 100;
+  let peakSide = "";
+  if (peakLeft < 12) peakSide = " is-start";
+  else if (peakLeft > 88) peakSide = " is-end";
   const summary =
     first && last
-      ? `Renda projetada no cenário base, de ${formatMonth(first.month)} a ${formatMonth(last.month)}: de ${money.brl(first.base)} a ${money.brl(last.base)} por mês.`
+      ? `${conclusion}. Renda projetada no cenário base, de ${isoMonthLabel(first.month)} a ${isoMonthLabel(last.month)}: de ${money.brl(first.base)} a ${money.brl(last.base)} por mês.`
       : "Renda projetada: sem meses.";
 
   return (
     <figure className="proj-bars">
       <div className="proj-bars__grid">
         <div className="proj-bars__axis" aria-hidden="true">
-          <span style={{ top: `${(y(max / 1.08) / H) * 100}%` }}>{money.compact(max / 1.08)}</span>
-          <span style={{ top: "100%" }}>{money.compact(0)}</span>
+          {scale.ticks.map((tick) => (
+            <span key={tick} style={{ top: `${(y(tick) / H) * 100}%` }}>
+              {tick === 0 ? "0" : money.axis(tick)}
+            </span>
+          ))}
         </div>
         <div
           className="proj-bars__plot"
@@ -172,6 +190,11 @@ function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
             role="img"
             aria-label={summary}
           >
+            {scale.ticks
+              .filter((tick) => tick > 0)
+              .map((tick) => (
+                <line key={tick} className="proj-bars__gridline" x1={0} x2={W} y1={y(tick)} y2={y(tick)} />
+              ))}
             {months.map((m, i) => {
               const x = i * slot + (slot - barW) / 2;
               const mid = i * slot + slot / 2;
@@ -183,9 +206,14 @@ function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
               );
             })}
           </svg>
+          {peak && (
+            <span className={`proj-bars__peak${peakSide}`} style={{ left: `${peakLeft}%`, top: `${(y(peak.high) / H) * 100}%` }} aria-hidden="true">
+              {money.compact(peak.base)} em {isoMonthLabel(peak.month)}
+            </span>
+          )}
           {hovered && hover !== null && (
             <div className={`proj-chart__tooltip${left > 55 ? " is-left" : ""}`} style={{ left: `${left}%` }} aria-hidden="true">
-              <strong>{formatMonth(hovered.month)}</strong>
+              <strong>{isoMonthLabel(hovered.month)}</strong>
               <span>
                 Base <b>{money.brl(hovered.base)}</b>
               </span>
@@ -205,8 +233,8 @@ function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
         </div>
         {first && last && (
           <div className="proj-bars__dates" aria-hidden="true">
-            <span>{formatMonth(first.month)}</span>
-            <span>{formatMonth(last.month)}</span>
+            <span>{isoMonthLabel(first.month)}</span>
+            <span>{isoMonthLabel(last.month)}</span>
           </div>
         )}
       </div>
@@ -228,7 +256,7 @@ function ProjectedBars({ months }: Readonly<{ months: ProjectedMonth[] }>) {
           <tbody>
             {months.map((m) => (
               <tr key={m.month}>
-                <th scope="row">{formatMonth(m.month)}</th>
+                <th scope="row">{isoMonthLabel(m.month)}</th>
                 <td>{money.brl(m.low)}</td>
                 <td>{money.brl(m.base)}</td>
                 <td>{money.brl(m.high)}</td>
@@ -395,7 +423,8 @@ const pct = (value: number | null) => (value === null ? "—" : formatPercent(va
 /** As premissas que a conta usou, em frases curtas, com a data do Focus. */
 function PremisesLine({ premises, months }: Readonly<{ premises: ProjectionPremises; months: ProjectedMonth[] }>) {
   const { cdi, ipca, focus } = premises;
-  const end = formatMonth(months.at(-1)?.month ?? null);
+  const last = months.at(-1)?.month;
+  const end = last ? isoMonthLabel(last) : "";
   const cdiText = {
     focus: `CDI de ${pct(cdi.now_percent)} hoje a ${pct(cdi.end_percent)} em ${end} (meta Selic do Focus menos 0,10 ponto)`,
     informed: `CDI informado por você: ${pct(cdi.end_percent)} ao ano`,
@@ -419,7 +448,7 @@ function PremisesLine({ premises, months }: Readonly<{ premises: ProjectionPremi
         Cenários: {formatPoints(premises.scenario_spread_percent)} ao ano para cada lado
         {premises.spread_source === "informed" ? " (seu)" : " (padrão)"}.
       </li>
-      <li>{focus ? `Focus do Banco Central, pesquisa de ${formatIsoDate(focus.survey_date)}.` : "Ainda sem Focus no banco: a busca é diária."}</li>
+      <li>{focus ? `Focus do Banco Central, pesquisa de ${isoDay(focus.survey_date, true)}.` : "Ainda sem Focus no banco: a busca é diária."}</li>
     </ul>
   );
 }

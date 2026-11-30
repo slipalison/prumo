@@ -51,7 +51,7 @@ function netSummary(): IncomeSummary {
 async function openEstimate(summary: IncomeSummary) {
   server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)));
   const rendered = renderApp("renda");
-  const panel = await screen.findByRole("region", { name: "Estimativa da carteira de hoje" });
+  const panel = await screen.findByRole("region", { name: /carteira de hoje/ });
   return { ...rendered, panel };
 }
 
@@ -67,8 +67,9 @@ function rowOf(root: HTMLElement, symbol: string): HTMLElement {
 describe("Estimativa líquida", () => {
   it("o líquido em destaque, o bruto menor ao lado, no total e em cada ativo", async () => {
     const { panel } = await openEstimate(netSummary());
-    expect(panel).toHaveTextContent(/por mês, líquido/);
-    expect(within(panel).getByText(/^bruto ~R\$\s50,00 por mês$/)).toBeInTheDocument();
+    // O líquido é o título (menor que o recebido do topo); o bruto vai no subtítulo.
+    expect(panel).toHaveAccessibleName(/^~R\$\s[\d.,]+ por mês com a carteira de hoje$/);
+    expect(panel).toHaveAccessibleDescription(/^Por mês, líquido do IR retido na fonte; bruto ~R\$\s50,00$/);
     const stock = rowOf(panel, "ABCD4");
     expect(within(stock).getByText(/^~R\$\s18,25$/).tagName).toBe("STRONG");
     expect(within(stock).getByText(/^bruto R\$\s20,00$/)).toBeInTheDocument();

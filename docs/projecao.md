@@ -101,7 +101,9 @@ recebíveis = papel).
 - **Partida contra a estimativa:** a soma das partidas só é a estimativa da
   Renda quando nenhum ativo parte da média do habitual. A resposta traz a conta
   (`reconciliation`: a diferença da média e o que ficou fora da projeção) e a
-  tela a escreve sob os números. A média do habitual é **líquida** pela mesma
+  tela a escreve no começo de "A conta, por tipo e por ativo" (recolhida; à
+  vista ficam o cenário base no título, os outros dois no subtítulo, as barras
+  e as premissas). A média do habitual é **líquida** pela mesma
   regra da estimativa (`estimate::asset_estimate`): o JCP sai pela parte de JCP
   dos 12 meses, com a alíquota da data de pagamento de cada anúncio da B3 (o
   histórico longo é do Yahoo, que não separa o JCP); 30% nos EUA; nada no BDR.

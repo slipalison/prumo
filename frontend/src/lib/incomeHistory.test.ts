@@ -125,7 +125,7 @@ describe("grupos", () => {
       group({ key: "total", kind: "total", total: 1 }),
     ];
     const series = seriesOf(groups, [bucket("2026-01", [["class:br_stocks", 30], ["removed", 20], ["total", 1]])]);
-    expect(series.map((s) => s.color)).toEqual(["var(--c-br_stocks)", "var(--text-subtle)", "var(--gold-text)"]);
+    expect(series.map((s) => s.color)).toEqual(["var(--c-br_stocks)", "var(--text-subtle)", "var(--series-context)"]);
   });
 
   it("segue a cor do grupo pela ordem do histórico inteiro e junta o resto em Outros", () => {

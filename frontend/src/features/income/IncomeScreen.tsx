@@ -8,6 +8,7 @@ import { IconPlus } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { plural } from "../../lib/format";
 import { payerKey } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -20,13 +21,12 @@ import { FoldPanel } from "./FoldPanel";
 import { IncomeGoalCard } from "./IncomeGoalCard";
 import { IncomeProjectionPanel } from "./IncomeProjectionPanel";
 import { IncomeHistory } from "./IncomeHistory";
-import { monthlySubtitle, monthlyTitle } from "./incomeStory";
+import { incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
 import { FilterChip } from "./FilterChip";
 import { PayerExplorer } from "./PayerExplorer";
-import { YearTable } from "./YearTable";
 
 /** Quantos proventos lançados a lista mostra. */
 const RECENT = 30;
@@ -35,12 +35,14 @@ type IncomeScreenProps = { portfolio: Portfolio };
 
 export function IncomeScreen({ portfolio }: Readonly<IncomeScreenProps>) {
   const summary = useIncomeSummary();
+  const money = useMoney();
   const [adding, setAdding] = useState(false);
 
   return (
     <Page className="income">
       <PageHeader
         title="Quanto sua carteira paga?"
+        summary={summary.data ? incomeAnswer(summary.data, money) : undefined}
         info="Dividendos, JCP e rendimentos: o que você recebeu, o que vem aí e a meta de renda por mês."
         infoLabel="Sobre a tela Renda"
         actions={
@@ -95,7 +97,8 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
 
   return (
     <>
-      <Grid cols="aside-main" className="income-top">
+      {/* A meta na coluna larga e os números na estreita: a mesma linha de colunas das outras faixas. */}
+      <Grid cols="main-aside" className="income-top">
         <IncomeGoalCard goal={summary.goal} monthlyAverage={summary.monthly_average} estimatedMonthly={summary.estimate.monthly} />
         <section className="income-top__stats" aria-label="Resumo dos últimos 12 meses">
           <StatStrip items={statsOf(summary, money)} />
@@ -126,15 +129,9 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
         </Grid>
       )}
 
-      <IncomeProjectionPanel />
-
       {hasLedger && <IncomeHistory />}
 
-      {hasLedger && (
-        <Panel title="Ano por mês">
-          <YearTable years={summary.years} />
-        </Panel>
-      )}
+      <IncomeProjectionPanel />
 
       <FoldPanel title="Proventos lançados" count={recentShown ? recentShown.length : undefined}>
         <div className="income-ledger">
@@ -152,17 +149,32 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   );
 }
 
+/** Quantos pagamentos a receber a lista traz: o servidor manda até 20. */
+const UPCOMING_LIMIT = 20;
+
 /**
- * Os quatro números do topo. O yield on cost é a renda dos 12 meses sobre o que
- * foi pago; ativo de custo desconhecido sai da conta, e o número diz que é
- * parcial (o nome de quem ficou de fora está no ⓘ).
+ * Os três números ao lado da meta. O recebido de 12 meses é o fato (em
+ * dourado); a média por mês já é o número da meta, então só aparece aqui
+ * quando a meta conta pelo menor mês. O yield on cost é a renda dos 12 meses
+ * sobre o que foi pago; ativo de custo desconhecido sai da conta, e o número
+ * diz que é parcial (o nome de quem ficou de fora está no ⓘ).
  */
 function statsOf(summary: IncomeSummary, money: Money): Stat[] {
   const y = summary.yield_on_cost;
+  const count = summary.upcoming.length;
+  const floor = summary.goal?.mode === "floor";
+  let payments: string | undefined;
+  if (count >= UPCOMING_LIMIT) payments = `${UPCOMING_LIMIT} ou mais pagamentos`;
+  else if (count > 0) payments = `${count} ${plural(count, ["pagamento", "pagamentos"])}`;
   return [
-    { id: "received", label: "Recebido em 12 meses", value: money.brl(summary.total_12m), tone: "gold" },
-    { id: "average", label: "Média por mês", value: money.brl(summary.monthly_average), tone: "gold" },
-    { id: "upcoming", label: "A receber", value: money.brl(summary.upcoming_total) },
+    {
+      id: "received",
+      label: "Recebido em 12 meses",
+      value: money.brl(summary.total_12m),
+      tone: "gold",
+      ...(floor ? { detail: `${money.brl(summary.monthly_average)} por mês, em média` } : {}),
+    },
+    { id: "upcoming", label: "A receber", value: money.brl(summary.upcoming_total), ...(payments ? { detail: payments } : {}) },
     {
       id: "yield",
       label: y.partial ? "Yield on cost (parcial)" : "Yield on cost",

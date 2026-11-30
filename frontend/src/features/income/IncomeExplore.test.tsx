@@ -9,8 +9,9 @@ import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
 /*
- * Explorar a Renda: "Quem pagou" (entrar em "Outros", filtrar por pagador, a
- * rosca ao ponteiro, ao foco e ao teclado) e a estimativa com a lista inteira.
+ * Explorar a Renda: "Quem pagou" (as visões Barras e Rosca, entrar em
+ * "Outros", filtrar por pagador, a rosca ao ponteiro, ao foco e ao teclado) e a
+ * estimativa com a lista inteira.
  */
 
 /** Nove pagadores: seis à vista e "Outros (3)". `PAG0` paga mais, `PAG8` menos. */
@@ -44,16 +45,20 @@ function exploreSummary(): IncomeSummary {
   return summary;
 }
 
-async function openIncome(hidden = false) {
+/** "Quem pagou", aberto na visão pedida (a rosca é a alternativa, a um clique no cabeçalho). */
+async function openIncome(hidden = false, view: "Barras" | "Rosca" = "Rosca") {
   if (hidden) window.localStorage.setItem(HIDE_VALUES_KEY, "1");
   server.use(
     http.get("/api/v1/income/summary", () => HttpResponse.json(exploreSummary())),
     http.get("/api/v1/income", () => HttpResponse.json([])),
   );
   const rendered = renderApp("renda");
-  const panel = await screen.findByRole("region", { name: "Quem pagou" });
+  const panel = await screen.findByRole("region", { name: /pagou/ });
+  if (view === "Rosca") await rendered.user.click(within(panel).getByRole("button", { name: "Rosca" }));
   return { ...rendered, panel };
 }
+
+const estimateRegion = () => screen.getByRole("region", { name: /carteira de hoje/ });
 
 const arcOf = (key: string) => document.querySelector(`[data-segment="${key}"]`) as SVGElement;
 /** O botão do pagador na tabela (a rosca tem os arcos, com nomes parecidos). */
@@ -61,6 +66,41 @@ const pickOf = (panel: HTMLElement, name: string) =>
   within(panel.querySelector(".payers__table") as HTMLElement).getByRole("button", { name: new RegExp("^" + name) });
 const rowOf = (panel: HTMLElement, name: string) => pickOf(panel, name).closest("tr") as HTMLElement;
 const namesIn = (panel: HTMLElement) => Array.from(panel.querySelectorAll(".payers__name"), (el) => el.textContent);
+
+describe("Quem pagou: as visões", () => {
+  it("abre em barras, com o título que diz a concentração e a parte de cada um desenhada na linha", async () => {
+    const { panel } = await openIncome(false, "Barras");
+    expect(panel).toHaveAccessibleName("PAG0 pagou 20,0% da renda dos últimos 12 meses; os três maiores, 57,0%");
+    expect(within(panel).getByRole("button", { name: "Barras" })).toHaveAttribute("aria-pressed", "true");
+    expect(panel.querySelectorAll(".payers__bar")).toHaveLength(7);
+    expect(arcOf("a-0")).toBeNull();
+    expect((panel.querySelector(".payers__bar-fill") as HTMLElement).style.width).toBe("20%");
+    expect(rowOf(panel, "PAG1")).toHaveTextContent("19,0%");
+  });
+
+  it("a rosca troca as barras (as duas nunca abertas juntas) e a escolha fica para a próxima visita", async () => {
+    const first = await openIncome(false, "Barras");
+    await first.user.click(within(first.panel).getByRole("button", { name: "Rosca" }));
+    expect(arcOf("a-0")).toBeInTheDocument();
+    expect(first.panel.querySelector(".payers__bar")).toBeNull();
+    // Na rosca, o ponto de cor ao lado do nome é a legenda.
+    expect(rowOf(first.panel, "PAG0").querySelector(".dot")).not.toBeNull();
+    first.unmount();
+
+    const again = await openIncome(false, "Barras");
+    expect(within(again.panel).getByRole("button", { name: "Rosca" })).toHaveAttribute("aria-pressed", "true");
+    expect(arcOf("a-0")).toBeInTheDocument();
+  });
+
+  it("nas barras também entra em Outros e filtra", async () => {
+    const { user, panel } = await openIncome(false, "Barras");
+    await user.click(pickOf(panel, "Outros"));
+    expect(namesIn(panel)).toEqual(["PAG6", "PAG7", "PAG8"]);
+    await user.click(pickOf(panel, "PAG7"));
+    expect(rowOf(panel, "PAG7")).toHaveClass("is-selected");
+    expect(within(screen.getByRole("region", { name: "Próximos pagamentos" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+});
 
 describe("Quem pagou: entrar em Outros", () => {
   it("pela legenda mostra quem está dentro, com valor, parte e yield on cost, e o Voltar leva de volta", async () => {
@@ -186,7 +226,8 @@ describe("Quem pagou: filtrar os pagamentos por pagador", () => {
 describe("Estimativa: todos os ativos", () => {
   it("mostra os quatro que mais rendem e 'Ver todos' abre a lista inteira, ordenada", async () => {
     const { user } = await openIncome();
-    const estimate = screen.getByRole("region", { name: "Estimativa da carteira de hoje" });
+    const estimate = estimateRegion();
+    expect(estimate).toHaveAccessibleName(/^~R\$\s140,00 por mês com a carteira de hoje$/);
     // O texto da célula leva as iniciais do ícone (EST1 → "ESEST1") e a fonte ("B3").
     const assets = (root: HTMLElement) => within(root).getAllByRole("rowheader").map((th) => th.textContent?.match(/EST\d/)?.[0]);
     expect(assets(within(estimate).getByRole("table"))).toEqual(["EST1", "EST3", "EST5", "EST6"]);
@@ -203,7 +244,7 @@ describe("Estimativa: todos os ativos", () => {
     summary.estimate.assets = summary.estimate.assets.slice(0, 4);
     server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), http.get("/api/v1/income", () => HttpResponse.json([])));
     renderApp("renda");
-    const estimate = await screen.findByRole("region", { name: "Estimativa da carteira de hoje" });
+    const estimate = await screen.findByRole("region", { name: /carteira de hoje/ });
     expect(within(estimate).queryByRole("button", { name: /Ver todos/ })).not.toBeInTheDocument();
   });
 });
@@ -230,7 +271,8 @@ describe("Explorar com o olho fechado", () => {
     expect(arcOf("others")).toBeNull();
     expect(arcOf("a-7").getAttribute("aria-label")).toContain(MASK_BRL);
 
-    const estimate = screen.getByRole("region", { name: "Estimativa da carteira de hoje" });
+    const estimate = estimateRegion();
+    expect(estimate).toHaveAccessibleName("~R$ •••• por mês com a carteira de hoje");
     await user.click(within(estimate).getByRole("button", { name: "Ver todos os 8 ativos" }));
     noMoney(await screen.findByRole("dialog"));
   });

@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import type { IncomeEstimate, IncomeEstimateAsset } from "../../api/incomeTypes";
 import { AssetIcon } from "../../components/AssetIcon";
-import { CountUp } from "../../components/CountUp";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { IconAlert, IconArrowRight } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
@@ -10,6 +9,7 @@ import { Sheet } from "../../components/Sheet";
 import { formatRelative } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { estimateSubtitle, estimateTitle, estimateUnavailable } from "./incomeStory";
 
 /**
  * Quantos ativos o painel mostra; o resto abre numa folha com a lista inteira.
@@ -159,7 +159,11 @@ function AboveUsualTotal({ estimate, count }: Readonly<{ estimate: IncomeEstimat
  * os 12 meses passam bem dela. É estimativa: o que a pessoa recebeu e lançou
  * (ou importou) sempre vale mais.
  *
- * O painel mostra os cinco que mais rendem; "Ver todos" abre a lista inteira,
+ * O título é o próprio número ("~R$ 2,1 mil por mês com a carteira de hoje"),
+ * no tamanho de título e não no do recebido do topo: o recebido é o fato, a
+ * estimativa vem menor e sempre com a etiqueta (docs/design.md, Renda).
+ *
+ * O painel mostra os quatro que mais rendem; "Ver todos" abre a lista inteira,
  * do que mais rende ao que menos, numa folha (uma lista de 30 linhas no painel
  * o alongaria e deixaria um vazio no painel ao lado).
  */
@@ -176,13 +180,14 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
   const fullColumns = useColumns(true);
   // O histórico chega em segundo plano: logo depois de cadastrar o ativo, ou com
   // as fontes fora do ar, ainda não há estimativa de nenhum papel.
-  const unavailable = estimate.assets.length === 0 && estimate.missing.length > 0;
+  const unavailable = estimateUnavailable(estimate);
   const gross = estimate.monthly_gross !== estimate.monthly;
 
   return (
     <Panel
       className="income-estimate"
-      title="Estimativa da carteira de hoje"
+      title={estimateTitle(estimate, money)}
+      subtitle={unavailable ? undefined : estimateSubtitle(estimate, money)}
       info={
         <>
           Pelo que cada cota pagou nos últimos 12 meses (pela data ex), com a quantidade de hoje, líquido do IR retido na fonte:
@@ -195,18 +200,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
       infoLabel="Como a estimativa é feita"
       actions={<span className="income-tag">estimativa</span>}
     >
-      {unavailable ? (
-        <p className="income-goal__now">Estimativa indisponível por enquanto.</p>
-      ) : (
-        <div className="estimate__head">
-          <p className="income-goal__now">
-            <span aria-hidden="true">~</span>
-            <CountUp value={estimate.monthly} className="income-goal__value" />
-            <span className="income-goal__per"> por mês, líquido</span>
-          </p>
-          {gross && <p className="estimate__gross estimate__gross--total">bruto ~{money.brl(estimate.monthly_gross)} por mês</p>}
-        </div>
-      )}
+      {unavailable && <p className="field__hint">Estimativa indisponível por enquanto.</p>}
       <AboveUsualTotal estimate={estimate} count={above} />
       {top.length > 0 && (
         <DataTable

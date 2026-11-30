@@ -1,6 +1,6 @@
 import type { Asset } from "../api/types";
 import type { IncomeKind, IncomeMonth, IncomePayer, IncomeStatus, YieldOnCost } from "../api/incomeTypes";
-import { MONTH_SHORT } from "./dates";
+import { isoDay, MONTH_SHORT } from "./dates";
 
 /** IR retido na fonte sobre o JCP pago até 31/12/2025 — a mesma regra do servidor. */
 export const JCP_WITHHOLDING_RATE = 0.15;
@@ -36,7 +36,6 @@ export const STATUS_LABEL: Record<IncomeStatus, string> = {
   upcoming: "A receber",
 };
 
-
 /** `2026-11` → `nov`. */
 export function monthShort(month: string): string {
   const number = Number(month.slice(5, 7));
@@ -48,27 +47,18 @@ export function monthLabel(month: string): string {
   return `${monthShort(month)}/${month.slice(2, 4)}`;
 }
 
-/** `2026-11-25` → `25/11/2026`, sem passar por `Date` (que deslocaria o dia pelo fuso). */
+/**
+ * `2026-11-25` → `25/11/2026`. É o `isoDay` de `lib/dates` com o ano; fica aqui
+ * só porque telas de fora da Renda ainda o importam (a Renda usa o `isoDay`).
+ */
 export function formatIsoDate(iso: string): string {
-  const [year, month, day] = iso.split("-");
-  return year && month && day ? `${day}/${month}/${year}` : iso;
+  return isoDay(iso, true);
 }
 
-const dayFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" });
-
-/** Um instante (`2026-11-25T13:00:00Z`) como dia, no fuso de quem olha: `25 de nov. de 2026`. */
-export function formatDay(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : dayFormat.format(date);
-}
-
-/** `2026-11-25` → `25/11`. */
+/** `2026-11-25` → `25/11`: o `isoDay` de `lib/dates`, pelo mesmo motivo. */
 export function formatIsoDay(iso: string): string {
-  return formatIsoDate(iso).slice(0, 5);
+  return isoDay(iso);
 }
-
-/** Os meses de janeiro a dezembro, para o cabeçalho da tabela ano × mês. */
-export const MONTH_HEADERS = MONTH_SHORT;
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -103,6 +93,7 @@ export type PayerSlice = {
   label: string;
   total: number;
   percent: number;
+  /** A cor do pagador na vista em rosca (sempre com o nome ao lado). */
   color: string;
   /** O yield on cost do pagador; `null` no grupo "Outros", que junta vários. */
   yield: YieldOnCost | null;
@@ -113,7 +104,11 @@ export type PayerSlice = {
 /** A chave do grupo "Outros" (nenhum pagador a usa: a de um pagador é o id do ativo ou o nome). */
 export const OTHERS_KEY = "others";
 
-/** Seis tons que a interface já usa, sempre ao lado do nome (o sétimo é o de "Outros"). */
+/**
+ * Seis tons que a interface já usa, sempre ao lado do nome (o sétimo é o de
+ * "Outros"): as fatias da rosca de "Quem pagou" e os grupos de segmento e de
+ * ativo do histórico.
+ */
 export const PAYER_COLORS = [
   "var(--c-br_reits)",
   "var(--c-br_stocks)",
@@ -159,17 +154,6 @@ export function payerSlices(payers: IncomePayer[]): PayerSlice[] {
       members: tail.map((p, index) => sliceOf(p, PAYER_COLORS[index % PAYER_COLORS.length] ?? OTHERS_COLOR)),
     },
   ];
-}
-
-/** Um teto "redondo" para o eixo: 1, 2, 2,5, 5 ou 10 vezes uma potência de dez. */
-export function niceCeiling(value: number): number {
-  // NaN também cai aqui, como zero e negativo.
-  if (Number.isNaN(value) || value <= 0) return 1;
-  const exponent = Math.floor(Math.log10(value));
-  const base = 10 ** exponent;
-  const fraction = value / base;
-  const step = [1, 2, 2.5, 5, 10].find((candidate) => fraction <= candidate + 1e-9) ?? 10;
-  return step * base;
 }
 
 export type BarGeometry = { month: string; x: number; width: number; receivedHeight: number; upcomingHeight: number };

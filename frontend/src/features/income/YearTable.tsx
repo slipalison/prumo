@@ -1,22 +1,29 @@
 import type { IncomeYear } from "../../api/incomeTypes";
-import { MONTH_HEADERS } from "../../lib/income";
+import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 
+type YearTableProps = {
+  years: IncomeYear[];
+  /** O nome da tabela para o leitor de tela, com o que as escolhas do histórico dizem ("pela data com, brutos"). */
+  caption: string;
+};
+
 /**
- * Ano × mês: o líquido (recebido e a receber) de cada mês de cada ano. Estreita
- * (celular), cada ano vira um bloco com os meses em grade e o nome do mês antes
- * do valor (`data-label`), sem rolagem lateral.
+ * "Ano por mês", uma das vistas do histórico: o provento (recebido e a
+ * receber) de cada mês de cada ano, em números, sem cor. Estreita (celular),
+ * cada ano vira um bloco com os meses em grade e o nome do mês antes do valor
+ * (`data-label`), sem rolagem lateral.
  */
-export function YearTable({ years }: Readonly<{ years: IncomeYear[] }>) {
+export function YearTable({ years, caption }: Readonly<YearTableProps>) {
   const money = useMoney();
   return (
-    <section className="income-table-wrap" aria-label="Renda por ano e mês">
+    <div className="income-table-wrap">
       <table className="income-table">
-        <caption className="sr-only">Renda líquida por ano e por mês</caption>
+        <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             <th scope="col">Ano</th>
-            {MONTH_HEADERS.map((month) => (
+            {MONTH_SHORT.map((month) => (
               <th key={month} scope="col">
                 {month}
               </th>
@@ -29,7 +36,7 @@ export function YearTable({ years }: Readonly<{ years: IncomeYear[] }>) {
             <tr key={row.year}>
               <th scope="row">{row.year}</th>
               {row.months.map((value, index) => (
-                <td key={MONTH_HEADERS[index]} data-label={MONTH_HEADERS[index]} className={value === 0 ? "is-empty" : undefined}>
+                <td key={MONTH_SHORT[index]} data-label={MONTH_SHORT[index]} className={value === 0 ? "is-empty" : undefined}>
                   {value === 0 ? "–" : money.brl(value)}
                 </td>
               ))}
@@ -40,6 +47,6 @@ export function YearTable({ years }: Readonly<{ years: IncomeYear[] }>) {
           ))}
         </tbody>
       </table>
-    </section>
+    </div>
   );
 }

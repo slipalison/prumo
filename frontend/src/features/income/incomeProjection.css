@@ -1,7 +1,8 @@
 /*
- * Renda projetada. As barras do base no dourado da projeção (o mesmo par
- * validado do Desempenho); o traço do pessimista ao otimista na tinta de texto
- * discreta, que o nome na legenda acompanha.
+ * Renda projetada. As barras do base em cinza (cenário, não a mensagem: o
+ * título diz o total); o mês mais alto com o valor escrito; o traço do
+ * pessimista ao otimista na tinta de texto discreta, que o nome na legenda
+ * acompanha.
  */
 
 .income-projection__body {
@@ -10,12 +11,14 @@
   min-width: 0;
 }
 
-/* Posicionado pelo mesmo motivo da curva dos objetivos: a tabela `.sr-only`. */
+/* Posicionado pelo mesmo motivo da curva dos objetivos: a tabela `.sr-only`.
+   O recheio de cima é o lugar do valor do mês mais alto. */
 .proj-bars {
   position: relative;
   display: grid;
   gap: var(--space-1);
   margin: 0;
+  padding-top: var(--space-5);
   min-width: 0;
 }
 
@@ -35,7 +38,7 @@
   position: absolute;
   right: 0;
   transform: translateY(-50%);
-  color: var(--text-subtle);
+  color: var(--chart-label);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -44,7 +47,7 @@
 .proj-bars__plot {
   position: relative;
   min-width: 0;
-  border-bottom: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--chart-baseline);
   touch-action: pan-y;
 }
 
@@ -55,14 +58,44 @@
   overflow: visible;
 }
 
+.proj-bars__gridline {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 .proj-bars__bar {
-  fill: var(--series-portfolio);
-  opacity: 0.82;
-  transition: opacity 0.15s ease;
+  fill: var(--series-context);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* O ponteiro acende o mês e apaga um pouco os outros. */
+.proj-bars__plot:hover .proj-bars__bar {
+  opacity: 0.55;
 }
 
 .proj-bars__plot g.is-hover .proj-bars__bar {
   opacity: 1;
+}
+
+/* O valor do mês mais alto, sobre o traço da faixa dele. */
+.proj-bars__peak {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 4px));
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.proj-bars__peak.is-start {
+  transform: translate(-12px, calc(-100% - 4px));
+}
+
+.proj-bars__peak.is-end {
+  transform: translate(calc(-100% + 12px), calc(-100% - 4px));
 }
 
 .proj-bars__range {
@@ -85,7 +118,7 @@
 .proj-chart__key.proj-bars__key--bar::before {
   height: 10px;
   border-radius: 3px;
-  background: var(--series-portfolio);
+  background: var(--series-context);
 }
 
 .proj-chart__key.proj-bars__key--range::before {
@@ -116,13 +149,44 @@
   font-size: var(--text-sm);
 }
 
+/* As premissas ficam à vista, numa linha corrida que quebra entre os itens
+   (a lista continua lista para o leitor de tela). */
 .income-projection__premises {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
   margin: 0;
-  padding: 0 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
   color: var(--text-subtle);
   font-size: var(--text-sm);
+}
+
+/* O que se lê uma vez: a conta por tipo e por ativo e a troca das premissas. */
+.income-projection__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+}
+
+/* Fechados, os dois recolheres dividem a linha; o que abre toma a linha toda. */
+.income-projection__more > .disclosure {
+  flex: 1 1 18rem;
+}
+
+.income-projection__more > .disclosure[open] {
+  flex-basis: 100%;
+}
+
+/* Fechado, o conteúdo não ocupa lugar nenhum (nem a largura da metade da linha). */
+.income-projection__more > .disclosure:not([open]) > .disclosure__body {
+  display: none;
+}
+
+.income-projection__account {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
 }
 
 .income-projection__form {

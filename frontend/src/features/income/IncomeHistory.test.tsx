@@ -29,10 +29,25 @@ function serveLedger(incomes: FakeIncome[] = sampleIncomes()) {
   );
 }
 
+/** O painel do histórico, pelo seletor de visão (o título muda com a visão e com o dado). */
 async function openHistory() {
   const rendered = renderApp("renda");
-  const panel = await screen.findByRole("region", { name: "Histórico" });
+  const views = await screen.findByRole("group", { name: "Visão do histórico" });
+  const panel = views.closest("section") as HTMLElement;
   return { ...rendered, panel };
+}
+
+/** Dois anos e meio de um FII fictício: R$ 100 por mês até out/2025 e R$ 120 desde nov/2025. */
+function twoYears(): FakeIncome[] {
+  const list: FakeIncome[] = [];
+  for (let n = 0; n < 31; n += 1) {
+    const month = 5 + n; // de mai/2024 a nov/2026
+    const year = 2024 + Math.floor((month - 1) / 12);
+    const mm = String(((month - 1) % 12) + 1).padStart(2, "0");
+    const net = `${year}-${mm}` >= "2025-12" ? 120 : 100;
+    list.push({ pay: `${year}-${mm}-10`, record: `${year}-${mm}-01`, gross: net, net, asset: null, label: "FICT11" });
+  }
+  return list;
 }
 
 /** A tabela escondida do gráfico (a do leitor de tela), pela legenda dela. */
@@ -60,6 +75,36 @@ describe("Renda: histórico em barras", () => {
     expect(within(legend).getByText("A receber")).toBeInTheDocument();
     expect(nbsp(legend.textContent)).toContain("Total R$ 780,00");
     expect(askedFor("/api/v1/income/history").at(-1)).toBe("/api/v1/income/history?interval=month&basis=payment&group=total&value=net");
+    // O livro começa em dez/2025: sem os 12 meses anteriores, o título só diz o recebido.
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Nos últimos 12 meses entraram R$ 690,00");
+    expect(within(panel).getByText("Proventos líquidos por mês, pela data de pagamento, nos últimos 2 anos")).toBeInTheDocument();
+    expect(within(legend).queryByText("Últimos 12 meses")).not.toBeInTheDocument();
+    expect(panel.querySelector(".history-bars__window")).toBeNull();
+  });
+
+  it("com dois anos de livro, o título compara os últimos 12 meses com os 12 anteriores e os pinta de dourado", async () => {
+    serveLedger(twoYears());
+    const { panel } = await openHistory();
+    await barsTable(panel, /Proventos por mês/);
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Nos últimos 12 meses entraram R$ 1,4 mil, 20% acima dos 12 anteriores");
+    const legend = within(panel).getByRole("list", { name: "Legenda" });
+    expect(within(legend).getByText("Últimos 12 meses")).toBeInTheDocument();
+    // A soma de cada janela fica escrita sobre ela, e o resumo do desenho começa pelo título.
+    const labels = Array.from(panel.querySelectorAll(".history-bars__window-label"), (el) => nbsp(el.textContent));
+    expect(labels).toEqual(["12 anteriores: R$ 1,2 mil", "Últimos 12 meses: R$ 1,4 mil"]);
+    expect(within(panel).getByRole("img").getAttribute("aria-label")).toMatch(/^Nos últimos 12 meses entraram/);
+    const focus = Array.from(panel.querySelectorAll<SVGRectElement>(".history-bars__received")).filter((r) => r.getAttribute("fill") === "var(--series-focus)");
+    expect(focus).toHaveLength(12);
+  });
+
+  it("com o olho fechado, o título e as somas das janelas saem mascarados e o percentual fica", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    serveLedger(twoYears());
+    const { panel } = await openHistory();
+    await barsTable(panel, /Proventos por mês/);
+    expect(panel.querySelector(".panel__title")).toHaveTextContent("Nos últimos 12 meses entraram R$ ••••, 20% acima dos 12 anteriores");
+    const texts = [panel.textContent ?? "", ...Array.from(panel.querySelectorAll("[aria-label]"), (el) => el.getAttribute("aria-label") ?? "")];
+    for (const text of texts) expect(text).not.toMatch(/R\$\s*\d/);
   });
 
   it("agrupa por classe com o nome e o total de cada uma na legenda", async () => {
@@ -71,6 +116,9 @@ describe("Renda: histórico em barras", () => {
     const legend = within(panel).getByRole("list", { name: "Legenda" });
     const items = within(legend).getAllByRole("listitem").map((li) => nbsp(li.textContent));
     expect(items).toEqual(["FIIs R$ 605,00", "Ações BR R$ 130,00", "Ativos removidos R$ 45,00", " A receber", "Total R$ 780,00"]);
+    // Agrupado, o título é o do maior grupo (o recebido, sem o a receber) e as cores ficam com as classes.
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Maior classe nos últimos 12 meses: FIIs, com R$ 515,00");
+    expect(within(legend).queryByText("Últimos 12 meses")).not.toBeInTheDocument();
   });
 
   it("agrupa por segmento e por ativo", async () => {
@@ -81,9 +129,11 @@ describe("Renda: histórico em barras", () => {
     await waitFor(() => expect(within(legend()).getByText("FIIs · Tijolo")).toBeInTheDocument());
     expect(within(legend()).getByText("FIIs · Papel")).toBeInTheDocument();
     expect(within(legend()).getByText("Ações BR · Bancos")).toBeInTheDocument();
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Maior segmento nos últimos 12 meses: FIIs · Tijolo, com R$ 375,00");
     await user.selectOptions(within(panel).getByLabelText("Agrupar por"), "asset");
     await waitFor(() => expect(within(legend()).getByText("KNRI11")).toBeInTheDocument());
     expect(within(legend()).getByText("OLDX11")).toBeInTheDocument();
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Maior pagador nos últimos 12 meses: KNRI11, com R$ 375,00");
   });
 
   it("troca o intervalo, o período, a data e o valor", async () => {
@@ -92,6 +142,8 @@ describe("Renda: histórico em barras", () => {
     await user.selectOptions(within(panel).getByLabelText("Intervalo"), "quarter");
     let table = await barsTable(panel, /Proventos por trimestre/);
     expect(rowNames(table)).toContain("4º trimestre de 2026");
+    // Por trimestre, os 4 fechados do último ano (o de hoje ainda está pela metade).
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Nos 4 últimos trimestres fechados entraram R$ 540,00");
 
     await user.selectOptions(within(panel).getByLabelText("Período"), "all");
     await user.click(within(panel).getByRole("button", { name: "Data com" }));
@@ -105,6 +157,8 @@ describe("Renda: histórico em barras", () => {
     const year = within(table).getByRole("row", { name: /^2026/ });
     // 2026 bruto: 125 + 157,58 + 140 + 45 + 150 + 90.
     expect(nbsp(year.textContent)).toContain("R$ 707,58");
+    // Por ano, o último ano fechado: 2025 (pela data com, o rendimento de dezembro é de novembro).
+    expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Em 2025 entraram R$ 100,00");
     expect(within(panel).getByRole("button", { name: "Bruto" })).toHaveAttribute("aria-pressed", "true");
     expect(askedFor("/api/v1/income/history").at(-1)).toBe("/api/v1/income/history?interval=year&basis=record&group=total&value=gross");
   });
@@ -113,8 +167,10 @@ describe("Renda: histórico em barras", () => {
     serveLedger([{ pay: "2023-03-10", record: "2023-02-27", gross: 50, net: 50, asset: null, label: "OLDX11" }]);
     const { panel, user } = await openHistory();
     expect(await within(panel).findByText("Nenhum provento nesse período.")).toBeInTheDocument();
+    expect(panel.querySelector(".panel__title")).toHaveTextContent("Histórico de proventos");
     await user.selectOptions(within(panel).getByLabelText("Período"), "all");
     expect(await barsTable(panel, /Proventos por mês/)).toBeInTheDocument();
+    expect(panel.querySelector(".panel__title")).toHaveTextContent("Nenhum provento nos últimos 12 meses");
   });
 
   it("mostra o erro do servidor sem quebrar a tela", async () => {
@@ -191,6 +247,12 @@ describe("Renda: mapa de calor", () => {
     expect(askedFor("/api/v1/income/heatmap").at(-1)).toBe("/api/v1/income/heatmap?basis=record&value=gross");
   });
 
+  it("o título vira o rótulo da consulta", async () => {
+    const { panel } = await openHeatmap();
+    expect(panel.querySelector(".panel__title")).toHaveTextContent("Proventos por mês e ano");
+    expect(within(panel).getByText("Em reais, pela data de pagamento, líquidos")).toBeInTheDocument();
+  });
+
   it("sem provento nenhum, diz isso", async () => {
     server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(sampleSummary())));
     const { panel, user } = await openHistory();
@@ -211,5 +273,45 @@ describe("Renda: mapa de calor", () => {
     await user.click(within(panel).getByRole("button", { name: "Barras" }));
     await barsTable(panel, /Proventos por mês/);
     for (const text of heard()) expect(text).not.toMatch(money);
+  });
+});
+
+describe("Renda: ano por mês (visão do histórico)", () => {
+  it("é o mapa em reais, só com os números, e segue a data e o valor escolhidos", async () => {
+    serveLedger();
+    const { panel, user } = await openHistory();
+    await user.click(within(panel).getByRole("button", { name: "Ano por mês" }));
+    const table = await within(panel).findByRole("table", { name: "Proventos por ano e por mês, em reais, pela data de pagamento, líquidos" });
+    const year = within(table).getByRole("row", { name: /^2026/ });
+    expect(nbsp(year.textContent)).toContain("R$ 240,00");
+    expect(nbsp(year.textContent)).toContain("R$ 680,00");
+    expect(panel.querySelector(".panel__title")).toHaveTextContent("Proventos por mês e ano");
+    // Sem as escolhas que só valem para as barras ou para o mapa.
+    expect(within(panel).queryByLabelText("Intervalo")).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "DY" })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Bruto" }));
+    expect(await within(panel).findByRole("table", { name: /pela data de pagamento, brutos/ })).toBeInTheDocument();
+  });
+
+  it("a visão escolhida é lembrada na próxima visita", async () => {
+    serveLedger();
+    const first = await openHistory();
+    expect(within(first.panel).getByRole("button", { name: "Barras" })).toHaveAttribute("aria-pressed", "true");
+    await first.user.click(within(first.panel).getByRole("button", { name: "Ano por mês" }));
+    first.unmount();
+
+    const again = await openHistory();
+    expect(within(again.panel).getByRole("button", { name: "Ano por mês" })).toHaveAttribute("aria-pressed", "true");
+    expect(await within(again.panel).findByRole("table", { name: /Proventos por ano e por mês/ })).toBeInTheDocument();
+  });
+
+  it("com o olho fechado, nenhum real aparece", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    serveLedger();
+    const { panel, user } = await openHistory();
+    await user.click(within(panel).getByRole("button", { name: "Ano por mês" }));
+    await within(panel).findByRole("table", { name: /Proventos por ano e por mês/ });
+    expect(panel.textContent).not.toMatch(/R\$\s*\d/);
   });
 });

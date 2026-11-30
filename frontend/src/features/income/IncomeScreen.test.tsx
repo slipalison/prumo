@@ -60,9 +60,11 @@ describe("Renda: sem proventos", () => {
     expect(await screen.findByRole("button", { name: "Definir meta" })).toBeInTheDocument();
     expect(screen.getByText("Nenhum pagamento a receber lançado. Lance os proventos anunciados para vê-los aqui.")).toBeInTheDocument();
     expect(await screen.findByText("Nenhum provento lançado ainda.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Renda por ano e mês" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Quem pagou" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Visão do histórico" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /pagou/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    // A resposta da tela, sob a pergunta.
+    expect(screen.getByText("Nenhum provento recebido em 12 meses.")).toBeInTheDocument();
     // O gráfico existe e diz que não há nada.
     expect(screen.getByRole("img", { name: /nenhum provento lançado/ })).toBeInTheDocument();
   });
@@ -77,6 +79,7 @@ describe("Renda: sem proventos", () => {
     expect(within(goal).getByText("estimativa")).toBeInTheDocument();
     expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Estimativa pelo que cada cota pagou/);
     expect(within(goal).getByText(/R\$\s410,50/)).toBeInTheDocument();
+    expect(screen.getByText(/^Nenhum provento recebido em 12 meses; pela estimativa, a carteira de hoje paga ~R\$\s410,50 por mês\.$/)).toBeInTheDocument();
   });
 
   it("com o histórico ainda sendo buscado, a estimativa está indisponível", async () => {
@@ -86,6 +89,7 @@ describe("Renda: sem proventos", () => {
     await openIncome();
     const estimate = await screen.findByRole("region", { name: "Estimativa da carteira de hoje" });
     expect(within(estimate).getByText("Estimativa indisponível por enquanto.")).toBeInTheDocument();
+    expect(estimate).not.toHaveAccessibleDescription();
     expect(within(estimate).getByText(/KNRI11/)).toBeInTheDocument();
   });
 
@@ -116,11 +120,18 @@ describe("Renda: com proventos", () => {
     expect(Number(bar.getAttribute("aria-valuenow"))).toBe(Math.round(summary.goal?.percent ?? -1));
     expect(bar.getAttribute("aria-valuetext")).toMatch(/de R\$\s500,00 por mês/);
 
-    // Números do topo.
+    // A resposta da tela: o recebido de 12 meses (o fato) contra a meta.
+    expect(screen.getByText(/^Em 12 meses entraram R\$\s[\d.,]+(\smil)? \(R\$\s[\d.,]+ por mês, em média\): \d+% da meta de R\$\s500,00 por mês\.$/)).toBeInTheDocument();
+    // O número da meta diz que é o recebido.
+    expect(within(screen.getByRole("region", { name: "Meta de renda mensal" })).getByText("recebidos por mês", { exact: false })).toBeInTheDocument();
+
+    // Números do topo: a média já é o número da meta, então não se repete aqui.
     const stats = screen.getByRole("region", { name: "Resumo dos últimos 12 meses" });
     expect(within(stats).getByText("Recebido em 12 meses")).toBeInTheDocument();
     expect(within(stats).getByText("A receber")).toBeInTheDocument();
     expect(within(stats).getByText(/R\$\s90,00/)).toBeInTheDocument();
+    expect(within(stats).getByText("1 pagamento")).toBeInTheDocument();
+    expect(within(stats).queryByText("Média por mês")).not.toBeInTheDocument();
 
     // O gráfico: imagem descrita + tabela com os 12 meses.
     const chart = screen.getByRole("img", { name: /Renda dos últimos 12 meses: .* recebidos\. Maior mês: nov\/26/ });
@@ -143,24 +154,19 @@ describe("Renda: com proventos", () => {
     expect(within(upcoming as HTMLElement).getByText("KNRI11")).toBeInTheDocument();
     expect(within(upcoming as HTMLElement).getByText("30/11")).toBeInTheDocument();
 
-    // Estimativa, rotulada.
-    const estimate = screen.getByRole("region", { name: "Estimativa da carteira de hoje" });
+    // Estimativa, rotulada: o número é o título, com o bruto no subtítulo.
+    const estimate = screen.getByRole("region", { name: /^~R\$\s410,50 por mês com a carteira de hoje$/ });
+    expect(estimate).toHaveAccessibleDescription(/^Por mês, líquido do IR retido na fonte; bruto ~R\$\s422,50$/);
     expect(within(estimate).getByText("estimativa")).toBeInTheDocument();
     expect(await openTip(user, estimate, "Como a estimativa é feita")).toHaveTextContent(/Não é extrato/);
     expect(within(estimate).getByText(/ZZZZ3/)).toBeInTheDocument();
     expect(within(estimate).getByText("~R$ 10,50")).toBeInTheDocument();
 
-    // Ano × mês.
-    const table = screen.getByRole("table", { name: "Renda líquida por ano e por mês" });
-    expect(within(table).getByRole("rowheader", { name: "2026" })).toBeInTheDocument();
-    expect(within(table).getByRole("rowheader", { name: "2025" })).toBeInTheDocument();
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(14);
-
-    // Distribuição por pagador.
-    const payers = screen.getByRole("heading", { name: "Quem pagou" }).closest("section");
-    expect(within(payers as HTMLElement).getByText("KNRI11")).toBeInTheDocument();
-    expect(within(payers as HTMLElement).getByText(/60,0%/)).toBeInTheDocument();
-    expect(within(payers as HTMLElement).getByRole("group", { name: /por pagador: KNRI11 60,0%/ })).toBeInTheDocument();
+    // Distribuição por pagador: o título diz quem mais pagou; a barra na linha, a parte.
+    const payers = screen.getByRole("region", { name: "KNRI11 pagou 60,0% da renda dos últimos 12 meses" });
+    expect(within(payers).getByText("KNRI11")).toBeInTheDocument();
+    expect(within(payers).getByText("60,0%")).toBeInTheDocument();
+    expect(payers.querySelectorAll(".payers__bar")).toHaveLength(3);
 
     // Lançados (recolhidos, com a contagem).
     const list = await openLedger(user);
