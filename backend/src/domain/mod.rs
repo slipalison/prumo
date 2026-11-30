@@ -33,6 +33,7 @@ pub mod news;
 pub mod objectives;
 pub mod panel;
 pub mod performance;
+pub mod portfolio;
 pub mod price_check;
 pub mod profit;
 pub mod projection;

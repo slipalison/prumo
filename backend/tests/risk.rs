@@ -283,6 +283,7 @@ async fn risk_route_end_to_end() {
                 dec!(0)
             },
             income: dec!(0),
+            purchase_cost: dec!(0),
             quota: Quota {
                 quotas: dec!(10000),
                 value: dec(quota),

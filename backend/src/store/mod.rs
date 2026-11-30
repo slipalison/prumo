@@ -20,6 +20,7 @@ pub mod health;
 pub mod icons;
 pub mod market;
 mod news;
+pub mod portfolios;
 pub mod results;
 pub mod sectors;
 pub mod tax;
@@ -427,6 +428,7 @@ impl Store {
                 id
             }
         };
+        portfolios::ensure_first_portfolio(&mut tx, id).await?;
         tx.commit().await?;
         Ok(id)
     }

@@ -667,6 +667,7 @@ async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile
             market_value: dec!(1000),
             net_flow: dec!(0),
             income: dec!(0),
+            purchase_cost: dec!(0),
             quota: Quota {
                 quotas: dec!(10),
                 value,

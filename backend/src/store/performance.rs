@@ -21,6 +21,8 @@ pub struct Snapshot {
     pub net_flow: Decimal,
     /// Proventos líquidos recebidos no dia: retorno, não aporte.
     pub income: Decimal,
+    /// O custo da compra do dia (`domain::performance::purchase_cost`).
+    pub purchase_cost: Decimal,
     pub quota: Quota,
     pub positions: Vec<Position>,
     pub taken_at: OffsetDateTime,
@@ -42,6 +44,7 @@ struct SnapshotRow {
     market_value: Decimal,
     net_flow: Decimal,
     income: Decimal,
+    purchase_cost: Decimal,
     quota_value: Decimal,
     quotas: Decimal,
     positions: String,
@@ -59,6 +62,7 @@ impl TryFrom<SnapshotRow> for Snapshot {
             market_value: row.market_value,
             net_flow: row.net_flow,
             income: row.income,
+            purchase_cost: row.purchase_cost,
             quota: Quota {
                 quotas: row.quotas.normalize(),
                 value: row.quota_value.normalize(),
@@ -317,7 +321,10 @@ impl Store {
         date: Date,
     ) -> Result<Option<Snapshot>, StoreError> {
         let row: Option<SnapshotRow> = sqlx::query_as(
-            "select date, market_value, net_flow, income, quota_value, quotas, positions::text as positions, taken_at
+            // Nulo (foto de antes da 0045) lê como zero: a marca de
+            // `mark_missing_purchase_cost` refaz a foto.
+            "select date, market_value, net_flow, income, coalesce(purchase_cost, 0) as purchase_cost,
+                    quota_value, quotas, positions::text as positions, taken_at
                from portfolio_snapshots where user_id = $1 and date < $2
               order by date desc limit 1",
         )
@@ -361,11 +368,12 @@ impl Store {
             let column = |f: fn(&Snapshot) -> Decimal| chunk.iter().map(f).collect::<Vec<_>>();
             sqlx::query(
                 "insert into portfolio_snapshots
-                    (user_id, date, market_value, net_flow, income, quota_value, quotas, positions, taken_at)
-                 select $1, d, mv, nf, inc, qv, q, p::jsonb, t
+                    (user_id, date, market_value, net_flow, income, quota_value, quotas, positions, taken_at,
+                     purchase_cost)
+                 select $1, d, mv, nf, inc, qv, q, p::jsonb, t, pc
                    from unnest($2::date[], $3::numeric[], $4::numeric[], $5::numeric[], $6::numeric[],
-                               $7::numeric[], $8::text[], $9::timestamptz[])
-                     as x (d, mv, nf, inc, qv, q, p, t)",
+                               $7::numeric[], $8::text[], $9::timestamptz[], $10::numeric[])
+                     as x (d, mv, nf, inc, qv, q, p, t, pc)",
             )
             .bind(user)
             .bind(chunk.iter().map(|d| d.date).collect::<Vec<_>>())
@@ -376,11 +384,31 @@ impl Store {
             .bind(column(|d| d.quota.quotas))
             .bind(&positions)
             .bind(chunk.iter().map(|d| d.taken_at).collect::<Vec<_>>())
+            .bind(column(|d| d.purchase_cost))
             .execute(&mut *tx)
             .await?;
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Marca para refazer, desde a primeira foto sem o custo da compra, a série
+    /// de cada carteira que tem foto assim. A carteira que já está marcada
+    /// desde antes fica como está: remarcar trocaria o `marked_at` e a espera
+    /// da reconstrução (`REBUILD_SETTLE`) nunca venceria.
+    pub async fn mark_missing_purchase_cost(&self) -> Result<u64, StoreError> {
+        let marked = sqlx::query(
+            "select performance_mark_dirty(n.portfolio_id, n.since)
+               from (select portfolio_id, min(date) as since
+                       from portfolio_snapshots
+                      where purchase_cost is null
+                      group by portfolio_id) n
+              where not exists (select 1 from performance_rebuilds r
+                                 where r.portfolio_id = n.portfolio_id and r.dirty_since <= n.since)",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(marked.rows_affected())
     }
 
     /// Apaga a série inteira da pessoa (o livro ficou vazio).

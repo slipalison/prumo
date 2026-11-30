@@ -268,6 +268,9 @@ impl Performance {
     /// cada uma desde a própria marca até a última foto (ou ontem). Antes,
     /// baixa o preço que falta. Só roda com o lock.
     pub async fn run_pending(&self, now: OffsetDateTime) -> Result<RebuildReport, StoreError> {
+        // Foto sem o custo da compra (de antes da 0045, ou de um pod velho no
+        // canário) marca a série da carteira para refazer.
+        self.store.mark_missing_purchase_cost().await?;
         if self
             .store
             .dirty_series(now - REBUILD_SETTLE)
@@ -898,6 +901,7 @@ async fn compute_days(
             market_value: day.market_value,
             net_flow: day.net_flow,
             income: day.income,
+            purchase_cost: day.purchase_cost,
             quota: day.quota,
             positions: day.positions,
             taken_at: now,

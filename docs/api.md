@@ -24,6 +24,177 @@ montar. Requisição sem token válido recebe `401`.
 Em desenvolvimento, `AUTH_MODE=dev` aceita toda requisição como
 `DEV_USER_EMAIL`. O binário só entra nesse modo quando a variável diz isso.
 
+## Carteiras
+
+A pessoa pode ter várias carteiras independentes e ver a soma delas
+("Todas"). **Nesta versão só existe a carteira 1** (criar outra entra com a
+versão de contração do banco, `POST /portfolios`); o contrato abaixo já vale e
+é o que as rotas por carteira passam a seguir. Migração e canário em
+[`carteiras-migracao.md`](carteiras-migracao.md).
+
+A carteira 1 tem o mesmo id da pessoa. **Rota sem prefixo = carteira 1, para
+sempre**: nada do que existe hoje muda.
+
+### Prefixo `/api/v1/portfolios/{pid}/…`
+
+`pid` é o id de uma carteira da pessoa ou `all` ("Todas"). O resto do caminho,
+a query, o corpo e a resposta são os da rota sem prefixo:
+`/api/v1/portfolios/{pid}/transactions?from=2026-01-01` é
+`/api/v1/transactions?from=2026-01-01` naquela carteira. Vale para o stream
+(`/portfolios/{pid}/portfolio/stream`): o `EventSource` não manda cabeçalho, e
+por isso a carteira vai no caminho, não num cabeçalho nem na query.
+
+| Pedido | Resposta |
+|---|---|
+| `pid` que não é uuid nem `all` (`ALL`, `1`, `abc`) | `404 not_found` |
+| carteira que não existe ou é de outra pessoa | `404 not_found` |
+| rota da pessoa com prefixo (lista abaixo) | `404 not_found` |
+| `all` numa rota fora da lista de "Todas" | `422 portfolio_required` |
+| `/api/v1/portfolios/{pid}` sem resto | `404` (não é rota) |
+
+Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
+1 nunca é arquivada.
+
+**Rotas da pessoa** (só sem prefixo): `/info`, `/me`, `/portfolios`,
+`/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`
+(critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
+`/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
+`/news`, `/fii/magic-number`, `/market/*`, `/icons*`. As que marcam "está na
+carteira" (comparador, mercado, notícias, fundamentos) olham a **união** das
+carteiras da pessoa. A lista exata é `PERSON_ROUTES` em
+`backend/src/http/portfolios.rs`.
+
+**Rotas de "Todas"** (`all`), só estas: leitura de `/portfolio` (e `/stream`,
+`/month`, `/day-reference`), `/assets/{id}/references`, `/contributions`,
+`/transactions`, `/income` (e `/summary`, `/yield-on-cost`, `/projection`,
+`/history`, `/typical-months`, `/heatmap`), `/cash`, `/analysis`, `/health`,
+`/history/net-worth`, `/history/allocation`, `/performance*`, `/risk*`,
+`/agenda*`, `/results`, `/compare/returns`; os objetivos de "Todas" (`GET` e
+`POST /objectives`, `POST /objectives/impact`, `PATCH`/`DELETE
+/objectives/{id}`, `/income/goal`); e o IR (`/tax/*`, leitura e escrita), que
+em `all` é o do titular "Eu". A lista exata é `ALL_ROUTES`, no mesmo arquivo.
+
+**Proibidas em "Todas"** (`422 portfolio_required`): todo o resto, em
+particular `POST /plans`, `POST /contributions`, `PUT /goals`, escrita em
+`/assets`, `/transactions` e `/income`, `GET`/`PUT /settings/allocation`,
+`/health/rules`, `/analysis/rules`, `GET /income/entitlement` e a importação
+da B3. Em "Todas" não existe meta, regra nem ajuste do aporte: cada carteira
+tem os seus.
+
+O que "Todas" responde (a fatia de cada área implementa): a soma das carteiras
+não arquivadas. Posições do mesmo símbolo juntadas, com a quebra por carteira;
+caixa somado; lançamentos, aportes e proventos com a carteira de cada um; a
+cota de "Todas" é a conta da cota aplicada à soma do patrimônio, do fluxo, dos
+proventos e do custo da compra do dia (somar cotas não vale), e a
+transferência entre carteiras se anula no fluxo. Com uma carteira só, "Todas"
+responde exatamente o que a carteira 1 responde.
+
+### `GET /api/v1/portfolios`
+
+As carteiras da pessoa, arquivadas inclusive, na ordem dela.
+
+```json
+{
+  "portfolios": [
+    { "id": "…", "name": "Minha carteira", "position": 1, "first": true,
+      "taxpayer_id": "…", "archived": false }
+  ]
+}
+```
+
+`first`: a carteira das rotas sem prefixo. `taxpayer_id`: o titular do IR
+(nulo = carteira fora do IR). O seletor de carteira só aparece com duas ou
+mais.
+
+### Contrato para o código
+
+**Extratores** (`http/portfolios.rs`). O prefixo sai do caminho antes do
+roteamento (`rewrite_prefix`), e um guarda depois do roteamento confere a
+carteira e a lista de "Todas" para **toda** rota, inclusive a que ainda filtra
+`user_id`. O handler pega o alcance pronto:
+
+```rust
+use crate::domain::portfolio::{PortfolioId, Scope};
+use super::portfolios::WritablePortfolio;
+
+// leitura: uma carteira ou "Todas"
+pub async fn list(State(state): State<AppState>, scope: Scope, …) -> ApiResult<…> {
+    state.store.transactions(&scope, &filter).await?
+}
+
+// escrita: uma carteira só; `all` vira 422 portfolio_required
+pub async fn create(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiJson(body): ApiJson<…>,
+) -> ApiResult<…> {
+    state.store.insert_transaction(user.id, portfolio, &new).await?
+}
+```
+
+Sem prefixo, `Scope` é `Scope::One(PortfolioId::first_of(user.id))`.
+`Scope::All { user, ids }` traz as carteiras não arquivadas (nunca vazio).
+
+**Store.** Leitura recebe `&Scope`; escrita recebe `PortfolioId` (com o `user`,
+que a linha também grava):
+
+```rust
+pub async fn transactions(&self, scope: &Scope, filter: &Filter) -> Result<Vec<…>, StoreError> {
+    sqlx::query_as("select … from transactions where portfolio_id = any($1) …")
+        .bind(scope.ids())
+        …
+}
+
+pub async fn insert_transaction(&self, user: Uuid, portfolio: PortfolioId, new: &NewTransaction) -> … {
+    sqlx::query("insert into transactions (id, user_id, portfolio_id, …) values ($1, $2, $3, …)")
+        .bind(Uuid::new_v4()).bind(user).bind(portfolio.as_uuid())
+        …
+}
+```
+
+- `portfolio_id = any($1)` com `scope.ids()` vale para uma e para todas.
+- Editar ou apagar por id: `where id = $1 and portfolio_id = $2` (id de outra
+  carteira = 404, como id de outra pessoa).
+- Toda escrita grava `portfolio_id` explícito. A chave composta
+  `(portfolio_id, user_id) → portfolios (id, user_id)` recusa carteira de outra
+  pessoa; lançamento e provento só apontam para ativo da mesma carteira.
+- `on conflict` mira a chave nova, por carteira:
+  `goals (portfolio_id, asset_class)`, `allocation_settings (portfolio_id)`,
+  `health_rules (portfolio_id, rule)`, `income_events (portfolio_id,
+  external_ref) where external_ref is not null`, `income_auto_dismissed
+  (portfolio_id, external_ref)`, `portfolio_snapshots (portfolio_id, date)`,
+  `performance_rebuilds (portfolio_id)`, `goal_history (portfolio_id,
+  effective_on, asset_class)`, `assets (portfolio_id, asset_class, symbol)
+  where symbol is not null`, `transactions (portfolio_id, external_ref) where
+  external_ref is not null`.
+- `objectives.portfolio_id` nulo = objetivo de "Todas" (`POST
+  /portfolios/all/objectives`); "Todas" lê os nulos, a carteira lê os dela.
+- IR por titular: `tax_carryforward`, `tax_darf_payments`,
+  `tax_withholding_informed` têm `taxpayer_id` (o "Eu" tem o id da pessoa);
+  `on conflict (taxpayer_id, …)`. A apuração junta o livro das carteiras com
+  `portfolios.taxpayer_id` do titular.
+- `alert_seen.scope_id`: a carteira (meta, teto, objetivo, saúde) ou o titular
+  (isenção do IR).
+- Lock por carteira com a chave da carteira: `cash:{portfolio_id}`,
+  `b3_import:{portfolio_id}`; a carteira 1 tem a chave de antes.
+- Livro: `transfer_out` (origem) e `transfer_in` (destino) com o mesmo
+  `transfer_id`, quantidade e custo médio por unidade em reais; não é venda no
+  IR nem aporte/resgate em "Todas".
+- Importação da B3: `portfolio_b3_institutions (user_id, institution) →
+  portfolio_id`; corretora sem ligação pergunta na prévia.
+- Desempenho: `portfolio_snapshots.purchase_cost` (custo da compra do dia) é
+  gravado com a foto; "Todas" soma `market_value`, `net_flow`, `income` e
+  `purchase_cost` por dia.
+- Por pessoa, sem carteira: `users` (`income_auto`), `checklist_questions`,
+  `analysis_settings`, `alert_settings`, `alert_types`, `alert_link_codes`,
+  `market_follows`, `market_saved_screens`. Do mercado (de todos): cotações,
+  preços, índices, B3, CVM, fundamentos, imóveis, notícias, universo do
+  rastreador.
+- Teste com duas carteiras: `common::add_portfolio(&db.url, user, "Reserva",
+  2)`; se a tabela ainda tem a chave por pessoa (meta, ajuste do aporte,
+  regra, provento importado, IR), antes `common::release_person_keys(&db.url)`.
+
 ## Classes de ativo
 
 Sempre as sete, sempre nesta ordem:
@@ -127,6 +298,7 @@ Ativo com nota 0 não recebe aporte.
 | `asset_already_exists` | 409 | mesmo símbolo duas vezes na mesma classe |
 | `exceeds_position` | 422 | lançamento que deixaria a posição negativa em alguma data (ver [Lançamentos](#lançamentos)) |
 | `not_found` | 404 | id que não existe ou não é da pessoa |
+| `portfolio_required` | 422 | escrita (ou rota de uma carteira só) com `/portfolios/all/…` (ver [Carteiras](#carteiras)) |
 | `unreadable_file` | 422 | planilha que quebrou o leitor no servidor (só `POST /imports/b3/*`; o detalhe cita só o nome do arquivo) |
 | `payload_too_large` | 413 | envio de planilhas acima de 10 MiB (só `POST /imports/b3/*`) |
 | `preview_stale` | 409 | `POST /imports/b3/commit` com um `digest` que não é o do plano refeito agora (a carteira ou as planilhas mudaram desde a prévia) |

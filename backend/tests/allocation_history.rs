@@ -57,6 +57,7 @@ fn snapshot(date: Date, positions: Vec<Position>) -> Snapshot {
         market_value,
         net_flow: Decimal::ZERO,
         income: Decimal::ZERO,
+        purchase_cost: Decimal::ZERO,
         quota: Quota {
             quotas: market_value,
             value: Decimal::ONE,

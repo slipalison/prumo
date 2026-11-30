@@ -43,6 +43,14 @@ O dia é o de um fundo que emite cotas pelo valor do fechamento:
 A venda abaixo do fechamento (e a taxa dela) fica com as cotas de antes, que
 são as que venderam: está no fluxo (`F` é o que voltou de fato).
 
+A foto de cada dia (`portfolio_snapshots`) guarda `P` (`market_value`), `F`
+(`net_flow`), `R` (`income`) e, desde a migração 0045, `C` (`purchase_cost`).
+Com os quatro, a cota de várias carteiras juntas ("Todas") é esta mesma conta
+sobre a soma de cada um no dia — somar cotas não vale. Foto de antes da 0045
+tem `C` nulo: a reconstrução em segundo plano refaz a série da carteira (a cota
+sai igual; a conta não mudou) até não sobrar nenhuma
+([carteiras-migracao.md](carteiras-migracao.md)).
+
 **Por que o custo é de todo o dinheiro do dia.** Até 27/11/2026 a conta era
 `(P − F + R) / cotas_ontem`: o custo da compra caía inteiro sobre as cotas de
 ontem. Com uma base pequena e uma compra grande, isso não mede nada: uma cota

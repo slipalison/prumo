@@ -26,6 +26,7 @@ mod objectives;
 mod ops;
 mod panel;
 mod performance;
+pub mod portfolios;
 mod price_references;
 mod profit;
 mod projection;
@@ -209,6 +210,10 @@ impl FromRequestParts<AppState> for CurrentUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        // O guarda das carteiras já autenticou (rota com prefixo).
+        if let Some(user) = parts.extensions.get::<CurrentUser>() {
+            return Ok(user.clone());
+        }
         let identity = state.auth.authenticate(&parts.headers).await?;
         if let Some(id) = state.users.read().await.get(&identity.email) {
             return Ok(CurrentUser {
@@ -294,6 +299,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
     let api = Router::new()
         .route("/info", get(handlers::info))
         .route("/me", get(handlers::me))
+        .route("/portfolios", get(portfolios::list))
         .route("/portfolio", get(handlers::portfolio))
         .route("/portfolio/stream", get(live::portfolio_stream))
         .route("/portfolio/month", get(panel::month))
@@ -449,7 +455,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
     let shell = ServeDir::new(static_dir).fallback(ServeFile::new(index));
     let not_public = || async { StatusCode::NOT_FOUND };
 
-    Router::new()
+    let app = Router::new()
         // Os logos ficam fora do `api`: a resposta do logo traz o próprio
         // `Cache-Control` (um dia, com validador), e a camada acima o trocaria
         // por `no-store`. Mesmo prefixo, mesma autenticação.
@@ -479,6 +485,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
                 ))
                 .service(shell),
         )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            portfolios::guard,
+        ))
         .layer(middleware::from_fn(record_metrics))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -498,7 +508,9 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             HeaderValue::from_static("same-origin"),
         ))
         .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .with_state(state);
+    // O prefixo de carteira sai do caminho antes de o roteador escolher a rota.
+    portfolios::with_prefix(app)
 }
 
 /// A porta interna: sondas e métricas. A internet não alcança.

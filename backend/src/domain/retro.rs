@@ -63,6 +63,9 @@ pub struct Day {
     pub net_flow: Decimal,
     /// Proventos líquidos recebidos no dia, em centavos.
     pub income: Decimal,
+    /// O custo da compra do dia (`performance::purchase_cost`): "Todas"
+    /// refaz a conta da cota com a soma das carteiras.
+    pub purchase_cost: Decimal,
     pub quota: Quota,
     pub positions: Vec<Position>,
 }
@@ -265,6 +268,7 @@ pub fn rebuild(
             market_value: value,
             net_flow: flow,
             income: received,
+            purchase_cost: cost,
             quota: next,
             positions: positions.clone(),
         });
@@ -395,6 +399,10 @@ mod tests {
         assert_eq!(row(&days[2]), (dec!(2870), dec!(0), dec!(10)));
         assert_eq!(row(&days[3]), (dec!(2895), dec!(0), dec!(0)));
         assert_eq!(row(&days[4]), (dec!(2405), dec!(-519.5), dec!(0)));
+        // O custo da compra que a foto guarda: D1 pagou 1.001 pelo que vale
+        // 1.010; D2 pagou 800 pelo que vale 820; venda não é compra.
+        let costs: Vec<Decimal> = days.iter().map(|d| d.purchase_cost).collect();
+        assert_eq!(&costs[..5], &[dec!(9), dec!(20), dec!(0), dec!(0), dec!(0)]);
         // Fim de semana: o preço de sexta, nada se mexe.
         assert_eq!(row(&days[6]), (dec!(2405), dec!(0), dec!(0)));
         assert!((days[6].quota.value - days[4].quota.value).abs() < dec!(0.0000000001));
