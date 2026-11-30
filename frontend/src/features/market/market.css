@@ -48,6 +48,10 @@
 }
 
 .market-range__inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
   margin-top: auto;
 }
 
@@ -56,13 +60,6 @@
   .market-range:not(:has(.market-range__missing)) .market-range__inputs {
     margin-bottom: calc(var(--text-sm) * 1.5 + var(--space-1));
   }
-}
-
-.market-range__inputs {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .market-range__input {

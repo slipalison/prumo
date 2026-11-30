@@ -19,13 +19,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* O cabeçalho dos meses acompanha a rolagem: com dezenas de ativos, a coluna de
+   cada mês continua nomeada. */
 .typical__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 0 0 var(--space-1);
   color: var(--text-subtle);
   font-size: var(--text-2xs);
   font-weight: 600;
   text-align: center;
   text-transform: capitalize;
+  background: var(--surface-popover);
 }
 
 .typical__table thead th:first-child {
@@ -215,16 +221,9 @@
   }
 }
 
-/* O cabeçalho dos meses acompanha a rolagem: com dezenas de ativos, a coluna de
-   cada mês continua nomeada. No celular ele para abaixo da marca e dos botões
+/* O cabeçalho dos meses acompanha a rolagem (regra de `.typical__table thead
+   th`, no começo do arquivo). No celular ele para abaixo da marca e dos botões
    que flutuam no topo da tela. */
-.typical__table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--surface-popover);
-}
-
 @container (max-width: 999px) {
   .typical__table thead th {
     position: static;
