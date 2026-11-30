@@ -7,9 +7,10 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { IconTrash } from "../../components/icons";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
-import { formatIsoDate, formatIsoDay, KIND_LABEL, STATUS_LABEL } from "../../lib/income";
+import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
 import { STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { isoDay } from "../../lib/dates";
 
 const payer = (event: IncomeEvent) => event.symbol ?? event.display_name;
 
@@ -53,7 +54,7 @@ export function UpcomingList({
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: Math.min(index, 8) * STAGGER }}
         >
-          <span className="income-row__date">{formatIsoDay(event.pay_date)}</span>
+          <span className="income-row__date">{isoDay(event.pay_date)}</span>
           <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
           <span className="income-row__who">
             <strong>{payer(event)}</strong>
@@ -94,7 +95,7 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
         const asking = confirming === event.id;
         return (
           <li key={event.id} className="income-row income-row--event">
-            <span className="income-row__date">{formatIsoDate(event.pay_date)}</span>
+            <span className="income-row__date">{isoDay(event.pay_date, true)}</span>
             <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
             <span className="income-row__who">
               <strong>{payer(event)}</strong>
@@ -129,7 +130,7 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
               <button
                 type="button"
                 className="icon-btn icon-btn--sm icon-btn--danger"
-                aria-label={`Apagar provento de ${payer(event)} de ${formatIsoDate(event.pay_date)}`}
+                aria-label={`Apagar provento de ${payer(event)} de ${isoDay(event.pay_date, true)}`}
                 onClick={() => setConfirming(event.id)}
               >
                 <IconTrash />

@@ -1,6 +1,6 @@
 import type { Asset } from "../api/types";
 import type { IncomeKind, IncomeMonth, IncomePayer, IncomeStatus, YieldOnCost } from "../api/incomeTypes";
-import { isoDay, MONTH_SHORT } from "./dates";
+import { MONTH_SHORT } from "./dates";
 
 /** IR retido na fonte sobre o JCP pago até 31/12/2025 — a mesma regra do servidor. */
 export const JCP_WITHHOLDING_RATE = 0.15;
@@ -45,19 +45,6 @@ export function monthShort(month: string): string {
 /** `2026-11` → `nov/26`. */
 export function monthLabel(month: string): string {
   return `${monthShort(month)}/${month.slice(2, 4)}`;
-}
-
-/**
- * `2026-11-25` → `25/11/2026`. É o `isoDay` de `lib/dates` com o ano; fica aqui
- * só porque telas de fora da Renda ainda o importam (a Renda usa o `isoDay`).
- */
-export function formatIsoDate(iso: string): string {
-  return isoDay(iso, true);
-}
-
-/** `2026-11-25` → `25/11`: o `isoDay` de `lib/dates`, pelo mesmo motivo. */
-export function formatIsoDay(iso: string): string {
-  return isoDay(iso);
 }
 
 const cents = (value: number) => Math.round(value * 100) / 100;

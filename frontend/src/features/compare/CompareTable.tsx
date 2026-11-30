@@ -13,7 +13,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
-import { formatPercent } from "../../lib/format";
+import { formatMultiple, formatPercent, formatUSD } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { ratesText } from "../fundamentals/fundIndicatorsText";
@@ -26,21 +26,16 @@ const GROUP_TITLE: Record<CompareGroup, string> = {
   fund: "Fundos imobiliários",
 };
 
-const multiple = (value: number) =>
-  `${value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
-
-const usd = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" });
-
 /** O valor de uma célula na unidade da linha. Reais passam pelo olho de ocultar valores. */
 function formatValue(row: CompareRow, value: number, asset: CompareAsset, money: Money): string {
   switch (row.unit) {
     case "multiple":
-      return multiple(value);
+      return formatMultiple(value);
     case "percent":
       return formatPercent(value, 2);
     case "money":
       if (asset.currency === "BRL") return money.brl(value);
-      return asset.currency === "USD" ? usd.format(value) : `${value.toLocaleString("pt-BR")} ${asset.currency}`;
+      return asset.currency === "USD" ? formatUSD(value) : `${value.toLocaleString("pt-BR")} ${asset.currency}`;
     case "money_compact":
       return money.compact(value);
     case "text":

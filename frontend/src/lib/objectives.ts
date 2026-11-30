@@ -10,9 +10,8 @@ import type {
 } from "../api/objectivesTypes";
 import { CLASS_META } from "./assetClasses";
 import { formatPercent, plural } from "./format";
-import { formatIsoDate } from "./income";
 import type { Money } from "./money";
-import { MONTH_SHORT } from "./dates";
+import { isoDay, MONTH_SHORT } from "./dates";
 
 
 /** `2031-03` → `mar/2031`. Vazio se não for um mês. */
@@ -132,7 +131,7 @@ export function inflationSourceText(
     case "focus": {
       const years = defaults?.inflation_years;
       const span = years ? yearSpan(years) : "";
-      const day = defaults?.focus ? `, pesquisa de ${formatIsoDate(defaults.focus.survey_date)}` : "";
+      const day = defaults?.focus ? `, pesquisa de ${isoDay(defaults.focus.survey_date, true)}` : "";
       return `o IPCA esperado pelo Focus do Banco Central${span}${day}`;
     }
     case "ipca_12m":

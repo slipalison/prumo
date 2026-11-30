@@ -11,7 +11,7 @@ import type {
 import type { AssetClass } from "../api/types";
 import { tickDigits } from "./chartScale";
 import { isoDay } from "./dates";
-import { formatPercent } from "./format";
+import { formatPercent, formatPoints } from "./format";
 import type { Money } from "./money";
 
 /** O nome curto de cada origem de teto, como a tela escreve. */
@@ -66,7 +66,7 @@ export const FAMILY_METHODS: Record<ReferenceFamily, CeilingMethod[]> = {
 };
 
 /** `2026-11-19` (ou um instante, `2026-11-19T…`) → `19/11/2026`: a data como o servidor manda, sem fuso. */
-const formatIsoDay = (day: string) => isoDay(day.slice(0, 10), true);
+const dayWithYear = (day: string) => isoDay(day.slice(0, 10), true);
 
 /** Percentual com duas casas: "7,12%". */
 const pct = (value: number) => formatPercent(value, 2);
@@ -76,7 +76,7 @@ const pct = (value: number) => formatPercent(value, 2);
  * "2,25 p.p."): a conta do alvo mostra o prêmio como a pessoa o digitou.
  */
 export function pointsText(value: number): string {
-  return formatPercent(value, Math.min(Math.max(tickDigits(value), 1), 2)).replace("%", " p.p.");
+  return formatPoints(value, Math.min(Math.max(tickDigits(value), 1), 2));
 }
 
 const pp = pointsText;
@@ -104,14 +104,14 @@ export function ceilingLabel(ceiling: Ceiling | null): string {
 export function realRateText(market: MarketRates): string {
   const real = market.real_rate;
   return real
-    ? `juro real ${pct(real.percent)} em ${formatIsoDay(real.base_date)} (${real.bond})`
+    ? `juro real ${pct(real.percent)} em ${dayWithYear(real.base_date)} (${real.bond})`
     : "juro real do Tesouro ainda não lido";
 }
 
 export function cdiText(market: MarketRates): string {
   const cdi = market.cdi_12m;
   return cdi
-    ? `CDI de 12 meses ${pct(cdi.percent)} até ${formatIsoDay(cdi.to)}, ${pct(cdi.net_percent)} depois dos 15% de IR`
+    ? `CDI de 12 meses ${pct(cdi.percent)} até ${dayWithYear(cdi.to)}, ${pct(cdi.net_percent)} depois dos 15% de IR`
     : "CDI de 12 meses ainda não guardado";
 }
 

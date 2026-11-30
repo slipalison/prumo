@@ -7,7 +7,7 @@
 
 import { ASSET_CLASSES, type AssetClass, type GoalTargets } from "../../api/types";
 import { CLASS_META } from "../../lib/assetClasses";
-import { formatPercent, formatSignedPoints, joinNames } from "../../lib/format";
+import { formatPercent, formatPoints, joinNames } from "../../lib/format";
 import { IDEAL_TOLERANCE } from "../../lib/ideal";
 
 /**
@@ -24,7 +24,7 @@ export function goalGap(current: number, target: number): number {
 
 /** O módulo de uma diferença em pontos percentuais: `34,8 p.p.` (o sentido vai na palavra ao lado). */
 export function pointsMagnitude(value: number): string {
-  return formatSignedPoints(Math.abs(value)).replace(/^\+/, "");
+  return formatPoints(Math.abs(value));
 }
 
 /** Onde fica o traço de hoje no trilho do controle, de 0 a 100. */

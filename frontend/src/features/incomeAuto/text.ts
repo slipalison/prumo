@@ -1,5 +1,5 @@
 import type { PendingStockEvent, StockEventKind } from "../../api/incomeAutoTypes";
-import { formatIsoDate } from "../../lib/income";
+import { isoDay } from "../../lib/dates";
 
 /** O nome do evento em ações, como a frase usa. */
 export const STOCK_EVENT_NAME: Record<StockEventKind, string> = {
@@ -38,5 +38,5 @@ export function stockEventText(event: Pick<PendingStockEvent, "kind" | "factor">
 
 /** "A B3 anunciou bonificação de 2% em ITSA4 com data com 18/12/2025; lance no livro." */
 export function pendingSentence(event: PendingStockEvent): string {
-  return `A B3 anunciou ${stockEventText(event)} em ${event.symbol} com data com ${formatIsoDate(event.record_date)}; lance no livro.`;
+  return `A B3 anunciou ${stockEventText(event)} em ${event.symbol} com data com ${isoDay(event.record_date, true)}; lance no livro.`;
 }

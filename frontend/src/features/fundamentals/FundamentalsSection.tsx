@@ -13,8 +13,7 @@ import type { Asset } from "../../api/types";
 import { IconAlert } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
-import { formatDay, formatPercent } from "../../lib/format";
-import { formatIsoDate } from "../../lib/income";
+import { formatDay, formatMultiple, formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useAnalysisConfig } from "../analysis/useAnalysis";
@@ -22,6 +21,7 @@ import { FundMarketGrid, PriceToBook } from "./FundIndicators";
 import { Missing } from "./Missing";
 import { NOT_APPLICABLE_TEXT, QUALITY_CUTS, UNSUPPORTED_TEXT, cutNote, growthSign, notApplicableReason, type QualityCut } from "./fundamentalsText";
 import "./fundamentals.css";
+import { isoDay } from "../../lib/dates";
 
 const percent = (figure: Figure) =>
   figure.value === null ? <Missing gap={figure.gap} /> : formatPercent(figure.value * 100);
@@ -30,7 +30,7 @@ const times = (figure: Figure) =>
   figure.value === null ? (
     <Missing gap={figure.gap} />
   ) : (
-    `${figure.value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`
+    formatMultiple(figure.value, 1)
   );
 
 const reais = (money: Money, figure: Figure) =>
@@ -59,8 +59,8 @@ const count = (c: YearCount) => (c.known === 0 ? <Missing gap={c.gap} /> : `${c.
 function periodLabel(period: PeriodFigures): string {
   const twelveMonths = period.sources.some((s) => s.kind === "quarterly");
   return twelveMonths
-    ? `Últimos 12 meses, até ${formatIsoDate(period.period_end)}`
-    : `Exercício encerrado em ${formatIsoDate(period.period_end)}`;
+    ? `Últimos 12 meses, até ${isoDay(period.period_end, true)}`
+    : `Exercício encerrado em ${isoDay(period.period_end, true)}`;
 }
 
 function sourceLine(company: CompanyFundamentals): string {
@@ -68,14 +68,14 @@ function sourceLine(company: CompanyFundamentals): string {
   const checked = company.synced_at ? ` · conferido em ${formatDay(company.synced_at)}` : "";
   if (!filing) return `Fonte: CVM${checked}`;
   const doc = filing.kind === "annual" ? "DFP" : "ITR";
-  return `Fonte: CVM, ${doc} de ${formatIsoDate(filing.reference_date)}${checked}`;
+  return `Fonte: CVM, ${doc} de ${isoDay(filing.reference_date, true)}${checked}`;
 }
 
 /** De onde vêm os números do fundo: o informe mensal, a vacância e quando foi conferido. */
 function fundSourceLine(fund: FundFundamentals): string {
-  const vacancyDate = fund.vacancy_reference_date ? `; vacância do trimestre encerrado em ${formatIsoDate(fund.vacancy_reference_date)}` : "";
+  const vacancyDate = fund.vacancy_reference_date ? `; vacância do trimestre encerrado em ${isoDay(fund.vacancy_reference_date, true)}` : "";
   const checked = fund.synced_at ? ` · conferido em ${formatDay(fund.synced_at)}` : "";
-  return `Fonte: CVM, informe mensal de ${formatIsoDate(fund.reference_date).slice(3)}${vacancyDate}${checked}.`;
+  return `Fonte: CVM, informe mensal de ${isoDay(fund.reference_date, true).slice(3)}${vacancyDate}${checked}.`;
 }
 
 function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFundamentals; money: Money; rules: Rules }>) {

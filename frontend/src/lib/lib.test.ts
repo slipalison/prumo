@@ -20,10 +20,13 @@ import {
   formatCompactBRL,
   formatDateTime,
   formatDay,
+  formatMultiple,
   formatPercent,
+  formatPoints,
   formatQuantity,
   formatRelative,
   formatSignedQuantity,
+  formatUSD,
   parseDecimal,
   plural,
 } from "./format";
@@ -76,6 +79,10 @@ describe("format", () => {
     expect(nbsp(formatAxisBRL(-750))).toBe("−R$ 750");
     expect(formatPercent(-3.84)).toBe("−3,8%");
     expect(formatPercent(-0.04)).toBe("0,0%");
+    expect(formatPoints(34.8)).toBe("34,8 p.p.");
+    expect(formatMultiple(1.2)).toBe("1,20×");
+    expect(formatMultiple(-0.5, 1)).toBe("−0,5×");
+    expect(nbsp(formatUSD(1234.5))).toBe("US$ 1.234,50");
   });
 
   it("escolhe singular e plural", () => {

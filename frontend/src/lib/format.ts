@@ -66,6 +66,26 @@ export function formatSignedPoints(value: number, digits = 1): string {
   return `${formatSignedPercent(value, digits).replace("%", "")} p.p.`;
 }
 
+/**
+ * Pontos percentuais sem sinal: `34,8 p.p.` (o sentido vai na palavra ao lado,
+ * "acima" ou "abaixo"). Para a diferença com sinal, `formatSignedPoints`.
+ */
+export function formatPoints(value: number, digits = 1): string {
+  return formatPercent(value, digits).replace("%", " p.p.");
+}
+
+/** Múltiplo: `1,20×` (P/VP, dívida sobre EBITDA). */
+export function formatMultiple(value: number, digits = 2): string {
+  return `${typographicMinus(value.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }))}×`;
+}
+
+const usd = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" });
+
+/** `US$ 1.234,56`, para preço de ativo dos EUA. */
+export function formatUSD(value: number): string {
+  return typographicMinus(usd.format(Number.isFinite(value) ? value : 0));
+}
+
 /** `+R$ 12,00` / `−R$ 3,00` / `R$ 0,00`: o sinal escrito, não só a cor. */
 export function formatSignedBRL(value: number): string {
   if (Math.abs(value) < 0.005) return formatBRL(0);

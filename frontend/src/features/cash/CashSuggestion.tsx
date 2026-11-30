@@ -2,9 +2,9 @@ import { useCash } from "../../api/cashQueries";
 import type { Cash, CashMovement } from "../../api/cashTypes";
 import { Disclosure } from "../../components/Disclosure";
 import { InfoTip } from "../../components/InfoTip";
-import { formatIsoDate, formatIsoDay } from "../../lib/income";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
+import { isoDay } from "../../lib/dates";
 
 type CashSuggestionProps = {
   /** O valor do aporte digitado. */
@@ -49,7 +49,7 @@ export function CashSuggestion({ amount, included, onChange }: Readonly<CashSugg
           </>
         )}
         <InfoTip label="Como o caixa entra no aporte">
-          O caixa é o que os proventos e as vendas deixaram e ainda não foi aportado. Conta desde {formatIsoDate(cash.data.since)}.
+          O caixa é o que os proventos e as vendas deixaram e ainda não foi aportado. Conta desde {isoDay(cash.data.since, true)}.
           Aportou dinheiro de fora? Digite o valor total: só o que você incluir daqui sai do caixa.
         </InfoTip>
       </p>
@@ -112,7 +112,7 @@ function CashDetail({ cash }: Readonly<{ cash: Cash }>) {
           {keyedMovements(cash.recent).map(({ key, movement }) => (
             <li key={key}>
               <span>
-                {formatIsoDay(movement.date)} · {KIND_LABEL[movement.kind]} · {movement.label}
+                {isoDay(movement.date)} · {KIND_LABEL[movement.kind]} · {movement.label}
               </span>
               <strong>
                 {movement.kind === "contribution" ? "− " : "+ "}

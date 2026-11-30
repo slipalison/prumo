@@ -8,6 +8,7 @@ import type {
   B3LineState,
   B3OpeningBasis,
 } from "../../api/b3ImportTypes";
+import { isoDay } from "../../lib/dates";
 
 export const FILE_KIND_LABEL: Record<B3FileKind, string> = {
   trades: "Negociação",
@@ -82,9 +83,7 @@ export function reasonText(code: string, fallback: string): string {
 
 /** `2026-03-05` → `05/03/2026`. */
 export function formatIsoDate(iso: string | null): string {
-  if (!iso) return "sem data";
-  const [year, month, day] = iso.split("-");
-  return year && month && day ? `${day}/${month}/${year}` : iso;
+  return iso ? isoDay(iso, true) : "sem data";
 }
 
 export function formatBytes(bytes: number): string {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncomeMonth, IncomePayer } from "../api/incomeTypes";
-import { barGeometry, barsSummary, formatIsoDate, formatIsoDay, monthLabel, monthShort, payerSlices, previewAmounts } from "./income";
+import { barGeometry, barsSummary, monthLabel, monthShort, payerSlices, previewAmounts } from "./income";
 
 const money = (value: number) => `R$ ${value.toFixed(2)}`;
 
@@ -25,9 +25,6 @@ describe("datas e meses", () => {
     expect(monthShort("2026-11")).toBe("nov");
     expect(monthLabel("2026-01")).toBe("jan/26");
     expect(monthShort("2026-13")).toBe("2026-13");
-    expect(formatIsoDate("2026-11-25")).toBe("25/11/2026");
-    expect(formatIsoDay("2026-11-05")).toBe("05/11");
-    expect(formatIsoDate("ontem")).toBe("ontem");
   });
 });
 

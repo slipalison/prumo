@@ -10,8 +10,9 @@ import { unitOf } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { parseDecimal } from "../../lib/format";
 import { InfoTip } from "../../components/InfoTip";
-import { formatIsoDate, isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
+import { isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
 import { useMoney } from "../../lib/privacy";
+import { isoDay } from "../../lib/dates";
 
 type AddIncomeSheetProps = {
   open: boolean;
@@ -323,7 +324,7 @@ function QuantityField({ id, value, onChange, bookQuantity, entitlement, noShare
       />
       <span className="field__hint">
         {entitlement
-          ? `Em branco vale o que o livro tinha na data com (${formatIsoDate(entitlement.record_date)}).`
+          ? `Em branco vale o que o livro tinha na data com (${isoDay(entitlement.record_date, true)}).`
           : "Em branco vale o que o livro tinha na data com."}
       </span>
       {noSharesOnRecordDate && (
