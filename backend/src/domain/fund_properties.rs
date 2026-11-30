@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use time::Date;
 
-use super::fundamentals::{fold, physical_vacancy, Figure, Gap, RentalProperty};
+use super::fundamentals::{fold, physical_vacancy, Figure, Gap, RentalProperty, Vacancy};
 
 /// Casas da soma das partes da receita.
 const REVENUE_DP: u32 = 6;
@@ -174,6 +174,44 @@ pub fn vacancy_history(quarters: &[Quarter]) -> Vec<VacancyPoint> {
         .collect();
     points.sort_by_key(|p| p.reference_date);
     points
+}
+
+/// A vacância que o card Fundamentos mostra: a do informe mais novo, e, quando
+/// ele ficou sem número por preenchimento errado ([`mostly_fully_vacant`]), a do
+/// último trimestre que tem número, com a data do informe que ficou de fora.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardVacancy {
+    pub vacancy: Vacancy,
+    /// O informe mais novo, deixado de fora por [`Gap::Implausible`].
+    pub skipped: Option<Date>,
+}
+
+/// A vacância do card a partir da linha trimestral (a mesma [`vacancy_history`],
+/// para as duas visões nunca divergirem). `None` sem nenhum informe. Se o
+/// informe mais novo é `implausible` e nenhum outro tem número, o card fica com
+/// o motivo e a data do que foi deixado de fora.
+pub fn card_vacancy(history: &[VacancyPoint]) -> Option<CardVacancy> {
+    let last = history.last()?;
+    let point = |p: &VacancyPoint| Vacancy {
+        reference_date: p.reference_date,
+        value: p.value,
+        properties: p.properties,
+    };
+    if last.value.gap() != Some(Gap::Implausible) {
+        return Some(CardVacancy {
+            vacancy: point(last),
+            skipped: None,
+        });
+    }
+    let chosen = history
+        .iter()
+        .rev()
+        .find(|p| p.value.value().is_some())
+        .unwrap_or(last);
+    Some(CardVacancy {
+        vacancy: point(chosen),
+        skipped: Some(last.reference_date),
+    })
 }
 
 /// A soma das partes da receita que os imóveis para renda acabados declaram,
@@ -359,6 +397,53 @@ mod tests {
         odd.properties[0].area = None;
         odd.properties[1].vacancy = Some(dec!(-1));
         assert_eq!(vacancy_history(&[odd])[0].value.value(), Some(dec!(1)));
+    }
+
+    #[test]
+    fn the_card_shows_the_last_valid_quarter_and_says_which_one_was_left_out() {
+        let ok = |day: Date, vacancy: Decimal| VacancyPoint {
+            reference_date: day,
+            value: Figure::known(vacancy),
+            properties: 4,
+        };
+        let bad = |day: Date| VacancyPoint {
+            reference_date: day,
+            value: Figure::missing(Gap::Implausible),
+            properties: 19,
+        };
+        // Sem informe: nada.
+        assert_eq!(card_vacancy(&[]), None);
+        // O mais novo vale: é ele, sem nada de fora.
+        let fine = card_vacancy(&[
+            ok(date!(2026 - 06 - 30), dec!(0.05)),
+            ok(date!(2026 - 09 - 30), dec!(0.04)),
+        ])
+        .unwrap();
+        assert_eq!(fine.vacancy.reference_date, date!(2026 - 09 - 30));
+        assert_eq!(fine.skipped, None);
+        // O mais novo é erro de preenchimento: vale o último com número.
+        let skipped = card_vacancy(&[
+            ok(date!(2026 - 03 - 31), dec!(0.06)),
+            ok(date!(2026 - 06 - 30), dec!(0.052)),
+            bad(date!(2026 - 09 - 30)),
+        ])
+        .unwrap();
+        assert_eq!(skipped.vacancy.reference_date, date!(2026 - 06 - 30));
+        assert_eq!(skipped.vacancy.value.value(), Some(dec!(0.052)));
+        assert_eq!(skipped.skipped, Some(date!(2026 - 09 - 30)));
+        // Nenhum outro tem número: fica o motivo, com a data do que ficou de fora.
+        let none = card_vacancy(&[bad(date!(2026 - 09 - 30))]).unwrap();
+        assert_eq!(none.vacancy.value.gap(), Some(Gap::Implausible));
+        assert_eq!(none.skipped, Some(date!(2026 - 09 - 30)));
+        // Sem imóvel para renda no mais novo: o motivo de sempre, nada de fora.
+        let paper = VacancyPoint {
+            reference_date: date!(2026 - 09 - 30),
+            value: Figure::missing(Gap::NoRentalProperty),
+            properties: 0,
+        };
+        let card = card_vacancy(&[ok(date!(2026 - 06 - 30), dec!(0.05)), paper]).unwrap();
+        assert_eq!(card.vacancy.value.gap(), Some(Gap::NoRentalProperty));
+        assert_eq!(card.skipped, None);
     }
 
     #[test]

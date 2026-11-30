@@ -61,6 +61,7 @@ function fund(overrides: Partial<FundFundamentals> = {}): AssetFundamentals {
       price_to_book: { value: 0.9, gap: null },
       vacancy: { value: 0.15, gap: null },
       vacancy_reference_date: "2026-09-30",
+      vacancy_skipped: null,
       total_assets: { value: 1_100_000_000, gap: null },
       cash_share: { value: 0.064, gap: null },
       market: sampleFundMarket(),
@@ -336,6 +337,25 @@ describe("Fundamentos na folha do ativo", () => {
     expect(within(value(section, "Valor patrimonial por cota")).getByText(GAP_TEXT.no_shares)).toBeInTheDocument();
     await openSource(user, section);
     expect(section).toHaveTextContent("Fonte: CVM, informe mensal de 10/2026.");
+  });
+
+  it("vacância com o informe mais novo deixado de fora: mostra a do trimestre anterior e diz qual ficou de fora", async () => {
+    setFundamentals([fund({ vacancy: { value: 0.052, gap: null }, vacancy_reference_date: "2026-06-30", vacancy_skipped: "2026-09-30" })]);
+    const { section, user } = await openSection(/KNRI11/, "KNRI11");
+    await waitFor(() => expect(value(section, "Vacância física")).toHaveTextContent("5,2%"));
+    expect(value(section, "Vacância física")).toHaveTextContent(
+      "informe de 30/09/2026 fora: quase todos os imóveis declaram 100% vagos (trimestre de 30/06/2026)",
+    );
+    await openSource(user, section);
+    expect(section).toHaveTextContent("vacância do trimestre encerrado em 30/06/2026");
+  });
+
+  it("vacância sem trimestre válido: o motivo, e o informe que ficou de fora", async () => {
+    setFundamentals([fund({ vacancy: { value: null, gap: "implausible" }, vacancy_reference_date: "2026-09-30", vacancy_skipped: "2026-09-30" })]);
+    const { section } = await openSection(/KNRI11/, "KNRI11");
+    await waitFor(() => expect(within(value(section, "Vacância física")).getByText(GAP_TEXT.implausible)).toBeInTheDocument());
+    expect(value(section, "Vacância física")).toHaveTextContent("informe de 30/09/2026 fora: quase todos os imóveis declaram 100% vagos");
+    expect(value(section, "Vacância física")).not.toHaveTextContent("trimestre de");
   });
 
   it("sem fundamentos: diz por quê", async () => {

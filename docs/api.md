@@ -3417,6 +3417,7 @@ Números fictícios:
         "price_to_book": { "value": 0.9, "gap": null },
         "vacancy": { "value": 0.15, "gap": null },
         "vacancy_reference_date": "2026-09-30",
+        "vacancy_skipped": null,
         "total_assets": { "value": 1100000000.0, "gap": null },
         "cash_share": { "value": 0.064, "gap": null },
         "market": {
@@ -3470,6 +3471,12 @@ Números fictícios:
 - `shares`: total de ações (ON + PN) da página do emissor na B3, com as em
   tesouraria; `earnings_per_share` (LPA) e `book_value_per_share` (VPA) usam os
   12 meses de `trailing`.
+- `vacancy` e `vacancy_reference_date` do FII vêm da linha trimestral de
+  imóveis (a mesma de `GET /funds/{symbol}/properties`). `vacancy_skipped` é a
+  data do informe trimestral mais novo quando ele foi deixado de fora (quase
+  todos os imóveis com vacância de 100%, erro de preenchimento): `vacancy` é então
+  a do último trimestre com número, ou `implausible` se nenhum tem; `null` no
+  caso comum.
 - `price` e `price_to_book` do FII usam a cotação gravada no Prumo; a tela
   recalcula o P/VP com o preço ao vivo da carteira.
 - `synced_at`: a última vez que o Prumo conferiu a CVM com sucesso (empresas:

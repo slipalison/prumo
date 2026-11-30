@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use super::{decode_error, Asset, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::fund_properties::card_vacancy;
 use crate::domain::fundamentals::{
     company_metrics, coverage, fund_metrics, AssetFundamentals, Column, Coverage, Figure, Filing,
     FilingKind, FundMonth, FundReport, Gap, Line, Registration, Scope, Statement, Unsupported,
@@ -929,8 +930,14 @@ impl Store {
             .filter_map(|(symbol, _)| Market::B3.quote_symbol(symbol))
             .collect();
         let quotes = self.quotes(&symbols).await?;
-        let mut by_cnpj: HashMap<String, (FundReport, Option<Vacancy>)> = HashMap::new();
+        // A vacância vem dos imóveis guardados (a mesma linha trimestral da seção
+        // Imóveis, com a guarda do preenchimento errado); sem informe guardado
+        // ainda, vale a do informe mais novo lida pelos fundamentos.
+        let histories = self.fund_vacancy_histories(&cnpjs).await?;
+        let mut by_cnpj: HashMap<String, (FundReport, Option<Vacancy>, Option<Date>)> =
+            HashMap::new();
         for row in rows {
+            let from_properties = histories.get(&row.cnpj).and_then(|h| card_vacancy(h));
             let vacancy = match (
                 row.vacancy_reference_date,
                 row.vacancy,
@@ -948,6 +955,10 @@ impl Store {
                 }),
                 _ => None,
             };
+            let (vacancy, skipped) = match from_properties {
+                Some(card) => (Some(card.vacancy), card.skipped),
+                None => (vacancy, None),
+            };
             let report = FundReport {
                 cnpj: row.cnpj,
                 issuer: row.issuer,
@@ -960,22 +971,19 @@ impl Store {
                 total_assets: row.total_assets.map(|d| d.normalize()),
                 liquid_assets: row.liquid_assets.map(|d| d.normalize()),
             };
-            by_cnpj.insert(report.cnpj.clone(), (report, vacancy));
+            by_cnpj.insert(report.cnpj.clone(), (report, vacancy, skipped));
         }
         for (symbol, issuer) in funds {
             let found = chosen.get(issuer).and_then(|c| by_cnpj.get(&c.cnpj));
             let entry = match found {
-                Some((report, vacancy)) => {
+                Some((report, vacancy, skipped)) => {
                     let price = Market::B3
                         .quote_symbol(symbol)
                         .and_then(|s| quotes.get(&s))
                         .map(|q| q.price);
-                    AssetFundamentals::Fund(Box::new(fund_metrics(
-                        report,
-                        vacancy.as_ref(),
-                        price,
-                        synced_at,
-                    )))
+                    let mut metrics = fund_metrics(report, vacancy.as_ref(), price, synced_at);
+                    metrics.vacancy_skipped = *skipped;
+                    AssetFundamentals::Fund(Box::new(metrics))
                 }
                 None if synced_at.is_some() => {
                     AssetFundamentals::Unsupported(Unsupported::FundNotFound)

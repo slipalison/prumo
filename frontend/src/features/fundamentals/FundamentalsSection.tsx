@@ -78,6 +78,16 @@ function fundSourceLine(fund: FundFundamentals): string {
   return `Fonte: CVM, informe mensal de ${isoDay(fund.reference_date, true).slice(3)}${vacancyDate}${checked}.`;
 }
 
+/**
+ * Por que a vacância não é a do informe mais novo: quase todos os imóveis dele
+ * declaram exatamente 100% vagos (o campo preenchido com "sim"), e o Prumo não
+ * usa esse trimestre; a vacância mostrada é a do último que tem número.
+ */
+function skippedNote(fund: FundFundamentals): string {
+  const left = `informe de ${isoDay(fund.vacancy_skipped ?? "", true)} fora: quase todos os imóveis declaram 100% vagos`;
+  return fund.vacancy.value === null || !fund.vacancy_reference_date ? left : `${left} (trimestre de ${isoDay(fund.vacancy_reference_date, true)})`;
+}
+
 function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFundamentals; money: Money; rules: Rules }>) {
   const period = company.trailing;
   const reason = notApplicableReason(company.template, company.holding);
@@ -196,6 +206,7 @@ function FundBody({
           <dd>
             {percent(fund.vacancy)}
             <RuleNote cut={QUALITY_CUTS.vacancy} figure={fund.vacancy} rules={rules} />
+            {fund.vacancy_skipped && <span className="fundamentals__rule">{skippedNote(fund)}</span>}
           </dd>
         </div>
         <div>

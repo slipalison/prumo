@@ -617,3 +617,101 @@ async fn the_route_says_what_it_knows_of_each_kind_of_fund() {
     assert_eq!(lower.body["symbol"], "FICT11");
     assert_eq!(lower.body["status"], "ok");
 }
+
+const FLAGGED: &str = "44.444.444/0001-44";
+
+/// O caso do XP Malls: o informe mais novo traz quase todos os imóveis com
+/// vacância de exatamente 100% (o campo preenchido com "sim"), e o anterior
+/// tem a vacância de verdade. O card Fundamentos e a linha da seção Imóveis
+/// leem da mesma conta e nunca divergem.
+#[tokio::test]
+async fn the_fundamentals_card_skips_a_quarter_filled_with_ones_and_says_which() {
+    let db = database().await;
+    let cvm = FakeCvm::start().await;
+    let shop = |day: &str, vacancy: &str| {
+        rental(
+            FLAGGED,
+            day,
+            1,
+            &format!("SHOPPING;Rua A, 1 - Recife - PE;1000;1;-;{vacancy};0;0.2"),
+        )
+    };
+    let mut properties = vec![];
+    for _ in 0..4 {
+        properties.push(shop("2026-06-30", "0.052"));
+    }
+    for _ in 0..4 {
+        properties.push(shop("2026-09-30", "1"));
+    }
+    // Um em cinco fora de 100%: 80% em "1", o limite da guarda.
+    properties.push(shop("2026-09-30", "0"));
+    cvm.serve(
+        ROUTE_2026,
+        quarterly(
+            2026,
+            &[(FLAGGED, "2026-06-30", 1), (FLAGGED, "2026-09-30", 1)],
+            &properties,
+            &[],
+        ),
+        "\"t-2026\"",
+    )
+    .await;
+    cvm.serve(ROUTE_2025, file_2025(), "\"t-2025\"").await;
+    let user = db
+        .store
+        .ensure_user("imoveisflag@teste.local")
+        .await
+        .unwrap();
+    asset(&db.store, user, "FLAG11").await;
+    let report = |cnpj: &str, issuer: &str| FundReport {
+        cnpj: cnpj.to_owned(),
+        issuer: issuer.to_owned(),
+        isin: format!("BR{issuer}CTF000"),
+        name: "SHOPPING FICTICIO FII".to_owned(),
+        reference_date: date!(2026 - 10 - 01),
+        version: 1,
+        net_assets: Some(dec!(1000000)),
+        shares: Some(dec!(10000)),
+        total_assets: None,
+        liquid_assets: None,
+    };
+    db.store
+        .save_fund_monthly(
+            "fund_monthly:2026",
+            &[report(FLAGGED, "FLAG")],
+            &[],
+            &Validators::default(),
+            NOW,
+        )
+        .await
+        .unwrap();
+    service(&db.store, &cvm).round(NOW).await;
+
+    // Sem a guarda o card mostraria 80% (4 de 5 imóveis a 100%, todos de 1000 m²).
+    let by_symbol = db.store.fundamentals_for_user(user).await.unwrap();
+    let Some(prumo::domain::fundamentals::AssetFundamentals::Fund(fund)) = by_symbol.get("FLAG11")
+    else {
+        panic!("FLAG11: {by_symbol:?}");
+    };
+    assert_eq!(fund.vacancy.value(), Some(dec!(0.052)));
+    assert_eq!(fund.vacancy_reference_date, Some(date!(2026 - 06 - 30)));
+    assert_eq!(fund.vacancy_skipped, Some(date!(2026 - 09 - 30)));
+
+    // Pela rota, o card diz qual informe ficou de fora; a linha da seção Imóveis
+    // deixa o mesmo trimestre sem número.
+    let app = api(&db, "imoveisflag@teste.local");
+    let card = get(&app.router, "/api/v1/fundamentals").await;
+    let entry = find(&card.body["assets"], "symbol", "FLAG11");
+    assert_eq!(
+        entry["fund"]["vacancy"],
+        json!({"value": 0.052, "gap": null})
+    );
+    assert_eq!(entry["fund"]["vacancy_reference_date"], "2026-06-30");
+    assert_eq!(entry["fund"]["vacancy_skipped"], "2026-09-30");
+    let line = get(&app.router, "/api/v1/funds/FLAG11/properties").await;
+    let history = line.body["vacancy_history"].as_array().unwrap();
+    assert_eq!(history[0]["reference_date"], "2026-06-30");
+    assert_eq!(history[0]["vacancy"]["value"], 0.052);
+    assert_eq!(history[1]["reference_date"], "2026-09-30");
+    assert_eq!(history[1]["vacancy"]["gap"], "implausible");
+}

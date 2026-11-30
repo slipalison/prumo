@@ -121,6 +121,10 @@ pub struct FundMetrics {
     /// Caixa e aplicações de liquidez ÷ ativo total, de 0 a 1 ([`cash_share`]).
     pub cash_share: Figure,
     pub vacancy_reference_date: Option<Date>,
+    /// O informe trimestral mais novo, deixado de fora da vacância porque quase
+    /// todos os imóveis declaram 100% vagos (`domain::fund_properties`): a
+    /// `vacancy` é a do último trimestre que tem número.
+    pub vacancy_skipped: Option<Date>,
     pub synced_at: Option<OffsetDateTime>,
 }
 
@@ -157,6 +161,7 @@ pub fn fund_metrics(
             .map_or(Figure::missing(Gap::NotReported), Figure::known),
         cash_share: cash_share(report.liquid_assets, report.total_assets),
         vacancy_reference_date: vacancy.map(|v| v.reference_date),
+        vacancy_skipped: None,
         synced_at,
     }
 }

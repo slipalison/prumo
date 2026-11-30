@@ -122,6 +122,8 @@ export type FundFundamentals = {
   price_to_book: Figure;
   vacancy: Figure;
   vacancy_reference_date: string | null;
+  /** O informe trimestral mais novo, deixado de fora da vacância (quase todos os imóveis a 100%): `vacancy` é a do trimestre anterior. */
+  vacancy_skipped: string | null;
   /** O ativo total e o caixa (disponibilidades e aplicações de liquidez) sobre ele. */
   total_assets: Figure;
   cash_share: Figure;

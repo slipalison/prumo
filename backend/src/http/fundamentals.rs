@@ -239,6 +239,10 @@ pub struct FundDto {
     pub vacancy: FigureDto,
     #[serde(with = "iso_date_option")]
     pub vacancy_reference_date: Option<Date>,
+    /// O informe trimestral mais novo, deixado de fora da vacância por preenchimento
+    /// errado (quase todos os imóveis a 100%); `vacancy` é a do trimestre anterior.
+    #[serde(with = "iso_date_option")]
+    pub vacancy_skipped: Option<Date>,
     /// O ativo total e o caixa sobre ele (fração), do informe mensal.
     pub total_assets: FigureDto,
     pub cash_share: FigureDto,
@@ -261,6 +265,7 @@ impl From<&FundMetrics> for FundDto {
             price_to_book: m.price_to_book.into(),
             vacancy: m.vacancy.into(),
             vacancy_reference_date: m.vacancy_reference_date,
+            vacancy_skipped: m.vacancy_skipped,
             total_assets: m.total_assets.into(),
             cash_share: m.cash_share.into(),
             market: None,

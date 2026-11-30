@@ -18,7 +18,9 @@ use time::{Date, OffsetDateTime};
 
 use super::fundamentals::{lock, mark_checked};
 use super::{decode_error, Store, StoreError};
-use crate::domain::fund_properties::{FundProperty, PropertyKind, Quarter};
+use crate::domain::fund_properties::{
+    vacancy_history, FundProperty, PropertyKind, Quarter, VacancyPoint,
+};
 use crate::fund_properties::cvm::QuarterFile;
 use crate::fundamentals::download::Validators;
 
@@ -138,6 +140,65 @@ impl Store {
             quarters: written.len(),
             properties: rows.len(),
         })
+    }
+
+    /// A vacância física de cada trimestre guardado, de cada fundo (pelo CNPJ
+    /// como a CVM escreve), do mais velho ao mais novo: a mesma conta da linha de
+    /// vacância da seção Imóveis, para o card Fundamentos nunca divergir dela. Lê
+    /// só a área e a vacância dos imóveis para renda acabados. Fundo sem informe
+    /// guardado não entra.
+    pub async fn fund_vacancy_histories(
+        &self,
+        cnpjs: &[&str],
+    ) -> Result<HashMap<String, Vec<VacancyPoint>>, StoreError> {
+        if cnpjs.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let quarters: Vec<(String, Date, i32)> = sqlx::query_as(
+            "select cnpj, reference_date, version from cvm_fund_quarters
+              where cnpj = any($1) order by cnpj, reference_date",
+        )
+        .bind(cnpjs)
+        .fetch_all(&self.pool)
+        .await?;
+        let rows: Vec<(String, Date, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
+            "select cnpj, reference_date, area, vacancy from cvm_fund_properties
+              where cnpj = any($1) and kind = 'rental'
+              order by cnpj, reference_date, position",
+        )
+        .bind(cnpjs)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut rentals: HashMap<(String, Date), Vec<FundProperty>> = HashMap::new();
+        for (cnpj, reference_date, area, vacancy) in rows {
+            rentals
+                .entry((cnpj, reference_date))
+                .or_default()
+                .push(FundProperty {
+                    kind: PropertyKind::Rental,
+                    name: String::new(),
+                    address: String::new(),
+                    area: area.map(|d| d.normalize()),
+                    vacancy: vacancy.map(|d| d.normalize()),
+                    delinquency: None,
+                    revenue_share: None,
+                });
+        }
+        let mut by_fund: HashMap<String, Vec<Quarter>> = HashMap::new();
+        for (cnpj, reference_date, version) in quarters {
+            let properties = rentals
+                .remove(&(cnpj.clone(), reference_date))
+                .unwrap_or_default();
+            by_fund.entry(cnpj).or_default().push(Quarter {
+                reference_date,
+                version,
+                properties,
+            });
+        }
+        Ok(by_fund
+            .into_iter()
+            .map(|(cnpj, quarters)| (cnpj, vacancy_history(&quarters)))
+            .collect())
     }
 
     /// Os informes guardados de um fundo (pelo CNPJ como a CVM escreve), com os

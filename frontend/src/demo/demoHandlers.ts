@@ -422,6 +422,7 @@ function demoFundamentals(): AssetFundamentals[] {
         price_to_book: { value: 1.44, gap: null },
         vacancy: { value: 0.032, gap: null },
         vacancy_reference_date: "2026-09-30",
+        vacancy_skipped: null,
         total_assets: { value: 1_051_000_000, gap: null },
         cash_share: { value: 0.064, gap: null },
         market: sampleFundMarket(),

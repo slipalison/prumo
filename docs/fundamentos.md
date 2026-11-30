@@ -293,7 +293,7 @@ Análise mostrarem.
 |---|---|
 | Valor patrimonial por cota | `Patrimonio_Liquido ÷ Cotas_Emitidas` do informe mensal mais novo |
 | P/VP | cotação do Prumo ÷ valor patrimonial por cota (a folha recalcula com o preço ao vivo) |
-| Vacância física | média da `Percentual_Vacancia` dos **imóveis para renda acabados** do informe trimestral mais novo, **ponderada pela área** |
+| Vacância física | média da `Percentual_Vacancia` dos **imóveis para renda acabados** do informe trimestral mais novo, **ponderada pela área**; o informe em que quase todos os imóveis declaram 100% fica de fora, e vale o trimestre anterior (ver [Imóveis do FII](#imóveis-do-fii)) |
 | Caixa (`cash_share`) | `Total_Necessidades_Liquidez` (do `ativo_passivo`) ÷ `Valor_Ativo` (do `complemento`), do mesmo informe (mês e versão) |
 
 A vacância é a **física** (área vaga), a que a CVM publica imóvel a imóvel; a
@@ -470,12 +470,17 @@ fica sem número (`implausible`) e a tela diz por quê; a lista mostra o que cad
 imóvel declarou. Com um ou dois imóveis vale o que o fundo declarou (um prédio
 vago é possível).
 
-> **Pendente, fora desta frente:** a "Vacância física" do card Fundamentos usa o
-> informe mais novo sem essa guarda (`physical_vacancy`; a coluna
-> `cvm_fund_vacancy.vacancy_gap` só aceita `no_rental_property`), então para um
-> fundo nessa situação o card ainda mostra o número declarado. Consertar pede
-> mudar a regra de `physical_vacancy` e o `check` dessa coluna, ou ler a
-> vacância do card das tabelas de imóveis.
+**O card Fundamentos usa a mesma conta.** A "Vacância física" do card lê a linha
+trimestral guardada (`Store::fund_vacancy_histories` e `card_vacancy`), não mais a
+do informe mais novo lida à parte: as duas visões nunca divergem. Se o informe
+mais novo foi deixado de fora pela guarda acima, o card mostra a vacância do
+último trimestre que tem número, com a data (`vacancy_reference_date`), e diz qual
+informe ficou de fora (`vacancy_skipped`: "informe de 30/09/2026 fora: quase todos
+os imóveis declaram 100% vagos"); sem nenhum trimestre válido, mostra o motivo
+(`implausible`). A conta é feita na leitura, sem migração: enquanto os imóveis do
+fundo não foram lidos, vale a vacância do informe mais novo que os fundamentos
+leem (`cvm_fund_vacancy`), como antes. A regra de Qualidade da Análise que usa a
+vacância passa a ver o mesmo número.
 
 ### Conferido contra o CSV cru (arquivo de 28/11/2026)
 
@@ -598,7 +603,7 @@ pub enum AssetFundamentals {
   `net_debt_to_ebitda`, `net_debt_to_equity`.
 - `FundMetrics`: `cnpj`, `issuer`, `name`, `reference_date`, `net_assets`,
   `shares`, `nav_per_share` (o VPA da cota), `price`, `price_to_book`,
-  `vacancy`, `vacancy_reference_date`, `synced_at`.
+  `vacancy`, `vacancy_reference_date`, `vacancy_skipped`, `synced_at`.
 - Para o Graham (`analysis::PerShare { earnings, book_value }`):
   `earnings_per_share.value()` e `book_value_per_share.value()` da companhia.
 
