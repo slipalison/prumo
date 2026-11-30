@@ -22,6 +22,12 @@
   color: var(--text);
 }
 
+/* Na faixa "contra a carteira", só o número de conflitos leva cor de estado:
+   é o que trava o Importar. Zero conflito fica neutro, como os outros. */
+.import-summary__conflicts {
+  color: var(--danger);
+}
+
 .import-pick {
   display: flex;
   flex-wrap: wrap;
@@ -77,6 +83,15 @@
 /* A prévia por ativo: a tabela compacta de `layout.css` (`.data-table`), com a
    linha que abre as linhas do ativo logo abaixo dela. Sem empilhar: são nove
    colunas, e no celular a tabela rola de lado. */
+/* A prévia não usa o `DataTable` (as linhas expandem), então o bloco rola de
+   lado por conta própria. Sem isto, desde que o `.data-table` só rola com
+   `data-scrolls`, a tabela mais larga que o painel empurrava a página inteira
+   para o lado (+100 px em 1440 com três ativos). O ⓘ do cabeçalho abre na
+   camada de topo, então a rolagem não o corta. */
+.import-table-wrap {
+  overflow-x: auto;
+}
+
 .import-table {
   min-width: 880px;
 }

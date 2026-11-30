@@ -22,6 +22,7 @@ import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
+import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import {
@@ -309,10 +310,13 @@ function PreviewResult({
     { label: "Eventos", value: summary.events },
     { label: "Não entendidas", value: summary.unrecognized },
   ];
+  // Só o conflito tem cor de estado: é o único número que trava o Importar. O
+  // resto é neutro, e o vermelho nunca vai sozinho (o rótulo diz "Conflitos").
+  const conflicts = plan.summary.conflicts;
   const against: Stat[] = [
     { label: "Entram", value: entering },
     { label: "Já existem", value: existing },
-    { label: "Conflitos", value: plan.summary.conflicts },
+    { label: "Conflitos", value: <span className={cx(conflicts > 0 && "import-summary__conflicts")}>{conflicts}</span> },
     { label: "Ficam de fora", value: plan.summary.not_imported },
   ];
   return (

@@ -463,6 +463,9 @@ describe("Importar da B3", () => {
     expect(stat("Ativos")).toHaveTextContent("3");
     expect(stat("Negócios")).toHaveTextContent("3");
     expect(stat("Não entendidas")).toHaveTextContent("2");
+    // Sem conflito, o número fica neutro como os outros.
+    expect(stat("Conflitos")).toHaveTextContent("0");
+    expect(stat("Conflitos")?.firstElementChild).not.toHaveClass("import-summary__conflicts");
 
     const table = within(summary).getByRole("table");
     const rows = within(table).getAllByRole("row");
@@ -806,6 +809,7 @@ describe("Importar da B3: gravar", () => {
               ? { ...asset, conflict: { reason_code: "exceeds_position", detail: "venda passa da posicao de 3" } }
               : asset,
           ),
+          summary: { ...base.summary, conflicts: 1 },
         };
         return HttpResponse.json(preview({ plan: previews.length === 1 ? base : conflicted }));
       }),
@@ -829,6 +833,10 @@ describe("Importar da B3: gravar", () => {
     expect(alert).toHaveTextContent(/Aumente o saldo inicial ou deixe o ativo de fora/);
     // O texto do servidor (com quantidade) não aparece.
     expect(alert).not.toHaveTextContent("3");
+    // Na faixa "contra a carteira", só o número de conflitos leva a cor de estado.
+    const against = within(screen.getByRole("group", { name: "Contra a carteira" }));
+    expect(against.getByText("Conflitos").nextElementSibling?.firstElementChild).toHaveClass("import-summary__conflicts");
+    expect(against.getByText("Ficam de fora").nextElementSibling?.querySelector(".import-summary__conflicts")).toBeNull();
 
     const skip = within(screen.getByRole("listitem", { name: "PETR4" })).getByRole("switch", {
       name: "Deixar PETR4 de fora desta importação",

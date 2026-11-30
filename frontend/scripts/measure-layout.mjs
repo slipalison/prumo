@@ -100,6 +100,7 @@ const SCREENS = [
   { id: "ajustes-impostos", path: "ajustes/impostos" },
   { id: "ajustes-alertas", path: "ajustes/alertas" },
   { id: "ajustes-proventos-automaticos", path: "ajustes/proventos-automaticos" },
+  { id: "ajustes-importar-b3-previa", path: "ajustes/importar-b3", setup: async (page) => { await page.locator('input[type="file"]').setInputFiles({ name: "negociacao.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("demo") }); await page.getByRole("button", { name: "Ler planilhas" }).click(); await page.getByRole("region", { name: "O que entraria" }).waitFor(); } },
 ];
 
 const SHEETS = [

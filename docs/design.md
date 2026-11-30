@@ -1012,7 +1012,11 @@ transforma os links das subrotas numa subnavegação.
   o motivo em português.
 - Prévia: duas faixas de números (o que foi lido; e, contra a carteira,
   quantas linhas **entram**, **já existem**, **conflitam** e **ficam de
-  fora**). Tabela compacta agrupada por ativo (rola de lado no celular): classe (num ativo novo, um seletor com a sugestão; no que
+  fora**). Só o número de conflitos leva cor de estado (vermelho, quando há):
+  é o único que trava o Importar; os outros ficam neutros. Tabela compacta
+  agrupada por ativo, que rola de lado dentro do próprio bloco quando não cabe
+  (no celular e, com valores longos, no computador), sem empurrar a página:
+  classe (num ativo novo, um seletor com a sugestão; no que
   já está na carteira, a classe dele), a situação (selo com texto: "entra na carteira",
   "já está na carteira", "nada novo", "deixado de fora", mais "conflito" e
   "confira a classe"), compras, vendas, saldo dos negócios e proventos. Cada

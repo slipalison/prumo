@@ -15,6 +15,7 @@ import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
 import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
+import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
@@ -449,4 +450,5 @@ export const demoHandlers: HttpHandler[] = [
   demoObjectivesHandler,
   sampleProjectionHandler,
   http.post("/api/v1/objectives/impact", () => HttpResponse.json({ objectives: [sampleImpact()] })),
+  ...demoImportB3Handlers,
 ];
