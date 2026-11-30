@@ -1419,9 +1419,86 @@ async fn the_market_universe_is_read_in_passes() {
             .await
             .unwrap();
     assert_eq!(filings, 160);
+    // As duas passadas inteiras: a versão do leitor fica gravada.
+    let states = db.store.cvm_source_states().await.unwrap();
+    assert_eq!(states["annual:2025"].reader_version, 1);
     // Todas lidas nesta versão: a rodada seguinte, no mesmo dia, não baixa.
     service(&db.store, &cvm, Arc::clone(&codes))
         .round(NOW + time::Duration::minutes(5))
         .await;
     assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
+}
+
+/// O arquivo muda entre a primeira e a segunda passada: o que a primeira leu
+/// fica, mas a versão do leitor não é gravada como "lida por inteiro" (a
+/// próxima rodada relê o arquivo).
+#[tokio::test]
+async fn a_file_that_changes_between_passes_keeps_the_old_reader_version() {
+    let db = database().await;
+    let cvm = FakeCvm::start().await;
+    let companies: Vec<(i32, u32, Numbers, Numbers)> = (0..160)
+        .map(|i| (90_000 + i, 1, numbers(1000, 100), numbers(900, 90)))
+        .collect();
+    cvm.serve(
+        "/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv",
+        latin1(&registry()),
+        "\"cad-1\"",
+    )
+    .await;
+    let body = dfp(2025, &companies);
+    // A primeira resposta é a versão A; as seguintes, a versão B.
+    Mock::given(method("GET"))
+        .and(path(DFP_2025))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"dfp-a\"")
+                .set_body_bytes(body.clone()),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&cvm.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(DFP_2025))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"dfp-b\"")
+                .set_body_bytes(body),
+        )
+        .with_priority(2)
+        .mount(&cvm.server)
+        .await;
+    for i in 0..160 {
+        db.store
+            .save_market_issuer(
+                &format!("U{i:03}"),
+                &prumo::store::market::IssuerFacts {
+                    venue: "company",
+                    trading_name: None,
+                    total_shares: Some(dec!(1000)),
+                    cvm_code: Some(90_000 + i),
+                    cash: Vec::new(),
+                },
+                NOW,
+            )
+            .await
+            .unwrap();
+    }
+    let codes = FakeCodes::with(&[]);
+    let report = service(&db.store, &cvm, Arc::clone(&codes))
+        .round(NOW)
+        .await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    let states = db.store.cvm_source_states().await.unwrap();
+    let state = &states["annual:2025"];
+    assert_eq!(state.reader_version, 0, "leitura pela metade");
+    assert_eq!(state.scanned.len(), 150, "só a primeira passada");
+    // A rodada seguinte relê o arquivo inteiro (versão nova e leitor velho)
+    // e, com as passadas da mesma versão, grava o leitor.
+    service(&db.store, &cvm, Arc::clone(&codes))
+        .round(NOW + time::Duration::minutes(5))
+        .await;
+    let states = db.store.cvm_source_states().await.unwrap();
+    assert_eq!(states["annual:2025"].reader_version, 1);
+    assert_eq!(states["annual:2025"].scanned.len(), 160);
 }

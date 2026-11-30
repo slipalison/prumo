@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { formatBRL } from "../../lib/format";
 import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
+import {
+  sampleCompanyHistory,
+  sampleHoldingDiscount,
+  setFundamentalsHistory,
+  setHoldingView,
+} from "../../test/fundamentalsHistoryHandlers";
 import { failMarket, followSymbols, screenRequests, setMarketUniverse } from "../../test/marketHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
@@ -253,6 +259,21 @@ describe("Página de um ativo do mercado", () => {
     expect(await screen.findByRole("region", { name: "Meses em que costuma pagar" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Notícias" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Número mágico" })).not.toBeInTheDocument();
+  });
+
+  it("uma ação de fora da carteira mostra o histórico ano a ano e, se for holding, o desconto", async () => {
+    setFundamentalsHistory("ALFA4", { symbol: "ALFA4", kind: "company", company: sampleCompanyHistory(), fund: null, reason: null });
+    setHoldingView("ALFA4", { symbol: "ALFA4", kind: "holding", holding: sampleHoldingDiscount(), reason: null });
+    renderApp("analise/ativo/ALFA4");
+    const history = await screen.findByRole("region", { name: "O lucro cresceu em cada um dos últimos 4 anos" });
+    expect(within(history).getByRole("table", { name: "Indicadores de ALFA4 por ano" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "A holding vale 20,0% menos que as participações listadas" })).toBeInTheDocument();
+  });
+
+  it("um FII de fora da carteira mostra o histórico por ano e nenhum desconto de holding", async () => {
+    renderApp("analise/ativo/fake11");
+    expect(await screen.findByText("A CVM ainda não tem um ano fechado deste ativo.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /holding/ })).not.toBeInTheDocument();
   });
 
   it("um ticker fora do universo diz o que cobre, e a busca abre outro", async () => {

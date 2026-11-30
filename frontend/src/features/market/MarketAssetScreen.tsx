@@ -13,6 +13,7 @@ import { useMoney } from "../../lib/privacy";
 import { navigate } from "../../lib/route";
 import { ReturnsPanel } from "../compare/ReturnsPanel";
 import { MagicNumberSection } from "../calculators/MagicNumberSection";
+import { FundamentalsYearly } from "../fundamentals/FundamentalsHistory";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
@@ -196,6 +197,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
           </>
         )}
       </Grid>
+      <FundamentalsYearly symbol={asset.symbol} assetClass={assetClass} />
       <ReturnsPanel keys={[`${asset.symbol}:${assetClass}`]} />
       <AddAssetSheet
         open={adding}

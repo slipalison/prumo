@@ -3640,8 +3640,8 @@ O histórico ano a ano de **um símbolo** (não de um ativo da carteira: a folha
 do ativo e a página de qualquer ativo usam a mesma rota). `class` é
 `br_stocks` (padrão) ou `br_reits`; outra classe responde `kind:
 "unsupported"`. Símbolo fora de 4 a 12 letras e dígitos: `422`. O balanço é o
-que a tarefa dos fundamentos já gravou (só de quem alguém tem na carteira:
-os outros vêm `pending`); o preço e os proventos de cada ano são buscados sob
+que a tarefa dos fundamentos já gravou (as companhias das carteiras e do
+universo do mercado; fora delas, `pending`); o preço e os proventos de cada ano são buscados sob
 demanda no cache do comparador (uma conferência por símbolo por dia). Método,
 fórmulas e limites em
 [`fundamentos.md`](fundamentos.md#histórico-ano-a-ano). Números fictícios:

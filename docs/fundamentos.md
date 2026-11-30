@@ -170,7 +170,22 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   0039): o leitor de DFP passou a guardar os proventos da DVA (o payout), e
   arquivo lido por uma versão menor do leitor é lido de novo, inteiro. A versão
   é gravada pelo código que lê; o pod antigo do canário não conhece a coluna e
-  não a mexe, então não "consome" a releitura.
+  não a mexe, então não "consome" a releitura. **Com as passadas**, a versão só
+  é gravada junto com a última passada, lida inteira e da mesma versão do
+  arquivo: passada que falha ou arquivo trocado no meio deixam a versão de
+  antes (as companhias já gravadas ficam, e a próxima rodada relê o arquivo).
+- **O tamanho no banco** (medido nos arquivos de 30/11/2026, com as contas que
+  `keeps_line` guarda, a consolidada ou a individual, as duas colunas): as 336
+  companhias listadas com DFP de 2025 dão 17.276 linhas (51 por companhia); a
+  DFP de 2015, 12.636 (249 companhias); a de 2010, 11.659 (231); o ITR de 2026,
+  49.798 (968 documentos). As 16 DFP de 2010 a 2025 com os dois ITR somam
+  ~340 mil linhas em `cvm_filing_lines` — com os ~290 B por linha medidos em
+  produção, ~100 MB (~115 MB com o universo de ~400 companhias do mercado). A
+  DFP inteira dessas companhias tem 185 mil linhas só na consolidada (sem a
+  DMPL), 11 vezes mais; guardar só
+  as contas que os indicadores usam já deixa o banco do Prumo longe de 1 GB, sem
+  uma tabela de indicadores calculados à parte (a conta continua na leitura, e
+  mudar a regra não pede baixar de novo).
 - `FUNDAMENTALS_ENABLED=false` desliga as buscas; o gravado continua servido.
 - **A Agenda lê outros arquivos da CVM** com as mesmas peças (GET condicional,
   `cvm_sources`, reserva, `due_with`): o IPE do ano (fato relevante,
@@ -800,8 +815,9 @@ E por que um ativo inteiro fica sem fundamentos (`reason`):
   anos do cache de proventos.
 - **Desconto de holding:** só com a quantidade de ações declarada (5% ou mais
   de uma classe) e conferida; participação menor deixa o desconto sem número.
-  O histórico e o desconto de um ativo que ninguém tem na carteira ficam
-  `pending` (a rodada só lê as companhias e os fundos das carteiras).
+  O histórico e o desconto valem para as companhias da carteira e do universo
+  do mercado (a página de qualquer ativo monta as duas seções); papel fora dos
+  dois fica `pending`.
 
 ## Contrato para a Análise (estável)
 
