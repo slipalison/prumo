@@ -123,6 +123,17 @@ legenda. Componente novo nasce assim; componente antigo é ajustado quando a
 tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 **Desempenho › Rentabilidade contra os índices** e **Renda › Mês a mês**.
 
+### Pergunta e resposta no topo da tela
+
+- O título da tela continua sendo **a pergunta** ("Você está ganhando do
+  CDI?", "Quanto sua carteira paga?"): é a ideia de "uma pergunta por tela".
+- Logo abaixo, no `summary` do `PageHeader`, vai **a resposta em uma frase**,
+  montada pela mesma regra dos títulos-conclusão da tela ("Em 12 meses, a
+  carteira rendeu 96% do CDI: +13,95% contra +14,60%."). Quem só lê o topo sai
+  com a resposta; o resto da tela é a evidência, do resumo ao detalhe.
+- Link de navegação (Risco, Comparar ativos) vai nas ações do cabeçalho, não
+  no lugar da resposta.
+
 ### Título-conclusão
 
 - O título do painel de um gráfico é a **mensagem em uma frase**: fato, com
