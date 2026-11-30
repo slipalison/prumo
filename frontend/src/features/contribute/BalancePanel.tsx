@@ -1,13 +1,25 @@
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { PlanClass } from "../../api/types";
 import { ClassBar } from "../../components/ClassBar";
 import { Donut } from "../../components/Donut";
 import { Panel } from "../../components/Layout";
+import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
+import {
+  gapPhrase,
+  GOAL_SUBTITLE,
+  goalTitle,
+  isOnTarget,
+  PLAN_SUBTITLE,
+  planTitle,
+  SHARE_SUBTITLE,
+  shareTitle,
+} from "../portfolio/portfolioStory";
 
 /** O que o painel precisa de cada classe: o plano entrega isso, e a carteira de hoje também. */
 export type BalanceClass = Pick<PlanClass, "asset_class" | "target_percent" | "percent_before" | "percent_after" | "allocated">;
@@ -17,111 +29,162 @@ type BalancePanelProps = {
   totalBefore: number;
   totalAfter: number;
   /**
-   * `today`: antes de calcular, só como a carteira está (sem "depois", sem
-   * alternância). `plan`: com o plano, nasce no "antes" e escorrega para o
-   * "depois"; a pessoa alterna.
+   * `today`: antes de calcular, só como a carteira está (sem "depois"). `plan`:
+   * com o plano, as barras mostram o antes e o pedaço que o aporte soma; a
+   * rosca nasce no "antes" e escorrega para o "depois".
    */
   mode: "today" | "plan";
   /** O plano na tela: um plano novo escorrega de novo do "antes" para o "depois". */
   planKey?: unknown;
 };
 
+type BalanceView = "bars" | "donut";
+const VIEWS: readonly SegmentedOption<BalanceView>[] = [
+  { id: "bars", label: "Barras" },
+  { id: "donut", label: "Rosca" },
+];
+
+type Moment = "before" | "after";
+const MOMENTS: readonly SegmentedOption<Moment>[] = [
+  { id: "before", label: "Antes" },
+  { id: "after", label: "Depois" },
+];
+
+/** A distância que o painel mostra: a de hoje, ou a de depois do aporte. */
+const shareOf = (c: BalanceClass, planned: boolean) => (planned ? c.percent_after : c.percent_before);
+
+/** Uma linha por classe: o nome, "23,3% → 24,4% · meta 30,0%", a distância e a barra com o pedaço do aporte. */
+function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; planned: boolean }>) {
+  // Da mais longe para a mais perto da meta (depois do aporte, com o plano), como na Carteira.
+  const ordered = [...classes].sort(
+    (a, b) => Math.abs(shareOf(b, planned) - b.target_percent) - Math.abs(shareOf(a, planned) - a.target_percent),
+  );
+  return (
+    <ul className="plan__bars">
+      {ordered.map((c) => {
+        const gap = shareOf(c, planned) - c.target_percent;
+        return (
+          <li key={c.asset_class} className="plan__bar">
+            <div className="plan__bar-head">
+              <span className="plan__bar-label">
+                <span className="dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
+                {CLASS_META[c.asset_class].label}
+              </span>
+              <span className="plan__bar-figures">
+                <span className="plan__bar-numbers">
+                  {formatPercent(c.percent_before)}
+                  {/* A fatia muda também em quem não recebe: o aporte aumenta o
+                      total. Dourado só onde entra dinheiro. */}
+                  {planned && Math.abs(c.percent_after - c.percent_before) >= 0.05 && (
+                    <>
+                      {" → "}
+                      <span className={cx(c.allocated > 0 && "gold")}>{formatPercent(c.percent_after)}</span>
+                    </>
+                  )}
+                  <span className="muted"> · meta {formatPercent(c.target_percent)}</span>
+                </span>
+                <span className={cx("plan__bar-gap", isOnTarget(gap) && "is-on-target")}>{gapPhrase(gap)}</span>
+              </span>
+            </div>
+            <ClassBar
+              assetClass={c.asset_class}
+              current={c.percent_before}
+              target={c.target_percent}
+              after={planned ? c.percent_after : undefined}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
- * A carteira por classe, ao lado do campo do valor (docs/layout.md, 7.1): a
- * rosca e uma barra por classe com a meta. Antes do cálculo mostra "hoje"; com
- * o plano, alterna "antes" e "depois do aporte".
+ * A carteira por classe, ao lado do campo do valor (docs/layout.md, 7.1). A
+ * visão principal são as barras com a meta e a distância escrita: antes do
+ * cálculo, a carteira de hoje ("Renda Fixa está 34,8 p.p. acima da meta");
+ * com o plano, o que o aporte faz ("O aporte aproxima 4 classes da meta;
+ * Renda Fixa segue 32,4 p.p. acima"), com o pedaço dourado do aporte e o antes
+ * no começo da barra. A rosca, com a alternância Antes/Depois, é a outra visão
+ * do mesmo dado, no seletor do cabeçalho (a escolha fica lembrada).
  */
 export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }: Readonly<BalancePanelProps>) {
   const reduce = useReducedMotion();
   const money = useMoney();
   const planned = mode === "plan";
-  const [view, setView] = useState<"before" | "after">(planned && reduce ? "after" : "before");
+  const [view, setView] = useViewChoice<BalanceView>("aportar.classes", ["bars", "donut"], "bars");
+  const [moment, setMoment] = useState<Moment>(planned && reduce ? "after" : "before");
 
-  // A rosca nasce no "antes" e escorrega para o "depois" sozinha.
+  // Na rosca, o plano nasce no "antes" e escorrega para o "depois" sozinho.
   useEffect(() => {
     if (!planned || reduce) return undefined;
-    const timer = window.setTimeout(() => setView("after"), 400);
+    const timer = window.setTimeout(() => setMoment("after"), 400);
     return () => window.clearTimeout(timer);
   }, [planned, reduce, planKey]);
 
-  const shown = classes.filter((c) => c.target_percent > 0 || c.percent_before > 0);
+  const shown = classes.filter((c) => c.target_percent > 0 || c.percent_before > 0 || c.percent_after > 0);
   if (shown.length === 0) return null;
 
-  const now = !planned || view === "before" ? "hoje" : "depois do aporte";
+  const showAfter = planned && moment === "after";
+  const when = planned ? (showAfter ? "depois do aporte" : "hoje") : "";
+  const barsTitle = planned
+    ? planTitle(shown.map((c) => ({ assetClass: c.asset_class, target: c.target_percent, before: c.percent_before, after: c.percent_after })))
+    : goalTitle(shown.map((c) => ({ assetClass: c.asset_class, current: c.percent_before, target: c.target_percent })));
+  const donutTitle = shareTitle(
+    shown.map((c) => ({ assetClass: c.asset_class, share: showAfter ? c.percent_after : c.percent_before })),
+    when,
+  );
+  const fallback = planned ? "A carteira depois do aporte" : "A carteira hoje";
 
   return (
     <Panel
       className="plan-balance"
-      title={`A carteira ${now}`}
+      title={(view === "bars" ? barsTitle : donutTitle) ?? fallback}
+      subtitle={view === "bars" ? (planned ? PLAN_SUBTITLE : GOAL_SUBTITLE) : SHARE_SUBTITLE}
       infoLabel="Como ler a carteira"
       info={
         planned
-          ? "Cada barra é uma classe. O traço com o peso marca a meta; o trecho dourado é o que este aporte soma."
-          : "Cada barra é uma classe. O traço com o peso marca a meta. Calcule um aporte para ver como ela fica depois."
+          ? "Cada barra é uma classe. O traço com o peso marca a meta; o trecho dourado é o que este aporte soma. A distância escrita é a de depois do aporte; até 0,5 p.p. conta como na meta."
+          : "Cada barra é uma classe. O traço com o peso marca a meta; até 0,5 p.p. de distância conta como na meta. Calcule um aporte para ver como ela fica depois."
       }
-      actions={
-        planned ? (
-          <fieldset className="segmented" aria-label="Comparar">
-            {(["before", "after"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={cx("segmented__option", view === option && "is-active")}
-                aria-pressed={view === option}
-                onClick={() => setView(option)}
-              >
-                {view === option && <motion.span layoutId="plan-view" className="segmented__knob" />}
-                <span className="segmented__label">{option === "before" ? "Antes" : "Depois"}</span>
-              </button>
-            ))}
-          </fieldset>
-        ) : undefined
-      }
+      actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}
     >
-      <div className="plan-balance__body">
-        <Donut
-          size={132}
-          thickness={12}
-          label={`Carteira ${now}`}
-          segments={classes.map((c) => ({
-            key: c.asset_class,
-            value: view === "before" ? c.percent_before : c.percent_after,
-            color: classColor(c.asset_class),
-            label: CLASS_META[c.asset_class].label,
-          }))}
-        >
-          <span className="donut__caption">{view === "before" ? "hoje" : "depois"}</span>
-          <strong className="donut__number donut__number--sm">{money.compact(view === "before" ? totalBefore : totalAfter)}</strong>
-        </Donut>
-        <ul className="plan__bars">
-          {shown.map((c) => (
-            <li key={c.asset_class} className="plan__bar">
-              <div className="plan__bar-head">
-                <span className="plan__bar-label">
-                  <span className="dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
-                  {CLASS_META[c.asset_class].label}
-                </span>
-                <span className="plan__bar-numbers">
-                  {formatPercent(c.percent_before)}
-                  {planned && c.allocated > 0 && (
-                    <>
-                      {" → "}
-                      <span className="gold">{formatPercent(c.percent_after)}</span>
-                    </>
-                  )}
-                  <span className="muted"> / {formatPercent(c.target_percent)}</span>
-                </span>
-              </div>
-              <ClassBar
-                assetClass={c.asset_class}
-                current={c.percent_before}
-                target={c.target_percent}
-                after={view === "after" ? c.percent_after : c.percent_before}
-              />
-            </li>
-          ))}
-        </ul>
-      </div>
+      {view === "bars" ? (
+        <ClassBars classes={shown} planned={planned} />
+      ) : (
+        <div className="plan-balance__body">
+          <Donut
+            size={132}
+            thickness={12}
+            label={donutTitle ?? fallback}
+            segments={classes.map((c) => ({
+              key: c.asset_class,
+              value: showAfter ? c.percent_after : c.percent_before,
+              color: classColor(c.asset_class),
+              label: CLASS_META[c.asset_class].label,
+            }))}
+          >
+            <span className="donut__caption">{showAfter ? "depois" : "hoje"}</span>
+            <strong className="donut__number donut__number--sm">{money.compact(showAfter ? totalAfter : totalBefore)}</strong>
+          </Donut>
+          <div className="plan-balance__side">
+            {planned && (
+              <Segmented label="Comparar" options={MOMENTS} value={moment} onChange={setMoment} className="plan-balance__moment" />
+            )}
+            <ul className="sector-legend plan-balance__legend">
+              {[...shown]
+                .sort((a, b) => shareOf(b, showAfter) - shareOf(a, showAfter))
+                .map((c) => (
+                  <li key={c.asset_class} className="sector-legend__item">
+                    <span className="sector-legend__dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
+                    <span className="sector-legend__name">{CLASS_META[c.asset_class].label}</span>
+                    <span className="sector-legend__value">{formatPercent(shareOf(c, showAfter))}</span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </Panel>
   );
 }

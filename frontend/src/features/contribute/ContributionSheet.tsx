@@ -80,11 +80,15 @@ function ContributionForm({ plan, marks, cashIncluded, onRegistered }: Readonly<
         })}
       </ul>
 
+      {/* O total em destaque, e logo embaixo dele, menor, quanto sai do caixa:
+          os dois andam juntos, separados do aviso de quem ficou de fora. */}
       <div className="contribution-form__total">
         <span>Total</span>
         <strong>{money.brl(body.amount)}</strong>
+        {(body.cash_used ?? 0) > 0 && (
+          <span className="contribution-form__cash">{money.brl(body.cash_used ?? 0)} deste aporte saem do caixa.</span>
+        )}
       </div>
-      {(body.cash_used ?? 0) > 0 && <p className="field__hint">{money.brl(body.cash_used ?? 0)} deste aporte saem do caixa.</p>}
       {left > 0 && (
         <p className="field__hint">
           {left} {plural(left, ["ativo ficou", "ativos ficaram"])} de fora deste registro.

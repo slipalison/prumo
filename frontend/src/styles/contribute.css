@@ -279,6 +279,7 @@
 }
 
 .plan-card__name {
+  min-height: 1.35em;
   overflow: hidden;
   color: var(--text-subtle);
   font-size: var(--text-sm);
@@ -286,11 +287,12 @@
   white-space: nowrap;
 }
 
+/* O valor e "cotas × preço" logo abaixo do nome, na mesma altura em todos os
+   cartões da linha; as referências e o "Comprei" vão para o rodapé. */
 .plan-card__foot {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: auto;
   padding-top: var(--space-1);
 }
 
@@ -319,6 +321,11 @@
   align-items: center;
   gap: 0 var(--space-3);
   margin-top: var(--space-2);
+}
+
+/* Sem referências, o "Comprei" desce sozinho para o rodapé. */
+.plan-card__foot + .plan-card__actions {
+  margin-top: auto;
 }
 
 .plan-card__buy {
@@ -378,7 +385,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px var(--space-2);
-  margin-top: var(--space-1);
+  margin-top: auto;
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
@@ -491,6 +498,20 @@
   grid-column: 2;
 }
 
+/* Painel largo: a ação vai para a direita da frase, na mesma linha do aviso. */
+@container (min-width: 560px) {
+  .plan-notices .notice {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+
+  .plan-notices .notice__action {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .plan-notices .link-btn {
     min-height: 28px;
@@ -524,10 +545,12 @@
   }
 }
 
+/* O prumo da meta sobe 14 px acima da barra: o vão deixa o texto da linha de
+   cima livre dele. */
 .plan__bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 14px;
 }
 
 .plan__bar-head {
@@ -545,9 +568,46 @@
   font-weight: 600;
 }
 
+.plan__bar-figures {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-2);
+  margin-left: auto;
+}
+
 .plan__bar-numbers {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* A distância até a meta (depois do aporte, com o plano): texto neutro, a
+   palavra diz o sentido. */
+.plan__bar-gap {
+  color: var(--text-muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plan__bar-gap.is-on-target {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+/* A rosca (a outra visão): ao lado, a alternância Antes/Depois e a legenda escrita. */
+.plan-balance__side {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  /* A legenda não se espalha pelo painel: o nome e a parte ficam perto. */
+  max-width: 340px;
+}
+
+.plan-balance__moment {
+  align-self: flex-start;
 }
 
 /* "Registrar N comprados": no canto do cabeçalho do resultado, no desktop; no celular e
@@ -673,17 +733,28 @@
 }
 
 .contribution-form__total {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
+  column-gap: var(--space-3);
   padding: var(--space-1) var(--space-1) 0;
   font-weight: 600;
 }
 
 .contribution-form__total strong {
+  justify-self: end;
   color: var(--gold-text);
   font-family: var(--font-display);
   font-size: 1.5rem;
+}
+
+/* Quanto sai do caixa: sob o total, alinhado com ele, no peso do detalhe. */
+.contribution-form__cash {
+  grid-column: 1 / -1;
+  justify-self: end;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 
@@ -894,14 +965,6 @@
 @container (max-width: 560px) {
   .plan__items.grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* Painel estreito: as barras já dizem tudo (cada uma é um `meter` com o antes e
-   o depois por extenso); a rosca sai para a página não crescer no celular. */
-@container (max-width: 460px) {
-  .plan-balance .donut {
-    display: none;
   }
 }
 

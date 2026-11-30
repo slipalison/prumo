@@ -278,7 +278,10 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                           <AssetIcon symbol={item.symbol} name={item.display_name} assetClass={item.asset_class} treasury={item.treasury} />
                           <strong className={cx("plan-card__symbol", (!item.symbol || item.treasury) && "plan-card__symbol--name")}>{name}</strong>
                         </div>
-                        {item.symbol && !item.treasury && <span className="plan-card__name">{item.display_name}</span>}
+                        {/* A linha do nome existe em todo cartão (vazia no título do
+                            Tesouro e no ativo sem ticker, que já têm o nome no
+                            título): o valor cai na mesma altura em todos. */}
+                        <span className="plan-card__name">{item.symbol && !item.treasury ? item.display_name : ""}</span>
                         {mark ? (
                           <div className="plan-card__foot">
                             <span className="plan-card__value">{money.brl(markValue(mark))}</span>

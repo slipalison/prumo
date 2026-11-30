@@ -37,23 +37,46 @@ describe("Aportar", () => {
     const plans = getDb().requests.filter((r) => r.path === "/api/v1/plans");
     expect(plans.at(-1)?.body).toEqual({ amount: 6000 });
 
+    // As barras dizem o que o aporte faz com a distância de cada classe até a meta.
+    const balance = within(result).getByRole("region", { name: "O aporte aproxima 4 classes da meta; Renda Fixa segue 32,4 p.p. acima" });
+    expect(within(balance).getAllByRole("meter").length).toBeGreaterThan(0);
+    expect(balance).toHaveTextContent("70,8% → 67,4% · meta 35,0%32,4 p.p. acima");
+    expect(within(balance).queryByRole("group", { name: "Comparar" })).toBeNull();
+
+    // A rosca, com o antes e o depois, é a outra visão do mesmo painel.
+    await user.click(within(balance).getByRole("button", { name: "Rosca" }));
     const compare = within(result).getByRole("group", { name: "Comparar" });
     await user.click(within(compare).getByRole("button", { name: "Antes" }));
-    expect(within(result).getByRole("heading", { name: "A carteira hoje" })).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: "Renda Fixa é 70,8% da carteira hoje" })).toBeInTheDocument();
     await user.click(within(compare).getByRole("button", { name: "Depois" }));
-    expect(within(result).getByRole("heading", { name: "A carteira depois do aporte" })).toBeInTheDocument();
-    expect(within(result).getAllByRole("meter").length).toBeGreaterThan(0);
+    expect(within(result).getByRole("heading", { name: "Renda Fixa é 67,4% da carteira depois do aporte" })).toBeInTheDocument();
+  });
+
+  it("com o plano na tela, o único primário é registrar; refazer a conta vira secundário", async () => {
+    const { user, input } = await openCalculator();
+    await user.type(input, "600000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    await screen.findByRole("region", { name: "Resultado do aporte" });
+    const again = screen.getByRole("button", { name: "Recalcular" });
+    expect(again).toHaveClass("btn--ghost");
+    expect(document.querySelectorAll(".btn--primary")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Registrar/ })).toHaveClass("btn--primary");
+    await user.click(again);
+    await waitFor(() => expect(getDb().requests.filter((r) => r.path === "/api/v1/plans")).toHaveLength(2));
+    // Mudar o valor descarta o plano: "Calcular" volta a ser o primário.
+    await user.type(input, "1");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Calcular/ })).toHaveClass("btn--primary"));
   });
 
   it("a ordem no DOM (e na leitura) é campo, carteira, o que comprar; o CSS não a reordena", async () => {
     const { user, input } = await openCalculator();
-    const before = await screen.findByRole("heading", { name: "A carteira hoje" });
+    const before = await screen.findByRole("heading", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
     expect(input.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    const balance = within(result).getByRole("heading", { name: /A carteira (hoje|depois do aporte)/ });
+    const balance = within(result).getByRole("heading", { name: /O aporte aproxima/ });
     const buy = within(result).getByRole("heading", { name: /Compre 4 ativos/ });
     expect(input.compareDocumentPosition(balance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(balance.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -725,9 +748,13 @@ describe("Comprei, por ativo", () => {
 });
 
 describe("A carteira ao lado do campo", () => {
-  it("antes do cálculo mostra a carteira de hoje, sem alternância", async () => {
-    await openCalculator();
-    expect(await screen.findByRole("heading", { name: "A carteira hoje" })).toBeInTheDocument();
+  it("antes do cálculo mostra a carteira de hoje, com a distância da meta e sem antes/depois", async () => {
+    const { user } = await openCalculator();
+    const panel = await screen.findByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
+    expect(panel).toHaveTextContent("70,8% · meta 35,0%35,8 p.p. acima");
+    expect(screen.queryByRole("group", { name: "Comparar" })).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Rosca" }));
+    expect(screen.getByRole("heading", { name: "Renda Fixa é 70,8% da carteira" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Comparar" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Resultado do aporte" })).toBeNull();
   });
@@ -737,10 +764,10 @@ describe("A carteira ao lado do campo", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    expect(within(result).getByRole("group", { name: "Comparar" })).toBeInTheDocument();
+    expect(within(result).getByRole("group", { name: "Ver a carteira por classe como" })).toBeInTheDocument();
     const headings = within(result)
       .getAllByRole("heading")
       .map((h) => h.textContent ?? "");
-    expect(headings.findIndex((t) => /A carteira/.test(t))).toBeLessThan(headings.findIndex((t) => /Compre 4/.test(t)));
+    expect(headings.findIndex((t) => /O aporte aproxima/.test(t))).toBeLessThan(headings.findIndex((t) => /Compre 4/.test(t)));
   });
 });
