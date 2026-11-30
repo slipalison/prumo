@@ -29,11 +29,12 @@ export function attentionWhere(dimensions: readonly Dimension[]): string | null 
 
 /**
  * A linha de baixo do veredito quando há ponto a ver: onde eles estão e de
- * quantas regras medidas saíram ("6 em Diversificação; 13 das 26 regras com o
- * que medir passaram do seu limite.").
+ * quantas regras medidas saíram ("6 em Diversificação; 13 das 26 regras
+ * medidas passaram do limite."). Curta de propósito: cabe numa linha no
+ * cartão do veredito em 1920.
  */
 export function verdictHint(dimensions: readonly Dimension[], attention: number, measured: number): string {
-  const passed = `${attention} das ${measured} regras com o que medir ${plural(attention, ["passou", "passaram"])} do seu limite.`;
+  const passed = `${attention} das ${measured} regras medidas ${plural(attention, ["passou", "passaram"])} do limite.`;
   const where = attentionWhere(dimensions);
   if (!where) return `${passed.charAt(0).toUpperCase()}${passed.slice(1)}`;
   return `${where.charAt(0).toUpperCase()}${where.slice(1)}${attention === 1 ? ":" : ";"} ${passed}`;

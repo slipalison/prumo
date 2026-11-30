@@ -40,16 +40,16 @@ describe("attentionWhere", () => {
 describe("verdictHint", () => {
   it("onde estão os pontos e de quantas regras medidas saíram", () => {
     const dims = [dimension("diversification", 9, 6), dimension("dividends", 5, 3), dimension("returns", 6, 2), dimension("quality", 6, 2)];
-    expect(verdictHint(dims, 13, 26)).toBe("6 em Diversificação; 13 das 26 regras com o que medir passaram do seu limite.");
+    expect(verdictHint(dims, 13, 26)).toBe("6 em Diversificação; 13 das 26 regras medidas passaram do limite.");
   });
 
   it("um ponto só, no singular", () => {
     expect(verdictHint([dimension("returns", 6, 1), dimension("quality", 27, 0)], 1, 33)).toBe(
-      "Em Rentabilidade: 1 das 33 regras com o que medir passou do seu limite.",
+      "Em Rentabilidade: 1 das 33 regras medidas passou do limite.",
     );
   });
 
   it("sem a contagem por dimensão (o servidor contou), só o total", () => {
-    expect(verdictHint([dimension("returns", 6, 0)], 2, 6)).toBe("2 das 6 regras com o que medir passaram do seu limite.");
+    expect(verdictHint([dimension("returns", 6, 0)], 2, 6)).toBe("2 das 6 regras medidas passaram do limite.");
   });
 });

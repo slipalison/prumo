@@ -72,7 +72,7 @@ describe("tela Análise", () => {
     const verdict = card("Resumo");
     expect(verdict.getByText("13 pontos a ver")).toBeInTheDocument();
     // O veredito diz onde está a maior parte dos pontos.
-    expect(verdict.getByText("6 em Diversificação; 13 das 26 regras com o que medir passaram do seu limite.")).toBeInTheDocument();
+    expect(verdict.getByText("6 em Diversificação; 13 das 26 regras medidas passaram do limite.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ajustar as regras" })).toHaveAttribute("href", "#/ajustes/analise");
   });
 
@@ -639,7 +639,7 @@ describe("tela Análise", () => {
     analysisState().analysis = base;
     await openAnalysis();
     expect(card("Resumo").getByText("1 ponto a ver")).toBeInTheDocument();
-    expect(card("Resumo").getByText("Em Rentabilidade: 1 das 33 regras com o que medir passou do seu limite.")).toBeInTheDocument();
+    expect(card("Resumo").getByText("Em Rentabilidade: 1 das 33 regras medidas passou do limite.")).toBeInTheDocument();
   });
 
   it("mostra o erro com tentar de novo", async () => {
