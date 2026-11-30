@@ -25,6 +25,7 @@ pub mod icons;
 pub mod income;
 pub mod income_auto;
 pub mod live;
+pub mod news;
 pub mod objectives;
 pub mod performance;
 pub mod projection;
@@ -59,6 +60,8 @@ use crate::income::IncomeService;
 use crate::income_auto::{B3Listed, IncomeAutoService};
 use crate::live::yahoo::YahooStreamer;
 use crate::live::LiveQuotes;
+use crate::news::google::GoogleNews;
+use crate::news::NewsService;
 use crate::quotes::{QuoteError, QuoteProvider, SymbolMatch, YahooProvider};
 use crate::sectors::SectorService;
 use crate::service::QuoteService;
@@ -262,6 +265,15 @@ pub async fn run(config: Config) -> Result<(), StartError> {
             Arc::new(FundosNet::new(http.clone())),
         ))
         .spawn(agenda::CHECK_EVERY);
+    }
+    // Noticias dos ativos (so titulo, veiculo, data e link), do RSS publico do
+    // Google Noticias: so o ticker sai do app, e so com as fontes ligadas.
+    if config.quotes_enabled {
+        Arc::new(NewsService::new(
+            store.clone(),
+            Arc::new(GoogleNews::new(http.clone())),
+        ))
+        .spawn(news::CHECK_EVERY);
     }
     let icons = Arc::new(IconService::new(store.clone(), logos));
     if icons.enabled() {

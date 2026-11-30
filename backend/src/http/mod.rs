@@ -18,6 +18,7 @@ mod income_auto;
 mod income_history;
 mod ledger;
 mod live;
+mod news;
 mod objectives;
 mod ops;
 mod panel;
@@ -345,6 +346,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/agenda", get(agenda::show))
         .route("/agenda/unusual-income", get(agenda::unusual_income))
         .route("/results", get(results::list))
+        .route("/news", get(news::list))
+        .route("/fii/magic-number", get(news::magic_number))
         .route(
             "/income/goal",
             get(income::get_goal)

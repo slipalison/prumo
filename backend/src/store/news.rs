@@ -1,0 +1,222 @@
+//! Notícias dos ativos no Postgres (migração 0042): título, veículo, data e
+//! link de cada manchete, por ticker, e a vez de cada réplica buscar um ticker.
+//!
+//! Tudo é referência compartilhada entre as carteiras. Toda escrita é uma
+//! transação curta com `pg_advisory_xact_lock`; nenhuma conexão fica presa
+//! durante a rede.
+
+use std::collections::BTreeMap;
+
+use sqlx::FromRow;
+use time::OffsetDateTime;
+
+use super::{decode_error, Store, StoreError};
+use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::news::{clean_symbol, searchable_name, Headline};
+
+/// Uma notícia guardada, ligada a um ticker.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct StoredNews {
+    pub symbol: String,
+    pub item_id: String,
+    pub title: String,
+    pub outlet: Option<String>,
+    pub published_at: OffsetDateTime,
+    pub url: String,
+}
+
+#[derive(FromRow)]
+struct HeldRow {
+    asset_class: String,
+    symbol: String,
+    listed_on_b3: bool,
+    treasury: bool,
+    display_name: String,
+}
+
+fn pg_interval(duration: time::Duration) -> String {
+    format!("{} seconds", duration.whole_seconds())
+}
+
+impl Store {
+    /// Os tickers da B3 de todas as carteiras, cada um com os nomes (já
+    /// tratados) pelos quais uma manchete também o cita.
+    pub async fn news_wanted(&self) -> Result<BTreeMap<String, Vec<String>>, StoreError> {
+        let rows: Vec<HeldRow> = sqlx::query_as(
+            "select distinct asset_class, symbol, listed_on_b3, treasury, display_name
+               from assets where symbol is not null",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut wanted: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in rows {
+            let class = AssetClass::parse(&row.asset_class)
+                .ok_or_else(|| decode_error(&row.asset_class))?;
+            if class.market_of(row.listed_on_b3, row.treasury) != Market::B3 {
+                continue;
+            }
+            let Some(symbol) = clean_symbol(&row.symbol) else {
+                continue;
+            };
+            let names = wanted.entry(symbol.clone()).or_default();
+            if let Some(name) = searchable_name(&row.display_name, &symbol) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        Ok(wanted)
+    }
+
+    /// A vez de buscar as notícias de um ticker: `true` para quem marcou
+    /// primeiro, e só se a última busca venceu (`ttl`), a última falha já
+    /// esperou `retry` e ninguém está buscando (`lease`).
+    pub async fn claim_news_fetch(
+        &self,
+        symbol: &str,
+        now: OffsetDateTime,
+        ttl: time::Duration,
+        retry: time::Duration,
+        lease: time::Duration,
+    ) -> Result<bool, StoreError> {
+        let claimed: Option<(String,)> = sqlx::query_as(
+            "insert into news_fetches as f (symbol, claimed_until)
+             values ($1, $2::timestamptz + $5::interval)
+             on conflict (symbol) do update set claimed_until = excluded.claimed_until
+              where (f.fetched_at is null or f.fetched_at <= $2::timestamptz - $3::interval)
+                and (f.last_error is null or f.attempted_at is null
+                     or f.attempted_at <= $2::timestamptz - $4::interval)
+                and (f.claimed_until is null or f.claimed_until <= $2::timestamptz)
+             returning symbol",
+        )
+        .bind(symbol)
+        .bind(now)
+        .bind(pg_interval(ttl))
+        .bind(pg_interval(retry))
+        .bind(pg_interval(lease))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(claimed.is_some())
+    }
+
+    /// Grava as manchetes de um ticker (as que já estavam seguem como estão) e
+    /// marca a busca como feita.
+    pub async fn save_news(
+        &self,
+        symbol: &str,
+        headlines: &[Headline],
+        now: OffsetDateTime,
+    ) -> Result<usize, StoreError> {
+        let ids: Vec<&str> = headlines.iter().map(|h| h.item_id.as_str()).collect();
+        let titles: Vec<&str> = headlines.iter().map(|h| h.title.as_str()).collect();
+        let outlets: Vec<Option<&str>> = headlines.iter().map(|h| h.outlet.as_deref()).collect();
+        let published: Vec<OffsetDateTime> = headlines.iter().map(|h| h.published_at).collect();
+        let urls: Vec<&str> = headlines.iter().map(|h| h.url.as_str()).collect();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+            .bind(format!("news:{symbol}"))
+            .execute(&mut *tx)
+            .await?;
+        let written = sqlx::query(
+            "insert into news_items (symbol, item_id, title, outlet, published_at, url, fetched_at)
+             select $1, id, title, outlet, published, url, $7
+               from unnest($2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::text[])
+                    as d (id, title, outlet, published, url)
+             on conflict (symbol, item_id) do update set
+                title = excluded.title, outlet = excluded.outlet,
+                published_at = excluded.published_at, url = excluded.url",
+        )
+        .bind(symbol)
+        .bind(&ids)
+        .bind(&titles)
+        .bind(&outlets)
+        .bind(&published)
+        .bind(&urls)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        sqlx::query(
+            "insert into news_fetches (symbol, fetched_at, attempted_at) values ($1, $2, $2)
+             on conflict (symbol) do update set
+                fetched_at = excluded.fetched_at, attempted_at = excluded.attempted_at,
+                last_error = null, claimed_until = null",
+        )
+        .bind(symbol)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(usize::try_from(written).unwrap_or(usize::MAX))
+    }
+
+    /// Uma busca que falhou: o gravado fica, e a próxima tentativa espera.
+    pub async fn record_news_failure(
+        &self,
+        symbol: &str,
+        now: OffsetDateTime,
+        error: &str,
+    ) -> Result<(), StoreError> {
+        let error: String = error.chars().take(300).collect();
+        sqlx::query(
+            "insert into news_fetches (symbol, attempted_at, last_error) values ($1, $2, $3)
+             on conflict (symbol) do update set
+                attempted_at = excluded.attempted_at, last_error = excluded.last_error,
+                claimed_until = null",
+        )
+        .bind(symbol)
+        .bind(now)
+        .bind(error)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Apaga o que foi publicado antes de `before`.
+    pub async fn prune_news(&self, before: OffsetDateTime) -> Result<u64, StoreError> {
+        let done = sqlx::query("delete from news_items where published_at < $1")
+            .bind(before)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// As notícias dos tickers, das mais novas para as mais velhas, publicadas
+    /// desde `since`, no máximo `limit` linhas.
+    pub async fn news_for(
+        &self,
+        symbols: &[String],
+        since: OffsetDateTime,
+        limit: i64,
+    ) -> Result<Vec<StoredNews>, StoreError> {
+        if symbols.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_as(
+            "select symbol, item_id, title, outlet, published_at, url
+               from news_items
+              where symbol = any($1) and published_at >= $2
+              order by published_at desc, item_id, symbol
+              limit $3",
+        )
+        .bind(symbols)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// A busca mais velha entre os tickers pedidos que já foram buscados: o
+    /// "conferido em" da tela.
+    pub async fn news_freshness(
+        &self,
+        symbols: &[String],
+    ) -> Result<Option<OffsetDateTime>, StoreError> {
+        let (oldest,): (Option<OffsetDateTime>,) =
+            sqlx::query_as("select min(fetched_at) from news_fetches where symbol = any($1)")
+                .bind(symbols)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(oldest)
+    }
+}

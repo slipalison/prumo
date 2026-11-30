@@ -16,6 +16,7 @@ pub mod fundamentals;
 mod goal_history;
 pub mod health;
 pub mod icons;
+mod news;
 pub mod results;
 pub mod sectors;
 pub mod tax;
