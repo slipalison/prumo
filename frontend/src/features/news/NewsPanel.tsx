@@ -1,0 +1,84 @@
+import { useId, useMemo, useState } from "react";
+import { useNews } from "../../api/news";
+import { errorMessage } from "../../api/client";
+import type { Portfolio } from "../../api/types";
+import { GlassCard } from "../../components/GlassCard";
+import { Panel } from "../../components/Layout";
+import { MagneticButton } from "../../components/MagneticButton";
+import { Skeleton } from "../../components/Skeleton";
+import { formatDateTime } from "../../lib/format";
+import { NewsList } from "./NewsList";
+import { newsAnswer } from "./newsStory";
+import "./news.css";
+
+/** Os tickers da B3 da carteira, sem repetir, em ordem. */
+function heldSymbols(portfolio: Portfolio): string[] {
+  const symbols = portfolio.assets.flatMap((a) => (a.symbol !== null && a.listed_on_b3 && !a.treasury ? [a.symbol] : []));
+  return [...new Set(symbols)].sort();
+}
+
+/**
+ * A visão "Notícias" da Agenda: as manchetes dos ativos da carteira (da B3), da
+ * mais nova para a mais velha, com o filtro por ativo. O título é a conclusão
+ * (quantas, e qual ativo aparece mais).
+ */
+export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
+  const selectId = useId();
+  const [symbol, setSymbol] = useState<string | null>(null);
+  const symbols = useMemo(() => heldSymbols(portfolio), [portfolio]);
+  const news = useNews(symbol);
+
+  if (news.isPending) return <Skeleton height={240} radius={22} />;
+  if (news.isError) {
+    return (
+      <GlassCard as="section" className="state-card" role="alert">
+        <h2 className="state-card__title">Não consegui carregar as notícias</h2>
+        <p className="state-card__text">{errorMessage(news.error)}</p>
+        <MagneticButton onClick={() => void news.refetch()}>Tentar de novo</MagneticButton>
+      </GlassCard>
+    );
+  }
+  const { items, days, updated } = news.data;
+  return (
+    <Panel
+      title={newsAnswer(items, days, symbol)}
+      subtitle="Manchetes dos ativos da B3 na carteira, da mais nova para a mais velha"
+      info={
+        <>
+          Só o título, o veículo, a data e o link de cada matéria, do feed público de busca do Google Notícias; o texto fica
+          no site de quem publicou. O único dado que sai do Prumo é o ticker de cada ativo. Uma manchete só entra quando cita
+          o ticker ou o nome do ativo. A fonte é conferida a cada 6 horas
+          {updated ? ` (última vez em ${formatDateTime(updated)})` : ""}.
+        </>
+      }
+      infoLabel="De onde vêm as notícias"
+      className="news-panel"
+      aria-busy={news.isPlaceholderData}
+    >
+      <div className="news-panel__filter">
+        <div className="field">
+          <label htmlFor={selectId} className="field__label">
+            Ativo
+          </label>
+          <select id={selectId} className="text-input" value={symbol ?? ""} onChange={(event) => setSymbol(event.target.value || null)}>
+            <option value="">Todos</option>
+            {symbols.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {items.length === 0 ? (
+        <p className="field__hint">
+          {symbols.length === 0
+            ? "Você ainda não tem ativos da B3 na carteira."
+            : "Nenhuma manchete guardada ainda: a fonte é conferida a cada 6 horas, e só entra a que cita o ticker ou o nome do ativo."}
+        </p>
+      ) : (
+        <NewsList items={items} showSymbols={symbol === null} />
+      )}
+    </Panel>
+  );
+}

@@ -19,8 +19,9 @@ export const agendaKeys = {
  * chegar; os documentos mudam uma vez por dia, então cinco minutos de cache
  * bastam.
  */
-export function useAgenda(from: string, to: string) {
+export function useAgenda(from: string, to: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: agendaKeys.range(from, to),
     queryFn: () => agendaApi.list(from, to),
     placeholderData: keepPreviousData,

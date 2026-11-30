@@ -37,13 +37,18 @@ import {
   type AgendaFilter,
   type YearMonth,
 } from "./agendaText";
+import { NewsPanel } from "../news/NewsPanel";
 import { MonthCalendar } from "./MonthCalendar";
 
-type View = "timeline" | "calendar";
+type View = "timeline" | "calendar" | "news";
+
+/** As visões que mostram a agenda de eventos (a de notícias tem a própria lista). */
+type EventsView = Exclude<View, "news">;
 
 const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
   { id: "calendar", label: "Calendário" },
+  { id: "news", label: "Notícias" },
 ];
 
 const VIEW_IDS = VIEWS.map((view) => view.id);
@@ -76,7 +81,7 @@ const isNarrowed = (filter: AgendaFilter) =>
 type Period = { kind: "ahead"; from: string; to: string } | { kind: "month"; month: YearMonth; from: string; to: string };
 
 function periodOf(view: View, scope: Scope, month: YearMonth | null, today: string): Period {
-  if (view === "timeline" && scope === "ahead") return { kind: "ahead", ...aheadRange(today) };
+  if (view !== "calendar" && scope === "ahead") return { kind: "ahead", ...aheadRange(today) };
   const shown = month ?? monthOf(today);
   return { kind: "month", month: shown, ...monthRange(shown) };
 }
@@ -105,12 +110,12 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
   // O "hoje" que vale é o do servidor (Brasília): se o relógio daqui discorda, a consulta segue o dele.
   const [today, setToday] = useState(todayInBrazil);
   const period = periodOf(view, scope, month, today);
-  const agenda = useAgenda(period.from, period.to);
+  const agenda = useAgenda(period.from, period.to, view !== "news");
   const serverToday = agenda.data?.today;
   if (serverToday !== undefined && serverToday !== today) setToday(serverToday);
 
   const shown = useMemo(() => agenda.data?.events.filter((e) => passes(e, filter)) ?? [], [agenda.data, filter]);
-  const summary = agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
+  const summary = view !== "news" && agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
 
   return (
     <Page className="agenda">
@@ -121,23 +126,24 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
         info={
           <>
             Só os ativos da sua carteira: data com e pagamento dos proventos (o líquido, como na Renda), o provento anunciado
-            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3.
-            Informa, não recomenda.
+            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. Em
+            Notícias, as manchetes desses ativos (título, veículo, data e link). Informa, não recomenda.
           </>
         }
         // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.
         actions={<Segmented label="Como ver a agenda" options={VIEWS} value={view} onChange={setView} />}
       />
 
-      {agenda.isPending && <Skeleton height={240} radius={22} />}
-      {agenda.isError && (
+      {view === "news" && <NewsPanel portfolio={portfolio} />}
+      {view !== "news" && agenda.isPending && <Skeleton height={240} radius={22} />}
+      {view !== "news" && agenda.isError && (
         <GlassCard as="section" className="state-card" role="alert">
           <h2 className="state-card__title">Não consegui carregar a agenda</h2>
           <p className="state-card__text">{errorMessage(agenda.error)}</p>
           <MagneticButton onClick={() => void agenda.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {agenda.data && (
+      {view !== "news" && agenda.data && (
         <Loaded
           agenda={agenda.data}
           events={shown}
@@ -156,7 +162,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
 }
 
 type PeriodNavProps = {
-  view: View;
+  view: EventsView;
   scope: Scope;
   onScope: (scope: Scope) => void;
   month: YearMonth | null;
@@ -217,7 +223,7 @@ type LoadedProps = {
   portfolio: Portfolio;
   filter: AgendaFilter;
   onFilter: (filter: AgendaFilter) => void;
-  view: View;
+  view: EventsView;
   period: Period;
   today: string;
   /** O período mudou e a consulta nova ainda não chegou: o anterior fica, apagado. */
