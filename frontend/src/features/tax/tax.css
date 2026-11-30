@@ -600,12 +600,16 @@ ul.tax-facts {
   text-transform: uppercase;
 }
 
-/* Cada campo: o rótulo do programa em cima, o valor e o "Copiar" embaixo. */
+/* Cada campo: o rótulo do programa à esquerda, o valor e o "Copiar" à direita.
+   Linha compacta (o "Copiar" tem a altura do texto e o alvo de 44 px fica no
+   toque, abaixo): antes cada campo levava 52–60 px, e um bem passava de 700 px
+   no celular. */
 .tax-fields {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin: 0;
+  line-height: 1.35;
 }
 
 .tax-field {
@@ -645,6 +649,7 @@ ul.tax-facts {
 .tax-field__value {
   min-width: 0;
   color: var(--text);
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -663,6 +668,7 @@ ul.tax-facts {
 }
 
 .tax-field__copy {
+  min-height: 0;
   font-size: var(--text-sm);
 }
 
@@ -719,10 +725,16 @@ ul.tax-facts {
 }
 
 @media (pointer: coarse) {
-  .tax-field__copy,
   .tax-program__print,
   .tax-subtitle__action {
     min-height: var(--touch);
+  }
+
+  /* No toque o "Copiar" tem 44 px de alvo sem empurrar a linha: a margem
+     negativa devolve à linha o que o alvo passa da altura do texto. */
+  .tax-field__copy {
+    min-height: var(--touch);
+    margin-block: calc((var(--touch) - 1.35em) / -2);
   }
 }
 
