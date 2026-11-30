@@ -1273,17 +1273,28 @@ Método inteiro em [`projecao.md`](projecao.md).
   (todo mês)"), a meta ("R$ 3.000 por mês" na renda), a barra de progresso
   (`role="progressbar"`, com "R$ 250 mil de R$ 1 mi, 25,0%" para o leitor de
   tela; na renda, a etiqueta "estimativa" ou "recebido" ao lado do número) e:
-  - a frase do **cenário base** ("Cenário base: a meta chega em mar/2031
-    (daqui a 4 anos e 4 meses).");
-  - a **faixa** ("Faixa: mar/2030 no otimista, set/2032 no pessimista.") e a
-    leitura com o poder de compra de hoje ("Com o poder de compra de hoje (a
-    meta corrigida pela inflação): mai/2032 no base.");
+  - a frase do **cenário base** como **título do gráfico** (um `h4` no
+    cartão): "Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4
+    meses).";
   - a **curva** (`ProjectionChart`, SVG próprio): a linha do base em dourado,
     a faixa do pessimista ao otimista no mesmo tom transparente e a meta
-    tracejada com o rótulo "Meta"; dois botões segmentados trocam a leitura
-    ("Reais da época" / "Reais de hoje"), cada uma com a sua curva e a meta na
-    mesma altura; o ponteiro mostra o mês e os três cenários; o leitor de tela
-    tem um resumo e uma tabela de ano em ano; a legenda dá nome a cada traço;
+    tracejada na cor de referência (`--chart-reference`) com o nome "Meta" na
+    própria linha (no começo, onde a curva ainda não chegou). Um **ponto
+    dourado** marca onde a linha do base cruza a meta, com o mês escrito ao
+    lado: é a data do título em "Reais da época" e a do poder de compra de hoje
+    em "Reais de hoje" (dois botões segmentados trocam a leitura, cada uma com
+    a sua curva e a meta na mesma altura). A data do ponto é a do servidor, a
+    mesma conta da curva (`projecao.md`, "A curva"), posta na escala dos pontos
+    por `features/objectives/objectivesStory.ts`; o texto fica do lado em que a
+    linha do base não passa. Sem data (mais de 100 anos, não chega), sem ponto.
+    O eixo vai de R$ 0 a um teto redondo (`niceScale`, três intervalos, para o
+    formato compacto não arredondar o teto); o ponteiro mostra o mês e os três
+    cenários; o leitor de tela tem um resumo que começa pela conclusão ("no
+    cenário base, a meta de R$ 1 mi chega em mar/2031") e uma tabela de ano em
+    ano; a legenda dá nome ao base e à faixa (a meta já tem o nome na linha);
+  - as **outras datas** numa lista de definição, como as premissas: "Otimista
+    mar/2030", "Pessimista set/2032" (uma linha só, "Otimista e pessimista",
+    quando caem no mesmo mês) e "Poder de compra de hoje mai/2032 no base";
   - as **premissas, sempre à vista**, numa lista de definição compacta (rótulo à
     esquerda, número à direita, "· sua" quando a pessoa informou): aporte,
     rentabilidade real (no patrimônio e na classe), inflação, proventos

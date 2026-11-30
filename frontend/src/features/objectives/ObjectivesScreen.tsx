@@ -12,9 +12,10 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { formatDay, formatPercent } from "../../lib/format";
-import { baseText, objectiveName, premiseRows, rangeText, shortDate, targetText } from "../../lib/objectives";
+import { baseText, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { SPRING } from "../../lib/motion";
+import { dateRows } from "./objectivesStory";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
 
@@ -229,7 +230,11 @@ type ProjectionProps = {
   onBasis: (basis: CurveBasis) => void;
 };
 
-/** As datas dos três cenários, a curva e as premissas de um objetivo em andamento. */
+/**
+ * A data do cenário base como título do gráfico, a curva (com o ponto onde o
+ * base cruza a meta), as outras datas e as premissas de um objetivo em
+ * andamento.
+ */
 function Projection({ objective, defaults, basis, onBasis }: Readonly<ProjectionProps>) {
   const money = useMoney();
   const { scenarios, curve, assumptions } = objective;
@@ -237,22 +242,15 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
   const income = objective.kind === "monthly_income";
   const reachedByEstimate = income && objective.projection.state === "reached";
   const rows = assumptions ? premiseRows(objective, assumptions, money, defaults) : [];
+  const dates = scenarios && !reachedByEstimate ? dateRows(scenarios) : [];
 
   return (
     <>
-      <p className="objective-card__eta">
+      <h4 className="objective-card__eta">
         {reachedByEstimate
           ? "Pela estimativa, a renda de hoje já cobre a meta; ela é marcada quando o recebido chegar lá."
           : baseText(objective.projection)}
-      </p>
-      {scenarios && (
-        <div className="objective-card__scenarios">
-          <p>{rangeText(scenarios, "nominal")}</p>
-          <p>
-            Com o poder de compra de hoje (a meta corrigida pela inflação): {shortDate(scenarios.base.today)} no base.
-          </p>
-        </div>
-      )}
+      </h4>
       {curve && curve.points.length > 1 && (
         <>
           <fieldset className="proj-toggle" aria-label={`Leitura da curva: ${name}`}>
@@ -263,8 +261,25 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
               Reais de hoje
             </button>
           </fieldset>
-          <ProjectionChart curve={curve} target={objective.target} basis={basis} perMonth={income} name={name} />
+          <ProjectionChart
+            curve={curve}
+            target={objective.target}
+            basis={basis}
+            perMonth={income}
+            name={name}
+            eta={scenarios ? scenarios.base[basis] : null}
+          />
         </>
+      )}
+      {dates.length > 0 && (
+        <dl className="objective-premises objective-dates" aria-label={`Outras datas: ${name}`}>
+          {dates.map((row) => (
+            <div key={row.id} className="objective-premises__row">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
       {rows.length > 0 && (
         <dl className="objective-premises" aria-label={`Premissas da conta: ${name}`}>

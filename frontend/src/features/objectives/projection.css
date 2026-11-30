@@ -1,12 +1,15 @@
 /*
  * Projeção dos objetivos e da renda. A linha do cenário base é a série da
  * carteira (`--series-portfolio`, de `styles/tokens.css`); a faixa é o mesmo
- * tom, transparente; a meta é tracejada na tinta de texto discreta. A cor
- * nunca vai sozinha: cada traço tem desenho próprio e a legenda o nome.
+ * tom, transparente; a meta é a referência (`--chart-reference`, tracejada),
+ * com o nome na própria linha, e o ponto dourado marca onde o base a cruza. A
+ * cor nunca vai sozinha: cada traço tem desenho próprio e um nome escrito.
  */
 :root {
   --proj-band: color-mix(in srgb, var(--series-portfolio) 18%, transparent);
-  --proj-target: var(--text-subtle);
+  --proj-target: var(--chart-reference);
+  /* O halo da cor do painel: o texto sobre a faixa dos cenários continua legível. */
+  --proj-halo: 0 0 2px var(--surface-strong), 0 0 2px var(--surface-strong), 0 0 4px var(--surface-strong);
 }
 
 /* Posicionado: a tabela só para leitor de tela (`.sr-only`, absoluta) fica presa
@@ -83,12 +86,61 @@
 
 .proj-chart__target-label {
   position: absolute;
-  right: 0;
+  left: 0;
   transform: translateY(-120%);
   padding: 0 4px;
-  color: var(--text-muted);
+  color: var(--proj-target);
   font-size: var(--text-2xs);
+  font-weight: 600;
+  text-shadow: var(--proj-halo);
   pointer-events: none;
+}
+
+/* A curva já parte da meta: o nome vai embaixo da linha, onde a curva não passa. */
+.proj-chart__target-label.is-start-below {
+  transform: translateY(20%);
+}
+
+/* O cruzamento colado no começo: o nome vai para o fim da linha. */
+.proj-chart__target-label.is-end-above {
+  right: 0;
+  left: auto;
+}
+
+/* O cruzamento do cenário base com a meta: a data que o título do cartão cita. */
+.proj-chart__cross {
+  position: absolute;
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface-strong);
+  border-radius: 50%;
+  background: var(--series-portfolio);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.proj-chart__cross-label {
+  position: absolute;
+  z-index: 1;
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: var(--proj-halo);
+  pointer-events: none;
+}
+
+/* Na metade direita a linha do base ainda vem por baixo da meta: a data vai
+   acima e à esquerda do ponto. Na metade esquerda ela já passou para cima: a
+   data vai abaixo e à direita. */
+.proj-chart__cross-label.is-above-left {
+  transform: translate(calc(-100% - 6px), calc(-100% - 3px));
+}
+
+.proj-chart__cross-label.is-below-right {
+  transform: translate(6px, 3px);
 }
 
 .proj-chart__dates {
@@ -188,10 +240,6 @@
   background: var(--proj-band);
 }
 
-.proj-chart__key.proj-chart__key--target::before {
-  border-top: 2px dashed var(--proj-target);
-}
-
 /* A leitura da meta: reais da época ou de hoje. */
 .proj-toggle {
   display: inline-flex;
@@ -224,16 +272,8 @@
   outline-offset: 1px;
 }
 
-/* As datas dos cenários, sob a frase principal. */
-.objective-card__scenarios {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-/* As premissas: o número sempre à vista, a origem no ⓘ. */
+/* As outras datas (a faixa, o poder de compra de hoje) e as premissas: a
+   mesma lista de definição, o número sempre à vista e a origem no ⓘ. */
 .objective-premises {
   display: grid;
   gap: 2px;

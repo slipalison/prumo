@@ -77,7 +77,11 @@
   font-family: var(--font-display);
 }
 
+/* A frase do cenário base é o título do gráfico logo abaixo (um h4 no cartão,
+   no tamanho do texto: o peso diz que é a conclusão). */
 .objective-card__eta {
+  margin: 0;
+  font-size: 1em;
   font-weight: 600;
 }
 
@@ -87,17 +91,6 @@
   gap: 8px;
   color: var(--success);
   font-weight: 600;
-}
-
-/* As premissas da conta ficam sempre à vista, mais discretas que a data. */
-.objective-card__premises {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0 0 0 var(--space-4);
-  color: var(--text-subtle);
-  font-size: var(--text-sm);
 }
 
 .objective-form__premise {

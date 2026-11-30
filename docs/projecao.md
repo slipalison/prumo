@@ -175,7 +175,9 @@ são os mesmos nos três.
 leituras) e o pessimista em reais da época, mais um ano, de 2 a 50 anos (20 sem
 data nenhuma), com até ~120 pontos; cada ponto traz os três cenários nas duas
 leituras. A tela troca a leitura num botão, e em cada uma a meta é uma linha
-reta: o cruzamento é a data daquela leitura.
+reta: o cruzamento é a data daquela leitura, marcado com um ponto e o mês (a
+data vem da resposta, não de uma conta da tela sobre os pontos, que vêm de
+`step` em `step` meses).
 
 ### As premissas e os padrões
 

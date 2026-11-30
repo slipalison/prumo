@@ -1,9 +1,12 @@
 import { motion } from "motion/react";
 import { useState, type PointerEvent } from "react";
-import type { Curve, CurvePoint } from "../../api/objectivesTypes";
+import type { Curve, CurvePoint, Projection } from "../../api/objectivesTypes";
+import { niceScale } from "../../lib/chartScale";
+import { cx } from "../../lib/cx";
 import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { SPRING } from "../../lib/motion";
+import { crossingPoint, curveSummary, labelLayout } from "./objectivesStory";
 import "./projection.css";
 
 export type CurveBasis = "nominal" | "today";
@@ -18,6 +21,11 @@ type ProjectionChartProps = {
   perMonth: boolean;
   /** O nome do objetivo, para o resumo do leitor de tela. */
   name: string;
+  /**
+   * A data do cenário base nesta leitura (a meta em reais da época ou de
+   * hoje): o ponto onde a linha do base cruza a meta, com o mês escrito.
+   */
+  eta: Projection | null;
 };
 
 const W = 640;
@@ -34,9 +42,15 @@ function valuesOf(points: CurvePoint[], basis: CurveBasis): Values {
 
 const xAt = (index: number, count: number) => (count <= 1 ? W / 2 : (index / (count - 1)) * W);
 
+/**
+ * O teto do eixo: um número redondo (`niceScale`) acima do maior valor e da
+ * meta, com folga para o rótulo da meta não sair do desenho. Em três
+ * intervalos o teto cai sempre num número que o formato compacto escreve sem
+ * arredondar ("R$ 1,5 mi", "R$ 750 mil", "R$ 7,5 mil").
+ */
 function scaleMax(values: Values, target: number): number {
   const top = Math.max(...values.high, target, 0);
-  return top > 0 ? top * 1.08 : 1;
+  return top > 0 ? niceScale([0, top * 1.08], { includeZero: true, count: 3 }).max : 1;
 }
 
 const yAt = (value: number, max: number) => PAD_Y + (1 - Math.max(value, 0) / max) * (H - 2 * PAD_Y);
@@ -69,11 +83,13 @@ function yearly(points: CurvePoint[]): number[] {
 
 /**
  * A curva projetada do objetivo: a linha do cenário base, a faixa entre o
- * pessimista e o otimista e a linha tracejada da meta. Passar o ponteiro
- * mostra o mês e os três cenários. Quem lê a tela tem o resumo e uma tabela
- * de ano em ano; todo valor passa pelo "ocultar valores".
+ * pessimista e o otimista e a linha tracejada da meta, com o ponto dourado
+ * onde o base cruza a meta e o mês escrito ao lado (a data que o título do
+ * cartão cita). Passar o ponteiro mostra o mês e os três cenários. Quem lê a
+ * tela tem o resumo, que começa pela conclusão, e uma tabela de ano em ano;
+ * todo valor passa pelo "ocultar valores".
  */
-export function ProjectionChart({ curve, target, basis, perMonth, name }: Readonly<ProjectionChartProps>) {
+export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: Readonly<ProjectionChartProps>) {
   const money = useMoney();
   const [hover, setHover] = useState<number | null>(null);
   const points = curve.points;
@@ -96,19 +112,34 @@ export function ProjectionChart({ curve, target, basis, perMonth, name }: Readon
   const hovered = hover === null ? undefined : points[hover];
   const left = hover === null ? 0 : (xAt(hover, count) / W) * 100;
   const readingLabel = basis === "nominal" ? "em reais da época" : "em reais de hoje";
-  const summary = first && last
-    ? `${name}, ${readingLabel}: no cenário base, de ${fmt(values.base[0] ?? 0)} hoje a ${fmt(values.base[count - 1] ?? 0)} em ${formatMonth(last.month)}, entre ${fmt(values.low[count - 1] ?? 0)} e ${fmt(values.high[count - 1] ?? 0)} nos outros cenários. Meta: ${fmt(target)}.`
-    : `${name}: sem curva.`;
+  const crossing = crossingPoint(points, eta);
+  const layout = labelLayout(crossing, (values.base[0] ?? 0) >= target);
+  const targetTop = `${(targetY / H) * 100}%`;
+  const summary =
+    first && last
+      ? curveSummary({
+          name,
+          reading: readingLabel,
+          projection: eta,
+          crossing,
+          target: fmt(target),
+          start: fmt(values.base[0] ?? 0),
+          end: fmt(values.base[count - 1] ?? 0),
+          endMonth: formatMonth(last.month),
+          low: fmt(values.low[count - 1] ?? 0),
+          high: fmt(values.high[count - 1] ?? 0),
+        })
+      : `${name}: sem curva.`;
 
   return (
     <figure className="proj-chart">
       <div className="proj-chart__grid">
         <div className="proj-chart__axis" aria-hidden="true">
-          <span className="proj-chart__tick" style={{ top: `${(yAt(max / 1.08, max) / H) * 100}%` }}>
-            {money.compact(max / 1.08)}
+          <span className="proj-chart__tick" style={{ top: `${(yAt(max, max) / H) * 100}%` }}>
+            {money.axis(max)}
           </span>
           <span className="proj-chart__tick" style={{ top: `${(yAt(0, max) / H) * 100}%` }}>
-            {money.compact(0)}
+            {money.axis(0)}
           </span>
         </div>
         <div
@@ -142,9 +173,21 @@ export function ProjectionChart({ curve, target, basis, perMonth, name }: Readon
               transition={SPRING.value}
             />
           </svg>
-          <span className="proj-chart__target-label" style={{ top: `${(targetY / H) * 100}%` }} aria-hidden="true">
+          <span className={cx("proj-chart__target-label", `is-${layout.target}`)} style={{ top: targetTop }} aria-hidden="true">
             Meta
           </span>
+          {crossing && (
+            <>
+              <span className="proj-chart__cross" style={{ left: `${crossing.fraction * 100}%`, top: targetTop }} aria-hidden="true" />
+              <span
+                className={cx("proj-chart__cross-label", `is-${layout.crossing}`)}
+                style={{ left: `${crossing.fraction * 100}%`, top: targetTop }}
+                aria-hidden="true"
+              >
+                {crossing.month}
+              </span>
+            </>
+          )}
           {hovered && hover !== null && (
             <>
               <span className="proj-chart__crosshair" style={{ left: `${left}%` }} aria-hidden="true" />
@@ -175,10 +218,10 @@ export function ProjectionChart({ curve, target, basis, perMonth, name }: Readon
           </div>
         )}
       </div>
+      {/* A meta tem o nome na própria linha; a legenda fica só com o que não tem. */}
       <figcaption className="proj-chart__legend">
         <span className="proj-chart__key proj-chart__key--base">Cenário base</span>
         <span className="proj-chart__key proj-chart__key--band">Pessimista a otimista</span>
-        <span className="proj-chart__key proj-chart__key--target">Meta</span>
       </figcaption>
       <div className="sr-only">
         <table>
