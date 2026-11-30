@@ -185,8 +185,11 @@ comprar para a carteira ficar o mais perto possível das suas metas.
   nota, que você informa), o prejuízo a compensar de cada grupo mês a mês, a
   calculadora de multa e juros do DARF em atraso (Selic do Banco Central), e a
   declaração do ano para copiar (Bens e Direitos pelo custo em 31/12, isentos e
-  JCP por fonte pagadora, com o CNPJ da CVM), tudo saído do livro e dos
-  proventos. Cada ativo tem o instrumento fiscal (ação, ETF, BDR, FII, Fiagro,
+  JCP por fonte pagadora, com o CNPJ da CVM), também ficha a ficha, na ordem
+  dos campos do programa IRPF (situação em 31/12 dos dois anos, discriminação
+  montada do dado, renda variável mês a mês, DARFs), com Copiar por campo, CSV
+  para o Excel e impressão; não há arquivo para importar, porque a Receita não
+  publica formato para isso. Tudo sai do livro e dos proventos. Cada ativo tem o instrumento fiscal (ação, ETF, BDR, FII, Fiagro,
   cripto ou fora), com padrão pela classe e pelo nome e editável na folha. A
   tela diz o que o Prumo cobre (cada regra com a fonte) e o que fica fora
   (opções, termo, futuro…) e por quê; o que não foi calculado aparece com o

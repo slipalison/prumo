@@ -1,35 +1,97 @@
+import { errorMessage } from "../../api/client";
 import type { Irpf, IrpfAsset } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Panel } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
+import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
 import { DoubtTip } from "./DoubtTip";
 import { BalanceText } from "./MonthsPanel";
 import { IncomeReport } from "./IncomeReport";
+import { incomeRows } from "./programFields";
+import { ProgramSheets } from "./ProgramSheets";
+import { declarationTitle } from "./taxStory";
 import { INSTRUMENT_LABEL, irpfLabel } from "./taxText";
+import { useIrpfProgram } from "./useTax";
+
+type DeclarationView = "sheets" | "summary";
+const VIEWS = ["sheets", "summary"] as const;
+/** A visão lembrada da declaração (`useViewChoice`, chave `<tela>.<painel>`). */
+export const DECLARATION_VIEW_KEY = "impostos.declaracao";
 
 function assetText(asset: IrpfAsset, quantity: string, cost: string, average: string): string {
   return `${asset.symbol} (${INSTRUMENT_LABEL[asset.instrument]}): ${quantity} unidades. Grupo ${asset.group}, código ${asset.code}. Situação em 31/12: ${cost} (custo de aquisição, preço médio ${average}).`;
 }
 
 /**
- * A declaração do ano para copiar: Bens e Direitos (uma linha por ativo, com o
- * botão de copiar), os rendimentos por fonte pagadora (isentos e de tributação
- * exclusiva, com CNPJ) e o saldo da renda variável. Cada dúvida jurídica fica
- * no ⓘ azul do bloco que ela toca.
+ * A declaração do ano, em duas visões no seletor do painel: **ficha a ficha**
+ * (a principal: cada campo do programa IRPF com o valor e o "Copiar", CSV e
+ * impressão; `ProgramSheets`) e o **resumo** (Bens e Direitos numa tabela, os
+ * rendimentos por fonte pagadora e o saldo da renda variável). O título diz
+ * quanto há para preencher. Cada dúvida jurídica fica no ⓘ azul do bloco que
+ * ela toca.
  */
 export function DeclarationPanel({ irpf }: Readonly<{ irpf: Irpf }>) {
+  const [view, setView] = useViewChoice<DeclarationView>(DECLARATION_VIEW_KEY, VIEWS, "sheets");
+  const program = useIrpfProgram(irpf.year);
+  const months = program.data ? program.data.months.filter((m) => m.has_entries).length : null;
+  const title = declarationTitle({
+    year: irpf.year,
+    assets: program.data?.assets.length ?? irpf.assets.length,
+    incomes: incomeRows(irpf.exempt_income, irpf.exclusive_income).length,
+    months,
+  });
+
+  return (
+    <Panel
+      title={title}
+      subtitle={`Ano-calendário ${irpf.year}, no programa IRPF ${irpf.year + 1}: Bens e Direitos, rendimentos e renda variável.`}
+      info={`O ano-calendário ${irpf.year}, na declaração entregue em ${irpf.year + 1}. Ficha a ficha traz cada campo do programa da Receita na ordem dele, para copiar; o resumo junta tudo em tabelas.`}
+      infoLabel="Como usar a declaração"
+      actions={
+        <Segmented
+          label="Visão da declaração"
+          options={[
+            { id: "sheets", label: "Ficha a ficha" },
+            { id: "summary", label: "Resumo" },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+      }
+    >
+      {view === "sheets" ? (
+        <>
+          {program.isPending && (
+            <output className="tax__loading" aria-label="Carregando as fichas">
+              <Skeleton height={200} radius={16} />
+            </output>
+          )}
+          {program.isError && (
+            <p role="alert" className="tax-facts">
+              Não consegui montar as fichas: {errorMessage(program.error)}
+            </p>
+          )}
+          {program.data && <ProgramSheets irpf={irpf} program={program.data} />}
+        </>
+      ) : (
+        <DeclarationSummary irpf={irpf} />
+      )}
+    </Panel>
+  );
+}
+
+/** O resumo: Bens e Direitos numa tabela, os rendimentos e a renda variável do ano. */
+function DeclarationSummary({ irpf }: Readonly<{ irpf: Irpf }>) {
   const money = useMoney();
   const pending = (irpf.year_end.pending_darf.exchange_net_gain ?? 0) + (irpf.year_end.pending_darf.capital_gain ?? 0);
 
   return (
-    <Panel
-      title={`Declaração de ${irpf.year}`}
-      info={`O ano-calendário ${irpf.year}, na declaração entregue em ${irpf.year + 1}. Copie cada linha para o programa da Receita.`}
-      infoLabel="Como usar a declaração"
-    >
+    <>
       <section className="tax-block">
         <h3 className="tax-subtitle">
           Bens e Direitos (situação em 31/12)
@@ -52,7 +114,7 @@ export function DeclarationPanel({ irpf }: Readonly<{ irpf: Irpf }>) {
           {irpf.withholding_left > 0 && <> IR retido que sobrou: {money.brl(irpf.withholding_left)}.</>}
         </p>
       </section>
-    </Panel>
+    </>
   );
 }
 

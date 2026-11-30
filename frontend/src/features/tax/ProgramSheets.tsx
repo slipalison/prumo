@@ -1,0 +1,378 @@
+import type { ReactNode } from "react";
+import type { Irpf, IrpfProgram, ProgramAsset, ProgramDarf, ProgramMonth } from "../../api/taxTypes";
+import { AssetIcon } from "../../components/AssetIcon";
+import { DataTable, type DataColumn } from "../../components/DataTable";
+import { InfoTip } from "../../components/InfoTip";
+import { useToast } from "../../components/toastContext";
+import { isoDay } from "../../lib/dates";
+import { formatDay } from "../../lib/format";
+import type { Money } from "../../lib/money";
+import { useMoney } from "../../lib/privacy";
+import { DoubtTip } from "./DoubtTip";
+import {
+  assetFields,
+  assetsCsv,
+  type ComputedTable,
+  darfsCsv,
+  fieldAmount,
+  type Field,
+  type Formatters,
+  incomeCsv,
+  incomeFields,
+  incomeRows,
+  type IncomeRow,
+  paidExchangeDarf,
+  variableBlocks,
+  variableIncomeCsv,
+} from "./programFields";
+import { downloadText, printSheets } from "./programExport";
+import { monthName } from "./taxText";
+
+/** Leva o texto para a área de transferência e diz o que foi (nunca o valor). */
+type CopyFn = (text: string, what: string) => Promise<void>;
+
+/**
+ * Uma lista de campos de ficha: o rótulo do programa, o valor (mascarado com
+ * o olho fechado) e o "Copiar", que leva o valor de verdade só quando a pessoa
+ * clica. O nome do botão diz o campo e de quem é, nunca o valor.
+ */
+function FieldList({ fields, context, onCopy }: Readonly<{ fields: Field[]; context: string; onCopy: CopyFn }>) {
+  return (
+    <dl className="tax-fields">
+      {fields.map((field) => (
+        <div key={field.label} className={field.long ? "tax-field tax-field--long" : "tax-field"}>
+          <dt>{field.label}</dt>
+          <dd>
+            <span className={field.nowrap ? "tax-field__value tax-field__value--nowrap" : "tax-field__value"}>{field.shown}</span>
+            {field.copy === null && (
+              <span className="link-btn tax-field__copy tax-field__copy--none" aria-hidden="true">
+                Copiar
+              </span>
+            )}
+            {field.copy !== null && (
+              <button
+                type="button"
+                className="link-btn tax-field__copy"
+                aria-label={`Copiar ${field.label}, ${context}`}
+                onClick={() => void onCopy(field.copy ?? "", `${field.label}, ${context}`)}
+              >
+                Copiar
+              </button>
+            )}
+          </dd>
+          {field.hint && <dd className="tax-field__hint">{field.hint}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function SheetHeader({
+  title,
+  file,
+  onDownload,
+  children,
+}: Readonly<{ title: string; file: string; onDownload: () => void; children?: ReactNode }>) {
+  return (
+    <h3 className="tax-subtitle">
+      {title}
+      {children}
+      <button type="button" className="link-btn tax-subtitle__action" onClick={onDownload} aria-label={`Baixar ${file} em CSV`}>
+        Baixar CSV
+      </button>
+    </h3>
+  );
+}
+
+function AssetCard({ asset, year, fmt, onCopy }: Readonly<{ asset: ProgramAsset; year: number; fmt: Formatters; onCopy: CopyFn }>) {
+  return (
+    <article className="tax-fill-card" aria-label={`Bem: ${asset.symbol}`}>
+      <header className="tax-fill-card__head">
+        <AssetIcon symbol={asset.symbol} assetClass={asset.instrument === "crypto" ? "crypto" : null} size="sm" />
+        <strong>{asset.symbol}</strong>
+        {asset.current === null && <span className="tax-payers">vendido no ano</span>}
+        {asset.previous === null && <span className="tax-payers">novo no ano</span>}
+      </header>
+      <FieldList fields={assetFields(asset, year, fmt)} context={asset.symbol} onCopy={onCopy} />
+    </article>
+  );
+}
+
+function incomeContext(row: IncomeRow): string {
+  return `código ${row.code}${row.symbols.length > 0 ? `, ${row.name ?? row.symbols.join(", ")}` : ""}`;
+}
+
+function IncomeCard({ row, fmt, onCopy }: Readonly<{ row: IncomeRow; fmt: Formatters; onCopy: CopyFn }>) {
+  return (
+    <article className="tax-fill-card" aria-label={`Rendimento: código ${row.code}, ${row.name ?? (row.symbols.join(", ") || "suas vendas")}`}>
+      <header className="tax-fill-card__head">
+        <strong>Código {row.code}</strong>
+        <span className="tax-payers">{row.symbols.length > 0 ? row.symbols.join(", ") : "lucro das suas vendas"}</span>
+      </header>
+      <FieldList fields={incomeFields(row, fmt)} context={incomeContext(row)} onCopy={onCopy} />
+      {row.sheet === "exclusiva" && (
+        <p className="tax-field__hint">
+          Bruto {fmt.brl(row.gross)}, IR retido {fmt.brl(row.withheld)}.
+        </p>
+      )}
+    </article>
+  );
+}
+
+function MonthCard({ month, money, fmt, onCopy }: Readonly<{ month: ProgramMonth; money: Money; fmt: Formatters; onCopy: CopyFn }>) {
+  const name = monthName(month.month);
+  const paid = paidExchangeDarf(month);
+  const exchange = month.darfs.find((d) => d.code === "6015");
+  const crypto = month.darfs.find((d) => d.code === "4600");
+  return (
+    <article className="tax-fill-card" aria-label={`Renda variável: ${name}`}>
+      <header className="tax-fill-card__head">
+        <strong className="tax-fill-card__month">{name}</strong>
+      </header>
+      {variableBlocks(month, fmt).map((block) => (
+        <section key={block.key} className="tax-fill-block" aria-label={`${block.title}, ${name}`}>
+          <h4 className="tax-fill-block__title">{block.title}</h4>
+          <p className="tax-fill-block__part">Você digita</p>
+          <FieldList fields={block.entries} context={`${block.title}, ${name}`} onCopy={onCopy} />
+          <ComputedValues table={block.computed} caption={`O programa calcula (confira): ${block.title}, ${name}`} />
+        </section>
+      ))}
+      {exchange && (
+        <section className="tax-fill-block" aria-label={`Imposto pago, ${name}`}>
+          <FieldList
+            fields={[
+              paid === null
+                ? {
+                    label: "Imposto pago (DARF 6015)",
+                    shown: "Não marcado como pago",
+                    copy: null,
+                    hint: `DARF de ${money.brl(exchange.amount)}, vencimento ${isoDay(exchange.due_date, true)}.`,
+                  }
+                : { ...paidField(paid, fmt), hint: `Marcado como pago. Vencimento ${isoDay(exchange.due_date, true)}.` },
+            ]}
+            context={name}
+            onCopy={onCopy}
+          />
+        </section>
+      )}
+      {crypto && (
+        <p className="tax-field__hint">
+          Cripto: DARF 4600 de {money.brl(crypto.amount)}. O ganho de capital vai no GCAP, não neste demonstrativo.
+        </p>
+      )}
+    </article>
+  );
+}
+
+/** O que o programa calcula sozinho, para conferir: uma linha por campo, uma coluna por grupo. */
+function ComputedValues({ table, caption }: Readonly<{ table: ComputedTable; caption: string }>) {
+  return (
+    <table className="tax-computed">
+      <caption>
+        <span className="tax-fill-block__part">O programa calcula (confira)</span>
+        <span className="sr-only">{caption}</span>
+      </caption>
+      {table.columns.length > 1 && (
+        <thead>
+          <tr>
+            <td />
+            {table.columns.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+      )}
+      <tbody>
+        {table.rows.map((row) => (
+          <tr key={row.label}>
+            <th scope="row">{row.label}</th>
+            {row.cells.map((cell) => (
+              <td key={cell.label}>{cell.shown}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function paidField(amount: number, fmt: Formatters): Field {
+  return { label: "Imposto pago (DARF 6015)", shown: fmt.brl(amount), copy: fieldAmount(amount), nowrap: true };
+}
+
+type DarfRow = { month: number; darf: ProgramDarf };
+
+function darfColumns(money: Money, year: number): DataColumn<DarfRow>[] {
+  return [
+    { key: "period", label: "Período de apuração", rowHeader: true, cell: ({ month }) => `${monthName(month)} de ${year}` },
+    { key: "code", label: "Código", cell: ({ darf }) => darf.code },
+    { key: "due", label: "Vencimento", cell: ({ darf }) => isoDay(darf.due_date, true) },
+    { key: "amount", label: "Valor", align: "end", cell: ({ darf }) => money.brl(darf.amount) },
+    {
+      key: "paid",
+      label: "Pago",
+      cell: ({ darf }) =>
+        darf.paid ? (
+          <>
+            Sim, marcado em {formatDay(darf.paid.paid_at)}
+            {!darf.paid.same_amount && <span className="tax-payers">marcado com {money.brl(darf.paid.amount)}; o valor mudou depois</span>}
+          </>
+        ) : (
+          "Não marcado"
+        ),
+    },
+  ];
+}
+
+/**
+ * A declaração ficha a ficha, para preencher o programa IRPF: Bens e
+ * Direitos, Rendimentos Isentos e de Tributação Exclusiva, Renda Variável mês
+ * a mês e os DARFs do ano, cada campo com o valor e o "Copiar", cada ficha em
+ * CSV, e a impressão (ou PDF) de tudo. Diz por que não há arquivo para
+ * importar (docs/ir.md § 9).
+ */
+export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program: IrpfProgram }>) {
+  const money = useMoney();
+  const toast = useToast();
+  const fmt: Formatters = { brl: money.brl, quantity: money.quantity };
+  const { year, exercise } = program;
+  const rows = incomeRows(irpf.exempt_income, irpf.exclusive_income);
+  const months = program.months.filter((m) => m.has_entries);
+  const darfs: DarfRow[] = program.months.flatMap((m) => m.darfs.map((darf) => ({ month: m.month, darf })));
+
+  const copy: CopyFn = async (text, what) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ tone: "success", message: `Copiado: ${what}.` });
+    } catch {
+      toast({ tone: "error", message: "Não consegui copiar. Selecione o texto e copie à mão." });
+    }
+  };
+  const download = (name: string, text: string) => {
+    try {
+      downloadText(`prumo-irpf-${exercise}-${name}.csv`, text);
+    } catch {
+      toast({ tone: "error", message: "Não consegui baixar o arquivo." });
+    }
+  };
+
+  return (
+    <div className="tax-program">
+      <aside className="tax-program__why" role="note" aria-label="Por que não há arquivo para importar">
+        <p>
+          <strong>Sem arquivo para importar.</strong> O programa da Receita só importa o que vem da própria Receita, e um arquivo
+          feito por fora poderia entrar com erro sem aviso. Aqui vai cada ficha, campo a campo, para copiar.
+        </p>
+        <InfoTip label="Por que o Prumo não gera o arquivo da declaração" align="end" placement="bottom">
+          O programa IRPF importa a declaração do ano anterior, a pré-preenchida (pela conta gov.br prata ou ouro, com o que
+          bancos, corretoras e empresas mandam à Receita) e os dados do Carnê-Leão e do GCAP. A Receita não publica formato para
+          outro programa entregar bens e rendimentos: o único leiaute publicado é o do arquivo da declaração inteira (o último, de
+          2023), com campos de controle cujo cálculo não é publicado. Fontes: gov.br/receitafederal, “Declaração pré-preenchida” e
+          “Documentos técnicos › DIRPF”.
+        </InfoTip>
+        <button type="button" className="link-btn tax-program__print" onClick={printSheets}>
+          Imprimir ou salvar em PDF
+        </button>
+      </aside>
+      {money.hidden && <p className="tax-field__hint">Com os valores ocultos, a impressão sai mascarada. O “Copiar” e o CSV levam os valores de verdade.</p>}
+
+      <section className="tax-block" aria-label="Passo a passo">
+        <h3 className="tax-subtitle">Passo a passo no IRPF {exercise}</h3>
+        <ol className="tax-steps">
+          <li>
+            Comece pela declaração de {exercise - 1} ou pela pré-preenchida: elas já trazem os bens de 31/12/{year - 1}.
+          </li>
+          <li>
+            <strong>Bens e Direitos</strong>: em cada item abaixo, se ele já veio, atualize a situação em 31/12/{year}; se não,
+            clique em Novo e preencha os campos nesta ordem. O vendido no ano fica com zero em 31/12/{year}.
+          </li>
+          <li>
+            <strong>Rendimentos Isentos e Não Tributáveis</strong> e <strong>Sujeitos à Tributação Exclusiva</strong>: escolha o
+            tipo pelo código e faça uma linha por fonte pagadora.
+          </li>
+          <li>
+            <strong>Renda Variável</strong>: em cada mês listado, digite os campos de “Você digita” e confira os que o programa
+            calcula. O FII tem a ficha própria.
+          </li>
+          <li>Confira tudo com os informes de rendimentos das empresas, dos fundos e da corretora antes de entregar.</li>
+        </ol>
+      </section>
+
+      <section className="tax-block" aria-label="Bens e Direitos">
+        <SheetHeader title="Bens e Direitos" file="Bens e Direitos" onDownload={() => download("bens-e-direitos", assetsCsv(program.assets, year))}>
+          {program.doubts.includes("irpf_codes") && <DoubtTip doubt="irpf_codes" />}
+        </SheetHeader>
+        {program.assets.length === 0 ? (
+          <p className="tax-facts">Nenhuma posição em 31/12/{year - 1} nem em 31/12/{year} dentro do IR do Prumo.</p>
+        ) : (
+          <div className="tax-fill-grid">
+            {program.assets.map((asset) => (
+              <AssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={copy} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="tax-block" aria-label="Rendimentos">
+        <SheetHeader title="Rendimentos" file="Rendimentos" onDownload={() => download("rendimentos", incomeCsv(rows))}>
+          {irpf.doubts.includes("interest_on_equity_net") && <DoubtTip doubt="interest_on_equity_net" />}
+        </SheetHeader>
+        {rows.length === 0 ? (
+          <p className="tax-facts">Nenhum rendimento neste ano.</p>
+        ) : (
+          (["isentos", "exclusiva"] as const).map((sheet) => {
+            const ofSheet = rows.filter((row) => row.sheet === sheet);
+            if (ofSheet.length === 0) return null;
+            return (
+              <div key={sheet} className="tax-block">
+                <h4 className="tax-fill-block__title">
+                  {sheet === "isentos" ? "Rendimentos Isentos e Não Tributáveis" : "Rendimentos Sujeitos à Tributação Exclusiva"}
+                </h4>
+                <div className="tax-fill-grid">
+                  {ofSheet.map((row) => (
+                    <IncomeCard key={`${row.code}-${row.cnpj ?? row.symbols.join(",")}`} row={row} fmt={fmt} onCopy={copy} />
+                  ))}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      <section className="tax-block" aria-label="Renda variável">
+        <SheetHeader title="Renda Variável, mês a mês" file="Renda Variável" onDownload={() => download("renda-variavel", variableIncomeCsv(program.months))}>
+          {program.doubts
+            .filter((d) => d === "spot_stocks_line" || d === "agribusiness_separate_from_real_estate" || d === "fund_day_trade_withholding")
+            .map((d) => (
+              <DoubtTip key={d} doubt={d} />
+            ))}
+        </SheetHeader>
+        {months.length === 0 ? (
+          <p className="tax-facts">Nenhum mês com operação em bolsa nem prejuízo a levar em {year}.</p>
+        ) : (
+          <div className="tax-fill-grid">
+            {months.map((month) => (
+              <MonthCard key={month.month} month={month} money={money} fmt={fmt} onCopy={copy} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="tax-block" aria-label="DARFs do ano">
+        <SheetHeader title="DARFs do ano" file="DARFs" onDownload={() => download("darfs", darfsCsv(program.months, year))}>
+          {program.doubts.includes("darf_paid_sheet") && <DoubtTip doubt="darf_paid_sheet" />}
+        </SheetHeader>
+        <DataTable
+          caption="DARFs do ano"
+          columns={darfColumns(money, year)}
+          rows={darfs}
+          rowKey={({ month, darf }) => `${month}-${darf.code}`}
+          empty={`Nenhum DARF a pagar em ${year}.`}
+        />
+        <p className="field__hint">“Pago” é a marca que você pôs na tabela dos meses; o comprovante do banco é o que vale.</p>
+      </section>
+    </div>
+  );
+}

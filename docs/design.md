@@ -1902,7 +1902,25 @@ direita dele.
    fica fora — opções, termo, futuro, exterior, corretora… — com o porquê). Os
    limites da regra vão por extenso ("20 mil reais"): é regra, não valor da
    pessoa.
-5. **Declaração do ano** (painel de largura inteira): **Bens e Direitos** numa
+5. **Declaração do ano** (painel de largura inteira). O título conta o que há
+   para preencher (`declarationTitle`: "Declaração de 2025: 7 bens, 4 linhas de
+   rendimento e 3 meses de renda variável"; contagem, nada a mascarar) e o
+   seletor do painel (`Segmented`, lembrado em `impostos.declaracao`) troca
+   entre **Ficha a ficha** (a que abre) e **Resumo**. **Ficha a ficha**
+   (`ProgramSheets`, docs/ir.md § 9): no topo, uma faixa neutra diz "Sem
+   arquivo para importar" e por quê (o resto no ⓘ), com "Imprimir ou salvar
+   em PDF"; o passo a passo no IRPF do exercício; e cada ficha com "Baixar
+   CSV" no título: Bens e Direitos, Rendimentos (isentos e exclusivos) e Renda
+   Variável em grade de cartões (`minmax(min(100%, 19rem), 1fr)`: um por linha
+   no celular), cada cartão com os campos na ordem do programa (o rótulo à
+   esquerda, o valor e o "Copiar" à direita, a dica miúda embaixo; a
+   discriminação, longa, com o texto embaixo do rótulo); na renda variável, por
+   mês e por ficha, "Você digita" e "O programa calcula (confira)" numa tabela
+   miúda com uma coluna por grupo, e o imposto pago; e os DARFs do ano numa `DataTable`. O "Copiar" diz no nome o
+   campo e de quem é, nunca o valor, e leva o valor só no clique; com o olho
+   fechado a tela inteira (inclusive a discriminação) sai mascarada e avisa que
+   a impressão também. A impressão (`@media print` com `html.tax-printing`)
+   deixa só as fichas, sem botões. **Resumo**: **Bens e Direitos** numa
    `DataTable` (ticker com o ícone, ficha com grupo, código e rótulo com acento,
    quantidade, situação em 31/12 pelo custo, preço médio) com **Copiar** por
    linha; abaixo, **Rendimentos** numa `DataTable` só, uma linha por fonte

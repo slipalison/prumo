@@ -496,3 +496,259 @@ ul.tax-facts {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* --- Declaração ficha a ficha (para preencher o programa IRPF) --- */
+
+.tax-program {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Por que não há arquivo para importar: uma faixa neutra, com o ⓘ e a impressão. */
+.tax-program__why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.tax-program__why p {
+  flex: 1 1 28rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.tax-program__why strong {
+  color: var(--text);
+}
+
+.tax-steps {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.tax-steps strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tax-fill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.tax-fill-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.tax-fill-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tax-fill-card__month {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+}
+
+.tax-fill-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.tax-fill-block + .tax-fill-block {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.tax-fill-block__title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.tax-fill-block__part {
+  margin: var(--space-1) 0 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Cada campo: o rótulo do programa em cima, o valor e o "Copiar" embaixo. */
+.tax-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.tax-field {
+  display: grid;
+  /* O rótulo ocupa o que precisa, até 45%; o valor e o "Copiar" ficam com o resto. */
+  grid-template-columns: fit-content(45%) minmax(min-content, 1fr);
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  min-width: 0;
+}
+
+.tax-field dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.tax-field dd {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) auto;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: 0;
+  min-width: 0;
+  text-align: end;
+}
+
+/* Campo de texto longo (a discriminação): o rótulo em cima, o texto embaixo. */
+.tax-field--long {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tax-field--long dd {
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: start;
+}
+
+.tax-field__value {
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tax-field__value--nowrap {
+  white-space: nowrap;
+}
+
+/* Sem "Copiar" (campo sem valor a colar), o lugar dele fica vazio: os valores seguem alinhados. */
+.tax-field__copy--none {
+  visibility: hidden;
+}
+
+/* O texto longo quebra até no meio da palavra, se precisar. */
+.tax-field--long .tax-field__value {
+  overflow-wrap: break-word;
+}
+
+.tax-field__copy {
+  font-size: var(--text-sm);
+}
+
+.tax-field--long .tax-field__copy {
+  align-self: end;
+}
+
+/* O que o programa calcula: tabela miúda, rótulo à esquerda, valores à direita. */
+.tax-computed {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.tax-computed caption {
+  text-align: start;
+}
+
+.tax-computed th,
+.tax-computed td {
+  padding: 2px 0;
+  font-weight: 400;
+}
+
+.tax-computed tbody th {
+  color: var(--text-muted);
+  text-align: start;
+}
+
+.tax-computed thead th,
+.tax-computed td {
+  padding-left: var(--space-3);
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tax-computed thead th {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.tax-field .tax-field__hint {
+  display: block;
+  grid-column: 1 / -1;
+  text-align: start;
+}
+
+.tax-field__hint {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+@media (pointer: coarse) {
+  .tax-field__copy,
+  .tax-program__print,
+  .tax-subtitle__action {
+    min-height: var(--touch);
+  }
+}
+
+/* Imprimir ou salvar em PDF: só as fichas, sem botões, em tinta escura. */
+@media print {
+  html.tax-printing body * {
+    visibility: hidden;
+  }
+
+  html.tax-printing .tax-program,
+  html.tax-printing .tax-program * {
+    visibility: visible;
+  }
+
+  html.tax-printing .tax-program {
+    position: absolute;
+    inset: 0 0 auto;
+    color: #000;
+  }
+
+  html.tax-printing .tax-program button,
+  html.tax-printing .tax-program .tax-doubt-tip {
+    display: none;
+  }
+
+  html.tax-printing .tax-fill-card {
+    break-inside: avoid;
+  }
+}

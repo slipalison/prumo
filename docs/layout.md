@@ -613,6 +613,15 @@ O que mudou, e onde o desenho do plano foi outro:
   cortado: 2,18 telas em 1440×900, 1,96 no iPad deitado, 1,92 em pé e 5,16 no
   celular (acima da meta de 2,0 no desktop: a tabela tem um dado a mais por
   mês, e a calculadora do atraso e o IR retido ficam em folha e no recolher).
+  **Onda 4 (fichas do IRPF):** a declaração abre "Ficha a ficha" (cada campo
+  do programa IRPF, em cartões de três colunas no desktop e uma no celular, o
+  rótulo à esquerda e o valor com o "Copiar" à direita; o que o programa
+  calcula numa tabela miúda). A página cresce com a carteira (um cartão por
+  bem, por fonte pagadora e por mês com movimento): na demonstração, 6,07
+  telas em 1440×900 e 14,5 no celular, nos dois temas, sem rolagem lateral
+  da página nem texto cortado. É a ferramenta de preencher a declaração, aberta
+  à vista como pede a regra de densidade; o "Resumo" (as tabelas de antes)
+  fica no seletor do painel.
 - **Proventos automáticos:** dois painéis lado a lado (a chave e os eventos em
   ações; desligado, só a chave, em largura inteira) e "Como funciona" recolhido,
   em vez de três painéis em `Grid cols={3}`.

@@ -3123,6 +3123,75 @@ A declaração do ano-calendário.
 - `doubts`: `irpf_codes`, `withholding_leftover`, `dividend_withholding`,
   `interest_on_equity_net`.
 
+### `GET /api/v1/tax/irpf/{year}/program`
+
+A declaração **ficha a ficha**, para preencher o programa IRPF do ano seguinte
+campo a campo. Não há arquivo de importação: a Receita não publica formato para
+outro programa entregar bens e rendimentos ([ir.md § 9](ir.md)). Os
+rendimentos vêm de `GET /tax/irpf/{year}` (a tela junta os dois).
+
+```json
+{
+  "year": 2026,
+  "exercise": 2027,
+  "since_year": 2025,
+  "assets": [
+    {
+      "symbol": "XMPL3", "instrument": "stock", "group": "03", "code": "01",
+      "label": "Acoes (inclusive as listadas em bolsa)", "code_source": "…",
+      "country_code": "105", "listed": true,
+      "cnpj": "00.000.000/0001-91", "name": "EMPRESA EXEMPLO S.A.", "payer_source": "cvm_company",
+      "previous": { "quantity": 2000.0, "total_cost": 19000.0, "average_price": 9.5 },
+      "current": { "quantity": 2500.0, "total_cost": 25000.0, "average_price": 10.0 }
+    }
+  ],
+  "months": [
+    {
+      "month": 5, "has_entries": true,
+      "common": { "result": 3000.0, "loss_before": 0.0, "base": 3000.0, "loss_after": 0.0, "rate": 0.15, "tax": 450.0 },
+      "day_trade": { "result": 0.0, "loss_before": 0.0, "base": 0.0, "loss_after": 0.0, "rate": 0.2, "tax": 0.0 },
+      "real_estate_fund": { "result": 0.0, "loss_before": 0.0, "base": 0.0, "loss_after": 0.0, "rate": 0.2, "tax": 0.0 },
+      "agribusiness_fund": { "result": 0.0, "loss_before": 0.0, "base": 0.0, "loss_after": 0.0, "rate": 0.2, "tax": 0.0 },
+      "withholding": { "origin": "rule", "informed": null, "common": 1.2, "day_trade": 0.0, "real_estate_fund": 0.0, "agribusiness_fund": 0.0 },
+      "fund_day_trade": false,
+      "darfs": [
+        { "code": "6015", "regime": "exchange_net_gain", "amount": 448.8, "due_date": "2026-06-30", "paid": null }
+      ]
+    }
+  ],
+  "doubts": ["irpf_codes", "darf_paid_sheet"]
+}
+```
+
+- `assets`: todo ativo com posição em 31/12 do ano anterior **ou** do ano.
+  `previous`/`current` `null` = sem posição naquela data (o vendido no ano
+  entra com `current: null`, que vai como zero na ficha). Custo de aquisição,
+  não valor de mercado. `country_code` é sempre `105` (Brasil); `listed` é
+  `false` só na cripto. `cnpj`/`name`/`payer_source`: o emissor no cadastro da
+  CVM (companhia para ação e BDR, fundo para FII e Fiagro, pelo mesmo caminho
+  da fonte pagadora); `null` para ETF, cripto e emissor sem cadastro.
+- `months`: os 12 meses. Cada grupo traz os campos do demonstrativo de renda
+  variável: `result` (resultado líquido do mês; no `common`, já sem o lucro
+  isento das ações), `loss_before` (resultado negativo até o mês anterior),
+  `base`, `loss_after` (prejuízo a compensar), `rate` e `tax` (imposto
+  devido). `has_entries`: o mês tem resultado, prejuízo a levar, IR retido ou
+  DARF.
+- `withholding`: o IR retido do mês nos campos de cada ficha. `origin: "rule"`
+  separa o 0,005% pelas vendas comuns de cada ficha (`common`: ações, ETF e
+  BDR; `real_estate_fund`; `agribusiness_fund`), com o centavo do
+  arredondamento no maior pedaço, e põe o 1% do day trade em `day_trade`.
+  `origin: "informed"`: `informed` é o total da nota; ele vai inteiro para a
+  única ficha que teve venda no mês, e os campos ficam `null` quando houve
+  venda em mais de uma (a nota separa).
+- `fund_day_trade`: houve day trade de FII ou Fiagro (o 1% vai no campo do day
+  trade das ações).
+- `darfs`: os DARFs a pagar do mês (`payable`), com a marca `paid` (a mesma de
+  `/tax/months`).
+- `doubts`: `irpf_codes`, `agribusiness_separate_from_real_estate`,
+  `spot_stocks_line` (houve ETF ou BDR), `fund_day_trade_withholding` e
+  `darf_paid_sheet` (houve DARF 6015).
+- Ano sem regra: `422 tax_year_not_covered`.
+
 ### `POST /api/v1/tax/darfs/{year}/{month}/paid`
 
 ```json

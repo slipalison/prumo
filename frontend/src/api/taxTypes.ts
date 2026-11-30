@@ -43,7 +43,10 @@ export type Doubt =
   | "year_end"
   | "withholding_leftover"
   | "dividend_withholding"
-  | "interest_on_equity_net";
+  | "interest_on_equity_net"
+  | "spot_stocks_line"
+  | "fund_day_trade_withholding"
+  | "darf_paid_sheet";
 
 export type Skipped = {
   subject: string;
@@ -292,3 +295,82 @@ export type LateCharge = {
 };
 
 export type InformedWithholding = { year: number; month: number; amount: number };
+
+// ------------------------------------------------ fichas do programa IRPF --
+
+/** Uma posição em 31/12, pelo custo de aquisição. */
+export type ProgramPosition = { quantity: number; total_cost: number; average_price: number };
+
+/** Um item de Bens e Direitos com os campos da ficha (`GET /tax/irpf/{year}/program`). */
+export type ProgramAsset = {
+  symbol: string;
+  instrument: Instrument;
+  group: string;
+  code: string;
+  label: string;
+  code_source: string;
+  /** Localização (país): `105`, Brasil. */
+  country_code: string;
+  /** "Negociados em bolsa?". */
+  listed: boolean;
+  /** CNPJ do emissor no cadastro da CVM; `null` sem cadastro (ETF, cripto). */
+  cnpj: string | null;
+  name: string | null;
+  payer_source: "cvm_company" | "cvm_fund" | "b3_fund" | null;
+  /** Situação em 31/12 do ano anterior; `null` sem posição. */
+  previous: ProgramPosition | null;
+  /** Situação em 31/12 do ano; `null` quando vendeu tudo. */
+  current: ProgramPosition | null;
+};
+
+/** Os campos de resultado de um grupo no mês. */
+export type PoolSheet = {
+  result: number;
+  loss_before: number;
+  base: number;
+  loss_after: number;
+  /** 0,15 = 15%. */
+  rate: number;
+  tax: number;
+};
+
+/** O IR retido do mês nos campos de cada ficha; `null` quando o total informado não se separa. */
+export type WithholdingSheet = {
+  origin: "rule" | "informed";
+  informed: number | null;
+  common: number | null;
+  day_trade: number | null;
+  real_estate_fund: number | null;
+  agribusiness_fund: number | null;
+};
+
+export type ProgramDarf = {
+  code: DarfCode;
+  regime: Regime;
+  amount: number;
+  due_date: string;
+  paid: { amount: number; paid_at: string; same_amount: boolean } | null;
+};
+
+export type ProgramMonth = {
+  month: number;
+  has_entries: boolean;
+  common: PoolSheet;
+  day_trade: PoolSheet;
+  real_estate_fund: PoolSheet;
+  agribusiness_fund: PoolSheet;
+  withholding: WithholdingSheet;
+  fund_day_trade: boolean;
+  darfs: ProgramDarf[];
+};
+
+/** As fichas do programa IRPF do ano (`GET /tax/irpf/{year}/program`). */
+export type IrpfProgram = {
+  year: number;
+  /** O exercício: o programa IRPF do ano seguinte. */
+  exercise: number;
+  since_year: number;
+  assets: ProgramAsset[];
+  months: ProgramMonth[];
+  doubts: Doubt[];
+};

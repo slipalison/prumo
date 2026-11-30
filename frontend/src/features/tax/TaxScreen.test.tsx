@@ -45,6 +45,11 @@ async function openTip(user: ReturnType<typeof userEvent.setup>, name: string | 
   return within(trigger.closest(".toggletip") as HTMLElement).getByRole("status");
 }
 
+/** A declaração abre ficha a ficha; o resumo (as tabelas) fica no seletor do painel. */
+async function showSummary(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Resumo" }));
+}
+
 const requests = (method: string, prefix: string) =>
   getDb().requests.filter((r) => r.method === method && r.path.startsWith(prefix));
 
@@ -228,7 +233,8 @@ describe("Impostos", () => {
     await user.click(screen.getByText("Setembro", { selector: "summary" }));
     expect(screen.getByLabelText("Cripto em setembro")).toHaveTextContent(/imposto de R\$\s750,00/);
     await user.click(screen.getByText("Agosto", { selector: "summary" }));
-    expect(await openTip(user, "Ponto a confirmar com contador: prejuízo de Fiagro separado do FII")).toHaveTextContent(
+    const august = screen.getByText("Agosto", { selector: "summary" }).closest("details") as HTMLElement;
+    expect(await openTip(user, "Ponto a confirmar com contador: prejuízo de Fiagro separado do FII", august)).toHaveTextContent(
       /só compensa com lucro de Fiagro/,
     );
     expect(screen.getByText(/Prejuízo a compensar em 31\/12/)).toHaveTextContent(/Fiagro R\$\s100,00/);
@@ -236,6 +242,7 @@ describe("Impostos", () => {
 
   it("monta a declaração para copiar: Bens e Direitos, isentos e JCP", async () => {
     const { user } = await openTaxes();
+    await showSummary(user);
     // Depois do `userEvent.setup()`, que põe a área de transferência dele.
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -270,6 +277,7 @@ describe("Impostos", () => {
 
   it("copiar sem área de transferência avisa", async () => {
     const { user } = await openTaxes();
+    await showSummary(user);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: () => Promise.reject(new Error("bloqueado")) },
       configurable: true,
@@ -491,6 +499,7 @@ describe("Impostos", () => {
 
   it("lista os rendimentos por fonte pagadora, com CNPJ, para copiar", async () => {
     const { user } = await openTaxes();
+    await showSummary(user);
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const table = await screen.findByRole("table", { name: "Rendimentos por fonte pagadora" });
@@ -539,7 +548,8 @@ describe("Impostos", () => {
         return HttpResponse.json(data);
       }),
     );
-    await openTaxes();
+    const { user } = await openTaxes();
+    await showSummary(user);
     const table = await screen.findByRole("table", { name: "Rendimentos por fonte pagadora" });
     const row = within(table).getByRole("row", { name: /Código 09.*EMPRESA EXEMPLO S\.A\./ });
     expect(row).toHaveTextContent(
@@ -554,7 +564,7 @@ describe("Impostos", () => {
     // Num ano que passou, o isentômetro é o de dezembro, no passado.
     expect(meterPanel()).toHaveAccessibleName("Nenhuma venda de ações em dezembro de 2025");
     expect(meterPanel()).toHaveTextContent("O lucro das ações em operação comum neste mês foi isento.");
-    expect(await screen.findByRole("heading", { name: "Declaração de 2025" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Declaração de 2025: / })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -616,6 +626,7 @@ describe("Impostos", () => {
   it("com o olho fechado mascara todo R$ e toda quantidade, e deixa percentuais e datas", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     const { user } = await openTaxes();
+    await showSummary(user);
     await screen.findByRole("table", { name: "Bens e Direitos" });
     for (const summary of document.querySelectorAll("summary")) await user.click(summary);
     await screen.findByRole("list", { name: "Fora da conta" });

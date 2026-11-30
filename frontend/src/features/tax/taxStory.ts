@@ -142,3 +142,25 @@ export function exemptionTitle(exemption: Pick<Exemption, "sales" | "limit" | "r
   if (exemption.remaining <= 0) return `As vendas de ações de ${name} chegaram ao limite de isenção`;
   return `Ainda cabem ${money.brl(exemption.remaining)} em vendas de ações isentas em ${name}`;
 }
+
+/** O que a declaração do ano tem para preencher: itens de Bens e Direitos, linhas de rendimento e meses de renda variável (`null` sem as fichas ainda). */
+export type DeclarationCounts = { year: number; assets: number; incomes: number; months: number | null };
+
+function counted(count: number, [one, many]: [string, string]): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * O título da declaração: quanto há para preencher no programa, ficha a
+ * ficha. `Declaração de 2025: 7 bens, 4 linhas de rendimento e 3 meses de
+ * renda variável`. Sem nada, diz isso; sem as fichas carregadas, fica nos
+ * bens e rendimentos. Contagem, não valor: nada a mascarar.
+ */
+export function declarationTitle({ year, assets, incomes, months }: DeclarationCounts): string {
+  const parts: string[] = [];
+  if (assets > 0) parts.push(counted(assets, ["bem", "bens"]));
+  if (incomes > 0) parts.push(counted(incomes, ["linha de rendimento", "linhas de rendimento"]));
+  if (months !== null && months > 0) parts.push(counted(months, ["mês de renda variável", "meses de renda variável"]));
+  if (parts.length === 0) return `Declaração de ${year}: nada da carteira para preencher`;
+  return `Declaração de ${year}: ${listJoin(parts)}`;
+}

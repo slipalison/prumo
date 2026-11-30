@@ -44,6 +44,17 @@ export function useIrpf(year: number | null) {
   });
 }
 
+/** As fichas do programa IRPF do ano: o que se digita, campo a campo. */
+export function useIrpfProgram(year: number | null) {
+  return useQuery({
+    queryKey: taxKeys.program(year ?? 0),
+    queryFn: () => taxApi.program(year ?? 0),
+    enabled: year !== null,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
 /** A tabela de regras do ano, com as fontes: muda só com versão nova do servidor. */
 export function useTaxRules(year: number | null) {
   return useQuery({

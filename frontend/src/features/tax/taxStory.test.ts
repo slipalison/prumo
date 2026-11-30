@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Darf, DarfCode, TaxMonths } from "../../api/taxTypes";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { emptyMonth, sampleMonths } from "../../test/taxHandlers";
-import { darfAnswer, darfAnswerText, exemptionTitle, listJoin, openDarfs, type OpenDarf } from "./taxStory";
+import { darfAnswer, darfAnswerText, declarationTitle, exemptionTitle, listJoin, openDarfs, type OpenDarf } from "./taxStory";
 
 const shown = createMoney(false);
 const hidden = createMoney(true);
@@ -138,6 +138,27 @@ describe("o título do isentômetro", () => {
   it("com o olho fechado, o R$ do título vira máscara", () => {
     expect(exemptionTitle({ sales: 12000, limit, remaining: 8000, exempt: true }, now, hidden)).toBe(
       `Ainda cabem ${MASK_BRL} em vendas de ações isentas em novembro`,
+    );
+  });
+});
+
+describe("declarationTitle", () => {
+  it("conta o que há para preencher em cada ficha", () => {
+    expect(declarationTitle({ year: 2025, assets: 7, incomes: 4, months: 3 })).toBe(
+      "Declaração de 2025: 7 bens, 4 linhas de rendimento e 3 meses de renda variável",
+    );
+    expect(declarationTitle({ year: 2025, assets: 1, incomes: 1, months: 1 })).toBe(
+      "Declaração de 2025: 1 bem, 1 linha de rendimento e 1 mês de renda variável",
+    );
+  });
+
+  it("sem as fichas, fica nos bens e rendimentos; sem nada, diz isso", () => {
+    expect(declarationTitle({ year: 2026, assets: 2, incomes: 0, months: null })).toBe("Declaração de 2026: 2 bens");
+    expect(declarationTitle({ year: 2026, assets: 0, incomes: 0, months: 0 })).toBe(
+      "Declaração de 2026: nada da carteira para preencher",
+    );
+    expect(declarationTitle({ year: 2026, assets: 0, incomes: 2, months: 5 })).toBe(
+      "Declaração de 2026: 2 linhas de rendimento e 5 meses de renda variável",
     );
   });
 });

@@ -6,6 +6,7 @@ import type {
   DarfCode,
   InformedWithholding,
   Irpf,
+  IrpfProgram,
   LateCharge,
   TaxMonths,
   TaxRules,
@@ -15,6 +16,7 @@ export const taxKeys = {
   all: ["tax"] as const,
   months: (year: number) => ["tax", "months", year] as const,
   irpf: (year: number) => ["tax", "irpf", year] as const,
+  program: (year: number) => ["tax", "irpf", year, "program"] as const,
   rules: (year: number) => ["tax", "rules", year] as const,
   late: (year: number, month: number, code: DarfCode, payOn: string) => ["tax", "late", year, month, code, payOn] as const,
   carryforward: ["tax", "carryforward"] as const,
@@ -23,6 +25,7 @@ export const taxKeys = {
 export const taxApi = {
   months: (year: number) => request<TaxMonths>("GET", `/tax/months?year=${year}`),
   irpf: (year: number) => request<Irpf>("GET", `/tax/irpf/${year}`),
+  program: (year: number) => request<IrpfProgram>("GET", `/tax/irpf/${year}/program`),
   rules: (year: number) => request<TaxRules>("GET", `/tax/rules/${year}`),
   late: (year: number, month: number, code: DarfCode, payOn: string) =>
     request<LateCharge>("GET", `/tax/darfs/${year}/${month}/late?code=${code}&pay_on=${payOn}`),

@@ -7,8 +7,11 @@ import type {
   ExemptionId,
   Instrument,
   Irpf,
+  IrpfProgram,
   LateCharge,
   Pool,
+  PoolSheet,
+  ProgramMonth,
   SelicMonth,
   TaxMonth,
   TaxMonths,
@@ -275,6 +278,110 @@ export function sampleIrpf(year: number): Irpf {
   };
 }
 
+/** As fichas do programa a partir dos meses do servidor falso (a mesma carteira FICTÍCIA). */
+export function sampleProgram(data: TaxMonths): IrpfProgram {
+  const { year } = data;
+  const sheet = (month: TaxMonth, pool: Pool): PoolSheet => {
+    const p = month.pools.find((item) => item.pool === pool);
+    return {
+      result: p?.result ?? 0,
+      loss_before: p?.loss_before ?? 0,
+      base: p?.base ?? 0,
+      loss_after: p?.loss_after ?? 0,
+      rate: p?.rate ?? RATES[pool],
+      tax: p?.tax ?? 0,
+    };
+  };
+  const months = data.months.map((month): ProgramMonth => {
+    const w = month.withholding;
+    const pools = { common: sheet(month, "common"), day_trade: sheet(month, "day_trade"), real_estate_fund: sheet(month, "real_estate_fund"), agribusiness_fund: sheet(month, "agribusiness_fund") };
+    const darfs = month.darfs
+      .filter((d) => d.payable)
+      .map((d) => ({ code: d.code, regime: d.regime, amount: d.amount, due_date: d.due_date, paid: d.paid }));
+    const moved = Object.values(pools).some((p) => p.result !== 0 || p.loss_before !== 0 || p.loss_after !== 0);
+    return {
+      month: month.month,
+      has_entries: moved || w.withheld > 0 || darfs.length > 0,
+      ...pools,
+      withholding:
+        w.informed === null
+          ? { origin: "rule", informed: null, common: w.common_rule, day_trade: w.day_trade_rule, real_estate_fund: 0, agribusiness_fund: 0 }
+          : { origin: "informed", informed: w.informed, common: w.informed, day_trade: 0, real_estate_fund: 0, agribusiness_fund: 0 },
+      fund_day_trade: false,
+      darfs,
+    };
+  });
+  return {
+    year,
+    exercise: year + 1,
+    since_year: 2025,
+    assets: [
+      {
+        symbol: "ITSA4",
+        instrument: "stock",
+        group: "03",
+        code: "01",
+        label: "Acoes (inclusive as listadas em bolsa)",
+        code_source: "Programa IRPF",
+        country_code: "105",
+        listed: true,
+        cnpj: "00.000.000/0001-91",
+        name: "EMPRESA EXEMPLO S.A.",
+        payer_source: "cvm_company",
+        previous: { quantity: 2000, total_cost: 19000, average_price: 9.5 },
+        current: { quantity: 2500, total_cost: 25000, average_price: 10 },
+      },
+      {
+        symbol: "KNRI11",
+        instrument: "real_estate_fund",
+        group: "07",
+        code: "03",
+        label: "Fundos de Investimento Imobiliario (FII)",
+        code_source: "Programa IRPF",
+        country_code: "105",
+        listed: true,
+        cnpj: "22.222.222/0001-22",
+        name: "FUNDO EXEMPLO FII",
+        payer_source: "cvm_fund",
+        previous: null,
+        current: { quantity: 40, total_cost: 6400, average_price: 160 },
+      },
+      {
+        symbol: "XMPL3",
+        instrument: "stock",
+        group: "03",
+        code: "01",
+        label: "Acoes (inclusive as listadas em bolsa)",
+        code_source: "Programa IRPF",
+        country_code: "105",
+        listed: true,
+        cnpj: null,
+        name: null,
+        payer_source: null,
+        previous: { quantity: 300, total_cost: 4500, average_price: 15 },
+        current: null,
+      },
+      {
+        symbol: "BTC",
+        instrument: "crypto",
+        group: "08",
+        code: "01",
+        label: "Criptomoeda Bitcoin (BTC)",
+        code_source: "P&R 473",
+        country_code: "105",
+        listed: false,
+        cnpj: null,
+        name: null,
+        payer_source: null,
+        previous: { quantity: 0.05, total_cost: 15000, average_price: 300000 },
+        current: { quantity: 0.05, total_cost: 15000, average_price: 300000 },
+      },
+    ],
+    months,
+    doubts: year === 2026 ? ["irpf_codes", "agribusiness_separate_from_real_estate", "darf_paid_sheet"] : ["irpf_codes", "darf_paid_sheet"],
+  };
+}
+
 const SOURCE = "Lei de exemplo, art. 1";
 const sourced = <T,>(value: T) => ({ value, source: SOURCE });
 
@@ -466,6 +573,12 @@ export const taxHandlers = [
     const year = Number(params.year);
     if (!COVERED_YEARS.includes(year)) return notCovered(year);
     return HttpResponse.json(sampleIrpf(year));
+  }),
+
+  http.get("/api/v1/tax/irpf/:year/program", ({ params }) => {
+    const year = Number(params.year);
+    if (!COVERED_YEARS.includes(year)) return notCovered(year);
+    return HttpResponse.json(sampleProgram(withPaid(sampleMonths(year))));
   }),
 
   http.post("/api/v1/tax/darfs/:year/:month/paid", async ({ request, params }) => {

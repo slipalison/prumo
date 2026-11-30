@@ -78,6 +78,12 @@ export const DOUBT_TEXT: Record<Doubt, string> = {
   dividend_withholding:
     "Dividendo com retenção de 10% (desde 2026): confirme a ficha do dividendo e do imposto retido na declaração.",
   interest_on_equity_net: "O JCP foi levado pelo valor líquido: confirme no programa do IRPF.",
+  spot_stocks_line:
+    "O resultado de ETF e BDR foi somado ao das ações em “Mercado à vista – ações”, o único campo de mercado à vista do demonstrativo além do ouro: confirme no programa do IRPF.",
+  fund_day_trade_withholding:
+    "Houve day trade de FII ou Fiagro: o 1% retido foi posto no campo do day trade da ficha das ações, porque a ficha de FII não tem esse campo. Confirme com o contador.",
+  darf_paid_sheet:
+    "Um DARF 6015 só paga as operações comuns, o day trade e os FII do mês, e o programa tem o campo “Imposto pago” nas duas fichas. O Prumo mostra o DARF uma vez, no mês de apuração (o que juntou meses abaixo de 10 reais, no último deles): confirme como repartir.",
 };
 
 /** O nome curto de cada dúvida: dá nome ao ⓘ (o texto inteiro abre nele). */
@@ -90,6 +96,9 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   withholding_leftover: "IR retido que sobrou no fim do ano",
   dividend_withholding: "dividendo com retenção de 10%",
   interest_on_equity_net: "JCP levado pelo valor líquido",
+  spot_stocks_line: "ETF e BDR em “Mercado à vista – ações”",
+  fund_day_trade_withholding: "1% do day trade de FII",
+  darf_paid_sheet: "DARF pago em qual ficha",
 };
 
 export function monthName(month: number): string {

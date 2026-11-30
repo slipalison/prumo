@@ -13,7 +13,8 @@ ano, de onde ela vem** e o que o Prumo **não** calcula.
 
 - Fontes consultadas em **25/11/2026**; as do IR retido pela regra, da multa e
   dos juros do DARF em atraso e da Selic do mês (§§ 2.7 e 2.11), em
-  **27/11/2026**.
+  **27/11/2026**; as do que o programa IRPF importa e do leiaute da DIRPF
+  (§ 9), em **30/11/2026**.
 - "P&R" é o **Perguntas e Respostas IRPF 2026** da Receita (v1.00, de
   23/04/2026; ano-calendário 2025), em
   [gov.br/receitafederal › Perguntas e respostas › DIRPF](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/dirpf/p-r-irpf-2026-v1-00-2026-04-23.pdf/view).
@@ -431,6 +432,21 @@ todas de uma vez.
     sobre o resultado do dia com as perdas de todos os ativos compensadas.
     Confirmar com a nota da corretora: o mês com IR retido pela regra já leva o
     aviso "confira na nota", e o valor da nota, quando informado, vale no lugar.
+12. **ETF e BDR em "Mercado à vista – ações".** O demonstrativo de renda
+    variável só tem, no mercado à vista, "ações", "ouro" e "ouro fora da bolsa"
+    (leiaute da DIRPF, registro 40). O Prumo soma ETF e BDR ao grupo das ações
+    (o mesmo grupo de compensação, § 2.6) e os leva nesse campo. Confirmar no
+    programa IRPF.
+13. **1% do day trade de FII e Fiagro.** A ficha de FII não tem campo de IR na
+    fonte de day trade (leiaute, registro 42: só o retido da Lei 11.033). O
+    Prumo põe o 1% de todo o day trade no campo "IR fonte de day trade" da
+    ficha das ações. Confirmar com o contador (é raro: só com day trade de
+    fundo).
+14. **DARF 6015 pago: em que mês e em que ficha.** Um DARF só paga as
+    operações comuns, o day trade e os FII do mês, e o programa tem "Imposto
+    pago" nas duas fichas. O Prumo mostra o DARF pago uma vez, no mês de
+    apuração (o que juntou meses abaixo de R$ 10, no último deles, que é o mês
+    em que ele aparece a pagar). Confirmar como repartir e em que mês informar.
 
 ## 6. Como ler a saída
 
@@ -584,10 +600,14 @@ Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
   retido (pela regra ou da nota, com "Informar o valor da nota").
 - O **prejuízo a compensar** de cada grupo, mês a mês, numa coluna da mesma
   tabela (§ 2.6).
-- A **declaração do ano**: Bens e Direitos com o custo em 31/12 e os
-  rendimentos isentos e de tributação exclusiva numa tabela só, uma linha por
-  fonte pagadora com ficha, código, CNPJ e nome (§ 2.10), cada linha com
-  "Copiar" e o relatório inteiro em "Copiar o relatório".
+- A **declaração do ano**, em duas visões no seletor do painel: **ficha a
+  ficha** (a que abre; § 9), com cada campo do programa IRPF, o "Copiar" por
+  campo, o CSV de cada ficha e a impressão; e o **resumo**: Bens e Direitos
+  com o custo em 31/12 e os rendimentos isentos e de tributação exclusiva numa
+  tabela só, uma linha por fonte pagadora com ficha, código, CNPJ e nome
+  (§ 2.10), cada linha com "Copiar" e o relatório inteiro em "Copiar o
+  relatório". O título diz quanto há para preencher ("Declaração de 2025: 7
+  bens, 4 linhas de rendimento e 3 meses de renda variável").
 - **O que não foi calculado**: o que saiu do livro e dos proventos, com o
   motivo.
 - **O que o Prumo cobre**: cada regra do ano com o número e a fonte (da tabela
@@ -596,7 +616,146 @@ Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
   do número que elas mexem: o day trade no isentômetro (5.1), o prejuízo de
   Fiagro (5.2), os códigos da declaração (5.3), a cripto por venda (5.4), o
   DARF de novembro perto de 31/12 (5.5), a sobra de IR retido (5.6), o
-  dividendo com retenção (5.7) e o JCP líquido (5.8).
+  dividendo com retenção (5.7), o JCP líquido (5.8) e, nas fichas, ETF e BDR
+  em "Mercado à vista – ações" (5.12), o 1% do day trade de FII (5.13) e o
+  DARF pago (5.14).
 - O **saldo de antes do Prumo**, para informar e editar.
 - O olho fechado mascara todo R$ e toda quantidade (percentuais e datas
-  ficam). O "Copiar" copia o valor de verdade: é o que a pessoa pediu.
+  ficam), inclusive na discriminação das fichas e no nome dos botões. O
+  "Copiar" e o CSV levam o valor de verdade, só quando a pessoa clica: é o que
+  ela pediu. A impressão sai como a tela está (mascarada com o olho fechado,
+  e a tela avisa).
+
+## 9. Arquivo para importar no programa: por que não há
+
+A análise de mercado apontou a lacuna "arquivo da declaração pronto para
+importar". Antes de gerar qualquer arquivo, a pergunta foi: o programa IRPF
+aceita importar dados de outro programa, num formato oficial e documentado?
+
+### 9.1 O que o programa IRPF importa hoje
+
+- **A declaração do ano anterior** da própria pessoa (o arquivo `.DEC`
+  gravado pelo programa, ou a cópia baixada do e-CAC), para começar a nova.
+- **A pré-preenchida**: entrando com a conta gov.br prata ou ouro, o programa
+  (ou o online, ou o aplicativo) baixa da Receita a declaração do ano
+  anterior, o Carnê-Leão e o que **terceiros mandam à Receita** (empregador
+  pelo eSocial e pela EFD-Reinf, imobiliárias pela Dimob, cartórios pela DOI,
+  saúde pela DMED, bancos e corretoras pela e-Financeira, exchanges de
+  cripto). De 2014 a 2020 isso era um arquivo baixado do e-CAC; hoje é pela
+  conta gov.br, sem arquivo.
+  ([gov.br › Declaração pré-preenchida](https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/preenchimento/declaracao-pre-preenchida))
+- **Carnê-Leão e GCAP**: os programas auxiliares da própria Receita.
+
+Nenhum desses caminhos aceita dado vindo de um programa de terceiros: a
+corretora entra na pré-preenchida mandando a e-Financeira à Receita, não por
+arquivo do investidor.
+
+### 9.2 Leiaute oficial
+
+- A Receita publica o **leiaute do arquivo da declaração** (`.DEC`, "o
+  arquivo IRPF gravado para entrega à RFB") em
+  [Documentos técnicos › DIRPF](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/documentos-tecnicos/dirpf).
+  O mais novo é o **de 2023**
+  ([PDF](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/documentos-tecnicos/dirpf/leiaute-dirpf-2023.pdf));
+  a página foi atualizada em 27/05/2024 e não há leiaute de 2024, 2025 nem
+  2026.
+- É o leiaute da **declaração inteira** (cabeçalho com CPF e identificação,
+  totais, recibo, trailer), não um formato de entrada de bens e rendimentos.
+- Ele traz `NR_HASH` ("hash calculado sobre todos os registros") e
+  `NR_CONTROLE` ("número de controle") em cada registro, **sem dizer como se
+  calculam**. Gerar um arquivo que o programa aceite exigiria engenharia
+  reversa dessas somas, num leiaute de três exercícios atrás.
+- Não existe validador público para arquivo de terceiros: quem valida é o
+  próprio programa, na importação e na transmissão.
+
+### 9.3 Decisão
+
+Pela regra da frente, só se gera arquivo num leiaute oficial e documentado.
+O único leiaute publicado não serve: somas de controle não documentadas,
+desatualizado e para a declaração inteira. Um arquivo que o programa
+aceitasse com um campo trocado em silêncio poderia estragar a declaração da
+pessoa. **O Prumo não gera arquivo de importação.** A tela diz isso e por quê,
+no topo da visão "Ficha a ficha".
+
+### 9.4 Ficha a ficha (o que o Prumo entrega)
+
+`GET /tax/irpf/{year}/program` (`domain/tax/program.rs`, puro) e a visão
+"Ficha a ficha" da declaração (`features/tax/ProgramSheets.tsx`, com os
+campos em `programFields.ts`). Os nomes dos campos seguem o leiaute da DIRPF
+(registros 27, 40 e 42), que espelha as telas do programa; o programa do ano
+pode renomear um campo, e a pessoa confere.
+
+- **Bens e Direitos**, um cartão por ativo com posição em 31/12 do ano
+  anterior **ou** do ano: Grupo (com o nome: 03 Participações societárias, 04
+  Aplicações e investimentos, 07 Fundos, 08 Criptoativos), Código, Localização
+  (105 – Brasil), CNPJ do emissor (do cadastro da CVM; sem ele, "não
+  encontrado", para conferir no informe), "Negociados em bolsa?" (Sim),
+  Código de negociação, **Discriminação** e a **situação em 31/12 dos dois
+  anos**. O vendido no ano entra com zero no ano; o comprado no ano, com zero
+  no anterior. Cripto não tem CNPJ nem bolsa.
+- **Discriminação**, montada do dado no navegador (com acento): "2.500 ações
+  (EMPRESA EXEMPLO S.A., CNPJ 00.000.000/0001-91, código de negociação XMPL3).
+  Custo de aquisição: R$ 25.000,00, preço médio de R$ 10,00 por ação." Sem
+  posição no fim do ano: "Sem posição em 31/12/2026. Em 31/12/2025: …". Até
+  512 caracteres (o tamanho do campo no leiaute); passando, o nome do emissor
+  sai.
+- **Rendimentos Isentos e Não Tributáveis** e **Sujeitos à Tributação
+  Exclusiva**: um cartão por fonte pagadora em cada código (§ 2.10): Tipo de
+  rendimento (código), CNPJ e nome da fonte pagadora, Valor. O lucro isento
+  das próprias vendas (20, 05) vai só com o código e o valor; no JCP, o valor
+  líquido (5.8), com o bruto e o retido ao lado.
+- **Renda Variável, mês a mês**, só os meses com resultado, prejuízo a levar,
+  IR retido ou DARF. Em cada um, por ficha (operações comuns e day trade; FII;
+  Fiagro; cada uma só com movimento, e os campos do day trade só no mês que
+  teve day trade), **"Você digita"**: "Mercado à vista – ações"
+  (comuns e day trade; no comum, o resultado do grupo já sem o lucro isento
+  das ações, que vai na linha 20), em janeiro o "Resultado negativo até o mês
+  anterior" (quando não veio da declaração do ano anterior), "IR fonte de day
+  trade no mês" e "Imposto retido na fonte (Lei 11.033/2004)"; no FII,
+  "Resultado líquido do mês" e o retido. E **"O programa calcula
+  (confira)"**, numa tabela miúda (uma coluna por grupo): resultado negativo
+  até o mês anterior, base de cálculo, prejuízo a compensar, alíquota e
+  imposto devido. Embaixo, "Imposto pago
+  (DARF 6015)": o valor marcado como pago, ou "Não marcado como pago" com o
+  valor e o vencimento (5.14). O DARF 4600 da cripto é lembrado: vai no GCAP,
+  não no demonstrativo.
+- **IR retido por ficha.** A apuração tem um retido por mês; o programa pede
+  por ficha. Pela regra (§ 2.7), o 0,005% de cada ficha sai das vendas comuns
+  dela (ações, ETF e BDR; FII; Fiagro), em centavos, e o centavo da diferença
+  do arredondamento vai no maior pedaço, para a soma fechar com o retido do
+  mês (proptest). O 1% do day trade vai no campo do day trade (5.13). O valor
+  da nota é um total: vai inteiro para a única ficha que teve venda no mês;
+  com venda em mais de uma, o campo fica "Separe na nota".
+- **DARFs do ano**: período, código, vencimento, valor e a marca de pago (a
+  da tabela dos meses; o comprovante do banco é o que vale).
+- **Passo a passo** no topo: começar pela declaração do ano anterior ou pela
+  pré-preenchida (que já traz os bens de 31/12 do ano anterior), atualizar ou
+  incluir cada bem, uma linha por fonte pagadora, os meses da renda variável,
+  e conferir com os informes antes de entregar.
+
+### 9.5 Copiar, CSV e impressão
+
+- **Copiar** por campo leva o valor do jeito que o campo do programa aceita
+  colado: dinheiro só com dígitos e vírgula, sem "R$" nem ponto de milhar,
+  com o hífen comum no negativo (`25000,00`, `-1234,50`); texto (CNPJ,
+  discriminação, código) como está. O nome do botão diz o campo e de quem é
+  ("Copiar Situação em 31/12/2026 (R$), XMPL3"), nunca o valor.
+- **CSV** por ficha (`prumo-irpf-<exercício>-bens-e-direitos.csv`,
+  `-rendimentos`, `-renda-variavel`, `-darfs`), para o **Excel em português**:
+  UTF-8 **com BOM** (sem ele o Excel do Windows lê como ANSI e estraga o
+  acento), separador `;` (a vírgula é o decimal), fim de linha CRLF, número
+  com vírgula decimal e sem milhar (o Excel lê como número). Célula com `;`,
+  aspas ou quebra vai entre aspas; texto que começa com `=`, `+`, `-` ou `@`
+  ganha um apóstrofo, para não virar fórmula. A renda variável vai em linhas
+  (ficha, mês, campo, valor, observação).
+- **Imprimir ou salvar em PDF** imprime só as fichas (sem botões), pela
+  impressão do navegador. Com o olho fechado sai mascarada.
+
+### 9.6 Limites
+
+- Os nomes de campo vêm do leiaute de 2023, o último publicado. Os códigos de
+  Bens e Direitos e de rendimentos continuam a dúvida 5.3.
+- O CNPJ do emissor de ETF não está no cadastro que o Prumo guarda: o campo
+  sai "não encontrado".
+- O Prumo não sabe se o bem já veio na declaração do ano anterior ou na
+  pré-preenchida: o passo a passo pede para conferir antes de incluir.
