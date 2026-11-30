@@ -72,9 +72,8 @@ export function seedDemoPortfolios(): void {
     portfolios: [firstPortfolio("Aposentadoria"), secondPortfolio("Reserva")],
     taxpayers: [{ id: SELF_TAXPAYER_ID, name: "Eu", is_self: true }],
     institutions: [
-      { institution: "CORRETORA EXEMPLO S/A", portfolio_id: FIRST_PORTFOLIO_ID },
-      { institution: "BANCO FICTICIO INVESTIMENTOS", portfolio_id: SECOND_PORTFOLIO_ID },
-      { institution: "OUTRA CORRETORA FICTICIA", portfolio_id: null },
+      { institution: "corretora exemplo s/a", portfolio_id: FIRST_PORTFOLIO_ID },
+      { institution: "banco ficticio investimentos", portfolio_id: SECOND_PORTFOLIO_ID },
     ],
   });
   const goals = { ...defaultGoals(), fixed_income: 90, br_reits: 10, br_stocks: 0, intl_stocks: 0, us_reits: 0, crypto: 0, intl_fixed_income: 0 };

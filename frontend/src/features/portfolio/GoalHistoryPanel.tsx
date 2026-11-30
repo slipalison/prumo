@@ -138,7 +138,9 @@ export function GoalHistoryPanel() {
   const first = points[0];
   const last = points.at(-1);
   const ready = hasHistory(points) && last !== undefined && first !== undefined;
-  const hasTarget = ready && classesWithTarget(last).length > 0;
+  // Em "Todas" com várias carteiras não há meta: a distância fica em cada carteira.
+  const noTargets = query.data?.has_targets === false;
+  const hasTarget = ready && !noTargets && classesWithTarget(last).length > 0;
 
   let title = "Distância da meta ao longo do tempo";
   if (ready && hasTarget) title = view === "classes" ? distanceTitle(points) : sumTitle(points);
@@ -168,6 +170,7 @@ export function GoalHistoryPanel() {
         isError={query.isError}
         ready={ready}
         hasTarget={hasTarget}
+        noTargets={noTargets}
         view={view}
         points={points}
         grid={grid}
@@ -181,16 +184,21 @@ type HistoryBodyProps = {
   isError: boolean;
   ready: boolean;
   hasTarget: boolean;
+  /** A resposta diz que este alcance não tem meta ("Todas"). */
+  noTargets: boolean;
   view: DistanceView;
   points: readonly AllocationPoint[];
   grid: MonthGrid;
 };
 
 /** O que o painel mostra: a espera, o erro, o aviso de falta de dado ou de meta, ou a visão escolhida. */
-function HistoryBody({ isPending, isError, ready, hasTarget, view, points, grid }: Readonly<HistoryBodyProps>) {
+function HistoryBody({ isPending, isError, ready, hasTarget, noTargets, view, points, grid }: Readonly<HistoryBodyProps>) {
   if (isPending) return <Skeleton height={180} radius={16} />;
   if (isError) return <p className="field__hint">Não consegui carregar o histórico agora.</p>;
   if (!ready) return <p className="field__hint">{HISTORY_EMPTY}</p>;
+  if (noTargets) {
+    return <p className="field__hint">Em Todas não há meta: cada carteira tem as suas. Abra uma carteira para ver a distância dela.</p>;
+  }
   if (!hasTarget) {
     return (
       <p className="field__hint">

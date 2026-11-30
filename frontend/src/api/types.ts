@@ -93,26 +93,27 @@ export type Asset = {
   /** O que o Prumo escolheria pela classe, pela B3 e pelo nome. */
   tax_instrument_default: TaxInstrument;
   /**
-   * Só em "Todas": o mesmo símbolo juntado de várias carteiras, com a parte de
-   * cada uma (SUPOSIÇÃO de nome: o contrato diz "posições juntadas, com a quebra
-   * por carteira").
+   * A parte de cada carteira (docs/api.md § Carteiras): numa carteira, uma; em
+   * "Todas", uma por carteira que tem o papel. O nome da carteira vem da lista
+   * de carteiras (`GET /portfolios`). Ausente em servidor de antes das carteiras.
    */
-  holdings?: Holding[];
+  portfolios?: AssetPortfolioPart[];
 };
 
-/** A parte de uma carteira numa posição juntada de "Todas". */
-export type Holding = {
+/** A parte de uma carteira numa posição (em "Todas", a quebra da linha juntada). */
+export type AssetPortfolioPart = {
   portfolio_id: string;
-  portfolio_name: string;
   /** O ativo naquela carteira (para abrir lá). */
   asset_id: string;
   quantity: number;
+  /** Da última leitura: o preço ao vivo atualiza só a linha. */
   current_value: number;
-  average_price: number | null;
+  /** `null` = desconhecido. */
   cost_basis: number | null;
+  average_price: number | null;
 };
 
-/** De quem é a resposta: uma carteira ou "Todas" (SUPOSIÇÃO, plano § 4). */
+/** De quem é a resposta: uma carteira ou "Todas". */
 export type PortfolioScope = { id: string; name: string } | "all";
 
 export type ChecklistQuestion = {
@@ -341,9 +342,8 @@ export type Contribution = {
   cash_used: number;
   invested: number;
   items: ContributionItem[];
-  /** Em "Todas": a carteira do aporte (docs/api.md § Carteiras). */
+  /** A carteira do aporte (em "Todas", a de cada um). */
   portfolio_id?: string;
-  portfolio_name?: string;
 };
 
 export type SymbolSuggestion = {

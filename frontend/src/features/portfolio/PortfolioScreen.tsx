@@ -56,7 +56,7 @@ function GoalAnswer({ classes }: Readonly<{ classes: ClassSummary[] }>) {
 
 /** Em "Todas" não há meta (cada carteira tem as suas): a pergunta vira a da distribuição. */
 function AllAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
-  const spread = assets.filter((a) => (a.holdings?.length ?? 0) > 1).length;
+  const spread = assets.filter((a) => (a.portfolios?.length ?? 0) > 1).length;
   return (
     <>
       A soma das carteiras, sem meta: cada carteira tem as suas.
@@ -335,8 +335,8 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
                 B3
               </span>
             )}
-            {(asset.holdings?.length ?? 0) > 1 && (
-              <span className="asset-row__tag">em {asset.holdings?.length} carteiras</span>
+            {(asset.portfolios?.length ?? 0) > 1 && (
+              <span className="asset-row__tag">em {asset.portfolios?.length} carteiras</span>
             )}
           </span>
           <span className="asset-row__name">

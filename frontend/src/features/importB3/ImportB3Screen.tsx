@@ -5,12 +5,18 @@ import type {
   B3AssetGroup,
   B3AssetPlan,
   B3CommitResult,
+  B3Decisions,
   B3FileReport,
+  B3InstitutionDecision,
   B3LineStatus,
   B3Plan,
+  B3PortfolioPlan,
+  B3PreviewInstitution,
   B3PreviewResponse,
   B3ReplacedEntry,
 } from "../../api/b3ImportTypes";
+import { b3InstitutionsKeys } from "../../api/b3Institutions";
+import { usePortfolioName, usePortfolioScope } from "../../app/portfolioScope";
 import { ApiError, errorMessage } from "../../api/client";
 import type { AssetClass } from "../../api/types";
 import { StatusPill, type Status } from "../../components/DataTable";
@@ -52,26 +58,54 @@ const sameFile = (a: File, b: File) => a.name === b.name && a.size === b.size &&
 
 type DecisionMap = Record<string, B3AssetDecision>;
 
+/** As escolhas da pessoa: por ativo, por carteira (o saldo inicial de cada uma) e a carteira de cada corretora. */
+type Choices = {
+  assets: DecisionMap;
+  portfolios: Record<string, DecisionMap>;
+  institutions: Record<string, B3InstitutionDecision>;
+};
+
+const NO_CHOICES: Choices = { assets: {}, portfolios: {}, institutions: {} };
+
+/** O que vai na parte `decisions`: só o que a pessoa escolheu. */
+function decisionsOf(choices: Choices): B3Decisions {
+  const portfolios = Object.fromEntries(Object.entries(choices.portfolios).map(([pid, assets]) => [pid, { assets }]));
+  return {
+    assets: choices.assets,
+    ...(Object.keys(choices.institutions).length > 0 ? { institutions: choices.institutions } : {}),
+    ...(Object.keys(portfolios).length > 0 ? { portfolios } : {}),
+  };
+}
+
+/** Os planos da prévia; num servidor de antes das carteiras, só o `plan`. */
+function plansOf(preview: B3PreviewResponse): B3PortfolioPlan[] {
+  return preview.plans ?? [{ portfolio_id: "", name: "", plan: preview.plan }];
+}
+
+/** Pronto para gravar: os planos prontos e nenhuma corretora por escolher. */
+const readyOf = (preview: B3PreviewResponse) => preview.ready ?? preview.plan.ready;
+
 export function ImportB3Screen() {
   const inputId = useId();
   const hintId = useId();
   const [files, setFiles] = useState<File[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [decisions, setDecisions] = useState<DecisionMap>({});
+  const [choices, setChoices] = useState<Choices>(NO_CHOICES);
   // As decisões com que a prévia na tela foi feita: o `digest` dela vale para essas.
   const [previewedWith, setPreviewedWith] = useState<string | null>(null);
   const [result, setResult] = useState<B3CommitResult | null>(null);
   const preview = useB3Preview();
   const commit = useB3Commit();
   const toast = useToast();
+  const { personClient } = usePortfolioScope();
 
   const total = files.reduce((sum, file) => sum + file.size, 0);
   const tooBig = total > MAX_TOTAL_BYTES;
-  const dirty = previewedWith !== null && previewedWith !== JSON.stringify(decisions);
+  const dirty = previewedWith !== null && previewedWith !== JSON.stringify(choices);
 
   const startOver = (next: File[]) => {
     setFiles(next);
-    setDecisions({});
+    setChoices(NO_CHOICES);
     setPreviewedWith(null);
     setResult(null);
     preview.reset();
@@ -93,10 +127,10 @@ export function ImportB3Screen() {
     startOver(files.filter((known) => known !== file));
   };
 
-  const read = (with_: DecisionMap = decisions) => {
+  const read = (with_: Choices = choices) => {
     setResult(null);
     preview.mutate(
-      { files, decisions: { assets: with_ } },
+      { files, decisions: decisionsOf(with_) },
       {
         onSuccess: () => setPreviewedWith(JSON.stringify(with_)),
         onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
@@ -104,18 +138,37 @@ export function ImportB3Screen() {
     );
   };
 
-  const decide = (key: string, patch: B3AssetDecision) => {
-    setDecisions((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
+  /**
+   * A escolha de um ativo. Com `portfolioId` de outra carteira que não a da rota
+   * (a primeira dos planos), vai para as decisões daquela carteira: o saldo
+   * inicial do mesmo papel em duas carteiras é de cada uma.
+   */
+  const decide = (key: string, patch: B3AssetDecision, portfolioId?: string) => {
+    const routeId = preview.data?.plans?.[0]?.portfolio_id;
+    setChoices((current) => {
+      if (portfolioId && routeId && portfolioId !== routeId) {
+        const own = current.portfolios[portfolioId] ?? {};
+        return { ...current, portfolios: { ...current.portfolios, [portfolioId]: { ...own, [key]: { ...own[key], ...patch } } } };
+      }
+      return { ...current, assets: { ...current.assets, [key]: { ...current.assets[key], ...patch } } };
+    });
+  };
+
+  /** A carteira de uma corretora neste envio (e se a ligação fica gravada). */
+  const chooseInstitution = (key: string, choice: B3InstitutionDecision) => {
+    setChoices((current) => ({ ...current, institutions: { ...current.institutions, [key]: choice } }));
   };
 
   const importNow = () => {
-    const plan = preview.data?.plan;
-    if (!plan) return;
+    const data = preview.data;
+    if (!data) return;
     commit.mutate(
-      { files, decisions: { assets: decisions }, digest: plan.digest },
+      { files, decisions: decisionsOf(choices), digest: data.digest ?? data.plan.digest },
       {
         onSuccess: (done) => {
           setResult(done);
+          // A ligação gravada com a importação ("lembrar") aparece em Ajustes › Carteiras.
+          if ((done.linked_institutions ?? 0) > 0) void personClient?.invalidateQueries({ queryKey: b3InstitutionsKeys.all });
           setPreviewedWith(null);
           preview.reset();
           toast({ tone: "success", message: "Importação gravada." });
@@ -221,8 +274,9 @@ export function ImportB3Screen() {
       {preview.data && (
         <PreviewResult
           preview={preview.data}
-          decisions={decisions}
+          choices={choices}
           decide={decide}
+          chooseInstitution={chooseInstitution}
           dirty={dirty}
           refreshing={preview.isPending}
           importing={commit.isPending}
@@ -256,10 +310,13 @@ function FileResult({ report }: Readonly<{ report: B3FileReport }>) {
   );
 }
 
+type Decide = (key: string, patch: B3AssetDecision, portfolioId?: string) => void;
+
 type PreviewProps = {
   preview: B3PreviewResponse;
-  decisions: DecisionMap;
-  decide: (key: string, patch: B3AssetDecision) => void;
+  choices: Choices;
+  decide: Decide;
+  chooseInstitution: (key: string, choice: B3InstitutionDecision) => void;
   dirty: boolean;
   refreshing: boolean;
   importing: boolean;
@@ -268,22 +325,38 @@ type PreviewProps = {
 };
 
 /** O que a gravação grava: lançamentos, proventos novos e os que substituem o provisionado. */
-const writesOf = (plan: B3Plan) =>
-  plan.summary.transactions_new + plan.summary.income_new + plan.summary.income_replaced + plan.summary.openings;
+const writesOf = (summary: B3Plan["summary"]) =>
+  summary.transactions_new + summary.income_new + summary.income_replaced + summary.openings;
 
-function importHint(plan: B3Plan, dirty: boolean): string {
+/** O resumo de vários planos somado (o que a gravação grava em todas as carteiras do envio). */
+function totalOf(plans: readonly B3PortfolioPlan[]): B3Plan["summary"] {
+  const [first, ...rest] = plans.map((p) => p.plan.summary);
+  if (!first) throw new Error("prévia sem plano");
+  return rest.reduce(
+    (sum, next) =>
+      Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + next[key as keyof typeof next]])) as B3Plan["summary"],
+    first,
+  );
+}
+
+function importHint(preview: B3PreviewResponse, total: B3Plan["summary"], dirty: boolean): string {
   if (dirty) return "Você mudou uma escolha: atualize a prévia para conferir antes de importar.";
-  if (!plan.ready) return "Resolva os conflitos e confirme as classes antes de importar.";
-  if (writesOf(plan) === 0) return "Nada novo: tudo já está na carteira.";
-  const { transactions_new, income_new, income_replaced } = plan.summary;
+  const waiting = preview.needs_portfolio ?? 0;
+  if (waiting > 0) {
+    return `Escolha a carteira de ${waiting} ${plural(waiting, ["corretora", "corretoras"])} e atualize a prévia antes de importar.`;
+  }
+  if (!readyOf(preview)) return "Resolva os conflitos e confirme as classes antes de importar.";
+  if (writesOf(total) === 0) return "Nada novo: tudo já está na carteira.";
+  const { transactions_new, income_new, income_replaced } = total;
   const income = income_new + income_replaced;
   return `Grava ${transactions_new} ${plural(transactions_new, ["lançamento", "lançamentos"])} e ${income} ${plural(income, ["provento", "proventos"])}, tudo de uma vez. Importar de novo não duplica.`;
 }
 
 function PreviewResult({
   preview,
-  decisions,
+  choices,
   decide,
+  chooseInstitution,
   dirty,
   refreshing,
   importing,
@@ -291,19 +364,28 @@ function PreviewResult({
   onImport,
 }: Readonly<PreviewProps>) {
   const money = useMoney();
-  const { summary, plan } = preview;
+  const { summary } = preview;
+  const plans = plansOf(preview);
+  const several = plans.length > 1;
+  const total = totalOf(plans);
   const nothing = summary.assets === 0;
-  const planOf = (key: string) => plan.assets.find((asset) => asset.key === key);
-  const review = plan.assets.filter(
-    (asset) =>
-      asset.opening !== null ||
-      asset.conflict !== null ||
-      asset.class_needs_confirmation ||
-      asset.replaced.length > 0 ||
-      asset.action === "skip",
+  // A linha da tabela mostra o plano da primeira carteira que recebe o papel (a da rota antes).
+  const planOf = (key: string) => plans.map((p) => p.plan.assets.find((asset) => asset.key === key)).find(Boolean);
+  const lines = Object.assign({}, ...plans.map((p) => p.plan.lines)) as Record<string, B3LineStatus>;
+  const review = plans.flatMap((p) =>
+    p.plan.assets
+      .filter(
+        (asset) =>
+          asset.opening !== null ||
+          asset.conflict !== null ||
+          asset.class_needs_confirmation ||
+          asset.replaced.length > 0 ||
+          asset.action === "skip",
+      )
+      .map((asset) => ({ portfolio: p, asset })),
   );
-  const entering = plan.summary.transactions_new + plan.summary.income_new + plan.summary.income_replaced;
-  const existing = plan.summary.transactions_existing + plan.summary.income_existing;
+  const entering = total.transactions_new + total.income_new + total.income_replaced;
+  const existing = total.transactions_existing + total.income_existing;
   const found: Stat[] = [
     { label: "Ativos", value: summary.assets },
     { label: "Negócios", value: summary.trades },
@@ -313,15 +395,23 @@ function PreviewResult({
   ];
   // Só o conflito tem cor de estado: é o único número que trava o Importar. O
   // resto é neutro, e o vermelho nunca vai sozinho (o rótulo diz "Conflitos").
-  const conflicts = plan.summary.conflicts;
+  const conflicts = total.conflicts;
   const against: Stat[] = [
     { label: "Entram", value: entering },
     { label: "Já existem", value: existing },
     { label: "Conflitos", value: <span className={cx(conflicts > 0 && "import-summary__conflicts")}>{conflicts}</span> },
-    { label: "Ficam de fora", value: plan.summary.not_imported },
+    { label: "Ficam de fora", value: total.not_imported },
   ];
+  const decisionOf = (portfolioId: string, key: string): B3AssetDecision | undefined => {
+    const own = portfolioId === plans[0]?.portfolio_id ? undefined : choices.portfolios[portfolioId]?.[key];
+    const shared = choices.assets[key];
+    return own || shared ? { ...shared, ...own } : undefined;
+  };
   return (
     <>
+      {preview.institutions && preview.institutions.length > 0 && (
+        <InstitutionsChoice institutions={preview.institutions} choices={choices.institutions} onChoose={chooseInstitution} />
+      )}
       <Panel title="O que entraria" className="import-summary">
         <StatStrip items={found} inset />
         <fieldset aria-label="Contra a carteira">
@@ -337,15 +427,22 @@ function PreviewResult({
             Não achei nenhuma linha que o Prumo consiga importar nestes arquivos. Confira o que cada um disse acima.
           </output>
         ) : (
-          <AssetsTable assets={preview.assets} planOf={planOf} lines={plan.lines} decisions={decisions} decide={decide} />
+          <AssetsTable assets={preview.assets} planOf={planOf} lines={lines} decisions={choices.assets} decide={decide} />
         )}
+        {several && <PlansByPortfolio plans={plans} />}
       </Panel>
 
       {review.length > 0 && (
         <Panel title="Conferir antes de importar" info="Só aparece o ativo que pede uma decisão sua: classe, saldo inicial, conflito ou o que ficou de fora.">
           <ul className="import-review">
-            {review.map((asset) => (
-              <AssetReview key={asset.key} asset={asset} decision={decisions[asset.key]} decide={decide} />
+            {review.map(({ portfolio, asset }) => (
+              <AssetReview
+                key={`${portfolio.portfolio_id}-${asset.key}`}
+                asset={asset}
+                portfolio={several ? portfolio : null}
+                decision={decisionOf(portfolio.portfolio_id, asset.key)}
+                decide={decide}
+              />
             ))}
           </ul>
         </Panel>
@@ -360,14 +457,14 @@ function PreviewResult({
           )}
           <MagneticButton
             onClick={onImport}
-            disabled={dirty || !plan.ready || writesOf(plan) === 0 || refreshing}
+            disabled={dirty || !readyOf(preview) || writesOf(total) === 0 || refreshing}
             loading={importing}
             aria-describedby="import-next"
           >
             Importar
           </MagneticButton>
           <span id="import-next" className="field__hint">
-            {importHint(plan, dirty)}
+            {importHint(preview, total, dirty)}
           </span>
         </div>
       </Panel>
@@ -413,8 +510,138 @@ type TableProps = {
   planOf: (key: string) => B3AssetPlan | undefined;
   lines: Record<string, B3LineStatus>;
   decisions: DecisionMap;
-  decide: (key: string, patch: B3AssetDecision) => void;
+  decide: Decide;
 };
+
+/** De onde veio a carteira da corretora, em palavras. */
+const SOURCE_TEXT: Record<NonNullable<B3PreviewInstitution["source"]>, string> = {
+  only_portfolio: "a única carteira",
+  choice: "escolhida agora",
+  link: "ligada em Ajustes",
+};
+
+/** O valor do `<select>` da corretora ainda sem carteira. */
+const NONE = "";
+
+type InstitutionsChoiceProps = {
+  institutions: B3PreviewInstitution[];
+  choices: Record<string, B3InstitutionDecision>;
+  onChoose: (key: string, choice: B3InstitutionDecision) => void;
+};
+
+/**
+ * Cada corretora numa carteira (resposta 3 do dono): o extrato é do CPF
+ * inteiro, e a coluna "Instituição" diz para onde vai cada linha. A corretora
+ * sem ligação nem escolha trava a gravação; "lembrar" grava a ligação junto
+ * com a importação (Ajustes › Carteiras a mostra depois).
+ */
+function InstitutionsChoice({ institutions, choices, onChoose }: Readonly<InstitutionsChoiceProps>) {
+  const { portfolios } = usePortfolioScope();
+  const nameOf = usePortfolioName();
+  const waiting = institutions.filter((i) => i.portfolio_id === null && !choices[i.key]).length;
+  return (
+    <Panel
+      title={waiting > 0 ? `${waiting} ${plural(waiting, ["corretora sem carteira", "corretoras sem carteira"])}` : "Corretoras e carteiras"}
+      subtitle="Para onde vão as linhas de cada corretora"
+      infoLabel="Sobre as corretoras"
+      info='O extrato da B3 é do seu CPF inteiro. Cada corretora manda as linhas dela para uma carteira: a ligada em Ajustes › Carteiras ou a que você escolher aqui. Marque "lembrar" para não perguntar de novo.'
+      className="import-institutions"
+    >
+      <ul className="import-institutions__list">
+        {institutions.map((item) => (
+          <InstitutionRow
+            key={item.key || "sem-corretora"}
+            item={item}
+            choice={choices[item.key]}
+            portfolios={portfolios.map((p) => ({ id: p.id, name: p.name }))}
+            fallbackName={nameOf(item.portfolio_id ?? undefined)}
+            onChoose={onChoose}
+          />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+type InstitutionRowProps = {
+  item: B3PreviewInstitution;
+  choice: B3InstitutionDecision | undefined;
+  portfolios: Array<{ id: string; name: string }>;
+  fallbackName: string | null;
+  onChoose: (key: string, choice: B3InstitutionDecision) => void;
+};
+
+function InstitutionRow({ item, choice, portfolios, fallbackName, onChoose }: Readonly<InstitutionRowProps>) {
+  const ids = { select: useId(), remember: useId() };
+  const name = item.name || "Linhas sem corretora";
+  const value = choice?.portfolio_id ?? item.portfolio_id ?? NONE;
+  const options = portfolios.length > 0 ? portfolios : value ? [{ id: value, name: fallbackName ?? "Carteira" }] : [];
+  // A linha sem corretora não vira ligação: não há o que lembrar.
+  const canRemember = item.key !== "";
+  const remember = choice?.remember ?? canRemember;
+  const pending = value === NONE;
+  return (
+    <li className={cx("import-institutions__item", pending && "is-pending")}>
+      <label htmlFor={ids.select} className="import-institutions__name">
+        <strong>{name}</strong>
+        <span className="field__hint">
+          {item.lines} {plural(item.lines, ["linha", "linhas"])}
+          {item.source && !choice ? ` · ${SOURCE_TEXT[item.source]}` : ""}
+        </span>
+      </label>
+      <select
+        id={ids.select}
+        className="text-input"
+        value={value}
+        onChange={(event) => onChoose(item.key, { portfolio_id: event.target.value, remember: remember && canRemember })}
+      >
+        {pending && (
+          <option value={NONE} disabled>
+            Escolha a carteira
+          </option>
+        )}
+        {options.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      {canRemember && choice && (
+        <label htmlFor={ids.remember} className="import-institutions__remember">
+          <input
+            id={ids.remember}
+            type="checkbox"
+            checked={remember}
+            onChange={(event) => onChoose(item.key, { portfolio_id: choice.portfolio_id, remember: event.target.checked })}
+          />
+          Lembrar para as próximas importações
+        </label>
+      )}
+    </li>
+  );
+}
+
+/** Com várias carteiras no envio, quanto entra em cada uma. */
+function PlansByPortfolio({ plans }: Readonly<{ plans: B3PortfolioPlan[] }>) {
+  return (
+    <section className="import-plans" aria-label="Por carteira">
+      <h3 className="import-review__title">Por carteira</h3>
+      <ul className="import-list">
+        {plans.map(({ portfolio_id: id, name, plan }) => {
+          const entering = plan.summary.transactions_new + plan.summary.income_new + plan.summary.income_replaced;
+          return (
+            <li key={id}>
+              <strong>{name}</strong>: {entering} {plural(entering, ["linha entra", "linhas entram"])} ·{" "}
+              {plan.summary.transactions_existing + plan.summary.income_existing} já{" "}
+              {plural(plan.summary.transactions_existing + plan.summary.income_existing, ["existe", "existem"])}
+              {plan.summary.conflicts > 0 && ` · ${plan.summary.conflicts} ${plural(plan.summary.conflicts, ["conflito", "conflitos"])}`}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<TableProps>) {
   const [open, setOpen] = useState<string | null>(null);
@@ -670,11 +897,14 @@ const replacedContent = (entry: B3ReplacedEntry) => `${entry.kind}-${entry.date}
 
 type ReviewProps = {
   asset: B3AssetPlan;
+  /** Com várias carteiras no envio, a do plano (o título diz qual); senão, `null`. */
+  portfolio: B3PortfolioPlan | null;
   decision: B3AssetDecision | undefined;
-  decide: (key: string, patch: B3AssetDecision) => void;
+  decide: Decide;
 };
 
-function AssetReview({ asset, decision, decide }: Readonly<ReviewProps>) {
+function AssetReview({ asset, portfolio, decision, decide: decideAny }: Readonly<ReviewProps>) {
+  const decide = (key: string, patch: B3AssetDecision) => decideAny(key, patch, portfolio?.portfolio_id);
   const money = useMoney();
   const ids = { quantity: useId(), price: useId(), skip: useId() };
   const title = titleOf(asset);
@@ -694,6 +924,7 @@ function AssetReview({ asset, decision, decide }: Readonly<ReviewProps>) {
       <h3 className="import-review__title">
         {title}
         {asset.treasury || asset.display_name === asset.key ? "" : ` · ${asset.display_name}`}
+        {portfolio && <span className="import-review__portfolio"> · em {portfolio.name}</span>}
       </h3>
       {!skipped && asset.final_quantity !== null && (
         <p className="field__hint">
@@ -810,6 +1041,12 @@ function CommitResult({ result }: Readonly<{ result: B3CommitResult }>) {
           <li>
             {result.skipped_assets.length} {plural(result.skipped_assets.length, ["ativo", "ativos"])} que você deixou de
             fora: {result.skipped_assets.join(", ")}
+          </li>
+        )}
+        {(result.linked_institutions ?? 0) > 0 && (
+          <li>
+            {result.linked_institutions} {plural(result.linked_institutions ?? 0, ["corretora ficou ligada", "corretoras ficaram ligadas"])}{" "}
+            a uma carteira (Ajustes › Carteiras)
           </li>
         )}
         <li>

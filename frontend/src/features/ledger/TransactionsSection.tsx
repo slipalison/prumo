@@ -114,7 +114,8 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
     remove.mutate(id, {
       onSuccess: () => {
         setConfirming(null);
-        toast({ tone: "info", message: "Lançamento apagado." });
+        const leg = list.data?.find((t) => t.id === id);
+        toast({ tone: "info", message: leg && isTransfer(leg.kind) ? "Transferência apagada nas duas carteiras." : "Lançamento apagado." });
       },
     });
   };
@@ -229,12 +230,12 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
                   <span className="ledger-row__detail">{detail(t, asset, unit, money)}</span>
                 </div>
                 <span className="ledger-row__date">{date}</span>
-                {isTransfer(t.kind) && (
-                  // As duas pernas nascem juntas: desfaz-se transferindo de volta, não apagando uma.
-                  <span className="ledger-row__actions field__hint">entre carteiras</span>
-                )}
-                {!isTransfer(t.kind) && confirming === t.id && (
-                  <fieldset className="ledger-row__confirm" aria-label={`Apagar ${label} de ${date}`}>
+                {confirming === t.id && (
+                  // Apagar uma perna de transferência apaga as duas (docs/api.md § Lançamentos).
+                  <fieldset
+                    className="ledger-row__confirm"
+                    aria-label={isTransfer(t.kind) ? `Apagar a transferência de ${date} nas duas carteiras` : `Apagar ${label} de ${date}`}
+                  >
                     <MagneticButton variant="danger" magnetic={false} loading={remove.isPending} onClick={() => confirmRemove(t.id)}>
                       Apagar
                     </MagneticButton>
@@ -243,7 +244,7 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
                     </MagneticButton>
                   </fieldset>
                 )}
-                {!isTransfer(t.kind) && confirming !== t.id && (
+                {confirming !== t.id && (
                   <div className="ledger-row__actions">
                     <button
                       type="button"

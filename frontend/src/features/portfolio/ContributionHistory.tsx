@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { useContributions } from "../../api/queries";
+import { usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
 import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Skeleton } from "../../components/Skeleton";
@@ -16,6 +17,8 @@ function countLabel(count: number | undefined): number | "nenhum" | undefined {
 
 /** Histórico de aportes, recolhido: a frase diz quantos há; abrir mostra cada um. */
 export function ContributionHistory() {
+  const showPortfolio = useShowsPortfolioOfItems();
+  const nameOf = usePortfolioName();
   const contributions = useContributions();
   const money = useMoney();
   const count = contributions.data?.length;
@@ -42,7 +45,9 @@ export function ContributionHistory() {
                   <span className="history__date">
                     {formatDateTime(contribution.created_at)}
                     {/* Em "Todas", de que carteira foi o aporte. */}
-                    {contribution.portfolio_name && <span className="muted"> · {contribution.portfolio_name}</span>}
+                    {showPortfolio && nameOf(contribution.portfolio_id) && (
+                      <span className="muted"> · {nameOf(contribution.portfolio_id)}</span>
+                    )}
                   </span>
                   <strong className="history__value">{money.brl(contribution.invested)}</strong>
                 </div>

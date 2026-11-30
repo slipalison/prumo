@@ -32,7 +32,9 @@ export type SkipReason =
   | "income_amortization"
   | "income_other"
   | "income_from_abroad"
-  | "income_out_of_scope";
+  | "income_out_of_scope"
+  /** Transferência com outro titular ou carteira fora do IR: pendente, sem imposto (ir.md § 5.15). */
+  | "transfer_between_taxpayers";
 
 /** Os pontos de docs/ir.md § 5 que mexem num número. */
 export type Doubt =
@@ -46,7 +48,8 @@ export type Doubt =
   | "interest_on_equity_net"
   | "spot_stocks_line"
   | "fund_day_trade_withholding"
-  | "darf_paid_sheet";
+  | "darf_paid_sheet"
+  | "transfer_between_taxpayers";
 
 export type Skipped = {
   subject: string;
@@ -148,6 +151,31 @@ export type TaxMonths = {
   months: TaxMonth[];
   closing: Balance;
   skipped: Skipped[];
+  /** De quem é a apuração (docs/api.md § "IR por titular"); ausente em servidor de antes dos titulares. */
+  taxpayer?: TaxpayerRef;
+  pending_transfers?: PendingTransfer[];
+  /** As dúvidas do titular inteiro, fora dos meses (`transfer_between_taxpayers`). */
+  doubts?: Doubt[];
+};
+
+export type TaxpayerRef = { id: string; name: string; is_self: boolean };
+
+/**
+ * Uma perna de transferência entre carteiras de titulares diferentes (ou com
+ * carteira fora do IR): o ticker sai da conta inteira, sem imposto (ir.md § 5.15).
+ */
+export type PendingTransfer = {
+  symbol: string;
+  date: string;
+  quantity: number;
+  /** O custo médio por unidade que a transferência levou. */
+  unit_cost: number | null;
+  direction: "out" | "in";
+  counterpart: "other_taxpayer" | "not_taxed";
+  portfolio: string;
+  counterpart_portfolio: string;
+  /** `null` quando a outra carteira está fora do IR. */
+  counterpart_taxpayer: string | null;
 };
 
 export type IrpfAsset = {
@@ -202,6 +230,8 @@ export type Irpf = {
   darf_total: number;
   doubts: Doubt[];
   skipped: Skipped[];
+  taxpayer?: TaxpayerRef;
+  pending_transfers?: PendingTransfer[];
 };
 
 export type CarryforwardValues = {

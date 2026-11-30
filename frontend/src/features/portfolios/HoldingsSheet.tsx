@@ -1,5 +1,5 @@
-import type { Asset, Holding } from "../../api/types";
-import { usePortfolioScope } from "../../app/portfolioScope";
+import type { Asset, AssetPortfolioPart } from "../../api/types";
+import { usePortfolioName, usePortfolioScope } from "../../app/portfolioScope";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Sheet } from "../../components/Sheet";
 import { unitOf } from "../../lib/assetClasses";
@@ -18,7 +18,7 @@ type HoldingsSheetProps = {
 };
 
 /** A quantidade como a linha do ativo mostra; renda fixa por valor não tem quantidade. */
-function quantityOf(asset: Asset, holding: Holding, money: Money): string {
+function quantityOf(asset: Asset, holding: AssetPortfolioPart, money: Money): string {
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
   if (unit === "value") return "—";
   return money.quantity(holding.quantity, unit === "fraction");
@@ -32,17 +32,19 @@ function quantityOf(asset: Asset, holding: Holding, money: Money): string {
 export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) {
   const money = useMoney();
   const { select } = usePortfolioScope();
-  const holdings = asset?.holdings ?? [];
+  const nameOf = usePortfolioName();
+  const label = (h: AssetPortfolioPart) => nameOf(h.portfolio_id) ?? "Outra carteira";
+  const holdings = asset?.portfolios ?? [];
   const total = asset?.current_value ?? 0;
 
-  const open = (holding: Holding) => {
+  const open = (holding: AssetPortfolioPart) => {
     onClose();
     select(holding.portfolio_id);
     navigate("carteira");
   };
 
-  const columns: DataColumn<Holding>[] = [
-    { key: "portfolio", label: "Carteira", rowHeader: true, cell: (h) => h.portfolio_name },
+  const columns: DataColumn<AssetPortfolioPart>[] = [
+    { key: "portfolio", label: "Carteira", rowHeader: true, cell: (h) => label(h) },
     { key: "quantity", label: "Quantidade", align: "end", cell: (h) => (asset ? quantityOf(asset, h, money) : "") },
     { key: "value", label: "Valor", align: "end", cell: (h) => money.brl(h.current_value) },
     { key: "share", label: "Fatia", align: "end", cell: (h) => formatPercent(holdingShare(h, total)) },
@@ -57,7 +59,7 @@ export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) 
       label: "Abrir",
       align: "end",
       cell: (h) => (
-        <button type="button" className="link-btn" onClick={() => open(h)} aria-label={`Abrir ${h.portfolio_name}`}>
+        <button type="button" className="link-btn" onClick={() => open(h)} aria-label={`Abrir ${label(h)}`}>
           Abrir
         </button>
       ),

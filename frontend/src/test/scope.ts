@@ -2,7 +2,7 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import type { B3InstitutionLink, B3InstitutionRequest } from "../api/b3InstitutionsTypes";
 import type { PortfolioSummary, UpdatePortfolioRequest } from "../api/portfoliosTypes";
 import { ALL_PORTFOLIOS, getScope } from "../api/scope";
-import type { Taxpayer } from "../api/taxpayersTypes";
+import type { PortfolioTaxpayerRequest, Taxpayer } from "../api/taxpayersTypes";
 import { allowedInAll, isPersonPath } from "./portfolioRoutes";
 
 /*
@@ -48,6 +48,8 @@ type ScopeState = {
   canCreate: boolean;
   taxpayers: Taxpayer[];
   institutions: B3InstitutionLink[];
+  /** Depois da contração: carteira de outro titular (antes, `422 taxpayer_unavailable`). */
+  otherTaxpayers: boolean;
   /** Pedidos que erraram o prefixo: o teste falha se sobrar algum. */
   misrouted: string[];
   nextId: number;
@@ -78,6 +80,7 @@ function createState(): ScopeState {
     canCreate: false,
     taxpayers: [{ id: SELF_TAXPAYER_ID, name: "Eu", is_self: true }],
     institutions: [],
+    otherTaxpayers: false,
     misrouted: [],
     nextId: 1,
   };
@@ -150,6 +153,24 @@ const rejectUnscoped = http.all("/api/v1/*", ({ request }) => {
   return problem(500, "internal", "Rota por carteira sem prefixo");
 });
 
+/** A chave da corretora, como o servidor grava: sem acento, caixa nem espaço a mais. */
+export function institutionKey(name: string): string {
+  return name
+    .normalize("NFD")
+    .replaceAll(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replaceAll(/\s+/g, " ");
+}
+
+/** Nome de titular: de 1 a 60 letras e único. */
+function taxpayerNameProblem(name: string, self: string | null): Response | null {
+  const trimmed = name.trim();
+  if (trimmed.length === 0 || trimmed.length > 60) return problem(422, "validation_failed", "Dado invalido", "O titular precisa de um nome.");
+  if (state.taxpayers.some((t) => t.id !== self && t.name === trimmed)) return problem(409, "taxpayer_name_taken", "Nome repetido");
+  return null;
+}
+
 function orderedPortfolios(): PortfolioSummary[] {
   return [...state.portfolios].sort((a, b) => a.position - b.position);
 }
@@ -169,7 +190,6 @@ function applyPortfolioChange(current: PortfolioSummary, body: UpdatePortfolioRe
     if (current.first && body.archived) return problem(422, "validation_failed", "Dado invalido", "A carteira 1 nao e arquivada.");
     next.archived = body.archived;
   }
-  if (body.taxpayer_id !== undefined) next.taxpayer_id = body.taxpayer_id;
   if (body.position !== undefined) next.position = body.position;
   return next;
 }
@@ -217,24 +237,68 @@ const portfolioRoutes: HttpHandler[] = [
     return HttpResponse.json(state.portfolios.find((p) => p.id === next.id));
   }),
 
-  http.get("/api/v1/taxpayers", () => HttpResponse.json({ taxpayers: state.taxpayers })),
+  http.get("/api/v1/taxpayers", () =>
+    HttpResponse.json({
+      taxpayers: state.taxpayers.map((t) => ({
+        ...t,
+        portfolio_ids: orderedPortfolios()
+          .filter((p) => p.taxpayer_id === t.id)
+          .map((p) => p.id),
+      })),
+    }),
+  ),
 
   http.post("/api/v1/taxpayers", async ({ request }) => {
     const { name } = (await request.json()) as { name: string };
-    if (name.trim().length === 0) return problem(422, "validation_failed", "Dado invalido", "O titular precisa de um nome.");
+    const refused = taxpayerNameProblem(name, null);
+    if (refused) return refused;
     const created: Taxpayer = { id: `55555555-5555-4555-8555-${String(state.nextId++).padStart(12, "0")}`, name: name.trim(), is_self: false };
     state.taxpayers.push(created);
     return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch("/api/v1/taxpayers/:id", async ({ request, params }) => {
+    const current = state.taxpayers.find((t) => t.id === params.id);
+    if (!current) return problem(404, "not_found", "Nao encontrado");
+    const { name } = (await request.json()) as { name: string };
+    const refused = taxpayerNameProblem(name, current.id);
+    if (refused) return refused;
+    current.name = name.trim();
+    return HttpResponse.json(current);
+  }),
+
+  http.delete("/api/v1/taxpayers/:id", ({ params }) => {
+    const current = state.taxpayers.find((t) => t.id === params.id);
+    if (!current) return problem(404, "not_found", "Nao encontrado");
+    if (current.is_self) return problem(422, "taxpayer_is_self", "O titular Eu nao sai");
+    if (state.portfolios.some((p) => p.taxpayer_id === current.id)) return problem(409, "taxpayer_in_use", "Titular com carteira");
+    state.taxpayers = state.taxpayers.filter((t) => t.id !== current.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // O titular da carteira do prefixo (`PUT /portfolios/{pid}/tax/taxpayer`).
+  http.put("/api/v1/tax/taxpayer", async ({ request }) => {
+    const pid = portfolioOf(request);
+    const { taxpayer_id: taxpayerId } = (await request.json()) as PortfolioTaxpayerRequest;
+    const taxpayer = taxpayerId === null ? null : state.taxpayers.find((t) => t.id === taxpayerId);
+    if (taxpayer === undefined) return problem(422, "validation_failed", "Dado invalido", "Titular desconhecido.");
+    // Até a contração, só o "Eu" ou fora do IR.
+    if (taxpayer && !taxpayer.is_self && !state.otherTaxpayers) {
+      return problem(422, "taxpayer_unavailable", "Titular indisponivel", "Outro titular entra com a versao de contracao.");
+    }
+    state.portfolios = state.portfolios.map((p) => (p.id === pid ? { ...p, taxpayer_id: taxpayerId } : p));
+    return HttpResponse.json({ portfolio_id: pid, taxpayer: taxpayer && { id: taxpayer.id, name: taxpayer.name, is_self: taxpayer.is_self } });
   }),
 
   http.get("/api/v1/imports/b3/institutions", () => HttpResponse.json({ institutions: state.institutions })),
 
   http.put("/api/v1/imports/b3/institutions", async ({ request }) => {
     const body = (await request.json()) as B3InstitutionRequest;
-    const institution = body.institution.trim();
+    const institution = institutionKey(body.institution);
     if (institution.length === 0) return problem(422, "validation_failed", "Dado invalido", "A corretora precisa de um nome.");
     const others = state.institutions.filter((link) => link.institution !== institution);
-    state.institutions = [...others, { institution, portfolio_id: body.portfolio_id }].sort((a, b) =>
+    const kept = body.portfolio_id === null ? others : [...others, { institution, portfolio_id: body.portfolio_id }];
+    state.institutions = kept.sort((a, b) =>
       a.institution.localeCompare(b.institution),
     );
     return HttpResponse.json({ institutions: state.institutions });

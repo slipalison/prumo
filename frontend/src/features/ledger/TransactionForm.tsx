@@ -11,7 +11,7 @@ import { MASK_BRL, MASK_QUANTITY } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useFocusOnMount } from "../../lib/useFocusOnMount";
 import { numberText } from "./format";
-import { kindLabel, kindsFor, PRICE_RULE, priceLabel, quantityHint, takesFees, todayIso, type PriceRule } from "./kinds";
+import { isTransfer, kindLabel, kindsFor, PRICE_RULE, priceLabel, quantityHint, takesFees, todayIso, type PriceRule } from "./kinds";
 
 type TransactionFormProps = {
   asset: Asset;
@@ -116,6 +116,8 @@ export function TransactionForm({ asset, initial, focusPrice = false, onDone }: 
   const pending = create.isPending || update.isPending;
   const error = create.error ?? update.error;
 
+  // Perna de transferência: só a data e a quantidade mudam, e mudam no par.
+  const transfer = initial !== undefined && isTransfer(initial.kind);
   const rule = PRICE_RULE[kind];
   const showPrice = !valueBased && rule !== "forbidden";
   const showFees = takesFees(kind);
@@ -151,7 +153,8 @@ export function TransactionForm({ asset, initial, focusPrice = false, onDone }: 
       onDone();
     };
     if (initial) {
-      update.mutate({ id: initial.id, body }, { onSuccess: done });
+      const changes = transfer ? { trade_date: body.trade_date, quantity: body.quantity } : body;
+      update.mutate({ id: initial.id, body: changes }, { onSuccess: done });
     } else {
       create.mutate({ asset_id: asset.id, ...body }, { onSuccess: done });
     }
@@ -160,18 +163,26 @@ export function TransactionForm({ asset, initial, focusPrice = false, onDone }: 
   return (
     <form className="ledger-form" onSubmit={submit} noValidate aria-label={initial ? "Editar lançamento" : "Novo lançamento"}>
       <div className="ledger-form__grid">
-        <div className="field">
-          <label htmlFor={ids.kind} className="field__label">
-            Tipo
-          </label>
-          <select id={ids.kind} className="text-input" value={kind} onChange={(event) => setKind(event.target.value as TransactionKind)}>
-            {kindsFor(unit).map((k) => (
-              <option key={k} value={k}>
-                {kindLabel(k, unit)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {transfer ? (
+          <p className="field ledger-form__fixed">
+            <span className="field__label">Tipo</span>
+            <strong>{kindLabel(kind, unit)}</strong>
+            <span className="field__hint">Muda a data ou a quantidade das duas pernas.</span>
+          </p>
+        ) : (
+          <div className="field">
+            <label htmlFor={ids.kind} className="field__label">
+              Tipo
+            </label>
+            <select id={ids.kind} className="text-input" value={kind} onChange={(event) => setKind(event.target.value as TransactionKind)}>
+              {kindsFor(unit).map((k) => (
+                <option key={k} value={k}>
+                  {kindLabel(k, unit)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor={ids.date} className="field__label">
             Data

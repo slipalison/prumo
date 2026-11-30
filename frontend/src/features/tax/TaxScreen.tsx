@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { errorMessage } from "../../api/client";
-import type { Skipped } from "../../api/taxTypes";
+import type { Skipped, TaxpayerRef } from "../../api/taxTypes";
 import { StatusPill } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert } from "../../components/icons";
@@ -17,6 +17,8 @@ import { DeclarationPanel } from "./DeclarationPanel";
 import { ExemptionPanel } from "./ExemptionPanel";
 import { hasActivity } from "./monthActivity";
 import { MonthDetails, MonthsPanel } from "./MonthsPanel";
+import { PendingTransfersPanel } from "./PendingTransfersPanel";
+import { usePortfolioScope } from "../../app/portfolioScope";
 import { SkippedPanel } from "./SkippedPanel";
 import { darfAnswer, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
 import { DISCLAIMER, DISCLAIMER_MORE, periodName } from "./taxText";
@@ -28,6 +30,11 @@ function initialYear(covered: number[], today: Date): number | null {
   if (covered.length === 0) return null;
   const year = today.getFullYear();
   return covered.includes(year) ? year : Math.max(...covered.filter((y) => y <= year), Math.min(...covered));
+}
+
+/** De quem é a apuração, no alto da tela. */
+function whoseTax(taxpayer: TaxpayerRef): string {
+  return taxpayer.is_self ? "Seu IR" : `IR de ${taxpayer.name}`;
 }
 
 function mergeSkipped(...lists: Skipped[][]): Skipped[] {
@@ -96,12 +103,18 @@ export function TaxScreen() {
   };
 
   const skipped = mergeSkipped(months.data?.skipped ?? [], irpf.data?.skipped ?? []);
+  const pending = months.data?.pending_transfers ?? [];
+  // Com mais de uma carteira (ou titular que não é o "Eu"), o topo diz de quem é a apuração.
+  const { everything } = usePortfolioScope();
+  const taxpayer = months.data?.taxpayer;
+  const eyebrow = taxpayer && (everything.length > 1 || !taxpayer.is_self) ? whoseTax(taxpayer) : undefined;
   const active = months.data?.months.filter(hasActivity) ?? [];
 
   return (
     <Page className="tax">
       <PageHeader
         title="Imposto de renda"
+        eyebrow={eyebrow}
         summary={answer && <DarfSummary answer={answer} onShow={show} />}
         info="Isentômetro, DARF de cada mês com o IR retido, prejuízo a compensar, multa e juros de DARF em atraso e o que vai para a declaração, a partir do seu livro de lançamentos e dos proventos."
         infoLabel="Sobre os impostos"
@@ -158,6 +171,7 @@ export function TaxScreen() {
         <Grid cols="main-aside" alignStart>
           <MonthsPanel data={months.data} target={target?.year === months.data.year ? target.month : null} />
           <div className="tax-side">
+            {pending.length > 0 && <PendingTransfersPanel pending={pending} />}
             <ExemptionPanel data={months.data} />
             {carry.data && <CarryforwardPanel carry={carry.data} />}
             {(months.data || irpf.data) && <SkippedPanel skipped={skipped} />}

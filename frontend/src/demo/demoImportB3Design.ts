@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import { FIRST_PORTFOLIO_ID } from "../test/scope";
 import type {
   B3AssetCounts,
   B3AssetGroup,
@@ -178,6 +179,14 @@ function planSummary(skipItsa: boolean): B3PlanSummary {
 /** A prévia fictícia, com a escolha de deixar a Itaúsa de fora aplicada. */
 export function demoB3Preview(decisions: B3Decisions): B3PreviewResponse {
   const skipItsa = decisions.assets.ITSA4?.skip === true;
+  const chosen = decisions.institutions?.["outra corretora ficticia"];
+  const plan = {
+    digest: skipItsa ? "demo-2" : "demo-1",
+    ready: skipItsa,
+    assets: plannedAssets(skipItsa),
+    lines: plannedLines(skipItsa),
+    summary: planSummary(skipItsa),
+  };
   return {
     files: [
       {
@@ -216,13 +225,16 @@ export function demoB3Preview(decisions: B3Decisions): B3PreviewResponse {
       first_date: "2026-02-10",
       last_date: "2026-11-13",
     },
-    plan: {
-      digest: skipItsa ? "demo-2" : "demo-1",
-      ready: skipItsa,
-      assets: plannedAssets(skipItsa),
-      lines: plannedLines(skipItsa),
-      summary: planSummary(skipItsa),
-    },
+    plan,
+    // Várias carteiras: uma corretora ligada e uma por escolher (a demonstração tem duas carteiras).
+    plans: [{ portfolio_id: FIRST_PORTFOLIO_ID, name: "Aposentadoria", plan }],
+    institutions: [
+      { key: "corretora exemplo s/a", name: "CORRETORA EXEMPLO S/A", lines: 6, portfolio_id: FIRST_PORTFOLIO_ID, source: "link" },
+      { key: "outra corretora ficticia", name: "OUTRA CORRETORA FICTÍCIA", lines: 2, portfolio_id: chosen?.portfolio_id ?? null, source: chosen ? "choice" : null },
+    ],
+    needs_portfolio: chosen ? 0 : 1,
+    digest: `${plan.digest}${chosen ? "-c" : ""}`,
+    ready: plan.ready && chosen !== undefined,
   };
 }
 
@@ -238,7 +250,7 @@ async function decisionsOf(request: Request): Promise<B3Decisions> {
   const body = await request.formData();
   const raw = body.get("decisions");
   const parsed = typeof raw === "string" ? (JSON.parse(raw) as Partial<B3Decisions>) : {};
-  return { assets: parsed.assets ?? {} };
+  return { assets: parsed.assets ?? {}, ...(parsed.institutions ? { institutions: parsed.institutions } : {}) };
 }
 
 export const demoImportB3Handlers: HttpHandler[] = [

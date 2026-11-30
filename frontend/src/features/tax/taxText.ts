@@ -61,6 +61,8 @@ export const SKIP_TEXT: Record<SkipReason, string> = {
   income_other: "Provento do tipo “outro”: o Prumo não sabe em que ficha ele entra.",
   income_from_abroad: "Dividendo de BDR é rendimento do exterior (Lei 14.754/2023), que o Prumo não calcula.",
   income_out_of_scope: "Provento de ETF, cripto ou ativo fora do IR do Prumo: fica fora da declaração.",
+  transfer_between_taxpayers:
+    "Foi transferido entre carteiras de titulares diferentes (ou para uma fora do IR): o ticker saiu da conta, sem imposto calculado.",
 };
 
 /** As dúvidas de docs/ir.md § 5, como "ponto a confirmar com o contador". */
@@ -84,6 +86,8 @@ export const DOUBT_TEXT: Record<Doubt, string> = {
     "Houve day trade de FII ou Fiagro: o 1% retido foi posto no campo do day trade da ficha das ações, porque a ficha de FII não tem esse campo. Confirme com o contador.",
   darf_paid_sheet:
     "Um DARF 6015 só paga as operações comuns, o day trade e os FII do mês, e o programa tem o campo “Imposto pago” nas duas fichas. O Prumo mostra o DARF uma vez, no mês de apuração (o que juntou meses abaixo de 10 reais, no último deles): confirme como repartir.",
+  transfer_between_taxpayers:
+    "Ações que vão para a carteira de outro CPF (ou para uma fora do IR) podem ser doação (com ITCMD e, acima do valor declarado, ganho de capital de quem doa), venda fora da bolsa (ganho de capital no GCAP) ou só um acerto de cadastro. O livro não diz qual: o Prumo não calcula imposto sobre o ticker transferido. Confirme com o contador.",
 };
 
 /** O nome curto de cada dúvida: dá nome ao ⓘ (o texto inteiro abre nele). */
@@ -99,6 +103,7 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   spot_stocks_line: "ETF e BDR em “Mercado à vista – ações”",
   fund_day_trade_withholding: "1% do day trade de FII",
   darf_paid_sheet: "DARF pago em qual ficha",
+  transfer_between_taxpayers: "transferência entre titulares",
 };
 
 export function monthName(month: number): string {

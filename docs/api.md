@@ -262,26 +262,24 @@ As carteiras da pessoa, arquivadas inclusive, na ordem dela.
 (nulo = carteira fora do IR). O seletor de carteira só aparece com duas ou
 mais.
 
-### O que a tela espera (suposições da fatia D, a confirmar com A, B e C)
+### O que a tela ainda espera da contração (suposições da fatia D)
 
-A tela já usa estas rotas e campos; os tipos estão em `frontend/src/api/`
-(`portfoliosTypes.ts`, `taxpayersTypes.ts`, `b3InstitutionsTypes.ts`,
-`transfersTypes.ts`, e `Holding`/`PortfolioScope` em `types.ts`). Quem
-implementar com outro nome acerta o tipo (o compilador aponta o resto) e tira
-a rota de `PENDING_PERSON_ROUTES` em `frontend/src/test/portfolioRoutes.ts`
-(o teste das listas de rota avisa quando o servidor ganhar uma delas).
+A tela usa o contrato acima (fatias A, B e C). O que ela já oferece e o
+servidor só ganha na versão de contração (0046) fica atrás de um campo que hoje
+não vem, e a tela diz "chega na próxima versão" em vez de tentar; os tipos
+estão em `frontend/src/api/portfoliosTypes.ts`, e `PENDING_PERSON_ROUTES` em
+`frontend/src/test/portfolioRoutes.ts` lista a rota da pessoa que falta (o
+teste das listas de rota avisa quando o servidor a ganhar).
 
 | Rota ou campo | Forma suposta |
 |---|---|
-| `GET /portfolios` → `can_create` | `true` quando `POST /portfolios` existe; ausente = `false` (o botão "Nova carteira" diz que a criação chega em seguida) |
+| `GET /portfolios` → `can_create` | `true` quando `POST /portfolios` e `PATCH /portfolios/{id}` existem; ausente = `false` ("Nova carteira", renomear, reordenar e arquivar dizem que chegam em seguida) |
 | `POST /portfolios` | `{ "name" }` → `201` com a carteira (`PortfolioDto`) |
-| `PATCH /portfolios/{id}` (da pessoa) | `{ "name"?, "position"?, "taxpayer_id"?: uuid \| null, "archived"? }` → a carteira; `position` troca de lugar com quem estava lá; nome repetido ou vazio e arquivar a carteira 1 = `422 validation_failed` |
-| `GET /taxpayers` / `POST /taxpayers` (da pessoa) | `{ "taxpayers": [{ "id", "name", "is_self" }] }` / `{ "name" }` → `201` com o titular |
-| `GET /imports/b3/institutions` / `PUT` (da pessoa) | `{ "institutions": [{ "institution", "portfolio_id": uuid \| null }] }`; o `PUT` manda uma ligação (`portfolio_id: null` = pergunta na prévia) e devolve a lista |
-| `POST /portfolios/{pid}/transfers` | `{ "asset_id", "to_portfolio_id", "quantity", "trade_date" }` → `201 { "transfer_id", "out", "in" }` (os dois lançamentos); passa da posição = `422 exceeds_position` |
-| lançamento | `kind` ganha `transfer_out`/`transfer_in`, com `transfer_id`; em "Todas", `portfolio_id` e `portfolio_name` |
-| aporte em "Todas" | `portfolio_id` e `portfolio_name` |
-| `GET /portfolio` | `scope`: `{ "id", "name" }` ou `"all"`; em "Todas", cada ativo com `holdings: [{ "portfolio_id", "portfolio_name", "asset_id", "quantity", "current_value", "average_price", "cost_basis" }]` |
+| `PATCH /portfolios/{id}` (da pessoa) | `{ "name"?, "position"?, "archived"? }` → a carteira; `position` troca de lugar com quem estava lá; nome repetido ou vazio e arquivar a carteira 1 = `422 validation_failed` |
+
+O titular da carteira já vale pelo `PUT /portfolios/{pid}/tax/taxpayer`; até a
+contração, outro titular que não o "Eu" é `422 taxpayer_unavailable`, e a tela
+mostra a frase "Carteira de outro titular chega com a próxima versão do Prumo".
 
 ### Contrato para o código
 

@@ -41,6 +41,11 @@ export type AllocationHistory = {
    * compara com a meta de hoje. `null` sem nenhuma meta gravada.
    */
   targets_recorded_from: string | null;
+  /**
+   * `false` em "Todas" com mais de uma carteira: sem meta (cada carteira tem as
+   * suas), `target_percent` zero. Ausente em servidor de antes das carteiras.
+   */
+  has_targets?: boolean;
   assets: AllocationAsset[];
   points: AllocationPoint[];
 };

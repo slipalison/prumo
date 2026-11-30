@@ -5,6 +5,7 @@ import { keys } from "../../api/queries";
 import { portfoliosApi, portfoliosKeys } from "../../api/portfolios";
 import type { CreatePortfolioRequest, UpdatePortfolioRequest } from "../../api/portfoliosTypes";
 import { ledgerKeys } from "../../api/ledger";
+import { taxKeys } from "../../api/tax";
 import { taxpayersApi, taxpayersKeys } from "../../api/taxpayers";
 import { transfersApi } from "../../api/transfers";
 import type { TransferRequest } from "../../api/transfersTypes";
@@ -39,6 +40,51 @@ export function useCreatePortfolio() {
     {
       mutationFn: (body: CreatePortfolioRequest) => portfoliosApi.create(body),
       onSuccess: () => client.invalidateQueries({ queryKey: portfoliosKeys.all }),
+    },
+    client,
+  );
+}
+
+/**
+ * O titular do IR de uma carteira (`PUT /portfolios/{pid}/tax/taxpayer`): a
+ * lista de carteiras e a de titulares (com as carteiras de cada um) mudam, e o
+ * IR das carteiras abertas também.
+ */
+export function useSetPortfolioTaxpayer() {
+  const client = usePersonClient();
+  const local = useQueryClient();
+  return useMutation(
+    {
+      mutationFn: ({ portfolioId, taxpayerId }: { portfolioId: string; taxpayerId: string | null }) =>
+        taxpayersApi.setPortfolioTaxpayer(portfolioId, { taxpayer_id: taxpayerId }),
+      onSuccess: () =>
+        Promise.all([
+          client.invalidateQueries({ queryKey: portfoliosKeys.all }),
+          client.invalidateQueries({ queryKey: taxpayersKeys.all }),
+          local.invalidateQueries({ queryKey: taxKeys.all }),
+        ]),
+    },
+    client,
+  );
+}
+
+export function useRenameTaxpayer() {
+  const client = usePersonClient();
+  return useMutation(
+    {
+      mutationFn: ({ id, name }: { id: string; name: string }) => taxpayersApi.rename(id, { name }),
+      onSuccess: () => client.invalidateQueries({ queryKey: taxpayersKeys.all }),
+    },
+    client,
+  );
+}
+
+export function useRemoveTaxpayer() {
+  const client = usePersonClient();
+  return useMutation(
+    {
+      mutationFn: (id: string) => taxpayersApi.remove(id),
+      onSuccess: () => client.invalidateQueries({ queryKey: taxpayersKeys.all }),
     },
     client,
   );

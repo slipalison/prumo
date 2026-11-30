@@ -74,12 +74,18 @@ export function sampleAllocationHistory(portfolio: Portfolio, overrides: Partial
   };
 }
 
-/** `GET /history/allocation` sobre a carteira falsa que `portfolio()` devolve. */
-export function allocationHistoryHandlers(portfolio: () => Portfolio): HttpHandler[] {
+/**
+ * `GET /history/allocation` sobre a carteira falsa que `portfolio(request)`
+ * devolve (a do prefixo); `hasTargets(request)` é falso em "Todas" com várias.
+ */
+export function allocationHistoryHandlers(
+  portfolio: (request: Request) => Portfolio,
+  hasTargets: (request: Request) => boolean = () => true,
+): HttpHandler[] {
   return [
     http.get("/api/v1/history/allocation", ({ request }) => {
       const period = new URL(request.url).searchParams.get("period") ?? "12m";
-      return HttpResponse.json(sampleAllocationHistory(portfolio(), { period }));
+      return HttpResponse.json(sampleAllocationHistory(portfolio(request), { period, has_targets: hasTargets(request) }));
     }),
   ];
 }

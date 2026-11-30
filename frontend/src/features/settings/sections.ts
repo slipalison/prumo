@@ -32,7 +32,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "metas", label: "Metas por classe", Component: GoalsScreen, singleAction: "mudar as metas e o limite por ativo" },
   { id: "criterios", label: "Critérios", Component: CriteriaScreen },
   { id: "objetivos", label: "Objetivos", Component: ObjectivesScreen },
-  { id: "analise", label: "Análise", Component: AnalysisSettings, singleAction: "ajustar as regras da análise" },
+  { id: "analise", label: "Análise", Component: AnalysisSettings },
   { id: "importar-b3", label: "Importar da B3", Component: ImportB3Screen, singleAction: "importar da B3" },
   { id: "impostos", label: "Impostos", Component: TaxScreen },
   { id: "alertas", label: "Alertas", Component: AlertsScreen },

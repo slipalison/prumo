@@ -11,9 +11,19 @@ import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
 import { STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
-import { useIsAllScope } from "../../app/portfolioScope";
+import { useIsAllScope, usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
 
 const payer = (event: IncomeEvent) => event.symbol ?? event.display_name;
+
+/** Em "Todas" com várias carteiras, a carteira do provento depois do tipo. */
+function usePortfolioSuffix(): (event: IncomeEvent) => string {
+  const shows = useShowsPortfolioOfItems();
+  const nameOf = usePortfolioName();
+  return (event) => {
+    const name = shows ? nameOf(event.portfolio_id) : null;
+    return name ? ` · ${name}` : "";
+  };
+}
 
 /** O selo do provento que o Prumo calculou do anúncio da B3. */
 function AutoTag({ event }: Readonly<{ event: IncomeEvent }>) {
@@ -36,6 +46,7 @@ export function UpcomingList({
   tag?: (event: IncomeEvent) => ReactNode;
 }>) {
   const money = useMoney();
+  const suffix = usePortfolioSuffix();
   if (events.length === 0) {
     return (
       <p className="field__hint">
@@ -59,7 +70,11 @@ export function UpcomingList({
           <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
           <span className="income-row__who">
             <strong>{payer(event)}</strong>
-            <span className="muted"> · {KIND_LABEL[event.kind]}</span>
+            <span className="muted">
+              {" "}
+              · {KIND_LABEL[event.kind]}
+              {suffix(event)}
+            </span>
             <AutoTag event={event} />
             {tag?.(event)}
           </span>
@@ -74,6 +89,7 @@ export function UpcomingList({
 export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent[]; filteredBy?: string }>) {
   // Em "Todas" a lista é só de leitura: apagar vale numa carteira.
   const readOnly = useIsAllScope();
+  const suffix = usePortfolioSuffix();
   const [confirming, setConfirming] = useState<string | null>(null);
   const remove = useDeleteIncome();
   const money = useMoney();
@@ -105,6 +121,7 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
               <span className="muted">
                 {" "}
                 · {KIND_LABEL[event.kind]}
+                {suffix(event)}
                 {event.withholding > 0 && ` · IR ${money.brl(event.withholding)}`}
               </span>
               <AutoTag event={event} />

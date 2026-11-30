@@ -300,6 +300,12 @@
   background: var(--surface-sunken);
 }
 
+/* Antes da contração: só o nome e o IR. */
+.portfolio-row--tax-only {
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 260px);
+  padding-left: var(--space-3);
+}
+
 .portfolio-row.is-archived .portfolio-row__title {
   color: var(--text-muted);
 }
@@ -361,6 +367,10 @@
     grid-template-columns: auto minmax(0, 1fr);
   }
 
+  .portfolio-row--tax-only {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .portfolio-row__tax {
     grid-column: 1 / -1;
   }
@@ -383,6 +393,8 @@
 
 .taxpayer-list__item {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
@@ -477,4 +489,19 @@
 /* Empilhada (celular), a coluna do botão não repete o nome dele antes. */
 .holdings td[data-label="Abrir"]::before {
   content: none;
+}
+
+.portfolio-rows__later {
+  margin: var(--space-2) 0 0;
+}
+
+.taxpayer-list__name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.taxpayer-list__actions {
+  display: flex;
+  flex: none;
 }

@@ -25,8 +25,6 @@ export const PERSON_ROUTES: readonly string[] = [
   "/fundamentals/holding",
   "/funds/{symbol}/properties",
   "/compare",
-  "/news",
-  "/fii/magic-number",
   "/market/screen",
   "/market/assets/{symbol}",
   "/market/assets/{symbol}/fundamentals",
@@ -36,18 +34,17 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/screens/{id}",
   "/icons",
   "/icons/{symbol}",
+  "/imports/b3/institutions",
+  "/taxpayers",
+  "/taxpayers/{id}",
 ];
 
 /**
- * Rotas da pessoa que a tela já usa e o servidor ainda não tem (fatias A e C e
- * a versão de contração; ver `api/*Types.ts`). Quando o servidor as ganhar, o
+ * Rotas da pessoa que a tela já usa e o servidor ainda não tem (a versão de
+ * contração: `PATCH /portfolios/{id}`; ver `api/portfoliosTypes.ts`). Quando o servidor as ganhar, o
  * teste das listas falha até elas saírem daqui e entrarem na lista de cima.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [
-  "/portfolios/{id}",
-  "/taxpayers",
-  "/imports/b3/institutions",
-];
+export const PENDING_PERSON_ROUTES: readonly string[] = ["/portfolios/{id}"];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -70,6 +67,8 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["DELETE", "/income/goal"],
   ["GET", "/cash"],
   ["GET", "/analysis"],
+  ["GET", "/analysis/rules"],
+  ["PUT", "/analysis/rules"],
   ["GET", "/health"],
   ["GET", "/history/net-worth"],
   ["GET", "/history/allocation"],
@@ -82,6 +81,8 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/agenda/unusual-income"],
   ["GET", "/results"],
   ["GET", "/compare/returns"],
+  ["GET", "/news"],
+  ["GET", "/fii/magic-number"],
   ["GET", "/objectives"],
   ["POST", "/objectives"],
   ["POST", "/objectives/impact"],

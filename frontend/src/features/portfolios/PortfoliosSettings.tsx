@@ -2,9 +2,9 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, errorMessage } from "../../api/client";
 import type { B3InstitutionLink } from "../../api/b3InstitutionsTypes";
 import type { PortfolioSummary } from "../../api/portfoliosTypes";
-import type { Taxpayer } from "../../api/taxpayersTypes";
+import type { Taxpayer, TaxpayerWithPortfolios } from "../../api/taxpayersTypes";
 import { usePortfolioScope } from "../../app/portfolioScope";
-import { IconArrowDown, IconCheck, IconClose, IconEdit, IconPlus } from "../../components/icons";
+import { IconArrowDown, IconCheck, IconClose, IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
@@ -16,12 +16,21 @@ import {
   useB3Institutions,
   useCreatePortfolio,
   useCreateTaxpayer,
+  useRemoveTaxpayer,
+  useRenameTaxpayer,
   useSaveB3Institution,
+  useSetPortfolioTaxpayer,
   useTaxpayers,
   useUpdatePortfolio,
 } from "./usePortfolios";
 import { taxLine, taxpayerOption } from "./portfoliosText";
 import "./portfolios.css";
+
+/** O que o `PUT /portfolios/{pid}/tax/taxpayer` respondeu, em palavras. */
+function taxResultText(taxpayer: Taxpayer | null): string {
+  if (taxpayer === null) return "fora do IR";
+  return taxpayer.is_self ? "conta no seu IR" : `IR de ${taxpayer.name}, à parte`;
+}
 
 /** O valor do `<select>` de IR para "fora do IR" (`taxpayer_id: null`). */
 const OUT_OF_TAX = "none";
@@ -58,7 +67,7 @@ export function PortfoliosSettings() {
         actions={<NewPortfolio canCreate={canCreate} />}
       />
 
-      <Panel title="Suas carteiras" subtitle="Nome, ordem no seletor, IR e arquivo">
+      <Panel title="Suas carteiras" subtitle={canCreate ? "Nome, ordem no seletor, IR e arquivo" : "De quem é o IR de cada uma"}>
         <ol className="portfolio-rows">
           {active.map((portfolio, index) => (
             <PortfolioRow
@@ -68,9 +77,13 @@ export function PortfoliosSettings() {
               taxpayersReady={taxpayers.isSuccess}
               canMoveUp={index > 0}
               canMoveDown={index < active.length - 1}
+              manageable={canCreate}
             />
           ))}
         </ol>
+        {!canCreate && (
+          <p className="field__hint portfolio-rows__later">Renomear, mudar a ordem e arquivar chegam com a próxima versão do Prumo.</p>
+        )}
         {archived.length > 0 && (
           <section className="portfolio-rows__archived" aria-label="Carteiras arquivadas">
             <h3 className="section-title">
@@ -86,6 +99,7 @@ export function PortfoliosSettings() {
                   taxpayersReady={taxpayers.isSuccess}
                   canMoveUp={false}
                   canMoveDown={false}
+                  manageable={canCreate}
                 />
               ))}
             </ol>
@@ -182,10 +196,17 @@ type PortfolioRowProps = {
   taxpayersReady: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /**
+   * O servidor já muda nome, ordem e arquivo (`PATCH /portfolios/{id}`, da versão
+   * de contração, junto com o `POST`: a tela o liga pelo `can_create`). Sem ele,
+   * a linha não oferece o que não funcionaria.
+   */
+  manageable: boolean;
 };
 
-function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown }: Readonly<PortfolioRowProps>) {
+function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown, manageable }: Readonly<PortfolioRowProps>) {
   const update = useUpdatePortfolio();
+  const setTaxpayer = useSetPortfolioTaxpayer();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(portfolio.name);
@@ -223,8 +244,8 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
   const taxValue = portfolio.taxpayer_id ?? OUT_OF_TAX;
 
   return (
-    <li className={cx("portfolio-row", portfolio.archived && "is-archived")}>
-      <div className="portfolio-row__order">
+    <li className={cx("portfolio-row", portfolio.archived && "is-archived", !manageable && "portfolio-row--tax-only")}>
+      {manageable && <div className="portfolio-row__order">
         <button
           type="button"
           className="icon-btn icon-btn--sm portfolio-row__up"
@@ -243,7 +264,7 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
         >
           <IconArrowDown width={16} height={16} />
         </button>
-      </div>
+      </div>}
 
       <div className="portfolio-row__name">
         {renaming ? (
@@ -278,9 +299,11 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
           <>
             <strong className="portfolio-row__title">{portfolio.name}</strong>
             {portfolio.first && <span className="portfolio-row__tag">carteira 1</span>}
-            <button type="button" className="icon-btn icon-btn--sm" aria-label={`Renomear ${portfolio.name}`} onClick={() => setRenaming(true)}>
-              <IconEdit />
-            </button>
+            {manageable && (
+              <button type="button" className="icon-btn icon-btn--sm" aria-label={`Renomear ${portfolio.name}`} onClick={() => setRenaming(true)}>
+                <IconEdit />
+              </button>
+            )}
           </>
         )}
         {renaming && update.isError && (
@@ -299,12 +322,19 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
             id={taxId}
             className="text-input portfolio-row__select"
             value={taxValue}
-            disabled={update.isPending}
+            disabled={setTaxpayer.isPending}
             onChange={(event) => {
               const value = event.target.value;
               const taxpayerId = value === OUT_OF_TAX ? null : value;
-              const label = value === OUT_OF_TAX ? "fora do IR" : "no IR";
-              save({ taxpayer_id: taxpayerId }, `${portfolio.name} agora conta ${label}.`);
+              setTaxpayer.mutate(
+                { portfolioId: portfolio.id, taxpayerId },
+                {
+                  onSuccess: (result) =>
+                    toast({ tone: "success", message: `${portfolio.name}: ${taxResultText(result.taxpayer)}.` }),
+                  // Outro titular que não o "Eu" é 422 `taxpayer_unavailable` até a contração: a frase diz isso.
+                  onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
+                },
+              );
             }}
           >
             {taxpayers.map((t) => (
@@ -319,25 +349,27 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
         )}
       </div>
 
-      <div className="portfolio-row__archive">
-        {portfolio.first ? (
-          <span className="field__hint">Não se arquiva</span>
-        ) : (
-          <button
-            type="button"
-            className="link-btn"
-            disabled={update.isPending}
-            onClick={() =>
-              save(
-                { archived: !portfolio.archived },
-                portfolio.archived ? `${portfolio.name} voltou para "Todas".` : `${portfolio.name} arquivada.`,
-              )
-            }
-          >
-            {portfolio.archived ? "Reativar" : "Arquivar"}
-          </button>
-        )}
-      </div>
+      {manageable && (
+        <div className="portfolio-row__archive">
+          {portfolio.first ? (
+            <span className="field__hint">Não se arquiva</span>
+          ) : (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={update.isPending}
+              onClick={() =>
+                save(
+                  { archived: !portfolio.archived },
+                  portfolio.archived ? `${portfolio.name} voltou para "Todas".` : `${portfolio.name} arquivada.`,
+                )
+              }
+            >
+              {portfolio.archived ? "Reativar" : "Arquivar"}
+            </button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -382,10 +414,7 @@ function TaxpayersPanel() {
         <>
           <ul className="taxpayer-list">
             {taxpayers.data.taxpayers.map((t) => (
-              <li key={t.id} className="taxpayer-list__item">
-                <strong>{t.name}</strong>
-                <span className="muted">{t.is_self ? "você" : "apura à parte"}</span>
-              </li>
+              <TaxpayerRow key={t.id} taxpayer={t} />
             ))}
           </ul>
           <form className="inline-form" onSubmit={submit}>
@@ -414,6 +443,100 @@ function TaxpayersPanel() {
         </>
       )}
     </Panel>
+  );
+}
+
+/** Um titular: o nome (renomear), quantas carteiras são dele e tirar (só o que não é o "Eu" e está sem carteira). */
+function TaxpayerRow({ taxpayer }: Readonly<{ taxpayer: TaxpayerWithPortfolios }>) {
+  const rename = useRenameTaxpayer();
+  const remove = useRemoveTaxpayer();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(taxpayer.name);
+  const inputId = useId();
+  const inputRef = useFocusOnMount<HTMLInputElement>(editing);
+  const count = taxpayer.portfolio_ids.length;
+  const owns = count === 0 ? "sem carteira" : `${count} ${plural(count, ["carteira", "carteiras"])}`;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === taxpayer.name) {
+      setEditing(false);
+      return;
+    }
+    rename.mutate(
+      { id: taxpayer.id, name: trimmed },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast({ tone: "success", message: `Titular renomeado para ${trimmed}.` });
+        },
+      },
+    );
+  };
+
+  const drop = () =>
+    remove.mutate(taxpayer.id, {
+      onSuccess: () => toast({ tone: "info", message: `Titular ${taxpayer.name} tirado.` }),
+      onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
+    });
+
+  return (
+    <li className="taxpayer-list__item">
+      {editing ? (
+        <form className="portfolio-row__rename" onSubmit={submit}>
+          <label htmlFor={inputId} className="sr-only">
+            Novo nome de {taxpayer.name}
+          </label>
+          <input id={inputId} ref={inputRef} className="text-input" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
+          <button type="submit" className="icon-btn" aria-label="Salvar o nome do titular" disabled={rename.isPending}>
+            <IconCheck />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Cancelar"
+            onClick={() => {
+              setName(taxpayer.name);
+              setEditing(false);
+            }}
+          >
+            <IconClose />
+          </button>
+        </form>
+      ) : (
+        <>
+          <span className="taxpayer-list__name">
+            <strong>{taxpayer.name}</strong>
+            <span className="muted">
+              {taxpayer.is_self ? "você" : "apura à parte"} · {owns}
+            </span>
+          </span>
+          <span className="taxpayer-list__actions">
+            <button type="button" className="icon-btn icon-btn--sm" aria-label={`Renomear o titular ${taxpayer.name}`} onClick={() => setEditing(true)}>
+              <IconEdit />
+            </button>
+            {!taxpayer.is_self && (
+              <button
+                type="button"
+                className="icon-btn icon-btn--sm icon-btn--danger"
+                aria-label={`Tirar o titular ${taxpayer.name}`}
+                disabled={remove.isPending}
+                onClick={drop}
+              >
+                <IconTrash />
+              </button>
+            )}
+          </span>
+        </>
+      )}
+      {editing && rename.isError && (
+        <p className="form-error" role="alert">
+          {errorMessage(rename.error)}
+        </p>
+      )}
+    </li>
   );
 }
 

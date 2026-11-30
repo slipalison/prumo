@@ -49,6 +49,18 @@ export function useOtherPortfolios(): PortfolioSummary[] {
   return portfolios.filter((p) => p.id !== selection.portfolio.id);
 }
 
+/** O nome de uma carteira pelo id (arquivadas inclusive); id desconhecido, `null`. */
+export function usePortfolioName(): (id: string | undefined) => string | null {
+  const { everything } = usePortfolioScope();
+  return (id) => everything.find((p) => p.id === id)?.name ?? null;
+}
+
+/** Em "Todas", com duas carteiras ou mais: a resposta é a soma, e cada item diz a carteira dele. */
+export function useShowsPortfolioOfItems(): boolean {
+  const { selection, portfolios } = usePortfolioScope();
+  return selection?.kind === "all" && portfolios.length > 1;
+}
+
 /** As carteiras ativas, na ordem da pessoa; sem nenhuma ativa (não deveria haver), todas. */
 export function activePortfolios(list: readonly PortfolioSummary[]): PortfolioSummary[] {
   const sorted = [...list].sort((a, b) => a.position - b.position);

@@ -14,7 +14,7 @@ import type {
 import { ASSET_CLASSES } from "../api/types";
 import type { AllocationSettings } from "../api/allocationTypes";
 import type { CreateTransactionRequest, Transaction, UpdateTransactionRequest } from "../api/ledgerTypes";
-import type { Holding, Portfolio } from "../api/types";
+import type { AssetPortfolioPart, Portfolio } from "../api/types";
 import { ALL_PORTFOLIOS } from "../api/scope";
 import type { TransferRequest } from "../api/transfersTypes";
 import { FIRST_PORTFOLIO_ID, getScopeState, portfolioOf, scopeHandlers } from "./scope";
@@ -134,9 +134,23 @@ const nextId = () => getDb().nextId++;
 export function portfolioView(pid: string): Portfolio {
   const db = getDb(pid);
   const summary = getScopeState().portfolios.find((p) => p.id === pid);
+  const view = toPortfolio(db.assets, db.goals, checklists());
   return {
-    ...toPortfolio(db.assets, db.goals, checklists()),
+    ...view,
     scope: { id: pid, name: summary?.name ?? "Minha carteira" },
+    assets: view.assets.map((a) => ({ ...a, portfolios: [partOf(pid, a)] })),
+  };
+}
+
+/** A parte de uma carteira na posição, como o servidor manda em cada ativo. */
+function partOf(pid: string, asset: Portfolio["assets"][number]): AssetPortfolioPart {
+  return {
+    portfolio_id: pid,
+    asset_id: asset.id,
+    quantity: asset.quantity,
+    current_value: asset.current_value,
+    cost_basis: asset.cost_basis,
+    average_price: asset.average_price,
   };
 }
 
@@ -155,45 +169,36 @@ const positionKey = (a: Pick<StoredAsset, "asset_class" | "symbol" | "id">) => `
  */
 export function allPortfolio(): Portfolio {
   const merged: StoredAsset[] = [];
-  const holdings = new Map<string, Holding[]>();
+  const holdings = new Map<string, AssetPortfolioPart[]>();
   for (const portfolio of activePortfolios()) {
     const { assets } = getDb(portfolio.id);
     const view = toPortfolio(assets, emptyGoals(), checklists());
     for (const stored of assets) {
       const key = positionKey(stored);
       const asset = view.assets.find((a) => a.id === stored.id);
+      if (!asset) continue;
       const same = merged.find((m) => positionKey(m) === key);
       if (same) {
         same.quantity += stored.quantity;
         same.cost_basis = same.cost_basis == null || stored.cost_basis == null ? null : same.cost_basis + stored.cost_basis;
       } else merged.push({ ...stored, answers: { ...stored.answers } });
-      holdings.set(key, [
-        ...(holdings.get(key) ?? []),
-        {
-          portfolio_id: portfolio.id,
-          portfolio_name: portfolio.name,
-          asset_id: stored.id,
-          quantity: stored.quantity,
-          current_value: asset?.current_value ?? 0,
-          average_price: asset?.average_price ?? null,
-          cost_basis: asset?.cost_basis ?? null,
-        },
-      ]);
+      holdings.set(key, [...(holdings.get(key) ?? []), partOf(portfolio.id, asset)]);
     }
   }
-  const view = toPortfolio(merged, emptyGoals(), checklists());
+  // Com uma carteira só, "Todas" é a carteira 1, metas inclusive.
+  const active = activePortfolios();
+  const goals = active.length < 2 && active[0] ? getDb(active[0].id).goals : emptyGoals();
+  const view = toPortfolio(merged, goals, checklists());
   return {
     ...view,
     scope: ALL_PORTFOLIOS,
-    assets: view.assets.map((a) => ({ ...a, holdings: holdings.get(positionKey(a)) ?? [] })),
+    assets: view.assets.map((a) => ({ ...a, portfolios: holdings.get(positionKey(a)) ?? [] })),
   };
 }
 
-/** Lançamentos e aportes de "Todas": os de cada carteira, com o nome dela. */
-function fromAll<T extends object>(pick: (db: FakeDb) => T[]): Array<T & { portfolio_id: string; portfolio_name: string }> {
-  return activePortfolios().flatMap((p) =>
-    pick(getDb(p.id)).map((item) => ({ ...item, portfolio_id: p.id, portfolio_name: p.name })),
-  );
+/** Lançamentos e aportes de "Todas": os de cada carteira, com o id dela. */
+function fromAll<T extends object>(pick: (db: FakeDb) => T[]): Array<T & { portfolio_id: string }> {
+  return activePortfolios().flatMap((p) => pick(getDb(p.id)).map((item) => ({ ...item, portfolio_id: p.id })));
 }
 
 const SYMBOLS: SymbolSuggestion[] = [
@@ -357,6 +362,46 @@ function applyAnswers(stored: StoredAsset, answers: Record<string, boolean | nul
     if (answer === null) delete stored.answers[id];
     else stored.answers[id] = answer;
   }
+}
+
+/** As duas pernas de uma transferência, cada uma com o banco da carteira dela. */
+function transferLegs(transferId: string): Array<{ db: FakeDb; leg: Transaction }> {
+  return getScopeState().portfolios.flatMap((p) => {
+    const db = getDb(p.id);
+    return db.transactions.filter((t) => t.transfer_id === transferId).map((leg) => ({ db, leg }));
+  });
+}
+
+/** Mexe na posição do ativo da perna: a saída tira, a entrada soma (pelo custo da perna). */
+function moveLeg(db: FakeDb, leg: Transaction, sign: 1 | -1): void {
+  const asset = db.assets.find((a) => a.id === leg.asset_id);
+  if (!asset) return;
+  const delta = (leg.kind === "transfer_out" ? -leg.quantity : leg.quantity) * sign;
+  asset.quantity += delta;
+  if (asset.cost_basis != null && leg.unit_price !== null) asset.cost_basis += delta * leg.unit_price;
+}
+
+/** Numa perna, só data e quantidade mudam, e nas duas (docs/api.md § Lançamentos). */
+function editTransfer(current: Transaction, body: UpdateTransactionRequest) {
+  if (Object.keys(body).some((key) => key !== "trade_date" && key !== "quantity")) {
+    return problem(422, "validation_failed", "Dado invalido", "Numa transferencia so a data e a quantidade mudam.");
+  }
+  const legs = transferLegs(current.transfer_id ?? "");
+  for (const { db, leg } of legs) moveLeg(db, leg, -1);
+  for (const { db, leg } of legs) {
+    Object.assign(leg, body);
+    moveLeg(db, leg, 1);
+  }
+  return HttpResponse.json(legs.find(({ leg }) => leg.id === current.id)?.leg);
+}
+
+/** Apagar uma perna apaga as duas. */
+function removeTransfer(transferId: string) {
+  for (const { db, leg } of transferLegs(transferId)) {
+    moveLeg(db, leg, -1);
+    db.transactions = db.transactions.filter((t) => t.id !== leg.id);
+  }
+  return new HttpResponse(null, { status: 204 });
 }
 
 const handlers = [
@@ -565,6 +610,7 @@ const handlers = [
     const current = db.transactions.find((t) => t.id === params.id);
     if (!current?.asset_id) return problem(404, "not_found", "Não encontrado");
     const body = (await request.json()) as UpdateTransactionRequest;
+    if (current.transfer_id) return editTransfer(current, body);
     const updated: Transaction = { ...current, ...body };
     const refused = commitLedger(
       db,
@@ -578,6 +624,7 @@ const handlers = [
     const db = dbOf(request);
     const current = db.transactions.find((t) => t.id === params.id);
     if (!current?.asset_id) return problem(404, "not_found", "Não encontrado");
+    if (current.transfer_id) return removeTransfer(current.transfer_id);
     const refused = commitLedger(
       db,
       current.asset_id,
@@ -586,7 +633,7 @@ const handlers = [
     return refused ?? new HttpResponse(null, { status: 204 });
   }),
 
-  // Transferência entre carteiras (SUPOSIÇÃO, `api/transfersTypes.ts`): as duas
+  // Transferência entre carteiras (docs/api.md § `POST /transfers`): as duas
   // pernas pelo custo médio; o ativo nasce no destino se não existia.
   http.post("/api/v1/transfers", async ({ request }) => {
     const origin = dbOf(request);
@@ -626,6 +673,7 @@ const handlers = [
     const moved = unitCost === null ? null : unitCost * body.quantity;
     const destination = getDb(destinationId);
     let target = destination.assets.find((a) => positionKey(a) === positionKey(asset));
+    const created = !target;
     if (!target) {
       target = { ...asset, id: `new-${nextId()}`, quantity: 0, answers: { ...asset.answers }, cost_basis: 0, realized_gain: 0 };
       destination.assets.push(target);
@@ -638,7 +686,10 @@ const handlers = [
     const entry = leg("transfer_in", target.id);
     origin.transactions.push(out);
     destination.transactions.push(entry);
-    return HttpResponse.json({ transfer_id: transferId, out, in: entry }, { status: 201 });
+    return HttpResponse.json(
+      { transfer_id: transferId, out, in: entry, to_asset_id: target.id, created_asset: created },
+      { status: 201 },
+    );
   }),
 
   http.get("/api/v1/symbols", ({ request }) => {
@@ -682,7 +733,13 @@ export const allHandlers: HttpHandler[] = [
   ...scopeHandlers,
   ...handlers,
   ...agendaHandlers,
-  ...allocationHistoryHandlers(() => toPortfolio(getDb().assets, getDb().goals, checklists())),
+  ...allocationHistoryHandlers(
+    (request) => {
+      const pid = portfolioOf(request);
+      return pid === ALL_PORTFOLIOS ? allPortfolio() : portfolioView(pid);
+    },
+    (request) => portfolioOf(request) !== ALL_PORTFOLIOS || activePortfolios().length < 2,
+  ),
   ...newsHandlers,
   ...analysisHandlers,
   ...compareHandlers,

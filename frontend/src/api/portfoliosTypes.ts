@@ -1,7 +1,9 @@
-// Espelho de `GET /api/v1/portfolios` (docs/api.md § Carteiras) e do que a
-// tela de carteiras grava. O que ainda não está no contrato vem marcado como
-// SUPOSIÇÃO: é o desenho do plano (onda5-carteiras-plano.md), e quem integra
-// acerta o nome se a rota sair diferente.
+// Espelho de `GET /api/v1/portfolios` (docs/api.md § Carteiras). Criar,
+// renomear, reordenar e arquivar entram com a versão de contração do banco
+// (0046): o que vem marcado como SUPOSIÇÃO é o desenho do plano
+// (onda5-carteiras-plano.md), e quem fizer a contração acerta o nome se sair
+// diferente. O titular do IR de uma carteira não passa por aqui: é
+// `PUT /portfolios/{pid}/tax/taxpayer` (`taxpayersTypes.ts`).
 
 /** Uma carteira da pessoa, como `GET /portfolios` devolve. */
 export type PortfolioSummary = {
@@ -20,10 +22,10 @@ export type PortfolioSummary = {
 export type PortfoliosResponse = {
   portfolios: PortfolioSummary[];
   /**
-   * SUPOSIÇÃO: `true` quando `POST /portfolios` existe. Hoje o servidor não manda
-   * o campo (criar a segunda carteira entra na versão de contração do banco), e
-   * a ausência vale `false`: o botão "Nova carteira" diz que a criação chega em
-   * seguida, sem fingir que funciona.
+   * SUPOSIÇÃO: `true` quando `POST /portfolios` e `PATCH /portfolios/{id}`
+   * existem (os dois entram com a contração). Hoje o servidor não manda o campo,
+   * e a ausência vale `false`: "Nova carteira", renomear, reordenar e arquivar
+   * dizem que chegam em seguida, sem fingir que funcionam.
    */
   can_create?: boolean;
 };
@@ -33,12 +35,11 @@ export type CreatePortfolioRequest = { name: string };
 
 /**
  * SUPOSIÇÃO: `PATCH /portfolios/{id}` (rota da pessoa, sem prefixo: o caminho
- * sem resto não é prefixo de carteira). Só o que veio muda; `taxpayer_id: null`
- * tira a carteira do IR; `archived` não vale para a carteira 1.
+ * sem resto não é prefixo de carteira). Só o que veio muda; `archived` não
+ * vale para a carteira 1.
  */
 export type UpdatePortfolioRequest = {
   name?: string;
   position?: number;
-  taxpayer_id?: string | null;
   archived?: boolean;
 };

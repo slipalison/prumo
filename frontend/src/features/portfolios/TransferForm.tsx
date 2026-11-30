@@ -57,8 +57,9 @@ export function TransferForm({ asset, onDone }: Readonly<TransferFormProps>) {
     transfer.mutate(
       { asset_id: asset.id, to_portfolio_id: to, quantity: parsed, trade_date: date },
       {
-        onSuccess: () => {
-          toast({ tone: "success", message: `${amountText(asset, parsed, money)} para ${destination?.name ?? "a outra carteira"}.` });
+        onSuccess: (done) => {
+          const born = done.created_asset ? " (o ativo nasceu lá)" : "";
+          toast({ tone: "success", message: `${amountText(asset, parsed, money)} para ${destination?.name ?? "a outra carteira"}${born}.` });
           onDone();
         },
       },

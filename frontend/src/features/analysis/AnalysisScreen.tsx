@@ -80,12 +80,10 @@ function AnalysisReport() {
             <a className="link-btn" href="#/analise/seguidos">
               Seguidos
             </a>
-            {/* As regras são de cada carteira: em "Todas" só os fatos. */}
-            {!all && (
-              <a className="link-btn" href="#/ajustes/analise">
-                Ajustar as regras
-              </a>
-            )}
+            {/* As regras são de cada carteira: em "Todas", só para ler (o Bazin e os prêmios, que são da pessoa, mudam lá). */}
+            <a className="link-btn" href="#/ajustes/analise">
+              {all ? "Ver as regras" : "Ajustar as regras"}
+            </a>
           </>
         }
       />

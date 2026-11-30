@@ -9,7 +9,8 @@ import type {
   B3Plan,
   B3PreviewResponse,
 } from "../../api/b3ImportTypes";
-import { renderApp } from "../../test/render";
+import { renderApp, renderScopedApp } from "../../test/render";
+import { FIRST_PORTFOLIO_ID, SECOND_PORTFOLIO_ID, useTwoPortfolios } from "../../test/scope";
 import { server } from "../../test/server";
 import { MAX_FILES } from "./ImportB3Screen";
 import { formatBytes, formatIsoDate, reasonText } from "./labels";
@@ -853,6 +854,93 @@ describe("Importar da B3: gravar", () => {
     expect(previews[2]?.decisions).toEqual({
       assets: { PETR4: { opening: { quantity: 3, unit_price: 25.5 }, skip: true } },
     });
+  });
+
+  it("várias carteiras: pergunta a carteira da corretora sem ligação, lembra a escolha e importa cada plano", async () => {
+    useTwoPortfolios();
+    const reservePlan = (ready: boolean): B3Plan => ({
+      ...readyPlan(),
+      digest: "r1",
+      ready,
+      assets: [
+        assetPlan({
+          key: "WEGE3",
+          opening: {
+            date: "2026-02-01",
+            quantity: 5,
+            unit_price: null,
+            suggested_quantity: 5,
+            suggested_unit_price: null,
+            basis: "covers_sales",
+            chosen: false,
+          },
+        }),
+      ],
+      summary: { ...planSummary, needs_confirmation: 0, transactions_new: 2, income_new: 0, conflicts: 0 },
+    });
+    const multi = (ready: boolean): B3PreviewResponse =>
+      preview({
+        plan: readyPlan(),
+        plans: [
+          { portfolio_id: FIRST_PORTFOLIO_ID, name: "Minha carteira", plan: readyPlan() },
+          { portfolio_id: SECOND_PORTFOLIO_ID, name: "Reserva", plan: reservePlan(true) },
+        ],
+        institutions: [
+          { key: "corretora exemplo s/a", name: "CORRETORA EXEMPLO S/A", lines: 12, portfolio_id: FIRST_PORTFOLIO_ID, source: "link" },
+          { key: "outra dtvm", name: "OUTRA DTVM", lines: 3, portfolio_id: ready ? SECOND_PORTFOLIO_ID : null, source: ready ? "choice" : null },
+        ],
+        needs_portfolio: ready ? 0 : 1,
+        digest: ready ? "all-2" : "all-1",
+        ready,
+      });
+    const previews: Sent[] = [];
+    const commits: Sent[] = [];
+    server.use(
+      http.post(PREVIEW_URL, async ({ request }) => {
+        previews.push(await captured(request));
+        return HttpResponse.json(multi(previews.length > 1));
+      }),
+      http.post(COMMIT_URL, async ({ request }) => {
+        commits.push(await captured(request));
+        return HttpResponse.json({ ...done, linked_institutions: 1 });
+      }),
+    );
+    const rendered = renderScopedApp("ajustes/importar-b3");
+    await screen.findByRole("heading", { name: "Importar da B3" });
+    const { user } = rendered;
+    await user.upload(fileInput(), [xlsx("negociacao.xlsx")]);
+    await user.click(screen.getByRole("button", { name: "Ler planilhas" }));
+
+    const brokers = await screen.findByRole("region", { name: "1 corretora sem carteira" });
+    expect(within(brokers).getByRole("combobox", { name: /CORRETORA EXEMPLO S\/A/ })).toHaveValue(FIRST_PORTFOLIO_ID);
+    expect(brokers).toHaveTextContent("12 linhas · ligada em Ajustes");
+    expect(screen.getByRole("button", { name: "Importar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Importar" })).toHaveAccessibleDescription(/Escolha a carteira de 1 corretora/);
+    expect(screen.getByRole("region", { name: "Por carteira" })).toHaveTextContent("Reserva: 2 linhas entram");
+
+    await user.selectOptions(within(brokers).getByRole("combobox", { name: /OUTRA DTVM/ }), "Reserva");
+    const remember = within(brokers).getByRole("checkbox", { name: "Lembrar para as próximas importações" });
+    expect(remember).toBeChecked();
+    await user.click(remember);
+    await user.click(remember);
+    // O saldo inicial do WEGE3 é da Reserva: vai nas decisões dela.
+    const review = screen.getByRole("region", { name: "Conferir antes de importar" });
+    const wege = within(review).getByRole("listitem", { name: "WEGE3" });
+    expect(wege).toHaveTextContent("em Reserva");
+    await user.click(within(wege).getByRole("switch", { name: "Deixar WEGE3 de fora desta importação" }));
+
+    await user.click(screen.getByRole("button", { name: "Atualizar prévia" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Importar" })).toBeEnabled());
+    expect(previews[1]?.decisions).toEqual({
+      assets: {},
+      institutions: { "outra dtvm": { portfolio_id: SECOND_PORTFOLIO_ID, remember: true } },
+      portfolios: { [SECOND_PORTFOLIO_ID]: { assets: { WEGE3: { skip: true } } } },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Importar" }));
+    const result = await screen.findByRole("region", { name: "Importação concluída" });
+    expect((commits[0]?.decisions as { digest: string }).digest).toBe("all-2");
+    expect(result).toHaveTextContent("1 corretora ficou ligada a uma carteira (Ajustes › Carteiras)");
   });
 
   it("prévia vencida: avisa, lê de novo e não grava", async () => {

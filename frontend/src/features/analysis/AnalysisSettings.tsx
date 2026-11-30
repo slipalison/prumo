@@ -12,6 +12,7 @@ import { brickTargetMath, cdiText, paperTargetMath, realRateText } from "../../l
 import { parseDecimal } from "../../lib/format";
 import { formatRuleValue, thresholdError } from "../../lib/healthText";
 import { useAnalysisConfig, useSaveAnalysisConfig } from "./useAnalysis";
+import { useIsAllScope } from "../../app/portfolioScope";
 
 /**
  * As dimensões em duas colunas, na ordem da tela (uma coluna só no celular):
@@ -60,11 +61,17 @@ type PremiumKey = "brickPremium" | "paperPremium";
  */
 export function AnalysisSettings() {
   const config = useAnalysisConfig();
+  const all = useIsAllScope();
 
   return (
     <Page className="analysis-settings">
       <PageHeader
         title="Regras da análise"
+        summary={
+          all
+            ? "Em Todas, as regras são as da carteira 1, só para ler: cada carteira muda as dela. O rendimento-alvo do Bazin e os prêmios dos FIIs são seus e valem em todas."
+            : undefined
+        }
         infoLabel="Sobre as regras da análise"
         info={
           <>
@@ -105,6 +112,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
   const save = useSaveAnalysisConfig();
   const toast = useToast();
   const baseId = useId();
+  // Em "Todas" a regra é da carteira (só leitura); o Bazin e os prêmios são da pessoa.
+  const rulesLocked = useIsAllScope();
 
   // Enquanto a pessoa não mexeu, a tela acompanha o que o servidor diz.
   useEffect(() => {
@@ -190,7 +199,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                   aria-label={`Limite: ${ruleName(rule.rule)}`}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? `${id}-error` : undefined}
-                  disabled={!state.enabled}
+                  disabled={rulesLocked || !state.enabled}
                   onChange={(event) => edit(rule.rule, { threshold: event.target.value })}
                 />
                 {rule.unit === "percent" && <span className="rule-row__unit">%</span>}
@@ -204,7 +213,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
               {error}
             </p>
           )}
-          {editable && state.threshold !== defaultText && rule.default_threshold !== null && (
+          {!rulesLocked && editable && state.threshold !== defaultText && rule.default_threshold !== null && (
             <div className="rule-row__meta">
               <button type="button" className="link-btn" onClick={() => edit(rule.rule, { threshold: defaultText })}>
                 Voltar para {formatRuleValue(rule.unit, rule.default_threshold)}
@@ -219,6 +228,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
           className="switch"
           aria-label={ruleName(rule.rule)}
           checked={state.enabled}
+          disabled={rulesLocked}
           onChange={(event) => edit(rule.rule, { enabled: event.target.checked })}
         />
       </li>

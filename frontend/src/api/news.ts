@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { MagicNumberInputs, News } from "./newsTypes";
 
 export const newsApi = {
   list: (symbol: string | null) =>
-    request<News>("GET", symbol ? `/news?symbol=${encodeURIComponent(symbol)}` : "/news"),
-  magicNumber: (symbol: string) => request<MagicNumberInputs>("GET", `/fii/magic-number?symbol=${encodeURIComponent(symbol)}`),
+    request<News>("GET", scoped(symbol ? `/news?symbol=${encodeURIComponent(symbol)}` : "/news")),
+  magicNumber: (symbol: string) => request<MagicNumberInputs>("GET", scoped(`/fii/magic-number?symbol=${encodeURIComponent(symbol)}`)),
 };
 
 export const newsKeys = {

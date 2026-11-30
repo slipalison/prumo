@@ -2122,7 +2122,8 @@ independente e "Todas" é a soma, só de leitura.
 - **Prefixo.** `api/scope.ts` guarda a carteira escolhida (`setScope`) e
   `scoped("/assets")` vira `/portfolios/{pid}/assets`; cada `api/*.ts` passa por
   `scoped(...)` só nas rotas por carteira (as da pessoa — `/me`, `/alerts`,
-  `/market/…`, `/portfolios`, `/taxpayers` — ficam sem prefixo). O stream lê a
+  `/market/…`, `/portfolios`, `/taxpayers`, `/imports/b3/institutions` — ficam
+  sem prefixo; `/news` e `/fii/magic-number` são por carteira). O stream lê a
   carteira a cada conexão (`streamUrl()`). Sem carteira conhecida (servidor de
   antes das carteiras: `GET /portfolios` 404), o caminho vai sem prefixo, que é
   a carteira 1, e o seletor não aparece.
@@ -2148,39 +2149,66 @@ independente e "Todas" é a soma, só de leitura.
   um botão por carteira); Carteira, Renda, Agenda, Desempenho e Análise abrem
   com a soma, e no lugar dos botões de escrita fica a frase "Em Todas você vê a
   soma das N carteiras. Para … escolha uma:" com um botão por carteira
-  (`AllScopeNote`). Ajustes › Metas, Análise e Importar da B3 dão lugar à mesma
-  frase; Critérios, Objetivos (os de "Todas", resposta 5), Impostos (o titular
-  "Eu"), Alertas, Proventos automáticos e Carteiras abrem igual. Na Carteira:
+  (`AllScopeNote`). Ajustes › Metas e Importar da B3 dão lugar à mesma frase;
+  Ajustes › Análise abre com as regras só para ler (são as da carteira 1) e o
+  rendimento-alvo do Bazin e os prêmios dos FIIs editáveis (são da pessoa);
+  Critérios, Objetivos (os de "Todas", resposta 5), Impostos (o titular "Eu"),
+  Alertas, Proventos automáticos e Carteiras abrem igual. Na Carteira:
   sem meta (a pergunta vira "Como está a soma das carteiras?", a classe mostra
   só a fatia, o painel por classe só a rosca), sem ideal na linha do ativo, e o
   ativo que está em mais de uma carteira leva o selo "em N carteiras"; tocar
   nele abre a **quebra por carteira** (quantidade, valor, fatia, preço médio e
-  "Abrir", que troca para aquela carteira). O histórico de aportes diz a
-  carteira de cada um. Na Análise, sem "Ajustar as regras" nem a coluna de
-  escolher o teto.
-- **Ajustes › Carteiras** (`PortfoliosSettings`): uma linha por carteira com
-  subir/descer (a ordem do seletor), o nome (renomear na linha), o IR ("Conta
-  no meu IR", "IR de Ana (à parte)" ou "Fora do IR") e arquivar/reativar (a
-  carteira 1 não se arquiva); as arquivadas numa lista à vista, embaixo. Ao
-  lado, os **titulares do IR** (incluir quem apura à parte, resposta 4) e as
-  **ligações corretora → carteira** da importação da B3 (resposta 3: cada
-  corretora manda as linhas dela para uma carteira, ou "Perguntar na
-  prévia"). **"Nova carteira"** só cria quando `GET /portfolios` traz
-  `can_create: true`; sem o campo (hoje), o botão fica `aria-disabled` com a
-  frase "Criar outra carteira chega na próxima versão do Prumo." — decisão:
-  um campo do servidor diz o que ele sabe fazer, sem a tela tentar um `POST` às
-  cegas para descobrir pelo 405. Rota que o servidor ainda não tem
-  (`/taxpayers`, `/imports/b3/institutions`: 404/405) vira "chegam com a
-  próxima versão do servidor" no painel, não erro.
+  "Abrir", que troca para aquela carteira; vem de `portfolios[]` de cada ativo,
+  com o nome da lista de carteiras). A distância da meta no tempo diz que em
+  "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
+  proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
+  "Ajustar as regras" e sem a coluna de escolher o teto.
+- **Ajustes › Carteiras** (`PortfoliosSettings`): uma linha por carteira com o
+  nome e o IR ("Conta no meu IR", "IR de Ana (à parte)" ou "Fora do IR",
+  gravado em `PUT /portfolios/{pid}/tax/taxpayer`; até a contração, outro
+  titular responde `taxpayer_unavailable` e o aviso diz "Carteira de outro
+  titular chega com a próxima versão do Prumo"). Com a contração (`can_create:
+  true` em `GET /portfolios`), a linha ganha subir/descer, renomear e
+  arquivar/reativar (a carteira 1 não se arquiva), e "Nova carteira" cria; sem o
+  campo (hoje), "Nova carteira" fica `aria-disabled` com "Criar outra carteira
+  chega na próxima versão do Prumo." e uma linha diz que renomear, mudar a
+  ordem e arquivar chegam junto — decisão: um campo do servidor diz o que ele
+  sabe fazer, sem a tela tentar um `POST` às cegas para descobrir pelo 405. As
+  arquivadas ficam numa lista à vista, embaixo. Ao lado, os **titulares do IR**
+  (incluir, renomear e tirar quem apura à parte, resposta 4, com quantas
+  carteiras cada um tem; as recusas `taxpayer_is_self`, `taxpayer_in_use` e
+  `taxpayer_name_taken` viram frase) e as **ligações corretora → carteira** da
+  importação da B3 (resposta 3: pela chave da corretora; "Perguntar na prévia"
+  desliga). Rota que o servidor não tem (404/405) vira "chegam com a próxima
+  versão do servidor" no painel, não erro.
+- **Importar da B3 com várias carteiras**: a prévia ganha o painel das
+  corretoras (o título conta as que estão sem carteira; cada uma com as linhas,
+  de onde veio a carteira — "ligada em Ajustes", "escolhida agora", "a única
+  carteira" — e o `<select>` da carteira, com "Escolha a carteira" e a borda
+  dourada enquanto falta; escolhida, "Lembrar para as próximas importações",
+  marcado por padrão, grava a ligação junto com a importação). Corretora por
+  escolher trava o Importar com a frase "Escolha a carteira de N corretoras".
+  Com mais de um plano, "Por carteira" diz quanto entra em cada uma, e a
+  conferência marca o ativo com "em Reserva": o saldo inicial e o deixar de
+  fora de um papel de outra carteira vão nas decisões dela
+  (`decisions.portfolios`). A gravação manda o `digest` do envio.
 - **Transferir para outra carteira** (resposta 1): no livro do ativo, com outra
   carteira ativa e posição acima de zero, "Transferir para outra carteira" abre
   o formulário (carteira de destino, quantidade ou valor, data) com o preço
   médio e o custo que vão junto ("não é venda para o IR nem aporte no
-  desempenho") e o disponível. As duas pernas (`transfer_out`/`transfer_in`)
-  aparecem no livro como "Transferência para/de outra carteira", sem editar nem
-  apagar ("entre carteiras"): desfaz-se transferindo de volta.
+  desempenho") e o disponível; se o ativo nasceu no destino, o aviso diz. As
+  duas pernas (`transfer_out`/`transfer_in`) aparecem no livro como
+  "Transferência para/de outra carteira"; editar uma muda só a data e a
+  quantidade, nas duas, e apagar apaga as duas ("Apagar a transferência … nas
+  duas carteiras").
+- **Impostos por titular**: com mais de uma carteira (ou titular que não é o
+  "Eu"), o topo diz de quem é a apuração ("Seu IR", "IR de Ana"); as
+  transferências entre titulares (`pending_transfers`) ficam num painel à vista,
+  "N transferências entre titulares sem imposto calculado", com quantidade,
+  custo médio, de que carteira para qual e o ⓘ da dúvida 5.15 de `ir.md`.
 - **Olho fechado**: a quebra por carteira, o formulário de transferência (preço
-  médio, custo, disponível) e o aviso de sucesso passam por `useMoney()`. O nome
+  médio, custo, disponível), o aviso de sucesso e as transferências pendentes
+  do IR passam por `useMoney()`. O nome
   da carteira não é valor e fica à vista.
 - **Testes**: o banco falso resolve o prefixo como o servidor
   (`test/scope.ts`, com `PERSON_ROUTES`/`ALL_ROUTES` conferidas letra por letra

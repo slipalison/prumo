@@ -43,9 +43,8 @@ export type Transaction = {
   created_at: string;
   /** As duas pernas de uma transferência entre carteiras têm o mesmo; ausente fora dela. */
   transfer_id?: string | null;
-  /** Em "Todas": a carteira do lançamento (docs/api.md § Carteiras). */
+  /** A carteira do lançamento (em "Todas", a de cada um). */
   portfolio_id?: string;
-  portfolio_name?: string;
 };
 
 export type CreateTransactionRequest = {

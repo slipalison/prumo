@@ -9,6 +9,8 @@ export type IncomeStatus = "received" | "upcoming";
 
 export type IncomeEvent = {
   id: string;
+  /** A carteira do provento (em "Todas", a de cada um). Ausente em servidor de antes das carteiras. */
+  portfolio_id?: string;
   asset_id: string | null;
   symbol: string | null;
   display_name: string;

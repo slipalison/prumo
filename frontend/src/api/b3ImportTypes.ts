@@ -219,7 +219,38 @@ export type B3Plan = {
   summary: B3PlanSummary;
 };
 
-export type B3PreviewResponse = B3Preview & { plan: B3Plan };
+/** O plano de uma carteira do envio (várias carteiras: cada corretora numa carteira). */
+export type B3PortfolioPlan = { portfolio_id: string; name: string; plan: B3Plan };
+
+/** De onde veio a carteira da corretora: a única ativa, a escolha deste envio, a ligação gravada; `null` = por escolher. */
+export type B3InstitutionSource = "only_portfolio" | "choice" | "link";
+
+export type B3PreviewInstitution = {
+  /** O nome sem acento, caixa nem espaço a mais; vazio = linhas sem corretora. */
+  key: string;
+  name: string;
+  lines: number;
+  portfolio_id: string | null;
+  source: B3InstitutionSource | null;
+};
+
+export type B3PreviewResponse = B3Preview & {
+  /** O plano da carteira da rota (`plans[0].plan`). */
+  plan: B3Plan;
+  /**
+   * Várias carteiras (docs/api.md § Importar da B3): a carteira da rota primeiro,
+   * depois as que recebem linhas. Ausentes num servidor de antes das carteiras:
+   * aí vale só `plan`.
+   */
+  plans?: B3PortfolioPlan[];
+  institutions?: B3PreviewInstitution[];
+  /** Corretoras sem carteira: travam a gravação. */
+  needs_portfolio?: number;
+  /** O que a gravação confere (com só a carteira da rota recebendo linhas, é `plan.digest`). */
+  digest?: string;
+  /** Todos os planos prontos e nenhuma corretora por escolher. */
+  ready?: boolean;
+};
 
 /** O que a pessoa decidiu para um ativo da prévia. */
 export type B3AssetDecision = {
@@ -229,12 +260,25 @@ export type B3AssetDecision = {
   opening?: { quantity: number; unit_price: number | null };
 };
 
-export type B3Decisions = { assets: Record<string, B3AssetDecision> };
+/** A carteira de uma corretora neste envio; `remember` grava a ligação junto com a importação. */
+export type B3InstitutionDecision = { portfolio_id: string; remember: boolean };
+
+export type B3Decisions = {
+  assets: Record<string, B3AssetDecision>;
+  /** Por chave da corretora. */
+  institutions?: Record<string, B3InstitutionDecision>;
+  /** As decisões de uma carteira por cima das de `assets` (o saldo inicial do mesmo papel é de cada uma). */
+  portfolios?: Record<string, { assets: Record<string, B3AssetDecision> }>;
+};
 
 export type B3CommitResult = {
   summary: B3PlanSummary;
-  not_imported: { key: string; external_ref: string; reason_code: string }[];
+  /** Por carteira do envio. */
+  portfolios?: { portfolio_id: string; summary: B3PlanSummary }[];
+  not_imported: { portfolio_id?: string; key: string; external_ref: string; reason_code: string }[];
   skipped_assets: string[];
   unrecognized: number;
   ignored: number;
+  /** Corretoras ligadas nesta importação (`remember`). */
+  linked_institutions?: number;
 };

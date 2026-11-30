@@ -1,6 +1,6 @@
 import type { PortfolioSummary } from "../../api/portfoliosTypes";
 import type { Taxpayer } from "../../api/taxpayersTypes";
-import type { Holding } from "../../api/types";
+import type { AssetPortfolioPart } from "../../api/types";
 
 /*
  * O texto e as contas pequenas das várias carteiras, puros e testados à parte
@@ -8,7 +8,7 @@ import type { Holding } from "../../api/types";
  */
 
 /** A parte da carteira no valor da posição juntada, em % (zero sem valor). */
-export function holdingShare(holding: Holding, total: number): number {
+export function holdingShare(holding: AssetPortfolioPart, total: number): number {
   return total > 0 ? (holding.current_value / total) * 100 : 0;
 }
 

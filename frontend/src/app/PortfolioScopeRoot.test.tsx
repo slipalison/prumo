@@ -270,16 +270,17 @@ describe("várias carteiras: \"Todas\"", () => {
     expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
   });
 
-  it("a Análise em \"Todas\" mostra os fatos, sem ajustar regra nem escolher teto", async () => {
+  it("a Análise em \"Todas\" mostra os fatos e só lê as regras; sem escolher teto", async () => {
     useTwoPortfolios();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
     renderScopedApp("analise");
     expect(await screen.findByRole("heading", { name: "Análise da carteira" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ajustar as regras" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver as regras" })).toHaveAttribute("href", "#/ajustes/analise");
     expect(screen.queryByRole("button", { name: /Escolher o teto/ })).not.toBeInTheDocument();
   });
 
-  it.each(["agenda", "desempenho", "desempenho/risco", "analise/resultados", "ajustes/objetivos", "ajustes/impostos", "ajustes/criterios"])(
+  it.each(["agenda", "desempenho", "desempenho/risco", "analise/resultados", "ajustes/objetivos", "ajustes/impostos", "ajustes/criterios", "ajustes/analise"])(
     "%s abre em \"Todas\" sem pedir rota que só vale numa carteira",
     async (path) => {
       useTwoPortfolios();
@@ -291,6 +292,30 @@ describe("várias carteiras: \"Todas\"", () => {
       await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
     },
   );
+
+  it("em \"Todas\" a distância da meta diz que cada carteira tem as suas", async () => {
+    useTwoPortfolios();
+    seedReserve();
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
+    renderScopedApp("carteira");
+    expect(await screen.findByText(/Em Todas não há meta: cada carteira tem as suas. Abra uma carteira/)).toBeInTheDocument();
+  });
+
+  it("Ajustes › Análise em \"Todas\": regras só para ler, o Bazin segue editável", async () => {
+    useTwoPortfolios();
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
+    const { user } = renderScopedApp("ajustes/analise");
+    expect(await screen.findByText(/Em Todas, as regras são as da carteira 1, só para ler/)).toBeInTheDocument();
+    const switches = await screen.findAllByRole("switch");
+    expect(switches.length).toBeGreaterThan(0);
+    for (const toggle of switches) expect(toggle).toBeDisabled();
+    const bazin = screen.getByRole("textbox", { name: "Rendimento-alvo do Bazin" });
+    expect(bazin).toBeEnabled();
+    await user.clear(bazin);
+    await user.type(bazin, "7");
+    await user.click(screen.getByRole("button", { name: /Salvar/ }));
+    expect(await screen.findByText("Regras salvas.")).toBeInTheDocument();
+  });
 
   it("com o olho fechado, nada em reais aparece em \"Todas\", nem na quebra por carteira", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");

@@ -45,7 +45,7 @@ describe("transferir para outra carteira", () => {
     expect(form).toHaveTextContent("(R$ 5.000,00 de custo)");
     await user.click(within(form).getByRole("button", { name: "Transferir" }));
 
-    expect(await screen.findByText("500 ações para Reserva.")).toBeInTheDocument();
+    expect(await screen.findByText("500 ações para Reserva (o ativo nasceu lá).")).toBeInTheDocument();
     await waitFor(() => expect(within(sheet).queryByRole("form", { name: "Transferir para outra carteira" })).not.toBeInTheDocument());
     expect(getDb().assets.find((a) => a.id === "a-itsa")?.quantity).toBe(2000);
     const moved = getDb(SECOND_PORTFOLIO_ID).assets.find((a) => a.symbol === "ITSA4");
@@ -53,11 +53,31 @@ describe("transferir para outra carteira", () => {
     expect(moved?.cost_basis).toBe(5000);
     expect(getDb(SECOND_PORTFOLIO_ID).transactions.map((t) => t.kind)).toEqual(["transfer_in"]);
 
-    // A perna de saída entra no livro sem editar nem apagar: desfaz-se transferindo de volta.
+    // Editar a perna muda só data e quantidade, nas duas carteiras.
     const leg = await within(sheet).findByText("Transferência para outra carteira");
     const row = leg.closest("li") as HTMLElement;
-    expect(row).toHaveTextContent("entre carteiras");
-    expect(within(row).queryByRole("button", { name: /Editar|Apagar/ })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /Editar Transferência para outra carteira/ }));
+    const editor = within(sheet).getByRole("form", { name: "Editar lançamento" });
+    expect(editor).toHaveTextContent("Muda a data ou a quantidade das duas pernas.");
+    expect(within(editor).queryByRole("combobox", { name: "Tipo" })).not.toBeInTheDocument();
+    const editQuantity = within(editor).getByRole("textbox", { name: "Quantidade" });
+    await user.clear(editQuantity);
+    await user.type(editQuantity, "300");
+    await user.click(within(editor).getByRole("button", { name: "Salvar lançamento" }));
+    expect(await screen.findByText("Lançamento atualizado.")).toBeInTheDocument();
+    expect(getDb().assets.find((a) => a.id === "a-itsa")?.quantity).toBe(2200);
+    expect(getDb(SECOND_PORTFOLIO_ID).assets.find((a) => a.symbol === "ITSA4")?.quantity).toBe(300);
+    expect(getDb(SECOND_PORTFOLIO_ID).transactions[0]?.quantity).toBe(300);
+
+    // Apagar uma perna apaga as duas.
+    const again = (await within(sheet).findByText("Transferência para outra carteira")).closest("li") as HTMLElement;
+    await user.click(within(again).getByRole("button", { name: /Apagar Transferência para outra carteira/ }));
+    const confirm = within(sheet).getByRole("group", { name: /Apagar a transferência de .* nas duas carteiras/ });
+    await user.click(within(confirm).getByRole("button", { name: "Apagar" }));
+    expect(await screen.findByText("Transferência apagada nas duas carteiras.")).toBeInTheDocument();
+    expect(getDb().assets.find((a) => a.id === "a-itsa")?.quantity).toBe(2500);
+    expect(getDb(SECOND_PORTFOLIO_ID).transactions).toHaveLength(0);
+    expect(getDb(SECOND_PORTFOLIO_ID).assets.find((a) => a.symbol === "ITSA4")?.quantity).toBe(0);
   });
 
   it("cancelar fecha sem transferir; com o olho fechado, nem a quantidade nem o custo aparecem", async () => {

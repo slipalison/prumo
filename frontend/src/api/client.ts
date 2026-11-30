@@ -36,7 +36,13 @@ const FRIENDLY: Partial<Record<string, string>> = {
     "Esse lançamento deixaria a posição negativa em alguma data. Confira a quantidade, a data e os lançamentos depois dele.",
   preview_stale: "A carteira mudou desde a prévia. Li as planilhas de novo: confira e importe outra vez.",
   screen_name_taken: "Já existe um filtro guardado com esse nome. Escolha outro.",
-  import_blocked: "Ainda há conflito ou classe por confirmar. Resolva na prévia antes de importar.",
+  import_blocked: "Ainda há conflito, classe por confirmar ou corretora sem carteira. Resolva na prévia antes de importar.",
+  portfolio_required: "Isto vale para uma carteira só: escolha uma no alto da navegação.",
+  taxpayer_unavailable:
+    "Carteira de outro titular chega com a próxima versão do Prumo. Por enquanto, a carteira conta no seu IR ou fica fora dele.",
+  taxpayer_is_self: "O titular \"Eu\" não sai: ele é o dono da primeira carteira.",
+  taxpayer_in_use: "Esse titular ainda tem carteira. Troque o titular da carteira antes de tirá-lo.",
+  taxpayer_name_taken: "Já existe um titular com esse nome. Escolha outro.",
   internal: INTERNAL,
   network: NETWORK,
 };
