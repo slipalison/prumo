@@ -227,6 +227,22 @@ describe("rentabilidade comparada", () => {
     expect(screen.queryByText(/A carteira já inclui os proventos/)).not.toBeInTheDocument();
   });
 
+  it("o título é a faixa dos ativos e a referência; ativos em destaque, carteira e CDI referência, Ibovespa contexto", async () => {
+    await openCompare("ITSA4,KNRI11");
+    const panel = await screen.findByRole("region", { name: "Em 12 meses, os 2 ativos ficaram entre +7,50% e +12,50%; o CDI, +4,50%" });
+    expect(panel).toHaveAccessibleDescription("Retorno acumulado de 15/01/2026 a 15/06/2026, só o preço dos ativos");
+    const chart = within(panel).getByRole("img", { name: /^Em 12 meses, os 2 ativos/ });
+    const weight = (key: string) => chart.querySelector(`[data-series="${key}"]`)?.getAttribute("data-weight");
+    expect(weight("ITSA4")).toBe("focus");
+    expect(weight("KNRI11")).toBe("focus");
+    expect(weight("portfolio")).toBe("normal");
+    expect(weight("cdi")).toBe("normal");
+    expect(weight("ibov")).toBe("context");
+    // O nome e o retorno de cada linha na ponta dela; o que a comparação não diz, escrito.
+    expect(within(panel).getByTestId("chart-ends")).toHaveTextContent("KNRI11+12,50%");
+    expect(within(panel).getByText(/Retorno passado: não prevê o que vem depois nem diz qual ativo escolher/)).toBeInTheDocument();
+  });
+
   it("avisa que a carteira já inclui os proventos e que o dólar está em reais", async () => {
     await openCompare("VOO:intl_stocks,ITSA4");
     expect(await screen.findByText(/A carteira já inclui os proventos que você recebeu/)).toBeInTheDocument();

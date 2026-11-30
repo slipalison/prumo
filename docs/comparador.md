@@ -56,6 +56,13 @@ do período; série que começa depois abre em 0% no próprio começo). Período
   da primeira foto da carteira é buscado na hora (BCB e Yahoo) e guardado em
   `index_history`.
 - Ativo em dólar ou cripto vai a reais pelo câmbio `USDBRL=X` de cada dia.
+- **O título é a conclusão, sem ranking** (`features/compare/compareStory.ts`):
+  a faixa em que os ativos ficaram e a referência ("Em 12 meses, os 3 ativos
+  ficaram entre +7,50% e +17,50%; o CDI, +4,50%"). A referência é o CDI quando
+  está no gráfico; sem ele, a carteira. Um ativo só: "ITSA4 rendeu +7,50% em 12
+  meses; o CDI, +4,50%" (ou "caiu 3,20%"). Em "Máximo" e com o início igualado,
+  o período vira "desde 15/03/2026". O título nunca nomeia o ativo que mais
+  rendeu.
 
 ## Desdobramentos (migração 0030)
 
