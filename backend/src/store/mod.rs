@@ -12,6 +12,7 @@ mod b3_import;
 mod cash;
 mod compare;
 pub mod fund_issuer;
+pub mod fund_properties;
 pub mod fundamentals;
 mod goal_history;
 pub mod health;

@@ -18,6 +18,8 @@ em `fundamentals/b3.rs`, a tarefa em `fundamentals/mod.rs`, o banco em
 `store/fundamentals.rs` (migrações 0020 e 0031) e a rota em `http/fundamentals.rs`.
 Os resultados trimestrais e a série mensal dos FIIs, que saem dos mesmos
 arquivos, estão em [resultados.md](resultados.md).
+Os imóveis de cada FII e a vacância por trimestre têm módulo próprio (ver
+[Imóveis do FII](#imóveis-do-fii)).
 
 ## Fontes
 
@@ -29,7 +31,7 @@ Conferidas em 26/11/2026 (todas respondem 200, sem login nem chave):
 | DFP (anual) | `.../CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_<ANO>.zip` | BPA, BPP, DRE, DFC (MD e MI), DVA; consolidada e individual |
 | ITR (trimestral) | `.../CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_<ANO>.zip` | o mesmo, com o acumulado do ano |
 | Informe mensal de FII | `.../FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_<ANO>.zip` | `geral` (ISIN, nome) e `complemento` (patrimônio líquido, cotas emitidas e o rendimento do mês sobre o valor patrimonial, de cada mês) |
-| Informe trimestral de FII | `.../FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_<ANO>.zip` | `geral` (o informe mais novo) e `imovel` (área e vacância de cada imóvel) |
+| Informe trimestral de FII | `.../FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_<ANO>.zip` | `geral` (o informe de cada trimestre), `imovel` (cada imóvel: nome, endereço, área, vacância, inadimplência e parte da receita) e `terreno`; os fundamentos leem o informe mais novo, e os [imóveis](#imóveis-do-fii) guardam todos os trimestres |
 | Emissor na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/<base64>` | `codeCVM` e `totalNumberShares` |
 
 Formato dos CSV da CVM: `;` como separador, ISO-8859-1 (latin1), datas ISO,
@@ -355,6 +357,157 @@ tabela de FIIs da Análise e nas linhas de fundo do Comparador.
   em 1 e o ponto no valor, e diz em palavras quanto a cotação está acima ou
   abaixo do valor patrimonial. Sem cor de bom ou ruim.
 
+## Imóveis do FII
+
+O que cada FII declara de cada imóvel no informe trimestral da CVM, e a
+vacância do fundo trimestre a trimestre. Aparece na seção "Imóveis" da folha do
+ativo (e de qualquer página de FII: a rota recebe o símbolo, não um ativo da
+carteira; contrato em [`api.md`](api.md#get-apiv1fundssymbolproperties)).
+
+O código: regra pura em `backend/src/domain/fund_properties.rs` (e
+`fund_properties/location.rs`, o estado), leitura do arquivo e tarefa em
+`backend/src/fund_properties/` (`cvm.rs` e `mod.rs`), o banco em
+`store/fund_properties.rs` (migração 0040) e a rota em `http/fund_properties.rs`.
+Na tela, `frontend/src/features/fundProperties/`.
+
+### Fonte
+
+O mesmo arquivo anual do informe trimestral (`inf_trimestral_fii_<ANO>.zip`,
+~2,2 MB em 2026 e ~2,6 MB em 2025), sem host novo. Das 16 tabelas do `.zip` o
+Prumo lê três (nomes e colunas conferidos nos arquivos de 28/11/2026):
+
+| Tabela | Colunas usadas |
+|---|---|
+| `inf_trimestral_fii_geral_<ANO>` | `CNPJ_Fundo_Classe`, `Data_Referencia`, `Versao`: um informe por fundo e trimestre; vale a versão mais alta |
+| `inf_trimestral_fii_imovel_<ANO>` | as mesmas três, `Classe`, `Nome_Imovel`, `Endereco`, `Area`, `Percentual_Vacancia`, `Percentual_Inadimplencia`, `Percentual_Receitas_FII` |
+| `inf_trimestral_fii_terreno_<ANO>` | as mesmas três, `Endereco`, `Outras_Caracteristicas_Relevantes`, `Area` |
+
+- `Classe` (4 valores em 2026, do maior para o menor): "Imóveis para renda
+  acabados" (12.090 linhas), "para venda acabados" (3.790), "para venda em
+  construção" (672) e "para renda em construção" (210). Só o primeiro tem
+  vacância; classe nova é contada no log e fica de fora, sem perder o arquivo.
+- Porcentagens são fração de 0 a 1 (`0.103933`); área em m², ponto decimal;
+  latin-1, `;`, sem aspas como delimitador (as mesmas regras do resto da CVM).
+  Coluna vazia é "não informou", nunca zero. A CVM não descreve as colunas no
+  dicionário de dados (`META/`); `Percentual_Receitas_FII` é lida como a parte da
+  receita do fundo que vem do imóvel, e as somas medidas (abaixo) conferem.
+- **Não há coluna de cidade nem de UF**: o endereço é texto livre de 255
+  caracteres. O Prumo não mostra "cidade": mostra o endereço como o fundo o
+  escreveu e lê só a UF dele (abaixo).
+- O informe trimestral é entregue até 45 dias depois do trimestre. Em 28/11/2026
+  o arquivo de 2026 tinha o informe de 30/09 de 1.371 dos 1.418 fundos (97%); 36
+  ficaram no de 30/06 e 11 no de 31/03. A tela diz a data do informe de cada
+  fundo e, quando ela é mais velha que o mais novo da CVM, as duas datas.
+
+### Como busca e guarda
+
+- **Tarefa própria** (`PropertiesService`, uma conferência por hora), do mesmo
+  molde dos fundamentos: arquivo conferido **uma vez por dia** com GET
+  condicional (`ETag` e `Last-Modified`, 304 quando nada mudou), reservado no
+  banco para uma réplica só (`cvm_sources`, chave `fund_properties:<ANO>`),
+  gravado numa transação curta com `pg_advisory_xact_lock`. Só lê quando alguma
+  carteira tem FII. Falha (fonte fora do ar, HTML de manutenção, coluna
+  renomeada, tabela faltando) fica em `cvm_sources.last_error`, o gravado
+  continua servido e a próxima tentativa vem em 6 h. `FUNDAMENTALS_ENABLED=false`
+  desliga.
+- **Em fluxo**: o corpo é lido enquanto chega, entrada a entrada do `.zip` e
+  linha a linha do CSV; o que fica em memória são os imóveis (2026: 18.325
+  linhas, ~1,4 MB de texto; a leitura inteira levou 0,45 s num binário de
+  depuração). As outras 13 tabelas passam pelo fluxo sem ser guardadas. O pod
+  tem 192 MiB.
+- **Lê o ano corrente e o anterior** e guarda os informes de todos os fundos do
+  arquivo (não só os das carteiras: a página de qualquer FII precisa deles), de
+  1º de janeiro do ano anterior em diante; o que é mais velho é apagado ao gravar.
+- **Reapresentação**: um informe só troca o guardado se a versão for igual ou
+  maior, e troca com os imóveis dele inteiros; um arquivo velho nunca desfaz a
+  reapresentação. O informe que existe sem imóvel também é guardado ("sem
+  imóvel" é uma resposta, "sem informe" é outra).
+- **Ticker → fundo**: o caminho único de sempre, `Store::fund_cnpjs` (o CNPJ que
+  a B3 lista, ou o desempate do informe mensal). O tipo (tijolo, papel,
+  híbrido, fundo de fundos) é o `sector` da referência de setor.
+- O estado e a vacância de cada trimestre **não são gravados**: saem da conta na
+  leitura, então mudar a regra não pede baixar de novo.
+
+### Estado (UF) lido do endereço
+
+Em ordem, a primeira regra que acha ganha (`location::state_of`): (1) a sigla de
+duas letras maiúsculas no fim de um trecho do endereço ("... Rio de Janeiro -
+RJ", "Jundiaí / SP", "Porto Alegre-RS.", "Belo Horizonte MG"), a última do
+endereço; rodovia ("SC-401", "SP 101") e abreviatura no começo ("AL. Santos")
+não valem; (2) o nome do estado no fim ("..., Minas Gerais", "Estado de São
+Paulo") ou "Brasília"; (3) a sigla no nome do imóvel. Não se adivinha pelo nome da
+cidade nem pelo CEP: sem estado achado, o imóvel fica **sem estado**.
+
+Medido no informe mais novo de cada um dos 592 fundos com imóvel para renda
+acabado (4.269 imóveis), com o código de produção: o estado saiu de 2.875 imóveis
+(67%); em 412 fundos (70%) todos os imóveis têm estado; 25 estados aparecem. As
+somas de receita estão em 344 dos 592 fundos (58%). Por isso a tela diz o título
+com a conta do que tem estado ("10 imóveis, 9 deles em 5 estados") e, abaixo, que
+o estado é lido do endereço.
+
+### Parte da receita do fundo
+
+`revenue_share` vale só nos imóveis para renda acabados. A soma deles, `revenue`
+na resposta, só é usada quando faz sentido: sem nenhuma parte, ou todas zero (o
+caso da metade dos fundos): `not_reported`; uma parte fora de 0 a 1, ou soma
+acima de 1,05 (12 dos 684 informes de 30/09/2026 passam disso; a soma chega a
+6): `implausible`. Soma abaixo de 1 é normal (o resto é receita de aplicações).
+Sem `revenue` usável, o "maior imóvel" do título é pela área (só se todos os
+imóveis têm área) e a visão por estado conta imóveis em vez de receita.
+
+### Vacância trimestre a trimestre
+
+A mesma conta da vacância do fundo (média ponderada pela área dos imóveis para
+renda acabados, com área positiva e vacância de 0 a 1), feita para cada
+trimestre guardado. Trimestre sem imóvel para renda: `no_rental_property`.
+
+**Preenchimento errado que o Prumo não leva para a linha.** Em 47 dos 707
+trimestres de fundo com três imóveis ou mais, 80% ou mais dos imóveis declaram
+vacância de exatamente 1 (35 deles, todos): é o campo preenchido com "sim", não
+vacância (o XP Malls tem 5,2% no informe de 30/06/2026, 91,8% no de 31/03 e 92,0%
+no de 30/09, com 17 dos 19 imóveis em "1"). Nesses trimestres o ponto da linha
+fica sem número (`implausible`) e a tela diz por quê; a lista mostra o que cada
+imóvel declarou. Com um ou dois imóveis vale o que o fundo declarou (um prédio
+vago é possível).
+
+> **Pendente, fora desta frente:** a "Vacância física" do card Fundamentos usa o
+> informe mais novo sem essa guarda (`physical_vacancy`; a coluna
+> `cvm_fund_vacancy.vacancy_gap` só aceita `no_rental_property`), então para um
+> fundo nessa situação o card ainda mostra o número declarado. Consertar pede
+> mudar a regra de `physical_vacancy` e o `check` dessa coluna, ou ler a
+> vacância do card das tabelas de imóveis.
+
+### Conferido contra o CSV cru (arquivo de 28/11/2026)
+
+Três fundos públicos, a saída do código de produção contra o CSV lido à parte:
+
+- **Via Parque Shopping** (00.332.266/0001-31): 1 imóvel em Rio de Janeiro - RJ;
+  vacância 10,3939%, 16,9062% e 13,5552% em 31/03, 30/06 e 30/09/2026; receita
+  95,7663%. Igual ao CSV.
+- **Pátria Log** (11.728.688/0001-47, HGLG11): 37, 37 e 36 imóveis; vacância
+  3,2785%, 2,4133% e 2,454%; receita 70,8532% (o informe de 31/03 está na versão
+  2). Dos 36 imóveis do último informe, 22 têm estado no endereço (SP, MG, RJ, SC,
+  PE) e 14 não ("HGLG Embu", "Estrada Santa Clara, nº 150, Bairro Maria
+  Imaculada"). Igual ao CSV.
+- **XP Malls** (28.757.546/0001-00, XPML11): 12, 17 e 19 imóveis na conta;
+  91,8135%, 5,2039% e 91,7997% no CSV; os dois trimestres de 91% são o
+  preenchimento errado acima e ficam fora da linha.
+
+### Limites
+
+- O estado é lido de texto livre: 67% dos imóveis têm estado; o resto fica sem.
+  Cidade não é mostrada.
+- A inadimplência e a parte da receita são as que o fundo declara; sem descrição
+  oficial das colunas, a leitura da receita foi conferida pelas somas.
+- Só a vacância **física**; a financeira não está nos dados abertos.
+- **Soma dos imóveis da carteira por UF ou segmento: não foi feita.** Ponderar
+  pela posição exige um peso por imóvel dentro do fundo: a receita só é usável em
+  58% dos fundos e a área tem zero em muitos (os fundos de apartamentos), e com o
+  estado em 67% dos imóveis o total por UF seria uma estimativa mais precisa do
+  que o dado permite, com um "sem estado" grande ao lado. A visão por estado de
+  cada fundo mostra a mesma coisa sem inventar o peso.
+- Sem mapa: exigiria tiles de um serviço externo.
+
 ## Motivos (`gap`)
 
 | Código | Quer dizer |
@@ -396,7 +549,8 @@ E por que um ativo inteiro fica sem fundamentos (`reason`):
   lucro e LPA/VPA. Índice de Basileia, inadimplência e índice combinado não
   estão nos arquivos abertos da CVM.
 - **Ações em tesouraria** não são descontadas no LPA/VPA (ver acima).
-- **Vacância** só física, e só do que o fundo declara.
+- **Vacância** só física, e só do que o fundo declara. Os imóveis, o estado de
+  cada um e a vacância trimestre a trimestre estão em [Imóveis do FII](#imóveis-do-fii).
 - **Empresas dos EUA, BDR e ETF:** fora (não entregam DFP à CVM; o SEC EDGAR
   pede contato pessoal no User-Agent, ver `docs/saude.md`).
 - **Dados atrasam:** a DFP sai até março do ano seguinte e o ITR até 45 dias

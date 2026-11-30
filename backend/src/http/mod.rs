@@ -9,6 +9,7 @@ mod b3_import;
 mod cash;
 mod compare;
 pub mod dto;
+mod fund_properties;
 mod fundamentals;
 mod handlers;
 pub(crate) mod health;
@@ -342,6 +343,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/income/auto", get(income_auto::get).put(income_auto::save))
         .route("/cash", get(cash::show))
         .route("/fundamentals", get(fundamentals::list))
+        .route("/funds/{symbol}/properties", get(fund_properties::show))
         .route("/compare", get(compare::indicators))
         .route("/compare/returns", get(compare::returns))
         .route("/agenda", get(agenda::show))

@@ -16,6 +16,7 @@ import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamental
 import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
 import { demoAttribution } from "./demoAttribution";
+import { demoFundPropertiesHandlers } from "./demoFundProperties";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoObjectivesHandler } from "./demoObjectivesDesign";
@@ -462,6 +463,7 @@ export const demoHandlers: HttpHandler[] = [
   demoObjectivesHandler,
   sampleProjectionHandler,
   http.post("/api/v1/objectives/impact", () => HttpResponse.json({ objectives: [sampleImpact()] })),
+  ...demoFundPropertiesHandlers,
   ...demoImportB3Handlers,
   // Mercado: os fundamentos pelo símbolo (a folha e a página de qualquer ativo).
   demoSymbolFundamentals(demoFundamentals),

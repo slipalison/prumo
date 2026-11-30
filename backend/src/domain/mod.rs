@@ -17,6 +17,7 @@ pub mod defaults;
 pub mod entitlement;
 pub mod fund_issuer;
 pub mod fund_market;
+pub mod fund_properties;
 pub mod fundamentals;
 pub mod health;
 pub mod icon;

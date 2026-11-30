@@ -1,0 +1,183 @@
+/* Imóveis do FII: a seção da folha do ativo com o que o fundo declara de cada
+   imóvel (docs/fundamentos.md, "Imóveis do FII"). A coluna da folha é o
+   contêiner (portfolio.css): a tabela empilha quando ela é estreita. */
+
+.fund-properties {
+  min-width: 0;
+}
+
+.fund-properties-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fund-properties__notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.fund-properties__notes .field__hint {
+  margin: 0;
+}
+
+/* O nome do imóvel, o endereço embaixo e, nos outros tipos, o tipo. */
+.fund-properties__name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fund-properties__name strong {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.fund-properties__address,
+.fund-properties__kind {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.fund-properties__head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A tabela de imóveis tem números tabulares e fica compacta: o nome ocupa o
+   que sobra, os números só o que precisam. */
+.fund-properties__table td,
+.fund-properties__table th {
+  font-variant-numeric: tabular-nums;
+}
+
+.fund-properties__table th[scope="row"] {
+  min-width: 11rem;
+}
+
+/* Estreita (a coluna da folha, o celular): a linha do imóvel é o nome e o
+   endereço e, embaixo, os números lado a lado com o rótulo de cada um, em vez de
+   um por linha. */
+@container (max-width: 560px) {
+  .fund-properties__table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--space-3);
+  }
+
+  .fund-properties__table tbody th {
+    flex: 1 1 100%;
+  }
+
+  .fund-properties__table tbody td {
+    flex: none;
+  }
+}
+
+/* O valor de cada trimestre, escrito embaixo da linha. */
+.vacancy-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vacancy-values li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.vacancy-values__date {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* Por estado: nome · barra · parte · detalhe, com as barras no mesmo x. */
+.state-bars {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(64px, 1fr) max-content;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.state-bars__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-areas:
+    "name track value"
+    "detail detail detail";
+  align-items: center;
+  row-gap: 0;
+}
+
+.state-bars__name {
+  grid-area: name;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state-bars__code {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.state-bars__track {
+  grid-area: track;
+  height: 12px;
+}
+
+.state-bars__bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--series-context);
+  transform-origin: left;
+}
+
+.state-bars__value {
+  grid-area: value;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.state-bars__detail {
+  grid-area: detail;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.state-bars__detail:empty {
+  display: none;
+}
+
+.state-bars__row.is-focus .state-bars__name,
+.state-bars__row.is-focus .state-bars__value {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.state-bars__row.is-focus .state-bars__bar {
+  background: var(--series-focus);
+}

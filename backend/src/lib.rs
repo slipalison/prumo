@@ -18,6 +18,7 @@ pub mod domain;
 pub mod error;
 pub mod focus;
 pub mod fund_indicators;
+pub mod fund_properties;
 pub mod fundamentals;
 pub mod history;
 pub mod http;
@@ -52,6 +53,7 @@ use crate::auth::{AccessAuthenticator, Authenticator, DevAuthenticator};
 use crate::brapi::{BrapiLogos, LogoSource};
 use crate::config::{AuthConfig, Config};
 use crate::dividends::{DisabledDividends, DividendProvider, YahooDividends};
+use crate::fund_properties::PropertiesService;
 use crate::fundamentals::b3::B3Issuers;
 use crate::fundamentals::FundamentalsService;
 use crate::history::{DisabledHistory, HistoryProvider, PublicHistory};
@@ -289,6 +291,12 @@ pub async fn run(config: Config) -> Result<(), StartError> {
             Arc::new(GoogleNews::new(http.clone())),
         ))
         .spawn(news::CHECK_EVERY);
+    }
+    // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
+    // fundamentos (uma conferência por dia, GET condicional, em fluxo).
+    if config.fundamentals_enabled {
+        Arc::new(PropertiesService::new(store.clone(), http.clone()))
+            .spawn(fund_properties::CHECK_EVERY);
     }
     let icons = Arc::new(IconService::new(store.clone(), logos));
     if icons.enabled() {

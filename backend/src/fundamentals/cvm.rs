@@ -109,7 +109,7 @@ pub(crate) fn date(record: &csv::ByteRecord, index: usize) -> Option<Date> {
     Date::parse(s, &format).ok()
 }
 
-fn number(value: &str) -> Option<Decimal> {
+pub(crate) fn number(value: &str) -> Option<Decimal> {
     let value = value.trim();
     if value.is_empty() {
         return None;

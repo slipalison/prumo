@@ -3475,6 +3475,89 @@ Números fictícios:
 - `synced_at`: a última vez que o Prumo conferiu a CVM com sucesso (empresas:
   os arquivos de DFP; FIIs: o informe mensal).
 
+### `GET /api/v1/funds/{symbol}/properties`
+
+Os imóveis que um FII declara no informe trimestral da CVM, pelo código de
+negociação (`KNRI11`, em maiúscula ou minúscula), e a vacância física do fundo
+trimestre a trimestre. Serve a seção "Imóveis" da folha do ativo e de qualquer
+página de FII: o símbolo não precisa estar em carteira (basta a B3 ou o informe
+mensal dizerem qual é o fundo). Símbolo que não tem forma de FII: `404`. Método,
+fonte e limites em [`fundamentos.md`](fundamentos.md#imóveis-do-fii). Dados
+fictícios:
+
+```json
+{
+  "symbol": "KNRI11",
+  "status": "ok",
+  "fund_type": "brick",
+  "reference_date": "2026-09-30",
+  "newest_reference_date": "2026-09-30",
+  "synced_at": "2026-11-28T16:10:00Z",
+  "revenue": { "value": 0.9, "gap": null },
+  "properties": [
+    {
+      "kind": "rental",
+      "name": "TORRE ALFA",
+      "address": "Av. Exemplo, 1000 - São Paulo - SP",
+      "state": "SP",
+      "area": 12000.0,
+      "vacancy": 0.1,
+      "delinquency": 0.0,
+      "revenue_share": 0.4
+    },
+    {
+      "kind": "land",
+      "name": "Terreno",
+      "address": "Rua do Terreno, 7",
+      "state": null,
+      "area": 8000.0,
+      "vacancy": null,
+      "delinquency": null,
+      "revenue_share": null
+    }
+  ],
+  "vacancy_history": [
+    { "reference_date": "2026-06-30", "vacancy": { "value": 0.05, "gap": null }, "properties": 4 },
+    { "reference_date": "2026-09-30", "vacancy": { "value": 0.041, "gap": null }, "properties": 4 }
+  ]
+}
+```
+
+- `status`: `ok` (o informe mais novo lista imóveis), `no_properties` (o informe
+  existe e não lista nenhum), `no_quarterly_report` (o fundo está identificado e
+  não está nos informes trimestrais lidos) ou `unknown_fund` (nem a B3 nem o
+  informe mensal dizem qual é o fundo do código; as listas vêm vazias).
+- `fund_type`: `brick`, `paper`, `hybrid` ou `fund_of_funds`, pelo balanço do
+  informe mensal (o `sector` do FII); `null` enquanto o fundo não foi
+  classificado. A tela só mostra a seção de fundo de papel ou de fundos quando
+  `status` é `ok`.
+- `reference_date`: o informe trimestral que `properties` mostra (o mais novo do
+  fundo). `newest_reference_date`: o trimestre mais novo que **algum** fundo
+  entregou; se for depois de `reference_date`, o informe deste fundo ainda não
+  chegou (a tela avisa). `synced_at`: a última conferência de um arquivo de
+  imóveis que deu certo.
+- `properties`: na ordem do informe (os imóveis das tabelas `imovel`, depois os
+  terrenos). `kind`: `rental` (para renda, acabado), `rental_construction`,
+  `sale`, `sale_construction`, `land`. `name` e `address` vão **como o fundo
+  escreveu** (caixa alta, abreviações; só a tela os deixa legíveis). `state`: a
+  sigla da UF **lida do endereço** (a CVM não tem coluna de estado nem de
+  cidade), `null` quando o endereço não a diz. `area`: m², só se positiva.
+  `vacancy`, `delinquency` e `revenue_share` (frações de 0 a 1) só existem em
+  `rental`, e vêm `null` quando o fundo não informou ou informou fora de 0 a 1
+  (há vacância negativa no arquivo).
+- `revenue`: `Figure` com a soma das `revenue_share` dos imóveis para renda
+  acabados, ou o porquê de não dar para usá-las: `not_reported` (o fundo deixa
+  tudo em zero: metade dos fundos) ou `implausible` (alguma parte fora de 0 a 1,
+  ou soma acima de 1,05). Só com `value` a tela usa a parte da receita.
+- `vacancy_history`: a vacância física do fundo (média ponderada pela área dos
+  imóveis para renda acabados, a mesma conta de `vacancy` em `GET /fundamentals`)
+  em cada trimestre guardado (os dois últimos anos de informe), do mais velho ao
+  mais novo; `properties` é quantos imóveis entraram na média. Trimestre sem
+  imóvel para renda: `{ "value": null, "gap": "no_rental_property" }`; trimestre
+  em que três ou mais imóveis declaram, quase todos (80% ou mais), vacância de
+  exatamente 100% (o campo preenchido com "sim"):
+  `{ "value": null, "gap": "implausible" }`.
+
 ## Agenda
 
 A linha do tempo dos ativos da carteira: data com e pagamento dos proventos,

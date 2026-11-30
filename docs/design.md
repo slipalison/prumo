@@ -685,6 +685,35 @@ nenhuma, o resumo diz isso e leva às Metas.
     Nacionais, fundo fora do informe), a frase do motivo;
   - com o olho fechado, todo R$ (receita, lucro, LPA, VPA, valor patrimonial,
     patrimônio) sai como `R$ ••••`; percentuais, múltiplos e o P/VP ficam.
+- **Imóveis**, dentro da folha do FII, depois de Fundamentos (componente
+  `FundPropertiesSection`, que recebe o `symbol` e a classe, nunca um `Asset`:
+  serve a qualquer página de FII). Só quando o informe trimestral da CVM lista
+  imóveis; fundo de papel ou de fundos sem imóvel não ganha seção, e o de tijolo
+  ou híbrido sem imóvel no informe ganha só uma frase do porquê. Um painel com
+  título-conclusão (`fundPropertiesStory.ts`: "12 imóveis em 5 estados; o maior
+  responde por 18% da receita"; sem a receita do fundo, o maior é pela área) e
+  três visões no seletor, a escolha lembrada (`imoveis.visao`):
+  - **Lista** (abre nela): todos os imóveis do informe, sem cortar: o nome
+    (caixa alta vira Caixa Alta, só na leitura) com o endereço embaixo, UF, área,
+    vacância, inadimplência e a parte da receita; os que rendem primeiro, do que
+    mais pesa para o menor; os outros tipos (em construção, para venda, terreno)
+    com o tipo escrito sob o nome e "—" nas colunas que não se aplicam. Na coluna
+    estreita da folha a linha vira nome e endereço e, embaixo, os números lado a
+    lado com o rótulo de cada um;
+  - **Por estado**: barras da maior para a menor (a parte da receita quando o
+    fundo a informa de modo usável, senão os imóveis), o maior em dourado, e os
+    sem estado no endereço por último, com o nome dito. Só aparece quando algum
+    endereço diz o estado;
+  - **Vacância**: a linha da vacância física do fundo trimestre a trimestre
+    (`LineChart`, escala do zero) com o valor de cada trimestre escrito embaixo
+    (o rótulo da ponta não cabe na coluna estreita). Só com dois trimestres que
+    tenham número; o trimestre em que três ou mais imóveis declaram, quase todos, 100%
+    vagos fica fora da linha, com a frase que diz por quê.
+  A data do informe vai no subtítulo; quando o informe do fundo é mais velho que
+  o mais novo da CVM, uma frase diz as duas datas. A frase "a CVM não tem coluna
+  de estado: o Prumo o lê do endereço" aparece quando algum imóvel ficou sem
+  estado. Não há R$ na seção (área, percentuais e contagens), então ela não
+  muda com o olho fechado. Sem mapa: ele exigiria tiles de um serviço externo.
 - A quantidade editada na própria folha vira um "ajuste" em Lançamentos (a
   dica sob o campo diz isso); compra e venda vão em Lançamentos, com data e
   preço.

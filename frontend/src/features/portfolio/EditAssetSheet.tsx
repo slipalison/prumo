@@ -21,6 +21,7 @@ import { MagicNumberSection } from "../calculators/MagicNumberSection";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
+import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TransactionsSection } from "../ledger/TransactionsSection";
 import { INSTRUMENT_HINT, INSTRUMENT_LABEL } from "../tax/taxText";
 import { acceptsB3Listing, CLASS_META, unitOf, type UnitKind } from "../../lib/assetClasses";
@@ -695,6 +696,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
               <NewsSection symbol={asset.symbol} />
             </>
           )}
+          <FundPropertiesSection symbol={asset.symbol} assetClass={asset.asset_class} />
         </div>
       </Grid>
 
