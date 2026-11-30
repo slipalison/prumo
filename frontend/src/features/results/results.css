@@ -139,12 +139,29 @@
   font-weight: 600;
 }
 
+/* Cinza por padrão; a cor de destaque só nas bolhas do canto da mensagem
+   (lucro e receita acima de zero), o que o título conta. */
 .results-bubbles__dot {
-  fill: var(--gold);
+  fill: var(--series-context);
   fill-opacity: 0.35;
-  stroke: var(--gold-text);
+  stroke: var(--series-context);
   stroke-width: 1.4;
   transition: fill-opacity var(--dur-fast) var(--ease-out);
+}
+
+.results-bubbles__dot.is-focus {
+  fill: var(--series-focus);
+  stroke: var(--series-focus);
+}
+
+/* O canto de cima à direita (lucro e receita subiram), levemente marcado. */
+.results-bubbles__quadrant {
+  fill: var(--series-focus);
+  fill-opacity: 0.06;
+}
+
+.results-bubbles__axis--quadrant {
+  font-weight: 500;
 }
 
 .results-bubbles__dot:hover {
@@ -159,9 +176,6 @@
 }
 
 .results-bubbles__caption {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
   color: var(--text-subtle);
   font-size: var(--text-xs);
 }
@@ -228,17 +242,28 @@
   align-items: flex-start;
 }
 
+/* Cinza por padrão; o período mais novo (o destaque) na cor de destaque. */
 .mini-bars__bar {
   display: block;
   width: 100%;
   min-height: 1px;
   border-radius: 2px 2px 0 0;
-  background: var(--gold-text);
-  opacity: 0.55;
+  background: var(--series-context);
 }
 
 .mini-bars__bar.is-last {
-  opacity: 1;
+  background: var(--series-focus);
+}
+
+/* Sem número (mês sem informe, valor fora do possível): uma marca baixa e
+   vazada sobre a linha do zero, para o buraco não parecer um zero. */
+.mini-bars__gap {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 1px dashed var(--text-subtle);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
 }
 
 /* Prejuízo: outra cor e outro desenho (listrado), desce da linha do zero. */

@@ -11,8 +11,8 @@ import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
+import { isoDay } from "../../lib/dates";
 import { formatDay, formatPercent } from "../../lib/format";
-import { formatIsoDate } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { Missing } from "../fundamentals/Missing";
@@ -21,6 +21,7 @@ import { ChangeTag } from "./ChangeTag";
 import { FundMonths, type FundEntry } from "./FundMonths";
 import { MiniBars } from "./MiniBars";
 import { ResultsBubbles, type CompanyEntry } from "./ResultsBubbles";
+import { growthSubtitle, growthTitle, recordSubtitle, recordTitle, resultsSummary } from "./resultsStory";
 import { MODE_LABEL, pointsText, quarterLabel, quarterShort, TOP_LINE_LABEL, type BubbleMode } from "./resultsText";
 import "./results.css";
 
@@ -89,7 +90,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
           <span className="results__stack">
             <span>{quarterLabel(latest)}</span>
             <span className="results__note">
-              {latest.received_on ? `entregue em ${formatIsoDate(latest.received_on)}` : "data de entrega não lida"}
+              {latest.received_on ? `entregue em ${isoDay(latest.received_on, true)}` : "data de entrega não lida"}
             </span>
           </span>
         );
@@ -160,9 +161,9 @@ function SeriesCard({ entry, money }: Readonly<{ entry: CompanyEntry; money: Mon
   };
   return (
     <li className="results-series__card">
+      {/* O que as barras medem está no subtítulo do painel: o cartão só diz de quem é. */}
       <div className="results-series__head">
         <span className="results__symbol">{entry.symbol}</span>
-        <span className="results__note">lucro líquido por trimestre</span>
       </div>
       {quarters.length === 0 ? (
         <p className="results__note">Sem trimestre nos arquivos da CVM lidos.</p>
@@ -205,6 +206,7 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
   const money = useMoney();
   const [mode, setMode] = useState<BubbleMode>("year_ago");
   const { companies, funds, unsupported } = split(assets);
+  const bubblesTitle = growthTitle(companies, mode);
   const synced = companies.map((c) => c.company.synced_at).find((s) => s !== null) ?? null;
 
   if (companies.length === 0 && funds.length === 0) {
@@ -245,8 +247,10 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
       {companies.length > 0 && (
         <Grid cols="main-aside" alignStart>
           <Panel
-            title="Lucro × receita"
-            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. Não é ranking: mostra quem teve o quê no trimestre."
+            title={bubblesTitle}
+            subtitle={growthSubtitle(mode)}
+            infoLabel="Como ler as bolhas"
+            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. Saiu do prejuízo conta como lucro maior; prejuízo menor, não. Não é ranking: mostra quem teve o quê no trimestre."
             actions={
               <fieldset className="segmented" aria-label="Comparar o trimestre">
                 {(["year_ago", "previous_quarter"] as const).map((option) => (
@@ -265,9 +269,14 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
               </fieldset>
             }
           >
-            <ResultsBubbles entries={companies} mode={mode} />
+            <ResultsBubbles entries={companies} mode={mode} title={bubblesTitle} />
           </Panel>
-          <Panel title="Oito trimestres" info="O lucro líquido dos controladores de cada trimestre; barra para baixo, listrada, é prejuízo.">
+          <Panel
+            title={recordTitle(companies)}
+            subtitle={recordSubtitle(companies)}
+            infoLabel="Como ler os oito trimestres"
+            info="O lucro líquido dos controladores de cada trimestre, em cinza, com o mais novo em destaque; barra para baixo, listrada, é prejuízo. O título conta em quantas empresas o mais novo é o maior lucro (positivo) dos trimestres mostrados; empatar com o maior conta."
+          >
             <ul className="results-series">
               {companies.map((entry) => (
                 <SeriesCard key={entry.assetId} entry={entry} money={money} />
@@ -327,11 +336,14 @@ function UnsupportedList({ assets }: Readonly<{ assets: AssetResults[] }>) {
  */
 export function ResultsScreen() {
   const results = useResults();
+  // A resposta da tela, no topo: quantas empresas cresceram lucro e receita.
+  const summary = results.data ? resultsSummary(split(results.data.assets).companies) : null;
   return (
     <Page className="results">
       <PageHeader
         eyebrow="Análise"
         title="Resultados trimestrais"
+        summary={summary ?? undefined}
         infoLabel="Sobre os resultados"
         info={
           <>

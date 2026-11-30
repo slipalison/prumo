@@ -1,28 +1,25 @@
 import type { FundResults } from "../../api/resultsTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { isoMonthLabel } from "../../lib/dates";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { GAP_TEXT } from "../fundamentals/fundamentalsText";
 import { Missing } from "../fundamentals/Missing";
 import { MiniBars } from "./MiniBars";
-import { MONTH_SHORT } from "../../lib/dates";
+import { monthSeries, type SeriesMonth } from "./resultsText";
 
 export type FundEntry = { assetId: string; symbol: string; fund: FundResults };
 
-
-/** `2026-10-01` → "out/26". */
-function monthShort(iso: string): string {
-  const [year, month] = iso.split("-").map(Number) as [number, number];
-  return `${MONTH_SHORT[month - 1]}/${String(year).slice(2)}`;
-}
-
-/** `2026-10-01` → "out/2026". */
-function monthLong(iso: string): string {
-  const [year, month] = iso.split("-").map(Number) as [number, number];
-  return `${MONTH_SHORT[month - 1]}/${year}`;
-}
-
 const yieldText = (value: number) => formatPercent(value * 100, 2);
+
+/** O rendimento do mês em texto, ou por que não há número ("sem informe", erro de preenchimento). */
+function yieldOf(month: SeriesMonth): string {
+  if (!month.filed) return "sem informe";
+  const value = month.dividend_yield.value;
+  if (value !== null) return yieldText(value);
+  return month.dividend_yield.gap ? `sem número, ${GAP_TEXT[month.dividend_yield.gap]}` : "sem número";
+}
 
 /** Média dos meses com número; `null` sem nenhum. */
 function average(values: Array<number | null>): number | null {
@@ -48,7 +45,7 @@ function columns(money: Money): DataColumn<FundEntry>[] {
       label: "Informe",
       cell: (row) => {
         const last = row.fund.months.at(-1);
-        return last ? monthLong(last.reference_date) : "sem informe";
+        return last ? isoMonthLabel(last.reference_date) : "sem informe";
       },
     },
     {
@@ -84,20 +81,23 @@ function columns(money: Money): DataColumn<FundEntry>[] {
     {
       key: "series",
       label: "Rendimento mês a mês",
-      cell: (row) => (
-        <MiniBars
-          highlightLast
-          label={`Rendimento do mês sobre o valor patrimonial, ${row.fund.months
-            .map((m) => `${monthShort(m.reference_date)}: ${m.dividend_yield.value === null ? "sem número" : yieldText(m.dividend_yield.value)}`)
-            .join("; ")}`}
-          bars={row.fund.months.map((m) => ({
-            key: m.reference_date,
-            label: monthShort(m.reference_date),
-            value: m.dividend_yield.value,
-            title: `${monthLong(m.reference_date)}: ${m.dividend_yield.value === null ? "sem número" : yieldText(m.dividend_yield.value)}`,
-          }))}
-        />
-      ),
+      cell: (row) => {
+        const series = monthSeries(row.fund.months);
+        return (
+          <MiniBars
+            highlightLast
+            label={`Rendimento do mês sobre o valor patrimonial, ${series
+              .map((m) => `${isoMonthLabel(m.reference_date)}: ${yieldOf(m)}`)
+              .join("; ")}`}
+            bars={series.map((m) => ({
+              key: m.reference_date,
+              label: isoMonthLabel(m.reference_date),
+              value: m.dividend_yield.value,
+              title: `${isoMonthLabel(m.reference_date)}: ${yieldOf(m)}`,
+            }))}
+          />
+        );
+      },
     },
   ];
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "../../api/resultsTypes";
 import { label, percent, sampleCompany } from "../../test/resultsHandlers";
-import { axisDomain, bubblePoint, changeView, pointsText, quarterLabel, quarterShort, signedPercent } from "./resultsText";
+import { axisDomain, bubblePoint, changeView, monthSeries, pointsText, quarterLabel, quarterShort, signedPercent } from "./resultsText";
 
 describe("o texto dos resultados", () => {
   it("o trimestre pelo nome; fora do ano civil, pelos meses", () => {
@@ -71,5 +71,18 @@ describe("o texto dos resultados", () => {
     expect(capLo).toBeGreaterThanOrEqual(-2.5);
     expect(capHi).toBeLessThanOrEqual(2.5);
     expect(axisDomain([])[0]).toBeLessThan(0);
+  });
+
+  it("os meses do FII vão do primeiro ao último informe, sem pular: o que faltou entra sem número", () => {
+    const month = (reference_date: string, value: number | null) => ({
+      reference_date,
+      nav_per_share: { value: 100, gap: null },
+      dividend_yield: { value, gap: null },
+    });
+    const series = monthSeries([month("2025-11-01", 0.007), month("2026-01-01", 0.006), month("2026-02-01", null)]);
+    expect(series.map((m) => m.reference_date)).toEqual(["2025-11-01", "2025-12-01", "2026-01-01", "2026-02-01"]);
+    expect(series.map((m) => m.filed)).toEqual([true, false, true, true]);
+    expect(series[1]?.dividend_yield.value).toBeNull();
+    expect(monthSeries([])).toEqual([]);
   });
 });

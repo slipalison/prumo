@@ -106,9 +106,32 @@ Alterna entre "contra o ano anterior" e "contra o trimestre anterior".
   não vira número no eixo: a empresa vai para a linha "Fora do gráfico", com o
   rótulo ("lucro: saiu do prejuízo").
 - O eixo sempre tem o zero e vai no máximo de −200% a +200%; quem passa fica na
-  borda com o número escrito ao lado do nome ("VARE3 +500,0%").
+  borda com o número escrito ao lado do nome ("VARE3 +500,0%"). As marcas são
+  números redondos (`niceScale`).
 - Não é ranking: a posição diz o que aconteceu, não o que fazer. Uma tabela
   escondida traz os mesmos números para o leitor de tela.
+- **O título é a conclusão** (`features/results/resultsStory.ts`): quantas
+  empresas aumentaram lucro **e** receita no modo escolhido ("4 de 5 empresas
+  aumentaram lucro e receita contra um ano antes"). Conta quem tem as duas
+  linhas comparáveis; "saiu do prejuízo" conta como lucro maior, prejuízo menor
+  não; sem base ou sem número fica fora da conta. Uma empresa só: as duas
+  variações escritas ("INDU3: lucro +25,0% e receita +25,0% contra um ano
+  antes"). Nunca nomeia a "melhor".
+- As bolhas são cinza; só as do canto de cima à direita (lucro e receita
+  subiram), que são as que o título conta, levam a cor de destaque, e o canto
+  tem um fundo leve com o rótulo "lucro e receita subiram".
+- **A resposta da tela**, sob o título dela, é a mesma conta contra um ano
+  antes, com quem saiu ou entrou no prejuízo citado pelo nome ("No trimestre
+  mais novo, 4 de 5 empresas aumentaram lucro e receita contra um ano antes;
+  VARE3 saiu do prejuízo.").
+
+## Oito trimestres
+
+Uma barra por trimestre, cinza, com o **mais novo em destaque**; prejuízo desce
+da linha do zero, vermelho e listrado. O título conta em quantas empresas o
+trimestre mais novo teve o **maior lucro** dos trimestres mostrados ("4 de 5 com
+o maior lucro no trimestre mais novo"): só com o lucro dele positivo (prejuízo
+nunca é "o maior lucro"), e empatar com o maior conta.
 
 ## FIIs mês a mês
 
@@ -136,6 +159,12 @@ cota** (patrimônio ÷ cotas), dos 12 meses mais novos, e diz no ⓘ o que falta
 onde está. Rendimento **negativo ou acima de 10% no mês** é erro de
 preenchimento (há fundo que escreve `0,89` querendo dizer 0,89%) e vem com
 `gap: "implausible"`, nunca como número.
+
+Nas barrinhas, os meses vão do primeiro ao último informe sem pular nenhum:
+mês que não veio no informe, ou que veio com número impossível, fica como uma
+**marca baixa e vazada** sobre a linha do zero (o buraco não parece zero), com o
+motivo no `title` e no resumo do leitor de tela. O mês mais novo é o destaque;
+os outros, cinza.
 
 A série é gravada na leitura do informe mensal (tabela `cvm_fund_months`,
 migração 0031), só dos fundos com cota negociável (ISIN de cota), a versão
