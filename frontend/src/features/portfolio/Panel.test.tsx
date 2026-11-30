@@ -303,7 +303,7 @@ describe("Resultado do dia", () => {
     await openPortfolio();
     await screen.findByRole("region", { name: "Composição da carteira" });
     expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Altas e baixas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
   });
 
   it("com o olho fechado, o valor vira máscara; o percentual fica", async () => {
@@ -317,31 +317,21 @@ describe("Resultado do dia", () => {
 });
 
 describe("Altas e baixas de hoje", () => {
-  /** As altas e baixas ficam recolhidas: o botão do "Resultado do dia" abre a região logo abaixo da faixa. */
-  async function region(user: Awaited<ReturnType<typeof openPortfolio>>["user"]) {
-    const toggle = within(await card("Resultado do dia")).getByRole("button", { name: "Altas e baixas" });
-    await user.click(toggle);
-    return screen.findByRole("region", { name: "Altas e baixas de hoje" });
-  }
+  /** As altas e baixas ficam abertas, na coluna ao lado das classes: nada a abrir. */
+  const region = () => screen.findByRole("region", { name: "Altas e baixas de hoje" });
   const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((li) => li.textContent);
 
-  it("começa recolhida; o botão do resultado do dia abre e fecha, e o total não se repete", async () => {
-    const { user } = await openPortfolio();
-    const toggle = within(await card("Resultado do dia")).getByRole("button", { name: "Altas e baixas" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
-    await user.click(toggle);
-    const panel = await screen.findByRole("region", { name: "Altas e baixas de hoje" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveAttribute("aria-controls", panel.id);
+  it("ficam à vista ao lado das classes, sem botão para abrir, e o total do dia não se repete", async () => {
+    await openPortfolio();
+    const panel = await region();
+    expect(panel.closest(".portfolio__aside")).not.toBeNull();
+    expect(within(await card("Resultado do dia")).queryByRole("button", { name: /Altas e baixas/ })).not.toBeInTheDocument();
     expect(panel).not.toHaveTextContent("Carteira no dia");
-    await user.click(toggle);
-    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
   });
 
   it("lista as maiores altas e baixas do dia, com o sentido escrito, e deixa de fora o que não mexeu", async () => {
-    const { user } = await openPortfolio();
-    const panel = await region(user);
+    await openPortfolio();
+    const panel = await region();
     const gainers = within(panel).getByRole("region", { name: "Maiores altas" });
     expect(names(gainers)).toEqual(["ITSA4 (Ações Nacionais)alta de +1,8%", "KNRI11 (Fundos Imobiliários)alta de +1,4%"]);
     const losers = within(panel).getByRole("region", { name: "Maiores baixas" });
@@ -353,7 +343,7 @@ describe("Altas e baixas de hoje", () => {
 
   it("mostra o dia por classe e filtra pela classe escolhida", async () => {
     const { user } = await openPortfolio();
-    const panel = await region(user);
+    const panel = await region();
     const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
     const stocks = within(classes).getByRole("button", { name: /Ações BR/ });
     expect(stocks).toHaveTextContent(/baixa|alta/);
@@ -373,8 +363,8 @@ describe("Altas e baixas de hoje", () => {
   });
 
   it("anda com o preço ao vivo", async () => {
-    const { user } = await openPortfolio();
-    const panel = await region(user);
+    await openPortfolio();
+    const panel = await region();
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const knri = getDb().assets.find((a) => a.id === "a-knri");
     if (knri) knri.quote_price = 150;
@@ -384,18 +374,18 @@ describe("Altas e baixas de hoje", () => {
     await waitFor(() => expect(names(gainers)[0]).toBe("KNRI11 (Fundos Imobiliários)alta de +7,1%"));
   });
 
-  it("sem fechamento anterior para nenhum ativo, o cartão diz que ainda não há e não oferece as altas e baixas", async () => {
+  it("sem fechamento anterior para nenhum ativo, o cartão e o painel dizem que ainda não há", async () => {
     panelState.references = { assets: [] };
     await openPortfolio();
     const result = await card("Resultado do dia");
     expect(result).toHaveTextContent("sem fechamento anterior ainda");
-    expect(within(result).queryByRole("button", { name: "Altas e baixas" })).not.toBeInTheDocument();
+    expect(await region()).toHaveTextContent("Ainda sem fechamento anterior para medir o dia");
   });
 
   it("com o olho fechado, o valor por classe vira máscara; o percentual fica", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    const { user } = await openPortfolio();
-    const panel = await region(user);
+    await openPortfolio();
+    const panel = await region();
     for (const text of heardIn(panel)) expect(text).not.toMatch(MONEY);
     const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
     expect(classes).toHaveTextContent(MASK_BRL);

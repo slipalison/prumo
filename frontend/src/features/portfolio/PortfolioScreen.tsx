@@ -28,6 +28,7 @@ import { EditAssetSheet } from "./EditAssetSheet";
 import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
 import { SectorBreakdown } from "./SectorBreakdown";
+import { TodayPanel } from "./TodayPanel";
 import { useNarrow } from "./useNarrow";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
@@ -104,6 +105,9 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         </div>
 
         <div className="portfolio__aside">
+          {/* O dia (altas e baixas) logo abaixo da distância da meta: é o que muda
+              de um pregão para o outro; os setores e o histórico vêm depois. */}
+          <TodayPanel assets={portfolio.assets} />
           {narrow ? (
             // No celular o setor é secundário: fica recolhido, a um toque.
             <Disclosure summary="Por setor e por tipo de fundo" className="portfolio__sectors">

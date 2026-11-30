@@ -58,25 +58,6 @@
 
   .portfolio__strip > .day-result {
     grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-  }
-
-  /* De linha inteira, o "Altas e baixas" sobe para a linha do rótulo. */
-  .portfolio__strip > .day-result > :not(.day-result__toggle) {
-    grid-column: 1 / -1;
-  }
-
-  .portfolio__strip > .day-result > .stat-card__label {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .portfolio__strip > .day-result > .day-result__toggle {
-    grid-column: 2;
-    grid-row: 1;
-    margin-top: 0;
   }
 
   /* Meia largura não comporta "+R$ 3.120,00" no tamanho do desktop sem partir

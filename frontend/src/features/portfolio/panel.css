@@ -196,29 +196,19 @@
   white-space: nowrap;
 }
 
-/* "Altas e baixas": o botão que abre a região logo abaixo da faixa. A seta
-   vira quando ela está aberta (o estado também vem no `aria-expanded`). */
-.day-result__toggle {
-  align-self: flex-start;
-  min-height: 32px;
-  margin-top: 2px;
-  font-size: var(--text-sm);
-}
-
-.day-result__toggle svg {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.day-result__toggle.is-open svg {
-  transform: rotate(180deg);
-}
-
 /* ================= Altas e baixas de hoje ================= */
 
 /* As classes (que filtram) e as duas listas lado a lado quando cabem. */
 .today__body {
   display: grid;
   gap: var(--space-4);
+}
+
+/* Na coluna lateral (1/3), as altas e as baixas já cabem lado a lado. */
+@container (min-width: 360px) {
+  .today__movers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @container (min-width: 760px) {

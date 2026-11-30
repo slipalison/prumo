@@ -1,4 +1,3 @@
-import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { usePanelMonth } from "../../api/panel";
 import type { PanelMonth } from "../../api/panelTypes";
@@ -24,7 +23,6 @@ import { AnalysisSummary } from "../analysis/AnalysisSummary";
 import { DayResultCard } from "./DayResultCard";
 import { DeltaArrow } from "./DeltaArrow";
 import { ProfitSummary } from "./ProfitSummary";
-import { TodayPanel } from "./TodayPanel";
 import "./panel.css";
 
 const PATRIMONY_INFO =
@@ -163,33 +161,24 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
 
 /**
  * A faixa única do topo da Carteira, cinco números: o patrimônio (com a
- * variação do mês), o resultado do dia (com as altas e baixas a um toque), a
- * rentabilidade do mês, o lucro total e a Análise (com quantos ativos estão
- * abaixo do ideal). Proventos e aporte do mês moram na Renda e no histórico de
- * aportes. Cada número diz contra o quê se compara; com os valores ocultos, os
- * reais viram máscara e o sentido deles some.
+ * variação do mês), o resultado do dia, a rentabilidade do mês, o lucro total
+ * e a Análise (com quantos ativos estão abaixo do ideal). As altas e baixas do
+ * dia ficam abertas na coluna ao lado das classes (`TodayPanel`). Proventos e
+ * aporte do mês moram na Renda e no histórico de aportes. Cada número diz
+ * contra o quê se compara; com os valores ocultos, os reais viram máscara e o
+ * sentido deles some.
  */
 export function PortfolioStrip({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const monthQuery = usePanelMonth();
   const month = monthQuery.data?.as_of == null ? null : monthQuery.data;
-  const [moversOpen, setMoversOpen] = useState(false);
-  const moversId = useId();
 
   return (
-    <>
-      <div className="portfolio__strip">
-        <PatrimonyCard portfolio={portfolio} month={month} />
-        <DayResultCard
-          assets={portfolio.assets}
-          moversId={moversId}
-          moversOpen={moversOpen}
-          onToggleMovers={() => setMoversOpen((open) => !open)}
-        />
-        {month && <ReturnCard month={month} />}
-        <ProfitSummary profit={portfolio.profit} />
-        <AnalysisSummary belowIdeal={hasIdeal(portfolio.assets) ? countBelowIdeal(portfolio.assets) : null} />
-      </div>
-      {moversOpen && <TodayPanel id={moversId} assets={portfolio.assets} />}
-    </>
+    <div className="portfolio__strip">
+      <PatrimonyCard portfolio={portfolio} month={month} />
+      <DayResultCard assets={portfolio.assets} />
+      {month && <ReturnCard month={month} />}
+      <ProfitSummary profit={portfolio.profit} />
+      <AnalysisSummary belowIdeal={hasIdeal(portfolio.assets) ? countBelowIdeal(portfolio.assets) : null} />
+    </div>
   );
 }

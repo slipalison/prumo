@@ -57,13 +57,13 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
 
 /**
  * "Altas e baixas de hoje": como o preço dos ativos andou contra o fechamento
- * anterior, por classe, com as maiores altas e baixas. Abre logo abaixo da
- * faixa, pelo botão do "Resultado do dia" (o total do dia já está no cartão, e
- * não se repete aqui). A variação usa o preço ao vivo (a tela se atualiza com
- * o stream); o fechamento anterior vem da série diária. Informa o que
- * aconteceu; não diz o que fazer.
+ * anterior, por classe, com as maiores altas e baixas. Fica aberto na coluna ao
+ * lado das classes (o total do dia já está no cartão "Resultado do dia" da
+ * faixa, e não se repete aqui). A variação usa o preço ao vivo (a tela se
+ * atualiza com o stream); o fechamento anterior vem da série diária. Informa o
+ * que aconteceu; não diz o que fazer.
  */
-export function TodayPanel({ id, assets }: Readonly<{ id: string; assets: Asset[] }>) {
+export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
   const references = useDayReferences();
   const money = useMoney();
   const [filter, setFilter] = useState<AssetClass | null>(null);
@@ -82,7 +82,6 @@ export function TodayPanel({ id, assets }: Readonly<{ id: string; assets: Asset[
 
   return (
     <Panel
-      id={id}
       title="Altas e baixas de hoje"
       className="today"
       info="Quanto o preço de cada ativo andou contra o fechamento do pregão anterior, no preço ao vivo. Fora do pregão, vale a última cotação contra o fechamento antes dela. O valor em reais é o que cada classe ganhou ou perdeu desde o fechamento: a compra feita depois dele conta a partir do preço pago, com as taxas, e a venda, até o preço de venda. Ativo com preço manual ou renda fixa por valor não entra. É um retrato do dia, não um sinal de compra ou venda."
