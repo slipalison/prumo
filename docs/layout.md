@@ -1074,3 +1074,43 @@ A revisão de design juntou o que todo gráfico usa, com as convenções em
 - Formatadores num lugar só: `lib/format.ts`, `lib/money.ts` (`signedMoney`,
   `axis`) e `lib/dates.ts` (dia, mês e as listas de meses); o tamanho de um
   elemento em `lib/useElementSize.ts`.
+
+## 12. Revisão de design, fase 2 (medida depois)
+
+Seis frentes aplicaram as convenções de [design.md](design.md), § "Gráficos e
+números", tela a tela: pergunta e resposta no topo, título-conclusão, cinza
+por padrão e cor só na mensagem, `Delta` em todo número com comparação. Visão
+alternativa do mesmo dado não sai (decisão do dono): fica no seletor de visão
+(`components/Segmented.tsx` + `lib/viewChoice.ts`) ou recolhida. O cabeçalho
+de painel com segmentado quebra linha pela regra comum de `layout.css`.
+
+Altura em telas (página ÷ janela), tema escuro (o claro dá igual), antes → depois:
+
+| Tela | 1440×900 | iPad 1024×1366 | Celular 390×844 |
+|---|---|---|---|
+| aportar | 1,02 → 1,02 | 1,01 → 1,01 | 1,03 → 1,23 |
+| aportar-plano | 1,33 → 1,27 | 1,08 → 1,16 | 2,79 → 2,96 |
+| carteira | 2,06 → 1,37 | 2,06 → 1,49 | 4,43 → 3,17 |
+| renda | 3,02 → 2,39 | 2,67 → 2,41 | 6,32 → 4,93 |
+| agenda | 1,31 → 1,27 | 1,01 → 1,01 | 2,26 → 2,32 |
+| agenda-calendario | 1,02 → 1,02 | 1,01 → 1,01 | 1,24 → 1,28 |
+| desempenho | 1,51 → 1,30 | 1,26 → 1,33 | 3,38 → 3,69 |
+| desempenho-risco | 4,18 → 1,90 | 3,16 → 1,64 | 10,6 → 4,87 |
+| analise | 2,97 → 2,97 | 2,49 → 2,49 | 7,30 → 7,30 |
+| analise-resultados | 1,46 → 1,48 | 1,16 → 1,21 | 3,81 → 3,86 |
+| analise-comparar | 2,02 → 1,70 | 1,22 → 1,14 | 2,76 → 2,79 |
+| ajustes-objetivos | 1,20 → 1,19 | 1,35 → 1,37 | 3,28 → 3,25 |
+| ajustes-impostos | 2,18 → 2,18 | 1,92 → 1,89 | 5,16 → 5,14 |
+| ajustes-importar-b3-previa (nova) | 1,75 | 1,41 | 3,22 |
+| folha-ativo-acao | 1,03 → 1,00 | 1,01 → 1,01 | 2,29 → 2,27 |
+
+As outras telas e folhas não mudaram de altura. Nenhuma rolagem lateral de
+página. As que existem são dentro de bloco e de propósito: a matriz de
+correlação do Risco (recolhida), a tabela do ano a ano no celular e a prévia
+da B3 no iPad em pé e no celular; a tabela da prévia em 1440 deixou de rolar
+(empilha quantidade e valor). O celular cresce onde a resposta no topo e os
+subtítulos entram (Aportar, Desempenho); Carteira, Renda e Risco encolhem
+porque a revisão recolheu o detalhe e tirou o que se repetia na faixa.
+
+Capturas: `layout-shots/design-antes` e `layout-shots/design-final` (ao lado
+do repositório, fora dele).
