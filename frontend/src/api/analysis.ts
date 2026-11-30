@@ -1,4 +1,5 @@
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { Analysis, AnalysisConfig, ConfigRequest } from "./analysisTypes";
 
 export const analysisKeys = {
@@ -7,7 +8,7 @@ export const analysisKeys = {
 };
 
 export const analysisApi = {
-  analysis: () => request<Analysis>("GET", "/analysis"),
-  config: () => request<AnalysisConfig>("GET", "/analysis/rules"),
-  saveConfig: (body: ConfigRequest) => request<AnalysisConfig>("PUT", "/analysis/rules", body),
+  analysis: () => request<Analysis>("GET", scoped("/analysis")),
+  config: () => request<AnalysisConfig>("GET", scoped("/analysis/rules")),
+  saveConfig: (body: ConfigRequest) => request<AnalysisConfig>("PUT", scoped("/analysis/rules"), body),
 };

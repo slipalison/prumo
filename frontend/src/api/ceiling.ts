@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { References } from "./ceilingTypes";
 
 export const ceilingKeys = {
@@ -9,7 +10,7 @@ export const ceilingKeys = {
 
 export const ceilingApi = {
   /** As referências e o teto de um ativo (listas vazias para quem não tem referência). */
-  references: (id: string) => request<References>("GET", `/assets/${id}/references`),
+  references: (id: string) => request<References>("GET", scoped(`/assets/${id}/references`)),
 };
 
 /** As referências de um ativo, para a escolha do teto na folha dele. */

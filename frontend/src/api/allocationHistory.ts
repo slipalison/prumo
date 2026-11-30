@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { AllocationHistory, AllocationPeriod } from "./allocationHistoryTypes";
 
 export const allocationHistoryApi = {
   history: (period: AllocationPeriod) =>
-    request<AllocationHistory>("GET", `/history/allocation?period=${encodeURIComponent(period)}&step=month`),
+    request<AllocationHistory>("GET", scoped(`/history/allocation?period=${encodeURIComponent(period)}&step=month`)),
 };
 
 export const allocationHistoryKeys = {

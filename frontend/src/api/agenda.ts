@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { Agenda, UnusualIncomeList } from "./agendaTypes";
 
 export const agendaApi = {
   list: (from: string, to: string) =>
-    request<Agenda>("GET", `/agenda?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
-  unusualIncome: () => request<UnusualIncomeList>("GET", "/agenda/unusual-income"),
+    request<Agenda>("GET", scoped(`/agenda?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)),
+  unusualIncome: () => request<UnusualIncomeList>("GET", scoped("/agenda/unusual-income")),
 };
 
 export const agendaKeys = {

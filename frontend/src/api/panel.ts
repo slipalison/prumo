@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { DayReferences, PanelMonth } from "./panelTypes";
 
 export const panelApi = {
-  month: () => request<PanelMonth>("GET", "/portfolio/month"),
-  dayReference: () => request<DayReferences>("GET", "/portfolio/day-reference"),
+  month: () => request<PanelMonth>("GET", scoped("/portfolio/month")),
+  dayReference: () => request<DayReferences>("GET", scoped("/portfolio/day-reference")),
 };
 
 export const panelKeys = {

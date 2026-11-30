@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { Results } from "./resultsTypes";
 
 export const resultsApi = {
-  list: () => request<Results>("GET", "/results"),
+  list: () => request<Results>("GET", scoped("/results")),
 };
 
 export const resultsKeys = {

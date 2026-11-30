@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import { whileRebuilding } from "./performance";
 import type { Diversification, Risk, RiskWindow } from "./riskTypes";
 
 export const riskApi = {
-  get: (window: RiskWindow) => request<Risk>("GET", `/risk?window=${encodeURIComponent(window)}`),
-  diversification: () => request<Diversification>("GET", "/risk/diversification"),
+  get: (window: RiskWindow) => request<Risk>("GET", scoped(`/risk?window=${encodeURIComponent(window)}`)),
+  diversification: () => request<Diversification>("GET", scoped("/risk/diversification")),
 };
 
 export const riskKeys = {

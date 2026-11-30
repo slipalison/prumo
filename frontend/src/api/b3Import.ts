@@ -3,6 +3,7 @@ import { analysisKeys } from "./analysis";
 import type { B3CommitResult, B3Decisions, B3PreviewResponse } from "./b3ImportTypes";
 import { cashKeys } from "./cashQueries";
 import { request } from "./client";
+import { scoped } from "./scope";
 import { incomeKeys } from "./incomeQueries";
 import { ledgerKeys } from "./ledger";
 import { keys } from "./queries";
@@ -23,12 +24,12 @@ function form(files: File[], decisions: B3Decisions & { digest?: string }): Form
 
 /** A prévia com o plano: o que é novo, o que já existe e o que conflita. Nada é gravado. */
 export function previewB3Import({ files, decisions }: B3Upload): Promise<B3PreviewResponse> {
-  return request<B3PreviewResponse>("POST", "/imports/b3/preview", form(files, decisions));
+  return request<B3PreviewResponse>("POST", scoped("/imports/b3/preview"), form(files, decisions));
 }
 
 /** Grava o plano conferido (o `digest` da prévia), tudo ou nada. */
 export function commitB3Import({ files, decisions, digest }: B3Upload & { digest: string }): Promise<B3CommitResult> {
-  return request<B3CommitResult>("POST", "/imports/b3/commit", form(files, { ...decisions, digest }));
+  return request<B3CommitResult>("POST", scoped("/imports/b3/commit"), form(files, { ...decisions, digest }));
 }
 
 export function useB3Preview() {

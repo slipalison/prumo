@@ -14,6 +14,10 @@ import type {
 import { ASSET_CLASSES } from "../api/types";
 import type { AllocationSettings } from "../api/allocationTypes";
 import type { CreateTransactionRequest, Transaction, UpdateTransactionRequest } from "../api/ledgerTypes";
+import type { Holding, Portfolio } from "../api/types";
+import { ALL_PORTFOLIOS } from "../api/scope";
+import type { TransferRequest } from "../api/transfersTypes";
+import { FIRST_PORTFOLIO_ID, getScopeState, portfolioOf, scopeHandlers } from "./scope";
 import { agendaHandlers } from "./agendaHandlers";
 import { allocationHistoryHandlers } from "./allocationHistoryHandlers";
 import { newsHandlers } from "./newsHandlers";
@@ -72,15 +76,124 @@ function createDb(): FakeDb {
   };
 }
 
-let db = createDb();
+/**
+ * Um banco por carteira (docs/api.md § Carteiras). A carteira 1 começa com a
+ * carteira fictícia dos fixtures; outra carteira começa vazia (`seedDb` a
+ * enche). As perguntas dos checklists são da pessoa: moram na carteira 1 e
+ * valem para todas.
+ */
+const dbs = new Map<string, FakeDb>([[FIRST_PORTFOLIO_ID, createDb()]]);
 
-export function getDb(): FakeDb {
-  return db;
+function emptyGoals(): GoalTargets {
+  return Object.fromEntries(ASSET_CLASSES.map((c) => [c, 0])) as GoalTargets;
 }
 
+/** Carteira nova do banco falso: sem ativo, sem lançamento, sem meta. */
+function emptyDb(): FakeDb {
+  return { ...createDb(), assets: [], transactions: [], goals: emptyGoals() };
+}
+
+/** O banco de uma carteira (sem argumento, a carteira 1). */
+export function getDb(portfolioId: string = FIRST_PORTFOLIO_ID): FakeDb {
+  let found = dbs.get(portfolioId);
+  if (!found) {
+    found = emptyDb();
+    dbs.set(portfolioId, found);
+  }
+  return found;
+}
+
+/** Começa do zero: só a carteira 1, com o que o teste pedir por cima. */
 export function resetDb(overrides: Partial<FakeDb> = {}): FakeDb {
-  db = { ...createDb(), ...overrides };
-  return db;
+  dbs.clear();
+  const first = { ...createDb(), ...overrides };
+  dbs.set(FIRST_PORTFOLIO_ID, first);
+  return first;
+}
+
+/** Enche outra carteira (vazia por padrão) com o que o teste pedir. */
+export function seedDb(portfolioId: string, overrides: Partial<FakeDb> = {}): FakeDb {
+  const seeded = { ...emptyDb(), ...overrides };
+  dbs.set(portfolioId, seeded);
+  return seeded;
+}
+
+/** O banco da carteira do pedido; em "Todas" (só leitura, ver `allPortfolio`), o da carteira 1. */
+function dbOf(request: Request): FakeDb {
+  const pid = portfolioOf(request);
+  return getDb(pid === ALL_PORTFOLIOS ? FIRST_PORTFOLIO_ID : pid);
+}
+
+/** As perguntas dos checklists, da pessoa. */
+const checklists = () => getDb().checklists;
+
+/** Ids únicos entre carteiras: o contador mora na carteira 1. */
+const nextId = () => getDb().nextId++;
+
+/** A carteira como o servidor a monta, com quem ela é. */
+export function portfolioView(pid: string): Portfolio {
+  const db = getDb(pid);
+  const summary = getScopeState().portfolios.find((p) => p.id === pid);
+  return {
+    ...toPortfolio(db.assets, db.goals, checklists()),
+    scope: { id: pid, name: summary?.name ?? "Minha carteira" },
+  };
+}
+
+/** As carteiras de "Todas": as não arquivadas, na ordem da pessoa. */
+function activePortfolios() {
+  return getScopeState()
+    .portfolios.filter((p) => !p.archived)
+    .sort((a, b) => a.position - b.position);
+}
+
+const positionKey = (a: Pick<StoredAsset, "asset_class" | "symbol" | "id">) => `${a.asset_class}:${a.symbol ?? a.id}`;
+
+/**
+ * "Todas": as posições do mesmo símbolo juntadas, com a parte de cada
+ * carteira; sem meta (cada carteira tem as suas), só a distribuição real.
+ */
+export function allPortfolio(): Portfolio {
+  const merged: StoredAsset[] = [];
+  const holdings = new Map<string, Holding[]>();
+  for (const portfolio of activePortfolios()) {
+    const { assets } = getDb(portfolio.id);
+    const view = toPortfolio(assets, emptyGoals(), checklists());
+    for (const stored of assets) {
+      const key = positionKey(stored);
+      const asset = view.assets.find((a) => a.id === stored.id);
+      const same = merged.find((m) => positionKey(m) === key);
+      if (same) {
+        same.quantity += stored.quantity;
+        same.cost_basis = same.cost_basis == null || stored.cost_basis == null ? null : same.cost_basis + stored.cost_basis;
+      } else merged.push({ ...stored, answers: { ...stored.answers } });
+      holdings.set(key, [
+        ...(holdings.get(key) ?? []),
+        {
+          portfolio_id: portfolio.id,
+          portfolio_name: portfolio.name,
+          asset_id: stored.id,
+          quantity: stored.quantity,
+          current_value: asset?.current_value ?? 0,
+          average_price: asset?.average_price ?? null,
+          cost_basis: asset?.cost_basis ?? null,
+        },
+      ]);
+    }
+  }
+  const view = toPortfolio(merged, emptyGoals(), checklists());
+  return {
+    ...view,
+    scope: ALL_PORTFOLIOS,
+    assets: view.assets.map((a) => ({ ...a, holdings: holdings.get(positionKey(a)) ?? [] })),
+  };
+}
+
+/** Lançamentos e aportes de "Todas": os de cada carteira, com o nome dela. */
+function fromAll<T extends object>(pick: (db: FakeDb) => T[]): Array<T & { portfolio_id: string; portfolio_name: string }> {
+  return activePortfolios().flatMap((p) =>
+    pick(getDb(p.id)).map((item) => ({ ...item, portfolio_id: p.id, portfolio_name: p.name })),
+  );
 }
 
 const SYMBOLS: SymbolSuggestion[] = [
@@ -114,8 +227,8 @@ const problem = (status: number, code: string, title: string, detail?: string) =
   );
 
 /** O ativo como o servidor o devolve: com a carteira inteira em volta (% da classe, ideal). */
-const assetView = (stored: StoredAsset) =>
-  toPortfolio(db.assets, db.goals, db.checklists).assets.find((a) => a.id === stored.id);
+const assetView = (db: FakeDb, stored: StoredAsset) =>
+  toPortfolio(db.assets, db.goals, checklists()).assets.find((a) => a.id === stored.id);
 
 async function record(request: Request) {
   const url = new URL(request.url);
@@ -127,7 +240,7 @@ async function record(request: Request) {
       body = undefined;
     }
   }
-  db.requests.push({ method: request.method, path: url.pathname + url.search, body });
+  dbOf(request).requests.push({ method: request.method, path: url.pathname + url.search, body });
 }
 
 const isValueClass = (c: AssetClass) => c === "fixed_income" || c === "intl_fixed_income";
@@ -175,7 +288,15 @@ function applyTransaction(position: Position, t: Transaction): Position | null {
     case "opening":
     case "buy":
     case "bonus":
+    case "transfer_in":
       return addShares(position, t, gross, fx);
+    case "transfer_out": {
+      // Sai pelo custo médio, sem lucro realizado: não é venda.
+      if (t.quantity > quantity) return null;
+      const left = quantity - t.quantity;
+      const removed = cost === null ? null : (cost * t.quantity) / quantity;
+      return { ...position, quantity: left, cost: remainingCost(left, cost, removed) };
+    }
     case "split":
       return { ...position, quantity: quantity + t.quantity };
     case "reverse_split":
@@ -210,7 +331,7 @@ function replay(list: Transaction[]): Position | null {
 }
 
 /** Grava o livro do ativo se ele fecha; senão, nada muda e responde 422. */
-function commitLedger(assetId: string, next: Transaction[]) {
+function commitLedger(db: FakeDb, assetId: string, next: Transaction[]) {
   const stored = db.assets.find((a) => a.id === assetId);
   const position = replay(next.filter((t) => t.asset_id === assetId));
   if (!stored || !position) {
@@ -245,9 +366,13 @@ const handlers = [
   }),
   http.get("/api/v1/info", () => HttpResponse.json({ version: "0.1.0", commit: "abc1234" })),
   http.get("/api/v1/me", () => HttpResponse.json({ email: "pessoa@exemplo.com" })),
-  http.get("/api/v1/portfolio", () => HttpResponse.json(toPortfolio(db.assets, db.goals, db.checklists))),
+  http.get("/api/v1/portfolio", ({ request }) => {
+    const pid = portfolioOf(request);
+    return HttpResponse.json(pid === ALL_PORTFOLIOS ? allPortfolio() : portfolioView(pid));
+  }),
 
   http.put("/api/v1/goals", async ({ request }) => {
+    const db = dbOf(request);
     const body = (await request.json()) as GoalsRequest;
     const targets = Object.fromEntries(ASSET_CLASSES.map((c) => [c, body.targets[c] ?? 0])) as GoalTargets;
     const sum = Object.values(targets).reduce((acc, v) => acc + v, 0);
@@ -259,6 +384,7 @@ const handlers = [
   }),
 
   http.post("/api/v1/assets", async ({ request }) => {
+    const db = dbOf(request);
     const body = (await request.json()) as CreateAssetRequest;
     const symbol = body.symbol?.toUpperCase() ?? null;
     if (symbol && db.assets.some((a) => a.asset_class === body.asset_class && a.symbol === symbol)) {
@@ -268,7 +394,7 @@ const handlers = [
     const bond = body.treasury === true ? BONDS.find((b) => b.symbol === symbol) : undefined;
     const valueBased = isValueClass(body.asset_class) && !listed && body.treasury !== true;
     const stored: StoredAsset = {
-      id: `new-${db.nextId++}`,
+      id: `new-${nextId()}`,
       asset_class: body.asset_class,
       symbol: valueBased ? null : symbol,
       display_name: bond?.display_name ?? body.display_name ?? symbol ?? "Ativo",
@@ -284,10 +410,11 @@ const handlers = [
     };
     stored.ceiling = ceilingFor(stored.id, body.ceiling);
     db.assets.push(stored);
-    return HttpResponse.json(assetView(stored), { status: 201 });
+    return HttpResponse.json(assetView(db, stored), { status: 201 });
   }),
 
   http.patch("/api/v1/assets/:id", async ({ request, params }) => {
+    const db = dbOf(request);
     const stored = db.assets.find((a) => a.id === params.id);
     if (!stored) return problem(404, "not_found", "Não encontrado");
     const body = (await request.json()) as UpdateAssetRequest;
@@ -308,10 +435,11 @@ const handlers = [
       stored.quote_price = body.listed_on_b3 ? 52 : null;
     }
     if (body.answers) applyAnswers(stored, body.answers);
-    return HttpResponse.json(assetView(stored));
+    return HttpResponse.json(assetView(db, stored));
   }),
 
-  http.delete("/api/v1/assets/:id", ({ params }) => {
+  http.delete("/api/v1/assets/:id", ({ request, params }) => {
+    const db = dbOf(request);
     const before = db.assets.length;
     db.assets = db.assets.filter((a) => a.id !== params.id);
     if (db.assets.length === before) return problem(404, "not_found", "Não encontrado");
@@ -321,15 +449,15 @@ const handlers = [
   http.post("/api/v1/checklists/:kind/questions", async ({ request, params }) => {
     const kind = params.kind as ChecklistKind;
     const { prompt } = (await request.json()) as { prompt: string };
-    const question = { id: `q-${db.nextId++}`, position: db.checklists[kind].length + 1, prompt };
-    db.checklists[kind].push(question);
+    const question = { id: `q-${nextId()}`, position: checklists()[kind].length + 1, prompt };
+    checklists()[kind].push(question);
     return HttpResponse.json(question, { status: 201 });
   }),
 
   http.patch("/api/v1/checklist-questions/:id", async ({ request, params }) => {
     const { prompt } = (await request.json()) as { prompt: string };
     for (const kind of ["stocks", "real_estate"] as const) {
-      const question = db.checklists[kind].find((q) => q.id === params.id);
+      const question = checklists()[kind].find((q) => q.id === params.id);
       if (question) {
         question.prompt = prompt;
         return HttpResponse.json(question);
@@ -340,15 +468,15 @@ const handlers = [
 
   http.delete("/api/v1/checklist-questions/:id", ({ params }) => {
     for (const kind of ["stocks", "real_estate"] as const) {
-      db.checklists[kind] = db.checklists[kind].filter((q) => q.id !== params.id);
+      checklists()[kind] = checklists()[kind].filter((q) => q.id !== params.id);
     }
     return new HttpResponse(null, { status: 204 });
   }),
 
   http.post("/api/v1/checklists/:kind/reset", ({ params }) => {
     const kind = params.kind as ChecklistKind;
-    db.checklists[kind] = defaultChecklists()[kind];
-    return HttpResponse.json(db.checklists[kind]);
+    checklists()[kind] = defaultChecklists()[kind];
+    return HttpResponse.json(checklists()[kind]);
   }),
 
   http.post("/api/v1/plans", async ({ request }) => {
@@ -357,6 +485,7 @@ const handlers = [
   }),
 
   http.post("/api/v1/contributions", async ({ request }) => {
+    const db = dbOf(request);
     const body = (await request.json()) as ContributionRequest;
     const items = body.items.map((item) => {
       const stored = db.assets.find((a) => a.id === item.asset_id);
@@ -371,7 +500,7 @@ const handlers = [
       };
     });
     const contribution: Contribution = {
-      id: `c-${db.nextId++}`,
+      id: `c-${nextId()}`,
       created_at: "2026-11-25T12:00:00Z",
       amount: body.amount,
       cash_used: body.cash_used ?? 0,
@@ -382,10 +511,13 @@ const handlers = [
     return HttpResponse.json(contribution, { status: 201 });
   }),
 
-  http.get("/api/v1/contributions", () => HttpResponse.json(db.contributions)),
+  http.get("/api/v1/contributions", ({ request }) =>
+    HttpResponse.json(portfolioOf(request) === ALL_PORTFOLIOS ? fromAll((db) => db.contributions) : dbOf(request).contributions),
+  ),
 
   // As cotas do livro na data com: na carteira falsa, as de hoje (o fake não guarda datas).
   http.get("/api/v1/income/entitlement", ({ request }) => {
+    const db = dbOf(request);
     const asset = new URL(request.url).searchParams.get("asset");
     const stored = db.assets.find((a) => a.id === asset);
     if (!stored) return HttpResponse.json({ code: "not_found", status: 404 }, { status: 404 });
@@ -394,18 +526,20 @@ const handlers = [
 
   http.get("/api/v1/transactions", ({ request }) => {
     const assetId = new URL(request.url).searchParams.get("asset_id");
-    const list = db.transactions
+    const all = portfolioOf(request) === ALL_PORTFOLIOS;
+    const list = (all ? fromAll((db) => db.transactions) : dbOf(request).transactions)
       .filter((t) => !assetId || t.asset_id === assetId)
       .sort((a, b) => byTradeDate(b, a));
     return HttpResponse.json(list);
   }),
 
   http.post("/api/v1/transactions", async ({ request }) => {
+    const db = dbOf(request);
     const body = (await request.json()) as CreateTransactionRequest;
     const asset = db.assets.find((a) => a.id === body.asset_id);
     if (!asset) return problem(404, "not_found", "Não encontrado");
     const transaction: Transaction = {
-      id: `t-${db.nextId++}`,
+      id: `t-${nextId()}`,
       asset_id: asset.id,
       symbol: asset.symbol,
       display_name: asset.display_name,
@@ -422,30 +556,89 @@ const handlers = [
       contribution_id: null,
       created_at: "2026-11-25T12:00:00Z",
     };
-    const refused = commitLedger(asset.id, [...db.transactions, transaction]);
+    const refused = commitLedger(db, asset.id, [...db.transactions, transaction]);
     return refused ?? HttpResponse.json(transaction, { status: 201 });
   }),
 
   http.patch("/api/v1/transactions/:id", async ({ request, params }) => {
+    const db = dbOf(request);
     const current = db.transactions.find((t) => t.id === params.id);
     if (!current?.asset_id) return problem(404, "not_found", "Não encontrado");
     const body = (await request.json()) as UpdateTransactionRequest;
     const updated: Transaction = { ...current, ...body };
     const refused = commitLedger(
+      db,
       current.asset_id,
       db.transactions.map((t) => (t.id === current.id ? updated : t)),
     );
     return refused ?? HttpResponse.json(updated);
   }),
 
-  http.delete("/api/v1/transactions/:id", ({ params }) => {
+  http.delete("/api/v1/transactions/:id", ({ request, params }) => {
+    const db = dbOf(request);
     const current = db.transactions.find((t) => t.id === params.id);
     if (!current?.asset_id) return problem(404, "not_found", "Não encontrado");
     const refused = commitLedger(
+      db,
       current.asset_id,
       db.transactions.filter((t) => t.id !== current.id),
     );
     return refused ?? new HttpResponse(null, { status: 204 });
+  }),
+
+  // Transferência entre carteiras (SUPOSIÇÃO, `api/transfersTypes.ts`): as duas
+  // pernas pelo custo médio; o ativo nasce no destino se não existia.
+  http.post("/api/v1/transfers", async ({ request }) => {
+    const origin = dbOf(request);
+    const body = (await request.json()) as TransferRequest;
+    const asset = origin.assets.find((a) => a.id === body.asset_id);
+    if (!asset) return problem(404, "not_found", "Não encontrado");
+    const destinationId = body.to_portfolio_id;
+    if (destinationId === portfolioOf(request) || !getScopeState().portfolios.some((p) => p.id === destinationId)) {
+      return problem(422, "validation_failed", "Dado invalido", "Escolha outra carteira de destino.");
+    }
+    const view = assetView(origin, asset);
+    const unitCost = view?.average_price ?? null;
+    const transferId = `tr-${nextId()}`;
+    const leg = (kind: "transfer_out" | "transfer_in", assetId: string): Transaction => ({
+      id: `t-${nextId()}`,
+      asset_id: assetId,
+      symbol: asset.symbol,
+      display_name: asset.display_name,
+      asset_class: asset.asset_class,
+      kind,
+      trade_date: body.trade_date,
+      quantity: body.quantity,
+      unit_price: unitCost,
+      fees: 0,
+      currency: "BRL",
+      fx_rate: null,
+      source: "manual",
+      external_ref: null,
+      contribution_id: null,
+      created_at: "2026-11-25T12:00:00Z",
+      transfer_id: transferId,
+    });
+    if (body.quantity <= 0 || body.quantity > asset.quantity) {
+      return problem(422, "exceeds_position", "O lancamento passa da posicao", "A transferencia passa da posicao.");
+    }
+    // A posição anda pelo custo médio dos dois lados (o fixture nem sempre tem o livro inteiro).
+    const moved = unitCost === null ? null : unitCost * body.quantity;
+    const destination = getDb(destinationId);
+    let target = destination.assets.find((a) => positionKey(a) === positionKey(asset));
+    if (!target) {
+      target = { ...asset, id: `new-${nextId()}`, quantity: 0, answers: { ...asset.answers }, cost_basis: 0, realized_gain: 0 };
+      destination.assets.push(target);
+    }
+    asset.quantity -= body.quantity;
+    asset.cost_basis = moved === null || asset.cost_basis == null ? null : asset.cost_basis - moved;
+    target.quantity += body.quantity;
+    target.cost_basis = moved === null || target.cost_basis == null ? null : target.cost_basis + moved;
+    const out = leg("transfer_out", asset.id);
+    const entry = leg("transfer_in", target.id);
+    origin.transactions.push(out);
+    destination.transactions.push(entry);
+    return HttpResponse.json({ transfer_id: transferId, out, in: entry }, { status: 201 });
   }),
 
   http.get("/api/v1/symbols", ({ request }) => {
@@ -457,9 +650,12 @@ const handlers = [
     );
   }),
 
-  http.get("/api/v1/settings/allocation", () => HttpResponse.json({ max_asset_percent: db.maxAssetPercent })),
+  http.get("/api/v1/settings/allocation", ({ request }) =>
+    HttpResponse.json({ max_asset_percent: dbOf(request).maxAssetPercent }),
+  ),
 
   http.put("/api/v1/settings/allocation", async ({ request }) => {
+    const db = dbOf(request);
     const body = (await request.json()) as AllocationSettings;
     const percent = body.max_asset_percent;
     if (percent !== null && (percent <= 0 || percent > 100)) {
@@ -470,7 +666,10 @@ const handlers = [
   }),
 
   http.post("/api/v1/quotes/refresh", () =>
-    HttpResponse.json({ refreshed: db.assets.filter((a) => a.symbol).length, failed: [] }),
+    HttpResponse.json({
+      refreshed: activePortfolios().flatMap((p) => getDb(p.id).assets).filter((a) => a.symbol).length,
+      failed: [],
+    }),
   ),
 ];
 
@@ -480,9 +679,10 @@ const handlers = [
  * service worker do navegador.
  */
 export const allHandlers: HttpHandler[] = [
+  ...scopeHandlers,
   ...handlers,
   ...agendaHandlers,
-  ...allocationHistoryHandlers(() => toPortfolio(db.assets, db.goals, db.checklists)),
+  ...allocationHistoryHandlers(() => toPortfolio(getDb().assets, getDb().goals, checklists())),
   ...newsHandlers,
   ...analysisHandlers,
   ...compareHandlers,

@@ -1,7 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { setScope } from "../api/scope";
 import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
 import { resetCompare } from "./compareHandlers";
@@ -13,6 +14,7 @@ import { resetIcons } from "./iconsHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
+import { FIRST_PORTFOLIO_ID, getScopeState, resetScopeState } from "./scope";
 import { resetDb, server } from "./server";
 import { resetTaxDb } from "./taxHandlers";
 
@@ -28,8 +30,14 @@ vi.stubGlobal("EventSource", FakeEventSource);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 
+// Toda chamada por carteira sai com o prefixo, como no app (a carteira 1, até o
+// teste trocar); o banco falso confere que nenhuma rota errou o lado.
+beforeEach(() => setScope(FIRST_PORTFOLIO_ID));
+
 afterEach(() => {
   cleanup();
+  const misrouted = [...getScopeState().misrouted];
+  resetScopeState();
   FakeEventSource.reset();
   server.resetHandlers();
   resetDb();
@@ -48,6 +56,7 @@ afterEach(() => {
   window.location.hash = "";
   delete document.documentElement.dataset.theme;
   document.body.style.overflow = "";
+  if (misrouted.length > 0) throw new Error(`Pedido com o prefixo de carteira errado: ${misrouted.join("; ")}`);
 });
 
 afterAll(() => server.close());

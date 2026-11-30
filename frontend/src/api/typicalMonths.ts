@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import { incomeKeys } from "./incomeQueries";
 import type { TypicalMonths, TypicalTarget } from "./typicalMonthsTypes";
 
@@ -12,7 +13,7 @@ const query = (target: TypicalTarget) => {
 export const typicalMonthsApi = {
   /** Sem alvo, os ativos da carteira que pagam provento; com ele, um ativo qualquer. */
   get: (target?: TypicalTarget) =>
-    request<TypicalMonths>("GET", target ? `/income/typical-months?${query(target)}` : "/income/typical-months"),
+    request<TypicalMonths>("GET", scoped(target ? `/income/typical-months?${query(target)}` : "/income/typical-months")),
 };
 
 /** Debaixo de `incomeKeys.all`: lançar ou apagar um provento, ou mexer num ativo, recarrega. */

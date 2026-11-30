@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { IncomeProjection, ProjectionQuery } from "./projectionTypes";
 
 /** A consulta como a rota espera: só o que a pessoa trocou vai junto. */
@@ -12,7 +13,7 @@ export function projectionPath(query: ProjectionQuery): string {
 }
 
 export const projectionApi = {
-  income: (query: ProjectionQuery) => request<IncomeProjection>("GET", projectionPath(query)),
+  income: (query: ProjectionQuery) => request<IncomeProjection>("GET", scoped(projectionPath(query))),
 };
 
 export const projectionKeys = {

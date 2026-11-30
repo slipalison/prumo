@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type {
   Attribution,
   BenchmarkCode,
@@ -11,16 +12,16 @@ import type {
 
 export const performanceApi = {
   netWorth: (period: PerformancePeriod) =>
-    request<NetWorth>("GET", `/history/net-worth?period=${encodeURIComponent(period)}`),
+    request<NetWorth>("GET", scoped(`/history/net-worth?period=${encodeURIComponent(period)}`)),
   performance: (period: PerformancePeriod, benchmarks: readonly BenchmarkCode[]) =>
     request<Performance>(
       "GET",
-      `/performance?period=${encodeURIComponent(period)}&benchmarks=${benchmarks.join(",")}`,
+      scoped(`/performance?period=${encodeURIComponent(period)}&benchmarks=${benchmarks.join(",")}`),
     ),
   classes: (period: PerformancePeriod) =>
-    request<ClassesPerformance>("GET", `/performance/classes?period=${encodeURIComponent(period)}`),
+    request<ClassesPerformance>("GET", scoped(`/performance/classes?period=${encodeURIComponent(period)}`)),
   attribution: (period: PerformancePeriod) =>
-    request<Attribution>("GET", `/performance/attribution?period=${encodeURIComponent(period)}`),
+    request<Attribution>("GET", scoped(`/performance/attribution?period=${encodeURIComponent(period)}`)),
 };
 
 export const performanceKeys = {

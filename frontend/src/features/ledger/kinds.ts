@@ -12,6 +12,8 @@ const LABEL: Record<TransactionKind, string> = {
   amortization: "Amortização",
   redemption: "Resgate",
   adjustment: "Ajuste",
+  transfer_out: "Transferência para outra carteira",
+  transfer_in: "Transferência de outra carteira",
 };
 
 /** Em renda fixa por valor, compra é aplicação e ajuste é a atualização do saldo. */
@@ -39,7 +41,15 @@ export const PRICE_RULE: Record<TransactionKind, PriceRule> = {
   amortization: "required",
   redemption: "required",
   adjustment: "forbidden",
+  // O custo médio da origem, que a transferência leva: vem do servidor.
+  transfer_out: "forbidden",
+  transfer_in: "forbidden",
 };
+
+/** As duas pernas de uma transferência entre carteiras: nascem e somem juntas, nunca editadas sozinhas. */
+export function isTransfer(kind: TransactionKind): boolean {
+  return kind === "transfer_out" || kind === "transfer_in";
+}
 
 export function takesFees(kind: TransactionKind): boolean {
   return kind === "opening" || kind === "buy" || kind === "sell" || kind === "redemption";
@@ -71,6 +81,7 @@ export function quantityDelta(transaction: Pick<Transaction, "kind" | "quantity"
     case "sell":
     case "redemption":
     case "reverse_split":
+    case "transfer_out":
       return -transaction.quantity;
     case "amortization":
       return 0;

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { cashKeys } from "./cashQueries";
 import { request } from "./client";
+import { scoped } from "./scope";
 import { incomeKeys } from "./incomeQueries";
 import type {
   CreateTransactionRequest,
@@ -16,12 +17,12 @@ export const ledgerApi = {
       Object.entries(filter).filter((entry): entry is [string, string] => Boolean(entry[1])),
     ).toString();
     const query = params ? `?${params}` : "";
-    return request<Transaction[]>("GET", `/transactions${query}`);
+    return request<Transaction[]>("GET", scoped(`/transactions${query}`));
   },
-  create: (body: CreateTransactionRequest) => request<Transaction>("POST", "/transactions", body),
+  create: (body: CreateTransactionRequest) => request<Transaction>("POST", scoped("/transactions"), body),
   update: (id: string, body: UpdateTransactionRequest) =>
-    request<Transaction>("PATCH", `/transactions/${encodeURIComponent(id)}`, body),
-  remove: (id: string) => request<undefined>("DELETE", `/transactions/${encodeURIComponent(id)}`),
+    request<Transaction>("PATCH", scoped(`/transactions/${encodeURIComponent(id)}`), body),
+  remove: (id: string) => request<undefined>("DELETE", scoped(`/transactions/${encodeURIComponent(id)}`)),
 };
 
 export const ledgerKeys = {

@@ -1,4 +1,5 @@
 import { request } from "./client";
+import { scoped } from "./scope";
 import type {
   CreateObjectiveRequest,
   ImpactItem,
@@ -19,10 +20,10 @@ export const objectivesKeys = {
 };
 
 export const objectivesApi = {
-  list: () => request<ObjectivesResponse>("GET", "/objectives"),
-  create: (body: CreateObjectiveRequest) => request<Objective>("POST", "/objectives", body),
+  list: () => request<ObjectivesResponse>("GET", scoped("/objectives")),
+  create: (body: CreateObjectiveRequest) => request<Objective>("POST", scoped("/objectives"), body),
   update: (id: string, body: UpdateObjectiveRequest) =>
-    request<Objective>("PATCH", `/objectives/${encodeURIComponent(id)}`, body),
-  remove: (id: string) => request<undefined>("DELETE", `/objectives/${encodeURIComponent(id)}`),
-  impact: (items: ImpactItem[]) => request<ImpactResponse>("POST", "/objectives/impact", { items }),
+    request<Objective>("PATCH", scoped(`/objectives/${encodeURIComponent(id)}`), body),
+  remove: (id: string) => request<undefined>("DELETE", scoped(`/objectives/${encodeURIComponent(id)}`)),
+  impact: (items: ImpactItem[]) => request<ImpactResponse>("POST", scoped("/objectives/impact"), { items }),
 };

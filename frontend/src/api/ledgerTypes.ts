@@ -11,7 +11,11 @@ export type TransactionKind =
   | "bonus"
   | "amortization"
   | "redemption"
-  | "adjustment";
+  | "adjustment"
+  /** Transferência entre carteiras: a perna que sai (origem), pelo custo médio. */
+  | "transfer_out"
+  /** Transferência entre carteiras: a perna que entra (destino), com o custo médio da origem. */
+  | "transfer_in";
 
 export type TransactionSource = "manual" | "plan" | "b3_import" | "migration";
 
@@ -37,6 +41,11 @@ export type Transaction = {
   external_ref: string | null;
   contribution_id: string | null;
   created_at: string;
+  /** As duas pernas de uma transferência entre carteiras têm o mesmo; ausente fora dela. */
+  transfer_id?: string | null;
+  /** Em "Todas": a carteira do lançamento (docs/api.md § Carteiras). */
+  portfolio_id?: string;
+  portfolio_name?: string;
 };
 
 export type CreateTransactionRequest = {

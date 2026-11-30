@@ -1,3 +1,4 @@
+import { scoped } from "./scope";
 import type { LivePrices } from "./types";
 
 /**
@@ -13,7 +14,14 @@ export type PriceStreamHandlers = {
   onStatus: (status: LiveStatus) => void;
 };
 
-export const STREAM_URL = "/api/v1/portfolio/stream";
+/**
+ * O stream da carteira de agora. O `EventSource` não manda cabeçalho: a
+ * carteira vai no caminho (`/api/v1/portfolios/{pid}/portfolio/stream`), lido
+ * a cada conexão — quem troca de carteira fecha este e abre outro.
+ */
+export function streamUrl(): string {
+  return `/api/v1${scoped("/portfolio/stream")}`;
+}
 
 /** Espera antes de reabrir uma conexão recusada: 1 s, 2 s, 4 s… até 60 s. */
 export function retryDelay(attempt: number): number {
@@ -36,7 +44,7 @@ export function openPriceStream(handlers: PriceStreamHandlers): () => void {
 
   const connect = () => {
     handlers.onStatus("connecting");
-    const current = new EventSource(STREAM_URL, { withCredentials: true });
+    const current = new EventSource(streamUrl(), { withCredentials: true });
     source = current;
     current.addEventListener("prices", (event: MessageEvent<string>) => {
       let prices: LivePrices;

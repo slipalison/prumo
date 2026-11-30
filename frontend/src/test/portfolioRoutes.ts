@@ -1,0 +1,121 @@
+/**
+ * As listas de rota do servidor (`backend/src/http/portfolios.rs`), para o
+ * banco falso responder ao prefixo `/api/v1/portfolios/{pid}/…` como o
+ * servidor responde: rota da pessoa com prefixo é 404, `all` fora de
+ * `ALL_ROUTES` é 422 `portfolio_required`. `portfolioRoutes.test.ts` confere
+ * que as duas listas daqui são as de lá, letra por letra.
+ */
+
+/** `PERSON_ROUTES` do servidor, na mesma ordem. */
+export const PERSON_ROUTES: readonly string[] = [
+  "/info",
+  "/me",
+  "/portfolios",
+  "/symbols",
+  "/quotes/refresh",
+  "/checklists/{checklist}/questions",
+  "/checklists/{checklist}/reset",
+  "/checklist-questions/{id}",
+  "/income/auto",
+  "/alerts",
+  "/alerts/telegram",
+  "/alerts/test",
+  "/fundamentals",
+  "/fundamentals/history",
+  "/fundamentals/holding",
+  "/funds/{symbol}/properties",
+  "/compare",
+  "/news",
+  "/fii/magic-number",
+  "/market/screen",
+  "/market/assets/{symbol}",
+  "/market/assets/{symbol}/fundamentals",
+  "/market/follows",
+  "/market/follows/{symbol}",
+  "/market/screens",
+  "/market/screens/{id}",
+  "/icons",
+  "/icons/{symbol}",
+];
+
+/**
+ * Rotas da pessoa que a tela já usa e o servidor ainda não tem (fatias A e C e
+ * a versão de contração; ver `api/*Types.ts`). Quando o servidor as ganhar, o
+ * teste das listas falha até elas saírem daqui e entrarem na lista de cima.
+ */
+export const PENDING_PERSON_ROUTES: readonly string[] = [
+  "/portfolios/{id}",
+  "/taxpayers",
+  "/imports/b3/institutions",
+];
+
+/** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
+export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ["GET", "/portfolio"],
+  ["GET", "/portfolio/stream"],
+  ["GET", "/portfolio/month"],
+  ["GET", "/portfolio/day-reference"],
+  ["GET", "/assets/{id}/references"],
+  ["GET", "/contributions"],
+  ["GET", "/transactions"],
+  ["GET", "/income"],
+  ["GET", "/income/summary"],
+  ["GET", "/income/yield-on-cost"],
+  ["GET", "/income/projection"],
+  ["GET", "/income/history"],
+  ["GET", "/income/typical-months"],
+  ["GET", "/income/heatmap"],
+  ["GET", "/income/goal"],
+  ["PUT", "/income/goal"],
+  ["DELETE", "/income/goal"],
+  ["GET", "/cash"],
+  ["GET", "/analysis"],
+  ["GET", "/health"],
+  ["GET", "/history/net-worth"],
+  ["GET", "/history/allocation"],
+  ["GET", "/performance"],
+  ["GET", "/performance/classes"],
+  ["GET", "/performance/attribution"],
+  ["GET", "/risk"],
+  ["GET", "/risk/diversification"],
+  ["GET", "/agenda"],
+  ["GET", "/agenda/unusual-income"],
+  ["GET", "/results"],
+  ["GET", "/compare/returns"],
+  ["GET", "/objectives"],
+  ["POST", "/objectives"],
+  ["POST", "/objectives/impact"],
+  ["PATCH", "/objectives/{id}"],
+  ["DELETE", "/objectives/{id}"],
+  ["GET", "/tax/months"],
+  ["GET", "/tax/irpf/{year}"],
+  ["GET", "/tax/irpf/{year}/program"],
+  ["POST", "/tax/darfs/{year}/{month}/paid"],
+  ["DELETE", "/tax/darfs/{year}/{month}/paid"],
+  ["GET", "/tax/darfs/{year}/{month}/late"],
+  ["PUT", "/tax/withholding/{year}/{month}"],
+  ["DELETE", "/tax/withholding/{year}/{month}"],
+  ["GET", "/tax/rules/{year}"],
+  ["GET", "/tax/carryforward"],
+  ["PUT", "/tax/carryforward"],
+];
+
+/** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
+function matches(route: string, path: string): boolean {
+  const pattern = route
+    .split("/")
+    .map((part) => (part.startsWith("{") ? "[^/]+" : part.replaceAll(/[.*+?^$()|[\]\\]/g, String.raw`\$&`)))
+    .join("/");
+  return new RegExp(`^${pattern}$`).test(path);
+}
+
+/** Caminho (sem `/api/v1`, sem query) de uma rota da pessoa: nunca leva prefixo. */
+export function isPersonPath(path: string): boolean {
+  return [...PERSON_ROUTES, ...PENDING_PERSON_ROUTES].some((route) => matches(route, path));
+}
+
+/** Se "Todas" aceita o método neste caminho (`HEAD` vale como `GET`). */
+export function allowedInAll(method: string, path: string): boolean {
+  const wanted = method === "HEAD" ? "GET" : method;
+  return ALL_ROUTES.some(([m, route]) => m === wanted && matches(route, path));
+}

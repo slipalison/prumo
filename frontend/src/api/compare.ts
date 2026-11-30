@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { request } from "./client";
+import { scoped } from "./scope";
 import type { CompareReturns, CompareTable, ReturnsOptions } from "./compareTypes";
 
 const list = (keys: readonly string[]) => encodeURIComponent(keys.join(","));
@@ -9,7 +10,7 @@ export const compareApi = {
   returns: (keys: readonly string[], o: ReturnsOptions) =>
     request<CompareReturns>(
       "GET",
-      `/compare/returns?assets=${list(keys)}&period=${o.period}&total_return=${o.totalReturn}` +
+      scoped(`/compare/returns?assets=${list(keys)}&period=${o.period}&total_return=${o.totalReturn}`) +
         `&align_start=${o.alignStart}&portfolio=${o.portfolio}&benchmarks=${o.benchmarks.join(",")}`,
     ),
 };

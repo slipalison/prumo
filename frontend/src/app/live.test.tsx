@@ -1,6 +1,6 @@
 import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openPriceStream, retryDelay, STREAM_URL, type LiveStatus } from "../api/live";
+import { openPriceStream, retryDelay, streamUrl, type LiveStatus } from "../api/live";
 import type { LivePrices, Portfolio } from "../api/types";
 import { mergePrices } from "../lib/livePrices";
 import { getLiveStatus } from "../lib/liveStatus";
@@ -86,7 +86,7 @@ describe("stream de preços", () => {
     const close = openPriceStream({ onPrices: (p) => received.push(p), onStatus: (s) => statuses.push(s) });
 
     const first = FakeEventSource.latest();
-    expect(first.url).toBe(STREAM_URL);
+    expect(first.url).toBe(streamUrl());
     expect(first.withCredentials).toBe(true);
     expect(statuses).toEqual(["connecting"]);
 

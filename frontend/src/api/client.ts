@@ -16,6 +16,7 @@ import type {
   SymbolSuggestion,
   UpdateAssetRequest,
 } from "./types";
+import { scoped } from "./scope";
 
 const BASE = "/api/v1";
 
@@ -116,12 +117,12 @@ export async function request<T>(method: string, path: string, body?: unknown, s
 export const api = {
   info: () => request<Info>("GET", "/info"),
   me: () => request<Me>("GET", "/me"),
-  portfolio: () => request<Portfolio>("GET", "/portfolio"),
-  saveGoals: (body: GoalsRequest) => request<GoalsResponse>("PUT", "/goals", body),
-  createAsset: (body: CreateAssetRequest) => request<Asset>("POST", "/assets", body),
+  portfolio: () => request<Portfolio>("GET", scoped("/portfolio")),
+  saveGoals: (body: GoalsRequest) => request<GoalsResponse>("PUT", scoped("/goals"), body),
+  createAsset: (body: CreateAssetRequest) => request<Asset>("POST", scoped("/assets"), body),
   updateAsset: (id: string, body: UpdateAssetRequest) =>
-    request<Asset>("PATCH", `/assets/${encodeURIComponent(id)}`, body),
-  deleteAsset: (id: string) => request<undefined>("DELETE", `/assets/${encodeURIComponent(id)}`),
+    request<Asset>("PATCH", scoped(`/assets/${encodeURIComponent(id)}`), body),
+  deleteAsset: (id: string) => request<undefined>("DELETE", scoped(`/assets/${encodeURIComponent(id)}`)),
   addQuestion: (checklist: ChecklistKind, prompt: string) =>
     request<ChecklistQuestion>("POST", `/checklists/${checklist}/questions`, { prompt }),
   updateQuestion: (id: string, prompt: string) =>
@@ -130,9 +131,9 @@ export const api = {
     request<undefined>("DELETE", `/checklist-questions/${encodeURIComponent(id)}`),
   resetChecklist: (checklist: ChecklistKind) =>
     request<ChecklistQuestion[]>("POST", `/checklists/${checklist}/reset`),
-  plan: (amount: number) => request<Plan>("POST", "/plans", { amount }),
-  contribute: (body: ContributionRequest) => request<Contribution>("POST", "/contributions", body),
-  contributions: () => request<Contribution[]>("GET", "/contributions"),
+  plan: (amount: number) => request<Plan>("POST", scoped("/plans"), { amount }),
+  contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
+  contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
   searchSymbols: (query: string, signal?: AbortSignal) =>
     request<SymbolSuggestion[]>("GET", `/symbols?query=${encodeURIComponent(query)}`, undefined, signal),
   refreshQuotes: () => request<QuotesRefreshResult>("POST", "/quotes/refresh"),
