@@ -28,9 +28,15 @@ function everythingHeard(root: HTMLElement): string[] {
 async function openTaxes() {
   const rendered = renderApp("ajustes/impostos");
   await screen.findByRole("heading", { name: "Imposto de renda" });
-  await screen.findByRole("region", { name: "Isentômetro" });
+  await screen.findByRole("meter");
   return rendered;
 }
+
+/** O painel do isentômetro: o título é a conclusão, então ele se acha pela barra. */
+const meterPanel = () => screen.getByRole("meter").closest("section") as HTMLElement;
+
+/** A resposta do topo, no resumo do cabeçalho. */
+const answer = () => document.querySelector(".page-header__summary") as HTMLElement;
 
 /** Abre o ⓘ de nome `name` (o ponto a confirmar só entra na tela quando a pessoa pede). */
 async function openTip(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, root: HTMLElement = document.body) {
@@ -50,18 +56,88 @@ describe("Impostos", () => {
     await user.click(await screen.findByRole("link", { name: "Impostos" }));
     expect(await screen.findByRole("heading", { name: "Imposto de renda" })).toBeInTheDocument();
     const note = screen.getByRole("note", { name: "Aviso de responsabilidade" });
-    expect(note).toHaveTextContent(/não substitui o contador/);
-    expect(note).toHaveTextContent(/responsabilidade pelo que vai para a Receita é de quem declara/);
+    expect(note).toHaveTextContent(/É uma estimativa: não substitui o contador/);
+    expect(note).toHaveTextContent(/A responsabilidade é de quem declara/);
+  });
+
+  it("diz no topo os DARF em atraso de todos os anos, com o link para a linha de cada um", async () => {
+    const { user } = await openTaxes();
+    await waitFor(() =>
+      expect(answer()).toHaveTextContent(
+        /^Em atraso: 3 DARFs somam R\$\s1\.498,80: junho de 2025, maio de 2026 e setembro de 2026\.$/,
+      ),
+    );
+    expect(within(answer()).getByText("Em atraso")).toHaveClass("status-pill--bad");
+    // O de 2025 abre o ano dele e leva à linha de junho, com o foco no nome do mês.
+    await user.click(within(answer()).getByRole("button", { name: "junho de 2025" }));
+    const table = await screen.findByRole("table", { name: "DARF por mês em 2025" });
+    expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute("aria-pressed", "true");
+    const june = within(table).getByRole("row", { name: /^junho/ });
+    await waitFor(() => expect(within(june).getByText("junho")).toHaveFocus());
+    expect(june).toHaveClass("tax-row--target");
+    // Trocar de ano pelo seletor tira a marca.
+    await user.click(screen.getByRole("button", { name: "2026" }));
+    const may = within(await screen.findByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    expect(may).not.toHaveClass("tax-row--target");
+    await user.click(within(answer()).getByRole("button", { name: "maio de 2026" }));
+    await waitFor(() => expect(within(may).getByText("maio")).toHaveFocus());
+  });
+
+  it("marcar como pago tira o DARF da resposta do topo", async () => {
+    const { user } = await openTaxes();
+    await waitFor(() => expect(answer()).toHaveTextContent(/3 DARFs/));
+    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    await user.click(within(may).getByRole("button", { name: "Marcar o DARF 6015 de maio como pago" }));
+    await waitFor(() =>
+      expect(answer()).toHaveTextContent(/^Em atraso: 2 DARFs somam R\$\s1\.050,00: junho de 2025 e setembro de 2026\.$/),
+    );
+  });
+
+  it("sem atraso, diz o DARF a pagar com o vencimento; sem nada, que está em dia", async () => {
+    for (const key of ["2025-6-6015", "2026-5-6015", "2026-9-4600"]) getTaxDb().paid.set(key, { amount: 1, paid_at: "2026-11-01T12:00:00Z" });
+    server.use(
+      http.get("/api/v1/tax/months", ({ request }) => {
+        const year = Number(new URL(request.url).searchParams.get("year"));
+        const data = sampleMonths(year);
+        for (const month of data.months) {
+          for (const darf of month.darfs) {
+            if (darf.payable) darf.paid = { amount: darf.amount, paid_at: "2026-11-01T12:00:00Z", same_amount: true };
+          }
+        }
+        if (year === 2026) Object.assign(data.months[10]?.darfs[0] ?? {}, { payable: true, amount: 120, due_date: "2026-12-31", paid: null });
+        return HttpResponse.json(data);
+      }),
+    );
+    await openTaxes();
+    await waitFor(() => expect(answer()).toHaveTextContent(/^A pagar: 1 DARF de R\$\s120,00 até 31\/12\/2026: novembro de 2026\.$/));
+  });
+
+  it("com tudo pago, a resposta do topo diz que está em dia", async () => {
+    server.use(
+      http.get("/api/v1/tax/months", ({ request }) => {
+        const data = sampleMonths(Number(new URL(request.url).searchParams.get("year")));
+        for (const month of data.months) {
+          for (const darf of month.darfs) {
+            if (darf.payable) darf.paid = { amount: darf.amount, paid_at: "2026-11-01T12:00:00Z", same_amount: true };
+          }
+        }
+        return HttpResponse.json(data);
+      }),
+    );
+    await openTaxes();
+    await waitFor(() => expect(answer()).toHaveTextContent(/^Em dia: Nenhum DARF em aberto\.$/));
+    expect(within(answer()).getByText("Em dia")).toHaveClass("status-pill--ok");
   });
 
   it("mostra o isentômetro do mês de hoje com a barra e o day trade a confirmar", async () => {
     const { user } = await openTaxes();
-    const meter = screen.getByRole("region", { name: "Isentômetro" });
-    expect(meter).toHaveTextContent("Novembro de 2026");
-    expect(meter).toHaveTextContent(/R\$\s12\.000,00 em vendas de ações, de R\$\s20\.000,00 isentos/);
+    // O título é a conclusão: quanto ainda cabe; o que se mede vai no subtítulo.
+    const meter = screen.getByRole("region", { name: /^Ainda cabem R\$\s8\.000,00 em vendas de ações isentas em novembro$/ });
+    expect(meter).toHaveAccessibleDescription("Isentômetro: vendas de ações e units no mês contra o limite de 20 mil reais");
+    expect(meter).toHaveTextContent(/R\$\s12\.000,00 de R\$\s20\.000,00\s*60,0%/);
     expect(within(meter).getByRole("meter")).toHaveAttribute("aria-valuenow", "60");
-    expect(meter).toHaveTextContent("60,0% do limite");
-    expect(meter).toHaveTextContent(/Ainda cabem R\$\s8\.000,00 em vendas/);
+    expect(within(meter).getByRole("meter")).toHaveAccessibleName("Vendas de ações em novembro: 60,0% do limite de isenção");
+    expect(meter).toHaveTextContent("O lucro das ações em operação comum neste mês é isento.");
     // O ponto a confirmar é um ⓘ azul com nome, ao lado do número que ele mexe.
     expect(await openTip(user, "Ponto a confirmar com contador: vendas em day trade no isentômetro", meter)).toHaveTextContent(
       /vendas em day trade entraram no total/,
@@ -79,7 +155,7 @@ describe("Impostos", () => {
       }),
     );
     await openTaxes();
-    const meter = screen.getByRole("region", { name: "Isentômetro" });
+    const meter = screen.getByRole("region", { name: /^As vendas de ações de novembro passaram R\$\s5\.000,00 do limite de isenção$/ });
     expect(meter).toHaveTextContent("Passou do limite: o lucro das ações neste mês paga 15%.");
     expect(within(meter).getByRole("meter")).toHaveAttribute("aria-valuenow", "125");
   });
@@ -475,7 +551,9 @@ describe("Impostos", () => {
     const { user } = await openTaxes();
     await user.click(screen.getByRole("button", { name: "2025" }));
     expect(await screen.findByRole("table", { name: "DARF por mês em 2025" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Isentômetro" })).toHaveTextContent("Dezembro de 2025");
+    // Num ano que passou, o isentômetro é o de dezembro, no passado.
+    expect(meterPanel()).toHaveAccessibleName("Nenhuma venda de ações em dezembro de 2025");
+    expect(meterPanel()).toHaveTextContent("O lucro das ações em operação comum neste mês foi isento.");
     expect(await screen.findByRole("heading", { name: "Declaração de 2025" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -543,9 +621,12 @@ describe("Impostos", () => {
     await screen.findByRole("list", { name: "Fora da conta" });
     for (const text of everythingHeard(document.body)) expect(text).not.toMatch(MONEY);
 
-    const meter = screen.getByRole("region", { name: "Isentômetro" });
-    expect(meter).toHaveTextContent("60,0% do limite");
-    expect(meter).toHaveTextContent("R$ •••• em vendas de ações");
+    const meter = meterPanel();
+    expect(meter).toHaveTextContent("60,0%");
+    expect(meter).toHaveAccessibleName("Ainda cabem R$ •••• em vendas de ações isentas em novembro");
+    expect(meter).toHaveTextContent("R$ •••• de R$ ••••");
+    // A resposta do topo também: contagem e meses ficam, a soma vira máscara.
+    expect(answer()).toHaveTextContent("Em atraso: 3 DARFs somam R$ ••••: junho de 2025, maio de 2026 e setembro de 2026.");
     const goods = screen.getByRole("table", { name: "Bens e Direitos" });
     expect(goods).toHaveTextContent("•• unidades");
     expect(goods).not.toHaveTextContent("2.500");

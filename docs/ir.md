@@ -568,9 +568,14 @@ do IR, conferida em teste).
 
 Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
 
-- O **aviso de responsabilidade** do topo desta página, sempre à vista.
-- O **isentômetro** do mês de hoje: vendas de ações contra o limite, com a
-  barra, e quanto ainda cabe.
+- A **resposta do topo**: DARF em atraso ou a pagar de todos os anos com
+  regra (soma, vencimento e o link para a linha de cada mês), ou "Nenhum DARF
+  em aberto". Em atraso é o DARF de R$ 10 ou mais, não marcado como pago, com
+  vencimento antes de hoje (em Brasília).
+- O **aviso de responsabilidade** do topo desta página, sempre à vista (em uma
+  linha; o resto do aviso de cima desta página vai no ⓘ).
+- O **isentômetro** do mês de hoje: o título diz quanto ainda cabe nas vendas
+  de ações (ou quanto passou), com a barra das vendas contra o limite.
 - Os **meses do ano**: vendas de ações, imposto, DARF (código e valor),
   vencimento e a marca de pago; abaixo do mínimo, "soma no mês seguinte". DARF
   vencido e não pago fica "Em atraso", com "Multa e juros" (§ 2.11). Cada mês

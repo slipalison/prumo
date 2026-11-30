@@ -34,24 +34,32 @@
   }
 }
 
-/* ---------- Mês e filtros ---------- */
+/* ---------- Período e filtros ---------- */
 
-.agenda-month {
+/*
+ * A troca de período mora no canto de ações do painel: o seletor "Próximos 30
+ * dias / Por mês" e, por mês, ‹ › e "Voltar para hoje". No painel estreito o
+ * cabeçalho quebra e os controles descem para a linha de baixo do título.
+ */
+.agenda .panel__head {
+  flex-wrap: wrap;
+}
+
+.agenda-period {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
-.agenda-month__title {
-  min-width: 12ch;
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  text-align: center;
+.agenda-period__months {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
-.agenda-month .icon-btn {
+.agenda-period .icon-btn {
   font-size: 1.5rem;
   line-height: 1;
 }
@@ -134,6 +142,17 @@
 
 /* ---------- Linha do tempo ---------- */
 
+/* Trocou de período: o anterior fica à vista, apagado, até o novo chegar. */
+.agenda [aria-busy="true"] > .panel__body {
+  opacity: 0.55;
+  transition: opacity var(--dur-fast);
+}
+
+/* O que passou do mês, recolhido acima de hoje. */
+.agenda-past > .disclosure__body {
+  padding-block: var(--space-2) var(--space-4);
+}
+
 .agenda-days {
   display: flex;
   flex-direction: column;
@@ -191,19 +210,33 @@
   opacity: 0.78;
 }
 
+/*
+ * O selo do tipo: o mesmo ponto colorido do filtro e o nome escrito (a cor só
+ * reforça). O texto fica na tinta de texto, nunca na cor do tipo. A cor vem do
+ * mapa acima; sem cor própria aqui, para a regra do tipo valer.
+ */
 .agenda-type {
-  --chip-color: var(--gold);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
-  min-width: 8.5rem;
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--chip-color) 55%, transparent);
+  min-width: 9rem;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--border);
   border-radius: var(--r-pill);
   color: var(--text);
-  background: color-mix(in srgb, var(--chip-color) 14%, transparent);
-  font-size: var(--text-2xs);
+  background: color-mix(in srgb, var(--chip-color) 10%, var(--surface-sunken));
+  font-size: var(--text-xs);
   font-weight: 600;
-  text-align: center;
   white-space: nowrap;
+}
+
+.agenda-type__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--chip-color);
 }
 
 .agenda-item__icon {

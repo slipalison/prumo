@@ -1,6 +1,7 @@
 import type { AgendaEvent, AgendaIncome, UnusualMark } from "../../api/agendaTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { cx } from "../../lib/cx";
+import { isoDay } from "../../lib/dates";
 import { KIND_LABEL } from "../../lib/income";
 import { useMoney } from "../../lib/privacy";
 import {
@@ -9,7 +10,6 @@ import {
   categoryLabel,
   CLOSURE_LABEL,
   resultsTitle,
-  shortDate,
   unitText,
   installmentsText,
   kindPhrase,
@@ -31,12 +31,12 @@ export function UnusualBadge({ mark, installments = 1 }: Readonly<{ mark: Unusua
 
 function incomeLine(income: AgendaIncome, type: AgendaEvent["type"]): string {
   if (type === "income_record") {
-    const ex = income.ex_date ? `data ex ${shortDate(income.ex_date)}` : null;
-    const pay = income.pay_date ? `paga em ${shortDate(income.pay_date)}` : "pagamento a definir";
+    const ex = income.ex_date ? `data ex ${isoDay(income.ex_date)}` : null;
+    const pay = income.pay_date ? `paga em ${isoDay(income.pay_date)}` : "pagamento a definir";
     return [ex, pay].filter(Boolean).join(" · ");
   }
   const state = income.state === "received" ? "Recebido" : "A receber";
-  return income.record_date ? `${state} · data com ${shortDate(income.record_date)}` : state;
+  return income.record_date ? `${state} · data com ${isoDay(income.record_date)}` : state;
 }
 
 function EventBody({ event }: Readonly<{ event: AgendaEvent }>) {
@@ -73,7 +73,7 @@ function EventBody({ event }: Readonly<{ event: AgendaEvent }>) {
         <span className="agenda-item__detail">
           {unitText(money, unusual.per_unit)} por cota{installmentsText(unusual.installments)}; {referenceText(money, mark)} · data
           com{" "}
-          {shortDate(unusual.record_date)}
+          {isoDay(unusual.record_date)}
         </span>
       </span>
     );
@@ -113,12 +113,18 @@ function EventBody({ event }: Readonly<{ event: AgendaEvent }>) {
   );
 }
 
-/** Uma linha da Agenda: o tipo, quem, o quê e (no provento) quanto. */
+/**
+ * Uma linha da Agenda: o tipo (o selo com o ponto da mesma cor do filtro e o
+ * nome escrito), quem, o quê e (no provento) quanto.
+ */
 export function AgendaEventItem({ event, past }: Readonly<{ event: AgendaEvent; past: boolean }>) {
   const first = event.assets[0];
   return (
     <li className={cx("agenda-item", `agenda-item--${event.type}`, past && "is-past")}>
-      <span className={cx("agenda-type", `agenda-type--${event.type}`)}>{badgeLabel(event)}</span>
+      <span className={cx("agenda-type", `agenda-type--${event.type}`)}>
+        <span className="agenda-type__dot" aria-hidden="true" />
+        {badgeLabel(event)}
+      </span>
       {first ? (
         <AssetIcon symbol={first.symbol} name={first.display_name} assetClass={first.asset_class} size="sm" />
       ) : (

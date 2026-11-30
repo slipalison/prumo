@@ -9,6 +9,7 @@ import type {
 } from "../../api/agendaTypes";
 import type { IncomeKind } from "../../api/incomeTypes";
 import type { AssetClass } from "../../api/types";
+import { isoDay } from "../../lib/dates";
 import type { Money } from "../../lib/money";
 
 /** O nome de cada tipo de evento, no filtro e no selo da linha. */
@@ -130,14 +131,36 @@ export function dayLong(iso: string): string {
   return dayLongFormat.format(utc(iso));
 }
 
-/** `2026-11-25` → `25/11`. */
-export function shortDate(iso: string): string {
-  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/** `2026-11-30` + 30 → `2026-12-30` (conta em UTC, sem fuso). */
+export function addDays(iso: string, days: number): string {
+  const date = utc(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
-/** `2026-11-25` → `25/11/2026`. */
-export function fullDate(iso: string): string {
-  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+/** Quantos dias à frente a linha do tempo abre: "Próximos 30 dias". */
+export const AHEAD_DAYS = 30;
+
+/**
+ * O período que a linha do tempo pede ao abrir: do primeiro dia do mês de hoje
+ * (o que passou do mês fica num recolher) até 30 dias depois de hoje.
+ */
+export function aheadRange(today: string): { from: string; to: string } {
+  return { from: monthRange(monthOf(today)).from, to: addDays(today, AHEAD_DAYS) };
+}
+
+const dayMonthFormat = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", timeZone: "UTC" });
+
+/** `30 de dezembro`. */
+export function dayMonth(iso: string): string {
+  return dayMonthFormat.format(utc(iso));
+}
+
+/** `30 de novembro a 30 de dezembro de 2026` (o ano no fim; nos dois lados se muda). */
+export function spanText(from: string, to: string): string {
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const start = sameYear ? dayMonth(from) : `${dayMonth(from)} de ${from.slice(0, 4)}`;
+  return `${start} a ${dayMonth(to)} de ${to.slice(0, 4)}`;
 }
 
 /** Domingo primeiro, como os calendários brasileiros. */
@@ -225,7 +248,7 @@ export function installmentsText(installments: number): string {
 export function resultsTitle(document: AgendaDocument): string {
   const reference = document.reference_date;
   if (document.filing === "annual") return reference ? `DFP de ${reference.slice(0, 4)}` : "DFP";
-  if (document.filing === "quarterly") return reference ? `ITR do trimestre até ${fullDate(reference)}` : "ITR";
+  if (document.filing === "quarterly") return reference ? `ITR do trimestre até ${isoDay(reference, true)}` : "ITR";
   return document.title ?? "Demonstrações do fundo";
 }
 

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { errorMessage } from "../../api/client";
 import type { Skipped } from "../../api/taxTypes";
+import { StatusPill } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
@@ -8,6 +9,7 @@ import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
+import { useMoney } from "../../lib/privacy";
 import { FoldPanel } from "../income/FoldPanel";
 import { CarryforwardPanel } from "./CarryforwardPanel";
 import { CoveragePanel } from "./CoveragePanel";
@@ -16,8 +18,9 @@ import { ExemptionPanel } from "./ExemptionPanel";
 import { hasActivity } from "./monthActivity";
 import { MonthDetails, MonthsPanel } from "./MonthsPanel";
 import { SkippedPanel } from "./SkippedPanel";
-import { DISCLAIMER, DISCLAIMER_MORE } from "./taxText";
-import { useCarryforward, useIrpf, useTaxMonths } from "./useTax";
+import { darfAnswer, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
+import { DISCLAIMER, DISCLAIMER_MORE, periodName } from "./taxText";
+import { useCarryforward, useIrpf, useTaxMonths, useTaxMonthsOf } from "./useTax";
 import "./tax.css";
 
 /** O ano que abre: o de hoje, se tem regra; senão o último com regra. */
@@ -40,19 +43,57 @@ function mergeSkipped(...lists: Skipped[][]): Skipped[] {
 }
 
 /**
- * Impostos: o isentômetro do mês, o DARF de cada mês com vencimento e a marca
- * de pago, a declaração do ano para copiar, o que ficou fora da conta e o
- * saldo de prejuízo que a pessoa traz de antes. A conta é do servidor
- * (docs/ir.md); a tela só mostra, e o aviso de responsabilidade fica sempre à
- * vista, em uma linha.
+ * A resposta do topo: o selo (o mesmo da tabela) e a frase, com cada mês
+ * citado virando um link que abre o ano dele e leva à linha na tabela.
+ */
+function DarfSummary({ answer, onShow }: Readonly<{ answer: DarfAnswer; onShow: (at: YearMonthRef) => void }>) {
+  const last = answer.months.length - 1;
+  return (
+    <span className={cx("tax-answer", `tax-answer--${answer.status}`)}>
+      <StatusPill status={answer.status}>{answer.pill}</StatusPill>
+      <span className="sr-only">:</span> {answer.lead}
+      {answer.months.map((at, index) => (
+        <Fragment key={`${at.year}-${at.month}`}>
+          {index > 0 && (index === last ? " e " : ", ")}
+          <button type="button" className="tax-answer__link" onClick={() => onShow(at)}>
+            {periodName(at.year, at.month)}
+          </button>
+        </Fragment>
+      ))}
+      .{answer.tail}
+    </span>
+  );
+}
+
+/**
+ * Impostos: no topo, se há DARF em atraso ou a pagar (de qualquer ano, com o
+ * link para a linha); o isentômetro do mês, o DARF de cada mês com vencimento
+ * e a marca de pago, a declaração do ano para copiar, o que ficou fora da
+ * conta e o saldo de prejuízo que a pessoa traz de antes. A conta é do
+ * servidor (docs/ir.md); a tela só mostra, e o aviso de responsabilidade fica
+ * sempre à vista, em uma linha.
  */
 export function TaxScreen() {
+  const money = useMoney();
   const carry = useCarryforward();
   const covered = carry.data?.covered_years ?? [];
   const [chosen, setChosen] = useState<number | null>(null);
-  const year = chosen ?? initialYear(covered, new Date());
+  // O mês que a resposta do topo mandou ver: a linha dele ganha o foco e o destaque.
+  const [target, setTarget] = useState<YearMonthRef | null>(null);
+  const today = new Date();
+  const year = chosen ?? initialYear(covered, today);
   const months = useTaxMonths(year);
   const irpf = useIrpf(year);
+  const everyYear = useTaxMonthsOf(covered.filter((y) => y <= today.getFullYear()));
+  const answer = everyYear ? darfAnswer(openDarfs(everyYear), money) : null;
+  const show = (at: YearMonthRef) => {
+    setChosen(at.year);
+    setTarget(at);
+  };
+  const choose = (option: number) => {
+    setChosen(option);
+    setTarget(null);
+  };
 
   const skipped = mergeSkipped(months.data?.skipped ?? [], irpf.data?.skipped ?? []);
   const active = months.data?.months.filter(hasActivity) ?? [];
@@ -61,6 +102,7 @@ export function TaxScreen() {
     <Page className="tax">
       <PageHeader
         title="Imposto de renda"
+        summary={answer && <DarfSummary answer={answer} onShow={show} />}
         info="Isentômetro, DARF de cada mês com o IR retido, prejuízo a compensar, multa e juros de DARF em atraso e o que vai para a declaração, a partir do seu livro de lançamentos e dos proventos."
         infoLabel="Sobre os impostos"
         actions={
@@ -72,7 +114,7 @@ export function TaxScreen() {
                   type="button"
                   className={cx("chip chip--quick", option === year && "is-active")}
                   aria-pressed={option === year}
-                  onClick={() => setChosen(option)}
+                  onClick={() => choose(option)}
                 >
                   {option}
                 </button>
@@ -114,7 +156,7 @@ export function TaxScreen() {
 
       {months.data ? (
         <Grid cols="main-aside" alignStart>
-          <MonthsPanel data={months.data} />
+          <MonthsPanel data={months.data} target={target?.year === months.data.year ? target.month : null} />
           <div className="tax-side">
             <ExemptionPanel data={months.data} />
             {carry.data && <CarryforwardPanel carry={carry.data} />}

@@ -2,23 +2,30 @@ import { motion } from "motion/react";
 import { SPRING } from "../lib/motion";
 
 type LimitBarProps = {
-  /** Onde a carteira está (0–100). */
+  /** Onde a medida está (0–100). */
   current: number;
-  /** O limite que a pessoa escolheu (0–100). */
+  /** O limite (0–100). */
   limit: number;
   /** Descrição para leitor de tela ("ITUB4: 31% da carteira, limite 15%"). */
   label: string;
 };
 
+/** A cor do preenchimento: cinza de contexto dentro do limite; vermelho só quando passa. */
+function limitFill(current: number, limit: number): string {
+  return current > limit ? "var(--danger)" : "var(--series-context)";
+}
+
 /**
- * A barra de um aviso: quanto a carteira tem e, no fio de prumo, o limite. A
- * escala acompanha a maior das duas medidas, como a barra de classe; passar do
- * limite é dito em texto no cartão, a cor só reforça.
+ * A barra de um limite (Análise, Impostos): quanto a medida tem e, no fio, o
+ * limite. A escala acompanha a maior das duas medidas, como a barra de classe.
+ * Dentro do limite a barra é cinza (é contexto: nem bom nem ruim); passar dele
+ * é dito em texto ao lado, e a barra vermelha só reforça. O fio do limite é a
+ * referência neutra, na tinta do texto, sem o prumo dourado (esse é o da meta
+ * de classe: um limite não é aonde se quer chegar).
  */
 export function LimitBar({ current, limit, label }: Readonly<LimitBarProps>) {
   const scale = Math.min(Math.max(current, limit, 1) * 1.15, 100);
   const toWidth = (value: number) => `${Math.min((value / scale) * 100, 100)}%`;
-  const over = current > limit;
 
   return (
     <div // NOSONAR: o <meter> nativo desenha a própria barra e não mostra filhos; aqui a barra tem preenchimento e o fio do limite
@@ -31,16 +38,13 @@ export function LimitBar({ current, limit, label }: Readonly<LimitBarProps>) {
     >
       <div className="class-bar__track">
         <motion.div
-          className={over ? "class-bar__fill limit-bar__fill limit-bar__fill--over" : "class-bar__fill limit-bar__fill"}
+          className="class-bar__fill"
+          style={{ background: limitFill(current, limit) }}
           initial={{ width: "0%" }}
           animate={{ width: toWidth(current) }}
           transition={SPRING.value}
         />
-        <span className="class-bar__target" style={{ left: toWidth(limit) }} aria-hidden="true">
-          <svg viewBox="0 0 10 14" width="10" height="14">
-            <path d="M2 5 H8 L5 13 Z" />
-          </svg>
-        </span>
+        <span className="class-bar__target" style={{ left: toWidth(limit) }} aria-hidden="true" />
       </div>
     </div>
   );

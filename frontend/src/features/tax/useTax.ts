@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { taxApi, taxKeys } from "../../api/tax";
-import type { CarryforwardRequest, DarfCode } from "../../api/taxTypes";
+import type { CarryforwardRequest, DarfCode, TaxMonths } from "../../api/taxTypes";
 
 /** Os meses do ano. O livro muda a cada lançamento: nunca fica "fresco". */
 export function useTaxMonths(year: number | null) {
@@ -10,6 +10,27 @@ export function useTaxMonths(year: number | null) {
     enabled: year !== null,
     staleTime: 0,
     retry: false,
+  });
+}
+
+/**
+ * Os meses de vários anos de uma vez, para a resposta do topo achar DARF em
+ * atraso também no ano que não está na tela (o de dezembro vence em janeiro).
+ * Mesma chave de `useTaxMonths`: o ano da tela não é pedido duas vezes. `null`
+ * enquanto algum ano não chegou ou falhou: sem todos, a tela não afirma nada.
+ */
+export function useTaxMonthsOf(years: number[]): TaxMonths[] | null {
+  return useQueries({
+    queries: years.map((year) => ({
+      queryKey: taxKeys.months(year),
+      queryFn: () => taxApi.months(year),
+      staleTime: 0,
+      retry: false,
+    })),
+    combine: (results) => {
+      const data = results.map((r) => r.data).filter((d): d is TaxMonths => d !== undefined);
+      return results.length > 0 && data.length === results.length ? data : null;
+    },
   });
 }
 
