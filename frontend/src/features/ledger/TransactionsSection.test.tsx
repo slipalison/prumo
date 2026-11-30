@@ -5,7 +5,8 @@ import { MASK_BRL, MASK_QUANTITY } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
-import { formatSignedBRL, formatSignedPercent, numberText } from "./format";
+import { formatSignedBRL, formatSignedPercent } from "../../lib/format";
+import { numberText } from "./format";
 import { formatTradeDate, kindLabel, kindsFor, priceLabel, quantityDelta, quantityHint, todayIso } from "./kinds";
 
 async function openAsset(symbol: RegExp, name: string) {

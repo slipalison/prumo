@@ -1851,3 +1851,28 @@
   font-size: var(--text-sm);
   font-weight: 550;
 }
+
+/* ================= Número com comparação (Delta) =================
+   "▼ 0,65% abaixo do CDI": a seta e a palavra dizem o sentido; a cor, pelo
+   lado bom da comparação, só reforça. */
+
+.delta {
+  font-variant-numeric: tabular-nums;
+}
+
+.delta__arrow {
+  margin-right: 0.3em;
+  font-size: 0.8em;
+}
+
+.delta--good {
+  color: var(--success);
+}
+
+.delta--bad {
+  color: var(--danger);
+}
+
+.delta--neutral {
+  color: var(--text-muted);
+}

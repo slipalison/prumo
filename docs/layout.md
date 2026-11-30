@@ -1057,3 +1057,20 @@ Acertos feitos depois dos quatro grupos, com a causa de cada um:
   Renda e Desempenho cabem em 1024 px.
 - **Medida.** O `measure-layout.mjs` passou a apontar rolagem lateral (da página,
   da folha e de blocos internos) e aceita `MEASURE_THEME=light`.
+
+## 11. Gráficos e números (revisão de design, fase 1)
+
+A revisão de design juntou o que todo gráfico usa, com as convenções em
+[design.md](design.md), § "Gráficos e números":
+
+- `components/chart/LineChart.tsx` e `Legend.tsx` (antes em
+  `features/performance/`, e o Comparador importava de lá): eixo redondo
+  (`lib/chartScale.ts`, `niceScale`), peso por série (`weight`) e rótulo
+  direto na ponta (`endLabels`). O CSS comum está em `styles/chart.css`.
+- `components/Delta.tsx`: número com comparação e direção.
+- `Panel` ganhou `subtitle` (o que o gráfico mede, sob o título-conclusão).
+- Cores de série em `styles/tokens.css` (`--series-*`, `--chart-*`), no lugar
+  de `--perf-*`, `--risk-portfolio`, `--risk-benchmark` e `--proj-base`.
+- Formatadores num lugar só: `lib/format.ts`, `lib/money.ts` (`signedMoney`,
+  `axis`) e `lib/dates.ts` (dia, mês e as listas de meses); o tamanho de um
+  elemento em `lib/useElementSize.ts`.

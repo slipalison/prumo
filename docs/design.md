@@ -115,6 +115,172 @@ porquê em [layout.md](layout.md), § 6): nada que a pessoa espera passa de
 - **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"`; o fundo para
   de derivar, o prumo aparece parado e o confete não dispara.
 
+## Gráficos e números
+
+As convenções de todo gráfico, número e tabela do Prumo. Elas existem para
+cada gráfico contar **uma** coisa e a pessoa entender essa coisa sem ler a
+legenda. Componente novo nasce assim; componente antigo é ajustado quando a
+tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
+**Desempenho › Rentabilidade contra os índices** e **Renda › Mês a mês**.
+
+### Título-conclusão
+
+- O título do painel de um gráfico é a **mensagem em uma frase**: fato, com
+  número, comparação e período. "A carteira rendeu 96% do CDI em 12 meses",
+  "6 dos 11 meses fechados chegaram à meta de R$ 500,00", "Renda Fixa está
+  34,8 p.p. acima da meta".
+- **Nunca conselho.** Nada de "hora de comprar", "barato", "caro",
+  "oportunidade", "preço justo", medalha ou ranking de melhor ativo. Destaque
+  neutro ("maior valor da linha") pode.
+- A regra que monta o título é uma **função pura da tela**
+  (`features/<área>/<área>Story.ts`: `performanceStory.ts`, `incomeStory.ts`),
+  testada em cada ramo: com e sem referência, no negativo, sem dado, com um
+  item só. As peças comuns ficam em `lib/story.ts`: `direction` (o sentido),
+  `relationWord` ("acima", "abaixo", "igual"), `tone` (bom, ruim ou neutro
+  pelo lado bom) e `percentOf` (a razão "x% de").
+- **Sem mensagem, sem conclusão inventada.** Com dado de menos, o título diz
+  só o que o gráfico é ("Renda por mês", "Rentabilidade da carteira em 12
+  meses").
+- **R$ no título passa por `useMoney()`**: com o olho fechado sai "meta de R$
+  ••••"; a contagem e o percentual ficam.
+- Embaixo do título, o **`subtitle` do `Panel`**: o que se mede, a unidade e o
+  período ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Ele
+  descreve a região (`aria-describedby`). Explicação de método continua no ⓘ.
+- O resumo do desenho para o leitor de tela (`aria-label`) **começa pelo
+  título-conclusão** e depois traz os números.
+- Painel que não é gráfico (lista, formulário, tabela de consulta) continua
+  com rótulo curto.
+
+### Rótulo direto
+
+- O nome e o valor ficam **na série**: `LineChart endLabels` escreve "Sua
+  carteira +13,95%" na ponta de cada linha, afastando os rótulos que se
+  encostariam (`spreadLabels`, de `lib/chartScale.ts`); a meta e o limite têm
+  o rótulo na própria linha, com halo da cor do painel quando passam sobre uma
+  barra; o valor que o título cita vai escrito sobre a barra.
+- **Legenda só quando o rótulo direto não cabe** (painel com menos de 480 px,
+  onde os rótulos da ponta saem) ou quando ela também é o **controle** que
+  liga e desliga uma série. Nesse caso ela fica embaixo do gráfico e, no
+  painel estreito, passa a trazer os valores.
+- Texto nunca usa a cor da série: o traço ao lado do nome faz a ligação.
+
+### Cor
+
+- **Cinza por padrão** (`--series-context`); cor só no que sustenta a
+  mensagem. A série da mensagem leva `weight="focus"` (traço mais grosso,
+  desenhada por cima, rótulo em negrito); o contexto, `weight="context"`.
+- **Uma cor por coisa, em todo gráfico** (`styles/tokens.css`):
+
+  | Papel | Token | Exemplo |
+  |---|---|---|
+  | A carteira, o seu dinheiro | `--series-portfolio` (dourado) | linha da carteira, cenário base da projeção, a carteira no risco × retorno |
+  | A marca da mensagem que não é a carteira | `--series-focus` (o mesmo dourado) | o mês que chegou à meta |
+  | CDI | `--series-cdi` (azul) | a referência de "estou ganhando do CDI?" |
+  | IPCA | `--series-ipca` (laranja) | |
+  | Ibovespa | `--series-ibov` (violeta) | |
+  | IFIX | `--series-ifix` (verde-água) | |
+  | Contexto | `--series-context` (cinza) | índice que não é a referência da pergunta, barra comum |
+  | Meta, limite, teto | `--chart-reference` (tracejado na tinta de texto) | a meta de renda no mês a mês |
+  | Classe | `--c-<classe>` | só quando o assunto do gráfico é a classe (composição) |
+  | Setor, ativo escolhido no comparador | `--sector-*`, `--cmp-*` | categorias sem cor fixa no produto |
+
+- A cor de uma coisa vale quando ela é o assunto; quando é contexto, ela vira
+  cinza (o Ibovespa é violeta no comparador e cinza no gráfico contra o CDI).
+  A cor **nunca muda de dono**: azul é o CDI, não "os ativos".
+- Verde e vermelho (`--success`, `--danger`) são só **direção de valor** (alta e
+  baixa, ou bom e ruim pela comparação), sempre com sinal, seta ou palavra.
+- Dourado não é preenchimento padrão de barra: é dinheiro em destaque.
+- Toda cor de série passa de 3:1 sobre o painel nos dois temas, e o cinza de
+  contexto fica abaixo do texto apagado, para recuar (`styles/tokens.test.ts`).
+  A estrutura do desenho usa `--chart-grid`, `--chart-baseline` (o zero) e
+  `--chart-label` (as marcas do eixo).
+
+### Número com comparação e direção
+
+- Número sozinho não diz nada: vem com a **referência** (meta, CDI, período
+  anterior, média) e o **sentido**. O componente é `components/Delta`:
+  "▼ 0,65% abaixo do CDI (96% do CDI)". A seta e a palavra dizem o sentido;
+  o tom vem do lado bom (`better`): `up` para rentabilidade, renda e
+  patrimônio, `down` para custo, queda e risco, `none` para distância de meta
+  (estar acima da meta numa classe não é bom nem ruim, é o fato).
+- Quando a pergunta da tela é a comparação, **o tom vai na comparação**, não no
+  número: "+13,95%" sem cor (o sinal já está escrito) e "abaixo do CDI" em
+  vermelho, em vez de um verde que brigaria com a resposta.
+- Diferença entre percentuais em **pontos percentuais** (`formatSignedPoints`,
+  "+4,0 p.p."), nunca em %.
+- "x% do CDI" (`percentOf`) só com a referência que subiu; com ela parada ou
+  negativa, a tela diz a diferença.
+- Olho fechado: valor em reais sai como máscara, **sem seta, sem sentido e sem
+  cor** (`Delta hidden`, `signedMoney`).
+
+### Formatação pt-BR
+
+- **Um lugar só.** `lib/format.ts` (`formatBRL`, `formatCompactBRL`,
+  `formatAxisBRL`, `formatPercent`, `formatSignedPercent`, `formatSignedPoints`,
+  `formatSignedBRL`), `lib/money.ts` (os mesmos pela tela: `useMoney()` com
+  `brl`, `compact`, `axis` e `quantity`, mais `signedMoney`) e `lib/dates.ts`
+  (`isoDay`, `spansYears`, `monthLabel`, `isoMonthLabel`, `MONTH_SHORT`,
+  `MONTH_ABBR`, `MONTH_NAMES`). Tela nenhuma escreve formatador
+  ou lista de meses própria, nem importa formatador de outra tela.
+- **Casas decimais por tipo**, iguais na série inteira: rentabilidade e
+  retorno com 2 (faixa, tabela, rótulo, balão); eixo com as casas do passo
+  (`signedPercentTick`: "+5%", "+2,5%", "0,0%" num passo de 0,5); peso e
+  participação com 1; p.p. com 1; "% do CDI" sem casa; R$ com centavos em
+  posição e lançamento, compacto ("R$ 1,2 mil") em título, aviso e eixo
+  (`axis`: "R$ 750", sem centavo à toa).
+- **Sinal sempre escrito** em variação (`+`, e o menos tipográfico `−`); o que
+  arredonda a zero sai sem sinal.
+- Data "25/11/2026", mês "nov/2026"; com o ano sempre que a série passa de um
+  ano.
+
+### Escala e eixos
+
+- Eixo em **números redondos** (`niceScale`, de `lib/chartScale.ts`: passos de
+  1, 2, 2,5 e 5 vezes uma potência de dez), nunca "+6,6%" ou "+14,4%".
+- **Barras sempre do zero.** Rentabilidade e variação com o zero marcado
+  (`zeroLine`). Uma linha de patrimônio pode não partir do zero quando a
+  mensagem é a distância entre duas linhas.
+- Unidade no subtítulo ou no eixo; datas nas pontas.
+- O desenho cresce com o painel: na linha da grade, o vizinho mais alto não
+  deixa vão embaixo do gráfico.
+
+### Que gráfico para quê
+
+| Para mostrar | Use |
+|---|---|
+| Comparação entre categorias | barras horizontais, ordenadas pelo valor |
+| Evolução no tempo | linha (barras quando são poucos períodos) |
+| Parte do todo | uma barra empilhada; rosca só com duas ou três fatias |
+| Distância de uma meta | barra com o marcador da meta e a diferença em p.p. escrita |
+| Distribuição | histograma |
+| Relação entre duas medidas | dispersão (bolhas só quando o tamanho também informa) |
+| Um número só | número grande com a comparação (`Delta`) |
+| Valores exatos para consultar | tabela (`DataTable`) |
+
+No Prumo, evite: rosca com mais de três fatias quando a tabela ao lado já diz
+as partes; diagrama de fluxo (Sankey) para composição; legenda longe do dado;
+cinco séries com o mesmo peso e cinco cores; eixo duplo; 3D.
+
+### Acessibilidade do gráfico
+
+- O desenho é `role="img"` com um resumo que começa pela conclusão; os números
+  estão numa tabela (`sr-only`) ou na lista ao lado.
+- Cor nunca sozinha: tracejado, listrado, forma ou texto dizem o mesmo.
+- O balão do ponteiro e os rótulos da ponta são só para quem vê
+  (`aria-hidden`): o que eles dizem está no resumo e na tabela.
+
+### Antes de entregar um gráfico
+
+1. O título é a conclusão, montado por uma função testada, sem conselho?
+2. O subtítulo diz o que se mede, a unidade e o período?
+3. O que mais chama a atenção é a série da mensagem (e só ela tem cor)?
+4. Cada série tem o nome junto dela, sem precisar da legenda?
+5. O eixo é redondo, as barras partem do zero e a série tem as mesmas casas?
+6. Todo número tem a referência e o sentido escritos?
+7. Com o olho fechado, nenhum R$ (inclusive no título e no resumo do leitor de
+   tela) e nenhum sentido de valor em reais?
+8. Claro, escuro, 1440 e 390 conferidos na demonstração?
+
 ## Telas
 
 Celular primeiro. No celular, barra de abas embaixo; de 960 px para cima, um
@@ -659,7 +825,8 @@ Responde "estou ganhando do CDI?". Método e limites em
   o ano a ano, que é a série inteira).
 - **Faixa de seis números** (`StatStrip`, uma linha no desktop, duas colunas no
   celular): **Últimos 12 meses** e **Desde o início**, com a rentabilidade
-  assinada (`+1,23%`) e, por baixo, "**1,13% acima do CDI** (118% do CDI)"; as
+  assinada (`+1,23%`, sem cor) e, por baixo, a comparação (`Delta`) "▲ 1,13%
+  acima do CDI (118% do CDI)", em verde acima e em vermelho abaixo do CDI; as
   datas e "o CDI rendeu +0,10%" ficam no ⓘ do número, e "a série ainda não tem
   12 meses" fica escrito no detalhe. Depois **Patrimônio**, **Aplicado**,
   **Ganho** (o ganho é o do preço: no ⓘ) e **Proventos**.
@@ -696,25 +863,36 @@ Responde "estou ganhando do CDI?". Método e limites em
   antigo, uma nota (`role="status"`) diz "Refazendo a série desde DD/MM/AAAA
   com os lançamentos novos. Os números se acertam em instantes." e a tela
   pergunta de novo a cada 5 s até acabar.
-- **Rentabilidade contra os índices:** a linha da carteira e uma por índice.
-  A legenda mostra o número de cada um no período e liga/desliga os índices
-  (`aria-pressed`). Ao passar o ponteiro (ou tocar), uma régua vertical marca o
-  dia e uma caixa lista o valor de cada linha. Índice sem dado no período
-  aparece como "sem dado", nunca como zero; o ⓘ do painel diz até quando cada
-  índice foi publicado e quem ainda está sem dado.
+- **Rentabilidade contra os índices** (piloto de "Gráficos e números"): o
+  título é a resposta da tela, montado por `returnTitle`
+  (`performanceStory.ts`): "A carteira rendeu 96% do CDI em 12 meses" (a razão
+  `carteira / CDI` do período, a mesma conta de `desempenho.md`); com a
+  carteira no negativo, "A carteira caiu 2,50% em 12 meses; o CDI rendeu
+  +14,60%"; sem CDI que subiu, a rentabilidade sozinha; com a série mais nova
+  que o período, "desde 27/03/2026". Embaixo, "Rentabilidade acumulada, de
+  25/11/2025 a 25/11/2026". A carteira é a linha da mensagem (dourado, traço
+  grosso, por cima), o CDI a referência (azul) e IPCA, Ibovespa e IFIX
+  contexto (cinza, cada um com o próprio tracejado); o nome e o valor de cada
+  linha ficam na ponta dela. Embaixo do gráfico, "Índices no gráfico" liga e
+  desliga cada índice (`aria-pressed`); no painel estreito, onde os rótulos da
+  ponta saem, ela traz os valores e a carteira. Eixo redondo com o zero. Ao
+  passar o ponteiro (ou tocar), uma régua vertical marca o dia e uma caixa
+  lista o valor de cada linha. Índice sem dado no período aparece como "sem
+  dado", nunca como zero; o ⓘ do painel diz até quando cada índice foi
+  publicado e quem ainda está sem dado.
 - **Ano a ano:** os anos (o mais novo em cima), os doze meses e o ano (ou o
   acumulado); no celular rola de lado dentro do painel, e no iPad em pé e no
   desktop cabe sem rolar. É também a alternativa ao gráfico para leitor de tela
   (o gráfico é `role="img"` com um resumo em texto); a linha do índice tem o
   ano no nome lido ("2026, CDI").
-- **Gráficos:** SVG próprio, linha de 2px que se desenha ao entrar
-  (`pathLength` com mola), grade discreta, zero marcado na rentabilidade. Cores
-  das linhas, validadas para daltonismo e contraste ≥ 3:1 nos dois temas:
-  carteira âmbar (o dourado do dinheiro), CDI azul, IPCA laranja, Ibovespa
-  violeta, IFIX verde-água (`#00a888` escuro, `#008a70` claro; não o verde, que
-  é o da alta) — e cada índice com o próprio tracejado (o IFIX, traço-ponto-ponto),
-  para a cor não ser a única pista. Texto nunca usa a cor da série. Alta e baixa levam sinal (+/−) além
-  do verde/vermelho.
+- **Gráficos:** o `LineChart` comum (`components/chart`), que se desenha ao
+  entrar (recorte com mola), com grade discreta e eixo redondo, zero marcado
+  na rentabilidade. As cores são as séries comuns de "Gráficos e números"
+  (`--series-*`: carteira dourado, CDI azul, IPCA laranja, Ibovespa violeta,
+  IFIX verde-água, contexto cinza), validadas para contraste ≥ 3:1 nos dois
+  temas, e cada índice tem o próprio tracejado (o IFIX, traço-ponto-ponto),
+  para a cor não ser a única pista. Texto nunca usa a cor da série. Alta e
+  baixa levam sinal (+/−) além do verde/vermelho.
 - **Olho fechado:** todo valor em R$ (os números da faixa, o eixo e a
   régua do gráfico de patrimônio e o resumo para o leitor de tela) sai por
   `useMoney()` como `R$ ••••`, e o ganho perde o sinal e a cor. As
@@ -860,11 +1038,22 @@ e o botão **Lançar provento** à direita.
    "(estimado)", e o ⓘ, "estimada, não é extrato". Ativo sem preço médio sai da
    conta: o rótulo vira "Yield on cost (parcial)" e o ⓘ diz quem ficou de fora.
    Sem nenhum custo conhecido, no lugar do número vem "informe o preço médio".
-3. **Mês a mês** (linha do meio, 2/3): barras em SVG próprio com Motion,
-   desenhadas na largura real do painel (a barra não passa de 48 px). O recebido
-   é cheio e embaixo; o a receber é **listrado** e em cima; a meta é uma linha
-   tracejada com o valor; o ponteiro acende o mês. A legenda dá nome a cada um e
-   uma tabela escondida (`sr-only`) traz os 12 meses para o leitor de tela. À
+3. **Mês a mês** (linha do meio, 2/3; piloto de "Gráficos e números"): o
+   título é a conclusão, montado por `monthlyTitle` (`incomeStory.ts`) só com
+   os meses fechados (o de hoje ainda recebe): com meta, "6 dos 11 meses
+   fechados chegaram à meta de R$ 500,00" (ou "Todos os…", "Nenhum dos…");
+   sem meta, "4 dos 11 meses fechados ficaram sem provento" ou, sem mês vazio,
+   "A renda foi de R$ 150,00 a R$ 640,00 por mês nos 11 meses fechados". Com o
+   olho fechado, "meta de R$ ••••". Embaixo, "Proventos líquidos por mês, de
+   dez/2025 a nov/2026". Barras em SVG próprio com Motion, desenhadas na
+   largura real do painel (a barra não passa de 48 px), **cinza**; com meta, o
+   mês fechado que chegou a ela fica **dourado** ("Chegou à meta" na legenda);
+   sem meta, o valor do maior e do menor mês vai escrito sobre a barra. O
+   recebido é cheio e embaixo; o a receber é **listrado** e em cima; a meta é
+   uma referência tracejada neutra com o valor na própria linha; eixo redondo
+   do zero, sem centavo; o ponteiro acende o mês. A legenda dá nome a cada
+   desenho e uma tabela escondida (`sr-only`) traz os 12 meses para o leitor de
+   tela; o resumo do desenho começa pelo título. À
    direita (1/3), **Próximos pagamentos** (data, ativo, tipo e líquido; o
    provento que o Prumo calculou do anúncio da B3 leva o selo **"automático
    (B3)"**, borda pontilhada e texto; o provento cujo valor por cota se afastou

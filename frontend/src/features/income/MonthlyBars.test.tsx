@@ -12,13 +12,18 @@ const MONTHS: IncomeMonth[] = [
   { month: "2026-02", received: 300, upcoming: 210.55 },
 ];
 
-function renderBars(hidden = false) {
+/** Fevereiro de 2026 é o mês de hoje: dezembro e janeiro estão fechados. */
+const TODAY = "2026-02-20";
+
+function renderBars(hidden = false, goal: number | null = null) {
   return render(
     <PrivacyContext.Provider value={{ money: createMoney(hidden), toggle: () => undefined }}>
-      <MonthlyBars months={MONTHS} />
+      <MonthlyBars months={MONTHS} today={TODAY} goal={goal} conclusion="Título do painel" />
     </PrivacyContext.Provider>,
   );
 }
+
+const barOf = (month: string) => screen.getByTestId(`income-bars-hit-${month}`).parentElement?.querySelector(".income-bars__received");
 
 const tooltip = () => document.querySelector(".income-bars__tooltip");
 
@@ -77,5 +82,42 @@ describe("Mês a mês: o valor no ponteiro", () => {
     fireEvent.pointerEnter(screen.getByTestId("income-bars-hit-2025-12"));
     expect(tooltip()).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("table", { name: /Renda líquida por mês/ })).toBeInTheDocument();
+  });
+});
+
+describe("Mês a mês: cinza por padrão, cor só no que sustenta o título", () => {
+  it("com meta, só o mês fechado que chegou a ela fica em destaque; o mês de hoje não conta", () => {
+    renderBars(false, 300);
+    expect(barOf("2025-12")).toHaveClass("is-focus");
+    expect(barOf("2026-01")).not.toHaveClass("is-focus");
+    // Fevereiro chega a 300 recebidos, mas ainda não fechou.
+    expect(barOf("2026-02")).not.toHaveClass("is-focus");
+    expect(screen.getByText("Chegou à meta")).toBeInTheDocument();
+    // A meta é uma referência com o rótulo na própria linha, sem item de legenda.
+    expect(document.querySelector(".income-bars__goal-label")).toHaveTextContent(/meta R\$\s300,00/);
+    expect(screen.queryByText("Meta mensal")).toBeNull();
+  });
+
+  it("sem meta, nada em destaque e o valor do maior e do menor mês fechado vai escrito na barra", () => {
+    renderBars();
+    expect(document.querySelectorAll(".income-bars__received.is-focus")).toHaveLength(0);
+    expect(screen.queryByText("Chegou à meta")).toBeNull();
+    const values = [...document.querySelectorAll(".income-bars__value")].map((v) => v.textContent);
+    expect(values).toEqual([expect.stringMatching(/R\$\s1,6\smil/), expect.stringMatching(/R\$\s120,00/)]);
+  });
+
+  it("o resumo do leitor de tela começa pelo título; com o olho fechado, sem valor", () => {
+    renderBars(true);
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("aria-label")).toMatch(/^Título do painel\. Renda dos últimos 12 meses/);
+    expect(img.getAttribute("aria-label")).not.toMatch(/R\$\s*\d/);
+    for (const value of document.querySelectorAll(".income-bars__value")) expect(value).toHaveTextContent(MASK_BRL);
+  });
+
+  it("o eixo marca números redondos a partir do zero", () => {
+    renderBars();
+    const ticks = [...document.querySelectorAll(".income-bars__axis")].map((t) => t.textContent).slice(0, 3);
+    expect(ticks[0]).toBe("0");
+    expect(ticks.slice(1)).toEqual([expect.stringMatching(/R\$\s1\smil/), expect.stringMatching(/R\$\s2\smil/)]);
   });
 });

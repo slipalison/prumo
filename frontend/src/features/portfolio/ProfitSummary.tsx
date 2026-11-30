@@ -3,7 +3,7 @@ import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
-import { signedBRL } from "../ledger/format";
+import { signedMoney } from "../../lib/money";
 
 const MISSING: Record<ProfitGap, string> = {
   unknown_cost: "falta o preço médio de",
@@ -37,19 +37,19 @@ export function ProfitSummary({ profit }: Readonly<{ profit: Profit }>) {
           <dl className="profit__parts">
             <div>
               <dt>Ganho de capital</dt>
-              <dd>{signedBRL(money, capital)}</dd>
+              <dd>{signedMoney(money, capital)}</dd>
             </div>
             <div>
               <dt>não realizado</dt>
-              <dd>{signedBRL(money, profit.unrealized)}</dd>
+              <dd>{signedMoney(money, profit.unrealized)}</dd>
             </div>
             <div>
               <dt>realizado (vendas)</dt>
-              <dd>{signedBRL(money, profit.realized)}</dd>
+              <dd>{signedMoney(money, profit.realized)}</dd>
             </div>
             <div>
               <dt>Proventos recebidos</dt>
-              <dd>{signedBRL(money, profit.income_received)}</dd>
+              <dd>{signedMoney(money, profit.income_received)}</dd>
             </div>
           </dl>
           {profit.partial && (
@@ -63,7 +63,7 @@ export function ProfitSummary({ profit }: Readonly<{ profit: Profit }>) {
         </InfoTip>
       </span>
       <strong className={cx("stat-card__value", !money.hidden && profit.total > 0 && "is-up", !money.hidden && profit.total < 0 && "is-down")}>
-        {signedBRL(money, profit.total)}
+        {signedMoney(money, profit.total)}
       </strong>
       <span className="stat-card__detail">capital e proventos{profit.partial ? ", sem o que falta" : ""}</span>
     </GlassCard>

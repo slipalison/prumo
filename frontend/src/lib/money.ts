@@ -1,4 +1,4 @@
-import { formatBRL, formatCompactBRL, formatQuantity } from "./format";
+import { formatAxisBRL, formatBRL, formatCompactBRL, formatQuantity, formatSignedBRL } from "./format";
 
 /** O que aparece no lugar de um valor em reais quando os valores estão ocultos. */
 export const MASK_BRL = "R$ ••••";
@@ -16,6 +16,8 @@ export type Money = {
   brl: (value: number) => string;
   /** `R$ 136 mil`. */
   compact: (value: number) => string;
+  /** A marca de um eixo: `R$ 750`, `R$ 2,5 mil`. */
+  axis: (value: number) => string;
   /** `12` ou `0,0045`. */
   quantity: (value: number, fractional: boolean) => string;
 };
@@ -24,6 +26,7 @@ const VISIBLE: Money = {
   hidden: false,
   brl: formatBRL,
   compact: formatCompactBRL,
+  axis: formatAxisBRL,
   quantity: formatQuantity,
 };
 
@@ -31,9 +34,19 @@ const HIDDEN: Money = {
   hidden: true,
   brl: () => MASK_BRL,
   compact: () => MASK_BRL,
+  axis: () => MASK_BRL,
   quantity: () => MASK_QUANTITY,
 };
 
 export function createMoney(hidden: boolean): Money {
   return hidden ? HIDDEN : VISIBLE;
+}
+
+/**
+ * `+R$ 10,00` / `−R$ 10,00` pelos formatadores da tela. Com o olho fechado sai
+ * só a máscara, sem o sinal: o sentido também é informação sobre o valor (o
+ * percentual, que fica à vista, diz se subiu).
+ */
+export function signedMoney(money: Money, value: number): string {
+  return money.hidden ? money.brl(value) : formatSignedBRL(value);
 }

@@ -1,57 +1,71 @@
 import { motion } from "motion/react";
 import { useId, useState, type PointerEvent } from "react";
-import { formatDay, spansYears } from "./performanceFormat";
+import { niceScale, spreadLabels, type NiceScale } from "../../lib/chartScale";
+import { isoDay, spansYears } from "../../lib/dates";
 import { DURATION, SPRING } from "../../lib/motion";
+import { useElementSize } from "../../lib/useElementSize";
+import { Swatch } from "./Legend";
 
 export type ChartSeries = {
   key: string;
   label: string;
-  /** Cor da linha (variável CSS); o texto nunca usa a cor da série. */
+  /** Cor da linha (variável CSS, uma `--series-*`); o texto nunca usa a cor da série. */
   color: string;
   /** Tracejado do SVG: a segunda pista, além da cor. */
   dash?: string;
   /** Preenche a área até a base (o patrimônio). */
   area?: boolean;
+  /**
+   * O peso no desenho (docs/design.md, "Gráficos e números"): `focus` é a
+   * série da mensagem (traço mais grosso, desenhada por cima, rótulo em
+   * negrito); `context` recua (traço fino). Padrão: `normal`.
+   */
+  weight?: "focus" | "normal" | "context";
   values: Array<number | null>;
 };
 
 type LineChartProps = {
   dates: string[];
   series: ChartSeries[];
+  /** O valor no balão do ponteiro e no rótulo da ponta. */
   format: (value: number) => string;
-  /** Resumo para o leitor de tela; os números estão na tabela. */
+  /** As marcas do eixo; recebe o passo, para escolher as casas (padrão: `format`). */
+  formatTick?: (value: number, step: number) => string;
+  /** Resumo para o leitor de tela, que começa pela conclusão; os números estão na tabela. */
   label: string;
   /** Inclui o zero na escala e desenha a linha dele (rentabilidade). */
   zeroLine?: boolean;
   /** A escala parte do zero (patrimônio). */
   fromZero?: boolean;
+  /**
+   * O nome e o último valor de cada série na ponta direita da linha (rótulo
+   * direto, em vez de legenda longe do dado). Num painel estreito (< 480 px)
+   * os rótulos saem para o desenho caber: quem usa mostra os valores em outro
+   * lugar nessa largura (a legenda que liga e desliga, por exemplo).
+   */
+  endLabels?: boolean;
 };
 
 const W = 640;
 const H = 220;
 const PAD_Y = 12;
+/** A distância mínima entre dois rótulos da ponta, em px (uma linha de texto pequeno). */
+const LABEL_GAP = 17;
+/** Altura de partida do desenho (e a de quem não mede, como o teste). */
+const FALLBACK_SIZE = { width: W, height: H };
+const STROKE: Record<NonNullable<ChartSeries["weight"]>, number> = { focus: 3, normal: 2, context: 1.5 };
+const LAYER: Record<NonNullable<ChartSeries["weight"]>, number> = { context: 0, normal: 1, focus: 2 };
 
-type Scale = { min: number; max: number };
-
-function scale(series: ChartSeries[], zeroLine: boolean, fromZero: boolean): Scale {
+function scaleOf(series: ChartSeries[], zeroLine: boolean, fromZero: boolean): NiceScale {
   const values = series.flatMap((s) => s.values.filter((v): v is number => v !== null && Number.isFinite(v)));
-  let min = Math.min(...values, ...(zeroLine || fromZero ? [0] : []));
-  let max = Math.max(...values, ...(zeroLine ? [0] : []));
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
-  if (max - min < 1e-9) {
-    const pad = Math.abs(max) * 0.05 || 1;
-    min -= pad;
-    max += pad;
-  }
-  const pad = (max - min) * 0.08;
-  return { min: fromZero ? min : min - pad, max: max + pad };
+  return niceScale(values, { includeZero: zeroLine || fromZero });
 }
 
 const xAt = (index: number, count: number) => (count <= 1 ? W / 2 : (index / (count - 1)) * W);
-const yAt = (value: number, s: Scale) => PAD_Y + (1 - (value - s.min) / (s.max - s.min)) * (H - 2 * PAD_Y);
+const yAt = (value: number, s: NiceScale) => PAD_Y + (1 - (value - s.min) / (s.max - s.min)) * (H - 2 * PAD_Y);
 
 /** Caminho da linha, interrompido onde falta valor. */
-function linePath(values: Array<number | null>, s: Scale): string {
+function linePath(values: Array<number | null>, s: NiceScale): string {
   let path = "";
   let pen = false;
   values.forEach((value, index) => {
@@ -65,38 +79,46 @@ function linePath(values: Array<number | null>, s: Scale): string {
   return path.trim();
 }
 
-function areaPath(values: Array<number | null>, s: Scale): string {
+function areaPath(values: Array<number | null>, s: NiceScale): string {
   const line = linePath(values, s);
   if (!line || values.includes(null)) return "";
   const base = yAt(Math.max(s.min, 0), s).toFixed(2);
   return `${line} L${xAt(values.length - 1, values.length).toFixed(2)} ${base} L${xAt(0, values.length).toFixed(2)} ${base} Z`;
 }
 
+/** O último valor que a série tem (a linha pode terminar antes do fim: índice publicado até ontem). */
+function lastValue(values: Array<number | null>): number | null {
+  for (let i = values.length - 1; i >= 0; i--) {
+    const value = values[i];
+    if (value !== null && value !== undefined && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
 /**
- * Linhas em SVG próprio: escala que cabe nos dados, grade discreta, a linha se
- * desenha ao entrar e, ao passar o ponteiro, uma régua vertical mostra o valor
- * de cada série no dia. O desenho é `role="img"` com um resumo; quem lê a tela
- * tem a tabela.
+ * Linhas em SVG próprio: escala redonda que cabe nos dados, grade discreta, a
+ * linha se desenha ao entrar e, ao passar o ponteiro, uma régua vertical
+ * mostra o valor de cada série no dia. O desenho é `role="img"` com um resumo;
+ * quem lê a tela tem a tabela.
  */
 export function LineChart({
   dates,
   series,
   format,
+  formatTick,
   label,
   zeroLine = false,
   fromZero = false,
+  endLabels = false,
 }: Readonly<LineChartProps>) {
   const [hover, setHover] = useState<number | null>(null);
-  const gradient = useId();
   const reveal = useId();
-  const s = scale(series, zeroLine, fromZero);
+  const plot = useElementSize(FALLBACK_SIZE);
+  const s = scaleOf(series, zeroLine, fromZero);
   const count = dates.length;
-  // As três marcas da escala (topo, meio e base), cada uma com nome fixo para a chave.
-  const ticks = [
-    { id: "top", value: s.max - (s.max - s.min) * 0.08 },
-    { id: "middle", value: (s.max + s.min) / 2 },
-    { id: "base", value: s.min + (fromZero ? 0 : (s.max - s.min) * 0.08) },
-  ];
+  const tickText = (value: number) => (formatTick ? formatTick(value, s.step) : format(value));
+  // A série da mensagem é desenhada por último, por cima das outras.
+  const layered = [...series].sort((a, b) => LAYER[a.weight ?? "normal"] - LAYER[b.weight ?? "normal"]);
 
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -108,16 +130,32 @@ export function LineChart({
   const hoverDate = hover === null ? undefined : dates[hover];
   const left = hover === null ? 0 : (xAt(hover, count) / W) * 100;
 
+  // Os rótulos da ponta: na altura do último valor de cada série, afastados
+  // para não se encostarem (em px da altura real do desenho).
+  const ends = endLabels
+    ? series.flatMap((line) => {
+        const value = lastValue(line.values);
+        return value === null ? [] : [{ line, value, y: (yAt(value, s) / H) * plot.height }];
+      })
+    : [];
+  const spread = spreadLabels(
+    ends.map((end) => end.y),
+    LABEL_GAP,
+    LABEL_GAP / 2,
+    Math.max(plot.height - LABEL_GAP / 2, LABEL_GAP / 2),
+  );
+
   return (
-    <div className="chart">
+    <div className={`chart${endLabels ? " chart--labels" : ""}`}>
       <div className="chart__axis" aria-hidden="true">
-        {ticks.map((tick) => (
-          <span key={tick.id} className="chart__tick" style={{ top: `${(yAt(tick.value, s) / H) * 100}%` }}>
-            {format(tick.value)}
+        {s.ticks.map((tick) => (
+          <span key={tick} className="chart__tick" style={{ top: `${(yAt(tick, s) / H) * 100}%` }}>
+            {tickText(tick)}
           </span>
         ))}
       </div>
       <div
+        ref={plot.ref}
         className="chart__plot"
         onPointerMove={onMove}
         onPointerDown={onMove}
@@ -131,39 +169,38 @@ export function LineChart({
           aria-label={label}
         >
           <defs>
-            <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="var(--perf-portfolio)" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="var(--perf-portfolio)" stopOpacity="0" />
-            </linearGradient>
+            {series
+              .filter((line) => line.area)
+              .map((line) => (
+                <linearGradient key={line.key} id={`${reveal}-${line.key}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor={line.color} stopOpacity="0.28" />
+                  <stop offset="100%" stopColor={line.color} stopOpacity="0" />
+                </linearGradient>
+              ))}
             {/* As linhas se revelam da esquerda para a direita por um recorte, não
                 por `pathLength`: com `vector-effect: non-scaling-stroke` o Chrome mede
                 o tracejado da animação em pixels de tela, e num gráfico mais largo que
                 o viewBox a linha ficava cortada no meio (e perdia o próprio tracejado). */}
             <clipPath id={reveal}>
-              <motion.rect
-                x={0}
-                y={0}
-                height={H}
-                initial={{ width: 0 }}
-                animate={{ width: W }}
-                transition={SPRING.value}
-              />
+              <motion.rect x={0} y={0} height={H} initial={{ width: 0 }} animate={{ width: W }} transition={SPRING.value} />
             </clipPath>
           </defs>
-          {ticks.map((tick) => (
-            <line key={tick.id} className="chart__grid" x1={0} x2={W} y1={yAt(tick.value, s)} y2={yAt(tick.value, s)} />
-          ))}
+          {s.ticks.map((tick) =>
+            zeroLine && tick === 0 ? null : (
+              <line key={tick} className="chart__grid" x1={0} x2={W} y1={yAt(tick, s)} y2={yAt(tick, s)} />
+            ),
+          )}
           {zeroLine && <line className="chart__zero" x1={0} x2={W} y1={yAt(0, s)} y2={yAt(0, s)} />}
-          {series.map((line) => {
+          {layered.map((line) => {
             const d = linePath(line.values, s);
             const area = line.area ? areaPath(line.values, s) : "";
             const lone = count === 1 && line.values[0] !== null && line.values[0] !== undefined;
             return (
-              <g key={line.key} data-series={line.key} clipPath={`url(#${reveal})`}>
+              <g key={line.key} data-series={line.key} data-weight={line.weight ?? "normal"} clipPath={`url(#${reveal})`}>
                 {area && (
                   <motion.path
                     d={area}
-                    fill={`url(#${gradient})`}
+                    fill={`url(#${reveal}-${line.key})`}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ duration: DURATION.slow }}
@@ -174,7 +211,7 @@ export function LineChart({
                     d={d}
                     fill="none"
                     stroke={line.color}
-                    strokeWidth={2}
+                    strokeWidth={STROKE[line.weight ?? "normal"]}
                     strokeDasharray={line.dash}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -211,7 +248,7 @@ export function LineChart({
               );
             })}
             <div className={`chart__tooltip${left > 60 ? " is-left" : ""}`} style={{ left: `${left}%` }} aria-hidden="true">
-              <strong className="chart__tooltip-date">{formatDay(hoverDate, true)}</strong>
+              <strong className="chart__tooltip-date">{isoDay(hoverDate, true)}</strong>
               {series.map((line) => {
                 const value = line.values[hover];
                 return (
@@ -226,12 +263,28 @@ export function LineChart({
           </>
         )}
       </div>
+      {endLabels && (
+        <div className="chart__ends" aria-hidden="true" data-testid="chart-ends">
+          {ends.map((end, index) => (
+            <span
+              key={end.line.key}
+              className={`chart__end${end.line.weight === "focus" ? " is-focus" : ""}`}
+              style={{ top: `${spread[index] ?? end.y}px` }}
+            >
+              <Swatch color={end.line.color} dash={end.line.dash} />
+              <span className="chart__end-name">{end.line.label}</span>
+              <strong>{format(end.value)}</strong>
+            </span>
+          ))}
+        </div>
+      )}
       {count > 0 && (
         <div className="chart__dates" aria-hidden="true">
-          <span>{formatDay(dates[0] ?? "", spansYears(dates[0], dates[count - 1]))}</span>
-          {count > 1 && <span>{formatDay(dates[count - 1] ?? "", spansYears(dates[0], dates[count - 1]))}</span>}
+          <span>{isoDay(dates[0] ?? "", spansYears(dates[0], dates[count - 1]))}</span>
+          {count > 1 && <span>{isoDay(dates[count - 1] ?? "", spansYears(dates[0], dates[count - 1]))}</span>}
         </div>
       )}
     </div>
   );
 }
+

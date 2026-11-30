@@ -1,24 +1,21 @@
 /*
- * Risco. As marcas do risco × retorno reaproveitam as cores validadas do
- * Desempenho (carteira âmbar, Ibovespa violeta, ativos no azul do CDI), cada
- * uma com a própria forma (bolha, losango, quadrado). A correlação é
- * divergente: laranja-avermelhado quando os ativos andam juntos, azul quando
- * andam em sentidos opostos, transparente (o fundo do painel) no zero. A tinta
+ * Risco. A carteira e o Ibovespa usam as séries comuns de `styles/tokens.css`
+ * (`--series-portfolio`, `--series-ibov`); os ativos ainda têm cor própria
+ * (`--risk-asset`), cada marca com a própria forma (bolha, losango,
+ * quadrado). A correlação é divergente: laranja-avermelhado quando os ativos
+ * andam juntos, azul quando andam em sentidos opostos, transparente (o fundo
+ * do painel) no zero. A tinta
  * vai até 45%: o número escrito na célula mantém contraste ≥ 4,5:1 nos dois
  * temas, e é ele, não a cor, quem diz o valor.
  */
 :root {
   --risk-asset: #338ced;
-  --risk-portfolio: #d28e05;
-  --risk-benchmark: #9887ef;
   --risk-pos: #f0605d;
   --risk-neg: #338ced;
 }
 
 [data-theme="light"] {
   --risk-asset: #257de0;
-  --risk-portfolio: #b97800;
-  --risk-benchmark: #6a4ce2;
   --risk-pos: #d8383a;
   --risk-neg: #257de0;
 }
@@ -26,8 +23,6 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     --risk-asset: #257de0;
-    --risk-portfolio: #b97800;
-    --risk-benchmark: #6a4ce2;
     --risk-pos: #d8383a;
     --risk-neg: #257de0;
   }
@@ -110,13 +105,13 @@ a.risk-link {
 .risk-key--portfolio {
   width: 11px;
   height: 11px;
-  background: var(--risk-portfolio);
+  background: var(--series-portfolio);
   transform: rotate(45deg);
 }
 
 .risk-key--benchmark {
   border-radius: 2px;
-  background: var(--risk-benchmark);
+  background: var(--series-ibov);
 }
 
 .bubble-chart {
@@ -211,7 +206,7 @@ a.risk-link {
   position: absolute;
   inset: 2px;
   border-radius: 2px;
-  background: var(--risk-portfolio);
+  background: var(--series-portfolio);
   box-shadow: 0 0 0 2px var(--surface-strong);
   transform: rotate(45deg);
   content: "";
@@ -219,7 +214,7 @@ a.risk-link {
 
 .bubble--benchmark {
   border-radius: 3px;
-  background: var(--risk-benchmark);
+  background: var(--series-ibov);
   box-shadow: 0 0 0 2px var(--surface-strong);
 }
 

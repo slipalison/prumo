@@ -11,7 +11,7 @@ import type {
   Score,
 } from "../api/analysisTypes";
 import { CLASS_META } from "./assetClasses";
-import { formatPercent, joinNames, plural } from "./format";
+import { formatPercent, formatSignedPercent, joinNames, plural } from "./format";
 import { formatRuleValue, type RuleText, type WarningAction } from "./healthText";
 import type { Money } from "./money";
 
@@ -365,13 +365,6 @@ function qualityCoverage(covered: number, total: number, failing: string[], labe
   return `${base}${notApplicable}${below}`;
 }
 
-/** `+1,23%` / `−0,40%`: o sinal diz o sentido sem depender da cor. */
-export function formatSignedPercent(value: number): string {
-  const text = formatPercent(Math.abs(value), 2);
-  if (Math.abs(value) < 0.005) return formatPercent(0, 2);
-  return value > 0 ? `+${text}` : `−${text}`;
-}
-
 /** `25/11/2026` a partir de `2026-11-25`. */
 function day(iso: string): string {
   const [year, month, date] = iso.split("-");
@@ -383,7 +376,7 @@ type Explainer = (result: RuleResult, money: Money) => string | null;
 
 const benchmarkExplanation: Explainer = ({ detail }) =>
   detail?.kind === "benchmark"
-    ? `De ${day(detail.from)} a ${day(detail.to)} a carteira rendeu ${formatSignedPercent(detail.portfolio_percent)}; o ${BENCHMARK_LABEL[detail.benchmark]}, ${formatSignedPercent(detail.benchmark_percent)}.`
+    ? `De ${day(detail.from)} a ${day(detail.to)} a carteira rendeu ${formatSignedPercent(detail.portfolio_percent, 2)}; o ${BENCHMARK_LABEL[detail.benchmark]}, ${formatSignedPercent(detail.benchmark_percent, 2)}.`
     : null;
 
 const qualityExplanation: Explainer = ({ detail }) =>

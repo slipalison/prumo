@@ -107,6 +107,21 @@ describe("Panel", () => {
     expect(container.querySelector(".panel__head")).toBeNull();
     expect(screen.getByRole("region", { name: "Sem título" })).toBeInTheDocument();
   });
+
+  it("com título-conclusão, o subtítulo diz o que o gráfico mede e descreve a região", () => {
+    const { container, rerender } = render(
+      <Panel title="A carteira rendeu 96% do CDI em 12 meses" subtitle="Rentabilidade acumulada, de 25/11/2025 a 25/11/2026">
+        <p>gráfico</p>
+      </Panel>,
+    );
+    const region = screen.getByRole("region", { name: "A carteira rendeu 96% do CDI em 12 meses" });
+    expect(region).toHaveAccessibleDescription("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026");
+    expect(container.querySelector(".panel__subtitle")).toHaveTextContent("Rentabilidade acumulada");
+    // Sem subtítulo, nada a descrever.
+    rerender(<Panel title="Mês a mês">x</Panel>);
+    expect(container.querySelector(".panel__subtitle")).toBeNull();
+    expect(screen.getByRole("region", { name: "Mês a mês" })).not.toHaveAttribute("aria-describedby");
+  });
 });
 
 describe("StatStrip", () => {

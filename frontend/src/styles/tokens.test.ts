@@ -84,6 +84,35 @@ describe("contraste do texto sobre o painel (AA, 4,5:1, nos dois temas)", () => 
   });
 });
 
+/** As cores das séries dos gráficos: elemento gráfico que informa, 3:1 sobre o painel. */
+const SERIES = ["--series-portfolio", "--series-cdi", "--series-ipca", "--series-ibov", "--series-ifix", "--series-context"];
+
+describe("cores das séries dos gráficos (3:1 sobre o painel, nos dois temas)", () => {
+  for (const theme of THEMES) {
+    for (const name of SERIES) {
+      it(`${name} no tema ${theme.name}`, () => {
+        const mark = parseColor(value(theme.body, name)).rgb;
+        const panel = over(value(theme.body, "--surface-strong"), value(theme.body, "--bg"));
+        expect(contrast(mark, panel)).toBeGreaterThanOrEqual(3);
+      });
+    }
+  }
+
+  it("o cinza de contexto recua: fica abaixo do texto apagado, para não competir com a série da mensagem", () => {
+    for (const theme of THEMES) {
+      const panel = over(value(theme.body, "--surface-strong"), value(theme.body, "--bg"));
+      const context = contrast(parseColor(value(theme.body, "--series-context")).rgb, panel);
+      const subtle = contrast(parseColor(value(theme.body, "--text-subtle")).rgb, panel);
+      expect(context, theme.name).toBeLessThan(subtle);
+    }
+  });
+
+  it('o tema "do sistema" claro repete as séries do claro', () => {
+    const system = block(tokens.slice(tokens.indexOf(":root:not([data-theme]) {")), ":root:not([data-theme])");
+    for (const name of SERIES) expect(value(system, name), name).toBe(value(THEMES[1]?.body ?? "", name));
+  });
+});
+
 describe("movimento", () => {
   it("o CSS e o motion usam as mesmas durações", () => {
     const root = THEMES[0]?.body ?? "";

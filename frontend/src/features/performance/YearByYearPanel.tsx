@@ -3,7 +3,9 @@ import { useId, useState } from "react";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { cx } from "../../lib/cx";
-import { formatDay, formatSignedPercent, MONTH_NAMES, MONTHS, monthLabel, trend } from "./performanceFormat";
+import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
+import { direction } from "../../lib/story";
 
 type Mode = "year" | "accumulated";
 
@@ -87,7 +89,7 @@ function monthStats(perf: Performance, compare: BenchmarkCode | null): Stat[] {
     items.push({
       id: "best",
       label: "Melhor mês",
-      value: formatSignedPercent(summary.best.return_percent),
+      value: formatSignedPercent(summary.best.return_percent, 2),
       detail: monthLabel(summary.best.month, summary.best.year),
     });
   }
@@ -95,7 +97,7 @@ function monthStats(perf: Performance, compare: BenchmarkCode | null): Stat[] {
     items.push({
       id: "worst",
       label: "Pior mês",
-      value: formatSignedPercent(summary.worst.return_percent),
+      value: formatSignedPercent(summary.worst.return_percent, 2),
       detail: monthLabel(summary.worst.month, summary.worst.year),
     });
   }
@@ -131,7 +133,7 @@ function Cell({ value, digits }: Readonly<{ value: number | null | undefined; di
       </td>
     );
   }
-  return <td className={`is-${trend(value)}`}>{formatSignedPercent(value, digits)}</td>;
+  return <td className={`is-${direction(value)}`}>{formatSignedPercent(value, digits)}</td>;
 }
 
 function YearTable({ perf, mode, compare }: Readonly<{ perf: Performance; mode: Mode; compare: Compare }>) {
@@ -154,7 +156,7 @@ function YearTable({ perf, mode, compare }: Readonly<{ perf: Performance; mode: 
           <thead>
             <tr>
               <th scope="col">Ano</th>
-              {MONTHS.map((m, i) => (
+              {MONTH_ABBR.map((m, i) => (
                 <th key={m} scope="col">
                   <abbr title={MONTH_NAMES[i]}>{m}</abbr>
                 </th>
@@ -171,7 +173,7 @@ function YearTable({ perf, mode, compare }: Readonly<{ perf: Performance; mode: 
       </div>
       {lagging && compare && (
         <p className="field__hint year-table__note">
-          {compare.label} publicado até {formatDay(lagging, true)}.
+          {compare.label} publicado até {isoDay(lagging, true)}.
         </p>
       )}
     </>
@@ -193,9 +195,9 @@ function YearRows({
         <th scope="row">{row.year}</th>
         {/* As colunas são os doze meses, fixos: o mês é a chave. */}
         {months.map((value, i) => (
-          <Cell key={MONTHS[i]} value={value} digits={digits} />
+          <Cell key={MONTH_ABBR[i]} value={value} digits={digits} />
         ))}
-        <td className={cx("month-table__total", `is-${trend(total)}`)}>{formatSignedPercent(total, digits)}</td>
+        <td className={cx("month-table__total", `is-${direction(total)}`)}>{formatSignedPercent(total, digits)}</td>
       </tr>
       {compare && (
         <tr className="year-table__index">
@@ -203,7 +205,7 @@ function YearRows({
             <span className="sr-only">{row.year}, </span>
             {compare.label}
           </th>
-          {MONTHS.map((month, i) => (
+          {MONTH_ABBR.map((month, i) => (
             <Cell key={month} value={(accumulated ? index?.accumulated : index?.months)?.[i]} digits={digits} />
           ))}
           <Cell value={accumulated ? index?.accumulated_percent : index?.return_percent} digits={digits} />

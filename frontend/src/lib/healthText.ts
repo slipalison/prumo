@@ -3,6 +3,7 @@ import type { GapPayer, HealthWarning, RuleUnit } from "../api/healthTypes";
 import { CLASS_META } from "./assetClasses";
 import { formatPercent, plural } from "./format";
 import type { Money } from "./money";
+import { MONTH_SHORT } from "./dates";
 
 /**
  * As regras como a pessoa as lê: onde o limite entra na frase e o porquê. O
@@ -25,16 +26,15 @@ export function formatRuleValue(unit: RuleUnit, value: number): string {
   return formatPercent(value, Number.isInteger(value) ? 0 : 2);
 }
 
-const MONTH_NAMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 /** `2026-02` vira `fev/2026`. */
 function monthLabel(yearMonth: string): string {
   const [year, month] = yearMonth.split("-");
-  return `${MONTH_NAMES[Number(month) - 1] ?? month}/${year}`;
+  return `${MONTH_SHORT[Number(month) - 1] ?? month}/${year}`;
 }
 
 function monthNames(months: number[]): string {
-  return months.map((m) => MONTH_NAMES[m - 1] ?? String(m)).join(", ");
+  return months.map((m) => MONTH_SHORT[m - 1] ?? String(m)).join(", ");
 }
 
 function payerSentence(payers: GapPayer[]): string {

@@ -7,8 +7,10 @@ import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
-import { LineChart, type ChartSeries } from "../performance/LineChart";
-import { formatDay, formatSignedPercent, spansYears } from "../performance/performanceFormat";
+import { Swatch } from "../../components/chart/Legend";
+import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
+import { isoDay, spansYears } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
 import { CURVE_REASON_TEXT } from "./compareText";
 
 const PERIODS: Array<{ id: ComparePeriod; label: string }> = [
@@ -37,22 +39,14 @@ const ASSET_LINES: ReadonlyArray<{ color: string; dash?: string }> = [
 ];
 
 const OTHER_LINES: Record<string, { color: string; dash?: string }> = {
-  portfolio: { color: "var(--perf-portfolio)" },
-  cdi: { color: "var(--perf-cdi)", dash: "7 5" },
-  ibov: { color: "var(--perf-ibov)", dash: "12 5 2 5" },
+  portfolio: { color: "var(--series-portfolio)" },
+  cdi: { color: "var(--series-cdi)", dash: "7 5" },
+  ibov: { color: "var(--series-ibov)", dash: "12 5 2 5" },
 };
 
 function lineOf(curve: CompareCurve, assetIndex: number): { color: string; dash?: string } {
   if (curve.kind === "asset") return ASSET_LINES[assetIndex % ASSET_LINES.length] ?? { color: "var(--text-muted)" };
   return OTHER_LINES[curve.key] ?? { color: "var(--text-muted)" };
-}
-
-function Swatch({ color, dash }: Readonly<{ color: string; dash?: string }>) {
-  return (
-    <svg className="legend__swatch" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true">
-      <line x1="1" x2="25" y1="5" y2="5" stroke={color} strokeWidth="2.5" strokeDasharray={dash} strokeLinecap="round" />
-    </svg>
-  );
 }
 
 type Chosen = { period: ComparePeriod; totalReturn: boolean; alignStart: boolean; portfolio: boolean; benchmarks: CompareIndex[] };
@@ -183,7 +177,7 @@ function Curves({ data, refreshing }: Readonly<{ data: CompareReturns; refreshin
     values: curve.values,
   }));
   const summary = drawn
-    .map(({ curve }) => `${curve.name} ${curve.return_percent === null ? "sem dado" : formatSignedPercent(curve.return_percent)}`)
+    .map(({ curve }) => `${curve.name} ${curve.return_percent === null ? "sem dado" : formatSignedPercent(curve.return_percent, 2)}`)
     .join(", ");
   const converted = data.series.some((curve) => curve.converted_to_brl);
   const portfolioOn = data.series.some((curve) => curve.kind === "portfolio" && curve.reason === null);
@@ -204,8 +198,8 @@ function Curves({ data, refreshing }: Readonly<{ data: CompareReturns; refreshin
                 <span className="field__hint">{CURVE_REASON_TEXT[curve.reason]}</span>
               ) : (
                 <>
-                  <strong>{curve.return_percent === null ? "—" : formatSignedPercent(curve.return_percent)}</strong>
-                  {late && curve.starts_on && <span className="field__hint">começa em {formatDay(curve.starts_on, true)}</span>}
+                  <strong>{curve.return_percent === null ? "—" : formatSignedPercent(curve.return_percent, 2)}</strong>
+                  {late && curve.starts_on && <span className="field__hint">começa em {isoDay(curve.starts_on, true)}</span>}
                 </>
               )}
             </li>
@@ -218,13 +212,13 @@ function Curves({ data, refreshing }: Readonly<{ data: CompareReturns; refreshin
           series={chartSeries}
           format={(value) => formatSignedPercent(value, 1)}
           zeroLine
-          label={`Rentabilidade de ${formatDay(data.from, withYear)} a ${formatDay(data.to, withYear)}: ${summary}.`}
+          label={`Rentabilidade de ${isoDay(data.from, withYear)} a ${isoDay(data.to, withYear)}: ${summary}.`}
         />
       ) : (
         <p className="data-table__empty">Ainda não há dois fechamentos para desenhar a comparação.</p>
       )}
       <p className="field__hint compare-curves__range">
-        De {formatDay(data.from, true)} a {formatDay(data.to, true)}
+        De {isoDay(data.from, true)} a {isoDay(data.to, true)}
         {data.align_start && ", com o início igualado"}
         {data.total_return ? ", com proventos brutos reinvestidos na data ex" : ", só o preço dos ativos"}.
       </p>

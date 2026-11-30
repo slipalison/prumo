@@ -13,7 +13,12 @@ import {
 } from "../../test/performanceHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
-import { formatDay, formatSignedPercent, spansYears, trend, versusText } from "./performanceFormat";
+import { isoDay, spansYears } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
+import { direction } from "../../lib/story";
+
+/** O painel da rentabilidade: o título é a conclusão, que muda com o dado. */
+const RETURNS = /^A carteira (rendeu|caiu)|^Rentabilidade da carteira/;
 
 /** Os caminhos pedidos, na ordem. */
 let asked: string[] = [];
@@ -115,11 +120,16 @@ describe("Desempenho", () => {
     expect(within(year).getByText("+1,23%")).toBeInTheDocument();
     expect(year).toHaveTextContent("1,13% acima do CDI");
     expect(year).toHaveTextContent("(1.215% do CDI)");
+    // A comparação com o CDI leva a direção e o tom; o número fica sem cor.
+    expect(within(year).getByText(/acima do CDI/)).toHaveClass("delta--good");
+    expect(year).not.toHaveClass("stat--up");
     expect(year).toHaveTextContent("a série ainda não tem 12 meses");
     expect(await openTip(user, year, "Sobre Últimos 12 meses")).toHaveTextContent(/De 23\/11\/2026 a 25\/11\/2026\. O CDI rendeu \+0,10% no período\./);
     const since = await stat("Desde o início");
     expect(within(since).getByText("−0,20%")).toBeInTheDocument();
     expect(since).toHaveTextContent("0,30% abaixo do CDI");
+    expect(within(since).getByText(/abaixo do CDI/)).toHaveClass("delta--bad");
+    expect(since).not.toHaveClass("stat--down");
 
     expect(await stat("Aplicado")).toHaveTextContent("R$ 1.500,00");
     expect(await stat("Proventos")).toHaveTextContent("R$ 12,50");
@@ -132,7 +142,7 @@ describe("Desempenho", () => {
     expect(within(worth).getByRole("img", { name: /Patrimônio de 23\/11 a 25\/11: R\$\s1\.490,00, com R\$\s1\.500,00 aportados/ })).toBeInTheDocument();
     expect(await openTip(user, worth, "Como ler patrimônio × aportado")).toHaveTextContent(/O ponto de hoje \(25\/11\) usa o preço do momento/);
 
-    const returns = screen.getByRole("region", { name: "Rentabilidade contra os índices" });
+    const returns = screen.getByRole("region", { name: RETURNS });
     expect(within(returns).getByRole("img", { name: /carteira \+1,23%, CDI \+0,10%, IPCA sem dado, Ibovespa −0,43%, IFIX \+0,61%/ })).toBeInTheDocument();
     const notes = await openTip(user, returns, "De quando é cada índice");
     expect(notes).toHaveTextContent(/Ibovespa até 24\/11\/2026/);
@@ -183,10 +193,35 @@ describe("Desempenho", () => {
     expect(within(await stat("Últimos 12 meses")).getByText("+1,23%")).toBeInTheDocument();
   });
 
+  it("rentabilidade: o título é a conclusão, a carteira é a linha da mensagem e cada linha tem o nome na ponta", async () => {
+    serve(worthFixture(), perfFixture());
+    await open();
+    const returns = await screen.findByRole("region", { name: "A carteira rendeu 1.215% do CDI desde 23/11/2026" });
+    expect(returns).toHaveAccessibleDescription("Rentabilidade acumulada, de 23/11/2026 a 25/11/2026");
+    // O resumo do leitor de tela começa pela conclusão.
+    expect(within(returns).getByRole("img", { name: /^A carteira rendeu 1\.215% do CDI desde 23\/11\/2026\. Rentabilidade acumulada/ })).toBeInTheDocument();
+    const plot = within(returns).getByTestId("chart-plot");
+    // A carteira por cima e mais grossa; o CDI na cor dele; os outros índices em cinza.
+    const layers = [...plot.querySelectorAll("[data-series]")].map((g) => g.getAttribute("data-series"));
+    expect(layers.at(-1)).toBe("portfolio");
+    expect(plot.querySelector('[data-series="portfolio"]')).toHaveAttribute("data-weight", "focus");
+    expect(plot.querySelector('[data-series="cdi"] path')).toHaveAttribute("stroke", "var(--series-cdi)");
+    expect(plot.querySelector('[data-series="ibov"] path')).toHaveAttribute("stroke", "var(--series-context)");
+    // Rótulo direto: o nome e o último valor de cada linha, sem depender de legenda.
+    const ends = within(returns).getByTestId("chart-ends");
+    expect(ends).toHaveTextContent("Sua carteira+1,23%");
+    expect(ends).toHaveTextContent("CDI+0,10%");
+    expect(ends).toHaveTextContent("Ibovespa−0,43%");
+    expect(ends.querySelector(".is-focus")).toHaveTextContent("Sua carteira");
+    // O eixo em números redondos, com o zero.
+    const ticks = [...returns.querySelectorAll(".chart__tick")].map((t) => t.textContent);
+    expect(ticks).toEqual(["−0,5%", "0,0%", "+0,5%", "+1,0%", "+1,5%"]);
+  });
+
   it("a legenda liga e desliga cada índice", async () => {
     serve(worthFixture(), perfFixture());
     const { user } = await open();
-    const returns = await screen.findByRole("region", { name: "Rentabilidade contra os índices" });
+    const returns = await screen.findByRole("region", { name: RETURNS });
     const plot = () => within(returns).getByTestId("chart-plot");
     expect(plot().querySelectorAll("[data-series]")).toHaveLength(5);
     expect(plot().querySelector('[data-series="ifix"]')).not.toBeNull();
@@ -202,7 +237,7 @@ describe("Desempenho", () => {
   it("o ponteiro mostra o valor de cada linha no dia", async () => {
     serve(worthFixture(), perfFixture());
     await open();
-    const returns = await screen.findByRole("region", { name: "Rentabilidade contra os índices" });
+    const returns = await screen.findByRole("region", { name: RETURNS });
     const plot = within(returns).getByTestId("chart-plot");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({
       left: 0, top: 0, width: 300, height: 220, right: 300, bottom: 220, x: 0, y: 0, toJSON: () => ({}),
@@ -210,7 +245,7 @@ describe("Desempenho", () => {
     fireEvent.pointerMove(plot, { clientX: 150 });
     const tooltip = plot.querySelector(".chart__tooltip");
     expect(tooltip).toHaveTextContent("24/11/2026");
-    expect(tooltip).toHaveTextContent("Sua carteira+1,0%");
+    expect(tooltip).toHaveTextContent("Sua carteira+1,00%");
     expect(tooltip).toHaveTextContent("IPCA—");
     fireEvent.pointerMove(plot, { clientX: 300 });
     expect(plot.querySelector(".chart__tooltip")).toHaveClass("is-left");
@@ -279,7 +314,7 @@ describe("Desempenho", () => {
     // As pontas do eixo levam o ano.
     expect(worthCard.querySelector(".chart__dates")).toHaveTextContent("01/03/2023");
     expect(await stat("Proventos")).toHaveTextContent(`R$ ${(dates.length - 1).toLocaleString("pt-BR")},00`);
-    const returns = screen.getByRole("region", { name: "Rentabilidade contra os índices" });
+    const returns = screen.getByRole("region", { name: RETURNS });
     expect(within(returns).getByRole("img", { name: /de 01\/03\/2023 a 25\/11\/2026/ })).toBeInTheDocument();
 
     const yearPanel = screen.getByRole("region", { name: "Ano a ano" });
@@ -338,17 +373,15 @@ describe("formatação do desempenho", () => {
     expect(spansYears("2025-12-31", "2026-01-02")).toBe(true);
     expect(spansYears("2026-01-01", "2026-11-25")).toBe(false);
     expect(spansYears(undefined, "2026-11-25")).toBe(false);
-    expect(formatDay("2026-11-05")).toBe("05/11");
-    expect(formatDay("2026-11-05", true)).toBe("05/11/2026");
-    expect(formatDay("x")).toBe("x");
-    expect(formatSignedPercent(1.234)).toBe("+1,23%");
+    expect(isoDay("2026-11-05")).toBe("05/11");
+    expect(isoDay("2026-11-05", true)).toBe("05/11/2026");
+    expect(isoDay("x")).toBe("x");
+    expect(formatSignedPercent(1.234, 2)).toBe("+1,23%");
     expect(formatSignedPercent(-0.5, 1)).toBe("−0,5%");
-    expect(formatSignedPercent(0.001)).toBe("0,00%");
-    expect(trend(null)).toBe("flat");
-    expect(trend(0.001)).toBe("flat");
-    expect(trend(2)).toBe("up");
-    expect(trend(-2)).toBe("down");
-    expect(versusText(0)).toBe("igual ao CDI");
-    expect(versusText(1.5)).toBe("1,50% acima do CDI");
+    expect(formatSignedPercent(0.001, 2)).toBe("0,00%");
+    expect(direction(null)).toBe("flat");
+    expect(direction(0.001)).toBe("flat");
+    expect(direction(2)).toBe("up");
+    expect(direction(-2)).toBe("down");
   });
 });

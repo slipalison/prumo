@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Asset } from "../../api/types";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Disclosure } from "../../components/Disclosure";
@@ -9,6 +9,7 @@ import { cx } from "../../lib/cx";
 import { formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useWidth } from "../../lib/useElementSize";
 import { Sankey } from "./Sankey";
 import { useNarrow } from "./useNarrow";
 import "./panel.css";
@@ -69,20 +70,6 @@ function StackedBars({ nodes, headings }: Readonly<{ nodes: CompositionNode[]; h
 /** Abaixo desta largura de painel o diagrama fica apertado (texto minúsculo): só as barras. */
 const MIN_DIAGRAM_WIDTH = 600;
 
-/** A largura do elemento, acompanhando o redimensionamento (0 sem `ResizeObserver`). */
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
-
 /** As colunas da tabela da composição, com os valores pelos formatadores que respeitam o olho fechado. */
 function compositionColumns(money: Money, headings: string[]): Array<DataColumn<CompositionNode>> {
   return [
@@ -102,7 +89,8 @@ function compositionColumns(money: Money, headings: string[]): Array<DataColumn<
  */
 export function CompositionPanel({ assets }: Readonly<{ assets: Asset[] }>) {
   const money = useMoney();
-  const { ref, width } = useWidth<HTMLDivElement>();
+  // 0 enquanto não mede (sem `ResizeObserver`): o diagrama fica, e a largura decide depois.
+  const { ref, width } = useWidth(0);
   const narrow = useNarrow() || (width > 0 && width < MIN_DIAGRAM_WIDTH);
   const [level, setLevel] = useState<CompositionLevel>("asset");
   const [chosen, setChosen] = useState<View>("diagram");

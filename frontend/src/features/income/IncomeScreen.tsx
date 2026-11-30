@@ -20,6 +20,7 @@ import { FoldPanel } from "./FoldPanel";
 import { IncomeGoalCard } from "./IncomeGoalCard";
 import { IncomeProjectionPanel } from "./IncomeProjectionPanel";
 import { IncomeHistory } from "./IncomeHistory";
+import { monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
@@ -89,6 +90,8 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   const recentShown = recent.data ? only(recent.data) : undefined;
   const upcoming = only(summary.upcoming);
   const estimate = <EstimateCard estimate={summary.estimate} />;
+  const goal = summary.goal?.target ?? null;
+  const monthly = monthlyTitle(summary.months, summary.today, goal, money);
 
   return (
     <>
@@ -101,8 +104,8 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
 
       {/* O mês a mês e o que vem aí têm a mesma altura: a lista de pagamentos rola por dentro. */}
       <Grid cols="main-aside" className="income-mid">
-        <Panel title="Mês a mês" className="income-chart">
-          <MonthlyBars months={summary.months} goal={summary.goal?.target ?? null} />
+        <Panel title={monthly} subtitle={monthlySubtitle(summary.months)} className="income-chart">
+          <MonthlyBars months={summary.months} today={summary.today} goal={goal} conclusion={monthly} />
         </Panel>
         <div className="income-side">
           <Panel title="Próximos pagamentos" className="income-upcoming" actions={chip}>

@@ -130,7 +130,12 @@ describe("Renda: com proventos", () => {
     const legend = screen.getByRole("list", { name: "Legenda" });
     expect(within(legend).getByText(/Recebido/)).toBeInTheDocument();
     expect(within(legend).getByText(/A receber/)).toBeInTheDocument();
-    expect(within(legend).getByText(/Meta mensal/)).toBeInTheDocument();
+    // A meta é referência: o rótulo vai na própria linha, não na legenda.
+    expect(within(legend).queryByText(/Meta mensal/)).toBeNull();
+    expect(document.querySelector(".income-bars__goal-label")).toHaveTextContent(/meta R\$\s500,00/);
+    // O título é a conclusão; embaixo, o que o gráfico mede.
+    const monthly = screen.getByRole("region", { name: /^Nenhum dos 11 meses fechados chegou à meta de R\$\s500,00$/ });
+    expect(monthly).toHaveAccessibleDescription(/^Proventos líquidos por mês, de dez\/2025 a nov\/2026$/);
 
     // Próximos pagamentos.
     const upcoming = screen.getByRole("heading", { name: "Próximos pagamentos" }).closest("section");

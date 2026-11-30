@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { formatPercent } from "../../lib/format";
 import { cx } from "../../lib/cx";
-import { formatSignedPercent } from "../performance/performanceFormat";
+import { formatSignedPercent } from "../../lib/format";
 import { placeLabels, type Side } from "./labels";
 import { formatVolatility, niceTicks } from "./riskFormat";
 
@@ -164,7 +164,7 @@ export function BubbleChart({ bubbles, label }: Readonly<BubbleChartProps>) {
             <span className="chart__tooltip-row">
               <span />
               <span>Retorno</span>
-              <strong>{formatSignedPercent(focused.y)}</strong>
+              <strong>{formatSignedPercent(focused.y, 2)}</strong>
             </span>
             {focused.weight !== undefined && (
               <span className="chart__tooltip-row">

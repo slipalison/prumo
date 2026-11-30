@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ANALYSIS_RULE_IDS } from "../api/analysisTypes";
 import { defaultAnalysisRules, result } from "../test/analysisHandlers";
+import { formatSignedPercent } from "./format";
 import {
   attentionText,
   COUNT_MAX,
-  formatSignedPercent,
   limitCell,
   limitLabel,
   noDataText,
@@ -102,9 +102,9 @@ describe("texto da Análise", () => {
   });
 
   it("o sinal diz o sentido sem depender da cor", () => {
-    expect(formatSignedPercent(9.4)).toBe("+9,40%");
-    expect(formatSignedPercent(-12.8)).toBe("−12,80%");
-    expect(formatSignedPercent(0.001)).toBe("0,00%");
+    expect(formatSignedPercent(9.4, 2)).toBe("+9,40%");
+    expect(formatSignedPercent(-12.8, 2)).toBe("−12,80%");
+    expect(formatSignedPercent(0.001, 2)).toBe("0,00%");
   });
 });
 

@@ -9,7 +9,8 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
-import { formatDay, formatSignedPercent } from "../performance/performanceFormat";
+import { isoDay } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
 import { BubbleChart, type Bubble } from "./BubbleChart";
 import { CorrelationMatrix, CorrelationScale } from "./CorrelationMatrix";
 import {
@@ -118,13 +119,13 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
     <>
       {risk.rebuilding_since && (
         <output className="risk__notice">
-          Refazendo a série desde {formatDay(risk.rebuilding_since, true)}. Os números se acertam em instantes.
+          Refazendo a série desde {isoDay(risk.rebuilding_since, true)}. Os números se acertam em instantes.
         </output>
       )}
       {risk.from && risk.to && (
         <p className="risk__window">
-          {windowLabel(risk.window)}: do fechamento de {formatDay(risk.from, true)} ao último fechamento guardado,{" "}
-          {formatDay(risk.to, true)} ({risk.trading_days} pregões; o de hoje entra depois do fechamento).
+          {windowLabel(risk.window)}: do fechamento de {isoDay(risk.from, true)} ao último fechamento guardado,{" "}
+          {isoDay(risk.to, true)} ({risk.trading_days} pregões; o de hoje entra depois do fechamento).
         </p>
       )}
       <section aria-label="Resumo do risco">
@@ -149,19 +150,19 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
 /** "a série começa em 10/02/2026" quando a série não cobre a janela inteira. */
 function shortNote(metrics: RiskMetrics | null): ReactNode {
   if (!metrics || metrics.full_window) return null;
-  return <span className="stat__note">a série começa em {formatDay(metrics.from, true)}</span>;
+  return <span className="stat__note">a série começa em {isoDay(metrics.from, true)}</span>;
 }
 
 /** A queda máxima da carteira; sem queda só quando há retorno medido. */
 function drawdownValue(p: RiskMetrics | null): string {
-  if (p?.drawdown) return formatSignedPercent(p.drawdown.depth_percent);
+  if (p?.drawdown) return formatSignedPercent(p.drawdown.depth_percent, 2);
   return p?.return_percent != null ? "Sem queda" : "—";
 }
 
 /** As datas da queda da carteira; sem ela, a queda do Ibovespa, se houver. */
 function drawdownDetail(p: RiskMetrics | null, b: RiskMetrics | null): string | undefined {
   if (p?.drawdown) return drawdownDates(p.drawdown);
-  return b?.drawdown ? `Ibovespa ${formatSignedPercent(b.drawdown.depth_percent)}` : undefined;
+  return b?.drawdown ? `Ibovespa ${formatSignedPercent(b.drawdown.depth_percent, 2)}` : undefined;
 }
 
 function summary(risk: Risk): Stat[] {
@@ -195,8 +196,8 @@ function summary(risk: Risk): Stat[] {
     {
       id: "return",
       label: `Retorno em ${windowLabel(risk.window)}`,
-      value: p?.return_percent != null ? formatSignedPercent(p.return_percent) : "—",
-      detail: ibovRet !== null ? `Ibovespa ${formatSignedPercent(ibovRet)}` : undefined,
+      value: p?.return_percent != null ? formatSignedPercent(p.return_percent, 2) : "—",
+      detail: ibovRet !== null ? `Ibovespa ${formatSignedPercent(ibovRet, 2)}` : undefined,
       info: "Pelo método de cotas, com os proventos recebidos: o aporte não conta como ganho.",
     },
     {
@@ -233,7 +234,7 @@ function RiskReturnPanel({ risk, priced }: Readonly<{ risk: Risk; priced: AssetR
     bubbles.push({ key: "benchmark", label: b.label, x: b.volatility_percent, y: b.return_percent, kind: "benchmark" });
   }
   const label = `Risco × retorno em ${windowLabel(risk.window)}: ${bubbles
-    .map((x) => `${x.label}, volatilidade ${formatVolatility(x.x)}, retorno ${formatSignedPercent(x.y)}`)
+    .map((x) => `${x.label}, volatilidade ${formatVolatility(x.x)}, retorno ${formatSignedPercent(x.y, 2)}`)
     .join("; ")}.`;
   return (
     <Panel
@@ -386,7 +387,7 @@ function statusNote(asset: AssetRisk, risk: Risk): string | null {
       return `Histórico curto: ${asset.metrics?.returns ?? 0} pregões na janela (o mínimo é ${risk.limits.min_returns}).`;
     case "ok":
       return asset.metrics && !asset.metrics.full_window
-        ? `Histórico desde ${formatDay(asset.metrics.from, true)}: fica fora da conta da carteira de hoje.`
+        ? `Histórico desde ${isoDay(asset.metrics.from, true)}: fica fora da conta da carteira de hoje.`
         : null;
   }
 }
@@ -400,7 +401,7 @@ function DrawdownCell({ metrics }: Readonly<{ metrics: RiskMetrics | null }>) {
   if (!metrics.drawdown) return <>Sem queda</>;
   return (
     <span className="risk-dd" title={`Do pico ao fundo: ${drawdownDates(metrics.drawdown)}`}>
-      <span>{formatSignedPercent(metrics.drawdown.depth_percent)}</span>
+      <span>{formatSignedPercent(metrics.drawdown.depth_percent, 2)}</span>
       <span className="risk-dd__dates">{drawdownShort(metrics.drawdown)}</span>
     </span>
   );
@@ -451,7 +452,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
       align: "end",
       cell: (row) => {
         const value = metricsOf(row)?.return_percent;
-        return value == null ? "—" : formatSignedPercent(value);
+        return value == null ? "—" : formatSignedPercent(value, 2);
       },
     },
     {

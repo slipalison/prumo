@@ -1,8 +1,8 @@
 import { motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
 import type { CompanyResults } from "../../api/resultsTypes";
 import { formatPercent, plural } from "../../lib/format";
 import { SPRING } from "../../lib/motion";
+import { useWidth } from "../../lib/useElementSize";
 import { placeLabels, type Side } from "../risk/labels";
 import { axisDomain, bubblePoint, MODE_LABEL, signedPercent, type BubbleMode } from "./resultsText";
 
@@ -11,23 +11,6 @@ export type CompanyEntry = { assetId: string; symbol: string; weight: number | n
 const FALLBACK_WIDTH = 640;
 const NARROW = 480;
 const PAD = { left: 52, right: 16, top: 18, bottom: 42 };
-
-/** A largura do gráfico em pixels: desenha na escala real, e o texto não estica. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(FALLBACK_WIDTH);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      const next = Math.round(entry?.contentRect.width ?? 0);
-      if (next > 0) setWidth(next);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
 
 /** Passos "redondos" do eixo (5%, 10%, 25%...), uns quatro no eixo inteiro. */
 function ticks([lo, hi]: [number, number]): number[] {
@@ -64,7 +47,7 @@ type BubblesProps = { entries: CompanyEntry[]; mode: BubbleMode };
  * lista ao lado, com o rótulo. Uma tabela escondida traz os mesmos números.
  */
 export function ResultsBubbles({ entries, mode }: Readonly<BubblesProps>) {
-  const { ref, width } = useWidth();
+  const { ref, width } = useWidth(FALLBACK_WIDTH);
   const height = width < NARROW ? 260 : 320;
   const placed: Array<CompanyEntry & { x: number; y: number }> = [];
   const out: Array<{ symbol: string; reason: string }> = [];

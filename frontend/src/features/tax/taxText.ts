@@ -1,4 +1,5 @@
 import type { Doubt, Instrument, Pool, SkipReason, TaxInstrument } from "../../api/taxTypes";
+import { MONTH_NAMES } from "../../lib/dates";
 
 /**
  * O aviso de docs/ir.md, sempre à vista e em uma linha: o que ele é e de quem é
@@ -91,20 +92,6 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   interest_on_equity_net: "JCP levado pelo valor líquido",
 };
 
-export const MONTH_NAMES = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-] as const;
 
 export function monthName(month: number): string {
   return MONTH_NAMES[month - 1] ?? String(month);

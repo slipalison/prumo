@@ -154,6 +154,21 @@
   font-weight: 650;
 }
 
+/* O que o gráfico mede, sob o título-conclusão: colado nele, menor e apagado. */
+.panel__subtitle {
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.panel--compact > .panel__subtitle {
+  margin-top: calc(var(--space-1) * -1);
+}
+
+.panel--flush > .panel__subtitle {
+  padding-inline: var(--pad-panel);
+}
+
 .panel__actions {
   display: flex;
   flex-wrap: wrap;

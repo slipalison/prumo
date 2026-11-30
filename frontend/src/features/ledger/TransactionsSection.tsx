@@ -14,7 +14,8 @@ import { formatBRL, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { yieldText } from "../../lib/yieldOnCost";
-import { formatSignedPercent, signedBRL } from "./format";
+import { formatSignedPercent } from "../../lib/format";
+import { signedMoney } from "../../lib/money";
 import { formatTradeDate, kindLabel, quantityDelta } from "./kinds";
 import { TransactionForm } from "./TransactionForm";
 import "./ledger.css";
@@ -28,7 +29,7 @@ function inCurrency(money: Money, value: number, currency: string): string {
 /** Renda fixa por valor: o aplicado (saldo inicial, compra, resgate) ou o que entrou e saiu, com sinal. */
 function valueDetail(t: Transaction, delta: number, money: Money): string {
   const amount =
-    t.kind === "opening" || t.kind === "buy" || t.kind === "redemption" ? money.brl(t.quantity) : signedBRL(money, delta);
+    t.kind === "opening" || t.kind === "buy" || t.kind === "redemption" ? money.brl(t.quantity) : signedMoney(money, delta);
   return t.kind === "opening" && t.unit_price === null ? `${amount} · custo desconhecido` : amount;
 }
 
@@ -151,13 +152,13 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
         <div>
           <dt>{valueBased ? "Rendimento" : "Resultado"}</dt>
           <dd>
-            {asset.unrealized_gain === null ? "—" : signedBRL(money, asset.unrealized_gain)}
+            {asset.unrealized_gain === null ? "—" : signedMoney(money, asset.unrealized_gain)}
             {asset.return_percent !== null && <span className="muted"> ({formatSignedPercent(asset.return_percent)})</span>}
           </dd>
         </div>
         <div>
           <dt>Lucro realizado</dt>
-          <dd>{asset.realized_gain === null ? "—" : signedBRL(money, asset.realized_gain)}</dd>
+          <dd>{asset.realized_gain === null ? "—" : signedMoney(money, asset.realized_gain)}</dd>
         </div>
         {showYield && (
           <div>

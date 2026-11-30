@@ -13,6 +13,7 @@ import { formatPercent } from "./format";
 import { MONTH_HEADERS, monthLabel, OTHERS_COLOR, PAYER_COLORS } from "./income";
 import { MASK_BRL, type Money } from "./money";
 import { hasSectorSource } from "./sectors";
+import { MONTH_NAMES } from "./dates";
 
 /*
  * O histórico de proventos e o mapa de calor da Renda, do jeito que a tela os
@@ -45,20 +46,6 @@ export const PERIODS = [
 ] as const;
 export type PeriodId = (typeof PERIODS)[number]["id"];
 
-const MONTH_NAMES = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-] as const;
 
 const monthOf = (start: string) => Number(start.slice(5, 7));
 const yearOf = (start: string) => Number(start.slice(0, 4));

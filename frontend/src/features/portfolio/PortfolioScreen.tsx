@@ -27,7 +27,7 @@ import { SPRING, STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import { AnalysisSummary } from "../analysis/AnalysisSummary";
-import { formatSignedPercent } from "../ledger/format";
+import { formatSignedPercent } from "../../lib/format";
 import "../ledger/ledger.css";
 import { AddAssetSheet } from "./AddAssetSheet";
 import { ContributionHistory } from "./ContributionHistory";

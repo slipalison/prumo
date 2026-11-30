@@ -5,8 +5,9 @@ import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import type { Money } from "../../lib/money";
 import { compare, directionWord, monthName, patrimonyChange, previousMonthStart, signDirection, type Direction } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
-import { formatSignedPercent, signedBRL } from "../ledger/format";
-import { formatDay } from "../performance/performanceFormat";
+import { isoDay } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
+import { signedMoney } from "../../lib/money";
 import { DeltaArrow } from "./DeltaArrow";
 import "./panel.css";
 
@@ -44,7 +45,7 @@ function patrimonyStat(month: PanelMonth, portfolio: Portfolio, money: Money, pr
   return {
     id: "patrimony",
     label,
-    value: <Figure direction={direction}>{signedBRL(money, change.delta)}</Figure>,
+    value: <Figure direction={direction}>{signedMoney(money, change.delta)}</Figure>,
     detail: `${formatSignedPercent(change.percent)} · ${directionWord(direction)} do fim de ${previousName}`,
     tone: money.hidden ? undefined : toneOf(direction),
     info,
@@ -58,7 +59,7 @@ function returnStat(month: PanelMonth, name: string, previousName: string): Stat
   const label = `Rentabilidade em ${name}`;
   if (!current) return { id: "return", label, value: "—", detail: "Ainda sem dias para medir neste mês.", info };
   const previous = month.previous_return;
-  const since = current.full_window ? "" : ` · desde ${formatDay(current.from)}`;
+  const since = current.full_window ? "" : ` · desde ${isoDay(current.from)}`;
   const direction = signDirection(current.return_percent, 0.005);
   let detail = `Sem ${previousName} para comparar${since}`;
   if (previous) {

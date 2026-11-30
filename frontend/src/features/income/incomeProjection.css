@@ -56,7 +56,7 @@
 }
 
 .proj-bars__bar {
-  fill: var(--proj-base);
+  fill: var(--series-portfolio);
   opacity: 0.82;
   transition: opacity 0.15s ease;
 }
@@ -85,7 +85,7 @@
 .proj-chart__key.proj-bars__key--bar::before {
   height: 10px;
   border-radius: 3px;
-  background: var(--proj-base);
+  background: var(--series-portfolio);
 }
 
 .proj-chart__key.proj-bars__key--range::before {

@@ -5,7 +5,7 @@ import { niceCeiling } from "../../lib/income";
 import { bucketLong, bucketShort, labelStep, segmentsOf, type Segment, type Series } from "../../lib/incomeHistory";
 import { SPRING, STAGGER } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
-import { useWidth } from "./useWidth";
+import { useWidth } from "../../lib/useElementSize";
 
 type HistoryBarsProps = {
   buckets: HistoryBucket[];

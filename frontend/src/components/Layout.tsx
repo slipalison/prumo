@@ -90,9 +90,19 @@ export function Grid({ as: Tag = "div", cols = 2, minWidth, alignStart = false, 
 
 type PanelProps = Omit<HTMLAttributes<HTMLElement>, "title"> & {
   as?: "section" | "article" | "div" | "aside" | "li";
-  /** O título do painel. Sem título, o painel precisa de `aria-label` se for `section`. */
+  /**
+   * O título do painel. Num gráfico, é a conclusão em uma frase (fato, nunca
+   * conselho: docs/design.md, "Gráficos e números"). Sem título, o painel
+   * precisa de `aria-label` se for `section`.
+   */
   title?: ReactNode;
   titleAs?: "h2" | "h3";
+  /**
+   * Uma linha curta sob o título: o que o gráfico mede, a unidade e o período
+   * ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Só quando o
+   * título é uma conclusão; não é lugar de explicação (essa vai no ⓘ).
+   */
+  subtitle?: ReactNode;
   /** A explicação do painel, no ⓘ ao lado do título. */
   info?: ReactNode;
   /** O nome do ⓘ; o padrão é "Sobre <título>" quando o título é texto. */
@@ -115,6 +125,7 @@ export function Panel({
   as = "section",
   title,
   titleAs: Title = "h2",
+  subtitle,
   info,
   infoLabel,
   actions,
@@ -126,6 +137,7 @@ export function Panel({
   ...rest
 }: PanelProps) {
   const titleId = useId();
+  const subtitleId = useId();
   const hasHead = title !== undefined || actions !== undefined;
   const tipLabel = infoLabel ?? (typeof title === "string" ? `Sobre ${title}` : "Sobre este painel");
   return (
@@ -134,6 +146,7 @@ export function Panel({
       spotlight={spotlight}
       className={cx("panel", compact && "panel--compact", flush && "panel--flush", className)}
       aria-labelledby={title !== undefined ? titleId : undefined}
+      aria-describedby={subtitle === undefined ? undefined : subtitleId}
       {...rest}
     >
       {hasHead && (
@@ -146,6 +159,11 @@ export function Panel({
           {info && <InfoTip label={tipLabel}>{info}</InfoTip>}
           {actions && <div className="panel__actions">{actions}</div>}
         </header>
+      )}
+      {subtitle !== undefined && (
+        <p id={subtitleId} className="panel__subtitle">
+          {subtitle}
+        </p>
       )}
       <div className="panel__body">{children}</div>
     </GlassCard>

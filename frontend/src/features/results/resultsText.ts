@@ -1,8 +1,8 @@
 import type { Change, CompanyResults, Comparison, Quarter, TopLine } from "../../api/resultsTypes";
 import { formatPercent } from "../../lib/format";
 import { GAP_TEXT } from "../fundamentals/fundamentalsText";
+import { MONTH_SHORT } from "../../lib/dates";
 
-const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 const parts = (iso: string) => iso.split("-").map(Number) as [number, number, number];
 
@@ -18,14 +18,14 @@ export function quarterLabel(q: QuarterDates): string {
   const [year, month] = parts(q.period_end);
   if (calendar(q)) return `${q.fiscal_quarter}º tri ${year}`;
   const start = parts(q.period_start)[1];
-  return `${MONTHS[start - 1]}–${MONTHS[month - 1]}/${year}`;
+  return `${MONTH_SHORT[start - 1]}–${MONTH_SHORT[month - 1]}/${year}`;
 }
 
 /** "3T26" no eixo; fora do ano civil, o mês do fim: "set/26". */
 export function quarterShort(q: QuarterDates): string {
   const [year, month] = parts(q.period_end);
   const yy = String(year).slice(2);
-  return calendar(q) ? `${q.fiscal_quarter}T${yy}` : `${MONTHS[month - 1]}/${yy}`;
+  return calendar(q) ? `${q.fiscal_quarter}T${yy}` : `${MONTH_SHORT[month - 1]}/${yy}`;
 }
 
 /** O nome da linha de cima, pelo plano de contas. */

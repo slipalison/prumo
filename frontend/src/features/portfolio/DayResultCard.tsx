@@ -6,8 +6,9 @@ import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { dayMovers, dayTotal, signDirection } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
-import { formatSignedPercent, signedBRL } from "../ledger/format";
-import { formatDay } from "../performance/performanceFormat";
+import { isoDay } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
+import { signedMoney } from "../../lib/money";
 import { DeltaArrow } from "./DeltaArrow";
 import "./panel.css";
 
@@ -64,11 +65,11 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
         )}
       >
         {!money.hidden && <DeltaArrow direction={direction} />}
-        {signedBRL(money, total.delta)}
+        {signedMoney(money, total.delta)}
       </strong>
       <span className="stat-card__detail">
         <span className={cx("day-change", `day-change--${signDirection(percent, 0.005)}`)}>{formatSignedPercent(percent, 2)}</span>{" "}
-        <span className="day-result__since">desde o fechamento de {formatDay(total.since)}</span>
+        <span className="day-result__since">desde o fechamento de {isoDay(total.since)}</span>
       </span>
     </GlassCard>
   );

@@ -1,10 +1,12 @@
 import { motion } from "motion/react";
 import { useId, useState } from "react";
 import type { IncomeMonth } from "../../api/incomeTypes";
+import { niceScale } from "../../lib/chartScale";
 import { useMoney } from "../../lib/privacy";
-import { barGeometry, barsSummary, monthLabel, monthShort, niceCeiling } from "../../lib/income";
+import { barGeometry, barsSummary, monthLabel, monthShort } from "../../lib/income";
 import { DURATION, SPRING, STAGGER } from "../../lib/motion";
-import { useWidth } from "./useWidth";
+import { useWidth } from "../../lib/useElementSize";
+import { monthRange, monthsAtGoal } from "./incomeStory";
 import "./monthlyBars.css";
 
 /** `2025-12` → "dezembro de 2025". */
@@ -41,8 +43,12 @@ function MonthTooltip({ month, left, top }: Readonly<{ month: IncomeMonth; left:
 
 type MonthlyBarsProps = {
   months: IncomeMonth[];
-  /** Meta de renda mensal: uma linha tracejada atravessa o gráfico. */
+  /** Hoje (`AAAA-MM-DD`): o mês de hoje ainda não fechou e não conta para a meta. */
+  today: string;
+  /** Meta de renda mensal: uma linha tracejada atravessa o gráfico, e o mês fechado que chegou a ela fica dourado. */
   goal?: number | null;
+  /** O título-conclusão do painel: o resumo do leitor de tela começa por ele. */
+  conclusion?: string;
 };
 
 /** Largura de partida (e a de quem não mede, como o teste); depois vale a do painel. */
@@ -60,11 +66,14 @@ const MAX_BAR = 48;
 
 /**
  * Barras mensais empilhadas: o recebido (cheio) embaixo e o a receber
- * (listrado) em cima. A cor nunca é a única pista: o listrado muda o desenho,
- * a legenda diz o nome e uma tabela escondida traz todos os números para o
- * leitor de tela.
+ * (listrado) em cima. Cinza por padrão; dourado só no que sustenta o título
+ * (docs/design.md, "Gráficos e números"): com meta, o mês fechado que chegou a
+ * ela; sem meta, o valor do maior e do menor mês fica escrito sobre a barra. A
+ * meta é uma referência neutra, com o rótulo na própria linha. A cor nunca é a
+ * única pista: o listrado muda o desenho, a legenda diz o nome e uma tabela
+ * escondida traz todos os números para o leitor de tela.
  */
-export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
+export function MonthlyBars({ months, today, goal, conclusion }: Readonly<MonthlyBarsProps>) {
   const patternId = useId();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
@@ -72,8 +81,12 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
   const height = width < NARROW ? NARROW_HEIGHT : HEIGHT;
   const plotH = height - TOP - BOTTOM;
   const baseY = TOP + plotH;
-  const tallest = Math.max(...months.map((m) => m.received + m.upcoming), goal ?? 0, 0);
-  const ceiling = niceCeiling(tallest);
+  const scale = niceScale([...months.map((m) => m.received + m.upcoming), goal ?? 0], { includeZero: true, count: 3 });
+  const ceiling = scale.max;
+  const atGoal = goal ? monthsAtGoal(months, today, goal) : new Set<string>();
+  // Sem meta, o título fala do maior e do menor mês: o valor deles vai escrito na barra.
+  const range = goal ? null : monthRange(months, today);
+  const labeled = new Set(range ? [range.max.month, range.min.month] : []);
   // A coluna inteira do mês responde ao ponteiro (não só a barra, que num mês
   // fraco é um fio); a barra desenhada fica centrada nela.
   const slot = plotW / Math.max(months.length, 1);
@@ -84,7 +97,7 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
   const [hover, setHover] = useState<number | null>(null);
   const hovered = hover === null ? undefined : bars[hover];
   const hoveredMonth = hover === null ? undefined : months[hover];
-  const ticks = [0, ceiling / 2, ceiling];
+  const ticks = scale.ticks;
   const goalY = goal ? baseY - (goal / ceiling) * plotH : null;
 
   return (
@@ -93,7 +106,7 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
         <svg // NOSONAR: gráfico em SVG; role="img" com aria-label é o que o nomeia, não há tag nativa equivalente
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={barsSummary(months, money.brl)}
+          aria-label={conclusion ? `${conclusion}. ${barsSummary(months, money.brl)}` : barsSummary(months, money.brl)}
           className="income-bars__svg"
           onPointerLeave={() => setHover(null)}
         >
@@ -109,7 +122,7 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
               <g key={tick}>
                 <line x1={LEFT} x2={width - RIGHT} y1={y} y2={y} className="income-bars__grid" />
                 <text x={LEFT - 8} y={y + 4} textAnchor="end" className="income-bars__axis">
-                  {tick === 0 ? "0" : money.compact(tick)}
+                  {tick === 0 ? "0" : money.axis(tick)}
                 </text>
               </g>
             );
@@ -135,7 +148,7 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
                   x={x}
                   width={bar.width}
                   rx={4}
-                  className="income-bars__received"
+                  className={`income-bars__received${atGoal.has(bar.month) ? " is-focus" : ""}`}
                   initial={{ height: 0, y: baseY }}
                   animate={{ height: bar.receivedHeight, y: baseY - bar.receivedHeight }}
                   transition={{ ...SPRING.value, delay: index * STAGGER }}
@@ -154,6 +167,16 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
                     }}
                     transition={{ ...SPRING.value, delay: DURATION.fast + index * STAGGER }}
                   />
+                )}
+                {labeled.has(bar.month) && month.received > 0 && (
+                  <text
+                    x={x + bar.width / 2}
+                    y={baseY - bar.receivedHeight - bar.upcomingHeight - 6}
+                    textAnchor="middle"
+                    className="income-bars__value"
+                  >
+                    {money.compact(month.received)}
+                  </text>
                 )}
                 <text x={x + bar.width / 2} y={height - 8} textAnchor="middle" className="income-bars__axis">
                   {monthShort(bar.month)}
@@ -182,14 +205,14 @@ export function MonthlyBars({ months, goal }: Readonly<MonthlyBarsProps>) {
         <li>
           <span className="income-legend__swatch income-legend__swatch--received" aria-hidden="true" /> Recebido
         </li>
+        {atGoal.size > 0 && (
+          <li>
+            <span className="income-legend__swatch income-legend__swatch--focus" aria-hidden="true" /> Chegou à meta
+          </li>
+        )}
         <li>
           <span className="income-legend__swatch income-legend__swatch--upcoming" aria-hidden="true" /> A receber
         </li>
-        {goal ? (
-          <li>
-            <span className="income-legend__swatch income-legend__swatch--goal" aria-hidden="true" /> Meta mensal
-          </li>
-        ) : null}
       </ul>
       <table className="sr-only">
         <caption>Renda líquida por mês, últimos 12 meses</caption>

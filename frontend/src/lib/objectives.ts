@@ -12,13 +12,13 @@ import { CLASS_META } from "./assetClasses";
 import { formatPercent, plural } from "./format";
 import { formatIsoDate } from "./income";
 import type { Money } from "./money";
+import { MONTH_SHORT } from "./dates";
 
-const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"] as const;
 
 /** `2031-03` → `mar/2031`. Vazio se não for um mês. */
 export function formatMonth(value: string | null): string {
   const match = /^(\d{4})-(\d{2})$/.exec(value ?? "");
-  const name = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  const name = match ? MONTH_SHORT[Number(match[2]) - 1] : undefined;
   return match && name ? `${name}/${match[1]}` : "";
 }
 

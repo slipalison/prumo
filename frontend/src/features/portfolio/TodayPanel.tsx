@@ -6,7 +6,8 @@ import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { classDays, dayMovers, dayTotal, signDirection, topMovers, type Direction, type PricedMover } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
-import { formatSignedPercent, signedBRL } from "../ledger/format";
+import { formatSignedPercent } from "../../lib/format";
+import { signedMoney } from "../../lib/money";
 import { DeltaArrow } from "./DeltaArrow";
 import "./panel.css";
 
@@ -92,7 +93,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
             <span className="today__total-label">Carteira no dia</span>
             <span className="today__class-numbers">
               <Change percent={total.percent} direction={signDirection(Math.round(total.percent * 10) / 10, 0.05)} />
-              <span className="today__class-money">{signedBRL(money, total.delta)}</span>
+              <span className="today__class-money">{signedMoney(money, total.delta)}</span>
             </span>
           </p>
           <ul className="today__classes" aria-label="Variação do dia por classe">
@@ -113,7 +114,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
                     </span>
                     <span className="today__class-numbers">
                       <Change percent={c.percent} direction={direction} />
-                      <span className="today__class-money">{signedBRL(money, c.delta)}</span>
+                      <span className="today__class-money">{signedMoney(money, c.delta)}</span>
                     </span>
                   </button>
                 </li>

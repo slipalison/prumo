@@ -2,9 +2,11 @@ import type { NetWorth, NetWorthBridge } from "../../api/performanceTypes";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { Legend } from "./Legend";
-import { LineChart, type ChartSeries } from "./LineChart";
-import { formatDay, signedMoney, spansYears, trend } from "./performanceFormat";
+import { Legend } from "../../components/chart/Legend";
+import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
+import { isoDay, spansYears } from "../../lib/dates";
+import { signedMoney } from "../../lib/money";
+import { direction } from "../../lib/story";
 
 /**
  * Patrimônio × aportado: a curva do patrimônio contra o dinheiro aportado
@@ -22,7 +24,7 @@ export function NetWorthPanel({ worth }: Readonly<{ worth: NetWorth }>) {
     {
       key: "market_value",
       label: "Patrimônio",
-      color: "var(--perf-portfolio)",
+      color: "var(--series-portfolio)",
       area: true,
       values: worth.points.map((p) => p.market_value),
     },
@@ -42,7 +44,7 @@ export function NetWorthPanel({ worth }: Readonly<{ worth: NetWorth }>) {
           A linha tracejada é o dinheiro que você pôs menos o que tirou (compras com taxas, vendas, resgates). A
           distância até o patrimônio é o que o mercado fez. Os proventos saíram da carteira para você: ficam ao
           lado, e o que você reinvestiu entrou como aporte.
-          {last.partial && ` O ponto de hoje (${formatDay(last.date)}) usa o preço do momento; a foto do dia é tirada depois do fechamento.`}
+          {last.partial && ` O ponto de hoje (${isoDay(last.date)}) usa o preço do momento; a foto do dia é tirada depois do fechamento.`}
         </>
       }
       infoLabel="Como ler patrimônio × aportado"
@@ -57,7 +59,7 @@ export function NetWorthPanel({ worth }: Readonly<{ worth: NetWorth }>) {
         series={series}
         format={money.compact}
         fromZero
-        label={`Patrimônio de ${formatDay(first, withYear)} a ${formatDay(last.date, withYear)}: ${money.brl(
+        label={`Patrimônio de ${isoDay(first, withYear)} a ${isoDay(last.date, withYear)}: ${money.brl(
           last.market_value,
         )}, com ${money.brl(last.invested)} aportados.`}
       />
@@ -71,8 +73,8 @@ export function NetWorthPanel({ worth }: Readonly<{ worth: NetWorth }>) {
  */
 function bridgeStats(bridge: NetWorthBridge, money: Money): Stat[] {
   const tone = (value: number): Pick<Stat, "tone"> =>
-    money.hidden || trend(value) === "flat" ? {} : { tone: trend(value) as "up" | "down" };
-  const since = bridge.from ? formatDay(bridge.from, true) : null;
+    money.hidden || direction(value) === "flat" ? {} : { tone: direction(value) as "up" | "down" };
+  const since = bridge.from ? isoDay(bridge.from, true) : null;
   const items: Stat[] = [];
   if (since) {
     items.push({ id: "base", label: "Na base", value: money.brl(bridge.start_value), detail: since });

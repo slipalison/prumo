@@ -1,5 +1,6 @@
 import type { Asset } from "../api/types";
 import type { IncomeKind, IncomeMonth, IncomePayer, IncomeStatus, YieldOnCost } from "../api/incomeTypes";
+import { MONTH_SHORT } from "./dates";
 
 /** IR retido na fonte sobre o JCP pago até 31/12/2025 — a mesma regra do servidor. */
 export const JCP_WITHHOLDING_RATE = 0.15;
@@ -35,12 +36,11 @@ export const STATUS_LABEL: Record<IncomeStatus, string> = {
   upcoming: "A receber",
 };
 
-const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"] as const;
 
 /** `2026-11` → `nov`. */
 export function monthShort(month: string): string {
   const number = Number(month.slice(5, 7));
-  return MONTHS[number - 1] ?? month;
+  return MONTH_SHORT[number - 1] ?? month;
 }
 
 /** `2026-11` → `nov/26`. */
@@ -68,7 +68,7 @@ export function formatIsoDay(iso: string): string {
 }
 
 /** Os meses de janeiro a dezembro, para o cabeçalho da tabela ano × mês. */
-export const MONTH_HEADERS = MONTHS;
+export const MONTH_HEADERS = MONTH_SHORT;
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 

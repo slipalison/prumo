@@ -1,7 +1,7 @@
 import type { Analysis, Mover, Ranking } from "../../api/analysisTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { Panel } from "../../components/Layout";
-import { formatSignedPercent } from "../../lib/analysisText";
+import { formatSignedPercent } from "../../lib/format";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { cx } from "../../lib/cx";
 
@@ -18,7 +18,7 @@ function MoverList({ title, movers, empty }: Readonly<{ title: string; movers: M
               <AssetIcon size="sm" assetClass={mover.asset_class} {...iconSubjectOfLabel(mover.label)} />
               <span className="movers__label">{mover.label}</span>
               <strong className={cx("movers__change", mover.change_percent > 0 ? "movers__change--up" : "movers__change--down")}>
-                {formatSignedPercent(mover.change_percent)}
+                {formatSignedPercent(mover.change_percent, 2)}
               </strong>
             </li>
           ))}

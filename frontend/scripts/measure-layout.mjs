@@ -91,6 +91,7 @@ const SCREENS = [
   { id: "desempenho-risco", path: "desempenho/risco" },
   { id: "analise", path: "analise" },
   { id: "analise-resultados", path: "analise/resultados" },
+  { id: "analise-comparar", path: "analise/comparar?ativos=ITSA4,KNRI11,HGLG11" },
   { id: "ajustes-metas", path: "ajustes/metas" },
   { id: "ajustes-criterios", path: "ajustes/criterios" },
   { id: "ajustes-objetivos", path: "ajustes/objetivos" },

@@ -1,4 +1,9 @@
-/** A legenda dos gráficos do Desempenho: o traço (cor e tracejado) e o nome; o número, quando há, em texto. */
+/**
+ * A legenda dos gráficos: o traço (cor e tracejado) e o nome; o número, quando
+ * há, em texto. Prefira o rótulo direto na ponta da série (`LineChart
+ * endLabels`); a legenda fica para quando ele não cabe ou quando ela também é
+ * o controle que liga e desliga uma série.
+ */
 
 export type LegendItem = { key: string; label: string; color: string; dash?: string; value?: string };
 

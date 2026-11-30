@@ -17,10 +17,48 @@ export function formatCompactBRL(value: number): string {
   return brlCompact.format(value);
 }
 
+const brlWhole = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+/**
+ * A marca de um eixo em reais: `R$ 750`, `R$ 2,5 mil`, `R$ 1,2 mi`. A marca é
+ * um número redondo: centavo ali é ruído (valor quebrado, como `R$ 2,50`,
+ * mantém os centavos).
+ */
+export function formatAxisBRL(value: number): string {
+  if (Math.abs(value) >= 1000) return formatCompactBRL(value);
+  return Number.isInteger(value) ? brlWhole.format(value) : formatBRL(value);
+}
+
 /** `3,8%`. Percentuais chegam de 0 a 100, nunca de 0 a 1. */
 export function formatPercent(value: number, digits = 1): string {
   const safe = Number.isFinite(value) ? value : 0;
   return `${safe.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+}
+
+/**
+ * `+1,23%` / `−0,40%` / `0,00%`: o sinal escrito diz o sentido sem depender da
+ * cor (o menos é o tipográfico, U+2212). O que arredonda a zero sai sem sinal,
+ * para não haver "+0,00%".
+ */
+export function formatSignedPercent(value: number, digits = 1): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  if (Math.abs(safe) < 0.5 * 10 ** -digits) return formatPercent(0, digits);
+  const text = formatPercent(Math.abs(safe), digits);
+  return safe > 0 ? `+${text}` : `−${text}`;
+}
+
+/**
+ * Diferença entre dois percentuais, em pontos percentuais: `+4,0 p.p.` /
+ * `−0,5 p.p.` / `0,0 p.p.` (35% → 39% é +4 p.p., não +11%).
+ */
+export function formatSignedPoints(value: number, digits = 1): string {
+  return `${formatSignedPercent(value, digits).replace("%", "")} p.p.`;
+}
+
+/** `+R$ 12,00` / `−R$ 3,00` / `R$ 0,00`: o sinal escrito, não só a cor. */
+export function formatSignedBRL(value: number): string {
+  if (Math.abs(value) < 0.005) return formatBRL(0);
+  return value > 0 ? `+${formatBRL(value)}` : `−${formatBRL(-value)}`;
 }
 
 /** Quantidade: inteira sem casas; fracionada com até 8, sem zeros à direita. */

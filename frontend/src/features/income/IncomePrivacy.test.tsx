@@ -62,7 +62,9 @@ describe("Renda com o olho fechado", () => {
     // O que não é dinheiro continua: proporção, nome, data.
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toContain(MASK_BRL);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toMatch(/%/);
-    expect(screen.getByRole("img", { name: /^Renda dos últimos 12 meses: / }).getAttribute("aria-label")).toContain(MASK_BRL);
+    expect(screen.getByRole("img", { name: /Renda dos últimos 12 meses: / }).getAttribute("aria-label")).toContain(MASK_BRL);
+    // O título-conclusão do mês a mês também passa pela máscara (a contagem fica).
+    expect(screen.getByRole("heading", { name: /^Nenhum dos 11 meses fechados chegou à meta de R\$ ••••$/ })).toBeInTheDocument();
     const monthsTable = screen.getByRole("table", { name: "Renda líquida por mês, últimos 12 meses" });
     expect(within(monthsTable).getAllByText(MASK_BRL).length).toBeGreaterThan(12);
     expect(screen.getAllByText("KNRI11").length).toBeGreaterThan(0);

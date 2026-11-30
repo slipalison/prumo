@@ -196,12 +196,12 @@
 }
 
 .income-bars__grid {
-  stroke: var(--border);
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .income-bars__axis {
-  fill: var(--text-subtle);
+  fill: var(--chart-label);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -211,14 +211,27 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
+/* Cinza por padrão; o mês fechado que chegou à meta é a marca da mensagem. */
 .income-bars__received {
-  fill: var(--gold-text);
+  fill: var(--series-context);
+}
+
+.income-bars__received.is-focus {
+  fill: var(--series-focus);
 }
 
 .income-bars__upcoming {
-  stroke: var(--gold-text);
+  stroke: var(--series-context);
   stroke-width: 1.2;
   stroke-dasharray: 3 2;
+}
+
+/* O valor escrito sobre a barra (o maior e o menor mês, sem meta). */
+.income-bars__value {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* O ponteiro acende o mês e apaga um pouco os outros. */
@@ -237,18 +250,29 @@
 }
 
 .income-bars__hatch {
-  fill: var(--gold-text);
-  opacity: 0.65;
+  fill: var(--series-context);
+  opacity: 0.8;
 }
 
+/* A meta é referência, não série: traço neutro com o rótulo na própria linha. */
 .income-bars__goal {
-  stroke: var(--info);
+  stroke: var(--chart-reference);
   stroke-width: 1.6;
   stroke-dasharray: 6 4;
 }
 
+/* O rótulo da meta e o valor sobre a barra levam um halo da cor do painel:
+   ficam legíveis quando passam por cima de uma barra. */
+.income-bars__goal-label,
+.income-bars__value {
+  paint-order: stroke;
+  stroke: var(--surface-strong);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
 .income-bars__goal-label {
-  fill: var(--info);
+  fill: var(--chart-reference);
   font-size: 11px;
   font-weight: 600;
 }
@@ -278,7 +302,11 @@
 }
 
 .income-legend__swatch--received {
-  background: var(--gold-text);
+  background: var(--series-context);
+}
+
+.income-legend__swatch--focus {
+  background: var(--series-focus);
 }
 
 .income-legend__swatch--upcoming {
@@ -286,10 +314,10 @@
   background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--gold-text) 65%, transparent) 3px 5px);
 }
 
-.income-legend__swatch--goal {
-  height: 0;
-  border-top: 2px dashed var(--info);
-  border-radius: 0;
+/* No "Mês a mês" o a receber é cinza, como a barra dele. */
+.income-bars .income-legend__swatch--upcoming {
+  border-color: var(--series-context);
+  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--series-context) 80%, transparent) 3px 5px);
 }
 
 /* --- Listas --- */

@@ -1,6 +1,6 @@
 import type { Drawdown, RiskWindow } from "../../api/riskTypes";
 import { formatPercent } from "../../lib/format";
-import { formatDay } from "../performance/performanceFormat";
+import { isoDay } from "../../lib/dates";
 
 export const WINDOWS: Array<{ id: RiskWindow; label: string; long: string }> = [
   { id: "6m", label: "6 meses", long: "6 meses" },
@@ -44,9 +44,9 @@ export function formatVolatility(value: number): string {
 
 /** As datas da queda, do pico ao fundo: "de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026" ou "...; ainda não recuperou". */
 export function drawdownDates(drawdown: Drawdown): string {
-  const span = `de ${formatDay(drawdown.peak, true)} a ${formatDay(drawdown.trough, true)}`;
+  const span = `de ${isoDay(drawdown.peak, true)} a ${isoDay(drawdown.trough, true)}`;
   return drawdown.recovered
-    ? `${span}; recuperou em ${formatDay(drawdown.recovered, true)}`
+    ? `${span}; recuperou em ${isoDay(drawdown.recovered, true)}`
     : `${span}; ainda não recuperou`;
 }
 

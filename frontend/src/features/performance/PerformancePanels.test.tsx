@@ -7,7 +7,8 @@ import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { sampleClasses, sampleNetWorth, samplePerformance } from "../../test/performanceHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
-import { monthLabel, signedMoney } from "./performanceFormat";
+import { monthLabel } from "../../lib/dates";
+import { signedMoney } from "../../lib/money";
 import { createMoney } from "../../lib/money";
 
 /** Os três pedidos da tela; o das classes pode falhar sozinho. */

@@ -5,21 +5,21 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { Missing } from "../fundamentals/Missing";
 import { MiniBars } from "./MiniBars";
+import { MONTH_SHORT } from "../../lib/dates";
 
 export type FundEntry = { assetId: string; symbol: string; fund: FundResults };
 
-const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 /** `2026-10-01` → "out/26". */
 function monthShort(iso: string): string {
   const [year, month] = iso.split("-").map(Number) as [number, number];
-  return `${MONTHS[month - 1]}/${String(year).slice(2)}`;
+  return `${MONTH_SHORT[month - 1]}/${String(year).slice(2)}`;
 }
 
 /** `2026-10-01` → "out/2026". */
 function monthLong(iso: string): string {
   const [year, month] = iso.split("-").map(Number) as [number, number];
-  return `${MONTHS[month - 1]}/${year}`;
+  return `${MONTH_SHORT[month - 1]}/${year}`;
 }
 
 const yieldText = (value: number) => formatPercent(value * 100, 2);

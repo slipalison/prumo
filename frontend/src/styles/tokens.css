@@ -104,6 +104,28 @@
   --c-crypto: #a78bfa;
   --c-fixed_income: #fb923c;
   --c-intl_fixed_income: #c4b5fd;
+
+  /* Gráficos (docs/design.md, "Gráficos e números"): cada coisa tem uma cor
+     só, em todo gráfico do Prumo. A carteira é o dourado do dinheiro; cada
+     índice tem a sua; o resto do desenho é cinza (`--series-context`) até
+     sustentar a mensagem. Todas passam de 3:1 sobre o painel (teste em
+     tokens.test.ts); o texto nunca usa a cor da série. */
+  --series-portfolio: #d28e05;
+  --series-cdi: #338ced;
+  --series-ipca: #e76624;
+  --series-ibov: #9887ef;
+  --series-ifix: #00a888;
+  --series-context: #626b85;
+  /* A marca que carrega a mensagem quando ela não é a carteira (o mês que
+     chegou à meta): o mesmo dourado, com nome do papel. */
+  --series-focus: var(--series-portfolio);
+  /* Estrutura do desenho: grade, linha de base (o zero) e rótulos do eixo. */
+  --chart-grid: var(--border);
+  --chart-baseline: var(--border-strong);
+  --chart-label: var(--text-subtle);
+  /* Meta, limite e teto desenhados no gráfico: referência, não série. Traço
+     tracejado na tinta de texto, com o rótulo na própria linha. */
+  --chart-reference: var(--text-muted);
 }
 
 [data-theme="light"] {
@@ -153,6 +175,13 @@
   --c-crypto: #6d28d9;
   --c-fixed_income: #c2410c;
   --c-intl_fixed_income: #5b4bc4;
+
+  --series-portfolio: #b97800;
+  --series-cdi: #257de0;
+  --series-ipca: #d4561a;
+  --series-ibov: #6a4ce2;
+  --series-ifix: #008a70;
+  --series-context: #848da5;
 }
 
 @media (prefers-color-scheme: light) {
@@ -163,7 +192,7 @@
     --bg-2: #e2e7f3;
     --surface: rgba(255, 255, 255, 0.6);
     --surface-strong: rgba(255, 255, 255, 0.92);
-  --surface-popover: rgba(255, 255, 255, 0.98);
+    --surface-popover: rgba(255, 255, 255, 0.98);
     --surface-sunken: rgba(15, 23, 42, 0.05);
     --surface-hover: rgba(15, 23, 42, 0.06);
     --border: rgba(15, 23, 42, 0.09);
@@ -203,5 +232,12 @@
     --c-crypto: #6d28d9;
     --c-fixed_income: #c2410c;
     --c-intl_fixed_income: #5b4bc4;
+
+    --series-portfolio: #b97800;
+    --series-cdi: #257de0;
+    --series-ipca: #d4561a;
+    --series-ibov: #6a4ce2;
+    --series-ifix: #008a70;
+    --series-context: #848da5;
   }
 }

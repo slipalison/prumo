@@ -9,7 +9,9 @@ import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { formatDay, formatSignedPercent, spansYears, trend } from "./performanceFormat";
+import { isoDay, spansYears } from "../../lib/dates";
+import { formatSignedPercent } from "../../lib/format";
+import { direction } from "../../lib/story";
 
 const INFO =
   "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. Ao lado, o índice da classe na mesma janela: IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa.";
@@ -56,8 +58,8 @@ function ClassTable({ data }: Readonly<{ data: ClassesPerformance }>) {
 /** Quando a classe não mede o período inteiro: entrou ou zerou no meio dele. */
 function partialNote(row: ClassPerformance, range: ClassesPerformance["window"], withYear: boolean): string | null {
   if (row.full_window || !range) return null;
-  if (row.from > range.from) return `desde ${formatDay(row.from, withYear)}`;
-  if (row.to < range.to) return `até ${formatDay(row.to, withYear)}`;
+  if (row.from > range.from) return `desde ${isoDay(row.from, withYear)}`;
+  if (row.to < range.to) return `até ${isoDay(row.to, withYear)}`;
   return null;
 }
 
@@ -99,8 +101,8 @@ function columns(
       label: "Rentabilidade",
       align: "end",
       cell: (row) => (
-        <strong className={cx("perf-classes__return", `is-${trend(row.return_percent)}`)}>
-          {formatSignedPercent(row.return_percent)}
+        <strong className={cx("perf-classes__return", `is-${direction(row.return_percent)}`)}>
+          {formatSignedPercent(row.return_percent, 2)}
         </strong>
       ),
     },
@@ -112,7 +114,7 @@ function columns(
         row.benchmark ? (
           <span className="perf-classes__index">
             {row.benchmark.label}{" "}
-            {row.benchmark.return_percent === null ? "sem dado" : formatSignedPercent(row.benchmark.return_percent)}
+            {row.benchmark.return_percent === null ? "sem dado" : formatSignedPercent(row.benchmark.return_percent, 2)}
           </span>
         ) : (
           <>

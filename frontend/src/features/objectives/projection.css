@@ -1,26 +1,12 @@
 /*
- * Projeção dos objetivos e da renda. A linha do cenário base usa o dourado da
- * carteira do Desempenho (o mesmo par já validado contra o cartão de cada
- * tema: faixa de luminosidade e contraste ≥ 3:1); a faixa é o mesmo tom,
- * transparente; a meta é tracejada na tinta de texto discreta. A cor nunca vai
- * sozinha: cada traço tem desenho próprio e a legenda o nome.
+ * Projeção dos objetivos e da renda. A linha do cenário base é a série da
+ * carteira (`--series-portfolio`, de `styles/tokens.css`); a faixa é o mesmo
+ * tom, transparente; a meta é tracejada na tinta de texto discreta. A cor
+ * nunca vai sozinha: cada traço tem desenho próprio e a legenda o nome.
  */
 :root {
-  --proj-base: #d28e05;
-  --proj-band: rgba(210, 142, 5, 0.18);
+  --proj-band: color-mix(in srgb, var(--series-portfolio) 18%, transparent);
   --proj-target: var(--text-subtle);
-}
-
-[data-theme="light"] {
-  --proj-base: #b97800;
-  --proj-band: rgba(185, 120, 0, 0.16);
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    --proj-base: #b97800;
-    --proj-band: rgba(185, 120, 0, 0.16);
-  }
 }
 
 /* Posicionado: a tabela só para leitor de tela (`.sr-only`, absoluta) fica presa
@@ -81,7 +67,7 @@
 
 .proj-chart__base {
   fill: none;
-  stroke: var(--proj-base);
+  stroke: var(--series-portfolio);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -129,7 +115,7 @@
   height: 9px;
   border: 2px solid var(--surface-strong);
   border-radius: 50%;
-  background: var(--proj-base);
+  background: var(--series-portfolio);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -193,7 +179,7 @@
 }
 
 .proj-chart__key.proj-chart__key--base::before {
-  border-top: 2px solid var(--proj-base);
+  border-top: 2px solid var(--series-portfolio);
 }
 
 .proj-chart__key.proj-chart__key--band::before {
