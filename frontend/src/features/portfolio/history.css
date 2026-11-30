@@ -1,0 +1,319 @@
+/*
+ * Os painéis de história da Carteira: a distância da meta ao longo do tempo
+ * (pequenos múltiplos), a concentração e as posições no lucro e no prejuízo.
+ * Só tokens; cinza por padrão, a cor da classe só no assunto "classe", e nada
+ * de verde ou vermelho: o sinal escrito diz o sentido (docs/design.md).
+ */
+
+/* ================= Pequenos múltiplos ================= */
+
+.hist-multiples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
+  gap: var(--space-5) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hist-multiple {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hist-multiple__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hist-multiple__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.hist-multiple.is-focus .hist-multiple__name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.hist-multiple__now {
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-multiple__meta {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* A mesma altura em todos: o olho compara as linhas entre as classes. */
+.hist-multiple__chart {
+  --chart-height: 120px;
+  display: flex;
+  min-width: 0;
+  padding-top: var(--space-2);
+}
+
+.hist-multiple__chart > .chart {
+  width: 100%;
+}
+
+.hist-multiple__chart .chart__axis {
+  min-width: 36px;
+}
+
+.hist-multiple__gap {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-multiple.is-focus .hist-multiple__gap {
+  color: var(--text);
+}
+
+/* ================= Concentração ================= */
+
+.hist-stack {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+}
+
+.hist-stack__seg {
+  flex: none;
+  min-width: 2px;
+}
+
+/* O maior ativo, em destaque; os outros, num cinza que clareia; o resto, listrado. */
+.hist-stack__tone--0 {
+  background: var(--series-focus);
+}
+
+.hist-stack__tone--1 {
+  background: color-mix(in srgb, var(--series-context) 92%, transparent);
+}
+
+.hist-stack__tone--2 {
+  background: color-mix(in srgb, var(--series-context) 74%, transparent);
+}
+
+.hist-stack__tone--3 {
+  background: color-mix(in srgb, var(--series-context) 58%, transparent);
+}
+
+.hist-stack__tone--4 {
+  background: color-mix(in srgb, var(--series-context) 44%, transparent);
+}
+
+.hist-stack__tone--rest {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--series-context) 40%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.hist-stack__legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hist-stack__item {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.hist-stack__item.is-focus {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.hist-stack__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.hist-stack__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-stack__value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* No tempo: os dois desenhos lado a lado quando o painel passa de 600 px. */
+.hist-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+@container (min-width: 600px) {
+  .hist-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.hist-figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.hist-figure__caption {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.hist-figure .chart {
+  --chart-height: 160px;
+}
+
+/* ================= Posições no lucro e no prejuízo ================= */
+
+.hist-movers-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+@container (min-width: 900px) {
+  .hist-movers-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.hist-movers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hist-movers__title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.hist-movers__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Nome · barra cinza do tamanho da variação · o número principal · o outro. */
+.hist-movers__item {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 7rem) minmax(24px, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-movers__name {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-movers__bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
+
+.hist-movers__fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--series-context);
+}
+
+.hist-movers__main {
+  min-width: 5.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hist-movers__side {
+  min-width: 6.5rem;
+  color: var(--text-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Painel estreito: o nome e os números numa linha, a barra embaixo. */
+@container (max-width: 419px) {
+  .hist-movers__item {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name main side"
+      "bar bar bar";
+    row-gap: 4px;
+    padding-bottom: var(--space-1);
+  }
+
+  .hist-movers__name {
+    grid-area: name;
+  }
+
+  .hist-movers__bar {
+    grid-area: bar;
+  }
+
+  .hist-movers__main {
+    grid-area: main;
+    min-width: 0;
+  }
+
+  .hist-movers__side {
+    grid-area: side;
+    min-width: 0;
+  }
+}
+
+/* Período e visão lado a lado no cabeçalho: no celular os dois seletores não
+   cabem numa linha, então o grupo quebra em vez de alargar a página. */
+.hist-panel .panel__actions:has(> .segmented) {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}

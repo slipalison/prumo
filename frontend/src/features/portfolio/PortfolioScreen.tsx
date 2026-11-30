@@ -23,10 +23,13 @@ import "../ledger/ledger.css";
 import { AddAssetSheet } from "./AddAssetSheet";
 import { ClassGoalPanel } from "./ClassGoalPanel";
 import { CompositionPanel } from "./CompositionPanel";
+import { ConcentrationPanel } from "./ConcentrationPanel";
 import { ContributionHistory } from "./ContributionHistory";
 import { EditAssetSheet } from "./EditAssetSheet";
+import { GoalHistoryPanel } from "./GoalHistoryPanel";
 import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
+import { PositionsResultPanel } from "./PositionsResultPanel";
 import { SectorBreakdown } from "./SectorBreakdown";
 import { TodayPanel } from "./TodayPanel";
 import { useNarrow } from "./useNarrow";
@@ -137,6 +140,14 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
             </GlassCard>
           )}
         </div>
+      </Grid>
+
+      {/* A história da carteira: a distância da meta mês a mês, a concentração e
+          quem está no lucro. Abertas, na largura inteira, antes da composição. */}
+      <GoalHistoryPanel />
+      <Grid cols={2} alignStart>
+        <ConcentrationPanel assets={portfolio.assets} />
+        <PositionsResultPanel assets={portfolio.assets} />
       </Grid>
 
       <CompositionPanel assets={portfolio.assets} />

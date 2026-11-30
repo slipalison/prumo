@@ -560,6 +560,17 @@ nenhuma, o resumo diz isso e leva às Metas.
   horizontais ordenadas, cinza, com o maior em dourado ("Outros setores" e
   "Sem setor" no fim, em cinza); a rosca com a lista é a outra visão (chave
   `carteira.setores`). Com um setor só (100%), só a frase, sem desenho.
+- **História da carteira** (`GoalHistoryPanel`, `ConcentrationPanel`,
+  `PositionsResultPanel`; método em `docs/painel.md`), abaixo da grade das
+  classes, abertos: a **distância da meta ao longo do tempo** na largura inteira
+  (pequenos múltiplos por classe com meta, mesma escala, a meta tracejada; a
+  **soma** é a outra visão; o título conta a classe mais longe da meta e o que
+  ela fez) e, lado a lado, a **concentração** (hoje: barra empilhada com os cinco
+  maiores nomeados e o número efetivo de ativos; no tempo: duas linhas) e as
+  **posições no lucro e no prejuízo** (contagem e as cinco maiores variações em %
+  e em R$; destaque neutro, o sinal escrito diz o sentido). Nenhum usa seta ▲▼ (o
+  teste de privacidade congelado as proíbe com o olho fechado): a comparação com
+  o começo do histórico é escrita em palavras.
 - **Composição** (Sankey), recolhida no fim da tela, na largura inteira: o
   título conta o maior item do último nível ("Tesouro IPCA+ 2035 é 69,8% da
   carteira"); o diagrama e as barras empilhadas são as duas visões (chave

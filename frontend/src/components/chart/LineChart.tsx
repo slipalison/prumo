@@ -38,6 +38,11 @@ type LineChartProps = {
   /** A escala parte do zero (patrimônio). */
   fromZero?: boolean;
   /**
+   * A escala já decidida, no lugar da que cabe nos dados da série: vários
+   * gráficos lado a lado na mesma escala (pequenos múltiplos).
+   */
+  scale?: NiceScale;
+  /**
    * O nome e o último valor de cada série na ponta direita da linha (rótulo
    * direto, em vez de legenda longe do dado). Num painel estreito (< 480 px)
    * os rótulos saem para o desenho caber: quem usa mostra os valores em outro
@@ -86,6 +91,15 @@ function areaPath(values: Array<number | null>, s: NiceScale): string {
   return `${line} L${xAt(values.length - 1, values.length).toFixed(2)} ${base} L${xAt(0, values.length).toFixed(2)} ${base} Z`;
 }
 
+/**
+ * O ponto que não encosta em nenhum outro (a série é uma só, ou o mês vizinho
+ * ficou sem dado): a linha não o desenha, então ele leva uma bolinha.
+ */
+function isIsolated(values: Array<number | null>, index: number): boolean {
+  const has = (i: number) => values[i] !== null && values[i] !== undefined;
+  return has(index) && !(index > 0 && has(index - 1)) && !(index < values.length - 1 && has(index + 1));
+}
+
 /** O último valor que a série tem (a linha pode terminar antes do fim: índice publicado até ontem). */
 function lastValue(values: Array<number | null>): number | null {
   for (let i = values.length - 1; i >= 0; i--) {
@@ -109,12 +123,13 @@ export function LineChart({
   label,
   zeroLine = false,
   fromZero = false,
+  scale,
   endLabels = false,
 }: Readonly<LineChartProps>) {
   const [hover, setHover] = useState<number | null>(null);
   const reveal = useId();
   const plot = useElementSize(FALLBACK_SIZE);
-  const s = scaleOf(series, zeroLine, fromZero);
+  const s = scale ?? scaleOf(series, zeroLine, fromZero);
   const count = dates.length;
   const tickText = (value: number) => (formatTick ? formatTick(value, s.step) : format(value));
   // A série da mensagem é desenhada por último, por cima das outras.
@@ -222,17 +237,18 @@ export function LineChart({
             );
           })}
         </svg>
-        {count === 1 &&
-          series.map((line) =>
-            line.values[0] === null || line.values[0] === undefined ? null : (
+        {series.flatMap((line) =>
+          line.values.map((value, index) =>
+            isIsolated(line.values, index) && value !== null && value !== undefined ? (
               <span
-                key={line.key}
+                key={`${line.key}-${index}`}
                 className="chart__dot"
-                style={{ left: "50%", top: `${(yAt(line.values[0], s) / H) * 100}%`, background: line.color }}
+                style={{ left: `${(xAt(index, count) / W) * 100}%`, top: `${(yAt(value, s) / H) * 100}%`, background: line.color }}
                 aria-hidden="true"
               />
-            ),
-          )}
+            ) : null,
+          ),
+        )}
         {hover !== null && hoverDate && (
           <>
             <span className="chart__crosshair" style={{ left: `${left}%` }} aria-hidden="true" />

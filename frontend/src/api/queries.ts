@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { allocationHistoryKeys } from "./allocationHistory";
 import { analysisKeys } from "./analysis";
 import { cashKeys } from "./cashQueries";
 import { api } from "./client";
@@ -81,7 +82,11 @@ export function useSaveGoals() {
     onError: (_error, _targets, context) => {
       if (context?.previous) client.setQueryData(keys.portfolio, context.previous);
     },
-    onSettled: () => invalidatePortfolio(client),
+    onSettled: () => {
+      // A meta nova entra no histórico das metas do servidor: o desenho no tempo a relê.
+      void client.invalidateQueries({ queryKey: allocationHistoryKeys.all });
+      return invalidatePortfolio(client);
+    },
   });
 }
 

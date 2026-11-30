@@ -15,6 +15,7 @@ import { ASSET_CLASSES } from "../api/types";
 import type { AllocationSettings } from "../api/allocationTypes";
 import type { CreateTransactionRequest, Transaction, UpdateTransactionRequest } from "../api/ledgerTypes";
 import { agendaHandlers } from "./agendaHandlers";
+import { allocationHistoryHandlers } from "./allocationHistoryHandlers";
 import { analysisHandlers, ceilingFor, recordCeiling } from "./analysisHandlers";
 import { compareHandlers } from "./compareHandlers";
 import { fundamentalsHandlers } from "./fundamentalsHandlers";
@@ -476,6 +477,7 @@ const handlers = [
 export const allHandlers: HttpHandler[] = [
   ...handlers,
   ...agendaHandlers,
+  ...allocationHistoryHandlers(() => toPortfolio(db.assets, db.goals, db.checklists)),
   ...analysisHandlers,
   ...compareHandlers,
   ...iconsHandlers,

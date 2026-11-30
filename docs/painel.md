@@ -3,6 +3,9 @@
 O que a faixa do topo da Carteira conta do mês e do dia, a composição
 (recolhida no fim da tela) e as altas e baixas de hoje (abertas no topo da
 coluna ao lado das classes). Informa o que aconteceu; não recomenda nada.
+Abaixo da grade das classes, três painéis abertos contam a história da
+carteira: a distância da meta mês a mês, a concentração e as posições no lucro e
+no prejuízo (seções no fim deste arquivo).
 
 ## O mês na faixa do topo (`GET /portfolio/month`)
 
@@ -98,3 +101,83 @@ entram.
   e ativo vendido inteiro contam no total e na classe, mas não nas listas.
 
 Em ativo no exterior a variação inclui o câmbio (valores em reais).
+
+## Distância da meta ao longo do tempo (`GET /history/allocation`)
+
+Pergunta: os aportes estão aproximando a carteira das metas? Painel aberto, na
+largura inteira, abaixo das classes (`GoalHistoryPanel`). O título é a conclusão
+(`allocationStory.ts`): "Renda Fixa foi de 78,2% para 69,8% desde nov/2025; a
+meta é 35,0%" (a classe mais longe da meta no último mês), ou "Todas as classes
+com meta estão na meta" (até 0,5 p.p.). Período (12 meses, 2 anos, Tudo) e visão
+no cabeçalho, com a escolha lembrada (`carteira.historico-periodo`,
+`carteira.distancia-tempo`).
+
+- **Por classe** (visão principal): pequenos múltiplos, um por classe com meta,
+  todos na **mesma escala** (a altura das linhas se compara entre as classes). A
+  fatia na cor da classe, a meta tracejada, a fatia de hoje escrita no alto e a
+  distância ("34,8 p.p. acima") embaixo. A classe sem meta fica fora e é dita
+  ("Sem meta, fora dos gráficos: Criptomoedas (3,1%)").
+- **Soma**: Σ |fatia − meta| ÷ 2 a cada mês, uma linha só: o quanto da carteira
+  teria de mudar de lugar para todas as classes chegarem na meta (as metas somam
+  100%, então o que sobra numa classe falta em outra).
+
+**A fatia de cada mês** sai de `portfolio_snapshots.positions`: a última foto de
+cada mês, valor de cada posição (quantidade × preço do dia, ou o valor da renda
+fixa por valor) dividido pelo total das posições com classe conhecida. A foto não
+guarda a classe: vale a do cadastro de hoje (ativo que mudou de classe aparece na
+nova em todos os meses; ativo que saiu do cadastro fica fora da fatia e do total,
+até a série ser refeita). **Mês sem foto não vira ponto**: o gráfico quebra a
+linha nele (o ponto sozinho entre duas lacunas leva uma bolinha) e a rota só
+devolve os meses que têm foto.
+
+**A meta de cada mês.** A tabela `goals` só guarda a meta de agora; a migração
+`0038_goal_history.sql` cria `goal_history` (uma versão por mudança: as sete
+classes, com `effective_on`, o dia de Brasília). Cada `PUT /goals` que muda o
+conjunto grava uma versão (igual à última: nada; duas mudanças no mesmo dia: vale
+a última). A migração grava, para quem já tinha metas, a meta de hoje com a data
+do deploy. Cada mês compara com a última versão que já valia no dia do ponto;
+**antes da primeira versão, com a meta de hoje**, e o subtítulo diz qual das duas
+vale ("contra a meta de cada mês desde 01/06/2026; antes, a de hoje"). O passado
+anterior ao registro não é recuperável: quem mudou de meta antes do deploy vê o
+histórico antigo medido pela meta atual.
+
+## Concentração
+
+Pergunta: a carteira está concentrada em poucos ativos, e isso melhora ou piora?
+Painel aberto (`ConcentrationPanel`), seletor "Hoje | No tempo"
+(`carteira.concentracao`).
+
+- **Número efetivo de ativos** = 1 ÷ Σ peso² (os pesos somam 1): quatro ativos
+  iguais dão 4; um ativo dominando, perto de 1. É retrato, não limite (o limite
+  por ativo é regra da pessoa, na Análise).
+- **Hoje** (pelo `GET /portfolio`, com o preço ao vivo): barra empilhada da
+  carteira inteira; os cinco maiores nomeados na lista abaixo, o resto em "Outros
+  N ativos"; três números (ativos de mesmo peso, maior posição, cinco maiores),
+  os dois primeiros comparados com o primeiro mês do histórico, em palavras e sem
+  seta ("0,2 acima de nov/2025"). Título: "A carteira equivale a 1,9 ativos de
+  mesmo peso; o maior, Tesouro IPCA+ 2035, é 69,8%" (um ativo só: "A carteira tem
+  um ativo só: …").
+- **No tempo** (pelos pesos de cada ativo em `/history/allocation`): duas linhas,
+  uma por unidade (ativos de mesmo peso; maior posição em %), cada uma na sua
+  escala. Título: "…; eram 1,6 em nov/2025". A conta do mês usa o nome e a
+  classe de hoje, como a distância da meta.
+
+## Posições no lucro e no prejuízo
+
+Pergunta: quantas posições valem hoje mais do que custaram? Painel aberto
+(`PositionsResultPanel`), só do `GET /portfolio` (preço ao vivo; nenhuma rota
+nova). A variação é `return_percent` (valor de hoje ÷ custo do livro − 1) e o R$,
+`unrealized_gain`.
+
+- Posição é ativo com quantidade acima de zero. **Sem preço médio** (sem custo no
+  livro) e **sem cotação** contam à parte, escritas, e **nunca** como lucro ou
+  prejuízo; o título diz o que ficou de fora ("9 de 11 posições estão no lucro; 1
+  sem preço médio"). Variação que arredonda para 0,00% é "sem variação".
+- Quatro a cinco números (no lucro, no prejuízo, e os que existem) e duas listas,
+  **Maiores ganhos** e **Maiores perdas**, cinco linhas cada, com o nome, uma
+  barra cinza do tamanho da variação e os dois números (% e R$, com o sinal
+  escrito). O seletor "Em % | Em R$" (`carteira.posicoes`) escolhe por qual a
+  lista se ordena e qual vai em destaque. Cada linha de classe da Carteira já
+  mostra a rentabilidade de todas as posições.
+- Destaque neutro: sem verde nem vermelho além do sinal escrito; com o olho
+  fechado o R$ vira máscara e o percentual fica.
