@@ -3649,6 +3649,63 @@ data ex**, por mais parcelas que a data com pague.
 data com, inclusive as já pagas. Os outros campos são os de `unusual` acima.
 Lista vazia quando nada está fora do padrão.
 
+## Notícias e número mágico
+
+As manchetes dos ativos da B3 (só título, veículo, data e link; nunca o texto da
+matéria) e os números de mercado do número mágico de um FII. As rotas só leem o
+banco: nenhuma requisição espera fonte externa. Fonte, frequência, regra de ligar a
+manchete ao ativo e limites em [`agenda.md`](agenda.md#8-notícias); a conta do
+número mágico em [`projecao.md`](projecao.md#número-mágico-de-fii).
+
+### `GET /api/v1/news?symbol=PETR4&days=30&limit=100`
+
+As manchetes, da mais nova para a mais velha. `symbol` (opcional, de 4 a 12 letras
+e dígitos, sem `.SA`): um ticker qualquer, esteja ou não na carteira; sem ele, os
+ativos da B3 da pessoa. `days` de 1 a 90 (padrão 30) e `limit` de 1 a 200 (padrão
+100). Parâmetro fora disso ou desconhecido: `422`. A mesma matéria que cita dois
+tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
+
+```json
+{
+  "days": 30,
+  "updated": "2026-11-30T12:00:00Z",
+  "items": [
+    {
+      "published_at": "2026-11-30T09:15:00Z",
+      "title": "Cia Fictícia (FICT3) divulga resultado do trimestre",
+      "outlet": "Veículo Fictício",
+      "url": "https://news.google.com/rss/articles/…",
+      "symbols": ["FICT3"]
+    }
+  ]
+}
+```
+
+`updated` é a busca mais velha entre os tickers da consulta (`null` se nenhuma foi
+conferida). `outlet` pode ser `null`. `url` é sempre `https://`.
+
+### `GET /api/v1/fii/magic-number?symbol=MXRF11`
+
+O que a conta do número mágico precisa: a última cotação guardada, o último
+rendimento por cota do histórico de proventos (bruto, em reais, da data ex mais
+recente) e as cotas da pessoa. `symbol` é obrigatório (mesma regra acima); qualquer
+ticker da B3 serve. Sem cotação ou histórico guardados os campos vêm `null`
+(a tela deixa digitar). A conta (`⌈preço ÷ rendimento⌉`) é do navegador. Fictício:
+
+```json
+{
+  "symbol": "FUND11",
+  "price": 98.5,
+  "price_at": "2026-11-30T17:00:00Z",
+  "last_yield": 0.85,
+  "last_yield_ex_date": "2026-11-28",
+  "owned": 37
+}
+```
+
+`owned` é `null` quando o ativo não está na carteira da pessoa; `price` e
+`last_yield` só vêm em reais (`null` para outra moeda).
+
 ## Resultados
 
 Os resultados trimestrais das empresas da carteira e a série mensal dos FIIs,

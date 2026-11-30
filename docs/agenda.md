@@ -10,6 +10,10 @@ classe e ativo. **Informa, não recomenda**: nenhum evento diz o que fazer, e o
 
 Nada sai por Telegram: a pessoa disse que não usa. Tudo está na tela.
 
+Ao lado de Linha do tempo e Calendário, o seletor tem **Notícias**: as manchetes
+dos ativos da B3 da carteira (só título, veículo, data e link), explicadas na
+[seção 8](#8-notícias).
+
 Código: regra pura em `backend/src/domain/agenda.rs` e
 `backend/src/domain/agenda/unusual.rs`; leitura dos arquivos e a tarefa em
 `backend/src/agenda/` (`cvm.rs`, `fundos_net.rs`, `mod.rs`); banco em
@@ -314,3 +318,77 @@ cota em 3 parcelas; o maior pagamento dos 12 meses foi de R$ 0,20").
 
 Tudo é referência compartilhada entre as carteiras (como os fundamentos): o
 que filtra pela pessoa é a leitura, pelos ativos dela.
+
+## 8. Notícias
+
+As manchetes dos ativos da B3 da carteira, na visão **Notícias** da Agenda e numa
+seção **Notícias** da folha do ativo (`NewsSection`, que recebe só o `symbol`,
+nunca um ativo da carteira: a página de ativo de mercado a monta igual). Código:
+regra pura em `backend/src/domain/news.rs`; a tarefa e o feed em
+`backend/src/news/` (`mod.rs`, `google.rs`); banco em `backend/src/store/news.rs`
+(migração `0042_news.sql`); rota em `backend/src/http/news.rs`; tela em
+`frontend/src/features/news/`. Contrato em [api.md](api.md#notícias-e-número-mágico).
+
+### O que se guarda (e o que não)
+
+**Só título, veículo, data de publicação e link.** O texto da matéria nunca é
+lido nem guardado (direito autoral): o `description` do feed, que traz um trecho
+em HTML, é descartado no leitor. O link só é aceito com `https://` e abre em outra
+aba com `rel="noopener noreferrer"`.
+
+### A fonte
+
+O avaliado em 30/11/2026:
+
+| Fonte | Resultado |
+|---|---|
+| **Feed RSS de busca do Google Notícias** (`news.google.com/rss/search?q="TICKER" when:30d&hl=pt-BR&gl=BR&ceid=BR:pt-419`) | Escolhida: 200, uns 100 itens e uns 100 KB por busca, sem chave nem cadastro, com `title` ("Manchete - Veículo"), `link`, `guid`, `pubDate` e `source`. Cobre qualquer ticker. O `copyright` do feed o restringe a "leitor de feed pessoal, uso não comercial": é o caso do Prumo (uso pessoal, autohospedado), mas quem integra deve decidir se o mantém (ver os limites). |
+| Feeds gerais dos portais (InfoMoney, Money Times, Seu Dinheiro, Investing.com Brasil, E-Investidor, Exame Invest) | Funcionam, mas trazem só as 10 mais novas de cada portal (assunto geral, quase nada de FII pequeno): cobertura fraca por ticker. |
+| Busca por termo dos portais (`/?s=TICKER&feed=rss2`) | O InfoMoney responde, mas o `robots.txt` do Money Times proíbe `/?s=` e o do Funds Explorer proíbe `/feed`. Não usada. |
+
+- **Host novo para o `egress`:** `news.google.com` (só `GET /rss/search`).
+- **O que vai para o serviço externo:** só o **ticker** de cada ativo da B3 de
+  alguma carteira (uma busca por ticker, `"PETR4" when:30d`), sem dizer de quem é,
+  quantas cotas nem nenhum outro dado da pessoa. O cliente é o `http_client()` do
+  app (identificação genérica, sem cookie nem cabeçalho de autorização).
+- **Frequência:** a tarefa confere a cada 30 minutos o que venceu; **cada ticker é
+  buscado no máximo a cada 6 horas**, com 2 s entre buscas e no máximo 30 por
+  rodada. Duas réplicas não repetem a busca (`news_fetches`, reserva de 5 minutos
+  e `pg_advisory_xact_lock` na gravação). A falha espera 3 horas antes de tentar o
+  mesmo ticker. **Se a fonte pedir espera (`429` ou `503`), a rodada para e a tarefa
+  fica quieta por 3 horas.** Falha nunca derruba nada: o gravado continua e a tela
+  mostra o que há. Só roda com `QUOTES_ENABLED` (as fontes externas ligadas).
+- **Guarda:** 45 dias (a tela mostra 30 por padrão, até 90).
+
+### Ligar a manchete ao ativo
+
+Conservador (`domain::news::mentions`): a manchete só é do ativo quando o **título**
+cita o ticker como palavra inteira (sem importar a caixa: `PETR4`, `(petr4)`) ou o
+**nome** do ativo como frase inteira (sem acento nem caixa), e o nome só vale com 6
+letras ou mais depois de tirar a sigla da classe (`ON`, `PN`, `UNT`, `FII`...): "Vale"
+e "Cosan" ficam de fora (palavra comum demais), o ticker já os cobre. Outro ticker
+da mesma empresa (`PETR3` para quem tem `PETR4`) não liga. A busca da fonte também
+devolve matéria que só cita o ticker no corpo: essa **não** é guardada. Na dúvida,
+não liga.
+
+### A tela
+
+- **Agenda › Notícias**: título-conclusão ("5 notícias dos seus ativos nos últimos
+  30 dias; KNRI11 aparece mais (3)": o destaque é neutro e some no empate), a lista
+  das mais novas para as mais velhas (título como link, veículo, quando saiu, os
+  tickers que a manchete cita), filtro por ativo, o ⓘ com a fonte e quando foi
+  conferida. A visão é lembrada como as outras (`useViewChoice`).
+- **Folha do ativo**: a seção mostra as 6 mais novas do ticker. Falha na fonte nunca
+  vira erro da folha.
+- Não há valor em reais nas notícias: a manchete é texto da fonte, não dado da pessoa.
+
+### Limites
+
+- A busca do Google não é completa: ela dá o que a fonte lista (até ~100 itens) e a
+  ligação conservadora descarta o resto. Ativo pouco comentado fica sem notícia.
+- O `link` é o do Google, que leva à matéria; se o Google mudar o formato, a falha
+  fica registrada e o gravado continua.
+- **Se a restrição de "uso pessoal" do Google for um problema** (o repositório é
+  público e outras pessoas podem hospedar o Prumo), a fonte é a única peça
+  trocável: `NewsFeed` (`backend/src/news/mod.rs`) tem uma implementação só,
+  `GoogleNews`, e o resto não depende dela.

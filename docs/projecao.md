@@ -242,3 +242,74 @@ apaga a data de conquista (o que a meta mede mudou), como trocar o valor.
 O impacto do aporte (`POST /objectives/impact`, no Aportar) usa a mesma
 simulação (cenário base, meta em reais da época) e cobre só os objetivos de
 valor: a renda que o aporte soma já está no plano.
+
+## Calculadoras
+
+Em **Ajustes › Objetivos › Calculadoras** (`frontend/src/features/calculators/`),
+quatro contas puras, feitas **no navegador** (a regra em `frontend/src/lib/calculators.ts`,
+com teste; nenhum dado vai ao servidor). Todas são **cenário com premissas à vista
+e editáveis**, rotuladas assim na tela, nunca promessa. O que vem pré-preenchido é o
+patrimônio (`GET /portfolio`), o aporte médio dos últimos 12 meses (`GET /contributions`,
+soma dos aportes ÷ 12) e o rendimento líquido da carteira (`GET /objectives`,
+`defaults.income_yield_percent`); a pessoa troca qualquer um, e o que ela trocou
+deixa de seguir o pré-preenchimento. A calculadora escolhida é lembrada
+(`useViewChoice`, chave `objetivos.calculadoras`). Todo R$ e quantidade passa por
+`useMoney()`: com o olho fechado a tela mostra a máscara (os campos mostram a
+máscara fora do foco), inclusive para o leitor de tela.
+
+### Juros compostos
+
+`taxa mensal = (1 + taxa anual)^(1/12) − 1`; o que a pessoa já tem rende desde o
+início e cada aporte entra **no fim do mês**:
+`saldo(n) = P·(1 + i)^n + A·((1 + i)^n − 1) ÷ i` (com `i = 0`, `P + A·n`). Com uma
+meta, o tempo até ela é o menor `n` com `saldo(n) ≥ meta` (a fórmula com logaritmo
+dá a primeira estimativa, e a conta confere o mês para não errar na borda; até 100
+anos, depois "não chega"). Sem meta, o saldo no horizonte (1 a 60 anos). A tabela
+mostra ano a ano o que a pessoa pôs, os juros e o saldo (todos os anos até 15; depois
+de 5 em 5 e o último). Sem imposto, taxa nem inflação: use a taxa acima da inflação
+para ler em reais de hoje. Exemplo fictício: R$ 1.000.000, sem aporte, a 8% ao ano,
+para R$ 2.000.000: `ln 2 ÷ ln 1,08 = 9,006 anos`, ou 9 anos e 1 mês.
+
+### Reserva de emergência
+
+`meta = gasto mensal × meses`; `falta = max(0, meta − o que já guardou)`; o tempo
+para completar é `⌈falta ÷ o que separa por mês⌉` (sem rendimento, que só encurtaria).
+Os meses são 3, 6 ou 12 (ou um número seu); 3 a 6 meses é a referência comum de
+quem tem renda fixa e 6 a 12 de quem tem renda variável, dito como referência, não
+regra. **Onde guardar** é informação neutra: o que costuma importar (liquidez, risco
+de perda baixo, rendimento que acompanha o CDI ou a Selic) e os instrumentos que
+costumam reunir isso (Tesouro Selic, CDB com liquidez diária, fundo DI ou conta
+remunerada), sem apontar um e dizendo "informação, não recomendação".
+
+### Renda com proventos
+
+`patrimônio necessário = renda por mês × 12 ÷ rendimento ao ano`. O rendimento é
+**premissa da pessoa** (proventos de 12 meses ÷ patrimônio; começa no rendimento
+líquido que a carteira de hoje mede, ou 8% se não houver, e é editável), e a tela
+mostra a mesma renda a outros rendimentos lado a lado (4, 6, 8, 10 e 12%, mais o
+escolhido). Também diz quanto o patrimônio de hoje já paga e o que falta. Exemplo
+fictício: R$ 5.000 por mês a 8% ao ano pedem R$ 750.000.
+
+### Número mágico de FII
+
+`número mágico = ⌈preço da cota ÷ rendimento por cota de um mês⌉`: com tantas
+cotas, o rendimento de um mês paga uma cota nova. A conta é em **inteiros** (preço e
+rendimento ×10⁶), porque em ponto flutuante `0,07 ÷ 0,01` dá `7,000000000000001` e o
+teto, 8. Com as cotas da pessoa: `faltam = max(0, número − cotas)` e
+`custo = faltam × preço`. A frase é um fato ("Você tem 10 cotas; faltam 140 cotas
+para o rendimento do mês comprar uma cota, que ao preço informado custariam R$
+19.880,00"), nunca uma sugestão de compra. Exemplo fictício: cota de R$ 142,00 e
+rendimento de R$ 0,95 → 150 cotas.
+
+Dois lugares:
+
+- **Folha do FII** (`MagicNumberSection`, recebe `symbol` e a classe, só aparece em
+  FII): os números vêm de `GET /fii/magic-number?symbol=` (a última cotação guardada, o
+  último rendimento por cota do histórico de proventos do Yahoo, em reais, bruto, e as
+  cotas da pessoa). Sem preço ou rendimento guardados, a seção diz isso.
+- **Calculadora**: escolhe um FII da carteira (o preço, o último rendimento e as
+  cotas já preenchidos) ou digita os valores; **preço, rendimento e cotas são
+  editáveis**, e trocar de fundo larga o que foi editado.
+
+O "último rendimento" é o da data ex mais recente do histórico (o do mês, bruto, por
+cota): a tela diz a data ex, e quem quiser outro mês troca o valor.
