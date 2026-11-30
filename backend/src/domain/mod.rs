@@ -39,4 +39,5 @@ pub mod sector;
 pub mod tax;
 pub mod tax_book;
 pub mod treasury;
+pub mod typical_months;
 pub mod yoc;

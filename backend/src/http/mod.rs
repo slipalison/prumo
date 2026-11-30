@@ -30,6 +30,7 @@ mod results;
 mod risk;
 pub(crate) mod tax;
 mod treasury;
+mod typical_months;
 mod yoc;
 
 use std::collections::HashMap;
@@ -334,6 +335,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/income/yield-on-cost", get(yoc::show))
         .route("/income/projection", get(projection::income_projection))
         .route("/income/history", get(income_history::show_history))
+        .route("/income/typical-months", get(typical_months::show))
         .route("/income/heatmap", get(income_history::show_heatmap))
         .route("/income/auto", get(income_auto::get).put(income_auto::save))
         .route("/cash", get(cash::show))
