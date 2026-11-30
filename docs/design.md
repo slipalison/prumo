@@ -2193,3 +2193,15 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
 
 Português do Brasil, frases curtas, sem jargão. Valores em `pt-BR` (`R$ 1.234,56`).
 Erros dizem o que fazer, não o código.
+
+## Decisões de acabamento
+
+| Data | Decisão | Motivo |
+|---|---|---|
+| 2026-11-30 | Nos 12 meses, o Desempenho não mostra o resumo do cabeçalho; o título dos sinais vitais é a resposta. Nos outros períodos o resumo volta. | Era a mesma frase duas vezes, uma embaixo da outra. |
+| 2026-11-30 | A classe mais longe da meta sai sem artigo ("Ações Internacionais está 30,0 p.p. abaixo da meta"). | Artigo fixo erra a concordância com nome plural ou masculino. |
+| 2026-11-30 | Link solto de ação (sinais vitais, `.link-btn`) sem sublinhado em repouso; sublinhado no ponteiro e no foco. Link dentro de frase continua sublinhado. | Seis sublinhados dourados competiam com os números; um padrão só para link de ação. |
+| 2026-11-30 | Número de faixa encolhe pela largura da própria caixa antes de quebrar. | Número quebrado no meio não se lê. |
+| 2026-11-30 | Tabela longa (calendário dos meses que pagam) com cabeçalho preso ao rolar; no celular, uma fileira de 12 meses por ativo. | Densidade sem esconder: a coluna de cada mês continua nomeada com dezenas de ativos. |
+| 2026-11-30 | Seção da folha do ativo montada na página de qualquer ativo: as curtas empilham, as tabelas largas (imóveis) vão na linha inteira, e uma seção que já é painel não ganha outra moldura. | Ritmo da grade com 4–6 seções de alturas muito diferentes; nada de caixa dentro de caixa. |
+| 2026-11-30 | Botão de texto em lista densa (o "Copiar" das fichas) tem a altura do texto; o alvo de 44 px no toque vem da margem negativa. | O alvo de toque não precisa custar a altura da linha. |

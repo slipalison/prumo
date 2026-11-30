@@ -1150,3 +1150,57 @@ ter uma linha só (a queda e as datas lado a lado). Nenhuma rolagem lateral de
 página nova; a matriz rola de lado por dentro no iPad e no celular, como antes.
 Capturas: `layout-shots/design-visoes-antes` e `design-visoes-depois` (e os
 `-claro`).
+
+## 14. Acabamento da onda 5 (medida depois)
+
+As telas das ondas 4 e 5 vieram de várias frentes, cada uma com o acabamento
+provisório dela. A frente de acabamento as alinhou sem tirar visão nem texto:
+
+- **Número da faixa (`StatStrip`) fluido pela caixa.** O valor se mede pela
+  largura da própria caixa (`container-type` no `.stat`, `clamp(1rem, 13cqi,
+  1,3rem)`): encolhe até 1 rem antes de quebrar. "R$ 19.880,00" quebrava em
+  "R$ 19.880,0" / "0" na calculadora do número mágico. Saíram os acertos por
+  largura da janela do Desempenho e da calculadora.
+- **Renda › meses em que costuma pagar.** Abaixo de 1000 px de painel, cada
+  ativo é o nome numa linha e os 12 meses numa fileira só (células de 24 px),
+  com o cabeçalho dos meses visível; em qualquer largura o cabeçalho fica preso
+  ao rolar (no celular, em `--sticky-top-mobile`, abaixo da marca que flutua).
+  Abaixo de 300 px de painel volta o bloco de quatro meses com o nome em cada
+  célula. No computador a linha caiu de 32 para 28 px.
+- **Página de qualquer ativo.** Os meses que paga à esquerda; notícias e número
+  mágico empilhados à direita, fechando na mesma altura; os imóveis do FII na
+  linha inteira, sem painel dentro de painel; indicadores e fundamentos com a
+  mesma altura. A demonstração mostra os imóveis no FAKE11.
+- **Impostos › ficha a ficha.** O "Copiar" tem a altura do texto (no toque, o
+  alvo de 44 px vem da margem negativa e não empurra a linha) e o valor usa o
+  corpo do texto: cada campo cai de 52–60 px para 25–40 px.
+- **Rastreador.** O nome do critério é a primeira linha da caixa (a legenda
+  flutua); numa fileira, as caixas têm a mesma altura e os campos e a caixa de
+  marcar ficam alinhados (o critério sem a caixa guarda o lugar dela, só com
+  critérios lado a lado).
+- **Risco › pares.** Par, coeficiente e leitura em colunas (subgrade); no painel
+  estreito, linha corrida como antes.
+- **Desempenho.** Nos 12 meses o resumo do cabeçalho não repete o título dos
+  sinais vitais; os links dos sinais vitais seguem o `.link-btn` (sublinhado
+  só no ponteiro e no foco).
+
+Altura em telas (página ÷ janela), demonstração, antes (`40ff81e`) → depois;
+escuro e claro deram os mesmos números:
+
+| Tela | 1440×900 | Celular 390×844 |
+|---|---|---|
+| renda | 3,87 → 3,77 | 10,26 → 8,09 |
+| ajustes-impostos | 6,07 → 5,40 | 14,50 → 12,92 |
+| analise-ativo-fii (com os imóveis) | 3,78 → 3,24 | 6,38 → 6,29 |
+| desempenho | 2,17 → 2,15 | 5,79 → 5,74 |
+| desempenho-risco | 4,78 → 4,78 | 13,83 → 13,80 |
+| analise-rastreador | 1,72 → 1,74 | 5,22 → 5,27 |
+| carteira | 2,50 → 2,50 | 6,92 → 6,89 |
+| ajustes-objetivos | 1,97 → 1,97 | 5,24 → 5,19 |
+
+As outras (notícias, seguidos, página da ação, calculadoras, folhas do ativo e
+de compartilhar) não mudaram de altura. Nenhuma rolagem lateral de página; as
+de dentro de bloco são as de antes (o histórico ano a ano da página e da folha
+do ativo, a matriz de correlação, a tabela mês a mês no celular, as pílulas de
+Ajustes). Capturas: `layout-shots/o5-acabamento-antes` e `-depois` (e os
+`-claro`), ao lado do repositório.
