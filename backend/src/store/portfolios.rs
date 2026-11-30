@@ -102,9 +102,9 @@ impl Store {
 }
 
 /// Garante a carteira 1 e o titular "Eu" da pessoa, com o id dela. O gatilho
-/// da 0045 já cria os dois quando a pessoa entra (é o que vale para o pod
-/// velho no canário); aqui é o caminho do código, que continua valendo quando
-/// a 0046 tirar o gatilho.
+/// de `users` (0045/0046) já cria os dois quando a pessoa entra; aqui é o
+/// caminho do código, que não depende dele. O caixa começa hoje (Brasília):
+/// `users.cash_since` sai na 0046, e este caminho não o lê mais.
 pub(super) async fn ensure_first_portfolio(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
@@ -120,7 +120,8 @@ pub(super) async fn ensure_first_portfolio(
     .await?;
     sqlx::query(
         "insert into portfolios (id, user_id, name, position, taxpayer_id, cash_since, created_at)
-         select id, id, $2, 1, id, cash_since, created_at from users where id = $1
+         select id, id, $2, 1, id, (now() at time zone 'America/Sao_Paulo')::date, created_at
+           from users where id = $1
          on conflict do nothing",
     )
     .bind(user)
