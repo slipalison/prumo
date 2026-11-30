@@ -119,6 +119,17 @@
   gap: var(--space-2);
 }
 
+/* A resposta da tela numa medida de leitura (até ~62 caracteres por linha):
+   ela quebra em duas linhas antes de empurrar os chips para baixo do título. */
+.performance .page-header__summary {
+  max-width: 62ch;
+}
+
+/* O link do Risco é navegação, não período: um respiro maior o separa dos chips. */
+.performance .page-header__actions .risk-link {
+  margin-left: var(--space-2);
+}
+
 @media (max-width: 560px) {
   .performance .page-header__actions {
     width: 100%;
@@ -126,7 +137,12 @@
 
   .performance .page-header__actions .chips {
     display: grid;
+    flex: 1 1 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .performance .page-header__actions .risk-link {
+    margin-left: 0;
   }
 
   .performance .page-header__actions .chip {
@@ -135,13 +151,44 @@
   }
 }
 
-/* Patrimônio × aportado: a ponte do período acima do gráfico. */
+/* Patrimônio × aportado: a ponte do período acima do gráfico, numa linha de
+   quatro números (duas de dois no painel estreito), sem o quarto órfão. */
 .worth-bridge {
-  margin-bottom: var(--space-1);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+/* Uma linha só: quatro colunas iguais, ou três quando o período começa do zero (sem "Na base"). */
+@container (min-width: 520px) {
+  .worth-bridge {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+}
+
+.worth-bridge .stat {
+  padding: var(--space-2) var(--space-3);
 }
 
 .worth-bridge .stat__value {
-  font-size: clamp(0.92rem, 3.6vw, 1.1rem);
+  font-size: clamp(0.9rem, 2.6cqi, 1.05rem);
+}
+
+/* Os rótulos da ponta trazem valores em reais ("Patrimônio R$ 116,6 mil"): a coluna deles é mais larga. */
+.worth-card {
+  --chart-ends: 11.5rem;
+}
+
+/* A legenda só aparece onde os rótulos da ponta das linhas saem (painel estreito). */
+.worth-legend {
+  display: none;
+}
+
+@container (max-width: 479px) {
+  .worth-legend {
+    display: block;
+  }
 }
 
 /* Por classe: o peso com uma barra fina de um tom só (é magnitude, não identidade). */
@@ -174,45 +221,74 @@
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
+/* O peso é magnitude, não a mensagem: cinza de contexto (o dourado é dinheiro em destaque). */
 .perf-classes__bar > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--series-portfolio);
+  background: var(--series-context);
 }
 
-.perf-classes__return,
-.perf-classes__index {
+/* A rentabilidade fica sem cor: o tom vai na comparação com o índice, ao lado. */
+.perf-classes__return {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.perf-classes__return.is-up {
-  color: var(--success);
+.perf-classes__delta {
+  font-size: var(--text-sm);
 }
 
-.perf-classes__return.is-down {
-  color: var(--danger);
+.perf-classes__missing {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
 }
 
-.perf-classes__index {
-  color: var(--text-muted);
-}
-
-/* Empilhada (painel estreito): cada classe numa linha de três números, o rótulo em cima. */
+/* Empilhada (painel estreito): cada classe em duas linhas — o nome e a
+   rentabilidade; embaixo, a diferença contra o índice e o peso. */
 @container (max-width: 560px) {
   .perf-classes.data-table--stack tbody tr {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-1) var(--space-2);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
   }
 
-  .perf-classes.data-table--stack td[data-label]::before {
-    display: block;
+  .perf-classes.data-table--stack tbody th {
+    grid-column: 1;
+    grid-row: 1;
   }
 
-  /* "Ibovespa +14,82%" não cabe num terço de 390 px: o nome e o número quebram em duas linhas. */
-  .perf-classes.data-table--stack .perf-classes__index {
-    white-space: normal;
+  .perf-classes.data-table--stack td[data-label="Rentabilidade"] {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .perf-classes.data-table--stack td[data-label="Contra o índice"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .perf-classes.data-table--stack td[data-label="Peso"] {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    text-align: right;
+  }
+
+  /* O nome da coluna só onde o número sozinho seria ambíguo: o peso. */
+  .perf-classes.data-table--stack td[data-label="Contra o índice"]::before,
+  .perf-classes.data-table--stack td[data-label="Rentabilidade"]::before {
+    content: none;
+  }
+
+  /* Sem a barrinha no bloco: o espaço fica para a diferença contra o índice. */
+  .perf-classes.data-table--stack .perf-classes__weight {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .perf-classes.data-table--stack .perf-classes__bar {
+    display: none;
   }
 }
 
@@ -225,10 +301,6 @@
 /* Ano a ano: modo e comparação no cabeçalho (que quebra para baixo do título quando não cabe); o índice numa linha mais discreta sob cada ano. */
 .year-panel > .panel__head {
   flex-wrap: wrap;
-}
-
-.year-panel .panel__title {
-  white-space: nowrap;
 }
 
 .year-table__controls {

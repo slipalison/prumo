@@ -19,6 +19,12 @@ import { direction } from "../../lib/story";
 
 /** O painel da rentabilidade: o título é a conclusão, que muda com o dado. */
 const RETURNS = /^A carteira (rendeu|caiu)|^Rentabilidade da carteira/;
+/** O painel do patrimônio: o título diz o que o mercado fez (ou só o que é, com o olho fechado). */
+const WORTH = /^O mercado|^Patrimônio × aportado/;
+/** O painel das classes: o título conta quantas bateram o índice. */
+const CLASSES = /rendeu (acima|abaixo|igual)|classes? rend|^Rentabilidade por classe|^Por classe/;
+/** O painel do ano a ano: o título conta os meses acima do índice escolhido. */
+const YEARS = /^A carteira ficou acima|^Ano a ano|^Ainda não há mês/;
 
 /** Os caminhos pedidos, na ordem. */
 let asked: string[] = [];
@@ -116,15 +122,16 @@ describe("Desempenho", () => {
   it("mostra os números contra o CDI, o patrimônio e a tabela", async () => {
     serve(worthFixture(), perfFixture());
     const { user } = await open();
-    const year = await stat("Últimos 12 meses");
+    // O primeiro número é o do período escolhido (12 meses), com a comparação composta contra o CDI dele.
+    const year = await stat("Em 12 meses");
     expect(within(year).getByText("+1,23%")).toBeInTheDocument();
     expect(year).toHaveTextContent("1,13% acima do CDI");
     expect(year).toHaveTextContent("(1.215% do CDI)");
     // A comparação com o CDI leva a direção e o tom; o número fica sem cor.
     expect(within(year).getByText(/acima do CDI/)).toHaveClass("delta--good");
     expect(year).not.toHaveClass("stat--up");
-    expect(year).toHaveTextContent("a série ainda não tem 12 meses");
-    expect(await openTip(user, year, "Sobre Últimos 12 meses")).toHaveTextContent(/De 23\/11\/2026 a 25\/11\/2026\. O CDI rendeu \+0,10% no período\./);
+    expect(year).toHaveTextContent("a série começa em 23/11/2026");
+    expect(await openTip(user, year, "Sobre Em 12 meses")).toHaveTextContent(/De 23\/11\/2026 a 25\/11\/2026\. O CDI rendeu \+0,10% no período\./);
     const since = await stat("Desde o início");
     expect(within(since).getByText("−0,20%")).toBeInTheDocument();
     expect(since).toHaveTextContent("0,30% abaixo do CDI");
@@ -137,7 +144,8 @@ describe("Desempenho", () => {
     expect(gain).toHaveTextContent(/−R\$\s10,00/);
     expect(await openTip(user, gain, "Sobre Ganho")).toHaveTextContent(/os proventos recebidos ficam ao lado/);
 
-    const worth = screen.getByRole("region", { name: "Patrimônio × aportado" });
+    const worth = screen.getByRole("region", { name: WORTH });
+    expect(worth).toHaveAccessibleName(/^O mercado tirou R\$\s10,00 dos R\$\s1,5\smil aportados desde o começo$/);
     expect(within(worth).getByText("Hoje é parcial")).toBeInTheDocument();
     expect(within(worth).getByRole("img", { name: /Patrimônio de 23\/11 a 25\/11: R\$\s1\.490,00, com R\$\s1\.500,00 aportados/ })).toBeInTheDocument();
     expect(await openTip(user, worth, "Como ler patrimônio × aportado")).toHaveTextContent(/O ponto de hoje \(25\/11\) usa o preço do momento/);
@@ -148,7 +156,7 @@ describe("Desempenho", () => {
     expect(notes).toHaveTextContent(/Ibovespa até 24\/11\/2026/);
     expect(notes).toHaveTextContent(/Ainda sem dado no período: IPCA/);
 
-    const years = screen.getByRole("region", { name: "Ano a ano" });
+    const years = screen.getByRole("region", { name: "A carteira ficou acima do CDI em 1 de 3 meses" });
     const rows = within(within(years).getByRole("table")).getAllByRole("row");
     // Cabeçalho, e cada ano com a linha do CDI embaixo.
     expect(rows).toHaveLength(5);
@@ -165,14 +173,16 @@ describe("Desempenho", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     serve(worthFixture(), perfFixture());
     await open();
-    const worth = await screen.findByRole("region", { name: "Patrimônio × aportado" });
-    await within(await screen.findByRole("region", { name: "Por classe" })).findByText("Fundos Imobiliários");
+    // Com o olho fechado, o título não diz quanto nem para que lado o mercado foi.
+    const worth = await screen.findByRole("region", { name: "Patrimônio × aportado desde o começo" });
+    await within(await screen.findByRole("region", { name: CLASSES })).findByText("Fundos Imobiliários");
     const plot = within(worth).getByTestId("chart-plot");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({
       left: 0, top: 0, width: 300, height: 220, right: 300, bottom: 220, x: 0, y: 0, toJSON: () => ({}),
     });
     fireEvent.pointerMove(plot, { clientX: 150 });
     expect(plot.querySelector(".chart__tooltip")).toHaveTextContent("PatrimônioR$ ••••");
+    expect(within(worth).getByTestId("chart-ends")).toHaveTextContent("PatrimônioR$ ••••");
     // Nada que se vê ou se ouve na tela traz um valor em reais.
     const main = document.querySelector("main") as HTMLElement;
     const heard = [main.textContent ?? ""];
@@ -190,7 +200,9 @@ describe("Desempenho", () => {
     expect(within(market).getByText("R$ ••••")).toBeInTheDocument();
     expect(market).not.toHaveClass("stat--down");
     // A rentabilidade continua à vista.
-    expect(within(await stat("Últimos 12 meses")).getByText("+1,23%")).toBeInTheDocument();
+    expect(within(await stat("Em 12 meses")).getByText("+1,23%")).toBeInTheDocument();
+    // A resposta do topo é feita de percentuais: fica.
+    expect(screen.getByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/)).toBeInTheDocument();
   });
 
   it("rentabilidade: o título é a conclusão, a carteira é a linha da mensagem e cada linha tem o nome na ponta", async () => {
@@ -256,7 +268,7 @@ describe("Desempenho", () => {
   it("troca o período pelo chip, e o período vale para todos os painéis", async () => {
     serve(worthFixture(), perfFixture());
     const { user } = await open();
-    await stat("Últimos 12 meses");
+    await stat("Em 12 meses");
     expect(asked).toContain("/api/v1/performance?period=12m&benchmarks=cdi,ipca,ibov,ifix");
     for (const [label, period] of [
       ["Mês", "month"],
@@ -272,6 +284,72 @@ describe("Desempenho", () => {
       await waitFor(() => expect(asked).toContain(`/api/v1/performance/classes?period=${period}`));
       expect(screen.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
     }
+    // Em "Tudo", o período escolhido é desde o início: um número só, não dois iguais.
+    expect(await stat("Desde o início")).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "Resumo do desempenho" });
+    expect(within(summary).getAllByText("Desde o início", { selector: "dt" })).toHaveLength(1);
+  });
+
+  it("o chip troca juntos a resposta do topo, o título do gráfico e o primeiro número", async () => {
+    const year = perfFixture({
+      window: { from: "2025-11-25", to: "2026-11-25" },
+      return_percent: 13.95,
+      benchmarks: [{ code: "cdi", label: "CDI", return_percent: 14.6, as_of: "2026-11-25" }],
+    });
+    const ytd = perfFixture({
+      period: "ytd",
+      window: { from: "2025-12-31", to: "2026-11-25" },
+      return_percent: 8,
+      benchmarks: [{ code: "cdi", label: "CDI", return_percent: 12, as_of: "2026-11-25" }],
+    });
+    server.use(
+      http.get("/api/v1/history/net-worth", () => HttpResponse.json(worthFixture())),
+      http.get("/api/v1/performance/classes", () => HttpResponse.json(sampleClasses())),
+      http.get("/api/v1/performance", ({ request }) =>
+        HttpResponse.json(new URL(request.url).searchParams.get("period") === "ytd" ? ytd : year),
+      ),
+    );
+    const { user } = await open();
+    expect(await screen.findByText("Em 12 meses, a carteira rendeu 96% do CDI: +13,95% contra +14,60%.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "A carteira rendeu 96% do CDI em 12 meses" })).toBeInTheDocument();
+    const twelve = await stat("Em 12 meses");
+    expect(twelve).toHaveTextContent("+13,95%");
+    // A diferença composta: (1 + 13,95%) / (1 + 14,60%) − 1.
+    expect(twelve).toHaveTextContent("0,57% abaixo do CDI (96% do CDI)");
+    expect(within(twelve).getByText(/abaixo do CDI/)).toHaveClass("delta--bad");
+
+    await user.click(screen.getByRole("button", { name: "Ano atual" }));
+    expect(await screen.findByText("No ano, a carteira rendeu 67% do CDI: +8,00% contra +12,00%.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "A carteira rendeu 67% do CDI no ano" })).toBeInTheDocument();
+    const ytdStat = await stat("No ano");
+    expect(ytdStat).toHaveTextContent("+8,00%");
+    expect(ytdStat).toHaveTextContent("3,57% abaixo do CDI (67% do CDI)");
+    expect(screen.queryByText("Em 12 meses", { selector: "dt" })).toBeNull();
+  });
+
+  it("CDI do período ainda não publicado: o número fica, a comparação diz que falta, a resposta não inventa razão", async () => {
+    serve(
+      worthFixture(),
+      perfFixture({
+        benchmarks: [{ code: "cdi", label: "CDI", return_percent: null, as_of: null }],
+      }),
+    );
+    await open();
+    const period = await stat("Em 12 meses");
+    expect(period).toHaveTextContent("+1,23%");
+    expect(period).toHaveTextContent("O CDI do período ainda não foi publicado.a série começa em 23/11/2026");
+    expect(await screen.findByText("Desde 23/11/2026, a carteira rendeu +1,23%.")).toHaveClass("page-header__summary");
+  });
+
+  it("o Risco é um link nas ações do cabeçalho, não o resumo", async () => {
+    serve(worthFixture(), perfFixture());
+    await open();
+    const header = screen.getByRole("heading", { name: "Você está ganhando do CDI?" }).closest("header") as HTMLElement;
+    const risk = within(header).getByRole("link", { name: "Risco" });
+    expect(risk).toHaveAttribute("href", "#/desempenho/risco");
+    expect(risk.closest(".page-header__actions")).not.toBeNull();
+    const answer = await within(header).findByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
+    expect(answer).toHaveClass("page-header__summary");
   });
 
   it("série longa vinda do livro: datas com ano e uma linha por ano na tabela", async () => {
@@ -309,7 +387,7 @@ describe("Desempenho", () => {
     });
     serve(worth, perf);
     await open();
-    const worthCard = await screen.findByRole("region", { name: "Patrimônio × aportado" });
+    const worthCard = await screen.findByRole("region", { name: WORTH });
     expect(within(worthCard).getByRole("img", { name: /Patrimônio de 01\/03\/2023 a 25\/11\/2026/ })).toBeInTheDocument();
     // As pontas do eixo levam o ano.
     expect(worthCard.querySelector(".chart__dates")).toHaveTextContent("01/03/2023");
@@ -317,7 +395,7 @@ describe("Desempenho", () => {
     const returns = screen.getByRole("region", { name: RETURNS });
     expect(within(returns).getByRole("img", { name: /de 01\/03\/2023 a 25\/11\/2026/ })).toBeInTheDocument();
 
-    const yearPanel = screen.getByRole("region", { name: "Ano a ano" });
+    const yearPanel = screen.getByRole("region", { name: YEARS });
     const rows = within(within(yearPanel).getByRole("table")).getAllByRole("row");
     expect(rows).toHaveLength(9);
     expect(within(rows[1] as HTMLElement).getByRole("rowheader")).toHaveTextContent("2026");
@@ -349,7 +427,7 @@ describe("Desempenho", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar o desempenho");
     fail = false;
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByRole("region", { name: "Patrimônio × aportado" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: WORTH })).toBeInTheDocument();
   });
 });
 

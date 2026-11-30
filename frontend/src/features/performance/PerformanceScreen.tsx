@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useNetWorth, usePerformance } from "../../api/performance";
-import type { BenchmarkCode, NetWorth, Performance, PerformancePeriod, VersusCdi } from "../../api/performanceTypes";
+import type { BenchmarkCode, NetWorth, Performance, PerformancePeriod } from "../../api/performanceTypes";
 import { Swatch } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
 import { CountUp } from "../../components/CountUp";
@@ -21,8 +21,16 @@ import { RISK_SECTION, RiskLink, RiskScreen } from "../risk/RiskScreen";
 import { ClassReturnsPanel } from "./ClassReturnsPanel";
 import { NetWorthPanel } from "./NetWorthPanel";
 import "./performance.css";
-import { direction } from "../../lib/story";
-import { returnSubtitle, returnTitle } from "./performanceStory";
+import { direction, percentOf } from "../../lib/story";
+import {
+  cdiReturn,
+  excessOver,
+  periodLabel,
+  periodPhrase,
+  returnAnswer,
+  returnSubtitle,
+  returnTitle,
+} from "./performanceStory";
 import { YearByYearPanel } from "./YearByYearPanel";
 
 const PERIODS: Array<{ id: PerformancePeriod; label: string }> = [
@@ -57,6 +65,9 @@ function PerformanceOverview() {
   const [period, setPeriod] = useState<PerformancePeriod>("12m");
   const worth = useNetWorth(period);
   const perf = usePerformance(period);
+  // A resposta da tela, pela mesma regra do título do gráfico: muda junto com
+  // o chip, o título e o primeiro número da faixa.
+  const answer = perf.data?.starts_on ? returnAnswer(perf.data, period) : null;
 
   return (
     <Page className="performance">
@@ -64,21 +75,24 @@ function PerformanceOverview() {
         title="Você está ganhando do CDI?"
         info="Rentabilidade pelo método de cotas: o aporte não conta como ganho, só o que o preço e os proventos fizeram."
         infoLabel="Sobre a tela Desempenho"
-        summary={<RiskLink />}
+        summary={answer ?? undefined}
         actions={
-          <fieldset className="chips" aria-label="Período">
-            {PERIODS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={cx("chip chip--quick", period === p.id && "is-active")}
-                aria-pressed={period === p.id}
-                onClick={() => setPeriod(p.id)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </fieldset>
+          <>
+            <fieldset className="chips" aria-label="Período">
+              {PERIODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={cx("chip chip--quick", period === p.id && "is-active")}
+                  aria-pressed={period === p.id}
+                  onClick={() => setPeriod(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </fieldset>
+            <RiskLink />
+          </>
         }
       />
 
@@ -139,10 +153,10 @@ function Loaded({ worth, perf, period }: Readonly<{ worth: NetWorth; perf: Perfo
         </p>
       )}
       <section aria-label="Resumo do desempenho">
-        <StatStrip items={statsOf(perf, worth, money)} />
+        <StatStrip items={statsOf(perf, worth, period, money)} />
       </section>
       <Grid cols={2}>
-        <NetWorthPanel worth={worth} />
+        <NetWorthPanel worth={worth} period={period} />
         <ReturnCard perf={perf} period={period} />
       </Grid>
       <Grid cols="aside-main" alignStart>
@@ -154,17 +168,44 @@ function Loaded({ worth, perf, period }: Readonly<{ worth: NetWorth; perf: Perfo
 }
 
 /**
- * Os seis números do topo: a rentabilidade (12 meses e desde o início, cada uma
- * com a frase do CDI) e o patrimônio de hoje. Com o olho fechado, todo R$ sai
- * pela máscara e o sinal do ganho também, para não dizer o sentido; os
- * percentuais ficam, como na Carteira.
+ * Os números do topo: a rentabilidade do período escolhido no chip (a resposta
+ * da tela, com o `Delta` contra o CDI do mesmo período) e a desde o início ao
+ * lado (em "Tudo" as duas são a mesma, e fica uma), e o patrimônio de hoje.
+ * Com o olho fechado, todo R$ sai pela máscara e o sinal do ganho também, para
+ * não dizer o sentido; os percentuais ficam, como na Carteira.
  */
-function statsOf(perf: Performance, worth: NetWorth, money: Money): Stat[] {
+function statsOf(perf: Performance, worth: NetWorth, period: PerformancePeriod, money: Money): Stat[] {
   const items: Stat[] = [];
-  const twelve = versusStat("twelve", "Últimos 12 meses", perf.summary.twelve_months, true);
-  if (twelve) items.push(twelve);
-  const since = versusStat("since", "Desde o início", perf.summary.since_start, false);
-  if (since) items.push(since);
+  if (perf.window) {
+    const { from, to } = perf.window;
+    const cdi = cdiReturn(perf);
+    const young = period !== "all" && periodPhrase(period, perf.window).startsWith("desde");
+    items.push(
+      comparisonStat("period", periodLabel(period), {
+        from,
+        to,
+        value: perf.return_percent,
+        cdi,
+        excess: excessOver(perf.return_percent, cdi),
+        ofCdi: percentOf(perf.return_percent, cdi),
+        note: young ? `a série começa em ${isoDay(from, true)}` : null,
+      }),
+    );
+  }
+  const since = perf.summary.since_start;
+  if (since && period !== "all") {
+    items.push(
+      comparisonStat("since", "Desde o início", {
+        from: since.from,
+        to: since.to,
+        value: since.return_percent,
+        cdi: since.cdi_percent,
+        excess: since.excess_over_cdi,
+        ofCdi: since.percent_of_cdi,
+        note: null,
+      }),
+    );
+  }
   const last = worth.points.at(-1);
   if (last) {
     items.push(
@@ -190,40 +231,56 @@ function gainSign(gain: number): string {
   return "";
 }
 
-function versusStat(id: string, label: string, data: VersusCdi | null, twelveMonths: boolean): Stat | null {
-  if (!data) return null;
-  const started = data.from !== data.to;
-  const when = started ? `De ${isoDay(data.from, true)} a ${isoDay(data.to, true)}.` : `Começa em ${isoDay(data.from, true)}.`;
-  const short = twelveMonths && started && !data.full_window;
+/** Uma rentabilidade contra o CDI do mesmo período (`excess`: a diferença composta de docs/desempenho.md). */
+type Comparison = {
+  from: string;
+  to: string;
+  value: number | null;
+  cdi: number | null;
+  excess: number | null;
+  ofCdi: number | null;
+  /** Uma nota sob a comparação ("a série começa em 27/03/2026"). */
+  note: string | null;
+};
+
+function comparisonStat(id: string, label: string, c: Comparison): Stat {
+  const started = c.from !== c.to && c.value !== null;
+  const when = started ? `De ${isoDay(c.from, true)} a ${isoDay(c.to, true)}.` : `Começa em ${isoDay(c.from, true)}.`;
+  const note = c.note ? <span className="stat__note">{c.note}</span> : null;
   let detail: ReactNode;
-  if (started && data.excess_over_cdi !== null && data.cdi_percent !== null) {
+  if (started && c.excess !== null && c.cdi !== null) {
     // A comparação com o CDI é a resposta da tela: ela leva a direção e o tom.
     // O número de cima fica sem cor (o sinal já está escrito), para "rendeu
     // +13,95%" em verde não brigar com "abaixo do CDI".
     detail = (
       <>
         <Delta
-          value={data.excess_over_cdi}
+          value={c.excess}
           format={(v) => formatPercent(v, 2)}
           reference="do CDI"
           equal="igual ao CDI"
-          note={data.percent_of_cdi === null ? undefined : `(${formatPercent(data.percent_of_cdi, 0)} do CDI)`}
+          note={c.ofCdi === null ? undefined : `(${formatPercent(c.ofCdi, 0)} do CDI)`}
         />
-        {short && <span className="stat__note">a série ainda não tem 12 meses</span>}
+        {note}
+      </>
+    );
+  } else if (started) {
+    detail = (
+      <>
+        O CDI do período ainda não foi publicado.
+        {note}
       </>
     );
   } else {
-    detail = started ? "O CDI do período ainda não foi publicado." : "Ainda não há dois fechamentos para comparar.";
+    // Sem dois fechamentos, a data de início já está no aviso do topo da tela.
+    detail = "Ainda não há dois fechamentos para comparar.";
   }
   return {
     id,
     label,
-    value: started ? formatSignedPercent(data.return_percent, 2) : "—",
+    value: started && c.value !== null ? formatSignedPercent(c.value, 2) : "—",
     detail,
-    info:
-      started && data.cdi_percent !== null
-        ? `${when} O CDI rendeu ${formatSignedPercent(data.cdi_percent, 2)} no período.`
-        : when,
+    info: started && c.cdi !== null ? `${when} O CDI rendeu ${formatSignedPercent(c.cdi, 2)} no período.` : when,
   };
 }
 

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ClassesPerformance, NetWorth, Performance } from "../../api/performanceTypes";
 import { performanceKeys } from "../../api/performance";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
@@ -10,6 +10,7 @@ import { server } from "../../test/server";
 import { monthLabel } from "../../lib/dates";
 import { signedMoney } from "../../lib/money";
 import { createMoney } from "../../lib/money";
+import { YEAR_VIEW_KEY } from "./YearByYearPanel";
 
 /** Os três pedidos da tela; o das classes pode falhar sozinho. */
 function serve(
@@ -32,24 +33,51 @@ async function open() {
   return rendered;
 }
 
+/** O painel do patrimônio: o título diz o que o mercado fez. */
+const WORTH = /^O mercado|^Patrimônio × aportado/;
+
 /** Um número de uma faixa (o rótulo é o `dt`). */
 function statIn(root: HTMLElement, label: string): HTMLElement {
   return within(root).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
 }
 
 describe("Patrimônio × aportado", () => {
-  it("desde o começo: o aportado, o mercado e os proventos", async () => {
+  it("desde o começo: o título diz o que o mercado fez; o aportado, o mercado e os proventos", async () => {
     serve();
     await open();
-    const panel = await screen.findByRole("region", { name: "Patrimônio × aportado" });
+    const panel = await screen.findByRole("region", { name: WORTH });
+    expect(panel).toHaveAccessibleName(/^O mercado tirou R\$\s10,00 dos R\$\s1,5\smil aportados desde o começo$/);
+    expect(panel).toHaveAccessibleDescription("Patrimônio e dinheiro aportado, em reais, de 23/11/2026 a 25/11/2026");
     expect(within(panel).queryByText("Na base")).toBeNull();
     expect(statIn(panel, "Aportado")).toHaveTextContent(/\+R\$\s1\.500,00desde o começo/);
     const market = statIn(panel, "Mercado");
     expect(market).toHaveTextContent(/−R\$\s10,00/);
     expect(market).toHaveClass("stat--down");
     expect(statIn(panel, "Proventos")).toHaveTextContent(/R\$\s12,50/);
-    // A legenda nomeia as duas linhas.
-    expect(within(panel).getByText("Aportado", { selector: ".legend__item span" })).toBeInTheDocument();
+  });
+
+  it("o patrimônio é a linha da mensagem, sem área e sem forçar o zero, com o nome e o valor na ponta", async () => {
+    serve();
+    await open();
+    const panel = await screen.findByRole("region", { name: WORTH });
+    const plot = within(panel).getByTestId("chart-plot");
+    expect(plot.querySelector('[data-series="market_value"]')).toHaveAttribute("data-weight", "focus");
+    expect(plot.querySelector('[data-series="market_value"] path')).toHaveAttribute("stroke", "var(--series-portfolio)");
+    expect(plot.querySelector('[data-series="invested"] path')).toHaveAttribute("stroke", "var(--series-context)");
+    // Sem a área dourada: nenhum preenchimento por gradiente.
+    expect(plot.querySelector("linearGradient")).toBeNull();
+    // A escala cobre só os dados (R$ 1.000 a R$ 1.510): o zero não entra.
+    const ticks = [...panel.querySelectorAll(".chart__tick")].map((t) => t.textContent ?? "");
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks).not.toContain("R$\u00a00");
+    const ends = within(panel).getByTestId("chart-ends");
+    expect(ends).toHaveTextContent(/Patrimônio\s*R\$\s1,5\smil/);
+    expect(ends).toHaveTextContent(/Aportado\s*R\$\s1,5\smil/);
+    expect(ends.querySelector(".is-focus")).toHaveTextContent("Patrimônio");
+    // No painel estreito, onde os rótulos da ponta saem, a legenda traz o nome e o valor.
+    expect(panel.querySelector(".worth-legend")).toHaveTextContent(/PatrimônioR\$\s1,5\smil/);
+    // O resumo do leitor de tela começa pela conclusão.
+    expect(within(panel).getByRole("img", { name: /^O mercado tirou R\$\s10,00 dos/ })).toBeInTheDocument();
   });
 
   it("num período: a base, os aportes do período e o que o mercado fez", async () => {
@@ -71,7 +99,9 @@ describe("Patrimônio × aportado", () => {
       }),
     );
     await open();
-    const panel = await screen.findByRole("region", { name: "Patrimônio × aportado" });
+    const panel = await screen.findByRole("region", { name: WORTH });
+    // A tela está em 12 meses e a base é 31/12/2025: a frase diz desde quando.
+    expect(panel).toHaveAccessibleName(/^O mercado somou R\$\s690,00, com R\$\s200,00 retirados desde 31\/12\/2025$/);
     expect(statIn(panel, "Na base")).toHaveTextContent(/R\$\s1\.000,0031\/12\/2025/);
     expect(statIn(panel, "Aportes")).toHaveTextContent(/−R\$\s200,00no período/);
     expect(statIn(panel, "Mercado")).toHaveClass("stat--up");
@@ -82,27 +112,72 @@ describe("Patrimônio × aportado", () => {
   it("sem ponte (série vazia no período) não inventa número", async () => {
     serve(sampleNetWorth({ summary: null }));
     await open();
-    const panel = await screen.findByRole("region", { name: "Patrimônio × aportado" });
+    const panel = await screen.findByRole("region", { name: "Patrimônio × aportado desde o começo" });
     expect(within(panel).queryByText("Mercado")).toBeNull();
   });
 });
 
 describe("Por classe", () => {
-  it("peso, rentabilidade e o índice da classe; a classe que entrou no meio diz desde quando", async () => {
+  it("o título conta quem bateu o índice; cada classe com o peso, a rentabilidade e a diferença contra o índice", async () => {
     serve();
     await open();
-    const panel = await screen.findByRole("region", { name: "Por classe" });
+    // Uma classe só tem índice: ela e o índice pelo nome.
+    const panel = await screen.findByRole("region", { name: "Fundos Imobiliários rendeu acima do IFIX desde 23/11/2026" });
+    expect(panel).toHaveAccessibleDescription("Rentabilidade de cada classe e do índice dela, de 23/11/2026 a 25/11/2026");
     const rows = within(await within(panel).findByRole("table")).getAllByRole("row");
     expect(rows).toHaveLength(3);
     expect(rows[1]).toHaveTextContent("Fundos Imobiliários");
     expect(rows[1]).toHaveTextContent("69,3%");
     expect(rows[1]).toHaveTextContent("+2,15%");
-    expect(rows[1]).toHaveTextContent("IFIX +0,61%");
+    // A diferença composta contra o índice, com o índice entre parênteses; ela leva o tom, a rentabilidade não.
+    expect(rows[1]).toHaveTextContent("1,53% acima do IFIX (+0,61%)");
+    expect(within(rows[1] as HTMLElement).getByText(/acima do IFIX/)).toHaveClass("delta--good");
+    expect((rows[1] as HTMLElement).querySelector(".perf-classes__return")?.className).toBe("perf-classes__return");
     expect(rows[1]).toHaveTextContent(/R\$\s1\.032,50/);
     expect(rows[2]).toHaveTextContent("Criptomoedas");
     expect(rows[2]).toHaveTextContent("desde 24/11");
     expect(rows[2]).toHaveTextContent("−1,50%");
-    expect(within(rows[2] as HTMLElement).getByText("sem índice para a classe")).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText("sem índice de referência")).toBeInTheDocument();
+  });
+
+  it("do maior peso para o menor, e a classe abaixo do índice diz isso", async () => {
+    serve(
+      undefined,
+      undefined,
+      sampleClasses({
+        window: { from: "2025-11-25", to: "2026-11-25" },
+        classes: [
+          {
+            asset_class: "fixed_income",
+            market_value: 300,
+            weight_percent: 15.3,
+            return_percent: 12.43,
+            from: "2025-11-25",
+            to: "2026-11-25",
+            full_window: true,
+            benchmark: { code: "cdi", label: "CDI", return_percent: 12.94, as_of: "2026-11-25" },
+          },
+          {
+            asset_class: "br_stocks",
+            market_value: 800,
+            weight_percent: 41.2,
+            return_percent: 9.83,
+            from: "2025-11-25",
+            to: "2026-11-25",
+            full_window: true,
+            benchmark: { code: "ibov", label: "Ibovespa", return_percent: 7.42, as_of: "2026-11-25" },
+          },
+        ],
+      }),
+    );
+    await open();
+    const panel = await screen.findByRole("region", { name: "1 de 2 classes rendeu acima do índice dela em 12 meses" });
+    const rows = within(await within(panel).findByRole("table")).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Ações Nacionais");
+    expect(rows[1]).toHaveTextContent("2,24% acima do Ibovespa (+7,42%)");
+    expect(rows[2]).toHaveTextContent("Renda Fixa");
+    expect(rows[2]).toHaveTextContent("0,45% abaixo do CDI (+12,94%)");
+    expect(within(rows[2] as HTMLElement).getByText(/abaixo do CDI/)).toHaveClass("delta--bad");
   });
 
   it("a classe que zerou no período diz até quando; índice sem dado é dito", async () => {
@@ -126,10 +201,10 @@ describe("Por classe", () => {
       }),
     );
     await open();
-    const panel = await screen.findByRole("region", { name: "Por classe" });
+    const panel = await screen.findByRole("region", { name: "Rentabilidade por classe em 12 meses" });
     const table = await within(panel).findByRole("table");
     expect(table).toHaveTextContent("até 10/03/2026");
-    expect(table).toHaveTextContent("Ibovespa sem dado");
+    expect(table).toHaveTextContent("Ibovespa sem dado no período");
   });
 
   it("sem classe no período, diz isso; erro tem como tentar de novo", async () => {
@@ -151,7 +226,7 @@ describe("Por classe", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     serve();
     await open();
-    const panel = await screen.findByRole("region", { name: "Por classe" });
+    const panel = await screen.findByRole("region", { name: /^Fundos Imobiliários rendeu acima do IFIX/ });
     const table = await within(panel).findByRole("table");
     expect(table).not.toHaveTextContent(/R\$\s*\d/);
     expect(within(table).getAllByText("R$ ••••")).toHaveLength(2);
@@ -160,35 +235,41 @@ describe("Por classe", () => {
 });
 
 describe("Ano a ano", () => {
-  it("melhor e pior mês, contagens e meses acima do índice escolhido", async () => {
+  it("o título conta os meses acima do índice escolhido; a faixa, o melhor e o pior mês e os positivos", async () => {
     serve();
     const { user } = await open();
-    const panel = await screen.findByRole("region", { name: "Ano a ano" });
+    const panel = await screen.findByRole("region", { name: "A carteira ficou acima do CDI em 1 de 3 meses" });
+    expect(panel).toHaveAccessibleDescription("Rentabilidade de cada mês e do ano, com o CDI nas mesmas janelas");
     expect(statIn(panel, "Melhor mês")).toHaveTextContent("+1,23%nov/2026");
     expect(statIn(panel, "Pior mês")).toHaveTextContent("−0,25%fev/2026");
     expect(statIn(panel, "Meses positivos")).toHaveTextContent("3 de 41 negativo");
-    expect(statIn(panel, "Acima do CDI")).toHaveTextContent("1 de 3meses com dado do índice");
+    // A contagem está no título: não se repete na faixa.
+    expect(within(panel).queryByText(/^Acima do/)).toBeNull();
 
     await user.selectOptions(within(panel).getByRole("combobox", { name: "Comparar com" }), "ifix");
-    expect(statIn(panel, "Acima do IFIX")).toHaveTextContent("3 de 4meses com dado do índice");
+    expect(panel).toHaveAccessibleName("A carteira ficou acima do IFIX em 3 de 4 meses");
     const rows = within(within(panel).getByRole("table")).getAllByRole("row");
     expect(within(rows[2] as HTMLElement).getByRole("rowheader")).toHaveTextContent("2026, IFIX");
     expect(rows[2]).toHaveTextContent("+0,70%");
     expect(rows[2]).toHaveTextContent("+6,10%");
 
     await user.selectOptions(within(panel).getByRole("combobox", { name: "Comparar com" }), "none");
-    expect(within(panel).queryByText(/^Acima do/)).toBeNull();
+    expect(panel).toHaveAccessibleName("Ano a ano");
+    expect(panel).toHaveAccessibleDescription("Rentabilidade de cada mês e do ano");
     expect(within(within(panel).getByRole("table")).getAllByRole("row")).toHaveLength(3);
   });
 
   it("modo acumulado: desde o começo até o fim de cada mês", async () => {
     serve();
     const { user } = await open();
-    const panel = await screen.findByRole("region", { name: "Ano a ano" });
+    const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
     const table = () => within(panel).getByRole("table");
     expect(within(table()).getByRole("columnheader", { name: "No ano" })).toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Acumulado" }));
     expect(within(panel).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    expect(panel).toHaveAccessibleDescription(
+      "Rentabilidade acumulada do começo da série ao fim de cada mês, com o CDI nas mesmas janelas",
+    );
     expect(within(table()).getByRole("columnheader", { name: "Acumulado" })).toBeInTheDocument();
     const rows = within(table()).getAllByRole("row");
     // Uma casa no acumulado.
@@ -196,6 +277,31 @@ describe("Ano a ano", () => {
     expect(rows[1]).toHaveTextContent("+2,5%");
     await user.click(within(panel).getByRole("button", { name: "Ano" }));
     expect(within(table()).getAllByRole("row")[1]).toHaveTextContent("+1,99%");
+  });
+
+  it("a visão escolhida (Ano ou Acumulado) fica lembrada neste navegador", async () => {
+    window.localStorage.setItem(YEAR_VIEW_KEY, "accumulated");
+    serve();
+    const { user } = await open();
+    const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
+    expect(within(panel).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(within(panel).getByRole("table")).getByRole("columnheader", { name: "Acumulado" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Ano" }));
+    expect(window.localStorage.getItem(YEAR_VIEW_KEY)).toBe("year");
+  });
+
+  it("valor guardado estranho, ou armazenamento bloqueado, cai no padrão (Ano) sem quebrar", async () => {
+    window.localStorage.setItem(YEAR_VIEW_KEY, "mensal");
+    serve();
+    const { user } = await open();
+    const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
+    expect(within(panel).getByRole("button", { name: "Ano" })).toHaveAttribute("aria-pressed", "true");
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("bloqueado");
+    });
+    await user.click(within(panel).getByRole("button", { name: "Acumulado" }));
+    expect(within(panel).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    blocked.mockRestore();
   });
 
   it("índice publicado só até antes do fim (o IPCA) é avisado; sem dado do índice, nada a contar", async () => {
@@ -207,10 +313,11 @@ describe("Ano a ano", () => {
     };
     serve(undefined, perf);
     const { user } = await open();
+    // O CDI não está entre os índices com contagem: o título diz só o que a tabela é.
     const panel = await screen.findByRole("region", { name: "Ano a ano" });
     await user.selectOptions(within(panel).getByRole("combobox", { name: "Comparar com" }), "ipca");
     expect(await within(panel).findByText("IPCA publicado até 31/10/2026.")).toBeInTheDocument();
-    expect(statIn(panel, "Acima do IPCA")).toHaveTextContent("—sem dado do índice");
+    expect(panel).toHaveAccessibleName("Ainda não há mês com o IPCA para comparar");
     expect(statIn(panel, "Meses positivos")).toHaveTextContent("3 de 51 negativo, 1 no zero");
   });
 
@@ -223,7 +330,7 @@ describe("Ano a ano", () => {
       }),
     );
     await open();
-    const panel = await screen.findByRole("region", { name: "Ano a ano" });
+    const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI|^Ano a ano/ });
     await waitFor(() =>
       expect(within(panel).getByText("A tabela aparece quando um mês tiver dois fechamentos.")).toBeInTheDocument(),
     );

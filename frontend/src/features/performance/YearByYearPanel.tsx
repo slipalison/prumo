@@ -6,8 +6,13 @@ import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { direction } from "../../lib/story";
+import { monthsTitle } from "./performanceStory";
+import { useStoredChoice } from "./useStoredChoice";
 
 type Mode = "year" | "accumulated";
+
+/** Onde fica a visão escolhida da tabela (Ano ou Acumulado), neste navegador. */
+export const YEAR_VIEW_KEY = "prumo.performance.year-view";
 
 const MODES: Array<{ id: Mode; label: string }> = [
   { id: "year", label: "Ano" },
@@ -18,21 +23,25 @@ const MODES: Array<{ id: Mode; label: string }> = [
  * Ano a ano: a tabela mês × ano em dois modos — "Ano" (cada mês por si) e
  * "Acumulado" (desde o começo da série até o fim de cada mês) —, uma linha do
  * índice escolhido sob cada ano, nas mesmas janelas, e o resumo dos meses:
- * melhor, pior, quantos subiram e caíram e em quantos a carteira ficou acima do
- * índice. Método em docs/desempenho.md ("Ano a ano").
+ * melhor, pior e quantos subiram e caíram. Em quantos meses a carteira ficou
+ * acima do índice de "Comparar com" é o título do painel. Método em
+ * docs/desempenho.md ("Ano a ano").
  */
 export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
-  const [mode, setMode] = useState<Mode>("year");
+  const [mode, setMode] = useStoredChoice<Mode>(YEAR_VIEW_KEY, ["year", "accumulated"], "year");
   const available = perf.benchmarks.map((b) => ({ code: b.code, label: b.label }));
   const [chosen, setChosen] = useState<BenchmarkCode | "none">("cdi");
   const compare = available.find((b) => b.code === chosen) ?? null;
   const selectId = useId();
   const knob = useId();
+  const measured =
+    mode === "year" ? "Rentabilidade de cada mês e do ano" : "Rentabilidade acumulada do começo da série ao fim de cada mês";
   return (
     <Panel
       className="year-panel"
-      title="Ano a ano"
-      info="Cada mês mede do último fechamento do mês anterior ao último do mês; o mês corrente vai até hoje. O índice da linha de baixo é medido nas mesmas janelas da carteira."
+      title={monthsTitle(perf, compare?.code ?? null)}
+      subtitle={compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured}
+      info="Cada mês mede do último fechamento do mês anterior ao último do mês; o mês corrente vai até hoje. O índice da linha de baixo é medido nas mesmas janelas da carteira. Os meses acima do índice são os que a carteira rendeu mais que ele na mesma janela; mês em que o índice ainda não foi publicado não conta."
       infoLabel="Como se mede cada mês"
       actions={
         <div className="year-table__controls">
@@ -73,7 +82,7 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
         <p className="field__hint">A tabela aparece quando um mês tiver dois fechamentos.</p>
       ) : (
         <>
-          <StatStrip inset className="year-stats" items={monthStats(perf, compare?.code ?? null)} />
+          <StatStrip inset className="year-stats" items={monthStats(perf)} />
           <YearTable perf={perf} mode={mode} compare={compare} />
         </>
       )}
@@ -81,7 +90,7 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
   );
 }
 
-function monthStats(perf: Performance, compare: BenchmarkCode | null): Stat[] {
+function monthStats(perf: Performance): Stat[] {
   const summary = perf.months_summary;
   const total = summary.positive + summary.negative + summary.flat;
   const items: Stat[] = [];
@@ -108,16 +117,6 @@ function monthStats(perf: Performance, compare: BenchmarkCode | null): Stat[] {
     value: `${summary.positive} de ${total}`,
     detail: `${summary.negative} ${summary.negative === 1 ? "negativo" : "negativos"}${flatNote}`,
   });
-  const versus = summary.versus.find((v) => v.code === compare);
-  if (versus) {
-    items.push({
-      id: "versus",
-      label: `Acima do ${versus.label}`,
-      value: versus.compared > 0 ? `${versus.above} de ${versus.compared}` : "—",
-      detail: versus.compared > 0 ? "meses com dado do índice" : "sem dado do índice",
-      info: "Meses em que a carteira rendeu mais que o índice na mesma janela. Mês em que o índice ainda não foi publicado não conta.",
-    });
-  }
   return items;
 }
 
