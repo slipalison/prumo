@@ -1,8 +1,8 @@
 # Painel da Carteira
 
 O que a faixa do topo da Carteira conta do mês e do dia, a composição
-(recolhida no fim da tela) e as altas e baixas de hoje (a um toque do cartão
-"Resultado do dia"). Informa o que aconteceu; não recomenda nada.
+(recolhida no fim da tela) e as altas e baixas de hoje (abertas no topo da
+coluna ao lado das classes). Informa o que aconteceu; não recomenda nada.
 
 ## O mês na faixa do topo (`GET /portfolio/month`)
 
@@ -91,8 +91,8 @@ entram.
   Diz contra qual fechamento mediu (o mais recente). Com os valores ocultos, o
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
   API fora, o cartão some.
-- **Altas e baixas de hoje** (a região que o botão "Altas e baixas" do cartão
-  abre logo abaixo da faixa; o total do dia fica só no cartão): o dia por
+- **Altas e baixas de hoje** (painel aberto no topo da coluna ao lado das
+  classes, logo abaixo da distância da meta; o total do dia fica só no cartão): o dia por
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
   e ativo vendido inteiro contam no total e na classe, mas não nas listas.

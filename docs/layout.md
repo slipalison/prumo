@@ -1114,3 +1114,30 @@ porque a revisão recolheu o detalhe e tirou o que se repetia na faixa.
 
 Capturas: `layout-shots/design-antes` e `layout-shots/design-final` (ao lado
 do repositório, fora dele).
+
+## 13. Visões de volta (medida depois)
+
+O dono contou como tirar o que a fase 2 recolheu, cortou ou deixou em cinza
+sem nome para caber na meta de altura (design.md, "Recolher, cortar ou apagar
+conta como tirar"). Voltaram, abertas: no Risco, o nome de todos os ativos no
+risco × retorno (com a cor da classe; a leitura só com os destaques ficou no
+seletor), a matriz de correlação (ordenada por grupo) e a tabela por ativo
+inteira; na Carteira, as altas e baixas de hoje; na Renda, a conta da
+projeção por tipo; nas Metas, a rosca da composição. A meta de altura destas
+telas deixa de valer: a densidade é desejada.
+
+Altura em telas, tema escuro (o claro dá igual), fase 2 → agora:
+
+| Tela | 1440×900 | 1920×1080 | iPad 1024×1366 | Celular 390×844 |
+|---|---|---|---|---|
+| carteira | 1,37 → 1,65 | 1,14 → 1,28 | 1,49 → 1,70 | 3,17 → 3,60 |
+| renda | 2,39 → 2,65 | 1,99 → 2,21 | 2,41 → 2,63 | 4,93 → 5,97 |
+| desempenho-risco | 1,90 → 4,00 | 1,63 → 3,48 | 1,64 → 3,74 | 4,87 → 11,7 |
+| ajustes-metas | 1,02 → 1,02 | 1,01 → 1,01 | 1,01 → 1,01 | 1,81 → 1,94 |
+
+O Risco no computador fica um pouco abaixo de antes da revisão (4,18 em
+1440×900) com mais coisa à vista, porque a linha da tabela por ativo passou a
+ter uma linha só (a queda e as datas lado a lado). Nenhuma rolagem lateral de
+página nova; a matriz rola de lado por dentro no iPad e no celular, como antes.
+Capturas: `layout-shots/design-visoes-antes` e `design-visoes-depois` (e os
+`-claro`).

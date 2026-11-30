@@ -174,8 +174,9 @@ Com `r_t` os retornos diários da janela, `n` quantos são:
 - **Parte do risco** de cada ativo (decomposição de Euler):
   `wᵢ · cov(rᵢ, R) / var(R)`. As partes somam 100%; uma parte negativa quer
   dizer que o ativo andou contra o resto na janela e tirou oscilação. É ela
-  que ordena a tabela por ativo da tela e escolhe os cinco destaques (o nome no
-  risco × retorno e as barras de "maiores partes do risco").
+  que ordena a tabela por ativo da tela (a outra ordem é o peso) e escolhe os
+  cinco destaques (o nome na visão "Destaques" do risco × retorno e as barras de
+  "maiores partes do risco").
 
 **Quem entra em quê:**
 

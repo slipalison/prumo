@@ -283,14 +283,36 @@ tela empilhar as duas abertas.
 - As outras ficam a um clique, no **seletor de visão** do canto de ações do
   `Panel`: o `Segmented` (`components/Segmented.tsx`) com a escolha lembrada
   por `useViewChoice` (`lib/viewChoice.ts`, chave `<tela>.<painel>`). Um
-  componente só, no mesmo lugar, em todo o produto.
+  componente só, no mesmo lugar, em todo o produto. A ordem de uma tabela ou
+  de uma matriz (pela parte do risco ou pelo peso, por grupo ou pelo peso)
+  também é visão: mesmo seletor, também lembrada.
 - Quando trocar de visão esconderia algo de que a tela depende (o anel das
-  Metas libera o Salvar), a alternativa vai **recolhida** (`Disclosure`) no
-  mesmo painel.
+  Metas libera o Salvar), as duas ficam **à vista** no mesmo painel, uma
+  embaixo da outra, em vez de uma esconder a outra.
 - Cada visão segue as regras desta seção: título-conclusão, uma cor por
   coisa, rótulo direto. A rosca nomeia as fatias junto delas.
 - Caso degenerado não é visão: uma rosca de uma fatia só (100% num setor)
   vira frase.
+
+### Recolher, cortar ou apagar conta como tirar
+
+Quem usa o Prumo quer **densidade** nas telas de análise: várias visões da
+saúde e do andamento da carteira. A altura da tela nunca é motivo para
+esconder informação que ele usa.
+
+- **Nada de análise recolhido por padrão.** Matriz, tabela, conta da
+  projeção, altas e baixas do dia e composição ficam abertas. `Disclosure`
+  só para o que a pessoa pediu para recolher (o Sankey da Carteira), para o
+  que é ajuste ou método de uso raro ("Trocar premissas", "De onde vem esse
+  caixa", "Como cada mês foi apurado") e para detalhe por linha que já existia
+  recolhido (a projeção "Por ativo").
+- **Tabela inteira.** Nada de "mostrar os outros N": a tabela traz todas as
+  linhas, na ordem que responde a pergunta, com a outra ordem no seletor.
+- **Cinza não tira o nome.** "Cinza por padrão" vale para a cor; o nome de
+  quem está no gráfico fica à vista. Quando todos os nomes pesam demais, a
+  leitura limpa (só os destaques) é a **outra** visão do seletor, não a única.
+- Antes de recolher, cortar ou apagar qualquer coisa, pergunte: a pessoa usava
+  isto? Se sim, ele fica; o trabalho é arrumar, não esconder.
 
 ### Acessibilidade do gráfico
 
@@ -481,22 +503,21 @@ nenhuma, o resumo diz isso e leva às Metas.
 - Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e o botão
   **Adicionar ativo** no cabeçalho, **uma faixa só de cinco números** e, abaixo,
   a grade `main-aside`: à esquerda um painel por classe; à direita, no topo, a
-  **Distância da meta**, depois setores, o histórico de aportes recolhido e as
-  classes sem meta e sem ativo (chips). A **Composição** fecha a tela, recolhida.
+  **Distância da meta**, depois as **altas e baixas de hoje** (abertas), os
+  setores, o histórico de aportes recolhido e as classes sem meta e sem ativo
+  (chips). A **Composição** fecha a tela, recolhida (decisão do dono).
   No DOM (e no celular) a Distância da meta vem antes das classes: é a resposta;
   com duas colunas ela vai para o topo da direita por `grid-template-areas`.
-  Em 1440×900 a tela mede ~1,37 (antes 2,06).
+  Em 1440×900 a tela mede ~1,65 (antes da revisão 2,06; ~1,37 com as altas e
+  baixas recolhidas, o que o dono contou como tirar).
 - **A faixa** (cartões de vidro, cada um uma região com nome):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
     "Conectando ao vivo…" ou a hora da última cotação) com o botão de atualizar.
     Olho fechado: "R$ •••• no mês", sem seta nem palavra.
-  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11")
-    e o botão **Altas e baixas**, que abre logo abaixo da faixa a região
-    "Altas e baixas de hoje" (antes o painel "Hoje na carteira"): o dia por
-    classe, que filtra, e as cinco maiores altas e baixas. O total do dia não
-    se repete lá. `aria-expanded` e `aria-controls` no botão.
+  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11").
+    As altas e baixas do dia estão abertas na coluna da direita (abaixo).
   - **Rentabilidade no mês** (TWR, duas casas) contra o mês anterior ("abaixo
     de outubro (+2,31%)"); contra o CDI do mês quando o servidor mandar (dado
     novo, ver o plano).
@@ -505,9 +526,8 @@ nenhuma, o resumo diz isso e leva às Metas.
     do ideal; some sem nenhum ativo que receba aporte).
   - "Proventos no mês" e "Aporte no mês" **saíram** (decisão do dono): estão na
     Renda e no histórico de aportes.
-  - No celular, duas por linha: patrimônio e resultado do dia na linha inteira
-    (o "Altas e baixas" sobe para a linha do rótulo), rentabilidade e lucro
-    lado a lado, a Análise embaixo.
+  - No celular, duas por linha: patrimônio e resultado do dia na linha inteira,
+    rentabilidade e lucro lado a lado, a Análise embaixo.
 - **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
   conclusão do resumo; o subtítulo "Fatia de hoje menos a meta, em p.p.; até
   0,5 p.p. é na meta". Uma barra divergente por classe a partir da meta (o
@@ -518,6 +538,11 @@ nenhuma, o resumo diz isso e leva às Metas.
   A **rosca por classe** (com a legenda escrita e o título "Renda Fixa é
   69,8% da carteira") é a outra visão, no seletor do cabeçalho (chave
   `carteira.classes`).
+- **Altas e baixas de hoje** (`TodayPanel`, antes "Hoje na carteira"), aberto
+  no topo da coluna da direita, logo abaixo da Distância da meta: o dia por
+  classe (que filtra) e as cinco maiores altas e baixas, lado a lado quando a
+  coluna passa de 360 px. O total do dia não se repete (está no cartão da
+  faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
 - Um painel por classe, **na ordem da distância até a meta** (a mais longe em
   cima; classe com meta e sem ativo no fim, com o convite para cadastrar): numa
   linha, o nome, a barra com o marcador de prumo, "% atual · meta %" e a
@@ -678,14 +703,14 @@ nenhuma, o resumo diz isso e leva às Metas.
   passa da caixa do desenho, sem quadrado em volta. Salvar só habilita em 100%;
   Equilibrar distribui o que falta/sobra proporcionalmente.
 - A **rosca da composição** é a outra forma de ver os controles: fica no mesmo
-  painel, recolhida ("Composição das metas", com a contagem de classes), e
-  abre com o título-conclusão ("Renda Fixa tem a maior meta: 35%"; empate cita
-  as duas), a rosca na cor das classes e, ao lado, o nome e o valor de cada
-  fatia, da maior para a menor. Acompanha os controles antes de salvar. Uma
-  classe só é frase ("Todas as metas em Renda Fixa."), sem rosca; sem meta
-  nenhuma, o recolher não aparece. Recolhida, para as duas formas do mesmo dado
-  não ficarem abertas ao mesmo tempo por padrão; o anel não vira alternativa
-  dela porque é ele que libera o Salvar.
+  painel, **à vista** embaixo do anel (região "Composição das metas"), com o
+  título-conclusão ("Renda Fixa tem a maior meta: 35%"; empate cita as duas),
+  a rosca na cor das classes e, ao lado, o nome e o valor de cada fatia, da
+  maior para a menor. Acompanha os controles antes de salvar. Uma classe só é
+  frase ("Todas as metas em Renda Fixa."), sem rosca; sem meta nenhuma, ela
+  não aparece. O anel não vira alternativa dela num seletor porque é ele que
+  libera o Salvar; por isso as duas ficam abertas, uma embaixo da outra (o
+  dono pediu a rosca; recolhida, ela contava como tirada).
 - Embaixo do resumo, o painel **Limite por ativo**, com o próprio **Salvar limite** (não
   depende das metas fecharem 100%): uma chave "Limitar a concentração" que diz
   o estado salvo ("Desligado: cada ativo recebe pela nota, sem teto." / "Ligado
@@ -1142,67 +1167,93 @@ subnavegação.
     oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" (< 0,5 "menos da
     metade do"; < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí
     "2,3 vezes o"); sem o Ibovespa, só a carteira; sem a carteira, "Risco ×
-    retorno em 12 meses". Embaixo, "Volatilidade ao ano × retorno em 12 meses;
-    cada círculo é um ativo, e a área é o peso" (no lugar da legenda). Os ativos
-    são contexto, em cinza (`--series-context`); a carteira é um losango
-    dourado e o Ibovespa um quadrado violeta (a forma é a segunda pista, além
-    da cor). Só levam o nome à vista a carteira, o Ibovespa e os **cinco ativos
-    com a maior parte do risco** (os mesmos do painel ao lado, com o anel na
-    tinta do texto apagado): o nome desses pode passar por cima de uma bolha,
-    nunca de outro nome; os outros ativos mostram o nome e os números no
-    ponteiro. O desenho é `role="img"` com um resumo que começa pelo título; a
-    tabela por ativo tem todos os números.
+    retorno em 12 meses". A carteira é sempre o losango dourado. Duas visões no
+    seletor do cabeçalho (`Segmented` "Ativos no gráfico", chave
+    `risco.risco-retorno`, lembrada):
+    - **Todos** (a que abre): cada ativo com o **nome à vista** e a **cor da
+      classe** (`--c-<classe>`: o assunto passa a ser os ativos), com a chave
+      das classes que estão no desenho embaixo; o Ibovespa vira contexto
+      (quadrado cinza, com o nome). Subtítulo: "Volatilidade ao ano × retorno
+      em 12 meses; cada círculo é um ativo, e a área é o peso; a cor é a
+      classe". O desenho fica mais alto (400 px; 460 px a partir de 1500 px de
+      página) para os nomes acharem lugar. O arranjo dos nomes
+      (`features/risk/labels.ts`, `placeLabels` com `leaders`) põe a carteira e
+      o Ibovespa primeiro; depois, quem está cercado de bolhas ganha o nome
+      longe, ligado por um **fio** fino da borda da bolha até o nome; depois,
+      quem cabe colado na bolha; depois, com fio, quem sobrou; por fim, por cima
+      de uma bolha. Nenhum nome cobre outro, nenhum fio corta um nome, e todo
+      nome fica numa camada por cima das bolhas. Quem não acha lugar nem assim
+      (só no celular, com o desenho estreito) é contado embaixo: "3 nomes não
+      couberam: aparece no ponteiro e na tabela por ativo".
+    - **Destaques**: os ativos em cinza (`--series-context`), o Ibovespa no
+      quadrado violeta, e o nome à vista só nos **cinco ativos com a maior parte
+      do risco** (os mesmos do painel ao lado, com o anel na tinta do texto
+      apagado); os outros mostram o nome no ponteiro. É a leitura limpa, para
+      quando os nomes pesam.
+    O desenho é `role="img"` com um resumo que começa pelo título; a tabela por
+    ativo tem todos os números.
   - **Os pares que mais andam juntos** (1/3, em cima): o título é o par mais
     forte (`pairsTitle`): "BTC e ETH são o par que mais anda junto (0,81)"
     (abaixo de 0,2, "Nenhum par anda junto: o maior valor é 0,15"); a lista dos
-    5 maiores valores da matriz ("IVVB11 e VNQ 0,80 andam juntos fortemente").
-    Destaque neutro: o maior valor, sem juízo.
+    **8 maiores valores** da matriz (`strongestPairs`; o painel tem altura para
+    eles) com "andam juntos fortemente". Destaque neutro: o maior valor, sem
+    juízo.
   - **As maiores partes do risco** (1/3, embaixo): o título é o ativo que mais
     pesa no risco e o peso dele (`sharesTitle`): "BTC responde por 11,1% do
     risco com 3,0% do peso". Os cinco, em **barras duplas** na mesma escala: a
     parte do risco (dourada, a mensagem) sobre o peso (cinza), com "11,1% do
     risco" e "3,0% do peso" escritos ao lado; a barra de cima maior que a de
     baixo é o ativo que pesa mais no risco do que na carteira.
-- **Correlação entre os ativos** (largura inteira, embaixo) é consulta: vem
-  **recolhida** (`Disclosure`), uma linha com "Correlação entre os ativos" e a
-  contagem ("34 ativos"); a mensagem dela está no painel dos pares. Aberta: o
-  método em uma frase, a régua e a matriz, uma `<table>` de verdade com o
-  número escrito em cada célula (duas casas, sinal escrito). A tinta por trás é
-  **um cinza só** (`--series-context`, cor de índice nenhuma: o azul é do
-  CDI), mais forte quanto mais perto de ±1 (até 70%, e o número mantém
-  contraste de texto nos dois temas), **lisa** quando andam juntos e
-  **listrada** quando andam em sentidos opostos; a régua (−1 sentidos opostos ·
-  0 sem relação · 1 juntos) mostra os dois padrões, e os 5 pares do painel ao
-  lado levam contorno. Com mais de 10 ativos a matriz fica densa (letra menor,
-  nome das colunas na vertical, quebrando em linhas para não cortar nome longo
-  de título); rola por dentro numa altura limitada (até 34 rem ou 70% da
-  janela), com o nome das linhas e das colunas fixo nas bordas. Painel estreito
-  e matriz grande: rola também de lado, dentro do painel. Ativo fora da matriz
-  (menos pregões que o mínimo) é dito embaixo dela.
-- **Por ativo** (`DataTable`, largura inteira): a carteira e o Ibovespa de
-  referência no topo (fundo afundado), depois cada ativo **da maior parte do
-  risco para a menor** (a pergunta desta tela é risco, não peso; no empate e
-  para quem está fora da conta, no fim, pelo peso). A parte do risco é a
-  primeira coluna depois do nome (número + barrinha cinza), depois peso,
-  volatilidade, retorno e queda máxima (com "04/03/26 a 08/04/26 · recuperou em
-  21/05/26" numa linha menor; o `title` diz pico e fundo por extenso). O ativo
-  sem número diz por quê na própria linha (sem preço de mercado, paga juros no
-  caminho, histórico curto, histórico mais curto que a janela). Com mais de 12
-  ativos, a tabela mostra os **10 primeiros** e um botão "Mostrar os outros 26
-  ativos" (`aria-expanded`) abre o resto ("Mostrar só os 10 primeiros" fecha).
-  No celular, cada ativo vira um bloco de três colunas com o nome da coluna em
-  cima do número.
+- **Correlação entre os ativos** (largura inteira, embaixo), **aberta**: título
+  "Correlação entre os ativos", o método no ⓘ, a régua e a matriz, uma
+  `<table>` de verdade com o número escrito em cada célula (duas casas, sinal
+  escrito). Duas ordens no seletor (`Segmented` "Ordem da matriz", chave
+  `risco.correlacao`, lembrada): **Por grupo** (a que abre) junta quem anda
+  junto (`clusterOrder`, agrupamento hierárquico pela média sobre 1 −
+  correlação, determinístico), e os grupos viram blocos de tinta forte perto da
+  diagonal (os títulos do Tesouro, os FIIs, as ações, os de fora, o par de
+  cripto); **Por peso** é a ordem do servidor. O subtítulo diz a contagem e a
+  ordem ("34 ativos; quem anda junto fica lado a lado, e os grupos viram blocos
+  perto da diagonal"). A tinta por trás é **um cinza só** (`--series-context`,
+  cor de índice nenhuma: o azul é do CDI), mais forte quanto mais perto de ±1
+  (até 70%, e o número mantém contraste de texto nos dois temas), **lisa**
+  quando andam juntos e **listrada** quando andam em sentidos opostos; a régua
+  (−1 sentidos opostos · 0 sem relação · 1 juntos) mostra os dois padrões, e os
+  8 pares do painel ao lado levam contorno. Com mais de 10 ativos a matriz fica
+  densa (letra menor, nome das colunas na vertical, quebrando em linhas para não
+  cortar nome longo de título); rola por dentro numa altura limitada (até 52 rem
+  ou 82% da janela), com o nome das linhas e das colunas fixo nas bordas. Painel
+  estreito e matriz grande: rola também de lado, dentro do painel. Ativo fora da
+  matriz (menos pregões que o mínimo) é dito embaixo dela.
+- **Por ativo** (`DataTable`, largura inteira), **inteira**: a carteira e o
+  Ibovespa de referência no topo (fundo afundado), depois **todos** os ativos,
+  sem "mostrar os outros". Duas ordens no seletor (`Segmented` "Ordem da
+  tabela", chave `risco.por-ativo`, lembrada): **Parte do risco** (a que abre:
+  a pergunta desta tela é risco; no empate e para quem está fora da conta, no
+  fim, pelo peso) e **Peso** (a ordem da Carteira). O subtítulo diz a contagem
+  e a ordem ("36 ativos, da maior parte do risco para a menor"). A parte do
+  risco é a primeira coluna depois do nome (número + barrinha cinza), depois
+  peso, volatilidade, retorno e queda máxima (com "04/03/26 a 08/04/26 ·
+  recuperou em 21/05/26" numa linha menor; o `title` diz pico e fundo por
+  extenso). O ativo sem número diz por quê na própria linha (sem preço de
+  mercado, paga juros no caminho, histórico curto, histórico mais curto que a
+  janela). No celular, cada ativo vira um bloco de três colunas com o nome da
+  coluna em cima do número.
 - **Olho fechado**: a tela não tem valor em reais (pesos, volatilidades e
   correlações são percentuais e números puros e ficam à vista, como na
   Carteira); o teste confere que nada que se vê ou se ouve traz "R$".
 - **Medido** (demonstração com uma carteira fictícia de 36 ativos, 34 na
-  matriz; tickers curtos e nomes longos de título; tema escuro): 1440×900 4,18
-  → **1,90** telas, 1920×1080 3,54 → 1,63, iPad deitado 3,67 →
-  1,67, iPad em pé 3,16 → 1,64, celular 390×844 10,6 →
-  4,87. Sem rolagem lateral da página em nenhuma largura nem tema;
-  aberta, a matriz cabe na largura em 1440 e 1920 e rola de lado por dentro no
-  iPad deitado (+47 px), no iPad em pé e no celular, com as bordas fixas.
-
+  matriz; tickers curtos e nomes longos de título; tema escuro). Antes da
+  revisão 4,18 telas em 1440×900; a revisão levou a 1,90 recolhendo a matriz,
+  cortando a tabela em 10 linhas e tirando os nomes, o que o dono contou como
+  tirar informação. Com tudo de volta e aberto (a tabela com a queda e as datas
+  numa linha só no computador): 1440×900 **4,00** telas, 1920×1080 3,48, iPad
+  deitado 3,61, iPad em pé 3,74, celular 390×844 11,7 (antes da revisão: 4,18,
+  3,54, 3,67, 3,16 e 10,6). Todos os 34
+  nomes à vista no computador e nos dois iPads; no celular, 31 de 34 (os
+  outros, contados embaixo do desenho). Sem rolagem lateral da página em
+  nenhuma largura nem tema; a matriz rola de lado por dentro no iPad deitado
+  (+47 px), no iPad em pé e no celular, com as bordas fixas.
 ### 7. Ajustes › Importar da B3
 
 - Duas colunas: "Suas planilhas" e, ao lado, o passo a passo em quatro itens
@@ -1464,12 +1515,13 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    redondo; o ponteiro mostra o mês, a faixa e cada tipo. Embaixo, as
    **premissas à vista** numa linha corrida (o CDI de hoje e o do fim do
    período, a base do papel, o IPCA, a amplitude e a data da pesquisa do Focus)
-   e, quando há, quem ficou fora da conta. **Recolhida**, "A conta, por tipo e
-   por ativo": a linha que liga a projeção à estimativa ("A estimativa de hoje
-   é R$ X por mês (12 meses). A projeção parte de R$ Y: …"), a tabela por tipo
-   (com "como anda" e a coluna **"Ponto de partida, por mês"**, cada valor com a
-   origem embaixo) e "Por ativo" (recolhido dentro dela). "Trocar premissas"
-   (recolhido) refaz a conta com o CDI, o IPCA e a amplitude da pessoa, sem
+   e, quando há, quem ficou fora da conta. **À vista**, logo abaixo das barras,
+   a conta por tipo: a linha que liga a projeção à estimativa ("A estimativa
+   de hoje é R$ X por mês (12 meses). A projeção parte de R$ Y: …") e a tabela
+   por tipo (com "como anda" e a coluna **"Ponto de partida, por mês"**, cada
+   valor com a origem embaixo, e os três cenários de cada tipo). Recolhidos,
+   lado a lado no fim: "Por ativo" (a conta de cada ativo, recolhida desde
+   antes da revisão) e "Trocar premissas", que refaz a conta com o CDI, o IPCA e a amplitude da pessoa, sem
    gravar nada ("Voltar ao Focus" desfaz). Sem ativo com estimativa, o título é
    "Renda projetada" e uma frase diz que não há o que projetar; se a consulta
    falha, o painel diz e a tela segue. Com o olho fechado, todo valor sai
@@ -1872,8 +1924,8 @@ valor e itens.
 ## Painel da Carteira
 
 A variação do mês no patrimônio, a rentabilidade do mês, a composição
-(recolhida no fim) e as altas e baixas de hoje (a um toque do "Resultado do
-dia"), em `docs/painel.md`. Seta, sinal e palavra ("acima"/"abaixo"/"alta"/
+(recolhida no fim) e as altas e baixas de hoje (abertas, ao lado das classes),
+em `docs/painel.md`. Seta, sinal e palavra ("acima"/"abaixo"/"alta"/
 "baixa") andam juntos; a cor só reforça. Os rótulos do Sankey mostram só
 percentual; reais ficam na tabela e na faixa, todos por `useMoney`. No celular
 o diagrama dá lugar às barras empilhadas.
