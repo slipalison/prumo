@@ -18,6 +18,7 @@ use common::*;
 use http_body_util::BodyExt;
 use prumo::auth::{Authenticator, Identity};
 use prumo::brapi::{FetchedLogo, LogoError, LogoSource};
+use prumo::domain::asset_class::Market;
 use prumo::domain::icon::sanitize_svg;
 use prumo::error::ApiError;
 use prumo::icons::{IconService, CLAIM_TTL, LOCK_KEY, RETRY_FAILED_AFTER, REVALIDATE_AFTER};
@@ -511,6 +512,30 @@ async fn the_portfolio_decides_what_is_fetched_and_new_assets_fetch_their_own() 
     assert_eq!(moved.status, StatusCode::CREATED, "{}", moved.text);
     svc.settle().await;
     assert_icon(&db.store, "MXRF11").await;
+}
+
+/// Vários ativos nascem juntos (uma importação da B3): cada um busca o próprio
+/// logo, e a reserva (lock "tenta e desiste" do Postgres) não pode fazer uma
+/// busca perder para a vizinha e voltar sem logo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn assets_born_together_each_fetch_their_own_logo() {
+    let db = database().await;
+    let source = FakeLogos::new();
+    let tickers: Vec<String> = (1..=16).map(|n| format!("TST{n:02}3")).collect();
+    for ticker in &tickers {
+        source.logo(ticker, LOGO);
+    }
+    let svc = service(&db.store, &source);
+
+    for ticker in &tickers {
+        svc.prefetch(Market::B3, Some(ticker));
+    }
+    svc.settle().await;
+
+    for ticker in &tickers {
+        assert_icon(&db.store, ticker).await;
+    }
+    assert_eq!(source.calls().len(), tickers.len());
 }
 
 #[tokio::test]

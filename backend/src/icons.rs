@@ -83,6 +83,11 @@ pub struct IconService {
     source: Option<Arc<dyn LogoSource>>,
     /// Um pedido por vez: é o limite do plano gratuito da brapi.
     gate: tokio::sync::Mutex<()>,
+    /// Uma reserva por vez neste processo. O lock do Postgres que arbitra a
+    /// reserva é "tenta e desiste" (entre réplicas, quem perde espera a próxima
+    /// rodada); sem esta fila, as buscas de ativos recém-criados, que correm
+    /// juntas, disputariam entre si e as perdedoras voltariam sem logo.
+    claiming: tokio::sync::Mutex<()>,
     /// Até quando a tarefa fica parada (limite, token recusado).
     paused_until: Mutex<Option<OffsetDateTime>>,
     /// As buscas disparadas por [`IconService::prefetch`] que ainda podem estar
@@ -96,6 +101,7 @@ impl IconService {
             store,
             source,
             gate: tokio::sync::Mutex::new(()),
+            claiming: tokio::sync::Mutex::new(()),
             paused_until: Mutex::new(None),
             inflight: Mutex::new(Vec::new()),
         }
@@ -133,11 +139,13 @@ impl IconService {
         if symbols.is_empty() || self.paused(now) {
             return report;
         }
-        let claimed = match self
-            .store
-            .claim_icons(symbols, LOCK_KEY, now, |state| is_due(state, now))
-            .await
-        {
+        let claim = {
+            let _line = self.claiming.lock().await;
+            self.store
+                .claim_icons(symbols, LOCK_KEY, now, |state| is_due(state, now))
+                .await
+        };
+        let claimed = match claim {
             Ok(claimed) => claimed,
             Err(error) => {
                 tracing::error!(error = %error, "nao foi possivel reservar os logos");
