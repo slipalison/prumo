@@ -500,8 +500,9 @@ ela entra junto; todas a até **0,5 p.p.** (a mesma folga do selo "abaixo do
 ideal", `IDEAL_TOLERANCE`): "Todas as classes estão na meta". Sem meta
 nenhuma, o resumo diz isso e leva às Metas.
 
-- Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e o botão
-  **Adicionar ativo** no cabeçalho, **uma faixa só de cinco números** e, abaixo,
+- Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e os botões
+  **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
+  PDF, `docs/painel.md`) e **Adicionar ativo** (o primário) no cabeçalho, **uma faixa só de cinco números** e, abaixo,
   a grade `main-aside`: à esquerda um painel por classe; à direita, no topo, a
   **Distância da meta**, depois as **altas e baixas de hoje** (abertas), os
   setores, o histórico de aportes recolhido e as classes sem meta e sem ativo

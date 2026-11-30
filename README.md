@@ -88,6 +88,11 @@ comprar para a carteira ficar o mais perto possível das suas metas.
 - **Painel da Carteira** — faixa do mês (patrimônio, rentabilidade, proventos e
   aporte contra o mês anterior), composição em diagrama de Sankey (ou barras no
   celular) e as maiores altas e baixas do dia por classe (`docs/painel.md`).
+- **Compartilhar a carteira** — na Carteira, um cartão em imagem (PNG) ou PDF com a
+  composição por classe, a distância da meta e a rentabilidade contra o CDI em 12
+  meses, para mandar a alguém sem dar acesso ao Prumo. Só percentuais por padrão;
+  R$ é uma opção que a pessoa liga, e com o olho fechado nunca sai. Sem link
+  público: tudo é feito no navegador (`docs/painel.md`).
 - **Lucro total** — na Carteira: ganho de capital (realizado + não realizado)
   mais os proventos recebidos. O que falta saber (preço médio, cotação) deixa o
   número marcado como parcial, sem estimativa.

@@ -30,6 +30,7 @@ import { GoalHistoryPanel } from "./GoalHistoryPanel";
 import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
 import { PositionsResultPanel } from "./PositionsResultPanel";
+import { ShareCardAction } from "./share/ShareCardAction";
 import { SectorBreakdown } from "./SectorBreakdown";
 import { TodayPanel } from "./TodayPanel";
 import { useNarrow } from "./useNarrow";
@@ -80,9 +81,12 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         infoLabel="Sobre a Carteira"
         info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para editar, lançar compra ou venda, ver os fundamentos e dar a nota."
         actions={
-          <MagneticButton onClick={() => openAdd()}>
-            <IconPlus width={18} height={18} /> Adicionar ativo
-          </MagneticButton>
+          <>
+            {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
+            <MagneticButton onClick={() => openAdd()}>
+              <IconPlus width={18} height={18} /> Adicionar ativo
+            </MagneticButton>
+          </>
         }
       />
 

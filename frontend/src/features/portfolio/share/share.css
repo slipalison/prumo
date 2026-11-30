@@ -1,0 +1,119 @@
+/*
+ * A folha "Compartilhar a carteira" (ShareSheet.tsx) e a impressão do cartão.
+ * O cartão em si é um SVG com as próprias cores (shareCardSvg.ts): nada aqui o
+ * pinta, só o enquadra.
+ */
+
+.share {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.share__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.share__options legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+/* A prévia: o cartão branco sobre o fundo da folha, do tamanho que couber. */
+.share__preview {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.share__preview--loading {
+  align-items: center;
+  min-height: 160px;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+}
+
+.share__image {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  border-radius: var(--r-sm);
+  background: #fff;
+  box-shadow: var(--shadow-md);
+}
+
+/* Na folha larga, as opções à esquerda e o cartão inteiro à vista, à direita. */
+@container (min-width: 720px) {
+  .share {
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .share__preview {
+    position: sticky;
+    top: 0;
+  }
+
+  .share__image {
+    width: auto;
+    max-width: 100%;
+    /* a folha tem cabeçalho, rodapé e respiro: sobra este tanto para o cartão */
+    max-height: calc(min(92dvh, 860px) - 230px);
+  }
+}
+
+.share__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* No celular os botões empilham, com o principal em cima. */
+@media (max-width: 719px) {
+  .share__actions {
+    flex-direction: column-reverse;
+  }
+
+  .share__actions .btn {
+    width: 100%;
+  }
+}
+
+/* Fora da impressão a cópia do cartão não existe. */
+.share-print {
+  display: none;
+}
+
+/*
+ * Imprimir ou salvar em PDF: só o cartão, centrado e inteiro numa página. Só
+ * vale com a classe que `printCard` põe, então imprimir o resto do app segue
+ * como sempre.
+ */
+@media print {
+  html.share-printing body > *:not(.share-print) {
+    display: none !important;
+  }
+
+  html.share-printing .share-print {
+    display: block;
+  }
+
+  html.share-printing .share-print img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 265mm;
+    margin: 0 auto;
+  }
+}

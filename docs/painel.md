@@ -181,3 +181,99 @@ nova). A variação é `return_percent` (valor de hoje ÷ custo do livro − 1) 
   mostra a rentabilidade de todas as posições.
 - Destaque neutro: sem verde nem vermelho além do sinal escrito; com o olho
   fechado o R$ vira máscara e o percentual fica.
+
+## Compartilhar a carteira
+
+Pergunta: como mostro a minha carteira a alguém (cônjuge, sócio, assessor) sem
+dar acesso ao Prumo? Resposta: um **cartão** em imagem (PNG) ou PDF, que a
+pessoa manda por onde quiser. **Não há link público**: nenhuma rota nova, nada
+no Cloudflare Access; o app inteiro continua atrás do login e o servidor não
+sabe que o cartão existe (nenhum dado novo, nenhuma API nova). Tudo é feito no
+navegador, em `features/portfolio/share/`.
+
+**Onde:** botão "Compartilhar" no cabeçalho da Carteira (some com patrimônio
+zero), que abre a folha "Compartilhar a carteira": opções, prévia e saídas.
+
+**O que o cartão diz** (`shareCard.ts`, função pura testada):
+
+- **Composição e meta por classe**: título é a conclusão da tela
+  (`goalTitle`: "Renda Fixa está 34,8 p.p. acima da meta; Ações Internacionais,
+  20,0 p.p. abaixo"; sem meta nenhuma, "Renda Fixa é 69,8% da carteira"). Uma
+  barra por classe, na cor da classe (aqui a classe é o assunto), todas na mesma
+  escala, com a meta marcada, "Meta 35,0%" e a distância escrita ("34,8 p.p.
+  acima", "na meta"). Mesma ordem da tela: a mais longe da meta primeiro.
+- **Rentabilidade × CDI, 12 meses**: o título de `returnTitle` ("A carteira
+  rendeu 96% do CDI em 12 meses"; "desde dd/mm/aaaa" se a série é mais nova) e
+  duas barras a partir do zero, carteira (dourado) e CDI (azul), com o sinal
+  escrito. É a mesma conta do Desempenho (`GET /performance?period=12m`, o mesmo
+  cache). Sem série, ou com ela sendo refeita (`rebuilding_since`), a parte some
+  e a folha diz por quê.
+- **Data de referência** ("Posição em 25/11/2026": a das cotações, ou a de hoje)
+  e a ressalva "rentabilidade passada não garante rentabilidade futura; o Prumo
+  informa, não recomenda".
+- **Nada de nome nem e-mail.** Só o que a pessoa escrever no título opcional
+  (até 40 caracteres).
+
+**Só percentuais por padrão.** Duas opções, **desligadas a cada abertura** (a
+folha nasce de novo, com o estado no padrão):
+
+- "Mostrar os ativos de cada classe": nome e parte na carteira, só em %; só os
+  que a pessoa tem (valor acima de zero), do maior para o menor, nome cortado em
+  22 caracteres.
+- "Mostrar valores em R$": o patrimônio e o valor de cada classe, por
+  `useMoney()`. **Com o olho fechado, R$ nunca sai**: a opção fica desabilitada
+  (com a explicação) e, mesmo que já estivesse ligada, `buildShareCard` a ignora
+  (`options.showValues && !money.hidden`); a máscara "R$ ••••" também não vai
+  para o cartão, porque num cartão para fora ela diria que havia um valor.
+
+**O desenho** (`shareCardSvg.ts`): um SVG próprio, em texto, de 1.080 de largura
+(altura pelo conteúdo). Sai **claro, seja qual for o tema da tela**: as cores
+são literais do tema claro (`CARD_PALETTE`, `CARD_CLASS_COLORS`), copiadas dos
+tokens, e um teste confere que não se separam e que passam de 4,5:1 (texto) e
+3:1 (barras) sobre o papel branco. Tipografia do Prumo (Space Grotesk nos
+títulos e números, Inter no resto), tamanho mínimo 24 (o resto 26 a 60), para
+ler no chat do celular. Sem `foreignObject` (suja o canvas no Safari) e sem
+recurso externo (um SVG usado como imagem não carrega nada de fora). As quebras
+de linha usam um orçamento de caracteres (não há como medir texto sem DOM), com
+o número colado à unidade ("20,0 p.p.", "12 meses").
+
+**As fontes** vão embutidas no SVG como `data:` (`shareFontData.ts`, o
+subconjunto latino das duas fontes variáveis do `@fontsource-variable`, 70 KB
+em woff2). O módulo é carregado só quando a folha abre (chunk próprio de 94 KB, que o
+`manualChunks` do `vite.config.ts` não manda para o `vendor` de toda tela), e **o cartão só é desenhado e rasterizado depois da carga**;
+sem ela o texto cairia na fonte do sistema. Se a carga falhar, a folha diz e
+segue com a fonte do sistema.
+
+**Saídas** (`shareRaster.ts`):
+
+- **Imagem PNG**: o mesmo SVG, desenhado num `<canvas>` e exportado, sem
+  dependência nova de captura de DOM nem serviço externo. Sai em **2× a largura
+  do desenho (2.160 px)**: 1.080 já enche a tela do chat no celular e o dobro
+  deixa o texto nítido no zoom, no download e na impressão; os mensageiros
+  recomprimem de qualquer jeito. Cartão alto demais (todos os ativos) perde
+  resolução para ficar em até 12 milhões de pixels, o que o canvas dos
+  navegadores de celular aguenta. O PNG é feito já na prévia, não no toque: o
+  "Compartilhar" do sistema só abre dentro do gesto da pessoa e ali não dá para
+  esperar o canvas. O arquivo tem nome fixo (`prumo-carteira-aaaa-mm-dd.png`),
+  sem o título que a pessoa escreveu.
+- **Compartilhar imagem** (Web Share API com arquivo): só oferecido onde
+  `navigator.canShare({ files })` aceita (celular, Safari, Edge) e vira o botão
+  principal; nos outros, o principal é **Baixar imagem**. A pessoa fechar a
+  folha do sistema não é erro.
+- **PDF**: "Imprimir ou salvar PDF" abre o diálogo de impressão do navegador
+  (`window.print()`). Uma folha de estilo `@media print` (`share.css`), ativa só
+  com a classe que `printCard` põe na página durante a impressão, esconde tudo
+  menos uma cópia do cartão (centrada, uma página A4). Nenhum PDF é gerado no
+  servidor. Limite: cartão muito alto (com todos os ativos) cabe inteiro numa
+  página, então fica pequeno.
+
+**Acessibilidade:** a folha é um `dialog` (foco preso, Esc fecha, foco volta ao
+botão); o foco entra na primeira opção; as opções são `switch` com rótulo e
+dica ligada por `aria-describedby`; a prévia é uma imagem cujo texto alternativo
+é o cartão inteiro em palavras (começa pela conclusão), sem R$ quando as opções
+não o incluem.
+
+**Verificado:** Chromium (Playwright, demonstração), com as fontes certas no
+PNG e a impressão em uma página; Safari e Firefox não foram testados. Se o
+Safari desenhar o primeiro PNG sem as fontes (relato conhecido de SVG com fonte
+`data:`), é a primeira coisa a olhar.

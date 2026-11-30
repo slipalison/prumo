@@ -44,6 +44,9 @@ export default defineConfig(({ mode }) => ({
         // mantém o cache delas entre uma versão e outra.
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
+          // Fonte embutida (`?inline`) fica no chunk de quem a pede: o cartão de
+          // compartilhar, que só carrega ao abrir a folha, e não no vendor de toda tela.
+          if (/\.woff2(\?|$)/.test(id)) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
           if (/[\\/]node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/.test(id)) return "motion";
           return "vendor";
