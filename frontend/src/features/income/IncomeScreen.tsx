@@ -24,6 +24,7 @@ import { FoldPanel } from "./FoldPanel";
 import { IncomeGoalCard } from "./IncomeGoalCard";
 import { IncomeProjectionPanel } from "./IncomeProjectionPanel";
 import { IncomeHistory } from "./IncomeHistory";
+import { TypicalMonthsPanel } from "./TypicalMonthsPanel";
 import { CHANGE_EPSILON, changePercent, incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
 import { ScrollRegion } from "./ScrollRegion";
@@ -132,7 +133,9 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
         </Grid>
       )}
 
-      {hasLedger && <IncomeHistory />}
+      {hasLedger && <IncomeHistory monthlyGoal={goal} />}
+
+      <TypicalMonthsPanel />
 
       <IncomeProjectionPanel />
 

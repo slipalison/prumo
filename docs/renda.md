@@ -3,8 +3,8 @@
 A tela Renda responde "quanto minha carteira paga?". Este documento é do
 painel **Histórico**: o livro de proventos somado do jeito que a pessoa escolhe
 (barras), o **mapa de calor** mês × ano em reais, DY e yield on cost, e o **ano
-por mês** (os mesmos reais do mapa, só os números) — três visões do mesmo
-painel, escolhidas no seletor do cabeçalho. A estimativa de 12 meses, a média
+por mês** (os mesmos reais do mapa, só os números) e os **12 meses móveis** —
+quatro visões do mesmo painel, escolhidas no seletor do cabeçalho. A estimativa de 12 meses, a média
 de 5 anos, "Quem pagou" e os próximos pagamentos estão em
 [proventos-automaticos.md](proventos-automaticos.md), § 9; o desenho, em
 [design.md](design.md), Renda.
@@ -212,3 +212,63 @@ R$ 5.000 em fevereiro e março:
 Pela data com, o rendimento pago em 13/02 (data ex 02/02) é de janeiro, e o JCP
 pago em 10/03 (data ex 20/02), de fevereiro. É o cenário de
 `backend/tests/income_history.rs`.
+
+## 6. 12 meses móveis e meses em que costuma pagar
+
+### 12 meses móveis (quarta visão do Histórico)
+
+Pergunta: a renda está crescendo de forma constante, e quando chega à meta?
+Linha da **soma dos últimos 12 meses**, mês a mês: o recebido (sem o a receber)
+no mês e nos 11 anteriores, pela data e o valor escolhidos no painel (padrão:
+pagamento, líquido). É a conta do "Recebido em 12 meses" do topo repetida a cada
+mês (`lib/incomeRolling.ts`, sobre os baldes mensais de `/income/history`, sem
+endpoint novo): o ponto de hoje é o `total_12m` e o de 12 meses atrás, o
+`total_prev_12m` (teste em `backend/tests/income_typical.rs` e
+`lib/incomeRolling.test.ts`). O ponto só existe quando a janela inteira está no
+livro (a mesma regra do `total_prev_12m`); com menos de 12 meses de livro a tela
+diz isso. O mês de hoje conta só o que já caiu.
+
+- Dourado (`--series-focus`) para a soma; a meta de renda por mês × 12, tracejada
+  em `--chart-reference`; nome e valor na ponta (legenda embaixo no painel
+  estreito); a escala parte do zero.
+- Título (`rollingTitle`): "A renda de 12 meses cresceu 18% em um ano: de R$ 3,9
+  mil para R$ 4,6 mil; a meta pede R$ 6 mil" (ou "está acima da meta de R$ X
+  desde mmm/aaaa"). Sem o ponto de um ano atrás, só o valor de hoje.
+
+### Meses em que costuma pagar
+
+Lacuna da análise de mercado: o Prumo só mostrava os proventos anunciados. Agora
+mostra, do histórico de proventos do mercado do símbolo (não só do que a pessoa
+recebeu), em quantos dos últimos 5 anos cada mês teve pagamento. Regra em
+`backend/src/domain/typical_months.rs`, rota
+[`GET /income/typical-months`](api.md#meses-em-que-o-ativo-costuma-pagar-get-apiv1incometypical-months).
+
+- **Fonte**: o histórico de dividendos do Yahoo guardado (`dividend_history`, até
+  10 anos; a B3 só cobre uns 12 meses e dá a data de pagamento, que o Yahoo não
+  tem). Nenhum host novo. Ativo sem histórico no banco volta `pending` e a rota
+  dispara a busca (`IncomeService::prefetch`).
+- **Mês = data com** (na B3 o último pregão antes da data ex; nos EUA a data ex).
+  O dinheiro costuma cair em seguida; a tela diz "mês da data com".
+- **Janela**: os 60 meses **fechados** antes do de hoje (cada mês do calendário
+  aparece 5 vezes). Ativo mais novo conta desde o mês do primeiro pagamento: a
+  tela diz "pagou em 2 dos 3 anos de histórico" e "o histórico tem 2 anos e 8
+  meses". Um pagamento anterior à janela diz que o ativo já existia.
+- **Valor típico**: mediana, por cota, da soma do mês nos anos em que pagou
+  (resiste a um provento extraordinário); em reais (EUA pelo câmbio guardado);
+  **bruto, JCP e dividendos juntos**, porque a fonte não separa. A Renda, que
+  tem o tipo de cada provento, continua separando no histórico.
+- **"Costuma pagar"**: pagou em pelo menos metade dos anos observados. É só o
+  critério dos títulos e da contagem da última linha.
+- **Mudança de frequência**: meses com pagamento por ano nos últimos 12 meses
+  contra a média dos anos completos anteriores; diferença de 3 ou mais vira nota
+  ("Pagava em 12 meses por ano; nos últimos 12 meses, em 2.") e o ponto no canto
+  da célula marca os meses que também pagaram nos últimos 12 meses.
+- **Telas**: (a) Renda › calendário típico (`TypicalMonthsPanel`, tabela ativo ×
+  mês com o número escrito, cor dourada do mapa de calor, linha "Costumam pagar",
+  notas por ativo; no celular cada ativo é um bloco de meses em grade); (b) seção
+  "Meses em que costuma pagar" da folha do ativo (`TypicalMonthsSection`,
+  recebe `symbol` + classe, nunca um `Asset`; a frente `mercado` a monta numa
+  página de qualquer ativo).
+- **Limites**: é histórico, nunca promessa; a janela do Yahoo é de 10 anos; ativo
+  que a fonte não conhece fica `pending`; valor por cota sai com centavos (um
+  JCP de menos de R$ 0,005 aparece como R$ 0,00).

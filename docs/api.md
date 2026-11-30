@@ -2365,6 +2365,59 @@ Mês × ano, com as mesmas `basis` e `value` (padrão `payment` e `net`).
   ano, não anualizado. Mês com provento e sem base deixa o total parcial.
 - Livro vazio: `years` vazio.
 
+### Meses em que o ativo costuma pagar: `GET /api/v1/income/typical-months`
+
+Do **histórico de dividendos do mercado** por símbolo (o do Yahoo, que a
+estimativa e a média de 5 anos já usam, guardado em `dividend_history`; não só o
+que a pessoa recebeu), em quantos dos últimos 5 anos fechados cada mês do
+calendário teve data com. Método e limites em [renda.md](renda.md#6-12-meses-móveis-e-meses-em-que-costuma-pagar).
+Nenhuma requisição espera pela rede: lê o banco.
+
+Parâmetros (tudo opcional, `deny_unknown_fields`):
+
+- sem parâmetro: os ativos da carteira com símbolo que pagam provento (B3 e
+  EUA); cripto e renda fixa ficam de fora;
+- `symbol` + `asset_class` (+ `listed_on_b3=true` para ETF e BDR da B3): **um
+  ativo qualquer**, na carteira ou não (a página de um ativo do mercado usa
+  este). `asset_class` é obrigatório com `symbol`; `422` se faltar ou se o
+  símbolo for inválido. Classe sem provento volta `unsupported`.
+
+```json
+{
+  "today": "2026-11-25",
+  "window_months": 60,
+  "assets": [
+    {
+      "symbol": "FICT11", "asset_id": "…", "status": "ok",
+      "history_months": 60, "payments": 60,
+      "months": [
+        { "month": 1, "years_paid": 5, "years_observed": 5, "typical": 0.85,
+          "typical_day": 27, "last_record_date": "2026-01-29", "paid_last_12m": true }
+      ],
+      "cadence": { "recent_months": 12, "earlier_months": 12, "changed": false }
+    }
+  ]
+}
+```
+
+- `status`: `ok` (pagou nos últimos 5 anos), `no_payments` (histórico buscado, sem
+  pagamento), `pending` (o histórico ainda não está no banco, ou falta o câmbio:
+  a resposta dispara a busca em segundo plano e a tela pergunta de novo),
+  `unsupported`. Só `ok` traz `months` (janeiro a dezembro), `history_months`,
+  `payments` e `cadence`.
+- `years_paid` de `years_observed`: o mês é o da **data com** (na B3, o último
+  pregão antes da data ex; nos EUA, a data ex). `years_observed` é 5 num ativo
+  com 5 anos de histórico e menos num mais novo (conta desde o mês do primeiro
+  pagamento); `history_months` diz quantos meses fechados (até 60) ele cobre.
+- `typical`: mediana, por cota e em reais, da soma que o mês pagou nos anos em
+  que pagou (**bruto**: a fonte não separa JCP de dividendo); `typical_day`, a
+  mediana do dia da data com; `last_record_date`, a mais recente.
+- `paid_last_12m`: o mês de calendário teve pagamento nos últimos 12 meses
+  fechados (o ritmo de agora).
+- `cadence`: meses com pagamento por ano, nos últimos 12 meses fechados contra a
+  média dos anos completos anteriores; `changed` quando diferem em 3 ou mais
+  (mensal para semestral). `null` com menos de 12 meses de histórico.
+
 ### Meta de renda: `/api/v1/income/goal`
 
 A meta de renda mensal (`kind = monthly_income` na tabela `objectives`). Uma por

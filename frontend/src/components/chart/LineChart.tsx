@@ -49,6 +49,8 @@ type LineChartProps = {
    * lugar nessa largura (a legenda que liga e desliga, por exemplo).
    */
   endLabels?: boolean;
+  /** Como a data do balão e das pontas do eixo aparece (padrão: `dd/mm/aaaa`). Série mensal: `nov/2026`. */
+  formatDate?: (date: string) => string;
 };
 
 const W = 640;
@@ -125,6 +127,7 @@ export function LineChart({
   fromZero = false,
   scale,
   endLabels = false,
+  formatDate,
 }: Readonly<LineChartProps>) {
   const [hover, setHover] = useState<number | null>(null);
   const reveal = useId();
@@ -143,6 +146,7 @@ export function LineChart({
   };
 
   const hoverDate = hover === null ? undefined : dates[hover];
+  const dateText = (date: string) => (formatDate ? formatDate(date) : isoDay(date, true));
   const left = hover === null ? 0 : (xAt(hover, count) / W) * 100;
 
   // Os rótulos da ponta: na altura do último valor de cada série, afastados
@@ -264,7 +268,7 @@ export function LineChart({
               );
             })}
             <div className={`chart__tooltip${left > 60 ? " is-left" : ""}`} style={{ left: `${left}%` }} aria-hidden="true">
-              <strong className="chart__tooltip-date">{isoDay(hoverDate, true)}</strong>
+              <strong className="chart__tooltip-date">{dateText(hoverDate)}</strong>
               {series.map((line) => {
                 const value = line.values[hover];
                 return (
@@ -296,8 +300,10 @@ export function LineChart({
       )}
       {count > 0 && (
         <div className="chart__dates" aria-hidden="true">
-          <span>{isoDay(dates[0] ?? "", spansYears(dates[0], dates[count - 1]))}</span>
-          {count > 1 && <span>{isoDay(dates[count - 1] ?? "", spansYears(dates[0], dates[count - 1]))}</span>}
+          <span>{formatDate ? formatDate(dates[0] ?? "") : isoDay(dates[0] ?? "", spansYears(dates[0], dates[count - 1]))}</span>
+          {count > 1 && (
+            <span>{formatDate ? formatDate(dates[count - 1] ?? "") : isoDay(dates[count - 1] ?? "", spansYears(dates[0], dates[count - 1]))}</span>
+          )}
         </div>
       )}
     </div>

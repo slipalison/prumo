@@ -20,6 +20,7 @@ import { demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
+import { demoTypicalMonthsHandlers } from "./demoTypicalMonths";
 import { sampleImpact } from "../test/objectivesHandlers";
 import { sampleProjectionHandler } from "../test/projectionHandlers";
 import { largeRisk } from "../test/riskHandlers";
@@ -444,6 +445,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/income/summary", () => HttpResponse.json(demoIncomeSummary())),
   http.get("/api/v1/income", () => HttpResponse.json(demoIncomeEvents())),
   ...demoIncomeHistoryHandlers(),
+  ...demoTypicalMonthsHandlers(),
   http.get("/api/v1/cash", () => HttpResponse.json(sampleCash())),
   http.get("/api/v1/results", () => HttpResponse.json({ assets: demoResults() })),
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),

@@ -61,6 +61,13 @@
   flex-wrap: wrap;
 }
 
+/* Com quatro visões o seletor do cabeçalho passa da largura do celular: ele encolhe
+   até o painel e os botões quebram linha, em vez de a página rolar de lado. */
+.income-history .panel__actions:has(> .segmented) {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
 .income-history__field {
   display: inline-flex;
   flex-direction: column;
@@ -393,5 +400,25 @@
 @container (min-width: 480px) and (max-width: 999px) {
   .heatmap__table tbody tr {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 12 meses móveis ---------- */
+
+.income-rolling {
+  /* O nome e o valor da ponta ("Renda de 12 meses R$ 4,6 mil") pedem mais que o padrão. */
+  --chart-ends: 14rem;
+  min-width: 0;
+}
+
+/* Os rótulos da ponta valem em painel largo; a legenda só entra onde eles saem (painel estreito). */
+.income-rolling__legend {
+  display: none;
+  margin-top: var(--space-2);
+}
+
+@container (max-width: 479px) {
+  .income-rolling__legend {
+    display: block;
   }
 }

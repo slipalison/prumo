@@ -29,14 +29,16 @@ import {
   type PeriodId,
   type Series,
 } from "../../lib/incomeHistory";
+import { rollingTwelve } from "../../lib/incomeRolling";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { HistoryBars } from "./HistoryBars";
 import { IncomeHeatmap } from "./IncomeHeatmap";
-import { historyStory, type HistoryStory } from "./incomeStory";
+import { IncomeRolling } from "./IncomeRolling";
+import { historyStory, rollingSubtitle, rollingTitle, type HistoryStory } from "./incomeStory";
 import { YearTable } from "./YearTable";
 
-type View = "bars" | "heatmap" | "table";
+type View = "bars" | "heatmap" | "table" | "rolling";
 
 /** O segmentado das escolhas do histórico quebra linha quando não cabe (o do cabeçalho, não). */
 const SEGMENTED = "income-history__segmented";
@@ -44,12 +46,14 @@ const SEGMENTED = "income-history__segmented";
 /**
  * As visões do histórico, a principal primeiro: as barras respondem "a renda
  * está crescendo?"; o mapa de calor e o "Ano por mês" são o mesmo dado para
- * consultar mês a mês (com cor e DY/YoC, ou só os números).
+ * consultar mês a mês (com cor e DY/YoC, ou só os números); os "12 meses móveis"
+ * tiram a sazonalidade e mostram a renda de 12 meses contra a meta.
  */
 const VIEWS = [
   { id: "bars", label: "Barras" },
   { id: "heatmap", label: "Mapa de calor" },
   { id: "table", label: "Ano por mês" },
+  { id: "rolling", label: "12 meses móveis" },
 ] as const;
 const VIEW_IDS = VIEWS.map((v) => v.id);
 
@@ -163,12 +167,13 @@ function useBarsView(history: History | undefined, period: PeriodId): BarsView |
  * ativo, líquido ou bruto; e o mapa de calor mês × ano em R$, DY ou yield on
  * cost. A data e o valor valem para as duas vistas.
  *
- * Três visões no seletor do cabeçalho, a escolha lembrada: nas barras (a
+ * Quatro visões no seletor do cabeçalho, a escolha lembrada: nas barras (a
  * principal) o título é a conclusão (o recebido do último ano contra o do ano
  * anterior, por `historyStory`); o mapa de calor e o "Ano por mês" são tabelas
- * de consulta e levam um rótulo.
+ * de consulta e levam um rótulo; os "12 meses móveis" têm a própria conclusão
+ * (`rollingTitle`) e a meta de renda (`monthlyGoal`, por mês) × 12.
  */
-export function IncomeHistory() {
+export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: number | null }>) {
   const [view, setView] = useViewChoice<View>("renda.historico", VIEW_IDS, "bars");
   const [basis, setBasis] = useState<DateBasis>("payment");
   const [value, setValue] = useState<AmountKind>("net");
@@ -176,14 +181,20 @@ export function IncomeHistory() {
   const [group, setGroup] = useState<HistoryGrouping>("total");
   const [period, setPeriod] = useState<PeriodId>("24m");
   const [metric, setMetric] = useState<HeatMetric>("amount");
-  const history = useIncomeHistory({ interval, basis, group, value });
-  const heatmap = useIncomeHeatmap({ basis, value }, view !== "bars");
+  const history = useIncomeHistory({ interval, basis, group, value }, view === "bars");
+  const monthly = useIncomeHistory({ interval: "month", basis, group: "total", value }, view === "rolling");
+  const heatmap = useIncomeHeatmap({ basis, value }, view === "heatmap" || view === "table");
   const context = contextOf(basis, value);
   const bars = useBarsView(history.data, period);
+  const money = useMoney();
+  const rolling = useMemo(() => (monthly.data ? rollingTwelve(monthly.data.buckets, monthly.data.today) : null), [monthly.data]);
 
   let title = "Histórico de proventos";
   let subtitle: string | undefined;
-  if (view === "heatmap") {
+  if (view === "rolling") {
+    title = rolling ? rollingTitle(rolling, monthlyGoal, money) : "Renda de 12 meses, mês a mês";
+    subtitle = rolling ? rollingSubtitle(rolling, context, monthlyGoal, money) : undefined;
+  } else if (view === "heatmap") {
     title = "Proventos por mês e ano";
     subtitle = `${HEAT_SUBTITLE[metric]}, ${context}`;
   } else if (view === "table") {
@@ -205,7 +216,9 @@ export function IncomeHistory() {
           data ex; sem data ex, vale o pagamento). O líquido é o que caiu na conta: sem o IR do JCP (15% até 2025, 17,5% desde 2026) e os 30% retidos
           nos EUA; o bruto é antes disso. Nas barras, o título compara o recebido dos últimos 12 meses (até o mês de hoje; por trimestre, semestre e
           ano, os intervalos fechados do último ano) com o do ano anterior. No mapa, o DY é o provento do mês ÷ o patrimônio médio da carteira no
-          mês, e o yield on cost, o provento do mês ÷ o custo médio (o que você pagou).
+          mês, e o yield on cost, o provento do mês ÷ o custo médio (o que você pagou). Nos 12 meses móveis, cada ponto soma o recebido no mês e
+          nos 11 anteriores (o mesmo cálculo do "Recebido em 12 meses" do topo, repetido a cada mês); o do mês de hoje conta só o que já caiu. A
+          linha só começa quando o livro completa a primeira janela de 12 meses, e a meta é a de renda por mês × 12.
         </>
       }
       infoLabel="Como ler o histórico"
@@ -231,7 +244,17 @@ export function IncomeHistory() {
           {history.data && bars && <HistoryView history={history.data} bars={bars} period={period} context={context} />}
         </>
       )}
-      {view !== "bars" && (
+      {view === "rolling" && (
+        <>
+          {monthly.isPending && <Skeleton height={220} radius={16} />}
+          {monthly.isError && <p className="field__hint">Não consegui carregar o histórico: {errorMessage(monthly.error)}</p>}
+          {rolling && rolling.length === 0 && (
+            <p className="field__hint">O livro ainda não tem 12 meses de proventos: a soma móvel começa quando o primeiro mês completa a janela.</p>
+          )}
+          {rolling && rolling.length > 0 && <IncomeRolling points={rolling} monthlyGoal={monthlyGoal} title={title} context={context} />}
+        </>
+      )}
+      {(view === "heatmap" || view === "table") && (
         <>
           {heatmap.isPending && <Skeleton height={220} radius={16} />}
           {heatmap.isError && <p className="field__hint">Não consegui carregar os proventos por mês: {errorMessage(heatmap.error)}</p>}

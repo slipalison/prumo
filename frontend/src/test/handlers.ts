@@ -23,6 +23,7 @@ import { iconsHandlers } from "./iconsHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
 import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
+import { defaultTypicalHandlers } from "./typicalMonthsHandlers";
 import { objectivesHandlers } from "./objectivesHandlers";
 import { panelHandlers } from "./panelHandlers";
 import { resultsHandlers } from "./resultsHandlers";
@@ -485,6 +486,7 @@ export const allHandlers: HttpHandler[] = [
   ...resultsHandlers,
   ...incomeHandlers,
   ...incomeHistoryHandlers,
+  ...defaultTypicalHandlers,
   ...defaultIncomeAutoHandlers,
   ...objectivesHandlers,
   ...panelHandlers,

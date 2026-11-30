@@ -18,6 +18,7 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { CeilingPicker } from "../ceiling/CeilingPicker";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
+import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { TransactionsSection } from "../ledger/TransactionsSection";
 import { INSTRUMENT_HINT, INSTRUMENT_LABEL } from "../tax/taxText";
 import { acceptsB3Listing, CLASS_META, unitOf, type UnitKind } from "../../lib/assetClasses";
@@ -681,6 +682,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
         <div className="edit-asset__col">
           <TransactionsSection asset={asset} />
           <FundamentalsSection asset={asset} />
+          {asset.symbol && <TypicalMonthsSection symbol={asset.symbol} assetClass={asset.asset_class} listedOnB3={asset.listed_on_b3} />}
         </div>
       </Grid>
 

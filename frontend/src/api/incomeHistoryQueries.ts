@@ -13,11 +13,12 @@ export const incomeHistoryKeys = {
 };
 
 /** O histórico com as escolhas da tela; trocar uma escolha mantém o desenho anterior até o novo chegar. */
-export function useIncomeHistory(params: HistoryParams) {
+export function useIncomeHistory(params: HistoryParams, enabled = true) {
   return useQuery({
     queryKey: incomeHistoryKeys.history(params),
     queryFn: () => incomeHistoryApi.history(params),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

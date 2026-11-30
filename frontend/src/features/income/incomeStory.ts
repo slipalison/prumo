@@ -6,6 +6,7 @@ import { formatPercent, plural } from "../../lib/format";
 import { INTERVAL_MONTHS, intervalStart, OTHERS_GROUP, segmentsOf, shiftMonth, type Series } from "../../lib/incomeHistory";
 import type { Money } from "../../lib/money";
 import { direction, relationWord } from "../../lib/story";
+import { reachedGoalSince, yearBefore, type RollingPoint } from "../../lib/incomeRolling";
 
 /*
  * Os títulos-conclusão da Renda (docs/design.md, "Gráficos e números"). Cada
@@ -334,4 +335,43 @@ export function historyStory({ all, visible, series, interval, grouping, today }
     },
     focusLabel: words.short,
   };
+}
+
+// ------------------------------------------------------------ 12 meses móveis
+
+/**
+ * O título da visão "12 meses móveis": a renda de 12 meses de hoje contra a de
+ * um ano antes ("A renda de 12 meses cresceu 18% em um ano: de R$ 3,9 mil para
+ * R$ 4,6 mil") e, com meta, onde ela está contra a meta × 12. Sem o ponto de um
+ * ano atrás (o livro é mais novo que isso) ou com ele em zero, a frase diz só o
+ * valor de hoje. Sem nenhuma janela completa, só o que o gráfico é.
+ */
+export function rollingTitle(points: readonly RollingPoint[], monthlyGoal: number | null, money: Money): string {
+  const last = points.at(-1);
+  if (!last) return "Renda de 12 meses, mês a mês";
+  const before = yearBefore(points);
+  const change = changePercent(last.total, before?.total ?? null);
+  let head = `A renda de 12 meses é de ${money.compact(last.total)}`;
+  if (before && change !== null) {
+    const dir = direction(change, CHANGE_EPSILON);
+    const span = `de ${money.compact(before.total)} para ${money.compact(last.total)}`;
+    if (dir === "flat") head = `A renda de 12 meses ficou no mesmo nível em um ano: ${span}`;
+    else head = `A renda de 12 meses ${dir === "up" ? "cresceu" : "caiu"} ${formatPercent(Math.abs(change), 0)} em um ano: ${span}`;
+  } else if (before && last.total > 0) {
+    head = `A renda de 12 meses foi de ${money.compact(0)} para ${money.compact(last.total)} em um ano`;
+  }
+  if (monthlyGoal === null || monthlyGoal <= 0) return head;
+  const yearly = monthlyGoal * 12;
+  const since = reachedGoalSince(points, yearly);
+  if (since) return `${head}; está acima da meta de ${money.compact(yearly)} desde ${isoMonthLabel(since)}`;
+  return `${head}; a meta pede ${money.compact(yearly)}`;
+}
+
+/** O que o gráfico mede, sob o título. */
+export function rollingSubtitle(points: readonly RollingPoint[], context: string, monthlyGoal: number | null, money: Money): string {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last) return `Soma dos proventos dos 12 meses até cada mês, ${context}`;
+  const goal = monthlyGoal && monthlyGoal > 0 ? `; a meta é ${money.compact(monthlyGoal)} por mês × 12` : "";
+  return `Soma dos proventos recebidos nos 12 meses até cada mês, de ${isoMonthLabel(first.month)} a ${isoMonthLabel(last.month)}, ${context}${goal}`;
 }
