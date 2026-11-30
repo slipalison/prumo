@@ -19,6 +19,11 @@
   border: 0;
 }
 
+/* Os avisos são `<output>` (o leitor de tela os anuncia): em bloco, como o parágrafo que eram. */
+.share__note {
+  display: block;
+}
+
 .share__options legend {
   padding: 0;
   margin-bottom: var(--space-1);

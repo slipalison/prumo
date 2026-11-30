@@ -294,7 +294,7 @@ export function concentrationSign(points: readonly AllocationPoint[]): VitalSign
         }
       : null,
     notes: long ? notes : [...notes, "O caminho aparece com fotos de dois meses."],
-    series: long ? series.map((c) => c && c.effective) : [],
+    series: long ? series.map((c) => c?.effective ?? null) : [],
   };
 }
 

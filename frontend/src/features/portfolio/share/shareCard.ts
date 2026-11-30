@@ -155,7 +155,8 @@ function describe(card: Omit<ShareCard, "description">): string {
   for (const row of card.classes.rows) {
     const parts = [`${row.label}: ${row.currentText} da carteira`, row.targetText, row.gapText, row.valueText ?? ""];
     lines.push(parts.filter(Boolean).join(", "));
-    if (row.assets.length > 0) lines.push(`Ativos de ${row.label}: ${row.assets.map((a) => `${a.name} ${a.text}`).join(", ")}`);
+    const assets = row.assets.map((a) => `${a.name} ${a.text}`).join(", ");
+    if (row.assets.length > 0) lines.push(`Ativos de ${row.label}: ${assets}`);
   }
   if (card.returns) {
     lines.push(card.returns.title, card.returns.bars.map((b) => `${b.label} ${b.text}`).join("; "));

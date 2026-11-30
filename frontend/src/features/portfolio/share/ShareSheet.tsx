@@ -19,9 +19,7 @@ type Fonts = { status: "loading" } | { status: "ready"; css: string } | { status
 function Preview({ src, alt, size }: Readonly<{ src: string | null; alt: string; size: { width: number; height: number } | null }>) {
   if (!src || !size) {
     return (
-      <p className="share__preview share__preview--loading" role="status">
-        Montando o cartão…
-      </p>
+      <output className="share__preview share__preview--loading">Montando o cartão…</output>
     );
   }
   return (
@@ -75,10 +73,9 @@ export function ShareSheet({ open, portfolio, onClose }: Readonly<{ open: boolea
       }),
     [portfolio, performance.data, options.showAssets, showValues, title, money, now],
   );
-  const rendered = useMemo(
-    () => (settled ? renderShareCardSvg(card, fonts.status === "ready" ? fonts.css : "") : null),
-    [settled, card, fonts],
-  );
+  // Sem as fontes do Prumo (falharam), o cartão sai com as do sistema.
+  const fontCss = fonts.status === "ready" ? fonts.css : "";
+  const rendered = useMemo(() => (settled ? renderShareCardSvg(card, fontCss) : null), [settled, card, fontCss]);
   const src = useMemo(() => (rendered ? svgDataUrl(rendered.svg) : null), [rendered]);
 
   // O PNG é feito já na prévia, não no toque: o "Compartilhar" do celular só
@@ -146,7 +143,7 @@ export function ShareSheet({ open, portfolio, onClose }: Readonly<{ open: boolea
             <legend className="field__label">O que entra no cartão</legend>
             <div className="switch-row">
               <label htmlFor={ids.assets} className="switch-row__label">
-                Mostrar os ativos de cada classe
+                Mostrar os ativos de cada classe{" "}
                 <span className="field__hint">Nome e parte de cada um na carteira, só em %.</span>
               </label>
               <input
@@ -161,7 +158,7 @@ export function ShareSheet({ open, portfolio, onClose }: Readonly<{ open: boolea
             </div>
             <div className="switch-row">
               <label htmlFor={ids.values} className="switch-row__label">
-                Mostrar valores em R$
+                Mostrar valores em R${" "}
                 <span id={ids.valuesHint} className="field__hint">
                   {money.hidden
                     ? "Os valores estão ocultos: abra o olho na barra para poder incluir R$."
@@ -195,14 +192,14 @@ export function ShareSheet({ open, portfolio, onClose }: Readonly<{ open: boolea
               <span className="field__hint">O cartão não leva seu nome nem e-mail; só o que você escrever aqui.</span>
             </div>
             {settled && card.returns === null && (
-              <p className="field__hint" role="status">
+              <output className="field__hint share__note">
                 Sem a rentabilidade de 12 meses (a série está vazia ou sendo refeita): o cartão sai só com a composição.
-              </p>
+              </output>
             )}
             {fonts.status === "failed" && (
-              <p className="field__hint" role="status">
+              <output className="field__hint share__note">
                 As fontes do Prumo não carregaram: a imagem sai com a fonte do seu sistema.
-              </p>
+              </output>
             )}
             {failed && (
               <p className="field__hint" role="alert">
