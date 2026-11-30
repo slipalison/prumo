@@ -1185,6 +1185,77 @@ async fn payers_come_from_the_cvm_registry() {
     assert_eq!(jcp["cnpj"], "00.000.000/0001-91");
     assert_eq!(jcp["withheld"], 15.0);
     assert_eq!(jcp["net"], 85.0);
+
+    // As fichas do programa: o CNPJ do emissor de cada bem pelo mesmo cadastro.
+    let program = get(r, "/api/v1/tax/irpf/2025/program").await;
+    assert_eq!(program.status, StatusCode::OK, "{}", program.text);
+    assert_eq!(program.body["exercise"], 2026);
+    let assets = program.body["assets"].as_array().unwrap();
+    let symbols: Vec<&str> = assets
+        .iter()
+        .map(|a| a["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(symbols, vec!["KNRI11", "SEMC3", "WEGE3"]);
+    assert_eq!(assets[0]["cnpj"], "22.222.222/0001-22");
+    assert_eq!(assets[0]["group"], "07");
+    assert_eq!(assets[1]["cnpj"], Value::Null);
+    assert_eq!(assets[2]["cnpj"], "00.000.000/0001-91");
+    assert_eq!(assets[2]["name"], "EMPRESA EXEMPLO S.A.");
+    assert_eq!(assets[2]["country_code"], "105");
+    assert_eq!(assets[2]["listed"], true);
+    assert_eq!(assets[2]["previous"], Value::Null);
+    assert_eq!(assets[2]["current"]["total_cost"], 1000.0);
+}
+
+#[tokio::test]
+async fn program_sheets_follow_the_book_and_the_paid_darf() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let me = app(
+        &db.store,
+        "fichas@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let r = &me.router;
+    may_2025_book(r).await;
+    let paid = post(
+        r,
+        "/api/v1/tax/darfs/2025/5/paid",
+        json!({ "code": "6015" }),
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::OK, "{}", paid.text);
+
+    let program = get(r, "/api/v1/tax/irpf/2025/program").await;
+    assert_eq!(program.status, StatusCode::OK, "{}", program.text);
+    // Vendeu tudo no ano e não tinha nada em 31/12/2024: nada a declarar.
+    assert_eq!(program.body["assets"], json!([]));
+    let months = program.body["months"].as_array().unwrap();
+    assert_eq!(months.len(), 12);
+    let may = &months[4];
+    assert_eq!(may["month"], 5);
+    assert_eq!(may["has_entries"], true);
+    assert_eq!(may["common"]["result"], 3000.0);
+    assert_eq!(may["common"]["tax"], 450.0);
+    assert_eq!(may["withholding"]["origin"], "rule");
+    // 0,005% de R$ 30.000 vendidos: tudo na ficha das ações.
+    assert_eq!(may["withholding"]["common"], 1.5);
+    assert_eq!(may["withholding"]["real_estate_fund"], 0.0);
+    let darf = &may["darfs"][0];
+    assert_eq!(darf["code"], "6015");
+    assert_eq!(darf["amount"], 448.5);
+    assert_eq!(darf["due_date"], "2025-06-30");
+    assert_eq!(darf["paid"]["amount"], 448.5);
+    assert_eq!(months[0]["has_entries"], false);
+    assert_eq!(
+        program.body["doubts"],
+        json!(["irpf_codes", "darf_paid_sheet"])
+    );
+
+    let uncovered = get(r, "/api/v1/tax/irpf/2027/program").await;
+    assert_eq!(uncovered.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(uncovered.body["code"], "tax_year_not_covered");
 }
 
 #[tokio::test]

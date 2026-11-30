@@ -33,7 +33,8 @@ use super::ledger::{ledger_order, Entry, Kind};
 use super::tax::irpf::{AnnualReport, Income, IncomeKind, Payer};
 use super::tax::monthly::MonthReport;
 use super::tax::positions::{Action, OpeningPosition, Operation, QUANTITY_DECIMALS};
-use super::tax::rules::{ExemptionId, Pool};
+use super::tax::program::ProgramSheets;
+use super::tax::rules::{ExemptionId, Pool, Regime};
 use super::tax::Instrument;
 use crate::quotes::{is_bdr, is_index_fund, tracks_fixed_income};
 
@@ -576,6 +577,13 @@ pub enum Doubt {
     DividendWithholding,
     /// § 5.8: JCP pelo valor líquido.
     InterestOnEquityNet,
+    /// § 5.12: ETF e BDR na linha "Mercado à vista – ações" do demonstrativo.
+    SpotStocksLine,
+    /// § 5.13: o 1% do day trade de FII ou Fiagro no campo do day trade das
+    /// ações (a ficha de FII não tem esse campo).
+    FundDayTradeWithholding,
+    /// § 5.14: em que mês e em que ficha vai o DARF 6015 pago.
+    DarfPaidSheet,
 }
 
 /// As dúvidas que mexem num número do mês.
@@ -628,6 +636,31 @@ pub fn annual_doubts(report: &AnnualReport) -> Vec<Doubt> {
         .any(|line| line.gross > Decimal::ZERO)
     {
         doubts.push(Doubt::InterestOnEquityNet);
+    }
+    doubts
+}
+
+/// As dúvidas que mexem num campo das fichas do programa IRPF.
+pub fn program_doubts(sheets: &ProgramSheets) -> Vec<Doubt> {
+    let mut doubts = vec![Doubt::IrpfCodes];
+    let months = &sheets.months;
+    if months.iter().any(|m| m.etf_or_bdr) {
+        doubts.push(Doubt::SpotStocksLine);
+    }
+    if months.iter().any(|m| {
+        let p = &m.agribusiness_fund;
+        !p.result.is_zero() || !p.loss_before.is_zero() || !p.loss_after.is_zero()
+    }) {
+        doubts.push(Doubt::AgribusinessSeparateFromRealEstate);
+    }
+    if months.iter().any(|m| m.fund_day_trade) {
+        doubts.push(Doubt::FundDayTradeWithholding);
+    }
+    if months
+        .iter()
+        .any(|m| m.darfs.iter().any(|d| d.regime == Regime::ExchangeNetGain))
+    {
+        doubts.push(Doubt::DarfPaidSheet);
     }
     doubts
 }
@@ -1368,6 +1401,74 @@ mod tests {
         assert_eq!(doubts(4), vec![Doubt::AgribusinessSeparateFromRealEstate]);
         assert!(doubts(5).contains(&Doubt::CryptoPerSale));
         assert!(doubts(11).contains(&Doubt::YearEnd));
+        let sheets = crate::domain::tax::program::program_sheets(&input, 2025).unwrap();
+        assert_eq!(
+            program_doubts(&sheets),
+            vec![
+                Doubt::IrpfCodes,
+                Doubt::AgribusinessSeparateFromRealEstate,
+                Doubt::DarfPaidSheet
+            ]
+        );
+    }
+
+    #[test]
+    fn program_doubts_follow_etf_and_fund_day_trade() {
+        use crate::domain::tax::positions::tests::{buy, sell};
+        use crate::domain::tax::program::program_sheets;
+        let quiet = TaxInput {
+            openings: &[],
+            operations: &[],
+            since_year: 2025,
+            carryforward: Carryforward::default(),
+            informed_withholding: Default::default(),
+        };
+        assert_eq!(
+            program_doubts(&program_sheets(&quiet, 2025).unwrap()),
+            vec![Doubt::IrpfCodes]
+        );
+        let operations = [
+            buy(
+                date!(2025 - 02 - 03),
+                "EEEE11",
+                Instrument::Etf,
+                dec!(10),
+                dec!(100),
+            ),
+            sell(
+                date!(2025 - 02 - 10),
+                "EEEE11",
+                Instrument::Etf,
+                dec!(10),
+                dec!(90),
+            ),
+            buy(
+                date!(2025 - 03 - 03),
+                "FFFF11",
+                Instrument::RealEstateFund,
+                dec!(10),
+                dec!(100),
+            ),
+            sell(
+                date!(2025 - 03 - 03),
+                "FFFF11",
+                Instrument::RealEstateFund,
+                dec!(10),
+                dec!(99),
+            ),
+        ];
+        let busy = TaxInput {
+            operations: &operations,
+            ..quiet
+        };
+        assert_eq!(
+            program_doubts(&program_sheets(&busy, 2025).unwrap()),
+            vec![
+                Doubt::IrpfCodes,
+                Doubt::SpotStocksLine,
+                Doubt::FundDayTradeWithholding
+            ]
+        );
     }
 
     #[test]

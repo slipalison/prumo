@@ -924,7 +924,7 @@ fn years_text() -> String {
 }
 
 /// O erro do domínio como a pessoa lê.
-fn tax_error(error: TaxError) -> ApiError {
+pub(crate) fn tax_error(error: TaxError) -> ApiError {
     match error {
         TaxError::NoRulesForYear(year) | TaxError::NoCalendarForYear(year) => ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
@@ -956,7 +956,7 @@ fn tax_error(error: TaxError) -> ApiError {
     }
 }
 
-fn check_year(year: i32) -> ApiResult<i32> {
+pub(crate) fn check_year(year: i32) -> ApiResult<i32> {
     if covered_years().contains(&year) {
         Ok(year)
     } else {
@@ -964,23 +964,23 @@ fn check_year(year: i32) -> ApiResult<i32> {
     }
 }
 
-fn today() -> Date {
+pub(crate) fn today() -> Date {
     today_in_brazil(OffsetDateTime::now_utc())
 }
 
 /// O livro, os proventos recebidos, o IR retido informado e o saldo de
 /// partida da pessoa, prontos para o domínio.
-struct Loaded {
+pub(crate) struct Loaded {
     book: Book,
     incomes: Vec<Income>,
     income_skipped: Vec<Skipped>,
     carryforward: Carryforward,
     informed_withholding: BTreeMap<YearMonth, Decimal>,
-    since_year: i32,
+    pub(crate) since_year: i32,
 }
 
 impl Loaded {
-    fn input(&self) -> TaxInput<'_> {
+    pub(crate) fn input(&self) -> TaxInput<'_> {
         TaxInput {
             openings: &self.book.openings,
             operations: &self.book.operations,
@@ -991,7 +991,7 @@ impl Loaded {
     }
 }
 
-async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Loaded> {
+pub(crate) async fn load(store: &Store, user: Uuid, today: Date) -> ApiResult<Loaded> {
     let lines = store.tax_ledger(user).await?;
     let book = tax_book::book(&lines);
 

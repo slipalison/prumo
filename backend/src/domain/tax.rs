@@ -28,6 +28,7 @@ pub mod irpf;
 pub mod late;
 pub mod monthly;
 pub mod positions;
+pub mod program;
 pub mod rules;
 
 use rust_decimal::{Decimal, RoundingStrategy};
