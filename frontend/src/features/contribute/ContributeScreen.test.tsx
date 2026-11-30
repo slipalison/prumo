@@ -492,6 +492,20 @@ describe("cartões do plano", () => {
   });
 });
 
+describe("cartões do plano", () => {
+  it("terminam a entrada sem filtro no estilo (a camada de efeito repintava pedaços do vizinho)", async () => {
+    const { user, input } = await openCalculator();
+    await user.type(input, "100000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    const cards = within(result).getAllByRole("listitem").filter((item) => item.classList.contains("plan-card"));
+    expect(cards.length).toBeGreaterThan(0);
+    await waitFor(() => {
+      for (const card of cards) expect(card.style.filter).toBe("none");
+    });
+  });
+});
+
 describe("primeiro uso", () => {
   async function addFirstAsset(query: string, option: RegExp) {
     resetDb({ assets: [], goals: zeroGoals });

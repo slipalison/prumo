@@ -161,9 +161,17 @@ const list = {
   show: { transition: { staggerChildren: STAGGER, delayChildren: DURATION.instant } },
 };
 
+/**
+ * O cartão entra desfocado e termina sem filtro nenhum (`transitionEnd`): um
+ * `filter: blur(0px)` que ficasse no estilo mantinha cada cartão numa camada de
+ * efeito própria, dentro do painel de vidro (`backdrop-filter`) que repinta a
+ * cada movimento do ponteiro (o spotlight). O Chrome reaproveitava pedaços da
+ * pintura de um cartão em outro: o nome, o valor e as referências do vizinho
+ * apareciam sobrepostos ao passar o mouse.
+ */
 const card = {
   hidden: { opacity: 0, y: 12, scale: 0.97, filter: "blur(4px)" },
-  show: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: SPRING.enter },
+  show: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: SPRING.enter, transitionEnd: { filter: "none" } },
 };
 
 type PlanResultProps = AssetActions & {
