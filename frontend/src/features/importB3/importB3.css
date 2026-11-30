@@ -84,10 +84,12 @@
    linha que abre as linhas do ativo logo abaixo dela. Sem empilhar: são nove
    colunas, e no celular a tabela rola de lado. */
 /* A prévia não usa o `DataTable` (as linhas expandem), então o bloco rola de
-   lado por conta própria. Sem isto, desde que o `.data-table` só rola com
-   `data-scrolls`, a tabela mais larga que o painel empurrava a página inteira
-   para o lado (+100 px em 1440 com três ativos). O ⓘ do cabeçalho abre na
-   camada de topo, então a rolagem não o corta. */
+   lado por conta própria quando a tabela não cabe (iPad em pé, celular). Sem
+   isto, desde que o `.data-table` só rola com `data-scrolls`, a tabela mais
+   larga que o painel empurrava a página inteira para o lado. O ⓘ do
+   cabeçalho abre na camada de topo, então a rolagem não o corta. No
+   computador e no iPad deitado as oito colunas cabem (compras, vendas e
+   proventos empilhados, botão curto). */
 .import-table-wrap {
   overflow-x: auto;
 }
@@ -122,9 +124,40 @@
   padding: var(--space-2);
 }
 
+/* "2 linhas": curto, com a altura mínima de toque (44 px). */
 .import-table__lines {
-  min-height: 36px;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  font-size: var(--text-md);
   white-space: nowrap;
+}
+
+/* Compras e vendas: a quantidade em cima, o valor embaixo, mais apagado. */
+.import-table__qty,
+.import-table__value {
+  display: block;
+}
+
+.import-table__value {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+/* "R$ 9,00 a receber" pode quebrar antes de "a receber" quando a coluna
+   aperta (o valor não quebra: o Intl põe espaço inseparável depois do R$). */
+.import-table__value--wrap {
+  white-space: normal;
+}
+
+.import-table__keep {
+  white-space: nowrap;
+}
+
+/* Com folga (o bloco da tabela é um contêiner), numa linha só. */
+@container (min-width: 1040px) {
+  .import-table__value--wrap {
+    white-space: nowrap;
+  }
 }
 
 .import-status {

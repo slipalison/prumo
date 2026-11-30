@@ -1014,12 +1014,15 @@ transforma os links das subrotas numa subnavegação.
   quantas linhas **entram**, **já existem**, **conflitam** e **ficam de
   fora**). Só o número de conflitos leva cor de estado (vermelho, quando há):
   é o único que trava o Importar; os outros ficam neutros. Tabela compacta
-  agrupada por ativo, que rola de lado dentro do próprio bloco quando não cabe
-  (no celular e, com valores longos, no computador), sem empurrar a página:
-  classe (num ativo novo, um seletor com a sugestão; no que
-  já está na carteira, a classe dele), a situação (selo com texto: "entra na carteira",
-  "já está na carteira", "nada novo", "deixado de fora", mais "conflito" e
-  "confira a classe"), compras, vendas, saldo dos negócios e proventos. Cada
+  agrupada por ativo, em oito colunas que cabem inteiras no computador e no
+  iPad deitado; no iPad em pé e no celular ela rola de lado dentro do próprio
+  bloco, sem empurrar a página: classe (num ativo novo, um seletor com a
+  sugestão; no que já está na carteira, a classe dele), a situação (selo com
+  texto: "entra na carteira", "já está na carteira", "nada novo", "deixado de
+  fora", mais "conflito" e "confira a classe"), compras e vendas (a quantidade
+  em cima e o valor embaixo, mais apagado), saldo dos negócios, proventos
+  recebidos (com o que está a receber embaixo: "R$ 9,00 a receber") e o botão
+  curto "2 linhas" (o leitor de tela ouve "Ver 2 linhas de ITSA4"). Cada
   linha que expande diz o destino dela: "— entra", "— já existe: é o
   lançamento que você já fez", "— fica de fora: a receber sem data"...
 - **Conferir antes de importar:** um bloco por ativo que pede atenção —

@@ -477,10 +477,16 @@ describe("Importar da B3", () => {
     // Já está na carteira: vale a classe dela.
     expect(within(petrRow).getByText("a classe do ativo na carteira")).toBeInTheDocument();
     expect(petrRow).toHaveTextContent("já está na carteira");
+    // Quantidade e valor empilhados na mesma coluna; o "·" entre eles é só para o leitor de tela.
     expect(petrRow).toHaveTextContent("105 · R$ 3.150,50");
     expect(petrRow).toHaveTextContent("50 · R$ 1.700,00");
-    expect(petrRow).toHaveTextContent("R$ 213,75");
-    expect(petrRow).toHaveTextContent("R$ 216,00");
+    expect(within(petrRow).getByText("105")).toHaveClass("import-table__qty");
+    // Recebido e a receber numa coluna só, o segundo dito com as palavras.
+    expect(petrRow).toHaveTextContent("R$ 213,75 · R$ 216,00 a receber");
+    // O botão é curto à vista ("5 linhas"); o nome inteiro vai para o leitor de tela.
+    const lines = within(petrRow).getByRole("button", { name: "Ver 5 linhas de PETR4" });
+    expect(within(lines).getByText("5 linhas")).toBeInTheDocument();
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
     // Só o código: avisa para conferir.
     expect(within(bovvRow).getByText("só pelo código — confira")).toBeInTheDocument();
     expect(within(bovvRow).getByRole("combobox", { name: "Classe de BOVV11" })).toHaveValue("br_reits");
