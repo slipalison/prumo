@@ -17,6 +17,8 @@ export type DataColumn<T> = {
   wideOnly?: boolean;
   /** Largura fixa da coluna (CSS), quando o conteúdo é previsível. */
   width?: string;
+  /** A coluna é ordenável: o sentido de agora vai em `aria-sort` (o botão fica no `header`). */
+  sort?: "ascending" | "descending" | "none";
 };
 
 type DataTableProps<T> = {
@@ -103,6 +105,7 @@ export function DataTable<T>({
               <th
                 key={column.key}
                 scope="col"
+                aria-sort={column.sort}
                 className={cx(ALIGN[column.align ?? "start"], column.wideOnly && "is-wide-only")}
                 style={column.width ? { width: column.width } : undefined}
               >

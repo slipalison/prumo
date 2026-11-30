@@ -9,8 +9,11 @@ import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
 import { attentionText } from "../../lib/analysisText";
 import { formatRelative, plural } from "../../lib/format";
-import { parseSection, useHash } from "../../lib/route";
+import { hashSegments, parseSection, useHash } from "../../lib/route";
 import { CompareScreen } from "../compare/CompareScreen";
+import { FollowsScreen } from "../market/FollowsScreen";
+import { MarketAssetScreen } from "../market/MarketAssetScreen";
+import { ScreenerScreen } from "../market/ScreenerScreen";
 import { ResultsScreen } from "../results/ResultsScreen";
 import { AttentionCard } from "./AttentionCard";
 import { DimensionCard } from "./DimensionCard";
@@ -35,9 +38,14 @@ import { useAnalysis } from "./useAnalysis";
 export function AnalysisScreen() {
   // Subtelas no mesmo endereço-mãe: `#/analise/comparar` (o comparador de
   // ativos) e `#/analise/resultados` (os resultados trimestrais).
-  const section = parseSection(useHash());
+  const hash = useHash();
+  const section = parseSection(hash);
   if (section === "comparar") return <CompareScreen />;
   if (section === "resultados") return <ResultsScreen />;
+  // Mercado: o rastreador, os seguidos e a página de qualquer ativo da B3.
+  if (section === "rastreador") return <ScreenerScreen />;
+  if (section === "seguidos") return <FollowsScreen />;
+  if (section === "ativo") return <MarketAssetScreen key={hashSegments(hash)[2] ?? ""} symbol={hashSegments(hash)[2] ?? ""} />;
   return <AnalysisReport />;
 }
 
@@ -63,6 +71,12 @@ function AnalysisReport() {
             </a>
             <a className="link-btn" href="#/analise/resultados">
               Resultados trimestrais
+            </a>
+            <a className="link-btn" href="#/analise/rastreador">
+              Rastreador
+            </a>
+            <a className="link-btn" href="#/analise/seguidos">
+              Seguidos
             </a>
             <a className="link-btn" href="#/ajustes/analise">
               Ajustar as regras

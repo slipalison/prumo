@@ -1,0 +1,207 @@
+/*
+ * Mercado: o rastreador, os seguidos e a página de qualquer ativo
+ * (docs/mercado.md). Sem cor de bom ou ruim nos indicadores: o número é o
+ * fato; verde e vermelho só na variação do dia, com seta e palavra.
+ */
+.market {
+  display: grid;
+  gap: var(--gap-stack);
+}
+
+/* ---- Critérios ---- */
+
+.market-criteria {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.market-criteria__ranges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+
+.market-range {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.market-range legend {
+  padding: 0 var(--space-1);
+}
+
+.market-range__inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.market-range__input {
+  min-height: 40px;
+  padding: 0 var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.market-range__to,
+.market-range__unit {
+  color: var(--text-subtle);
+  font-size: 0.85rem;
+}
+
+.market-range__missing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.market-criteria__lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.market-list__chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.market-list__chip {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 0.85rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.market-saved {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.market-saved__form {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.market-saved__form .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.market-search {
+  max-width: 28rem;
+}
+
+/* ---- Tabelas ---- */
+
+.market-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.market-sort:hover {
+  color: var(--text);
+}
+
+.market-sort__arrow {
+  color: var(--text-subtle);
+  font-size: 0.7em;
+}
+
+.market-asset {
+  display: grid;
+  min-width: 0;
+}
+
+.market-asset__symbol {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.market-asset__symbol:hover {
+  text-decoration: underline;
+}
+
+.market-asset__name {
+  color: var(--text-subtle);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.market-table td {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.market-table td:first-child {
+  white-space: normal;
+}
+
+.market-price {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.market-price__source,
+.market-ratio-label {
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+}
+
+/* ---- Página do ativo ---- */
+
+.market-stat__delta {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.market-indicators {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.market-indicators dt {
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.market-indicators dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}

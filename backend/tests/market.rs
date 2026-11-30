@@ -573,29 +573,20 @@ async fn the_asset_page_follows_and_saved_screens() {
     );
 
     // Seguir: entra na cotação (e no streamer) e a lista mostra o preço ao vivo.
-    let followed = post(
-        &app.router,
-        "/api/v1/market/follows",
-        json!({"symbol": "FORT3"}),
-    )
-    .await;
-    assert_eq!(followed.status, StatusCode::CREATED, "{}", followed.text);
+    let followed = put(&app.router, "/api/v1/market/follows/FORT3", json!({})).await;
+    assert_eq!(followed.status, StatusCode::NO_CONTENT, "{}", followed.text);
     assert_eq!(
         db.store.followed_symbols().await.unwrap(),
         vec!["FORT3".to_owned()]
     );
-    let again = post(
-        &app.router,
-        "/api/v1/market/follows",
-        json!({"symbol": "fort3"}),
-    )
-    .await;
+    let again = put(&app.router, "/api/v1/market/follows/fort3", json!({})).await;
     assert_eq!(again.status, StatusCode::NO_CONTENT);
+    assert_eq!(db.store.followed_symbols().await.unwrap().len(), 1);
     for symbol in ["NADA3", "x"] {
-        let refused = post(
+        let refused = put(
             &app.router,
-            "/api/v1/market/follows",
-            json!({"symbol": symbol}),
+            &format!("/api/v1/market/follows/{symbol}"),
+            json!({}),
         )
         .await;
         assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{symbol}");
@@ -883,13 +874,8 @@ async fn a_followed_symbol_joins_the_live_price_without_touching_the_portfolio()
         post(&app.router, "/api/v1/assets", held).await.status,
         StatusCode::CREATED
     );
-    let follow = post(
-        &app.router,
-        "/api/v1/market/follows",
-        json!({"symbol": "FORT3"}),
-    )
-    .await;
-    assert_eq!(follow.status, StatusCode::CREATED);
+    let follow = put(&app.router, "/api/v1/market/follows/FORT3", json!({})).await;
+    assert_eq!(follow.status, StatusCode::NO_CONTENT);
     tokio::time::timeout(
         Duration::from_secs(5),
         symbols.wait_for(|s| s.contains("FORT3.SA") && s.contains("KNRI11.SA")),

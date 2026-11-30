@@ -20,7 +20,22 @@ export function resetFundamentals() {
   rates = sampleRates();
 }
 
-export const fundamentalsHandlers = [http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets, rates }))];
+export const fundamentalsHandlers = [
+  http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets, rates })),
+  // Os mesmos fundamentos pelo símbolo (a folha do ativo e a página de qualquer ativo).
+  http.get("/api/v1/market/assets/:symbol/fundamentals", ({ params }) => {
+    const symbol = String(params.symbol).toUpperCase();
+    const asset: AssetFundamentals = assets.find((a) => a.symbol === symbol) ?? {
+      asset_id: "00000000-0000-0000-0000-000000000000",
+      symbol,
+      kind: "unsupported",
+      company: null,
+      fund: null,
+      reason: "pending",
+    };
+    return HttpResponse.json({ asset, rates });
+  }),
+];
 
 const known = (value: number): Figure => ({ value, gap: null });
 

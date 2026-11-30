@@ -683,7 +683,11 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
 
         <div className="edit-asset__col">
           <TransactionsSection asset={asset} />
-          <FundamentalsSection asset={asset} />
+          <FundamentalsSection
+            symbol={asset.symbol}
+            assetClass={asset.asset_class}
+            price={asset.price_source === "missing" ? null : asset.unit_price}
+          />
           {asset.symbol && <TypicalMonthsSection symbol={asset.symbol} assetClass={asset.asset_class} listedOnB3={asset.listed_on_b3} />}
           {asset.symbol && asset.listed_on_b3 && !asset.treasury && (
             <>

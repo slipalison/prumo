@@ -20,6 +20,7 @@ import { SymbolCombobox } from "./SymbolCombobox";
 
 type AssetFormProps = {
   initialClass?: AssetClass;
+  initialSymbol?: string;
   submitLabel?: string;
   onCreated: (asset: Asset) => void;
 };
@@ -97,7 +98,7 @@ function createRequest(draft: AssetDraft): CreateAssetRequest {
  * Quantidade 0 vale: o ativo que a pessoa ainda não comprou entra na lista com
  * a nota, e o aporte já o considera na divisão da classe.
  */
-export function AssetForm({ initialClass, submitLabel = "Adicionar à carteira", onCreated }: Readonly<AssetFormProps>) {
+export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adicionar à carteira", onCreated }: Readonly<AssetFormProps>) {
   const ids = {
     symbol: useId(),
     quantity: useId(),
@@ -110,7 +111,7 @@ export function AssetForm({ initialClass, submitLabel = "Adicionar à carteira",
   };
   const [assetClass, setAssetClass] = useState<AssetClass>(initialClass ?? "br_stocks");
   const [classTouched, setClassTouched] = useState(Boolean(initialClass));
-  const [symbol, setSymbol] = useState("");
+  const [symbol, setSymbol] = useState(initialSymbol ?? "");
   const [displayName, setDisplayName] = useState("");
   const [quantity, setQuantity] = useState(0);
   const [amount, setAmount] = useState(0);

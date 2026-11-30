@@ -360,7 +360,7 @@ describe("Fundamentos na folha do ativo", () => {
   });
 
   it("erro do servidor: avisa sem quebrar a folha", async () => {
-    server.use(http.get("/api/v1/fundamentals", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
+    server.use(http.get("/api/v1/market/assets/:symbol/fundamentals", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
     const { section } = await openSection(/ITSA4/, "ITSA4");
     expect(await within(section).findByText("Não consegui carregar os fundamentos agora.")).toBeInTheDocument();
   });

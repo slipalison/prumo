@@ -21,6 +21,7 @@ import { analysisHandlers, ceilingFor, recordCeiling } from "./analysisHandlers"
 import { compareHandlers } from "./compareHandlers";
 import { fundamentalsHandlers } from "./fundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
+import { marketHandlers } from "./marketHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
 import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
@@ -496,4 +497,5 @@ export const allHandlers: HttpHandler[] = [
   ...taxHandlers,
   ...riskHandlers,
   ...performanceHandlers,
+  ...marketHandlers,
 ];

@@ -410,20 +410,15 @@ pub async fn follows(
     }))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct FollowRequest {
-    pub symbol: String,
-}
-
-/// `POST /market/follows`: segue um papel do universo. O preço ao vivo passa
-/// a acompanhá-lo (a cotação e a assinatura do streamer).
+/// `PUT /market/follows/{symbol}`: segue um papel do universo (seguir de novo
+/// não muda nada). O preço ao vivo passa a acompanhá-lo (a cotação e a
+/// assinatura do streamer).
 pub async fn follow(
     State(state): State<AppState>,
     user: CurrentUser,
-    ApiJson(request): ApiJson<FollowRequest>,
+    ApiPath(symbol): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
-    let symbol =
-        valid_symbol(&request.symbol).map_err(|_| ApiError::validation("Simbolo invalido."))?;
+    let symbol = valid_symbol(&symbol).map_err(|_| ApiError::validation("Simbolo invalido."))?;
     let known = state
         .store
         .market_screen_rows(std::slice::from_ref(&symbol))
@@ -444,11 +439,7 @@ pub async fn follow(
         // Cotação agora e o streamer refaz a assinatura; falha não é erro.
         let _ = state.quotes.quote_now(Market::B3, &symbol).await;
     }
-    Ok(if created {
-        StatusCode::CREATED
-    } else {
-        StatusCode::NO_CONTENT
-    })
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `DELETE /market/follows/{symbol}`.

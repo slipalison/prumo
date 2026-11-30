@@ -8,6 +8,7 @@ import { resetCompare } from "./compareHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetIcons } from "./iconsHandlers";
+import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
 import { resetDb, server } from "./server";
@@ -38,6 +39,7 @@ afterEach(() => {
   resetFundamentals();
   resetResults();
   resetTaxDb();
+  resetMarket();
   window.localStorage.clear();
   window.location.hash = "";
   delete document.documentElement.dataset.theme;

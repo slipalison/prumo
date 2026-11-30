@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { AnalysisRuleId } from "../../api/analysisTypes";
-import { useFundamentals } from "../../api/fundamentals";
+import { useSymbolFundamentals } from "../../api/market";
 import type {
   CompanyFundamentals,
   Figure,
@@ -9,7 +9,7 @@ import type {
   Rates,
   YearCount,
 } from "../../api/fundamentalsTypes";
-import type { Asset } from "../../api/types";
+import type { AssetClass } from "../../api/types";
 import { IconAlert } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
@@ -163,9 +163,15 @@ function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFunda
   );
 }
 
-function FundBody({ fund, asset, money, rates, rules }: Readonly<{ fund: FundFundamentals; asset: Asset; money: Money; rates: Rates; rules: Rules }>) {
-  // O P/VP acompanha o preço ao vivo da carteira; o do servidor é o da última leitura.
-  const price = asset.price_source === "missing" ? null : asset.unit_price;
+function FundBody({
+  fund,
+  symbol,
+  price,
+  money,
+  rates,
+  rules,
+}: Readonly<{ fund: FundFundamentals; symbol: string; price: number | null; money: Money; rates: Rates; rules: Rules }>) {
+  // O P/VP acompanha o preço de agora (o ao vivo); o do servidor é o da última leitura.
   const nav = fund.nav_per_share.value;
   const priceToBook: Figure =
     price === null || nav === null || nav <= 0
@@ -205,7 +211,7 @@ function FundBody({ fund, asset, money, rates, rules }: Readonly<{ fund: FundFun
             market={fund.market}
             rates={rates}
             money={money}
-            label={asset.symbol ?? asset.display_name}
+            label={symbol}
           />
         </>
       )}
@@ -213,23 +219,32 @@ function FundBody({ fund, asset, money, rates, rules }: Readonly<{ fund: FundFun
   );
 }
 
-type FundamentalsSectionProps = { asset: Asset };
+type FundamentalsSectionProps = {
+  /** O ticker da B3 (`ITSA4`, `KNRI11`); sem ele, nada a mostrar. */
+  symbol: string | null;
+  /** Só Ações Nacionais e FIIs têm fundamentos. */
+  assetClass: AssetClass;
+  /** O preço de agora, para o P/VP do FII acompanhar o ao vivo; `null` sem cotação. */
+  price: number | null;
+};
 
 /**
  * A parte "Fundamentos" da folha do ativo: os números da CVM da companhia ou
  * do FII, com a fonte e a data. Quando a pessoa tem a regra de Qualidade
  * ligada na Análise (ROE, dívida sobre EBITDA, P/VP, vacância), o número leva
  * o corte dela escrito embaixo, em texto neutro. Só em Ações Nacionais e FIIs;
- * R$ passa pelo olho de ocultar valores.
+ * R$ passa pelo olho de ocultar valores. Recebe o símbolo, não o ativo da
+ * carteira: a página de qualquer ativo do mercado monta a mesma seção.
  */
-export function FundamentalsSection({ asset }: Readonly<FundamentalsSectionProps>) {
+export function FundamentalsSection({ symbol, assetClass, price }: Readonly<FundamentalsSectionProps>) {
   const headingId = useId();
-  const query = useFundamentals();
+  const covered = assetClass === "br_stocks" || assetClass === "br_reits";
+  const query = useSymbolFundamentals(symbol, assetClass, covered);
   const money = useMoney();
   const config = useAnalysisConfig();
-  if (asset.asset_class !== "br_stocks" && asset.asset_class !== "br_reits") return null;
+  if (!covered || !symbol) return null;
   const rules: Rules = new Set(config.data?.rules.filter((r) => r.enabled).map((r) => r.rule) ?? []);
-  const entry = query.data?.assets.find((a) => a.asset_id === asset.id);
+  const entry = query.data?.asset;
 
   let body;
   let source: string | null = null;
@@ -246,7 +261,8 @@ export function FundamentalsSection({ asset }: Readonly<FundamentalsSectionProps
     body = (
       <FundBody
         fund={entry.fund}
-        asset={asset}
+        symbol={symbol}
+        price={price}
         money={money}
         rates={query.data?.rates ?? { cdi_12m: null, real_rate: null }}
         rules={rules}

@@ -356,10 +356,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/market/assets/{symbol}/fundamentals",
             get(market::fundamentals),
         )
-        .route("/market/follows", get(market::follows).post(market::follow))
+        .route("/market/follows", get(market::follows))
         .route(
             "/market/follows/{symbol}",
-            axum::routing::delete(market::unfollow),
+            put(market::follow).delete(market::unfollow),
         )
         .route(
             "/market/screens",
