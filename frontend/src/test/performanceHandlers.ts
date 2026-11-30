@@ -162,7 +162,7 @@ export function sampleClasses(overrides: Partial<ClassesPerformance> = {}): Clas
         from: "2026-11-24",
         to: "2026-11-25",
         full_window: false,
-        benchmark: null,
+        benchmark: { code: "btc_brl", label: "Bitcoin em reais", return_percent: 0.5, as_of: "2026-11-24" },
       },
     ],
     ...overrides,

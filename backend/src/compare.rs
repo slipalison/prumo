@@ -896,7 +896,7 @@ pub async fn curves(
         // Índice de nível (pontos) já é a curva; o de taxa vira nível. Sem
         // `_`: índice novo precisa dizer qual dos dois é.
         let levels = match code {
-            IndexCode::Ibov | IndexCode::Ifix => rows,
+            IndexCode::Ibov | IndexCode::Ifix | IndexCode::Sp500Brl | IndexCode::BtcBrl => rows,
             IndexCode::Cdi | IndexCode::Selic | IndexCode::Ipca => rules::rate_levels(&rows),
         };
         let reason = levels.is_empty().then_some("no_index_data");

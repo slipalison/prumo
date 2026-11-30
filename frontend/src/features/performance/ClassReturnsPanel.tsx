@@ -13,7 +13,7 @@ import { useMoney } from "../../lib/privacy";
 import { classesTitle, excessOver } from "./performanceStory";
 
 const INFO =
-  "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. O índice da classe é medido na mesma janela (IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa), e a diferença é composta, como a do CDI no topo da tela. As outras classes ainda não têm um índice no Prumo.";
+  "Cada classe pelo mesmo método de cotas da carteira, como se fosse uma carteira só dela: o aporte não conta como ganho e os proventos contam como retorno. O peso é a parte do patrimônio no fim do período. O índice da classe é medido na mesma janela (IFIX para FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa, S&P 500 em reais para Ações Internacionais e REITs, Bitcoin em reais para Criptomoedas), e a diferença é composta, como a do CDI no topo da tela. Os índices de fora vão em reais pelo dólar do dia, como a classe: o câmbio entra nos dois. Renda Fixa Internacional ainda não tem um índice no Prumo.";
 
 /**
  * Por classe: que classe rendeu mais ou menos que o índice dela no período da

@@ -1,6 +1,7 @@
 //! Séries históricas de fontes públicas: os índices de referência (CDI, Selic
-//! e IPCA do Banco Central; Ibovespa do Yahoo; IFIX das estatísticas da B3) e
-//! o fechamento diário dos ativos (Yahoo `chart`).
+//! e IPCA do Banco Central; Ibovespa do Yahoo; IFIX das estatísticas da B3; S&P
+//! 500 e Bitcoin em reais, feitos dos fechamentos do Yahoo e do dólar) e o
+//! fechamento diário dos ativos (Yahoo `chart`).
 //!
 //! Fica atrás de [`HistoryProvider`], separado do [`crate::quotes::QuoteProvider`]
 //! (que cota o preço de agora): os testes trocam a rede por um falso, e a troca
@@ -28,6 +29,12 @@ pub enum IndexCode {
     /// IFIX, o índice dos fundos imobiliários da B3, fechamento em pontos
     /// (estatísticas históricas da B3).
     Ifix,
+    /// S&P 500 em reais: o fechamento do `^GSPC` vezes o dólar do dia
+    /// (`USDBRL=X`), a referência de ações e REITs dos EUA.
+    Sp500Brl,
+    /// Bitcoin em reais: o fechamento do `BTC-USD` vezes o dólar do dia, a
+    /// referência de cripto.
+    BtcBrl,
 }
 
 /// De onde vem cada índice.
@@ -39,15 +46,27 @@ pub enum IndexSource {
     Yahoo(&'static str),
     /// Estatísticas históricas da B3.
     B3(b3::B3Index),
+    /// Feito de fechamentos: os de `symbol` (em dólar) vezes o câmbio `fx` do
+    /// dia, os dois do `chart` do Yahoo. Não é uma série que a fonte dê
+    /// pronta: os dois símbolos seguem o caminho de gravação dos preços
+    /// (`price_history`, com a regra do pregão aberto, a revisão dos últimos
+    /// dias e o filtro de fechamento ruim) e a leitura monta o nível em reais
+    /// (`Store::index_series`).
+    Closes {
+        symbol: &'static str,
+        fx: &'static str,
+    },
 }
 
 impl IndexCode {
-    pub const ALL: [IndexCode; 5] = [
+    pub const ALL: [IndexCode; 7] = [
         IndexCode::Cdi,
         IndexCode::Selic,
         IndexCode::Ipca,
         IndexCode::Ibov,
         IndexCode::Ifix,
+        IndexCode::Sp500Brl,
+        IndexCode::BtcBrl,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +76,8 @@ impl IndexCode {
             IndexCode::Ipca => "ipca",
             IndexCode::Ibov => "ibov",
             IndexCode::Ifix => "ifix",
+            IndexCode::Sp500Brl => "sp500_brl",
+            IndexCode::BtcBrl => "btc_brl",
         }
     }
 
@@ -72,6 +93,8 @@ impl IndexCode {
             IndexCode::Ipca => "IPCA",
             IndexCode::Ibov => "Ibovespa",
             IndexCode::Ifix => "IFIX",
+            IndexCode::Sp500Brl => "S&P 500 em reais",
+            IndexCode::BtcBrl => "Bitcoin em reais",
         }
     }
 
@@ -82,6 +105,14 @@ impl IndexCode {
             IndexCode::Ipca => IndexSource::Sgs(433),
             IndexCode::Ibov => IndexSource::Yahoo(IBOV_SYMBOL),
             IndexCode::Ifix => IndexSource::B3(b3::IFIX),
+            IndexCode::Sp500Brl => IndexSource::Closes {
+                symbol: SP500_SYMBOL,
+                fx: USD_BRL_SYMBOL,
+            },
+            IndexCode::BtcBrl => IndexSource::Closes {
+                symbol: BITCOIN_SYMBOL,
+                fx: USD_BRL_SYMBOL,
+            },
         }
     }
 
@@ -93,6 +124,14 @@ impl IndexCode {
 
 /// Símbolo do Ibovespa no Yahoo.
 pub const IBOV_SYMBOL: &str = "^BVSP";
+/// Símbolo do S&P 500 no Yahoo (pontos, bolsa dos EUA).
+pub const SP500_SYMBOL: &str = "^GSPC";
+/// Bitcoin em dólar no Yahoo, o mesmo símbolo do cripto da carteira. O Yahoo
+/// não cota bitcoin em reais (`BTC-BRL` responde 404; ver
+/// `Market::quote_symbol`).
+pub const BITCOIN_SYMBOL: &str = "BTC-USD";
+/// O dólar em reais no Yahoo, o câmbio dos ativos em dólar.
+pub const USD_BRL_SYMBOL: &str = "USDBRL=X";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum HistoryError {
@@ -190,6 +229,9 @@ impl HistoryProvider for PublicHistory {
             IndexSource::Sgs(series) => self.bcb.series(series, from, to).await,
             IndexSource::Yahoo(symbol) => self.yahoo.closes(symbol, from, to).await,
             IndexSource::B3(index) => self.b3.levels(index, from, to).await,
+            // A fonte não tem a série pronta: os fechamentos dela são pedidos
+            // como preço (`Performance::sync_prices`), nunca por aqui.
+            IndexSource::Closes { .. } => Err(HistoryError::NotFound),
         }
     }
 
@@ -244,8 +286,40 @@ mod tests {
         assert_eq!(IndexCode::Ipca.source(), IndexSource::Sgs(433));
         assert_eq!(IndexCode::Ibov.source(), IndexSource::Yahoo(IBOV_SYMBOL));
         assert_eq!(IndexCode::Ifix.source(), IndexSource::B3(b3::IFIX));
+        assert_eq!(
+            IndexCode::Sp500Brl.source(),
+            IndexSource::Closes {
+                symbol: "^GSPC",
+                fx: "USDBRL=X"
+            }
+        );
+        assert_eq!(
+            IndexCode::BtcBrl.source(),
+            IndexSource::Closes {
+                symbol: "BTC-USD",
+                fx: "USDBRL=X"
+            }
+        );
+        assert_eq!(IndexCode::parse("sp500_brl"), Some(IndexCode::Sp500Brl));
+        assert_eq!(IndexCode::BtcBrl.label(), "Bitcoin em reais");
         assert!(IndexCode::Ipca.monthly());
         assert!(!IndexCode::Cdi.monthly());
+        assert!(!IndexCode::Sp500Brl.monthly());
+    }
+
+    #[tokio::test]
+    async fn an_index_made_of_closes_is_not_asked_as_an_index() {
+        // Nenhum pedido sai: a base aponta para lugar nenhum e a resposta vem
+        // antes de qualquer rede.
+        let history = PublicHistory::with_bases(
+            reqwest::Client::new(),
+            "http://0.0.0.0:9",
+            "http://0.0.0.0:9",
+        );
+        let d = date!(2026 - 11 - 25);
+        for code in [IndexCode::Sp500Brl, IndexCode::BtcBrl] {
+            assert_eq!(history.index(code, d, d).await, Err(HistoryError::NotFound));
+        }
     }
 
     #[tokio::test]

@@ -971,9 +971,14 @@ gráfico tem o título-conclusão montado por uma função de
   quando entrou ou zerou no período), peso (com barra fina cinza: é
   magnitude), rentabilidade com sinal **sem cor** (o tom vai na comparação),
   **Contra o índice** (`Delta` "▲ 2,24% acima do Ibovespa (+7,42%)", verde
-  acima e vermelho abaixo) e o patrimônio só na tabela larga. Classe sem índice
-  diz "sem índice de referência"; índice sem dado, "Ibovespa sem dado no
-  período". No painel estreito (empilhada), cada classe em duas linhas: o nome
+  acima e vermelho abaixo) e o patrimônio só na tabela larga. Os índices das
+  classes de fora vão pelo nome, em reais: "S&P 500 em reais" (Ações
+  Internacionais e REITs) e "Bitcoin em reais" (Criptomoedas). Eles não entram
+  no gráfico de rentabilidade nem em **Comparar com**: a pergunta da tela é o
+  CDI, e a escala do bitcoin achataria o desenho; por isso não têm cor própria
+  (na tabela, o tom é do `Delta`). Classe sem índice (só Renda Fixa
+  Internacional) diz "sem índice de referência"; índice sem dado, "Ibovespa
+  sem dado no período". No painel estreito (empilhada), cada classe em duas linhas: o nome
   e a rentabilidade; embaixo, a diferença contra o índice e "Peso 41,2%".
 - **Ano a ano** (substitui o "Mês a mês"): o título conta os meses acima do
   índice de **Comparar com** (`monthsTitle`): "A carteira ficou acima do CDI

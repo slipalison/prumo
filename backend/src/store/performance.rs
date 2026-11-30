@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use super::{Store, StoreError};
 use crate::domain::performance::{Position, Quota};
-use crate::history::{IndexCode, Series};
+use crate::domain::retro::in_reais;
+use crate::history::{IndexCode, IndexSource, Series};
 
 /// A foto de um dia.
 #[derive(Debug, Clone, PartialEq)]
@@ -148,13 +149,17 @@ impl Store {
         Ok(())
     }
 
-    /// O índice de `from` a `to`, inclusive, em ordem.
+    /// O índice de `from` a `to`, inclusive, em ordem. O feito de fechamentos
+    /// (`IndexSource::Closes`) é montado aqui, dos preços guardados.
     pub async fn index_series(
         &self,
         code: IndexCode,
         from: Date,
         to: Date,
     ) -> Result<Series, StoreError> {
+        if let IndexSource::Closes { symbol, fx } = code.source() {
+            return self.closes_in_reais(symbol, fx, from, to).await;
+        }
         let rows: Vec<(Date, Decimal)> = sqlx::query_as(
             "select date, value from index_history
               where code = $1 and date between $2 and $3 order by date",
@@ -165,6 +170,35 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|(d, v)| (d, v.normalize())).collect())
+    }
+
+    /// O nível em reais de um índice feito de fechamentos: o fechamento de
+    /// `symbol` vezes o câmbio `fx`, cada um valendo até o próximo
+    /// (`retro::in_reais`, a mesma conta que dá o valor em reais de um ativo
+    /// em dólar na carteira). O fechamento de hoje da bolsa dos EUA anda com o
+    /// dólar de ontem até o de hoje fechar (câmbio nunca entra no dia
+    /// corrente), e a leitura seguinte já usa o novo: nada guardado fica para
+    /// trás quando um dos dois muda. O último preço antes de `from` entra na
+    /// conta (é o que vale no começo da janela), mas só saem as datas de
+    /// `from` a `to`.
+    async fn closes_in_reais(
+        &self,
+        symbol: &str,
+        fx: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<Series, StoreError> {
+        let mut prices = self
+            .price_series(&[symbol.to_owned(), fx.to_owned()], from, to)
+            .await?;
+        let closes = prices.remove(symbol).unwrap_or_default();
+        let Some(rate) = prices.remove(fx) else {
+            return Ok(Vec::new());
+        };
+        Ok(in_reais(&closes, Some(&rate))
+            .into_iter()
+            .filter(|(date, _)| *date >= from && *date <= to)
+            .collect())
     }
 
     pub async fn last_price_date(&self, symbol: &str) -> Result<Option<Date>, StoreError> {

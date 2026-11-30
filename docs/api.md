@@ -1295,7 +1295,9 @@ meses e desde o início, a tabela mês × ano (ano a ano) e o resumo dos meses.
 Percentuais de 0 a 100, com 4 casas.
 
 `period` como acima. `benchmarks`: lista de `cdi`, `selic`, `ipca`, `ibov`,
-`ifix` (padrão `cdi,ipca,ibov,ifix`; índice desconhecido é `422`).
+`ifix`, `sp500_brl` (S&P 500 em reais) e `btc_brl` (Bitcoin em reais) (padrão
+`cdi,ipca,ibov,ifix`; índice desconhecido é `422`). Os dois últimos são as
+referências das classes de fora; a tela não os pede aqui.
 
 ```json
 {
@@ -1390,7 +1392,7 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
       "benchmark": { "code": "ifix", "label": "IFIX", "return_percent": 1.0, "as_of": "2026-11-26" } },
     { "asset_class": "crypto", "market_value": 0.0, "weight_percent": 0.0,
       "return_percent": -3.1, "from": "2025-11-27", "to": "2026-03-10", "full_window": false,
-      "benchmark": null }
+      "benchmark": { "code": "btc_brl", "label": "Bitcoin em reais", "return_percent": 4.2, "as_of": "2026-03-09" } }
   ]
 }
 ```
@@ -1403,8 +1405,12 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
   (`market_value` 0). `full_window`: a classe mede o período inteiro.
 - `weight_percent`: patrimônio da classe no fim ÷ patrimônio da carteira.
 - `benchmark`: IFIX para `br_reits`, Ibovespa para `br_stocks`, CDI para
-  `fixed_income`; `null` nas outras classes. `return_percent: null` quando o
-  índice não tem dado na janela.
+  `fixed_income`, S&P 500 em reais (`sp500_brl`, label `"S&P 500 em reais"`)
+  para `intl_stocks` e `us_reits`, Bitcoin em reais (`btc_brl`, label
+  `"Bitcoin em reais"`) para `crypto`; `null` só em `intl_fixed_income`.
+  `return_percent: null` quando o índice não tem dado na janela. Os índices de
+  fora são o fechamento do Yahoo vezes o dólar do dia
+  ([desempenho.md](desempenho.md#fontes)).
 - `period` inválido é `422`. Método em [desempenho.md](desempenho.md#por-classe).
 
 ### `GET /api/v1/risk?window=12m`

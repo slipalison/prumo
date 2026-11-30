@@ -47,6 +47,8 @@ const PERIODS: Array<{ id: PerformancePeriod; label: string }> = [
  * a carteira é a mensagem (dourado, traço grosso), o CDI é a referência da
  * pergunta da tela (a cor dele) e os outros índices são contexto (cinza, cada
  * um com o próprio tracejado e o nome na ponta). A cor nunca é a única pista.
+ * O S&P 500 e o Bitcoin em reais não entram no gráfico (a tela não os pede):
+ * se um dia entrarem, são contexto, como os outros.
  */
 const LINE: Record<"portfolio" | BenchmarkCode, Pick<ChartSeries, "label" | "color" | "dash" | "weight">> = {
   portfolio: { label: "Sua carteira", color: "var(--series-portfolio)", weight: "focus" },
@@ -55,6 +57,8 @@ const LINE: Record<"portfolio" | BenchmarkCode, Pick<ChartSeries, "label" | "col
   ibov: { label: "Ibovespa", color: "var(--series-context)", dash: "12 5 2 5", weight: "context" },
   ifix: { label: "IFIX", color: "var(--series-context)", dash: "12 4 2 4 2 4", weight: "context" },
   selic: { label: "Selic", color: "var(--series-context)", dash: "4 4", weight: "context" },
+  sp500_brl: { label: "S&P 500 em reais", color: "var(--series-context)", dash: "9 3 3 3", weight: "context" },
+  btc_brl: { label: "Bitcoin em reais", color: "var(--series-context)", dash: "1 4", weight: "context" },
 };
 
 export function PerformanceScreen() {

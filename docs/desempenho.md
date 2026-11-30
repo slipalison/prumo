@@ -228,6 +228,8 @@ sem gravar, e marcam o ponto com `partial: true`.
 | IPCA | BCB/SGS série 433 | % no mês, datado no dia 1º | `index_history`, `ipca` |
 | Ibovespa | Yahoo `chart`, `^BVSP` | pontos | `index_history`, `ibov` |
 | IFIX | estatísticas históricas da B3 (`GetPortfolioDay`) | pontos | `index_history`, `ifix` |
+| S&P 500 em reais (`sp500_brl`) | Yahoo `chart`, `^GSPC` × `USDBRL=X` | reais | os dois em `price_history`; o nível é montado na leitura |
+| Bitcoin em reais (`btc_brl`) | Yahoo `chart`, `BTC-USD` × `USDBRL=X` | reais | os dois em `price_history`; o nível é montado na leitura |
 | Ativos e câmbio | Yahoo `chart` diário com `events=split` (`KNRI11.SA`, `AAPL`, `BTC-USD`, `USDBRL=X`) | moeda do símbolo, fechamento real | `price_history` |
 | Título do Tesouro (`TD-IPCA-20350515`) | CSV do Tesouro Transparente, preço de resgate (`PU Venda Manha`) | reais | `price_history` |
 
@@ -272,6 +274,28 @@ série de quem tinha o ativo refeita. Regra e exemplos em
 [`risco.md`](risco.md#fechamento-ruim-da-fonte).
 
 Ativo de preço manual não é pedido (o manual vence a cotação).
+
+**S&P 500 e Bitcoin em reais.** São as referências das classes de fora (Por
+classe, abaixo) e não existem prontos na fonte: o Yahoo cota o S&P 500 em
+pontos de dólar e não cota bitcoin em reais (`BTC-BRL` responde 404, medido
+em 25/11/2026). Cada um é o fechamento de um símbolo do Yahoo (`^GSPC`,
+`BTC-USD`) vezes o dólar do dia (`USDBRL=X`):
+
+- os três símbolos seguem **o caminho de gravação dos preços**, como os de um
+  ativo (a sincronia de `sync_prices`, sem dono): só o que falta, a barra de
+  hoje do `^GSPC` só depois das 19h de Brasília, o dólar e o bitcoin nunca no
+  dia corrente, a revisão dos últimos 7 dias e o filtro de fechamento ruim.
+  Começam um pouco antes da primeira foto de qualquer carteira (antes da
+  primeira foto, do lançamento mais antigo), como os outros índices. O
+  `BTC-USD` e o `USDBRL=X` são os mesmos que já valoram o bitcoin e os ativos
+  em dólar da carteira;
+- o nível em reais é montado **na leitura** (`Store::index_series`), com a
+  mesma conta que dá o valor em reais de um ativo em dólar (`retro::in_reais`:
+  cada fechamento e cada câmbio valem até o próximo). Nada fica guardado em
+  `index_history`, então nada fica para trás quando um dos dois muda: o
+  fechamento corrigido pela fonte, o fechamento ruim que sai do cache e o
+  dólar de hoje que chega amanhã já estão na leitura seguinte. Até lá, o S&P
+  500 de hoje anda com o dólar de ontem, e `as_of` diz a data.
 
 **Tesouro Direto:** o histórico do título sai do mesmo CSV da cotação do dia
 (uns 15 MB, de 2004 até a última divulgação), lido em fluxo, linha a linha
@@ -327,8 +351,8 @@ o preço do momento.
   entra pela fração de dias corridos, de forma composta
   (`(1 + taxa)^(dias/dias_do_mês)`). Mês ainda não publicado fica de fora, e
   `as_of` diz o último dia coberto.
-- **Ibovespa e IFIX** (nível): último fechamento em ou antes do fim sobre o
-  último em ou antes da base.
+- **Ibovespa, IFIX, S&P 500 e Bitcoin em reais** (nível): último fechamento
+  em ou antes do fim sobre o último em ou antes da base.
 - Índice sem dado na janela vem `null` (a linha some do gráfico), nunca zero.
 
 **"x% acima do CDI"** é a diferença composta, `(1 + carteira) / (1 + CDI) − 1`:
@@ -405,9 +429,12 @@ começando do fechamento de base do período com a cota em 1. Por isso:
 
 **Peso**: o patrimônio da classe no fim do período sobre o da carteira (a
 soma das classes). **Índice da classe**, na mesma janela da classe: IFIX para
-FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa; as outras classes
-não têm um índice no Prumo e ficam sem (Ações e REITs dos EUA, cripto, renda
-fixa internacional).
+FIIs, Ibovespa para Ações Nacionais, CDI para Renda Fixa, **S&P 500 em reais**
+para Ações Internacionais e REITs e **Bitcoin em reais** para Criptomoedas
+(decisão do dono; um ETF de cripto da B3 também mede contra o bitcoin). Os de
+fora vão em reais pelo dólar do dia porque a classe também está em reais: o
+câmbio entra dos dois lados, e a diferença é a da escolha dos ativos. Renda
+Fixa Internacional não tem índice no Prumo e fica sem.
 
 Na tela, a diferença de cada classe para o índice dela é a composta, como a do
 CDI (`(1 + classe) / (1 + índice) − 1`), e o título do painel conta quantas
@@ -531,8 +558,16 @@ a cota (`cota = (P − F + R − C) / cotas de ontem × P / (P − C)`; com
 - **Câmbio e cripto** usam o fechamento do dia do Yahoo quando ele já existe;
   às 19h o pregão do câmbio (até 23:59 GMT) ainda não fechou, e hoje vale a
   cotação do momento (o fechamento chega no dia seguinte e refaz o dia).
-- O Yahoo não é fonte oficial (já é a fonte da cotação). IVVB11 (S&P 500 em
-  reais) como índice fica de fora por ora; o IFIX vem da B3.
+- O Yahoo não é fonte oficial (já é a fonte da cotação); o IFIX vem da B3. O
+  S&P 500 em reais é o índice de preço (`^GSPC`), não um ETF como o IVVB11:
+  ele não conta os dividendos, e a classe conta os proventos recebidos. Contra
+  ele, a classe sai com essa vantagem (o dividendo do índice, pouco mais de 1%
+  ao ano).
+- **S&P 500 e Bitcoin em reais** só aparecem como referência das classes de
+  fora (Por classe). A API aceita os dois em `benchmarks` de
+  `GET /performance`, mas a tela não os pede no gráfico da carteira: a pergunta
+  dela é o CDI, e a escala de um bitcoin (dezenas de % para cima ou para baixo
+  num ano) achataria a carteira e o CDI no desenho.
 - **Por classe** usa a classe de hoje de cada ativo: ativo que mudou de classe
   leva o histórico inteiro para a classe nova. A série das classes é refeita a
   cada leitura (não fica gravada); numa carteira de muitos anos, "Tudo" é a

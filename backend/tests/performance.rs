@@ -715,3 +715,111 @@ async fn crypto_class_with_same_day_adjustments(db: &Database, dir: &tempfile_di
     let portfolio = perf.body["return_percent"].as_f64().unwrap();
     assert!(portfolio > 0.0 && portfolio < 7.0, "{portfolio}");
 }
+
+/// Ações dos EUA e cripto contra os índices delas em reais, pelo caminho
+/// inteiro: os fechamentos do `^GSPC`, do `BTC-USD` e do dólar entram por
+/// `price_history` (com o filtro de fechamento ruim, como os de qualquer
+/// ativo) e a leitura monta o S&P 500 e o Bitcoin em reais. Base próprio
+/// (os mesmos símbolos com outros preços no teste de cripto acima).
+/// Carteira e preços fictícios.
+#[tokio::test]
+async fn foreign_classes_measure_against_indexes_in_reais() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = app(
+        &db.store,
+        "exterior-indice@exemplo.com",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let now = OffsetDateTime::now_utc();
+    let today = local_date(now);
+    let (d0, d1, d2) = (
+        today - Duration::days(6),
+        today - Duration::days(5),
+        today - Duration::days(4),
+    );
+    for body in [
+        json!({ "asset_class": "intl_stocks", "symbol": "AAPL", "quantity": 10 }),
+        json!({ "asset_class": "crypto", "symbol": "BTC", "quantity": 0.01 }),
+    ] {
+        let created = post(&app.router, "/api/v1/assets", body).await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+        backdate(&app.router, created.body["id"].as_str().unwrap(), d0).await;
+    }
+
+    let history = Arc::new(FakeHistory::default());
+    for (date, aapl, usd, sp500, btc) in [
+        (d0, dec!(100), dec!(5.0), dec!(6000), dec!(90000)),
+        // O S&P 500 de d1 vem 100× menor: fechamento ruim da fonte, que volta
+        // no dia seguinte. Não entra, como não entraria o de um ativo.
+        (d1, dec!(105), dec!(5.0), dec!(60.60), dec!(99000)),
+        (d2, dec!(110), dec!(5.5), dec!(6120), dec!(94500)),
+    ] {
+        history.set_close("AAPL", date, aapl);
+        history.set_close("USDBRL=X", date, usd);
+        history.set_close("^GSPC", date, sp500);
+        history.set_close("BTC-USD", date, btc);
+    }
+    let job = Performance::new(db.store.clone(), history.clone());
+    job.run_daily(now).await.unwrap();
+
+    // Na primeira rodada ainda não há foto: o índice começa um pouco antes do
+    // lançamento mais antigo. Ninguém tem `^GSPC`; ele não vira índice
+    // guardado em `index_history`, e o fechamento ruim ficou de fora.
+    let requests = history.requests.lock().unwrap().clone();
+    let sp500_from = requests
+        .iter()
+        .filter(|r| r.0 == "^GSPC")
+        .map(|r| r.1)
+        .min()
+        .expect("o S&P 500 foi pedido");
+    assert_eq!(sp500_from, d0 - Duration::days(10));
+    assert!(requests
+        .iter()
+        .all(|r| r.0 != "sp500_brl" && r.0 != "btc_brl"));
+    assert_eq!(
+        db.store.index_bounds(IndexCode::Sp500Brl).await.unwrap(),
+        None
+    );
+    let sp500 = ["^GSPC".to_owned()];
+    assert!(db.store.closes_on(&sp500, d1).await.unwrap().is_empty());
+    assert_eq!(
+        db.store.closes_on(&sp500, d2).await.unwrap()["^GSPC"],
+        dec!(6120)
+    );
+
+    let classes = get(&app.router, "/api/v1/performance/classes?period=all").await;
+    assert_eq!(classes.status, StatusCode::OK, "{}", classes.text);
+    let rows = classes.body["classes"].as_array().unwrap();
+    let benchmark = |class: &str| {
+        rows.iter()
+            .find(|r| r["asset_class"] == class)
+            .unwrap_or_else(|| panic!("{class}: {rows:?}"))["benchmark"]
+            .clone()
+    };
+    // S&P 500 em reais: 6.120 × 5,5 sobre 6.000 × 5,0 = +12,2%.
+    let stocks = benchmark("intl_stocks");
+    assert_eq!(stocks["code"], "sp500_brl");
+    assert_eq!(stocks["label"], "S&P 500 em reais");
+    assert_eq!(stocks["return_percent"], 12.2);
+    assert_eq!(stocks["as_of"], Value::String(d2.to_string()));
+    // Bitcoin em reais: 94.500 × 5,5 sobre 90.000 × 5,0 = +15,5%.
+    let crypto = benchmark("crypto");
+    assert_eq!(crypto["code"], "btc_brl");
+    assert_eq!(crypto["label"], "Bitcoin em reais");
+    assert_eq!(crypto["return_percent"], 15.5);
+
+    // Os dois também podem ser pedidos na rentabilidade da carteira.
+    let perf = get(
+        &app.router,
+        "/api/v1/performance?period=all&benchmarks=sp500_brl,btc_brl",
+    )
+    .await;
+    assert_eq!(perf.status, StatusCode::OK, "{}", perf.text);
+    let benchmarks = perf.body["benchmarks"].as_array().unwrap();
+    assert_eq!(benchmarks[0]["code"], "sp500_brl");
+    assert_eq!(benchmarks[0]["return_percent"], 12.2);
+    assert_eq!(benchmarks[1]["code"], "btc_brl");
+    assert_eq!(benchmarks[1]["return_percent"], 15.5);
+}

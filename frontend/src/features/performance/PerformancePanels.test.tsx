@@ -121,8 +121,7 @@ describe("Por classe", () => {
   it("o título conta quem bateu o índice; cada classe com o peso, a rentabilidade e a diferença contra o índice", async () => {
     serve();
     await open();
-    // Uma classe só tem índice: ela e o índice pelo nome.
-    const panel = await screen.findByRole("region", { name: "Fundos Imobiliários rendeu acima do IFIX desde 23/11/2026" });
+    const panel = await screen.findByRole("region", { name: "1 de 2 classes rendeu acima do índice dela desde 23/11/2026" });
     expect(panel).toHaveAccessibleDescription("Rentabilidade de cada classe e do índice dela, de 23/11/2026 a 25/11/2026");
     const rows = within(await within(panel).findByRole("table")).getAllByRole("row");
     expect(rows).toHaveLength(3);
@@ -137,6 +136,50 @@ describe("Por classe", () => {
     expect(rows[2]).toHaveTextContent("Criptomoedas");
     expect(rows[2]).toHaveTextContent("desde 24/11");
     expect(rows[2]).toHaveTextContent("−1,50%");
+    // Cripto contra o Bitcoin em reais: (1 − 1,5%) / (1 + 0,5%) − 1 = −1,99%.
+    expect(rows[2]).toHaveTextContent("1,99% abaixo do Bitcoin em reais (+0,50%)");
+    expect(within(rows[2] as HTMLElement).getByText(/abaixo do Bitcoin em reais/)).toHaveClass("delta--bad");
+  });
+
+  it("ações dos EUA contra o S&P 500 em reais; renda fixa internacional sem índice", async () => {
+    serve(
+      undefined,
+      undefined,
+      sampleClasses({
+        window: { from: "2025-11-25", to: "2026-11-25" },
+        classes: [
+          {
+            asset_class: "intl_stocks",
+            market_value: 900,
+            weight_percent: 75,
+            return_percent: 18.2,
+            from: "2025-11-25",
+            to: "2026-11-25",
+            full_window: true,
+            benchmark: { code: "sp500_brl", label: "S&P 500 em reais", return_percent: 21.4, as_of: "2026-11-24" },
+          },
+          {
+            asset_class: "intl_fixed_income",
+            market_value: 300,
+            weight_percent: 25,
+            return_percent: 4.1,
+            from: "2025-11-25",
+            to: "2026-11-25",
+            full_window: true,
+            benchmark: null,
+          },
+        ],
+      }),
+    );
+    await open();
+    // Uma classe só tem índice: ela e o índice pelo nome.
+    const panel = await screen.findByRole("region", {
+      name: "Ações Internacionais rendeu abaixo do S&P 500 em reais em 12 meses",
+    });
+    const rows = within(await within(panel).findByRole("table")).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Ações Internacionais");
+    expect(rows[1]).toHaveTextContent("2,64% abaixo do S&P 500 em reais (+21,40%)");
+    expect(rows[2]).toHaveTextContent("Renda Fixa Internacional");
     expect(within(rows[2] as HTMLElement).getByText("sem índice de referência")).toBeInTheDocument();
   });
 
@@ -226,7 +269,7 @@ describe("Por classe", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     serve();
     await open();
-    const panel = await screen.findByRole("region", { name: /^Fundos Imobiliários rendeu acima do IFIX/ });
+    const panel = await screen.findByRole("region", { name: /^1 de 2 classes rendeu acima do índice dela/ });
     const table = await within(panel).findByRole("table");
     expect(table).not.toHaveTextContent(/R\$\s*\d/);
     expect(within(table).getAllByText("R$ ••••")).toHaveLength(2);

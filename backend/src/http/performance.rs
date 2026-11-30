@@ -50,7 +50,7 @@ fn benchmarks(query: &PeriodQuery) -> ApiResult<Vec<IndexCode>> {
     for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let code = IndexCode::parse(item).ok_or_else(|| {
             ApiError::validation(format!(
-                "Indice desconhecido: {item}. Use cdi, selic, ipca, ibov ou ifix."
+                "Indice desconhecido: {item}. Use cdi, selic, ipca, ibov, ifix, sp500_brl ou btc_brl."
             ))
         })?;
         if !codes.contains(&code) {
@@ -541,6 +541,11 @@ mod tests {
         assert_eq!(
             benchmarks(&query(None, Some("ifix"))).unwrap(),
             vec![IndexCode::Ifix]
+        );
+        // Os índices de fora também podem ser pedidos, mesmo fora do padrão.
+        assert_eq!(
+            benchmarks(&query(None, Some("sp500_brl,btc_brl"))).unwrap(),
+            vec![IndexCode::Sp500Brl, IndexCode::BtcBrl]
         );
         assert!(benchmarks(&query(None, Some("ivvb11"))).is_err());
         assert_eq!(period(&query(Some("2y"), None)).unwrap(), Period::TwoYears);
