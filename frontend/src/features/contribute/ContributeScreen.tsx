@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { cashKeys } from "../../api/cashQueries";
 import { incomeKeys } from "../../api/incomeQueries";
@@ -137,7 +137,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
     if (plan) replacePlan(null);
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     calculate();
   };

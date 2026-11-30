@@ -78,7 +78,7 @@ export function rollingWindows(perf: Performance): RollingWindow[] {
     if (!closed) continue;
     const span = months.slice(end - 11, end + 1);
     const cdi = span.map((m) => m.cdi);
-    if (cdi.some((v) => v === null)) continue;
+    if (cdi.includes(null)) continue;
     const portfolio = compound(span.map((m) => m.ret));
     const index = compound(cdi as number[]);
     windows.push({

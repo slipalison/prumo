@@ -120,7 +120,7 @@ function demoYearIndex(months: Array<number | null>, asOf: string, before: numbe
     months,
     accumulated,
     return_percent: Math.round((total - 1) * 10_000) / 100,
-    accumulated_percent: accumulated.filter((a) => a !== null).at(-1) ?? null,
+    accumulated_percent: accumulated.findLast((a) => a !== null) ?? null,
     as_of: asOf,
   };
 }
@@ -157,7 +157,7 @@ function demoYear(
     return_percent: Math.round((total - 1) * 10_000) / 100,
     cdi_percent: cdi,
     accumulated,
-    accumulated_percent: accumulated.filter((a) => a !== null).at(-1) ?? 0,
+    accumulated_percent: accumulated.findLast((a) => a !== null) ?? 0,
     benchmarks: Object.fromEntries(
       Object.entries(indexes).map(([code, values]) => [
         code,

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useCreateAsset } from "../../api/queries";
 import type { Asset, AssetClass, CreateAssetRequest, SymbolSuggestion } from "../../api/types";
@@ -196,7 +196,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
     setDisplayName("");
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (!valid || create.isPending) return;
     create.mutate(createRequest(draft), { onSuccess: onCreated });

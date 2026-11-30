@@ -134,7 +134,7 @@ export function strongestPairs(
     }
   }
   // `sort` é estável: no empate, fica a ordem da matriz.
-  return pairs.sort((x, y) => y.value - x.value).slice(0, count);
+  return pairs.toSorted((x, y) => y.value - x.value).slice(0, count);
 }
 
 /**
@@ -276,7 +276,7 @@ export function volatilityTitle(points: readonly CurvePoint[], days: number): st
 export function volatilitySubtitle(points: readonly CurvePoint[], days: number, indexName = "Ibovespa"): string {
   const measure = `Volatilidade dos últimos ${days} pregões, levada para o ano, em %`;
   const both = lastWhere(points, (p) => p.portfolio !== null && p.benchmark !== null)?.item;
-  if (!both || both.portfolio === null || both.benchmark === null) return measure;
+  if (both?.portfolio == null || both.benchmark === null) return measure;
   const relation = volatilityRelation(both.portfolio, both.benchmark);
   return relation
     ? `${measure}; hoje a carteira oscila ${relation} ${indexName} (${formatPercent(both.benchmark, 1)})`

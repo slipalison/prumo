@@ -2,13 +2,14 @@
 // pacote. As regras que importam estão escritas uma a uma, mesmo quando um
 // preset já as traz — preset muda de severidade entre versões sem avisar.
 import js from "@eslint/js";
+import { defineConfig } from "eslint/config";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
   { ignores: ["dist/**", "coverage/**", "public/**"] },
 
   js.configs.recommended,

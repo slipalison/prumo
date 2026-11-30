@@ -13,7 +13,7 @@ import { formatPercent } from "./format";
 import { monthLabel, OTHERS_COLOR, PAYER_COLORS } from "./income";
 import { MASK_BRL, type Money } from "./money";
 import { hasSectorSource } from "./sectors";
-import { MONTH_NAMES, MONTH_SHORT } from "./dates";
+import { MONTH_NAMES } from "./dates";
 
 /*
  * O histórico de proventos e o mapa de calor da Renda, do jeito que a tela os
@@ -291,7 +291,7 @@ export function heatDetail(cell: HeatCell, metric: HeatMetric, money: Money): st
 }
 
 /** `jan`, `fev`... para o cabeçalho e para o nome do mês na célula empilhada. */
-export const HEAT_MONTHS = MONTH_SHORT;
+export { MONTH_SHORT as HEAT_MONTHS } from "./dates";
 
 /** `março de 2026`, para o balão e a legenda da célula. */
 export function monthName(year: number, index: number): string {

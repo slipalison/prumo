@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useCreateObjective, useUpdateObjective } from "../../api/objectivesQueries";
 import type {
@@ -129,7 +129,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     scenario_spread: `${formatPoints(defaults.scenario_spread_percent)} ao ano para cada lado`,
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (!valid || pending) return;
     const done = (message: string) => ({

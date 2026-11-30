@@ -26,6 +26,6 @@ export function newsAnswer(items: readonly NewsItem[], days: number, symbol: str
   if (symbol) return `${count} de ${symbol} ${window}`;
   const ranked = [...countBySymbol(items)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const [top, second] = ranked;
-  if (!top || ranked.length < 2 || (second && second[1] === top[1])) return `${count} dos seus ativos ${window}`;
+  if (!top || ranked.length < 2 || second?.[1] === top[1]) return `${count} dos seus ativos ${window}`;
   return `${count} dos seus ativos ${window}; ${top[0]} aparece mais (${top[1]})`;
 }

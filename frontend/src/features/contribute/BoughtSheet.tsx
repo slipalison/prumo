@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 import type { PlanItem } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { MagneticButton } from "../../components/MagneticButton";
@@ -56,7 +56,7 @@ function BoughtForm({ item, mark, onConfirm }: Readonly<{ item: PlanItem; mark?:
   const valid = quantity > 0 && price > 0;
   const total = markValue({ quantity, unit_price: price });
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (valid) onConfirm({ quantity, unit_price: price });
   };

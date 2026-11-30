@@ -28,7 +28,7 @@ function kindOf(symbol: string): TypicalKind {
   return symbol.endsWith("4") ? "quarterly" : "half_yearly";
 }
 
-const seedOf = (symbol: string) => [...symbol].reduce((acc, char) => acc + char.charCodeAt(0), 0) % 7;
+const seedOf = (symbol: string) => [...symbol].reduce((acc, char) => acc + (char.codePointAt(0) ?? 0), 0) % 7;
 
 const assetOf = (symbol: string, id: string | null) => typicalAsset(symbol, kindOf(symbol), seedOf(symbol), id);
 

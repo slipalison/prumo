@@ -29,6 +29,9 @@ export type MonthGrid = {
 
 const monthKey = (iso: string) => iso.slice(0, 7);
 
+/** O mês corrido desde o ano 0 (janeiro = 0), para andar de mês em mês sem virar o ano à mão. */
+const monthIndex = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
+
 function lastDayOf(year: number, month: number): string {
   const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -45,20 +48,13 @@ export function monthGrid(points: readonly AllocationPoint[]): MonthGrid {
   const byMonth = new Map(points.map((p) => [monthKey(p.date), p]));
   const dates: string[] = [];
   const cells: Array<AllocationPoint | null> = [];
-  let year = Number(first.date.slice(0, 4));
-  let month = Number(first.date.slice(5, 7));
-  const endYear = Number(last.date.slice(0, 4));
-  const endMonth = Number(last.date.slice(5, 7));
-  while (year < endYear || (year === endYear && month <= endMonth)) {
-    const key = `${year}-${String(month).padStart(2, "0")}`;
-    const point = byMonth.get(key) ?? null;
+  const end = monthIndex(last.date);
+  for (let at = monthIndex(first.date); at <= end; at += 1) {
+    const year = Math.floor(at / 12);
+    const month = (at % 12) + 1;
+    const point = byMonth.get(`${year}-${String(month).padStart(2, "0")}`) ?? null;
     dates.push(point?.date ?? lastDayOf(year, month));
     cells.push(point);
-    month += 1;
-    if (month > 12) {
-      month = 1;
-      year += 1;
-    }
   }
   return { dates, cells };
 }
@@ -74,7 +70,7 @@ export function classAt(point: AllocationPoint, assetClass: AssetClass): { perce
 /** A fatia e a meta de uma classe mês a mês; `null` no mês sem foto. */
 export function classSeries(grid: MonthGrid, assetClass: AssetClass): { percent: Array<number | null>; target: Array<number | null> } {
   const at = grid.cells.map((cell) => (cell ? classAt(cell, assetClass) : null));
-  return { percent: at.map((c) => c && c.percent), target: at.map((c) => c && c.target) };
+  return { percent: at.map((c) => c?.percent ?? null), target: at.map((c) => c?.target ?? null) };
 }
 
 /** A classe e a distância dela até a meta no ponto (`gap` = fatia − meta, em p.p.). */

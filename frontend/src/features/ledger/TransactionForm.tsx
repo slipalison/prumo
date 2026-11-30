@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type InputHTMLAttributes, type Ref } from "react";
+import { useId, useState, type SubmitEvent, type InputHTMLAttributes, type Ref } from "react";
 import { errorMessage } from "../../api/client";
 import { useCreateTransaction, useUpdateTransaction } from "../../api/ledger";
 import type { CreateTransactionRequest, Transaction, TransactionKind } from "../../api/ledgerTypes";
@@ -123,7 +123,7 @@ export function TransactionForm({ asset, initial, focusPrice = false, onDone }: 
   const hint = quantityHint(kind, unit);
   const quantityLabel = valueBased ? "Valor (R$)" : "Quantidade";
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (pending) return;
     setProblem(null);

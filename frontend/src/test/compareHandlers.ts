@@ -166,7 +166,7 @@ export function sampleReturns(keys: readonly string[], params: URLSearchParams):
   const period = (params.get("period") ?? "12m") as CompareReturns["period"];
   const totalReturn = params.get("total_return") === "true";
   const alignStart = params.get("align_start") === "true";
-  const benchmarks = (params.get("benchmarks") ?? "").split(",").filter(Boolean);
+  const benchmarks = new Set((params.get("benchmarks") ?? "").split(",").filter(Boolean));
   const curve = (key: string, kind: CompareCurve["kind"], name: string, slope: number): CompareCurve => ({
     key,
     kind,
@@ -180,8 +180,8 @@ export function sampleReturns(keys: readonly string[], params: URLSearchParams):
   });
   const series = keys.map((key, i) => curve(key, "asset", key.split(":")[0] ?? key, 1.5 + i));
   if (params.get("portfolio") === "true") series.push(curve("portfolio", "portfolio", "Carteira", 1.2));
-  if (benchmarks.includes("cdi")) series.push(curve("cdi", "index", "CDI", 0.9));
-  if (benchmarks.includes("ibov")) series.push(curve("ibov", "index", "Ibovespa", 0.4));
+  if (benchmarks.has("cdi")) series.push(curve("cdi", "index", "CDI", 0.9));
+  if (benchmarks.has("ibov")) series.push(curve("ibov", "index", "Ibovespa", 0.4));
   return { period, total_return: totalReturn, align_start: alignStart, from: DATES[0] ?? "", to: DATES.at(-1) ?? "", dates: DATES, series };
 }
 

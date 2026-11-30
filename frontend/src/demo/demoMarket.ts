@@ -15,7 +15,7 @@ followSymbols(["ALFA4", "FAKE11", "TIJO11"]);
 /** Um exemplo fora da carteira: o fundo da carteira, ou uma indústria (não holding). */
 function example(list: AssetFundamentals[], fund: boolean): AssetFundamentals | undefined {
   const base = list.find((a) => a.kind === (fund ? "fund" : "company"));
-  if (!base || base.kind !== "company") return base;
+  if (base?.kind !== "company") return base;
   return {
     ...base,
     company: {

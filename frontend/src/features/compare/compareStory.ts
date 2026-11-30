@@ -26,7 +26,7 @@ export function spanPhrase(data: CompareReturns): string {
 
 /** O retorno de uma curva desenhada (com linha e número); `null` se ela não está no gráfico. */
 function drawnReturn(curve: CompareCurve | undefined): number | null {
-  if (!curve || curve.reason !== null) return null;
+  if (curve?.reason !== null) return null;
   return curve.return_percent;
 }
 

@@ -1,6 +1,6 @@
-import { ASSET_CLASSES, type AssetClass, type ChecklistKind } from "../api/types";
+import type { AssetClass, ChecklistKind } from "../api/types";
 
-export { ASSET_CLASSES };
+export { ASSET_CLASSES } from "../api/types";
 
 /** Como a classe é medida: cota inteira, fração (cripto) ou valor (renda fixa). */
 export type UnitKind = "unit" | "fraction" | "value";

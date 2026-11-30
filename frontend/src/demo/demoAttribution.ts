@@ -113,7 +113,7 @@ export function demoAttribution(period: PerformancePeriod, perf: Performance, cl
     window,
     return_percent: total,
     total_pp: totalPp,
-    classes: byClass.sort((a, b) => b.contribution_pp - a.contribution_pp),
-    assets: assets.sort((a, b) => b.contribution_pp - a.contribution_pp),
+    classes: byClass.toSorted((a, b) => b.contribution_pp - a.contribution_pp),
+    assets: assets.toSorted((a, b) => b.contribution_pp - a.contribution_pp),
   };
 }

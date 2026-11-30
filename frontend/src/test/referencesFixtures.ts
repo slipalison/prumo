@@ -55,16 +55,20 @@ export function sampleIndicators(overrides: Partial<FundIndicators> = {}): FundI
   };
 }
 
+type FundTarget = { percent: number; brick: number | null; paper: number | null; brick_weight: number; paper_weight: number };
+
+/** Os números do fundo que entram nas referências: o valor patrimonial, os proventos de 12 meses e a taxa do tipo. */
+type FundFigures = { nav: number | null; dividends: number; target: FundTarget | null };
+
+type FundExtras = { composition?: FundReference["composition"]; indicators?: FundReference["indicators"] };
+
 function fund(
   asset_id: string,
   label: string,
   unit_price: number,
   fund_type: FundType | null,
-  nav: number | null,
-  dividends: number,
-  target: { percent: number; brick: number | null; paper: number | null; brick_weight: number; paper_weight: number } | null,
-  composition: FundReference["composition"] = null,
-  indicators: FundReference["indicators"] = sampleIndicators(),
+  { nav, dividends, target }: FundFigures,
+  { composition = null, indicators = sampleIndicators() }: FundExtras = {},
 ): FundReference {
   const yieldValue = target ? Math.round((dividends / target.percent) * 10000) / 100 : null;
   const values = [nav, yieldValue].filter((v): v is number => v !== null);
@@ -107,28 +111,24 @@ export function defaultStocks(): StockReference[] {
 export function defaultFunds(): FundReference[] {
   return [
     // Tijolo: 7,12% + 2,5 p.p. = 9,62%; R$ 13,20 ÷ 9,62% = R$ 137,21.
-    fund("a-knri", "KNRI11", 142, "brick", 98.4, 13.2, BRICK),
-    fund("a-hglg", "HGLG11", 140.8, "brick", 161.3, 13.8, BRICK),
+    fund("a-knri", "KNRI11", 142, "brick", { nav: 98.4, dividends: 13.2, target: BRICK }),
+    fund("a-hglg", "HGLG11", 140.8, "brick", { nav: 161.3, dividends: 13.8, target: BRICK }),
     // Papel: 14,20% × 0,85 = 12,07% + 1 p.p. = 13,07%; R$ 1,20 ÷ 13,07% = R$ 9,18.
-    fund("a-mxrf", "MXRF11", 8.37, "paper", 9.71, 1.2, PAPER),
+    fund("a-mxrf", "MXRF11", 8.37, "paper", { nav: 9.71, dividends: 1.2, target: PAPER }),
     // Híbrido: 50% imóveis, 30% recebíveis e 20% cotas => 60% tijolo e 40% papel = 11,00%.
     fund(
       "a-hibr",
       "HIBR11",
       88,
       "hybrid",
-      95.4,
-      10.2,
-      { percent: 11, brick: 9.62, paper: 13.07, brick_weight: 0.6, paper_weight: 0.4 },
-      { brick: 0.5, paper: 0.3, funds: 0.2 },
+      { nav: 95.4, dividends: 10.2, target: { percent: 11, brick: 9.62, paper: 13.07, brick_weight: 0.6, paper_weight: 0.4 } },
+      { composition: { brick: 0.5, paper: 0.3, funds: 0.2 } },
     ),
     // Fundo de fundos: a média de 9,62% e 13,07% = 11,35%.
-    fund("a-foff", "FOFF11", 70.5, "fund_of_funds", 81.2, 8.4, {
-      percent: 11.35,
-      brick: 9.62,
-      paper: 13.07,
-      brick_weight: 0.5,
-      paper_weight: 0.5,
+    fund("a-foff", "FOFF11", 70.5, "fund_of_funds", {
+      nav: 81.2,
+      dividends: 8.4,
+      target: { percent: 11.35, brick: 9.62, paper: 13.07, brick_weight: 0.5, paper_weight: 0.5 },
     }),
     // Sem informe da CVM: sem tipo, sem Rendimento, sem caixa; o histórico
     // de mercado é curto para os CAGRs.
@@ -137,18 +137,17 @@ export function defaultFunds(): FundReference[] {
       "TRXF11",
       53.81,
       null,
-      110.2,
-      6.5,
-      null,
-      null,
-      sampleIndicators({
-        cash_share: { value: null, gap: "not_reported" },
-        dividend_cagr_3y: { value: null, gap: "insufficient_history" },
-        dividend_cagr_5y: { value: null, gap: "insufficient_history" },
-        price_cagr_3y: { value: null, gap: "insufficient_history" },
-        price_cagr_5y: { value: null, gap: "insufficient_history" },
-        liquidity_90d: { value: null, gap: "insufficient_history" },
-      }),
+      { nav: 110.2, dividends: 6.5, target: null },
+      {
+        indicators: sampleIndicators({
+          cash_share: { value: null, gap: "not_reported" },
+          dividend_cagr_3y: { value: null, gap: "insufficient_history" },
+          dividend_cagr_5y: { value: null, gap: "insufficient_history" },
+          price_cagr_3y: { value: null, gap: "insufficient_history" },
+          price_cagr_5y: { value: null, gap: "insufficient_history" },
+          liquidity_90d: { value: null, gap: "insufficient_history" },
+        }),
+      },
     ),
   ];
 }

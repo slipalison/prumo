@@ -310,7 +310,7 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 /* "Comprei" e a compra marcada. O estado é dito em texto ("Comprado: …", e
@@ -467,10 +467,6 @@
    o que mostrar some (um aporte sem avisos deixa os objetivos com a largura). */
 .plan-below {
   grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
-}
-
-.plan-balance .donut__number--sm {
-  font-size: var(--text-lg);
 }
 
 .plan-notices .notices {
@@ -951,10 +947,6 @@
 
 .plan > .panel__head .panel__title {
   font-size: 1.3rem;
-}
-
-.plan-card__units {
-  white-space: normal;
 }
 
 .plan-balance .donut__number--sm {

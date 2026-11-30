@@ -102,7 +102,7 @@ export function trend(values: readonly YearValue[], positiveOnly = false, window
   for (let i = 1; i < sorted.length; i++) {
     const before = sorted[i - 1];
     const now = sorted[i];
-    if (!before || !now || now.year !== before.year + 1 || before.value === null || now.value === null) continue;
+    if (before?.value == null || now?.value == null || now.year !== before.year + 1) continue;
     compared += 1;
     last = now.year;
     if (now.value > before.value && (!positiveOnly || now.value > 0)) up += 1;
@@ -158,7 +158,7 @@ export const DISCOUNT_GAP_TEXT: Record<DiscountGap, string> = {
  * conta: o nome do painel.
  */
 export function holdingTitle(h: HoldingDiscount | null): string {
-  if (!h || h.discount === null) return "Desconto de holding";
+  if (h?.discount == null) return "Desconto de holding";
   const pct = formatPercent(Math.abs(h.discount) * 100);
   if (Math.abs(h.discount) < 0.0005) return "A holding vale o mesmo que as participações listadas";
   return h.discount > 0

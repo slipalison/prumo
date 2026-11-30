@@ -177,11 +177,11 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
   const [view, setView] = useViewChoice<View>("renda.historico", VIEW_IDS, "bars");
   const [basis, setBasis] = useState<DateBasis>("payment");
   const [value, setValue] = useState<AmountKind>("net");
-  const [interval, chooseInterval] = useState<HistoryInterval>("month");
+  const [bucketSize, setBucketSize] = useState<HistoryInterval>("month");
   const [group, setGroup] = useState<HistoryGrouping>("total");
   const [period, setPeriod] = useState<PeriodId>("24m");
   const [metric, setMetric] = useState<HeatMetric>("amount");
-  const history = useIncomeHistory({ interval, basis, group, value }, view === "bars");
+  const history = useIncomeHistory({ interval: bucketSize, basis, group, value }, view === "bars");
   const monthly = useIncomeHistory({ interval: "month", basis, group: "total", value }, view === "rolling");
   const heatmap = useIncomeHeatmap({ basis, value }, view === "heatmap" || view === "table");
   const context = contextOf(basis, value);
@@ -229,7 +229,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
         <Segmented label="Valor" options={AMOUNTS} value={value} onChange={setValue} className={SEGMENTED} />
         {view === "bars" && (
           <>
-            <Select label="Intervalo" value={interval} options={HISTORY_INTERVALS} names={INTERVAL_LABEL} onChange={chooseInterval} />
+            <Select label="Intervalo" value={bucketSize} options={HISTORY_INTERVALS} names={INTERVAL_LABEL} onChange={setBucketSize} />
             <Select label="Agrupar por" value={group} options={HISTORY_GROUPINGS} names={GROUPING_LABEL} onChange={setGroup} />
             <Select label="Período" value={period} options={PERIOD_IDS} names={PERIOD_NAMES} onChange={setPeriod} />
           </>
@@ -248,7 +248,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
         <>
           {monthly.isPending && <Skeleton height={220} radius={16} />}
           {monthly.isError && <p className="field__hint">Não consegui carregar o histórico: {errorMessage(monthly.error)}</p>}
-          {rolling && rolling.length === 0 && (
+          {rolling?.length === 0 && (
             <p className="field__hint">O livro ainda não tem 12 meses de proventos: a soma móvel começa quando o primeiro mês completa a janela.</p>
           )}
           {rolling && rolling.length > 0 && <IncomeRolling points={rolling} monthlyGoal={monthlyGoal} title={title} context={context} />}
@@ -258,7 +258,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
         <>
           {heatmap.isPending && <Skeleton height={220} radius={16} />}
           {heatmap.isError && <p className="field__hint">Não consegui carregar os proventos por mês: {errorMessage(heatmap.error)}</p>}
-          {heatmap.data && heatmap.data.years.length === 0 && <p className="field__hint">Nenhum provento lançado ainda.</p>}
+          {heatmap.data?.years.length === 0 && <p className="field__hint">Nenhum provento lançado ainda.</p>}
           {heatmap.data && heatmap.data.years.length > 0 && view === "heatmap" && (
             <IncomeHeatmap years={heatmap.data.years} metric={metric} context={context} />
           )}

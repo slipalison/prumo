@@ -400,6 +400,7 @@ a.risk-link {
 .corr__corner {
   left: 0;
   z-index: 3;
+  min-width: 0;
 }
 
 .corr {
@@ -407,10 +408,6 @@ a.risk-link {
   border-spacing: 2px;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-}
-
-.corr__corner {
-  min-width: 0;
 }
 
 .corr__col,

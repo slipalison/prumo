@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type SubmitEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useAddQuestion, useDeleteQuestion, useResetChecklist, useUpdateQuestion } from "../../api/queries";
 import type { ChecklistKind, ChecklistQuestion, Portfolio } from "../../api/types";
@@ -52,7 +52,7 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
   const toast = useToast();
   const classes = CHECKLIST_CLASSES[kind].map((c) => CLASS_META[c].label).join(" e ");
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const prompt = draft.trim();
     if (!prompt) return;

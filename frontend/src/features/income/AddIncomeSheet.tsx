@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useCreateIncome, useEntitlement } from "../../api/incomeQueries";
 import { INCOME_KINDS, type CreateIncomeRequest, type Entitlement, type IncomeKind } from "../../api/incomeTypes";
@@ -171,7 +171,7 @@ export function AddIncomeSheet({ open, onClose, assets, today, initialAssetId }:
     usListed,
   });
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (!request || withholdingAboveGross || !asset || create.isPending) return;
     create.mutate(request, {

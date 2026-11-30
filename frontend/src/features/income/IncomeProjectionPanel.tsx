@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type PointerEvent } from "react";
+import { useId, useState, type SubmitEvent, type PointerEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useIncomeProjection } from "../../api/projection";
 import type {
@@ -493,7 +493,7 @@ function PremisesForm({
   const valid = !checks.cdi.error && !checks.ipca.error && !checks.spread.error;
   const changed = Object.keys(overrides).length > 0;
 
-  const apply = (event: FormEvent) => {
+  const apply = (event: SubmitEvent) => {
     event.preventDefault();
     if (!valid) return;
     const next: Overrides = {};
