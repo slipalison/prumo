@@ -149,6 +149,14 @@ const SHEETS = [
   },
   { id: "folha-novo-ativo", path: "carteira", open: (page) => page.getByRole("button", { name: "Adicionar ativo" }).click() },
   {
+    id: "folha-compartilhar",
+    path: "carteira",
+    open: async (page) => {
+      await page.getByRole("button", { name: "Compartilhar" }).click();
+      await page.locator(".share__image").waitFor();
+    },
+  },
+  {
     id: "folha-checklist",
     path: "aportar",
     open: async (page) => {
