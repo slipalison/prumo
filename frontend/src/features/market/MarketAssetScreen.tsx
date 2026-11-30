@@ -14,6 +14,7 @@ import { navigate } from "../../lib/route";
 import { ReturnsPanel } from "../compare/ReturnsPanel";
 import { MagicNumberSection } from "../calculators/MagicNumberSection";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
+import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
@@ -185,9 +186,14 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
           <NewsSection symbol={asset.symbol} />
         </Panel>
         {assetClass === "br_reits" && (
-          <Panel className="market-section">
-            <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
-          </Panel>
+          <>
+            <Panel className="market-section">
+              <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
+            </Panel>
+            <Panel className="market-section">
+              <FundPropertiesSection symbol={asset.symbol} assetClass={assetClass} />
+            </Panel>
+          </>
         )}
       </Grid>
       <ReturnsPanel keys={[`${asset.symbol}:${assetClass}`]} />

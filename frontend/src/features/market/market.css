@@ -211,3 +211,9 @@
 .market-table td {
   padding-inline: 6px;
 }
+
+/* Seção da folha que não se aplica ao papel (FII de papel não tem imóveis)
+   não deixa um cartão vazio na página. */
+.panel.market-section:not(:has(section)) {
+  display: none;
+}
