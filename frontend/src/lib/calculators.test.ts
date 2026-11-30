@@ -56,6 +56,7 @@ describe("juros compostos", () => {
     // Passa de 100 anos.
     expect(monthsToTarget({ initial: 0, monthly: 1, annualRate: 0 }, 1_000_000)).toBeNull();
     expect(monthsToTarget({ initial: 1, monthly: 0, annualRate: 1 }, 0)).toBeNull();
+    expect(monthsToTarget({ initial: 1, monthly: 1, annualRate: 1 }, Number.NaN)).toBeNull();
   });
 
   it("com taxa negativa e aporte, o aporte ainda pode alcançar a meta", () => {
@@ -121,6 +122,9 @@ describe("renda com proventos", () => {
     expect(incomeNeed(1000, 0, 0)).toBeNull();
     expect(incomeNeed(1000, -3, 0)).toBeNull();
     expect(incomeNeed(-1, 8, 0)).toBeNull();
+    // Número que não é número (campo em branco) também fica sem resposta.
+    expect(incomeNeed(Number.NaN, 8, 0)).toBeNull();
+    expect(incomeNeed(1000, Number.NaN, 0)).toBeNull();
   });
 
   it("compara a mesma renda a vários rendimentos", () => {
@@ -135,6 +139,13 @@ describe("número mágico", () => {
   it("é o teto do preço pelo rendimento", () => {
     expect(magicNumber(100, 0.9, null)).toEqual({ needed: 112, owned: null, missing: null, cost: null });
     expect(magicNumber(8.37, 0.09, 0)?.needed).toBe(93);
+  });
+
+  it("sem preço ou rendimento de verdade (zero, negativo ou NaN), sem número", () => {
+    expect(magicNumber(0, 0.9, null)).toBeNull();
+    expect(magicNumber(100, -1, null)).toBeNull();
+    expect(magicNumber(Number.NaN, 0.9, null)).toBeNull();
+    expect(magicNumber(100, Number.NaN, null)).toBeNull();
   });
 
   it("não erra por ponto flutuante quando a divisão é exata", () => {

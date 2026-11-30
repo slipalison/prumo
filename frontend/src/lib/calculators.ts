@@ -6,6 +6,14 @@
  * "Calculadoras").
  */
 
+import { plural } from "./format";
+
+/** Positivo de verdade: `NaN` não é (por isso não é o mesmo que `!(x <= 0)`). */
+const isPositive = (value: number) => value > 0;
+
+/** Zero ou mais; `NaN` não é. */
+const isNonNegative = (value: number) => value >= 0;
+
 /** O mais longe que uma conta olha, em meses (100 anos): além disso, "mais de 100 anos". */
 export const MAX_MONTHS = 1200;
 
@@ -40,7 +48,7 @@ export function futureValue({ initial, monthly, annualRate }: CompoundInput, mon
  * chega em [`MAX_MONTHS`] (aporte zero e taxa que não cobre, ou 100 anos).
  */
 export function monthsToTarget(input: CompoundInput, target: number): number | null {
-  if (!(target > 0)) return null;
+  if (!isPositive(target)) return null;
   if (input.initial >= target) return 0;
   const { initial, monthly, annualRate } = input;
   const rate = monthlyRate(annualRate);
@@ -96,12 +104,17 @@ export function yearByYear(input: CompoundInput, years: number): YearRow[] {
   return rows;
 }
 
+/** "3 meses", "1 ano"; vazio quando é zero. */
+function countText(count: number, words: [string, string]): string {
+  return count === 0 ? "" : `${count} ${plural(count, words)}`;
+}
+
 /** "7 anos e 3 meses", "11 meses", "1 ano". */
 export function durationText(months: number): string {
   const years = Math.floor(months / 12);
   const rest = months % 12;
-  const y = years === 0 ? "" : `${years} ${years === 1 ? "ano" : "anos"}`;
-  const m = rest === 0 ? "" : `${rest} ${rest === 1 ? "mês" : "meses"}`;
+  const y = countText(years, ["ano", "anos"]);
+  const m = countText(rest, ["mês", "meses"]);
   if (y && m) return `${y} e ${m}`;
   return y || m || "0 meses";
 }
@@ -168,7 +181,7 @@ export type IncomeNeed = {
  * ao ano (proventos de 12 meses ÷ patrimônio). `null` com rendimento que não é positivo.
  */
 export function incomeNeed(monthlyIncome: number, yieldPercent: number, current: number): IncomeNeed | null {
-  if (!(yieldPercent > 0) || !(monthlyIncome >= 0)) return null;
+  if (!isPositive(yieldPercent) || !isNonNegative(monthlyIncome)) return null;
   const required = (monthlyIncome * 12) / (yieldPercent / 100);
   return {
     required,
@@ -213,7 +226,7 @@ export type MagicNumber = {
  * e não 12. `null` com preço ou rendimento que não são positivos.
  */
 export function magicNumber(price: number, monthlyYield: number, owned: number | null): MagicNumber | null {
-  if (!(price > 0) || !(monthlyYield > 0)) return null;
+  if (!isPositive(price) || !isPositive(monthlyYield)) return null;
   const needed = Math.ceil(Math.round(price * SCALE) / Math.round(monthlyYield * SCALE));
   if (!Number.isFinite(needed) || needed <= 0) return null;
   if (owned === null) return { needed, owned: null, missing: null, cost: null };
