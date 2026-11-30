@@ -625,13 +625,30 @@ estão em [layout.md](layout.md).
 
 Link "Comparar ativos" no topo da Análise. Painel de escolha (chips removíveis,
 busca de ticker, ativos da carteira ao alcance de um toque), tabela lado a lado
-em blocos (em comum, empresas, fundos) e rentabilidade comparada (chips de
-período, duas chaves, linhas com cor e tracejado próprios). O destaque é um
-selo neutro com a palavra "maior" ou "menor"; nunca verde ou vermelho. Reais
+em blocos (em comum, empresas, fundos) e rentabilidade comparada. O destaque é
+um selo neutro com a palavra "maior" ou "menor"; nunca verde ou vermelho. Reais
 passam pelo olho de ocultar valores. Indicador que não se aplica (linha de
 empresa num fundo; margem e dívida sobre EBITDA em holding, banco e seguradora)
 diz "não se aplica" escrito, fica fora do destaque, e uma linha embaixo do
 bloco das empresas diz por quê, por ativo. Método em `docs/comparador.md`.
+
+- **Tabela**: as colunas dos ativos têm a mesma largura, com teto de ~180 px
+  (três ativos não se espalham por 1300 px), e o rótulo do indicador, 15rem;
+  os blocos ficam alinhados uns com os outros. Os nomes dos ativos aparecem só
+  no cabeçalho do primeiro bloco; os outros levam o nome do bloco, e o
+  cabeçalho deles fica para o leitor de tela.
+- **Rentabilidade comparada**: o título é a conclusão sem ranking ("Em 12
+  meses, os 3 ativos ficaram entre +7,50% e +17,50%; o CDI, +4,50%";
+  `features/compare/compareStory.ts`) e o subtítulo diz as datas e o que entra
+  na conta ("Retorno acumulado de 15/01/2026 a 15/06/2026, só o preço dos
+  ativos"). Os ativos são o assunto: cores `--cmp-*`, tracejado próprio e traço
+  da mensagem (`weight="focus"`); a carteira (dourado) e o CDI (azul) são a
+  referência; o Ibovespa é contexto, em cinza. O nome e o retorno de cada linha
+  ficam na ponta dela (`endLabels`); a legenda embaixo mostra só o que tem
+  nota (linha que falta, linha que começa depois) e, no painel estreito, onde
+  os rótulos da ponta saem, todas as linhas com o retorno. As notas viram um
+  parágrafo só, que termina em "Retorno passado: não prevê o que vem depois nem
+  diz qual ativo escolher."
 
 ### 5. Análise (tela de topo) e suas regras (seção de Ajustes)
 
@@ -650,21 +667,25 @@ medidas estão em [layout.md](layout.md) § 7.5):
   cada dimensão e que regra sem dado não é falha) e os links **Comparar
   ativos** (§ 5.1), **Resultados trimestrais** (§ 5.2) e **Ajustar as regras**
   à direita.
-- **Primeira dobra.** À esquerda, o **veredito** (`role="status"`): o prumo
-  parado e "Nenhum ponto a ver" quando está tudo dentro dos limites; "N pontos a
-  ver" com quantas regras passaram; ou "Ainda sem o que medir". Nunca "tudo
-  certo" quando não há o que medir. Logo abaixo, no mesmo cartão, o **perfil de
+- **Primeira dobra.** À esquerda, o **veredito** (`role="status"`), que é a
+  resposta da tela: o prumo parado e "Nenhum ponto a ver" quando está tudo
+  dentro dos limites; "N pontos a ver" com onde está a maior parte e de quantas
+  regras medidas eles saíram ("6 em Diversificação; 13 das 26 regras medidas
+  passaram do limite.", `features/analysis/analysisStory.ts`); ou
+  "Ainda sem o que medir". Nunca "tudo certo" quando não há o que medir. Logo abaixo, no mesmo cartão, o **perfil de
   risco** compacto: duas barras finas, **Agora** e **Suas metas**, renda fixa de
-  um lado (**listrada**) e renda variável do outro (lisa), com o rótulo
-  (Conservador, Moderado, Arrojado) e os dois percentuais **escritos**; a cor e
-  a listra só ajudam. A barra é `role="img"` com a descrição completa. Embaixo,
-  a diferença em pontos percentuais; os limiares do Prumo (30% e 70% de renda
-  variável) ficam no ⓘ. Sem ativos ou sem metas, diz o que falta.
+  um lado (**listrada**) e renda variável do outro (lisa), as duas no cinza de
+  contexto (nenhuma das duas é "a mensagem"), com o rótulo (Conservador,
+  Moderado, Arrojado) e os dois percentuais **escritos**. A barra é `role="img"`
+  com a descrição completa. Embaixo, a diferença em p.p. e o link "Ver por
+  classe na Carteira"; os limiares do Prumo (30% e 70% de renda variável) ficam
+  no ⓘ. Sem ativos ou sem metas, diz o que falta.
   À direita, as **quatro pontuações** (`DimensionScores`: Diversificação,
   Dividendos, Rentabilidade, Qualidade dos ativos), em 2 × 2 na tela larga e
   lado a lado no iPad em pé: a **pontuação em número grande** ("62,5%"), o selo
-  "N a ver" (ou "Tudo ok"), uma barra `role="meter"` e o número exato ("5 de 8
-  regras ok · 2 regras sem dado, fora da conta"). O cartão inteiro é um botão
+  "N a ver" (ou "Tudo ok"), uma barra `role="meter"` neutra (pontuação não é
+  dinheiro: o selo diz o estado) e o número exato ("5 de 8 regras ok · 2 regras
+  sem dado, fora da conta"). O cartão inteiro é um botão
   ("Ver as regras de Dividendos") que leva até a tabela da dimensão e põe o
   foco nela.
 - **Uma tabela por dimensão** (`DimensionCard` + `RuleTable`, sobre a
@@ -713,8 +734,9 @@ medidas estão em [layout.md](layout.md) § 7.5):
   primeira coluna ("Ações", "FIIs"; a legenda da tabela fica para o leitor de
   tela):
   - **Ações**: Ativo, **Bazin** (a média de dividendos no ⓘ da célula),
-    **Graham**, **Pelas duas** (o menor, ou o que existir), **Seu teto**, **Hoje**
-    e "Teto ▾".
+    **Graham**, **Pelas duas** (o menor, ou o que existir; no mesmo tom das
+    outras colunas, nunca destacado como "o preço certo"), **Seu teto**,
+    **Hoje** e "Teto ▾".
   - **FIIs**: Ativo, **Tipo** (Tijolo, Papel, Híbrido, Fundo de fundos ou "Sem
     tipo"), **VP**, **Rendimento** (a conta de verdade no ⓘ: "Tijolo: alvo do
     tijolo 7,12% + 2,5 p.p. = 9,62%; proventos 12m R$ 13,20 ÷ 9,62% =
@@ -735,8 +757,9 @@ medidas estão em [layout.md](layout.md) § 7.5):
   - **"Teto ▾"** (nome acessível "Escolher o teto de ITSA4") abre uma folha
     pequena com o grupo de rádio (`fieldset` com legenda, foco visível, 44 px por
     opção): **Sem teto**, cada método com o valor de hoje e o chip ✓ aprova / ✗
-    não aprova contra o preço de hoje (a explicação no ⓘ de cada um), e **Valor
-    próprio** (o campo abre ao escolher). O que está gravado vem marcado; nada
+    não aprova contra o preço de hoje (a explicação no ⓘ de cada um; o chip é
+    leve, sem fundo nem borda de cor, e só o ícone leva o tom: ele não pesa mais
+    que o nome do método), e **Valor próprio** (o campo abre ao escolher). O que está gravado vem marcado; nada
     vem pré-escolhido. **Confirmar** grava (`PATCH`); "Sem teto" tira o teto;
     confirmar sem mudar não grava. Método sem valor pode ser escolhido, com o
     aviso de que o ativo fica fora do aporte até ele voltar a ter valor.
@@ -804,6 +827,9 @@ cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção 
 (`<Page>`); de cima para baixo:
 
 - **Cabeçalho**: eyebrow "Análise", título, ⓘ e o link **Voltar à análise**.
+  Sob o título, a resposta da tela ("No trimestre mais novo, 4 de 5 empresas
+  aumentaram lucro e receita contra um ano antes; VARE3 saiu do prejuízo.";
+  `features/results/resultsStory.ts`).
 - **O trimestre mais novo** (`Panel flush` + `DataTable`), uma linha por
   empresa, da que mais pesa na carteira para a que menos: empresa (ticker e
   nome), trimestre ("3º tri 2026"; fora do ano civil, "jul–set/2026") com
@@ -815,22 +841,32 @@ cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção 
   reforçam; o texto diz o sentido. Em banco a receita vem com "resultado bruto da
   intermediação" escrito embaixo; a margem de banco, seguradora e holding é
   "não se aplica" com um ⓘ que diz por quê. No celular a tabela empilha.
-- **Lucro × receita** (2/3 da largura): as bolhas em SVG, x = variação do
-  lucro, y = variação da receita, tamanho = peso na carteira, com o zero
-  marcado nos dois eixos, rótulos "lucro →" e "↑ receita" e o nome de cada
-  bolha pelo mesmo arranjo do risco × retorno (`features/risk/labels.ts`: o
-  maior peso escolhe primeiro; quem não cabe fica sem nome à vista). Um
+- **Lucro × receita** (2/3 da largura): o título é a conclusão ("4 de 5
+  empresas aumentaram lucro e receita contra um ano antes") e o subtítulo diz
+  o que se mede. As bolhas em SVG, x = variação do lucro, y = variação da
+  receita, tamanho = peso na carteira, com o zero marcado nos dois eixos,
+  marcas redondas (`niceScale`), rótulos "lucro →" e "↑ receita" e o nome de
+  cada bolha pelo mesmo arranjo do risco × retorno (`features/risk/labels.ts`:
+  o maior peso escolhe primeiro; quem não cabe fica sem nome à vista). As
+  bolhas são cinza; as do canto de cima à direita (lucro e receita subiram,
+  as que o título conta) levam a cor de destaque, e o canto tem um fundo leve
+  (o que ele quer dizer está no ⓘ: um rótulo dentro do desenho encavalava com
+  o nome da bolha mais alta no celular). Um
   segmentado alterna **Ano anterior** / **Trimestre anterior** (as bolhas
   deslizam com `SPRING.value`). Embaixo, a linha "Fora do gráfico: VARE3 (lucro:
   saiu do prejuízo)". Tabela escondida para o leitor de tela.
-- **Oito trimestres** (1/3): um cartão afundado por empresa com barras
-  pequenas do lucro (`MiniBars`): lucro sobe da linha do zero, dourado (o
-  trimestre mais novo mais forte); prejuízo desce, vermelho **e listrado**; o
+- **Oito trimestres** (1/3): o título conta em quantas empresas o trimestre
+  mais novo teve o maior lucro ("4 de 5 com o maior lucro no trimestre mais
+  novo"), e o subtítulo diz o período ("Lucro líquido por trimestre, de 4T24 a
+  3T26"). Um cartão afundado por empresa, só com o ticker, e barras pequenas do
+  lucro (`MiniBars`): lucro sobe da linha do zero, cinza, com o trimestre mais
+  novo no dourado de destaque; prejuízo desce, vermelho **e listrado**; o
   rótulo do primeiro e do último trimestre embaixo; o número de cada barra no
   `title` e no nome acessível.
 - **FIIs mês a mês** (`DataTable`): fundo, mês do informe, rendimento do mês
   sobre o valor patrimonial, a média do período, o valor patrimonial por cota e
-  as barras dos 12 meses. O ⓘ diz o que o informe mensal não tem (resultado do
+  as barras dos 12 meses (cinza, o mais novo em destaque; mês sem informe ou
+  com número impossível como uma marca baixa e vazada, com o motivo no `title`). O ⓘ diz o que o informe mensal não tem (resultado do
   fundo, rendimento em reais) e onde está.
 - **Rodapé**: "Sem resultados (N)" recolhido (ETF, BDR, sem código CVM) e a
   fonte com a data da conferência.
@@ -838,8 +874,9 @@ cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção 
 Com o olho fechado, receita, lucro e valor patrimonial (na célula, no `title`
 das barras e no nome acessível) viram `R$ ••••`; variações, margens e pesos
 ficam. Estilo em `features/results/results.css`. Medida (demonstração, tema
-escuro e claro): 1440×900 em 1,46 tela, iPad 1024 em 1,16, celular 390 em 3,81,
-sem rolagem lateral nem bloco que role de lado.
+escuro e claro): 1440×900 em 1,48 tela, iPad 1024 em 1,21, celular 390 em 3,86
+(a resposta no topo e os subtítulos dos dois gráficos), sem rolagem lateral nem
+bloco que role de lado.
 
 ### 6. Desempenho
 

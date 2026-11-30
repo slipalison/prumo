@@ -1,5 +1,3 @@
-import { motion } from "motion/react";
-import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useResults } from "../../api/results";
 import type { FundamentalsGap } from "../../api/fundamentalsTypes";
@@ -9,19 +7,21 @@ import { Disclosure } from "../../components/Disclosure";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
-import { cx } from "../../lib/cx";
+import { isoDay } from "../../lib/dates";
 import { formatDay, formatPercent } from "../../lib/format";
-import { formatIsoDate } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
 import { Missing } from "../fundamentals/Missing";
 import { NOT_APPLICABLE_TEXT, UNSUPPORTED_TEXT, notApplicableReason } from "../fundamentals/fundamentalsText";
 import { ChangeTag } from "./ChangeTag";
 import { FundMonths, type FundEntry } from "./FundMonths";
 import { MiniBars } from "./MiniBars";
 import { ResultsBubbles, type CompanyEntry } from "./ResultsBubbles";
-import { MODE_LABEL, pointsText, quarterLabel, quarterShort, TOP_LINE_LABEL, type BubbleMode } from "./resultsText";
+import { growthSubtitle, growthTitle, recordSubtitle, recordTitle, resultsSummary } from "./resultsStory";
+import { pointsText, quarterLabel, quarterShort, TOP_LINE_LABEL, type BubbleMode } from "./resultsText";
 import "./results.css";
 
 const latestOf = (entry: CompanyEntry): Quarter | undefined => entry.company.quarters.at(-1);
@@ -89,7 +89,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
           <span className="results__stack">
             <span>{quarterLabel(latest)}</span>
             <span className="results__note">
-              {latest.received_on ? `entregue em ${formatIsoDate(latest.received_on)}` : "data de entrega não lida"}
+              {latest.received_on ? `entregue em ${isoDay(latest.received_on, true)}` : "data de entrega não lida"}
             </span>
           </span>
         );
@@ -160,9 +160,9 @@ function SeriesCard({ entry, money }: Readonly<{ entry: CompanyEntry; money: Mon
   };
   return (
     <li className="results-series__card">
+      {/* O que as barras medem está no subtítulo do painel: o cartão só diz de quem é. */}
       <div className="results-series__head">
         <span className="results__symbol">{entry.symbol}</span>
-        <span className="results__note">lucro líquido por trimestre</span>
       </div>
       {quarters.length === 0 ? (
         <p className="results__note">Sem trimestre nos arquivos da CVM lidos.</p>
@@ -180,6 +180,14 @@ function SeriesCard({ entry, money }: Readonly<{ entry: CompanyEntry; money: Mon
     </li>
   );
 }
+
+const BUBBLE_MODES: readonly BubbleMode[] = ["year_ago", "previous_quarter"];
+
+/** As duas comparações das bolhas: contra um ano antes (a principal) e contra o trimestre anterior. */
+const MODE_OPTIONS: ReadonlyArray<SegmentedOption<BubbleMode>> = [
+  { id: "year_ago", label: "Ano anterior" },
+  { id: "previous_quarter", label: "Trimestre anterior" },
+];
 
 type Split = { companies: CompanyEntry[]; funds: FundEntry[]; unsupported: AssetResults[] };
 
@@ -203,8 +211,11 @@ function split(assets: AssetResults[]): Split {
 
 function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
   const money = useMoney();
-  const [mode, setMode] = useState<BubbleMode>("year_ago");
+  // A comparação das bolhas é escolha de quem lê, lembrada entre visitas
+  // (docs/design.md, "Mais de uma visão do mesmo dado").
+  const [mode, setMode] = useViewChoice<BubbleMode>("resultados.lucro-receita", BUBBLE_MODES, "year_ago");
   const { companies, funds, unsupported } = split(assets);
+  const bubblesTitle = growthTitle(companies, mode);
   const synced = companies.map((c) => c.company.synced_at).find((s) => s !== null) ?? null;
 
   if (companies.length === 0 && funds.length === 0) {
@@ -245,29 +256,20 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
       {companies.length > 0 && (
         <Grid cols="main-aside" alignStart>
           <Panel
-            title="Lucro × receita"
-            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. Não é ranking: mostra quem teve o quê no trimestre."
-            actions={
-              <fieldset className="segmented" aria-label="Comparar o trimestre">
-                {(["year_ago", "previous_quarter"] as const).map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    className={cx("segmented__option", mode === option && "is-active")}
-                    aria-pressed={mode === option}
-                    title={MODE_LABEL[option]}
-                    onClick={() => setMode(option)}
-                  >
-                    {mode === option && <motion.span layoutId="results-mode" className="segmented__knob" />}
-                    <span className="segmented__label">{option === "year_ago" ? "Ano anterior" : "Trimestre anterior"}</span>
-                  </button>
-                ))}
-              </fieldset>
-            }
+            title={bubblesTitle}
+            subtitle={growthSubtitle(mode)}
+            infoLabel="Como ler as bolhas"
+            info="Cada bolha é uma empresa: a variação do lucro no eixo horizontal, a da receita (em banco e seguradora, do resultado bruto) no vertical, e o tamanho é o peso na carteira. O canto marcado, acima e à direita do zero, é onde lucro e receita subiram: as bolhas dele são as que o título conta. Saiu do prejuízo conta como lucro maior; prejuízo menor, não. Não é ranking: mostra quem teve o quê no trimestre."
+            actions={<Segmented label="Comparar o trimestre" options={MODE_OPTIONS} value={mode} onChange={setMode} />}
           >
-            <ResultsBubbles entries={companies} mode={mode} />
+            <ResultsBubbles entries={companies} mode={mode} title={bubblesTitle} />
           </Panel>
-          <Panel title="Oito trimestres" info="O lucro líquido dos controladores de cada trimestre; barra para baixo, listrada, é prejuízo.">
+          <Panel
+            title={recordTitle(companies)}
+            subtitle={recordSubtitle(companies)}
+            infoLabel="Como ler os oito trimestres"
+            info="O lucro líquido dos controladores de cada trimestre, em cinza, com o mais novo em destaque; barra para baixo, listrada, é prejuízo. O título conta em quantas empresas o mais novo é o maior lucro (positivo) dos trimestres mostrados; empatar com o maior conta."
+          >
             <ul className="results-series">
               {companies.map((entry) => (
                 <SeriesCard key={entry.assetId} entry={entry} money={money} />
@@ -327,11 +329,14 @@ function UnsupportedList({ assets }: Readonly<{ assets: AssetResults[] }>) {
  */
 export function ResultsScreen() {
   const results = useResults();
+  // A resposta da tela, no topo: quantas empresas cresceram lucro e receita.
+  const summary = results.data ? resultsSummary(split(results.data.assets).companies) : null;
   return (
     <Page className="results">
       <PageHeader
         eyebrow="Análise"
         title="Resultados trimestrais"
+        summary={summary ?? undefined}
         infoLabel="Sobre os resultados"
         info={
           <>

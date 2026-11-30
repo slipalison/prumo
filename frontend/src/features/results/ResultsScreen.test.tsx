@@ -31,6 +31,10 @@ describe("Resultados trimestrais", () => {
     expect(await screen.findByRole("heading", { name: "Resultados trimestrais" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise/resultados");
     expect(screen.getByRole("link", { name: "Voltar à análise" })).toHaveAttribute("href", "#/analise");
+    // A resposta da tela, logo abaixo do título.
+    expect(
+      await screen.findByText("No trimestre mais novo, 4 de 5 empresas aumentaram lucro e receita contra um ano antes; VARE3 saiu do prejuízo."),
+    ).toBeInTheDocument();
   });
 
   it("mostra o trimestre mais novo com as duas comparações e a data de entrega", async () => {
@@ -77,27 +81,39 @@ describe("Resultados trimestrais", () => {
   it("as bolhas: quem tem as duas variações entra; prejuízo numa ponta fica fora, com o rótulo", async () => {
     setResults(demoResults());
     const { user } = renderApp("analise/resultados");
-    const chart = await screen.findByRole("region", { name: "Lucro × receita" });
+    // O título é a conclusão: quantas aumentaram lucro e receita, sem nomear a melhor.
+    const chart = await screen.findByRole("region", { name: "4 de 5 empresas aumentaram lucro e receita contra um ano antes" });
+    expect(chart).toHaveAccessibleDescription(/contra um ano antes; bolha = peso na carteira/);
     const data = within(chart).getByRole("table", { hidden: true });
     expect(within(data).getAllByRole("row", { hidden: true })).toHaveLength(5);
     expect(within(data).getByRole("rowheader", { name: "INDU3", hidden: true }).closest("tr")).toHaveTextContent("+25,0%");
     expect(within(chart).getByText(/Fora do gráfico: VARE3 \(lucro: saiu do prejuízo\)/)).toBeInTheDocument();
-    expect(within(chart).getByRole("img")).toHaveAccessibleName(/4 empresas/);
+    expect(within(chart).getByRole("img")).toHaveAccessibleName(/^4 de 5 empresas aumentaram .*\. 4 empresas no gráfico/);
+    // Cor só nas bolhas do canto da mensagem (lucro e receita subiram); a mineradora fica cinza.
+    expect(chart.querySelectorAll(".results-bubbles__dot.is-focus")).toHaveLength(3);
+    expect(chart.querySelectorAll(".results-bubbles__dot")).toHaveLength(4);
 
     // Contra o trimestre anterior, o varejo (de 2 para 12) entra com +500%.
     await user.click(within(chart).getByRole("button", { name: "Trimestre anterior" }));
     expect(within(chart).getByRole("button", { name: "Trimestre anterior" })).toHaveAttribute("aria-pressed", "true");
     expect(within(chart).queryByText(/Fora do gráfico/)).toBeNull();
     expect(within(data).getByRole("rowheader", { name: "VARE3", hidden: true }).closest("tr")).toHaveTextContent("+500,0%");
-    expect(within(chart).getByRole("img")).toHaveAccessibleName(/5 empresas/);
+    expect(within(chart).getByRole("img")).toHaveAccessibleName(/5 empresas no gráfico/);
+    expect(chart).toHaveAccessibleName("4 de 5 empresas aumentaram lucro e receita contra o trimestre anterior");
+    expect(chart.querySelectorAll(".results-bubbles__dot.is-focus")).toHaveLength(4);
+    // A escolha é lembrada neste navegador (o seletor de visão comum).
+    expect(window.localStorage.getItem("prumo.view.resultados.lucro-receita")).toBe("previous_quarter");
   });
 
   it("oito trimestres por empresa, com o prejuízo para baixo", async () => {
     setResults(demoResults());
     renderApp("analise/resultados");
-    const series = await screen.findByRole("region", { name: "Oito trimestres" });
+    const series = await screen.findByRole("region", { name: "4 de 5 com o maior lucro no trimestre mais novo" });
+    expect(series).toHaveAccessibleDescription("Lucro líquido por trimestre, de 4T24 a 3T26");
     const retail = within(series).getByRole("img", { name: /^VARE3/ });
     expect(retail.querySelectorAll(".mini-bars__bar.is-negative")).toHaveLength(5);
+    // Só o trimestre mais novo leva o destaque.
+    expect(retail.querySelectorAll(".mini-bars__bar.is-last")).toHaveLength(1);
     expect(retail).toHaveAccessibleName(/3º tri 2026: lucro R\$\s12\smi/);
     expect(within(series).getAllByText("4T24").length).toBeGreaterThan(0);
   });
@@ -112,7 +128,9 @@ describe("Resultados trimestrais", () => {
     // A média só dos meses com número (0,70% e 0,69%).
     expect(cell(knri, "Média do período")).toHaveTextContent("0,70%");
     expect(cell(knri, "Valor patrimonial por cota")).toHaveTextContent(/R\$\s99,00/);
-    expect(within(knri).getByRole("img")).toHaveAccessibleName(/set\/26: sem número/);
+    // O mês sem número fica marcado (uma marca baixa e vazada), com o motivo.
+    expect(within(knri).getByRole("img")).toHaveAccessibleName(/set\/2026: sem número, valor informado fora do possível/);
+    expect(within(knri).getAllByTestId("mini-bars-gap")).toHaveLength(1);
   });
 
   it("com o olho fechado, nenhum R$ aparece (nem no title nem no leitor de tela)", async () => {

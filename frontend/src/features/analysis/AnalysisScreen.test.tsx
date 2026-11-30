@@ -71,7 +71,8 @@ describe("tela Análise", () => {
     expect(screen.getByText(/Regra sem dado para medir fica de fora da conta/)).toBeInTheDocument();
     const verdict = card("Resumo");
     expect(verdict.getByText("13 pontos a ver")).toBeInTheDocument();
-    expect(verdict.getByText(/Das 26 regras que tinham o que medir, 13 passaram do seu limite/)).toBeInTheDocument();
+    // O veredito diz onde está a maior parte dos pontos.
+    expect(verdict.getByText("6 em Diversificação; 13 das 26 regras medidas passaram do limite.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ajustar as regras" })).toHaveAttribute("href", "#/ajustes/analise");
   });
 
@@ -316,9 +317,9 @@ describe("tela Análise", () => {
     ).toBeInTheDocument();
     expect(profile.getByText("Renda fixa 70,8%")).toBeInTheDocument();
     expect(profile.getByText("Renda variável 65,0%")).toBeInTheDocument();
-    expect(
-      profile.getByText("A renda variável está 35,8 pontos percentuais abaixo do que as suas metas pedem."),
-    ).toBeInTheDocument();
+    expect(profile.getByText(/^A renda variável está 35,8 p\.p\. abaixo do que as suas metas pedem\./)).toBeInTheDocument();
+    // A distância por classe está na Carteira.
+    expect(profile.getByRole("link", { name: "Ver por classe na Carteira" })).toHaveAttribute("href", "#/carteira");
     // Os limiares do Prumo ficam no ⓘ.
     await user.click(profile.getByRole("button", { name: "Como o perfil de risco é calculado" }));
     expect(profile.getByText(/até 30% em renda variável é conservador, até 70% é moderado e acima disso é arrojado/)).toBeInTheDocument();
@@ -329,7 +330,7 @@ describe("tela Análise", () => {
     analysisState().analysis = { ...base, profile: { ...base.profile, target: null } };
     const first = await openAnalysis();
     expect(card("Perfil de risco").getByText(/Defina as metas por classe, em Ajustes, Metas/)).toBeInTheDocument();
-    expect(card("Perfil de risco").queryByText(/pontos percentuais/)).not.toBeInTheDocument();
+    expect(card("Perfil de risco").queryByText(/p\.p\./)).not.toBeInTheDocument();
     first.unmount();
 
     analysisState().analysis = { ...base, profile: { ...base.profile, current: null } };
@@ -348,6 +349,7 @@ describe("tela Análise", () => {
     };
     await openAnalysis();
     expect(card("Perfil de risco").getByText("A sua carteira está no perfil que as suas metas pedem.")).toBeInTheDocument();
+    expect(card("Perfil de risco").queryByRole("link", { name: "Ver por classe na Carteira" })).not.toBeInTheDocument();
   });
 
   it("destaques: quem subiu e quem caiu, em preço e desde a compra", async () => {
@@ -637,7 +639,7 @@ describe("tela Análise", () => {
     analysisState().analysis = base;
     await openAnalysis();
     expect(card("Resumo").getByText("1 ponto a ver")).toBeInTheDocument();
-    expect(card("Resumo").getByText(/Das 33 regras que tinham o que medir, 1 passou do seu limite/)).toBeInTheDocument();
+    expect(card("Resumo").getByText("Em Rentabilidade: 1 das 33 regras medidas passou do limite.")).toBeInTheDocument();
   });
 
   it("mostra o erro com tentar de novo", async () => {

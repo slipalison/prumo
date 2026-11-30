@@ -22,6 +22,7 @@ import {
   FUND_TYPE_LABEL,
   GAP_TEXT,
   METHOD_LABEL,
+  pointsText,
   realRateText,
   type CeilingDraft,
 } from "../../lib/ceilingText";
@@ -201,7 +202,7 @@ function stockColumns(references: References, money: Money, onChoose: (item: Ite
         item.combined.value === null ? (
           <Missing why="sem nenhuma das duas" />
         ) : (
-          <strong className="reference__both">{money.brl(item.combined.value)}</strong>
+          <span className="reference__value">{money.brl(item.combined.value)}</span>
         ),
     },
     ...tailColumns(onChoose),
@@ -242,7 +243,7 @@ function fundColumns(
         item.combined.value === null ? (
           <Missing why="sem nenhuma das duas" />
         ) : (
-          <strong className="reference__both">{money.brl(item.combined.value)}</strong>
+          <span className="reference__value">{money.brl(item.combined.value)}</span>
         ),
     },
     ...tailColumns(onChoose),
@@ -253,7 +254,6 @@ function fundColumns(
 function Formulas({ references }: Readonly<{ references: References }>): ReactNode {
   const bazinYield = `${formatPercent(references.bazin_yield, Number.isInteger(references.bazin_yield) ? 0 : 2)} ao ano`;
   const market = references.market;
-  const pp = (value: number) => `${value.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} p.p.`;
   return (
     <>
       <span className="references__formula">
@@ -262,8 +262,8 @@ function Formulas({ references }: Readonly<{ references: References }>): ReactNo
       </span>
       <span className="references__formula">
         FIIs. VP: o patrimônio por cota do informe mensal da CVM. Rendimento: os proventos por cota de 12 meses divididos
-        pelo alvo do tipo. Tijolo: {realRateText(market)} + {pp(market.brick_premium)}. Papel: {cdiText(market)}, +{" "}
-        {pp(market.paper_premium)}. Híbrido: os dois, pela composição da carteira. Fundo de fundos: a média dos dois.
+        pelo alvo do tipo. Tijolo: {realRateText(market)} + {pointsText(market.brick_premium)}. Papel: {cdiText(market)}, +{" "}
+        {pointsText(market.paper_premium)}. Híbrido: os dois, pela composição da carteira. Fundo de fundos: a média dos dois.
       </span>
       <span className="references__formula">
         Pelas duas: o menor valor entre as duas referências; com uma só, é ela. O teto por método acompanha o método: o valor

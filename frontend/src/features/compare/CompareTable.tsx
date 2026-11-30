@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
 import type {
   CompareAsset,
@@ -170,6 +171,9 @@ function NotApplicableNotes({ notes }: Readonly<{ notes: Array<{ symbol: string;
  * A tabela lado a lado: uma coluna por ativo, uma linha por indicador, em
  * blocos (em comum, empresas, fundos) que só aparecem se algum ativo os tem.
  * O destaque é o maior ou o menor valor da linha, entre ativos do mesmo tipo.
+ * As colunas dos ativos têm a mesma largura, com teto (três ativos não se
+ * espalham pela tela), e os nomes dos ativos ficam só no cabeçalho do primeiro
+ * bloco: os outros levam o nome do bloco e seguem alinhados a ele.
  */
 export function CompareTable({ table, pending, error, onRetry }: Readonly<CompareTableProps>) {
   const money = useMoney();
@@ -185,20 +189,27 @@ export function CompareTable({ table, pending, error, onRetry }: Readonly<Compar
   }
   if (!table) return pending ? <Skeleton height={220} /> : null;
   const columns = columnsOf(table, money);
+  // Nos blocos depois do primeiro, os nomes das colunas ficam só para o leitor
+  // de tela: a linha do cabeçalho continua na tabela (e na conta das larguras),
+  // sem altura à vista.
+  const continued = columns.map((column) => ({ ...column, header: <span className="sr-only">{column.label}</span> }));
   const groups = (["general", "company", "fund"] as const)
     .map((group) => ({ group, rows: table.rows.filter((row) => row.group === group) }))
     .filter((entry) => entry.rows.length > 0);
   return (
-    <div className={cx("compare-table", pending && "is-refreshing")}>
-      {groups.map(({ group, rows }) => (
+    <div
+      className={cx("compare-table", pending && "is-refreshing")}
+      style={{ "--compare-cols": table.assets.length } as CSSProperties}
+    >
+      {groups.map(({ group, rows }, index) => (
         <section key={group} aria-label={GROUP_TITLE[group]}>
           <h3 className="section-title compare-table__group">{GROUP_TITLE[group]}</h3>
           <DataTable
             caption={`Indicadores: ${GROUP_TITLE[group]}`}
-            columns={columns}
+            columns={index === 0 ? columns : continued}
             rows={rows}
             rowKey={(row) => row.id}
-            className="compare-table__table"
+            className={cx("compare-table__table", index > 0 && "compare-table__table--continued")}
           />
           {group === "company" && <NotApplicableNotes notes={notApplicableNotes(table, rows)} />}
         </section>

@@ -1,8 +1,7 @@
-import type { Change, CompanyResults, Comparison, Quarter, TopLine } from "../../api/resultsTypes";
-import { formatPercent } from "../../lib/format";
-import { GAP_TEXT } from "../fundamentals/fundamentalsText";
+import type { Change, CompanyResults, Comparison, FundMonth, Quarter, TopLine } from "../../api/resultsTypes";
 import { MONTH_SHORT } from "../../lib/dates";
-
+import { formatSignedPercent, formatSignedPoints } from "../../lib/format";
+import { GAP_TEXT } from "../fundamentals/fundamentalsText";
 
 const parts = (iso: string) => iso.split("-").map(Number) as [number, number, number];
 
@@ -51,9 +50,7 @@ export type ChangeView = { text: string; tone: Tone; hint: string | null };
 
 /** `+25,0%` / `−3,2%`, de uma fração. */
 export function signedPercent(fraction: number): string {
-  const text = formatPercent(Math.abs(fraction) * 100, 1);
-  if (Math.abs(fraction) < 0.0005) return formatPercent(0, 1);
-  return fraction > 0 ? `+${text}` : `−${text}`;
+  return formatSignedPercent(fraction * 100, 1);
 }
 
 const PROFIT_LABEL = {
@@ -103,12 +100,9 @@ export function changeView(change: Change, line: "profit" | "top"): ChangeView {
   }
 }
 
-/** A diferença de margem em pontos: `+1,2 p.p.`. */
+/** A diferença de margem em pontos, de uma fração: `+1,2 p.p.`. */
 export function pointsText(fraction: number): string {
-  const points = fraction * 100;
-  const text = Math.abs(points).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  if (Math.abs(points) < 0.05) return "0,0 p.p.";
-  return `${points > 0 ? "+" : "−"}${text} p.p.`;
+  return formatSignedPoints(fraction * 100, 1);
 }
 
 export type BubbleMode = "year_ago" | "previous_quarter";
@@ -158,4 +152,35 @@ export function axisDomain(values: number[], cap = 2): [number, number] {
   const hi = Math.min(cap, Math.max(0.1, ...values));
   const pad = (hi - lo) * 0.08;
   return [lo - pad, hi + pad];
+}
+
+/** Um mês da série das barrinhas: o do informe, ou um que faltou entre dois informes (`filed: false`). */
+export type SeriesMonth = FundMonth & { filed: boolean };
+
+/** `2026-10-01` → o mês seguinte, `2026-11-01`. */
+function nextMonth(iso: string): string {
+  const [year, month] = iso.split("-").map(Number) as [number, number];
+  return month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+/**
+ * Os meses do primeiro ao último informe, sem pular nenhum: o mês que não
+ * veio no informe entra sem número, para o eixo do tempo não encolher e o
+ * buraco ficar à vista.
+ */
+export function monthSeries(months: readonly FundMonth[]): SeriesMonth[] {
+  const filed = new Map(months.map((m) => [m.reference_date.slice(0, 7), m]));
+  const first = months[0]?.reference_date;
+  const last = months.at(-1)?.reference_date;
+  if (!first || !last) return [];
+  const series: SeriesMonth[] = [];
+  for (let at = `${first.slice(0, 7)}-01`; at.slice(0, 7) <= last.slice(0, 7) && series.length < 240; at = nextMonth(at)) {
+    const found = filed.get(at.slice(0, 7));
+    series.push(
+      found
+        ? { ...found, filed: true }
+        : { reference_date: at, nav_per_share: { value: null, gap: null }, dividend_yield: { value: null, gap: null }, filed: false },
+    );
+  }
+  return series;
 }

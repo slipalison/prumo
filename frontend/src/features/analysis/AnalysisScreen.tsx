@@ -18,6 +18,7 @@ import { DimensionScores } from "./DimensionScores";
 import { HighlightsCard } from "./HighlightsCard";
 import { ProfileCard } from "./ProfileCard";
 import { ReferencesCard } from "./ReferencesCard";
+import { verdictHint } from "./analysisStory";
 import { useAnalysis } from "./useAnalysis";
 
 /**
@@ -115,15 +116,17 @@ function Report({ analysis }: Readonly<{ analysis: Analysis }>) {
  * ainda sem o que medir. São `<span>` porque vão dentro do `<output>`, que só
  * aceita conteúdo de frase; a coluna do veredito (flex) as empilha.
  */
-function VerdictLines({ attention, measured, calm }: Readonly<{ attention: number; measured: number; calm: boolean }>) {
+function VerdictLines({
+  dimensions,
+  attention,
+  measured,
+  calm,
+}: Readonly<{ dimensions: Analysis["dimensions"]; attention: number; measured: number; calm: boolean }>) {
   if (attention > 0) {
     return (
       <>
         <span className="analysis__count">{attentionText(attention)}</span>
-        <span className="analysis__hint">
-          Das {measured} {plural(measured, ["regra que tinha", "regras que tinham"])} o que medir,{" "}
-          {attention} {plural(attention, ["passou", "passaram"])} do seu limite.
-        </span>
+        <span className="analysis__hint">{verdictHint(dimensions, attention, measured)}</span>
       </>
     );
   }
@@ -148,7 +151,11 @@ function VerdictLines({ attention, measured, calm }: Readonly<{ attention: numbe
   );
 }
 
-/** O veredito em uma frase, com o perfil de risco logo abaixo. */
+/**
+ * O veredito em uma frase, com o perfil de risco logo abaixo: é a resposta da
+ * tela, no canto de cima à esquerda (quantos pontos passaram do limite e em que
+ * dimensão está a maior parte).
+ */
 function Verdict({ analysis }: Readonly<{ analysis: Analysis }>) {
   const measured = analysis.dimensions.reduce((sum, d) => sum + (d.score?.measured ?? 0), 0);
   const calm = analysis.attention_count === 0 && measured > 0;
@@ -158,7 +165,7 @@ function Verdict({ analysis }: Readonly<{ analysis: Analysis }>) {
       <div className="analysis__verdict-head">
         <Plumb state={calm ? "settled" : "idle"} size={44} label={calm ? "Prumo no eixo" : "Prumo"} />
         <output className="analysis__verdict-text">
-          <VerdictLines attention={analysis.attention_count} measured={measured} calm={calm} />
+          <VerdictLines dimensions={analysis.dimensions} attention={analysis.attention_count} measured={measured} calm={calm} />
         </output>
       </div>
       <ProfileCard profile={analysis.profile} />

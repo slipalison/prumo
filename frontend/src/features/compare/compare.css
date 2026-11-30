@@ -129,6 +129,35 @@
   margin: 0 0 var(--space-2);
 }
 
+/* Colunas de ativo de largura igual, com teto de ~180 px: a tabela não se
+   espalha pela tela e os blocos (cada um a sua tabela) ficam alinhados. Só na
+   tabela de verdade: empilhada (celular), cada linha é um bloco. */
+@container (min-width: 561px) {
+  .compare-table__table .data-table__table {
+    table-layout: fixed;
+    max-width: calc(15rem + var(--compare-cols, 1) * 11.25rem);
+  }
+
+  /* Toda coluna com largura própria: a conta da tabela fixa sai igual em
+     todos os blocos, mesmo nos que escondem o cabeçalho. */
+  .compare-table__table th,
+  .compare-table__table td {
+    width: 11.25rem;
+  }
+
+  .compare-table__table tr > :first-child {
+    width: 15rem;
+  }
+}
+
+/* O cabeçalho com os nomes dos ativos só no primeiro bloco; nos outros ele
+   fica para o leitor de tela (o título do bloco já diz o que vem). A linha
+   continua na tabela, sem altura: é ela que dá as larguras das colunas. */
+.compare-table__table--continued thead th {
+  padding-block: 0;
+  border-bottom: 0;
+}
+
 .compare-row-label {
   display: inline-flex;
   align-items: center;
@@ -146,6 +175,8 @@
 /* O destaque: neutro, sem cor de "bom" ou "ruim". O texto diz "maior" ou "menor". */
 .compare-mark {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: baseline;
   gap: var(--space-1);
   padding: 1px var(--space-2);
@@ -194,6 +225,28 @@
 
 .compare-legend__item {
   flex-wrap: wrap;
+}
+
+/* Com o rótulo na ponta das linhas, a legenda só mostra o que tem nota (linha
+   que falta, linha que começa depois); no painel estreito, onde os rótulos da
+   ponta saem (styles/chart.css), ela mostra todas as linhas, com o retorno. */
+@container (min-width: 480px) {
+  .compare-legend__item:not(.has-note) {
+    display: none;
+  }
+}
+
+/* O desenho com altura própria: sem ela, o SVG cresceria pela proporção do
+   viewBox e passaria de 400 px no painel largo. */
+.compare-returns .chart {
+  --chart-height: 240px;
+  grid-template-rows: var(--chart-height) auto;
+}
+
+@container page (min-width: 1500px) {
+  .compare-returns .chart {
+    --chart-height: 280px;
+  }
 }
 
 .compare__error {

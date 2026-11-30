@@ -4,7 +4,7 @@ export type MiniBar = {
   key: string;
   /** O rótulo curto do eixo ("3T26", "out/26"). */
   label: string;
-  /** `null`: sem número (a coluna fica vazia, com o motivo no `title`). */
+  /** `null`: sem número (uma marca baixa e vazada, com o motivo no `title`). */
   value: number | null;
   /** O que aparece ao passar o mouse: o período e o número (já mascarado). */
   title: string;
@@ -19,10 +19,11 @@ type MiniBarsProps = {
 };
 
 /**
- * Barras pequenas de uma série curta (oito trimestres, doze meses). Barra
- * negativa desce da linha do zero, com outra cor **e** outro desenho
- * (listrada), para a cor não ser a única pista; o número de cada uma está no
- * `title` e no resumo do leitor de tela.
+ * Barras pequenas de uma série curta (oito trimestres, doze meses), cinza com
+ * o período mais novo em destaque. Barra negativa desce da linha do zero, com
+ * outra cor **e** outro desenho (listrada), para a cor não ser a única pista;
+ * período sem número fica como uma marca baixa e vazada (o buraco não parece
+ * zero). O número de cada uma está no `title` e no resumo do leitor de tela.
  */
 export function MiniBars({ bars, label, highlightLast = true }: Readonly<MiniBarsProps>) {
   const known = bars.map((b) => b.value).filter((v): v is number => v !== null);
@@ -45,6 +46,7 @@ export function MiniBars({ bars, label, highlightLast = true }: Readonly<MiniBar
           return (
             <div key={bar.key} className="mini-bars__col" title={bar.title}>
               <div className="mini-bars__up" style={{ height: `${upShare}%` }}>
+                {value === null && <span className="mini-bars__gap" data-testid="mini-bars-gap" />}
                 {value !== null && value > 0 && (
                   <span className={cx("mini-bars__bar", last && "is-last")} style={{ height: `${(height / upShare) * 100}%` }} />
                 )}

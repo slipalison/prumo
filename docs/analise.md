@@ -220,8 +220,12 @@ que a fatia de renda variável merece. Os limiares são do Prumo:
 
 A tela mostra o perfil **de agora** (valor de mercado) e o perfil **das metas
 por classe** da pessoa (os pontos-base de cada classe), uma barra sob a outra no cartão do veredito, com a
-diferença em pontos percentuais. Sem ativos ou sem metas, diz o que falta. As
-duas misturas somam 100%.
+diferença em pontos percentuais ("A renda variável está 35,8 p.p. abaixo do que
+as suas metas pedem.") e o link "Ver por classe na Carteira", onde está a
+distância de cada classe. "No perfil das metas" usa a mesma folga do selo
+"abaixo do ideal" da Carteira (`IDEAL_TOLERANCE`, 0,5 p.p.), para as duas telas
+nunca se contradizerem. Sem ativos ou sem metas, diz o que falta. As duas
+misturas somam 100%.
 
 ## Destaques de 12 meses
 
@@ -270,7 +274,8 @@ FII esconde a troca de juro que move o preço dele).
 - **Pelas duas**: o **menor** valor entre Bazin e Graham; com uma referência só,
   é ela. Abaixo dele, o preço passa nos dois critérios (dividendos e lucro com
   patrimônio). Não é a média: a média deixaria passar um preço acima de uma das
-  duas.
+  duas. Na tabela ele tem o **mesmo tom** das outras colunas: destacá-lo o faria
+  parecer "o preço certo", e o Prumo não diz preço justo.
 
 ### FIIs: VP e Rendimento, pelo tipo do fundo
 
