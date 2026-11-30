@@ -160,7 +160,11 @@ describe("controles", () => {
     await user.click(yes);
     expect(yes).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("true")).toBeInTheDocument();
+    // A marca é a da escolha do app, igual no Sim e no Não: nada de verde de "bom".
+    expect(yes.querySelector(".answer__knob")).toHaveClass("segmented__knob");
+    expect(yes).not.toHaveClass("answer__pill--yes");
     await user.click(no);
+    expect(no.querySelector(".answer__knob")).toHaveClass("segmented__knob");
     expect(screen.getByText("false")).toBeInTheDocument();
     await user.click(no);
     expect(screen.getByText("null")).toBeInTheDocument();

@@ -36,6 +36,14 @@
   font-weight: 650;
 }
 
+/* O corte da regra da Análise, sob o número: neutro, menor que ele. */
+.fundamentals__rule {
+  display: block;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
 /* A coluna da folha é o contêiner (portfolio.css): três números por linha
    quando cabe, e o histórico em duas colunas, que têm rótulos longos. */
 @container (min-width: 420px) {

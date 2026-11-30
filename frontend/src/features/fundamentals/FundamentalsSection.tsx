@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { AnalysisRuleId } from "../../api/analysisTypes";
 import { useFundamentals } from "../../api/fundamentals";
 import type {
   CompanyFundamentals,
@@ -16,9 +17,10 @@ import { formatDay, formatPercent } from "../../lib/format";
 import { formatIsoDate } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useAnalysisConfig } from "../analysis/useAnalysis";
 import { FundMarketGrid, PriceToBook } from "./FundIndicators";
 import { Missing } from "./Missing";
-import { NOT_APPLICABLE_TEXT, UNSUPPORTED_TEXT, growthSign, notApplicableReason } from "./fundamentalsText";
+import { NOT_APPLICABLE_TEXT, QUALITY_CUTS, UNSUPPORTED_TEXT, cutNote, growthSign, notApplicableReason, type QualityCut } from "./fundamentalsText";
 import "./fundamentals.css";
 
 const percent = (figure: Figure) =>
@@ -42,6 +44,15 @@ const growth = (figure: Figure) => {
   if (figure.value === null) return <Missing gap={figure.gap} />;
   return `${growthSign(figure.value)}${formatPercent(Math.abs(figure.value) * 100)} a.a.`;
 };
+
+/** As regras de Qualidade ligadas pela pessoa: só elas dão referência ao número. */
+type Rules = ReadonlySet<AnalysisRuleId>;
+
+/** O número contra o corte da regra ligada, numa linha pequena e neutra sob ele. */
+function RuleNote({ cut, figure, rules }: Readonly<{ cut: QualityCut; figure: Figure; rules: Rules }>) {
+  const note = cutNote(cut, figure.value, rules);
+  return note ? <span className="fundamentals__rule">{note}</span> : null;
+}
 
 const count = (c: YearCount) => (c.known === 0 ? <Missing gap={c.gap} /> : `${c.positive} de ${c.known}`);
 
@@ -67,7 +78,7 @@ function fundSourceLine(fund: FundFundamentals): string {
   return `Fonte: CVM, informe mensal de ${formatIsoDate(fund.reference_date).slice(3)}${vacancyDate}${checked}.`;
 }
 
-function CompanyBody({ company, money }: Readonly<{ company: CompanyFundamentals; money: Money }>) {
+function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFundamentals; money: Money; rules: Rules }>) {
   const period = company.trailing;
   const reason = notApplicableReason(company.template, company.holding);
   const situation = company.issuer_status && company.issuer_status !== "FASE OPERACIONAL" ? company.issuer_status : null;
@@ -98,7 +109,10 @@ function CompanyBody({ company, money }: Readonly<{ company: CompanyFundamentals
             </div>
             <div>
               <dt>ROE</dt>
-              <dd>{percent(period.roe)}</dd>
+              <dd>
+                {percent(period.roe)}
+                <RuleNote cut={QUALITY_CUTS.roe} figure={period.roe} rules={rules} />
+              </dd>
             </div>
             <div>
               <dt>Margem líquida</dt>
@@ -106,7 +120,10 @@ function CompanyBody({ company, money }: Readonly<{ company: CompanyFundamentals
             </div>
             <div>
               <dt>Dív. líquida / EBITDA</dt>
-              <dd>{times(period.net_debt_to_ebitda)}</dd>
+              <dd>
+                {times(period.net_debt_to_ebitda)}
+                <RuleNote cut={QUALITY_CUTS.leverage} figure={period.net_debt_to_ebitda} rules={rules} />
+              </dd>
             </div>
             <div>
               <dt>Dív. líquida / PL</dt>
@@ -146,7 +163,7 @@ function CompanyBody({ company, money }: Readonly<{ company: CompanyFundamentals
   );
 }
 
-function FundBody({ fund, asset, money, rates }: Readonly<{ fund: FundFundamentals; asset: Asset; money: Money; rates: Rates }>) {
+function FundBody({ fund, asset, money, rates, rules }: Readonly<{ fund: FundFundamentals; asset: Asset; money: Money; rates: Rates; rules: Rules }>) {
   // O P/VP acompanha o preço ao vivo da carteira; o do servidor é o da última leitura.
   const price = asset.price_source === "missing" ? null : asset.unit_price;
   const nav = fund.nav_per_share.value;
@@ -165,11 +182,15 @@ function FundBody({ fund, asset, money, rates }: Readonly<{ fund: FundFundamenta
           <dt>P/VP</dt>
           <dd>
             <PriceToBook figure={priceToBook} />
+            <RuleNote cut={QUALITY_CUTS.priceToBook} figure={priceToBook} rules={rules} />
           </dd>
         </div>
         <div>
           <dt>Vacância física</dt>
-          <dd>{percent(fund.vacancy)}</dd>
+          <dd>
+            {percent(fund.vacancy)}
+            <RuleNote cut={QUALITY_CUTS.vacancy} figure={fund.vacancy} rules={rules} />
+          </dd>
         </div>
         <div>
           <dt>Patrimônio líquido</dt>
@@ -196,14 +217,18 @@ type FundamentalsSectionProps = { asset: Asset };
 
 /**
  * A parte "Fundamentos" da folha do ativo: os números da CVM da companhia ou
- * do FII, com a fonte e a data. Só em Ações Nacionais e FIIs; R$ passa pelo
- * olho de ocultar valores.
+ * do FII, com a fonte e a data. Quando a pessoa tem a regra de Qualidade
+ * ligada na Análise (ROE, dívida sobre EBITDA, P/VP, vacância), o número leva
+ * o corte dela escrito embaixo, em texto neutro. Só em Ações Nacionais e FIIs;
+ * R$ passa pelo olho de ocultar valores.
  */
 export function FundamentalsSection({ asset }: Readonly<FundamentalsSectionProps>) {
   const headingId = useId();
   const query = useFundamentals();
   const money = useMoney();
+  const config = useAnalysisConfig();
   if (asset.asset_class !== "br_stocks" && asset.asset_class !== "br_reits") return null;
+  const rules: Rules = new Set(config.data?.rules.filter((r) => r.enabled).map((r) => r.rule) ?? []);
   const entry = query.data?.assets.find((a) => a.asset_id === asset.id);
 
   let body;
@@ -215,7 +240,7 @@ export function FundamentalsSection({ asset }: Readonly<FundamentalsSectionProps
   } else if (!entry) {
     body = <p className="field__hint">{UNSUPPORTED_TEXT.pending}</p>;
   } else if (entry.kind === "company") {
-    body = <CompanyBody company={entry.company} money={money} />;
+    body = <CompanyBody company={entry.company} money={money} rules={rules} />;
     source = `${sourceLine(entry.company)}. EBITDA aproximado: EBIT + depreciação e amortização.`;
   } else if (entry.kind === "fund") {
     body = (
@@ -224,6 +249,7 @@ export function FundamentalsSection({ asset }: Readonly<FundamentalsSectionProps
         asset={asset}
         money={money}
         rates={query.data?.rates ?? { cdi_12m: null, real_rate: null }}
+        rules={rules}
       />
     );
     source = fundSourceLine(entry.fund);

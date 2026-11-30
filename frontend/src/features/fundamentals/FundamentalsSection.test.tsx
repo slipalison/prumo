@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { AssetFundamentals, CompanyFundamentals, FundFundamentals } from "../../api/fundamentalsTypes";
 import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
+import { analysisState } from "../../test/analysisHandlers";
 import { sampleFundMarket, samplePeriod, setFundamentals } from "../../test/fundamentalsHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
@@ -71,7 +72,7 @@ function fund(overrides: Partial<FundFundamentals> = {}): AssetFundamentals {
 
 async function openSection(symbol: RegExp, name: string) {
   const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+  await screen.findByRole("heading", { name: "A carteira está na meta?" });
   await rendered.user.click(screen.getByRole("button", { name: symbol }));
   const dialog = await screen.findByRole("dialog", { name });
   const section = within(dialog).getByRole("region", { name: "Fundamentos" });
@@ -85,6 +86,33 @@ const openSource = (user: UserEvent, section: HTMLElement) =>
 const value = (section: HTMLElement, label: string) => within(section).getByText(label).nextSibling as HTMLElement;
 
 describe("Fundamentos na folha do ativo", () => {
+  it("com a regra de Qualidade ligada, o número leva o corte dela escrito, em texto neutro", async () => {
+    setFundamentals([company()]);
+    const { section } = await openSection(/ITSA4/, "ITSA4");
+    await within(section).findByText("Últimos 12 meses, até 30/09/2026");
+    await waitFor(() => expect(value(section, "ROE")).toHaveTextContent("15,0%acima de 10% (sua regra)"));
+    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("1,0×abaixo de 3,0× (sua regra)");
+    // Margem líquida não tem regra com corte por empresa: fica só o número.
+    expect(value(section, "Margem líquida")).not.toHaveTextContent("sua regra");
+    expect(section.querySelector(".fundamentals__rule")).not.toHaveClass("is-up");
+  });
+
+  it("regra desligada: o número fica sem a referência", async () => {
+    const state = analysisState();
+    state.rules = state.rules.map((r) => (r.rule === "quality_roe" ? { ...r, enabled: false } : r));
+    setFundamentals([company()]);
+    const { section } = await openSection(/ITSA4/, "ITSA4");
+    await waitFor(() => expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("(sua regra)"));
+    expect(value(section, "ROE")).not.toHaveTextContent("sua regra");
+  });
+
+  it("FII: P/VP e vacância contra os cortes das regras, inclusive no empate", async () => {
+    setFundamentals([fund()]);
+    const { section } = await openSection(/KNRI11/, "KNRI11");
+    await waitFor(() => expect(value(section, "Vacância física")).toHaveTextContent("15,0%igual a 15% (sua regra)"));
+    expect(value(section, "P/VP")).toHaveTextContent("acima de 1,10 (sua regra)");
+  });
+
   it("mostra os números da companhia com o período, a fonte e a data", async () => {
     setFundamentals([company()]);
     const { section, user } = await openSection(/ITSA4/, "ITSA4");
@@ -325,7 +353,7 @@ describe("Fundamentos na folha do ativo", () => {
 
   it("cripto e renda fixa não têm a seção", async () => {
     const rendered = renderApp("carteira");
-    await screen.findByRole("heading", { name: "Tudo o que você tem, no eixo certo" });
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await rendered.user.click(screen.getByRole("button", { name: /BTC/ }));
     const dialog = await screen.findByRole("dialog", { name: "BTC" });
     expect(within(dialog).queryByRole("region", { name: "Fundamentos" })).toBeNull();
