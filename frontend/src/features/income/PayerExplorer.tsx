@@ -113,7 +113,8 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
       ? `${slice.label}: ${money.brl(slice.total)}, ${shareOf(slice)}. Ver quem está no grupo`
       : `${slice.label}: ${money.brl(slice.total)}, ${shareOf(slice)}`;
   const inGroup = group ? ` dentro de ${group.label}` : "";
-  const donutLabel = `Renda dos últimos 12 meses por pagador${inGroup}: ${rows.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ")}`;
+  const donutShares = rows.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ");
+  const donutLabel = `Renda dos últimos 12 meses por pagador${inGroup}: ${donutShares}`;
 
   return (
     <Panel

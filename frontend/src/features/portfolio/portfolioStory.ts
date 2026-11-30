@@ -137,7 +137,8 @@ export const PLAN_SUBTITLE = "Fatia de cada classe depois do aporte, com a meta;
 export function shareTitle(shares: ReadonlyArray<{ assetClass: AssetClass; share: number }>, when = ""): string | null {
   const largest = [...shares].sort((a, b) => b.share - a.share)[0];
   if (!largest || largest.share <= 0) return null;
-  return `${label(largest.assetClass)} é ${formatPercent(largest.share)} da carteira${when ? ` ${when}` : ""}`;
+  const moment = when ? ` ${when}` : "";
+  return `${label(largest.assetClass)} é ${formatPercent(largest.share)} da carteira${moment}`;
 }
 
 /** O que a rosca por classe mede, sob o título. */
@@ -149,6 +150,11 @@ const OF_CLASS: Partial<Record<AssetClass, string>> = {
   br_reits: "dos Fundos Imobiliários",
 };
 
+/** A classe com o artigo ("das Ações Nacionais"); as outras levam só "de" e o nome. */
+function ofClass(assetClass: AssetClass): string {
+  return OF_CLASS[assetClass] ?? `de ${label(assetClass)}`;
+}
+
 /**
  * O maior setor da classe e a parte dele: "Financeiro é 100,0% das Ações
  * Nacionais", "Tijolo é 55,4% dos Fundos Imobiliários". "Outros setores" e
@@ -158,14 +164,14 @@ const OF_CLASS: Partial<Record<AssetClass, string>> = {
 export function sectorTitle(slices: readonly SectorSlice[], assetClass: AssetClass): string | null {
   const largest = slices.find((s) => s.kind === "sector");
   if (!largest) return null;
-  return `${largest.label} é ${formatPercent(largest.percent)} ${OF_CLASS[assetClass] ?? `de ${label(assetClass)}`}`;
+  return `${largest.label} é ${formatPercent(largest.percent)} ${ofClass(assetClass)}`;
 }
 
 /** O que as barras de setor medem, sob o título. */
 export function sectorSubtitle(assetClass: AssetClass): string {
   return assetClass === "br_reits"
     ? "Parte de cada tipo de fundo no valor dos Fundos Imobiliários"
-    : `Parte de cada setor no valor ${OF_CLASS[assetClass] ?? `de ${label(assetClass)}`}`;
+    : `Parte de cada setor no valor ${ofClass(assetClass)}`;
 }
 
 /**

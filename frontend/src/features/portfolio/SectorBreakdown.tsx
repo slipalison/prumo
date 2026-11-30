@@ -55,12 +55,13 @@ function SectorBars({ slices, label }: Readonly<{ slices: SectorSlice[]; label: 
 /** A rosca com a lista ao lado: o nome e a fatia sempre escritos, a cor só ajuda a achar. */
 function SectorDonut({ slices, assetClass, label }: Readonly<{ slices: SectorSlice[]; assetClass: AssetClass; label: string }>) {
   const sectorCount = slices.filter((s) => s.kind === "sector").length;
+  const shares = slices.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ");
   return (
     <div className="sector-breakdown__body">
       <Donut
         size={104}
         thickness={12}
-        label={`${label}: ${slices.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ")}`}
+        label={`${label}: ${shares}`}
         segments={slices.map((s) => ({ key: s.key, value: s.value, color: s.color, label: s.label }))}
       >
         <strong className="donut__number donut__number--sm">{sectorCount}</strong>

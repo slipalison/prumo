@@ -43,6 +43,18 @@ function observedIn(months: number): (month: number) => number {
   };
 }
 
+/** Quantos anos pagaram em `m`: o último mês do trimestre trouxe quatro e os outros, cinco. */
+function quarterlyPaid(months: readonly number[], m: number): number {
+  if (!months.includes(m)) return 0;
+  return m === months[3] ? 4 : 5;
+}
+
+/** Quantos anos pagaram em `m` no fundo de pagamento irregular. */
+function scatteredPaid(m: number, first: number): number {
+  if (m % 4 === first % 4) return 3;
+  return m % 5 === 0 ? 1 : 0;
+}
+
 function planOf(kind: TypicalKind, seed: number): Plan {
   const first = (seed % 3) + 1;
   switch (kind) {
@@ -50,7 +62,7 @@ function planOf(kind: TypicalKind, seed: number): Plan {
       return { paid: FIVE, observed: FIVE, recent: () => true };
     case "quarterly": {
       const months = [first, first + 3, first + 6, first + 9];
-      return { paid: (m) => (months.includes(m) ? (m === months[3] ? 4 : 5) : 0), observed: FIVE, recent: (m) => months.includes(m) };
+      return { paid: (m) => quarterlyPaid(months, m), observed: FIVE, recent: (m) => months.includes(m) };
     }
     case "half_yearly":
       return { paid: (m) => (m === 6 || m === 12 ? 5 : 0), observed: FIVE, recent: (m) => m === 6 || m === 12 };
@@ -61,7 +73,7 @@ function planOf(kind: TypicalKind, seed: number): Plan {
     case "changed":
       return { paid: (m) => (m === 6 || m === 12 ? 5 : 4), observed: FIVE, recent: (m) => m === 6 || m === 12 };
     case "scattered":
-      return { paid: (m) => (m % 4 === first % 4 ? 3 : m % 5 === 0 ? 1 : 0), observed: FIVE, recent: (m) => m % 4 === first % 4 };
+      return { paid: (m) => scatteredPaid(m, first), observed: FIVE, recent: (m) => m % 4 === first % 4 };
     default:
       return { paid: () => 0, observed: FIVE, recent: () => false };
   }

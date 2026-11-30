@@ -18,6 +18,9 @@ const LINE = {
 
 type Landmark = { key: string; text: string; name: string; detail: string };
 
+/** O que o gráfico mede, sob o título. */
+const SUBTITLE = "Queda desde o maior valor da janela, em %";
+
 /**
  * Queda desde o pico, o gráfico "subaquático": 0% em cima (a carteira no
  * maior valor que já teve na janela) e a distância abaixo dele para baixo. A
@@ -102,7 +105,7 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
   return (
     <Panel
       title={title}
-      subtitle={`Queda desde o maior valor da janela, em %${summary ? `. ${summary}` : ""}`}
+      subtitle={summary ? `${SUBTITLE}. ${summary}` : SUBTITLE}
       info={info}
       infoLabel="Como ler a queda desde o pico"
       className="drawdown-card"

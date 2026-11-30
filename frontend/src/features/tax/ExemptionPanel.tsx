@@ -32,6 +32,7 @@ export function ExemptionPanel({ data }: Readonly<{ data: TaxMonths }>) {
   const percent = stocks.limit > 0 ? (stocks.sales / stocks.limit) * 100 : 0;
   const cryptoSales = crypto?.sales ?? 0;
   const lucro = at.past ? "foi" : "é";
+  const pagou = at.past ? "pagou" : "paga";
 
   return (
     <Panel
@@ -55,7 +56,7 @@ export function ExemptionPanel({ data }: Readonly<{ data: TaxMonths }>) {
       <p className={stocks.exempt ? "tax-meter__status" : "tax-meter__status tax-meter__over"}>
         {stocks.exempt
           ? `O lucro das ações em operação comum neste mês ${lucro} isento.`
-          : `Passou do limite: o lucro das ações neste mês ${at.past ? "pagou" : "paga"} 15%.`}
+          : `Passou do limite: o lucro das ações neste mês ${pagou} 15%.`}
         {month.doubts.includes("day_trade_in_stock_exemption") && <DoubtTip doubt="day_trade_in_stock_exemption" />}
       </p>
       {cryptoSales > 0 && crypto && (

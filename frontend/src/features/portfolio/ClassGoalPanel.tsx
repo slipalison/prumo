@@ -26,6 +26,7 @@ export function ClassGoalPanel({ classes, assetCount }: Readonly<ClassGoalPanelP
   const [view, setView] = useViewChoice<ClassView>("carteira.classes", ["bars", "donut"], "bars");
   const shares = classShares(classes);
   const held = classes.filter((c) => c.current_value > 0);
+  const heldShares = held.map((c) => `${CLASS_META[c.asset_class].label} ${formatPercent(c.current_percent)}`).join(", ");
   const title =
     view === "bars"
       ? (goalTitle(shares) ?? "Distância da meta")
@@ -51,7 +52,7 @@ export function ClassGoalPanel({ classes, assetCount }: Readonly<ClassGoalPanelP
           <Donut
             size={112}
             thickness={13}
-            label={`Carteira por classe: ${held.map((c) => `${CLASS_META[c.asset_class].label} ${formatPercent(c.current_percent)}`).join(", ")}`}
+            label={`Carteira por classe: ${heldShares}`}
             segments={classes.map((c) => ({
               key: c.asset_class,
               value: c.current_value,

@@ -50,7 +50,9 @@ function Stack({ holdings }: Readonly<{ holdings: readonly Holding[] }>) {
   const named = holdings.slice(0, NAMED);
   const rest = holdings.slice(NAMED);
   const restPercent = rest.reduce((sum, h) => sum + h.percent, 0);
-  const summary = `${named.map((h) => `${h.name} ${formatPercent(h.percent)}`).join(", ")}${rest.length > 0 ? `, outros ${rest.length} ${formatPercent(restPercent)}` : ""}`;
+  const namedSummary = named.map((h) => `${h.name} ${formatPercent(h.percent)}`).join(", ");
+  const restSummary = rest.length > 0 ? `, outros ${rest.length} ${formatPercent(restPercent)}` : "";
+  const summary = namedSummary + restSummary;
   return (
     <>
       <div className="hist-stack" role="img" aria-label={`Peso de cada ativo na carteira: ${summary}`}>
@@ -136,7 +138,7 @@ function Time({ history }: Readonly<{ history: AllocationHistory }>) {
   const grid = useMemo(() => monthGrid(history.points), [history.points]);
   const series = useMemo(() => concentrationSeries(grid), [grid]);
   const last = history.points.at(-1);
-  const lastStats = series.filter((c): c is Concentration => c !== null).at(-1) ?? null;
+  const lastStats = series.findLast((c): c is Concentration => c !== null) ?? null;
   const name = last ? (holdingsAt(last, history.assets)[0]?.name ?? "") : "";
   const effective: ChartSeries[] = [
     {
@@ -144,7 +146,7 @@ function Time({ history }: Readonly<{ history: AllocationHistory }>) {
       label: "Ativos de mesmo peso",
       color: "var(--series-focus)",
       weight: "focus",
-      values: series.map((c) => c && c.effective),
+      values: series.map((c) => c?.effective ?? null),
     },
   ];
   const largest: ChartSeries[] = [
@@ -152,11 +154,12 @@ function Time({ history }: Readonly<{ history: AllocationHistory }>) {
       key: "largest",
       label: "Maior posição",
       color: "var(--series-context)",
-      values: series.map((c) => c && c.largest),
+      values: series.map((c) => c?.largest ?? null),
     },
   ];
   const first = grid.dates[0] ?? "";
   const end = grid.dates.at(-1) ?? "";
+  const largestName = name ? ` (${name})` : "";
   return (
     <div className="hist-pair">
       <figure className="hist-figure">
@@ -178,7 +181,7 @@ function Time({ history }: Readonly<{ history: AllocationHistory }>) {
           format={(v) => formatPercent(v)}
           formatTick={(v, step) => formatPercent(v, tickDigits(step))}
           endLabels
-          label={`Maior posição de ${isoDay(first, true)} a ${isoDay(end, true)}: ${lastStats ? formatPercent(lastStats.largest) : "sem dado"}${name ? ` (${name})` : ""} no último mês.`}
+          label={`Maior posição de ${isoDay(first, true)} a ${isoDay(end, true)}: ${lastStats ? formatPercent(lastStats.largest) : "sem dado"}${largestName} no último mês.`}
         />
       </figure>
     </div>

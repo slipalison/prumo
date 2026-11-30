@@ -83,8 +83,9 @@ function positionText(asset: ProgramAsset, position: ProgramPosition, fmt: Forma
       : `${quantity} ${plural(position.quantity, [one, many])}`;
   const issuer = issuerText(asset, withName);
   const unitName = asset.instrument === "crypto" ? "unidade" : one;
+  const issuerNote = issuer ? ` (${issuer})` : "";
   return (
-    `${what}${issuer ? ` (${issuer})` : ""}. ` +
+    `${what}${issuerNote}. ` +
     `Custo de aquisição: ${fmt.brl(position.total_cost)}, preço médio de ${fmt.brl(position.average_price)} por ${unitName}.`
   );
 }
@@ -120,8 +121,9 @@ export type Field = {
 /** Os campos de um item de Bens e Direitos, na ordem da ficha. */
 export function assetFields(asset: ProgramAsset, year: number, fmt: Formatters): Field[] {
   const groupName = ASSET_GROUP[asset.group];
+  const groupSuffix = groupName ? ` – ${groupName}` : "";
   const fields: Field[] = [
-    { label: "Grupo", shown: `${asset.group}${groupName ? ` – ${groupName}` : ""}`, copy: asset.group },
+    { label: "Grupo", shown: `${asset.group}${groupSuffix}`, copy: asset.group },
     {
       label: "Código",
       shown: `${asset.code} – ${irpfLabel(asset.group, asset.code, asset.label)}`,
@@ -310,12 +312,15 @@ export function paidExchangeDarf(month: ProgramMonth): number | null {
 
 // ---------------------------------------------------------------------- CSV --
 
+/** O que cabe numa célula do CSV: texto, número ou vazio. */
+type CsvValue = string | number | null;
+
 /**
  * Uma célula de CSV: entre aspas quando tem separador, aspas, quebra ou
  * espaço na ponta; texto que começa com `=`, `+`, `-`, `@` ou tabulação ganha
  * um apóstrofo na frente, para o Excel não o ler como fórmula.
  */
-export function csvCell(value: string | number | null): string {
+export function csvCell(value: CsvValue): string {
   if (value === null) return "";
   if (typeof value === "number") return fieldAmount(value);
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
@@ -327,7 +332,7 @@ export function csvCell(value: string | number | null): string {
  * do Windows lê como ANSI e estraga o acento), separador `;` (a vírgula é o
  * decimal) e fim de linha CRLF. Número com vírgula decimal e sem milhar.
  */
-export function csvText(rows: ReadonlyArray<ReadonlyArray<string | number | null>>): string {
+export function csvText(rows: ReadonlyArray<ReadonlyArray<CsvValue>>): string {
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(";")).join("\r\n")}\r\n`;
 }
 
@@ -385,7 +390,7 @@ export function incomeCsv(rows: IncomeRow[]): string {
 
 /** A renda variável em linhas: ficha, mês, campo, valor (o que é texto, como a alíquota, vai escrito). */
 export function variableIncomeCsv(months: ProgramMonth[]): string {
-  const rows: Array<Array<string | number | null>> = [["Ficha", "Mês", "Campo", "Valor (R$)", "Observação"]];
+  const rows: Array<Array<CsvValue>> = [["Ficha", "Mês", "Campo", "Valor (R$)", "Observação"]];
   for (const month of months.filter((m) => m.has_entries)) {
     for (const block of variableBlocks(month, REAL)) {
       for (const field of [...block.entries, ...block.computed.rows.flatMap((row) => row.cells)]) {
@@ -399,7 +404,7 @@ export function variableIncomeCsv(months: ProgramMonth[]): string {
 }
 
 export function darfsCsv(months: ProgramMonth[], year: number): string {
-  const rows: Array<Array<string | number | null>> = [
+  const rows: Array<Array<CsvValue>> = [
     ["Período de apuração", "Código", "Vencimento", "Valor (R$)", "Pago", "Valor marcado como pago (R$)"],
   ];
   for (const month of months) {

@@ -77,7 +77,8 @@ function singlePhrase(entry: StoryEntry, mode: BubbleMode): string {
   const profit = changeView(comparison.net_income, "profit").text;
   const top = changeView(comparison.top_line, "top").text;
   const numeric = comparison.net_income.kind === "percent" || comparison.net_income.kind === "unchanged";
-  return `${entry.symbol}: ${numeric ? `lucro ${profit}` : profit} e receita ${top}`;
+  const profitPhrase = numeric ? `lucro ${profit}` : profit;
+  return `${entry.symbol}: ${profitPhrase} e receita ${top}`;
 }
 
 /** A contagem: "4 de 5 empresas aumentaram lucro e receita", "As 5 empresas…", "Nenhuma das 5…". */

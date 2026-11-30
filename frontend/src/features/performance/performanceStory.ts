@@ -7,7 +7,7 @@ import type {
 } from "../../api/performanceTypes";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
-import { formatPercent, formatPoints, formatSignedPercent } from "../../lib/format";
+import { formatPercent, formatPoints, formatSignedPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { direction, excessOver, percentOf, relationWord } from "../../lib/story";
 import type { BridgeMonth } from "./bridgeMonths";
@@ -251,10 +251,8 @@ export function bridgeTitle(
   if (moved === "up") made = `o mercado somou ${money.compact(market)}`;
   else if (moved === "down") made = `o mercado tirou ${money.compact(Math.abs(market))}`;
   const beat = months.filter((m) => direction(m.market - m.contributions) === "up").length;
-  const count =
-    beat === 0
-      ? "o mercado não passou do aporte em nenhum mês"
-      : `o mercado passou do aporte em ${beat} de ${months.length} ${months.length === 1 ? "mês" : "meses"}`;
+  const monthWord = plural(months.length, ["mês", "meses"]);
+  const count = beat === 0 ? "o mercado não passou do aporte em nenhum mês" : `o mercado passou do aporte em ${beat} de ${months.length} ${monthWord}`;
   return `${capitalize(span)}, ${put} e ${made}; ${count}`;
 }
 

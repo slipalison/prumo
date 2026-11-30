@@ -99,7 +99,8 @@ function AssetCard({ asset, year, fmt, onCopy }: Readonly<{ asset: ProgramAsset;
 }
 
 function incomeContext(row: IncomeRow): string {
-  return `código ${row.code}${row.symbols.length > 0 ? `, ${row.name ?? row.symbols.join(", ")}` : ""}`;
+  const who = row.symbols.length > 0 ? `, ${row.name ?? row.symbols.join(", ")}` : "";
+  return `código ${row.code}${who}`;
 }
 
 function IncomeCard({ row, fmt, onCopy }: Readonly<{ row: IncomeRow; fmt: Formatters; onCopy: CopyFn }>) {
