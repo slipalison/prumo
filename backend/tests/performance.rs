@@ -404,6 +404,36 @@ async fn daily_job_is_idempotent_and_separates_flow_from_return(
     assert_eq!(rows[1]["weight_percent"], 30.9816);
     assert_eq!(rows[1]["benchmark"]["code"], "cdi");
     assert!(rows[1]["benchmark"]["return_percent"].as_f64().unwrap() > 0.0);
+    // De onde veio o retorno: o dia 2 dividido entre os dois ativos. KNRI11
+    // ganhou 2.250 − 740 − 10 − 1.420 = 80 de preço sobre os 2.420 de ontem,
+    // mais o custo da compra (+10) que a cota repartiu por todo o dinheiro;
+    // o CDB, 10. 80/2.420 × 3.260/3.250 + 10/3.250 = 3,6237 p.p. e 10/2.420 ×
+    // 3.260/3.250 = 0,4145 p.p.: somam os 4,0381% da carteira. Com duas
+    // casas, os maiores restos levam o CDB a 0,42 para a soma dar 4,04.
+    let attribution = get(&app.router, "/api/v1/performance/attribution?period=all").await;
+    assert_eq!(attribution.status, StatusCode::OK, "{}", attribution.text);
+    assert_eq!(
+        attribution.body["window"]["from"],
+        Value::String(day1.to_string())
+    );
+    assert_eq!(attribution.body["return_percent"], 4.0381);
+    assert_eq!(attribution.body["total_pp"], 4.04);
+    let by_class = attribution.body["classes"].as_array().unwrap();
+    assert_eq!(by_class.len(), 2, "{by_class:?}");
+    assert_eq!(by_class[0]["asset_class"], "br_reits");
+    assert_eq!(by_class[0]["contribution_pp"], 3.62);
+    assert_eq!(by_class[0]["return_percent"], 6.1054);
+    assert_eq!(by_class[0]["average_weight_percent"], 58.6777);
+    assert_eq!(by_class[0]["from"], Value::String(day1.to_string()));
+    assert_eq!(by_class[1]["asset_class"], "fixed_income");
+    assert_eq!(by_class[1]["contribution_pp"], 0.42);
+    assert_eq!(by_class[1]["return_percent"], 1.0);
+    let by_asset = attribution.body["assets"].as_array().unwrap();
+    assert_eq!(by_asset.len(), 2);
+    assert_eq!(by_asset[0]["label"], "KNRI11");
+    assert_eq!(by_asset[0]["asset_class"], "br_reits");
+    assert_eq!(by_asset[0]["contribution_pp"], 3.62);
+    assert_eq!(by_asset[1]["contribution_pp"], 0.42);
     let ifix = get(
         &app.router,
         "/api/v1/performance?period=all&benchmarks=ifix",
@@ -504,6 +534,11 @@ async fn each_person_sees_only_their_own_series(db: &Database, dir: &tempfile_di
     assert_eq!(classes.status, StatusCode::OK, "{}", classes.text);
     assert_eq!(classes.body["window"], Value::Null);
     assert_eq!(classes.body["classes"], json!([]));
+    let attribution = get(&other.router, "/api/v1/performance/attribution?period=all").await;
+    assert_eq!(attribution.status, StatusCode::OK, "{}", attribution.text);
+    assert_eq!(attribution.body["window"], Value::Null);
+    assert_eq!(attribution.body["total_pp"], Value::Null);
+    assert_eq!(attribution.body["assets"], json!([]));
 }
 
 async fn rejects_unknown_period_and_index(db: &Database, dir: &tempfile_dir::Dir) {
@@ -520,6 +555,8 @@ async fn rejects_unknown_period_and_index(db: &Database, dir: &tempfile_dir::Dir
     assert_eq!(bad_index.status, StatusCode::UNPROCESSABLE_ENTITY);
     let bad_classes = get(&app.router, "/api/v1/performance/classes?period=semana").await;
     assert_eq!(bad_classes.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let bad_attribution = get(&app.router, "/api/v1/performance/attribution?period=semana").await;
+    assert_eq!(bad_attribution.status, StatusCode::UNPROCESSABLE_ENTITY);
     for period in ["2y", "5y"] {
         let ok = get(&app.router, &format!("/api/v1/performance?period={period}")).await;
         assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);

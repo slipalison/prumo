@@ -1469,6 +1469,60 @@ de `GET /performance`); a série das classes é refeita na leitura, sem gravar.
   ([desempenho.md](desempenho.md#fontes)).
 - `period` inválido é `422`. Método em [desempenho.md](desempenho.md#por-classe).
 
+### `GET /api/v1/performance/attribution?period=12m`
+
+De onde veio o retorno: quanto cada classe e cada ativo fizeram da
+rentabilidade da carteira no período, em pontos percentuais. A cada dia, o
+peso da véspera vezes o retorno do dia (com os proventos no ativo que pagou e
+o custo da compra no ativo comprado), e os dias encadeados pelo GRAP: as
+contribuições somam a rentabilidade da carteira pelo método de cotas, a mesma
+de `GET /performance` no mesmo `period`. Refeito na leitura, sem gravar.
+Método, fórmula e exemplo em [desempenho.md](desempenho.md#de-onde-veio-o-retorno).
+
+```json
+{
+  "period": "all",
+  "rebuilding_since": null,
+  "window": { "from": "2026-11-26", "to": "2026-11-27" },
+  "return_percent": 4.0381,
+  "total_pp": 4.04,
+  "classes": [
+    { "asset_class": "br_reits", "contribution_pp": 3.62, "return_percent": 6.1054,
+      "average_weight_percent": 58.6777, "from": "2026-11-26", "to": "2026-11-27" },
+    { "asset_class": "fixed_income", "contribution_pp": 0.42, "return_percent": 1.0,
+      "average_weight_percent": 41.3223, "from": "2026-11-26", "to": "2026-11-27" }
+  ],
+  "assets": [
+    { "asset_id": "9b1c…", "label": "KNRI11", "asset_class": "br_reits", "contribution_pp": 3.62,
+      "return_percent": 6.1054, "average_weight_percent": 58.6777, "from": "2026-11-26", "to": "2026-11-27" },
+    { "asset_id": "4e07…", "label": "CDB Fictício", "asset_class": "fixed_income", "contribution_pp": 0.42,
+      "return_percent": 1.0, "average_weight_percent": 41.3223, "from": "2026-11-26", "to": "2026-11-27" }
+  ]
+}
+```
+
+- `return_percent`: a rentabilidade da carteira no período, com 4 casas (a de
+  `GET /performance`); `total_pp`, a mesma com 2 casas. `null`, com listas
+  vazias, sem série (`window: null`) ou sem dia medido.
+- `contribution_pp`: em pontos percentuais, com 2 casas, arredondadas pelos
+  maiores restos: as classes somam exatamente `total_pp`, e os ativos também.
+  Nenhuma se afasta do valor exato 0,01 ou mais.
+- `classes[]` e `assets[]` vêm da maior contribuição para a menor. Entram as
+  classes e os ativos que tiveram dinheiro em algum dia do período, ou que
+  pagaram provento nele. `label` é o nome que a tela mostra (o ticker; o nome,
+  no Tesouro e na renda fixa por valor).
+- `return_percent` de cada linha: a rentabilidade própria pelo método de
+  cotas, nos dias em que teve dinheiro (a da classe é a de
+  `GET /performance/classes`); `null` quando não teve dinheiro em nenhum dia
+  (só um provento pago depois de vender tudo, que conta na contribuição).
+- `average_weight_percent`: a média do peso de cada véspera em todos os dias
+  medidos do período; as classes somam 100.
+- `from`/`to`: o primeiro dia medido (a base do período, ou o dia em que
+  recebeu o primeiro dinheiro) e o último (o fim do período, ou o dia em que
+  zerou); `null` sem dia com dinheiro.
+- `rebuilding_since` como em `GET /history/net-worth`. `period` inválido é
+  `422`.
+
 ### `GET /api/v1/risk?window=12m`
 
 Risco da carteira e de cada ativo na janela: volatilidade anualizada, retorno,

@@ -6,10 +6,11 @@ número é calculado, de onde vêm as séries e o que ele ainda não sabe.
 A regra pura está em `backend/src/domain/performance.rs` (a cota, os índices,
 os períodos, os meses), `backend/src/domain/retro.rs` (o dia refeito a partir
 do livro), `backend/src/domain/net_worth.rs` (patrimônio × aportado),
-`backend/src/domain/class_returns.rs` (por classe) e
+`backend/src/domain/class_returns.rs` (por classe),
+`backend/src/domain/attribution.rs` (de onde veio o retorno) e
 `backend/src/domain/monthly_stats.rs` (melhor e pior mês, contagens); a tarefa
-diária, a reconstrução e a leitura, em `backend/src/performance.rs` e
-`backend/src/performance/classes.rs`; as fontes, em `backend/src/history/` e
+diária, a reconstrução e a leitura, em `backend/src/performance.rs`,
+`backend/src/performance/classes.rs` e `backend/src/performance/attribution.rs`; as fontes, em `backend/src/history/` e
 `backend/src/treasury/history.rs`.
 
 ## Método de cotas (TWR)
@@ -408,6 +409,27 @@ R$ 10,00; da base de D2 (R$ 2.840,00), aportes −R$ 519,50 (a venda), mercado
 Os atalhos de período são os da tela (Mês, Ano atual, 12 meses, 2 anos, 5 anos,
 Tudo) e valem para todos os painéis.
 
+### Mês a mês
+
+A segunda visão do painel ("Linhas | Mês a mês") é a mesma ponte, um mês por
+vez, montada na tela a partir dos pontos de `GET /history/net-worth`
+(`features/performance/bridgeMonths.ts`): para cada mês, o último dia dele
+menos o último dia do mês anterior (no primeiro mês, o fechamento de base; sem
+base, o zero de antes do primeiro lançamento):
+
+- **aporte** = Δ aplicado (negativo no mês em que se resgatou mais do que se
+  pôs: a barra vai para baixo do zero);
+- **mercado** = Δ ganho (o que o preço fez);
+- **proventos** = Δ proventos recebidos;
+- a **soma do mês** = aporte + mercado + proventos (o traço que liga os meses).
+
+Os meses somam a ponte do período (a soma telescópica dá o mesmo `summary`). O
+primeiro e o último mês podem estar pela metade (a base no meio do mês, o mês
+corrente): o balão e a tabela do leitor de tela dizem os dias ("nov/2026 (de
+23/11 a 25/11)"). O título soma o aporte e o mercado no período e conta em
+quantos meses o mercado passou do aporte; com o olho fechado, nenhum R$ nem
+sentido aparece (título, eixo, balão, valor escrito e tabela).
+
 ## Por classe
 
 O peso de cada classe e a rentabilidade dela no período, ao lado do índice da
@@ -460,6 +482,111 @@ A série das classes é refeita **na hora da leitura**, sem gravar nada (para
 "Tudo", desde o primeiro lançamento): é a mesma conta da reconstrução, uma vez
 por pedido.
 
+## De onde veio o retorno
+
+`GET /performance/attribution?period=` diz quanto cada classe e cada ativo
+fizeram da rentabilidade da carteira no período, em pontos percentuais
+(`domain/attribution.rs`, `performance/attribution.rs`). A pergunta é "quem fez
+o resultado?" (o "Por classe" responde "cada classe bateu o índice dela?").
+
+**Por que não peso de hoje × retorno do período.** Quem aporta todo mês muda os
+pesos no meio do caminho: o ativo que recebeu o aporte grande em dezembro pesa
+hoje muito mais do que pesou no ano. A conta certa pesa cada dia pelo peso
+daquele dia.
+
+**O dia.** Com `P` o patrimônio, `F` o fluxo, `R` os proventos e `C` o custo da
+compra do dia (os mesmos da cota), o retorno do dia é
+`1 + r = (P − F + R − C) / P_ontem × P / (P − C)`. O ganho de cada ativo `i` no
+dia, em reais, é
+
+`G_i = P_i − F_i + R_i − C_i − P_i,ontem`
+
+e a soma dos `G_i` é `P − F + R − C − P_ontem`. Por isso o retorno do dia se
+reparte sem sobra:
+
+`c_i = G_i / P_ontem × k + C_i / (P − C)`, com `k = P / (P − C)` (`k = 1` sem
+custo de compra)
+
+`G_i / P_ontem` é o peso de ontem vezes o retorno do ativo no dia,
+`w_i(t−1) × r_i(t)`; o custo da compra, que a cota divide por todo o dinheiro
+do dia, volta para o ativo que foi comprado. A soma dos `c_i` é `r`. Os pesos
+e os fluxos de cada ativo saem das posições de cada dia (as mesmas de
+`portfolio_snapshots.positions`, refeitas do livro e dos preços guardados na
+hora da leitura) e dos lançamentos do dia; o fluxo separa aporte de
+rendimento exatamente como na cota (`net_flow`, `purchase_cost`).
+
+**O retorno de cada dia é o da série gravada**: `q_t / q_{t−1} − 1` com as
+cotas de `portfolio_snapshots` (e a parcial de hoje). Os centavos que o
+patrimônio e os fluxos arredondam, e as 12 casas da cota, deixam uma sobra
+minúscula entre `Σ c_i` e esse retorno; ela é repartida pelo peso de ontem
+(`w_i(t−1)`), e cada dia fecha exatamente com a cota.
+
+**O período: encadeamento GRAP.** Retornos diários não se somam (o período é
+`Π (1 + r_t) − 1`). A contribuição de cada dia é levada para a moeda do começo
+do período, multiplicada pelo quanto a carteira tinha crescido até a véspera:
+
+`contribuição_i = Σ_t c_i(t) × Π_{s<t} (1 + r_s)`
+
+É o encadeamento do GRAP (o mesmo do Frongello para contribuição sem
+referência). A soma das contribuições é `Σ_t r_t × Π_{s<t} (1 + r_s)`, que se
+desmancha em `Π (1 + r_t) − 1`: **o retorno da carteira pelo método de cotas,
+sem resíduo**. Escolhido no lugar do Carino (que pede logaritmo e reparte um
+fator de suavização por todo o período) e do Menchero (que espalha uma
+correção pelos dias): o GRAP é exato em aritmética decimal e fácil de dizer —
+cada real que o ativo ganhou num dia vale o que a carteira valia naquele dia.
+O custo: o mesmo ganho em pontos pesa um pouco mais no fim de um período de
+alta do que no começo, porque a carteira já estava maior.
+
+**Arredondamento.** A API manda `contribution_pp` com 2 casas, arredondadas
+pelos maiores restos de forma que as classes somem exatamente `total_pp` (a
+rentabilidade com 2 casas, arredondada das 4 de `GET /performance`), e os
+ativos também. Nenhuma linha se afasta do valor exato um centésimo de ponto
+ou mais. Por isso a tela mostra a contribuição com 2 casas (e não 1, como
+outros p.p.): ela soma uma rentabilidade, que tem 2.
+
+**Casos de borda.**
+
+- **Ativo vendido no meio** entra pelos dias em que esteve: peso zero depois da
+  venda, e a nota "até DD/MM" na tela. Ativo que entrou no meio, "desde DD/MM".
+- **Proventos contam no ativo que pagou**, na data de pagamento. O pago depois
+  de vender tudo entra na contribuição (a carteira recebeu o dinheiro) mas não
+  na rentabilidade própria do ativo (não há cota dele para aumentar, como no
+  "Por classe"); sem nenhum dia com dinheiro, `return_percent: null` e a nota
+  "só proventos".
+- **Mês com resgate**: a retirada é fluxo, não perda; o ganho do dia é o do
+  preço sobre o que havia.
+- **Carteira com poucos dias** (série mais nova que o período): mede da
+  primeira foto, como a rentabilidade; com um fechamento só, nada a repartir.
+- **Classe sem índice** (Renda Fixa Internacional) não muda nada aqui: a
+  atribuição não compara com índice.
+- O **peso médio** é a média dos pesos de cada véspera, em todos os dias do
+  período (dias corridos; o fim de semana repete a sexta); a **rentabilidade**
+  de cada linha é a própria, pelo método de cotas, nos dias em que teve
+  dinheiro (a da classe é a do "Por classe", com diferença só de
+  arredondamento).
+
+**Exemplo (fictício, `the_documented_example`).** Uma ação e um FII de R$ 1.000
+cada na base. No dia 1 a ação sobe 10% (1.100) e o FII cai 5% (950): `r =
+2.050 / 2.000 − 1 = +2,5%`, a ação +5 p.p. e o FII −2,5 p.p. No dia 2 a ação
+fica parada; o FII recebe um aporte de R$ 1.045 pelo fechamento (10 cotas a
+R$ 104,50), sobe 10% sobre as cotas de ontem (950 → 1.045, ganho de 95) e paga
+R$ 20 de rendimento: `r = (1.100 + 2.090 − 1.045 + 20) / 2.050 − 1 = +5,6098%`,
+todo do FII (115 / 2.050). Período: `1,025 × 1,056098 − 1 = +8,25%`. O dia 2
+vale em reais da base `115 / 2.050 × 1,025 = 115 / 2.000 = +5,75 p.p.`; o FII
+soma `−2,5 + 5,75 = +3,25 p.p.` e a ação `+5 p.p.`: `3,25 + 5 = 8,25`. Pelo
+peso de hoje × retorno do período, o FII (que hoje é 2/3 da carteira) levaria
+quase todo o mérito.
+
+Conferido com proptest (`contributions_add_up_to_the_portfolio`): com três
+ativos, compras e vendas no meio (até zerar), preço pago acima ou abaixo do
+fechamento e proventos em datas quaisquer, a soma das contribuições — por
+ativo e por classe — fica a menos de `1e-15` (na fração) da rentabilidade da
+carteira pelo método de cotas na mesma janela; arredondadas a 2 casas, somam
+exatamente a rentabilidade arredondada; o peso médio soma 100%; e a
+rentabilidade própria de cada classe é a do "Por classe" (a menos de 0,01
+ponto). De ponta a ponta (`tests/performance.rs`), no caso de KNRI11 e do CDB:
+3,62 p.p. e 0,42 p.p., somando os 4,04% da carteira.
+
 ## Ano a ano
 
 A tabela mês × ano (`monthly_cells`): cada mês mede do último fechamento do mês
@@ -481,6 +608,28 @@ meses.
   mesma janela, entre os meses em que o índice tinha dado (empate não conta).
 
 É informação, não nota: nenhum mês é "bom" ou "ruim" fora do número.
+
+### 12 meses móveis
+
+A terceira visão do ano a ano ("Ano | Acumulado | 12 meses móveis") responde
+"ganho do CDI de forma consistente, ou foi um mês bom?". Para cada fim de mês
+com 12 meses fechados antes dele, a rentabilidade da carteira na janela é a
+composição dos 12 meses da tabela, `Π (1 + mês) − 1`, e o CDI, a composição do
+CDI nas mesmas janelas; a diferença é a composta do topo da tela,
+`(1 + carteira) / (1 + CDI) − 1` (`features/performance/rollingCdi.ts`). Os
+meses são contíguos (cada um começa no fechamento do anterior), então a
+composição é a rentabilidade da janela pelo método de cotas.
+
+- O primeiro mês da série começa na primeira foto (está pela metade) e não
+  abre janela; a primeira janela termina no 13º mês.
+- O mês corrente só fecha uma janela quando a série chega ao último dia dele.
+- Janela com um mês sem CDI publicado fica de fora (nunca vira zero).
+- O título conta as janelas acima do CDI ("Em 9 das últimas 12 janelas de 12
+  meses, a carteira rendeu acima do CDI"; empate não conta). Com menos de 12
+  janelas (24 meses de série) uma janela boa pesaria demais, e o título diz só
+  o que o gráfico é.
+- A diferença vai em %, não em p.p.: é a diferença composta, a mesma do
+  "0,57% abaixo do CDI" da faixa do topo.
 
 ## Conferência passo a passo
 

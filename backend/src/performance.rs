@@ -40,6 +40,7 @@ use crate::service::{self, AssetView, PriceSource};
 use crate::store::{DirtySeries, Snapshot, Store, StoreError};
 use crate::treasury::history::{DisabledTreasuryHistory, TreasuryHistory};
 
+pub mod attribution;
 pub mod classes;
 
 /// Número do advisory lock da tarefa diária e da reconstrução ("PRUMO" +
@@ -749,6 +750,28 @@ pub(crate) async fn asset_histories(
     to: Date,
     now: OffsetDateTime,
 ) -> Result<Vec<(AssetClass, AssetHistory)>, StoreError> {
+    Ok(labeled_asset_histories(store, user, from, to, now)
+        .await?
+        .into_iter()
+        .map(|a| (a.class, a.history))
+        .collect())
+}
+
+/// Um ativo da série com o nome que a tela mostra.
+pub(crate) struct LabeledHistory {
+    pub class: AssetClass,
+    pub label: String,
+    pub history: AssetHistory,
+}
+
+/// [`asset_histories`] com o nome de cada ativo.
+pub(crate) async fn labeled_asset_histories(
+    store: &Store,
+    user: Uuid,
+    from: Date,
+    to: Date,
+    now: OffsetDateTime,
+) -> Result<Vec<LabeledHistory>, StoreError> {
     let today = local_date(now);
     let view = service::portfolio(store, user).await?;
     let mut entries = store.ledger_entries(user).await?;
@@ -785,16 +808,17 @@ pub(crate) async fn asset_histories(
                     prices.push((today, live));
                 }
             }
-            Some((
-                a.asset.asset_class,
-                AssetHistory {
+            Some(LabeledHistory {
+                class: a.asset.asset_class,
+                label: a.label(),
+                history: AssetHistory {
                     asset_id: a.asset.id,
                     by_value,
                     entries,
                     prices,
                     fallback_price: if by_value { None } else { a.asset.manual_price },
                 },
-            ))
+            })
         })
         .collect())
 }

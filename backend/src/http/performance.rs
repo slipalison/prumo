@@ -3,17 +3,19 @@
 use axum::extract::State;
 use axum::Json;
 use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
 
 use super::{ApiQuery, AppState, CurrentUser};
+use crate::domain::attribution as attribution_rules;
 use crate::domain::monthly_stats::MonthMark;
 use crate::domain::net_worth::Bridge;
 use crate::domain::performance::{month_index, to_percent, Accrued, Period, Window};
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
+use crate::performance::attribution as attribution_service;
 use crate::performance::classes::{self as class_service, ClassRow};
 use crate::performance::{self as service, Card, MonthIndex, NetWorthPoint, YearReport};
 
@@ -510,6 +512,142 @@ pub async fn classes(
             .window
             .map(|w| report.classes.iter().map(|c| ClassDto::new(c, w)).collect())
             .unwrap_or_default(),
+    }))
+}
+
+// ---- De onde veio o retorno (atribuição) ----
+
+/// Uma linha da atribuição: uma classe ou um ativo.
+#[derive(Debug, Serialize)]
+pub struct ShareDto {
+    /// Contribuição para a rentabilidade da carteira, em pontos percentuais,
+    /// com 2 casas; a lista soma `total_pp`.
+    contribution_pp: f64,
+    /// A rentabilidade própria pelo método de cotas, nos dias em que teve
+    /// dinheiro; `null` se não teve em nenhum (só provento depois de vender).
+    return_percent: Option<f64>,
+    /// O peso médio na carteira, dia a dia, em %.
+    average_weight_percent: f64,
+    /// O primeiro e o último dia medidos (`null` se não teve dinheiro).
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn share_dto(share: &attribution_rules::Share, contribution_pp: Decimal) -> ShareDto {
+    ShareDto {
+        contribution_pp: money(contribution_pp),
+        return_percent: share.ret.map(percent),
+        average_weight_percent: percent(share.average_weight),
+        from: share.from.map(day),
+        to: share.to.map(day),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ClassShareDto {
+    asset_class: &'static str,
+    #[serde(flatten)]
+    share: ShareDto,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AssetShareDto {
+    asset_id: String,
+    label: String,
+    asset_class: &'static str,
+    #[serde(flatten)]
+    share: ShareDto,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AttributionResponse {
+    period: &'static str,
+    /// Ver [`NetWorthResponse::rebuilding_since`].
+    rebuilding_since: Option<String>,
+    window: Option<WindowDto>,
+    /// A rentabilidade da carteira no período, com 4 casas (a de `GET /performance`).
+    return_percent: Option<f64>,
+    /// A mesma, com 2 casas: a soma de `contribution_pp` das classes e a dos ativos.
+    total_pp: Option<f64>,
+    /// Da maior contribuição para a menor.
+    classes: Vec<ClassShareDto>,
+    assets: Vec<AssetShareDto>,
+}
+
+/// As contribuições em p.p. com 2 casas, somando `total` (a rentabilidade
+/// com 2 casas, arredondada das 4 que `GET /performance` mostra).
+fn rounded_points<T>(
+    rows: &[T],
+    total: Decimal,
+    contribution: impl Fn(&T) -> Decimal,
+) -> Vec<Decimal> {
+    let raw: Vec<Decimal> = rows
+        .iter()
+        .map(|r| contribution(r) * Decimal::ONE_HUNDRED)
+        .collect();
+    attribution_rules::round_to_total(&raw, total, 2)
+}
+
+/// Da maior para a menor; no empate, a ordem que já tinham.
+fn by_contribution<T>(rows: Vec<(T, Decimal)>) -> Vec<(T, Decimal)> {
+    let mut rows = rows;
+    rows.sort_by_key(|row| std::cmp::Reverse(row.1));
+    rows
+}
+
+pub async fn attribution(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiQuery(query): ApiQuery<PeriodQuery>,
+) -> ApiResult<Json<AttributionResponse>> {
+    let period = period(&query)?;
+    let report = attribution_service::attribution_report(
+        &state.store,
+        user.id,
+        period,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    let rebuilding_since = rebuilding_since(&state, user.id).await?;
+    let Some(result) = report.attribution else {
+        return Ok(Json(AttributionResponse {
+            period: period.as_str(),
+            rebuilding_since,
+            window: report.window.map(WindowDto::from),
+            return_percent: None,
+            total_pp: None,
+            classes: Vec::new(),
+            assets: Vec::new(),
+        }));
+    };
+    let total = to_percent(result.total, PERCENT_DP);
+    let total_pp = total.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    let class_points = rounded_points(&result.classes, total_pp, |c| c.share.contribution);
+    let asset_points = rounded_points(&result.assets, total_pp, |a| a.share.contribution);
+    let classes = by_contribution(result.classes.iter().zip(class_points).collect())
+        .into_iter()
+        .map(|(c, pp)| ClassShareDto {
+            asset_class: c.class.as_str(),
+            share: share_dto(&c.share, pp),
+        })
+        .collect();
+    let assets = by_contribution(result.assets.iter().zip(asset_points).collect())
+        .into_iter()
+        .map(|(a, pp)| AssetShareDto {
+            asset_id: a.asset_id.to_string(),
+            label: report.labels.get(&a.asset_id).cloned().unwrap_or_default(),
+            asset_class: a.class.as_str(),
+            share: share_dto(&a.share, pp),
+        })
+        .collect();
+    Ok(Json(AttributionResponse {
+        period: period.as_str(),
+        rebuilding_since,
+        window: report.window.map(WindowDto::from),
+        return_percent: Some(money(total)),
+        total_pp: Some(money(total_pp)),
+        classes,
+        assets,
     }))
 }
 

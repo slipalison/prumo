@@ -373,6 +373,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/history/allocation", get(allocation_history::show))
         .route("/performance", get(performance::performance))
         .route("/performance/classes", get(performance::classes))
+        .route("/performance/attribution", get(performance::attribution))
         .route("/risk", get(risk::risk))
         .route("/risk/diversification", get(risk::diversification))
         .route(
