@@ -43,7 +43,7 @@ export function CalculatorsPanel({ defaults }: Readonly<{ defaults: ObjectivesDe
   );
   const funds = useMemo(
     () =>
-      [...new Set((portfolio.data?.assets ?? []).flatMap((a) => (a.asset_class === "br_reits" && a.symbol ? [a.symbol] : [])))].sort(),
+      [...new Set((portfolio.data?.assets ?? []).flatMap((a) => (a.asset_class === "br_reits" && a.symbol ? [a.symbol] : [])))].sort((a, b) => a.localeCompare(b)),
     [portfolio.data],
   );
 

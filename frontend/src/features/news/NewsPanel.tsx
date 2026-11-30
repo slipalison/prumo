@@ -14,7 +14,7 @@ import "./news.css";
 /** Os tickers da B3 da carteira, sem repetir, em ordem. */
 function heldSymbols(portfolio: Portfolio): string[] {
   const symbols = portfolio.assets.flatMap((a) => (a.symbol !== null && a.listed_on_b3 && !a.treasury ? [a.symbol] : []));
-  return [...new Set(symbols)].sort();
+  return [...new Set(symbols)].sort((a, b) => a.localeCompare(b));
 }
 
 /**

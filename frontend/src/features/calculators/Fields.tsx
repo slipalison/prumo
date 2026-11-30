@@ -18,11 +18,19 @@ type DecimalFieldProps = {
   hint?: string;
 };
 
+/** Tira os zeros do fim das casas decimais e o ponto que sobrar ("1.500" vira "1.5", "2.00" vira "2"). */
+function trimDecimalZeros(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "0") end -= 1;
+  if (text[end - 1] === ".") end -= 1;
+  return text.slice(0, end);
+}
+
 /** O número como o campo o mostra: vírgula decimal, sem milhar ("0,0953"). */
 function fieldText(value: number, digits: number): string {
   if (!Number.isFinite(value)) return "";
   const fixed = value.toFixed(digits);
-  const trimmed = fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
+  const trimmed = fixed.includes(".") ? trimDecimalZeros(fixed) : fixed;
   return trimmed.replace(".", ",");
 }
 

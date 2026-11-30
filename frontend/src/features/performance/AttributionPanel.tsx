@@ -219,10 +219,11 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
 /** A linha do título: a que mais trouxe; na queda, a que mais tirou. */
 function focusOf(rows: readonly BarRow[], total: number): string | null {
   const real = rows.filter((r) => !r.rest);
-  if (real.length === 0) return null;
+  const [first] = real;
+  if (!first) return null;
   const pick = total < 0
-    ? real.reduce((a, b) => (b.value < a.value ? b : a))
-    : real.reduce((a, b) => (b.value > a.value ? b : a));
+    ? real.reduce((a, b) => (b.value < a.value ? b : a), first)
+    : real.reduce((a, b) => (b.value > a.value ? b : a), first);
   if (total < 0 ? pick.value >= 0 : pick.value <= 0) return null;
   return pick.key;
 }
@@ -234,7 +235,21 @@ function AssetTable({
   withYear,
 }: Readonly<{ assets: readonly AssetAttribution[]; range: Range; withYear: boolean }>) {
   const rows = [...assets].sort((a, b) => b.contribution_pp - a.contribution_pp);
-  const columns: DataColumn<AssetAttribution>[] = [
+  return (
+    <DataTable
+      caption="Contribuição, peso médio e rentabilidade de cada ativo no período"
+      columns={assetColumns(range, withYear)}
+      rows={rows}
+      rowKey={(row) => row.asset_id}
+      className="attribution-table"
+      empty="Nenhum ativo teve patrimônio no período."
+    />
+  );
+}
+
+/** As colunas da tabela por ativo. */
+function assetColumns(range: Range, withYear: boolean): DataColumn<AssetAttribution>[] {
+  return [
     {
       key: "asset",
       label: "Ativo",
@@ -276,14 +291,4 @@ function AssetTable({
         ),
     },
   ];
-  return (
-    <DataTable
-      caption="Contribuição, peso médio e rentabilidade de cada ativo no período"
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.asset_id}
-      className="attribution-table"
-      empty="Nenhum ativo teve patrimônio no período."
-    />
-  );
 }
