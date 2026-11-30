@@ -74,7 +74,17 @@ pub use objectives::{
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;
 
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+/// As migrações do binário. `ignore_missing`: migração que o banco já tem e
+/// este binário não conhece (a versão seguinte já subiu e migrou) não derruba
+/// o arranque. É o que deixa a versão anterior voltar a subir no meio de um
+/// canário — réplica reiniciada, ou o rollback —, e ela funciona porque toda
+/// migração segue expandir → contrair (`docs/carteiras-migracao.md`): o banco
+/// de uma versão serve à anterior.
+static MIGRATOR: sqlx::migrate::Migrator = {
+    let mut migrator = sqlx::migrate!("./migrations");
+    migrator.ignore_missing = true;
+    migrator
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
