@@ -16,5 +16,5 @@ export function consumeSearchFocus(): boolean {
   return was;
 }
 
-/** O atributo que marca o campo de busca de "Tudo" (o atalho o acha por ele quando a tela já está aberta). */
-export const SEARCH_FIELD_ATTRIBUTE = "data-nav-search";
+/** O campo de busca de "Tudo" (`data-nav-search`): o atalho o acha por aqui quando a tela já está aberta. */
+export const SEARCH_FIELD_SELECTOR = "[data-nav-search]";

@@ -9,43 +9,35 @@
 
 /* As páginas da área: abas de texto, no alto do conteúdo. A de agora leva o
    traço dourado embaixo; as outras, tinta apagada. Não é pílula cheia: o
-   dourado cheio já é do trilho e do botão principal da tela. */
+   dourado cheio já é do trilho e do botão principal da tela.
+
+   Estreita, a linha QUEBRA em vez de rolar de lado: aba fora da tela é nome
+   escondido, e o nome à vista é a razão de ser desta linha. */
 .subnav {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
   min-width: 0;
   margin-bottom: var(--gap-stack);
   border-bottom: 1px solid var(--border);
 }
 
 /* O nome da área só é preciso onde a navegação não o mostra: no celular, numa
-   área que não está na barra de baixo. */
+   área que não está na barra de baixo. Fica numa linha própria, em cima. */
 .subnav__area {
-  flex: none;
-  padding-left: var(--space-1);
+  padding: 0 var(--space-3);
 }
 
 .subnav__list {
   display: flex;
-  gap: var(--space-1);
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
   min-width: 0;
   margin: 0;
-  /* O recheio deixa a primeira e a última aba saírem de baixo do esmaecido. */
-  padding: 0 var(--space-6) 0 var(--space-3);
-  overflow-x: auto;
+  padding: 0;
   list-style: none;
-  scrollbar-width: none;
-  /* A linha que não cabe some aos poucos nas bordas: diz que há mais para o lado. */
-  mask-image: linear-gradient(to right, transparent, #000 var(--space-3), #000 calc(100% - var(--space-6)), transparent);
-}
-
-.subnav__list::-webkit-scrollbar {
-  display: none;
 }
 
 .subnav__list > li {
   flex: none;
+  max-width: 100%;
 }
 
 .subnav__link {
@@ -81,9 +73,8 @@
   border-radius: var(--r-sm);
 }
 
-/* No trilho, a área já está marcada ao lado, e as abas cabem inteiras: sem o
-   nome da área, sem esmaecido, e o texto da primeira aba alinhado ao título
-   da tela (o recuo de 4 px do cabeçalho). */
+/* No trilho, a área já está marcada ao lado: sem o nome dela aqui, e o texto
+   da primeira aba alinhado ao título da tela (o recuo de 4 px do cabeçalho). */
 @media (min-width: 960px) {
   .subnav__area {
     display: none;
@@ -91,7 +82,5 @@
 
   .subnav__list {
     margin-left: calc(var(--space-1) - var(--space-3));
-    padding: 0;
-    mask-image: none;
   }
 }

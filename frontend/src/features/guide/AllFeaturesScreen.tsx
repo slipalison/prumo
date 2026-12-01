@@ -3,7 +3,7 @@ import { useNavAreas } from "../../app/navContext";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { IconSearch } from "../../components/icons";
 import { plural } from "../../lib/format";
-import { consumeSearchFocus, SEARCH_FIELD_ATTRIBUTE } from "../../lib/navSearch";
+import { consumeSearchFocus } from "../../lib/navSearch";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
 import "./guide.css";
 
@@ -20,8 +20,17 @@ function FeatureItem({ feature }: Readonly<{ feature: Pick<Feature, "label" | "w
   );
 }
 
+type FeatureGroupProps = {
+  label: string;
+  question: string;
+  features: readonly Feature[];
+  icon?: ReactNode;
+  /** Diz onde cada função fica (os botões de toda tela); num grupo que já é o lugar (a área, a folha do ativo), não. */
+  showWhere?: boolean;
+};
+
 /** Um grupo do mapa: o nome, a pergunta que ele responde e as funções. */
-function FeatureGroupSection({ label, question, features, icon }: Readonly<{ label: string; question: string; features: readonly Feature[]; icon?: ReactNode }>) {
+function FeatureGroupSection({ label, question, features, icon, showWhere = false }: Readonly<FeatureGroupProps>) {
   const headingId = useId();
   return (
     <section className="feature-group" aria-labelledby={headingId}>
@@ -32,7 +41,7 @@ function FeatureGroupSection({ label, question, features, icon }: Readonly<{ lab
       <p className="feature-group__question">{question}</p>
       <ul className="feature-list">
         {features.map((feature) => (
-          <FeatureItem key={feature.key} feature={{ ...feature, where: "" }} />
+          <FeatureItem key={feature.key} feature={showWhere ? feature : { ...feature, where: "" }} />
         ))}
       </ul>
     </section>
@@ -118,7 +127,7 @@ export function AllFeaturesScreen() {
           aria-describedby={countId}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onKey}
-          {...{ [SEARCH_FIELD_ATTRIBUTE]: "" }}
+          data-nav-search=""
         />
         <kbd className="feature-search__key" aria-hidden="true">
           /
@@ -142,15 +151,7 @@ export function AllFeaturesScreen() {
             />
           ))}
           {INNER_FEATURES.map((group) => (
-            <section key={group.id} className="feature-group" aria-label={group.label}>
-              <h2 className="feature-group__title">{group.label}</h2>
-              <p className="feature-group__question">{group.question}</p>
-              <ul className="feature-list">
-                {group.features.map((feature) => (
-                  <FeatureItem key={feature.key} feature={group.id === "ativo" ? { ...feature, where: "" } : feature} />
-                ))}
-              </ul>
-            </section>
+            <FeatureGroupSection key={group.id} label={group.label} question={group.question} features={group.features} showWhere={group.showWhere} />
           ))}
         </Grid>
       )}

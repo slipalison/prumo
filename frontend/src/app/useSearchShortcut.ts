@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { requestSearchFocus, SEARCH_FIELD_ATTRIBUTE } from "../lib/navSearch";
+import { requestSearchFocus, SEARCH_FIELD_SELECTOR } from "../lib/navSearch";
 import { navigate } from "../lib/route";
 import { openModal } from "../lib/useFocusOnMount";
 import { ALL_AREA_ID } from "./routes";
@@ -23,7 +23,7 @@ export function useSearchShortcut(): void {
       if (!command && !slash) return;
       if (openModal()) return;
       event.preventDefault();
-      const field = document.querySelector<HTMLElement>(`[${SEARCH_FIELD_ATTRIBUTE}]`);
+      const field = document.querySelector<HTMLElement>(SEARCH_FIELD_SELECTOR);
       if (field) {
         field.focus();
         return;

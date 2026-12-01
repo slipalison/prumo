@@ -13,7 +13,14 @@ export type Feature = {
 };
 
 /** Um grupo de funções que não são páginas: moram dentro de uma tela ou estão em toda tela. */
-export type FeatureGroup = { id: string; label: string; question: string; features: readonly Feature[] };
+export type FeatureGroup = {
+  id: string;
+  label: string;
+  question: string;
+  /** Cada função diz onde fica (o grupo junta coisas de lugares diferentes). */
+  showWhere: boolean;
+  features: readonly Feature[];
+};
 
 const inAsset = (key: string, label: string, description: string, keywords: readonly string[] = []): Feature => ({
   key: `ativo.${key}`,
@@ -34,6 +41,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
     id: "ativo",
     label: "Em cada ativo",
     question: "Em Carteira, toque num ativo para abrir a folha dele.",
+    showWhere: false,
     features: [
       inAsset("lancamentos", "Lançamentos", "Compras, vendas e saldo inicial do ativo, com preço médio, custo, resultado e lucro realizado.", ["compra", "venda", "livro", "preço médio", "saldo inicial"]),
       inAsset("transferir", "Transferir para outra carteira", "Leva parte da posição para outra carteira com o preço médio junto; não é venda para o imposto.", ["transferência", "mudar de carteira"]),
@@ -52,6 +60,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
     id: "sempre",
     label: "Em toda tela",
     question: "Ficam na navegação ou no cabeçalho da tela.",
+    showWhere: true,
     features: [
       {
         key: "sempre.carteira",

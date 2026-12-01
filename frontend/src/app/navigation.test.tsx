@@ -215,32 +215,6 @@ describe("Navegação em dois níveis", () => {
     expect(main().querySelector(".nav__entry--all")?.textContent).toBe("Tudo");
   });
 
-  it("na linha que rola de lado (celular), a página aberta fica à vista", async () => {
-    // O jsdom não faz layout: a linha estreita e a posição da aba são simuladas.
-    const scrolled: number[] = [];
-    const list = HTMLUListElement.prototype;
-    const link = HTMLAnchorElement.prototype;
-    Object.defineProperties(list, {
-      scrollWidth: { configurable: true, get: () => 900 },
-      clientWidth: { configurable: true, get: () => 360 },
-      scrollLeft: { configurable: true, get: () => 0, set: (value: number) => void scrolled.push(value) },
-    });
-    Object.defineProperty(link, "offsetLeft", {
-      configurable: true,
-      get(this: HTMLAnchorElement) {
-        return this.getAttribute("aria-current") === "page" && this.className.includes("subnav") ? 620 : 0;
-      },
-    });
-    try {
-      renderApp("ajustes/proventos-automaticos");
-      await screen.findByRole("navigation", { name: "Páginas de Ajustes" });
-      await waitFor(() => expect(scrolled.at(-1)).toBe(604));
-    } finally {
-      for (const name of ["scrollWidth", "clientWidth", "scrollLeft"]) delete (list as unknown as Record<string, unknown>)[name];
-      delete (link as unknown as Record<string, unknown>).offsetLeft;
-    }
-  });
-
   it("página que não existe cai na primeira da área", async () => {
     renderApp("ajustes/nada");
     expect(await screen.findByRole("heading", { name: GOALS_HEADING })).toBeInTheDocument();
