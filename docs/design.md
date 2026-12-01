@@ -2700,7 +2700,8 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
   consulta segue o dele.
 - **Filtros**: um chip por tipo (Data com, Pagamento, Fora do padrão,
   Resultado, Fato relevante, Comunicados e avisos, Sem pregão), com o ponto da
-  cor do tipo e quantos há no período da resposta (nos 30 dias, de hoje em
+  cor do tipo (o chip ligado é neutro, a cor fica só no ponto; desligado, o
+  ponto vira anel vazio) e quantos há no período da resposta (nos 30 dias, de hoje em
   diante: o chip e a frase contam igual), ligado e desligado com
   `aria-pressed`; a **classe** e o **ativo** em listas (o ativo só oferece os da
   classe), e "Limpar filtros". No celular as duas listas ficam lado a lado.
@@ -2729,8 +2730,10 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
 - **Calendário**: o mês de domingo a sábado numa tabela; cada dia é um botão
   (≥ 44 px) com o número e um ponto por tipo de evento (até três e "+N"); o
   rótulo do botão diz o dia e os tipos ("quarta-feira, 10 de novembro: 1 evento:
-  Data com"). Hoje tem borda dourada; o escolhido, fundo dourado; o dia sem
-  pregão é listrado. Ao lado (abaixo, no celular), o painel do dia escolhido com
+  Data com"). Hoje tem o número sublinhado em dourado (a forma diz, não só a
+  cor); o escolhido é neutro, como toda seleção (superfície um passo acima e
+  borda forte); o dia sem pregão é listrado. Trocar de mês acende o mês novo
+  semana a semana. Ao lado (abaixo, no celular), o painel do dia escolhido com
   as mesmas linhas da linha do tempo.
 - **Vazio**: "Nada na agenda de novembro de 2026 com esses filtros." Período
   depois do calendário de pregões cadastrado: uma linha avisa que os dias sem
@@ -2993,3 +2996,9 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Impostos: o aviso de responsabilidade e o "fora da conta" são neutros (superfície afundada, sem borda dourada); o ano-calendário escolhido é a superfície um passo acima (como o segmentado); as ações de cada mês ficam na tinta do texto com sublinhado (o dourado volta no ponteiro); os meses e as fichas entram em cascata (≤ 8 itens). | Aviso permanente não é alerta; o dourado é do dinheiro; sem o sublinhado a ação na tabela não pareceria clicável (exceção à regra de 2026-11-30, dentro de tabela onde a tinta já é a do texto). |
 | 2026-12-01 | Passos da importação: círculo numerado, o feito vira um visto na tinta do texto, só o de agora leva o anel dourado (o fio de prumo da navegação) e um fio liga os passos e se preenche; a leitura da planilha guarda o lugar da prévia (`RowsSkeleton`). | O dourado cheio no passo de agora disputava com "Ler planilhas"; sem transição o avanço não se percebia. |
 | 2026-12-01 | Gerenciar carteiras: os dois ajustes raros ficam sem o vidro (superfície afundada) e com o título de bloco em tinta de apoio; "Transferir", na folha, é `soft` (o principal da folha é Salvar). | A diferença de peso entre "Suas carteiras" e o resto era só de ordem; duas ações douradas na mesma folha. |
+| 2026-12-01 | Renda (F2, acabamento): os três gráficos de barras (mês a mês, histórico, projeção) usam o balão comum (`ChartTooltip`), o recuo comum (`.chart-marks`) e são uma parada só de Tab (← → andam pelas barras, Home/End, Esc), por `features/income/useBarPointer.ts`; o histórico perdeu o `<title>` nativo. | Três balões próprios, um sem balão e nenhum com teclado; agora o mesmo gesto e o mesmo desenho do `LineChart`. |
+| 2026-12-01 | Na Renda, o valor de cada linha (próximos pagamentos, livro) e o da estimativa ficam na tinta de texto; o número da meta desce ao tamanho do "Recebido em 12 meses" e fica sem dourado; a barra da meta perdeu o halo e a borda. | O dourado da página é o fato (o recebido) e a série da mensagem: eram 30 números dourados empilhados. Hierarquia por cor antes de tamanho. |
+| 2026-12-01 | Listas da Renda e da Agenda separam por linha fina (como as tabelas da mesma tela), não por uma caixa funda por linha; "Recebido" no livro é só a palavra, "A receber" e "automático (B3)" mantêm a borda. | Caixa dentro de caixa; a exceção se vê pela forma. |
+| 2026-12-01 | Mapa de calor e meses típicos: apontar uma célula acende a linha e a coluna (`useCross`); o resto recua a `--chart-dim`. No escuro, os três passos de cima da escala `--heat-*` com menos croma (mesma luz). | A grade típica tem metade das células no passo mais alto: o dourado cheio em centenas de células brigava com a mensagem. |
+| 2026-12-01 | Agenda: chip de tipo escolhido é neutro (`--surface-raised`) e a cor do tipo fica só no ponto (anel vazio quando desligado); o dia escolhido do calendário é neutro e o de hoje tem o número sublinhado em dourado; os três rótulos do filtro na mesma linha. | Sete pílulas de borda e fundo coloridos; seleção neutra como no resto do app; hoje marcado pela forma. |
+| 2026-12-01 | Entradas da F2: blocos das páginas em cascata (`.m-enter` por posição); a rosca de Quem pagou varre como a `Donut` (máscara, sem halo no arco aceso); barra da meta por `scaleX`; barras de Quem pagou por `.chart-grow-x`; células típicas e semanas do calendário por `.chart-fade`; dias da Agenda, linhas do livro e manchetes por `.m-enter`. Trocar de visão na Agenda, de mês, de horizonte da projeção e entrar em "Outros" remonta o conteúdo (`ViewSwap`), sem tirar o foco do ‹ ›. | Nenhuma troca com corte seco; tudo com as primitivas da fundação. |

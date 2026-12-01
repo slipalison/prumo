@@ -1376,3 +1376,43 @@ na demonstração (altura da página ÷ altura da janela; escuro e claro iguais)
 
 Capturas, ao lado do repositório: `layout-shots/ux-f2-antes` e `-depois` (e os
 `-claro`).
+
+## 18. Revisão de usabilidade, fase 2: Renda e Agenda (F2, acabamento)
+
+Medido na demonstração (Chromium sem janela, modo de desenvolvimento; não em
+navegador de verdade nem no build de produção), com a sonda por quadro
+`pw-aporte/f2e-probe.mjs` (valor cru por `requestAnimationFrame` a partir de
+quando a marca aparece; saída em `layout-shots/ux-f2-eng-sonda*.txt`):
+
+| Marca | Carga fria (ou depois do clique) | Menos movimento |
+|---|---|---|
+| Barra do mês a mês (altura) | 0 → 34 → 105 → 121 px em ~450 ms | 121 px desde o 1º quadro |
+| Barra da meta (`scaleX`) | 0,15 → 0,68 → 0,76 em ~300 ms | 0,76 desde o 1º quadro |
+| Barra do histórico (altura) | 0 → 34 → 85 → 88 px; de novo ao voltar para "Barras" | final desde o 1º quadro |
+| Barra da projeção; trocar para 24 meses | 11 → 36 → 40 px; 40 → 1,5 → 33 → 40 (redesenha) | final desde o 1º quadro |
+| Rosca de Quem pagou (varredura) | 0 → 32 → 424 → 496 (volta inteira) em ~560 ms | volta inteira desde o 1º quadro |
+| Linha dos 12 meses móveis (recorte) | 0 → 524 → 656 px | 656 px desde o 1º quadro |
+| Células (mapa, típicos), semanas, dias, linhas, manchetes (CSS) | opacidade 0 → 0,5–0,9 → 1 entre 250 e 550 ms | 1 no 2º quadro (ver abaixo) |
+
+- **Ponteiro e teclado**: apontar um mês deixa ele em 1 e os outros em 0,38;
+  o balão traz o mês e as linhas com o traço do desenho. Foco por teclado no
+  desenho acende o mês mais recente e ← → andam (anel de foco sólido). Do
+  evento até a classe nova: 12–17 ms (mês a mês, histórico).
+- **Menos movimento**: o que o `motion` desenha nasce no estado final; as
+  entradas em CSS mostram o estado de partida por 1–3 quadros, porque a regra
+  global de `base.css` usa duração de 0,01 ms (a animação espera o próximo
+  quadro para começar). É da fundação, não da tela.
+- **Valores soltos** (tamanho, raio, cor, sombra) nos CSS da frente, antes →
+  depois: income.css 3/1/0/2 → 1/0/0/1 (o 1,3 rem do número da meta repete o
+  teto de `.stat__value`); incomeHistory.css 2/2/30/1 → 0/0/30/0 (as 30 cores
+  são a escala `--heat-*`, testada); agenda.css 1/0/15/0 → 1/0/15/0;
+  typicalMonths.css 0/4/0/0 → 0/0/0/0; incomeProjection.css 0/1/0/0 → 0;
+  monthlyBars.css 1/0/0/1 → 0; news.css 1/0/0/0 → 0. Os raios de célula e de
+  marca viraram dois tokens locais nomeados (`--r-cell` 6 px, `--r-mark` 3 px,
+  em incomeHistory.css), candidatos a `tokens.css`.
+- **Dourado acima da dobra** em Renda › Proventos 1440 (sem contar a navegação):
+  o botão, o recebido, a barra da meta, o link do cenário e os meses que
+  chegaram à meta; os seis valores dos próximos pagamentos saíram do dourado.
+
+Capturas: `layout-shots/ux-f2-eng-antes[-claro]`, `-depois[-claro]` e
+`ux-f2-eng-ponteiro` (balão e recuo nos dois temas).
