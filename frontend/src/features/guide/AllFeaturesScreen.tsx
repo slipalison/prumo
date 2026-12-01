@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavAreas } from "../../app/navContext";
-import { Grid, Page, PageHeader } from "../../components/Layout";
-import { IconChecklist, IconSearch, IconSparkle } from "../../components/icons";
+import { Page, PageHeader } from "../../components/Layout";
+import { IconChecklist, IconPlus, IconSearch, IconSparkle } from "../../components/icons";
 import { Reveal } from "../../components/Reveal";
-import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { consumeSearchFocus } from "../../lib/navSearch";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
+import { groupAnchor, GuideIndex, useGroupJump } from "./GuideIndex";
 import { Highlight } from "./highlight";
 import "./guide.css";
 
@@ -36,22 +36,24 @@ function FeatureItem({ feature, query = "" }: Readonly<FeatureItemProps>) {
 }
 
 type FeatureGroupProps = {
+  /** A chave do grupo: a âncora do título, para o índice do alto apontar. */
+  id: string;
   label: string;
   question: string;
   features: readonly Feature[];
   icon: ReactNode;
   /** A posição do grupo na entrada em cascata. */
   index: number;
-  /** Diz onde cada função fica (os botões de toda tela); num grupo que já é o lugar (a área, a folha do ativo), não. */
+  /** Diz onde cada função fica (o que está em toda tela, o que abre por um botão); num grupo que já é o lugar (a área, a folha do ativo), não. */
   showWhere?: boolean;
 };
 
 /** Um grupo do mapa: o nome, a pergunta que ele responde e as funções. */
-function FeatureGroupSection({ label, question, features, icon, index, showWhere = false }: Readonly<FeatureGroupProps>) {
-  const headingId = useId();
+function FeatureGroupSection({ id, label, question, features, icon, index, showWhere = false }: Readonly<FeatureGroupProps>) {
+  const headingId = groupAnchor(id);
   return (
-    <Reveal as="section" index={index} className={cx("feature-group", showWhere && "feature-group--wide")} aria-labelledby={headingId}>
-      <h2 id={headingId} className="feature-group__title">
+    <Reveal as="section" index={index} className="feature-group" aria-labelledby={headingId}>
+      <h2 id={headingId} className="feature-group__title" tabIndex={-1}>
         {icon}
         {label}
       </h2>
@@ -63,6 +65,12 @@ function FeatureGroupSection({ label, question, features, icon, index, showWhere
       </ul>
     </Reveal>
   );
+}
+
+/** O sinal de cada grupo que não é área: a folha do ativo, o que está em toda tela, o que abre por um botão. */
+function GroupIcon({ id }: Readonly<{ id: string }>) {
+  const Icon = id === "ativo" ? IconChecklist : id === "sempre" ? IconSparkle : IconPlus;
+  return <Icon className="feature-group__icon" width={18} height={18} />;
 }
 
 function Results({ query, results, onClear }: Readonly<{ query: string; results: readonly SearchResult[]; onClear: () => void }>) {
@@ -110,6 +118,7 @@ export function AllFeaturesScreen() {
   const countId = useId();
   const results = searchFeatures(query, areas);
   const searching = query.trim() !== "";
+  useGroupJump();
 
   // Quem chegou pelo atalho quer digitar; quem tocou em "Tudo" quer ler o mapa (e no celular o teclado não sobe à toa).
   useEffect(() => {
@@ -160,29 +169,39 @@ export function AllFeaturesScreen() {
       {searching ? (
         <Results query={query} results={results} onClear={() => setQuery("")} />
       ) : (
-        <Grid cols="auto" minWidth="280px" alignStart className="feature-map">
-          {areas.map((area, position) => (
-            <FeatureGroupSection
-              key={area.id}
-              index={position}
-              label={area.label}
-              question={area.question}
-              features={areaFeatures(area)}
-              icon={<area.Icon className="feature-group__icon" width={18} height={18} />}
-            />
-          ))}
-          {INNER_FEATURES.map((group, position) => (
-            <FeatureGroupSection
-              key={group.id}
-              index={areas.length + position}
-              label={group.label}
-              question={group.question}
-              features={group.features}
-              showWhere={group.showWhere}
-              icon={group.showWhere ? <IconSparkle className="feature-group__icon" width={18} height={18} /> : <IconChecklist className="feature-group__icon" width={18} height={18} />}
-            />
-          ))}
-        </Grid>
+        <>
+          <GuideIndex
+            label="Grupos do mapa"
+            path="tudo"
+            groups={[...areas.map((area) => ({ id: area.id, label: area.label })), ...INNER_FEATURES.map((group) => ({ id: group.id, label: group.label }))]}
+          />
+          {/* Colunas de índice: os grupos correm de cima para baixo, na ordem da navegação, e as colunas se equilibram sozinhas. */}
+          <div className="feature-map">
+            {areas.map((area, position) => (
+              <FeatureGroupSection
+                key={area.id}
+                id={area.id}
+                index={position}
+                label={area.label}
+                question={area.question}
+                features={areaFeatures(area)}
+                icon={<area.Icon className="feature-group__icon" width={18} height={18} />}
+              />
+            ))}
+            {INNER_FEATURES.map((group, position) => (
+              <FeatureGroupSection
+                key={group.id}
+                id={group.id}
+                index={areas.length + position}
+                label={group.label}
+                question={group.question}
+                features={group.features}
+                showWhere={group.showWhere}
+                icon={<GroupIcon id={group.id} />}
+              />
+            ))}
+          </div>
+        </>
       )}
     </Page>
   );

@@ -110,34 +110,94 @@
   color: var(--text);
 }
 
+/* ---------------- Índice de grupos ---------------- */
+
+/* O índice do alto do mapa e do Glossário: os nomes dos grupos numa linha que quebra, cada um leva ao grupo. */
+.guide-index {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.guide-index__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.guide-index__list {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-index__list > li {
+  display: flex;
+}
+
+.guide-index__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.guide-index__link:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* No toque, o alvo de cada nome tem 44 px. */
+@media (pointer: coarse) {
+  .guide-index__link {
+    min-height: 44px;
+  }
+}
+
+/* O título do grupo que o índice trouxe: folga no alto e nenhum anel (o foco é só para o leitor de tela dizer onde chegou). */
+.feature-group__title,
+.glossary-group__title,
+.glossary-how {
+  scroll-margin-top: var(--space-6);
+}
+
+.feature-group__title:focus,
+.glossary-group__title:focus,
+.glossary-how:focus {
+  outline: none;
+}
+
 /* ---------------- Mapa ---------------- */
 
+/* Colunas de índice, como num sumário: os grupos correm de cima para baixo na ordem da navegação e as colunas se
+   equilibram sozinhas, em qualquer largura. Numa grade de linhas, o grupo mais longo ditava a altura da linha
+   inteira e o último ficava sozinho no pé. */
 .feature-map {
-  gap: var(--space-8) var(--space-6);
+  columns: 280px;
+  column-gap: var(--space-6);
   padding: var(--space-4) var(--space-1) 0;
 }
 
-/* Cada grupo abre com um filete: os títulos das colunas ficam numa linha só, como num índice. */
+/* Cada grupo abre com um filete e não se parte entre duas colunas. */
 .feature-group {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  margin-bottom: var(--space-8);
   padding-top: var(--space-4);
   border-top: 1px solid var(--border);
-}
-
-/* O grupo das funções de toda tela é o mais longo (cada uma diz onde fica): ocupa duas colunas, em duas listas,
-   para não ficar sozinho numa coluna comprida no pé do mapa. A página é o contêiner: com duas colunas ou mais. */
-@container (min-width: 640px) {
-  .feature-group--wide {
-    grid-column: span 2;
-  }
-
-  .feature-group--wide .feature-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-1) var(--space-3);
-  }
+  break-inside: avoid;
 }
 
 .feature-group__title {

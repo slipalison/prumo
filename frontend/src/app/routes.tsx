@@ -95,6 +95,9 @@ export const NAV_AREAS = [
           "fundamentos",
           "notícias",
           "imóveis do fundo",
+          "folha do ativo",
+          "preço ao vivo",
+          "cotação",
         ],
         Screen: PortfolioScreen,
       },
@@ -220,7 +223,7 @@ export const NAV_AREAS = [
         id: "risco",
         label: "Risco",
         description: "Quanto a carteira oscila e a maior queda dela, contra o Ibovespa; a correlação e a origem do risco ficam nas duas páginas ao lado.",
-        keywords: ["volatilidade", "oscilação", "maior queda", "queda máxima", "queda desde o pico", "drawdown", "volatilidade móvel", "como ler o risco"],
+        keywords: ["risco da carteira", "volatilidade", "oscilação", "maior queda", "queda máxima", "queda desde o pico", "drawdown", "volatilidade móvel", "como ler o risco"],
         Screen: RiskScreen,
       },
       {
@@ -289,7 +292,7 @@ export const NAV_AREAS = [
         id: "seguidos",
         label: "Seguidos",
         description: "Os ativos que você acompanha sem ter: preço de agora, variação do dia e indicadores.",
-        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist"],
+        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo"],
         Screen: FollowsScreen,
       },
       {
@@ -320,7 +323,7 @@ export const NAV_AREAS = [
         id: "objetivos",
         label: "Objetivos",
         description: "Quanto você quer ter ou receber por mês, e quando chega em três cenários, com as premissas à vista.",
-        keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira"],
+        keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira", "aposentadoria", "liberdade financeira"],
         Screen: ObjectivesScreen,
       },
       {
@@ -365,7 +368,7 @@ export const NAV_AREAS = [
         id: "ir",
         label: "Imposto do mês",
         description: "O DARF de cada mês com o vencimento e a marca de pago, o limite de isenção das vendas, o prejuízo a compensar e a multa e os juros do DARF em atraso.",
-        keywords: ["IR", "imposto de renda", "DARF", "isentômetro", "prejuízo a compensar", "multa e juros", "IR retido", "day trade", "saldo de antes do Prumo"],
+        keywords: ["IR", "imposto de renda", "quanto devo de imposto", "DARF", "isentômetro", "isenção", "prejuízo a compensar", "multa e juros", "IR retido", "day trade", "saldo de antes do Prumo"],
         Screen: TaxScreen,
       },
       {
@@ -453,7 +456,7 @@ export const NAV_AREAS = [
       {
         id: "glossario",
         label: "Glossário",
-        description: "Toda sigla e todo termo que aparece na tela: o que é e como ler.",
+        description: "Toda sigla e todo termo que aparece na tela, por grupo e com busca: o que é e como ler.",
         keywords: ["siglas", "termos", "dicionário", "o que é", "o que significa", "significado", "como ler"],
         Screen: GlossaryScreen,
       },

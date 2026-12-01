@@ -33,6 +33,42 @@ describe("featureMap", () => {
     );
   });
 
+  it("cada grupo diz a verdade sobre onde as funções ficam: toda tela, folha do ativo ou botão de uma tela", () => {
+    const byId = new Map(INNER_FEATURES.map((group) => [group.id, group.features.map((feature) => feature.label)]));
+    expect([...byId.keys()]).toEqual(["ativo", "sempre", "botoes"]);
+    // "Em toda tela" é só o que está mesmo em toda tela.
+    expect(byId.get("sempre")).toEqual([
+      "Trocar de carteira e ver “Todas”",
+      "Ocultar valores",
+      "Tema claro, escuro ou do sistema",
+      "Buscar uma função ou um termo",
+      "Mostrar ou esconder o “Como ler”",
+    ]);
+    expect(byId.get("botoes")).toEqual(
+      expect.arrayContaining(["Adicionar ativo", "Registrar o aporte", "Compartilhar a carteira", "Lançar provento à mão", "Meta de renda mensal", "Multa e juros do DARF em atraso"]),
+    );
+  });
+
+  it("nenhuma função de dentro repete uma página: o que é página responde pelo próprio nome", () => {
+    const pages = NAV_AREAS.flatMap((area) => areaFeatures(area));
+    for (const feature of INNER_FEATURES.flatMap((group) => group.features)) {
+      // Repetir é apontar para a página e ainda levar o nome dela ("Declaração anual para copiar" em Impostos › Declaração anual).
+      const repeats = pages.some((page) => page.href === feature.href && fold(feature.label).startsWith(fold(page.label)));
+      expect(repeats, feature.label).toBe(false);
+    }
+  });
+
+  it("toda página tem a descrição pela pergunta de quem usa e palavras para a busca", () => {
+    for (const area of NAV_AREAS) {
+      expect(area.question.endsWith("?"), area.id).toBe(true);
+      for (const page of area.pages) {
+        expect(page.description.length, `${area.id}/${page.id}`).toBeGreaterThan(40);
+        expect(page.description.endsWith("."), `${area.id}/${page.id}`).toBe(true);
+        expect(page.keywords.length, `${area.id}/${page.id}`).toBeGreaterThan(2);
+      }
+    }
+  });
+
   it("a busca acha pelo nome, pelo sinônimo, pelo que a função faz e pelo termo", () => {
     expect(labelsOf("reserva")[0]).toBe("Reserva de emergência");
     expect(labelsOf("Risco")[0]).toBe("Risco");
@@ -41,7 +77,9 @@ describe("featureMap", () => {
     expect(labelsOf("correlacao")).toEqual(expect.arrayContaining(["Risco", "Correlação"]));
     // As tarefas do percurso: filtrar ação, declarar o IR, comparar, imóveis do FII, transferir.
     expect(labelsOf("filtro")[0]).toBe("Rastreador");
-    expect(labelsOf("declaração")).toEqual(expect.arrayContaining(["Declaração anual", "Declaração anual para copiar"]));
+    // A página da declaração responde sozinha: a linha "para copiar", que só repetia a página, saiu do mapa.
+    expect(labelsOf("declaração")[0]).toBe("Declaração anual");
+    expect(labelsOf("declaração")).not.toContain("Declaração anual para copiar");
     expect(labelsOf("comparar")[0]).toBe("Comparar ativos");
     expect(labelsOf("imóveis")).toEqual(expect.arrayContaining(["Imóveis do fundo", "Página do ativo"]));
     expect(labelsOf("transferir")[0]).toBe("Transferir para outra carteira");
@@ -72,6 +110,57 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     expect(labelsOf(query).slice(0, 3)).toContain(expected);
   });
 
+  // As palavras do pedido do dono e as páginas que as frentes criaram.
+  it.each([
+    ["reserva de emergência", "Reserva de emergência"],
+    ["calculadoras", "Juros compostos"],
+    ["rastreadores", "Rastreador"],
+    ["onde vejo o risco", "Risco"],
+    ["correlação", "Risco: o que anda junto"],
+    ["matriz", "Risco: o que anda junto"],
+    ["parte do risco", "Risco: de onde vem"],
+    ["sigla", "Glossário"],
+    ["siglas", "Glossário"],
+    ["o que significa", "Glossário"],
+    ["PV", "P/VP"],
+    ["a/a", "a/a e t/t"],
+    ["sankey", "Composição"],
+    ["setores", "Composição"],
+    ["mapa de calor", "Histórico"],
+    ["cenários", "Projeção"],
+    ["manchetes", "Notícias dos seus ativos"],
+    ["Bazin", "Referências de preço"],
+    ["IRPF", "Declaração anual"],
+    ["quanto devo de imposto", "Imposto do mês"],
+    ["aposentadoria", "Objetivos"],
+    ["folha do ativo", "Posições"],
+    ["preço ao vivo", "Posições"],
+    ["adicionar ativo", "Adicionar ativo"],
+    ["DARF atrasado", "Multa e juros do DARF em atraso"],
+  ])("“%s” traz %s em primeiro", (query, expected) => {
+    expect(labelsOf(query)[0]).toBe(expected);
+  });
+
+  it("“calculadora” traz as quatro, e cada uma diz que é calculadora", () => {
+    const found = searchFeatures("calculadora", NAV_AREAS).filter((result) => result.where === "Planejar");
+    expect(found.map((result) => result.label)).toEqual(["Juros compostos", "Reserva de emergência", "Renda com proventos", "Número mágico"]);
+    for (const result of found) expect(result.description).toMatch(/^Calculadora: /);
+  });
+
+  it("as abas da folha do ativo respondem pelo nome", () => {
+    for (const [query, label] of [
+      ["lançamentos", "Lançamentos"],
+      ["fundamentos", "Fundamentos e histórico anual"],
+      ["notícias do ativo", "Notícias do ativo"],
+      ["imóveis", "Imóveis do fundo"],
+      ["checklist", "Nota e checklist"],
+      ["teto", "Teto de preço"],
+    ] as const) {
+      const found = searchFeatures(query, NAV_AREAS).find((result) => result.label === label);
+      expect(found?.where, query).toMatch(/^Carteira › toque no ativo › aba /);
+    }
+  });
+
   it("a sigla acha o termo e a função que a usa", () => {
     const pvp = searchFeatures("P/VP", NAV_AREAS);
     expect(pvp.some((result) => result.label === "Rastreador")).toBe(true);
@@ -96,6 +185,9 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     expect(searchStems(fold("como declarar o IR"))).toEqual(["declar", "ir"]);
     expect(searchStems(fold("calcular a minha reserva"))).toEqual(["calcul", "reser"]);
     expect(searchStems(fold("de o a"))).toEqual([]);
+    // A pergunta de quem procura ("onde fica", "onde vejo", "quanto") não é o que se procura.
+    expect(searchStems(fold("onde fica a calculadora"))).toEqual(["calculado"]);
+    expect(searchStems(fold("quanto devo de imposto"))).toEqual(["devo", "impos"]);
   });
 });
 
@@ -116,6 +208,29 @@ describe("Tudo (o mapa das funções)", () => {
     expect(within(inAsset).getByRole("link", { name: "Lançamentos" })).toHaveAttribute("href", "#/carteira?aba=lancamentos");
     const everywhere = screen.getByRole("region", { name: "Em toda tela" });
     expect(within(everywhere).getByText("O olho, junto do tema")).toBeInTheDocument();
+    const buttons = screen.getByRole("region", { name: "Dentro das telas" });
+    expect(within(buttons).getByText("Carteira › Posições, botão Compartilhar")).toBeInTheDocument();
+  });
+
+  it("o índice do alto leva a cada grupo: o nome é um link, e o título do grupo recebe o foco", async () => {
+    const { user } = renderApp("tudo");
+    const index = await screen.findByRole("navigation", { name: "Grupos do mapa" });
+    const names = within(index)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names).toEqual([...NAV_AREAS.map((area) => area.label), ...INNER_FEATURES.map((group) => group.label)]);
+    expect(within(index).getByRole("link", { name: "Planejar" })).toHaveAttribute("href", "#/tudo?grupo=planejar");
+    await user.click(within(index).getByRole("link", { name: "Planejar" }));
+    expect(screen.getByRole("heading", { level: 2, name: "Planejar" })).toHaveFocus();
+    // A busca troca o mapa e o índice pelos resultados.
+    await user.type(screen.getByRole("searchbox", { name: "Buscar função ou termo" }), "risco");
+    expect(screen.queryByRole("navigation", { name: "Grupos do mapa" })).not.toBeInTheDocument();
+  });
+
+  it("?grupo= abre no grupo (o endereço que o índice escreve)", async () => {
+    renderApp("tudo?grupo=impostos");
+    const title = await screen.findByRole("heading", { level: 2, name: "Impostos" });
+    await waitFor(() => expect(title).toHaveFocus());
   });
 
   it("do mapa, qualquer função está a um clique", async () => {
@@ -172,6 +287,35 @@ describe("Glossário", () => {
     expect(within(risk).getByText("Volatilidade")).toBeInTheDocument();
     expect(within(risk).getByText(/O tamanho do sobe e desce do preço de um dia para o outro/)).toBeInTheDocument();
     expect(within(risk).getAllByText("Como ler:").length).toBeGreaterThan(0);
+  });
+
+  it("a busca e o índice dos grupos vêm antes dos termos; a explicação de como funciona, depois", async () => {
+    const { user } = renderApp("tudo/glossario");
+    const search = await screen.findByRole("searchbox", { name: "Buscar termo" });
+    const index = screen.getByRole("navigation", { name: "Grupos do glossário" });
+    const names = within(index)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names).toEqual([...GLOSSARY_GROUPS.map((group) => group.label), "Onde as explicações aparecem"]);
+    const first = screen.getByRole("region", { name: GLOSSARY_GROUPS[0]?.label });
+    const how = screen.getByRole("region", { name: "Onde as explicações aparecem" });
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(search, index)).toBe(true);
+    expect(follows(index, first)).toBe(true);
+    expect(follows(first, how)).toBe(true);
+    await user.click(within(index).getByRole("link", { name: "Impostos" }));
+    expect(screen.getByRole("heading", { level: 2, name: "Impostos" })).toHaveFocus();
+    await user.click(within(index).getByRole("link", { name: "Onde as explicações aparecem" }));
+    expect(how).toHaveFocus();
+    // Buscando, o índice sai: a lista já é só o que foi achado.
+    await user.type(search, "dy");
+    expect(screen.queryByRole("navigation", { name: "Grupos do glossário" })).not.toBeInTheDocument();
+  });
+
+  it("?grupo= abre no grupo", async () => {
+    renderApp("tudo/glossario?grupo=risco");
+    const title = await screen.findByRole("heading", { level: 2, name: "Risco" });
+    await waitFor(() => expect(title).toHaveFocus());
   });
 
   it("?termo= abre no termo: ele recebe o foco e a marca", async () => {

@@ -12,7 +12,7 @@ export type Feature = {
   keywords: readonly string[];
 };
 
-/** Um grupo de funções que não são páginas: moram dentro de uma tela ou estão em toda tela. */
+/** Um grupo de funções que não são páginas: moram na folha do ativo, estão em toda tela ou abrem por um botão. */
 export type FeatureGroup = {
   id: string;
   label: string;
@@ -76,7 +76,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
   {
     id: "sempre",
     label: "Em toda tela",
-    question: "Ficam na navegação ou no cabeçalho da tela.",
+    question: "Ficam na navegação ou no cabeçalho, em qualquer tela.",
     showWhere: true,
     features: [
       {
@@ -114,13 +114,37 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
       {
         key: "sempre.comoler",
         label: "Mostrar ou esconder o “Como ler”",
-        where: "Botão Como ler, nas telas de análise e no Glossário",
+        where: "Botão Como ler, no cabeçalho das telas de análise e no fim do Glossário",
         description: "Liga e desliga, em todas as telas, as linhas que dizem o que a análise mede e como ler a escala; “O seu número” fica sempre.",
-        href: "#/tudo/glossario",
+        href: "#/tudo/glossario?grupo=explicacoes",
         keywords: ["explicações", "ajuda", "ler o gráfico", "esconder explicação"],
       },
+    ],
+  },
+  {
+    id: "botoes",
+    label: "Dentro das telas",
+    question: "Abrem por um botão ou um link da tela, numa folha por cima dela.",
+    showWhere: true,
+    features: [
       {
-        key: "sempre.compartilhar",
+        key: "botoes.adicionar",
+        label: "Adicionar ativo",
+        where: "Carteira › Posições, botão Adicionar ativo",
+        description: "Busque o ticker ou digite o nome, diga a classe e a quantidade; a nota e os lançamentos vêm depois, na folha do ativo.",
+        href: "#/carteira",
+        keywords: ["novo ativo", "incluir ativo", "cadastrar", "comprar pela primeira vez"],
+      },
+      {
+        key: "botoes.registrar",
+        label: "Registrar o aporte",
+        where: "Aportar, depois de calcular: marque o que comprou",
+        description: "Grava as compras do plano no livro de cada ativo, com a quantidade e o preço que você pagou de verdade.",
+        href: "#/aportar",
+        keywords: ["comprei", "confirmar compra", "gravar aporte", "lançar compra"],
+      },
+      {
+        key: "botoes.compartilhar",
         label: "Compartilhar a carteira",
         where: "Carteira › Posições, botão Compartilhar",
         description: "Gera um cartão em imagem ou PDF com a composição, só em percentuais por padrão.",
@@ -128,7 +152,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         keywords: ["imagem", "PDF", "cartão", "exportar"],
       },
       {
-        key: "sempre.provento",
+        key: "botoes.provento",
         label: "Lançar provento à mão",
         where: "Renda › Proventos, botão Lançar provento",
         description: "Registre um dividendo, JCP ou rendimento que não veio da B3.",
@@ -136,7 +160,15 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         keywords: ["dividendo", "JCP", "rendimento"],
       },
       {
-        key: "sempre.estimativa-por-ativo",
+        key: "botoes.meta-renda",
+        label: "Meta de renda mensal",
+        where: "Renda › Proventos, botão Definir meta ou Editar meta",
+        description: "Diga quanto quer receber por mês: o mês a mês passa a ser lido contra essa linha.",
+        href: "#/renda",
+        keywords: ["definir meta", "editar meta", "renda por mês", "quanto quero receber"],
+      },
+      {
+        key: "botoes.estimativa-por-ativo",
         label: "Estimativa de renda por ativo",
         where: "Renda › Proventos, “Ver todos os ativos” na estimativa",
         description: "A lista inteira da estimativa: cotas, o que cada cota pagou em 12 meses, a renda por mês e a média de 5 anos de cada ativo.",
@@ -144,12 +176,12 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         keywords: ["estimativa", "renda por ativo", "média de 5 anos", "acima do habitual"],
       },
       {
-        key: "sempre.declaracao",
-        label: "Declaração anual para copiar",
-        where: "Impostos › Declaração anual",
-        description: "Bens e Direitos, rendimentos, renda variável e DARFs do ano, com o texto pronto e o arquivo para baixar.",
-        href: "#/impostos/declaracao",
-        keywords: ["IRPF", "bens e direitos", "informe", "CSV"],
+        key: "botoes.multa",
+        label: "Multa e juros do DARF em atraso",
+        where: "Impostos › Imposto do mês, link Multa e juros no mês em atraso",
+        description: "Quanto o DARF vencido custa hoje, com a multa por dia e os juros pela Selic, e a conta aberta.",
+        href: "#/impostos",
+        keywords: ["DARF atrasado", "pagar com atraso", "mora", "Selic"],
       },
     ],
   },
@@ -168,7 +200,12 @@ export function areaFeatures(area: NavArea): Feature[] {
 }
 
 /** As palavras de ligação de uma frase de busca ("como declarar o IR"), que não dizem o que se procura. */
-const FILLER = new Set(["de", "do", "da", "dos", "das", "o", "a", "os", "as", "um", "uma", "para", "por", "com", "em", "no", "na", "nos", "nas", "meu", "minha", "meus", "minhas", "quero", "como", "ver", "que", "e", "ou", "se", "eu", "tem", "tenho", "fazer", "faço"]);
+const FILLER = new Set([
+  ...["de", "do", "da", "dos", "das", "o", "a", "os", "as", "um", "uma", "para", "por", "com", "em", "no", "na", "nos", "nas"],
+  ...["meu", "minha", "meus", "minhas", "quero", "como", "ver", "que", "e", "ou", "se", "eu", "tem", "tenho", "fazer", "faco"],
+  // "onde vejo o risco", "onde fica a calculadora", "qual é a minha…": a pergunta de quem procura, não o que procura.
+  ...["onde", "vejo", "fica", "ficam", "acho", "esta", "estao", "qual", "quais", "quanto", "quanta"],
+]);
 
 /**
  * A raiz de cada palavra que importa numa frase de busca: "declarar" acha
