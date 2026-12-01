@@ -1416,3 +1416,19 @@ quando a marca aparece; saída em `layout-shots/ux-f2-eng-sonda*.txt`):
 
 Capturas: `layout-shots/ux-f2-eng-antes[-claro]`, `-depois[-claro]` e
 `ux-f2-eng-ponteiro` (balão e recuo nos dois temas).
+## 17. Revisão de usabilidade, fase 2, F4: Análise, Mercado e as seções do ativo
+
+O que mudou de estrutura (design.md § 5, § 5.1, § 5.2 e § 5.3):
+
+- **Análise**: as referências de preço viraram a página `#/analise/referencias`
+  e as regras ok, sem dado e desligadas saíram do recolher (ficam abertas,
+  agrupadas pelo estado). A tela cresce: 3,04 → ~4,3 telas em 1440 na
+  demonstração (o dono quer densidade nas telas de análise; recolher contava
+  como tirar). A página nova cabe em uma tela de 1440.
+- **Histórico anual**: em 1440 deixou de rolar de lado (era +596 px na página do
+  ativo); no celular, cada um dos dois blocos rola por dentro, menos que antes.
+- **Rastreador**: os 13 indicadores continuam cabendo em 1440 sem rolar de lado
+  com os nomes sem ponto, que quebram em duas linhas no cabeçalho.
+
+As medidas antes e depois estão nas capturas `layout-shots/ux-f4-antes[-claro]`
+e `ux-f4-depois[-claro]` (`medidas.md` em cada pasta).

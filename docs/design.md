@@ -688,7 +688,7 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
 | **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
-| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
 | **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
 | **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
@@ -834,7 +834,8 @@ a consulta seguem junto, e o endereço é trocado sem entrada nova no histórico
 
 Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/agenda`, `#/desempenho`,
 `#/desempenho/risco`, `#/analise`, `#/analise/resultados` e as outras páginas
-de Ajustes.
+de Ajustes. As referências de preço ganharam página (`#/analise/referencias`)
+sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
 
 - No canto (junto do tema; na barra do desktop) ficam o **olho** e o tema.
   O nome de cada um está **à vista** onde só há o ícone (trilho estreito e
@@ -1254,7 +1255,15 @@ nenhuma, o resumo diz isso e leva às Metas.
 
 ### 5.1 Mercado › Comparar ativos (`#/mercado/comparar`)
 
-Link "Comparar ativos" no topo da Análise. Painel de escolha (chips removíveis,
+Página de Mercado. O título é a pergunta ("Como os ativos escolhidos se
+comparam?") e o resumo diz quem está lado a lado e de que tipo ("ITSA4, KNRI11
+e HGLG11 lado a lado: 1 empresa e 2 fundos imobiliários";
+`compareSummary`), porque o destaque só compara empresa com empresa e fundo
+com fundo. A legenda do destaque ("maior" e "menor" marcam o maior e o menor
+valor de cada linha… não diz qual é melhor) fica à vista antes da tabela, com
+os mesmos selos das células. O nome de cada linha marca as siglas (P/L, P/VP,
+DY, VPA, LPA, CAGR) uma vez por bloco (em comum, empresas, fundos); o ⓘ da linha
+continua com a conta e o sentido do destaque. Painel de escolha (chips removíveis,
 busca de ticker, ativos da carteira ao alcance de um toque), tabela lado a lado
 em blocos (em comum, empresas, fundos) e rentabilidade comparada. O destaque é
 um selo neutro com a palavra "maior" ou "menor"; nunca verde ou vermelho. Reais
@@ -1292,18 +1301,45 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   (`marketStory.ts`). Painel "Seus critérios" com o seletor Ações | FIIs (a
   escolha é lembrada), uma faixa por indicador (mínimo, máximo, unidade e
   "incluir quem não tem o dado"; liquidez primeiro), setor e segmento como lista
-  que vira fichas, filtros guardados e a busca. Embaixo, a tabela inteira com
-  toda coluna ordenável pelo cabeçalho (`aria-sort`, seta escrita); nas ações o
-  setor vai sob o nome, para os 13 indicadores caberem em 1440 sem rolar de
-  lado. Nenhum número leva cor de bom ou ruim.
+  que vira fichas e os filtros guardados. A busca de ativo saiu do painel (não
+  é critério): mora em Mercado › Página do ativo. Embaixo, a tabela inteira com
+  toda coluna ordenável (`aria-sort`, seta escrita); nas ações o setor vai sob
+  o nome, para os 13 indicadores caberem em 1440 sem rolar de lado. Nenhum
+  número leva cor de bom ou ruim.
+- **Siglas no rastreador**: cada indicador tem o seu termo do glossário
+  (`INDICATOR[…].term`). O nome por extenso do critério ("Preço sobre lucro
+  (P/L)") e o cabeçalho curto ("P/L") são o `Term`; o termo marca uma vez por
+  bloco (a "Margem EBITDA" ao lado da "Margem líquida" não repete a explicação;
+  `marked`). Com o nome virando `Term`, a **seta ao lado é o botão de ordenar**
+  ("Ordenar por Preço sobre lucro (P/L)", 24 px): um botão não vai dentro do
+  outro. Os cabeçalhos curtos não têm ponto de abreviação ("Margem líquida",
+  "Dívida/patrimônio", "Receita 5 anos", "Valor de mercado") e quebram em duas
+  linhas.
 - **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
   origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
 - **Página do ativo**: eyebrow com tipo, setor e segmento; resumo "FORT3 está a
   R$ 42,00 (…), +5,00% sobre o fechamento de …"; ações Seguir/Seguindo
   (`aria-pressed`), Adicionar à carteira (ou "Na sua carteira"), Comparar; faixa
-  de números (preço, DY, P/L, P/VP, liquidez), Indicadores e Fundamentos lado a
-  lado e a rentabilidade comparada. Sem teto, referências de preço ou "comprar".
+  de números (preço, DY, P/L, P/VP, liquidez). Sem teto, referências de preço ou
+  "comprar".
+- **Página do ativo e seções da folha, uma ordem só**: indicadores e
+  fundamentos, histórico anual (com o desconto de holding), proventos (meses em
+  que costuma pagar e, no FII, o número mágico), notícias e, no FII, os imóveis.
+  A página fecha com a rentabilidade comparada, que a folha não tem. As abas da
+  folha (F1) seguem a mesma ordem.
+- **"—" com o motivo no lugar**: nos blocos de indicadores (Indicadores,
+  Fundamentos, a linha aberta do FII), o número que falta leva um ⓘ com o
+  porquê ("Por que o ROE está sem número"), que abre no toque e no teclado; a
+  nota sobre o "—" saiu do subtítulo. Nas tabelas longas (histórico anual,
+  rastreador), o "—" segue com o motivo no cursor e no leitor de tela, para a
+  tabela não virar uma fila de botões.
+- **Histórico anual sem rolar de lado**: os anos que não cabem na largura descem
+  para um segundo bloco com os mesmos indicadores ("de 2025 a 2018", "de 2017 a
+  2010"; `yearBlocks`, no máximo dois blocos de tamanho igual). Em 1440 não rola;
+  no celular e na folha, cada bloco ainda rola por dentro com o nome preso, bem
+  menos que a tabela inteira (1.542 → 734 px no celular). As siglas das linhas
+  (P/L, ROE, margem, EV/EBIT) marcam no primeiro bloco.
 - R$ passa por `useMoney()` em tudo: tabelas, resumo, faixa de números e
   leitor de tela (o campo de filtro mostra o que a pessoa digitou).
 
@@ -1320,10 +1356,14 @@ que estão ok, e o número exato ao lado.
 Na tela (`AnalysisScreen`, `<Page>`), de cima para baixo (o desenho e as
 medidas estão em [layout.md](layout.md) § 7.5):
 
-- **Cabeçalho** em uma linha: o título, o ⓘ com a explicação da tela (o que é
-  cada dimensão e que regra sem dado não é falha) e os links **Comparar
-  ativos** (§ 5.1), **Resultados trimestrais** (§ 5.2) e **Ajustar as regras**
-  à direita.
+- **Cabeçalho**: o título é a pergunta da área ("A carteira está dentro das
+  suas regras?") e o `summary`, a resposta (`analysisAnswer`: "13 das 26
+  regras medidas passaram do seu limite: 6 em Diversificação."; "Está: as 26
+  regras medidas estão dentro dos seus limites."; sem o que medir, diz isso). O
+  ⓘ explica a tela; à direita, "Como ler" e **Ajustar as regras**. Referências
+  de preço e Resultados trimestrais são as outras páginas da área (abas).
+- **Proventos, não Dividendos**: a dimensão de renda se chama "Proventos", como
+  no resto do app (dividendos, JCP e rendimentos).
 - **Primeira dobra.** À esquerda, o **veredito** (`role="status"`), que é a
   resposta da tela: o prumo parado e "Nenhum ponto a ver" quando está tudo
   dentro dos limites; "N pontos a ver" com onde está a maior parte e de quantas
@@ -1337,14 +1377,32 @@ medidas estão em [layout.md](layout.md) § 7.5):
   com a descrição completa. Embaixo, a diferença em p.p. e o link "Ver por
   classe na Carteira"; os limiares do Prumo (30% e 70% de renda variável) ficam
   no ⓘ. Sem ativos ou sem metas, diz o que falta.
+  O cartão do veredito traz o número em destaque ("13 pontos a ver"); a frase
+  com a conta é a do cabeçalho. Sem o que medir, ele diz o que fazer, com os
+  links ("Cadastre ativos", "defina as metas"). O perfil leva o "como ler" (o
+  que mede, os limiares de 30% e 70% como nome da mistura, não juízo) e o "p.p."
+  marcado.
   À direita, as **quatro pontuações** (`DimensionScores`: Diversificação,
-  Dividendos, Rentabilidade, Qualidade dos ativos), em 2 × 2 na tela larga e
+  Proventos, Rentabilidade, Qualidade dos ativos), em 2 × 2 na tela larga e
   lado a lado no iPad em pé: a **pontuação em número grande** ("62,5%"), o selo
   "N a ver" (ou "Tudo ok"), uma barra `role="meter"` neutra (pontuação não é
   dinheiro: o selo diz o estado) e o número exato ("5 de 8 regras ok · 2 regras
   sem dado, fora da conta"). O cartão inteiro é um botão
-  ("Ver as regras de Dividendos") que leva até a tabela da dimensão e põe o
-  foco nela.
+  ("Ver as regras de Proventos") que leva até a tabela da dimensão e põe o
+  foco nela. Embaixo das quatro, o "como ler" das pontuações: "O seu número" é
+  a dimensão com a menor pontuação (`scoresReading`), e a escala diz que regra
+  sem dado não conta como falha e que não é nota da carteira.
+- **As regras de cada dimensão, todas à vista, agrupadas pelo estado**
+  (revisão de usabilidade, F4): uma tabela por grupo — **Pontos a ver · 6**,
+  **Ok · 3**, **Sem dado · 1**, **Desligada · 1** —, com o estado no título do
+  grupo e no nome da tabela ("Pontos a ver em Diversificação: 6"), em vez de um
+  selo igual em cada linha: a coluna "Estado" saiu. Nada recolhido: as regras ok,
+  sem dado e desligadas, que ficavam num recolher, ficam abertas embaixo dos
+  pontos a ver. As tabelas do painel têm as mesmas larguras de coluna e o nome
+  das colunas só no primeiro grupo. A coluna "O que fazer" virou **"Onde ver"**
+  (o link é para a tela que mostra o dado; o texto inteiro continua no ⓘ). As
+  siglas das frases das regras (ROE, P/VP, FIIs, volatilidade) marcam uma vez
+  por dimensão (`TermText`). O desenho anterior, abaixo, fica como registro.
 - **Uma tabela por dimensão** (`DimensionCard` + `RuleTable`, sobre a
   `DataTable`). O cabeçalho repete a pontuação ("3 de 9 regras ok 33,3%") e o
   ⓘ diz o que a dimensão mede. À vista ficam **só os pontos a ver**, uma linha
@@ -1381,7 +1439,14 @@ medidas estão em [layout.md](layout.md) § 7.5):
   medidas (preço em 12 meses e rentabilidade desde a compra), cada uma com
   "Mais subiram" e "Mais caíram" (até 3), o ícone, o nome e a variação **com
   sinal** (+18,40%, −12,80%); como cada medida é tirada fica no ⓘ.
-- **Referências de preço** (`ReferencesCard`): o aviso fixo (`role="note"`)
+- **Referências de preço** — página própria, **Análise › Referências de
+  preço** (`#/analise/referencias`, `ReferencesScreen`): o título é a pergunta
+  ("Que referências de preço os seus ativos têm?"), o resumo conta os ativos e
+  os tetos escolhidos (`referencesSummary`), "Como ler" no cabeçalho e, no fim
+  do painel, o "como ler" (O seu número: quantas referências têm valor hoje;
+  "referência pública, não recomendação"). A tabela e a escolha do teto não
+  mudaram (o teto é escolha da pessoa). Sem ação nem FII, o painel diz isso com
+  o link "Adicionar um ativo na Carteira". O `ReferencesCard`: o aviso fixo (`role="note"`)
   "Referência pública, não é recomendação: não diz se o ativo está barato, caro
   ou se vale comprar", em uma linha, na própria linha do título (entre o ⓘ e o
   link; quebra para baixo quando a largura não comporta); as fórmulas (com o
@@ -1487,10 +1552,13 @@ está na lista. O resto da Análise mora em `styles/analysis.css`.
 
 ### 5.2 Análise › Resultados trimestrais
 
-`#/analise/resultados`, aberto pelo link **Resultados trimestrais** no
-cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção é
-`resultados`). Método em [resultados.md](resultados.md). Layout denso
-(`<Page>`); de cima para baixo:
+`#/analise/resultados`, página da área Análise. Método em
+[resultados.md](resultados.md). O título é a pergunta ("Como foi o último
+trimestre das suas empresas?") e o resumo, a resposta (`resultsSummary`); "Como
+ler" no cabeçalho. O painel do trimestre ganhou o subtítulo com "a/a" e "t/t"
+explicados (o termo do glossário "a/a e t/t") e a margem líquida marcada no
+cabeçalho; as bolhas, o "como ler" (O seu número: onde caiu a empresa que mais
+pesa, `bubblesReading`). Layout denso (`<Page>`); de cima para baixo:
 
 - **Cabeçalho**: eyebrow "Análise", título, ⓘ e o link **Voltar à análise**.
   Sob o título, a resposta da tela ("No trimestre mais novo, 4 de 5 empresas
