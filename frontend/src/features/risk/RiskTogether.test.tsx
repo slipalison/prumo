@@ -249,7 +249,7 @@ describe("Risco › a matriz de correlação", () => {
     expect(within(within(table).getAllByRole("row")[1] as HTMLElement).getByRole("rowheader")).toHaveTextContent("ITSA4");
   });
 
-  it("a régua da tinta é o “Como ler” da matriz, e “O seu número” conta os pares por faixa", async () => {
+  it("a régua da tinta fica em cima da matriz, sempre à vista, e “O seu número” conta os pares por faixa", async () => {
     serveRisk(sampleRisk());
     const { user } = await open();
     const panel = await matrixPanel();
@@ -257,15 +257,19 @@ describe("Risco › a matriz de correlação", () => {
     expect(reading.yours).toBe(
       "Dos 21 pares, 14 andam juntos (0,2 ou mais), 1 deles fortemente (0,7 ou mais); 7 não têm relação clara e nenhum anda em sentido oposto (−0,2 ou menos).",
     );
-    // A régua (enfeite: a frase ao lado diz o mesmo) mora dentro do "Como ler", não mais solta em letra miúda.
-    const scale = panel.querySelector(".how-to-read .corr-scale");
-    expect(scale).not.toBeNull();
+    // A régua é a legenda da matriz: uma só, antes da tabela (junto do dado), fora do "Como ler".
+    const scale = panel.querySelector(".corr-scale");
+    const table = within(panel).getByRole("table");
     expect(scale).toHaveAttribute("aria-hidden", "true");
     expect(panel.querySelectorAll(".corr-scale")).toHaveLength(1);
+    expect(scale?.closest(".how-to-read")).toBeNull();
+    expect((scale as Element).compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(scale).toHaveTextContent("−1 sentidos opostos0 sem relação1 juntos");
     expect(reading.scale).toMatch(/lisa quando os dois andam juntos, listrada quando andam em sentidos opostos/);
-    // Desligado o "Como ler", a régua sai com ele e a explicação da tinta continua no ⓘ.
+    // Desligado o "Como ler", a frase sai e a régua fica: legenda não é explicação. O método continua no ⓘ.
     await user.click(screen.getByRole("button", { name: "Como ler" }));
-    expect(panel.querySelector(".corr-scale")).toBeNull();
+    expect(panel.querySelector(".corr-scale")).not.toBeNull();
+    expect(panel.querySelector(".how-to-read")).not.toHaveTextContent("A tinta fica mais forte");
     await user.click(within(panel).getByRole("button", { name: "Como se calcula a correlação" }));
     expect(within(panel).getAllByRole("status").some((tip) => /listrada quando andam em sentidos opostos/.test(tip.textContent ?? ""))).toBe(true);
   });

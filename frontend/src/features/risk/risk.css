@@ -73,20 +73,10 @@
   margin: 0 var(--pad-panel) var(--pad-panel);
 }
 
-/* O "Como ler" da matriz: a régua da tinta em tamanho de texto, sobre a frase que a explica. */
-.corr-how {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.corr-how .corr-scale {
+/* A régua da tinta, em cima da matriz: a legenda fica junto do dado, na medida de uma linha de texto
+   (esticada pela largura do painel, as três marcas ficariam longe demais umas das outras). */
+.corr-card .panel__body > .corr-scale {
   max-width: 32rem;
-  margin-bottom: 0;
-}
-
-.corr-how .corr-scale__labels {
-  color: inherit;
-  font-size: inherit;
 }
 
 /* Os dois números da pergunta (volatilidade e maior queda) ficam como estão;

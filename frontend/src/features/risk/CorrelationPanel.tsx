@@ -22,12 +22,14 @@ const MATRIX_ORDERS: ReadonlyArray<{ id: MatrixOrder; label: string }> = [
  * A matriz de correlação, aberta: a mensagem curta está nos painéis dos pares,
  * e aqui fica a consulta inteira. A ordem principal agrupa quem anda junto
  * (`clusterOrder`), para os grupos virarem blocos perto da diagonal; a outra é
- * a do peso, a mesma da Carteira. A régua da tinta é o "Como ler" do painel,
- * em tamanho de texto.
+ * a do peso, a mesma da Carteira. A régua da tinta (−1, 0, 1) é a legenda da
+ * matriz e fica em cima dela, sempre à vista: é o que diz o que a tinta de
+ * cada célula quer dizer, e com a célula apontada marca onde o número cai. A
+ * frase que a explica continua no "Como ler", embaixo.
  */
 export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: readonly Pair[] }>) {
   const [order, setOrder] = useViewChoice<MatrixOrder>("risco.correlacao", ["grupos", "peso"], "grupos");
-  // O valor da célula apontada na matriz: a régua do "Como ler" marca onde ele cai.
+  // O valor da célula apontada na matriz: a régua, em cima dela, marca onde ele cai.
   const [pointed, setPointed] = useState<number | null>(null);
   const all = risk.correlation.asset_ids;
   const { ids, values, labels } = useMemo(() => {
@@ -58,7 +60,7 @@ export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: 
           A correlação precisa de dois ativos com pelo menos {risk.limits.min_common} pregões em comum na janela.
         </p>
         {outside}
-        <HowToRead measures={MATRIX_HOW.measures} scale={<MatrixScale />} />
+        <HowToRead measures={MATRIX_HOW.measures} scale={MATRIX_HOW.scale} />
       </Panel>
     );
   }
@@ -84,6 +86,7 @@ export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: 
       infoLabel="Como se calcula a correlação"
       actions={<Segmented label="Ordem da matriz" options={MATRIX_ORDERS} value={order} onChange={setOrder} />}
     >
+      <CorrelationScale value={pointed} />
       <CorrelationMatrix
         labels={labels}
         ids={ids}
@@ -96,18 +99,8 @@ export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: 
       <HowToRead
         yours={matrixReading(risk.correlation.values) ?? undefined}
         measures={MATRIX_HOW.measures}
-        scale={<MatrixScale value={pointed} />}
+        scale={MATRIX_HOW.scale}
       />
     </Panel>
-  );
-}
-
-/** O "Como ler" da matriz: a régua da tinta (−1 listrado, 0, 1 liso), viva com a célula apontada, e a frase que a explica. */
-function MatrixScale({ value = null }: Readonly<{ value?: number | null }>) {
-  return (
-    <div className="corr-how">
-      <CorrelationScale value={value} />
-      <span>{MATRIX_HOW.scale}</span>
-    </div>
   );
 }
