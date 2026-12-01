@@ -15,9 +15,17 @@
   gap: var(--space-1);
 }
 
-/* A tabela inteira: indicadores nas linhas, anos nas colunas. Larga demais,
-   rola de lado dentro do bloco (a página nunca); o nome do indicador fica
-   preso à esquerda para a linha não perder o rótulo. */
+/* A tabela em blocos de anos empilhados (os anos que não cabem descem para o
+   segundo bloco). No painel estreito, cada bloco ainda pode rolar de lado por
+   dentro (a página nunca); o nome do indicador fica preso à esquerda para a
+   linha não perder o rótulo. */
+.fy-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .fy-table .data-table__table {
   min-width: max-content;
 }

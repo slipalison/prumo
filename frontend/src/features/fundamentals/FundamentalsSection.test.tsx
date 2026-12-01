@@ -84,7 +84,12 @@ async function openSection(symbol: RegExp, name: string) {
 const openSource = (user: UserEvent, section: HTMLElement) =>
   user.click(within(section).getByRole("button", { name: "De onde vêm os fundamentos" }));
 
-const value = (section: HTMLElement, label: string) => within(section).getByText(label).nextSibling as HTMLElement;
+/** O número de um rótulo (`<dt>`), achado pelo texto inteiro: o rótulo pode trazer a sigla marcada (`Term`). */
+const value = (section: HTMLElement, label: string) => {
+  const term = [...section.querySelectorAll("dt")].find((dt) => (dt.textContent ?? "").replace(/\s+/g, " ").trim() === label);
+  if (!term) throw new Error(`sem o rótulo ${label}`);
+  return term.nextElementSibling as HTMLElement;
+};
 
 describe("Fundamentos na folha do ativo", () => {
   it("com a regra de Qualidade ligada, o número leva o corte dela escrito, em texto neutro", async () => {
@@ -92,7 +97,7 @@ describe("Fundamentos na folha do ativo", () => {
     const { section } = await openSection(/ITSA4/, "ITSA4");
     await within(section).findByText("Últimos 12 meses, até 30/09/2026");
     await waitFor(() => expect(value(section, "ROE")).toHaveTextContent("15,0%acima da regra de 10%"));
-    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("1,0×abaixo da regra de 3,0×");
+    expect(value(section, "Dívida líquida/EBITDA")).toHaveTextContent("1,0×abaixo da regra de 3,0×");
     // Margem líquida não tem regra com corte por empresa: fica só o número.
     expect(value(section, "Margem líquida")).not.toHaveTextContent("da regra");
     expect(section.querySelector(".fundamentals__rule")).not.toHaveClass("is-up");
@@ -103,7 +108,7 @@ describe("Fundamentos na folha do ativo", () => {
     state.rules = state.rules.map((r) => (r.rule === "quality_roe" ? { ...r, enabled: false } : r));
     setFundamentals([company()]);
     const { section } = await openSection(/ITSA4/, "ITSA4");
-    await waitFor(() => expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("da regra de 3,0×"));
+    await waitFor(() => expect(value(section, "Dívida líquida/EBITDA")).toHaveTextContent("da regra de 3,0×"));
     expect(value(section, "ROE")).not.toHaveTextContent("da regra");
   });
 
@@ -122,8 +127,8 @@ describe("Fundamentos na folha do ativo", () => {
     expect(value(section, "Lucro líquido")).toHaveTextContent(/R\$\s180\smi/);
     expect(value(section, "ROE")).toHaveTextContent("15,0%");
     expect(value(section, "Margem líquida")).toHaveTextContent("12,0%");
-    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("1,0×");
-    expect(value(section, "Dív. líquida / PL")).toHaveTextContent("0,3×");
+    expect(value(section, "Dívida líquida/EBITDA")).toHaveTextContent("1,0×");
+    expect(value(section, "Dívida líquida/patrimônio")).toHaveTextContent("0,3×");
     expect(value(section, "LPA")).toHaveTextContent(/R\$\s1,80/);
     expect(value(section, "VPA")).toHaveTextContent(/R\$\s11,00/);
     expect(value(section, "Anos com lucro")).toHaveTextContent("4 de 5");
@@ -205,7 +210,7 @@ describe("Fundamentos na folha do ativo", () => {
     const { section } = await openSection(/ITSA4/, "ITSA4");
     expect(await within(section).findByText("Lucro líquido")).toBeInTheDocument();
     // O indicador aparece com "não se aplica", nunca com um número ou um zero.
-    for (const label of ["Receita líquida", "Margem líquida", "Dív. líquida / EBITDA", "Dív. líquida / PL", "Receita, CAGR 5 anos", "Anos com caixa operacional positivo"]) {
+    for (const label of ["Receita líquida", "Margem líquida", "Dívida líquida/EBITDA", "Dívida líquida/patrimônio", "Receita, CAGR 5 anos", "Anos com caixa operacional positivo"]) {
       expect(value(section, label)).toHaveTextContent("não se aplica");
       expect(within(value(section, label)).getByText("não se aplica")).toHaveAttribute("title", GAP_TEXT.financial_template);
     }
@@ -244,13 +249,13 @@ describe("Fundamentos na folha do ativo", () => {
     const { section } = await openSection(/ITSA4/, "ITSA4");
     expect(await within(section).findByText("Margem líquida")).toBeInTheDocument();
     expect(value(section, "Margem líquida")).toHaveTextContent("não se aplica");
-    expect(value(section, "Dív. líquida / EBITDA")).toHaveTextContent("não se aplica");
+    expect(value(section, "Dívida líquida/EBITDA")).toHaveTextContent("não se aplica");
     expect(value(section, "Receita, CAGR 5 anos")).toHaveTextContent("não se aplica");
     expect(within(value(section, "Margem líquida")).getByText("não se aplica")).toHaveAttribute("title", GAP_TEXT.holding);
     // O que vale para holding continua com número.
     expect(value(section, "Receita líquida")).toHaveTextContent(/R\$\s1,5\sbi/);
     expect(value(section, "ROE")).toHaveTextContent("15,0%");
-    expect(value(section, "Dív. líquida / PL")).toHaveTextContent("0,3×");
+    expect(value(section, "Dívida líquida/patrimônio")).toHaveTextContent("0,3×");
     expect(section).toHaveTextContent(NOT_APPLICABLE_TEXT.holding);
   });
 

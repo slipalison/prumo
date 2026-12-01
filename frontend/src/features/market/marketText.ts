@@ -8,29 +8,31 @@ import { GAP_TEXT, UNSUPPORTED_TEXT } from "../fundamentals/fundamentalsText";
 export type IndicatorUnit = "money" | "compact" | "percent" | "growth" | "multiple";
 
 export type IndicatorMeta = {
-  /** O nome curto (cabeçalho da coluna). */
+  /** O nome curto (cabeçalho da coluna): sem ponto de abreviação, quebra em duas linhas se precisar. */
   label: string;
   /** O nome por extenso (filtro, leitor de tela). */
   long: string;
   unit: IndicatorUnit;
+  /** O termo do glossário que explica o indicador (`Term`), no cabeçalho e no critério. */
+  term?: string;
 };
 
 export const INDICATOR: Record<Indicator, IndicatorMeta> = {
   price: { label: "Preço", long: "Preço de fechamento", unit: "money" },
-  liquidity: { label: "Liquidez", long: "Liquidez média diária (30 pregões)", unit: "compact" },
-  price_to_earnings: { label: "P/L", long: "Preço sobre lucro (P/L)", unit: "multiple" },
-  price_to_book: { label: "P/VP", long: "Preço sobre valor patrimonial (P/VP)", unit: "multiple" },
-  dividend_yield: { label: "DY 12m", long: "Rendimento de 12 meses (DY)", unit: "percent" },
-  roe: { label: "ROE", long: "Retorno sobre o patrimônio (ROE)", unit: "percent" },
-  net_margin: { label: "Marg. líq.", long: "Margem líquida", unit: "percent" },
-  ebitda_margin: { label: "Marg. EBITDA", long: "Margem EBITDA", unit: "percent" },
-  net_debt_to_ebitda: { label: "Dív./EBITDA", long: "Dívida líquida sobre EBITDA", unit: "multiple" },
-  net_debt_to_equity: { label: "Dív./PL", long: "Dívida líquida sobre patrimônio", unit: "multiple" },
-  revenue_cagr: { label: "Receita 5a", long: "Receita, crescimento anual em 5 anos (CAGR)", unit: "growth" },
-  earnings_cagr: { label: "Lucro 5a", long: "Lucro, crescimento anual em 5 anos (CAGR)", unit: "growth" },
-  market_cap: { label: "Valor merc.", long: "Valor de mercado (preço × total de ações)", unit: "compact" },
-  vacancy: { label: "Vacância", long: "Vacância física", unit: "percent" },
-  net_assets: { label: "Patrimônio", long: "Patrimônio líquido do fundo", unit: "compact" },
+  liquidity: { label: "Liquidez", long: "Liquidez média diária (30 pregões)", unit: "compact", term: "liquidez" },
+  price_to_earnings: { label: "P/L", long: "Preço sobre lucro (P/L)", unit: "multiple", term: "pl" },
+  price_to_book: { label: "P/VP", long: "Preço sobre valor patrimonial (P/VP)", unit: "multiple", term: "pvp" },
+  dividend_yield: { label: "DY 12m", long: "Rendimento de 12 meses (DY)", unit: "percent", term: "dy" },
+  roe: { label: "ROE", long: "Retorno sobre o patrimônio (ROE)", unit: "percent", term: "roe" },
+  net_margin: { label: "Margem líquida", long: "Margem líquida", unit: "percent", term: "margem" },
+  ebitda_margin: { label: "Margem EBITDA", long: "Margem EBITDA", unit: "percent", term: "margem" },
+  net_debt_to_ebitda: { label: "Dívida/\u200bEBITDA", long: "Dívida líquida sobre EBITDA", unit: "multiple", term: "divida-liquida" },
+  net_debt_to_equity: { label: "Dívida/\u200bpatrimônio", long: "Dívida líquida sobre patrimônio líquido", unit: "multiple", term: "divida-liquida" },
+  revenue_cagr: { label: "Receita 5 anos", long: "Receita, crescimento anual em 5 anos (CAGR)", unit: "growth", term: "cagr" },
+  earnings_cagr: { label: "Lucro 5 anos", long: "Lucro, crescimento anual em 5 anos (CAGR)", unit: "growth", term: "cagr" },
+  market_cap: { label: "Valor de mercado", long: "Valor de mercado (preço × total de ações)", unit: "compact", term: "valor-mercado" },
+  vacancy: { label: "Vacância", long: "Vacância física", unit: "percent", term: "vacancia" },
+  net_assets: { label: "Patrimônio", long: "Patrimônio líquido do fundo", unit: "compact", term: "patrimonio-liquido" },
 };
 
 /** Os indicadores de cada tabela, na ordem das colunas e dos filtros. */
@@ -52,6 +54,23 @@ export const INDICATORS: Record<Universe, Indicator[]> = {
   ],
   funds: ["price", "liquidity", "price_to_book", "dividend_yield", "vacancy", "net_assets"],
 };
+
+/**
+ * Os indicadores que levam a marca do termo: só o primeiro de cada termo na
+ * ordem do bloco ("Margem líquida" leva "margem"; "Margem EBITDA", ao lado, não),
+ * para o bloco não repetir a mesma explicação (docs/design.md, "Glossário").
+ */
+export function marked(order: readonly Indicator[]): Set<Indicator> {
+  const seen = new Set<string>();
+  const out = new Set<Indicator>();
+  for (const indicator of order) {
+    const term = INDICATOR[indicator].term;
+    if (!term || seen.has(term)) continue;
+    seen.add(term);
+    out.add(indicator);
+  }
+  return out;
+}
 
 export const UNIVERSE_LABEL: Record<Universe, { plural: string; one: string }> = {
   stocks: { plural: "ações", one: "ação" },

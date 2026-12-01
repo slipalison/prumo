@@ -146,7 +146,10 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  white-space: nowrap;
+  /* O nome por extenso ("Margem EBITDA") quebra em duas linhas: os 13
+     indicadores cabem em 1440 sem rolar de lado. */
+  white-space: normal;
+  text-align: inherit;
 }
 
 .market-sort:hover {
@@ -156,6 +159,33 @@
 .market-sort__arrow {
   color: var(--text-subtle);
   font-size: 0.85em;
+}
+
+/* Com termo: o nome (o Term, que pode quebrar em duas linhas) e a seta, que é
+   o botão de ordenar, com a área de toque de 24 px. */
+.market-sort--term {
+  cursor: default;
+  white-space: normal;
+  text-align: inherit;
+}
+
+.market-sort__button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.market-sort__button:hover .market-sort__arrow {
+  color: var(--text);
 }
 
 .market-asset {
@@ -262,4 +292,13 @@
 .market-properties > .panel--compact {
   gap: var(--space-3);
   padding: var(--pad-panel);
+}
+
+/* Estreita (a tabela vira blocos): com os nomes por extenso ("Receita 5
+   anos"), o rótulo e o número quebram dentro da célula em vez de invadir a
+   vizinha. */
+@container (max-width: 560px) {
+  .market-table.data-table--stack td {
+    white-space: normal;
+  }
 }

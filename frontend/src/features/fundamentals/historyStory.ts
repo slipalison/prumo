@@ -51,7 +51,7 @@ export const COMPANY_INDICATORS: readonly Indicator<CompanyIndicatorId>[] = [
   { id: "net_margin", label: "Margem líquida", subject: "A margem líquida", up: "subiu", unit: "percent", group: "Resultado" },
   { id: "roe", label: "ROE", subject: "O ROE", up: "subiu", unit: "percent", group: "Rentabilidade" },
   { id: "roic", label: "ROIC", subject: "O ROIC", up: "subiu", unit: "percent", group: "Rentabilidade" },
-  { id: "net_debt_to_ebitda", label: "Dív. líquida / EBITDA", subject: "A dívida líquida sobre o EBITDA", up: "subiu", unit: "multiple", group: "Endividamento" },
+  { id: "net_debt_to_ebitda", label: "Dívida líquida/EBITDA", subject: "A dívida líquida sobre o EBITDA", up: "subiu", unit: "multiple", group: "Endividamento" },
   { id: "payout", label: "Payout", subject: "O payout", up: "subiu", unit: "percent", group: "Proventos" },
   { id: "dividend_yield", label: "Dividend yield", subject: "O dividend yield", up: "subiu", unit: "percent", group: "Proventos" },
   { id: "price", label: "Cotação no fim do ano", subject: "A cotação", up: "subiu", unit: "price", group: "Mercado" },
