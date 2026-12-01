@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { TermText } from "../../components/TermText";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
@@ -53,11 +54,12 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
   const measured =
     mode === "year" ? "Rentabilidade de cada mês e do ano" : "Rentabilidade acumulada do começo da série ao fim de cada mês";
   const title = rolling ? rollingTitle(windows) : monthsTitle(perf, compare?.code ?? null);
-  let subtitle: ReactNode = compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured;
+  // O índice da comparação (CDI, IPCA, Ibovespa, IFIX) leva a marca no subtítulo.
+  let subtitle: ReactNode = compare ? <TermText>{`${measured}, com o ${compare.label} nas mesmas janelas`}</TermText> : measured;
   if (rolling) {
     subtitle = (
       <>
-        Rentabilidade em <Term id="movel">12 meses móveis</Term> contra o CDI da mesma janela (diferença composta, em %), a cada
+        Rentabilidade em <Term id="movel">12 meses móveis</Term> contra o <Term id="cdi">CDI</Term> da mesma janela (diferença composta, em %), a cada
         fim de mês{rollingRange(windows)}
       </>
     );

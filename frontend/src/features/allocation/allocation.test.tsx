@@ -225,8 +225,10 @@ describe("teto de preço na folha do ativo", () => {
     const graham = within(dialog).getByRole("radio", { name: /^Graham R\$\s9,50 não aprova/ });
     expect(within(dialog).getByRole("radio", { name: /^Pelas duas R\$\s9,50 não aprova/ })).toBeInTheDocument();
     expect(bazin).not.toBeChecked();
-    // A conta no ⓘ.
+    // No ⓘ, o que o método é (o texto do glossário: o nome não leva marca dentro do rótulo do rádio) e a conta.
     await user.click(within(dialog).getByRole("button", { name: "Como sai o Bazin de ITSA4" }));
+    const bazinTip = within(dialog).getAllByRole("status").find((tip) => /Média de 4 anos/.test(tip.textContent ?? ""));
+    expect(bazinTip?.querySelector(".term-card__name")).toHaveTextContent("Bazin");
     expect(within(dialog).getByText(/Média de 4 anos de dividendos: R\$\s0,75 por cota ao ano, dividida por 6% ao ano/)).toBeInTheDocument();
     await user.click(graham);
     expect(within(dialog).getByText(/Hoje está a R\$\s11,20, acima do teto/)).toBeInTheDocument();

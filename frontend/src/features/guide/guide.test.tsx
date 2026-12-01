@@ -94,6 +94,10 @@ describe("featureMap", () => {
 });
 
 describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o nome", () => {
+  it("“mediana” acha o termo (depois das funções que a citam)", () => {
+    expect(labelsOf("mediana")).toContain("Mediana");
+  });
+
   it.each([
     ["reserva", "Reserva de emergência"],
     ["risco", "Risco"],
@@ -137,6 +141,10 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     ["preço ao vivo", "Posições"],
     ["adicionar ativo", "Adicionar ativo"],
     ["DARF atrasado", "Multa e juros do DARF em atraso"],
+    // Termos que a varredura final achou na tela fora do glossário.
+    ["custódia", "Custódia"],
+    ["P&R", "P&R e IN RFB"],
+    ["DIRPF", "P&R e IN RFB"],
   ])("“%s” traz %s em primeiro", (query, expected) => {
     expect(labelsOf(query)[0]).toBe(expected);
   });

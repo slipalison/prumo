@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { TermText } from "./TermText";
 import type { Answer } from "../lib/score";
 import { cx } from "../lib/cx";
 import { SPRING } from "../lib/motion";
@@ -9,6 +10,8 @@ type AnswerToggleProps = {
   value: Answer;
   onChange: (value: Answer) => void;
   disabled?: boolean;
+  /** Os termos que o bloco (o checklist) já marcou: cada sigla da pergunta leva a marca uma vez por bloco. */
+  seen?: Set<string>;
 };
 
 const OPTIONS = [
@@ -23,10 +26,12 @@ const OPTIONS = [
  * é "bom" nem "Não" é "ruim", é só a resposta marcada. Verde e vermelho ficam
  * para alta e baixa.
  */
-export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: Readonly<AnswerToggleProps>) {
+export function AnswerToggle({ questionId, prompt, value, onChange, disabled, seen }: Readonly<AnswerToggleProps>) {
   return (
     <fieldset className="answer" aria-label={prompt}>
-      <p className="answer__prompt">{prompt}</p>
+      <p className="answer__prompt">
+        <TermText seen={seen}>{prompt}</TermText>
+      </p>
       <div className="answer__pills">
         {OPTIONS.map((option) => {
           const active = value === option.answer;

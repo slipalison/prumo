@@ -1,4 +1,5 @@
 import { errorMessage } from "../../api/client";
+import { Term } from "../../components/Term";
 import type { Irpf, IrpfAsset } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
@@ -108,7 +109,7 @@ function DeclarationSummary({ irpf }: Readonly<{ irpf: Irpf }>) {
           {irpf.doubts.includes("withholding_leftover") && <DoubtTip doubt="withholding_leftover" />}
         </h3>
         <p className="tax-facts">
-          DARF do ano: {money.brl(irpf.darf_total)}. Prejuízo que passa para {irpf.year + 1}:{" "}
+          <Term id="darf">DARF</Term> do ano: {money.brl(irpf.darf_total)}. Prejuízo que passa para {irpf.year + 1}:{" "}
           <BalanceText balance={irpf.year_end} empty="nenhum" />.
           {pending > 0 && <> DARF abaixo do mínimo que fica para janeiro: {money.brl(pending)}.</>}
           {irpf.withholding_left > 0 && <> IR retido que sobrou: {money.brl(irpf.withholding_left)}.</>}

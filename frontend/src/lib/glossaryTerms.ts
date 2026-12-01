@@ -208,7 +208,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     what: "Renda fixa é o título com a regra dos juros combinada na compra (Tesouro, CDB); renda variável é o que não tem rendimento combinado (ações, FIIs, cripto).",
     how: "Na fixa, a regra do rendimento é conhecida de antemão; na variável, o preço e os proventos mudam com o mercado e com o resultado de quem emitiu.",
     group: "ativos",
-    aliases: ["renda fixa", "renda variável"],
+    aliases: ["renda fixa", "renda variável", "RF"],
     auto: false,
   },
   {
@@ -433,6 +433,15 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     group: "carteira",
     auto: false,
   },
+  {
+    id: "custodia",
+    term: "Custódia",
+    what: "O registro dos seus ativos em seu nome, guardado na B3 por meio de uma corretora.",
+    how: "Transferir a custódia é mudar os ativos de corretora sem vender: a quantidade e o preço médio vão junto.",
+    group: "carteira",
+    aliases: ["transferência de custódia"],
+    auto: false,
+  },
 
   // ---------- Renda ----------
   {
@@ -542,6 +551,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: "Amortização",
     what: "A devolução de parte do dinheiro aplicado, feita pelo fundo ou pelo título antes do fim.",
     how: "Não é rendimento: o valor da cota ou do título cai na mesma medida do que foi devolvido.",
+    group: "renda",
+    auto: false,
+  },
+  {
+    id: "mediana",
+    term: "Mediana",
+    what: "O valor do meio de uma lista posta em ordem: metade dos valores fica abaixo dele e metade acima.",
+    how: "Em pagamentos de R$ 1, R$ 1 e R$ 5, a mediana é R$ 1: um pagamento fora do comum não a puxa, como puxaria a média.",
     group: "renda",
     auto: false,
   },
@@ -1073,6 +1090,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     what: "O imposto estadual cobrado quando um bem passa de uma pessoa a outra por doação ou herança.",
     how: "A alíquota e a isenção mudam de estado para estado; o Prumo não calcula este imposto.",
     group: "impostos",
+    auto: false,
+  },
+  {
+    id: "fontes-receita",
+    term: "P&R e IN RFB",
+    name: "Perguntas e Respostas e Instrução Normativa da Receita Federal",
+    what: "As fontes oficiais das regras do imposto: a instrução normativa (IN) da Receita Federal (RFB) é a norma; o P&R é o guia anual de dúvidas.",
+    how: "“P&R 709” é a pergunta 709 do guia do ano; “IN RFB 1.585/2015”, a norma de número 1.585, de 2015. DIRPF é o programa da declaração.",
+    group: "impostos",
+    aliases: ["P&R", "IN RFB", "RFB", "DIRPF", "Perguntas e Respostas"],
     auto: false,
   },
 ];

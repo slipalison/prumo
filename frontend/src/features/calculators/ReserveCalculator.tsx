@@ -73,7 +73,7 @@ export function ReserveCalculator() {
             </li>
           </ul>
           <p className="field__hint">
-            Instrumentos que costumam reunir isso: o Tesouro Selic, o CDB com liquidez diária e o fundo DI ou a conta remunerada. Informação, não
+            Instrumentos que costumam reunir isso: o Tesouro Selic, o <Term id="cdb-lci">CDB</Term> com <Term id="liquidez">liquidez diária</Term> e o fundo DI ou a conta remunerada. Informação, não
             recomendação: compare as taxas e as condições de cada um.
           </p>
         </section>

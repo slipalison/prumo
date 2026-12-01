@@ -353,7 +353,9 @@ describe("Desempenho", () => {
     expect(within(twelve).getByText(/abaixo do CDI/)).toHaveClass("delta--bad");
 
     await user.click(screen.getByRole("button", { name: "Ano atual" }));
-    expect(await screen.findByText("No ano, a carteira rendeu 67% do CDI: +8,00% contra +12,00%.")).toBeInTheDocument();
+    // A resposta do topo marca as siglas dela (o CDI) com a explicação no lugar.
+    await waitFor(() => expect(document.querySelector(".page-header__summary")).toHaveTextContent("No ano, a carteira rendeu 67% do CDI: +8,00% contra +12,00%."));
+    expect(within(document.querySelector(".page-header__summary") as HTMLElement).getByRole("button", { name: "CDI" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "A carteira rendeu 67% do CDI no ano" })).toBeInTheDocument();
     const ytdStat = await stat("No ano");
     expect(ytdStat).toHaveTextContent("+8,00%");
@@ -391,8 +393,9 @@ describe("Desempenho", () => {
     expect(within(pages).getByRole("link", { name: "Risco" })).toHaveAttribute("href", "#/desempenho/risco");
     expect(within(pages).getByRole("link", { name: "Rentabilidade" })).toHaveAttribute("aria-current", "page");
     await user.click(within(header).getByRole("button", { name: "2 anos" }));
-    const answer = await within(header).findByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
-    expect(answer).toHaveClass("page-header__summary");
+    await waitFor(() =>
+      expect(header.querySelector(".page-header__summary")).toHaveTextContent(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/),
+    );
   });
 
   it("série longa vinda do livro: datas com ano e uma linha por ano na tabela", async () => {

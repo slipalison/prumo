@@ -1,4 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
+import { Term } from "../../components/Term";
+import { TermText } from "../../components/TermText";
 import { errorMessage } from "../../api/client";
 import { useNetWorth, usePerformance } from "../../api/performance";
 import type { BenchmarkCode, NetWorth, Performance, PerformancePeriod } from "../../api/performanceTypes";
@@ -11,7 +13,6 @@ import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../compo
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
-import { Term } from "../../components/Term";
 import { signedPercentTick } from "../../lib/chartScale";
 import { cx } from "../../lib/cx";
 import { isoDay, spansYears } from "../../lib/dates";
@@ -77,7 +78,8 @@ export function PerformanceScreen() {
         title="Você está ganhando do CDI?"
         info="Rentabilidade pelo método de cotas: o aporte não conta como ganho, só o que o preço e os proventos fizeram."
         infoLabel="Sobre a tela Desempenho"
-        summary={answer ?? undefined}
+        // A resposta marca as siglas dela (CDI, p.p.); o título fica sem marca (o nome do título é a pergunta inteira).
+        summary={answer ? <TermText>{answer}</TermText> : undefined}
         actions={
           <>
             <Segmented className="period-picker" label="Período" options={PERIODS} value={period} onChange={setPeriod} />

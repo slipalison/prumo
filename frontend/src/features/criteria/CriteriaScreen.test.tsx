@@ -23,6 +23,15 @@ describe("Critérios", () => {
     expect(within(card("Imobiliário")).getAllByRole("listitem")).toHaveLength(6);
   });
 
+  it("as siglas das perguntas levam a explicação no lugar, uma vez em cada lista", async () => {
+    await openCriteria();
+    expect(within(card("Ações")).getAllByRole("button", { name: "ROE" })).toHaveLength(1);
+    expect(within(card("Imobiliário")).getAllByRole("button", { name: "P/VP" })).toHaveLength(1);
+    expect(within(card("Ações")).getByText(/médio acima de 10% nos últimos 5 anos\?/).closest("p")).toHaveTextContent(
+      "ROE médio acima de 10% nos últimos 5 anos?",
+    );
+  });
+
   it("adiciona pergunta", async () => {
     const { user } = await openCriteria();
     const stocks = card("Ações");

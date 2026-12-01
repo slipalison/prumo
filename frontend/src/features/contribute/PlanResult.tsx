@@ -4,11 +4,14 @@ import type { Asset, AssetClass, Plan, PlanItem, PlanNotice } from "../../api/ty
 import { AssetIcon } from "../../components/AssetIcon";
 import { CountUp } from "../../components/CountUp";
 import { IconAlert, IconArrowRight, IconCheck, IconClose, IconInfo, IconPlus } from "../../components/icons";
+import { InfoTip } from "../../components/InfoTip";
 import { Grid, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { TermCard } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
+import { glossaryEntry } from "../../lib/glossary";
 import { plural } from "../../lib/format";
 import { NO_CEILING_TIP, noticeText, purchaseLine, referenceChecks, unitLine } from "../../lib/planText";
 import { useMoney } from "../../lib/privacy";
@@ -28,6 +31,9 @@ type AssetActions = {
   /** Abre o cadastro de ativo já na classe. */
   onAddAsset: (assetClass: AssetClass) => void;
 };
+
+/** O texto do glossário para o ⓘ do troco. */
+const troco = glossaryEntry("troco");
 
 /** Onde fica o limite por ativo: no fim de Metas por classe, em Ajustes. */
 const LIMIT_HREF = "#/ajustes/metas";
@@ -251,6 +257,12 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                   <p className="plan__subtitle">
                     com <CountUp value={plan.invested} className="gold strong" />
                     {plan.change >= 0.01 && <span className="muted"> · troco de {money.brl(plan.change)}</span>}
+                    {/* O que é o troco: um ⓘ ao lado, com o texto do glossário (a frase fica inteira, sem marca no meio). */}
+                    {plan.change >= 0.01 && troco && (
+                      <InfoTip label="O que é o troco">
+                        <TermCard entries={[troco]} />
+                      </InfoTip>
+                    )}
                   </p>
                   <div className="plan__marks">
                     {marked > 0 && (

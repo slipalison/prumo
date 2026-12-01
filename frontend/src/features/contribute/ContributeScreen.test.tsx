@@ -28,6 +28,9 @@ describe("Aportar", () => {
     expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
     expect(await within(result).findByText(/R\$\s5\.947,92/)).toBeInTheDocument();
     expect(within(result).getByText(/troco de R\$\s52,08/)).toBeInTheDocument();
+    // O que é o troco: o ⓘ ao lado da frase, com o texto do glossário.
+    await user.click(within(result).getByRole("button", { name: "O que é o troco" }));
+    expect(within(result).getAllByRole("status").some((tip) => /só se compram inteiros/.test(tip.textContent ?? ""))).toBe(true);
     expect(within(result).getByText("BTLG11")).toBeInTheDocument();
     expect(within(result).getByText(/17 cotas × R\$\s53,81/)).toBeInTheDocument();
     expect(within(result).getByText(/0,0045 BTC/)).toBeInTheDocument();

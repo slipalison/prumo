@@ -448,6 +448,8 @@ function ScoreFields({
   onScoreOverride,
   liveScore,
 }: Readonly<ScoreFieldsProps>) {
+  // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
+  const [checklistSeen] = useState(() => new Set<string>());
   return (
     <>
       {hasChecklist && (
@@ -462,11 +464,13 @@ function ScoreFields({
           </div>
           {!useManualScore && (
             <div className="answers">
+              {/* As siglas das perguntas (ROE, P/VP…) com a explicação no lugar, uma vez no checklist. */}
               {questions.map((q) => (
                 <AnswerToggle
                   key={q.id}
                   questionId={q.id}
                   prompt={q.prompt}
+                  seen={checklistSeen}
                   value={answers[q.id] ?? null}
                   onChange={(value) => onAnswers((current) => ({ ...current, [q.id]: value }))}
                 />
