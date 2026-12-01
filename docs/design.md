@@ -659,6 +659,23 @@ rótulos na tinta apagada; a frase até 70 caracteres por linha. Ao ligar o
 - Ordem das perguntas ao montar uma tela de análise: o que a pessoa quer saber
   (o título), o que o número dela significa (O seu número), o que é isso (O que
   mede), como se lê (Como ler), de onde vem (ⓘ).
+- **Exemplo em dinheiro, sempre sobre R$ 100.** "O seu número" traduz o
+  percentual num valor que se imagina ("no pior momento, cada R$ 100,00 que a
+  carteira valia no pico valia R$ 93,15"; "num pregão comum, cada R$ 100,00
+  subiu ou caiu cerca de R$ 0,53"). Nunca sobre o patrimônio da pessoa. O valor
+  passa por `useMoney()`: **com o olho fechado a frase sai em percentual**
+  ("valia 6,85% menos que no pico"), sem R$ nenhum (a máscara no meio da frase
+  não diria nada).
+- **As linhas fixas ficam num arquivo da tela** (`features/risk/riskHowTo.ts`,
+  `features/performance/performanceHowTo.ts`), sem R$ e sem termo marcado
+  (somem com o botão "Como ler": o `Term` fica no rótulo, no cabeçalho da
+  coluna ou no subtítulo, que não somem). Um teste varre as fixas e as
+  montadas contra palavras de conselho e de juízo (`ADVICE`, em
+  `test/riskPages.ts`): mandar fazer, "alto", "baixo", "demais", "bom",
+  "ruim", "arriscado", "melhor". "Pior momento" (o fundo da queda) é a única
+  exceção.
+- **O ⓘ do painel deixa de se chamar "Como ler…"** onde há `HowToRead`: vira
+  "Como se calcula…" (é o método; a leitura está à vista).
 
 ## Telas
 
@@ -691,6 +708,8 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
+| **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco · Risco: o que anda junto · Risco: de onde vem | `#/desempenho` · `#/desempenho/risco` · `…/risco-anda-junto` · `…/risco-de-onde-vem` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
 | **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
 | **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
@@ -838,6 +857,8 @@ Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/agenda`, `#/desempenho`,
 `#/desempenho/risco`, `#/analise`, `#/analise/resultados` e as outras páginas
 de Ajustes. As referências de preço ganharam página (`#/analise/referencias`)
 sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
+de Ajustes. O Risco virou três páginas, e a primeira ficou no endereço de
+sempre (`#/desempenho/risco`); as outras duas são endereços novos.
 
 - No canto (junto do tema; na barra do desktop) ficam o **olho** e o tema.
   O nome de cada um está **à vista** onde só há o ícone (trilho estreito e
@@ -1675,12 +1696,16 @@ gráfico tem o título-conclusão montado por uma função de
   27/03/2026, …"; sem dois fechamentos, nada). A resposta fica numa medida de
   leitura (até ~62 caracteres por linha). À direita, nas ações, os chips de
   período (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo; no celular,
-  duas linhas de três) e, separado deles, o chip-link **Risco →** (é
-  navegação, não ocupa o lugar da resposta). O período vale para todos os
+  duas linhas de três) e, separado deles, o botão **Como ler**
+  (`HowToReadToggle`). O Risco é aba da subnavegação. O período vale para todos os
   painéis (menos o ano a ano, que é a série inteira); trocar o chip troca
   juntos a resposta, o título do gráfico e o primeiro número.
-- **Faixa de números** (`StatStrip`, uma linha no desktop, duas colunas no
-  celular): o primeiro é **o período escolhido**, com o rótulo do chip ("Em 12
+- **Um resumo só antes do primeiro gráfico** (revisão de usabilidade, fase 2):
+  os sinais vitais são a resposta da tela. A faixa de seis números que vinha
+  logo abaixo deles (doze caixas antes do primeiro gráfico) deixou de existir
+  como bloco: cada número foi para junto do gráfico que o desenha. Nada saiu.
+- **Os números da rentabilidade** (`StatStrip inset` em cima do gráfico
+  "Rentabilidade contra os índices", `.return-stats`): o primeiro é **o período escolhido**, com o rótulo do chip ("Em 12
   meses", "No ano", "No mês", "Em 2 anos", "Em 5 anos"): a rentabilidade
   assinada (`+13,95%`, sem cor) e, por baixo, o `Delta` contra o CDI do mesmo
   período, "▼ 0,57% abaixo do CDI (96% do CDI)", com a diferença composta de
@@ -1688,11 +1713,34 @@ gráfico tem o título-conclusão montado por uma função de
   (`excessOver`). Série mais nova que o período: "a série começa em
   DD/MM/AAAA" no detalhe. Ao lado, **Desde o início** (o do servidor); em
   "Tudo" os dois são o mesmo e fica um só. As datas e "o CDI rendeu +14,60%"
-  ficam no ⓘ do número. Depois **Patrimônio**, **Aplicado**, **Ganho** (o do
-  preço: no ⓘ) e **Proventos**.
+  ficam no ⓘ do número.
+- **Os números do patrimônio**, no painel "Patrimônio × aportado", em dois
+  grupos com nome (`role="group"`, o nome em sobrancelha): **Hoje**
+  (**Patrimônio**, **Aplicado**, **Ganho** e **Proventos**, desde o começo: a
+  ponta das duas linhas do gráfico, com o que cada um é no ⓘ) e a ponte do
+  período, com o nome do período do chip (`bridgeLabel`: "Em 12 meses", "No
+  mês", "Desde 27/03/2026", "Desde o começo").
 - **Os dois gráficos lado a lado** (`Grid cols={2}`, uma coluna abaixo de 640
-  px de conteúdo; 196 px de altura, 270 px em monitor largo): **Patrimônio ×
-  aportado** e **Rentabilidade contra os índices**.
+  px de conteúdo; 196 px de altura, 270 px em monitor largo): **Rentabilidade
+  contra os índices** primeiro (é a pergunta da tela; no celular vem logo
+  depois dos sinais vitais) e **Patrimônio × aportado** ao lado.
+- **Termos** (uma marca por bloco, § "Glossário e `Term`"): o subtítulo da
+  rentabilidade apresenta o **método de cotas** e cada índice do gráfico
+  ("Rentabilidade acumulada pelo método de cotas, contra CDI, IPCA, Ibovespa e
+  IFIX, de … a …"; a legenda é feita de botões de ligar e desligar, onde uma
+  marca não cabe); o da contribuição, **Contribuição** e **pontos
+  percentuais**; o dos 12 meses móveis, **12 meses móveis**. Nos sinais vitais
+  o rótulo "Oscilação" passou a **Volatilidade** (o mesmo nome do Risco; o
+  verbo "oscilar" fica nas frases), e os dois links do Risco abrem nele nos 12
+  meses (`#/desempenho/risco?janela=12m`), a janela do número.
+- **Como ler** (§ "Como ler"), no fim de dois painéis: **contribuição** ("Cada
+  R$ 100,00 que estava na carteira no começo virou R$ 113,95 em 12 meses; dos
+  R$ 13,95 de ganho, R$ 5,61 vieram de Renda Fixa, e Criptomoedas tirou
+  R$ 0,56.", `attributionReading`: ponto percentual é exatamente isso) e **12
+  meses móveis** ("Dos 13 períodos de 12 meses medidos, a carteira terminou
+  acima do CDI em 9; no mais recente (dez/2025 a nov/2026), ficou 0,57% abaixo
+  do CDI.", `rollingReading`; com menos de 12 períodos, só o mais recente,
+  dizendo que ainda são poucos). A tabela do ano a ano é consulta e não leva.
 - **Patrimônio × aportado**: o título diz o que o mercado fez com o dinheiro
   (`marketTitle`): "O mercado somou R$ 8,6 mil aos R$ 18 mil aportados em 12
   meses"; na baixa, "tirou R$ X dos R$ Y aportados"; com retirada no período,
@@ -1814,7 +1862,8 @@ gráfico tem o título-conclusão montado por uma função de
   `desempenho.md`); com a carteira no negativo, "A carteira caiu 2,50% em 12
   meses; o CDI rendeu +14,60%"; sem CDI que subiu, a rentabilidade sozinha; com
   a série mais nova que o período, "desde 27/03/2026". Embaixo, "Rentabilidade
-  acumulada, de 25/11/2025 a 25/11/2026". A carteira é a linha da mensagem
+  acumulada pelo método de cotas, contra CDI, IPCA, Ibovespa e IFIX, de
+  25/11/2025 a 25/11/2026" (cada termo com a marca). A carteira é a linha da mensagem
   (dourado, traço grosso, por cima), o CDI a referência (azul) e IPCA,
   Ibovespa e IFIX contexto (cinza, cada um com o próprio tracejado); o nome e o
   valor de cada linha ficam na ponta dela. Embaixo do gráfico, "Índices no
@@ -1850,15 +1899,94 @@ gráfico tem o título-conclusão montado por uma função de
   1,26 → 1,32, celular 3,48 → 3,64. Sem rolagem lateral da
   página; a tabela do ano a ano rola de lado por dentro só no celular.
 
-### 6.1 Desempenho › Risco (`#/desempenho/risco`)
+### 6.1 Desempenho › Risco (três páginas, a partir de `#/desempenho/risco`)
 
-Responde "sua carteira oscila mais que o Ibovespa?", e com ela quanto cada
-ativo oscilou, qual foi a maior queda e quanto os ativos andam juntos. Método
-em [`risco.md`](risco.md). Os títulos-conclusão saem de
-`features/risk/riskStory.ts` (testada em cada ramo). Entrada: o chip-link
-**Risco →** nas ações do cabeçalho do Desempenho; a volta é o chip **←
-Rentabilidade**. Quem integra transforma os links das subrotas numa
-subnavegação.
+Método em [`risco.md`](risco.md). Os títulos-conclusão e o "O seu número" de
+cada painel saem de `features/risk/riskStory.ts` (testada em cada ramo); as
+linhas fixas do "como ler", de `features/risk/riskHowTo.ts`.
+
+**Três páginas com nome, uma pergunta cada** (revisão de usabilidade, fase 2;
+decisão do dono: tela longa vira páginas com nome na subnavegação, nada
+recolhido). A tela única media 4,82 telas em 1440×900 e 13,78 no celular, e
+misturava três perguntas. Cada página é uma linha de `NAV_AREAS`, com a casca
+comum `RiskPage` (pergunta, resposta, janela, "Como ler", estados):
+
+| Página (aba) | Endereço | Pergunta e resposta (`summary`) | O que tem, na ordem |
+|---|---|---|---|
+| **Risco** | `#/desempenho/risco` (o de sempre) | "Sua carteira oscila mais que o Ibovespa?" · `riskAnswer` | a faixa de quatro números com o "como ler" da volatilidade; queda desde o pico; volatilidade móvel |
+| **Risco: o que anda junto** | `#/desempenho/risco-anda-junto` | "Seus ativos sobem e caem juntos?" · `togetherAnswer`: "Em 12 meses, os ativos andam em parte juntos: a correlação média dos pares é 0,30, numa escala de −1 a 1; o par que mais anda junto é BTC e ETH (0,81)." | correlação média por janela; pares que mais andam juntos; pares em sentido oposto (`Grid cols={3}`); a matriz inteira |
+| **Risco: de onde vem** | `#/desempenho/risco-de-onde-vem` | "De onde vem o risco da carteira?" · `sourcesAnswer`: "Com os pesos de hoje, a carteira teria oscilado 9,8% ao ano em 12 meses; BTC é quem mais pesa nisso: 11,1% do risco com 3,0% do peso." | as maiores partes do risco (1/3) e o risco × retorno (2/3), `Grid cols="aside-main"`; a tabela por ativo |
+
+- **A janela vale para as três** (`riskWindow.ts`, na memória: trocar de aba não
+  volta aos 12 meses; recarregar, sim). Um link pode dizer a janela
+  (`?janela=12m`, o dos sinais vitais): a página abre nela e limpa o endereço.
+- **A primeira página guarda o nome "Risco"** e o endereço antigo: é a que
+  responde a pergunta que a pessoa procura; as outras duas levam "Risco:" na
+  frente do nome, para a aba dizer de que são.
+- **Estados, iguais nas três**: carregando; erro com "Tentar de novo"; sem série
+  e sem ativo, "Ainda não há o que medir" com os links para a Carteira e a
+  importação (e sem resposta no topo); série sendo refeita, o aviso
+  (`role="status"`); "Todas", só leitura (nenhuma tem botão principal); olho
+  fechado, nenhum R$.
+- **Como ler em todo painel** (§ "Como ler"), no fim do corpo, e o botão **Como
+  ler** nas ações do cabeçalho das três. "O seu número" de cada um:
+  - **Volatilidade** (sob a faixa, `volatilityReading`): "Num pregão comum de
+    12 meses, cada R$ 100,00 da carteira subiu ou caiu cerca de R$ 0,53; no
+    Ibovespa, cerca de R$ 1,13." (a volatilidade do ano dividida por √252 é a
+    do dia.)
+  - **Queda desde o pico** (`drawdownReading`): "No pior momento de 12 meses,
+    cada R$ 100,00 que a carteira valia no pico valia R$ 93,15 (no Ibovespa,
+    R$ 87,60); o valor voltou ao pico em 21/05/2026." ("ainda não voltou ao
+    pico"; série que só subiu diz isso.)
+  - **Volatilidade móvel** (`rollingReading`): "Nos últimos 63 pregões, cada
+    R$ 100,00 da carteira subiu ou caiu cerca de R$ 0,50 num pregão comum; há 6
+    meses, cerca de R$ 0,69."; o "Como ler" diz por que a ponta não é o número
+    do topo.
+  - **Correlação média** (`averageReading`): "Em média, os ativos andam em
+    parte juntos: num pregão em que um sobe ou cai, os outros tendem a ir para o
+    mesmo lado, mas nem sempre. Em 12 meses andam mais juntos do que em 5 anos
+    (0,30 contra 0,24)." As palavras seguem as faixas da própria medida:
+    abaixo de 0,2 "quase não andam juntos", até 0,7 "em parte", daí "quase
+    sempre"; −0,2 ou menos, "tendem a andar em sentidos opostos".
+  - **Pares que andam juntos** (`pairReading`) e **opostos**
+    (`oppositeReading`): o primeiro par em palavras, pela força ("na grande
+    maioria dos pregões", "na maior parte", "a relação é fraca"); sem par que
+    passe de 0,2 (ou de −0,2), dizem que nenhum anda junto (ou oposto) de forma
+    clara. O "Como ler" dos pares explica as palavras da lista ("de 0,7 para
+    cima, fortemente…").
+  - **Matriz** (`matrixReading`): "Dos 561 pares, 353 andam juntos (0,2 ou
+    mais), 32 deles fortemente (0,7 ou mais); 206 não têm relação clara e 2
+    andam em sentido oposto (−0,2 ou menos)." **A régua da tinta é o "Como ler"
+    dela**, em tamanho de texto, sobre a frase que a explica (antes ficava
+    solta, em letra miúda, acima da matriz); desligado o "Como ler", a
+    explicação da tinta continua no ⓘ.
+  - **Risco × retorno** (`riskReturnReading`): "Mais à direita está ETH, quem
+    mais oscilou (82,0% ao ano), com retorno de +6,00%; mais à esquerda,
+    Tesouro Prefixado 2031 (7,1% ao ano), com +28,00%." (ensina os eixos com as
+    duas pontas do próprio desenho.)
+  - **Partes do risco** (`sharesReading`): "Os 5 ativos de maior parte
+    respondem juntos por 28,9% do risco com 17,8% do peso: pesam mais na
+    oscilação da carteira do que no valor dela."
+  - **Tabela por ativo** (`assetsReading`): "Dos 36 ativos, 34 têm preço
+    bastante para medir na janela e 34 entram na conta da parte do risco; os
+    outros dizem o motivo na própria linha."
+- **Termos** (uma marca por bloco): **Ibovespa** na resposta da primeira página;
+  **Janela** e **pregões** na linha que diz de quando a quando a janela vai (nas
+  três); **Volatilidade** e **Maior queda** no rótulo dos dois primeiros números;
+  **Queda desde o pico** e **últimos 63 pregões** (o termo "móvel") nos
+  subtítulos das duas linhas; **correlação** na resposta e no subtítulo (ou
+  título) de cada painel da segunda página; **Parte do risco**, **Volatilidade**
+  e **retorno** nos subtítulos da terceira e nos cabeçalhos da tabela.
+- **Nomes unificados** (`siglas.md`): no rótulo, **Volatilidade** ("Oscilação"
+  saiu dos rótulos; "oscilar" é o verbo das frases); **Maior queda** para o
+  número e **Queda desde o pico** para a linha no tempo ("Queda máxima" saiu);
+  **Rentabilidade** para a da carteira pelo método de cotas ("Retorno em 12
+  meses" da faixa virou "Rentabilidade em 12 meses"); "Retorno" fica no eixo do
+  risco × retorno e na coluna da tabela, com o termo.
+
+O detalhe de cada painel (cor, desenho, visões, vazios) continua abaixo, como
+era; onde ele diz "faixa", "ao lado do gráfico" ou "embaixo", vale a página e a
+ordem da tabela acima.
 
 - **Pergunta e resposta no topo**: sobrancelha "Desempenho", o título
   "Sua carteira oscila mais que o Ibovespa?" com o ⓘ (retrato do passado, com
@@ -1872,12 +2000,16 @@ subnavegação.
   fechamento de 26/11/2025 ao último fechamento guardado, 26/11/2026 (249
   pregões; o de hoje entra depois do fechamento)" — o fim é sempre um pregão
   até hoje, em Brasília.
-- **Faixa de quatro números** (`StatStrip`): **Volatilidade da carteira** ("8,4%
-  ao ano", com "Ibovespa 17,9% ao ano" embaixo), **Queda máxima** (assinada, com
-  "de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026" ou "ainda não
-  recuperou"), **Retorno em 12 meses** (com o do Ibovespa) e **Com os pesos de
-  hoje** (a volatilidade da carteira de hoje na janela e quanto dela está na
-  conta). Série curta ou mais nova que a janela: "histórico curto: N pregões"
+- **Faixa de quatro números** (`StatStrip`, primeira página): os dois da
+  pergunta primeiro, **Volatilidade** ("8,4% ao ano", com "Ibovespa 17,9% ao
+  ano" embaixo) e **Maior queda** (assinada, com "de 04/03/2026 a 08/04/2026;
+  recuperou em 21/05/2026" ou "ainda não recuperou"), os dois com o termo no
+  rótulo; depois o contexto, **Rentabilidade em 12 meses** (com a do Ibovespa)
+  e **Volatilidade com os pesos de hoje**, que diz no rótulo e no detalhe por
+  que difere da primeira ("se os pesos de hoje valessem os 12 meses inteiros",
+  e quanto da carteira está na conta; o ⓘ diz que é dela que sai a parte do
+  risco). Embaixo da faixa, no mesmo bloco, o "como ler" da volatilidade.
+  Série curta ou mais nova que a janela: "histórico curto: N pregões"
   e "a série começa em DD/MM/AAAA" escritos no detalhe, nunca número inventado.
 - **Queda desde o pico e volatilidade móvel** (`Grid cols={2}`, logo abaixo da
   faixa; o desenho do tempo vem antes do risco × retorno, que é o retrato da
@@ -1904,7 +2036,7 @@ subnavegação.
     pelo menos 20 pregões na janela"; sem a carteira (nova), só o Ibovespa, sem
     marca.
   - **Volatilidade móvel** (`RollingVolatilityPanel`, `volatilityTitle`): título
-    com a oscilação de hoje contra a de 6 meses atrás ("A oscilação da carteira
+    com a de hoje contra a de 6 meses atrás ("A volatilidade da carteira
     caiu de 11,2% para 8,0% ao ano em 6 meses"; mudança menor que 1 p.p. é
     "está em 8,6% ao ano, como há 6 meses (8,3%)"; linha com menos de 6 meses,
     só "está em 8,0% ao ano"). Subtítulo: "Volatilidade dos últimos 63 pregões,
@@ -1921,12 +2053,16 @@ subnavegação.
 - **Gráfico e destaques lado a lado** (`Grid cols="main-aside"`): o gráfico,
   que tem altura fixa, divide a linha com dois painéis compactos que repartem a
   altura dele (sem vão embaixo de nenhum lado, com 7 ou com 36 ativos):
-  - **Risco × retorno** (2/3): o título compara a oscilação da carteira com a
-    do Ibovespa pela razão carteira ÷ Ibovespa (`riskReturnTitle`): "A carteira
-    oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" (< 0,5 "menos da
-    metade do"; < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí
-    "2,3 vezes o"); sem o Ibovespa, só a carteira; sem a carteira, "Risco ×
-    retorno em 12 meses". A carteira é sempre o losango dourado. Duas visões no
+  - **Risco × retorno** (2/3, terceira página): o título conta quantos ativos
+    oscilaram mais que a carteira inteira (`riskReturnTitle`): "31 dos 34
+    ativos oscilaram mais que a carteira inteira (8,4% ao ano)" ("Os 7
+    ativos…", "Nenhum dos 7 ativos…"; com um ativo só, "ITSA4 oscilou 21,4% ao
+    ano; a carteira inteira, 8,4%"); sem a volatilidade da carteira ou sem
+    ativo no desenho, "Risco × retorno em 12 meses". (A comparação da carteira
+    com o Ibovespa, que era o título daqui, é a resposta da primeira página:
+    `riskAnswer`, pela razão carteira ÷ Ibovespa: < 0,5 "menos da metade do";
+    < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí "2,3 vezes
+    o".) A carteira é sempre o losango dourado. Duas visões no
     seletor do cabeçalho (`Segmented` "Ativos no gráfico", chave
     `risco.risco-retorno`, lembrada):
     - **Todos** (a que abre): cada ativo com o **nome à vista** e a **cor da
@@ -2036,6 +2172,14 @@ subnavegação.
   390×844 13,8 (11.676 px), tema escuro e claro, sem rolagem lateral da página
   nem texto cortado: a queda e a volatilidade dividem uma linha (411 px de
   altura) e a diversificação outra (uns 270 px).
+  **Em três páginas, com o "como ler"** (revisão de usabilidade, fase 2; antes
+  4,82 e 13,78 telas numa tela só): Risco 1,26 telas em 1440×900 e 3,57 no
+  celular (com o "Como ler" desligado, 1,06 e 2,79); o que anda junto 2,18 e
+  4,81 (1,83 e 3,66); de onde vem 3,24 e 11,47 (3,06 e 10,59: a tabela
+  inteira, 36 ativos, é o que pesa no celular). Nenhuma página passa da
+  tela única de antes, com a explicação ligada ou não; a matriz rola de lado
+  por dentro o mesmo que antes no celular (+985 px). Sem rolagem lateral da
+  página, nos dois temas.
 
 ### 7. Carteira › Importar da B3
 

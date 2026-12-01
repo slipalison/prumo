@@ -1,12 +1,22 @@
 # Risco: volatilidade, queda máxima, correlação, diversificação e risco × retorno
 
-A tela `#/desempenho/risco` (o chip "Risco →" nas ações do cabeçalho do
-Desempenho) pergunta "sua carteira oscila mais que o Ibovespa?" e responde
-quanto a carteira e cada ativo oscilaram, qual foi a maior queda e quanto os
-ativos andam juntos. É **retrato do passado** na janela escolhida: não é
+O Risco são três páginas da área Desempenho, com a mesma janela: **Risco**
+(`#/desempenho/risco`: "sua carteira oscila mais que o Ibovespa?", com a
+volatilidade, a maior queda e as duas linhas no tempo), **Risco: o que anda
+junto** (`#/desempenho/risco-anda-junto`: a correlação média, os pares e a
+matriz) e **Risco: de onde vem** (`#/desempenho/risco-de-onde-vem`: a parte de
+cada ativo no risco, o risco × retorno e a tabela por ativo). Cada painel traz
+o "como ler" dele (o que mede, a escala e o que o número da pessoa quer dizer:
+[`design.md`](design.md), "Como ler"). É **retrato do passado** na janela escolhida: não é
 previsão, não diz o que comprar nem vender, e não classifica ativo nenhum como
 melhor ou pior. O destaque dos pares que mais andam juntos é neutro: diz o
 número, não o que fazer com ele.
+
+**A volatilidade num dia, para a leitura da tela.** A volatilidade anualizada
+é o desvio-padrão diário × √252; dividir por √252 devolve o desvio-padrão de um
+pregão. É o que a tela escreve em "O seu número": 8,4% ao ano são cerca de
+0,53% num pregão comum (R$ 0,53 de cada R$ 100). É o tamanho típico do
+movimento de um dia, para cima ou para baixo, não um limite: há dias maiores.
 
 Contrato em [`api.md`](api.md) (`GET /api/v1/risk`), desenho em
 [`design.md`](design.md) (Desempenho › Risco). Código: `domain/risk.rs` (regra

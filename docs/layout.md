@@ -1514,3 +1514,42 @@ mudar estrutura, ordem nem texto:
   `-reduzido.txt` (sonda `pw-aporte/f1e-probe.mjs`, valor cru por quadro; as
   animações do documento a 1/10 da velocidade pelo CDP, porque o headless desta
   máquina dá ~6 quadros/s).
+
+## 18. Revisão de usabilidade, fase 2: Desempenho e Risco (frente F3)
+
+O contrato está em [design.md](design.md) (§ 6 e § 6.1, e § "Como ler"). O que
+muda no layout, medido na demonstração (1440×900 e celular 390×844, escuro e
+claro iguais):
+
+- **O Risco virou três páginas** (a tela única media 4,82 telas em 1440 e
+  13,78 no celular). Com o "Como ler" ligado e, entre parênteses, desligado:
+
+  | Página | 1440×900 | celular 390×844 |
+  |---|---|---|
+  | Risco (`desempenho-risco`) | 1,26 (1,06) | 3,57 (2,79) |
+  | Risco: o que anda junto (`desempenho-risco-anda-junto`) | 2,18 (1,83) | 4,81 (3,66) |
+  | Risco: de onde vem (`desempenho-risco-de-onde-vem`) | 3,24 (3,06) | 11,47 (10,59) |
+
+  Nenhuma passa da tela única de antes. A terceira é longa no celular porque a
+  tabela por ativo vem inteira (36 ativos empilhados): é consulta, no fim da
+  página, e a resposta dela está na primeira dobra.
+- **O "como ler" fecha cada painel** e, em painéis da mesma linha, todos
+  terminam nele na mesma altura (`margin-top: auto` no corpo esticado). No
+  painel estreito (até 460 px) o rótulo de cada linha sobe para cima da frase.
+- **A linha de cima da segunda página tem três colunas** (`Grid cols={3}`: a
+  média, os pares juntos, os opostos), duas até 1000 px de conteúdo e uma no
+  celular; a matriz, na largura inteira, embaixo. Ela rola de lado por dentro o
+  mesmo que antes no celular (+985 px).
+- **Desempenho**: a faixa de seis números entre os sinais vitais e os gráficos
+  saiu (um resumo só antes do primeiro gráfico); os números foram para dentro
+  do painel do gráfico que os desenha. 1440×900: 2,22 → 2,34 telas com o "Como
+  ler" ligado e 2,26 desligado (o que sobra é a linha "O seu número" da
+  contribuição, que fica sempre); celular 5,75 → 6,38 e 6,05 (a subnavegação em
+  duas linhas, com as páginas novas do Risco, e o botão "Como ler" numa linha
+  própria contam uns 85 px). A tabela do ano a ano continua rolando de lado por
+  dentro no celular (+454 px, como antes).
+- O script de medida ganhou `desempenho-risco-anda-junto` e
+  `desempenho-risco-de-onde-vem`; `desempenho-risco` é a primeira página.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f3-antes` e `-depois` (e os
+`-claro`); com o "Como ler" desligado, `layout-shots/ux-f3-como-ler-desligado`.

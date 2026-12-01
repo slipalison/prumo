@@ -738,7 +738,7 @@ número.
 | Número | Conta (a mesma da visão) | Comparação escrita | Traço | Leva a |
 |---|---|---|---|---|
 | Rentabilidade | `/performance?period=12m`: `% do CDI` (`percentOf`); no negativo, o próprio retorno | diferença composta contra o CDI (`excessOver`), com seta e tom | curva da carteira | painel da rentabilidade (rola e põe o foco nele) |
-| Oscilação | `/risk?window=12m`: volatilidade da carteira | p.p. contra o Ibovespa (sem tom: o tamanho da oscilação não é bom nem ruim) | `rolling_volatility` | Risco |
+| Volatilidade | `/risk?window=12m`: volatilidade da carteira | p.p. contra o Ibovespa (sem tom: o tamanho da oscilação não é bom nem ruim) | `rolling_volatility` | Risco |
 | Queda desde o pico | `drawdown_series` de `/risk`: último ponto da carteira (`drawdownNow`) | "abaixo do pico de dd/mm/aaaa" e a maior queda da janela | `drawdown_series`, com o zero na escala | Risco |
 | Distância da meta | `/history/allocation?period=12m`: Σ \|fatia − meta\| ÷ 2 no último mês com foto (`summedDistance`) | contra o primeiro mês, em palavras (sem seta em p.p.) | soma mês a mês | Carteira |
 | Concentração | `/history/allocation`: 1 ÷ Σ peso² (`concentrationOf`) | contra o primeiro mês, em palavras | número mês a mês | Carteira |
