@@ -1,15 +1,16 @@
 /* Impostos (Ajustes, Impostos). Desenho em docs/layout.md, seção 7.4 e docs/design.md. */
 
 /* O aviso de responsabilidade: uma linha, o resto no ⓘ. */
+/* Neutro: é um aviso permanente, não um alerta. O dourado fica para o dinheiro e a ação principal;
+   o aviso é uma superfície afundada, sem borda, e o ícone na tinta do texto. */
 .tax-disclaimer {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--r-md);
-  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-  background: color-mix(in srgb, var(--gold) 10%, transparent);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
   font-size: var(--text-md);
   line-height: 1.4;
 }
@@ -21,7 +22,15 @@
 
 .tax-disclaimer__icon {
   flex: none;
-  color: var(--gold-text);
+  color: var(--text-muted);
+}
+
+/* O ano-calendário é uma escolha, não o atalho de valor do Aportar: o escolhido é a
+   superfície um passo acima, como o segmentado (o dourado fica para o dinheiro). */
+.tax .chip--quick.is-active {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
 }
 
 /* O carregando é um <output> (o status nativo), que nasce inline. */
@@ -46,6 +55,20 @@
   flex-direction: column;
   gap: var(--gap-grid);
   min-width: 0;
+}
+
+/* O que ficou fora da conta é contexto (nem erro nem alerta): sem o vidro, só a superfície
+   afundada, e o título na tinta de apoio para não disputar com o isentômetro. */
+.tax-skipped-panel {
+  background: var(--surface-sunken);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.tax-skipped-panel .panel__title {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 /* --- Resposta do topo: DARF em atraso, a pagar ou em dia --- */
@@ -188,6 +211,22 @@
   vertical-align: middle;
 }
 
+/* Os meses entram em cascata contida: um fade curto, 30 ms por linha e o teto de 8 (só
+   opacidade, nada que mexa no layout da tabela). */
+.tax-months tbody tr {
+  animation: chart-fade var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--row, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.tax-months tbody tr:nth-child(2) { --row: 1; }
+.tax-months tbody tr:nth-child(3) { --row: 2; }
+.tax-months tbody tr:nth-child(4) { --row: 3; }
+.tax-months tbody tr:nth-child(5) { --row: 4; }
+.tax-months tbody tr:nth-child(6) { --row: 5; }
+.tax-months tbody tr:nth-child(7) { --row: 6; }
+.tax-months tbody tr:nth-child(8) { --row: 7; }
+.tax-months tbody tr:nth-child(n + 9) { --row: 8; }
+
 /* A coluna de 2/3 ao lado do ano e do isentômetro tem de 627 px (iPad deitado) a
    690 px (1440): as seis colunas só cabem sem rolar de lado com o recheio
    menor entre elas e o cabeçalho quebrando em duas linhas ("Prejuízo a
@@ -250,6 +289,20 @@
   align-items: center;
   gap: 0 var(--space-2);
   white-space: nowrap;
+}
+
+/* As ações de cada mês (marcar como pago, multa e juros) se repetem na tabela: tinta do texto
+   com o sublinhado como pista de que é clicável; o dourado volta no ponteiro. */
+.tax-months .link-btn {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--text-subtle);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.tax-months .link-btn:hover {
+  text-decoration-color: var(--gold);
 }
 
 .tax-code {
@@ -670,6 +723,45 @@ ul.tax-facts {
 .tax-field__copy {
   min-height: 0;
   font-size: var(--text-sm);
+}
+
+/* O "Copiar" é ação repetida cem vezes na página: tinta de apoio (o dourado volta no ponteiro
+   e no foco), e a confirmação no próprio botão. */
+.tax .copy-btn {
+  position: relative;
+  color: var(--text-muted);
+  font-weight: 500;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.tax .copy-btn:hover {
+  color: var(--gold-text);
+}
+
+.copy-btn__label {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.copy-btn[data-copied] .copy-btn__label {
+  opacity: 0;
+}
+
+/* O visto no lugar do rótulo (a largura do botão não muda e a linha não pula). */
+.copy-btn__done {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--success);
+  animation: copy-done var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes copy-done {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
 }
 
 .tax-field--long .tax-field__copy {

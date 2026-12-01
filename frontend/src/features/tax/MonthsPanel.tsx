@@ -125,6 +125,7 @@ export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths;
       infoLabel="Como o DARF e o prejuízo são calculados"
     >
       <DataTable
+        key={data.year}
         caption={`DARF por mês em ${data.year}`}
         columns={monthColumns(data.today, anchor)}
         rows={data.months}

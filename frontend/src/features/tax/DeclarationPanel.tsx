@@ -9,6 +9,7 @@ import { useToast } from "../../components/toastContext";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
+import { CopyButton } from "./CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { BalanceText } from "./MonthsPanel";
 import { IncomeReport } from "./IncomeReport";
@@ -118,7 +119,7 @@ function DeclarationSummary({ irpf }: Readonly<{ irpf: Irpf }>) {
 }
 
 /** As colunas de Bens e Direitos; `onCopy` leva a linha do ativo para a área de transferência. */
-function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<void>): DataColumn<IrpfAsset>[] {
+function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolean>): DataColumn<IrpfAsset>[] {
   return [
     {
       key: "asset",
@@ -153,9 +154,9 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<void>)
       label: "Copiar",
       align: "end",
       cell: (asset) => (
-        <button type="button" className="link-btn" onClick={() => void onCopy(asset)} aria-label={`Copiar a linha de ${asset.symbol}`}>
+        <CopyButton onCopy={() => onCopy(asset)} label={`Copiar a linha de ${asset.symbol}`}>
           Copiar
-        </button>
+        </CopyButton>
       ),
     },
   ];
@@ -165,7 +166,7 @@ function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
   const money = useMoney();
   const toast = useToast();
 
-  const copy = async (asset: IrpfAsset) => {
+  const copy = async (asset: IrpfAsset): Promise<boolean> => {
     // O que vai para a área de transferência é o valor de verdade: copiar é
     // o que a pessoa pediu, e a tela continua mascarada.
     const real = assetText(
@@ -177,8 +178,10 @@ function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
     try {
       await navigator.clipboard.writeText(real);
       toast({ tone: "success", message: `Linha de ${asset.symbol} copiada.` });
+      return true;
     } catch {
       toast({ tone: "error", message: "Não consegui copiar. Selecione o texto e copie à mão." });
+      return false;
     }
   };
 
