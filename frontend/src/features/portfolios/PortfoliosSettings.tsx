@@ -38,9 +38,11 @@ const OUT_OF_TAX = "none";
 const ASK = "ask";
 
 /**
- * Carteira › Gerenciar carteiras: o nome, a ordem, o IR (titular) e o arquivo de cada
- * carteira; os titulares do IR; e as ligações corretora → carteira da
- * importação da B3. Tudo é da pessoa: vale igual em qualquer carteira aberta.
+ * Carteira › Gerenciar carteiras: primeiro, e maior, o nome, a ordem, o IR
+ * (titular) e o arquivo de cada carteira; embaixo, menores e cada um com o
+ * para quê, os dois ajustes raros: os titulares do IR e as ligações corretora
+ * → carteira da importação da B3. Tudo é da pessoa: vale igual em qualquer
+ * carteira aberta.
  */
 export function PortfoliosSettings() {
   const { everything, canCreate } = usePortfolioScope();
@@ -97,10 +99,15 @@ export function PortfoliosSettings() {
         )}
       </Panel>
 
-      <Grid cols={2} alignStart>
-        <TaxpayersPanel />
-        <InstitutionsPanel portfolios={active} />
-      </Grid>
+      <section className="portfolios-rare" aria-labelledby="portfolios-rare-title">
+        <h2 id="portfolios-rare-title" className="section-title">
+          Imposto de renda e importação da B3
+        </h2>
+        <Grid cols={2} alignStart>
+          <TaxpayersPanel />
+          <InstitutionsPanel portfolios={active} />
+        </Grid>
+      </section>
     </Page>
   );
 }
@@ -380,7 +387,9 @@ function TaxpayersPanel() {
   return (
     <Panel
       title="Titulares do IR"
-      subtitle="De quem é o CPF de cada carteira"
+      titleAs="h3"
+      compact
+      subtitle="Para a carteira de outro CPF, como a de um familiar, ter o imposto apurado à parte."
       infoLabel="Sobre os titulares"
       info="A carteira de outro CPF (um familiar) apura o imposto à parte: isenção, prejuízo a compensar, DARF e bens e direitos próprios. Nunca soma com a sua. Fora do IR, a carteira não entra em apuração nenhuma."
     >
@@ -564,8 +573,10 @@ function InstitutionsPanel({ portfolios }: Readonly<{ portfolios: PortfolioSumma
 
   return (
     <Panel
-      title="Importação da B3"
-      subtitle="Cada corretora manda as linhas dela para uma carteira"
+      title="Corretoras na importação da B3"
+      titleAs="h3"
+      compact
+      subtitle="Para as linhas de cada corretora irem direto para a carteira certa quando você importa da B3."
       infoLabel="Sobre as corretoras"
       info='O extrato da B3 é do CPF inteiro, com a corretora de cada linha (coluna "Instituição"). Ligada a uma carteira, a corretora manda as linhas para lá; sem ligação, a prévia da importação pergunta.'
     >

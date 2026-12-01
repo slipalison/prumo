@@ -500,3 +500,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Gerenciar carteiras: os dois ajustes raros (titulares do IR, corretoras da
+   importação) num bloco com título, embaixo de "Suas carteiras", com um
+   respiro maior antes dele (grupos se separam por espaço, não por moldura). */
+.portfolios-rare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}

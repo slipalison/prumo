@@ -25,6 +25,20 @@ async function openSettings() {
 }
 
 describe("Ajustes › Carteiras", () => {
+  it("\"Suas carteiras\" vem primeiro; titulares e corretoras vêm depois, menores, cada um com o para quê", async () => {
+    await openSettings();
+    const main = screen.getByRole("region", { name: "Suas carteiras" });
+    expect(within(main).getByRole("heading", { level: 2, name: "Suas carteiras" })).toBeInTheDocument();
+    const rare = screen.getByRole("region", { name: "Imposto de renda e importação da B3" });
+    expect(main.compareDocumentPosition(rare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const taxpayers = within(rare).getByRole("region", { name: "Titulares do IR" });
+    expect(within(taxpayers).getByRole("heading", { level: 3, name: "Titulares do IR" })).toBeInTheDocument();
+    expect(taxpayers).toHaveAccessibleDescription(/^Para a carteira de outro CPF/);
+    const brokers = within(rare).getByRole("region", { name: "Corretoras na importação da B3" });
+    expect(within(brokers).getByRole("heading", { level: 3 })).toBeInTheDocument();
+    expect(brokers).toHaveAccessibleDescription(/^Para as linhas de cada corretora irem direto para a carteira certa/);
+  });
+
   it("cria a 2ª carteira: o seletor aparece, troca para ela e \"Todas\" soma as duas", async () => {
     const { user } = await openSettings();
     expect(screen.getByText(/Uma carteira por enquanto/)).toBeInTheDocument();
@@ -189,7 +203,7 @@ describe("Ajustes › Carteiras", () => {
   it("liga cada corretora da B3 a uma carteira, ou deixa a importação perguntar", async () => {
     useTwoPortfolios({ institutions: [{ institution: "corretora exemplo s/a", portfolio_id: FIRST_PORTFOLIO_ID }] });
     const { user } = await openSettings();
-    const panel = screen.getByRole("region", { name: "Importação da B3" });
+    const panel = screen.getByRole("region", { name: "Corretoras na importação da B3" });
     const existing = await within(panel).findByRole("combobox", { name: "corretora exemplo s/a" });
     expect(existing).toHaveValue(FIRST_PORTFOLIO_ID);
     await user.selectOptions(existing, "Reserva");
