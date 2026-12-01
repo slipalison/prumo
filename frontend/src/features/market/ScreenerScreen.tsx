@@ -208,6 +208,8 @@ type TableProps = {
   sort: Sort;
   direction: "asc" | "desc";
   onSort: (key: Sort) => void;
+  /** Critério ou ordem mudou e a tabela nova ainda não chegou: a de agora fica um tom abaixo. */
+  refreshing: boolean;
 };
 
 /**
@@ -319,14 +321,14 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
 }
 
 /** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<TableProps>) {
+function ScreenTable({ universe, rows, sort, direction, onSort, refreshing }: Readonly<TableProps>) {
   return (
     <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
       columns={screenColumns(universe, sort, direction, onSort)}
       rows={rows}
       rowKey={(row) => row.symbol}
-      className="market-table"
+      className={refreshing ? "market-table is-refreshing" : "market-table"}
       empty="Nenhum papel passa nos critérios de agora. Afrouxe uma faixa ou marque “incluir quem não tem o dado”."
     />
   );
@@ -447,6 +449,7 @@ export function ScreenerScreen() {
             rows={data.rows}
             sort={choice.sort}
             direction={choice.direction}
+            refreshing={criteria !== applied || screen.isPlaceholderData}
             onSort={(key) =>
               update(choice.sort === key ? { direction: choice.direction === "asc" ? "desc" : "asc" } : { sort: key, direction: "asc" })
             }

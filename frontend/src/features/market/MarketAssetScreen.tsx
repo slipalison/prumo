@@ -7,6 +7,7 @@ import { Delta } from "../../components/Delta";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { TermById } from "../../components/TermText";
 import { isoDay } from "../../lib/dates";
@@ -36,7 +37,7 @@ function PriceStat({ asset }: Readonly<{ asset: MarketAsset }>) {
   const reference = asset.now.previous_date ? `do fechamento de ${isoDay(asset.now.previous_date, true)}` : "do fechamento anterior";
   return (
     <>
-      {money.brl(asset.now.price)}
+      <PriceFlash value={asset.now.price}>{money.brl(asset.now.price)}</PriceFlash>
       {asset.now.day_change !== null && (
         <span className="market-stat__delta">
           <Delta value={asset.now.day_change * 100} format={(m) => formatPercent(m, 2)} reference={reference} better="none" />

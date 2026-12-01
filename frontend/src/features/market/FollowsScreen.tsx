@@ -5,6 +5,7 @@ import type { Follow } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { Page, PageHeader, Panel } from "../../components/Layout";
+import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
@@ -92,7 +93,8 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       cell: (f) =>
         f.asset ? (
           <span className="market-price">
-            {money.brl(f.asset.now.price)}
+            {/* O preço que muda (ao vivo, a cada 30 s) pisca na cor do sentido, com a seta; com o olho fechado, não. */}
+            <PriceFlash value={f.asset.now.price}>{money.brl(f.asset.now.price)}</PriceFlash>
             <span className="market-price__source">{f.asset.now.source === "live" ? "ao vivo" : `fech. ${isoDay(f.asset.price_date)}`}</span>
           </span>
         ) : (
