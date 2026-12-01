@@ -67,7 +67,7 @@
 
 .import-file__meta {
   color: var(--text-subtle);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 
 .import-file__remove {
@@ -77,7 +77,7 @@
 .import-file__problem {
   flex-basis: 100%;
   color: var(--danger);
-  font-size: 0.9rem;
+  font-size: var(--text-md);
 }
 
 /* A prévia por ativo: a tabela compacta de `layout.css` (`.data-table`), com a
@@ -217,14 +217,14 @@
 .import-asset__name {
   display: block;
   color: var(--text-subtle);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   max-width: 28ch;
 }
 
 .import-class__hint {
   display: block;
   color: var(--text-subtle);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .import-class__hint.is-warn {
@@ -243,7 +243,7 @@
 .import-list__text {
   display: block;
   color: var(--text-subtle);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -291,7 +291,7 @@
 
 .import-review__title {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--text-lg);
   font-weight: 650;
 }
 
@@ -378,51 +378,135 @@
   font-weight: 500;
 }
 
-/* Os passos da importação (Enviar · Carteiras · Conferir · Importar): uma linha
-   no alto, que quebra no celular. Estrutura mínima; o acabamento é do
-   design-engineer. O passo de agora tem o número cheio e o nome na tinta do
-   texto; feito e por vir ficam apagados, e o estado também vai escrito para o
-   leitor de tela (cor nunca sozinha). */
+/* Os passos da importação (Enviar · Carteiras · Conferir · Importar): uma linha no alto, que quebra no celular. */
 .import-progress {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* O caminho: cada passo é um círculo numerado e o nome; um fio liga um ao seguinte e se
+   preenche quando o passo da frente deixa de ser futuro. O de agora leva o anel dourado (o
+   fio de prumo da navegação, que diz onde se está); o feito troca o número por um visto na
+   tinta do texto; o que vem fica apagado. O estado também vai escrito para o leitor de tela. */
 .import-progress__step {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   color: var(--text-subtle);
   font-size: var(--text-sm);
+  font-weight: 600;
+  transition: color var(--dur-base) var(--ease-out);
+}
+
+.import-progress__step:not(:last-child)::after {
+  content: "";
+  width: var(--space-8);
+  height: 2px;
+  margin-left: var(--space-1);
+  border-radius: var(--r-pill);
+  background: linear-gradient(var(--text-subtle), var(--text-subtle)) no-repeat left / 0% 100%, var(--border-strong);
+  transition: background-size var(--dur-slow) var(--ease-out);
+}
+
+.import-progress__step--done:not(:last-child)::after {
+  background-size: 100% 100%, auto;
 }
 
 .import-progress__number {
+  position: relative;
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--border-strong);
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--border-strong);
   border-radius: 50%;
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.import-progress__digit,
+.import-progress__check {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    scale var(--dur-base) var(--ease-out);
+}
+
+.import-progress__check {
+  opacity: 0;
+  scale: 0.5;
 }
 
 .import-progress__step--current {
   color: var(--text);
-  font-weight: 600;
 }
 
 .import-progress__step--current .import-progress__number {
   border-color: var(--gold);
-  background: var(--gold);
-  color: var(--gold-ink);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.import-progress__step--done {
+  color: var(--text-muted);
 }
 
 .import-progress__step--done .import-progress__number {
-  border-color: var(--gold);
-  color: var(--gold-text);
+  border-color: var(--text-subtle);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.import-progress__step--done .import-progress__digit {
+  opacity: 0;
+  scale: 0.5;
+}
+
+.import-progress__step--done .import-progress__check {
+  opacity: 1;
+  scale: 1;
+}
+
+/* A leitura da planilha (a primeira vez): guarda o lugar da prévia que vem. */
+.import-reading {
+  min-height: 12rem;
+}
+
+/* O botão de escolher arquivos é do navegador (em inglês, cinza): aqui ganha o desenho dos
+   outros botões, calmo, com o alvo de 44 px. */
+.import-pick__input::file-selector-button {
+  min-height: var(--touch);
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-field);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.import-pick__input:hover::file-selector-button {
+  background: var(--surface-hover);
+}
+
+/* A faixa de números da prévia: dentro do painel, sem uma caixa por número; o espaço agrupa. */
+.import-summary .stat-strip--inset {
+  gap: var(--space-3) var(--space-6);
+}
+
+.import-summary .stat-strip--inset .stat {
+  padding: 0;
+  background: transparent;  box-shadow: none;
 }

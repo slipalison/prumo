@@ -21,11 +21,13 @@ import { ApiError, errorMessage } from "../../api/client";
 import type { AssetClass } from "../../api/types";
 import { StatusPill, type Status } from "../../components/DataTable";
 import { Disclosure } from "../../components/Disclosure";
+import { IconCheck } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
+import { RowsSkeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
@@ -284,6 +286,11 @@ export function ImportB3Screen() {
         </Panel>
       </Grid>
 
+      {preview.isPending && previewedWith === null && (
+        <Panel className="import-reading">
+          <RowsSkeleton rows={6} label="Lendo as planilhas" />
+        </Panel>
+      )}
       {preview.data && (
         <PreviewResult
           preview={preview.data}
@@ -314,7 +321,8 @@ function ImportProgress({ steps }: Readonly<{ steps: ImportStep[] }>) {
       {steps.map((step) => (
         <li key={step.id} className={cx("import-progress__step", `import-progress__step--${step.state}`)} aria-current={step.state === "current" ? "step" : undefined}>
           <span className="import-progress__number" aria-hidden="true">
-            {step.number}
+            <span className="import-progress__digit">{step.number}</span>
+            <IconCheck className="import-progress__check" width={14} height={14} />
           </span>
           <span className="import-progress__label">{step.label}</span>
           <span className="sr-only">, {STEP_STATE_TEXT[step.state]}</span>
