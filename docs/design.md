@@ -1694,9 +1694,10 @@ gráfico tem o título-conclusão montado por uma função de
   rendeu 96% do CDI: +13,95% contra +14,60%." (na queda, "a carteira caiu
   2,50%; o CDI rendeu +14,60%"; série mais nova que o período, "Desde
   27/03/2026, …"; sem dois fechamentos, nada). A resposta fica numa medida de
-  leitura (até ~62 caracteres por linha). À direita, nas ações, os chips de
-  período (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo; no celular,
-  duas linhas de três) e, separado deles, o botão **Como ler**
+  leitura (até ~62 caracteres por linha). À direita, nas ações, o período
+  num `Segmented` (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo: uma
+  cápsula só, o escolhido numa superfície neutra que desliza; no celular,
+  duas linhas de três) e, depois de um respiro, o botão **Como ler**
   (`HowToReadToggle`). O Risco é aba da subnavegação. O período vale para todos os
   painéis (menos o ano a ano, que é a série inteira); trocar o chip troca
   juntos a resposta, o título do gráfico e o primeiro número.
@@ -1995,8 +1996,9 @@ ordem da tabela acima.
   da metade do Ibovespa (17,9%); a maior queda foi de 6,85%, já recuperada."
   ("ainda não recuperada"; "não houve queda na janela"; sem a volatilidade da
   carteira, nada). A resposta fica numa medida de leitura (até ~62
-  caracteres), para os chips da janela (6 meses · **12 meses** · 2 anos · 3
-  anos · 5 anos) caberem à direita. Embaixo, uma linha: "12 meses: do
+  caracteres), para a janela (6 meses · **12 meses** · 2 anos · 3 anos · 5
+  anos, no mesmo `Segmented` do período do Desempenho; no celular, três e
+  duas) caber à direita. Embaixo, uma linha: "12 meses: do
   fechamento de 26/11/2025 ao último fechamento guardado, 26/11/2026 (249
   pregões; o de hoje entra depois do fechamento)" — o fim é sempre um pregão
   até hoje, em Brasília.
@@ -2180,6 +2182,60 @@ ordem da tabela acima.
   tela única de antes, com a explicação ligada ou não; a matriz rola de lado
   por dentro o mesmo que antes no celular (+985 px). Sem rolagem lateral da
   página, nos dois temas.
+
+#### Acabamento das quatro páginas (revisão de usabilidade, fase 2, frente F3)
+
+O desenho de cada painel acima vale; isto é o que o acabamento acrescenta,
+com as primitivas de "Efeitos de gráfico":
+
+- **Período e janela** num `Segmented` (`.period-picker`, em
+  `performance.css`, que o Risco também importa): saiu o dourado do
+  `chip--quick` (é o atalho de valor do Aportar). O "Como ler" fica fora da
+  cápsula, 12 px adiante, e já não parece uma sexta opção.
+- **Trocar de período ou de janela** não apaga a tela: os números de antes
+  ficam (o pedido mantém o dado anterior) e recuam a 60% até os novos
+  chegarem (`.is-stale`). No Risco, os painéis da janela nova **entram de
+  novo** (`ViewSwap` pela janela do dado): as linhas se desenham, as barras
+  crescem, as bolhas surgem. No Desempenho, as linhas redesenham (já era
+  assim), as barras da contribuição deslizam ao valor novo e o mês a mês vai
+  ao valor novo pela mola.
+- **Números dentro de painel sem caixa**: os sinais vitais, o "Hoje" e a ponte
+  do patrimônio, os dois números da rentabilidade e a faixa do ano a ano
+  perderam o fundo afundado; separam-se por espaço e por um fio vertical fino
+  à esquerda de cada número (o da primeira coluna cai fora do recorte).
+- **Sinais vitais**: os seis traços se desenham em cascata (30 ms um do
+  outro); os links "Ver … →" ficam na tinta do texto e ganham o dourado, o
+  sublinhado e a seta que anda 3 px só no ponteiro e no foco.
+- **Mês a mês**: o mês apontado (ponteiro, toque ou as setas, com o
+  `aria-valuetext` mascarado) acende a coluna por trás, fica enquanto os
+  outros recuam, e o balão comum (`ChartTooltip`) lista aporte, mercado,
+  proventos e a soma. Saiu o `<title>` nativo, que duplicava o balão.
+- **Contribuição e correlação média**: a linha apontada fica e as outras
+  recuam (`.chart-marks`); as barras da média e as do peso por classe
+  crescem do zero (`.chart-grow-x`).
+- **Risco, faixa de quatro números**: os dois da pergunta como estão; os dois
+  de contexto sem o fundo do cartão e com o número um passo menor, na tinta
+  apagada.
+- **Queda desde o pico**: as marcas 1, 2 e 3 surgem quando o traço termina; o
+  "(1)", "(2)" e "(3)" do "Como ler" viram a mesma bolinha numerada do
+  desenho e da lista das datas (o leitor de tela ouve os parênteses), e
+  apontar uma das três acende as outras duas.
+- **Pares**: as linhas acendem em cascata e a apontada fica.
+- **Matriz**: apontar uma célula deixa a linha e a coluna dela (com os nomes
+  nas bordas na tinta do texto) e recua as outras células, por uma folha de
+  estilo pequena trocada a cada célula, sem redesenhar as 1.156; a régua do
+  "Como ler" vira **legenda viva**, com uma pílula que desliza até o valor da
+  célula. Sem transição nas células: é ação frequente.
+- **De onde vem**: apontar um ativo na barra das partes do risco, na bolha ou
+  na linha da tabela acende o mesmo ativo nos outros dois
+  (`PointedAssetProvider`, só aparência). As bolhas: balão comum, a apontada
+  fica e as outras (e os nomes e fios) recuam, setas do teclado da maior
+  para a menor (`aria-valuetext` com volatilidade, retorno e peso); os nomes e
+  os fios chegam depois das bolhas. As cinco barras das partes do risco se
+  distribuem na altura do gráfico ao lado (sem vão antes do "como ler") e
+  crescem do zero em cascata, a do risco antes da do peso. Na tabela, as duas
+  linhas de referência fecham num fio mais forte, e a barrinha da parte do
+  risco cresce do zero.
 
 ### 7. Carteira › Importar da B3
 
@@ -3276,3 +3332,10 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Barras empilhadas, concentração e lucro × prejuízo crescem em cascata; a legenda aponta a fatia (e a linha da lista, a fatia da rosca); os pequenos múltiplos entram em cascata contida; trocar % por R$ refaz as barras. | Os quatro comportamentos de gráfico em todo desenho da frente. |
 | 2026-12-01 | Setores em linha flexível: o painel com desenho pede o dobro da largura do que é só a frase. | A grade de colunas iguais deixava a terceira coluna vazia e as barras espremidas. |
 | 2026-12-01 | Abas da folha do ativo: traço dourado que desliza (`useSlidingMark`, que passou a aceitar `role="tablist"`), ponteiro com traço neutro, foco por dentro; a aba que abre entra como troca de visão e a folha desliza até a altura nova em 200 ms (`useSheetHeightGlide`, a única animação de altura do app). | Trocar de aba cortava seco e a folha centrada saltava pelas duas bordas. |
+| 2026-12-01 | Período do Desempenho e janela do Risco num `Segmented` neutro; o "Como ler" fora da cápsula, depois de um respiro. | O `chip--quick` dourado é do atalho de valor; ligado, o "Como ler" parecia a sexta janela escolhida (região comum separa escolha de preferência). |
+| 2026-12-01 | Trocar de período ou janela: os números de antes recuam até os novos chegarem; no Risco, os painéis da janela nova entram de novo. | A troca era um corte seco: os números mudavam no lugar e as bolhas saltavam. |
+| 2026-12-01 | Números dentro de painel no Desempenho sem fundo afundado: espaço e fio vertical fino. | Oito caixas afundadas no painel do patrimônio e seis nos sinais vitais: caixa dentro de caixa. |
+| 2026-12-01 | Links dos sinais vitais na tinta do texto; dourado e seta que anda só no ponteiro e no foco. | Seis links dourados, mais seis pontas douradas dos traços, competiam com os números. |
+| 2026-12-01 | Matriz: linha e coluna da célula apontada ficam, as outras recuam, e a régua do "Como ler" marca o valor. | 1.156 números sem guia; a régua não dizia onde a célula caía. |
+| 2026-12-01 | Na página "de onde vem", barra, bolha e linha da tabela do mesmo ativo acendem juntas. | Três vistas do mesmo ativo lado a lado sem ligação entre elas. |
+| 2026-12-01 | As bolinhas 1, 2 e 3 da queda também dentro da frase do "Como ler", ligadas às do desenho. | A explicação citava "(1)", "(2)", "(3)" sem mostrar quais eram. |

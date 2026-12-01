@@ -1553,3 +1553,29 @@ claro iguais):
 
 Capturas, ao lado do repositório: `layout-shots/ux-f3-antes` e `-depois` (e os
 `-claro`); com o "Como ler" desligado, `layout-shots/ux-f3-como-ler-desligado`.
+
+**Acabamento da frente (design-engineer).** Cor, movimento e efeitos em
+[design.md](design.md) § 6.1, "Acabamento das quatro páginas". No layout,
+medido na demonstração (escuro e claro iguais):
+
+| Página | 1440×900 antes → depois | celular 390×844 antes → depois |
+|---|---|---|
+| Desempenho | 2,44 → 2,36 | 6,40 → 6,13 |
+| Risco | 1,38 → 1,38 | 3,63 → 3,60 |
+| Risco: o que anda junto | 2,31 → 2,31 | 4,89 → 4,87 |
+| Risco: de onde vem | 3,36 → 3,36 | 11,57 → 11,58 |
+
+- O Desempenho encolhe porque os números dentro dos painéis perderam a caixa
+  (o recheio dela): mesmos números, menos moldura.
+- No celular, a cápsula do período tem duas linhas de três e a da janela do
+  Risco três e duas (as duas de baixo mais largas); o "Como ler" fica na linha
+  dele, à esquerda.
+- As cinco barras das partes do risco se distribuem na altura do gráfico ao
+  lado: o vão antes do "como ler" sumiu sem mudar a altura da linha.
+- Nenhuma rolagem lateral nova: a tabela do ano a ano (+454 px) e a matriz
+  (+985 px) continuam rolando por dentro, como antes.
+
+Capturas: `layout-shots/ux-f3-eng-antes[-claro]` e `ux-f3-eng-depois[-claro]`.
+Movimento provado por sonda (`pw-aporte/f3e-probe.mjs`: valor cru por quadro
+desde que a marca aparece, em carga fria, depois de sair e voltar, na troca de
+janela e com "menos movimento"); interações em `pw-aporte/f3e-shot.mjs`.
