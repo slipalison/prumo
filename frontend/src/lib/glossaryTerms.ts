@@ -455,6 +455,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     what: "O tamanho do sobe e desce do preço de um dia para o outro, levado para o ano.",
     how: "Quanto maior, mais o valor balança; ela mede o tamanho da oscilação, não o sentido: não diz se o ativo subiu ou caiu.",
     group: "risco",
+    aliases: ["oscilação"],
   },
   {
     id: "drawdown",
@@ -585,11 +586,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: "margem",
-    term: "Margem líquida",
-    what: "O lucro líquido dividido pela receita.",
-    how: "Margem de 10% quer dizer que, de cada R$ 100 vendidos, R$ 10 viraram lucro.",
+    term: "Margem",
+    name: "margem líquida e margem EBITDA",
+    what: "A fatia da receita que vira resultado: a líquida, depois de todos os custos e impostos; a EBITDA, antes de juros, impostos, depreciação e amortização.",
+    how: "Margem líquida de 10% quer dizer que, de cada R$ 100 vendidos, R$ 10 viraram lucro.",
     group: "fundamentos",
-    aliases: ["margem"],
+    aliases: ["margem líquida", "marg. líq.", "margem EBITDA", "marg. EBITDA"],
   },
   {
     id: "divida-liquida",
@@ -597,7 +599,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     what: "O que a empresa deve menos o dinheiro que ela tem em caixa.",
     how: "Dívida líquida/EBITDA de 2 quer dizer que a dívida equivale a dois anos da geração de caixa da operação; negativa, a empresa tem mais caixa que dívida.",
     group: "fundamentos",
-    aliases: ["dívida líquida/EBITDA", "dív. líq./EBITDA"],
+    aliases: ["dívida líquida/EBITDA", "dív. líq./EBITDA", "dív./EBITDA", "dív./PL", "dív. líquida / PL", "dívida líquida sobre EBITDA", "dívida líquida sobre patrimônio"],
   },
   {
     id: "patrimonio-liquido",

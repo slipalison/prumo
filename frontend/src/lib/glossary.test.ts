@@ -42,6 +42,13 @@ describe("glossário", () => {
     expect(ids("Volatilidade a.a.")).toEqual(["volatilidade", "aa"]);
     expect(ids("Queda máxima")).toEqual(["drawdown"]);
     expect(ids("Dív. líq./EBITDA")).toEqual(["divida-liquida"]);
+    // Os rótulos curtos do rastreador levam ao mesmo termo do nome por extenso.
+    expect(ids("Dív./EBITDA")).toEqual(["divida-liquida"]);
+    expect(ids("Dív./PL")).toEqual(["divida-liquida"]);
+    expect(ids("Marg. líq.")).toEqual(["margem"]);
+    expect(ids("Marg. EBITDA")).toEqual(["margem"]);
+    expect(ids("Margem líquida")).toEqual(["margem"]);
+    expect(ids("Oscilação")).toEqual(["volatilidade"]);
     expect(ids("Preço médio")).toEqual(["pm"]);
     expect(ids("Vacância física")).toEqual(["vacancia"]);
     // No meio de outra palavra não é o termo.
