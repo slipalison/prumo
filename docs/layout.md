@@ -1337,3 +1337,18 @@ A estrutura está em [design.md](design.md) (§§ 7, 9, 10 e 14) e em
 - **Objetivos**: as premissas viram uma linha por cartão; o "como ler" das curvas
   (um só, embaixo da grade) devolve quase toda a altura que a linha poupou.
 
+### Acabamento da F5 (design-engineer, medida depois)
+
+Capturas `layout-shots/ux-f5-eng-antes[-claro]` × `ux-f5-eng-depois[-claro]` (1440 e 390).
+Sondas por quadro em `pw-aporte/f5/probe.mjs` (carga fria e "menos movimento"):
+
+- **Objetivos** (carga fria): o recorte da curva vai de 0 a 656 em 0 → 136 → 445 → 632 → 655 → 656
+  (~0,5 s); a barra de progresso, 0 → 26 → 78 → 97 → 98; o ponto de chegada surge depois do traço.
+  Com "menos movimento", curva e barra nascem no estado final.
+- **Calculadoras** (muda o aporte): o saldo conta 567.975 → 927.318 → 1.102.139 → 1.132.371 → 1.136.975 em ~1,2 s,
+  e a barra da composição vai de 78,5% a 68,2% em 280 ms; a largura do botão, constante.
+- **Impostos** (carga fria): a opacidade das linhas 1, 4, 8 e 12 vai de 1 / 0,91 / 0 / 0 num quadro a 1 / 1 / 0,97 / 0,91 no
+  seguinte (cascata de 30 ms por linha, teto de 8); o isentômetro enche de 0% a 60% (4,9 → 37,6 → 56,3 → 60); com
+  "menos movimento", as linhas nascem juntas e o isentômetro já cheio.
+- **Copiar**: o visto aparece e some em ~1,6 s, com a largura do botão em 51 px o tempo todo.
+- **Importar**: ao ler a planilha o passo 1 troca o número pelo visto e o fio até o passo 2 preenche (0% → 97% → 100%).
