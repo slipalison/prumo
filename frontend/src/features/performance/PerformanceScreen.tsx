@@ -9,6 +9,7 @@ import { GlassCard } from "../../components/GlassCard";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { signedPercentTick } from "../../lib/chartScale";
@@ -71,7 +72,7 @@ export function PerformanceScreen() {
   const answer = period === VITALS_PERIOD || !perf.data?.starts_on ? null : returnAnswer(perf.data, period);
 
   return (
-    <Page className="performance">
+    <Page className={cx("performance", (worth.isPlaceholderData || perf.isPlaceholderData) && "is-stale")}>
       <PageHeader
         title="Você está ganhando do CDI?"
         info="Rentabilidade pelo método de cotas: o aporte não conta como ganho, só o que o preço e os proventos fizeram."
@@ -79,19 +80,7 @@ export function PerformanceScreen() {
         summary={answer ?? undefined}
         actions={
           <>
-            <fieldset className="chips" aria-label="Período">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={cx("chip chip--quick", period === p.id && "is-active")}
-                  aria-pressed={period === p.id}
-                  onClick={() => setPeriod(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </fieldset>
+            <Segmented className="period-picker" label="Período" options={PERIODS} value={period} onChange={setPeriod} />
             <HowToReadToggle />
           </>
         }

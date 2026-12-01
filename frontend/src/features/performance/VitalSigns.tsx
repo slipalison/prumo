@@ -9,6 +9,7 @@ import { Delta } from "../../components/Delta";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { rollingTwelve } from "../../lib/incomeRolling";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import {
   concentrationSign,
@@ -23,6 +24,7 @@ import {
   type VitalLink,
   type VitalSign,
 } from "./vitalSignsStory";
+import "./performance.css";
 import "./vitalSigns.css";
 
 /** O que a faixa precisa de uma consulta: o dado e o estado dela (o `UseQueryResult` do TanStack serve). */
@@ -71,7 +73,11 @@ const LABEL: Record<VitalId, string> = {
 
 function VitalLinkView({ link, onJump }: Readonly<{ link: VitalLink; onJump: (panelId: string) => void }>) {
   // O espaço sem quebra prende a seta à última palavra: ela nunca fica sozinha na linha de baixo.
-  const arrow = <span aria-hidden="true">{" →"}</span>;
+  const arrow = (
+    <span className="vital__arrow" aria-hidden="true">
+      {" →"}
+    </span>
+  );
   if ("route" in link) {
     return (
       <a className="vital__link" href={link.route}>
@@ -90,16 +96,17 @@ function VitalLinkView({ link, onJump }: Readonly<{ link: VitalLink; onJump: (pa
       }}
     >
       {link.text}
-        {arrow}
+      {arrow}
     </a>
   );
 }
 
 /** O corpo de um número: o traço, a comparação escrita, o que falta e o link. */
-function VitalBody({ sign, onJump }: Readonly<{ sign: VitalSign; onJump: (panelId: string) => void }>) {
+function VitalBody({ sign, index, onJump }: Readonly<{ sign: VitalSign; index: number; onJump: (panelId: string) => void }>) {
   const { compare } = sign;
+  // A posição na cascata (`--i`) desce até o traço: os seis se desenham um depois do outro, 30 ms de cada vez.
   return (
-    <div className="vital">
+    <div className="vital" style={staggerIndex(index)}>
       <Sparkline values={sign.series} baseline={sign.baseline} />
       {compare?.kind === "delta" && (
         <Delta
@@ -180,14 +187,14 @@ export function VitalSigns({ performance, risk, allocation, income, incomeHistor
     income: income.data ? incomeSign(income.data, rolling, money) : null,
   };
 
-  const items: Stat[] = ORDER.map((id) => {
+  const items: Stat[] = ORDER.map((id, index) => {
     const sign = signs[id];
     if (!sign) return waiting(id, sources[SOURCE[id]]);
     return {
       id,
       label: sign.label,
       value: sign.value,
-      detail: <VitalBody sign={sign} onJump={onJump} />,
+      detail: <VitalBody sign={sign} index={index} onJump={onJump} />,
       info: sign.info,
     };
   });

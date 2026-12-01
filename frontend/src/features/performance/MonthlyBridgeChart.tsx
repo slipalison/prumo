@@ -1,5 +1,7 @@
 import { motion } from "motion/react";
-import { useId } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
+import { ChartTooltip } from "../../components/chart/ChartTooltip";
+import { cx } from "../../lib/cx";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel, MONTH_SHORT } from "../../lib/dates";
 import { signedMoney } from "../../lib/money";
@@ -44,6 +46,13 @@ const PARTS: ReadonlyArray<{ key: PartKey; label: string }> = [
   { key: "income", label: "Proventos" },
 ];
 
+/** O traço de cada parte no balão: a cor do desenho; os proventos, listrados no desenho, pontilhados aqui. */
+const TIP: Record<PartKey, { color: string; dash?: string }> = {
+  contributions: { color: "var(--series-context)" },
+  market: { color: "var(--series-portfolio)" },
+  income: { color: "var(--series-context)", dash: "2 3" },
+};
+
 type Piece = { key: PartKey; y: number; height: number };
 
 /** As partes de um mês empilhadas a partir do zero: as positivas para cima, as negativas para baixo. */
@@ -85,6 +94,8 @@ function monthLong(month: BridgeMonth): string {
 export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChartProps>) {
   const hatch = useId();
   const enter = useEntrance();
+  // O mês apontado (ponteiro, toque ou as setas do teclado): ele fica, os outros recuam, e o balão diz os números.
+  const [hover, setHover] = useState<number | null>(null);
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const height = width < NARROW ? NARROW_HEIGHT : HEIGHT;
@@ -112,6 +123,20 @@ export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChar
     income: `url(#${hatch})`,
   };
   const caption = "Aporte, mercado, proventos e a soma de cada mês, em reais";
+  const describe = (month: BridgeMonth) =>
+    `${monthLong(month)}: ${PARTS.map((p) => `${p.label} ${signedMoney(money, month[p.key])}`).join("; ")}; soma ${signedMoney(
+      money,
+      month.total,
+    )}`;
+  const last = months.length - 1;
+  const pointed = hover === null ? undefined : months[hover];
+  const scrubbed = months[hover ?? last];
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setHover(null);
+      event.currentTarget.blur();
+    }
+  };
 
   return (
     <figure className="bridge-bars">
@@ -120,7 +145,10 @@ export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChar
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={`${title}. ${caption}. Os números estão na tabela a seguir.`}
-          className="bridge-bars__svg"
+          className={cx("bridge-bars__svg", hover !== null && "has-active")}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== "touch") setHover(null);
+          }}
         >
           <defs>
             <pattern id={hatch} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -144,13 +172,16 @@ export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChar
           ))}
           {months.map((month, index) => {
             const x = center(index) - barWidth / 2;
-            const parts = PARTS.map((p) => `${p.label} ${signedMoney(money, month[p.key])}`).join("; ");
             const showLabel = (months.length - 1 - index) % step === 0;
             const [year, m] = month.month.split("-");
             const short = `${MONTH_SHORT[Number(m) - 1] ?? m}/${year?.slice(2)}`;
             return (
-              <g key={month.month} className="bridge-bars__month">
-                <title>{`${monthLong(month)}: ${parts}; soma ${signedMoney(money, month.total)}`}</title>
+              <g
+                key={month.month}
+                className={cx("bridge-bars__month", hover === index && "is-active")}
+                onPointerEnter={() => setHover(index)}
+                onPointerDown={() => setHover(index)}
+              >
                 <rect x={LEFT + slot * index} y={TOP} width={slot} height={plotH} className="bridge-bars__hit" />
                 {stack(month, scale, zeroY).map((piece) => (
                   <motion.rect
@@ -198,6 +229,38 @@ export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChar
             </text>
           )}
         </svg>
+        {/* As setas andam pelos meses (Home e End vão às pontas, Esc sai); o leitor de tela ouve o mês e os números. */}
+        <input
+          type="range"
+          className="bridge-bars__scrub"
+          min={0}
+          max={Math.max(last, 0)}
+          step={1}
+          value={hover ?? last}
+          aria-label="Mês a mês: aporte, mercado e proventos de cada mês"
+          aria-valuetext={scrubbed ? describe(scrubbed) : undefined}
+          onChange={(event) => setHover(Number(event.currentTarget.value))}
+          onFocus={() => setHover((current) => current ?? last)}
+          onBlur={() => setHover(null)}
+          onKeyDown={onKeyDown}
+        />
+        {pointed && hover !== null && (
+          <ChartTooltip
+            className="bridge-bars__tip"
+            title={monthLong(pointed)}
+            left={(center(hover) / width) * 100}
+            rows={[
+              ...PARTS.map((p) => ({
+                key: p.key,
+                label: p.label,
+                value: signedMoney(money, pointed[p.key]),
+                ...TIP[p.key],
+                active: p.key === "market",
+              })),
+              { key: "total", label: "Soma do mês", value: signedMoney(money, pointed.total) },
+            ]}
+          />
+        )}
       </div>
       <ul className="legend bridge-bars__legend" aria-hidden="true">
         <li className="legend__item">

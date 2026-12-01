@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import { errorMessage } from "../../api/client";
 import { usePerformanceAttribution } from "../../api/performance";
 import type { AssetAttribution, Attribution, PerformancePeriod } from "../../api/performanceTypes";
@@ -11,7 +10,7 @@ import { Term } from "../../components/Term";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
-import { chartGrow } from "../../lib/motion";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { assetBars, partialNote, type BarRow, type Range } from "./attributionRows";
@@ -155,12 +154,10 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
       <span className="contrib-bars__track" aria-hidden="true">
         <span className="contrib-bars__zero" />
         {width > 0 && (
-          <motion.span
-            className={className}
-            style={{ left: `${left}%`, width: `${width}%`, transformOrigin: value >= 0 ? "left" : "right" }}
-            initial={{ scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={chartGrow(index)}
+          // Cresce a partir do zero: da esquerda quando somou, da direita quando tirou.
+          <span
+            className={`${className} chart-grow-x${value < 0 ? " chart-grow-x--end" : ""}`}
+            style={{ left: `${left}%`, width: `${width}%`, ...staggerIndex(index) }}
           />
         )}
       </span>
@@ -177,11 +174,12 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
           <span>Rentabilidade</span>
         </div>
       )}
-      <ul className="contrib-bars__list" aria-label={`${title}. Contribuição de cada linha, em pontos percentuais`}>
+      {/* `.chart-marks`: a linha apontada (ponteiro, toque) fica e as outras recuam, com o nome e o número legíveis. */}
+      <ul className="contrib-bars__list chart-marks" aria-label={`${title}. Contribuição de cada linha, em pontos percentuais`}>
         {rows.map((row, index) => (
           <li
             key={row.key}
-            className={`contrib-bars__row${row.key === lead ? " is-focus" : ""}${row.rest ? " is-rest" : ""}`}
+            className={`contrib-bars__row chart-mark${row.key === lead ? " is-focus" : ""}${row.rest ? " is-rest" : ""}`}
           >
             <span className="contrib-bars__name">
               {row.label}
@@ -203,7 +201,7 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
             )}
           </li>
         ))}
-        <li className="contrib-bars__row is-total">
+        <li className="contrib-bars__row chart-mark is-total">
           <span className="contrib-bars__name">Sua carteira</span>
           {bar(total, rows.length, "contrib-bars__bar is-total")}
           <span className="contrib-bars__value">{formatSignedPoints(total, 2)}</span>

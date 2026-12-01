@@ -124,7 +124,7 @@ function columns(
       cell: (row) => (
         <span className="perf-classes__weight">
           <span className="perf-classes__bar" aria-hidden="true">
-            <span style={{ width: `${Math.min(Math.max(row.weight_percent, 0), 100)}%` }} />
+            <span className="chart-grow-x" style={{ width: `${Math.min(Math.max(row.weight_percent, 0), 100)}%` }} />
           </span>
           {formatPercent(row.weight_percent, 1)}
         </span>
