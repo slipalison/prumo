@@ -34,8 +34,9 @@ sistema; "sistema" remove o atributo e deixa a media query mandar).
   translúcido, borda de 1px em gradiente (máscara) que acende onde o cursor
   passa (spotlight radial que segue o ponteiro por variáveis CSS).
 - **Dourado = dinheiro.** O acento principal é um âmbar/ouro quente; aparece no
-  número do aporte, no botão principal e no que vai ser comprado. Nunca como
-  decoração gratuita.
+  número do aporte, no botão principal, no que vai ser comprado e na série da
+  carteira. Nunca como decoração gratuita, nem como marca de "escolhido" (o
+  seletor de visão é neutro: ver "Personalidade e princípios visuais").
 - **Tipografia:** Inter Variable para texto; Space Grotesk Variable para
   números grandes e títulos (algarismos tabulares nos valores). Fontes
   empacotadas (`@fontsource-variable/*`), nada de CDN.
@@ -43,12 +44,13 @@ sistema; "sistema" remove o atributo e deixa a media query mandar).
 ### Cores das classes
 
 Sete tons distintos, legíveis sobre o fundo escuro e o claro, sempre
-acompanhados de nome (cor nunca é a única pista):
+acompanhados de nome (cor nunca é a única pista). Nenhum se confunde com o
+dourado da carteira, e o teste confere a distância (`styles/palette.test.ts`):
 
 | Classe | Tom |
 |---|---|
 | Ações Nacionais | verde-esmeralda |
-| Fundos Imobiliários | âmbar |
+| Fundos Imobiliários | amarelo-citrino (era âmbar: confundia-se com o dourado do dinheiro) |
 | Ações Internacionais | azul-céu |
 | REITs | rosa-orquídea |
 | Criptomoedas | violeta |
@@ -83,37 +85,244 @@ lado, então o ícone é **enfeite**: `aria-hidden`, e a imagem leva `alt=""`.
   imagem do que está na lista. Logo de ativo recém-adicionado chega em segundos
   e aparece quando a lista é pedida de novo (ao voltar para a aba ou ao abrir uma tela, se já passou 1 minuto da última).
 
+## Personalidade e princípios visuais
+
+O Prumo deve parecer **preciso, calmo e vivo** para quem cuida do próprio
+dinheiro:
+
+- **Preciso:** número alinhado e tabular, eixo redondo, cor com significado
+  fixo, contraste conferido por conta (não por olho).
+- **Calmo:** superfícies neutras dominam; um só destaque (o dourado) e ele é
+  do dinheiro; o que está escolhido, apontado ou em foco fala baixo.
+- **Vivo:** o gráfico entra desenhando e responde ao ponteiro, ao toque e ao
+  teclado. É o momento expressivo da tela; o resto fica quieto para ele
+  aparecer.
+
+Cada decisão de acabamento é conferida contra esses três. Os princípios:
+
+1. **A beleza vem de espaço, alinhamento, hierarquia e consistência**, nessa
+   ordem. Cor, sombra e movimento são acabamento por cima.
+2. **Poucos valores, usados sempre do mesmo jeito**: um destaque, duas
+   famílias de fonte com papel fixo, uma escala de raio (`--r-*`), sombra só em
+   quem flutua, quatro durações de resposta e três de gráfico.
+3. **Dourado é dinheiro e ação principal.** Seleção (o `Segmented`, a pílula
+   escolhida) é uma superfície neutra um passo acima (`--surface-raised`), para
+   o seletor não disputar com a série da mensagem.
+4. **Separar por espaço, depois por superfície, por último por linha.** O
+   painel em repouso não projeta sombra (`--shadow-panel`); sombra projetada é
+   de quem flutua (folha, menu, aviso, balão).
+5. **Um efeito por superfície.** O vidro desfoca; o véu da folha só escurece.
+6. **Todo interativo tem todos os estados**: padrão, ponteiro, foco visível,
+   pressionado, desabilitado, carregando; erro e escolhido quando cabem. O anel
+   de foco é um só (`--focus-ring`, 2 px + 2 px) e passa de 3:1 em toda
+   superfície dos dois temas.
+7. **Movimento tem função** (de onde veio, o que mudou, para onde olhar) e
+   **nunca custa leitura**: o dado final está no DOM desde o primeiro quadro
+   para o leitor de tela e para o teste, e quem pede menos movimento recebe o
+   estado final.
+8. **Nada some para ficar limpo** (ver "Recolher, cortar ou apagar conta como
+   tirar"). O ruído que sai é borda, sombra, halo e cor repetida, nunca dado.
+
+## Cor: os tokens e o que o teste confere
+
+Tudo em `styles/tokens.css`; as telas usam só os nomes. Estrutura:
+
+| Grupo | Tokens | Papel |
+|---|---|---|
+| Página e superfícies | `--bg`, `--surface` (o vidro), `--surface-strong` (opaca), `--surface-popover` (o que flutua), `--surface-sunken`, `--surface-hover`, `--surface-raised` (o escolhido) | elevação por superfície |
+| Linhas | `--border`, `--border-strong`, `--border-field` (campo: 3:1) | |
+| Texto | `--text`, `--text-muted`, `--text-subtle` | hierarquia por tom antes de tamanho |
+| Destaque | `--gold-1`, `--gold`, `--gold-2`, `--gold-ink`, `--gold-text` | dinheiro e ação principal |
+| Semânticas | `--success`, `--danger`, `--info` | direção de valor e estado, sempre com sinal, seta ou palavra |
+| Foco | `--focus-ring` | o anel, igual em todo o produto |
+| Séries | `--series-portfolio`, `-cdi`, `-ipca`, `-ibov`, `-ifix`, `-context` | uma cor por coisa (ver "Gráficos e números › Cor") |
+| Classes | `--c-<classe>` | só quando o assunto é a classe |
+| Categorias | `--cat-1` … `--cat-7`, `--cat-other`, `--cat-none` | setor, pagador: sem cor fixa no produto |
+| Sombra e véu | `--shadow-panel`, `--shadow-raised`, `--shadow-md`, `--shadow-lg`, `--scrim` | |
+| Gráfico | `--chart-grid`, `--chart-baseline`, `--chart-label`, `--chart-reference`, `--chart-dim` | estrutura e o recuo de quem não é apontado |
+
+Os neutros são azulados (matiz 270), tingidos na direção do fundo. No escuro
+as séries ficam mais claras que no claro (L 0,71–0,82 em OKLCH contra
+0,54–0,63): cor de linha lida sobre fundo escuro precisa de luz, não de
+saturação.
+
+O que `styles/tokens.test.ts` e `styles/palette.test.ts` conferem, nos dois
+temas, com a superfície translúcida pousada sobre `--bg`:
+
+| Par | Mínimo |
+|---|---|
+| Texto (`--text`, `-muted`, `-subtle`, `--gold-text`, `--success`, `--danger`, `--info`) sobre o vidro, o painel opaco e o balão | 4,5:1 |
+| Série, classe e categoria sobre as três superfícies | 3:1 |
+| Anel de foco sobre a página e as três superfícies | 3:1 |
+| Borda de campo sobre as três superfícies | 3:1 |
+| Tinta do botão principal sobre cada parada do degradê dourado | 4,5:1 |
+| Tinta do ícone do ativo sobre cada classe (`lib/assetIcon.test.ts`) | 4,5:1 |
+| A série da carteira contra cada classe e cada categoria (distância em OKLab) | ΔE ≥ 0,08 |
+| Classe contra classe; categoria contra categoria | ΔE ≥ 0,06 |
+| O cinza de contexto fica abaixo do texto apagado | recua |
+| O tema "do sistema" claro repete o claro, token por token | igual |
+
+Colisões aceitas, porque são papéis que nunca dividem a mesma marca e a cor
+nunca é a única pista: verde de alta × Ações Nacionais, IPCA × Renda Fixa, CDI
+× Ibovespa (o tracejado distingue).
+
 ## Movimento
 
-Biblioteca `motion` (Framer Motion). Molas em vez de curvas de tempo, com os
-tokens de `lib/motion.ts` e `--dur-*` em `styles/tokens.css` (os números e o
-porquê em [layout.md](layout.md), § 6): nada que a pessoa espera passa de
-~300 ms; ficam de fora o fundo, o prumo que balança, o esqueleto, o pulso do
-"Ao vivo" e o lampejo do preço.
+Biblioteca `motion` para o que depende de estado (folha, número que conta,
+valor que muda de lugar) e **CSS** para as entradas (só `opacity`, `scale`,
+`translate` e `clip-path`: sem JavaScript por item, e inertes no teste). Os
+tokens moram em `lib/motion.ts` e em `styles/tokens.css`, com um teste que
+confere que os dois lados não se separam.
 
-- **Números contam** até o valor (count-up com mola) sempre que mudam.
-- **Preço ao vivo:** o valor que andou pisca na cor do sentido (verde sobe,
-  vermelho desce) e uma seta ▲/▼ aparece ao lado por 1,6 s — a seta diz o
-  sentido sem depender da cor. No patrimônio, só a seta: o número já conta.
-- **Rosca (donut)** da carteira: os arcos se desenham (`pathLength`) ao entrar;
-  no resultado do aporte, a rosca **transita** do antes para o depois.
-- **Barras de classe:** a parte atual cresce da esquerda; a parte que o aporte
-  acrescenta aparece em listras douradas animadas ("vai entrar"), até o marcador
-  de meta.
-- **Cartões do plano** entram em cascata (`STAGGER`, 30 ms), cada um com mola e um
-  leve blur→nítido. O valor de cada um conta até o final.
-- **Botão principal** magnético (desloca alguns pixels em direção ao cursor),
-  brilho que atravessa a superfície no hover, compressão ao clicar.
-- **Registrar aporte:** confete dourado (`canvas-confetti`) a partir do botão +
-  check desenhado; as barras da carteira já aparecem atualizadas.
-- **Abas:** indicador que desliza entre elas (`layoutId`); a tela que sai some
-  em 90 ms e a nova entra com fade + 6 px de deslocamento em 200 ms
-  (`screenTransition`).
-- **Toggles do checklist:** pílulas grandes com botão de mola; a nota do ativo
-  vira (flip) a cada resposta.
-- **Esqueletos** com brilho deslizante enquanto carrega.
-- **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"`; o fundo para
-  de derivar, o prumo aparece parado e o confete não dispara.
+### Duas famílias, dois tetos
+
+| Família | Tokens | Teto | Para |
+|---|---|---|---|
+| **Resposta** | `DURATION` / `--dur-instant` 90 ms, `-fast` 140, `-base` 200, `-slow` 280; `SPRING.snappy`, `.enter`, `.value`, `.magnet` | ~300 ms | o que acontece porque a pessoa agiu: pressionar, abrir folha, trocar de tela, de visão ou de período |
+| **Entrada de gráfico** | `CHART` / `--chart-dur-draw` 480 ms, `-grow` 360, `-pop` 280 | 0,5 s (0,75 s com a cascata) | a linha que se desenha, a barra que cresce, a rosca que varre, a bolha e a célula que surgem |
+
+Curvas: `EASE_OUT` (`--ease-out`) em tudo que entra ou responde; `EASE_IN`
+(`--ease-in`) no que sai, sempre mais rápido do que entrou; `EASE_IN_OUT`
+(`--ease-in-out`) no que se move dentro da tela; linear só em movimento
+contínuo. **Cascata:** `STAGGER` 30 ms por item, com teto de `STAGGER_MAX` 8
+itens (240 ms): do nono em diante entram juntos (`staggerDelay`, `--stagger`,
+`--stagger-max`).
+
+Ficam fora dos tetos, por serem ambiente ou identidade: a aurora, o prumo que
+balança enquanto calcula, o brilho do esqueleto, o pulso do "Ao vivo" e o
+lampejo de 1,6 s do preço (que diz o sentido).
+
+### Primitivas
+
+| Para | Use | Como é |
+|---|---|---|
+| Entrada de painel, bloco ou item de lista | `<Reveal index>` (`components/Reveal.tsx`, classe `.m-enter`) ou `listItem(index)` no `motion` | sobe 6 px com fade em 200 ms, em cascata |
+| Troca de visão ou de período num painel | **automática**: o `Segmented` dentro de um `Panel` avisa o painel (`components/viewSwap.ts`) e o corpo reentra | fade + 4 px em 200 ms, sem remontar o conteúdo (campo, foco e estado ficam) |
+| A mesma troca fora de um `Panel`, ou quando se quer o gráfico entrando de novo | `<ViewSwap view>` (`.m-view`) | monta o conteúdo de novo: as marcas do gráfico redesenham |
+| Número que muda | `<CountUp>` | conta até o valor com `SPRING.value`; o leitor de tela ouve só o final |
+| Carregando | `<Skeleton>`, `<ChartSkeleton height>`, `<RowsSkeleton rows>` | na forma e na altura do que vem (a tela não pula); brilho por `transform` |
+| Folha | `sheetMotion` | sobe 48 px com `SPRING.enter`; sai em 140 ms |
+| Menu, lista de opções | `popoverMotion` | cresce de 0,97 a partir do gatilho em 140 ms; sai em 90 ms |
+| Aviso (toast) | `toastMotion` | sobe 16 px; sai em 140 ms |
+| Tela | `screenTransition` | sai em 90 ms, entra em 200 ms |
+| Marca que entra desenhando no `motion` | `const enter = useEntrance()` + `initial={enter({ … })}`, com `chartDraw(i)` ou `chartGrow(i)` | nasce no estado final para quem pediu menos movimento |
+
+Regras:
+
+- **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"` segura as
+  transformações; a regra global de `base.css` zera duração **e atraso** de
+  toda animação e transição do CSS; `useEntrance` cobre o que o `motion` anima
+  por atributo (largura, altura, traço, recorte), que o `MotionConfig` deixa
+  passar. Com menos movimento, tudo nasce no estado final.
+- **O teste não espera tempo:** as entradas em CSS não existem no happy-dom e
+  o `motion` é pulado (`test/setup.ts`). Texto, número, `aria-label` e tabela
+  já estão no primeiro quadro.
+- **`animation-fill-mode: backwards`** nas entradas em CSS: o estado de partida
+  só vale durante o atraso da cascata e, terminada a entrada, a animação sai
+  de cena (não deixa contexto de empilhamento nem prende um `position: fixed`
+  de dentro).
+- **`scale` e `translate` (propriedades individuais)** nos `@keyframes`:
+  compõem com o `transform` que o elemento já usa para se posicionar.
+- **Nada de `filter` persistente** em filho de painel com `backdrop-filter`
+  (defeito de composição do Chrome): se precisar, anime só na entrada e termine
+  com `transitionEnd: { filter: "none" }`.
+- **Animar layout só quando não há saída:** a mira e o balão deslizam por
+  `left` (percentual do desenho, quatro a seis elementos absolutos, 90 ms).
+
+Outros movimentos que já existiam e ficam: o **preço ao vivo** pisca na cor do
+sentido com a seta ▲/▼ por 1,6 s; as **barras de classe** crescem e o pedaço
+do aporte entra em listras douradas; os **cartões do plano** entram em
+cascata; o **botão principal** é magnético e brilha no ponteiro; **registrar
+aporte** solta o confete dourado; o indicador da navegação desliza
+(`layoutId`); as **pílulas do checklist** têm mola e a nota vira a cada
+resposta.
+
+## Efeitos de gráfico
+
+As primitivas de `styles/chart.css` e de `components/chart/*`. Gráfico novo
+usa estas; gráfico antigo migra quando a tela dele é revista.
+
+### Entrada
+
+> **Medido em 2026-12-01** (sondas `uxv-dbg2.mjs`, `uxv-dbg5.mjs` e
+> `uxv-probe.mjs`, ao lado do Playwright; Chromium sem janela, modo de
+> desenvolvimento, demonstração — sem medida em navegador de verdade nem no
+> build de produção):
+>
+> - **A causa.** O `Shell` troca de tela com `<AnimatePresence initial={false}>`.
+>   O `motion` repassa `initial: false` à tela que já estava lá no primeiro
+>   desenho, e todo componente `motion` criado dentro dela nasce com a entrada
+>   bloqueada, mesmo depois, por um clique (`blockInitialAnimation`, em
+>   `use-visual-element`). Na **primeira tela da sessão** o recorte da linha e a
+>   máscara da rosca já nasciam no estado final; depois de qualquer troca de
+>   tela, animavam. É anterior a esta revisão (`0fa8e13` faz o mesmo).
+> - **O conserto, onde foi feito.** `EntranceBoundary`
+>   (`components/chart/EntranceBoundary.tsx`) zera o contexto de presença em
+>   volta das marcas. Está no recorte do `LineChart` e na máscara do `Donut`:
+>   na primeira tela, a linha foi de parada em 656 para 0 → 215 → 552 → 637 →
+>   654, e a rosca de parada em 311 para 233 → 298 → 310 → 311. Com "menos
+>   movimento", as duas continuam nascendo no estado final. O `Shell` não foi
+>   alterado.
+> - **O que ainda está sob o bloqueio.** As outras entradas pelo `motion`
+>   (`ClassBar`, `LimitBar`, barras em SVG com `chartGrow`, barras por `scaleX`,
+>   `PayerDonut`, barras de progresso) **não receberam a fronteira e não foram
+>   medidas na primeira tela**: pelo mecanismo, nascem prontas ali e só animam
+>   depois de uma troca de tela. Ao revisar um gráfico desses, envolva as marcas
+>   em `EntranceBoundary` e prove com a sonda em carga fria. As entradas em CSS
+>   não passam pelo `motion`: `.chart-pop`, `.chart-grow-y` e `.chart-rise` foram
+>   medidas animando na primeira tela; `.chart-fade`, `.chart-draw` e
+>   `.chart-grow-x` usam o mesmo mecanismo e não foram medidas.
+
+| Marca | Primitiva | Como é |
+|---|---|---|
+| Linha, área | `LineChart` (recorte por série, `chartDraw`) | desenha da esquerda para a direita em 480 ms; **de novo quando o período muda**; a série ligada depois se desenha sozinha; o rótulo da ponta chega com o fim do traço |
+| Traço pequeno | `Sparkline` (`.chart-draw`) | idem, por `clip-path` |
+| Rosca | `Donut` (máscara, `chartDraw`) | **varre** no sentido do relógio a partir do topo; quando os valores mudam, cada arco escorrega (`SPRING.value`) |
+| Barra horizontal | `.chart-grow-x` (ou `scaleX` + `chartGrow(i)` no `motion`) | cresce do zero em 360 ms, em cascata |
+| Barra vertical | `.chart-grow-y` (`--down` para a negativa); em SVG, `height`/`y` + `chartGrow(i)` | cresce da linha do zero |
+| Barra com rótulo junto | `.chart-rise` (`--down`) | revelada por recorte, para o texto não esticar; o rótulo aparece quando ela termina |
+| Bolha, ponto | `.chart-pop` | surge de 0,6 a 1 com fade em 280 ms, em cascata |
+| Célula de mapa, linha de matriz, faixa de fluxo | `.chart-fade` | acende em cascata (por coluna no mapa de calor e no Sankey, por linha na matriz) |
+
+A posição na cascata vai no `style` (`staggerIndex(i)` → `--i`).
+
+Com `vector-effect: non-scaling-stroke`, linha se revela por **recorte**
+(`clipPath` / `clip-path`), nunca por `pathLength`: o Chrome mede o tracejado
+da animação em pixels de tela e corta a linha num gráfico mais largo que o
+`viewBox`.
+
+### Destaque no ponteiro, no toque e no foco
+
+- **O apontado fica, o resto recua** a `--chart-dim` (opacidade 0,38: o nome e
+  o número de quem recua continuam legíveis). No `LineChart`, a série a até
+  28 px do ponteiro engrossa 1 px e as outras recuam; longe de todas, nenhuma
+  é destacada. Apontar o rótulo da ponta faz o mesmo.
+- Para barras, fatias e colunas: o grupo leva `.chart-marks` e cada marca
+  `.chart-mark`; o CSS recua as outras no ponteiro (`:hover`, só onde há
+  ponteiro), no foco (`:focus-visible`) e quando quem controla marca
+  `.is-active` (a linha da lista ao lado, por `Donut active`).
+- **Mira e balão** (`ChartTooltip`): a mira é uma régua que some nas pontas e
+  desliza de um ponto ao vizinho; cada série tem um ponto com halo da própria
+  cor; o balão traz o título da posição e uma linha por série com **o mesmo
+  traço do desenho** (cor e tracejado), valor em algarismos tabulares, a série
+  apontada em negrito; segue a mira e vira de lado perto da borda sem pular.
+  É `aria-hidden`: os números estão na tabela e no resumo.
+- **Teclado e leitor de tela:** o `LineChart` é um controle deslizante
+  (`<input type="range">` invisível sobre o desenho): ← → andam pelas datas,
+  Home e End vão às pontas, ↑ ↓ escolhem a série em destaque, Esc sai; o
+  `aria-valuetext` diz a data e o valor de cada série ("29/05/2026: Sua
+  carteira +8,00%; CDI +4,00%"), já mascarado com o olho fechado. O anel de
+  foco contorna o desenho.
+- **Toque:** tocar abre a mira; arrastar na vertical continua rolando a página
+  (`touch-action: pan-y`); soltar ou cancelar fecha.
+
+### Troca de visão e de período
+
+- **Visão** (`Segmented` no painel): o corpo do painel reentra (fade + 4 px) e
+  o gráfico da visão nova entra com a entrada dele.
+- **Período:** as linhas se redesenham (a chave do recorte é o período); os
+  números da faixa contam até o valor novo (`CountUp`); as barras e a rosca vão
+  ao valor novo com `SPRING.value`.
 
 ## Gráficos e números
 
@@ -202,8 +411,10 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 - Verde e vermelho (`--success`, `--danger`) são só **direção de valor** (alta e
   baixa, ou bom e ruim pela comparação), sempre com sinal, seta ou palavra.
 - Dourado não é preenchimento padrão de barra: é dinheiro em destaque.
-- Toda cor de série passa de 3:1 sobre o painel nos dois temas, e o cinza de
-  contexto fica abaixo do texto apagado, para recuar (`styles/tokens.test.ts`).
+- Toda cor de série passa de 3:1 sobre o painel e sobre o vidro nos dois temas,
+  e o cinza de contexto fica abaixo do texto apagado, para recuar
+  (`styles/tokens.test.ts`, `styles/palette.test.ts`). No ponteiro e no foco, a
+  série apontada sobe e as outras recuam (ver "Efeitos de gráfico").
   A estrutura do desenho usa `--chart-grid`, `--chart-baseline` (o zero) e
   `--chart-label` (as marcas do eixo).
 
@@ -2268,8 +2479,13 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
 
 ## Acessibilidade
 
-- Contraste mínimo 4,5:1 para texto nos dois temas.
-- Todo controle alcançável por teclado, foco visível (anel dourado).
+- Contraste mínimo 4,5:1 para texto nos dois temas, sobre o vidro, o painel
+  opaco e o balão; 3:1 para marca de gráfico, borda de campo e anel de foco
+  (conferido por teste: ver "Cor: os tokens e o que o teste confere").
+- Todo controle alcançável por teclado, foco visível: um anel só em todo o
+  produto (`--focus-ring`, 2 px afastado 2 px), dourado no escuro e âmbar
+  escuro no claro, com 3:1 ou mais sobre qualquer superfície. O gráfico de
+  linha também: é um controle deslizante que percorre as datas.
 - Folhas são `dialog` com foco preso e `Esc` fecha.
 - Números com `aria-live="polite"` no resultado do aporte.
 - Gráficos de barras e roscas têm descrição (`role="img"` + `aria-label`) e uma
@@ -2309,3 +2525,14 @@ Erros dizem o que fazer, não o código.
 | 2026-11-30 | Tabela longa (calendário dos meses que pagam) com cabeçalho preso ao rolar; no celular, uma fileira de 12 meses por ativo. | Densidade sem esconder: a coluna de cada mês continua nomeada com dezenas de ativos. |
 | 2026-11-30 | Seção da folha do ativo montada na página de qualquer ativo: as curtas empilham, as tabelas largas (imóveis) vão na linha inteira, e uma seção que já é painel não ganha outra moldura. | Ritmo da grade com 4–6 seções de alturas muito diferentes; nada de caixa dentro de caixa. |
 | 2026-11-30 | Botão de texto em lista densa (o "Copiar" das fichas) tem a altura do texto; o alvo de 44 px no toque vem da margem negativa. | O alvo de toque não precisa custar a altura da linha. |
+| 2026-12-01 | Fundos Imobiliários (`--c-br_reits`) passa de âmbar a amarelo-citrino; a segunda categoria (`--cat-2`), de dourado a amarelo-lima. | A classe e a categoria tinham a cor do dourado do dinheiro (ΔE 0,03 em OKLab): na Carteira, FII, nota e patrimônio liam como uma coisa só. Agora ΔE ≥ 0,08, com teste. |
+| 2026-12-01 | O escolhido do `Segmented` e da pílula comum é uma superfície neutra um passo acima (`--surface-raised`), não dourada. | Num painel de gráfico o seletor de visão disputava com a série da mensagem; o dourado volta a ser só dinheiro e ação principal. |
+| 2026-12-01 | Séries mais claras no tema escuro (a carteira `#f3ba44`, no tom do dourado da interface). | As linhas ficavam abaixo do resto da tela em luminosidade; a carteira era um mostarda ao lado do dourado. |
+| 2026-12-01 | Anel de foco próprio (`--focus-ring`), sem mexer no raio de quem recebe o foco; borda de campo com 3:1 (`--border-field`); verde de alta do claro escurecido. | No claro o anel dourado tinha 1,8:1 e o verde, 4,4:1 sobre o vidro; o foco arredondava o elemento para 10 px. |
+| 2026-12-01 | Entrada de gráfico tem teto próprio (0,5 s; 0,75 s com a cascata), separado do teto de 300 ms da resposta. | O dono pediu gráfico que entra desenhando; a 300 ms o desenho não se percebe. O dado está legível desde o primeiro quadro. |
+| 2026-12-01 | Entradas em CSS (`.m-enter`, `.chart-*`), com `scale`/`translate` individuais e `fill-mode: backwards`; o `motion` fica para o que depende de estado. | Sem custo de JavaScript por marca, inertes no teste, e compõem com o `transform` de quem já se posiciona. |
+| 2026-12-01 | Trocar a escolha de um `Segmented` dentro de um `Panel` faz o corpo do painel reentrar, sem remontar. | Transição em vez de corte seco em todo painel com seletor, de uma vez, sem perder campo, foco nem estado. |
+| 2026-12-01 | O `LineChart` redesenha quando o período muda, destaca a série perto do ponteiro e é um controle deslizante no teclado. | Trocar de período cortava seco; o gráfico não tinha acesso por teclado; o balão não dizia qual linha era qual. |
+| 2026-12-01 | A rosca entra varrendo por máscara; `useEntrance` faz nascer no estado final o que o `motion` anima por atributo. | Os arcos cresciam todos juntos; linha, rosca e barras ignoravam "menos movimento" (o `MotionConfig` só segura transformações). |
+| 2026-12-01 | Painel em repouso sem sombra projetada (`--shadow-panel`); o véu da folha só escurece (`--scrim`); saem os halos dos pontos de classe. | Borda + sombra + luz interna + desfoque no mesmo cartão; duas camadas de desfoque na folha; dez halos numa lista. |
+| 2026-12-01 | `EntranceBoundary` zera o contexto de presença em volta das marcas do `LineChart` e do `Donut`. | O `AnimatePresence initial={false}` do `Shell` bloqueava a entrada de todo componente `motion` criado na primeira tela da sessão (medido: linha parada em 656, rosca em 311; com a fronteira, 0 → 654 e 233 → 311). As outras entradas pelo `motion` ainda estão sob o bloqueio. |

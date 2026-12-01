@@ -251,7 +251,10 @@ Regras do toggletip:
 ## 6. Movimento
 
 Tokens em `lib/motion.ts` (motion) e `styles/tokens.css` (CSS), com um teste
-que confere que os dois lados batem e que tudo é rápido:
+que confere que os dois lados batem e que tudo é rápido. O sistema inteiro —
+as duas famílias (resposta e entrada de gráfico), as primitivas e os efeitos
+de gráfico — está em [design.md](design.md), "Movimento" e "Efeitos de
+gráfico"; aqui ficam os números da resposta:
 
 | Token | Valor | Para |
 |---|---|---|
@@ -263,7 +266,11 @@ que confere que os dois lados batem e que tudo é rápido:
 | `SPRING.enter` | 420/36 (~0,22 s) | folha, aviso, cartão que entra |
 | `SPRING.value` | 190/27 (~0,3 s) | barras, roscas, contadores, linha do gráfico |
 | `SPRING.magnet` | 320/24 | botão magnético |
-| `STAGGER` | 30 ms | cascata de listas |
+| `STAGGER` / `--stagger` | 30 ms, teto de 8 itens (`STAGGER_MAX`, `--stagger-max`) | cascata de listas e de marcas de gráfico |
+| `CHART.draw` / `--chart-dur-draw` | 480 ms | a linha que se desenha, a rosca que varre |
+| `CHART.grow` / `--chart-dur-grow` | 360 ms | a barra que cresce do zero |
+| `CHART.pop` / `--chart-dur-pop` | 280 ms | a bolha e a célula que surgem |
+| `EASE_IN_OUT` / `--ease-in-out` | (0,65, 0, 0,35, 1) | o que se move dentro da tela |
 | `EASE_OUT` / `--ease-out` | (0,22, 1, 0,36, 1) | o que entra |
 | `EASE_IN` / `--ease-in` | (0,4, 0, 1, 1) | o que sai |
 
@@ -275,8 +282,10 @@ prumo balançando enquanto calcula, o brilho do esqueleto, o pulso do "Ao vivo"
 e o lampejo de 1,6 s do preço (que diz o sentido).
 
 `prefers-reduced-motion`: `MotionConfig reducedMotion="user"` e a regra
-global de `base.css` continuam valendo; tela nova não precisa fazer nada além
-de usar os tokens.
+global de `base.css` (que zera duração e atraso) continuam valendo; marca que
+o `motion` anima por atributo (largura, traço, recorte) usa `useEntrance`
+para nascer no estado final. Tela nova não precisa fazer nada além de usar os
+tokens e as primitivas.
 
 ## 7. As telas
 
@@ -1204,3 +1213,36 @@ de dentro de bloco são as de antes (o histórico ano a ano da página e da folh
 do ativo, a matriz de correlação, a tabela mês a mês no celular, as pílulas de
 Ajustes). Capturas: `layout-shots/o5-acabamento-antes` e `-depois` (e os
 `-claro`), ao lado do repositório.
+
+## 15. Revisão de usabilidade, fundação visual (medida depois)
+
+A fase 1 da revisão de usabilidade mexeu na camada comum — cor, movimento,
+efeitos de gráfico e acabamento dos componentes de todos — sem tocar em
+estrutura, ordem nem texto de tela. O contrato está em [design.md](design.md):
+"Personalidade e princípios visuais", "Cor: os tokens e o que o teste confere",
+"Movimento" e "Efeitos de gráfico".
+
+- **Altura e rolagem não mudaram.** Demonstração, 1440×900 e celular 390×844,
+  escuro e claro: as 34 telas e as 13 folhas medem o mesmo antes (`0fa8e13`) e
+  depois, em toda medida numérica do script (altura, largura útil, rolagem
+  lateral) — 68 + 26 medidas por tema, nenhuma diferente; nenhuma rolagem
+  lateral de página. O que mudou é cor, estado e movimento.
+- **Como a medida foi tirada.** A captura "depois" só vale com a árvore parada:
+  a primeira rodada foi descartada porque o código mudou por baixo dela (o Vite
+  recarrega a cada edição e a pasta ficou com telas de versões diferentes). A
+  que vale foi feita com a impressão digital da árvore conferida antes e depois.
+- **Movimento se prova por sonda, não só por captura.** O screenshot leva
+  ~500 ms e o screencast anda a ~10 quadros/s: a prova de uma entrada é o valor
+  que ela move, lido quadro a quadro dentro da página, em **carga fria** e
+  depois de sair e voltar da tela (os roteiros de quadros saem e voltam, e isso
+  esconde o que só falha na primeira tela). As sondas ficam ao lado do
+  Playwright, fora do repositório.
+- **O que a sonda achou.** Na primeira tela da sessão, toda entrada pelo
+  `motion` nascia pronta: o `AnimatePresence initial={false}` do `Shell`
+  bloqueia a entrada de quem é criado dentro da primeira tela. A linha e a
+  rosca foram consertadas com `EntranceBoundary`; as outras entradas pelo
+  `motion` continuam sob o bloqueio (design.md, "Efeitos de gráfico ›
+  Entrada").
+
+Capturas, ao lado do repositório: `layout-shots/ux-visual-antes` e `-depois` (e
+os `-claro`); quadros em `ux-visual-movimento-antes` e `-depois`.
