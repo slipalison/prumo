@@ -20,7 +20,6 @@ import { usePortfolioName, usePortfolioScope } from "../../app/portfolioScope";
 import { ApiError, errorMessage } from "../../api/client";
 import type { AssetClass } from "../../api/types";
 import { StatusPill, type Status } from "../../components/DataTable";
-import { Disclosure } from "../../components/Disclosure";
 import { IconCheck } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
@@ -275,14 +274,14 @@ export function ImportB3Screen() {
             </li>
             <li>Envie os arquivos aqui, do jeito que a B3 entregou, sem abrir e salvar de novo.</li>
           </ol>
-          <Disclosure summary="Limites da B3 e o que a planilha não traz">
-            <ul className="import-notes">
-              <li>Se a B3 limitar o período de cada consulta, baixe em partes: o Prumo junta as planilhas.</li>
-              <li>O histórico da B3 começa por volta de novembro de 2019.</li>
-              <li>A planilha não traz corretagem nem taxas: o preço médio sai um pouco abaixo do fiscal.</li>
-              <li>Os arquivos são lidos na hora e não ficam guardados: o Importar os envia de novo.</li>
-            </ul>
-          </Disclosure>
+          {/* À vista: é o que a pessoa precisa saber antes de baixar e de enviar, e a tela tem lugar. */}
+          <h3 className="section-title">Limites da B3 e o que a planilha não traz</h3>
+          <ul className="import-notes">
+            <li>Se a B3 limitar o período de cada consulta, baixe em partes: o Prumo junta as planilhas.</li>
+            <li>O histórico da B3 começa por volta de novembro de 2019.</li>
+            <li>A planilha não traz corretagem nem taxas: o preço médio sai um pouco abaixo do fiscal.</li>
+            <li>Os arquivos são lidos na hora e não ficam guardados: o Importar os envia de novo.</li>
+          </ul>
         </Panel>
       </Grid>
 

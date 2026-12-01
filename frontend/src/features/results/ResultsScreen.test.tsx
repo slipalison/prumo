@@ -187,12 +187,14 @@ describe("Resultados trimestrais", () => {
       fundAsset("a-knri", "KNRI11", 1, sampleFund({ months: [] })),
       { asset_id: "x", symbol: "ETFX11", weight: 0, kind: "unsupported", company: null, fund: null, reason: "no_cvm_code" },
     ]);
-    const { user } = renderApp("analise/resultados");
+    renderApp("analise/resultados");
     const panel = await screen.findByRole("region", { name: "FIIs mês a mês" });
     expect(within(panel).getByRole("rowheader", { name: /KNRI11/ }).closest("tr")).toHaveTextContent("sem informe");
     expect(screen.queryByRole("table", { name: "O trimestre mais novo de cada empresa da carteira" })).toBeNull();
-    await user.click(screen.getByText("Sem resultados"));
-    expect(screen.getByText(/ETFX11/).closest("li")).toHaveTextContent("A B3 não informa código CVM");
+    // Quem ficou de fora está à vista, com o motivo: nada de recolher.
+    const leftOut = screen.getByRole("region", { name: "1 ativo sem resultados" });
+    expect(leftOut.closest("details")).toBeNull();
+    expect(within(leftOut).getByText(/ETFX11/).closest("li")).toHaveTextContent("A B3 não informa código CVM");
   });
 
   it("carteira sem ação nem FII: diz que não há o que mostrar", async () => {

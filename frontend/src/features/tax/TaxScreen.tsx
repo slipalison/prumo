@@ -5,14 +5,13 @@ import { StatusPill } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
-import { Grid, Page, PageHeader } from "../../components/Layout";
+import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { Term } from "../../components/Term";
-import { FoldPanel } from "../income/FoldPanel";
 import { CarryforwardPanel } from "./CarryforwardPanel";
 import { CoveragePanel } from "./CoveragePanel";
 import { DeclarationPanel } from "./DeclarationPanel";
@@ -22,7 +21,7 @@ import { MonthDetails, MonthsPanel } from "./MonthsPanel";
 import { PendingTransfersPanel } from "./PendingTransfersPanel";
 import { usePortfolioScope } from "../../app/portfolioScope";
 import { SkippedPanel } from "./SkippedPanel";
-import { darfAnswer, declarationYear, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
+import { darfAnswer, declarationYear, detailsSubtitle, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
 import { DISCLAIMER, DISCLAIMER_MORE, periodName } from "./taxText";
 import { useCarryforward, useIrpf, useTaxMonths, useTaxMonthsOf } from "./useTax";
 import "./tax.css";
@@ -187,8 +186,9 @@ export function TaxScreen() {
       infoLabel="Sobre o imposto do mês"
       actions={
         <>
-          <HowToReadToggle />
+          {/* A ordem das ações de cabeçalho no app: o recorte (ano, período, janela), o "Como ler" e, por fim, a ação da tela. */}
           <YearChips covered={covered} year={year} onChoose={choose} />
+          <HowToReadToggle />
         </>
       }
     >
@@ -211,13 +211,13 @@ export function TaxScreen() {
       )}
 
       {active.length > 0 && (
-        <FoldPanel title="Como cada mês foi apurado" count={active.length}>
+        <Panel compact title="Como cada mês foi apurado" subtitle={detailsSubtitle(active.length)}>
           <div className="tax-details">
             {active.map((month) => (
               <MonthDetails key={month.month} month={month} />
             ))}
           </div>
-        </FoldPanel>
+        </Panel>
       )}
     </TaxPage>
   );

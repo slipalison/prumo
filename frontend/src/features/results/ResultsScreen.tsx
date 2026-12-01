@@ -1,9 +1,9 @@
+import { useId } from "react";
 import { errorMessage } from "../../api/client";
 import { useResults } from "../../api/results";
 import type { FundamentalsGap } from "../../api/fundamentalsTypes";
 import type { AssetResults, Comparison, Quarter } from "../../api/resultsTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
-import { Disclosure } from "../../components/Disclosure";
 import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
@@ -12,7 +12,7 @@ import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
-import { formatDay, formatPercent } from "../../lib/format";
+import { formatDay, formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
@@ -318,9 +318,18 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
   );
 }
 
+/**
+ * Os ativos da carteira que não entram nesta tela, com o motivo de cada um.
+ * Aberto: quem procura um ativo e não o acha nas tabelas lê aqui por quê
+ * (docs/design.md, "Recolher, cortar ou apagar conta como tirar").
+ */
 function UnsupportedList({ assets }: Readonly<{ assets: AssetResults[] }>) {
+  const headingId = useId();
   return (
-    <Disclosure summary="Sem resultados" count={String(assets.length)}>
+    <section className="results__left-out" aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title">
+        {assets.length} {plural(assets.length, ["ativo", "ativos"])} sem resultados
+      </h2>
       <ul className="results__unsupported">
         {assets.map((asset) => (
           <li key={asset.asset_id}>
@@ -328,7 +337,7 @@ function UnsupportedList({ assets }: Readonly<{ assets: AssetResults[] }>) {
           </li>
         ))}
       </ul>
-    </Disclosure>
+    </section>
   );
 }
 

@@ -19,8 +19,7 @@ describe("Impostos: termos com a explicação no lugar", () => {
     expect(within(meter).getByRole("button", { name: "Isentômetro" })).toBeInTheDocument();
     expect(within(meter).getByRole("button", { name: "operação comum" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "day trade" })).toBeInTheDocument();
-    // O IR retido mora na apuração de cada mês (método, recolhido): um por mês aberto.
-    await user.click(screen.getByText("Como cada mês foi apurado"));
+    // O IR retido mora na apuração de cada mês (uma linha que abre): um por mês aberto.
     await user.click(screen.getByText("Maio"));
     const may = screen.getByRole("group", { name: "IR retido na fonte em maio" });
     expect(within(may).getByRole("button", { name: "IR retido na fonte" })).toBeInTheDocument();

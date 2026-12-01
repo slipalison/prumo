@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Darf, DarfCode, TaxMonths } from "../../api/taxTypes";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { emptyMonth, sampleMonths } from "../../test/taxHandlers";
-import { darfAnswer, darfAnswerText, declarationTitle, declarationYear, exemptionTitle, listJoin, openDarfs, skippedTitle, type OpenDarf } from "./taxStory";
+import { darfAnswer, darfAnswerText, declarationTitle, declarationYear, detailsSubtitle, exemptionTitle, listJoin, openDarfs, skippedTitle, type OpenDarf } from "./taxStory";
 
 const shown = createMoney(false);
 const hidden = createMoney(true);
@@ -184,6 +184,13 @@ describe("declarationYear", () => {
 
   it("sem ano com regra, nenhum", () => {
     expect(declarationYear([], at("2026-04-15"))).toBeNull();
+  });
+});
+
+describe("detailsSubtitle", () => {
+  it("conta os meses com movimento e diz o que cada um mostra ao abrir", () => {
+    expect(detailsSubtitle(1)).toBe("1 mês com movimento; abra um mês para ver as vendas, a compensação do prejuízo e o IR retido na fonte");
+    expect(detailsSubtitle(6)).toMatch(/^6 meses com movimento; abra um mês/);
   });
 });
 

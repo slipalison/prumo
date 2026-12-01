@@ -55,6 +55,11 @@ describe("Ajustes → Proventos automáticos", () => {
     expect(screen.getByText(/Anúncios da B3 conferidos em .* A busca é diária\./)).toBeInTheDocument();
     expect(screen.getByText("Acompanhando: ITSA4, KNRI11.")).toBeInTheDocument();
     expect(screen.getByText(/XPTO11\. Esses continuam só com o que você lança/)).toBeInTheDocument();
+    // "Como funciona" fica aberto: as seis regras do que a chave liga, sem recolher.
+    const how = screen.getByRole("region", { name: "Como funciona" });
+    expect(within(how).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(how).getByText(/Apagar um automático é definitivo/)).toBeVisible();
+    expect(document.querySelector("main details")).toBeNull();
     expect(
       screen.getByText("A B3 anunciou bonificação de 2% em ITSA4 com data com 18/12/2025; lance no livro."),
     ).toBeInTheDocument();

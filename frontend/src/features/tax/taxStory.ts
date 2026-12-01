@@ -184,6 +184,16 @@ export function declarationYear(covered: readonly number[], today: Date): number
 }
 
 /**
+ * A linha sob "Como cada mês foi apurado": quantos meses têm conta para ver e
+ * o que cada um mostra ao abrir. O painel fica aberto, com os meses à vista;
+ * cada mês é uma linha que abre.
+ */
+export function detailsSubtitle(count: number): string {
+  const months = count === 1 ? "1 mês com movimento" : `${count} meses com movimento`;
+  return `${months}; abra um mês para ver as vendas, a compensação do prejuízo e o IR retido na fonte`;
+}
+
+/**
  * O título do que ficou fora da conta: quantos itens, ou que nada ficou. A
  * lista vem embaixo, aberta, com o motivo de cada um.
  */

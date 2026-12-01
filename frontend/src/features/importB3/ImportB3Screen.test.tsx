@@ -394,6 +394,10 @@ describe("Importar da B3", () => {
     expect(within(how).getByText(/investidor\.b3\.com\.br/)).toBeInTheDocument();
     expect(within(how).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
     expect(how.querySelector("img")).toBeNull();
+    // Os limites da B3 ficam à vista, antes de enviar: nada recolhido na página.
+    expect(within(how).getByRole("heading", { level: 3, name: "Limites da B3 e o que a planilha não traz" })).toBeInTheDocument();
+    expect(within(how).getByText(/A planilha não traz corretagem nem taxas/)).toBeVisible();
+    expect(document.querySelector("main details")).toBeNull();
     expect(screen.getByRole("button", { name: "Ler planilhas" })).toBeDisabled();
     expect(screen.getByText("Escolha ao menos uma planilha .xlsx.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Importar" })).toBeNull();

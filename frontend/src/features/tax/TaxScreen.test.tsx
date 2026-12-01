@@ -241,10 +241,13 @@ describe("Impostos", () => {
 
   it("abre a apuração de cada mês com grupo, compensação e as dúvidas que tocam o número", async () => {
     const { user } = await openTaxes();
-    // A apuração fica recolhida, com a contagem dos meses que têm o que mostrar.
+    // O painel da apuração fica aberto, com a contagem e os meses à vista: cada mês é uma linha que abre.
     const fold = screen.getByRole("region", { name: "Como cada mês foi apurado" });
-    expect(fold).toHaveTextContent("6");
-    await user.click(within(fold).getByText("Como cada mês foi apurado"));
+    expect(fold).toHaveTextContent("6 meses com movimento; abra um mês para ver as vendas, a compensação do prejuízo e o IR retido na fonte");
+    expect(fold.querySelector(".disclosure")).toBeNull();
+    const months = [...fold.querySelectorAll("details.tax-month > summary")];
+    expect(months.map((month) => month.textContent)).toEqual(["Março", "Abril", "Maio", "Agosto", "Setembro", "Novembro"]);
+    for (const month of months) expect(month).toBeVisible();
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const may = screen.getByRole("region", { name: "Apuração de maio" });
     const row = within(may).getByRole("row", { name: /Ações, ETF e BDR/ });
@@ -480,8 +483,6 @@ describe("Impostos", () => {
 
   it("mostra o IR retido pela regra e troca pelo valor da nota", async () => {
     const { user } = await openTaxes();
-    const fold = screen.getByRole("region", { name: "Como cada mês foi apurado" });
-    await user.click(within(fold).getByText("Como cada mês foi apurado"));
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const block = screen.getByRole("group", { name: "IR retido na fonte em maio" });
     expect(block).toHaveTextContent(/IR retido na fonte: R\$\s1,20 pela regra \(0,005% de R\$\s24\.000,00 vendidos\)/);
@@ -515,7 +516,6 @@ describe("Impostos", () => {
       ),
     );
     const { user } = await openTaxes();
-    await user.click(within(screen.getByRole("region", { name: "Como cada mês foi apurado" })).getByText("Como cada mês foi apurado"));
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const block = screen.getByRole("group", { name: "IR retido na fonte em maio" });
     await user.click(within(block).getByRole("button", { name: "Informar o valor da nota" }));
