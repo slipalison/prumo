@@ -135,7 +135,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       label: "Ação",
       align: "end",
       cell: (f) => (
-        <button type="button" className="link-btn" onClick={() => onUnfollow(f.symbol)}>
+        <button type="button" className="link-btn market-unfollow" onClick={() => onUnfollow(f.symbol)}>
           Deixar de seguir<span className="sr-only"> {f.symbol}</span>
         </button>
       ),

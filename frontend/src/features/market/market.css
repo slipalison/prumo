@@ -33,7 +33,9 @@
   min-width: 0;
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  /* Separa pela superfície, sem a borda: dentro do painel, borda + fundo em
+     cada critério eram caixa dentro de caixa (treze molduras na tela). */
+  border: 0;
   border-radius: var(--r-md);
   background: var(--surface-sunken);
 }
@@ -298,6 +300,19 @@
   left: 0;
   z-index: 1;
   background: var(--surface-popover);
+}
+
+/* "Deixar de seguir" é ação secundária repetida em cada linha: no tom do
+   texto atenuado (o dourado repetido três vezes disputava com o preço), com a
+   tinta cheia e o sublinhado no ponteiro e no foco. */
+.market-unfollow {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.market-unfollow:hover,
+.market-unfollow:focus-visible {
+  color: var(--text);
 }
 
 .market-asset {
