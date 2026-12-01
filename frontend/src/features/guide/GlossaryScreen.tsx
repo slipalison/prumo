@@ -2,26 +2,35 @@ import { useEffect, useId, useRef, useState } from "react";
 import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { IconSearch } from "../../components/icons";
+import { Reveal } from "../../components/Reveal";
 import { Term } from "../../components/Term";
 import { plural } from "../../lib/format";
 import { GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
 import { hashQuery, useHash } from "../../lib/route";
+import { Highlight } from "./highlight";
 import "./guide.css";
 
 /** A âncora de um termo na página. */
 const anchorOf = (id: string) => `termo-${id}`;
 
-function Entry({ entry, focused }: Readonly<{ entry: GlossaryEntry; focused: boolean }>) {
+function Entry({ entry, focused, query = "" }: Readonly<{ entry: GlossaryEntry; focused: boolean; query?: string }>) {
   return (
     <div id={anchorOf(entry.id)} className="glossary-entry" data-focused={focused ? "" : undefined} tabIndex={-1}>
       <dt className="glossary-entry__term">
-        {entry.term}
-        {entry.name && <span className="glossary-entry__name"> · {entry.name}</span>}
+        <Highlight text={entry.term} query={query} />
+        {entry.name && (
+          <span className="glossary-entry__name">
+            {" · "}
+            <Highlight text={entry.name} query={query} />
+          </span>
+        )}
       </dt>
-      <dd className="glossary-entry__text">{entry.what}</dd>
+      <dd className="glossary-entry__text">
+        <Highlight text={entry.what} query={query} />
+      </dd>
       <dd className="glossary-entry__text">
         <span className="glossary-entry__label">Como ler: </span>
-        {entry.how}
+        <Highlight text={entry.how} query={query} />
       </dd>
     </div>
   );
@@ -109,13 +118,13 @@ export function GlossaryScreen() {
         {searching && found.length > 0 && (
           <dl className="glossary-list">
             {found.map((entry) => (
-              <Entry key={entry.id} entry={entry} focused={false} />
+              <Entry key={entry.id} entry={entry} focused={false} query={query} />
             ))}
           </dl>
         )}
         {!searching &&
-          GLOSSARY_GROUPS.map((group) => (
-            <section key={group.id} className="glossary-group" aria-labelledby={`grupo-${group.id}`}>
+          GLOSSARY_GROUPS.map((group, position) => (
+            <Reveal as="section" key={group.id} index={position} className="glossary-group" aria-labelledby={`grupo-${group.id}`}>
               <h2 id={`grupo-${group.id}`} className="glossary-group__title">
                 {group.label}
               </h2>
@@ -126,7 +135,7 @@ export function GlossaryScreen() {
                     <Entry key={entry.id} entry={entry} focused={entry.id === wanted} />
                   ))}
               </dl>
-            </section>
+            </Reveal>
           ))}
       </div>
     </Page>

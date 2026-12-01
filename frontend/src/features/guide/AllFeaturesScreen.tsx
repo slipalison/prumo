@@ -1,22 +1,36 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useNavAreas } from "../../app/navContext";
 import { Grid, Page, PageHeader } from "../../components/Layout";
-import { IconSearch } from "../../components/icons";
+import { IconChecklist, IconSearch, IconSparkle } from "../../components/icons";
+import { Reveal } from "../../components/Reveal";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { consumeSearchFocus } from "../../lib/navSearch";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
+import { Highlight } from "./highlight";
 import "./guide.css";
 
-/** Uma função: o nome é o link; embaixo, onde fica (quando o nome não diz) e o que faz. */
-function FeatureItem({ feature }: Readonly<{ feature: Pick<Feature, "label" | "where" | "description" | "href"> }>) {
+type FeatureItemProps = {
+  feature: Pick<Feature, "label" | "where" | "description" | "href">;
+  /** O que foi digitado na busca: o trecho achado no nome e na descrição fica em destaque. */
+  query?: string;
+};
+
+/**
+ * Uma função: o nome é o link e a linha inteira é o alvo (o nome estica o
+ * clique até a borda da linha); embaixo, onde fica (quando o nome não diz) e o
+ * que faz. A seta à direita diz que a linha abre algo.
+ */
+function FeatureItem({ feature, query = "" }: Readonly<FeatureItemProps>) {
   return (
     <li className="feature">
       <a className="feature__link" href={feature.href}>
-        {feature.label}
+        <Highlight text={feature.label} query={query} />
       </a>
       {feature.where && <span className="feature__where">{feature.where}</span>}
-      <p className="feature__text">{feature.description}</p>
+      <p className="feature__text">
+        <Highlight text={feature.description} query={query} />
+      </p>
     </li>
   );
 }
@@ -25,16 +39,18 @@ type FeatureGroupProps = {
   label: string;
   question: string;
   features: readonly Feature[];
-  icon?: ReactNode;
+  icon: ReactNode;
+  /** A posição do grupo na entrada em cascata. */
+  index: number;
   /** Diz onde cada função fica (os botões de toda tela); num grupo que já é o lugar (a área, a folha do ativo), não. */
   showWhere?: boolean;
 };
 
 /** Um grupo do mapa: o nome, a pergunta que ele responde e as funções. */
-function FeatureGroupSection({ label, question, features, icon, showWhere = false }: Readonly<FeatureGroupProps>) {
+function FeatureGroupSection({ label, question, features, icon, index, showWhere = false }: Readonly<FeatureGroupProps>) {
   const headingId = useId();
   return (
-    <section className={cx("feature-group", showWhere && "feature-group--wide")} aria-labelledby={headingId}>
+    <Reveal as="section" index={index} className={cx("feature-group", showWhere && "feature-group--wide")} aria-labelledby={headingId}>
       <h2 id={headingId} className="feature-group__title">
         {icon}
         {label}
@@ -45,14 +61,17 @@ function FeatureGroupSection({ label, question, features, icon, showWhere = fals
           <FeatureItem key={feature.key} feature={showWhere ? feature : { ...feature, where: "" }} />
         ))}
       </ul>
-    </section>
+    </Reveal>
   );
 }
 
 function Results({ query, results, onClear }: Readonly<{ query: string; results: readonly SearchResult[]; onClear: () => void }>) {
   if (results.length === 0) {
     return (
-      <section className="feature-results" aria-label="Resultado da busca">
+      <section className="feature-results feature-results--empty m-enter" aria-label="Resultado da busca">
+        <span className="feature-results__icon" aria-hidden="true">
+          <IconSearch width={20} height={20} />
+        </span>
         <p className="feature-results__empty">
           Nada com “{query.trim()}”. Tente outra palavra (o nome de um número, de um gráfico ou de uma tela) ou veja o mapa inteiro.
         </p>
@@ -66,7 +85,7 @@ function Results({ query, results, onClear }: Readonly<{ query: string; results:
     <section className="feature-results" aria-label="Resultado da busca">
       <ul className="feature-list feature-list--results">
         {results.map((result) => (
-          <FeatureItem key={result.key} feature={result} />
+          <FeatureItem key={result.key} feature={result} query={query} />
         ))}
       </ul>
     </section>
@@ -142,17 +161,26 @@ export function AllFeaturesScreen() {
         <Results query={query} results={results} onClear={() => setQuery("")} />
       ) : (
         <Grid cols="auto" minWidth="280px" alignStart className="feature-map">
-          {areas.map((area) => (
+          {areas.map((area, position) => (
             <FeatureGroupSection
               key={area.id}
+              index={position}
               label={area.label}
               question={area.question}
               features={areaFeatures(area)}
               icon={<area.Icon className="feature-group__icon" width={18} height={18} />}
             />
           ))}
-          {INNER_FEATURES.map((group) => (
-            <FeatureGroupSection key={group.id} label={group.label} question={group.question} features={group.features} showWhere={group.showWhere} />
+          {INNER_FEATURES.map((group, position) => (
+            <FeatureGroupSection
+              key={group.id}
+              index={areas.length + position}
+              label={group.label}
+              question={group.question}
+              features={group.features}
+              showWhere={group.showWhere}
+              icon={group.showWhere ? <IconSparkle className="feature-group__icon" width={18} height={18} /> : <IconChecklist className="feature-group__icon" width={18} height={18} />}
+            />
           ))}
         </Grid>
       )}
