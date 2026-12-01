@@ -6,7 +6,8 @@ import { Reveal } from "../../components/Reveal";
 import { plural } from "../../lib/format";
 import { consumeSearchFocus } from "../../lib/navSearch";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
-import { groupAnchor, GuideIndex, useGroupJump } from "./GuideIndex";
+import { groupAnchor, useGroupJump } from "./groupJump";
+import { GuideIndex } from "./GuideIndex";
 import { Highlight } from "./highlight";
 import "./guide.css";
 

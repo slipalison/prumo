@@ -1,28 +1,4 @@
-import { useEffect } from "react";
-import { hashQuery, useHash } from "../../lib/route";
-
-/** A âncora do título de um grupo na página (o mapa de "Tudo" e o Glossário). */
-export const groupAnchor = (id: string) => `grupo-${id}`;
-
-/** Traz o grupo à vista e põe o foco no título dele (o leitor de tela lê onde chegou). */
-function jumpTo(id: string): void {
-  const target = document.getElementById(groupAnchor(id));
-  target?.scrollIntoView({ block: "start" });
-  target?.focus({ preventScroll: true });
-}
-
-/**
- * O grupo pedido no endereço (`?grupo=<id>`) vem à vista ao abrir a página e
- * quando o endereço muda: é o que faz do índice um link de verdade, que se
- * copia e se abre de fora (o `?termo=` do Glossário funciona do mesmo jeito).
- */
-export function useGroupJump(): string | null {
-  const wanted = hashQuery(useHash()).get("grupo");
-  useEffect(() => {
-    if (wanted) jumpTo(wanted);
-  }, [wanted]);
-  return wanted;
-}
+import { jumpToGroup } from "./groupJump";
 
 type GuideIndexProps = {
   /** O nome do índice para o leitor de tela: "Grupos do mapa". */
@@ -48,7 +24,7 @@ export function GuideIndex({ label, path, groups }: Readonly<GuideIndexProps>) {
         {groups.map((group) => (
           <li key={group.id}>
             {/* O clique também rola quando o endereço já é o do grupo (o navegador não avisa de um endereço igual). */}
-            <a className="guide-index__link" href={`#/${path}?grupo=${group.id}`} onClick={() => jumpTo(group.id)}>
+            <a className="guide-index__link" href={`#/${path}?grupo=${group.id}`} onClick={() => jumpToGroup(group.id)}>
               {group.label}
             </a>
           </li>

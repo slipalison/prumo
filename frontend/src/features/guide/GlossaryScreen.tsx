@@ -7,7 +7,8 @@ import { Term } from "../../components/Term";
 import { plural } from "../../lib/format";
 import { GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
 import { hashQuery, useHash } from "../../lib/route";
-import { groupAnchor, GuideIndex, useGroupJump } from "./GuideIndex";
+import { groupAnchor, useGroupJump } from "./groupJump";
+import { GuideIndex } from "./GuideIndex";
 import { Highlight } from "./highlight";
 import "./guide.css";
 
