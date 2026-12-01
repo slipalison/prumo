@@ -44,12 +44,8 @@ export function portfolioOf(request: Request): string {
 
 type ScopeState = {
   portfolios: PortfolioSummary[];
-  /** `GET /portfolios` manda `can_create` só quando isto é `true`. */
-  canCreate: boolean;
   taxpayers: Taxpayer[];
   institutions: B3InstitutionLink[];
-  /** Depois da contração: carteira de outro titular (antes, `422 taxpayer_unavailable`). */
-  otherTaxpayers: boolean;
   /** Pedidos que erraram o prefixo: o teste falha se sobrar algum. */
   misrouted: string[];
   nextId: number;
@@ -77,10 +73,8 @@ export const secondPortfolio = (name = "Reserva", overrides: Partial<PortfolioSu
 function createState(): ScopeState {
   return {
     portfolios: [firstPortfolio()],
-    canCreate: false,
     taxpayers: [{ id: SELF_TAXPAYER_ID, name: "Eu", is_self: true }],
     institutions: [],
-    otherTaxpayers: false,
     misrouted: [],
     nextId: 1,
   };
@@ -175,26 +169,39 @@ function orderedPortfolios(): PortfolioSummary[] {
   return [...state.portfolios].sort((a, b) => a.position - b.position);
 }
 
-/** Muda o que veio, como o `PATCH /portfolios/{id}` suposto (ver `portfoliosTypes.ts`). */
+/** O máximo de carteiras por pessoa, arquivadas inclusive (docs/api.md § `GET /portfolios`). */
+export const PORTFOLIO_LIMIT = 20;
+
+/** Nome de carteira: de 1 a 60 letras (aparado) e único entre as da pessoa. */
+function portfolioNameProblem(raw: string, self: string | null): Response | null {
+  const name = raw.trim();
+  if (name.length === 0 || name.length > 60) return problem(422, "validation_failed", "Dado invalido", "O nome tem de 1 a 60 letras.");
+  if (state.portfolios.some((p) => p.id !== self && p.name === name)) return problem(409, "portfolio_name_taken", "Nome repetido");
+  return null;
+}
+
+/** Muda o que veio, como o `PATCH /portfolios/{id}` (tudo ou nada). */
 function applyPortfolioChange(current: PortfolioSummary, body: UpdatePortfolioRequest): Response | PortfolioSummary {
   const next = { ...current };
   if (body.name !== undefined) {
-    const name = body.name.trim();
-    if (name.length === 0 || name.length > 60) return problem(422, "validation_failed", "Dado invalido", "O nome tem de 1 a 60 letras.");
-    if (state.portfolios.some((p) => p.id !== current.id && p.name === name)) {
-      return problem(422, "validation_failed", "Dado invalido", "Ja existe uma carteira com esse nome.");
-    }
-    next.name = name;
+    const refused = portfolioNameProblem(body.name, current.id);
+    if (refused) return refused;
+    next.name = body.name.trim();
   }
   if (body.archived !== undefined) {
-    if (current.first && body.archived) return problem(422, "validation_failed", "Dado invalido", "A carteira 1 nao e arquivada.");
+    if (current.first && body.archived) return problem(422, "first_portfolio_not_archivable", "A carteira 1 nao arquiva");
     next.archived = body.archived;
   }
-  if (body.position !== undefined) next.position = body.position;
+  if (body.taxpayer_id !== undefined) {
+    if (body.taxpayer_id !== null && !state.taxpayers.some((t) => t.id === body.taxpayer_id)) {
+      return problem(422, "validation_failed", "Dado invalido", "Titular desconhecido.");
+    }
+    next.taxpayer_id = body.taxpayer_id;
+  }
   return next;
 }
 
-/** Troca de posição com quem estava no lugar pedido (a ordem continua 1, 2, 3…). */
+/** Leva a carteira à posição pedida (acima do total, o fim); as outras andam e a ordem volta a 1, 2, 3… */
 function movePortfolio(id: string, position: number): void {
   const list = orderedPortfolios();
   const from = list.findIndex((p) => p.id === id);
@@ -207,16 +214,18 @@ function movePortfolio(id: string, position: number): void {
 
 const portfolioRoutes: HttpHandler[] = [
   http.get("/api/v1/portfolios", () =>
-    HttpResponse.json({ portfolios: orderedPortfolios(), ...(state.canCreate ? { can_create: true } : {}) }),
+    HttpResponse.json({ portfolios: orderedPortfolios(), can_create: state.portfolios.length < PORTFOLIO_LIMIT }),
   ),
 
-  // Hoje o servidor só tem o GET: o POST é 405, como o roteador responde.
+  // Nova carteira: no fim da ordem, no IR do "Eu".
   http.post("/api/v1/portfolios", async ({ request }) => {
-    if (!state.canCreate) return new HttpResponse(null, { status: 405 });
     const { name } = (await request.json()) as { name: string };
+    const refused = portfolioNameProblem(name, null);
+    if (refused) return refused;
+    if (state.portfolios.length >= PORTFOLIO_LIMIT) return problem(422, "portfolio_limit", "Limite de carteiras");
     const created: PortfolioSummary = {
       id: `44444444-4444-4444-8444-${String(state.nextId++).padStart(12, "0")}`,
-      name,
+      name: name.trim(),
       position: state.portfolios.length + 1,
       first: false,
       taxpayer_id: SELF_TAXPAYER_ID,
@@ -282,10 +291,6 @@ const portfolioRoutes: HttpHandler[] = [
     const { taxpayer_id: taxpayerId } = (await request.json()) as PortfolioTaxpayerRequest;
     const taxpayer = taxpayerId === null ? null : state.taxpayers.find((t) => t.id === taxpayerId);
     if (taxpayer === undefined) return problem(422, "validation_failed", "Dado invalido", "Titular desconhecido.");
-    // Até a contração, só o "Eu" ou fora do IR.
-    if (taxpayer && !taxpayer.is_self && !state.otherTaxpayers) {
-      return problem(422, "taxpayer_unavailable", "Titular indisponivel", "Outro titular entra com a versao de contracao.");
-    }
     state.portfolios = state.portfolios.map((p) => (p.id === pid ? { ...p, taxpayer_id: taxpayerId } : p));
     return HttpResponse.json({ portfolio_id: pid, taxpayer: taxpayer && { id: taxpayer.id, name: taxpayer.name, is_self: taxpayer.is_self } });
   }),

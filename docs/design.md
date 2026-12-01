@@ -2163,24 +2163,21 @@ independente e "Todas" é a soma, só de leitura.
   "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
   proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
-- **Ajustes › Carteiras** (`PortfoliosSettings`): uma linha por carteira com o
-  nome e o IR ("Conta no meu IR", "IR de Ana (à parte)" ou "Fora do IR",
-  gravado em `PUT /portfolios/{pid}/tax/taxpayer`; até a contração, outro
-  titular responde `taxpayer_unavailable` e o aviso diz "Carteira de outro
-  titular chega com a próxima versão do Prumo"). Com a contração (`can_create:
-  true` em `GET /portfolios`), a linha ganha subir/descer, renomear e
-  arquivar/reativar (a carteira 1 não se arquiva), e "Nova carteira" cria; sem o
-  campo (hoje), "Nova carteira" fica `aria-disabled` com "Criar outra carteira
-  chega na próxima versão do Prumo." e uma linha diz que renomear, mudar a
-  ordem e arquivar chegam junto — decisão: um campo do servidor diz o que ele
-  sabe fazer, sem a tela tentar um `POST` às cegas para descobrir pelo 405. As
-  arquivadas ficam numa lista à vista, embaixo. Ao lado, os **titulares do IR**
-  (incluir, renomear e tirar quem apura à parte, resposta 4, com quantas
-  carteiras cada um tem; as recusas `taxpayer_is_self`, `taxpayer_in_use` e
-  `taxpayer_name_taken` viram frase) e as **ligações corretora → carteira** da
-  importação da B3 (resposta 3: pela chave da corretora; "Perguntar na prévia"
-  desliga). Rota que o servidor não tem (404/405) vira "chegam com a próxima
-  versão do servidor" no painel, não erro.
+- **Ajustes › Carteiras** (`PortfoliosSettings`): "Nova carteira" cria
+  (`POST /portfolios`: no fim da ordem, no IR do "Eu"; nome repetido vira "Já
+  existe uma carteira com esse nome"); com a segunda, o seletor aparece. No
+  limite (`can_create: false`, 20 carteiras com as arquivadas), o botão fica
+  `aria-disabled` com "Você chegou a 20 carteiras, o máximo do Prumo (as
+  arquivadas contam)." Uma linha por carteira: subir/descer (a ordem do
+  seletor), renomear na linha, o IR ("Conta no meu IR", "IR de Ana (à parte)"
+  ou "Fora do IR", gravado em `PUT /portfolios/{pid}/tax/taxpayer`) e
+  arquivar/reativar (a carteira 1 não se arquiva), tudo por
+  `PATCH /portfolios/{id}`. As arquivadas ficam numa lista à vista, embaixo. Ao
+  lado, os **titulares do IR** (incluir, renomear e tirar quem apura à parte,
+  resposta 4, com quantas carteiras cada um tem; as recusas `taxpayer_is_self`,
+  `taxpayer_in_use` e `taxpayer_name_taken` viram frase) e as **ligações
+  corretora → carteira** da importação da B3 (resposta 3: pela chave da
+  corretora; "Perguntar na prévia" desliga).
 - **Importar da B3 com várias carteiras**: a prévia ganha o painel das
   corretoras (o título conta as que estão sem carteira; cada uma com as linhas,
   de onde veio a carteira — "ligada em Ajustes", "escolhida agora", "a única

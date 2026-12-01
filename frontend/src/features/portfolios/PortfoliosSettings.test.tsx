@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { renderScopedApp } from "../../test/render";
@@ -6,6 +6,7 @@ import {
   firstPortfolio,
   FIRST_PORTFOLIO_ID,
   getScopeState,
+  PORTFOLIO_LIMIT,
   secondPortfolio,
   SECOND_PORTFOLIO_ID,
   SELF_TAXPAYER_ID,
@@ -15,6 +16,7 @@ import { server } from "../../test/server";
 
 const rows = () => within(screen.getByRole("region", { name: "Suas carteiras" })).getAllByRole("listitem");
 const taxOf = (name: string) => screen.getByRole("combobox", { name: `IR de ${name}` });
+const switcher = () => screen.getByRole("button", { name: /Trocar de carteira/ });
 
 async function openSettings() {
   const view = renderScopedApp("ajustes/carteiras");
@@ -23,45 +25,72 @@ async function openSettings() {
 }
 
 describe("Ajustes › Carteiras", () => {
-  it("antes da contração: Nova carteira, nome, ordem e arquivo dizem que chegam em seguida, sem fingir", async () => {
-    useTwoPortfolios();
-    await openSettings();
-    const create = screen.getByRole("button", { name: /Nova carteira/ });
-    expect(create).toHaveAttribute("aria-disabled", "true");
-    expect(create).toHaveAccessibleDescription("Criar outra carteira chega na próxima versão do Prumo.");
-    expect(screen.getByText("Renomear, mudar a ordem e arquivar chegam com a próxima versão do Prumo.")).toBeInTheDocument();
-    expect(rows()).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /Renomear|Subir|Descer/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Arquivar" })).not.toBeInTheDocument();
-    // O IR já vale.
-    await waitFor(() => expect(taxOf("Reserva")).toHaveValue(SELF_TAXPAYER_ID));
-  });
-
-  it("com uma carteira, diz como o seletor aparece", async () => {
-    await openSettings();
+  it("cria a 2ª carteira: o seletor aparece, troca para ela e \"Todas\" soma as duas", async () => {
+    const { user } = await openSettings();
     expect(screen.getByText(/Uma carteira por enquanto/)).toBeInTheDocument();
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toHaveTextContent("Minha carteira");
-  });
-
-  it("com o servidor pronto, cria a carteira e o seletor aparece", async () => {
-    getScopeState().canCreate = true;
-    const { user } = await openSettings();
     expect(rows()[0]).toHaveTextContent("Não se arquiva");
+    expect(screen.queryByRole("button", { name: /Trocar de carteira/ })).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /Nova carteira/ }));
     const input = screen.getByRole("textbox", { name: "Nome da carteira nova" });
     expect(input).toHaveFocus();
-    await user.type(input, "Viagem");
+    // Nome repetido: o servidor recusa (409) e o formulário diz por quê.
+    await user.type(input, "Minha carteira");
+    await user.click(screen.getByRole("button", { name: "Criar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Já existe uma carteira com esse nome.");
+    await user.clear(input);
+    await user.type(input, "  Viagem ");
     await user.click(screen.getByRole("button", { name: "Criar" }));
     expect(await screen.findByText("Carteira Viagem criada.")).toBeInTheDocument();
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(screen.getByRole("button", { name: /Trocar de carteira/ })).toBeInTheDocument();
+    expect(getScopeState().portfolios.find((p) => p.name === "Viagem")).toMatchObject({
+      position: 2,
+      taxpayer_id: SELF_TAXPAYER_ID,
+      archived: false,
+    });
+
+    // Duas carteiras: o seletor aparece; trocar para a nova abre ela, vazia.
+    await user.click(await screen.findByRole("button", { name: "Carteira: Minha carteira. Trocar de carteira" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Viagem" }));
+    await waitFor(() => expect(switcher()).toHaveAccessibleName("Carteira: Viagem. Trocar de carteira"));
+    act(() => {
+      window.location.hash = "#/carteira";
+    });
+    expect(await screen.findByRole("heading", { name: "A carteira está na meta?" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /ITSA4/ })).not.toBeInTheDocument();
+
+    // "Todas": a soma das duas, só de leitura.
+    await user.click(switcher());
+    await user.click(screen.getByRole("menuitemradio", { name: "Todas" }));
+    expect(await screen.findByRole("heading", { name: "Como está a soma das carteiras?" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /ITSA4/ })).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Em Todas você vê a soma das 2 carteiras");
   });
 
-  it("com o servidor pronto, renomeia, reordena e arquiva; a arquivada sai do seletor e pode voltar", async () => {
-    useTwoPortfolios({ canCreate: true });
+  it("no limite de 20 carteiras, Nova carteira diz o limite em vez de criar", async () => {
+    getScopeState().portfolios = [
+      firstPortfolio(),
+      ...Array.from({ length: PORTFOLIO_LIMIT - 1 }, (_, index) =>
+        secondPortfolio(`Carteira ${index + 2}`, {
+          id: `66666666-6666-4666-8666-${String(index).padStart(12, "0")}`,
+          position: index + 2,
+          archived: index > 10,
+        }),
+      ),
+    ];
+    await openSettings();
+    const create = screen.getByRole("button", { name: /Nova carteira/ });
+    expect(create).toHaveAttribute("aria-disabled", "true");
+    expect(create).toHaveAccessibleDescription("Você chegou a 20 carteiras, o máximo do Prumo (as arquivadas contam).");
+    expect(screen.queryByText(/próxima versão/)).not.toBeInTheDocument();
+  });
+
+  it("renomeia, reordena, arquiva e reativa; a arquivada sai do seletor e pode voltar", async () => {
+    useTwoPortfolios();
     const { user } = await openSettings();
     expect(screen.getByText(/2 carteiras ativas/)).toBeInTheDocument();
+    expect(screen.queryByText(/próxima versão/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Renomear Reserva" }));
     const field = screen.getByRole("textbox", { name: "Novo nome de Reserva" });
@@ -71,32 +100,38 @@ describe("Ajustes › Carteiras", () => {
     await user.click(screen.getByRole("button", { name: "Salvar o nome" }));
     expect(await screen.findByText("Carteira renomeada para Reserva de emergência.")).toBeInTheDocument();
     expect(getScopeState().portfolios.find((p) => p.id === SECOND_PORTFOLIO_ID)?.name).toBe("Reserva de emergência");
+    // O seletor já mostra o nome novo.
+    await user.click(switcher());
+    expect(await screen.findByRole("menuitemradio", { name: "Reserva de emergência" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
-    // Nome repetido: o servidor recusa, a linha diz por quê e continua aberta.
+    // Nome repetido: o servidor recusa (409), a linha diz por quê e continua aberta.
     await user.click(screen.getByRole("button", { name: "Renomear Reserva de emergência" }));
     const again = screen.getByRole("textbox", { name: "Novo nome de Reserva de emergência" });
     await user.clear(again);
     await user.type(again, "Minha carteira");
     await user.click(screen.getByRole("button", { name: "Salvar o nome" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ja existe uma carteira com esse nome.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Já existe uma carteira com esse nome.");
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
 
     expect(screen.getByRole("button", { name: "Subir Minha carteira na ordem" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Subir Reserva de emergência na ordem" }));
     await waitFor(() => expect(rows()[0]).toHaveTextContent("Reserva de emergência"));
+    expect(getScopeState().portfolios.find((p) => p.first)?.position).toBe(2);
     await user.click(screen.getByRole("button", { name: "Descer Reserva de emergência na ordem" }));
     await waitFor(() => expect(rows()[0]).toHaveTextContent("Minha carteira"));
 
     await user.click(within(rows()[1] as HTMLElement).getByRole("button", { name: "Arquivar" }));
     const archived = await screen.findByRole("region", { name: "Carteiras arquivadas" });
     expect(archived).toHaveTextContent("Reserva de emergência");
+    expect(await screen.findByText("Reserva de emergência arquivada.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("button", { name: /Trocar de carteira/ })).not.toBeInTheDocument());
     await user.click(within(archived).getByRole("button", { name: "Reativar" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Carteiras arquivadas" })).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /Trocar de carteira/ })).toBeInTheDocument();
+    expect(switcher()).toBeInTheDocument();
   });
 
-  it("muda o IR da carteira; outro titular diz que chega com a contração", async () => {
+  it("muda o IR da carteira, inclusive para outro titular, que passa a ter a carteira", async () => {
     useTwoPortfolios();
     const { user } = await openSettings();
     await waitFor(() => expect(taxOf("Reserva")).toHaveValue(SELF_TAXPAYER_ID));
@@ -111,17 +146,12 @@ describe("Ajustes › Carteiras", () => {
     expect(await within(panel).findByText("Ana")).toBeInTheDocument();
     expect(within(panel).getByText(/apura à parte · sem carteira/)).toBeInTheDocument();
 
-    // Até a contração, só o "Eu" ou fora do IR: a frase diz por quê, e nada muda.
-    await user.selectOptions(taxOf("Reserva"), "IR de Ana (à parte)");
-    expect(await screen.findByText(/Carteira de outro titular chega com a próxima versão do Prumo/)).toBeInTheDocument();
-    expect(getScopeState().portfolios.find((p) => p.id === SECOND_PORTFOLIO_ID)?.taxpayer_id).toBeNull();
-    await waitFor(() => expect(taxOf("Reserva")).toHaveValue("none"));
-
-    // Depois da contração, liga.
-    getScopeState().otherTaxpayers = true;
     await user.selectOptions(taxOf("Reserva"), "IR de Ana (à parte)");
     expect(await screen.findByText("Reserva: IR de Ana, à parte.")).toBeInTheDocument();
+    const ana = getScopeState().taxpayers.find((t) => t.name === "Ana");
+    expect(getScopeState().portfolios.find((p) => p.id === SECOND_PORTFOLIO_ID)?.taxpayer_id).toBe(ana?.id);
     expect(await within(panel).findByText(/apura à parte · 1 carteira/)).toBeInTheDocument();
+    expect(within(panel).getByText(/você · 1 carteira/)).toBeInTheDocument();
     await user.selectOptions(taxOf("Minha carteira"), "Conta no meu IR");
     expect(await screen.findByText("Minha carteira: conta no seu IR.")).toBeInTheDocument();
   });
@@ -175,19 +205,6 @@ describe("Ajustes › Carteiras", () => {
     expect(await screen.findByText("BANCO FICTÍCIO ligada a Reserva.")).toBeInTheDocument();
     // O servidor grava pela chave: sem acento nem caixa.
     expect(getScopeState().institutions).toEqual([{ institution: "banco ficticio", portfolio_id: SECOND_PORTFOLIO_ID }]);
-  });
-
-  it("sem as rotas no servidor, os painéis dizem que chegam em seguida", async () => {
-    server.use(
-      http.get("/api/v1/taxpayers", () => HttpResponse.json({ code: "not_found" }, { status: 404 })),
-      http.get("/api/v1/imports/b3/institutions", () => HttpResponse.json({ code: "not_found" }, { status: 404 })),
-    );
-    getScopeState().portfolios = [firstPortfolio(), secondPortfolio("Reserva", { taxpayer_id: null })];
-    await openSettings();
-    expect(await screen.findByText(/Os titulares chegam com a próxima versão do servidor/)).toBeInTheDocument();
-    expect(await screen.findByText(/As ligações chegam com a próxima versão do servidor/)).toBeInTheDocument();
-    expect(rows()[0]).toHaveTextContent("Conta no IR");
-    expect(rows()[1]).toHaveTextContent("Fora do IR");
   });
 
   it("erro de verdade nas listas aparece como erro", async () => {

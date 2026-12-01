@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, errorMessage } from "../../api/client";
+import { errorMessage } from "../../api/client";
 import type { B3InstitutionLink } from "../../api/b3InstitutionsTypes";
 import type { PortfolioSummary } from "../../api/portfoliosTypes";
 import type { Taxpayer, TaxpayerWithPortfolios } from "../../api/taxpayersTypes";
@@ -37,11 +37,6 @@ const OUT_OF_TAX = "none";
 /** O valor do `<select>` da corretora para "perguntar na prévia" (`portfolio_id: null`). */
 const ASK = "ask";
 
-/** Rota que este servidor ainda não tem (a fatia que a cria entra junto com esta tela). */
-function notYet(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 404 || error.status === 405);
-}
-
 /**
  * Ajustes › Carteiras: o nome, a ordem, o IR (titular) e o arquivo de cada
  * carteira; os titulares do IR; e as ligações corretora → carteira da
@@ -67,7 +62,7 @@ export function PortfoliosSettings() {
         actions={<NewPortfolio canCreate={canCreate} />}
       />
 
-      <Panel title="Suas carteiras" subtitle={canCreate ? "Nome, ordem no seletor, IR e arquivo" : "De quem é o IR de cada uma"}>
+      <Panel title="Suas carteiras" subtitle="Nome, ordem no seletor, IR e arquivo">
         <ol className="portfolio-rows">
           {active.map((portfolio, index) => (
             <PortfolioRow
@@ -77,13 +72,9 @@ export function PortfoliosSettings() {
               taxpayersReady={taxpayers.isSuccess}
               canMoveUp={index > 0}
               canMoveDown={index < active.length - 1}
-              manageable={canCreate}
             />
           ))}
         </ol>
-        {!canCreate && (
-          <p className="field__hint portfolio-rows__later">Renomear, mudar a ordem e arquivar chegam com a próxima versão do Prumo.</p>
-        )}
         {archived.length > 0 && (
           <section className="portfolio-rows__archived" aria-label="Carteiras arquivadas">
             <h3 className="section-title">
@@ -99,7 +90,6 @@ export function PortfoliosSettings() {
                   taxpayersReady={taxpayers.isSuccess}
                   canMoveUp={false}
                   canMoveDown={false}
-                  manageable={canCreate}
                 />
               ))}
             </ol>
@@ -115,7 +105,10 @@ export function PortfoliosSettings() {
   );
 }
 
-/** "Nova carteira": pronto, mas só cria quando o servidor diz que pode (`can_create`). */
+/** O máximo de carteiras por pessoa, arquivadas inclusive (docs/api.md § `GET /portfolios`). */
+const PORTFOLIO_LIMIT = 20;
+
+/** "Nova carteira": cria enquanto o servidor diz que cabe mais uma (`can_create`, até 20). */
 function NewPortfolio({ canCreate }: Readonly<{ canCreate: boolean }>) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -132,7 +125,7 @@ function NewPortfolio({ canCreate }: Readonly<{ canCreate: boolean }>) {
           <IconPlus width={18} height={18} /> Nova carteira
         </MagneticButton>
         <span id={hintId} className="field__hint new-portfolio__hint">
-          Criar outra carteira chega na próxima versão do Prumo.
+          Você chegou a {PORTFOLIO_LIMIT} carteiras, o máximo do Prumo (as arquivadas contam).
         </span>
       </div>
     );
@@ -196,15 +189,9 @@ type PortfolioRowProps = {
   taxpayersReady: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  /**
-   * O servidor já muda nome, ordem e arquivo (`PATCH /portfolios/{id}`, da versão
-   * de contração, junto com o `POST`: a tela o liga pelo `can_create`). Sem ele,
-   * a linha não oferece o que não funcionaria.
-   */
-  manageable: boolean;
 };
 
-function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown, manageable }: Readonly<PortfolioRowProps>) {
+function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown }: Readonly<PortfolioRowProps>) {
   const update = useUpdatePortfolio();
   const setTaxpayer = useSetPortfolioTaxpayer();
   const toast = useToast();
@@ -244,8 +231,8 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
   const taxValue = portfolio.taxpayer_id ?? OUT_OF_TAX;
 
   return (
-    <li className={cx("portfolio-row", portfolio.archived && "is-archived", !manageable && "portfolio-row--tax-only")}>
-      {manageable && <div className="portfolio-row__order">
+    <li className={cx("portfolio-row", portfolio.archived && "is-archived")}>
+      <div className="portfolio-row__order">
         <button
           type="button"
           className="icon-btn icon-btn--sm portfolio-row__up"
@@ -264,7 +251,7 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
         >
           <IconArrowDown width={16} height={16} />
         </button>
-      </div>}
+      </div>
 
       <div className="portfolio-row__name">
         {renaming ? (
@@ -299,11 +286,9 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
           <>
             <strong className="portfolio-row__title">{portfolio.name}</strong>
             {portfolio.first && <span className="portfolio-row__tag">carteira 1</span>}
-            {manageable && (
-              <button type="button" className="icon-btn icon-btn--sm" aria-label={`Renomear ${portfolio.name}`} onClick={() => setRenaming(true)}>
-                <IconEdit />
-              </button>
-            )}
+            <button type="button" className="icon-btn icon-btn--sm" aria-label={`Renomear ${portfolio.name}`} onClick={() => setRenaming(true)}>
+              <IconEdit />
+            </button>
           </>
         )}
         {renaming && update.isError && (
@@ -331,7 +316,7 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
                 {
                   onSuccess: (result) =>
                     toast({ tone: "success", message: `${portfolio.name}: ${taxResultText(result.taxpayer)}.` }),
-                  // Outro titular que não o "Eu" é 422 `taxpayer_unavailable` até a contração: a frase diz isso.
+                  // Titular que não é da pessoa (outra aba apagou) volta 422: o aviso diz o porquê.
                   onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
                 },
               );
@@ -349,27 +334,25 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
         )}
       </div>
 
-      {manageable && (
-        <div className="portfolio-row__archive">
-          {portfolio.first ? (
-            <span className="field__hint">Não se arquiva</span>
-          ) : (
-            <button
-              type="button"
-              className="link-btn"
-              disabled={update.isPending}
-              onClick={() =>
-                save(
-                  { archived: !portfolio.archived },
-                  portfolio.archived ? `${portfolio.name} voltou para "Todas".` : `${portfolio.name} arquivada.`,
-                )
-              }
-            >
-              {portfolio.archived ? "Reativar" : "Arquivar"}
-            </button>
-          )}
-        </div>
-      )}
+      <div className="portfolio-row__archive">
+        {portfolio.first ? (
+          <span className="field__hint">Não se arquiva</span>
+        ) : (
+          <button
+            type="button"
+            className="link-btn"
+            disabled={update.isPending}
+            onClick={() =>
+              save(
+                { archived: !portfolio.archived },
+                portfolio.archived ? `${portfolio.name} voltou para "Todas".` : `${portfolio.name} arquivada.`,
+              )
+            }
+          >
+            {portfolio.archived ? "Reativar" : "Arquivar"}
+          </button>
+        )}
+      </div>
     </li>
   );
 }
@@ -402,14 +385,11 @@ function TaxpayersPanel() {
       info="A carteira de outro CPF (um familiar) apura o imposto à parte: isenção, prejuízo a compensar, DARF e bens e direitos próprios. Nunca soma com a sua. Fora do IR, a carteira não entra em apuração nenhuma."
     >
       {taxpayers.isPending && <Skeleton height={44} />}
-      {taxpayers.isError &&
-        (notYet(taxpayers.error) ? (
-          <p className="field__hint">Os titulares chegam com a próxima versão do servidor; até lá, toda carteira conta no seu IR.</p>
-        ) : (
-          <p className="form-error" role="alert">
-            {errorMessage(taxpayers.error)}
-          </p>
-        ))}
+      {taxpayers.isError && (
+        <p className="form-error" role="alert">
+          {errorMessage(taxpayers.error)}
+        </p>
+      )}
       {taxpayers.data && (
         <>
           <ul className="taxpayer-list">
@@ -590,14 +570,11 @@ function InstitutionsPanel({ portfolios }: Readonly<{ portfolios: PortfolioSumma
       info='O extrato da B3 é do CPF inteiro, com a corretora de cada linha (coluna "Instituição"). Ligada a uma carteira, a corretora manda as linhas para lá; sem ligação, a prévia da importação pergunta.'
     >
       {links.isPending && <Skeleton height={44} />}
-      {links.isError &&
-        (notYet(links.error) ? (
-          <p className="field__hint">As ligações chegam com a próxima versão do servidor; até lá, a importação vai toda para a carteira aberta.</p>
-        ) : (
-          <p className="form-error" role="alert">
-            {errorMessage(links.error)}
-          </p>
-        ))}
+      {links.isError && (
+        <p className="form-error" role="alert">
+          {errorMessage(links.error)}
+        </p>
+      )}
       {links.data && (
         <>
           {links.data.institutions.length === 0 ? (

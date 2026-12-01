@@ -18,7 +18,7 @@ export type PortfolioScopeValue = {
   selection: ScopeSelection | null;
   /** Troca a carteira (um id ou `ALL_PORTFOLIOS`); a árvore da carteira nova monta com o cache dela. */
   select: (id: string) => void;
-  /** `POST /portfolios` existe (ver `PortfoliosResponse.can_create`). */
+  /** Cabe mais uma carteira (`PortfoliosResponse.can_create`; o limite é 20). */
   canCreate: boolean;
   /** O `QueryClient` da pessoa: a lista de carteiras mora nele, fora do cache de cada carteira. */
   personClient: QueryClient | undefined;

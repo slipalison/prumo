@@ -291,25 +291,6 @@ Só o que veio muda, tudo ou nada; responde `200` com a carteira.
   `422 first_portfolio_not_archivable`.
 - Carteira que não existe ou é de outra pessoa: `404`.
 
-### O que a tela ainda espera da contração (suposições da fatia D)
-
-A tela usa o contrato acima (fatias A, B e C). O que ela já oferece e o
-servidor só ganha na versão de contração (0046) fica atrás de um campo que hoje
-não vem, e a tela diz "chega na próxima versão" em vez de tentar; os tipos
-estão em `frontend/src/api/portfoliosTypes.ts`, e `PENDING_PERSON_ROUTES` em
-`frontend/src/test/portfolioRoutes.ts` lista a rota da pessoa que falta (o
-teste das listas de rota avisa quando o servidor a ganhar).
-
-| Rota ou campo | Forma suposta |
-|---|---|
-| `GET /portfolios` → `can_create` | `true` quando `POST /portfolios` e `PATCH /portfolios/{id}` existem; ausente = `false` ("Nova carteira", renomear, reordenar e arquivar dizem que chegam em seguida) |
-| `POST /portfolios` | `{ "name" }` → `201` com a carteira (`PortfolioDto`) |
-| `PATCH /portfolios/{id}` (da pessoa) | `{ "name"?, "position"?, "archived"? }` → a carteira; `position` troca de lugar com quem estava lá; nome repetido ou vazio e arquivar a carteira 1 = `422 validation_failed` |
-
-O titular da carteira já vale pelo `PUT /portfolios/{pid}/tax/taxpayer`; até a
-contração, outro titular que não o "Eu" é `422 taxpayer_unavailable`, e a tela
-mostra a frase "Carteira de outro titular chega com a próxima versão do Prumo".
-
 ### Contrato para o código
 
 **Extratores** (`http/portfolios.rs`). O prefixo sai do caminho antes do

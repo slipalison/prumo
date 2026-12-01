@@ -38,8 +38,9 @@ const FRIENDLY: Partial<Record<string, string>> = {
   screen_name_taken: "Já existe um filtro guardado com esse nome. Escolha outro.",
   import_blocked: "Ainda há conflito, classe por confirmar ou corretora sem carteira. Resolva na prévia antes de importar.",
   portfolio_required: "Isto vale para uma carteira só: escolha uma no alto da navegação.",
-  taxpayer_unavailable:
-    "Carteira de outro titular chega com a próxima versão do Prumo. Por enquanto, a carteira conta no seu IR ou fica fora dele.",
+  portfolio_name_taken: "Já existe uma carteira com esse nome. Escolha outro.",
+  portfolio_limit: "O Prumo guarda até 20 carteiras. Arquive ou junte alguma antes de criar outra.",
+  first_portfolio_not_archivable: "A primeira carteira não se arquiva: ela é a carteira de quem entra sem escolher.",
   taxpayer_is_self: "O titular \"Eu\" não sai: ele é o dono da primeira carteira.",
   taxpayer_in_use: "Esse titular ainda tem carteira. Troque o titular da carteira antes de tirá-lo.",
   taxpayer_name_taken: "Já existe um titular com esse nome. Escolha outro.",
