@@ -1,6 +1,7 @@
 import { useCash } from "../../api/cashQueries";
 import type { Cash, CashMovement } from "../../api/cashTypes";
-import { Disclosure } from "../../components/Disclosure";
+import { useId, useState } from "react";
+import { IconChevronDown } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
@@ -25,6 +26,9 @@ const cents = (value: number) => Math.round(value * 100) / 100;
 export function CashSuggestion({ amount, included, onChange }: Readonly<CashSuggestionProps>) {
   const cash = useCash();
   const money = useMoney();
+  const detailId = useId();
+  // "De onde vem esse caixa" é recolher de uso raro (docs/design.md): fechado, mas na mesma linha do caixa.
+  const [detailOpen, setDetailOpen] = useState(false);
   const balance = cash.data?.balance ?? 0;
   // Registrado o aporte, o campo zera e o caixa já baixou: a sugestão volta a oferecer.
   const active = included > 0 && amount >= included;
@@ -52,8 +56,21 @@ export function CashSuggestion({ amount, included, onChange }: Readonly<CashSugg
           O caixa é o que os proventos e as vendas deixaram e ainda não foi aportado. Conta desde {isoDay(cash.data.since, true)}.
           Aportou dinheiro de fora? Digite o valor total: só o que você incluir daqui sai do caixa.
         </InfoTip>
+        <button
+          type="button"
+          className="link-btn cash-suggestion__origin"
+          aria-label="De onde vem esse caixa"
+          aria-expanded={detailOpen}
+          aria-controls={detailId}
+          onClick={() => setDetailOpen((open) => !open)}
+        >
+          De onde vem
+          <IconChevronDown width={14} height={14} className={detailOpen ? "is-open" : undefined} />
+        </button>
       </p>
-      <CashDetail cash={cash.data} />
+      <div id={detailId} className="cash-detail" hidden={!detailOpen}>
+        <CashDetail cash={cash.data} />
+      </div>
     </fieldset>
   );
 }
@@ -82,7 +99,7 @@ function keyedMovements(movements: CashMovement[]): { key: string; movement: Cas
 function CashDetail({ cash }: Readonly<{ cash: Cash }>) {
   const money = useMoney();
   return (
-    <Disclosure summary="De onde vem esse caixa" className="cash-detail">
+    <>
       <dl className="cash-detail__sources">
         <div>
           <dt>
@@ -122,6 +139,6 @@ function CashDetail({ cash }: Readonly<{ cash: Cash }>) {
           ))}
         </ul>
       )}
-    </Disclosure>
+    </>
   );
 }

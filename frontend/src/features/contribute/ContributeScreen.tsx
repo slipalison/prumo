@@ -93,6 +93,7 @@ export function ContributeScreen({ portfolio }: Readonly<ContributeScreenProps>)
 function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const titleId = useId();
   const inputId = useId();
+  const zeroHintId = useId();
   const [amount, setAmount] = useState(0);
   // Quanto do valor digitado é caixa (o que o aporte registrado vai baixar).
   const [cashIncluded, setCashIncluded] = useState(0);
@@ -195,6 +196,12 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               screenFocus
               onEnter={() => calculate()}
             />
+            {/* Sem valor, o botão fica desligado: a frase diz por quê, em vez de um botão que parece quebrado. */}
+            {amount <= 0 && (
+              <p id={zeroHintId} className="ask__zero-hint">
+                Digite quanto vai aportar para ver o que comprar.
+              </p>
+            )}
             <CashSuggestion amount={amount} included={cashIncluded} onChange={changeAmount} />
             <fieldset className="quick" aria-label="Valores rápidos">
               {quick.map((value) => (
@@ -220,6 +227,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               type="submit"
               variant={plan ? "ghost" : "primary"}
               disabled={amount <= 0}
+              aria-describedby={amount <= 0 ? zeroHintId : undefined}
               loading={planMutation.isPending}
               className="ask__submit"
             >

@@ -65,6 +65,13 @@
   font-size: 1.05rem;
 }
 
+.ask__zero-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
 .ask__hint {
   margin-top: var(--space-2);
   color: var(--text-muted);
@@ -804,14 +811,17 @@
   text-align: left;
 }
 
-.cash-detail .disclosure__summary {
-  min-height: 32px;
-  justify-content: center;
+.cash-detail[hidden] {
+  display: none;
+}
+
+.cash-suggestion__origin {
+  gap: var(--space-1);
   font-size: var(--text-sm);
 }
 
-.cash-detail .disclosure__summary::after {
-  margin-left: 0;
+.cash-suggestion__origin .is-open {
+  transform: rotate(180deg);
 }
 
 .cash-detail__sources {

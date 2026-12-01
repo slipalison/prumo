@@ -15,6 +15,7 @@ import { useMoney } from "../../lib/privacy";
 import { assetName, findAssetByLabel, isAboveCeiling, isCeilingUnavailable } from "../../lib/rating";
 import { ItemIncome, PlanIncomeLine } from "../income/PlanIncomeLine";
 import { DURATION, EASE_OUT, SPRING, STAGGER } from "../../lib/motion";
+import { TermText } from "../portfolio/MarkedText";
 import { BalancePanel } from "./BalancePanel";
 import { BoughtSheet } from "./BoughtSheet";
 import { differsFromPlan, markValue, type Mark, type Marks } from "./marks";
@@ -425,6 +426,17 @@ type PlanBelowProps = AssetActions & {
 };
 
 /**
+ * O subtítulo dos avisos diz do que eles falam, e é onde "teto" e "nota" ganham
+ * a explicação, uma vez para o painel (os avisos são frases inteiras, lidas
+ * como estão).
+ */
+const NOTICES_SUBTITLE = "Por que parte do valor ou algum ativo ficou fora do plano: teto, nota, limite, cotação ou classe sem ativo";
+const NOTICE_TERMS = [
+  { word: "teto", id: "teto" },
+  { word: "nota", id: "nota" },
+] as const;
+
+/**
  * O que fica abaixo do resultado, lado a lado: os avisos (uma linha cada, com a
  * ação junto) e, vindos de fora, os objetivos.
  */
@@ -441,7 +453,11 @@ export function PlanBelow({ plan, assets, children, ...actions }: PlanBelowProps
     >
       <Grid cols="auto" minWidth="340px" alignStart className="plan-below">
         {plan.notices.length > 0 && (
-          <Panel title={`Avisos (${plan.notices.length})`} className="plan-notices">
+          <Panel
+            title={`Avisos (${plan.notices.length})`}
+            subtitle={<TermText text={NOTICES_SUBTITLE} marks={NOTICE_TERMS} />}
+            className="plan-notices"
+          >
             <ul className="notices">
               {plan.notices.map((notice, index) => (
                 <motion.li

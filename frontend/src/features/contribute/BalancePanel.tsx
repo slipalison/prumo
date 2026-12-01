@@ -10,6 +10,7 @@ import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
+import { TermText } from "../portfolio/MarkedText";
 import {
   gapPhrase,
   GOAL_SUBTITLE,
@@ -155,7 +156,7 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
     <Panel
       className="plan-balance"
       title={(view === "bars" ? barsTitle : donutTitle) ?? fallback}
-      subtitle={subtitleOf(view, planned)}
+      subtitle={<TermText text={subtitleOf(view, planned)} marks={[{ word: "p.p.", id: "pp" }]} />}
       infoLabel="Como ler a carteira"
       info={planned ? INFO_PLAN : INFO_TODAY}
       actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}

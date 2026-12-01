@@ -305,6 +305,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     group: "carteira",
     auto: false,
   },
+  {
+    id: "troco",
+    term: "Troco",
+    what: "A parte do valor do aporte que não vira compra, porque ação, cota e ETF só se compram inteiros.",
+    how: "Troco de R$ 12 num aporte de R$ 1.000 quer dizer que R$ 988 viram compras e os R$ 12 ficam fora deste plano.",
+    group: "carteira",
+    auto: false,
+  },
 
   {
     id: "limite-ativo",

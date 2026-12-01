@@ -63,8 +63,14 @@ describe("Aportar: o caixa", () => {
     server.use(cash(sampleCash()));
     const { user } = await openCalculator();
     const offer = await screen.findByRole("group", { name: GROUP });
-    const detail = within(offer).getByText("De onde vem esse caixa").closest("details") as HTMLElement;
-    expect(detail).not.toHaveAttribute("open");
+    // Na mesma linha do caixa, fechado: o botão diz se está aberto e qual região abre.
+    const toggle = within(offer).getByRole("button", { name: "De onde vem esse caixa" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const detail = document.getElementById(toggle.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(detail).not.toBeVisible();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(detail).toBeVisible();
     expect(detail).toHaveTextContent(/Proventos recebidos \(3 pagamentos\)\s*R\$\s612,00/);
     expect(detail).toHaveTextContent(/Vendas, líquido de taxas \(1 venda\)\s*R\$\s300,00/);
     expect(detail).toHaveTextContent(/Já usado em aportes\s*− R\$\s100,00/);
