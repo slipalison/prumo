@@ -5,12 +5,15 @@ import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { SaveBar } from "../../components/SaveBar";
 import { Skeleton } from "../../components/Skeleton";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { COUNT_MAX, DIMENSION_TEXT, RULE_TEXT, ruleName } from "../../lib/analysisText";
 import { brickTargetMath, cdiText, paperTargetMath, realRateText } from "../../lib/ceilingText";
 import { parseDecimal } from "../../lib/format";
 import { formatRuleValue, thresholdError } from "../../lib/healthText";
+import { countChanges } from "./settingsStory";
 import { useAnalysisConfig, useSaveAnalysisConfig } from "./useAnalysis";
 import { useIsAllScope } from "../../app/portfolioScope";
 
@@ -158,8 +161,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     return body;
   }, [config, draft, saved]);
 
-  const dirty = Object.keys(changes).length > 0;
-  const invalid = Object.keys(errors).length > 0;
+  const changeCount = countChanges(changes);
+  const invalidCount = Object.keys(errors).length;
 
   const edit = (rule: AnalysisRuleId, patch: Partial<Draft["rules"][AnalysisRuleId]>) => {
     setTouched(true);
@@ -176,7 +179,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     });
   };
 
-  const row = (rule: RuleConfig) => {
+  const row = (rule: RuleConfig, seen: Set<string>) => {
     const copy = RULE_TEXT[rule.rule];
     const id = `${baseId}-${rule.rule}`;
     const state = draft.rules[rule.rule];
@@ -188,7 +191,9 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
       <li key={rule.rule} className="rule-row">
         <div className="rule-row__main">
           <div className="rule-row__sentence">
-            <span className="rule-row__lead">{copy.lead}</span>
+            <span className="rule-row__lead">
+              <TermText seen={seen}>{copy.lead}</TermText>
+            </span>
             {editable && (
               <span className="rule-row__field">
                 <input
@@ -205,7 +210,11 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                 {rule.unit === "percent" && <span className="rule-row__unit">%</span>}
               </span>
             )}
-            {copy.tail && <span className="rule-row__tail">{copy.tail}</span>}
+            {copy.tail && (
+              <span className="rule-row__tail">
+                <TermText seen={seen}>{copy.tail}</TermText>
+              </span>
+            )}
             <InfoTip label={`Por que: ${ruleName(rule.rule)}`}>{copy.why}</InfoTip>
           </div>
           {error && state.enabled && (
@@ -248,19 +257,21 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
   };
 
   /** Uma linha com campo numérico (o rendimento-alvo, um prêmio). */
-  const valueRow = ({ id, label, unit, value, error, onChange, defaultValue, tip }: ValueRow) => (
+  const valueRow = ({ id, label, unit, value, error, onChange, defaultValue, tip }: ValueRow, seen: Set<string>) => (
     <li className="rule-row">
       <div className="rule-row__main">
         <div className="rule-row__sentence">
-          <label className="rule-row__lead" htmlFor={id}>
-            {label}
-          </label>
+          {/* Sem <label>: um botão de termo dentro dele não é HTML válido; o campo é nomeado pelo texto. */}
+          <span id={`${id}-label`} className="rule-row__lead">
+            <TermText seen={seen}>{label}</TermText>
+          </span>
           <span className="rule-row__field">
             <input
               id={id}
               className="text-input rule-row__input"
               inputMode="decimal"
               value={value}
+              aria-labelledby={`${id}-label`}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${id}-error` : undefined}
               onChange={(event) => {
@@ -268,7 +279,9 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                 onChange(event.target.value);
               }}
             />
-            <span className="rule-row__unit">{unit}</span>
+            <span className="rule-row__unit">
+              <TermText seen={seen}>{unit}</TermText>
+            </span>
           </span>
           {tip && <InfoTip label={`Sobre: ${label}`}>{tip}</InfoTip>}
         </div>
@@ -295,11 +308,16 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     </li>
   );
 
-  const panel = (group: DimensionId) => (
-    <Panel key={group} className="rules-panel" title={DIMENSION_TEXT[group].title} info={DIMENSION_TEXT[group].lead}>
-      <ul className="rule-list">{config.rules.filter((r) => r.dimension === group).map(row)}</ul>
-    </Panel>
-  );
+  // Cada painel é um bloco: a sigla leva a marca na primeira vez em que ele a apresenta.
+  const panel = (group: DimensionId) => {
+    const seen = new Set<string>();
+    return (
+      <Panel key={group} className="rules-panel" title={DIMENSION_TEXT[group].title} info={DIMENSION_TEXT[group].lead}>
+        <ul className="rule-list">{config.rules.filter((r) => r.dimension === group).map((rule) => row(rule, seen))}</ul>
+      </Panel>
+    );
+  };
+  const referenceSeen = new Set<string>();
 
   return (
     <>
@@ -320,7 +338,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                 value: draft.bazinYield,
                 error: errors.bazin,
                 onChange: (value) => setDraft((current) => ({ ...current, bazinYield: value })),
-              })}
+              }, referenceSeen)}
               {valueRow({
                 id: `${baseId}-brick-premium`,
                 label: "Prêmio do FII de tijolo",
@@ -336,7 +354,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                     risco do imóvel (vacância, inadimplência) acima do título público.
                   </>
                 ),
-              })}
+              }, referenceSeen)}
               {valueRow({
                 id: `${baseId}-paper-premium`,
                 label: "Prêmio do FII de papel",
@@ -352,7 +370,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                     risco de crédito dos recebíveis acima do CDI.
                   </>
                 ),
-              })}
+              }, referenceSeen)}
             </ul>
             <p className="rules-market" aria-live="polite">
               <span>Hoje: {realRateText(config.market)}.</span> <span>{cdiText(config.market)}.</span>
@@ -362,23 +380,17 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
         <div className="rules-column">{COLUMNS[1].map(panel)}</div>
       </Grid>
 
-      <div className={dirty ? "rules-actions rules-actions--dirty" : "rules-actions"}>
-        <MagneticButton disabled={!dirty || invalid} loading={save.isPending} onClick={submit}>
-          Salvar regras
-        </MagneticButton>
-        {dirty && (
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              setTouched(false);
-              setDraft(saved);
-            }}
-          >
-            Descartar mudanças
-          </button>
-        )}
-      </div>
+      <SaveBar
+        changes={changeCount}
+        invalid={invalidCount}
+        saving={save.isPending}
+        saveLabel="Salvar regras"
+        onSave={submit}
+        onDiscard={() => {
+          setTouched(false);
+          setDraft(saved);
+        }}
+      />
     </>
   );
 }

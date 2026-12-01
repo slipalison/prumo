@@ -1,0 +1,52 @@
+/*
+ * A barra de salvar (components/SaveBar.tsx): presa embaixo da janela enquanto
+ * a tela rola. No celular ela sobe acima da barra de áreas (84 px + o vão).
+ */
+.save-bar {
+  position: sticky;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-popover);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-lg);
+}
+
+.save-bar__status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.save-bar[data-dirty] .save-bar__status {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Os dois botões numa linha só, mesmo no celular: a barra não pode tomar meia tela. */
+.save-bar__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.save-bar__actions .link-btn {
+  white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .save-bar {
+    bottom: var(--space-3);
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  }
+}

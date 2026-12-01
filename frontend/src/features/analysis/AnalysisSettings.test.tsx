@@ -277,4 +277,63 @@ describe("Ajustes, Análise", () => {
     await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("heading", { name: "Diversificação" })).toBeInTheDocument();
   });
+
+  describe("a barra de salvar", () => {
+    const bar = () => screen.getByRole("group", { name: "Salvar alterações" });
+
+    it("fica presa, diz o que mudou e o botão espera a primeira mudança", async () => {
+      const { user } = await openSettings();
+      const status = () => within(bar()).getByRole("status");
+      expect(status()).toHaveTextContent("Nenhuma mudança por salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeDisabled();
+      expect(within(bar()).queryByRole("button", { name: "Descartar mudanças" })).not.toBeInTheDocument();
+
+      // Ligar e mexer no limite da mesma regra é uma mudança só; o Bazin e cada prêmio contam à parte.
+      await user.click(screen.getByRole("switch", { name: "Pelo menos … da carteira no exterior" }));
+      expect(status()).toHaveTextContent("1 mudança por salvar.");
+      const volatility = limitOf(/Limite: Volatilidade anualizada de até/);
+      await user.clear(volatility);
+      await user.type(volatility, "17,5");
+      const bazin = screen.getByRole("textbox", { name: "Rendimento-alvo do Bazin" });
+      await user.clear(bazin);
+      await user.type(bazin, "7,5");
+      expect(status()).toHaveTextContent("3 mudanças por salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeEnabled();
+
+      await user.click(within(bar()).getByRole("button", { name: "Descartar mudanças" }));
+      expect(status()).toHaveTextContent("Nenhuma mudança por salvar.");
+      expect(volatility).toHaveValue("20");
+    });
+
+    it("com campo errado diz quantos corrigir, em vez de ficar apagada sem motivo", async () => {
+      const { user } = await openSettings();
+      const classes = limitOf(/Limite: Dinheiro em pelo menos … classes de ativos/);
+      await user.clear(classes);
+      await user.type(classes, "8");
+      expect(within(bar()).getByRole("status")).toHaveTextContent("Corrija 1 campo para salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeDisabled();
+    });
+
+    it("salva pela barra e volta a dizer que não há mudança", async () => {
+      const { user } = await openSettings();
+      await user.click(screen.getByRole("switch", { name: "Pelo menos … da carteira no exterior" }));
+      await user.click(within(bar()).getByRole("button", { name: "Salvar regras" }));
+      await screen.findByText("Regras salvas.");
+      await waitFor(() => expect(within(bar()).getByRole("status")).toHaveTextContent("Nenhuma mudança por salvar."));
+    });
+  });
+
+  it("marca as siglas das regras uma vez por painel, e só a sigla, não a frase", async () => {
+    await openSettings();
+    const quality = group("Qualidade dos ativos");
+    for (const name of ["ROE", "EBITDA", "P/VP", "vacância"]) {
+      expect(quality.getAllByRole("button", { name })).toHaveLength(1);
+    }
+    // O texto da regra continua inteiro para quem lê.
+    expect(quality.getByRole("switch", { name: /ROE de 10% ou mais/ })).toBeInTheDocument();
+    const references = group("Referências de preço");
+    expect(references.getByRole("button", { name: "Bazin" })).toBeInTheDocument();
+    expect(references.getAllByRole("button", { name: "p.p." })).toHaveLength(1);
+    expect(references.getAllByRole("button", { name: "FII" })).toHaveLength(1);
+  });
 });
