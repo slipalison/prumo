@@ -129,6 +129,8 @@ const SCREENS = [
   { id: "ajustes-analise", path: "ajustes/analise" },
   { id: "ajustes-importar-b3", path: "carteira/importar-b3" },
   { id: "ajustes-impostos", path: "impostos" },
+  // Revisão de usabilidade, fase 2: a declaração anual ganhou página própria.
+  { id: "impostos-declaracao", path: "impostos/declaracao" },
   { id: "ajustes-alertas", path: "ajustes/alertas" },
   { id: "ajustes-proventos-automaticos", path: "ajustes/proventos-automaticos" },
   // Várias carteiras (a demonstração tem duas: o seletor aparece em toda tela).

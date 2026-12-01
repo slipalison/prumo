@@ -49,7 +49,6 @@ export function DeclarationPanel({ irpf }: Readonly<{ irpf: Irpf }>) {
   return (
     <Panel
       title={title}
-      subtitle={`Ano-calendário ${irpf.year}, no programa IRPF ${irpf.year + 1}: Bens e Direitos, rendimentos e renda variável.`}
       info={`O ano-calendário ${irpf.year}, na declaração entregue em ${irpf.year + 1}. Ficha a ficha traz cada campo do programa da Receita na ordem dele, para copiar; o resumo junta tudo em tabelas.`}
       infoLabel="Como usar a declaração"
       actions={

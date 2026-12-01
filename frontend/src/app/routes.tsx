@@ -25,7 +25,7 @@ import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
 import { PortfoliosSettings } from "../features/portfolios/PortfoliosSettings";
 import { ResultsScreen } from "../features/results/ResultsScreen";
 import { RiskScreen } from "../features/risk/RiskScreen";
-import { TaxScreen } from "../features/tax/TaxScreen";
+import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
 import type { NavArea } from "./navigation";
 import { IconAll, IconMarket, IconTax } from "./navIcons";
 
@@ -298,10 +298,17 @@ export const NAV_AREAS = [
     pages: [
       {
         id: "ir",
-        label: "Imposto de renda",
-        description: "O DARF de cada mês, o limite de isenção das vendas, o prejuízo a compensar e o que vai para a declaração anual, pronto para copiar.",
-        keywords: ["IR", "IRPF", "DARF", "isentômetro", "declaração", "bens e direitos", "prejuízo a compensar", "multa e juros", "informe de rendimentos", "day trade"],
+        label: "Imposto do mês",
+        description: "O DARF de cada mês com o vencimento e a marca de pago, o limite de isenção das vendas, o prejuízo a compensar e a multa e os juros do DARF em atraso.",
+        keywords: ["IR", "imposto de renda", "DARF", "isentômetro", "prejuízo a compensar", "multa e juros", "IR retido", "day trade", "saldo de antes do Prumo"],
         Screen: TaxScreen,
+      },
+      {
+        id: "declaracao",
+        label: "Declaração anual",
+        description: "O que vai na declaração do imposto de renda, ficha a ficha e pronto para copiar: Bens e Direitos, rendimentos, renda variável e os DARFs do ano.",
+        keywords: ["IRPF", "declaração", "imposto de renda", "bens e direitos", "informe de rendimentos", "rendimentos isentos", "copiar", "CSV", "imprimir"],
+        Screen: DeclarationScreen,
       },
     ],
   },

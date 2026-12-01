@@ -95,7 +95,7 @@ describe("Endereços antigos", () => {
     ["criterios", CRITERIA_HEADING, "#/ajustes/criterios"],
     ["ajustes/saude", "Regras da análise", "#/ajustes/analise"],
     ["ajustes/objetivos", "Para onde a carteira vai?", "#/planejar/objetivos"],
-    ["ajustes/impostos", "Imposto de renda", "#/impostos"],
+    ["ajustes/impostos", "Quanto devo de imposto?", "#/impostos"],
     ["ajustes/importar-b3", "Importar da B3", "#/carteira/importar-b3"],
     ["ajustes/carteiras", "Carteiras", "#/carteira/gerenciar"],
     ["analise/comparar?ativos=ITSA4", "Comparar ativos", "#/mercado/comparar?ativos=ITSA4"],
@@ -214,7 +214,7 @@ describe("Navegação em dois níveis", () => {
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(within(main()).getByRole("link", { name: "Planejar" }));
     await user.click(await within(await screen.findByRole("navigation", { name: "Páginas de Planejar" })).findByRole("link", { name: "Reserva de emergência" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Reserva de emergência" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "De quanto é a sua reserva de emergência?" })).toBeInTheDocument();
   });
 
   it("a página do ativo, sem símbolo no endereço, pede o ticker", async () => {
@@ -226,7 +226,7 @@ describe("Navegação em dois níveis", () => {
 
   it("no celular, a área fora da barra de baixo é marcada para “Tudo” levar o realce, e a subnavegação diz a área", async () => {
     renderApp("impostos");
-    await screen.findByRole("heading", { level: 1, name: "Imposto de renda" });
+    await screen.findByRole("heading", { level: 1, name: "Quanto devo de imposto?" });
     expect(main().className).toContain("nav--beyond");
     const beyond = [...main().querySelectorAll(".nav__entry--beyond")].map((entry) => entry.textContent);
     expect(beyond).toEqual(["Análise", "Mercado", "Planejar", "Impostos", "Ajustes"]);
@@ -251,7 +251,7 @@ describe("Atalho da busca de funções", () => {
     await user.keyboard("reserva");
     expect(within(screen.getByRole("region", { name: "Resultado da busca" })).getAllByRole("link")[0]).toHaveTextContent("Reserva de emergência");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1, name: "Reserva de emergência" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "De quanto é a sua reserva de emergência?" })).toBeInTheDocument();
   });
 
   it("Ctrl + K também; com a tela já aberta, só leva o foco ao campo", async () => {

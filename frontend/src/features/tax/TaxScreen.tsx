@@ -1,6 +1,6 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
-import type { Skipped, TaxpayerRef } from "../../api/taxTypes";
+import type { TaxMonths, TaxpayerRef } from "../../api/taxTypes";
 import { StatusPill } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert } from "../../components/icons";
@@ -10,6 +10,8 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { HowToReadToggle } from "../../components/HowToRead";
+import { Term } from "../../components/Term";
 import { FoldPanel } from "../income/FoldPanel";
 import { CarryforwardPanel } from "./CarryforwardPanel";
 import { CoveragePanel } from "./CoveragePanel";
@@ -20,7 +22,7 @@ import { MonthDetails, MonthsPanel } from "./MonthsPanel";
 import { PendingTransfersPanel } from "./PendingTransfersPanel";
 import { usePortfolioScope } from "../../app/portfolioScope";
 import { SkippedPanel } from "./SkippedPanel";
-import { darfAnswer, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
+import { darfAnswer, declarationYear, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
 import { DISCLAIMER, DISCLAIMER_MORE, periodName } from "./taxText";
 import { useCarryforward, useIrpf, useTaxMonths, useTaxMonthsOf } from "./useTax";
 import "./tax.css";
@@ -35,18 +37,6 @@ function initialYear(covered: number[], today: Date): number | null {
 /** De quem é a apuração, no alto da tela. */
 function whoseTax(taxpayer: TaxpayerRef): string {
   return taxpayer.is_self ? "Seu IR" : `IR de ${taxpayer.name}`;
-}
-
-function mergeSkipped(...lists: Skipped[][]): Skipped[] {
-  const seen = new Set<string>();
-  const out: Skipped[] = [];
-  for (const item of lists.flat()) {
-    const key = `${item.subject}|${item.date ?? ""}|${item.reason}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
-  }
-  return out;
 }
 
 /**
@@ -72,13 +62,96 @@ function DarfSummary({ answer, onShow }: Readonly<{ answer: DarfAnswer; onShow: 
   );
 }
 
+/** Os chips do ano-calendário, à direita do título (iguais nas duas páginas). */
+function YearChips({ covered, year, onChoose }: Readonly<{ covered: number[]; year: number | null; onChoose: (year: number) => void }>) {
+  if (covered.length === 0) return null;
+  return (
+    <fieldset className="chips" aria-label="Ano-calendário">
+      {covered.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={cx("chip chip--quick", option === year && "is-active")}
+          aria-pressed={option === year}
+          onClick={() => onChoose(option)}
+        >
+          {option}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** O aviso de responsabilidade: sempre à vista, em uma linha, nas duas páginas. */
+function Disclaimer() {
+  return (
+    <aside className="tax-disclaimer" role="note" aria-label="Aviso de responsabilidade">
+      <IconAlert width={18} height={18} className="tax-disclaimer__icon" />
+      <p>{DISCLAIMER}</p>
+      <InfoTip label="Mais sobre o aviso de responsabilidade" align="end" placement="bottom">
+        {DISCLAIMER_MORE}
+      </InfoTip>
+    </aside>
+  );
+}
+
+/** Com mais de uma carteira (ou titular que não é o "Eu"), o topo diz de quem é a apuração. */
+function useWhoseTax(months: TaxMonths | undefined): string | undefined {
+  const { everything } = usePortfolioScope();
+  const taxpayer = months?.taxpayer;
+  return taxpayer && (everything.length > 1 || !taxpayer.is_self) ? whoseTax(taxpayer) : undefined;
+}
+
+/** Erro com o motivo e o "Tentar de novo". */
+function ErrorCard({ title, error, onRetry }: Readonly<{ title?: string; error: unknown; onRetry: () => void }>) {
+  return (
+    <GlassCard as="section" role="alert" className="state-card">
+      {title && <h2 className="state-card__title">{title}</h2>}
+      <p className="state-card__text">{errorMessage(error)}</p>
+      <MagneticButton variant="ghost" magnetic={false} onClick={onRetry}>
+        Tentar de novo
+      </MagneticButton>
+    </GlassCard>
+  );
+}
+
+function Loading({ label }: Readonly<{ label: string }>) {
+  return (
+    <output className="tax__loading" aria-label={label}>
+      <Skeleton height={120} radius={22} />
+      <Skeleton height={260} radius={22} />
+    </output>
+  );
+}
+
+type TaxPageProps = {
+  title: string;
+  eyebrow?: string;
+  summary: ReactNode;
+  info: string;
+  infoLabel: string;
+  actions: ReactNode;
+  children: ReactNode;
+};
+
+/** A casca das duas páginas de Impostos: o cabeçalho com os anos e o aviso de responsabilidade. */
+function TaxPage({ children, ...header }: Readonly<TaxPageProps>) {
+  return (
+    <Page className="tax">
+      <PageHeader {...header} />
+      <Disclaimer />
+      {children}
+    </Page>
+  );
+}
+
 /**
- * Impostos: no topo, se há DARF em atraso ou a pagar (de qualquer ano, com o
- * link para a linha); o isentômetro do mês, o DARF de cada mês com vencimento
- * e a marca de pago, a declaração do ano para copiar, o que ficou fora da
- * conta e o saldo de prejuízo que a pessoa traz de antes. A conta é do
- * servidor (docs/ir.md); a tela só mostra, e o aviso de responsabilidade fica
- * sempre à vista, em uma linha.
+ * Impostos › Imposto do mês: no topo, se há DARF em atraso ou a pagar (de
+ * qualquer ano, com o link para a linha); o DARF de cada mês com vencimento e
+ * a marca de pago, o isentômetro do mês, o prejuízo a compensar, o que ficou
+ * fora da conta e o saldo de antes do Prumo. A conta é do servidor
+ * (docs/ir.md); a tela só mostra, e o aviso de responsabilidade fica sempre à
+ * vista, em uma linha. A declaração do ano é a outra página da área.
  */
 export function TaxScreen() {
   const money = useMoney();
@@ -90,9 +163,9 @@ export function TaxScreen() {
   const today = new Date();
   const year = chosen ?? initialYear(covered, today);
   const months = useTaxMonths(year);
-  const irpf = useIrpf(year);
   const everyYear = useTaxMonthsOf(covered.filter((y) => y <= today.getFullYear()));
   const answer = everyYear ? darfAnswer(openDarfs(everyYear), money) : null;
+  const eyebrow = useWhoseTax(months.data);
   const show = (at: YearMonthRef) => {
     setChosen(at.year);
     setTarget(at);
@@ -102,70 +175,26 @@ export function TaxScreen() {
     setTarget(null);
   };
 
-  const skipped = mergeSkipped(months.data?.skipped ?? [], irpf.data?.skipped ?? []);
   const pending = months.data?.pending_transfers ?? [];
-  // Com mais de uma carteira (ou titular que não é o "Eu"), o topo diz de quem é a apuração.
-  const { everything } = usePortfolioScope();
-  const taxpayer = months.data?.taxpayer;
-  const eyebrow = taxpayer && (everything.length > 1 || !taxpayer.is_self) ? whoseTax(taxpayer) : undefined;
   const active = months.data?.months.filter(hasActivity) ?? [];
 
   return (
-    <Page className="tax">
-      <PageHeader
-        title="Imposto de renda"
-        eyebrow={eyebrow}
-        summary={answer && <DarfSummary answer={answer} onShow={show} />}
-        info="Isentômetro, DARF de cada mês com o IR retido, prejuízo a compensar, multa e juros de DARF em atraso e o que vai para a declaração, a partir do seu livro de lançamentos e dos proventos."
-        infoLabel="Sobre os impostos"
-        actions={
-          covered.length > 0 && (
-            <fieldset className="chips" aria-label="Ano-calendário">
-              {covered.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className={cx("chip chip--quick", option === year && "is-active")}
-                  aria-pressed={option === year}
-                  onClick={() => choose(option)}
-                >
-                  {option}
-                </button>
-              ))}
-            </fieldset>
-          )
-        }
-      />
-
-      <aside className="tax-disclaimer" role="note" aria-label="Aviso de responsabilidade">
-        <IconAlert width={18} height={18} className="tax-disclaimer__icon" />
-        <p>{DISCLAIMER}</p>
-        <InfoTip label="Mais sobre o aviso de responsabilidade" align="end" placement="bottom">
-          {DISCLAIMER_MORE}
-        </InfoTip>
-      </aside>
-
-      {carry.isError && (
-        <GlassCard as="section" role="alert" className="state-card">
-          <p className="state-card__text">{errorMessage(carry.error)}</p>
-          <MagneticButton variant="ghost" magnetic={false} onClick={() => void carry.refetch()}>
-            Tentar de novo
-          </MagneticButton>
-        </GlassCard>
-      )}
-
-      {(carry.isPending || months.isPending) && !carry.isError && (
-        <output className="tax__loading" aria-label="Carregando os impostos">
-          <Skeleton height={120} radius={22} />
-          <Skeleton height={260} radius={22} />
-        </output>
-      )}
-      {months.isError && (
-        <GlassCard as="section" role="alert" className="state-card">
-          <h2 className="state-card__title">Não consegui apurar {year}</h2>
-          <p className="state-card__text">{errorMessage(months.error)}</p>
-        </GlassCard>
-      )}
+    <TaxPage
+      title="Quanto devo de imposto?"
+      eyebrow={eyebrow}
+      summary={answer && <DarfSummary answer={answer} onShow={show} />}
+      info="O DARF de cada mês com o IR retido, o isentômetro, o prejuízo a compensar e a multa e os juros de DARF em atraso, a partir do seu livro de lançamentos. A declaração do ano está na página Declaração anual."
+      infoLabel="Sobre o imposto do mês"
+      actions={
+        <>
+          <HowToReadToggle />
+          <YearChips covered={covered} year={year} onChoose={choose} />
+        </>
+      }
+    >
+      {carry.isError && <ErrorCard error={carry.error} onRetry={() => void carry.refetch()} />}
+      {(carry.isPending || months.isPending) && !carry.isError && <Loading label="Carregando os impostos" />}
+      {months.isError && <ErrorCard title={`Não consegui apurar ${year}`} error={months.error} onRetry={() => void months.refetch()} />}
 
       {months.data ? (
         <Grid cols="main-aside" alignStart>
@@ -173,16 +202,13 @@ export function TaxScreen() {
           <div className="tax-side">
             {pending.length > 0 && <PendingTransfersPanel pending={pending} />}
             <ExemptionPanel data={months.data} />
+            <SkippedPanel skipped={months.data.skipped} subtitle="O que o Prumo não calculou nos meses, e por quê" />
             {carry.data && <CarryforwardPanel carry={carry.data} />}
-            {(months.data || irpf.data) && <SkippedPanel skipped={skipped} />}
-            <CoveragePanel year={months.data.year} />
           </div>
         </Grid>
       ) : (
         carry.data && <CarryforwardPanel carry={carry.data} />
       )}
-
-      {irpf.data && <DeclarationPanel irpf={irpf.data} />}
 
       {active.length > 0 && (
         <FoldPanel title="Como cada mês foi apurado" count={active.length}>
@@ -193,6 +219,53 @@ export function TaxScreen() {
           </div>
         </FoldPanel>
       )}
-    </Page>
+    </TaxPage>
+  );
+}
+
+/**
+ * Impostos › Declaração anual: o que vai para o programa da Receita, ficha a
+ * ficha (com o resumo no seletor do painel), o que ficou fora da declaração e
+ * o que o Prumo cobre. Abre no ano que se entrega agora (`declarationYear`).
+ */
+export function DeclarationScreen() {
+  const carry = useCarryforward();
+  const covered = carry.data?.covered_years ?? [];
+  const [chosen, setChosen] = useState<number | null>(null);
+  const year = chosen ?? declarationYear(covered, new Date());
+  const months = useTaxMonths(year);
+  const irpf = useIrpf(year);
+  const eyebrow = useWhoseTax(months.data);
+
+  return (
+    <TaxPage
+      title="O que vai na declaração?"
+      eyebrow={eyebrow}
+      summary={
+        year !== null && (
+          <>
+            Ano-calendário {year}, no <Term id="irpf">IRPF</Term> {year + 1}: <Term id="bens-direitos">Bens e Direitos</Term>, rendimentos e
+            renda variável, campo a campo para copiar.
+          </>
+        )
+      }
+      info="Cada campo do programa da Receita, na ordem dele, a partir do seu livro de lançamentos e dos proventos. O DARF de cada mês, o isentômetro e o prejuízo a compensar estão na página Imposto do mês."
+      infoLabel="Sobre a declaração anual"
+      actions={<YearChips covered={covered} year={year} onChoose={setChosen} />}
+    >
+      {carry.isError && <ErrorCard error={carry.error} onRetry={() => void carry.refetch()} />}
+      {(carry.isPending || irpf.isPending) && !carry.isError && <Loading label="Carregando a declaração" />}
+      {irpf.isError && <ErrorCard title={`Não consegui montar a declaração de ${year}`} error={irpf.error} onRetry={() => void irpf.refetch()} />}
+
+      {irpf.data && (
+        <>
+          <DeclarationPanel irpf={irpf.data} />
+          <Grid cols={2} alignStart>
+            <SkippedPanel skipped={irpf.data.skipped} subtitle="O que o Prumo não pôs na declaração, e por quê" />
+            <CoveragePanel year={irpf.data.year} />
+          </Grid>
+        </>
+      )}
+    </TaxPage>
   );
 }

@@ -121,9 +121,9 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
       {
         key: "sempre.declaracao",
         label: "Declaração anual para copiar",
-        where: "Impostos, painel da declaração",
+        where: "Impostos › Declaração anual",
         description: "Bens e Direitos, rendimentos, renda variável e DARFs do ano, com o texto pronto e o arquivo para baixar.",
-        href: "#/impostos",
+        href: "#/impostos/declaracao",
         keywords: ["IRPF", "bens e direitos", "informe", "CSV"],
       },
     ],

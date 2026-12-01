@@ -41,7 +41,7 @@ describe("featureMap", () => {
     expect(labelsOf("correlacao")).toEqual(expect.arrayContaining(["Risco", "Correlação"]));
     // As tarefas do percurso: filtrar ação, declarar o IR, comparar, imóveis do FII, transferir.
     expect(labelsOf("filtro")[0]).toBe("Rastreador");
-    expect(labelsOf("declaração")).toEqual(expect.arrayContaining(["Imposto de renda", "Declaração anual para copiar"]));
+    expect(labelsOf("declaração")).toEqual(expect.arrayContaining(["Declaração anual", "Declaração anual para copiar"]));
     expect(labelsOf("comparar")[0]).toBe("Comparar ativos");
     expect(labelsOf("imóveis")).toEqual(expect.arrayContaining(["Imóveis do fundo", "Página do ativo"]));
     expect(labelsOf("transferir")[0]).toBe("Transferir para outra carteira");
@@ -130,7 +130,7 @@ describe("Tudo (o mapa das funções)", () => {
     const search = await screen.findByRole("searchbox", { name: "Buscar função ou termo" });
     await user.type(search, "darf");
     const results = screen.getByRole("region", { name: "Resultado da busca" });
-    expect(within(results).getByRole("link", { name: "Imposto de renda" })).toHaveAttribute("href", "#/impostos");
+    expect(within(results).getByRole("link", { name: "Imposto do mês" })).toHaveAttribute("href", "#/impostos");
     expect(within(results).getByRole("link", { name: "DARF" })).toHaveAttribute("href", "#/tudo/glossario?termo=darf");
     // Os termos dizem de onde vêm: o glossário.
     expect(within(results).getAllByText("Glossário").length).toBeGreaterThan(0);

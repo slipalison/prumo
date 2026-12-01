@@ -38,7 +38,9 @@ export function PendingTransfersPanel({ pending }: Readonly<{ pending: PendingTr
       <ul className="tax-skipped" aria-label="Transferências pendentes">
         {pending.map((item) => (
           <li key={`${item.symbol}-${item.date}-${item.direction}-${item.counterpart_portfolio}`}>
-            <strong>{item.symbol}</strong> · {isoDay(item.date, true)} · {amountText(item, money)}
+            <span>
+              <strong>{item.symbol}</strong> · {isoDay(item.date, true)} · {amountText(item, money)}
+            </span>
             <span className="field__hint">{counterpartText(item)}</span>
           </li>
         ))}

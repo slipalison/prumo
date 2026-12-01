@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Darf, DarfCode, TaxMonths } from "../../api/taxTypes";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { emptyMonth, sampleMonths } from "../../test/taxHandlers";
-import { darfAnswer, darfAnswerText, declarationTitle, exemptionTitle, listJoin, openDarfs, type OpenDarf } from "./taxStory";
+import { darfAnswer, darfAnswerText, declarationTitle, declarationYear, exemptionTitle, listJoin, openDarfs, skippedTitle, type OpenDarf } from "./taxStory";
 
 const shown = createMoney(false);
 const hidden = createMoney(true);
@@ -160,5 +160,37 @@ describe("declarationTitle", () => {
     expect(declarationTitle({ year: 2026, assets: 0, incomes: 2, months: 5 })).toBe(
       "Declaração de 2026: 2 linhas de rendimento e 5 meses de renda variável",
     );
+  });
+});
+
+describe("declarationYear", () => {
+  const at = (iso: string) => new Date(`${iso}T12:00:00`);
+
+  it("de janeiro a maio abre no ano que passou, que é o que se entrega", () => {
+    expect(declarationYear([2025, 2026], at("2026-04-15"))).toBe(2025);
+    expect(declarationYear([2025, 2026], at("2026-05-31"))).toBe(2025);
+  });
+
+  it("de junho em diante abre no ano de hoje, para ir conferindo", () => {
+    expect(declarationYear([2025, 2026], at("2026-06-01"))).toBe(2026);
+    expect(declarationYear([2025, 2026], at("2026-12-01"))).toBe(2026);
+  });
+
+  it("sem regra para o ano que passou, fica no de hoje; sem regra para os dois, no último com regra", () => {
+    expect(declarationYear([2026], at("2026-03-10"))).toBe(2026);
+    expect(declarationYear([2025, 2026], at("2028-08-01"))).toBe(2026);
+    expect(declarationYear([2027], at("2026-08-01"))).toBe(2027);
+  });
+
+  it("sem ano com regra, nenhum", () => {
+    expect(declarationYear([], at("2026-04-15"))).toBeNull();
+  });
+});
+
+describe("skippedTitle", () => {
+  it("diz quantos itens ficaram fora da conta, ou que nada ficou", () => {
+    expect(skippedTitle(0)).toBe("Nada do seu livro ficou fora da conta");
+    expect(skippedTitle(1)).toBe("1 item ficou fora da conta");
+    expect(skippedTitle(3)).toBe("3 itens ficaram fora da conta");
   });
 });
