@@ -510,3 +510,21 @@
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
+
+/* "Suas carteiras" é o foco; os dois ajustes raros ficam um degrau abaixo: sem o vidro (a
+   superfície afundada), título de bloco em tinta de apoio e os painéis menores. */
+.portfolios-rare > .section-title {
+  color: var(--text-muted);
+}
+
+.portfolios-rare .panel {
+  background: var(--surface-sunken);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Dentro do painel afundado, as linhas e os titulares não levam outro fundo: separam por espaço. */
+.portfolios-rare .taxpayer-list__item {
+  background: var(--surface-hover);
+}

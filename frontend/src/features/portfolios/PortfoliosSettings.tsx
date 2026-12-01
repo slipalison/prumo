@@ -11,6 +11,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { useFocusOnMount } from "../../lib/useFocusOnMount";
 import {
   useB3Institutions,
@@ -74,6 +75,7 @@ export function PortfoliosSettings() {
               taxpayersReady={taxpayers.isSuccess}
               canMoveUp={index > 0}
               canMoveDown={index < active.length - 1}
+              index={index}
             />
           ))}
         </ol>
@@ -84,7 +86,7 @@ export function PortfoliosSettings() {
             </h3>
             <p className="field__hint">Fora de "Todas" e do seletor; os dados continuam guardados.</p>
             <ol className="portfolio-rows">
-              {archived.map((portfolio) => (
+              {archived.map((portfolio, index) => (
                 <PortfolioRow
                   key={portfolio.id}
                   portfolio={portfolio}
@@ -92,6 +94,7 @@ export function PortfoliosSettings() {
                   taxpayersReady={taxpayers.isSuccess}
                   canMoveUp={false}
                   canMoveDown={false}
+                  index={active.length + index}
                 />
               ))}
             </ol>
@@ -196,9 +199,11 @@ type PortfolioRowProps = {
   taxpayersReady: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** A posição na cascata de entrada. */
+  index: number;
 };
 
-function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown }: Readonly<PortfolioRowProps>) {
+function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown, index }: Readonly<PortfolioRowProps>) {
   const update = useUpdatePortfolio();
   const setTaxpayer = useSetPortfolioTaxpayer();
   const toast = useToast();
@@ -238,7 +243,7 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
   const taxValue = portfolio.taxpayer_id ?? OUT_OF_TAX;
 
   return (
-    <li className={cx("portfolio-row", portfolio.archived && "is-archived")}>
+    <li className={cx("portfolio-row m-enter", portfolio.archived && "is-archived")} style={staggerIndex(index)}>
       <div className="portfolio-row__order">
         <button
           type="button"
