@@ -84,7 +84,13 @@ não algo a esconder.
 
 A nota do checklist é **sins − nãos** sobre as perguntas respondidas, **sem
 piso**: vai de −N a +N (N = respondidas), como a pontuação dos checklists de
-onde as perguntas vieram (onze "não" = −11). A nota manual vai de 0 a 10. A
+onde as perguntas vieram (onze "não" = −11). As respostas que contam são as da
+pessoa e, **só nas perguntas que ela deixou em branco**, as automáticas que
+dizem Sim ou Não (o dado público aplicado à pergunta,
+[respostas-automaticas.md](respostas-automaticas.md)): a resposta dada à mão
+vence sempre, e a automática conta como uma resposta. Automática sem resposta
+não pesa. Quando o dado muda, a automática que conta muda junto, e com ela a
+nota e o peso no aporte (a Carteira avisa). A nota manual vai de 0 a 10. A
 nota vira **peso** (`domain::scoring::weight`):
 
 | Nota | Peso | No aporte |

@@ -1356,6 +1356,15 @@ nenhuma, o resumo diz isso e leva às Metas.
 - Sob o título: "As perguntas do <u>checklist</u> de cada tipo de ativo. As
   respostas viram a <u>nota</u> que reparte o aporte." (`Term` em `checklist` e
   `nota`).
+- Cada pergunta diz quem responde, à vista: "Responde sozinha: <regra em
+  linguagem comum>" ou "Só você responde"; "Trocar" abre a escolha no lugar
+  (as regras do checklist ou só você), um ajuste em linha
+  ([respostas-automaticas.md](respostas-automaticas.md)).
+- No fim, o painel do lote: o título-conclusão conta as divergências ("1
+  resposta sua diverge do dado em 1 ativo", `divergenceTitle`, testada) e
+  "Usar o dado na carteira toda" abre a prévia (respostas que passam ao dado,
+  as que mudam, a nota de cada ativo antes → depois, "o aporte muda com a
+  nota") antes de "Confirmar". Em "Todas", pede escolher uma carteira.
 
 ### 5.1 Mercado › Comparar ativos (`#/mercado/comparar`)
 
@@ -3393,4 +3402,5 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | `CountUp`: 0,48 s desacelerando, nasce em 92% do valor, valor já visto na sessão nasce pronto. | A mola assentava os centavos em 1,5–2 s (o número divergia do título) e o patrimônio contava do zero a cada volta à Carteira. |
 | 2026-12-01 | Menos movimento: `animation: none` em vez de 0,01 ms; os cartões do plano só esmaecem (sem desfoque). | A animação curtíssima mostrava o quadro de partida por 1 a 3 quadros; o desfoque escapava do `MotionConfig`. |
 | 2026-12-01 | Gráficos que não são linha: um padrão só de ponteiro e teclado, sem primitiva nova. Uma parada de Tab por desenho; ← → (e ↑ ↓ onde há duas dimensões) andam pelas marcas, Home/End vão às pontas, Esc sai; a marca apontada fica e as outras recuam a `--chart-dim` (`.chart-marks`/`.chart-mark`); o balão é o `ChartTooltip`. Barras: `features/income/useBarPointer.ts`; grade (mapa de calor, meses típicos): `features/income/useCross.ts`, só ponteiro e foco por célula; bolhas do Risco: o controle por `input` escondido do `BubbleChart`. | Unir os três num hook comum pedia mexer em seis gráficos de quatro telas no fim da revisão, com risco de regressão de teclado; o comportamento visível já é o mesmo. As bolhas dos Resultados ainda não têm teclado (pendência). |
+| 2026-12-01 | Respostas automáticas no checklist. Aba Nota: cada pergunta com o estado — sua (pílula cheia), "Automática" (selo de texto, pílula tracejada e a linha do dado: números, período, fonte), "Sem resposta — <motivo>" (sem regra: "só você responde"); a divergência "Pelo dado: Não — …" com "Usar o dado"; o contador "11 de 11 respondidas: 8 suas, 3 automáticas"; a mudança do dado embaixo da pergunta e o lote com prévia. Carteira: selo "N automáticas" na linha e o aviso da nota que mudou com o dado (30 dias ou até "Entendi"). Critérios: a regra de cada pergunta e o lote da carteira. | Pedido do dono ("facilita o preenchimento"): o dado responde onde a pessoa deixou em branco, nunca por cima dela, e diz de onde veio; tracejado + selo para a cor não ser a única pista. |
 | 2026-12-01 | Nota do checklist sem piso (sins − nãos, pode ser negativa) e peso nota + 1 no aporte. Na Carteira, a nota negativa sai "−2" na tinta neutra do zero, com o selo neutro "⚠ fora do aporte: nota negativa" no lugar do ideal; o nunca avaliado sai "—" em vez de 0. Na folha do ativo, a aba Nota diz o efeito da nota de agora (sem resposta → sem nota, fora; negativa → fora; 0 → ainda recebe, com o menor peso). No plano, o aviso `assets_with_negative_score` e o motivo de classe `negative_scores`, cada um com "Dar nota ao …" quando há um ativo só. | Regra do dono: nota 0 recebe pelo peso e a negativa fica fora. Vermelho seria juízo sobre o ativo; o sinal escrito basta. "0" para quem nunca foi avaliado confundia com a nota 0, que agora recebe. |
