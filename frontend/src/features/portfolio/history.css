@@ -45,7 +45,7 @@
 }
 
 .hist-multiple__now {
-  font-size: 1.1rem;
+  font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
 }
 
@@ -153,7 +153,7 @@
 .hist-stack__swatch {
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .hist-stack__name {

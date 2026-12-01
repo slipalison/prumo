@@ -96,7 +96,7 @@
 }
 
 .has-result .ask__title {
-  font-size: 1.15rem;
+  font-size: var(--text-xl);
 }
 
 .has-result .ask .money-field--hero .money-field__input {
@@ -152,7 +152,7 @@
 }
 
 .registered__title {
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
 }
 
 /* Resultado */
@@ -214,7 +214,7 @@
 
 .plan__subtitle .count-up {
   font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-size: var(--text-2xl);
 }
 
 .plan__income {
@@ -301,7 +301,7 @@
 
 .plan-card__symbol {
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.1;
@@ -340,7 +340,7 @@
 .plan-card__value {
   color: var(--gold-text);
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -460,7 +460,7 @@
 .price-refs__info {
   display: inline-flex;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: var(--text-subtle);
 }
 
@@ -757,7 +757,7 @@
 
 .contribution-form__text strong {
   font-family: var(--font-display);
-  font-size: 1.1rem;
+  font-size: var(--text-xl);
 }
 
 .contribution-form__value {
@@ -787,7 +787,7 @@
 
 .bought-form__text strong {
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: var(--text-xl);
 }
 
 .bought-form__total {
@@ -800,7 +800,7 @@
 .bought-form__total strong {
   color: var(--gold-text);
   font-family: var(--font-display);
-  font-size: 1.4rem;
+  font-size: var(--text-3xl);
 }
 
 .contribution-form__total {
@@ -816,7 +816,7 @@
   justify-self: end;
   color: var(--gold-text);
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: var(--text-3xl);
 }
 
 /* Quanto sai do caixa: sob o total, alinhado com ele, no peso do detalhe. */
@@ -1011,7 +1011,7 @@
 }
 
 .onboarding__title {
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
 }
 
 .onboarding__done {
@@ -1023,7 +1023,7 @@
 /* Ajustes finos do resultado */
 
 .plan > .panel__head .panel__title {
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
 }
 
 .plan-balance .donut__number--sm {
@@ -1037,11 +1037,11 @@
   }
 
   .plan-card__symbol {
-    font-size: 1.1rem;
+    font-size: var(--text-xl);
   }
 
   .plan-card__value {
-    font-size: 1.1rem;
+    font-size: var(--text-xl);
   }
 
   .plan-card__name {

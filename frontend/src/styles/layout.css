@@ -151,7 +151,7 @@
 }
 
 .panel__title {
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 
@@ -486,9 +486,10 @@
   color: var(--success);
 }
 
+/* "A ver": âmbar de aviso, e não o dourado, que é do dinheiro e da ação. */
 .status-pill--attention {
-  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
-  color: var(--gold-text);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
 }
 
 .status-pill--bad {

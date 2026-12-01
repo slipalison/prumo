@@ -115,7 +115,7 @@
 /* Duas classes: vence a regra base da legenda, venha o arquivo dela antes ou depois. */
 .proj-chart__key.proj-bars__key--bar::before {
   height: 10px;
-  border-radius: var(--r-mark);
+  border-radius: var(--r-2xs);
   background: var(--series-context);
 }
 

@@ -108,7 +108,7 @@
   left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--today, 0) / 100);
   width: 2px;
   height: 18px;
-  border-radius: 1px;
+  border-radius: var(--r-2xs);
   background: var(--text);
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -127,7 +127,7 @@
   width: 2px;
   height: 0.9em;
   margin-right: 6px;
-  border-radius: 1px;
+  border-radius: var(--r-2xs);
   background: var(--text);
   vertical-align: -0.1em;
 }
@@ -266,7 +266,7 @@
 .sum-ring__value {
   font-family: var(--font-display);
   /* O número do anel: maior que a escala de texto (sem token acima de --text-lg); exceção única. */
-  font-size: 1.6rem;
+  font-size: var(--text-3xl);
   font-variant-numeric: tabular-nums;
 }
 

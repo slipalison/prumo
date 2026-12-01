@@ -111,7 +111,7 @@
    exibição em tamanho próprio, como .dim-score__percent). */
 .analysis__count {
   font-family: var(--font-display);
-  font-size: 1.35rem;
+  font-size: var(--text-2xl);
   font-weight: 650;
   line-height: 1.15;
 }
@@ -221,7 +221,7 @@
   height: 10px;
   margin-right: 2px;
   border: 1px solid var(--border-strong);
-  border-radius: 3px; /* amostra de legenda de 10 px: o raio do desenho, não da escala de contêiner */
+  border-radius: var(--r-2xs); /* amostra de legenda de 10 px: o raio do desenho, não da escala de contêiner */
   vertical-align: -1px;
 }
 
@@ -826,7 +826,7 @@
 .attention__icon {
   flex: none;
   margin-top: 3px;
-  color: var(--gold-text);
+  color: var(--warning);
 }
 
 .attention-card__foot {

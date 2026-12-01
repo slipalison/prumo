@@ -13,6 +13,10 @@
   --r-lg: 22px;
   --r-md: 16px;
   --r-sm: 12px;
+  /* Os dois passos pequenos: a célula de um mapa ou calendário e o selo de
+     estado (6 px); a ponta de uma barra fina e o quadradinho de legenda (3 px). */
+  --r-xs: 6px;
+  --r-2xs: 3px;
   --r-pill: 999px;
 
   /* Movimento (docs/layout.md, "Movimento"). Os mesmos números de
@@ -63,7 +67,14 @@
   --text-xs: 0.75rem;
   --text-sm: 0.85rem;
   --text-md: 0.92rem;
+  --text-base: 1rem;
   --text-lg: 1.05rem;
+  /* Os números e os títulos que pesam mais: o valor de um cartão, o número de
+     um anel, o título de uma folha. A mesma razão de ~1,13 da escala de baixo. */
+  --text-xl: 1.15rem;
+  --text-2xl: 1.3rem;
+  --text-3xl: 1.5rem;
+  --text-4xl: 2.2rem;
 
   /* Casca: trilho, margens e a largura do conteúdo. */
   --nav-width: 0px;
@@ -107,6 +118,9 @@
   --danger: #ff7d8a;
   --danger-surface: rgba(255, 125, 138, 0.12);
   --info: #8ab4ff;
+  /* O que pede atenção sem ser erro (o selo "a ver"): um âmbar, longe do
+     dourado do dinheiro (distância conferida em palette.test.ts). */
+  --warning: #f59e0b;
   /* O anel de foco: 3:1 ou mais sobre a página, o painel e o vidro (teste em
      tokens.test.ts). No claro o dourado da marca não chega lá; o anel escurece. */
   --focus-ring: #f5c25b;
@@ -204,6 +218,7 @@
   --danger: #c22a3e;
   --danger-surface: rgba(194, 42, 62, 0.09);
   --info: #2457c5;
+  --warning: #b45309;
   --focus-ring: #a86700;
 
   --shadow-lg: 0 30px 60px -30px rgba(30, 41, 80, 0.35), 0 10px 30px -20px rgba(30, 41, 80, 0.25);
@@ -276,6 +291,7 @@
     --danger: #c22a3e;
     --danger-surface: rgba(194, 42, 62, 0.09);
     --info: #2457c5;
+    --warning: #b45309;
     --focus-ring: #a86700;
 
     --shadow-lg: 0 30px 60px -30px rgba(30, 41, 80, 0.35), 0 10px 30px -20px rgba(30, 41, 80, 0.25);

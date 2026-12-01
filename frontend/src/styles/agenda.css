@@ -17,6 +17,9 @@
 }
 
 [data-theme="light"] {
+  /* O dourado da interface some sobre o branco (1,7:1): no claro, o ponto de
+     "Data com" usa o dourado das séries, que passa de 3:1. */
+  --agenda-income_record: var(--series-portfolio);
   --agenda-unusual_income: #be185d;
   --agenda-material_fact: #c2410c;
   --agenda-notice: #4338ca;
@@ -26,6 +29,7 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
+    --agenda-income_record: var(--series-portfolio);
     --agenda-unusual_income: #be185d;
     --agenda-material_fact: #c2410c;
     --agenda-notice: #4338ca;
@@ -77,7 +81,7 @@
 /* O ‹ › é um caractere: no tamanho dos ícones de 20 px dos outros botões
    (exceção à escala de texto, que é para texto corrido). */
 .agenda-period .icon-btn {
-  font-size: 1.5rem;
+  font-size: var(--text-3xl);
   line-height: 1;
 }
 

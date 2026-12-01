@@ -60,7 +60,7 @@ const THEMES = [
 ];
 
 /** As cores de texto que a interface usa sobre os painéis. */
-const TEXT = ["--text", "--text-muted", "--text-subtle", "--gold-text", "--success", "--danger", "--info"];
+const TEXT = ["--text", "--text-muted", "--text-subtle", "--gold-text", "--success", "--danger", "--info", "--warning"];
 
 describe("contraste do texto sobre o painel (AA, 4,5:1, nos dois temas)", () => {
   for (const theme of THEMES) {

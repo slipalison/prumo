@@ -93,7 +93,7 @@
      mesmo tamanho, e o recebido vence pela cor. Hierarquia por cor antes de
      tamanho; a escala `--text-*` para em 1,05 rem, então o número repete o teto
      de `.stat__value` (layout.css) em vez de inventar um passo. */
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -323,7 +323,7 @@
   display: inline-block;
   width: 16px;
   height: 12px;
-  border-radius: var(--r-mark);
+  border-radius: var(--r-2xs);
 }
 
 .income-legend__swatch--received {

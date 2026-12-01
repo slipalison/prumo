@@ -48,7 +48,7 @@
   display: block;
   height: 100%;
   min-width: 2px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
   background: var(--series-context);
   transform-origin: left;
 }
@@ -103,7 +103,7 @@
 .sector-legend__dot {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .sector-legend__name {
@@ -133,7 +133,7 @@
 }
 
 .health-summary__title {
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
 }
 
 /* "2 ativos abaixo do ideal", sob os pontos a ver: a seta e o texto juntos. */

@@ -575,7 +575,7 @@
   width: 12px;
   height: 12px;
   /* Raio de marca de gráfico, o mesmo da barra (abaixo da escala `--r-*`, que é de superfície). */
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .bridge-bars__key.is-contributions {
@@ -677,7 +677,7 @@
   top: 1px;
   bottom: 1px;
   /* Raio de marca de gráfico (abaixo da escala `--r-*`, que é de superfície): quase a metade da espessura. */
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
   background: var(--series-context);
   transition:
     left var(--dur-slow) var(--ease-out),

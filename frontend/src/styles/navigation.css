@@ -241,7 +241,7 @@
 .logo__word {
   font-family: var(--font-display);
   /* O nome da marca é identidade, fora da escala de texto da interface. */
-  font-size: 1.15rem;
+  font-size: var(--text-xl);
   font-weight: 700;
   letter-spacing: -0.02em;
 }

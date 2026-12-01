@@ -162,6 +162,17 @@ describe("cores que não podem se confundir", () => {
     });
   }
 
+  // O selo "a ver" e o ícone de atenção usam o âmbar de aviso: ele não pode
+  // parecer o dourado do dinheiro nem o vermelho do erro.
+  for (const theme of THEMES) {
+    it(`o âmbar de aviso se afasta do dourado e do vermelho no tema ${theme.name}`, () => {
+      const warning = color(theme.vars, "--warning");
+      for (const name of ["--gold", "--gold-text", "--danger"]) {
+        expect(distance(warning, color(theme.vars, name)), name).toBeGreaterThanOrEqual(0.08);
+      }
+    });
+  }
+
   it("no escuro, o dourado da interface também se afasta das classes e das categorias", () => {
     const gold = color(dark, "--gold");
     for (const name of [...CLASSES, ...CATEGORIES]) expect(distance(gold, color(dark, name)), name).toBeGreaterThanOrEqual(0.08);
@@ -201,6 +212,45 @@ describe("as cinco cores do comparador (features/compare/compare.css)", () => {
         for (const b of [...ASSETS.slice(i + 1), "--series-portfolio", "--series-cdi", "--series-context"]) {
           expect(distance(color(theme.vars, a), color(theme.vars, b)), `${a} × ${b}`).toBeGreaterThanOrEqual(0.06);
         }
+      }
+    });
+  }
+});
+
+describe("as cores dos eventos da Agenda (styles/agenda.css)", () => {
+  // Cada tipo de evento tem cor própria (o ponto do calendário, a borda do
+  // filtro), sempre com o nome escrito ao lado: marca, 3:1 sobre as
+  // superfícies. "Corte" e "aumento" são texto do selo: 4,5:1.
+  const agendaCss = read("./agenda.css");
+  // Um token que aponta para outro (`var(--gold)`) vale a cor do outro.
+  const resolve = (vars: Map<string, string>) =>
+    new Map(
+      [...vars].map(([name, value]) => {
+        const ref = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+        return [name, ref ? (vars.get(ref) ?? value) : value] as const;
+      }),
+    );
+  const agendaThemes = [
+    { name: "escuro", vars: resolve(new Map([...dark, ...declared(block(agendaCss, ":root"))])) },
+    { name: "claro", vars: resolve(new Map([...light, ...declared(block(agendaCss, ":root")), ...declared(block(agendaCss, '[data-theme="light"]'))])) },
+  ];
+  const MARKS = ["--agenda-income_record", "--agenda-income_payment", "--agenda-unusual_income", "--agenda-results", "--agenda-material_fact", "--agenda-notice", "--agenda-market_closed"];
+
+  it("o tema do sistema claro repete o claro, cor por cor", () => {
+    const system = declared(block(agendaCss.slice(agendaCss.indexOf("@media (prefers-color-scheme: light)")), ":root:not([data-theme])"));
+    expect([...system]).toEqual([...declared(block(agendaCss, '[data-theme="light"]'))]);
+  });
+
+  for (const theme of agendaThemes) {
+    it(`o ponto de cada tipo de evento sobre as superfícies (3:1) no tema ${theme.name}`, () => {
+      for (const name of MARKS) {
+        for (const on of SURFACES) expect(contrast(color(theme.vars, name), surface(theme.vars, on)), `${name} sobre ${on}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it(`o texto de corte e de aumento (4,5:1) no tema ${theme.name}`, () => {
+      for (const name of ["--agenda-cut", "--agenda-increase"]) {
+        for (const on of SURFACES) expect(contrast(color(theme.vars, name), surface(theme.vars, on)), `${name} sobre ${on}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }

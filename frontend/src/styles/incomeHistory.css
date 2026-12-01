@@ -51,16 +51,6 @@
   }
 }
 
-/* ---------- Raios das marcas pequenas ----------
-   A escala da fundação (`--r-*`) começa em 12 px, redonda demais para uma
-   célula de 28 px ou um quadradinho de legenda. Dois passos, nomeados e usados
-   em toda a Renda (mapa de calor, meses típicos, legendas); candidatos a
-   `tokens.css` na integração. */
-:root {
-  --r-cell: 6px;
-  --r-mark: 3px;
-}
-
 /* ---------- Escolhas ---------- */
 
 /* Os controles em dois grupos com nome: "Ver como" (a visão) e "Recorte" (o dado). */
@@ -264,7 +254,7 @@
 .heatmap__cell {
   height: var(--row-height);
   padding: 0 2px;
-  border-radius: var(--r-cell);
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   text-align: center;
   white-space: nowrap;
@@ -359,7 +349,7 @@
   display: inline-block;
   width: 14px;
   height: 10px;
-  border-radius: var(--r-mark);
+  border-radius: var(--r-2xs);
   vertical-align: middle;
 }
 

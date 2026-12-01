@@ -63,7 +63,7 @@
   /* Mais baixa que a linha padrão: são até dezenas de ativos, e o número cabe. */
   height: calc(var(--row-height) * 0.7);
   padding: 0 2px;
-  border-radius: var(--r-cell);
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   text-align: center;
   white-space: nowrap;
@@ -140,7 +140,7 @@
   display: inline-block;
   width: 14px;
   height: 10px;
-  border-radius: var(--r-mark);
+  border-radius: var(--r-2xs);
 }
 
 .typical__dot {
@@ -233,7 +233,7 @@
     height: auto;
     min-height: 24px;
     padding: 0;
-    border-radius: var(--r-mark);
+    border-radius: var(--r-2xs);
     font-size: var(--text-2xs);
   }
 
@@ -353,7 +353,7 @@
   gap: 1px;
   min-height: var(--touch);
   padding: var(--space-1) 2px;
-  border-radius: var(--r-cell);
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
