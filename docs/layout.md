@@ -1579,3 +1579,68 @@ Capturas: `layout-shots/ux-f3-eng-antes[-claro]` e `ux-f3-eng-depois[-claro]`.
 Movimento provado por sonda (`pw-aporte/f3e-probe.mjs`: valor cru por quadro
 desde que a marca aparece, em carga fria, depois de sair e voltar, na troca de
 janela e com "menos movimento"); interações em `pw-aporte/f3e-shot.mjs`.
+
+## 24. Revisão de usabilidade, etapa final: troca de tela, fundação e acessibilidade
+
+O contrato está em [design.md](design.md) ("Cor: os tokens e o que o teste
+confere", "Movimento", "Acessibilidade" e as decisões de 2026-12-01 da etapa
+final). O que muda no layout e no tempo:
+
+### Troca de tela
+
+Medida no **build de produção com a demonstração** (`vite build --mode demo`,
+o service worker do msw copiado para o `dist`, `vite preview --mode demo`), em
+Chromium sem janela, 1440×900, máquina dividida com outras frentes; 10 saltos
+(trilho e subnavegação, inclusive os que fazem a subnavegação aparecer ou
+sumir) × 3 rodadas; tempo do clique até o quadro em que a coisa aparece.
+
+| | Antes (`7cf25ed`) | Depois |
+|---|---|---|
+| Navegação marcada (mediana) | 77 ms | 78 ms |
+| 1º quadro da tela nova (mediana / pior) | 301 / 693 ms | 78 / 93 ms |
+| Tela nova a meia opacidade (mediana / pior) | 301 / 693 ms | 91 / 133 ms |
+| Tela opaca (mediana / pior) | 413 / 815 ms | 232 / 299 ms |
+| Última mudança no DOM, com as contagens (mediana) | 1.122 ms | 704 ms |
+| CPU ×4 (aparelho modesto): 1º quadro (mediana / pior) | 338 / 800 ms | 137 / 264 ms |
+
+A espera era o `AnimatePresence mode="wait"` do `Shell`: a tela nova só
+montava depois da saída da antiga, e quando a subnavegação aparecia ou sumia
+(Aportar ↔ qualquer área) o botão do `Segmented`, então com `layoutId`,
+animava o deslocamento pela projeção de layout do `motion` e prendia a saída
+por ~0,7 s. A tela nova agora monta no quadro do clique (a montagem custa
+~50–70 ms de React no fio principal nas telas pesadas, medido por trace) e
+entra com o próprio fade; o destaque do segmentado desliza por
+`useSlidingMark`. Testado e descartado: `useDeferredValue` na tela (a
+navegação responder antes e a tela vir depois) deu 95 ms no 1º quadro, pior.
+
+### Altura das telas
+
+Capturas de antes e depois em `layout-shots/ux-final-visual-antes[-claro]` e
+`-depois[-claro]` (1440×900, 1920×1080, iPad e celular 390×844). Nenhuma tela
+ficou mais alta: Carteira 1728 → 1723 px em 1440 e 3225 → 3220 no celular;
+Todas › Carteira 1782 → 1775; Rastreador 1608 → 1554 (a coluna do ativo mais
+larga tira uma linha de metade dos nomes). As outras ficaram iguais ao pixel.
+Os tamanhos soltos que viraram token arredondam para o degrau mais próximo
+sem crescer (1,1rem → `--text-lg`); onde 0,98 virou 1rem, a entrelinha
+compensa.
+
+### O que mais foi medido
+
+- **Menos movimento**: sonda em carga fria nas 37 rotas com
+  `prefers-reduced-motion`: nenhuma entrada a meio caminho (era 1 a 3 quadros
+  no estado de partida), nenhuma transformação com quadro intermediário (o
+  `motion` salta), nenhum desfoque.
+- **Termo e pontuação**: parágrafo estreitado de 1 em 1 px de 140 a 360 px;
+  "Selic" e ")" em linhas diferentes em 9 larguras antes, 0 depois.
+- **Botão do segmentado**: no meio do deslize (92 ms) o `transform` computado
+  está a −75 px do destino; em 450 ms, no lugar.
+- **Alvos de toque** (390, toque): chips, ícones pequenos, links de ação, "x"
+  do comparador, chave "Com proventos", símbolo de ativo nas tabelas e campos
+  densos chegam a 44 px; ficam abaixo só o termo do glossário e o link dentro
+  de frase (a exceção de alvo em linha de texto).
+- **Foco**: Tab por todas as rotas no claro; todo controle tem marca (o anel,
+  ou a borda do campo na cor do anel).
+- **Nome acessível**: nenhum controle sem nome nas 37 rotas (os cinco
+  `MoneyInput` apontados na F5 têm rótulo; não se reproduziu).
+
+Sondas fora do repositório, em `pw-aporte/fin-e-*.mjs`.

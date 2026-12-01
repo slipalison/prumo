@@ -135,13 +135,22 @@ Tudo em `styles/tokens.css`; as telas usam só os nomes. Estrutura:
 | Linhas | `--border`, `--border-strong`, `--border-field` (campo: 3:1) | |
 | Texto | `--text`, `--text-muted`, `--text-subtle` | hierarquia por tom antes de tamanho |
 | Destaque | `--gold-1`, `--gold`, `--gold-2`, `--gold-ink`, `--gold-text` | dinheiro e ação principal |
-| Semânticas | `--success`, `--danger`, `--info` | direção de valor e estado, sempre com sinal, seta ou palavra |
+| Semânticas | `--success`, `--danger`, `--info`, `--warning` | direção de valor e estado, sempre com sinal, seta ou palavra; `--warning` (âmbar) é o "a ver", que não é dinheiro nem erro |
 | Foco | `--focus-ring` | o anel, igual em todo o produto |
 | Séries | `--series-portfolio`, `-cdi`, `-ipca`, `-ibov`, `-ifix`, `-context` | uma cor por coisa (ver "Gráficos e números › Cor") |
 | Classes | `--c-<classe>` | só quando o assunto é a classe |
 | Categorias | `--cat-1` … `--cat-7`, `--cat-other`, `--cat-none` | setor, pagador: sem cor fixa no produto |
 | Sombra e véu | `--shadow-panel`, `--shadow-raised`, `--shadow-md`, `--shadow-lg`, `--scrim` | |
 | Gráfico | `--chart-grid`, `--chart-baseline`, `--chart-label`, `--chart-reference`, `--chart-dim` | estrutura e o recuo de quem não é apontado |
+
+Tamanho e raio também só por token: texto `--text-2xs` (0,7rem), `-xs`
+(0,75), `-sm` (0,85), `-md` (0,92), `-base` (1), `-lg` (1,05) e, para número e
+título que pesam mais, `-xl` (1,15), `-2xl` (1,3), `-3xl` (1,5), `-4xl` (2,2);
+raio `--r-2xs` (3 px: ponta de barra, quadradinho de legenda), `--r-xs` (6 px:
+célula, selo), `--r-sm` 12, `--r-md` 16, `--r-lg` 22, `--r-xl` 28,
+`--r-pill`. Exceções com motivo: o tamanho fluido (`clamp`) dos números de
+destaque e dos títulos de página, os rótulos em px do Sankey (SVG) e os dois
+do trilho do celular, e os raios aninhados da navegação.
 
 Os neutros são azulados (matiz 270), tingidos na direção do fundo. No escuro
 as séries ficam mais claras que no claro (L 0,71–0,82 em OKLCH contra
@@ -153,7 +162,9 @@ temas, com a superfície translúcida pousada sobre `--bg`:
 
 | Par | Mínimo |
 |---|---|
-| Texto (`--text`, `-muted`, `-subtle`, `--gold-text`, `--success`, `--danger`, `--info`) sobre o vidro, o painel opaco e o balão | 4,5:1 |
+| Texto (`--text`, `-muted`, `-subtle`, `--gold-text`, `--success`, `--danger`, `--info`, `--warning`) sobre o vidro, o painel opaco e o balão | 4,5:1 |
+| O âmbar de aviso contra o dourado, o dourado do texto e o vermelho | ΔE ≥ 0,08 |
+| Ponto de cada tipo de evento da Agenda (`--agenda-*`) sobre as três superfícies; o texto de corte e de aumento | 3:1; 4,5:1 |
 | Série, classe e categoria sobre as três superfícies | 3:1 |
 | Anel de foco sobre a página e as três superfícies | 3:1 |
 | Borda de campo sobre as três superfícies | 3:1 |
@@ -201,21 +212,25 @@ lampejo de 1,6 s do preço (que diz o sentido).
 | Entrada de painel, bloco ou item de lista | `<Reveal index>` (`components/Reveal.tsx`, classe `.m-enter`) ou `listItem(index)` no `motion` | sobe 6 px com fade em 200 ms, em cascata |
 | Troca de visão ou de período num painel | **automática**: o `Segmented` dentro de um `Panel` avisa o painel (`components/viewSwap.ts`) e o corpo reentra | fade + 4 px em 200 ms, sem remontar o conteúdo (campo, foco e estado ficam) |
 | A mesma troca fora de um `Panel`, ou quando se quer o gráfico entrando de novo | `<ViewSwap view>` (`.m-view`) | monta o conteúdo de novo: as marcas do gráfico redesenham |
-| Número que muda | `<CountUp>` | conta até o valor com `SPRING.value`; o leitor de tela ouve só o final |
+| Número que muda | `<CountUp>` | conta até o valor em 0,48 s desacelerando (`CHART.draw`, `EASE_OUT`): termina com o gráfico ao lado; nasce em 92% do valor, nunca do zero, e o valor já visto na sessão nasce pronto; o leitor de tela ouve só o final |
 | Carregando | `<Skeleton>`, `<ChartSkeleton height>`, `<RowsSkeleton rows>` | na forma e na altura do que vem (a tela não pula); brilho por `transform` |
 | Folha | `sheetMotion` | sobe 48 px com `SPRING.enter`; sai em 140 ms |
 | Menu, lista de opções | `popoverMotion` | cresce de 0,97 a partir do gatilho em 140 ms; sai em 90 ms |
 | Aviso (toast) | `toastMotion` | sobe 16 px; sai em 140 ms |
-| Tela | `screenTransition` | sai em 90 ms, entra em 200 ms |
+| Tela | `screenTransition` | a nova monta no quadro do clique e entra em 200 ms (fade + 6 px); a antiga sai na hora, sem esperar saída (layout.md, "Troca de tela") |
+| Destaque que desliza entre opções (a placa e o traço da navegação, o botão do segmentado e do Sim/Não, o traço das abas da folha) | `useSlidingMark` | FLIP pelo WAAPI, só `transform`, no compositor: continua liso enquanto a tela nova monta. Não `layoutId`: a projeção de layout do `motion` mede a página a cada troca de tela |
 | Marca que entra desenhando no `motion` | `const enter = useEntrance()` + `initial={enter({ … })}`, com `chartDraw(i)` ou `chartGrow(i)` | nasce no estado final para quem pediu menos movimento |
 
 Regras:
 
 - **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"` segura as
-  transformações; a regra global de `base.css` zera duração **e atraso** de
-  toda animação e transição do CSS; `useEntrance` cobre o que o `motion` anima
-  por atributo (largura, altura, traço, recorte), que o `MotionConfig` deixa
-  passar. Com menos movimento, tudo nasce no estado final.
+  transformações; a regra global de `base.css` tira **toda animação CSS**
+  (`animation: none`, e não uma de 0,01 ms, que passava 1 a 3 quadros pendente
+  no quadro de partida) e deixa as transições instantâneas; `useEntrance`
+  cobre o que o `motion` anima por atributo (largura, altura, traço, recorte),
+  que o `MotionConfig` deixa passar; filtro (desfoque) também passa por ele, e
+  quem o usa troca por um esmaecer (`PlanResult`). Com menos movimento, tudo
+  nasce no estado final.
 - **O teste não espera tempo:** as entradas em CSS não existem no happy-dom e
   o `motion` é pulado (`test/setup.ts`). Texto, número, `aria-label` e tabela
   já estão no primeiro quadro.
@@ -3257,8 +3272,9 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
 - O selo "abaixo do ideal" traz seta e texto; a barra de atual × ideal é só
   desenho (`aria-hidden`), e o texto ao lado diz os dois números.
 - No trilho e na subnavegação, a área e a página de agora levam `aria-current="page"`; a subnavegação é um `nav` com nome ("Páginas de Desempenho").
-- O termo do glossário (`Term`) é um botão com o próprio texto como nome; a explicação entra numa região de status ao abrir, por ponteiro, foco ou toque.
-- Alvos de toque ≥ 44px.
+- O termo do glossário (`Term`) é um botão com o próprio texto como nome; a explicação entra numa região de status ao abrir, por ponteiro, foco ou toque. A pontuação colada nele (")", ",", ":") vai junto para a linha seguinte: `TermText` cola sozinho; em frase escrita à mão, `<Term trailing=")">`. O botão é caixa atômica e o CSS sempre deixa quebrar depois dela, então nenhum truque de CSS (nem "word joiner") resolve: a cola é um `span` sem quebra.
+- Alvos de toque ≥ 44px. No toque (`pointer: coarse`), controle denso de 32–36 px (chip, ícone pequeno, link de ação, "x" do comparador, chave, símbolo de ativo em tabela) alcança 44 px por uma margem invisível (`::after`), sem crescer o desenho; campo de texto denso ganha a altura (não tem `::after`). Link dentro de frase e termo do glossário ficam na exceção de alvo em linha de texto.
+- Campo com foco: borda na cor do anel (3:1) e halo; o campo grande do Aportar troca a linha de baixo para a cor do anel (o dourado da marca tem 1,7:1 sobre o claro).
 - Ícone do ativo: só enfeite (`aria-hidden`, `alt` vazio); nenhuma informação
   depende dele. Iniciais com contraste ≥ 4,5:1 nos dois temas.
 - Cor nunca sozinha: os avisos do teto e do limite são frase com ícone; o
@@ -3360,3 +3376,10 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Matriz: linha e coluna da célula apontada ficam, as outras recuam, e a régua do "Como ler" marca o valor. | 1.156 números sem guia; a régua não dizia onde a célula caía. |
 | 2026-12-01 | Na página "de onde vem", barra, bolha e linha da tabela do mesmo ativo acendem juntas. | Três vistas do mesmo ativo lado a lado sem ligação entre elas. |
 | 2026-12-01 | As bolinhas 1, 2 e 3 da queda também dentro da frase do "Como ler", ligadas às do desenho. | A explicação citava "(1)", "(2)", "(3)" sem mostrar quais eram. |
+| 2026-12-01 | Etapa final: troca de tela sem `AnimatePresence` (a nova monta no quadro do clique, a antiga sai na hora); o botão do segmentado e do Sim/Não deslizam por `useSlidingMark`, não por `layoutId`. | O modo "wait" segurava a tela vazia ~0,3 s (0,7 s quando a subnavegação aparecia ou sumia); medido no build de produção, layout.md § 24. |
+| 2026-12-01 | Degraus de texto acima de `--text-lg` (`-xl` a `-4xl`), `--text-base`, raios `--r-xs`/`--r-2xs` e `--warning`; os valores soltos dos CSS das telas viram token (74 → 5 tamanhos, 66 → 8 raios). | As frentes pediam os passos que faltavam; cada tela inventava o seu 1,1/1,2/1,25 rem. |
+| 2026-12-01 | "A ver" (selo e ícone de atenção da Análise) em âmbar (`--warning`), não em dourado. | O dourado é dinheiro e ação; o aviso disputava com o patrimônio. |
+| 2026-12-01 | Todo chip de escolha (período, nível, ano, valor rápido do Aportar) com o mesmo "escolhido": superfície um passo acima, como o segmentado. | Três desenhos de escolhido em três telas, um deles dourado; o valor já está dourado no campo. |
+| 2026-12-01 | `CountUp`: 0,48 s desacelerando, nasce em 92% do valor, valor já visto na sessão nasce pronto. | A mola assentava os centavos em 1,5–2 s (o número divergia do título) e o patrimônio contava do zero a cada volta à Carteira. |
+| 2026-12-01 | Menos movimento: `animation: none` em vez de 0,01 ms; os cartões do plano só esmaecem (sem desfoque). | A animação curtíssima mostrava o quadro de partida por 1 a 3 quadros; o desfoque escapava do `MotionConfig`. |
+| 2026-12-01 | Gráficos que não são linha: um padrão só de ponteiro e teclado, sem primitiva nova. Uma parada de Tab por desenho; ← → (e ↑ ↓ onde há duas dimensões) andam pelas marcas, Home/End vão às pontas, Esc sai; a marca apontada fica e as outras recuam a `--chart-dim` (`.chart-marks`/`.chart-mark`); o balão é o `ChartTooltip`. Barras: `features/income/useBarPointer.ts`; grade (mapa de calor, meses típicos): `features/income/useCross.ts`, só ponteiro e foco por célula; bolhas do Risco: o controle por `input` escondido do `BubbleChart`. | Unir os três num hook comum pedia mexer em seis gráficos de quatro telas no fim da revisão, com risco de regressão de teclado; o comportamento visível já é o mesmo. As bolhas dos Resultados ainda não têm teclado (pendência). |
