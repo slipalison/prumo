@@ -1,12 +1,16 @@
 import type { Risk } from "../../api/riskTypes";
 import { Legend, type LegendItem } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { tickDigits } from "../../lib/chartScale";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent } from "../../lib/format";
+import { useMoney } from "../../lib/privacy";
 import { formatVolatility, windowLabel } from "./riskFormat";
-import { lastNumber, volatilitySubtitle, volatilityTitle } from "./riskStory";
+import { rollingHow } from "./riskHowTo";
+import { lastNumber, rollingReading, volatilitySubtitle, volatilityTitle } from "./riskStory";
+import { TermIn } from "./TermIn";
 import "./riskViews.css";
 
 const LINE = {
@@ -24,7 +28,9 @@ const LINE = {
  * motivo.
  */
 export function RollingVolatilityPanel({ risk }: Readonly<{ risk: Risk }>) {
+  const money = useMoney();
   const days = risk.limits.rolling_days;
+  const how = rollingHow(days);
   const points = risk.rolling_volatility;
   const title = volatilityTitle(points, days);
   const info = `Cada ponto é a volatilidade dos ${days} pregões que terminam naquela data (desvio-padrão dos retornos diários × √252), a mesma conta do número do topo, que olha a janela inteira. Por isso a ponta da linha, os últimos ${days} pregões, não é igual ao número do topo. Quando a linha sobe, os últimos meses oscilaram mais que os anteriores; não diz o que vem depois.`;
@@ -34,11 +40,12 @@ export function RollingVolatilityPanel({ risk }: Readonly<{ risk: Risk }>) {
   const hasIndex = index.some((v) => v !== null);
   if (points.length < 2 || (!hasOwn && !hasIndex)) {
     return (
-      <Panel title={title} info={info} infoLabel="Como ler a volatilidade móvel">
+      <Panel title={title} info={info} infoLabel="Como se calcula a volatilidade móvel">
         <p className="field__hint">
           A linha precisa de {days} pregões de série dentro da janela de {windowLabel(risk.window)}: com menos, a
           oscilação do período não mostra como ela mudou.
         </p>
+        <HowToRead measures={how.measures} scale={how.scale} />
       </Panel>
     );
   }
@@ -76,9 +83,9 @@ export function RollingVolatilityPanel({ risk }: Readonly<{ risk: Risk }>) {
   return (
     <Panel
       title={title}
-      subtitle={volatilitySubtitle(points, days, indexName)}
+      subtitle={<TermIn text={volatilitySubtitle(points, days, indexName)} word={`últimos ${days} pregões`} id="movel" />}
       info={info}
-      infoLabel="Como ler a volatilidade móvel"
+      infoLabel="Como se calcula a volatilidade móvel"
       className="rolling-card"
     >
       <LineChart
@@ -98,6 +105,11 @@ export function RollingVolatilityPanel({ risk }: Readonly<{ risk: Risk }>) {
       <div className="risk-legend">
         <Legend items={legend} />
       </div>
+      <HowToRead
+        yours={rollingReading(points, days, risk.limits.trading_days_per_year, money) ?? undefined}
+        measures={how.measures}
+        scale={how.scale}
+      />
     </Panel>
   );
 }

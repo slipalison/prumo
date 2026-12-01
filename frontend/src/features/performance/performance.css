@@ -160,6 +160,34 @@
   font-size: clamp(0.9rem, 2.6cqi, 1.05rem);
 }
 
+/* Os números do patrimônio em dois grupos com nome ("Hoje" e a ponte do período), um embaixo do outro. */
+.worth-numbers {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stat-group {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.stat-group__label {
+  margin: 0;
+  padding-inline: var(--space-1);
+}
+
+/* Os números da rentabilidade (o período do chip e desde o início) em cima do gráfico, lado a lado. */
+.return-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2);
+}
+
+.return-stats .stat {
+  padding: var(--space-2) var(--space-3);
+}
+
 /* Os rótulos da ponta trazem valores em reais ("Patrimônio R$ 116,6 mil"): a coluna deles é mais larga. */
 .worth-card {
   --chart-ends: 11.5rem;

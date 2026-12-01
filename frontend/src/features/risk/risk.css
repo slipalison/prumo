@@ -48,6 +48,43 @@
   font-size: var(--text-sm);
 }
 
+/* A faixa de números e o "como ler" da volatilidade são um bloco só: mais perto um do outro do que do resto. */
+.risk__summary {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* O "como ler" fecha o painel: em painéis da mesma linha, todos terminam nele, na mesma altura. */
+.risk .panel > .panel__body {
+  flex: 1;
+}
+
+.risk .panel__body > .how-to-read {
+  margin-top: auto;
+}
+
+/* Na tabela de borda a borda (painel `flush`), o "como ler" ganha o recuo que o corpo não tem. */
+.risk .panel__body > .risk-table__how {
+  margin: 0 var(--pad-panel) var(--pad-panel);
+}
+
+/* O "Como ler" da matriz: a régua da tinta em tamanho de texto, sobre a frase que a explica. */
+.corr-how {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.corr-how .corr-scale {
+  max-width: 32rem;
+  margin-bottom: 0;
+}
+
+.corr-how .corr-scale__labels {
+  color: inherit;
+  font-size: inherit;
+}
+
 .risk .stat__note {
   display: block;
   color: var(--text-subtle);
@@ -744,7 +781,7 @@
     content: attr(data-label);
   }
 
-  .risk-table.data-table--stack td[data-label="Queda máxima"] {
+  .risk-table.data-table--stack td[data-label="Maior queda"] {
     grid-column: span 2;
   }
 

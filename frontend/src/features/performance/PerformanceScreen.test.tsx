@@ -57,10 +57,28 @@ async function open() {
   return rendered;
 }
 
-/** Um dos números do topo (o rótulo é o `dt`; o número, o detalhe e o ⓘ ficam na mesma caixa). */
+/** Os números da rentabilidade (o período do chip e desde o início), em cima do gráfico dela. */
+async function returnStats() {
+  await screen.findByRole("region", { name: RETURNS });
+  return waitFor(() => {
+    const strip = document.querySelector<HTMLElement>(".return-stats");
+    if (!strip) throw new Error("Sem os números da rentabilidade");
+    return strip;
+  });
+}
+
+/**
+ * Um dos números que antes ficavam no resumo do topo e hoje moram junto do
+ * gráfico que os desenha: a rentabilidade (do período e desde o início) no
+ * painel dela; patrimônio, aplicado, ganho e proventos no grupo "Hoje" do
+ * painel do patrimônio. O rótulo é o `dt`; o número, o detalhe e o ⓘ ficam na
+ * mesma caixa.
+ */
 async function stat(label: string) {
-  const summary = await screen.findByRole("region", { name: "Resumo do desempenho" });
-  return within(summary).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
+  const scope = ["Patrimônio", "Aplicado", "Ganho", "Proventos"].includes(label)
+    ? within(await screen.findByRole("region", { name: WORTH })).getByRole("group", { name: "Hoje" })
+    : await returnStats();
+  return within(scope).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
 }
 
 /** O título dos sinais vitais (a resposta da tela nos 12 meses), quando ele já tem o número. */
@@ -218,7 +236,13 @@ describe("Desempenho", () => {
     serve(worthFixture(), perfFixture());
     await open();
     const returns = await screen.findByRole("region", { name: "A carteira rendeu 1.215% do CDI desde 23/11/2026" });
-    expect(returns).toHaveAccessibleDescription("Rentabilidade acumulada, de 23/11/2026 a 25/11/2026");
+    // O subtítulo apresenta o método e cada índice com o termo do glossário (a marca pode ganhar um espaço no nome acessível).
+    expect(returns).toHaveAccessibleDescription(
+      /^Rentabilidade acumulada pelo método de cotas ?, contra CDI ?, IPCA ?, Ibovespa ? e IFIX ?, de 23\/11\/2026 a 25\/11\/2026$/,
+    );
+    for (const name of ["método de cotas", "CDI", "IPCA", "Ibovespa", "IFIX"]) {
+      expect(within(returns).getAllByRole("button", { name }).filter((button) => button.classList.contains("term"))).toHaveLength(1);
+    }
     // O resumo do leitor de tela começa pela conclusão.
     expect(within(returns).getByRole("img", { name: /^A carteira rendeu 1\.215% do CDI desde 23\/11\/2026\. Rentabilidade acumulada/ })).toBeInTheDocument();
     const plot = within(returns).getByTestId("chart-plot");
@@ -246,7 +270,7 @@ describe("Desempenho", () => {
     const plot = () => within(returns).getByTestId("chart-plot");
     expect(plot().querySelectorAll("[data-series]")).toHaveLength(5);
     expect(plot().querySelector('[data-series="ifix"]')).not.toBeNull();
-    const ibov = within(returns).getByRole("button", { name: /Ibovespa/ });
+    const ibov = within(within(returns).getByRole("list", { name: "Linhas do gráfico" })).getByRole("button", { name: /Ibovespa/ });
     expect(ibov).toHaveAttribute("aria-pressed", "true");
     await user.click(ibov);
     expect(ibov).toHaveAttribute("aria-pressed", "false");
@@ -295,8 +319,7 @@ describe("Desempenho", () => {
     }
     // Em "Tudo", o período escolhido é desde o início: um número só, não dois iguais.
     expect(await stat("Desde o início")).toBeInTheDocument();
-    const summary = screen.getByRole("region", { name: "Resumo do desempenho" });
-    expect(within(summary).getAllByText("Desde o início", { selector: "dt" })).toHaveLength(1);
+    expect(within(await returnStats()).getAllByText("Desde o início", { selector: "dt" })).toHaveLength(1);
   });
 
   it("o chip troca juntos a resposta do topo, o título do gráfico e o primeiro número", async () => {

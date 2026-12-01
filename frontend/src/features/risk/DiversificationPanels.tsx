@@ -1,45 +1,54 @@
+import type { ReactNode } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { errorMessage } from "../../api/client";
-import { useDiversification } from "../../api/risk";
 import type { Diversification, DiversificationWindow, RiskWindow } from "../../api/riskTypes";
 import { GlassCard } from "../../components/GlassCard";
+import { HowToRead } from "../../components/HowToRead";
 import { Grid, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { describeCoefficient, formatCoefficient, windowLabel } from "./riskFormat";
-import { averageTitle, oppositeTitle } from "./riskStory";
+import { AVERAGE_HOW, OPPOSITE_HOW } from "./riskHowTo";
+import { averageReading, averageTitle, oppositeReading, oppositeTitle } from "./riskStory";
 import "./riskViews.css";
 
+type DiversificationRowProps = {
+  /** `GET /risk/diversification`, pedido pela página (que também tira dele a resposta do topo): um pedido só. */
+  query: UseQueryResult<Diversification>;
+  selected: RiskWindow;
+  /** O painel dos pares que mais andam juntos (vem do `/risk`): fica no meio, entre a média e os opostos. */
+  children: ReactNode;
+};
+
 /**
- * A diversificação do risco, em dois painéis lado a lado: a correlação média
- * dos pares em cada janela (os ativos andam mais juntos que antes?) e os
- * pares que menos andam juntos na janela escolhida (quem amortece?). Os
- * números vêm do servidor numa consulta só (`GET /risk/diversification`), com
- * a mesma conta de cada janela do `/risk`.
+ * A linha de cima da página "o que anda junto", do geral ao particular: a
+ * correlação média dos pares em cada janela (a resposta da página), os pares
+ * que mais andam juntos (`children`) e os que andam em sentido oposto. A
+ * média e os opostos vêm do servidor numa consulta só
+ * (`GET /risk/diversification`), com a mesma conta de cada janela do `/risk`;
+ * o carregando e o erro são só deles, e os pares do meio seguem na tela.
  */
-export function DiversificationRow({ selected }: Readonly<{ selected: RiskWindow }>) {
-  const query = useDiversification();
-  if (query.isPending) {
-    return (
-      <output className="risk__loading" aria-label="Carregando a diversificação">
-        <Skeleton height={220} radius={22} />
-      </output>
-    );
-  }
-  if (query.isError) {
-    return (
-      <GlassCard as="section" className="state-card" role="alert">
-        <h2 className="state-card__title">Não consegui carregar a diversificação</h2>
-        <p className="state-card__text">{errorMessage(query.error)}</p>
-        <MagneticButton onClick={() => void query.refetch()}>Tentar de novo</MagneticButton>
-      </GlassCard>
-    );
-  }
+export function DiversificationRow({ query, selected, children }: Readonly<DiversificationRowProps>) {
   return (
-    <Grid cols={2}>
-      <CorrelationAveragePanel data={query.data} selected={selected} />
-      <OppositePairsPanel data={query.data} selected={selected} />
+    <Grid cols={3}>
+      {query.isPending && (
+        <output className="risk__loading" aria-label="Carregando a diversificação">
+          <Skeleton height={220} radius={22} />
+        </output>
+      )}
+      {query.isError && (
+        <GlassCard as="section" className="state-card" role="alert">
+          <h2 className="state-card__title">Não consegui carregar a diversificação</h2>
+          <p className="state-card__text">{errorMessage(query.error)}</p>
+          <MagneticButton onClick={() => void query.refetch()}>Tentar de novo</MagneticButton>
+        </GlassCard>
+      )}
+      {query.data && <CorrelationAveragePanel data={query.data} selected={selected} />}
+      {children}
+      {query.data && <OppositePairsPanel data={query.data} selected={selected} />}
     </Grid>
   );
 }
@@ -61,8 +70,12 @@ export function CorrelationAveragePanel({ data, selected }: PanelProps) {
   return (
     <Panel
       title={title}
-      subtitle="Média simples da correlação entre todos os pares de ativos, por janela; a janela escolhida em destaque"
-      info={`Para cada janela, a média da correlação dos retornos diários de todos os pares de ativos que têm pelo menos ${data.min_common} pregões em comum nela (a matriz de baixo, janela a janela). Perto de 1: os ativos sobem e caem juntos, e diversificam pouco; perto de 0: andam sem relação; negativa: andam em sentido oposto. É retrato do passado, não previsão. Cada janela conta só os ativos que já tinham histórico nela, e a média é simples, sem ponderar pelo peso.`}
+      subtitle={
+        <>
+          Média simples da <Term>correlação</Term> entre todos os pares de ativos, por janela; a janela escolhida em destaque
+        </>
+      }
+      info={`Para cada janela, a média da correlação dos retornos diários de todos os pares de ativos que têm pelo menos ${data.min_common} pregões em comum nela (a matriz de baixo, janela a janela). Perto de 1: os ativos sobem e caem juntos; perto de 0: andam sem relação; negativa: andam em sentido oposto. É retrato do passado, não previsão. Cada janela conta só os ativos que já tinham histórico nela, e a média é simples, sem ponderar pelo peso.`}
       infoLabel="Como se calcula a correlação média"
     >
       {any ? (
@@ -76,6 +89,7 @@ export function CorrelationAveragePanel({ data, selected }: PanelProps) {
           A média aparece com dois ativos que tenham pelo menos {data.min_common} pregões em comum na janela.
         </p>
       )}
+      <HowToRead yours={averageReading(data.windows, selected) ?? undefined} measures={AVERAGE_HOW.measures} scale={AVERAGE_HOW.scale} />
     </Panel>
   );
 }
@@ -109,7 +123,11 @@ export function OppositePairsPanel({ data, selected }: PanelProps) {
   return (
     <Panel
       title={oppositeTitle(window)}
-      subtitle={`Os pares com a menor correlação em ${windowLabel(selected)}; abaixo de zero, andam em sentido oposto`}
+      subtitle={
+        <>
+          Os pares com a menor <Term>correlação</Term> em {windowLabel(selected)}; abaixo de zero, andam em sentido oposto
+        </>
+      }
       info="Os menores valores da matriz de correlação da janela, fora a diagonal: os pares que menos subiram e caíram nos mesmos pregões. Só abaixo de −0,2 o par anda de fato em sentido oposto; entre −0,2 e 0,2 não há relação clara. É o que aconteceu na janela, não uma garantia de que um amorteça o outro."
       infoLabel="De onde saem os pares opostos"
     >
@@ -130,6 +148,7 @@ export function OppositePairsPanel({ data, selected }: PanelProps) {
           ))}
         </ol>
       )}
+      <HowToRead yours={oppositeReading(window) ?? undefined} measures={OPPOSITE_HOW.measures} scale={OPPOSITE_HOW.scale} />
     </Panel>
   );
 }

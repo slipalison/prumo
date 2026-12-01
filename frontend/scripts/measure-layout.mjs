@@ -109,6 +109,9 @@ const SCREENS = [
   { id: "agenda-noticias", path: "agenda/noticias" },
   { id: "desempenho", path: "desempenho" },
   { id: "desempenho-risco", path: "desempenho/risco" },
+  // As outras duas páginas do Risco (a tela foi dividida em três; o `id` antigo é a primeira).
+  { id: "desempenho-risco-anda-junto", path: "desempenho/risco-anda-junto" },
+  { id: "desempenho-risco-de-onde-vem", path: "desempenho/risco-de-onde-vem" },
   { id: "analise", path: "analise" },
   { id: "analise-referencias", path: "analise/referencias" },
   { id: "analise-resultados", path: "analise/resultados" },

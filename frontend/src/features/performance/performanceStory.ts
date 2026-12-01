@@ -128,10 +128,19 @@ export function returnTitle(perf: Performance, period: PerformancePeriod): strin
   return `A carteira rendeu ${formatSignedPercent(value, 2)} ${span}`;
 }
 
-/** O que o gráfico mede, sob o título: "Rentabilidade acumulada, de 25/11/2025 a 25/11/2026". */
+/** O que o gráfico mede, sob o título: "Rentabilidade acumulada, de 25/11/2025 a 25/11/2026" (o cartão de compartilhar usa esta forma). */
 export function returnSubtitle(perf: Performance): string {
   if (!perf.window) return "Rentabilidade acumulada no período";
   return `Rentabilidade acumulada, de ${isoDay(perf.window.from, true)} a ${isoDay(perf.window.to, true)}`;
+}
+
+/**
+ * O fim do subtítulo do gráfico de rentabilidade, depois do que ele mede e
+ * contra o quê: ", de 25/11/2025 a 25/11/2026" (", no período" sem janela).
+ */
+export function returnRange(perf: Performance): string {
+  if (!perf.window) return ", no período";
+  return `, de ${isoDay(perf.window.from, true)} a ${isoDay(perf.window.to, true)}`;
 }
 
 /**
@@ -155,6 +164,15 @@ export function marketTitle(bridge: NetWorthBridge | null, period: PerformancePe
     flows = `, com ${money.compact(Math.abs(bridge.contributions))} retirados`;
   }
   return `O mercado ${verb} ${money.compact(Math.abs(bridge.market))}${flows} ${span}`;
+}
+
+/**
+ * O nome do grupo de números da ponte, pelo período do chip: "Em 12 meses",
+ * "No mês", "Desde 27/03/2026" (série mais nova que o período) e "Desde o
+ * começo" quando a janela começa do zero.
+ */
+export function bridgeLabel(bridge: NetWorthBridge, period: PerformancePeriod): string {
+  return capitalize(bridge.from ? periodPhrase(period, { from: bridge.from, to: bridge.to }) : "desde o começo");
 }
 
 /**
@@ -214,14 +232,41 @@ export function rollingTitle(windows: readonly RollingWindow[]): string {
   return `Em ${above} das últimas ${total} janelas de 12 meses, a carteira rendeu acima do CDI`;
 }
 
-/** O que o gráfico de 12 meses móveis mede, com o primeiro e o último fim de mês. */
-export function rollingSubtitle(windows: readonly RollingWindow[]): string {
-  const measured = "Rentabilidade em 12 meses contra o CDI da mesma janela (diferença composta, em %), a cada fim de mês";
+/**
+ * O fim do subtítulo dos 12 meses móveis, depois do que o gráfico mede: o
+ * primeiro e o último fim de mês (", de dez/2025 a nov/2026"; ": nov/2026" com
+ * uma janela só; nada sem janela).
+ */
+export function rollingRange(windows: readonly RollingWindow[]): string {
   const first = windows[0];
   const last = windows.at(-1);
-  if (!first || !last) return measured;
-  if (first === last) return `${measured}: ${isoMonthLabel(last.end)}`;
-  return `${measured}, de ${isoMonthLabel(first.end)} a ${isoMonthLabel(last.end)}`;
+  if (!first || !last) return "";
+  if (first === last) return `: ${isoMonthLabel(last.end)}`;
+  return `, de ${isoMonthLabel(first.end)} a ${isoMonthLabel(last.end)}`;
+}
+
+/**
+ * "O seu número" dos 12 meses móveis (docs/design.md, "Como ler"): em quantos
+ * períodos de 12 meses a carteira terminou acima do CDI e onde está o mais
+ * recente ("Dos 13 períodos de 12 meses medidos, a carteira terminou acima do
+ * CDI em 9; no mais recente (dez/2025 a nov/2026), ficou 0,57% abaixo do
+ * CDI."). Com poucos períodos (menos de 12), só o mais recente, dizendo que
+ * ainda são poucos; com menos de dois, `null` (o gráfico nem aparece).
+ */
+export function rollingReading(windows: readonly RollingWindow[]): string | null {
+  const last = windows.at(-1);
+  if (!last || windows.length < 2) return null;
+  const span = `${isoMonthLabel(last.first)} a ${isoMonthLabel(last.end)}`;
+  const side = direction(last.excess);
+  const where =
+    side === "flat" ? "empatou com o CDI" : `ficou ${formatPercent(Math.abs(last.excess), 2)} ${relationWord(side)} do CDI`;
+  const total = windows.length;
+  if (total < ROLLING_MIN_WINDOWS) {
+    return `No período de 12 meses mais recente (${span}), a carteira ${where}. Ainda são ${total} períodos medidos: poucos para dizer se isso se repete.`;
+  }
+  const above = windows.filter((w) => direction(w.excess) === "up").length;
+  const count = above === 0 ? "em nenhum" : `em ${above === total ? "todos" : above}`;
+  return `Dos ${total} períodos de 12 meses medidos, a carteira terminou acima do CDI ${count}; no mais recente (${span}), ${where}.`;
 }
 
 /**
@@ -296,4 +341,52 @@ export function attributionTitle(
   if (direction(top.contribution) !== "up") return fallback;
   const lead = `${gave(top)} dos ${formatPercent(total, 2)} da carteira ${span}`;
   return bottom.contribution <= -negative ? `${lead}; ${took(bottom)}` : lead;
+}
+
+/** O valor de exemplo de "O seu número": "cada R$ 100". */
+const SAMPLE = 100;
+
+/**
+ * "O seu número" da contribuição (docs/design.md, "Como ler"): a rentabilidade
+ * e as contribuições em dinheiro de exemplo, porque ponto percentual é
+ * exatamente isso ("Cada R$ 100,00 que estava na carteira no começo virou
+ * R$ 113,95 em 12 meses; dos R$ 13,95 de ganho, R$ 5,61 vieram de Renda Fixa,
+ * e Criptomoedas tirou R$ 0,56."). Na queda, quem mais tirou vem primeiro. O
+ * exemplo é sobre R$ 100, nunca sobre o patrimônio; ainda assim passa por
+ * `useMoney()`: com o olho fechado a frase sai em percentual e pontos, sem R$.
+ * Sem linha ou sem dia medido, `null`.
+ */
+export function attributionReading(
+  lines: readonly ContributionLine[],
+  total: number | null,
+  period: PerformancePeriod,
+  window: Performance["window"],
+  money: Money,
+): string | null {
+  if (total === null || lines.length === 0 || !window || window.from === window.to) return null;
+  const sorted = [...lines].sort((a, b) => b.contribution - a.contribution);
+  const top = sorted[0];
+  const bottom = sorted.at(-1);
+  if (!top || !bottom) return null;
+  const span = periodPhrase(period, window);
+  const amount = (points: number) => (money.hidden ? formatPoints(Math.abs(points), 2) : money.brl((SAMPLE * Math.abs(points)) / 100));
+  const gave = direction(top.contribution) === "up" ? top : null;
+  const took = direction(bottom.contribution) === "down" ? bottom : null;
+  const fell = direction(total) === "down";
+  const head = money.hidden
+    ? `A carteira ${fell ? "caiu" : "rendeu"} ${formatPercent(Math.abs(total), 2)} ${span}`
+    : `Cada ${money.brl(SAMPLE)} que estava na carteira no começo virou ${money.brl(SAMPLE + total)} ${span}`;
+  // "0,90 p.p." já termina em ponto: a frase não ganha outro.
+  const sentence = (text: string) => (text.endsWith(".") ? text : `${text}.`);
+  if (fell) {
+    if (!took) return sentence(head);
+    const back = gave ? `, e ${gave.label} devolveu ${amount(gave.contribution)}` : "";
+    return sentence(`${head}; ${took.label} tirou ${amount(took.contribution)}${back}`);
+  }
+  if (!gave) return sentence(head);
+  const share = money.hidden
+    ? `${amount(gave.contribution)} vieram de ${gave.label}`
+    : `dos ${amount(total)} de ganho, ${amount(gave.contribution)} vieram de ${gave.label}`;
+  const minus = took ? `, e ${took.label} tirou ${amount(took.contribution)}` : "";
+  return sentence(`${head}; ${share}${minus}`);
 }

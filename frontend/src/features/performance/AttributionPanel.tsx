@@ -3,16 +3,20 @@ import { errorMessage } from "../../api/client";
 import { usePerformanceAttribution } from "../../api/performance";
 import type { AssetAttribution, Attribution, PerformancePeriod } from "../../api/performanceTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
 import { chartGrow } from "../../lib/motion";
+import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { assetBars, partialNote, type BarRow, type Range } from "./attributionRows";
-import { attributionTitle, TITLE_NEGATIVE_PP, type ContributionLine } from "./performanceStory";
+import { ATTRIBUTION_HOW } from "./performanceHowTo";
+import { attributionReading, attributionTitle, TITLE_NEGATIVE_PP, type ContributionLine } from "./performanceStory";
 
 type View = "classes" | "assets";
 
@@ -36,6 +40,7 @@ const INFO =
  * que mais tiraram, os outros somados, e a tabela inteira aberta embaixo.
  */
 export function AttributionPanel({ period }: Readonly<{ period: PerformancePeriod }>) {
+  const money = useMoney();
   const query = usePerformanceAttribution(period);
   const [view, setView] = useViewChoice<View>(ATTRIBUTION_VIEW, ["classes", "assets"], "classes");
   const data = query.data;
@@ -50,12 +55,11 @@ export function AttributionPanel({ period }: Readonly<{ period: PerformancePerio
       className="attribution-card"
       title={title}
       subtitle={
-        range
-          ? `Contribuição de ${who} para a rentabilidade da carteira, em pontos percentuais, de ${isoDay(
-              range.from,
-              true,
-            )} a ${isoDay(range.to, true)}`
-          : `Contribuição de ${who} para a rentabilidade da carteira, em pontos percentuais`
+        <>
+          <Term id="atribuicao">Contribuição</Term> de {who} para a rentabilidade da carteira, em{" "}
+          <Term id="pp">pontos percentuais</Term>
+          {range && `, de ${isoDay(range.from, true)} a ${isoDay(range.to, true)}`}
+        </>
       }
       info={INFO}
       infoLabel="Como se calcula a contribuição"
@@ -71,6 +75,11 @@ export function AttributionPanel({ period }: Readonly<{ period: PerformancePerio
         </div>
       )}
       {data && <AttributionView data={data} view={view} title={title} />}
+      <HowToRead
+        yours={(data && attributionReading(lines, data.total_pp, period, data.window, money)) ?? undefined}
+        measures={ATTRIBUTION_HOW.measures}
+        scale={ATTRIBUTION_HOW.scale}
+      />
     </Panel>
   );
 }

@@ -62,7 +62,7 @@ const ORDER: readonly VitalId[] = ["return", "volatility", "drawdown", "goal", "
 
 const LABEL: Record<VitalId, string> = {
   return: "Rentabilidade",
-  volatility: "Oscilação",
+  volatility: "Volatilidade",
   drawdown: "Queda desde o pico",
   goal: "Distância da meta",
   concentration: "Concentração",
@@ -197,7 +197,7 @@ export function VitalSigns({ performance, risk, allocation, income, incomeHistor
       className="vital-signs"
       title={headline ?? "Sinais vitais da carteira"}
       subtitle="Últimos 12 meses. Cada número leva à visão que o detalha; o traço é a mesma janela, com a ponta em dourado."
-      info="Seis números que respondem juntos como a carteira está: rentabilidade contra o CDI, oscilação contra o Ibovespa, distância do pico, distância das metas, concentração e renda. Cada um sai da mesma conta da tela que o detalha. É retrato do passado, sem nota nem recomendação."
+      info="Seis números que respondem juntos como a carteira está: rentabilidade contra o CDI, volatilidade contra o Ibovespa, distância do pico, distância das metas, concentração e renda. Cada um sai da mesma conta da tela que o detalha. É retrato do passado, sem nota nem recomendação."
       infoLabel="Sobre os sinais vitais"
     >
       <StatStrip items={items} inset />

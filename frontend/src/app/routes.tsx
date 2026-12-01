@@ -30,6 +30,8 @@ import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
 import { PortfoliosSettings } from "../features/portfolios/PortfoliosSettings";
 import { ResultsScreen } from "../features/results/ResultsScreen";
 import { RiskScreen } from "../features/risk/RiskScreen";
+import { RiskSourcesScreen } from "../features/risk/RiskSourcesScreen";
+import { RiskTogetherScreen } from "../features/risk/RiskTogetherScreen";
 import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
 import type { NavArea } from "./navigation";
 import { IconAll, IconMarket, IconTax } from "./navIcons";
@@ -217,9 +219,23 @@ export const NAV_AREAS = [
       {
         id: "risco",
         label: "Risco",
-        description: "Quanto a carteira e cada ativo oscilam, a maior queda, quais ativos andam juntos e de onde vem o risco.",
-        keywords: ["volatilidade", "oscilação", "queda máxima", "drawdown", "correlação", "risco e retorno", "diversificação", "parte do risco", "matriz"],
+        description: "Quanto a carteira oscila e a maior queda dela, contra o Ibovespa; a correlação e a origem do risco ficam nas duas páginas ao lado.",
+        keywords: ["volatilidade", "oscilação", "maior queda", "queda máxima", "queda desde o pico", "drawdown", "volatilidade móvel", "como ler o risco"],
         Screen: RiskScreen,
+      },
+      {
+        id: "risco-anda-junto",
+        label: "Risco: o que anda junto",
+        description: "Quais ativos sobem e caem nos mesmos dias: a correlação média, os pares mais juntos, os opostos e a matriz inteira.",
+        keywords: ["correlação", "correlação média", "pares", "sentido oposto", "matriz de correlação", "diversificação", "andam juntos"],
+        Screen: RiskTogetherScreen,
+      },
+      {
+        id: "risco-de-onde-vem",
+        label: "Risco: de onde vem",
+        description: "Quanto do risco da carteira vem de cada ativo contra o peso dele, o risco × retorno de todos e a tabela por ativo.",
+        keywords: ["parte do risco", "risco e retorno", "risco por ativo", "volatilidade por ativo", "pesos de hoje", "contribuição ao risco"],
+        Screen: RiskSourcesScreen,
       },
     ],
   },

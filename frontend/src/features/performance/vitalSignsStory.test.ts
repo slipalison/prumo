@@ -100,7 +100,7 @@ describe("sinais vitais: oscilação e queda (o /risk de 12 meses)", () => {
       portfolio: base.portfolio && { ...base.portfolio, volatility_percent: null, returns: 12 },
     });
     expect(short.value).toBe(NO_VALUE);
-    expect(short.notes).toEqual(["A oscilação precisa de 20 pregões de série (há 12)."]);
+    expect(short.notes).toEqual(["A volatilidade precisa de 20 pregões de série (há 12)."]);
   });
 
   it("a queda é a distância de hoje até o pico da janela, com a maior queda ao lado", () => {

@@ -1,13 +1,16 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
+import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { direction } from "../../lib/story";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
-import { monthsTitle, rollingSubtitle, rollingTitle } from "./performanceStory";
+import { ROLLING_HOW } from "./performanceHowTo";
+import { monthsTitle, rollingRange, rollingReading, rollingTitle } from "./performanceStory";
 import { RollingCdiChart } from "./RollingCdiChart";
 import { rollingWindows } from "./rollingCdi";
 
@@ -50,9 +53,21 @@ export function YearByYearPanel({ perf }: Readonly<{ perf: Performance }>) {
   const measured =
     mode === "year" ? "Rentabilidade de cada mês e do ano" : "Rentabilidade acumulada do começo da série ao fim de cada mês";
   const title = rolling ? rollingTitle(windows) : monthsTitle(perf, compare?.code ?? null);
-  let subtitle = compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured;
-  if (rolling) subtitle = rollingSubtitle(windows);
-  let body = <RollingCdiChart windows={windows} title={title} />;
+  let subtitle: ReactNode = compare ? `${measured}, com o ${compare.label} nas mesmas janelas` : measured;
+  if (rolling) {
+    subtitle = (
+      <>
+        Rentabilidade em <Term id="movel">12 meses móveis</Term> contra o CDI da mesma janela (diferença composta, em %), a cada
+        fim de mês{rollingRange(windows)}
+      </>
+    );
+  }
+  let body = (
+    <>
+      <RollingCdiChart windows={windows} title={title} />
+      <HowToRead yours={rollingReading(windows) ?? undefined} measures={ROLLING_HOW.measures} scale={ROLLING_HOW.scale} />
+    </>
+  );
   if (!rolling) {
     body =
       perf.years.length === 0 ? (
