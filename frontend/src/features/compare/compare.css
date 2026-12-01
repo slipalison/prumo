@@ -193,12 +193,6 @@
   text-transform: uppercase;
 }
 
-/* O período escolhido é seleção, não dinheiro: superfície neutra como o
-   segmentado, para o dourado ficar com a série da carteira no desenho. */
-.compare-controls .chip--quick.is-active {
-  --chip-color: var(--text-muted);
-}
-
 .compare-controls {
   display: grid;
   gap: var(--space-3);

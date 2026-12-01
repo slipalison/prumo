@@ -362,9 +362,8 @@
 }
 
 .chip {
-  /* A cor do escolhido: neutra por padrão (como o segmentado). Quem filtra por
-     classe ou por tipo diz a cor da coisa; o atalho de valor do aporte é
-     dourado, porque é dinheiro. */
+  /* A cor do escolhido: neutra por padrão. Quem filtra por classe ou por tipo
+     diz a cor da coisa (o ponto e a borda repetem a cor do gráfico). */
   --chip-color: var(--text-muted);
   position: relative;
   display: inline-flex;
@@ -412,8 +411,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* O chip de escolha (o período do comparador, o nível da composição, o ano
+   dos impostos, o valor rápido do aporte): o escolhido é a superfície um passo
+   acima, o mesmo desenho do botão do segmentado. Antes eram três desenhos de
+   "escolhido" em três telas, um deles dourado. */
 .chip--quick.is-active {
-  --chip-color: var(--gold);
+  border-color: transparent;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
 }
 
 /* ================= Campos ================= */

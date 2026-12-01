@@ -92,15 +92,6 @@
   padding: 0 var(--space-3);
 }
 
-/* O nível escolhido é seleção, não dinheiro: a superfície neutra um passo
-   acima, como o escolhido do seletor de visão ao lado (antes, contorno
-   dourado: dois seletores vizinhos com dois desenhos de "escolhido"). */
-.composition .chip--quick.is-active {
-  border-color: transparent;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
-  color: var(--text);
-}
 
 .sankey {
   display: block;

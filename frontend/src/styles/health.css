@@ -137,15 +137,20 @@
 }
 
 /* "2 ativos abaixo do ideal", sob os pontos a ver: a seta e o texto juntos. */
+/* Em bloco, e não em flex: a frase quebra em duas linhas no cartão estreito, e
+   o ⓘ tem de seguir a última palavra, não ir para a borda do cartão. */
 .health-summary__ideal {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: block;
 }
 
-.health-summary__ideal svg {
-  flex: none;
+.health-summary__ideal > svg {
+  margin-right: var(--space-1);
   color: var(--gold-text);
+  vertical-align: -2px;
+}
+
+.health-summary__ideal > .toggletip {
+  margin-left: var(--space-1);
 }
 
 .health-summary__link {

@@ -320,6 +320,16 @@
   min-width: 9rem;
 }
 
+/* Com a janela larga sobra respiro nas colunas de número (o cabeçalho de duas
+   linhas é que as alarga): a coluna do ativo fica com ele (13rem é o máximo
+   antes de a tabela rolar de lado, medido em 1440), e metade das linhas passa
+   a ter o nome e o setor numa linha só (75 → 57 px). */
+@media (min-width: 1380px) {
+  .market-asset {
+    min-width: 13rem;
+  }
+}
+
 .market-asset__symbol {
   color: var(--text);
   font-weight: 700;
