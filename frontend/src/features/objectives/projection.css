@@ -245,6 +245,39 @@
   align-self: flex-start;
 }
 
+/* A leitura da curva: o termo (reais da época × de hoje) à esquerda do seletor. */
+.proj-basis-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.proj-basis-row__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+/* As premissas em uma linha (decisão do dono, 2026-12-01): o rótulo, o resumo e
+   o ⓘ com todas, o valor e de onde vem cada uma. */
+.objective-premises-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.objectives-how {
+  margin-top: var(--space-3);
+}
+
+.objective-premises-line__text {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 /* As outras datas (a faixa, o poder de compra de hoje) e as premissas: a
    mesma lista de definição, o número sempre à vista e a origem no ⓘ. */
 .objective-premises {

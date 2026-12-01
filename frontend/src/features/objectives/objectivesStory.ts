@@ -7,7 +7,9 @@
  * É sempre cenário com premissas à vista, nunca promessa.
  */
 
-import type { CurvePoint, Projection, Scenarios } from "../../api/objectivesTypes";
+import type { Assumptions, CurvePoint, Objective, Projection, Scenarios } from "../../api/objectivesTypes";
+import { formatPercent } from "../../lib/format";
+import type { Money } from "../../lib/money";
 import { formatMonth, shortDate } from "../../lib/objectives";
 
 /** Onde a linha do base cruza a meta: a posição no eixo do tempo (de 0 a 1) e o mês. */
@@ -118,4 +120,21 @@ function conclusion({ projection, crossing, target }: Pick<SummaryInput, "projec
  */
 export function curveSummary(input: SummaryInput): string {
   return `${input.name}, ${input.reading}: ${conclusion(input)}. A curva vai de ${input.start} hoje a ${input.end} em ${input.endMonth}, entre ${input.low} e ${input.high} nos outros cenários.`;
+}
+
+/**
+ * As premissas de um objetivo em uma linha, à vista no cartão: o aporte, o que
+ * faz o dinheiro crescer (a rentabilidade acima da inflação; na renda, o
+ * crescimento dos proventos) e o destino dos proventos. "R$ 2.400,00 por mês ·
+ * 5,10% ao ano acima da inflação · proventos reinvestidos". Todas as premissas,
+ * com o valor e de onde vem cada uma, ficam no ⓘ ao lado; todas se trocam em
+ * "Editar". O R$ passa pela máscara do olho fechado.
+ */
+export function premiseSummary(objective: Pick<Objective, "kind">, assumptions: Assumptions, money: Money): string {
+  const contribution = `${money.brl(assumptions.monthly_contribution)} por mês`;
+  const income = assumptions.reinvest_income ? "proventos reinvestidos" : "proventos retirados todo mês";
+  if (objective.kind === "monthly_income") {
+    return `${contribution} · ${income}, crescendo ${formatPercent(assumptions.income_growth_percent, 2)} ao ano acima da inflação`;
+  }
+  return `${contribution} · ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação · ${income}`;
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CurvePoint, Projection, Scenarios } from "../../api/objectivesTypes";
-import { crossingPoint, curveSummary, dateRows, labelLayout, todayValue } from "./objectivesStory";
+import { createMoney, MASK_BRL } from "../../lib/money";
+import { sampleAssumptions } from "../../test/objectivesHandlers";
+import { crossingPoint, curveSummary, dateRows, labelLayout, premiseSummary, todayValue } from "./objectivesStory";
 
 /** Pontos FICTÍCIOS nos meses pedidos (só o mês importa para o cruzamento). */
 function points(months: number[]): CurvePoint[] {
@@ -90,5 +92,30 @@ describe("curveSummary", () => {
   it("sem cruzamento, diz por quê", () => {
     expect(curveSummary({ ...numbers, projection: none("reached"), crossing: null })).toContain("a curva já parte da meta de R$ 1 mi");
     expect(curveSummary({ ...numbers, projection: none("beyond"), crossing: null })).toContain("não chega à meta de R$ 1 mi no período do gráfico");
+  });
+});
+
+describe("premiseSummary", () => {
+  const nb = (text: string) => text.replaceAll(" ", " ");
+
+  it("no patrimônio: o aporte, a rentabilidade acima da inflação e os proventos", () => {
+    expect(nb(premiseSummary({ kind: "net_worth" }, sampleAssumptions, createMoney(false)))).toBe(
+      "R$ 2.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos",
+    );
+  });
+
+  it("proventos retirados e rentabilidade negativa dizem isso, com o sinal", () => {
+    const text = premiseSummary({ kind: "class_value" }, { ...sampleAssumptions, reinvest_income: false, real_return_percent: -1.5 }, createMoney(false));
+    expect(nb(text)).toBe("R$ 2.400,00 por mês · −1,50% ao ano acima da inflação · proventos retirados todo mês");
+  });
+
+  it("na renda: o crescimento dos proventos no lugar da rentabilidade", () => {
+    const text = premiseSummary({ kind: "monthly_income" }, { ...sampleAssumptions, income_growth_percent: 1 }, createMoney(false));
+    expect(nb(text)).toBe("R$ 2.400,00 por mês · proventos reinvestidos, crescendo 1,00% ao ano acima da inflação");
+  });
+
+  it("com o olho fechado, o aporte vira máscara e os percentuais ficam", () => {
+    const text = premiseSummary({ kind: "net_worth" }, sampleAssumptions, createMoney(true));
+    expect(text).toBe(`${MASK_BRL} por mês · 5,10% ao ano acima da inflação · proventos reinvestidos`);
   });
 });

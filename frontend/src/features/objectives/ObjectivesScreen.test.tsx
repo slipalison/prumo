@@ -12,6 +12,8 @@ import {
   sampleObjective,
 } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
+import { repeatedMarks } from "../../test/termMarks";
+import { HOW_TO_READ_KEY } from "../../lib/howToRead";
 import { server } from "../../test/server";
 
 /** Troca o texto de um campo de taxa de uma vez (colar é o mesmo evento de digitar, sem uma volta por tecla). */
@@ -71,7 +73,7 @@ describe("Objetivos (Planejar)", () => {
     expect(screen.getByRole("heading", { name: "Concluídos" })).toBeInTheDocument();
   });
 
-  it("cada premissa aparece com o número, e a origem de cada uma fica no ⓘ", async () => {
+  it("as premissas ficam numa linha à vista, e todas, com o número e a origem, no ⓘ", async () => {
     const { user } = await openObjectives([
       sampleObjective(),
       sampleObjective({
@@ -92,28 +94,53 @@ describe("Objetivos (Planejar)", () => {
       }),
     ]);
     const first = await screen.findByRole("article", { name: "Patrimônio total" });
-    const premises = within(first).getByLabelText("Premissas da conta: Patrimônio total");
-    expect(premises).toHaveTextContent(/Aporte\s*R\$\s2\.400,00 por mês/);
-    expect(premises).toHaveTextContent("Rentabilidade real5,10% ao ano");
-    expect(premises).toHaveTextContent("Inflação4,25% ao ano");
-    expect(premises).toHaveTextContent("Proventosreinvestidos");
-    expect(premises).toHaveTextContent("Rendimento do dinheiro novo7,90% ao ano");
-    expect(premises).toHaveTextContent("Cenários2 pontos ao ano para cada lado");
-    expect(premises).not.toHaveTextContent("· sua");
-    await user.click(within(first).getByRole("button", { name: "De onde vem cada premissa: Patrimônio total" }));
-    expect(await screen.findByText(/o IPCA esperado pelo Focus do Banco Central de 2027 a 2030, pesquisa de 19\/11\/2026/)).toBeInTheDocument();
-    expect(screen.getByText(/a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período/)).toBeInTheDocument();
+    const premises = within(first).getByRole("group", { name: "Premissas da conta: Patrimônio total" });
+    // Uma linha: o aporte, a rentabilidade acima da inflação e o destino dos proventos.
+    expect(premises).toHaveTextContent(/^Premissas\s*R\$\s2\.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos$/);
+    // O resto, com o número e de onde vem cada uma, no ⓘ (todas continuam editáveis em "Editar").
+    await user.click(within(first).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Patrimônio total" }));
+    const tip = within(premises).getByRole("status");
+    expect(tip).toHaveTextContent(/Aporte:\s*R\$\s2\.400,00 por mês\./);
+    expect(tip).toHaveTextContent("Rentabilidade real: 5,10% ao ano.");
+    expect(tip).toHaveTextContent("Inflação: 4,25% ao ano.");
+    expect(tip).toHaveTextContent("Proventos: reinvestidos.");
+    expect(tip).toHaveTextContent("Rendimento do dinheiro novo: 7,90% ao ano.");
+    expect(tip).toHaveTextContent("Cenários: 2 pontos ao ano para cada lado.");
+    expect(tip).not.toHaveTextContent("(sua)");
+    expect(tip).toHaveTextContent(/O IPCA esperado pelo Focus do Banco Central de 2027 a 2030, pesquisa de 19\/11\/2026/);
+    expect(tip).toHaveTextContent(/A da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período/);
 
     const second = screen.getByRole("article", { name: "Valor em Criptomoedas" });
-    const mine = within(second).getByLabelText("Premissas da conta: Valor em Criptomoedas");
-    expect(mine).toHaveTextContent(/R\$\s500,00 por mês · sua/);
-    expect(mine).toHaveTextContent("12,00% ao ano · sua");
-    expect(mine).toHaveTextContent("retirados todo mês · sua");
+    const mine = within(second).getByRole("group", { name: "Premissas da conta: Valor em Criptomoedas" });
+    expect(mine).toHaveTextContent(/R\$\s500,00 por mês · 12,00% ao ano acima da inflação · proventos retirados todo mês/);
+    await user.click(within(second).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Valor em Criptomoedas" }));
+    const own = within(mine).getByRole("status");
+    expect(own).toHaveTextContent(/Aporte:\s*R\$\s500,00 por mês \(sua\)/);
+    expect(own).toHaveTextContent("Rentabilidade real: 12,00% ao ano (sua).");
+    expect(own).toHaveTextContent("Proventos: retirados todo mês (sua).");
     expect(within(second).getByText(/mais de 100 anos/)).toBeInTheDocument();
   });
 
+  it("a leitura da curva tem o termo de reais da época e de hoje, e um só \"como ler\" vale para todas as curvas", async () => {
+    const { user } = await openObjectives([sampleObjective(), sampleIncomeObjective()]);
+    const card = await screen.findByRole("article", { name: "Patrimônio total" });
+    const term = within(card).getByRole("button", { name: "Leitura da curva" });
+    await user.click(term);
+    expect(within(card).getByText(/Reais de hoje descontam a inflação/)).toBeInTheDocument();
+    expect(repeatedMarks()).toEqual([]);
+    // Um "como ler" para a página, embaixo dos cartões: o desenho é o mesmo em todos.
+    const readings = document.querySelectorAll(".how-to-read");
+    expect(readings).toHaveLength(1);
+    expect(readings[0]).toHaveTextContent(/O que mede.*Como ler/);
+    expect(readings[0]?.textContent).not.toMatch(/\b(compre|evite|reduza|deveria|recomend|melhor)/i);
+    // Desligado pelo botão do cabeçalho, some (não há "O seu número": o título do cartão já diz a data).
+    await user.click(screen.getByRole("button", { name: "Como ler" }));
+    expect(document.querySelectorAll(".how-to-read")).toHaveLength(0);
+    expect(window.localStorage.getItem(HOW_TO_READ_KEY)).toBe("off");
+  });
+
   it("a meta de renda aparece com o modo, a base do número e as premissas dela", async () => {
-    await openObjectives([
+    const { user } = await openObjectives([
       sampleIncomeObjective(),
       sampleIncomeObjective({
         id: "o-renda-2",
@@ -125,8 +152,10 @@ describe("Objetivos (Planejar)", () => {
     expect(within(card).getByText(/R\$\s3\.000,00 por mês/, { selector: "strong" })).toBeInTheDocument();
     expect(within(card).getByText("estimativa", { exact: false })).toBeInTheDocument();
     expect(within(card).getByRole("progressbar").getAttribute("aria-valuetext")).toMatch(/pela estimativa/);
-    const premises = within(card).getByLabelText("Premissas da conta: Renda mensal (média)");
-    expect(premises).toHaveTextContent("Crescimento dos proventos0,00% ao ano, acima da inflação");
+    const premises = within(card).getByRole("group", { name: "Premissas da conta: Renda mensal (média)" });
+    expect(premises).toHaveTextContent(/proventos reinvestidos, crescendo 0,00% ao ano acima da inflação$/);
+    await user.click(within(card).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Renda mensal (média)" }));
+    expect(within(premises).getByRole("status")).toHaveTextContent("Crescimento dos proventos: 0,00% ao ano, acima da inflação.");
     expect(premises).not.toHaveTextContent("Rentabilidade real");
 
     const floor = screen.getByRole("article", { name: "Renda mensal (todo mês)" });
