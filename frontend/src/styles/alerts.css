@@ -88,3 +88,9 @@
 .alerts__digest-section {
   font-weight: 650;
 }
+
+/* O que a tela diz entre o Telegram e as escolhas quando ainda não há para onde enviar. */
+.alerts__later {
+  margin: 0;
+  color: var(--text-muted);
+}

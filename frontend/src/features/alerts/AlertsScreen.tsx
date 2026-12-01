@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { errorMessage } from "../../api/client";
 import type { Alerts, AlertKind, AlertsRequest, AlertType, LinkCode } from "../../api/alertsTypes";
 import { GlassCard } from "../../components/GlassCard";
@@ -10,6 +10,7 @@ import { useToast } from "../../components/toastContext";
 import { KIND_TEXT, kindName, sampleDigest } from "../../lib/alertsText";
 import { formatDay, parseDecimal } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
+import { alertsSummary, CHOICES_LATER, telegramStage, WITHOUT_TELEGRAM } from "./alertsStory";
 import { useAlerts, useLinkTelegram, useSaveAlerts, useSendTest, useUnlinkTelegram } from "./useAlerts";
 
 const HOUR_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -35,6 +36,7 @@ export function AlertsScreen() {
     <Page className="alerts">
       <PageHeader
         title="Alertas no Telegram"
+        summary={alerts.data ? alertsSummary(alerts.data) : undefined}
         infoLabel="Sobre os alertas"
         info="Um resumo por dia, só quando há algo a dizer: nunca uma mensagem por evento. Você escolhe o que avisar, a hora e se o resumo leva valores."
       />
@@ -53,15 +55,13 @@ export function AlertsScreen() {
           </MagneticButton>
         </GlassCard>
       )}
-      {alerts.data &&
-        (alerts.data.telegram.configured ? (
-          <PreferencesCard
-            alerts={alerts.data}
-            telegram={<TelegramCard alerts={alerts.data} pairing={pairing} onPairing={setPairing} />}
-          />
-        ) : (
+      {/* O Telegram primeiro: é o que decide se o resto serve a alguma coisa agora. */}
+      {alerts.data && (
+        <>
           <TelegramCard alerts={alerts.data} pairing={pairing} onPairing={setPairing} />
-        ))}
+          <PreferencesCard alerts={alerts.data} />
+        </>
+      )}
     </Page>
   );
 }
@@ -85,11 +85,19 @@ function TelegramCard({
     return (
       <Panel className="alerts__card" title="Telegram">
         <output>
-          Os alertas estão desligados neste servidor: falta o token do bot do Telegram (a variável{" "}
-          <code>TELEGRAM_BOT_TOKEN</code>). Nada é enviado enquanto ele não existir.
+          Os alertas estão desligados neste servidor: falta o token do bot do Telegram. Nada é enviado enquanto ele não existir.
         </output>
+        <ol className="alerts__steps">
+          <li>
+            No Telegram, crie o bot pelo @BotFather e copie o token que ele devolve.
+          </li>
+          <li>
+            Guarde o token no servidor, na variável <code>TELEGRAM_BOT_TOKEN</code>, e reinicie o Prumo.
+          </li>
+          <li>Volte aqui e toque em “Vincular o Telegram”.</li>
+        </ol>
         <p className="field__hint">
-          O passo a passo, do bot no @BotFather ao segredo no servidor, está em <code>docs/alertas.md</code>.
+          O passo a passo completo está em <code>docs/alertas.md</code>. {WITHOUT_TELEGRAM}
         </p>
       </Panel>
     );
@@ -145,6 +153,7 @@ function TelegramCard({
               Vincular o Telegram
             </MagneticButton>
           </div>
+          <p className="field__hint">{WITHOUT_TELEGRAM}</p>
         </>
       )}
     </Panel>
@@ -211,10 +220,12 @@ function thresholdError(type: AlertType, text: string): string | null {
 }
 
 /**
- * O resto da tela, com o Telegram já configurado, em duas colunas: à esquerda
- * o vínculo e o que avisar; à direita quando e com quê, e o exemplo do resumo.
+ * As escolhas, em duas colunas: à esquerda o que avisar; à direita quando e com
+ * quê, e o exemplo do resumo. Sem o Telegram ligado elas continuam editáveis e
+ * a tela diz que só valem quando ele estiver (o servidor guarda do mesmo jeito).
  */
-function PreferencesCard({ alerts, telegram }: Readonly<{ alerts: Alerts; telegram: ReactNode }>) {
+function PreferencesCard({ alerts }: Readonly<{ alerts: Alerts }>) {
+  const linked = telegramStage(alerts) === "linked";
   const saved = useMemo(() => toDraft(alerts), [alerts]);
   const [draft, setDraft] = useState<Draft>(saved);
   const [touched, setTouched] = useState(false);
@@ -290,154 +301,156 @@ function PreferencesCard({ alerts, telegram }: Readonly<{ alerts: Alerts; telegr
   );
 
   return (
-    <Grid cols={2} alignStart>
-      <div className="alerts__column">
-        {telegram}
-        <Panel className="alerts__card" title="O que avisar">
-          <ul className="rule-list">
-            {alerts.types.map((type) => {
-              const text = KIND_TEXT[type.kind];
-              const id = `${baseId}-${type.kind}`;
-              const state = draft.types[type.kind];
-              const error = errors[type.kind];
-              return (
-                <li key={type.kind} className="rule-row">
-                  <div className="rule-row__main">
-                    <div className="rule-row__sentence">
-                      {type.unit === null || !text.lead ? (
-                        <span className="rule-row__lead">{text.name}</span>
-                      ) : (
-                        <>
-                          <span className="rule-row__lead">{text.lead}</span>
-                          <span className="rule-row__field">
-                            <input
-                              id={`${id}-limit`}
-                              className="text-input rule-row__input"
-                              inputMode="decimal"
-                              value={state.threshold}
-                              aria-label={`Limite: ${text.name}`}
-                              aria-invalid={error ? true : undefined}
-                              aria-describedby={error ? `${id}-error` : undefined}
-                              disabled={!type.available || !state.enabled}
-                              onChange={(event) => editType(type.kind, { threshold: event.target.value })}
-                            />
-                          </span>
-                          {text.tail && <span className="rule-row__tail">{text.tail}</span>}
-                        </>
+    <>
+      {!linked && <p className="alerts__later">{CHOICES_LATER}</p>}
+      <Grid cols={2} alignStart>
+        <div className="alerts__column">
+          <Panel className="alerts__card" title="O que avisar">
+            <ul className="rule-list">
+              {alerts.types.map((type) => {
+                const text = KIND_TEXT[type.kind];
+                const id = `${baseId}-${type.kind}`;
+                const state = draft.types[type.kind];
+                const error = errors[type.kind];
+                return (
+                  <li key={type.kind} className="rule-row">
+                    <div className="rule-row__main">
+                      <div className="rule-row__sentence">
+                        {type.unit === null || !text.lead ? (
+                          <span className="rule-row__lead">{text.name}</span>
+                        ) : (
+                          <>
+                            <span className="rule-row__lead">{text.lead}</span>
+                            <span className="rule-row__field">
+                              <input
+                                id={`${id}-limit`}
+                                className="text-input rule-row__input"
+                                inputMode="decimal"
+                                value={state.threshold}
+                                aria-label={`Limite: ${text.name}`}
+                                aria-invalid={error ? true : undefined}
+                                aria-describedby={error ? `${id}-error` : undefined}
+                                disabled={!type.available || !state.enabled}
+                                onChange={(event) => editType(type.kind, { threshold: event.target.value })}
+                              />
+                            </span>
+                            {text.tail && <span className="rule-row__tail">{text.tail}</span>}
+                          </>
+                        )}
+                        <InfoTip label={`Quando avisa: ${text.name}`}>{text.why}</InfoTip>
+                      </div>
+                      {!type.available && text.unavailable && <p className="rule-row__note">{text.unavailable}</p>}
+                      {error && state.enabled && (
+                        <p id={`${id}-error`} className="rule-row__error" role="alert">
+                          {error}
+                        </p>
                       )}
-                      <InfoTip label={`Quando avisa: ${text.name}`}>{text.why}</InfoTip>
                     </div>
-                    {!type.available && text.unavailable && <p className="rule-row__note">{text.unavailable}</p>}
-                    {error && state.enabled && (
-                      <p id={`${id}-error`} className="rule-row__error" role="alert">
-                        {error}
-                      </p>
-                    )}
-                  </div>
-                  <input
-                    id={`${id}-switch`}
-                    type="checkbox"
-                    role="switch"
-                    className="switch"
-                    aria-label={kindName(type.kind)}
-                    checked={type.available && state.enabled}
-                    disabled={!type.available}
-                    onChange={(event) => editType(type.kind, { enabled: event.target.checked })}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
-      </div>
+                    <input
+                      id={`${id}-switch`}
+                      type="checkbox"
+                      role="switch"
+                      className="switch"
+                      aria-label={kindName(type.kind)}
+                      checked={type.available && state.enabled}
+                      disabled={!type.available}
+                      onChange={(event) => editType(type.kind, { enabled: event.target.checked })}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
+        </div>
 
-      <div className="alerts__column">
-        <Panel className="alerts__card" title="Quando e com quê">
-          <div className="field">
-            <label className="field__label" htmlFor={`${baseId}-time`}>
-              Hora do resumo (horário de Brasília)
-            </label>
-            <input
-              id={`${baseId}-time`}
-              type="time"
-              className="text-input alerts__time"
-              value={draft.send_at}
-              aria-invalid={hourError ? true : undefined}
-              aria-describedby={hourError ? `${baseId}-time-error` : `${baseId}-time-hint`}
-              onChange={(event) => edit({ send_at: event.target.value })}
-            />
-            {hourError && (
-              <p id={`${baseId}-time-error`} className="rule-row__error" role="alert">
-                {hourError}
+        <div className="alerts__column">
+          <Panel className="alerts__card" title="Quando e com quê">
+            <div className="field">
+              <label className="field__label" htmlFor={`${baseId}-time`}>
+                Hora do resumo (horário de Brasília)
+              </label>
+              <input
+                id={`${baseId}-time`}
+                type="time"
+                className="text-input alerts__time"
+                value={draft.send_at}
+                aria-invalid={hourError ? true : undefined}
+                aria-describedby={hourError ? `${baseId}-time-error` : `${baseId}-time-hint`}
+                onChange={(event) => edit({ send_at: event.target.value })}
+              />
+              {hourError && (
+                <p id={`${baseId}-time-error`} className="rule-row__error" role="alert">
+                  {hourError}
+                </p>
+              )}
+              <p id={`${baseId}-time-hint`} className="field__hint">
+                Uma vez por dia, só quando há algo a dizer.
               </p>
-            )}
-            <p id={`${baseId}-time-hint`} className="field__hint">
-              Uma vez por dia, só quando há algo a dizer.
-            </p>
-          </div>
-          <div className="switch-row">
-            <span className="switch-row__label">
-              <span className="alerts__label-line">
-                <label htmlFor={`${baseId}-hide`}>Sem valores no resumo</label>
-                <InfoTip label="Por que tirar os valores do resumo" align="end">
-                  O resumo passa pelos servidores do Telegram. Com esta opção ele leva só nomes e percentuais, nenhum
-                  valor em reais. Isto vale para o que vai ao Telegram; o olho da barra só esconde a tela.
-                </InfoTip>
+            </div>
+            <div className="switch-row">
+              <span className="switch-row__label">
+                <span className="alerts__label-line">
+                  <label htmlFor={`${baseId}-hide`}>Sem valores no resumo</label>
+                  <InfoTip label="Por que tirar os valores do resumo" align="end">
+                    O resumo passa pelos servidores do Telegram. Com esta opção ele leva só nomes e percentuais, nenhum
+                    valor em reais. Isto vale para o que vai ao Telegram; o olho da barra só esconde a tela.
+                  </InfoTip>
+                </span>
+                <span className="field__hint">Só nomes e percentuais, nenhum valor em reais.</span>
               </span>
-              <span className="field__hint">Só nomes e percentuais, nenhum valor em reais.</span>
-            </span>
-            <input
-              id={`${baseId}-hide`}
-              type="checkbox"
-              role="switch"
-              className="switch"
-              checked={draft.hide_values}
-              onChange={(event) => edit({ hide_values: event.target.checked })}
-            />
-          </div>
-          <div className="alerts__actions">
-            <MagneticButton disabled={!dirty || invalid} loading={save.isPending} onClick={submit}>
-              Salvar alertas
-            </MagneticButton>
-            {dirty && (
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setTouched(false);
-                  setDraft(saved);
-                }}
-              >
-                Descartar mudanças
-              </button>
-            )}
-          </div>
-        </Panel>
+              <input
+                id={`${baseId}-hide`}
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={draft.hide_values}
+                onChange={(event) => edit({ hide_values: event.target.checked })}
+              />
+            </div>
+            <div className="alerts__actions">
+              <MagneticButton variant={linked ? "primary" : "soft"} disabled={!dirty || invalid} loading={save.isPending} onClick={submit}>
+                Salvar alertas
+              </MagneticButton>
+              {dirty && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setTouched(false);
+                    setDraft(saved);
+                  }}
+                >
+                  Descartar mudanças
+                </button>
+              )}
+            </div>
+          </Panel>
 
-        <Panel
-          className="alerts__card"
-          title="Como o resumo fica"
-          subtitle="Exemplo com dados fictícios"
-          infoLabel="Sobre o exemplo do resumo"
-          info="Só para mostrar o formato: os nomes e os valores não são os seus. Acompanha os tipos ligados e a escolha de sem valores, antes de salvar."
-        >
-          {preview.length === 0 ? (
-            <p>Nenhum tipo ligado: nada será enviado.</p>
-          ) : (
-            <fieldset className="alerts__digest" aria-label="Exemplo do resumo">
-              <p className="alerts__digest-title">Prumo – resumo de 25/11</p>
-              {preview.map((section) => (
-                <div key={section.title}>
-                  <p className="alerts__digest-section">{section.title}</p>
-                  {section.lines.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-              ))}
-            </fieldset>
-          )}
-        </Panel>
-      </div>
-    </Grid>
+          <Panel
+            className="alerts__card"
+            title="Como o resumo fica"
+            subtitle="Exemplo com dados fictícios"
+            infoLabel="Sobre o exemplo do resumo"
+            info="Só para mostrar o formato: os nomes e os valores não são os seus. Acompanha os tipos ligados e a escolha de sem valores, antes de salvar."
+          >
+            {preview.length === 0 ? (
+              <p>Nenhum tipo ligado: nada será enviado.</p>
+            ) : (
+              <fieldset className="alerts__digest" aria-label="Exemplo do resumo">
+                <p className="alerts__digest-title">Prumo – resumo de 25/11</p>
+                {preview.map((section) => (
+                  <div key={section.title}>
+                    <p className="alerts__digest-section">{section.title}</p>
+                    {section.lines.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </div>
+                ))}
+              </fieldset>
+            )}
+          </Panel>
+        </div>
+      </Grid>
+    </>
   );
 }
