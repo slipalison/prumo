@@ -41,9 +41,6 @@ import {
 import "../performance/performance.css";
 import "./risk.css";
 
-/** A subrota do Desempenho: `#/desempenho/risco`. */
-export const RISK_SECTION = "risco";
-
 /** Quantos ativos entram nas maiores partes do risco (e levam o nome na visão "Destaques"). */
 const HIGHLIGHTS = 5;
 /** Quantos pares que mais andam juntos o painel ao lado do gráfico lista (e a matriz contorna). */
@@ -75,21 +72,10 @@ const TABLE_ORDERS: ReadonlyArray<{ id: TableOrder; label: string }> = [
 ];
 
 /**
- * O link do Desempenho para esta tela, nas ações do cabeçalho (é navegação:
- * não ocupa o lugar da resposta da tela). A seta é desenho.
- */
-export function RiskLink() {
-  return (
-    <a className="chip chip--quick risk-link" href={`#/desempenho/${RISK_SECTION}`}>
-      Risco <span aria-hidden="true">→</span>
-    </a>
-  );
-}
-
-/**
  * Risco da carteira: quanto a carteira e cada ativo oscilaram, a maior queda,
  * quanto os ativos andam juntos e o risco × retorno. É retrato da janela
  * escolhida, nunca previsão nem recomendação. Método em `docs/risco.md`.
+ * É a página Desempenho › Risco (`#/desempenho/risco`).
  */
 export function RiskScreen() {
   const [selected, setSelected] = useState<RiskWindow>("12m");
@@ -99,7 +85,6 @@ export function RiskScreen() {
   return (
     <Page className="risk">
       <PageHeader
-        eyebrow="Desempenho"
         title="Sua carteira oscila mais que o Ibovespa?"
         summary={answer ?? undefined}
         info={
@@ -112,9 +97,6 @@ export function RiskScreen() {
         infoLabel="Sobre a tela Risco"
         actions={
           <>
-            <a className="chip chip--quick risk-link" href="#/desempenho">
-              <span aria-hidden="true">←</span> Rentabilidade
-            </a>
             <fieldset className="chips" aria-label="Janela">
               {WINDOWS.map((w) => (
                 <button
@@ -158,7 +140,7 @@ function Loaded({ risk }: Readonly<{ risk: Risk }>) {
         <h2 className="state-card__title">Ainda não há o que medir</h2>
         <p className="state-card__text">
           O risco sai da série da carteira e do histórico de preço de cada ativo. Cadastre seus ativos na{" "}
-          <a href="#/carteira">Carteira</a> ou importe o extrato da B3 em Ajustes.
+          <a href="#/carteira">Carteira</a> ou <a href="#/carteira/importar-b3">importe o extrato da B3</a>.
         </p>
       </GlassCard>
     );

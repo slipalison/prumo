@@ -99,7 +99,7 @@ function Diagnosis({ result, money }: Readonly<{ result: RuleResult; money: Mone
   }
   if (result.status === "no_data") return <span className="rule-diagnosis">{NO_DATA_TEXT[result.rule]}</span>;
   if (result.status === "off") {
-    return <span className="rule-diagnosis">Desligada: não entra na pontuação. Religue em Ajustes, Análise.</span>;
+    return <span className="rule-diagnosis">Desligada: não entra na pontuação. Religue em Ajustes › Regras da análise.</span>;
   }
   const explanation = ruleExplanation(result, money);
   return explanation ? <span className="rule-diagnosis">{explanation}</span> : null;

@@ -10,7 +10,7 @@ import { formatDay } from "../../lib/format";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useViewChoice } from "../../lib/viewChoice";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
-import { IndicatorValue, MarketLinks, MarketSearch } from "./MarketParts";
+import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
 import { assetPath, criterionUnit, INDICATOR, INDICATORS, KIND_LABEL, LIST_LABEL, UNIVERSE_LABEL } from "./marketText";
 import "./market.css";
@@ -299,7 +299,7 @@ function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<Table
 }
 
 /**
- * Rastreador de ações e FIIs da B3 (`#/analise/rastreador`): o universo
+ * Rastreador de ações e FIIs da B3 (`#/mercado/rastreador`): o universo
  * inteiro, filtrado pelos critérios da pessoa (faixas, setor, liquidez), numa
  * tabela inteira com todas as colunas ordenáveis. Nunca lista pronta de
  * "melhores", nota ou ranking (docs/mercado.md).
@@ -328,7 +328,6 @@ export function ScreenerScreen() {
           </>
         }
         infoLabel="Sobre o rastreador"
-        actions={<MarketLinks current="rastreador" />}
       />
       <Panel
         title="Seus critérios"

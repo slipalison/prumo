@@ -219,40 +219,33 @@
   color: var(--text);
 }
 
-/* As sete abas com nome pedem ~75 px cada ("Desempenho" é o mais largo): a
-   barra vai a 560 px. Abaixo disso (celular), só a aba de agora mostra o nome e
-   fica com a largura dele; as outras dividem o resto só com o ícone. O nome de
-   todas continua no link, para o leitor de tela. */
-@media (max-width: 600px) {
+/* No celular a barra traz as cinco áreas principais, todas com o nome à vista;
+   as outras se alcançam por "Tudo". Cada aba tem a largura do próprio nome e
+   reparte o que sobra: "Desempenho", o mais largo, cabe inteiro em 360 px. */
+@media (max-width: 959px) {
   .nav__list {
     display: flex;
   }
 
   .nav__entry {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
   }
 
-  .nav__entry:has(.nav__item.is-active) {
-    flex: 0 0 auto;
+  .nav__entry--beyond {
+    display: none;
   }
 
-  .nav__item.is-active {
-    padding-inline: 10px;
-  }
-
-  .nav__item:not(.is-active) .nav__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+  /* Numa área que não está na barra, "Tudo" leva o realce: foi por ela que se
+     chegou. É só a tinta e o fundo; quem diz a página é a subnavegação. */
+  .nav--beyond .nav__entry--all .nav__item {
+    background: var(--surface-hover);
+    color: var(--text);
   }
 }
 
-/* Em 360 px (e 320) a barra de baixo aperta: letra e recheio cedem, o nome da
-   aba de agora continua inteiro. */
+/* Em 360 px (e 320) a barra de baixo aperta: letra e recheio cedem, e os cinco
+   nomes continuam inteiros. */
 @media (max-width: 380px) {
   .nav__list {
     gap: 2px;
@@ -265,8 +258,13 @@
 }
 
 @media (max-width: 340px) {
+  .nav__list {
+    padding-inline: 2px;
+  }
+
   .nav__item {
     padding-inline: 0;
+    font-size: 0.62rem;
   }
 }
 
@@ -390,12 +388,18 @@
     display: none;
   }
 
+  /* A lista ocupa o que sobra entre a marca e o rodapé; numa janela baixa
+     demais para as dez áreas, ela rola por dentro em vez de cortar a última. */
   .nav__list {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: var(--space-1);
     width: auto;
+    min-height: 0;
     padding: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
     border: 0;
     background: transparent;
     -webkit-backdrop-filter: none;
@@ -403,11 +407,22 @@
     box-shadow: none;
   }
 
+  .nav__entry {
+    flex: none;
+  }
+
+  /* "Tudo" não é uma área como as outras (é o mapa delas): um respiro a separa. */
+  .nav__entry--all {
+    margin-top: var(--space-2);
+  }
+
   /* 84 px de trilho deixam 74 px por item: "Desempenho" (11,2 px, 73 px) cabe
-     inteiro, sem reticências, porque o trilho e o item quase não têm recheio. */
+     inteiro, sem reticências, porque o trilho e o item quase não têm recheio.
+     52 px de altura por item: as dez áreas cabem em 900 px de janela, com o
+     seletor de carteira em cima e o olho e o tema embaixo. */
   .nav__item {
-    min-height: 58px;
-    padding: 6px 0;
+    min-height: 52px;
+    padding: var(--space-1) 0;
     border-radius: var(--r-md);
     font-size: var(--text-2xs);
     letter-spacing: 0;
@@ -415,7 +430,7 @@
   }
 
   .nav__footer {
-    margin-top: auto;
+    flex: none;
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);

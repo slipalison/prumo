@@ -88,7 +88,7 @@ describe("Desempenho", () => {
     await open();
     const nav = screen.getByRole("navigation", { name: "Principal" });
     expect(within(nav).getByRole("link", { name: "Desempenho" })).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe("Desempenho · Prumo");
+    expect(document.title).toBe("Rentabilidade · Desempenho · Prumo");
   });
 
   it("sem patrimônio, explica de onde a série começa", async () => {
@@ -359,13 +359,14 @@ describe("Desempenho", () => {
     expect(await screen.findByText("Desde 23/11/2026, a carteira rendeu +1,23%.")).toHaveClass("page-header__summary");
   });
 
-  it("o Risco é um link nas ações do cabeçalho, não o resumo", async () => {
+  it("o Risco é a página ao lado, na subnavegação, e não um link no cabeçalho", async () => {
     serve(worthFixture(), perfFixture());
     const { user } = await open();
     const header = screen.getByRole("heading", { name: "Você está ganhando do CDI?" }).closest("header") as HTMLElement;
-    const risk = within(header).getByRole("link", { name: "Risco" });
-    expect(risk).toHaveAttribute("href", "#/desempenho/risco");
-    expect(risk.closest(".page-header__actions")).not.toBeNull();
+    expect(within(header).queryByRole("link", { name: /Risco/ })).not.toBeInTheDocument();
+    const pages = screen.getByRole("navigation", { name: "Páginas de Desempenho" });
+    expect(within(pages).getByRole("link", { name: "Risco" })).toHaveAttribute("href", "#/desempenho/risco");
+    expect(within(pages).getByRole("link", { name: "Rentabilidade" })).toHaveAttribute("aria-current", "page");
     await user.click(within(header).getByRole("button", { name: "2 anos" }));
     const answer = await within(header).findByText(/^Desde 23\/11\/2026, a carteira rendeu 1\.215% do CDI/);
     expect(answer).toHaveClass("page-header__summary");

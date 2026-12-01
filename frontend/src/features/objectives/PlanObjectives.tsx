@@ -24,9 +24,9 @@ export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
       title="Seus objetivos"
       className="plan-objectives"
       infoLabel="Sobre as datas dos objetivos"
-      info="A data é a do cenário base, uma conta com as premissas de cada objetivo (as principais no ⓘ dele; todas, com o pessimista e o otimista, em Ajustes › Objetivos). É um cenário, não uma promessa."
+      info="A data é a do cenário base, uma conta com as premissas de cada objetivo (as principais no ⓘ dele; todas, com o pessimista e o otimista, em Planejar › Objetivos). É um cenário, não uma promessa."
       actions={
-        <a className="link-btn" href="#/ajustes/objetivos">
+        <a className="link-btn" href="#/planejar/objetivos">
           Trocar premissas
         </a>
       }

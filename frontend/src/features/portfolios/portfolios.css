@@ -1,6 +1,6 @@
 /* ================= Várias carteiras =================
    O seletor na navegação, a frase de "Todas", a escolha da carteira, a seção
-   Ajustes › Carteiras, a transferência e a quebra por carteira. */
+   Carteira › Gerenciar carteiras, a transferência e a quebra por carteira. */
 
 /* ---------- Seletor de carteira (na marca da navegação) ---------- */
 
@@ -239,7 +239,7 @@
   font-size: var(--text-sm);
 }
 
-/* ---------- Ajustes › Carteiras ---------- */
+/* ---------- Carteira › Gerenciar carteiras ---------- */
 
 .new-portfolio {
   display: flex;
@@ -472,7 +472,7 @@
   margin: 0;
 }
 
-.settings__single {
+.single-scope {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

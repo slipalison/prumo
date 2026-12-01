@@ -119,11 +119,6 @@
   max-width: 62ch;
 }
 
-/* O link do Risco é navegação, não período: um respiro maior o separa dos chips. */
-.performance .page-header__actions .risk-link {
-  margin-left: var(--space-2);
-}
-
 @media (max-width: 560px) {
   .performance .page-header__actions {
     width: 100%;
@@ -133,10 +128,6 @@
     display: grid;
     flex: 1 1 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .performance .page-header__actions .risk-link {
-    margin-left: 0;
   }
 
   .performance .page-header__actions .chip {

@@ -18,16 +18,16 @@ const group = (name: string) => within(screen.getByRole("region", { name }));
 const limitOf = (name: string | RegExp) => screen.getByRole("textbox", { name });
 
 describe("Ajustes, Análise", () => {
-  it("é uma seção de Ajustes e o endereço antigo da Saúde leva para ela", async () => {
+  it("é uma página de Ajustes, com o nome do que ela muda", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     const main = screen.getByRole("navigation", { name: "Principal" });
     await user.click(within(main).getByRole("link", { name: "Ajustes" }));
-    const sections = await screen.findByRole("navigation", { name: "Seções de Ajustes" });
-    await user.click(within(sections).getByRole("link", { name: "Análise" }));
+    const sections = await screen.findByRole("navigation", { name: "Páginas de Ajustes" });
+    await user.click(within(sections).getByRole("link", { name: "Regras da análise" }));
     expect(await screen.findByRole("heading", { name: "Regras da análise", level: 1 })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/ajustes/analise");
-    expect(document.title).toBe("Ajustes · Prumo");
+    expect(document.title).toBe("Regras da análise · Ajustes · Prumo");
     // A explicação da tela e o porquê de cada regra ficam no ⓘ.
     expect(screen.queryByText(/A pontuação de uma dimensão é só o percentual/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sobre as regras da análise" }));
@@ -42,8 +42,8 @@ describe("Ajustes, Análise", () => {
     renderApp("ajustes/saude");
     expect(await screen.findByRole("heading", { name: "Regras da análise", level: 1 })).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe("#/ajustes/analise"));
-    const sections = screen.getByRole("navigation", { name: "Seções de Ajustes" });
-    expect(within(sections).getByRole("link", { name: "Análise" })).toHaveAttribute("aria-current", "page");
+    const sections = screen.getByRole("navigation", { name: "Páginas de Ajustes" });
+    expect(within(sections).getByRole("link", { name: "Regras da análise" })).toHaveAttribute("aria-current", "page");
     // `replaceState`: o histórico não ganha uma entrada para o endereço novo.
     expect(window.history.length).toBeLessThanOrEqual(before + 1);
   });

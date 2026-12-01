@@ -29,18 +29,17 @@ async function openObjectives(initial = [sampleObjective(), achievedObjective()]
   return { ...rendered, fake };
 }
 
-describe("Objetivos (Ajustes)", () => {
-  it("é uma seção de Ajustes e não um item da navegação", async () => {
+describe("Objetivos (Planejar)", () => {
+  it("é a primeira página de Planejar: saiu de Ajustes", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     const main = screen.getByRole("navigation", { name: "Principal" });
-    expect(within(main).queryByRole("link", { name: "Objetivos" })).not.toBeInTheDocument();
-    await user.click(within(main).getByRole("link", { name: "Ajustes" }));
-    const sections = await screen.findByRole("navigation", { name: "Seções de Ajustes" });
-    await user.click(within(sections).getByRole("link", { name: "Objetivos" }));
+    await user.click(within(main).getByRole("link", { name: "Planejar" }));
+    const pages = await screen.findByRole("navigation", { name: "Páginas de Planejar" });
+    expect(within(pages).getByRole("link", { name: "Objetivos" })).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("heading", { name: "Para onde a carteira vai?", level: 1 })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/ajustes/objetivos");
-    expect(document.title).toBe("Ajustes · Prumo");
+    expect(window.location.hash).toBe("#/planejar");
+    expect(document.title).toBe("Objetivos · Planejar · Prumo");
     expect(within(screen.getByText(/A meta de renda também aparece em/)).getByRole("link", { name: "Renda" })).toHaveAttribute(
       "href",
       "#/renda",

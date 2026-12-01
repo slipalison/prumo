@@ -54,12 +54,6 @@
   font-size: var(--text-xs);
 }
 
-/* A ida e a volta entre Rentabilidade e Risco: um chip-link nas ações do cabeçalho. */
-a.risk-link {
-  gap: var(--space-1);
-  text-decoration: none;
-}
-
 /* ---------------- Risco × retorno ---------------- */
 
 .bubble-chart {

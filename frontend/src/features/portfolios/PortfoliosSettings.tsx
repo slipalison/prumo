@@ -38,7 +38,7 @@ const OUT_OF_TAX = "none";
 const ASK = "ask";
 
 /**
- * Ajustes › Carteiras: o nome, a ordem, o IR (titular) e o arquivo de cada
+ * Carteira › Gerenciar carteiras: o nome, a ordem, o IR (titular) e o arquivo de cada
  * carteira; os titulares do IR; e as ligações corretora → carteira da
  * importação da B3. Tudo é da pessoa: vale igual em qualquer carteira aberta.
  */

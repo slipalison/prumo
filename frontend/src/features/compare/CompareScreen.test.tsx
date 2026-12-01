@@ -24,12 +24,12 @@ function heard(): string {
 
 describe("a escolha no endereço", () => {
   it("lê e escreve a lista, sem repetição e até cinco", () => {
-    expect(readSelection("#/analise/comparar?ativos=PETR4,VALE3,PETR4")).toEqual(["PETR4", "VALE3"]);
-    expect(readSelection("#/analise/comparar?ativos=A1,B2,C3,D4,E5,F6")).toHaveLength(5);
-    expect(readSelection("#/analise/comparar")).toEqual([]);
-    expect(readSelection("#/analise/comparar?ativos=KNRI11:br_reits,AAPL:intl_stocks")).toEqual(["KNRI11:br_reits", "AAPL:intl_stocks"]);
-    expect(selectionHash(["PETR4", "VALE3"])).toBe("#/analise/comparar?ativos=PETR4,VALE3");
-    expect(selectionHash([])).toBe("#/analise/comparar");
+    expect(readSelection("#/mercado/comparar?ativos=PETR4,VALE3,PETR4")).toEqual(["PETR4", "VALE3"]);
+    expect(readSelection("#/mercado/comparar?ativos=A1,B2,C3,D4,E5,F6")).toHaveLength(5);
+    expect(readSelection("#/mercado/comparar")).toEqual([]);
+    expect(readSelection("#/mercado/comparar?ativos=KNRI11:br_reits,AAPL:intl_stocks")).toEqual(["KNRI11:br_reits", "AAPL:intl_stocks"]);
+    expect(selectionHash(["PETR4", "VALE3"])).toBe("#/mercado/comparar?ativos=PETR4,VALE3");
+    expect(selectionHash([])).toBe("#/mercado/comparar");
   });
 
   it("escreve a escolha como o servidor lê", () => {
@@ -40,15 +40,23 @@ describe("a escolha no endereço", () => {
 });
 
 describe("tela Comparar ativos", () => {
-  it("abre pelo link da Análise e fica no endereço da Análise", async () => {
-    const { user } = renderApp("analise");
-    await user.click(await screen.findByRole("link", { name: "Comparar ativos" }));
+  it("é uma página de Mercado; o endereço antigo, dentro da Análise, continua abrindo com a escolha", async () => {
+    const { user } = renderApp("mercado/rastreador");
+    await user.click(await within(await screen.findByRole("navigation", { name: "Páginas de Mercado" })).findByRole("link", { name: "Comparar ativos" }));
     expect(await screen.findByRole("heading", { name: "Comparar ativos", level: 1 })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/analise/comparar");
+    expect(window.location.hash).toBe("#/mercado/comparar");
+    expect(document.title).toBe("Comparar ativos · Mercado · Prumo");
     expect(screen.getByText(/Escolha ao menos um ativo/)).toBeInTheDocument();
     expect(compareRequests).toEqual([]);
-    await user.click(screen.getByRole("link", { name: "Voltar à análise" }));
-    expect(await screen.findByRole("heading", { name: "Análise da carteira", level: 1 })).toBeInTheDocument();
+    // A subnavegação faz o papel do antigo "Voltar à análise".
+    expect(screen.queryByRole("link", { name: "Voltar à análise" })).not.toBeInTheDocument();
+  });
+
+  it("#/analise/comparar?ativos=… abre a mesma comparação no endereço novo", async () => {
+    renderApp("analise/comparar?ativos=ITSA4,KNRI11");
+    expect(await screen.findByRole("heading", { name: "Comparar ativos", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4,KNRI11"));
+    await waitFor(() => expect(lastRequest("compare")).toBe("?assets=ITSA4%2CKNRI11"));
   });
 
   it("mostra os ativos do endereço lado a lado, com o destaque neutro e o motivo do que falta", async () => {
@@ -127,18 +135,18 @@ describe("tela Comparar ativos", () => {
     const { user } = await openCompare("ITSA4");
     await screen.findByRole("region", { name: "Em comum" });
     await user.click(await screen.findByRole("button", { name: "Somar KNRI11 à comparação" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/analise/comparar?ativos=ITSA4,KNRI11"));
+    await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4,KNRI11"));
     await waitFor(() => expect(lastRequest("compare")).toBe("?assets=ITSA4%2CKNRI11"));
     expect((await screen.findAllByRole("columnheader", { name: "KNRI11" })).length).toBeGreaterThan(0);
     // O ativo que já entrou sai da oferta.
     expect(screen.queryByRole("button", { name: "Somar KNRI11 à comparação" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Tirar ITSA4 da comparação" }));
-    await waitFor(() => expect(window.location.hash).toBe("#/analise/comparar?ativos=KNRI11"));
+    await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=KNRI11"));
     await waitFor(() => expect(screen.queryAllByRole("columnheader", { name: "ITSA4" })).toHaveLength(0));
     // Voltar no navegador traz a escolha anterior.
     window.history.back();
-    await waitFor(() => expect(window.location.hash).toBe("#/analise/comparar?ativos=ITSA4,KNRI11"));
+    await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4,KNRI11"));
   });
 
   it("soma pela busca de ticker, com a classe no endereço, e respeita o limite de cinco", async () => {
@@ -146,7 +154,7 @@ describe("tela Comparar ativos", () => {
     await screen.findByRole("region", { name: "Em comum" });
     await user.type(screen.getByRole("combobox"), "VOO");
     await user.click(await screen.findByRole("option", { name: /VOO/ }));
-    await waitFor(() => expect(window.location.hash).toBe("#/analise/comparar?ativos=ITSA4,KNRI11,HGLG11,MXRF11,VOO:intl_stocks"));
+    await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4,KNRI11,HGLG11,MXRF11,VOO:intl_stocks"));
     expect(screen.getByText("5 de 5 ativos")).toBeInTheDocument();
     // Cheio: a carteira não oferece mais, e a busca explica.
     expect(screen.getByRole("button", { name: "Somar BTLG11 à comparação" })).toBeDisabled();
@@ -165,7 +173,7 @@ describe("tela Comparar ativos", () => {
     await user.type(screen.getByRole("combobox"), "TD-");
     await user.click(await screen.findByRole("option", { name: /Tesouro Selic 2029/ }));
     expect(screen.getByText(/Renda fixa e Tesouro não entram/)).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/analise/comparar?ativos=ITSA4");
+    expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4");
   });
 
   it("diz o que fazer quando o servidor falha e tenta de novo", async () => {

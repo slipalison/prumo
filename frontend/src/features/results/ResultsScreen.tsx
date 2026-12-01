@@ -334,7 +334,6 @@ export function ResultsScreen() {
   return (
     <Page className="results">
       <PageHeader
-        eyebrow="Análise"
         title="Resultados trimestrais"
         summary={summary ?? undefined}
         infoLabel="Sobre os resultados"
@@ -343,11 +342,6 @@ export function ResultsScreen() {
             O que cada empresa da carteira entregou à CVM no último trimestre, comparado com o mesmo trimestre do ano
             anterior e com o anterior. Os números são os da CVM, em reais; a conta está na documentação do Prumo.
           </>
-        }
-        actions={
-          <a className="link-btn" href="#/analise">
-            Voltar à análise
-          </a>
         }
       />
       {results.isPending && (

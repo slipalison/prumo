@@ -47,7 +47,7 @@ function allIn(status: RuleStatus): Analysis {
 }
 
 describe("tela Análise", () => {
-  it("é uma tela de topo entre Desempenho e Ajustes", async () => {
+  it("é uma área da navegação, entre Desempenho e Ajustes", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     const nav = screen.getByRole("navigation", { name: "Principal" });
@@ -59,7 +59,14 @@ describe("tela Análise", () => {
     await user.click(within(nav).getByRole("link", { name: "Análise" }));
     expect(await screen.findByRole("heading", { name: "Análise da carteira", level: 1 })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise");
-    expect(document.title).toBe("Análise · Prumo");
+    expect(document.title).toBe("Pontos a ver · Análise · Prumo");
+    // O comparador, o rastreador e os seguidos saíram do cabeçalho: são páginas de Mercado.
+    const header = screen.getByRole("heading", { name: "Análise da carteira", level: 1 }).closest("header") as HTMLElement;
+    expect(within(header).getAllByRole("link").map((link) => link.textContent)).toEqual(["Ajustar as regras"]);
+    expect(within(screen.getByRole("navigation", { name: "Páginas de Análise" })).getByRole("link", { name: "Resultados trimestrais" })).toHaveAttribute(
+      "href",
+      "#/analise/resultados",
+    );
     expect(within(nav).getByRole("link", { name: "Análise" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -329,7 +336,7 @@ describe("tela Análise", () => {
     const base = defaultAnalysis();
     analysisState().analysis = { ...base, profile: { ...base.profile, target: null } };
     const first = await openAnalysis();
-    expect(card("Perfil de risco").getByText(/Defina as metas por classe, em Ajustes, Metas/)).toBeInTheDocument();
+    expect(card("Perfil de risco").getByText(/Defina as metas por classe, em Ajustes › Metas por classe/)).toBeInTheDocument();
     expect(card("Perfil de risco").queryByText(/p\.p\./)).not.toBeInTheDocument();
     first.unmount();
 

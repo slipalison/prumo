@@ -16,7 +16,6 @@ import { formatDay, formatPercent } from "../../lib/format";
 import { baseText, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { SPRING } from "../../lib/motion";
-import { CalculatorsPanel } from "../calculators/CalculatorsPanel";
 import { dateRows } from "./objectivesStory";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
@@ -34,7 +33,7 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   focus: null,
 };
 
-/** Ajustes › Objetivos: patrimônio, valor numa classe e renda mensal, com a projeção em três cenários. */
+/** Planejar › Objetivos: patrimônio, valor numa classe e renda mensal, com a projeção em três cenários. */
 export function ObjectivesScreen() {
   const objectives = useObjectives();
   const [sheet, setSheet] = useState<{ objective: Objective | null } | null>(null);
@@ -67,8 +66,6 @@ export function ObjectivesScreen() {
         </GlassCard>
       )}
       {objectives.data && <Loaded data={objectives.data} onEdit={(objective) => setSheet({ objective })} />}
-
-      <CalculatorsPanel defaults={objectives.data?.defaults ?? FALLBACK_DEFAULTS} />
 
       <ObjectiveSheet
         open={sheet !== null}

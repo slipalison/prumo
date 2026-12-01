@@ -130,7 +130,7 @@ export function gapText(gap: string | undefined | null): string {
 
 /** O endereço da página de um ativo do mercado. */
 export function assetPath(symbol: string): string {
-  return `analise/ativo/${encodeURIComponent(symbol.toUpperCase())}`;
+  return `mercado/ativo/${encodeURIComponent(symbol.toUpperCase())}`;
 }
 
 /** Só ações e FIIs da B3 têm página: a busca do cadastro também traz EUA e cripto. */

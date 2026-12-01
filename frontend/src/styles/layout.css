@@ -5,7 +5,7 @@
  * o CSS de cada tela fica para o que é dela.
  *
  * A grade responde à largura do CONTEÚDO (container queries), não à da
- * janela: o trilho, a seção de Ajustes ou uma coluna lateral mudam a largura
+ * janela: o trilho ou uma coluna lateral mudam a largura
  * disponível, e a grade acompanha sem media query por tela.
  */
 

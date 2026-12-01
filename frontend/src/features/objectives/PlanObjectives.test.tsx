@@ -32,7 +32,7 @@ describe("Objetivos no Aportar", () => {
     expect(within(premises).getByText(/Rentabilidade de 5,10% ao ano acima da inflação/)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Trocar premissas" })).toHaveAttribute(
       "href",
-      "#/ajustes/objetivos",
+      "#/planejar/objetivos",
     );
 
     // O plano manda o que ele compra, por classe: é a conta do servidor.

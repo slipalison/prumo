@@ -178,7 +178,7 @@ describe("várias carteiras: a escolha da carteira", () => {
 
     await user.click(switcher());
     await user.click(screen.getByRole("menuitem", { name: "Gerenciar carteiras…" }));
-    expect(window.location.hash).toBe("#/ajustes/carteiras");
+    expect(window.location.hash).toBe("#/carteira/gerenciar");
     expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
   });
 

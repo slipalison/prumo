@@ -50,7 +50,9 @@ describe("Renda: navegação", () => {
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(screen.getByRole("link", { name: "Renda" }));
     expect(await screen.findByRole("heading", { name: "Quanto sua carteira paga?" })).toBeInTheDocument();
-    expect(document.title).toBe("Renda · Prumo");
+    expect(document.title).toBe("Proventos · Renda · Prumo");
+    // A Agenda é a página ao lado, na mesma área.
+    expect(within(screen.getByRole("navigation", { name: "Páginas de Renda" })).getByRole("link", { name: "Agenda" })).toHaveAttribute("href", "#/renda/agenda");
   });
 });
 

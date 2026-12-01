@@ -16,8 +16,6 @@ import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { parseSection, useHash } from "../../lib/route";
-import { RISK_SECTION, RiskLink, RiskScreen } from "../risk/RiskScreen";
 import { AttributionPanel } from "./AttributionPanel";
 import { ClassReturnsPanel } from "./ClassReturnsPanel";
 import { NetWorthPanel } from "./NetWorthPanel";
@@ -63,11 +61,8 @@ const LINE: Record<"portfolio" | BenchmarkCode, Pick<ChartSeries, "label" | "col
   btc_brl: { label: "Bitcoin em reais", color: "var(--series-context)", dash: "1 4", weight: "context" },
 };
 
+/** Desempenho › Rentabilidade (`#/desempenho`); o Risco é a página ao lado (`#/desempenho/risco`). */
 export function PerformanceScreen() {
-  return parseSection(useHash()) === RISK_SECTION ? <RiskScreen /> : <PerformanceOverview />;
-}
-
-function PerformanceOverview() {
   const [period, setPeriod] = useState<PerformancePeriod>("12m");
   const worth = useNetWorth(period);
   const perf = usePerformance(period);
@@ -99,7 +94,6 @@ function PerformanceOverview() {
                 </button>
               ))}
             </fieldset>
-            <RiskLink />
           </>
         }
       />
@@ -156,7 +150,7 @@ function Loaded({ worth, perf, period, onShowReturn }: LoadedProps) {
         <h2 className="state-card__title">Ainda não há série</h2>
         <p className="state-card__text">
           A série do desempenho começa no primeiro lançamento da carteira. Cadastre seus ativos na{" "}
-          <a href="#/carteira">Carteira</a> ou importe o extrato da B3 em Ajustes: o histórico aparece desde a
+          <a href="#/carteira">Carteira</a> ou <a href="#/carteira/importar-b3">importe o extrato da B3</a>: o histórico aparece desde a
           primeira negociação.
         </p>
       </GlassCard>

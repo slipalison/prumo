@@ -52,7 +52,7 @@ export function MagicNumberSection({ symbol, assetClass }: Readonly<{ symbol: st
           </p>
         </>
       )}
-      <a className="link-btn" href="#/ajustes/objetivos">
+      <a className="link-btn" href="#/planejar/numero-magico">
         Trocar o preço e o rendimento na calculadora
       </a>
     </section>

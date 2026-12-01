@@ -10,7 +10,7 @@ import { readSelection, selectionHash } from "./selection";
 import "./compare.css";
 
 /**
- * Comparar ativos (`#/analise/comparar?ativos=PETR4,VALE3`): até cinco, da
+ * Comparar ativos (`#/mercado/comparar?ativos=PETR4,VALE3`): até cinco, da
  * carteira ou da busca, lado a lado nos indicadores que o Prumo já calcula e
  * numa rentabilidade comparada (ativo × ativo × carteira × índices). A escolha
  * mora no endereço. Nada aqui manda comprar ou vender: o destaque é só o maior
@@ -42,11 +42,6 @@ export function CompareScreen() {
           </>
         }
         infoLabel="Sobre a comparação"
-        actions={
-          <a className="link-btn" href="#/analise">
-            Voltar à análise
-          </a>
-        }
       />
       <Panel title="Ativos" aria-label="Ativos da comparação">
         <AssetPicker keys={keys} portfolio={portfolio.data?.assets ?? []} names={names} onChange={change} />

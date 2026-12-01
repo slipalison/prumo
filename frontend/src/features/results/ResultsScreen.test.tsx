@@ -24,13 +24,15 @@ const versus = (tr: HTMLElement, label: string) => {
 };
 
 describe("Resultados trimestrais", () => {
-  it("abre pela Análise, num link do cabeçalho", async () => {
+  it("é a página ao lado dos pontos a ver, na área Análise", async () => {
     setResults(demoResults());
     const { user } = renderApp("analise");
-    await user.click(await screen.findByRole("link", { name: "Resultados trimestrais" }));
+    const pages = await screen.findByRole("navigation", { name: "Páginas de Análise" });
+    await user.click(within(pages).getByRole("link", { name: "Resultados trimestrais" }));
     expect(await screen.findByRole("heading", { name: "Resultados trimestrais" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise/resultados");
-    expect(screen.getByRole("link", { name: "Voltar à análise" })).toHaveAttribute("href", "#/analise");
+    expect(document.title).toBe("Resultados trimestrais · Análise · Prumo");
+    expect(within(pages).getByRole("link", { name: "Pontos a ver" })).toHaveAttribute("href", "#/analise");
     // A resposta da tela, logo abaixo do título.
     expect(
       await screen.findByText("No trimestre mais novo, 4 de 5 empresas aumentaram lucro e receita contra um ano antes; VARE3 saiu do prejuízo."),

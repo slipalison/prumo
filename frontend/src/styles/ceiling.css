@@ -194,7 +194,7 @@
   }
 }
 
-/* Ajustes › Análise: as taxas de hoje embaixo dos prêmios. */
+/* Ajustes › Regras da análise: as taxas de hoje embaixo dos prêmios. */
 .rules-market {
   margin: var(--space-2) 0 0;
   color: var(--text-subtle);

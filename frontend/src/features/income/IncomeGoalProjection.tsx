@@ -4,7 +4,7 @@ import "./incomeProjection.css";
 
 /**
  * A data estimada da meta de renda, em uma linha, sob a barra da Renda. A
- * conta inteira (premissas, curva, cenários) mora em Ajustes › Objetivos; se a
+ * conta inteira (premissas, curva, cenários) mora em Planejar › Objetivos; se a
  * consulta falha, a linha some e o cartão segue.
  */
 export function IncomeGoalProjection({ goalId }: Readonly<{ goalId: string }>) {
@@ -19,7 +19,7 @@ export function IncomeGoalProjection({ goalId }: Readonly<{ goalId: string }>) {
   return (
     <p className="income-goal__projection">
       {lead}{" "}
-      <a className="link-btn" href="#/ajustes/objetivos">
+      <a className="link-btn" href="#/planejar/objetivos">
         Ver projeção e premissas
       </a>
     </p>

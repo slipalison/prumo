@@ -1,5 +1,5 @@
 /*
- * Análise da carteira e Ajustes › Análise (docs/layout.md § 7.5). Mesma
+ * Análise da carteira e Ajustes › Regras da análise (docs/layout.md § 7.5). Mesma
  * linguagem do resto: vidro, números em Space Grotesk, cor sempre acompanhada
  * de texto (o estado de cada regra está escrito) e a barra de perfil distingue
  * renda fixa (listrada) de renda variável (lisa) sem depender da cor.
@@ -816,7 +816,7 @@
   font-weight: 600;
 }
 
-/* ================= Ajustes › Análise ================= */
+/* ================= Ajustes › Regras da análise ================= */
 
 .rules-column {
   display: flex;

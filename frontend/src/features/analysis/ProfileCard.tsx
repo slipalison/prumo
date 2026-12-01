@@ -85,7 +85,7 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
       <MixBar
         title="Suas metas"
         mix={profile.target}
-        empty="Defina as metas por classe, em Ajustes, Metas, para comparar com o que você tem."
+        empty="Defina as metas por classe, em Ajustes › Metas por classe, para comparar com o que você tem."
       />
       {note && (
         <p className="profile__note">

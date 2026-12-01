@@ -381,10 +381,10 @@ const fileItem = (name: string): HTMLElement => {
 const fileInput = () => screen.getByLabelText<HTMLInputElement>("Escolher planilhas da B3");
 
 describe("Importar da B3", () => {
-  it("é uma seção de Ajustes e explica como baixar as planilhas, sem imagem de terceiros", async () => {
+  it("é uma página de Carteira e explica como baixar as planilhas, sem imagem de terceiros", async () => {
     const { user } = await openImport();
-    expect(document.title).toBe("Ajustes · Prumo");
-    const sections = screen.getByRole("navigation", { name: "Seções de Ajustes" });
+    expect(document.title).toBe("Importar da B3 · Carteira · Prumo");
+    const sections = screen.getByRole("navigation", { name: "Páginas de Carteira" });
     expect(within(sections).getByRole("link", { name: "Importar da B3" })).toHaveAttribute("aria-current", "page");
     const how = screen.getByRole("region", { name: "Como baixar as planilhas" });
     expect(within(how).getByText(/investidor\.b3\.com\.br/)).toBeInTheDocument();
@@ -394,8 +394,8 @@ describe("Importar da B3", () => {
     expect(screen.getByText("Escolha ao menos uma planilha .xlsx.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Importar" })).toBeNull();
 
-    await user.click(within(sections).getByRole("link", { name: "Metas por classe" }));
-    await screen.findByRole("heading", { name: "Quanto você quer em cada classe?" });
+    await user.click(within(sections).getByRole("link", { name: "Posições" }));
+    await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await user.click(within(sections).getByRole("link", { name: "Importar da B3" }));
     expect(await screen.findByRole("heading", { name: "Importar da B3" })).toBeInTheDocument();
   });
@@ -913,7 +913,7 @@ describe("Importar da B3: gravar", () => {
 
     const brokers = await screen.findByRole("region", { name: "1 corretora sem carteira" });
     expect(within(brokers).getByRole("combobox", { name: /CORRETORA EXEMPLO S\/A/ })).toHaveValue(FIRST_PORTFOLIO_ID);
-    expect(brokers).toHaveTextContent("12 linhas · ligada em Ajustes");
+    expect(brokers).toHaveTextContent("12 linhas · ligada em Gerenciar carteiras");
     expect(screen.getByRole("button", { name: "Importar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Importar" })).toHaveAccessibleDescription(/Escolha a carteira de 1 corretora/);
     expect(screen.getByRole("region", { name: "Por carteira" })).toHaveTextContent("Reserva: 2 linhas entram");
@@ -940,7 +940,7 @@ describe("Importar da B3: gravar", () => {
     await user.click(screen.getByRole("button", { name: "Importar" }));
     const result = await screen.findByRole("region", { name: "Importação concluída" });
     expect((commits[0]?.decisions as { digest: string }).digest).toBe("all-2");
-    expect(result).toHaveTextContent("1 corretora ficou ligada a uma carteira (Ajustes › Carteiras)");
+    expect(result).toHaveTextContent("1 corretora ficou ligada a uma carteira (Carteira › Gerenciar carteiras)");
   });
 
   it("prévia vencida: avisa, lê de novo e não grava", async () => {

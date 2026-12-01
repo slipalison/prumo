@@ -9,12 +9,6 @@ import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
 import { attentionText } from "../../lib/analysisText";
 import { formatRelative, plural } from "../../lib/format";
-import { hashSegments, parseSection, useHash } from "../../lib/route";
-import { CompareScreen } from "../compare/CompareScreen";
-import { FollowsScreen } from "../market/FollowsScreen";
-import { MarketAssetScreen } from "../market/MarketAssetScreen";
-import { ScreenerScreen } from "../market/ScreenerScreen";
-import { ResultsScreen } from "../results/ResultsScreen";
 import { AttentionCard } from "./AttentionCard";
 import { DimensionCard } from "./DimensionCard";
 import { DimensionScores } from "./DimensionScores";
@@ -35,22 +29,11 @@ import { useIsAllScope } from "../../app/portfolioScope";
  * perfil de risco e as quatro pontuações lado a lado; embaixo, uma tabela
  * compacta por dimensão com os pontos a ver (o que está ok fica recolhido);
  * no fim, pontos de atenção, destaques, referências de preço e as fontes.
+ *
+ * Os resultados trimestrais são a outra página da área (`#/analise/resultados`);
+ * o comparador, o rastreador, os seguidos e a página do ativo ficam em Mercado.
  */
 export function AnalysisScreen() {
-  // Subtelas no mesmo endereço-mãe: `#/analise/comparar` (o comparador de
-  // ativos) e `#/analise/resultados` (os resultados trimestrais).
-  const hash = useHash();
-  const section = parseSection(hash);
-  if (section === "comparar") return <CompareScreen />;
-  if (section === "resultados") return <ResultsScreen />;
-  // Mercado: o rastreador, os seguidos e a página de qualquer ativo da B3.
-  if (section === "rastreador") return <ScreenerScreen />;
-  if (section === "seguidos") return <FollowsScreen />;
-  if (section === "ativo") return <MarketAssetScreen key={hashSegments(hash)[2] ?? ""} symbol={hashSegments(hash)[2] ?? ""} />;
-  return <AnalysisReport />;
-}
-
-function AnalysisReport() {
   const analysis = useAnalysis();
   const all = useIsAllScope();
 
@@ -68,18 +51,6 @@ function AnalysisReport() {
         }
         actions={
           <>
-            <a className="link-btn" href="#/analise/comparar">
-              Comparar ativos
-            </a>
-            <a className="link-btn" href="#/analise/resultados">
-              Resultados trimestrais
-            </a>
-            <a className="link-btn" href="#/analise/rastreador">
-              Rastreador
-            </a>
-            <a className="link-btn" href="#/analise/seguidos">
-              Seguidos
-            </a>
             {/* As regras são de cada carteira: em "Todas", só para ler (o Bazin e os prêmios, que são da pessoa, mudam lá). */}
             <a className="link-btn" href="#/ajustes/analise">
               {all ? "Ver as regras" : "Ajustar as regras"}

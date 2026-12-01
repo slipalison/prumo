@@ -78,7 +78,7 @@ const ALL_VIEWPORTS = [
 const only = process.env.MEASURE_VIEWPORTS?.split(",");
 const THEME = process.env.MEASURE_THEME === "light" ? "light" : "dark";
 const VIEWPORTS = only ? ALL_VIEWPORTS.filter((v) => only.includes(v.name)) : ALL_VIEWPORTS;
-// `MEASURE_ONLY=analise-rastreador,folha-ativo` mede só as telas e folhas cujo id começa assim.
+// `MEASURE_ONLY=analise-rastreador,folha-ativo` (os ids não mudaram com os endereços: dá para comparar com capturas antigas) mede só as telas e folhas cujo id começa assim.
 const prefixes = process.env.MEASURE_ONLY?.split(",").filter(Boolean);
 const wanted = (item) => !prefixes || prefixes.some((prefix) => item.id.startsWith(prefix));
 
@@ -101,45 +101,49 @@ const SCREENS = [
   { id: "aportar-plano", path: "aportar", setup: calculatePlan },
   { id: "carteira", path: "carteira" },
   { id: "renda", path: "renda" },
-  { id: "agenda", path: "agenda" },
-  { id: "agenda-calendario", path: "agenda", setup: (page) => page.getByRole("button", { name: "Calendário" }).click() },
-  { id: "agenda-noticias", path: "agenda", setup: (page) => page.getByRole("button", { name: "Notícias" }).click() },
+  { id: "agenda", path: "renda/agenda" },
+  { id: "agenda-calendario", path: "renda/agenda", setup: (page) => page.getByRole("button", { name: "Calendário" }).click() },
+  { id: "agenda-noticias", path: "renda/agenda", setup: (page) => page.getByRole("button", { name: "Notícias" }).click() },
   { id: "desempenho", path: "desempenho" },
   { id: "desempenho-risco", path: "desempenho/risco" },
   { id: "analise", path: "analise" },
   { id: "analise-resultados", path: "analise/resultados" },
-  { id: "analise-comparar", path: "analise/comparar?ativos=ITSA4,KNRI11,HGLG11" },
+  { id: "analise-comparar", path: "mercado/comparar?ativos=ITSA4,KNRI11,HGLG11" },
   // Mercado: o rastreador (ações e FIIs), os seguidos e a página de um ativo.
-  { id: "analise-rastreador", path: "analise/rastreador" },
-  { id: "analise-rastreador-fiis", path: "analise/rastreador", setup: (page) => page.getByRole("button", { name: "FIIs", exact: true }).click() },
-  { id: "analise-seguidos", path: "analise/seguidos" },
-  { id: "analise-ativo-acao", path: "analise/ativo/FORT3" },
-  { id: "analise-ativo-fii", path: "analise/ativo/FAKE11" },
+  { id: "analise-rastreador", path: "mercado/rastreador" },
+  { id: "analise-rastreador-fiis", path: "mercado/rastreador", setup: (page) => page.getByRole("button", { name: "FIIs", exact: true }).click() },
+  { id: "analise-seguidos", path: "mercado/seguidos" },
+  { id: "analise-ativo-acao", path: "mercado/ativo/FORT3" },
+  { id: "analise-ativo-fii", path: "mercado/ativo/FAKE11" },
   { id: "ajustes-metas", path: "ajustes/metas" },
   { id: "ajustes-criterios", path: "ajustes/criterios" },
-  { id: "ajustes-objetivos", path: "ajustes/objetivos" },
-  { id: "ajustes-calc-reserva", path: "ajustes/objetivos", setup: (page) => page.getByRole("button", { name: "Reserva de emergência" }).click() },
-  { id: "ajustes-calc-renda", path: "ajustes/objetivos", setup: (page) => page.getByRole("button", { name: "Renda com proventos" }).click() },
+  { id: "ajustes-objetivos", path: "planejar/objetivos" },
+  { id: "planejar-juros-compostos", path: "planejar/juros-compostos" },
+  { id: "ajustes-calc-reserva", path: "planejar/reserva-de-emergencia" },
+  { id: "ajustes-calc-renda", path: "planejar/renda-com-proventos" },
   {
     id: "ajustes-calc-magico",
-    path: "ajustes/objetivos",
-    setup: async (page) => {
-      await page.getByRole("button", { name: "Número mágico de FII" }).click();
-      await page.getByLabel("Fundo", { exact: true }).selectOption("KNRI11");
-    },
+    path: "planejar/numero-magico",
+    setup: (page) => page.getByLabel("Fundo", { exact: true }).selectOption("KNRI11"),
   },
   { id: "ajustes-analise", path: "ajustes/analise" },
-  { id: "ajustes-importar-b3", path: "ajustes/importar-b3" },
-  { id: "ajustes-impostos", path: "ajustes/impostos" },
+  { id: "ajustes-importar-b3", path: "carteira/importar-b3" },
+  { id: "ajustes-impostos", path: "impostos" },
   { id: "ajustes-alertas", path: "ajustes/alertas" },
   { id: "ajustes-proventos-automaticos", path: "ajustes/proventos-automaticos" },
   // Várias carteiras (a demonstração tem duas: o seletor aparece em toda tela).
-  { id: "ajustes-carteiras", path: "ajustes/carteiras" },
+  { id: "ajustes-carteiras", path: "carteira/gerenciar" },
+  // O mapa das funções, a busca e o glossário (docs/design.md, "Navegação" e "Glossário").
+  { id: "mercado-ativo-busca", path: "mercado/ativo" },
+  { id: "tudo", path: "tudo" },
+  { id: "tudo-busca", path: "tudo", setup: (page) => page.getByRole("searchbox", { name: "Buscar função ou termo" }).fill("risco") },
+  { id: "tudo-glossario", path: "tudo/glossario" },
+  { id: "tudo-glossario-termo", path: "tudo/glossario", setup: (page) => page.getByRole("button", { name: "P/VP" }).first().click() },
   { id: "seletor-aberto", path: "carteira", setup: (page) => page.getByRole("button", { name: /Trocar de carteira/ }).click() },
   { id: "todas-carteira", path: "carteira", portfolio: "all" },
   { id: "todas-aportar", path: "aportar", portfolio: "all" },
   { id: "todas-renda", path: "renda", portfolio: "all" },
-  { id: "ajustes-importar-b3-previa", path: "ajustes/importar-b3", setup: async (page) => { await page.locator('input[type="file"]').setInputFiles({ name: "negociacao.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("demo") }); await page.getByRole("button", { name: "Ler planilhas" }).click(); await page.getByRole("region", { name: "O que entraria" }).waitFor(); } },
+  { id: "ajustes-importar-b3-previa", path: "carteira/importar-b3", setup: async (page) => { await page.locator('input[type="file"]').setInputFiles({ name: "negociacao.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("demo") }); await page.getByRole("button", { name: "Ler planilhas" }).click(); await page.getByRole("region", { name: "O que entraria" }).waitFor(); } },
 ];
 
 const SHEETS = [
@@ -181,7 +185,7 @@ const SHEETS = [
   },
   { id: "folha-provento", path: "renda", open: (page) => page.getByRole("button", { name: /Lançar provento/ }).first().click() },
   { id: "folha-meta-renda", path: "renda", open: (page) => page.getByRole("button", { name: /Editar meta|Definir meta/ }).click() },
-  { id: "folha-objetivo", path: "ajustes/objetivos", open: (page) => page.getByRole("button", { name: "Novo objetivo" }).click() },
+  { id: "folha-objetivo", path: "planejar/objetivos", open: (page) => page.getByRole("button", { name: "Novo objetivo" }).click() },
   { id: "folha-teto", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de ITSA4/ }).click() },
   { id: "folha-teto-fii", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de KNRI11/ }).click() },
   {

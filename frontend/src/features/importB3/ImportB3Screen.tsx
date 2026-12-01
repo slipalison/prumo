@@ -167,7 +167,7 @@ export function ImportB3Screen() {
       {
         onSuccess: (done) => {
           setResult(done);
-          // A ligação gravada com a importação ("lembrar") aparece em Ajustes › Carteiras.
+          // A ligação gravada com a importação ("lembrar") aparece em Carteira › Gerenciar carteiras.
           if ((done.linked_institutions ?? 0) > 0) void personClient?.invalidateQueries({ queryKey: b3InstitutionsKeys.all });
           setPreviewedWith(null);
           preview.reset();
@@ -517,7 +517,7 @@ type TableProps = {
 const SOURCE_TEXT: Record<NonNullable<B3PreviewInstitution["source"]>, string> = {
   only_portfolio: "a única carteira",
   choice: "escolhida agora",
-  link: "ligada em Ajustes",
+  link: "ligada em Gerenciar carteiras",
 };
 
 /** O valor do `<select>` da corretora ainda sem carteira. */
@@ -533,7 +533,7 @@ type InstitutionsChoiceProps = {
  * Cada corretora numa carteira (resposta 3 do dono): o extrato é do CPF
  * inteiro, e a coluna "Instituição" diz para onde vai cada linha. A corretora
  * sem ligação nem escolha trava a gravação; "lembrar" grava a ligação junto
- * com a importação (Ajustes › Carteiras a mostra depois).
+ * com a importação (Carteira › Gerenciar carteiras a mostra depois).
  */
 function InstitutionsChoice({ institutions, choices, onChoose }: Readonly<InstitutionsChoiceProps>) {
   const { portfolios } = usePortfolioScope();
@@ -544,7 +544,7 @@ function InstitutionsChoice({ institutions, choices, onChoose }: Readonly<Instit
       title={waiting > 0 ? `${waiting} ${plural(waiting, ["corretora sem carteira", "corretoras sem carteira"])}` : "Corretoras e carteiras"}
       subtitle="Para onde vão as linhas de cada corretora"
       infoLabel="Sobre as corretoras"
-      info='O extrato da B3 é do seu CPF inteiro. Cada corretora manda as linhas dela para uma carteira: a ligada em Ajustes › Carteiras ou a que você escolher aqui. Marque "lembrar" para não perguntar de novo.'
+      info='O extrato da B3 é do seu CPF inteiro. Cada corretora manda as linhas dela para uma carteira: a ligada em Carteira › Gerenciar carteiras ou a que você escolher aqui. Marque "lembrar" para não perguntar de novo.'
       className="import-institutions"
     >
       <ul className="import-institutions__list">
@@ -1046,7 +1046,7 @@ function CommitResult({ result }: Readonly<{ result: B3CommitResult }>) {
         {(result.linked_institutions ?? 0) > 0 && (
           <li>
             {result.linked_institutions} {plural(result.linked_institutions ?? 0, ["corretora ficou ligada", "corretoras ficaram ligadas"])}{" "}
-            a uma carteira (Ajustes › Carteiras)
+            a uma carteira (Carteira › Gerenciar carteiras)
           </li>
         )}
         <li>

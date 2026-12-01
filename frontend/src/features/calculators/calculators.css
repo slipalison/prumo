@@ -1,18 +1,10 @@
-/* Calculadoras (Ajustes > Objetivos) e o número mágico da folha do FII
+/* Calculadoras (Planejar, uma página por calculadora) e o número mágico da folha do FII
    (docs/projecao.md, "Calculadoras"). Premissas ao lado, resultado em painel. */
 
 .calculators {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.calculators__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
 }
 
 .calc-form {
@@ -88,8 +80,3 @@
   font-weight: 650;
 }
 
-/* No celular as quatro calculadoras não cabem numa linha: o seletor quebra. */
-.calculators__head .segmented {
-  flex-wrap: wrap;
-  max-width: 100%;
-}

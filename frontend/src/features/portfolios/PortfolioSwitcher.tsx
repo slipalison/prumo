@@ -67,7 +67,7 @@ export function PortfolioSwitcher() {
 
   const choose = (entry: Entry) => {
     close(true);
-    if (entry.kind === "manage") navigate("ajustes/carteiras");
+    if (entry.kind === "manage") navigate("carteira/gerenciar");
     else if (entry.id !== current) select(entry.id);
   };
 

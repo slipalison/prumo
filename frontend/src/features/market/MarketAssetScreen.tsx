@@ -19,7 +19,7 @@ import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
-import { IndicatorValue, MarketLinks, MarketSearch } from "./MarketParts";
+import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
 import { INDICATOR, INDICATORS, KIND_LABEL } from "./marketText";
 import "./market.css";
@@ -89,7 +89,7 @@ function IndicatorGrid({ asset }: Readonly<{ asset: MarketAsset }>) {
 type MarketAssetScreenProps = { symbol: string };
 
 /**
- * A página de qualquer ação ou FII da B3 (`#/analise/ativo/<SÍMBOLO>`): o preço
+ * A página de qualquer ação ou FII da B3 (`#/mercado/ativo/<SÍMBOLO>`): o preço
  * de agora, os indicadores, a rentabilidade e as mesmas seções da folha do
  * ativo, montadas pelo símbolo. Sem teto, sem referências de preço e sem
  * "comprar": dá para seguir e para adicionar à carteira pelo cadastro.
@@ -105,7 +105,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
   if (query.isPending) {
     return (
       <Page className="market">
-        <PageHeader title={upper} actions={<MarketLinks current="ativo" />} />
+        <PageHeader title={upper} />
         <Skeleton height={160} />
       </Page>
     );
@@ -114,7 +114,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
     const notFound = query.error && "status" in query.error && query.error.status === 404;
     return (
       <Page className="market">
-        <PageHeader title={upper} actions={<MarketLinks current="ativo" />} />
+        <PageHeader title={upper} />
         <Panel title={notFound ? `Não encontrei ${upper} entre as ações e FIIs da B3` : "Não consegui abrir o ativo agora"}>
           <p className="field__hint">
             {notFound
@@ -157,10 +157,9 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
                 Adicionar à carteira
               </button>
             )}
-            <a className="link-btn" href={`#/analise/comparar?ativos=${asset.symbol}`}>
+            <a className="link-btn" href={`#/mercado/comparar?ativos=${asset.symbol}`}>
               Comparar
             </a>
-            <MarketLinks current="ativo" />
           </>
         }
       />

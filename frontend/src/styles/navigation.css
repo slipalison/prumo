@@ -1,0 +1,97 @@
+/*
+ * A navegação em dois níveis (docs/design.md, "Navegação"): o primeiro nível
+ * (as áreas, no trilho ou na barra de baixo) fica em components.css; aqui, o
+ * segundo nível (`SubNav`). Só estrutura e tokens: cor, elevação e movimento
+ * finos são do acabamento visual.
+ */
+
+/* ================= Subnavegação ================= */
+
+/* As páginas da área: abas de texto, no alto do conteúdo. A de agora leva o
+   traço dourado embaixo; as outras, tinta apagada. Não é pílula cheia: o
+   dourado cheio já é do trilho e do botão principal da tela. */
+.subnav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-bottom: var(--gap-stack);
+  border-bottom: 1px solid var(--border);
+}
+
+/* O nome da área só é preciso onde a navegação não o mostra: no celular, numa
+   área que não está na barra de baixo. */
+.subnav__area {
+  flex: none;
+  padding-left: var(--space-1);
+}
+
+.subnav__list {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  /* O recheio deixa a primeira e a última aba saírem de baixo do esmaecido. */
+  padding: 0 var(--space-6) 0 var(--space-3);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+  /* A linha que não cabe some aos poucos nas bordas: diz que há mais para o lado. */
+  mask-image: linear-gradient(to right, transparent, #000 var(--space-3), #000 calc(100% - var(--space-6)), transparent);
+}
+
+.subnav__list::-webkit-scrollbar {
+  display: none;
+}
+
+.subnav__list > li {
+  flex: none;
+}
+
+.subnav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border-bottom: 2px solid transparent;
+  /* O traço da aba de agora cobre a linha da subnavegação. */
+  margin-bottom: -1px;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.subnav__link:hover {
+  color: var(--text);
+}
+
+.subnav__link.is-active {
+  border-bottom-color: var(--gold);
+  color: var(--text);
+}
+
+.subnav__link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
+/* No trilho, a área já está marcada ao lado, e as abas cabem inteiras: sem o
+   nome da área, sem esmaecido, e o texto da primeira aba alinhado ao título
+   da tela (o recuo de 4 px do cabeçalho). */
+@media (min-width: 960px) {
+  .subnav__area {
+    display: none;
+  }
+
+  .subnav__list {
+    margin-left: calc(var(--space-1) - var(--space-3));
+    padding: 0;
+    mask-image: none;
+  }
+}

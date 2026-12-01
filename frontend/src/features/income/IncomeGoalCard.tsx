@@ -162,7 +162,7 @@ function GoalSheet({ open, goal, onClose }: Readonly<{ open: boolean; goal: Inco
       open={open}
       onClose={onClose}
       title="Meta de renda mensal"
-      description="Quanto você quer receber de proventos por mês. Para contar pelo pior mês ou trocar as premissas da projeção, use Ajustes › Objetivos."
+      description="Quanto você quer receber de proventos por mês. Para contar pelo pior mês ou trocar as premissas da projeção, use Planejar › Objetivos."
     >
       <form
         className="asset-form"
