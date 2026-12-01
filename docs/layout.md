@@ -145,7 +145,10 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
 3. **Uma linha por item** nas listas longas (tabela compacta com estado). O
    detalhe de um item vai para a folha, para um ⓘ ou para um recolher.
 4. **Explicação é sob demanda.** Texto que se lê uma vez vira ⓘ (§ 5). Fica à
-   vista só o que muda a decisão: o número, o estado, a ação.
+   vista só o que muda a decisão: o número, o estado, a ação. Duas exceções,
+   em [design.md](design.md) § "Explicações no lugar": o termo do glossário
+   leva uma marca discreta no próprio texto, e a análise leva o "como ler" à
+   vista (que a pessoa desliga uma vez para todas as telas).
 5. **Menos moldura.** Um título por bloco (sem eyebrow + título + subtítulo),
    recheio de 16 px, sem cartão dentro de cartão quando uma linha resolve.
 6. **O vidro, a aurora, o prumo e o dourado ficam.** O minimalismo é de
@@ -160,7 +163,7 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
 
 | Faixa da janela | Navegação | Margem lateral | Largura do conteúdo |
 |---|---|---|---|
-| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo | 16 px | toda |
+| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo, com as cinco áreas principais e o nome de cada uma | 16 px | toda |
 | 960–1599 px (iPad deitado, notebook, 1440) | **trilho estreito, 84 px**: ícone com o nome embaixo | 16 px, vão de 20 px | toda (1440 → ~1300 px) |
 | ≥ 1600 px (monitor largo) | trilho de 208 px, nome ao lado do ícone, e-mail e versão | 24 px, vão de 28 px | até **1680 px** (`--content-max`) |
 
@@ -168,7 +171,10 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   deitado; o nome continua visível (11 px) sob cada ícone, e o olho e o tema
   ficam só com o ícone (o nome acessível não muda). O trilho e o item quase não
   têm recheio (74 px por item): "Desempenho", o nome mais largo, cabe inteiro, sem
-  reticências.
+  reticências. Cada item tem 52 px de altura: as dez áreas cabem em 900 px de
+  janela, e numa janela mais baixa a lista rola por dentro.
+- As páginas da área ficam numa linha de abas no alto do conteúdo (`SubNav`,
+  44 px): é a única altura que a navegação em dois níveis custa à tela.
 - Tela que ainda não foi redesenhada fica na coluna de antes (1100 px,
   `--content-legacy`). Tela redesenhada declara `<Page>` e ganha a largura
   larga (`.main:has(.page)`).
@@ -199,10 +205,11 @@ inteira. `alignStart` alinha os cartões no topo em vez de esticar.
   baixo. O ganho no celular vem do texto que vira ⓘ, das tabelas compactas (que
   empilham abaixo de 560 px com o nome da coluna antes de cada valor) e dos
   recolheres — a meta é **metade da altura** de hoje nas telas longas.
-- A barra de abas tem sete telas desde a Agenda: vai até 560 px de largura e,
-  abaixo de 600 px de janela, só a aba aberta mostra o nome (as outras ficam com
-  o ícone, e o nome continua no link para o leitor de tela). "Desempenho", o
-  nome mais largo, cabe inteiro em 320 px.
+- A barra de abas traz as cinco áreas principais (Aportar, Carteira, Renda,
+  Desempenho e Tudo), todas com o nome à vista; cada aba tem a largura do
+  próprio nome e reparte o que sobra. As outras áreas se alcançam por "Tudo"
+  ([design.md](design.md), § "Navegação"). "Desempenho", o nome mais largo, cabe
+  inteiro em 360 px.
 - iPad em retrato (1024 px): trilho estreito e 2 colunas onde a grade pede.
   iPad deitado (1366 px): 3 colunas nas grades de 3.
 - Alvos de toque seguem ≥ 44 px (o ⓘ tem 16 px à vista e 44 px de alvo).
@@ -232,6 +239,8 @@ Tokens em `styles/tokens.css`:
 | **ⓘ toggletip** (`InfoTip`, `Toggletip`) | Explicação de uma a três frases, que a pessoa lê uma vez: como se calcula, de onde vem, o que um termo quer dizer, a ressalva fixa. Nunca o único lugar de um número ou de uma ação. | "Renda dos últimos 12 meses ÷ o que você pagou", a fórmula do Bazin, "Hoje é parcial", o porquê de uma regra, a nota de que o índice saiu até tal data. |
 | **Recolher** (`Disclosure`, `<details>`) | Conteúdo secundário com várias linhas ou valores: listas, a conta parcela a parcela, o que está ok. Fechado, a frase diz o que tem dentro e quantos. | "8 regras ok", "Como cada mês foi apurado", "De onde vem esse caixa", "O que o Prumo não calculou (3)". |
 | **Folha** (`Sheet`) | Editar, confirmar, um formulário, ou o detalhe inteiro de um item (que tem as próprias seções). | Ativo, lançar provento, objetivo, definir teto. |
+| **Termo** (`Term`) | A sigla ou o jargão do rótulo, do cabeçalho de coluna ou do subtítulo: o que é e como ler, pelo glossário. Uma vez por bloco, nunca em cada valor. | "P/VP", "DY 12m", "a.a.", "p.p.", "Volatilidade". |
+| **Como ler** (`HowToRead`) | A leitura de uma análise: o que o número da pessoa significa, o que se mede e como ler a escala. À vista, embaixo do gráfico. | Os painéis do Risco. |
 | **À vista** | O número que responde a pergunta, o estado (ok / ponto a ver / sem dado), a ação principal, e o aviso que muda a decisão (o de responsabilidade do imposto fica à vista, mas em uma linha, com o resto no ⓘ). | |
 
 Regras do toggletip:
@@ -1246,3 +1255,23 @@ estrutura, ordem nem texto de tela. O contrato está em [design.md](design.md):
 
 Capturas, ao lado do repositório: `layout-shots/ux-visual-antes` e `-depois` (e
 os `-claro`); quadros em `ux-visual-movimento-antes` e `-depois`.
+
+## 16. Revisão de usabilidade, fase 1: navegação em dois níveis
+
+A arquitetura de informação, a regra "nada escondido", o glossário e o "como
+ler" estão em [design.md](design.md) (§ "Navegação" e § "Explicações no
+lugar"). O que muda no layout:
+
+- **Ajustes perdeu a coluna lateral de seções** (188 px a partir de 1000 px de
+  conteúdo): as páginas de toda área, Ajustes inclusive, ficam na mesma linha
+  de abas no alto. As telas de Ajustes ganham essa largura de volta.
+- **As calculadoras deixaram de ficar embaixo dos Objetivos**: a tela de
+  Objetivos encurta (1,97 → 1,25 tela em 1440 px; 5,19 → 3,22 no celular, na demonstração) e
+  cada calculadora abre na primeira dobra da própria página.
+- Os nomes das tabelas de medida das seções anteriores são os da época
+  ("Ajustes › Objetivos", "Ajustes › Impostos", "Ajustes › Importar da B3"):
+  hoje são Planejar › Objetivos, Impostos e Carteira › Importar da B3. O
+  script de medida (`frontend/scripts/measure-layout.mjs`) manteve os `id`
+  das telas e trocou só os endereços, para as capturas continuarem
+  comparáveis; ganhou `tudo`, `tudo-busca`, `tudo-glossario`,
+  `tudo-glossario-termo`, `planejar-juros-compostos` e `mercado-ativo-busca`.

@@ -4,7 +4,7 @@ Duas contas, as duas **cenário com premissas à vista e editáveis, nunca
 promessa** (regra do produto: o Prumo informa, não recomenda; número nunca vem
 de LLM):
 
-1. **Objetivos com projeção** (Ajustes › Objetivos): quando o patrimônio, o
+1. **Objetivos com projeção** (Planejar › Objetivos): quando o patrimônio, o
    valor numa classe ou a renda mensal chega à meta, em três cenários, com a
    curva projetada e a faixa num gráfico.
 2. **Renda projetada** (painel na tela Renda): a renda dos próximos 12 ou 24
@@ -245,7 +245,7 @@ valor: a renda que o aporte soma já está no plano.
 
 ## Calculadoras
 
-Em **Ajustes › Objetivos › Calculadoras** (`frontend/src/features/calculators/`),
+Em **Planejar**, uma página por calculadora (`frontend/src/features/calculators/`),
 quatro contas puras, feitas **no navegador** (a regra em `frontend/src/lib/calculators.ts`,
 com teste; nenhum dado vai ao servidor). Todas são **cenário com premissas à vista
 e editáveis**, rotuladas assim na tela, nunca promessa. O que vem pré-preenchido é o

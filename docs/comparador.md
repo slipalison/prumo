@@ -1,6 +1,6 @@
 # Comparador de ativos
 
-Tela `#/analise/comparar` (link no topo da Análise). Escolha de até 5 ativos,
+Tela `#/mercado/comparar` (página da área Mercado; o endereço antigo, `#/analise/comparar`, continua abrindo). Escolha de até 5 ativos,
 da carteira ou da busca de ticker (a mesma do cadastro), guardada no endereço
 (`?ativos=PETR4,VALE3`): dá para voltar e para mandar o link. Contrato em
 `docs/api.md` (§ Comparador). Não recomenda nada.

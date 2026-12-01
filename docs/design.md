@@ -5,8 +5,10 @@
 **Uma pergunta por tela.** A tela de abertura pergunta "quanto você vai aportar?"
 e responde com o que comprar. Todo o resto — carteira, metas, critérios — existe
 para essa resposta ficar certa, e fica a um toque de distância, nunca no caminho.
-São três itens na navegação: **Aportar**, **Carteira** e **Ajustes** (onde ficam
-as metas e os critérios).
+A navegação agrupa as telas pela pergunta de quem usa (Aportar, Carteira,
+Renda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
+escondido**: toda funcionalidade tem nome à vista e está a até dois cliques
+(§ "Navegação").
 
 ## Identidade: o fio de prumo
 
@@ -340,8 +342,9 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   montada pela mesma regra dos títulos-conclusão da tela ("Em 12 meses, a
   carteira rendeu 96% do CDI: +13,95% contra +14,60%."). Quem só lê o topo sai
   com a resposta; o resto da tela é a evidência, do resumo ao detalhe.
-- Link de navegação (Risco, Comparar ativos) vai nas ações do cabeçalho, não
-  no lugar da resposta.
+- Página irmã (Risco, Comparar ativos, Rastreador) não é link do cabeçalho: é
+  aba da subnavegação (§ "Navegação"). Nas ações do cabeçalho ficam o período, o
+  botão principal e o atalho de contexto que leva um dado junto.
 
 ### Título-conclusão
 
@@ -524,6 +527,16 @@ esconder informação que ele usa.
   leitura limpa (só os destaques) é a **outra** visão do seletor, não a única.
 - Antes de recolher, cortar ou apagar qualquer coisa, pergunte: a pessoa usava
   isto? Se sim, ele fica; o trabalho é arrumar, não esconder.
+- **Vale para função, não só para dado.** Função atrás de link discreto, dentro
+  de um seletor de outra tela ou no fim de uma página que não é dela também
+  conta como tirada: ela ganha nome na navegação (§ "Navegação", "Nada
+  escondido"). "Clean" vem de cada coisa no lugar certo e de menos ruído
+  (borda, caixa dentro de caixa, cor competindo, rótulo repetido), nunca de
+  sumir com dado ou com função.
+- **Densidade e explicação convivem.** A análise fica aberta e inteira; a
+  leitura dela (§ "Como ler") vem em três linhas embaixo, e quem já sabe ler a
+  desliga uma vez para todas as telas. Explicar não é motivo para recolher o
+  dado, e densidade não é motivo para tirar a explicação.
 
 ### Acessibilidade do gráfico
 
@@ -545,40 +558,220 @@ esconder informação que ele usa.
    tela) e nenhum sentido de valor em reais?
 8. Claro, escuro, 1440 e 390 conferidos na demonstração?
 
+## Explicações no lugar
+
+O Prumo usa o vocabulário do mercado (P/VP, a.a., p.p., volatilidade), e quem
+usa não é obrigado a conhecê-lo. Duas peças, com a mesma voz em todo o app:
+o **termo** explica a palavra; o **como ler** explica a análise. Nenhuma das
+duas dá conselho: dizem o que a medida é e o que o número quer dizer, nunca o
+que fazer com o dinheiro.
+
+### Glossário e `Term`
+
+- **Uma fonte só**: `lib/glossaryTerms.ts`. Cada termo tem `what` (o que é) e
+  `how` (como ler), **uma frase cada**, em linguagem comum, com um exemplo de
+  número quando ajuda ("DY de 8% quer dizer R$ 8 pagos no ano para cada R$ 100
+  do preço atual"). Sem "bom", "ruim", "barato", "caro", "compre", "evite"
+  (um teste varre). Termo novo é uma entrada: o `Term`, a página, a busca de
+  "Tudo" e os rótulos comuns saem da lista.
+- **`Term`** (`components/Term.tsx`): a sigla ou o jargão com um **pontilhado
+  discreto** embaixo, na tinta apagada; o texto não muda de cor nem de peso
+  (quem não precisa lê como antes). A explicação abre **no ponteiro, no foco do
+  teclado e no toque** (é o `Toggletip`), fecha com Esc ou tocando fora, e traz
+  o termo, o nome por extenso, o que é e "Como ler:". O nome acessível do
+  gatilho é o próprio texto (a coluna "P/VP" continua se chamando "P/VP"). Com
+  `id`, o texto da tela pode ser outro (`<Term id="cotas">pelo método de
+  cotas</Term>`); texto que não cita termo nenhum sai sem marca.
+- **Onde marcar** (para não virar ruído nem uma fila de paradas de teclado):
+  - **Uma vez por bloco, onde o termo é apresentado**: o rótulo do número, o
+    cabeçalho da coluna, o subtítulo do painel ou a legenda. **Nunca em cada
+    valor** ("+4,0 p.p." numa célula não é marcado; a coluna ou o subtítulo é).
+  - Já sai marcado, sem a tela pedir: o rótulo de `StatStrip` (quando o número
+    não tem ⓘ próprio) e o cabeçalho de `DataTable` (quando a coluna não tem
+    `header` próprio), por `TermLabel`.
+  - Número que já tem ⓘ explicando *a conta daquela tela* fica só com o ⓘ:
+    dois gatilhos lado a lado é ruído. O ⓘ diz como aquele número foi
+    calculado; o `Term` diz o que a palavra quer dizer.
+  - Palavra comum demais ("nota", "classe", "caixa", "aporte", "proventos")
+    está no glossário mas não é marcada sozinha num rótulo (`auto: false`); a
+    tela a marca com `id` onde ela é apresentada pela primeira vez.
+  - Sigla só casa com a caixa exata e como palavra inteira ("DY", nunca "dy" no
+    meio de um texto nem "PM" em "PMT").
+- **Onde não usar sigla**: nome de navegação, título de tela e botão vão por
+  extenso. Sigla é para rótulo curto e cabeçalho de coluna, sempre com `Term`.
+- **Página Glossário** (`#/tudo/glossario`): todos os termos por grupo
+  (unidades e taxas, índices, tipos de ativo, carteira e aporte, renda,
+  desempenho, risco, fundamentos, impostos), com busca; `?termo=<id>` abre no
+  termo (é o link dos resultados da busca de "Tudo"). No alto, "Onde as
+  explicações aparecem", com um exemplo de cada peça.
+
+### Como ler
+
+Para análise (o Risco é o primeiro caso): `components/HowToRead.tsx`. Três
+linhas curtas, sempre com os mesmos rótulos e na mesma ordem, embaixo do
+gráfico ou do número, em fundo afundado e sem moldura:
+
+| Linha | O que diz | Regra de escrita |
+|---|---|---|
+| **O seu número** | O que o número da pessoa significa, em linguagem comum e com a comparação. | Sai de função pura testada da tela (`<área>Story.ts`), como o título-conclusão. Começa pelo sujeito ("A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa"). Com o olho fechado, R$ passa por `useMoney()`. |
+| **O que mede** | O que a análise mede, em uma frase. | Sem sigla solta e sem fórmula (a fórmula fica no ⓘ). "O tamanho do sobe e desce do valor de um dia para o outro, levado para o ano." |
+| **Como ler** | A escala: o que quer dizer mais, menos, perto de zero, acima de um. | Diz os dois lados e o limite da medida ("mede o tamanho da oscilação, não o sentido"). Faixa só quando é da própria medida (correlação de −1 a 1), nunca um juízo ("acima de 20% é arriscado"). |
+
+- **Nunca conselho**: nada de "reduza", "diversifique mais", "está alto demais".
+  Comparar com uma referência (o Ibovespa, o CDI, a própria meta) pode; dizer se
+  isso é bom ou ruim, não.
+- **À vista por padrão.** "Explicação é sob demanda" (layout.md § 2) continua
+  valendo para texto que se lê uma vez; a leitura de uma análise não é esse
+  texto: sem ela o número não se entende. Para quem já sabe ler, o botão
+  **"Como ler"** (`HowToReadToggle`, nas ações do cabeçalho de cada tela de
+  análise e na página Glossário) esconde "O que mede" e "Como ler" em **todas**
+  as telas de uma vez, e a escolha é lembrada
+  (`localStorage["prumo.how-to-read"]`). **"O seu número" fica sempre**: é
+  conclusão, não explicação.
+- **Não repete o título.** O título-conclusão do painel diz o fato com o
+  número; "O seu número" diz o que ele significa para quem não conhece a
+  medida. Se as duas frases ficarem iguais, o título já basta e a linha sai.
+- **Um por painel de análise**, no fim do corpo. A explicação do método (a
+  fórmula, de onde vem o dado, a ressalva) continua no ⓘ do painel.
+- Ordem das perguntas ao montar uma tela de análise: o que a pessoa quer saber
+  (o título), o que o número dela significa (O seu número), o que é isso (O que
+  mede), como se lê (Como ler), de onde vem (ⓘ).
+
 ## Telas
 
-Celular primeiro. No celular, barra de abas embaixo; de 960 px para cima, um
-trilho à esquerda — estreito (84 px, ícone com o nome embaixo) até 1599 px e
-com o nome ao lado do ícone a partir de 1600 px. O conteúdo vai até 1680 px
+Celular primeiro. No celular, barra de abas embaixo (as cinco áreas principais,
+com o nome); de 960 px para cima, um trilho à esquerda com as dez áreas —
+estreito (84 px, ícone com o nome embaixo) até 1599 px e com o nome ao lado do
+ícone a partir de 1600 px. As páginas de cada área ficam na subnavegação, no
+alto do conteúdo. O conteúdo vai até 1680 px
 nas telas redesenhadas (`<Page>`) e fica na coluna de 1100 px nas outras. A
 grade, a densidade, a tabela compacta e quando usar ⓘ, recolher ou folha
 estão em [layout.md](layout.md).
 
 ### Navegação
 
-- A barra lista as telas de `APP_ROUTES` (`frontend/src/app/routes.tsx`): tela
-  nova é **uma linha** nessa lista, e a barra (que reparte a largura entre
-  quantas houver), o título da aba, o `aria-current` e o roteamento saem dela.
-  Hoje: Aportar, Carteira, Renda, Agenda, Desempenho, Análise, Ajustes. As
-  sete abas com nome pedem ~75 px cada ("Desempenho" é o mais largo): a barra
-  de baixo vai até 560 px e, abaixo de 600 px de janela (celular), só a aba
-  aberta mostra o nome e fica com a largura dele; as outras dividem o resto só
-  com o ícone, e o nome de todas continua no link para o leitor de tela.
-- Ajustes agrupa **seções** (`SETTINGS_SECTIONS`,
-  `frontend/src/features/settings/sections.ts`): Metas por classe, Critérios,
-  Objetivos, Análise, Importar da B3, Impostos, Alertas, Proventos automáticos
-  e Carteiras (§ 14). Seção nova também é uma linha. Com espaço (≥ 1000 px de conteúdo), a lista
-  de seções é uma **coluna à esquerda**, fixa ao rolar, e a seção ocupa o
-  resto; mais estreito (celular, iPad em pé), as seções viram **pílulas numa
-  linha só** que rola de lado, com a seção aberta trazida à vista. Os links
-  têm `aria-current="page"` na atual; cada seção tem endereço próprio
-  (`#/ajustes/metas`, `#/ajustes/criterios`, `#/ajustes/objetivos`, `#/ajustes/analise`,
-  `#/ajustes/importar-b3`, `#/ajustes/impostos`) e uma seção por vez na tela.
-- Os links antigos `#/metas` e `#/criterios` seguem valendo: abrem a seção
-  certa de Ajustes e trocam o endereço pelo novo, sem entrada nova no
-  histórico (`LEGACY_ROUTES` em `lib/route.ts`). O mesmo vale para a seção que
-  mudou de nome: `#/ajustes/saude` (a Saúde da carteira) abre `#/ajustes/analise`
-  (`LEGACY_SECTIONS`).
+A arquitetura de informação mora em `NAV_AREAS` (`frontend/src/app/routes.tsx`):
+dez **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
+responde uma pergunta de quem usa; página é o segundo nível e tem nome e
+endereço próprios. Página nova é **uma linha** nessa lista: o trilho, a barra
+do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
+`aria-current` e o roteamento saem dela.
+
+| Área (a pergunta) | Páginas | Endereço |
+|---|---|---|
+| **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Renda** — quanto a carteira paga, e quando? | Proventos · Agenda | `#/renda` · `#/renda/agenda` |
+| **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
+| **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
+| **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
+| **Impostos** — quanto devo de imposto, e o que declaro? | Imposto de renda | `#/impostos` |
+| **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Alertas · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/alertas` · `…/proventos-automaticos` |
+| **Tudo** — o que o Prumo faz, e o que cada termo quer dizer? | Todas as funções · Glossário | `#/tudo` · `#/tudo/glossario` |
+
+#### Nada escondido
+
+Funcionalidade que a pessoa não acha é só custo. As regras:
+
+1. **Toda funcionalidade tem nome visível na navegação**, e o nome é o que a
+   pessoa procura ("Reserva de emergência", "Risco", "Rastreador"), nunca uma
+   sigla solta nem o nome interno.
+2. **Até dois cliques de qualquer tela**: a área (primeiro nível, sempre à
+   vista) e a página (segundo nível, à vista dentro da área). No celular, o que
+   não cabe na barra de baixo está a dois toques por "Tudo".
+3. **Link de cabeçalho não é navegação.** Página irmã não mora num link solto
+   nas ações do `PageHeader` ("Risco →", "Rastreador", "Voltar à análise"): mora
+   na subnavegação. No cabeçalho só fica o atalho de contexto que leva um dado
+   junto ("Comparar" já com o ativo, "Ajustar as regras" a partir da Análise).
+4. **Ajustes é só ajuste**: o que a pessoa configura uma vez e raramente revê
+   (metas, critérios, regras, alertas, proventos automáticos). O que ela *usa*
+   (objetivos, calculadoras, impostos, importar, gerenciar carteiras) tem lugar
+   pela pergunta que responde.
+5. **Uma opção dentro de uma tela não esconde uma função.** Função com
+   resultado próprio (cada calculadora) é página, não opção de um seletor
+   dentro de outra tela. O seletor (`Segmented`) continua sendo para *visões do
+   mesmo dado* (§ "Mais de uma visão do mesmo dado").
+6. **O que mora dentro de uma folha também tem nome**: as seções da folha do
+   ativo e os botões de toda tela estão no mapa de "Tudo" (`INNER_FEATURES`, em
+   `features/guide/featureMap.ts`), com o caminho para chegar. Função nova dentro
+   de folha é uma linha lá.
+7. **Dividir vale, recolher não.** Tela longa pode virar duas páginas com nome
+   na subnavegação; sanfona fechada, link discreto e aba sem nome não valem
+   (§ "Recolher, cortar ou apagar conta como tirar").
+
+A conferência é por teste (`app/navigation.test.tsx`): cada área lista todas as
+suas páginas pelo nome, com o endereço de cada uma; nenhum nome é sigla solta;
+e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
+
+#### Os dois níveis
+
+- **Primeiro nível, as áreas** (`NavBar`). De 960 px para cima, o trilho à
+  esquerda traz as dez, com o ícone e o nome (embaixo do ícone até 1599 px, ao
+  lado a partir de 1600 px). "Tudo" fica por último, com um respiro: não é uma
+  área como as outras, é o mapa delas. No trilho estreito cada item tem 52 px de
+  altura, e as dez cabem em 900 px de janela com o seletor de carteira em cima
+  e o olho e o tema embaixo; numa janela mais baixa a lista rola por dentro. No
+  **celular**, a barra de baixo traz cinco (`primary`): Aportar, Carteira,
+  Renda, Desempenho e Tudo, **todas com o nome à vista** (antes, só a aba aberta
+  mostrava o nome); numa área que não está na barra, "Tudo" leva o realce (foi
+  por ela que se chegou) e a subnavegação diz o nome da área.
+- **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
+  do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
+  (`aria-current="page"` e o traço dourado). Estreita, rola de lado com a página
+  de agora trazida à vista e as bordas esmaecidas. Área de uma página só
+  (Aportar, Impostos) não tem a linha. As abas são texto com traço, não pílula
+  cheia: o dourado cheio é do trilho e do botão principal da tela.
+- **A primeira página** de uma área de mesmo sentido mora no endereço da área
+  (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
+  (`#/ajustes` abre Metas por classe).
+- **O título da aba do navegador** diz a página e a área ("Risco · Desempenho ·
+  Prumo"; "Aportar · Prumo" quando são a mesma coisa).
+- **A abertura continua sendo Aportar.** É a tarefa do produto ("uma pergunta
+  por tela"), e um índice na abertura custaria um clique a mais na tarefa mais
+  frequente. O que o app faz está a um clique, em "Tudo".
+
+#### Tudo: o mapa e a busca
+
+`#/tudo` (`features/guide/AllFeaturesScreen.tsx`) lista **tudo o que o Prumo
+faz**: cada área com a pergunta que responde, cada página com uma linha dizendo
+o que faz (a `description` de `NAV_AREAS`), mais o que mora dentro da folha de
+cada ativo e os botões de toda tela. Sem caixa em volta de cada grupo: título,
+pergunta e lista.
+
+- **Busca** no alto: acha por nome, por sinônimo (`keywords`: "filtro" acha o
+  Rastreador, "declaração" acha o Imposto de renda) e por termo do glossário,
+  sem acento e sem caixa. As funções vêm antes dos termos; cada resultado diz
+  onde fica. Enter abre o primeiro; Esc limpa.
+- **Atalho**: `/` (fora de um campo) ou Ctrl/⌘ + K, de qualquer tela, abrem
+  "Tudo" com o foco na busca (`app/useSearchShortcut.ts`). Quem chega tocando em
+  "Tudo" não ganha o foco: no celular o teclado não sobe à toa.
+- Sem resultado, a tela diz o que tentar e oferece limpar a busca.
+
+#### Endereços antigos
+
+Todo endereço que já existiu continua abrindo: `LEGACY_PATHS`
+(`lib/route.ts`) leva o começo do endereço antigo ao novo, o resto do caminho e
+a consulta seguem junto, e o endereço é trocado sem entrada nova no histórico.
+
+| Antes | Agora |
+|---|---|
+| `#/agenda` | `#/renda/agenda` |
+| `#/analise/comparar?ativos=…` | `#/mercado/comparar?ativos=…` |
+| `#/analise/rastreador` | `#/mercado/rastreador` |
+| `#/analise/seguidos` | `#/mercado/seguidos` |
+| `#/analise/ativo/<SÍMBOLO>` | `#/mercado/ativo/<SÍMBOLO>` |
+| `#/ajustes/objetivos` (e as calculadoras dentro dela) | `#/planejar/objetivos` (cada calculadora com a sua página) |
+| `#/ajustes/impostos` | `#/impostos` |
+| `#/ajustes/importar-b3` | `#/carteira/importar-b3` |
+| `#/ajustes/carteiras` | `#/carteira/gerenciar` |
+| `#/metas`, `#/criterios` | `#/ajustes/metas`, `#/ajustes/criterios` |
+| `#/ajustes/saude` | `#/ajustes/analise` |
+
+Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/desempenho`,
+`#/desempenho/risco`, `#/analise`, `#/analise/resultados` e as outras páginas
+de Ajustes.
+
 - No canto (junto do tema; na barra do desktop) ficam o **olho** e o tema.
 
 ### 1. Aportar (abertura)
@@ -980,7 +1173,7 @@ nenhuma, o resumo diz isso e leva às Metas.
   Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
 - A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
 
-### 5.1 Comparar ativos (`#/analise/comparar`)
+### 5.1 Mercado › Comparar ativos (`#/mercado/comparar`)
 
 Link "Comparar ativos" no topo da Análise. Painel de escolha (chips removíveis,
 busca de ticker, ativos da carteira ao alcance de um toque), tabela lado a lado
@@ -1013,9 +1206,9 @@ bloco das empresas diz por quê, por ativo. Método em `docs/comparador.md`.
 
 Links "Rastreador" e "Seguidos" no topo da Análise; a página de um ativo abre
 pela busca de ticker, pelo rastreador e pelos seguidos
-(`#/analise/ativo/<SÍMBOLO>`). Método em `docs/mercado.md`.
+(`#/mercado/ativo/<SÍMBOLO>`). Método em `docs/mercado.md`.
 
-- **Rastreador** (`#/analise/rastreador`): o título da tela é a pergunta ("Que
+- **Rastreador** (`#/mercado/rastreador`): o título da tela é a pergunta ("Que
   papéis da B3 passam nos seus critérios?") e o resumo, a contagem
   (`marketStory.ts`). Painel "Seus critérios" com o seletor Ações | FIIs (a
   escolha é lembrada), uma faixa por indicador (mínimo, máximo, unidade e
@@ -1024,7 +1217,7 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   toda coluna ordenável pelo cabeçalho (`aria-sort`, seta escrita); nas ações o
   setor vai sob o nome, para os 13 indicadores caberem em 1440 sem rolar de
   lado. Nenhum número leva cor de bom ou ruim.
-- **Seguidos** (`#/analise/seguidos`): busca para seguir e a tabela (preço com a
+- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
   origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
 - **Página do ativo**: eyebrow com tipo, setor e segmento; resumo "FORT3 está a
@@ -1644,7 +1837,7 @@ subnavegação.
   nem texto cortado: a queda e a volatilidade dividem uma linha (411 px de
   altura) e a diversificação outra (uns 270 px).
 
-### 7. Ajustes › Importar da B3
+### 7. Carteira › Importar da B3
 
 - Duas colunas: "Suas planilhas" e, ao lado, o passo a passo em quatro itens
   de como baixar as planilhas na Área do Investidor (sem imagem de terceiros);
@@ -1686,7 +1879,7 @@ subnavegação.
   motivo. Carteira, lançamentos, Renda, caixa, saúde e Desempenho são lidos de
   novo; o resultado avisa que o Desempenho refaz a série em segundo plano.
   Prévia vencida (`409`) avisa e lê as planilhas de novo.
-- É uma seção de Ajustes (`#/ajustes/importar-b3`). Quantidades e valores da
+- É uma página de Carteira (`#/carteira/importar-b3`; antes, uma seção de Ajustes). Quantidades e valores da
   prévia, da conferência e do resultado seguem o olho de ocultar valores,
   inclusive para o leitor de tela e nos campos fora do foco, e o texto cru das
   linhas não entendidas (que traz valores) também some. Contagem de linhas e
@@ -1694,7 +1887,7 @@ subnavegação.
 
 ### 8. Renda
 
-Aba entre Carteira e Desempenho (uma linha em `APP_ROUTES`). O título é a
+Área entre Carteira e Desempenho (`NAV_AREAS`); a Agenda é a outra página dela. O título é a
 pergunta, "Quanto sua carteira paga?", com o ⓘ da explicação e o botão
 **Lançar provento** à direita; logo abaixo, no `summary` do `PageHeader`, a
 **resposta** (`incomeAnswer`, em `features/income/incomeStory.ts`): "Em 12
@@ -1732,7 +1925,7 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
 1. **Meta de renda mensal** (coluna larga do topo, `Grid cols="main-aside"`, a
    mesma linha de colunas das faixas de baixo). Número grande (o recebido) com
    o que ele é escrito ao lado: "recebidos por mês" ou, na meta pelo **piso**
-   (escolhida em Ajustes › Objetivos), "recebidos no menor mês" (o menor mês
+   (escolhida em Planejar › Objetivos), "recebidos no menor mês" (o menor mês
    recebido dos 12 fechados). Barra de progresso até a meta
    (`role="progressbar"` com texto para o leitor de tela: "R$ 135 de R$ 800 por
    mês, 17%"), "Editar meta" no cabeçalho e a data em que foi atingida, quando
@@ -1955,9 +2148,9 @@ Na tela **Aportar**:
   motivo de um yield ausente ("informe o preço médio") e o "parcial" do lucro
   total também, porque são texto, não valor.
 
-### 9. Ajustes › Objetivos
+### 9. Planejar › Objetivos
 
-Seção de Ajustes (`#/ajustes/objetivos`, uma linha em `SETTINGS_SECTIONS`):
+Página de Planejar (`#/planejar/objetivos`, uma linha em `NAV_AREAS`; antes, uma seção de Ajustes):
 patrimônio total, valor numa classe e a meta de renda mensal (a mesma da tela
 Renda, que também a mostra; uma linha sob o título aponta para lá). O título
 leva o resumo "Cenários com premissas à vista, não promessa" e o método no ⓘ.
@@ -2030,14 +2223,14 @@ Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
   (dourado), só como reforço do percentual escrito.
 - As duas premissas principais (aporte e rentabilidade acima da inflação)
   ficam no ⓘ de cada objetivo ("Premissas da conta: …"), e o link "Trocar
-  premissas" leva a Ajustes › Objetivos, onde estão todas e se troca cada uma.
+  premissas" leva a Planejar › Objetivos, onde estão todas e se troca cada uma.
 - Com o olho fechado, a meta e o aporte saem como `R$ ••••`, inclusive nos
   `aria-valuetext` e nos campos da folha; ficam o percentual, o mês estimado e
   os nomes.
 
-### 10. Ajustes › Impostos
+### 10. Impostos
 
-Seção de Ajustes (`#/ajustes/impostos`, uma linha em `SETTINGS_SECTIONS`).
+Área própria (`#/impostos`, uma linha em `NAV_AREAS`; antes, uma seção de Ajustes).
 Responde "devo DARF este mês?" e "o que vai na declaração?" sem esconder que é
 estimativa. A regra e a ligação com o livro estão em `docs/ir.md`.
 
@@ -2218,7 +2411,7 @@ resumo".
 
 ### 12. Ajustes › Proventos automáticos
 
-Seção `#/ajustes/proventos-automaticos` (uma linha em `SETTINGS_SECTIONS`).
+Página de Ajustes, `#/ajustes/proventos-automaticos` (uma linha em `NAV_AREAS`).
 Responde "o Prumo calcula meus proventos?" em painéis lado a lado (`Grid
 cols={2}`, uma coluna no celular); a regra está em
 [proventos-automaticos.md](proventos-automaticos.md). A explicação da tela e a
@@ -2243,7 +2436,7 @@ percentual e fica.
 
 ### 13. Agenda
 
-Aba entre Renda e Desempenho (`#/agenda`, uma linha em `APP_ROUTES`, ícone de
+Página da área Renda (`#/renda/agenda`, uma linha em `NAV_AREAS`; antes, uma aba própria com ícone de
 folha de calendário). Responde "o que vem para os meus ativos?", só com os
 ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
 
@@ -2324,7 +2517,7 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
   texto cortado; a linha do tempo tem 1,27 tela em 1440x900 (antes 1,31) e o
   calendário 1,02.
 
-### 14. Várias carteiras: seletor, "Todas" e Ajustes › Carteiras
+### 14. Várias carteiras: seletor, "Todas" e Carteira › Gerenciar carteiras
 
 Contrato em [`api.md`](api.md#carteiras); plano em `onda5-carteiras-plano.md`
 (fora do repositório). A tela segue a regra do servidor: cada carteira é
@@ -2353,10 +2546,9 @@ independente e "Todas" é a soma, só de leitura.
   trilho); no trilho largo, em uma linha; no celular, no alto, ao lado da marca
   (o nome "Prumo" cede o lugar). Botão de menu (`aria-haspopup="menu"`) com as
   carteiras ativas e "Todas" como itens de escolha única (`menuitemradio`,
-  `aria-checked`) e "Gerenciar carteiras…" (→ `#/ajustes/carteiras`); setas,
+  `aria-checked`) e "Gerenciar carteiras…" (→ `#/carteira/gerenciar`); setas,
   Home/End, Esc e Tab como num menu do sistema; tocar fora fecha.
-- **"Todas"** (`allowsAll` em `APP_ROUTES`, `singleAction` em
-  `SETTINGS_SECTIONS`): Aportar pede a carteira ("Aportar em qual carteira?",
+- **"Todas"** (`singleReason` e `singleAction` das páginas de `NAV_AREAS`): Aportar pede a carteira ("Aportar em qual carteira?",
   um botão por carteira); Carteira, Renda, Agenda, Desempenho e Análise abrem
   com a soma, e no lugar dos botões de escrita fica a frase "Em Todas você vê a
   soma das N carteiras. Para … escolha uma:" com um botão por carteira
@@ -2374,7 +2566,7 @@ independente e "Todas" é a soma, só de leitura.
   "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
   proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
-- **Ajustes › Carteiras** (`PortfoliosSettings`): "Nova carteira" cria
+- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`): "Nova carteira" cria
   (`POST /portfolios`: no fim da ordem, no IR do "Eu"; nome repetido vira "Já
   existe uma carteira com esse nome"); com a segunda, o seletor aparece. No
   limite (`can_create: false`, 20 carteiras com as arquivadas), o botão fica
@@ -2495,7 +2687,8 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
   estado é `role="status"` e só fala quando o estado muda.
 - O selo "abaixo do ideal" traz seta e texto; a barra de atual × ideal é só
   desenho (`aria-hidden`), e o texto ao lado diz os dois números.
-- Na navegação e nas seções de Ajustes, a atual leva `aria-current="page"`.
+- No trilho e na subnavegação, a área e a página de agora levam `aria-current="page"`; a subnavegação é um `nav` com nome ("Páginas de Desempenho").
+- O termo do glossário (`Term`) é um botão com o próprio texto como nome; a explicação entra numa região de status ao abrir, por ponteiro, foco ou toque.
 - Alvos de toque ≥ 44px.
 - Ícone do ativo: só enfeite (`aria-hidden`, `alt` vazio); nenhuma informação
   depende dele. Iniciais com contraste ≥ 4,5:1 nos dois temas.
@@ -2536,3 +2729,9 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | A rosca entra varrendo por máscara; `useEntrance` faz nascer no estado final o que o `motion` anima por atributo. | Os arcos cresciam todos juntos; linha, rosca e barras ignoravam "menos movimento" (o `MotionConfig` só segura transformações). |
 | 2026-12-01 | Painel em repouso sem sombra projetada (`--shadow-panel`); o véu da folha só escurece (`--scrim`); saem os halos dos pontos de classe. | Borda + sombra + luz interna + desfoque no mesmo cartão; duas camadas de desfoque na folha; dez halos numa lista. |
 | 2026-12-01 | `EntranceBoundary` zera o contexto de presença em volta das marcas do `LineChart` e do `Donut`. | O `AnimatePresence initial={false}` do `Shell` bloqueava a entrada de todo componente `motion` criado na primeira tela da sessão (medido: linha parada em 656, rosca em 311; com a fronteira, 0 → 654 e 233 → 311). As outras entradas pelo `motion` ainda estão sob o bloqueio. |
+| 2026-12-01 | Navegação em dois níveis: dez áreas pela pergunta de quem usa, com as páginas de cada uma numa linha de abas no alto do conteúdo. Objetivos, calculadoras, impostos, importar e gerenciar carteiras saíram de Ajustes; o mercado saiu de dentro da Análise; a Agenda foi para junto da Renda. | "Funcionalidade escondida é somente custo": Risco, Rastreador, Comparador e as calculadoras estavam atrás de link de cabeçalho ou no fim de outra tela. |
+| 2026-12-01 | Cada calculadora é uma página (Planejar), e não uma opção de seletor dentro de Objetivos. | A reserva de emergência ficava a três cliques e a quatro telas de rolagem no celular. |
+| 2026-12-01 | No celular, a barra de baixo tem cinco áreas com o nome à vista; as outras cinco ficam em "Tudo". | Sete ícones sem nome não diziam o que eram; dez não cabem. |
+| 2026-12-01 | A abertura continua sendo Aportar; o mapa do que o app faz é a tela "Tudo", com busca e atalho (`/`). | Um índice na abertura custaria um clique a mais na tarefa mais frequente. |
+| 2026-12-01 | Sigla e jargão levam `Term` (pontilhado discreto; ponteiro, foco e toque), uma vez por bloco, com o texto do glossário. | O mesmo termo tinha explicações diferentes em telas diferentes, ou nenhuma. |
+| 2026-12-01 | Análise leva "como ler" à vista (o seu número, o que mede, como ler), com um botão que o desliga em todas as telas. | Risco pedia interpretação; explicação só no ⓘ não era lida. |
