@@ -1,11 +1,14 @@
 import { motion } from "motion/react";
-import { useState, type PointerEvent } from "react";
+import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Curve, CurvePoint, Projection } from "../../api/objectivesTypes";
+import { ChartTooltip } from "../../components/chart/ChartTooltip";
+import { EntranceBoundary } from "../../components/chart/EntranceBoundary";
 import { niceScale } from "../../lib/chartScale";
 import { cx } from "../../lib/cx";
 import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { SPRING } from "../../lib/motion";
+import { chartDraw } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { crossingPoint, curveSummary, labelLayout } from "./objectivesStory";
 import "./projection.css";
 
@@ -31,6 +34,8 @@ type ProjectionChartProps = {
 const W = 640;
 const H = 160;
 const PAD_Y = 10;
+/** A folga do recorte que revela a curva: a ponta arredondada do traço não fica cortada na borda. */
+const BLEED = 8;
 
 type Values = { low: number[]; base: number[]; high: number[] };
 
@@ -91,6 +96,8 @@ function yearly(points: CurvePoint[]): number[] {
  */
 export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: Readonly<ProjectionChartProps>) {
   const money = useMoney();
+  const enter = useEntrance();
+  const uid = useId();
   const [hover, setHover] = useState<number | null>(null);
   const points = curve.points;
   const values = valuesOf(points, basis);
@@ -109,12 +116,21 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
     setHover(Math.round(ratio * (count - 1)));
   };
 
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") event.currentTarget.blur();
+  };
+
   const hovered = hover === null ? undefined : points[hover];
   const left = hover === null ? 0 : (xAt(hover, count) / W) * 100;
   const readingLabel = basis === "nominal" ? "em reais da época" : "em reais de hoje";
   const crossing = crossingPoint(points, eta);
   const layout = labelLayout(crossing, (values.base[0] ?? 0) >= target);
   const targetTop = `${(targetY / H) * 100}%`;
+  const scrubAt = hover ?? count - 1;
+  const scrubPoint = points[scrubAt];
+  const scrubText = scrubPoint
+    ? `${formatMonth(scrubPoint.month)}: Otimista ${fmt(values.high[scrubAt] ?? 0)}; Base ${fmt(values.base[scrubAt] ?? 0)}; Pessimista ${fmt(values.low[scrubAt] ?? 0)}`
+    : "";
   const summary =
     first && last
       ? curveSummary({
@@ -143,10 +159,11 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
           </span>
         </div>
         <div
-          className="proj-chart__plot"
+          className="proj-chart__plot chart__plot"
           onPointerMove={onMove}
           onPointerDown={onMove}
           onPointerLeave={() => setHover(null)}
+          onPointerCancel={() => setHover(null)}
           data-testid="projection-plot"
         >
           <svg // NOSONAR: gráfico em SVG não vira <img>; role="img" com o aria-label dá o resumo ao leitor de tela.
@@ -155,59 +172,91 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
             role="img"
             aria-label={summary}
           >
+            <defs>
+              {/* A faixa dos cenários: o tom da série, mais denso junto ao otimista e esvaecendo para o pessimista. */}
+              <linearGradient id={`${uid}-band`} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="var(--series-portfolio)" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="var(--series-portfolio)" stopOpacity="0.1" />
+              </linearGradient>
+              {/* A curva e a faixa se revelam da esquerda para a direita por um recorte, não por
+                  `pathLength` (com `vector-effect: non-scaling-stroke` o Chrome corta a linha). A chave
+                  é a leitura: trocar de reais da época para reais de hoje redesenha. */}
+              <EntranceBoundary>
+                <clipPath id={`${uid}-reveal`}>
+                  <motion.rect
+                    key={basis}
+                    x={-BLEED}
+                    y={-BLEED}
+                    height={H + 2 * BLEED}
+                    initial={enter({ width: 0 })}
+                    animate={{ width: W + 2 * BLEED }}
+                    transition={chartDraw()}
+                  />
+                </clipPath>
+              </EntranceBoundary>
+            </defs>
             <line className="proj-chart__baseline" x1={0} x2={W} y1={yAt(0, max)} y2={yAt(0, max)} />
-            <motion.path
-              d={band(values, max)}
-              className="proj-chart__band"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={SPRING.value}
-            />
-            <line className="proj-chart__target" x1={0} x2={W} y1={targetY} y2={targetY} />
-            <motion.path
-              key={basis}
-              d={line(values.base, max)}
-              className="proj-chart__base"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
-              transition={SPRING.value}
-            />
+            <line className="proj-chart__target chart-fade" x1={0} x2={W} y1={targetY} y2={targetY} />
+            <g clipPath={`url(#${uid}-reveal)`}>
+              <path d={band(values, max)} className="proj-chart__band" fill={`url(#${uid}-band)`} />
+              <path d={line(values.base, max)} className="proj-chart__base" />
+            </g>
           </svg>
-          <span className={cx("proj-chart__target-label", `is-${layout.target}`)} style={{ top: targetTop }} aria-hidden="true">
+          <span className={cx("proj-chart__target-label chart-fade", `is-${layout.target}`)} style={{ top: targetTop }} aria-hidden="true">
             Meta
           </span>
           {crossing && (
             <>
-              <span className="proj-chart__cross" style={{ left: `${crossing.fraction * 100}%`, top: targetTop }} aria-hidden="true" />
+              {/* O ponto surge quando o traço o alcança: a posição dele é a fração do desenho. */}
               <span
-                className={cx("proj-chart__cross-label", `is-${layout.crossing}`)}
-                style={{ left: `${crossing.fraction * 100}%`, top: targetTop }}
+                key={`cross-${basis}`}
+                className="proj-chart__cross chart-pop"
+                style={{ left: `${crossing.fraction * 100}%`, top: targetTop, animationDelay: `calc(var(--chart-dur-draw) * ${crossing.fraction})` }}
+                aria-hidden="true"
+              />
+              <span
+                key={`label-${basis}`}
+                className={cx("proj-chart__cross-label chart-fade", `is-${layout.crossing}`)}
+                style={{ left: `${crossing.fraction * 100}%`, top: targetTop, animationDelay: `calc(var(--chart-dur-draw) * ${crossing.fraction} + var(--dur-fast))` }}
                 aria-hidden="true"
               >
                 {crossing.month}
               </span>
             </>
           )}
+          {count > 1 && (
+            <input
+              type="range"
+              className="chart__scrub"
+              aria-label={`Percorrer os meses da curva: ${name}`}
+              aria-valuetext={scrubText}
+              min={0}
+              max={count - 1}
+              step={1}
+              value={scrubAt}
+              onChange={(event) => setHover(Number(event.currentTarget.value))}
+              onFocus={() => setHover((current) => current ?? count - 1)}
+              onBlur={() => setHover(null)}
+              onKeyDown={onKeyDown}
+            />
+          )}
           {hovered && hover !== null && (
             <>
-              <span className="proj-chart__crosshair" style={{ left: `${left}%` }} aria-hidden="true" />
+              <span className="chart__crosshair" style={{ left: `${left}%` }} aria-hidden="true" />
               <span
-                className="proj-chart__dot"
-                style={{ left: `${left}%`, top: `${(yAt(values.base[hover] ?? 0, max) / H) * 100}%` }}
+                className="chart__dot chart__dot--hover"
+                style={{ left: `${left}%`, top: `${(yAt(values.base[hover] ?? 0, max) / H) * 100}%`, background: "var(--series-portfolio)", color: "var(--series-portfolio)" }}
                 aria-hidden="true"
               />
-              <div className={`proj-chart__tooltip${left > 55 ? " is-left" : ""}`} style={{ left: `${left}%` }} aria-hidden="true">
-                <strong>{formatMonth(hovered.month)}</strong>
-                <span>
-                  Otimista <b>{fmt(values.high[hover] ?? 0)}</b>
-                </span>
-                <span>
-                  Base <b>{fmt(values.base[hover] ?? 0)}</b>
-                </span>
-                <span>
-                  Pessimista <b>{fmt(values.low[hover] ?? 0)}</b>
-                </span>
-              </div>
+              <ChartTooltip
+                title={formatMonth(hovered.month)}
+                left={left}
+                rows={[
+                  { key: "high", label: "Otimista", value: fmt(values.high[hover] ?? 0) },
+                  { key: "base", label: "Base", value: fmt(values.base[hover] ?? 0), color: "var(--series-portfolio)", active: true },
+                  { key: "low", label: "Pessimista", value: fmt(values.low[hover] ?? 0) },
+                ]}
+              />
             </>
           )}
         </div>

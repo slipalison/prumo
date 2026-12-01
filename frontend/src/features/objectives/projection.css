@@ -6,7 +6,7 @@
  * cor nunca vai sozinha: cada traço tem desenho próprio e um nome escrito.
  */
 :root {
-  --proj-band: color-mix(in srgb, var(--series-portfolio) 18%, transparent);
+  --proj-band: color-mix(in srgb, var(--series-portfolio) 22%, transparent);
   --proj-target: var(--chart-reference);
   /* O halo da cor do painel: o texto sobre a faixa dos cenários continua legível. */
   --proj-halo: 0 0 2px var(--surface-strong), 0 0 2px var(--surface-strong), 0 0 4px var(--surface-strong);
@@ -25,7 +25,7 @@
 .proj-chart__grid {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: var(--proj-chart-height, 150px) auto;
+  grid-template-rows: var(--proj-chart-height, 176px) auto;
   column-gap: var(--space-2);
 }
 
@@ -63,15 +63,15 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* O preenchimento é o degradê do SVG (mais denso junto ao otimista); a cor vem do atributo. */
 .proj-chart__band {
-  fill: var(--proj-band);
   stroke: none;
 }
 
 .proj-chart__base {
   fill: none;
   stroke: var(--series-portfolio);
-  stroke-width: 2;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
@@ -111,11 +111,13 @@
 .proj-chart__cross {
   position: absolute;
   z-index: 1;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border: 2px solid var(--surface-strong);
   border-radius: 50%;
   background: var(--series-portfolio);
+  /* O halo da cor da série: o ponto de chegada se destaca da linha sem peso novo. */
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--series-portfolio) 24%, transparent);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -152,26 +154,7 @@
   font-size: var(--text-xs);
 }
 
-.proj-chart__crosshair {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--border-strong);
-  pointer-events: none;
-}
-
-.proj-chart__dot {
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--surface-strong);
-  border-radius: 50%;
-  background: var(--series-portfolio);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
+/* O balão da projeção de renda (Renda › Projeção, `IncomeProjectionPanel`); a curva dos objetivos usa o `ChartTooltip` comum. */
 .proj-chart__tooltip {
   position: absolute;
   top: 0;
@@ -236,7 +219,7 @@
 
 .proj-chart__key.proj-chart__key--band::before {
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-pill);
   background: var(--proj-band);
 }
 
@@ -250,6 +233,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2) var(--space-3);
 }
 
@@ -269,12 +253,18 @@
   font-size: var(--text-sm);
 }
 
+/* As premissas são contexto, as datas são resultado: a linha das premissas fica um
+   tom abaixo (muted), o rótulo mais ainda, e a lista de datas guarda a tinta cheia. */
+.objective-premises-line .objective-premises__head {
+  color: var(--text-subtle);
+}
+
 .objectives-how {
   margin-top: var(--space-3);
 }
 
 .objective-premises-line__text {
-  color: var(--text);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 

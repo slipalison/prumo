@@ -17,7 +17,9 @@ import { cx } from "../../lib/cx";
 import { formatDay, formatPercent } from "../../lib/format";
 import { baseText, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { SPRING } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
+import { Reveal } from "../../components/Reveal";
 import { dateRows, premiseSummary } from "./objectivesStory";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
@@ -62,7 +64,13 @@ export function ObjectivesScreen() {
         }
       />
 
-      {objectives.isPending && <Skeleton height={140} radius={22} />}
+      {objectives.isPending && (
+        // Guarda o lugar dos cartões (a mesma largura mínima e uma altura próxima): a tela não pula quando eles chegam.
+        <Grid cols="auto" minWidth="340px" alignStart role="status" aria-label="Carregando os objetivos">
+          <Skeleton height={430} radius={22} />
+          <Skeleton height={430} radius={22} />
+        </Grid>
+      )}
       {objectives.isError && (
         <GlassCard as="section" className="state-card" role="alert">
           <h2 className="state-card__title">Não consegui carregar os objetivos</h2>
@@ -108,8 +116,8 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
             Em andamento
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
-            {active.map((objective) => (
-              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} />
+            {active.map((objective, index) => (
+              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} index={index} />
             ))}
           </Grid>
           {/* Um "como ler" para as curvas da página: é o mesmo desenho em todo cartão, e repetir o texto em cada um seria ruído. */}
@@ -126,8 +134,8 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
             Concluídos
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
-            {achieved.map((objective) => (
-              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} />
+            {achieved.map((objective, index) => (
+              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} index={active.length + index} />
             ))}
           </Grid>
         </section>
@@ -136,10 +144,11 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
   );
 }
 
-type CardProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (objective: Objective) => void };
+type CardProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (objective: Objective) => void; index: number };
 
-function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
+function ObjectiveCard({ objective, defaults, onEdit, index }: Readonly<CardProps>) {
   const money = useMoney();
+  const enter = useEntrance();
   const toast = useToast();
   const remove = useDeleteObjective();
   const [asking, setAsking] = useState(false);
@@ -160,7 +169,7 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
   const current = income ? `${money.brl(objective.current)} por mês` : money.brl(objective.current);
 
   return (
-    <li>
+    <Reveal as="li" index={index}>
       <GlassCard as="article" className={cx("objective-card", achieved && "objective-card--achieved")} aria-label={name}>
         <header className="objective-card__head">
           <div>
@@ -200,9 +209,9 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
         >
           <motion.div
             className="objective-progress__fill"
-            initial={{ width: "0%" }}
+            initial={enter({ width: "0%" })}
             animate={{ width: `${shown}%` }}
-            transition={SPRING.value}
+            transition={chartGrow(index)}
           />
         </div>
         <p className="objective-card__legend">
@@ -231,7 +240,7 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
           </fieldset>
         )}
       </GlassCard>
-    </li>
+    </Reveal>
   );
 }
 

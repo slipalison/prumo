@@ -183,9 +183,9 @@ describe("Objetivos (Planejar)", () => {
     const plot = within(card).getByTestId("projection-plot");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({ left: 0, width: 200, top: 0, height: 150, right: 200, bottom: 150, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerMove(plot, { clientX: 190 });
-    expect(card.querySelector(".proj-chart__tooltip")).toHaveTextContent(/set\/2033.*Otimista.*Base.*Pessimista/);
+    expect(card.querySelector(".chart__tooltip")).toHaveTextContent(/set\/2033.*Otimista.*Base.*Pessimista/);
     fireEvent.pointerLeave(plot);
-    expect(card.querySelector(".proj-chart__tooltip")).toBeNull();
+    expect(card.querySelector(".chart__tooltip")).toBeNull();
   });
 
   it("diz quando a conta não chega à meta, sem ponto de cruzamento no desenho", async () => {
