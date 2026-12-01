@@ -1,4 +1,5 @@
 import { IconChart, IconCoins, IconSliders, IconTarget, IconWallet } from "../components/icons";
+import { IconAgenda } from "../features/agenda/AgendaIcon";
 import { AgendaScreen } from "../features/agenda/AgendaScreen";
 import { AlertsScreen } from "../features/alerts/AlertsScreen";
 import { AnalysisScreen } from "../features/analysis/AnalysisScreen";
@@ -29,7 +30,7 @@ import type { NavArea } from "./navigation";
 import { IconAll, IconMarket, IconTax } from "./navIcons";
 
 /**
- * A arquitetura de informação do Prumo (docs/design.md, "Navegação"): dez
+ * A arquitetura de informação do Prumo (docs/design.md, "Navegação"): onze
  * áreas, cada uma com as suas páginas. **Toda funcionalidade tem nome aqui** e
  * está a até dois cliques de qualquer tela (a área e a página). Página nova é
  * uma linha: o trilho, a barra do celular, a subnavegação, o mapa e a busca de
@@ -112,7 +113,7 @@ export const NAV_AREAS = [
   {
     id: "renda",
     label: "Renda",
-    question: "Quanto a carteira paga, e quando?",
+    question: "Quanto a carteira paga?",
     Icon: IconIncome,
     primary: true,
     rootFirst: true,
@@ -137,8 +138,18 @@ export const NAV_AREAS = [
         ],
         Screen: IncomeScreen,
       },
+    ],
+  },
+  {
+    id: "agenda",
+    label: "Agenda",
+    question: "O que vem para os meus ativos, e quando?",
+    Icon: IconAgenda,
+    primary: true,
+    rootFirst: true,
+    pages: [
       {
-        id: "agenda",
+        id: "eventos",
         label: "Agenda",
         description: "O que vem para os seus ativos: data com e pagamento de proventos, resultados, fatos relevantes e notícias, em linha do tempo ou calendário.",
         keywords: ["calendário", "linha do tempo", "notícias", "data com", "pagamento", "resultados", "fato relevante", "feriado", "eventos"],

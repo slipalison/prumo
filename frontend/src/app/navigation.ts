@@ -44,7 +44,7 @@ export type NavArea = {
   /** A pergunta que a área responde (o título do grupo no mapa de "Tudo"). */
   question: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** Fica na barra de baixo do celular (cabem cinco); as outras se alcançam por "Tudo". */
+  /** Fica na barra de baixo do celular (cabem seis com o nome); as outras se alcançam por "Tudo". */
   primary: boolean;
   /**
    * O endereço da primeira página é só `#/<área>` (a área e a página são a

@@ -21,7 +21,7 @@ const AREAS: readonly NavArea[] = NAV_AREAS;
 /**
  * O primeiro nível da navegação: as áreas de `NAV_AREAS`, cada uma com o nome
  * à vista. Trilho à esquerda a partir de 960 px (a troca é só CSS), com todas;
- * no celular, a barra de baixo traz as cinco principais (`primary`), todas com
+ * no celular, a barra de baixo traz as seis principais (`primary`), todas com
  * o nome, e "Tudo" leva às outras. As páginas de cada área ficam na
  * subnavegação, no alto do conteúdo (`SubNav`).
  *

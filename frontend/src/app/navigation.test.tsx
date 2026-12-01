@@ -40,9 +40,9 @@ describe("A arquitetura de informação (NAV_AREAS)", () => {
     }
   });
 
-  it("cinco áreas ficam na barra do celular, e “Tudo” é uma delas", () => {
+  it("seis áreas ficam na barra do celular, com a Agenda, e “Tudo” é uma delas", () => {
     const primary = NAV_AREAS.filter((area) => area.primary).map((area) => area.label);
-    expect(primary).toEqual(["Aportar", "Carteira", "Renda", "Desempenho", "Tudo"]);
+    expect(primary).toEqual(["Aportar", "Carteira", "Renda", "Agenda", "Desempenho", "Tudo"]);
   });
 
   it("o endereço resolve a área e a página; o que não existe cai na primeira", () => {
@@ -78,7 +78,9 @@ describe("Endereços antigos", () => {
   it("o resto do caminho e a consulta seguem junto", () => {
     expect(canonicalHash("#/analise/comparar?ativos=PETR4,VALE3")).toBe("#/mercado/comparar?ativos=PETR4,VALE3");
     expect(canonicalHash("#/analise/ativo/PETR4")).toBe("#/mercado/ativo/PETR4");
-    expect(canonicalHash("#/agenda")).toBe("#/renda/agenda");
+    // A Agenda voltou a ser área própria: o endereço de sempre vale, e o que durou pouco redireciona.
+    expect(canonicalHash("#/agenda")).toBeNull();
+    expect(canonicalHash("#/renda/agenda")).toBe("#/agenda");
     expect(canonicalHash("#metas")).toBe("#/ajustes/metas");
     // O que não mudou não é trocado.
     expect(canonicalHash("#/analise")).toBeNull();
@@ -99,7 +101,7 @@ describe("Endereços antigos", () => {
     ["analise/comparar?ativos=ITSA4", "Comparar ativos", "#/mercado/comparar?ativos=ITSA4"],
     ["analise/rastreador", "Que papéis da B3 passam nos seus critérios?", "#/mercado/rastreador"],
     ["analise/seguidos", "Como estão os ativos que você segue?", "#/mercado/seguidos"],
-    ["agenda", "Agenda da carteira", "#/renda/agenda"],
+    ["renda/agenda", "Agenda da carteira", "#/agenda"],
   ])("#/%s continua abrindo e troca o endereço pelo novo", async (old, heading, address) => {
     renderApp(old);
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
@@ -107,6 +109,7 @@ describe("Endereços antigos", () => {
   });
 
   it.each([
+    ["agenda", "Agenda da carteira"],
     ["desempenho/risco", "Sua carteira oscila mais que o Ibovespa?"],
     ["analise/resultados", "Resultados trimestrais"],
     ["ajustes/alertas", "Alertas no Telegram"],
@@ -127,7 +130,7 @@ describe("Endereços antigos", () => {
 });
 
 describe("Navegação em dois níveis", () => {
-  it("o primeiro nível traz as dez áreas, com o nome de cada uma e a de agora marcada", async () => {
+  it("o primeiro nível traz as onze áreas, com o nome de cada uma e a de agora marcada", async () => {
     renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     // O logo também é um link da barra, fora da lista de áreas.
@@ -135,6 +138,7 @@ describe("Navegação em dois níveis", () => {
       "Aportar",
       "Carteira",
       "Renda",
+      "Agenda",
       "Desempenho",
       "Análise",
       "Mercado",
@@ -147,6 +151,20 @@ describe("Navegação em dois níveis", () => {
     expect(within(main()).getByRole("link", { name: "Ajustes" })).not.toHaveAttribute("aria-current");
     // Área de uma página só não tem o que escolher: sem segundo nível.
     expect(screen.queryByRole("navigation", { name: "Páginas de Aportar" })).not.toBeInTheDocument();
+  });
+
+  it("a Agenda é área própria, a um clique, no endereço de sempre; a Renda fica só com os proventos", async () => {
+    const { user } = renderApp();
+    await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
+    await user.click(within(main()).getByRole("link", { name: "Agenda" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Agenda da carteira" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/agenda");
+    expect(document.title).toBe("Agenda · Prumo");
+    expect(within(main()).getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("navigation", { name: "Páginas de Agenda" })).not.toBeInTheDocument();
+    await user.click(within(main()).getByRole("link", { name: "Renda" }));
+    await screen.findByRole("heading", { level: 1, name: "Quanto sua carteira paga?" });
+    expect(screen.queryByRole("navigation", { name: "Páginas de Renda" })).not.toBeInTheDocument();
   });
 
   it.each(NAV_AREAS.filter((area) => area.pages.length > 1).map((area) => [area.label, area] as const))(

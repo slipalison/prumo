@@ -94,7 +94,7 @@ function counted(events: AgendaEvent[], period: Period, today: string): AgendaEv
 const periodPhrase = (period: Period) => (period.kind === "ahead" ? "Nos próximos 30 dias" : `Em ${monthTitle(period.month)}`);
 
 /**
- * A Agenda (`#/renda/agenda`): o que vem para os ativos da carteira. Abre nos
+ * A Agenda (`#/agenda`): o que vem para os ativos da carteira. Abre nos
  * próximos 30 dias, em linha do tempo, com a resposta no topo; o calendário e
  * os outros meses ficam a um toque. Filtra por tipo, classe e ativo. Informa;
  * não recomenda.

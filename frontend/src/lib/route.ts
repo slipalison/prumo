@@ -10,7 +10,9 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
  * - `ajustes/saude`: a "Saúde da carteira" virou as regras da Análise.
  * - Revisão de usabilidade: o que estava em Ajustes sem ser ajuste (Objetivos e
  *   calculadoras, Impostos, Importar da B3, Carteiras) ganhou lugar próprio; o
- *   mercado saiu de dentro da Análise; a Agenda foi para junto da Renda.
+ *   mercado saiu de dentro da Análise.
+ * - `renda/agenda`: a Agenda chegou a morar dentro da Renda e voltou a ser área
+ *   própria, no endereço de sempre (`#/agenda`).
  */
 export const LEGACY_PATHS: Readonly<Record<string, string>> = {
   metas: "ajustes/metas",
@@ -24,7 +26,7 @@ export const LEGACY_PATHS: Readonly<Record<string, string>> = {
   "analise/rastreador": "mercado/rastreador",
   "analise/seguidos": "mercado/seguidos",
   "analise/ativo": "mercado/ativo",
-  agenda: "renda/agenda",
+  "renda/agenda": "agenda",
 };
 
 /** `#/ajustes/metas?x=1` → `{ path: "ajustes/metas", query: "?x=1" }`. */
@@ -102,7 +104,7 @@ export function useHash(): string {
 
 /**
  * A área de agora, entre as de `ids`, e a página dentro dela (`null` sem o
- * segundo trecho). Um endereço antigo (`#/metas`, `#/agenda`) já abre no lugar
+ * segundo trecho). Um endereço antigo (`#/metas`, `#/renda/agenda`) já abre no lugar
  * certo e é trocado pelo novo, sem entrada nova no histórico.
  */
 export function useRoute<Id extends string>(ids: readonly Id[]): { id: Id; section: string | null; go: (path: string) => void } {

@@ -219,7 +219,7 @@
   color: var(--text);
 }
 
-/* No celular a barra traz as cinco áreas principais, todas com o nome à vista;
+/* No celular a barra traz as seis áreas principais, todas com o nome à vista;
    as outras se alcançam por "Tudo". Cada aba tem a largura do próprio nome e
    reparte o que sobra: "Desempenho", o mais largo, cabe inteiro em 360 px. */
 @media (max-width: 959px) {
@@ -244,8 +244,19 @@
   }
 }
 
-/* Em 360 px (e 320) a barra de baixo aperta: letra e recheio cedem, e os cinco
-   nomes continuam inteiros. */
+/* Seis nomes em 390 px: o recheio e o vão cedem primeiro (a letra fica). */
+@media (max-width: 420px) {
+  .nav__list {
+    gap: 2px;
+  }
+
+  .nav__item {
+    padding-inline: 2px;
+  }
+}
+
+/* Em 360 px (e 320) a barra de baixo aperta mais: a letra também cede, e os
+   seis nomes continuam inteiros. */
 @media (max-width: 380px) {
   .nav__list {
     gap: 2px;
@@ -389,7 +400,7 @@
   }
 
   /* A lista ocupa o que sobra entre a marca e o rodapé; numa janela baixa
-     demais para as dez áreas, ela rola por dentro em vez de cortar a última. */
+     demais para as onze áreas, ela rola por dentro em vez de cortar a última. */
   .nav__list {
     display: flex;
     flex: 1 1 auto;
@@ -418,11 +429,11 @@
 
   /* 84 px de trilho deixam 74 px por item: "Desempenho" (11,2 px, 73 px) cabe
      inteiro, sem reticências, porque o trilho e o item quase não têm recheio.
-     52 px de altura por item: as dez áreas cabem em 900 px de janela, com o
+     48 px de altura por item: as onze áreas cabem em 900 px de janela, com o
      seletor de carteira em cima e o olho e o tema embaixo. */
   .nav__item {
-    min-height: 52px;
-    padding: var(--space-1) 0;
+    min-height: 48px;
+    padding: 2px 0;
     border-radius: var(--r-md);
     font-size: var(--text-2xs);
     letter-spacing: 0;
@@ -443,6 +454,35 @@
 
   .nav__meta {
     display: none;
+  }
+}
+
+/* Trilho estreito em janela baixa (notebook de 768 px de altura, iPad pequeno
+   deitado): os itens encolhem para as onze áreas continuarem à vista sem rolar
+   a lista. Abaixo disso, a lista rola por dentro. */
+@media (min-width: 960px) and (max-width: 1599px) and (max-height: 820px) {
+  .nav {
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+
+  .nav__list {
+    gap: 2px;
+  }
+
+  .nav__item {
+    gap: 0;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .nav__icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .nav__entry--all {
+    margin-top: var(--space-1);
   }
 }
 
