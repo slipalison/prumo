@@ -2,6 +2,7 @@ import { errorMessage } from "../../api/client";
 import type { Analysis } from "../../api/analysisTypes";
 import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
+import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Plumb } from "../../components/Plumb";
@@ -14,8 +15,7 @@ import { DimensionCard } from "./DimensionCard";
 import { DimensionScores } from "./DimensionScores";
 import { HighlightsCard } from "./HighlightsCard";
 import { ProfileCard } from "./ProfileCard";
-import { ReferencesCard } from "./ReferencesCard";
-import { verdictHint } from "./analysisStory";
+import { analysisAnswer, scoresReading } from "./analysisStory";
 import { useAnalysis } from "./useAnalysis";
 import { useIsAllScope } from "../../app/portfolioScope";
 
@@ -25,32 +25,38 @@ import { useIsAllScope } from "../../app/portfolioScope";
  * pelo percentual de regras ligadas, com dado, que estão ok. As regras e os
  * limites são seus, em Ajustes. Nada aqui manda comprar ou vender.
  *
- * O desenho (docs/layout.md § 7.5): na primeira dobra, o veredito com o
- * perfil de risco e as quatro pontuações lado a lado; embaixo, uma tabela
- * compacta por dimensão com os pontos a ver (o que está ok fica recolhido);
- * no fim, pontos de atenção, destaques, referências de preço e as fontes.
+ * O título é a pergunta ("A carteira está dentro das suas regras?") e o
+ * `summary`, a resposta (`analysisAnswer`). Na primeira dobra, o veredito com o
+ * perfil de risco e as quatro pontuações lado a lado; embaixo, um painel por
+ * dimensão com as regras agrupadas pelo estado (pontos a ver, ok, sem dado,
+ * desligadas), todas à vista; no fim, pontos de atenção, destaques e as fontes.
  *
- * Os resultados trimestrais são a outra página da área (`#/analise/resultados`);
- * o comparador, o rastreador, os seguidos e a página do ativo ficam em Mercado.
+ * As referências de preço e os resultados trimestrais são as outras páginas da
+ * área (`#/analise/referencias`, `#/analise/resultados`); o comparador, o
+ * rastreador, os seguidos e a página do ativo ficam em Mercado.
  */
 export function AnalysisScreen() {
   const analysis = useAnalysis();
   const all = useIsAllScope();
+  const data = analysis.data;
+  const measured = data ? measuredOf(data) : 0;
 
   return (
     <Page className="analysis">
       <PageHeader
-        title="Análise da carteira"
+        title="A carteira está dentro das suas regras?"
+        summary={data ? analysisAnswer(data.dimensions, data.attention_count, measured) : undefined}
         infoLabel="Sobre a análise"
         info={
           <>
-            O que olhar além da meta por classe: diversificação, dividendos, rentabilidade e a qualidade dos ativos. Cada
+            O que olhar além da meta por classe: diversificação, proventos, rentabilidade e a qualidade dos ativos. Cada
             dimensão mostra quantas das suas regras estão ok, com o número exato. Regra sem dado para medir fica de fora
             da conta; ela não conta como falha.
           </>
         }
         actions={
           <>
+            <HowToReadToggle />
             {/* As regras são de cada carteira: em "Todas", só para ler (o Bazin e os prêmios, que são da pessoa, mudam lá). */}
             <a className="link-btn" href="#/ajustes/analise">
               {all ? "Ver as regras" : "Ajustar as regras"}
@@ -84,7 +90,15 @@ function Report({ analysis }: Readonly<{ analysis: Analysis }>) {
     <>
       <div className="analysis__top">
         <Verdict analysis={analysis} />
-        <DimensionScores dimensions={analysis.dimensions} />
+        <div className="analysis__scores">
+          <DimensionScores dimensions={analysis.dimensions} />
+          <HowToRead
+            className="analysis__reading"
+            yours={scoresReading(analysis.dimensions)}
+            measures="Quantas das suas regras ligadas, com dado para medir, estão dentro do limite que você definiu, por dimensão."
+            scale="100% quer dizer todas as regras medidas dentro do limite. Regra sem dado fica fora da conta e não conta como falha. Não é nota da carteira: os limites são seus, em Ajustes › Regras da análise."
+          />
+        </div>
       </div>
       {analysis.dimensions.map((dimension) => (
         <DimensionCard key={dimension.id} dimension={dimension} />
@@ -93,59 +107,49 @@ function Report({ analysis }: Readonly<{ analysis: Analysis }>) {
         <AttentionCard attention={analysis.attention} />
         <HighlightsCard highlights={analysis.highlights} />
       </Grid>
-      <ReferencesCard references={analysis.references} />
       <SourcesCard analysis={analysis} />
     </>
   );
 }
 
+/** Quantas regras ligadas têm dado para medir, somando as dimensões. */
+function measuredOf(analysis: Analysis): number {
+  return analysis.dimensions.reduce((sum, d) => sum + (d.score?.measured ?? 0), 0);
+}
+
 /**
- * As duas linhas do veredito: os pontos a ver, a carteira nos limites ou
- * ainda sem o que medir. São `<span>` porque vão dentro do `<output>`, que só
- * aceita conteúdo de frase; a coluna do veredito (flex) as empilha.
+ * O número do veredito: os pontos a ver, a carteira nos limites ou ainda sem
+ * o que medir. A frase com a conta e o onde é a resposta da tela, no `summary`
+ * do cabeçalho; aqui fica o número em destaque e, sem o que medir, o que fazer
+ * em seguida. São `<span>` porque vão dentro do `<output>`, que só aceita
+ * conteúdo de frase; a coluna do veredito (flex) as empilha.
  */
-function VerdictLines({
-  dimensions,
-  attention,
-  measured,
-  calm,
-}: Readonly<{ dimensions: Analysis["dimensions"]; attention: number; measured: number; calm: boolean }>) {
-  if (attention > 0) {
-    return (
-      <>
-        <span className="analysis__count">{attentionText(attention)}</span>
-        <span className="analysis__hint">{verdictHint(dimensions, attention, measured)}</span>
-      </>
-    );
-  }
-  if (calm) {
-    return (
-      <>
-        <span className="analysis__count">Nenhum ponto a ver</span>
-        <span className="analysis__hint">
-          A carteira está dentro dos seus limites em {measured} {plural(measured, ["regra", "regras"])}.
-        </span>
-      </>
-    );
-  }
+function VerdictLines({ attention, calm }: Readonly<{ attention: number; calm: boolean }>) {
+  if (attention > 0) return <span className="analysis__count">{attentionText(attention)}</span>;
+  if (calm) return <span className="analysis__count">Nenhum ponto a ver</span>;
   return (
     <>
       <span className="analysis__count">Ainda sem o que medir</span>
       <span className="analysis__hint">
-        Cadastre ativos, defina as metas e registre proventos para as regras terem o que olhar. Ligadas e sem
-        dado, elas aparecem como “Sem dado”.
+        <a className="link-btn" href="#/carteira">
+          Cadastre ativos
+        </a>
+        ,{" "}
+        <a className="link-btn" href="#/ajustes/metas">
+          defina as metas
+        </a>{" "}
+        e registre proventos para as regras terem o que olhar. Ligadas e sem dado, elas aparecem em “Sem dado”.
       </span>
     </>
   );
 }
 
 /**
- * O veredito em uma frase, com o perfil de risco logo abaixo: é a resposta da
- * tela, no canto de cima à esquerda (quantos pontos passaram do limite e em que
- * dimensão está a maior parte).
+ * O veredito, com o perfil de risco logo abaixo: o primeiro bloco da tela, no
+ * canto de cima à esquerda (quantos pontos passaram do limite).
  */
 function Verdict({ analysis }: Readonly<{ analysis: Analysis }>) {
-  const measured = analysis.dimensions.reduce((sum, d) => sum + (d.score?.measured ?? 0), 0);
+  const measured = measuredOf(analysis);
   const calm = analysis.attention_count === 0 && measured > 0;
 
   return (
@@ -153,7 +157,7 @@ function Verdict({ analysis }: Readonly<{ analysis: Analysis }>) {
       <div className="analysis__verdict-head">
         <Plumb state={calm ? "settled" : "idle"} size={44} label={calm ? "Prumo no eixo" : "Prumo"} />
         <output className="analysis__verdict-text">
-          <VerdictLines dimensions={analysis.dimensions} attention={analysis.attention_count} measured={measured} calm={calm} />
+          <VerdictLines attention={analysis.attention_count} calm={calm} />
         </output>
       </div>
       <ProfileCard profile={analysis.profile} />

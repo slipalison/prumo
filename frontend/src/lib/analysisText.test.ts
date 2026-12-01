@@ -9,7 +9,7 @@ import {
   limitLabel,
   noDataText,
   pointText,
-  restText,
+  groupCaption,
   NO_DATA_TEXT,
   ruleAction,
   ruleExplanation,
@@ -78,14 +78,13 @@ describe("texto da Análise", () => {
     expect(limitCell(result("brick_reit", "ok", { current: 1 }))).toBeNull();
   });
 
-  it("o recolher de cada dimensão conta o que está ok, sem dado e desligado", () => {
-    expect(restText([result("max_asset", "ok"), result("top_five", "ok"), result("min_sectors", "no_data")])).toBe(
-      "2 regras ok · 1 sem dado",
-    );
-    expect(restText([result("max_asset", "ok"), result("min_classes", "off"), result("min_sectors", "off")])).toBe(
-      "1 regra ok · 2 desligadas",
-    );
-    expect(restText([result("min_sectors", "off")])).toBe("1 desligada");
+  it("o título de cada grupo de regras diz o estado e conta", () => {
+    expect(groupCaption("warning", 6)).toBe("Pontos a ver · 6");
+    expect(groupCaption("warning", 1)).toBe("Ponto a ver · 1");
+    expect(groupCaption("ok", 3)).toBe("Ok · 3");
+    expect(groupCaption("no_data", 2)).toBe("Sem dado · 2");
+    expect(groupCaption("off", 1)).toBe("Desligada · 1");
+    expect(groupCaption("off", 2)).toBe("Desligadas · 2");
   });
 
   it("diz a pontuação com o número exato e o que ficou fora da conta", () => {

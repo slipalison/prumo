@@ -1,4 +1,7 @@
 import { useId } from "react";
+import { HowToRead } from "../../components/HowToRead";
+import { TermText } from "../../components/TermText";
+import { termPieces } from "../../lib/termPieces";
 import type { Analysis, Mix } from "../../api/analysisTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { PROFILE_LABEL } from "../../lib/analysisText";
@@ -89,7 +92,7 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
       />
       {note && (
         <p className="profile__note">
-          {note.text}
+          <TermText pieces={termPieces(note.text)} />
           {/* A distância de cada classe até a meta está na Carteira: aqui só a soma da renda variável. */}
           {note.off && (
             <>
@@ -101,6 +104,10 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
           )}
         </p>
       )}
+      <HowToRead
+        measures="A divisão da carteira entre renda fixa (Renda Fixa e Renda Fixa Internacional) e renda variável (o resto), agora e nas suas metas por classe."
+        scale={`Até ${conservative} em renda variável o Prumo chama de conservador, até ${moderate} de moderado e acima disso de arrojado. É o nome da mistura: não diz se ela serve para você.`}
+      />
     </section>
   );
 }

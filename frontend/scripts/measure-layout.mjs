@@ -109,6 +109,7 @@ const SCREENS = [
   { id: "desempenho", path: "desempenho" },
   { id: "desempenho-risco", path: "desempenho/risco" },
   { id: "analise", path: "analise" },
+  { id: "analise-referencias", path: "analise/referencias" },
   { id: "analise-resultados", path: "analise/resultados" },
   { id: "analise-comparar", path: "mercado/comparar?ativos=ITSA4,KNRI11,HGLG11" },
   // Mercado: o rastreador (ações e FIIs), os seguidos e a página de um ativo.
@@ -190,8 +191,8 @@ const SHEETS = [
   { id: "folha-provento", path: "renda", open: (page) => page.getByRole("button", { name: /Lançar provento/ }).first().click() },
   { id: "folha-meta-renda", path: "renda", open: (page) => page.getByRole("button", { name: /Editar meta|Definir meta/ }).click() },
   { id: "folha-objetivo", path: "planejar/objetivos", open: (page) => page.getByRole("button", { name: "Novo objetivo" }).click() },
-  { id: "folha-teto", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de ITSA4/ }).click() },
-  { id: "folha-teto-fii", path: "analise", open: (page) => page.getByRole("button", { name: /Escolher o teto de KNRI11/ }).click() },
+  { id: "folha-teto", path: "analise/referencias", open: (page) => page.getByRole("button", { name: /Escolher o teto de ITSA4/ }).click() },
+  { id: "folha-teto-fii", path: "analise/referencias", open: (page) => page.getByRole("button", { name: /Escolher o teto de KNRI11/ }).click() },
   {
     id: "folha-transferir",
     path: "carteira",

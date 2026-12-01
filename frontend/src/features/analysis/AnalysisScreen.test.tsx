@@ -9,19 +9,24 @@ import { GAP_TEXT as GAP_TEXT_FUNDAMENTALS } from "../fundamentals/fundamentalsT
 
 async function openAnalysis() {
   const rendered = renderApp("analise");
-  await screen.findByRole("heading", { name: "Análise da carteira", level: 1 });
+  await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?", level: 1 });
   await screen.findByRole("region", { name: "Resumo" });
   return rendered;
 }
 
+async function openReferences() {
+  const rendered = renderApp("analise/referencias");
+  await screen.findByRole("heading", { name: "Que referências de preço os seus ativos têm?", level: 1 });
+  await screen.findByRole("region", { name: "Referências de preço" });
+  return rendered;
+}
+
 const card = (name: string) => within(screen.getByRole("region", { name }));
-/** A linha da regra na tabela da dimensão (abre o recolher do que está ok, sem dado ou desligado). */
-const ruleItem = (region: ReturnType<typeof card>, sentence: string) => {
-  for (const details of region.queryAllByRole("group")) {
-    if (details instanceof HTMLDetailsElement) details.open = true;
-  }
-  return region.getByRole("rowheader", { name: sentence }).closest("tr") as HTMLElement;
-};
+/** A linha da regra na tabela da dimensão (todas à vista, agrupadas pelo estado). */
+const ruleItem = (region: ReturnType<typeof card>, sentence: string) =>
+  region.getByRole("rowheader", { name: sentence }).closest("tr") as HTMLElement;
+/** O grupo (a tabela) em que a linha está: o estado vem no nome dele. */
+const groupOf = (row: HTMLElement) => row.closest("table")?.querySelector("caption")?.textContent ?? "";
 /** O que está numa coluna da linha ("Agora", "Limite", "Diagnóstico"). */
 const cellOf = (row: HTMLElement, column: string) => row.querySelector(`td[data-label="${column}"]`) as HTMLElement;
 /** A pontuação de uma dimensão no topo. */
@@ -57,16 +62,17 @@ describe("tela Análise", () => {
       .filter((text) => ["Desempenho", "Análise", "Ajustes"].includes(text));
     expect(labels).toEqual(["Desempenho", "Análise", "Ajustes"]);
     await user.click(within(nav).getByRole("link", { name: "Análise" }));
-    expect(await screen.findByRole("heading", { name: "Análise da carteira", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?", level: 1 })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise");
     expect(document.title).toBe("Pontos a ver · Análise · Prumo");
     // O comparador, o rastreador e os seguidos saíram do cabeçalho: são páginas de Mercado.
-    const header = screen.getByRole("heading", { name: "Análise da carteira", level: 1 }).closest("header") as HTMLElement;
+    const header = screen.getByRole("heading", { name: "A carteira está dentro das suas regras?", level: 1 }).closest("header") as HTMLElement;
     expect(within(header).getAllByRole("link").map((link) => link.textContent)).toEqual(["Ajustar as regras"]);
-    expect(within(screen.getByRole("navigation", { name: "Páginas de Análise" })).getByRole("link", { name: "Resultados trimestrais" })).toHaveAttribute(
-      "href",
-      "#/analise/resultados",
-    );
+    const pages = within(screen.getByRole("navigation", { name: "Páginas de Análise" }));
+    expect(pages.getByRole("link", { name: "Resultados trimestrais" })).toHaveAttribute("href", "#/analise/resultados");
+    // As referências de preço deixaram o fim da tela: são a página delas.
+    expect(pages.getByRole("link", { name: "Referências de preço" })).toHaveAttribute("href", "#/analise/referencias");
+    expect(screen.queryByRole("region", { name: "Referências de preço" })).not.toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Análise" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -78,8 +84,9 @@ describe("tela Análise", () => {
     expect(screen.getByText(/Regra sem dado para medir fica de fora da conta/)).toBeInTheDocument();
     const verdict = card("Resumo");
     expect(verdict.getByText("13 pontos a ver")).toBeInTheDocument();
-    // O veredito diz onde está a maior parte dos pontos.
-    expect(verdict.getByText("6 em Diversificação; 13 das 26 regras medidas passaram do limite.")).toBeInTheDocument();
+    // A resposta da pergunta do título, sob ele: a conta e onde está a maior parte dos pontos.
+    const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    expect(within(header).getByText("13 das 26 regras medidas passaram do seu limite: 6 em Diversificação.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ajustar as regras" })).toHaveAttribute("href", "#/ajustes/analise");
   });
 
@@ -94,7 +101,7 @@ describe("tela Análise", () => {
     const meter = diversification.getByRole("meter", { name: "Diversificação: 3 de 9 regras ok" });
     expect(meter).toHaveAttribute("aria-valuenow", "33.3");
 
-    const dividends = scoreCard("Dividendos");
+    const dividends = scoreCard("Proventos");
     expect(dividends.getByText("40%")).toBeInTheDocument();
     expect(dividends.getByText(/2 de 5 regras ok · 1 regra sem dado, fora da conta/)).toBeInTheDocument();
 
@@ -124,8 +131,19 @@ describe("tela Análise", () => {
     })();
     await openAnalysis();
     const region = card("Diversificação");
-    // Os pontos a ver ficam à vista; o resto, recolhido com a contagem.
-    expect(region.getByText("2 regras ok · 1 sem dado · 1 desligada")).toBeInTheDocument();
+    // Todas à vista, em grupos com o estado no título (e no nome da tabela), sem a coluna de estado.
+    expect(region.getAllByRole("table").map((table) => table.querySelector("caption")?.textContent)).toEqual([
+      "Pontos a ver em Diversificação: 6",
+      "Ok em Diversificação: 2",
+      "Sem dado em Diversificação: 1",
+      "Desligada em Diversificação: 1",
+    ]);
+    expect(region.queryByRole("columnheader", { name: "Estado" })).not.toBeInTheDocument();
+    expect(region.getAllByRole("columnheader", { name: "Onde ver" }).length).toBeGreaterThan(0);
+    expect(region.queryByRole("columnheader", { name: "O que fazer" })).not.toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "Diversificação" });
+    expect(panel.querySelector(".status-pill")).toBeNull();
+    expect(panel.querySelector("details")).toBeNull();
     const statuses = region.getAllByRole("row").filter((tr) => tr.classList.contains("analysis-rule"));
     expect(statuses.map((tr) => [...tr.classList].find((c) => c.startsWith("analysis-rule--")))).toEqual([
       ...Array.from({ length: 6 }, () => "analysis-rule--warning"),
@@ -148,7 +166,7 @@ describe("tela Análise", () => {
     expect(within(largest).getByRole("meter")).toHaveAttribute("aria-valuenow", "70.76");
     expect(within(largest).getByRole("link", { name: "Calcular o próximo aporte" })).toHaveAttribute("href", "#/aportar");
     // O que fazer por extenso, com o aporte de cada achado, no ⓘ da linha.
-    await user.click(within(largest).getByRole("button", { name: "O que fazer: Nenhum ativo acima de 15% da carteira" }));
+    await user.click(within(largest).getByRole("button", { name: "Onde ver: Nenhum ativo acima de 15% da carteira" }));
     expect(
       within(largest).getByText(/Tesouro IPCA\+ 2035 voltar ao limite sem vender nada, aporte cerca de R\$\s446 mil em outros ativos/),
     ).toBeInTheDocument();
@@ -159,8 +177,8 @@ describe("tela Análise", () => {
     expect(cellOf(shallow, "Limite")).toHaveTextContent("mín. 3");
     expect(within(shallow).queryByRole("meter")).not.toBeInTheDocument();
 
-    // As de renda moram em Dividendos agora.
-    const dividends = card("Dividendos");
+    // As de renda moram em Proventos agora.
+    const dividends = card("Proventos");
     const gaps = ruleItem(dividends, "Provento recebido em pelo menos 12 dos últimos 12 meses fechados");
     expect(within(gaps).getByText("Você recebeu provento em 10 dos últimos 12 meses")).toBeInTheDocument();
     expect(within(gaps).getByText("Meses sem provento: fev/2026, abr/2026")).toBeInTheDocument();
@@ -172,20 +190,20 @@ describe("tela Análise", () => {
     const { user } = await openAnalysis();
     const diversification = card("Diversificação");
     const abroad = ruleItem(diversification, "Pelo menos 10% da carteira no exterior");
-    expect(within(abroad).getByText("Ponto a ver")).toBeInTheDocument();
+    expect(groupOf(abroad)).toBe("Pontos a ver em Diversificação: 6");
     expect(cellOf(abroad, "Agora")).toHaveTextContent("0%");
     expect(cellOf(abroad, "Limite")).toHaveTextContent("mín. 10%");
     expect(within(abroad).getByText("0% da carteira está no exterior.")).toBeInTheDocument();
     expect(within(abroad).queryByText(/aporte cerca de/)).not.toBeInTheDocument();
-    await user.click(within(abroad).getByRole("button", { name: "O que fazer: Pelo menos 10% da carteira no exterior" }));
+    await user.click(within(abroad).getByRole("button", { name: "Onde ver: Pelo menos 10% da carteira no exterior" }));
     expect(within(abroad).getByText(/aporte cerca de R\$\s14,5\smil em ativos de fora/)).toBeInTheDocument();
     expect(within(abroad).queryByRole("meter")).not.toBeInTheDocument();
 
-    const dividends = card("Dividendos");
+    const dividends = card("Proventos");
     const paying = ruleItem(dividends, "Pelo menos 70% dos ativos de renda variável pagaram provento em 12 meses");
     expect(within(paying).getByText("2 de 4 ativos pagaram provento em 12 meses. Sem provento: BTLG11, ITSA4.")).toBeInTheDocument();
     const growth = ruleItem(dividends, "Renda de 12 meses maior que a dos 12 meses anteriores");
-    expect(within(growth).getByText("Ok")).toBeInTheDocument();
+    expect(groupOf(growth)).toMatch(/^Ok em Proventos/);
     expect(cellOf(growth, "Agora")).toHaveTextContent("18,50%");
     expect(cellOf(growth, "Limite")).toBeEmptyDOMElement();
 
@@ -197,22 +215,21 @@ describe("tela Análise", () => {
       within(cdi).getByText("De 25/11/2025 a 25/11/2026 a carteira rendeu +9,40%; o CDI, +13,20%."),
     ).toBeInTheDocument();
     expect(within(cdi).getByRole("link", { name: "Abrir o Desempenho" })).toHaveAttribute("href", "#/desempenho");
-    await user.click(within(cdi).getByRole("button", { name: /^O que fazer: A carteira rende ao menos o CDI/ }));
+    await user.click(within(cdi).getByRole("button", { name: /^Onde ver: A carteira rende ao menos o CDI/ }));
     expect(within(cdi).getByText(/não manda trocar nada/)).toBeInTheDocument();
 
     const loss = ruleItem(returns, "Nenhum ativo com perda maior que 30% desde a compra");
     expect(within(loss).getByText("BTLG11 está 41,50% abaixo do que você pagou.")).toBeInTheDocument();
     expect(within(loss).getByRole("meter")).toHaveAttribute("aria-valuenow", "41.5");
-    await user.click(within(loss).getByRole("button", { name: /^O que fazer: Nenhum ativo com perda/ }));
+    await user.click(within(loss).getByRole("button", { name: /^Onde ver: Nenhum ativo com perda/ }));
     expect(within(loss).getByText(/O Prumo não manda vender/)).toBeInTheDocument();
   });
 
   it("regra sem dado diz o motivo e não vira aviso", async () => {
     await openAnalysis();
     const sectors = ruleItem(card("Diversificação"), "Ações em pelo menos 4 setores");
-    expect(within(sectors).getByText("Sem dado")).toBeInTheDocument();
+    expect(groupOf(sectors)).toBe("Sem dado em Diversificação: 1");
     expect(within(sectors).getByText("Precisa de ações com setor conhecido na fonte pública.")).toBeInTheDocument();
-    expect(within(sectors).queryByText("Ponto a ver")).not.toBeInTheDocument();
     expect(cellOf(sectors, "Agora")).toBeEmptyDOMElement();
 
     const fiveYears = ruleItem(card("Rentabilidade"), "A carteira rende ao menos o CDI em 5 anos");
@@ -230,7 +247,7 @@ describe("tela Análise", () => {
     })();
     await openAnalysis();
     const loss = ruleItem(card("Rentabilidade"), "Nenhum ativo com perda maior que 30% desde a compra");
-    expect(within(loss).getByText("Desligada")).toBeInTheDocument();
+    expect(groupOf(loss)).toBe("Desligada em Rentabilidade: 1");
     expect(within(loss).getByText(/não entra na pontuação/)).toBeInTheDocument();
   });
 
@@ -247,12 +264,12 @@ describe("tela Análise", () => {
 
     const table = card("Qualidade dos ativos");
     const roe = ruleItem(table, "Pelo menos 70% do valor em ações vem de empresas com ROE de 10% ou mais");
-    expect(within(roe).getByText("Ponto a ver")).toBeInTheDocument();
+    expect(groupOf(roe)).toMatch(/^Pontos a ver em Qualidade dos ativos/);
     expect(cellOf(roe, "Agora")).toHaveTextContent("0%");
     expect(cellOf(roe, "Limite")).toHaveTextContent("mín. 70%");
     expect(within(roe).getByText("Entraram na conta 1 de 1 ativo. Abaixo do critério: ITSA4.")).toBeInTheDocument();
     expect(within(roe).getByRole("link", { name: "Abrir a Carteira" })).toHaveAttribute("href", "#/carteira");
-    await user.click(within(roe).getByRole("button", { name: /^O que fazer: Pelo menos 70% do valor em ações vem de empresas com ROE/ }));
+    await user.click(within(roe).getByRole("button", { name: /^Onde ver: Pelo menos 70% do valor em ações vem de empresas com ROE/ }));
     expect(within(roe).getByText(/não manda vender/)).toBeInTheDocument();
 
     const pvp = ruleItem(table, "Pelo menos 70% do valor em FIIs vem de fundos com P/VP de até 1,10");
@@ -262,12 +279,12 @@ describe("tela Análise", () => {
 
     // Quem não tem dado fica fora da conta, com o motivo, e não é aviso.
     const leverage = ruleItem(table, "Pelo menos 70% do valor em ações vem de empresas com dívida líquida de até 3 vezes o EBITDA");
-    expect(within(leverage).getByText("Sem dado")).toBeInTheDocument();
+    expect(groupOf(leverage)).toMatch(/^Sem dado em Qualidade dos ativos/);
     expect(within(leverage).getByText("Precisa de empresa que não seja banco, seguradora nem holding, com EBITDA positivo.")).toBeInTheDocument();
 
     // A regra sem limite: recuperação judicial.
     const recovery = ruleItem(table, "Nenhuma empresa da carteira está em recuperação judicial");
-    expect(within(recovery).getByText("Ok")).toBeInTheDocument();
+    expect(groupOf(recovery)).toMatch(/^Ok em Qualidade dos ativos/);
     expect(within(recovery).getByText("Nenhuma empresa está em recuperação judicial (1 com cadastro na CVM).")).toBeInTheDocument();
   });
 
@@ -324,7 +341,10 @@ describe("tela Análise", () => {
     ).toBeInTheDocument();
     expect(profile.getByText("Renda fixa 70,8%")).toBeInTheDocument();
     expect(profile.getByText("Renda variável 65,0%")).toBeInTheDocument();
-    expect(profile.getByText(/^A renda variável está 35,8 p\.p\. abaixo do que as suas metas pedem\./)).toBeInTheDocument();
+    const note = screen.getByRole("region", { name: "Perfil de risco" }).querySelector(".profile__note");
+    expect(note?.textContent).toMatch(/^A renda variável está 35,8 p\.p\. abaixo do que as suas metas pedem\./);
+    // "p.p." explicado no lugar, uma vez.
+    expect(profile.getAllByRole("button", { name: "p.p." })).toHaveLength(1);
     // A distância por classe está na Carteira.
     expect(profile.getByRole("link", { name: "Ver por classe na Carteira" })).toHaveAttribute("href", "#/carteira");
     // Os limiares do Prumo ficam no ⓘ.
@@ -389,7 +409,7 @@ describe("tela Análise", () => {
   });
 
   it("referências de preço: ações e FIIs em tabelas próprias, rotuladas como públicas e sem recomendar", async () => {
-    const { user } = await openAnalysis();
+    const { user } = await openReferences();
     const references = card("Referências de preço");
     expect(references.getByRole("note")).toHaveTextContent("Referência pública, não é recomendação");
     expect(references.getByRole("link", { name: "Mudar o rendimento-alvo e os prêmios" })).toHaveAttribute(
@@ -451,7 +471,7 @@ describe("tela Análise", () => {
   });
 
   it("o nome do FII abre a linha com o P/VP, o caixa, a liquidez e os CAGRs, e fecha de novo", async () => {
-    const { user } = await openAnalysis();
+    const { user } = await openReferences();
     const references = card("Referências de preço");
     const funds = within(references.getByRole("table", { name: "FIIs" }));
     // Fechada por padrão: a tabela não cresce.
@@ -462,7 +482,8 @@ describe("tela Análise", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const detail = document.getElementById(toggle.getAttribute("aria-controls") ?? "") as HTMLElement;
     expect(detail).not.toBeNull();
-    const term = (label: string) => within(detail).getByText(label).nextSibling as HTMLElement;
+    const term = (label: string) =>
+      [...detail.querySelectorAll("dt")].find((dt) => (dt.textContent ?? "").replace(/\s+/g, " ").trim() === label)?.nextElementSibling as HTMLElement;
     // R$ 142 ÷ R$ 98,40: a régua com a marca em 1, em palavras.
     expect(within(detail).getByRole("img", { name: "P/VP 1,44: 44% acima do valor patrimonial" })).toBeInTheDocument();
     expect(term("Caixa")).toHaveTextContent("6,4% do ativo");
@@ -483,7 +504,7 @@ describe("tela Análise", () => {
   });
 
   it("escolhe o teto pelo método, com o valor e o veredito de cada um, e grava só depois de confirmar", async () => {
-    const { user } = await openAnalysis();
+    const { user } = await openReferences();
     const references = card("Referências de preço");
     await user.click(references.getByRole("button", { name: "Escolher o teto de KNRI11" }));
     const dialog = await screen.findByRole("dialog", { name: "Teto de KNRI11" });
@@ -516,7 +537,7 @@ describe("tela Análise", () => {
   });
 
   it("Sem teto tira o teto; Valor próprio grava o número; confirmar sem mudar não grava", async () => {
-    const { user } = await openAnalysis();
+    const { user } = await openReferences();
     const references = card("Referências de preço");
     await user.click(references.getByRole("button", { name: "Escolher o teto de ITSA4" }));
     const dialog = await screen.findByRole("dialog", { name: "Teto de ITSA4" });
@@ -553,7 +574,7 @@ describe("tela Análise", () => {
         ),
       ),
     );
-    const { user } = await openAnalysis();
+    const { user } = await openReferences();
     const references = card("Referências de preço");
     const funds = within(references.getByRole("table", { name: "FIIs" }));
     const trxf = funds.getByRole("rowheader", { name: /^TRXF11/ }).closest("tr") as HTMLElement;
@@ -573,7 +594,7 @@ describe("tela Análise", () => {
   it("sem ações nem FIIs, diz o que falta em vez de uma lista vazia", async () => {
     const base = defaultAnalysis();
     analysisState().analysis = { ...base, references: { ...base.references, stocks: [], funds: [] } };
-    await openAnalysis();
+    await openReferences();
     expect(card("Referências de preço").getByText(/Sem ações nem FIIs da B3 na carteira/)).toBeInTheDocument();
     expect(card("Referências de preço").queryByRole("table")).toBeNull();
   });
@@ -618,7 +639,7 @@ describe("tela Análise", () => {
     await openAnalysis();
     const verdict = card("Resumo");
     expect(verdict.getByText("Nenhum ponto a ver")).toBeInTheDocument();
-    expect(verdict.getByText(/dentro dos seus limites em 33 regras/)).toBeInTheDocument();
+    expect(screen.getByText("Está: as 33 regras medidas estão dentro dos seus limites.")).toBeInTheDocument();
   });
 
   it("sem o que medir, diz isso em vez de fingir que está tudo bem", async () => {
@@ -626,13 +647,16 @@ describe("tela Análise", () => {
     await openAnalysis();
     const verdict = card("Resumo");
     expect(verdict.getByText("Ainda sem o que medir")).toBeInTheDocument();
+    // O estado vazio diz o que fazer em seguida, com o caminho.
+    expect(verdict.getByRole("link", { name: "Cadastre ativos" })).toHaveAttribute("href", "#/carteira");
+    expect(verdict.getByRole("link", { name: "defina as metas" })).toHaveAttribute("href", "#/ajustes/metas");
     const diversification = scoreCard("Diversificação");
     expect(diversification.getByText("Sem dado", { selector: "p" })).toBeInTheDocument();
     expect(diversification.getByText(/Nenhuma regra com dado ainda · 10 regras sem dado, fora da conta/)).toBeInTheDocument();
     expect(diversification.queryByRole("meter")).not.toBeInTheDocument();
-    // Nenhum ponto a ver: a tabela diz isso, e as regras sem dado ficam recolhidas.
+    // Nenhum ponto a ver: o painel diz isso, e as regras sem dado ficam à vista no grupo delas.
     expect(card("Diversificação").getByText("Nenhum ponto a ver nesta dimensão.")).toBeInTheDocument();
-    expect(card("Diversificação").getByText("10 sem dado")).toBeInTheDocument();
+    expect(card("Diversificação").getByRole("table", { name: "Sem dado em Diversificação: 10" })).toBeInTheDocument();
   });
 
   it("um ponto a ver usa o singular", async () => {
@@ -646,7 +670,7 @@ describe("tela Análise", () => {
     analysisState().analysis = base;
     await openAnalysis();
     expect(card("Resumo").getByText("1 ponto a ver")).toBeInTheDocument();
-    expect(card("Resumo").getByText("Em Rentabilidade: 1 das 33 regras medidas passou do limite.")).toBeInTheDocument();
+    expect(screen.getByText("1 das 33 regras medidas passou do seu limite, em Rentabilidade.")).toBeInTheDocument();
   });
 
   it("mostra o erro com tentar de novo", async () => {

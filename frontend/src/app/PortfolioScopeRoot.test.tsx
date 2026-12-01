@@ -277,7 +277,7 @@ describe("várias carteiras: \"Todas\"", () => {
     useTwoPortfolios();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
     renderScopedApp("analise");
-    expect(await screen.findByRole("heading", { name: "Análise da carteira" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ajustar as regras" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver as regras" })).toHaveAttribute("href", "#/ajustes/analise");
     expect(screen.queryByRole("button", { name: /Escolher o teto/ })).not.toBeInTheDocument();

@@ -10,7 +10,7 @@ describe("Análise", () => {
   it("os achados mostram o ícone dos ativos que citam, e os de setor e classe não", async () => {
     setIcons(LOGOS);
     renderApp("analise");
-    await screen.findByRole("heading", { name: "Análise da carteira", level: 1 });
+    await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?", level: 1 });
     const warnings = within(await screen.findByRole("region", { name: "Diversificação" }));
     const findings = warnings.getAllByRole("listitem").filter((li) => li.classList.contains("rule-finding"));
     const finding = (text: RegExp) => findings.find((li) => text.test(li.textContent ?? "")) as HTMLElement;

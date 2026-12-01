@@ -46,7 +46,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
       inAsset("lancamentos", "Lançamentos", "Compras, vendas e saldo inicial do ativo, com preço médio, custo, resultado e lucro realizado.", ["compra", "venda", "livro", "preço médio", "saldo inicial"]),
       inAsset("transferir", "Transferir para outra carteira", "Leva parte da posição para outra carteira com o preço médio junto; não é venda para o imposto.", ["transferência", "mudar de carteira"]),
       inAsset("nota", "Nota e checklist", "Responda às suas perguntas e veja a nota que reparte o aporte; ou digite a nota.", ["critérios", "peso", "avaliar"]),
-      inAsset("teto", "Teto de preço", "Sem teto, um valor seu ou um método que acompanha o preço (Bazin, Graham, valor patrimonial).", ["preço máximo", "Bazin", "Graham"]),
+      inAsset("teto", "Teto de preço", "Sem teto, um valor seu ou um método que acompanha o preço (Bazin, Graham, valor patrimonial); de todos os ativos de uma vez em Análise › Referências de preço.", ["preço máximo", "Bazin", "Graham", "referências de preço"]),
       inAsset("cadastro", "Quantidade, preço manual e imposto", "Ajuste a quantidade, use um preço seu quando não há cotação e diga como o ativo é tratado no imposto de renda.", ["editar", "preço manual", "negociado na B3"]),
       inAsset("fundamentos", "Fundamentos e histórico anual", "Indicadores do ativo hoje e ano a ano: lucro, receita, dívida, proventos, valor patrimonial.", ["P/L", "P/VP", "ROE", "DY", "margem", "dívida", "desconto de holding"]),
       inAsset("meses", "Meses em que costuma pagar", "Em que meses do ano o ativo pagou proventos nos últimos anos.", ["meses típicos", "calendário de proventos"]),

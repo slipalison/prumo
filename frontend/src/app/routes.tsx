@@ -4,6 +4,7 @@ import { AgendaScreen } from "../features/agenda/AgendaScreen";
 import { AlertsScreen } from "../features/alerts/AlertsScreen";
 import { AnalysisScreen } from "../features/analysis/AnalysisScreen";
 import { AnalysisSettings } from "../features/analysis/AnalysisSettings";
+import { ReferencesScreen } from "../features/analysis/ReferencesScreen";
 import { IconAnalysis } from "../features/analysis/icons";
 import { CompoundScreen, IncomeCalculatorScreen, MagicNumberScreen, ReserveScreen } from "../features/calculators/CalculatorScreen";
 import { CompareScreen } from "../features/compare/CompareScreen";
@@ -216,9 +217,16 @@ export const NAV_AREAS = [
       {
         id: "pontos",
         label: "Pontos a ver",
-        description: "As suas regras de diversificação, dividendos, rentabilidade e qualidade: o que passou do limite, o perfil de risco e as referências de preço.",
-        keywords: ["regras", "diversificação", "dividendos", "qualidade", "perfil de risco", "pontos de atenção", "destaques", "referências de preço", "Bazin", "Graham", "teto", "valor patrimonial"],
+        description: "As suas regras de diversificação, proventos, rentabilidade e qualidade: o que passou do limite, o perfil de risco, os pontos de atenção e os destaques de 12 meses.",
+        keywords: ["regras", "diversificação", "proventos", "dividendos", "qualidade", "perfil de risco", "pontos de atenção", "destaques", "rentabilidade"],
         Screen: AnalysisScreen,
+      },
+      {
+        id: "referencias",
+        label: "Referências de preço",
+        description: "Bazin e Graham das ações, valor patrimonial e rendimento dos FIIs, e o teto de preço que você escolhe para cada ativo.",
+        keywords: ["referências de preço", "Bazin", "Graham", "teto", "teto de preço", "escolher o teto", "valor patrimonial", "VP", "rendimento-alvo", "preço-teto"],
+        Screen: ReferencesScreen,
       },
       {
         id: "resultados",

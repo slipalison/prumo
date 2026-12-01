@@ -51,7 +51,7 @@ describe("Ajustes, Análise", () => {
   it("lista as regras por dimensão, com a Qualidade e as referências à parte", async () => {
     await openSettings();
     expect(within(group("Diversificação").getByRole("list")).getAllByRole("listitem")).toHaveLength(10);
-    expect(within(group("Dividendos").getByRole("list")).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(group("Proventos").getByRole("list")).getAllByRole("listitem")).toHaveLength(6);
     expect(within(group("Rentabilidade").getByRole("list")).getAllByRole("listitem")).toHaveLength(9);
     expect(within(group("Qualidade dos ativos").getByRole("list")).getAllByRole("listitem")).toHaveLength(8);
     expect(screen.getAllByRole("switch")).toHaveLength(33);

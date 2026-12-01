@@ -1,9 +1,11 @@
 import type { RuleResult, RuleStatus } from "../../api/analysisTypes";
 import type { HealthWarning } from "../../api/healthTypes";
 import { AssetIcon } from "../../components/AssetIcon";
-import { DataTable, StatusPill, type DataColumn, type Status } from "../../components/DataTable";
+import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
 import { LimitBar } from "../../components/LimitBar";
+import { TermText } from "../../components/TermText";
+import type { TermPiece } from "../../lib/termPieces";
 import {
   limitCell,
   NO_DATA_TEXT,
@@ -11,14 +13,11 @@ import {
   ruleExplanation,
   ruleName,
   ruleSentence,
-  STATUS_TEXT,
 } from "../../lib/analysisText";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { formatRuleValue, warningAction, warningAssets, warningMembers, warningTitle, type WarningAction } from "../../lib/healthText";
 import { useMoney } from "../../lib/privacy";
 import type { Money } from "../../lib/money";
-
-const PILL: Record<RuleStatus, Status> = { warning: "attention", ok: "ok", no_data: "nodata", off: "off" };
 
 const findingsOf = (result: RuleResult): HealthWarning[] =>
   result.detail?.kind === "findings" ? result.detail.warnings : [];
@@ -105,7 +104,7 @@ function Diagnosis({ result, money }: Readonly<{ result: RuleResult; money: Mone
   return explanation ? <span className="rule-diagnosis">{explanation}</span> : null;
 }
 
-/** O que fazer num ponto a ver: o caminho à vista, o texto inteiro (com o valor do aporte) no ⓘ. */
+/** Onde ver um ponto a ver: o caminho à vista, o texto inteiro (com o valor do aporte) no ⓘ. */
 function Action({ result, money }: Readonly<{ result: RuleResult; money: Money }>) {
   const findings = findingsOf(result);
   const actions: Array<{ key: string; title?: string; action: WarningAction }> =
@@ -125,7 +124,7 @@ function Action({ result, money }: Readonly<{ result: RuleResult; money: Money }
           {link.label}
         </a>
       )}
-      <InfoTip label={`O que fazer: ${ruleSentence(result)}`} align="end">
+      <InfoTip label={`Onde ver: ${ruleSentence(result)}`} align="end">
         {actions.map(({ key, title, action }) => (
           <span key={key} className="rule-action__text">
             {title && <strong>{title}. </strong>}
@@ -137,20 +136,17 @@ function Action({ result, money }: Readonly<{ result: RuleResult; money: Money }
   );
 }
 
-function useColumns(withAction: boolean): DataColumn<RuleResult>[] {
+function useColumns(pieces: ReadonlyMap<string, readonly TermPiece[]>): DataColumn<RuleResult>[] {
   const money = useMoney();
-  const columns: DataColumn<RuleResult>[] = [
+  return [
     {
       key: "rule",
       label: "Regra",
       rowHeader: true,
-      cell: (result) => ruleSentence(result),
-    },
-    {
-      key: "status",
-      label: "Estado",
-      width: "128px",
-      cell: (result) => <StatusPill status={PILL[result.status]}>{STATUS_TEXT[result.status]}</StatusPill>,
+      cell: (result) => {
+        const sentence = pieces.get(result.rule);
+        return sentence ? <TermText pieces={sentence} /> : ruleSentence(result);
+      },
     },
     {
       key: "diagnosis",
@@ -189,42 +185,56 @@ function useColumns(withAction: boolean): DataColumn<RuleResult>[] {
         return limit === null ? null : <span className="rule-limit">{limit}</span>;
       },
     },
-  ];
-  if (withAction) {
-    columns.push({
+    {
       key: "action",
-      label: "O que fazer",
+      label: "Onde ver",
       align: "end",
-      cell: (result) => <Action result={result} money={money} />,
-    });
-  }
-  return columns;
+      // Só os pontos a ver levam o caminho; nos outros grupos a coluna fica vazia, para as tabelas do painel se alinharem.
+      cell: (result) => (result.status === "warning" ? <Action result={result} money={money} /> : null),
+    },
+  ];
 }
 
 type RuleTableProps = {
+  /** O estado das regras do grupo (todas as linhas têm o mesmo). */
+  status: RuleStatus;
+  /** O título do grupo à vista ("Pontos a ver · 6"). */
+  title: string;
+  /** O nome da tabela para o leitor de tela, com a dimensão ("Pontos a ver em Diversificação: 6"). */
   caption: string;
   rules: readonly RuleResult[];
-  /** A coluna "O que fazer" (só nos pontos a ver). */
-  withAction?: boolean;
+  /** As frases das regras com as siglas marcadas uma vez no painel. */
+  pieces: ReadonlyMap<string, readonly TermPiece[]>;
+  /** O primeiro grupo do painel mostra o nome das colunas; os outros o deixam para o leitor de tela. */
+  first: boolean;
 };
 
 /**
- * As regras de uma dimensão numa tabela compacta: a frase com o seu limite, o
- * estado em texto (a cor só reforça), o diagnóstico em uma linha, o número de
- * agora com a barra do limite e, num ponto a ver, o caminho do que fazer. Sem
- * dado é dito como sem dado, nunca como "tudo certo" nem como falha.
+ * Um grupo de regras de uma dimensão (todas no mesmo estado) numa tabela
+ * compacta: a frase com o seu limite, o diagnóstico em uma linha, o número de
+ * agora com a barra do limite e, num ponto a ver, onde ver. O estado é o
+ * título do grupo, à vista e no nome da tabela, em vez de um selo por linha.
+ * Sem dado é dito como sem dado, nunca como "tudo certo" nem como falha.
  */
-export function RuleTable({ caption, rules, withAction = false }: Readonly<RuleTableProps>) {
-  const columns = useColumns(withAction);
+export function RuleTable({ status, title, caption, rules, pieces, first }: Readonly<RuleTableProps>) {
+  const all = useColumns(pieces);
+  // Nos grupos de baixo, o nome das colunas fica só para o leitor de tela: a
+  // linha do cabeçalho continua na tabela (e na conta das larguras), sem altura.
+  const columns = first ? all : all.map((column) => ({ ...column, header: <span className="sr-only">{column.label}</span> }));
   return (
-    <DataTable
-      caption={caption}
-      className="rule-table"
-      columns={columns}
-      rows={rules}
-      rowKey={(result) => result.rule}
-      rowClassName={(result) => `analysis-rule analysis-rule--${result.status}`}
-      cozy={withAction}
-    />
+    <div className={`rule-group rule-group--${status}${first ? "" : " rule-group--more"}`}>
+      <p className="rule-group__title" aria-hidden="true">
+        {title}
+      </p>
+      <DataTable
+        caption={caption}
+        className="rule-table"
+        columns={columns}
+        rows={rules}
+        rowKey={(result) => result.rule}
+        rowClassName={(result) => `analysis-rule analysis-rule--${result.status}`}
+        cozy={status === "warning"}
+      />
+    </div>
   );
 }

@@ -73,7 +73,7 @@ export const RULE_TEXT: Record<AnalysisRuleId, RuleText> = {
     tail: "da carteira em renda fixa",
     why: "A fatia de baixo risco: Renda Fixa e Renda Fixa Internacional.",
   },
-  // Dividendos
+  // Proventos
   min_yield: {
     lead: "Dividend yield de 12 meses de pelo menos",
     tail: "",
@@ -252,8 +252,8 @@ export const DIMENSION_TEXT: Record<DimensionId, { title: string; lead: string }
     lead: "Quanto a carteira depende de poucos ativos, setores ou classes.",
   },
   dividends: {
-    title: "Dividendos",
-    lead: "Quanto a carteira paga de renda e se ela cai todo mês.",
+    title: "Proventos",
+    lead: "Quanto a carteira paga de proventos (dividendos, JCP e rendimentos) e se eles caem todo mês.",
   },
   returns: {
     title: "Rentabilidade",
@@ -313,18 +313,15 @@ export function limitCell(result: RuleResult): string | null {
 }
 
 /** O que está recolhido no fim de cada dimensão: "3 regras ok · 1 sem dado · 1 desligada". */
-export function restText(rules: readonly RuleResult[]): string {
-  const count = (status: RuleStatus) => rules.filter((r) => r.status === status).length;
-  const ok = count("ok");
-  const noData = count("no_data");
-  const off = count("off");
-  return [
-    ok > 0 ? `${ok} ${plural(ok, ["regra ok", "regras ok"])}` : null,
-    noData > 0 ? `${noData} sem dado` : null,
-    off > 0 ? `${off} ${plural(off, ["desligada", "desligadas"])}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** O título de um grupo de regras da mesma dimensão, pelo estado e com a contagem ("Pontos a ver · 6"). */
+export function groupCaption(status: RuleStatus, count: number): string {
+  const name: Record<RuleStatus, [string, string]> = {
+    warning: ["Ponto a ver", "Pontos a ver"],
+    ok: ["Ok", "Ok"],
+    no_data: ["Sem dado", "Sem dado"],
+    off: ["Desligada", "Desligadas"],
+  };
+  return `${plural(count, name[status])} · ${count}`;
 }
 
 /** `5 de 8 regras ok (62,5%)`: o número exato por trás da pontuação. */
