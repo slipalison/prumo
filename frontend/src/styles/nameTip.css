@@ -3,6 +3,10 @@
  * ficam no canto de cima e o nome abre embaixo, alinhado à direita; no trilho
  * estreito ele abre à direita do ícone, sobre o conteúdo. De 1600 px o nome já
  * está escrito ao lado do ícone e o balão não existe.
+ *
+ * É um balão que flutua: superfície de popover e sombra (sem borda), do mesmo
+ * jeito do toggletip. Entra de onde o ícone está (4 px, escala 0,97, 140 ms) e
+ * sai em 90 ms; o toque o mostra por 2,2 s, já com o estado novo.
  */
 .name-tip {
   position: relative;
@@ -15,26 +19,36 @@
   right: 0;
   z-index: 30;
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
   background: var(--surface-popover);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md), var(--inner-light);
   color: var(--text);
   font-size: var(--text-sm);
+  font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
+  translate: 0 calc(-1 * var(--space-1));
+  scale: 0.97;
+  transform-origin: top right;
   transition:
-    opacity var(--dur-fast) var(--ease-out),
-    visibility 0s linear var(--dur-fast);
+    opacity var(--dur-instant) var(--ease-in),
+    translate var(--dur-instant) var(--ease-in),
+    scale var(--dur-instant) var(--ease-in),
+    visibility 0s linear var(--dur-instant);
 }
 
 .name-tip__bubble[data-shown] {
   opacity: 1;
   visibility: visible;
-  transition-delay: 0s;
+  translate: 0 0;
+  scale: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    translate var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
 }
 
 @media (min-width: 960px) {
@@ -42,6 +56,11 @@
     top: 50%;
     right: auto;
     left: calc(100% + var(--space-3));
+    translate: calc(-1 * var(--space-1)) -50%;
+    transform-origin: left center;
+  }
+
+  .name-tip__bubble[data-shown] {
     translate: 0 -50%;
   }
 }
@@ -49,11 +68,5 @@
 @media (min-width: 1600px) {
   .name-tip__bubble {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .name-tip__bubble {
-    transition: none;
   }
 }

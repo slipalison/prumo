@@ -21,10 +21,13 @@ type SaveBarProps = {
  * principal da tela; "Descartar mudanças" só aparece quando há o que descartar.
  */
 export function SaveBar({ changes, invalid, saving, saveLabel, onSave, onDiscard }: Readonly<SaveBarProps>) {
+  const status = saveBarStatus(changes, invalid);
   return (
-    <div className="save-bar" role="group" aria-label="Salvar alterações" data-dirty={changes > 0 ? "" : undefined}>
+    <div className="save-bar m-enter" role="group" aria-label="Salvar alterações" data-dirty={changes > 0 ? "" : undefined}>
       <p className="save-bar__status" role="status">
-        {saveBarStatus(changes, invalid)}
+        <span key={status} className="save-bar__text">
+          {status}
+        </span>
       </p>
       <div className="save-bar__actions">
         {changes > 0 && (

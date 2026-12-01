@@ -23,6 +23,13 @@
   margin-top: calc(-1 * var(--space-1));
 }
 
+/* O painel do Telegram ocupa a largura inteira, mas a frase não: de 45 a 75 caracteres por linha se lê sem perder o fio. */
+.alerts__card > output,
+.alerts__card > .field__hint,
+.alerts__steps {
+  max-width: 68ch;
+}
+
 .alerts__actions {
   display: flex;
   flex-wrap: wrap;

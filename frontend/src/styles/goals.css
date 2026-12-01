@@ -238,15 +238,16 @@
   stroke: var(--surface-hover);
 }
 
+/* Enquanto a soma não fecha, o traço é neutro: o dourado do painel é do botão "Salvar".
+   Fechou, vira verde (e o anel dá um estalo); passou, vira vermelho. Sem brilho: filtro
+   persistente dentro de painel com vidro repinta errado, e a cor já diz o estado. */
 .sum-ring__fill {
-  stroke: var(--gold);
-  filter: drop-shadow(0 0 6px var(--gold-glow));
+  stroke: var(--text-muted);
   transition: stroke var(--dur-base);
 }
 
 .sum-ring.is-complete .sum-ring__fill {
   stroke: var(--success);
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--success) 70%, transparent));
 }
 
 .sum-ring.is-over .sum-ring__fill {
@@ -264,6 +265,7 @@
 
 .sum-ring__value {
   font-family: var(--font-display);
+  /* O número do anel: maior que a escala de texto (sem token acima de --text-lg); exceção única. */
   font-size: 1.6rem;
   font-variant-numeric: tabular-nums;
 }
