@@ -1,8 +1,11 @@
 import { motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { ChartTooltip } from "../../components/chart/ChartTooltip";
 import type { CompanyResults } from "../../api/resultsTypes";
 import { niceScale, signedPercentTick } from "../../lib/chartScale";
 import { formatPercent, plural } from "../../lib/format";
-import { SPRING } from "../../lib/motion";
+import { cx as classes } from "../../lib/cx";
+import { SPRING, staggerIndex } from "../../lib/motion";
 import { useWidth } from "../../lib/useElementSize";
 import { placeLabels, type Side } from "../risk/labels";
 import { axisDomain, bubblePoint, MODE_LABEL, signedPercent, type BubbleMode } from "./resultsText";
@@ -12,6 +15,7 @@ export type CompanyEntry = { assetId: string; symbol: string; weight: number | n
 const FALLBACK_WIDTH = 640;
 const NARROW = 480;
 const PAD = { left: 52, right: 16, top: 18, bottom: 42 };
+const INSTANT = { duration: 0 };
 
 /** Onde escrever o nome no SVG, pelo lado que o arranjo escolheu. */
 function labelSpot(side: Side, cx: number, cy: number, r: number): { x: number; y: number; anchor: "start" | "end" | "middle" } {
@@ -66,6 +70,17 @@ type BubblesProps = {
  */
 export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>) {
   const { ref, width } = useWidth(FALLBACK_WIDTH);
+  // A bolha sob o ponteiro (ou tocada): ela fica, as outras recuam, e o balão diz os números.
+  const [pointed, setPointed] = useState<string | null>(null);
+  // As bolhas escorregam até o lugar novo só quando a comparação muda (ano ×
+  // trimestre). Quando muda a largura (a primeira medida do desenho, girar o
+  // aparelho), vão direto: antes, na abertura, escorregavam ~130 px de lado,
+  // da largura provisória para a medida.
+  const lastMode = useRef(mode);
+  const glide = lastMode.current === mode ? INSTANT : SPRING.value;
+  useEffect(() => {
+    lastMode.current = mode;
+  }, [mode]);
   const height = width < NARROW ? 260 : 320;
   const placed: Array<CompanyEntry & { x: number; y: number }> = [];
   const out: Array<{ symbol: string; reason: string }> = [];
@@ -114,10 +129,11 @@ export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>)
   const grew = (p: (typeof placed)[number]) => p.x > 0 && p.y > 0;
   const zeroX = sx(0);
   const zeroY = sy(0);
+  const tip = ordered.find((p) => p.assetId === pointed) ?? null;
 
   return (
     <figure className="results-bubbles">
-      <div ref={ref} className="results-bubbles__plot">
+      <div ref={ref} className="results-bubbles__plot" onPointerLeave={() => setPointed(null)}>
         <svg // NOSONAR: gráfico em SVG; role="img" com aria-label é o que o nomeia, não há tag nativa equivalente
           viewBox={`0 0 ${width} ${height}`}
           role="img"
@@ -153,19 +169,28 @@ export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>)
           <text className="results-bubbles__axis" x={PAD.left + 4} y={PAD.top - 6}>
             ↑ receita
           </text>
-          {ordered.map((p) => {
+          {/* As bolhas surgem em cascata, a maior primeiro (styles/chart.css, .chart-pop);
+              sob o ponteiro ou no toque, a apontada fica e as outras recuam (.chart-marks). */}
+          <g className="chart-marks">
+          {ordered.map((p, index) => {
             const r = radius(p.weight);
             const cx = sx(p.x);
             const cy = sy(p.y);
             const side = sides.get(p.assetId)?.side;
             const spot = side ? labelSpot(side, cx, cy, r) : null;
             return (
-              <g key={p.assetId}>
+              <g
+                key={p.assetId}
+                className={classes("chart-mark results-bubbles__mark", pointed === p.assetId && "is-active")}
+                onPointerEnter={() => setPointed(p.assetId)}
+                onPointerDown={() => setPointed(p.assetId)}
+              >
+                <g className="chart-pop" style={staggerIndex(index)}>
                 <motion.circle
                   className={grew(p) ? "results-bubbles__dot is-focus" : "results-bubbles__dot"}
                   initial={false}
                   animate={{ cx, cy, r }}
-                  transition={SPRING.value}
+                  transition={glide}
                 >
                   <title>{`${p.symbol}: lucro ${signedPercent(p.x)}, receita ${signedPercent(p.y)}, peso ${formatPercent((p.weight ?? 0) * 100)}`}</title>
                 </motion.circle>
@@ -174,16 +199,33 @@ export function ResultsBubbles({ entries, mode, title }: Readonly<BubblesProps>)
                     className="results-bubbles__label"
                     initial={false}
                     animate={{ x: spot.x, y: spot.y }}
-                    transition={SPRING.value}
+                    transition={glide}
                     textAnchor={spot.anchor}
                   >
                     {labelOf(p)}
                   </motion.text>
                 )}
+                </g>
               </g>
             );
           })}
+          </g>
         </svg>
+        {tip && (
+          <div className="results-bubbles__tip" style={{ top: sy(tip.y) }}>
+            {/* O balão encosta na borda da bolha, do lado que tem lugar: nunca cobre a bolha apontada. */}
+            <ChartTooltip
+              title={tip.symbol}
+              flip={sx(tip.x) / width > 0.6}
+              left={((sx(tip.x) + (sx(tip.x) / width > 0.6 ? -1 : 1) * radius(tip.weight)) / width) * 100}
+              rows={[
+                { key: "x", label: "Lucro", value: signedPercent(tip.x) },
+                { key: "y", label: "Receita", value: signedPercent(tip.y) },
+                { key: "w", label: "Peso na carteira", value: formatPercent((tip.weight ?? 0) * 100) },
+              ]}
+            />
+          </div>
+        )}
       </div>
       {out.length > 0 && (
         <figcaption className="results-bubbles__caption">
