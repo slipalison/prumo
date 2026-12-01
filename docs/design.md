@@ -235,9 +235,16 @@ Outros movimentos que já existiam e ficam: o **preço ao vivo** pisca na cor do
 sentido com a seta ▲/▼ por 1,6 s; as **barras de classe** crescem e o pedaço
 do aporte entra em listras douradas; os **cartões do plano** entram em
 cascata; o **botão principal** é magnético e brilha no ponteiro; **registrar
-aporte** solta o confete dourado; o indicador da navegação desliza
-(`layoutId`); as **pílulas do checklist** têm mola e a nota vira a cada
-resposta.
+aporte** solta o confete dourado; a placa da área e o traço da página deslizam de um
+item ao outro (`useSlidingMark`, abaixo); as **pílulas do checklist** têm
+mola e a nota vira a cada resposta.
+
+**Destaque que desliza** (`lib/useSlidingMark.ts`): a marca mora no item de
+agora e, quando ele muda, parte do lugar e do tamanho da antiga (FLIP) pelo
+WAAPI, só com `transform`, em `DURATION.slow` com `EASE_OUT`. Roda no
+compositor: uma mola do `motion` roda no fio principal e era engolida pela
+montagem da tela nova (medido: o trilho ia de 541 a 229 px sem quadro
+intermediário). Com menos movimento, salta.
 
 ## Efeitos de gráfico
 
@@ -576,9 +583,16 @@ que fazer com o dinheiro.
   "Tudo" e os rótulos comuns saem da lista.
 - **`Term`** (`components/Term.tsx`): a sigla ou o jargão com um **pontilhado
   discreto** embaixo, na tinta apagada; o texto não muda de cor nem de peso
-  (quem não precisa lê como antes). A explicação abre **no ponteiro, no foco do
-  teclado e no toque** (é o `Toggletip`), fecha com Esc ou tocando fora, e traz
-  o termo, o nome por extenso, o que é e "Como ler:". O nome acessível do
+  (quem não precisa lê como antes); no ponteiro e aberto, o pontilhado ganha o
+  dourado do texto. A explicação abre **no ponteiro, no foco do teclado e no
+  toque** (é o `Toggletip`), fecha com Esc ou tocando fora, e traz o termo, o
+  nome por extenso, o que é e "Como ler:". O balão é a superfície que flutua
+  (a do menu: borda fina e sombra), em `--text-sm` com entrelinha 1,5: o nome
+  e a definição em `--text`, a leitura um tom abaixo. Entra crescendo do
+  gatilho (0,98 → 1, 4 px, 140 ms) e sai em 90 ms por uma cópia muda, fora da
+  árvore de acessibilidade: o balão de verdade esvazia na hora, como o leitor
+  de tela espera. Fica sempre a 8 px da borda da janela (`placeBubble`) e vira
+  para baixo quando não cabe em cima. O nome acessível do
   gatilho é o próprio texto (a coluna "P/VP" continua se chamando "P/VP"). Com
   `id`, o texto da tela pode ser outro (`<Term id="cotas">pelo método de
   cotas</Term>`); texto que não cita termo nenhum sai sem marca.
@@ -609,7 +623,11 @@ que fazer com o dinheiro.
 
 Para análise (o Risco é o primeiro caso): `components/HowToRead.tsx`. Três
 linhas curtas, sempre com os mesmos rótulos e na mesma ordem, embaixo do
-gráfico ou do número, em fundo afundado e sem moldura:
+gráfico ou do número, em fundo afundado e sem moldura. Calmo, porque aparece
+em todo painel de análise: "O seu número" em `--text` (é conclusão) e, depois
+de um respiro, "O que mede" e "Como ler" um tom abaixo (é explicação); os
+rótulos na tinta apagada; a frase até 70 caracteres por linha. Ao ligar o
+"Como ler", as duas linhas voltam com um fade:
 
 | Linha | O que diz | Regra de escrita |
 |---|---|---|
@@ -624,7 +642,8 @@ gráfico ou do número, em fundo afundado e sem moldura:
   valendo para texto que se lê uma vez; a leitura de uma análise não é esse
   texto: sem ela o número não se entende. Para quem já sabe ler, o botão
   **"Como ler"** (`HowToReadToggle`, nas ações do cabeçalho de cada tela de
-  análise e na página Glossário) esconde "O que mede" e "Como ler" em **todas**
+  análise e na página Glossário; uma pílula neutra com uma chave desenhada que
+  diz o estado pela posição da bolinha, não só pela cor) esconde "O que mede" e "Como ler" em **todas**
   as telas de uma vez, e a escolha é lembrada
   (`localStorage["prumo.how-to-read"]`). **"O seu número" fica sempre**: é
   conclusão, não explicação.
@@ -727,11 +746,30 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   ocasional.
 - **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
   do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
-  (`aria-current="page"` e o traço dourado). Estreita, a linha **quebra** em vez
+  (`aria-current="page"` e o traço dourado, que desliza de uma aba à outra e,
+  ao trocar de área, nasce no lugar). Estreita, a linha **quebra** em vez
   de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
   linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar,
   Impostos) não tem a linha. As abas são texto com traço, não pílula
-  cheia: o dourado cheio é do trilho e do botão principal da tela.
+  cheia: a placa é do trilho e o dourado cheio, do botão principal da tela.
+- **Uma marca por nível.** A área de agora é uma **placa neutra** um passo
+  acima (`--surface-raised`, a mesma do escolhido do `Segmented`) com o **fio
+  de prumo** dourado na borda (de pé, à esquerda, no trilho; deitado, no alto,
+  na barra do celular); a página de agora é o traço dourado sob o nome. Nada
+  de bloco dourado cheio na navegação: ele era o elemento mais forte de toda
+  tela e disputava com o botão principal. Ponteiro: fundo `--surface-hover` e
+  tinta `--text` (só onde há ponteiro); na aba, um traço neutro de prévia.
+  Pressionado: o item encolhe a 0,96 em 90 ms. Foco: o anel do produto **por
+  dentro** do item e da aba (a lista do trilho rola por dentro e cortava o
+  anel afastado).
+- **O seletor de carteira** no trilho tem contorno (as áreas não têm) e uma
+  linha fina o separa da lista: é um controle, não uma área, e não pode
+  parecer a placa da área de agora. O nome vai inteiro em até duas linhas
+  ("Aposenta-doria"), em vez de "Aposenta…".
+- **No celular**, a marca, o seletor, o olho e o tema flutuam no alto; o fundo
+  da página esmaece embaixo deles (80 px), para o texto que rola não passar
+  por trás dos botões. A barra de baixo sobe ao aparecer; o nome das áreas no
+  trilho entra de novo quando ele troca de estreito para largo.
 - **A primeira página** de uma área de mesmo sentido mora no endereço da área
   (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
   (`#/ajustes` abre Metas por classe).
@@ -2746,3 +2784,11 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | A abertura continua sendo Aportar; o mapa do que o app faz é a tela "Tudo", com busca e atalho (`/`). | Um índice na abertura custaria um clique a mais na tarefa mais frequente. |
 | 2026-12-01 | Sigla e jargão levam `Term` (pontilhado discreto; ponteiro, foco e toque), uma vez por bloco, com o texto do glossário. | O mesmo termo tinha explicações diferentes em telas diferentes, ou nenhuma. |
 | 2026-12-01 | Análise leva "como ler" à vista (o seu número, o que mede, como ler), com um botão que o desliga em todas as telas. | Risco pedia interpretação; explicação só no ⓘ não era lida. |
+| 2026-12-01 | A área de agora é uma placa neutra (`--surface-raised`) com o fio de prumo dourado na borda; a página de agora, o traço dourado. Saiu o bloco dourado cheio com brilho. | Era o elemento mais forte de toda tela e disputava com o botão principal; uma marca por nível, as duas no idioma do escolhido do `Segmented`. |
+| 2026-12-01 | A placa e o traço deslizam por FLIP no compositor (`useSlidingMark`, WAAPI, `--dur-slow`), não por `layoutId`. | A mola do `motion` roda no fio principal: com a tela nova montando, o trilho saltava de 541 a 229 px sem quadro intermediário (sonda `f0-probe.mjs`). |
+| 2026-12-01 | Trilho sem sombra; seletor de carteira com contorno, nome inteiro em duas linhas e uma linha fina antes das áreas. | O trilho não flutua (como o painel em repouso); o seletor parecia uma área ativa e cortava o nome ("Aposenta…"). |
+| 2026-12-01 | Foco do trilho e das abas por dentro do item; balão e abas usam `--focus-ring` (antes, dourado fixo). | A lista do trilho rola por dentro e cortava o anel; no claro o dourado fixo tinha 1,8:1. |
+| 2026-12-01 | No celular, o fundo esmaece sob os botões fixos do alto. | O texto que rola passava por trás da marca e do seletor. |
+| 2026-12-01 | Balão do termo: superfície do menu, `--text-sm`, entra do gatilho em 140 ms e sai em 90 ms por cópia muda. | Saía seco e o tamanho da letra era solto (0,82rem); a saída não pode atrasar o esvaziamento da região de status. |
+| 2026-12-01 | "Como ler": conclusão em `--text`, explicação um tom abaixo depois de um respiro; o interruptor é neutro, com chave desenhada. | Aparece em todo painel de análise e precisa ser calmo; o interruptor usava a pílula dourada do atalho de valor do Aportar. |
+| 2026-12-01 | Ícones novos: Mercado é o prédio da bolsa, Impostos um recibo de cantos redondos, Tudo a grade com o raio da família. | A bússola do Mercado repetia o círculo do Planejar, logo abaixo; o recibo tinha cantos vivos. |

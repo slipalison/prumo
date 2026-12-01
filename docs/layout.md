@@ -1279,3 +1279,34 @@ lugar"). O que muda no layout:
   das telas e trocou só os endereços, para as capturas continuarem
   comparáveis; ganhou `tudo`, `tudo-busca`, `tudo-glossario`,
   `tudo-glossario-termo`, `planejar-juros-compostos` e `mercado-ativo-busca`.
+
+## 17. Revisão de usabilidade, fase 2: acabamento da navegação (F0)
+
+O acabamento da navegação, do balão do termo e do "como ler" está em
+[design.md](design.md) (§ "Os dois níveis", § "Glossário e `Term`", § "Como
+ler" e a tabela de decisões). O que muda no layout — quase nada, de
+propósito: a estrutura e as alturas do designer ficaram.
+
+- **Alturas do trilho.** Itens de 48 px (40 px até 820 px de altura), como na
+  fundação. O seletor de carteira passa de 58 a 61 px, porque o nome vai
+  inteiro em duas linhas; as onze áreas continuam à vista sem rolar a lista em
+  1440×900, 1366×768 e 1180×820. Em 1024×700 a lista rola por dentro (já era
+  assim abaixo de ~768 px). Medido na demonstração com `f0-measure.mjs`.
+- **Nomes inteiros.** "Desempenho" em 700 (a área de agora pesa mais) mede
+  72 px no item de 74 px do trilho estreito; na barra do celular, os seis
+  nomes cabem de 320 px para cima, sem rolagem lateral.
+- **Alvos.** Barra do celular: itens de 56 px de altura; abas da
+  subnavegação: 44 px; termo: o alvo passa do texto 12 px para cima e para
+  baixo sem empurrar nada.
+- **Faixa do alto no celular.** O fundo da página esmaece nos primeiros 80 px
+  (sólido até 48 px) atrás da marca, do seletor, do olho e do tema; não ocupa
+  lugar no fluxo.
+- **Balão.** Até 320 px de largura, sempre a 8 px da borda da janela,
+  conferido junto à borda direita em 1440, 1920 e 390.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f0-antes` e `-depois` (e os
+`-claro`), em 1440, 1920, 1180×820 (iPad deitado, janela baixa), 820×1180
+(iPad em pé, barra de baixo) e 390; folha dos ícones em
+`ux-f0-icones-antes.png` e `-depois.png`. Movimento provado por sonda
+(`pw-aporte/f0-probe.mjs`): valor cru por quadro a partir do gesto, com e sem
+"menos movimento".
