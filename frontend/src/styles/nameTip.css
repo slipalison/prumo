@@ -1,0 +1,59 @@
+/*
+ * O nome à vista do olho e do tema (components/NameTip.tsx). No celular os dois
+ * ficam no canto de cima e o nome abre embaixo, alinhado à direita; no trilho
+ * estreito ele abre à direita do ícone, sobre o conteúdo. De 1600 px o nome já
+ * está escrito ao lado do ícone e o balão não existe.
+ */
+.name-tip {
+  position: relative;
+  display: grid;
+}
+
+.name-tip__bubble {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 30;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    visibility 0s linear var(--dur-fast);
+}
+
+.name-tip__bubble[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+@media (min-width: 960px) {
+  .name-tip__bubble {
+    top: 50%;
+    right: auto;
+    left: calc(100% + var(--space-3));
+    translate: 0 -50%;
+  }
+}
+
+@media (min-width: 1600px) {
+  .name-tip__bubble {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name-tip__bubble {
+    transition: none;
+  }
+}
