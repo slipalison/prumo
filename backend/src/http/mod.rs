@@ -5,6 +5,7 @@ mod alerts;
 mod allocation;
 mod allocation_history;
 mod analysis;
+mod auto_answers;
 mod b3_import;
 mod cash;
 mod compare;
@@ -328,6 +329,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/checklist-questions/{id}",
             patch(handlers::update_question).delete(handlers::delete_question),
         )
+        .route("/auto-rules", get(auto_answers::rules))
+        .route("/auto-answers/adopt", post(auto_answers::adopt))
         .route("/plans", post(handlers::plan))
         .route(
             "/contributions",

@@ -62,6 +62,8 @@ struct RegistrationRow {
     status: String,
     issuer_status: Option<String>,
     sector: Option<String>,
+    constituted_on: Option<Date>,
+    share_control: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -499,7 +501,7 @@ impl Store {
             .remove(&cvm_code)
             .unwrap_or_default();
         let registration: Option<RegistrationRow> = sqlx::query_as(
-            "select cnpj, name, status, issuer_status, sector
+            "select cnpj, name, status, issuer_status, sector, constituted_on, share_control
                from cvm_companies where cvm_code = $1",
         )
         .bind(cvm_code)
@@ -516,6 +518,8 @@ impl Store {
                 status: r.status,
                 issuer_status: r.issuer_status,
                 sector: r.sector,
+                constituted_on: r.constituted_on,
+                share_control: r.share_control,
             }),
         }))
     }

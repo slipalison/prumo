@@ -187,6 +187,8 @@ struct RegistrationRow {
     status: String,
     issuer_status: Option<String>,
     sector: Option<String>,
+    constituted_on: Option<Date>,
+    share_control: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -571,16 +573,28 @@ impl Store {
             .collect();
         let sectors: Vec<Option<&str>> =
             registrations.iter().map(|r| r.sector.as_deref()).collect();
+        let constituted: Vec<Option<Date>> =
+            registrations.iter().map(|r| r.constituted_on).collect();
+        let control: Vec<Option<&str>> = registrations
+            .iter()
+            .map(|r| r.share_control.as_deref())
+            .collect();
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, key).await?;
         sqlx::query(
-            "insert into cvm_companies (cvm_code, cnpj, name, status, issuer_status, sector, updated_at)
-             select code, cnpj, name, status, issuer_status, sector, $7
-               from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
-                    as r (code, cnpj, name, status, issuer_status, sector)
+            "insert into cvm_companies (cvm_code, cnpj, name, status, issuer_status, sector,
+                                        constituted_on, share_control, updated_at)
+             select code, cnpj, name, status, issuer_status, sector, constituted_on,
+                    share_control, $7
+               from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[],
+                           $8::date[], $9::text[])
+                    as r (code, cnpj, name, status, issuer_status, sector, constituted_on,
+                          share_control)
              on conflict (cvm_code) do update set
                 cnpj = excluded.cnpj, name = excluded.name, status = excluded.status,
                 issuer_status = excluded.issuer_status, sector = excluded.sector,
+                constituted_on = excluded.constituted_on,
+                share_control = excluded.share_control,
                 updated_at = excluded.updated_at",
         )
         .bind(&codes)
@@ -590,9 +604,13 @@ impl Store {
         .bind(&issuer)
         .bind(&sectors)
         .bind(now)
+        .bind(&constituted)
+        .bind(&control)
         .execute(&mut *tx)
         .await?;
         mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
+        // A versão do leitor: a 1 guarda a constituição e o controle.
+        set_reader_version(&mut tx, key, crate::fundamentals::REGISTRY_READER_VERSION).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -864,19 +882,45 @@ impl Store {
         &self,
         assets: &[&Asset],
     ) -> Result<HashMap<String, AssetFundamentals>, StoreError> {
+        let covered: Vec<(String, Coverage)> = assets
+            .iter()
+            .filter_map(|asset| {
+                let symbol = asset.symbol.clone()?;
+                let coverage = coverage_of(
+                    asset.asset_class,
+                    asset.listed_on_b3,
+                    asset.treasury,
+                    Some(&symbol),
+                );
+                Some((symbol, coverage))
+            })
+            .collect();
+        self.fundamentals_for_coverage(covered).await
+    }
+
+    /// Os indicadores de ações e FIIs da B3 pelo símbolo e pela classe, sem um
+    /// ativo de carteira na mão (as respostas automáticas). Mesmo resultado de
+    /// [`Store::fundamentals_for_assets`].
+    pub async fn fundamentals_for_symbols(
+        &self,
+        symbols: &[(String, AssetClass)],
+    ) -> Result<HashMap<String, AssetFundamentals>, StoreError> {
+        let covered = symbols
+            .iter()
+            .map(|(symbol, class)| (symbol.clone(), coverage(*class, Market::B3, Some(symbol))))
+            .collect();
+        self.fundamentals_for_coverage(covered).await
+    }
+
+    async fn fundamentals_for_coverage(
+        &self,
+        covered: Vec<(String, Coverage)>,
+    ) -> Result<HashMap<String, AssetFundamentals>, StoreError> {
         let mut out = HashMap::new();
         let mut companies: Vec<(String, String)> = Vec::new();
         let mut funds: Vec<(String, String)> = Vec::new();
-        for asset in assets.iter().copied() {
-            let Some(symbol) = asset.symbol.clone() else {
-                continue;
-            };
-            match coverage_of(
-                asset.asset_class,
-                asset.listed_on_b3,
-                asset.treasury,
-                Some(&symbol),
-            ) {
+        for (symbol, coverage) in covered {
+            match coverage {
                 Coverage::Company { issuer } => companies.push((symbol, issuer)),
                 Coverage::Fund { issuer } => funds.push((symbol, issuer)),
                 Coverage::Unsupported(reason) => {
@@ -915,7 +959,8 @@ impl Store {
         let wanted: Vec<i32> = codes.values().filter_map(|c| c.cvm_code).collect();
         let filings = self.company_filings(&wanted).await?;
         let registrations: Vec<RegistrationRow> = sqlx::query_as(
-            "select cvm_code, cnpj, name, status, issuer_status, sector
+            "select cvm_code, cnpj, name, status, issuer_status, sector, constituted_on,
+                    share_control
                from cvm_companies where cvm_code = any($1)",
         )
         .bind(&wanted)
@@ -933,6 +978,8 @@ impl Store {
                         status: r.status,
                         issuer_status: r.issuer_status,
                         sector: r.sector,
+                        constituted_on: r.constituted_on,
+                        share_control: r.share_control,
                     },
                 )
             })

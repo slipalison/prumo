@@ -9,8 +9,10 @@ use rust_decimal::Decimal;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::auto_answers::{auto_values, AutoAnswerView, AutoChangeView, AutoData};
 use crate::domain::allocation::{self, class_index, percent, round_cents, Holding, Plan, Targets};
 use crate::domain::asset_class::{AssetClass, Market, UnitKind};
+use crate::domain::auto_answers::effective_answers;
 use crate::domain::ceiling::Ceiling;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{self, Performance, Position};
@@ -56,7 +58,14 @@ pub struct AssetView {
     /// 0 com `score_source` `None` (nunca avaliado).
     pub score: i16,
     pub score_source: ScoreSource,
+    /// As respostas dadas à mão (vencem sempre).
     pub answers: HashMap<Uuid, bool>,
+    /// A resposta automática de cada pergunta ligada a uma regra
+    /// (`docs/respostas-automaticas.md`); conta na nota só onde a pessoa não
+    /// respondeu.
+    pub auto_answers: HashMap<Uuid, AutoAnswerView>,
+    /// As mudanças das automáticas que contam na nota hoje (último ano).
+    pub auto_changes: Vec<AutoChangeView>,
     /// Setor e segmento da fonte pública; `None` fora de Ações Nacionais e FIIs,
     /// ou enquanto a fonte não respondeu.
     pub sector: Option<SectorInfo>,
@@ -258,6 +267,10 @@ pub async fn portfolio(
         .collect();
     let sectors = store.sector_reference(&keys).await?;
 
+    // As respostas automáticas: só o cache, nunca a rede.
+    let asset_refs: Vec<&Asset> = assets.iter().map(|(_, a)| a).collect();
+    let auto = AutoData::load(store, &asset_refs, OffsetDateTime::now_utc()).await?;
+
     let mut by_asset: HashMap<Uuid, HashMap<Uuid, bool>> = HashMap::new();
     for answer in answers {
         by_asset
@@ -280,16 +293,24 @@ pub async fn portfolio(
                 resolve_price(&asset, &quotes);
             let answers = by_asset.remove(&asset.id).unwrap_or_default();
             let checklist = asset.asset_class.checklist();
-            let relevant = answers.iter().filter(|(question, _)| {
-                questions
-                    .iter()
-                    .any(|q| q.id == **question && Some(q.checklist) == checklist)
-            });
+            let relevant: HashMap<Uuid, bool> = answers
+                .iter()
+                .filter(|(question, _)| {
+                    questions
+                        .iter()
+                        .any(|q| q.id == **question && Some(q.checklist) == checklist)
+                })
+                .map(|(question, answer)| (*question, *answer))
+                .collect();
+            // A resposta da pessoa vence; a automática só no branco.
+            let auto_answers = auto.for_asset(&asset, &questions);
+            let effective = effective_answers(&relevant, &auto_values(&auto_answers));
             let (score, score_source) = scoring::score(
                 asset.score_override,
                 checklist,
-                relevant.map(|(_, answer)| *answer),
+                effective.values().map(|(answer, _)| *answer),
             );
+            let auto_changes = auto.changes_for(&asset, &questions, &answers);
             let unit = asset.market().unit_kind();
             let current_value = round_cents(
                 unit_price
@@ -318,6 +339,8 @@ pub async fn portfolio(
                 score,
                 score_source,
                 answers,
+                auto_answers,
+                auto_changes,
                 sector,
                 performance,
                 parts,
@@ -699,6 +722,8 @@ mod tests {
             score: 5,
             score_source: ScoreSource::Manual,
             answers: HashMap::new(),
+            auto_answers: HashMap::new(),
+            auto_changes: Vec::new(),
             sector: None,
             performance: ledger::performance(&position, Some(value), unit),
             parts: vec![AssetPart {

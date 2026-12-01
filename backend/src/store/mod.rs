@@ -8,6 +8,7 @@ pub mod agenda;
 mod alerts;
 mod allocation;
 mod analysis;
+pub mod auto_answers;
 mod b3_import;
 mod cash;
 mod compare;
@@ -36,6 +37,7 @@ use uuid::Uuid;
 
 use crate::domain::allocation::{round_cents, Targets};
 use crate::domain::asset_class::{AssetClass, Checklist, Market, UnitKind};
+use crate::domain::auto_answers::{rule_for_prompt, AutoRule};
 use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
@@ -174,6 +176,9 @@ pub struct Question {
     pub checklist: Checklist,
     pub position: i32,
     pub prompt: String,
+    /// A regra que responde a pergunta sozinha (`docs/respostas-automaticas.md`);
+    /// `None`: só a pessoa responde.
+    pub auto_rule: Option<AutoRule>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +259,7 @@ struct QuestionRow {
     checklist: String,
     position: i32,
     prompt: String,
+    auto_rule: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -363,6 +369,9 @@ impl TryFrom<QuestionRow> for Question {
                 .ok_or_else(|| decode_error(&row.checklist))?,
             position: row.position,
             prompt: row.prompt,
+            // Regra que este binário não conhece (gravada por uma versão mais
+            // nova): para ele, a pergunta só tem a resposta da pessoa.
+            auto_rule: row.auto_rule.as_deref().and_then(AutoRule::parse),
         })
     }
 }
@@ -721,7 +730,7 @@ impl Store {
 
     pub async fn questions(&self, user: Uuid) -> Result<Vec<Question>, StoreError> {
         let rows: Vec<QuestionRow> = sqlx::query_as(
-            "select id, checklist, position, prompt from checklist_questions
+            "select id, checklist, position, prompt, auto_rule from checklist_questions
               where user_id = $1 order by checklist, position, created_at",
         )
         .bind(user)
@@ -739,35 +748,65 @@ impl Store {
         checklist: Checklist,
         prompt: &str,
     ) -> Result<Question, StoreError> {
+        // A pergunta nova com o texto de uma conhecida já nasce com a regra.
+        let rule = rule_for_prompt(checklist, prompt);
         let row: QuestionRow = sqlx::query_as(
-            "insert into checklist_questions (id, user_id, checklist, position, prompt)
+            "insert into checklist_questions (id, user_id, checklist, position, prompt, auto_rule,
+                                              auto_rule_reviewed)
              values ($1, $2, $3,
                      (select coalesce(max(position), 0) + 1 from checklist_questions where user_id = $2 and checklist = $3),
-                     $4)
-             returning id, checklist, position, prompt",
+                     $4, $5, true)
+             returning id, checklist, position, prompt, auto_rule",
         )
         .bind(Uuid::new_v4())
         .bind(user)
         .bind(checklist.as_str())
         .bind(prompt)
+        .bind(rule.map(AutoRule::code))
         .fetch_one(&self.pool)
         .await?;
         Ok(Question::try_from(row)?)
     }
 
+    /// Troca o texto (`Some`) e/ou a regra (`Some(None)` tira). Editar o texto
+    /// não mexe na regra: ela fica até a pessoa trocar. A regra tem de ser do
+    /// checklist da pergunta.
     pub async fn update_question(
         &self,
         user: Uuid,
         id: Uuid,
-        prompt: &str,
+        prompt: Option<&str>,
+        rule: Option<Option<AutoRule>>,
     ) -> Result<Option<Question>, StoreError> {
+        if let Some(Some(rule)) = rule {
+            let checklist: Option<(String,)> = sqlx::query_as(
+                "select checklist from checklist_questions where user_id = $1 and id = $2",
+            )
+            .bind(user)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            match checklist {
+                None => return Ok(None),
+                Some((c,)) if c != rule.checklist().as_str() => {
+                    return Err(StoreError::Invalid("a regra e de outro checklist".into()));
+                }
+                Some(_) => {}
+            }
+        }
         let row: Option<QuestionRow> = sqlx::query_as(
-            "update checklist_questions set prompt = $3 where user_id = $1 and id = $2
-             returning id, checklist, position, prompt",
+            "update checklist_questions
+                set prompt = coalesce($3, prompt),
+                    auto_rule = case when $4 then $5 else auto_rule end,
+                    auto_rule_reviewed = auto_rule_reviewed or $4
+              where user_id = $1 and id = $2
+             returning id, checklist, position, prompt, auto_rule",
         )
         .bind(user)
         .bind(id)
         .bind(prompt)
+        .bind(rule.is_some())
+        .bind(rule.flatten().map(AutoRule::code))
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(Question::try_from).transpose()?)
@@ -1125,13 +1164,16 @@ async fn seed_questions(
 ) -> Result<(), sqlx::Error> {
     for (index, prompt) in defaults::questions(checklist).iter().enumerate() {
         sqlx::query(
-            "insert into checklist_questions (id, user_id, checklist, position, prompt) values ($1, $2, $3, $4, $5)",
+            "insert into checklist_questions (id, user_id, checklist, position, prompt, auto_rule,
+                                              auto_rule_reviewed)
+             values ($1, $2, $3, $4, $5, $6, true)",
         )
         .bind(Uuid::new_v4())
         .bind(user)
         .bind(checklist.as_str())
         .bind(i32::try_from(index + 1).unwrap_or(i32::MAX))
         .bind(*prompt)
+        .bind(rule_for_prompt(checklist, prompt).map(AutoRule::code))
         .execute(&mut **tx)
         .await?;
     }

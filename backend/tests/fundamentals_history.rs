@@ -189,6 +189,8 @@ fn registration(cvm: i32, cnpj: &str, name: &str, sector: &str) -> Registration 
         status: "ATIVO".into(),
         issuer_status: Some("FASE OPERACIONAL".into()),
         sector: Some(sector.into()),
+        constituted_on: None,
+        share_control: None,
     }
 }
 

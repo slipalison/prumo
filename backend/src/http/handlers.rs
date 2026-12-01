@@ -13,7 +13,8 @@ use uuid::Uuid;
 use super::dto::{
     AssetDto, ContributionDto, ContributionRequest, CreateAssetRequest, GoalsRequest,
     GoalsResponse, InfoResponse, MeResponse, PlanDto, PlanRequest, PortfolioDto, QuestionDto,
-    QuestionRequest, RefreshDto, ScopeDto, SymbolDto, SymbolQuery, UpdateAssetRequest,
+    QuestionPatchRequest, QuestionRequest, RefreshDto, ScopeDto, SymbolDto, SymbolQuery,
+    UpdateAssetRequest,
 };
 use super::portfolios::WritablePortfolio;
 use super::references::ceiling_choice;
@@ -21,6 +22,7 @@ use super::{treasury, ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::ceiling;
 use crate::domain::allocation::{round_cents, Targets, FULL_BP};
 use crate::domain::asset_class::{normalize_symbol, AssetClass, Checklist, Market, UnitKind};
+use crate::domain::auto_answers::AutoRule;
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{check_for_unit, Kind};
@@ -479,12 +481,30 @@ pub async fn update_question(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<QuestionRequest>,
+    ApiJson(body): ApiJson<QuestionPatchRequest>,
 ) -> ApiResult<Json<QuestionDto>> {
-    let prompt = text("A pergunta", &body.prompt, 300)?;
+    if body.prompt.is_none() && body.auto_rule.is_none() {
+        return Err(ApiError::validation(
+            "Envie o texto da pergunta (prompt) ou a regra (auto_rule).",
+        ));
+    }
+    let prompt = body
+        .prompt
+        .as_deref()
+        .map(|p| text("A pergunta", p, 300))
+        .transpose()?;
+    let rule = match body.auto_rule {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(code)) => {
+            Some(Some(AutoRule::parse(&code).ok_or_else(|| {
+                ApiError::validation(format!("Regra desconhecida: {code}."))
+            })?))
+        }
+    };
     let question = state
         .store
-        .update_question(user.id, id, &prompt)
+        .update_question(user.id, id, prompt.as_deref(), rule)
         .await?
         .ok_or_else(ApiError::not_found)?;
     Ok(Json(QuestionDto::from(&question)))

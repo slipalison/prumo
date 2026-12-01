@@ -282,6 +282,8 @@ fn registration(cvm_code: i32, name: &str) -> Registration {
         status: "ATIVO".to_owned(),
         issuer_status: Some("FASE OPERACIONAL".to_owned()),
         sector: None,
+        constituted_on: None,
+        share_control: None,
     }
 }
 

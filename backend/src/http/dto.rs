@@ -4,6 +4,8 @@
 //! número convertido pela representação decimal — `0.1` vira `0.1` exato, não
 //! o `0.1000000000000000055…` do ponto flutuante.
 
+use super::auto_answers::{AutoAnswerDto, AutoChangeDto};
+use crate::domain::auto_answers::AutoRule;
 use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
@@ -173,6 +175,17 @@ pub struct QuestionRequest {
     pub prompt: String,
 }
 
+/// `PATCH /checklist-questions/{id}`: o texto e/ou a regra. `auto_rule`
+/// ausente fica como está; `null` tira a regra ("só você responde").
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionPatchRequest {
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default, deserialize_with = "patch_value")]
+    pub auto_rule: Option<Option<String>>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlanRequest {
@@ -225,6 +238,8 @@ pub struct QuestionDto {
     pub id: Uuid,
     pub position: i32,
     pub prompt: String,
+    /// A regra que responde sozinha (`GET /auto-rules`); `null`: só a pessoa.
+    pub auto_rule: Option<&'static str>,
 }
 
 impl From<&Question> for QuestionDto {
@@ -233,6 +248,7 @@ impl From<&Question> for QuestionDto {
             id: q.id,
             position: q.position,
             prompt: q.prompt.clone(),
+            auto_rule: q.auto_rule.map(AutoRule::code),
         }
     }
 }
@@ -293,7 +309,14 @@ pub struct AssetDto {
     pub score: i16,
     pub score_source: ScoreSource,
     pub score_override: Option<u8>,
+    /// As respostas dadas à mão (vencem sempre).
     pub answers: BTreeMap<Uuid, bool>,
+    /// A resposta automática de cada pergunta ligada a uma regra; conta na
+    /// nota só onde a pessoa não respondeu (docs/respostas-automaticas.md).
+    pub auto_answers: BTreeMap<Uuid, AutoAnswerDto>,
+    /// As mudanças das automáticas que contam na nota hoje (último ano), da
+    /// mais nova para a mais velha.
+    pub auto_changes: Vec<AutoChangeDto>,
     /// Setor, subsetor e segmento da fonte pública (B3 nas ações, CVM nos
     /// FIIs); nulos onde não há fonte ou ela ainda não respondeu.
     pub sector: Option<String>,
@@ -377,6 +400,8 @@ impl AssetDto {
             score_source: a.score_source,
             score_override: a.asset.score_override,
             answers: a.answers.iter().map(|(k, v)| (*k, *v)).collect(),
+            auto_answers: super::auto_answers::answers_dto(&a.auto_answers),
+            auto_changes: a.auto_changes.iter().map(AutoChangeDto::from).collect(),
             sector: a.sector.as_ref().map(|s| s.sector.clone()),
             subsector: a.sector.as_ref().and_then(|s| s.subsector.clone()),
             segment: a.sector.as_ref().and_then(|s| s.segment.clone()),

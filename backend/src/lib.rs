@@ -8,6 +8,7 @@ pub mod agenda;
 pub mod alerts;
 pub mod analysis;
 pub mod auth;
+pub mod auto_answers;
 pub mod b3_xlsx;
 pub mod brapi;
 pub mod ceiling;
@@ -298,6 +299,9 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         Arc::new(PropertiesService::new(store.clone(), http.clone()))
             .spawn(fund_properties::CHECK_EVERY);
     }
+    // Respostas automáticas do checklist: o cache refeito quando o dado que as
+    // regras leem muda (só o banco, nenhuma rede).
+    Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);
     let icons = Arc::new(IconService::new(store.clone(), logos));
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
