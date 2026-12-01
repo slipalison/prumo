@@ -74,7 +74,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         key: "sempre.olho",
         label: "Ocultar valores",
         where: "O olho, junto do tema",
-        description: "Esconde todo valor em reais e toda quantidade, em todas as telas; os percentuais ficam.",
+        description: "Esconde todo valor em reais e toda quantidade, em todas as telas; os percentuais ficam. O nome abre ao passar o ponteiro ou ao tocar.",
         href: "#/carteira",
         keywords: ["olho", "privacidade", "esconder", "mascarar"],
       },
@@ -82,9 +82,25 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         key: "sempre.tema",
         label: "Tema claro, escuro ou do sistema",
         where: "Junto do olho",
-        description: "Troca as cores do app; a escolha fica guardada neste navegador.",
+        description: "Troca as cores do app entre escuro, claro e o do sistema; a escolha fica guardada neste navegador. Cada toque passa ao próximo.",
         href: "#/carteira",
         keywords: ["modo escuro", "modo claro", "aparência"],
+      },
+      {
+        key: "sempre.busca",
+        label: "Buscar uma função ou um termo",
+        where: "Tecla / ou Ctrl/⌘ + K, de qualquer tela",
+        description: "Abre Tudo com o cursor na busca: digite o nome, um sinônimo ou uma sigla e aperte Enter para abrir o primeiro resultado.",
+        href: "#/tudo",
+        keywords: ["atalho", "teclado", "procurar", "achar"],
+      },
+      {
+        key: "sempre.comoler",
+        label: "Mostrar ou esconder o “Como ler”",
+        where: "Botão Como ler, nas telas de análise e no Glossário",
+        description: "Liga e desliga, em todas as telas, as linhas que dizem o que a análise mede e como ler a escala; “O seu número” fica sempre.",
+        href: "#/tudo/glossario",
+        keywords: ["explicações", "ajuda", "ler o gráfico", "esconder explicação"],
       },
       {
         key: "sempre.compartilhar",
@@ -126,14 +142,40 @@ export function areaFeatures(area: NavArea): Feature[] {
   }));
 }
 
-/** Quão bem uma função responde à busca: 0 é o nome exato; -1, não responde. */
-function rank(feature: Feature, needle: string): number {
+/** As palavras de ligação de uma frase de busca ("como declarar o IR"), que não dizem o que se procura. */
+const FILLER = new Set(["de", "do", "da", "dos", "das", "o", "a", "os", "as", "um", "uma", "para", "por", "com", "em", "no", "na", "nos", "nas", "meu", "minha", "meus", "minhas", "quero", "como", "ver", "que", "e", "ou", "se", "eu", "tem", "tenho", "fazer", "faço"]);
+
+/**
+ * A raiz de cada palavra que importa numa frase de busca: "declarar" acha
+ * "declaração", "calcular" acha "calculadora". Palavra de seis letras ou mais
+ * perde as duas últimas; as curtas ficam como estão.
+ */
+export function searchStems(needle: string): string[] {
+  return needle
+    .split(/[^\p{L}\p{N}/.]+/u)
+    .filter((word) => word.length > 1 && !FILLER.has(word))
+    .map((word) => (word.length >= 6 ? word.slice(0, -2) : word));
+}
+
+/**
+ * Quão bem uma função responde à busca: 0 é o nome exato; -1, não responde. O
+ * 5 é a frase de quem não sabe o nome ("declarar o IR", "calcular minha reserva"):
+ * todas as palavras que importam aparecem no nome, nos sinônimos ou na descrição,
+ * e entre as que servem vem primeiro a que tem mais dessas palavras no nome.
+ */
+function rank(feature: Feature, needle: string, stems: readonly string[]): number {
   const label = fold(feature.label);
   if (label === needle) return 0;
   if (label.startsWith(needle)) return 1;
   if (label.includes(needle)) return 2;
   if (feature.keywords.some((keyword) => fold(keyword).includes(needle))) return 3;
-  return fold(`${feature.where} ${feature.description}`).includes(needle) ? 4 : -1;
+  const text = fold(`${feature.where} ${feature.description}`);
+  if (text.includes(needle)) return 4;
+  if (stems.length === 0) return -1;
+  const everything = `${label} ${feature.keywords.map(fold).join(" ")} ${text}`;
+  if (!stems.every((stem) => everything.includes(stem))) return -1;
+  const inName = stems.filter((stem) => label.includes(stem)).length;
+  return 5 + 0.9 * (1 - inName / stems.length);
 }
 
 export type SearchResult = Pick<Feature, "key" | "label" | "where" | "description" | "href">;
@@ -146,8 +188,9 @@ export type SearchResult = Pick<Feature, "key" | "label" | "where" | "descriptio
 export function searchFeatures(query: string, areas: readonly NavArea[]): SearchResult[] {
   const needle = fold(query.trim());
   if (needle === "") return [];
+  const stems = searchStems(needle);
   const features = [...areas.flatMap(areaFeatures), ...INNER_FEATURES.flatMap((group) => group.features)]
-    .map((feature) => ({ feature, rank: rank(feature, needle) }))
+    .map((feature) => ({ feature, rank: rank(feature, needle, stems) }))
     .filter((one) => one.rank >= 0)
     .sort((a, b) => a.rank - b.rank)
     .map(({ feature }) => ({ key: feature.key, label: feature.label, where: feature.where, description: feature.description, href: feature.href }));

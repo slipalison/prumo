@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { useNavAreas } from "../../app/navContext";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { IconSearch } from "../../components/icons";
+import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { consumeSearchFocus } from "../../lib/navSearch";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
@@ -33,7 +34,7 @@ type FeatureGroupProps = {
 function FeatureGroupSection({ label, question, features, icon, showWhere = false }: Readonly<FeatureGroupProps>) {
   const headingId = useId();
   return (
-    <section className="feature-group" aria-labelledby={headingId}>
+    <section className={cx("feature-group", showWhere && "feature-group--wide")} aria-labelledby={headingId}>
       <h2 id={headingId} className="feature-group__title">
         {icon}
         {label}

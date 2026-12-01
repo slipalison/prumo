@@ -2,10 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { pagePath } from "../../app/navigation";
 import { NAV_AREAS } from "../../app/routes";
-import { GLOSSARY, GLOSSARY_GROUPS } from "../../lib/glossary";
+import { fold, GLOSSARY, GLOSSARY_GROUPS } from "../../lib/glossary";
 import { HOW_TO_READ_KEY } from "../../lib/howToRead";
 import { renderApp } from "../../test/render";
-import { areaFeatures, INNER_FEATURES, searchFeatures } from "./featureMap";
+import { areaFeatures, INNER_FEATURES, searchFeatures, searchStems } from "./featureMap";
 
 const labelsOf = (query: string) => searchFeatures(query, NAV_AREAS).map((result) => result.label);
 
@@ -52,6 +52,50 @@ describe("featureMap", () => {
     expect(dy.find((result) => result.label === "DY")?.href).toBe("#/tudo/glossario?termo=dy");
     expect(labelsOf("xyzzy")).toEqual([]);
     expect(labelsOf("   ")).toEqual([]);
+  });
+});
+
+describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o nome", () => {
+  it.each([
+    ["reserva", "Reserva de emergência"],
+    ["risco", "Risco"],
+    ["DARF", "Imposto de renda"],
+    ["rastreador", "Rastreador"],
+    ["calculadora", "Juros compostos"],
+    ["tema", "Tema claro, escuro ou do sistema"],
+    ["olho", "Ocultar valores"],
+    ["telegram", "Alertas"],
+    ["glossário", "Glossário"],
+    ["meta", "Metas por classe"],
+    ["nota", "Critérios"],
+  ])("“%s” traz %s entre os três primeiros", (query, expected) => {
+    expect(labelsOf(query).slice(0, 3)).toContain(expected);
+  });
+
+  it("a sigla acha o termo e a função que a usa", () => {
+    const pvp = searchFeatures("P/VP", NAV_AREAS);
+    expect(pvp.some((result) => result.label === "Rastreador")).toBe(true);
+    expect(pvp.find((result) => result.label === "P/VP")?.href).toBe("#/tudo/glossario?termo=pvp");
+    expect(labelsOf("DARF")).toContain("DARF");
+  });
+
+  it.each([
+    ["calcular minha reserva de emergência", "Reserva de emergência"],
+    ["achar uma ação por filtro", "Rastreador"],
+    ["comparar dois ativos", "Comparar ativos"],
+    ["ver o que um FII tem de imóveis", "Imóveis do fundo"],
+    ["declarar o IR", "Imposto de renda"],
+    ["transferir um ativo de carteira", "Transferir para outra carteira"],
+    ["trocar de tema", "Tema claro, escuro ou do sistema"],
+    ["esconder os valores", "Ocultar valores"],
+  ])("a frase “%s” abre %s entre os três primeiros", (query, expected) => {
+    expect(labelsOf(query).slice(0, 3)).toContain(expected);
+  });
+
+  it("as palavras de ligação não contam e a raiz acha a flexão", () => {
+    expect(searchStems(fold("como declarar o IR"))).toEqual(["declar", "ir"]);
+    expect(searchStems(fold("calcular a minha reserva"))).toEqual(["calcul", "reser"]);
+    expect(searchStems(fold("de o a"))).toEqual([]);
   });
 });
 

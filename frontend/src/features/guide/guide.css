@@ -82,6 +82,20 @@
   min-width: 0;
 }
 
+/* O grupo das funções de toda tela é o mais longo (cada uma diz onde fica): ocupa duas colunas, em duas listas,
+   para não ficar sozinho numa coluna comprida no pé do mapa. A página é o contêiner: com duas colunas ou mais. */
+@container (min-width: 640px) {
+  .feature-group--wide {
+    grid-column: span 2;
+  }
+
+  .feature-group--wide .feature-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-6);
+  }
+}
+
 .feature-group__title {
   display: flex;
   align-items: center;
