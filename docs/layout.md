@@ -1352,3 +1352,27 @@ Sondas por quadro em `pw-aporte/f5/probe.mjs` (carga fria e "menos movimento"):
   "menos movimento", as linhas nascem juntas e o isentômetro já cheio.
 - **Copiar**: o visto aparece e some em ~1,6 s, com a largura do botão em 51 px o tempo todo.
 - **Importar**: ao ler a planilha o passo 1 troca o número pelo visto e o fio até o passo 2 preenche (0% → 97% → 100%).
+## 17. Revisão de usabilidade, fase 2: Renda e Agenda (F2, estrutura)
+
+A estrutura está em [design.md](design.md) § 8 (Renda) e § 13 (Agenda). Medido
+na demonstração (altura da página ÷ altura da janela; escuro e claro iguais):
+
+| Tela | 1440 × 900 antes → depois | 390 × 844 antes → depois |
+|---|---|---|
+| Renda (uma tela) → Renda › Proventos | 3,77 → 2,53 | 8,09 → 5,44 (com o livro **aberto**, que antes era recolhido) |
+| Renda › Histórico (nova) | — → 1,99 | — → 3,80 |
+| Renda › Projeção (nova; por ativo e premissas abertos) | — → 1,73 | — → 4,17 |
+| Agenda › Eventos | 1,21 → 1,29 (o rótulo "Tipo de evento") | 2,26 → 2,35 |
+| Agenda › Notícias dos seus ativos (era visão) | 1,02 → 1,02 | 1,10 → 1,13 |
+
+- Nenhuma rolagem lateral nas telas da Renda e da Agenda, em 1440 e 390.
+- **O livro aberto no celular** pedia um conserto: a linha do provento (data,
+  ícone, nome, estado, valor, lixeira) espremia o nome até 7 px, uma letra por
+  linha (o livro tinha 7.717 px). O nome agora tem base de 10rem e o resto
+  desce para a linha de baixo (1.772 px para os 20 proventos da demonstração).
+- O script de medida ganhou `renda-historico` e `renda-projecao`;
+  `agenda-noticias` passou a abrir `#/agenda/noticias` em vez de clicar na
+  visão.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f2-antes` e `-depois` (e os
+`-claro`).

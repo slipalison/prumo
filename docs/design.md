@@ -685,8 +685,8 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 |---|---|---|
 | **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
-| **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
-| **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
+| **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
@@ -1985,7 +1985,35 @@ subnavegação.
 
 ### 8. Renda
 
-Área entre Carteira e Agenda (`NAV_AREAS`). O título é a
+Área entre Carteira e Agenda (`NAV_AREAS`), em **três páginas com nome** na
+subnavegação (decisão do dono, 2026-12-01: tela longa vira páginas, nada
+recolhido), uma pergunta cada:
+
+| Página | A pergunta | O que tem |
+|---|---|---|
+| **Proventos** (`#/renda`) | Quanto sua carteira paga? | meta e números; mês a mês e próximos pagamentos (e os eventos pendentes da B3); quem pagou e a estimativa da carteira de hoje; **proventos lançados**, aberto |
+| **Histórico** (`#/renda/historico`) | Como a renda evoluiu? | o histórico com as quatro visões e o recorte; os meses em que os ativos costumam pagar, com o "como ler" |
+| **Projeção** (`#/renda/projecao`) | Quanto a carteira pode pagar daqui para a frente? | o cenário (com a conta por tipo e o "como ler"); por ativo; premissas, com o formulário que refaz a conta, abertos |
+
+- **Por que Quem pagou e o livro ficam em Proventos** (e não no Histórico,
+  como o plano propunha): clicar num pagador filtra os **Próximos pagamentos**
+  e os **Proventos lançados** juntos. Separar os três em páginas quebraria o
+  filtro (ou o faria valer numa página que não está à vista). E o livro fica ao
+  lado do botão que o alimenta, **Lançar provento**: lançou, a linha aparece na
+  mesma tela.
+- **A projeção tem página própria** porque é cenário, não fato: o recebido
+  (Proventos), o que já passou (Histórico) e o que pode vir (Projeção) nunca
+  dividem a mesma rolagem. É a hierarquia recebido × estimativa × cenário
+  levada para a navegação.
+- Histórico e Projeção têm o `HowToReadToggle` nas ações do cabeçalho (são as
+  páginas com análise). A resposta do Histórico (`historyAnswer`) diz desde
+  quando há provento e o ano de mais renda ("Desde 2024 entraram R$ 15,1 mil;
+  o ano de mais renda foi 2025, com R$ 6,1 mil."), sem repetir o título das
+  barras, que compara os últimos 12 meses. A Projeção não tem `summary`: a
+  resposta é o título do cenário, logo abaixo.
+- Nenhum `FoldPanel` nem `Disclosure` nas três páginas (um teste confere).
+
+**Proventos.** O título é a
 pergunta, "Quanto sua carteira paga?", com o ⓘ da explicação e o botão
 **Lançar provento** à direita; logo abaixo, no `summary` do `PageHeader`, a
 **resposta** (`incomeAnswer`, em `features/income/incomeStory.ts`): "Em 12
@@ -1997,9 +2025,8 @@ estimativa, "pela estimativa, a carteira de hoje chega a…"; sem nada recebido,
 ~R$ 410,50 por mês." Com o olho fechado, todo R$ sai "R$ ••••" e o percentual
 fica.
 
-**Ordem** (do resumo ao detalhe): meta e números; mês a mês e próximos
-pagamentos; quem pagou e estimativa; histórico; renda projetada; proventos
-lançados (recolhido).
+**Ordem** em Proventos (do resumo ao detalhe): meta e números; mês a mês e
+próximos pagamentos; quem pagou e estimativa; proventos lançados (aberto).
 
 **Hierarquia das rendas por mês.** Há quatro números de "renda por mês", com
 definições diferentes, e eles não têm o mesmo peso: o **recebido** é o fato
@@ -2008,6 +2035,10 @@ topo); a **estimativa** (a carteira de hoje) e o **cenário** (a projeção)
 aparecem menores, no tamanho de título de painel, e sempre com a palavra
 escrita ("estimativa" na etiqueta e o "~" no número; "Cenário base" no
 título). Nenhum número de renda por mês fora do topo aparece sem uma das duas.
+Na primeira dobra o **único número dourado** é o "Recebido em 12 meses" (o
+fato, com a comparação): o número da meta ("R$ 381,25 recebidos por mês") é
+contexto, na cor do texto, e o progresso dela é a barra (um teste confere que
+há um `stat--gold` só, e que é o recebido).
 
 **Mais de uma visão do mesmo dado** (a regra em "Gráficos e números"): Quem
 pagou tem barras e rosca; o Histórico, barras, mapa de calor e ano por mês. O
@@ -2133,13 +2164,20 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    cota, Por mês e Média 5 anos; no rodapé, o total). No ⓘ do título: de onde
    vem cada número e que não é extrato. Com o olho fechado, tudo isso sai
    mascarado, inclusive o título e o subtítulo.
-6. **Histórico** (largura inteira; só com provento no livro). Três visões no
-   seletor do cabeçalho — **Barras** (a principal), **Mapa de calor** e **Ano
-   por mês** —; embaixo do título, as escolhas que valem para todas, **Pagamento
-   | Data com** e **Líquido | Bruto**, e as de cada visão: nas barras,
-   **Intervalo** (mês, trimestre, semestre, ano), **Agrupar por** (total,
-   classe, segmento, ativo) e **Período** (12 meses, 2 anos — o padrão —, 5
-   anos, tudo); no mapa, **R$ | DY | YoC**. O ⓘ do título explica a data com, o
+6. **Histórico** (página Renda › Histórico; sem provento no livro, um painel
+   diz que o histórico começa no primeiro provento, com os links para lançar e
+   para importar da B3). Quatro visões — **Barras** (a principal), **Mapa de
+   calor**, **Ano por mês** e **12 meses móveis** —; os controles ficam embaixo
+   do título em **dois grupos com nome**: **Ver como** (as visões) e
+   **Recorte** (o que muda o dado: **Data** — Pagamento | Data com —, **Valor**
+   — Líquido | Bruto —, e as de cada visão: nas barras, **Intervalo** (mês,
+   trimestre, semestre, ano), **Agrupar por** (total, classe, segmento, ativo) e
+   **Período** (12 meses, 2 anos — o padrão —, 5 anos, tudo); no mapa,
+   **Métrica**: R$ | DY | Yield on cost). Antes eram sete controles numa linha,
+   sem dizer qual mudava o quê (proximidade e rótulo: o que muda a mesma coisa
+   fica junto e com nome). "Data" e "Valor" têm o `Term` de data com e de
+   líquido × bruto; o subtítulo marca "Proventos", e o do mapa, DY e yield on
+   cost. "YoC" saiu: é "Yield on cost" em todo lugar. O ⓘ do título explica a data com, o
    líquido, a comparação do título e as duas contas do mapa. Método em
    [renda.md](renda.md).
    - **Barras**: o título é a conclusão (`historyStory`): o recebido do último
@@ -2183,7 +2221,13 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    - Com o olho fechado, todo R$ (título, chave das janelas, eixo, legenda,
      balão, células, tabela escondida) sai mascarado; percentual, DY e YoC
      ficam.
-7. **Renda projetada** (largura inteira, `IncomeProjectionPanel`; método em
+   **Meses em que os ativos costumam pagar** (`TypicalMonthsPanel`), embaixo do
+   histórico: a grade ativo × mês, as **Notas sobre o histórico** (agora com
+   título) e o `HowToRead`: o seu número (`typicalReading`: "Em média, 11,8 dos
+   23 ativos costumam pagar em cada mês; o mês mais vazio, fevereiro, tem 9."),
+   o que mede e como ler (5/5 foi todo ano, 1/5 uma vez só; é o padrão do
+   passado, não calendário garantido). "data com" leva `Term` no subtítulo.
+7. **Renda projetada** (página Renda › Projeção, `IncomeProjectionPanel`; método em
    [`projecao.md`](projecao.md)): a renda dos próximos 12 ou 24 meses (botões
    no cabeçalho) em três cenários. **À vista fica o resumo**: o título é o
    cenário base (`projectionTitle`), "Cenário base: R$ 3 mil em 12 meses, R$
@@ -2200,18 +2244,33 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    a conta por tipo: a linha que liga a projeção à estimativa ("A estimativa
    de hoje é R$ X por mês (12 meses). A projeção parte de R$ Y: …") e a tabela
    por tipo (com "como anda" e a coluna **"Ponto de partida, por mês"**, cada
-   valor com a origem embaixo, e os três cenários de cada tipo). Recolhidos,
-   lado a lado no fim: "Por ativo" (a conta de cada ativo, recolhida desde
-   antes da revisão) e "Trocar premissas", que refaz a conta com o CDI, o IPCA e a amplitude da pessoa, sem
-   gravar nada ("Voltar ao Focus" desfaz). Sem ativo com estimativa, o título é
+   valor com a origem embaixo, e os três cenários de cada tipo) e o `HowToRead`
+   (o seu número, `projectionReading`: "No cenário base, a renda média por mês
+   fica 4% abaixo da estimativa de hoje (R$ 260,00 por mês); entre o pessimista
+   e o otimista, de R$ 240,00 a R$ 260,00 por mês."). Embaixo, dois blocos com
+   título, **abertos** (na página própria há lugar; antes eram recolheres):
+   **Por ativo** (a conta de cada ativo) e **Premissas** (a linha das premissas,
+   com `Term` em CDI, IPCA e Focus, e **Trocar premissas**, que refaz a conta
+   com o CDI, o IPCA e a amplitude da pessoa, sem gravar nada; "Voltar ao
+   Focus" desfaz; "Refazer a conta" é a ação primária da página). Se a consulta
+   falha, o painel diz e oferece **Tentar de novo**. Sem ativo com estimativa, o título é
    "Renda projetada" e uma frase diz que não há o que projetar; se a consulta
    falha, o painel diz e a tela segue. Com o olho fechado, todo valor sai
    mascarado (título, subtítulo, valor do mês mais alto, balão, tabelas e o
    resumo do leitor de tela); percentuais e datas ficam.
-8. **Proventos lançados:** painel recolhido (`FoldPanel`, `<details>`) com a
-   contagem; aberto, a lista com apagar (confirmação na própria linha). O
-   automático tem o mesmo selo, e a confirmação diz que ele não volta na
-   próxima busca.
+8. **Proventos lançados** (o livro, no fim de Renda › Proventos): painel
+   **aberto** (era recolhido: função atrás de sanfona conta como tirada), com
+   "Os 30 mais recentes, do mais novo para o mais velho" no subtítulo e o selo
+   do filtro de Quem pagou nas ações; a lista com apagar (confirmação na
+   própria linha). O automático tem o mesmo selo, e a confirmação diz que ele
+   não volta na próxima busca. Vazio, diz como lançar e leva a Carteira ›
+   Importar da B3; em "Todas", só para ler (sem lixeira). Estreita, o nome do
+   ativo nunca encolhe abaixo de 10rem: o estado, o valor e a lixeira descem
+   para a linha de baixo.
+   - **Siglas em Proventos**: "Proventos" e "líquidos" no subtítulo do mês a
+     mês e de Quem pagou; "líquido" e "IR retido" no da estimativa; "Yield on
+     cost" no cabeçalho da tabela de Quem pagou. O yield on cost da faixa fica
+     só com o ⓘ da conta (número com ⓘ próprio não ganha `Term`).
 9. **Lançar provento:** folha com ativo, tipo (chips), data de pagamento, valor
    por cota, quantidade e data ex opcional. **Em branco, a quantidade vale a do
    livro na data com** (não a de hoje): o campo mostra o número que o servidor
@@ -2589,9 +2648,22 @@ percentual e fica.
 
 ### 13. Agenda
 
-Área própria, entre Renda e Desempenho (`#/agenda`, uma linha em `NAV_AREAS`, ícone de
-folha de calendário). Responde "o que vem para os meus ativos?", só com os
-ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+Área própria, entre Renda e Desempenho (`#/agenda`, ícone de folha de
+calendário), com duas páginas: **Eventos** (`#/agenda`, a agenda) e **Notícias
+dos seus ativos** (`#/agenda/noticias`). Responde "o que vem para os meus
+ativos?", só com os ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+
+- **Notícias virou página** (era a terceira opção do seletor Linha do tempo |
+  Calendário | Notícias): não é o mesmo dado visto de outro jeito — não tem data
+  futura, nem os filtros e o período da agenda —, é outra função, e função com
+  resultado próprio tem nome na navegação ("Nada escondido", regra 5). O título
+  da página é a pergunta, "O que saiu sobre os seus ativos?"; a resposta é o
+  título do painel (`newsAnswer`, que segue o filtro por ativo). Sem ativo da
+  B3, o vazio leva a Carteira. A escolha antiga lembrada (`agenda.visao =
+  news`) abre na linha do tempo.
+- O filtro de tipos ganhou o rótulo **Tipo de evento**, como Classe e Ativo ao
+  lado. "data com" tem o `Term` na resposta do topo ("2 datas com"), uma vez: o
+  chip é botão e o selo da linha é valor, não levam a marca.
 
 ```
 Agenda da carteira ⓘ                               [Linha do tempo | Calendário]
