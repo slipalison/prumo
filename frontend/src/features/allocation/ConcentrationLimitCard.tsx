@@ -117,7 +117,7 @@ function LimitForm({ saved }: Readonly<{ saved: AllocationSettings }>) {
           {errorMessage(save.error)}
         </p>
       )}
-      <MagneticButton disabled={!dirty} loading={save.isPending} onClick={submit} className="limit-card__save">
+      <MagneticButton variant="soft" magnetic={false} disabled={!dirty} loading={save.isPending} onClick={submit} className="limit-card__save">
         Salvar limite
       </MagneticButton>
     </>
