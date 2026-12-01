@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
@@ -29,7 +29,7 @@ import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
 import { ClassGoalPanel } from "./ClassGoalPanel";
 import { ContributionHistory } from "./ContributionHistory";
 import { EditAssetSheet } from "./EditAssetSheet";
-import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
+import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
 import { ShareCardAction } from "./share/ShareCardAction";
 import { TodayPanel } from "./TodayPanel";
@@ -52,18 +52,20 @@ function assetFromAddress(assets: readonly Asset[], wanted: string | null): Asse
   return assets.find((a) => a.id === wanted || a.symbol?.toUpperCase() === upper) ?? null;
 }
 
-/** A resposta de "a carteira está na meta?" no topo da tela, pela regra do título da distância. */
-function GoalAnswer({ classes }: Readonly<{ classes: ClassSummary[] }>) {
-  const shares = classShares(classes);
-  if (!hasTargets(shares)) {
-    return (
-      <>
-        Sem metas por classe ainda: <a href="#/ajustes/metas">defina em Metas</a> para ver o que está fora delas.
-      </>
-    );
-  }
-  const answer = goalTitle(shares);
-  return answer ? <>{answer}.</> : null;
+/**
+ * O que fica sob "A carteira está na meta?". Com metas, nada: a resposta é o
+ * título do primeiro painel, logo abaixo (a distância da meta), e repeti-la no
+ * cabeçalho era a mesma frase duas vezes seguidas (como no Desempenho, em que o
+ * título dos sinais vitais responde e o cabeçalho cala). Sem metas, o cabeçalho
+ * diz o que fazer.
+ */
+function goalAnswer(classes: readonly ClassSummary[]): ReactNode {
+  if (hasTargets(classShares(classes))) return undefined;
+  return (
+    <>
+      Sem metas por classe ainda: <a href="#/ajustes/metas">defina em Metas</a> para ver o que está fora delas.
+    </>
+  );
 }
 
 /** Em "Todas" não há meta (cada carteira tem as suas): a pergunta vira a da distribuição. */
@@ -110,7 +112,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     <Page className="portfolio">
       <PageHeader
         title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
-        summary={all ? <AllAnswer assets={portfolio.assets} /> : <GoalAnswer classes={portfolio.classes} />}
+        summary={all ? <AllAnswer assets={portfolio.assets} /> : goalAnswer(portfolio.classes)}
         infoLabel="Sobre a Carteira"
         info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
         actions={

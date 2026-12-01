@@ -33,7 +33,9 @@ describe("Carteira", () => {
 
   it("a pergunta da tela tem a resposta no topo, e as classes vêm da mais longe da meta para a mais perto", async () => {
     await openPortfolio();
-    expect(screen.getByText("Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo.")).toBeInTheDocument();
+    // A resposta é o título do primeiro painel, logo abaixo do cabeçalho: o cabeçalho não repete a mesma frase.
+    expect(screen.getByRole("heading", { level: 2, name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" })).toBeInTheDocument();
+    expect(document.querySelector(".page-header__summary")).toBeNull();
     const order = screen
       .getAllByRole("region")
       .map((region) => region.getAttribute("aria-labelledby"))

@@ -349,6 +349,12 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   montada pela mesma regra dos títulos-conclusão da tela ("Em 12 meses, a
   carteira rendeu 96% do CDI: +13,95% contra +14,60%."). Quem só lê o topo sai
   com a resposta; o resto da tela é a evidência, do resumo ao detalhe.
+- **Sem a mesma frase duas vezes.** Quando o título do primeiro painel, logo
+  abaixo do cabeçalho, já é a resposta (Desempenho em 12 meses: os sinais
+  vitais; Carteira › Posições: a distância da meta), o `summary` cala. Ele volta
+  a falar quando diz outra coisa (o período mudou, não há metas, "Todas").
+- **Ordem das ações do cabeçalho**, igual em toda tela: o recorte (período, ano,
+  janela), o "Como ler" e, por fim, o botão principal da tela.
 - Página irmã (Risco, Comparar ativos, Rastreador) não é link do cabeçalho: é
   aba da subnavegação (§ "Navegação"). Nas ações do cabeçalho ficam o período, o
   botão principal e o atalho de contexto que leva um dado junto.
@@ -523,9 +529,15 @@ esconder informação que ele usa.
 
 - **Nada de análise recolhido por padrão.** Matriz, tabela, conta da
   projeção, altas e baixas do dia e composição ficam abertas. `Disclosure`
-  só para o que é ajuste ou método de uso raro ("Trocar premissas", "De onde vem esse
-  caixa", "Como cada mês foi apurado") e para detalhe por linha que já existia
-  recolhido (a projeção "Por ativo").
+  só para o que é **ajuste em linha** ("Trocar premissas", "De onde vem esse
+  caixa") e para **detalhe por linha** (cada mês de "Como cada mês foi
+  apurado", a projeção "Por ativo", a linha de cada FII nas Referências de
+  preço). Bloco de método que se lê uma vez também fica aberto, no fim da tela,
+  com título: "De onde vêm os dados" (Análise), "O que o Prumo cobre"
+  (Declaração anual), "Como funciona" (Proventos automáticos), os limites da B3
+  (Importar). A lista de quem ficou fora ("N ativos sem resultados") e o que já
+  passou no mês na Agenda também ficam à vista (varredura final da revisão de
+  usabilidade, 2026-12-01).
 - **Tabela inteira.** Nada de "mostrar os outros N": a tabela traz todas as
   linhas, na ordem que responde a pergunta, com a outra ordem no seletor.
 - **Cinza não tira o nome.** "Cinza por padrão" vale para a cor; o nome de
@@ -997,8 +1009,9 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
 
 ### 2. Carteira
 
-**A pergunta da tela é "A carteira está na meta?"**, e a resposta vem no
-`summary` do cabeçalho, pela regra do título da distância
+**A pergunta da tela é "A carteira está na meta?"**, e a resposta é o título
+do primeiro painel, logo abaixo do cabeçalho (o `summary` não repete a frase;
+sem metas, ele diz o que fazer), pela regra do título da distância
 (`features/portfolio/portfolioStory.ts`, `goalTitle`): "Renda Fixa está 34,8
 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo." A classe mais
 longe da meta, no sentido dela; com outra a 5 p.p. ou mais no sentido oposto,
@@ -1553,8 +1566,8 @@ medidas estão em [layout.md](layout.md) § 7.5):
     aviso de que o ativo fica fora do aporte até ele voltar a ter valor.
   - Célula sem valor mostra "—" e diz o motivo ao leitor de tela. Nada de
     "oportunidade", "compre", "preço justo", "barato/caro" ou "upside".
-- **De onde vêm os dados**, recolhido no fim: a fonte de setor de cada classe,
-  de quando é, se a última busca falhou (a falha aparece já na frase fechada:
+- **De onde vêm os dados**, aberto no fim (painel compacto): a fonte de setor de cada classe,
+  de quando é, se a última busca falhou (a falha aparece no subtítulo:
   "1 fonte falhou"), quantos ativos ficaram sem setor e por que os EUA não têm
   setor.
 
@@ -1668,7 +1681,7 @@ pesa, `bubblesReading`). Layout denso (`<Page>`); de cima para baixo:
   as barras dos 12 meses (cinza, o mais novo em destaque; mês sem informe ou
   com número impossível como uma marca baixa e vazada, com o motivo no `title`). O ⓘ diz o que o informe mensal não tem (resultado do
   fundo, rendimento em reais) e onde está.
-- **Rodapé**: "Sem resultados (N)" recolhido (ETF, BDR, sem código CVM) e a
+- **Rodapé**: "N ativos sem resultados", aberto, com o motivo de cada um (ETF, BDR, sem código CVM) e a
   fonte com a data da conferência.
 
 Com o olho fechado, receita, lucro e valor patrimonial (na célula, no `title`
@@ -2731,8 +2744,11 @@ responsabilidade; a escolha do ano é de cada página. **O que ficou fora da
 conta** é um painel **aberto** em cada página, com o título que conta
 (`skippedTitle`: "2 itens ficaram fora da conta"): o dos meses (`months.skipped`)
 no Imposto do mês, o da declaração (`irpf.skipped`) na Declaração anual — é dado
-que muda o DARF e a declaração, não método. Seguem recolhidos só os de método:
-"Como cada mês foi apurado" e "O que o Prumo cobre". Termos com `Term`: DARF e
+que muda o DARF e a declaração, não método. "Como cada mês foi apurado" é um
+painel aberto, com a contagem no subtítulo, em que cada mês é uma linha que abre
+(detalhe por linha); "O que o Prumo cobre" é um painel aberto no fim da
+Declaração anual, com a contagem no subtítulo e as fontes marcadas
+(`Term id="fontes-receita"`: IN RFB e P&R). Termos com `Term`: DARF e
 prejuízo a compensar (cabeçalho da tabela), isentômetro (subtítulo), operação
 comum (frase do isentômetro), day trade (como ler do prejuízo), IR retido (a
 apuração do mês), IRPF e Bens e Direitos (resumo da declaração). "Como ler" no
@@ -2845,8 +2861,8 @@ chips do ano-calendário ficam à direita dele (no Imposto do mês, depois do
    acima de 50 mil reais de uma empresa no mês, a linha do mês com a retenção da
    regra e a informada; e a renda variável do ano (DARF do ano e o prejuízo que
    passa para o ano seguinte).
-6. **Como cada mês foi apurado** (recolhido, com a contagem dos meses que têm
-   movimento): por mês, um `<details>` com as vendas, a apuração por grupo
+6. **Como cada mês foi apurado** (painel aberto, com a contagem dos meses que têm
+   movimento no subtítulo, `detailsSubtitle`): por mês, um `<details>` com as vendas, a apuração por grupo
    (resultado, prejuízo antes, compensado, base, alíquota, imposto, prejuízo
    que fica), a cripto, o **IR retido na fonte** (o valor, "pela regra" com as
    bases ou "informado da nota", o que abateu e o que passa; com a regra, o
@@ -2950,7 +2966,7 @@ frase do que ligar e desligar faz estão nos ⓘ.
    o valor", um `Term`); depois, as pendências, na mesma frase do painel da
    Renda, ou "Nenhuma bonificação, desdobramento ou grupamento pendente". Na
    frase da pendência, a "data com" leva `Term` só na primeira.
-3. **Como funciona** (recolhido, com a contagem: 6). Os limites em seis linhas:
+3. **Como funciona** (painel aberto, "O que a chave liga, em seis regras"). Os limites em seis linhas:
    data com, IR do JCP, data a definir, 12 a 18 meses de histórico, o que não
    duplica (e que apagar é definitivo) e ETF/ação como "Outro". As siglas das
    linhas levam `Term` na primeira vez (`TermText`).
@@ -2979,18 +2995,21 @@ ativos?", só com os ativos da carteira. Regra e fontes em [agenda.md](agenda.md
   chip é botão e o selo da linha é valor, não levam a marca.
 
 ```
-Agenda da carteira ⓘ                               [Linha do tempo | Calendário]
+O que vem para os seus ativos? ⓘ                   [Linha do tempo | Calendário]
 Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← resposta
 [● Data com 2] [● Pagamento 2] …                              [Classe] [Ativo]
 ┌ Próximos 30 dias ⓘ                      [Próximos 30 dias | Por mês] ┐
 │ 30 de novembro a 30 de dezembro de 2026                                │
-│ Antes de hoje em novembro  9 eventos                               ⌄   │
 │ Seg., 30 de nov. HOJE   Nada hoje.                                     │
 │ Sex., 4 de dez.  [● Fora do padrão] MX  Corte de 25% no rendimento…    │
+│ …                                                                      │
+│ Antes de hoje em novembro · 9 eventos                                  │
+│ Seg., 2 de nov.  …                                                     │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Cabeçalho**: "Agenda da carteira", o ⓘ (o que entra e "informa, não
+- **Cabeçalho**: a pergunta "O que vem para os seus ativos?" (o par de "O que
+  saiu sobre os seus ativos?", da página Notícias), o ⓘ (o que entra e "informa, não
   recomenda"), a **resposta** no resumo e, à direita, o seletor de visão
   **Linha do tempo / Calendário** (`Segmented`, escolha lembrada por
   `useViewChoice`, chave `agenda.visao`). Fica no topo da tela, não num painel,
@@ -3020,8 +3039,9 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
   classe), e "Limpar filtros". No celular as duas listas ficam lado a lado.
 - **Linha do tempo** (painel): nos próximos 30 dias, **hoje no topo**, com a
   etiqueta e mesmo sem evento ("Nada hoje."), e os dias que vêm em ordem; o que
-  já passou no mês fica acima de hoje num recolher fechado ("Antes de hoje em
-  novembro · 9 eventos", `Disclosure`), que abre na ordem do calendário; sem
+  já passou no mês fica à vista **depois** dos dias que vêm, num bloco com título
+  e a contagem ("Antes de hoje em novembro · 9 eventos"): a resposta (o que vem)
+  continua primeiro e nada fica recolhido; sem
   nada depois de hoje, "Nada mais até 30 de dezembro.". Por mês, o mês inteiro,
   com os dias que passaram mais apagados. Cada dia tem o nome ("Qua., 2 de
   dez."). Cada linha: o **selo do tipo** (o mesmo ponto colorido do chip e o
@@ -3107,7 +3127,8 @@ independente e "Todas" é a soma, só de leitura.
   "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
   proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
-- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`), em hierarquia:
+- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`; o título da tela é
+  o nome da aba, "Gerenciar carteiras", para dizer onde se está), em hierarquia:
   **"Suas carteiras"** primeiro e na largura inteira; embaixo, num bloco com
   título ("Imposto de renda e importação da B3"), os dois ajustes raros em
   painéis menores (`compact`, título `h3`), cada um com uma frase do para quê:

@@ -38,7 +38,8 @@ const primaryButtons = () => [...document.querySelectorAll("main .btn--primary")
 describe("Carteira › Posições: a resposta primeiro", () => {
   it("a resposta é o primeiro bloco depois do cabeçalho; o resumo dos números vem depois, num bloco só", async () => {
     await openPositions();
-    expect(screen.getByText(`${ANSWER}.`)).toBeInTheDocument();
+    // Com metas, o cabeçalho não repete a resposta: ela é o título do primeiro bloco, logo abaixo.
+    expect(document.querySelector(".page-header__summary")).toBeNull();
     const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
     const goal = screen.getByRole("region", { name: ANSWER });
     const summary = screen.getByRole("region", { name: "Resumo da carteira" });
