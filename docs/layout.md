@@ -1432,3 +1432,26 @@ O que mudou de estrutura (design.md § 5, § 5.1, § 5.2 e § 5.3):
 
 As medidas antes e depois estão nas capturas `layout-shots/ux-f4-antes[-claro]`
 e `ux-f4-depois[-claro]` (`medidas.md` em cada pasta).
+
+### Acabamento da F4 (design-engineer, medida depois)
+
+Demonstração, Chromium sem janela, modo de desenvolvimento; capturas em
+`layout-shots/ux-f4-eng-antes[-claro]` e `ux-f4-eng-depois[-claro]`.
+
+- **Análise: a altura volta pela densidade, sem recolher.** 1440×900: 4,27 →
+  3,54 telas (3840 → 3184 px); celular 390: 9,60 → 8,58 (8104 → 7238 px). Os
+  grupos ok, sem dado e desligadas viraram linhas de uma linha (28 px contra
+  ~50; sem dado de 52 para 26 px, com o diagnóstico até o fim da linha), cada
+  ponto a ver ficou com 44 px (era 61, pelo link de 44 px) e o veredito com o
+  perfil de 486 para 423 px. As 3,04 telas de antes da F4 tinham esses grupos
+  recolhidos: o que sobra é a regra à vista.
+- **Os números das tabelas de um painel continuam na mesma coluna**: a borda
+  direita de "Agora" e de "Limite" mede o mesmo (1088 e 1192 px em 1440) nos
+  pontos a ver e nos grupos de contexto.
+- **Histórico anual**: em 1440 continua sem rolar de lado (a coluna do nome
+  quebra dentro dos 200 px em vez de alargar a tabela); no celular e na folha,
+  cada bloco rola um pouco mais que antes (a coluna de ano tem no mínimo
+  92 px nos dois blocos, para os anos ficarem alinhados).
+- As outras telas da frente medem o mesmo antes e depois (±20 px; o rastreador
+  encurta 17 px sem a borda dos critérios). A folha do FII cresce 43 px em
+  1440 (o nome do indicador quebra na coluna de 200 px).
