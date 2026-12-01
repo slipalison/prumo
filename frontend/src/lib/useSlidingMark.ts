@@ -19,7 +19,8 @@ function reducedMotion(): boolean {
  * intermediário). Duração e curva são as de "valor que muda de lugar"
  * (`DURATION.slow`, `EASE_OUT`). Quem pede menos movimento recebe o salto.
  *
- * A posição guardada é relativa à lista (`<ul>`), para a rolagem da página e
+ * A posição guardada é relativa à lista (`<ul>`, ou o `role="tablist"` das
+ * abas de uma folha), para a rolagem da página e
  * do trilho não contarem; atualiza quando a janela muda e quando as fontes
  * chegam. Trocar de `group` (outra área, na subnavegação) não desliza: a
  * marca nasce no lugar, porque a lista é outra.
@@ -30,7 +31,7 @@ export function useSlidingMark(key: string, group = ""): RefObject<HTMLSpanEleme
 
   useLayoutEffect(() => {
     const mark = ref.current;
-    const list = mark?.closest("ul");
+    const list = mark?.closest<HTMLElement>("ul, [role='tablist']");
     if (!mark || !list) return undefined;
     const measure = (): Box => {
       const own = mark.getBoundingClientRect();

@@ -3,11 +3,13 @@ import type { Asset } from "../../api/types";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
+import { ViewSwap } from "../../components/Reveal";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { buildComposition, LEVEL_LABEL, leavesByClass, type CompositionLevel, type CompositionNode } from "../../lib/composition";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
@@ -40,36 +42,54 @@ function StackedBars({ nodes, headings }: Readonly<{ nodes: CompositionNode[]; h
   const lastHeading = headings.at(-1)?.toLowerCase() ?? "";
   return (
     <ul className="stacked-bars">
-      {groups.map(({ node, leaves }) => (
-        <li key={node.id} className="stacked-bars__class" style={{ ["--class-color" as string]: classColor(node.assetClass ?? "br_stocks") }}>
-          <div className="stacked-bars__head">
-            <span className="stacked-bars__name">
-              <span className="dot" style={{ background: "var(--class-color)" }} aria-hidden="true" />
-              {node.label}
-            </span>
-            <span className="stacked-bars__share">{formatPercent(node.percent)} da carteira</span>
-          </div>
-          <div className="stacked-bars__bar" aria-hidden="true">
-            {leaves.map((leaf, index) => (
-              <span
-                key={leaf.id}
-                className="stacked-bars__slice"
-                style={{ width: `${(leaf.value / node.value) * 100}%`, background: sliceColor(leaf, index) }}
-              />
-            ))}
-          </div>
-          <ul className="sector-legend stacked-bars__legend" aria-label={`${node.label} por ${lastHeading}`}>
-            {leaves.map((leaf, index) => (
-              <li key={leaf.id} className="sector-legend__item">
-                <span className="sector-legend__dot" style={{ background: sliceColor(leaf, index) }} aria-hidden="true" />
-                <span className="sector-legend__name">{leaf.label}</span>
-                <span className="sector-legend__value">{formatPercent((leaf.value / node.value) * 100)}</span>
-              </li>
-            ))}
-          </ul>
-        </li>
+      {groups.map(({ node, leaves }, row) => (
+        <StackedClass key={node.id} node={node} leaves={leaves} row={row} lastHeading={lastHeading} />
       ))}
     </ul>
+  );
+}
+
+type StackedClassProps = { node: CompositionNode; leaves: CompositionNode[]; row: number; lastHeading: string };
+
+/**
+ * A barra de uma classe: as fatias crescem da esquerda, em cascata pela linha,
+ * e a legenda aponta a fatia (o item sob o ponteiro destaca a dele e as outras
+ * recuam). A barra é desenho; o nome e a fatia estão escritos na legenda.
+ */
+function StackedClass({ node, leaves, row, lastHeading }: Readonly<StackedClassProps>) {
+  const [active, setActive] = useState<string | null>(null);
+  return (
+    <li className="stacked-bars__class" style={{ ["--class-color" as string]: classColor(node.assetClass ?? "br_stocks") }}>
+      <div className="stacked-bars__head">
+        <span className="stacked-bars__name">
+          <span className="dot" style={{ background: "var(--class-color)" }} aria-hidden="true" />
+          {node.label}
+        </span>
+        <span className="stacked-bars__share">{formatPercent(node.percent)} da carteira</span>
+      </div>
+      <div className="stacked-bars__bar chart-marks" aria-hidden="true">
+        {leaves.map((leaf, index) => (
+          <span
+            key={leaf.id}
+            className={cx("stacked-bars__slice chart-grow-x chart-mark", active === leaf.id && "is-active")}
+            style={{ width: `${(leaf.value / node.value) * 100}%`, background: sliceColor(leaf, index), ...staggerIndex(row + index) }}
+          />
+        ))}
+      </div>
+      <ul className="sector-legend stacked-bars__legend" aria-label={`${node.label} por ${lastHeading}`} onPointerLeave={() => setActive(null)}>
+        {leaves.map((leaf, index) => (
+          <li
+            key={leaf.id}
+            className={cx("sector-legend__item", active === leaf.id && "is-active")}
+            onPointerEnter={() => setActive(leaf.id)}
+          >
+            <span className="sector-legend__dot" style={{ background: sliceColor(leaf, index) }} aria-hidden="true" />
+            <span className="sector-legend__name">{leaf.label}</span>
+            <span className="sector-legend__value">{formatPercent((leaf.value / node.value) * 100)}</span>
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 }
 
@@ -141,7 +161,9 @@ export function CompositionPanel({ assets }: Readonly<{ assets: Asset[] }>) {
             Sem ativo com valor ainda: a composição aparece quando houver posição. <a href="#/carteira">Cadastre em Posições</a>.
           </p>
         ) : (
-          <>
+          // Fora de um `Panel`, a troca de visão e de nível pede o `ViewSwap`: o
+          // conteúdo novo entra (fade e 4 px) e o diagrama desenha de novo.
+          <ViewSwap view={`${view}-${level}`}>
             {view === "diagram" && (
               <Sankey composition={collapsed} label={`${title}. Composição da carteira até ${LEVEL_LABEL[level].toLowerCase()}: ${summary}`} />
             )}
@@ -149,7 +171,7 @@ export function CompositionPanel({ assets }: Readonly<{ assets: Asset[] }>) {
             {view === "table" && (
               <DataTable caption="Composição da carteira: valor e fatia de cada item" columns={columns} rows={rows} rowKey={(n) => n.id} />
             )}
-          </>
+          </ViewSwap>
         )}
       </div>
     </GlassCard>

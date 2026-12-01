@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useAllocationHistory } from "../../api/allocationHistory";
 import type { AllocationHistory, AllocationPoint } from "../../api/allocationHistoryTypes";
 import type { Asset } from "../../api/types";
@@ -10,6 +10,7 @@ import { tickDigits } from "../../lib/chartScale";
 import { cx } from "../../lib/cx";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, formatPoints, plural } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { useViewChoice } from "../../lib/viewChoice";
 import {
   againstStart,
@@ -36,6 +37,9 @@ const VIEW_IDS: readonly ConcentrationView[] = ["today", "time"];
 
 const NO_POINTS: AllocationPoint[] = [];
 
+/** A chave da fatia "outros N" no destaque. */
+const REST = "rest";
+
 /** Quantos ativos a barra nomeia; o resto vira "outros N". */
 const NAMED = 5;
 
@@ -45,8 +49,13 @@ const INFO =
 /** O tom de cada fatia: o maior em destaque, os outros em cinza que clareia, "outros" listrado. */
 const tone = (index: number) => `hist-stack__tone--${Math.min(index, NAMED - 1)}`;
 
-/** A barra empilhada da carteira inteira: os maiores com nome (na lista embaixo) e o resto junto. */
+/**
+ * A barra empilhada da carteira inteira: os maiores com nome (na lista embaixo)
+ * e o resto junto. As fatias crescem da esquerda em cascata; apontar um nome na
+ * lista destaca a fatia dele e as outras recuam.
+ */
 function Stack({ holdings }: Readonly<{ holdings: readonly Holding[] }>) {
+  const [active, setActive] = useState<string | null>(null);
   const named = holdings.slice(0, NAMED);
   const rest = holdings.slice(NAMED);
   const restPercent = rest.reduce((sum, h) => sum + h.percent, 0);
@@ -55,22 +64,35 @@ function Stack({ holdings }: Readonly<{ holdings: readonly Holding[] }>) {
   const summary = namedSummary + restSummary;
   return (
     <>
-      <div className="hist-stack" role="img" aria-label={`Peso de cada ativo na carteira: ${summary}`}>
+      <div className="hist-stack chart-marks" role="img" aria-label={`Peso de cada ativo na carteira: ${summary}`}>
         {named.map((h, index) => (
-          <span key={h.id} className={cx("hist-stack__seg", tone(index))} style={{ width: `${h.percent}%` }} />
+          <span
+            key={h.id}
+            className={cx("hist-stack__seg chart-grow-x chart-mark", tone(index), active === h.id && "is-active")}
+            style={{ width: `${h.percent}%`, ...staggerIndex(index) }}
+          />
         ))}
-        {rest.length > 0 && <span className="hist-stack__seg hist-stack__tone--rest" style={{ width: `${restPercent}%` }} />}
+        {rest.length > 0 && (
+          <span
+            className={cx("hist-stack__seg hist-stack__tone--rest chart-grow-x chart-mark", active === REST && "is-active")}
+            style={{ width: `${restPercent}%`, ...staggerIndex(named.length) }}
+          />
+        )}
       </div>
-      <ol className="hist-stack__legend" aria-label="Os maiores ativos">
+      <ol className="hist-stack__legend" aria-label="Os maiores ativos" onPointerLeave={() => setActive(null)}>
         {named.map((h, index) => (
-          <li key={h.id} className={cx("hist-stack__item", index === 0 && "is-focus")}>
+          <li
+            key={h.id}
+            className={cx("hist-stack__item", index === 0 && "is-focus", active === h.id && "is-active")}
+            onPointerEnter={() => setActive(h.id)}
+          >
             <span className={cx("hist-stack__swatch", tone(index))} aria-hidden="true" />
             <span className="hist-stack__name">{h.name}</span>
             <strong className="hist-stack__value">{formatPercent(h.percent)}</strong>
           </li>
         ))}
         {rest.length > 0 && (
-          <li className="hist-stack__item">
+          <li className={cx("hist-stack__item", active === REST && "is-active")} onPointerEnter={() => setActive(REST)}>
             <span className="hist-stack__swatch hist-stack__tone--rest" aria-hidden="true" />
             <span className="hist-stack__name">
               Outros {rest.length} {plural(rest.length, ["ativo", "ativos"])}

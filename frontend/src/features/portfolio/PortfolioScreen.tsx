@@ -16,7 +16,7 @@ import { cx } from "../../lib/cx";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import { hashQuery } from "../../lib/route";
@@ -226,11 +226,8 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
   const gap = summary.current_percent - summary.target_percent;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...SPRING.enter, delay: index * STAGGER }}
-    >
+    // A entrada de lista do app: sobe 6 px em cascata, com teto (do nono painel em diante, juntos).
+    <motion.div {...listItem(index)}>
       <GlassCard
         as="section"
         className="panel panel--flush class-panel"

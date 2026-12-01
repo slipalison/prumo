@@ -255,14 +255,14 @@
 .hist-movers__bar {
   display: block;
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--r-pill);
   background: var(--surface-sunken);
 }
 
 .hist-movers__fill {
   display: block;
   height: 100%;
-  border-radius: 4px;
+  border-radius: var(--r-pill);
   background: var(--series-context);
 }
 
@@ -316,4 +316,14 @@
   justify-content: flex-end;
   min-width: 0;
   max-width: 100%;
+}
+
+/* O nome apontado na lista da concentração (a fatia dele fica, as outras recuam). */
+.hist-stack__item {
+  border-radius: var(--r-sm);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.hist-stack__item.is-active {
+  background: var(--surface-hover);
 }

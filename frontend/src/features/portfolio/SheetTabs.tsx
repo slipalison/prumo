@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { cx } from "../../lib/cx";
+import { useSlidingMark } from "../../lib/useSlidingMark";
 
 type TabOption<T extends string> = { id: T; label: string };
 
@@ -22,8 +23,11 @@ const panelId = (idBase: string, tab: string) => `${idBase}-panel-${tab}`;
  * vista — a linha quebra em vez de rolar de lado, como a subnavegação —, uma
  * aberta por vez. Seta para a esquerda e para a direita andam entre as abas e
  * já abrem (Home e End vão às pontas); Tab sai da linha para o painel aberto.
+ * O traço da aba aberta desliza da antiga para a nova (`useSlidingMark`, no
+ * compositor), também quando a linha quebra e a aba está na linha de baixo.
  */
 export function SheetTabs<T extends string>({ label, idBase, tabs, value, onChange }: Readonly<SheetTabsProps<T>>) {
+  const mark = useSlidingMark(value, idBase);
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = tabs.findIndex((tab) => tab.id === value);
     const last = tabs.length - 1;
@@ -59,6 +63,7 @@ export function SheetTabs<T extends string>({ label, idBase, tabs, value, onChan
             onKeyDown={move}
           >
             {tab.label}
+            {selected && <span ref={mark} className="sheet-tabs__indicator" aria-hidden="true" />}
           </button>
         );
       })}

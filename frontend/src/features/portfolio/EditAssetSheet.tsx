@@ -47,6 +47,7 @@ import { assetName } from "../../lib/rating";
 import { answeredCount, answersDiff, checklistScore, type Answer } from "../../lib/score";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
 import { SheetTabPanel, SheetTabs } from "./SheetTabs";
+import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
 type EditAssetSheetProps = {
   asset: Asset | null;
@@ -606,6 +607,8 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
     setTab(next);
     onTabChange?.(next);
   };
+  // Trocar de aba não faz a folha saltar de tamanho: ela desliza até a altura da aba nova.
+  const glide = useSheetHeightGlide(tab);
 
   const update = useUpdateAsset();
   const remove = useDeleteAsset();
@@ -716,7 +719,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
   );
 
   return (
-    <div className="edit-asset">
+    <div ref={glide} className="edit-asset">
       {intro && (
         <p className="edit-asset__intro">
           <IconSparkle /> {intro}

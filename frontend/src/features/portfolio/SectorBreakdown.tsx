@@ -1,9 +1,11 @@
 import { motion } from "motion/react";
+import { useState } from "react";
 import type { Asset, AssetClass } from "../../api/types";
 import { Donut } from "../../components/Donut";
 import { Panel } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { CLASS_META } from "../../lib/assetClasses";
+import { cx } from "../../lib/cx";
 import { formatPercent, plural } from "../../lib/format";
 import { chartGrow } from "../../lib/motion";
 import { sectorHeading, sectorSlices, type SectorSlice } from "../../lib/sectors";
@@ -52,8 +54,9 @@ function SectorBars({ slices, label }: Readonly<{ slices: SectorSlice[]; label: 
   );
 }
 
-/** A rosca com a lista ao lado: o nome e a fatia sempre escritos, a cor só ajuda a achar. */
+/** A rosca com a lista ao lado: o nome e a fatia sempre escritos, a cor só ajuda a achar; apontar a linha destaca a fatia. */
 function SectorDonut({ slices, assetClass, label }: Readonly<{ slices: SectorSlice[]; assetClass: AssetClass; label: string }>) {
+  const [active, setActive] = useState<string | null>(null);
   const sectorCount = slices.filter((s) => s.kind === "sector").length;
   const shares = slices.map((s) => `${s.label} ${formatPercent(s.percent)}`).join(", ");
   return (
@@ -62,6 +65,7 @@ function SectorDonut({ slices, assetClass, label }: Readonly<{ slices: SectorSli
         size={104}
         thickness={12}
         label={`${label}: ${shares}`}
+        active={active}
         segments={slices.map((s) => ({ key: s.key, value: s.value, color: s.color, label: s.label }))}
       >
         <strong className="donut__number donut__number--sm">{sectorCount}</strong>
@@ -69,9 +73,9 @@ function SectorDonut({ slices, assetClass, label }: Readonly<{ slices: SectorSli
           {assetClass === "br_reits" ? plural(sectorCount, ["tipo", "tipos"]) : plural(sectorCount, ["setor", "setores"])}
         </span>
       </Donut>
-      <ul className="sector-legend">
+      <ul className="sector-legend" onPointerLeave={() => setActive(null)}>
         {slices.map((slice) => (
-          <li key={slice.key} className="sector-legend__item">
+          <li key={slice.key} className={cx("sector-legend__item", active === slice.key && "is-active")} onPointerEnter={() => setActive(slice.key)}>
             <span className="sector-legend__dot" style={{ background: slice.color }} aria-hidden="true" />
             <span className="sector-legend__name">{slice.label}</span>
             <span className="sector-legend__value">{formatPercent(slice.percent)}</span>
