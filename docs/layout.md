@@ -240,7 +240,7 @@ Tokens em `styles/tokens.css`:
 | Use | Quando | Exemplo |
 |---|---|---|
 | **ⓘ toggletip** (`InfoTip`, `Toggletip`) | Explicação de uma a três frases, que a pessoa lê uma vez: como se calcula, de onde vem, o que um termo quer dizer, a ressalva fixa. Nunca o único lugar de um número ou de uma ação. | "Renda dos últimos 12 meses ÷ o que você pagou", a fórmula do Bazin, "Hoje é parcial", o porquê de uma regra, a nota de que o índice saiu até tal data. |
-| **Recolher** (`Disclosure`, `<details>`) | Só ajuste em linha e detalhe por linha (docs/design.md, "Recolher, cortar ou apagar conta como tirar"). Fechado, a frase diz o que tem dentro e quantos. | "De onde vem esse caixa", "Trocar premissas", cada mês de "Como cada mês foi apurado", a projeção "Por ativo". |
+| **Recolher** (`Disclosure`, `<details>`) | Só ajuste em linha e detalhe por linha (docs/design.md, "Recolher, cortar ou apagar conta como tirar"). Fechado, a frase diz o que tem dentro e quantos. | "De onde vem esse caixa", cada mês de "Como cada mês foi apurado", a linha de cada FII nas Referências de preço. |
 | **Folha** (`Sheet`) | Editar, confirmar, um formulário, ou o detalhe inteiro de um item (que tem as próprias seções). | Ativo, lançar provento, objetivo, definir teto. |
 | **Termo** (`Term`) | A sigla ou o jargão do rótulo, do cabeçalho de coluna ou do subtítulo: o que é e como ler, pelo glossário. Uma vez por bloco, nunca em cada valor. | "P/VP", "DY 12m", "a.a.", "p.p.", "Volatilidade". |
 | **Como ler** (`HowToRead`) | A leitura de uma análise: o que o número da pessoa significa, o que se mede e como ler a escala. À vista, embaixo do gráfico. | Os painéis do Risco. |

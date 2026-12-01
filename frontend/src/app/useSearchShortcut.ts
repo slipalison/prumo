@@ -4,9 +4,15 @@ import { navigate } from "../lib/route";
 import { openModal } from "../lib/useFocusOnMount";
 import { ALL_AREA_ID } from "./routes";
 
-/** Quem está digitando num campo não disparou o atalho: a barra é texto. */
+/**
+ * Quem está digitando num campo de texto não disparou o atalho: a barra é
+ * texto. Campo só de números (o valor do aporte, que tem o foco ao abrir o
+ * app) não aceita barra: nele a barra continua sendo o atalho, senão ele não
+ * funcionaria na tela de abertura.
+ */
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement && ["numeric", "decimal"].includes(target.inputMode)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 

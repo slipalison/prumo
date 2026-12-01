@@ -529,10 +529,10 @@ esconder informação que ele usa.
 
 - **Nada de análise recolhido por padrão.** Matriz, tabela, conta da
   projeção, altas e baixas do dia e composição ficam abertas. `Disclosure`
-  só para o que é **ajuste em linha** ("Trocar premissas", "De onde vem esse
-  caixa") e para **detalhe por linha** (cada mês de "Como cada mês foi
-  apurado", a projeção "Por ativo", a linha de cada FII nas Referências de
-  preço). Bloco de método que se lê uma vez também fica aberto, no fim da tela,
+  só para o que é **ajuste em linha** ("De onde vem esse caixa", no Aportar) e
+  para **detalhe por linha** (cada mês de "Como cada mês foi apurado", a linha
+  de cada FII nas Referências de preço). Na varredura final (2026-12-01) são os
+  únicos três que restam no app. Bloco de método que se lê uma vez também fica aberto, no fim da tela,
   com título: "De onde vêm os dados" (Análise), "O que o Prumo cobre"
   (Declaração anual), "Como funciona" (Proventos automáticos), os limites da B3
   (Importar). A lista de quem ficou fora ("N ativos sem resultados") e o que já

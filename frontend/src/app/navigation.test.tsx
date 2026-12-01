@@ -264,11 +264,20 @@ describe("Atalho da busca de funções", () => {
     expect(search).toHaveFocus();
   });
 
-  it("digitando num campo, a barra é texto e não atalho", async () => {
+  it("digitando num campo de texto, a barra é texto e não atalho", async () => {
+    const { user } = renderApp("mercado/seguidos");
+    const field = await screen.findByRole("combobox", { name: "Seguir um ativo da B3" });
+    await user.click(field);
+    await user.keyboard("/");
+    expect(window.location.hash).toBe("#/mercado/seguidos");
+  });
+
+  it("na abertura, com o foco no valor do aporte (campo só de números), a barra abre a busca", async () => {
     const { user } = renderApp();
     const amount = await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
-    await user.click(amount);
+    await waitFor(() => expect(amount).toHaveFocus());
     await user.keyboard("/");
-    expect(window.location.hash).toBe("#/aportar");
+    await waitFor(() => expect(window.location.hash).toBe("#/tudo"));
+    expect(amount).not.toBeInTheDocument();
   });
 });
