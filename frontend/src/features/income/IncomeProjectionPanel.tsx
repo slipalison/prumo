@@ -13,7 +13,7 @@ import type {
   ProjectionQuery,
 } from "../../api/projectionTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
-import { Disclosure } from "../../components/Disclosure";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
@@ -24,7 +24,8 @@ import { formatPercent, parseDecimal } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { formatPoints } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { peakMonth, projectionSubtitle, projectionTitle } from "./incomeStory";
+import { peakMonth, projectionReading, projectionSubtitle, projectionTitle } from "./incomeStory";
+import { INCOME_TERMS, withTerms } from "./termText";
 import "../objectives/projection.css";
 import "./incomeProjection.css";
 
@@ -51,17 +52,25 @@ const HORIZONS: ReadonlyArray<{ id: Horizon; label: string }> = [
   { id: "24", label: "24 meses" },
 ];
 
+/** O "como ler" da projeção: o que mede e como se lê a faixa (docs/design.md, "Como ler"). */
+const PROJECTION_MEASURES =
+  "Quanto a carteira de hoje pagaria por mês nos próximos 12 ou 24 meses se cada tipo de ativo seguir a premissa dele: o CDI esperado, o IPCA esperado ou a média do que pagou.";
+const PROJECTION_SCALE =
+  "O cenário base usa as premissas do Focus; o pessimista e o otimista tiram e somam a amplitude por ano. É cenário, não promessa: não conta compras, vendas nem cortes que ainda não aconteceram.";
+
 /**
  * A renda dos próximos 12 ou 24 meses em três cenários, por tipo de ativo: o
  * FII de papel acompanha o CDI esperado (Selic do Focus), o de tijolo o
- * reajuste pelo IPCA do Focus e o resto fica na média do que pagou.
+ * reajuste pelo IPCA do Focus e o resto fica na média do que pagou. É o
+ * conteúdo da página Renda › Projeção, em três blocos com título, todos
+ * abertos:
  *
- * Tudo à vista: o título é o cenário base, o subtítulo traz os outros dois
- * cenários, as barras mostram o mês a mês (o mês mais alto escrito), e embaixo
- * vêm a conta por tipo (de onde sai cada parte do cenário) e as premissas, com
- * a data do Focus (projeção é cenário com premissas à vista). Recolhidos ficam
- * só a lista por ativo (a conta de cada um) e "Trocar premissas", que refaz a
- * conta com as da pessoa.
+ * 1. o cenário: o título é o cenário base, o subtítulo traz os outros dois, as
+ *    barras mostram o mês a mês (o mês mais alto escrito), embaixo vêm a conta
+ *    por tipo e o "como ler" (o seu número ao lado da estimativa de hoje);
+ * 2. por ativo: a conta de cada um;
+ * 3. premissas: as que a conta usou, com a data do Focus, e o formulário que
+ *    refaz a conta com as da pessoa (sem gravar nada).
  */
 export function IncomeProjectionPanel() {
   const money = useMoney();
@@ -69,48 +78,69 @@ export function IncomeProjectionPanel() {
   const [overrides, setOverrides] = useState<Overrides>({});
   const projection = useIncomeProjection({ months, ...overrides });
   const data = projection.data;
+  const ready = data !== undefined && data.assets.length > 0;
+  const subtitle = data ? projectionSubtitle(data, money) : undefined;
 
   return (
-    <Panel
-      title={data ? projectionTitle(data, money) : "Renda projetada"}
-      subtitle={data ? projectionSubtitle(data, money) : undefined}
-      className="income-projection"
-      infoLabel="Como a renda é projetada"
-      info="Parte da estimativa acima (o que cada cota pagou em 12 meses, líquido do IR retido, vezes as cotas de hoje) e leva para a frente mês a mês, no mesmo calendário dos últimos 12 meses. FII de papel: a renda × o CDI esperado ÷ o CDI médio dos 12 meses que passaram. FII de tijolo: a renda × o IPCA esperado acumulado (o reajuste dos aluguéis). Ações e o resto: a média do que pagou (até 5 anos), sem crescimento. O pessimista e o otimista tiram e somam a amplitude por ano. É um cenário com premissas, não uma promessa; os pagamentos já anunciados estão em Próximos pagamentos."
-      actions={
-        <Segmented
-          label="Horizonte da projeção"
-          options={HORIZONS}
-          value={String(months) as Horizon}
-          onChange={(value) => setMonths(Number(value) as 12 | 24)}
-        />
-      }
-    >
-      {projection.isPending && <Skeleton height={160} radius={16} />}
-      {projection.isError && (
-        <p className="field__hint" role="alert">
-          Não consegui carregar a projeção agora. {errorMessage(projection.error)}
-        </p>
+    <>
+      <Panel
+        title={data ? projectionTitle(data, money) : "Renda projetada"}
+        subtitle={subtitle === undefined ? undefined : withTerms(subtitle, INCOME_TERMS)}
+        className="income-projection"
+        infoLabel="Como a renda é projetada"
+        info="Parte da estimativa da carteira de hoje (Renda › Proventos: o que cada cota pagou em 12 meses, líquido do IR retido, vezes as cotas de hoje) e leva para a frente mês a mês, no mesmo calendário dos últimos 12 meses. FII de papel: a renda × o CDI esperado ÷ o CDI médio dos 12 meses que passaram. FII de tijolo: a renda × o IPCA esperado acumulado (o reajuste dos aluguéis). Ações e o resto: a média do que pagou (até 5 anos), sem crescimento. O pessimista e o otimista tiram e somam a amplitude por ano. É um cenário com premissas, não uma promessa; os pagamentos já anunciados estão em Próximos pagamentos."
+        actions={
+          <Segmented
+            label="Horizonte da projeção"
+            options={HORIZONS}
+            value={String(months) as Horizon}
+            onChange={(value) => setMonths(Number(value) as 12 | 24)}
+          />
+        }
+      >
+        {projection.isPending && <Skeleton height={160} radius={16} />}
+        {projection.isError && (
+          <div className="income-projection__error" role="alert">
+            <p className="field__hint">Não consegui carregar a projeção agora. {errorMessage(projection.error)}</p>
+            <MagneticButton variant="ghost" magnetic={false} onClick={() => void projection.refetch()}>
+              Tentar de novo
+            </MagneticButton>
+          </div>
+        )}
+        {data && !ready && (
+          <p className="field__hint">
+            Nenhum ativo com estimativa de renda ainda: não há o que projetar. A projeção aparece quando os ativos que pagam proventos, cadastrados em{" "}
+            <a className="link-btn" href="#/carteira">
+              Carteira
+            </a>
+            , tiverem histórico de proventos.
+          </p>
+        )}
+        {data && ready && <Scenario data={data} money={money} />}
+      </Panel>
+
+      {data && ready && (
+        <Panel
+          title="Por ativo"
+          subtitle={`A conta de cada um dos ${data.assets.length} ativos nos três cenários, com o ponto de partida por mês`}
+          className="income-projection-assets"
+        >
+          <AssetTable data={data} money={money} />
+        </Panel>
       )}
-      {projection.data && (
-        <Loaded data={projection.data} overrides={overrides} onOverrides={setOverrides} />
+
+      {data && ready && (
+        <Panel title="Premissas" subtitle="O que a conta usou e, embaixo, outras taxas para refazê-la" className="income-projection-premises">
+          <PremisesLine premises={data.premises} months={data.months} />
+          <PremisesForm premises={data.premises} overrides={overrides} onOverrides={setOverrides} />
+        </Panel>
       )}
-    </Panel>
+    </>
   );
 }
 
-type LoadedProps = { data: IncomeProjection; overrides: Overrides; onOverrides: (next: Overrides) => void };
-
-function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
-  const money = useMoney();
-  if (data.assets.length === 0) {
-    return (
-      <p className="field__hint">
-        Nenhum ativo com estimativa de renda ainda: não há o que projetar. Quando houver histórico de proventos dos ativos,
-        a projeção aparece aqui.
-      </p>
-    );
-  }
+/** O cenário: as barras, a conta por tipo, quem ficou de fora e o "como ler". */
+function Scenario({ data, money }: Readonly<{ data: IncomeProjection; money: Money }>) {
   return (
     <div className="income-projection__body">
       <ProjectedBars months={data.months} conclusion={projectionTitle(data, money)} />
@@ -118,16 +148,8 @@ function Loaded({ data, overrides, onOverrides }: Readonly<LoadedProps>) {
         <Reconciliation data={data} money={money} />
         <GroupTable data={data} money={money} />
       </div>
-      <PremisesLine premises={data.premises} months={data.months} />
-      {data.missing.length > 0 && (
-        <p className="field__hint">Sem estimativa, fora da conta: {data.missing.join(", ")}.</p>
-      )}
-      <div className="income-projection__more">
-        <Disclosure summary="Por ativo" count={data.assets.length}>
-          <AssetTable data={data} money={money} />
-        </Disclosure>
-        <PremisesForm premises={data.premises} overrides={overrides} onOverrides={onOverrides} />
-      </div>
+      {data.missing.length > 0 && <p className="field__hint">Sem estimativa, fora da conta: {data.missing.join(", ")}.</p>}
+      <HowToRead measures={PROJECTION_MEASURES} scale={PROJECTION_SCALE} yours={projectionReading(data, money)} />
     </div>
   );
 }
@@ -447,9 +469,9 @@ function PremisesLine({ premises, months }: Readonly<{ premises: ProjectionPremi
   }[ipca.source];
   return (
     <ul className="income-projection__premises" aria-label="Premissas da projeção">
-      <li>{cdiText}.</li>
+      <li>{withTerms(`${cdiText}.`, [["CDI", "cdi"], ["Focus", "focus"]])}</li>
       {cdi.trailing_percent !== null && <li>Base do FII de papel: o CDI médio dos 12 meses que passaram, {pct(cdi.trailing_percent)}.</li>}
-      <li>{ipcaText}.</li>
+      <li>{withTerms(`${ipcaText}.`, [["IPCA", "ipca"]])}</li>
       <li>
         Cenários: {formatPoints(premises.scenario_spread_percent)} ao ano para cada lado
         {premises.spread_source === "informed" ? " (seu)" : " (padrão)"}.
@@ -479,7 +501,7 @@ function PremisesForm({
   overrides,
   onOverrides,
 }: Readonly<{ premises: ProjectionPremises; overrides: Overrides; onOverrides: (next: Overrides) => void }>) {
-  const ids = { cdi: useId(), ipca: useId(), spread: useId() };
+  const ids = { title: useId(), cdi: useId(), ipca: useId(), spread: useId() };
   const [fields, setFields] = useState<Fields>({
     cdi: toField(overrides.cdi),
     ipca: toField(overrides.ipca),
@@ -531,25 +553,26 @@ function PremisesForm({
   );
 
   return (
-    <Disclosure summary="Trocar premissas" count={changed ? "trocadas" : undefined}>
-      <form className="income-projection__form" onSubmit={apply} noValidate>
-        <p className="field__hint">Em branco, vale o Focus (ou o padrão). Uma taxa só para o período inteiro, em % ao ano. Nada é gravado.</p>
-        <div className="objective-form__grid">
-          {field("cdi", "CDI (% ao ano)", premises.cdi.end_percent === null ? "sem CDI" : `agora: ${pct(premises.cdi.end_percent)}`)}
-          {field("ipca", "IPCA (% ao ano)", `agora: ${pct(premises.ipca.annual_percent)}`)}
-          {field("spread", "Amplitude (pontos ao ano)", "padrão: 2")}
-        </div>
-        <div className="income-projection__actions">
-          <MagneticButton type="submit" magnetic={false} disabled={!valid}>
-            Refazer a conta
+    <form className="income-projection__form" onSubmit={apply} noValidate aria-labelledby={ids.title}>
+      <h3 id={ids.title} className="section-title">
+        Trocar premissas{changed && <span className="income-tag"> trocadas</span>}
+      </h3>
+      <p className="field__hint">Em branco, vale o Focus (ou o padrão). Uma taxa só para o período inteiro, em % ao ano. Nada é gravado.</p>
+      <div className="objective-form__grid">
+        {field("cdi", "CDI (% ao ano)", premises.cdi.end_percent === null ? "sem CDI" : `agora: ${pct(premises.cdi.end_percent)}`)}
+        {field("ipca", "IPCA (% ao ano)", `agora: ${pct(premises.ipca.annual_percent)}`)}
+        {field("spread", "Amplitude (pontos ao ano)", "padrão: 2")}
+      </div>
+      <div className="income-projection__actions">
+        <MagneticButton type="submit" magnetic={false} disabled={!valid}>
+          Refazer a conta
+        </MagneticButton>
+        {changed && (
+          <MagneticButton type="button" variant="ghost" magnetic={false} onClick={reset}>
+            Voltar ao Focus
           </MagneticButton>
-          {changed && (
-            <MagneticButton type="button" variant="ghost" magnetic={false} onClick={reset}>
-              Voltar ao Focus
-            </MagneticButton>
-          )}
-        </div>
-      </form>
-    </Disclosure>
+        )}
+      </div>
+    </form>
   );
 }

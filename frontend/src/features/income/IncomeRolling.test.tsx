@@ -52,7 +52,7 @@ function serve(incomes: FakeIncome[], target: number | null = null) {
 }
 
 async function openRolling() {
-  const rendered = renderApp("renda");
+  const rendered = renderApp("renda/historico");
   const views = await screen.findByRole("group", { name: "Visão do histórico" });
   const panel = views.closest("section") as HTMLElement;
   await rendered.user.click(within(views).getByRole("button", { name: "12 meses móveis" }));
@@ -133,7 +133,7 @@ describe("Renda: histórico, 12 meses móveis", () => {
     const first = await openRolling();
     await waitFor(() => expect(titleOf(first.panel)).toContain("A renda de 12 meses"));
     first.unmount();
-    const second = renderApp("renda");
+    const second = renderApp("renda/historico");
     const views = await screen.findByRole("group", { name: "Visão do histórico" });
     expect(within(views).getByRole("button", { name: "12 meses móveis" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(titleOf(views.closest("section") as HTMLElement)).toContain("A renda de 12 meses"));

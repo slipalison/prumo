@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TypicalAsset } from "../../api/typicalMonthsTypes";
 import { typicalAsset } from "../../test/typicalMonthsHandlers";
-import { assetTitle, calendarTitle, usualCounts, withHistory } from "./typicalMonthsStory";
+import { assetTitle, calendarTitle, TYPICAL_MEASURES, TYPICAL_SCALE, typicalReading, usualCounts, withHistory } from "./typicalMonthsStory";
 
 const monthly = typicalAsset("FICT11", "monthly");
 const half = typicalAsset("SEMI3", "half_yearly");
@@ -69,5 +69,33 @@ describe("assetTitle", () => {
 
   it("sem mês que se repita, diz isso", () => {
     expect(assetTitle({ months: monthly.months.map((m) => ({ ...m, years_paid: 1 })) })).toBe("Nenhum mês se repete em metade dos anos");
+  });
+});
+
+describe("typicalReading (o seu número do calendário típico)", () => {
+  it("vários ativos: a média por mês e o mês mais vazio", () => {
+    expect(typicalReading([monthly, half, quarterly])).toMatch(/^Em média, [\d,]+ dos 3 ativos costumam pagar em cada mês; o mês mais vazio, [a-zç]+, tem \d\.$/);
+  });
+
+  it("todo mês com o mesmo número de ativos", () => {
+    expect(typicalReading([monthly, typicalAsset("OUTRO11", "monthly")])).toBe("Todo mês, 2 dos 2 ativos costumam pagar.");
+  });
+
+  it("um ativo só: os meses dele, com e sem pausa", () => {
+    expect(typicalReading([monthly])).toBe("Todo mês do ano tem pagamento habitual desse ativo.");
+    expect(typicalReading([half])).toBe("2 dos 12 meses têm pagamento habitual desse ativo; nos outros 10, o histórico não mostra pagamento que se repita.");
+  });
+
+  it("nenhum mês que se repita, e sem dado", () => {
+    const irregular = { ...monthly, months: monthly.months.map((m) => ({ ...m, years_paid: 1, years_observed: 5 })) };
+    expect(typicalReading([irregular])).toBe("O ativo não tem um mês de pagamento que se repita em metade dos anos.");
+    expect(typicalReading([irregular, { ...irregular, symbol: "OUTRO11" }])).toBe("Nenhum dos 2 ativos tem um mês de pagamento que se repita em metade dos anos.");
+    expect(typicalReading([])).toBeUndefined();
+    expect(typicalReading([typicalAsset("XPTO3", "pending")])).toBeUndefined();
+  });
+
+  it("os textos do como ler e o seu número não dão conselho", () => {
+    const advice = /\b(compre|venda|barat[oa]s?|car[oa]s?|oportunidade|recomend\w*|você deve|evite|diversifique|saudável|bom|ruim)\b/i;
+    for (const text of [TYPICAL_MEASURES, TYPICAL_SCALE, typicalReading([monthly, half]), typicalReading([half])]) expect(text).not.toMatch(advice);
   });
 });

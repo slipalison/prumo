@@ -37,18 +37,25 @@ import {
   type AgendaFilter,
   type YearMonth,
 } from "./agendaText";
-import { NewsPanel } from "../news/NewsPanel";
 import { MonthCalendar } from "./MonthCalendar";
+import { withTerms, type TermMark } from "../income/termText";
 
-type View = "timeline" | "calendar" | "news";
+/** O termo que a resposta do topo apresenta. */
+const AGENDA_TERMS: readonly TermMark[] = [
+  ["datas com", "data-com"],
+  ["data com", "data-com"],
+];
 
-/** As visões que mostram a agenda de eventos (a de notícias tem a própria lista). */
-type EventsView = Exclude<View, "news">;
+type View = "timeline" | "calendar";
 
+/**
+ * As duas visões da agenda de eventos. As notícias não são uma visão dela (não
+ * têm data futura nem os filtros daqui): são a página Agenda › Notícias dos
+ * seus ativos.
+ */
 const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
   { id: "calendar", label: "Calendário" },
-  { id: "news", label: "Notícias" },
 ];
 
 const VIEW_IDS = VIEWS.map((view) => view.id);
@@ -110,12 +117,14 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
   // O "hoje" que vale é o do servidor (Brasília): se o relógio daqui discorda, a consulta segue o dele.
   const [today, setToday] = useState(todayInBrazil);
   const period = periodOf(view, scope, month, today);
-  const agenda = useAgenda(period.from, period.to, view !== "news");
+  const agenda = useAgenda(period.from, period.to);
   const serverToday = agenda.data?.today;
   if (serverToday !== undefined && serverToday !== today) setToday(serverToday);
 
   const shown = useMemo(() => agenda.data?.events.filter((e) => passes(e, filter)) ?? [], [agenda.data, filter]);
-  const summary = view !== "news" && agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
+  const answer = agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
+  // A primeira "data com" da resposta ganha a explicação no lugar (o chip e o selo são botões e valores: não levam a marca).
+  const summary = answer === undefined ? undefined : withTerms(answer, AGENDA_TERMS);
 
   return (
     <Page className="agenda">
@@ -126,24 +135,23 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
         info={
           <>
             Só os ativos da sua carteira: data com e pagamento dos proventos (o líquido, como na Renda), o provento anunciado
-            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. Em
-            Notícias, as manchetes desses ativos (título, veículo, data e link). Informa, não recomenda.
+            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. As
+            manchetes desses ativos estão na página ao lado, Notícias dos seus ativos. Informa, não recomenda.
           </>
         }
         // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.
         actions={<Segmented label="Como ver a agenda" options={VIEWS} value={view} onChange={setView} />}
       />
 
-      {view === "news" && <NewsPanel portfolio={portfolio} />}
-      {view !== "news" && agenda.isPending && <Skeleton height={240} radius={22} />}
-      {view !== "news" && agenda.isError && (
+      {agenda.isPending && <Skeleton height={240} radius={22} />}
+      {agenda.isError && (
         <GlassCard as="section" className="state-card" role="alert">
           <h2 className="state-card__title">Não consegui carregar a agenda</h2>
           <p className="state-card__text">{errorMessage(agenda.error)}</p>
           <MagneticButton onClick={() => void agenda.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {view !== "news" && agenda.data && (
+      {agenda.data && (
         <Loaded
           agenda={agenda.data}
           events={shown}
@@ -162,7 +170,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
 }
 
 type PeriodNavProps = {
-  view: EventsView;
+  view: View;
   scope: Scope;
   onScope: (scope: Scope) => void;
   month: YearMonth | null;
@@ -223,7 +231,7 @@ type LoadedProps = {
   portfolio: Portfolio;
   filter: AgendaFilter;
   onFilter: (filter: AgendaFilter) => void;
-  view: EventsView;
+  view: View;
   period: Period;
   today: string;
   /** O período mudou e a consulta nova ainda não chegou: o anterior fica, apagado. */
@@ -298,7 +306,7 @@ type FiltersProps = {
 };
 
 function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<FiltersProps>) {
-  const ids = { cls: useId(), asset: useId() };
+  const ids = { types: useId(), cls: useId(), asset: useId() };
   const classes = useMemo(
     () => [...new Set(portfolio.assets.map((a) => a.asset_class))].sort((a, b) => CLASS_META[a].label.localeCompare(CLASS_META[b].label)),
     [portfolio.assets],
@@ -320,21 +328,26 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
 
   return (
     <section className="agenda-filters" aria-label="Filtros da agenda">
-      <fieldset className="chips agenda-filters__types" aria-label="Tipos de evento">
-        {FILTER_ORDER.map((type) => (
-          <button
-            key={type}
-            type="button"
-            className={cx("chip", "agenda-chip", `agenda-chip--${type}`, filter.types.has(type) && "is-active")}
-            aria-pressed={filter.types.has(type)}
-            onClick={() => toggle(type)}
-          >
-            <span className="chip__dot" aria-hidden="true" />
-            {EVENT_TYPE_LABEL[type]}
-            <span className="agenda-chip__count">{counts.get(type) ?? 0}</span>
-          </button>
-        ))}
-      </fieldset>
+      <div className="agenda-filters__types">
+        <span id={ids.types} className="field__label">
+          Tipo de evento
+        </span>
+        <fieldset className="chips" aria-labelledby={ids.types}>
+          {FILTER_ORDER.map((type) => (
+            <button
+              key={type}
+              type="button"
+              className={cx("chip", "agenda-chip", `agenda-chip--${type}`, filter.types.has(type) && "is-active")}
+              aria-pressed={filter.types.has(type)}
+              onClick={() => toggle(type)}
+            >
+              <span className="chip__dot" aria-hidden="true" />
+              {EVENT_TYPE_LABEL[type]}
+              <span className="agenda-chip__count">{counts.get(type) ?? 0}</span>
+            </button>
+          ))}
+        </fieldset>
+      </div>
       <div className="agenda-filters__selects">
         <div className="field">
           <label htmlFor={ids.cls} className="field__label">

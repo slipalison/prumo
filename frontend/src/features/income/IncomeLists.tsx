@@ -94,7 +94,18 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
   const toast = useToast();
 
   if (events.length === 0) {
-    return <p className="field__hint">{filteredBy ? `Nenhum provento lançado de ${filteredBy}.` : "Nenhum provento lançado ainda."}</p>;
+    if (filteredBy) return <p className="field__hint">{`Nenhum provento lançado de ${filteredBy}.`}</p>;
+    // Em "Todas" não há o botão de lançar (lançar vale numa carteira): só o fato.
+    if (readOnly) return <p className="field__hint">Nenhum provento lançado ainda.</p>;
+    return (
+      <p className="field__hint">
+        Nenhum provento lançado ainda. Lance um pelo botão “Lançar provento”, no alto, ou traga os da B3 em{" "}
+        <a className="link-btn" href="#/carteira/importar-b3">
+          Carteira › Importar da B3
+        </a>
+        .
+      </p>
+    );
   }
 
   const confirmRemove = (event: IncomeEvent) =>

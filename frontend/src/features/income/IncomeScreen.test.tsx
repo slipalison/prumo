@@ -31,7 +31,12 @@ async function openIncome() {
 /** Abre o ⓘ de nome `name` (a explicação só entra na tela quando a pessoa pede). */
 async function openTip(user: ReturnType<typeof userEvent.setup>, root: HTMLElement, name: string) {
   await user.click(within(root).getByRole("button", { name }));
-  return within(root).getByRole("status");
+  // Os termos do glossário também abrem num balão de status: vale o que tem texto (o que acabou de abrir).
+  const open = within(root)
+    .getAllByRole("status")
+    .filter((status) => (status.textContent ?? "") !== "");
+  expect(open).toHaveLength(1);
+  return open[0] as HTMLElement;
 }
 
 /** Abre a lista de proventos lançados, que fica recolhida. */
@@ -61,7 +66,10 @@ describe("Renda: sem proventos", () => {
     await openIncome();
     expect(await screen.findByRole("button", { name: "Definir meta" })).toBeInTheDocument();
     expect(screen.getByText("Nenhum pagamento a receber lançado. Lance os proventos anunciados para vê-los aqui.")).toBeInTheDocument();
-    expect(await screen.findByText("Nenhum provento lançado ainda.")).toBeInTheDocument();
+    // O livro está aberto, e vazio diz o que fazer, com o caminho.
+    const ledger = await screen.findByRole("region", { name: "Proventos lançados" });
+    expect(await within(ledger).findByText(/^Nenhum provento lançado ainda\. Lance um pelo botão/)).toBeInTheDocument();
+    expect(within(ledger).getByRole("link", { name: "Carteira › Importar da B3" })).toHaveAttribute("href", "#/carteira/importar-b3");
     expect(screen.queryByRole("group", { name: "Visão do histórico" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /pagou/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();

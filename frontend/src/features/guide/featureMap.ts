@@ -119,6 +119,14 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         keywords: ["dividendo", "JCP", "rendimento"],
       },
       {
+        key: "sempre.estimativa-por-ativo",
+        label: "Estimativa de renda por ativo",
+        where: "Renda › Proventos, “Ver todos os ativos” na estimativa",
+        description: "A lista inteira da estimativa: cotas, o que cada cota pagou em 12 meses, a renda por mês e a média de 5 anos de cada ativo.",
+        href: "#/renda",
+        keywords: ["estimativa", "renda por ativo", "média de 5 anos", "acima do habitual"],
+      },
+      {
         key: "sempre.declaracao",
         label: "Declaração anual para copiar",
         where: "Impostos › Declaração anual",

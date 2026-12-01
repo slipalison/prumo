@@ -162,37 +162,26 @@
   font-size: var(--text-sm);
 }
 
-/* O que se abre quando precisa: a conta de cada ativo e a troca das premissas. */
-.income-projection__more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-6);
-}
-
-/* Fechados, os dois recolheres dividem a linha; o que abre toma a linha toda. */
-.income-projection__more > .disclosure {
-  flex: 1 1 18rem;
-}
-
-.income-projection__more > .disclosure[open] {
-  flex-basis: 100%;
-}
-
-/* Fechado, o conteúdo não ocupa lugar nenhum (nem a largura da metade da linha). */
-.income-projection__more > .disclosure:not([open]) > .disclosure__body {
-  display: none;
-}
-
 /* A conta por tipo, à vista: a frase que liga a estimativa à projeção e a tabela. */
 .income-projection__account {
   display: grid;
   gap: var(--space-3);
 }
 
+/* As premissas que a conta usou e, embaixo, a troca delas: um bloco aberto. */
+.income-projection-premises .income-projection__premises {
+  margin-bottom: var(--space-4);
+}
+
 .income-projection__form {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-2);
+}
+
+.income-projection__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
 }
 
 .income-projection__actions {

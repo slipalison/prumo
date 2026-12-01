@@ -18,7 +18,7 @@ function heldSymbols(portfolio: Portfolio): string[] {
 }
 
 /**
- * A visão "Notícias" da Agenda: as manchetes dos ativos da carteira (da B3), da
+ * O painel de Agenda › Notícias dos seus ativos: as manchetes dos ativos da carteira (da B3), da
  * mais nova para a mais velha, com o filtro por ativo. O título é a conclusão
  * (quantas, e qual ativo aparece mais).
  */
@@ -72,9 +72,17 @@ export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
       </div>
       {items.length === 0 ? (
         <p className="field__hint">
-          {symbols.length === 0
-            ? "Você ainda não tem ativos da B3 na carteira."
-            : "Nenhuma manchete guardada ainda: a fonte é conferida a cada 6 horas, e só entra a que cita o ticker ou o nome do ativo."}
+          {symbols.length === 0 ? (
+            <>
+              Você ainda não tem ativos da B3 na carteira. As manchetes aparecem aqui quando houver um, cadastrado em{" "}
+              <a className="link-btn" href="#/carteira">
+                Carteira
+              </a>
+              .
+            </>
+          ) : (
+            "Nenhuma manchete guardada ainda: a fonte é conferida a cada 6 horas, e só entra a que cita o ticker ou o nome do ativo."
+          )}
         </p>
       ) : (
         <NewsList items={items} showSymbols={symbol === null} />

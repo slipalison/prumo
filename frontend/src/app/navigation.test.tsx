@@ -153,18 +153,20 @@ describe("Navegação em dois níveis", () => {
     expect(screen.queryByRole("navigation", { name: "Páginas de Aportar" })).not.toBeInTheDocument();
   });
 
-  it("a Agenda é área própria, a um clique, no endereço de sempre; a Renda fica só com os proventos", async () => {
+  it("a Agenda é área própria, a um clique, no endereço de sempre, com as notícias numa página ao lado; a Renda tem três páginas", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(within(main()).getByRole("link", { name: "Agenda" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Agenda da carteira" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/agenda");
-    expect(document.title).toBe("Agenda · Prumo");
+    expect(document.title).toBe("Eventos · Agenda · Prumo");
     expect(within(main()).getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("navigation", { name: "Páginas de Agenda" })).not.toBeInTheDocument();
+    const agendaPages = screen.getByRole("navigation", { name: "Páginas de Agenda" });
+    expect(within(agendaPages).getAllByRole("link").map((link) => link.textContent)).toEqual(["Eventos", "Notícias dos seus ativos"]);
     await user.click(within(main()).getByRole("link", { name: "Renda" }));
     await screen.findByRole("heading", { level: 1, name: "Quanto sua carteira paga?" });
-    expect(screen.queryByRole("navigation", { name: "Páginas de Renda" })).not.toBeInTheDocument();
+    const incomePages = screen.getByRole("navigation", { name: "Páginas de Renda" });
+    expect(within(incomePages).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["#/renda", "#/renda/historico", "#/renda/projecao"]);
   });
 
   it.each(NAV_AREAS.filter((area) => area.pages.length > 1).map((area) => [area.label, area] as const))(

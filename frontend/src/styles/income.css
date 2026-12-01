@@ -61,8 +61,12 @@
   color: var(--text-muted);
 }
 
+/*
+ * O número da meta é contexto (o progresso é a barra): o único número dourado da
+ * primeira dobra é o "Recebido em 12 meses" (docs/design.md, Renda, hierarquia).
+ */
 .income-goal__value {
-  color: var(--gold-text);
+  color: var(--text);
   font-family: var(--font-display);
   font-size: clamp(1.6rem, 4vw, 2rem);
   font-weight: 700;
@@ -182,10 +186,6 @@
   .income-filter {
     min-height: var(--touch);
   }
-}
-
-.income-ledger__filter {
-  display: flex;
 }
 
 /* --- Barras mensais --- */
@@ -389,12 +389,20 @@
   flex-wrap: wrap;
 }
 
-/* Os proventos lançados: a lista, dentro do recolher. */
+/*
+ * O nome nunca encolhe abaixo de uma largura legível: estreito, o estado, o valor
+ * e a lixeira descem para a linha de baixo (sem isso, no celular, o nome virava
+ * uma coluna de 7 px, uma letra por linha).
+ */
+.income-row--event .income-row__who {
+  flex: 1 1 10rem;
+}
+
+/* Os proventos lançados: o livro, aberto no fim de Renda › Proventos. */
 .income-ledger {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-1);
 }
 
 /* --- Ano por mês (uma vista do histórico) --- */

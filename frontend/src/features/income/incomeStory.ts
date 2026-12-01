@@ -43,6 +43,30 @@ export function incomeAnswer(summary: Pick<IncomeSummary, "total_12m" | "monthly
   return "Nenhum provento recebido em 12 meses.";
 }
 
+// ------------------------------------------------------------ histórico (a página)
+
+/**
+ * A resposta da página Renda › Histórico, sob a pergunta "Como a renda
+ * evoluiu?": desde quando o livro tem provento, quanto entrou ao todo e o ano
+ * que mais rendeu (o de hoje, se for ele, "até aqui": ainda está pela metade).
+ * Não repete o título das barras, que compara os últimos 12 meses. Sem
+ * provento no livro, `undefined` (a página diz o que fazer).
+ */
+export function historyAnswer(summary: Pick<IncomeSummary, "years" | "today">, money: Money): string | undefined {
+  const years = summary.years.filter((y) => y.total > 0).sort((a, b) => a.year - b.year);
+  const first = years[0];
+  if (!first) return undefined;
+  const total = years.reduce((sum, y) => sum + y.total, 0);
+  const current = Number(summary.today.slice(0, 4));
+  if (years.length === 1) {
+    const span = first.year === current ? `Em ${first.year}, até aqui,` : `Em ${first.year}`;
+    return `${span} entraram ${money.compact(total)}: é o único ano com provento no livro.`;
+  }
+  const top = years.reduce((best, y) => (y.total > best.total ? y : best), first);
+  const topText = top.year === current ? `${top.year}, até aqui` : String(top.year);
+  return `Desde ${first.year} entraram ${money.compact(total)}; o ano de mais renda foi ${topText}, com ${money.compact(top.total)}.`;
+}
+
 // ------------------------------------------------------------ mês a mês
 
 /** Os meses fechados: antes do mês de hoje (o de hoje ainda recebe e tem o a receber). */
@@ -185,6 +209,28 @@ export function peakMonth(months: readonly { base: number }[]): number | null {
     }
   }
   return best;
+}
+
+/**
+ * O "O seu número" da projeção (docs/design.md, "Como ler"): o que o cenário
+ * base quer dizer perto da estimativa de hoje (a carteira de hoje, pelo que
+ * cada cota pagou em 12 meses) e quanto a faixa abre por mês. Não repete o
+ * título, que dá o total e a média. Sem ativo com estimativa, `undefined`.
+ */
+export function projectionReading(data: Pick<IncomeProjection, "totals" | "premises" | "assets" | "estimate_monthly">, money: Money): string | undefined {
+  if (data.assets.length === 0) return undefined;
+  const horizon = data.premises.horizon_months;
+  const average = data.totals.base / horizon;
+  const band = `entre o pessimista e o otimista, de ${money.brl(data.totals.low / horizon)} a ${money.brl(data.totals.high / horizon)} por mês`;
+  const today = data.estimate_monthly;
+  if (today <= 0) return `No cenário base, a carteira de hoje pagaria ${money.brl(average)} por mês em média; ${band}.`;
+  const change = (average / today - 1) * 100;
+  const reference = `da estimativa de hoje (${money.brl(today)} por mês)`;
+  const lead =
+    Math.abs(change) < CHANGE_EPSILON
+      ? `No cenário base, a renda média por mês fica no nível ${reference}`
+      : `No cenário base, a renda média por mês fica ${formatPercent(Math.abs(change), 0)} ${change > 0 ? "acima" : "abaixo"} ${reference}`;
+  return `${lead}; ${band}.`;
 }
 
 // ------------------------------------------------------------ histórico

@@ -14,11 +14,14 @@ import { AllFeaturesScreen } from "../features/guide/AllFeaturesScreen";
 import { GlossaryScreen } from "../features/guide/GlossaryScreen";
 import { ImportB3Screen } from "../features/importB3/ImportB3Screen";
 import { IconIncome } from "../features/income/IncomeIcon";
+import { IncomeHistoryScreen } from "../features/income/IncomeHistoryScreen";
+import { IncomeProjectionScreen } from "../features/income/IncomeProjectionScreen";
 import { IncomeScreen } from "../features/income/IncomeScreen";
 import { IncomeAutoScreen } from "../features/incomeAuto/IncomeAutoScreen";
 import { FollowsScreen } from "../features/market/FollowsScreen";
 import { MarketAssetRoute } from "../features/market/MarketAssetRoute";
 import { ScreenerScreen } from "../features/market/ScreenerScreen";
+import { NewsScreen } from "../features/news/NewsScreen";
 import { ObjectivesScreen } from "../features/objectives/ObjectivesScreen";
 import { PerformanceScreen } from "../features/performance/PerformanceScreen";
 import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
@@ -121,22 +124,36 @@ export const NAV_AREAS = [
       {
         id: "proventos",
         label: "Proventos",
-        description: "O que você recebeu e vai receber: mês a mês contra a meta, quem pagou, o histórico, os meses típicos e a projeção.",
+        description: "O que você recebeu e vai receber: a meta, mês a mês, os próximos pagamentos, quem pagou, a estimativa da carteira de hoje e os proventos lançados.",
         keywords: [
           "dividendos",
           "JCP",
           "rendimentos",
           "lançar provento",
+          "proventos lançados",
+          "apagar provento",
           "meta de renda",
           "yield on cost",
           "quem pagou",
-          "mapa de calor",
-          "projeção de renda",
-          "meses que pagam",
           "próximos pagamentos",
+          "a receber",
           "estimativa",
         ],
         Screen: IncomeScreen,
+      },
+      {
+        id: "historico",
+        label: "Histórico",
+        description: "Como a renda evoluiu: barras, mapa de calor, ano por mês e 12 meses móveis, e os meses em que cada ativo costuma pagar.",
+        keywords: ["histórico de proventos", "mapa de calor", "ano por mês", "12 meses móveis", "meses que pagam", "meses típicos", "data com", "bruto", "DY", "evolução"],
+        Screen: IncomeHistoryScreen,
+      },
+      {
+        id: "projecao",
+        label: "Projeção",
+        description: "Quanto a carteira de hoje pode pagar nos próximos 12 ou 24 meses, em três cenários, por tipo e por ativo, com as premissas à vista.",
+        keywords: ["projeção de renda", "cenários", "pessimista", "otimista", "premissas", "Focus", "CDI", "IPCA", "renda futura"],
+        Screen: IncomeProjectionScreen,
       },
     ],
   },
@@ -150,10 +167,17 @@ export const NAV_AREAS = [
     pages: [
       {
         id: "eventos",
-        label: "Agenda",
-        description: "O que vem para os seus ativos: data com e pagamento de proventos, resultados, fatos relevantes e notícias, em linha do tempo ou calendário.",
-        keywords: ["calendário", "linha do tempo", "notícias", "data com", "pagamento", "resultados", "fato relevante", "feriado", "eventos"],
+        label: "Eventos",
+        description: "O que vem para os seus ativos: data com e pagamento de proventos, resultados, fatos relevantes e comunicados, em linha do tempo ou calendário.",
+        keywords: ["calendário", "linha do tempo", "data com", "pagamento", "resultados", "fato relevante", "feriado", "eventos", "fora do padrão", "assembleia"],
         Screen: AgendaScreen,
+      },
+      {
+        id: "noticias",
+        label: "Notícias dos seus ativos",
+        description: "As manchetes que citam os ativos da B3 da sua carteira, da mais nova para a mais velha, com o filtro por ativo.",
+        keywords: ["notícias", "manchetes", "imprensa", "jornal"],
+        Screen: NewsScreen,
       },
     ],
   },

@@ -410,6 +410,15 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     group: "renda",
     auto: false,
   },
+  {
+    id: "liquido-bruto",
+    term: "Líquido e bruto",
+    what: "Bruto é o provento anunciado; líquido é o que cai na conta depois do imposto retido na fonte.",
+    how: "Num JCP de R$ 100 anunciados com 15% retidos, o bruto é R$ 100 e o líquido, R$ 85; no dividendo e no rendimento de FII os dois costumam ser iguais.",
+    group: "renda",
+    aliases: ["líquido", "bruto", "líquidos", "brutos"],
+    auto: false,
+  },
 
   // ---------- Desempenho ----------
   {

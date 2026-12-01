@@ -1,6 +1,7 @@
 import { errorMessage } from "../../api/client";
 import { useTypicalMonths } from "../../api/typicalMonths";
 import type { TypicalAsset } from "../../api/typicalMonthsTypes";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
@@ -8,7 +9,8 @@ import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 import { isUsual, monthDetail, ratioText, typicalLevel, TYPICAL_LEVELS } from "../../lib/typicalMonths";
 import { TypicalMonthsNotes } from "./TypicalMonthsNotes";
-import { calendarTitle, CALENDAR_SUBTITLE, usualCounts, withHistory } from "./typicalMonthsStory";
+import { withTerms } from "./termText";
+import { calendarTitle, CALENDAR_SUBTITLE, TYPICAL_MEASURES, TYPICAL_SCALE, typicalReading, usualCounts, withHistory } from "./typicalMonthsStory";
 import "./typicalMonths.css";
 
 /** Do ativo que mais meses costuma pagar ao que menos; no empate, pelo símbolo. */
@@ -52,7 +54,7 @@ export function TypicalMonthsPanel() {
   const title = calendarTitle(assets);
 
   return (
-    <Panel title={title} subtitle={CALENDAR_SUBTITLE} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
+    <Panel title={title} subtitle={withTerms(CALENDAR_SUBTITLE, [["data com", "data-com"]])} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
       {ok.length > 0 && (
         <div className="typical__wrap">
           <table className="typical__table">
@@ -117,6 +119,7 @@ export function TypicalMonthsPanel() {
         </div>
       )}
       <TypicalMonthsNotes assets={assets} />
+      <HowToRead measures={TYPICAL_MEASURES} scale={TYPICAL_SCALE} yours={typicalReading(assets)} />
     </Panel>
   );
 }

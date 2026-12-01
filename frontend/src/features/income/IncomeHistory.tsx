@@ -15,6 +15,7 @@ import {
 import type { IncomeYear } from "../../api/incomeTypes";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
+import { Term } from "../../components/Term";
 import { ChartSkeleton, Skeleton } from "../../components/Skeleton";
 import {
   AMOUNT_LABEL,
@@ -36,6 +37,7 @@ import { HistoryBars } from "./HistoryBars";
 import { IncomeHeatmap } from "./IncomeHeatmap";
 import { IncomeRolling } from "./IncomeRolling";
 import { historyStory, rollingSubtitle, rollingTitle, type HistoryStory } from "./incomeStory";
+import { withTerms, type TermMark } from "./termText";
 import { YearTable } from "./YearTable";
 
 type View = "bars" | "heatmap" | "table" | "rolling";
@@ -70,14 +72,7 @@ const AMOUNTS = [
 const METRICS = [
   { id: "amount", label: "R$" },
   { id: "dy", label: "DY" },
-  {
-    id: "yoc",
-    label: (
-      <>
-        YoC<span className="sr-only"> (yield on cost)</span>
-      </>
-    ),
-  },
+  { id: "yoc", label: "Yield on cost" },
 ] as const;
 
 const INTERVAL_IN_CAPTION: Record<HistoryInterval, string> = {
@@ -101,6 +96,16 @@ const HEAT_SUBTITLE: Record<HeatMetric, string> = {
   dy: "DY do mês (provento ÷ patrimônio médio)",
   yoc: "Yield on cost do mês (provento ÷ custo médio)",
 };
+
+/**
+ * Os termos do subtítulo: o conjunto e as medidas do mapa. A data com e o
+ * líquido × bruto já estão marcados nos rótulos do recorte, logo acima.
+ */
+const HISTORY_TERMS: readonly TermMark[] = [
+  ["Proventos", "proventos"],
+  ["DY", "dy"],
+  ["Yield on cost", "yoc"],
+];
 
 /** O "Ano por mês" é o mapa de calor em reais, sem a cor: os mesmos números, a mesma data e o mesmo valor. */
 const yearsOf = (years: HeatYear[]): IncomeYear[] =>
@@ -181,6 +186,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
   const [group, setGroup] = useState<HistoryGrouping>("total");
   const [period, setPeriod] = useState<PeriodId>("24m");
   const [metric, setMetric] = useState<HeatMetric>("amount");
+  const ids = { view: useId(), cut: useId() };
   const history = useIncomeHistory({ interval: bucketSize, basis, group, value }, view === "bars");
   const monthly = useIncomeHistory({ interval: "month", basis, group: "total", value }, view === "rolling");
   const heatmap = useIncomeHeatmap({ basis, value }, view === "heatmap" || view === "table");
@@ -208,7 +214,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
   return (
     <Panel
       title={title}
-      subtitle={subtitle}
+      subtitle={subtitle === undefined ? undefined : withTerms(subtitle, HISTORY_TERMS)}
       className="income-history"
       info={
         <>
@@ -222,19 +228,47 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
         </>
       }
       infoLabel="Como ler o histórico"
-      actions={<Segmented label="Visão do histórico" options={VIEWS} value={view} onChange={setView} className={SEGMENTED} />}
     >
+      {/* Dois grupos com nome: o que se vê (a visão) e o recorte do dado (data, valor, intervalo, agrupar, período). */}
       <div className="income-history__controls">
-        <Segmented label="Data do provento" options={BASES} value={basis} onChange={setBasis} className={SEGMENTED} />
-        <Segmented label="Valor" options={AMOUNTS} value={value} onChange={setValue} className={SEGMENTED} />
-        {view === "bars" && (
-          <>
-            <Select label="Intervalo" value={bucketSize} options={HISTORY_INTERVALS} names={INTERVAL_LABEL} onChange={setBucketSize} />
-            <Select label="Agrupar por" value={group} options={HISTORY_GROUPINGS} names={GROUPING_LABEL} onChange={setGroup} />
-            <Select label="Período" value={period} options={PERIOD_IDS} names={PERIOD_NAMES} onChange={setPeriod} />
-          </>
-        )}
-        {view === "heatmap" && <Segmented label="Métrica do mapa" options={METRICS} value={metric} onChange={setMetric} className={SEGMENTED} />}
+        <div role="group" aria-labelledby={ids.view} className="income-history__group">
+          <span id={ids.view} className="income-history__group-label">
+            Ver como
+          </span>
+          <Segmented label="Visão do histórico" options={VIEWS} value={view} onChange={setView} className={SEGMENTED} />
+        </div>
+        <div role="group" aria-labelledby={ids.cut} className="income-history__group">
+          <span id={ids.cut} className="income-history__group-label">
+            Recorte
+          </span>
+          <div className="income-history__fields">
+            <span className="income-history__field">
+              <span className="income-history__label">
+                <Term id="data-com">Data</Term>
+              </span>
+              <Segmented label="Data do provento" options={BASES} value={basis} onChange={setBasis} className={SEGMENTED} />
+            </span>
+            <span className="income-history__field">
+              <span className="income-history__label">
+                <Term id="liquido-bruto">Valor</Term>
+              </span>
+              <Segmented label="Valor" options={AMOUNTS} value={value} onChange={setValue} className={SEGMENTED} />
+            </span>
+            {view === "bars" && (
+              <>
+                <Select label="Intervalo" value={bucketSize} options={HISTORY_INTERVALS} names={INTERVAL_LABEL} onChange={setBucketSize} />
+                <Select label="Agrupar por" value={group} options={HISTORY_GROUPINGS} names={GROUPING_LABEL} onChange={setGroup} />
+                <Select label="Período" value={period} options={PERIOD_IDS} names={PERIOD_NAMES} onChange={setPeriod} />
+              </>
+            )}
+            {view === "heatmap" && (
+              <span className="income-history__field">
+                <span className="income-history__label">Métrica</span>
+                <Segmented label="Métrica do mapa" options={METRICS} value={metric} onChange={setMetric} className={SEGMENTED} />
+              </span>
+            )}
+          </div>
+        </div>
       </div>
 
       {view === "bars" && (

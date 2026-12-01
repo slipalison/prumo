@@ -129,11 +129,16 @@
   background: var(--text-muted);
 }
 
+/* As notas por ativo, com título, logo acima do "como ler". */
+.typical__notes-block {
+  margin-top: var(--space-4);
+}
+
 .typical__notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);

@@ -20,17 +20,14 @@ import { AddIncomeSheet } from "./AddIncomeSheet";
 import { PendingEventsCard } from "../incomeAuto/PendingEvents";
 import { unusualIncomeTag } from "../agenda/incomeTagSlot";
 import { EstimateCard } from "./EstimateCard";
-import { FoldPanel } from "./FoldPanel";
 import { IncomeGoalCard } from "./IncomeGoalCard";
-import { IncomeProjectionPanel } from "./IncomeProjectionPanel";
-import { IncomeHistory } from "./IncomeHistory";
-import { TypicalMonthsPanel } from "./TypicalMonthsPanel";
 import { CHANGE_EPSILON, changePercent, incomeAnswer, monthlySubtitle, monthlyTitle } from "./incomeStory";
 import { EventList, UpcomingList } from "./IncomeLists";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
+import { INCOME_TERMS, withTerms } from "./termText";
 import { FilterChip } from "./FilterChip";
 import { PayerExplorer } from "./PayerExplorer";
 
@@ -87,7 +84,6 @@ const eventPayerKey = (event: IncomeEvent) => event.asset_id ?? event.symbol ?? 
 
 function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   const money = useMoney();
-  const hasLedger = summary.years.length > 0;
   const hasPayers = summary.by_payer.length > 0;
   // O pagador que filtra as listas de pagamento (escolhido em "Quem pagou"). Se ele
   // sumiu do resumo (apagaram o último provento), o filtro some junto.
@@ -117,7 +113,7 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
 
       {/* O mês a mês e o que vem aí têm a mesma altura: a lista de pagamentos rola por dentro. */}
       <Grid cols="main-aside" className="income-mid">
-        <Panel title={monthly} subtitle={monthlySubtitle(summary.months)} className="income-chart">
+        <Panel title={monthly} subtitle={withTerms(monthlySubtitle(summary.months), INCOME_TERMS)} className="income-chart">
           <MonthlyBars months={summary.months} today={summary.today} goal={goal} conclusion={monthly} />
         </Panel>
         <div className="income-side">
@@ -139,26 +135,35 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
         </Grid>
       )}
 
-      {hasLedger && <IncomeHistory monthlyGoal={goal} />}
-
-      <TypicalMonthsPanel />
-
-      <IncomeProjectionPanel />
-
-      <FoldPanel title="Proventos lançados" count={recentShown ? recentShown.length : undefined}>
+      {/* O livro, aberto: é onde se confere e se apaga o que foi lançado (o botão do topo lança). */}
+      <Panel
+        title="Proventos lançados"
+        subtitle={ledgerSubtitle(recentShown?.length)}
+        className="income-ledger-panel"
+        actions={chip}
+      >
         <div className="income-ledger">
-          {payer && (
-            <div className="income-ledger__filter">
-              <FilterChip label={payer.label} onClear={clear} />
-            </div>
-          )}
           {recent.isPending && <Skeleton height={56} radius={16} />}
-          {recent.isError && <p className="field__hint">Não consegui carregar os proventos agora.</p>}
+          {recent.isError && (
+            <p className="field__hint" role="alert">
+              Não consegui carregar os proventos agora.{" "}
+              <button type="button" className="link-btn" onClick={() => void recent.refetch()}>
+                Tentar de novo
+              </button>
+            </p>
+          )}
           {recentShown && <EventList events={recentShown} {...(payer ? { filteredBy: payer.label } : {})} />}
         </div>
-      </FoldPanel>
+      </Panel>
     </>
   );
+}
+
+/** O que a lista de lançados mostra: os mais recentes, até `RECENT`. */
+function ledgerSubtitle(count: number | undefined): string | undefined {
+  if (count === undefined || count === 0) return undefined;
+  if (count >= RECENT) return `Os ${RECENT} mais recentes, do mais novo para o mais velho`;
+  return `${count} ${plural(count, ["provento", "proventos"])}, do mais novo para o mais velho`;
 }
 
 /** Quantos pagamentos a receber a lista traz: o servidor manda até 20. */

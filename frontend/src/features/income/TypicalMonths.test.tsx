@@ -25,7 +25,7 @@ beforeEach(() => window.localStorage.clear());
 
 /** O calendário da Renda, pela tabela dele. */
 async function calendar() {
-  const rendered = renderApp("renda");
+  const rendered = renderApp("renda/historico");
   const table = await screen.findByRole("table", { name: /Em quantos dos últimos 5 anos cada ativo teve data com em cada mês/ });
   return { ...rendered, table, panel: table.closest("section") as HTMLElement };
 }
@@ -70,7 +70,9 @@ describe("Renda: calendário típico da carteira", () => {
     expect(plain(panel.querySelector(".panel__title")?.textContent ?? "")).toBe(
       "Algum ativo costuma pagar em todos os meses; junho reúne mais: 4 de 4 ativos",
     );
-    expect(within(panel).getByText(/Em quantos dos últimos 5 anos cada ativo teve data com em cada mês; cor mais forte/)).toBeInTheDocument();
+    expect(panel).toHaveTextContent(/Em quantos dos últimos 5 anos cada ativo teve data com em cada mês; cor mais forte/);
+    // "data com" ganha a explicação no subtítulo.
+    expect(within(panel).getAllByRole("button", { name: "data com" })).toHaveLength(1);
     expect(within(panel).getByText(/pagou também nos últimos 12 meses/)).toBeInTheDocument();
     expect(within(panel).getByText("Mês da data com; é o histórico, não promessa.")).toBeInTheDocument();
   });
@@ -78,7 +80,7 @@ describe("Renda: calendário típico da carteira", () => {
   it("as notas dizem o histórico curto, a mudança de ritmo, quem ainda não tem histórico e quem não pagou", async () => {
     server.use(...typicalMonthsHandlers(portfolio()));
     const { panel } = await calendar();
-    const notes = within(panel).getByRole("list", { name: "Notas sobre o histórico" });
+    const notes = within(panel).getByRole("region", { name: "Notas sobre o histórico" });
     expect(within(notes).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "NOVA3: o histórico tem 2 anos e 8 meses: cada mês conta só os anos que existem.",
       "MUDA11: pagava em 12 meses por ano; nos últimos 12 meses, em 2.",
@@ -102,8 +104,8 @@ describe("Renda: calendário típico da carteira", () => {
 
   it("sem ativo que pague, o painel não aparece", async () => {
     server.use(...typicalMonthsHandlers([]));
-    renderApp("renda");
-    await screen.findByRole("heading", { name: "Quanto sua carteira paga?" });
+    renderApp("renda/historico");
+    await screen.findByRole("heading", { name: "Como a renda evoluiu?" });
     await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
     expect(screen.queryByRole("table", { name: /data com em cada mês/ })).toBeNull();
     expect(screen.queryByText("Meses em que os ativos costumam pagar")).toBeNull();
@@ -111,13 +113,13 @@ describe("Renda: calendário típico da carteira", () => {
 
   it("se o histórico não carrega, diz o que houve", async () => {
     server.use(http.get("/api/v1/income/typical-months", () => HttpResponse.json({ detail: "falhou" }, { status: 500 })));
-    renderApp("renda");
+    renderApp("renda/historico");
     expect(await screen.findByText(/Não consegui carregar o histórico de proventos dos ativos/)).toBeInTheDocument();
   });
 
   it("só ativos sem histórico: o painel diz o que falta, sem grade", async () => {
     server.use(...typicalMonthsHandlers([typicalAsset("XPTO3", "pending", 0, "a-xpto")]));
-    renderApp("renda");
+    renderApp("renda/historico");
     expect(await screen.findByText("XPTO3", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("Meses em que os ativos costumam pagar")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: /data com em cada mês/ })).toBeNull();
@@ -143,7 +145,8 @@ describe("Folha do ativo: meses em que costuma pagar", () => {
     expect(cells).toHaveLength(12);
     expect(plain(cells[5]?.textContent ?? "")).toMatch(/^jun5\/5R\$ \d+,\d\ddia \d+/);
     expect(cells[0]?.textContent).toMatch(/^jan–/);
-    expect(within(region).getByText("Mês da data com; é o histórico, não promessa.")).toBeInTheDocument();
+    expect(region).toHaveTextContent("Mês da data com; é o histórico, não promessa.");
+    expect(within(region).getByRole("button", { name: "data com" })).toBeInTheDocument();
   });
 
   it("manda listed_on_b3 quando o ativo é um ETF ou BDR da B3", async () => {

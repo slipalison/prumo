@@ -252,6 +252,9 @@ describe("várias carteiras: \"Todas\"", () => {
     expect(await screen.findByRole("heading", { name: "Quanto sua carteira paga?" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lançar provento/ })).not.toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Para lançar ou apagar um provento, escolha uma");
+    // O livro fica aberto também em "Todas", só para ler: sem lixeira.
+    expect(await screen.findByRole("region", { name: "Proventos lançados" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Apagar provento/ })).not.toBeInTheDocument();
 
     act(() => {
       window.location.hash = "#/ajustes/metas";
@@ -282,6 +285,9 @@ describe("várias carteiras: \"Todas\"", () => {
 
   it.each([
     "agenda",
+    "agenda/noticias",
+    "renda/historico",
+    "renda/projecao",
     "desempenho",
     "desempenho/risco",
     "analise/resultados",
