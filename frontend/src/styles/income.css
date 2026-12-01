@@ -1,6 +1,27 @@
 /* ================= Renda ================= */
 /* Desenho em docs/layout.md, seção 7.4. Só tokens de espaço e de movimento. */
 
+/* --- Entrada das páginas (Proventos, Histórico, Projeção) ---
+   Os blocos da página chegam em cascata, de cima para baixo (a mesma entrada
+   de `.m-enter`, base.css): o topo primeiro, o detalhe depois. Só na chegada
+   (`backwards`); quem pede menos movimento recebe tudo no lugar. */
+.page.income > * {
+  animation: m-enter var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.page.income > :nth-child(2) {
+  --i: 1;
+}
+
+.page.income > :nth-child(3) {
+  --i: 2;
+}
+
+.page.income > :nth-child(n + 4) {
+  --i: 3;
+}
+
 /* --- Topo: a meta e os números lado a lado --- */
 
 .income-top__stats {
@@ -61,12 +82,21 @@
   color: var(--text-muted);
 }
 
+/*
+ * O número da meta é contexto (o progresso é a barra): o único número dourado da
+ * primeira dobra é o "Recebido em 12 meses" (docs/design.md, Renda, hierarquia).
+ */
 .income-goal__value {
-  color: var(--gold-text);
+  color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(1.6rem, 4vw, 2rem);
-  font-weight: 700;
+  /* O teto do número de `.stat` (o "Recebido em 12 meses", ao lado): os dois do
+     mesmo tamanho, e o recebido vence pela cor. Hierarquia por cor antes de
+     tamanho; a escala `--text-*` para em 1,05 rem, então o número repete o teto
+     de `.stat__value` (layout.css) em vez de inventar um passo. */
+  font-size: var(--text-2xl);
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
 .income-goal__per {
@@ -95,20 +125,22 @@
   font-weight: 600;
 }
 
+/* O trilho por superfície, sem borda: a barra dourada separa sozinha. */
 .income-progress {
   position: relative;
   height: 10px;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
   border-radius: var(--r-pill);
   background: var(--surface-sunken);
 }
 
+/* Inteira e escalada até a parte (`scaleX`, pelo componente): sem halo, o
+   dourado da barra já é o sinal. */
 .income-progress__fill {
+  width: 100%;
   height: 100%;
   border-radius: var(--r-pill);
   background: linear-gradient(90deg, var(--gold-2), var(--gold));
-  box-shadow: 0 0 14px var(--gold-glow);
 }
 
 /* A estimativa se lê diferente do recebido: listrada, não cheia. */
@@ -184,10 +216,6 @@
   }
 }
 
-.income-ledger__filter {
-  display: flex;
-}
-
 /* --- Barras mensais --- */
 
 .income-bars {
@@ -215,13 +243,8 @@
 
 .income-bars__axis {
   fill: var(--chart-label);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-}
-
-.income-bars__received,
-.income-bars__upcoming {
-  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 /* Cinza por padrão; o mês fechado que chegou à meta é a marca da mensagem. */
@@ -242,20 +265,9 @@
 /* O valor escrito sobre a barra (o maior e o menor mês, sem meta). */
 .income-bars__value {
   fill: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-/* O ponteiro acende o mês e apaga um pouco os outros. */
-.income-bars__svg:hover .income-bars__received,
-.income-bars__svg:hover .income-bars__upcoming {
-  opacity: 0.55;
-}
-
-.income-bars__svg g:hover > .income-bars__received,
-.income-bars__svg g:hover > .income-bars__upcoming {
-  opacity: 1;
 }
 
 .income-bars__hatch-bg {
@@ -286,7 +298,7 @@
 
 .income-bars__goal-label {
   fill: var(--chart-reference);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
 }
 
@@ -311,7 +323,7 @@
   display: inline-block;
   width: 16px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .income-legend__swatch--received {
@@ -330,10 +342,12 @@
 
 /* --- Listas --- */
 
+/* As listas separam por linha fina, como as tabelas da tela (Quem pagou, a
+   estimativa): antes cada linha era uma caixa funda, vinte caixas dentro do
+   painel. O ponteiro acende a linha pela superfície. */
 .income-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -344,10 +358,21 @@
   align-items: center;
   gap: var(--space-3);
   min-height: var(--row-height);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--surface-sunken);
   font-size: var(--text-md);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.income-row:last-child {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .income-row:hover {
+    background: var(--surface-hover);
+  }
 }
 
 .income-row__date {
@@ -373,11 +398,25 @@
   font-size: var(--text-xs);
 }
 
+/* O valor de cada linha na tinta de texto: o dourado da tela é do "Recebido em
+   12 meses" (o fato); vinte valores dourados empilhados competiam com ele. */
 .income-row__value {
-  color: var(--gold-text);
+  margin-left: auto;
+  color: var(--text);
   font-family: var(--font-display);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* "Recebido" é o estado comum do livro: só a palavra, sem a moldura da pílula.
+   O "A receber" e o "automático (B3)" ficam com a borda deles (tracejada,
+   pontilhada): a exceção se vê pela forma. */
+.income-ledger .income-tag:not(.income-tag--upcoming, .income-tag--auto) {
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--text-subtle);
+  letter-spacing: 0;
 }
 
 .income-row__confirm {
@@ -389,12 +428,20 @@
   flex-wrap: wrap;
 }
 
-/* Os proventos lançados: a lista, dentro do recolher. */
+/*
+ * O nome nunca encolhe abaixo de uma largura legível: estreito, o estado, o valor
+ * e a lixeira descem para a linha de baixo (sem isso, no celular, o nome virava
+ * uma coluna de 7 px, uma letra por linha).
+ */
+.income-row--event .income-row__who {
+  flex: 1 1 10rem;
+}
+
+/* Os proventos lançados: o livro, aberto no fim de Renda › Proventos. */
 .income-ledger {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-1);
 }
 
 /* --- Ano por mês (uma vista do histórico) --- */
@@ -824,9 +871,12 @@
   gap: var(--space-2);
 }
 
+/* Estimativa é contexto (o "~" e a etiqueta dizem): tinta de texto, não o
+   dourado do recebido. */
 .estimate__monthly {
-  color: var(--gold-text);
+  color: var(--text);
   font-family: var(--font-display);
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -976,20 +1026,21 @@
 
 /* --- A rosca de Quem pagou: o arco aceso engorda e os outros escurecem --- */
 
+/* O foco não leva anel: a pista é o arco que engorda, os outros que recuam e o
+   nome e o valor no meio (o mesmo destaque do ponteiro). Sem halo: o arco
+   aceso se distingue pela forma, não por brilho. */
 .payer-donut__arc {
   cursor: pointer;
   outline: none;
   transition:
     stroke-width var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out),
-    filter var(--dur-fast) var(--ease-out);
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .payer-donut[data-active] .payer-donut__arc:not([data-state="active"]) {
-  opacity: 0.4;
+  opacity: var(--chart-dim);
 }
 
 .payer-donut__arc[data-state="active"] {
   stroke-width: calc(var(--arc-thickness) + var(--arc-grow));
-  filter: drop-shadow(0 0 4px var(--text));
 }

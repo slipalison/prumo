@@ -14,6 +14,7 @@ async function openAsset(symbol: RegExp, name: string) {
   await screen.findByRole("heading", { name: "A carteira está na meta?" });
   await rendered.user.click(screen.getByRole("button", { name: symbol }));
   const dialog = await screen.findByRole("dialog", { name });
+  await rendered.user.click(within(dialog).getByRole("tab", { name: "Lançamentos" }));
   const ledger = within(dialog).getByRole("region", { name: "Lançamentos" });
   return { ...rendered, dialog, ledger };
 }
@@ -308,6 +309,7 @@ describe("Lançamentos com os valores ocultos", () => {
 
     await rendered.user.click(screen.getByRole("button", { name: /KNRI11/ }));
     const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    await rendered.user.click(within(dialog).getByRole("tab", { name: "Lançamentos" }));
     const ledger = within(dialog).getByRole("region", { name: "Lançamentos" });
     expect(await within(ledger).findAllByText(`${MASK_QUANTITY} cotas × ${MASK_BRL}`)).toHaveLength(2);
     expect(within(ledger).getByText("Preço médio").nextSibling).toHaveTextContent(MASK_BRL);

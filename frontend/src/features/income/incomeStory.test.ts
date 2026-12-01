@@ -10,6 +10,7 @@ import {
   estimateSubtitle,
   estimateTitle,
   estimateUnavailable,
+  historyAnswer,
   historyStory,
   historyWindows,
   incomeAnswer,
@@ -20,6 +21,7 @@ import {
   monthsAtGoal,
   payersTitle,
   peakMonth,
+  projectionReading,
   projectionSubtitle,
   projectionTitle,
 } from "./incomeStory";
@@ -377,5 +379,78 @@ describe("historyStory", () => {
   it("olho fechado: o valor sai com a máscara, o percentual fica", () => {
     const all = monthsFrom("2024-12", 24, (m) => [["total", m >= "2025-12" ? 120 : 100]]);
     expect(story(all, {}, hidden).title).toBe("Nos últimos 12 meses entraram R$ ••••, 20% acima dos 12 anteriores");
+  });
+});
+
+/** Palavras de conselho: o Prumo informa, não recomenda (docs/design.md, "Como ler"). */
+const ADVICE = /\b(compre|venda|vender|comprar|barat[oa]s?|car[oa]s?|oportunidade|recomend\w*|você deve|evite|reduza|aumente|diversifique|saudável|bom|ruim|melhor|pior)\b/i;
+
+describe("historyAnswer (a resposta de Renda › Histórico)", () => {
+  const year = (y: number, total: number) => ({ year: y, months: Array(12).fill(0), total });
+
+  it("desde quando há provento, quanto entrou e o ano de mais renda", () => {
+    expect(plain(historyAnswer({ today: TODAY, years: [year(2024, 3200), year(2025, 6100), year(2026, 5800)] }, money))).toBe(
+      "Desde 2024 entraram R$ 15,1 mil; o ano de mais renda foi 2025, com R$ 6,1 mil.",
+    );
+  });
+
+  it("o ano de hoje, se for o de mais renda, diz que ainda está pela metade", () => {
+    expect(plain(historyAnswer({ today: TODAY, years: [year(2025, 1000), year(2026, 1400)] }, money))).toBe(
+      "Desde 2025 entraram R$ 2,4 mil; o ano de mais renda foi 2026, até aqui, com R$ 1,4 mil.",
+    );
+  });
+
+  it("um ano só, e o de hoje", () => {
+    expect(plain(historyAnswer({ today: TODAY, years: [year(2026, 640)] }, money))).toBe(
+      "Em 2026, até aqui, entraram R$ 640,00: é o único ano com provento no livro.",
+    );
+    expect(plain(historyAnswer({ today: TODAY, years: [year(2024, 640), year(2025, 0)] }, money))).toBe(
+      "Em 2024 entraram R$ 640,00: é o único ano com provento no livro.",
+    );
+  });
+
+  it("sem provento no livro, nenhuma frase; com o olho fechado, nenhum real", () => {
+    expect(historyAnswer({ today: TODAY, years: [] }, money)).toBeUndefined();
+    expect(historyAnswer({ today: TODAY, years: [year(2025, 0)] }, money)).toBeUndefined();
+    expect(historyAnswer({ today: TODAY, years: [year(2025, 1000), year(2026, 1400)] }, hidden)).toBe(
+      "Desde 2025 entraram R$ ••••; o ano de mais renda foi 2026, até aqui, com R$ ••••.",
+    );
+  });
+});
+
+describe("projectionReading (o seu número da projeção)", () => {
+  const base = {
+    totals: { low: 2880, base: 3000, high: 3120 },
+    premises: { horizon_months: 12 } as IncomeProjection["premises"],
+    assets: [{}] as IncomeProjection["assets"],
+    estimate_monthly: 260,
+  };
+
+  it("com a estimativa de hoje como referência: abaixo, acima e no mesmo nível", () => {
+    expect(plain(projectionReading(base, money))).toBe(
+      "No cenário base, a renda média por mês fica 4% abaixo da estimativa de hoje (R$ 260,00 por mês); entre o pessimista e o otimista, de R$ 240,00 a R$ 260,00 por mês.",
+    );
+    expect(plain(projectionReading({ ...base, estimate_monthly: 200 }, money))).toMatch(/^No cenário base, a renda média por mês fica 25% acima da estimativa de hoje/);
+    expect(plain(projectionReading({ ...base, estimate_monthly: 250.5 }, money))).toMatch(/^No cenário base, a renda média por mês fica no nível da estimativa de hoje/);
+  });
+
+  it("sem estimativa de hoje (sem referência), só o cenário e a faixa", () => {
+    expect(plain(projectionReading({ ...base, estimate_monthly: 0 }, money))).toBe(
+      "No cenário base, a carteira de hoje pagaria R$ 250,00 por mês em média; entre o pessimista e o otimista, de R$ 240,00 a R$ 260,00 por mês.",
+    );
+  });
+
+  it("sem ativo para projetar, nenhuma frase; com o olho fechado, nenhum real e o percentual fica", () => {
+    expect(projectionReading({ ...base, assets: [] }, money)).toBeUndefined();
+    const masked = projectionReading(base, hidden) ?? "";
+    expect(masked).not.toMatch(/R\$\s*\d/);
+    expect(masked).toContain("4% abaixo");
+  });
+
+  it("nunca dá conselho", () => {
+    for (const estimate of [0, 200, 250, 260]) {
+      expect(projectionReading({ ...base, estimate_monthly: estimate }, money)).not.toMatch(ADVICE);
+    }
+    expect(historyAnswer({ today: TODAY, years: [{ year: 2025, months: [], total: 10 }] }, money)).not.toMatch(ADVICE);
   });
 });

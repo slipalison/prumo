@@ -55,10 +55,15 @@ describe("Ajustes → Proventos automáticos", () => {
     expect(screen.getByText(/Anúncios da B3 conferidos em .* A busca é diária\./)).toBeInTheDocument();
     expect(screen.getByText("Acompanhando: ITSA4, KNRI11.")).toBeInTheDocument();
     expect(screen.getByText(/XPTO11\. Esses continuam só com o que você lança/)).toBeInTheDocument();
+    // "Como funciona" fica aberto: as seis regras do que a chave liga, sem recolher.
+    const how = screen.getByRole("region", { name: "Como funciona" });
+    expect(within(how).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(how).getByText(/Apagar um automático é definitivo/)).toBeVisible();
+    expect(document.querySelector("main details")).toBeNull();
     expect(
       screen.getByText("A B3 anunciou bonificação de 2% em ITSA4 com data com 18/12/2025; lance no livro."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Você tinha 140 cotas na data com/)).toBeInTheDocument();
+    expect(screen.getByText(/Você tinha 140 cotas na/)).toBeInTheDocument();
     // A seção está na lista de Ajustes.
     expect(screen.getAllByText("Proventos automáticos").length).toBeGreaterThan(0);
   });
@@ -211,10 +216,22 @@ describe("Renda com os automáticos", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     server.use(...incomeAutoHandlers(sampleIncomeAuto({ pending_events: [sampleBonus()] })).handlers);
     renderApp("ajustes/proventos-automaticos");
-    expect(await screen.findByText(`Você tinha ${MASK_QUANTITY} cotas na data com.`, { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText(`Você tinha ${MASK_QUANTITY} cotas na`, { exact: false })).toBeInTheDocument();
     for (const text of everythingHeard()) {
       expect(text).not.toMatch(MONEY);
       expect(text).not.toMatch(/140/);
     }
   });
 });
+
+describe("Proventos automáticos: termos", () => {
+  it("explica desdobramento, grupamento e bonificação e a data com no lugar", async () => {
+    server.use(...incomeAutoHandlers(sampleIncomeAuto({ pending_events: [sampleBonus(), sampleBonus({ symbol: "KNRI11" })] })).handlers);
+    renderApp("ajustes/proventos-automaticos");
+    const events = await screen.findByRole("region", { name: "Eventos em ações" });
+    expect(within(events).getByRole("button", { name: "Desdobramento, grupamento e bonificação" })).toBeInTheDocument();
+    // Uma marca por bloco: a data com só leva o termo na primeira pendência.
+    expect(within(events).getAllByRole("button", { name: "data com" })).toHaveLength(1);
+  });
+});
+

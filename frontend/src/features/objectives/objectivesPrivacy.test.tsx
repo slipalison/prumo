@@ -72,8 +72,8 @@ describe("Objetivos com o olho fechado", () => {
     fireEvent.pointerMove(plot, { clientX: 100 });
     expectNoMoney();
     // A origem do rendimento cita a renda e o valor de hoje: mascarados também.
-    await user.click(within(active).getByRole("button", { name: "De onde vem cada premissa: Patrimônio total" }));
-    expect(await screen.findByText(/o da carteira de hoje:/)).toHaveTextContent(`${MASK_BRL} por mês de renda estimada sobre ${MASK_BRL}`);
+    await user.click(within(active).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Patrimônio total" }));
+    expect(await screen.findByText(/O da carteira de hoje:/)).toHaveTextContent(`${MASK_BRL} por mês de renda estimada sobre ${MASK_BRL}`);
     expectNoMoney();
   });
 

@@ -7,11 +7,15 @@
    (conferido em `incomeHistory.test.ts`); a cor só reforça o número escrito. */
 
 :root {
+  /* No escuro, os três passos de cima com menos croma (OKLCH, mesma luz e matiz):
+     a grade dos meses típicos tem metade das células no passo mais alto, e o
+     dourado cheio em centenas de células brigava com o dourado da mensagem
+     (as barras dos últimos 12 meses). A escala continua em ordem de luz. */
   --heat-1: #322f31;
   --heat-2: #554939;
-  --heat-3: #7e6842;
-  --heat-4: #ac8b4b;
-  --heat-5: #deb156;
+  --heat-3: #7c6847;
+  --heat-4: #a78c5a;
+  --heat-5: #d6b371;
   --heat-ink-1: #eef1f8;
   --heat-ink-2: #eef1f8;
   --heat-ink-3: #eef1f8;
@@ -49,23 +53,38 @@
 
 /* ---------- Escolhas ---------- */
 
+/* Os controles em dois grupos com nome: "Ver como" (a visão) e "Recorte" (o dado). */
 .income-history__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-6);
+  margin-bottom: var(--space-4);
+}
+
+.income-history__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.income-history__group-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.income-history__fields {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-3);
 }
 
 .income-history__segmented {
   flex-wrap: wrap;
-}
-
-/* Com quatro visões o seletor do cabeçalho passa da largura do celular: ele encolhe
-   até o painel e os botões quebram linha, em vez de a página rolar de lado. */
-.income-history .panel__actions:has(> .segmented) {
-  flex: 0 1 auto;
-  max-width: 100%;
 }
 
 .income-history__field {
@@ -81,7 +100,9 @@
 }
 
 .income-history__select {
-  min-height: 36px;
+  /* A altura do segmentado ao lado (36 px + a moldura dele): a linha do recorte
+     fica com uma altura só. */
+  min-height: calc(36px + 2 * var(--space-1));
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
@@ -90,15 +111,18 @@
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+    background var(--dur-fast) var(--ease-out);
 }
 
-.income-history__select:focus-visible {
-  outline: none;
-  border-color: color-mix(in srgb, var(--gold) 70%, transparent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 18%, transparent);
+/* O foco é o anel do produto (base.css), igual ao do segmentado ao lado; antes
+   era um halo dourado só deste campo. */
+@media (hover: hover) {
+  .income-history__select:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 @media (pointer: coarse) {
@@ -115,6 +139,7 @@
 }
 
 .history-bars__plot {
+  position: relative;
   min-width: 0;
 }
 
@@ -137,7 +162,7 @@
 
 .history-bars__axis {
   fill: var(--chart-label);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -155,7 +180,7 @@
 
 .history-bars__window-label {
   fill: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -168,20 +193,12 @@
   fill: transparent;
 }
 
-.history-bars__received,
-.history-bars__upcoming {
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-/* O ponteiro acende o intervalo e apaga um pouco os outros. */
-.history-bars__svg:hover .history-bars__received,
-.history-bars__svg:hover .history-bars__upcoming {
-  opacity: 0.55;
-}
-
-.history-bars__bar:hover > .history-bars__received,
-.history-bars__bar:hover > .history-bars__upcoming {
-  opacity: 1;
+/* O desenho é uma parada de Tab (as setas andam pelos intervalos): o anel
+   contorna o desenho. O recuo de quem não é apontado vem de `.chart-marks`. */
+.history-bars__svg:focus-visible {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 .history-legend {
@@ -237,7 +254,7 @@
 .heatmap__cell {
   height: var(--row-height);
   padding: 0 2px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   text-align: center;
   white-space: nowrap;
@@ -271,6 +288,21 @@
 .heatmap__swatch.heat-5 {
   background: var(--heat-5);
   color: var(--heat-ink-5);
+}
+
+/* Apontar uma célula acende a linha (o ano) e a coluna (o mês) dela; o resto
+   recua (`--chart-dim`: o número de quem recua continua legível). O cabeçalho
+   do cruzamento sobe para a tinta de texto. */
+.heatmap__cell {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.heatmap__table[data-pointing] .heatmap__cell:not(.is-cross) {
+  opacity: var(--chart-dim);
+}
+
+.heatmap__table th.is-cross {
+  color: var(--text);
 }
 
 /* O mês que ainda tem algo a receber: borda tracejada na cor do texto da
@@ -317,7 +349,7 @@
   display: inline-block;
   width: 14px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
   vertical-align: middle;
 }
 

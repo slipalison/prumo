@@ -1,6 +1,6 @@
 # Agenda
 
-A tela **Agenda** (`#/agenda`) junta, numa linha do tempo e num calendário
+A tela **Agenda** (`#/agenda`, área própria da navegação) junta, numa linha do tempo e num calendário
 mensal, o que acontece com os ativos que a pessoa **tem na carteira**: data com
 e pagamento dos proventos, o provento anunciado fora do padrão, o resultado
 entregue à CVM, fato relevante, comunicado ao mercado, aviso aos acionistas e

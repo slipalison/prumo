@@ -119,7 +119,8 @@ export function TransferForm({ asset, onDone }: Readonly<TransferFormProps>) {
         </p>
       )}
       <div className="transfer-form__actions">
-        <MagneticButton type="submit" magnetic={false} loading={transfer.isPending}>
+        {/* Soft: o botão principal da folha é o Salvar; esta é a ação do subformulário. */}
+        <MagneticButton type="submit" variant="soft" magnetic={false} loading={transfer.isPending}>
           Transferir
         </MagneticButton>
         <MagneticButton variant="ghost" magnetic={false} onClick={onDone}>

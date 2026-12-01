@@ -1,36 +1,28 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
+import { Term } from "../../components/Term";
+import { TermText } from "../../components/TermText";
 import { errorMessage } from "../../api/client";
 import { useNetWorth, usePerformance } from "../../api/performance";
 import type { BenchmarkCode, NetWorth, Performance, PerformancePeriod } from "../../api/performanceTypes";
 import { Swatch } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
-import { CountUp } from "../../components/CountUp";
 import { Delta } from "../../components/Delta";
 import { GlassCard } from "../../components/GlassCard";
+import { HowToReadToggle } from "../../components/HowToRead";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { signedPercentTick } from "../../lib/chartScale";
 import { cx } from "../../lib/cx";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
-import type { Money } from "../../lib/money";
-import { useMoney } from "../../lib/privacy";
-import { parseSection, useHash } from "../../lib/route";
-import { RISK_SECTION, RiskLink, RiskScreen } from "../risk/RiskScreen";
 import { AttributionPanel } from "./AttributionPanel";
 import { ClassReturnsPanel } from "./ClassReturnsPanel";
 import { NetWorthPanel } from "./NetWorthPanel";
 import "./performance.css";
-import { direction, excessOver, percentOf } from "../../lib/story";
-import {
-  cdiReturn,
-  periodLabel,
-  periodPhrase,
-  returnAnswer,
-  returnSubtitle,
-  returnTitle,
-} from "./performanceStory";
+import { excessOver, percentOf } from "../../lib/story";
+import { cdiReturn, periodLabel, periodPhrase, returnAnswer, returnRange, returnTitle } from "./performanceStory";
 import { VitalSignsSection } from "./VitalSignsSection";
 import { RETURN_PANEL, VITALS_PERIOD } from "./vitalSignsStory";
 import { YearByYearPanel } from "./YearByYearPanel";
@@ -63,11 +55,14 @@ const LINE: Record<"portfolio" | BenchmarkCode, Pick<ChartSeries, "label" | "col
   btc_brl: { label: "Bitcoin em reais", color: "var(--series-context)", dash: "1 4", weight: "context" },
 };
 
+/**
+ * Desempenho › Rentabilidade (`#/desempenho`); o Risco são as três páginas ao
+ * lado (`#/desempenho/risco` e as duas seguintes). Um resumo só antes do
+ * primeiro gráfico: os sinais vitais são a resposta da tela; os números de
+ * cada gráfico (a rentabilidade do período e desde o início; patrimônio,
+ * aplicado, ganho e proventos) moram junto do gráfico que os desenha.
+ */
 export function PerformanceScreen() {
-  return parseSection(useHash()) === RISK_SECTION ? <RiskScreen /> : <PerformanceOverview />;
-}
-
-function PerformanceOverview() {
   const [period, setPeriod] = useState<PerformancePeriod>("12m");
   const worth = useNetWorth(period);
   const perf = usePerformance(period);
@@ -78,28 +73,17 @@ function PerformanceOverview() {
   const answer = period === VITALS_PERIOD || !perf.data?.starts_on ? null : returnAnswer(perf.data, period);
 
   return (
-    <Page className="performance">
+    <Page className={cx("performance", (worth.isPlaceholderData || perf.isPlaceholderData) && "is-stale")}>
       <PageHeader
         title="Você está ganhando do CDI?"
         info="Rentabilidade pelo método de cotas: o aporte não conta como ganho, só o que o preço e os proventos fizeram."
         infoLabel="Sobre a tela Desempenho"
-        summary={answer ?? undefined}
+        // A resposta marca as siglas dela (CDI, p.p.); o título fica sem marca (o nome do título é a pergunta inteira).
+        summary={answer ? <TermText>{answer}</TermText> : undefined}
         actions={
           <>
-            <fieldset className="chips" aria-label="Período">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={cx("chip chip--quick", period === p.id && "is-active")}
-                  aria-pressed={period === p.id}
-                  onClick={() => setPeriod(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </fieldset>
-            <RiskLink />
+            <Segmented className="period-picker" label="Período" options={PERIODS} value={period} onChange={setPeriod} />
+            <HowToReadToggle />
           </>
         }
       />
@@ -149,14 +133,13 @@ function jumpTo(id: string) {
 }
 
 function Loaded({ worth, perf, period, onShowReturn }: LoadedProps) {
-  const money = useMoney();
   if (!perf.starts_on) {
     return (
       <GlassCard as="section" className="state-card">
         <h2 className="state-card__title">Ainda não há série</h2>
         <p className="state-card__text">
           A série do desempenho começa no primeiro lançamento da carteira. Cadastre seus ativos na{" "}
-          <a href="#/carteira">Carteira</a> ou importe o extrato da B3 em Ajustes: o histórico aparece desde a
+          <a href="#/carteira">Carteira</a> ou <a href="#/carteira/importar-b3">importe o extrato da B3</a>: o histórico aparece desde a
           primeira negociação.
         </p>
       </GlassCard>
@@ -186,12 +169,10 @@ function Loaded({ worth, perf, period, onShowReturn }: LoadedProps) {
           jumpTo(id);
         }}
       />
-      <section aria-label="Resumo do desempenho">
-        <StatStrip items={statsOf(perf, worth, period, money)} />
-      </section>
+      {/* A pergunta da tela primeiro: a rentabilidade contra os índices; ao lado, o patrimônio. */}
       <Grid cols={2}>
-        <NetWorthPanel worth={worth} period={period} />
         <ReturnCard perf={perf} period={period} />
+        <NetWorthPanel worth={worth} period={period} />
       </Grid>
       <Grid cols="aside-main" alignStart>
         <ClassReturnsPanel period={period} />
@@ -203,13 +184,12 @@ function Loaded({ worth, perf, period, onShowReturn }: LoadedProps) {
 }
 
 /**
- * Os números do topo: a rentabilidade do período escolhido no chip (a resposta
- * da tela, com o `Delta` contra o CDI do mesmo período) e a desde o início ao
- * lado (em "Tudo" as duas são a mesma, e fica uma), e o patrimônio de hoje.
- * Com o olho fechado, todo R$ sai pela máscara e o sinal do ganho também, para
- * não dizer o sentido; os percentuais ficam, como na Carteira.
+ * Os números do gráfico de rentabilidade: a do período escolhido no chip (a
+ * resposta da tela, com o `Delta` contra o CDI do mesmo período) e a desde o
+ * início ao lado (em "Tudo" as duas são a mesma, e fica uma). São percentuais:
+ * ficam à vista com o olho fechado, como na Carteira.
  */
-function statsOf(perf: Performance, worth: NetWorth, period: PerformancePeriod, money: Money): Stat[] {
+function returnStats(perf: Performance, period: PerformancePeriod): Stat[] {
   const items: Stat[] = [];
   if (perf.window) {
     const { from, to } = perf.window;
@@ -241,29 +221,7 @@ function statsOf(perf: Performance, worth: NetWorth, period: PerformancePeriod, 
       }),
     );
   }
-  const last = worth.points.at(-1);
-  if (last) {
-    items.push(
-      { id: "worth", label: "Patrimônio", value: <CountUp value={last.market_value} />, tone: "gold" },
-      { id: "invested", label: "Aplicado", value: money.brl(last.invested) },
-      {
-        id: "gain",
-        label: "Ganho",
-        value: `${money.hidden ? "" : gainSign(last.gain)}${money.brl(Math.abs(last.gain))}`,
-        info: "O ganho é o do preço; os proventos recebidos ficam ao lado e entram na rentabilidade.",
-        ...(money.hidden || direction(last.gain) === "flat" ? {} : { tone: direction(last.gain) as "up" | "down" }),
-      },
-      { id: "income", label: "Proventos", value: money.brl(last.income) },
-    );
-  }
   return items;
-}
-
-/** O sinal do ganho em R$: `+` na alta, `−` na baixa e nada no zero. */
-function gainSign(gain: number): string {
-  if (gain > 0) return "+";
-  if (gain < 0) return "−";
-  return "";
 }
 
 /** Uma rentabilidade contra o CDI do mesmo período (`excess`: a diferença composta de docs/desempenho.md). */
@@ -354,16 +312,30 @@ function ReturnCard({ perf, period }: Readonly<{ perf: Performance; period: Perf
     ),
   ].join(", ");
   const notes = indexNotes(perf);
+  const stats = returnStats(perf, period);
   return (
     <Panel
       title={title}
-      subtitle={returnSubtitle(perf)}
+      subtitle={
+        <>
+          Rentabilidade acumulada pelo <Term id="cotas">método de cotas</Term>
+          {perf.benchmarks.length > 0 && ", contra "}
+          {perf.benchmarks.map((b, index) => (
+            <Fragment key={b.code}>
+              {index > 0 && (index === perf.benchmarks.length - 1 ? " e " : ", ")}
+              <Term>{b.label}</Term>
+            </Fragment>
+          ))}
+          {returnRange(perf)}
+        </>
+      }
       info={notes ?? "Cada linha é a rentabilidade acumulada no período, a partir de zero no primeiro fechamento."}
       infoLabel="De quando é cada índice"
       className="return-card"
       id={RETURN_PANEL}
       tabIndex={-1}
     >
+      {stats.length > 0 && <StatStrip inset className="return-stats" items={stats} />}
       {perf.points.length > 1 ? (
         <LineChart
           dates={perf.points.map((p) => p.date)}

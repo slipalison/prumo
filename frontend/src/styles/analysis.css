@@ -1,5 +1,5 @@
 /*
- * Análise da carteira e Ajustes › Análise (docs/layout.md § 7.5). Mesma
+ * Análise da carteira e Ajustes › Regras da análise (docs/layout.md § 7.5). Mesma
  * linguagem do resto: vidro, números em Space Grotesk, cor sempre acompanhada
  * de texto (o estado de cada regra está escrito) e a barra de perfil distingue
  * renda fixa (listrada) de renda variável (lisa) sem depender da cor.
@@ -28,11 +28,68 @@
 /* Largo: o veredito à esquerda e as quatro pontuações em 2 × 2 ao lado. */
 @container page (min-width: 1100px) {
   .analysis__top {
-    grid-template-columns: minmax(340px, 1fr) minmax(0, 2fr);
+    grid-template-columns: minmax(340px, 1fr) minmax(0, 1.6fr);
   }
 
   .analysis__top .dim-scores {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* As pontuações e, embaixo, como lê-las. */
+.analysis__scores {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* O "como ler" dentro de um painel de borda a borda (as referências). */
+.references__reading {
+  margin: var(--space-3) var(--pad-panel) var(--pad-panel);
+}
+
+/* No cartão estreito do veredito o "como ler" ficava com o rótulo empilhado
+   sobre cada frase (três linhas a mais). Aqui o rótulo abre a frase, na mesma
+   linha, como um título corrido: o texto e a ordem são os mesmos. */
+.profile .how-to-read {
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+
+.profile .how-to-read__row {
+  display: block;
+}
+
+.profile .how-to-read__row + .how-to-read__row {
+  margin-top: var(--space-1);
+}
+
+.profile .how-to-read dt,
+.profile .how-to-read dd {
+  display: inline;
+}
+
+.profile .how-to-read dt::after {
+  content: " · ";
+  color: var(--text-subtle);
+}
+
+/* O "como ler" das pontuações, no celular: o mesmo título corrido (em vez do
+   rótulo empilhado sobre a frase). */
+@container (max-width: 460px) {
+  .analysis__reading .how-to-read__row {
+    display: block;
+  }
+
+  .analysis__reading dt,
+  .analysis__reading dd {
+    display: inline;
+  }
+
+  .analysis__reading dt::after {
+    content: " · ";
+    color: var(--text-subtle);
   }
 }
 
@@ -49,9 +106,12 @@
   min-width: 0;
 }
 
+/* O número do veredito é o foco da primeira dobra: um passo acima da escala de
+   texto (a escala vai até --text-lg; os números de destaque usam a família de
+   exibição em tamanho próprio, como .dim-score__percent). */
 .analysis__count {
   font-family: var(--font-display);
-  font-size: 1.35rem;
+  font-size: var(--text-2xl);
   font-weight: 650;
   line-height: 1.15;
 }
@@ -85,10 +145,32 @@
   text-transform: uppercase;
 }
 
+/* O nome da mistura e os dois percentuais numa linha, a barra embaixo: a
+   legenda fica ao lado do que nomeia e o cartão estreito ganha duas linhas. */
 .mix {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.mix > .mix__title,
+.mix > .mix__empty {
+  grid-column: 1;
+}
+
+.mix > .mix__empty {
+  grid-column: 1 / -1;
+}
+
+.mix > .mix__legend {
+  grid-row: 1;
+  grid-column: 2;
+  justify-content: flex-end;
+}
+
+.mix > .mix__bar {
+  grid-column: 1 / -1;
 }
 
 .mix__title {
@@ -139,7 +221,7 @@
   height: 10px;
   margin-right: 2px;
   border: 1px solid var(--border-strong);
-  border-radius: 3px;
+  border-radius: var(--r-2xs); /* amostra de legenda de 10 px: o raio do desenho, não da escala de contêiner */
   vertical-align: -1px;
 }
 
@@ -189,14 +271,21 @@
   gap: var(--space-2);
   min-width: 0;
   padding: var(--pad-panel);
-  transition:
-    translate var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+  transition: translate var(--dur-fast) var(--ease-out);
 }
 
-.dim-score:hover {
-  translate: 0 -2px;
-  box-shadow: var(--shadow-lg), var(--inner-light);
+/* O cartão leva até a dimensão: sobe 2 px no ponteiro (a borda de luz do
+   vidro já acompanha o ponteiro; sem sombra a mais) e volta ao lugar quando
+   pressionado. */
+@media (hover: hover) {
+  .dim-score:hover {
+    translate: 0 -2px;
+  }
+}
+
+.dim-score:has(.dim-score__jump:active) {
+  translate: 0 0;
+  transition-duration: var(--dur-instant);
 }
 
 .dim-score__head {
@@ -225,8 +314,7 @@
   height: 6px;
   overflow: hidden;
   border-radius: var(--r-pill);
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--chart-grid);
 }
 
 /* Pontuação não é dinheiro: a barra é neutra e o selo "N a ver" diz o estado. */
@@ -254,7 +342,7 @@
 }
 
 .dim-score__jump:focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -276,7 +364,7 @@
 }
 
 .dimension:focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -306,13 +394,134 @@
   font-size: var(--text-md);
 }
 
-.dimension__rest {
-  margin: 0 var(--space-3);
+/* Os grupos de regras de uma dimensão, pelo estado: o título do grupo
+   ("Pontos a ver · 6") no lugar do selo por linha. As tabelas do painel têm as
+   mesmas larguras de coluna, para se alinharem; o nome das colunas fica só no
+   primeiro grupo (nos outros, a linha do cabeçalho fica sem altura, com os
+   nomes para o leitor de tela). */
+.rule-group__title {
+  margin: 0;
+  padding: var(--space-3) var(--pad-panel) var(--space-1);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.rule-group--more {
   border-top: 1px solid var(--border);
 }
 
-.dimension__rest > .disclosure__body {
-  margin: 0 calc(-1 * var(--space-3));
+/* Contexto: os grupos ok, sem dado e desligadas ficam abertos, todos à vista,
+   mas pesam menos que os pontos a ver (o foco): título um passo abaixo, linha
+   compacta de uma linha só, frase em peso normal e tom atenuado
+   (hierarquia por peso e tom antes de tamanho). Densidade em vez de recolher. */
+.rule-group:not(.rule-group--warning) .rule-group__title {
+  padding-block: var(--space-2) 2px;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.rule-group:not(.rule-group--warning) .rule-table tbody th,
+.rule-group:not(.rule-group--warning) .rule-table tbody td {
+  height: auto;
+  padding-block: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.rule-group:not(.rule-group--warning) .rule-table tbody th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.rule-group:not(.rule-group--warning) .rule-diagnosis,
+.rule-group:not(.rule-group--warning) .rule-findings {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.rule-group:not(.rule-group--warning) .rule-now__value {
+  font-weight: 600;
+}
+
+.rule-group:not(.rule-group--warning) .rule-limit {
+  font-size: var(--text-xs);
+}
+
+@container (min-width: 1001px) {
+  .rule-table .data-table__table {
+    table-layout: fixed;
+  }
+
+  /* As larguras valem em toda linha (não só no cabeçalho, que some nos
+     grupos de baixo): com a tabela fixa, a primeira linha manda. */
+  .rule-table tr > :nth-child(1) {
+    width: 30%;
+  }
+
+  .rule-table tr > :nth-child(3) {
+    width: 112px;
+  }
+
+  .rule-table tr > :nth-child(4) {
+    width: 104px;
+  }
+
+  .rule-table tr > :nth-child(5) {
+    width: 220px;
+  }
+
+  /* Os grupos de contexto abaixo do primeiro: cada regra é uma grade com as
+     mesmas colunas da tabela de cima (os números continuam alinhados), e
+     quando não há número, limite nem onde ver (sem dado, desligada) o
+     diagnóstico segue até o fim da linha em vez de quebrar na coluna do meio:
+     a regra cabe em uma linha. A semântica de tabela fica (é só o desenho). */
+  .rule-group--more:not(.rule-group--warning) .rule-table .data-table__table,
+  .rule-group--more:not(.rule-group--warning) .rule-table tbody {
+    display: block;
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table tbody tr {
+    display: grid;
+    grid-template-columns: 30% minmax(0, 1fr) 112px 104px 220px;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table.rule-table tbody tr > * {
+    width: auto;
+    min-width: 0;
+    border-bottom: 0;
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table tr.analysis-rule--no_data > td:empty,
+  .rule-group--more:not(.rule-group--warning) .rule-table tr.analysis-rule--off > td:empty {
+    display: none;
+  }
+
+  .rule-group--more:not(.rule-group--warning) .rule-table tr.analysis-rule--no_data > td[data-label="Diagnóstico"],
+  .rule-group--more:not(.rule-group--warning) .rule-table tr.analysis-rule--off > td[data-label="Diagnóstico"] {
+    grid-column: 2 / -1;
+  }
+}
+
+.rule-group--more .rule-table thead th {
+  padding-block: 0;
+  border-bottom: 0;
 }
 
 /* ---------- A tabela de regras ---------- */
@@ -416,9 +625,21 @@
   gap: var(--space-1);
 }
 
+/* Link em lista densa: a altura do texto, para a linha ficar nos 44 px da
+   tabela confortável em vez de 60 (decisão de 2026-11-30, o "Copiar" das
+   fichas). No toque o alvo volta aos 44 px pela margem negativa, sem empurrar
+   a linha. */
 .rule-action__link {
+  min-height: 0;
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .rule-action__link {
+    min-height: var(--touch);
+    margin-block: calc((var(--touch) - 1.35em) / -2);
+  }
 }
 
 .rule-action__text {
@@ -444,7 +665,7 @@
 
   .rule-table tbody tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 92px 92px;
+    grid-template-columns: minmax(0, 1fr) 92px 92px;
     align-items: center;
     gap: var(--space-1) var(--space-3);
     padding: var(--space-2) var(--pad-panel);
@@ -477,12 +698,12 @@
 
   .rule-table td[data-label="Diagnóstico"] {
     grid-row: 2;
-    grid-column: 1 / 3;
+    grid-column: 1 / 2;
   }
 
-  .rule-table td[data-label="O que fazer"] {
+  .rule-table td[data-label="Onde ver"] {
     grid-row: 2;
-    grid-column: 3 / 5;
+    grid-column: 2 / 4;
   }
 }
 
@@ -511,9 +732,8 @@
     display: none;
   }
 
-  .rule-table.data-table--stack td[data-label="Estado"]::before,
   .rule-table.data-table--stack td[data-label="Diagnóstico"]::before,
-  .rule-table.data-table--stack td[data-label="O que fazer"]::before {
+  .rule-table.data-table--stack td[data-label="Onde ver"]::before {
     content: none;
   }
 
@@ -522,7 +742,7 @@
     flex-basis: 100%;
   }
 
-  .rule-table.data-table--stack td[data-label="O que fazer"] {
+  .rule-table.data-table--stack td[data-label="Onde ver"] {
     order: 2;
     flex-basis: 100%;
   }
@@ -535,6 +755,26 @@
 
   .rule-table.data-table--stack .rule-action {
     justify-content: flex-start;
+  }
+
+  /* Contexto no celular: a frase e o número na mesma linha quando cabem
+     (o número à direita, sem a palavra "Agora": o limite diz "mín."/"máx."),
+     o diagnóstico logo embaixo, em letra menor. */
+  .rule-group:not(.rule-group--warning) .rule-table.data-table--stack tbody tr {
+    gap: 2px var(--space-2);
+    padding-block: var(--space-2);
+  }
+
+  .rule-group:not(.rule-group--warning) .rule-table.data-table--stack tbody th {
+    flex: 1 1 12rem;
+  }
+
+  .rule-group:not(.rule-group--warning) .rule-table.data-table--stack td[data-label="Agora"]::before {
+    content: none;
+  }
+
+  .rule-group:not(.rule-group--warning) .rule-table.data-table--stack td[data-label="Limite"]::before {
+    content: "· ";
   }
 }
 
@@ -586,7 +826,7 @@
 .attention__icon {
   flex: none;
   margin-top: 3px;
-  color: var(--gold-text);
+  color: var(--warning);
 }
 
 .attention-card__foot {
@@ -679,7 +919,9 @@
 .references__disclaimer {
   margin: 0 auto 0 0;
   padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--gold-text);
+  /* Aviso de contexto, não dinheiro: o fio no tom do texto atenuado (o dourado
+     fica com o valor e a ação principal). */
+  border-left: 3px solid var(--text-subtle);
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
   background: var(--surface-sunken);
   font-size: var(--text-sm);
@@ -816,7 +1058,7 @@
   font-weight: 600;
 }
 
-/* ================= Ajustes › Análise ================= */
+/* ================= Ajustes › Regras da análise ================= */
 
 .rules-column {
   display: flex;
@@ -931,36 +1173,4 @@
 .rule-row__meta .link-btn {
   min-height: 0;
   font-size: var(--text-sm);
-}
-
-.rules-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-}
-
-/* Com mudança por salvar, a barra acompanha a rolagem no desktop. */
-@media (min-width: 960px) {
-  .rules-actions--dirty {
-    position: sticky;
-    bottom: var(--space-3);
-    z-index: 5;
-    align-self: flex-start;
-    padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-pill);
-    background: var(--surface-popover);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    box-shadow: var(--shadow-lg);
-    animation: rules-actions-in var(--dur-base) var(--ease-out);
-  }
-}
-
-@keyframes rules-actions-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
 }

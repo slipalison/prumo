@@ -1,9 +1,8 @@
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
-import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert, IconArrowDown, IconPlus } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
@@ -11,47 +10,62 @@ import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { PriceFlash } from "../../components/PriceFlash";
 import { ScoreBadge } from "../../components/ScoreBadge";
+import { Term } from "../../components/Term";
 import { acceptsB3Listing, CLASS_META, classColor, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
+import { hashQuery } from "../../lib/route";
 import "../ledger/ledger.css";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { HoldingsSheet } from "../portfolios/HoldingsSheet";
 import { AddAssetSheet } from "./AddAssetSheet";
+import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
 import { ClassGoalPanel } from "./ClassGoalPanel";
-import { CompositionPanel } from "./CompositionPanel";
-import { ConcentrationPanel } from "./ConcentrationPanel";
 import { ContributionHistory } from "./ContributionHistory";
 import { EditAssetSheet } from "./EditAssetSheet";
-import { GoalHistoryPanel } from "./GoalHistoryPanel";
-import { classOrder, classShares, gapPhrase, goalTitle, hasTargets, isOnTarget } from "./portfolioStory";
+import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
-import { PositionsResultPanel } from "./PositionsResultPanel";
 import { ShareCardAction } from "./share/ShareCardAction";
-import { SectorBreakdown } from "./SectorBreakdown";
 import { TodayPanel } from "./TodayPanel";
-import { useNarrow } from "./useNarrow";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
 
-/** A resposta de "a carteira está na meta?" no topo da tela, pela regra do título da distância. */
-function GoalAnswer({ classes }: Readonly<{ classes: ClassSummary[] }>) {
-  const shares = classShares(classes);
-  if (!hasTargets(shares)) {
-    return (
-      <>
-        Sem metas por classe ainda: <a href="#/ajustes/metas">defina em Metas</a> para ver o que está fora delas.
-      </>
-    );
-  }
-  const answer = goalTitle(shares);
-  return answer ? <>{answer}.</> : null;
+/** A folha aberta no endereço (`#/carteira?ativo=KNRI11&aba=fundamentos`): o mapa de "Tudo" e um link guardado abrem nela. */
+function sheetAddress(asset: Asset | null, tab: AssetTab | null): string {
+  const params = new URLSearchParams();
+  if (asset) params.set("ativo", asset.symbol ?? asset.id);
+  if (tab) params.set("aba", tab);
+  const query = params.toString();
+  return `#/carteira${query ? `?${query}` : ""}`;
+}
+
+/** O ativo que o endereço pede, pelo ticker (sem caixa) ou pelo id. */
+function assetFromAddress(assets: readonly Asset[], wanted: string | null): Asset | null {
+  if (!wanted) return null;
+  const upper = wanted.toUpperCase();
+  return assets.find((a) => a.id === wanted || a.symbol?.toUpperCase() === upper) ?? null;
+}
+
+/**
+ * O que fica sob "A carteira está na meta?". Com metas, nada: a resposta é o
+ * título do primeiro painel, logo abaixo (a distância da meta), e repeti-la no
+ * cabeçalho era a mesma frase duas vezes seguidas (como no Desempenho, em que o
+ * título dos sinais vitais responde e o cabeçalho cala). Sem metas, o cabeçalho
+ * diz o que fazer.
+ */
+function goalAnswer(classes: readonly ClassSummary[]): ReactNode {
+  if (hasTargets(classShares(classes))) return undefined;
+  return (
+    <>
+      Sem metas por classe ainda: <a href="#/ajustes/metas">defina em Metas</a> para ver o que está fora delas.
+    </>
+  );
 }
 
 /** Em "Todas" não há meta (cada carteira tem as suas): a pergunta vira a da distribuição. */
@@ -68,7 +82,12 @@ function AllAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
 export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const all = useIsAllScope();
   const [adding, setAdding] = useState<{ open: boolean; initialClass?: AssetClass }>({ open: false });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // O endereço pode pedir um ativo e uma aba da folha dele (`?ativo=`, `?aba=`): lido uma vez, ao abrir a tela.
+  const [address] = useState(() => hashQuery(window.location.hash));
+  const [editingId, setEditingId] = useState<string | null>(() =>
+    all ? null : (assetFromAddress(portfolio.assets, address.get("ativo"))?.id ?? null),
+  );
+  const [wantedTab, setWantedTab] = useState<AssetTab | null>(() => parseAssetTab(address.get("aba")));
   const [holdingsOf, setHoldingsOf] = useState<Asset | null>(null);
   const [justCreated, setJustCreated] = useState<Asset | null>(null);
 
@@ -76,26 +95,26 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     portfolio.assets.find((a) => a.id === editingId) ?? (justCreated?.id === editingId ? justCreated : null);
   const shown = classOrder(portfolio.classes);
   const others = portfolio.classes.filter((c) => c.asset_count === 0 && c.target_percent === 0);
-  const sectorClasses = shown.filter((c) => c.asset_count > 0);
-  const narrow = useNarrow();
-
-  const sectors = sectorClasses.map((c) => (
-    <SectorBreakdown
-      key={c.asset_class}
-      assetClass={c.asset_class}
-      assets={portfolio.assets.filter((a) => a.asset_class === c.asset_class)}
-    />
-  ));
 
   const openAdd = (initialClass?: AssetClass) => setAdding({ open: true, initialClass });
+  const openAsset = (asset: Asset) => {
+    setEditingId(asset.id);
+    window.history.replaceState(null, "", sheetAddress(asset, wantedTab));
+  };
+  const closeAsset = () => {
+    setEditingId(null);
+    setJustCreated(null);
+    setWantedTab(null);
+    window.history.replaceState(null, "", sheetAddress(null, null));
+  };
 
   return (
     <Page className="portfolio">
       <PageHeader
         title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
-        summary={all ? <AllAnswer assets={portfolio.assets} /> : <GoalAnswer classes={portfolio.classes} />}
+        summary={all ? <AllAnswer assets={portfolio.assets} /> : goalAnswer(portfolio.classes)}
         infoLabel="Sobre a Carteira"
-        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para editar, lançar compra ou venda, ver os fundamentos e dar a nota."
+        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
         actions={
           <>
             {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
@@ -108,12 +127,21 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         }
       />
       {all && <AllScopeNote action="adicionar, editar ou lançar num ativo" />}
+      {!all && wantedTab && !editing && (
+        <p className="portfolio__tab-hint" role="status">
+          Toque num ativo para abrir a folha dele em {ASSET_TAB_LABEL[wantedTab]}.
+        </p>
+      )}
 
-      <PortfolioStrip portfolio={portfolio} />
-
+      {/* A resposta primeiro (a distância da meta), o resumo dos números ao lado; embaixo, as classes com os ativos
+          e, na coluna da direita, o dia e o histórico de aportes. No celular, a mesma ordem do DOM. */}
       <Grid cols="main-aside" alignStart className="portfolio__layout">
         <div className="portfolio__goal">
           <ClassGoalPanel classes={portfolio.classes} assetCount={portfolio.assets.length} withGoals={!all} />
+        </div>
+
+        <div className="portfolio__summary">
+          <PortfolioStrip portfolio={portfolio} />
         </div>
 
         <div className="portfolio__classes">
@@ -123,26 +151,10 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
               index={index}
               summary={summary}
               assets={portfolio.assets.filter((a) => a.asset_class === summary.asset_class)}
-              onEdit={(asset) => (all ? setHoldingsOf(asset) : setEditingId(asset.id))}
+              onEdit={(asset) => (all ? setHoldingsOf(asset) : openAsset(asset))}
               onAdd={all ? undefined : () => openAdd(summary.asset_class)}
             />
           ))}
-
-        </div>
-
-        <div className="portfolio__aside">
-          {/* O dia (altas e baixas) logo abaixo da distância da meta: é o que muda
-              de um pregão para o outro; os setores e o histórico vêm depois. */}
-          <TodayPanel assets={portfolio.assets} />
-          {narrow ? (
-            // No celular o setor é secundário: fica recolhido, a um toque.
-            <Disclosure summary="Por setor e por tipo de fundo" className="portfolio__sectors">
-              {sectors}
-            </Disclosure>
-          ) : (
-            sectors
-          )}
-          <ContributionHistory />
           {!all && others.length > 0 && (
             <GlassCard as="section" className="more-classes" aria-label="Outras classes">
               <p className="more-classes__label">Sem meta e sem ativo:</p>
@@ -163,17 +175,13 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
             </GlassCard>
           )}
         </div>
-      </Grid>
 
-      {/* A história da carteira: a distância da meta mês a mês, a concentração e
-          quem está no lucro. Abertas, na largura inteira, antes da composição. */}
-      <GoalHistoryPanel />
-      <Grid cols={2} alignStart>
-        <ConcentrationPanel assets={portfolio.assets} />
-        <PositionsResultPanel assets={portfolio.assets} />
+        <div className="portfolio__aside">
+          {/* O dia (altas e baixas) muda de um pregão para o outro; o histórico de aportes, aberto, vem depois. */}
+          <TodayPanel assets={portfolio.assets} />
+          <ContributionHistory />
+        </div>
       </Grid>
-
-      <CompositionPanel assets={portfolio.assets} />
 
       <HoldingsSheet asset={holdingsOf} onClose={() => setHoldingsOf(null)} />
       <AddAssetSheet
@@ -194,10 +202,12 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         asset={editing}
         portfolio={portfolio}
         intro={justCreated?.id === editingId ? ratingIntro(justCreated) : undefined}
-        onClose={() => {
-          setEditingId(null);
-          setJustCreated(null);
+        initialTab={wantedTab}
+        onTabChange={(tab) => {
+          setWantedTab(tab);
+          window.history.replaceState(null, "", sheetAddress(editing, tab));
         }}
+        onClose={closeAsset}
       />
     </Page>
   );
@@ -218,11 +228,8 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
   const gap = summary.current_percent - summary.target_percent;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...SPRING.enter, delay: index * STAGGER }}
-    >
+    // A entrada de lista do app: sobe 6 px em cascata, com teto (do nono painel em diante, juntos).
+    <motion.div {...listItem(index)}>
       <GlassCard
         as="section"
         className="panel panel--flush class-panel"
@@ -260,16 +267,50 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
             )}
           </div>
         ) : (
-          <ul className="asset-list">
-            {assets.map((asset) => (
-              <li key={asset.id}>
-                <AssetRow asset={asset} classAssets={assets} withIdeal={onAdd !== undefined} onClick={() => onEdit(asset)} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <AssetListHead withIdeal={onAdd !== undefined} />
+            <ul className="asset-list">
+              {assets.map((asset) => (
+                <li key={asset.id}>
+                  <AssetRow asset={asset} classAssets={assets} withIdeal={onAdd !== undefined} onClick={() => onEdit(asset)} />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </GlassCard>
     </motion.div>
+  );
+}
+
+/**
+ * O cabeçalho das colunas da lista de ativos, uma vez por classe: é onde as
+ * siglas da linha (PM, ideal, nota) ganham a explicação, em vez de uma marca em
+ * cada linha. No painel estreito as colunas empilham e o cabeçalho vira uma
+ * linha só de rótulos (portfolio.css).
+ */
+function AssetListHead({ withIdeal }: Readonly<{ withIdeal: boolean }>) {
+  return (
+    <div className="asset-list__head">
+      <span className="asset-list__label asset-list__label--id">Ativo</span>
+      <span className="asset-list__label asset-list__label--qty">
+        Quantidade · preço · <Term id="pm">PM</Term>
+      </span>
+      <span className="asset-list__label asset-list__label--value">Valor</span>
+      <span className="asset-list__label asset-list__label--return">Rentabilidade</span>
+      <span className="asset-list__label asset-list__label--ideal">
+        Fatia da classe
+        {withIdeal && (
+          <>
+            {" · "}
+            <Term id="ideal">ideal</Term>
+          </>
+        )}
+      </span>
+      <span className="asset-list__label asset-list__label--score">
+        <Term id="nota">Nota</Term>
+      </span>
+    </div>
   );
 }
 

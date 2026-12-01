@@ -1,6 +1,8 @@
 import type { TaxMonth, TaxMonths } from "../../api/taxTypes";
 import { Panel } from "../../components/Layout";
+import { HowToRead } from "../../components/HowToRead";
 import { LimitBar } from "../../components/LimitBar";
+import { Term } from "../../components/Term";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { reaisText } from "./coverage";
@@ -38,7 +40,11 @@ export function ExemptionPanel({ data }: Readonly<{ data: TaxMonths }>) {
     <Panel
       className="tax-meter"
       title={exemptionTitle(stocks, at, money)}
-      subtitle={`Isentômetro: vendas de ações e units no mês contra o limite de ${reaisText(stocks.limit)}`}
+      subtitle={
+        <>
+          <Term id="isentometro">Isentômetro</Term>: vendas de ações e units no mês contra o limite de {reaisText(stocks.limit)}
+        </>
+      }
       info="Só a venda de ações e units soma aqui. ETF, BDR e FII não têm essa isenção. Cripto tem a própria, de 35 mil reais em vendas no mês."
       infoLabel="O que entra no isentômetro"
     >
@@ -55,7 +61,7 @@ export function ExemptionPanel({ data }: Readonly<{ data: TaxMonths }>) {
       />
       <p className={stocks.exempt ? "tax-meter__status" : "tax-meter__status tax-meter__over"}>
         {stocks.exempt
-          ? `O lucro das ações em operação comum neste mês ${lucro} isento.`
+          ? <>O lucro das ações em <Term id="day-trade">operação comum</Term> neste mês {lucro} isento.</>
           : `Passou do limite: o lucro das ações neste mês ${pagou} 15%.`}
         {month.doubts.includes("day_trade_in_stock_exemption") && <DoubtTip doubt="day_trade_in_stock_exemption" />}
       </p>
@@ -64,6 +70,10 @@ export function ExemptionPanel({ data }: Readonly<{ data: TaxMonths }>) {
           Cripto tem a própria: {money.brl(cryptoSales)} vendidos de {money.brl(crypto.limit)} no mês.
         </p>
       )}
+      <HowToRead
+        measures={`Quanto você vendeu em ações e units no mês, contra o limite de ${reaisText(stocks.limit)} em vendas que deixa o lucro dessas vendas isento.`}
+        scale="O que conta é o total vendido, não o lucro: até o limite, o lucro das ações em operação comum não paga imposto; passando dele, o lucro do mês inteiro paga 15%."
+      />
     </Panel>
   );
 }

@@ -24,13 +24,15 @@ const versus = (tr: HTMLElement, label: string) => {
 };
 
 describe("Resultados trimestrais", () => {
-  it("abre pela Análise, num link do cabeçalho", async () => {
+  it("é a página ao lado dos pontos a ver, na área Análise", async () => {
     setResults(demoResults());
     const { user } = renderApp("analise");
-    await user.click(await screen.findByRole("link", { name: "Resultados trimestrais" }));
-    expect(await screen.findByRole("heading", { name: "Resultados trimestrais" })).toBeInTheDocument();
+    const pages = await screen.findByRole("navigation", { name: "Páginas de Análise" });
+    await user.click(within(pages).getByRole("link", { name: "Resultados trimestrais" }));
+    expect(await screen.findByRole("heading", { name: "Como foi o último trimestre das suas empresas?" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise/resultados");
-    expect(screen.getByRole("link", { name: "Voltar à análise" })).toHaveAttribute("href", "#/analise");
+    expect(document.title).toBe("Resultados trimestrais · Análise · Prumo");
+    expect(within(pages).getByRole("link", { name: "Pontos a ver" })).toHaveAttribute("href", "#/analise");
     // A resposta da tela, logo abaixo do título.
     expect(
       await screen.findByText("No trimestre mais novo, 4 de 5 empresas aumentaram lucro e receita contra um ano antes; VARE3 saiu do prejuízo."),
@@ -185,12 +187,14 @@ describe("Resultados trimestrais", () => {
       fundAsset("a-knri", "KNRI11", 1, sampleFund({ months: [] })),
       { asset_id: "x", symbol: "ETFX11", weight: 0, kind: "unsupported", company: null, fund: null, reason: "no_cvm_code" },
     ]);
-    const { user } = renderApp("analise/resultados");
+    renderApp("analise/resultados");
     const panel = await screen.findByRole("region", { name: "FIIs mês a mês" });
     expect(within(panel).getByRole("rowheader", { name: /KNRI11/ }).closest("tr")).toHaveTextContent("sem informe");
     expect(screen.queryByRole("table", { name: "O trimestre mais novo de cada empresa da carteira" })).toBeNull();
-    await user.click(screen.getByText("Sem resultados"));
-    expect(screen.getByText(/ETFX11/).closest("li")).toHaveTextContent("A B3 não informa código CVM");
+    // Quem ficou de fora está à vista, com o motivo: nada de recolher.
+    const leftOut = screen.getByRole("region", { name: "1 ativo sem resultados" });
+    expect(leftOut.closest("details")).toBeNull();
+    expect(within(leftOut).getByText(/ETFX11/).closest("li")).toHaveTextContent("A B3 não informa código CVM");
   });
 
   it("carteira sem ação nem FII: diz que não há o que mostrar", async () => {

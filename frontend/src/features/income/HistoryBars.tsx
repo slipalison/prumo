@@ -1,13 +1,17 @@
 import { motion } from "motion/react";
 import { useId } from "react";
 import type { HistoryBucket, HistoryInterval } from "../../api/incomeHistoryTypes";
+import { ChartTooltip, type ChartTooltipRow } from "../../components/chart/ChartTooltip";
+import { cx } from "../../lib/cx";
 import { niceScale } from "../../lib/chartScale";
 import { bucketLong, bucketShort, labelStep, segmentsOf, type Segment, type Series } from "../../lib/incomeHistory";
 import type { Money } from "../../lib/money";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
 import { inWindow, type Bracket, type HistoryStory } from "./incomeStory";
+import { barAnchor, useBarPointer } from "./useBarPointer";
 
 type HistoryBarsProps = {
   buckets: HistoryBucket[];
@@ -30,6 +34,8 @@ const TOP = 10;
 const BRACKET_SPACE = 26;
 const BOTTOM = 26;
 const MAX_BAR = 48;
+/** A chave das janelas chega quando as barras terminam de crescer. */
+const LATE = { animationDelay: "var(--chart-dur-grow)" };
 /** O vão de superfície entre duas partes empilhadas. */
 const GAP = 2;
 /** Uma parte nunca some de vez: o menor desenho visível. */
@@ -71,6 +77,32 @@ function stack(segments: Segment[], series: Series[], scale: (value: number) => 
   return pieces;
 }
 
+/** "Dezembro de 2025", "4º trimestre de 2026": o título do balão. */
+function bucketTitle(start: string, interval: HistoryInterval): string {
+  const text = bucketLong(start, interval);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * As linhas do balão de um intervalo: no total, o recebido (dourado na janela
+ * que o título compara) e o a receber; agrupado, cada parte com a cor dela, o
+ * a receber e o total.
+ */
+function tooltipRows(bucket: HistoryBucket, series: Series[], focus: boolean, money: Money): ChartTooltipRow[] {
+  const segments = segmentsOf(bucket, series);
+  const rows: ChartTooltipRow[] =
+    segments.length > 1
+      ? segments.map((s) => ({ key: s.series.key, label: s.series.label, value: money.brl(s.received + s.upcoming), color: s.series.color }))
+      : [{ key: "received", label: "Recebido", value: money.brl(bucket.received), color: focus ? "var(--series-focus)" : segments[0]?.series.color, active: true }];
+  if (bucket.upcoming > 0) {
+    rows.push({ key: "upcoming", label: "A receber", value: money.brl(bucket.upcoming), color: "var(--series-context)", dash: "3 3" });
+  }
+  if (segments.length > 1) {
+    rows.push({ key: "total", label: "Total", value: money.brl(bucket.received + bucket.upcoming), active: true });
+  }
+  return rows;
+}
+
 type BracketMarkProps = { bracket: Bracket; buckets: HistoryBucket[]; slot: number; recent: boolean; money: Money };
 
 /** A chave sobre uma janela, com a soma do recebido nela. Só para quem vê: o título e a tabela dizem o mesmo. */
@@ -88,7 +120,7 @@ function BracketMark({ bracket, buckets, slot, recent, money }: Readonly<Bracket
   if (width >= LONG_LABEL) text = `${bracket.label}: ${value}`;
   else if (width >= MIN_LABEL) text = value;
   return (
-    <g className={recent ? "history-bars__window is-recent" : "history-bars__window"} aria-hidden="true">
+    <g className={cx("history-bars__window", "chart-fade", recent && "is-recent")} style={LATE} aria-hidden="true">
       <path d={`M${x1} ${y + 5}V${y}H${x2}V${y + 5}`} className="history-bars__window-line" />
       {text && (
         <text x={(x1 + x2) / 2} y={y - 5} textAnchor="middle" className="history-bars__window-label">
@@ -110,6 +142,7 @@ function BracketMark({ bracket, buckets, slot, recent, money }: Readonly<Bracket
  */
 export function HistoryBars({ buckets, series, interval, caption, story }: Readonly<HistoryBarsProps>) {
   const patternBase = useId();
+  const enter = useEntrance();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const plotW = Math.max(width - LEFT - RIGHT, 1);
@@ -128,6 +161,8 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
   const step = labelStep(slot);
   const patternOf = (index: number) => `${patternBase}-hatch-${index}`;
   const scale = (value: number) => (value / ceiling) * plotH;
+  const { active, setActive, plotProps } = useBarPointer(buckets.length);
+  const pointed = active === null ? undefined : buckets[active];
 
   return (
     <figure className="history-bars">
@@ -136,7 +171,8 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={`${story.title}. ${caption}. Os números estão na tabela a seguir.`}
-          className="history-bars__svg"
+          className="history-bars__svg chart-marks"
+          {...plotProps}
         >
           <defs>
             {series.map((s, index) => (
@@ -165,15 +201,14 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
           {buckets.map((bucket, index) => {
             const x = LEFT + slot * index + (slot - barWidth) / 2;
             const segments = segmentsOf(bucket, series);
-            const parts = segments.map((s) => `${s.series.label} ${money.brl(s.received + s.upcoming)}`).join("; ");
-            const upcoming = bucket.upcoming > 0 ? `, ${money.brl(bucket.upcoming)} a receber` : "";
-            const breakdown = segments.length > 1 ? ` (${parts})` : "";
             const showLabel = (buckets.length - 1 - index) % step === 0;
             return (
-              <g key={bucket.start} className="history-bars__bar">
-                <title>
-                  {`${bucketLong(bucket.start, interval)}: ${money.brl(bucket.received + bucket.upcoming)}${upcoming}${breakdown}`}
-                </title>
+              <g
+                key={bucket.start}
+                className={cx("history-bars__bar", "chart-mark", active === index && "is-active")}
+                onPointerEnter={() => setActive(index)}
+                onPointerDown={() => setActive(index)}
+              >
                 {/* A área do balão é a coluna inteira, não só a barra. */}
                 <rect x={LEFT + slot * index} y={top} width={slot} height={plotH} className="history-bars__hit" />
                 {stack(segments, series, scale, baseY, story.focus.has(bucket.start)).map((piece) => (
@@ -186,9 +221,9 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
                     stroke={piece.upcoming ? piece.color : undefined}
                     strokeWidth={piece.upcoming ? 1.2 : undefined}
                     className={piece.upcoming ? "history-bars__upcoming" : "history-bars__received"}
-                    initial={{ height: 0, y: baseY }}
+                    initial={enter({ height: 0, y: baseY })}
                     animate={{ height: piece.height, y: piece.y }}
-                    transition={{ ...SPRING.value, delay: Math.min(index, 24) * STAGGER }}
+                    transition={chartGrow(index)}
                   />
                 ))}
                 {showLabel && (
@@ -200,6 +235,14 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
             );
           })}
         </svg>
+        {pointed && active !== null && (
+          <ChartTooltip
+            title={bucketTitle(pointed.start, interval)}
+            rows={tooltipRows(pointed, series, story.focus.has(pointed.start), money)}
+            {...barAnchor(LEFT + slot * active + (slot - barWidth) / 2, barWidth, width)}
+            className="history-bars__tooltip"
+          />
+        )}
       </div>
       {/* A tabela fica dentro de um bloco escondido: uma <table> não encolhe a 1 px
           e, sozinha, alargaria a página. */}

@@ -3,6 +3,7 @@ import type { Asset } from "../../api/types";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { formatSignedPercent } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
@@ -53,14 +54,17 @@ function Movers({ title, empty, rows, by, scale, money }: Readonly<ListProps>) {
         <p className="field__hint">{empty}</p>
       ) : (
         <ol className="hist-movers__list">
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const main = by === "percent" ? formatSignedPercent(row.percent) : signedMoney(money, row.gain);
             const side = by === "percent" ? signedMoney(money, row.gain) : formatSignedPercent(row.percent);
             return (
               <li key={row.id} className="hist-movers__item">
                 <span className="hist-movers__name">{row.name}</span>
                 <span className="hist-movers__bar" aria-hidden="true">
-                  <span className="hist-movers__fill" style={{ width: `${scale > 0 ? (Math.abs(value(row)) / scale) * 100 : 0}%` }} />
+                  <span
+                    className="hist-movers__fill chart-grow-x"
+                    style={{ width: `${scale > 0 ? (Math.abs(value(row)) / scale) * 100 : 0}%`, ...staggerIndex(index) }}
+                  />
                 </span>
                 <strong className="hist-movers__main">{main}</strong>
                 <span className="hist-movers__side">{side}</span>
@@ -108,7 +112,8 @@ export function PositionsResultPanel({ assets }: Readonly<{ assets: readonly Ass
       actions={<Segmented label="Ordenar as variações por" options={VIEWS} value={by} onChange={setBy} />}
     >
       <StatStrip inset items={countStats(reading.counts)} />
-      <div className="hist-movers-pair">
+      {/* Trocar % por R$ reordena as listas: elas montam de novo e as barras crescem outra vez. */}
+      <div key={by} className="hist-movers-pair">
         <Movers title="Maiores ganhos" empty="Nenhuma posição no lucro." rows={gains} by={by} scale={scale} money={money} />
         <Movers title="Maiores perdas" empty="Nenhuma posição no prejuízo." rows={losses} by={by} scale={scale} money={money} />
       </div>

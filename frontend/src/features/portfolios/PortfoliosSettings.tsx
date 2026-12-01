@@ -11,6 +11,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { useFocusOnMount } from "../../lib/useFocusOnMount";
 import {
   useB3Institutions,
@@ -38,9 +39,11 @@ const OUT_OF_TAX = "none";
 const ASK = "ask";
 
 /**
- * Ajustes › Carteiras: o nome, a ordem, o IR (titular) e o arquivo de cada
- * carteira; os titulares do IR; e as ligações corretora → carteira da
- * importação da B3. Tudo é da pessoa: vale igual em qualquer carteira aberta.
+ * Carteira › Gerenciar carteiras: primeiro, e maior, o nome, a ordem, o IR
+ * (titular) e o arquivo de cada carteira; embaixo, menores e cada um com o
+ * para quê, os dois ajustes raros: os titulares do IR e as ligações corretora
+ * → carteira da importação da B3. Tudo é da pessoa: vale igual em qualquer
+ * carteira aberta.
  */
 export function PortfoliosSettings() {
   const { everything, canCreate } = usePortfolioScope();
@@ -51,7 +54,7 @@ export function PortfoliosSettings() {
   return (
     <Page className="portfolios-settings">
       <PageHeader
-        title="Carteiras"
+        title="Gerenciar carteiras"
         summary={
           active.length > 1
             ? `${active.length} carteiras ativas, cada uma com metas, ativos, caixa e livro próprios; "Todas" mostra a soma.`
@@ -72,6 +75,7 @@ export function PortfoliosSettings() {
               taxpayersReady={taxpayers.isSuccess}
               canMoveUp={index > 0}
               canMoveDown={index < active.length - 1}
+              index={index}
             />
           ))}
         </ol>
@@ -82,7 +86,7 @@ export function PortfoliosSettings() {
             </h3>
             <p className="field__hint">Fora de "Todas" e do seletor; os dados continuam guardados.</p>
             <ol className="portfolio-rows">
-              {archived.map((portfolio) => (
+              {archived.map((portfolio, index) => (
                 <PortfolioRow
                   key={portfolio.id}
                   portfolio={portfolio}
@@ -90,6 +94,7 @@ export function PortfoliosSettings() {
                   taxpayersReady={taxpayers.isSuccess}
                   canMoveUp={false}
                   canMoveDown={false}
+                  index={active.length + index}
                 />
               ))}
             </ol>
@@ -97,10 +102,15 @@ export function PortfoliosSettings() {
         )}
       </Panel>
 
-      <Grid cols={2} alignStart>
-        <TaxpayersPanel />
-        <InstitutionsPanel portfolios={active} />
-      </Grid>
+      <section className="portfolios-rare" aria-labelledby="portfolios-rare-title">
+        <h2 id="portfolios-rare-title" className="section-title">
+          Imposto de renda e importação da B3
+        </h2>
+        <Grid cols={2} alignStart>
+          <TaxpayersPanel />
+          <InstitutionsPanel portfolios={active} />
+        </Grid>
+      </section>
     </Page>
   );
 }
@@ -189,9 +199,11 @@ type PortfolioRowProps = {
   taxpayersReady: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** A posição na cascata de entrada. */
+  index: number;
 };
 
-function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown }: Readonly<PortfolioRowProps>) {
+function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMoveDown, index }: Readonly<PortfolioRowProps>) {
   const update = useUpdatePortfolio();
   const setTaxpayer = useSetPortfolioTaxpayer();
   const toast = useToast();
@@ -231,7 +243,7 @@ function PortfolioRow({ portfolio, taxpayers, taxpayersReady, canMoveUp, canMove
   const taxValue = portfolio.taxpayer_id ?? OUT_OF_TAX;
 
   return (
-    <li className={cx("portfolio-row", portfolio.archived && "is-archived")}>
+    <li className={cx("portfolio-row m-enter", portfolio.archived && "is-archived")} style={staggerIndex(index)}>
       <div className="portfolio-row__order">
         <button
           type="button"
@@ -380,7 +392,9 @@ function TaxpayersPanel() {
   return (
     <Panel
       title="Titulares do IR"
-      subtitle="De quem é o CPF de cada carteira"
+      titleAs="h3"
+      compact
+      subtitle="Para a carteira de outro CPF, como a de um familiar, ter o imposto apurado à parte."
       infoLabel="Sobre os titulares"
       info="A carteira de outro CPF (um familiar) apura o imposto à parte: isenção, prejuízo a compensar, DARF e bens e direitos próprios. Nunca soma com a sua. Fora do IR, a carteira não entra em apuração nenhuma."
     >
@@ -564,8 +578,10 @@ function InstitutionsPanel({ portfolios }: Readonly<{ portfolios: PortfolioSumma
 
   return (
     <Panel
-      title="Importação da B3"
-      subtitle="Cada corretora manda as linhas dela para uma carteira"
+      title="Corretoras na importação da B3"
+      titleAs="h3"
+      compact
+      subtitle="Para as linhas de cada corretora irem direto para a carteira certa quando você importa da B3."
       infoLabel="Sobre as corretoras"
       info='O extrato da B3 é do CPF inteiro, com a corretora de cada linha (coluna "Instituição"). Ligada a uma carteira, a corretora manda as linhas para lá; sem ligação, a prévia da importação pergunta.'
     >

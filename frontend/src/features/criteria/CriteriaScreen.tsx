@@ -6,6 +6,8 @@ import type { ChecklistKind, ChecklistQuestion, Portfolio } from "../../api/type
 import { IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Term } from "../../components/Term";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { CHECKLIST_CLASSES, CHECKLIST_LABEL, CLASS_META } from "../../lib/assetClasses";
 import { plural } from "../../lib/format";
@@ -19,6 +21,12 @@ export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
     <Page className="criteria">
       <PageHeader
         title="As perguntas que dão a nota"
+        summary={
+          <>
+            As perguntas do <Term id="checklist">checklist</Term> de cada tipo de ativo. As respostas viram a{" "}
+            <Term id="nota">nota</Term> que reparte o aporte.
+          </>
+        }
         infoLabel="Como a nota é calculada"
         info={
           <>
@@ -51,6 +59,8 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
   const reset = useResetChecklist();
   const toast = useToast();
   const classes = CHECKLIST_CLASSES[kind].map((c) => CLASS_META[c].label).join(" e ");
+  // As siglas das perguntas (ROE, P/VP…) levam a explicação uma vez neste checklist (um bloco).
+  const [seen] = useState(() => new Set<string>());
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -93,7 +103,7 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
               exit={{ opacity: 0, height: 0 }}
               className="checklist__item"
             >
-              <QuestionRow question={question} number={index + 1} />
+              <QuestionRow question={question} number={index + 1} seen={seen} />
             </motion.li>
           ))}
         </AnimatePresence>
@@ -138,7 +148,7 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
   );
 }
 
-function QuestionRow({ question, number }: Readonly<{ question: ChecklistQuestion; number: number }>) {
+function QuestionRow({ question, number, seen }: Readonly<{ question: ChecklistQuestion; number: number; seen: Set<string> }>) {
   const inputId = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(question.prompt);
@@ -207,7 +217,9 @@ function QuestionRow({ question, number }: Readonly<{ question: ChecklistQuestio
   return (
     <div className="question">
       <span className="question__number">{number}</span>
-      <p className="question__prompt">{question.prompt}</p>
+      <p className="question__prompt">
+        <TermText seen={seen}>{question.prompt}</TermText>
+      </p>
       {confirmDelete ? (
         <fieldset className="question__confirm" aria-label="Confirmar remoção">
           <MagneticButton variant="danger" magnetic={false} loading={remove.isPending} onClick={() => remove.mutate(question.id)}>

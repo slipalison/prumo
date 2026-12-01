@@ -4,13 +4,13 @@ import { renderApp } from "../../test/render";
 import { getDb } from "../../test/server";
 
 async function openPortfolio() {
-  const rendered = renderApp("carteira");
-  await screen.findByRole("heading", { name: "A carteira está na meta?" });
+  const rendered = renderApp("carteira/composicao");
+  await screen.findByRole("heading", { name: "Do que a carteira é feita?" });
   return rendered;
 }
 
-/* Setor e tipo de fundo moram no painel lateral da Carteira, um painel por classe. */
-describe("Setor e tipo de fundo na Carteira", () => {
+/* Setor e tipo de fundo moram em Carteira › Composição, um painel por classe, abertos também no celular. */
+describe("Setor e tipo de fundo na Composição", () => {
   it("FIIs por tipo: o título conta o maior, as barras vêm ordenadas e o maior é o destaque", async () => {
     await openPortfolio();
     const breakdown = screen.getByRole("region", { name: "Tijolo é 70,3% dos Fundos Imobiliários" });

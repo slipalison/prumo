@@ -10,6 +10,9 @@ export const WINDOWS: Array<{ id: RiskWindow; label: string; long: string }> = [
   { id: "60m", label: "5 anos", long: "5 anos" },
 ];
 
+/** O parâmetro do endereço que abre o Risco numa janela: `#/desempenho/risco?janela=12m`. */
+export const WINDOW_PARAM = "janela";
+
 /** "12 meses", "2 anos". */
 export function windowLabel(window: RiskWindow): string {
   return WINDOWS.find((w) => w.id === window)?.long ?? window;

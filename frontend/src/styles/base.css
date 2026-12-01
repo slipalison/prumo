@@ -85,10 +85,12 @@ figure {
   color: var(--gold-ink);
 }
 
+/* O anel de foco, igual em todo o produto: 2 px, afastado 2 px, na cor que dá
+   3:1 sobre qualquer superfície dos dois temas (`--focus-ring`). Não mexe no
+   raio de quem recebe o foco: o anel acompanha a forma do elemento. */
 :focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
-  border-radius: 10px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .sr-only {
@@ -149,13 +151,12 @@ figure {
   flex: none;
   border-radius: 50%;
   background: var(--class-color, var(--gold));
-  box-shadow: 0 0 12px var(--class-color, var(--gold));
 }
 
 .eyebrow {
   display: block;
   color: var(--text-subtle);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -217,7 +218,7 @@ figure {
 }
 
 .section-title {
-  font-size: 1.05rem;
+  font-size: var(--text-lg);
   font-weight: 650;
 }
 
@@ -249,15 +250,64 @@ figure {
   }
 }
 
+/* ---------- Movimento: as primitivas de entrada ---------- */
+
+/* Tudo aqui é `translate` e `opacity` (a propriedade individual, que compõe
+   com o `transform` de quem já se posiciona por ele), com `animation-fill-mode: backwards`:
+   o estado de partida só vale durante o atraso da cascata e, terminada a
+   entrada, a animação sai de cena (não deixa contexto de empilhamento nem
+   prende um descendente `position: fixed`). No teste (sem CSS) e para quem
+   pediu menos movimento, o conteúdo nasce no lugar. Os componentes são
+   `Reveal` e `ViewSwap` (components/Reveal.tsx). */
+
+/* A entrada de um bloco ou de um item de lista em cascata (`--i`). */
+.m-enter {
+  animation: m-enter var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+@keyframes m-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* A troca de visão ou de período dentro de um painel: o conteúdo novo entra,
+   em vez do corte seco. A caixa se porta como o corpo do painel (coluna que
+   cresce), para o gráfico de dentro continuar esticando com o vizinho. */
+.m-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  animation: m-view var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes m-view {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
 /* ---------- Movimento reduzido ---------- */
 
+/* Quem pede menos movimento recebe cada coisa já no estado final. Animação
+   CSS nenhuma, e não uma de 0,01 ms: a animação curta passa 1 a 3 quadros
+   "pendente" com o quadro de partida aplicado (`backwards`), e o bloco nascia
+   invisível ou deslocado antes de aparecer. Toda entrada do app usa
+   `backwards` (o estado sem animação é o final); o único `forwards` (a seta de
+   preço, `trend-mark`) sai do DOM sozinho em 1,6 s. Transições continuam
+   instantâneas (0,01 ms): nada no app espera o fim de uma. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

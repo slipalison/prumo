@@ -2,6 +2,8 @@ import { useId } from "react";
 import type { CeilingMethod, FundReference, MarketRates, RefValue, StockReference } from "../../api/ceilingTypes";
 import { IconAlert, IconCheck, IconClose } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
+import { TermCard } from "../../components/Term";
+import { glossaryEntry } from "../../lib/glossary";
 import { MoneyInput } from "../../components/MoneyInput";
 import {
   FAMILY_METHODS,
@@ -141,12 +143,26 @@ type MethodOptionProps = Pick<CeilingPickerProps, "name" | "priceNow" | "item" |
   loading: boolean;
 };
 
-/** Uma opção de método: o rádio, o nome, o valor de hoje com o chip e o ⓘ com a conta. */
+/**
+ * O termo do glossário de cada método: o nome do método fica dentro do rótulo
+ * do rádio (um `Term` ali seria botão dentro de rótulo), então o que ele é vai
+ * no ⓘ ao lado, antes da conta. "Pelas duas" se explica pela própria conta.
+ */
+const METHOD_TERM: Partial<Record<CeilingMethod, string>> = {
+  bazin: "bazin",
+  graham: "graham",
+  nav: "vpa",
+  fund_yield: "rendimento-alvo",
+};
+
+/** Uma opção de método: o rádio, o nome, o valor de hoje com o chip e o ⓘ com o que o método é e a conta. */
 function MethodOption({ group, method, name, chosen, priceNow, item, market, bazinYield, loading, onChange }: Readonly<MethodOptionProps>) {
   const money = useMoney();
   const id = `${group}-${method}`;
   const found = item ? methodValue(item, method) : null;
   const tip = item && market ? methodTip(item, method, market, bazinYield, money) : null;
+  const termId = METHOD_TERM[method];
+  const term = termId === undefined ? undefined : glossaryEntry(termId);
   return (
     <div className="ceiling-option">
       <input
@@ -163,9 +179,10 @@ function MethodOption({ group, method, name, chosen, priceNow, item, market, baz
           <MethodState found={found} priceNow={priceNow} loading={loading} />
         </span>
       </label>
-      {tip && (
-        <InfoTip label={`Como sai o ${METHOD_LABEL[method]} de ${name}`} align="end">
-          {tip}
+      {(tip || term) && (
+        <InfoTip label={tip ? `Como sai o ${METHOD_LABEL[method]} de ${name}` : `O que é o ${METHOD_LABEL[method]}`} align="end">
+          {term && <TermCard entries={[term]} />}
+          {tip && <span className="term-card__line">{tip}</span>}
         </InfoTip>
       )}
     </div>

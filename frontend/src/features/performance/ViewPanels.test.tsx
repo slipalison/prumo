@@ -55,8 +55,11 @@ describe("De onde veio o retorno", () => {
     await open();
     const panel = await screen.findByRole("region", { name: CLASS_TITLE });
     expect(panel).toHaveAccessibleDescription(
-      "Contribuição de cada classe para a rentabilidade da carteira, em pontos percentuais, de 23/11/2026 a 25/11/2026",
+      /^Contribuição ? de cada classe para a rentabilidade da carteira, em pontos percentuais ?, de 23\/11\/2026 a 25\/11\/2026$/,
     );
+    // Os dois termos, uma vez, no subtítulo.
+    expect(within(panel).getByRole("button", { name: "Contribuição" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "pontos percentuais" })).toBeInTheDocument();
     const list = within(panel).getByRole("list", { name: /^Fundos Imobiliários trouxe/ });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
@@ -77,7 +80,7 @@ describe("De onde veio o retorno", () => {
     expect(panel).toHaveAccessibleName(
       "KNRI11 trouxe 1,60 p.p. dos 1,23% da carteira desde 23/11/2026; BTC tirou 0,65 p.p.",
     );
-    expect(panel).toHaveAccessibleDescription(/^Contribuição de cada ativo para a rentabilidade da carteira/);
+    expect(panel).toHaveAccessibleDescription(/^Contribuição ? de cada ativo para a rentabilidade da carteira/);
     expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}desempenho.atribuicao`)).toBe("assets");
     const table = within(panel).getByRole("table", { name: /cada ativo no período/ });
     const rows = within(table).getAllByRole("row").slice(1);

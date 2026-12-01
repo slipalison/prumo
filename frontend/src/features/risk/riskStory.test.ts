@@ -9,6 +9,7 @@ import {
   drawdownTitle,
   oppositeTitle,
   pairsTitle,
+  plottedAssets,
   riskAnswer,
   riskReturnTitle,
   sessionsBetween,
@@ -50,15 +51,34 @@ describe("volatilityRelation", () => {
 });
 
 describe("riskReturnTitle", () => {
-  it("a oscilação da carteira contra a do Ibovespa", () => {
-    expect(riskReturnTitle(sampleRisk())).toBe("A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)");
-    expect(riskReturnTitle(withVolatility(36, 18))).toBe("A carteira oscilou 36,0% ao ano, 2 vezes o Ibovespa (18,0%)");
+  it("conta quantos ativos oscilaram mais que a carteira inteira", () => {
+    // Os sete ativos com preço da carteira de exemplo oscilam mais que ela (8,4%).
+    expect(riskReturnTitle(sampleRisk())).toBe("Os 7 ativos oscilaram mais que a carteira inteira (8,4% ao ano)");
+    // Com a carteira em 13%, cinco passam dela (ITSA4, HGLG11, BTLG11, TRXF11 e BTC); KNRI11 e MXRF11 ficam.
+    expect(riskReturnTitle(withVolatility(13, 17.9))).toBe("5 dos 7 ativos oscilaram mais que a carteira inteira (13,0% ao ano)");
+    expect(riskReturnTitle(withVolatility(30, 17.9))).toBe("1 dos 7 ativos oscilou mais que a carteira inteira (30,0% ao ano)");
+    expect(riskReturnTitle(withVolatility(60, 17.9))).toBe("Nenhum dos 7 ativos oscilou mais que a carteira inteira (60,0% ao ano)");
   });
 
-  it("sem o Ibovespa, só a carteira; sem a carteira, só o que o gráfico é", () => {
-    expect(riskReturnTitle(withVolatility(8.42, null))).toBe("A carteira oscilou 8,4% ao ano");
-    expect(riskReturnTitle({ ...sampleRisk(), benchmark: null })).toBe("A carteira oscilou 8,4% ao ano");
+  it("o Ibovespa não entra na conta; com um ativo só, ele e a carteira", () => {
+    expect(riskReturnTitle({ ...sampleRisk(), benchmark: null })).toBe("Os 7 ativos oscilaram mais que a carteira inteira (8,4% ao ano)");
+    const risk = sampleRisk();
+    expect(riskReturnTitle({ ...risk, assets: risk.assets.slice(0, 2) })).toBe("ITSA4 oscilou 21,4% ao ano; a carteira inteira, 8,4%");
+  });
+
+  it("sem a volatilidade da carteira ou sem ativo no desenho, só o que o gráfico é", () => {
     expect(riskReturnTitle(withVolatility(null, 17.9))).toBe("Risco × retorno em 12 meses");
+    const risk = sampleRisk();
+    expect(riskReturnTitle({ ...risk, assets: risk.assets.filter((a) => a.status !== "ok") })).toBe("Risco × retorno em 12 meses");
+    expect(riskReturnTitle({ ...sampleRisk("24m"), portfolio: null })).toBe("Risco × retorno em 2 anos");
+  });
+
+  it("só desenha quem tem volatilidade e retorno na janela", () => {
+    expect(plottedAssets(sampleRisk().assets).map((a) => a.label)).toEqual(["ITSA4", "HGLG11", "KNRI11", "BTLG11", "TRXF11", "MXRF11", "BTC"]);
+    const [short] = sampleRisk().assets.slice(1, 2);
+    if (!short?.metrics) throw new Error("fixture");
+    expect(plottedAssets([{ ...short, metrics: { ...short.metrics, volatility_percent: null } }])).toEqual([]);
+    expect(plottedAssets([{ ...short, status: "short" }])).toEqual([]);
   });
 
   it("nunca aconselha", () => {
@@ -213,16 +233,16 @@ describe("volatilityTitle", () => {
       benchmark: 17.9,
     }));
 
-  it("compara a oscilação de hoje com a de 6 meses atrás", () => {
+  it("compara a volatilidade de hoje com a de 6 meses atrás", () => {
     expect(volatilityTitle(line(200, 12, 8.4), 63)).toBe(
-      "A oscilação da carteira caiu de 10,7% para 8,4% ao ano em 6 meses",
+      "A volatilidade da carteira caiu de 10,7% para 8,4% ao ano em 6 meses",
     );
-    expect(volatilityTitle(line(200, 5, 12), 63)).toMatch(/^A oscilação da carteira subiu de \d+,\d% para 12,0% ao ano em 6 meses$/);
+    expect(volatilityTitle(line(200, 5, 12), 63)).toMatch(/^A volatilidade da carteira subiu de \d+,\d% para 12,0% ao ano em 6 meses$/);
   });
 
   it("mudança menor que 1 ponto é 'como há 6 meses'; linha curta diz só a de hoje", () => {
-    expect(volatilityTitle(line(200, 8.1, 8.6), 63)).toMatch(/^A oscilação da carteira está em 8,6% ao ano, como há 6 meses \(\d,\d%\)$/);
-    expect(volatilityTitle(line(60, 12, 8.4), 63)).toBe("A oscilação da carteira está em 8,4% ao ano");
+    expect(volatilityTitle(line(200, 8.1, 8.6), 63)).toMatch(/^A volatilidade da carteira está em 8,6% ao ano, como há 6 meses \(\d,\d%\)$/);
+    expect(volatilityTitle(line(60, 12, 8.4), 63)).toBe("A volatilidade da carteira está em 8,4% ao ano");
   });
 
   it("sem a carteira, só o que o gráfico é", () => {

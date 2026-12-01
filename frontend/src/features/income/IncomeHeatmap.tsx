@@ -1,5 +1,6 @@
 import type { HeatCell, HeatYear } from "../../api/incomeHistoryTypes";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 import {
   HEAT_LEVELS,
   HEAT_MONTHS,
@@ -13,6 +14,7 @@ import {
   type HeatMetric,
 } from "../../lib/incomeHistory";
 import { useMoney } from "../../lib/privacy";
+import { useCross } from "./useCross";
 
 const METRIC_NAME: Record<HeatMetric, string> = {
   amount: "Proventos em reais",
@@ -38,9 +40,11 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
   const money = useMoney();
   const max = heatMax(years, metric);
   const totalHeader = metric === "amount" ? "Total" : "No ano";
+  const cross = useCross();
 
   /** O total do ano não entra na escala de cor: ele é a soma, não um mês. */
-  const cell = (value: HeatCell, short: string, label: string, total = false) => {
+  /** As células acendem em cascata, mês a mês (`column` é a posição na linha). */
+  const cell = (year: string, value: HeatCell, short: string, label: string, column: number, total = false) => {
     const level = total ? 0 : heatLevel(heatValue(value, metric), max);
     const partial = value.amount > 0 && heatPartial(value, metric);
     const detail = heatDetail(value, metric, money);
@@ -49,7 +53,9 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
       <td
         key={short}
         data-label={short}
-        className={cx("heatmap__cell", `heat-${level}`, upcoming && "is-upcoming", total && "heatmap__total")}
+        className={cross.mark(year, column, cx("heatmap__cell", "chart-fade", `heat-${level}`, upcoming && "is-upcoming", total && "heatmap__total"))}
+        style={staggerIndex(column)}
+        {...cross.cell(year, column)}
         title={`${label}: ${detail}`}
       >
         <span aria-hidden="true">
@@ -63,27 +69,31 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
 
   return (
     <div className="heatmap">
-      <table className="heatmap__table">
+      <table className="heatmap__table" {...cross.table}>
         <caption className="sr-only">{`${METRIC_NAME[metric]} por mês e ano, ${context}`}</caption>
         <thead>
           <tr>
             <th scope="col">Ano</th>
-            {HEAT_MONTHS.map((month) => (
-              <th key={month} scope="col">
+            {HEAT_MONTHS.map((month, index) => (
+              <th key={month} scope="col" className={cross.mark(null, index)}>
                 {month}
               </th>
             ))}
-            <th scope="col">{totalHeader}</th>
+            <th scope="col" className={cross.mark(null, HEAT_MONTHS.length)}>
+              {totalHeader}
+            </th>
           </tr>
         </thead>
         <tbody>
           {years.map((year) => (
             <tr key={year.year}>
-              <th scope="row">{year.year}</th>
+              <th scope="row" className={cross.mark(String(year.year), null)}>
+                {year.year}
+              </th>
               {year.months.map((month, index) =>
-                cell(month, HEAT_MONTHS[index] ?? String(index), monthName(year.year, index)),
+                cell(String(year.year), month, HEAT_MONTHS[index] ?? String(index), monthName(year.year, index), index),
               )}
-              {cell(year.total, totalHeader, `${totalHeader} de ${year.year}`, true)}
+              {cell(String(year.year), year.total, totalHeader, `${totalHeader} de ${year.year}`, year.months.length, true)}
             </tr>
           ))}
         </tbody>

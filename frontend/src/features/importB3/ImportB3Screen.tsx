@@ -20,12 +20,13 @@ import { usePortfolioName, usePortfolioScope } from "../../app/portfolioScope";
 import { ApiError, errorMessage } from "../../api/client";
 import type { AssetClass } from "../../api/types";
 import { StatusPill, type Status } from "../../components/DataTable";
-import { Disclosure } from "../../components/Disclosure";
+import { IconCheck } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
+import { RowsSkeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
@@ -48,6 +49,7 @@ import {
   lineReason,
   reasonText,
 } from "./labels";
+import { importSteps, type ImportStep } from "./importSteps";
 import "./importB3.css";
 
 /** Teto do servidor para todos os arquivos de um envio. */
@@ -97,7 +99,7 @@ export function ImportB3Screen() {
   const preview = useB3Preview();
   const commit = useB3Commit();
   const toast = useToast();
-  const { personClient } = usePortfolioScope();
+  const { personClient, everything } = usePortfolioScope();
 
   const total = files.reduce((sum, file) => sum + file.size, 0);
   const tooBig = total > MAX_TOTAL_BYTES;
@@ -167,7 +169,7 @@ export function ImportB3Screen() {
       {
         onSuccess: (done) => {
           setResult(done);
-          // A ligação gravada com a importação ("lembrar") aparece em Ajustes › Carteiras.
+          // A ligação gravada com a importação ("lembrar") aparece em Carteira › Gerenciar carteiras.
           if ((done.linked_institutions ?? 0) > 0) void personClient?.invalidateQueries({ queryKey: b3InstitutionsKeys.all });
           setPreviewedWith(null);
           preview.reset();
@@ -182,6 +184,17 @@ export function ImportB3Screen() {
     );
   };
 
+  const data = preview.data;
+  const steps = importSteps({
+    several: everything.filter((p) => !p.archived).length > 1 || (data?.institutions?.length ?? 0) > 0,
+    previewed: data !== undefined,
+    waiting: data?.needs_portfolio ?? 0,
+    ready: data ? readyOf(data) : false,
+    dirty,
+    writes: data ? writesOf(totalOf(plansOf(data))) : 0,
+    done: result !== null && data === undefined,
+  });
+
   return (
     <Page className="import-b3">
       <PageHeader
@@ -190,6 +203,7 @@ export function ImportB3Screen() {
         infoLabel="Sobre a importação"
         info="Suba as planilhas que a Área do Investidor da B3 exporta, confira o que entra na carteira e importe. O Prumo junta as planilhas e não conta nada em dobro."
       />
+      <ImportProgress steps={steps} />
 
       <Grid cols="main-aside" alignStart>
         <Panel title="Suas planilhas" className="import-send">
@@ -260,17 +274,22 @@ export function ImportB3Screen() {
             </li>
             <li>Envie os arquivos aqui, do jeito que a B3 entregou, sem abrir e salvar de novo.</li>
           </ol>
-          <Disclosure summary="Limites da B3 e o que a planilha não traz">
-            <ul className="import-notes">
-              <li>Se a B3 limitar o período de cada consulta, baixe em partes: o Prumo junta as planilhas.</li>
-              <li>O histórico da B3 começa por volta de novembro de 2019.</li>
-              <li>A planilha não traz corretagem nem taxas: o preço médio sai um pouco abaixo do fiscal.</li>
-              <li>Os arquivos são lidos na hora e não ficam guardados: o Importar os envia de novo.</li>
-            </ul>
-          </Disclosure>
+          {/* À vista: é o que a pessoa precisa saber antes de baixar e de enviar, e a tela tem lugar. */}
+          <h3 className="section-title">Limites da B3 e o que a planilha não traz</h3>
+          <ul className="import-notes">
+            <li>Se a B3 limitar o período de cada consulta, baixe em partes: o Prumo junta as planilhas.</li>
+            <li>O histórico da B3 começa por volta de novembro de 2019.</li>
+            <li>A planilha não traz corretagem nem taxas: o preço médio sai um pouco abaixo do fiscal.</li>
+            <li>Os arquivos são lidos na hora e não ficam guardados: o Importar os envia de novo.</li>
+          </ul>
         </Panel>
       </Grid>
 
+      {preview.isPending && previewedWith === null && (
+        <Panel className="import-reading">
+          <RowsSkeleton rows={6} label="Lendo as planilhas" />
+        </Panel>
+      )}
       {preview.data && (
         <PreviewResult
           preview={preview.data}
@@ -286,6 +305,29 @@ export function ImportB3Screen() {
       )}
       {result && <CommitResult result={result} />}
     </Page>
+  );
+}
+
+const STEP_STATE_TEXT: Record<ImportStep["state"], string> = { done: "feito", current: "passo de agora", upcoming: "por vir" };
+
+/**
+ * Os passos da importação, numerados e nomeados, com o de agora marcado
+ * (`aria-current="step"`): a mesma página, com o caminho à vista.
+ */
+function ImportProgress({ steps }: Readonly<{ steps: ImportStep[] }>) {
+  return (
+    <ol className="import-progress" aria-label="Passos da importação">
+      {steps.map((step) => (
+        <li key={step.id} className={cx("import-progress__step", `import-progress__step--${step.state}`)} aria-current={step.state === "current" ? "step" : undefined}>
+          <span className="import-progress__number" aria-hidden="true">
+            <span className="import-progress__digit">{step.number}</span>
+            <IconCheck className="import-progress__check" width={14} height={14} />
+          </span>
+          <span className="import-progress__label">{step.label}</span>
+          <span className="sr-only">, {STEP_STATE_TEXT[step.state]}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -517,7 +559,7 @@ type TableProps = {
 const SOURCE_TEXT: Record<NonNullable<B3PreviewInstitution["source"]>, string> = {
   only_portfolio: "a única carteira",
   choice: "escolhida agora",
-  link: "ligada em Ajustes",
+  link: "ligada em Gerenciar carteiras",
 };
 
 /** O valor do `<select>` da corretora ainda sem carteira. */
@@ -533,7 +575,7 @@ type InstitutionsChoiceProps = {
  * Cada corretora numa carteira (resposta 3 do dono): o extrato é do CPF
  * inteiro, e a coluna "Instituição" diz para onde vai cada linha. A corretora
  * sem ligação nem escolha trava a gravação; "lembrar" grava a ligação junto
- * com a importação (Ajustes › Carteiras a mostra depois).
+ * com a importação (Carteira › Gerenciar carteiras a mostra depois).
  */
 function InstitutionsChoice({ institutions, choices, onChoose }: Readonly<InstitutionsChoiceProps>) {
   const { portfolios } = usePortfolioScope();
@@ -544,7 +586,7 @@ function InstitutionsChoice({ institutions, choices, onChoose }: Readonly<Instit
       title={waiting > 0 ? `${waiting} ${plural(waiting, ["corretora sem carteira", "corretoras sem carteira"])}` : "Corretoras e carteiras"}
       subtitle="Para onde vão as linhas de cada corretora"
       infoLabel="Sobre as corretoras"
-      info='O extrato da B3 é do seu CPF inteiro. Cada corretora manda as linhas dela para uma carteira: a ligada em Ajustes › Carteiras ou a que você escolher aqui. Marque "lembrar" para não perguntar de novo.'
+      info='O extrato da B3 é do seu CPF inteiro. Cada corretora manda as linhas dela para uma carteira: a ligada em Carteira › Gerenciar carteiras ou a que você escolher aqui. Marque "lembrar" para não perguntar de novo.'
       className="import-institutions"
     >
       <ul className="import-institutions__list">
@@ -646,7 +688,7 @@ function PlansByPortfolio({ plans }: Readonly<{ plans: B3PortfolioPlan[] }>) {
 function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<TableProps>) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className="data-table import-table-wrap">
+    <div className="data-table data-table--stack import-table-wrap">
       <table className="data-table__table import-table">
         <caption className="sr-only">Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.</caption>
         <thead>
@@ -783,7 +825,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
           <span className="import-asset__code">{title}</span>
           {subtitle && <span className="import-asset__name">{subtitle}</span>}
         </th>
-        <td>
+        <td data-label="Classe" className="import-table__wide">
           {plan?.class_editable ? (
             <>
               <label htmlFor={classId} className="sr-only">
@@ -811,21 +853,21 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
               : CLASS_BASIS_HINT[asset.class_basis]}
           </span>
         </td>
-        <td>
+        <td data-label="Situação" className="import-table__wide">
           <span className="import-status">
             {plan ? <StatusPill status={actionStatus[plan.action]}>{ACTION_LABEL[plan.action]}</StatusPill> : "—"}
             {plan?.conflict && <StatusPill status="bad">conflito</StatusPill>}
             {plan?.class_needs_confirmation && <StatusPill status="attention">confira a classe</StatusPill>}
           </span>
         </td>
-        <td className="is-end">
+        <td className="is-end" data-label="Compras">
           <TradeTotal quantity={totals.bought_quantity} value={totals.bought_value} />
         </td>
-        <td className="is-end">
+        <td className="is-end" data-label="Vendas">
           <TradeTotal quantity={totals.sold_quantity} value={totals.sold_value} />
         </td>
-        <td className="is-end">{asset.trades.length > 0 ? signedQuantity(money, totals.net_quantity, true) : "—"}</td>
-        <td className="is-end">
+        <td className="is-end" data-label="Saldo dos negócios">{asset.trades.length > 0 ? signedQuantity(money, totals.net_quantity, true) : "—"}</td>
+        <td className="is-end" data-label="Proventos recebidos">
           <IncomeTotal received={totals.income_received} provisioned={totals.income_provisioned} />
         </td>
         <td className="is-end">
@@ -848,7 +890,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
       </tr>
       {expanded && (
         <tr id={detailId}>
-          <td colSpan={8}>
+          <td colSpan={8} className="import-table__detail">
             <ul className="import-lines" aria-label={`Linhas de ${title}`}>
               {asset.trades.map((trade) => (
                 <li key={trade.external_ref}>
@@ -1046,7 +1088,7 @@ function CommitResult({ result }: Readonly<{ result: B3CommitResult }>) {
         {(result.linked_institutions ?? 0) > 0 && (
           <li>
             {result.linked_institutions} {plural(result.linked_institutions ?? 0, ["corretora ficou ligada", "corretoras ficaram ligadas"])}{" "}
-            a uma carteira (Ajustes › Carteiras)
+            a uma carteira (Carteira › Gerenciar carteiras)
           </li>
         )}
         <li>

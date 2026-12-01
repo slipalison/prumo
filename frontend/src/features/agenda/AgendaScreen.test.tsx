@@ -19,7 +19,7 @@ const TODAY = "2026-11-15";
 async function openAgenda() {
   setAgenda((from, to) => sampleRange(from, to, TODAY), TODAY);
   const rendered = renderApp("agenda");
-  await screen.findByRole("heading", { name: "Agenda da carteira" });
+  await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
   await screen.findByText(/^Nos próximos 30 dias: /);
   return rendered;
 }
@@ -50,20 +50,25 @@ describe("Agenda", () => {
     vi.restoreAllMocks();
   });
 
-  it("abre nos próximos 30 dias, com hoje no topo e o que passou do mês recolhido", async () => {
+  it("abre nos próximos 30 dias, com hoje no topo e o que passou do mês à vista, depois", async () => {
     await openAgenda();
     expect(screen.getAllByRole("link", { name: /Agenda/ }).length).toBeGreaterThan(0);
     const list = timeline();
     expect(list).toHaveAccessibleDescription("15 de novembro a 15 de dezembro de 2026");
     // A resposta do topo conta de hoje em diante, o dinheiro primeiro.
-    expect(
-      screen.getByText(/^Nos próximos 30 dias: 2 pagamentos \(R\$\s18,50\), 2 datas com, 1 provento fora do padrão e mais 4 eventos\.$/),
-    ).toBeInTheDocument();
-    // O que passou do mês fica num recolher fechado, acima de hoje.
-    const past = within(list).getByText("Antes de hoje em novembro").closest("details") as HTMLDetailsElement;
-    expect(past.open).toBe(false);
-    expect(within(past).getByText("6 eventos")).toBeInTheDocument();
-    // Fora do recolher, o primeiro dia é hoje, e os dias seguem pelo mês que vem.
+    const answer = document.querySelector(".page-header__summary") as HTMLElement;
+    expect(answer.textContent).toMatch(/^Nos próximos 30 dias: 2 pagamentos \(R\$\s18,50\), 2 datas com, 1 provento fora do padrão e mais 4 eventos\.$/);
+    // "datas com" ganha a explicação no lugar, uma vez (o chip e o selo não levam a marca).
+    expect(within(answer).getAllByRole("button")).toHaveLength(1);
+    expect(within(answer).getByRole("button", { name: "datas com" })).toBeInTheDocument();
+    // O que passou do mês fica à vista, num bloco com título e a contagem, depois dos dias que vêm.
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    expect(past.closest("details")).toBeNull();
+    expect(within(past).getByRole("heading", { level: 3, name: /Antes de hoje em novembro · 6 eventos/ })).toBeVisible();
+    expect(within(past).getAllByRole("listitem").length).toBeGreaterThan(0);
+    const today = within(list).getByText("hoje", { selector: ".agenda-day__today" });
+    expect(today.compareDocumentPosition(past) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    // Fora desse bloco, o primeiro dia é hoje, e os dias seguem pelo mês que vem.
     const days = within(list)
       .getAllByRole("heading", { level: 3 })
       .filter((heading) => !past.contains(heading));
@@ -110,7 +115,7 @@ describe("Agenda", () => {
 
   it("filtra por tipo de evento e mostra quantos há de cada", async () => {
     const { user } = await openAgenda();
-    const types = screen.getByRole("group", { name: "Tipos de evento" });
+    const types = screen.getByRole("group", { name: "Tipo de evento" });
     const facts = within(types).getByRole("button", { name: /Fato relevante/ });
     expect(facts).toHaveAttribute("aria-pressed", "true");
     // O chip conta o mesmo que a resposta do topo: de hoje em diante (6/12; o de 6/11 está no recolhido).
@@ -289,7 +294,7 @@ describe("Agenda", () => {
     expect(within(list).getAllByText(MASK_BRL).length).toBeGreaterThan(0);
     expect(within(list).getByText(`~${MASK_BRL}`)).toBeInTheDocument();
     // A resposta do topo também: a contagem fica, a soma vira máscara.
-    expect(screen.getByText(/^Nos próximos 30 dias: 2 pagamentos \(R\$ ••••\)/)).toBeInTheDocument();
+    expect(document.querySelector(".page-header__summary")?.textContent).toMatch(/^Nos próximos 30 dias: 2 pagamentos \(R\$ ••••\)/);
     const heard: string[] = [];
     const page = document.querySelector(".agenda") as HTMLElement;
     const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);

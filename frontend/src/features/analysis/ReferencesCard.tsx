@@ -282,7 +282,7 @@ function Formulas({ references }: Readonly<{ references: References }>): ReactNo
  * alvo, nem recomendação. "Teto ▾" abre a escolha (Sem teto, cada método com o
  * valor de hoje, Valor próprio); confirmar grava, e "Sem teto" tira o teto.
  */
-export function ReferencesCard({ references }: Readonly<{ references: References }>) {
+export function ReferencesCard({ references, reading }: Readonly<{ references: References; reading?: ReactNode }>) {
   const money = useMoney();
   const toast = useToast();
   const client = useQueryClient();
@@ -369,7 +369,10 @@ export function ReferencesCard({ references }: Readonly<{ references: References
 
       {empty ? (
         <p className="references__empty">
-          Sem ações nem FIIs da B3 na carteira: as referências de preço valem para eles.
+          Sem ações nem FIIs da B3 na carteira: as referências de preço valem para eles.{" "}
+          <a className="link-btn" href="#/carteira">
+            Adicionar um ativo na Carteira
+          </a>
         </p>
       ) : (
         <>
@@ -397,6 +400,8 @@ export function ReferencesCard({ references }: Readonly<{ references: References
           )}
         </>
       )}
+
+      {!empty && reading}
 
       <Sheet
         open={open}

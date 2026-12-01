@@ -1,41 +1,18 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
-import type { Diversification, Risk } from "../../api/riskTypes";
+import { screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Risk } from "../../api/riskTypes";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { renderApp } from "../../test/render";
-import { sampleDiversification, sampleRisk } from "../../test/riskHandlers";
-import { server } from "../../test/server";
+import { heardIn, howToRead, openRisk, serveRisk } from "../../test/riskPages";
+import { sampleRisk } from "../../test/riskHandlers";
+import { resetRiskWindow } from "./riskWindow";
 
-/** Os caminhos pedidos ao servidor falso, na ordem. */
-let asked: string[] = [];
+afterEach(resetRiskWindow);
 
-function serve(risk: Risk | ((window: string) => Risk), diversification: Diversification | "error" = sampleDiversification()) {
-  asked = [];
-  server.use(
-    http.get("/api/v1/risk", ({ request }) => {
-      const url = new URL(request.url);
-      asked.push(url.pathname + url.search);
-      const window = url.searchParams.get("window") ?? "12m";
-      return HttpResponse.json(typeof risk === "function" ? risk(window) : risk);
-    }),
-    http.get("/api/v1/risk/diversification", ({ request }) => {
-      asked.push(new URL(request.url).pathname);
-      return diversification === "error"
-        ? HttpResponse.json({ code: "internal", title: "Erro", detail: "A conta falhou." }, { status: 500 })
-        : HttpResponse.json(diversification);
-    }),
-  );
-}
-
-async function open() {
-  const rendered = renderApp("desempenho/risco");
-  await screen.findByRole("heading", { name: "Sua carteira oscila mais que o Ibovespa?" });
-  return rendered;
-}
+const serve = serveRisk;
+const open = () => openRisk("desempenho/risco");
 
 const drawdownPanel = () => screen.findByRole("region", { name: /^A carteira está .* pico/ });
-const rollingPanel = () => screen.findByRole("region", { name: /^A oscilação da carteira / });
+const rollingPanel = () => screen.findByRole("region", { name: /^A volatilidade da carteira / });
 
 describe("Risco › queda desde o pico", () => {
   it("o título diz onde a carteira está; o subtítulo traz a maior queda e a referência", async () => {
@@ -45,8 +22,9 @@ describe("Risco › queda desde o pico", () => {
     expect(within(panel).getByRole("heading", { level: 2 })).toHaveTextContent(
       "A carteira está 2,10% abaixo do pico de 12/10/2026",
     );
+    // O termo é uma marca dentro da frase: a conta do nome acessível pode pôr um espaço depois dela.
     expect(panel).toHaveAccessibleDescription(
-      "Queda desde o maior valor da janela, em %. A maior queda em 12 meses foi de 6,85% e levou 56 pregões para voltar; a do Ibovespa, 12,40%, ainda não voltou.",
+      /^Queda desde o pico ?: quanto o valor está abaixo do maior da janela, em %\. A maior queda em 12 meses foi de 6,85% e levou 56 pregões para voltar; a do Ibovespa, 12,40%, ainda não voltou\.$/,
     );
     // O desenho começa pela conclusão e traz os dois valores de hoje.
     const chart = within(panel).getByRole("img");
@@ -121,15 +99,15 @@ describe("Risco › queda desde o pico", () => {
 });
 
 describe("Risco › volatilidade móvel", () => {
-  it("o título compara a oscilação de hoje com a de 6 meses atrás; o subtítulo, com o Ibovespa", async () => {
+  it("o título compara a volatilidade de hoje com a de 6 meses atrás; o subtítulo, com o Ibovespa", async () => {
     serve(sampleRisk());
     await open();
     const panel = await rollingPanel();
     expect(within(panel).getByRole("heading", { level: 2 }).textContent).toMatch(
-      /^A oscilação da carteira caiu de \d+,\d% para 8,0% ao ano em 6 meses$/,
+      /^A volatilidade da carteira caiu de \d+,\d% para 8,0% ao ano em 6 meses$/,
     );
     expect(panel).toHaveAccessibleDescription(
-      "Volatilidade dos últimos 63 pregões, levada para o ano, em %; hoje a carteira oscila menos da metade do Ibovespa (16,8%)",
+      /^Volatilidade dos últimos 63 pregões ?, levada para o ano, em %; hoje a carteira oscila menos da metade do Ibovespa \(16,8%\)$/,
     );
     const chart = within(panel).getByRole("img");
     expect(chart.getAttribute("aria-label")).toContain("Sua carteira 8,0% ao ano");
@@ -158,142 +136,77 @@ describe("Risco › volatilidade móvel", () => {
   it("na janela de 6 meses a linha é mais curta e o título diz só a de hoje", async () => {
     serve((window) => sampleRisk(window as Risk["window"]));
     const { user } = await open();
-    await screen.findByRole("region", { name: /^A oscilação da carteira caiu/ });
+    await screen.findByRole("region", { name: /^A volatilidade da carteira caiu/ });
     await user.click(screen.getByRole("button", { name: "6 meses" }));
-    const panel = await screen.findByRole("region", { name: "A oscilação da carteira está em 8,0% ao ano" });
+    const panel = await screen.findByRole("region", { name: "A volatilidade da carteira está em 8,0% ao ano" });
     expect(within(panel).getByRole("img")).toBeInTheDocument();
   });
 });
 
-describe("Risco › diversificação", () => {
-  it("a média por janela, a escolhida em destaque, e os pares opostos", async () => {
+describe("Risco › como ler a queda e a volatilidade móvel", () => {
+  it("a queda em dinheiro de exemplo, com a do Ibovespa e a volta ao pico", async () => {
     serve(sampleRisk());
     await open();
-    const data = sampleDiversification();
-    const at = (id: string) => data.windows.find((w) => w.window === id)?.average ?? 0;
-    const text = (value: number) => value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const panel = await screen.findByRole("region", {
-      name: `Em média, os pares andam juntos ${text(at("12m"))} em 12 meses; em 5 anos, ${text(at("60m"))}`,
-    });
-    const rows = within(within(panel).getByRole("list", { name: "Correlação média por janela" })).getAllByRole("listitem");
-    expect(rows.map((r) => r.querySelector(".risk-avg__label")?.textContent)).toEqual([
-      "6 meses",
-      "12 meses",
-      "2 anos",
-      "3 anos",
-      "5 anos",
-    ]);
-    // Só a janela do topo da tela está marcada.
-    expect(rows.filter((r) => r.getAttribute("aria-current") === "true")).toHaveLength(1);
-    expect(rows[1]).toHaveAttribute("aria-current", "true");
-    expect(rows[1]).toHaveTextContent("7 ativos, 21 pares");
-    // Nenhuma janela abre recolhida.
-    expect(panel.querySelector("details")).toBeNull();
-
-    const lowest = data.windows[1]?.lowest_pairs ?? [];
-    const opposite = await screen.findByRole("region", { name: /par que mais anda em sentido oposto|Nenhum par anda em sentido oposto/ });
-    const pairs = within(within(opposite).getByRole("list")).getAllByRole("listitem");
-    expect(pairs).toHaveLength(lowest.length);
-    expect(pairs[0]).toHaveTextContent(`${lowest[0]?.a_label} e ${lowest[0]?.b_label}`);
-  });
-
-  it("trocar a janela do topo muda o destaque e os pares, sem pedir de novo a diversificação", async () => {
-    serve((window) => sampleRisk(window as Risk["window"]));
-    const { user } = await open();
-    await screen.findByRole("list", { name: "Correlação média por janela" });
-    await user.click(screen.getByRole("button", { name: "5 anos" }));
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: /^Em média, os pares andam juntos .* em 5 anos; em 12 meses, / })).toBeInTheDocument(),
+    const reading = howToRead(await drawdownPanel());
+    expect(reading.yours).toMatch(
+      /^No pior momento de 12 meses, cada R\$\s100,00 que a carteira valia no pico valia R\$\s93,15 \(no Ibovespa, R\$\s87,60\); o valor voltou ao pico em 21\/05\/2026\.$/,
     );
-    const rows = within(screen.getByRole("list", { name: "Correlação média por janela" })).getAllByRole("listitem");
-    expect(rows[4]).toHaveAttribute("aria-current", "true");
-    expect(asked.filter((path) => path === "/api/v1/risk/diversification")).toHaveLength(1);
-    expect(asked).toContain("/api/v1/risk?window=60m");
+    expect(reading.measures).toBe(
+      "Em cada pregão, quanto o valor da carteira está abaixo do maior valor que já teve desde o começo da janela.",
+    );
+    expect(reading.scale).toMatch(/^0% é estar no pico/);
   });
 
-  it("sem par com pregões bastantes, diz do que precisa", async () => {
-    const data = sampleDiversification();
-    serve(sampleRisk(), {
-      ...data,
-      windows: data.windows.map((w) => ({ ...w, average: null, assets: 1, pairs: 0, lowest_pairs: [] })),
-    });
+  it("a ponta da volatilidade móvel num pregão comum, contra a de 6 meses atrás, e por que ela não é o número do topo", async () => {
+    serve(sampleRisk());
     await open();
-    const panel = await screen.findByRole("region", { name: "A correlação média dos pares, por janela" });
-    expect(within(panel).getByText(/dois ativos que tenham pelo menos 60 pregões em comum/)).toBeInTheDocument();
-    const opposite = screen.getByRole("region", { name: "Os pares que mais andam em sentido oposto" });
-    expect(within(opposite).getByText(/dois ativos que tenham pelo menos 60 pregões em comum/)).toBeInTheDocument();
+    const reading = howToRead(await rollingPanel());
+    expect(reading.yours).toMatch(
+      /^Nos últimos 63 pregões, cada R\$\s100,00 da carteira subiu ou caiu cerca de R\$\s0,50 num pregão comum; há 6 meses, cerca de R\$\s0,\d\d\.$/,
+    );
+    expect(reading.scale).toMatch(/o número do topo é a da janela inteira: por isso os dois não são iguais/);
   });
 
-  it("par sem relação: o título diz que nenhum anda em sentido oposto e o menor valor", async () => {
-    const data = sampleDiversification();
-    serve(sampleRisk(), {
-      ...data,
-      windows: data.windows.map((w) => ({
-        ...w,
-        lowest_pairs: w.lowest_pairs.map((p, i) => ({ ...p, value: 0.02 + i / 10 })),
-      })),
-    });
+  it("sem série, o painel fica só com o que mede e como ler", async () => {
+    serve({ ...sampleRisk(), drawdown_series: [], rolling_volatility: [] });
     await open();
-    await screen.findByRole("region", { name: "Nenhum par anda em sentido oposto: o menor valor é 0,02" });
+    for (const name of ["Queda desde o pico em 12 meses", "Volatilidade dos últimos 63 pregões"]) {
+      const reading = howToRead(await screen.findByRole("region", { name }));
+      expect(reading.yours).toBeNull();
+      expect(reading.measures).not.toBeNull();
+      expect(reading.scale).not.toBeNull();
+    }
   });
 
-  it("erro do servidor: diz e deixa tentar de novo, sem derrubar o resto da tela", async () => {
-    serve(sampleRisk(), "error");
-    const { user } = await open();
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByRole("heading", { name: "Não consegui carregar a diversificação" })).toBeInTheDocument();
-    // A matriz e a tabela por ativo seguem na tela.
-    expect(await screen.findByRole("region", { name: "Por ativo" })).toBeInTheDocument();
-    server.use(http.get("/api/v1/risk/diversification", () => HttpResponse.json(sampleDiversification())));
-    await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
-    await screen.findByRole("list", { name: "Correlação média por janela" });
+  it("com o olho fechado a leitura sai em percentual, sem R$ nenhum", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    serve(sampleRisk());
+    await open();
+    const panels = [await drawdownPanel(), await rollingPanel(), await screen.findByRole("region", { name: "Resumo do risco" })];
+    for (const panel of panels) {
+      for (const text of heardIn(panel)) expect(text).not.toMatch(/R\$/);
+    }
+    expect(howToRead(panels[0] as HTMLElement).yours).toBe(
+      "No pior momento de 12 meses, a carteira valia 6,85% menos que no pico (o Ibovespa, 12,40% menos); o valor voltou ao pico em 21/05/2026.",
+    );
+    expect(howToRead(panels[1] as HTMLElement).yours).toMatch(
+      /^Nos últimos 63 pregões, a carteira subiu ou caiu cerca de 0,50% num pregão comum; há 6 meses, cerca de 0,\d\d%\.$/,
+    );
+    expect(howToRead(panels[2] as HTMLElement).yours).toBe(
+      "Num pregão comum de 12 meses, a carteira subiu ou caiu cerca de 0,53%; o Ibovespa, cerca de 1,13%.",
+    );
+    expect(within(panels[0] as HTMLElement).getByRole("heading", { level: 2 })).toHaveTextContent("2,10% abaixo do pico");
   });
-});
 
-describe("Risco › as visões novas", () => {
-  it("abrem à vista, na ordem: queda e volatilidade, risco × retorno, diversificação, matriz", async () => {
+  it("as duas linhas abrem à vista, a queda antes da volatilidade, sem cor de bom ou ruim", async () => {
     serve(sampleRisk());
     await open();
     const drawdown = await drawdownPanel();
     const rolling = await rollingPanel();
-    const bubble = await screen.findByRole("region", { name: /^A carteira oscilou 8,4% ao ano/ });
-    const average = await screen.findByRole("region", { name: /^Em média, os pares/ });
-    const matrix = await screen.findByRole("region", { name: "Correlação entre os ativos" });
-    const follows = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(drawdown, rolling)).toBe(true);
-    expect(follows(rolling, bubble)).toBe(true);
-    expect(follows(bubble, average)).toBe(true);
-    expect(follows(average, matrix)).toBe(true);
-    for (const panel of [drawdown, rolling, average]) {
+    expect(Boolean(drawdown.compareDocumentPosition(rolling) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    for (const panel of [drawdown, rolling]) {
       expect(panel.querySelector("details")).toBeNull();
       expect(panel.querySelector("[hidden]")).toBeNull();
-    }
-  });
-
-  it("com o olho fechado não há valor em reais em nenhuma delas, e os percentuais continuam", async () => {
-    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    serve(sampleRisk());
-    await open();
-    await screen.findByRole("list", { name: "Correlação média por janela" });
-    const panels = [await drawdownPanel(), await rollingPanel(), await screen.findByRole("region", { name: /^Em média, os pares/ })];
-    for (const panel of panels) {
-      const heard = [panel.textContent ?? ""];
-      for (const element of panel.querySelectorAll("*")) {
-        for (const attribute of ["aria-label", "title", "alt"]) {
-          const value = element.getAttribute(attribute);
-          if (value) heard.push(value);
-        }
-      }
-      for (const text of heard) expect(text).not.toMatch(/R\$/);
-    }
-    expect(within(panels[0] as HTMLElement).getByRole("heading", { level: 2 })).toHaveTextContent("2,10% abaixo do pico");
-  });
-
-  it("nenhuma das visões usa cor de bom ou ruim: o sinal e a palavra dizem", async () => {
-    serve(sampleRisk());
-    await open();
-    const panels = [await drawdownPanel(), await rollingPanel(), await screen.findByRole("region", { name: /^Em média, os pares/ })];
-    for (const panel of panels) {
       expect(panel.innerHTML).not.toMatch(/--success|--danger|is-up|is-down|tone-/);
     }
   });

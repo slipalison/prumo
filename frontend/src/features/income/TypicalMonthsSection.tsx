@@ -4,6 +4,7 @@ import { useTypicalMonths } from "../../api/typicalMonths";
 import type { TypicalAsset, TypicalTarget } from "../../api/typicalMonthsTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { noteOf, paysDividends } from "../../lib/typicalMonths";
 import { TypicalMonthsStrip } from "./TypicalMonthsStrip";
 import { assetTitle } from "./typicalMonthsStory";
@@ -76,7 +77,9 @@ function Body({ asset }: Readonly<{ asset: TypicalAsset }>) {
           {note.charAt(0).toUpperCase() + note.slice(1)}
         </p>
       ))}
-      <p className="typical-section__notes">Mês da data com; é o histórico, não promessa.</p>
+      <p className="typical-section__notes">
+        Mês da <Term id="data-com" trailing=";">data com</Term> é o histórico, não promessa.
+      </p>
     </>
   );
 }

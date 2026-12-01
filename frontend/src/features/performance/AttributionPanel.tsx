@@ -1,18 +1,21 @@
-import { motion } from "motion/react";
 import { errorMessage } from "../../api/client";
 import { usePerformanceAttribution } from "../../api/performance";
 import type { AssetAttribution, Attribution, PerformancePeriod } from "../../api/performanceTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { staggerIndex } from "../../lib/motion";
+import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { assetBars, partialNote, type BarRow, type Range } from "./attributionRows";
-import { attributionTitle, TITLE_NEGATIVE_PP, type ContributionLine } from "./performanceStory";
+import { ATTRIBUTION_HOW } from "./performanceHowTo";
+import { attributionReading, attributionTitle, TITLE_NEGATIVE_PP, type ContributionLine } from "./performanceStory";
 
 type View = "classes" | "assets";
 
@@ -36,6 +39,7 @@ const INFO =
  * que mais tiraram, os outros somados, e a tabela inteira aberta embaixo.
  */
 export function AttributionPanel({ period }: Readonly<{ period: PerformancePeriod }>) {
+  const money = useMoney();
   const query = usePerformanceAttribution(period);
   const [view, setView] = useViewChoice<View>(ATTRIBUTION_VIEW, ["classes", "assets"], "classes");
   const data = query.data;
@@ -50,12 +54,11 @@ export function AttributionPanel({ period }: Readonly<{ period: PerformancePerio
       className="attribution-card"
       title={title}
       subtitle={
-        range
-          ? `Contribuição de ${who} para a rentabilidade da carteira, em pontos percentuais, de ${isoDay(
-              range.from,
-              true,
-            )} a ${isoDay(range.to, true)}`
-          : `Contribuição de ${who} para a rentabilidade da carteira, em pontos percentuais`
+        <>
+          <Term id="atribuicao">Contribuição</Term> de {who} para a rentabilidade da carteira, em{" "}
+          <Term id="pp">pontos percentuais</Term>
+          {range && `, de ${isoDay(range.from, true)} a ${isoDay(range.to, true)}`}
+        </>
       }
       info={INFO}
       infoLabel="Como se calcula a contribuição"
@@ -71,6 +74,11 @@ export function AttributionPanel({ period }: Readonly<{ period: PerformancePerio
         </div>
       )}
       {data && <AttributionView data={data} view={view} title={title} />}
+      <HowToRead
+        yours={(data && attributionReading(lines, data.total_pp, period, data.window, money)) ?? undefined}
+        measures={ATTRIBUTION_HOW.measures}
+        scale={ATTRIBUTION_HOW.scale}
+      />
     </Panel>
   );
 }
@@ -146,12 +154,10 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
       <span className="contrib-bars__track" aria-hidden="true">
         <span className="contrib-bars__zero" />
         {width > 0 && (
-          <motion.span
-            className={className}
-            style={{ left: `${left}%`, width: `${width}%`, transformOrigin: value >= 0 ? "left" : "right" }}
-            initial={{ scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ ...SPRING.value, delay: Math.min(index, 20) * STAGGER }}
+          // Cresce a partir do zero: da esquerda quando somou, da direita quando tirou.
+          <span
+            className={`${className} chart-grow-x${value < 0 ? " chart-grow-x--end" : ""}`}
+            style={{ left: `${left}%`, width: `${width}%`, ...staggerIndex(index) }}
           />
         )}
       </span>
@@ -168,11 +174,12 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
           <span>Rentabilidade</span>
         </div>
       )}
-      <ul className="contrib-bars__list" aria-label={`${title}. Contribuição de cada linha, em pontos percentuais`}>
+      {/* `.chart-marks`: a linha apontada (ponteiro, toque) fica e as outras recuam, com o nome e o número legíveis. */}
+      <ul className="contrib-bars__list chart-marks" aria-label={`${title}. Contribuição de cada linha, em pontos percentuais`}>
         {rows.map((row, index) => (
           <li
             key={row.key}
-            className={`contrib-bars__row${row.key === lead ? " is-focus" : ""}${row.rest ? " is-rest" : ""}`}
+            className={`contrib-bars__row chart-mark${row.key === lead ? " is-focus" : ""}${row.rest ? " is-rest" : ""}`}
           >
             <span className="contrib-bars__name">
               {row.label}
@@ -194,7 +201,7 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
             )}
           </li>
         ))}
-        <li className="contrib-bars__row is-total">
+        <li className="contrib-bars__row chart-mark is-total">
           <span className="contrib-bars__name">Sua carteira</span>
           {bar(total, rows.length, "contrib-bars__bar is-total")}
           <span className="contrib-bars__value">{formatSignedPoints(total, 2)}</span>

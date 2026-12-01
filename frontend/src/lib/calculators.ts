@@ -1,5 +1,5 @@
 /*
- * As calculadoras (Ajustes › Objetivos › Calculadoras, e as seções da folha do
+ * As calculadoras (Planejar, uma página por calculadora, e as seções da folha do
  * FII). Contas puras, no navegador, sem dado do servidor: cada uma recebe as
  * premissas que a pessoa vê e edita e devolve o cenário. Nada aqui promete
  * nada: é aritmética com os números que a pessoa escolheu (docs/projecao.md,

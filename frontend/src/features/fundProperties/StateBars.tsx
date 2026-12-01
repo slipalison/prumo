@@ -1,6 +1,5 @@
-import { motion } from "motion/react";
 import { formatPercent, plural } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { staggerIndex } from "../../lib/motion";
 import type { StateGroup, StateMeasure } from "./fundPropertiesStory";
 import { formatArea } from "./fundPropertiesText";
 
@@ -26,25 +25,20 @@ export function StateBars({ groups, measure, label }: Readonly<StateBarsProps>) 
   const max = Math.max(...groups.map((g) => valueOf(g, measure)), Number.EPSILON);
   const focus = groups.find((g) => g.state !== null)?.key;
   return (
-    <ul className="state-bars" aria-label={label}>
+    <ul className="state-bars chart-marks" aria-label={label}>
       {groups.map((group, index) => {
         const value = valueOf(group, measure);
         const count = `${group.count} ${plural(group.count, ["imóvel", "imóveis"])}`;
         const area = group.area === null ? null : formatArea(group.area);
         return (
-          <li key={group.key} className={`state-bars__row${group.key === focus ? " is-focus" : ""}`}>
+          <li key={group.key} className={`state-bars__row chart-mark${group.key === focus ? " is-focus" : ""}`}>
             <span className="state-bars__name">
               {group.label}
               {group.state !== null && <span className="state-bars__code"> ({group.state})</span>}
             </span>
             <span className="state-bars__track" aria-hidden="true">
-              <motion.span
-                className="state-bars__bar"
-                style={{ width: `${(value / max) * 100}%` }}
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ ...SPRING.value, delay: index * STAGGER }}
-              />
+              {/* Cresce do zero em cascata (styles/chart.css); sob o ponteiro, a linha apontada fica e as outras recuam. */}
+              <span className="state-bars__bar chart-grow-x" style={{ width: `${(value / max) * 100}%`, ...staggerIndex(index) }} />
             </span>
             <span className="state-bars__value">{measure === "revenue" ? formatPercent(value * 100) : group.count}</span>
             <span className="state-bars__detail">

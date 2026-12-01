@@ -103,6 +103,7 @@ describe("Folha do ativo: yield on cost", () => {
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await rendered.user.click(screen.getByRole("button", { name: symbol }));
     const dialog = await screen.findByRole("dialog");
+    await rendered.user.click(within(dialog).getByRole("tab", { name: "Lançamentos" }));
     return { ...rendered, ledger: within(dialog).getByRole("region", { name: "Lançamentos" }) };
   }
 

@@ -1,4 +1,5 @@
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 
 export type YearBar = {
   year: number;
@@ -36,7 +37,7 @@ export function YearBars({ bars, label, indicator }: Readonly<YearBarsProps>) {
   return (
     <figure className="year-bars">
       <div // NOSONAR: barras desenhadas com elementos; o role="img" com aria-label é o que as nomeia
-        className="year-bars__plot"
+        className="year-bars__plot chart-marks"
         role="img"
         aria-label={label}
       >
@@ -46,11 +47,11 @@ export function YearBars({ bars, label, indicator }: Readonly<YearBarsProps>) {
           const focus = bar.year === lastKnown;
           const minor = (bars.length - 1 - index) % 2 === 1;
           return (
-            <div key={bar.year} className={cx("year-bars__col", minor && "is-minor")} title={bar.title}>
+            <div key={bar.year} className={cx("year-bars__col", "chart-mark", minor && "is-minor")} title={bar.title} style={staggerIndex(index)}>
               <div className="year-bars__up" style={{ height: `${upShare}%` }}>
                 {value === null && <span className="year-bars__gap" data-testid="year-bars-gap" />}
                 {value !== null && value >= 0 && (
-                  <span className={cx("year-bars__bar", focus && "is-focus")} style={{ height: `${upShare > 0 ? (height / upShare) * 100 : 0}%` }}>
+                  <span className={cx("year-bars__bar", "chart-rise", focus && "is-focus")} style={{ height: `${upShare > 0 ? (height / upShare) * 100 : 0}%` }}>
                     {focus && (
                       <span className="year-bars__value" aria-hidden="true">
                         {bar.text}
@@ -63,7 +64,7 @@ export function YearBars({ bars, label, indicator }: Readonly<YearBarsProps>) {
                 <div className="year-bars__down" style={{ height: `${downShare}%` }}>
                   {value !== null && value < 0 && (
                     <span
-                      className={cx("year-bars__bar", "is-negative", focus && "is-focus")}
+                      className={cx("year-bars__bar", "is-negative", "chart-rise", "chart-rise--down", focus && "is-focus")}
                       style={{ height: `${(height / downShare) * 100}%` }}
                     >
                       {focus && (

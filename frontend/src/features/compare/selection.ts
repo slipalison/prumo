@@ -5,9 +5,9 @@ import { acceptsB3Listing } from "../../lib/assetClasses";
 export const MAX_ASSETS = 5;
 
 /** O endereço da tela. */
-export const COMPARE_PATH = "analise/comparar";
+export const COMPARE_PATH = "mercado/comparar";
 
-/** `#/analise/comparar?ativos=PETR4,VALE3` → `["PETR4", "VALE3"]`; sem repetição, no limite. */
+/** `#/mercado/comparar?ativos=PETR4,VALE3` → `["PETR4", "VALE3"]`; sem repetição, no limite. */
 export function readSelection(hash: string): string[] {
   const query = hash.split("?")[1] ?? "";
   const raw = new URLSearchParams(query).get("ativos") ?? "";

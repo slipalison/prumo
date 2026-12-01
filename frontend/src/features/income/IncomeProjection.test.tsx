@@ -12,19 +12,31 @@ import { server } from "../../test/server";
 /** Qualquer R$ seguido de dígito é valor vazando. */
 const MONEY = /R\$\s*\d/;
 
-/** O painel da projeção: "Renda projetada" enquanto carrega; com o dado, o título é o cenário base. */
+/**
+ * Renda › Projeção. `panel` é o bloco do cenário ("Renda projetada" enquanto
+ * carrega; com o dado, o título é o cenário base); `page` é a página inteira, com
+ * os blocos "Por ativo" e "Premissas", abertos.
+ */
+async function openProjection() {
+  const rendered = renderApp("renda/projecao");
+  await screen.findByRole("heading", { level: 1, name: "Quanto a carteira pode pagar daqui para a frente?" });
+  const panel = await screen.findByRole("region", { name: /^(Renda projetada|Cenário base)/ });
+  const page = screen.getByRole("main");
+  return { ...rendered, panel, page };
+}
+
+/** Renda › Proventos, onde fica o cartão da meta. */
 async function openIncome() {
   const rendered = renderApp("renda");
   await screen.findByRole("heading", { name: "Quanto sua carteira paga?" });
-  const panel = await screen.findByRole("region", { name: /^(Renda projetada|Cenário base)/ });
-  return { ...rendered, panel };
+  return rendered;
 }
 
 /** Espera a projeção chegar: o título passa a ser a conclusão do cenário base. */
 const loaded = (panel: HTMLElement, months = 12) =>
   waitFor(() => expect(panel).toHaveAccessibleName(new RegExp(`^Cenário base: R\\$\\s[\\d.,]+(\\smil)? em ${months} meses, R\\$\\s[\\d.,]+ por mês em média$`)));
 
-/** A conta por tipo está à vista: nada a abrir (só "Por ativo" e "Trocar premissas" ficam recolhidos). */
+/** A conta por tipo está à vista: nada a abrir (nada da projeção fica recolhido). */
 function accountInView(panel: HTMLElement) {
   expect(within(panel).queryByText("A conta, por tipo e por ativo")).not.toBeInTheDocument();
   const types = within(panel).getByRole("table", { name: "Renda projetada por tipo" });
@@ -50,7 +62,7 @@ const box = { left: 0, width: 240, top: 0, height: 150, right: 240, bottom: 150,
 describe("Renda: renda projetada", () => {
   it("mostra os três cenários, o mês a mês, os tipos e as premissas com a data do Focus", async () => {
     server.use(sampleProjectionHandler);
-    const { user, panel } = await openIncome();
+    const { panel, page } = await openProjection();
     // O título é o cenário base; os outros dois cenários vão no subtítulo, com o período.
     await loaded(panel);
     expect(panel).toHaveAccessibleDescription(
@@ -82,7 +94,7 @@ describe("Renda: renda projetada", () => {
       /A estimativa de hoje é R\$\s260,00 por mês \(12 meses\)\. A projeção parte de R\$\s250,00: nas ações usa a média de 5 anos, sem o que veio acima do habitual \(R\$\s10,00 por mês a menos\)\./,
     );
 
-    const premises = within(panel).getByRole("list", { name: "Premissas da projeção" });
+    const premises = within(page).getByRole("list", { name: "Premissas da projeção" });
     expect(premises).toHaveTextContent("CDI de 14,90% hoje a 13,40% em nov/2027 (meta Selic do Focus menos 0,10 ponto).");
     expect(premises).toHaveTextContent("Base do FII de papel: o CDI médio dos 12 meses que passaram, 14,60%.");
     expect(premises).toHaveTextContent("IPCA esperado de 4,25% ao ano (Focus).");
@@ -90,8 +102,7 @@ describe("Renda: renda projetada", () => {
     expect(premises).toHaveTextContent("Focus do Banco Central, pesquisa de 19/11/2026.");
 
     // Por ativo, com a base de cada um.
-    await user.click(within(panel).getByText("Por ativo"));
-    const assets = within(panel).getByRole("table", { name: "Renda projetada por ativo" });
+    const assets = within(page).getByRole("table", { name: "Renda projetada por ativo" });
     expect(within(assets).getByRole("rowheader", { name: "ACAO3" })).toBeInTheDocument();
     expect(within(assets).getByText(/média de 5 anos \(12 meses: R\$\s60,00\)/)).toBeInTheDocument();
     expect(within(assets).getByText("12 meses; anda com o CDI do Focus")).toBeInTheDocument();
@@ -111,7 +122,7 @@ describe("Renda: renda projetada", () => {
 
   it("troca o horizonte para 24 meses", async () => {
     const urls = trackProjection();
-    const { user, panel } = await openIncome();
+    const { user, panel } = await openProjection();
     await loaded(panel);
     await user.click(within(panel).getByRole("button", { name: "24 meses" }));
     await loaded(panel, 24);
@@ -121,25 +132,24 @@ describe("Renda: renda projetada", () => {
 
   it("refaz a conta com o CDI, o IPCA e a amplitude da pessoa, e volta ao Focus", async () => {
     const urls = trackProjection();
-    const { user, panel } = await openIncome();
+    const { user, panel, page } = await openProjection();
     await loaded(panel);
-    await user.click(within(panel).getByText("Trocar premissas"));
-    const cdi = within(panel).getByRole("textbox", { name: "CDI (% ao ano)" });
+    const cdi = within(page).getByRole("textbox", { name: "CDI (% ao ano)" });
     await user.click(cdi);
     await user.paste("abc");
-    expect(within(panel).getByRole("alert")).toHaveTextContent("Use um número de 0 a 50.");
-    expect(within(panel).getByRole("button", { name: "Refazer a conta" })).toBeDisabled();
+    expect(within(page).getByRole("alert")).toHaveTextContent("Use um número de 0 a 50.");
+    expect(within(page).getByRole("button", { name: "Refazer a conta" })).toBeDisabled();
     await user.clear(cdi);
     await user.paste("10,5");
-    await user.click(within(panel).getByRole("textbox", { name: "IPCA (% ao ano)" }));
+    await user.click(within(page).getByRole("textbox", { name: "IPCA (% ao ano)" }));
     await user.paste("5");
-    await user.click(within(panel).getByRole("textbox", { name: "Amplitude (pontos ao ano)" }));
+    await user.click(within(page).getByRole("textbox", { name: "Amplitude (pontos ao ano)" }));
     await user.paste("3");
-    await user.click(within(panel).getByRole("button", { name: "Refazer a conta" }));
+    await user.click(within(page).getByRole("button", { name: "Refazer a conta" }));
     await waitFor(() => expect(urls.at(-1)?.search).toBe("?months=12&spread=3&cdi=10.5&ipca=5"));
-    expect(within(panel).getByText("trocadas")).toBeInTheDocument();
+    expect(within(page).getByText("trocadas")).toBeInTheDocument();
 
-    await user.click(within(panel).getByRole("button", { name: "Voltar ao Focus" }));
+    await user.click(within(page).getByRole("button", { name: "Voltar ao Focus" }));
     await waitFor(() => expect(urls.at(-1)?.search).toBe("?months=12"));
   });
 
@@ -159,8 +169,8 @@ describe("Renda: renda projetada", () => {
         missing: ["XPTO11"],
       };
     });
-    const { panel } = await openIncome();
-    const premises = await within(panel).findByRole("list", { name: "Premissas da projeção" });
+    const { panel, page } = await openProjection();
+    const premises = await within(page).findByRole("list", { name: "Premissas da projeção" });
     expect(premises).toHaveTextContent("Sem CDI no banco: a renda de papel fica parada.");
     expect(premises).not.toHaveTextContent("Base do FII de papel");
     expect(premises).toHaveTextContent("IPCA na meta de inflação: 3,00% ao ano");
@@ -180,7 +190,7 @@ describe("Renda: renda projetada", () => {
       ];
       return variants[Math.min(variant, 1)] ?? p;
     });
-    const { user, panel } = await openIncome();
+    const { user, panel } = await openProjection();
     await loaded(panel);
     accountInView(panel);
     expect(await within(panel).findByText(/A estimativa de hoje é/)).toHaveTextContent(
@@ -196,7 +206,7 @@ describe("Renda: renda projetada", () => {
       const p = sampleProjection();
       return { ...p, premises: { ...p.premises, cdi: { ...p.premises.cdi, source: "informed" }, ipca: { ...p.premises.ipca, source: "measured" } } };
     });
-    const { panel } = await openIncome();
+    const { panel } = await openProjection();
     const types = await within(panel).findByRole("table", { name: "Renda projetada por tipo" });
     expect(within(types).getByText("12 meses; anda com o CDI informado")).toBeInTheDocument();
     expect(within(types).getByText("12 meses; anda com o IPCA medido")).toBeInTheDocument();
@@ -204,35 +214,35 @@ describe("Renda: renda projetada", () => {
 
   it("sem ativo com estimativa, explica que não há o que projetar", async () => {
     server.use(http.get("/api/v1/income/projection", () => HttpResponse.json(emptyProjection())));
-    const { panel } = await openIncome();
+    const { panel } = await openProjection();
     expect(await within(panel).findByText(/não há o que projetar/)).toBeInTheDocument();
     // Sem cenário, sem conclusão inventada: o título diz só o que o painel é.
     expect(panel).toHaveAccessibleName("Renda projetada");
   });
 
-  it("se a projeção falha, o painel diz e a Renda segue", async () => {
+  it("se a projeção falha, o painel diz e deixa tentar de novo", async () => {
     server.use(http.get("/api/v1/income/projection", () => new HttpResponse(null, { status: 500 })));
-    const { panel } = await openIncome();
+    const { panel } = await openProjection();
     expect(await within(panel).findByRole("alert")).toHaveTextContent("Não consegui carregar a projeção agora.");
-    expect(screen.getByRole("heading", { name: "Quanto sua carteira paga?" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Quanto a carteira pode pagar daqui para a frente?" })).toBeInTheDocument();
   });
 
   it("com o olho fechado, nenhum valor aparece, nem no balão nem na tabela do leitor de tela", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     server.use(sampleProjectionHandler);
-    const { user, panel } = await openIncome();
+    const { panel, page } = await openProjection();
     await waitFor(() => expect(panel).toHaveAccessibleName("Cenário base: R$ •••• em 12 meses, R$ •••• por mês em média"));
     accountInView(panel);
-    await user.click(within(panel).getByText("Por ativo"));
     const plot = within(panel).getByTestId("projection-bars");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue(box);
     fireEvent.pointerMove(plot, { clientX: 100 });
-    expect(panel.textContent).not.toMatch(MONEY);
-    for (const element of panel.querySelectorAll("[aria-label]")) {
+    expect(page.textContent).not.toMatch(MONEY);
+    for (const element of page.querySelectorAll("[aria-label]")) {
       expect(element.getAttribute("aria-label")).not.toMatch(MONEY);
     }
     // Percentuais e datas continuam.
-    expect(panel).toHaveTextContent("14,90%");
+    expect(page).toHaveTextContent("14,90%");
   });
 });
 
@@ -244,9 +254,9 @@ describe("Renda: a data da meta de renda", () => {
       ...fakeObjectives([sampleIncomeObjective({ id: summary.goal?.id ?? "g-1" })]).handlers,
     );
     await openIncome();
-    const card = screen.getByRole("region", { name: "Meta de renda mensal" });
+    const card = await screen.findByRole("region", { name: "Meta de renda mensal" });
     expect(await within(card).findByText(/Cenário base: mar\/2031\. Faixa: mar\/2030 no otimista, set\/2032 no pessimista\./)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Ver projeção e premissas" })).toHaveAttribute("href", "#/ajustes/objetivos");
+    expect(within(card).getByRole("link", { name: "Ver projeção e premissas" })).toHaveAttribute("href", "#/planejar/objetivos");
   });
 
   it("no piso, o cartão diz que é o menor mês", async () => {
@@ -259,7 +269,7 @@ describe("Renda: a data da meta de renda", () => {
       ]).handlers,
     );
     const { user } = await openIncome();
-    const card = screen.getByRole("region", { name: "Meta de renda mensal" });
+    const card = await screen.findByRole("region", { name: "Meta de renda mensal" });
     expect(within(card).getByText("no menor mês", { exact: false })).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Como a renda da meta é medida" }));
     expect(within(card).getByRole("status")).toHaveTextContent(/O menor mês recebido nos 12 meses fechados/);

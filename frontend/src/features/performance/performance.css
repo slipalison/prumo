@@ -103,14 +103,17 @@
   font-weight: 700;
 }
 
-/* O período: uma linha no desktop; no celular, duas linhas de três (seis chips não cabem em 390 px). */
-.performance .page-header__actions .chip {
-  padding-inline: var(--space-3);
-  font-size: var(--text-md);
+/* O período (e a janela do Risco, que importa este arquivo) é um `Segmented`:
+   uma cápsula só, com o escolhido numa superfície neutra que desliza (região
+   comum). O botão "Como ler" fica fora dela, depois de um respiro: escolher o
+   período e ligar a explicação são coisas diferentes, e já não parecem uma
+   sexta pílula do mesmo grupo. O dourado sai da escolha: é do dinheiro. */
+.page-header__actions .period-picker {
+  flex-wrap: wrap;
 }
 
-.performance .page-header__actions .chips {
-  gap: var(--space-2);
+:is(.performance, .risk) .page-header__actions .how-to-read-toggle {
+  margin-inline-start: var(--space-3);
 }
 
 /* A resposta da tela numa medida de leitura (até ~62 caracteres por linha):
@@ -119,30 +122,69 @@
   max-width: 62ch;
 }
 
-/* O link do Risco é navegação, não período: um respiro maior o separa dos chips. */
-.performance .page-header__actions .risk-link {
-  margin-left: var(--space-2);
-}
-
+/* Celular: a cápsula vira duas linhas (seis opções não cabem em 390 px)
+   e o "Como ler" desce para a linha dele, encostado à esquerda. */
 @media (max-width: 560px) {
-  .performance .page-header__actions {
+  :is(.performance, .risk) .page-header__actions {
     width: 100%;
   }
 
-  .performance .page-header__actions .chips {
-    display: grid;
+  .page-header__actions .period-picker {
     flex: 1 1 100%;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-radius: var(--r-lg);
   }
 
-  .performance .page-header__actions .risk-link {
-    margin-left: 0;
-  }
-
-  .performance .page-header__actions .chip {
-    justify-content: center;
+  /* Três por linha; a janela do Risco (cinco) fecha com duas mais largas, sem buraco. */
+  .page-header__actions .period-picker .segmented__option {
+    flex: 1 0 30%;
     padding-inline: var(--space-2);
   }
+
+  :is(.performance, .risk) .page-header__actions .how-to-read-toggle {
+    margin-inline-start: 0;
+  }
+}
+
+/* Trocando de período: os números de antes ficam na tela (o pedido novo
+   mantém o dado anterior) e recuam até os novos chegarem, em vez de sumir. */
+.performance > .panel,
+.performance > .grid,
+.performance > .vital-signs {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.performance.is-stale > .panel,
+.performance.is-stale > .grid {
+  opacity: 0.6;
+}
+
+/* Números dentro de painel sem caixa dentro de caixa: lado a lado, separados
+   por espaço e por um fio vertical fino (separar por espaço, depois por
+   linha). O fio fica à esquerda de cada número e o da primeira coluna de cada
+   linha cai fora do recorte; a margem negativa devolve o alinhamento do texto
+   com o título do painel. */
+:is(.vital-signs .stat-strip, .worth-bridge, .return-stats, .year-stats) {
+  column-gap: 0;
+  row-gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  overflow: hidden;
+}
+
+:is(.vital-signs .stat-strip, .worth-bridge, .return-stats, .year-stats) > .stat {
+  position: relative;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:is(.vital-signs .stat-strip, .worth-bridge, .return-stats, .year-stats) > .stat::before {
+  position: absolute;
+  inset-block: var(--space-1);
+  left: -1px;
+  border-left: 1px solid var(--border);
+  content: "";
 }
 
 /* Patrimônio × aportado: a ponte do período acima do gráfico, numa linha de
@@ -167,6 +209,34 @@
 
 .worth-bridge .stat__value {
   font-size: clamp(0.9rem, 2.6cqi, 1.05rem);
+}
+
+/* Os números do patrimônio em dois grupos com nome ("Hoje" e a ponte do período), um embaixo do outro. */
+.worth-numbers {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stat-group {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.stat-group__label {
+  margin: 0;
+  padding-inline: var(--space-1);
+}
+
+/* Os números da rentabilidade (o período do chip e desde o início) em cima do gráfico, lado a lado. */
+.return-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2);
+}
+
+.return-stats .stat {
+  padding: var(--space-2) var(--space-3);
 }
 
 /* Os rótulos da ponta trazem valores em reais ("Patrimônio R$ 116,6 mil"): a coluna deles é mais larga. */
@@ -406,6 +476,7 @@
 
 .bridge-bars__plot {
   position: relative;
+  touch-action: pan-y;
 }
 
 .bridge-bars__svg {
@@ -427,24 +498,45 @@
 
 .bridge-bars__axis {
   fill: var(--chart-label);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
+/* A coluna do mês apontado acende de leve por trás das barras (a mira deste gráfico). */
 .bridge-bars__hit {
   fill: transparent;
+  transition: fill var(--dur-fast) var(--ease-out);
 }
 
+.bridge-bars__month.is-active > .bridge-bars__hit {
+  fill: var(--surface-hover);
+}
+
+/* O mês apontado fica, os outros recuam (o mesmo recuo das marcas de todo gráfico). */
 .bridge-bars__part {
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.bridge-bars__svg:hover .bridge-bars__part {
-  opacity: 0.55;
+.bridge-bars__svg.has-active .bridge-bars__month:not(.is-active) > .bridge-bars__part {
+  opacity: var(--chart-dim);
 }
 
-.bridge-bars__month:hover > .bridge-bars__part {
-  opacity: 1;
+/* O controle das setas cobre o desenho, invisível e sem tomar o ponteiro; o anel de foco contorna o desenho. */
+.bridge-bars__scrub {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  appearance: none;
+}
+
+.bridge-bars__plot:has(.bridge-bars__scrub:focus-visible) {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 /* A soma do mês: um traço fino na tinta do texto, por cima das barras (não é uma série com cor). */
@@ -465,7 +557,7 @@
 
 .bridge-bars__value {
   fill: var(--text);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   paint-order: stroke;
@@ -482,7 +574,8 @@
   display: inline-block;
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  /* Raio de marca de gráfico, o mesmo da barra (abaixo da escala `--r-*`, que é de superfície). */
+  border-radius: var(--r-2xs);
 }
 
 .bridge-bars__key.is-contributions {
@@ -576,13 +669,22 @@
   border-left: 1.5px dashed var(--chart-baseline);
 }
 
+/* Trocando o período, a barra vai ao valor novo deslizando (a ponta e o zero
+   mudam de lugar); são poucas, absolutas e fora do fluxo: a mudança de
+   `left`/`width` não refaz o layout de mais ninguém. */
 .contrib-bars__bar {
   position: absolute;
   top: 1px;
   bottom: 1px;
-  border-radius: 3px;
+  /* Raio de marca de gráfico (abaixo da escala `--r-*`, que é de superfície): quase a metade da espessura. */
+  border-radius: var(--r-2xs);
   background: var(--series-context);
+  transition:
+    left var(--dur-slow) var(--ease-out),
+    width var(--dur-slow) var(--ease-out);
 }
+
+
 
 .contrib-bars__row.is-focus .contrib-bars__bar {
   background: var(--series-focus);

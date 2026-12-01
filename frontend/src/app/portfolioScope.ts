@@ -12,7 +12,7 @@ export type ScopeSelection = { kind: "one"; portfolio: PortfolioSummary } | { ki
 export type PortfolioScopeValue = {
   /** As carteiras ativas (não arquivadas), na ordem da pessoa. */
   portfolios: PortfolioSummary[];
-  /** Todas, arquivadas inclusive (Ajustes › Carteiras). */
+  /** Todas, arquivadas inclusive (Carteira › Gerenciar carteiras). */
   everything: PortfolioSummary[];
   /** `null` sem carteira conhecida: servidor de antes das carteiras, ou tela montada fora da raiz (testes). */
   selection: ScopeSelection | null;

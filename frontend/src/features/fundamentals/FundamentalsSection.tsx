@@ -13,6 +13,7 @@ import type { AssetClass } from "../../api/types";
 import { IconAlert } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { formatDay, formatMultiple, formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -23,25 +24,25 @@ import { NOT_APPLICABLE_TEXT, QUALITY_CUTS, UNSUPPORTED_TEXT, cutNote, growthSig
 import "./fundamentals.css";
 import { isoDay } from "../../lib/dates";
 
-const percent = (figure: Figure) =>
-  figure.value === null ? <Missing gap={figure.gap} /> : formatPercent(figure.value * 100);
+const percent = (figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : formatPercent(figure.value * 100);
 
-const times = (figure: Figure) =>
+const times = (figure: Figure, name: string) =>
   figure.value === null ? (
-    <Missing gap={figure.gap} />
+    <Missing gap={figure.gap} name={name} />
   ) : (
     formatMultiple(figure.value, 1)
   );
 
-const reais = (money: Money, figure: Figure) =>
-  figure.value === null ? <Missing gap={figure.gap} /> : money.compact(figure.value);
+const reais = (money: Money, figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : money.compact(figure.value);
 
 /** Lucro e patrimônio por ação: em reais com centavos. */
-const perShare = (money: Money, figure: Figure) =>
-  figure.value === null ? <Missing gap={figure.gap} /> : money.brl(figure.value);
+const perShare = (money: Money, figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : money.brl(figure.value);
 
-const growth = (figure: Figure) => {
-  if (figure.value === null) return <Missing gap={figure.gap} />;
+const growth = (figure: Figure, name: string) => {
+  if (figure.value === null) return <Missing gap={figure.gap} name={name} />;
   return `${growthSign(figure.value)}${formatPercent(Math.abs(figure.value) * 100)} a.a.`;
 };
 
@@ -54,7 +55,7 @@ function RuleNote({ cut, figure, rules }: Readonly<{ cut: QualityCut; figure: Fi
   return note ? <span className="fundamentals__rule">{note}</span> : null;
 }
 
-const count = (c: YearCount) => (c.known === 0 ? <Missing gap={c.gap} /> : `${c.positive} de ${c.known}`);
+const count = (c: YearCount, name: string) => (c.known === 0 ? <Missing gap={c.gap} name={name} /> : `${c.positive} de ${c.known}`);
 
 function periodLabel(period: PeriodFigures): string {
   const twelveMonths = period.sources.some((s) => s.kind === "quarterly");
@@ -111,41 +112,52 @@ function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFunda
           <dl className="fundamentals__grid">
             <div>
               <dt>Receita líquida</dt>
-              <dd>{reais(money, period.revenue)}</dd>
+              <dd>{reais(money, period.revenue, "a receita líquida")}</dd>
             </div>
             <div>
               <dt>Lucro líquido</dt>
-              <dd>{reais(money, period.net_income)}</dd>
+              <dd>{reais(money, period.net_income, "o lucro líquido")}</dd>
             </div>
             <div>
-              <dt>ROE</dt>
+              <dt>
+                <Term id="roe">ROE</Term>
+              </dt>
               <dd>
-                {percent(period.roe)}
+                {percent(period.roe, "o ROE")}
                 <RuleNote cut={QUALITY_CUTS.roe} figure={period.roe} rules={rules} />
               </dd>
             </div>
             <div>
-              <dt>Margem líquida</dt>
-              <dd>{percent(period.net_margin)}</dd>
+              <dt>
+                <Term id="margem">Margem líquida</Term>
+              </dt>
+              <dd>{percent(period.net_margin, "a margem líquida")}</dd>
             </div>
             <div>
-              <dt>Dív. líquida / EBITDA</dt>
+              <dt>
+                <Term id="divida-liquida">Dívida líquida/EBITDA</Term>
+              </dt>
               <dd>
-                {times(period.net_debt_to_ebitda)}
+                {times(period.net_debt_to_ebitda, "a dívida líquida sobre o EBITDA")}
                 <RuleNote cut={QUALITY_CUTS.leverage} figure={period.net_debt_to_ebitda} rules={rules} />
               </dd>
             </div>
             <div>
-              <dt>Dív. líquida / PL</dt>
-              <dd>{times(period.net_debt_to_equity)}</dd>
+              {/* Patrimônio líquido por extenso: "PL" ao lado de "P/L" se confunde. */}
+              <dt>Dívida líquida/patrimônio</dt>
+              <dd>{times(period.net_debt_to_equity, "a dívida líquida sobre o patrimônio")}</dd>
             </div>
             <div>
-              <dt>LPA</dt>
-              <dd>{perShare(money, company.earnings_per_share)}</dd>
+              <dt>
+                <Term id="lpa">LPA</Term>
+              </dt>
+              <dd>{perShare(money, company.earnings_per_share, "o LPA")}</dd>
             </div>
             <div>
-              <dt>VPA</dt>
-              <dd>{perShare(money, company.book_value_per_share)}</dd>
+              <dt>
+                <Term id="vpa">VPA</Term>
+              </dt>
+              <dd>{perShare(money, company.book_value_per_share, "o VPA")}</dd>
             </div>
           </dl>
         </>
@@ -153,19 +165,21 @@ function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFunda
       <dl className="fundamentals__grid fundamentals__grid--history">
         <div>
           <dt>Anos com lucro</dt>
-          <dd>{count(company.profitable_years)}</dd>
+          <dd>{count(company.profitable_years, "anos com lucro")}</dd>
         </div>
         <div>
           <dt>Anos com caixa operacional positivo</dt>
-          <dd>{count(company.positive_operating_cash_years)}</dd>
+          <dd>{count(company.positive_operating_cash_years, "anos com caixa operacional positivo")}</dd>
         </div>
         <div>
-          <dt>Receita, CAGR 5 anos</dt>
-          <dd>{growth(company.revenue_cagr)}</dd>
+          <dt>
+            Receita, <Term id="cagr">CAGR</Term> 5 anos
+          </dt>
+          <dd>{growth(company.revenue_cagr, "o crescimento da receita")}</dd>
         </div>
         <div>
           <dt>Lucro, CAGR 5 anos</dt>
-          <dd>{growth(company.earnings_cagr)}</dd>
+          <dd>{growth(company.earnings_cagr, "o crescimento do lucro")}</dd>
         </div>
       </dl>
       {reason && <p className="field__hint">{NOT_APPLICABLE_TEXT[reason]}</p>}
@@ -191,27 +205,35 @@ function FundBody({
     <>
       <dl className="fundamentals__grid">
         <div>
-          <dt>Valor patrimonial por cota</dt>
-          <dd>{nav === null ? <Missing gap={fund.nav_per_share.gap} /> : money.brl(nav)}</dd>
+          <dt>
+            <Term id="vpa">Valor patrimonial por cota</Term>
+          </dt>
+          <dd>{nav === null ? <Missing gap={fund.nav_per_share.gap} name="o valor patrimonial por cota" /> : money.brl(nav)}</dd>
         </div>
         <div>
-          <dt>P/VP</dt>
+          <dt>
+            <Term id="pvp">P/VP</Term>
+          </dt>
           <dd>
             <PriceToBook figure={priceToBook} />
             <RuleNote cut={QUALITY_CUTS.priceToBook} figure={priceToBook} rules={rules} />
           </dd>
         </div>
         <div>
-          <dt>Vacância física</dt>
+          <dt>
+            <Term id="vacancia">Vacância física</Term>
+          </dt>
           <dd>
-            {percent(fund.vacancy)}
+            {percent(fund.vacancy, "a vacância física")}
             <RuleNote cut={QUALITY_CUTS.vacancy} figure={fund.vacancy} rules={rules} />
             {fund.vacancy_skipped && <span className="fundamentals__rule">{skippedNote(fund)}</span>}
           </dd>
         </div>
         <div>
-          <dt>Patrimônio líquido</dt>
-          <dd>{reais(money, fund.net_assets)}</dd>
+          <dt>
+            <Term id="patrimonio-liquido">Patrimônio líquido</Term>
+          </dt>
+          <dd>{reais(money, fund.net_assets, "o patrimônio líquido")}</dd>
         </div>
       </dl>
       {fund.market && (

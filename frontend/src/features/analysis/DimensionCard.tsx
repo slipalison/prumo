@@ -1,24 +1,39 @@
-import type { Dimension } from "../../api/analysisTypes";
-import { Disclosure } from "../../components/Disclosure";
+import type { Dimension, RuleResult, RuleStatus } from "../../api/analysisTypes";
 import { Panel } from "../../components/Layout";
-import { DIMENSION_TEXT, dimensionAnchor, restText, scorePercent, scoreText } from "../../lib/analysisText";
+import { termPieces, type TermPiece } from "../../lib/termPieces";
+import { DIMENSION_TEXT, dimensionAnchor, groupCaption, ruleSentence, scorePercent, scoreText } from "../../lib/analysisText";
 import { RuleTable } from "./RuleTable";
 
-/** Depois dos pontos a ver: o que está bem, o que não tem dado e o que está desligado. */
-const ORDER = { warning: 0, ok: 1, no_data: 2, off: 3 } as const;
+/** Os pontos a ver primeiro; depois o que está bem, o que não tem dado e o que está desligado. */
+const ORDER: readonly RuleStatus[] = ["warning", "ok", "no_data", "off"];
 
 /**
- * Uma dimensão: os pontos a ver numa tabela compacta e, recolhidas no fim, as
- * regras ok, sem dado e desligadas. O cabeçalho repete a pontuação, com o
- * número exato.
+ * As frases das regras com as siglas marcadas uma vez no painel inteiro
+ * (docs/design.md, "Glossário e Term": uma marca por bloco), na ordem em que
+ * aparecem na tela.
+ */
+function sentencePieces(groups: ReadonlyArray<readonly RuleResult[]>): Map<string, TermPiece[]> {
+  const used = new Set<string>();
+  const pieces = new Map<string, TermPiece[]>();
+  for (const rules of groups) for (const result of rules) pieces.set(result.rule, termPieces(ruleSentence(result), used));
+  return pieces;
+}
+
+/**
+ * Uma dimensão: as regras agrupadas pelo estado, todas à vista, uma tabela
+ * por grupo. O estado é o título do grupo ("Pontos a ver · 6", "Ok · 3"),
+ * escrito e no nome da tabela, em vez de um selo repetido em cada linha. O
+ * cabeçalho repete a pontuação, com o número exato.
  */
 export function DimensionCard({ dimension }: Readonly<{ dimension: Dimension }>) {
   const text = DIMENSION_TEXT[dimension.id];
   const { score } = dimension;
-  const rules = [...dimension.rules].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
-  const warnings = rules.filter((r) => r.status === "warning");
-  const rest = rules.filter((r) => r.status !== "warning");
+  const groups = ORDER.map((status) => ({ status, rules: dimension.rules.filter((r) => r.status === status) })).filter(
+    (group) => group.rules.length > 0,
+  );
+  const pieces = sentencePieces(groups.map((group) => group.rules));
   const percent = scorePercent(score);
+  const calm = !groups.some((group) => group.status === "warning");
 
   return (
     <Panel
@@ -35,16 +50,18 @@ export function DimensionCard({ dimension }: Readonly<{ dimension: Dimension }>)
         </p>
       }
     >
-      {warnings.length > 0 ? (
-        <RuleTable caption={`Pontos a ver em ${text.title}`} rules={warnings} withAction />
-      ) : (
-        <p className="dimension__calm">Nenhum ponto a ver nesta dimensão.</p>
-      )}
-      {rest.length > 0 && (
-        <Disclosure className="dimension__rest" summary={restText(rest)}>
-          <RuleTable caption={`Outras regras de ${text.title}`} rules={rest} />
-        </Disclosure>
-      )}
+      {calm && <p className="dimension__calm">Nenhum ponto a ver nesta dimensão.</p>}
+      {groups.map((group, index) => (
+        <RuleTable
+          key={group.status}
+          status={group.status}
+          title={groupCaption(group.status, group.rules.length)}
+          caption={`${groupCaption(group.status, group.rules.length).replace(" · ", ` em ${text.title}: `)}`}
+          rules={group.rules}
+          pieces={pieces}
+          first={index === 0}
+        />
+      ))}
     </Panel>
   );
 }

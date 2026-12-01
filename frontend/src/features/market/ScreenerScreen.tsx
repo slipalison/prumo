@@ -6,13 +6,15 @@ import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
+import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useViewChoice } from "../../lib/viewChoice";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
-import { IndicatorValue, MarketLinks, MarketSearch } from "./MarketParts";
+import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
-import { assetPath, criterionUnit, INDICATOR, INDICATORS, KIND_LABEL, LIST_LABEL, UNIVERSE_LABEL } from "./marketText";
+import { assetPath, criterionUnit, INDICATOR, INDICATORS, KIND_LABEL, LIST_LABEL, marked, UNIVERSE_LABEL } from "./marketText";
 import "./market.css";
 
 /** Ordem do filtro: a liquidez primeiro (o corte que a pessoa costuma pôr), depois as colunas. */
@@ -22,6 +24,8 @@ function filterOrder(universe: Universe): Indicator[] {
 
 type RangeFieldProps = {
   indicator: Indicator;
+  /** O critério leva a marca do termo (só o primeiro de cada termo no painel). */
+  withTerm: boolean;
   draft: { min: string; max: string };
   includeMissing: boolean;
   onDraft: (draft: { min: string; max: string }) => void;
@@ -29,13 +33,15 @@ type RangeFieldProps = {
 };
 
 /** Uma faixa: mínimo e máximo na unidade do indicador, e "incluir quem não tem o dado". */
-function RangeField({ indicator, draft, includeMissing, onDraft, onIncludeMissing }: Readonly<RangeFieldProps>) {
+function RangeField({ indicator, withTerm, draft, includeMissing, onDraft, onIncludeMissing }: Readonly<RangeFieldProps>) {
   const id = useId();
   const meta = INDICATOR[indicator];
   const unit = criterionUnit(indicator);
   return (
     <fieldset className="market-range">
-      <legend className="field__label">{meta.long}</legend>
+      <legend className="field__label">
+        <TermById id={withTerm ? meta.term : undefined}>{meta.long}</TermById>
+      </legend>
       <div className="market-range__inputs">
         <input
           id={`${id}-min`}
@@ -202,17 +208,46 @@ type TableProps = {
   sort: Sort;
   direction: "asc" | "desc";
   onSort: (key: Sort) => void;
+  /** Critério ou ordem mudou e a tabela nova ainda não chegou: a de agora fica um tom abaixo. */
+  refreshing: boolean;
 };
 
-/** O cabeçalho que ordena: um botão; o sentido de agora vai em `aria-sort`. */
-function SortHeader({ label, title, active, direction, onClick }: Readonly<{ label: string; title: string; active: boolean; direction: "asc" | "desc"; onClick: () => void }>) {
+/**
+ * O cabeçalho que ordena. Com termo no glossário, o nome é o `Term` (abre a
+ * explicação) e a seta ao lado é o botão de ordenar: um botão não vai dentro
+ * de outro. Sem termo, o nome e a seta são o mesmo botão. O sentido de agora
+ * vai em `aria-sort`.
+ */
+function SortHeader({
+  label,
+  title,
+  term,
+  active,
+  direction,
+  onClick,
+}: Readonly<{ label: string; title: string; term?: string; active: boolean; direction: "asc" | "desc"; onClick: () => void }>) {
+  const arrow = (
+    <span aria-hidden="true" className="market-sort__arrow">
+      {sortArrow(active, direction)}
+    </span>
+  );
+  if (!term) {
+    return (
+      <button type="button" className="market-sort" aria-label={title} onClick={onClick}>
+        {label}
+        {arrow}
+      </button>
+    );
+  }
   return (
-    <button type="button" className="market-sort" aria-label={title} onClick={onClick}>
-      {label}
-      <span aria-hidden="true" className="market-sort__arrow">
-        {sortArrow(active, direction)}
-      </span>
-    </button>
+    <span className="market-sort market-sort--term">
+      <Term id={term} align="end">
+        {label}
+      </Term>
+      <button type="button" className="market-sort__button" aria-label={title} onClick={onClick}>
+        {arrow}
+      </button>
+    </span>
   );
 }
 
@@ -229,8 +264,9 @@ function sortState(active: boolean, direction: "asc" | "desc"): "ascending" | "d
 
 /** As colunas da tabela do rastreador, todas ordenáveis (o cabeçalho é um botão). */
 function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc", onSort: (key: Sort) => void): DataColumn<MarketRow>[] {
-  const column = (key: Sort, label: string, title: string): Pick<DataColumn<MarketRow>, "header" | "sort"> => ({
-    header: <SortHeader label={label} title={title} active={sort === key} direction={direction} onClick={() => onSort(key)} />,
+  const withTerm = marked(INDICATORS[universe]);
+  const column = (key: Sort, label: string, title: string, term?: string): Pick<DataColumn<MarketRow>, "header" | "sort"> => ({
+    header: <SortHeader label={label} title={title} term={term} active={sort === key} direction={direction} onClick={() => onSort(key)} />,
     sort: sortState(sort === key, direction),
   });
   return [
@@ -277,7 +313,7 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
         key: indicator,
         label: INDICATOR[indicator].label,
         align: "end",
-        ...column(indicator, INDICATOR[indicator].label, `Ordenar por ${INDICATOR[indicator].long}`),
+        ...column(indicator, INDICATOR[indicator].label, `Ordenar por ${INDICATOR[indicator].long}`, withTerm.has(indicator) ? INDICATOR[indicator].term : undefined),
         cell: (row) => <IndicatorValue row={row} indicator={indicator} />,
       }),
     ),
@@ -285,21 +321,21 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
 }
 
 /** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, direction, onSort }: Readonly<TableProps>) {
+function ScreenTable({ universe, rows, sort, direction, onSort, refreshing }: Readonly<TableProps>) {
   return (
     <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
       columns={screenColumns(universe, sort, direction, onSort)}
       rows={rows}
       rowKey={(row) => row.symbol}
-      className="market-table"
+      className={refreshing ? "market-table is-refreshing" : "market-table"}
       empty="Nenhum papel passa nos critérios de agora. Afrouxe uma faixa ou marque “incluir quem não tem o dado”."
     />
   );
 }
 
 /**
- * Rastreador de ações e FIIs da B3 (`#/analise/rastreador`): o universo
+ * Rastreador de ações e FIIs da B3 (`#/mercado/rastreador`): o universo
  * inteiro, filtrado pelos critérios da pessoa (faixas, setor, liquidez), numa
  * tabela inteira com todas as colunas ordenáveis. Nunca lista pronta de
  * "melhores", nota ou ranking (docs/mercado.md).
@@ -313,6 +349,7 @@ export function ScreenerScreen() {
   const data = screen.data;
   const lists = LIST_LABEL[universe];
   const update = (patch: Partial<Choice>) => setChoice((current) => ({ ...current, ...patch }));
+  const criteriaTerms = marked(filterOrder(universe));
   const title = data ? screenerTitle(data.total, data.facets.universe, universe, applied) : `Rastreador de ${UNIVERSE_LABEL[universe].plural}`;
 
   return (
@@ -328,7 +365,6 @@ export function ScreenerScreen() {
           </>
         }
         infoLabel="Sobre o rastreador"
-        actions={<MarketLinks current="rastreador" />}
       />
       <Panel
         title="Seus critérios"
@@ -353,6 +389,7 @@ export function ScreenerScreen() {
               <RangeField
                 key={`${universe}-${indicator}`}
                 indicator={indicator}
+                withTerm={criteriaTerms.has(indicator)}
                 draft={choice.drafts[indicator] ?? { min: "", max: "" }}
                 includeMissing={choice.includeMissing.includes(indicator)}
                 onDraft={(draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } })}
@@ -368,7 +405,9 @@ export function ScreenerScreen() {
             {universe === "stocks" && (
               <label className="market-range__missing">
                 <input type="checkbox" checked={choice.excludeRecovery} onChange={(event) => update({ excludeRecovery: event.target.checked })} />
-                <span>Tirar as empresas em recuperação judicial</span>
+                <span>
+                  Tirar as empresas em <Term id="recuperacao-judicial">recuperação judicial</Term>
+                </span>
               </label>
             )}
             <button type="button" className="link-btn" onClick={() => setChoice(EMPTY)}>
@@ -383,7 +422,6 @@ export function ScreenerScreen() {
               setChoice(choiceOf(saved.criteria));
             }}
           />
-          <MarketSearch />
         </div>
       </Panel>
       <Panel
@@ -391,8 +429,8 @@ export function ScreenerScreen() {
         subtitle={screenerSubtitle(data?.as_of ?? null)}
         info={
           data?.computed_at
-            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). Clique no nome da coluna para ordenar; sem número vai para o fim.`
-            : "Clique no nome da coluna para ordenar; sem número vai para o fim."
+            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim.`
+            : "A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim."
         }
         infoLabel="Como ler a tabela"
       >
@@ -411,6 +449,7 @@ export function ScreenerScreen() {
             rows={data.rows}
             sort={choice.sort}
             direction={choice.direction}
+            refreshing={criteria !== applied || screen.isPlaceholderData}
             onSort={(key) =>
               update(choice.sort === key ? { direction: choice.direction === "asc" ? "desc" : "asc" } : { sort: key, direction: "asc" })
             }

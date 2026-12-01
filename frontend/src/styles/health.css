@@ -48,7 +48,7 @@
   display: block;
   height: 100%;
   min-width: 2px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
   background: var(--series-context);
   transform-origin: left;
 }
@@ -103,7 +103,7 @@
 .sector-legend__dot {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .sector-legend__name {
@@ -133,19 +133,33 @@
 }
 
 .health-summary__title {
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
 }
 
 /* "2 ativos abaixo do ideal", sob os pontos a ver: a seta e o texto juntos. */
+/* Em bloco, e não em flex: a frase quebra em duas linhas no cartão estreito, e
+   o ⓘ tem de seguir a última palavra, não ir para a borda do cartão nem ficar
+   sozinho na segunda linha (as linhas se equilibram). Com a seta, a segunda
+   linha começa alinhada ao texto, não sob a seta. */
 .health-summary__ideal {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: block;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
-.health-summary__ideal svg {
-  flex: none;
+.health-summary__ideal:has(> svg) {
+  padding-left: 18px;
+  text-indent: -18px;
+}
+
+.health-summary__ideal > svg {
+  margin-right: var(--space-1);
   color: var(--gold-text);
+  vertical-align: -2px;
+}
+
+.health-summary__ideal > .toggletip {
+  margin-left: var(--space-1);
 }
 
 .health-summary__link {

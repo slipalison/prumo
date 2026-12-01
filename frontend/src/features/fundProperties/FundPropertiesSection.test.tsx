@@ -202,6 +202,7 @@ describe("Imóveis do FII", () => {
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await rendered.user.click(screen.getByRole("button", { name: /KNRI11/ }));
     const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    await rendered.user.click(within(dialog).getByRole("tab", { name: "Imóveis" }));
     expect(await within(dialog).findByRole("region", { name: REGION })).toBeInTheDocument();
   });
 });

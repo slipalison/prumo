@@ -80,10 +80,18 @@
   gap: var(--space-2);
 }
 
+/* O nível e as três visões juntos não cabem numa linha do celular: o grupo
+   pode encolher e quebrar (o padrão do cabeçalho com segmentado é não encolher). */
+.composition .composition__head > .composition__controls {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .composition .chip {
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
 }
+
 
 .sankey {
   display: block;
@@ -92,13 +100,28 @@
   max-height: 440px;
 }
 
+/* O fluxo: as faixas translúcidas na cor da classe. Apontar um bloco ou uma
+   faixa destaca o caminho (`is-path`, pelo componente): ele ganha corpo e o
+   resto recua para `--chart-dim`; os rótulos de quem recua continuam legíveis. */
 .sankey__link {
   fill-opacity: 0.26;
-  transition: fill-opacity var(--dur-fast);
+  cursor: default;
+  transition:
+    fill-opacity var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
-.sankey__link:hover {
-  fill-opacity: 0.4;
+.sankey__group {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.sankey.is-tracing .sankey__link.is-path {
+  fill-opacity: 0.5;
+}
+
+.sankey.is-tracing .sankey__link:not(.is-path),
+.sankey.is-tracing .sankey__group:not(.is-path) {
+  opacity: var(--chart-dim);
 }
 
 .sankey__node {
@@ -188,6 +211,18 @@
   height: 100%;
 }
 
+/* A legenda aponta a marca: o item sob o ponteiro destaca a fatia dele na
+   barra ou na rosca, e as outras recuam (`.chart-marks`, `.is-active`; na
+   rosca, `Donut active`). O item ganha o fundo do ponteiro. */
+.portfolio .sector-legend__item {
+  border-radius: var(--r-sm);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.portfolio .sector-legend__item.is-active {
+  background: var(--surface-hover);
+}
+
 /* ================= Resultado do dia ================= */
 
 /* "+1,51% desde o fechamento de 24/11": sem espaço, a frase da data desce
@@ -222,16 +257,20 @@
   }
 }
 
+/* O dia por classe: linhas (não caixas dentro do painel), cada uma um botão
+   que filtra as listas. A escolhida fica numa superfície um passo acima com
+   o fio da cor da classe à esquerda — a seleção do app, sem moldura colorida. */
 .today__classes {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .today__class {
+  position: relative;
   display: flex;
   width: 100%;
   min-height: var(--touch);
@@ -239,20 +278,49 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--text);
   text-align: left;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
 }
 
-.today__class:hover {
-  border-color: var(--border-strong);
+.today__class::before {
+  content: "";
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: 0;
+  width: 3px;
+  border-radius: var(--r-pill);
+  background: var(--class-color);
+  opacity: 0;
+  scale: 1 0.4;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .today__class:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.today__class:active {
+  scale: 0.99;
 }
 
 .today__class.is-active {
-  border-color: color-mix(in srgb, var(--class-color) 70%, transparent);
-  background: color-mix(in srgb, var(--class-color) 14%, transparent);
+  background: var(--surface-raised);
+}
+
+.today__class.is-active::before {
+  opacity: 1;
+  scale: 1;
 }
 
 .today__class-name {

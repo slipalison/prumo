@@ -4,6 +4,7 @@ import { useToast } from "../../components/toastContext";
 import { formatBRL } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { CopyButton } from "./CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { irpfLabel, monthName } from "./taxText";
 
@@ -43,7 +44,7 @@ const rowName = (row: IncomeRow) => (row.payer ? (row.payer.name ?? row.payer.sy
 type IncomeReportProps = { exempt: IrpfIncome[]; exclusive: IrpfIncome[]; doubts: Doubt[] };
 
 /** As colunas da ficha de rendimentos; `onCopy` leva o texto da linha para a área de transferência. */
-function incomeColumns(money: Money, onCopy: (text: string, done: string) => Promise<void>): DataColumn<IncomeRow>[] {
+function incomeColumns(money: Money, onCopy: (text: string, done: string) => Promise<boolean>): DataColumn<IncomeRow>[] {
   return [
     {
       key: "sheet",
@@ -104,14 +105,9 @@ function incomeColumns(money: Money, onCopy: (text: string, done: string) => Pro
       label: "Copiar",
       align: "end",
       cell: (row) => (
-        <button
-          type="button"
-          className="link-btn"
-          onClick={() => void onCopy(rowText(row), `Linha de ${rowName(row)} copiada.`)}
-          aria-label={`Copiar a linha de ${rowName(row)}, código ${row.line.code}`}
-        >
+        <CopyButton onCopy={() => onCopy(rowText(row), `Linha de ${rowName(row)} copiada.`)} label={`Copiar a linha de ${rowName(row)}, código ${row.line.code}`}>
           Copiar
-        </button>
+        </CopyButton>
       ),
     },
   ];
@@ -128,12 +124,14 @@ export function IncomeReport({ exempt, exclusive, doubts }: Readonly<IncomeRepor
   const toast = useToast();
   const rows = [...rowsOf(exempt, false), ...rowsOf(exclusive, true)];
 
-  const copy = async (text: string, done: string) => {
+  const copy = async (text: string, done: string): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(text);
       toast({ tone: "success", message: done });
+      return true;
     } catch {
       toast({ tone: "error", message: "Não consegui copiar. Selecione o texto e copie à mão." });
+      return false;
     }
   };
 

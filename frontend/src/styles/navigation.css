@@ -1,0 +1,702 @@
+/*
+ * A navegação em dois níveis (docs/design.md, "Navegação"): o primeiro nível
+ * (as áreas, no trilho à esquerda ou na barra de baixo do celular), a marca, o
+ * seletor de carteira, o olho e o tema; e o segundo nível (`SubNav`), as
+ * páginas da área no alto do conteúdo.
+ *
+ * Uma marca por nível, as duas no mesmo idioma: a área de agora é uma placa
+ * neutra um passo acima (`--surface-raised`, como o escolhido do `Segmented`)
+ * com o fio de prumo dourado na borda; a página de agora é o traço dourado sob
+ * o nome. O dourado cheio fica para o botão principal da tela. As duas marcas
+ * deslizam de um item ao outro (`useSlidingMark`: FLIP pelo WAAPI, no
+ * compositor, em `--dur-slow` com `--ease-out`).
+ */
+
+/* ================= Primeiro nível: celular (barra de baixo) ================= */
+
+.nav__brand {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 20;
+}
+
+.nav__footer {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.nav__meta {
+  display: none;
+}
+
+.nav__list {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-1);
+  width: min(560px, calc(100% - 24px));
+  /* 6 px de recheio e 26 px de raio: o item (raio 20) fica concêntrico. */
+  padding: 6px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: var(--surface-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  /* Flutua sobre o conteúdo: a sombra diz isso; a borda separa no escuro. */
+  box-shadow: var(--shadow-lg);
+}
+
+.nav__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 6px var(--space-1);
+  border-radius: 20px;
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+/* Ponteiro: só onde há ponteiro (no toque, o :hover gruda depois do toque). */
+@media (hover: hover) {
+  .nav__item:hover {
+    background-color: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .nav__item.is-active:hover,
+  .nav__item.is-marked:hover {
+    background-color: transparent;
+  }
+}
+
+/* Pressionado: a resposta vem no mesmo quadro do toque. */
+.nav__item:active {
+  scale: 0.96;
+}
+
+/* O anel de foco por dentro do item: a lista do trilho rola por dentro e
+   cortaria o anel afastado; na barra, os itens quase se encostam. */
+.nav__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.nav__item.is-active,
+.nav__item.is-marked {
+  color: var(--text);
+}
+
+/* A área de agora também pesa mais (nome em 700, traço do ícone em 2,1): no
+   claro a placa branca sobre o vidro claro é sutil, e a hierarquia não pode
+   depender só dela nem só da cor. */
+.nav__item.is-active .nav__label {
+  font-weight: 700;
+}
+
+.nav__item.is-active .nav__icon {
+  stroke-width: 2.1;
+}
+
+/* A placa da área de agora: neutra, um passo acima, como o escolhido do
+   `Segmented`. Desliza de uma área à outra (`layoutId` no `NavBar`). */
+.nav__indicator {
+  position: absolute;
+  inset: 0;
+  /* O deslize (useSlidingMark) parte do canto: escala e translação do FLIP. */
+  transform-origin: 0 0;
+  border-radius: inherit;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+/* O fio de prumo: a única marca dourada do primeiro nível. Na barra de baixo
+   fica no alto da placa; no trilho, na borda esquerda. */
+.nav__indicator::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 18px;
+  height: 3px;
+  border-radius: 0 0 var(--r-pill) var(--r-pill);
+  background: var(--gold);
+  translate: -50% 0;
+}
+
+/* No celular, numa área que não está na barra, a placa fica em "Tudo" (foi
+   por ela que se chegou), sem o fio: quem diz a página é a subnavegação. */
+.nav__indicator--beyond::before {
+  display: none;
+}
+
+.nav__icon,
+.nav__label {
+  position: relative;
+}
+
+/* No celular a barra traz as seis áreas principais, todas com o nome à vista;
+   as outras se alcançam por "Tudo". Cada aba tem a largura do próprio nome e
+   reparte o que sobra: "Desempenho", o mais largo, cabe inteiro em 360 px. */
+@media (max-width: 959px) {
+  /* A faixa do alto: a marca, o seletor, o olho e o tema flutuam sobre o
+     conteúdo que rola; o fundo da página esmaece embaixo deles, para o texto
+     não passar por trás dos botões. */
+  .nav::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 19;
+    height: calc(env(safe-area-inset-top) + 80px);
+    background: linear-gradient(to bottom, var(--bg) 60%, transparent);
+    pointer-events: none;
+  }
+
+  .nav__list {
+    display: flex;
+    animation: nav-bar-in var(--dur-base) var(--ease-out) backwards;
+  }
+
+  .nav__entry {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nav__entry--beyond {
+    display: none;
+  }
+}
+
+/* Seis nomes em 390 px: o recheio e o vão cedem primeiro (a letra fica). */
+@media (max-width: 420px) {
+  .nav__list {
+    gap: 2px;
+  }
+
+  .nav__item {
+    padding-inline: 2px;
+  }
+}
+
+/* Em 360 px (e 320) a letra também cede, e os seis nomes continuam inteiros.
+   Tamanhos fora da escala de propósito: são o limite medido para "Desempenho"
+   caber (docs/design.md, "Os dois níveis"). */
+@media (max-width: 380px) {
+  .nav__item {
+    font-size: 0.66rem;
+  }
+}
+
+@media (max-width: 340px) {
+  .nav__list {
+    padding-inline: 2px;
+  }
+
+  .nav__item {
+    padding-inline: 0;
+    font-size: 0.62rem;
+  }
+}
+
+/* ================= A marca, o olho e o tema ================= */
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-3) 6px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-strong);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.logo__mark {
+  color: var(--text);
+}
+
+.logo__word {
+  font-family: var(--font-display);
+  /* O nome da marca é identidade, fora da escala de texto da interface. */
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-strong);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text-muted);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .theme-toggle:hover {
+    color: var(--text);
+  }
+}
+
+.theme-toggle:active {
+  scale: 0.96;
+}
+
+.theme-toggle__icon {
+  display: inline-flex;
+}
+
+.privacy-toggle[aria-pressed="true"] {
+  color: var(--gold-text);
+}
+
+.theme-toggle__label {
+  display: none;
+  color: inherit;
+  font-size: var(--text-sm);
+}
+
+/* ================= Primeiro nível: trilho (960 px para cima) ================= */
+
+/* Do tablet deitado para cima, um trilho à esquerda. De 960 a 1599 px ele é
+   estreito (ícone com o nome embaixo, como nos apps do iPad): a largura vai
+   para o conteúdo. De 1600 px para cima sobra espaço, e o trilho volta a ter
+   o nome ao lado do ícone, o e-mail e a versão. */
+@media (min-width: 960px) {
+  /* Vidro com borda e sem sombra: o trilho não flutua, mora ao lado do
+     conteúdo (como o painel em repouso). */
+  .nav {
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+    height: calc(100dvh - 32px);
+    padding: var(--space-4) var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+  }
+
+  .nav__brand,
+  .nav__footer,
+  .nav__list {
+    position: static;
+    transform: none;
+  }
+
+  .nav__brand {
+    display: flex;
+    justify-content: center;
+  }
+
+  .logo {
+    padding: 6px;
+    border-color: transparent;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* O nome da marca some da vista no trilho estreito; o link continua com o
+     nome acessível ("Prumo, ir para Aportar"). */
+  .logo__word {
+    display: none;
+  }
+
+  /* A lista ocupa o que sobra entre a marca e o rodapé; numa janela baixa
+     demais para as onze áreas, ela rola por dentro em vez de cortar a última. */
+  .nav__list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    border: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .nav__entry {
+    flex: none;
+  }
+
+  /* "Tudo" não é uma área como as outras (é o mapa delas): um respiro a separa. */
+  .nav__entry--all {
+    margin-top: var(--space-2);
+  }
+
+  /* 84 px de trilho deixam 74 px por item: "Desempenho" (11,2 px, 73 px) cabe
+     inteiro, sem reticências, porque o trilho e o item quase não têm recheio.
+     48 px de altura por item: as onze áreas cabem em 900 px de janela, com o
+     seletor de carteira em cima e o olho e o tema embaixo. */
+  .nav__item {
+    min-height: 48px;
+    padding: 2px 0;
+    border-radius: var(--r-md);
+    letter-spacing: 0;
+    text-align: center;
+  }
+
+  /* No trilho, o fio de prumo fica de pé, na borda esquerda da placa. */
+  .nav__indicator::before {
+    top: 50%;
+    left: 0;
+    width: 3px;
+    height: 20px;
+    border-radius: 0 var(--r-pill) var(--r-pill) 0;
+    translate: 0 -50%;
+  }
+
+  /* O nome entra de novo quando o trilho troca de forma (estreito ↔ largo): a
+     troca de nome da animação reinicia a entrada a cada lado do corte. */
+  .nav__label {
+    animation: nav-label-narrow var(--dur-base) var(--ease-out) backwards;
+  }
+
+  .nav__footer {
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .theme-toggle {
+    border-color: transparent;
+    background: var(--surface-sunken);
+  }
+
+  @media (hover: hover) {
+    .theme-toggle:hover {
+      background: var(--surface-hover);
+    }
+  }
+
+  .nav__meta {
+    display: none;
+  }
+}
+
+/* Trilho estreito em janela baixa (notebook de 768 px de altura, iPad pequeno
+   deitado): os itens encolhem para as onze áreas continuarem à vista sem rolar
+   a lista. Abaixo disso, a lista rola por dentro. */
+@media (min-width: 960px) and (max-width: 1599px) and (max-height: 820px) {
+  .nav {
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+
+  .nav__list {
+    gap: 2px;
+  }
+
+  .nav__item {
+    gap: 0;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .nav__icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .nav__indicator::before {
+    height: 16px;
+  }
+
+  .nav__entry--all {
+    margin-top: var(--space-1);
+  }
+}
+
+@media (min-width: 1600px) {
+  .nav {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-3);
+    border-radius: var(--r-xl);
+  }
+
+  .nav__brand {
+    justify-content: flex-start;
+  }
+
+  .logo {
+    padding: 6px var(--space-3) 6px var(--space-2);
+  }
+
+  .logo__word {
+    display: inline;
+  }
+
+  .nav__item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: 46px;
+    padding: 0 var(--space-4);
+    font-size: var(--text-md);
+    letter-spacing: normal;
+  }
+
+  .nav__label {
+    animation-name: nav-label-wide;
+  }
+
+  .nav__footer {
+    align-items: stretch;
+  }
+
+  .theme-toggle {
+    justify-content: flex-start;
+    padding: 0 var(--space-4);
+  }
+
+  .theme-toggle__label,
+  .nav__meta {
+    display: block;
+  }
+
+  .nav__meta {
+    padding: 0 var(--space-4);
+    overflow: hidden;
+    color: var(--text-subtle);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ================= O seletor de carteira, dentro da navegação ================= */
+
+/* O seletor é um controle, não uma área: no trilho ele tem contorno (as áreas
+   não têm) e uma linha fina o separa da lista, para a placa da área de agora
+   não ter um sósia logo acima dela. O resto do seletor (menu, itens) mora em
+   features/portfolios/portfolios.css. */
+@media (min-width: 960px) {
+  .nav--scoped .nav__brand {
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .nav .scope-switcher__button {
+    border-color: var(--border);
+    background: transparent;
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out),
+      scale var(--dur-instant) var(--ease-out);
+  }
+
+  /* O nome inteiro, em até duas linhas, em vez de "Aposenta…". */
+  .nav .scope-switcher__name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+}
+
+@media (hover: hover) {
+  .nav .scope-switcher__button:hover {
+    border-color: var(--border-strong);
+    background-color: var(--surface-hover);
+  }
+}
+
+.nav .scope-switcher__button:active {
+  scale: 0.97;
+}
+
+/* No trilho largo o nome fica ao lado do ícone, alinhado à esquerda como os
+   nomes das áreas. */
+@media (min-width: 1600px) {
+  .nav .scope-switcher__name {
+    text-align: start;
+  }
+}
+
+/* ================= Segundo nível: as páginas da área ================= */
+
+/* As páginas da área: abas de texto, no alto do conteúdo. A de agora leva o
+   traço dourado embaixo (que desliza de uma aba à outra); as outras, tinta
+   apagada. Não é pílula cheia: a placa é do trilho e o dourado cheio, do botão
+   principal da tela.
+
+   Estreita, a linha QUEBRA em vez de rolar de lado: aba fora da tela é nome
+   escondido, e o nome à vista é a razão de ser desta linha. */
+.subnav {
+  min-width: 0;
+  margin-bottom: var(--gap-stack);
+  border-bottom: 1px solid var(--border);
+}
+
+/* O nome da área só é preciso onde a navegação não o mostra: no celular, numa
+   área que não está na barra de baixo. Fica numa linha própria, em cima. */
+.subnav__area {
+  padding: 0 var(--space-3);
+}
+
+.subnav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subnav__list > li {
+  flex: none;
+  max-width: 100%;
+}
+
+.subnav__link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+/* O traço de prévia no ponteiro (neutro) e o traço da página de agora
+   (dourado) ocupam o mesmo lugar: sob o texto, cobrindo a linha da
+   subnavegação. */
+.subnav__link::after,
+.subnav__indicator {
+  position: absolute;
+  right: var(--space-3);
+  bottom: -1px;
+  left: var(--space-3);
+  height: 2px;
+  border-radius: var(--r-pill);
+}
+
+.subnav__link::after {
+  content: "";
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .subnav__link:hover {
+    color: var(--text);
+  }
+
+  .subnav__link:not(.is-active):hover::after {
+    opacity: 1;
+  }
+}
+
+.subnav__link:active {
+  color: var(--text);
+}
+
+.subnav__link.is-active {
+  color: var(--text);
+}
+
+.subnav__indicator {
+  transform-origin: 0 0;
+  background: var(--gold);
+}
+
+/* O anel de foco por dentro da aba: a linha quebra e as abas se encostam. */
+.subnav__link:focus-visible {
+  outline-offset: -2px;
+}
+
+/* No trilho, a área já está marcada ao lado: sem o nome dela aqui, e o texto
+   da primeira aba alinhado ao título da tela (o recuo de 4 px do cabeçalho). */
+@media (min-width: 960px) {
+  .subnav__area {
+    display: none;
+  }
+
+  .subnav__list {
+    margin-left: calc(var(--space-1) - var(--space-3));
+  }
+}
+
+/* ================= Movimento ================= */
+
+/* A barra do celular sobe ao aparecer (abertura e quando a janela estreita). */
+@keyframes nav-bar-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+/* Dois nomes para a mesma entrada: trocar o nome reinicia a animação, e o
+   nome das áreas aparece de novo quando o trilho troca de forma. */
+@keyframes nav-label-narrow {
+  from {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+
+@keyframes nav-label-wide {
+  from {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}

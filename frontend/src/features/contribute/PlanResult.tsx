@@ -1,20 +1,24 @@
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Asset, AssetClass, Plan, PlanItem, PlanNotice } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { CountUp } from "../../components/CountUp";
 import { IconAlert, IconArrowRight, IconCheck, IconClose, IconInfo, IconPlus } from "../../components/icons";
+import { InfoTip } from "../../components/InfoTip";
 import { Grid, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { TermCard } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
+import { glossaryEntry } from "../../lib/glossary";
 import { plural } from "../../lib/format";
 import { NO_CEILING_TIP, noticeText, purchaseLine, referenceChecks, unitLine } from "../../lib/planText";
 import { useMoney } from "../../lib/privacy";
 import { assetName, findAssetByLabel, isAboveCeiling, isCeilingUnavailable } from "../../lib/rating";
 import { ItemIncome, PlanIncomeLine } from "../income/PlanIncomeLine";
 import { DURATION, EASE_OUT, SPRING, STAGGER } from "../../lib/motion";
+import { TermText } from "../../components/TermText";
 import { BalancePanel } from "./BalancePanel";
 import { BoughtSheet } from "./BoughtSheet";
 import { differsFromPlan, markValue, type Mark, type Marks } from "./marks";
@@ -27,6 +31,9 @@ type AssetActions = {
   /** Abre o cadastro de ativo já na classe. */
   onAddAsset: (assetClass: AssetClass) => void;
 };
+
+/** O texto do glossário para o ⓘ do troco. */
+const troco = glossaryEntry("troco");
 
 /** Onde fica o limite por ativo: no fim de Metas por classe, em Ajustes. */
 const LIMIT_HREF = "#/ajustes/metas";
@@ -174,6 +181,15 @@ const card = {
   show: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: SPRING.enter, transitionEnd: { filter: "none" } },
 };
 
+/**
+ * Com "menos movimento", só o esmaecer: o `MotionConfig` do app já segura o
+ * deslocamento e a escala, mas não o filtro, e o desfoque é movimento visual.
+ */
+const calmCard = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: DURATION.base, ease: EASE_OUT } },
+};
+
 type PlanResultProps = AssetActions & {
   plan: Plan;
   /** Os ativos da carteira, para cada aviso achar quem abrir. */
@@ -202,6 +218,7 @@ type PlanResultProps = AssetActions & {
  */
 export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, ...actions }: PlanResultProps) {
   const money = useMoney();
+  const reduce = useReducedMotion();
   const count = plan.items.length;
   const noTargets = plan.notices.some((n) => n.code === "no_targets");
   const missingAssets = plan.notices.some((n) => n.code === "class_blocked");
@@ -250,6 +267,12 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                   <p className="plan__subtitle">
                     com <CountUp value={plan.invested} className="gold strong" />
                     {plan.change >= 0.01 && <span className="muted"> · troco de {money.brl(plan.change)}</span>}
+                    {/* O que é o troco: um ⓘ ao lado, com o texto do glossário (a frase fica inteira, sem marca no meio). */}
+                    {plan.change >= 0.01 && troco && (
+                      <InfoTip label="O que é o troco">
+                        <TermCard entries={[troco]} />
+                      </InfoTip>
+                    )}
                   </p>
                   <div className="plan__marks">
                     {marked > 0 && (
@@ -276,7 +299,7 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                     return (
                       <motion.li
                         key={item.asset_id}
-                        variants={card}
+                        variants={reduce ? calmCard : card}
                         className={cx("plan-card", mark && "is-marked", different && "is-different")}
                         style={{ ["--class-color" as string]: classColor(item.asset_class) }}
                       >
@@ -425,6 +448,17 @@ type PlanBelowProps = AssetActions & {
 };
 
 /**
+ * O subtítulo dos avisos diz do que eles falam, e é onde "teto" e "nota" ganham
+ * a explicação, uma vez para o painel (os avisos são frases inteiras, lidas
+ * como estão).
+ */
+const NOTICES_SUBTITLE = "Por que parte do valor ou algum ativo ficou fora do plano: teto, nota, limite, cotação ou classe sem ativo";
+const NOTICE_TERMS = [
+  { word: "teto", id: "teto" },
+  { word: "nota", id: "nota" },
+] as const;
+
+/**
  * O que fica abaixo do resultado, lado a lado: os avisos (uma linha cada, com a
  * ação junto) e, vindos de fora, os objetivos.
  */
@@ -441,7 +475,11 @@ export function PlanBelow({ plan, assets, children, ...actions }: PlanBelowProps
     >
       <Grid cols="auto" minWidth="340px" alignStart className="plan-below">
         {plan.notices.length > 0 && (
-          <Panel title={`Avisos (${plan.notices.length})`} className="plan-notices">
+          <Panel
+            title={`Avisos (${plan.notices.length})`}
+            subtitle={<TermText text={NOTICES_SUBTITLE} marks={NOTICE_TERMS} />}
+            className="plan-notices"
+          >
             <ul className="notices">
               {plan.notices.map((notice, index) => (
                 <motion.li

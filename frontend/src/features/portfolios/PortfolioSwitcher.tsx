@@ -4,7 +4,7 @@ import { selectionLabel, usePortfolioScope } from "../../app/portfolioScope";
 import { ALL_PORTFOLIOS } from "../../api/scope";
 import { IconCheck, IconChevronDown, IconSliders, IconWallet, Svg } from "../../components/icons";
 import { cx } from "../../lib/cx";
-import { DURATION } from "../../lib/motion";
+import { popoverMotion } from "../../lib/motion";
 import { navigate } from "../../lib/route";
 import "./portfolios.css";
 
@@ -67,7 +67,7 @@ export function PortfolioSwitcher() {
 
   const choose = (entry: Entry) => {
     close(true);
-    if (entry.kind === "manage") navigate("ajustes/carteiras");
+    if (entry.kind === "manage") navigate("carteira/gerenciar");
     else if (entry.id !== current) select(entry.id);
   };
 
@@ -118,10 +118,9 @@ export function PortfolioSwitcher() {
             role="menu"
             aria-label="Carteiras"
             className="scope-switcher__menu"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: DURATION.fast }}
+            initial={popoverMotion.initial}
+            animate={popoverMotion.animate}
+            exit={popoverMotion.exit}
             onKeyDown={onMenuKey}
           >
             {entries.map((entry) => {

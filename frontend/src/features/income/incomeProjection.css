@@ -66,16 +66,14 @@
 
 .proj-bars__bar {
   fill: var(--series-context);
-  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-/* O ponteiro acende o mês e apaga um pouco os outros. */
-.proj-bars__plot:hover .proj-bars__bar {
-  opacity: 0.55;
-}
-
-.proj-bars__plot g.is-hover .proj-bars__bar {
-  opacity: 1;
+/* O desenho é uma parada de Tab (as setas andam pelos meses): o anel contorna
+   o desenho. O recuo dos outros meses vem de `.chart-marks`. */
+.proj-bars__plot svg:focus-visible {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 /* O valor do mês mais alto, sobre o traço da faixa dele. */
@@ -117,7 +115,7 @@
 /* Duas classes: vence a regra base da legenda, venha o arquivo dela antes ou depois. */
 .proj-chart__key.proj-bars__key--bar::before {
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
   background: var(--series-context);
 }
 
@@ -162,37 +160,26 @@
   font-size: var(--text-sm);
 }
 
-/* O que se abre quando precisa: a conta de cada ativo e a troca das premissas. */
-.income-projection__more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-6);
-}
-
-/* Fechados, os dois recolheres dividem a linha; o que abre toma a linha toda. */
-.income-projection__more > .disclosure {
-  flex: 1 1 18rem;
-}
-
-.income-projection__more > .disclosure[open] {
-  flex-basis: 100%;
-}
-
-/* Fechado, o conteúdo não ocupa lugar nenhum (nem a largura da metade da linha). */
-.income-projection__more > .disclosure:not([open]) > .disclosure__body {
-  display: none;
-}
-
 /* A conta por tipo, à vista: a frase que liga a estimativa à projeção e a tabela. */
 .income-projection__account {
   display: grid;
   gap: var(--space-3);
 }
 
+/* As premissas que a conta usou e, embaixo, a troca delas: um bloco aberto. */
+.income-projection-premises .income-projection__premises {
+  margin-bottom: var(--space-4);
+}
+
 .income-projection__form {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-2);
+}
+
+.income-projection__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
 }
 
 .income-projection__actions {

@@ -23,6 +23,15 @@ describe("Critérios", () => {
     expect(within(card("Imobiliário")).getAllByRole("listitem")).toHaveLength(6);
   });
 
+  it("as siglas das perguntas levam a explicação no lugar, uma vez em cada lista", async () => {
+    await openCriteria();
+    expect(within(card("Ações")).getAllByRole("button", { name: "ROE" })).toHaveLength(1);
+    expect(within(card("Imobiliário")).getAllByRole("button", { name: "P/VP" })).toHaveLength(1);
+    expect(within(card("Ações")).getByText(/médio acima de 10% nos últimos 5 anos\?/).closest("p")).toHaveTextContent(
+      "ROE médio acima de 10% nos últimos 5 anos?",
+    );
+  });
+
   it("adiciona pergunta", async () => {
     const { user } = await openCriteria();
     const stocks = card("Ações");
@@ -108,5 +117,11 @@ describe("Critérios", () => {
     const { user } = await openCriteria();
     await user.click(screen.getByRole("button", { name: "Como a nota é calculada" }));
     expect(screen.getByText(/só ativo com nota acima de zero recebe aporte/)).toBeInTheDocument();
+  });
+
+  it("explica checklist e nota no cabeçalho, uma marca de cada", async () => {
+    await openCriteria();
+    expect(screen.getAllByRole("button", { name: "checklist" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "nota" })).toHaveLength(1);
   });
 });

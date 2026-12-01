@@ -24,27 +24,6 @@ export function IndicatorValue({ row, indicator }: Readonly<{ row: Pick<MarketRo
   );
 }
 
-/** As subtelas do mercado, nas ações do cabeçalho (a tela atual fica de fora). */
-export function MarketLinks({ current }: Readonly<{ current: "rastreador" | "seguidos" | "ativo" }>) {
-  return (
-    <>
-      {current !== "rastreador" && (
-        <a className="link-btn" href="#/analise/rastreador">
-          Rastreador
-        </a>
-      )}
-      {current !== "seguidos" && (
-        <a className="link-btn" href="#/analise/seguidos">
-          Seguidos
-        </a>
-      )}
-      <a className="link-btn" href="#/analise">
-        Voltar à análise
-      </a>
-    </>
-  );
-}
-
 /**
  * A busca de ticker (a mesma do cadastro) que abre a página do ativo. Fora de
  * ações e FIIs da B3, diz que a página não cobre.

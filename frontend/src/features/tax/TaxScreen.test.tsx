@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,9 +26,17 @@ function everythingHeard(root: HTMLElement): string[] {
 }
 
 async function openTaxes() {
-  const rendered = renderApp("ajustes/impostos");
-  await screen.findByRole("heading", { name: "Imposto de renda" });
+  const rendered = renderApp("impostos");
+  await screen.findByRole("heading", { level: 1, name: "Quanto devo de imposto?" });
   await screen.findByRole("meter");
+  return rendered;
+}
+
+/** Impostos › Declaração anual, com o painel da declaração carregado. */
+async function openDeclaration() {
+  const rendered = renderApp("impostos/declaracao");
+  await screen.findByRole("heading", { level: 1, name: "O que vai na declaração?" });
+  await screen.findByRole("heading", { name: /^Declaração de \d{4}: / });
   return rendered;
 }
 
@@ -56,13 +64,27 @@ const requests = (method: string, prefix: string) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe("Impostos", () => {
-  it("entra pela seção de Ajustes com o aviso de responsabilidade sempre à vista", async () => {
+  it("é uma área com duas páginas com nome, e o aviso de responsabilidade fica à vista nas duas", async () => {
     const { user } = renderApp("ajustes");
     await user.click(await screen.findByRole("link", { name: "Impostos" }));
-    expect(await screen.findByRole("heading", { name: "Imposto de renda" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Quanto devo de imposto?" })).toBeInTheDocument();
+    const pages = screen.getByRole("navigation", { name: /Impostos/ });
+    expect(within(pages).getByRole("link", { name: "Imposto do mês" })).toHaveAttribute("aria-current", "page");
     const note = screen.getByRole("note", { name: "Aviso de responsabilidade" });
     expect(note).toHaveTextContent(/É uma estimativa: não substitui o contador/);
     expect(note).toHaveTextContent(/A responsabilidade é de quem declara/);
+    // A declaração não mora mais embaixo do mês: é a outra página da área.
+    expect(screen.queryByRole("heading", { name: /^Declaração de/ })).not.toBeInTheDocument();
+
+    await user.click(within(pages).getByRole("link", { name: "Declaração anual" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "O que vai na declaração?" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/impostos/declaracao");
+    expect(screen.getByRole("note", { name: "Aviso de responsabilidade" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Declaração de 2026: / })).toBeInTheDocument();
+    expect(document.querySelector(".page-header__summary")).toHaveTextContent(
+      "Ano-calendário 2026, no IRPF 2027: Bens e Direitos, rendimentos e renda variável, campo a campo para copiar.",
+    );
+    expect(screen.queryByRole("table", { name: /^DARF por mês/ })).not.toBeInTheDocument();
   });
 
   it("diz no topo os DARF em atraso de todos os anos, com o link para a linha de cada um", async () => {
@@ -138,7 +160,8 @@ describe("Impostos", () => {
     const { user } = await openTaxes();
     // O título é a conclusão: quanto ainda cabe; o que se mede vai no subtítulo.
     const meter = screen.getByRole("region", { name: /^Ainda cabem R\$\s8\.000,00 em vendas de ações isentas em novembro$/ });
-    expect(meter).toHaveAccessibleDescription("Isentômetro: vendas de ações e units no mês contra o limite de 20 mil reais");
+    // "Isentômetro" é um termo do glossário (um botão): o cálculo do nome acessível põe um espaço depois dele.
+    expect(meter).toHaveAccessibleDescription(/^Isentômetro ?: vendas de ações e units no mês contra o limite de 20 mil reais$/);
     expect(meter).toHaveTextContent(/R\$\s12\.000,00 de R\$\s20\.000,00\s*60,0%/);
     expect(within(meter).getByRole("meter")).toHaveAttribute("aria-valuenow", "60");
     expect(within(meter).getByRole("meter")).toHaveAccessibleName("Vendas de ações em novembro: 60,0% do limite de isenção");
@@ -218,10 +241,13 @@ describe("Impostos", () => {
 
   it("abre a apuração de cada mês com grupo, compensação e as dúvidas que tocam o número", async () => {
     const { user } = await openTaxes();
-    // A apuração fica recolhida, com a contagem dos meses que têm o que mostrar.
+    // O painel da apuração fica aberto, com a contagem e os meses à vista: cada mês é uma linha que abre.
     const fold = screen.getByRole("region", { name: "Como cada mês foi apurado" });
-    expect(fold).toHaveTextContent("6");
-    await user.click(within(fold).getByText("Como cada mês foi apurado"));
+    expect(fold).toHaveTextContent("6 meses com movimento; abra um mês para ver as vendas, a compensação do prejuízo e o IR retido na fonte");
+    expect(fold.querySelector(".disclosure")).toBeNull();
+    const months = [...fold.querySelectorAll("details.tax-month > summary")];
+    expect(months.map((month) => month.textContent)).toEqual(["Março", "Abril", "Maio", "Agosto", "Setembro", "Novembro"]);
+    for (const month of months) expect(month).toBeVisible();
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const may = screen.getByRole("region", { name: "Apuração de maio" });
     const row = within(may).getByRole("row", { name: /Ações, ETF e BDR/ });
@@ -241,7 +267,7 @@ describe("Impostos", () => {
   });
 
   it("monta a declaração para copiar: Bens e Direitos, isentos e JCP", async () => {
-    const { user } = await openTaxes();
+    const { user } = await openDeclaration();
     await showSummary(user);
     // Depois do `userEvent.setup()`, que põe a área de transferência dele.
     const writeText = vi.fn(() => Promise.resolve());
@@ -276,7 +302,7 @@ describe("Impostos", () => {
   });
 
   it("copiar sem área de transferência avisa", async () => {
-    const { user } = await openTaxes();
+    const { user } = await openDeclaration();
     await showSummary(user);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: () => Promise.reject(new Error("bloqueado")) },
@@ -286,22 +312,28 @@ describe("Impostos", () => {
     expect(await screen.findByText("Não consegui copiar. Selecione o texto e copie à mão.")).toBeInTheDocument();
   });
 
-  it("diz o que não foi calculado e por quê, sem repetir", async () => {
-    const { user } = await openTaxes();
-    const fold = screen.getByRole("region", { name: "O que o Prumo não calculou" });
-    await user.click(within(fold).getByText("O que o Prumo não calculou"));
-    const out = await screen.findByRole("list", { name: "Fora da conta" });
-    await waitFor(() => expect(within(out).getAllByRole("listitem")).toHaveLength(3));
+  it("diz, aberto, o que ficou fora da conta e por quê: o dos meses no mês, o da declaração na declaração", async () => {
+    await openTaxes();
+    const months = screen.getByRole("region", { name: "2 itens ficaram fora da conta" });
+    const out = within(months).getByRole("list", { name: "Fora da conta" });
+    expect(within(out).getAllByRole("listitem")).toHaveLength(2);
     expect(within(out).getByText("CDB Exemplo").closest("li")).toHaveTextContent(/Fora do IR do Prumo/);
     expect(within(out).getByText("KNRI11").closest("li")).toHaveTextContent(/10\/03\/2026 · R\$\s10,00/);
-    expect(within(out).getByText("AAPL34").closest("li")).toHaveTextContent(/rendimento do exterior/);
+    cleanup();
+
+    await openDeclaration();
+    const declaration = screen.getByRole("region", { name: "2 itens ficaram fora da conta" });
+    const left = within(declaration).getByRole("list", { name: "Fora da conta" });
+    expect(within(left).getByText("CDB Exemplo")).toBeInTheDocument();
+    expect(within(left).getByText("AAPL34").closest("li")).toHaveTextContent(/rendimento do exterior/);
   });
 
   it("mostra o que o Prumo cobre, com a regra e a fonte, e o que fica fora com o porquê", async () => {
-    const { user } = await openTaxes();
+    await openDeclaration();
     const fold = screen.getByRole("region", { name: "O que o Prumo cobre" });
-    await waitFor(() => expect(fold).toHaveTextContent("10 calcula · 10 fora"));
-    await user.click(within(fold).getByText("O que o Prumo cobre"));
+    // Aberto, no fim da declaração: a contagem fica no subtítulo e as listas, à vista.
+    await waitFor(() => expect(fold).toHaveTextContent("10 itens calculados em 2026 e 10 fora da conta"));
+    expect(fold.querySelector("details")).toBeNull();
     const covered = await within(fold).findByRole("list", { name: "O que o Prumo calcula em 2026" });
     const dayTrade = within(covered).getByText("Day trade").closest("li");
     expect(dayTrade).toHaveTextContent(/20%, sem a isenção das ações, com prejuízo em conta separada e 1% retido/);
@@ -327,9 +359,8 @@ describe("Impostos", () => {
         ),
       ),
     );
-    const { user } = await openTaxes();
+    await openDeclaration();
     const fold = screen.getByRole("region", { name: "O que o Prumo cobre" });
-    await user.click(within(fold).getByText("O que o Prumo cobre"));
     expect(await within(fold).findByText(/Algo deu errado do nosso lado/)).toBeInTheDocument();
     expect(within(fold).getByRole("list", { name: "O que o Prumo não calcula" })).toBeInTheDocument();
   });
@@ -452,8 +483,6 @@ describe("Impostos", () => {
 
   it("mostra o IR retido pela regra e troca pelo valor da nota", async () => {
     const { user } = await openTaxes();
-    const fold = screen.getByRole("region", { name: "Como cada mês foi apurado" });
-    await user.click(within(fold).getByText("Como cada mês foi apurado"));
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const block = screen.getByRole("group", { name: "IR retido na fonte em maio" });
     expect(block).toHaveTextContent(/IR retido na fonte: R\$\s1,20 pela regra \(0,005% de R\$\s24\.000,00 vendidos\)/);
@@ -487,7 +516,6 @@ describe("Impostos", () => {
       ),
     );
     const { user } = await openTaxes();
-    await user.click(within(screen.getByRole("region", { name: "Como cada mês foi apurado" })).getByText("Como cada mês foi apurado"));
     await user.click(screen.getByText("Maio", { selector: "summary" }));
     const block = screen.getByRole("group", { name: "IR retido na fonte em maio" });
     await user.click(within(block).getByRole("button", { name: "Informar o valor da nota" }));
@@ -498,7 +526,7 @@ describe("Impostos", () => {
   });
 
   it("lista os rendimentos por fonte pagadora, com CNPJ, para copiar", async () => {
-    const { user } = await openTaxes();
+    const { user } = await openDeclaration();
     await showSummary(user);
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -548,7 +576,7 @@ describe("Impostos", () => {
         return HttpResponse.json(data);
       }),
     );
-    const { user } = await openTaxes();
+    const { user } = await openDeclaration();
     await showSummary(user);
     const table = await screen.findByRole("table", { name: "Rendimentos por fonte pagadora" });
     const row = within(table).getByRole("row", { name: /Código 09.*EMPRESA EXEMPLO S\.A\./ });
@@ -564,8 +592,34 @@ describe("Impostos", () => {
     // Num ano que passou, o isentômetro é o de dezembro, no passado.
     expect(meterPanel()).toHaveAccessibleName("Nenhuma venda de ações em dezembro de 2025");
     expect(meterPanel()).toHaveTextContent("O lucro das ações em operação comum neste mês foi isento.");
-    expect(await screen.findByRole("heading", { name: /^Declaração de 2025: / })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("a declaração também troca de ano pelos chips", async () => {
+    const { user } = await openDeclaration();
+    await user.click(screen.getByRole("button", { name: "2025" }));
+    expect(await screen.findByRole("heading", { name: /^Declaração de 2025: / })).toBeInTheDocument();
+    expect(document.querySelector(".page-header__summary")).toHaveTextContent("Ano-calendário 2025, no IRPF 2026");
+  });
+
+  it("a declaração fora do ar diz o motivo e oferece tentar de novo", async () => {
+    let fail = true;
+    server.use(
+      http.get("/api/v1/tax/irpf/:year", ({ params }) =>
+        fail
+          ? HttpResponse.json(
+              { title: "Erro interno", status: 500, code: "internal", detail: "x" },
+              { status: 500, headers: { "Content-Type": "application/problem+json" } },
+            )
+          : HttpResponse.json(sampleIrpf(Number(params.year))),
+      ),
+    );
+    const { user } = renderApp("impostos/declaracao");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Não consegui montar a declaração de 2026");
+    fail = false;
+    await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("heading", { name: /^Declaração de 2026: / })).toBeInTheDocument();
   });
 
   it("ano sem regra no servidor vira um erro que a pessoa entende", async () => {
@@ -577,6 +631,7 @@ describe("Impostos", () => {
     renderApp("ajustes/impostos");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Não consegui apurar 2027");
+    expect(within(alert).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
     expect(alert).toHaveTextContent(/ainda nao a de 2027/);
   });
 
@@ -625,9 +680,17 @@ describe("Impostos", () => {
 
   it("com o olho fechado mascara todo R$ e toda quantidade, e deixa percentuais e datas", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    const declaration = await openDeclaration();
+    await showSummary(declaration.user);
+    const goods = await screen.findByRole("table", { name: "Bens e Direitos" });
+    for (const summary of document.querySelectorAll("summary")) await declaration.user.click(summary);
+    await screen.findByRole("list", { name: "Fora da conta" });
+    for (const text of everythingHeard(document.body)) expect(text).not.toMatch(MONEY);
+    expect(goods).toHaveTextContent("•• unidades");
+    expect(goods).not.toHaveTextContent("2.500");
+    cleanup();
+
     const { user } = await openTaxes();
-    await showSummary(user);
-    await screen.findByRole("table", { name: "Bens e Direitos" });
     for (const summary of document.querySelectorAll("summary")) await user.click(summary);
     await screen.findByRole("list", { name: "Fora da conta" });
     for (const text of everythingHeard(document.body)) expect(text).not.toMatch(MONEY);
@@ -638,9 +701,6 @@ describe("Impostos", () => {
     expect(meter).toHaveTextContent("R$ •••• de R$ ••••");
     // A resposta do topo também: contagem e meses ficam, a soma vira máscara.
     expect(answer()).toHaveTextContent("Em atraso: 3 DARFs somam R$ ••••: junho de 2025, maio de 2026 e setembro de 2026.");
-    const goods = screen.getByRole("table", { name: "Bens e Direitos" });
-    expect(goods).toHaveTextContent("•• unidades");
-    expect(goods).not.toHaveTextContent("2.500");
     const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
     expect(may).toHaveTextContent("6015 · R$ ••••");
     expect(may).toHaveTextContent("30/06/2026");

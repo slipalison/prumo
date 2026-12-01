@@ -1,5 +1,6 @@
 import type { Figure, FundMarket, Rates } from "../../api/fundamentalsTypes";
 import { InfoTip } from "../../components/InfoTip";
+import { Term } from "../../components/Term";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { priceToBookText, ratesText } from "./fundIndicatorsText";
@@ -33,18 +34,18 @@ export function PriceToBook({ figure }: Readonly<{ figure: Figure }>) {
         aria-label={`P/VP ${decimals(value)}: ${priceToBookText(value)}`}
       >
         <span className="pvp__one" aria-hidden="true" />
-        <span className="pvp__dot" aria-hidden="true" style={{ left: `${left}%` }} />
+        <span className="pvp__dot chart-pop" aria-hidden="true" style={{ left: `${left}%` }} />
       </span>
     </span>
   );
 }
 
-const percentOf = (figure: Figure) =>
-  figure.value === null ? <Missing gap={figure.gap} /> : formatPercent(figure.value * 100);
+const percentOf = (figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : formatPercent(figure.value * 100);
 
 /** Crescimento anual composto, com o sinal (+5,2% a.a.). */
-function growthOf(figure: Figure) {
-  if (figure.value === null) return <Missing gap={figure.gap} />;
+function growthOf(figure: Figure, name: string) {
+  if (figure.value === null) return <Missing gap={figure.gap} name={name} />;
   return `${growthSign(figure.value)}${formatPercent(Math.abs(figure.value) * 100)} a.a.`;
 }
 
@@ -68,12 +69,14 @@ type FundMarketGridProps = {
  */
 export function FundMarketGrid({ cashShare, market, rates, money, priceToBook, label }: Readonly<FundMarketGridProps>) {
   const context = ratesText(rates);
-  const reais = (figure: Figure) => (figure.value === null ? <Missing gap={figure.gap} /> : money.compact(figure.value));
+  const reais = (figure: Figure, name: string) => (figure.value === null ? <Missing gap={figure.gap} name={name} /> : money.compact(figure.value));
   return (
     <dl className="fund-indicators">
       {priceToBook && (
         <div>
-          <dt>P/VP</dt>
+          <dt>
+            <Term id="pvp">P/VP</Term>
+          </dt>
           <dd>
             <PriceToBook figure={priceToBook} />
           </dd>
@@ -89,40 +92,44 @@ export function FundMarketGrid({ cashShare, market, rates, money, priceToBook, l
           </InfoTip>
         </dt>
         <dd>
-          {percentOf(market.dividend_yield_12m)}
+          {percentOf(market.dividend_yield_12m, "o rendimento de 12 meses")}
           {context && <span className="fund-indicators__context">{context}</span>}
         </dd>
       </div>
       <div>
         <dt>Caixa</dt>
         <dd>
-          {cashShare.value === null ? <Missing gap={cashShare.gap} /> : `${formatPercent(cashShare.value * 100)} do ativo`}
+          {cashShare.value === null ? <Missing gap={cashShare.gap} name="o caixa" /> : `${formatPercent(cashShare.value * 100)} do ativo`}
         </dd>
       </div>
       <div>
-        <dt>Liquidez média diária</dt>
+        <dt>
+          <Term id="liquidez">Liquidez média diária</Term>
+        </dt>
         <dd>
-          {reais(market.liquidity_30d)}
+          {reais(market.liquidity_30d, "a liquidez de 30 pregões")}
           <span className="fund-indicators__context">
-            em 30 pregões; {reais(market.liquidity_90d)} em 90
+            em 30 pregões; {reais(market.liquidity_90d, "a liquidez de 90 pregões")} em 90
           </span>
         </dd>
       </div>
       <div>
-        <dt>Proventos por cota, CAGR</dt>
+        <dt>
+          Proventos por cota, <Term id="cagr">CAGR</Term>
+        </dt>
         <dd>
-          {growthOf(market.dividend_cagr_3y)} <span className="fund-indicators__span">3 anos</span>
+          {growthOf(market.dividend_cagr_3y, "o crescimento dos proventos em 3 anos")} <span className="fund-indicators__span">3 anos</span>
           <span className="fund-indicators__context">
-            {growthOf(market.dividend_cagr_5y)} em 5 anos
+            {growthOf(market.dividend_cagr_5y, "o crescimento dos proventos em 5 anos")} em 5 anos
           </span>
         </dd>
       </div>
       <div>
         <dt>Cota, CAGR</dt>
         <dd>
-          {growthOf(market.price_cagr_3y)} <span className="fund-indicators__span">3 anos</span>
+          {growthOf(market.price_cagr_3y, "o crescimento da cota em 3 anos")} <span className="fund-indicators__span">3 anos</span>
           <span className="fund-indicators__context">
-            {growthOf(market.price_cagr_5y)} em 5 anos
+            {growthOf(market.price_cagr_5y, "o crescimento da cota em 5 anos")} em 5 anos
           </span>
         </dd>
       </div>

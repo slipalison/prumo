@@ -2,10 +2,13 @@ import { useId } from "react";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
 import { MoneyInput } from "../../components/MoneyInput";
+import { CountUp } from "../../components/CountUp";
+import { Term } from "../../components/Term";
 import { futureValue, monthsToTarget, yearByYear, type YearRow } from "../../lib/calculators";
 import { useMoney } from "../../lib/privacy";
 import { compoundTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { SplitMeter } from "./ResultMeter";
 import { useEditable } from "./useEditable";
 
 type Prefill = { initial: number; monthly: number };
@@ -47,7 +50,29 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
   ];
 
   return (
-    <Grid cols="aside-main" alignStart className="calc-grid">
+    <Grid cols="main-aside" alignStart className="calc-grid">
+      <Panel
+        title={compoundTitle({ target, months, horizonYears: horizon, balance }, money)}
+        subtitle={
+          <>
+            Com <Term id="juros-compostos" trailing=",">juros compostos</Term> sobre as premissas ao lado; o aporte entra no fim de cada mês
+          </>
+        }
+        info="Saldo = o que você já tem rendendo à taxa escolhida, mais cada aporte mensal rendendo desde o mês em que entra. A taxa anual vira uma taxa mensal equivalente. Sem imposto, taxa nem inflação: se você usar uma taxa acima da inflação, o saldo está em reais de hoje."
+        infoLabel="Como a conta é feita"
+        className="calc-result"
+      >
+        <StatStrip
+          inset
+          items={[
+            { label: `Saldo em ${horizon} ${horizon === 1 ? "ano" : "anos"}`, value: <CountUp value={balance} />, tone: "gold" },
+            { label: "Você pôs", value: <CountUp value={invested} />, detail: "o que já tinha mais os aportes" },
+            { label: "Juros", value: <CountUp value={balance - invested} />, detail: "o que a taxa somou" },
+          ]}
+        />
+        <SplitMeter put={invested} total={balance} />
+        <DataTable caption="O saldo ano a ano" columns={columns} rows={shownYears(rows)} rowKey={(row) => String(row.year)} />
+      </Panel>
       <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
         <div className="calc-form">
           <MoneyInput id={ids.initial} label="O que você já tem" value={initial} onChange={setInitial} />
@@ -64,23 +89,6 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
           <MoneyInput id={ids.target} label="Valor que quer alcançar (opcional)" value={target} onChange={setTarget} />
           <DecimalField label="Horizonte" value={years} onChange={setYears} suffix="anos" digits={0} min={1} max={MAX_YEARS} />
         </div>
-      </Panel>
-      <Panel
-        title={compoundTitle({ target, months, horizonYears: horizon, balance }, money)}
-        subtitle="Cenário com as premissas ao lado, não promessa: o aporte entra no fim de cada mês"
-        info="Saldo = o que você já tem rendendo à taxa escolhida, mais cada aporte mensal rendendo desde o mês em que entra. A taxa anual vira uma taxa mensal equivalente. Sem imposto, taxa nem inflação: se você usar uma taxa acima da inflação, o saldo está em reais de hoje."
-        infoLabel="Como a conta é feita"
-        className="calc-result"
-      >
-        <StatStrip
-          inset
-          items={[
-            { label: `Saldo em ${horizon} ${horizon === 1 ? "ano" : "anos"}`, value: money.brl(balance), tone: "gold" },
-            { label: "Você pôs", value: money.brl(invested), detail: "o que já tinha mais os aportes" },
-            { label: "Juros", value: money.brl(balance - invested), detail: "o que a taxa somou" },
-          ]}
-        />
-        <DataTable caption="O saldo ano a ano" columns={columns} rows={shownYears(rows)} rowKey={(row) => String(row.year)} />
       </Panel>
     </Grid>
   );

@@ -67,12 +67,15 @@ async function vitalPanel() {
   return panel;
 }
 
-/** Um dos seis números (o rótulo é o `dt`; o número, a comparação e o link ficam na mesma caixa). */
+/**
+ * Um dos seis números (o rótulo é o `dt`; o número, a comparação e o link ficam na mesma caixa). O rótulo que cita
+ * um termo do glossário e não tem ⓘ próprio é o gatilho do termo, dentro do `dt`.
+ */
 function cell(panel: HTMLElement, label: string) {
-  return within(panel).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
+  return within(panel).getByText(label, { selector: "dt, dt .term" }).closest("div") as HTMLElement;
 }
 
-const LABELS = ["Rentabilidade", "Oscilação", "Queda desde o pico", "Distância da meta", "Concentração", "Renda 12 meses"];
+const LABELS = ["Rentabilidade", "Volatilidade", "Queda desde o pico", "Distância da meta", "Concentração", "Renda 12 meses"];
 
 describe("Sinais vitais: a faixa do topo do Desempenho", () => {
   it("a resposta é a frase do topo e abaixo dela vêm seis números, na ordem, cada um com o link da visão", async () => {
@@ -87,16 +90,16 @@ describe("Sinais vitais: a faixa do topo do Desempenho", () => {
     const terms = within(panel).getAllByRole("term").map((t) => t.textContent ?? "");
     LABELS.forEach((label, i) => expect(terms[i]).toContain(label));
 
-    expect(within(cell(panel, "Oscilação")).getByRole("link", { name: /Ver a oscilação no Risco/ })).toHaveAttribute(
+    expect(within(cell(panel, "Volatilidade")).getByRole("link", { name: /Ver a volatilidade no Risco/ })).toHaveAttribute(
       "href",
-      "#/desempenho/risco",
+      "#/desempenho/risco?janela=12m",
     );
     expect(within(cell(panel, "Queda desde o pico")).getByRole("link", { name: /Ver a queda no Risco/ })).toHaveAttribute(
       "href",
-      "#/desempenho/risco",
+      "#/desempenho/risco?janela=12m",
     );
     for (const label of ["Distância da meta", "Concentração"]) {
-      expect(within(cell(panel, label)).getByRole("link", { name: /na Carteira/ })).toHaveAttribute("href", "#/carteira");
+      expect(within(cell(panel, label)).getByRole("link", { name: /na Carteira/ })).toHaveAttribute("href", "#/carteira/composicao");
     }
     expect(within(cell(panel, "Renda 12 meses")).getByRole("link", { name: /Ver a renda/ })).toHaveAttribute("href", "#/renda");
     // Cada número leva um traço cinza com a ponta em dourado, só desenho.
@@ -119,9 +122,10 @@ describe("Sinais vitais: a faixa do topo do Desempenho", () => {
     const panel = await vitalPanel();
     const own = cell(panel, "Rentabilidade");
     expect(within(own).getByText("96% do CDI")).toBeInTheDocument();
-    const strip = await screen.findByRole("region", { name: "Resumo do desempenho" });
-    const top = within(strip).getByText("Em 12 meses", { selector: "dt" }).closest("div") as HTMLElement;
-    // O número do topo diz o mesmo contra o mesmo CDI: +9,60% e 0,36% abaixo do CDI.
+    // O número fica junto do gráfico de rentabilidade (para onde o link do cartão leva).
+    const chart = await screen.findByRole("region", { name: /^A carteira rendeu 96% do CDI/ });
+    const top = within(chart).getByText("Em 12 meses", { selector: "dt" }).closest("div") as HTMLElement;
+    // Ele diz o mesmo contra o mesmo CDI: +9,60% e 0,36% abaixo do CDI.
     expect(within(top).getByText("+9,60%")).toBeInTheDocument();
     expect(top).toHaveTextContent(/0,36% abaixo do CDI \(96% do CDI\)/);
     expect(own).toHaveTextContent(/0,36% abaixo do CDI/);
@@ -145,14 +149,14 @@ describe("Sinais vitais: a faixa do topo do Desempenho", () => {
 });
 
 describe("Sinais vitais: os números batem com os das visões", () => {
-  it("oscilação: o da faixa é o da volatilidade da carteira no Risco de 12 meses", async () => {
+  it("volatilidade: o da faixa é o da volatilidade da carteira no Risco de 12 meses", async () => {
     serveYear();
     const first = await openPerformance();
-    const cardValue = within(cell(await vitalPanel(), "Oscilação")).getByText(/ao ano$/).textContent;
+    const cardValue = within(cell(await vitalPanel(), "Volatilidade")).getByText(/ao ano$/).textContent;
     first.unmount();
     renderApp("desempenho/risco");
     const risk = await screen.findByRole("region", { name: "Resumo do risco" });
-    const stat = within(risk).getByText("Volatilidade da carteira", { selector: "dt" }).closest("div") as HTMLElement;
+    const stat = within(risk).getByRole("button", { name: "Volatilidade" }).closest(".stat") as HTMLElement;
     expect(stat).toHaveTextContent(cardValue ?? "sem número");
     expect(stat).toHaveTextContent("Ibovespa 17,9% ao ano");
   });
@@ -178,7 +182,7 @@ describe("Sinais vitais: os números batem com os das visões", () => {
     const now = within(goal).getByText(/^\d+,\d p\.p\.$/).textContent ?? "";
     const compare = /(\d+,\d p\.p\.) (acima|abaixo) de nov\/2025/.exec(goal.textContent ?? "") as RegExpExecArray;
     first.unmount();
-    renderApp("carteira");
+    renderApp("carteira/composicao");
     const title = await screen.findByRole("heading", { name: /^A distância somada até as metas/ });
     // "caiu de 52,0 para 38,0 p.p. desde nov/2025": o de hoje é o da faixa, e a diferença é o que ela escreve.
     const [, before, after] = /de (\d+,\d) para (\d+,\d p\.p\.) desde nov\/2025/.exec(title.textContent ?? "") as RegExpExecArray;
@@ -195,7 +199,7 @@ describe("Sinais vitais: os números batem com os das visões", () => {
     const concentration = cell(panel, "Concentração");
     const now = within(concentration).getByText(/^\d,\d ativos?$/).textContent ?? "";
     first.unmount();
-    renderApp("carteira");
+    renderApp("carteira/composicao");
     const title = await screen.findByRole("heading", { name: /^A carteira equivale a / });
     expect(title).toHaveTextContent(`A carteira equivale a ${now} de mesmo peso`);
     const was = /eram (\d,\d)/.exec(title.textContent ?? "")?.[1] as string;
@@ -257,12 +261,12 @@ describe("Sinais vitais: carteira nova e erros", () => {
     await waitFor(() => expect(within(panel).getAllByRole("link")).toHaveLength(6));
     // A rentabilidade existe; os outros dizem o que falta, sem quebrar a faixa.
     expect(within(cell(panel, "Rentabilidade")).getByText("96% do CDI")).toBeInTheDocument();
-    expect(cell(panel, "Oscilação")).toHaveTextContent("A oscilação precisa de 20 pregões de série");
+    expect(cell(panel, "Volatilidade")).toHaveTextContent("A volatilidade precisa de 20 pregões de série");
     expect(cell(panel, "Queda desde o pico")).toHaveTextContent("A queda precisa de 20 pregões de série na janela.");
     expect(cell(panel, "Distância da meta")).toHaveTextContent("O histórico aparece quando a carteira tiver fotos de dois meses diferentes.");
     expect(cell(panel, "Concentração")).toHaveTextContent("O histórico aparece quando a carteira tiver fotos de dois meses diferentes.");
     expect(cell(panel, "Renda 12 meses")).toHaveTextContent("Nenhum provento recebido em 12 meses.");
-    for (const label of ["Oscilação", "Queda desde o pico", "Distância da meta", "Concentração"]) {
+    for (const label of ["Volatilidade", "Queda desde o pico", "Distância da meta", "Concentração"]) {
       expect(cell(panel, label).querySelector("svg.sparkline")).toBeNull();
     }
   });
@@ -283,12 +287,12 @@ describe("Sinais vitais: carteira nova e erros", () => {
     );
     const { user } = await openPerformance();
     const panel = await screen.findByRole("region", { name: /^Em 12 meses, a carteira rendeu 96% do CDI/ });
-    await waitFor(() => expect(within(cell(panel, "Oscilação")).getByText("Não consegui carregar este número.")).toBeInTheDocument());
+    await waitFor(() => expect(within(cell(panel, "Volatilidade")).getByText("Não consegui carregar este número.")).toBeInTheDocument());
     expect(within(cell(panel, "Queda desde o pico")).getByText("Não consegui carregar este número.")).toBeInTheDocument();
     // Os outros quatro seguem.
     expect(within(cell(panel, "Rentabilidade")).getByText("96% do CDI")).toBeInTheDocument();
     expect(within(cell(panel, "Distância da meta")).getByRole("link")).toBeInTheDocument();
-    expect(within(cell(panel, "Oscilação")).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    expect(within(cell(panel, "Volatilidade")).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
     void user;
   });
 });

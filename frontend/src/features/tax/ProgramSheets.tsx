@@ -7,6 +7,7 @@ import { useToast } from "../../components/toastContext";
 import { isoDay } from "../../lib/dates";
 import { formatDay } from "../../lib/format";
 import type { Money } from "../../lib/money";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { DoubtTip } from "./DoubtTip";
 import {
@@ -25,11 +26,12 @@ import {
   variableBlocks,
   variableIncomeCsv,
 } from "./programFields";
+import { CopyButton } from "./CopyButton";
 import { downloadText, printSheets } from "./programExport";
 import { monthName } from "./taxText";
 
 /** Leva o texto para a área de transferência e diz o que foi (nunca o valor). */
-type CopyFn = (text: string, what: string) => Promise<void>;
+type CopyFn = (text: string, what: string) => Promise<boolean>;
 
 /**
  * Uma lista de campos de ficha: o rótulo do programa, o valor (mascarado com
@@ -50,14 +52,13 @@ function FieldList({ fields, context, onCopy }: Readonly<{ fields: Field[]; cont
               </span>
             )}
             {field.copy !== null && (
-              <button
-                type="button"
-                className="link-btn tax-field__copy"
-                aria-label={`Copiar ${field.label}, ${context}`}
-                onClick={() => void onCopy(field.copy ?? "", `${field.label}, ${context}`)}
+              <CopyButton
+                className="tax-field__copy"
+                label={`Copiar ${field.label}, ${context}`}
+                onCopy={() => onCopy(field.copy ?? "", `${field.label}, ${context}`)}
               >
                 Copiar
-              </button>
+              </CopyButton>
             )}
           </dd>
           {field.hint && <dd className="tax-field__hint">{field.hint}</dd>}
@@ -84,9 +85,9 @@ function SheetHeader({
   );
 }
 
-function AssetCard({ asset, year, fmt, onCopy }: Readonly<{ asset: ProgramAsset; year: number; fmt: Formatters; onCopy: CopyFn }>) {
+function AssetCard({ asset, year, fmt, onCopy, index }: Readonly<{ asset: ProgramAsset; year: number; fmt: Formatters; onCopy: CopyFn; index: number }>) {
   return (
-    <article className="tax-fill-card" aria-label={`Bem: ${asset.symbol}`}>
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem: ${asset.symbol}`}>
       <header className="tax-fill-card__head">
         <AssetIcon symbol={asset.symbol} assetClass={asset.instrument === "crypto" ? "crypto" : null} size="sm" />
         <strong>{asset.symbol}</strong>
@@ -103,9 +104,9 @@ function incomeContext(row: IncomeRow): string {
   return `código ${row.code}${who}`;
 }
 
-function IncomeCard({ row, fmt, onCopy }: Readonly<{ row: IncomeRow; fmt: Formatters; onCopy: CopyFn }>) {
+function IncomeCard({ row, fmt, onCopy, index }: Readonly<{ row: IncomeRow; fmt: Formatters; onCopy: CopyFn; index: number }>) {
   return (
-    <article className="tax-fill-card" aria-label={`Rendimento: código ${row.code}, ${row.name ?? (row.symbols.join(", ") || "suas vendas")}`}>
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Rendimento: código ${row.code}, ${row.name ?? (row.symbols.join(", ") || "suas vendas")}`}>
       <header className="tax-fill-card__head">
         <strong>Código {row.code}</strong>
         <span className="tax-payers">{row.symbols.length > 0 ? row.symbols.join(", ") : "lucro das suas vendas"}</span>
@@ -120,13 +121,13 @@ function IncomeCard({ row, fmt, onCopy }: Readonly<{ row: IncomeRow; fmt: Format
   );
 }
 
-function MonthCard({ month, money, fmt, onCopy }: Readonly<{ month: ProgramMonth; money: Money; fmt: Formatters; onCopy: CopyFn }>) {
+function MonthCard({ month, money, fmt, onCopy, index }: Readonly<{ month: ProgramMonth; money: Money; fmt: Formatters; onCopy: CopyFn; index: number }>) {
   const name = monthName(month.month);
   const paid = paidExchangeDarf(month);
   const exchange = month.darfs.find((d) => d.code === "6015");
   const crypto = month.darfs.find((d) => d.code === "4600");
   return (
-    <article className="tax-fill-card" aria-label={`Renda variável: ${name}`}>
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Renda variável: ${name}`}>
       <header className="tax-fill-card__head">
         <strong className="tax-fill-card__month">{name}</strong>
       </header>
@@ -247,8 +248,10 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
     try {
       await navigator.clipboard.writeText(text);
       toast({ tone: "success", message: `Copiado: ${what}.` });
+      return true;
     } catch {
       toast({ tone: "error", message: "Não consegui copiar. Selecione o texto e copie à mão." });
+      return false;
     }
   };
   const download = (name: string, text: string) => {
@@ -309,8 +312,8 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
           <p className="tax-facts">Nenhuma posição em 31/12/{year - 1} nem em 31/12/{year} dentro do IR do Prumo.</p>
         ) : (
           <div className="tax-fill-grid">
-            {program.assets.map((asset) => (
-              <AssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={copy} />
+            {program.assets.map((asset, index) => (
+              <AssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={copy} index={index} />
             ))}
           </div>
         )}
@@ -332,8 +335,8 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
                   {sheet === "isentos" ? "Rendimentos Isentos e Não Tributáveis" : "Rendimentos Sujeitos à Tributação Exclusiva"}
                 </h4>
                 <div className="tax-fill-grid">
-                  {ofSheet.map((row) => (
-                    <IncomeCard key={`${row.code}-${row.cnpj ?? row.symbols.join(",")}`} row={row} fmt={fmt} onCopy={copy} />
+                  {ofSheet.map((row, index) => (
+                    <IncomeCard key={`${row.code}-${row.cnpj ?? row.symbols.join(",")}`} row={row} fmt={fmt} onCopy={copy} index={index} />
                   ))}
                 </div>
               </div>
@@ -354,8 +357,8 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
           <p className="tax-facts">Nenhum mês com operação em bolsa nem prejuízo a levar em {year}.</p>
         ) : (
           <div className="tax-fill-grid">
-            {months.map((month) => (
-              <MonthCard key={month.month} month={month} money={money} fmt={fmt} onCopy={copy} />
+            {months.map((month, index) => (
+              <MonthCard key={month.month} month={month} money={money} fmt={fmt} onCopy={copy} index={index} />
             ))}
           </div>
         )}

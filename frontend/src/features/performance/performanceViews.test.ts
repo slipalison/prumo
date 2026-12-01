@@ -4,7 +4,17 @@ import { createMoney } from "../../lib/money";
 import { sampleNetWorth, samplePerformance } from "../../test/performanceHandlers";
 import { assetBars, BARS_PER_SIDE, partialNote } from "./attributionRows";
 import { bridgeMonths } from "./bridgeMonths";
-import { attributionTitle, bridgeTitle, rollingSubtitle, rollingTitle, TITLE_NEGATIVE_PP } from "./performanceStory";
+import {
+  attributionReading,
+  attributionTitle,
+  bridgeLabel,
+  bridgeTitle,
+  returnRange,
+  rollingRange,
+  rollingReading,
+  rollingTitle,
+  TITLE_NEGATIVE_PP,
+} from "./performanceStory";
 import { rollingWindows, type RollingWindow } from "./rollingCdi";
 
 /** O Intl escreve o espaço inseparável entre "R$" e o número (e antes de "mil"). */
@@ -98,13 +108,106 @@ describe("rollingTitle", () => {
     expect(rollingTitle([])).toBe("Rentabilidade em 12 meses contra o CDI, mês a mês");
   });
 
-  it("o subtítulo diz o que se mede e de quando a quando", () => {
-    const measured = "Rentabilidade em 12 meses contra o CDI da mesma janela (diferença composta, em %), a cada fim de mês";
-    expect(rollingSubtitle([])).toBe(measured);
-    expect(rollingSubtitle([windowOf("2026-01-31", 1)])).toBe(`${measured}: jan/2026`);
-    expect(rollingSubtitle([windowOf("2025-12-31", 1), windowOf("2026-01-31", 1)])).toBe(
-      `${measured}, de dez/2025 a jan/2026`,
+  it("o fim do subtítulo diz de quando a quando", () => {
+    expect(rollingRange([])).toBe("");
+    expect(rollingRange([windowOf("2026-01-31", 1)])).toBe(": jan/2026");
+    expect(rollingRange([windowOf("2025-12-31", 1), windowOf("2026-01-31", 1)])).toBe(", de dez/2025 a jan/2026");
+  });
+});
+
+describe("rollingReading", () => {
+  const ends = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-28`);
+
+  it("em quantos períodos de 12 meses a carteira terminou acima do CDI e onde está o mais recente", () => {
+    const windows = ends.map((end, i) => windowOf(end, i < 9 ? 0.8 : -0.57));
+    expect(rollingReading(windows)).toBe(
+      "Dos 12 períodos de 12 meses medidos, a carteira terminou acima do CDI em 9; no mais recente (dez/2026 a dez/2026), ficou 0,57% abaixo do CDI.",
     );
+    expect(rollingReading(ends.map((end) => windowOf(end, 1)))).toMatch(
+      /terminou acima do CDI em todos; no mais recente \(.*\), ficou 1,00% acima do CDI\.$/,
+    );
+    expect(rollingReading(ends.map((end, i) => windowOf(end, i === 11 ? 0 : -1)))).toMatch(
+      /terminou acima do CDI em nenhum; no mais recente \(.*\), empatou com o CDI\.$/,
+    );
+  });
+
+  it("com poucos períodos, só o mais recente, dizendo que ainda são poucos; com menos de dois, nada", () => {
+    expect(rollingReading(ends.slice(0, 3).map((end) => windowOf(end, 2)))).toBe(
+      "No período de 12 meses mais recente (mar/2026 a mar/2026), a carteira ficou 2,00% acima do CDI. Ainda são 3 períodos medidos: poucos para dizer se isso se repete.",
+    );
+    expect(rollingReading([windowOf("2026-01-31", 1)])).toBeNull();
+    expect(rollingReading([])).toBeNull();
+  });
+});
+
+describe("returnRange e bridgeLabel", () => {
+  it("o fim do subtítulo da rentabilidade: de quando a quando", () => {
+    expect(returnRange(samplePerformance({ window: YEAR }))).toBe(", de 25/11/2025 a 25/11/2026");
+    expect(returnRange(samplePerformance({ window: null }))).toBe(", no período");
+  });
+
+  it("o nome do grupo da ponte segue o período do chip; sem base, desde o começo", () => {
+    const bridge = { from: "2025-11-25", to: "2026-11-25", start_value: 1, contributions: 1, market: 1, income: 1, end_value: 3, invested: 2, gain: 1, income_total: 1 };
+    expect(bridgeLabel(bridge, "12m")).toBe("Em 12 meses");
+    expect(bridgeLabel(bridge, "ytd")).toBe("No ano");
+    expect(bridgeLabel({ ...bridge, from: "2026-03-27" }, "12m")).toBe("Desde 27/03/2026");
+    expect(bridgeLabel({ ...bridge, from: "2026-11-01" }, "month")).toBe("No mês");
+    expect(bridgeLabel({ ...bridge, from: null }, "all")).toBe("Desde o começo");
+  });
+});
+
+describe("attributionReading", () => {
+  const money = createMoney(false);
+  const hidden = createMoney(true);
+  const lines = [
+    { label: "Ações Nacionais", contribution: 4.1 },
+    { label: "Renda Fixa", contribution: 3.6 },
+    { label: "Criptomoedas", contribution: -0.9 },
+  ];
+
+  it("a rentabilidade e as contribuições em dinheiro de exemplo: o que cada R$ 100 virou e de onde veio o ganho", () => {
+    expect(plain(attributionReading(lines, 6.8, "12m", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 106,80 em 12 meses; dos R$ 6,80 de ganho, R$ 4,10 vieram de Ações Nacionais, e Criptomoedas tirou R$ 0,90.",
+    );
+    // Sem linha negativa, só quem trouxe.
+    expect(plain(attributionReading(lines.slice(0, 2), 7.7, "12m", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 107,70 em 12 meses; dos R$ 7,70 de ganho, R$ 4,10 vieram de Ações Nacionais.",
+    );
+  });
+
+  it("na queda, quem mais tirou vem primeiro, e quem devolveu parte", () => {
+    const down = [
+      { label: "BTC", contribution: -4.2 },
+      { label: "ITSA4", contribution: 1.1 },
+    ];
+    expect(plain(attributionReading(down, -3.1, "12m", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 96,90 em 12 meses; BTC tirou R$ 4,20, e ITSA4 devolveu R$ 1,10.",
+    );
+    expect(plain(attributionReading([{ label: "BTC", contribution: -2 }], -2, "all", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 98,00 desde 25/11/2025; BTC tirou R$ 2,00.",
+    );
+  });
+
+  it("com o olho fechado sai em percentual e pontos, sem R$", () => {
+    expect(attributionReading(lines, 6.8, "12m", YEAR, hidden)).toBe(
+      "A carteira rendeu 6,80% em 12 meses; 4,10 p.p. vieram de Ações Nacionais, e Criptomoedas tirou 0,90 p.p.",
+    );
+    expect(attributionReading([{ label: "BTC", contribution: -2 }], -2, "12m", YEAR, hidden)).toBe(
+      "A carteira caiu 2,00% em 12 meses; BTC tirou 2,00 p.p.",
+    );
+  });
+
+  it("sem quem trouxe (ou sem quem tirou, na queda), só o que a carteira fez; sem linha ou sem dia medido, nada", () => {
+    expect(plain(attributionReading([{ label: "A", contribution: 0 }], 0, "12m", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 100,00 em 12 meses.",
+    );
+    expect(plain(attributionReading([{ label: "A", contribution: 0.001 }], -0.2, "12m", YEAR, money) ?? "")).toBe(
+      "Cada R$ 100,00 que estava na carteira no começo virou R$ 99,80 em 12 meses.",
+    );
+    expect(attributionReading([], 5, "12m", YEAR, money)).toBeNull();
+    expect(attributionReading(lines, null, "12m", YEAR, money)).toBeNull();
+    expect(attributionReading(lines, 5, "12m", null, money)).toBeNull();
+    expect(attributionReading(lines, 5, "12m", { from: "2026-11-25", to: "2026-11-25" }, money)).toBeNull();
   });
 });
 

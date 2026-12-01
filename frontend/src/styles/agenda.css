@@ -17,6 +17,9 @@
 }
 
 [data-theme="light"] {
+  /* O dourado da interface some sobre o branco (1,7:1): no claro, o ponto de
+     "Data com" usa o dourado das séries, que passa de 3:1. */
+  --agenda-income_record: var(--series-portfolio);
   --agenda-unusual_income: #be185d;
   --agenda-material_fact: #c2410c;
   --agenda-notice: #4338ca;
@@ -26,12 +29,28 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
+    --agenda-income_record: var(--series-portfolio);
     --agenda-unusual_income: #be185d;
     --agenda-material_fact: #c2410c;
     --agenda-notice: #4338ca;
     --agenda-cut: #b42335;
     --agenda-increase: #047857;
   }
+}
+
+/* ---------- Entrada da página (Eventos e Notícias) ----------
+   Os blocos chegam em cascata, de cima para baixo (a entrada de `.m-enter`). */
+.page.agenda > * {
+  animation: m-enter var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.page.agenda > :nth-child(2) {
+  --i: 1;
+}
+
+.page.agenda > :nth-child(n + 3) {
+  --i: 2;
 }
 
 /* ---------- Período e filtros ---------- */
@@ -59,20 +78,28 @@
   gap: var(--space-1);
 }
 
+/* O ‹ › é um caractere: no tamanho dos ícones de 20 px dos outros botões
+   (exceção à escala de texto, que é para texto corrido). */
 .agenda-period .icon-btn {
-  font-size: 1.5rem;
+  font-size: var(--text-3xl);
   line-height: 1;
 }
 
+/* Os três rótulos ("Tipo de evento", "Classe", "Ativo") na mesma linha, no
+   topo: os chips quebram em duas linhas e os campos não descem atrás deles.
+   O rótulo dos tipos tem o mesmo vão até os chips que os outros até o campo. */
 .agenda-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3) var(--space-4);
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-6);
 }
 
 .agenda-filters__types {
+  display: flex;
   flex: 1 1 520px;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -83,14 +110,41 @@
   gap: var(--space-3);
 }
 
+/* "Limpar filtros" na altura do campo, não colado no rótulo. */
+.agenda-filters__selects > .link-btn {
+  align-self: flex-end;
+  min-height: var(--touch);
+}
+
 .agenda-filters__selects .field {
   min-width: 150px;
 }
 
+/* Escolhido é neutro (a superfície um passo acima, como o segmentado): a cor do
+   tipo fica só no ponto. Sete pílulas de borda e fundo coloridos competiam com
+   tudo; agora a cor é a legenda, não o enfeite. Desligado, o ponto vira um
+   anel vazio (a forma muda, não só a cor). */
 .agenda-chip {
   min-height: 36px;
   padding: 0 12px;
   font-size: var(--text-sm);
+}
+
+.agenda-chip.is-active {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.agenda-chip:not(.is-active) .chip__dot {
+  box-sizing: border-box;
+  border: 1.5px solid var(--chip-color);
+  background: transparent;
+}
+
+@media (pointer: coarse) {
+  .agenda-chip {
+    min-height: var(--touch);
+  }
 }
 
 .agenda-chip__count {
@@ -148,9 +202,16 @@
   transition: opacity var(--dur-fast);
 }
 
-/* O que passou do mês, recolhido acima de hoje. */
-.agenda-past > .disclosure__body {
-  padding-block: var(--space-2) var(--space-4);
+/* O que passou do mês, à vista depois dos dias que vêm, com título e a contagem. */
+.agenda-past {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.agenda-past__count {
+  color: var(--text-muted);
+  font-weight: inherit;
 }
 
 .agenda-days {
@@ -186,10 +247,11 @@
   text-transform: uppercase;
 }
 
+/* As linhas separam por linha fina, como as listas da Renda (antes, uma caixa
+   funda por evento dentro do painel); o ponteiro acende a linha. */
 .agenda-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -200,10 +262,21 @@
   align-items: center;
   gap: var(--space-3);
   min-height: var(--row-height);
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--surface-sunken);
   font-size: var(--text-md);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.agenda-item:last-child {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .agenda-item:hover {
+    background: var(--surface-hover);
+  }
 }
 
 .agenda-item.is-past {
@@ -225,7 +298,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   color: var(--text);
-  background: color-mix(in srgb, var(--chip-color) 10%, var(--surface-sunken));
+  background: var(--surface-sunken);
   font-size: var(--text-xs);
   font-weight: 600;
   white-space: nowrap;
@@ -324,24 +397,38 @@
   background: var(--surface-sunken);
   color: var(--text);
   text-align: left;
-  transition: background var(--dur-fast), border-color var(--dur-fast);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
 }
 
-.agenda-calendar__day:hover {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .agenda-calendar__day:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.agenda-calendar__day:active {
+  transform: scale(0.97);
 }
 
 .agenda-calendar__day.is-past {
   color: var(--text-muted);
 }
 
-.agenda-calendar__day.is-today {
-  border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+/* Hoje: o número sublinhado em dourado (a forma diz, não só a cor), esteja o
+   dia escolhido ou não. O escolhido é neutro, como toda seleção do app: a
+   superfície um passo acima e a borda forte. */
+.agenda-calendar__day.is-today .agenda-calendar__number {
+  color: var(--gold-text);
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
 }
 
 .agenda-calendar__day.is-selected {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
 }
 
 .agenda-calendar__day.is-closed {
@@ -398,6 +485,12 @@
 
   .agenda-type {
     min-width: 0;
+  }
+
+  /* Quando a linha quebra, o valor e o "Abrir" ficam à direita, na coluna dos números. */
+  .agenda-item__value,
+  .agenda-item__link {
+    margin-left: auto;
   }
 }
 

@@ -121,18 +121,21 @@ describe("Faixa de números do topo", () => {
 });
 
 describe("Composição", () => {
-  /** A composição fica recolhida no fim da tela: abre e devolve o bloco. */
-  async function region(user: Awaited<ReturnType<typeof openPortfolio>>["user"]) {
-    const block = await screen.findByRole("region", { name: "Composição da carteira" });
-    await user.click(within(block).getByText("Composição da carteira", { selector: ".disclosure__summary span" }));
-    return block;
+  async function openComposition() {
+    const rendered = renderApp("carteira/composicao");
+    await screen.findByRole("heading", { name: "Do que a carteira é feita?" });
+    return rendered;
   }
 
-  it("começa recolhida no fim; aberta, mostra o diagrama até o ativo com a conclusão e a descrição", async () => {
-    const { user } = await openPortfolio();
-    const block = await screen.findByRole("region", { name: "Composição da carteira" });
-    expect(block.querySelector("details")).not.toHaveAttribute("open");
-    const panel = await region(user);
+  /** O painel da composição, aberto no alto de Carteira › Composição (decisão do dono). */
+  async function region() {
+    return screen.findByRole("region", { name: "Composição da carteira" });
+  }
+
+  it("abre aberta, no alto da Composição: o diagrama até o ativo com a conclusão e a descrição", async () => {
+    await openComposition();
+    const panel = await region();
+    expect(panel.querySelector("details")).toBeNull();
     expect(within(panel).getByRole("heading", { name: /^Tesouro IPCA\+ 2035 é 70,8% da carteira$/ })).toBeInTheDocument();
     const diagram = within(panel).getByRole("img", { name: /Composição da carteira até ativo: Renda Fixa 70,8%, Ações Nacionais 23,3%/ });
     expect(diagram.getAttribute("aria-label")).toMatch(/^Tesouro IPCA\+ 2035 é 70,8% da carteira\./);
@@ -146,8 +149,8 @@ describe("Composição", () => {
   });
 
   it("troca o último nível: setor, segmento e ativo", async () => {
-    const { user } = await openPortfolio();
-    const panel = await region(user);
+    const { user } = await openComposition();
+    const panel = await region();
     await user.click(within(panel).getByRole("button", { name: "Setor" }));
     const bySector = within(panel).getByRole("img", { name: /até setor/ });
     expect(bySector).toHaveTextContent("Financeiro");
@@ -161,10 +164,10 @@ describe("Composição", () => {
     expect(within(panel).getByRole("button", { name: "Segmento", pressed: true })).toBeInTheDocument();
   });
 
-  it("a tabela traz cada valor em reais e a fatia da carteira", async () => {
-    const { user } = await openPortfolio();
-    const panel = await region(user);
-    await user.click(within(panel).getByText("Ver como tabela"));
+  it("a tabela é a terceira visão: cada valor em reais e a fatia da carteira", async () => {
+    const { user } = await openComposition();
+    const panel = await region();
+    await user.click(within(panel).getByRole("button", { name: "Tabela" }));
     const table = within(panel).getByRole("table", { name: /Composição da carteira: valor e fatia/ });
     const row = within(table).getByRole("row", { name: /ITSA4/ });
     expect(row).toHaveTextContent(/R\$\s28\.000,00/);
@@ -174,8 +177,8 @@ describe("Composição", () => {
   });
 
   it("as barras empilhadas são a outra visão, e a escolha fica lembrada", async () => {
-    const { user, unmount } = await openPortfolio();
-    const panel = await region(user);
+    const { user, unmount } = await openComposition();
+    const panel = await region();
     await user.click(within(panel).getByRole("button", { name: "Barras" }));
     await user.click(within(panel).getByRole("button", { name: "Setor" }));
     expect(within(panel).queryByRole("img", { name: /Composição da carteira até/ })).not.toBeInTheDocument();
@@ -183,34 +186,36 @@ describe("Composição", () => {
     expect(within(fiis).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tijolo70,3%", "Papel13,0%", "Sem setor16,7%"]);
     unmount();
 
-    const again = await openPortfolio();
-    const reopened = await region(again.user);
+    await openComposition();
+    const reopened = await region();
     expect(within(reopened).getByRole("button", { name: "Barras", pressed: true })).toBeInTheDocument();
   });
 
-  it("no celular só há as barras, sem a escolha de visão", async () => {
+  it("no celular o diagrama sai: ficam as barras e a tabela", async () => {
     window.matchMedia = (query: string) =>
       ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList;
-    const { user } = await openPortfolio();
-    const panel = await region(user);
-    expect(within(panel).queryByRole("group", { name: "Ver a composição como" })).not.toBeInTheDocument();
+    await openComposition();
+    const panel = await region();
+    const views = within(panel).getByRole("group", { name: "Ver a composição como" });
+    expect(within(views).getAllByRole("button").map((b) => b.textContent)).toEqual(["Barras", "Tabela"]);
     expect(within(panel).queryByRole("img", { name: /Composição da carteira até/ })).not.toBeInTheDocument();
     expect(within(panel).getByRole("list", { name: "Ações Nacionais por ativo" })).toBeInTheDocument();
   });
 
   it("sem posição com valor, explica e não desenha", async () => {
     getDb().assets = [];
-    const { user } = await openPortfolio();
-    const panel = await region(user);
+    await openComposition();
+    const panel = await region();
     expect(panel).toHaveTextContent("Sem ativo com valor ainda");
+    expect(within(panel).getByRole("link", { name: "Cadastre em Posições" })).toHaveAttribute("href", "#/carteira");
     expect(within(panel).queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("com o olho fechado, nada em reais aparece, nem na tabela", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    const { user } = await openPortfolio();
-    const panel = await region(user);
-    await user.click(within(panel).getByText("Ver como tabela"));
+    const { user } = await openComposition();
+    const panel = await region();
+    await user.click(within(panel).getByRole("button", { name: "Tabela" }));
     for (const text of heardIn(panel)) expect(text).not.toMatch(MONEY);
     const row = within(panel).getByRole("row", { name: /ITSA4/ });
     expect(row).toHaveTextContent(MASK_BRL);
@@ -301,7 +306,7 @@ describe("Resultado do dia", () => {
   it("a API fora não derruba a tela: o cartão some", async () => {
     server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
     await openPortfolio();
-    await screen.findByRole("region", { name: "Composição da carteira" });
+    await screen.findByRole("region", { name: "Histórico de aportes" });
     expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
   });

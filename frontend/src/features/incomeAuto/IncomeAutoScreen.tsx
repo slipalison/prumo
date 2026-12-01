@@ -5,9 +5,10 @@ import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { formatDateTime } from "../../lib/format";
-import { FoldPanel } from "../income/FoldPanel";
 import { PendingEventList } from "./PendingEvents";
 import { useIncomeAuto, useSaveIncomeAuto } from "./useIncomeAuto";
 import "./incomeAuto.css";
@@ -42,7 +43,7 @@ export function IncomeAutoScreen() {
   );
 }
 
-/** As regras do cálculo: seis linhas que se leem uma vez, recolhidas. */
+/** As regras do cálculo: seis linhas, à vista (é o que a chave liga; a tela cabe numa altura com elas abertas). */
 const FACTS: readonly string[] = [
   "A quantidade é a do seu livro no fim da data com: compra na data ex já não dá direito.",
   "JCP entra com o IR retido pela data de pagamento: 15% até 2025, 17,5% desde 2026.",
@@ -68,6 +69,9 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
         }),
       onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
     });
+
+  // "Como funciona" é um bloco: cada sigla leva a marca na primeira vez em que ele a cita.
+  const factsSeen = new Set<string>();
 
   return (
     <>
@@ -97,7 +101,14 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
         </Panel>
 
         {auto.enabled && (
-          <Panel title="Eventos em ações">
+          <Panel
+            title="Eventos em ações"
+            subtitle={
+              <>
+                <Term id="eventos-acoes">Desdobramento, grupamento e bonificação</Term>: mudam a quantidade de ações, não o valor.
+              </>
+            }
+          >
             {auto.pending_events.length === 0 ? (
               <p className="field__hint">
                 Nenhuma bonificação, desdobramento ou grupamento pendente. Quando a B3 anunciar um para um ativo seu, ele
@@ -110,13 +121,15 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
         )}
       </Grid>
 
-      <FoldPanel title="Como funciona" count={FACTS.length}>
+      <Panel compact title="Como funciona" subtitle="O que a chave liga, em seis regras">
         <ul className="income-auto__facts">
           {FACTS.map((fact) => (
-            <li key={fact}>{fact}</li>
+            <li key={fact}>
+              <TermText seen={factsSeen}>{fact}</TermText>
+            </li>
           ))}
         </ul>
-      </FoldPanel>
+      </Panel>
     </>
   );
 }

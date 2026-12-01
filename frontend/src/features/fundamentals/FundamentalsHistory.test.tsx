@@ -158,6 +158,7 @@ describe("na folha do ativo", () => {
     if (!opener) throw new Error("sem o botão do ITSA4");
     await rendered.user.click(opener);
     const dialog = await screen.findByRole("dialog");
+    await rendered.user.click(within(dialog).getByRole("tab", { name: "Fundamentos" }));
     expect(await within(dialog).findByText("A CVM ainda não tem um ano fechado deste ativo.")).toBeInTheDocument();
   });
 

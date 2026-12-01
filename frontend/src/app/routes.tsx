@@ -1,47 +1,472 @@
-import type { ComponentType, SVGProps } from "react";
-import type { Portfolio } from "../api/types";
-import { IconChart, IconCoins, IconSliders, IconWallet } from "../components/icons";
+import { IconChart, IconCoins, IconSliders, IconTarget, IconWallet } from "../components/icons";
 import { IconAgenda } from "../features/agenda/AgendaIcon";
 import { AgendaScreen } from "../features/agenda/AgendaScreen";
+import { AlertsScreen } from "../features/alerts/AlertsScreen";
 import { AnalysisScreen } from "../features/analysis/AnalysisScreen";
+import { AnalysisSettings } from "../features/analysis/AnalysisSettings";
+import { ReferencesScreen } from "../features/analysis/ReferencesScreen";
 import { IconAnalysis } from "../features/analysis/icons";
+import { CompoundScreen, IncomeCalculatorScreen, MagicNumberScreen, ReserveScreen } from "../features/calculators/CalculatorScreen";
+import { CompareScreen } from "../features/compare/CompareScreen";
 import { ContributeScreen } from "../features/contribute/ContributeScreen";
-import { PerformanceScreen } from "../features/performance/PerformanceScreen";
+import { CriteriaScreen } from "../features/criteria/CriteriaScreen";
+import { GoalsScreen } from "../features/goals/GoalsScreen";
+import { AllFeaturesScreen } from "../features/guide/AllFeaturesScreen";
+import { GlossaryScreen } from "../features/guide/GlossaryScreen";
+import { ImportB3Screen } from "../features/importB3/ImportB3Screen";
 import { IconIncome } from "../features/income/IncomeIcon";
+import { IncomeHistoryScreen } from "../features/income/IncomeHistoryScreen";
+import { IncomeProjectionScreen } from "../features/income/IncomeProjectionScreen";
 import { IncomeScreen } from "../features/income/IncomeScreen";
+import { IncomeAutoScreen } from "../features/incomeAuto/IncomeAutoScreen";
+import { FollowsScreen } from "../features/market/FollowsScreen";
+import { MarketAssetRoute } from "../features/market/MarketAssetRoute";
+import { ScreenerScreen } from "../features/market/ScreenerScreen";
+import { NewsScreen } from "../features/news/NewsScreen";
+import { ObjectivesScreen } from "../features/objectives/ObjectivesScreen";
+import { PerformanceScreen } from "../features/performance/PerformanceScreen";
+import { CompositionScreen } from "../features/portfolio/CompositionScreen";
 import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
-import { SettingsScreen } from "../features/settings/SettingsScreen";
-
-export type AppRoute = {
-  /** O primeiro trecho do endereço: `#/<id>`. */
-  id: string;
-  /** O nome na navegação e no título da aba. */
-  label: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  Screen: ComponentType<{ portfolio: Portfolio }>;
-  /**
-   * A tela abre em "Todas" (a soma das carteiras, só de leitura). Sem isso, em
-   * "Todas" ela pede a carteira: Aportar vale para uma carteira só (metas,
-   * ativos e caixa são de cada uma).
-   */
-  allowsAll: boolean;
-};
+import { PortfoliosSettings } from "../features/portfolios/PortfoliosSettings";
+import { ResultsScreen } from "../features/results/ResultsScreen";
+import { RiskScreen } from "../features/risk/RiskScreen";
+import { RiskSourcesScreen } from "../features/risk/RiskSourcesScreen";
+import { RiskTogetherScreen } from "../features/risk/RiskTogetherScreen";
+import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
+import type { NavArea } from "./navigation";
+import { IconAll, IconMarket, IconTax } from "./navIcons";
 
 /**
- * As telas do app, na ordem da navegação; a primeira é a abertura. Tela nova
- * é uma linha aqui — a barra, o título, o `aria-current` e o roteamento saem
- * desta lista.
+ * A arquitetura de informação do Prumo (docs/design.md, "Navegação"): onze
+ * áreas, cada uma com as suas páginas. **Toda funcionalidade tem nome aqui** e
+ * está a até dois cliques de qualquer tela (a área e a página). Página nova é
+ * uma linha: o trilho, a barra do celular, a subnavegação, o mapa e a busca de
+ * "Tudo", o título da aba, o `aria-current` e o roteamento saem desta lista.
+ *
+ * A primeira área é a abertura.
  */
-export const APP_ROUTES = [
-  { id: "aportar", label: "Aportar", Icon: IconCoins, Screen: ContributeScreen, allowsAll: false },
-  { id: "carteira", label: "Carteira", Icon: IconWallet, Screen: PortfolioScreen, allowsAll: true },
-  { id: "renda", label: "Renda", Icon: IconIncome, Screen: IncomeScreen, allowsAll: true },
-  { id: "agenda", label: "Agenda", Icon: IconAgenda, Screen: AgendaScreen, allowsAll: true },
-  { id: "desempenho", label: "Desempenho", Icon: IconChart, Screen: PerformanceScreen, allowsAll: true },
-  { id: "analise", label: "Análise", Icon: IconAnalysis, Screen: AnalysisScreen, allowsAll: true },
-  { id: "ajustes", label: "Ajustes", Icon: IconSliders, Screen: SettingsScreen, allowsAll: true },
-] as const satisfies readonly AppRoute[];
+export const NAV_AREAS = [
+  {
+    id: "aportar",
+    label: "Aportar",
+    question: "Quanto aportar, e em quê?",
+    Icon: IconCoins,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "calcular",
+        label: "Aportar",
+        description: "Digite o valor e veja o que comprar para a carteira voltar às metas; depois registre o que comprou.",
+        keywords: ["plano de aporte", "calcular", "comprar", "registrar aporte", "caixa", "rebalancear", "troco"],
+        Screen: ContributeScreen,
+        singleReason: "O aporte segue as metas, as notas e o caixa de uma carteira: cada uma tem os seus.",
+      },
+    ],
+  },
+  {
+    id: "carteira",
+    label: "Carteira",
+    question: "O que eu tenho, e está na meta?",
+    Icon: IconWallet,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "posicoes",
+        label: "Posições",
+        description: "A carteira está na meta? A distância de cada classe, o resumo do patrimônio e do dia, os ativos com quantidade, preço médio e nota, as altas e baixas de hoje e o histórico de aportes.",
+        keywords: [
+          "ativos",
+          "adicionar ativo",
+          "editar ativo",
+          "lançamentos",
+          "compra e venda",
+          "nota",
+          "checklist",
+          "teto",
+          "preço médio",
+          "distância da meta",
+          "patrimônio",
+          "altas e baixas",
+          "histórico de aportes",
+          "compartilhar",
+          "transferir para outra carteira",
+          "fundamentos",
+          "notícias",
+          "imóveis do fundo",
+          "folha do ativo",
+          "preço ao vivo",
+          "cotação",
+        ],
+        Screen: PortfolioScreen,
+      },
+      {
+        id: "composicao",
+        label: "Composição",
+        description: "Do que a carteira é feita: o diagrama das classes, setores e ativos, os setores de cada classe, a concentração, quem está no lucro e no prejuízo e a distância da meta mês a mês.",
+        keywords: [
+          "composição",
+          "diagrama",
+          "sankey",
+          "setores",
+          "tipo de fundo",
+          "segmento",
+          "concentração",
+          "lucro e prejuízo",
+          "distância da meta no tempo",
+          "histórico da meta",
+        ],
+        Screen: CompositionScreen,
+      },
+      {
+        id: "importar-b3",
+        label: "Importar da B3",
+        description: "Suba as planilhas da Área do Investidor da B3 e traga negociações, posições e proventos de todas as corretoras.",
+        keywords: ["planilha", "extrato", "área do investidor", "negociação", "movimentação", "corretora", "xlsx"],
+        Screen: ImportB3Screen,
+        singleAction: "importar da B3",
+      },
+      {
+        id: "gerenciar",
+        label: "Gerenciar carteiras",
+        description: "Crie, renomeie, ordene e arquive carteiras; diga de quem é o imposto de cada uma e para onde vai cada corretora.",
+        keywords: ["nova carteira", "várias carteiras", "arquivar", "titular do IR", "corretora", "todas"],
+        Screen: PortfoliosSettings,
+      },
+    ],
+  },
+  {
+    id: "renda",
+    label: "Renda",
+    question: "Quanto a carteira paga?",
+    Icon: IconIncome,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "proventos",
+        label: "Proventos",
+        description: "O que você recebeu e vai receber: a meta, mês a mês, os próximos pagamentos, quem pagou, a estimativa da carteira de hoje e os proventos lançados.",
+        keywords: [
+          "dividendos",
+          "JCP",
+          "rendimentos",
+          "lançar provento",
+          "proventos lançados",
+          "apagar provento",
+          "meta de renda",
+          "yield on cost",
+          "quem pagou",
+          "próximos pagamentos",
+          "a receber",
+          "estimativa",
+        ],
+        Screen: IncomeScreen,
+      },
+      {
+        id: "historico",
+        label: "Histórico",
+        description: "Como a renda evoluiu: barras, mapa de calor, ano por mês e 12 meses móveis, e os meses em que cada ativo costuma pagar.",
+        keywords: ["histórico de proventos", "mapa de calor", "ano por mês", "12 meses móveis", "meses que pagam", "meses típicos", "data com", "bruto", "DY", "evolução"],
+        Screen: IncomeHistoryScreen,
+      },
+      {
+        id: "projecao",
+        label: "Projeção",
+        description: "Quanto a carteira de hoje pode pagar nos próximos 12 ou 24 meses, em três cenários, por tipo e por ativo, com as premissas à vista.",
+        keywords: ["projeção de renda", "cenários", "pessimista", "otimista", "premissas", "Focus", "CDI", "IPCA", "renda futura"],
+        Screen: IncomeProjectionScreen,
+      },
+    ],
+  },
+  {
+    id: "agenda",
+    label: "Agenda",
+    question: "O que vem para os meus ativos, e quando?",
+    Icon: IconAgenda,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "eventos",
+        label: "Eventos",
+        description: "O que vem para os seus ativos: data com e pagamento de proventos, resultados, fatos relevantes e comunicados, em linha do tempo ou calendário.",
+        keywords: ["calendário", "linha do tempo", "data com", "pagamento", "resultados", "fato relevante", "feriado", "eventos", "fora do padrão", "assembleia"],
+        Screen: AgendaScreen,
+      },
+      {
+        id: "noticias",
+        label: "Notícias dos seus ativos",
+        description: "As manchetes que citam os ativos da B3 da sua carteira, da mais nova para a mais velha, com o filtro por ativo.",
+        keywords: ["notícias", "manchetes", "imprensa", "jornal"],
+        Screen: NewsScreen,
+      },
+    ],
+  },
+  {
+    id: "desempenho",
+    label: "Desempenho",
+    question: "Estou ganhando do CDI, e com que risco?",
+    Icon: IconChart,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "rentabilidade",
+        label: "Rentabilidade",
+        description: "A carteira contra CDI, IPCA, Ibovespa e IFIX por período, a evolução do patrimônio, o ano a ano e o que cada classe contribuiu.",
+        keywords: ["CDI", "IPCA", "Ibovespa", "IFIX", "patrimônio", "ganho", "ano a ano", "contribuição por classe", "atribuição", "sinais vitais", "12 meses móveis", "cotas"],
+        Screen: PerformanceScreen,
+      },
+      {
+        id: "risco",
+        label: "Risco",
+        description: "Quanto a carteira oscila e a maior queda dela, contra o Ibovespa; a correlação e a origem do risco ficam nas duas páginas ao lado.",
+        keywords: ["risco da carteira", "volatilidade", "oscilação", "maior queda", "queda máxima", "queda desde o pico", "drawdown", "volatilidade móvel", "como ler o risco"],
+        Screen: RiskScreen,
+      },
+      {
+        id: "risco-anda-junto",
+        label: "Risco: o que anda junto",
+        description: "Quais ativos sobem e caem nos mesmos dias: a correlação média, os pares mais juntos, os opostos e a matriz inteira.",
+        keywords: ["correlação", "correlação média", "pares", "sentido oposto", "matriz de correlação", "diversificação", "andam juntos"],
+        Screen: RiskTogetherScreen,
+      },
+      {
+        id: "risco-de-onde-vem",
+        label: "Risco: de onde vem",
+        description: "Quanto do risco da carteira vem de cada ativo contra o peso dele, o risco × retorno de todos e a tabela por ativo.",
+        keywords: ["parte do risco", "risco e retorno", "risco por ativo", "volatilidade por ativo", "pesos de hoje", "contribuição ao risco"],
+        Screen: RiskSourcesScreen,
+      },
+    ],
+  },
+  {
+    id: "analise",
+    label: "Análise",
+    question: "A carteira está dentro das minhas regras?",
+    Icon: IconAnalysis,
+    primary: false,
+    rootFirst: true,
+    pages: [
+      {
+        id: "pontos",
+        label: "Pontos a ver",
+        description: "As suas regras de diversificação, proventos, rentabilidade e qualidade: o que passou do limite, o perfil de risco, os pontos de atenção e os destaques de 12 meses.",
+        keywords: ["regras", "diversificação", "proventos", "dividendos", "qualidade", "perfil de risco", "pontos de atenção", "destaques", "rentabilidade"],
+        Screen: AnalysisScreen,
+      },
+      {
+        id: "referencias",
+        label: "Referências de preço",
+        description: "Bazin e Graham das ações, valor patrimonial e rendimento dos FIIs, e o teto de preço que você escolhe para cada ativo.",
+        keywords: ["referências de preço", "Bazin", "Graham", "teto", "teto de preço", "escolher o teto", "valor patrimonial", "VP", "rendimento-alvo", "preço-teto"],
+        Screen: ReferencesScreen,
+      },
+      {
+        id: "resultados",
+        label: "Resultados trimestrais",
+        description: "O último balanço de cada empresa da carteira e o mês a mês dos seus fundos imobiliários.",
+        keywords: ["balanço", "lucro", "receita", "trimestre", "ITR", "DFP", "FIIs mês a mês"],
+        Screen: ResultsScreen,
+      },
+    ],
+  },
+  {
+    id: "mercado",
+    label: "Mercado",
+    question: "O que existe na B3, fora da minha carteira?",
+    Icon: IconMarket,
+    primary: false,
+    rootFirst: false,
+    pages: [
+      {
+        id: "rastreador",
+        label: "Rastreador",
+        description: "Filtre as ações e os FIIs da B3 pelos indicadores que você escolher: P/L, P/VP, DY, ROE, liquidez, setor.",
+        keywords: ["filtro", "filtrar ações", "screener", "achar ação", "indicadores", "P/L", "P/VP", "DY", "ROE", "setor", "FIIs"],
+        Screen: ScreenerScreen,
+      },
+      {
+        id: "seguidos",
+        label: "Seguidos",
+        description: "Os ativos que você acompanha sem ter: preço de agora, variação do dia e indicadores.",
+        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo"],
+        Screen: FollowsScreen,
+      },
+      {
+        id: "comparar",
+        label: "Comparar ativos",
+        description: "Até cinco ativos lado a lado, da carteira ou de fora: indicadores e rentabilidade contra a carteira e os índices.",
+        keywords: ["comparador", "lado a lado", "comparar dois ativos", "rentabilidade comparada"],
+        Screen: CompareScreen,
+      },
+      {
+        id: "ativo",
+        label: "Página do ativo",
+        description: "Qualquer ação ou FII da B3 pelo ticker: preço, indicadores, fundamentos, proventos, notícias e, nos fundos, os imóveis.",
+        keywords: ["buscar ativo", "ticker", "ação", "FII", "imóveis", "vacância", "fundamentos", "histórico anual", "número mágico", "notícias"],
+        Screen: MarketAssetRoute,
+      },
+    ],
+  },
+  {
+    id: "planejar",
+    label: "Planejar",
+    question: "Para onde a carteira vai?",
+    Icon: IconTarget,
+    primary: false,
+    rootFirst: false,
+    pages: [
+      {
+        id: "objetivos",
+        label: "Objetivos",
+        description: "Quanto você quer ter ou receber por mês, e quando chega em três cenários, com as premissas à vista.",
+        keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira", "aposentadoria", "liberdade financeira"],
+        Screen: ObjectivesScreen,
+      },
+      {
+        id: "juros-compostos",
+        label: "Juros compostos",
+        description: "Calculadora: quanto o que você tem, mais um aporte por mês, vira no prazo e na taxa que você escolher.",
+        keywords: ["calculadora", "simulador", "juros", "quanto rende"],
+        Screen: CompoundScreen,
+      },
+      {
+        id: "reserva-de-emergencia",
+        label: "Reserva de emergência",
+        description: "Calculadora: quantos meses de gasto guardar e quanto isso dá em reais.",
+        keywords: ["calculadora", "reserva", "emergência", "meses de gasto", "colchão"],
+        Screen: ReserveScreen,
+      },
+      {
+        id: "renda-com-proventos",
+        label: "Renda com proventos",
+        description: "Calculadora: o patrimônio que paga a renda mensal que você quer, pelo rendimento que você escolher.",
+        keywords: ["calculadora", "viver de renda", "renda passiva", "quanto preciso"],
+        Screen: IncomeCalculatorScreen,
+      },
+      {
+        id: "numero-magico",
+        label: "Número mágico",
+        description: "Calculadora: quantas cotas de um FII fazem o rendimento do mês pagar uma cota nova.",
+        keywords: ["calculadora", "FII", "cotas", "bola de neve"],
+        Screen: MagicNumberScreen,
+      },
+    ],
+  },
+  {
+    id: "impostos",
+    label: "Impostos",
+    question: "Quanto devo de imposto, e o que declaro?",
+    Icon: IconTax,
+    primary: false,
+    rootFirst: true,
+    pages: [
+      {
+        id: "ir",
+        label: "Imposto do mês",
+        description: "O DARF de cada mês com o vencimento e a marca de pago, o limite de isenção das vendas, o prejuízo a compensar e a multa e os juros do DARF em atraso.",
+        keywords: ["IR", "imposto de renda", "quanto devo de imposto", "DARF", "isentômetro", "isenção", "prejuízo a compensar", "multa e juros", "IR retido", "day trade", "saldo de antes do Prumo"],
+        Screen: TaxScreen,
+      },
+      {
+        id: "declaracao",
+        label: "Declaração anual",
+        description: "O que vai na declaração do imposto de renda, ficha a ficha e pronto para copiar: Bens e Direitos, rendimentos, renda variável e os DARFs do ano.",
+        keywords: ["IRPF", "declaração", "imposto de renda", "bens e direitos", "informe de rendimentos", "rendimentos isentos", "copiar", "CSV", "imprimir"],
+        Screen: DeclarationScreen,
+      },
+    ],
+  },
+  {
+    id: "ajustes",
+    label: "Ajustes",
+    question: "Como o Prumo trabalha para mim?",
+    Icon: IconSliders,
+    primary: false,
+    rootFirst: false,
+    pages: [
+      {
+        id: "metas",
+        label: "Metas por classe",
+        description: "A fatia da carteira que você quer em cada classe, com perfis prontos, e o limite por ativo: é o que guia o aporte.",
+        keywords: [
+          "meta",
+          "alocação",
+          "percentual por classe",
+          "quanto quero em cada classe",
+          "perfis prontos",
+          "conservador",
+          "moderado",
+          "arrojado",
+          "equilibrar",
+          "limite por ativo",
+          "concentração",
+        ],
+        Screen: GoalsScreen,
+        singleAction: "mudar as metas e o limite por ativo",
+      },
+      {
+        id: "criterios",
+        label: "Critérios",
+        description: "As perguntas de sim ou não que você responde sobre cada ativo: as respostas viram a nota que reparte o aporte.",
+        keywords: ["checklist", "perguntas", "nota", "avaliar um ativo", "sim ou não", "pontuação", "adicionar pergunta", "restaurar padrão"],
+        Screen: CriteriaScreen,
+      },
+      {
+        id: "analise",
+        label: "Regras da análise",
+        description: "Ligue, desligue e ajuste os limites das regras da Análise, o rendimento-alvo do Bazin e os prêmios dos FIIs.",
+        keywords: ["limites", "regras", "ligar e desligar regras", "ROE", "P/VP", "dividend yield", "Bazin", "rendimento-alvo", "prêmio", "referências de preço"],
+        Screen: AnalysisSettings,
+      },
+      {
+        id: "alertas",
+        label: "Alertas",
+        description: "Um resumo por dia no Telegram, só quando há algo a dizer: você escolhe o que avisar, a hora e se ele leva valores. Vale quando o Telegram estiver ligado.",
+        keywords: ["Telegram", "bot", "vincular", "avisos", "notificações", "resumo diário", "sem valores", "hora do resumo"],
+        Screen: AlertsScreen,
+      },
+      {
+        id: "proventos-automaticos",
+        label: "Proventos automáticos",
+        description: "Deixe o Prumo calcular os proventos pelo que a B3 anuncia e confira os eventos em ações (desdobramentos, bonificações).",
+        keywords: ["calcular pela B3", "dividendos automáticos", "JCP", "anúncios da B3", "data com", "desdobramento", "grupamento", "bonificação", "eventos em ações"],
+        Screen: IncomeAutoScreen,
+      },
+    ],
+  },
+  {
+    id: "tudo",
+    label: "Tudo",
+    question: "O que o Prumo faz, e o que cada termo quer dizer?",
+    Icon: IconAll,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "funcoes",
+        label: "Todas as funções",
+        description: "O mapa do Prumo: toda função pelo nome e pela pergunta que responde, com busca por nome, sinônimo e termo.",
+        keywords: ["mapa", "menu", "índice", "buscar", "procurar", "onde fica", "atalho", "ajuda"],
+        Screen: AllFeaturesScreen,
+      },
+      {
+        id: "glossario",
+        label: "Glossário",
+        description: "Toda sigla e todo termo que aparece na tela, por grupo e com busca: o que é e como ler.",
+        keywords: ["siglas", "termos", "dicionário", "o que é", "o que significa", "significado", "como ler"],
+        Screen: GlossaryScreen,
+      },
+    ],
+  },
+] as const satisfies readonly NavArea[];
 
-export type RouteId = (typeof APP_ROUTES)[number]["id"];
+export type AreaId = (typeof NAV_AREAS)[number]["id"];
 
-export const ROUTE_IDS: readonly RouteId[] = APP_ROUTES.map((route) => route.id);
+export const AREA_IDS: readonly AreaId[] = NAV_AREAS.map((area) => area.id);
+
+/** A área que reúne o que não cabe na barra de baixo do celular. */
+export const ALL_AREA_ID: AreaId = "tudo";

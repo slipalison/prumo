@@ -1,0 +1,483 @@
+/*
+ * Tudo (o mapa das funções, com busca) e o Glossário (docs/design.md,
+ * "Navegação" e "Glossário"). Listas de texto, sem caixa em volta de cada
+ * grupo: o que separa os grupos é o espaço, um filete no alto e o título.
+ *
+ * A hierarquia de cada função, do mais forte ao mais fraco: o nome (tinta de
+ * texto, peso 600), o que ela faz (apagado) e onde fica (o mais apagado). O
+ * dourado só aparece quando a linha é apontada ou focada, e no trecho achado
+ * pela busca: sessenta nomes dourados de uma vez eram uma parede.
+ */
+
+/* ---------------- Busca ---------------- */
+
+.feature-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 640px;
+}
+
+.feature-search__icon {
+  position: absolute;
+  left: var(--space-4);
+  color: var(--text-subtle);
+  pointer-events: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.feature-search:focus-within .feature-search__icon {
+  color: var(--text);
+}
+
+.feature-search__input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--space-8) 0 calc(var(--space-4) + 18px + var(--space-3));
+  border: 1px solid var(--border-field);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text);
+  transition:
+    border-color var(--dur-fast),
+    background var(--dur-fast);
+}
+
+.feature-search__input::placeholder {
+  color: var(--text-subtle);
+}
+
+/* O foco é o anel do produto (base.css); o campo só clareia. */
+.feature-search__input:hover {
+  background: var(--surface-hover);
+}
+
+.feature-search__input:focus {
+  border-color: var(--text-muted);
+  background: var(--surface-hover);
+}
+
+/* O "x" de limpar do navegador sai (era azul, fora da paleta) e entra um neutro, do mesmo tamanho. */
+.feature-search__input::-webkit-search-cancel-button {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-right: calc(-1 * var(--space-6));
+  background: var(--text-subtle);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  cursor: pointer;
+}
+
+.feature-search__input::-webkit-search-cancel-button:hover {
+  background: var(--text);
+}
+
+/* Com texto no campo, o "x" ocupa o lugar da tecla do atalho. */
+.feature-search__input:not(:placeholder-shown) ~ .feature-search__key {
+  display: none;
+}
+
+/* A tecla do atalho, à direita do campo; no toque não há teclado para ela. */
+.feature-search__key {
+  position: absolute;
+  right: var(--space-3);
+  display: none;
+  min-width: 24px;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  color: var(--text-subtle);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .feature-search__key {
+    display: block;
+  }
+}
+
+/* O trecho que a busca achou: um toque de dourado por trás, a tinta do texto não muda. */
+.hit {
+  margin: 0 -2px;
+  padding: 0 2px;
+  /* 4 px: o trecho marcado é mais baixo que o menor raio da escala. */
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--gold) 28%, transparent);
+  color: var(--text);
+}
+
+/* ---------------- Índice de grupos ---------------- */
+
+/* O índice do alto do mapa e do Glossário: os nomes dos grupos numa linha que quebra, cada um leva ao grupo. */
+.guide-index {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.guide-index__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.guide-index__list {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-index__list > li {
+  display: flex;
+}
+
+.guide-index__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.guide-index__link:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* No toque, o alvo de cada nome tem 44 px. */
+@media (pointer: coarse) {
+  .guide-index__link {
+    min-height: 44px;
+  }
+}
+
+/* O título do grupo que o índice trouxe: folga no alto e nenhum anel (o foco é só para o leitor de tela dizer onde chegou). */
+.feature-group__title,
+.glossary-group__title,
+.glossary-how {
+  scroll-margin-top: var(--space-6);
+}
+
+.feature-group__title:focus,
+.glossary-group__title:focus,
+.glossary-how:focus {
+  outline: none;
+}
+
+/* ---------------- Mapa ---------------- */
+
+/* Colunas de índice, como num sumário: os grupos correm de cima para baixo na ordem da navegação e as colunas se
+   equilibram sozinhas, em qualquer largura. Numa grade de linhas, o grupo mais longo ditava a altura da linha
+   inteira e o último ficava sozinho no pé. */
+.feature-map {
+  columns: 280px;
+  column-gap: var(--space-6);
+  padding: var(--space-4) var(--space-1) 0;
+}
+
+/* Cada grupo abre com um filete e não se parte entre duas colunas. */
+.feature-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-bottom: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  break-inside: avoid;
+}
+
+.feature-group__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* O ícone da área numa pastilha neutra: marca o começo do grupo sem disputar com o título. */
+.feature-group__icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  box-sizing: border-box;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.feature-group__question {
+  margin: var(--space-2) 0 var(--space-3);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+/* As linhas encostam umas nas outras: quem separa é o espaço de dentro de cada uma e o fundo ao apontar.
+   A margem negativa devolve o texto ao alinhamento da coluna. */
+.feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0;
+  list-style: none;
+}
+
+.feature {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-8) var(--space-2) var(--space-2);
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+/* A seta: diz que a linha abre algo (sem ela, o nome em tinta de texto não parece link). */
+.feature::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--space-2) + 0.55em);
+  right: var(--space-4);
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid var(--text-subtle);
+  border-right: 1.5px solid var(--text-subtle);
+  rotate: 45deg;
+  transition:
+    translate var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.feature:hover {
+  background: var(--surface-hover);
+}
+
+.feature:hover::after {
+  translate: 3px 0;
+  border-color: var(--gold-text);
+}
+
+.feature:active {
+  background: var(--surface-raised);
+}
+
+/* O nome é o link e estica o clique até a borda da linha: o alvo é a linha inteira (bem mais que 44 px). */
+.feature__link {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.feature__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.feature:hover .feature__link {
+  color: var(--gold-text);
+}
+
+/* O anel de foco é o do produto, mas na linha inteira (o link sozinho é só o nome). */
+.feature__link:focus-visible {
+  outline: none;
+}
+
+.feature:has(.feature__link:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.feature__where {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.feature__text {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* ---------------- Resultado da busca ---------------- */
+
+.feature-results {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 720px;
+  padding: var(--space-2) var(--space-1) 0;
+}
+
+.feature-list--results {
+  width: 100%;
+}
+
+/* Nada achado: um sinal de busca, a frase e a saída (limpar), sem caixa. */
+.feature-results--empty {
+  gap: var(--space-3);
+  padding-top: var(--space-6);
+}
+
+.feature-results__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-subtle);
+}
+
+.feature-results__empty {
+  max-width: 56ch;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* ---------------- Glossário ---------------- */
+
+.glossary-how__text {
+  max-width: 75ch;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.glossary-how__text strong {
+  color: var(--text);
+}
+
+.glossary-how .how-to-read {
+  max-width: 75ch;
+}
+
+.glossary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-2) var(--space-1) 0;
+}
+
+.glossary-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* O título corre num filete até o fim da linha: o olho acha onde um grupo termina e o outro começa. */
+.glossary-group__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.glossary-group__title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Duas ou três colunas de termos quando cabe: cada definição tem até ~60 caracteres por linha. */
+.glossary-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+}
+
+/* Cada termo tem folga de dentro para a pastilha do termo pedido caber sem empurrar o texto:
+   a margem negativa devolve o texto ao alinhamento da coluna. */
+.glossary-entry {
+  position: relative;
+  min-width: 0;
+  margin: calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: var(--r-md);
+  outline: none;
+  scroll-margin: 96px;
+}
+
+.glossary-entry__term {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.glossary-entry__name {
+  color: var(--text-subtle);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.glossary-entry__text {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.glossary-entry__label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* O termo pedido no endereço (o link da busca): uma superfície um passo acima, neutra, e, ao chegar,
+   um lampejo dourado de 480 ms que some sozinho (opacidade): diz para onde olhar depois do salto. */
+.glossary-entry[data-focused] {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+.glossary-entry[data-focused]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--gold) 30%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: glossary-arrive var(--chart-dur-draw) var(--ease-out);
+}
+
+@keyframes glossary-arrive {
+  from {
+    opacity: 1;
+  }
+}
+
+.glossary-entry:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

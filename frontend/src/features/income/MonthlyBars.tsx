@@ -1,13 +1,17 @@
 import { motion } from "motion/react";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { IncomeMonth } from "../../api/incomeTypes";
+import { ChartTooltip, type ChartTooltipRow } from "../../components/chart/ChartTooltip";
+import { cx } from "../../lib/cx";
 import { niceScale } from "../../lib/chartScale";
 import { useMoney } from "../../lib/privacy";
 import { barGeometry, barsSummary, monthLabel, monthShort } from "../../lib/income";
 import { bucketLong } from "../../lib/incomeHistory";
-import { DURATION, SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow, DURATION } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { useWidth } from "../../lib/useElementSize";
 import { monthRange, monthsAtGoal } from "./incomeStory";
+import { barAnchor, useBarPointer } from "./useBarPointer";
 import "./monthlyBars.css";
 
 /** `2025-12` → "Dezembro de 2025". */
@@ -16,30 +20,19 @@ function monthTitle(month: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A caixinha do mês sob o ponteiro: o recebido e, se houver, o a receber. */
-function MonthTooltip({ month, left, top }: Readonly<{ month: IncomeMonth; left: number; top: number }>) {
+type MonthTooltipProps = { month: IncomeMonth; anchor: { left: number; flip: boolean }; focus: boolean };
+
+/** O balão do mês apontado: o recebido e, se houver, o a receber, com o mesmo desenho das barras. */
+function MonthTooltip({ month, anchor, focus }: Readonly<MonthTooltipProps>) {
   const money = useMoney();
-  // Perto das bordas a caixa se apoia para dentro, para não sair do painel.
-  let side = "";
-  if (left < 20) side = " is-start";
-  else if (left > 80) side = " is-end";
-  return (
-    <div className={`income-bars__tooltip${side}`} style={{ left: `${left}%`, top: `${top}%` }} aria-hidden="true">
-      <strong className="income-bars__tooltip-title">{monthTitle(month.month)}</strong>
-      <span className="income-bars__tooltip-row">
-        <span className="income-legend__swatch income-legend__swatch--received" />
-        <span>Recebido</span>
-        <strong>{money.brl(month.received)}</strong>
-      </span>
-      {month.upcoming > 0 && (
-        <span className="income-bars__tooltip-row">
-          <span className="income-legend__swatch income-legend__swatch--upcoming" />
-          <span>A receber</span>
-          <strong>{money.brl(month.upcoming)}</strong>
-        </span>
-      )}
-    </div>
-  );
+  const rows: ChartTooltipRow[] = [
+    { key: "received", label: "Recebido", value: money.brl(month.received), color: focus ? "var(--series-focus)" : "var(--series-context)", active: true },
+  ];
+  if (month.upcoming > 0) {
+    // O a receber é o listrado no desenho: no balão, o traço tracejado.
+    rows.push({ key: "upcoming", label: "A receber", value: money.brl(month.upcoming), color: "var(--series-context)", dash: "3 3" });
+  }
+  return <ChartTooltip title={monthTitle(month.month)} rows={rows} left={anchor.left} flip={anchor.flip} className="income-bars__tooltip" />;
 }
 
 type MonthlyBarsProps = {
@@ -62,6 +55,8 @@ const LEFT = 56;
 const RIGHT = 8;
 const TOP = 14;
 const BOTTOM = 26;
+/** O que chega depois das barras (o valor escrito, a linha da meta): aparece quando elas terminam de crescer. */
+const LATE = { animationDelay: "var(--chart-dur-grow)" };
 /** A barra não passa disto, para não virar um bloco quando o gráfico é largo. */
 const MAX_BAR = 48;
 
@@ -76,6 +71,7 @@ const MAX_BAR = 48;
  */
 export function MonthlyBars({ months, today, goal, conclusion }: Readonly<MonthlyBarsProps>) {
   const patternId = useId();
+  const enter = useEntrance();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const plotW = width - LEFT - RIGHT;
@@ -95,7 +91,7 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
     const barWidth = Math.min(slot * 0.62, MAX_BAR);
     return { ...bar, x: bar.x + (bar.width - barWidth) / 2, width: barWidth };
   });
-  const [hover, setHover] = useState<number | null>(null);
+  const { active: hover, setActive: setHover, plotProps } = useBarPointer(months.length);
   const hovered = hover === null ? undefined : bars[hover];
   const hoveredMonth = hover === null ? undefined : months[hover];
   const ticks = scale.ticks;
@@ -108,8 +104,8 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={conclusion ? `${conclusion}. ${barsSummary(months, money.brl)}` : barsSummary(months, money.brl)}
-          className="income-bars__svg"
-          onPointerLeave={() => setHover(null)}
+          className="income-bars__svg chart-marks"
+          {...plotProps}
         >
           <defs>
             <pattern id={patternId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -136,7 +132,12 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
               // O grupo do mês (coluna, barras e rótulo) responde ao ponteiro: a
               // barra fica por cima da coluna, e o `pointerenter` só chega a
               // quem está sob o ponteiro e aos ancestrais dele.
-              <g key={bar.month} onPointerEnter={() => setHover(index)} onPointerDown={() => setHover(index)}>
+              <g
+                key={bar.month}
+                className={cx("chart-mark", hover === index && "is-active")}
+                onPointerEnter={() => setHover(index)}
+                onPointerDown={() => setHover(index)}
+              >
                 <rect
                   x={LEFT + slot * index}
                   y={TOP}
@@ -150,9 +151,9 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
                   width={bar.width}
                   rx={4}
                   className={`income-bars__received${atGoal.has(bar.month) ? " is-focus" : ""}`}
-                  initial={{ height: 0, y: baseY }}
+                  initial={enter({ height: 0, y: baseY })}
                   animate={{ height: bar.receivedHeight, y: baseY - bar.receivedHeight }}
-                  transition={{ ...SPRING.value, delay: index * STAGGER }}
+                  transition={chartGrow(index)}
                 />
                 {bar.upcomingHeight > 0 && (
                   <motion.rect
@@ -161,12 +162,12 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
                     rx={4}
                     fill={`url(#${patternId})`}
                     className="income-bars__upcoming"
-                    initial={{ height: 0, y: baseY }}
+                    initial={enter({ height: 0, y: baseY })}
                     animate={{
                       height: bar.upcomingHeight,
                       y: baseY - bar.receivedHeight - bar.upcomingHeight,
                     }}
-                    transition={{ ...SPRING.value, delay: DURATION.fast + index * STAGGER }}
+                    transition={chartGrow(index, DURATION.fast)}
                   />
                 )}
                 {labeled.has(bar.month) && month.received > 0 && (
@@ -174,7 +175,8 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
                     x={x + bar.width / 2}
                     y={baseY - bar.receivedHeight - bar.upcomingHeight - 6}
                     textAnchor="middle"
-                    className="income-bars__value"
+                    className="income-bars__value chart-fade"
+                    style={LATE}
                   >
                     {money.compact(month.received)}
                   </text>
@@ -186,7 +188,7 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
             );
           })}
           {goalY !== null && goal ? (
-            <g>
+            <g className="chart-fade" style={LATE}>
               <line x1={LEFT} x2={width - RIGHT} y1={goalY} y2={goalY} className="income-bars__goal" />
               <text x={width - RIGHT} y={goalY - 6} textAnchor="end" className="income-bars__goal-label">
                 {`meta ${money.compact(goal)}`}
@@ -197,8 +199,8 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
         {hovered && hoveredMonth && (
           <MonthTooltip
             month={hoveredMonth}
-            left={((LEFT + hovered.x + hovered.width / 2) / width) * 100}
-            top={((baseY - hovered.receivedHeight - hovered.upcomingHeight) / height) * 100}
+            anchor={barAnchor(LEFT + hovered.x, hovered.width, width)}
+            focus={atGoal.has(hoveredMonth.month)}
           />
         )}
       </div>

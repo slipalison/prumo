@@ -6,17 +6,29 @@ import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { renderApp, renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
 import { AGENDA_VIEW_KEY } from "../agenda/AgendaScreen";
+import { defaultChecklists, defaultGoals, toPortfolio } from "../../test/fixtures";
+import { NewsPanel } from "./NewsPanel";
 import { NewsSection } from "./NewsSection";
 
 beforeEach(() => {
   window.localStorage.removeItem(VIEW_CHOICE_PREFIX + AGENDA_VIEW_KEY);
 });
 
-describe("Notícias na Agenda", () => {
-  it("é mais uma visão do seletor, com a conclusão no título e as manchetes como links externos", async () => {
-    const { user } = renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
-    await user.click(screen.getByRole("button", { name: "Notícias" }));
+/** Agenda › Notícias dos seus ativos, pela subnavegação da Agenda. */
+async function openNews() {
+  const rendered = renderApp("agenda");
+  await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
+  const pages = screen.getByRole("navigation", { name: "Páginas de Agenda" });
+  await rendered.user.click(within(pages).getByRole("link", { name: "Notícias dos seus ativos" }));
+  await screen.findByRole("heading", { level: 1, name: "O que saiu sobre os seus ativos?" });
+  return rendered;
+}
+
+describe("Agenda › Notícias dos seus ativos", () => {
+  it("é uma página da Agenda, com nome na subnavegação, a conclusão no título e as manchetes como links externos", async () => {
+    await openNews();
+    expect(window.location.hash).toBe("#/agenda/noticias");
+    expect(document.title).toBe("Notícias dos seus ativos · Agenda · Prumo");
 
     // A conclusão: quantas, e qual ativo aparece mais (destaque neutro).
     const panel = await screen.findByRole("region", {
@@ -29,16 +41,22 @@ describe("Notícias na Agenda", () => {
     expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
     // Só título, veículo, data e tickers: o veículo aparece.
     expect(within(panel).getAllByText("Veículo Alfa")).toHaveLength(2);
-    // A Agenda de eventos sai de cena: o filtro de tipos não está mais lá.
-    expect(screen.queryByRole("group", { name: "Tipos de evento" })).not.toBeInTheDocument();
-    // A escolha é lembrada.
-    expect(window.localStorage.getItem(VIEW_CHOICE_PREFIX + AGENDA_VIEW_KEY)).toBe("news");
+    // A agenda de eventos fica na outra página: nem o filtro de tipos nem o seletor de visão estão aqui.
+    expect(screen.queryByRole("group", { name: "Tipo de evento" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Como ver a agenda" })).not.toBeInTheDocument();
+  });
+
+  it("a Agenda não tem mais a visão Notícias no seletor; a escolha antiga lembrada abre na linha do tempo", async () => {
+    window.localStorage.setItem(VIEW_CHOICE_PREFIX + AGENDA_VIEW_KEY, "news");
+    renderApp("agenda");
+    await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
+    const views = screen.getByRole("group", { name: "Como ver a agenda" });
+    expect(within(views).getAllByRole("button").map((b) => b.textContent)).toEqual(["Linha do tempo", "Calendário"]);
+    expect(within(views).getByRole("button", { name: "Linha do tempo" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("filtra por ativo e muda a conclusão", async () => {
-    const { user } = renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
-    await user.click(screen.getByRole("button", { name: "Notícias" }));
+    const { user } = await openNews();
     await screen.findByRole("region", { name: /5 notícias dos seus ativos/ });
 
     await user.selectOptions(screen.getByLabelText("Ativo"), "ITSA4");
@@ -48,27 +66,28 @@ describe("Notícias na Agenda", () => {
 
   it("sem notícia guardada, diz como a fonte funciona", async () => {
     server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [] })));
-    const { user } = renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
-    await user.click(screen.getByRole("button", { name: "Notícias" }));
+    await openNews();
     expect(await screen.findByRole("region", { name: "Nenhuma notícia dos seus ativos nos últimos 30 dias" })).toBeInTheDocument();
     expect(screen.getByText(/conferida a cada 6 horas/)).toBeInTheDocument();
   });
 
+  it("sem ativo da B3 na carteira, diz onde cadastrar", async () => {
+    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [] })));
+    renderWithProviders(<NewsPanel portfolio={toPortfolio([], defaultGoals(), defaultChecklists())} />);
+    expect(await screen.findByText(/Você ainda não tem ativos da B3 na carteira/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Carteira" })).toHaveAttribute("href", "#/carteira");
+  });
+
   it("erro do servidor mostra o motivo e deixa tentar de novo", async () => {
     server.use(http.get("/api/v1/news", () => HttpResponse.json({ code: "x", title: "x", detail: "falhou" }, { status: 500 })));
-    const { user } = renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
-    await user.click(screen.getByRole("button", { name: "Notícias" }));
+    await openNews();
     expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar as notícias");
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
   });
 
   it("com o olho fechado, a manchete segue legível: é texto da fonte, não valor da pessoa", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    const { user } = renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
-    await user.click(screen.getByRole("button", { name: "Notícias" }));
+    await openNews();
     const panel = await screen.findByRole("region", { name: /5 notícias dos seus ativos/ });
     expect(within(panel).getByRole("link", { name: /KNRI11 anuncia o rendimento/ })).toBeInTheDocument();
   });

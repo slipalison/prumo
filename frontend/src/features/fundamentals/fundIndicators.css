@@ -14,7 +14,7 @@
 
 .fund-indicators dt {
   color: var(--text-subtle);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -33,13 +33,13 @@
 .fund-indicators__context {
   display: block;
   color: var(--text-subtle);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
 .fund-indicators__span {
   color: var(--text-subtle);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -70,8 +70,8 @@
   display: inline-block;
   width: 64px;
   height: 6px;
-  border-radius: 3px;
-  background: var(--border);
+  border-radius: var(--r-pill);
+  background: var(--chart-grid);
 }
 
 .pvp__one {
@@ -81,7 +81,6 @@
   width: 2px;
   height: 12px;
   margin-left: -1px;
-  border-radius: 1px;
   background: var(--text-subtle);
 }
 
@@ -93,5 +92,5 @@
   margin: -5px 0 0 -5px;
   border-radius: 50%;
   background: var(--text);
-  box-shadow: 0 0 0 2px var(--surface-sunken);
+  box-shadow: 0 0 0 2px var(--surface-strong); /* o recorte em volta do ponto, para ele se destacar sobre a marca do 1 */
 }

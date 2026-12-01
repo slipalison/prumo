@@ -3,6 +3,7 @@ import type { AssetClass } from "../api/types";
 import { CLASS_META, classColor } from "../lib/assetClasses";
 import { formatPercent } from "../lib/format";
 import { DURATION, SPRING } from "../lib/motion";
+import { useEntrance } from "../lib/useEntrance";
 
 type ClassBarProps = {
   assetClass: AssetClass;
@@ -22,6 +23,7 @@ type ClassBarProps = {
 export function ClassBar({ assetClass, current, target, after }: Readonly<ClassBarProps>) {
   const scale = Math.min(Math.max(target, current, after ?? 0, 1) * 1.25, 100);
   const toWidth = (value: number) => `${Math.min((value / scale) * 100, 100)}%`;
+  const enter = useEntrance();
   const added = after !== undefined && after > current + 0.005;
   const label = CLASS_META[assetClass].label;
   const description = added
@@ -41,14 +43,14 @@ export function ClassBar({ assetClass, current, target, after }: Readonly<ClassB
         <motion.div
           className="class-bar__fill"
           style={{ background: classColor(assetClass) }}
-          initial={{ width: "0%" }}
+          initial={enter({ width: "0%" })}
           animate={{ width: toWidth(current) }}
           transition={SPRING.value}
         />
         {added && (
           <motion.div
             className="class-bar__added"
-            initial={{ left: toWidth(current), width: "0%" }}
+            initial={enter({ left: toWidth(current), width: "0%" })}
             animate={{ left: toWidth(current), width: toWidth(after - current) }}
             transition={{ ...SPRING.value, delay: DURATION.fast }}
           />

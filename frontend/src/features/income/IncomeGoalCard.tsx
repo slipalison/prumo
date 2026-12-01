@@ -12,7 +12,8 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { formatDay, formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
-import { SPRING } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { IncomeGoalProjection } from "./IncomeGoalProjection";
 
 type IncomeGoalCardProps = {
@@ -52,6 +53,7 @@ function perText(floor: boolean, basis: IncomeGoal["basis"]): string {
 export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Readonly<IncomeGoalCardProps>) {
   const money = useMoney();
   const [editing, setEditing] = useState(false);
+  const enter = useEntrance();
   const basis = goal?.basis ?? (monthlyAverage > 0 ? "received" : "estimate");
   const current = goal?.current_monthly ?? (monthlyAverage > 0 ? monthlyAverage : estimatedMonthly);
   const percent = goal?.percent ?? 0;
@@ -90,9 +92,11 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
           >
             <motion.div
               className={basis === "estimate" ? "income-progress__fill income-progress__fill--estimate" : "income-progress__fill"}
-              initial={{ width: "0%" }}
-              animate={{ width: `${shown}%` }}
-              transition={SPRING.value}
+              // Cresce por `scaleX` (compositor), não por largura: nada de layout por quadro.
+              style={{ originX: 0 }}
+              initial={enter({ scaleX: 0 })}
+              animate={{ scaleX: shown / 100 }}
+              transition={chartGrow()}
             />
           </div>
           <p className="income-goal__legend">
@@ -160,7 +164,7 @@ function GoalSheet({ open, goal, onClose }: Readonly<{ open: boolean; goal: Inco
       open={open}
       onClose={onClose}
       title="Meta de renda mensal"
-      description="Quanto você quer receber de proventos por mês. Para contar pelo pior mês ou trocar as premissas da projeção, use Ajustes › Objetivos."
+      description="Quanto você quer receber de proventos por mês. Para contar pelo pior mês ou trocar as premissas da projeção, use Planejar › Objetivos."
     >
       <form
         className="asset-form"

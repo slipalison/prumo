@@ -1,0 +1,8 @@
+# Falsos positivos comprovados do Gitleaks, um por linha, pela impressão digital
+# (commit:arquivo:regra:linha). Só entra aqui o que foi conferido à mão como
+# não sendo segredo; segredo de verdade se tira do histórico e se troca.
+#
+# ImportB3Screen.tsx, linha 171 do 5f711c6: a chave de cache do React Query da
+# lista de corretoras (um nome de variável) casou na regra genérica de chave de
+# API pela palavra "Key" seguida de um identificador. Conferido em 2026-12-01.
+5f711c6d5bbc9b98710f630e9f595532438c0dbe:frontend/src/features/importB3/ImportB3Screen.tsx:generic-api-key:171

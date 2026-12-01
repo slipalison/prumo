@@ -1,12 +1,15 @@
 import { useId } from "react";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { CountUp } from "../../components/CountUp";
 import { MoneyInput } from "../../components/MoneyInput";
+import { Term } from "../../components/Term";
 import { incomeByYield, incomeNeed } from "../../lib/calculators";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { incomeProgress, incomeTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { CoverageMeter } from "./ResultMeter";
 import { useEditable } from "./useEditable";
 
 type Prefill = {
@@ -44,7 +47,34 @@ export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
   ];
 
   return (
-    <Grid cols="aside-main" alignStart className="calc-grid">
+    <Grid cols="main-aside" alignStart className="calc-grid">
+      <Panel
+        title={incomeTitle(income, yieldPercent, need, money)}
+        subtitle={
+          <>
+            Pelo <Term id="rendimento-proventos">rendimento em proventos</Term> que você escolher; ele muda de ano para ano
+          </>
+        }
+        info="Patrimônio necessário = renda por mês × 12 ÷ rendimento ao ano. O rendimento é o que o patrimônio paga em proventos (já líquido, se você quiser a renda líquida). Provento não é garantido: a empresa ou o fundo pode pagar menos, ou mais."
+        infoLabel="Como a conta é feita"
+        className="calc-result"
+      >
+        {need && (
+          <>
+            <StatStrip
+              inset
+              items={[
+                { label: "Patrimônio necessário", value: <CountUp value={need.required} />, tone: "gold" },
+                { label: "Você tem", value: <CountUp value={current} />, detail: `${formatPercent(need.covered * 100, 0)} da renda` },
+                { label: "Falta", value: <CountUp value={need.missing} /> },
+              ]}
+            />
+            <CoverageMeter covered={need.covered} />
+            <p>{incomeProgress(need, money)}</p>
+          </>
+        )}
+        <DataTable caption="A mesma renda a outros rendimentos" columns={columns} rows={compared} rowKey={(row) => String(row.yieldPercent)} />
+      </Panel>
       <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
         <div className="calc-form">
           <MoneyInput id={ids.income} label="Renda que quer por mês" value={income} onChange={setIncome} />
@@ -63,28 +93,6 @@ export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
           />
           <MoneyInput id={ids.current} label="Patrimônio de hoje" value={current} onChange={setCurrent} />
         </div>
-      </Panel>
-      <Panel
-        title={incomeTitle(income, yieldPercent, need, money)}
-        subtitle="Cenário com as premissas ao lado, não promessa: o rendimento muda de ano para ano"
-        info="Patrimônio necessário = renda por mês × 12 ÷ rendimento ao ano. O rendimento é o que o patrimônio paga em proventos (já líquido, se você quiser a renda líquida). Provento não é garantido: a empresa ou o fundo pode pagar menos, ou mais."
-        infoLabel="Como a conta é feita"
-        className="calc-result"
-      >
-        {need && (
-          <>
-            <StatStrip
-              inset
-              items={[
-                { label: "Patrimônio necessário", value: money.brl(need.required), tone: "gold" },
-                { label: "Você tem", value: money.brl(current), detail: `${formatPercent(need.covered * 100, 0)} da renda` },
-                { label: "Falta", value: money.brl(need.missing) },
-              ]}
-            />
-            <p>{incomeProgress(need, money)}</p>
-          </>
-        )}
-        <DataTable caption="A mesma renda a outros rendimentos" columns={columns} rows={compared} rowKey={(row) => String(row.yieldPercent)} />
       </Panel>
     </Grid>
   );

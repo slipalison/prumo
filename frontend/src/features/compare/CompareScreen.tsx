@@ -5,12 +5,13 @@ import { Page, PageHeader, Panel } from "../../components/Layout";
 import { useHash } from "../../lib/route";
 import { AssetPicker } from "./AssetPicker";
 import { CompareTable } from "./CompareTable";
+import { compareSummary } from "./compareStory";
 import { ReturnsPanel } from "./ReturnsPanel";
 import { readSelection, selectionHash } from "./selection";
 import "./compare.css";
 
 /**
- * Comparar ativos (`#/analise/comparar?ativos=PETR4,VALE3`): até cinco, da
+ * Comparar ativos (`#/mercado/comparar?ativos=PETR4,VALE3`): até cinco, da
  * carteira ou da busca, lado a lado nos indicadores que o Prumo já calcula e
  * numa rentabilidade comparada (ativo × ativo × carteira × índices). A escolha
  * mora no endereço. Nada aqui manda comprar ou vender: o destaque é só o maior
@@ -33,7 +34,8 @@ export function CompareScreen() {
   return (
     <Page className="compare">
       <PageHeader
-        title="Comparar ativos"
+        title="Como os ativos escolhidos se comparam?"
+        summary={compareSummary(table.data?.assets ?? []) ?? (keys.length === 0 ? "Escolha até cinco ativos, da carteira ou da busca." : undefined)}
         info={
           <>
             Escolha até cinco ativos, da sua carteira ou da busca, e veja os indicadores lado a lado. O destaque marca só o maior ou o menor valor da
@@ -42,11 +44,6 @@ export function CompareScreen() {
           </>
         }
         infoLabel="Sobre a comparação"
-        actions={
-          <a className="link-btn" href="#/analise">
-            Voltar à análise
-          </a>
-        }
       />
       <Panel title="Ativos" aria-label="Ativos da comparação">
         <AssetPicker keys={keys} portfolio={portfolio.data?.assets ?? []} names={names} onChange={change} />

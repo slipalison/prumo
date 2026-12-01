@@ -20,7 +20,7 @@ import {
   summedDistance,
 } from "../portfolio/allocationStory";
 import { gapPhrase, isOnTarget, points as pointsText } from "../portfolio/portfolioStory";
-import { formatVolatility } from "../risk/riskFormat";
+import { formatVolatility, WINDOW_PARAM } from "../risk/riskFormat";
 import { drawdownNow, sideOf, volatilityRelation } from "../risk/riskStory";
 import { cdiReturn, periodPhrase } from "./performanceStory";
 
@@ -75,8 +75,10 @@ export const RETURN_PANEL = "painel-rentabilidade";
 
 /** A janela dos sinais vitais: sempre os últimos 12 meses, seja qual for o chip da tela. */
 export const VITALS_PERIOD = "12m" satisfies PerformancePeriod;
-export const RISK_ROUTE = "#/desempenho/risco";
-export const PORTFOLIO_ROUTE = "#/carteira";
+/** O Risco na janela dos sinais vitais (a tela lembra a última janela escolhida; o link diz a dele). */
+export const RISK_ROUTE = `#/desempenho/risco?${WINDOW_PARAM}=${VITALS_PERIOD}`;
+/** A distância da meta no tempo e a concentração moram em Carteira › Composição. */
+export const PORTFOLIO_ROUTE = "#/carteira/composicao";
 export const INCOME_ROUTE = "#/renda";
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -125,15 +127,15 @@ export function returnSign(perf: Performance): VitalSign {
   };
 }
 
-// ───────────────────────── oscilação × Ibovespa ─────────────────────────
+// ───────────────────────── volatilidade × Ibovespa ─────────────────────────
 
 /** A volatilidade da carteira contra a do Ibovespa, na janela de 12 meses do `/risk`. */
 export function volatilitySign(risk: Risk): VitalSign {
   const base = {
     id: "volatility" as const,
-    label: "Oscilação",
-    info: "Quanto a cota da carteira sobe e desce de um pregão para o outro, levado para o ano, contra o Ibovespa na mesma janela. O traço é a oscilação dos últimos 63 pregões, dia a dia. Diz o tamanho da oscilação, não o sentido.",
-    link: { text: "Ver a oscilação no Risco", route: RISK_ROUTE },
+    label: "Volatilidade",
+    info: "Quanto a cota da carteira sobe e desce de um pregão para o outro, levado para o ano, contra o Ibovespa na mesma janela. O traço é a volatilidade dos últimos 63 pregões, dia a dia. Diz o tamanho da oscilação, não o sentido.",
+    link: { text: "Ver a volatilidade no Risco", route: RISK_ROUTE },
   };
   const own = risk.portfolio?.volatility_percent ?? null;
   const series = sideOf(risk.rolling_volatility, "portfolio").length > 1 ? risk.rolling_volatility.map((p) => p.portfolio) : [];
@@ -144,7 +146,7 @@ export function volatilitySign(risk: Risk): VitalSign {
       ...base,
       value: NO_VALUE,
       compare: null,
-      notes: [`A oscilação precisa de ${risk.limits.min_returns} pregões de série${have}.`],
+      notes: [`A volatilidade precisa de ${risk.limits.min_returns} pregões de série${have}.`],
       series,
     };
   }

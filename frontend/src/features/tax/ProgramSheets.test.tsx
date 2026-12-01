@@ -11,8 +11,8 @@ import { PRINT_CLASS } from "./programExport";
 const MONEY = /R\$\s*\d/;
 
 async function openSheets() {
-  const rendered = renderApp("ajustes/impostos");
-  await screen.findByRole("heading", { name: "Imposto de renda" });
+  const rendered = renderApp("impostos/declaracao");
+  await screen.findByRole("heading", { level: 1, name: "O que vai na declaração?" });
   await screen.findByRole("article", { name: "Bem: ITSA4" });
   return rendered;
 }
@@ -191,7 +191,7 @@ describe("Declaração ficha a ficha", () => {
         ),
       ),
     );
-    const { user } = renderApp("ajustes/impostos");
+    const { user } = renderApp("impostos/declaracao");
     expect(await screen.findByText(/Não consegui montar as fichas/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { name: /^Declaração de 2026: 2 bens e 4 linhas de rendimento$/ })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Resumo" }));

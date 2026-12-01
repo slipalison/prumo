@@ -1,11 +1,12 @@
 /*
  * Primitivas de layout (docs/layout.md): página, cabeçalho, grade, painel,
- * faixa de números, tabela compacta com estado, recolher/expandir e o
- * toggletip. As telas redesenhadas montam-se só com isto e com os tokens;
+ * faixa de números, tabela compacta com estado e recolher/expandir (o
+ * toggletip mora em glossary.css, junto do termo que mais o usa). As telas
+ * redesenhadas montam-se só com isto e com os tokens;
  * o CSS de cada tela fica para o que é dela.
  *
  * A grade responde à largura do CONTEÚDO (container queries), não à da
- * janela: o trilho, a seção de Ajustes ou uma coluna lateral mudam a largura
+ * janela: o trilho ou uma coluna lateral mudam a largura
  * disponível, e a grade acompanha sem media query por tela.
  */
 
@@ -150,7 +151,7 @@
 }
 
 .panel__title {
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 
@@ -210,6 +211,31 @@
   min-width: 0;
 }
 
+/* A troca de visão ou de período: quando o `Segmented` do painel muda, o corpo
+   reentra (fade + 4 px) em vez do corte seco. O atributo alterna entre "a" e
+   "b" para a animação recomeçar sem remontar o conteúdo (components/viewSwap.ts). */
+.panel__body[data-swap="a"] {
+  animation: panel-swap-a var(--dur-base) var(--ease-out) backwards;
+}
+
+.panel__body[data-swap="b"] {
+  animation: panel-swap-b var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes panel-swap-a {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes panel-swap-b {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
 /* ================= Faixa de números ================= */
 
 .stat-strip {
@@ -228,6 +254,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
   /* O número se mede pela largura da própria caixa (abaixo). */
   container-type: inline-size;
 }
@@ -344,7 +371,8 @@
   transition: background var(--dur-fast) var(--ease-out);
 }
 
-.data-table tbody tr:hover {
+.data-table tbody tr:hover,
+.data-table tbody tr:focus-within {
   background: var(--surface-hover);
 }
 
@@ -359,7 +387,8 @@
   border-bottom-color: transparent;
 }
 
-.data-table tbody tr.data-table__detail:hover {
+.data-table tbody tr.data-table__detail:hover,
+.data-table tbody tr.data-table__detail:focus-within {
   background: none;
 }
 
@@ -457,9 +486,10 @@
   color: var(--success);
 }
 
+/* "A ver": âmbar de aviso, e não o dourado, que é do dinheiro e da ação. */
 .status-pill--attention {
-  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
-  color: var(--gold-text);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
 }
 
 .status-pill--bad {
@@ -538,129 +568,5 @@
   from {
     opacity: 0;
     translate: 0 -4px;
-  }
-}
-
-/* ================= Toggletip ================= */
-
-.toggletip {
-  position: relative;
-  display: inline-flex;
-  vertical-align: middle;
-}
-
-.toggletip__trigger {
-  cursor: help;
-  background-color: transparent;
-}
-
-.toggletip__trigger:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-
-/* O ⓘ: 16 px à vista, 44 px de alvo de toque (o ::after não empurra nada). */
-.info-tip {
-  position: relative;
-  display: inline-flex;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--r-pill);
-  color: var(--text-subtle);
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.info-tip::after {
-  content: "";
-  position: absolute;
-  inset: -12px;
-}
-
-.info-tip:hover,
-.info-tip[aria-expanded="true"] {
-  color: var(--text);
-}
-
-.toggletip__bubble:empty {
-  display: none;
-}
-
-.toggletip__bubble {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  z-index: 30;
-  width: max-content;
-  max-width: min(300px, calc(100vw - 16px));
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-popover);
-  box-shadow: var(--shadow-md);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.82rem;
-  font-weight: 400;
-  line-height: 1.45;
-  letter-spacing: normal;
-  text-align: left;
-  text-transform: none;
-  white-space: normal;
-  transform: translateX(calc(-50% + var(--tip-shift, 0px)));
-  animation: toggletip-in var(--dur-fast) var(--ease-out);
-}
-
-.toggletip[data-placement="bottom"] > .toggletip__bubble {
-  top: calc(100% + 8px);
-  bottom: auto;
-  animation-name: toggletip-in-below;
-}
-
-.toggletip[data-align="start"] > .toggletip__bubble {
-  left: 0;
-  transform: translateX(var(--tip-shift, 0px));
-}
-
-.toggletip[data-align="end"] > .toggletip__bubble {
-  left: auto;
-  right: 0;
-  transform: translateX(var(--tip-shift, 0px));
-}
-
-/* Na largura do bloco posicionado mais próximo (o gatilho fica `static`). */
-.toggletip[data-align="stretch"] {
-  position: static;
-}
-
-.toggletip[data-align="stretch"] > .toggletip__bubble {
-  left: 0;
-  right: 0;
-  width: auto;
-  max-width: none;
-  transform: none;
-}
-
-/* Na camada de topo (`popover`): nada corta o balão (tabela que rola, painel,
-   folha) e o vidro não prende a posição. O `Toggletip` escreve `left`/`top` na
-   janela; aqui só se desfazem o `inset` e o recheio que o navegador põe. */
-.toggletip > .toggletip__bubble[popover] {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  overflow: visible;
-  transform: none;
-}
-
-@keyframes toggletip-in {
-  from {
-    opacity: 0;
-    translate: 0 3px;
-  }
-}
-
-@keyframes toggletip-in-below {
-  from {
-    opacity: 0;
-    translate: 0 -3px;
   }
 }

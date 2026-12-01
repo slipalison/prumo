@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useDayReferences } from "../../api/panel";
 import type { Asset } from "../../api/types";
-import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { dayMovers, dayTotal, signDirection } from "../../lib/panel";
@@ -45,18 +44,18 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
 
   if (total === null) {
     return (
-      <GlassCard as="section" className="stat-card day-result" aria-label="Resultado do dia">
+      <section className="stat-card day-result" aria-label="Resultado do dia">
         {label}
         <strong className="stat-card__value">—</strong>
         <span className="stat-card__detail">sem fechamento anterior ainda</span>
-      </GlassCard>
+      </section>
     );
   }
 
   const direction = signDirection(total.delta);
   const percent = shownPercent(total.percent);
   return (
-    <GlassCard as="section" className="stat-card day-result" aria-label="Resultado do dia">
+    <section className="stat-card day-result" aria-label="Resultado do dia">
       {label}
       <strong
         className={cx(
@@ -72,6 +71,6 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
         <span className={cx("day-change", `day-change--${signDirection(percent, 0.005)}`)}>{formatSignedPercent(percent, 2)}</span>{" "}
         <span className="day-result__since">desde o fechamento de {isoDay(total.since)}</span>
       </span>
-    </GlassCard>
+    </section>
   );
 }

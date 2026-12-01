@@ -2,6 +2,8 @@ import { useId, type HTMLAttributes, type ReactNode } from "react";
 import { cx } from "../lib/cx";
 import { GlassCard } from "./GlassCard";
 import { InfoTip } from "./InfoTip";
+import { useViewSwapHost, ViewSwapProvider } from "./viewSwap";
+import { TermLabel } from "./Term";
 
 /*
  * As primitivas de layout das telas (docs/layout.md). Uma tela redesenhada é
@@ -119,7 +121,9 @@ type PanelProps = Omit<HTMLAttributes<HTMLElement>, "title"> & {
 
 /**
  * Um cartão de vidro com cabeçalho de uma linha (título, ⓘ, ação) e o corpo.
- * O título nomeia a região (`aria-labelledby`).
+ * O título nomeia a região (`aria-labelledby`). Quando um `Segmented` do
+ * painel muda de escolha (visão, período), o corpo reentra com a transição de
+ * troca de visão, em vez do corte seco.
  */
 export function Panel({
   as = "section",
@@ -138,6 +142,7 @@ export function Panel({
 }: PanelProps) {
   const titleId = useId();
   const subtitleId = useId();
+  const swap = useViewSwapHost();
   const hasHead = title !== undefined || actions !== undefined;
   const tipLabel = infoLabel ?? (typeof title === "string" ? `Sobre ${title}` : "Sobre este painel");
   return (
@@ -149,6 +154,7 @@ export function Panel({
       aria-describedby={subtitle === undefined ? undefined : subtitleId}
       {...rest}
     >
+      <ViewSwapProvider value={swap.trigger}>
       {hasHead && (
         <header className="panel__head">
           {title !== undefined && (
@@ -165,7 +171,10 @@ export function Panel({
           {subtitle}
         </p>
       )}
-      <div className="panel__body">{children}</div>
+      <div className="panel__body" data-swap={swap.phase}>
+        {children}
+      </div>
+      </ViewSwapProvider>
     </GlassCard>
   );
 }
@@ -202,7 +211,8 @@ export function StatStrip({ items, inset = false, className }: Readonly<StatStri
       {items.map((item) => (
         <div key={item.id ?? item.label} className={cx("stat", item.tone && `stat--${item.tone}`)}>
           <dt className="stat__label">
-            {item.label}
+            {/* Com ⓘ próprio, o número já tem a explicação dele; sem, a sigla do rótulo ganha a do glossário. */}
+            {item.info ? item.label : <TermLabel>{item.label}</TermLabel>}
             {item.info && <InfoTip label={`Sobre ${item.label}`}>{item.info}</InfoTip>}
           </dt>
           <dd className="stat__value">{item.value}</dd>

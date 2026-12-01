@@ -1,4 +1,6 @@
 import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useFundProperties } from "../../api/fundProperties";
+import { useTypicalMonths } from "../../api/typicalMonths";
 import { useAssetReferences } from "../../api/ceiling";
 import { errorMessage } from "../../api/client";
 import { useDeleteAsset, useUpdateAsset } from "../../api/queries";
@@ -9,6 +11,7 @@ import { AnswerToggle } from "../../components/AnswerToggle";
 import { IconAlert, IconChevronDown, IconSparkle, IconTrash } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid } from "../../components/Layout";
+import { Term } from "../../components/Term";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
@@ -23,6 +26,7 @@ import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
 import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
+import { sectionMode } from "../fundProperties/fundPropertiesStory";
 import { TransactionsSection } from "../ledger/TransactionsSection";
 import { INSTRUMENT_HINT, INSTRUMENT_LABEL } from "../tax/taxText";
 import { acceptsB3Listing, CLASS_META, unitOf, type UnitKind } from "../../lib/assetClasses";
@@ -41,6 +45,9 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
 import { answeredCount, answersDiff, checklistScore, type Answer } from "../../lib/score";
+import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
+import { SheetTabPanel, SheetTabs } from "./SheetTabs";
+import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
 type EditAssetSheetProps = {
   asset: Asset | null;
@@ -53,9 +60,13 @@ type EditAssetSheetProps = {
   intro?: string;
   /** Chamado depois de salvar de verdade (não quando fecha sem mudança). */
   onSaved?: (asset: Asset) => void;
+  /** A aba que abre (`?aba=` do endereço); sem ela, ou se o ativo não a tem, Posição (ou Nota, com `intro`). */
+  initialTab?: AssetTab | null;
+  /** Avisado a cada troca de aba (a Carteira guarda a aberta no endereço). */
+  onTabChange?: (tab: AssetTab) => void;
 };
 
-export function EditAssetSheet({ asset, portfolio, onClose, intro, onSaved }: Readonly<EditAssetSheetProps>) {
+export function EditAssetSheet({ asset, portfolio, onClose, intro, onSaved, initialTab, onTabChange }: Readonly<EditAssetSheetProps>) {
   return (
     <Sheet
       open={asset !== null}
@@ -65,7 +76,16 @@ export function EditAssetSheet({ asset, portfolio, onClose, intro, onSaved }: Re
       size="wide"
     >
       {asset && (
-        <EditAssetForm key={asset.id} asset={asset} portfolio={portfolio} intro={intro} onDone={onClose} onSaved={onSaved} />
+        <EditAssetForm
+          key={asset.id}
+          asset={asset}
+          portfolio={portfolio}
+          intro={intro}
+          onDone={onClose}
+          onSaved={onSaved}
+          initialTab={initialTab ?? null}
+          onTabChange={onTabChange}
+        />
       )}
     </Sheet>
   );
@@ -428,23 +448,29 @@ function ScoreFields({
   onScoreOverride,
   liveScore,
 }: Readonly<ScoreFieldsProps>) {
+  // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
+  const [checklistSeen] = useState(() => new Set<string>());
   return (
     <>
       {hasChecklist && (
         <section className="edit-asset__checklist" aria-label="Checklist">
           <div className="edit-asset__checklist-head">
-            <h3 className="section-title">Checklist</h3>
+            <h3 className="section-title">
+              <Term id="checklist">Checklist</Term>
+            </h3>
             <span className="field__hint">
               {answeredCount(answers, questions)} de {questions.length} respondidas
             </span>
           </div>
           {!useManualScore && (
             <div className="answers">
+              {/* As siglas das perguntas (ROE, P/VP…) com a explicação no lugar, uma vez no checklist. */}
               {questions.map((q) => (
                 <AnswerToggle
                   key={q.id}
                   questionId={q.id}
                   prompt={q.prompt}
+                  seen={checklistSeen}
                   value={answers[q.id] ?? null}
                   onChange={(value) => onAnswers((current) => ({ ...current, [q.id]: value }))}
                 />
@@ -487,15 +513,50 @@ function AssetSummary({ asset, valueBased, liveScore }: Readonly<{ asset: Asset;
   );
 }
 
+/** "Proventos": os meses em que costuma pagar e, no FII, o número mágico; sem histórico na fonte, a frase do porquê. */
+function IncomeTab({ asset, symbol }: Readonly<{ asset: Asset; symbol: string }>) {
+  const target = { symbol, assetClass: asset.asset_class, listedOnB3: asset.listed_on_b3 };
+  const months = useTypicalMonths(target);
+  const status = months.data?.assets[0]?.status;
+  const noHistory = months.data !== undefined && (status === undefined || status === "unsupported");
+  return (
+    <>
+      <TypicalMonthsSection {...target} />
+      <MagicNumberSection symbol={symbol} assetClass={asset.asset_class} />
+      {noHistory && asset.asset_class !== "br_reits" && (
+        <p className="field__hint">A fonte não tem o histórico de proventos deste ativo: os meses em que costuma pagar não aparecem.</p>
+      )}
+    </>
+  );
+}
+
+/** "Imóveis" do FII; fundo de papel ou de fundos, que não lista imóvel, ganha a frase do porquê no lugar da seção. */
+function PropertiesTab({ symbol }: Readonly<{ symbol: string }>) {
+  const query = useFundProperties(symbol);
+  const hidden = query.data !== undefined && sectionMode(query.data) === "hidden";
+  return (
+    <>
+      <FundPropertiesSection symbol={symbol} assetClass="br_reits" />
+      {hidden && (
+        <p className="field__hint">
+          O informe trimestral da CVM não lista imóveis deste fundo: é o caso dos fundos de papel e dos fundos de fundos.
+        </p>
+      )}
+    </>
+  );
+}
+
 type EditAssetFormProps = {
   asset: Asset;
   portfolio: Portfolio;
   intro: string | undefined;
   onDone: () => void;
   onSaved: ((asset: Asset) => void) | undefined;
+  initialTab: AssetTab | null;
+  onTabChange: ((tab: AssetTab) => void) | undefined;
 };
 
-function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<EditAssetFormProps>) {
+function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, onTabChange }: Readonly<EditAssetFormProps>) {
   const ids = {
     quantity: useId(),
     amount: useId(),
@@ -507,6 +568,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
     ceiling: useId(),
     ceilingPicker: useId(),
     tax: useId(),
+    tabs: useId(),
   };
   const meta = CLASS_META[asset.asset_class];
   const questions = meta.checklist ? portfolio.checklists[meta.checklist] : [];
@@ -541,6 +603,16 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
   const [answers, setAnswers] = useState<Record<string, Answer>>({ ...asset.answers });
   const [taxInstrument, setTaxInstrument] = useState<TaxInstrument>(asset.tax_instrument);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // As partes da folha, em abas com nome; a que abre vem do endereço, ou da razão de ter aberto (dar nota).
+  const tabs = assetTabs(asset);
+  const [tab, setTab] = useState<AssetTab>(() => openingTab(tabs, initialTab, intro !== undefined));
+  const chooseTab = (next: AssetTab) => {
+    setTab(next);
+    onTabChange?.(next);
+  };
+  // Trocar de aba não faz a folha saltar de tamanho: ela desliza até a altura da aba nova.
+  const glide = useSheetHeightGlide(tab);
 
   const update = useUpdateAsset();
   const remove = useDeleteAsset();
@@ -650,57 +722,72 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved }: Readonly<Ed
     />
   );
 
-  const fieldsBlock = (
-    <>
-      {amountBlock}
-      {priceBlock}
-      {taxBlock}
-    </>
-  );
-
   return (
-    <div className="edit-asset">
+    <div ref={glide} className="edit-asset">
       {intro && (
         <p className="edit-asset__intro">
           <IconSparkle /> {intro}
         </p>
       )}
 
-      <Grid cols={2} alignStart className="edit-asset__cols">
-        <div className="edit-asset__col">
-          <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} />
+      {/* O valor de hoje e a nota ao vivo ficam acima das abas: a nota muda enquanto se responde o checklist. */}
+      <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} />
 
-          {intro ? (
-            <>
-              {scoreBlock}
-              {fieldsBlock}
-            </>
-          ) : (
-            <>
-              {fieldsBlock}
-              {scoreBlock}
-            </>
-          )}
-        </div>
+      <SheetTabs
+        label={`Partes de ${name}`}
+        idBase={ids.tabs}
+        tabs={tabs.map((id) => ({ id, label: ASSET_TAB_LABEL[id] }))}
+        value={tab}
+        onChange={chooseTab}
+      />
 
-        <div className="edit-asset__col">
-          <TransactionsSection asset={asset} />
+      <SheetTabPanel idBase={ids.tabs} tab="posicao" active={tab === "posicao"}>
+        {/* Quantidade e imposto de um lado; o preço e o teto, que andam juntos, do outro. */}
+        <Grid cols={2} alignStart className="edit-asset__cols">
+          <div className="edit-asset__col">
+            {amountBlock}
+            {taxBlock}
+          </div>
+          {priceBlock && <div className="edit-asset__col">{priceBlock}</div>}
+        </Grid>
+      </SheetTabPanel>
+
+      <SheetTabPanel idBase={ids.tabs} tab="nota" active={tab === "nota"}>
+        <div className="edit-asset__col">{scoreBlock}</div>
+      </SheetTabPanel>
+
+      <SheetTabPanel idBase={ids.tabs} tab="lancamentos" active={tab === "lancamentos"}>
+        <TransactionsSection asset={asset} />
+      </SheetTabPanel>
+
+      {tabs.includes("fundamentos") && (
+        <SheetTabPanel idBase={ids.tabs} tab="fundamentos" active={tab === "fundamentos"}>
           <FundamentalsSection
             symbol={asset.symbol}
             assetClass={asset.asset_class}
             price={asset.price_source === "missing" ? null : asset.unit_price}
           />
-          {asset.symbol && <TypicalMonthsSection symbol={asset.symbol} assetClass={asset.asset_class} listedOnB3={asset.listed_on_b3} />}
-          {asset.symbol && asset.listed_on_b3 && !asset.treasury && (
-            <>
-              <MagicNumberSection symbol={asset.symbol} assetClass={asset.asset_class} />
-              <NewsSection symbol={asset.symbol} />
-            </>
-          )}
-          <FundPropertiesSection symbol={asset.symbol} assetClass={asset.asset_class} />
-        </div>
-      </Grid>
-      <FundamentalsYearly symbol={asset.symbol} assetClass={asset.asset_class} />
+          <FundamentalsYearly symbol={asset.symbol} assetClass={asset.asset_class} />
+        </SheetTabPanel>
+      )}
+
+      {asset.symbol && tabs.includes("proventos") && (
+        <SheetTabPanel idBase={ids.tabs} tab="proventos" active={tab === "proventos"}>
+          <IncomeTab asset={asset} symbol={asset.symbol} />
+        </SheetTabPanel>
+      )}
+
+      {asset.symbol && tabs.includes("noticias") && (
+        <SheetTabPanel idBase={ids.tabs} tab="noticias" active={tab === "noticias"}>
+          <NewsSection symbol={asset.symbol} />
+        </SheetTabPanel>
+      )}
+
+      {asset.symbol && tabs.includes("imoveis") && (
+        <SheetTabPanel idBase={ids.tabs} tab="imoveis" active={tab === "imoveis"}>
+          <PropertiesTab symbol={asset.symbol} />
+        </SheetTabPanel>
+      )}
 
       {(update.isError || remove.isError) && (
         <p className="form-error" role="alert">

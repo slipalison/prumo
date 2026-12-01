@@ -93,12 +93,29 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  top: 0;
   max-width: 100%;
-  transform: translateY(-50%);
   color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: 1.2;
   white-space: nowrap;
+  /* A altura vem do componente, por `transform`: o rótulo desliza quando o
+     valor muda de altura e chega junto com o fim do traço que se desenha. */
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+  animation: chart-fade var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(var(--chart-dur-draw) - 180ms);
+}
+
+/* Apontar o rótulo aponta a série: ela sobe no desenho e as outras recuam. O
+   rótulo que recua continua legível (é texto: recua menos que o traço). */
+.chart__end.is-dim {
+  opacity: 0.55;
+}
+
+.chart__end.is-active {
+  color: var(--text);
 }
 
 .chart__end .legend__swatch {
@@ -135,7 +152,8 @@
 
 /* O gráfico cresce com o painel: na linha da grade, o painel vizinho mais alto
    não deixa vão embaixo do desenho. */
-.panel__body:has(> .chart) {
+.panel__body:has(> .chart),
+.panel__body:has(> .m-view > .chart) {
   flex: 1;
 }
 
@@ -149,7 +167,7 @@
   right: 0;
   transform: translateY(-50%);
   color: var(--chart-label);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -164,6 +182,39 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+/* A série apontada sobe (traço mais grosso, pelo componente); as outras recuam. */
+.chart__series {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.chart__series.is-dim {
+  opacity: var(--chart-dim);
+}
+
+.chart__line {
+  transition: stroke-width var(--dur-fast) var(--ease-out);
+}
+
+/* O controle deslizante que percorre as datas pelo teclado: cobre o desenho,
+   invisível e sem receber o ponteiro (o ponteiro é do próprio desenho). O anel
+   de foco aparece em volta do desenho. */
+.chart__scrub {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  appearance: none;
+}
+
+.chart__plot:has(.chart__scrub:focus-visible) {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 .chart__grid {
@@ -192,8 +243,12 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: var(--border-strong);
+  /* Some nas pontas: a mira é uma régua, não uma parede. */
+  background: linear-gradient(to bottom, transparent, var(--text-subtle) 10%, var(--text-subtle) 90%, transparent);
+  opacity: 0.7;
   pointer-events: none;
+  /* Desliza de um ponto ao vizinho (série mensal: o salto entre dois meses). */
+  transition: left var(--dur-instant) linear;
 }
 
 .chart__dot {
@@ -204,6 +259,26 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+/* O ponto de cada série sob a mira: acompanha a mira e leva um halo da cor da
+   série; o da série apontada cresce, os outros recuam. */
+.chart__dot--hover {
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 24%, transparent);
+  transition:
+    left var(--dur-instant) linear,
+    top var(--dur-instant) linear,
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.chart__dot--hover.is-active {
+  transform: translate(-50%, -50%) scale(1.3);
+}
+
+.chart__dot--hover.is-dim {
+  opacity: 0.55;
+  box-shadow: none;
 }
 
 /* Ponto marcado (o pico, o fundo e a volta de uma queda): bolinha numerada, ligada ao texto que o painel escreve ao lado. */
@@ -217,7 +292,7 @@
   border-radius: 50%;
   background: var(--surface-strong);
   color: var(--text);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -231,15 +306,24 @@
   z-index: 2;
   display: grid;
   gap: 4px;
+  /* Do tamanho do que diz (o nome da série numa linha só), com teto para não
+     passar do desenho no celular. */
+  width: max-content;
   min-width: 170px;
+  max-width: min(22rem, 92vw);
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
-  background: var(--surface-strong);
+  background: var(--surface-popover);
   box-shadow: var(--shadow-md);
   transform: translateX(12px);
   pointer-events: none;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
+  /* Segue a mira deslizando e vira de lado sem pular. */
+  transition:
+    left var(--dur-instant) linear,
+    transform var(--dur-fast) var(--ease-out);
+  animation: chart-fade var(--dur-fast) var(--ease-out) backwards;
 }
 
 .chart__tooltip.is-left {
@@ -252,10 +336,27 @@
 
 .chart__tooltip-row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 16px 1fr auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* O nome é quem cede quando o balão bate no teto: reticências, nunca duas linhas. */
+.chart__tooltip-row > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart__tooltip-row .legend__swatch {
+  width: 16px;
+}
+
+/* A série apontada: a linha do balão na tinta cheia e em negrito. */
+.chart__tooltip-row.is-active {
+  color: var(--text);
+  font-weight: 650;
 }
 
 .chart__tooltip-row strong {
@@ -266,5 +367,178 @@
 .chart__swatch {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
+}
+
+/* ================= Efeitos de gráfico (docs/design.md) =================
+ *
+ * As primitivas que todo gráfico do Prumo usa para entrar e para responder ao
+ * ponteiro e ao foco. São classes: o desenho de cada tela só marca o elemento
+ * e, na cascata, diz a posição dele em `--i` (`style={{ "--i": index }}`).
+ *
+ * - Só `scale`, `opacity` e `clip-path`: nada disto mexe no layout. `scale` é a
+ *   propriedade individual: compõe com o `transform` que o elemento já usa para
+ *   se posicionar (a bolha centrada por `translate(-50%, -50%)`).
+ * - `animation-fill-mode: backwards`: o estado de partida vale só durante o
+ *   atraso da cascata; terminada a entrada, a animação sai de cena (não deixa
+ *   contexto de empilhamento nem prende quem é `position: fixed` lá dentro).
+ * - Quem pede menos movimento recebe o estado final de saída: a regra global
+ *   de `base.css` zera duração e atraso.
+ * - No teste (happy-dom, sem CSS) nada disto existe: o dado final está no DOM
+ *   desde o primeiro quadro.
+ */
+
+/* A barra horizontal que cresce do zero (da esquerda; `--end`, da direita). */
+.chart-grow-x {
+  transform-origin: 0 50%;
+  animation: chart-grow-x var(--chart-dur-grow) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.chart-grow-x--end {
+  transform-origin: 100% 50%;
+}
+
+/* A barra vertical que cresce da base (`--down`: a negativa, que desce do zero). */
+.chart-grow-y {
+  transform-origin: 50% 100%;
+  animation: chart-grow-y var(--chart-dur-grow) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.chart-grow-y--down {
+  transform-origin: 50% 0;
+}
+
+/* A barra que leva o rótulo junto (escrito nela ou em cima dela): revelada por
+   recorte, da base para a ponta, para o texto não esticar com a barra. O
+   recorte de chegada passa da caixa, e o rótulo aparece quando ela termina. */
+.chart-rise {
+  animation: chart-rise var(--chart-dur-grow) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+.chart-rise--down {
+  animation-name: chart-rise-down;
+}
+
+@keyframes chart-rise {
+  from {
+    clip-path: inset(100% -8em 0 -8em);
+  }
+
+  to {
+    clip-path: inset(-2em -8em 0 -8em);
+  }
+}
+
+@keyframes chart-rise-down {
+  from {
+    clip-path: inset(0 -8em 100% -8em);
+  }
+
+  to {
+    clip-path: inset(0 -8em -2em -8em);
+  }
+}
+
+/* A bolha, o ponto e a célula que surgem. */
+.chart-pop {
+  animation: chart-pop var(--chart-dur-pop) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+/* O que só aparece (rótulo, faixa de fluxo, célula de matriz grande). */
+.chart-fade {
+  animation: chart-fade var(--chart-dur-pop) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+/* A linha pequena que se desenha da esquerda para a direita (sparkline, traço
+   de fluxo): recorte, não `pathLength` (ver `LineChart`). */
+.chart-draw {
+  animation: chart-draw var(--chart-dur-draw) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+}
+
+/* Dentro de um SVG, a origem da transformação é a caixa do próprio elemento. */
+svg .chart-grow-x,
+svg .chart-grow-y,
+svg .chart-pop {
+  transform-box: fill-box;
+}
+
+svg .chart-pop {
+  transform-origin: center;
+}
+
+@keyframes chart-grow-x {
+  from {
+    scale: 0 1;
+  }
+}
+
+@keyframes chart-grow-y {
+  from {
+    scale: 1 0;
+  }
+}
+
+@keyframes chart-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+@keyframes chart-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes chart-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Destaque no ponteiro e no foco: dentro de um grupo `.chart-marks`, a marca
+   apontada (`.chart-mark` sob o ponteiro, com foco, ou marcada `.is-active`
+   por quem controla) fica como está e as outras recuam. O recuo é opacidade:
+   o nome e o número de quem recua continuam legíveis. */
+.chart-mark {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.chart-marks:has(.chart-mark.is-active) .chart-mark:not(.is-active),
+.chart-marks:has(.chart-mark:focus-visible) .chart-mark:not(:focus-visible) {
+  opacity: var(--chart-dim);
+}
+
+@media (hover: hover) {
+  .chart-marks:has(.chart-mark:hover) .chart-mark:not(:hover) {
+    opacity: var(--chart-dim);
+  }
+}
+
+/* A rosca: a fatia apontada engrossa; o recuo das outras vem de `.chart-mark`. */
+.donut__arc {
+  transition:
+    stroke-width var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.donut__arc.is-active {
+  stroke-width: calc(var(--donut-thickness) + 4px);
+}
+
+@media (hover: hover) {
+  .donut__arc:hover {
+    stroke-width: calc(var(--donut-thickness) + 4px);
+  }
 }

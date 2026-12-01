@@ -5,8 +5,10 @@
 **Uma pergunta por tela.** A tela de abertura pergunta "quanto você vai aportar?"
 e responde com o que comprar. Todo o resto — carteira, metas, critérios — existe
 para essa resposta ficar certa, e fica a um toque de distância, nunca no caminho.
-São três itens na navegação: **Aportar**, **Carteira** e **Ajustes** (onde ficam
-as metas e os critérios).
+A navegação agrupa as telas pela pergunta de quem usa (Aportar, Carteira,
+Renda, Agenda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
+escondido**: toda funcionalidade tem nome à vista e está a até dois cliques
+(§ "Navegação").
 
 ## Identidade: o fio de prumo
 
@@ -34,8 +36,9 @@ sistema; "sistema" remove o atributo e deixa a media query mandar).
   translúcido, borda de 1px em gradiente (máscara) que acende onde o cursor
   passa (spotlight radial que segue o ponteiro por variáveis CSS).
 - **Dourado = dinheiro.** O acento principal é um âmbar/ouro quente; aparece no
-  número do aporte, no botão principal e no que vai ser comprado. Nunca como
-  decoração gratuita.
+  número do aporte, no botão principal, no que vai ser comprado e na série da
+  carteira. Nunca como decoração gratuita, nem como marca de "escolhido" (o
+  seletor de visão é neutro: ver "Personalidade e princípios visuais").
 - **Tipografia:** Inter Variable para texto; Space Grotesk Variable para
   números grandes e títulos (algarismos tabulares nos valores). Fontes
   empacotadas (`@fontsource-variable/*`), nada de CDN.
@@ -43,12 +46,13 @@ sistema; "sistema" remove o atributo e deixa a media query mandar).
 ### Cores das classes
 
 Sete tons distintos, legíveis sobre o fundo escuro e o claro, sempre
-acompanhados de nome (cor nunca é a única pista):
+acompanhados de nome (cor nunca é a única pista). Nenhum se confunde com o
+dourado da carteira, e o teste confere a distância (`styles/palette.test.ts`):
 
 | Classe | Tom |
 |---|---|
 | Ações Nacionais | verde-esmeralda |
-| Fundos Imobiliários | âmbar |
+| Fundos Imobiliários | amarelo-citrino (era âmbar: confundia-se com o dourado do dinheiro) |
 | Ações Internacionais | azul-céu |
 | REITs | rosa-orquídea |
 | Criptomoedas | violeta |
@@ -83,37 +87,266 @@ lado, então o ícone é **enfeite**: `aria-hidden`, e a imagem leva `alt=""`.
   imagem do que está na lista. Logo de ativo recém-adicionado chega em segundos
   e aparece quando a lista é pedida de novo (ao voltar para a aba ou ao abrir uma tela, se já passou 1 minuto da última).
 
+## Personalidade e princípios visuais
+
+O Prumo deve parecer **preciso, calmo e vivo** para quem cuida do próprio
+dinheiro:
+
+- **Preciso:** número alinhado e tabular, eixo redondo, cor com significado
+  fixo, contraste conferido por conta (não por olho).
+- **Calmo:** superfícies neutras dominam; um só destaque (o dourado) e ele é
+  do dinheiro; o que está escolhido, apontado ou em foco fala baixo.
+- **Vivo:** o gráfico entra desenhando e responde ao ponteiro, ao toque e ao
+  teclado. É o momento expressivo da tela; o resto fica quieto para ele
+  aparecer.
+
+Cada decisão de acabamento é conferida contra esses três. Os princípios:
+
+1. **A beleza vem de espaço, alinhamento, hierarquia e consistência**, nessa
+   ordem. Cor, sombra e movimento são acabamento por cima.
+2. **Poucos valores, usados sempre do mesmo jeito**: um destaque, duas
+   famílias de fonte com papel fixo, uma escala de raio (`--r-*`), sombra só em
+   quem flutua, quatro durações de resposta e três de gráfico.
+3. **Dourado é dinheiro e ação principal.** Seleção (o `Segmented`, a pílula
+   escolhida) é uma superfície neutra um passo acima (`--surface-raised`), para
+   o seletor não disputar com a série da mensagem.
+4. **Separar por espaço, depois por superfície, por último por linha.** O
+   painel em repouso não projeta sombra (`--shadow-panel`); sombra projetada é
+   de quem flutua (folha, menu, aviso, balão).
+5. **Um efeito por superfície.** O vidro desfoca; o véu da folha só escurece.
+6. **Todo interativo tem todos os estados**: padrão, ponteiro, foco visível,
+   pressionado, desabilitado, carregando; erro e escolhido quando cabem. O anel
+   de foco é um só (`--focus-ring`, 2 px + 2 px) e passa de 3:1 em toda
+   superfície dos dois temas.
+7. **Movimento tem função** (de onde veio, o que mudou, para onde olhar) e
+   **nunca custa leitura**: o dado final está no DOM desde o primeiro quadro
+   para o leitor de tela e para o teste, e quem pede menos movimento recebe o
+   estado final.
+8. **Nada some para ficar limpo** (ver "Recolher, cortar ou apagar conta como
+   tirar"). O ruído que sai é borda, sombra, halo e cor repetida, nunca dado.
+
+## Cor: os tokens e o que o teste confere
+
+Tudo em `styles/tokens.css`; as telas usam só os nomes. Estrutura:
+
+| Grupo | Tokens | Papel |
+|---|---|---|
+| Página e superfícies | `--bg`, `--surface` (o vidro), `--surface-strong` (opaca), `--surface-popover` (o que flutua), `--surface-sunken`, `--surface-hover`, `--surface-raised` (o escolhido) | elevação por superfície |
+| Linhas | `--border`, `--border-strong`, `--border-field` (campo: 3:1) | |
+| Texto | `--text`, `--text-muted`, `--text-subtle` | hierarquia por tom antes de tamanho |
+| Destaque | `--gold-1`, `--gold`, `--gold-2`, `--gold-ink`, `--gold-text` | dinheiro e ação principal |
+| Semânticas | `--success`, `--danger`, `--info`, `--warning` | direção de valor e estado, sempre com sinal, seta ou palavra; `--warning` (âmbar) é o "a ver", que não é dinheiro nem erro |
+| Foco | `--focus-ring` | o anel, igual em todo o produto |
+| Séries | `--series-portfolio`, `-cdi`, `-ipca`, `-ibov`, `-ifix`, `-context` | uma cor por coisa (ver "Gráficos e números › Cor") |
+| Classes | `--c-<classe>` | só quando o assunto é a classe |
+| Categorias | `--cat-1` … `--cat-7`, `--cat-other`, `--cat-none` | setor, pagador: sem cor fixa no produto |
+| Sombra e véu | `--shadow-panel`, `--shadow-raised`, `--shadow-md`, `--shadow-lg`, `--scrim` | |
+| Gráfico | `--chart-grid`, `--chart-baseline`, `--chart-label`, `--chart-reference`, `--chart-dim` | estrutura e o recuo de quem não é apontado |
+
+Tamanho e raio também só por token: texto `--text-2xs` (0,7rem), `-xs`
+(0,75), `-sm` (0,85), `-md` (0,92), `-base` (1), `-lg` (1,05) e, para número e
+título que pesam mais, `-xl` (1,15), `-2xl` (1,3), `-3xl` (1,5), `-4xl` (2,2);
+raio `--r-2xs` (3 px: ponta de barra, quadradinho de legenda), `--r-xs` (6 px:
+célula, selo), `--r-sm` 12, `--r-md` 16, `--r-lg` 22, `--r-xl` 28,
+`--r-pill`. Exceções com motivo: o tamanho fluido (`clamp`) dos números de
+destaque e dos títulos de página, os rótulos em px do Sankey (SVG) e os dois
+do trilho do celular, e os raios aninhados da navegação.
+
+Os neutros são azulados (matiz 270), tingidos na direção do fundo. No escuro
+as séries ficam mais claras que no claro (L 0,71–0,82 em OKLCH contra
+0,54–0,63): cor de linha lida sobre fundo escuro precisa de luz, não de
+saturação.
+
+O que `styles/tokens.test.ts` e `styles/palette.test.ts` conferem, nos dois
+temas, com a superfície translúcida pousada sobre `--bg`:
+
+| Par | Mínimo |
+|---|---|
+| Texto (`--text`, `-muted`, `-subtle`, `--gold-text`, `--success`, `--danger`, `--info`, `--warning`) sobre o vidro, o painel opaco e o balão | 4,5:1 |
+| O âmbar de aviso contra o dourado, o dourado do texto e o vermelho | ΔE ≥ 0,08 |
+| Ponto de cada tipo de evento da Agenda (`--agenda-*`) sobre as três superfícies; o texto de corte e de aumento | 3:1; 4,5:1 |
+| Série, classe e categoria sobre as três superfícies | 3:1 |
+| Anel de foco sobre a página e as três superfícies | 3:1 |
+| Borda de campo sobre as três superfícies | 3:1 |
+| Tinta do botão principal sobre cada parada do degradê dourado | 4,5:1 |
+| Tinta do ícone do ativo sobre cada classe (`lib/assetIcon.test.ts`) | 4,5:1 |
+| A série da carteira contra cada classe e cada categoria (distância em OKLab) | ΔE ≥ 0,08 |
+| Classe contra classe; categoria contra categoria | ΔE ≥ 0,06 |
+| O cinza de contexto fica abaixo do texto apagado | recua |
+| O tema "do sistema" claro repete o claro, token por token | igual |
+
+Colisões aceitas, porque são papéis que nunca dividem a mesma marca e a cor
+nunca é a única pista: verde de alta × Ações Nacionais, IPCA × Renda Fixa, CDI
+× Ibovespa (o tracejado distingue).
+
 ## Movimento
 
-Biblioteca `motion` (Framer Motion). Molas em vez de curvas de tempo, com os
-tokens de `lib/motion.ts` e `--dur-*` em `styles/tokens.css` (os números e o
-porquê em [layout.md](layout.md), § 6): nada que a pessoa espera passa de
-~300 ms; ficam de fora o fundo, o prumo que balança, o esqueleto, o pulso do
-"Ao vivo" e o lampejo do preço.
+Biblioteca `motion` para o que depende de estado (folha, número que conta,
+valor que muda de lugar) e **CSS** para as entradas (só `opacity`, `scale`,
+`translate` e `clip-path`: sem JavaScript por item, e inertes no teste). Os
+tokens moram em `lib/motion.ts` e em `styles/tokens.css`, com um teste que
+confere que os dois lados não se separam.
 
-- **Números contam** até o valor (count-up com mola) sempre que mudam.
-- **Preço ao vivo:** o valor que andou pisca na cor do sentido (verde sobe,
-  vermelho desce) e uma seta ▲/▼ aparece ao lado por 1,6 s — a seta diz o
-  sentido sem depender da cor. No patrimônio, só a seta: o número já conta.
-- **Rosca (donut)** da carteira: os arcos se desenham (`pathLength`) ao entrar;
-  no resultado do aporte, a rosca **transita** do antes para o depois.
-- **Barras de classe:** a parte atual cresce da esquerda; a parte que o aporte
-  acrescenta aparece em listras douradas animadas ("vai entrar"), até o marcador
-  de meta.
-- **Cartões do plano** entram em cascata (`STAGGER`, 30 ms), cada um com mola e um
-  leve blur→nítido. O valor de cada um conta até o final.
-- **Botão principal** magnético (desloca alguns pixels em direção ao cursor),
-  brilho que atravessa a superfície no hover, compressão ao clicar.
-- **Registrar aporte:** confete dourado (`canvas-confetti`) a partir do botão +
-  check desenhado; as barras da carteira já aparecem atualizadas.
-- **Abas:** indicador que desliza entre elas (`layoutId`); a tela que sai some
-  em 90 ms e a nova entra com fade + 6 px de deslocamento em 200 ms
-  (`screenTransition`).
-- **Toggles do checklist:** pílulas grandes com botão de mola; a nota do ativo
-  vira (flip) a cada resposta.
-- **Esqueletos** com brilho deslizante enquanto carrega.
-- **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"`; o fundo para
-  de derivar, o prumo aparece parado e o confete não dispara.
+### Duas famílias, dois tetos
+
+| Família | Tokens | Teto | Para |
+|---|---|---|---|
+| **Resposta** | `DURATION` / `--dur-instant` 90 ms, `-fast` 140, `-base` 200, `-slow` 280; `SPRING.snappy`, `.enter`, `.value`, `.magnet` | ~300 ms | o que acontece porque a pessoa agiu: pressionar, abrir folha, trocar de tela, de visão ou de período |
+| **Entrada de gráfico** | `CHART` / `--chart-dur-draw` 480 ms, `-grow` 360, `-pop` 280 | 0,5 s (0,75 s com a cascata) | a linha que se desenha, a barra que cresce, a rosca que varre, a bolha e a célula que surgem |
+
+Curvas: `EASE_OUT` (`--ease-out`) em tudo que entra ou responde; `EASE_IN`
+(`--ease-in`) no que sai, sempre mais rápido do que entrou; `EASE_IN_OUT`
+(`--ease-in-out`) no que se move dentro da tela; linear só em movimento
+contínuo. **Cascata:** `STAGGER` 30 ms por item, com teto de `STAGGER_MAX` 8
+itens (240 ms): do nono em diante entram juntos (`staggerDelay`, `--stagger`,
+`--stagger-max`).
+
+Ficam fora dos tetos, por serem ambiente ou identidade: a aurora, o prumo que
+balança enquanto calcula, o brilho do esqueleto, o pulso do "Ao vivo" e o
+lampejo de 1,6 s do preço (que diz o sentido).
+
+### Primitivas
+
+| Para | Use | Como é |
+|---|---|---|
+| Entrada de painel, bloco ou item de lista | `<Reveal index>` (`components/Reveal.tsx`, classe `.m-enter`) ou `listItem(index)` no `motion` | sobe 6 px com fade em 200 ms, em cascata |
+| Troca de visão ou de período num painel | **automática**: o `Segmented` dentro de um `Panel` avisa o painel (`components/viewSwap.ts`) e o corpo reentra | fade + 4 px em 200 ms, sem remontar o conteúdo (campo, foco e estado ficam) |
+| A mesma troca fora de um `Panel`, ou quando se quer o gráfico entrando de novo | `<ViewSwap view>` (`.m-view`) | monta o conteúdo de novo: as marcas do gráfico redesenham |
+| Número que muda | `<CountUp>` | conta até o valor em 0,48 s desacelerando (`CHART.draw`, `EASE_OUT`): termina com o gráfico ao lado; nasce em 92% do valor, nunca do zero, e o valor já visto na sessão nasce pronto; o leitor de tela ouve só o final |
+| Carregando | `<Skeleton>`, `<ChartSkeleton height>`, `<RowsSkeleton rows>` | na forma e na altura do que vem (a tela não pula); brilho por `transform` |
+| Folha | `sheetMotion` | sobe 48 px com `SPRING.enter`; sai em 140 ms |
+| Menu, lista de opções | `popoverMotion` | cresce de 0,97 a partir do gatilho em 140 ms; sai em 90 ms |
+| Aviso (toast) | `toastMotion` | sobe 16 px; sai em 140 ms |
+| Tela | `screenTransition` | a nova monta no quadro do clique e entra em 200 ms (fade + 6 px); a antiga sai na hora, sem esperar saída (layout.md, "Troca de tela") |
+| Destaque que desliza entre opções (a placa e o traço da navegação, o botão do segmentado e do Sim/Não, o traço das abas da folha) | `useSlidingMark` | FLIP pelo WAAPI, só `transform`, no compositor: continua liso enquanto a tela nova monta. Não `layoutId`: a projeção de layout do `motion` mede a página a cada troca de tela |
+| Marca que entra desenhando no `motion` | `const enter = useEntrance()` + `initial={enter({ … })}`, com `chartDraw(i)` ou `chartGrow(i)` | nasce no estado final para quem pediu menos movimento |
+
+Regras:
+
+- **`prefers-reduced-motion`:** `MotionConfig reducedMotion="user"` segura as
+  transformações; a regra global de `base.css` tira **toda animação CSS**
+  (`animation: none`, e não uma de 0,01 ms, que passava 1 a 3 quadros pendente
+  no quadro de partida) e deixa as transições instantâneas; `useEntrance`
+  cobre o que o `motion` anima por atributo (largura, altura, traço, recorte),
+  que o `MotionConfig` deixa passar; filtro (desfoque) também passa por ele, e
+  quem o usa troca por um esmaecer (`PlanResult`). Com menos movimento, tudo
+  nasce no estado final.
+- **O teste não espera tempo:** as entradas em CSS não existem no happy-dom e
+  o `motion` é pulado (`test/setup.ts`). Texto, número, `aria-label` e tabela
+  já estão no primeiro quadro.
+- **`animation-fill-mode: backwards`** nas entradas em CSS: o estado de partida
+  só vale durante o atraso da cascata e, terminada a entrada, a animação sai
+  de cena (não deixa contexto de empilhamento nem prende um `position: fixed`
+  de dentro).
+- **`scale` e `translate` (propriedades individuais)** nos `@keyframes`:
+  compõem com o `transform` que o elemento já usa para se posicionar.
+- **Nada de `filter` persistente** em filho de painel com `backdrop-filter`
+  (defeito de composição do Chrome): se precisar, anime só na entrada e termine
+  com `transitionEnd: { filter: "none" }`.
+- **Animar layout só quando não há saída:** a mira e o balão deslizam por
+  `left` (percentual do desenho, quatro a seis elementos absolutos, 90 ms).
+
+Outros movimentos que já existiam e ficam: o **preço ao vivo** pisca na cor do
+sentido com a seta ▲/▼ por 1,6 s; as **barras de classe** crescem e o pedaço
+do aporte entra em listras douradas; os **cartões do plano** entram em
+cascata; o **botão principal** é magnético e brilha no ponteiro; **registrar
+aporte** solta o confete dourado; a placa da área e o traço da página deslizam de um
+item ao outro (`useSlidingMark`, abaixo); as **pílulas do checklist** têm
+mola e a nota vira a cada resposta.
+
+**Destaque que desliza** (`lib/useSlidingMark.ts`): a marca mora no item de
+agora e, quando ele muda, parte do lugar e do tamanho da antiga (FLIP) pelo
+WAAPI, só com `transform`, em `DURATION.slow` com `EASE_OUT`. Roda no
+compositor: uma mola do `motion` roda no fio principal e era engolida pela
+montagem da tela nova (medido: o trilho ia de 541 a 229 px sem quadro
+intermediário). Com menos movimento, salta.
+
+## Efeitos de gráfico
+
+As primitivas de `styles/chart.css` e de `components/chart/*`. Gráfico novo
+usa estas; gráfico antigo migra quando a tela dele é revista.
+
+### Entrada
+
+> **Medido em 2026-12-01** (sondas `uxv-dbg2.mjs`, `uxv-dbg5.mjs` e
+> `uxv-probe.mjs`, ao lado do Playwright; Chromium sem janela, modo de
+> desenvolvimento, demonstração — sem medida em navegador de verdade nem no
+> build de produção):
+>
+> - **A causa.** O `Shell` troca de tela com `<AnimatePresence initial={false}>`.
+>   O `motion` repassa `initial: false` à tela que já estava lá no primeiro
+>   desenho, e todo componente `motion` criado dentro dela nasce com a entrada
+>   bloqueada, mesmo depois, por um clique (`blockInitialAnimation`, em
+>   `use-visual-element`). Na **primeira tela da sessão** o recorte da linha e a
+>   máscara da rosca já nasciam no estado final; depois de qualquer troca de
+>   tela, animavam. É anterior a esta revisão (`0fa8e13` faz o mesmo).
+> - **O conserto, onde foi feito.** `EntranceBoundary`
+>   (`components/chart/EntranceBoundary.tsx`) zera o contexto de presença em
+>   volta das marcas. Está no recorte do `LineChart` e na máscara do `Donut`:
+>   na primeira tela, a linha foi de parada em 656 para 0 → 215 → 552 → 637 →
+>   654, e a rosca de parada em 311 para 233 → 298 → 310 → 311. Com "menos
+>   movimento", as duas continuam nascendo no estado final. O `Shell` não foi
+>   alterado.
+> - **O bloqueio saiu na integração.** O `Shell` deixou de passar
+>   `initial={false}` ao `AnimatePresence`: a primeira tela entra como as
+>   outras, e as entradas pelo `motion` que nascem dentro dela (`ClassBar`,
+>   `LimitBar`, barras por `scaleX` com `chartGrow`, `PayerDonut`, barras de
+>   progresso) animam já na abertura. Medido em carga fria na Carteira (sonda
+>   `uxi-cold.mjs`, mesmas condições): a tela vai de opacidade 0,67 a 1 e as
+>   barras de 0,43 / 0,11 / 0 a 1. A `EntranceBoundary` continua no recorte do
+>   `LineChart` e na máscara do `Donut` (não faz mal e protege as duas marcas se
+>   o `Shell` voltar a mudar). As entradas em CSS não passam pelo `motion`.
+
+| Marca | Primitiva | Como é |
+|---|---|---|
+| Linha, área | `LineChart` (recorte por série, `chartDraw`) | desenha da esquerda para a direita em 480 ms; **de novo quando o período muda**; a série ligada depois se desenha sozinha; o rótulo da ponta chega com o fim do traço |
+| Traço pequeno | `Sparkline` (`.chart-draw`) | idem, por `clip-path` |
+| Rosca | `Donut` (máscara, `chartDraw`) | **varre** no sentido do relógio a partir do topo; quando os valores mudam, cada arco escorrega (`SPRING.value`) |
+| Barra horizontal | `.chart-grow-x` (ou `scaleX` + `chartGrow(i)` no `motion`) | cresce do zero em 360 ms, em cascata |
+| Barra vertical | `.chart-grow-y` (`--down` para a negativa); em SVG, `height`/`y` + `chartGrow(i)` | cresce da linha do zero |
+| Barra com rótulo junto | `.chart-rise` (`--down`) | revelada por recorte, para o texto não esticar; o rótulo aparece quando ela termina |
+| Bolha, ponto | `.chart-pop` | surge de 0,6 a 1 com fade em 280 ms, em cascata |
+| Célula de mapa, linha de matriz, faixa de fluxo | `.chart-fade` | acende em cascata (por coluna no mapa de calor e no Sankey, por linha na matriz) |
+
+A posição na cascata vai no `style` (`staggerIndex(i)` → `--i`).
+
+Com `vector-effect: non-scaling-stroke`, linha se revela por **recorte**
+(`clipPath` / `clip-path`), nunca por `pathLength`: o Chrome mede o tracejado
+da animação em pixels de tela e corta a linha num gráfico mais largo que o
+`viewBox`.
+
+### Destaque no ponteiro, no toque e no foco
+
+- **O apontado fica, o resto recua** a `--chart-dim` (opacidade 0,38: o nome e
+  o número de quem recua continuam legíveis). No `LineChart`, a série a até
+  28 px do ponteiro engrossa 1 px e as outras recuam; longe de todas, nenhuma
+  é destacada. Apontar o rótulo da ponta faz o mesmo.
+- Para barras, fatias e colunas: o grupo leva `.chart-marks` e cada marca
+  `.chart-mark`; o CSS recua as outras no ponteiro (`:hover`, só onde há
+  ponteiro), no foco (`:focus-visible`) e quando quem controla marca
+  `.is-active` (a linha da lista ao lado, por `Donut active`).
+- **Mira e balão** (`ChartTooltip`): a mira é uma régua que some nas pontas e
+  desliza de um ponto ao vizinho; cada série tem um ponto com halo da própria
+  cor; o balão traz o título da posição e uma linha por série com **o mesmo
+  traço do desenho** (cor e tracejado), valor em algarismos tabulares, a série
+  apontada em negrito; segue a mira e vira de lado perto da borda sem pular.
+  É `aria-hidden`: os números estão na tabela e no resumo.
+- **Teclado e leitor de tela:** o `LineChart` é um controle deslizante
+  (`<input type="range">` invisível sobre o desenho): ← → andam pelas datas,
+  Home e End vão às pontas, ↑ ↓ escolhem a série em destaque, Esc sai; o
+  `aria-valuetext` diz a data e o valor de cada série ("29/05/2026: Sua
+  carteira +8,00%; CDI +4,00%"), já mascarado com o olho fechado. O anel de
+  foco contorna o desenho.
+- **Toque:** tocar abre a mira; arrastar na vertical continua rolando a página
+  (`touch-action: pan-y`); soltar ou cancelar fecha.
+
+### Troca de visão e de período
+
+- **Visão** (`Segmented` no painel): o corpo do painel reentra (fade + 4 px) e
+  o gráfico da visão nova entra com a entrada dele.
+- **Período:** as linhas se redesenham (a chave do recorte é o período); os
+  números da faixa contam até o valor novo (`CountUp`); as barras e a rosca vão
+  ao valor novo com `SPRING.value`.
 
 ## Gráficos e números
 
@@ -131,8 +364,15 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   montada pela mesma regra dos títulos-conclusão da tela ("Em 12 meses, a
   carteira rendeu 96% do CDI: +13,95% contra +14,60%."). Quem só lê o topo sai
   com a resposta; o resto da tela é a evidência, do resumo ao detalhe.
-- Link de navegação (Risco, Comparar ativos) vai nas ações do cabeçalho, não
-  no lugar da resposta.
+- **Sem a mesma frase duas vezes.** Quando o título do primeiro painel, logo
+  abaixo do cabeçalho, já é a resposta (Desempenho em 12 meses: os sinais
+  vitais; Carteira › Posições: a distância da meta), o `summary` cala. Ele volta
+  a falar quando diz outra coisa (o período mudou, não há metas, "Todas").
+- **Ordem das ações do cabeçalho**, igual em toda tela: o recorte (período, ano,
+  janela), o "Como ler" e, por fim, o botão principal da tela.
+- Página irmã (Risco, Comparar ativos, Rastreador) não é link do cabeçalho: é
+  aba da subnavegação (§ "Navegação"). Nas ações do cabeçalho ficam o período, o
+  botão principal e o atalho de contexto que leva um dado junto.
 
 ### Título-conclusão
 
@@ -202,8 +442,10 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 - Verde e vermelho (`--success`, `--danger`) são só **direção de valor** (alta e
   baixa, ou bom e ruim pela comparação), sempre com sinal, seta ou palavra.
 - Dourado não é preenchimento padrão de barra: é dinheiro em destaque.
-- Toda cor de série passa de 3:1 sobre o painel nos dois temas, e o cinza de
-  contexto fica abaixo do texto apagado, para recuar (`styles/tokens.test.ts`).
+- Toda cor de série passa de 3:1 sobre o painel e sobre o vidro nos dois temas,
+  e o cinza de contexto fica abaixo do texto apagado, para recuar
+  (`styles/tokens.test.ts`, `styles/palette.test.ts`). No ponteiro e no foco, a
+  série apontada sobe e as outras recuam (ver "Efeitos de gráfico").
   A estrutura do desenho usa `--chart-grid`, `--chart-baseline` (o zero) e
   `--chart-label` (as marcas do eixo).
 
@@ -302,10 +544,15 @@ esconder informação que ele usa.
 
 - **Nada de análise recolhido por padrão.** Matriz, tabela, conta da
   projeção, altas e baixas do dia e composição ficam abertas. `Disclosure`
-  só para o que a pessoa pediu para recolher (o Sankey da Carteira), para o
-  que é ajuste ou método de uso raro ("Trocar premissas", "De onde vem esse
-  caixa", "Como cada mês foi apurado") e para detalhe por linha que já existia
-  recolhido (a projeção "Por ativo").
+  só para o que é **ajuste em linha** ("De onde vem esse caixa", no Aportar) e
+  para **detalhe por linha** (cada mês de "Como cada mês foi apurado", a linha
+  de cada FII nas Referências de preço). Na varredura final (2026-12-01) são os
+  únicos três que restam no app. Bloco de método que se lê uma vez também fica aberto, no fim da tela,
+  com título: "De onde vêm os dados" (Análise), "O que o Prumo cobre"
+  (Declaração anual), "Como funciona" (Proventos automáticos), os limites da B3
+  (Importar). A lista de quem ficou fora ("N ativos sem resultados") e o que já
+  passou no mês na Agenda também ficam à vista (varredura final da revisão de
+  usabilidade, 2026-12-01).
 - **Tabela inteira.** Nada de "mostrar os outros N": a tabela traz todas as
   linhas, na ordem que responde a pergunta, com a outra ordem no seletor.
 - **Cinza não tira o nome.** "Cinza por padrão" vale para a cor; o nome de
@@ -313,6 +560,16 @@ esconder informação que ele usa.
   leitura limpa (só os destaques) é a **outra** visão do seletor, não a única.
 - Antes de recolher, cortar ou apagar qualquer coisa, pergunte: a pessoa usava
   isto? Se sim, ele fica; o trabalho é arrumar, não esconder.
+- **Vale para função, não só para dado.** Função atrás de link discreto, dentro
+  de um seletor de outra tela ou no fim de uma página que não é dela também
+  conta como tirada: ela ganha nome na navegação (§ "Navegação", "Nada
+  escondido"). "Clean" vem de cada coisa no lugar certo e de menos ruído
+  (borda, caixa dentro de caixa, cor competindo, rótulo repetido), nunca de
+  sumir com dado ou com função.
+- **Densidade e explicação convivem.** A análise fica aberta e inteira; a
+  leitura dela (§ "Como ler") vem em três linhas embaixo, e quem já sabe ler a
+  desliga uma vez para todas as telas. Explicar não é motivo para recolher o
+  dado, e densidade não é motivo para tirar a explicação.
 
 ### Acessibilidade do gráfico
 
@@ -334,41 +591,310 @@ esconder informação que ele usa.
    tela) e nenhum sentido de valor em reais?
 8. Claro, escuro, 1440 e 390 conferidos na demonstração?
 
+## Explicações no lugar
+
+O Prumo usa o vocabulário do mercado (P/VP, a.a., p.p., volatilidade), e quem
+usa não é obrigado a conhecê-lo. Duas peças, com a mesma voz em todo o app:
+o **termo** explica a palavra; o **como ler** explica a análise. Nenhuma das
+duas dá conselho: dizem o que a medida é e o que o número quer dizer, nunca o
+que fazer com o dinheiro.
+
+### Glossário e `Term`
+
+- **Uma fonte só**: `lib/glossaryTerms.ts`. Cada termo tem `what` (o que é) e
+  `how` (como ler), **uma frase cada**, em linguagem comum, com um exemplo de
+  número quando ajuda ("DY de 8% quer dizer R$ 8 pagos no ano para cada R$ 100
+  do preço atual"). Sem "bom", "ruim", "barato", "caro", "compre", "evite"
+  (um teste varre). Termo novo é uma entrada: o `Term`, a página, a busca de
+  "Tudo" e os rótulos comuns saem da lista.
+- **`Term`** (`components/Term.tsx`): a sigla ou o jargão com um **pontilhado
+  discreto** embaixo, na tinta apagada; o texto não muda de cor nem de peso
+  (quem não precisa lê como antes); no ponteiro e aberto, o pontilhado ganha o
+  dourado do texto. A explicação abre **no ponteiro, no foco do teclado e no
+  toque** (é o `Toggletip`), fecha com Esc ou tocando fora, e traz o termo, o
+  nome por extenso, o que é e "Como ler:". O balão é a superfície que flutua
+  (a do menu: borda fina e sombra), em `--text-sm` com entrelinha 1,5: o nome
+  e a definição em `--text`, a leitura um tom abaixo. Entra crescendo do
+  gatilho (0,98 → 1, 4 px, 140 ms) e sai em 90 ms por uma cópia muda, fora da
+  árvore de acessibilidade: o balão de verdade esvazia na hora, como o leitor
+  de tela espera. Fica sempre a 8 px da borda da janela (`placeBubble`) e vira
+  para baixo quando não cabe em cima. O nome acessível do
+  gatilho é o próprio texto (a coluna "P/VP" continua se chamando "P/VP"). Com
+  `id`, o texto da tela pode ser outro (`<Term id="cotas">pelo método de
+  cotas</Term>`); texto que não cita termo nenhum sai sem marca.
+- **Onde marcar** (para não virar ruído nem uma fila de paradas de teclado):
+  - **Uma vez por bloco, onde o termo é apresentado**: o rótulo do número, o
+    cabeçalho da coluna, o subtítulo do painel ou a legenda. **Nunca em cada
+    valor** ("+4,0 p.p." numa célula não é marcado; a coluna ou o subtítulo é).
+  - Já sai marcado, sem a tela pedir: o rótulo de `StatStrip` (quando o número
+    não tem ⓘ próprio) e o cabeçalho de `DataTable` (quando a coluna não tem
+    `header` próprio), por `TermLabel`.
+  - Número que já tem ⓘ explicando *a conta daquela tela* fica só com o ⓘ:
+    dois gatilhos lado a lado é ruído. O ⓘ diz como aquele número foi
+    calculado; o `Term` diz o que a palavra quer dizer.
+  - Palavra comum demais ("nota", "classe", "caixa", "aporte", "proventos")
+    está no glossário mas não é marcada sozinha num rótulo (`auto: false`); a
+    tela a marca com `id` onde ela é apresentada pela primeira vez.
+  - Sigla só casa com a caixa exata e como palavra inteira ("DY", nunca "dy" no
+    meio de um texto nem "PM" em "PMT").
+  - Frase corrida que cita siglas no meio (a linha de uma regra, um aviso) usa
+    `TermText`: marca só a sigla, não a frase, e só na primeira vez em que o
+    bloco a cita (o bloco cria o conjunto de termos já vistos). `Term` não vai
+    dentro de `<label>` (botão dentro de rótulo não é HTML válido): o campo é
+    nomeado por `aria-labelledby`, ou o termo vai no título ou no subtítulo.
+- **Onde não usar sigla**: nome de navegação, título de tela e botão vão por
+  extenso. Sigla é para rótulo curto e cabeçalho de coluna, sempre com `Term`.
+- **Página Glossário** (`#/tudo/glossario`): todos os termos por grupo
+  (unidades e taxas, índices, tipos de ativo, carteira e aporte, renda,
+  desempenho, risco, fundamentos, impostos), com busca; `?termo=<id>` abre no
+  termo (é o link dos resultados da busca de "Tudo"). No alto, "Onde as
+  explicações aparecem", com um exemplo de cada peça.
+
+### Como ler
+
+Para análise (o Risco é o primeiro caso): `components/HowToRead.tsx`. Três
+linhas curtas, sempre com os mesmos rótulos e na mesma ordem, embaixo do
+gráfico ou do número, em fundo afundado e sem moldura. Calmo, porque aparece
+em todo painel de análise: "O seu número" em `--text` (é conclusão) e, depois
+de um respiro, "O que mede" e "Como ler" um tom abaixo (é explicação); os
+rótulos na tinta apagada; a frase até 70 caracteres por linha. Ao ligar o
+"Como ler", as duas linhas voltam com um fade:
+
+| Linha | O que diz | Regra de escrita |
+|---|---|---|
+| **O seu número** | O que o número da pessoa significa, em linguagem comum e com a comparação. | Sai de função pura testada da tela (`<área>Story.ts`), como o título-conclusão. Começa pelo sujeito ("A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa"). Com o olho fechado, R$ passa por `useMoney()`. |
+| **O que mede** | O que a análise mede, em uma frase. | Sem sigla solta e sem fórmula (a fórmula fica no ⓘ). "O tamanho do sobe e desce do valor de um dia para o outro, levado para o ano." |
+| **Como ler** | A escala: o que quer dizer mais, menos, perto de zero, acima de um. | Diz os dois lados e o limite da medida ("mede o tamanho da oscilação, não o sentido"). Faixa só quando é da própria medida (correlação de −1 a 1), nunca um juízo ("acima de 20% é arriscado"). |
+
+- **Nunca conselho**: nada de "reduza", "diversifique mais", "está alto demais".
+  Comparar com uma referência (o Ibovespa, o CDI, a própria meta) pode; dizer se
+  isso é bom ou ruim, não.
+- **À vista por padrão.** "Explicação é sob demanda" (layout.md § 2) continua
+  valendo para texto que se lê uma vez; a leitura de uma análise não é esse
+  texto: sem ela o número não se entende. Para quem já sabe ler, o botão
+  **"Como ler"** (`HowToReadToggle`, nas ações do cabeçalho de cada tela de
+  análise e na página Glossário; uma pílula neutra com uma chave desenhada que
+  diz o estado pela posição da bolinha, não só pela cor) esconde "O que mede" e "Como ler" em **todas**
+  as telas de uma vez, e a escolha é lembrada
+  (`localStorage["prumo.how-to-read"]`). **"O seu número" fica sempre**: é
+  conclusão, não explicação.
+- **Não repete o título.** O título-conclusão do painel diz o fato com o
+  número; "O seu número" diz o que ele significa para quem não conhece a
+  medida. Se as duas frases ficarem iguais, o título já basta e a linha sai.
+- **Um por painel de análise**, no fim do corpo. A explicação do método (a
+  fórmula, de onde vem o dado, a ressalva) continua no ⓘ do painel.
+- Ordem das perguntas ao montar uma tela de análise: o que a pessoa quer saber
+  (o título), o que o número dela significa (O seu número), o que é isso (O que
+  mede), como se lê (Como ler), de onde vem (ⓘ).
+- **Exemplo em dinheiro, sempre sobre R$ 100.** "O seu número" traduz o
+  percentual num valor que se imagina ("no pior momento, cada R$ 100,00 que a
+  carteira valia no pico valia R$ 93,15"; "num pregão comum, cada R$ 100,00
+  subiu ou caiu cerca de R$ 0,53"). Nunca sobre o patrimônio da pessoa. O valor
+  passa por `useMoney()`: **com o olho fechado a frase sai em percentual**
+  ("valia 6,85% menos que no pico"), sem R$ nenhum (a máscara no meio da frase
+  não diria nada).
+- **As linhas fixas ficam num arquivo da tela** (`features/risk/riskHowTo.ts`,
+  `features/performance/performanceHowTo.ts`), sem R$ e sem termo marcado
+  (somem com o botão "Como ler": o `Term` fica no rótulo, no cabeçalho da
+  coluna ou no subtítulo, que não somem). Um teste varre as fixas e as
+  montadas contra palavras de conselho e de juízo (`ADVICE`, em
+  `test/riskPages.ts`): mandar fazer, "alto", "baixo", "demais", "bom",
+  "ruim", "arriscado", "melhor". "Pior momento" (o fundo da queda) é a única
+  exceção.
+- **O ⓘ do painel deixa de se chamar "Como ler…"** onde há `HowToRead`: vira
+  "Como se calcula…" (é o método; a leitura está à vista).
+
 ## Telas
 
-Celular primeiro. No celular, barra de abas embaixo; de 960 px para cima, um
-trilho à esquerda — estreito (84 px, ícone com o nome embaixo) até 1599 px e
-com o nome ao lado do ícone a partir de 1600 px. O conteúdo vai até 1680 px
+Celular primeiro. No celular, barra de abas embaixo (as seis áreas principais,
+com o nome); de 960 px para cima, um trilho à esquerda com as onze áreas —
+estreito (84 px, ícone com o nome embaixo) até 1599 px e com o nome ao lado do
+ícone a partir de 1600 px. As páginas de cada área ficam na subnavegação, no
+alto do conteúdo. O conteúdo vai até 1680 px
 nas telas redesenhadas (`<Page>`) e fica na coluna de 1100 px nas outras. A
 grade, a densidade, a tabela compacta e quando usar ⓘ, recolher ou folha
 estão em [layout.md](layout.md).
 
 ### Navegação
 
-- A barra lista as telas de `APP_ROUTES` (`frontend/src/app/routes.tsx`): tela
-  nova é **uma linha** nessa lista, e a barra (que reparte a largura entre
-  quantas houver), o título da aba, o `aria-current` e o roteamento saem dela.
-  Hoje: Aportar, Carteira, Renda, Agenda, Desempenho, Análise, Ajustes. As
-  sete abas com nome pedem ~75 px cada ("Desempenho" é o mais largo): a barra
-  de baixo vai até 560 px e, abaixo de 600 px de janela (celular), só a aba
-  aberta mostra o nome e fica com a largura dele; as outras dividem o resto só
-  com o ícone, e o nome de todas continua no link para o leitor de tela.
-- Ajustes agrupa **seções** (`SETTINGS_SECTIONS`,
-  `frontend/src/features/settings/sections.ts`): Metas por classe, Critérios,
-  Objetivos, Análise, Importar da B3, Impostos, Alertas, Proventos automáticos
-  e Carteiras (§ 14). Seção nova também é uma linha. Com espaço (≥ 1000 px de conteúdo), a lista
-  de seções é uma **coluna à esquerda**, fixa ao rolar, e a seção ocupa o
-  resto; mais estreito (celular, iPad em pé), as seções viram **pílulas numa
-  linha só** que rola de lado, com a seção aberta trazida à vista. Os links
-  têm `aria-current="page"` na atual; cada seção tem endereço próprio
-  (`#/ajustes/metas`, `#/ajustes/criterios`, `#/ajustes/objetivos`, `#/ajustes/analise`,
-  `#/ajustes/importar-b3`, `#/ajustes/impostos`) e uma seção por vez na tela.
-- Os links antigos `#/metas` e `#/criterios` seguem valendo: abrem a seção
-  certa de Ajustes e trocam o endereço pelo novo, sem entrada nova no
-  histórico (`LEGACY_ROUTES` em `lib/route.ts`). O mesmo vale para a seção que
-  mudou de nome: `#/ajustes/saude` (a Saúde da carteira) abre `#/ajustes/analise`
-  (`LEGACY_SECTIONS`).
+A arquitetura de informação mora em `NAV_AREAS` (`frontend/src/app/routes.tsx`):
+onze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
+responde uma pergunta de quem usa; página é o segundo nível e tem nome e
+endereço próprios. Página nova é **uma linha** nessa lista: o trilho, a barra
+do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
+`aria-current` e o roteamento saem dela.
+
+| Área (a pergunta) | Páginas | Endereço |
+|---|---|---|
+| **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
+| **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
+| **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco · Risco: o que anda junto · Risco: de onde vem | `#/desempenho` · `#/desempenho/risco` · `…/risco-anda-junto` · `…/risco-de-onde-vem` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
+| **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
+| **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
+| **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
+| **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Alertas · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/alertas` · `…/proventos-automaticos` |
+| **Tudo** — o que o Prumo faz, e o que cada termo quer dizer? | Todas as funções · Glossário | `#/tudo` · `#/tudo/glossario` |
+
+#### Nada escondido
+
+Funcionalidade que a pessoa não acha é só custo. As regras:
+
+1. **Toda funcionalidade tem nome visível na navegação**, e o nome é o que a
+   pessoa procura ("Reserva de emergência", "Risco", "Rastreador"), nunca uma
+   sigla solta nem o nome interno.
+2. **Até dois cliques de qualquer tela**: a área (primeiro nível, sempre à
+   vista) e a página (segundo nível, à vista dentro da área). No celular, o que
+   não cabe na barra de baixo está a dois toques por "Tudo".
+3. **Link de cabeçalho não é navegação.** Página irmã não mora num link solto
+   nas ações do `PageHeader` ("Risco →", "Rastreador", "Voltar à análise"): mora
+   na subnavegação. No cabeçalho só fica o atalho de contexto que leva um dado
+   junto ("Comparar" já com o ativo, "Ajustar as regras" a partir da Análise).
+4. **Ajustes é só ajuste**: o que a pessoa configura uma vez e raramente revê
+   (metas, critérios, regras, alertas, proventos automáticos). O que ela *usa*
+   (objetivos, calculadoras, impostos, importar, gerenciar carteiras) tem lugar
+   pela pergunta que responde.
+5. **Uma opção dentro de uma tela não esconde uma função.** Função com
+   resultado próprio (cada calculadora) é página, não opção de um seletor
+   dentro de outra tela. O seletor (`Segmented`) continua sendo para *visões do
+   mesmo dado* (§ "Mais de uma visão do mesmo dado").
+6. **O que mora dentro de uma folha também tem nome**: as seções da folha do
+   ativo e os botões de toda tela estão no mapa de "Tudo" (`INNER_FEATURES`, em
+   `features/guide/featureMap.ts`), com o caminho para chegar. Função nova dentro
+   de folha é uma linha lá.
+7. **Dividir vale, recolher não.** Tela longa pode virar duas páginas com nome
+   na subnavegação; sanfona fechada, link discreto e aba sem nome não valem
+   (§ "Recolher, cortar ou apagar conta como tirar").
+
+A conferência é por teste (`app/navigation.test.tsx`): cada área lista todas as
+suas páginas pelo nome, com o endereço de cada uma; nenhum nome é sigla solta;
+e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
+
+#### Os dois níveis
+
+- **Primeiro nível, as áreas** (`NavBar`). De 960 px para cima, o trilho à
+  esquerda traz as onze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
+  lado a partir de 1600 px). "Tudo" fica por último, com um respiro: não é uma
+  área como as outras, é o mapa delas. No trilho estreito cada item tem 48 px de
+  altura, e as onze cabem em 900 px de janela com o seletor de carteira em cima
+  e o olho e o tema embaixo; em janela baixa (até 820 px de altura: notebook de
+  768 px, iPad pequeno deitado) os itens encolhem para 40 px e continuam todos à
+  vista, e abaixo disso a lista rola por dentro. No **celular**, a barra de
+  baixo traz seis (`primary`): Aportar, Carteira, Renda, Agenda, Desempenho e
+  Tudo, **todas com o nome à vista** (antes, só a aba aberta mostrava o nome);
+  cabem inteiras de 320 px para cima (em 390 px cedem o recheio e o vão; a letra
+  só cede abaixo de 380 px). Numa área que não está na barra, "Tudo" leva o
+  realce (foi por ela que se chegou) e a subnavegação diz o nome da área.
+- **A Agenda é área própria**, a um clique, no endereço de sempre (`#/agenda`),
+  e está na barra do celular: é consulta do dia a dia ("o que cai esta
+  semana?"), e a dois toques ela custaria mais do que as outras cinco que ficam
+  em "Tudo" (Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
+  ocasional.
+- **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
+  do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
+  (`aria-current="page"` e o traço dourado, que desliza de uma aba à outra e,
+  ao trocar de área, nasce no lugar). Estreita, a linha **quebra** em vez
+  de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar,
+  Impostos) não tem a linha. As abas são texto com traço, não pílula
+  cheia: a placa é do trilho e o dourado cheio, do botão principal da tela.
+- **Uma marca por nível.** A área de agora é uma **placa neutra** um passo
+  acima (`--surface-raised`, a mesma do escolhido do `Segmented`) com o **fio
+  de prumo** dourado na borda (de pé, à esquerda, no trilho; deitado, no alto,
+  na barra do celular); a página de agora é o traço dourado sob o nome. Nada
+  de bloco dourado cheio na navegação: ele era o elemento mais forte de toda
+  tela e disputava com o botão principal. Ponteiro: fundo `--surface-hover` e
+  tinta `--text` (só onde há ponteiro); na aba, um traço neutro de prévia.
+  Pressionado: o item encolhe a 0,96 em 90 ms. Foco: o anel do produto **por
+  dentro** do item e da aba (a lista do trilho rola por dentro e cortava o
+  anel afastado).
+- **O seletor de carteira** no trilho tem contorno (as áreas não têm) e uma
+  linha fina o separa da lista: é um controle, não uma área, e não pode
+  parecer a placa da área de agora. O nome vai inteiro em até duas linhas
+  ("Aposenta-doria"), em vez de "Aposenta…".
+- **No celular**, a marca, o seletor, o olho e o tema flutuam no alto; o fundo
+  da página esmaece embaixo deles (80 px), para o texto que rola não passar
+  por trás dos botões. A barra de baixo sobe ao aparecer; o nome das áreas no
+  trilho entra de novo quando ele troca de estreito para largo.
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
+  não tem a linha. As abas são texto com traço, não pílula
+  cheia: o dourado cheio é do trilho e do botão principal da tela.
+- **A primeira página** de uma área de mesmo sentido mora no endereço da área
+  (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
+  (`#/ajustes` abre Metas por classe).
+- **O título da aba do navegador** diz a página e a área ("Risco · Desempenho ·
+  Prumo"; "Aportar · Prumo" quando são a mesma coisa).
+- **A abertura continua sendo Aportar.** É a tarefa do produto ("uma pergunta
+  por tela"), e um índice na abertura custaria um clique a mais na tarefa mais
+  frequente. O que o app faz está a um clique, em "Tudo".
+
+#### Tudo: o mapa e a busca
+
+`#/tudo` (`features/guide/AllFeaturesScreen.tsx`) lista **tudo o que o Prumo
+faz**: cada área com a pergunta que responde, cada página com uma linha dizendo
+o que faz (a `description` de `NAV_AREAS`), mais o que mora dentro da folha de
+cada ativo e os botões de toda tela. Sem caixa em volta de cada grupo: título,
+pergunta e lista.
+
+- **Busca** no alto: acha por nome, por sinônimo (`keywords`: "filtro" acha o
+  Rastreador, "declaração" acha o Imposto de renda) e por termo do glossário,
+  sem acento e sem caixa. As funções vêm antes dos termos; cada resultado diz
+  onde fica. Enter abre o primeiro; Esc limpa.
+- **Atalho**: `/` (fora de um campo) ou Ctrl/⌘ + K, de qualquer tela, abrem
+  "Tudo" com o foco na busca (`app/useSearchShortcut.ts`). Quem chega tocando em
+  "Tudo" não ganha o foco: no celular o teclado não sobe à toa.
+- **Frase de quem não sabe o nome**: "declarar o IR", "calcular minha reserva",
+  "trocar de tema" acham a função. As palavras de ligação (de, o, minha, como…)
+  não contam e cada palavra vale pela raiz ("declarar" acha "declaração"); todas
+  têm de aparecer no nome, nos sinônimos ou na descrição, e vem primeiro a
+  função com mais delas no nome (`searchStems`, `featureMap.ts`). Vem depois das
+  buscas por nome, sinônimo e descrição.
+- O grupo "Em toda tela" (o mais longo) ocupa duas colunas do mapa, em duas
+  listas, quando a página tem duas colunas ou mais.
+- Sem resultado, a tela diz o que tentar e oferece limpar a busca.
+
+#### Endereços antigos
+
+Todo endereço que já existiu continua abrindo: `LEGACY_PATHS`
+(`lib/route.ts`) leva o começo do endereço antigo ao novo, o resto do caminho e
+a consulta seguem junto, e o endereço é trocado sem entrada nova no histórico.
+
+| Antes | Agora |
+|---|---|
+| `#/renda/agenda` (durou só a revisão: a Agenda chegou a morar na Renda) | `#/agenda` |
+| `#/analise/comparar?ativos=…` | `#/mercado/comparar?ativos=…` |
+| `#/analise/rastreador` | `#/mercado/rastreador` |
+| `#/analise/seguidos` | `#/mercado/seguidos` |
+| `#/analise/ativo/<SÍMBOLO>` | `#/mercado/ativo/<SÍMBOLO>` |
+| `#/ajustes/objetivos` (e as calculadoras dentro dela) | `#/planejar/objetivos` (cada calculadora com a sua página) |
+| `#/ajustes/impostos` | `#/impostos` |
+| `#/ajustes/importar-b3` | `#/carteira/importar-b3` |
+| `#/ajustes/carteiras` | `#/carteira/gerenciar` |
+| `#/metas`, `#/criterios` | `#/ajustes/metas`, `#/ajustes/criterios` |
+| `#/ajustes/saude` | `#/ajustes/analise` |
+
+Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/agenda`, `#/desempenho`,
+`#/desempenho/risco`, `#/analise`, `#/analise/resultados` e as outras páginas
+de Ajustes. As referências de preço ganharam página (`#/analise/referencias`)
+sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
+de Ajustes. O Risco virou três páginas, e a primeira ficou no endereço de
+sempre (`#/desempenho/risco`); as outras duas são endereços novos.
+
 - No canto (junto do tema; na barra do desktop) ficam o **olho** e o tema.
+  O nome de cada um está **à vista** onde só há o ícone (trilho estreito e
+  celular): `NameTip` (`components/NameTip.tsx`), no lugar do `title`, que não
+  existe no toque. Abre ao passar o ponteiro, ao chegar com o teclado (só foco
+  de teclado) e, no toque, por 2,2 s depois de tocar, já com o estado novo
+  ("Valores ocultos · mostrar", "Tema claro · trocar"); Esc fecha. O balão é
+  `aria-hidden` (o botão já tem o nome dele) e não existe de 1600 px para cima,
+  onde o nome está escrito ao lado do ícone.
 
 ### 1. Aportar (abertura)
 
@@ -378,7 +904,8 @@ estão em [layout.md](layout.md).
    - **Caixa**, logo abaixo do campo, quando há saldo: "+ R$ 812 em caixa —
      **Incluir**". Incluir soma o saldo ao valor digitado; "Tirar" desfaz; digitar
      um valor menor que o caixa incluído desfaz a inclusão (o caixa nunca passa
-     do aporte). Um recolher, "De onde vem esse caixa", diz quanto vem de
+     do aporte). Na mesma linha do caixa, o botão "De onde vem" (nome
+     acessível "De onde vem esse caixa", `aria-expanded`) abre embaixo quanto vem de
      proventos recebidos e de vendas, quanto os aportes já usaram e os movimentos
      mais novos, cada um com o sinal escrito. Um ⓘ na linha do caixa ("Como o
      caixa entra no aporte") diz desde que dia a conta vale e lembra que, para
@@ -387,6 +914,9 @@ estão em [layout.md](layout.md).
      caixa" e o saldo baixa. Com o aporte parcial (só parte do plano
      registrada) o caixa é gasto primeiro e nunca passa do registrado: `cash_used`
      = o menor entre o caixa incluído e a soma dos marcados.
+   - Com o valor zerado, uma frase sob o campo diz por que "Calcular" está
+     desligado ("Digite quanto vai aportar para ver o que comprar"; é a
+     descrição acessível do botão) e sai assim que há valor.
 3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte.
 4. Botão **Calcular** (Enter também calcula). Com o plano na tela, ele vira
    **Recalcular**, secundário (contorno, sem dourado): a ação principal passa a
@@ -429,7 +959,10 @@ estão em [layout.md](layout.md).
      nome existe em todo cartão (vazia no título do Tesouro), então o valor e
      as cotas caem na mesma altura lado a lado; as referências "Sem teto" e o
      "Comprei" vão para o rodapé do cartão.
-   - Abaixo, dois painéis lado a lado: **Avisos (N)** e **Seus objetivos**.
+   - Abaixo, dois painéis lado a lado: **Avisos (N)** e **Seus objetivos**. O
+     subtítulo dos avisos diz do que eles falam ("teto, nota, limite, cotação ou
+     classe sem ativo") e é onde "teto" e "nota" ganham o `Term`, uma vez para o
+     painel; os avisos continuam frases inteiras, sem marca no meio.
    - Avisos em linguagem simples (no painel largo, a ação fica à direita da
      frase, na mesma linha; no estreito, embaixo dela) ("Ações Internacionais está abaixo da meta,
      mas você não tem nenhum ativo lá — R$ 37.800 ficaram sem destino"), cada
@@ -491,8 +1024,9 @@ estão em [layout.md](layout.md).
 
 ### 2. Carteira
 
-**A pergunta da tela é "A carteira está na meta?"**, e a resposta vem no
-`summary` do cabeçalho, pela regra do título da distância
+**A pergunta da tela é "A carteira está na meta?"**, e a resposta é o título
+do primeiro painel, logo abaixo do cabeçalho (o `summary` não repete a frase;
+sem metas, ele diz o que fazer), pela regra do título da distância
 (`features/portfolio/portfolioStory.ts`, `goalTitle`): "Renda Fixa está 34,8
 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo." A classe mais
 longe da meta, no sentido dela; com outra a 5 p.p. ou mais no sentido oposto,
@@ -500,18 +1034,31 @@ ela entra junto; todas a até **0,5 p.p.** (a mesma folga do selo "abaixo do
 ideal", `IDEAL_TOLERANCE`): "Todas as classes estão na meta". Sem meta
 nenhuma, o resumo diz isso e leva às Metas.
 
-- Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e os botões
+- **Duas páginas** (revisão de usabilidade, F1; decisão do dono: tela longa
+  vira página com nome, nada recolhido): **Carteira › Posições** (`#/carteira`)
+  responde "está na meta?" — a distância da meta, o resumo dos números, as
+  classes com os ativos, as altas e baixas de hoje e o histórico de aportes;
+  **Carteira › Composição** (`#/carteira/composicao`) responde "do que a carteira
+  é feita?" — o diagrama da composição (aberto), os setores de cada classe, a
+  concentração, o lucro × prejuízo por posição e a distância da meta no tempo.
+  O histórico de aportes fica em Posições (aberto, no fim da coluna da direita):
+  é o livro dos aportes e ainda é curto; se crescer a ponto de pesar, vira a
+  página `Carteira › Aportes`.
+- Layout de Posições (docs/layout.md § 7.3 e § 22): `<Page>` com a pergunta e os botões
   **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
-  PDF, `docs/painel.md`) e **Adicionar ativo** (o primário) no cabeçalho, **uma faixa só de cinco números** e, abaixo,
-  a grade `main-aside`: à esquerda um painel por classe; à direita, no topo, a
-  **Distância da meta**, depois as **altas e baixas de hoje** (abertas), os
-  setores, o histórico de aportes recolhido e as classes sem meta e sem ativo
-  (chips). A **Composição** fecha a tela, recolhida (decisão do dono).
-  No DOM (e no celular) a Distância da meta vem antes das classes: é a resposta;
-  com duas colunas ela vai para o topo da direita por `grid-template-areas`.
-  Em 1440×900 a tela mede ~1,65 (antes da revisão 2,06; ~1,37 com as altas e
-  baixas recolhidas, o que o dono contou como tirar).
-- **A faixa** (cartões de vidro, cada um uma região com nome):
+  PDF, `docs/painel.md`) e **Adicionar ativo** (o único primário) no cabeçalho e, abaixo,
+  a grade `main-aside` com quatro áreas: no alto, **a resposta** — a
+  **Distância da meta**, à esquerda — e, ao lado, **o resumo** (os cinco números
+  num bloco só, com a mesma altura); embaixo, um painel por classe à esquerda
+  (com as classes sem meta e sem ativo em chips no fim) e, à direita, as
+  **altas e baixas de hoje** e o **histórico de aportes**, abertos. No DOM e no
+  celular a ordem é a mesma: resposta, resumo, classes, o dia, o histórico.
+  Em 1440×900 a tela mede ~1,9 (antes ~2,6 com a história e a composição
+  embaixo); no celular ~3,8 (antes ~7,0).
+- **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
+  cada número é uma região com nome, sem moldura própria; o patrimônio em
+  destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
+  quatro numa linha quando o bloco passa de 620 px):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
@@ -527,8 +1074,8 @@ nenhuma, o resumo diz isso e leva às Metas.
     do ideal; some sem nenhum ativo que receba aporte).
   - "Proventos no mês" e "Aporte no mês" **saíram** (decisão do dono): estão na
     Renda e no histórico de aportes.
-  - No celular, duas por linha: patrimônio e resultado do dia na linha inteira,
-    rentabilidade e lucro lado a lado, a Análise embaixo.
+  - No celular, o mesmo bloco, logo abaixo da resposta: o patrimônio na linha
+    inteira e os outros quatro dois a dois.
 - **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
   conclusão do resumo; o subtítulo "Fatia de hoje menos a meta, em p.p.; até
   0,5 p.p. é na meta". Uma barra divergente por classe a partir da meta (o
@@ -555,15 +1102,22 @@ nenhuma, o resumo diz isso e leva às Metas.
   (`components/privacy.test.tsx`, congelado) lê quantidade e "da classe" no
   próprio botão da linha. Classe sem ativo diz "Tem meta e nenhum ativo." (o
   resto no ⓘ) com o botão Adicionar; classes sem meta e sem ativo ficam numa
-  linha de chips, na coluna da direita.
-- **Setores** (`SectorBreakdown`): o título conta o maior setor da classe
+  linha de chips, depois das classes.
+- **Cabeçalho das colunas**, uma vez por classe, em cima da lista de ativos:
+  "Ativo · Quantidade · preço · PM · Valor · Rentabilidade · Fatia da classe ·
+  ideal · Nota". É onde **PM**, **ideal** e **Nota** ganham o `Term` (uma vez
+  por bloco), em vez de uma marca em cada linha; em "Todas" sai o "ideal". No
+  painel estreito as colunas empilham na linha e o cabeçalho vira uma linha só
+  de rótulos.
+- **Setores** (`SectorBreakdown`, em Carteira › Composição, um painel por
+  classe, abertos também no celular): o título conta o maior setor da classe
   ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
   horizontais ordenadas, cinza, com o maior em dourado ("Outros setores" e
   "Sem setor" no fim, em cinza); a rosca com a lista é a outra visão (chave
   `carteira.setores`). Com um setor só (100%), só a frase, sem desenho.
 - **História da carteira** (`GoalHistoryPanel`, `ConcentrationPanel`,
-  `PositionsResultPanel`; método em `docs/painel.md`), abaixo da grade das
-  classes, abertos: a **distância da meta ao longo do tempo** na largura inteira
+  `PositionsResultPanel`; método em `docs/painel.md`), em Carteira ›
+  Composição, depois do diagrama e dos setores, abertos: a **distância da meta ao longo do tempo** na largura inteira
   (pequenos múltiplos por classe com meta, mesma escala, a meta tracejada; a
   **soma** é a outra visão; o título conta a classe mais longe da meta e o que
   ela fez) e, lado a lado, a **concentração** (hoje: barra empilhada com os cinco
@@ -572,10 +1126,14 @@ nenhuma, o resumo diz isso e leva às Metas.
   e em R$; destaque neutro, o sinal escrito diz o sentido). Nenhum usa seta ▲▼ (o
   teste de privacidade congelado as proíbe com o olho fechado): a comparação com
   o começo do histórico é escrita em palavras.
-- **Composição** (Sankey), recolhida no fim da tela, na largura inteira: o
-  título conta o maior item do último nível ("Tesouro IPCA+ 2035 é 69,8% da
-  carteira"); o diagrama e as barras empilhadas são as duas visões (chave
-  `carteira.composicao`; no celular só as barras); a tabela num recolher.
+- **Composição** (Sankey), **aberta no alto de Carteira › Composição**
+  (decisão do dono, 2026-12-01: a de deixá-la recolhida deixou de valer), na
+  largura inteira: o título conta o maior item do último nível ("Tesouro IPCA+
+  2035 é 69,8% da carteira"); diagrama, barras empilhadas e **tabela** são as
+  três visões do seletor (chave `carteira.composicao`); no celular o diagrama
+  sai e ficam barras e tabela. A resposta da página (`compositionAnswer`) fica
+  no nível das classes para não repetir o título do diagrama: "10 ativos em 4
+  classes; Renda Fixa é a maior, com 69,8% da carteira".
 - **Atual × ideal por ativo.** Sob cada ativo que recebe aporte (nota > 0 e
   preço), uma barra fina com um traço no ideal, e o texto "25,3% da classe ·
   ideal 30,0%". O ideal é a fatia `nota ÷ soma das notas` que o motor usa
@@ -603,18 +1161,30 @@ nenhuma, o resumo diz isso e leva às Metas.
   sugerida em chips (troca com um toque), informa a quantidade, pronto. Para
   renda fixa: nome + valor, ou "Tesouro Direto" (busca pelo nome, quantidade
   fracionária, preço automático).
-- Tocar num ativo abre a **folha larga** (`Sheet size="wide"`, ~1,0–1,2 do
-  tamanho da folha; antes 1,9–2,4), em duas colunas: à esquerda o resumo
-  ("Hoje" e a nota ao vivo), a quantidade com stepper, a chave **Usar preço
-  manual** e a linha **Teto de preço** lado a lado, o imposto e o checklist em linhas
-  (pergunta e sim/não na mesma linha; a resposta marcada leva o dourado da
-  escolha do app, igual no Sim e no Não, sem verde nem vermelho) ou o controle de nota manual (0–10) para
-  cripto e renda fixa; à direita os **Lançamentos** e os **Fundamentos**. As
-  dicas (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos,
-  o que são os lançamentos) são ⓘ; a do imposto fica à vista porque muda com a
-  escolha. **Salvar** e **Remover da carteira** ficam numa barra que acompanha a
-  rolagem. A folha do checklist aberta do plano (`RateAssetSheet`) é a mesma.
-  Abaixo de 640 px de largura a folha volta a uma coluna.
+- Tocar num ativo abre a **folha larga** (`Sheet size="wide"`), com as partes
+  em **abas com nome, sempre à vista** (revisão de usabilidade, F1): no alto o
+  resumo ("Hoje", o preço com a origem e a nota ao vivo, que acompanha o
+  checklist de qualquer aba) e a linha de abas — **Posição** (quantidade, "Negociado na B3", imposto; ao
+  lado, preço manual e teto), **Nota** (checklist em linhas, pergunta e sim/não
+  na mesma linha, ou a nota manual 0–10 em cripto e renda fixa), **Lançamentos**
+  (com "Transferir para outra carteira"), e, onde há fonte, **Fundamentos**
+  (indicadores, histórico anual, desconto de holding), **Proventos** (meses em
+  que costuma pagar; no FII, o número mágico), **Notícias** e **Imóveis** (FII).
+  As abas valem pela classe e pelo cadastro (`assetTabs`), nunca pelo dado que
+  ainda vai chegar, para a linha não piscar; parte sem dado diz o porquê no
+  lugar (fundo de papel: "o informe não lista imóveis"). Uma aberta por vez,
+  as outras montadas com `hidden` (o lançamento começado não se perde ao olhar
+  outra aba). Teclado: setas andam e abrem, Home e End vão às pontas. Estreita,
+  a linha de abas quebra em vez de rolar. A folha abre em Posição; aberta para
+  dar nota (do plano ou do cadastro), em Nota. O endereço guarda o ativo e a
+  aba (`#/carteira?ativo=KNRI11&aba=fundamentos`): o mapa de "Tudo" aponta para
+  a aba (`?aba=` sem ativo: a tela diz "Toque num ativo para abrir a folha
+  dele em …"), e fechar a folha limpa o endereço. **Salvar** e **Remover da
+  carteira** ficam na barra que acompanha a rolagem, fora das abas: o que se
+  mudou em Posição e em Nota é gravado junto, de qualquer aba. As dicas
+  (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos, o que são
+  os lançamentos) são ⓘ; a do imposto fica à vista porque muda com a escolha.
+  A folha do checklist aberta do plano (`RateAssetSheet`) é a mesma.
 - Teto de preço: uma linha "Teto de preço" com a explicação curta no ⓘ e, à
   direita, um botão com o teto de agora ("Sem teto", "Graham · R$ 9,50", "Valor
   próprio · R$ 10,00", "Graham · sem valor"; nome acessível "Mudar o teto de
@@ -723,6 +1293,11 @@ nenhuma, o resumo diz isso e leva às Metas.
 
 ### 3. Ajustes › Metas por classe
 
+- Sob o título, uma frase que apresenta os dois termos do controle: "Mova cada
+  <u>classe</u> até a meta que você quer; abaixo de cada uma, a distância de hoje
+  em <u>p.p.</u>" (`Term`, uma marca de cada; os "p.p." de cada linha não são
+  marcados). O título do painel **Limite por ativo** também é `Term`
+  (`limite-ativo`).
 - Perfis prontos (Conservador, Moderado, Arrojado) numa fileira de botões
   segmentados no cabeçalho, que preenchem as metas; a descrição de cada perfil
   fica num ⓘ ao lado ("O que cada perfil pronto faz") e a frase "os aportes vão
@@ -768,10 +1343,21 @@ nenhuma, o resumo diz isso e leva às Metas.
   ativo usa"); o selo dourado com a contagem saiu (dourado é dinheiro).
   Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
 - A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
+- Sob o título: "As perguntas do <u>checklist</u> de cada tipo de ativo. As
+  respostas viram a <u>nota</u> que reparte o aporte." (`Term` em `checklist` e
+  `nota`).
 
-### 5.1 Comparar ativos (`#/analise/comparar`)
+### 5.1 Mercado › Comparar ativos (`#/mercado/comparar`)
 
-Link "Comparar ativos" no topo da Análise. Painel de escolha (chips removíveis,
+Página de Mercado. O título é a pergunta ("Como os ativos escolhidos se
+comparam?") e o resumo diz quem está lado a lado e de que tipo ("ITSA4, KNRI11
+e HGLG11 lado a lado: 1 empresa e 2 fundos imobiliários";
+`compareSummary`), porque o destaque só compara empresa com empresa e fundo
+com fundo. A legenda do destaque ("maior" e "menor" marcam o maior e o menor
+valor de cada linha… não diz qual é melhor) fica à vista antes da tabela, com
+os mesmos selos das células. O nome de cada linha marca as siglas (P/L, P/VP,
+DY, VPA, LPA, CAGR) uma vez por bloco (em comum, empresas, fundos); o ⓘ da linha
+continua com a conta e o sentido do destaque. Painel de escolha (chips removíveis,
 busca de ticker, ativos da carteira ao alcance de um toque), tabela lado a lado
 em blocos (em comum, empresas, fundos) e rentabilidade comparada. O destaque é
 um selo neutro com a palavra "maior" ou "menor"; nunca verde ou vermelho. Reais
@@ -802,25 +1388,52 @@ bloco das empresas diz por quê, por ativo. Método em `docs/comparador.md`.
 
 Links "Rastreador" e "Seguidos" no topo da Análise; a página de um ativo abre
 pela busca de ticker, pelo rastreador e pelos seguidos
-(`#/analise/ativo/<SÍMBOLO>`). Método em `docs/mercado.md`.
+(`#/mercado/ativo/<SÍMBOLO>`). Método em `docs/mercado.md`.
 
-- **Rastreador** (`#/analise/rastreador`): o título da tela é a pergunta ("Que
+- **Rastreador** (`#/mercado/rastreador`): o título da tela é a pergunta ("Que
   papéis da B3 passam nos seus critérios?") e o resumo, a contagem
   (`marketStory.ts`). Painel "Seus critérios" com o seletor Ações | FIIs (a
   escolha é lembrada), uma faixa por indicador (mínimo, máximo, unidade e
   "incluir quem não tem o dado"; liquidez primeiro), setor e segmento como lista
-  que vira fichas, filtros guardados e a busca. Embaixo, a tabela inteira com
-  toda coluna ordenável pelo cabeçalho (`aria-sort`, seta escrita); nas ações o
-  setor vai sob o nome, para os 13 indicadores caberem em 1440 sem rolar de
-  lado. Nenhum número leva cor de bom ou ruim.
-- **Seguidos** (`#/analise/seguidos`): busca para seguir e a tabela (preço com a
+  que vira fichas e os filtros guardados. A busca de ativo saiu do painel (não
+  é critério): mora em Mercado › Página do ativo. Embaixo, a tabela inteira com
+  toda coluna ordenável (`aria-sort`, seta escrita); nas ações o setor vai sob
+  o nome, para os 13 indicadores caberem em 1440 sem rolar de lado. Nenhum
+  número leva cor de bom ou ruim.
+- **Siglas no rastreador**: cada indicador tem o seu termo do glossário
+  (`INDICATOR[…].term`). O nome por extenso do critério ("Preço sobre lucro
+  (P/L)") e o cabeçalho curto ("P/L") são o `Term`; o termo marca uma vez por
+  bloco (a "Margem EBITDA" ao lado da "Margem líquida" não repete a explicação;
+  `marked`). Com o nome virando `Term`, a **seta ao lado é o botão de ordenar**
+  ("Ordenar por Preço sobre lucro (P/L)", 24 px): um botão não vai dentro do
+  outro. Os cabeçalhos curtos não têm ponto de abreviação ("Margem líquida",
+  "Dívida/patrimônio", "Receita 5 anos", "Valor de mercado") e quebram em duas
+  linhas.
+- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
   origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
 - **Página do ativo**: eyebrow com tipo, setor e segmento; resumo "FORT3 está a
   R$ 42,00 (…), +5,00% sobre o fechamento de …"; ações Seguir/Seguindo
   (`aria-pressed`), Adicionar à carteira (ou "Na sua carteira"), Comparar; faixa
-  de números (preço, DY, P/L, P/VP, liquidez), Indicadores e Fundamentos lado a
-  lado e a rentabilidade comparada. Sem teto, referências de preço ou "comprar".
+  de números (preço, DY, P/L, P/VP, liquidez). Sem teto, referências de preço ou
+  "comprar".
+- **Página do ativo e seções da folha, uma ordem só**: indicadores e
+  fundamentos, histórico anual (com o desconto de holding), proventos (meses em
+  que costuma pagar e, no FII, o número mágico), notícias e, no FII, os imóveis.
+  A página fecha com a rentabilidade comparada, que a folha não tem. As abas da
+  folha (F1) seguem a mesma ordem.
+- **"—" com o motivo no lugar**: nos blocos de indicadores (Indicadores,
+  Fundamentos, a linha aberta do FII), o número que falta leva um ⓘ com o
+  porquê ("Por que o ROE está sem número"), que abre no toque e no teclado; a
+  nota sobre o "—" saiu do subtítulo. Nas tabelas longas (histórico anual,
+  rastreador), o "—" segue com o motivo no cursor e no leitor de tela, para a
+  tabela não virar uma fila de botões.
+- **Histórico anual sem rolar de lado**: os anos que não cabem na largura descem
+  para um segundo bloco com os mesmos indicadores ("de 2025 a 2018", "de 2017 a
+  2010"; `yearBlocks`, no máximo dois blocos de tamanho igual). Em 1440 não rola;
+  no celular e na folha, cada bloco ainda rola por dentro com o nome preso, bem
+  menos que a tabela inteira (1.542 → 734 px no celular). As siglas das linhas
+  (P/L, ROE, margem, EV/EBIT) marcam no primeiro bloco.
 - R$ passa por `useMoney()` em tudo: tabelas, resumo, faixa de números e
   leitor de tela (o campo de filtro mostra o que a pessoa digitou).
 
@@ -837,10 +1450,14 @@ que estão ok, e o número exato ao lado.
 Na tela (`AnalysisScreen`, `<Page>`), de cima para baixo (o desenho e as
 medidas estão em [layout.md](layout.md) § 7.5):
 
-- **Cabeçalho** em uma linha: o título, o ⓘ com a explicação da tela (o que é
-  cada dimensão e que regra sem dado não é falha) e os links **Comparar
-  ativos** (§ 5.1), **Resultados trimestrais** (§ 5.2) e **Ajustar as regras**
-  à direita.
+- **Cabeçalho**: o título é a pergunta da área ("A carteira está dentro das
+  suas regras?") e o `summary`, a resposta (`analysisAnswer`: "13 das 26
+  regras medidas passaram do seu limite: 6 em Diversificação."; "Está: as 26
+  regras medidas estão dentro dos seus limites."; sem o que medir, diz isso). O
+  ⓘ explica a tela; à direita, "Como ler" e **Ajustar as regras**. Referências
+  de preço e Resultados trimestrais são as outras páginas da área (abas).
+- **Proventos, não Dividendos**: a dimensão de renda se chama "Proventos", como
+  no resto do app (dividendos, JCP e rendimentos).
 - **Primeira dobra.** À esquerda, o **veredito** (`role="status"`), que é a
   resposta da tela: o prumo parado e "Nenhum ponto a ver" quando está tudo
   dentro dos limites; "N pontos a ver" com onde está a maior parte e de quantas
@@ -854,14 +1471,32 @@ medidas estão em [layout.md](layout.md) § 7.5):
   com a descrição completa. Embaixo, a diferença em p.p. e o link "Ver por
   classe na Carteira"; os limiares do Prumo (30% e 70% de renda variável) ficam
   no ⓘ. Sem ativos ou sem metas, diz o que falta.
+  O cartão do veredito traz o número em destaque ("13 pontos a ver"); a frase
+  com a conta é a do cabeçalho. Sem o que medir, ele diz o que fazer, com os
+  links ("Cadastre ativos", "defina as metas"). O perfil leva o "como ler" (o
+  que mede, os limiares de 30% e 70% como nome da mistura, não juízo) e o "p.p."
+  marcado.
   À direita, as **quatro pontuações** (`DimensionScores`: Diversificação,
-  Dividendos, Rentabilidade, Qualidade dos ativos), em 2 × 2 na tela larga e
+  Proventos, Rentabilidade, Qualidade dos ativos), em 2 × 2 na tela larga e
   lado a lado no iPad em pé: a **pontuação em número grande** ("62,5%"), o selo
   "N a ver" (ou "Tudo ok"), uma barra `role="meter"` neutra (pontuação não é
   dinheiro: o selo diz o estado) e o número exato ("5 de 8 regras ok · 2 regras
   sem dado, fora da conta"). O cartão inteiro é um botão
-  ("Ver as regras de Dividendos") que leva até a tabela da dimensão e põe o
-  foco nela.
+  ("Ver as regras de Proventos") que leva até a tabela da dimensão e põe o
+  foco nela. Embaixo das quatro, o "como ler" das pontuações: "O seu número" é
+  a dimensão com a menor pontuação (`scoresReading`), e a escala diz que regra
+  sem dado não conta como falha e que não é nota da carteira.
+- **As regras de cada dimensão, todas à vista, agrupadas pelo estado**
+  (revisão de usabilidade, F4): uma tabela por grupo — **Pontos a ver · 6**,
+  **Ok · 3**, **Sem dado · 1**, **Desligada · 1** —, com o estado no título do
+  grupo e no nome da tabela ("Pontos a ver em Diversificação: 6"), em vez de um
+  selo igual em cada linha: a coluna "Estado" saiu. Nada recolhido: as regras ok,
+  sem dado e desligadas, que ficavam num recolher, ficam abertas embaixo dos
+  pontos a ver. As tabelas do painel têm as mesmas larguras de coluna e o nome
+  das colunas só no primeiro grupo. A coluna "O que fazer" virou **"Onde ver"**
+  (o link é para a tela que mostra o dado; o texto inteiro continua no ⓘ). As
+  siglas das frases das regras (ROE, P/VP, FIIs, volatilidade) marcam uma vez
+  por dimensão (`TermText`). O desenho anterior, abaixo, fica como registro.
 - **Uma tabela por dimensão** (`DimensionCard` + `RuleTable`, sobre a
   `DataTable`). O cabeçalho repete a pontuação ("3 de 9 regras ok 33,3%") e o
   ⓘ diz o que a dimensão mede. À vista ficam **só os pontos a ver**, uma linha
@@ -898,7 +1533,14 @@ medidas estão em [layout.md](layout.md) § 7.5):
   medidas (preço em 12 meses e rentabilidade desde a compra), cada uma com
   "Mais subiram" e "Mais caíram" (até 3), o ícone, o nome e a variação **com
   sinal** (+18,40%, −12,80%); como cada medida é tirada fica no ⓘ.
-- **Referências de preço** (`ReferencesCard`): o aviso fixo (`role="note"`)
+- **Referências de preço** — página própria, **Análise › Referências de
+  preço** (`#/analise/referencias`, `ReferencesScreen`): o título é a pergunta
+  ("Que referências de preço os seus ativos têm?"), o resumo conta os ativos e
+  os tetos escolhidos (`referencesSummary`), "Como ler" no cabeçalho e, no fim
+  do painel, o "como ler" (O seu número: quantas referências têm valor hoje;
+  "referência pública, não recomendação"). A tabela e a escolha do teto não
+  mudaram (o teto é escolha da pessoa). Sem ação nem FII, o painel diz isso com
+  o link "Adicionar um ativo na Carteira". O `ReferencesCard`: o aviso fixo (`role="note"`)
   "Referência pública, não é recomendação: não diz se o ativo está barato, caro
   ou se vale comprar", em uma linha, na própria linha do título (entre o ⓘ e o
   link; quebra para baixo quando a largura não comporta); as fórmulas (com o
@@ -939,8 +1581,8 @@ medidas estão em [layout.md](layout.md) § 7.5):
     aviso de que o ativo fica fora do aporte até ele voltar a ter valor.
   - Célula sem valor mostra "—" e diz o motivo ao leitor de tela. Nada de
     "oportunidade", "compre", "preço justo", "barato/caro" ou "upside".
-- **De onde vêm os dados**, recolhido no fim: a fonte de setor de cada classe,
-  de quando é, se a última busca falhou (a falha aparece já na frase fechada:
+- **De onde vêm os dados**, aberto no fim (painel compacto): a fonte de setor de cada classe,
+  de quando é, se a última busca falhou (a falha aparece no subtítulo:
   "1 fonte falhou"), quantos ativos ficaram sem setor e por que os EUA não têm
   setor.
 
@@ -950,10 +1592,18 @@ Rentabilidade e Qualidade à direita; uma coluna no celular), um painel por
 dimensão com uma linha por regra: a frase corrida com o campo do limite no
 meio ("Nenhum ativo acima de [15] % da carteira"), só nas regras com limite
 editável, o porquê no ⓘ colado na frase e o interruptor à direita. "Voltar
-para 60%" aparece quando o limite não é o de fábrica. **Salvar regras** só
-habilita com mudança válida; com mudança por salvar, a barra de salvar
-acompanha a rolagem no desktop. O erro de um limite aparece na própria linha
-(`role="alert"`, `aria-invalid`). A Qualidade tem as suas oito regras (a de
+para 60%" aparece quando o limite não é o de fábrica. A **barra de salvar**
+(`components/SaveBar.tsx`) fica **presa embaixo** da janela o tempo todo, como o
+rodapé da folha do ativo (no celular, acima da barra de áreas), com a contagem
+do que mudou ("2 mudanças por salvar": uma regra conta uma vez, mesmo com ligar
+e limite; o Bazin e cada prêmio contam à parte, `countChanges`) e, quando o
+botão está apagado, o motivo ("Nenhuma mudança por salvar." ou "Corrija 1 campo
+para salvar."). **Salvar regras** é o botão principal da tela e só habilita com
+mudança válida; "Descartar mudanças" só aparece com o que descartar. O erro de
+um limite aparece na própria linha (`role="alert"`, `aria-invalid`). As siglas
+da frase (ROE, P/VP, EBITDA, FII, CDI…) levam `Term` **só na sigla**
+(`TermText`), uma vez por painel; o campo do Bazin e dos prêmios é nomeado por
+`aria-labelledby` (um botão de termo dentro de `<label>` não é HTML válido). A Qualidade tem as suas oito regras (a de
 recuperação judicial só liga e desliga). Um painel à parte, **Referências de
 preço**, guarda o **rendimento-alvo do Bazin** (% ao ano) e os **prêmios dos
 FIIs** (tijolo, sobre o juro real; papel, sobre o CDI líquido; em p.p., de 0 a
@@ -996,10 +1646,13 @@ está na lista. O resto da Análise mora em `styles/analysis.css`.
 
 ### 5.2 Análise › Resultados trimestrais
 
-`#/analise/resultados`, aberto pelo link **Resultados trimestrais** no
-cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção é
-`resultados`). Método em [resultados.md](resultados.md). Layout denso
-(`<Page>`); de cima para baixo:
+`#/analise/resultados`, página da área Análise. Método em
+[resultados.md](resultados.md). O título é a pergunta ("Como foi o último
+trimestre das suas empresas?") e o resumo, a resposta (`resultsSummary`); "Como
+ler" no cabeçalho. O painel do trimestre ganhou o subtítulo com "a/a" e "t/t"
+explicados (o termo do glossário "a/a e t/t") e a margem líquida marcada no
+cabeçalho; as bolhas, o "como ler" (O seu número: onde caiu a empresa que mais
+pesa, `bubblesReading`). Layout denso (`<Page>`); de cima para baixo:
 
 - **Cabeçalho**: eyebrow "Análise", título, ⓘ e o link **Voltar à análise**.
   Sob o título, a resposta da tela ("No trimestre mais novo, 4 de 5 empresas
@@ -1043,7 +1696,7 @@ cabeçalho da Análise (`AnalysisScreen` monta `ResultsScreen` quando a seção 
   as barras dos 12 meses (cinza, o mais novo em destaque; mês sem informe ou
   com número impossível como uma marca baixa e vazada, com o motivo no `title`). O ⓘ diz o que o informe mensal não tem (resultado do
   fundo, rendimento em reais) e onde está.
-- **Rodapé**: "Sem resultados (N)" recolhido (ETF, BDR, sem código CVM) e a
+- **Rodapé**: "N ativos sem resultados", aberto, com o motivo de cada um (ETF, BDR, sem código CVM) e a
   fonte com a data da conferência.
 
 Com o olho fechado, receita, lucro e valor patrimonial (na célula, no `title`
@@ -1069,14 +1722,19 @@ gráfico tem o título-conclusão montado por uma função de
   rendeu 96% do CDI: +13,95% contra +14,60%." (na queda, "a carteira caiu
   2,50%; o CDI rendeu +14,60%"; série mais nova que o período, "Desde
   27/03/2026, …"; sem dois fechamentos, nada). A resposta fica numa medida de
-  leitura (até ~62 caracteres por linha). À direita, nas ações, os chips de
-  período (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo; no celular,
-  duas linhas de três) e, separado deles, o chip-link **Risco →** (é
-  navegação, não ocupa o lugar da resposta). O período vale para todos os
+  leitura (até ~62 caracteres por linha). À direita, nas ações, o período
+  num `Segmented` (Mês · Ano atual · 12 meses · 2 anos · 5 anos · Tudo: uma
+  cápsula só, o escolhido numa superfície neutra que desliza; no celular,
+  duas linhas de três) e, depois de um respiro, o botão **Como ler**
+  (`HowToReadToggle`). O Risco é aba da subnavegação. O período vale para todos os
   painéis (menos o ano a ano, que é a série inteira); trocar o chip troca
   juntos a resposta, o título do gráfico e o primeiro número.
-- **Faixa de números** (`StatStrip`, uma linha no desktop, duas colunas no
-  celular): o primeiro é **o período escolhido**, com o rótulo do chip ("Em 12
+- **Um resumo só antes do primeiro gráfico** (revisão de usabilidade, fase 2):
+  os sinais vitais são a resposta da tela. A faixa de seis números que vinha
+  logo abaixo deles (doze caixas antes do primeiro gráfico) deixou de existir
+  como bloco: cada número foi para junto do gráfico que o desenha. Nada saiu.
+- **Os números da rentabilidade** (`StatStrip inset` em cima do gráfico
+  "Rentabilidade contra os índices", `.return-stats`): o primeiro é **o período escolhido**, com o rótulo do chip ("Em 12
   meses", "No ano", "No mês", "Em 2 anos", "Em 5 anos"): a rentabilidade
   assinada (`+13,95%`, sem cor) e, por baixo, o `Delta` contra o CDI do mesmo
   período, "▼ 0,57% abaixo do CDI (96% do CDI)", com a diferença composta de
@@ -1084,11 +1742,34 @@ gráfico tem o título-conclusão montado por uma função de
   (`excessOver`). Série mais nova que o período: "a série começa em
   DD/MM/AAAA" no detalhe. Ao lado, **Desde o início** (o do servidor); em
   "Tudo" os dois são o mesmo e fica um só. As datas e "o CDI rendeu +14,60%"
-  ficam no ⓘ do número. Depois **Patrimônio**, **Aplicado**, **Ganho** (o do
-  preço: no ⓘ) e **Proventos**.
+  ficam no ⓘ do número.
+- **Os números do patrimônio**, no painel "Patrimônio × aportado", em dois
+  grupos com nome (`role="group"`, o nome em sobrancelha): **Hoje**
+  (**Patrimônio**, **Aplicado**, **Ganho** e **Proventos**, desde o começo: a
+  ponta das duas linhas do gráfico, com o que cada um é no ⓘ) e a ponte do
+  período, com o nome do período do chip (`bridgeLabel`: "Em 12 meses", "No
+  mês", "Desde 27/03/2026", "Desde o começo").
 - **Os dois gráficos lado a lado** (`Grid cols={2}`, uma coluna abaixo de 640
-  px de conteúdo; 196 px de altura, 270 px em monitor largo): **Patrimônio ×
-  aportado** e **Rentabilidade contra os índices**.
+  px de conteúdo; 196 px de altura, 270 px em monitor largo): **Rentabilidade
+  contra os índices** primeiro (é a pergunta da tela; no celular vem logo
+  depois dos sinais vitais) e **Patrimônio × aportado** ao lado.
+- **Termos** (uma marca por bloco, § "Glossário e `Term`"): o subtítulo da
+  rentabilidade apresenta o **método de cotas** e cada índice do gráfico
+  ("Rentabilidade acumulada pelo método de cotas, contra CDI, IPCA, Ibovespa e
+  IFIX, de … a …"; a legenda é feita de botões de ligar e desligar, onde uma
+  marca não cabe); o da contribuição, **Contribuição** e **pontos
+  percentuais**; o dos 12 meses móveis, **12 meses móveis**. Nos sinais vitais
+  o rótulo "Oscilação" passou a **Volatilidade** (o mesmo nome do Risco; o
+  verbo "oscilar" fica nas frases), e os dois links do Risco abrem nele nos 12
+  meses (`#/desempenho/risco?janela=12m`), a janela do número.
+- **Como ler** (§ "Como ler"), no fim de dois painéis: **contribuição** ("Cada
+  R$ 100,00 que estava na carteira no começo virou R$ 113,95 em 12 meses; dos
+  R$ 13,95 de ganho, R$ 5,61 vieram de Renda Fixa, e Criptomoedas tirou
+  R$ 0,56.", `attributionReading`: ponto percentual é exatamente isso) e **12
+  meses móveis** ("Dos 13 períodos de 12 meses medidos, a carteira terminou
+  acima do CDI em 9; no mais recente (dez/2025 a nov/2026), ficou 0,57% abaixo
+  do CDI.", `rollingReading`; com menos de 12 períodos, só o mais recente,
+  dizendo que ainda são poucos). A tabela do ano a ano é consulta e não leva.
 - **Patrimônio × aportado**: o título diz o que o mercado fez com o dinheiro
   (`marketTitle`): "O mercado somou R$ 8,6 mil aos R$ 18 mil aportados em 12
   meses"; na baixa, "tirou R$ X dos R$ Y aportados"; com retirada no período,
@@ -1210,7 +1891,8 @@ gráfico tem o título-conclusão montado por uma função de
   `desempenho.md`); com a carteira no negativo, "A carteira caiu 2,50% em 12
   meses; o CDI rendeu +14,60%"; sem CDI que subiu, a rentabilidade sozinha; com
   a série mais nova que o período, "desde 27/03/2026". Embaixo, "Rentabilidade
-  acumulada, de 25/11/2025 a 25/11/2026". A carteira é a linha da mensagem
+  acumulada pelo método de cotas, contra CDI, IPCA, Ibovespa e IFIX, de
+  25/11/2025 a 25/11/2026" (cada termo com a marca). A carteira é a linha da mensagem
   (dourado, traço grosso, por cima), o CDI a referência (azul) e IPCA,
   Ibovespa e IFIX contexto (cinza, cada um com o próprio tracejado); o nome e o
   valor de cada linha ficam na ponta dela. Embaixo do gráfico, "Índices no
@@ -1246,15 +1928,94 @@ gráfico tem o título-conclusão montado por uma função de
   1,26 → 1,32, celular 3,48 → 3,64. Sem rolagem lateral da
   página; a tabela do ano a ano rola de lado por dentro só no celular.
 
-### 6.1 Desempenho › Risco (`#/desempenho/risco`)
+### 6.1 Desempenho › Risco (três páginas, a partir de `#/desempenho/risco`)
 
-Responde "sua carteira oscila mais que o Ibovespa?", e com ela quanto cada
-ativo oscilou, qual foi a maior queda e quanto os ativos andam juntos. Método
-em [`risco.md`](risco.md). Os títulos-conclusão saem de
-`features/risk/riskStory.ts` (testada em cada ramo). Entrada: o chip-link
-**Risco →** nas ações do cabeçalho do Desempenho; a volta é o chip **←
-Rentabilidade**. Quem integra transforma os links das subrotas numa
-subnavegação.
+Método em [`risco.md`](risco.md). Os títulos-conclusão e o "O seu número" de
+cada painel saem de `features/risk/riskStory.ts` (testada em cada ramo); as
+linhas fixas do "como ler", de `features/risk/riskHowTo.ts`.
+
+**Três páginas com nome, uma pergunta cada** (revisão de usabilidade, fase 2;
+decisão do dono: tela longa vira páginas com nome na subnavegação, nada
+recolhido). A tela única media 4,82 telas em 1440×900 e 13,78 no celular, e
+misturava três perguntas. Cada página é uma linha de `NAV_AREAS`, com a casca
+comum `RiskPage` (pergunta, resposta, janela, "Como ler", estados):
+
+| Página (aba) | Endereço | Pergunta e resposta (`summary`) | O que tem, na ordem |
+|---|---|---|---|
+| **Risco** | `#/desempenho/risco` (o de sempre) | "Sua carteira oscila mais que o Ibovespa?" · `riskAnswer` | a faixa de quatro números com o "como ler" da volatilidade; queda desde o pico; volatilidade móvel |
+| **Risco: o que anda junto** | `#/desempenho/risco-anda-junto` | "Seus ativos sobem e caem juntos?" · `togetherAnswer`: "Em 12 meses, os ativos andam em parte juntos: a correlação média dos pares é 0,30, numa escala de −1 a 1; o par que mais anda junto é BTC e ETH (0,81)." | correlação média por janela; pares que mais andam juntos; pares em sentido oposto (`Grid cols={3}`); a matriz inteira |
+| **Risco: de onde vem** | `#/desempenho/risco-de-onde-vem` | "De onde vem o risco da carteira?" · `sourcesAnswer`: "Com os pesos de hoje, a carteira teria oscilado 9,8% ao ano em 12 meses; BTC é quem mais pesa nisso: 11,1% do risco com 3,0% do peso." | as maiores partes do risco (1/3) e o risco × retorno (2/3), `Grid cols="aside-main"`; a tabela por ativo |
+
+- **A janela vale para as três** (`riskWindow.ts`, na memória: trocar de aba não
+  volta aos 12 meses; recarregar, sim). Um link pode dizer a janela
+  (`?janela=12m`, o dos sinais vitais): a página abre nela e limpa o endereço.
+- **A primeira página guarda o nome "Risco"** e o endereço antigo: é a que
+  responde a pergunta que a pessoa procura; as outras duas levam "Risco:" na
+  frente do nome, para a aba dizer de que são.
+- **Estados, iguais nas três**: carregando; erro com "Tentar de novo"; sem série
+  e sem ativo, "Ainda não há o que medir" com os links para a Carteira e a
+  importação (e sem resposta no topo); série sendo refeita, o aviso
+  (`role="status"`); "Todas", só leitura (nenhuma tem botão principal); olho
+  fechado, nenhum R$.
+- **Como ler em todo painel** (§ "Como ler"), no fim do corpo, e o botão **Como
+  ler** nas ações do cabeçalho das três. "O seu número" de cada um:
+  - **Volatilidade** (sob a faixa, `volatilityReading`): "Num pregão comum de
+    12 meses, cada R$ 100,00 da carteira subiu ou caiu cerca de R$ 0,53; no
+    Ibovespa, cerca de R$ 1,13." (a volatilidade do ano dividida por √252 é a
+    do dia.)
+  - **Queda desde o pico** (`drawdownReading`): "No pior momento de 12 meses,
+    cada R$ 100,00 que a carteira valia no pico valia R$ 93,15 (no Ibovespa,
+    R$ 87,60); o valor voltou ao pico em 21/05/2026." ("ainda não voltou ao
+    pico"; série que só subiu diz isso.)
+  - **Volatilidade móvel** (`rollingReading`): "Nos últimos 63 pregões, cada
+    R$ 100,00 da carteira subiu ou caiu cerca de R$ 0,50 num pregão comum; há 6
+    meses, cerca de R$ 0,69."; o "Como ler" diz por que a ponta não é o número
+    do topo.
+  - **Correlação média** (`averageReading`): "Em média, os ativos andam em
+    parte juntos: num pregão em que um sobe ou cai, os outros tendem a ir para o
+    mesmo lado, mas nem sempre. Em 12 meses andam mais juntos do que em 5 anos
+    (0,30 contra 0,24)." As palavras seguem as faixas da própria medida:
+    abaixo de 0,2 "quase não andam juntos", até 0,7 "em parte", daí "quase
+    sempre"; −0,2 ou menos, "tendem a andar em sentidos opostos".
+  - **Pares que andam juntos** (`pairReading`) e **opostos**
+    (`oppositeReading`): o primeiro par em palavras, pela força ("na grande
+    maioria dos pregões", "na maior parte", "a relação é fraca"); sem par que
+    passe de 0,2 (ou de −0,2), dizem que nenhum anda junto (ou oposto) de forma
+    clara. O "Como ler" dos pares explica as palavras da lista ("de 0,7 para
+    cima, fortemente…").
+  - **Matriz** (`matrixReading`): "Dos 561 pares, 353 andam juntos (0,2 ou
+    mais), 32 deles fortemente (0,7 ou mais); 206 não têm relação clara e 2
+    andam em sentido oposto (−0,2 ou menos)." **A régua da tinta é o "Como ler"
+    dela**, em tamanho de texto, sobre a frase que a explica (antes ficava
+    solta, em letra miúda, acima da matriz); desligado o "Como ler", a
+    explicação da tinta continua no ⓘ.
+  - **Risco × retorno** (`riskReturnReading`): "Mais à direita está ETH, quem
+    mais oscilou (82,0% ao ano), com retorno de +6,00%; mais à esquerda,
+    Tesouro Prefixado 2031 (7,1% ao ano), com +28,00%." (ensina os eixos com as
+    duas pontas do próprio desenho.)
+  - **Partes do risco** (`sharesReading`): "Os 5 ativos de maior parte
+    respondem juntos por 28,9% do risco com 17,8% do peso: pesam mais na
+    oscilação da carteira do que no valor dela."
+  - **Tabela por ativo** (`assetsReading`): "Dos 36 ativos, 34 têm preço
+    bastante para medir na janela e 34 entram na conta da parte do risco; os
+    outros dizem o motivo na própria linha."
+- **Termos** (uma marca por bloco): **Ibovespa** na resposta da primeira página;
+  **Janela** e **pregões** na linha que diz de quando a quando a janela vai (nas
+  três); **Volatilidade** e **Maior queda** no rótulo dos dois primeiros números;
+  **Queda desde o pico** e **últimos 63 pregões** (o termo "móvel") nos
+  subtítulos das duas linhas; **correlação** na resposta e no subtítulo (ou
+  título) de cada painel da segunda página; **Parte do risco**, **Volatilidade**
+  e **retorno** nos subtítulos da terceira e nos cabeçalhos da tabela.
+- **Nomes unificados** (`siglas.md`): no rótulo, **Volatilidade** ("Oscilação"
+  saiu dos rótulos; "oscilar" é o verbo das frases); **Maior queda** para o
+  número e **Queda desde o pico** para a linha no tempo ("Queda máxima" saiu);
+  **Rentabilidade** para a da carteira pelo método de cotas ("Retorno em 12
+  meses" da faixa virou "Rentabilidade em 12 meses"); "Retorno" fica no eixo do
+  risco × retorno e na coluna da tabela, com o termo.
+
+O detalhe de cada painel (cor, desenho, visões, vazios) continua abaixo, como
+era; onde ele diz "faixa", "ao lado do gráfico" ou "embaixo", vale a página e a
+ordem da tabela acima.
 
 - **Pergunta e resposta no topo**: sobrancelha "Desempenho", o título
   "Sua carteira oscila mais que o Ibovespa?" com o ⓘ (retrato do passado, com
@@ -1263,17 +2024,22 @@ subnavegação.
   da metade do Ibovespa (17,9%); a maior queda foi de 6,85%, já recuperada."
   ("ainda não recuperada"; "não houve queda na janela"; sem a volatilidade da
   carteira, nada). A resposta fica numa medida de leitura (até ~62
-  caracteres), para os chips da janela (6 meses · **12 meses** · 2 anos · 3
-  anos · 5 anos) caberem à direita. Embaixo, uma linha: "12 meses: do
+  caracteres), para a janela (6 meses · **12 meses** · 2 anos · 3 anos · 5
+  anos, no mesmo `Segmented` do período do Desempenho; no celular, três e
+  duas) caber à direita. Embaixo, uma linha: "12 meses: do
   fechamento de 26/11/2025 ao último fechamento guardado, 26/11/2026 (249
   pregões; o de hoje entra depois do fechamento)" — o fim é sempre um pregão
   até hoje, em Brasília.
-- **Faixa de quatro números** (`StatStrip`): **Volatilidade da carteira** ("8,4%
-  ao ano", com "Ibovespa 17,9% ao ano" embaixo), **Queda máxima** (assinada, com
-  "de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026" ou "ainda não
-  recuperou"), **Retorno em 12 meses** (com o do Ibovespa) e **Com os pesos de
-  hoje** (a volatilidade da carteira de hoje na janela e quanto dela está na
-  conta). Série curta ou mais nova que a janela: "histórico curto: N pregões"
+- **Faixa de quatro números** (`StatStrip`, primeira página): os dois da
+  pergunta primeiro, **Volatilidade** ("8,4% ao ano", com "Ibovespa 17,9% ao
+  ano" embaixo) e **Maior queda** (assinada, com "de 04/03/2026 a 08/04/2026;
+  recuperou em 21/05/2026" ou "ainda não recuperou"), os dois com o termo no
+  rótulo; depois o contexto, **Rentabilidade em 12 meses** (com a do Ibovespa)
+  e **Volatilidade com os pesos de hoje**, que diz no rótulo e no detalhe por
+  que difere da primeira ("se os pesos de hoje valessem os 12 meses inteiros",
+  e quanto da carteira está na conta; o ⓘ diz que é dela que sai a parte do
+  risco). Embaixo da faixa, no mesmo bloco, o "como ler" da volatilidade.
+  Série curta ou mais nova que a janela: "histórico curto: N pregões"
   e "a série começa em DD/MM/AAAA" escritos no detalhe, nunca número inventado.
 - **Queda desde o pico e volatilidade móvel** (`Grid cols={2}`, logo abaixo da
   faixa; o desenho do tempo vem antes do risco × retorno, que é o retrato da
@@ -1300,7 +2066,7 @@ subnavegação.
     pelo menos 20 pregões na janela"; sem a carteira (nova), só o Ibovespa, sem
     marca.
   - **Volatilidade móvel** (`RollingVolatilityPanel`, `volatilityTitle`): título
-    com a oscilação de hoje contra a de 6 meses atrás ("A oscilação da carteira
+    com a de hoje contra a de 6 meses atrás ("A volatilidade da carteira
     caiu de 11,2% para 8,0% ao ano em 6 meses"; mudança menor que 1 p.p. é
     "está em 8,6% ao ano, como há 6 meses (8,3%)"; linha com menos de 6 meses,
     só "está em 8,0% ao ano"). Subtítulo: "Volatilidade dos últimos 63 pregões,
@@ -1317,12 +2083,16 @@ subnavegação.
 - **Gráfico e destaques lado a lado** (`Grid cols="main-aside"`): o gráfico,
   que tem altura fixa, divide a linha com dois painéis compactos que repartem a
   altura dele (sem vão embaixo de nenhum lado, com 7 ou com 36 ativos):
-  - **Risco × retorno** (2/3): o título compara a oscilação da carteira com a
-    do Ibovespa pela razão carteira ÷ Ibovespa (`riskReturnTitle`): "A carteira
-    oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" (< 0,5 "menos da
-    metade do"; < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí
-    "2,3 vezes o"); sem o Ibovespa, só a carteira; sem a carteira, "Risco ×
-    retorno em 12 meses". A carteira é sempre o losango dourado. Duas visões no
+  - **Risco × retorno** (2/3, terceira página): o título conta quantos ativos
+    oscilaram mais que a carteira inteira (`riskReturnTitle`): "31 dos 34
+    ativos oscilaram mais que a carteira inteira (8,4% ao ano)" ("Os 7
+    ativos…", "Nenhum dos 7 ativos…"; com um ativo só, "ITSA4 oscilou 21,4% ao
+    ano; a carteira inteira, 8,4%"); sem a volatilidade da carteira ou sem
+    ativo no desenho, "Risco × retorno em 12 meses". (A comparação da carteira
+    com o Ibovespa, que era o título daqui, é a resposta da primeira página:
+    `riskAnswer`, pela razão carteira ÷ Ibovespa: < 0,5 "menos da metade do";
+    < 0,9 "menos que o"; até 1,1 "como o"; < 2 "mais que o"; daí "2,3 vezes
+    o".) A carteira é sempre o losango dourado. Duas visões no
     seletor do cabeçalho (`Segmented` "Ativos no gráfico", chave
     `risco.risco-retorno`, lembrada):
     - **Todos** (a que abre): cada ativo com o **nome à vista** e a **cor da
@@ -1432,9 +2202,81 @@ subnavegação.
   390×844 13,8 (11.676 px), tema escuro e claro, sem rolagem lateral da página
   nem texto cortado: a queda e a volatilidade dividem uma linha (411 px de
   altura) e a diversificação outra (uns 270 px).
+  **Em três páginas, com o "como ler"** (revisão de usabilidade, fase 2; antes
+  4,82 e 13,78 telas numa tela só): Risco 1,26 telas em 1440×900 e 3,57 no
+  celular (com o "Como ler" desligado, 1,06 e 2,79); o que anda junto 2,18 e
+  4,81 (1,83 e 3,66); de onde vem 3,24 e 11,47 (3,06 e 10,59: a tabela
+  inteira, 36 ativos, é o que pesa no celular). Nenhuma página passa da
+  tela única de antes, com a explicação ligada ou não; a matriz rola de lado
+  por dentro o mesmo que antes no celular (+985 px). Sem rolagem lateral da
+  página, nos dois temas.
 
-### 7. Ajustes › Importar da B3
+#### Acabamento das quatro páginas (revisão de usabilidade, fase 2, frente F3)
 
+O desenho de cada painel acima vale; isto é o que o acabamento acrescenta,
+com as primitivas de "Efeitos de gráfico":
+
+- **Período e janela** num `Segmented` (`.period-picker`, em
+  `performance.css`, que o Risco também importa): saiu o dourado do
+  `chip--quick` (é o atalho de valor do Aportar). O "Como ler" fica fora da
+  cápsula, 12 px adiante, e já não parece uma sexta opção.
+- **Trocar de período ou de janela** não apaga a tela: os números de antes
+  ficam (o pedido mantém o dado anterior) e recuam a 60% até os novos
+  chegarem (`.is-stale`). No Risco, os painéis da janela nova **entram de
+  novo** (`ViewSwap` pela janela do dado): as linhas se desenham, as barras
+  crescem, as bolhas surgem. No Desempenho, as linhas redesenham (já era
+  assim), as barras da contribuição deslizam ao valor novo e o mês a mês vai
+  ao valor novo pela mola.
+- **Números dentro de painel sem caixa**: os sinais vitais, o "Hoje" e a ponte
+  do patrimônio, os dois números da rentabilidade e a faixa do ano a ano
+  perderam o fundo afundado; separam-se por espaço e por um fio vertical fino
+  à esquerda de cada número (o da primeira coluna cai fora do recorte).
+- **Sinais vitais**: os seis traços se desenham em cascata (30 ms um do
+  outro); os links "Ver … →" ficam na tinta do texto e ganham o dourado, o
+  sublinhado e a seta que anda 3 px só no ponteiro e no foco.
+- **Mês a mês**: o mês apontado (ponteiro, toque ou as setas, com o
+  `aria-valuetext` mascarado) acende a coluna por trás, fica enquanto os
+  outros recuam, e o balão comum (`ChartTooltip`) lista aporte, mercado,
+  proventos e a soma. Saiu o `<title>` nativo, que duplicava o balão.
+- **Contribuição e correlação média**: a linha apontada fica e as outras
+  recuam (`.chart-marks`); as barras da média e as do peso por classe
+  crescem do zero (`.chart-grow-x`).
+- **Risco, faixa de quatro números**: os dois da pergunta como estão; os dois
+  de contexto sem o fundo do cartão e com o número um passo menor, na tinta
+  apagada.
+- **Queda desde o pico**: as marcas 1, 2 e 3 surgem quando o traço termina; o
+  "(1)", "(2)" e "(3)" do "Como ler" viram a mesma bolinha numerada do
+  desenho e da lista das datas (o leitor de tela ouve os parênteses), e
+  apontar uma das três acende as outras duas.
+- **Pares**: as linhas acendem em cascata e a apontada fica.
+- **Matriz**: apontar uma célula deixa a linha e a coluna dela (com os nomes
+  nas bordas na tinta do texto) e recua as outras células, por uma folha de
+  estilo pequena trocada a cada célula, sem redesenhar as 1.156; a régua do
+  "Como ler" vira **legenda viva**, com uma pílula que desliza até o valor da
+  célula. Sem transição nas células: é ação frequente.
+- **De onde vem**: apontar um ativo na barra das partes do risco, na bolha ou
+  na linha da tabela acende o mesmo ativo nos outros dois
+  (`PointedAssetProvider`, só aparência). As bolhas: balão comum, a apontada
+  fica e as outras (e os nomes e fios) recuam, setas do teclado da maior
+  para a menor (`aria-valuetext` com volatilidade, retorno e peso); os nomes e
+  os fios chegam depois das bolhas. As cinco barras das partes do risco se
+  distribuem na altura do gráfico ao lado (sem vão antes do "como ler") e
+  crescem do zero em cascata, a do risco antes da do peso. Na tabela, as duas
+  linhas de referência fecham num fio mais forte, e a barrinha da parte do
+  risco cresce do zero.
+
+### 7. Carteira › Importar da B3
+
+- **Passos à vista** (revisão de usabilidade, fase 2): logo abaixo do cabeçalho,
+  uma linha numerada e nomeada, "1 Enviar · 2 Carteiras · 3 Conferir · 4
+  Importar" (sem "Carteiras" com uma carteira ativa só), com o passo de agora
+  marcado (`aria-current="step"`, número cheio) e o estado escrito para o leitor
+  de tela ("feito", "passo de agora", "por vir"). É a mesma página de sempre, não
+  um assistente: os passos seguem a ordem dos blocos, e o de agora é o primeiro
+  que pede algo da pessoa (`features/importB3/importSteps.ts`: sem prévia,
+  Enviar; corretora sem carteira, Carteiras; conflito, classe por confirmar,
+  escolha mudada ou nada novo, Conferir; pronta, Importar). Gravada, todos ficam
+  feitos.
 - Duas colunas: "Suas planilhas" e, ao lado, o passo a passo em quatro itens
   de como baixar as planilhas na Área do Investidor (sem imagem de terceiros);
   o que a planilha não traz (corretagem), o limite do histórico e o prazo dos
@@ -1448,8 +2290,9 @@ subnavegação.
   fora**). Só o número de conflitos leva cor de estado (vermelho, quando há):
   é o único que trava o Importar; os outros ficam neutros. Tabela compacta
   agrupada por ativo, em oito colunas que cabem inteiras no computador e no
-  iPad deitado; no iPad em pé e no celular ela rola de lado dentro do próprio
-  bloco, sem empurrar a página: classe (num ativo novo, um seletor com a
+  iPad deitado; no iPad em pé ela rola de lado dentro do próprio bloco, e com
+  o bloco abaixo de 560 px (celular) **empilha**: cada ativo vira um bloco, com
+  o nome da coluna em cima de cada valor (antes rolava 637 px de lado): classe (num ativo novo, um seletor com a
   sugestão; no que já está na carteira, a classe dele), a situação (selo com
   texto: "entra na carteira", "já está na carteira", "nada novo", "deixado de
   fora", mais "conflito" e "confira a classe"), compras e vendas (a quantidade
@@ -1475,7 +2318,7 @@ subnavegação.
   motivo. Carteira, lançamentos, Renda, caixa, saúde e Desempenho são lidos de
   novo; o resultado avisa que o Desempenho refaz a série em segundo plano.
   Prévia vencida (`409`) avisa e lê as planilhas de novo.
-- É uma seção de Ajustes (`#/ajustes/importar-b3`). Quantidades e valores da
+- É uma página de Carteira (`#/carteira/importar-b3`; antes, uma seção de Ajustes). Quantidades e valores da
   prévia, da conferência e do resultado seguem o olho de ocultar valores,
   inclusive para o leitor de tela e nos campos fora do foco, e o texto cru das
   linhas não entendidas (que traz valores) também some. Contagem de linhas e
@@ -1483,7 +2326,35 @@ subnavegação.
 
 ### 8. Renda
 
-Aba entre Carteira e Desempenho (uma linha em `APP_ROUTES`). O título é a
+Área entre Carteira e Agenda (`NAV_AREAS`), em **três páginas com nome** na
+subnavegação (decisão do dono, 2026-12-01: tela longa vira páginas, nada
+recolhido), uma pergunta cada:
+
+| Página | A pergunta | O que tem |
+|---|---|---|
+| **Proventos** (`#/renda`) | Quanto sua carteira paga? | meta e números; mês a mês e próximos pagamentos (e os eventos pendentes da B3); quem pagou e a estimativa da carteira de hoje; **proventos lançados**, aberto |
+| **Histórico** (`#/renda/historico`) | Como a renda evoluiu? | o histórico com as quatro visões e o recorte; os meses em que os ativos costumam pagar, com o "como ler" |
+| **Projeção** (`#/renda/projecao`) | Quanto a carteira pode pagar daqui para a frente? | o cenário (com a conta por tipo e o "como ler"); por ativo; premissas, com o formulário que refaz a conta, abertos |
+
+- **Por que Quem pagou e o livro ficam em Proventos** (e não no Histórico,
+  como o plano propunha): clicar num pagador filtra os **Próximos pagamentos**
+  e os **Proventos lançados** juntos. Separar os três em páginas quebraria o
+  filtro (ou o faria valer numa página que não está à vista). E o livro fica ao
+  lado do botão que o alimenta, **Lançar provento**: lançou, a linha aparece na
+  mesma tela.
+- **A projeção tem página própria** porque é cenário, não fato: o recebido
+  (Proventos), o que já passou (Histórico) e o que pode vir (Projeção) nunca
+  dividem a mesma rolagem. É a hierarquia recebido × estimativa × cenário
+  levada para a navegação.
+- Histórico e Projeção têm o `HowToReadToggle` nas ações do cabeçalho (são as
+  páginas com análise). A resposta do Histórico (`historyAnswer`) diz desde
+  quando há provento e o ano de mais renda ("Desde 2024 entraram R$ 15,1 mil;
+  o ano de mais renda foi 2025, com R$ 6,1 mil."), sem repetir o título das
+  barras, que compara os últimos 12 meses. A Projeção não tem `summary`: a
+  resposta é o título do cenário, logo abaixo.
+- Nenhum `FoldPanel` nem `Disclosure` nas três páginas (um teste confere).
+
+**Proventos.** O título é a
 pergunta, "Quanto sua carteira paga?", com o ⓘ da explicação e o botão
 **Lançar provento** à direita; logo abaixo, no `summary` do `PageHeader`, a
 **resposta** (`incomeAnswer`, em `features/income/incomeStory.ts`): "Em 12
@@ -1495,9 +2366,8 @@ estimativa, "pela estimativa, a carteira de hoje chega a…"; sem nada recebido,
 ~R$ 410,50 por mês." Com o olho fechado, todo R$ sai "R$ ••••" e o percentual
 fica.
 
-**Ordem** (do resumo ao detalhe): meta e números; mês a mês e próximos
-pagamentos; quem pagou e estimativa; histórico; renda projetada; proventos
-lançados (recolhido).
+**Ordem** em Proventos (do resumo ao detalhe): meta e números; mês a mês e
+próximos pagamentos; quem pagou e estimativa; proventos lançados (aberto).
 
 **Hierarquia das rendas por mês.** Há quatro números de "renda por mês", com
 definições diferentes, e eles não têm o mesmo peso: o **recebido** é o fato
@@ -1506,6 +2376,10 @@ topo); a **estimativa** (a carteira de hoje) e o **cenário** (a projeção)
 aparecem menores, no tamanho de título de painel, e sempre com a palavra
 escrita ("estimativa" na etiqueta e o "~" no número; "Cenário base" no
 título). Nenhum número de renda por mês fora do topo aparece sem uma das duas.
+Na primeira dobra o **único número dourado** é o "Recebido em 12 meses" (o
+fato, com a comparação): o número da meta ("R$ 381,25 recebidos por mês") é
+contexto, na cor do texto, e o progresso dela é a barra (um teste confere que
+há um `stat--gold` só, e que é o recebido).
 
 **Mais de uma visão do mesmo dado** (a regra em "Gráficos e números"): Quem
 pagou tem barras e rosca; o Histórico, barras, mapa de calor e ano por mês. O
@@ -1521,7 +2395,7 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
 1. **Meta de renda mensal** (coluna larga do topo, `Grid cols="main-aside"`, a
    mesma linha de colunas das faixas de baixo). Número grande (o recebido) com
    o que ele é escrito ao lado: "recebidos por mês" ou, na meta pelo **piso**
-   (escolhida em Ajustes › Objetivos), "recebidos no menor mês" (o menor mês
+   (escolhida em Planejar › Objetivos), "recebidos no menor mês" (o menor mês
    recebido dos 12 fechados). Barra de progresso até a meta
    (`role="progressbar"` com texto para o leitor de tela: "R$ 135 de R$ 800 por
    mês, 17%"), "Editar meta" no cabeçalho e a data em que foi atingida, quando
@@ -1631,13 +2505,20 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    cota, Por mês e Média 5 anos; no rodapé, o total). No ⓘ do título: de onde
    vem cada número e que não é extrato. Com o olho fechado, tudo isso sai
    mascarado, inclusive o título e o subtítulo.
-6. **Histórico** (largura inteira; só com provento no livro). Três visões no
-   seletor do cabeçalho — **Barras** (a principal), **Mapa de calor** e **Ano
-   por mês** —; embaixo do título, as escolhas que valem para todas, **Pagamento
-   | Data com** e **Líquido | Bruto**, e as de cada visão: nas barras,
-   **Intervalo** (mês, trimestre, semestre, ano), **Agrupar por** (total,
-   classe, segmento, ativo) e **Período** (12 meses, 2 anos — o padrão —, 5
-   anos, tudo); no mapa, **R$ | DY | YoC**. O ⓘ do título explica a data com, o
+6. **Histórico** (página Renda › Histórico; sem provento no livro, um painel
+   diz que o histórico começa no primeiro provento, com os links para lançar e
+   para importar da B3). Quatro visões — **Barras** (a principal), **Mapa de
+   calor**, **Ano por mês** e **12 meses móveis** —; os controles ficam embaixo
+   do título em **dois grupos com nome**: **Ver como** (as visões) e
+   **Recorte** (o que muda o dado: **Data** — Pagamento | Data com —, **Valor**
+   — Líquido | Bruto —, e as de cada visão: nas barras, **Intervalo** (mês,
+   trimestre, semestre, ano), **Agrupar por** (total, classe, segmento, ativo) e
+   **Período** (12 meses, 2 anos — o padrão —, 5 anos, tudo); no mapa,
+   **Métrica**: R$ | DY | Yield on cost). Antes eram sete controles numa linha,
+   sem dizer qual mudava o quê (proximidade e rótulo: o que muda a mesma coisa
+   fica junto e com nome). "Data" e "Valor" têm o `Term` de data com e de
+   líquido × bruto; o subtítulo marca "Proventos", e o do mapa, DY e yield on
+   cost. "YoC" saiu: é "Yield on cost" em todo lugar. O ⓘ do título explica a data com, o
    líquido, a comparação do título e as duas contas do mapa. Método em
    [renda.md](renda.md).
    - **Barras**: o título é a conclusão (`historyStory`): o recebido do último
@@ -1681,7 +2562,13 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    - Com o olho fechado, todo R$ (título, chave das janelas, eixo, legenda,
      balão, células, tabela escondida) sai mascarado; percentual, DY e YoC
      ficam.
-7. **Renda projetada** (largura inteira, `IncomeProjectionPanel`; método em
+   **Meses em que os ativos costumam pagar** (`TypicalMonthsPanel`), embaixo do
+   histórico: a grade ativo × mês, as **Notas sobre o histórico** (agora com
+   título) e o `HowToRead`: o seu número (`typicalReading`: "Em média, 11,8 dos
+   23 ativos costumam pagar em cada mês; o mês mais vazio, fevereiro, tem 9."),
+   o que mede e como ler (5/5 foi todo ano, 1/5 uma vez só; é o padrão do
+   passado, não calendário garantido). "data com" leva `Term` no subtítulo.
+7. **Renda projetada** (página Renda › Projeção, `IncomeProjectionPanel`; método em
    [`projecao.md`](projecao.md)): a renda dos próximos 12 ou 24 meses (botões
    no cabeçalho) em três cenários. **À vista fica o resumo**: o título é o
    cenário base (`projectionTitle`), "Cenário base: R$ 3 mil em 12 meses, R$
@@ -1698,18 +2585,33 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    a conta por tipo: a linha que liga a projeção à estimativa ("A estimativa
    de hoje é R$ X por mês (12 meses). A projeção parte de R$ Y: …") e a tabela
    por tipo (com "como anda" e a coluna **"Ponto de partida, por mês"**, cada
-   valor com a origem embaixo, e os três cenários de cada tipo). Recolhidos,
-   lado a lado no fim: "Por ativo" (a conta de cada ativo, recolhida desde
-   antes da revisão) e "Trocar premissas", que refaz a conta com o CDI, o IPCA e a amplitude da pessoa, sem
-   gravar nada ("Voltar ao Focus" desfaz). Sem ativo com estimativa, o título é
+   valor com a origem embaixo, e os três cenários de cada tipo) e o `HowToRead`
+   (o seu número, `projectionReading`: "No cenário base, a renda média por mês
+   fica 4% abaixo da estimativa de hoje (R$ 260,00 por mês); entre o pessimista
+   e o otimista, de R$ 240,00 a R$ 260,00 por mês."). Embaixo, dois blocos com
+   título, **abertos** (na página própria há lugar; antes eram recolheres):
+   **Por ativo** (a conta de cada ativo) e **Premissas** (a linha das premissas,
+   com `Term` em CDI, IPCA e Focus, e **Trocar premissas**, que refaz a conta
+   com o CDI, o IPCA e a amplitude da pessoa, sem gravar nada; "Voltar ao
+   Focus" desfaz; "Refazer a conta" é a ação primária da página). Se a consulta
+   falha, o painel diz e oferece **Tentar de novo**. Sem ativo com estimativa, o título é
    "Renda projetada" e uma frase diz que não há o que projetar; se a consulta
    falha, o painel diz e a tela segue. Com o olho fechado, todo valor sai
    mascarado (título, subtítulo, valor do mês mais alto, balão, tabelas e o
    resumo do leitor de tela); percentuais e datas ficam.
-8. **Proventos lançados:** painel recolhido (`FoldPanel`, `<details>`) com a
-   contagem; aberto, a lista com apagar (confirmação na própria linha). O
-   automático tem o mesmo selo, e a confirmação diz que ele não volta na
-   próxima busca.
+8. **Proventos lançados** (o livro, no fim de Renda › Proventos): painel
+   **aberto** (era recolhido: função atrás de sanfona conta como tirada), com
+   "Os 30 mais recentes, do mais novo para o mais velho" no subtítulo e o selo
+   do filtro de Quem pagou nas ações; a lista com apagar (confirmação na
+   própria linha). O automático tem o mesmo selo, e a confirmação diz que ele
+   não volta na próxima busca. Vazio, diz como lançar e leva a Carteira ›
+   Importar da B3; em "Todas", só para ler (sem lixeira). Estreita, o nome do
+   ativo nunca encolhe abaixo de 10rem: o estado, o valor e a lixeira descem
+   para a linha de baixo.
+   - **Siglas em Proventos**: "Proventos" e "líquidos" no subtítulo do mês a
+     mês e de Quem pagou; "líquido" e "IR retido" no da estimativa; "Yield on
+     cost" no cabeçalho da tabela de Quem pagou. O yield on cost da faixa fica
+     só com o ⓘ da conta (número com ⓘ próprio não ganha `Term`).
 9. **Lançar provento:** folha com ativo, tipo (chips), data de pagamento, valor
    por cota, quantidade e data ex opcional. **Em branco, a quantidade vale a do
    livro na data com** (não a de hoje): o campo mostra o número que o servidor
@@ -1744,9 +2646,9 @@ Na tela **Aportar**:
   motivo de um yield ausente ("informe o preço médio") e o "parcial" do lucro
   total também, porque são texto, não valor.
 
-### 9. Ajustes › Objetivos
+### 9. Planejar › Objetivos
 
-Seção de Ajustes (`#/ajustes/objetivos`, uma linha em `SETTINGS_SECTIONS`):
+Página de Planejar (`#/planejar/objetivos`, uma linha em `NAV_AREAS`; antes, uma seção de Ajustes):
 patrimônio total, valor numa classe e a meta de renda mensal (a mesma da tela
 Renda, que também a mostra; uma linha sob o título aponta para lá). O título
 leva o resumo "Cenários com premissas à vista, não promessa" e o método no ⓘ.
@@ -1780,13 +2682,23 @@ Método inteiro em [`projecao.md`](projecao.md).
   - as **outras datas** numa lista de definição, como as premissas: "Otimista
     mar/2030", "Pessimista set/2032" (uma linha só, "Otimista e pessimista",
     quando caem no mesmo mês) e "Poder de compra de hoje mai/2032 no base";
-  - as **premissas, sempre à vista**, numa lista de definição compacta (rótulo à
-    esquerda, número à direita, "· sua" quando a pessoa informou): aporte,
-    rentabilidade real (no patrimônio e na classe), inflação, proventos
-    (reinvestidos ou retirados), crescimento dos proventos (na renda),
-    rendimento do dinheiro novo e a amplitude dos cenários. De onde vem cada
-    uma (o livro, o Desempenho menos o IPCA, o Focus com os anos e a data da
-    pesquisa, o padrão) fica no ⓘ "De onde vem cada premissa". Nenhuma data
+  - as **premissas em uma linha à vista** (decisão do dono, 2026-12-01), por
+    `premiseSummary` (`objectivesStory.ts`): "R$ 2.400,00 por mês · 5,10% ao
+    ano acima da inflação · proventos reinvestidos" (na renda, "proventos
+    reinvestidos, crescendo 0,00% ao ano acima da inflação"). **Todas** as
+    premissas — aporte, rentabilidade real, inflação, proventos, crescimento
+    dos proventos, rendimento do dinheiro novo e a amplitude dos cenários —,
+    com o valor, "(sua)" quando a pessoa informou e de onde vem cada uma (o
+    livro, o Desempenho menos o IPCA, o Focus com os anos e a data da pesquisa,
+    o padrão), ficam no ⓘ "Todas as premissas e de onde vem cada uma", ao lado
+    do rótulo. Todas continuam editáveis em "Editar", como antes. Com três
+    objetivos, eram 18 linhas de premissa à vista; agora são três.
+  - **"Leitura da curva"** (o termo `real-nominal` do glossário) antes do
+    seletor "Reais da época × Reais de hoje": o seletor mais difícil do app
+    ganhou a explicação ao lado. Um só **"como ler"** para as curvas da página,
+    embaixo dos cartões em andamento (o desenho é o mesmo em todos; repetir em
+    cada cartão era ruído), com o botão "Como ler" no cabeçalho. Sem "O seu
+    número": o título de cada cartão já diz a data. Nenhuma data
     aparece sem a conta que a produziu. Sem nada que leve a conta à meta, a
     frase diz isso e pede um aporte; depois de 100 anos, diz isso em vez de uma
     data; na renda, quando a estimativa já cobre a meta, diz que ela é marcada
@@ -1819,20 +2731,50 @@ Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
   (dourado), só como reforço do percentual escrito.
 - As duas premissas principais (aporte e rentabilidade acima da inflação)
   ficam no ⓘ de cada objetivo ("Premissas da conta: …"), e o link "Trocar
-  premissas" leva a Ajustes › Objetivos, onde estão todas e se troca cada uma.
+  premissas" leva a Planejar › Objetivos, onde estão todas e se troca cada uma.
 - Com o olho fechado, a meta e o aporte saem como `R$ ••••`, inclusive nos
   `aria-valuetext` e nos campos da folha; ficam o percentual, o mês estimado e
   os nomes.
 
-### 10. Ajustes › Impostos
+### 10. Impostos
 
-Seção de Ajustes (`#/ajustes/impostos`, uma linha em `SETTINGS_SECTIONS`).
-Responde "devo DARF este mês?" e "o que vai na declaração?" sem esconder que é
-estimativa. A regra e a ligação com o livro estão em `docs/ir.md`.
+Área própria, em **duas páginas com nome** (decisão do dono, 2026-12-01: tela
+longa vira páginas; eram 5,4 telas em 1440 e 12,9 no celular, com a declaração a
+quatro telas de rolagem):
 
-**Layout denso** (`<Page>`; 2,18 telas em 1440x900, antes 4,3): o título "Imposto de
-renda" é uma linha com o ⓘ da explicação, e os chips do ano-calendário ficam à
-direita dele.
+- **Imposto do mês** (`#/impostos`, o endereço de sempre), título "Quanto devo
+  de imposto?": a resposta do topo (item 0), os meses do ano com o DARF e o
+  prejuízo a compensar (3), o isentômetro (4), as transferências entre
+  titulares, o que ficou fora da conta dos meses, o saldo de antes do Prumo e
+  "Como cada mês foi apurado" (6). Com o "Como ler" no cabeçalho.
+- **Declaração anual** (`#/impostos/declaracao`), título "O que vai na
+  declaração?", com o resumo "Ano-calendário 2026, no IRPF 2027: Bens e
+  Direitos, rendimentos e renda variável, campo a campo para copiar.": a
+  declaração (5), o que ficou fora da declaração e o que o Prumo cobre. Abre
+  no ano que se entrega agora (`declarationYear`): de janeiro a maio, o ano que
+  passou; no resto do ano, o de hoje.
+
+As duas têm os chips do ano, o titular (com mais de uma carteira) e o aviso de
+responsabilidade; a escolha do ano é de cada página. **O que ficou fora da
+conta** é um painel **aberto** em cada página, com o título que conta
+(`skippedTitle`: "2 itens ficaram fora da conta"): o dos meses (`months.skipped`)
+no Imposto do mês, o da declaração (`irpf.skipped`) na Declaração anual — é dado
+que muda o DARF e a declaração, não método. "Como cada mês foi apurado" é um
+painel aberto, com a contagem no subtítulo, em que cada mês é uma linha que abre
+(detalhe por linha); "O que o Prumo cobre" é um painel aberto no fim da
+Declaração anual, com a contagem no subtítulo e as fontes marcadas
+(`Term id="fontes-receita"`: IN RFB e P&R). Termos com `Term`: DARF e
+prejuízo a compensar (cabeçalho da tabela), isentômetro (subtítulo), operação
+comum (frase do isentômetro), day trade (como ler do prejuízo), IR retido (a
+apuração do mês), IRPF e Bens e Direitos (resumo da declaração). "Como ler" no
+isentômetro e no prejuízo a compensar (o que mede e como ler; sem "O seu
+número", porque o título e a linha embaixo da tabela já dizem o número).
+Erro de carga com "Tentar de novo" nas duas páginas. A regra e a ligação com o
+livro estão em `docs/ir.md` (não mudou).
+
+**Layout denso** (`<Page>`): o título é uma linha com o ⓘ da explicação, e os
+chips do ano-calendário ficam à direita dele (no Imposto do mês, depois do
+"Como ler").
 
 0. **Resposta do topo** (`taxStory.ts`), no resumo do cabeçalho: se há DARF
    em atraso ou a pagar, **de todos os anos com regra** (o DARF de dezembro
@@ -1896,8 +2838,8 @@ direita dele.
    a cripto contra o limite dela continua escrita quando houve venda.
    Abaixo, o **Saldo de antes do Prumo**: o que foi informado (ou "a conta começa
    do zero em 1º de janeiro de 2025") e "Informar saldo"/"Editar saldo", que
-   abre o ano (chips) e os seis campos de dinheiro em duas colunas, e os
-   recolheres **O que o Prumo não calculou** e **O que o Prumo cobre** (a
+   abre o ano (chips) e os seis campos de dinheiro em duas colunas. Na
+   Declaração anual, o recolher **O que o Prumo cobre** (método; a
    contagem "10 calcula · 10 fora"; dentro, cada regra do ano em negrito, a
    frase com os números da tabela do servidor e a fonte em letra miúda, e o que
    fica fora — opções, termo, futuro, exterior, corretora… — com o porquê). Os
@@ -1934,16 +2876,16 @@ direita dele.
    acima de 50 mil reais de uma empresa no mês, a linha do mês com a retenção da
    regra e a informada; e a renda variável do ano (DARF do ano e o prejuízo que
    passa para o ano seguinte).
-6. **Como cada mês foi apurado** (recolhido, com a contagem dos meses que têm
-   movimento): por mês, um `<details>` com as vendas, a apuração por grupo
+6. **Como cada mês foi apurado** (painel aberto, com a contagem dos meses que têm
+   movimento no subtítulo, `detailsSubtitle`): por mês, um `<details>` com as vendas, a apuração por grupo
    (resultado, prejuízo antes, compensado, base, alíquota, imposto, prejuízo
    que fica), a cripto, o **IR retido na fonte** (o valor, "pela regra" com as
    bases ou "informado da nota", o que abateu e o que passa; com a regra, o
    lembrete "confira na nota"; "Informar o valor da nota" abre o campo de
    dinheiro com Salvar e Cancelar, e "Voltar para a regra" desfaz) e as dúvidas
-   daquele mês. **O que o Prumo não calculou** (recolhido, com a contagem):
-   cada item do livro ou dos proventos que ficou fora, com ticker, data, valor
-   e o motivo em uma frase.
+   daquele mês. **O que ficou fora da conta** (aberto, o título conta os itens;
+   um em cada página, ver o começo desta seção): cada item do livro ou dos
+   proventos que ficou fora, com ticker, data, valor e o motivo em uma frase.
 7. **Pontos a confirmar com contador**: as dúvidas de `docs/ir.md` § 5 são um
    **ⓘ azul** (`DoubtTip`) ao lado do número ou do bloco que elas mexem (o
    isentômetro, os títulos da declaração); o nome do botão diz do que se trata
@@ -1966,17 +2908,26 @@ pediu, e a tela continua mascarada.
 ### 11. Ajustes › Alertas
 
 Seção `#/ajustes/alertas` (`<Page>`). Responde "como o Prumo me avisa fora do
-app?" sem virar painel: o cabeçalho em uma linha (a explicação no ⓘ) e quatro
-painéis em **duas colunas** (uma no celular) — à esquerda Telegram e "O que
-avisar", à direita "Quando e com quê" e o exemplo do resumo. O funcionamento e
-a configuração do bot estão em [alertas.md](alertas.md).
+app?" sem virar painel. **A tela abre no que fazer com o Telegram**, porque é
+ele que decide se o resto serve a alguma coisa agora: o cabeçalho traz a
+resposta em uma frase (`alertsSummary`: "Os alertas estão desligados: o
+servidor ainda não tem o bot do Telegram." / "O Telegram não está ligado, então
+nada é enviado por enquanto." / "Um resumo por dia, às 08:00, no Telegram, só
+quando há algo a dizer."), o painel **Telegram** vem primeiro, em largura
+inteira, e as escolhas vêm depois em **duas colunas** (uma no celular) — à
+esquerda "O que avisar", à direita "Quando e com quê" e o exemplo do resumo.
+O dono pode não usar o Telegram, então a tela **não insiste**: sem vínculo ela
+diz o próximo passo e que não fazer nada também serve ("Se preferir não usar o
+Telegram, não precisa fazer nada: o resto do Prumo funciona igual."). O
+funcionamento e a configuração do bot estão em [alertas.md](alertas.md).
 
 1. **Telegram.** Quatro estados, cada um com texto (nenhum só por cor):
-   - **Desligado no servidor** (sem token do bot): uma frase "os alertas estão
-     desligados neste servidor", o nome da variável e a indicação do
-     `docs/alertas.md`. Não é erro (`role="status"`, não `alert`) e a tela não
-     mostra o resto.
-   - **Sem vínculo:** "Vincular o Telegram".
+   - **Desligado no servidor** (sem token do bot): "os alertas estão desligados
+     neste servidor" e os três passos para ligar (criar o bot no @BotFather;
+     guardar o token em `TELEGRAM_BOT_TOKEN` e reiniciar; voltar e vincular),
+     com a indicação do `docs/alertas.md`. Não é erro (`role="status"`, não
+     `alert`).
+   - **Sem vínculo:** "Vincular o Telegram", o único botão principal da tela.
    - **Vinculando:** os passos numerados com o link `t.me/<bot>?start=<código>`,
      o comando `/start <código>` em destaque (selecionável de um toque), a
      validade ("uma vez só, até 15:10") e "Cancelar". A tela confere o estado a
@@ -2000,6 +2951,12 @@ a configuração do bot estão em [alertas.md](alertas.md).
    exato do servidor (com acento, como chega no Telegram). Acompanha "Sem valores no
    resumo" na hora, antes de salvar.
 
+**As escolhas existem em todo estado** (nada some, e o servidor as guarda do
+mesmo jeito), mas sem o Telegram ligado, inclusive com o servidor sem o bot,
+vêm sob a frase "Estas escolhas valem a partir do dia em que o Telegram estiver
+ligado. Pode deixá-las prontas agora.", e o **Salvar alertas** fica no peso
+suave (`soft`), para a tela ter um botão principal só.
+
 Com o olho fechado (ver "Ocultar valores"): a tela só tem valor em reais no
 exemplo do resumo, e ali cada `R$` vira `R$ ••••`, inclusive para o leitor de
 tela. O olho **não** muda o que o servidor envia: isso é "Sem valores no
@@ -2007,7 +2964,7 @@ resumo".
 
 ### 12. Ajustes › Proventos automáticos
 
-Seção `#/ajustes/proventos-automaticos` (uma linha em `SETTINGS_SECTIONS`).
+Página de Ajustes, `#/ajustes/proventos-automaticos` (uma linha em `NAV_AREAS`).
 Responde "o Prumo calcula meus proventos?" em painéis lado a lado (`Grid
 cols={2}`, uma coluna no celular); a regra está em
 [proventos-automaticos.md](proventos-automaticos.md). A explicação da tela e a
@@ -2019,12 +2976,15 @@ frase do que ligar e desligar faz estão nos ⓘ.
    B3 acontece em até uma hora."), os códigos acompanhados e os que ficaram sem
    anúncio. Trocar a chave grava na hora, com aviso. Desligado, o painel ocupa a
    linha inteira.
-2. **Eventos em ações** (ao lado, só ligado). As pendências, na mesma frase do
-   painel da Renda, ou "Nenhuma bonificação, desdobramento ou grupamento
-   pendente".
-3. **Como funciona** (recolhido, com a contagem: 6). Os limites em seis linhas:
+2. **Eventos em ações** (ao lado, só ligado). O subtítulo apresenta o termo
+   ("Desdobramento, grupamento e bonificação: mudam a quantidade de ações, não
+   o valor", um `Term`); depois, as pendências, na mesma frase do painel da
+   Renda, ou "Nenhuma bonificação, desdobramento ou grupamento pendente". Na
+   frase da pendência, a "data com" leva `Term` só na primeira.
+3. **Como funciona** (painel aberto, "O que a chave liga, em seis regras"). Os limites em seis linhas:
    data com, IR do JCP, data a definir, 12 a 18 meses de histórico, o que não
-   duplica (e que apagar é definitivo) e ETF/ação como "Outro".
+   duplica (e que apagar é definitivo) e ETF/ação como "Outro". As siglas das
+   linhas levam `Term` na primeira vez (`TermText`).
 
 Com o olho fechado, a quantidade da data com vira `••` ("Você tinha •• cotas
 na data com"), sem singular que entregue o número; o fator do evento é
@@ -2032,23 +2992,39 @@ percentual e fica.
 
 ### 13. Agenda
 
-Aba entre Renda e Desempenho (`#/agenda`, uma linha em `APP_ROUTES`, ícone de
-folha de calendário). Responde "o que vem para os meus ativos?", só com os
-ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+Área própria, entre Renda e Desempenho (`#/agenda`, ícone de folha de
+calendário), com duas páginas: **Eventos** (`#/agenda`, a agenda) e **Notícias
+dos seus ativos** (`#/agenda/noticias`). Responde "o que vem para os meus
+ativos?", só com os ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
+
+- **Notícias virou página** (era a terceira opção do seletor Linha do tempo |
+  Calendário | Notícias): não é o mesmo dado visto de outro jeito — não tem data
+  futura, nem os filtros e o período da agenda —, é outra função, e função com
+  resultado próprio tem nome na navegação ("Nada escondido", regra 5). O título
+  da página é a pergunta, "O que saiu sobre os seus ativos?"; a resposta é o
+  título do painel (`newsAnswer`, que segue o filtro por ativo). Sem ativo da
+  B3, o vazio leva a Carteira. A escolha antiga lembrada (`agenda.visao =
+  news`) abre na linha do tempo.
+- O filtro de tipos ganhou o rótulo **Tipo de evento**, como Classe e Ativo ao
+  lado. "data com" tem o `Term` na resposta do topo ("2 datas com"), uma vez: o
+  chip é botão e o selo da linha é valor, não levam a marca.
 
 ```
-Agenda da carteira ⓘ                               [Linha do tempo | Calendário]
+O que vem para os seus ativos? ⓘ                   [Linha do tempo | Calendário]
 Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← resposta
 [● Data com 2] [● Pagamento 2] …                              [Classe] [Ativo]
 ┌ Próximos 30 dias ⓘ                      [Próximos 30 dias | Por mês] ┐
 │ 30 de novembro a 30 de dezembro de 2026                                │
-│ Antes de hoje em novembro  9 eventos                               ⌄   │
 │ Seg., 30 de nov. HOJE   Nada hoje.                                     │
 │ Sex., 4 de dez.  [● Fora do padrão] MX  Corte de 25% no rendimento…    │
+│ …                                                                      │
+│ Antes de hoje em novembro · 9 eventos                                  │
+│ Seg., 2 de nov.  …                                                     │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Cabeçalho**: "Agenda da carteira", o ⓘ (o que entra e "informa, não
+- **Cabeçalho**: a pergunta "O que vem para os seus ativos?" (o par de "O que
+  saiu sobre os seus ativos?", da página Notícias), o ⓘ (o que entra e "informa, não
   recomenda"), a **resposta** no resumo e, à direita, o seletor de visão
   **Linha do tempo / Calendário** (`Segmented`, escolha lembrada por
   `useViewChoice`, chave `agenda.visao`). Fica no topo da tela, não num painel,
@@ -2071,14 +3047,16 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
   consulta segue o dele.
 - **Filtros**: um chip por tipo (Data com, Pagamento, Fora do padrão,
   Resultado, Fato relevante, Comunicados e avisos, Sem pregão), com o ponto da
-  cor do tipo e quantos há no período da resposta (nos 30 dias, de hoje em
+  cor do tipo (o chip ligado é neutro, a cor fica só no ponto; desligado, o
+  ponto vira anel vazio) e quantos há no período da resposta (nos 30 dias, de hoje em
   diante: o chip e a frase contam igual), ligado e desligado com
   `aria-pressed`; a **classe** e o **ativo** em listas (o ativo só oferece os da
   classe), e "Limpar filtros". No celular as duas listas ficam lado a lado.
 - **Linha do tempo** (painel): nos próximos 30 dias, **hoje no topo**, com a
   etiqueta e mesmo sem evento ("Nada hoje."), e os dias que vêm em ordem; o que
-  já passou no mês fica acima de hoje num recolher fechado ("Antes de hoje em
-  novembro · 9 eventos", `Disclosure`), que abre na ordem do calendário; sem
+  já passou no mês fica à vista **depois** dos dias que vêm, num bloco com título
+  e a contagem ("Antes de hoje em novembro · 9 eventos"): a resposta (o que vem)
+  continua primeiro e nada fica recolhido; sem
   nada depois de hoje, "Nada mais até 30 de dezembro.". Por mês, o mês inteiro,
   com os dias que passaram mais apagados. Cada dia tem o nome ("Qua., 2 de
   dez."). Cada linha: o **selo do tipo** (o mesmo ponto colorido do chip e o
@@ -2100,8 +3078,10 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
 - **Calendário**: o mês de domingo a sábado numa tabela; cada dia é um botão
   (≥ 44 px) com o número e um ponto por tipo de evento (até três e "+N"); o
   rótulo do botão diz o dia e os tipos ("quarta-feira, 10 de novembro: 1 evento:
-  Data com"). Hoje tem borda dourada; o escolhido, fundo dourado; o dia sem
-  pregão é listrado. Ao lado (abaixo, no celular), o painel do dia escolhido com
+  Data com"). Hoje tem o número sublinhado em dourado (a forma diz, não só a
+  cor); o escolhido é neutro, como toda seleção (superfície um passo acima e
+  borda forte); o dia sem pregão é listrado. Trocar de mês acende o mês novo
+  semana a semana. Ao lado (abaixo, no celular), o painel do dia escolhido com
   as mesmas linhas da linha do tempo.
 - **Vazio**: "Nada na agenda de novembro de 2026 com esses filtros." Período
   depois do calendário de pregões cadastrado: uma linha avisa que os dias sem
@@ -2113,7 +3093,7 @@ Nos próximos 30 dias: 2 pagamentos (R$ 18,50), 2 datas com e 1 resultado.  ← 
   texto cortado; a linha do tempo tem 1,27 tela em 1440x900 (antes 1,31) e o
   calendário 1,02.
 
-### 14. Várias carteiras: seletor, "Todas" e Ajustes › Carteiras
+### 14. Várias carteiras: seletor, "Todas" e Carteira › Gerenciar carteiras
 
 Contrato em [`api.md`](api.md#carteiras); plano em `onda5-carteiras-plano.md`
 (fora do repositório). A tela segue a regra do servidor: cada carteira é
@@ -2142,10 +3122,9 @@ independente e "Todas" é a soma, só de leitura.
   trilho); no trilho largo, em uma linha; no celular, no alto, ao lado da marca
   (o nome "Prumo" cede o lugar). Botão de menu (`aria-haspopup="menu"`) com as
   carteiras ativas e "Todas" como itens de escolha única (`menuitemradio`,
-  `aria-checked`) e "Gerenciar carteiras…" (→ `#/ajustes/carteiras`); setas,
+  `aria-checked`) e "Gerenciar carteiras…" (→ `#/carteira/gerenciar`); setas,
   Home/End, Esc e Tab como num menu do sistema; tocar fora fecha.
-- **"Todas"** (`allowsAll` em `APP_ROUTES`, `singleAction` em
-  `SETTINGS_SECTIONS`): Aportar pede a carteira ("Aportar em qual carteira?",
+- **"Todas"** (`singleReason` e `singleAction` das páginas de `NAV_AREAS`): Aportar pede a carteira ("Aportar em qual carteira?",
   um botão por carteira); Carteira, Renda, Agenda, Desempenho e Análise abrem
   com a soma, e no lugar dos botões de escrita fica a frase "Em Todas você vê a
   soma das N carteiras. Para … escolha uma:" com um botão por carteira
@@ -2163,7 +3142,15 @@ independente e "Todas" é a soma, só de leitura.
   "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
   proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
-- **Ajustes › Carteiras** (`PortfoliosSettings`): "Nova carteira" cria
+- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`; o título da tela é
+  o nome da aba, "Gerenciar carteiras", para dizer onde se está), em hierarquia:
+  **"Suas carteiras"** primeiro e na largura inteira; embaixo, num bloco com
+  título ("Imposto de renda e importação da B3"), os dois ajustes raros em
+  painéis menores (`compact`, título `h3`), cada um com uma frase do para quê:
+  "Titulares do IR" ("Para a carteira de outro CPF, como a de um familiar, ter
+  o imposto apurado à parte.") e "Corretoras na importação da B3" ("Para as
+  linhas de cada corretora irem direto para a carteira certa quando você
+  importa da B3."). "Nova carteira" cria
   (`POST /portfolios`: no fim da ordem, no IR do "Eu"; nome repetido vira "Já
   existe uma carteira com esse nome"); com a segunda, o seletor aparece. No
   limite (`can_create: false`, 20 carteiras com as arquivadas), o botão fica
@@ -2268,8 +3255,13 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
 
 ## Acessibilidade
 
-- Contraste mínimo 4,5:1 para texto nos dois temas.
-- Todo controle alcançável por teclado, foco visível (anel dourado).
+- Contraste mínimo 4,5:1 para texto nos dois temas, sobre o vidro, o painel
+  opaco e o balão; 3:1 para marca de gráfico, borda de campo e anel de foco
+  (conferido por teste: ver "Cor: os tokens e o que o teste confere").
+- Todo controle alcançável por teclado, foco visível: um anel só em todo o
+  produto (`--focus-ring`, 2 px afastado 2 px), dourado no escuro e âmbar
+  escuro no claro, com 3:1 ou mais sobre qualquer superfície. O gráfico de
+  linha também: é um controle deslizante que percorre as datas.
 - Folhas são `dialog` com foco preso e `Esc` fecha.
 - Números com `aria-live="polite"` no resultado do aporte.
 - Gráficos de barras e roscas têm descrição (`role="img"` + `aria-label`) e uma
@@ -2279,8 +3271,10 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
   estado é `role="status"` e só fala quando o estado muda.
 - O selo "abaixo do ideal" traz seta e texto; a barra de atual × ideal é só
   desenho (`aria-hidden`), e o texto ao lado diz os dois números.
-- Na navegação e nas seções de Ajustes, a atual leva `aria-current="page"`.
-- Alvos de toque ≥ 44px.
+- No trilho e na subnavegação, a área e a página de agora levam `aria-current="page"`; a subnavegação é um `nav` com nome ("Páginas de Desempenho").
+- O termo do glossário (`Term`) é um botão com o próprio texto como nome; a explicação entra numa região de status ao abrir, por ponteiro, foco ou toque. A pontuação colada nele (")", ",", ":") vai junto para a linha seguinte: `TermText` cola sozinho; em frase escrita à mão, `<Term trailing=")">`. O botão é caixa atômica e o CSS sempre deixa quebrar depois dela, então nenhum truque de CSS (nem "word joiner") resolve: a cola é um `span` sem quebra.
+- Alvos de toque ≥ 44px. No toque (`pointer: coarse`), controle denso de 32–36 px (chip, ícone pequeno, link de ação, "x" do comparador, chave, símbolo de ativo em tabela) alcança 44 px por uma margem invisível (`::after`), sem crescer o desenho; campo de texto denso ganha a altura (não tem `::after`). Link dentro de frase e termo do glossário ficam na exceção de alvo em linha de texto.
+- Campo com foco: borda na cor do anel (3:1) e halo; o campo grande do Aportar troca a linha de baixo para a cor do anel (o dourado da marca tem 1,7:1 sobre o claro).
 - Ícone do ativo: só enfeite (`aria-hidden`, `alt` vazio); nenhuma informação
   depende dele. Iniciais com contraste ≥ 4,5:1 nos dois temas.
 - Cor nunca sozinha: os avisos do teto e do limite são frase com ícone; o
@@ -2309,3 +3303,83 @@ Erros dizem o que fazer, não o código.
 | 2026-11-30 | Tabela longa (calendário dos meses que pagam) com cabeçalho preso ao rolar; no celular, uma fileira de 12 meses por ativo. | Densidade sem esconder: a coluna de cada mês continua nomeada com dezenas de ativos. |
 | 2026-11-30 | Seção da folha do ativo montada na página de qualquer ativo: as curtas empilham, as tabelas largas (imóveis) vão na linha inteira, e uma seção que já é painel não ganha outra moldura. | Ritmo da grade com 4–6 seções de alturas muito diferentes; nada de caixa dentro de caixa. |
 | 2026-11-30 | Botão de texto em lista densa (o "Copiar" das fichas) tem a altura do texto; o alvo de 44 px no toque vem da margem negativa. | O alvo de toque não precisa custar a altura da linha. |
+| 2026-12-01 | Fundos Imobiliários (`--c-br_reits`) passa de âmbar a amarelo-citrino; a segunda categoria (`--cat-2`), de dourado a amarelo-lima. | A classe e a categoria tinham a cor do dourado do dinheiro (ΔE 0,03 em OKLab): na Carteira, FII, nota e patrimônio liam como uma coisa só. Agora ΔE ≥ 0,08, com teste. |
+| 2026-12-01 | O escolhido do `Segmented` e da pílula comum é uma superfície neutra um passo acima (`--surface-raised`), não dourada. | Num painel de gráfico o seletor de visão disputava com a série da mensagem; o dourado volta a ser só dinheiro e ação principal. |
+| 2026-12-01 | Séries mais claras no tema escuro (a carteira `#f3ba44`, no tom do dourado da interface). | As linhas ficavam abaixo do resto da tela em luminosidade; a carteira era um mostarda ao lado do dourado. |
+| 2026-12-01 | Anel de foco próprio (`--focus-ring`), sem mexer no raio de quem recebe o foco; borda de campo com 3:1 (`--border-field`); verde de alta do claro escurecido. | No claro o anel dourado tinha 1,8:1 e o verde, 4,4:1 sobre o vidro; o foco arredondava o elemento para 10 px. |
+| 2026-12-01 | Entrada de gráfico tem teto próprio (0,5 s; 0,75 s com a cascata), separado do teto de 300 ms da resposta. | O dono pediu gráfico que entra desenhando; a 300 ms o desenho não se percebe. O dado está legível desde o primeiro quadro. |
+| 2026-12-01 | Entradas em CSS (`.m-enter`, `.chart-*`), com `scale`/`translate` individuais e `fill-mode: backwards`; o `motion` fica para o que depende de estado. | Sem custo de JavaScript por marca, inertes no teste, e compõem com o `transform` de quem já se posiciona. |
+| 2026-12-01 | Trocar a escolha de um `Segmented` dentro de um `Panel` faz o corpo do painel reentrar, sem remontar. | Transição em vez de corte seco em todo painel com seletor, de uma vez, sem perder campo, foco nem estado. |
+| 2026-12-01 | O `LineChart` redesenha quando o período muda, destaca a série perto do ponteiro e é um controle deslizante no teclado. | Trocar de período cortava seco; o gráfico não tinha acesso por teclado; o balão não dizia qual linha era qual. |
+| 2026-12-01 | A rosca entra varrendo por máscara; `useEntrance` faz nascer no estado final o que o `motion` anima por atributo. | Os arcos cresciam todos juntos; linha, rosca e barras ignoravam "menos movimento" (o `MotionConfig` só segura transformações). |
+| 2026-12-01 | Painel em repouso sem sombra projetada (`--shadow-panel`); o véu da folha só escurece (`--scrim`); saem os halos dos pontos de classe. | Borda + sombra + luz interna + desfoque no mesmo cartão; duas camadas de desfoque na folha; dez halos numa lista. |
+| 2026-12-01 | `EntranceBoundary` zera o contexto de presença em volta das marcas do `LineChart` e do `Donut`. | O `AnimatePresence initial={false}` do `Shell` bloqueava a entrada de todo componente `motion` criado na primeira tela da sessão (medido: linha parada em 656, rosca em 311; com a fronteira, 0 → 654 e 233 → 311). As outras entradas pelo `motion` ainda estão sob o bloqueio. |
+| 2026-12-01 | Navegação em dois níveis: onze áreas pela pergunta de quem usa, com as páginas de cada uma numa linha de abas no alto do conteúdo. Objetivos, calculadoras, impostos, importar e gerenciar carteiras saíram de Ajustes; o mercado saiu de dentro da Análise. | "Funcionalidade escondida é somente custo": Risco, Rastreador, Comparador e as calculadoras estavam atrás de link de cabeçalho ou no fim de outra tela. |
+| 2026-12-01 | Cada calculadora é uma página (Planejar), e não uma opção de seletor dentro de Objetivos. | A reserva de emergência ficava a três cliques e a quatro telas de rolagem no celular. |
+| 2026-12-01 | No celular, a barra de baixo tem seis áreas com o nome à vista (Aportar, Carteira, Renda, Agenda, Desempenho, Tudo); as outras cinco ficam em "Tudo". | Sete ícones sem nome não diziam o que eram; onze não cabem. |
+| 2026-12-01 | A Agenda é área própria, a um clique, em `#/agenda` (decisão do dono); a tentativa de pô-la dentro da Renda saiu, e `#/renda/agenda` redireciona. | É consulta frequente, e a dois cliques ela piorava em relação ao que já existia. |
+| 2026-12-01 | A abertura continua sendo Aportar; o mapa do que o app faz é a tela "Tudo", com busca e atalho (`/`). | Um índice na abertura custaria um clique a mais na tarefa mais frequente. |
+| 2026-12-01 | Sigla e jargão levam `Term` (pontilhado discreto; ponteiro, foco e toque), uma vez por bloco, com o texto do glossário. | O mesmo termo tinha explicações diferentes em telas diferentes, ou nenhuma. |
+| 2026-12-01 | Análise leva "como ler" à vista (o seu número, o que mede, como ler), com um botão que o desliga em todas as telas. | Risco pedia interpretação; explicação só no ⓘ não era lida. |
+| 2026-12-01 | A área de agora é uma placa neutra (`--surface-raised`) com o fio de prumo dourado na borda; a página de agora, o traço dourado. Saiu o bloco dourado cheio com brilho. | Era o elemento mais forte de toda tela e disputava com o botão principal; uma marca por nível, as duas no idioma do escolhido do `Segmented`. |
+| 2026-12-01 | A placa e o traço deslizam por FLIP no compositor (`useSlidingMark`, WAAPI, `--dur-slow`), não por `layoutId`. | A mola do `motion` roda no fio principal: com a tela nova montando, o trilho saltava de 541 a 229 px sem quadro intermediário (sonda `f0-probe.mjs`). |
+| 2026-12-01 | Trilho sem sombra; seletor de carteira com contorno, nome inteiro em duas linhas e uma linha fina antes das áreas. | O trilho não flutua (como o painel em repouso); o seletor parecia uma área ativa e cortava o nome ("Aposenta…"). |
+| 2026-12-01 | Foco do trilho e das abas por dentro do item; balão e abas usam `--focus-ring` (antes, dourado fixo). | A lista do trilho rola por dentro e cortava o anel; no claro o dourado fixo tinha 1,8:1. |
+| 2026-12-01 | No celular, o fundo esmaece sob os botões fixos do alto. | O texto que rola passava por trás da marca e do seletor. |
+| 2026-12-01 | Balão do termo: superfície do menu, `--text-sm`, entra do gatilho em 140 ms e sai em 90 ms por cópia muda. | Saía seco e o tamanho da letra era solto (0,82rem); a saída não pode atrasar o esvaziamento da região de status. |
+| 2026-12-01 | "Como ler": conclusão em `--text`, explicação um tom abaixo depois de um respiro; o interruptor é neutro, com chave desenhada. | Aparece em todo painel de análise e precisa ser calmo; o interruptor usava a pílula dourada do atalho de valor do Aportar. |
+| 2026-12-01 | Ícones novos: Mercado é o prédio da bolsa, Impostos um recibo de cantos redondos, Tudo a grade com o raio da família. | A bússola do Mercado repetia o círculo do Planejar, logo abaixo; o recibo tinha cantos vivos. |
+| 2026-12-01 | O interruptor (`.switch`) ligado é uma trilha neutra cheia (`--text-subtle`) com o botão na cor da página; desligado, trilha apagada com o botão cinza. Fim do dourado nas chaves. | Quarenta chaves ligadas nas regras da análise eram uma parede dourada, e o dourado é do dinheiro e da ação principal (aqui, "Salvar"). A posição do botão e o preenchimento dizem o estado, não a cor. |
+| 2026-12-01 | A barra de salvar flutua com sombra e luz na aresta de cima, sem borda e sem desfoque, e é opaca; com mudança, a frase sobe de peso, ganha um ponto e o botão dá um estalo de escala (200 ms). | Borda, sombra e desfoque juntos eram três efeitos na mesma superfície; o texto que rolava por baixo aparecia através dela. O estalo mostra que o botão acendeu. |
+| 2026-12-01 | O nome do olho e do tema (`NameTip`) é balão de popover só com sombra; entra de onde o ícone está (4 px, escala 0,97, 140 ms) e sai em 90 ms. | Mesma família do toggletip; borda forte e sombra juntas eram ruído. |
+| 2026-12-01 | O anel das Metas é neutro enquanto a soma não fecha, verde ao fechar 100% e vermelho ao passar; o estalo de escala acontece só quando a soma fecha (não a cada abertura da tela) e o traço obedece a "menos movimento". Sem brilho. | O dourado do painel é do botão "Salvar"; o fechamento é o momento expressivo da tela; filtro persistente em painel com vidro repinta errado. |
+| 2026-12-01 | Em "Tudo", o nome da função está em tinta de texto (não dourado), a linha inteira é o alvo (seta à direita, fundo e dourado só ao apontar ou focar), cada grupo abre com um filete e o ícone da área vai numa pastilha neutra. O trecho achado pela busca fica marcado (`<mark>`), no mapa de funções e no Glossário. | Sessenta nomes dourados em quatro colunas eram uma parede de texto; a hierarquia agora é nome, o que faz, onde fica. O destaque diz por que aquele resultado apareceu. |
+| 2026-12-01 | No Glossário, a sigla vai em fonte de título, o nome por extenso ao lado, em tinta apagada; o título do grupo corre num filete; o termo pedido no endereço ganha superfície elevada e um lampejo dourado de 480 ms. | 86 termos em colunas sem hierarquia; o lampejo diz para onde olhar depois do salto da busca. |
+| 2026-12-01 | Impostos em duas páginas: Imposto do mês e Declaração anual; o que ficou fora da conta, aberto, em cada uma. | Três tarefas numa tela de 5,4 alturas; a declaração, que se procura em abril, estava a quatro telas de rolagem (decisão do dono: tela longa vira páginas). |
+| 2026-12-01 | Calculadoras: o título é a pergunta, o resultado é o primeiro painel (antes das premissas, também no celular) e a reserva abre com um gasto de exemplo. | O dono reclamou que elas ficavam escondidas; no celular o número estava uma tela abaixo dos campos, e a reserva abria zerada, sem resposta. |
+| 2026-12-01 | Importar da B3 com os passos numerados e nomeados no alto, o de agora marcado; a prévia empilha no celular. | A pessoa não via em que passo estava; a tabela rolava 637 px de lado no celular. |
+| 2026-12-01 | Premissas de cada objetivo em uma linha à vista, todas no ⓘ; um "como ler" só para as curvas da página. | 18 linhas de premissa com três objetivos; o mesmo texto de leitura repetido em cada cartão seria ruído (decisão do dono: linha-resumo + ⓘ). |
+| 2026-12-01 | Curva dos objetivos: entra por recorte (não `pathLength`), a faixa é um degradê (mais denso junto ao otimista), o ponto de chegada leva halo e surge quando o traço o alcança; balão pelo `ChartTooltip` e controle deslizante no teclado. | `pathLength` corta a linha com `non-scaling-stroke`; o balão e o teclado só existiam no `LineChart`; a faixa chapada saía num marrom opaco no escuro. |
+| 2026-12-01 | Barra de progresso do objetivo cresce com `chartGrow` e `useEntrance` (em cascata entre os cartões), não mais `SPRING.value` direto. | A mola de largura ignorava "menos movimento"; o cartão entra em cascata (`Reveal`). |
+| 2026-12-01 | Calculadoras: o resultado é o número, sem caixa dentro do painel (o principal ocupa a linha e tem tamanho de resposta; os de apoio vêm embaixo); os números contam (`CountUp`) e uma barra sob eles se ajusta a cada premissa (`clip-path` + transição de 280 ms); os juros compostos mostram a composição do saldo (o que se pôs × juros, só a proporção escrita). | O dono pediu que a resposta acompanhasse a premissa ao vivo; três cartões afundados dentro do painel eram caixa dentro de caixa. A barra é o "X% da meta" que o número já dizia, desenhada. |
+| 2026-12-01 | "Copiar" das fichas confirma no próprio botão (um visto por 1,6 s, largura constante) e fica em tinta de apoio, com o dourado no ponteiro. | Cem links dourados disputavam com o dinheiro; o único retorno era um aviso longe do campo. |
+| 2026-12-01 | Impostos: o aviso de responsabilidade e o "fora da conta" são neutros (superfície afundada, sem borda dourada); o ano-calendário escolhido é a superfície um passo acima (como o segmentado); as ações de cada mês ficam na tinta do texto com sublinhado (o dourado volta no ponteiro); os meses e as fichas entram em cascata (≤ 8 itens). | Aviso permanente não é alerta; o dourado é do dinheiro; sem o sublinhado a ação na tabela não pareceria clicável (exceção à regra de 2026-11-30, dentro de tabela onde a tinta já é a do texto). |
+| 2026-12-01 | Passos da importação: círculo numerado, o feito vira um visto na tinta do texto, só o de agora leva o anel dourado (o fio de prumo da navegação) e um fio liga os passos e se preenche; a leitura da planilha guarda o lugar da prévia (`RowsSkeleton`). | O dourado cheio no passo de agora disputava com "Ler planilhas"; sem transição o avanço não se percebia. |
+| 2026-12-01 | Gerenciar carteiras: os dois ajustes raros ficam sem o vidro (superfície afundada) e com o título de bloco em tinta de apoio; "Transferir", na folha, é `soft` (o principal da folha é Salvar). | A diferença de peso entre "Suas carteiras" e o resto era só de ordem; duas ações douradas na mesma folha. |
+| 2026-12-01 | Renda (F2, acabamento): os três gráficos de barras (mês a mês, histórico, projeção) usam o balão comum (`ChartTooltip`), o recuo comum (`.chart-marks`) e são uma parada só de Tab (← → andam pelas barras, Home/End, Esc), por `features/income/useBarPointer.ts`; o histórico perdeu o `<title>` nativo. | Três balões próprios, um sem balão e nenhum com teclado; agora o mesmo gesto e o mesmo desenho do `LineChart`. |
+| 2026-12-01 | Na Renda, o valor de cada linha (próximos pagamentos, livro) e o da estimativa ficam na tinta de texto; o número da meta desce ao tamanho do "Recebido em 12 meses" e fica sem dourado; a barra da meta perdeu o halo e a borda. | O dourado da página é o fato (o recebido) e a série da mensagem: eram 30 números dourados empilhados. Hierarquia por cor antes de tamanho. |
+| 2026-12-01 | Listas da Renda e da Agenda separam por linha fina (como as tabelas da mesma tela), não por uma caixa funda por linha; "Recebido" no livro é só a palavra, "A receber" e "automático (B3)" mantêm a borda. | Caixa dentro de caixa; a exceção se vê pela forma. |
+| 2026-12-01 | Mapa de calor e meses típicos: apontar uma célula acende a linha e a coluna (`useCross`); o resto recua a `--chart-dim`. No escuro, os três passos de cima da escala `--heat-*` com menos croma (mesma luz). | A grade típica tem metade das células no passo mais alto: o dourado cheio em centenas de células brigava com a mensagem. |
+| 2026-12-01 | Agenda: chip de tipo escolhido é neutro (`--surface-raised`) e a cor do tipo fica só no ponto (anel vazio quando desligado); o dia escolhido do calendário é neutro e o de hoje tem o número sublinhado em dourado; os três rótulos do filtro na mesma linha. | Sete pílulas de borda e fundo coloridos; seleção neutra como no resto do app; hoje marcado pela forma. |
+| 2026-12-01 | Entradas da F2: blocos das páginas em cascata (`.m-enter` por posição); a rosca de Quem pagou varre como a `Donut` (máscara, sem halo no arco aceso); barra da meta por `scaleX`; barras de Quem pagou por `.chart-grow-x`; células típicas e semanas do calendário por `.chart-fade`; dias da Agenda, linhas do livro e manchetes por `.m-enter`. Trocar de visão na Agenda, de mês, de horizonte da projeção e entrar em "Outros" remonta o conteúdo (`ViewSwap`), sem tirar o foco do ‹ ›. | Nenhuma troca com corte seco; tudo com as primitivas da fundação. |
+| 2026-12-01 | Análise: os grupos ok, sem dado e desligadas ficam abertos, em linha compacta (frase em peso normal e tom atenuado, diagnóstico em letra menor, título do grupo um passo abaixo de "Pontos a ver"); em sem dado e desligada o diagnóstico segue até o fim da linha, com as colunas dos números alinhadas às da tabela de cima. | Recolher contava como tirar, mas a tela tinha crescido de 3,04 para 4,27 telas em 1440: a altura volta pela densidade (hierarquia por peso e tom), sem esconder regra. |
+| 2026-12-01 | No cartão estreito do perfil de risco, o "como ler" leva o rótulo corrido ("O que mede · …") e a legenda da mistura fica na linha do nome; o link "onde ver" das regras tem a altura do texto (44 px no toque, pela margem negativa). | O rótulo empilhado e a legenda embaixo da barra somavam cinco linhas; o link de 44 px fazia cada ponto a ver ter 60 px. |
+| 2026-12-01 | Rastreador: os nomes de duas linhas assentam na base, com a seta na última linha; a seta é alvo próprio (fundo no ponteiro, afunda ao pressionar); a coluna que ordena fica na tinta cheia; enquanto a ordem nova chega, a tabela fica um tom abaixo; o cabeçalho prende ao rolar e só ganha superfície opaca quando está preso (`scroll-state`). | A ordenação vem do servidor (350 ms de espera + rede): o clique precisa responder na hora. Uma faixa opaca fixa no cabeçalho parado virava caixa dentro do painel. |
+| 2026-12-01 | Bolhas dos Resultados: surgem em cascata (`.chart-pop`), a apontada fica e as outras recuam, o balão é o `ChartTooltip` encostado na borda da bolha; deslizam só quando a comparação muda; preenchimento leve com contorno cheio. | Não tinham entrada, destaque nem balão; na abertura escorregavam ~130 px de lado (da largura provisória para a medida); o dourado a 35% virava marrom no escuro. |
+| 2026-12-01 | Histórico anual: as colunas de ano têm a mesma largura nos dois blocos, os blocos se separam pelo espaço de grupo, o nome preso à esquerda só ganha fundo quando o bloco rola; trocar o indicador do gráfico redesenha as barras (`ViewSwap`). | O segundo bloco desalinhava os anos do primeiro, e o fundo do nome preso desenhava uma coluna-caixa mesmo sem rolagem. |
+| 2026-12-01 | Barras em HTML da frente (pontuações da Análise, imóveis por estado, desconto de holding) crescem por `.chart-grow-x` (compositor); os imóveis por estado recuam as linhas não apontadas; o ponto do P/VP surge; a barra do perfil de risco se revela da esquerda (`.chart-draw`). | Uma primitiva só, que nasce no estado final com menos movimento e não anima largura. |
+| 2026-12-01 | Seleção neutra também no teto (a opção escolhida em `--surface-raised`) e no período do comparador; o aviso de referência pública sem fio dourado; as cinco cores `--cmp-*` entram no teste de paleta (3:1 e distância entre si e das referências). | Dourado é dinheiro e ação principal; o teto escolhido e o período eram dourados sem ser dinheiro. |
+| 2026-12-01 | O preço de agora nos Seguidos e na página do ativo pisca na cor do sentido, com a seta, quando muda (`PriceFlash`, oculto com o olho fechado). | O preço ao vivo trocava sem sinal; é o mesmo gesto da Carteira. |
+| 2026-12-01 | Carteira › Posições: no resumo, os cinco números alinham pelo topo e um filete separa o patrimônio (herói) dos quatro de mesmo peso; a Distância da meta reparte a altura do painel (linhas de até 64 px, encostadas) com a meta num tracejado contínuo. | As células centradas na vertical ficavam em alturas diferentes; o painel da meta esticava até o resumo e sobrava um vão embaixo das barras. |
+| 2026-12-01 | Na lista de ativos, a nota e o selo "abaixo do ideal" em tinta neutra; na folha do ativo a nota continua dourada. | Dez quadrados dourados por tela disputavam com o patrimônio e com "Adicionar ativo"; o número e a palavra já dizem o estado. |
+| 2026-12-01 | Altas e baixas de hoje e Histórico de aportes em linhas (filete e superfície do ponteiro), não em caixas dentro do painel; a classe escolhida é a superfície um passo acima com o fio da cor dela. | Caixa dentro de caixa; a seleção tinha um terceiro desenho (moldura colorida). |
+| 2026-12-01 | Preço ao vivo: só o número muda — a cor do sentido esmaece (1,6 s) e ele chega com um passo de 3 px na direção em que andou. | Transição discreta sem piscar a linha; o passo diz o sentido antes de a cor ser lida. |
+| 2026-12-01 | Aportar: o cartão do plano sobe 2 px, clareia e engrossa a faixa da classe no ponteiro e no foco de dentro; a faixa perde o halo; "Comprei" em tinta neutra com contorno; "De onde vem" em tinta apagada. | O plano é o momento da tela e o cartão não respondia; o dourado fica com o valor (dinheiro) e com "Registrar N comprados" (um primário). Só `translate` e `scale`: nenhum `filter` sobre o vidro. |
+| 2026-12-01 | Composição: as faixas do Sankey se revelam da esquerda para a direita, coluna a coluna, e apontar um bloco ou faixa destaca o caminho inteiro (o resto recua a `--chart-dim`); trocar de visão ou de nível redesenha (`ViewSwap`); o nível escolhido é superfície neutra. | O fluxo é a resposta da página; o caminho apontado mostra de onde o dinheiro vem e para onde vai. O nível em dourado repetia o "escolhido" com outro desenho ao lado do seletor de visão. |
+| 2026-12-01 | Barras empilhadas, concentração e lucro × prejuízo crescem em cascata; a legenda aponta a fatia (e a linha da lista, a fatia da rosca); os pequenos múltiplos entram em cascata contida; trocar % por R$ refaz as barras. | Os quatro comportamentos de gráfico em todo desenho da frente. |
+| 2026-12-01 | Setores em linha flexível: o painel com desenho pede o dobro da largura do que é só a frase. | A grade de colunas iguais deixava a terceira coluna vazia e as barras espremidas. |
+| 2026-12-01 | Abas da folha do ativo: traço dourado que desliza (`useSlidingMark`, que passou a aceitar `role="tablist"`), ponteiro com traço neutro, foco por dentro; a aba que abre entra como troca de visão e a folha desliza até a altura nova em 200 ms (`useSheetHeightGlide`, a única animação de altura do app). | Trocar de aba cortava seco e a folha centrada saltava pelas duas bordas. |
+| 2026-12-01 | Período do Desempenho e janela do Risco num `Segmented` neutro; o "Como ler" fora da cápsula, depois de um respiro. | O `chip--quick` dourado é do atalho de valor; ligado, o "Como ler" parecia a sexta janela escolhida (região comum separa escolha de preferência). |
+| 2026-12-01 | Trocar de período ou janela: os números de antes recuam até os novos chegarem; no Risco, os painéis da janela nova entram de novo. | A troca era um corte seco: os números mudavam no lugar e as bolhas saltavam. |
+| 2026-12-01 | Números dentro de painel no Desempenho sem fundo afundado: espaço e fio vertical fino. | Oito caixas afundadas no painel do patrimônio e seis nos sinais vitais: caixa dentro de caixa. |
+| 2026-12-01 | Links dos sinais vitais na tinta do texto; dourado e seta que anda só no ponteiro e no foco. | Seis links dourados, mais seis pontas douradas dos traços, competiam com os números. |
+| 2026-12-01 | Matriz: linha e coluna da célula apontada ficam, as outras recuam, e a régua do "Como ler" marca o valor. | 1.156 números sem guia; a régua não dizia onde a célula caía. |
+| 2026-12-01 | Na página "de onde vem", barra, bolha e linha da tabela do mesmo ativo acendem juntas. | Três vistas do mesmo ativo lado a lado sem ligação entre elas. |
+| 2026-12-01 | As bolinhas 1, 2 e 3 da queda também dentro da frase do "Como ler", ligadas às do desenho. | A explicação citava "(1)", "(2)", "(3)" sem mostrar quais eram. |
+| 2026-12-01 | Etapa final: troca de tela sem `AnimatePresence` (a nova monta no quadro do clique, a antiga sai na hora); o botão do segmentado e do Sim/Não deslizam por `useSlidingMark`, não por `layoutId`. | O modo "wait" segurava a tela vazia ~0,3 s (0,7 s quando a subnavegação aparecia ou sumia); medido no build de produção, layout.md § 24. |
+| 2026-12-01 | Degraus de texto acima de `--text-lg` (`-xl` a `-4xl`), `--text-base`, raios `--r-xs`/`--r-2xs` e `--warning`; os valores soltos dos CSS das telas viram token (74 → 5 tamanhos, 66 → 8 raios). | As frentes pediam os passos que faltavam; cada tela inventava o seu 1,1/1,2/1,25 rem. |
+| 2026-12-01 | "A ver" (selo e ícone de atenção da Análise) em âmbar (`--warning`), não em dourado. | O dourado é dinheiro e ação; o aviso disputava com o patrimônio. |
+| 2026-12-01 | Todo chip de escolha (período, nível, ano, valor rápido do Aportar) com o mesmo "escolhido": superfície um passo acima, como o segmentado. | Três desenhos de escolhido em três telas, um deles dourado; o valor já está dourado no campo. |
+| 2026-12-01 | `CountUp`: 0,48 s desacelerando, nasce em 92% do valor, valor já visto na sessão nasce pronto. | A mola assentava os centavos em 1,5–2 s (o número divergia do título) e o patrimônio contava do zero a cada volta à Carteira. |
+| 2026-12-01 | Menos movimento: `animation: none` em vez de 0,01 ms; os cartões do plano só esmaecem (sem desfoque). | A animação curtíssima mostrava o quadro de partida por 1 a 3 quadros; o desfoque escapava do `MotionConfig`. |
+| 2026-12-01 | Gráficos que não são linha: um padrão só de ponteiro e teclado, sem primitiva nova. Uma parada de Tab por desenho; ← → (e ↑ ↓ onde há duas dimensões) andam pelas marcas, Home/End vão às pontas, Esc sai; a marca apontada fica e as outras recuam a `--chart-dim` (`.chart-marks`/`.chart-mark`); o balão é o `ChartTooltip`. Barras: `features/income/useBarPointer.ts`; grade (mapa de calor, meses típicos): `features/income/useCross.ts`, só ponteiro e foco por célula; bolhas do Risco: o controle por `input` escondido do `BubbleChart`. | Unir os três num hook comum pedia mexer em seis gráficos de quatro telas no fim da revisão, com risco de regressão de teclado; o comportamento visível já é o mesmo. As bolhas dos Resultados ainda não têm teclado (pendência). |

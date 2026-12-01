@@ -164,3 +164,40 @@ export function declarationTitle({ year, assets, incomes, months }: DeclarationC
   if (parts.length === 0) return `Declaração de ${year}: nada da carteira para preencher`;
   return `Declaração de ${year}: ${listJoin(parts)}`;
 }
+
+/** Até que mês a declaração do ano que passou está na temporada de entrega (a Receita recebe até o fim de maio). */
+const DECLARATION_SEASON_END = 5;
+
+/**
+ * O ano que a página da declaração abre: de janeiro a maio, o ano que passou
+ * (é ele que se entrega agora, se tem regra); no resto do ano, o de hoje, para
+ * ir conferindo; sem regra para ele, o último com regra. `null` sem ano com
+ * regra. É só o ano que abre: os chips trocam.
+ */
+export function declarationYear(covered: readonly number[], today: Date): number | null {
+  if (covered.length === 0) return null;
+  const year = today.getFullYear();
+  if (today.getMonth() + 1 <= DECLARATION_SEASON_END && covered.includes(year - 1)) return year - 1;
+  if (covered.includes(year)) return year;
+  const before = covered.filter((y) => y <= year);
+  return before.length > 0 ? Math.max(...before) : Math.min(...covered);
+}
+
+/**
+ * A linha sob "Como cada mês foi apurado": quantos meses têm conta para ver e
+ * o que cada um mostra ao abrir. O painel fica aberto, com os meses à vista;
+ * cada mês é uma linha que abre.
+ */
+export function detailsSubtitle(count: number): string {
+  const months = count === 1 ? "1 mês com movimento" : `${count} meses com movimento`;
+  return `${months}; abra um mês para ver as vendas, a compensação do prejuízo e o IR retido na fonte`;
+}
+
+/**
+ * O título do que ficou fora da conta: quantos itens, ou que nada ficou. A
+ * lista vem embaixo, aberta, com o motivo de cada um.
+ */
+export function skippedTitle(count: number): string {
+  if (count === 0) return "Nada do seu livro ficou fora da conta";
+  return count === 1 ? "1 item ficou fora da conta" : `${count} itens ficaram fora da conta`;
+}

@@ -22,9 +22,22 @@
   border-radius: var(--r-sm);
 }
 
+/* A opção escolhida é seleção: a superfície um passo acima, como o segmentado
+   (docs/design.md, princípio 3); o dourado fica com o valor em reais. O
+   ponteiro mostra que a linha inteira escolhe. */
+.ceiling-option {
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .ceiling-option:hover {
+    background: var(--surface-hover);
+  }
+}
+
 .ceiling-option:has(.ceiling-option__radio:checked) {
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 40%, transparent);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
 }
 
 .ceiling-option__radio {
@@ -36,7 +49,7 @@
 }
 
 .ceiling-option__radio:focus-visible {
-  outline: 2px solid var(--gold-text);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -194,7 +207,7 @@
   }
 }
 
-/* Ajustes › Análise: as taxas de hoje embaixo dos prêmios. */
+/* Ajustes › Regras da análise: as taxas de hoje embaixo dos prêmios. */
 .rules-market {
   margin: var(--space-2) 0 0;
   color: var(--text-subtle);

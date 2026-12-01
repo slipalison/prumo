@@ -107,7 +107,27 @@
 }
 
 .results-bubbles__plot {
+  position: relative;
   min-width: 0;
+  touch-action: pan-y;
+}
+
+/* O balão da bolha apontada: a camada tem a largura do desenho e desce até a
+   altura da bolha; o ChartTooltip se ancora nela em % da largura. */
+.results-bubbles__tip {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.results-bubbles__tip .chart__tooltip {
+  translate: 0 -50%;
+}
+
+.results-bubbles__mark {
+  cursor: default;
 }
 
 .results-bubbles__svg {
@@ -129,23 +149,26 @@
 
 .results-bubbles__tick {
   fill: var(--text-subtle);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
 .results-bubbles__axis {
   fill: var(--text-subtle);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
 }
 
 /* Cinza por padrão; a cor de destaque só nas bolhas do canto da mensagem
    (lucro e receita acima de zero), o que o título conta. */
+/* Preenchimento leve e contorno cheio: a bolha se lê como um disco de cor
+   limpa (o dourado a 35% sobre o fundo escuro virava um marrom), e a de
+   cima não apaga a de baixo. */
 .results-bubbles__dot {
   fill: var(--series-context);
-  fill-opacity: 0.35;
+  fill-opacity: 0.22;
   stroke: var(--series-context);
-  stroke-width: 1.4;
+  stroke-width: 1.5;
   transition: fill-opacity var(--dur-fast) var(--ease-out);
 }
 
@@ -163,13 +186,13 @@
 }
 
 
-.results-bubbles__dot:hover {
-  fill-opacity: 0.6;
+.results-bubbles__mark.is-active .results-bubbles__dot {
+  fill-opacity: 0.5;
 }
 
 .results-bubbles__label {
   fill: var(--text);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 650;
   pointer-events: none;
 }
@@ -246,7 +269,7 @@
   display: block;
   width: 100%;
   min-height: 1px;
-  border-radius: 2px 2px 0 0;
+  border-radius: 2px 2px 0 0; /* marca de gráfico de 4–18 px: raio do desenho, fora da escala de contêiner (--r-*) */
   background: var(--series-context);
 }
 
@@ -269,14 +292,14 @@
 .mini-bars__bar.is-negative {
   border-radius: 0 0 2px 2px;
   background: repeating-linear-gradient(-45deg, var(--danger) 0 2px, transparent 2px 4px);
-  box-shadow: inset 0 0 0 1px var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger); /* o contorno da barra listrada (sem ele, o prejuízo pequeno some) */
 }
 
 .mini-bars__axis {
   display: flex;
   justify-content: space-between;
   color: var(--text-subtle);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 

@@ -3,16 +3,17 @@ import { useAgenda } from "../../api/agenda";
 import type { Agenda, AgendaEvent, AgendaEventType } from "../../api/agendaTypes";
 import { errorMessage } from "../../api/client";
 import type { AssetClass, Portfolio } from "../../api/types";
-import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { ViewSwap } from "../../components/Reveal";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { MONTH_NAMES } from "../../lib/dates";
 import { formatDateTime } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AgendaEventItem } from "./AgendaEventItem";
@@ -37,18 +38,26 @@ import {
   type AgendaFilter,
   type YearMonth,
 } from "./agendaText";
-import { NewsPanel } from "../news/NewsPanel";
 import { MonthCalendar } from "./MonthCalendar";
+import { TermText } from "../../components/TermText";
+import type { TermMark } from "../../lib/termPieces";
 
-type View = "timeline" | "calendar" | "news";
+/** O termo que a resposta do topo apresenta. */
+const AGENDA_TERMS: readonly TermMark[] = [
+  { word: "datas com", id: "data-com" },
+  { word: "data com", id: "data-com" },
+];
 
-/** As visões que mostram a agenda de eventos (a de notícias tem a própria lista). */
-type EventsView = Exclude<View, "news">;
+type View = "timeline" | "calendar";
 
+/**
+ * As duas visões da agenda de eventos. As notícias não são uma visão dela (não
+ * têm data futura nem os filtros daqui): são a página Agenda › Notícias dos
+ * seus ativos.
+ */
 const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
   { id: "calendar", label: "Calendário" },
-  { id: "news", label: "Notícias" },
 ];
 
 const VIEW_IDS = VIEWS.map((view) => view.id);
@@ -110,40 +119,41 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
   // O "hoje" que vale é o do servidor (Brasília): se o relógio daqui discorda, a consulta segue o dele.
   const [today, setToday] = useState(todayInBrazil);
   const period = periodOf(view, scope, month, today);
-  const agenda = useAgenda(period.from, period.to, view !== "news");
+  const agenda = useAgenda(period.from, period.to);
   const serverToday = agenda.data?.today;
   if (serverToday !== undefined && serverToday !== today) setToday(serverToday);
 
   const shown = useMemo(() => agenda.data?.events.filter((e) => passes(e, filter)) ?? [], [agenda.data, filter]);
-  const summary = view !== "news" && agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
+  const answer = agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
+  // A primeira "data com" da resposta ganha a explicação no lugar (o chip e o selo são botões e valores: não levam a marca).
+  const summary = answer === undefined ? undefined : <TermText text={answer} marks={AGENDA_TERMS} />;
 
   return (
     <Page className="agenda">
       <PageHeader
-        title="Agenda da carteira"
+        title="O que vem para os seus ativos?"
         summary={summary}
         infoLabel="Sobre a Agenda"
         info={
           <>
             Só os ativos da sua carteira: data com e pagamento dos proventos (o líquido, como na Renda), o provento anunciado
-            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. Em
-            Notícias, as manchetes desses ativos (título, veículo, data e link). Informa, não recomenda.
+            fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. As
+            manchetes desses ativos estão na página ao lado, Notícias dos seus ativos. Informa, não recomenda.
           </>
         }
         // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.
         actions={<Segmented label="Como ver a agenda" options={VIEWS} value={view} onChange={setView} />}
       />
 
-      {view === "news" && <NewsPanel portfolio={portfolio} />}
-      {view !== "news" && agenda.isPending && <Skeleton height={240} radius={22} />}
-      {view !== "news" && agenda.isError && (
+      {agenda.isPending && <Skeleton height={240} radius={22} />}
+      {agenda.isError && (
         <GlassCard as="section" className="state-card" role="alert">
           <h2 className="state-card__title">Não consegui carregar a agenda</h2>
           <p className="state-card__text">{errorMessage(agenda.error)}</p>
           <MagneticButton onClick={() => void agenda.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {view !== "news" && agenda.data && (
+      {agenda.data && (
         <Loaded
           agenda={agenda.data}
           events={shown}
@@ -162,7 +172,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
 }
 
 type PeriodNavProps = {
-  view: EventsView;
+  view: View;
   scope: Scope;
   onScope: (scope: Scope) => void;
   month: YearMonth | null;
@@ -223,7 +233,7 @@ type LoadedProps = {
   portfolio: Portfolio;
   filter: AgendaFilter;
   onFilter: (filter: AgendaFilter) => void;
-  view: EventsView;
+  view: View;
   period: Period;
   today: string;
   /** O período mudou e a consulta nova ainda não chegou: o anterior fica, apagado. */
@@ -255,6 +265,9 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
           aparecem.
         </p>
       )}
+      {/* Trocar de visão remonta o conteúdo (ele entra com a transição de troca, em vez do
+          corte seco); trocar de período remonta só o corpo do painel, para o foco ficar no ‹ ›. */}
+      <ViewSwap view={view}>
       {view === "calendar" && period.kind === "month" ? (
         <CalendarView agenda={agenda} events={events} month={period.month} today={today} title={title} nav={nav} busy={busy} />
       ) : (
@@ -267,15 +280,23 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
           className="agenda-timeline"
           aria-busy={busy}
         >
-          {period.kind === "ahead" ? (
-            <AheadTimeline events={events} today={today} to={period.to} narrowed={isNarrowed(filter)} />
-          ) : (
-            <MonthTimeline events={events} today={today} month={period.month} />
-          )}
+          <ViewSwap view={periodKey(period)}>
+            {period.kind === "ahead" ? (
+              <AheadTimeline events={events} today={today} to={period.to} narrowed={isNarrowed(filter)} />
+            ) : (
+              <MonthTimeline events={events} today={today} month={period.month} />
+            )}
+          </ViewSwap>
         </Panel>
       )}
+      </ViewSwap>
     </>
   );
+}
+
+/** A chave do período, para a troca: "ahead" ou "2026-12". */
+function periodKey(period: Period): string {
+  return period.kind === "month" ? `${period.month.year}-${period.month.month}` : "ahead";
 }
 
 /** Quando cada fonte foi conferida, no ⓘ. */
@@ -298,7 +319,7 @@ type FiltersProps = {
 };
 
 function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<FiltersProps>) {
-  const ids = { cls: useId(), asset: useId() };
+  const ids = { types: useId(), cls: useId(), asset: useId() };
   const classes = useMemo(
     () => [...new Set(portfolio.assets.map((a) => a.asset_class))].sort((a, b) => CLASS_META[a].label.localeCompare(CLASS_META[b].label)),
     [portfolio.assets],
@@ -320,21 +341,26 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
 
   return (
     <section className="agenda-filters" aria-label="Filtros da agenda">
-      <fieldset className="chips agenda-filters__types" aria-label="Tipos de evento">
-        {FILTER_ORDER.map((type) => (
-          <button
-            key={type}
-            type="button"
-            className={cx("chip", "agenda-chip", `agenda-chip--${type}`, filter.types.has(type) && "is-active")}
-            aria-pressed={filter.types.has(type)}
-            onClick={() => toggle(type)}
-          >
-            <span className="chip__dot" aria-hidden="true" />
-            {EVENT_TYPE_LABEL[type]}
-            <span className="agenda-chip__count">{counts.get(type) ?? 0}</span>
-          </button>
-        ))}
-      </fieldset>
+      <div className="agenda-filters__types">
+        <span id={ids.types} className="field__label">
+          Tipo de evento
+        </span>
+        <fieldset className="chips" aria-labelledby={ids.types}>
+          {FILTER_ORDER.map((type) => (
+            <button
+              key={type}
+              type="button"
+              className={cx("chip", "agenda-chip", `agenda-chip--${type}`, filter.types.has(type) && "is-active")}
+              aria-pressed={filter.types.has(type)}
+              onClick={() => toggle(type)}
+            >
+              <span className="chip__dot" aria-hidden="true" />
+              {EVENT_TYPE_LABEL[type]}
+              <span className="agenda-chip__count">{counts.get(type) ?? 0}</span>
+            </button>
+          ))}
+        </fieldset>
+      </div>
       <div className="agenda-filters__selects">
         <div className="field">
           <label htmlFor={ids.cls} className="field__label">
@@ -383,9 +409,10 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
 }
 
 /** Um dia da linha do tempo: o nome do dia, a etiqueta de hoje e as linhas. */
-function Day({ day, list, today }: Readonly<{ day: string; list: AgendaEvent[]; today: string }>) {
+function Day({ day, list, today, index = 0 }: Readonly<{ day: string; list: AgendaEvent[]; today: string; index?: number }>) {
   return (
-    <li className={cx("agenda-day", day < today && "is-past", day === today && "is-today")}>
+    // Os dias entram em cascata, de cima para baixo (`.m-enter`; do nono em diante, juntos).
+    <li className={cx("agenda-day", "m-enter", day < today && "is-past", day === today && "is-today")} style={staggerIndex(index)}>
       <h3 className="agenda-day__title">
         <time dateTime={day}>{capitalize(dayHeading(day))}</time>
         {day === today && <span className="agenda-day__today">hoje</span>}
@@ -407,8 +434,10 @@ const eventCount = (n: number) => `${n} ${n === 1 ? "evento" : "eventos"}`;
 
 /**
  * Os próximos 30 dias: hoje no topo (sempre, mesmo sem evento: é o "você está
- * aqui"), os dias que vêm em ordem e, acima de hoje, o que já passou neste mês
- * num recolher fechado, que abre na ordem do calendário.
+ * aqui") e os dias que vêm em ordem. O que já passou neste mês fica à vista,
+ * depois, num bloco com título e a contagem: a resposta da tela (o que vem)
+ * continua primeiro, e nada fica recolhido (docs/design.md, "Recolher, cortar
+ * ou apagar conta como tirar").
  */
 function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: AgendaEvent[]; today: string; to: string; narrowed: boolean }>) {
   const days = [...byDay(events).entries()];
@@ -420,19 +449,10 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
 
   return (
     <>
-      {past.length > 0 && (
-        <Disclosure className="agenda-past" summary={`Antes de hoje em ${monthName}`} count={eventCount(pastEvents)}>
-          <ol className="agenda-days">
-            {past.map(([day, list]) => (
-              <Day key={day} day={day} list={list} today={today} />
-            ))}
-          </ol>
-        </Disclosure>
-      )}
       <ol className="agenda-days">
         <Day day={today} list={todays} today={today} />
-        {coming.map(([day, list]) => (
-          <Day key={day} day={day} list={list} today={today} />
+        {coming.map(([day, list], index) => (
+          <Day key={day} day={day} list={list} today={today} index={index + 1} />
         ))}
       </ol>
       {coming.length === 0 && (
@@ -440,6 +460,18 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
           Nada mais até {dayMonth(to)}
           {narrowed ? " com esses filtros" : ""}.
         </p>
+      )}
+      {past.length > 0 && (
+        <section className="agenda-past" aria-label={`Antes de hoje em ${monthName}`}>
+          <h3 className="section-title agenda-past__title">
+            Antes de hoje em {monthName} <span className="agenda-past__count">· {eventCount(pastEvents)}</span>
+          </h3>
+          <ol className="agenda-days">
+            {past.map(([day, list], index) => (
+              <Day key={day} day={day} list={list} today={today} index={index} />
+            ))}
+          </ol>
+        </section>
       )}
     </>
   );
@@ -457,8 +489,8 @@ function MonthTimeline({ events, today, month }: Readonly<{ events: AgendaEvent[
   const days = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
   return (
     <ol className="agenda-days">
-      {days.map(([day, list]) => (
-        <Day key={day} day={day} list={list} today={today} />
+      {days.map(([day, list], index) => (
+        <Day key={day} day={day} list={list} today={today} index={index} />
       ))}
     </ol>
   );
@@ -485,7 +517,10 @@ function CalendarView({ agenda, events, month, today, title, nav, busy }: Readon
   return (
     <Grid cols="main-aside" className="agenda-calendar-grid" alignStart>
       <Panel title={title} info={<Freshness agenda={agenda} />} infoLabel="De onde vêm os documentos" actions={nav} className="agenda-calendar-panel" aria-busy={busy}>
-        <MonthCalendar month={month} days={days} today={today} selected={selected} onSelect={setPicked} />
+        {/* O mês novo entra acendendo semana a semana; o ‹ › (no cabeçalho) fica com o foco. */}
+        <ViewSwap view={`${month.year}-${month.month}`}>
+          <MonthCalendar month={month} days={days} today={today} selected={selected} onSelect={setPicked} />
+        </ViewSwap>
       </Panel>
       <Panel title={capitalize(dayLong(selected))} className="agenda-day-panel" aria-live="polite">
         {list.length === 0 ? (

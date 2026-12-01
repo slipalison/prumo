@@ -1,13 +1,18 @@
+import type { ReactNode } from "react";
 import type { ChartMark, ChartSeries } from "../../components/chart/LineChart";
 import { LineChart } from "../../components/chart/LineChart";
 import { Legend, type LegendItem } from "../../components/chart/Legend";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
+import { Term } from "../../components/Term";
 import { signedPercentTick } from "../../lib/chartScale";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
+import { useMoney } from "../../lib/privacy";
 import type { Risk } from "../../api/riskTypes";
 import { windowLabel } from "./riskFormat";
-import { drawdownNow, drawdownSummary, drawdownTitle, lastNumber } from "./riskStory";
+import { DRAWDOWN_HOW } from "./riskHowTo";
+import { drawdownNow, drawdownReading, drawdownSummary, drawdownTitle, lastNumber } from "./riskStory";
 import "./riskViews.css";
 
 /** O que o gráfico escreve de cada linha: o nome fica junto dela, na cor da série. */
@@ -18,8 +23,28 @@ const LINE = {
 
 type Landmark = { key: string; text: string; name: string; detail: string };
 
-/** O que o gráfico mede, sob o título. */
-const SUBTITLE = "Queda desde o maior valor da janela, em %";
+/**
+ * O "Como ler" com as marcas do desenho: cada "(1)", "(2)" e "(3)" da frase
+ * vira a mesma bolinha numerada do gráfico e da lista das datas, e apontar uma
+ * delas acende as outras duas (`risk.css`). O leitor de tela ouve a frase
+ * como ela é, com os parênteses.
+ */
+function withMarks(text: string): ReactNode {
+  return text.split(/\((\d)\)/).map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={`mark-${part}`} className="risk-mark-ref" data-mark={part}>
+        <span className="sr-only">(</span>
+        {part}
+        <span className="sr-only">)</span>
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+/** O que o gráfico mede, sob o título, depois do nome da medida ("Queda desde o pico"). */
+const MEASURED = ": quanto o valor está abaixo do maior da janela, em %";
 
 /**
  * Queda desde o pico, o gráfico "subaquático": 0% em cima (a carteira no
@@ -31,6 +56,7 @@ const SUBTITLE = "Queda desde o maior valor da janela, em %";
  * máxima da faixa do topo, data a data (`drawdown_series` do `/risk`).
  */
 export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
+  const money = useMoney();
   const points = risk.drawdown_series;
   const title = drawdownTitle(points, risk.window);
   const info =
@@ -38,10 +64,11 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
   const hasLine = points.length > 1 && points.some((p) => p.portfolio !== null || p.benchmark !== null);
   if (!hasLine) {
     return (
-      <Panel title={title} info={info} infoLabel="Como ler a queda desde o pico">
+      <Panel title={title} info={info} infoLabel="Como se calcula a queda desde o pico">
         <p className="field__hint">
           O gráfico aparece com a carteira ou o Ibovespa com pelo menos {risk.limits.min_returns} pregões na janela.
         </p>
+        <HowToRead measures={DRAWDOWN_HOW.measures} scale={DRAWDOWN_HOW.scale} />
       </Panel>
     );
   }
@@ -105,9 +132,14 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
   return (
     <Panel
       title={title}
-      subtitle={summary ? `${SUBTITLE}. ${summary}` : SUBTITLE}
+      subtitle={
+        <>
+          <Term id="drawdown">Queda desde o pico</Term>
+          {summary ? `${MEASURED}. ${summary}` : MEASURED}
+        </>
+      }
       info={info}
-      infoLabel="Como ler a queda desde o pico"
+      infoLabel="Como se calcula a queda desde o pico"
       className="drawdown-card"
     >
       <LineChart
@@ -123,7 +155,7 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
       {landmarks.length > 0 && (
         <ol className="risk-marks" aria-label={`A maior queda em ${windowLabel(risk.window)}`}>
           {landmarks.map((item) => (
-            <li key={item.key} className="risk-marks__item">
+            <li key={item.key} className="risk-marks__item" data-mark={item.text}>
               <span className="risk-marks__dot" aria-hidden="true">
                 {item.text}
               </span>
@@ -139,6 +171,11 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
       <div className="risk-legend">
         <Legend items={legend} />
       </div>
+      <HowToRead
+        yours={drawdownReading(risk, money) ?? undefined}
+        measures={DRAWDOWN_HOW.measures}
+        scale={landmarks.length > 0 ? withMarks(DRAWDOWN_HOW.scale) : DRAWDOWN_HOW.scale}
+      />
     </Panel>
   );
 }

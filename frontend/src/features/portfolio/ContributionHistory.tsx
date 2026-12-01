@@ -1,66 +1,70 @@
 import { motion } from "motion/react";
 import { useContributions } from "../../api/queries";
 import { usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
-import { Disclosure } from "../../components/Disclosure";
-import { GlassCard } from "../../components/GlassCard";
+import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
-import { formatDateTime } from "../../lib/format";
-import { STAGGER } from "../../lib/motion";
+import { formatDateTime, plural } from "../../lib/format";
+import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
 
-/** O número ao lado do título: nada enquanto carrega, "nenhum" com a lista vazia. */
-function countLabel(count: number | undefined): number | "nenhum" | undefined {
-  if (count === undefined) return undefined;
-  return count === 0 ? "nenhum" : count;
+/** O subtítulo: quantos aportes há (nada enquanto carrega ou com a lista vazia). */
+function historyCount(count: number | undefined): string | undefined {
+  if (count === undefined || count === 0) return undefined;
+  return `${count} ${plural(count, ["aporte registrado", "aportes registrados"])}, do mais novo para o mais antigo`;
 }
 
-/** Histórico de aportes, recolhido: a frase diz quantos há; abrir mostra cada um. */
+/**
+ * O histórico de aportes, aberto no fim da coluna ao lado das classes: é o
+ * livro dos aportes (o que se comprou em cada um), e recolhido ele passava por
+ * função escondida. Vazio, diz como o primeiro aporte chega aqui; com erro, dá
+ * para tentar de novo sem recarregar a tela.
+ */
 export function ContributionHistory() {
   const showPortfolio = useShowsPortfolioOfItems();
   const nameOf = usePortfolioName();
   const contributions = useContributions();
   const money = useMoney();
-  const count = contributions.data?.length;
 
   return (
-    <GlassCard as="section" className="panel panel--compact history" aria-label="Histórico de aportes">
-      <Disclosure summary="Histórico de aportes" count={countLabel(count)}>
-        {contributions.isPending && <Skeleton height={56} radius={16} />}
-        {contributions.isError && <p className="field__hint">Não consegui carregar o histórico agora.</p>}
-        {contributions.data?.length === 0 && (
-          <p className="field__hint">Nenhum aporte registrado ainda. Quando você marcar &quot;Já comprei&quot;, ele aparece aqui.</p>
-        )}
-        {contributions.data && contributions.data.length > 0 && (
-          <ol className="history__list">
-            {contributions.data.map((contribution, index) => (
-              <motion.li
-                key={contribution.id}
-                className="history__item"
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: Math.min(index, 8) * STAGGER }}
-              >
-                <div className="history__head">
-                  <span className="history__date">
-                    {formatDateTime(contribution.created_at)}
-                    {/* Em "Todas", de que carteira foi o aporte. */}
-                    {showPortfolio && nameOf(contribution.portfolio_id) && (
-                      <span className="muted"> · {nameOf(contribution.portfolio_id)}</span>
-                    )}
-                  </span>
-                  <strong className="history__value">{money.brl(contribution.invested)}</strong>
-                </div>
-                <p className="history__items">
-                  {contribution.items
-                    .map((item) => `${money.quantity(item.quantity, !Number.isInteger(item.quantity))} ${assetName(item)}`)
-                    .join(" · ")}
-                </p>
-              </motion.li>
-            ))}
-          </ol>
-        )}
-      </Disclosure>
-    </GlassCard>
+    <Panel compact titleAs="h2" className="history" title="Histórico de aportes" subtitle={historyCount(contributions.data?.length)}>
+      {contributions.isPending && <Skeleton height={56} radius={16} />}
+      {contributions.isError && (
+        <p className="field__hint">
+          Não consegui carregar o histórico agora.{" "}
+          <button type="button" className="link-btn" onClick={() => void contributions.refetch()}>
+            Tentar de novo
+          </button>
+        </p>
+      )}
+      {contributions.data?.length === 0 && (
+        <p className="field__hint">
+          Nenhum aporte registrado ainda. Calcule um em <a href="#/aportar">Aportar</a> e marque o que comprou: ele aparece aqui.
+        </p>
+      )}
+      {contributions.data && contributions.data.length > 0 && (
+        <ol className="history__list">
+          {contributions.data.map((contribution, index) => (
+            <motion.li key={contribution.id} className="history__item" {...listItem(index)}>
+              <div className="history__head">
+                <span className="history__date">
+                  {formatDateTime(contribution.created_at)}
+                  {/* Em "Todas", de que carteira foi o aporte. */}
+                  {showPortfolio && nameOf(contribution.portfolio_id) && (
+                    <span className="muted"> · {nameOf(contribution.portfolio_id)}</span>
+                  )}
+                </span>
+                <strong className="history__value">{money.brl(contribution.invested)}</strong>
+              </div>
+              <p className="history__items">
+                {contribution.items
+                  .map((item) => `${money.quantity(item.quantity, !Number.isInteger(item.quantity))} ${assetName(item)}`)
+                  .join(" · ")}
+              </p>
+            </motion.li>
+          ))}
+        </ol>
+      )}
+    </Panel>
   );
 }

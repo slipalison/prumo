@@ -18,16 +18,16 @@ const group = (name: string) => within(screen.getByRole("region", { name }));
 const limitOf = (name: string | RegExp) => screen.getByRole("textbox", { name });
 
 describe("Ajustes, Análise", () => {
-  it("é uma seção de Ajustes e o endereço antigo da Saúde leva para ela", async () => {
+  it("é uma página de Ajustes, com o nome do que ela muda", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     const main = screen.getByRole("navigation", { name: "Principal" });
     await user.click(within(main).getByRole("link", { name: "Ajustes" }));
-    const sections = await screen.findByRole("navigation", { name: "Seções de Ajustes" });
-    await user.click(within(sections).getByRole("link", { name: "Análise" }));
+    const sections = await screen.findByRole("navigation", { name: "Páginas de Ajustes" });
+    await user.click(within(sections).getByRole("link", { name: "Regras da análise" }));
     expect(await screen.findByRole("heading", { name: "Regras da análise", level: 1 })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/ajustes/analise");
-    expect(document.title).toBe("Ajustes · Prumo");
+    expect(document.title).toBe("Regras da análise · Ajustes · Prumo");
     // A explicação da tela e o porquê de cada regra ficam no ⓘ.
     expect(screen.queryByText(/A pontuação de uma dimensão é só o percentual/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sobre as regras da análise" }));
@@ -42,8 +42,8 @@ describe("Ajustes, Análise", () => {
     renderApp("ajustes/saude");
     expect(await screen.findByRole("heading", { name: "Regras da análise", level: 1 })).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe("#/ajustes/analise"));
-    const sections = screen.getByRole("navigation", { name: "Seções de Ajustes" });
-    expect(within(sections).getByRole("link", { name: "Análise" })).toHaveAttribute("aria-current", "page");
+    const sections = screen.getByRole("navigation", { name: "Páginas de Ajustes" });
+    expect(within(sections).getByRole("link", { name: "Regras da análise" })).toHaveAttribute("aria-current", "page");
     // `replaceState`: o histórico não ganha uma entrada para o endereço novo.
     expect(window.history.length).toBeLessThanOrEqual(before + 1);
   });
@@ -51,7 +51,7 @@ describe("Ajustes, Análise", () => {
   it("lista as regras por dimensão, com a Qualidade e as referências à parte", async () => {
     await openSettings();
     expect(within(group("Diversificação").getByRole("list")).getAllByRole("listitem")).toHaveLength(10);
-    expect(within(group("Dividendos").getByRole("list")).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(group("Proventos").getByRole("list")).getAllByRole("listitem")).toHaveLength(6);
     expect(within(group("Rentabilidade").getByRole("list")).getAllByRole("listitem")).toHaveLength(9);
     expect(within(group("Qualidade dos ativos").getByRole("list")).getAllByRole("listitem")).toHaveLength(8);
     expect(screen.getAllByRole("switch")).toHaveLength(33);
@@ -276,5 +276,64 @@ describe("Ajustes, Análise", () => {
     fail = false;
     await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("heading", { name: "Diversificação" })).toBeInTheDocument();
+  });
+
+  describe("a barra de salvar", () => {
+    const bar = () => screen.getByRole("group", { name: "Salvar alterações" });
+
+    it("fica presa, diz o que mudou e o botão espera a primeira mudança", async () => {
+      const { user } = await openSettings();
+      const status = () => within(bar()).getByRole("status");
+      expect(status()).toHaveTextContent("Nenhuma mudança por salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeDisabled();
+      expect(within(bar()).queryByRole("button", { name: "Descartar mudanças" })).not.toBeInTheDocument();
+
+      // Ligar e mexer no limite da mesma regra é uma mudança só; o Bazin e cada prêmio contam à parte.
+      await user.click(screen.getByRole("switch", { name: "Pelo menos … da carteira no exterior" }));
+      expect(status()).toHaveTextContent("1 mudança por salvar.");
+      const volatility = limitOf(/Limite: Volatilidade anualizada de até/);
+      await user.clear(volatility);
+      await user.type(volatility, "17,5");
+      const bazin = screen.getByRole("textbox", { name: "Rendimento-alvo do Bazin" });
+      await user.clear(bazin);
+      await user.type(bazin, "7,5");
+      expect(status()).toHaveTextContent("3 mudanças por salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeEnabled();
+
+      await user.click(within(bar()).getByRole("button", { name: "Descartar mudanças" }));
+      expect(status()).toHaveTextContent("Nenhuma mudança por salvar.");
+      expect(volatility).toHaveValue("20");
+    });
+
+    it("com campo errado diz quantos corrigir, em vez de ficar apagada sem motivo", async () => {
+      const { user } = await openSettings();
+      const classes = limitOf(/Limite: Dinheiro em pelo menos … classes de ativos/);
+      await user.clear(classes);
+      await user.type(classes, "8");
+      expect(within(bar()).getByRole("status")).toHaveTextContent("Corrija 1 campo para salvar.");
+      expect(within(bar()).getByRole("button", { name: "Salvar regras" })).toBeDisabled();
+    });
+
+    it("salva pela barra e volta a dizer que não há mudança", async () => {
+      const { user } = await openSettings();
+      await user.click(screen.getByRole("switch", { name: "Pelo menos … da carteira no exterior" }));
+      await user.click(within(bar()).getByRole("button", { name: "Salvar regras" }));
+      await screen.findByText("Regras salvas.");
+      await waitFor(() => expect(within(bar()).getByRole("status")).toHaveTextContent("Nenhuma mudança por salvar."));
+    });
+  });
+
+  it("marca as siglas das regras uma vez por painel, e só a sigla, não a frase", async () => {
+    await openSettings();
+    const quality = group("Qualidade dos ativos");
+    for (const name of ["ROE", "EBITDA", "P/VP", "vacância"]) {
+      expect(quality.getAllByRole("button", { name })).toHaveLength(1);
+    }
+    // O texto da regra continua inteiro para quem lê.
+    expect(quality.getByRole("switch", { name: /ROE de 10% ou mais/ })).toBeInTheDocument();
+    const references = group("Referências de preço");
+    expect(references.getByRole("button", { name: "Bazin" })).toBeInTheDocument();
+    expect(references.getAllByRole("button", { name: "p.p." })).toHaveLength(1);
+    expect(references.getAllByRole("button", { name: "FII" })).toHaveLength(1);
   });
 });

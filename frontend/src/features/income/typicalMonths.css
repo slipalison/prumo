@@ -63,7 +63,7 @@
   /* Mais baixa que a linha padrão: são até dezenas de ativos, e o número cabe. */
   height: calc(var(--row-height) * 0.7);
   padding: 0 2px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   text-align: center;
   white-space: nowrap;
@@ -83,6 +83,26 @@
   position: absolute;
   top: 4px;
   right: 4px;
+}
+
+/* Apontar uma célula acende o ativo (a linha) e o mês (a coluna); o resto recua
+   (`--chart-dim`). O cabeçalho e a contagem do mês apontado sobem para a tinta
+   de texto: "quantos pagam em março" se lê de uma vez. */
+.typical__cell {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.typical__table[data-pointing] .typical__cell:not(.is-cross) {
+  opacity: var(--chart-dim);
+}
+
+.typical__table th.is-cross {
+  color: var(--text);
+}
+
+.typical__count.is-cross {
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
 }
 
 .typical__count {
@@ -120,7 +140,7 @@
   display: inline-block;
   width: 14px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-2xs);
 }
 
 .typical__dot {
@@ -129,11 +149,16 @@
   background: var(--text-muted);
 }
 
+/* As notas por ativo, com título, logo acima do "como ler". */
+.typical__notes-block {
+  margin-top: var(--space-4);
+}
+
 .typical__notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);
@@ -208,7 +233,7 @@
     height: auto;
     min-height: 24px;
     padding: 0;
-    border-radius: 4px;
+    border-radius: var(--r-2xs);
     font-size: var(--text-2xs);
   }
 
@@ -328,7 +353,7 @@
   gap: 1px;
   min-height: var(--touch);
   padding: var(--space-1) 2px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   color: var(--text-subtle);
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;

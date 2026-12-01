@@ -145,7 +145,10 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
 3. **Uma linha por item** nas listas longas (tabela compacta com estado). O
    detalhe de um item vai para a folha, para um ⓘ ou para um recolher.
 4. **Explicação é sob demanda.** Texto que se lê uma vez vira ⓘ (§ 5). Fica à
-   vista só o que muda a decisão: o número, o estado, a ação.
+   vista só o que muda a decisão: o número, o estado, a ação. Duas exceções,
+   em [design.md](design.md) § "Explicações no lugar": o termo do glossário
+   leva uma marca discreta no próprio texto, e a análise leva o "como ler" à
+   vista (que a pessoa desliga uma vez para todas as telas).
 5. **Menos moldura.** Um título por bloco (sem eyebrow + título + subtítulo),
    recheio de 16 px, sem cartão dentro de cartão quando uma linha resolve.
 6. **O vidro, a aurora, o prumo e o dourado ficam.** O minimalismo é de
@@ -160,7 +163,7 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
 
 | Faixa da janela | Navegação | Margem lateral | Largura do conteúdo |
 |---|---|---|---|
-| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo | 16 px | toda |
+| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo, com as seis áreas principais e o nome de cada uma | 16 px | toda |
 | 960–1599 px (iPad deitado, notebook, 1440) | **trilho estreito, 84 px**: ícone com o nome embaixo | 16 px, vão de 20 px | toda (1440 → ~1300 px) |
 | ≥ 1600 px (monitor largo) | trilho de 208 px, nome ao lado do ícone, e-mail e versão | 24 px, vão de 28 px | até **1680 px** (`--content-max`) |
 
@@ -168,7 +171,13 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   deitado; o nome continua visível (11 px) sob cada ícone, e o olho e o tema
   ficam só com o ícone (o nome acessível não muda). O trilho e o item quase não
   têm recheio (74 px por item): "Desempenho", o nome mais largo, cabe inteiro, sem
-  reticências.
+  reticências. Cada item tem 48 px de altura: as onze áreas cabem em 900 px de
+  janela; até 820 px de altura os itens encolhem para 40 px, e abaixo disso a
+  lista rola por dentro.
+- As páginas da área ficam numa linha de abas no alto do conteúdo (`SubNav`,
+  44 px): é a única altura que a navegação em dois níveis custa à tela. No
+  celular a linha quebra em vez de rolar de lado (até três linhas, em Planejar):
+  o nome de toda página fica à vista.
 - Tela que ainda não foi redesenhada fica na coluna de antes (1100 px,
   `--content-legacy`). Tela redesenhada declara `<Page>` e ganha a largura
   larga (`.main:has(.page)`).
@@ -199,10 +208,11 @@ inteira. `alignStart` alinha os cartões no topo em vez de esticar.
   baixo. O ganho no celular vem do texto que vira ⓘ, das tabelas compactas (que
   empilham abaixo de 560 px com o nome da coluna antes de cada valor) e dos
   recolheres — a meta é **metade da altura** de hoje nas telas longas.
-- A barra de abas tem sete telas desde a Agenda: vai até 560 px de largura e,
-  abaixo de 600 px de janela, só a aba aberta mostra o nome (as outras ficam com
-  o ícone, e o nome continua no link para o leitor de tela). "Desempenho", o
-  nome mais largo, cabe inteiro em 320 px.
+- A barra de abas traz as seis áreas principais (Aportar, Carteira, Renda,
+  Agenda, Desempenho e Tudo), todas com o nome à vista; cada aba tem a largura do
+  próprio nome e reparte o que sobra. As outras áreas se alcançam por "Tudo"
+  ([design.md](design.md), § "Navegação"). "Desempenho", o nome mais largo, cabe
+  inteiro de 320 px para cima.
 - iPad em retrato (1024 px): trilho estreito e 2 colunas onde a grade pede.
   iPad deitado (1366 px): 3 colunas nas grades de 3.
 - Alvos de toque seguem ≥ 44 px (o ⓘ tem 16 px à vista e 44 px de alvo).
@@ -230,8 +240,10 @@ Tokens em `styles/tokens.css`:
 | Use | Quando | Exemplo |
 |---|---|---|
 | **ⓘ toggletip** (`InfoTip`, `Toggletip`) | Explicação de uma a três frases, que a pessoa lê uma vez: como se calcula, de onde vem, o que um termo quer dizer, a ressalva fixa. Nunca o único lugar de um número ou de uma ação. | "Renda dos últimos 12 meses ÷ o que você pagou", a fórmula do Bazin, "Hoje é parcial", o porquê de uma regra, a nota de que o índice saiu até tal data. |
-| **Recolher** (`Disclosure`, `<details>`) | Conteúdo secundário com várias linhas ou valores: listas, a conta parcela a parcela, o que está ok. Fechado, a frase diz o que tem dentro e quantos. | "8 regras ok", "Como cada mês foi apurado", "De onde vem esse caixa", "O que o Prumo não calculou (3)". |
+| **Recolher** (`Disclosure`, `<details>`) | Só ajuste em linha e detalhe por linha (docs/design.md, "Recolher, cortar ou apagar conta como tirar"). Fechado, a frase diz o que tem dentro e quantos. | "De onde vem esse caixa", cada mês de "Como cada mês foi apurado", a linha de cada FII nas Referências de preço. |
 | **Folha** (`Sheet`) | Editar, confirmar, um formulário, ou o detalhe inteiro de um item (que tem as próprias seções). | Ativo, lançar provento, objetivo, definir teto. |
+| **Termo** (`Term`) | A sigla ou o jargão do rótulo, do cabeçalho de coluna ou do subtítulo: o que é e como ler, pelo glossário. Uma vez por bloco, nunca em cada valor. | "P/VP", "DY 12m", "a.a.", "p.p.", "Volatilidade". |
+| **Como ler** (`HowToRead`) | A leitura de uma análise: o que o número da pessoa significa, o que se mede e como ler a escala. À vista, embaixo do gráfico. | Os painéis do Risco. |
 | **À vista** | O número que responde a pergunta, o estado (ok / ponto a ver / sem dado), a ação principal, e o aviso que muda a decisão (o de responsabilidade do imposto fica à vista, mas em uma linha, com o resto no ⓘ). | |
 
 Regras do toggletip:
@@ -251,7 +263,10 @@ Regras do toggletip:
 ## 6. Movimento
 
 Tokens em `lib/motion.ts` (motion) e `styles/tokens.css` (CSS), com um teste
-que confere que os dois lados batem e que tudo é rápido:
+que confere que os dois lados batem e que tudo é rápido. O sistema inteiro —
+as duas famílias (resposta e entrada de gráfico), as primitivas e os efeitos
+de gráfico — está em [design.md](design.md), "Movimento" e "Efeitos de
+gráfico"; aqui ficam os números da resposta:
 
 | Token | Valor | Para |
 |---|---|---|
@@ -263,7 +278,11 @@ que confere que os dois lados batem e que tudo é rápido:
 | `SPRING.enter` | 420/36 (~0,22 s) | folha, aviso, cartão que entra |
 | `SPRING.value` | 190/27 (~0,3 s) | barras, roscas, contadores, linha do gráfico |
 | `SPRING.magnet` | 320/24 | botão magnético |
-| `STAGGER` | 30 ms | cascata de listas |
+| `STAGGER` / `--stagger` | 30 ms, teto de 8 itens (`STAGGER_MAX`, `--stagger-max`) | cascata de listas e de marcas de gráfico |
+| `CHART.draw` / `--chart-dur-draw` | 480 ms | a linha que se desenha, a rosca que varre |
+| `CHART.grow` / `--chart-dur-grow` | 360 ms | a barra que cresce do zero |
+| `CHART.pop` / `--chart-dur-pop` | 280 ms | a bolha e a célula que surgem |
+| `EASE_IN_OUT` / `--ease-in-out` | (0,65, 0, 0,35, 1) | o que se move dentro da tela |
 | `EASE_OUT` / `--ease-out` | (0,22, 1, 0,36, 1) | o que entra |
 | `EASE_IN` / `--ease-in` | (0,4, 0, 1, 1) | o que sai |
 
@@ -275,8 +294,10 @@ prumo balançando enquanto calcula, o brilho do esqueleto, o pulso do "Ao vivo"
 e o lampejo de 1,6 s do preço (que diz o sentido).
 
 `prefers-reduced-motion`: `MotionConfig reducedMotion="user"` e a regra
-global de `base.css` continuam valendo; tela nova não precisa fazer nada além
-de usar os tokens.
+global de `base.css` (que zera duração e atraso) continuam valendo; marca que
+o `motion` anima por atributo (largura, traço, recorte) usa `useEntrance`
+para nascer no estado final. Tela nova não precisa fazer nada além de usar os
+tokens e as primitivas.
 
 ## 7. As telas
 
@@ -822,10 +843,11 @@ O que mudou, e onde o desenho foi outro:
 - **Ajustes › Análise:** duas pilhas de painéis (Diversificação, Dividendos e
   o Bazin; Rentabilidade e Qualidade), de altura parecida, em vez de uma grade
   de 2 colunas linha a linha; a frase da regra é texto corrido com o campo no
-  meio e o ⓘ colado; com mudança por salvar, a barra de salvar acompanha a
-  rolagem no desktop.
-- **Alertas:** duas colunas iguais (`Grid cols={2}`, não `main-aside`): com o
-  exemplo do resumo na coluna estreita a tela passava de 1,1.
+  meio e o ⓘ colado; a barra de salvar (`SaveBar`) fica presa embaixo, com a
+  contagem do que mudou, no desktop e no celular.
+- **Alertas:** o painel do Telegram primeiro, em largura inteira; embaixo,
+  duas colunas iguais (`Grid cols={2}`, não `main-aside`): com o exemplo do
+  resumo na coluna estreita a tela passava de 1,1.
 - **Casca de Ajustes:** `<Page>` em volta; coluna de 188 px fixa ao rolar a
   partir de 1000 px de conteúdo; pílulas numa linha que rola no celular, com a
   seção aberta trazida à vista. Seção sem `<Page>` fica limitada a
@@ -1204,3 +1226,421 @@ de dentro de bloco são as de antes (o histórico ano a ano da página e da folh
 do ativo, a matriz de correlação, a tabela mês a mês no celular, as pílulas de
 Ajustes). Capturas: `layout-shots/o5-acabamento-antes` e `-depois` (e os
 `-claro`), ao lado do repositório.
+
+## 15. Revisão de usabilidade, fundação visual (medida depois)
+
+A fase 1 da revisão de usabilidade mexeu na camada comum — cor, movimento,
+efeitos de gráfico e acabamento dos componentes de todos — sem tocar em
+estrutura, ordem nem texto de tela. O contrato está em [design.md](design.md):
+"Personalidade e princípios visuais", "Cor: os tokens e o que o teste confere",
+"Movimento" e "Efeitos de gráfico".
+
+- **Altura e rolagem não mudaram.** Demonstração, 1440×900 e celular 390×844,
+  escuro e claro: as 34 telas e as 13 folhas medem o mesmo antes (`0fa8e13`) e
+  depois, em toda medida numérica do script (altura, largura útil, rolagem
+  lateral) — 68 + 26 medidas por tema, nenhuma diferente; nenhuma rolagem
+  lateral de página. O que mudou é cor, estado e movimento.
+- **Como a medida foi tirada.** A captura "depois" só vale com a árvore parada:
+  a primeira rodada foi descartada porque o código mudou por baixo dela (o Vite
+  recarrega a cada edição e a pasta ficou com telas de versões diferentes). A
+  que vale foi feita com a impressão digital da árvore conferida antes e depois.
+- **Movimento se prova por sonda, não só por captura.** O screenshot leva
+  ~500 ms e o screencast anda a ~10 quadros/s: a prova de uma entrada é o valor
+  que ela move, lido quadro a quadro dentro da página, em **carga fria** e
+  depois de sair e voltar da tela (os roteiros de quadros saem e voltam, e isso
+  esconde o que só falha na primeira tela). As sondas ficam ao lado do
+  Playwright, fora do repositório.
+- **O que a sonda achou.** Na primeira tela da sessão, toda entrada pelo
+  `motion` nascia pronta: o `AnimatePresence initial={false}` do `Shell`
+  bloqueia a entrada de quem é criado dentro da primeira tela. A linha e a
+  rosca foram consertadas com `EntranceBoundary`, e na integração o `Shell`
+  deixou de passar `initial={false}`: as outras entradas pelo `motion` também
+  animam na abertura (design.md, "Efeitos de gráfico › Entrada").
+
+Capturas, ao lado do repositório: `layout-shots/ux-visual-antes` e `-depois` (e
+os `-claro`); quadros em `ux-visual-movimento-antes` e `-depois`.
+
+## 16. Revisão de usabilidade, fase 1: navegação em dois níveis
+
+A arquitetura de informação, a regra "nada escondido", o glossário e o "como
+ler" estão em [design.md](design.md) (§ "Navegação" e § "Explicações no
+lugar"). O que muda no layout:
+
+- **Ajustes perdeu a coluna lateral de seções** (188 px a partir de 1000 px de
+  conteúdo): as páginas de toda área, Ajustes inclusive, ficam na mesma linha
+  de abas no alto. As telas de Ajustes ganham essa largura de volta.
+- **As calculadoras deixaram de ficar embaixo dos Objetivos**: a tela de
+  Objetivos encurta (1,97 → 1,25 tela em 1440 px; 5,19 → 3,34 no celular, na
+  demonstração) e cada calculadora cabe em uma tela de 1440 px (1,02) e em
+  duas no celular (2,07; antes ficava no fim de uma tela de 5,06).
+- Os nomes das tabelas de medida das seções anteriores são os da época
+  ("Ajustes › Objetivos", "Ajustes › Impostos", "Ajustes › Importar da B3"):
+  hoje são Planejar › Objetivos, Impostos e Carteira › Importar da B3. O
+  script de medida (`frontend/scripts/measure-layout.mjs`) manteve os `id`
+  das telas e trocou só os endereços, para as capturas continuarem
+  comparáveis; ganhou `tudo`, `tudo-busca`, `tudo-glossario`,
+  `tudo-glossario-termo`, `planejar-juros-compostos` e `mercado-ativo-busca`.
+
+## 17. Revisão de usabilidade, fase 2: acabamento da navegação (F0)
+
+O acabamento da navegação, do balão do termo e do "como ler" está em
+[design.md](design.md) (§ "Os dois níveis", § "Glossário e `Term`", § "Como
+ler" e a tabela de decisões). O que muda no layout — quase nada, de
+propósito: a estrutura e as alturas do designer ficaram.
+
+- **Alturas do trilho.** Itens de 48 px (40 px até 820 px de altura), como na
+  fundação. O seletor de carteira passa de 58 a 61 px, porque o nome vai
+  inteiro em duas linhas; as onze áreas continuam à vista sem rolar a lista em
+  1440×900, 1366×768 e 1180×820. Em 1024×700 a lista rola por dentro (já era
+  assim abaixo de ~768 px). Medido na demonstração com `f0-measure.mjs`.
+- **Nomes inteiros.** "Desempenho" em 700 (a área de agora pesa mais) mede
+  72 px no item de 74 px do trilho estreito; na barra do celular, os seis
+  nomes cabem de 320 px para cima, sem rolagem lateral.
+- **Alvos.** Barra do celular: itens de 56 px de altura; abas da
+  subnavegação: 44 px; termo: o alvo passa do texto 12 px para cima e para
+  baixo sem empurrar nada.
+- **Faixa do alto no celular.** O fundo da página esmaece nos primeiros 80 px
+  (sólido até 48 px) atrás da marca, do seletor, do olho e do tema; não ocupa
+  lugar no fluxo.
+- **Balão.** Até 320 px de largura, sempre a 8 px da borda da janela,
+  conferido junto à borda direita em 1440, 1920 e 390.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f0-antes` e `-depois` (e os
+`-claro`), em 1440, 1920, 1180×820 (iPad deitado, janela baixa), 820×1180
+(iPad em pé, barra de baixo) e 390; folha dos ícones em
+`ux-f0-icones-antes.png` e `-depois.png`. Movimento provado por sonda
+(`pw-aporte/f0-probe.mjs`): valor cru por quadro a partir do gesto, com e sem
+"menos movimento".
+## 18. Revisão de usabilidade, fase 2: Planejar, Impostos, Importar e Carteiras (F5)
+
+A estrutura está em [design.md](design.md) (§§ 7, 9, 10 e 14) e em
+[projecao.md](projecao.md) ("Calculadoras"). Medida na demonstração, escuro e claro,
+`layout-shots/ux-f5-antes[-claro]` × `ux-f5-depois[-claro]` (altura ÷ janela):
+
+| Tela | 1440 antes | 1440 depois | 390 antes | 390 depois |
+|---|---|---|---|---|
+| Impostos (antes uma tela; agora Imposto do mês) | 4,68 | 1,48 | 12,82 | 3,90 |
+| Impostos › Declaração anual (nova; antes era o fim da mesma tela) | — | 3,87 | — | 10,66 |
+| Planejar › Objetivos | 1,25 | 1,22 | 3,34 | 3,39 |
+| Calculadoras (juros, reserva, renda, número mágico) | 1,02 | 1,02 | 1,69–2,25 | 1,67–2,23 |
+| Importar da B3 › prévia | 2,05 | 2,09 | 3,60 | 4,96 |
+| Gerenciar carteiras | 1,02 | 1,02 | 1,82 | 1,86 |
+
+- **Impostos**: a tarefa do mês cabe em uma tela e meia em 1440; a declaração é
+  página própria, aberta no ano que se entrega agora.
+- **Calculadoras**: a altura não muda; muda a ordem. No celular, o título do resultado
+  termina a ~397 px (antes, na reserva, ~980 px, abaixo da dobra), acima do primeiro
+  campo, nas quatro (sonda `pw-aporte/f5/dobra.cjs`).
+- **Prévia da importação**: no celular, a tabela empilha e a rolagem lateral de
+  637 px some; a página fica mais alta (3,60 → 4,96), o preço de não esconder coluna
+  nenhuma. No iPad em pé (1024) ela ainda rola 107 px por dentro, como antes.
+- **Objetivos**: as premissas viram uma linha por cartão; o "como ler" das curvas
+  (um só, embaixo da grade) devolve quase toda a altura que a linha poupou.
+
+### Acabamento da F5 (design-engineer, medida depois)
+
+Capturas `layout-shots/ux-f5-eng-antes[-claro]` × `ux-f5-eng-depois[-claro]` (1440 e 390).
+Sondas por quadro em `pw-aporte/f5/probe.mjs` (carga fria e "menos movimento"):
+
+- **Objetivos** (carga fria): o recorte da curva vai de 0 a 656 em 0 → 136 → 445 → 632 → 655 → 656
+  (~0,5 s); a barra de progresso, 0 → 26 → 78 → 97 → 98; o ponto de chegada surge depois do traço.
+  Com "menos movimento", curva e barra nascem no estado final.
+- **Calculadoras** (muda o aporte): o saldo conta 567.975 → 927.318 → 1.102.139 → 1.132.371 → 1.136.975 em ~1,2 s,
+  e a barra da composição vai de 78,5% a 68,2% em 280 ms; a largura do botão, constante.
+- **Impostos** (carga fria): a opacidade das linhas 1, 4, 8 e 12 vai de 1 / 0,91 / 0 / 0 num quadro a 1 / 1 / 0,97 / 0,91 no
+  seguinte (cascata de 30 ms por linha, teto de 8); o isentômetro enche de 0% a 60% (4,9 → 37,6 → 56,3 → 60); com
+  "menos movimento", as linhas nascem juntas e o isentômetro já cheio.
+- **Copiar**: o visto aparece e some em ~1,6 s, com a largura do botão em 51 px o tempo todo.
+- **Importar**: ao ler a planilha o passo 1 troca o número pelo visto e o fio até o passo 2 preenche (0% → 97% → 100%).
+## 19. Revisão de usabilidade, fase 2: Renda e Agenda (F2, estrutura)
+
+A estrutura está em [design.md](design.md) § 8 (Renda) e § 13 (Agenda). Medido
+na demonstração (altura da página ÷ altura da janela; escuro e claro iguais):
+
+| Tela | 1440 × 900 antes → depois | 390 × 844 antes → depois |
+|---|---|---|
+| Renda (uma tela) → Renda › Proventos | 3,77 → 2,53 | 8,09 → 5,44 (com o livro **aberto**, que antes era recolhido) |
+| Renda › Histórico (nova) | — → 1,99 | — → 3,80 |
+| Renda › Projeção (nova; por ativo e premissas abertos) | — → 1,73 | — → 4,17 |
+| Agenda › Eventos | 1,21 → 1,29 (o rótulo "Tipo de evento") | 2,26 → 2,35 |
+| Agenda › Notícias dos seus ativos (era visão) | 1,02 → 1,02 | 1,10 → 1,13 |
+
+- Nenhuma rolagem lateral nas telas da Renda e da Agenda, em 1440 e 390.
+- **O livro aberto no celular** pedia um conserto: a linha do provento (data,
+  ícone, nome, estado, valor, lixeira) espremia o nome até 7 px, uma letra por
+  linha (o livro tinha 7.717 px). O nome agora tem base de 10rem e o resto
+  desce para a linha de baixo (1.772 px para os 20 proventos da demonstração).
+- O script de medida ganhou `renda-historico` e `renda-projecao`;
+  `agenda-noticias` passou a abrir `#/agenda/noticias` em vez de clicar na
+  visão.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f2-antes` e `-depois` (e os
+`-claro`).
+
+## 20. Revisão de usabilidade, fase 2: Renda e Agenda (F2, acabamento)
+
+Medido na demonstração (Chromium sem janela, modo de desenvolvimento; não em
+navegador de verdade nem no build de produção), com a sonda por quadro
+`pw-aporte/f2e-probe.mjs` (valor cru por `requestAnimationFrame` a partir de
+quando a marca aparece; saída em `layout-shots/ux-f2-eng-sonda*.txt`):
+
+| Marca | Carga fria (ou depois do clique) | Menos movimento |
+|---|---|---|
+| Barra do mês a mês (altura) | 0 → 34 → 105 → 121 px em ~450 ms | 121 px desde o 1º quadro |
+| Barra da meta (`scaleX`) | 0,15 → 0,68 → 0,76 em ~300 ms | 0,76 desde o 1º quadro |
+| Barra do histórico (altura) | 0 → 34 → 85 → 88 px; de novo ao voltar para "Barras" | final desde o 1º quadro |
+| Barra da projeção; trocar para 24 meses | 11 → 36 → 40 px; 40 → 1,5 → 33 → 40 (redesenha) | final desde o 1º quadro |
+| Rosca de Quem pagou (varredura) | 0 → 32 → 424 → 496 (volta inteira) em ~560 ms | volta inteira desde o 1º quadro |
+| Linha dos 12 meses móveis (recorte) | 0 → 524 → 656 px | 656 px desde o 1º quadro |
+| Células (mapa, típicos), semanas, dias, linhas, manchetes (CSS) | opacidade 0 → 0,5–0,9 → 1 entre 250 e 550 ms | 1 no 2º quadro (ver abaixo) |
+
+- **Ponteiro e teclado**: apontar um mês deixa ele em 1 e os outros em 0,38;
+  o balão traz o mês e as linhas com o traço do desenho. Foco por teclado no
+  desenho acende o mês mais recente e ← → andam (anel de foco sólido). Do
+  evento até a classe nova: 12–17 ms (mês a mês, histórico).
+- **Menos movimento**: o que o `motion` desenha nasce no estado final; as
+  entradas em CSS mostram o estado de partida por 1–3 quadros, porque a regra
+  global de `base.css` usa duração de 0,01 ms (a animação espera o próximo
+  quadro para começar). É da fundação, não da tela.
+- **Valores soltos** (tamanho, raio, cor, sombra) nos CSS da frente, antes →
+  depois: income.css 3/1/0/2 → 1/0/0/1 (o 1,3 rem do número da meta repete o
+  teto de `.stat__value`); incomeHistory.css 2/2/30/1 → 0/0/30/0 (as 30 cores
+  são a escala `--heat-*`, testada); agenda.css 1/0/15/0 → 1/0/15/0;
+  typicalMonths.css 0/4/0/0 → 0/0/0/0; incomeProjection.css 0/1/0/0 → 0;
+  monthlyBars.css 1/0/0/1 → 0; news.css 1/0/0/0 → 0. Os raios de célula e de
+  marca viraram dois tokens locais nomeados (`--r-cell` 6 px, `--r-mark` 3 px,
+  em incomeHistory.css), candidatos a `tokens.css`.
+- **Dourado acima da dobra** em Renda › Proventos 1440 (sem contar a navegação):
+  o botão, o recebido, a barra da meta, o link do cenário e os meses que
+  chegaram à meta; os seis valores dos próximos pagamentos saíram do dourado.
+
+Capturas: `layout-shots/ux-f2-eng-antes[-claro]`, `-depois[-claro]` e
+`ux-f2-eng-ponteiro` (balão e recuo nos dois temas).
+## 21. Revisão de usabilidade, fase 2, F4: Análise, Mercado e as seções do ativo
+
+O que mudou de estrutura (design.md § 5, § 5.1, § 5.2 e § 5.3):
+
+- **Análise**: as referências de preço viraram a página `#/analise/referencias`
+  e as regras ok, sem dado e desligadas saíram do recolher (ficam abertas,
+  agrupadas pelo estado). A tela cresce: 3,04 → ~4,3 telas em 1440 na
+  demonstração (o dono quer densidade nas telas de análise; recolher contava
+  como tirar). A página nova cabe em uma tela de 1440.
+- **Histórico anual**: em 1440 deixou de rolar de lado (era +596 px na página do
+  ativo); no celular, cada um dos dois blocos rola por dentro, menos que antes.
+- **Rastreador**: os 13 indicadores continuam cabendo em 1440 sem rolar de lado
+  com os nomes sem ponto, que quebram em duas linhas no cabeçalho.
+
+As medidas antes e depois estão nas capturas `layout-shots/ux-f4-antes[-claro]`
+e `ux-f4-depois[-claro]` (`medidas.md` em cada pasta).
+
+### Acabamento da F4 (design-engineer, medida depois)
+
+Demonstração, Chromium sem janela, modo de desenvolvimento; capturas em
+`layout-shots/ux-f4-eng-antes[-claro]` e `ux-f4-eng-depois[-claro]`.
+
+- **Análise: a altura volta pela densidade, sem recolher.** 1440×900: 4,27 →
+  3,54 telas (3840 → 3184 px); celular 390: 9,60 → 8,58 (8104 → 7238 px). Os
+  grupos ok, sem dado e desligadas viraram linhas de uma linha (28 px contra
+  ~50; sem dado de 52 para 26 px, com o diagnóstico até o fim da linha), cada
+  ponto a ver ficou com 44 px (era 61, pelo link de 44 px) e o veredito com o
+  perfil de 486 para 423 px. As 3,04 telas de antes da F4 tinham esses grupos
+  recolhidos: o que sobra é a regra à vista.
+- **Os números das tabelas de um painel continuam na mesma coluna**: a borda
+  direita de "Agora" e de "Limite" mede o mesmo (1088 e 1192 px em 1440) nos
+  pontos a ver e nos grupos de contexto.
+- **Histórico anual**: em 1440 continua sem rolar de lado (a coluna do nome
+  quebra dentro dos 200 px em vez de alargar a tabela); no celular e na folha,
+  cada bloco rola um pouco mais que antes (a coluna de ano tem no mínimo
+  92 px nos dois blocos, para os anos ficarem alinhados).
+- As outras telas da frente medem o mesmo antes e depois (±20 px; o rastreador
+  encurta 17 px sem a borda dos critérios). A folha do FII cresce 43 px em
+  1440 (o nome do indicador quebra na coluna de 200 px).
+
+## 22. Revisão de usabilidade, fase 2: Carteira em duas páginas e folha em abas (F1)
+
+O desenho está em [design.md](design.md) § 2 (Carteira) e § 1 (Aportar). O que
+muda no layout, medido na demonstração (altura da página ÷ janela; folhas:
+conteúdo ÷ altura da folha), antes → depois:
+
+| Tela ou folha | 1440×900 | Celular 390×844 |
+|---|---|---|
+| Carteira › Posições | 2,56 → 1,89 | 7,01 → 3,78 |
+| Carteira › Composição (nova) | — → 1,97 | — → 4,93 |
+| Carteira em "Todas" | 2,25 → 1,95 | 5,69 → 3,77 |
+| Aportar (com o plano) | 1,27 → 1,32 | 2,96 → 3,06 |
+| Folha do ativo, ação (aba Posição) | 3,00 → 1,00 | 4,77 → 1,05 |
+| Folha do ativo, FII (aba Posição) | 4,38 → 1,00 | 6,34 → 1,13 |
+| Folha do checklist aberta do plano (aba Nota) | 3,52 → 1,00 | 5,47 → 1,10 |
+| Transferir (aba Lançamentos) | 3,36 → 1,00 | 5,26 → 1,51 |
+
+- **Posições**: a grade `main-aside` ganhou quatro áreas — "goal summary" em
+  cima (a resposta e o resumo dos números, mesma altura) e "classes aside"
+  embaixo. A faixa de cinco cartões virou um vidro só, em duas colunas (quatro
+  quando o bloco passa de 620 px), com o patrimônio na linha inteira. O que
+  ia embaixo das classes (história e composição) foi para Composição: no
+  celular a tela caiu à metade sem recolher nada.
+- **Composição**: o diagrama na largura inteira, os setores em grade `auto`
+  (320 px), concentração e lucro × prejuízo lado a lado, a meta no tempo na
+  largura inteira. No celular o diagrama sai (barras e tabela no seletor) e os
+  setores ficam abertos; o nível e as visões quebram em duas linhas em vez de
+  empurrar a página para o lado.
+- **Folha do ativo**: as partes que eram duas colunas e rolagem (até 4,4
+  alturas) viraram abas; cada aba cabe numa altura, menos as de leitura longa
+  (Fundamentos da ação 2,45, Imóveis do FII 1,50), que rolam por dentro da
+  folha com a barra Salvar presa. A aba Posição tem duas colunas (quantidade e
+  imposto; preço e teto). A linha de abas quebra no celular (três linhas no FII).
+- A tabela do histórico anual dentro da aba Fundamentos ainda rola de lado
+  (934 px em 1440): é da F4 (`features/fundamentals`), que a revê.
+- O script de medida ganhou `carteira-composicao` e as abas da folha
+  (`folha-ativo-<acao|fii>-aba-<nome>`); `folha-transferir` abre a aba
+  Lançamentos antes de "Transferir".
+
+### Acabamento da F1 (design-engineer)
+
+Medido na demonstração (Chromium sem janela, modo de desenvolvimento), sem
+mudar estrutura, ordem nem texto:
+
+- **Resumo e Distância da meta (1440).** Os dois continuam com a mesma altura;
+  a Distância reparte a altura em linhas de até 64 px (32 px no mínimo), sem
+  vão entre elas, e a barra (12 px) fica no meio da linha. No celular o painel
+  não estica e as linhas ficam em 32 px. Os rótulos das quatro células do
+  resumo caem na mesma linha.
+- **Setores.** Linha flexível: painel com desenho `2 1 380px`, painel só com a
+  frase `1 1 260px`.
+- **Folha do ativo.** A altura da folha acompanha a aba (como antes), agora
+  deslizando: de Posição (580 px) a Fundamentos (828 px) em 200 ms em 1440.
+- Capturas: `layout-shots/ux-f1-eng-antes[-claro]` e `-depois[-claro]` (1440 e
+  390). Movimento: `layout-shots/f1e-sonda-movimento.txt` e
+  `-reduzido.txt` (sonda `pw-aporte/f1e-probe.mjs`, valor cru por quadro; as
+  animações do documento a 1/10 da velocidade pelo CDP, porque o headless desta
+  máquina dá ~6 quadros/s).
+
+## 23. Revisão de usabilidade, fase 2: Desempenho e Risco (frente F3)
+
+O contrato está em [design.md](design.md) (§ 6 e § 6.1, e § "Como ler"). O que
+muda no layout, medido na demonstração (1440×900 e celular 390×844, escuro e
+claro iguais):
+
+- **O Risco virou três páginas** (a tela única media 4,82 telas em 1440 e
+  13,78 no celular). Com o "Como ler" ligado e, entre parênteses, desligado:
+
+  | Página | 1440×900 | celular 390×844 |
+  |---|---|---|
+  | Risco (`desempenho-risco`) | 1,26 (1,06) | 3,57 (2,79) |
+  | Risco: o que anda junto (`desempenho-risco-anda-junto`) | 2,18 (1,83) | 4,81 (3,66) |
+  | Risco: de onde vem (`desempenho-risco-de-onde-vem`) | 3,24 (3,06) | 11,47 (10,59) |
+
+  Nenhuma passa da tela única de antes. A terceira é longa no celular porque a
+  tabela por ativo vem inteira (36 ativos empilhados): é consulta, no fim da
+  página, e a resposta dela está na primeira dobra.
+- **O "como ler" fecha cada painel** e, em painéis da mesma linha, todos
+  terminam nele na mesma altura (`margin-top: auto` no corpo esticado). No
+  painel estreito (até 460 px) o rótulo de cada linha sobe para cima da frase.
+- **A linha de cima da segunda página tem três colunas** (`Grid cols={3}`: a
+  média, os pares juntos, os opostos), duas até 1000 px de conteúdo e uma no
+  celular; a matriz, na largura inteira, embaixo. Ela rola de lado por dentro o
+  mesmo que antes no celular (+985 px).
+- **Desempenho**: a faixa de seis números entre os sinais vitais e os gráficos
+  saiu (um resumo só antes do primeiro gráfico); os números foram para dentro
+  do painel do gráfico que os desenha. 1440×900: 2,22 → 2,34 telas com o "Como
+  ler" ligado e 2,26 desligado (o que sobra é a linha "O seu número" da
+  contribuição, que fica sempre); celular 5,75 → 6,38 e 6,05 (a subnavegação em
+  duas linhas, com as páginas novas do Risco, e o botão "Como ler" numa linha
+  própria contam uns 85 px). A tabela do ano a ano continua rolando de lado por
+  dentro no celular (+454 px, como antes).
+- O script de medida ganhou `desempenho-risco-anda-junto` e
+  `desempenho-risco-de-onde-vem`; `desempenho-risco` é a primeira página.
+
+Capturas, ao lado do repositório: `layout-shots/ux-f3-antes` e `-depois` (e os
+`-claro`); com o "Como ler" desligado, `layout-shots/ux-f3-como-ler-desligado`.
+
+**Acabamento da frente (design-engineer).** Cor, movimento e efeitos em
+[design.md](design.md) § 6.1, "Acabamento das quatro páginas". No layout,
+medido na demonstração (escuro e claro iguais):
+
+| Página | 1440×900 antes → depois | celular 390×844 antes → depois |
+|---|---|---|
+| Desempenho | 2,44 → 2,36 | 6,40 → 6,13 |
+| Risco | 1,38 → 1,38 | 3,63 → 3,60 |
+| Risco: o que anda junto | 2,31 → 2,31 | 4,89 → 4,87 |
+| Risco: de onde vem | 3,36 → 3,36 | 11,57 → 11,58 |
+
+- O Desempenho encolhe porque os números dentro dos painéis perderam a caixa
+  (o recheio dela): mesmos números, menos moldura.
+- No celular, a cápsula do período tem duas linhas de três e a da janela do
+  Risco três e duas (as duas de baixo mais largas); o "Como ler" fica na linha
+  dele, à esquerda.
+- As cinco barras das partes do risco se distribuem na altura do gráfico ao
+  lado: o vão antes do "como ler" sumiu sem mudar a altura da linha.
+- Nenhuma rolagem lateral nova: a tabela do ano a ano (+454 px) e a matriz
+  (+985 px) continuam rolando por dentro, como antes.
+
+Capturas: `layout-shots/ux-f3-eng-antes[-claro]` e `ux-f3-eng-depois[-claro]`.
+Movimento provado por sonda (`pw-aporte/f3e-probe.mjs`: valor cru por quadro
+desde que a marca aparece, em carga fria, depois de sair e voltar, na troca de
+janela e com "menos movimento"); interações em `pw-aporte/f3e-shot.mjs`.
+
+## 24. Revisão de usabilidade, etapa final: troca de tela, fundação e acessibilidade
+
+O contrato está em [design.md](design.md) ("Cor: os tokens e o que o teste
+confere", "Movimento", "Acessibilidade" e as decisões de 2026-12-01 da etapa
+final). O que muda no layout e no tempo:
+
+### Troca de tela
+
+Medida no **build de produção com a demonstração** (`vite build --mode demo`,
+o service worker do msw copiado para o `dist`, `vite preview --mode demo`), em
+Chromium sem janela, 1440×900, máquina dividida com outras frentes; 10 saltos
+(trilho e subnavegação, inclusive os que fazem a subnavegação aparecer ou
+sumir) × 3 rodadas; tempo do clique até o quadro em que a coisa aparece.
+
+| | Antes (`7cf25ed`) | Depois |
+|---|---|---|
+| Navegação marcada (mediana) | 77 ms | 78 ms |
+| 1º quadro da tela nova (mediana / pior) | 301 / 693 ms | 78 / 93 ms |
+| Tela nova a meia opacidade (mediana / pior) | 301 / 693 ms | 91 / 133 ms |
+| Tela opaca (mediana / pior) | 413 / 815 ms | 232 / 299 ms |
+| Última mudança no DOM, com as contagens (mediana) | 1.122 ms | 704 ms |
+| CPU ×4 (aparelho modesto): 1º quadro (mediana / pior) | 338 / 800 ms | 137 / 264 ms |
+
+A espera era o `AnimatePresence mode="wait"` do `Shell`: a tela nova só
+montava depois da saída da antiga, e quando a subnavegação aparecia ou sumia
+(Aportar ↔ qualquer área) o botão do `Segmented`, então com `layoutId`,
+animava o deslocamento pela projeção de layout do `motion` e prendia a saída
+por ~0,7 s. A tela nova agora monta no quadro do clique (a montagem custa
+~50–70 ms de React no fio principal nas telas pesadas, medido por trace) e
+entra com o próprio fade; o destaque do segmentado desliza por
+`useSlidingMark`. Testado e descartado: `useDeferredValue` na tela (a
+navegação responder antes e a tela vir depois) deu 95 ms no 1º quadro, pior.
+
+### Altura das telas
+
+Capturas de antes e depois em `layout-shots/ux-final-visual-antes[-claro]` e
+`-depois[-claro]` (1440×900, 1920×1080, iPad e celular 390×844). Nenhuma tela
+ficou mais alta: Carteira 1728 → 1723 px em 1440 e 3225 → 3220 no celular;
+Todas › Carteira 1782 → 1775; Rastreador 1608 → 1554 (a coluna do ativo mais
+larga tira uma linha de metade dos nomes). As outras ficaram iguais ao pixel.
+Os tamanhos soltos que viraram token arredondam para o degrau mais próximo
+sem crescer (1,1rem → `--text-lg`); onde 0,98 virou 1rem, a entrelinha
+compensa.
+
+### O que mais foi medido
+
+- **Menos movimento**: sonda em carga fria nas 37 rotas com
+  `prefers-reduced-motion`: nenhuma entrada a meio caminho (era 1 a 3 quadros
+  no estado de partida), nenhuma transformação com quadro intermediário (o
+  `motion` salta), nenhum desfoque.
+- **Termo e pontuação**: parágrafo estreitado de 1 em 1 px de 140 a 360 px;
+  "Selic" e ")" em linhas diferentes em 9 larguras antes, 0 depois.
+- **Botão do segmentado**: no meio do deslize (92 ms) o `transform` computado
+  está a −75 px do destino; em 450 ms, no lugar.
+- **Alvos de toque** (390, toque): chips, ícones pequenos, links de ação, "x"
+  do comparador, chave "Com proventos", símbolo de ativo nas tabelas e campos
+  densos chegam a 44 px; ficam abaixo só o termo do glossário e o link dentro
+  de frase (a exceção de alvo em linha de texto).
+- **Foco**: Tab por todas as rotas no claro; todo controle tem marca (o anel,
+  ou a borda do campo na cor do anel).
+- **Nome acessível**: nenhum controle sem nome nas 37 rotas (os cinco
+  `MoneyInput` apontados na F5 têm rótulo; não se reproduziu).
+
+Sondas fora do repositório, em `pw-aporte/fin-e-*.mjs`.

@@ -2,11 +2,11 @@
 
 Três telas da Análise que olham além da carteira:
 
-- **Página de qualquer ativo** (`#/analise/ativo/<SÍMBOLO>`): ação, unit ou FII
+- **Página de qualquer ativo** (`#/mercado/ativo/<SÍMBOLO>`): ação, unit ou FII
   da B3, aberta pela busca de ticker, pelo rastreador e pelos seguidos.
-- **Seguidos** (`#/analise/seguidos`): ativos que a pessoa acompanha sem ter na
+- **Seguidos** (`#/mercado/seguidos`): ativos que a pessoa acompanha sem ter na
   carteira.
-- **Rastreador** (`#/analise/rastreador`): o universo inteiro de ações e FIIs,
+- **Rastreador** (`#/mercado/rastreador`): o universo inteiro de ações e FIIs,
   filtrado pelos critérios da pessoa.
 
 **Nada daqui entra no aporte nem no patrimônio.** O Prumo informa, não

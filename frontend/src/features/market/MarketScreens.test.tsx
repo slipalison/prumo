@@ -41,11 +41,13 @@ describe("os critérios", () => {
 });
 
 describe("Rastreador", () => {
-  it("abre pela Análise com a tabela inteira, sem lista pronta", async () => {
-    const { user } = renderApp("analise");
-    await user.click(await screen.findByRole("link", { name: "Rastreador" }));
+  it("abre pela área Mercado com a tabela inteira, sem lista pronta", async () => {
+    const { user } = renderApp();
+    await user.click(await within(await screen.findByRole("navigation", { name: "Principal" })).findByRole("link", { name: "Mercado" }));
     expect(await screen.findByRole("heading", { name: "Que papéis da B3 passam nos seus critérios?", level: 1 })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/analise/rastreador");
+    expect(window.location.hash).toBe("#/mercado");
+    expect(document.title).toBe("Rastreador · Mercado · Prumo");
+    expect(within(screen.getByRole("navigation", { name: "Páginas de Mercado" })).getByRole("link", { name: "Rastreador" })).toHaveAttribute("aria-current", "page");
     expect(await tickers()).toEqual(["ALFA4", "BETA3", "DELT3", "FORT3", "GAMA11", "HOLD4", "NOVA3", "RECU3"]);
     expect(screen.getByRole("heading", { name: "8 ações negociadas nos últimos pregões" })).toBeInTheDocument();
     expect(screen.getByText(/Fechamento de 27\/11\/2026/)).toBeInTheDocument();
@@ -213,7 +215,8 @@ describe("Página de um ativo do mercado", () => {
     await tickers();
     await user.click(screen.getByRole("link", { name: "FORT3" }));
     expect(await screen.findByRole("heading", { name: "FORT3 · FORTE INDÚSTRIA", level: 1 })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/analise/ativo/FORT3");
+    expect(window.location.hash).toBe("#/mercado/ativo/FORT3");
+    expect(within(screen.getByRole("navigation", { name: "Páginas de Mercado" })).getByRole("link", { name: "Página do ativo" })).toHaveAttribute("aria-current", "page");
     expect(document.body.textContent).toContain(`FORT3 está a ${formatBRL(42)} (fechamento de 27/11/2026), +5,00% sobre o fechamento de 26/11/2026.`);
     const indicators = screen.getByRole("region", { name: "Indicadores" });
     expect(within(indicators).getByText("Preço sobre lucro (P/L)")).toBeInTheDocument();
@@ -223,7 +226,7 @@ describe("Página de um ativo do mercado", () => {
     expect(await screen.findByText(/Buscando os dados na CVM/)).toBeInTheDocument();
     // Sem teto nem "comprar".
     expect(document.body.textContent).not.toMatch(/teto|comprar|barat|caro/i);
-    expect(screen.getByRole("link", { name: "Comparar" })).toHaveAttribute("href", "#/analise/comparar?ativos=FORT3");
+    expect(screen.getByRole("link", { name: "Comparar" })).toHaveAttribute("href", "#/mercado/comparar?ativos=FORT3");
   });
 
   it("segue e deixa de seguir pelo botão", async () => {
@@ -296,7 +299,7 @@ describe("Página de um ativo do mercado", () => {
     await user.type(search, "TIJ");
     await user.click(await screen.findByRole("option", { name: /TIJO11/ }));
     expect(await screen.findByRole("heading", { name: "TIJO11 · FII TIJOLO LAJES", level: 1 })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#/analise/ativo/TIJO11");
+    expect(window.location.hash).toBe("#/mercado/ativo/TIJO11");
   });
 
   it("com o olho fechado, o preço e o resumo escondem o R$", async () => {

@@ -41,6 +41,11 @@ function statIn(root: HTMLElement, label: string): HTMLElement {
   return within(root).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
 }
 
+/** Um dos dois grupos de números do patrimônio: "Hoje" ou a ponte do período ("Em 12 meses", "Desde o começo"). */
+function groupIn(panel: HTMLElement, name: string | RegExp): HTMLElement {
+  return within(panel).getByRole("group", { name });
+}
+
 describe("Patrimônio × aportado", () => {
   it("desde o começo: o título diz o que o mercado fez; o aportado, o mercado e os proventos", async () => {
     serve();
@@ -49,11 +54,40 @@ describe("Patrimônio × aportado", () => {
     expect(panel).toHaveAccessibleName(/^O mercado tirou R\$\s10,00 dos R\$\s1,5\smil aportados desde o começo$/);
     expect(panel).toHaveAccessibleDescription("Patrimônio e dinheiro aportado, em reais, de 23/11/2026 a 25/11/2026");
     expect(within(panel).queryByText("Na base")).toBeNull();
-    expect(statIn(panel, "Aportado")).toHaveTextContent(/\+R\$\s1\.500,00desde o começo/);
-    const market = statIn(panel, "Mercado");
+    // Os dois grupos, com nome: onde a carteira está hoje e a ponte do período.
+    expect([...panel.querySelectorAll(".stat-group__label")].map((label) => label.textContent)).toEqual([
+      "Hoje",
+      "Desde o começo",
+    ]);
+    const bridge = groupIn(panel, "Desde o começo");
+    expect(statIn(bridge, "Aportado")).toHaveTextContent(/\+R\$\s1\.500,00desde o começo/);
+    const market = statIn(bridge, "Mercado");
     expect(market).toHaveTextContent(/−R\$\s10,00/);
     expect(market).toHaveClass("stat--down");
-    expect(statIn(panel, "Proventos")).toHaveTextContent(/R\$\s12,50/);
+    expect(statIn(bridge, "Proventos")).toHaveTextContent(/R\$\s12,50/);
+  });
+
+  it("hoje: patrimônio, aplicado, ganho e proventos ficam junto do gráfico que os desenha", async () => {
+    serve();
+    const { user } = await open();
+    const panel = await screen.findByRole("region", { name: WORTH });
+    const today = groupIn(panel, "Hoje");
+    expect([...today.querySelectorAll("dt")].map((dt) => dt.textContent?.replace(/Sobre .*/, ""))).toEqual([
+      "Patrimônio",
+      "Aplicado",
+      "Ganho",
+      "Proventos",
+    ]);
+    expect(statIn(today, "Patrimônio")).toHaveClass("stat--gold");
+    expect(statIn(today, "Aplicado")).toHaveTextContent(/R\$\s1\.500,00/);
+    const gain = statIn(today, "Ganho");
+    expect(gain).toHaveTextContent(/−R\$\s10,00/);
+    expect(gain).toHaveClass("stat--down");
+    expect(statIn(today, "Proventos")).toHaveTextContent(/R\$\s12,50/);
+    await user.click(within(today).getByRole("button", { name: "Sobre Aplicado" }));
+    expect(within(today).getAllByRole("status").some((tip) => /é a ponta da linha tracejada do gráfico/.test(tip.textContent ?? ""))).toBe(true);
+    // O resumo do topo deixou de existir: um resumo só antes do primeiro gráfico (os sinais vitais).
+    expect(screen.queryByRole("region", { name: "Resumo do desempenho" })).toBeNull();
   });
 
   it("o patrimônio é a linha da mensagem, sem área e sem forçar o zero, com o nome e o valor na ponta", async () => {
@@ -102,11 +136,13 @@ describe("Patrimônio × aportado", () => {
     const panel = await screen.findByRole("region", { name: WORTH });
     // A tela está em 12 meses e a base é 31/12/2025: a frase diz desde quando.
     expect(panel).toHaveAccessibleName(/^O mercado somou R\$\s690,00, com R\$\s200,00 retirados desde 31\/12\/2025$/);
-    expect(statIn(panel, "Na base")).toHaveTextContent(/R\$\s1\.000,0031\/12\/2025/);
-    expect(statIn(panel, "Aportes")).toHaveTextContent(/−R\$\s200,00no período/);
-    expect(statIn(panel, "Mercado")).toHaveClass("stat--up");
-    expect(statIn(panel, "Mercado")).toHaveTextContent(/\+R\$\s690,00/);
-    expect(statIn(panel, "Proventos")).toHaveTextContent(/R\$\s40,00no período/);
+    // O grupo da ponte leva o nome do período, como a frase do título.
+    const bridge = groupIn(panel, "Desde 31/12/2025");
+    expect(statIn(bridge, "Na base")).toHaveTextContent(/R\$\s1\.000,0031\/12\/2025/);
+    expect(statIn(bridge, "Aportes")).toHaveTextContent(/−R\$\s200,00no período/);
+    expect(statIn(bridge, "Mercado")).toHaveClass("stat--up");
+    expect(statIn(bridge, "Mercado")).toHaveTextContent(/\+R\$\s690,00/);
+    expect(statIn(bridge, "Proventos")).toHaveTextContent(/R\$\s40,00no período/);
   });
 
   it("sem ponte (série vazia no período) não inventa número", async () => {

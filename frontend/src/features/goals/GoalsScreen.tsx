@@ -7,6 +7,7 @@ import { Donut } from "../../components/Donut";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
@@ -58,6 +59,12 @@ export function GoalsScreen({ portfolio }: Readonly<GoalsScreenProps>) {
     <Page className="goals">
       <PageHeader
         title="Quanto você quer em cada classe?"
+        summary={
+          <>
+            Mova cada <Term id="classe">classe</Term> até a meta que você quer; abaixo de cada uma, a distância de hoje em{" "}
+            <Term id="pp">p.p.</Term>
+          </>
+        }
         infoLabel="Como as metas guiam o aporte"
         info="Os aportes vão sempre para o que está mais longe da meta."
         actions={

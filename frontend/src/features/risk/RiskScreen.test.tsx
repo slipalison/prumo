@@ -1,14 +1,15 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import type { Risk } from "../../api/riskTypes";
+import { HOW_TO_READ_KEY } from "../../lib/howToRead";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
-import { renderApp } from "../../test/render";
+import { renderApp, renderScopedApp } from "../../test/render";
+import { ADVICE, answer, asked, heardIn, howToRead, openRisk, RISK_PAGES, serveRisk, termsIn } from "../../test/riskPages";
 import { largeRisk, sampleRisk } from "../../test/riskHandlers";
+import { useTwoPortfolios } from "../../test/scope";
 import { server } from "../../test/server";
-import { strongestPairs } from "./riskStory";
 import {
   describeCoefficient,
   drawdownDates,
@@ -19,46 +20,41 @@ import {
   shortDay,
   windowLabel,
 } from "./riskFormat";
+import { strongestPairs } from "./riskStory";
+import { resetRiskWindow } from "./riskWindow";
 
-/** Os caminhos pedidos ao servidor falso, na ordem. */
-let asked: string[] = [];
+// A janela escolhida vale para as três páginas e mora fora delas: cada teste começa nos 12 meses.
+afterEach(resetRiskWindow);
 
-function serve(risk: Risk | ((window: string) => Risk)) {
-  asked = [];
-  server.use(
-    http.get("/api/v1/risk", ({ request }) => {
-      const url = new URL(request.url);
-      asked.push(url.pathname + url.search);
-      const window = url.searchParams.get("window") ?? "12m";
-      return HttpResponse.json(typeof risk === "function" ? risk(window) : risk);
-    }),
-  );
-}
-
-async function open() {
-  const rendered = renderApp("desempenho/risco");
-  await screen.findByRole("heading", { name: "Sua carteira oscila mais que o Ibovespa?" });
-  return rendered;
-}
-
-/** O painel da matriz: aberto, sem recolher; `order` escolhe a ordem dela pelo seletor. */
-async function matrixPanel(user?: ReturnType<typeof userEvent.setup>, order?: "Por grupo" | "Por peso") {
-  const panel = await screen.findByRole("region", { name: "Correlação entre os ativos" });
-  expect(panel.querySelector("details")).toBeNull();
-  if (user && order) await user.click(within(within(panel).getByRole("group", { name: "Ordem da matriz" })).getByRole("button", { name: order }));
-  return panel;
-}
-
-/** Um dos números do topo (o `dt` é o rótulo). */
-async function stat(label: string) {
+/** Os rótulos dos números do topo, na ordem (o `dt` é o rótulo; com termo, o texto fica dentro da marca). */
+async function statLabels() {
   const summary = await screen.findByRole("region", { name: "Resumo do risco" });
-  return within(summary).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
+  return [...summary.querySelectorAll<HTMLElement>(".stat__label")];
 }
 
-describe("Risco", () => {
-  it("abre pelo link do Desempenho e volta pela rentabilidade", async () => {
-    serve(sampleRisk());
-    // A tela-mãe sem série: só o cabeçalho com o link importa aqui.
+/** Um dos números do topo, pelo rótulo. */
+async function stat(label: string) {
+  const found = (await statLabels()).find((dt) => dt.textContent === label);
+  if (!found) throw new Error(`Sem o número “${label}” no resumo do risco`);
+  return found.closest("div") as HTMLElement;
+}
+
+/** O risco sem nada para medir: carteira sem série e sem ativo. */
+function emptyRisk(): Risk {
+  return {
+    ...sampleRisk(),
+    portfolio: null,
+    benchmark: null,
+    model: null,
+    assets: [],
+    correlation: { asset_ids: [], values: [], top_pairs: [] },
+  };
+}
+
+describe("Risco: as três páginas", () => {
+  it("abre pela aba do Desempenho e volta pela Rentabilidade", async () => {
+    serveRisk(sampleRisk());
+    // A tela-mãe sem série: só a subnavegação importa aqui.
     server.use(
       http.get("/api/v1/history/net-worth", () =>
         HttpResponse.json({ period: "12m", starts_on: null, rebuilding_since: null, points: [] }),
@@ -83,336 +79,98 @@ describe("Risco", () => {
     expect(link).toHaveAttribute("href", "#/desempenho/risco");
     await user.click(link);
     await screen.findByRole("heading", { name: "Sua carteira oscila mais que o Ibovespa?" });
-    // Continua na tela Desempenho da navegação.
+    // Continua na área Desempenho da navegação.
     const nav = screen.getByRole("navigation", { name: "Principal" });
     expect(within(nav).getByRole("link", { name: "Desempenho" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Rentabilidade" })).toHaveAttribute("href", "#/desempenho");
   });
 
-  it("mostra a carteira contra o Ibovespa no topo", async () => {
-    serve(sampleRisk());
-    await open();
-    // A pergunta no título e a resposta logo embaixo, pela mesma regra do título do gráfico.
-    expect(
-      await screen.findByText(
-        "Em 12 meses, a carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%); a maior queda foi de 6,85%, já recuperada.",
-      ),
-    ).toHaveClass("page-header__summary");
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("8,4% ao ano");
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("Ibovespa 17,9% ao ano");
-    expect(await stat("Queda máxima")).toHaveTextContent("−6,85%");
-    expect(await stat("Queda máxima")).toHaveTextContent("de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026");
-    expect(await stat("Retorno em 12 meses")).toHaveTextContent("+11,37%");
-    expect(await stat("Retorno em 12 meses")).toHaveTextContent("Ibovespa +9,12%");
-    expect(await stat("Com os pesos de hoje")).toHaveTextContent("5,6% ao ano");
-    expect(await stat("Com os pesos de hoje")).toHaveTextContent("29,3% da carteira na conta");
-    expect(
-      screen.getByText(/12 meses: do fechamento de 26\/11\/2025 ao último fechamento guardado, 26\/11\/2026 \(249 pregões/),
-    ).toBeInTheDocument();
+  it("as três têm nome na subnavegação, na ordem, cada uma com a pergunta dela", async () => {
+    serveRisk(sampleRisk());
+    const { user } = await openRisk();
+    const pages = screen.getByRole("navigation", { name: "Páginas de Desempenho" });
+    expect(within(pages).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Rentabilidade",
+      "Risco",
+      "Risco: o que anda junto",
+      "Risco: de onde vem",
+    ]);
+    for (const page of RISK_PAGES.slice(1)) {
+      await user.click(within(pages).getByRole("link", { name: page.label }));
+      expect(await screen.findByRole("heading", { level: 1, name: page.heading })).toBeInTheDocument();
+      expect(window.location.hash).toBe(`#/${page.path}`);
+      expect(document.title).toBe(`${page.label} · Desempenho · Prumo`);
+      expect(within(pages).getByRole("link", { name: page.label })).toHaveAttribute("aria-current", "page");
+    }
   });
 
-  it("troca a janela e pede de novo", async () => {
-    serve((window) => sampleRisk(window as Risk["window"]));
-    const { user } = await open();
+  it("o endereço antigo continua abrindo a primeira página, sem trocar de endereço", async () => {
+    serveRisk(sampleRisk());
+    await openRisk("desempenho/risco");
+    expect(window.location.hash).toBe("#/desempenho/risco");
+    expect(await stat("Volatilidade")).toHaveTextContent("8,4% ao ano");
+  });
+
+  it("a janela escolhida numa página vale nas outras duas", async () => {
+    serveRisk((window) => sampleRisk(window as Risk["window"]));
+    const { user } = await openRisk();
+    await user.click(within(screen.getByRole("group", { name: "Janela" })).getByRole("button", { name: "2 anos" }));
+    await waitFor(() => expect(asked).toContain("/api/v1/risk?window=24m"));
+    for (const page of RISK_PAGES.slice(1)) {
+      await user.click(screen.getByRole("link", { name: page.label }));
+      await screen.findByRole("heading", { level: 1, name: page.heading });
+      const group = screen.getByRole("group", { name: "Janela" });
+      expect(within(group).getByRole("button", { name: "2 anos" })).toHaveAttribute("aria-pressed", "true");
+      expect(document.querySelector(".risk__window")).toHaveTextContent("Janela de 2 anos");
+    }
+    // Só as duas janelas foram pedidas: trocar de página não volta aos 12 meses.
+    expect(new Set(asked.filter((path) => path.startsWith("/api/v1/risk?")))).toEqual(
+      new Set(["/api/v1/risk?window=12m", "/api/v1/risk?window=24m"]),
+    );
+  });
+
+  it("o link que diz a janela (o dos sinais vitais) abre nela e limpa o endereço", async () => {
+    serveRisk((window) => sampleRisk(window as Risk["window"]));
+    const { user } = await openRisk();
+    await user.click(within(screen.getByRole("group", { name: "Janela" })).getByRole("button", { name: "5 anos" }));
+    await waitFor(() => expect(asked).toContain("/api/v1/risk?window=60m"));
+    await user.click(screen.getByRole("link", { name: "Rentabilidade" }));
+    await screen.findByRole("heading", { name: "Você está ganhando do CDI?" });
+    asked.length = 0;
+    window.location.hash = "#/desempenho/risco?janela=12m";
+    await screen.findByRole("heading", { name: "Sua carteira oscila mais que o Ibovespa?" });
     const group = screen.getByRole("group", { name: "Janela" });
     expect(within(group).getByRole("button", { name: "12 meses" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(within(group).getByRole("button", { name: "2 anos" }));
-    await waitFor(() => expect(asked).toContain("/api/v1/risk?window=24m"));
-    expect(within(group).getByRole("button", { name: "2 anos" })).toHaveAttribute("aria-pressed", "true");
-    expect(await stat("Retorno em 2 anos")).toBeInTheDocument();
-    expect(asked[0]).toBe("/api/v1/risk?window=12m");
-  });
-
-  it("a correlação é uma tabela com os números, aberta, e destaca os pares que mais andam juntos", async () => {
-    serve(sampleRisk());
-    const { user } = await open();
-    // Na ordem do peso (a do servidor), as colunas ficam onde estavam.
-    const panel = await matrixPanel(user, "Por peso");
-    expect(panel).toHaveAccessibleDescription("7 ativos, do maior peso para o menor");
-    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.correlacao`)).toBe("peso");
-    const table = within(panel).getByRole("table", { name: /Correlação dos retornos diários entre os ativos/ });
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(7);
-    const row = within(table).getByRole("row", { name: /^HGLG11/ });
-    const cells = within(row).getAllByRole("cell");
-    expect(cells[0]).toHaveTextContent("0,31");
-    expect(cells[1]).toHaveTextContent("1");
-    expect(cells[3]).toHaveTextContent("0,71");
-    expect(cells[3]).toHaveTextContent("entre os que mais andam juntos");
-    expect(cells[3]).toHaveClass("is-pos", "is-top");
-    expect(cells[3]).toHaveAttribute("title", "HGLG11 e BTLG11: 0,71, andam juntos fortemente");
-    const btc = within(table).getByRole("row", { name: /^BTC/ });
-    expect(within(btc).getAllByRole("cell")[4]).toHaveTextContent("−0,04");
-    expect(within(btc).getAllByRole("cell")[4]).toHaveClass("is-neg");
-    // A tinta é um cinza só (cor de índice nenhuma): liso quando andam juntos, listrado no sentido oposto.
-    expect((cells[3] as HTMLElement).style.getPropertyValue("--heat")).toBe("50%");
-    // Os pares, em texto, no painel ao lado do gráfico: os oito maiores da matriz; o título é o par mais forte.
-    const side = await screen.findByRole("region", { name: "HGLG11 e BTLG11 são o par que mais anda junto (0,71)" });
-    const pairs = within(within(side).getByRole("list")).getAllByRole("listitem");
-    expect(pairs).toHaveLength(8);
-    expect(pairs[0]).toHaveTextContent("HGLG11 e BTLG110,71andam juntos fortemente");
-    expect(pairs[6]).toHaveTextContent("KNRI11 e MXRF110,35andam juntos fracamente");
-    expect(pairs[7]).toHaveTextContent("HGLG11 e MXRF110,33andam juntos fracamente");
-    // Os mesmos oito levam o contorno na matriz.
-    expect(table.querySelectorAll(".corr__cell.is-top")).toHaveLength(16);
-    // A matriz pequena não é densa.
-    expect(table).not.toHaveClass("corr--dense");
-  });
-
-  it("a matriz abre por grupo: quem anda junto fica lado a lado, e a escolha da ordem é lembrada", async () => {
-    serve(sampleRisk());
-    const { user } = await open();
-    const panel = await matrixPanel();
-    expect(panel).toHaveAccessibleDescription(
-      "7 ativos; quem anda junto fica lado a lado, e os grupos viram blocos perto da diagonal",
+    await waitFor(() => expect(window.location.hash).toBe("#/desempenho/risco"));
+    // Não pediu a janela antiga antes da certa.
+    expect(asked.filter((path) => path.startsWith("/api/v1/risk?"))).not.toContain("/api/v1/risk?window=60m");
+    // Janela que não existe é ignorada.
+    window.location.hash = "#/desempenho/risco-de-onde-vem?janela=7m";
+    await screen.findByRole("heading", { name: "De onde vem o risco da carteira?" });
+    expect(within(screen.getByRole("group", { name: "Janela" })).getByRole("button", { name: "12 meses" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
-    const group = within(panel).getByRole("group", { name: "Ordem da matriz" });
-    expect(within(group).getByRole("button", { name: "Por grupo" })).toHaveAttribute("aria-pressed", "true");
-    const table = within(panel).getByRole("table", { name: /Correlação dos retornos diários/ });
-    const rows = within(table).getAllByRole("rowheader").map((cell) => cell.textContent);
-    // Os FIIs, que andam juntos, num trecho só; o BTC, que não anda com ninguém, numa ponta.
-    const fiis = ["HGLG11", "KNRI11", "BTLG11", "TRXF11", "MXRF11"].map((name) => rows.indexOf(name));
-    expect(Math.max(...fiis) - Math.min(...fiis)).toBe(4);
-    expect([0, rows.length - 1]).toContain(rows.indexOf("BTC"));
-    // O par mais forte fica colado.
-    expect(Math.abs(rows.indexOf("HGLG11") - rows.indexOf("BTLG11"))).toBe(1);
-    // As colunas seguem a mesma ordem das linhas, e o número continua o do par.
-    const columns = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
-    expect(columns).toEqual(rows);
-    const hglg = within(table).getByRole("row", { name: /^HGLG11/ });
-    expect(within(hglg).getAllByRole("cell")[columns.indexOf("BTLG11")]).toHaveTextContent("0,71");
-    await user.click(within(group).getByRole("button", { name: "Por peso" }));
-    expect(within(within(table).getAllByRole("row")[1] as HTMLElement).getByRole("rowheader")).toHaveTextContent("ITSA4");
   });
 
-  it("as maiores partes do risco ficam ao lado do gráfico, em barras duplas com o peso", async () => {
-    serve(sampleRisk());
-    await open();
-    const panel = await screen.findByRole("region", { name: "ITSA4 responde por 61,2% do risco com 23,3% do peso" });
-    const items = within(within(panel).getByRole("list")).getAllByRole("listitem");
-    expect(items).toHaveLength(5);
-    expect(items[0]).toHaveTextContent("ITSA461,2% do risco23,3% do peso");
-    expect(items[1]).toHaveTextContent("BTC9,2% do risco0,6% do peso");
-    // As duas barras na mesma escala: a maior delas (61,2%) vai até o fim.
-    const bars = (items[0] as HTMLElement).querySelectorAll<HTMLElement>(".risk-shares__bar");
-    expect(bars[0]?.style.width).toBe("100%");
-    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((23.31 / 61.2) * 100, 1);
-    expect((items[0] as HTMLElement).querySelector(".risk-shares__bars")).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it("carteira grande: a matriz fica densa, com o nome das colunas inteiro, e a tabela vem inteira", async () => {
-    serve((window) => largeRisk(window as Risk["window"]));
-    const { user } = await open();
-    await matrixPanel(user, "Por peso");
-    const table = await screen.findByRole("table", { name: /Correlação dos retornos diários/ });
-    expect(table).toHaveClass("corr--dense");
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(34);
-    expect(within(table).getByRole("columnheader", { name: "Tesouro Prefixado 2031" })).toBeInTheDocument();
-    expect(within(table).getByRole("rowheader", { name: "Tesouro IPCA+ 2045" })).toBeInTheDocument();
-    // Simétrica, com 1 na diagonal.
-    const rows = within(table).getAllByRole("row").slice(1);
-    const cell = (r: number, c: number) => within(rows[r] as HTMLElement).getAllByRole("cell")[c];
-    expect(cell(3, 3)).toHaveTextContent("1");
-    expect(cell(2, 17)?.textContent).toBe(cell(17, 2)?.textContent);
-    // A tabela por ativo vem inteira: os 36, sem "mostrar os outros".
-    const panel = await screen.findByRole("region", { name: "Por ativo" });
-    expect(panel).toHaveAccessibleDescription("36 ativos, da maior parte do risco para a menor");
-    const assets = () => within(panel).getByRole("table");
-    expect(within(assets()).getAllByRole("row")).toHaveLength(1 + 2 + 36);
-    expect(within(panel).queryByRole("button", { name: /Mostrar/ })).toBeNull();
-    // Fora da matriz e da conta (no fim, pelo peso): o CDB (sem série) e o título com juros semestrais.
-    const names = () => within(assets()).getAllByRole("rowheader").map((cell) => cell.textContent ?? "");
-    expect(names().at(-2)).toMatch(/^CDB Banco Fictício/);
-    expect(within(assets()).getByRole("row", { name: /^CDB Banco Fictício/ })).toHaveTextContent("Sem preço de mercado");
-    expect(within(assets()).getByRole("row", { name: /^Tesouro IPCA\+ com Juros/ })).toHaveTextContent("Paga juros");
-    // Pelo peso (a ordem da Carteira), o CDB, que pesa mais, sobe.
-    await user.click(within(within(panel).getByRole("group", { name: "Ordem da tabela" })).getByRole("button", { name: "Peso" }));
-    expect(panel).toHaveAccessibleDescription("36 ativos, do maior peso para o menor");
-    expect(names().slice(0, 2)).toEqual(["Sua carteira", "Ibovespa"]);
-    const weights = within(assets())
-      .getAllByRole("row")
-      .slice(3)
-      .map((row) => Number.parseFloat((within(row).getAllByRole("cell")[1]?.textContent ?? "0").replace(",", ".")));
-    expect(weights).toEqual([...weights].sort((a, b) => b - a));
-    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.por-ativo`)).toBe("peso");
-  });
-
-  it("a tabela por ativo traz a carteira, o Ibovespa e por que cada ativo tem ou não número", async () => {
-    serve(sampleRisk());
-    await open();
-    const panel = await screen.findByRole("region", { name: "Por ativo" });
-    const table = within(panel).getByRole("table");
-    // A carteira e o Ibovespa no topo; depois da maior parte do risco para a menor, e quem está fora da conta no fim.
-    const names = within(table)
-      .getAllByRole("rowheader")
-      .map((cell) => cell.textContent?.split(/(?=Sem preço)/)[0]);
-    expect(names).toEqual(["Sua carteira", "Ibovespa", "ITSA4", "BTC", "HGLG11", "BTLG11", "TRXF11", "KNRI11", "MXRF11", "Tesouro IPCA+ 2035"]);
-    // Com poucos ativos, a tabela vem inteira.
-    expect(within(panel).queryByRole("button", { name: /Mostrar/ })).toBeNull();
-    const portfolio = within(table).getByRole("row", { name: /^Sua carteira/ });
-    expect(portfolio).toHaveTextContent("8,4%");
-    expect(portfolio).toHaveTextContent("100%");
-    const ibov = within(table).getByRole("row", { name: /^Ibovespa/ });
-    expect(ibov).toHaveTextContent("04/03/26 a 08/04/26 · ainda não recuperou");
-    const itsa = within(table).getByRole("row", { name: /^ITSA4/ });
-    expect(itsa).toHaveTextContent("23,3%");
-    expect(itsa).toHaveTextContent("21,4%");
-    expect(itsa).toHaveTextContent("+18,20%");
-    expect(itsa).toHaveTextContent("−14,10%");
-    expect(itsa).toHaveTextContent("61,2%");
-    expect(itsa).toHaveTextContent("04/03/26 a 08/04/26 · recuperou em 21/05/26");
-    expect(itsa.querySelector(".risk-dd")).toHaveAttribute(
-      "title",
-      "Do pico ao fundo: de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026",
+  it.each(RISK_PAGES)("$label: a resposta do topo responde a pergunta do título", async ({ path }) => {
+    serveRisk(sampleRisk());
+    await openRisk(path);
+    const expected: Record<string, string> = {
+      "desempenho/risco":
+        "Em 12 meses, a carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%); a maior queda foi de 6,85%, já recuperada.",
+      "desempenho/risco-anda-junto":
+        "Em 12 meses, os ativos andam em parte juntos: a correlação média dos pares é 0,30, numa escala de −1 a 1; o par que mais anda junto é HGLG11 e BTLG11 (0,71).",
+      "desempenho/risco-de-onde-vem":
+        "Com os pesos de hoje, a carteira teria oscilado 5,6% ao ano em 12 meses; ITSA4 é quem mais pesa nisso: 61,2% do risco com 23,3% do peso.",
+    };
+    await waitFor(() => expect(answer()).toHaveTextContent(expected[path] ?? ""));
+    expect(document.querySelector(".risk__window")).toHaveTextContent(
+      "Janela de 12 meses: do fechamento de 26/11/2025 ao último fechamento guardado, 26/11/2026 (249 pregões; o de hoje entra depois do fechamento).",
     );
-    const cdb = within(table).getByRole("row", { name: /^Tesouro IPCA\+ 2035/ });
-    expect(cdb).toHaveTextContent("Sem preço de mercado");
-    expect(cdb).toHaveClass("risk-row--muted");
   });
 
-  it("o risco × retorno abre com todos os ativos, cada um com o nome e a cor da classe", async () => {
-    serve(sampleRisk());
-    await open();
-    const panel = await screen.findByRole("region", { name: "A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" });
-    expect(panel).toHaveAccessibleDescription(
-      "Volatilidade ao ano × retorno em 12 meses; cada círculo é um ativo, e a área é o peso; a cor é a classe",
-    );
-    const group = within(panel).getByRole("group", { name: "Ativos no gráfico" });
-    expect(within(group).getByRole("button", { name: "Todos" })).toHaveAttribute("aria-pressed", "true");
-    const chart = within(panel).getByRole("img", { name: /^A carteira oscilou 8,4% ao ano/ });
-    const bubbles = [...chart.querySelectorAll<HTMLElement>(".bubble--asset")];
-    expect(bubbles).toHaveLength(7);
-    // Todo ativo com o nome à vista, nenhum como destaque.
-    expect(bubbles.map((b) => b.textContent).sort()).toEqual(["BTC", "BTLG11", "HGLG11", "ITSA4", "KNRI11", "MXRF11", "TRXF11"]);
-    expect(chart.querySelectorAll(".bubble--asset.is-named")).toHaveLength(0);
-    // A cor é a da classe; o Ibovespa vira contexto (cinza), com o nome.
-    const knri = chart.querySelector<HTMLElement>("[data-key='a-knri']");
-    expect(knri).toHaveClass("has-color");
-    expect(knri?.style.getPropertyValue("--bubble-color")).toBe("var(--c-br_reits)");
-    expect(chart.querySelector<HTMLElement>("[data-key='a-btc']")?.style.getPropertyValue("--bubble-color")).toBe("var(--c-crypto)");
-    const ibov = chart.querySelector<HTMLElement>("[data-key='benchmark']");
-    expect(ibov?.style.getPropertyValue("--bubble-color")).toBe("var(--series-context)");
-    expect(ibov).toHaveTextContent("Ibovespa");
-    // A chave das cores: só as classes que estão no desenho.
-    const key = within(panel).getByRole("list", { name: "Cor de cada classe" });
-    expect(within(key).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Ações Nacionais",
-      "Fundos Imobiliários",
-      "Criptomoedas",
-    ]);
-  });
-
-  it("na visão Destaques, os ativos ficam cinza e só os cinco do risco levam o nome; a escolha é lembrada", async () => {
-    serve(sampleRisk());
-    const { user } = await open();
-    const panel = await screen.findByRole("region", { name: "A carteira oscilou 8,4% ao ano, menos da metade do Ibovespa (17,9%)" });
-    await user.click(within(within(panel).getByRole("group", { name: "Ativos no gráfico" })).getByRole("button", { name: "Destaques" }));
-    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.risco-retorno`)).toBe("destaques");
-    expect(panel).toHaveAccessibleDescription(
-      "Volatilidade ao ano × retorno em 12 meses; cada círculo é um ativo, e a área é o peso; com nome, os 5 com a maior parte do risco",
-    );
-    expect(within(panel).queryByRole("list", { name: "Cor de cada classe" })).toBeNull();
-    // O resumo do leitor de tela começa pela conclusão.
-    const chart = within(panel).getByRole("img", { name: /^A carteira oscilou 8,4% ao ano.*Risco × retorno em 12 meses/ });
-    expect(chart).toHaveAccessibleName(expect.stringContaining("ITSA4, volatilidade 21,4% ao ano, retorno +18,20%"));
-    expect(chart).toHaveAccessibleName(expect.stringContaining("Sua carteira, volatilidade 8,4% ao ano"));
-    expect(chart).toHaveAccessibleName(expect.stringContaining("Ibovespa"));
-    expect(chart.querySelectorAll(".bubble--asset")).toHaveLength(7);
-    expect(chart.querySelectorAll(".bubble--asset.has-color")).toHaveLength(0);
-    expect(chart.querySelector(".bubble--portfolio")).not.toBeNull();
-    expect(chart.querySelector(".bubble--benchmark")).not.toHaveClass("has-color");
-    // Só os cinco com a maior parte do risco levam o nome (os mesmos do painel ao lado); os outros, no ponteiro.
-    const named = [...chart.querySelectorAll(".bubble--asset.is-named")].map((b) => b.getAttribute("data-key"));
-    expect(named.sort()).toEqual(["a-btc", "a-btlg", "a-hglg", "a-itsa", "a-trxf"]);
-    expect((chart.querySelector("[data-key='a-btc']") as HTMLElement).textContent).toBe("BTC");
-    const knri = chart.querySelector("[data-key='a-knri']") as HTMLElement;
-    expect(knri.textContent).toBe("");
-    fireEvent.pointerEnter(knri);
-    expect(knri).toHaveTextContent("KNRI11");
-    const tip = chart.querySelector(".bubble-chart__tooltip") as HTMLElement;
-    expect(tip).toHaveTextContent("KNRI11");
-    expect(tip).toHaveTextContent("12,8% ao ano");
-    expect(tip).toHaveTextContent("+9,70%");
-    expect(tip).toHaveTextContent("1,2%");
-    fireEvent.pointerLeave(chart);
-    expect(chart.querySelector(".bubble-chart__tooltip")).toBeNull();
-    fireEvent.pointerDown(chart.querySelector("[data-key='portfolio']") as HTMLElement);
-    expect(chart.querySelector(".bubble-chart__tooltip")).toHaveTextContent("Sua carteira");
-  });
-
-  it("explica o que falta em vez de inventar número", async () => {
-    const base = sampleRisk();
-    const itsa = base.assets[1];
-    const btc = base.assets[7];
-    if (!itsa || !btc || !itsa.metrics || !base.portfolio) throw new Error("fixture");
-    serve({
-      ...base,
-      rebuilding_since: "2026-11-20",
-      portfolio: { ...base.portfolio, full_window: false, from: "2026-02-10", volatility_percent: null, return_percent: null, drawdown: null, returns: 12 },
-      model: null,
-      assets: [
-        { ...itsa, status: "short", metrics: { ...itsa.metrics, returns: 12, volatility_percent: null, return_percent: null, drawdown: null }, risk_share_percent: null, in_correlation: false },
-        { ...btc, metrics: btc.metrics ? { ...btc.metrics, full_window: false, from: "2026-02-10", drawdown: null } : null, risk_share_percent: null, in_correlation: false },
-        { ...btc, asset_id: "a-bond", label: "Tesouro IPCA+ com Juros Semestrais 2035", status: "pays_along_the_way", metrics: null, risk_share_percent: null, in_correlation: false },
-      ],
-      correlation: { asset_ids: [], values: [], top_pairs: [] },
-    });
-    await open();
-    expect(await screen.findByText(/Refazendo a série desde 20\/11\/2026/)).toHaveRole("status");
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("histórico curto: 12 pregões");
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("a série começa em 10/02/2026");
-    expect(await stat("Com os pesos de hoje")).toHaveTextContent("precisa de 60 pregões em comum");
-    const table = within(await screen.findByRole("region", { name: "Por ativo" })).getByRole("table");
-    expect(within(table).getByRole("row", { name: /^ITSA4/ })).toHaveTextContent("Histórico curto: 12 pregões na janela (o mínimo é 20)");
-    const btcRow = within(table).getByRole("row", { name: /^BTC/ });
-    expect(btcRow).toHaveTextContent("Histórico desde 10/02/2026");
-    expect(btcRow).toHaveTextContent("Sem queda");
-    expect(within(table).getByRole("row", { name: /^Tesouro IPCA\+ com Juros/ })).toHaveTextContent("Paga juros ou renda no caminho");
-    const correlation = await screen.findByRole("region", { name: "Correlação entre os ativos" });
-    expect(correlation).toHaveTextContent("A correlação precisa de dois ativos com pelo menos 60 pregões");
-    expect(await screen.findByRole("region", { name: "Os pares que mais andam juntos" })).toHaveTextContent(
-      "Aparecem com dois ativos que tenham pelo menos 60 pregões",
-    );
-    expect(await screen.findByRole("region", { name: "As maiores partes do risco" })).toHaveTextContent(
-      "Aparecem com ativos que tenham histórico na janela inteira",
-    );
-    expect(correlation).toHaveTextContent("Fora da matriz, com menos de 60 pregões na janela: BTC");
-    // Sem a volatilidade da carteira, nada de resposta inventada no topo.
-    expect(document.querySelector(".page-header__summary")).toBeNull();
-    // A carteira sem número fica fora do gráfico; o BTC continua.
-    const chart = within(await screen.findByRole("region", { name: "Risco × retorno em 12 meses" })).getByRole("img");
-    expect(chart.querySelector(".bubble--portfolio")).toBeNull();
-  });
-
-  it("sem série e sem ativo, aponta o caminho", async () => {
-    serve({
-      ...sampleRisk(),
-      portfolio: null,
-      benchmark: null,
-      model: null,
-      assets: [],
-      correlation: { asset_ids: [], values: [], top_pairs: [] },
-    });
-    renderApp("desempenho/risco");
-    const heading = await screen.findByRole("heading", { name: "Ainda não há o que medir" });
-    const card = heading.closest("section") as HTMLElement;
-    expect(within(card).getByRole("link", { name: "Carteira" })).toHaveAttribute("href", "#/carteira");
-  });
-
-  it("sem ativo com preço, o gráfico diz do que precisa", async () => {
-    const base = sampleRisk();
-    serve({
-      ...base,
-      benchmark: null,
-      assets: base.assets.filter((a) => a.status !== "ok"),
-      correlation: { asset_ids: [], values: [], top_pairs: [] },
-    });
-    await open();
-    const panel = await screen.findByRole("region", { name: "A carteira oscilou 8,4% ao ano" });
-    expect(panel).toHaveTextContent("O gráfico aparece com um ativo que tenha pelo menos 20 pregões");
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("Ibovespa sem dado na janela");
-  });
-
-  it("erro do servidor: diz e deixa tentar de novo", async () => {
+  it.each(RISK_PAGES)("$label: carregando, depois erro com como tentar de novo", async ({ path, heading }) => {
     let calls = 0;
     server.use(
       http.get("/api/v1/risk", () => {
@@ -420,42 +178,205 @@ describe("Risco", () => {
         return calls === 1 ? HttpResponse.json({ detail: "x" }, { status: 500 }) : HttpResponse.json(sampleRisk());
       }),
     );
-    const { user } = renderApp("desempenho/risco");
+    const { user } = renderApp(path);
+    await screen.findByRole("heading", { level: 1, name: heading });
+    expect(screen.getByLabelText("Carregando o risco")).toBeInTheDocument();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Não consegui carregar o risco");
+    expect(screen.queryByLabelText("Carregando o risco")).toBeNull();
     await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("8,4% ao ano");
+    await waitFor(() => expect(document.querySelector(".risk__window")).not.toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("com o olho fechado não há valor em reais, e os percentuais continuam", async () => {
+  it.each(RISK_PAGES)("$label: sem série e sem ativo, diz o que fazer em seguida", async ({ path, heading }) => {
+    serveRisk(emptyRisk());
+    renderApp(path);
+    await screen.findByRole("heading", { level: 1, name: heading });
+    const card = (await screen.findByRole("heading", { name: "Ainda não há o que medir" })).closest("section") as HTMLElement;
+    expect(within(card).getByRole("link", { name: "Carteira" })).toHaveAttribute("href", "#/carteira");
+    expect(within(card).getByRole("link", { name: "importe o extrato da B3" })).toHaveAttribute("href", "#/carteira/importar-b3");
+    // Sem dado, nada de resposta inventada no topo.
+    expect(answer()).toBeNull();
+  });
+
+  it.each(RISK_PAGES)("$label: a série sendo refeita avisa, e os números seguem na tela", async ({ path }) => {
+    serveRisk({ ...sampleRisk(), rebuilding_since: "2026-11-20" });
+    await openRisk(path);
+    expect(await screen.findByText(/Refazendo a série desde 20\/11\/2026/)).toHaveRole("status");
+    expect(document.querySelector(".risk__window")).not.toBeNull();
+  });
+
+  it.each(RISK_PAGES)("$label: abre em “Todas”, só de leitura, com os mesmos números", async ({ path, heading }) => {
+    useTwoPortfolios();
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
+    renderScopedApp(path);
+    expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
+    await waitFor(() => expect(document.querySelector(".risk__window")).toHaveTextContent("Janela de 12 meses"));
+    // O risco é só leitura: nenhuma das páginas tem botão principal nem pede a carteira.
+    expect(document.querySelector("main .btn--primary")).toBeNull();
+  });
+
+  it.each(RISK_PAGES)("$label: com o olho fechado não há valor em reais em nada do que se vê ou se ouve", async ({ path }) => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-    serve(sampleRisk());
-    await open();
-    await screen.findByRole("region", { name: "Por ativo" });
+    serveRisk((window) => largeRisk(window as Risk["window"]));
+    await openRisk(path);
+    await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
+    await waitFor(() => expect(document.querySelectorAll("main .how-to-read").length).toBeGreaterThan(0));
     const main = document.querySelector("main") as HTMLElement;
-    const heard = [main.textContent ?? ""];
-    for (const element of main.querySelectorAll("*")) {
-      for (const attribute of ["aria-label", "title", "alt"]) {
-        const value = element.getAttribute(attribute);
-        if (value) heard.push(value);
-      }
-    }
-    for (const text of heard) expect(text).not.toMatch(/R\$/);
-    expect(await stat("Volatilidade da carteira")).toHaveTextContent("8,4% ao ano");
-    const table = within(await screen.findByRole("region", { name: "Por ativo" })).getByRole("table");
-    expect(within(table).getByRole("row", { name: /^ITSA4/ })).toHaveTextContent("23,3%");
+    for (const text of heardIn(main)) expect(text).not.toMatch(/R\$/);
+    // Os percentuais e as correlações continuam.
+    expect(main).toHaveTextContent(/\d,\d%|0,\d\d/);
   });
 
-  it("o leitor de tela anda pela matriz com o nome das duas pontas", async () => {
-    serve(sampleRisk());
-    const { user } = await open();
-    await matrixPanel();
-    const table = await screen.findByRole("table", { name: /Correlação dos retornos diários/ });
-    expect(within(table).getByRole("rowheader", { name: "ITSA4" })).toBeInTheDocument();
-    expect(within(table).getByRole("columnheader", { name: "BTC" })).toBeInTheDocument();
-    // A régua da cor é enfeite: o número já está escrito.
-    expect(document.querySelector(".corr-scale")).toHaveAttribute("aria-hidden", "true");
-    await user.tab();
+  it.each(RISK_PAGES)("$label: todo painel de análise tem o “como ler”, e nada na página aconselha", async ({ path }) => {
+    serveRisk((window) => largeRisk(window as Risk["window"]));
+    await openRisk(path);
+    await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
+    const main = document.querySelector("main") as HTMLElement;
+    const panels = [...main.querySelectorAll<HTMLElement>("section.panel")];
+    expect(panels.length).toBeGreaterThanOrEqual(2);
+    for (const panel of panels) {
+      const reading = howToRead(panel);
+      const name = panel.querySelector(".panel__title")?.textContent ?? "";
+      expect(reading.yours, name).not.toBeNull();
+      expect(reading.measures, name).not.toBeNull();
+      expect(reading.scale, name).not.toBeNull();
+      // Não repete o título: "O seu número" diz o que ele significa, não o mesmo fato.
+      expect(reading.yours, name).not.toBe(name);
+    }
+    // Nenhum texto da página (títulos, rótulos, células, leituras) manda fazer ou julga o número.
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      expect(node.textContent ?? "").not.toMatch(ADVICE);
+    }
+  });
+
+  it.each(RISK_PAGES)("$label: com o “Como ler” desligado, só “O seu número” fica; a escolha vale nas três", async ({ path }) => {
+    serveRisk(sampleRisk());
+    const { user } = await openRisk(path);
+    await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
+    const toggle = screen.getByRole("button", { name: "Como ler" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const main = document.querySelector("main") as HTMLElement;
+    const before = main.querySelectorAll(".how-to-read").length;
+    expect(within(main).getAllByText("O que mede", { selector: "dt" })).toHaveLength(before);
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(window.localStorage.getItem(HOW_TO_READ_KEY)).toBe("off");
+    expect(within(main).queryByText("O que mede", { selector: "dt" })).toBeNull();
+    expect(within(main).queryByText("Como ler", { selector: "dt" })).toBeNull();
+    // A conclusão fica: é o número da pessoa, não explicação.
+    expect(within(main).getAllByText("O seu número", { selector: "dt" })).toHaveLength(before);
+  });
+
+  it.each(RISK_PAGES)("$label: cada termo é marcado uma vez por bloco", async ({ path }) => {
+    serveRisk(sampleRisk());
+    await openRisk(path);
+    await waitFor(() => expect(screen.queryAllByLabelText(/Carregando/)).toHaveLength(0));
+    const main = document.querySelector("main") as HTMLElement;
+    const blocks = [
+      ...main.querySelectorAll<HTMLElement>("section.panel, .page-header, .risk__window, .risk__summary"),
+    ];
+    for (const block of blocks) {
+      const marks = termsIn(block).map((text) => text.toLowerCase());
+      expect(new Set(marks).size, block.className).toBe(marks.length);
+    }
+    // A janela e o pregão são explicados na linha que diz de quando a quando a janela vai.
+    const line = main.querySelector(".risk__window") as HTMLElement;
+    expect(within(line).getByRole("button", { name: "Janela" })).toBeInTheDocument();
+    expect(within(line).getByRole("button", { name: "pregões" })).toBeInTheDocument();
+  });
+});
+
+describe("Risco › quanto oscila e quanto cai", () => {
+  it("os dois números da pergunta vêm primeiro; depois a rentabilidade e a volatilidade com os pesos de hoje", async () => {
+    serveRisk(sampleRisk());
+    await openRisk();
+    expect((await statLabels()).map((dt) => dt.textContent)).toEqual([
+      "Volatilidade",
+      "Maior queda",
+      "Rentabilidade em 12 meses",
+      "Volatilidade com os pesos de hoje",
+    ]);
+    expect(await stat("Volatilidade")).toHaveTextContent("8,4% ao ano");
+    expect(await stat("Volatilidade")).toHaveTextContent("Ibovespa 17,9% ao ano");
+    expect(await stat("Maior queda")).toHaveTextContent("−6,85%");
+    expect(await stat("Maior queda")).toHaveTextContent("de 04/03/2026 a 08/04/2026; recuperou em 21/05/2026");
+    expect(await stat("Rentabilidade em 12 meses")).toHaveTextContent("+11,37%");
+    expect(await stat("Rentabilidade em 12 meses")).toHaveTextContent("Ibovespa +9,12%");
+    // A segunda volatilidade diz no rótulo e no detalhe por que é diferente da primeira.
+    const model = await stat("Volatilidade com os pesos de hoje");
+    expect(model).toHaveTextContent("5,6% ao ano");
+    expect(model).toHaveTextContent("se os pesos de hoje valessem os 12 meses inteiros");
+    expect(model).toHaveTextContent("29,3% da carteira na conta");
+  });
+
+  it("a volatilidade e a maior queda levam o termo no rótulo; o Ibovespa, na resposta", async () => {
+    serveRisk(sampleRisk());
+    const { user } = await openRisk();
+    const strip = await screen.findByRole("region", { name: "Resumo do risco" });
+    await user.click(within(strip).getByRole("button", { name: "Volatilidade" }));
+    expect(within(strip).getAllByRole("status").some((tip) => /O tamanho do sobe e desce do preço de um dia para o outro/.test(tip.textContent ?? ""))).toBe(true);
+    expect(within(strip).getByRole("button", { name: "Maior queda" })).toBeInTheDocument();
+    // Os dois números de contexto têm o ⓘ com a conta deles: um gatilho só por número.
+    expect(within(strip).getByRole("button", { name: "Sobre Rentabilidade em 12 meses" })).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: "Sobre Volatilidade com os pesos de hoje" })).toBeInTheDocument();
+    expect(within(strip).queryByRole("button", { name: "Volatilidade com os pesos de hoje" })).toBeNull();
+    expect(within(answer() as HTMLElement).getByRole("button", { name: "Ibovespa" })).toBeInTheDocument();
+    // Cada linha no tempo apresenta o termo dela no subtítulo.
+    const drawdown = await screen.findByRole("region", { name: /^A carteira está .* pico/ });
+    expect(within(drawdown).getByRole("button", { name: "Queda desde o pico" })).toBeInTheDocument();
+    const rolling = await screen.findByRole("region", { name: /^A volatilidade da carteira / });
+    expect(within(rolling).getByRole("button", { name: "últimos 63 pregões" })).toBeInTheDocument();
+  });
+
+  it("o “como ler” da volatilidade diz o número num pregão comum, o que mede e a escala", async () => {
+    serveRisk(sampleRisk());
+    await openRisk();
+    const strip = await screen.findByRole("region", { name: "Resumo do risco" });
+    const reading = howToRead(strip);
+    expect(reading.yours).toMatch(
+      /^Num pregão comum de 12 meses, cada R\$\s100,00 da carteira subiu ou caiu cerca de R\$\s0,53; no Ibovespa, cerca de R\$\s1,13\.$/,
+    );
+    expect(reading.measures).toBe("O tamanho do sobe e desce do valor da carteira de um pregão para o outro, levado para o ano.");
+    expect(reading.scale).toMatch(/Mede o tamanho da oscilação, não o sentido/);
+  });
+
+  it("troca a janela e pede de novo", async () => {
+    serveRisk((window) => sampleRisk(window as Risk["window"]));
+    const { user } = await openRisk();
+    const group = screen.getByRole("group", { name: "Janela" });
+    expect(within(group).getByRole("button", { name: "12 meses" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(group).getByRole("button", { name: "2 anos" }));
+    await waitFor(() => expect(asked).toContain("/api/v1/risk?window=24m"));
+    expect(within(group).getByRole("button", { name: "2 anos" })).toHaveAttribute("aria-pressed", "true");
+    expect(await stat("Rentabilidade em 2 anos")).toBeInTheDocument();
+    expect(asked[0]).toBe("/api/v1/risk?window=12m");
+  });
+
+  it("explica o que falta em vez de inventar número", async () => {
+    const base = sampleRisk();
+    if (!base.portfolio) throw new Error("fixture");
+    serveRisk({
+      ...base,
+      portfolio: { ...base.portfolio, full_window: false, from: "2026-02-10", volatility_percent: null, return_percent: null, drawdown: null, returns: 12 },
+      benchmark: null,
+      model: null,
+    });
+    await openRisk();
+    expect(await stat("Volatilidade")).toHaveTextContent("histórico curto: 12 pregões");
+    expect(await stat("Volatilidade")).toHaveTextContent("a série começa em 10/02/2026");
+    expect(await stat("Volatilidade")).toHaveTextContent("Ibovespa sem dado na janela");
+    expect(await stat("Maior queda")).toHaveTextContent("—");
+    expect(await stat("Volatilidade com os pesos de hoje")).toHaveTextContent("precisa de 60 pregões em comum");
+    // Sem a volatilidade da carteira, nada de resposta inventada no topo nem de "O seu número".
+    expect(answer()).toBeNull();
+    const strip = await screen.findByRole("region", { name: "Resumo do risco" });
+    const reading = howToRead(strip);
+    expect(reading.yours).toBeNull();
+    expect(reading.measures).not.toBeNull();
   });
 });
 

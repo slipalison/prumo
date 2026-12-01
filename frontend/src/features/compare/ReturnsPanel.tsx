@@ -4,7 +4,7 @@ import { useCompareReturns } from "../../api/compare";
 import type { CompareCurve, CompareIndex, ComparePeriod, CompareReturns } from "../../api/compareTypes";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
-import { Skeleton } from "../../components/Skeleton";
+import { ChartSkeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { Swatch } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
@@ -162,7 +162,7 @@ export function ReturnsPanel({ keys }: Readonly<ReturnsPanelProps>) {
         </div>
       </div>
 
-      {query.isPending && <Skeleton height={260} />}
+      {query.isPending && <ChartSkeleton height={260} label="Carregando a rentabilidade" />}
       {query.isError && !query.data && (
         <div role="alert" className="compare__error">
           <p>{errorMessage(query.error)}</p>

@@ -14,14 +14,39 @@ function open(initial = sampleAlerts()) {
 }
 
 describe("Alertas: estado do Telegram", () => {
-  it("sem o token do bot, a tela diz que está desligado, sem erro e sem ajustes", async () => {
+  it("sem o token do bot, a tela abre no que fazer, sem erro, e as escolhas vêm depois dizendo que valem quando ligar", async () => {
     open(sampleAlerts({ telegram: { configured: false, bot_username: null, linked: false, linked_at: null } }));
     expect(await screen.findByRole("heading", { name: HEADING })).toBeInTheDocument();
-    expect(await screen.findByText(/desligados neste servidor/)).toBeInTheDocument();
+    expect(await screen.findByText(/Os alertas estão desligados: o servidor ainda não tem o bot do Telegram\./)).toBeInTheDocument();
+    expect(screen.getByText(/desligados neste servidor/)).toBeInTheDocument();
     expect(screen.getByText("TELEGRAM_BOT_TOKEN")).toBeInTheDocument();
+    expect(screen.getByText(/Volte aqui e toque em “Vincular o Telegram”/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Vincular o Telegram" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "O que avisar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // A tela não insiste: diz que dá para viver sem o Telegram.
+    expect(screen.getByText(/Se preferir não usar o Telegram, não precisa fazer nada/)).toBeInTheDocument();
+    // As escolhas existem (nada some), depois do Telegram, e dizem que só valem quando ele estiver ligado.
+    const telegram = screen.getByRole("heading", { name: "Telegram" });
+    const choices = screen.getByRole("heading", { name: "O que avisar" });
+    expect(telegram.compareDocumentPosition(choices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Estas escolhas valem a partir do dia em que o Telegram estiver ligado/)).toBeInTheDocument();
+  });
+
+  it("com o bot e sem vínculo, o próximo passo é o botão, e as escolhas vêm abaixo com o aviso", async () => {
+    open();
+    expect(await screen.findByText("O Telegram não está ligado, então nada é enviado por enquanto.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Vincular o Telegram" })).toBeInTheDocument();
+    expect(screen.getByText(/Estas escolhas valem a partir do dia em que o Telegram estiver ligado/)).toBeInTheDocument();
+    // Um só botão principal: o Salvar das escolhas fica suave enquanto não há para onde enviar.
+    expect(screen.getByRole("button", { name: "Salvar alertas" })).toHaveClass("btn--soft");
+  });
+
+  it("com o Telegram ligado, o resumo diz a hora e o aviso das escolhas some", async () => {
+    open(linkedAlerts());
+    expect(await screen.findByText("Um resumo por dia, às 08:00, no Telegram, só quando há algo a dizer.")).toBeInTheDocument();
+    expect(screen.queryByText(/Estas escolhas valem a partir do dia/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Se preferir não usar o Telegram/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar alertas" })).toHaveClass("btn--primary");
   });
 
   it(

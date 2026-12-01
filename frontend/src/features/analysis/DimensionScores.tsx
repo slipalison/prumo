@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import type { Dimension, DimensionId } from "../../api/analysisTypes";
 import { StatusPill } from "../../components/DataTable";
 import { DIMENSION_TEXT, dimensionAnchor, noDataText, scorePercent, scoreText } from "../../lib/analysisText";
-import { enterUp, SPRING, STAGGER } from "../../lib/motion";
+import { listItem, staggerIndex } from "../../lib/motion";
 
 /** Leva até o painel da dimensão e põe o foco nele (o teclado continua de lá). */
 function jumpTo(id: DimensionId) {
@@ -38,9 +38,7 @@ export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension
           <motion.li
             key={dimension.id}
             className="glass dim-score"
-            initial={enterUp.initial}
-            animate={enterUp.animate}
-            transition={{ ...enterUp.transition, delay: index * STAGGER }}
+            {...listItem(index)}
           >
             <p className="dim-score__title">{title}</p>
             <div className="dim-score__head">
@@ -48,7 +46,7 @@ export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension
               <ScorePill warnings={warnings} measured={score.measured} />
             </div>
             {score.percent !== null && (
-              <div // NOSONAR: o <meter> nativo desenha a própria barra e não mostra filhos; aqui o preenchimento é animado (motion)
+              <div // NOSONAR: o <meter> nativo desenha a própria barra e não mostra filhos; aqui o preenchimento cresce do zero (CSS)
                 className="dim-score__meter"
                 role="meter"
                 aria-label={`${title}: ${scoreText(score)}`}
@@ -56,12 +54,8 @@ export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension
                 aria-valuemax={100}
                 aria-valuenow={score.percent}
               >
-                <motion.span
-                  className="dim-score__fill"
-                  initial={{ width: "0%" }}
-                  animate={{ width: `${score.percent}%` }}
-                  transition={SPRING.value}
-                />
+                {/* Cresce do zero por `scale` (compositor, styles/chart.css), em cascata com os cartões. */}
+                <span className="dim-score__fill chart-grow-x" style={{ width: `${score.percent}%`, ...staggerIndex(index) }} />
               </div>
             )}
             <p className="dim-score__detail">

@@ -20,7 +20,7 @@ describe("Shell", () => {
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(screen.getByRole("link", { name: "Ajustes" }));
     expect(await screen.findByRole("heading", { name: "Quanto você quer em cada classe?" })).toBeInTheDocument();
-    expect(document.title).toBe("Ajustes · Prumo");
+    expect(document.title).toBe("Metas por classe · Ajustes · Prumo");
     await user.click(screen.getByRole("link", { name: "Critérios" }));
     expect(await screen.findByRole("heading", { name: "As perguntas que dão a nota" })).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Carteira" }));

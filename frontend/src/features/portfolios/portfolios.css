@@ -1,6 +1,6 @@
 /* ================= Várias carteiras =================
    O seletor na navegação, a frase de "Todas", a escolha da carteira, a seção
-   Ajustes › Carteiras, a transferência e a quebra por carteira. */
+   Carteira › Gerenciar carteiras, a transferência e a quebra por carteira. */
 
 /* ---------- Seletor de carteira (na marca da navegação) ---------- */
 
@@ -64,6 +64,8 @@
   margin: 0;
   padding: var(--space-1);
   list-style: none;
+  /* Cresce a partir do botão que o abriu (`popoverMotion`). */
+  transform-origin: 0 0;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-popover);
@@ -237,7 +239,7 @@
   font-size: var(--text-sm);
 }
 
-/* ---------- Ajustes › Carteiras ---------- */
+/* ---------- Carteira › Gerenciar carteiras ---------- */
 
 .new-portfolio {
   display: flex;
@@ -470,7 +472,7 @@
   margin: 0;
 }
 
-.settings__single {
+.single-scope {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -497,4 +499,32 @@
   .institution-list__item {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Gerenciar carteiras: os dois ajustes raros (titulares do IR, corretoras da
+   importação) num bloco com título, embaixo de "Suas carteiras", com um
+   respiro maior antes dele (grupos se separam por espaço, não por moldura). */
+.portfolios-rare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* "Suas carteiras" é o foco; os dois ajustes raros ficam um degrau abaixo: sem o vidro (a
+   superfície afundada), título de bloco em tinta de apoio e os painéis menores. */
+.portfolios-rare > .section-title {
+  color: var(--text-muted);
+}
+
+.portfolios-rare .panel {
+  background: var(--surface-sunken);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Dentro do painel afundado, as linhas e os titulares não levam outro fundo: separam por espaço. */
+.portfolios-rare .taxpayer-list__item {
+  background: var(--surface-hover);
 }

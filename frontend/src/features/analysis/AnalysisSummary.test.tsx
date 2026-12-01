@@ -40,7 +40,7 @@ describe("Resumo da análise na Carteira", () => {
     ]);
     expect(within(summary).getByRole("link", { name: "Ver análise" })).toHaveAttribute("href", "#/analise");
     await user.click(within(summary).getByRole("link", { name: "Ver análise" }));
-    expect(await screen.findByRole("heading", { name: "Análise da carteira", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?", level: 1 })).toBeInTheDocument();
   });
 
   it("as regras novas entram no resumo com o número de agora", async () => {

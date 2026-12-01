@@ -8,7 +8,7 @@ import { IconTrash } from "../../components/icons";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
-import { STAGGER } from "../../lib/motion";
+import { listItem, staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 import { useIsAllScope, usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
@@ -62,9 +62,7 @@ export function UpcomingList({
         <motion.li
           key={event.id}
           className="income-row"
-          initial={{ opacity: 0, x: -8 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: Math.min(index, 8) * STAGGER }}
+          {...listItem(index)}
         >
           <span className="income-row__date">{isoDay(event.pay_date)}</span>
           <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
@@ -96,7 +94,18 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
   const toast = useToast();
 
   if (events.length === 0) {
-    return <p className="field__hint">{filteredBy ? `Nenhum provento lançado de ${filteredBy}.` : "Nenhum provento lançado ainda."}</p>;
+    if (filteredBy) return <p className="field__hint">{`Nenhum provento lançado de ${filteredBy}.`}</p>;
+    // Em "Todas" não há o botão de lançar (lançar vale numa carteira): só o fato.
+    if (readOnly) return <p className="field__hint">Nenhum provento lançado ainda.</p>;
+    return (
+      <p className="field__hint">
+        Nenhum provento lançado ainda. Lance um pelo botão “Lançar provento”, no alto, ou traga os da B3 em{" "}
+        <a className="link-btn" href="#/carteira/importar-b3">
+          Carteira › Importar da B3
+        </a>
+        .
+      </p>
+    );
   }
 
   const confirmRemove = (event: IncomeEvent) =>
@@ -110,10 +119,11 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
 
   return (
     <ul className="income-list">
-      {events.map((event) => {
+      {events.map((event, index) => {
         const asking = confirming === event.id;
         return (
-          <li key={event.id} className="income-row income-row--event">
+          // Entra em cascata (CSS, `.m-enter`): do nono em diante, juntos.
+          <li key={event.id} className="income-row income-row--event m-enter" style={staggerIndex(index)}>
             <span className="income-row__date">{isoDay(event.pay_date, true)}</span>
             <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
             <span className="income-row__who">

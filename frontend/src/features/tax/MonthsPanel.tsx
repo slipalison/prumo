@@ -2,7 +2,9 @@ import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import type { Balance, CapitalGain, Darf, Pool, PoolResult, TaxMonth, TaxMonths } from "../../api/taxTypes";
 import { DataTable, StatusPill, type DataColumn, type Status } from "../../components/DataTable";
+import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
+import { Term } from "../../components/Term";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { useToast } from "../../components/toastContext";
@@ -123,6 +125,7 @@ export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths;
       infoLabel="Como o DARF e o prejuízo são calculados"
     >
       <DataTable
+        key={data.year}
         caption={`DARF por mês em ${data.year}`}
         columns={monthColumns(data.today, anchor)}
         rows={data.months}
@@ -140,6 +143,15 @@ export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths;
         Prejuízo a compensar em 31/12: <BalanceText balance={data.closing} empty="nenhum" />
         {pendingDarf > 0 && <> · DARF abaixo do mínimo ainda não pago: {money.brl(pendingDarf)}</>}
       </p>
+      <HowToRead
+        measures="O prejuízo a compensar é a perda de vendas passadas que ainda pode abater o lucro de vendas futuras, grupo a grupo."
+        scale={
+          <>
+            Cada grupo só compensa com ele mesmo: ações, ETF e BDR; <Term id="day-trade">day trade</Term>; FII; Fiagro. O saldo passa de um mês e
+            de um ano para o outro, sem prazo; zerado quer dizer que já foi todo usado.
+          </>
+        }
+      />
     </Panel>
   );
 }
@@ -342,7 +354,7 @@ function WithholdingBlock({ month }: Readonly<{ month: TaxMonth }>) {
   return (
     <fieldset className="tax-withholding" aria-label={`IR retido na fonte em ${name}`}>
       <p className="tax-facts">
-        IR retido na fonte: {money.brl(w.withheld)} {byRule ? "pela regra" : "informado da nota"}
+        <Term id="irrf">IR retido na fonte</Term>: {money.brl(w.withheld)} {byRule ? "pela regra" : "informado da nota"}
         {byRule && ruleParts.length > 0 && <> ({ruleParts.join("; ")})</>}.
         {w.carried_in > 0 && <> Sobra de {money.brl(w.carried_in)} dos meses anteriores.</>}
         {w.used > 0 && <> Abateu {money.brl(w.used)} do imposto.</>}

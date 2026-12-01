@@ -646,7 +646,7 @@ Com várias carteiras (migração 0045, `docs/carteiras-migracao.md`):
 
 ## 8. A tela Impostos
 
-Ajustes › Impostos (`#/ajustes/impostos`). Desenho em `docs/design.md` § 10.
+Impostos (`#/impostos`; antes, uma seção de Ajustes). Desenho em `docs/design.md` § 10.
 
 - A tela é do **titular** da carteira escolhida ("Todas" = o "Eu"), com o
   nome dele no topo quando a pessoa tem mais de um; carteira fora do IR diz

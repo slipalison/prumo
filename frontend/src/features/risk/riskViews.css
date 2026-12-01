@@ -50,13 +50,76 @@
   border-radius: 50%;
   background: var(--surface-strong);
   color: var(--text);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 1;
 }
 
 .risk-marks__item--open {
   color: var(--text-subtle);
+}
+
+/* As marcas 1, 2 e 3 no desenho surgem quando o traço da carteira termina de
+   se desenhar (o pico, o fundo e a volta, nessa ordem). */
+.drawdown-card .chart__mark {
+  animation: chart-pop var(--chart-dur-pop) var(--ease-out) backwards;
+  animation-delay: calc(var(--chart-dur-draw) - 120ms);
+  transition:
+    scale var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.drawdown-card .chart__mark:nth-child(2 of .chart__mark) {
+  animation-delay: calc(var(--chart-dur-draw) - 120ms + 2 * var(--stagger));
+}
+
+.drawdown-card .chart__mark:nth-child(3 of .chart__mark) {
+  animation-delay: calc(var(--chart-dur-draw) - 120ms + 4 * var(--stagger));
+}
+
+/* A mesma bolinha dentro da frase do "Como ler": liga a explicação ao desenho. */
+.risk-mark-ref {
+  display: inline-grid;
+  width: 1.45em;
+  height: 1.45em;
+  place-items: center;
+  border: 1.5px solid var(--series-portfolio);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 0.05em;
+  cursor: default;
+}
+
+.risk-marks__item[data-mark],
+.risk-mark-ref {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.risk-marks__dot {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+/* Apontar uma marca (na frase do "Como ler" ou na lista das datas) acende as
+   três: a do desenho cresce e enche de dourado, a da lista e a da frase também. */
+.drawdown-card:has([data-mark="1"]:hover) :is(.chart__mark:nth-child(1 of .chart__mark), [data-mark="1"] .risk-marks__dot, .risk-mark-ref[data-mark="1"]),
+.drawdown-card:has([data-mark="2"]:hover) :is(.chart__mark:nth-child(2 of .chart__mark), [data-mark="2"] .risk-marks__dot, .risk-mark-ref[data-mark="2"]),
+.drawdown-card:has([data-mark="3"]:hover) :is(.chart__mark:nth-child(3 of .chart__mark), [data-mark="3"] .risk-marks__dot, .risk-mark-ref[data-mark="3"]) {
+  background: var(--series-portfolio);
+  color: var(--gold-ink);
+}
+
+.drawdown-card:has([data-mark="1"]:hover) .chart__mark:nth-child(1 of .chart__mark),
+.drawdown-card:has([data-mark="2"]:hover) .chart__mark:nth-child(2 of .chart__mark),
+.drawdown-card:has([data-mark="3"]:hover) .chart__mark:nth-child(3 of .chart__mark) {
+  scale: 1.3;
 }
 
 /* A correlação média por janela: barras na mesma escala (de 0 a 1), cinza; a janela escolhida na cor da mensagem. */
@@ -99,6 +162,14 @@
   height: 100%;
   border-radius: var(--r-pill);
   background: var(--series-context);
+}
+
+/* As listas de pares e as janelas da média: a linha apontada fica, as outras
+   recuam (`.chart-marks`); o cursor diz que a linha responde. */
+.risk-avg__row,
+.risk-list__item,
+.risk-shares__item {
+  cursor: default;
 }
 
 .risk-avg__row.is-selected .risk-avg__bar > span {

@@ -28,7 +28,7 @@ export const CARD_PALETTE = {
 /** A cor de cada classe: os `--c-*` do tema claro. */
 export const CARD_CLASS_COLORS: Record<AssetClass, string> = {
   br_stocks: "#047857",
-  br_reits: "#a16207",
+  br_reits: "#786900",
   intl_stocks: "#0369a1",
   us_reits: "#be185d",
   crypto: "#6d28d9",

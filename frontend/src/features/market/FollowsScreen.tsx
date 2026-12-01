@@ -5,13 +5,14 @@ import type { Follow } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { Page, PageHeader, Panel } from "../../components/Layout";
+import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
-import { IndicatorValue, MarketLinks } from "./MarketParts";
+import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
 import { assetPath, INDICATOR, KIND_LABEL, opensMarketPage } from "./marketText";
 import "./market.css";
@@ -92,7 +93,8 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       cell: (f) =>
         f.asset ? (
           <span className="market-price">
-            {money.brl(f.asset.now.price)}
+            {/* O preço que muda (ao vivo, a cada 30 s) pisca na cor do sentido, com a seta; com o olho fechado, não. */}
+            <PriceFlash value={f.asset.now.price}>{money.brl(f.asset.now.price)}</PriceFlash>
             <span className="market-price__source">{f.asset.now.source === "live" ? "ao vivo" : `fech. ${isoDay(f.asset.price_date)}`}</span>
           </span>
         ) : (
@@ -133,7 +135,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       label: "Ação",
       align: "end",
       cell: (f) => (
-        <button type="button" className="link-btn" onClick={() => onUnfollow(f.symbol)}>
+        <button type="button" className="link-btn market-unfollow" onClick={() => onUnfollow(f.symbol)}>
           Deixar de seguir<span className="sr-only"> {f.symbol}</span>
         </button>
       ),
@@ -142,7 +144,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
 }
 
 /**
- * Ativos seguidos fora da carteira (`#/analise/seguidos`): preço de agora,
+ * Ativos seguidos fora da carteira (`#/mercado/seguidos`): preço de agora,
  * variação do dia, DY de 12 meses e P/L (ação) ou P/VP (FII), com o link para
  * a página do ativo. Não entram no aporte nem no patrimônio.
  */
@@ -159,7 +161,6 @@ export function FollowsScreen() {
         summary={follows.data ? followsSummary(list) : undefined}
         info="Ativos que você acompanha sem ter na carteira: não entram no aporte nem no patrimônio. O preço segue o ao vivo do Prumo (com o atraso do dado gratuito); fora do pregão, vale o fechamento da B3."
         infoLabel="Sobre os seguidos"
-        actions={<MarketLinks current="seguidos" />}
       />
       <Panel title="Seguir" compact>
         <FollowSearch />

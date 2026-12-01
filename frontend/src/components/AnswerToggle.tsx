@@ -1,7 +1,7 @@
-import { motion } from "motion/react";
+import { TermText } from "./TermText";
 import type { Answer } from "../lib/score";
 import { cx } from "../lib/cx";
-import { SPRING } from "../lib/motion";
+import { useSlidingMark } from "../lib/useSlidingMark";
 
 type AnswerToggleProps = {
   questionId: string;
@@ -9,6 +9,8 @@ type AnswerToggleProps = {
   value: Answer;
   onChange: (value: Answer) => void;
   disabled?: boolean;
+  /** Os termos que o bloco (o checklist) já marcou: cada sigla da pergunta leva a marca uma vez por bloco. */
+  seen?: Set<string>;
 };
 
 const OPTIONS = [
@@ -18,15 +20,18 @@ const OPTIONS = [
 
 /**
  * Sim / Não em pílulas. Tocar na opção já marcada desfaz (volta para sem
- * resposta, que não conta na nota). O destaque escorrega entre as duas e é o
- * da escolha do app (o dourado do segmentado), igual para as duas: "Sim" não
- * é "bom" nem "Não" é "ruim", é só a resposta marcada. Verde e vermelho ficam
- * para alta e baixa.
+ * resposta, que não conta na nota). O destaque escorrega entre as duas
+ * (`useSlidingMark`, como o segmentado) e é o da escolha do app, a superfície
+ * neutra um passo acima, igual para as duas: "Sim" não é "bom" nem "Não" é
+ * "ruim", é só a resposta marcada. Verde e vermelho ficam para alta e baixa.
  */
-export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: Readonly<AnswerToggleProps>) {
+export function AnswerToggle({ questionId, prompt, value, onChange, disabled, seen }: Readonly<AnswerToggleProps>) {
+  const knob = useSlidingMark(String(value), questionId);
   return (
     <fieldset className="answer" aria-label={prompt}>
-      <p className="answer__prompt">{prompt}</p>
+      <p className="answer__prompt">
+        <TermText seen={seen}>{prompt}</TermText>
+      </p>
       <div className="answer__pills">
         {OPTIONS.map((option) => {
           const active = value === option.answer;
@@ -39,13 +44,7 @@ export function AnswerToggle({ questionId, prompt, value, onChange, disabled }: 
               disabled={disabled}
               onClick={() => onChange(active ? null : option.answer)}
             >
-              {active && (
-                <motion.span
-                  layoutId={`answer-knob-${questionId}`}
-                  className="answer__knob segmented__knob"
-                  transition={SPRING.snappy}
-                />
-              )}
+              {active && <span ref={knob} className="answer__knob segmented__knob" />}
               <span className="answer__label">{option.label}</span>
             </button>
           );

@@ -31,7 +31,7 @@ function serveLedger(incomes: FakeIncome[] = sampleIncomes()) {
 
 /** O painel do histórico, pelo seletor de visão (o título muda com a visão e com o dado). */
 async function openHistory() {
-  const rendered = renderApp("renda");
+  const rendered = renderApp("renda/historico");
   const views = await screen.findByRole("group", { name: "Visão do histórico" });
   const panel = views.closest("section") as HTMLElement;
   return { ...rendered, panel };
@@ -77,7 +77,16 @@ describe("Renda: histórico em barras", () => {
     expect(askedFor("/api/v1/income/history").at(-1)).toBe("/api/v1/income/history?interval=month&basis=payment&group=total&value=net");
     // O livro começa em dez/2025: sem os 12 meses anteriores, o título só diz o recebido.
     expect(nbsp(panel.querySelector(".panel__title")?.textContent ?? "")).toBe("Nos últimos 12 meses entraram R$ 690,00");
-    expect(within(panel).getByText("Proventos líquidos por mês, pela data de pagamento, nos últimos 2 anos")).toBeInTheDocument();
+    expect(panel).toHaveAccessibleDescription("Proventos líquidos por mês, pela data de pagamento, nos últimos 2 anos");
+    // Os controles em dois grupos com nome: o que se vê e o recorte do dado.
+    expect(within(panel).getByRole("group", { name: "Ver como" })).toContainElement(within(panel).getByRole("group", { name: "Visão do histórico" }));
+    const cut = within(panel).getByRole("group", { name: "Recorte" });
+    for (const control of ["Data do provento", "Valor"]) expect(within(cut).getByRole("group", { name: control })).toBeInTheDocument();
+    for (const select of ["Intervalo", "Agrupar por", "Período"]) expect(within(cut).getByLabelText(select)).toBeInTheDocument();
+    // Os termos: data com e líquido × bruto nos rótulos do recorte, "proventos" no subtítulo; um de cada.
+    expect(within(cut).getByRole("button", { name: "Data" })).toBeInTheDocument();
+    expect(within(cut).getByRole("button", { name: "Valor" })).toBeInTheDocument();
+    expect(within(panel).getAllByRole("button", { name: "Proventos" })).toHaveLength(1);
     expect(within(legend).queryByText("Últimos 12 meses")).not.toBeInTheDocument();
     expect(panel.querySelector(".history-bars__window")).toBeNull();
   });
@@ -182,7 +191,7 @@ describe("Renda: histórico em barras", () => {
     );
     const { panel } = await openHistory();
     expect(await within(panel).findByText(/Não consegui carregar o histórico/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Quanto sua carteira paga?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Como a renda evoluiu?" })).toBeInTheDocument();
   });
 });
 
@@ -231,7 +240,7 @@ describe("Renda: mapa de calor", () => {
     const key = panel.querySelector(".heatmap__key") as HTMLElement;
     expect(within(key).getByText(/parcial: parte do provento fica fora da conta/)).toBeInTheDocument();
 
-    await user.click(within(panel).getByRole("button", { name: "YoC (yield on cost)" }));
+    await user.click(within(panel).getByRole("button", { name: "Yield on cost" }));
     await waitFor(() => expect(table).toHaveAccessibleName(/^Yield on cost/));
     expect(nbsp(cellOf(table, "2025", 12).textContent)).toContain("0,63%");
     expect(nbsp(cellOf(table, "2025", 12).textContent)).toContain("do custo médio de R$ 16.000,00");

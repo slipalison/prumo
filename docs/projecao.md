@@ -4,7 +4,7 @@ Duas contas, as duas **cenário com premissas à vista e editáveis, nunca
 promessa** (regra do produto: o Prumo informa, não recomenda; número nunca vem
 de LLM):
 
-1. **Objetivos com projeção** (Ajustes › Objetivos): quando o patrimônio, o
+1. **Objetivos com projeção** (Planejar › Objetivos): quando o patrimônio, o
    valor numa classe ou a renda mensal chega à meta, em três cenários, com a
    curva projetada e a faixa num gráfico.
 2. **Renda projetada** (painel na tela Renda): a renda dos próximos 12 ou 24
@@ -245,15 +245,19 @@ valor: a renda que o aporte soma já está no plano.
 
 ## Calculadoras
 
-Em **Ajustes › Objetivos › Calculadoras** (`frontend/src/features/calculators/`),
+Em **Planejar**, uma página por calculadora (`frontend/src/features/calculators/`),
 quatro contas puras, feitas **no navegador** (a regra em `frontend/src/lib/calculators.ts`,
 com teste; nenhum dado vai ao servidor). Todas são **cenário com premissas à vista
 e editáveis**, rotuladas assim na tela, nunca promessa. O que vem pré-preenchido é o
 patrimônio (`GET /portfolio`), o aporte médio dos últimos 12 meses (`GET /contributions`,
 soma dos aportes ÷ 12) e o rendimento líquido da carteira (`GET /objectives`,
 `defaults.income_yield_percent`); a pessoa troca qualquer um, e o que ela trocou
-deixa de seguir o pré-preenchimento. A calculadora escolhida é lembrada
-(`useViewChoice`, chave `objetivos.calculadoras`). Todo R$ e quantidade passa por
+deixa de seguir o pré-preenchimento. Cada página tem por título a pergunta que
+a calculadora responde ("De quanto é a sua reserva de emergência?") e o
+**resultado como primeiro painel**, com o título-conclusão (a resposta), antes das
+premissas: no celular, a resposta fica acima da dobra. O termo da conta (juros
+compostos, rendimento em proventos, número mágico; CDI e Selic na reserva) leva
+`Term`. Todo R$ e quantidade passa por
 `useMoney()`: com o olho fechado a tela mostra a máscara (os campos mostram a
 máscara fora do foco), inclusive para o leitor de tela.
 
@@ -272,6 +276,8 @@ para R$ 2.000.000: `ln 2 ÷ ln 1,08 = 9,006 anos`, ou 9 anos e 1 mês.
 
 ### Reserva de emergência
 
+Abre com um gasto de exemplo de R$ 5.000 por mês (como a renda de exemplo da
+calculadora de renda), para a página já responder; o campo é da pessoa.
 `meta = gasto mensal × meses`; `falta = max(0, meta − o que já guardou)`; o tempo
 para completar é `⌈falta ÷ o que separa por mês⌉` (sem rendimento, que só encurtaria).
 Os meses são 3, 6 ou 12 (ou um número seu); 3 a 6 meses é a referência comum de

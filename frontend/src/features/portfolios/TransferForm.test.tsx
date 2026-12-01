@@ -13,6 +13,8 @@ async function openItsa(path = "carteira") {
   const view = renderScopedApp(path);
   await view.user.click(await screen.findByRole("button", { name: /ITSA4/ }));
   const sheet = await screen.findByRole("dialog", { name: "ITSA4" });
+  // "Transferir para outra carteira" mora na aba Lançamentos da folha do ativo.
+  await view.user.click(within(sheet).getByRole("tab", { name: "Lançamentos" }));
   return { ...view, sheet };
 }
 

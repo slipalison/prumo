@@ -1,18 +1,10 @@
-/* Calculadoras (Ajustes > Objetivos) e o número mágico da folha do FII
+/* Calculadoras (Planejar, uma página por calculadora) e o número mágico da folha do FII
    (docs/projecao.md, "Calculadoras"). Premissas ao lado, resultado em painel. */
 
 .calculators {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.calculators__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
 }
 
 .calc-form {
@@ -35,7 +27,7 @@
 
 .calc-field__suffix {
   color: var(--text-subtle);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -50,15 +42,104 @@
   gap: var(--space-3);
 }
 
-.calc-note {
-  padding: var(--space-3);
-  border-radius: var(--r-md);
+/* O resultado é o número: sem caixa dentro do painel. O principal ocupa a linha
+   inteira e em tamanho de resposta; os de apoio vêm embaixo, lado a lado. */
+.calc-result {
+  --calc-hero: clamp(1.6rem, 9cqi, 2.2rem);
+}
+
+.calc-result .stat-strip--inset {
+  gap: var(--space-3) var(--space-6);
+}
+
+.calc-result .stat-strip--inset .stat {
+  padding: 0;
+  background: transparent;  box-shadow: none;
+}
+
+.calc-result .stat-strip--inset .stat:first-child {
+  grid-column: 1 / -1;
+}
+
+.calc-result .stat-strip--inset .stat:first-child .stat__value {
+  font-size: var(--calc-hero);
+  letter-spacing: -0.01em;
+}
+
+/* A barra sob os números: quanto da meta já existe (ou o que é seu e o que são
+   juros), com transição curta quando uma premissa muda. */
+.calc-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
   background: var(--surface-sunken);
+}
+
+.calc-meter__fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold-2), var(--gold));
+  clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0 round var(--r-pill));
+  transition: clip-path var(--dur-slow) var(--ease-out);
+  animation: calc-meter-in var(--chart-dur-grow) var(--ease-out) backwards;
+}
+
+@keyframes calc-meter-in {
+  from {
+    clip-path: inset(0 100% 0 0 round var(--r-pill));
+  }
+}
+
+/* Composição do saldo: o fundo é dos juros (dourado), o que a pessoa pôs vem por cima, neutro. */
+.calc-meter--split {
+  background: linear-gradient(90deg, var(--gold-2), var(--gold));
+}
+
+.calc-meter__fill--put {
+  background: var(--text-subtle);
+}
+
+.calc-split {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.calc-split__legend {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-split__interest {
+  color: var(--gold-text);
+}
+
+/* A tabela empilhada (celular): o nome da coluna em cima do valor, não ao lado, para "Patrimônio
+   necessário" e "Falta do que você tem" não se espremerem na mesma linha. */
+@container (max-width: 560px) {
+  .calc-result .data-table--stack tbody td[data-label]::before {
+    display: block;
+  }
+
+  /* Com dois valores (o nome e mais dois), o segundo alinha à direita; com três, ficam todos à esquerda. */
+  .calc-result .data-table--stack tbody td:nth-child(3):last-child {
+    text-align: right;
+  }
+}
+
+/* "Onde guardar": um assunto à parte dentro do painel, separado por uma linha fina, sem caixa. */
+.calc-note {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
 }
 
 .calc-note__title {
   margin: 0 0 var(--space-1);
-  font-size: 0.875rem;
+  font-size: var(--text-md);
 }
 
 .calc-note ul {
@@ -88,8 +169,3 @@
   font-weight: 650;
 }
 
-/* No celular as quatro calculadoras não cabem numa linha: o seletor quebra. */
-.calculators__head .segmented {
-  flex-wrap: wrap;
-  max-width: 100%;
-}

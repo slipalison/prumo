@@ -26,87 +26,66 @@
   color: transparent;
 }
 
-/* ---------- Faixa de números ---------- */
+/* ---------- Resumo (a faixa de números num bloco só) ---------- */
 
-/* Os cinco lado a lado; o patrimônio leva um pouco mais, que o número dele é o
-   maior da faixa. */
+/* Uma moldura só para os cinco números: o patrimônio em destaque na linha de
+   cima, os outros quatro com o mesmo peso, dois a dois embaixo. Os números de
+   dentro não têm moldura própria (o da Análise vem de outra tela como cartão:
+   aqui ele perde o vidro). Ao lado da resposta (a distância da meta), na
+   coluna da direita; no celular, logo abaixo dela. */
 .portfolio__strip {
   display: grid;
-  grid-template-columns: minmax(min(240px, 100%), 1.4fr) repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: var(--gap-grid);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: var(--space-4) var(--space-3);
+  padding: var(--space-2) 0 var(--space-4);
 }
 
-/* Sem espaço para os cinco: o patrimônio (2/3) e o resultado do dia (1/3) na
-   primeira linha, os outros três na de baixo. */
-@container page (max-width: 1099px) {
-  .portfolio__strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+/* O patrimônio é o herói: a linha inteira, e um filete embaixo o separa dos
+   quatro de mesmo peso (separar por espaço não basta: o número grande e os
+   pequenos pareciam uma coisa só). Todos alinham pelo topo: o rótulo de cada
+   número na mesma linha, qualquer que seja o tamanho do que vem embaixo. */
+.portfolio__strip > .stat-card--hero {
+  grid-column: 1 / -1;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
 
-  .stat-card--hero {
-    grid-column: span 2;
+.portfolio__strip > .glass {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.portfolio__strip > .glass::before,
+.portfolio__strip > .glass::after {
+  display: none;
+}
+
+/* Com largura (a coluna da direita num monitor largo, ou a grade em uma coluna
+   num iPad), os quatro cabem numa linha embaixo do patrimônio. */
+@container (min-width: 620px) {
+  .portfolio__strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* No celular, duas por linha: o patrimônio e, logo abaixo, o resultado do dia
-   ocupam a linha inteira; a rentabilidade do mês e o lucro dividem a
-   seguinte, e a Análise fica com a última. */
-@container page (max-width: 559px) {
-  .portfolio__strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .portfolio__strip > .day-result {
-    grid-column: 1 / -1;
-  }
-
-  /* Meia largura não comporta "+R$ 3.120,00" no tamanho do desktop sem partir
-     o número no meio. */
+/* Meia largura não comporta "+R$ 3.120,00" no tamanho grande sem partir o número. */
+@container (max-width: 420px) {
   .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__value {
-    font-size: 1.1rem;
-  }
-
-  .portfolio__strip > .health-summary {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: var(--space-3);
-  }
-
-  .portfolio__strip > .health-summary .stat-card__label {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .stat-card__value {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .stat-card__value,
-  .portfolio__strip > .health-summary .health-summary__ideal {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .health-summary__link {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  /* A explicação curta sob o número sai: o rótulo e o ⓘ já dizem o que é. O
-     resultado do dia, de linha inteira, fica com o percentual e a data, e a
-     rentabilidade do mês, com a comparação. */
-  .portfolio__strip > .stat-card:not(.stat-card--hero):not(.health-summary):not(.day-result):not(.month-return) .stat-card__detail {
-    display: none;
+    font-size: var(--text-lg);
   }
 }
 
 .stat-card {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 2px;
   min-width: 0;
-  padding: 10px var(--space-4);
+  padding: var(--space-2) var(--space-4);
 }
 
 .stat-card__label {
@@ -125,7 +104,7 @@
   gap: 6px;
   overflow-wrap: anywhere;
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: var(--text-2xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -173,19 +152,32 @@
 
 /* ---------- Colunas ---------- */
 
-/* A distância da meta vem primeiro no DOM (é a resposta da tela): no celular
-   fica logo abaixo da faixa, antes das classes; com duas colunas, vai para o
-   topo da coluna da direita, e as classes ocupam a da esquerda inteira. */
+/* A resposta (a distância da meta) vem primeiro no DOM e na tela: no alto da
+   coluna da esquerda, com o resumo dos números ao lado; embaixo, as classes à
+   esquerda e o dia e o histórico à direita. No celular, a mesma ordem do DOM:
+   resposta, resumo, classes, o dia, o histórico. As duas peças de cima têm a
+   mesma altura (a linha da grade estica as duas). */
 @container (min-width: 1000px) {
   .portfolio__layout {
     grid-template-areas:
-      "classes goal"
+      "goal summary"
       "classes aside";
-    grid-template-rows: auto 1fr;
+    align-items: start;
   }
 
+  /* Só aqui o painel da meta estica até o resumo: as linhas da Distância
+     crescem até 64 px para repartir a altura (fora daqui ficam em 32 px). Vai
+     por variável herdada porque, lá dentro, a consulta de contêiner valeria
+     contra o painel, não contra a página. */
   .portfolio__goal {
     grid-area: goal;
+    align-self: stretch;
+    --goal-row-max: 64px;
+  }
+
+  .portfolio__summary {
+    grid-area: summary;
+    align-self: stretch;
   }
 
   .portfolio__classes {
@@ -197,21 +189,32 @@
   }
 }
 
-.portfolio__goal {
+.portfolio__goal,
+.portfolio__summary {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.portfolio__sectors {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-grid);
+/* O resumo responde à largura do lugar onde está (a coluna da direita, ou a
+   linha inteira no iPad e no celular). */
+.portfolio__summary {
+  container-type: inline-size;
 }
 
-.portfolio__sectors .disclosure__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-grid);
-  padding-top: var(--space-2);
+.portfolio__goal > *,
+.portfolio__summary > * {
+  flex: 1;
+}
+
+.portfolio__tab-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.portfolio__goal {
+  min-width: 0;
 }
 
 .portfolio__classes {
@@ -261,7 +264,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 
@@ -338,6 +341,24 @@
   border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
 
+/* O cabeçalho das colunas, uma vez por classe: onde PM, ideal e nota ganham a
+   explicação. Estreito, as colunas empilham na linha do ativo e o cabeçalho
+   vira uma linha só de rótulos, que quebra. */
+.asset-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+.asset-list__label--id,
+.asset-list__label--value {
+  display: none;
+}
+
 /* Celular e painel estreito: três linhas por ativo (nome · valor · nota,
    quantidade · rentabilidade, atual × ideal). */
 .asset-row {
@@ -386,17 +407,19 @@
   gap: 0.4rem;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.98rem;
+  font-size: var(--text-base);
+  /* 1rem (era 0,98) na entrelinha de 1,45: a linha do ativo não cresce. */
+  line-height: 1.45;
 }
 
 /* ETF ou BDR da B3 dentro de outra classe: a etiqueta explica a cota inteira. */
 .asset-row__tag {
   padding: 0.05rem 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   border: 1px solid color-mix(in oklab, var(--class-color, var(--gold)) 55%, transparent);
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -492,10 +515,27 @@
   gap: 6px;
 }
 
+/* A nota na lista: tinta neutra, um passo acima da linha. Dourado é dinheiro e
+   ação principal: dez quadrados dourados por tela competiam com o patrimônio e
+   com "Adicionar ativo". O número diz a nota; na folha do ativo, onde a nota é
+   o assunto, ela continua dourada. */
 .asset-row .score {
   min-width: 28px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
+}
+
+.asset-row .score:not(.score--zero) {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+}
+
+/* "↓ abaixo do ideal" em tinta neutra, como "acima do teto": a seta e a
+   palavra dizem o estado; o dourado ficava com cara de alerta ou de dinheiro. */
+.asset-row .below-badge {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
 }
 
 .asset-row__qty,
@@ -510,8 +550,24 @@
 
 /* Painel largo: tudo numa linha só, em colunas. */
 @container (min-width: 640px) {
+  .asset-list__head {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
+    gap: var(--space-3);
+  }
+
+  .asset-list__label--id,
+  .asset-list__label--value {
+    display: block;
+  }
+
+  .asset-list__label--value,
+  .asset-list__label--return {
+    text-align: right;
+  }
+
   .asset-row {
-    grid-template-columns: minmax(140px, 1.25fr) minmax(130px, 1.1fr) 104px 64px minmax(160px, 1.2fr) 40px;
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
     grid-template-areas: "id qty value return ideal score";
     gap: var(--space-3);
     min-height: 52px;
@@ -547,10 +603,21 @@
 /* ---------- Distância da meta ---------- */
 
 /* Nome · barra divergente a partir da meta · a distância escrita. As linhas
-   dividem as colunas (subgrid), para as barras começarem todas no mesmo x. */
+   dividem as colunas (subgrid), para as barras começarem todas no mesmo x.
+
+   Ao lado do resumo, o painel estica até a altura dele: em vez de sobrar um
+   vão embaixo das barras, as linhas crescem (até 64 px cada) e repartem a
+   altura. As linhas se encostam (sem vão entre elas), então a meta é um
+   tracejado contínuo de cima a baixo, e cada barra fica no meio da sua linha. */
+.class-goal .panel__body:has(> .goal-distance) {
+  flex: 1;
+}
+
 .goal-distance {
   display: grid;
+  flex: 1;
   grid-template-columns: max-content minmax(72px, 1fr) max-content;
+  grid-template-rows: auto 1fr;
   gap: var(--space-1) var(--space-3);
 }
 
@@ -564,7 +631,9 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  row-gap: var(--space-2);
+  grid-auto-rows: minmax(32px, var(--goal-row-max, auto));
+  align-content: start;
+  row-gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -575,7 +644,6 @@
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  min-height: 24px;
 }
 
 .goal-distance__name {
@@ -590,24 +658,27 @@
 
 .goal-distance__track {
   position: relative;
-  height: 14px;
+  align-self: stretch;
 }
 
 /* A meta é o zero: a linha tracejada de referência atravessa todas as linhas. */
 .goal-distance__zero {
   position: absolute;
-  top: -5px;
-  bottom: -5px;
+  top: 0;
+  bottom: 0;
   left: var(--goal-zero);
   border-left: 1.5px dashed var(--chart-reference);
 }
 
+/* A barra cresce da meta para fora (`scaleX` pelo `motion`, origem na meta);
+   `translate` centra na linha sem brigar com o `transform` dele. */
 .goal-distance__bar {
   position: absolute;
-  top: 1px;
-  bottom: 1px;
-  border-radius: 3px;
+  top: 50%;
+  height: 12px;
+  border-radius: var(--r-pill);
   background: var(--series-context);
+  translate: 0 -50%;
 }
 
 .goal-distance__row.is-focus .goal-distance__bar {
@@ -655,6 +726,7 @@
   }
 
   .goal-distance__list {
+    grid-auto-rows: auto;
     row-gap: var(--space-1);
   }
 
@@ -676,6 +748,7 @@
 
   .goal-distance__track {
     grid-area: track;
+    height: 14px;
   }
 }
 
@@ -709,19 +782,22 @@
   font-size: var(--text-sm);
 }
 
+/* O histórico de aportes em linhas com filete, não em caixas dentro do
+   painel (separar por espaço e linha antes de superfície). */
 .history__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .history__item {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--r-sm);
-  background: var(--surface-sunken);
+  padding: var(--space-2) 0;
+}
+
+.history__item + .history__item {
+  border-top: 1px solid var(--border);
 }
 
 .history__head {
@@ -751,7 +827,7 @@
 .asset-form__picked {
   margin-top: -8px;
   color: var(--gold-text);
-  font-size: 0.9rem;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -785,9 +861,106 @@
   color: var(--gold-text);
 }
 
-/* Duas colunas na folha larga: o que se edita à esquerda; lançamentos e
-   fundamentos à direita. Cada coluna é um contêiner: as seções dentro dela
-   (resumo do livro, fundamentos) respondem à largura da coluna. */
+/* As abas da folha do ativo: todas com o nome à vista, texto com traço (o
+   mesmo desenho da subnavegação), e a linha quebra em vez de rolar de lado.
+   O traço dourado da aba aberta desliza de uma à outra (`useSlidingMark`); no
+   ponteiro, a aba fechada ganha a tinta cheia e um traço neutro; o foco é o
+   anel global, por dentro (as abas se encostam). */
+.sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-tabs__tab {
+  position: relative;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.sheet-tabs__tab::after,
+.sheet-tabs__indicator {
+  position: absolute;
+  right: var(--space-3);
+  bottom: -1px;
+  left: var(--space-3);
+  height: 2px;
+  border-radius: var(--r-pill);
+}
+
+.sheet-tabs__tab::after {
+  content: "";
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .sheet-tabs__tab:hover {
+    color: var(--text);
+  }
+
+  .sheet-tabs__tab:not([aria-selected="true"]):hover::after {
+    opacity: 1;
+  }
+}
+
+.sheet-tabs__tab:active {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sheet-tabs__tab[aria-selected="true"] {
+  color: var(--text);
+}
+
+.sheet-tabs__tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.sheet-tabs__indicator {
+  transform-origin: 0 0;
+  background: var(--gold);
+}
+
+/* A aba que abre entra como uma troca de visão (fade e 4 px): o painel sai de
+   `hidden` e a animação recomeça. A altura da folha desliza junto
+   (`useSheetHeightGlide`), então nada salta. */
+.sheet-tabs__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+  animation: m-view var(--dur-base) var(--ease-out) backwards;
+}
+
+.sheet-tabs__panel[hidden] {
+  display: none;
+}
+
+/* O painel recebe o foco (Tab sai da linha de abas para ele): o anel por
+   dentro, para a rolagem da folha não cortá-lo. */
+.sheet-tabs__panel:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
+/* Na aba Posição, duas colunas na folha larga: a quantidade e o imposto à
+   esquerda; o preço e o teto à direita. Cada coluna é um contêiner. */
 .edit-asset__col {
   display: flex;
   flex-direction: column;
@@ -809,7 +982,7 @@
 .edit-asset__value {
   display: block;
   font-family: var(--font-display);
-  font-size: 1.4rem;
+  font-size: var(--text-3xl);
   font-variant-numeric: tabular-nums;
 }
 
@@ -821,8 +994,8 @@
 .edit-asset__summary .score--lg {
   min-width: 44px;
   height: 44px;
-  border-radius: 14px;
-  font-size: 1.3rem;
+  border-radius: var(--r-md);
+  font-size: var(--text-2xl);
 }
 
 /* Interruptor de uma linha só: nome, ⓘ e a chave. */
@@ -958,7 +1131,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .live-badge__dot {
@@ -1013,12 +1186,37 @@
   gap: 6px;
 }
 
+/* Só o número muda: a cor do sentido esmaece em 1,6 s (identidade, fora do
+   teto) e ele chega com um passo de 3 px na direção em que andou, em
+   `--dur-slow`. A linha do ativo não pisca. */
+.price-flash__value {
+  display: inline-block;
+}
+
 .price-flash__value--up {
-  animation: flash-up 1.6s ease-out;
+  animation:
+    flash-up 1.6s var(--ease-out),
+    price-step-up var(--dur-slow) var(--ease-out);
 }
 
 .price-flash__value--down {
-  animation: flash-down 1.6s ease-out;
+  animation:
+    flash-down 1.6s var(--ease-out),
+    price-step-down var(--dur-slow) var(--ease-out);
+}
+
+@keyframes price-step-up {
+  from {
+    translate: 0 3px;
+    opacity: 0.6;
+  }
+}
+
+@keyframes price-step-down {
+  from {
+    translate: 0 -3px;
+    opacity: 0.6;
+  }
 }
 
 @keyframes flash-up {
@@ -1034,13 +1232,13 @@
 }
 
 .trend-mark {
-  font-size: 0.7rem;
+  font-size: var(--text-2xs);
   line-height: 1;
   animation: trend-fade 1.6s ease-out forwards;
 }
 
 .portfolio__total-line .trend-mark {
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .trend-mark--up {
@@ -1056,11 +1254,11 @@
 @keyframes trend-fade {
   0% {
     opacity: 0;
-    transform: translateY(var(--trend-from));
+    translate: 0 var(--trend-from);
   }
   15% {
     opacity: 1;
-    transform: none;
+    translate: 0 0;
   }
   70% {
     opacity: 1;
@@ -1097,4 +1295,24 @@
 
 .profit__note {
   margin: 8px 0 0;
+}
+
+/* ================= Carteira › Composição ================= */
+
+/* Os setores de cada classe: o painel com desenho pede o dobro da largura do
+   que é só a frase ("Financeiro é 100% das Ações Nacionais"). Em grade de
+   colunas iguais, dois painéis deixavam a terceira coluna vazia e as barras
+   espremidas; aqui os dois repartem a linha, na proporção do que mostram. */
+.composition-page__sectors.grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.composition-page__sectors > .sector-breakdown {
+  flex: 2 1 380px;
+}
+
+.composition-page__sectors > .sector-breakdown--single {
+  flex: 1 1 260px;
 }

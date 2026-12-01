@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../lib/cx";
+import { DURATION, EASE_IN } from "../lib/motion";
 import { EDGE, oppositeSide, placeBubble, type ToggletipAlign, type ToggletipPlacement } from "../lib/placeBubble";
 
 export type { ToggletipAlign, ToggletipPlacement };
@@ -14,6 +15,36 @@ function hasTopLayer() {
   return typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.showPopover === "function";
 }
 
+function prefersReducedMotion() {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * A saída do balão: o balão de verdade fecha e esvazia na hora (a região de
+ * status some do DOM, como o leitor de tela espera), e uma cópia muda, fora da
+ * árvore de acessibilidade, some no lugar dele em 90 ms. Quem pede menos
+ * movimento não ganha a cópia.
+ */
+function fadeOut(content: DocumentFragment, className: string, box: { left: number; top: number; width: number }, rise: number) {
+  if (prefersReducedMotion() || typeof document.body.animate !== "function") return;
+  const ghost = document.createElement("div");
+  ghost.className = `${className} toggletip__ghost`;
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.style.left = `${box.left}px`;
+  ghost.style.top = `${box.top}px`;
+  ghost.style.width = `${box.width}px`;
+  ghost.append(content);
+  document.body.append(ghost);
+  const leaving = ghost.animate([{ opacity: 1 }, { opacity: 0, translate: `0 ${rise}px` }], {
+    duration: DURATION.instant * 1000,
+    easing: `cubic-bezier(${EASE_IN.join(", ")})`,
+    fill: "forwards",
+  });
+  const remove = () => ghost.remove();
+  leaving.onfinish = remove;
+  leaving.oncancel = remove;
+}
+
 /** Quanto deslocar o balão no fluxo para ele não passar da borda da janela (0 se já cabe). */
 function edgeShift(rect: DOMRect, viewportWidth: number): number {
   if (rect.left < EDGE) return EDGE - rect.left;
@@ -22,8 +53,11 @@ function edgeShift(rect: DOMRect, viewportWidth: number): number {
 }
 
 type ToggletipProps = {
-  /** O nome acessível do gatilho: o que ele é, já com o veredito (não só a cor). */
-  label: string;
+  /**
+   * O nome acessível do gatilho: o que ele é, já com o veredito (não só a cor).
+   * Sem ele, o nome é o texto do próprio gatilho (o termo do glossário, `Term`).
+   */
+  label?: string;
   /** A explicação que abre. */
   content: ReactNode;
   /** O que aparece no gatilho (um chip, um ícone). */
@@ -83,6 +117,9 @@ export function Toggletip({ label, content, children, className, placement = "to
       return;
     }
     if (topLayer) {
+      // O que a saída precisa: o gatilho, a última posição e uma cópia do conteúdo.
+      const trigger = root.current;
+      let last = { left: 0, top: 0, width: 0, below: false };
       const place = () => {
         const triggerBox = root.current?.getBoundingClientRect();
         if (!triggerBox) return;
@@ -95,15 +132,20 @@ export function Toggletip({ label, content, children, className, placement = "to
         });
         element.style.left = `${Math.round(at.left)}px`;
         element.style.top = `${Math.round(at.top)}px`;
+        last = { left: Math.round(at.left), top: Math.round(at.top), width: element.getBoundingClientRect().width, below: at.top > triggerBox.top };
         setFit((previous) => (previous.flipped === at.flipped ? previous : { shift: 0, flipped: at.flipped }));
       };
       element.showPopover();
       place();
+      const snapshot = document.createDocumentFragment();
+      element.childNodes.forEach((node) => snapshot.append(node.cloneNode(true)));
       window.addEventListener("resize", place);
       window.addEventListener("scroll", place, true);
       return () => {
         window.removeEventListener("resize", place);
         window.removeEventListener("scroll", place, true);
+        // Fechou com o gatilho ainda na tela (não foi a tela que saiu): a cópia some no lugar.
+        if (trigger?.isConnected && last.width > 0) fadeOut(snapshot, element.className, last, last.below ? -2 : 2);
         try {
           element.hidePopover();
         } catch {

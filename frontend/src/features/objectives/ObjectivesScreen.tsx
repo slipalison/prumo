@@ -4,20 +4,23 @@ import { errorMessage } from "../../api/client";
 import { useDeleteObjective, useObjectives } from "../../api/objectivesQueries";
 import type { Objective, ObjectivesDefaults, ObjectivesResponse } from "../../api/objectivesTypes";
 import { GlassCard } from "../../components/GlassCard";
+import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { IconCheck, IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { formatDay, formatPercent } from "../../lib/format";
 import { baseText, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { SPRING } from "../../lib/motion";
-import { CalculatorsPanel } from "../calculators/CalculatorsPanel";
-import { dateRows } from "./objectivesStory";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
+import { Reveal } from "../../components/Reveal";
+import { dateRows, premiseSummary } from "./objectivesStory";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
 
@@ -34,7 +37,7 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   focus: null,
 };
 
-/** Ajustes › Objetivos: patrimônio, valor numa classe e renda mensal, com a projeção em três cenários. */
+/** Planejar › Objetivos: patrimônio, valor numa classe e renda mensal, com a projeção em três cenários. */
 export function ObjectivesScreen() {
   const objectives = useObjectives();
   const [sheet, setSheet] = useState<{ objective: Objective | null } | null>(null);
@@ -52,13 +55,22 @@ export function ObjectivesScreen() {
         infoLabel="Como a data de cada objetivo é estimada"
         info="Uma conta mês a mês, em reais de hoje, com as premissas de cada objetivo sempre à vista: aporte, rentabilidade acima da inflação, inflação (Focus do Banco Central), proventos reinvestidos ou não, crescimento e rendimento dos proventos. O pessimista e o otimista tiram e somam a amplitude por ano. A data sai de duas leituras da meta: o número como você digitou (reais da época) e com o poder de compra de hoje. É um cenário, não uma promessa."
         actions={
-          <MagneticButton onClick={() => setSheet({ objective: null })}>
-            <IconPlus /> Novo objetivo
-          </MagneticButton>
+          <>
+            <HowToReadToggle />
+            <MagneticButton onClick={() => setSheet({ objective: null })}>
+              <IconPlus /> Novo objetivo
+            </MagneticButton>
+          </>
         }
       />
 
-      {objectives.isPending && <Skeleton height={140} radius={22} />}
+      {objectives.isPending && (
+        // Guarda o lugar dos cartões (a mesma largura mínima e uma altura próxima): a tela não pula quando eles chegam.
+        <Grid cols="auto" minWidth="340px" alignStart role="status" aria-label="Carregando os objetivos">
+          <Skeleton height={430} radius={22} />
+          <Skeleton height={430} radius={22} />
+        </Grid>
+      )}
       {objectives.isError && (
         <GlassCard as="section" className="state-card" role="alert">
           <h2 className="state-card__title">Não consegui carregar os objetivos</h2>
@@ -67,8 +79,6 @@ export function ObjectivesScreen() {
         </GlassCard>
       )}
       {objectives.data && <Loaded data={objectives.data} onEdit={(objective) => setSheet({ objective })} />}
-
-      <CalculatorsPanel defaults={objectives.data?.defaults ?? FALLBACK_DEFAULTS} />
 
       <ObjectiveSheet
         open={sheet !== null}
@@ -106,10 +116,16 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
             Em andamento
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
-            {active.map((objective) => (
-              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} />
+            {active.map((objective, index) => (
+              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} index={index} />
             ))}
           </Grid>
+          {/* Um "como ler" para as curvas da página: é o mesmo desenho em todo cartão, e repetir o texto em cada um seria ruído. */}
+          <HowToRead
+            className="objectives-how"
+            measures="Cada curva mostra como o valor do objetivo cresce mês a mês até a meta, com o aporte, a rentabilidade e os proventos das premissas do cartão."
+            scale="A linha é o cenário base e a faixa vai do pessimista ao otimista; o ponto marca o mês em que o base cruza a meta. Em reais de hoje, a curva desconta a inflação."
+          />
         </section>
       )}
       {achieved.length > 0 && (
@@ -118,8 +134,8 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
             Concluídos
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
-            {achieved.map((objective) => (
-              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} />
+            {achieved.map((objective, index) => (
+              <ObjectiveCard key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} index={active.length + index} />
             ))}
           </Grid>
         </section>
@@ -128,10 +144,11 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
   );
 }
 
-type CardProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (objective: Objective) => void };
+type CardProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (objective: Objective) => void; index: number };
 
-function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
+function ObjectiveCard({ objective, defaults, onEdit, index }: Readonly<CardProps>) {
   const money = useMoney();
+  const enter = useEntrance();
   const toast = useToast();
   const remove = useDeleteObjective();
   const [asking, setAsking] = useState(false);
@@ -152,7 +169,7 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
   const current = income ? `${money.brl(objective.current)} por mês` : money.brl(objective.current);
 
   return (
-    <li>
+    <Reveal as="li" index={index}>
       <GlassCard as="article" className={cx("objective-card", achieved && "objective-card--achieved")} aria-label={name}>
         <header className="objective-card__head">
           <div>
@@ -192,9 +209,9 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
         >
           <motion.div
             className="objective-progress__fill"
-            initial={{ width: "0%" }}
+            initial={enter({ width: "0%" })}
             animate={{ width: `${shown}%` }}
-            transition={SPRING.value}
+            transition={chartGrow(index)}
           />
         </div>
         <p className="objective-card__legend">
@@ -223,7 +240,7 @@ function ObjectiveCard({ objective, defaults, onEdit }: Readonly<CardProps>) {
           </fieldset>
         )}
       </GlassCard>
-    </li>
+    </Reveal>
   );
 }
 
@@ -263,13 +280,18 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
       </h4>
       {curve && curve.points.length > 1 && (
         <>
-          <Segmented<CurveBasis>
-            label={`Leitura da curva: ${name}`}
-            options={BASIS_OPTIONS}
-            value={basis}
-            onChange={onBasis}
-            className="proj-basis"
-          />
+          <div className="proj-basis-row">
+            <span className="proj-basis-row__label">
+              <Term id="real-nominal">Leitura da curva</Term>
+            </span>
+            <Segmented<CurveBasis>
+              label={`Leitura da curva: ${name}`}
+              options={BASIS_OPTIONS}
+              value={basis}
+              onChange={onBasis}
+              className="proj-basis"
+            />
+          </div>
           <ProjectionChart
             curve={curve}
             target={objective.target}
@@ -290,30 +312,23 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
           ))}
         </dl>
       )}
-      {rows.length > 0 && (
-        <dl className="objective-premises" aria-label={`Premissas da conta: ${name}`}>
-          <div className="objective-premises__head">
+      {assumptions && rows.length > 0 && (
+        <div className="objective-premises-line" role="group" aria-label={`Premissas da conta: ${name}`}>
+          <span className="objective-premises__head">
             Premissas
-            <InfoTip label={`De onde vem cada premissa: ${name}`} align="start">
+            <InfoTip label={`Todas as premissas e de onde vem cada uma: ${name}`} align="start">
               <ul className="objective-premises__sources">
                 {rows.map((row) => (
                   <li key={row.id}>
-                    <strong>{row.label}:</strong> {row.source}.
+                    <strong>{row.label}:</strong> {row.value}
+                    {row.informed ? " (sua)" : ""}. {row.source.charAt(0).toUpperCase() + row.source.slice(1)}.
                   </li>
                 ))}
               </ul>
             </InfoTip>
-          </div>
-          {rows.map((row) => (
-            <div key={row.id} className="objective-premises__row">
-              <dt>{row.label}</dt>
-              <dd>
-                {row.value}
-                {row.informed && <span className="objective-premises__mine"> · sua</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+          </span>
+          <span className="objective-premises-line__text">{premiseSummary(objective, assumptions, money)}</span>
+        </div>
       )}
     </>
   );

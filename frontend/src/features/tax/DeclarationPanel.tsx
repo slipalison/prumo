@@ -1,4 +1,5 @@
 import { errorMessage } from "../../api/client";
+import { Term } from "../../components/Term";
 import type { Irpf, IrpfAsset } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
@@ -9,6 +10,7 @@ import { useToast } from "../../components/toastContext";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
+import { CopyButton } from "./CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { BalanceText } from "./MonthsPanel";
 import { IncomeReport } from "./IncomeReport";
@@ -49,7 +51,6 @@ export function DeclarationPanel({ irpf }: Readonly<{ irpf: Irpf }>) {
   return (
     <Panel
       title={title}
-      subtitle={`Ano-calendário ${irpf.year}, no programa IRPF ${irpf.year + 1}: Bens e Direitos, rendimentos e renda variável.`}
       info={`O ano-calendário ${irpf.year}, na declaração entregue em ${irpf.year + 1}. Ficha a ficha traz cada campo do programa da Receita na ordem dele, para copiar; o resumo junta tudo em tabelas.`}
       infoLabel="Como usar a declaração"
       actions={
@@ -108,7 +109,7 @@ function DeclarationSummary({ irpf }: Readonly<{ irpf: Irpf }>) {
           {irpf.doubts.includes("withholding_leftover") && <DoubtTip doubt="withholding_leftover" />}
         </h3>
         <p className="tax-facts">
-          DARF do ano: {money.brl(irpf.darf_total)}. Prejuízo que passa para {irpf.year + 1}:{" "}
+          <Term id="darf">DARF</Term> do ano: {money.brl(irpf.darf_total)}. Prejuízo que passa para {irpf.year + 1}:{" "}
           <BalanceText balance={irpf.year_end} empty="nenhum" />.
           {pending > 0 && <> DARF abaixo do mínimo que fica para janeiro: {money.brl(pending)}.</>}
           {irpf.withholding_left > 0 && <> IR retido que sobrou: {money.brl(irpf.withholding_left)}.</>}
@@ -119,7 +120,7 @@ function DeclarationSummary({ irpf }: Readonly<{ irpf: Irpf }>) {
 }
 
 /** As colunas de Bens e Direitos; `onCopy` leva a linha do ativo para a área de transferência. */
-function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<void>): DataColumn<IrpfAsset>[] {
+function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolean>): DataColumn<IrpfAsset>[] {
   return [
     {
       key: "asset",
@@ -154,9 +155,9 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<void>)
       label: "Copiar",
       align: "end",
       cell: (asset) => (
-        <button type="button" className="link-btn" onClick={() => void onCopy(asset)} aria-label={`Copiar a linha de ${asset.symbol}`}>
+        <CopyButton onCopy={() => onCopy(asset)} label={`Copiar a linha de ${asset.symbol}`}>
           Copiar
-        </button>
+        </CopyButton>
       ),
     },
   ];
@@ -166,7 +167,7 @@ function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
   const money = useMoney();
   const toast = useToast();
 
-  const copy = async (asset: IrpfAsset) => {
+  const copy = async (asset: IrpfAsset): Promise<boolean> => {
     // O que vai para a área de transferência é o valor de verdade: copiar é
     // o que a pessoa pediu, e a tela continua mascarada.
     const real = assetText(
@@ -178,8 +179,10 @@ function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
     try {
       await navigator.clipboard.writeText(real);
       toast({ tone: "success", message: `Linha de ${asset.symbol} copiada.` });
+      return true;
     } catch {
       toast({ tone: "error", message: "Não consegui copiar. Selecione o texto e copie à mão." });
+      return false;
     }
   };
 

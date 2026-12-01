@@ -1,5 +1,6 @@
 import type { NewsItem } from "../../api/newsTypes";
 import { formatDateTime, formatRelative } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import "./news.css";
 
 /**
@@ -10,8 +11,9 @@ import "./news.css";
 export function NewsList({ items, showSymbols = true }: Readonly<{ items: readonly NewsItem[]; showSymbols?: boolean }>) {
   return (
     <ul className="news-list">
-      {items.map((item) => (
-        <li key={`${item.url}|${item.published_at}`} className="news-item">
+      {items.map((item, index) => (
+        // As manchetes entram em cascata (`.m-enter`; da nona em diante, juntas).
+        <li key={`${item.url}|${item.published_at}`} className="news-item m-enter" style={staggerIndex(index)}>
           <a className="news-item__title" href={item.url} target="_blank" rel="noopener noreferrer">
             {item.title}
             <span className="sr-only"> (abre em outra aba)</span>

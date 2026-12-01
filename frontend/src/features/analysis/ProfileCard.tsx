@@ -1,4 +1,7 @@
 import { useId } from "react";
+import { HowToRead } from "../../components/HowToRead";
+import { TermText } from "../../components/TermText";
+import { termPieces } from "../../lib/termPieces";
 import type { Analysis, Mix } from "../../api/analysisTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { PROFILE_LABEL } from "../../lib/analysisText";
@@ -26,7 +29,7 @@ function MixBar({ title, mix, empty }: Readonly<{ title: string; mix: Mix | null
         {title}: <strong>{PROFILE_LABEL[mix.profile]}</strong>
       </p>
       <div // NOSONAR: barra de proporção desenhada com spans; <img> pediria um arquivo, e o role="img" com aria-label é o que a nomeia
-        className="mix__bar"
+        className="mix__bar chart-draw"
         role="img"
         aria-label={`${title}: perfil ${PROFILE_LABEL[mix.profile].toLowerCase()}, renda fixa ${fixed}, renda variável ${variable}`}
       >
@@ -85,11 +88,11 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
       <MixBar
         title="Suas metas"
         mix={profile.target}
-        empty="Defina as metas por classe, em Ajustes, Metas, para comparar com o que você tem."
+        empty="Defina as metas por classe, em Ajustes › Metas por classe, para comparar com o que você tem."
       />
       {note && (
         <p className="profile__note">
-          {note.text}
+          <TermText pieces={termPieces(note.text)} />
           {/* A distância de cada classe até a meta está na Carteira: aqui só a soma da renda variável. */}
           {note.off && (
             <>
@@ -101,6 +104,10 @@ export function ProfileCard({ profile }: Readonly<{ profile: Profile }>) {
           )}
         </p>
       )}
+      <HowToRead
+        measures="A divisão da carteira entre renda fixa (Renda Fixa e Renda Fixa Internacional) e renda variável (o resto), agora e nas suas metas por classe."
+        scale={`Até ${conservative} em renda variável o Prumo chama de conservador, até ${moderate} de moderado e acima disso de arrojado. É o nome da mistura: não diz se ela serve para você.`}
+      />
     </section>
   );
 }

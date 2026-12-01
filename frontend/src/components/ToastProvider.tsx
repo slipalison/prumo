@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { cx } from "../lib/cx";
 import { IconAlert, IconCheck, IconClose, IconSparkle } from "./icons";
 import { ToastContext, type ToastInput } from "./toastContext";
-import { SPRING } from "../lib/motion";
+import { toastMotion } from "../lib/motion";
 
 type Toast = ToastInput & { id: number };
 
@@ -51,10 +51,9 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
               <motion.span
                 key={toast.id}
                 className={cx("toast glass", `toast--${toast.tone}`)}
-                initial={{ opacity: 0, y: 24, scale: 0.94 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 12, scale: 0.96 }}
-                transition={SPRING.enter}
+                initial={toastMotion.initial}
+                animate={toastMotion.animate}
+                exit={toastMotion.exit}
               >
                 <Icon className="toast__icon" />
                 <span className="toast__message">{toast.message}</span>

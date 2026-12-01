@@ -9,6 +9,7 @@ import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { niceScale, tickDigits } from "../../lib/chartScale";
 import { isoDay } from "../../lib/dates";
 import { formatPercent } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { useViewChoice } from "../../lib/viewChoice";
 import {
   classesWithoutTarget,
@@ -69,7 +70,8 @@ function Multiples({ points, grid }: Readonly<{ points: readonly AllocationPoint
           ];
           const before = percent.find((v) => v !== null) ?? 0;
           return (
-            <li key={distance.assetClass} className={`hist-multiple${index === 0 ? " is-focus" : ""}`}>
+            // Os pequenos múltiplos entram em cascata contida (30 ms cada, com teto), e cada linha se desenha.
+            <li key={distance.assetClass} className={`hist-multiple m-enter${index === 0 ? " is-focus" : ""}`} style={staggerIndex(index)}>
               <header className="hist-multiple__head">
                 <span className="hist-multiple__name">
                   <span className="dot" style={{ ["--class-color" as string]: classColor(distance.assetClass) }} aria-hidden="true" />

@@ -13,8 +13,8 @@ describe("Impostos", () => {
     setIcons(LOGOS);
     // A tabela é a visão "Resumo" da declaração (a escolha lembrada).
     window.localStorage.setItem(`${VIEW_CHOICE_PREFIX}${DECLARATION_VIEW_KEY}`, "summary");
-    renderApp("ajustes/impostos");
-    await screen.findByRole("heading", { name: "Imposto de renda" });
+    renderApp("impostos/declaracao");
+    await screen.findByRole("heading", { level: 1, name: "O que vai na declaração?" });
     const goods = await screen.findByRole("table", { name: "Bens e Direitos" });
     const rows = Array.from(goods.querySelectorAll<HTMLElement>("tbody tr"));
     expect(rows.length).toBeGreaterThan(0);
@@ -28,7 +28,7 @@ describe("Impostos", () => {
 
   it("cada bem da declaração ficha a ficha tem o ícone do ativo", async () => {
     setIcons(LOGOS);
-    renderApp("ajustes/impostos");
+    renderApp("impostos/declaracao");
     const itsa = await screen.findByRole("article", { name: "Bem: ITSA4" });
     expect(await logoOf(itsa)).toBe("/api/v1/icons/ITSA4?v=v-itsa");
     expect(kind(screen.getByRole("article", { name: "Bem: BTC" }))).toBe("bitcoin");

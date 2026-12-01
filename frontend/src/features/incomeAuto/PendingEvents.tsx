@@ -1,5 +1,6 @@
 import type { PendingStockEvent } from "../../api/incomeAutoTypes";
 import { Panel } from "../../components/Layout";
+import { Term } from "../../components/Term";
 import { useMoney } from "../../lib/privacy";
 import { pendingSentence } from "./text";
 import { useIncomeAuto } from "./useIncomeAuto";
@@ -13,11 +14,12 @@ export function PendingEventList({ events }: Readonly<{ events: PendingStockEven
   const money = useMoney();
   return (
     <ul className="auto-pending">
-      {events.map((event) => (
+      {events.map((event, index) => (
         <li key={`${event.asset_id}-${event.kind}-${event.record_date}`} className="auto-pending__item">
           <p className="auto-pending__text">{pendingSentence(event)}</p>
           <p className="field__hint">
-            Você tinha {money.quantity(event.quantity, false)} {event.quantity === 1 && !money.hidden ? "cota" : "cotas"} na data com. O lançamento
+            Você tinha {money.quantity(event.quantity, false)} {event.quantity === 1 && !money.hidden ? "cota" : "cotas"} na{" "}
+            {index === 0 ? <Term id="data-com">data com</Term> : "data com"}. O lançamento
             fica no livro do ativo, com o custo que a empresa informar.
           </p>
         </li>

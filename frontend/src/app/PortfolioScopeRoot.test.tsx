@@ -178,8 +178,8 @@ describe("várias carteiras: a escolha da carteira", () => {
 
     await user.click(switcher());
     await user.click(screen.getByRole("menuitem", { name: "Gerenciar carteiras…" }));
-    expect(window.location.hash).toBe("#/ajustes/carteiras");
-    expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/carteira/gerenciar");
+    expect(await screen.findByRole("heading", { name: "Gerenciar carteiras", level: 1 })).toBeInTheDocument();
   });
 
   it("servidor de antes das carteiras: sem prefixo e sem seletor", async () => {
@@ -252,6 +252,9 @@ describe("várias carteiras: \"Todas\"", () => {
     expect(await screen.findByRole("heading", { name: "Quanto sua carteira paga?" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Lançar provento/ })).not.toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Para lançar ou apagar um provento, escolha uma");
+    // O livro fica aberto também em "Todas", só para ler: sem lixeira.
+    expect(await screen.findByRole("region", { name: "Proventos lançados" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Apagar provento/ })).not.toBeInTheDocument();
 
     act(() => {
       window.location.hash = "#/ajustes/metas";
@@ -267,20 +270,38 @@ describe("várias carteiras: \"Todas\"", () => {
     act(() => {
       window.location.hash = "#/ajustes/carteiras";
     });
-    expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Gerenciar carteiras", level: 1 })).toBeInTheDocument();
   });
 
   it("a Análise em \"Todas\" mostra os fatos e só lê as regras; sem escolher teto", async () => {
     useTwoPortfolios();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
     renderScopedApp("analise");
-    expect(await screen.findByRole("heading", { name: "Análise da carteira" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A carteira está dentro das suas regras?" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ajustar as regras" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver as regras" })).toHaveAttribute("href", "#/ajustes/analise");
     expect(screen.queryByRole("button", { name: /Escolher o teto/ })).not.toBeInTheDocument();
   });
 
-  it.each(["agenda", "desempenho", "desempenho/risco", "analise/resultados", "ajustes/objetivos", "ajustes/impostos", "ajustes/criterios", "ajustes/analise"])(
+  it.each([
+    "agenda",
+    "agenda/noticias",
+    "renda/historico",
+    "renda/projecao",
+    "desempenho",
+    "desempenho/risco",
+    "analise/resultados",
+    "ajustes/objetivos",
+    "ajustes/impostos",
+    "impostos/declaracao",
+    "planejar/juros-compostos",
+    "planejar/reserva-de-emergencia",
+    "planejar/renda-com-proventos",
+    "planejar/numero-magico",
+    "carteira/gerenciar",
+    "ajustes/criterios",
+    "ajustes/analise",
+  ])(
     "%s abre em \"Todas\" sem pedir rota que só vale numa carteira",
     async (path) => {
       useTwoPortfolios();
@@ -297,7 +318,7 @@ describe("várias carteiras: \"Todas\"", () => {
     useTwoPortfolios();
     seedReserve();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
-    renderScopedApp("carteira");
+    renderScopedApp("carteira/composicao");
     expect(await screen.findByText(/Em Todas não há meta: cada carteira tem as suas. Abra uma carteira/)).toBeInTheDocument();
   });
 

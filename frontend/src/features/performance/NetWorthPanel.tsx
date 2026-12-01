@@ -1,6 +1,8 @@
-import type { NetWorth, NetWorthBridge, PerformancePeriod } from "../../api/performanceTypes";
+import { useId, type ReactNode } from "react";
+import type { NetWorth, NetWorthBridge, NetWorthPoint, PerformancePeriod } from "../../api/performanceTypes";
 import { Legend } from "../../components/chart/Legend";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
+import { CountUp } from "../../components/CountUp";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { isoDay, spansYears } from "../../lib/dates";
@@ -11,7 +13,7 @@ import { direction } from "../../lib/story";
 import { useViewChoice } from "../../lib/viewChoice";
 import { bridgeMonths } from "./bridgeMonths";
 import { MonthlyBridgeChart } from "./MonthlyBridgeChart";
-import { bridgeTitle, marketTitle } from "./performanceStory";
+import { bridgeLabel, bridgeTitle, marketTitle } from "./performanceStory";
 
 type View = "lines" | "months";
 
@@ -28,6 +30,11 @@ const VIEWS: ReadonlyArray<{ id: View; label: string }> = [
  * acumulado (os fluxos do livro), e a ponte do período — quanto da variação
  * veio de aporte, quanto do mercado, e os proventos que a carteira pagou.
  * Método em docs/desempenho.md ("Patrimônio × aportado").
+ *
+ * Os números ficam junto do gráfico que os desenha, em dois grupos com nome:
+ * "Hoje" (patrimônio, aplicado, ganho e proventos: a ponta das duas linhas) e
+ * a ponte do período do chip ("Em 12 meses": base, aportes, mercado,
+ * proventos).
  *
  * A mensagem é a distância entre as duas linhas (o que o mercado fez), então
  * a escala não força o zero (docs/design.md, "Escala e eixos"): com o zero,
@@ -82,7 +89,16 @@ export function NetWorthPanel({ worth, period }: Readonly<{ worth: NetWorth; per
       }
       className="worth-card"
     >
-      {worth.summary && <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, money)} />}
+      <div className="worth-numbers">
+        <StatGroup label="Hoje">
+          <StatStrip inset className="worth-bridge" items={todayStats(last, money)} />
+        </StatGroup>
+        {worth.summary && (
+          <StatGroup label={bridgeLabel(worth.summary, period)}>
+            <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, money)} />
+          </StatGroup>
+        )}
+      </div>
       {view === "months" ? (
         <MonthlyBridgeChart months={months} title={title} />
       ) : (
@@ -141,6 +157,56 @@ function WorthLines({ worth, title }: Readonly<{ worth: NetWorth; title: string 
       </div>
     </>
   );
+}
+
+/** Um grupo de números com nome ("Hoje", "Em 12 meses"): o nome diz de quando eles são, uma vez, em vez de cada número repetir. */
+function StatGroup({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
+  const id = useId();
+  return (
+    <div className="stat-group" role="group" aria-labelledby={id}>
+      <p id={id} className="eyebrow stat-group__label">
+        {label}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/** O sinal do ganho em R$: `+` na alta, `−` na baixa e nada no zero. */
+function gainSign(gain: number): string {
+  if (gain > 0) return "+";
+  if (gain < 0) return "−";
+  return "";
+}
+
+/**
+ * Onde a carteira está hoje (a ponta das duas linhas do gráfico): patrimônio,
+ * aplicado, ganho e proventos, desde o começo. Com o olho fechado, todo R$ sai
+ * pela máscara e o sinal do ganho também, para não dizer o sentido.
+ */
+function todayStats(last: NetWorthPoint, money: Money): Stat[] {
+  return [
+    { id: "worth", label: "Patrimônio", value: <CountUp value={last.market_value} />, tone: "gold" },
+    {
+      id: "invested",
+      label: "Aplicado",
+      value: money.brl(last.invested),
+      info: "O dinheiro que você pôs menos o que tirou, desde o começo: é a ponta da linha tracejada do gráfico.",
+    },
+    {
+      id: "gain",
+      label: "Ganho",
+      value: `${money.hidden ? "" : gainSign(last.gain)}${money.brl(Math.abs(last.gain))}`,
+      info: "O ganho é o do preço, desde o começo; os proventos recebidos ficam ao lado e entram na rentabilidade.",
+      ...(money.hidden || direction(last.gain) === "flat" ? {} : { tone: direction(last.gain) as "up" | "down" }),
+    },
+    {
+      id: "income",
+      label: "Proventos",
+      value: money.brl(last.income),
+      info: "Tudo o que a carteira já pagou a você, desde o começo. Saiu da carteira: não está no patrimônio.",
+    },
+  ];
 }
 
 /**
