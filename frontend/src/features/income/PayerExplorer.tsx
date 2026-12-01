@@ -1,16 +1,16 @@
-import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IncomePayer } from "../../api/incomeTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { IconArrowRight, IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
+import { ViewSwap } from "../../components/Reveal";
 import { Segmented } from "../../components/Segmented";
 import { Term } from "../../components/Term";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { OTHERS_KEY, payerSlices, type PayerSlice } from "../../lib/income";
-import { enterUp } from "../../lib/motion";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { yieldText } from "../../lib/yieldOnCost";
@@ -138,7 +138,9 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
         </>
       }
     >
-      <motion.div key={`${view}-${group ? "inside" : "all"}`} className={cx("payers", donut && "payers--donut")} {...enterUp}>
+      {/* Barras ↔ Rosca: o seletor dentro do painel já faz o corpo reentrar. Entrar e sair de
+          "Outros" troca o conteúdo: monta de novo, e a rosca varre e as barras crescem outra vez. */}
+      <ViewSwap view={group ? "inside" : "all"} className={cx("payers", donut && "payers--donut")}>
         {donut && (
           <PayerDonut
             arcs={rows.map((s) => ({
@@ -191,7 +193,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
               </tr>
             </thead>
             <tbody>
-              {rows.map((slice) => {
+              {rows.map((slice, index) => {
                 const isOthers = slice.key === OTHERS_KEY;
                 const isSelected = selected === slice.key;
                 return (
@@ -232,7 +234,10 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
                       {/* A barra vai de 0 a 100% da renda: o tamanho é a parte, não a posição no ranking. */}
                       {!donut && (
                         <span className="payers__bar" aria-hidden="true">
-                          <span className="payers__bar-fill" style={{ width: `${Math.min(Math.max(slice.percent, 0), 100)}%` }} />
+                          <span
+                            className="payers__bar-fill chart-grow-x"
+                            style={{ width: `${Math.min(Math.max(slice.percent, 0), 100)}%`, ...staggerIndex(index) }}
+                          />
                         </span>
                       )}
                       <span className="payers__percent">{formatPercent(slice.percent)}</span>
@@ -253,7 +258,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
             </tbody>
           </table>
         </ScrollRegion>
-      </motion.div>
+      </ViewSwap>
     </Panel>
   );
 }

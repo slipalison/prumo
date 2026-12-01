@@ -1,6 +1,7 @@
 import type { TypicalAsset } from "../../api/typicalMonthsTypes";
 import { cx } from "../../lib/cx";
 import { MONTH_SHORT } from "../../lib/dates";
+import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { monthDetail, ratioText, typicalLevel } from "../../lib/typicalMonths";
 import "./typicalMonths.css";
@@ -21,7 +22,8 @@ export function TypicalMonthsStrip({ asset }: Readonly<{ asset: Pick<TypicalAsse
         return (
           <li
             key={month.month}
-            className={cx("typical-strip__cell", `typical-${typicalLevel(month)}`, month.paid_last_12m && "is-recent")}
+            className={cx("typical-strip__cell", "chart-fade", `typical-${typicalLevel(month)}`, month.paid_last_12m && "is-recent")}
+            style={staggerIndex(month.month - 1)}
             title={detail}
           >
             <span className="typical-strip__month" aria-hidden="true">

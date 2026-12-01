@@ -5,6 +5,8 @@ import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
+import { useCross } from "./useCross";
 import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 import { isUsual, monthDetail, ratioText, typicalLevel, TYPICAL_LEVELS } from "../../lib/typicalMonths";
@@ -39,6 +41,7 @@ const INFO = (
 export function TypicalMonthsPanel() {
   const query = useTypicalMonths();
   const money = useMoney();
+  const cross = useCross();
   if (query.isPending) return <Skeleton height={180} radius={22} />;
   if (query.isError) {
     return (
@@ -57,13 +60,13 @@ export function TypicalMonthsPanel() {
     <Panel title={title} subtitle={withTerms(CALENDAR_SUBTITLE, [["data com", "data-com"]])} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
       {ok.length > 0 && (
         <div className="typical__wrap">
-          <table className="typical__table">
+          <table className="typical__table" {...cross.table}>
             <caption className="sr-only">{`${title}. Em quantos dos últimos 5 anos cada ativo teve data com em cada mês`}</caption>
             <thead>
               <tr>
                 <th scope="col">Ativo</th>
-                {MONTH_SHORT.map((month) => (
-                  <th key={month} scope="col">
+                {MONTH_SHORT.map((month, index) => (
+                  <th key={month} scope="col" className={cross.mark(null, index)}>
                     {month}
                   </th>
                 ))}
@@ -72,7 +75,9 @@ export function TypicalMonthsPanel() {
             <tbody>
               {ok.map((asset) => (
                 <tr key={asset.symbol}>
-                  <th scope="row">{asset.symbol}</th>
+                  <th scope="row" className={cross.mark(asset.symbol, null)}>
+                    {asset.symbol}
+                  </th>
                   {asset.months.map((month) => {
                     const detail = monthDetail(month, money);
                     const short = MONTH_SHORT[month.month - 1] ?? "";
@@ -80,8 +85,15 @@ export function TypicalMonthsPanel() {
                       <td
                         key={month.month}
                         data-label={short}
-                        className={cx("typical__cell", `typical-${typicalLevel(month)}`, month.paid_last_12m && "is-recent")}
+                        // As células acendem mês a mês (a cascata é por coluna, como no mapa de calor).
+                        className={cross.mark(
+                          asset.symbol,
+                          month.month - 1,
+                          cx("typical__cell", "chart-fade", `typical-${typicalLevel(month)}`, month.paid_last_12m && "is-recent"),
+                        )}
+                        style={staggerIndex(month.month - 1)}
                         title={detail}
+                        {...cross.cell(asset.symbol, month.month - 1)}
                       >
                         <span aria-hidden="true">{ratioText(month)}</span>
                         <span className="sr-only">{detail}</span>
@@ -95,7 +107,7 @@ export function TypicalMonthsPanel() {
               <tr>
                 <th scope="row">Costumam pagar</th>
                 {counts.map((count, index) => (
-                  <td key={MONTH_SHORT[index]} data-label={MONTH_SHORT[index]} className="typical__count">
+                  <td key={MONTH_SHORT[index]} data-label={MONTH_SHORT[index]} className={cross.mark(null, index, "typical__count")}>
                     <span aria-hidden="true">{count === 0 ? "–" : count}</span>
                     <span className="sr-only">{`${count} ${count === 1 ? "ativo costuma" : "ativos costumam"} pagar`}</span>
                   </td>

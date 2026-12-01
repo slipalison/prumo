@@ -1,3 +1,4 @@
+import { motion } from "motion/react";
 import { useId, useState, type SubmitEvent, type PointerEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useIncomeProjection } from "../../api/projection";
@@ -12,6 +13,7 @@ import type {
   ProjectionPremises,
   ProjectionQuery,
 } from "../../api/projectionTypes";
+import { ChartTooltip, type ChartTooltipRow } from "../../components/chart/ChartTooltip";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
@@ -19,13 +21,17 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { niceScale } from "../../lib/chartScale";
+import { cx } from "../../lib/cx";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, parseDecimal } from "../../lib/format";
 import type { Money } from "../../lib/money";
+import { chartGrow } from "../../lib/motion";
 import { formatPoints } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { useEntrance } from "../../lib/useEntrance";
 import { peakMonth, projectionReading, projectionSubtitle, projectionTitle } from "./incomeStory";
 import { INCOME_TERMS, withTerms } from "./termText";
+import { useBarPointer } from "./useBarPointer";
 import "../objectives/projection.css";
 import "./incomeProjection.css";
 
@@ -143,7 +149,8 @@ export function IncomeProjectionPanel() {
 function Scenario({ data, money }: Readonly<{ data: IncomeProjection; money: Money }>) {
   return (
     <div className="income-projection__body">
-      <ProjectedBars months={data.months} conclusion={projectionTitle(data, money)} />
+      {/* Trocar o horizonte (12 ↔ 24 meses) desenha as barras de novo, do zero. */}
+      <ProjectedBars key={data.months.length} months={data.months} conclusion={projectionTitle(data, money)} />
       <div className="income-projection__account">
         <Reconciliation data={data} money={money} />
         <GroupTable data={data} money={money} />
@@ -152,6 +159,22 @@ function Scenario({ data, money }: Readonly<{ data: IncomeProjection; money: Mon
       <HowToRead measures={PROJECTION_MEASURES} scale={PROJECTION_SCALE} yours={projectionReading(data, money)} />
     </div>
   );
+}
+
+/** O traço da faixa e o valor do mês mais alto chegam quando as barras terminam de crescer. */
+const LATE = { animationDelay: "var(--chart-dur-grow)" };
+
+/** O balão do mês: o base (com o desenho da barra), a faixa do pessimista ao otimista e cada tipo. */
+function projectedRows(month: ProjectedMonth, money: Money): ChartTooltipRow[] {
+  return [
+    { key: "base", label: "Base", value: money.brl(month.base), color: "var(--series-context)", active: true },
+    { key: "range", label: "Faixa", value: `${money.brl(month.low)} a ${money.brl(month.high)}`, color: "var(--text-muted)" },
+    ...(Object.entries(month.by_group) as Array<[ProjectionGroup, number]>).map(([group, value]) => ({
+      key: group,
+      label: GROUP_LABEL[group],
+      value: money.brl(value),
+    })),
+  ];
 }
 
 const H = 150;
@@ -164,8 +187,9 @@ const W = 640;
  */
 function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth[]; conclusion: string }>) {
   const money = useMoney();
-  const [hover, setHover] = useState<number | null>(null);
+  const enter = useEntrance();
   const count = months.length;
+  const { active: hover, setActive: setHover, plotProps } = useBarPointer(count);
   const scale = niceScale(
     months.map((m) => m.high),
     { includeZero: true, count: 3 },
@@ -209,7 +233,6 @@ function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth
           className="proj-bars__plot"
           onPointerMove={onMove}
           onPointerDown={onMove}
-          onPointerLeave={() => setHover(null)}
           data-testid="projection-bars"
         >
           <svg // NOSONAR: gráfico em SVG; role="img" com aria-label é o que o nomeia, não há tag nativa equivalente
@@ -217,6 +240,8 @@ function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth
             preserveAspectRatio="none"
             role="img"
             aria-label={summary}
+            className="chart-marks"
+            {...plotProps}
           >
             {scale.ticks
               .filter((tick) => tick > 0)
@@ -227,36 +252,32 @@ function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth
               const x = i * slot + (slot - barW) / 2;
               const mid = i * slot + slot / 2;
               return (
-                <g key={m.month} className={hover === i ? "is-hover" : undefined}>
-                  <rect className="proj-bars__bar" x={x} y={y(m.base)} width={barW} height={Math.max(H - y(m.base), 0)} rx={2} />
-                  <line className="proj-bars__range" x1={mid} x2={mid} y1={y(m.high)} y2={y(m.low)} />
+                <g key={m.month} className={cx("chart-mark", hover === i && "is-active")}>
+                  <motion.rect
+                    className="proj-bars__bar"
+                    x={x}
+                    width={barW}
+                    rx={2}
+                    initial={enter({ height: 0, y: H })}
+                    animate={{ height: Math.max(H - y(m.base), 0), y: y(m.base) }}
+                    transition={chartGrow(i)}
+                  />
+                  <line className="proj-bars__range chart-fade" style={LATE} x1={mid} x2={mid} y1={y(m.high)} y2={y(m.low)} />
                 </g>
               );
             })}
           </svg>
           {peak && (
-            <span className={`proj-bars__peak${peakSide}`} style={{ left: `${peakLeft}%`, top: `${(y(peak.high) / H) * 100}%` }} aria-hidden="true">
+            <span
+              className={`proj-bars__peak chart-fade${peakSide}`}
+              style={{ left: `${peakLeft}%`, top: `${(y(peak.high) / H) * 100}%`, ...LATE }}
+              aria-hidden="true"
+            >
               {money.compact(peak.base)} em {isoMonthLabel(peak.month)}
             </span>
           )}
           {hovered && hover !== null && (
-            <div className={`proj-chart__tooltip${left > 55 ? " is-left" : ""}`} style={{ left: `${left}%` }} aria-hidden="true">
-              <strong>{isoMonthLabel(hovered.month)}</strong>
-              <span>
-                Base <b>{money.brl(hovered.base)}</b>
-              </span>
-              <span>
-                Faixa{" "}
-                <b>
-                  {money.brl(hovered.low)} a {money.brl(hovered.high)}
-                </b>
-              </span>
-              {(Object.entries(hovered.by_group) as Array<[ProjectionGroup, number]>).map(([group, value]) => (
-                <span key={group}>
-                  {GROUP_LABEL[group]} <b>{money.brl(value)}</b>
-                </span>
-              ))}
-            </div>
+            <ChartTooltip title={isoMonthLabel(hovered.month)} rows={projectedRows(hovered, money)} left={left} flip={left > 55} />
           )}
         </div>
         {first && last && (

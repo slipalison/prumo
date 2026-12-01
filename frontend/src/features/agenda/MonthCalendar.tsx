@@ -1,5 +1,6 @@
 import type { AgendaEvent, AgendaEventType } from "../../api/agendaTypes";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 import { calendarWeeks, dayLong, EVENT_TYPE_LABEL, WEEKDAYS, type YearMonth } from "./agendaText";
 
 /** Quantos pontos cabem num dia antes do "+N". */
@@ -44,17 +45,18 @@ export function MonthCalendar({ month, days, today, selected, onSelect }: Readon
         </tr>
       </thead>
       <tbody>
-        {calendarWeeks(month).map((week) => (
+        {calendarWeeks(month).map((week, row) => (
           <tr key={weekKey(week)}>
             {WEEKDAYS.map((weekday, column) => {
               const day = week[column];
               // A casa vazia (antes do dia 1 ou depois do último) é a coluna do dia da semana.
               if (!day) return <td key={weekday} className="agenda-calendar__blank" />;
+              // O mês acende semana a semana (a cascata é por linha, como a matriz).
               const list = days.get(day) ?? [];
               const closed = list.some((e) => e.type === "market_closed");
               const types = [...new Set(list.filter((e) => e.type !== "market_closed").map((e) => e.type))];
               return (
-                <td key={day}>
+                <td key={day} className="chart-fade" style={staggerIndex(row)}>
                   <button
                     type="button"
                     className={cx(

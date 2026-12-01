@@ -92,8 +92,10 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
           >
             <motion.div
               className={basis === "estimate" ? "income-progress__fill income-progress__fill--estimate" : "income-progress__fill"}
-              initial={enter({ width: "0%" })}
-              animate={{ width: `${shown}%` }}
+              // Cresce por `scaleX` (compositor), não por largura: nada de layout por quadro.
+              style={{ originX: 0 }}
+              initial={enter({ scaleX: 0 })}
+              animate={{ scaleX: shown / 100 }}
               transition={chartGrow()}
             />
           </div>

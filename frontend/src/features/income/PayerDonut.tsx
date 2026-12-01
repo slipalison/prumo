@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { SPRING } from "../../lib/motion";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { EntranceBoundary } from "../../components/chart/EntranceBoundary";
+import { chartDraw, SPRING } from "../../lib/motion";
 import { useEntrance } from "../../lib/useEntrance";
 
 export type PayerArc = {
@@ -58,6 +59,7 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
   const gap = visible.length > 1 ? GAP : 0;
   const [stop, setStop] = useState(0);
   const enter = useEntrance();
+  const sweep = useId();
   const nodes = useRef<(SVGCircleElement | null)[]>([]);
 
   let start = 0;
@@ -95,8 +97,29 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
         role="group"
         aria-label={label}
       >
+        <defs>
+          {/* A entrada: a mesma varredura da rosca comum (`Donut`), um anel que se abre do topo no
+              sentido do relógio por cima dos arcos (com folga para o arco que engorda). A máscara
+              não muda o alvo do ponteiro: cada arco responde desde o primeiro quadro. */}
+          <EntranceBoundary>
+            <mask id={sweep} maskUnits="userSpaceOnUse" x={0} y={0} width={size} height={size}>
+              <motion.circle
+                cx={size / 2}
+                cy={size / 2}
+                r={radius}
+                fill="none"
+                stroke="#fff"
+                strokeWidth={thickness + GROW + 4}
+                initial={enter({ strokeDasharray: `0 ${circumference}` })}
+                animate={{ strokeDasharray: `${circumference} ${circumference}` }}
+                transition={chartDraw()}
+              />
+            </mask>
+          </EntranceBoundary>
+        </defs>
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <circle className="donut__track" cx={size / 2} cy={size / 2} r={radius} strokeWidth={thickness} fill="none" />
+          <g mask={`url(#${sweep})`}>
           {placed.map(({ arc, dash, offset }, index) => (
             <motion.circle // NOSONAR: o arco da rosca é um <circle> do SVG; <button> não entra num SVG (o teclado e o Enter estão aqui)
               key={arc.key}
@@ -117,7 +140,7 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
               stroke={arc.color}
               strokeWidth={thickness}
               strokeLinecap="round"
-              initial={enter({ strokeDasharray: `0 ${circumference}`, strokeDashoffset: offset })}
+              initial={false}
               animate={{ strokeDasharray: `${dash} ${circumference}`, strokeDashoffset: offset }}
               transition={SPRING.value}
               onPointerEnter={() => onActive(arc.key)}
@@ -134,6 +157,7 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
               }}
             />
           ))}
+          </g>
         </g>
       </svg>
       {children && <div className="donut__center">{children}</div>}

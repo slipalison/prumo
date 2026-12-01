@@ -66,16 +66,14 @@
 
 .proj-bars__bar {
   fill: var(--series-context);
-  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-/* O ponteiro acende o mês e apaga um pouco os outros. */
-.proj-bars__plot:hover .proj-bars__bar {
-  opacity: 0.55;
-}
-
-.proj-bars__plot g.is-hover .proj-bars__bar {
-  opacity: 1;
+/* O desenho é uma parada de Tab (as setas andam pelos meses): o anel contorna
+   o desenho. O recuo dos outros meses vem de `.chart-marks`. */
+.proj-bars__plot svg:focus-visible {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 /* O valor do mês mais alto, sobre o traço da faixa dele. */
@@ -117,7 +115,7 @@
 /* Duas classes: vence a regra base da legenda, venha o arquivo dela antes ou depois. */
 .proj-chart__key.proj-bars__key--bar::before {
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-mark);
   background: var(--series-context);
 }
 
