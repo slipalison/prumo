@@ -2,6 +2,8 @@
  * Comparar ativos. As cores dos cinco ativos partem das da paleta de gráficos
  * (docs/design.md) e saem de tons que não repetem os da carteira, do CDI e do
  * Ibovespa; cada linha tem também o próprio tracejado, e a legenda diz o nome.
+ * O contraste (3:1) e a distância entre elas e das referências estão em
+ * styles/palette.test.ts.
  */
 :root {
   --cmp-1: #2cb5a0;
@@ -86,7 +88,7 @@
   max-width: 11rem;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -182,14 +184,19 @@
   padding: 1px var(--space-2);
   border-radius: var(--r-sm);
   background: var(--surface-hover);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .compare-mark__tag {
   color: var(--text-muted);
-  font-size: 0.72rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+/* O período escolhido é seleção, não dinheiro: superfície neutra como o
+   segmentado, para o dourado ficar com a série da carteira no desenho. */
+.compare-controls .chip--quick.is-active {
+  --chip-color: var(--text-muted);
 }
 
 .compare-controls {

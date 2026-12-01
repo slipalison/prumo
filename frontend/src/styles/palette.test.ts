@@ -168,6 +168,44 @@ describe("cores que não podem se confundir", () => {
   });
 });
 
+describe("as cinco cores do comparador (features/compare/compare.css)", () => {
+  // Os ativos comparados têm cor própria (o assunto da tela): cada uma passa
+  // de 3:1 sobre as superfícies, se distingue das outras quatro e das linhas
+  // de referência que dividem o desenho com elas (a carteira, o CDI e o
+  // Ibovespa, que é o cinza de contexto). Moram no CSS da tela, não em
+  // tokens.css, e por isso o teste lê os dois arquivos.
+  const compareCss = read("../features/compare/compare.css");
+  const ASSETS = ["--cmp-1", "--cmp-2", "--cmp-3", "--cmp-4", "--cmp-5"];
+  const compareThemes = [
+    { name: "escuro", vars: new Map([...dark, ...declared(block(compareCss, ":root"))]) },
+    { name: "claro", vars: new Map([...light, ...declared(block(compareCss, '[data-theme="light"]'))]) },
+  ];
+
+  it("o tema do sistema claro repete o claro, cor por cor", () => {
+    const system = declared(block(compareCss, ":root:not([data-theme])"));
+    const explicit = declared(block(compareCss, '[data-theme="light"]'));
+    expect([...system]).toEqual([...explicit]);
+  });
+
+  for (const theme of compareThemes) {
+    it(`cada ativo sobre as superfícies (3:1) no tema ${theme.name}`, () => {
+      for (const name of ASSETS) {
+        for (const on of SURFACES) {
+          expect(contrast(color(theme.vars, name), surface(theme.vars, on)), `${name} sobre ${on}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+
+    it(`os ativos se distinguem entre si e das referências no tema ${theme.name}`, () => {
+      for (const [i, a] of ASSETS.entries()) {
+        for (const b of [...ASSETS.slice(i + 1), "--series-portfolio", "--series-cdi", "--series-context"]) {
+          expect(distance(color(theme.vars, a), color(theme.vars, b)), `${a} × ${b}`).toBeGreaterThanOrEqual(0.06);
+        }
+      }
+    });
+  }
+});
+
 describe("movimento: cascata e entrada de gráfico", () => {
   const ms = (seconds: number) => `${Math.round(seconds * 1000)}ms`;
 
