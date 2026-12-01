@@ -48,6 +48,7 @@ import {
   lineReason,
   reasonText,
 } from "./labels";
+import { importSteps, type ImportStep } from "./importSteps";
 import "./importB3.css";
 
 /** Teto do servidor para todos os arquivos de um envio. */
@@ -97,7 +98,7 @@ export function ImportB3Screen() {
   const preview = useB3Preview();
   const commit = useB3Commit();
   const toast = useToast();
-  const { personClient } = usePortfolioScope();
+  const { personClient, everything } = usePortfolioScope();
 
   const total = files.reduce((sum, file) => sum + file.size, 0);
   const tooBig = total > MAX_TOTAL_BYTES;
@@ -182,6 +183,17 @@ export function ImportB3Screen() {
     );
   };
 
+  const data = preview.data;
+  const steps = importSteps({
+    several: everything.filter((p) => !p.archived).length > 1 || (data?.institutions?.length ?? 0) > 0,
+    previewed: data !== undefined,
+    waiting: data?.needs_portfolio ?? 0,
+    ready: data ? readyOf(data) : false,
+    dirty,
+    writes: data ? writesOf(totalOf(plansOf(data))) : 0,
+    done: result !== null && data === undefined,
+  });
+
   return (
     <Page className="import-b3">
       <PageHeader
@@ -190,6 +202,7 @@ export function ImportB3Screen() {
         infoLabel="Sobre a importação"
         info="Suba as planilhas que a Área do Investidor da B3 exporta, confira o que entra na carteira e importe. O Prumo junta as planilhas e não conta nada em dobro."
       />
+      <ImportProgress steps={steps} />
 
       <Grid cols="main-aside" alignStart>
         <Panel title="Suas planilhas" className="import-send">
@@ -286,6 +299,28 @@ export function ImportB3Screen() {
       )}
       {result && <CommitResult result={result} />}
     </Page>
+  );
+}
+
+const STEP_STATE_TEXT: Record<ImportStep["state"], string> = { done: "feito", current: "passo de agora", upcoming: "por vir" };
+
+/**
+ * Os passos da importação, numerados e nomeados, com o de agora marcado
+ * (`aria-current="step"`): a mesma página, com o caminho à vista.
+ */
+function ImportProgress({ steps }: Readonly<{ steps: ImportStep[] }>) {
+  return (
+    <ol className="import-progress" aria-label="Passos da importação">
+      {steps.map((step) => (
+        <li key={step.id} className={cx("import-progress__step", `import-progress__step--${step.state}`)} aria-current={step.state === "current" ? "step" : undefined}>
+          <span className="import-progress__number" aria-hidden="true">
+            {step.number}
+          </span>
+          <span className="import-progress__label">{step.label}</span>
+          <span className="sr-only">, {STEP_STATE_TEXT[step.state]}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -646,7 +681,7 @@ function PlansByPortfolio({ plans }: Readonly<{ plans: B3PortfolioPlan[] }>) {
 function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<TableProps>) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className="data-table import-table-wrap">
+    <div className="data-table data-table--stack import-table-wrap">
       <table className="data-table__table import-table">
         <caption className="sr-only">Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.</caption>
         <thead>
@@ -783,7 +818,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
           <span className="import-asset__code">{title}</span>
           {subtitle && <span className="import-asset__name">{subtitle}</span>}
         </th>
-        <td>
+        <td data-label="Classe" className="import-table__wide">
           {plan?.class_editable ? (
             <>
               <label htmlFor={classId} className="sr-only">
@@ -811,21 +846,21 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
               : CLASS_BASIS_HINT[asset.class_basis]}
           </span>
         </td>
-        <td>
+        <td data-label="Situação" className="import-table__wide">
           <span className="import-status">
             {plan ? <StatusPill status={actionStatus[plan.action]}>{ACTION_LABEL[plan.action]}</StatusPill> : "—"}
             {plan?.conflict && <StatusPill status="bad">conflito</StatusPill>}
             {plan?.class_needs_confirmation && <StatusPill status="attention">confira a classe</StatusPill>}
           </span>
         </td>
-        <td className="is-end">
+        <td className="is-end" data-label="Compras">
           <TradeTotal quantity={totals.bought_quantity} value={totals.bought_value} />
         </td>
-        <td className="is-end">
+        <td className="is-end" data-label="Vendas">
           <TradeTotal quantity={totals.sold_quantity} value={totals.sold_value} />
         </td>
-        <td className="is-end">{asset.trades.length > 0 ? signedQuantity(money, totals.net_quantity, true) : "—"}</td>
-        <td className="is-end">
+        <td className="is-end" data-label="Saldo dos negócios">{asset.trades.length > 0 ? signedQuantity(money, totals.net_quantity, true) : "—"}</td>
+        <td className="is-end" data-label="Proventos recebidos">
           <IncomeTotal received={totals.income_received} provisioned={totals.income_provisioned} />
         </td>
         <td className="is-end">
@@ -848,7 +883,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
       </tr>
       {expanded && (
         <tr id={detailId}>
-          <td colSpan={8}>
+          <td colSpan={8} className="import-table__detail">
             <ul className="import-lines" aria-label={`Linhas de ${title}`}>
               {asset.trades.map((trade) => (
                 <li key={trade.external_ref}>

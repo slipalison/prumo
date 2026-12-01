@@ -81,8 +81,7 @@
 }
 
 /* A prévia por ativo: a tabela compacta de `layout.css` (`.data-table`), com a
-   linha que abre as linhas do ativo logo abaixo dela. Sem empilhar: são nove
-   colunas, e no celular a tabela rola de lado. */
+   linha que abre as linhas do ativo logo abaixo dela. No celular empilha. */
 /* A prévia não usa o `DataTable` (as linhas expandem), então o bloco rola de
    lado por conta própria quando a tabela não cabe (iPad em pé, celular). Sem
    isto, desde que o `.data-table` só rola com `data-scrolls`, a tabela mais
@@ -151,6 +150,38 @@
 
 .import-table__keep {
   white-space: nowrap;
+}
+
+/* Estreita (celular, iPad em pé na coluna): cada ativo vira um bloco, com o nome
+   da coluna antes do valor (o `data-table--stack` de layout.css), em vez de a
+   tabela rolar de lado. A linha das linhas expandidas ocupa o bloco inteiro. */
+@container (max-width: 560px) {
+  .import-table-wrap {
+    overflow-x: visible;
+  }
+
+  .import-table {
+    min-width: 0;
+  }
+
+  .import-table tbody td.import-table__detail,
+  .import-table tbody td.import-table__wide {
+    grid-column: 1 / -1;
+  }
+
+  /* O nome da coluna em cima do valor, alinhado à esquerda como o resto do bloco. */
+  .import-table tbody td[data-label]::before {
+    display: block;
+  }
+
+  .import-table tbody td.is-end {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .import-table tbody tr {
+    gap: var(--space-2) var(--space-3);
+  }
 }
 
 /* Com folga (o bloco da tabela é um contêiner), numa linha só. */
@@ -345,4 +376,53 @@
 .import-review__portfolio {
   color: var(--text-muted);
   font-weight: 500;
+}
+
+/* Os passos da importação (Enviar · Carteiras · Conferir · Importar): uma linha
+   no alto, que quebra no celular. Estrutura mínima; o acabamento é do
+   design-engineer. O passo de agora tem o número cheio e o nome na tinta do
+   texto; feito e por vir ficam apagados, e o estado também vai escrito para o
+   leitor de tela (cor nunca sozinha). */
+.import-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-progress__step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.import-progress__number {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.import-progress__step--current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.import-progress__step--current .import-progress__number {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+
+.import-progress__step--done .import-progress__number {
+  border-color: var(--gold);
+  color: var(--gold-text);
 }

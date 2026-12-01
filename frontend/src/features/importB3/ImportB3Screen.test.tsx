@@ -380,6 +380,10 @@ const fileItem = (name: string): HTMLElement => {
 
 const fileInput = () => screen.getByLabelText<HTMLInputElement>("Escolher planilhas da B3");
 
+/** Os passos no alto da página: o nome de cada um e qual é o de agora (`aria-current="step"`). */
+const steps = () => within(screen.getByRole("list", { name: "Passos da importação" })).getAllByRole("listitem");
+const currentStep = () => steps().filter((step) => step.getAttribute("aria-current") === "step").map((step) => step.querySelector(".import-progress__label")?.textContent);
+
 describe("Importar da B3", () => {
   it("é uma página de Carteira e explica como baixar as planilhas, sem imagem de terceiros", async () => {
     const { user } = await openImport();
@@ -393,6 +397,9 @@ describe("Importar da B3", () => {
     expect(screen.getByRole("button", { name: "Ler planilhas" })).toBeDisabled();
     expect(screen.getByText("Escolha ao menos uma planilha .xlsx.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Importar" })).toBeNull();
+    // Os passos, numerados e nomeados, com o de agora marcado: com uma carteira só, três.
+    expect(steps().map((step) => step.textContent)).toEqual(["1Enviar, passo de agora", "2Conferir, por vir", "3Importar, por vir"]);
+    expect(currentStep()).toEqual(["Enviar"]);
 
     await user.click(within(sections).getByRole("link", { name: "Posições" }));
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
@@ -765,6 +772,8 @@ describe("Importar da B3: gravar", () => {
     );
     const { user, client } = await readSheets();
     expect(previews[0]?.decisions).toEqual({ assets: {} });
+    // Com classe por confirmar, o passo de agora é o Conferir.
+    expect(currentStep()).toEqual(["Conferir"]);
     const review = screen.getByRole("region", { name: "Conferir antes de importar" });
     const bovv = within(review).getByRole("listitem", { name: "BOVV11" });
     expect(within(bovv).getByText(/A classe veio só pelo código: Fundos Imobiliários/)).toBeInTheDocument();
@@ -775,6 +784,7 @@ describe("Importar da B3: gravar", () => {
     expect(screen.getByRole("button", { name: "Importar" })).toHaveAccessibleDescription(/atualize a prévia/);
     await user.click(screen.getByRole("button", { name: "Atualizar prévia" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Importar" })).toBeEnabled());
+    expect(currentStep()).toEqual(["Importar"]);
     expect(previews[1]?.decisions).toEqual({ assets: { BOVV11: { asset_class: "br_reits" } } });
     expect(screen.getByRole("button", { name: "Importar" })).toHaveAccessibleDescription(
       /Grava 4 lançamentos e 1 provento, tudo de uma vez/,
@@ -783,6 +793,9 @@ describe("Importar da B3: gravar", () => {
     const invalidated = vi.spyOn(client, "invalidateQueries");
     await user.click(screen.getByRole("button", { name: "Importar" }));
     const result = await screen.findByRole("region", { name: "Importação concluída" });
+    // Gravada: todos os passos feitos, nenhum "de agora".
+    expect(currentStep()).toEqual([]);
+    expect(steps().every((step) => step.textContent?.endsWith("feito"))).toBe(true);
     expect(commits).toHaveLength(1);
     expect(commits[0]).toEqual({
       decisions: { assets: { BOVV11: { asset_class: "br_reits" } }, digest: "d2" },
@@ -912,6 +925,9 @@ describe("Importar da B3: gravar", () => {
     await user.click(screen.getByRole("button", { name: "Ler planilhas" }));
 
     const brokers = await screen.findByRole("region", { name: "1 corretora sem carteira" });
+    // Com várias carteiras há o passo Carteiras, e é ele o de agora enquanto falta escolher.
+    expect(steps().map((step) => step.querySelector(".import-progress__label")?.textContent)).toEqual(["Enviar", "Carteiras", "Conferir", "Importar"]);
+    expect(currentStep()).toEqual(["Carteiras"]);
     expect(within(brokers).getByRole("combobox", { name: /CORRETORA EXEMPLO S\/A/ })).toHaveValue(FIRST_PORTFOLIO_ID);
     expect(brokers).toHaveTextContent("12 linhas · ligada em Gerenciar carteiras");
     expect(screen.getByRole("button", { name: "Importar" })).toBeDisabled();
