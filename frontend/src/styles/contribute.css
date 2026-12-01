@@ -757,7 +757,7 @@
 
 .contribution-form__text strong {
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
 }
 
 .contribution-form__value {
@@ -1037,11 +1037,11 @@
   }
 
   .plan-card__symbol {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
   }
 
   .plan-card__value {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
   }
 
   .plan-card__name {

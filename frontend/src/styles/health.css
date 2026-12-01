@@ -138,9 +138,18 @@
 
 /* "2 ativos abaixo do ideal", sob os pontos a ver: a seta e o texto juntos. */
 /* Em bloco, e não em flex: a frase quebra em duas linhas no cartão estreito, e
-   o ⓘ tem de seguir a última palavra, não ir para a borda do cartão. */
+   o ⓘ tem de seguir a última palavra, não ir para a borda do cartão nem ficar
+   sozinho na segunda linha (as linhas se equilibram). Com a seta, a segunda
+   linha começa alinhada ao texto, não sob a seta. */
 .health-summary__ideal {
   display: block;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.health-summary__ideal:has(> svg) {
+  padding-left: 18px;
+  text-indent: -18px;
 }
 
 .health-summary__ideal > svg {

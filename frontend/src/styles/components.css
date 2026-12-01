@@ -1586,7 +1586,7 @@
 
 .preset-card__title {
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
 }
 
 .preset-card__text {

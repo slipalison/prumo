@@ -45,7 +45,7 @@
 }
 
 .hist-multiple__now {
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
 }
 

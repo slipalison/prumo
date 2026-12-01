@@ -75,7 +75,7 @@
 /* Meia largura não comporta "+R$ 3.120,00" no tamanho grande sem partir o número. */
 @container (max-width: 420px) {
   .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__value {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
   }
 }
 
@@ -408,6 +408,8 @@
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--text-base);
+  /* 1rem (era 0,98) na entrelinha de 1,45: a linha do ativo não cresce. */
+  line-height: 1.45;
 }
 
 /* ETF ou BDR da B3 dentro de outra classe: a etiqueta explica a cota inteira. */
