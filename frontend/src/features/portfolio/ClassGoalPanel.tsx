@@ -8,7 +8,7 @@ import { cx } from "../../lib/cx";
 import { formatPercent, plural } from "../../lib/format";
 import { useViewChoice } from "../../lib/viewChoice";
 import { GoalDistance } from "./GoalDistance";
-import { TermText } from "./MarkedText";
+import { TermText } from "../../components/TermText";
 import { classGaps, classShares, GOAL_SUBTITLE, goalTitle, hasTargets, SHARE_SUBTITLE, shareTitle } from "./portfolioStory";
 
 /** "p.p." ganha a explicação no subtítulo, uma vez, e não em cada distância escrita. */

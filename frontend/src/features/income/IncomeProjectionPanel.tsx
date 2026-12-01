@@ -30,7 +30,8 @@ import { formatPoints } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { useEntrance } from "../../lib/useEntrance";
 import { peakMonth, projectionReading, projectionSubtitle, projectionTitle } from "./incomeStory";
-import { INCOME_TERMS, withTerms } from "./termText";
+import { TermText } from "../../components/TermText";
+import { INCOME_TERMS } from "./incomeTerms";
 import { useBarPointer } from "./useBarPointer";
 import "../objectives/projection.css";
 import "./incomeProjection.css";
@@ -91,7 +92,7 @@ export function IncomeProjectionPanel() {
     <>
       <Panel
         title={data ? projectionTitle(data, money) : "Renda projetada"}
-        subtitle={subtitle === undefined ? undefined : withTerms(subtitle, INCOME_TERMS)}
+        subtitle={subtitle === undefined ? undefined : <TermText text={subtitle} marks={INCOME_TERMS} />}
         className="income-projection"
         infoLabel="Como a renda é projetada"
         info="Parte da estimativa da carteira de hoje (Renda › Proventos: o que cada cota pagou em 12 meses, líquido do IR retido, vezes as cotas de hoje) e leva para a frente mês a mês, no mesmo calendário dos últimos 12 meses. FII de papel: a renda × o CDI esperado ÷ o CDI médio dos 12 meses que passaram. FII de tijolo: a renda × o IPCA esperado acumulado (o reajuste dos aluguéis). Ações e o resto: a média do que pagou (até 5 anos), sem crescimento. O pessimista e o otimista tiram e somam a amplitude por ano. É um cenário com premissas, não uma promessa; os pagamentos já anunciados estão em Próximos pagamentos."
@@ -490,9 +491,9 @@ function PremisesLine({ premises, months }: Readonly<{ premises: ProjectionPremi
   }[ipca.source];
   return (
     <ul className="income-projection__premises" aria-label="Premissas da projeção">
-      <li>{withTerms(`${cdiText}.`, [["CDI", "cdi"], ["Focus", "focus"]])}</li>
+      <li><TermText text={`${cdiText}.`} marks={[{ word: "CDI", id: "cdi" }, { word: "Focus", id: "focus" }]} /></li>
       {cdi.trailing_percent !== null && <li>Base do FII de papel: o CDI médio dos 12 meses que passaram, {pct(cdi.trailing_percent)}.</li>}
-      <li>{withTerms(`${ipcaText}.`, [["IPCA", "ipca"]])}</li>
+      <li><TermText text={`${ipcaText}.`} marks={[{ word: "IPCA", id: "ipca" }]} /></li>
       <li>
         Cenários: {formatPoints(premises.scenario_spread_percent)} ao ano para cada lado
         {premises.spread_source === "informed" ? " (seu)" : " (padrão)"}.

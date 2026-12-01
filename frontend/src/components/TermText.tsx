@@ -1,6 +1,6 @@
 import { Fragment, useId } from "react";
 import { glossaryEntry } from "../lib/glossary";
-import { termPieces, type TermPiece } from "../lib/termPieces";
+import { markedPieces, termPieces, type TermMark, type TermPiece } from "../lib/termPieces";
 import { Term } from "./Term";
 
 type TermTextProps =
@@ -9,6 +9,8 @@ type TermTextProps =
       pieces: readonly TermPiece[];
       children?: undefined;
       seen?: undefined;
+      text?: undefined;
+      marks?: undefined;
     }
   | {
       /** A frase como a tela a escreve ("do valor em FIIs vem de fundos com P/VP de até 1,10"). */
@@ -19,6 +21,17 @@ type TermTextProps =
        * quem monta o bloco cria um conjunto e o passa a todas as frases dele.
        */
       seen?: Set<string>;
+      pieces?: undefined;
+      text?: undefined;
+      marks?: undefined;
+    }
+  | {
+      /** Uma frase pronta (o subtítulo de um painel, a resposta do topo)… */
+      text: string;
+      /** …com os termos que a tela escolheu marcar nela (palavra comum que não se marca sozinha). */
+      marks: readonly TermMark[];
+      children?: undefined;
+      seen?: undefined;
       pieces?: undefined;
     };
 
@@ -48,6 +61,12 @@ function claimedPieces(text: string, seen: Set<string> | undefined, me: string):
   return pieces;
 }
 
+function piecesOf(props: Readonly<TermTextProps>, me: string): readonly TermPiece[] {
+  if (props.pieces !== undefined) return props.pieces;
+  if (props.marks !== undefined) return markedPieces(props.text, props.marks);
+  return claimedPieces(props.children, props.seen, me);
+}
+
 /**
  * Uma frase que cita siglas no meio do texto: marca com `Term` só a sigla (ou
  * o jargão), não a frase inteira, e cada termo uma vez por bloco. É para o
@@ -56,13 +75,14 @@ function claimedPieces(text: string, seen: Set<string> | undefined, me: string):
  * `TermLabel`. Palavra comum demais para marcar sozinha ("nota", "classe")
  * não é marcada aqui: a tela a marca com `Term id` ou `TermById`.
  *
- * Duas formas de uso, com o mesmo motor (`lib/termPieces.ts`): a frase como
- * filho, com o conjunto `seen` do bloco; ou os `pieces` já calculados por
- * quem monta o bloco.
+ * Três formas de uso, com o mesmo motor (`lib/termPieces.ts`): a frase como
+ * filho, com o conjunto `seen` do bloco (as siglas se marcam sozinhas); os
+ * `pieces` já calculados por quem monta o bloco; ou `text` + `marks`, quando a
+ * tela escolhe os termos (palavra comum, como "teto" e "proventos").
  */
 export function TermText(props: Readonly<TermTextProps>) {
   const me = useId();
-  const pieces = props.pieces ?? claimedPieces(props.children, props.seen, me);
+  const pieces = piecesOf(props, me);
   return (
     <>
       {pieces.map((piece, index) =>

@@ -17,7 +17,8 @@ import { yieldText } from "../../lib/yieldOnCost";
 import { FilterChip } from "./FilterChip";
 import { payersTitle } from "./incomeStory";
 import { PayerDonut } from "./PayerDonut";
-import { INCOME_TERMS, withTerms } from "./termText";
+import { TermText } from "../../components/TermText";
+import { INCOME_TERMS } from "./incomeTerms";
 import { ScrollRegion } from "./ScrollRegion";
 
 type PayerExplorerProps = {
@@ -121,7 +122,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
   return (
     <Panel
       title={payersTitle(payers)}
-      subtitle={withTerms("Proventos líquidos recebidos por pagador, nos últimos 12 meses", INCOME_TERMS)}
+      subtitle={<TermText text="Proventos líquidos recebidos por pagador, nos últimos 12 meses" marks={INCOME_TERMS} />}
       className="payers-panel"
       info="O que cada pagador somou nos últimos 12 meses, a parte dele na renda e o yield on cost dele (a renda ÷ o que você pagou). Clique num pagador para filtrar os pagamentos; clique em Outros para ver quem está lá. Barras e Rosca mostram o mesmo dado de dois jeitos."
       infoLabel="Como explorar Quem pagou"

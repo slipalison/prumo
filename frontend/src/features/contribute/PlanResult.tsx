@@ -15,7 +15,7 @@ import { useMoney } from "../../lib/privacy";
 import { assetName, findAssetByLabel, isAboveCeiling, isCeilingUnavailable } from "../../lib/rating";
 import { ItemIncome, PlanIncomeLine } from "../income/PlanIncomeLine";
 import { DURATION, EASE_OUT, SPRING, STAGGER } from "../../lib/motion";
-import { TermText } from "../portfolio/MarkedText";
+import { TermText } from "../../components/TermText";
 import { BalancePanel } from "./BalancePanel";
 import { BoughtSheet } from "./BoughtSheet";
 import { differsFromPlan, markValue, type Mark, type Marks } from "./marks";

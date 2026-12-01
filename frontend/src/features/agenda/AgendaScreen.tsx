@@ -40,12 +40,13 @@ import {
   type YearMonth,
 } from "./agendaText";
 import { MonthCalendar } from "./MonthCalendar";
-import { withTerms, type TermMark } from "../income/termText";
+import { TermText } from "../../components/TermText";
+import type { TermMark } from "../../lib/termPieces";
 
 /** O termo que a resposta do topo apresenta. */
 const AGENDA_TERMS: readonly TermMark[] = [
-  ["datas com", "data-com"],
-  ["data com", "data-com"],
+  { word: "datas com", id: "data-com" },
+  { word: "data com", id: "data-com" },
 ];
 
 type View = "timeline" | "calendar";
@@ -126,7 +127,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
   const shown = useMemo(() => agenda.data?.events.filter((e) => passes(e, filter)) ?? [], [agenda.data, filter]);
   const answer = agenda.data ? agendaAnswer(counted(shown, period, today), periodPhrase(period), money, isNarrowed(filter)) : undefined;
   // A primeira "data com" da resposta ganha a explicação no lugar (o chip e o selo são botões e valores: não levam a marca).
-  const summary = answer === undefined ? undefined : withTerms(answer, AGENDA_TERMS);
+  const summary = answer === undefined ? undefined : <TermText text={answer} marks={AGENDA_TERMS} />;
 
   return (
     <Page className="agenda">

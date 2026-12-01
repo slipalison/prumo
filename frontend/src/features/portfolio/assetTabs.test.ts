@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Asset } from "../../api/types";
 import { assetTabs, openingTab, parseAssetTab } from "./assetTabs";
-import { markedIds, splitTerms } from "./termText";
+import { markedIds, markedPieces as splitTerms } from "../../lib/termPieces";
 import { compositionAnswer } from "./portfolioStory";
 
 type Target = Pick<Asset, "asset_class" | "symbol" | "listed_on_b3" | "treasury">;

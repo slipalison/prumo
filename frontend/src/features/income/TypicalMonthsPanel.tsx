@@ -11,7 +11,7 @@ import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 import { isUsual, monthDetail, ratioText, typicalLevel, TYPICAL_LEVELS } from "../../lib/typicalMonths";
 import { TypicalMonthsNotes } from "./TypicalMonthsNotes";
-import { withTerms } from "./termText";
+import { TermText } from "../../components/TermText";
 import { calendarTitle, CALENDAR_SUBTITLE, TYPICAL_MEASURES, TYPICAL_SCALE, typicalReading, usualCounts, withHistory } from "./typicalMonthsStory";
 import "./typicalMonths.css";
 
@@ -57,7 +57,7 @@ export function TypicalMonthsPanel() {
   const title = calendarTitle(assets);
 
   return (
-    <Panel title={title} subtitle={withTerms(CALENDAR_SUBTITLE, [["data com", "data-com"]])} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
+    <Panel title={title} subtitle={<TermText text={CALENDAR_SUBTITLE} marks={[{ word: "data com", id: "data-com" }]} />} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
       {ok.length > 0 && (
         <div className="typical__wrap">
           <table className="typical__table" {...cross.table}>

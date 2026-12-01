@@ -10,7 +10,7 @@ import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
-import { TermText } from "../portfolio/MarkedText";
+import { TermText } from "../../components/TermText";
 import {
   gapPhrase,
   GOAL_SUBTITLE,

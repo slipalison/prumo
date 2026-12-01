@@ -51,3 +51,44 @@ export function termPieces(text: string, used: Set<string> = new Set()): TermPie
   if (cursor < text.length) pieces.push(text.slice(cursor));
   return pieces;
 }
+
+/** Um termo escolhido pela tela: o trecho como a frase o escreve e a chave do glossário. */
+export type TermMark = { word: string; id: string };
+
+/**
+ * A frase em pedaços com os termos **que a tela escolheu** (`marks`), para a
+ * palavra comum que `termPieces` não marca sozinha ("teto", "nota",
+ * "proventos"): a primeira ocorrência de cada termo, como palavra inteira
+ * ("teto" não casa em "tetos" nem em "arquiteto"); a marca em minúsculas não
+ * olha a caixa, a que tem maiúscula casa só como está escrita. Duas grafias
+ * do mesmo termo ("líquido", "líquidos") marcam uma vez só: a que vier primeiro
+ * na frase. Trecho que não aparece fica de fora.
+ */
+export function markedPieces(text: string, marks: readonly TermMark[]): TermPiece[] {
+  const found = marks
+    .map((mark) => {
+      // Grafia com maiúscula ("Proventos", "DY") só casa como está escrita: é o termo como sujeito da frase ou a sigla.
+      const flags = /\p{Lu}/u.test(mark.word) ? "u" : "iu";
+      const match = new RegExp(String.raw`(?<![${WORD}])${escapeRegExp(mark.word)}(?![${WORD}])`, flags).exec(text);
+      return match ? { id: mark.id, at: match.index, text: match[0] } : null;
+    })
+    .filter((hit): hit is { id: string; at: number; text: string } => hit !== null)
+    .sort((a, b) => a.at - b.at || b.text.length - a.text.length);
+  const pieces: TermPiece[] = [];
+  const used = new Set<string>();
+  let cursor = 0;
+  for (const hit of found) {
+    if (hit.at < cursor || used.has(hit.id)) continue;
+    used.add(hit.id);
+    if (hit.at > cursor) pieces.push(text.slice(cursor, hit.at));
+    pieces.push({ id: hit.id, text: hit.text });
+    cursor = hit.at + hit.text.length;
+  }
+  if (cursor < text.length) pieces.push(text.slice(cursor));
+  return pieces;
+}
+
+/** As chaves dos termos que os pedaços marcaram (para o próximo texto do bloco não marcar de novo). */
+export function markedIds(pieces: readonly TermPiece[]): string[] {
+  return pieces.flatMap((piece) => (typeof piece === "string" ? [] : [piece.id]));
+}

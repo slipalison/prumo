@@ -27,7 +27,8 @@ import { useIsAllScope } from "../../app/portfolioScope";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { ScrollRegion } from "./ScrollRegion";
 import { MonthlyBars } from "./MonthlyBars";
-import { INCOME_TERMS, withTerms } from "./termText";
+import { TermText } from "../../components/TermText";
+import { INCOME_TERMS } from "./incomeTerms";
 import { FilterChip } from "./FilterChip";
 import { PayerExplorer } from "./PayerExplorer";
 
@@ -113,7 +114,7 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
 
       {/* O mês a mês e o que vem aí têm a mesma altura: a lista de pagamentos rola por dentro. */}
       <Grid cols="main-aside" className="income-mid">
-        <Panel title={monthly} subtitle={withTerms(monthlySubtitle(summary.months), INCOME_TERMS)} className="income-chart">
+        <Panel title={monthly} subtitle={<TermText text={monthlySubtitle(summary.months)} marks={INCOME_TERMS} />} className="income-chart">
           <MonthlyBars months={summary.months} today={summary.today} goal={goal} conclusion={monthly} />
         </Panel>
         <div className="income-side">

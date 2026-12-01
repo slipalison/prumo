@@ -37,7 +37,8 @@ import { HistoryBars } from "./HistoryBars";
 import { IncomeHeatmap } from "./IncomeHeatmap";
 import { IncomeRolling } from "./IncomeRolling";
 import { historyStory, rollingSubtitle, rollingTitle, type HistoryStory } from "./incomeStory";
-import { withTerms, type TermMark } from "./termText";
+import { TermText } from "../../components/TermText";
+import type { TermMark } from "../../lib/termPieces";
 import { YearTable } from "./YearTable";
 
 type View = "bars" | "heatmap" | "table" | "rolling";
@@ -102,9 +103,9 @@ const HEAT_SUBTITLE: Record<HeatMetric, string> = {
  * líquido × bruto já estão marcados nos rótulos do recorte, logo acima.
  */
 const HISTORY_TERMS: readonly TermMark[] = [
-  ["Proventos", "proventos"],
-  ["DY", "dy"],
-  ["Yield on cost", "yoc"],
+  { word: "Proventos", id: "proventos" },
+  { word: "DY", id: "dy" },
+  { word: "Yield on cost", id: "yoc" },
 ];
 
 /** O "Ano por mês" é o mapa de calor em reais, sem a cor: os mesmos números, a mesma data e o mesmo valor. */
@@ -214,7 +215,7 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
   return (
     <Panel
       title={title}
-      subtitle={subtitle === undefined ? undefined : withTerms(subtitle, HISTORY_TERMS)}
+      subtitle={subtitle === undefined ? undefined : <TermText text={subtitle} marks={HISTORY_TERMS} />}
       className="income-history"
       info={
         <>

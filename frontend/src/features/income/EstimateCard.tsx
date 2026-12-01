@@ -10,7 +10,8 @@ import { formatRelative } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { estimateSubtitle, estimateTitle, estimateUnavailable } from "./incomeStory";
-import { INCOME_TERMS, withTerms } from "./termText";
+import { TermText } from "../../components/TermText";
+import { INCOME_TERMS } from "./incomeTerms";
 
 /**
  * Quantos ativos o painel mostra; o resto abre numa folha com a lista inteira.
@@ -188,7 +189,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
     <Panel
       className="income-estimate"
       title={estimateTitle(estimate, money)}
-      subtitle={unavailable ? undefined : withTerms(estimateSubtitle(estimate, money), INCOME_TERMS)}
+      subtitle={unavailable ? undefined : <TermText text={estimateSubtitle(estimate, money)} marks={INCOME_TERMS} />}
       info={
         <>
           Pelo que cada cota pagou nos últimos 12 meses (pela data ex), com a quantidade de hoje, líquido do IR retido na fonte:
