@@ -109,4 +109,10 @@ describe("Critérios", () => {
     await user.click(screen.getByRole("button", { name: "Como a nota é calculada" }));
     expect(screen.getByText(/só ativo com nota acima de zero recebe aporte/)).toBeInTheDocument();
   });
+
+  it("explica checklist e nota no cabeçalho, uma marca de cada", async () => {
+    await openCriteria();
+    expect(screen.getAllByRole("button", { name: "checklist" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "nota" })).toHaveLength(1);
+  });
 });

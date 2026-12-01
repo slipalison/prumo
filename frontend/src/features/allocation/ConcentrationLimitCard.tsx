@@ -4,6 +4,7 @@ import type { AllocationSettings } from "../../api/allocationTypes";
 import { errorMessage } from "../../api/client";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { formatPercent } from "../../lib/format";
 
@@ -33,7 +34,7 @@ export function ConcentrationLimitCard() {
 
   return (
     <Panel
-      title="Limite por ativo"
+      title={<Term id="limite-ativo">Limite por ativo</Term>}
       className="limit-card"
       infoLabel="Como funciona o limite por ativo"
       info="Opcional. Nenhum ativo passa desta fatia da carteira depois do aporte; o que passaria vai para os outros ativos da mesma classe. O motor nunca vende: quem já está acima só deixa de receber."

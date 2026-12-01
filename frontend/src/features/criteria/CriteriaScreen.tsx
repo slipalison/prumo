@@ -6,6 +6,7 @@ import type { ChecklistKind, ChecklistQuestion, Portfolio } from "../../api/type
 import { IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { CHECKLIST_CLASSES, CHECKLIST_LABEL, CLASS_META } from "../../lib/assetClasses";
 import { plural } from "../../lib/format";
@@ -19,6 +20,12 @@ export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
     <Page className="criteria">
       <PageHeader
         title="As perguntas que dão a nota"
+        summary={
+          <>
+            As perguntas do <Term id="checklist">checklist</Term> de cada tipo de ativo. As respostas viram a{" "}
+            <Term id="nota">nota</Term> que reparte o aporte.
+          </>
+        }
         infoLabel="Como a nota é calculada"
         info={
           <>

@@ -306,6 +306,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     auto: false,
   },
 
+  {
+    id: "limite-ativo",
+    term: "Limite por ativo",
+    what: "A maior fatia da carteira que um único ativo pode ter depois do aporte. É opcional.",
+    how: "Com limite de 15%, nenhum ativo passa de R$ 15 a cada R$ 100 da carteira; o que passaria vai para outros ativos da mesma classe. O Prumo nunca vende.",
+    group: "carteira",
+    aliases: ["limitar a concentração"],
+    auto: false,
+  },
+
   // ---------- Renda ----------
   {
     id: "proventos",

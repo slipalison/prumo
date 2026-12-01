@@ -5,6 +5,8 @@ import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { formatDateTime } from "../../lib/format";
 import { FoldPanel } from "../income/FoldPanel";
@@ -69,6 +71,9 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
       onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
     });
 
+  // "Como funciona" é um bloco: cada sigla leva a marca na primeira vez em que ele a cita.
+  const factsSeen = new Set<string>();
+
   return (
     <>
       <Grid cols={2} alignStart>
@@ -97,7 +102,14 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
         </Panel>
 
         {auto.enabled && (
-          <Panel title="Eventos em ações">
+          <Panel
+            title="Eventos em ações"
+            subtitle={
+              <>
+                <Term id="eventos-acoes">Desdobramento, grupamento e bonificação</Term>: mudam a quantidade de ações, não o valor.
+              </>
+            }
+          >
             {auto.pending_events.length === 0 ? (
               <p className="field__hint">
                 Nenhuma bonificação, desdobramento ou grupamento pendente. Quando a B3 anunciar um para um ativo seu, ele
@@ -113,7 +125,9 @@ function Loaded({ auto }: Readonly<{ auto: IncomeAuto }>) {
       <FoldPanel title="Como funciona" count={FACTS.length}>
         <ul className="income-auto__facts">
           {FACTS.map((fact) => (
-            <li key={fact}>{fact}</li>
+            <li key={fact}>
+              <TermText seen={factsSeen}>{fact}</TermText>
+            </li>
           ))}
         </ul>
       </FoldPanel>

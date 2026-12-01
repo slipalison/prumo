@@ -121,4 +121,11 @@ describe("Metas", () => {
     await user.click(screen.getByRole("button", { name: "Como as metas guiam o aporte" }));
     expect(screen.getByText("Os aportes vão sempre para o que está mais longe da meta.")).toBeInTheDocument();
   });
+
+  it("explica classe e p.p. no resumo e o limite por ativo no próprio painel, uma marca de cada", async () => {
+    await openGoals();
+    expect(screen.getAllByRole("button", { name: "classe" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "p.p." })).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "Limite por ativo" })).getByRole("button", { name: "Limite por ativo" })).toBeInTheDocument();
+  });
 });
