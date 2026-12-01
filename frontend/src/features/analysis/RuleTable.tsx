@@ -4,6 +4,7 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
 import { LimitBar } from "../../components/LimitBar";
+import { Reveal } from "../../components/Reveal";
 import { TermText } from "../../components/TermText";
 import type { TermPiece } from "../../lib/termPieces";
 import {
@@ -209,6 +210,9 @@ type RuleTableProps = {
   first: boolean;
 };
 
+/** A posição do grupo na cascata de entrada do painel: os pontos a ver chegam primeiro. */
+const STAGE: Record<RuleStatus, number> = { warning: 0, ok: 1, no_data: 2, off: 3 };
+
 /**
  * Um grupo de regras de uma dimensão (todas no mesmo estado) numa tabela
  * compacta: a frase com o seu limite, o diagnóstico em uma linha, o número de
@@ -222,7 +226,7 @@ export function RuleTable({ status, title, caption, rules, pieces, first }: Read
   // linha do cabeçalho continua na tabela (e na conta das larguras), sem altura.
   const columns = first ? all : all.map((column) => ({ ...column, header: <span className="sr-only">{column.label}</span> }));
   return (
-    <div className={`rule-group rule-group--${status}${first ? "" : " rule-group--more"}`}>
+    <Reveal index={STAGE[status]} className={`rule-group rule-group--${status}${first ? "" : " rule-group--more"}`}>
       <p className="rule-group__title" aria-hidden="true">
         {title}
       </p>
@@ -235,6 +239,6 @@ export function RuleTable({ status, title, caption, rules, pieces, first }: Read
         rowClassName={(result) => `analysis-rule analysis-rule--${result.status}`}
         cozy={status === "warning"}
       />
-    </div>
+    </Reveal>
   );
 }

@@ -29,7 +29,7 @@ function MixBar({ title, mix, empty }: Readonly<{ title: string; mix: Mix | null
         {title}: <strong>{PROFILE_LABEL[mix.profile]}</strong>
       </p>
       <div // NOSONAR: barra de proporção desenhada com spans; <img> pediria um arquivo, e o role="img" com aria-label é o que a nomeia
-        className="mix__bar"
+        className="mix__bar chart-draw"
         role="img"
         aria-label={`${title}: perfil ${PROFILE_LABEL[mix.profile].toLowerCase()}, renda fixa ${fixed}, renda variável ${variable}`}
       >
