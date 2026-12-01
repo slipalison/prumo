@@ -6,7 +6,7 @@
 e responde com o que comprar. Todo o resto — carteira, metas, critérios — existe
 para essa resposta ficar certa, e fica a um toque de distância, nunca no caminho.
 A navegação agrupa as telas pela pergunta de quem usa (Aportar, Carteira,
-Renda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
+Renda, Agenda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
 escondido**: toda funcionalidade tem nome à vista e está a até dois cliques
 (§ "Navegação").
 
@@ -639,8 +639,8 @@ gráfico ou do número, em fundo afundado e sem moldura:
 
 ## Telas
 
-Celular primeiro. No celular, barra de abas embaixo (as cinco áreas principais,
-com o nome); de 960 px para cima, um trilho à esquerda com as dez áreas —
+Celular primeiro. No celular, barra de abas embaixo (as seis áreas principais,
+com o nome); de 960 px para cima, um trilho à esquerda com as onze áreas —
 estreito (84 px, ícone com o nome embaixo) até 1599 px e com o nome ao lado do
 ícone a partir de 1600 px. As páginas de cada área ficam na subnavegação, no
 alto do conteúdo. O conteúdo vai até 1680 px
@@ -651,7 +651,7 @@ estão em [layout.md](layout.md).
 ### Navegação
 
 A arquitetura de informação mora em `NAV_AREAS` (`frontend/src/app/routes.tsx`):
-dez **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
+onze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
 responde uma pergunta de quem usa; página é o segundo nível e tem nome e
 endereço próprios. Página nova é **uma linha** nessa lista: o trilho, a barra
 do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
@@ -661,7 +661,8 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 |---|---|---|
 | **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
-| **Renda** — quanto a carteira paga, e quando? | Proventos · Agenda | `#/renda` · `#/renda/agenda` |
+| **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
@@ -707,15 +708,23 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
 #### Os dois níveis
 
 - **Primeiro nível, as áreas** (`NavBar`). De 960 px para cima, o trilho à
-  esquerda traz as dez, com o ícone e o nome (embaixo do ícone até 1599 px, ao
+  esquerda traz as onze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
   lado a partir de 1600 px). "Tudo" fica por último, com um respiro: não é uma
-  área como as outras, é o mapa delas. No trilho estreito cada item tem 52 px de
-  altura, e as dez cabem em 900 px de janela com o seletor de carteira em cima
-  e o olho e o tema embaixo; numa janela mais baixa a lista rola por dentro. No
-  **celular**, a barra de baixo traz cinco (`primary`): Aportar, Carteira,
-  Renda, Desempenho e Tudo, **todas com o nome à vista** (antes, só a aba aberta
-  mostrava o nome); numa área que não está na barra, "Tudo" leva o realce (foi
-  por ela que se chegou) e a subnavegação diz o nome da área.
+  área como as outras, é o mapa delas. No trilho estreito cada item tem 48 px de
+  altura, e as onze cabem em 900 px de janela com o seletor de carteira em cima
+  e o olho e o tema embaixo; em janela baixa (até 820 px de altura: notebook de
+  768 px, iPad pequeno deitado) os itens encolhem para 40 px e continuam todos à
+  vista, e abaixo disso a lista rola por dentro. No **celular**, a barra de
+  baixo traz seis (`primary`): Aportar, Carteira, Renda, Agenda, Desempenho e
+  Tudo, **todas com o nome à vista** (antes, só a aba aberta mostrava o nome);
+  cabem inteiras de 320 px para cima (em 390 px cedem o recheio e o vão; a letra
+  só cede abaixo de 380 px). Numa área que não está na barra, "Tudo" leva o
+  realce (foi por ela que se chegou) e a subnavegação diz o nome da área.
+- **A Agenda é área própria**, a um clique, no endereço de sempre (`#/agenda`),
+  e está na barra do celular: é consulta do dia a dia ("o que cai esta
+  semana?"), e a dois toques ela custaria mais do que as outras cinco que ficam
+  em "Tudo" (Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
+  ocasional.
 - **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
   do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
   (`aria-current="page"` e o traço dourado). Estreita, a linha **quebra** em vez
@@ -757,7 +766,7 @@ a consulta seguem junto, e o endereço é trocado sem entrada nova no histórico
 
 | Antes | Agora |
 |---|---|
-| `#/agenda` | `#/renda/agenda` |
+| `#/renda/agenda` (durou só a revisão: a Agenda chegou a morar na Renda) | `#/agenda` |
 | `#/analise/comparar?ativos=…` | `#/mercado/comparar?ativos=…` |
 | `#/analise/rastreador` | `#/mercado/rastreador` |
 | `#/analise/seguidos` | `#/mercado/seguidos` |
@@ -769,7 +778,7 @@ a consulta seguem junto, e o endereço é trocado sem entrada nova no histórico
 | `#/metas`, `#/criterios` | `#/ajustes/metas`, `#/ajustes/criterios` |
 | `#/ajustes/saude` | `#/ajustes/analise` |
 
-Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/desempenho`,
+Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/agenda`, `#/desempenho`,
 `#/desempenho/risco`, `#/analise`, `#/analise/resultados` e as outras páginas
 de Ajustes.
 
@@ -1888,7 +1897,7 @@ subnavegação.
 
 ### 8. Renda
 
-Área entre Carteira e Desempenho (`NAV_AREAS`); a Agenda é a outra página dela. O título é a
+Área entre Carteira e Agenda (`NAV_AREAS`). O título é a
 pergunta, "Quanto sua carteira paga?", com o ⓘ da explicação e o botão
 **Lançar provento** à direita; logo abaixo, no `summary` do `PageHeader`, a
 **resposta** (`incomeAnswer`, em `features/income/incomeStory.ts`): "Em 12
@@ -2437,7 +2446,7 @@ percentual e fica.
 
 ### 13. Agenda
 
-Página da área Renda (`#/renda/agenda`, uma linha em `NAV_AREAS`; antes, uma aba própria com ícone de
+Área própria, entre Renda e Desempenho (`#/agenda`, uma linha em `NAV_AREAS`, ícone de
 folha de calendário). Responde "o que vem para os meus ativos?", só com os
 ativos da carteira. Regra e fontes em [agenda.md](agenda.md).
 
@@ -2730,9 +2739,10 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | A rosca entra varrendo por máscara; `useEntrance` faz nascer no estado final o que o `motion` anima por atributo. | Os arcos cresciam todos juntos; linha, rosca e barras ignoravam "menos movimento" (o `MotionConfig` só segura transformações). |
 | 2026-12-01 | Painel em repouso sem sombra projetada (`--shadow-panel`); o véu da folha só escurece (`--scrim`); saem os halos dos pontos de classe. | Borda + sombra + luz interna + desfoque no mesmo cartão; duas camadas de desfoque na folha; dez halos numa lista. |
 | 2026-12-01 | `EntranceBoundary` zera o contexto de presença em volta das marcas do `LineChart` e do `Donut`. | O `AnimatePresence initial={false}` do `Shell` bloqueava a entrada de todo componente `motion` criado na primeira tela da sessão (medido: linha parada em 656, rosca em 311; com a fronteira, 0 → 654 e 233 → 311). As outras entradas pelo `motion` ainda estão sob o bloqueio. |
-| 2026-12-01 | Navegação em dois níveis: dez áreas pela pergunta de quem usa, com as páginas de cada uma numa linha de abas no alto do conteúdo. Objetivos, calculadoras, impostos, importar e gerenciar carteiras saíram de Ajustes; o mercado saiu de dentro da Análise; a Agenda foi para junto da Renda. | "Funcionalidade escondida é somente custo": Risco, Rastreador, Comparador e as calculadoras estavam atrás de link de cabeçalho ou no fim de outra tela. |
+| 2026-12-01 | Navegação em dois níveis: onze áreas pela pergunta de quem usa, com as páginas de cada uma numa linha de abas no alto do conteúdo. Objetivos, calculadoras, impostos, importar e gerenciar carteiras saíram de Ajustes; o mercado saiu de dentro da Análise. | "Funcionalidade escondida é somente custo": Risco, Rastreador, Comparador e as calculadoras estavam atrás de link de cabeçalho ou no fim de outra tela. |
 | 2026-12-01 | Cada calculadora é uma página (Planejar), e não uma opção de seletor dentro de Objetivos. | A reserva de emergência ficava a três cliques e a quatro telas de rolagem no celular. |
-| 2026-12-01 | No celular, a barra de baixo tem cinco áreas com o nome à vista; as outras cinco ficam em "Tudo". | Sete ícones sem nome não diziam o que eram; dez não cabem. |
+| 2026-12-01 | No celular, a barra de baixo tem seis áreas com o nome à vista (Aportar, Carteira, Renda, Agenda, Desempenho, Tudo); as outras cinco ficam em "Tudo". | Sete ícones sem nome não diziam o que eram; onze não cabem. |
+| 2026-12-01 | A Agenda é área própria, a um clique, em `#/agenda` (decisão do dono); a tentativa de pô-la dentro da Renda saiu, e `#/renda/agenda` redireciona. | É consulta frequente, e a dois cliques ela piorava em relação ao que já existia. |
 | 2026-12-01 | A abertura continua sendo Aportar; o mapa do que o app faz é a tela "Tudo", com busca e atalho (`/`). | Um índice na abertura custaria um clique a mais na tarefa mais frequente. |
 | 2026-12-01 | Sigla e jargão levam `Term` (pontilhado discreto; ponteiro, foco e toque), uma vez por bloco, com o texto do glossário. | O mesmo termo tinha explicações diferentes em telas diferentes, ou nenhuma. |
 | 2026-12-01 | Análise leva "como ler" à vista (o seu número, o que mede, como ler), com um botão que o desliga em todas as telas. | Risco pedia interpretação; explicação só no ⓘ não era lida. |

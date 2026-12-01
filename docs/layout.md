@@ -163,7 +163,7 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
 
 | Faixa da janela | Navegação | Margem lateral | Largura do conteúdo |
 |---|---|---|---|
-| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo, com as cinco áreas principais e o nome de cada uma | 16 px | toda |
+| < 960 px (celular, iPad em retrato estreito) | barra de abas embaixo, com as seis áreas principais e o nome de cada uma | 16 px | toda |
 | 960–1599 px (iPad deitado, notebook, 1440) | **trilho estreito, 84 px**: ícone com o nome embaixo | 16 px, vão de 20 px | toda (1440 → ~1300 px) |
 | ≥ 1600 px (monitor largo) | trilho de 208 px, nome ao lado do ícone, e-mail e versão | 24 px, vão de 28 px | até **1680 px** (`--content-max`) |
 
@@ -171,8 +171,9 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   deitado; o nome continua visível (11 px) sob cada ícone, e o olho e o tema
   ficam só com o ícone (o nome acessível não muda). O trilho e o item quase não
   têm recheio (74 px por item): "Desempenho", o nome mais largo, cabe inteiro, sem
-  reticências. Cada item tem 52 px de altura: as dez áreas cabem em 900 px de
-  janela, e numa janela mais baixa a lista rola por dentro.
+  reticências. Cada item tem 48 px de altura: as onze áreas cabem em 900 px de
+  janela; até 820 px de altura os itens encolhem para 40 px, e abaixo disso a
+  lista rola por dentro.
 - As páginas da área ficam numa linha de abas no alto do conteúdo (`SubNav`,
   44 px): é a única altura que a navegação em dois níveis custa à tela. No
   celular a linha quebra em vez de rolar de lado (até três linhas, em Planejar):
@@ -207,11 +208,11 @@ inteira. `alignStart` alinha os cartões no topo em vez de esticar.
   baixo. O ganho no celular vem do texto que vira ⓘ, das tabelas compactas (que
   empilham abaixo de 560 px com o nome da coluna antes de cada valor) e dos
   recolheres — a meta é **metade da altura** de hoje nas telas longas.
-- A barra de abas traz as cinco áreas principais (Aportar, Carteira, Renda,
-  Desempenho e Tudo), todas com o nome à vista; cada aba tem a largura do
+- A barra de abas traz as seis áreas principais (Aportar, Carteira, Renda,
+  Agenda, Desempenho e Tudo), todas com o nome à vista; cada aba tem a largura do
   próprio nome e reparte o que sobra. As outras áreas se alcançam por "Tudo"
   ([design.md](design.md), § "Navegação"). "Desempenho", o nome mais largo, cabe
-  inteiro em 360 px.
+  inteiro de 320 px para cima.
 - iPad em retrato (1024 px): trilho estreito e 2 colunas onde a grade pede.
   iPad deitado (1366 px): 3 colunas nas grades de 3.
 - Alvos de toque seguem ≥ 44 px (o ⓘ tem 16 px à vista e 44 px de alvo).
