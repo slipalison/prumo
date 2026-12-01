@@ -19,23 +19,42 @@
    segundo bloco). No painel estreito, cada bloco ainda pode rolar de lado por
    dentro (a página nunca); o nome do indicador fica preso à esquerda para a
    linha não perder o rótulo. */
+/* Entre os blocos, o espaço de um grupo para outro (maior que entre as
+   linhas): o segundo cabeçalho de anos se lê como o começo de outra tabela. */
 .fy-blocks {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-6);
   min-width: 0;
 }
 
+/* A tabela do tamanho das colunas (as larguras vêm do componente, iguais nos
+   dois blocos): o bloco com menos anos termina antes, com cada ano embaixo
+   do ano do bloco de cima. */
 .fy-table .data-table__table {
+  width: auto;
   min-width: max-content;
 }
 
 .fy-table th[scope="row"] {
+  white-space: nowrap;
+}
+
+/* Com lugar (os anos cabem sem rolar), o nome quebra dentro dos 200 px da
+   coluna em vez de alargá-la: a conta das colunas fecha na largura do bloco. */
+@container (min-width: 561px) {
+  .fy-table:not([data-scrolls]) th[scope="row"] {
+    white-space: normal;
+  }
+}
+
+/* Só quando o bloco rola de lado: o nome fica preso à esquerda, sobre uma
+   superfície opaca (sem rolagem, o fundo próprio só desenhava uma caixa). */
+.fy-table[data-scrolls] th[scope="row"] {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface);
-  white-space: nowrap;
+  background: var(--surface-strong);
 }
 
 .fy-table td {
@@ -67,11 +86,22 @@
 .fy-picker select {
   min-height: 36px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--r-sm);
   background: var(--surface-sunken);
   color: var(--text);
   font: inherit;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.fy-picker select:hover {
+  border-color: var(--text-subtle);
+}
+
+@media (pointer: coarse) {
+  .fy-picker select {
+    min-height: var(--touch);
+  }
 }
 
 /* As barras de um indicador por ano. */
@@ -115,7 +145,7 @@
   width: 100%;
   max-width: 36px;
   min-height: 1px;
-  border-radius: 3px 3px 0 0;
+  border-radius: 3px 3px 0 0; /* marca de gráfico: raio do desenho, fora da escala de contêiner (--r-*) */
   background: var(--series-context);
 }
 
@@ -126,7 +156,7 @@
 .year-bars__bar.is-negative {
   border-radius: 0 0 3px 3px;
   background: repeating-linear-gradient(-45deg, var(--danger) 0 2px, transparent 2px 4px);
-  box-shadow: inset 0 0 0 1px var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger); /* o contorno da barra listrada */
 }
 
 /* O número do ano em destaque, escrito sobre a barra. */

@@ -34,7 +34,7 @@ export function PriceToBook({ figure }: Readonly<{ figure: Figure }>) {
         aria-label={`P/VP ${decimals(value)}: ${priceToBookText(value)}`}
       >
         <span className="pvp__one" aria-hidden="true" />
-        <span className="pvp__dot" aria-hidden="true" style={{ left: `${left}%` }} />
+        <span className="pvp__dot chart-pop" aria-hidden="true" style={{ left: `${left}%` }} />
       </span>
     </span>
   );

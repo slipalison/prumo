@@ -3,6 +3,7 @@ import type { CompanyHistory, FundHistory } from "../../api/fundamentalsHistoryT
 import type { Figure } from "../../api/fundamentalsTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Panel } from "../../components/Layout";
+import { ViewSwap } from "../../components/Reveal";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { TermText } from "../../components/TermText";
@@ -54,12 +55,18 @@ type YearColumn = { year: number; figure: (id: string) => Figure | null };
  * As colunas de um bloco: o nome do indicador (com o termo do glossário, só no
  * primeiro bloco) e um ano por coluna, o mais novo primeiro.
  */
-function yearColumns<Id extends string>(years: YearColumn[], money: Money, names: ReadonlyMap<string, readonly TermPiece[]> | null): DataColumn<Row<Id>>[] {
+function yearColumns<Id extends string>(
+  years: YearColumn[],
+  money: Money,
+  names: ReadonlyMap<string, readonly TermPiece[]> | null,
+  yearWidth: number,
+): DataColumn<Row<Id>>[] {
   return [
     {
       key: "indicator",
       label: "Indicador",
       rowHeader: true,
+      width: `${NAME_WIDTH}px`,
       cell: (row) => {
         const pieces = names?.get(row.id);
         return (
@@ -74,6 +81,7 @@ function yearColumns<Id extends string>(years: YearColumn[], money: Money, names
       key: String(y.year),
       label: String(y.year),
       align: "end",
+      width: `${yearWidth}px`,
       cell: (row) => cell(money, row.unit, y.figure(row.id)),
     })),
   ];
@@ -101,6 +109,9 @@ function YearTable<Id extends string>({
   const newestFirst = [...years].reverse();
   const fit = Math.floor((width - NAME_WIDTH) / YEAR_WIDTH);
   const blocks = yearBlocks(newestFirst, fit);
+  // Toda coluna de ano com a mesma largura nos dois blocos (a do bloco mais
+  // cheio, o primeiro): os anos do segundo bloco ficam embaixo dos do primeiro.
+  const yearWidth = Math.max(YEAR_WIDTH, Math.floor((width - NAME_WIDTH) / Math.max(1, blocks[0]?.length ?? 1)));
   // Os termos (P/L, ROE, margem) marcados uma vez, no primeiro bloco.
   const used = new Set<string>();
   const names = new Map(indicators.map((row) => [row.id, termPieces(row.label, used)]));
@@ -114,7 +125,7 @@ function YearTable<Id extends string>({
           <DataTable
             key={span}
             caption={blocks.length > 1 ? `Indicadores de ${symbol} por ano, de ${span}` : `Indicadores de ${symbol} por ano`}
-            columns={yearColumns<Id>(block, money, index === 0 ? names : null)}
+            columns={yearColumns<Id>(block, money, index === 0 ? names : null, yearWidth)}
             rows={indicators}
             rowKey={(row) => row.id}
             stack={false}
@@ -204,11 +215,10 @@ function HistoryBody<Id extends string>(props: Readonly<HistoryBodyProps<Id>>) {
       ) : (
         <>
           <IndicatorPicker indicators={indicators} value={chosen} onChange={setChosen} />
-          <YearBars
-            bars={bars}
-            indicator={shown.label}
-            label={`${title}. ${barsText}.`}
-          />
+          {/* Trocar o indicador redesenha as barras (crescem de novo), em vez do corte seco. */}
+          <ViewSwap view={shown.id}>
+            <YearBars bars={bars} indicator={shown.label} label={`${title}. ${barsText}.`} />
+          </ViewSwap>
         </>
       )}
     </Panel>

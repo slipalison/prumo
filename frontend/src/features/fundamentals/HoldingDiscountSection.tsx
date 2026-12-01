@@ -5,6 +5,7 @@ import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { isoDay } from "../../lib/dates";
+import { staggerIndex } from "../../lib/motion";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -67,7 +68,8 @@ function ComparisonBars({ holding, money, title }: Readonly<{ holding: HoldingDi
         <div className="holding-bars__row">
           <span className="holding-bars__label">Participações listadas</span>
           <span className="holding-bars__track">
-            <span className="holding-bars__stack" style={{ width: `${(stakes / scale) * 100}%` }}>
+            {/* As duas barras crescem do zero, uma depois da outra, na mesma escala (styles/chart.css). */}
+            <span className="holding-bars__stack chart-grow-x" style={{ width: `${(stakes / scale) * 100}%`, ...staggerIndex(0) }}>
               {holding.counted.map((s, i) => (
                 <span
                   key={s.investee_cnpj}
@@ -83,7 +85,7 @@ function ComparisonBars({ holding, money, title }: Readonly<{ holding: HoldingDi
         <div className="holding-bars__row">
           <span className="holding-bars__label">Valor de mercado da holding</span>
           <span className="holding-bars__track">
-            <span className="holding-bars__holding" style={{ width: `${(value / scale) * 100}%` }} />
+            <span className="holding-bars__holding chart-grow-x" style={{ width: `${(value / scale) * 100}%`, ...staggerIndex(1) }} />
           </span>
           <span className="holding-bars__value">{holding.holding_value === null ? "—" : money.compact(value)}</span>
         </div>
