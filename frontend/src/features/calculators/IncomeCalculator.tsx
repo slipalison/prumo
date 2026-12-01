@@ -2,6 +2,7 @@ import { useId } from "react";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
 import { MoneyInput } from "../../components/MoneyInput";
+import { Term } from "../../components/Term";
 import { incomeByYield, incomeNeed } from "../../lib/calculators";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
@@ -44,29 +45,14 @@ export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
   ];
 
   return (
-    <Grid cols="aside-main" alignStart className="calc-grid">
-      <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
-        <div className="calc-form">
-          <MoneyInput id={ids.income} label="Renda que quer por mês" value={income} onChange={setIncome} />
-          <DecimalField
-            label="Rendimento em proventos"
-            value={yieldPercent}
-            onChange={setYield}
-            suffix="% ao ano"
-            min={0.1}
-            max={50}
-            hint={
-              prefill.portfolioYield
-                ? `Você escolhe. O rendimento líquido da sua carteira hoje é de ${formatPercent(prefill.portfolioYield)} ao ano.`
-                : "Você escolhe: proventos de 12 meses ÷ patrimônio."
-            }
-          />
-          <MoneyInput id={ids.current} label="Patrimônio de hoje" value={current} onChange={setCurrent} />
-        </div>
-      </Panel>
+    <Grid cols="main-aside" alignStart className="calc-grid">
       <Panel
         title={incomeTitle(income, yieldPercent, need, money)}
-        subtitle="Cenário com as premissas ao lado, não promessa: o rendimento muda de ano para ano"
+        subtitle={
+          <>
+            Pelo <Term id="rendimento-proventos">rendimento em proventos</Term> que você escolher; ele muda de ano para ano
+          </>
+        }
         info="Patrimônio necessário = renda por mês × 12 ÷ rendimento ao ano. O rendimento é o que o patrimônio paga em proventos (já líquido, se você quiser a renda líquida). Provento não é garantido: a empresa ou o fundo pode pagar menos, ou mais."
         infoLabel="Como a conta é feita"
         className="calc-result"
@@ -85,6 +71,25 @@ export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
           </>
         )}
         <DataTable caption="A mesma renda a outros rendimentos" columns={columns} rows={compared} rowKey={(row) => String(row.yieldPercent)} />
+      </Panel>
+      <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
+        <div className="calc-form">
+          <MoneyInput id={ids.income} label="Renda que quer por mês" value={income} onChange={setIncome} />
+          <DecimalField
+            label="Rendimento em proventos"
+            value={yieldPercent}
+            onChange={setYield}
+            suffix="% ao ano"
+            min={0.1}
+            max={50}
+            hint={
+              prefill.portfolioYield
+                ? `Você escolhe. O rendimento líquido da sua carteira hoje é de ${formatPercent(prefill.portfolioYield)} ao ano.`
+                : "Você escolhe: proventos de 12 meses ÷ patrimônio."
+            }
+          />
+          <MoneyInput id={ids.current} label="Patrimônio de hoje" value={current} onChange={setCurrent} />
+        </div>
       </Panel>
     </Grid>
   );

@@ -280,7 +280,22 @@ describe("várias carteiras: \"Todas\"", () => {
     expect(screen.queryByRole("button", { name: /Escolher o teto/ })).not.toBeInTheDocument();
   });
 
-  it.each(["agenda", "desempenho", "desempenho/risco", "analise/resultados", "ajustes/objetivos", "ajustes/impostos", "ajustes/criterios", "ajustes/analise"])(
+  it.each([
+    "agenda",
+    "desempenho",
+    "desempenho/risco",
+    "analise/resultados",
+    "ajustes/objetivos",
+    "ajustes/impostos",
+    "impostos/declaracao",
+    "planejar/juros-compostos",
+    "planejar/reserva-de-emergencia",
+    "planejar/renda-com-proventos",
+    "planejar/numero-magico",
+    "carteira/gerenciar",
+    "ajustes/criterios",
+    "ajustes/analise",
+  ])(
     "%s abre em \"Todas\" sem pedir rota que só vale numa carteira",
     async (path) => {
       useTwoPortfolios();

@@ -30,31 +30,69 @@ const plain = (text: string | null | undefined) => (text ?? "").replaceAll(" ",
 /** O título (h2) do painel de resultado da calculadora aberta. */
 const resultTitle = () => plain(document.querySelector(".calc-result .panel__title")?.textContent);
 
-/** O nome de cada calculadora (o título da página) e o endereço dela, em Planejar. */
+/** O nome de cada calculadora na navegação e o endereço dela, em Planejar. */
 const CALCULATORS = {
   "Juros compostos": "planejar/juros-compostos",
   "Reserva de emergência": "planejar/reserva-de-emergencia",
   "Renda com proventos": "planejar/renda-com-proventos",
-  "Número mágico de FII": "planejar/numero-magico",
+  "Número mágico": "planejar/numero-magico",
 } as const;
 
 type CalculatorName = keyof typeof CALCULATORS;
 
+/** O título de cada página: a pergunta que a calculadora responde. */
+const QUESTIONS: Record<CalculatorName, string> = {
+  "Juros compostos": "Quanto o seu dinheiro vira com juros compostos?",
+  "Reserva de emergência": "De quanto é a sua reserva de emergência?",
+  "Renda com proventos": "Quanto patrimônio paga a renda que você quer?",
+  "Número mágico": "Quantas cotas de um FII pagam uma cota nova por mês?",
+};
+
 async function openCalculator(name: CalculatorName = "Juros compostos") {
   const rendered = renderApp(CALCULATORS[name]);
-  await screen.findByRole("heading", { level: 1, name });
+  await screen.findByRole("heading", { level: 1, name: QUESTIONS[name] });
   return rendered;
+}
+
+/** O primeiro painel da página: o resultado, antes das premissas (no celular, acima da dobra). */
+function firstPanel(name: CalculatorName): HTMLElement {
+  const page = screen.getByRole("heading", { level: 1, name: QUESTIONS[name] }).closest<HTMLElement>(".calculators");
+  const first = page?.querySelector<HTMLElement>(".panel");
+  if (!first) throw new Error("a página da calculadora sumiu");
+  return first;
 }
 
 describe("Calculadoras (Planejar)", () => {
   it("abre em juros compostos, com as premissas à vista e o patrimônio pré-preenchido", async () => {
     await openCalculator();
-    expect(screen.getByText(/é um cenário, não uma promessa/)).toBeInTheDocument();
+    expect(screen.getByText(/Um cenário com as suas premissas, não uma promessa/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("O que você já tem")).not.toHaveValue("R$ 0,00"));
     expect(screen.getByLabelText("Taxa ao ano")).toHaveValue("8");
     expect(screen.getByLabelText("Horizonte")).toHaveValue("20");
     expect(resultTitle()).toMatch(/^Neste cenário, em 20 anos o saldo é R\$ /);
-    expect(screen.getByText(/Cenário com as premissas ao lado, não promessa/)).toBeInTheDocument();
+  });
+
+  it.each(Object.keys(CALCULATORS) as CalculatorName[])(
+    "%s abre com o título-pergunta e o resultado como primeiro painel, antes das premissas",
+    async (name) => {
+      await openCalculator(name);
+      const first = firstPanel(name);
+      expect(first).toHaveClass("calc-result");
+      // Os campos vêm depois do resultado, na ordem da página e do teclado.
+      const premises = screen.getByRole("region", { name: "Premissas" });
+      expect(first.compareDocumentPosition(premises) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["Juros compostos", "juros compostos"],
+    ["Renda com proventos", "rendimento em proventos"],
+    ["Número mágico", "Número mágico"],
+    ["Reserva de emergência", "CDI"],
+  ] as Array<[CalculatorName, string]>)("%s explica o termo da conta no lugar: %s", async (name, term) => {
+    await openCalculator(name);
+    const marks = within(firstPanel(name)).getAllByRole("button", { name: term });
+    expect(marks).toHaveLength(1);
   });
 
   it("com uma meta, diz o tempo até ela", async () => {
@@ -73,6 +111,8 @@ describe("Calculadoras (Planejar)", () => {
 
   it("reserva de emergência: meta, o que falta e onde guardar como informação", async () => {
     const { user } = await openCalculator("Reserva de emergência");
+    // Abre respondendo, com um gasto de exemplo que a pessoa troca pelo dela.
+    expect(resultTitle()).toBe("A reserva de 6 meses de gasto é de R$ 30.000,00; faltam R$ 30.000,00");
     await user.click(screen.getByLabelText("Gasto por mês"));
     await user.keyboard("400000");
     expect(resultTitle()).toBe("A reserva de 6 meses de gasto é de R$ 24.000,00; faltam R$ 24.000,00");
@@ -100,7 +140,7 @@ describe("Calculadoras (Planejar)", () => {
   });
 
   it("número mágico: escolhe um FII da carteira e o resultado é um fato", async () => {
-    const { user } = await openCalculator("Número mágico de FII");
+    const { user } = await openCalculator("Número mágico");
     await user.selectOptions(screen.getByLabelText("Fundo"), "KNRI11");
     await waitFor(() => expect(resultTitle()).toBe("O número mágico de KNRI11 é de 150 cotas"));
     expect(plain(screen.getByLabelText<HTMLInputElement>("Preço da cota").value)).toBe("R$ 142,00");
@@ -121,7 +161,7 @@ describe("Calculadoras (Planejar)", () => {
   });
 
   it("número mágico digitando os valores, sem fundo escolhido", async () => {
-    const { user } = await openCalculator("Número mágico de FII");
+    const { user } = await openCalculator("Número mágico");
     expect(screen.getByText("Preencha o preço da cota e o rendimento por cota (maiores que zero).")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Preço da cota"));
     await user.keyboard("1000");
@@ -132,7 +172,7 @@ describe("Calculadoras (Planejar)", () => {
   });
 
   it("recusa um rendimento que não é número", async () => {
-    const { user } = await openCalculator("Número mágico de FII");
+    const { user } = await openCalculator("Número mágico");
     await user.type(screen.getByLabelText("Último rendimento por cota"), "abc");
     expect(await screen.findByRole("alert")).toHaveTextContent("Use um número de 0 a 1000.");
   });
@@ -149,7 +189,7 @@ describe("Calculadoras (Planejar)", () => {
     ]);
     expect(within(pages).getByRole("link", { name: "Juros compostos" })).toHaveAttribute("aria-current", "page");
     await user.click(within(pages).getByRole("link", { name: "Reserva de emergência" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Reserva de emergência" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: QUESTIONS["Reserva de emergência"] })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/planejar/reserva-de-emergencia");
     expect(document.title).toBe("Reserva de emergência · Planejar · Prumo");
   });
@@ -169,7 +209,7 @@ describe("Calculadoras (Planejar)", () => {
     async (name) => {
       window.localStorage.setItem(HIDE_VALUES_KEY, "1");
       const { user } = await openCalculator(name);
-      if (name === "Número mágico de FII") {
+      if (name === "Número mágico") {
         await user.selectOptions(screen.getByLabelText("Fundo"), "KNRI11");
         await waitFor(() => expect(resultTitle()).toMatch(/O número mágico de KNRI11/));
       }
@@ -181,7 +221,7 @@ describe("Calculadoras (Planejar)", () => {
         // Fora do foco o campo mostra a máscara.
         await user.click(screen.getByRole("button", { name: "12 meses" }));
       }
-      const calculators = screen.getByRole("heading", { level: 1, name }).closest<HTMLElement>(".calculators");
+      const calculators = screen.getByRole("heading", { level: 1, name: QUESTIONS[name] }).closest<HTMLElement>(".calculators");
       if (!calculators) throw new Error("a página da calculadora sumiu");
       for (const text of everythingHeard(calculators)) expect(text).not.toMatch(MONEY);
       expect(calculators.textContent).toContain(MASK_BRL);

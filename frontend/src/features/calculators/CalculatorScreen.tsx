@@ -9,19 +9,21 @@ import { MagicNumberCalculator } from "./MagicNumberCalculator";
 import { ReserveCalculator } from "./ReserveCalculator";
 import "./calculators.css";
 
-/** O que vale para as quatro: de onde vem o que já chega preenchido e o que a conta é. */
-const SUMMARY = "Conta no seu navegador, com as premissas à vista e editáveis: é um cenário, não uma promessa.";
+/** O que vale para as quatro: o que a conta é. A resposta vem logo abaixo, no título do resultado. */
+const SUMMARY = "Um cenário com as suas premissas, não uma promessa: a conta é feita no seu navegador.";
 
 /**
  * A casca de uma calculadora (Planejar › <calculadora>): cada uma é uma página
  * com nome na navegação e endereço próprio (`#/planejar/reserva-de-emergencia`),
- * em vez de uma opção dentro de Objetivos. A conta e o desenho de cada uma não
- * mudaram (docs/projecao.md, "Calculadoras").
+ * em vez de uma opção dentro de Objetivos. O título é a pergunta que ela
+ * responde; a resposta é o título do primeiro painel (o resultado), que vem
+ * antes das premissas: no celular, acima da dobra. A conta não mudou
+ * (docs/projecao.md, "Calculadoras").
  */
 function CalculatorPage({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
   return (
     <Page className="calculators">
-      <PageHeader eyebrow="Calculadora" title={title} summary={SUMMARY} />
+      <PageHeader title={title} summary={SUMMARY} />
       {children}
     </Page>
   );
@@ -42,7 +44,7 @@ function usePrefill(): { total: number; monthly: number } {
 export function CompoundScreen() {
   const { total, monthly } = usePrefill();
   return (
-    <CalculatorPage title="Juros compostos">
+    <CalculatorPage title="Quanto o seu dinheiro vira com juros compostos?">
       <CompoundCalculator prefill={{ initial: total, monthly }} />
     </CalculatorPage>
   );
@@ -51,7 +53,7 @@ export function CompoundScreen() {
 /** Planejar › Reserva de emergência: quantos meses de gasto guardar e quanto isso dá. */
 export function ReserveScreen() {
   return (
-    <CalculatorPage title="Reserva de emergência">
+    <CalculatorPage title="De quanto é a sua reserva de emergência?">
       <ReserveCalculator />
     </CalculatorPage>
   );
@@ -63,7 +65,7 @@ export function IncomeCalculatorScreen() {
   const objectives = useObjectives();
   const portfolioYield = objectives.data?.defaults.income_yield_percent ?? 0;
   return (
-    <CalculatorPage title="Renda com proventos">
+    <CalculatorPage title="Quanto patrimônio paga a renda que você quer?">
       <IncomeCalculator prefill={{ current: total, portfolioYield: portfolioYield > 0 ? portfolioYield : null }} />
     </CalculatorPage>
   );
@@ -78,7 +80,7 @@ export function MagicNumberScreen() {
     [portfolio.data],
   );
   return (
-    <CalculatorPage title="Número mágico de FII">
+    <CalculatorPage title="Quantas cotas de um FII pagam uma cota nova por mês?">
       <MagicNumberCalculator funds={funds} />
     </CalculatorPage>
   );

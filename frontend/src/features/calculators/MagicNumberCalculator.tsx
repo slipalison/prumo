@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useMagicNumberInputs } from "../../api/news";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
 import { MoneyInput } from "../../components/MoneyInput";
+import { Term } from "../../components/Term";
 import { QuantityInput } from "../../components/QuantityInput";
 import { Skeleton } from "../../components/Skeleton";
 import { magicNumber } from "../../lib/calculators";
@@ -41,7 +42,35 @@ export function MagicNumberCalculator({ funds }: Readonly<{ funds: readonly stri
   };
 
   return (
-    <Grid cols="aside-main" alignStart className="calc-grid">
+    <Grid cols="main-aside" alignStart className="calc-grid">
+      <Panel
+        title={magicTitle(symbol || null, result)}
+        subtitle={
+          <>
+            <Term id="numero-magico">Número mágico</Term> com o preço e o rendimento ao lado; os dois mudam de mês a mês
+          </>
+        }
+        info="Número mágico = o preço da cota ÷ o rendimento por cota de um mês, arredondado para cima: com tantas cotas, o rendimento de um mês paga uma cota nova. Usa o último rendimento (bruto) e o preço que você vê aqui; os dois mudam todo mês."
+        infoLabel="Como a conta é feita"
+        className="calc-result"
+      >
+        {result ? (
+          <>
+            <StatStrip
+              inset
+              items={[
+                { label: "Número mágico", value: `${result.needed}`, detail: "cotas", tone: "gold" },
+                { label: "Você tem", value: money.quantity(owned, false), detail: "cotas" },
+                { label: "Faltam", value: result.missing === null ? "—" : money.quantity(result.missing, false), detail: "cotas" },
+                { label: "Custo das que faltam", value: result.cost === null ? "—" : money.brl(result.cost), detail: "ao preço informado" },
+              ]}
+            />
+            <p>{magicFact(result, money)}</p>
+          </>
+        ) : (
+          <p className="field__hint">Preencha o preço da cota e o rendimento por cota (maiores que zero).</p>
+        )}
+      </Panel>
       <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
         <div className="calc-form">
           <div className="field">
@@ -78,30 +107,6 @@ export function MagicNumberCalculator({ funds }: Readonly<{ funds: readonly stri
           />
           <QuantityInput id={ids.owned} label="Cotas que você tem" value={owned} onChange={(value) => setEdits({ ...edits, owned: value })} />
         </div>
-      </Panel>
-      <Panel
-        title={magicTitle(symbol || null, result)}
-        subtitle="Cenário com as premissas ao lado, não promessa: o rendimento muda de mês a mês"
-        info="Número mágico = o preço da cota ÷ o rendimento por cota de um mês, arredondado para cima: com tantas cotas, o rendimento de um mês paga uma cota nova. Usa o último rendimento (bruto) e o preço que você vê aqui; os dois mudam todo mês."
-        infoLabel="Como a conta é feita"
-        className="calc-result"
-      >
-        {result ? (
-          <>
-            <StatStrip
-              inset
-              items={[
-                { label: "Número mágico", value: `${result.needed}`, detail: "cotas", tone: "gold" },
-                { label: "Você tem", value: money.quantity(owned, false), detail: "cotas" },
-                { label: "Faltam", value: result.missing === null ? "—" : money.quantity(result.missing, false), detail: "cotas" },
-                { label: "Custo das que faltam", value: result.cost === null ? "—" : money.brl(result.cost), detail: "ao preço informado" },
-              ]}
-            />
-            <p>{magicFact(result, money)}</p>
-          </>
-        ) : (
-          <p className="field__hint">Preencha o preço da cota e o rendimento por cota (maiores que zero).</p>
-        )}
       </Panel>
     </Grid>
   );

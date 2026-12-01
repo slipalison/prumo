@@ -402,6 +402,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     aliases: ["meses em que costuma pagar"],
     auto: false,
   },
+  {
+    id: "rendimento-proventos",
+    term: "Rendimento em proventos",
+    what: "Os proventos de 12 meses divididos pelo patrimônio que os pagou, em percentual ao ano.",
+    how: "Rendimento de 6% ao ano quer dizer R$ 6 de proventos no ano para cada R$ 100 do patrimônio; é a ideia do DY aplicada à carteira inteira.",
+    group: "renda",
+    auto: false,
+  },
 
   // ---------- Desempenho ----------
   {
