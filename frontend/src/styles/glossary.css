@@ -315,7 +315,9 @@
    nem a ação principal da tela), com uma chave pequena que diz o estado pela
    forma, não só pela cor (a bolinha muda de lado e enche). */
 .how-to-read-toggle {
+  flex: none;
   gap: var(--space-2);
+  white-space: nowrap;
   padding-inline: var(--space-3) var(--space-4);
 }
 

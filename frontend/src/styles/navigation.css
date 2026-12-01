@@ -555,6 +555,14 @@
   scale: 0.97;
 }
 
+/* No trilho largo o nome fica ao lado do ícone, alinhado à esquerda como os
+   nomes das áreas. */
+@media (min-width: 1600px) {
+  .nav .scope-switcher__name {
+    text-align: start;
+  }
+}
+
 /* ================= Segundo nível: as páginas da área ================= */
 
 /* As páginas da área: abas de texto, no alto do conteúdo. A de agora leva o
