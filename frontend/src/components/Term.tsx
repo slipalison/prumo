@@ -14,6 +14,12 @@ type TermProps = {
   className?: string;
   placement?: ToggletipPlacement;
   align?: ToggletipAlign;
+  /**
+   * A pontuação que vem colada no termo (")", ",", ":"): fica na mesma linha
+   * dele. O gatilho é um botão, e depois de um botão a linha sempre pode
+   * quebrar; sem a cola, o ")" de "(… a Selic)" ia sozinho para baixo.
+   */
+  trailing?: string;
 };
 
 /** O que abre: o termo, o nome por extenso, o que é e como ler. Só conteúdo de frase (vai num `<output>`). */
@@ -47,14 +53,21 @@ export function TermCard({ entries }: Readonly<{ entries: readonly GlossaryEntry
  * continua achando "P/VP"); a explicação entra na região de status ao abrir.
  * Texto que não cita termo nenhum sai como veio, sem marca.
  */
-export function Term({ id, children, className, placement, align = "start" }: Readonly<TermProps>) {
+export function Term({ id, children, className, placement, align = "start", trailing }: Readonly<TermProps>) {
   const known = id === undefined ? undefined : glossaryEntry(id);
   const entries = known ? [known] : termsIn(children);
-  if (entries.length === 0) return <>{children}</>;
-  return (
+  if (entries.length === 0) return <>{trailing ? children + trailing : children}</>;
+  const tip = (
     <Toggletip content={<TermCard entries={entries} />} className={cx("term", className)} placement={placement} align={align}>
       {children}
     </Toggletip>
+  );
+  if (!trailing) return tip;
+  return (
+    <span className="term-glue">
+      {tip}
+      {trailing}
+    </span>
   );
 }
 

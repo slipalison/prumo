@@ -55,4 +55,13 @@ describe("TermText", () => {
     render(<TermText pieces={["lucro e ", { id: "roe", text: "ROE" }, " positivos"]} />);
     expect(screen.getByRole("button", { name: "ROE" })).toBeInTheDocument();
   });
+
+  it("a pontuação colada no termo vai com ele para a linha de baixo (cola sem quebra)", () => {
+    const { container } = render(<TermText>com dívida líquida, até 3 vezes o EBITDA.</TermText>);
+    const glues = [...container.querySelectorAll(".term-glue")];
+    expect(glues.map((glue) => glue.textContent)).toEqual(["dívida líquida,", "EBITDA."]);
+    // A frase não perde nem repete caractere.
+    expect(container).toHaveTextContent("com dívida líquida, até 3 vezes o EBITDA.");
+    expect(container.textContent).toBe("com dívida líquida, até 3 vezes o EBITDA.");
+  });
 });

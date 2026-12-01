@@ -531,10 +531,12 @@
   color: inherit;
 }
 
+/* O foco do campo grande é a linha de baixo na cor do anel (3:1 nos dois
+   temas; o dourado da marca some sobre o claro, 1,7:1). */
 .money-field--hero .money-field__input:focus {
   box-shadow: none;
   background: transparent;
-  border-bottom-color: var(--gold);
+  border-bottom-color: var(--focus-ring);
 }
 
 .form-error {
@@ -908,6 +910,61 @@
 /* No toque, o alvo volta aos 44 px. */
 @media (pointer: coarse) {
   .segmented__option {
+    min-height: var(--touch);
+  }
+}
+
+/* No toque, os controles densos (36 px: chip, ícone pequeno, link de ação;
+   32 px: o "x" de tirar da comparação) alcançam 44 px por uma margem invisível,
+   sem crescer o desenho nem a tela (o mesmo jeito do ⓘ e do termo). Só para
+   fora, no eixo que falta: o vizinho do lado continua com o alvo dele. Campo
+   de texto não tem `::after`: ganha a altura, só no toque. */
+@media (pointer: coarse) {
+  .icon-btn--sm,
+  .link-btn,
+  .compare-chip__remove,
+  .compare-switch,
+  .health-summary__link,
+  .market-range__missing,
+  .market-asset__symbol {
+    position: relative;
+  }
+
+  .chip::after,
+  .link-btn::after,
+  .compare-switch::after,
+  .health-summary__link::after,
+  .market-range__missing::after,
+  .market-asset__symbol::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .chip::after {
+    inset: -4px 0;
+  }
+
+  .health-summary__link::after,
+  .market-range__missing::after,
+  .market-asset__symbol::after {
+    inset: -12px 0;
+  }
+
+  .icon-btn--sm::after,
+  .compare-chip__remove::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+
+  .icon-btn--sm::after {
+    inset: -4px;
+  }
+
+  select.text-input,
+  .text-input.market-range__input,
+  .year-table__compare .text-input {
     min-height: var(--touch);
   }
 }

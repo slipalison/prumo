@@ -166,6 +166,16 @@
   vertical-align: baseline;
 }
 
+/* O gatilho é um `<button>`, e o navegador desenha botão sempre como caixa
+   atômica (inline-block); o CSS garante uma oportunidade de quebra depois de
+   toda caixa atômica, mesmo antes de pontuação e de "word joiner" (CSS Text 3,
+   "line breaking"). A pontuação colada no termo ia sozinha para a linha de
+   baixo ("Selic" | ")"). `Term` com `trailing` põe o termo e a pontuação numa
+   cola sem quebra; depois de um espaço a linha volta a quebrar normalmente. */
+.term-glue {
+  white-space: nowrap;
+}
+
 /* A marca: um pontilhado discreto sob o texto, na tinta apagada. O texto não
    muda de cor nem de peso: quem não precisa da explicação lê como antes. No
    ponteiro e aberto, o pontilhado ganha o dourado do texto (o lugar para onde

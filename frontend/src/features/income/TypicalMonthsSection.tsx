@@ -78,7 +78,7 @@ function Body({ asset }: Readonly<{ asset: TypicalAsset }>) {
         </p>
       ))}
       <p className="typical-section__notes">
-        Mês da <Term id="data-com">data com</Term>; é o histórico, não promessa.
+        Mês da <Term id="data-com" trailing=";">data com</Term> é o histórico, não promessa.
       </p>
     </>
   );

@@ -69,7 +69,7 @@ export function ReserveCalculator() {
               <strong>Risco de perda:</strong> baixo, porque o dinheiro é para uma urgência, não para esperar a cotação voltar.
             </li>
             <li>
-              <strong>Rendimento:</strong> o que acompanha a taxa básica de juros (o <Term id="cdi">CDI</Term> ou a <Term id="selic">Selic</Term>) é o que a reserva costuma buscar.
+              <strong>Rendimento:</strong> o que acompanha a taxa básica de juros (o <Term id="cdi">CDI</Term> ou a <Term id="selic" trailing=")">Selic</Term> é o que a reserva costuma buscar.
             </li>
           </ul>
           <p className="field__hint">

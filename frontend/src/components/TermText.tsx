@@ -80,21 +80,30 @@ function piecesOf(props: Readonly<TermTextProps>, me: string): readonly TermPiec
  * `pieces` já calculados por quem monta o bloco; ou `text` + `marks`, quando a
  * tela escolhe os termos (palavra comum, como "teto" e "proventos").
  */
+/** A pontuação que fecha o termo e vai com ele para a linha seguinte (`Term trailing`). */
+const CLOSING = /^[)\]},.;:!?%»”’…]+/;
+
 export function TermText(props: Readonly<TermTextProps>) {
   const me = useId();
   const pieces = piecesOf(props, me);
   return (
     <>
-      {pieces.map((piece, index) =>
-        typeof piece === "string" ? (
-          // A ordem dos pedaços não muda entre uma renderização e outra.
-          <Fragment key={`t${index}`}>{piece}</Fragment>
-        ) : (
-          <Term key={`${piece.id}-${index}`} id={piece.id}>
-            {piece.text}
-          </Term>
-        ),
-      )}
+      {pieces.map((piece, index) => {
+        if (typeof piece !== "string") {
+          const next = pieces[index + 1];
+          const trailing = typeof next === "string" ? CLOSING.exec(next)?.[0] : undefined;
+          return (
+            <Term key={`${piece.id}-${index}`} id={piece.id} trailing={trailing}>
+              {piece.text}
+            </Term>
+          );
+        }
+        // A pontuação colada no termo de antes já foi com ele.
+        const previous = pieces[index - 1];
+        const text = previous !== undefined && typeof previous !== "string" ? piece.replace(CLOSING, "") : piece;
+        // A ordem dos pedaços não muda entre uma renderização e outra.
+        return <Fragment key={`t${index}`}>{text}</Fragment>;
+      })}
     </>
   );
 }

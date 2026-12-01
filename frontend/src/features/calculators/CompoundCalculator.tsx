@@ -55,7 +55,7 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
         title={compoundTitle({ target, months, horizonYears: horizon, balance }, money)}
         subtitle={
           <>
-            Com <Term id="juros-compostos">juros compostos</Term>, sobre as premissas ao lado; o aporte entra no fim de cada mês
+            Com <Term id="juros-compostos" trailing=",">juros compostos</Term> sobre as premissas ao lado; o aporte entra no fim de cada mês
           </>
         }
         info="Saldo = o que você já tem rendendo à taxa escolhida, mais cada aporte mensal rendendo desde o mês em que entra. A taxa anual vira uma taxa mensal equivalente. Sem imposto, taxa nem inflação: se você usar uma taxa acima da inflação, o saldo está em reais de hoje."
