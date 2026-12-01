@@ -1,8 +1,162 @@
 /*
- * As explicações no lugar (docs/design.md, "Glossário" e "Como ler"): o termo
- * do glossário (`Term`) e o "como ler" das análises (`HowToRead`). Só
- * estrutura e tokens: cor, elevação e movimento finos são do acabamento visual.
+ * As explicações no lugar (docs/design.md, "Glossário" e "Como ler"): o balão
+ * (`Toggletip`, que o ⓘ e o termo usam), o termo do glossário (`Term`) e o
+ * "como ler" das análises (`HowToRead`).
+ *
+ * Calmo de propósito: aparecem em toda tela e não podem disputar com o número.
+ * A marca do termo é um pontilhado apagado; o balão é a superfície que flutua
+ * (a mesma do menu), com texto um tom abaixo do título; o "como ler" é leitura
+ * de apoio, em superfície afundada, sem moldura.
  */
+
+/* ================= Balão (Toggletip) ================= */
+
+.toggletip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.toggletip__trigger {
+  cursor: help;
+  background-color: transparent;
+}
+
+/* O ⓘ: 16 px à vista, 44 px de alvo de toque (o ::after não empurra nada). */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-pill);
+  color: var(--text-subtle);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.info-tip::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+
+.info-tip:hover,
+.info-tip[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.toggletip__bubble:empty {
+  display: none;
+}
+
+/* A superfície que flutua (a do menu): borda fina e sombra, porque passa por
+   cima do conteúdo. Texto em `--text-sm`, entrelinha de leitura. */
+.toggletip__bubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 30;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-popover);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  transform: translateX(calc(-50% + var(--tip-shift, 0px)));
+  /* Cresce a partir do gatilho: em cima dele, a base do balão é a origem. */
+  transform-origin: 50% 100%;
+  animation: toggletip-in var(--dur-fast) var(--ease-out);
+}
+
+.toggletip[data-placement="bottom"] > .toggletip__bubble {
+  top: calc(100% + 8px);
+  bottom: auto;
+  transform-origin: 50% 0;
+  animation-name: toggletip-in-below;
+}
+
+.toggletip[data-align="start"] > .toggletip__bubble {
+  left: 0;
+  transform: translateX(var(--tip-shift, 0px));
+  transform-origin: 0 100%;
+}
+
+.toggletip[data-align="start"][data-placement="bottom"] > .toggletip__bubble {
+  transform-origin: 0 0;
+}
+
+.toggletip[data-align="end"] > .toggletip__bubble {
+  left: auto;
+  right: 0;
+  transform: translateX(var(--tip-shift, 0px));
+  transform-origin: 100% 100%;
+}
+
+.toggletip[data-align="end"][data-placement="bottom"] > .toggletip__bubble {
+  transform-origin: 100% 0;
+}
+
+/* Na largura do bloco posicionado mais próximo (o gatilho fica `static`). */
+.toggletip[data-align="stretch"] {
+  position: static;
+}
+
+.toggletip[data-align="stretch"] > .toggletip__bubble {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+  transform: none;
+}
+
+/* Na camada de topo (`popover`): nada corta o balão (tabela que rola, painel,
+   folha) e o vidro não prende a posição. O `Toggletip` escreve `left`/`top` na
+   janela, já empurrado para dentro dela; aqui só se desfazem o `inset` e o
+   recheio que o navegador põe. */
+.toggletip > .toggletip__bubble[popover],
+.toggletip__ghost {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+  transform: none;
+}
+
+/* A saída: uma cópia muda do balão (fora da árvore de acessibilidade) que
+   some em 90 ms, enquanto o balão de verdade já fechou e esvaziou a região de
+   status (o leitor de tela não ouve nada a mais). */
+.toggletip__ghost {
+  z-index: 1000;
+  pointer-events: none;
+  animation: none;
+}
+
+/* Sobe 4 px e cresce de 0,98 a partir do gatilho, em 140 ms. Só `opacity`,
+   `translate` e `scale`: compõe com o `transform` que posiciona o balão. */
+@keyframes toggletip-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+    scale: 0.98;
+  }
+}
+
+@keyframes toggletip-in-below {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+    scale: 0.98;
+  }
+}
 
 /* ================= Termo do glossário ================= */
 
@@ -13,7 +167,9 @@
 }
 
 /* A marca: um pontilhado discreto sob o texto, na tinta apagada. O texto não
-   muda de cor nem de peso: quem não precisa da explicação lê como antes. */
+   muda de cor nem de peso: quem não precisa da explicação lê como antes. No
+   ponteiro e aberto, o pontilhado ganha o dourado do texto (o lugar para onde
+   se está olhando). */
 .term {
   position: relative;
   display: inline;
@@ -30,6 +186,7 @@
   text-decoration-color: var(--text-subtle);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
   transition: text-decoration-color var(--dur-fast) var(--ease-out);
 }
 
@@ -45,6 +202,9 @@
   text-decoration-color: var(--gold-text);
 }
 
+/* O conteúdo do balão: o termo e o nome por extenso, o que é, e como ler.
+   Hierarquia por tom: o nome em `--text`, a definição em `--text`, a leitura
+   um tom abaixo, com o rótulo em `--text`. */
 .term-card,
 .term-card__name,
 .term-card__line {
@@ -52,13 +212,17 @@
 }
 
 .term-card + .term-card {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
 
 .term-card__name {
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
+}
+
+.term-card__name strong {
+  font-weight: 600;
 }
 
 .term-card__long {
@@ -66,26 +230,31 @@
 }
 
 .term-card__line + .term-card__line {
-  margin-top: 2px;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
 }
 
 .term-card__label {
+  color: var(--text);
   font-weight: 600;
 }
 
 /* ================= Como ler ================= */
 
 /* Três linhas, rótulo à esquerda e frase à direita, em fundo afundado e sem
-   moldura: é leitura de apoio, embaixo do gráfico ou do número. */
+   moldura: é leitura de apoio, embaixo do gráfico ou do número. "O seu
+   número" vem primeiro e em `--text` (é conclusão); "O que mede" e "Como ler"
+   vêm depois de um respiro, um tom abaixo (é explicação). Os rótulos ficam na
+   tinta apagada, em peso médio: dão o lugar sem pedir atenção. */
 .how-to-read {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--r-md);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-sm);
   background: var(--surface-sunken);
   font-size: var(--text-sm);
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .how-to-read__row {
@@ -96,26 +265,77 @@
 
 .how-to-read dt {
   color: var(--text-subtle);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .how-to-read dd {
   margin: 0;
+  max-width: 70ch;
   color: var(--text-muted);
+}
+
+.how-to-read__row--yours dt {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .how-to-read__row--yours dd {
   color: var(--text);
 }
 
+/* O respiro entre a conclusão e a explicação: o grupo lê como dois blocos. */
+.how-to-read__row--yours + .how-to-read__row {
+  margin-top: var(--space-1);
+}
+
+/* As duas linhas de explicação voltam com um fade quando se liga o "Como ler". */
+.how-to-read__row--explain {
+  animation: how-to-read-in var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes how-to-read-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* No painel estreito, o rótulo sobe para cima da frase. */
 @container (max-width: 460px) {
+  .how-to-read {
+    padding: var(--space-3);
+  }
+
   .how-to-read__row {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
+}
 
-  .how-to-read__row + .how-to-read__row {
-    margin-top: var(--space-1);
-  }
+/* O interruptor "Como ler": um botão de alternância neutro (não é dinheiro
+   nem a ação principal da tela), com uma chave pequena que diz o estado pela
+   forma, não só pela cor (a bolinha muda de lado e enche). */
+.how-to-read-toggle {
+  gap: var(--space-2);
+  padding-inline: var(--space-3) var(--space-4);
+}
+
+.how-to-read-toggle::before {
+  content: "";
+  flex: none;
+  width: 26px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  /* A bolinha: um círculo de 10 px, à esquerda quando desligado. */
+  background:
+    radial-gradient(circle at 8px 50%, var(--text-subtle) 0 4px, transparent 4.5px),
+    var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  transition: background-position var(--dur-fast) var(--ease-out);
+}
+
+.how-to-read-toggle[aria-pressed="true"]::before {
+  background:
+    radial-gradient(circle at 18px 50%, var(--gold-ink) 0 4px, transparent 4.5px),
+    var(--gold);
+  box-shadow: none;
 }

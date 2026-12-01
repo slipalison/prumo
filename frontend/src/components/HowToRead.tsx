@@ -39,11 +39,11 @@ export function HowToRead({ measures, scale, yours, className }: Readonly<HowToR
       )}
       {shown && (
         <>
-          <div className="how-to-read__row">
+          <div className="how-to-read__row how-to-read__row--explain">
             <dt>O que mede</dt>
             <dd>{measures}</dd>
           </div>
-          <div className="how-to-read__row">
+          <div className="how-to-read__row how-to-read__row--explain">
             <dt>Como ler</dt>
             <dd>{scale}</dd>
           </div>
@@ -56,12 +56,14 @@ export function HowToRead({ measures, scale, yours, className }: Readonly<HowToR
 /**
  * O interruptor das explicações, um por tela de análise (nas ações do
  * cabeçalho) e na página Glossário: liga e desliga "O que mede" e "Como ler" em
- * todas as telas, e a escolha é lembrada.
+ * todas as telas, e a escolha é lembrada. Neutro (não é dinheiro nem a ação
+ * principal da tela); o estado está na chave desenhada antes do nome
+ * (`aria-pressed` no CSS).
  */
 export function HowToReadToggle({ className }: Readonly<{ className?: string }>) {
   const [shown, setShown] = useHowToRead();
   return (
-    <button type="button" className={cx("chip chip--quick how-to-read-toggle", shown && "is-active", className)} aria-pressed={shown} onClick={() => setShown(!shown)}>
+    <button type="button" className={cx("chip how-to-read-toggle", className)} aria-pressed={shown} onClick={() => setShown(!shown)}>
       Como ler
     </button>
   );

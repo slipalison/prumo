@@ -1,5 +1,6 @@
 import { pagePath, type NavArea, type NavPage } from "../app/navigation";
 import { cx } from "../lib/cx";
+import { useSlidingMark } from "../lib/useSlidingMark";
 
 type SubNavProps = {
   area: NavArea;
@@ -17,8 +18,12 @@ type SubNavProps = {
  * Numa área que não está na barra de baixo do celular, o nome da área abre a
  * linha (só no celular: no trilho ela já está marcada ao lado): sem isso a
  * pessoa não teria onde ler em que área está.
+ *
+ * O traço da página de agora desliza de uma aba à outra (`useSlidingMark`).
+ * Ao trocar de área ele não voa: a lista é outra e o traço nasce no lugar.
  */
 export function SubNav({ area, current }: Readonly<SubNavProps>) {
+  const mark = useSlidingMark(current.id, area.id);
   if (area.pages.length < 2) return null;
 
   return (
@@ -34,6 +39,7 @@ export function SubNav({ area, current }: Readonly<SubNavProps>) {
           return (
             <li key={page.id}>
               <a href={`#/${pagePath(area, page)}`} className={cx("subnav__link", active && "is-active")} aria-current={active ? "page" : undefined}>
+                {active && <span ref={mark} className="subnav__indicator" />}
                 {page.label}
               </a>
             </li>
