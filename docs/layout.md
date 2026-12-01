@@ -843,10 +843,11 @@ O que mudou, e onde o desenho foi outro:
 - **Ajustes › Análise:** duas pilhas de painéis (Diversificação, Dividendos e
   o Bazin; Rentabilidade e Qualidade), de altura parecida, em vez de uma grade
   de 2 colunas linha a linha; a frase da regra é texto corrido com o campo no
-  meio e o ⓘ colado; com mudança por salvar, a barra de salvar acompanha a
-  rolagem no desktop.
-- **Alertas:** duas colunas iguais (`Grid cols={2}`, não `main-aside`): com o
-  exemplo do resumo na coluna estreita a tela passava de 1,1.
+  meio e o ⓘ colado; a barra de salvar (`SaveBar`) fica presa embaixo, com a
+  contagem do que mudou, no desktop e no celular.
+- **Alertas:** o painel do Telegram primeiro, em largura inteira; embaixo,
+  duas colunas iguais (`Grid cols={2}`, não `main-aside`): com o exemplo do
+  resumo na coluna estreita a tela passava de 1,1.
 - **Casca de Ajustes:** `<Page>` em volta; coluna de 188 px fixa ao rolar a
   partir de 1000 px de conteúdo; pílulas numa linha que rola no celular, com a
   seção aberta trazida à vista. Seção sem `<Page>` fica limitada a

@@ -611,6 +611,11 @@ que fazer com o dinheiro.
     tela a marca com `id` onde ela é apresentada pela primeira vez.
   - Sigla só casa com a caixa exata e como palavra inteira ("DY", nunca "dy" no
     meio de um texto nem "PM" em "PMT").
+  - Frase corrida que cita siglas no meio (a linha de uma regra, um aviso) usa
+    `TermText`: marca só a sigla, não a frase, e só na primeira vez em que o
+    bloco a cita (o bloco cria o conjunto de termos já vistos). `Term` não vai
+    dentro de `<label>` (botão dentro de rótulo não é HTML válido): o campo é
+    nomeado por `aria-labelledby`, ou o termo vai no título ou no subtítulo.
 - **Onde não usar sigla**: nome de navegação, título de tela e botão vão por
   extenso. Sigla é para rótulo curto e cabeçalho de coluna, sempre com `Term`.
 - **Página Glossário** (`#/tudo/glossario`): todos os termos por grupo
@@ -794,6 +799,14 @@ pergunta e lista.
 - **Atalho**: `/` (fora de um campo) ou Ctrl/⌘ + K, de qualquer tela, abrem
   "Tudo" com o foco na busca (`app/useSearchShortcut.ts`). Quem chega tocando em
   "Tudo" não ganha o foco: no celular o teclado não sobe à toa.
+- **Frase de quem não sabe o nome**: "declarar o IR", "calcular minha reserva",
+  "trocar de tema" acham a função. As palavras de ligação (de, o, minha, como…)
+  não contam e cada palavra vale pela raiz ("declarar" acha "declaração"); todas
+  têm de aparecer no nome, nos sinônimos ou na descrição, e vem primeiro a
+  função com mais delas no nome (`searchStems`, `featureMap.ts`). Vem depois das
+  buscas por nome, sinônimo e descrição.
+- O grupo "Em toda tela" (o mais longo) ocupa duas colunas do mapa, em duas
+  listas, quando a página tem duas colunas ou mais.
 - Sem resultado, a tela diz o que tentar e oferece limpar a busca.
 
 #### Endereços antigos
@@ -821,6 +834,13 @@ Não mudaram: `#/aportar`, `#/carteira`, `#/renda`, `#/agenda`, `#/desempenho`,
 de Ajustes.
 
 - No canto (junto do tema; na barra do desktop) ficam o **olho** e o tema.
+  O nome de cada um está **à vista** onde só há o ícone (trilho estreito e
+  celular): `NameTip` (`components/NameTip.tsx`), no lugar do `title`, que não
+  existe no toque. Abre ao passar o ponteiro, ao chegar com o teclado (só foco
+  de teclado) e, no toque, por 2,2 s depois de tocar, já com o estado novo
+  ("Valores ocultos · mostrar", "Tema claro · trocar"); Esc fecha. O balão é
+  `aria-hidden` (o botão já tem o nome dele) e não existe de 1600 px para cima,
+  onde o nome está escrito ao lado do ícone.
 
 ### 1. Aportar (abertura)
 
@@ -1175,6 +1195,11 @@ nenhuma, o resumo diz isso e leva às Metas.
 
 ### 3. Ajustes › Metas por classe
 
+- Sob o título, uma frase que apresenta os dois termos do controle: "Mova cada
+  <u>classe</u> até a meta que você quer; abaixo de cada uma, a distância de hoje
+  em <u>p.p.</u>" (`Term`, uma marca de cada; os "p.p." de cada linha não são
+  marcados). O título do painel **Limite por ativo** também é `Term`
+  (`limite-ativo`).
 - Perfis prontos (Conservador, Moderado, Arrojado) numa fileira de botões
   segmentados no cabeçalho, que preenchem as metas; a descrição de cada perfil
   fica num ⓘ ao lado ("O que cada perfil pronto faz") e a frase "os aportes vão
@@ -1220,6 +1245,9 @@ nenhuma, o resumo diz isso e leva às Metas.
   ativo usa"); o selo dourado com a contagem saiu (dourado é dinheiro).
   Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
 - A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
+- Sob o título: "As perguntas do <u>checklist</u> de cada tipo de ativo. As
+  respostas viram a <u>nota</u> que reparte o aporte." (`Term` em `checklist` e
+  `nota`).
 
 ### 5.1 Mercado › Comparar ativos (`#/mercado/comparar`)
 
@@ -1402,10 +1430,18 @@ Rentabilidade e Qualidade à direita; uma coluna no celular), um painel por
 dimensão com uma linha por regra: a frase corrida com o campo do limite no
 meio ("Nenhum ativo acima de [15] % da carteira"), só nas regras com limite
 editável, o porquê no ⓘ colado na frase e o interruptor à direita. "Voltar
-para 60%" aparece quando o limite não é o de fábrica. **Salvar regras** só
-habilita com mudança válida; com mudança por salvar, a barra de salvar
-acompanha a rolagem no desktop. O erro de um limite aparece na própria linha
-(`role="alert"`, `aria-invalid`). A Qualidade tem as suas oito regras (a de
+para 60%" aparece quando o limite não é o de fábrica. A **barra de salvar**
+(`components/SaveBar.tsx`) fica **presa embaixo** da janela o tempo todo, como o
+rodapé da folha do ativo (no celular, acima da barra de áreas), com a contagem
+do que mudou ("2 mudanças por salvar": uma regra conta uma vez, mesmo com ligar
+e limite; o Bazin e cada prêmio contam à parte, `countChanges`) e, quando o
+botão está apagado, o motivo ("Nenhuma mudança por salvar." ou "Corrija 1 campo
+para salvar."). **Salvar regras** é o botão principal da tela e só habilita com
+mudança válida; "Descartar mudanças" só aparece com o que descartar. O erro de
+um limite aparece na própria linha (`role="alert"`, `aria-invalid`). As siglas
+da frase (ROE, P/VP, EBITDA, FII, CDI…) levam `Term` **só na sigla**
+(`TermText`), uma vez por painel; o campo do Bazin e dos prêmios é nomeado por
+`aria-labelledby` (um botão de termo dentro de `<label>` não é HTML válido). A Qualidade tem as suas oito regras (a de
 recuperação judicial só liga e desliga). Um painel à parte, **Referências de
 preço**, guarda o **rendimento-alvo do Bazin** (% ao ano) e os **prêmios dos
 FIIs** (tijolo, sobre o juro real; papel, sobre o CDI líquido; em p.p., de 0 a
@@ -2418,17 +2454,26 @@ pediu, e a tela continua mascarada.
 ### 11. Ajustes › Alertas
 
 Seção `#/ajustes/alertas` (`<Page>`). Responde "como o Prumo me avisa fora do
-app?" sem virar painel: o cabeçalho em uma linha (a explicação no ⓘ) e quatro
-painéis em **duas colunas** (uma no celular) — à esquerda Telegram e "O que
-avisar", à direita "Quando e com quê" e o exemplo do resumo. O funcionamento e
-a configuração do bot estão em [alertas.md](alertas.md).
+app?" sem virar painel. **A tela abre no que fazer com o Telegram**, porque é
+ele que decide se o resto serve a alguma coisa agora: o cabeçalho traz a
+resposta em uma frase (`alertsSummary`: "Os alertas estão desligados: o
+servidor ainda não tem o bot do Telegram." / "O Telegram não está ligado, então
+nada é enviado por enquanto." / "Um resumo por dia, às 08:00, no Telegram, só
+quando há algo a dizer."), o painel **Telegram** vem primeiro, em largura
+inteira, e as escolhas vêm depois em **duas colunas** (uma no celular) — à
+esquerda "O que avisar", à direita "Quando e com quê" e o exemplo do resumo.
+O dono pode não usar o Telegram, então a tela **não insiste**: sem vínculo ela
+diz o próximo passo e que não fazer nada também serve ("Se preferir não usar o
+Telegram, não precisa fazer nada: o resto do Prumo funciona igual."). O
+funcionamento e a configuração do bot estão em [alertas.md](alertas.md).
 
 1. **Telegram.** Quatro estados, cada um com texto (nenhum só por cor):
-   - **Desligado no servidor** (sem token do bot): uma frase "os alertas estão
-     desligados neste servidor", o nome da variável e a indicação do
-     `docs/alertas.md`. Não é erro (`role="status"`, não `alert`) e a tela não
-     mostra o resto.
-   - **Sem vínculo:** "Vincular o Telegram".
+   - **Desligado no servidor** (sem token do bot): "os alertas estão desligados
+     neste servidor" e os três passos para ligar (criar o bot no @BotFather;
+     guardar o token em `TELEGRAM_BOT_TOKEN` e reiniciar; voltar e vincular),
+     com a indicação do `docs/alertas.md`. Não é erro (`role="status"`, não
+     `alert`).
+   - **Sem vínculo:** "Vincular o Telegram", o único botão principal da tela.
    - **Vinculando:** os passos numerados com o link `t.me/<bot>?start=<código>`,
      o comando `/start <código>` em destaque (selecionável de um toque), a
      validade ("uma vez só, até 15:10") e "Cancelar". A tela confere o estado a
@@ -2452,6 +2497,12 @@ a configuração do bot estão em [alertas.md](alertas.md).
    exato do servidor (com acento, como chega no Telegram). Acompanha "Sem valores no
    resumo" na hora, antes de salvar.
 
+**As escolhas existem em todo estado** (nada some, e o servidor as guarda do
+mesmo jeito), mas sem o Telegram ligado, inclusive com o servidor sem o bot,
+vêm sob a frase "Estas escolhas valem a partir do dia em que o Telegram estiver
+ligado. Pode deixá-las prontas agora.", e o **Salvar alertas** fica no peso
+suave (`soft`), para a tela ter um botão principal só.
+
 Com o olho fechado (ver "Ocultar valores"): a tela só tem valor em reais no
 exemplo do resumo, e ali cada `R$` vira `R$ ••••`, inclusive para o leitor de
 tela. O olho **não** muda o que o servidor envia: isso é "Sem valores no
@@ -2471,12 +2522,15 @@ frase do que ligar e desligar faz estão nos ⓘ.
    B3 acontece em até uma hora."), os códigos acompanhados e os que ficaram sem
    anúncio. Trocar a chave grava na hora, com aviso. Desligado, o painel ocupa a
    linha inteira.
-2. **Eventos em ações** (ao lado, só ligado). As pendências, na mesma frase do
-   painel da Renda, ou "Nenhuma bonificação, desdobramento ou grupamento
-   pendente".
+2. **Eventos em ações** (ao lado, só ligado). O subtítulo apresenta o termo
+   ("Desdobramento, grupamento e bonificação: mudam a quantidade de ações, não
+   o valor", um `Term`); depois, as pendências, na mesma frase do painel da
+   Renda, ou "Nenhuma bonificação, desdobramento ou grupamento pendente". Na
+   frase da pendência, a "data com" leva `Term` só na primeira.
 3. **Como funciona** (recolhido, com a contagem: 6). Os limites em seis linhas:
    data com, IR do JCP, data a definir, 12 a 18 meses de histórico, o que não
-   duplica (e que apagar é definitivo) e ETF/ação como "Outro".
+   duplica (e que apagar é definitivo) e ETF/ação como "Outro". As siglas das
+   linhas levam `Term` na primeira vez (`TermText`).
 
 Com o olho fechado, a quantidade da data com vira `••` ("Você tinha •• cotas
 na data com"), sem singular que entregue o número; o fator do evento é
