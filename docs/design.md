@@ -691,7 +691,7 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
 | **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
-| **Impostos** — quanto devo de imposto, e o que declaro? | Imposto de renda | `#/impostos` |
+| **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
 | **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Alertas · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/alertas` · `…/proventos-automaticos` |
 | **Tudo** — o que o Prumo faz, e o que cada termo quer dizer? | Todas as funções · Glossário | `#/tudo` · `#/tudo/glossario` |
 
@@ -775,6 +775,9 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   da página esmaece embaixo deles (80 px), para o texto que rola não passar
   por trás dos botões. A barra de baixo sobe ao aparecer; o nome das áreas no
   trilho entra de novo quando ele troca de estreito para largo.
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
+  não tem a linha. As abas são texto com traço, não pílula
+  cheia: o dourado cheio é do trilho e do botão principal da tela.
 - **A primeira página** de uma área de mesmo sentido mora no endereço da área
   (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
   (`#/ajustes` abre Metas por classe).
@@ -1923,6 +1926,16 @@ subnavegação.
 
 ### 7. Carteira › Importar da B3
 
+- **Passos à vista** (revisão de usabilidade, fase 2): logo abaixo do cabeçalho,
+  uma linha numerada e nomeada, "1 Enviar · 2 Carteiras · 3 Conferir · 4
+  Importar" (sem "Carteiras" com uma carteira ativa só), com o passo de agora
+  marcado (`aria-current="step"`, número cheio) e o estado escrito para o leitor
+  de tela ("feito", "passo de agora", "por vir"). É a mesma página de sempre, não
+  um assistente: os passos seguem a ordem dos blocos, e o de agora é o primeiro
+  que pede algo da pessoa (`features/importB3/importSteps.ts`: sem prévia,
+  Enviar; corretora sem carteira, Carteiras; conflito, classe por confirmar,
+  escolha mudada ou nada novo, Conferir; pronta, Importar). Gravada, todos ficam
+  feitos.
 - Duas colunas: "Suas planilhas" e, ao lado, o passo a passo em quatro itens
   de como baixar as planilhas na Área do Investidor (sem imagem de terceiros);
   o que a planilha não traz (corretagem), o limite do histórico e o prazo dos
@@ -1936,8 +1949,9 @@ subnavegação.
   fora**). Só o número de conflitos leva cor de estado (vermelho, quando há):
   é o único que trava o Importar; os outros ficam neutros. Tabela compacta
   agrupada por ativo, em oito colunas que cabem inteiras no computador e no
-  iPad deitado; no iPad em pé e no celular ela rola de lado dentro do próprio
-  bloco, sem empurrar a página: classe (num ativo novo, um seletor com a
+  iPad deitado; no iPad em pé ela rola de lado dentro do próprio bloco, e com
+  o bloco abaixo de 560 px (celular) **empilha**: cada ativo vira um bloco, com
+  o nome da coluna em cima de cada valor (antes rolava 637 px de lado): classe (num ativo novo, um seletor com a
   sugestão; no que já está na carteira, a classe dele), a situação (selo com
   texto: "entra na carteira", "já está na carteira", "nada novo", "deixado de
   fora", mais "conflito" e "confira a classe"), compras e vendas (a quantidade
@@ -2268,13 +2282,23 @@ Método inteiro em [`projecao.md`](projecao.md).
   - as **outras datas** numa lista de definição, como as premissas: "Otimista
     mar/2030", "Pessimista set/2032" (uma linha só, "Otimista e pessimista",
     quando caem no mesmo mês) e "Poder de compra de hoje mai/2032 no base";
-  - as **premissas, sempre à vista**, numa lista de definição compacta (rótulo à
-    esquerda, número à direita, "· sua" quando a pessoa informou): aporte,
-    rentabilidade real (no patrimônio e na classe), inflação, proventos
-    (reinvestidos ou retirados), crescimento dos proventos (na renda),
-    rendimento do dinheiro novo e a amplitude dos cenários. De onde vem cada
-    uma (o livro, o Desempenho menos o IPCA, o Focus com os anos e a data da
-    pesquisa, o padrão) fica no ⓘ "De onde vem cada premissa". Nenhuma data
+  - as **premissas em uma linha à vista** (decisão do dono, 2026-12-01), por
+    `premiseSummary` (`objectivesStory.ts`): "R$ 2.400,00 por mês · 5,10% ao
+    ano acima da inflação · proventos reinvestidos" (na renda, "proventos
+    reinvestidos, crescendo 0,00% ao ano acima da inflação"). **Todas** as
+    premissas — aporte, rentabilidade real, inflação, proventos, crescimento
+    dos proventos, rendimento do dinheiro novo e a amplitude dos cenários —,
+    com o valor, "(sua)" quando a pessoa informou e de onde vem cada uma (o
+    livro, o Desempenho menos o IPCA, o Focus com os anos e a data da pesquisa,
+    o padrão), ficam no ⓘ "Todas as premissas e de onde vem cada uma", ao lado
+    do rótulo. Todas continuam editáveis em "Editar", como antes. Com três
+    objetivos, eram 18 linhas de premissa à vista; agora são três.
+  - **"Leitura da curva"** (o termo `real-nominal` do glossário) antes do
+    seletor "Reais da época × Reais de hoje": o seletor mais difícil do app
+    ganhou a explicação ao lado. Um só **"como ler"** para as curvas da página,
+    embaixo dos cartões em andamento (o desenho é o mesmo em todos; repetir em
+    cada cartão era ruído), com o botão "Como ler" no cabeçalho. Sem "O seu
+    número": o título de cada cartão já diz a data. Nenhuma data
     aparece sem a conta que a produziu. Sem nada que leve a conta à meta, a
     frase diz isso e pede um aporte; depois de 100 anos, diz isso em vez de uma
     data; na renda, quando a estimativa já cobre a meta, diz que ela é marcada
@@ -2314,13 +2338,40 @@ Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
 
 ### 10. Impostos
 
-Área própria (`#/impostos`, uma linha em `NAV_AREAS`; antes, uma seção de Ajustes).
-Responde "devo DARF este mês?" e "o que vai na declaração?" sem esconder que é
-estimativa. A regra e a ligação com o livro estão em `docs/ir.md`.
+Área própria, em **duas páginas com nome** (decisão do dono, 2026-12-01: tela
+longa vira páginas; eram 5,4 telas em 1440 e 12,9 no celular, com a declaração a
+quatro telas de rolagem):
 
-**Layout denso** (`<Page>`; 2,18 telas em 1440x900, antes 4,3): o título "Imposto de
-renda" é uma linha com o ⓘ da explicação, e os chips do ano-calendário ficam à
-direita dele.
+- **Imposto do mês** (`#/impostos`, o endereço de sempre), título "Quanto devo
+  de imposto?": a resposta do topo (item 0), os meses do ano com o DARF e o
+  prejuízo a compensar (3), o isentômetro (4), as transferências entre
+  titulares, o que ficou fora da conta dos meses, o saldo de antes do Prumo e
+  "Como cada mês foi apurado" (6). Com o "Como ler" no cabeçalho.
+- **Declaração anual** (`#/impostos/declaracao`), título "O que vai na
+  declaração?", com o resumo "Ano-calendário 2026, no IRPF 2027: Bens e
+  Direitos, rendimentos e renda variável, campo a campo para copiar.": a
+  declaração (5), o que ficou fora da declaração e o que o Prumo cobre. Abre
+  no ano que se entrega agora (`declarationYear`): de janeiro a maio, o ano que
+  passou; no resto do ano, o de hoje.
+
+As duas têm os chips do ano, o titular (com mais de uma carteira) e o aviso de
+responsabilidade; a escolha do ano é de cada página. **O que ficou fora da
+conta** é um painel **aberto** em cada página, com o título que conta
+(`skippedTitle`: "2 itens ficaram fora da conta"): o dos meses (`months.skipped`)
+no Imposto do mês, o da declaração (`irpf.skipped`) na Declaração anual — é dado
+que muda o DARF e a declaração, não método. Seguem recolhidos só os de método:
+"Como cada mês foi apurado" e "O que o Prumo cobre". Termos com `Term`: DARF e
+prejuízo a compensar (cabeçalho da tabela), isentômetro (subtítulo), operação
+comum (frase do isentômetro), day trade (como ler do prejuízo), IR retido (a
+apuração do mês), IRPF e Bens e Direitos (resumo da declaração). "Como ler" no
+isentômetro e no prejuízo a compensar (o que mede e como ler; sem "O seu
+número", porque o título e a linha embaixo da tabela já dizem o número).
+Erro de carga com "Tentar de novo" nas duas páginas. A regra e a ligação com o
+livro estão em `docs/ir.md` (não mudou).
+
+**Layout denso** (`<Page>`): o título é uma linha com o ⓘ da explicação, e os
+chips do ano-calendário ficam à direita dele (no Imposto do mês, depois do
+"Como ler").
 
 0. **Resposta do topo** (`taxStory.ts`), no resumo do cabeçalho: se há DARF
    em atraso ou a pagar, **de todos os anos com regra** (o DARF de dezembro
@@ -2384,8 +2435,8 @@ direita dele.
    a cripto contra o limite dela continua escrita quando houve venda.
    Abaixo, o **Saldo de antes do Prumo**: o que foi informado (ou "a conta começa
    do zero em 1º de janeiro de 2025") e "Informar saldo"/"Editar saldo", que
-   abre o ano (chips) e os seis campos de dinheiro em duas colunas, e os
-   recolheres **O que o Prumo não calculou** e **O que o Prumo cobre** (a
+   abre o ano (chips) e os seis campos de dinheiro em duas colunas. Na
+   Declaração anual, o recolher **O que o Prumo cobre** (método; a
    contagem "10 calcula · 10 fora"; dentro, cada regra do ano em negrito, a
    frase com os números da tabela do servidor e a fonte em letra miúda, e o que
    fica fora — opções, termo, futuro, exterior, corretora… — com o porquê). Os
@@ -2429,9 +2480,9 @@ direita dele.
    bases ou "informado da nota", o que abateu e o que passa; com a regra, o
    lembrete "confira na nota"; "Informar o valor da nota" abre o campo de
    dinheiro com Salvar e Cancelar, e "Voltar para a regra" desfaz) e as dúvidas
-   daquele mês. **O que o Prumo não calculou** (recolhido, com a contagem):
-   cada item do livro ou dos proventos que ficou fora, com ticker, data, valor
-   e o motivo em uma frase.
+   daquele mês. **O que ficou fora da conta** (aberto, o título conta os itens;
+   um em cada página, ver o começo desta seção): cada item do livro ou dos
+   proventos que ficou fora, com ticker, data, valor e o motivo em uma frase.
 7. **Pontos a confirmar com contador**: as dúvidas de `docs/ir.md` § 5 são um
    **ⓘ azul** (`DoubtTip`) ao lado do número ou do bloco que elas mexem (o
    isentômetro, os títulos da declaração); o nome do botão diz do que se trata
@@ -2668,7 +2719,14 @@ independente e "Todas" é a soma, só de leitura.
   "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
   proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
-- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`): "Nova carteira" cria
+- **Carteira › Gerenciar carteiras** (`PortfoliosSettings`), em hierarquia:
+  **"Suas carteiras"** primeiro e na largura inteira; embaixo, num bloco com
+  título ("Imposto de renda e importação da B3"), os dois ajustes raros em
+  painéis menores (`compact`, título `h3`), cada um com uma frase do para quê:
+  "Titulares do IR" ("Para a carteira de outro CPF, como a de um familiar, ter
+  o imposto apurado à parte.") e "Corretoras na importação da B3" ("Para as
+  linhas de cada corretora irem direto para a carteira certa quando você
+  importa da B3."). "Nova carteira" cria
   (`POST /portfolios`: no fim da ordem, no IR do "Eu"; nome repetido vira "Já
   existe uma carteira com esse nome"); com a segunda, o seletor aparece. No
   limite (`can_create: false`, 20 carteiras com as arquivadas), o botão fica
@@ -2852,3 +2910,7 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | O anel das Metas é neutro enquanto a soma não fecha, verde ao fechar 100% e vermelho ao passar; o estalo de escala acontece só quando a soma fecha (não a cada abertura da tela) e o traço obedece a "menos movimento". Sem brilho. | O dourado do painel é do botão "Salvar"; o fechamento é o momento expressivo da tela; filtro persistente em painel com vidro repinta errado. |
 | 2026-12-01 | Em "Tudo", o nome da função está em tinta de texto (não dourado), a linha inteira é o alvo (seta à direita, fundo e dourado só ao apontar ou focar), cada grupo abre com um filete e o ícone da área vai numa pastilha neutra. O trecho achado pela busca fica marcado (`<mark>`), no mapa de funções e no Glossário. | Sessenta nomes dourados em quatro colunas eram uma parede de texto; a hierarquia agora é nome, o que faz, onde fica. O destaque diz por que aquele resultado apareceu. |
 | 2026-12-01 | No Glossário, a sigla vai em fonte de título, o nome por extenso ao lado, em tinta apagada; o título do grupo corre num filete; o termo pedido no endereço ganha superfície elevada e um lampejo dourado de 480 ms. | 86 termos em colunas sem hierarquia; o lampejo diz para onde olhar depois do salto da busca. |
+| 2026-12-01 | Impostos em duas páginas: Imposto do mês e Declaração anual; o que ficou fora da conta, aberto, em cada uma. | Três tarefas numa tela de 5,4 alturas; a declaração, que se procura em abril, estava a quatro telas de rolagem (decisão do dono: tela longa vira páginas). |
+| 2026-12-01 | Calculadoras: o título é a pergunta, o resultado é o primeiro painel (antes das premissas, também no celular) e a reserva abre com um gasto de exemplo. | O dono reclamou que elas ficavam escondidas; no celular o número estava uma tela abaixo dos campos, e a reserva abria zerada, sem resposta. |
+| 2026-12-01 | Importar da B3 com os passos numerados e nomeados no alto, o de agora marcado; a prévia empilha no celular. | A pessoa não via em que passo estava; a tabela rolava 637 px de lado no celular. |
+| 2026-12-01 | Premissas de cada objetivo em uma linha à vista, todas no ⓘ; um "como ler" só para as curvas da página. | 18 linhas de premissa com três objetivos; o mesmo texto de leitura repetido em cada cartão seria ruído (decisão do dono: linha-resumo + ⓘ). |

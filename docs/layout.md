@@ -240,7 +240,7 @@ Tokens em `styles/tokens.css`:
 | Use | Quando | Exemplo |
 |---|---|---|
 | **ⓘ toggletip** (`InfoTip`, `Toggletip`) | Explicação de uma a três frases, que a pessoa lê uma vez: como se calcula, de onde vem, o que um termo quer dizer, a ressalva fixa. Nunca o único lugar de um número ou de uma ação. | "Renda dos últimos 12 meses ÷ o que você pagou", a fórmula do Bazin, "Hoje é parcial", o porquê de uma regra, a nota de que o índice saiu até tal data. |
-| **Recolher** (`Disclosure`, `<details>`) | Conteúdo secundário com várias linhas ou valores: listas, a conta parcela a parcela, o que está ok. Fechado, a frase diz o que tem dentro e quantos. | "8 regras ok", "Como cada mês foi apurado", "De onde vem esse caixa", "O que o Prumo não calculou (3)". |
+| **Recolher** (`Disclosure`, `<details>`) | Conteúdo secundário com várias linhas ou valores: listas, a conta parcela a parcela, o que está ok. Fechado, a frase diz o que tem dentro e quantos. | "8 regras ok", "Como cada mês foi apurado", "De onde vem esse caixa", "O que o Prumo cobre (10 calcula · 10 fora)". |
 | **Folha** (`Sheet`) | Editar, confirmar, um formulário, ou o detalhe inteiro de um item (que tem as próprias seções). | Ativo, lançar provento, objetivo, definir teto. |
 | **Termo** (`Term`) | A sigla ou o jargão do rótulo, do cabeçalho de coluna ou do subtítulo: o que é e como ler, pelo glossário. Uma vez por bloco, nunca em cada valor. | "P/VP", "DY 12m", "a.a.", "p.p.", "Volatilidade". |
 | **Como ler** (`HowToRead`) | A leitura de uma análise: o que o número da pessoa significa, o que se mede e como ler a escala. À vista, embaixo do gráfico. | Os painéis do Risco. |
@@ -1311,3 +1311,29 @@ Capturas, ao lado do repositório: `layout-shots/ux-f0-antes` e `-depois` (e os
 `ux-f0-icones-antes.png` e `-depois.png`. Movimento provado por sonda
 (`pw-aporte/f0-probe.mjs`): valor cru por quadro a partir do gesto, com e sem
 "menos movimento".
+## 17. Revisão de usabilidade, fase 2: Planejar, Impostos, Importar e Carteiras (F5)
+
+A estrutura está em [design.md](design.md) (§§ 7, 9, 10 e 14) e em
+[projecao.md](projecao.md) ("Calculadoras"). Medida na demonstração, escuro e claro,
+`layout-shots/ux-f5-antes[-claro]` × `ux-f5-depois[-claro]` (altura ÷ janela):
+
+| Tela | 1440 antes | 1440 depois | 390 antes | 390 depois |
+|---|---|---|---|---|
+| Impostos (antes uma tela; agora Imposto do mês) | 4,68 | 1,48 | 12,82 | 3,90 |
+| Impostos › Declaração anual (nova; antes era o fim da mesma tela) | — | 3,87 | — | 10,66 |
+| Planejar › Objetivos | 1,25 | 1,22 | 3,34 | 3,39 |
+| Calculadoras (juros, reserva, renda, número mágico) | 1,02 | 1,02 | 1,69–2,25 | 1,67–2,23 |
+| Importar da B3 › prévia | 2,05 | 2,09 | 3,60 | 4,96 |
+| Gerenciar carteiras | 1,02 | 1,02 | 1,82 | 1,86 |
+
+- **Impostos**: a tarefa do mês cabe em uma tela e meia em 1440; a declaração é
+  página própria, aberta no ano que se entrega agora.
+- **Calculadoras**: a altura não muda; muda a ordem. No celular, o título do resultado
+  termina a ~397 px (antes, na reserva, ~980 px, abaixo da dobra), acima do primeiro
+  campo, nas quatro (sonda `pw-aporte/f5/dobra.cjs`).
+- **Prévia da importação**: no celular, a tabela empilha e a rolagem lateral de
+  637 px some; a página fica mais alta (3,60 → 4,96), o preço de não esconder coluna
+  nenhuma. No iPad em pé (1024) ela ainda rola 107 px por dentro, como antes.
+- **Objetivos**: as premissas viram uma linha por cartão; o "como ler" das curvas
+  (um só, embaixo da grade) devolve quase toda a altura que a linha poupou.
+
