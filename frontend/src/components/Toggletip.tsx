@@ -22,8 +22,11 @@ function edgeShift(rect: DOMRect, viewportWidth: number): number {
 }
 
 type ToggletipProps = {
-  /** O nome acessível do gatilho: o que ele é, já com o veredito (não só a cor). */
-  label: string;
+  /**
+   * O nome acessível do gatilho: o que ele é, já com o veredito (não só a cor).
+   * Sem ele, o nome é o texto do próprio gatilho (o termo do glossário, `Term`).
+   */
+  label?: string;
   /** A explicação que abre. */
   content: ReactNode;
   /** O que aparece no gatilho (um chip, um ícone). */

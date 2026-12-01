@@ -67,9 +67,12 @@ async function vitalPanel() {
   return panel;
 }
 
-/** Um dos seis números (o rótulo é o `dt`; o número, a comparação e o link ficam na mesma caixa). */
+/**
+ * Um dos seis números (o rótulo é o `dt`; o número, a comparação e o link ficam na mesma caixa). O rótulo que cita
+ * um termo do glossário e não tem ⓘ próprio é o gatilho do termo, dentro do `dt`.
+ */
 function cell(panel: HTMLElement, label: string) {
-  return within(panel).getByText(label, { selector: "dt" }).closest("div") as HTMLElement;
+  return within(panel).getByText(label, { selector: "dt, dt .term" }).closest("div") as HTMLElement;
 }
 
 const LABELS = ["Rentabilidade", "Oscilação", "Queda desde o pico", "Distância da meta", "Concentração", "Renda 12 meses"];

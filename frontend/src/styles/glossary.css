@@ -1,0 +1,121 @@
+/*
+ * As explicações no lugar (docs/design.md, "Glossário" e "Como ler"): o termo
+ * do glossário (`Term`) e o "como ler" das análises (`HowToRead`). Só
+ * estrutura e tokens: cor, elevação e movimento finos são do acabamento visual.
+ */
+
+/* ================= Termo do glossário ================= */
+
+/* O termo corre no texto: o balão continua ancorado nele. */
+.toggletip:has(> .term) {
+  display: inline;
+  vertical-align: baseline;
+}
+
+/* A marca: um pontilhado discreto sob o texto, na tinta apagada. O texto não
+   muda de cor nem de peso: quem não precisa da explicação lê como antes. */
+.term {
+  position: relative;
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--text-subtle);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+/* O alvo de toque passa do texto sem empurrar nada (como no ⓘ). */
+.term::after {
+  content: "";
+  position: absolute;
+  inset: -12px -4px;
+}
+
+.term:hover,
+.term[aria-expanded="true"] {
+  text-decoration-color: var(--gold-text);
+}
+
+.term-card,
+.term-card__name,
+.term-card__line {
+  display: block;
+}
+
+.term-card + .term-card {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.term-card__name {
+  margin-bottom: 2px;
+}
+
+.term-card__long {
+  color: var(--text-muted);
+}
+
+.term-card__line + .term-card__line {
+  margin-top: 2px;
+}
+
+.term-card__label {
+  font-weight: 600;
+}
+
+/* ================= Como ler ================= */
+
+/* Três linhas, rótulo à esquerda e frase à direita, em fundo afundado e sem
+   moldura: é leitura de apoio, embaixo do gráfico ou do número. */
+.how-to-read {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.how-to-read__row {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.how-to-read dt {
+  color: var(--text-subtle);
+  font-weight: 600;
+}
+
+.how-to-read dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.how-to-read__row--yours dd {
+  color: var(--text);
+}
+
+/* No painel estreito, o rótulo sobe para cima da frase. */
+@container (max-width: 460px) {
+  .how-to-read__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .how-to-read__row + .how-to-read__row {
+    margin-top: var(--space-1);
+  }
+}

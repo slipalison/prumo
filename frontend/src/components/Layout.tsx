@@ -3,6 +3,7 @@ import { cx } from "../lib/cx";
 import { GlassCard } from "./GlassCard";
 import { InfoTip } from "./InfoTip";
 import { useViewSwapHost, ViewSwapProvider } from "./viewSwap";
+import { TermLabel } from "./Term";
 
 /*
  * As primitivas de layout das telas (docs/layout.md). Uma tela redesenhada é
@@ -210,7 +211,8 @@ export function StatStrip({ items, inset = false, className }: Readonly<StatStri
       {items.map((item) => (
         <div key={item.id ?? item.label} className={cx("stat", item.tone && `stat--${item.tone}`)}>
           <dt className="stat__label">
-            {item.label}
+            {/* Com ⓘ próprio, o número já tem a explicação dele; sem, a sigla do rótulo ganha a do glossário. */}
+            {item.info ? item.label : <TermLabel>{item.label}</TermLabel>}
             {item.info && <InfoTip label={`Sobre ${item.label}`}>{item.info}</InfoTip>}
           </dt>
           <dd className="stat__value">{item.value}</dd>

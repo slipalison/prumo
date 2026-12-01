@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "../lib/cx";
 import { IconAlert, IconCheck, IconClose, IconInfo } from "./icons";
+import { TermLabel } from "./Term";
 
 export type DataColumn<T> = {
   key: string;
@@ -109,7 +110,7 @@ export function DataTable<T>({
                 className={cx(ALIGN[column.align ?? "start"], column.wideOnly && "is-wide-only")}
                 style={column.width ? { width: column.width } : undefined}
               >
-                {column.header ?? column.label}
+                {column.header ?? <TermLabel>{column.label}</TermLabel>}
               </th>
             ))}
           </tr>
