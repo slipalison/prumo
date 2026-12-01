@@ -1268,8 +1268,9 @@ lugar"). O que muda no layout:
   conteúdo): as páginas de toda área, Ajustes inclusive, ficam na mesma linha
   de abas no alto. As telas de Ajustes ganham essa largura de volta.
 - **As calculadoras deixaram de ficar embaixo dos Objetivos**: a tela de
-  Objetivos encurta (1,97 → 1,25 tela em 1440 px; 5,19 → 3,22 no celular, na demonstração) e
-  cada calculadora abre na primeira dobra da própria página.
+  Objetivos encurta (1,97 → 1,25 tela em 1440 px; 5,19 → 3,34 no celular, na
+  demonstração) e cada calculadora cabe em uma tela de 1440 px (1,02) e em
+  duas no celular (2,07; antes ficava no fim de uma tela de 5,06).
 - Os nomes das tabelas de medida das seções anteriores são os da época
   ("Ajustes › Objetivos", "Ajustes › Impostos", "Ajustes › Importar da B3"):
   hoje são Planejar › Objetivos, Impostos e Carteira › Importar da B3. O
