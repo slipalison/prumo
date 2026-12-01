@@ -491,3 +491,10 @@
   display: flex;
   flex: none;
 }
+
+/* Estreito (celular): a corretora em cima, a carteira embaixo, sem quebrar o nome no meio. */
+@container (max-width: 460px) {
+  .institution-list__item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
