@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, expect, it } from "vitest";
 import { TermText } from "./TermText";
 
@@ -32,5 +33,26 @@ describe("TermText", () => {
     );
     expect(screen.getAllByRole("button", { name: "ROE" })).toHaveLength(1);
     expect(seen.has("roe")).toBe(true);
+  });
+
+  it("quem marcou o termo continua marcando quando a frase é desenhada de novo", () => {
+    // O `StrictMode` desenha cada componente duas vezes, e o bloco pode guardar
+    // o conjunto entre desenhos: a marca não pode sumir no segundo.
+    const seen = new Set<string>();
+    const view = (
+      <StrictMode>
+        <TermText seen={seen}>ROE de 10% ou mais</TermText>
+        <TermText seen={seen}>lucro e ROE positivos</TermText>
+      </StrictMode>
+    );
+    const { rerender } = render(view);
+    expect(screen.getAllByRole("button", { name: "ROE" })).toHaveLength(1);
+    rerender(view);
+    expect(screen.getAllByRole("button", { name: "ROE" })).toHaveLength(1);
+  });
+
+  it("aceita os pedaços já calculados por quem monta o bloco", () => {
+    render(<TermText pieces={["lucro e ", { id: "roe", text: "ROE" }, " positivos"]} />);
+    expect(screen.getByRole("button", { name: "ROE" })).toBeInTheDocument();
   });
 });
