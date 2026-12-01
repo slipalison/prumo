@@ -174,7 +174,9 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   reticências. Cada item tem 52 px de altura: as dez áreas cabem em 900 px de
   janela, e numa janela mais baixa a lista rola por dentro.
 - As páginas da área ficam numa linha de abas no alto do conteúdo (`SubNav`,
-  44 px): é a única altura que a navegação em dois níveis custa à tela.
+  44 px): é a única altura que a navegação em dois níveis custa à tela. No
+  celular a linha quebra em vez de rolar de lado (até três linhas, em Planejar):
+  o nome de toda página fica à vista.
 - Tela que ainda não foi redesenhada fica na coluna de antes (1100 px,
   `--content-legacy`). Tela redesenhada declara `<Page>` e ganha a largura
   larga (`.main:has(.page)`).

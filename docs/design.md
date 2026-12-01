@@ -718,9 +718,10 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   por ela que se chegou) e a subnavegação diz o nome da área.
 - **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
   do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
-  (`aria-current="page"` e o traço dourado). Estreita, rola de lado com a página
-  de agora trazida à vista e as bordas esmaecidas. Área de uma página só
-  (Aportar, Impostos) não tem a linha. As abas são texto com traço, não pílula
+  (`aria-current="page"` e o traço dourado). Estreita, a linha **quebra** em vez
+  de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar,
+  Impostos) não tem a linha. As abas são texto com traço, não pílula
   cheia: o dourado cheio é do trilho e do botão principal da tela.
 - **A primeira página** de uma área de mesmo sentido mora no endereço da área
   (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
