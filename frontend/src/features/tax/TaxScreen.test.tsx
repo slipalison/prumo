@@ -329,10 +329,11 @@ describe("Impostos", () => {
   });
 
   it("mostra o que o Prumo cobre, com a regra e a fonte, e o que fica fora com o porquê", async () => {
-    const { user } = await openDeclaration();
+    await openDeclaration();
     const fold = screen.getByRole("region", { name: "O que o Prumo cobre" });
-    await waitFor(() => expect(fold).toHaveTextContent("10 calcula · 10 fora"));
-    await user.click(within(fold).getByText("O que o Prumo cobre"));
+    // Aberto, no fim da declaração: a contagem fica no subtítulo e as listas, à vista.
+    await waitFor(() => expect(fold).toHaveTextContent("10 itens calculados em 2026 e 10 fora da conta"));
+    expect(fold.querySelector("details")).toBeNull();
     const covered = await within(fold).findByRole("list", { name: "O que o Prumo calcula em 2026" });
     const dayTrade = within(covered).getByText("Day trade").closest("li");
     expect(dayTrade).toHaveTextContent(/20%, sem a isenção das ações, com prejuízo em conta separada e 1% retido/);
@@ -358,9 +359,8 @@ describe("Impostos", () => {
         ),
       ),
     );
-    const { user } = await openDeclaration();
+    await openDeclaration();
     const fold = screen.getByRole("region", { name: "O que o Prumo cobre" });
-    await user.click(within(fold).getByText("O que o Prumo cobre"));
     expect(await within(fold).findByText(/Algo deu errado do nosso lado/)).toBeInTheDocument();
     expect(within(fold).getByRole("list", { name: "O que o Prumo não calcula" })).toBeInTheDocument();
   });

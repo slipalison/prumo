@@ -54,7 +54,7 @@ export function PortfoliosSettings() {
   return (
     <Page className="portfolios-settings">
       <PageHeader
-        title="Carteiras"
+        title="Gerenciar carteiras"
         summary={
           active.length > 1
             ? `${active.length} carteiras ativas, cada uma com metas, ativos, caixa e livro próprios; "Todas" mostra a soma.`

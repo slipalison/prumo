@@ -97,11 +97,11 @@ describe("Endereços antigos", () => {
     ["ajustes/objetivos", "Para onde a carteira vai?", "#/planejar/objetivos"],
     ["ajustes/impostos", "Quanto devo de imposto?", "#/impostos"],
     ["ajustes/importar-b3", "Importar da B3", "#/carteira/importar-b3"],
-    ["ajustes/carteiras", "Carteiras", "#/carteira/gerenciar"],
+    ["ajustes/carteiras", "Gerenciar carteiras", "#/carteira/gerenciar"],
     ["analise/comparar?ativos=ITSA4", "Como os ativos escolhidos se comparam?", "#/mercado/comparar?ativos=ITSA4"],
     ["analise/rastreador", "Que papéis da B3 passam nos seus critérios?", "#/mercado/rastreador"],
     ["analise/seguidos", "Como estão os ativos que você segue?", "#/mercado/seguidos"],
-    ["renda/agenda", "Agenda da carteira", "#/agenda"],
+    ["renda/agenda", "O que vem para os seus ativos?", "#/agenda"],
   ])("#/%s continua abrindo e troca o endereço pelo novo", async (old, heading, address) => {
     renderApp(old);
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("Endereços antigos", () => {
   });
 
   it.each([
-    ["agenda", "Agenda da carteira"],
+    ["agenda", "O que vem para os seus ativos?"],
     ["desempenho/risco", "Sua carteira oscila mais que o Ibovespa?"],
     ["analise/resultados", "Como foi o último trimestre das suas empresas?"],
     ["ajustes/alertas", "Alertas no Telegram"],
@@ -157,7 +157,7 @@ describe("Navegação em dois níveis", () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(within(main()).getByRole("link", { name: "Agenda" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Agenda da carteira" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "O que vem para os seus ativos?" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/agenda");
     expect(document.title).toBe("Eventos · Agenda · Prumo");
     expect(within(main()).getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");

@@ -20,7 +20,7 @@ const switcher = () => screen.getByRole("button", { name: /Trocar de carteira/ }
 
 async function openSettings() {
   const view = renderScopedApp("ajustes/carteiras");
-  expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Gerenciar carteiras", level: 1 })).toBeInTheDocument();
   return view;
 }
 

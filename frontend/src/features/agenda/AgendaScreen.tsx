@@ -3,7 +3,6 @@ import { useAgenda } from "../../api/agenda";
 import type { Agenda, AgendaEvent, AgendaEventType } from "../../api/agendaTypes";
 import { errorMessage } from "../../api/client";
 import type { AssetClass, Portfolio } from "../../api/types";
-import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
@@ -132,7 +131,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
   return (
     <Page className="agenda">
       <PageHeader
-        title="Agenda da carteira"
+        title="O que vem para os seus ativos?"
         summary={summary}
         infoLabel="Sobre a Agenda"
         info={
@@ -435,8 +434,10 @@ const eventCount = (n: number) => `${n} ${n === 1 ? "evento" : "eventos"}`;
 
 /**
  * Os próximos 30 dias: hoje no topo (sempre, mesmo sem evento: é o "você está
- * aqui"), os dias que vêm em ordem e, acima de hoje, o que já passou neste mês
- * num recolher fechado, que abre na ordem do calendário.
+ * aqui") e os dias que vêm em ordem. O que já passou neste mês fica à vista,
+ * depois, num bloco com título e a contagem: a resposta da tela (o que vem)
+ * continua primeiro, e nada fica recolhido (docs/design.md, "Recolher, cortar
+ * ou apagar conta como tirar").
  */
 function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: AgendaEvent[]; today: string; to: string; narrowed: boolean }>) {
   const days = [...byDay(events).entries()];
@@ -448,15 +449,6 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
 
   return (
     <>
-      {past.length > 0 && (
-        <Disclosure className="agenda-past" summary={`Antes de hoje em ${monthName}`} count={eventCount(pastEvents)}>
-          <ol className="agenda-days">
-            {past.map(([day, list], index) => (
-              <Day key={day} day={day} list={list} today={today} index={index} />
-            ))}
-          </ol>
-        </Disclosure>
-      )}
       <ol className="agenda-days">
         <Day day={today} list={todays} today={today} />
         {coming.map(([day, list], index) => (
@@ -468,6 +460,18 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
           Nada mais até {dayMonth(to)}
           {narrowed ? " com esses filtros" : ""}.
         </p>
+      )}
+      {past.length > 0 && (
+        <section className="agenda-past" aria-label={`Antes de hoje em ${monthName}`}>
+          <h3 className="section-title agenda-past__title">
+            Antes de hoje em {monthName} <span className="agenda-past__count">· {eventCount(pastEvents)}</span>
+          </h3>
+          <ol className="agenda-days">
+            {past.map(([day, list], index) => (
+              <Day key={day} day={day} list={list} today={today} index={index} />
+            ))}
+          </ol>
+        </section>
       )}
     </>
   );

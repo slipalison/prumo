@@ -19,7 +19,7 @@ const TODAY = "2026-11-15";
 async function openAgenda() {
   setAgenda((from, to) => sampleRange(from, to, TODAY), TODAY);
   const rendered = renderApp("agenda");
-  await screen.findByRole("heading", { name: "Agenda da carteira" });
+  await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
   await screen.findByText(/^Nos próximos 30 dias: /);
   return rendered;
 }
@@ -50,7 +50,7 @@ describe("Agenda", () => {
     vi.restoreAllMocks();
   });
 
-  it("abre nos próximos 30 dias, com hoje no topo e o que passou do mês recolhido", async () => {
+  it("abre nos próximos 30 dias, com hoje no topo e o que passou do mês à vista, depois", async () => {
     await openAgenda();
     expect(screen.getAllByRole("link", { name: /Agenda/ }).length).toBeGreaterThan(0);
     const list = timeline();
@@ -61,11 +61,14 @@ describe("Agenda", () => {
     // "datas com" ganha a explicação no lugar, uma vez (o chip e o selo não levam a marca).
     expect(within(answer).getAllByRole("button")).toHaveLength(1);
     expect(within(answer).getByRole("button", { name: "datas com" })).toBeInTheDocument();
-    // O que passou do mês fica num recolher fechado, acima de hoje.
-    const past = within(list).getByText("Antes de hoje em novembro").closest("details") as HTMLDetailsElement;
-    expect(past.open).toBe(false);
-    expect(within(past).getByText("6 eventos")).toBeInTheDocument();
-    // Fora do recolher, o primeiro dia é hoje, e os dias seguem pelo mês que vem.
+    // O que passou do mês fica à vista, num bloco com título e a contagem, depois dos dias que vêm.
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    expect(past.closest("details")).toBeNull();
+    expect(within(past).getByRole("heading", { level: 3, name: /Antes de hoje em novembro · 6 eventos/ })).toBeVisible();
+    expect(within(past).getAllByRole("listitem").length).toBeGreaterThan(0);
+    const today = within(list).getByText("hoje", { selector: ".agenda-day__today" });
+    expect(today.compareDocumentPosition(past) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    // Fora desse bloco, o primeiro dia é hoje, e os dias seguem pelo mês que vem.
     const days = within(list)
       .getAllByRole("heading", { level: 3 })
       .filter((heading) => !past.contains(heading));

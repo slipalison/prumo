@@ -17,7 +17,7 @@ beforeEach(() => {
 /** Agenda › Notícias dos seus ativos, pela subnavegação da Agenda. */
 async function openNews() {
   const rendered = renderApp("agenda");
-  await screen.findByRole("heading", { name: "Agenda da carteira" });
+  await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
   const pages = screen.getByRole("navigation", { name: "Páginas de Agenda" });
   await rendered.user.click(within(pages).getByRole("link", { name: "Notícias dos seus ativos" }));
   await screen.findByRole("heading", { level: 1, name: "O que saiu sobre os seus ativos?" });
@@ -49,7 +49,7 @@ describe("Agenda › Notícias dos seus ativos", () => {
   it("a Agenda não tem mais a visão Notícias no seletor; a escolha antiga lembrada abre na linha do tempo", async () => {
     window.localStorage.setItem(VIEW_CHOICE_PREFIX + AGENDA_VIEW_KEY, "news");
     renderApp("agenda");
-    await screen.findByRole("heading", { name: "Agenda da carteira" });
+    await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
     const views = screen.getByRole("group", { name: "Como ver a agenda" });
     expect(within(views).getAllByRole("button").map((b) => b.textContent)).toEqual(["Linha do tempo", "Calendário"]);
     expect(within(views).getByRole("button", { name: "Linha do tempo" })).toHaveAttribute("aria-pressed", "true");

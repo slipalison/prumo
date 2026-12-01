@@ -179,7 +179,7 @@ describe("várias carteiras: a escolha da carteira", () => {
     await user.click(switcher());
     await user.click(screen.getByRole("menuitem", { name: "Gerenciar carteiras…" }));
     expect(window.location.hash).toBe("#/carteira/gerenciar");
-    expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Gerenciar carteiras", level: 1 })).toBeInTheDocument();
   });
 
   it("servidor de antes das carteiras: sem prefixo e sem seletor", async () => {
@@ -270,7 +270,7 @@ describe("várias carteiras: \"Todas\"", () => {
     act(() => {
       window.location.hash = "#/ajustes/carteiras";
     });
-    expect(await screen.findByRole("heading", { name: "Carteiras", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Gerenciar carteiras", level: 1 })).toBeInTheDocument();
   });
 
   it("a Análise em \"Todas\" mostra os fatos e só lê as regras; sem escolher teto", async () => {

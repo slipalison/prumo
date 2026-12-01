@@ -1,9 +1,8 @@
 import { errorMessage } from "../../api/client";
 import type { Analysis } from "../../api/analysisTypes";
-import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
-import { Grid, Page, PageHeader } from "../../components/Layout";
+import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Plumb } from "../../components/Plumb";
 import { Skeleton } from "../../components/Skeleton";
@@ -170,16 +169,21 @@ const ORIGIN: Record<string, string> = {
   cvm_reits: "informe mensal de FII da CVM (tipo pelo balanço do fundo)",
 };
 
-/** De onde vêm os dados: recolhido no fim, com o aviso de falha à mostra na frase fechada. */
+/**
+ * De onde vêm os dados: aberto, no fim da tela, com o aviso de falha no
+ * subtítulo. São quatro linhas, e dizem por que um ativo não entra nas regras
+ * de setor (docs/design.md, "Recolher, cortar ou apagar conta como tirar").
+ */
 function SourcesCard({ analysis }: Readonly<{ analysis: Analysis }>) {
   const failing = analysis.sources.filter((source) => source.failing).length;
 
   return (
-    <GlassCard as="section" className="panel panel--compact analysis__sources" aria-label="De onde vêm os dados">
-      <Disclosure
-        summary="De onde vêm os dados"
-        count={failing > 0 ? `${failing} ${plural(failing, ["fonte falhou", "fontes falharam"])}` : undefined}
-      >
+    <Panel
+      compact
+      className="analysis__sources"
+      title="De onde vêm os dados"
+      subtitle={failing > 0 ? `${failing} ${plural(failing, ["fonte falhou", "fontes falharam"])}` : undefined}
+    >
         <ul className="source-list">
           {analysis.sources.map((source) => (
             <li key={source.source}>
@@ -210,7 +214,6 @@ function SourcesCard({ analysis }: Readonly<{ analysis: Analysis }>) {
             {analysis.unclassified_count === 1 ? "" : "m"} nas regras de setor.
           </p>
         )}
-      </Disclosure>
-    </GlassCard>
+    </Panel>
   );
 }

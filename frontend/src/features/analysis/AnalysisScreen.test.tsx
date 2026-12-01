@@ -600,11 +600,11 @@ describe("tela Análise", () => {
   });
 
   it("diz de onde vêm os dados, quando foram buscados e o que ficou de fora", async () => {
-    const { user } = await openAnalysis();
+    await openAnalysis();
     const sources = card("De onde vêm os dados");
-    // Recolhido no fim; sem falha, a frase fechada não tem contagem.
+    // Aberto no fim da tela; sem falha, o subtítulo não tem contagem.
     expect(sources.queryByText(/falh/)).not.toBeInTheDocument();
-    await user.click(sources.getByText("De onde vêm os dados"));
+    expect(document.querySelector("main details")).toBeNull();
     expect(sources.getByText(/Classificação Setorial da B3/)).toBeInTheDocument();
     expect(sources.getByText(/informe mensal de FII da CVM/)).toBeInTheDocument();
     expect(sources.getAllByText(/Atualizado/)).toHaveLength(2);
@@ -623,11 +623,10 @@ describe("tela Análise", () => {
         { source: "cvm_reits", asset_class: "br_reits", updated_at: "2026-11-21T09:00:00Z", failing: true },
       ],
     };
-    const { user } = await openAnalysis();
+    await openAnalysis();
     const sources = card("De onde vêm os dados");
-    // A falha aparece já na frase fechada.
+    // A falha aparece no subtítulo, sob o título.
     expect(sources.getByText("2 fontes falharam")).toBeInTheDocument();
-    await user.click(sources.getByText("De onde vêm os dados"));
     expect(sources.getByText(/Ainda não buscado\./)).toBeInTheDocument();
     expect(sources.getAllByText(/A última busca falhou/)).toHaveLength(2);
     expect(sources.getByText(/A última busca falhou; vale a anterior/)).toBeInTheDocument();

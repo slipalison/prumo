@@ -198,9 +198,16 @@
   transition: opacity var(--dur-fast);
 }
 
-/* O que passou do mês, recolhido acima de hoje. */
-.agenda-past > .disclosure__body {
-  padding-block: var(--space-2) var(--space-4);
+/* O que passou do mês, à vista depois dos dias que vêm, com título e a contagem. */
+.agenda-past {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.agenda-past__count {
+  color: var(--text-muted);
+  font-weight: inherit;
 }
 
 .agenda-days {
