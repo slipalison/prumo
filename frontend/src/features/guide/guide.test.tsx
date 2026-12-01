@@ -113,7 +113,7 @@ describe("Tudo (o mapa das funções)", () => {
       }
     }
     const inAsset = screen.getByRole("region", { name: "Em cada ativo" });
-    expect(within(inAsset).getByRole("link", { name: "Lançamentos" })).toHaveAttribute("href", "#/carteira");
+    expect(within(inAsset).getByRole("link", { name: "Lançamentos" })).toHaveAttribute("href", "#/carteira?aba=lancamentos");
     const everywhere = screen.getByRole("region", { name: "Em toda tela" });
     expect(within(everywhere).getByText("O olho, junto do tema")).toBeInTheDocument();
   });

@@ -307,7 +307,10 @@ describe("a folha do ativo", () => {
     const asset = getDb().assets.find((a) => a.symbol === "KNRI11");
     expect(asset).toBeDefined();
     await user.click(await screen.findByRole("button", { name: /Editar Kinea Renda Imobiliária|Kinea Renda Imobiliária/ }));
+    // A folha do ativo tem as partes em abas: o número mágico mora em Proventos; as notícias, em Notícias.
+    await user.click(await screen.findByRole("tab", { name: "Proventos" }));
     expect(await screen.findByRole("heading", { name: "Número mágico" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Notícias" }));
     expect(await screen.findByRole("heading", { name: "Notícias" })).toBeInTheDocument();
     expect(await screen.findByText("3 notícias de KNRI11 nos últimos 30 dias")).toBeInTheDocument();
   });

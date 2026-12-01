@@ -76,6 +76,8 @@ async function openSection(symbol: RegExp, name: string) {
   await screen.findByRole("heading", { name: "A carteira está na meta?" });
   await rendered.user.click(screen.getByRole("button", { name: symbol }));
   const dialog = await screen.findByRole("dialog", { name });
+  // A folha do ativo tem as partes em abas (Carteira, F1 da revisão de usabilidade).
+  await rendered.user.click(within(dialog).getByRole("tab", { name: "Fundamentos" }));
   const section = within(dialog).getByRole("region", { name: "Fundamentos" });
   return { ...rendered, dialog, section };
 }
@@ -180,6 +182,7 @@ describe("Fundamentos na folha do ativo", () => {
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: /KNRI11/ }));
     const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    await user.click(within(dialog).getByRole("tab", { name: "Fundamentos" }));
     const fundSection = within(dialog).getByRole("region", { name: "Fundamentos" });
     expect(await within(fundSection).findByText("P/VP")).toBeInTheDocument();
     expect(value(fundSection, "Valor patrimonial por cota")).toHaveTextContent(MASK_BRL);
@@ -373,6 +376,7 @@ describe("Fundamentos na folha do ativo", () => {
     // O FII sem entrada ainda está sendo buscado.
     await user.click(await screen.findByRole("button", { name: /KNRI11/ }));
     const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    await user.click(within(dialog).getByRole("tab", { name: "Fundamentos" }));
     expect(await within(dialog).findByText(UNSUPPORTED_TEXT.pending)).toBeInTheDocument();
   });
 

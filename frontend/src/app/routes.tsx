@@ -25,6 +25,7 @@ import { ScreenerScreen } from "../features/market/ScreenerScreen";
 import { NewsScreen } from "../features/news/NewsScreen";
 import { ObjectivesScreen } from "../features/objectives/ObjectivesScreen";
 import { PerformanceScreen } from "../features/performance/PerformanceScreen";
+import { CompositionScreen } from "../features/portfolio/CompositionScreen";
 import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
 import { PortfoliosSettings } from "../features/portfolios/PortfoliosSettings";
 import { ResultsScreen } from "../features/results/ResultsScreen";
@@ -72,7 +73,7 @@ export const NAV_AREAS = [
       {
         id: "posicoes",
         label: "Posições",
-        description: "Cada classe contra a meta, os ativos com quantidade, preço médio e nota, o dia, os setores, a concentração e o histórico de aportes.",
+        description: "A carteira está na meta? A distância de cada classe, o resumo do patrimônio e do dia, os ativos com quantidade, preço médio e nota, as altas e baixas de hoje e o histórico de aportes.",
         keywords: [
           "ativos",
           "adicionar ativo",
@@ -83,12 +84,10 @@ export const NAV_AREAS = [
           "checklist",
           "teto",
           "preço médio",
-          "setores",
-          "concentração",
-          "lucro e prejuízo",
-          "composição",
           "distância da meta",
+          "patrimônio",
           "altas e baixas",
+          "histórico de aportes",
           "compartilhar",
           "transferir para outra carteira",
           "fundamentos",
@@ -96,6 +95,24 @@ export const NAV_AREAS = [
           "imóveis do fundo",
         ],
         Screen: PortfolioScreen,
+      },
+      {
+        id: "composicao",
+        label: "Composição",
+        description: "Do que a carteira é feita: o diagrama das classes, setores e ativos, os setores de cada classe, a concentração, quem está no lucro e no prejuízo e a distância da meta mês a mês.",
+        keywords: [
+          "composição",
+          "diagrama",
+          "sankey",
+          "setores",
+          "tipo de fundo",
+          "segmento",
+          "concentração",
+          "lucro e prejuízo",
+          "distância da meta no tempo",
+          "histórico da meta",
+        ],
+        Screen: CompositionScreen,
       },
       {
         id: "importar-b3",

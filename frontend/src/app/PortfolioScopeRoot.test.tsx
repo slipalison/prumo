@@ -318,7 +318,7 @@ describe("várias carteiras: \"Todas\"", () => {
     useTwoPortfolios();
     seedReserve();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
-    renderScopedApp("carteira");
+    renderScopedApp("carteira/composicao");
     expect(await screen.findByText(/Em Todas não há meta: cada carteira tem as suas. Abra uma carteira/)).toBeInTheDocument();
   });
 

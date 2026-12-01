@@ -523,8 +523,7 @@ esconder informação que ele usa.
 
 - **Nada de análise recolhido por padrão.** Matriz, tabela, conta da
   projeção, altas e baixas do dia e composição ficam abertas. `Disclosure`
-  só para o que a pessoa pediu para recolher (o Sankey da Carteira), para o
-  que é ajuste ou método de uso raro ("Trocar premissas", "De onde vem esse
+  só para o que é ajuste ou método de uso raro ("Trocar premissas", "De onde vem esse
   caixa", "Como cada mês foi apurado") e para detalhe por linha que já existia
   recolhido (a projeção "Por ativo").
 - **Tabela inteira.** Nada de "mostrar os outros N": a tabela traz todas as
@@ -687,6 +686,9 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
 | **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
@@ -854,7 +856,8 @@ sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
    - **Caixa**, logo abaixo do campo, quando há saldo: "+ R$ 812 em caixa —
      **Incluir**". Incluir soma o saldo ao valor digitado; "Tirar" desfaz; digitar
      um valor menor que o caixa incluído desfaz a inclusão (o caixa nunca passa
-     do aporte). Um recolher, "De onde vem esse caixa", diz quanto vem de
+     do aporte). Na mesma linha do caixa, o botão "De onde vem" (nome
+     acessível "De onde vem esse caixa", `aria-expanded`) abre embaixo quanto vem de
      proventos recebidos e de vendas, quanto os aportes já usaram e os movimentos
      mais novos, cada um com o sinal escrito. Um ⓘ na linha do caixa ("Como o
      caixa entra no aporte") diz desde que dia a conta vale e lembra que, para
@@ -863,6 +866,9 @@ sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
      caixa" e o saldo baixa. Com o aporte parcial (só parte do plano
      registrada) o caixa é gasto primeiro e nunca passa do registrado: `cash_used`
      = o menor entre o caixa incluído e a soma dos marcados.
+   - Com o valor zerado, uma frase sob o campo diz por que "Calcular" está
+     desligado ("Digite quanto vai aportar para ver o que comprar"; é a
+     descrição acessível do botão) e sai assim que há valor.
 3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte.
 4. Botão **Calcular** (Enter também calcula). Com o plano na tela, ele vira
    **Recalcular**, secundário (contorno, sem dourado): a ação principal passa a
@@ -905,7 +911,10 @@ sem endereço antigo a redirecionar: antes eram o fim de `#/analise`.
      nome existe em todo cartão (vazia no título do Tesouro), então o valor e
      as cotas caem na mesma altura lado a lado; as referências "Sem teto" e o
      "Comprei" vão para o rodapé do cartão.
-   - Abaixo, dois painéis lado a lado: **Avisos (N)** e **Seus objetivos**.
+   - Abaixo, dois painéis lado a lado: **Avisos (N)** e **Seus objetivos**. O
+     subtítulo dos avisos diz do que eles falam ("teto, nota, limite, cotação ou
+     classe sem ativo") e é onde "teto" e "nota" ganham o `Term`, uma vez para o
+     painel; os avisos continuam frases inteiras, sem marca no meio.
    - Avisos em linguagem simples (no painel largo, a ação fica à direita da
      frase, na mesma linha; no estreito, embaixo dela) ("Ações Internacionais está abaixo da meta,
      mas você não tem nenhum ativo lá — R$ 37.800 ficaram sem destino"), cada
@@ -976,18 +985,31 @@ ela entra junto; todas a até **0,5 p.p.** (a mesma folga do selo "abaixo do
 ideal", `IDEAL_TOLERANCE`): "Todas as classes estão na meta". Sem meta
 nenhuma, o resumo diz isso e leva às Metas.
 
-- Layout (docs/layout.md § 7.3): `<Page>` com a pergunta e os botões
+- **Duas páginas** (revisão de usabilidade, F1; decisão do dono: tela longa
+  vira página com nome, nada recolhido): **Carteira › Posições** (`#/carteira`)
+  responde "está na meta?" — a distância da meta, o resumo dos números, as
+  classes com os ativos, as altas e baixas de hoje e o histórico de aportes;
+  **Carteira › Composição** (`#/carteira/composicao`) responde "do que a carteira
+  é feita?" — o diagrama da composição (aberto), os setores de cada classe, a
+  concentração, o lucro × prejuízo por posição e a distância da meta no tempo.
+  O histórico de aportes fica em Posições (aberto, no fim da coluna da direita):
+  é o livro dos aportes e ainda é curto; se crescer a ponto de pesar, vira a
+  página `Carteira › Aportes`.
+- Layout de Posições (docs/layout.md § 7.3 e § 17): `<Page>` com a pergunta e os botões
   **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
-  PDF, `docs/painel.md`) e **Adicionar ativo** (o primário) no cabeçalho, **uma faixa só de cinco números** e, abaixo,
-  a grade `main-aside`: à esquerda um painel por classe; à direita, no topo, a
-  **Distância da meta**, depois as **altas e baixas de hoje** (abertas), os
-  setores, o histórico de aportes recolhido e as classes sem meta e sem ativo
-  (chips). A **Composição** fecha a tela, recolhida (decisão do dono).
-  No DOM (e no celular) a Distância da meta vem antes das classes: é a resposta;
-  com duas colunas ela vai para o topo da direita por `grid-template-areas`.
-  Em 1440×900 a tela mede ~1,65 (antes da revisão 2,06; ~1,37 com as altas e
-  baixas recolhidas, o que o dono contou como tirar).
-- **A faixa** (cartões de vidro, cada um uma região com nome):
+  PDF, `docs/painel.md`) e **Adicionar ativo** (o único primário) no cabeçalho e, abaixo,
+  a grade `main-aside` com quatro áreas: no alto, **a resposta** — a
+  **Distância da meta**, à esquerda — e, ao lado, **o resumo** (os cinco números
+  num bloco só, com a mesma altura); embaixo, um painel por classe à esquerda
+  (com as classes sem meta e sem ativo em chips no fim) e, à direita, as
+  **altas e baixas de hoje** e o **histórico de aportes**, abertos. No DOM e no
+  celular a ordem é a mesma: resposta, resumo, classes, o dia, o histórico.
+  Em 1440×900 a tela mede ~1,9 (antes ~2,6 com a história e a composição
+  embaixo); no celular ~3,8 (antes ~7,0).
+- **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
+  cada número é uma região com nome, sem moldura própria; o patrimônio em
+  destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
+  quatro numa linha quando o bloco passa de 620 px):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
@@ -1003,8 +1025,8 @@ nenhuma, o resumo diz isso e leva às Metas.
     do ideal; some sem nenhum ativo que receba aporte).
   - "Proventos no mês" e "Aporte no mês" **saíram** (decisão do dono): estão na
     Renda e no histórico de aportes.
-  - No celular, duas por linha: patrimônio e resultado do dia na linha inteira,
-    rentabilidade e lucro lado a lado, a Análise embaixo.
+  - No celular, o mesmo bloco, logo abaixo da resposta: o patrimônio na linha
+    inteira e os outros quatro dois a dois.
 - **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
   conclusão do resumo; o subtítulo "Fatia de hoje menos a meta, em p.p.; até
   0,5 p.p. é na meta". Uma barra divergente por classe a partir da meta (o
@@ -1031,15 +1053,22 @@ nenhuma, o resumo diz isso e leva às Metas.
   (`components/privacy.test.tsx`, congelado) lê quantidade e "da classe" no
   próprio botão da linha. Classe sem ativo diz "Tem meta e nenhum ativo." (o
   resto no ⓘ) com o botão Adicionar; classes sem meta e sem ativo ficam numa
-  linha de chips, na coluna da direita.
-- **Setores** (`SectorBreakdown`): o título conta o maior setor da classe
+  linha de chips, depois das classes.
+- **Cabeçalho das colunas**, uma vez por classe, em cima da lista de ativos:
+  "Ativo · Quantidade · preço · PM · Valor · Rentabilidade · Fatia da classe ·
+  ideal · Nota". É onde **PM**, **ideal** e **Nota** ganham o `Term` (uma vez
+  por bloco), em vez de uma marca em cada linha; em "Todas" sai o "ideal". No
+  painel estreito as colunas empilham na linha e o cabeçalho vira uma linha só
+  de rótulos.
+- **Setores** (`SectorBreakdown`, em Carteira › Composição, um painel por
+  classe, abertos também no celular): o título conta o maior setor da classe
   ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
   horizontais ordenadas, cinza, com o maior em dourado ("Outros setores" e
   "Sem setor" no fim, em cinza); a rosca com a lista é a outra visão (chave
   `carteira.setores`). Com um setor só (100%), só a frase, sem desenho.
 - **História da carteira** (`GoalHistoryPanel`, `ConcentrationPanel`,
-  `PositionsResultPanel`; método em `docs/painel.md`), abaixo da grade das
-  classes, abertos: a **distância da meta ao longo do tempo** na largura inteira
+  `PositionsResultPanel`; método em `docs/painel.md`), em Carteira ›
+  Composição, depois do diagrama e dos setores, abertos: a **distância da meta ao longo do tempo** na largura inteira
   (pequenos múltiplos por classe com meta, mesma escala, a meta tracejada; a
   **soma** é a outra visão; o título conta a classe mais longe da meta e o que
   ela fez) e, lado a lado, a **concentração** (hoje: barra empilhada com os cinco
@@ -1048,10 +1077,14 @@ nenhuma, o resumo diz isso e leva às Metas.
   e em R$; destaque neutro, o sinal escrito diz o sentido). Nenhum usa seta ▲▼ (o
   teste de privacidade congelado as proíbe com o olho fechado): a comparação com
   o começo do histórico é escrita em palavras.
-- **Composição** (Sankey), recolhida no fim da tela, na largura inteira: o
-  título conta o maior item do último nível ("Tesouro IPCA+ 2035 é 69,8% da
-  carteira"); o diagrama e as barras empilhadas são as duas visões (chave
-  `carteira.composicao`; no celular só as barras); a tabela num recolher.
+- **Composição** (Sankey), **aberta no alto de Carteira › Composição**
+  (decisão do dono, 2026-12-01: a de deixá-la recolhida deixou de valer), na
+  largura inteira: o título conta o maior item do último nível ("Tesouro IPCA+
+  2035 é 69,8% da carteira"); diagrama, barras empilhadas e **tabela** são as
+  três visões do seletor (chave `carteira.composicao`); no celular o diagrama
+  sai e ficam barras e tabela. A resposta da página (`compositionAnswer`) fica
+  no nível das classes para não repetir o título do diagrama: "10 ativos em 4
+  classes; Renda Fixa é a maior, com 69,8% da carteira".
 - **Atual × ideal por ativo.** Sob cada ativo que recebe aporte (nota > 0 e
   preço), uma barra fina com um traço no ideal, e o texto "25,3% da classe ·
   ideal 30,0%". O ideal é a fatia `nota ÷ soma das notas` que o motor usa
@@ -1079,18 +1112,30 @@ nenhuma, o resumo diz isso e leva às Metas.
   sugerida em chips (troca com um toque), informa a quantidade, pronto. Para
   renda fixa: nome + valor, ou "Tesouro Direto" (busca pelo nome, quantidade
   fracionária, preço automático).
-- Tocar num ativo abre a **folha larga** (`Sheet size="wide"`, ~1,0–1,2 do
-  tamanho da folha; antes 1,9–2,4), em duas colunas: à esquerda o resumo
-  ("Hoje" e a nota ao vivo), a quantidade com stepper, a chave **Usar preço
-  manual** e a linha **Teto de preço** lado a lado, o imposto e o checklist em linhas
-  (pergunta e sim/não na mesma linha; a resposta marcada leva o dourado da
-  escolha do app, igual no Sim e no Não, sem verde nem vermelho) ou o controle de nota manual (0–10) para
-  cripto e renda fixa; à direita os **Lançamentos** e os **Fundamentos**. As
-  dicas (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos,
-  o que são os lançamentos) são ⓘ; a do imposto fica à vista porque muda com a
-  escolha. **Salvar** e **Remover da carteira** ficam numa barra que acompanha a
-  rolagem. A folha do checklist aberta do plano (`RateAssetSheet`) é a mesma.
-  Abaixo de 640 px de largura a folha volta a uma coluna.
+- Tocar num ativo abre a **folha larga** (`Sheet size="wide"`), com as partes
+  em **abas com nome, sempre à vista** (revisão de usabilidade, F1): no alto o
+  resumo ("Hoje", o preço com a origem e a nota ao vivo, que acompanha o
+  checklist de qualquer aba) e a linha de abas — **Posição** (quantidade, "Negociado na B3", imposto; ao
+  lado, preço manual e teto), **Nota** (checklist em linhas, pergunta e sim/não
+  na mesma linha, ou a nota manual 0–10 em cripto e renda fixa), **Lançamentos**
+  (com "Transferir para outra carteira"), e, onde há fonte, **Fundamentos**
+  (indicadores, histórico anual, desconto de holding), **Proventos** (meses em
+  que costuma pagar; no FII, o número mágico), **Notícias** e **Imóveis** (FII).
+  As abas valem pela classe e pelo cadastro (`assetTabs`), nunca pelo dado que
+  ainda vai chegar, para a linha não piscar; parte sem dado diz o porquê no
+  lugar (fundo de papel: "o informe não lista imóveis"). Uma aberta por vez,
+  as outras montadas com `hidden` (o lançamento começado não se perde ao olhar
+  outra aba). Teclado: setas andam e abrem, Home e End vão às pontas. Estreita,
+  a linha de abas quebra em vez de rolar. A folha abre em Posição; aberta para
+  dar nota (do plano ou do cadastro), em Nota. O endereço guarda o ativo e a
+  aba (`#/carteira?ativo=KNRI11&aba=fundamentos`): o mapa de "Tudo" aponta para
+  a aba (`?aba=` sem ativo: a tela diz "Toque num ativo para abrir a folha
+  dele em …"), e fechar a folha limpa o endereço. **Salvar** e **Remover da
+  carteira** ficam na barra que acompanha a rolagem, fora das abas: o que se
+  mudou em Posição e em Nota é gravado junto, de qualquer aba. As dicas
+  (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos, o que são
+  os lançamentos) são ⓘ; a do imposto fica à vista porque muda com a escolha.
+  A folha do checklist aberta do plano (`RateAssetSheet`) é a mesma.
 - Teto de preço: uma linha "Teto de preço" com a explicação curta no ⓘ e, à
   direita, um botão com o teto de agora ("Sem teto", "Graham · R$ 9,50", "Valor
   próprio · R$ 10,00", "Graham · sem valor"; nome acessível "Mudar o teto de

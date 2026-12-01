@@ -55,7 +55,7 @@ function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; mo
   };
 
   return (
-    <GlassCard as="section" className="stat-card stat-card--hero" aria-label="Patrimônio">
+    <section className="stat-card stat-card--hero" aria-label="Patrimônio">
       <span className="stat-card__label">
         Patrimônio
         {change && <InfoTip label="Sobre a variação do patrimônio no mês" align="start">{PATRIMONY_INFO}</InfoTip>}
@@ -88,7 +88,7 @@ function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; mo
           <IconRefresh />
         </button>
       </div>
-    </GlassCard>
+    </section>
   );
 }
 
@@ -107,11 +107,11 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
   );
   if (!current) {
     return (
-      <GlassCard as="section" className="stat-card month-return" aria-label={label}>
+      <section className="stat-card month-return" aria-label={label}>
         {head}
         <strong className="stat-card__value">—</strong>
         <span className="stat-card__detail">Ainda sem dias para medir neste mês.</span>
-      </GlassCard>
+      </section>
     );
   }
   const previous = month.previous_return;
@@ -128,21 +128,21 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
     // e o número leva o tom do próprio sinal.
     const direction = signDirection(current.return_percent, 0.005);
     return (
-      <GlassCard as="section" className="stat-card month-return" aria-label={label}>
+      <section className="stat-card month-return" aria-label={label}>
         {head}
         <strong className={cx("stat-card__value", direction === "above" && "is-up", direction === "below" && "is-down")}>
           <DeltaArrow direction={direction} />
           {formatSignedPercent(current.return_percent, 2)}
         </strong>
         <span className="stat-card__detail">{previousText}</span>
-      </GlassCard>
+      </section>
     );
   }
   // Com o CDI, a comparação com ele é a resposta (como no Desempenho): ela leva a seta e o tom;
   // o número fica sem cor, com o sinal escrito.
   const ofCdi = percentOf(current.return_percent, cdi);
   return (
-    <GlassCard as="section" className="stat-card month-return" aria-label={label}>
+    <section className="stat-card month-return" aria-label={label}>
       {head}
       <strong className="stat-card__value">{formatSignedPercent(current.return_percent, 2)}</strong>
       <span className="stat-card__detail">
@@ -155,16 +155,17 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
         />
       </span>
       <span className="stat-card__detail month-return__previous">{previousText}</span>
-    </GlassCard>
+    </section>
   );
 }
 
 /**
- * A faixa única do topo da Carteira, cinco números: o patrimônio (com a
- * variação do mês), o resultado do dia, a rentabilidade do mês, o lucro total
- * e a Análise (com quantos ativos estão abaixo do ideal). As altas e baixas do
- * dia ficam abertas na coluna ao lado das classes (`TodayPanel`). Proventos e
- * aporte do mês moram na Renda e no histórico de aportes. Cada número diz
+ * O resumo da Carteira, num bloco só (uma moldura, não cinco): o patrimônio em
+ * destaque, com a variação do mês, e quatro números de mesmo peso — o
+ * resultado do dia, a rentabilidade do mês, o lucro total e a Análise (com
+ * quantos ativos estão abaixo do ideal). Vem logo depois da resposta da tela
+ * (a distância da meta): é contexto, não a resposta. As altas e baixas do dia
+ * ficam abertas na coluna ao lado das classes (`TodayPanel`). Cada número diz
  * contra o quê se compara; com os valores ocultos, os reais viram máscara e o
  * sentido deles some.
  */
@@ -173,12 +174,12 @@ export function PortfolioStrip({ portfolio }: Readonly<{ portfolio: Portfolio }>
   const month = monthQuery.data?.as_of == null ? null : monthQuery.data;
 
   return (
-    <div className="portfolio__strip">
+    <GlassCard as="section" className="portfolio__strip" aria-label="Resumo da carteira">
       <PatrimonyCard portfolio={portfolio} month={month} />
       <DayResultCard assets={portfolio.assets} />
       {month && <ReturnCard month={month} />}
       <ProfitSummary profit={portfolio.profit} />
       <AnalysisSummary belowIdeal={hasIdeal(portfolio.assets) ? countBelowIdeal(portfolio.assets) : null} />
-    </div>
+    </GlassCard>
   );
 }

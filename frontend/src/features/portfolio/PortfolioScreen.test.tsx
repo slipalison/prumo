@@ -20,7 +20,7 @@ describe("Carteira", () => {
     // O total conta (CountUp); o texto da região vale durante e depois da contagem.
     await waitFor(() => expect(screen.getByRole("region", { name: "Patrimônio" })).toHaveTextContent(/R\$\s120\.132,23/));
     const fiis = screen.getByRole("region", { name: "Fundos Imobiliários" });
-    expect(within(fiis).getAllByRole("button")).toHaveLength(5);
+    expect(within(fiis).getAllByRole("listitem")).toHaveLength(5);
     // A linha traz tudo: quantidade, valor, rentabilidade, fatia × ideal e nota.
     expect(within(fiis).getByRole("button", { name: /KNRI11/ })).toHaveTextContent(/rentabilidade \+9,2%/);
     expect(within(fiis).getByText(/15 cotas · R\$\s94,55/)).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("Carteira", () => {
     expect(within(panel).getByRole("link", { name: "Defina em Metas" })).toHaveAttribute("href", "#/ajustes/metas");
   });
 
-  it("o histórico de aportes começa recolhido e diz quantos há", async () => {
+  it("o histórico de aportes fica aberto e diz quantos há", async () => {
     getDb().contributions.push({
       id: "c-2",
       created_at: "2026-11-20T15:00:00Z",
@@ -97,8 +97,9 @@ describe("Carteira", () => {
     });
     await openPortfolio();
     const history = screen.getByRole("region", { name: "Histórico de aportes" });
-    await within(history).findByText("1");
-    expect(history.querySelector("details")).not.toHaveAttribute("open");
+    expect(await within(history).findByText("1 aporte registrado, do mais novo para o mais antigo")).toBeInTheDocument();
+    expect(history.querySelector("details")).toBeNull();
+    expect(within(history).getByText("10 TRXF11")).toBeVisible();
   });
 
   it("o texto explicativo da folha mora nos ⓘ: abre no clique e fecha com Esc", async () => {
@@ -153,10 +154,10 @@ describe("Carteira", () => {
     });
     const edit = await screen.findByRole("dialog", { name: "KNCR11" });
     expect(within(edit).getByText("Responda o checklist para o KNCR11 ganhar nota — cada sim soma 1.")).toBeInTheDocument();
-    // O checklist vem antes da quantidade quando a folha abre para dar nota.
-    const checklist = within(edit).getByRole("region", { name: "Checklist" });
-    const editQuantity = within(edit).getByLabelText("Quantidade");
-    expect(checklist.compareDocumentPosition(editQuantity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Aberta para dar nota, a folha abre na aba Nota; a quantidade fica na aba Posição.
+    expect(within(edit).getByRole("tab", { name: "Nota" })).toHaveAttribute("aria-selected", "true");
+    expect(within(edit).getByRole("region", { name: "Checklist" })).toBeVisible();
+    expect(within(edit).getByLabelText("Quantidade")).not.toBeVisible();
   });
 
   it("adiciona renda fixa com nome, valor e nota", async () => {
@@ -458,6 +459,7 @@ describe("Carteira", () => {
     const fiis = screen.getByRole("region", { name: "Fundos Imobiliários" });
     await user.click(within(fiis).getByRole("button", { name: /BTLG11/ }));
     const dialog = await screen.findByRole("dialog", { name: "BTLG11" });
+    await user.click(within(dialog).getByRole("tab", { name: "Nota" }));
     expect(within(dialog).getByText("6 de 6 respondidas")).toBeInTheDocument();
     const question = within(dialog).getByRole("group", { name: "Está negociado com P/VP abaixo de 1?" });
     await user.click(within(question).getByRole("button", { name: "Sim" }));
@@ -480,6 +482,7 @@ describe("Carteira", () => {
     const price = within(dialog).getByLabelText("Preço por unidade");
     await user.clear(price);
     await user.type(price, "5500");
+    await user.click(within(dialog).getByRole("tab", { name: "Nota" }));
     await user.click(within(dialog).getByRole("switch", { name: /Definir a nota na mão/ }));
     expect(within(dialog).queryByRole("group", { name: /regiões de alta demanda/ })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Nota de confiança (0 a 10)"), { target: { value: "0" } });
@@ -506,6 +509,7 @@ describe("Carteira", () => {
     const dialog = await screen.findByRole("dialog", { name: "TRXF11" });
     expect(within(dialog).getByText(/R\$\s50,00 ·\s+preço manual/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("switch", { name: /Usar preço manual/ }));
+    await user.click(within(dialog).getByRole("tab", { name: "Nota" }));
     await user.click(within(dialog).getByRole("switch", { name: /Definir a nota na mão/ }));
     await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
     await waitFor(() =>

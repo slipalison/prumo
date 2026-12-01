@@ -26,77 +26,49 @@
   color: transparent;
 }
 
-/* ---------- Faixa de números ---------- */
+/* ---------- Resumo (a faixa de números num bloco só) ---------- */
 
-/* Os cinco lado a lado; o patrimônio leva um pouco mais, que o número dele é o
-   maior da faixa. */
+/* Uma moldura só para os cinco números: o patrimônio em destaque na linha de
+   cima, os outros quatro com o mesmo peso, dois a dois embaixo. Os números de
+   dentro não têm moldura própria (o da Análise vem de outra tela como cartão:
+   aqui ele perde o vidro). Ao lado da resposta (a distância da meta), na
+   coluna da direita; no celular, logo abaixo dela. */
 .portfolio__strip {
   display: grid;
-  grid-template-columns: minmax(min(240px, 100%), 1.4fr) repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: var(--gap-grid);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
 }
 
-/* Sem espaço para os cinco: o patrimônio (2/3) e o resultado do dia (1/3) na
-   primeira linha, os outros três na de baixo. */
-@container page (max-width: 1099px) {
-  .portfolio__strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.portfolio__strip > .stat-card--hero {
+  grid-column: 1 / -1;
+}
 
-  .stat-card--hero {
-    grid-column: span 2;
+.portfolio__strip > .glass {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.portfolio__strip > .glass::before,
+.portfolio__strip > .glass::after {
+  display: none;
+}
+
+/* Com largura (a coluna da direita num monitor largo, ou a grade em uma coluna
+   num iPad), os quatro cabem numa linha embaixo do patrimônio. */
+@container (min-width: 620px) {
+  .portfolio__strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* No celular, duas por linha: o patrimônio e, logo abaixo, o resultado do dia
-   ocupam a linha inteira; a rentabilidade do mês e o lucro dividem a
-   seguinte, e a Análise fica com a última. */
-@container page (max-width: 559px) {
-  .portfolio__strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .portfolio__strip > .day-result {
-    grid-column: 1 / -1;
-  }
-
-  /* Meia largura não comporta "+R$ 3.120,00" no tamanho do desktop sem partir
-     o número no meio. */
+/* Meia largura não comporta "+R$ 3.120,00" no tamanho grande sem partir o número. */
+@container (max-width: 420px) {
   .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__value {
     font-size: 1.1rem;
-  }
-
-  .portfolio__strip > .health-summary {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: var(--space-3);
-  }
-
-  .portfolio__strip > .health-summary .stat-card__label {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .stat-card__value {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .stat-card__value,
-  .portfolio__strip > .health-summary .health-summary__ideal {
-    grid-column: 1;
-  }
-
-  .portfolio__strip > .health-summary .health-summary__link {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  /* A explicação curta sob o número sai: o rótulo e o ⓘ já dizem o que é. O
-     resultado do dia, de linha inteira, fica com o percentual e a data, e a
-     rentabilidade do mês, com a comparação. */
-  .portfolio__strip > .stat-card:not(.stat-card--hero):not(.health-summary):not(.day-result):not(.month-return) .stat-card__detail {
-    display: none;
   }
 }
 
@@ -173,19 +145,27 @@
 
 /* ---------- Colunas ---------- */
 
-/* A distância da meta vem primeiro no DOM (é a resposta da tela): no celular
-   fica logo abaixo da faixa, antes das classes; com duas colunas, vai para o
-   topo da coluna da direita, e as classes ocupam a da esquerda inteira. */
+/* A resposta (a distância da meta) vem primeiro no DOM e na tela: no alto da
+   coluna da esquerda, com o resumo dos números ao lado; embaixo, as classes à
+   esquerda e o dia e o histórico à direita. No celular, a mesma ordem do DOM:
+   resposta, resumo, classes, o dia, o histórico. As duas peças de cima têm a
+   mesma altura (a linha da grade estica as duas). */
 @container (min-width: 1000px) {
   .portfolio__layout {
     grid-template-areas:
-      "classes goal"
+      "goal summary"
       "classes aside";
-    grid-template-rows: auto 1fr;
+    align-items: start;
   }
 
   .portfolio__goal {
     grid-area: goal;
+    align-self: stretch;
+  }
+
+  .portfolio__summary {
+    grid-area: summary;
+    align-self: stretch;
   }
 
   .portfolio__classes {
@@ -197,21 +177,32 @@
   }
 }
 
-.portfolio__goal {
+.portfolio__goal,
+.portfolio__summary {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.portfolio__sectors {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-grid);
+/* O resumo responde à largura do lugar onde está (a coluna da direita, ou a
+   linha inteira no iPad e no celular). */
+.portfolio__summary {
+  container-type: inline-size;
 }
 
-.portfolio__sectors .disclosure__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-grid);
-  padding-top: var(--space-2);
+.portfolio__goal > *,
+.portfolio__summary > * {
+  flex: 1;
+}
+
+.portfolio__tab-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.portfolio__goal {
+  min-width: 0;
 }
 
 .portfolio__classes {
@@ -336,6 +327,24 @@
 
 .asset-list > li:last-child .asset-row {
   border-radius: 0 0 var(--r-lg) var(--r-lg);
+}
+
+/* O cabeçalho das colunas, uma vez por classe: onde PM, ideal e nota ganham a
+   explicação. Estreito, as colunas empilham na linha do ativo e o cabeçalho
+   vira uma linha só de rótulos, que quebra. */
+.asset-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+.asset-list__label--id,
+.asset-list__label--value {
+  display: none;
 }
 
 /* Celular e painel estreito: três linhas por ativo (nome · valor · nota,
@@ -510,8 +519,24 @@
 
 /* Painel largo: tudo numa linha só, em colunas. */
 @container (min-width: 640px) {
+  .asset-list__head {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
+    gap: var(--space-3);
+  }
+
+  .asset-list__label--id,
+  .asset-list__label--value {
+    display: block;
+  }
+
+  .asset-list__label--value,
+  .asset-list__label--return {
+    text-align: right;
+  }
+
   .asset-row {
-    grid-template-columns: minmax(140px, 1.25fr) minmax(130px, 1.1fr) 104px 64px minmax(160px, 1.2fr) 40px;
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
     grid-template-areas: "id qty value return ideal score";
     gap: var(--space-3);
     min-height: 52px;
@@ -785,9 +810,49 @@
   color: var(--gold-text);
 }
 
-/* Duas colunas na folha larga: o que se edita à esquerda; lançamentos e
-   fundamentos à direita. Cada coluna é um contêiner: as seções dentro dela
-   (resumo do livro, fundamentos) respondem à largura da coluna. */
+/* As abas da folha do ativo: todas com o nome à vista, texto com traço (como
+   a subnavegação), e a linha quebra em vez de rolar de lado. Acabamento do
+   design-engineer; aqui só a estrutura e o alvo de toque. */
+.sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-tabs__tab {
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--gold);
+  color: var(--text);
+}
+
+.sheet-tabs__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.sheet-tabs__panel[hidden] {
+  display: none;
+}
+
+/* Na aba Posição, duas colunas na folha larga: a quantidade e o imposto à
+   esquerda; o preço e o teto à direita. Cada coluna é um contêiner. */
 .edit-asset__col {
   display: flex;
   flex-direction: column;

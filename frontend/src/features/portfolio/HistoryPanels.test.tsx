@@ -308,10 +308,10 @@ describe("Posições no lucro e no prejuízo", () => {
   });
 });
 
-describe("Na Carteira", () => {
-  it("os três painéis ficam abertos, entre as classes e a composição", async () => {
-    renderApp("carteira");
-    await screen.findByRole("heading", { name: "A carteira está na meta?" });
+describe("Em Carteira › Composição", () => {
+  it("os três painéis ficam abertos, depois do diagrama e dos setores", async () => {
+    renderApp("carteira/composicao");
+    await screen.findByRole("heading", { name: "Do que a carteira é feita?" });
     expect(await screen.findByRole("region", { name: /^Renda Fixa foi de .* desde nov\/2025; a meta é 35,0%$/ })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: /^A carteira equivale a \d,\d ativos de mesmo peso/ })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: /posições estão no lucro|posições medidas estão no lucro/ })).toBeInTheDocument();

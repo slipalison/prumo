@@ -181,7 +181,7 @@ describe("Sinais vitais: os números batem com os das visões", () => {
     const now = within(goal).getByText(/^\d+,\d p\.p\.$/).textContent ?? "";
     const compare = /(\d+,\d p\.p\.) (acima|abaixo) de nov\/2025/.exec(goal.textContent ?? "") as RegExpExecArray;
     first.unmount();
-    renderApp("carteira");
+    renderApp("carteira/composicao");
     const title = await screen.findByRole("heading", { name: /^A distância somada até as metas/ });
     // "caiu de 52,0 para 38,0 p.p. desde nov/2025": o de hoje é o da faixa, e a diferença é o que ela escreve.
     const [, before, after] = /de (\d+,\d) para (\d+,\d p\.p\.) desde nov\/2025/.exec(title.textContent ?? "") as RegExpExecArray;
@@ -198,7 +198,7 @@ describe("Sinais vitais: os números batem com os das visões", () => {
     const concentration = cell(panel, "Concentração");
     const now = within(concentration).getByText(/^\d,\d ativos?$/).textContent ?? "";
     first.unmount();
-    renderApp("carteira");
+    renderApp("carteira/composicao");
     const title = await screen.findByRole("heading", { name: /^A carteira equivale a / });
     expect(title).toHaveTextContent(`A carteira equivale a ${now} de mesmo peso`);
     const was = /eram (\d,\d)/.exec(title.textContent ?? "")?.[1] as string;

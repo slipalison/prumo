@@ -1455,3 +1455,42 @@ Demonstração, Chromium sem janela, modo de desenvolvimento; capturas em
 - As outras telas da frente medem o mesmo antes e depois (±20 px; o rastreador
   encurta 17 px sem a borda dos critérios). A folha do FII cresce 43 px em
   1440 (o nome do indicador quebra na coluna de 200 px).
+
+## 18. Revisão de usabilidade, fase 2: Carteira em duas páginas e folha em abas (F1)
+
+O desenho está em [design.md](design.md) § 2 (Carteira) e § 1 (Aportar). O que
+muda no layout, medido na demonstração (altura da página ÷ janela; folhas:
+conteúdo ÷ altura da folha), antes → depois:
+
+| Tela ou folha | 1440×900 | Celular 390×844 |
+|---|---|---|
+| Carteira › Posições | 2,56 → 1,89 | 7,01 → 3,78 |
+| Carteira › Composição (nova) | — → 1,97 | — → 4,93 |
+| Carteira em "Todas" | 2,25 → 1,95 | 5,69 → 3,77 |
+| Aportar (com o plano) | 1,27 → 1,32 | 2,96 → 3,06 |
+| Folha do ativo, ação (aba Posição) | 3,00 → 1,00 | 4,77 → 1,05 |
+| Folha do ativo, FII (aba Posição) | 4,38 → 1,00 | 6,34 → 1,13 |
+| Folha do checklist aberta do plano (aba Nota) | 3,52 → 1,00 | 5,47 → 1,10 |
+| Transferir (aba Lançamentos) | 3,36 → 1,00 | 5,26 → 1,51 |
+
+- **Posições**: a grade `main-aside` ganhou quatro áreas — "goal summary" em
+  cima (a resposta e o resumo dos números, mesma altura) e "classes aside"
+  embaixo. A faixa de cinco cartões virou um vidro só, em duas colunas (quatro
+  quando o bloco passa de 620 px), com o patrimônio na linha inteira. O que
+  ia embaixo das classes (história e composição) foi para Composição: no
+  celular a tela caiu à metade sem recolher nada.
+- **Composição**: o diagrama na largura inteira, os setores em grade `auto`
+  (320 px), concentração e lucro × prejuízo lado a lado, a meta no tempo na
+  largura inteira. No celular o diagrama sai (barras e tabela no seletor) e os
+  setores ficam abertos; o nível e as visões quebram em duas linhas em vez de
+  empurrar a página para o lado.
+- **Folha do ativo**: as partes que eram duas colunas e rolagem (até 4,4
+  alturas) viraram abas; cada aba cabe numa altura, menos as de leitura longa
+  (Fundamentos da ação 2,45, Imóveis do FII 1,50), que rolam por dentro da
+  folha com a barra Salvar presa. A aba Posição tem duas colunas (quantidade e
+  imposto; preço e teto). A linha de abas quebra no celular (três linhas no FII).
+- A tabela do histórico anual dentro da aba Fundamentos ainda rola de lado
+  (934 px em 1440): é da F4 (`features/fundamentals`), que a revê.
+- O script de medida ganhou `carteira-composicao` e as abas da folha
+  (`folha-ativo-<acao|fii>-aba-<nome>`); `folha-transferir` abre a aba
+  Lançamentos antes de "Transferir".

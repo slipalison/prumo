@@ -100,6 +100,7 @@ const SCREENS = [
   { id: "aportar", path: "aportar" },
   { id: "aportar-plano", path: "aportar", setup: calculatePlan },
   { id: "carteira", path: "carteira" },
+  { id: "carteira-composicao", path: "carteira/composicao" },
   { id: "renda", path: "renda" },
   { id: "renda-historico", path: "renda/historico" },
   { id: "renda-projecao", path: "renda/projecao" },
@@ -162,6 +163,23 @@ const SHEETS = [
     path: "carteira",
     open: (page) => page.getByRole("button", { name: /KNRI11/ }).first().click(),
   },
+  // As abas da folha do ativo (revisão de usabilidade, F1): cada parte com nome, uma aberta.
+  ...[
+    ["acao", "ITSA4", "Fundamentos"],
+    ["acao", "ITSA4", "Lançamentos"],
+    ["fii", "KNRI11", "Nota"],
+    ["fii", "KNRI11", "Fundamentos"],
+    ["fii", "KNRI11", "Proventos"],
+    ["fii", "KNRI11", "Notícias"],
+    ["fii", "KNRI11", "Imóveis"],
+  ].map(([kind, symbol, tab]) => ({
+    id: `folha-ativo-${kind}-aba-${tab.normalize("NFD").replace(/[^a-zA-Z]/g, "").toLowerCase()}`,
+    path: "carteira",
+    open: async (page) => {
+      await page.getByRole("button", { name: new RegExp(symbol) }).first().click();
+      await page.getByRole("tab", { name: tab }).click();
+    },
+  })),
   { id: "folha-novo-ativo", path: "carteira", open: (page) => page.getByRole("button", { name: "Adicionar ativo" }).click() },
   {
     id: "folha-compartilhar",
@@ -198,6 +216,7 @@ const SHEETS = [
     path: "carteira",
     open: async (page) => {
       await page.getByRole("button", { name: /ITSA4/ }).first().click();
+      await page.getByRole("tab", { name: "Lançamentos" }).click();
       await page.getByRole("button", { name: /Transferir para outra carteira/ }).click();
     },
   },

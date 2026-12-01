@@ -22,12 +22,29 @@ export type FeatureGroup = {
   features: readonly Feature[];
 };
 
-const inAsset = (key: string, label: string, description: string, keywords: readonly string[] = []): Feature => ({
+/** As abas da folha do ativo, com o nome que a pessoa vê (o endereço guarda a aberta em `?aba=`). */
+const ASSET_TABS = {
+  posicao: "Posição",
+  nota: "Nota",
+  lancamentos: "Lançamentos",
+  fundamentos: "Fundamentos",
+  proventos: "Proventos",
+  noticias: "Notícias",
+  imoveis: "Imóveis",
+} as const;
+
+const inAsset = (
+  key: string,
+  tab: keyof typeof ASSET_TABS,
+  label: string,
+  description: string,
+  keywords: readonly string[] = [],
+): Feature => ({
   key: `ativo.${key}`,
   label,
-  where: "Carteira › toque no ativo",
+  where: `Carteira › toque no ativo › aba ${ASSET_TABS[tab]}`,
   description,
-  href: "#/carteira",
+  href: `#/carteira?aba=${tab}`,
   keywords,
 });
 
@@ -40,20 +57,20 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
   {
     id: "ativo",
     label: "Em cada ativo",
-    question: "Em Carteira, toque num ativo para abrir a folha dele.",
+    question: "Em Carteira, toque num ativo para abrir a folha dele: cada parte é uma aba com nome.",
     showWhere: false,
     features: [
-      inAsset("lancamentos", "Lançamentos", "Compras, vendas e saldo inicial do ativo, com preço médio, custo, resultado e lucro realizado.", ["compra", "venda", "livro", "preço médio", "saldo inicial"]),
-      inAsset("transferir", "Transferir para outra carteira", "Leva parte da posição para outra carteira com o preço médio junto; não é venda para o imposto.", ["transferência", "mudar de carteira"]),
-      inAsset("nota", "Nota e checklist", "Responda às suas perguntas e veja a nota que reparte o aporte; ou digite a nota.", ["critérios", "peso", "avaliar"]),
-      inAsset("teto", "Teto de preço", "Sem teto, um valor seu ou um método que acompanha o preço (Bazin, Graham, valor patrimonial); de todos os ativos de uma vez em Análise › Referências de preço.", ["preço máximo", "Bazin", "Graham", "referências de preço"]),
-      inAsset("cadastro", "Quantidade, preço manual e imposto", "Ajuste a quantidade, use um preço seu quando não há cotação e diga como o ativo é tratado no imposto de renda.", ["editar", "preço manual", "negociado na B3"]),
-      inAsset("fundamentos", "Fundamentos e histórico anual", "Indicadores do ativo hoje e ano a ano: lucro, receita, dívida, proventos, valor patrimonial.", ["P/L", "P/VP", "ROE", "DY", "margem", "dívida", "desconto de holding"]),
-      inAsset("meses", "Meses em que costuma pagar", "Em que meses do ano o ativo pagou proventos nos últimos anos.", ["meses típicos", "calendário de proventos"]),
-      inAsset("magico", "Número mágico do fundo", "Nos FIIs: quantas cotas fazem o rendimento do mês pagar uma cota nova.", ["FII", "cotas"]),
-      inAsset("noticias", "Notícias do ativo", "As manchetes recentes do ativo, com veículo, data e link.", ["manchetes"]),
-      inAsset("imoveis", "Imóveis do fundo", "Nos FIIs de tijolo: a lista de imóveis, por estado, e a vacância.", ["tijolo", "vacância", "inquilinos"]),
-      inAsset("remover", "Remover da carteira", "Tira o ativo da carteira, com confirmação.", ["apagar", "excluir"]),
+      inAsset("lancamentos", "lancamentos", "Lançamentos", "Compras, vendas e saldo inicial do ativo, com preço médio, custo, resultado e lucro realizado.", ["compra", "venda", "livro", "preço médio", "saldo inicial"]),
+      inAsset("transferir", "lancamentos", "Transferir para outra carteira", "Leva parte da posição para outra carteira com o preço médio junto; não é venda para o imposto.", ["transferência", "mudar de carteira"]),
+      inAsset("nota", "nota", "Nota e checklist", "Responda às suas perguntas e veja a nota que reparte o aporte; ou digite a nota.", ["critérios", "peso", "avaliar"]),
+      inAsset("teto", "posicao", "Teto de preço", "Sem teto, um valor seu ou um método que acompanha o preço (Bazin, Graham, valor patrimonial); de todos os ativos de uma vez em Análise › Referências de preço.", ["preço máximo", "Bazin", "Graham", "referências de preço"]),
+      inAsset("cadastro", "posicao", "Quantidade, preço manual e imposto", "Ajuste a quantidade, use um preço seu quando não há cotação e diga como o ativo é tratado no imposto de renda.", ["editar", "preço manual", "negociado na B3"]),
+      inAsset("fundamentos", "fundamentos", "Fundamentos e histórico anual", "Indicadores do ativo hoje e ano a ano: lucro, receita, dívida, proventos, valor patrimonial.", ["P/L", "P/VP", "ROE", "DY", "margem", "dívida", "desconto de holding"]),
+      inAsset("meses", "proventos", "Meses em que costuma pagar", "Em que meses do ano o ativo pagou proventos nos últimos anos.", ["meses típicos", "calendário de proventos"]),
+      inAsset("magico", "proventos", "Número mágico do fundo", "Nos FIIs: quantas cotas fazem o rendimento do mês pagar uma cota nova.", ["FII", "cotas"]),
+      inAsset("noticias", "noticias", "Notícias do ativo", "As manchetes recentes do ativo, com veículo, data e link.", ["manchetes"]),
+      inAsset("imoveis", "imoveis", "Imóveis do fundo", "Nos FIIs de tijolo: a lista de imóveis, por estado, e a vacância.", ["tijolo", "vacância", "inquilinos"]),
+      inAsset("remover", "posicao", "Remover da carteira", "Tira o ativo da carteira, com confirmação.", ["apagar", "excluir"]),
     ],
   },
   {

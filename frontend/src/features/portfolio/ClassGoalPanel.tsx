@@ -6,7 +6,11 @@ import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { formatPercent, plural } from "../../lib/format";
 import { useViewChoice } from "../../lib/viewChoice";
 import { GoalDistance } from "./GoalDistance";
+import { TermText } from "./MarkedText";
 import { classGaps, classShares, GOAL_SUBTITLE, goalTitle, hasTargets, SHARE_SUBTITLE, shareTitle } from "./portfolioStory";
+
+/** "p.p." ganha a explicação no subtítulo, uma vez, e não em cada distância escrita. */
+const PP = [{ word: "p.p.", id: "pp" }] as const;
 
 type ClassView = "bars" | "donut";
 const VIEWS: readonly SegmentedOption<ClassView>[] = [
@@ -42,7 +46,7 @@ export function ClassGoalPanel({ classes, assetCount, withGoals = true }: Readon
     <Panel
       className="class-goal"
       title={title}
-      subtitle={view === "bars" ? GOAL_SUBTITLE : SHARE_SUBTITLE}
+      subtitle={view === "bars" ? <TermText text={GOAL_SUBTITLE} marks={PP} /> : SHARE_SUBTITLE}
       actions={
         withGoals ? <Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} /> : undefined
       }

@@ -1,5 +1,4 @@
 import type { Profit, ProfitGap } from "../../api/types";
-import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
@@ -30,7 +29,7 @@ export function ProfitSummary({ profit }: Readonly<{ profit: Profit }>) {
   const money = useMoney();
   const capital = profit.realized + profit.unrealized;
   return (
-    <GlassCard as="section" className="stat-card" aria-label="Lucro total">
+    <section className="stat-card" aria-label="Lucro total">
       <span className="stat-card__label">
         Lucro total{profit.partial ? " (parcial)" : ""}
         <InfoTip label="Como se chega no lucro total" align="start">
@@ -66,6 +65,6 @@ export function ProfitSummary({ profit }: Readonly<{ profit: Profit }>) {
         {signedMoney(money, profit.total)}
       </strong>
       <span className="stat-card__detail">capital e proventos{profit.partial ? ", sem o que falta" : ""}</span>
-    </GlassCard>
+    </section>
   );
 }

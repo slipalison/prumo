@@ -127,7 +127,7 @@ export function planTitle(classes: readonly PlanShare[]): string | null {
 }
 
 /** O que as barras do plano medem, sob o título. */
-export const PLAN_SUBTITLE = "Fatia de cada classe depois do aporte, com a meta; o trecho dourado é o que ele soma";
+export const PLAN_SUBTITLE = "Fatia de cada classe depois do aporte, com a meta e a distância em p.p.; o trecho dourado é o que ele soma";
 
 /**
  * A rosca por classe conta a maior parte: "Renda Fixa é 69,8% da carteira"
@@ -186,4 +186,26 @@ export function compositionTitle(nodes: readonly CompositionNode[]): string | nu
     .filter((n) => n.column === last && n.kind !== "others" && !n.label.startsWith("Sem "))
     .sort((a, b) => b.value - a.value)[0];
   return largest ? `${largest.label} é ${formatPercent(largest.percent)} da carteira` : null;
+}
+
+/** O que a resposta da Composição lê de cada ativo. */
+export type HeldAsset = { assetClass: AssetClass; value: number };
+
+/**
+ * A resposta de Carteira › Composição ("Do que a carteira é feita?"), no nível
+ * das classes, para não repetir o título do diagrama (que conta o maior item do
+ * último nível): "10 ativos em 4 classes; Renda Fixa é a maior, com 70,8% da
+ * carteira". Só ativo com valor conta. Sem nenhum, `null`.
+ */
+export function compositionAnswer(assets: readonly HeldAsset[]): string | null {
+  const held = assets.filter((a) => a.value > 0);
+  const total = held.reduce((sum, a) => sum + a.value, 0);
+  if (held.length === 0 || total <= 0) return null;
+  const byClass = new Map<AssetClass, number>();
+  for (const asset of held) byClass.set(asset.assetClass, (byClass.get(asset.assetClass) ?? 0) + asset.value);
+  const [largest, value] = [...byClass.entries()].sort((a, b) => b[1] - a[1])[0] as [AssetClass, number];
+  const label = CLASS_META[largest].label;
+  const count = `${held.length} ${plural(held.length, ["ativo", "ativos"])}`;
+  if (byClass.size === 1) return held.length === 1 ? `1 ativo, em ${label}` : `${count}, todos em ${label}`;
+  return `${count} em ${byClass.size} classes; ${label} é a maior, com ${formatPercent((value / total) * 100)} da carteira`;
 }

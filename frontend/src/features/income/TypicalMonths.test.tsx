@@ -233,6 +233,7 @@ describe("Folha do ativo: meses em que costuma pagar", () => {
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await user.click(screen.getByRole("button", { name: /KNRI11/ }));
     const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    await user.click(within(dialog).getByRole("tab", { name: "Proventos" }));
     const region = await within(dialog).findByRole("region", { name: "Meses em que costuma pagar" });
     expect(await within(region).findByText("Costuma pagar todos os meses")).toBeInTheDocument();
   });
