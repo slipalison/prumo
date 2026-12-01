@@ -1494,3 +1494,23 @@ conteúdo ÷ altura da folha), antes → depois:
 - O script de medida ganhou `carteira-composicao` e as abas da folha
   (`folha-ativo-<acao|fii>-aba-<nome>`); `folha-transferir` abre a aba
   Lançamentos antes de "Transferir".
+
+### Acabamento da F1 (design-engineer)
+
+Medido na demonstração (Chromium sem janela, modo de desenvolvimento), sem
+mudar estrutura, ordem nem texto:
+
+- **Resumo e Distância da meta (1440).** Os dois continuam com a mesma altura;
+  a Distância reparte a altura em linhas de até 64 px (32 px no mínimo), sem
+  vão entre elas, e a barra (12 px) fica no meio da linha. No celular o painel
+  não estica e as linhas ficam em 32 px. Os rótulos das quatro células do
+  resumo caem na mesma linha.
+- **Setores.** Linha flexível: painel com desenho `2 1 380px`, painel só com a
+  frase `1 1 260px`.
+- **Folha do ativo.** A altura da folha acompanha a aba (como antes), agora
+  deslizando: de Posição (580 px) a Fundamentos (828 px) em 200 ms em 1440.
+- Capturas: `layout-shots/ux-f1-eng-antes[-claro]` e `-depois[-claro]` (1440 e
+  390). Movimento: `layout-shots/f1e-sonda-movimento.txt` e
+  `-reduzido.txt` (sonda `pw-aporte/f1e-probe.mjs`, valor cru por quadro; as
+  animações do documento a 1/10 da velocidade pelo CDP, porque o headless desta
+  máquina dá ~6 quadros/s).
