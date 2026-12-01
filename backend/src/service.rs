@@ -48,10 +48,13 @@ pub struct AssetView {
     pub quote_updated_at: Option<OffsetDateTime>,
     pub current_value: Decimal,
     pub class_percent: Decimal,
-    /// A fatia que o motor mira para o ativo dentro da classe (`nota / Σ notas`
-    /// dos ativos elegíveis). Zero para quem não recebe aporte.
+    /// A fatia que o motor mira para o ativo dentro da classe (`peso / Σ
+    /// pesos` dos ativos elegíveis, peso = nota + 1). Zero para quem não recebe
+    /// aporte.
     pub ideal_class_percent: Decimal,
-    pub score: u8,
+    /// A nota: sins − nãos no checklist (pode ser negativa), 0 a 10 na manual;
+    /// 0 com `score_source` `None` (nunca avaliado).
+    pub score: i16,
     pub score_source: ScoreSource,
     pub answers: HashMap<Uuid, bool>,
     /// Setor e segmento da fonte pública; `None` fora de Ações Nacionais e FIIs,
@@ -119,9 +122,16 @@ impl AssetView {
             value: self.current_value,
             unit_price: self.unit_price,
             unit: self.asset.market().unit_kind(),
-            score: self.score,
+            score: self.rated_score(),
             ceiling,
         }
+    }
+
+    /// A nota de quem foi avaliado; `None` para o ativo nunca avaliado (sem
+    /// checklist respondido e sem nota manual), que fica sem nota — nota 0
+    /// calculada é outra coisa e recebe.
+    fn rated_score(&self) -> Option<i16> {
+        (self.score_source != ScoreSource::None).then_some(self.score)
     }
 }
 
@@ -328,10 +338,11 @@ pub async fn portfolio(
         let i = class_index(view.asset.asset_class);
         class_values[i] += view.current_value;
         class_counts[i] += 1;
-        // Nota e preço: quem tem fatia na composição-alvo. O teto fica de fora,
-        // como no ideal: ele depende das referências do dia, que só o plano
-        // resolve, e aparece por ativo e no plano.
-        class_eligible[i] |= view.score > 0 && view.unit_price.is_some_and(|p| p > Decimal::ZERO);
+        // Nota ≥ 0 e preço: quem tem fatia na composição-alvo. O teto fica de
+        // fora, como no ideal: ele depende das referências do dia, que só o
+        // plano resolve, e aparece por ativo e no plano.
+        class_eligible[i] |= scoring::weight(view.rated_score()) > 0
+            && view.unit_price.is_some_and(|p| p > Decimal::ZERO);
     }
     // O ideal não depende do teto (filtro de compra do aporte, não da
     // composição-alvo).

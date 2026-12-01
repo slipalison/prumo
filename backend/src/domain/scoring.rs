@@ -1,10 +1,10 @@
-//! A nota de um ativo: de onde ela vem e quanto vale.
+//! A nota de um ativo: de onde ela vem, quanto vale e quanto pesa no aporte.
 
 use serde::Serialize;
 
 use super::asset_class::Checklist;
 
-/// Nota máxima aceita, manual ou de checklist.
+/// Nota manual máxima aceita (a manual vai de 0 a 10).
 pub const MAX_SCORE: u8 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -17,17 +17,21 @@ pub enum ScoreSource {
 
 /// A nota e a origem dela.
 ///
-/// - `score_override` vence tudo (é a nota que a pessoa escolheu à mão);
-/// - numa classe com checklist, cada "sim" soma 1 e cada "não" tira 1, com
-///   piso em zero — pergunta sem resposta não pesa;
-/// - sem nenhum dos dois, a nota é zero, e ativo com nota zero não recebe aporte.
+/// - `score_override` vence tudo (é a nota que a pessoa escolheu à mão, de 0 a
+///   10);
+/// - numa classe com checklist, cada "sim" soma 1 e cada "não" tira 1, **sem
+///   piso**: vai de −N a +N (N = perguntas respondidas), como a pontuação
+///   "sins − nãos" dos checklists de origem. Pergunta sem resposta não pesa;
+/// - sem nenhum dos dois, o ativo nunca foi avaliado (`ScoreSource::None`, nota
+///   0 por convenção): fica sem nota e fora do aporte. Nota 0 calculada não é
+///   isso — ela recebe (ver [`weight`]).
 pub fn score(
     score_override: Option<u8>,
     checklist: Option<Checklist>,
     answers: impl IntoIterator<Item = bool>,
-) -> (u8, ScoreSource) {
+) -> (i16, ScoreSource) {
     if let Some(manual) = score_override {
-        return (manual.min(MAX_SCORE), ScoreSource::Manual);
+        return (i16::from(manual.min(MAX_SCORE)), ScoreSource::Manual);
     }
     if checklist.is_none() {
         return (0, ScoreSource::None);
@@ -44,8 +48,22 @@ pub fn score(
     if !answered {
         return (0, ScoreSource::None);
     }
-    let net = (yes - no).clamp(0, i64::from(u8::MAX));
-    (u8::try_from(net).unwrap_or(u8::MAX), ScoreSource::Checklist)
+    let net = (yes - no).clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+    (
+        i16::try_from(net).unwrap_or_default(),
+        ScoreSource::Checklist,
+    )
+}
+
+/// Quanto a nota pesa na fatia do ativo dentro da classe (`docs/alocacao.md`,
+/// passo 4): nota ≥ 0 pesa `nota + 1` (nota 0 ainda recebe, com peso 1); nota
+/// negativa pesa 0 e tira o ativo do aporte. `None` é o ativo nunca avaliado:
+/// também fica fora.
+pub fn weight(score: Option<i16>) -> u32 {
+    match score {
+        Some(s) if s >= 0 => u32::from(s.unsigned_abs()) + 1,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -53,7 +71,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manual_score_wins_and_is_capped() {
+    fn manual_score_wins_and_stays_between_zero_and_ten() {
         assert_eq!(
             score(Some(7), Some(Checklist::Stocks), [false, false]),
             (7, ScoreSource::Manual)
@@ -63,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn checklist_score_is_yes_minus_no_with_floor_zero() {
+    fn checklist_score_is_yes_minus_no_without_a_floor() {
         assert_eq!(
             score(
                 None,
@@ -82,7 +100,12 @@ mod tests {
         );
         assert_eq!(
             score(None, Some(Checklist::Stocks), [false, false]),
-            (0, ScoreSource::Checklist)
+            (-2, ScoreSource::Checklist)
+        );
+        // Onze "não": −11, como na pontuação de origem.
+        assert_eq!(
+            score(None, Some(Checklist::Stocks), [false; 11]),
+            (-11, ScoreSource::Checklist)
         );
     }
 
@@ -93,5 +116,15 @@ mod tests {
             (0, ScoreSource::None)
         );
         assert_eq!(score(None, None, [true, true]), (0, ScoreSource::None));
+    }
+
+    #[test]
+    fn the_weight_is_score_plus_one_and_negative_or_unrated_weigh_nothing() {
+        assert_eq!(weight(Some(10)), 11);
+        assert_eq!(weight(Some(5)), 6);
+        assert_eq!(weight(Some(0)), 1);
+        assert_eq!(weight(Some(-1)), 0);
+        assert_eq!(weight(Some(-11)), 0);
+        assert_eq!(weight(None), 0);
     }
 }

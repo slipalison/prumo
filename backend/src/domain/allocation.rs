@@ -4,20 +4,21 @@
 //!
 //! 1. `N` = patrimônio atual + aporte. A meta de cada classe é `meta% × N`, e o
 //!    que falta nela (`gap`) é a meta menos o que já existe, com piso em zero.
-//! 2. O aporte vai para as classes que podem recebê-lo (ao menos um ativo com
-//!    nota, preço e preço até o teto da pessoa), na proporção do que falta em
-//!    cada uma, **com teto no que falta** — nunca além da meta. Com o limite
-//!    de concentração ligado, a classe também não recebe mais do que cabe nos
-//!    ativos dela sem passar do limite; o que não coube vai para as outras
-//!    classes que ainda estão abaixo da meta.
+//! 2. O aporte vai para as classes que podem recebê-lo (ao menos um ativo
+//!    avaliado com nota ≥ 0, preço e preço até o teto da pessoa), na proporção
+//!    do que falta em cada uma, **com teto no que falta** — nunca além da
+//!    meta. Com o limite de concentração ligado, a classe também não recebe
+//!    mais do que cabe nos ativos dela sem passar do limite; o que não coube
+//!    vai para as outras classes que ainda estão abaixo da meta.
 //! 3. Como `Σ metas = N`, a soma do que falta é sempre ≥ o aporte. Só sobra
 //!    dinheiro depois de encher as classes elegíveis se alguma classe abaixo da
 //!    meta não tiver para onde mandar — e essa sobra volta como `unallocated`,
 //!    com o aviso dizendo o motivo.
-//! 4. Dentro da classe, a meta de cada ativo é a fatia `nota / Σ notas` da
-//!    classe depois do aporte, e o dinheiro vai na proporção do que falta a
-//!    cada ativo. Com o limite, quem bate nele fica nele e o resto da classe é
-//!    redividido pela nota entre os outros.
+//! 4. Dentro da classe, a meta de cada ativo é a fatia `peso / Σ pesos` da
+//!    classe depois do aporte (peso = nota + 1 para nota ≥ 0; nota negativa e
+//!    ativo sem nota pesam 0 e ficam fora), e o dinheiro vai na proporção do
+//!    que falta a cada ativo. Com o limite, quem bate nele fica nele e o resto
+//!    da classe é redividido pelo peso entre os outros.
 //! 5. Cota e ação são inteiras (arredonda para baixo); cripto tem 8 casas;
 //!    título do Tesouro Direto vai em centésimos de título; renda fixa por
 //!    valor vai em centavos.
@@ -35,6 +36,7 @@ use uuid::Uuid;
 use super::analysis::references::ReferenceGap;
 use super::asset_class::{AssetClass, UnitKind};
 use super::ceiling::{Ceiling, CeilingMethod, CeilingSource};
+use super::scoring;
 
 #[cfg(test)]
 mod legacy;
@@ -63,7 +65,10 @@ pub struct Holding {
     /// Como se compra: vem do mercado do ativo, não da classe (um ETF de
     /// bitcoin da B3 é cota inteira dentro de Criptomoedas).
     pub unit: UnitKind,
-    pub score: u8,
+    /// A nota (de −N a +N no checklist, de 0 a 10 na manual). `None` é o ativo
+    /// nunca avaliado (sem checklist respondido e sem nota manual): fica fora
+    /// do aporte, como o de nota negativa — mas nota 0 recebe.
+    pub score: Option<i16>,
     /// O teto de preço de hoje, pela escolha da pessoa (`domain::ceiling`).
     /// Acima dele, ou com o método escolhido sem valor, o ativo fica fora deste
     /// aporte.
@@ -99,9 +104,25 @@ impl Holding {
         self.above_ceiling() || self.ceiling_unavailable().is_some()
     }
 
-    /// Tem fatia na composição-alvo: nota e preço. O teto não tira a fatia.
+    /// O peso na fatia da classe (`scoring::weight`): nota + 1 para nota ≥ 0;
+    /// zero para nota negativa e para quem nunca foi avaliado.
+    fn weight(&self) -> u32 {
+        scoring::weight(self.score)
+    }
+
+    /// Avaliado com nota ≥ 0: entra na composição-alvo se tiver preço.
+    fn rated(&self) -> bool {
+        self.weight() > 0
+    }
+
+    /// Avaliado e com nota negativa: fora do aporte pela nota.
+    fn negative_score(&self) -> bool {
+        self.score.is_some_and(|s| s < 0)
+    }
+
+    /// Tem fatia na composição-alvo: nota ≥ 0 e preço. O teto não tira a fatia.
     fn has_slice(&self) -> bool {
-        self.score > 0 && self.price().is_some()
+        self.rated() && self.price().is_some()
     }
 
     /// Recebe neste aporte: tem fatia e o teto não o tira.
@@ -169,9 +190,12 @@ impl ClassStatus {
 pub enum BlockReason {
     /// Nenhum ativo cadastrado na classe.
     NoAssets,
-    /// Há ativos, mas nenhum com nota.
+    /// Há ativos, mas nenhum avaliado (sem checklist respondido e sem nota
+    /// manual).
     Unrated,
-    /// Há ativo com nota, mas sem preço (cotação falhou ou símbolo errado).
+    /// Os ativos avaliados têm todos nota negativa: nenhum recebe pela nota.
+    NegativeScores,
+    /// Há ativo com nota ≥ 0, mas sem preço (cotação falhou ou símbolo errado).
     Unpriced,
     /// Os ativos com nota e preço estão todos acima do teto de preço da pessoa.
     AboveCeiling,
@@ -187,6 +211,7 @@ impl BlockReason {
         match self {
             BlockReason::NoAssets => "no_assets",
             BlockReason::Unrated => "unrated",
+            BlockReason::NegativeScores => "negative_scores",
             BlockReason::Unpriced => "unpriced",
             BlockReason::AboveCeiling => "above_ceiling",
             BlockReason::CeilingUnavailable => "ceiling_unavailable",
@@ -207,7 +232,12 @@ pub enum Notice {
     AssetsWithoutPrice {
         labels: Vec<String>,
     },
+    /// Ativos com preço que nunca foram avaliados: ficam fora do aporte.
     AssetsWithoutScore {
+        labels: Vec<String>,
+    },
+    /// Ativos avaliados com nota negativa: ficam fora do aporte pela nota.
+    AssetsWithNegativeScore {
         labels: Vec<String>,
     },
     NoTargets,
@@ -284,8 +314,10 @@ struct ClassState {
     /// Pode receber neste aporte: tem candidatos e, com o limite ligado,
     /// espaço neles.
     eligible: bool,
-    score_sum: Decimal,
-    /// Valor dos ativos que não recebem (sem nota, sem preço ou acima do teto):
+    /// Σ dos pesos (nota + 1) dos ativos que recebem.
+    weight_sum: Decimal,
+    /// Valor dos ativos que não recebem (sem nota, nota negativa, sem preço ou
+    /// acima do teto):
     /// ocupam espaço na classe, e a fatia dos elegíveis é o que sobra da meta.
     ineligible_value: Decimal,
     /// Com o limite ligado: quanto cabe nos candidatos sem nenhum passar dele.
@@ -300,13 +332,13 @@ impl ClassState {
         self.capacity.map_or(self.gap, |c| c.min(self.gap))
     }
 
-    /// Soma um ativo da classe: o valor dele e, se recebe, a nota e o que cabe
+    /// Soma um ativo da classe: o valor dele e, se recebe, o peso e o que cabe
     /// nele sob o limite.
     fn add(&mut self, holding: &Holding, asset_cap: Option<Decimal>) {
         self.current += holding.value;
         if holding.is_eligible() {
             self.candidates = true;
-            self.score_sum += Decimal::from(holding.score);
+            self.weight_sum += Decimal::from(holding.weight());
             if let Some(cap) = asset_cap {
                 *self.capacity.get_or_insert(Decimal::ZERO) +=
                     (cap - holding.value).max(Decimal::ZERO);
@@ -495,12 +527,12 @@ fn desired_values(
     let mut at_limit: Vec<usize> = Vec::new();
     for class in AssetClass::ALL {
         let state = classes[class_index(class)];
-        if state.allocation <= Decimal::ZERO || state.score_sum <= Decimal::ZERO {
+        if state.allocation <= Decimal::ZERO || state.weight_sum <= Decimal::ZERO {
             continue;
         }
         let eligible_after = state.current + state.allocation - state.ineligible_value;
         let members = eligible_members(holdings, class);
-        let shares = capped_shares(eligible_after, state.score_sum, &members, holdings, |h| {
+        let shares = capped_shares(eligible_after, state.weight_sum, &members, holdings, |h| {
             share_cap(asset_cap, h)
         });
         let gaps: Vec<Decimal> = members
@@ -514,8 +546,8 @@ fn desired_values(
                 state.allocation * gaps[slot] / gap_sum
             } else {
                 // Inalcançável quando Σ metas = N (ver o cabeçalho), mas se a
-                // conta escorregar no arredondamento o excedente segue a nota.
-                spread_by_score(&state, gaps[slot], gap_sum, &holdings[i], asset_cap)
+                // conta escorregar no arredondamento o excedente segue o peso.
+                spread_by_weight(&state, gaps[slot], gap_sum, &holdings[i], asset_cap)
             };
             if share_cap(asset_cap, &holdings[i]).is_some_and(|cap| shares[slot] >= cap) {
                 at_limit.push(i);
@@ -525,9 +557,9 @@ fn desired_values(
     (desired, at_limit)
 }
 
-/// O que falta ao ativo mais a parte dele, pela nota, do que a classe recebe
+/// O que falta ao ativo mais a parte dele, pelo peso, do que a classe recebe
 /// além do que falta aos ativos dela; com o limite, até o que cabe nele.
-fn spread_by_score(
+fn spread_by_weight(
     state: &ClassState,
     gap: Decimal,
     gap_sum: Decimal,
@@ -535,8 +567,8 @@ fn spread_by_score(
     asset_cap: Option<Decimal>,
 ) -> Decimal {
     let spread = gap
-        + (state.allocation - gap_sum).max(Decimal::ZERO) * Decimal::from(holding.score)
-            / state.score_sum;
+        + (state.allocation - gap_sum).max(Decimal::ZERO) * Decimal::from(holding.weight())
+            / state.weight_sum;
     match asset_cap {
         Some(cap) => spread.min((cap - holding.value).max(Decimal::ZERO)),
         None => spread,
@@ -572,12 +604,12 @@ fn ideal_values(
     let mut ideal = vec![Decimal::ZERO; holdings.len()];
     for class in AssetClass::ALL {
         let state = classes[class_index(class)];
-        if state.score_sum <= Decimal::ZERO {
+        if state.weight_sum <= Decimal::ZERO {
             continue;
         }
         let members = eligible_members(holdings, class);
         let base = (state.target_value - state.ineligible_value).max(Decimal::ZERO);
-        let shares = capped_shares(base, state.score_sum, &members, holdings, |h| {
+        let shares = capped_shares(base, state.weight_sum, &members, holdings, |h| {
             share_cap(asset_cap, h)
         });
         for (&i, share) in members.iter().zip(shares) {
@@ -797,27 +829,27 @@ fn eligible_members(holdings: &[Holding], class: AssetClass) -> Vec<usize> {
         .collect()
 }
 
-/// Divide `base` entre os `members` pela nota, sem a fatia de ninguém passar
+/// Divide `base` entre os `members` pelo peso, sem a fatia de ninguém passar
 /// do próprio teto (`cap`). Quem bate no teto fica nele, e o resto é
-/// redividido pela nota entre os outros — o excedente vai para os outros
+/// redividido pelo peso entre os outros — o excedente vai para os outros
 /// ativos da classe.
 ///
 /// Sem teto (`cap` sempre `None`) é a conta de sempre, a [`slice`] de cada um.
 fn capped_shares(
     base: Decimal,
-    score_sum: Decimal,
+    weight_sum: Decimal,
     members: &[usize],
     holdings: &[Holding],
     cap: impl Fn(&Holding) -> Option<Decimal>,
 ) -> Vec<Decimal> {
-    let scores: Vec<Decimal> = members
+    let weights: Vec<Decimal> = members
         .iter()
-        .map(|&i| Decimal::from(holdings[i].score))
+        .map(|&i| Decimal::from(holdings[i].weight()))
         .collect();
     let caps: Vec<Option<Decimal>> = members.iter().map(|&i| cap(&holdings[i])).collect();
     let mut fixed = vec![false; members.len()];
     let mut free_base = base;
-    let mut free_sum = score_sum;
+    let mut free_sum = weight_sum;
     // Cada volta fixa ao menos um membro, ou para. Quem é fixado leva menos do
     // que a divisão lhe daria, então a fatia dos outros só cresce e ninguém
     // fixado antes volta a caber.
@@ -828,7 +860,7 @@ fn capped_shares(
         let mut changed = false;
         for slot in 0..members.len() {
             if let (false, Some(cap)) = (fixed[slot], caps[slot]) {
-                if slice(free_base, holdings[members[slot]].score, free_sum) > cap {
+                if slice(free_base, holdings[members[slot]].weight(), free_sum) > cap {
                     fixed[slot] = true;
                     changed = true;
                 }
@@ -838,17 +870,17 @@ fn capped_shares(
             break;
         }
         free_base = base;
-        free_sum = score_sum;
+        free_sum = weight_sum;
         for slot in (0..members.len()).filter(|&s| fixed[s]) {
             free_base -= caps[slot].unwrap_or(Decimal::ZERO);
-            free_sum -= scores[slot];
+            free_sum -= weights[slot];
         }
     }
     (0..members.len())
         .map(|slot| match caps[slot] {
             Some(cap) if fixed[slot] => cap,
             _ if free_sum > Decimal::ZERO => {
-                slice(free_base, holdings[members[slot]].score, free_sum)
+                slice(free_base, holdings[members[slot]].weight(), free_sum)
             }
             _ => Decimal::ZERO,
         })
@@ -901,14 +933,17 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
                 BlockReason::ConcentrationLimit
             } else if members
                 .iter()
-                .any(|h| h.score > 0 && h.price().is_some() && h.ceiling_unavailable().is_some())
+                .any(|h| h.rated() && h.price().is_some() && h.ceiling_unavailable().is_some())
             {
                 BlockReason::CeilingUnavailable
-            } else if members.iter().any(|h| h.score > 0 && h.above_ceiling()) {
+            } else if members.iter().any(|h| h.rated() && h.above_ceiling()) {
                 BlockReason::AboveCeiling
-            } else if members.iter().any(|h| h.score > 0) {
-                // Tem nota e a classe segue bloqueada: falta o preço.
+            } else if members.iter().any(|h| h.rated()) {
+                // Tem nota ≥ 0 e a classe segue bloqueada: falta o preço.
                 BlockReason::Unpriced
+            } else if members.iter().any(|h| h.negative_score()) {
+                // Os avaliados têm todos nota negativa.
+                BlockReason::NegativeScores
             } else {
                 BlockReason::Unrated
             };
@@ -919,7 +954,7 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             });
         }
     }
-    for holding in holdings.iter().filter(|h| h.score > 0) {
+    for holding in holdings.iter().filter(|h| h.rated()) {
         match (holding.ceiling, holding.price()) {
             (Ceiling::Price { source, value }, Some(price)) if price > value => {
                 out.push(Notice::AssetAboveCeiling {
@@ -953,7 +988,7 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
     }
     let without_score: Vec<String> = holdings
         .iter()
-        .filter(|h| h.price().is_some() && h.score == 0)
+        .filter(|h| h.price().is_some() && h.score.is_none())
         .map(|h| h.label.clone())
         .collect();
     if !without_score.is_empty() {
@@ -961,7 +996,19 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             labels: without_score,
         });
     }
+    out.extend(negative_score_notice(holdings));
     out
+}
+
+/// O aviso de quem ficou fora do aporte pela nota negativa (com ou sem preço:
+/// a nota já basta para tirá-lo).
+fn negative_score_notice(holdings: &[Holding]) -> Option<Notice> {
+    let labels: Vec<String> = holdings
+        .iter()
+        .filter(|h| h.negative_score())
+        .map(|h| h.label.clone())
+        .collect();
+    (!labels.is_empty()).then_some(Notice::AssetsWithNegativeScore { labels })
 }
 
 /// Quanto dá para comprar com `budget` a `price` por unidade: (quantidade, valor).
@@ -986,35 +1033,38 @@ fn purchasable(kind: UnitKind, budget: Decimal, price: Decimal) -> (Decimal, Dec
     }
 }
 
-/// A fatia de `base` que cabe a um ativo de nota `score` numa classe cuja soma
-/// das notas elegíveis é `score_sum` (passo 4 do motor: `nota / Σ notas`).
-/// É a única fórmula da fatia: o plano e o % ideal da Carteira passam por ela.
-fn slice(base: Decimal, score: u8, score_sum: Decimal) -> Decimal {
-    base * Decimal::from(score) / score_sum
+/// A fatia de `base` que cabe a um ativo de peso `weight` numa classe cuja
+/// soma dos pesos elegíveis é `weight_sum` (passo 4 do motor: `peso / Σ
+/// pesos`, com peso = nota + 1). É a única fórmula da fatia: o plano e o %
+/// ideal da Carteira passam por ela.
+fn slice(base: Decimal, weight: u32, weight_sum: Decimal) -> Decimal {
+    base * Decimal::from(weight) / weight_sum
 }
 
-/// O % ideal de cada ativo dentro da própria classe: a fatia `nota / Σ notas`
-/// do passo 4, em percentual de 0 a 100, na ordem de `holdings`.
+/// O % ideal de cada ativo dentro da própria classe: a fatia `peso / Σ pesos`
+/// do passo 4 (peso = nota + 1), em percentual de 0 a 100, na ordem de
+/// `holdings`.
 ///
-/// Ativo sem nota ou sem preço fica em 0 (não recebe, então não tem fatia), e
-/// numa classe com ao menos um ativo com fatia a soma dos ideais é 100. Sem
-/// nenhum, todos ficam em 0. O valor sai sem arredondar; quem exibe arredonda.
+/// Ativo sem nota, com nota negativa ou sem preço fica em 0 (não recebe, então
+/// não tem fatia), e numa classe com ao menos um ativo com fatia a soma dos
+/// ideais é 100. Sem nenhum, todos ficam em 0. O valor sai sem arredondar;
+/// quem exibe arredonda.
 ///
 /// É a composição-alvo pela nota, e o teto de preço não entra: ele é filtro
 /// temporário de compra (o ativo sai deste aporte, não da carteira que a
 /// pessoa quer ter). Quem está acima do teto mantém o ideal dele, e a Carteira
 /// mostra o selo "acima do teto" para explicar por que não recebe agora.
 pub fn ideal_class_percents(holdings: &[Holding]) -> Vec<Decimal> {
-    let mut score_sums = [Decimal::ZERO; 7];
+    let mut weight_sums = [Decimal::ZERO; 7];
     for holding in holdings.iter().filter(|h| h.has_slice()) {
-        score_sums[class_index(holding.asset_class)] += Decimal::from(holding.score);
+        weight_sums[class_index(holding.asset_class)] += Decimal::from(holding.weight());
     }
     holdings
         .iter()
         .map(|holding| {
-            let score_sum = score_sums[class_index(holding.asset_class)];
-            if holding.has_slice() && score_sum > Decimal::ZERO {
-                slice(HUNDRED, holding.score, score_sum)
+            let weight_sum = weight_sums[class_index(holding.asset_class)];
+            if holding.has_slice() && weight_sum > Decimal::ZERO {
+                slice(HUNDRED, holding.weight(), weight_sum)
             } else {
                 Decimal::ZERO
             }
@@ -1049,7 +1099,7 @@ mod tests {
         label: &str,
         value: Decimal,
         price: Option<Decimal>,
-        score: u8,
+        score: i16,
     ) -> Holding {
         Holding {
             asset_id: Uuid::new_v4(),
@@ -1058,8 +1108,16 @@ mod tests {
             value,
             unit_price: price,
             unit: class.native_market().unit_kind(),
-            score,
+            score: Some(score),
             ceiling: Ceiling::None,
+        }
+    }
+
+    /// Um ativo nunca avaliado: sem checklist respondido e sem nota manual.
+    fn unrated(class: AssetClass, label: &str, value: Decimal, price: Option<Decimal>) -> Holding {
+        Holding {
+            score: None,
+            ..holding(class, label, value, price, 0)
         }
     }
 
@@ -1292,11 +1350,11 @@ mod tests {
     }
 
     #[test]
-    fn fixed_income_takes_cents_and_zero_score_takes_nothing() {
+    fn fixed_income_takes_cents_and_an_unrated_asset_takes_nothing() {
         use AssetClass::*;
         let holdings = vec![
             holding(FixedIncome, "Tesouro", dec!(1000), Some(Decimal::ONE), 5),
-            holding(BrStocks, "ITSA4", dec!(1000), Some(dec!(10)), 0),
+            unrated(BrStocks, "ITSA4", dec!(1000), Some(dec!(10))),
             holding(BrStocks, "SEMPRECO", dec!(0), None, 7),
         ];
         let mut targets = Targets::default();
@@ -1414,7 +1472,7 @@ mod tests {
         let etf = item(&plan, &listed, "QBTC11").expect("cripto recebe pelo ETF");
         assert!(!etf.divisible);
         assert_eq!(etf.quantity.fract(), Decimal::ZERO);
-        // Dentro de FIIs, a nota 6 pesa três vezes a nota 2.
+        // Dentro de FIIs, a nota 6 (peso 7) pesa mais que a nota 2 (peso 3).
         let knri = item(&plan, &listed, "KNRI11").map_or(Decimal::ZERO, |i| i.value);
         let mxrf = item(&plan, &listed, "MXRF11").map_or(Decimal::ZERO, |i| i.value);
         assert!(knri > mxrf, "KNRI11 {knri} x MXRF11 {mxrf}");
@@ -1429,9 +1487,9 @@ mod tests {
         targets.set(Crypto, 2500);
         targets.set(UsReits, 2500);
         let holdings = vec![
-            holding(BrReits, "SEMNOTA11", Decimal::ZERO, Some(dec!(100)), 0),
+            unrated(BrReits, "SEMNOTA11", Decimal::ZERO, Some(dec!(100))),
             holding(Crypto, "QBTC11", Decimal::ZERO, None, 6),
-            holding(Crypto, "ZERO", Decimal::ZERO, Some(dec!(10)), 0),
+            unrated(Crypto, "SEMNOTA", Decimal::ZERO, Some(dec!(10))),
         ];
         let plan = plan(dec!(1000), targets, &holdings, Limits::default());
         let reason = |class: AssetClass| {
@@ -1453,26 +1511,156 @@ mod tests {
     }
 
     #[test]
-    fn ideal_percent_is_the_score_slice_of_the_class() {
+    fn ideal_percent_is_the_weight_slice_of_the_class() {
         use AssetClass::*;
         let holdings = vec![
             holding(BrReits, "A", dec!(1000), Some(dec!(10)), 6),
             holding(BrReits, "B", dec!(500), Some(dec!(10)), 6),
             holding(BrReits, "C", dec!(100), Some(dec!(10)), 2),
-            holding(BrReits, "SEM-NOTA", dec!(300), Some(dec!(10)), 0),
+            unrated(BrReits, "SEM-NOTA", dec!(300), Some(dec!(10))),
             holding(BrReits, "SEM-PRECO", Decimal::ZERO, None, 8),
             holding(Crypto, "BTC", dec!(50), Some(dec!(345000)), 3),
         ];
         let ideal = ideal_class_percents(&holdings);
-        // 6/14, 6/14, 2/14 da classe; quem não recebe fica em zero.
-        assert_eq!(ideal[0].round_dp(2), dec!(42.86));
-        assert_eq!(ideal[1].round_dp(2), dec!(42.86));
-        assert_eq!(ideal[2].round_dp(2), dec!(14.29));
+        // Pesos 7, 7 e 3 (nota + 1): 7/17, 7/17, 3/17 da classe; quem não
+        // recebe fica em zero.
+        assert_eq!(ideal[0].round_dp(2), dec!(41.18));
+        assert_eq!(ideal[1].round_dp(2), dec!(41.18));
+        assert_eq!(ideal[2].round_dp(2), dec!(17.65));
         assert_eq!(ideal[3], Decimal::ZERO);
         assert_eq!(ideal[4], Decimal::ZERO);
         assert_eq!(ideal[0] + ideal[1] + ideal[2], dec!(100));
         // Sozinho na classe, o ativo é 100%.
         assert_eq!(ideal[5], dec!(100));
+    }
+
+    /// O exemplo de `docs/alocacao.md`: notas 10, 5, 0 e −3 na mesma classe
+    /// pesam 11, 6, 1 e 0 — 61,1%, 33,3%, 5,6% e 0%. Nota 0 ainda recebe; a
+    /// negativa fica fora.
+    #[test]
+    fn scores_ten_five_zero_and_minus_three_weigh_eleven_six_one_and_zero() {
+        use AssetClass::*;
+        let holdings = vec![
+            holding(BrStocks, "DEZ3", Decimal::ZERO, Some(dec!(1)), 10),
+            holding(BrStocks, "CINCO3", Decimal::ZERO, Some(dec!(1)), 5),
+            holding(BrStocks, "ZERO3", Decimal::ZERO, Some(dec!(1)), 0),
+            holding(BrStocks, "MENOS3", Decimal::ZERO, Some(dec!(1)), -3),
+        ];
+        let ideal: Vec<Decimal> = ideal_class_percents(&holdings)
+            .into_iter()
+            .map(|p| p.round_dp(1))
+            .collect();
+        assert_eq!(ideal, vec![dec!(61.1), dec!(33.3), dec!(5.6), dec!(0)]);
+
+        // O plano mira a mesma fatia: R$ 1.800 numa classe vazia com meta de
+        // 100% vão 1.100, 600 e 100; a nota negativa não recebe nada.
+        let mut targets = Targets::default();
+        targets.set(BrStocks, FULL_BP);
+        let plan = plan(dec!(1800), targets, &holdings, Limits::default());
+        assert_money_adds_up(&plan);
+        let value = |label: &str| item(&plan, &holdings, label).map(|i| i.value);
+        assert_eq!(value("DEZ3"), Some(dec!(1100)));
+        assert_eq!(value("CINCO3"), Some(dec!(600)));
+        assert_eq!(value("ZERO3"), Some(dec!(100)));
+        assert_eq!(value("MENOS3"), None);
+        assert_eq!(plan.change, Decimal::ZERO);
+        assert!(plan.notices.contains(&Notice::AssetsWithNegativeScore {
+            labels: vec!["MENOS3".into()]
+        }));
+        assert!(!plan
+            .notices
+            .iter()
+            .any(|n| matches!(n, Notice::AssetsWithoutScore { .. })));
+    }
+
+    /// Nota 0 calculada não é "sem nota": o ativo avaliado com 0 recebe, com
+    /// peso 1; o nunca avaliado fica fora e é avisado como sem nota.
+    #[test]
+    fn a_zero_score_receives_and_an_unrated_asset_does_not() {
+        use AssetClass::*;
+        let holdings = vec![
+            holding(BrReits, "ZERO11", Decimal::ZERO, Some(dec!(10)), 0),
+            unrated(BrReits, "NOVO11", Decimal::ZERO, Some(dec!(10))),
+        ];
+        let mut targets = Targets::default();
+        targets.set(BrReits, FULL_BP);
+        let plan = plan(dec!(100), targets, &holdings, Limits::default());
+        assert_money_adds_up(&plan);
+        assert_eq!(
+            item(&plan, &holdings, "ZERO11").map(|i| i.quantity),
+            Some(dec!(10))
+        );
+        assert!(item(&plan, &holdings, "NOVO11").is_none());
+        assert!(plan.notices.contains(&Notice::AssetsWithoutScore {
+            labels: vec!["NOVO11".into()]
+        }));
+        assert_eq!(
+            ideal_class_percents(&holdings),
+            vec![dec!(100), Decimal::ZERO]
+        );
+    }
+
+    /// Classe abaixo da meta em que todos os avaliados têm nota negativa fica
+    /// bloqueada com o motivo próprio, e o dinheiro vai para as outras.
+    #[test]
+    fn a_class_whose_rated_assets_are_all_negative_is_blocked_with_its_own_reason() {
+        use AssetClass::*;
+        let holdings = vec![
+            holding(BrStocks, "RUIM3", dec!(100), Some(dec!(10)), -2),
+            holding(BrStocks, "PIOR3", Decimal::ZERO, Some(dec!(10)), -5),
+            unrated(BrStocks, "NOVA3", Decimal::ZERO, Some(dec!(10))),
+            holding(FixedIncome, "Tesouro", dec!(900), Some(Decimal::ONE), 0),
+        ];
+        let mut targets = Targets::default();
+        targets.set(BrStocks, 5000);
+        targets.set(FixedIncome, 5000);
+        let blocked = plan(dec!(1000), targets, &holdings, Limits::default());
+        assert_money_adds_up(&blocked);
+        assert_eq!(
+            reason_of(&blocked, BrStocks),
+            Some(BlockReason::NegativeScores)
+        );
+        assert_eq!(class(&blocked, BrStocks).status, ClassStatus::Blocked);
+        // A renda fixa (nota 0, avaliada) vai até a meta dela: R$ 1.000.
+        assert_eq!(class(&blocked, FixedIncome).allocated, dec!(100));
+        assert_eq!(blocked.unallocated, dec!(900));
+        assert!(blocked.notices.contains(&Notice::AssetsWithNegativeScore {
+            labels: vec!["RUIM3".into(), "PIOR3".into()]
+        }));
+        assert!(blocked.notices.contains(&Notice::AssetsWithoutScore {
+            labels: vec!["NOVA3".into()]
+        }));
+        assert_eq!(BlockReason::NegativeScores.as_str(), "negative_scores");
+
+        // Sem avaliado nenhum, segue "sem nota".
+        let none = vec![
+            unrated(BrStocks, "NOVA3", Decimal::ZERO, Some(dec!(10))),
+            holdings[3].clone(),
+        ];
+        let plan = plan(dec!(1000), targets, &none, Limits::default());
+        assert_eq!(reason_of(&plan, BrStocks), Some(BlockReason::Unrated));
+    }
+
+    /// Nota negativa acima do teto: o aviso é o da nota, não o do teto.
+    #[test]
+    fn a_negative_score_is_the_reason_even_above_the_ceiling() {
+        use AssetClass::*;
+        let holdings = vec![with_ceiling(
+            holding(BrStocks, "CARA3", dec!(500), Some(dec!(32.50)), -1),
+            dec!(30),
+        )];
+        let mut targets = Targets::default();
+        targets.set(BrStocks, FULL_BP);
+        let plan = plan(dec!(1000), targets, &holdings, Limits::default());
+        assert!(plan.items.is_empty());
+        assert_eq!(
+            reason_of(&plan, BrStocks),
+            Some(BlockReason::NegativeScores)
+        );
+        assert!(!plan
+            .notices
+            .iter()
+            .any(|n| matches!(n, Notice::AssetAboveCeiling { .. })));
     }
 
     /// O ideal é a composição-alvo pela nota; o teto é filtro de compra deste
@@ -1488,33 +1676,35 @@ mod tests {
         capped[0].ceiling = manual(dec!(30));
         assert!(capped[0].above_ceiling() && !capped[0].is_eligible());
         assert_eq!(ideal_class_percents(&capped), ideal_class_percents(&free));
-        assert_eq!(ideal_class_percents(&capped)[0].round_dp(2), dec!(66.67));
+        // Pesos 9 e 5: 9/14.
+        assert_eq!(ideal_class_percents(&capped)[0].round_dp(2), dec!(64.29));
     }
 
     #[test]
     fn ideal_percent_is_zero_when_nothing_in_the_class_can_receive() {
         use AssetClass::*;
         let holdings = vec![
-            holding(BrStocks, "SEM-NOTA", dec!(900), Some(dec!(10)), 0),
+            unrated(BrStocks, "SEM-NOTA", dec!(900), Some(dec!(10))),
+            holding(BrStocks, "NEGATIVA", dec!(900), Some(dec!(10)), -4),
             holding(BrStocks, "SEM-PRECO", Decimal::ZERO, None, 7),
         ];
         assert_eq!(
             ideal_class_percents(&holdings),
-            vec![Decimal::ZERO, Decimal::ZERO]
+            vec![Decimal::ZERO, Decimal::ZERO, Decimal::ZERO]
         );
         assert!(ideal_class_percents(&[]).is_empty());
     }
 
     #[test]
     fn the_ideal_percent_is_the_slice_the_plan_aims_at() {
-        // Duas classes com um ativo elegível e um de nota 0 que ocupa espaço:
-        // com meta 100% numa classe só, o plano leva cada elegível até
+        // Dois elegíveis e um de nota negativa que ocupa espaço: com meta 100%
+        // numa classe só, o plano leva cada elegível até
         // `ideal% × (classe − ocupado)`, e o ideal exibido é esse mesmo %.
         use AssetClass::*;
         let holdings = vec![
             holding(BrReits, "A", dec!(0), Some(dec!(1)), 3),
             holding(BrReits, "B", dec!(0), Some(dec!(1)), 1),
-            holding(BrReits, "ZERO", dec!(100), Some(dec!(1)), 0),
+            holding(BrReits, "NEGATIVA", dec!(100), Some(dec!(1)), -1),
         ];
         let mut targets = Targets::default();
         targets.set(BrReits, FULL_BP);
@@ -1730,7 +1920,7 @@ mod tests {
                 holding(BrReits, "CARO11", dec!(100), Some(dec!(120)), 6),
                 dec!(100),
             ),
-            holding(BrReits, "SEMNOTA11", dec!(100), Some(dec!(90)), 0),
+            unrated(BrReits, "SEMNOTA11", dec!(100), Some(dec!(90))),
             holding(FixedIncome, "Tesouro", dec!(800), Some(Decimal::ONE), 5),
         ];
         let mut targets = Targets::default();
@@ -1901,7 +2091,8 @@ mod tests {
                 0usize..7,
                 0u32..500_000,
                 prop::option::weighted(0.9, 1u32..200_000),
-                0u8..11,
+                // Nota de −6 a 10; um em cada oito nunca avaliado.
+                prop::option::weighted(0.875, -6i16..11),
                 prop::bool::weighted(0.2),
                 prop::bool::weighted(0.3),
             )
@@ -1919,12 +2110,13 @@ mod tests {
                         };
                         Holding {
                             unit,
+                            score,
                             ..holding(
                                 class,
                                 "X",
                                 Decimal::new(i64::from(value_cents), 2),
                                 price,
-                                score,
+                                0,
                             )
                         }
                     },
@@ -2043,7 +2235,11 @@ mod tests {
                     .iter()
                     .find(|h| h.asset_id == item.asset_id)
                     .expect("item de um ativo");
-                prop_assert!(h.score > 0, "nota zero recebeu");
+                prop_assert!(
+                    h.rated(),
+                    "nota negativa ou sem nota recebeu: {:?}",
+                    h.score
+                );
                 prop_assert!(item.value > Decimal::ZERO);
                 // Com teto, nenhum ativo acima do teto recebe.
                 prop_assert!(
@@ -2077,6 +2273,7 @@ mod tests {
                         .filter(|&i| holdings[i].asset_class == class)
                         .collect();
                     let sum: Decimal = members.iter().map(|&i| ideal[i]).sum();
+                    // Algum elegível (nota ≥ 0 e preço): os ideais somam 100.
                     if members.iter().any(|&i| holdings[i].has_slice()) {
                         prop_assert!((sum - HUNDRED).abs() < dec!(0.000001), "soma {sum}");
                     } else {
@@ -2085,6 +2282,10 @@ mod tests {
                     for &i in &members {
                         prop_assert!(ideal[i] >= Decimal::ZERO && ideal[i] <= HUNDRED);
                         if !holdings[i].has_slice() {
+                            prop_assert_eq!(ideal[i], Decimal::ZERO);
+                        }
+                        // Nota negativa e sem nota nunca têm fatia.
+                        if !holdings[i].rated() {
                             prop_assert_eq!(ideal[i], Decimal::ZERO);
                         }
                     }
@@ -2107,11 +2308,11 @@ mod tests {
                     // não tem nota ou preço.
                     let total: Decimal = holdings.iter().map(|h| h.value).sum::<Decimal>() + amount;
                     let same_class = || holdings.iter().filter(|o| o.asset_class == h.asset_class);
-                    let state_sum: Decimal = same_class().filter(|o| o.is_eligible()).map(|o| Decimal::from(o.score)).sum();
+                    let state_sum: Decimal = same_class().filter(|o| o.is_eligible()).map(|o| Decimal::from(o.weight())).sum();
                     let ineligible: Decimal = same_class().filter(|o| !o.is_eligible()).map(|o| o.value).sum();
                     let bp = Decimal::from(targets.get(h.asset_class));
                     let class_target = total * bp / Decimal::from(targets.sum().max(1));
-                    let ideal = (class_target - ineligible).max(Decimal::ZERO) * Decimal::from(h.score) / state_sum;
+                    let ideal = (class_target - ineligible).max(Decimal::ZERO) * Decimal::from(h.weight()) / state_sum;
                     prop_assert!(
                         h.value + item.value <= ideal + item.unit_price / Decimal::TWO + CENT,
                         "{} passou da meta: {} > {}", h.label, h.value + item.value, ideal

@@ -28,6 +28,7 @@ async fn api_contract() {
     assets_are_created_priced_and_validated(&db, &dir).await;
     b3_listings_and_assets_not_bought_yet(&db, &dir).await;
     checklist_answers_drive_the_score(&db, &dir).await;
+    negative_scores_stay_out_and_zero_still_receives(&db, &dir).await;
     plan_and_contribution_round_trip(&db, &dir).await;
     checklist_questions_can_be_edited_and_reset(&db, &dir).await;
     symbols_and_quote_refresh(&db, &dir).await;
@@ -467,8 +468,8 @@ async fn b3_listings_and_assets_not_bought_yet(db: &Database, dir: &tempfile_dir
         assert_eq!(reit.body["current_value"], 0.0);
     }
 
-    // O % ideal é a fatia nota/soma das notas da classe: a mesma do motor, e
-    // soma 100 entre os ativos que recebem.
+    // O % ideal é a fatia peso/soma dos pesos da classe (peso = nota + 1): a
+    // mesma do motor, e soma 100 entre os ativos que recebem.
     let portfolio = get(&app.router, "/api/v1/portfolio").await;
     let reits: Vec<&Value> = portfolio.body["assets"]
         .as_array()
@@ -481,7 +482,8 @@ async fn b3_listings_and_assets_not_bought_yet(db: &Database, dir: &tempfile_dir
             .as_f64()
             .unwrap()
     };
-    assert!((ideal("KNRI11") - 3.0 * ideal("MXRF11")).abs() < 0.02);
+    // Notas 6 e 2: pesos 7 e 3.
+    assert!((3.0 * ideal("KNRI11") - 7.0 * ideal("MXRF11")).abs() < 0.05);
     let sum: f64 = reits
         .iter()
         .map(|a| a["ideal_class_percent"].as_f64().unwrap())
@@ -624,6 +626,122 @@ async fn checklist_answers_drive_the_score(db: &Database, dir: &tempfile_dir::Di
     )
     .await;
     assert_eq!(crypto_answers.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A nota do checklist é sins − nãos, sem piso: negativa fica fora do aporte
+/// (com o aviso), 0 ainda recebe (peso 1), e a classe só com negativas fica
+/// bloqueada com o motivo próprio. Nunca avaliado continua "sem nota".
+async fn negative_scores_stay_out_and_zero_still_receives(db: &Database, dir: &tempfile_dir::Dir) {
+    let app = app(
+        &db.store,
+        "nota-negativa@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let goals = put(
+        &app.router,
+        "/api/v1/goals",
+        json!({ "targets": { "br_reits": 100 } }),
+    )
+    .await;
+    assert_eq!(goals.status, StatusCode::OK, "{}", goals.text);
+    let negative = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_reits", "symbol": "TRXF11", "quantity": 0 }),
+    )
+    .await;
+    let negative_id = negative.body["id"].as_str().unwrap().to_owned();
+    let zero = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 0, "score_override": 0 }),
+    )
+    .await;
+    assert_eq!(zero.status, StatusCode::CREATED, "{}", zero.text);
+    let zero_id = zero.body["id"].as_str().unwrap().to_owned();
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    let questions: Vec<String> = portfolio.body["checklists"]["real_estate"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["id"].as_str().unwrap().to_owned())
+        .collect();
+
+    // Um sim e cinco não: −4.
+    let mut answers = serde_json::Map::new();
+    for (i, q) in questions.iter().take(6).enumerate() {
+        answers.insert(q.clone(), json!(i == 0));
+    }
+    let scored = patch(
+        &app.router,
+        &format!("/api/v1/assets/{negative_id}"),
+        json!({ "answers": answers }),
+    )
+    .await;
+    assert_eq!(scored.status, StatusCode::OK, "{}", scored.text);
+    assert_eq!(scored.body["score"], -4);
+    assert_eq!(scored.body["score_source"], "checklist");
+
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    let assets = &portfolio.body["assets"];
+    assert_eq!(find(assets, "symbol", "TRXF11")["ideal_class_percent"], 0.0);
+    assert_eq!(
+        find(assets, "symbol", "KNRI11")["ideal_class_percent"],
+        100.0
+    );
+    assert_eq!(
+        find(&portfolio.body["classes"], "asset_class", "br_reits")["eligible"],
+        true
+    );
+
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1000 })).await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    assert_eq!(
+        find(&plan.body["items"], "symbol", "KNRI11")["quantity"],
+        7.0
+    );
+    let items = plan.body["items"].as_array().unwrap();
+    assert!(
+        items.iter().all(|i| i["symbol"] != "TRXF11"),
+        "{}",
+        plan.text
+    );
+    let notices = plan.body["notices"].as_array().unwrap();
+    assert!(
+        notices.contains(&json!({ "code": "assets_with_negative_score", "symbols": ["TRXF11"] })),
+        "{}",
+        plan.text
+    );
+    assert!(notices.iter().all(|n| n["code"] != "assets_without_score"));
+
+    // Sem a nota manual, KNRI11 volta a "sem nota" e a classe fica só com a
+    // negativa entre os avaliados: bloqueada pelo motivo próprio.
+    let cleared = patch(
+        &app.router,
+        &format!("/api/v1/assets/{zero_id}"),
+        json!({ "score_override": null }),
+    )
+    .await;
+    assert_eq!(cleared.body["score_source"], "none");
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1000 })).await;
+    assert_eq!(plan.body["items"], json!([]), "{}", plan.text);
+    let blocked = find(&plan.body["notices"], "code", "class_blocked");
+    assert_eq!(blocked["asset_class"], "br_reits");
+    assert_eq!(blocked["reason"], "negative_scores");
+    assert!(plan.body["notices"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({ "code": "assets_without_score", "symbols": ["KNRI11"] })));
+
+    // A nota manual continua de 0 a 10.
+    let manual = patch(
+        &app.router,
+        &format!("/api/v1/assets/{zero_id}"),
+        json!({ "score_override": -1 }),
+    )
+    .await;
+    assert_eq!(manual.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 async fn plan_and_contribution_round_trip(db: &Database, dir: &tempfile_dir::Dir) {

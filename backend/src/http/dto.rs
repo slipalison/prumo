@@ -289,7 +289,8 @@ pub struct AssetDto {
     pub class_percent: Decimal,
     #[serde(with = "decimal_out")]
     pub ideal_class_percent: Decimal,
-    pub score: u8,
+    /// Sins − nãos no checklist (pode ser negativa) ou a manual, de 0 a 10.
+    pub score: i16,
     pub score_source: ScoreSource,
     pub score_override: Option<u8>,
     pub answers: BTreeMap<Uuid, bool>,
@@ -602,6 +603,9 @@ pub enum NoticeDto {
     AssetsWithoutScore {
         symbols: Vec<String>,
     },
+    AssetsWithNegativeScore {
+        symbols: Vec<String>,
+    },
     NoTargets,
     AssetAboveCeiling {
         asset_id: Uuid,
@@ -645,6 +649,9 @@ impl From<&Notice> for NoticeDto {
                 symbols: labels.clone(),
             },
             Notice::AssetsWithoutScore { labels } => NoticeDto::AssetsWithoutScore {
+                symbols: labels.clone(),
+            },
+            Notice::AssetsWithNegativeScore { labels } => NoticeDto::AssetsWithNegativeScore {
                 symbols: labels.clone(),
             },
             Notice::NoTargets => NoticeDto::NoTargets,
@@ -911,6 +918,19 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(json["code"], "assets_without_score");
+        let json = serde_json::to_value(NoticeDto::from(&Notice::AssetsWithNegativeScore {
+            labels: vec!["Z".into()],
+        }))
+        .unwrap();
+        assert_eq!(json["code"], "assets_with_negative_score");
+        assert_eq!(json["symbols"][0], "Z");
+        let json = serde_json::to_value(NoticeDto::from(&Notice::ClassBlocked {
+            asset_class: AssetClass::BrStocks,
+            amount: dec!(10),
+            reason: crate::domain::allocation::BlockReason::NegativeScores,
+        }))
+        .unwrap();
+        assert_eq!(json["reason"], "negative_scores");
         let id = Uuid::new_v4();
         let json = serde_json::to_value(NoticeDto::from(&Notice::AssetAboveCeiling {
             asset_id: id,

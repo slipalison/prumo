@@ -395,9 +395,10 @@ async fn the_plan_respects_the_concentration_limit(db: &Database, dir: &tempfile
     )
     .await;
 
-    // Sem limite, a nota 8 leva 80%: 56 cotas de KNRI11 (R$ 7.952).
+    // Sem limite, a nota 8 (peso 9, contra 3 da nota 2) leva 75%: 52 cotas
+    // de KNRI11 pela fatia e mais uma do troco, 53 (R$ 7.526).
     let free = post(&app.router, "/api/v1/plans", json!({ "amount": 10000 })).await;
-    assert_eq!(item(&free.body, "KNRI11").unwrap()["quantity"], 56.0);
+    assert_eq!(item(&free.body, "KNRI11").unwrap()["quantity"], 53.0);
     assert!(notices(&free.body, "concentration_limit").is_empty());
 
     put(

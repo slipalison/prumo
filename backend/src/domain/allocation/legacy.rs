@@ -6,6 +6,12 @@
 //! não podem mudar um centavo de quem não as usa. Mudança intencional no motor
 //! que altere o resultado sem teto nem limite atualiza esta cópia no mesmo
 //! commit, com o porquê na mensagem.
+//!
+//! Atualizada com a nota sem piso: a fatia passou de `nota / Σ notas` a
+//! `peso / Σ pesos` (peso = nota + 1; nota negativa e ativo nunca avaliado
+//! pesam 0), e os avisos ganharam a classe só com notas negativas e a lista de
+//! quem ficou fora pela nota negativa. A regra da nota vale com e sem teto e
+//! limite; o que o oráculo guarda é que as duas regras não mudam nada.
 
 use rust_decimal::Decimal;
 
@@ -20,7 +26,7 @@ fn price_of(h: &Holding) -> Option<Decimal> {
 }
 
 fn eligible_old(h: &Holding) -> bool {
-    h.score > 0 && price_of(h).is_some()
+    h.weight() > 0 && price_of(h).is_some()
 }
 
 /// Estado de uma classe durante o cálculo.
@@ -30,7 +36,7 @@ struct ClassState {
     target_value: Decimal,
     gap: Decimal,
     eligible: bool,
-    score_sum: Decimal,
+    weight_sum: Decimal,
     /// Valor dos ativos que não recebem (sem nota ou sem preço): ocupam espaço
     /// na classe, e a fatia dos elegíveis é o que sobra da meta.
     ineligible_value: Decimal,
@@ -102,7 +108,7 @@ fn class_states(targets: Targets, holdings: &[Holding], grand_total: Decimal) ->
         state.current += holding.value;
         if eligible_old(holding) {
             state.eligible = true;
-            state.score_sum += Decimal::from(holding.score);
+            state.weight_sum += Decimal::from(holding.weight());
         } else {
             state.ineligible_value += holding.value;
         }
@@ -143,7 +149,7 @@ fn desired_values(classes: &[ClassState; 7], holdings: &[Holding]) -> Vec<Decima
     let mut desired = vec![Decimal::ZERO; holdings.len()];
     for class in AssetClass::ALL {
         let state = classes[class_index(class)];
-        if state.allocation <= Decimal::ZERO || state.score_sum <= Decimal::ZERO {
+        if state.allocation <= Decimal::ZERO || state.weight_sum <= Decimal::ZERO {
             continue;
         }
         let eligible_after = state.current + state.allocation - state.ineligible_value;
@@ -153,7 +159,7 @@ fn desired_values(classes: &[ClassState; 7], holdings: &[Holding]) -> Vec<Decima
         let gaps: Vec<Decimal> = members
             .iter()
             .map(|&i| {
-                let share = eligible_after * Decimal::from(holdings[i].score) / state.score_sum;
+                let share = eligible_after * Decimal::from(holdings[i].weight()) / state.weight_sum;
                 (share - holdings[i].value).max(Decimal::ZERO)
             })
             .collect();
@@ -166,8 +172,8 @@ fn desired_values(classes: &[ClassState; 7], holdings: &[Holding]) -> Vec<Decima
                 // conta escorregar no arredondamento o excedente segue a nota.
                 gaps[slot]
                     + (state.allocation - gap_sum).max(Decimal::ZERO)
-                        * Decimal::from(holdings[i].score)
-                        / state.score_sum
+                        * Decimal::from(holdings[i].weight())
+                        / state.weight_sum
             };
         }
     }
@@ -198,10 +204,10 @@ fn ideal_values(classes: &[ClassState; 7], holdings: &[Holding]) -> Vec<Decimal>
         .iter()
         .map(|h| {
             let state = classes[class_index(h.asset_class)];
-            if eligible_old(h) && state.score_sum > Decimal::ZERO {
+            if eligible_old(h) && state.weight_sum > Decimal::ZERO {
                 (state.target_value - state.ineligible_value).max(Decimal::ZERO)
-                    * Decimal::from(h.score)
-                    / state.score_sum
+                    * Decimal::from(h.weight())
+                    / state.weight_sum
             } else {
                 Decimal::ZERO
             }
@@ -388,15 +394,15 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
     for class in AssetClass::ALL {
         let state = classes[class_index(class)];
         if targets.get(class) > 0 && !state.eligible && state.gap >= CENT {
-            let mut members = holdings
-                .iter()
-                .filter(|h| h.asset_class == class)
-                .peekable();
-            let reason = if members.peek().is_none() {
+            let members: Vec<&Holding> =
+                holdings.iter().filter(|h| h.asset_class == class).collect();
+            let reason = if members.is_empty() {
                 BlockReason::NoAssets
-            } else if members.any(|h| h.score > 0) {
-                // Tem nota e a classe segue bloqueada: falta o preço.
+            } else if members.iter().any(|h| h.weight() > 0) {
+                // Tem nota ≥ 0 e a classe segue bloqueada: falta o preço.
                 BlockReason::Unpriced
+            } else if members.iter().any(|h| h.score.is_some_and(|s| s < 0)) {
+                BlockReason::NegativeScores
             } else {
                 BlockReason::Unrated
             };
@@ -419,13 +425,21 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
     }
     let without_score: Vec<String> = holdings
         .iter()
-        .filter(|h| price_of(h).is_some() && h.score == 0)
+        .filter(|h| price_of(h).is_some() && h.score.is_none())
         .map(|h| h.label.clone())
         .collect();
     if !without_score.is_empty() {
         out.push(Notice::AssetsWithoutScore {
             labels: without_score,
         });
+    }
+    let negative: Vec<String> = holdings
+        .iter()
+        .filter(|h| h.score.is_some_and(|s| s < 0))
+        .map(|h| h.label.clone())
+        .collect();
+    if !negative.is_empty() {
+        out.push(Notice::AssetsWithNegativeScore { labels: negative });
     }
     out
 }
