@@ -494,12 +494,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: "drawdown",
-    term: "Queda máxima",
+    term: "Maior queda",
     name: "queda desde o pico (drawdown)",
     what: "A maior queda do valor, do ponto mais alto até o fundo seguinte, dentro do período.",
     how: "−12% quer dizer que, no pior momento, R$ 100 no pico valiam R$ 88; ao lado vem quando (e se) o valor voltou ao pico.",
     group: "risco",
-    aliases: ["queda desde o pico", "maior queda", "drawdown"],
+    aliases: ["queda desde o pico", "queda máxima", "drawdown"],
   },
   {
     id: "correlacao",

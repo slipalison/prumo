@@ -77,7 +77,8 @@ export const RETURN_PANEL = "painel-rentabilidade";
 export const VITALS_PERIOD = "12m" satisfies PerformancePeriod;
 /** O Risco na janela dos sinais vitais (a tela lembra a última janela escolhida; o link diz a dele). */
 export const RISK_ROUTE = `#/desempenho/risco?${WINDOW_PARAM}=${VITALS_PERIOD}`;
-export const PORTFOLIO_ROUTE = "#/carteira";
+/** A distância da meta no tempo e a concentração moram em Carteira › Composição. */
+export const PORTFOLIO_ROUTE = "#/carteira/composicao";
 export const INCOME_ROUTE = "#/renda";
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

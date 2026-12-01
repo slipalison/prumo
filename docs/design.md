@@ -1016,7 +1016,7 @@ nenhuma, o resumo diz isso e leva às Metas.
   O histórico de aportes fica em Posições (aberto, no fim da coluna da direita):
   é o livro dos aportes e ainda é curto; se crescer a ponto de pesar, vira a
   página `Carteira › Aportes`.
-- Layout de Posições (docs/layout.md § 7.3 e § 17): `<Page>` com a pergunta e os botões
+- Layout de Posições (docs/layout.md § 7.3 e § 22): `<Page>` com a pergunta e os botões
   **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
   PDF, `docs/painel.md`) e **Adicionar ativo** (o único primário) no cabeçalho e, abaixo,
   a grade `main-aside` com quatro áreas: no alto, **a resposta** — a

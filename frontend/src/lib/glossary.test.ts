@@ -29,7 +29,7 @@ describe("glossário", () => {
   });
 
   it("cobre as siglas que o dono citou e as que a tela usa", () => {
-    for (const term of ["PM", "a.a.", "p.p.", "P/VP", "P/L", "DY", "Yield on cost", "ROE", "ROIC", "CAGR", "EBIT", "EBITDA", "CDI", "IPCA", "IFIX", "Ibovespa", "FII", "JCP", "DARF", "Volatilidade", "Correlação", "Queda máxima", "Número mágico", "Isentômetro"]) {
+    for (const term of ["PM", "a.a.", "p.p.", "P/VP", "P/L", "DY", "Yield on cost", "ROE", "ROIC", "CAGR", "EBIT", "EBITDA", "CDI", "IPCA", "IFIX", "Ibovespa", "FII", "JCP", "DARF", "Volatilidade", "Correlação", "Maior queda", "Número mágico", "Isentômetro"]) {
       expect(GLOSSARY.some((entry) => entry.term === term), term).toBe(true);
     }
     expect(glossaryEntry("cotas")?.aliases).toContain("TWR");

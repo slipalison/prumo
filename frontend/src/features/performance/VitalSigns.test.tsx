@@ -99,7 +99,7 @@ describe("Sinais vitais: a faixa do topo do Desempenho", () => {
       "#/desempenho/risco?janela=12m",
     );
     for (const label of ["Distância da meta", "Concentração"]) {
-      expect(within(cell(panel, label)).getByRole("link", { name: /na Carteira/ })).toHaveAttribute("href", "#/carteira");
+      expect(within(cell(panel, label)).getByRole("link", { name: /na Carteira/ })).toHaveAttribute("href", "#/carteira/composicao");
     }
     expect(within(cell(panel, "Renda 12 meses")).getByRole("link", { name: /Ver a renda/ })).toHaveAttribute("href", "#/renda");
     // Cada número leva um traço cinza com a ponta em dourado, só desenho.

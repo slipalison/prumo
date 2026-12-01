@@ -1311,7 +1311,7 @@ Capturas, ao lado do repositório: `layout-shots/ux-f0-antes` e `-depois` (e os
 `ux-f0-icones-antes.png` e `-depois.png`. Movimento provado por sonda
 (`pw-aporte/f0-probe.mjs`): valor cru por quadro a partir do gesto, com e sem
 "menos movimento".
-## 17. Revisão de usabilidade, fase 2: Planejar, Impostos, Importar e Carteiras (F5)
+## 18. Revisão de usabilidade, fase 2: Planejar, Impostos, Importar e Carteiras (F5)
 
 A estrutura está em [design.md](design.md) (§§ 7, 9, 10 e 14) e em
 [projecao.md](projecao.md) ("Calculadoras"). Medida na demonstração, escuro e claro,
@@ -1352,7 +1352,7 @@ Sondas por quadro em `pw-aporte/f5/probe.mjs` (carga fria e "menos movimento"):
   "menos movimento", as linhas nascem juntas e o isentômetro já cheio.
 - **Copiar**: o visto aparece e some em ~1,6 s, com a largura do botão em 51 px o tempo todo.
 - **Importar**: ao ler a planilha o passo 1 troca o número pelo visto e o fio até o passo 2 preenche (0% → 97% → 100%).
-## 17. Revisão de usabilidade, fase 2: Renda e Agenda (F2, estrutura)
+## 19. Revisão de usabilidade, fase 2: Renda e Agenda (F2, estrutura)
 
 A estrutura está em [design.md](design.md) § 8 (Renda) e § 13 (Agenda). Medido
 na demonstração (altura da página ÷ altura da janela; escuro e claro iguais):
@@ -1377,7 +1377,7 @@ na demonstração (altura da página ÷ altura da janela; escuro e claro iguais)
 Capturas, ao lado do repositório: `layout-shots/ux-f2-antes` e `-depois` (e os
 `-claro`).
 
-## 18. Revisão de usabilidade, fase 2: Renda e Agenda (F2, acabamento)
+## 20. Revisão de usabilidade, fase 2: Renda e Agenda (F2, acabamento)
 
 Medido na demonstração (Chromium sem janela, modo de desenvolvimento; não em
 navegador de verdade nem no build de produção), com a sonda por quadro
@@ -1416,7 +1416,7 @@ quando a marca aparece; saída em `layout-shots/ux-f2-eng-sonda*.txt`):
 
 Capturas: `layout-shots/ux-f2-eng-antes[-claro]`, `-depois[-claro]` e
 `ux-f2-eng-ponteiro` (balão e recuo nos dois temas).
-## 17. Revisão de usabilidade, fase 2, F4: Análise, Mercado e as seções do ativo
+## 21. Revisão de usabilidade, fase 2, F4: Análise, Mercado e as seções do ativo
 
 O que mudou de estrutura (design.md § 5, § 5.1, § 5.2 e § 5.3):
 
@@ -1456,7 +1456,7 @@ Demonstração, Chromium sem janela, modo de desenvolvimento; capturas em
   encurta 17 px sem a borda dos critérios). A folha do FII cresce 43 px em
   1440 (o nome do indicador quebra na coluna de 200 px).
 
-## 18. Revisão de usabilidade, fase 2: Carteira em duas páginas e folha em abas (F1)
+## 22. Revisão de usabilidade, fase 2: Carteira em duas páginas e folha em abas (F1)
 
 O desenho está em [design.md](design.md) § 2 (Carteira) e § 1 (Aportar). O que
 muda no layout, medido na demonstração (altura da página ÷ janela; folhas:
@@ -1515,7 +1515,7 @@ mudar estrutura, ordem nem texto:
   animações do documento a 1/10 da velocidade pelo CDP, porque o headless desta
   máquina dá ~6 quadros/s).
 
-## 18. Revisão de usabilidade, fase 2: Desempenho e Risco (frente F3)
+## 23. Revisão de usabilidade, fase 2: Desempenho e Risco (frente F3)
 
 O contrato está em [design.md](design.md) (§ 6 e § 6.1, e § "Como ler"). O que
 muda no layout, medido na demonstração (1440×900 e celular 390×844, escuro e
