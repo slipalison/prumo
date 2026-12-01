@@ -1251,9 +1251,9 @@ estrutura, ordem nem texto de tela. O contrato está em [design.md](design.md):
 - **O que a sonda achou.** Na primeira tela da sessão, toda entrada pelo
   `motion` nascia pronta: o `AnimatePresence initial={false}` do `Shell`
   bloqueia a entrada de quem é criado dentro da primeira tela. A linha e a
-  rosca foram consertadas com `EntranceBoundary`; as outras entradas pelo
-  `motion` continuam sob o bloqueio (design.md, "Efeitos de gráfico ›
-  Entrada").
+  rosca foram consertadas com `EntranceBoundary`, e na integração o `Shell`
+  deixou de passar `initial={false}`: as outras entradas pelo `motion` também
+  animam na abertura (design.md, "Efeitos de gráfico › Entrada").
 
 Capturas, ao lado do repositório: `layout-shots/ux-visual-antes` e `-depois` (e
 os `-claro`); quadros em `ux-visual-movimento-antes` e `-depois`.

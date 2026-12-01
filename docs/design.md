@@ -265,15 +265,15 @@ usa estas; gráfico antigo migra quando a tela dele é revista.
 >   654, e a rosca de parada em 311 para 233 → 298 → 310 → 311. Com "menos
 >   movimento", as duas continuam nascendo no estado final. O `Shell` não foi
 >   alterado.
-> - **O que ainda está sob o bloqueio.** As outras entradas pelo `motion`
->   (`ClassBar`, `LimitBar`, barras em SVG com `chartGrow`, barras por `scaleX`,
->   `PayerDonut`, barras de progresso) **não receberam a fronteira e não foram
->   medidas na primeira tela**: pelo mecanismo, nascem prontas ali e só animam
->   depois de uma troca de tela. Ao revisar um gráfico desses, envolva as marcas
->   em `EntranceBoundary` e prove com a sonda em carga fria. As entradas em CSS
->   não passam pelo `motion`: `.chart-pop`, `.chart-grow-y` e `.chart-rise` foram
->   medidas animando na primeira tela; `.chart-fade`, `.chart-draw` e
->   `.chart-grow-x` usam o mesmo mecanismo e não foram medidas.
+> - **O bloqueio saiu na integração.** O `Shell` deixou de passar
+>   `initial={false}` ao `AnimatePresence`: a primeira tela entra como as
+>   outras, e as entradas pelo `motion` que nascem dentro dela (`ClassBar`,
+>   `LimitBar`, barras por `scaleX` com `chartGrow`, `PayerDonut`, barras de
+>   progresso) animam já na abertura. Medido em carga fria na Carteira (sonda
+>   `uxi-cold.mjs`, mesmas condições): a tela vai de opacidade 0,67 a 1 e as
+>   barras de 0,43 / 0,11 / 0 a 1. A `EntranceBoundary` continua no recorte do
+>   `LineChart` e na máscara do `Donut` (não faz mal e protege as duas marcas se
+>   o `Shell` voltar a mudar). As entradas em CSS não passam pelo `motion`.
 
 | Marca | Primitiva | Como é |
 |---|---|---|

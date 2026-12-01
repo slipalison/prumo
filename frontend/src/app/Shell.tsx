@@ -78,8 +78,11 @@ export function Shell() {
           <SubNav area={area} current={page} />
           {portfolio.isPending && <ScreenSkeleton />}
           {portfolio.isError && <ErrorState error={portfolio.error} onRetry={() => void portfolio.refetch()} />}
+          {/* `AnimatePresence` sem `initial={false}`: ele passava a quem nasce dentro da
+              primeira tela o contexto "presença sem entrada", e nenhuma barra, rosca
+              ou número animava na abertura do app (só depois de trocar de tela). */}
           {portfolio.data && (
-            <AnimatePresence mode="wait" initial={false} onExitComplete={scrollToTop}>
+            <AnimatePresence mode="wait" onExitComplete={scrollToTop}>
               <motion.div
                 key={`${area.id}/${page.id}`}
                 className="route"
