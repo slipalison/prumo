@@ -11,12 +11,16 @@
  * sentidos opostos. O número, com o sinal, é quem diz o valor.
  */
 
-/* A escolha da janela é um <fieldset> (o grupo nativo): sem a moldura, o recuo e a largura mínima padrão. */
-.risk fieldset.chips {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* Os painéis da janela: a mesma pilha da página (o `ViewSwap` é a caixa que
+   reentra quando a janela muda). Trocando de janela, os de antes ficam e
+   recuam até os novos chegarem. */
+.risk__body {
+  gap: var(--gap-stack);
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.risk.is-stale .risk__body {
+  opacity: 0.6;
 }
 
 /* O carregando e o aviso de "refazendo a série" são <output> (o status nativo), que nasce inline. */
@@ -85,6 +89,20 @@
   font-size: inherit;
 }
 
+/* Os dois números da pergunta (volatilidade e maior queda) ficam como estão;
+   os dois de contexto recuam: sem o fundo do cartão (só o contorno) e o
+   número um passo menor, na tinta apagada. Hierarquia por superfície e por
+   tom, sem tirar nada da faixa. */
+.risk__summary .stat:nth-child(n + 3) {
+  background: none;
+  box-shadow: none;
+}
+
+.risk__summary .stat:nth-child(n + 3) .stat__value {
+  color: var(--text-muted);
+  font-size: var(--text-lg);
+}
+
 .risk .stat__note {
   display: block;
   color: var(--text-subtle);
@@ -116,13 +134,18 @@
   }
 }
 
+/* O eixo e o desenho com lugar fixo na grade: o controle das setas divide a célula do desenho com ele. */
 .bubble-chart__y {
   position: relative;
+  grid-row: 1;
+  grid-column: 1;
   min-width: 44px;
 }
 
 .bubble-chart__plot {
   position: relative;
+  grid-row: 1;
+  grid-column: 2;
   min-width: 0;
   touch-action: pan-y;
 }
@@ -173,7 +196,55 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   cursor: default;
-  transition: box-shadow var(--dur-fast) var(--ease-out);
+  transition:
+    box-shadow var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+/* A bolha apontada (no desenho, nas partes do risco, na tabela ou pelas setas)
+   fica; as outras, os nomes delas e os fios recuam ao `--chart-dim`, o mesmo
+   recuo das marcas de todo gráfico. */
+.bubble__label--free,
+.bubble-chart__leaders line {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.bubble-chart__plot.has-active :is(.bubble, .bubble__label--free):not(.is-active),
+.bubble-chart__plot.has-active .bubble-chart__leaders line:not(.is-active) {
+  opacity: var(--chart-dim);
+}
+
+.bubble-chart__plot .bubble__label--free.is-active {
+  color: var(--text);
+}
+
+/* A âncora do balão: uma linha sem altura na altura da bolha, da largura do desenho. */
+.bubble-chart__tip-anchor {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  height: 0;
+  pointer-events: none;
+}
+
+/* O controle das setas mora na célula do desenho, por cima dele, invisível e
+   sem tomar o ponteiro; o anel de foco contorna o desenho. */
+.bubble-chart__scrub {
+  grid-row: 1;
+  grid-column: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  appearance: none;
+}
+
+.bubble-chart:has(.bubble-chart__scrub:focus-visible) .bubble-chart__plot {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 /* O anel na cor do fundo separa as bolhas que se encostam. */
@@ -203,6 +274,7 @@
 .bubble--portfolio::after {
   position: absolute;
   inset: 2px;
+  /* Raio de marca de gráfico (o losango de 14 px), abaixo da escala `--r-*`, que é de superfície. */
   border-radius: 2px;
   background: var(--series-portfolio);
   box-shadow: 0 0 0 2px var(--surface-strong);
@@ -211,6 +283,7 @@
 }
 
 .bubble--benchmark {
+  /* Raio de marca de gráfico (o quadrado de 14 px), abaixo da escala `--r-*`. */
   border-radius: 3px;
   background: var(--series-ibov);
   box-shadow: 0 0 0 2px var(--surface-strong);
@@ -256,7 +329,7 @@
   position: absolute;
   z-index: 1;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
@@ -357,11 +430,11 @@
   font-size: var(--text-xs);
 }
 
-.bubble-chart__tooltip {
+.bubble-chart__tip-anchor .bubble-chart__tooltip {
   transform: translate(14px, -50%);
 }
 
-.bubble-chart__tooltip.is-left {
+.bubble-chart__tip-anchor .bubble-chart__tooltip.is-left {
   transform: translate(calc(-100% - 14px), -50%);
 }
 
@@ -373,8 +446,35 @@
   margin-bottom: var(--space-2);
 }
 
+/* O trilho da régua: a barra e, com uma célula apontada, a marca do valor dela. */
+.corr-scale__track {
+  position: relative;
+  display: block;
+}
+
+/* A marca da célula apontada: o número dela, numa pílula sobre a régua, que
+   desliza de um valor a outro (um elemento só, por `left`, em 140 ms). */
+.corr-scale__mark {
+  position: absolute;
+  top: 50%;
+  padding: 0 var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--surface-popover);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  translate: -50% -50%;
+  transition: left var(--dur-fast) var(--ease-out);
+  animation: chart-fade var(--dur-fast) var(--ease-out) backwards;
+}
+
 /* A régua: listrada e mais forte para a esquerda (−1), lisa e mais forte para a direita (1). */
 .corr-scale__bar {
+  display: block;
   position: relative;
   height: 10px;
   overflow: hidden;
@@ -491,10 +591,17 @@
   transform: rotate(180deg);
 }
 
+/* A matriz acompanha o ponteiro célula a célula: o destaque troca na hora
+   (sem transição nas 1.156 células), e o cursor diz que a célula responde. */
+.corr__scroll [data-r][data-c] {
+  cursor: crosshair;
+}
+
 .corr__cell {
   min-width: 2.9em;
   height: 32px;
   padding: 0 3px;
+  /* Raio de célula de matriz (24 a 32 px de altura), abaixo da escala `--r-*`. */
   border-radius: 4px;
   color: var(--text);
   text-align: center;
@@ -622,7 +729,9 @@
    escrito ao lado, com o nome do que mede. */
 .risk-shares {
   display: grid;
-  gap: var(--space-2);
+  flex: 1;
+  align-content: space-evenly;
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -652,7 +761,7 @@
 .risk-shares__bar {
   display: block;
   min-width: 2px;
-  height: 7px;
+  height: 8px;
   border-radius: var(--r-pill);
 }
 
@@ -732,6 +841,21 @@
 
 .risk-row--reference {
   background: var(--surface-sunken);
+}
+
+/* O fim do bloco de referência (a carteira e o Ibovespa): um fio mais forte e
+   um respiro antes dos ativos, para o olho não as ler como mais duas linhas. */
+.risk-table .risk-row--last-reference > * {
+  border-bottom: 2px solid var(--border-strong);
+}
+
+.risk-table .risk-row--reference .risk-ref {
+  color: var(--text);
+}
+
+/* A linha do ativo apontado (aqui, na bolha ou nas partes do risco). */
+.risk-table tbody tr.is-pointed {
+  background: var(--surface-hover);
 }
 
 .risk-row--muted {

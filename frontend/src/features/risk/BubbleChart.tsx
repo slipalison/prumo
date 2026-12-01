@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { ChartTooltip } from "../../components/chart/ChartTooltip";
 import { cx } from "../../lib/cx";
 import { staggerIndex } from "../../lib/motion";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
@@ -40,6 +41,13 @@ type BubbleChartProps = {
   allNames?: boolean;
   /** A chave das cores das bolhas, quando elas têm cor (a classe). */
   colorKey?: BubbleKey[];
+  /**
+   * O ativo apontado, quando quem monta o gráfico liga a bolha a outra lista
+   * (as partes do risco, a tabela): com `onPoint`, o apontado vem daqui; sem,
+   * o gráfico guarda o dele.
+   */
+  pointed?: string | null;
+  onPoint?: (key: string | null) => void;
 };
 
 const W = 640;
@@ -74,8 +82,10 @@ function freeLabelStyle(spot: Spot): CSSProperties {
  * `role="img"` com um resumo; quem lê a tela tem a tabela por ativo, com os
  * mesmos números.
  */
-export function BubbleChart({ bubbles, label, allNames = false, colorKey }: Readonly<BubbleChartProps>) {
-  const [hover, setHover] = useState<string | null>(null);
+export function BubbleChart({ bubbles, label, allNames = false, colorKey, pointed = null, onPoint }: Readonly<BubbleChartProps>) {
+  const [own, setOwn] = useState<string | null>(null);
+  const hover = onPoint ? pointed : own;
+  const setHover = onPoint ?? setOwn;
   const plot = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
@@ -91,6 +101,201 @@ export function BubbleChart({ bubbles, label, allNames = false, colorKey }: Read
     return () => observer.disconnect();
   }, []);
 
+  const layout = useMemo(() => arrange(bubbles, size, allNames), [bubbles, size, allNames]);
+  if (!layout) return null;
+  const { spots, xTicks, yTicks, left, top, diameter, sideOf } = layout;
+  const wantsName = (b: Bubble) => b.kind !== "asset" || (allNames ? b.named !== false : b.named === true);
+  const unnamed = size ? bubbles.filter((b) => b.kind === "asset" && wantsName(b) && !spots.has(b.key)).length : 0;
+  // As bolhas maiores atrás, para as pequenas não sumirem embaixo delas; é também a ordem das setas do teclado.
+  const order = [...bubbles].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
+  const focused = bubbles.find((b) => b.key === hover);
+  const leaders = [...spots.entries()].filter(([, spot]) => spot.leader);
+  // Com a medida do desenho, todo nome vai numa camada por cima das bolhas (em
+  // pixels, onde o arranjo pôs): uma bolha desenhada depois nunca cobre um nome.
+  const overlay = size ? [...spots.entries()] : [];
+  const keyAt = order.findIndex((b) => b.key === hover);
+  const describe = (b: Bubble) =>
+    `${b.label}: volatilidade ${formatVolatility(b.x)}, retorno ${formatSignedPercent(b.y, 2)}${
+      b.weight === undefined ? "" : `, peso ${formatPercent(b.weight, 1)}`
+    }`;
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setHover(null);
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <div className={cx("bubble-chart", allNames && "bubble-chart--tall")}>
+      <div className="bubble-chart__y" aria-hidden="true">
+        {yTicks.map((tick) => (
+          <span key={tick} className="chart__tick" style={{ top: `${top(tick)}%` }}>
+            {formatSignedPercent(tick, 0)}
+          </span>
+        ))}
+      </div>
+      <div // NOSONAR: bolhas em HTML sobre a grade em SVG; <img> pediria um arquivo, e o role="img" com aria-label é o que as nomeia
+        ref={plot}
+        className={cx("bubble-chart__plot", focused && "has-active")}
+        role="img"
+        aria-label={label}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== "touch") setHover(null);
+        }}
+        onPointerDown={(event) => {
+          // Tocar fora das bolhas fecha o balão.
+          if (!(event.target instanceof Element) || !event.target.closest(".bubble")) setHover(null);
+        }}
+      >
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          {yTicks.map((tick) => (
+            <line key={`y${tick}`} className="chart__grid" x1={0} x2={W} y1={(top(tick) / 100) * H} y2={(top(tick) / 100) * H} />
+          ))}
+          {xTicks.map((tick) => (
+            <line key={`x${tick}`} className="chart__grid" x1={(left(tick) / 100) * W} x2={(left(tick) / 100) * W} y1={0} y2={H} />
+          ))}
+          <line className="chart__zero" x1={0} x2={W} y1={(top(0) / 100) * H} y2={(top(0) / 100) * H} />
+        </svg>
+        {size && leaders.length > 0 && (
+          // Os fios em pixels do desenho (sem esticar): da borda da bolha até o nome.
+          <svg className="bubble-chart__leaders" width={size.width} height={size.height} aria-hidden="true">
+            {leaders.map(([key, spot]) =>
+              spot.leader ? (
+                <line
+                  key={key}
+                  className={cx("chart-fade", hover === key && "is-active")}
+                  style={staggerIndex(STAGGER_MAX_INDEX)}
+                  x1={spot.leader.x1}
+                  y1={spot.leader.y1}
+                  x2={spot.leader.x2}
+                  y2={spot.leader.y2}
+                />
+              ) : null,
+            )}
+          </svg>
+        )}
+        {order.map((b, index) => {
+          const d = diameter(b);
+          const spot = spots.get(b.key);
+          const hovered = hover === b.key && !spot ? sideOf(b.x) : null;
+          // Sem a medida, o nome fica dentro da bolha, do lado que a borda deixa.
+          const side = spot && !size ? spot.side : hovered;
+          return (
+            <span
+              key={b.key}
+              className={cx(
+                "bubble",
+                "chart-pop",
+                `bubble--${b.kind}`,
+                b.named === true && "is-named",
+                b.color && "has-color",
+                hover === b.key && "is-hover is-active",
+              )}
+              style={{ left: `${left(b.x)}%`, top: `${top(b.y)}%`, width: d, height: d, ...staggerIndex(index), ...(b.color ? { ["--bubble-color" as string]: b.color } : {}) }}
+              onPointerEnter={() => setHover(b.key)}
+              onPointerDown={() => setHover(b.key)}
+              aria-hidden="true"
+              data-key={b.key}
+            >
+              {side && <span className={cx("bubble__label", `is-${side}`)}>{b.label}</span>}
+            </span>
+          );
+        })}
+        {overlay.map(([key, spot]) => {
+          const b = bubbles.find((bubble) => bubble.key === key);
+          return b ? (
+            <span
+              key={key}
+              className={cx(
+                "bubble__label bubble__label--free chart-fade",
+                b.kind !== "asset" && "is-reference",
+                hover === key && "is-active",
+              )}
+              style={{ ...freeLabelStyle(spot), ...staggerIndex(STAGGER_MAX_INDEX) }}
+              aria-hidden="true"
+              data-label-for={key}
+            >
+              {b.label}
+            </span>
+          ) : null;
+        })}
+        {focused && (
+          // A âncora leva o balão à altura da bolha; o balão comum (`ChartTooltip`) cuida do lado e do traço.
+          <div className="bubble-chart__tip-anchor" style={{ top: `${Math.min(Math.max(top(focused.y), 20), 70)}%` }}>
+            <ChartTooltip
+              className="bubble-chart__tooltip"
+              title={focused.label}
+              left={left(focused.x)}
+              flip={left(focused.x) > 55}
+              rows={[
+                { key: "x", label: "Volatilidade", value: formatVolatility(focused.x) },
+                { key: "y", label: "Retorno", value: formatSignedPercent(focused.y, 2) },
+                ...(focused.weight === undefined ? [] : [{ key: "w", label: "Peso", value: formatPercent(focused.weight, 1) }]),
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      {/* As setas andam pelas bolhas, da de maior peso para a menor (depois a carteira e o Ibovespa); Esc sai. */}
+      <input
+        type="range"
+        className="bubble-chart__scrub"
+        min={0}
+        max={Math.max(order.length - 1, 0)}
+        step={1}
+        value={Math.max(keyAt, 0)}
+        aria-label="Risco × retorno: ativo por ativo, do maior peso para o menor"
+        aria-valuetext={order[Math.max(keyAt, 0)] ? describe(order[Math.max(keyAt, 0)] as Bubble) : undefined}
+        onChange={(event) => setHover(order[Number(event.currentTarget.value)]?.key ?? null)}
+        onFocus={() => {
+          if (keyAt < 0) setHover(order[0]?.key ?? null);
+        }}
+        onBlur={() => setHover(null)}
+        onKeyDown={onKeyDown}
+      />
+      <div className="bubble-chart__x" aria-hidden="true">
+        {xTicks.map((tick) => (
+          <span key={tick} className="bubble-chart__xtick" style={{ left: `${left(tick)}%` }}>
+            {formatPercent(tick, 0)}
+          </span>
+        ))}
+      </div>
+      <span className="bubble-chart__axis-name bubble-chart__axis-name--x" aria-hidden="true">
+        Volatilidade ao ano →
+      </span>
+      {(colorKey?.length || unnamed > 0) && (
+        <div className="bubble-chart__foot">
+          {colorKey && colorKey.length > 0 && (
+            // A chave das cores: a cor da bolha é a classe (o nome do ativo já está no desenho).
+            <ul className="bubble-chart__key" aria-label="Cor de cada classe">
+              {colorKey.map((item) => (
+                <li key={item.key} style={{ ["--bubble-color" as string]: item.color }}>
+                  <span className="bubble-chart__key-dot" aria-hidden="true" />
+                  {item.label}
+                </li>
+              ))}
+            </ul>
+          )}
+          {unnamed > 0 && (
+            <p className="bubble-chart__unnamed">
+              {unnamed} {plural(unnamed, ["nome não coube", "nomes não couberam"])}: aparece no ponteiro e na tabela por ativo.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Os nomes e os fios chegam quando as bolhas já surgiram: o mesmo atraso do fim da cascata. */
+const STAGGER_MAX_INDEX = 8;
+
+/**
+ * A escala e o arranjo dos nomes, pela medida do desenho. É a conta pesada do
+ * gráfico (o `placeLabels` testa cada nome contra os outros): fica fora do
+ * desenho, para apontar uma bolha não refazê-la.
+ */
+function arrange(bubbles: Bubble[], size: { width: number; height: number } | null, allNames: boolean) {
   if (bubbles.length === 0) return null;
   const xs = bubbles.map((b) => b.x);
   const ys = bubbles.map((b) => b.y);
@@ -128,148 +333,5 @@ export function BubbleChart({ bubbles, label, allNames = false, colorKey }: Read
     const empty = { x0: 0, y0: 0, x1: 0, y1: 0 };
     spots = new Map(bubbles.filter(wantsName).map((b) => [b.key, { side: sideOf(b.x), box: empty }]));
   }
-  const unnamed = size ? bubbles.filter((b) => b.kind === "asset" && wantsName(b) && !spots.has(b.key)).length : 0;
-  // As bolhas maiores atrás, para as pequenas não sumirem embaixo delas.
-  const order = [...bubbles].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
-  const focused = bubbles.find((b) => b.key === hover);
-  const leaders = [...spots.entries()].filter(([, spot]) => spot.leader);
-  // Com a medida do desenho, todo nome vai numa camada por cima das bolhas (em
-  // pixels, onde o arranjo pôs): uma bolha desenhada depois nunca cobre um nome.
-  const overlay = size ? [...spots.entries()] : [];
-
-  return (
-    <div className={cx("bubble-chart", allNames && "bubble-chart--tall")}>
-      <div className="bubble-chart__y" aria-hidden="true">
-        {yTicks.map((tick) => (
-          <span key={tick} className="chart__tick" style={{ top: `${top(tick)}%` }}>
-            {formatSignedPercent(tick, 0)}
-          </span>
-        ))}
-      </div>
-      <div // NOSONAR: bolhas em HTML sobre a grade em SVG; <img> pediria um arquivo, e o role="img" com aria-label é o que as nomeia
-        ref={plot}
-        className="bubble-chart__plot"
-        role="img"
-        aria-label={label}
-        onPointerLeave={() => setHover(null)}
-      >
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-          {yTicks.map((tick) => (
-            <line key={`y${tick}`} className="chart__grid" x1={0} x2={W} y1={(top(tick) / 100) * H} y2={(top(tick) / 100) * H} />
-          ))}
-          {xTicks.map((tick) => (
-            <line key={`x${tick}`} className="chart__grid" x1={(left(tick) / 100) * W} x2={(left(tick) / 100) * W} y1={0} y2={H} />
-          ))}
-          <line className="chart__zero" x1={0} x2={W} y1={(top(0) / 100) * H} y2={(top(0) / 100) * H} />
-        </svg>
-        {size && leaders.length > 0 && (
-          // Os fios em pixels do desenho (sem esticar): da borda da bolha até o nome.
-          <svg className="bubble-chart__leaders" width={size.width} height={size.height} aria-hidden="true">
-            {leaders.map(([key, spot]) =>
-              spot.leader ? (
-                <line key={key} x1={spot.leader.x1} y1={spot.leader.y1} x2={spot.leader.x2} y2={spot.leader.y2} />
-              ) : null,
-            )}
-          </svg>
-        )}
-        {order.map((b, index) => {
-          const d = diameter(b);
-          const spot = spots.get(b.key);
-          const hovered = hover === b.key && !spot ? sideOf(b.x) : null;
-          // Sem a medida, o nome fica dentro da bolha, do lado que a borda deixa.
-          const side = spot && !size ? spot.side : hovered;
-          return (
-            <span
-              key={b.key}
-              className={cx(
-                "bubble",
-                "chart-pop",
-                `bubble--${b.kind}`,
-                b.named === true && "is-named",
-                b.color && "has-color",
-                hover === b.key && "is-hover",
-              )}
-              style={{ left: `${left(b.x)}%`, top: `${top(b.y)}%`, width: d, height: d, ...staggerIndex(index), ...(b.color ? { ["--bubble-color" as string]: b.color } : {}) }}
-              onPointerEnter={() => setHover(b.key)}
-              onPointerDown={() => setHover(b.key)}
-              aria-hidden="true"
-              data-key={b.key}
-            >
-              {side && <span className={cx("bubble__label", `is-${side}`)}>{b.label}</span>}
-            </span>
-          );
-        })}
-        {overlay.map(([key, spot]) => {
-          const b = bubbles.find((bubble) => bubble.key === key);
-          return b ? (
-            <span
-              key={key}
-              className={cx("bubble__label bubble__label--free", b.kind !== "asset" && "is-reference")}
-              style={freeLabelStyle(spot)}
-              aria-hidden="true"
-              data-label-for={key}
-            >
-              {b.label}
-            </span>
-          ) : null;
-        })}
-        {focused && (
-          <div
-            className={cx("chart__tooltip bubble-chart__tooltip", left(focused.x) > 55 && "is-left")}
-            style={{ left: `${left(focused.x)}%`, top: `${Math.min(Math.max(top(focused.y), 20), 70)}%` }}
-            aria-hidden="true"
-          >
-            <strong className="chart__tooltip-date">{focused.label}</strong>
-            <span className="chart__tooltip-row">
-              <span />
-              <span>Volatilidade</span>
-              <strong>{formatVolatility(focused.x)}</strong>
-            </span>
-            <span className="chart__tooltip-row">
-              <span />
-              <span>Retorno</span>
-              <strong>{formatSignedPercent(focused.y, 2)}</strong>
-            </span>
-            {focused.weight !== undefined && (
-              <span className="chart__tooltip-row">
-                <span />
-                <span>Peso</span>
-                <strong>{formatPercent(focused.weight, 1)}</strong>
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="bubble-chart__x" aria-hidden="true">
-        {xTicks.map((tick) => (
-          <span key={tick} className="bubble-chart__xtick" style={{ left: `${left(tick)}%` }}>
-            {formatPercent(tick, 0)}
-          </span>
-        ))}
-      </div>
-      <span className="bubble-chart__axis-name bubble-chart__axis-name--x" aria-hidden="true">
-        Volatilidade ao ano →
-      </span>
-      {(colorKey?.length || unnamed > 0) && (
-        <div className="bubble-chart__foot">
-          {colorKey && colorKey.length > 0 && (
-            // A chave das cores: a cor da bolha é a classe (o nome do ativo já está no desenho).
-            <ul className="bubble-chart__key" aria-label="Cor de cada classe">
-              {colorKey.map((item) => (
-                <li key={item.key} style={{ ["--bubble-color" as string]: item.color }}>
-                  <span className="bubble-chart__key-dot" aria-hidden="true" />
-                  {item.label}
-                </li>
-              ))}
-            </ul>
-          )}
-          {unnamed > 0 && (
-            <p className="bubble-chart__unnamed">
-              {unnamed} {plural(unnamed, ["nome não coube", "nomes não couberam"])}: aparece no ponteiro e na tabela por ativo.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  return { spots, xTicks, yTicks, left, top, diameter, sideOf };
 }

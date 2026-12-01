@@ -10,6 +10,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { describeCoefficient, formatCoefficient, windowLabel } from "./riskFormat";
 import { AVERAGE_HOW, OPPOSITE_HOW } from "./riskHowTo";
 import { averageReading, averageTitle, oppositeReading, oppositeTitle } from "./riskStory";
@@ -79,9 +80,9 @@ export function CorrelationAveragePanel({ data, selected }: PanelProps) {
       infoLabel="Como se calcula a correlação média"
     >
       {any ? (
-        <ol className="risk-avg" aria-label="Correlação média por janela">
-          {data.windows.map((w) => (
-            <AverageRow key={w.window} row={w} selected={w.window === selected} />
+        <ol className="risk-avg chart-marks" aria-label="Correlação média por janela">
+          {data.windows.map((w, index) => (
+            <AverageRow key={w.window} row={w} index={index} selected={w.window === selected} />
           ))}
         </ol>
       ) : (
@@ -94,13 +95,13 @@ export function CorrelationAveragePanel({ data, selected }: PanelProps) {
   );
 }
 
-function AverageRow({ row, selected }: Readonly<{ row: DiversificationWindow; selected: boolean }>) {
+function AverageRow({ row, index, selected }: Readonly<{ row: DiversificationWindow; index: number; selected: boolean }>) {
   const { average } = row;
   return (
-    <li className={cx("risk-avg__row", selected && "is-selected")} aria-current={selected ? "true" : undefined}>
+    <li className={cx("risk-avg__row chart-mark", selected && "is-selected")} aria-current={selected ? "true" : undefined}>
       <span className="risk-avg__label">{windowLabel(row.window)}</span>
       <span className="risk-avg__bar" aria-hidden="true">
-        {average !== null && <span style={{ width: barWidth(average) }} />}
+        {average !== null && <span className="chart-grow-x" style={{ width: barWidth(average), ...staggerIndex(index) }} />}
       </span>
       <strong className="risk-avg__value">{average === null ? "—" : formatCoefficient(average)}</strong>
       <span className="risk-avg__note">
@@ -136,9 +137,9 @@ export function OppositePairsPanel({ data, selected }: PanelProps) {
           Aparecem com dois ativos que tenham pelo menos {data.min_common} pregões em comum na janela.
         </p>
       ) : (
-        <ol className="risk-list">
-          {pairs.map((pair) => (
-            <li key={`${pair.a}-${pair.b}`} className="risk-list__item">
+        <ol className="risk-list chart-marks">
+          {pairs.map((pair, index) => (
+            <li key={`${pair.a}-${pair.b}`} className="risk-list__item chart-mark chart-fade" style={staggerIndex(index)}>
               <span className="risk-list__name">
                 {pair.a_label} e {pair.b_label}
               </span>

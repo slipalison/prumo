@@ -1,6 +1,7 @@
 import { Grid } from "../../components/Layout";
 import { AssetsPanel } from "./AssetsPanel";
 import { RiskPage } from "./RiskPage";
+import { PointedAssetProvider } from "./PointedAssetProvider";
 import { HIGHLIGHTS, RiskReturnPanel } from "./RiskReturnPanel";
 import { SharesPanel } from "./SharesPanel";
 import { sourcesAnswer, topShares } from "./riskStory";
@@ -29,14 +30,15 @@ export function RiskSourcesScreen() {
       {(risk) => {
         const top = topShares(risk.assets, HIGHLIGHTS);
         return (
-          <>
-            {/* A resposta primeiro (no celular ela vem antes do gráfico); o gráfico divide a linha com ela. */}
+          <PointedAssetProvider>
+            {/* A resposta primeiro (no celular ela vem antes do gráfico); o gráfico divide a linha com ela. Apontar um
+                ativo numa das três (barra, bolha, linha da tabela) acende o mesmo ativo nas outras. */}
             <Grid cols="aside-main">
               <SharesPanel risk={risk} top={top} />
               <RiskReturnPanel risk={risk} top={top} />
             </Grid>
             <AssetsPanel risk={risk} />
-          </>
+          </PointedAssetProvider>
         );
       }}
     </RiskPage>

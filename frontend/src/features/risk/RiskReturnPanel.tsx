@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { AssetRisk, Risk } from "../../api/riskTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
@@ -9,6 +10,7 @@ import { useViewChoice } from "../../lib/viewChoice";
 import { BubbleChart, type Bubble, type BubbleKey } from "./BubbleChart";
 import { formatVolatility, windowLabel } from "./riskFormat";
 import { RISK_RETURN_HOW } from "./riskHowTo";
+import { usePointedAsset } from "./pointedAsset";
 import { plottedAssets, riskReturnReading, riskReturnTitle } from "./riskStory";
 
 /** Quantos ativos entram nas maiores partes do risco (e levam o nome na visão "Destaques"). */
@@ -43,34 +45,11 @@ type RiskReturnPanelProps = {
 export function RiskReturnPanel({ risk, top }: Readonly<RiskReturnPanelProps>) {
   const [view, setView] = useViewChoice<ChartView>("risco.risco-retorno", ["todos", "destaques"], "todos");
   const all = view === "todos";
-  const named = new Set(top.map((asset) => asset.asset_id));
-  const plotted = plottedAssets(risk.assets);
-  const bubbles: Bubble[] = plotted.map((a) => ({
-    key: a.asset_id,
-    label: a.label,
-    x: a.volatility,
-    y: a.return,
-    weight: a.weight_percent,
-    kind: "asset" as const,
-    ...(all ? { color: classColor(a.asset_class) } : { named: named.has(a.asset_id) }),
-  }));
-  const assetCount = bubbles.length;
-  const p = risk.portfolio;
-  if (p?.volatility_percent != null && p.return_percent != null) {
-    bubbles.push({ key: "portfolio", label: "Sua carteira", x: p.volatility_percent, y: p.return_percent, kind: "portfolio" });
-  }
-  const b = risk.benchmark;
-  if (b?.volatility_percent != null && b.return_percent != null) {
-    bubbles.push({
-      key: "benchmark",
-      label: b.label,
-      x: b.volatility_percent,
-      y: b.return_percent,
-      kind: "benchmark",
-      // Com os ativos coloridos, o Ibovespa é contexto: cinza, com o nome.
-      ...(all ? { color: "var(--series-context)" } : {}),
-    });
-  }
+  const pointed = usePointedAsset();
+  const plotted = useMemo(() => plottedAssets(risk.assets), [risk.assets]);
+  // As bolhas só mudam com o dado e a visão: apontar uma (aqui, nas partes do risco ou na tabela) não refaz o arranjo dos nomes.
+  const bubbles = useMemo(() => bubblesOf(risk, plotted, top, all), [risk, plotted, top, all]);
+  const assetCount = plotted.length;
   const present = new Set(plotted.map((a) => a.asset_class));
   const colorKey: BubbleKey[] = ASSET_CLASSES.filter((c) => present.has(c)).map((c) => ({
     key: c,
@@ -104,7 +83,14 @@ export function RiskReturnPanel({ risk, top }: Readonly<RiskReturnPanelProps>) {
           <p className="bubble-chart__axis-name" aria-hidden="true">
             ↑ Retorno em {span}
           </p>
-          <BubbleChart bubbles={bubbles} label={label} allNames={all} colorKey={all ? colorKey : undefined} />
+          <BubbleChart
+            bubbles={bubbles}
+            label={label}
+            allNames={all}
+            colorKey={all ? colorKey : undefined}
+            pointed={pointed.key}
+            onPoint={pointed.set}
+          />
         </>
       )}
       <HowToRead
@@ -114,4 +100,35 @@ export function RiskReturnPanel({ risk, top }: Readonly<RiskReturnPanelProps>) {
       />
     </Panel>
   );
+}
+
+/** As bolhas do desenho: cada ativo (com a cor da classe em "Todos"), a carteira e o Ibovespa. */
+function bubblesOf(risk: Risk, plotted: ReturnType<typeof plottedAssets>, top: readonly AssetRisk[], all: boolean): Bubble[] {
+  const named = new Set(top.map((asset) => asset.asset_id));
+  const bubbles: Bubble[] = plotted.map((a) => ({
+    key: a.asset_id,
+    label: a.label,
+    x: a.volatility,
+    y: a.return,
+    weight: a.weight_percent,
+    kind: "asset" as const,
+    ...(all ? { color: classColor(a.asset_class) } : { named: named.has(a.asset_id) }),
+  }));
+  const p = risk.portfolio;
+  if (p?.volatility_percent != null && p.return_percent != null) {
+    bubbles.push({ key: "portfolio", label: "Sua carteira", x: p.volatility_percent, y: p.return_percent, kind: "portfolio" });
+  }
+  const b = risk.benchmark;
+  if (b?.volatility_percent != null && b.return_percent != null) {
+    bubbles.push({
+      key: "benchmark",
+      label: b.label,
+      x: b.volatility_percent,
+      y: b.return_percent,
+      kind: "benchmark",
+      // Com os ativos coloridos, o Ibovespa é contexto: cinza, com o nome.
+      ...(all ? { color: "var(--series-context)" } : {}),
+    });
+  }
+  return bubbles;
 }

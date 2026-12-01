@@ -7,6 +7,7 @@ import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { useViewChoice } from "../../lib/viewChoice";
+import { usePointedAsset } from "./pointedAsset";
 import { drawdownDates, drawdownShort, windowLabel } from "./riskFormat";
 import { ASSETS_HOW } from "./riskHowTo";
 import { assetsReading, byRiskShare, byWeight } from "./riskStory";
@@ -55,10 +56,11 @@ function DrawdownCell({ metrics }: Readonly<{ metrics: RiskMetrics | null }>) {
 
 const metricsOf = (row: Row) => (row.kind === "asset" ? row.asset.metrics : row.metrics);
 
-/** A classe da linha: a carteira e o Ibovespa de referência, o ativo sem número esmaecido. */
-function rowClass(row: Row): string | undefined {
-  if (row.kind === "reference") return "risk-row--reference";
-  return row.asset.status === "ok" ? undefined : "risk-row--muted";
+/** A classe da linha: a carteira e o Ibovespa de referência (o último deles fecha o bloco), o ativo sem número esmaecido. */
+function rowClass(row: Row, lastReference: string, pointed: string | null): string | undefined {
+  if (row.kind === "reference") return row.key === lastReference ? "risk-row--reference risk-row--last-reference" : "risk-row--reference";
+  const classes = [row.asset.status === "ok" ? null : "risk-row--muted", row.key === pointed ? "is-pointed" : null].filter(Boolean);
+  return classes.length > 0 ? classes.join(" ") : undefined;
 }
 
 /**
@@ -94,7 +96,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
         return (
           <span className="risk-share">
             <span className="risk-share__bar" aria-hidden="true">
-              <span style={{ width: `${Math.min(Math.max(share, 0), 100)}%` }} />
+              <span className="chart-grow-x" style={{ width: `${Math.min(Math.max(share, 0), 100)}%` }} />
             </span>
             {formatPercent(share, 1)}
           </span>
@@ -140,6 +142,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
  */
 export function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
   const [order, setOrder] = useViewChoice<TableOrder>("risco.por-ativo", ["risco", "peso"], "risco");
+  const pointed = usePointedAsset();
   const assets = order === "risco" ? byRiskShare(risk.assets) : byWeight(risk.assets);
   const rows: Row[] = [
     { kind: "reference", key: "portfolio", label: "Sua carteira", metrics: risk.portfolio },
@@ -147,6 +150,14 @@ export function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
     ...assets.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
   ];
   const sorted = order === "risco" ? "da maior parte do risco para a menor" : "do maior peso para o menor";
+  const lastReference = risk.benchmark ? "benchmark" : "portfolio";
+  // A linha apontada, pela ordem das linhas do corpo da tabela (o DataTable não leva evento por linha).
+  const pointRow = (target: EventTarget | null) => {
+    const tr = target instanceof Element ? target.closest("tbody tr") : null;
+    const index = tr?.parentElement ? [...tr.parentElement.children].indexOf(tr) : -1;
+    const row = rows[index];
+    pointed.set(row?.kind === "asset" ? row.key : null);
+  };
   return (
     <Panel
       title="Por ativo"
@@ -162,14 +173,16 @@ export function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
       infoLabel="Como se calcula cada coluna"
       actions={<Segmented label="Ordem da tabela" options={TABLE_ORDERS} value={order} onChange={setOrder} />}
     >
-      <DataTable
-        className="risk-table"
-        caption={`Risco por ativo em ${windowLabel(risk.window)}, ${sorted}, com a carteira e o Ibovespa de referência`}
-        columns={assetColumns(risk)}
-        rows={rows}
-        rowKey={(row) => row.key}
-        rowClassName={rowClass}
-      />
+      <div className="risk-table__rows" onPointerOver={(event) => pointRow(event.target)} onPointerLeave={() => pointed.set(null)}>
+        <DataTable
+          className="risk-table"
+          caption={`Risco por ativo em ${windowLabel(risk.window)}, ${sorted}, com a carteira e o Ibovespa de referência`}
+          columns={assetColumns(risk)}
+          rows={rows}
+          rowKey={(row) => row.key}
+          rowClassName={(row) => rowClass(row, lastReference, pointed.key)}
+        />
+      </div>
       <HowToRead
         className="risk-table__how"
         yours={assetsReading(risk.assets) ?? undefined}

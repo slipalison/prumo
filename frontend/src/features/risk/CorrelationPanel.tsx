@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import type { Risk } from "../../api/riskTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
@@ -26,12 +27,19 @@ const MATRIX_ORDERS: ReadonlyArray<{ id: MatrixOrder; label: string }> = [
  */
 export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: readonly Pair[] }>) {
   const [order, setOrder] = useViewChoice<MatrixOrder>("risco.correlacao", ["grupos", "peso"], "grupos");
-  const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
+  // O valor da célula apontada na matriz: a régua do "Como ler" marca onde ele cai.
+  const [pointed, setPointed] = useState<number | null>(null);
   const all = risk.correlation.asset_ids;
-  const sequence = order === "grupos" ? clusterOrder(risk.correlation.values) : all.map((_, i) => i);
-  const ids = sequence.map((i) => all[i] ?? "");
-  const values = sequence.map((i) => sequence.map((j) => risk.correlation.values[i]?.[j] ?? null));
-  const labels = ids.map((id) => byId.get(id) ?? "?");
+  const { ids, values, labels } = useMemo(() => {
+    const byId = new Map(risk.assets.map((a) => [a.asset_id, a.label]));
+    const sequence = order === "grupos" ? clusterOrder(risk.correlation.values) : all.map((_, i) => i);
+    const ordered = sequence.map((i) => all[i] ?? "");
+    return {
+      ids: ordered,
+      values: sequence.map((i) => sequence.map((j) => risk.correlation.values[i]?.[j] ?? null)),
+      labels: ordered.map((id) => byId.get(id) ?? "?"),
+    };
+  }, [risk, all, order]);
   const left = risk.assets.filter((a) => a.status === "ok" && !a.in_correlation).map((a) => a.label);
   const outside = left.length > 0 && (
     <p className="field__hint">
@@ -82,22 +90,23 @@ export function CorrelationPanel({ risk, pairs }: Readonly<{ risk: Risk; pairs: 
         values={values}
         pairs={pairs}
         caption={`Correlação dos retornos diários entre os ativos, em ${windowLabel(risk.window)}`}
+        onPoint={setPointed}
       />
       {outside}
       <HowToRead
         yours={matrixReading(risk.correlation.values) ?? undefined}
         measures={MATRIX_HOW.measures}
-        scale={<MatrixScale />}
+        scale={<MatrixScale value={pointed} />}
       />
     </Panel>
   );
 }
 
-/** O "Como ler" da matriz: a régua da tinta (−1 listrado, 0, 1 liso) e a frase que a explica. */
-function MatrixScale() {
+/** O "Como ler" da matriz: a régua da tinta (−1 listrado, 0, 1 liso), viva com a célula apontada, e a frase que a explica. */
+function MatrixScale({ value = null }: Readonly<{ value?: number | null }>) {
   return (
     <div className="corr-how">
-      <CorrelationScale />
+      <CorrelationScale value={value} />
       <span>{MATRIX_HOW.scale}</span>
     </div>
   );

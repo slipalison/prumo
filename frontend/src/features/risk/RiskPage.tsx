@@ -6,6 +6,8 @@ import { GlassCard } from "../../components/GlassCard";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { ViewSwap } from "../../components/Reveal";
+import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
@@ -58,7 +60,7 @@ export function RiskPage({ title, info, infoLabel, answer, children }: Readonly<
   }, [fromAddress]);
 
   return (
-    <Page className="risk">
+    <Page className={cx("risk", risk.isPlaceholderData && "is-stale")}>
       <PageHeader
         title={title}
         summary={risk.data && !nothingToMeasure(risk.data) ? (answer(risk.data) ?? undefined) : undefined}
@@ -66,19 +68,7 @@ export function RiskPage({ title, info, infoLabel, answer, children }: Readonly<
         infoLabel={infoLabel}
         actions={
           <>
-            <fieldset className="chips" aria-label="Janela">
-              {WINDOWS.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  className={cx("chip chip--quick", selected === w.id && "is-active")}
-                  aria-pressed={selected === w.id}
-                  onClick={() => setSelected(w.id)}
-                >
-                  {w.label}
-                </button>
-              ))}
-            </fieldset>
+            <Segmented className="period-picker" label="Janela" options={WINDOWS} value={selected} onChange={setSelected} />
             <HowToReadToggle />
           </>
         }
@@ -133,7 +123,12 @@ function Loaded({ risk, children }: Readonly<{ risk: Risk; children: (risk: Risk
           do fechamento).
         </p>
       )}
-      {children(risk)}
+      {/* Os painéis da janela que chegou: quando a janela muda, eles entram de novo (as linhas se desenham, as barras
+          crescem, as bolhas surgem) em vez de trocar os números no lugar. Enquanto a nova não chega, os de antes
+          recuam (`.is-stale`). */}
+      <ViewSwap view={risk.window} className="risk__body">
+        {children(risk)}
+      </ViewSwap>
     </>
   );
 }

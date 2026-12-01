@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ChartMark, ChartSeries } from "../../components/chart/LineChart";
 import { LineChart } from "../../components/chart/LineChart";
 import { Legend, type LegendItem } from "../../components/chart/Legend";
@@ -21,6 +22,26 @@ const LINE = {
 } as const;
 
 type Landmark = { key: string; text: string; name: string; detail: string };
+
+/**
+ * O "Como ler" com as marcas do desenho: cada "(1)", "(2)" e "(3)" da frase
+ * vira a mesma bolinha numerada do gráfico e da lista das datas, e apontar uma
+ * delas acende as outras duas (`risk.css`). O leitor de tela ouve a frase
+ * como ela é, com os parênteses.
+ */
+function withMarks(text: string): ReactNode {
+  return text.split(/\((\d)\)/).map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={`mark-${part}`} className="risk-mark-ref" data-mark={part}>
+        <span className="sr-only">(</span>
+        {part}
+        <span className="sr-only">)</span>
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
 
 /** O que o gráfico mede, sob o título, depois do nome da medida ("Queda desde o pico"). */
 const MEASURED = ": quanto o valor está abaixo do maior da janela, em %";
@@ -134,7 +155,7 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
       {landmarks.length > 0 && (
         <ol className="risk-marks" aria-label={`A maior queda em ${windowLabel(risk.window)}`}>
           {landmarks.map((item) => (
-            <li key={item.key} className="risk-marks__item">
+            <li key={item.key} className="risk-marks__item" data-mark={item.text}>
               <span className="risk-marks__dot" aria-hidden="true">
                 {item.text}
               </span>
@@ -150,7 +171,11 @@ export function DrawdownPanel({ risk }: Readonly<{ risk: Risk }>) {
       <div className="risk-legend">
         <Legend items={legend} />
       </div>
-      <HowToRead yours={drawdownReading(risk, money) ?? undefined} measures={DRAWDOWN_HOW.measures} scale={DRAWDOWN_HOW.scale} />
+      <HowToRead
+        yours={drawdownReading(risk, money) ?? undefined}
+        measures={DRAWDOWN_HOW.measures}
+        scale={landmarks.length > 0 ? withMarks(DRAWDOWN_HOW.scale) : DRAWDOWN_HOW.scale}
+      />
     </Panel>
   );
 }
