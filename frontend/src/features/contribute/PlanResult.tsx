@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Asset, AssetClass, Plan, PlanItem, PlanNotice } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
@@ -181,6 +181,15 @@ const card = {
   show: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: SPRING.enter, transitionEnd: { filter: "none" } },
 };
 
+/**
+ * Com "menos movimento", só o esmaecer: o `MotionConfig` do app já segura o
+ * deslocamento e a escala, mas não o filtro, e o desfoque é movimento visual.
+ */
+const calmCard = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: DURATION.base, ease: EASE_OUT } },
+};
+
 type PlanResultProps = AssetActions & {
   plan: Plan;
   /** Os ativos da carteira, para cada aviso achar quem abrir. */
@@ -209,6 +218,7 @@ type PlanResultProps = AssetActions & {
  */
 export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, ...actions }: PlanResultProps) {
   const money = useMoney();
+  const reduce = useReducedMotion();
   const count = plan.items.length;
   const noTargets = plan.notices.some((n) => n.code === "no_targets");
   const missingAssets = plan.notices.some((n) => n.code === "class_blocked");
@@ -289,7 +299,7 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                     return (
                       <motion.li
                         key={item.asset_id}
-                        variants={card}
+                        variants={reduce ? calmCard : card}
                         className={cx("plan-card", mark && "is-marked", different && "is-different")}
                         style={{ ["--class-color" as string]: classColor(item.asset_class) }}
                       >

@@ -294,13 +294,18 @@ figure {
 
 /* ---------- Movimento reduzido ---------- */
 
+/* Quem pede menos movimento recebe cada coisa já no estado final. Animação
+   CSS nenhuma, e não uma de 0,01 ms: a animação curta passa 1 a 3 quadros
+   "pendente" com o quadro de partida aplicado (`backwards`), e o bloco nascia
+   invisível ou deslocado antes de aparecer. Toda entrada do app usa
+   `backwards` (o estado sem animação é o final); o único `forwards` (a seta de
+   preço, `trend-mark`) sai do DOM sozinho em 1,6 s. Transições continuam
+   instantâneas (0,01 ms): nada no app espera o fim de uma. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0s !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;

@@ -102,6 +102,18 @@ describe("visuais", () => {
     await waitFor(() => expect(screen.getByText("1234.5 un")).toBeInTheDocument());
   });
 
+  it("o contador nasce perto do valor, e o valor já visto nasce pronto", async () => {
+    const format = (v: number) => `${Math.round(v)} pts`;
+    const first = render(<CountUp value={777_000} format={format} />);
+    // No primeiro quadro: perto do valor (92%), nunca do zero.
+    expect(first.container.querySelector("[aria-hidden='true']")?.textContent).toBe("714840 pts");
+    await waitFor(() => expect(first.container.textContent).toBe("777000 pts"));
+    first.unmount();
+    // De volta à tela com o mesmo número: sem contar de novo.
+    const again = render(<CountUp value={777_000} format={format} />);
+    expect(again.container.textContent).toBe("777000 pts");
+  });
+
   it("a nota mostra o número e o tom", () => {
     const { container, rerender } = render(<ScoreBadge score={0} />);
     expect(container.firstElementChild).toHaveClass("score--zero");
