@@ -1,72 +1,86 @@
-import type { ReactNode } from "react";
-import { termsIn, type GlossaryEntry } from "../lib/glossary";
+import { Fragment, useId } from "react";
+import { glossaryEntry } from "../lib/glossary";
+import { termPieces, type TermPiece } from "../lib/termPieces";
 import { Term } from "./Term";
 
-type TermTextProps = {
-  /** A frase como a tela a escreve ("do valor em FIIs vem de fundos com P/VP de até 1,10"), com palavras separadas por um espaço. */
-  children: string;
-  /**
-   * Os termos que o bloco já marcou. Cada termo leva a marca só na primeira
-   * vez em que o bloco o apresenta (docs/design.md, "Glossário e `Term`"):
-   * quem monta o bloco cria um conjunto e o passa a todas as frases dele.
-   */
-  seen?: Set<string>;
-};
+type TermTextProps =
+  | {
+      /** Os pedaços já separados por `termPieces` (quem monta o bloco controla o que já foi marcado). */
+      pieces: readonly TermPiece[];
+      children?: undefined;
+      seen?: undefined;
+    }
+  | {
+      /** A frase como a tela a escreve ("do valor em FIIs vem de fundos com P/VP de até 1,10"). */
+      children: string;
+      /**
+       * Os termos que o bloco já marcou. Cada termo leva a marca só na primeira
+       * vez em que o bloco o apresenta (docs/design.md, "Glossário e `Term`"):
+       * quem monta o bloco cria um conjunto e o passa a todas as frases dele.
+       */
+      seen?: Set<string>;
+      pieces?: undefined;
+    };
 
-/** O mais longo que uma grafia do glossário é, em palavras ("dívida líquida sobre patrimônio"). */
-const MAX_WORDS = 4;
+/**
+ * Quem marcou cada termo de um conjunto `seen`. O conjunto é preenchido
+ * durante o desenho; sem saber o dono, a frase que marcou o termo o perderia
+ * ao ser desenhada de novo (o `StrictMode` desenha duas vezes, e um bloco que
+ * guarda o conjunto entre desenhos também): quem já é dono continua marcando.
+ */
+const owners = new WeakMap<Set<string>, Map<string, string>>();
 
-/** O termo cuja grafia é exatamente `text`: `termsIn` acha o termo dentro do texto, aqui ele tem de ser o texto todo. */
-function spelledAs(text: string): GlossaryEntry | undefined {
-  const lower = text.toLowerCase();
-  return termsIn(text).find((entry) => [entry.term, ...(entry.aliases ?? [])].some((spelling) => spelling.toLowerCase() === lower));
+function claimedPieces(text: string, seen: Set<string> | undefined, me: string): TermPiece[] {
+  if (!seen) return termPieces(text);
+  let owned = owners.get(seen);
+  if (!owned) {
+    owned = new Map();
+    owners.set(seen, owned);
+  }
+  const mine = owned;
+  const takenByOthers = new Set([...seen].filter((id) => mine.get(id) !== me));
+  const pieces = termPieces(text, takenByOthers);
+  for (const piece of pieces) {
+    if (typeof piece === "string") continue;
+    seen.add(piece.id);
+    mine.set(piece.id, me);
+  }
+  return pieces;
 }
-
-/** A pontuação da frase colada ao fim de uma palavra ("ROE," "P/VP)"), que não faz parte do termo. */
-const TRAILING = /[,;:!?)]+$/;
 
 /**
  * Uma frase que cita siglas no meio do texto: marca com `Term` só a sigla (ou
- * o jargão), não a frase inteira. É para o texto que a tela escreve por
- * extenso (a linha de uma regra, um aviso); rótulo curto e cabeçalho de
- * coluna já saem marcados por `TermLabel`. Palavra comum demais para marcar
- * sozinha ("nota", "classe") não é marcada aqui: a tela a marca com `Term id`.
+ * o jargão), não a frase inteira, e cada termo uma vez por bloco. É para o
+ * texto que a tela escreve por extenso (a linha de uma regra, um aviso, um
+ * critério); rótulo curto e cabeçalho de coluna já saem marcados por
+ * `TermLabel`. Palavra comum demais para marcar sozinha ("nota", "classe")
+ * não é marcada aqui: a tela a marca com `Term id` ou `TermById`.
+ *
+ * Duas formas de uso, com o mesmo motor (`lib/termPieces.ts`): a frase como
+ * filho, com o conjunto `seen` do bloco; ou os `pieces` já calculados por
+ * quem monta o bloco.
  */
-export function TermText({ children, seen }: Readonly<TermTextProps>) {
-  const words = children.split(" ");
-  const out: ReactNode[] = [];
-  let plain = "";
-  let at = 0;
-  while (at < words.length) {
-    let size = 0;
-    let entry: GlossaryEntry | undefined;
-    let shown = "";
-    for (let count = Math.min(MAX_WORDS, words.length - at); count >= 1 && !entry; count--) {
-      const slice = words.slice(at, at + count).join(" ");
-      // "p.p." termina em ponto e é o termo; "EBITDA." é o termo com o ponto da frase.
-      const bare = slice.replace(TRAILING, "");
-      shown = [bare, bare.replace(/\.$/, "")].find((candidate) => spelledAs(candidate)) ?? "";
-      entry = shown ? spelledAs(shown) : undefined;
-      if (entry) size = count;
-    }
-    const space = at === 0 ? "" : " ";
-    if (entry && !seen?.has(entry.id)) {
-      seen?.add(entry.id);
-      out.push(plain + space);
-      plain = "";
-      out.push(
-        <Term key={`${at}-${entry.id}`} id={entry.id}>
-          {shown}
-        </Term>,
-      );
-      // A pontuação que ficou colada ao termo volta ao texto corrido.
-      plain = words.slice(at, at + size).join(" ").slice(shown.length);
-      at += size;
-    } else {
-      plain += space + words[at];
-      at += 1;
-    }
-  }
-  if (plain) out.push(plain);
-  return <>{out.filter((piece) => piece !== "")}</>;
+export function TermText(props: Readonly<TermTextProps>) {
+  const me = useId();
+  const pieces = props.pieces ?? claimedPieces(props.children, props.seen, me);
+  return (
+    <>
+      {pieces.map((piece, index) =>
+        typeof piece === "string" ? (
+          // A ordem dos pedaços não muda entre uma renderização e outra.
+          <Fragment key={`t${index}`}>{piece}</Fragment>
+        ) : (
+          <Term key={`${piece.id}-${index}`} id={piece.id}>
+            {piece.text}
+          </Term>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Um rótulo com a marca de um termo escolhido pela tela (`id`), quando ele existe no glossário. */
+export function TermById({ id, children }: Readonly<{ id: string | undefined; children: string }>) {
+  if (!id || !glossaryEntry(id)) return <>{children}</>;
+  return <Term id={id}>{children}</Term>;
 }

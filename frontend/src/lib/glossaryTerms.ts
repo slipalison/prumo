@@ -712,6 +712,38 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     aliases: ["desdobramento", "grupamento", "bonificação"],
     auto: false,
   },
+  {
+    id: "valor-mercado",
+    term: "Valor de mercado",
+    what: "O preço da ação vezes o total de ações da empresa (ou o preço da cota vezes as cotas do fundo).",
+    how: "Valor de mercado de R$ 10 bi quer dizer que a bolsa avalia a empresa inteira nesse valor hoje; ele muda a cada pregão com o preço.",
+    group: "fundamentos",
+  },
+  {
+    id: "ev-ebit",
+    term: "EV/EBIT",
+    name: "valor da firma sobre o EBIT",
+    what: "O valor de mercado somado à dívida líquida (o valor da firma), dividido pelo lucro da operação de 12 meses (EBIT).",
+    how: "EV/EBIT de 8 quer dizer que a firma inteira, com a dívida, equivale a oito anos do lucro da operação de hoje.",
+    group: "fundamentos",
+  },
+  {
+    id: "aa-tt",
+    term: "a/a e t/t",
+    name: "contra o ano anterior e contra o trimestre anterior",
+    what: "Dois jeitos de comparar um trimestre: com o mesmo trimestre do ano anterior (a/a) ou com o trimestre logo antes (t/t).",
+    how: "Lucro +10% a/a quer dizer 10% acima do mesmo trimestre um ano antes; o a/a tira o efeito da época do ano, o t/t mostra o último passo.",
+    group: "fundamentos",
+    aliases: ["a/a", "t/t"],
+  },
+  {
+    id: "recuperacao-judicial",
+    term: "Recuperação judicial",
+    what: "O processo na Justiça em que uma empresa com dívidas que não consegue pagar negocia um plano com os credores para continuar funcionando.",
+    how: "A empresa segue negociada na bolsa durante o processo; o cadastro da CVM diz quando ela entra e quando sai.",
+    group: "fundamentos",
+    auto: false,
+  },
 
   // ---------- Impostos ----------
   {
