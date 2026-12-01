@@ -62,11 +62,15 @@ export type Asset = {
   current_value: number;
   class_percent: number;
   /**
-   * A fatia que o motor mira para o ativo dentro da classe (nota ÷ soma das
-   * notas dos que recebem aporte), de 0 a 100. Zero para quem não recebe
-   * (sem nota ou sem preço).
+   * A fatia que o motor mira para o ativo dentro da classe (peso ÷ soma dos
+   * pesos dos que recebem aporte, peso = nota + 1), de 0 a 100. Zero para quem
+   * não recebe (sem nota, nota negativa ou sem preço).
    */
   ideal_class_percent: number;
+  /**
+   * Sins − nãos do checklist (pode ser negativa: de −N a +N) ou a manual, de 0
+   * a 10. Com `score_source` `none` (nunca avaliado) vem 0, mas é "sem nota".
+   */
   score: number;
   score_source: ScoreSource;
   score_override: number | null;
@@ -258,13 +262,14 @@ export type PlanClass = {
 };
 
 /**
- * Por que a classe abaixo da meta não recebe: sem ativo, sem nota, sem preço,
- * acima do teto de preço, com o teto pelo método sem valor ou com os ativos
- * todos no limite de concentração.
+ * Por que a classe abaixo da meta não recebe: sem ativo, sem nota, só notas
+ * negativas entre os avaliados, sem preço, acima do teto de preço, com o teto
+ * pelo método sem valor ou com os ativos todos no limite de concentração.
  */
 export type BlockReason =
   | "no_assets"
   | "unrated"
+  | "negative_scores"
   | "unpriced"
   | "above_ceiling"
   | "ceiling_unavailable"
@@ -274,6 +279,7 @@ export type PlanNotice =
   | { code: "class_blocked"; asset_class: AssetClass; amount: number; reason: BlockReason }
   | { code: "assets_without_price"; symbols: string[] }
   | { code: "assets_without_score"; symbols: string[] }
+  | { code: "assets_with_negative_score"; symbols: string[] }
   | { code: "no_targets" }
   | {
       code: "asset_above_ceiling";

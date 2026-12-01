@@ -426,7 +426,7 @@ describe("avisos do plano", () => {
     await user.click(within(result).getByRole("button", { name: /Dar nota ao MXRF11/ }));
 
     const dialog = await screen.findByRole("dialog", { name: "MXRF11" });
-    expect(within(dialog).getByText("Responda o checklist para o MXRF11 ganhar nota — cada sim soma 1.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Responda o checklist para o MXRF11 ganhar nota — cada sim soma 1, cada não tira 1.")).toBeInTheDocument();
     const question = within(dialog).getByRole("group", { name: "Os imóveis ficam em regiões de alta demanda?" });
     await user.click(within(question).getByRole("button", { name: "Sim" }));
     expect(amounts).toEqual([{ amount: 6000 }]);
@@ -436,6 +436,39 @@ describe("avisos do plano", () => {
     await waitFor(() => expect(amounts).toEqual([{ amount: 6000 }, { amount: 6000 }]));
     expect(getDb().assets.find((a) => a.id === "a-mxrf")?.answers.r1).toBe(true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+  });
+
+  it("nota negativa, um ativo só: o aviso diz o motivo e abre a folha dele para rever o checklist", async () => {
+    server.use(
+      http.post("/api/v1/plans", () =>
+        HttpResponse.json({ ...samplePlan(), notices: [{ code: "assets_with_negative_score", symbols: ["MXRF11"] }] }),
+      ),
+    );
+    const { user, input } = await openCalculator();
+    await user.type(input, "600000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    const notice = within(result).getByText(/MXRF11 fica fora do aporte pela nota negativa/).closest("li") as HTMLElement;
+    await user.click(within(notice).getByRole("button", { name: /Dar nota ao MXRF11/ }));
+    const dialog = await screen.findByRole("dialog", { name: "MXRF11" });
+    expect(within(dialog).getByText(/Com nota negativa \(mais “não” que “sim”\), este ativo fica fora do aporte\./)).toBeInTheDocument();
+  });
+
+  it("classe só com notas negativas: o aviso diz o motivo e leva ao ativo", async () => {
+    server.use(
+      http.post("/api/v1/plans", () =>
+        HttpResponse.json({
+          ...samplePlan(),
+          notices: [{ code: "class_blocked", asset_class: "br_reits", amount: 1000, reason: "negative_scores" }],
+        }),
+      ),
+    );
+    const { user, input } = await openCalculator();
+    await user.type(input, "600000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    const notice = within(result).getByText(/têm todos nota negativa/).closest("li") as HTMLElement;
+    expect(within(notice).getByRole("button", { name: /Dar nota ao MXRF11/ })).toBeInTheDocument();
   });
 
   it("sem nota, vários ativos: leva para a Carteira", async () => {
@@ -543,7 +576,7 @@ describe("primeiro uso", () => {
     await user.click(within(dialog).getByRole("button", { name: "Dar nota ao KNRI11" }));
 
     const rate = await screen.findByRole("dialog", { name: "KNRI11" });
-    expect(within(rate).getByText("Responda o checklist para o KNRI11 ganhar nota — cada sim soma 1.")).toBeInTheDocument();
+    expect(within(rate).getByText("Responda o checklist para o KNRI11 ganhar nota — cada sim soma 1, cada não tira 1.")).toBeInTheDocument();
     const question = within(rate).getByRole("group", { name: "Os imóveis ficam em regiões de alta demanda?" });
     await user.click(within(question).getByRole("button", { name: "Sim" }));
     await user.click(within(rate).getByRole("button", { name: "Salvar" }));

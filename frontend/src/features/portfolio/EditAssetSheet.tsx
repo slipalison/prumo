@@ -432,9 +432,27 @@ type ScoreFieldsProps = {
   scoreOverride: number;
   onScoreOverride: (score: number) => void;
   liveScore: number;
+  /** Tem avaliação: nota na mão ou ao menos uma resposta. Sem ela, o ativo fica sem nota. */
+  liveRated: boolean;
 };
 
-/** O checklist (ou a nota na mão) e o aviso da nota 0. */
+/** O que a nota de agora faz no aporte: sem nota e negativa ficam fora; 0 ainda recebe. */
+function ScoreEffect({ score, rated }: Readonly<{ score: number; rated: boolean }>) {
+  if (!rated) {
+    return (
+      <p className="inline-notice">
+        Sem nenhuma resposta, este ativo fica sem nota e fora do aporte. Responda ao menos uma pergunta: nota 0 já recebe.
+      </p>
+    );
+  }
+  if (score < 0) {
+    return <p className="inline-notice">Com nota negativa (mais “não” que “sim”), este ativo fica fora do aporte.</p>;
+  }
+  if (score === 0) return <p className="field__hint">Nota 0 ainda recebe aporte, com o menor peso (nota + 1).</p>;
+  return null;
+}
+
+/** O checklist (ou a nota na mão) e o que a nota faz no aporte. */
 function ScoreFields({
   ids,
   hasChecklist,
@@ -447,6 +465,7 @@ function ScoreFields({
   scoreOverride,
   onScoreOverride,
   liveScore,
+  liveRated,
 }: Readonly<ScoreFieldsProps>) {
   // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
   const [checklistSeen] = useState(() => new Set<string>());
@@ -488,13 +507,18 @@ function ScoreFields({
         </section>
       )}
       {manualScoreActive && <ScoreSlider id={ids.score} value={scoreOverride} onChange={onScoreOverride} />}
-      {liveScore === 0 && <p className="inline-notice">Com nota 0, este ativo não recebe aporte.</p>}
+      <ScoreEffect score={liveScore} rated={liveRated} />
     </>
   );
 }
 
 /** O valor de hoje, o preço com a origem dele e a nota ao vivo. */
-function AssetSummary({ asset, valueBased, liveScore }: Readonly<{ asset: Asset; valueBased: boolean; liveScore: number }>) {
+function AssetSummary({
+  asset,
+  valueBased,
+  liveScore,
+  liveRated,
+}: Readonly<{ asset: Asset; valueBased: boolean; liveScore: number; liveRated: boolean }>) {
   const money = useMoney();
   return (
     <div className="edit-asset__summary">
@@ -508,7 +532,7 @@ function AssetSummary({ asset, valueBased, liveScore }: Readonly<{ asset: Asset;
           </span>
         )}
       </div>
-      <ScoreBadge score={liveScore} size="lg" />
+      <ScoreBadge score={liveScore} rated={liveRated} size="lg" />
     </div>
   );
 }
@@ -621,6 +645,8 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
 
   const manualScoreActive = useManualScore || meta.checklist === null;
   const liveScore = manualScoreActive ? scoreOverride : checklistScore(answers, questions);
+  // A nota na mão sempre é avaliação (salvar grava o valor); no checklist, só com resposta.
+  const liveRated = manualScoreActive || answeredCount(answers, questions) > 0;
 
   const save = () => {
     const body = updateRequest(asset, {
@@ -719,6 +745,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
       scoreOverride={scoreOverride}
       onScoreOverride={setScoreOverride}
       liveScore={liveScore}
+      liveRated={liveRated}
     />
   );
 
@@ -731,7 +758,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
       )}
 
       {/* O valor de hoje e a nota ao vivo ficam acima das abas: a nota muda enquanto se responde o checklist. */}
-      <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} />
+      <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} liveRated={liveRated} />
 
       <SheetTabs
         label={`Partes de ${name}`}

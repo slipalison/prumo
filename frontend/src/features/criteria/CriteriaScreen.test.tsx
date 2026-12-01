@@ -116,7 +116,8 @@ describe("Critérios", () => {
   it("a regra da nota fica no ⓘ do título", async () => {
     const { user } = await openCriteria();
     await user.click(screen.getByRole("button", { name: "Como a nota é calculada" }));
-    expect(screen.getByText(/só ativo com nota acima de zero recebe aporte/)).toBeInTheDocument();
+    expect(screen.getByText(/a nota pode ficar negativa/)).toBeInTheDocument();
+    expect(screen.getByText(/nota 0 ou mais pesa nota \+ 1 \(0 ainda recebe\); nota negativa fica fora/)).toBeInTheDocument();
   });
 
   it("explica checklist e nota no cabeçalho, uma marca de cada", async () => {

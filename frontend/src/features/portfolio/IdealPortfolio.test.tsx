@@ -59,8 +59,9 @@ function pricesNow(): LivePrices {
 }
 
 /*
- * Fundos Imobiliários da carteira de exemplo: notas 6, 6, 4, 4 e uma de nota 0
- * (MXRF11). O ideal é nota ÷ soma das notas de quem recebe: 30%, 30%, 20%, 20%.
+ * Fundos Imobiliários da carteira de exemplo: notas 6, 6, 4, 4 e uma negativa
+ * (MXRF11, −2). O ideal é peso ÷ soma dos pesos de quem recebe (peso = nota +
+ * 1; a negativa pesa 0): 7, 7, 5 e 5 de 24 — 29,2%, 29,2%, 20,8%, 20,8%.
  */
 describe("Carteira: atual × ideal", () => {
   it("mostra a % atual, a % ideal e o selo só em quem está abaixo", async () => {
@@ -69,17 +70,17 @@ describe("Carteira: atual × ideal", () => {
 
     const knri = row(fiis, "KNRI11");
     expect(knri).toHaveTextContent("25,3% da classe");
-    expect(knri).toHaveTextContent("ideal 30,0%");
+    expect(knri).toHaveTextContent("ideal 29,2%");
     expect(within(knri).getByText("abaixo do ideal")).toBeInTheDocument();
 
     const hglg = row(fiis, "HGLG11");
     expect(hglg).toHaveTextContent("30,1% da classe");
-    expect(hglg).toHaveTextContent("ideal 30,0%");
+    expect(hglg).toHaveTextContent("ideal 29,2%");
     expect(within(hglg).queryByText("abaixo do ideal")).not.toBeInTheDocument();
 
     // Acima do ideal: sem selo.
     const btlg = row(fiis, "BTLG11");
-    expect(btlg).toHaveTextContent("ideal 20,0%");
+    expect(btlg).toHaveTextContent("ideal 20,8%");
     expect(within(btlg).queryByText("abaixo do ideal")).not.toBeInTheDocument();
 
     const trxf = row(fiis, "TRXF11");
@@ -87,21 +88,45 @@ describe("Carteira: atual × ideal", () => {
     expect(within(trxf).getByText("abaixo do ideal")).toBeInTheDocument();
   });
 
-  it("ativo sem nota não tem ideal nem selo: mostra só a fatia que ocupa", async () => {
+  it("ativo de nota negativa não tem ideal: mostra a fatia que ocupa, a nota com o menos e o motivo", async () => {
     await openPortfolio();
     const fiis = screen.getByRole("region", { name: "Fundos Imobiliários" });
     const mxrf = row(fiis, "MXRF11");
     expect(mxrf).not.toHaveTextContent("ideal");
-    expect(within(mxrf).queryByText("abaixo do ideal")).not.toBeInTheDocument();
     expect(mxrf).toHaveTextContent(/\d+,\d% da classe/);
-    expect(within(mxrf).getByRole("img", { name: "Sem nota" })).toBeInTheDocument();
+    expect(within(mxrf).getByText("fora do aporte: nota negativa")).toBeInTheDocument();
+    expect(mxrf).toHaveTextContent("Nota −2");
+    expect(within(mxrf).queryByRole("img", { name: "Sem nota" })).not.toBeInTheDocument();
+  });
+
+  it("ativo nunca avaliado fica sem nota (—), não com 0: sem ideal, com o aviso", async () => {
+    const mxrf = getDb().assets.find((a) => a.symbol === "MXRF11");
+    if (!mxrf) throw new Error("fixture sem MXRF11");
+    mxrf.answers = {};
+    await openPortfolio();
+    const row11 = row(screen.getByRole("region", { name: "Fundos Imobiliários" }), "MXRF11");
+    expect(row11).not.toHaveTextContent("ideal");
+    expect(within(row11).getByRole("img", { name: "Sem nota" })).toBeInTheDocument();
+    expect(row11).toHaveTextContent("Sem nota—");
+    expect(row11).not.toHaveTextContent("Nota 0");
+  });
+
+  it("nota 0 avaliada recebe: tem ideal, com o menor peso", async () => {
+    const mxrf = getDb().assets.find((a) => a.symbol === "MXRF11");
+    if (!mxrf) throw new Error("fixture sem MXRF11");
+    mxrf.answers = { r1: true, r2: false };
+    await openPortfolio();
+    const row11 = row(screen.getByRole("region", { name: "Fundos Imobiliários" }), "MXRF11");
+    // Pesos 7, 7, 5, 5 e 1: 1/25.
+    expect(row11).toHaveTextContent("ideal 4,0%");
+    expect(row11).toHaveTextContent("Nota 0");
   });
 
   it("a barra é só desenho: o leitor de tela lê o texto, que diz atual e ideal", async () => {
     await openPortfolio();
     const knri = row(screen.getByRole("region", { name: "Fundos Imobiliários" }), "KNRI11");
     expect(knri.querySelector(".ideal-bar")).toHaveAttribute("aria-hidden", "true");
-    expect(knri).toHaveTextContent(/25,3% da classe · ideal 30,0%/);
+    expect(knri).toHaveTextContent(/25,3% da classe · ideal 29,2%/);
   });
 
   it("o topo diz quantos ativos estão abaixo do ideal, no cartão da Análise", async () => {
@@ -113,10 +138,10 @@ describe("Carteira: atual × ideal", () => {
   });
 
   it("com um só, o texto vai no singular", async () => {
-    // A BTLG11 cai para R$ 80: a TRXF11 chega na fatia dela, só a KNRI11 fica abaixo.
-    const btlg = getDb().assets.find((a) => a.symbol === "BTLG11");
-    if (!btlg) throw new Error("fixture sem BTLG11");
-    btlg.quote_price = 80;
+    // A TRXF11 sobe para R$ 60: chega na fatia dela, só a KNRI11 fica abaixo.
+    const trxf = getDb().assets.find((a) => a.symbol === "TRXF11");
+    if (!trxf) throw new Error("fixture sem TRXF11");
+    trxf.quote_price = 60;
     await openPortfolio();
     expect(await belowLine()).toHaveTextContent("1 ativo abaixo do ideal");
   });
@@ -140,10 +165,10 @@ describe("Carteira: atual × ideal", () => {
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     expect(await belowLine()).toHaveTextContent("2 ativos abaixo do ideal");
 
-    // A BTLG11 cai para R$ 80: a TRXF11 chega na fatia dela, só a KNRI11 fica abaixo.
-    const btlg = getDb().assets.find((a) => a.symbol === "BTLG11");
-    if (!btlg) throw new Error("fixture sem BTLG11");
-    btlg.quote_price = 80;
+    // A TRXF11 sobe para R$ 60: chega na fatia dela, só a KNRI11 fica abaixo.
+    const trxf = getDb().assets.find((a) => a.symbol === "TRXF11");
+    if (!trxf) throw new Error("fixture sem TRXF11");
+    trxf.quote_price = 60;
     act(() => FakeEventSource.latest().emit("prices", pricesNow()));
 
     await waitFor(async () => expect(await belowLine()).toHaveTextContent("1 ativo abaixo do ideal"));

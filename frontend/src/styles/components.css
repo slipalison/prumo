@@ -1291,7 +1291,9 @@
   display: inline-block;
 }
 
-.score--zero {
+/* Negativa na tinta neutra do zero: o sinal escrito ("−3") diz o que é. */
+.score--zero,
+.score--negative {
   color: var(--text-subtle);
   background: var(--surface-sunken);
   box-shadow: inset 0 0 0 1px var(--border);

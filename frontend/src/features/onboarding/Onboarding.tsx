@@ -153,7 +153,7 @@ function DoneStep({ asset, onClose, onRate }: Readonly<DoneStepProps>) {
         <Plumb state="settled" size={84} label="Quase no eixo" />
         <h3 className="onboarding__title">Falta só a nota do {name}</h3>
         <p className="field__hint">
-          Sem nota ele não recebe aporte. Responda o checklist — leva um minuto, e cada sim soma 1.
+          Sem nota ele não recebe aporte. Responda o checklist — leva um minuto: cada sim soma 1, cada não tira 1.
         </p>
         <MagneticButton onClick={() => onRate(asset)} className="wide">
           Dar nota ao {name}

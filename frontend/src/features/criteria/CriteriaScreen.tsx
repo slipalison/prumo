@@ -31,7 +31,8 @@ export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
         info={
           <>
             Cada <strong className="yes">sim</strong> soma 1, cada <strong className="no">não</strong> tira 1, e o que ficou sem
-            resposta não conta. A nota nunca fica negativa — e só ativo com nota acima de zero recebe aporte.
+            resposta não conta: a nota pode ficar negativa. No aporte, nota 0 ou mais pesa nota + 1 (0 ainda recebe); nota
+            negativa fica fora. Ativo sem nenhuma resposta fica sem nota, também fora.
           </>
         }
       />
@@ -108,7 +109,9 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
           ))}
         </AnimatePresence>
       </ol>
-      {questions.length === 0 && <p className="field__hint">Sem perguntas: os ativos daqui ficam com nota 0.</p>}
+      {questions.length === 0 && (
+        <p className="field__hint">Sem perguntas: os ativos daqui ficam sem nota (fora do aporte), a não ser que você dê a nota na mão.</p>
+      )}
 
       <form className="checklist__add" onSubmit={submit}>
         <label htmlFor={inputId} className="sr-only">

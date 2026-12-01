@@ -1,11 +1,11 @@
-import type { ChecklistQuestion } from "../api/types";
+import type { Asset, ChecklistQuestion } from "../api/types";
 
 export type Answer = boolean | null;
 
 /**
  * A mesma regra do backend (docs/api.md § Nota): cada sim soma 1, cada não
- * tira 1, pergunta sem resposta não conta, e a nota nunca fica negativa.
- * Só entram respostas de perguntas que ainda existem.
+ * tira 1, pergunta sem resposta não conta — sem piso: vai de −N a +N (N =
+ * respondidas). Só entram respostas de perguntas que ainda existem.
  */
 export function checklistScore(answers: Record<string, Answer>, questions: ChecklistQuestion[]): number {
   let total = 0;
@@ -14,7 +14,35 @@ export function checklistScore(answers: Record<string, Answer>, questions: Check
     if (answer === true) total += 1;
     else if (answer === false) total -= 1;
   }
-  return Math.max(0, total);
+  return total;
+}
+
+type ScoreOf = Pick<Asset, "score" | "score_source">;
+
+/**
+ * O ativo nunca foi avaliado (sem checklist respondido e sem nota manual):
+ * fica sem nota e fora do aporte. Não é o mesmo que nota 0, que recebe.
+ */
+export function isUnrated(asset: Pick<Asset, "score_source">): boolean {
+  return asset.score_source === "none";
+}
+
+/** Avaliado com nota negativa: fica fora do aporte pela nota. */
+export function hasNegativeScore(asset: ScoreOf): boolean {
+  return !isUnrated(asset) && asset.score < 0;
+}
+
+/** Avaliado com nota ≥ 0: a nota dá a ele fatia no aporte (com preço). */
+export function receivesByScore(asset: ScoreOf): boolean {
+  return !isUnrated(asset) && asset.score >= 0;
+}
+
+/**
+ * O peso da nota na fatia da classe (docs/alocacao.md, passo 4): nota ≥ 0
+ * pesa nota + 1; negativa ou sem nota, 0 (fora do aporte).
+ */
+export function scoreWeight(asset: ScoreOf): number {
+  return receivesByScore(asset) ? asset.score + 1 : 0;
 }
 
 export function answeredCount(answers: Record<string, Answer>, questions: ChecklistQuestion[]): number {

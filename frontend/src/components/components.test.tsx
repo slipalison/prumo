@@ -125,6 +125,16 @@ describe("visuais", () => {
     expect(container.firstElementChild).toHaveClass("score--high");
     expect(screen.getByText("9")).toBeInTheDocument();
   });
+
+  it("nota negativa sai com o menos tipográfico, na tinta neutra; sem nota é —, não 0", () => {
+    const negative = render(<ScoreBadge score={-3} />).container.firstElementChild;
+    expect(negative).toHaveClass("score--negative");
+    expect(negative).toHaveTextContent("Nota −3");
+    const unrated = render(<ScoreBadge score={0} rated={false} />).container.firstElementChild;
+    expect(unrated).toHaveClass("score--zero");
+    expect(unrated).toHaveTextContent("Sem nota—");
+    expect(unrated).not.toHaveTextContent("0");
+  });
 });
 
 describe("controles", () => {

@@ -335,7 +335,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
           id={ids.score}
           value={score}
           onChange={setScore}
-          hint="Esta classe não tem checklist. Nota 0 tira o ativo dos aportes."
+          hint="Esta classe não tem checklist. Nota 0 ainda recebe aporte, com o menor peso (nota + 1)."
         />
       )}
 

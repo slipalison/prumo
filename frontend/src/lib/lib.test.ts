@@ -25,6 +25,7 @@ import {
   formatPoints,
   formatQuantity,
   formatRelative,
+  formatScore,
   formatSignedQuantity,
   formatUSD,
   parseDecimal,
@@ -37,7 +38,7 @@ import { looksMissingB3Flag, NO_CEILING_TIP, noticeText, referenceChecks, unitLi
 import { HIDE_VALUES_KEY, readHideValues, saveHideValues } from "./privacy";
 import { assetName } from "./rating";
 import { hashSegments, navigate, parseRoute, parseSection } from "./route";
-import { answeredCount, answersDiff, checklistScore } from "./score";
+import { answeredCount, answersDiff, checklistScore, hasNegativeScore, isUnrated, receivesByScore, scoreWeight } from "./score";
 import { applyTheme, readThemePreference, saveThemePreference, THEME_KEY } from "./theme";
 
 /** Falha o teste em vez de usar `!`: índice fora da lista é defeito do teste. */
@@ -165,11 +166,27 @@ describe("score", () => {
     { id: "c", position: 3, prompt: "C?" },
   ];
 
-  it("sim soma, não tira, nunca negativa, ignora pergunta que sumiu", () => {
+  it("sim soma, não tira, sem piso (pode ficar negativa), ignora pergunta que sumiu", () => {
     expect(checklistScore({ a: true, b: true, c: false }, questions)).toBe(1);
-    expect(checklistScore({ a: false, b: false }, questions)).toBe(0);
+    expect(checklistScore({ a: false, b: false }, questions)).toBe(-2);
+    expect(checklistScore({ a: false, b: false, c: false }, questions)).toBe(-3);
     expect(checklistScore({ zzz: true, a: null }, questions)).toBe(0);
     expect(answeredCount({ a: true, b: null }, questions)).toBe(1);
+  });
+
+  it("nota ≥ 0 pesa nota + 1; negativa e sem nota ficam fora (10, 5, 0, −3 → 11, 6, 1, 0)", () => {
+    const rated = (score: number) => ({ score, score_source: "checklist" as const });
+    expect([10, 5, 0, -3].map((s) => scoreWeight(rated(s)))).toEqual([11, 6, 1, 0]);
+    expect(scoreWeight({ score: 0, score_source: "none" })).toBe(0);
+    expect(scoreWeight({ score: 4, score_source: "manual" })).toBe(5);
+    expect(isUnrated({ score_source: "none" })).toBe(true);
+    expect(hasNegativeScore(rated(-1))).toBe(true);
+    expect(hasNegativeScore({ score: 0, score_source: "none" })).toBe(false);
+    expect(receivesByScore(rated(0))).toBe(true);
+    expect(receivesByScore({ score: 0, score_source: "none" })).toBe(false);
+    expect(formatScore(-3)).toBe("−3");
+    expect(formatScore(0)).toBe("0");
+    expect(formatScore(7)).toBe("7");
   });
 
   it("calcula o diff para o PATCH", () => {
@@ -305,6 +322,20 @@ describe("planText", () => {
     expect(noticeText({ code: "assets_without_price", symbols: ["XYZW11"] }, [], shown)).toContain("XYZW11");
     expect(noticeText({ code: "assets_without_score", symbols: ["MXRF11", "ITSA4"] }, [], shown)).toContain("MXRF11, ITSA4");
     expect(noticeText({ code: "no_targets" }, [], shown)).toContain("metas");
+  });
+
+  it("nota negativa: o ativo fica fora pela nota, e a classe só com negativas diz o motivo próprio", () => {
+    expect(noticeText({ code: "assets_with_negative_score", symbols: ["MXRF11"] }, [], shown)).toBe(
+      "MXRF11 fica fora do aporte pela nota negativa (mais “não” que “sim” no checklist).",
+    );
+    expect(noticeText({ code: "assets_with_negative_score", symbols: ["MXRF11", "TRXF11"] }, [], shown)).toContain(
+      "MXRF11 e TRXF11 ficam fora do aporte pela nota negativa",
+    );
+    expect(
+      nbsp(noticeText({ code: "class_blocked", asset_class: "br_reits", amount: 1000, reason: "negative_scores" }, [], shown)),
+    ).toContain("os ativos avaliados dela têm todos nota negativa, e nota negativa fica fora do aporte");
+    // Sem nota é outra coisa: nunca avaliado, e nota 0 já recebe.
+    expect(noticeText({ code: "assets_without_score", symbols: ["ITSA4"] }, [], shown)).toContain("nota 0 já recebe");
   });
 
   it("as referências do ativo sem teto: o preço de cada método e se ele aprova o preço de hoje", () => {

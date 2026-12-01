@@ -105,6 +105,14 @@ export function formatQuantity(value: number, fractional: boolean): string {
   return typographicMinus(value.toLocaleString("pt-BR", { maximumFractionDigits: 8 }));
 }
 
+/**
+ * A nota do ativo: `7`, `0`, `−3`. A do checklist é sins − nãos e pode ser
+ * negativa; o menos é o tipográfico (U+2212).
+ */
+export function formatScore(score: number): string {
+  return formatQuantity(score, false);
+}
+
 /** Variação de quantidade, com o sinal escrito: `+55` / `−2.900` / `0`. */
 export function formatSignedQuantity(value: number, fractional: boolean): string {
   const text = formatQuantity(Math.abs(value), fractional);

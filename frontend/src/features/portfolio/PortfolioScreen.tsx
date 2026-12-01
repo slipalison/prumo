@@ -20,6 +20,7 @@ import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import { hashQuery } from "../../lib/route";
+import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import "../ledger/ledger.css";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { AllScopeNote } from "../portfolios/AllScope";
@@ -352,6 +353,9 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
   const ideal = readIdeal(asset, classAssets);
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
   const missingPrice = asset.price_source === "missing";
+  const unrated = isUnrated(asset);
+  // Nota negativa: fora do aporte, e o motivo fica escrito na linha.
+  const negative = hasNegativeScore(asset);
   const price = missingPrice || asset.unit_price === null ? "sem preço" : money.brl(asset.unit_price);
   // Quantidade 0 é ativo da lista, ainda não comprado: recebe aporte pela nota.
   const notOwned = asset.quantity === 0;
@@ -395,10 +399,15 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
       ) : (
         <span className="asset-row__ideal">
           <span className="asset-row__share">{formatPercent(asset.class_percent)} da classe</span>
+          {negative && (
+            <span className="below-badge ceiling-badge">
+              <IconAlert width={12} height={12} /> fora do aporte: nota negativa
+            </span>
+          )}
         </span>
       )}
       <span className="asset-row__score">
-        {(missingPrice || asset.score === 0) && (
+        {(missingPrice || unrated) && (
           <IconAlert // NOSONAR: ícone em SVG; role="img" com aria-label é o que o nomeia, não há tag nativa equivalente
             className="asset-row__warn"
             aria-hidden={false}
@@ -406,7 +415,7 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
             role="img"
           />
         )}
-        <ScoreBadge score={asset.score} />
+        <ScoreBadge score={asset.score} rated={!unrated} />
       </span>
     </button>
   );
@@ -422,9 +431,9 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
 /** Por que o teto tira o ativo do aporte agora: o preço passou dele, ou o método escolhido está sem valor. */
 type CeilingBlock = "above" | "unavailable" | null;
 
-/** O selo do teto só vale para quem recebe aporte (nota acima de 0). */
+/** O selo do teto só vale para quem recebe aporte pela nota (avaliado com nota ≥ 0). */
 function ceilingBlockOf(asset: Asset): CeilingBlock {
-  if (asset.score > 0) {
+  if (receivesByScore(asset)) {
     if (isCeilingUnavailable(asset)) return "unavailable";
     return isAboveCeiling(asset) ? "above" : null;
   }

@@ -21,6 +21,8 @@ function blockedText(notice: Extract<PlanNotice, { code: "class_blocked" }>, mon
       return `${lead} e ainda não tem nenhum ativo.`;
     case "unrated":
       return `${lead}, mas nenhum ativo dela tem nota. Dê nota a eles e o aporte chega lá.`;
+    case "negative_scores":
+      return `${lead}, mas os ativos avaliados dela têm todos nota negativa, e nota negativa fica fora do aporte. Reveja o checklist deles ou cadastre outro ativo na classe.`;
     case "unpriced":
       return `${lead}, mas os ativos com nota estão sem cotação.`;
     case "above_ceiling":
@@ -60,7 +62,11 @@ export function noticeText(notice: PlanNotice, assets: Asset[], money: Money): s
       }`;
     }
     case "assets_without_score":
-      return `Sem nota: ${notice.symbols.join(", ")}. Responda o checklist ${notice.symbols.length === 1 ? "dele" : "deles"} para receber aporte.`;
+      return `Sem nota: ${notice.symbols.join(", ")}. ${notice.symbols.length === 1 ? "Ainda não foi avaliado" : "Ainda não foram avaliados"} — responda o checklist ${notice.symbols.length === 1 ? "dele" : "deles"} para receber aporte (nota 0 já recebe).`;
+    case "assets_with_negative_score": {
+      const one = notice.symbols.length === 1;
+      return `${joinNames(notice.symbols)} ${one ? "fica" : "ficam"} fora do aporte pela nota negativa (mais “não” que “sim” no checklist).`;
+    }
     case "no_targets":
       return "Você ainda não definiu metas. Sem elas eu não sei para onde levar a carteira.";
     case "asset_above_ceiling": {

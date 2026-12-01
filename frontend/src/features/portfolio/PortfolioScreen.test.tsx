@@ -155,7 +155,7 @@ describe("Carteira", () => {
       display_name: "Kinea Rendimentos Imobiliários",
     });
     const edit = await screen.findByRole("dialog", { name: "KNCR11" });
-    expect(within(edit).getByText("Responda o checklist para o KNCR11 ganhar nota — cada sim soma 1.")).toBeInTheDocument();
+    expect(within(edit).getByText("Responda o checklist para o KNCR11 ganhar nota — cada sim soma 1, cada não tira 1.")).toBeInTheDocument();
     // Aberta para dar nota, a folha abre na aba Nota; a quantidade fica na aba Posição.
     expect(within(edit).getByRole("tab", { name: "Nota" })).toHaveAttribute("aria-selected", "true");
     expect(within(edit).getByRole("region", { name: "Checklist" })).toBeVisible();
@@ -488,7 +488,7 @@ describe("Carteira", () => {
     await user.click(within(dialog).getByRole("switch", { name: /Definir a nota na mão/ }));
     expect(within(dialog).queryByRole("group", { name: /regiões de alta demanda/ })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Nota de confiança (0 a 10)"), { target: { value: "0" } });
-    expect(within(dialog).getByText("Com nota 0, este ativo não recebe aporte.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Nota 0 ainda recebe aporte, com o menor peso (nota + 1).")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
     await waitFor(() =>
       expect(lastRequest("PATCH", "/api/v1/assets/a-trxf")?.body).toEqual({

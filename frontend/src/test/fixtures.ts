@@ -13,7 +13,7 @@ import {
   type ScoreSource,
 } from "../api/types";
 import type { TaxInstrument } from "../api/taxTypes";
-import { checklistScore } from "../lib/score";
+import { answeredCount, checklistScore, receivesByScore, scoreWeight } from "../lib/score";
 
 /** Ativo como o banco falso guarda: o que o servidor calcula sai em `toPortfolio`. */
 export type StoredAsset = {
@@ -129,7 +129,8 @@ export function defaultAssets(): StoredAsset[] {
     { ...fii("a-btlg", "BTLG11", "BTG Pactual Logística", 15, 94.55, { ...allYes, r6: false }), sector: "Tijolo", segment: "Multicategoria" },
     // Fora da referência (fundo sem informe): fica "sem setor".
     fii("a-trxf", "TRXF11", "TRX Real Estate", 20, 53.81, { ...allYes, r5: false }),
-    { ...fii("a-mxrf", "MXRF11", "Maxi Renda", 100, 8.37, { r1: false, r2: true, r3: false, r4: true, r5: true, r6: false }), sector: "Papel", segment: "Logística" },
+    // Mais "não" que "sim": nota −2, fora do aporte pela nota negativa.
+    { ...fii("a-mxrf", "MXRF11", "Maxi Renda", 100, 8.37, { r1: false, r2: true, r3: false, r4: true, r5: false, r6: false }), sector: "Papel", segment: "Logística" },
     {
       id: "a-btc",
       asset_class: "crypto",
@@ -197,28 +198,36 @@ function scoreOf(stored: StoredAsset, checklists: Checklists): number {
   return stored.score_override ?? (kind ? checklistScore(stored.answers, checklists[kind]) : 0);
 }
 
+/** Como o servidor: avaliado é quem tem nota manual ou ao menos uma resposta de pergunta que existe. */
+function sourceOf(stored: StoredAsset, checklists: Checklists): ScoreSource {
+  const kind = checklistKind(stored.asset_class);
+  return scoreSourceOf(stored.score_override, kind !== null && answeredCount(stored.answers, checklists[kind]) > 0);
+}
+
 /**
- * O % ideal de cada ativo, como o servidor calcula: nota ÷ soma das notas dos
- * que recebem aporte (nota > 0 e preço > 0) na classe. Quem não recebe fica em 0.
+ * O % ideal de cada ativo, como o servidor calcula: peso ÷ soma dos pesos dos
+ * que recebem aporte na classe (peso = nota + 1 para quem foi avaliado com nota
+ * ≥ 0 e tem preço). Quem não recebe fica em 0.
  */
 export function idealPercents(assets: StoredAsset[], checklists: Checklists): Map<string, number> {
-  const eligible = (a: StoredAsset) => scoreOf(a, checklists) > 0 && (a.manual_price ?? a.quote_price ?? 0) > 0;
+  const weight = (a: StoredAsset) =>
+    (a.manual_price ?? a.quote_price ?? 0) > 0 ? scoreWeight({ score: scoreOf(a, checklists), score_source: sourceOf(a, checklists) }) : 0;
   const sums = new Map<AssetClass, number>();
-  for (const a of assets.filter(eligible)) {
-    sums.set(a.asset_class, (sums.get(a.asset_class) ?? 0) + scoreOf(a, checklists));
+  for (const a of assets) {
+    sums.set(a.asset_class, (sums.get(a.asset_class) ?? 0) + weight(a));
   }
   return new Map(
     assets.map((a) => {
       const sum = sums.get(a.asset_class) ?? 0;
-      return [a.id, eligible(a) && sum > 0 ? round2((scoreOf(a, checklists) / sum) * 100) : 0];
+      return [a.id, weight(a) > 0 && sum > 0 ? round2((weight(a) / sum) * 100) : 0];
     }),
   );
 }
 
 /** De onde vem a nota: a manual vence; sem checklist na classe, não há nota. */
-function scoreSourceOf(scoreOverride: number | null, hasChecklist: boolean): ScoreSource {
+function scoreSourceOf(scoreOverride: number | null, answered: boolean): ScoreSource {
   if (scoreOverride !== null) return "manual";
-  return hasChecklist ? "checklist" : "none";
+  return answered ? "checklist" : "none";
 }
 
 /** De onde vem o preço: o manual vence a cotação. */
@@ -230,14 +239,13 @@ function priceSourceOf(manualPrice: number | null, price: number | null): PriceS
 export function toAsset(stored: StoredAsset, checklists: Checklists, classTotal: number, idealPercent = 0): Asset {
   const price = stored.manual_price ?? stored.quote_price;
   const value = price === null ? 0 : stored.quantity * price;
-  const kind = checklistKind(stored.asset_class);
   const cost = stored.quantity === 0 ? 0 : (stored.cost_basis ?? null);
   const valueBased =
     (stored.asset_class === "fixed_income" || stored.asset_class === "intl_fixed_income") &&
     !stored.listed_on_b3 &&
     !stored.treasury;
   const unrealized = cost === null || price === null ? null : round2(value - cost);
-  const scoreSource = scoreSourceOf(stored.score_override, kind !== null);
+  const scoreSource = sourceOf(stored, checklists);
   const score = scoreOf(stored, checklists);
   return {
     id: stored.id,
@@ -320,7 +328,7 @@ export function toPortfolio(assets: StoredAsset[], goals: GoalTargets, checklist
       current_value: round2(classTotals[c]),
       current_percent: total > 0 ? round2((classTotals[c] / total) * 100) : 0,
       asset_count: assets.filter((a) => a.asset_class === c).length,
-      eligible: mapped.some((a) => a.asset_class === c && a.score > 0 && (a.unit_price ?? 0) > 0),
+      eligible: mapped.some((a) => a.asset_class === c && receivesByScore(a) && (a.unit_price ?? 0) > 0),
     })),
     assets: mapped,
     profit: toProfit(mapped),

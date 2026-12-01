@@ -1,9 +1,13 @@
 import type { Asset } from "../api/types";
 import { CLASS_META, isTreasuryKey } from "./assetClasses";
+import { isUnrated } from "./score";
 
-/** Ativo de classe com checklist que ainda não tem nota — e por isso não recebe aporte. */
-export function needsRating(asset: Pick<Asset, "asset_class" | "score">): boolean {
-  return CLASS_META[asset.asset_class].checklist !== null && asset.score <= 0;
+/**
+ * Ativo de classe com checklist que nunca foi avaliado — e por isso não recebe
+ * aporte. Nota 0 ou negativa já é avaliação: não pede nota de novo.
+ */
+export function needsRating(asset: Pick<Asset, "asset_class" | "score_source">): boolean {
+  return CLASS_META[asset.asset_class].checklist !== null && isUnrated(asset);
 }
 
 /** Como a pessoa chama o ativo: o ticker, ou o nome quando não há ticker (título do Tesouro tem chave, não ticker). */
@@ -13,7 +17,7 @@ export function assetName(asset: Pick<Asset, "symbol" | "display_name">): string
 
 /** A dica do topo da folha quando ela abre para dar nota. */
 export function ratingIntro(asset: Pick<Asset, "symbol" | "display_name">): string {
-  return `Responda o checklist para o ${assetName(asset)} ganhar nota — cada sim soma 1.`;
+  return `Responda o checklist para o ${assetName(asset)} ganhar nota — cada sim soma 1, cada não tira 1.`;
 }
 
 /** Acha o ativo de um aviso pelo que o servidor manda em `symbols`. */

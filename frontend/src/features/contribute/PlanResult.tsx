@@ -16,6 +16,7 @@ import { plural } from "../../lib/format";
 import { NO_CEILING_TIP, noticeText, purchaseLine, referenceChecks, unitLine } from "../../lib/planText";
 import { useMoney } from "../../lib/privacy";
 import { assetName, findAssetByLabel, isAboveCeiling, isCeilingUnavailable } from "../../lib/rating";
+import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import { ItemIncome, PlanIncomeLine } from "../income/PlanIncomeLine";
 import { DURATION, EASE_OUT, SPRING, STAGGER } from "../../lib/motion";
 import { TermText } from "../../components/TermText";
@@ -63,8 +64,9 @@ function blockedClassTarget(notice: Extract<PlanNotice, { code: "class_blocked" 
   if (notice.reason === "no_assets") return { kind: "add", assetClass: notice.asset_class };
   if (notice.reason === "concentration_limit") return { kind: "limit" };
   const members = assets.filter((a) => a.asset_class === notice.asset_class);
-  if (notice.reason === "unrated") return assetTarget("rate", single(members.filter((a) => a.score <= 0)));
-  const rated = members.filter((a) => a.score > 0);
+  if (notice.reason === "unrated") return assetTarget("rate", single(members.filter((a) => isUnrated(a))));
+  if (notice.reason === "negative_scores") return assetTarget("rate", single(members.filter((a) => hasNegativeScore(a))));
+  const rated = members.filter((a) => receivesByScore(a));
   if (notice.reason === "above_ceiling") return assetTarget("open", single(rated.filter((a) => isAboveCeiling(a))));
   if (notice.reason === "ceiling_unavailable") return assetTarget("open", single(rated.filter((a) => isCeilingUnavailable(a))));
   return assetTarget("open", single(rated.filter((a) => a.price_source === "missing")));
@@ -83,6 +85,7 @@ function noticeTarget(notice: PlanNotice, assets: Asset[]): NoticeTarget {
     case "class_blocked":
       return blockedClassTarget(notice, assets);
     case "assets_without_score":
+    case "assets_with_negative_score":
       return assetTarget("rate", bySymbol(notice.symbols));
     case "assets_without_price":
       return assetTarget("open", bySymbol(notice.symbols));
@@ -156,7 +159,7 @@ function emptyPlanText(noTargets: boolean, missingAssets: boolean): { title: str
   }
   return {
     title: "Nada a comprar agora",
-    detail: "Nenhum ativo com nota está abaixo da meta — ou o valor não compra uma unidade.",
+    detail: "Nenhum ativo que recebe pela nota está abaixo da meta — ou o valor não compra uma unidade.",
   };
 }
 
