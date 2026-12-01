@@ -6,8 +6,9 @@ comprar para a carteira ficar o mais perto possível das suas metas.
 - **Metas por classe** — Ações Nacionais, FIIs, Ações Internacionais, REITs,
   Cripto, Renda Fixa e Renda Fixa Internacional, somando 100%.
 - **Nota por checklist** — cada ativo responde sim/não a critérios que você
-  edita; cada sim soma 1, cada não tira 1. A nota é o peso do ativo dentro da
-  classe.
+  edita; cada sim soma 1, cada não tira 1, e a nota pode ficar negativa. No
+  aporte, o ativo pesa nota + 1 dentro da classe (nota 0 ainda recebe); nota
+  negativa fica fora.
 - **O aporte** — proporcional ao que falta em cada classe, nunca além da meta,
   em cotas inteiras, com o troco reaproveitado. O que não tem destino aparece
   com o motivo. Detalhes em [`docs/alocacao.md`](docs/alocacao.md).

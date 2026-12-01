@@ -9,8 +9,10 @@ de cada passo. A rota é `POST /api/v1/plans` ([contrato](api.md)).
 > perto possível das minhas metas?
 
 As **metas** são percentuais por classe (somam 100). A **nota** de cada ativo
-(0 a 10, do checklist ou manual) diz quanto da classe aquele ativo deveria
-ocupar em relação aos outros da mesma classe.
+— do checklist, sins − nãos, que pode ser negativa; ou manual, de 0 a 10 —
+diz, pelo **peso** (nota + 1), quanto da classe aquele ativo deveria ocupar em
+relação aos outros da mesma classe. Nota negativa fica fora do aporte (ver o
+[passo 4](#4-dentro-da-classe-a-nota-vira-peso-e-o-peso-vira-fatia)).
 
 Dois guarda-corpos opcionais, os dois escolhidos pela própria pessoa, mudam a
 conta só quando estão ligados (ver [Teto de preço e limite de
@@ -30,12 +32,13 @@ para a meta de amanhã.
 
 ### 2. Quem pode receber
 
-Uma classe é **elegível** quando tem pelo menos um ativo com nota > 0, preço
-conhecido e preço até o teto da pessoa (quando ela definiu um) — e, com o
-limite de concentração ligado, espaço sob o limite em algum desses ativos.
-Classe abaixo da meta e sem ativo elegível fica **bloqueada**, e o aviso diz o
-motivo (`reason`): nenhum ativo (`no_assets`), nenhum com nota (`unrated`), os
-com nota sem preço (`unpriced`), os com nota e preço acima do teto
+Uma classe é **elegível** quando tem pelo menos um ativo **avaliado com nota
+≥ 0**, preço conhecido e preço até o teto da pessoa (quando ela definiu um) —
+e, com o limite de concentração ligado, espaço sob o limite em algum desses
+ativos. Classe abaixo da meta e sem ativo elegível fica **bloqueada**, e o
+aviso diz o motivo (`reason`): nenhum ativo (`no_assets`), nenhum avaliado
+(`unrated`), os avaliados todos com nota negativa (`negative_scores`), os com
+nota ≥ 0 sem preço (`unpriced`), os com nota ≥ 0 e preço acima do teto
 (`above_ceiling`) ou os que receberiam já no limite (`concentration_limit`).
 
 O ativo não precisa existir na carteira para ser elegível: cadastrado com
@@ -77,28 +80,46 @@ empurraria classes elegíveis para cima da meta — exatamente o que a carteira
 não quer. Dinheiro sem destino é informação ("cadastre um ativo internacional"),
 não algo a esconder.
 
-### 4. Dentro da classe: a nota vira fatia
+### 4. Dentro da classe: a nota vira peso, e o peso vira fatia
 
-A fatia ideal de cada ativo é `nota / Σ notas da classe`. Com quatro ativos de
-nota 6 e um de nota 2, os de nota 6 deveriam ter 6/26 da classe cada e o de
-nota 2, 2/26.
+A nota do checklist é **sins − nãos** sobre as perguntas respondidas, **sem
+piso**: vai de −N a +N (N = respondidas), como a pontuação dos checklists de
+onde as perguntas vieram (onze "não" = −11). A nota manual vai de 0 a 10. A
+nota vira **peso** (`domain::scoring::weight`):
 
-Ativos sem nota, sem preço ou acima do teto continuam ocupando espaço: o valor
-deles é descontado antes de dividir a classe entre os elegíveis. O dinheiro vai
-para quem está abaixo da própria fatia, na proporção do que falta a cada um.
+| Nota | Peso | No aporte |
+|---|---|---|
+| ≥ 0 | nota + 1 | recebe (nota 0 recebe com peso 1) |
+| negativa | 0 | fora, com o aviso `assets_with_negative_score` |
+| sem nota (nunca avaliado) | 0 | fora, com o aviso `assets_without_score` |
+
+**Sem nota ≠ nota 0.** Sem nota é o ativo **nunca avaliado**: nenhuma pergunta
+do checklist respondida e nenhuma nota manual (`score_source: "none"`). Ele fica
+fora, como sempre ficou. Nota 0 é uma avaliação (tantos "sim" quanto "não", ou
+0 escolhido na mão) e recebe a menor fatia.
+
+A fatia ideal de cada ativo é `peso / Σ pesos dos elegíveis da classe`. Com
+notas 10, 5, 0 e −3 na mesma classe, os pesos são 11, 6, 1 e 0: **61,1%,
+33,3%, 5,6% e 0%** (o exemplo está nos testes do motor e da tela).
+
+Ativos sem nota, de nota negativa, sem preço ou acima do teto continuam
+ocupando espaço: o valor deles é descontado antes de dividir a classe entre os
+elegíveis. O dinheiro vai para quem está abaixo da própria fatia, na proporção
+do que falta a cada um.
 
 Com o limite ligado, a fatia de um ativo não passa do limite (ou do que ele já
 vale, se já passou: o motor não vende). Quem bate no limite fica nele, e o
-resto da classe é redividido **pela nota** entre os outros — o excedente vai
+resto da classe é redividido **pelo peso** entre os outros — o excedente vai
 para os outros ativos da classe. Como a classe só recebeu o que cabe (passo
 3), a divisão sempre fecha.
 
-**O % ideal que a Carteira mostra** é esta mesma fatia, `nota / Σ notas`, em
+**O % ideal que a Carteira mostra** é esta mesma fatia, `peso / Σ pesos`, em
 percentual: `ideal_class_percents` em `allocation.rs`, e o motor e a tela
-passam pela mesma função de fatia. Ativo sem nota ou sem preço tem ideal 0, e
-numa classe com algum elegível os ideais somam 100 (conferido por teste de
-propriedade). Com `KNRI11` e `HGLG11` de nota 6, `BTLG11` e `TRXF11` de nota 4 e
-`MXRF11` de nota 0: 30%, 30%, 20%, 20% e 0%.
+passam pela mesma função de fatia. Ativo sem nota, de nota negativa ou sem
+preço tem ideal 0, e numa classe com algum elegível os ideais somam 100
+(conferido por teste de propriedade). Com `KNRI11` e `HGLG11` de nota 6,
+`BTLG11` e `TRXF11` de nota 4 e `MXRF11` de nota −2 (pesos 7, 7, 5, 5 e 0):
+29,2%, 29,2%, 20,8%, 20,8% e 0%.
 
 **O ideal não muda com o teto de preço.** O ideal é a **composição-alvo** pela
 nota: a carteira que a pessoa quer ter. O teto é um **filtro temporário de
@@ -107,7 +128,7 @@ tirá-lo da carteira desejada. Por isso um ativo acima do teto mantém o
 `ideal_class_percent` dele (e pode até aparecer "abaixo do ideal"), e a
 Carteira mostra ao lado o selo "acima do teto" para dizer por que ele não
 recebe agora. No plano, o passo 4 trabalha com quem recebe hoje: o ativo acima
-do teto ocupa o espaço que já tem, e os outros dividem o resto pela nota. O
+do teto ocupa o espaço que já tem, e os outros dividem o resto pelo peso. O
 limite de concentração também não entra no ideal: ele depende do valor do
 aporte e aparece só no plano.
 
@@ -184,13 +205,14 @@ Graham, FII sem proventos em 12 meses, sem VP, tipo do FII desconhecido, taxa de
 mercado que ainda não chegou —, o teto **não cai calado para "sem teto"**: o
 ativo sai do aporte, como o que está acima do teto, e o plano diz
 `asset_ceiling_unavailable` com o método e o motivo. Se todos os ativos com nota
-e preço da classe estiverem fora pelo teto e ao menos um por método sem valor, a
-classe fica bloqueada com `reason: "ceiling_unavailable"`. A pessoa escolhe outro
-método, um valor próprio ou "sem teto" para o ativo voltar.
+≥ 0 e preço da classe estiverem fora pelo teto e ao menos um por método sem
+valor, a classe fica bloqueada com `reason: "ceiling_unavailable"`. A pessoa
+escolhe outro método, um valor próprio ou "sem teto" para o ativo voltar.
 Fora da divisão, ele continua ocupando o espaço dele na classe, como o ativo
-sem nota. Se todos os ativos com nota e preço da classe estiverem acima do
+sem nota. Se todos os ativos com nota ≥ 0 e preço da classe estiverem acima do
 teto, a classe fica bloqueada com `reason: "above_ceiling"`, e a parte dela vai
-para as outras classes abaixo da meta.
+para as outras classes abaixo da meta. Ativo de nota negativa acima do teto
+ganha só o aviso da nota: ele já estava fora por ela.
 
 Exemplo fictício: Ações Nacionais com meta de 100%, R$ 1.000 hoje e R$ 1.000
 de aporte (`N` = R$ 2.000).
@@ -211,7 +233,7 @@ BOA3 com nota 4, sem teto, numa classe com R$ 1.000 e R$ 1.000 de aporte.
 
 | Situação de PREJ3 | Teto de hoje | PREJ3 recebe | Aviso |
 |---|---|---|---|
-| lucro, Graham R$ 30,00, preço R$ 10,00 | R$ 30,00 (Graham) | sim, pela nota | — |
+| lucro, Graham R$ 30,00, preço R$ 10,00 | R$ 30,00 (Graham) | sim, pelo peso | — |
 | lucro, Graham R$ 8,00, preço R$ 10,00 | R$ 8,00 (Graham) | não | `asset_above_ceiling`, `method: "graham"` |
 | prejuízo nos 12 meses | sem valor | não | `asset_ceiling_unavailable`, `reason: "loss"` |
 
@@ -263,8 +285,8 @@ está na meta).
 | BBBB3 (R$ 10) | R$ 2.000 | 2 | nada | +R$ 400 | +R$ 400 |
 | Sem destino | | | R$ 0 | R$ 0 | R$ 1.200 |
 
-- **Sem limite**, a nota 8 pede R$ 4.800 dos R$ 6.000 da classe para AAAA3, e
-  o aporte inteiro vai para ele.
+- **Sem limite**, a nota 8 (peso 9, contra 3 da nota 2) pede R$ 4.500 dos
+  R$ 6.000 da classe para AAAA3, e o aporte inteiro vai para ele.
 - **Com 30%**, AAAA3 para em R$ 3.600; os R$ 2.400 restantes da classe são de
   BBBB3, que recebe R$ 400.
 - **Com 20%**, cada ação só cabe até R$ 2.400 — R$ 400 a mais cada. A renda
@@ -303,7 +325,9 @@ Conferido por teste de propriedade (300 carteiras aleatórias por propriedade, a
 cada execução):
 
 - `amount = invested + change + unallocated`, ao centavo.
-- Ativo com nota 0, sem preço ou acima do teto nunca recebe.
+- Ativo de nota negativa, sem nota (nunca avaliado), sem preço ou acima do teto
+  nunca recebe; nota 0 recebe (peso 1).
+- Numa classe com algum ativo elegível, os ideais somam 100.
 - Nenhum ativo passa da própria meta por mais de meia unidade.
 - Classe acima da meta não recebe nada; a que recebe passa da meta por no
   máximo meia unidade de cada item.
@@ -313,7 +337,8 @@ cada execução):
   mesmo, número por número.
 - Sem teto e sem limite, o plano é **idêntico** ao do motor anterior às duas
   regras (uma cópia congelada dele, `domain/allocation/legacy.rs`, é o
-  oráculo); e um limite de 100% não muda nada.
+  oráculo, atualizada com a regra do peso `nota + 1`, que vale com e sem as
+  duas); e um limite de 100% não muda nada.
 
 E por dois cenários fixos (carteira fictícia de R$ 120 mil):
 
@@ -394,6 +419,6 @@ Vistos em calculadoras de rebalanceamento por aí:
 | Limitar cada classe a `meta × N` em vez de `meta × N − atual`: com aporte grande, a classe passa da meta | teto é o que falta |
 | Dinheiro sem destino que some sem aviso | `unallocated` + `class_blocked` / `concentration_limit` |
 | Troco do arredondamento perdido | rodada gulosa + fracionável |
-| Nota tratada só como ordem de prioridade | nota é peso da fatia |
+| Nota tratada só como ordem de prioridade | a nota vira peso da fatia (nota + 1) |
 | Limite de concentração que corta o ativo e devolve o resto | o excedente vai para os outros da classe, depois para as outras classes abaixo da meta |
 | "Caiu, compra mais" pelo preço médio | o PM não entra na conta; o teto é da pessoa e só tira do aporte |

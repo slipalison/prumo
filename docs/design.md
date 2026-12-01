@@ -1134,16 +1134,23 @@ nenhuma, o resumo diz isso e leva às Metas.
   sai e ficam barras e tabela. A resposta da página (`compositionAnswer`) fica
   no nível das classes para não repetir o título do diagrama: "10 ativos em 4
   classes; Renda Fixa é a maior, com 69,8% da carteira".
-- **Atual × ideal por ativo.** Sob cada ativo que recebe aporte (nota > 0 e
-  preço), uma barra fina com um traço no ideal, e o texto "25,3% da classe ·
-  ideal 30,0%". O ideal é a fatia `nota ÷ soma das notas` que o motor usa
+- **Atual × ideal por ativo.** Sob cada ativo que recebe aporte (avaliado com
+  nota ≥ 0 e com preço), uma barra fina com um traço no ideal, e o texto
+  "25,3% da classe · ideal 29,2%". O ideal é a fatia `peso ÷ soma dos pesos`
+  (peso = nota + 1) que o motor usa
   (`ideal_class_percent`); o "atual" é o quanto o ativo vale entre os ativos
   da classe que recebem. Abaixo do ideal por mais de 0,5 ponto, aparece o selo
   **↓ abaixo do ideal** (seta e texto, nunca só cor). Com o preço acima do
   teto da pessoa, ao lado aparece o selo **⚠ acima do teto** (ícone e texto, em
   tom neutro): o ideal não muda por causa do teto, e o selo explica por que o
   ativo não recebe agora. Ativo sem nota ou sem
-  preço não tem ideal nem selo: mostra só "% da classe" e o aviso que já tinha.
+  preço não tem ideal nem selo: mostra só "% da classe" e o aviso que já tinha
+  (⚠ com "Sem nota"/"Sem cotação" para o leitor de tela). Ativo de **nota
+  negativa** também não tem ideal: ao lado de "% da classe" vem o selo neutro
+  **⚠ fora do aporte: nota negativa**, e a nota aparece com o menos tipográfico
+  ("−2"), na mesma tinta neutra do zero — o sinal escrito diz o que é, sem
+  vermelho de juízo. O nunca avaliado mostra "—" no lugar da nota ("Sem nota"
+  para o leitor de tela), para não parecer um 0 que receberia.
   No celular a barra fina sai (o texto já diz os dois números e o selo cabe na
   mesma linha), e o único ativo da classe (100% de 100%) não gasta a linha.
   Tudo acompanha o preço ao vivo, porque o evento `prices` leva o ideal.
@@ -1342,7 +1349,10 @@ nenhuma, o resumo diz isso e leva às Metas.
   usam ("3 perguntas · vale para Ações Nacionais e Ações Internacionais · 1
   ativo usa"); o selo dourado com a contagem saiu (dourado é dinheiro).
   Perguntas editáveis no lugar, adicionar, remover, restaurar padrão.
-- A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título.
+- A regra da nota ("cada sim soma 1, cada não tira 1…") fica no ⓘ do título,
+  com o que ela faz no aporte: a nota pode ficar negativa; nota 0 ou mais pesa
+  nota + 1 (0 ainda recebe); negativa fica fora; sem resposta nenhuma, sem
+  nota, também fora.
 - Sob o título: "As perguntas do <u>checklist</u> de cada tipo de ativo. As
   respostas viram a <u>nota</u> que reparte o aporte." (`Term` em `checklist` e
   `nota`).
@@ -3383,3 +3393,4 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | `CountUp`: 0,48 s desacelerando, nasce em 92% do valor, valor já visto na sessão nasce pronto. | A mola assentava os centavos em 1,5–2 s (o número divergia do título) e o patrimônio contava do zero a cada volta à Carteira. |
 | 2026-12-01 | Menos movimento: `animation: none` em vez de 0,01 ms; os cartões do plano só esmaecem (sem desfoque). | A animação curtíssima mostrava o quadro de partida por 1 a 3 quadros; o desfoque escapava do `MotionConfig`. |
 | 2026-12-01 | Gráficos que não são linha: um padrão só de ponteiro e teclado, sem primitiva nova. Uma parada de Tab por desenho; ← → (e ↑ ↓ onde há duas dimensões) andam pelas marcas, Home/End vão às pontas, Esc sai; a marca apontada fica e as outras recuam a `--chart-dim` (`.chart-marks`/`.chart-mark`); o balão é o `ChartTooltip`. Barras: `features/income/useBarPointer.ts`; grade (mapa de calor, meses típicos): `features/income/useCross.ts`, só ponteiro e foco por célula; bolhas do Risco: o controle por `input` escondido do `BubbleChart`. | Unir os três num hook comum pedia mexer em seis gráficos de quatro telas no fim da revisão, com risco de regressão de teclado; o comportamento visível já é o mesmo. As bolhas dos Resultados ainda não têm teclado (pendência). |
+| 2026-12-01 | Nota do checklist sem piso (sins − nãos, pode ser negativa) e peso nota + 1 no aporte. Na Carteira, a nota negativa sai "−2" na tinta neutra do zero, com o selo neutro "⚠ fora do aporte: nota negativa" no lugar do ideal; o nunca avaliado sai "—" em vez de 0. Na folha do ativo, a aba Nota diz o efeito da nota de agora (sem resposta → sem nota, fora; negativa → fora; 0 → ainda recebe, com o menor peso). No plano, o aviso `assets_with_negative_score` e o motivo de classe `negative_scores`, cada um com "Dar nota ao …" quando há um ativo só. | Regra do dono: nota 0 recebe pelo peso e a negativa fica fora. Vermelho seria juízo sobre o ativo; o sinal escrito basta. "0" para quem nunca foi avaliado confundia com a nota 0, que agora recebe. |

@@ -457,18 +457,29 @@ digitar "tesouro", "ipca", "selic", "prefixado", "renda+" ou "educa+"; o
 ### Ativo que a pessoa ainda não comprou
 
 `quantity: 0` (ou `amount: 0`) é válido e é o jeito de montar a lista de
-ativos que a pessoa quer ter. Com nota e preço, o ativo entra na divisão do
+ativos que a pessoa quer ter. Com nota ≥ 0 e preço, o ativo entra na divisão do
 aporte como qualquer outro — é assim que uma classe ainda vazia passa a
 receber.
 
 ## Nota (`score`)
 
 - Com `score_override` (0 a 10), a nota é ele (`score_source: "manual"`).
-- Senão, numa classe com checklist: `max(0, sim − não)` sobre as respostas
-  dadas (`score_source: "checklist"`). Pergunta sem resposta não conta.
-- Senão, `0` (`score_source: "none"`).
+- Senão, numa classe com checklist com ao menos uma resposta: `sim − não`
+  sobre as respostas dadas, **sem piso** (`score_source: "checklist"`): vai de
+  −N a +N, N = perguntas respondidas, e pode ser negativa. Pergunta sem
+  resposta não conta.
+- Senão, o ativo **nunca foi avaliado**: `score` vem `0` com
+  `score_source: "none"` — é "sem nota", não nota 0.
 
-Ativo com nota 0 não recebe aporte.
+`score` é um inteiro com sinal (número JSON). No aporte, dentro da classe, a
+nota vira **peso** ([`alocacao.md`](alocacao.md#4-dentro-da-classe-a-nota-vira-peso-e-o-peso-vira-fatia)):
+nota ≥ 0 pesa `nota + 1` (nota 0 recebe, com peso 1); nota negativa pesa 0 e
+fica fora do aporte (aviso `assets_with_negative_score`); sem nota também fica
+fora (aviso `assets_without_score`). Notas 10, 5, 0 e −3 na mesma classe: pesos
+11, 6, 1 e 0 — 61,1%, 33,3%, 5,6% e 0%.
+
+A nota não é gravada: sai das respostas e de `score_override` a cada leitura.
+No banco só ficam as respostas e `score_override` (`smallint`, de 0 a 10).
 
 ## Erros
 
@@ -595,8 +606,8 @@ A tela inteira numa chamada.
 }
 ```
 
-- `eligible`: a classe tem pelo menos um ativo com nota > 0 e preço > 0 (a
-  fatia na composição-alvo). O teto e o limite de concentração não entram
+- `eligible`: a classe tem pelo menos um ativo avaliado com nota ≥ 0 e com
+  preço > 0 (a fatia na composição-alvo). O teto e o limite de concentração não entram
   aqui: o teto depende das referências do dia (que só o plano resolve) e vai
   por ativo (`ceiling`) e no plano; o limite depende do valor do aporte.
 - `ceiling`: o teto de preço que a pessoa escolheu, com o valor de hoje (`null`
@@ -608,10 +619,11 @@ A tela inteira numa chamada.
 - `unit_price` já vem em reais. `currency` é a moeda da cotação original.
 - `class_percent`: quanto o ativo representa dentro da própria classe.
 - `ideal_class_percent`: a fatia que o motor mira para o ativo dentro da
-  classe — `nota ÷ soma das notas` dos ativos que recebem aporte (passo 4 de
-  [`alocacao.md`](alocacao.md)), de 0 a 100, com duas casas. É a mesma função
-  do motor (`ideal_class_percents`), não uma segunda fórmula. Ativo sem nota
-  ou sem preço vale `0`; numa classe com ao menos um ativo que recebe, a soma
+  classe — `peso ÷ soma dos pesos` dos ativos que recebem aporte, com peso =
+  nota + 1 (passo 4 de [`alocacao.md`](alocacao.md)), de 0 a 100, com duas casas. É
+  a mesma função do motor (`ideal_class_percents`), não uma segunda fórmula.
+  Ativo sem nota, de nota negativa ou sem preço vale `0`; numa classe com ao
+  menos um ativo que recebe, a soma
   dos ideais é 100 (com a folga do arredondamento). O ideal não depende de
   quanto se aporta nem do valor dos ativos: muda com a nota e com o ativo
   ganhar ou perder preço. Também **não** muda com o teto (`ceiling`): o ideal é a
@@ -966,7 +978,7 @@ Calcula, não grava.
 
 - `invested`: soma dos itens. `change`: troco do arredondamento para cotas
   inteiras. `unallocated`: dinheiro sem destino porque a classe que precisaria
-  dele não tem ativo com nota (ver `notices`).
+  dele não tem ativo que receba (ver `notices`).
 - `amount = invested + change + unallocated`, sempre.
 - `status`: `receiving` (recebe neste aporte), `below_target` (abaixo da meta,
   mas o valor não chegou a comprar uma unidade), `on_target`, `above_target`,
@@ -975,12 +987,18 @@ Calcula, não grava.
 - `notices[].code`:
   - `class_blocked`, com `asset_class`, `amount` (quanto falta na classe) e
     `reason`: `no_assets` (nenhum ativo cadastrado), `unrated` (há ativos,
-    nenhum com nota), `unpriced` (há ativo com nota, mas sem preço),
-    `above_ceiling` (os com nota e preço estão acima do teto),
-    `ceiling_unavailable` (os com nota e preço estão fora pelo teto, e ao menos
-    um porque o método escolhido está sem valor hoje) ou `concentration_limit`
-    (os que receberiam já estão no limite por ativo);
-  - `assets_without_price` e `assets_without_score`, com `symbols`;
+    nenhum avaliado), `negative_scores` (os ativos avaliados têm todos nota
+    negativa), `unpriced` (há ativo com nota ≥ 0, mas sem preço),
+    `above_ceiling` (os com nota ≥ 0 e preço estão acima do teto),
+    `ceiling_unavailable` (os com nota ≥ 0 e preço estão fora pelo teto, e ao
+    menos um porque o método escolhido está sem valor hoje) ou
+    `concentration_limit` (os que receberiam já estão no limite por ativo);
+  - `assets_without_price` e `assets_without_score` (ativos com preço nunca
+    avaliados — nota 0 não entra aqui, ela recebe), com `symbols`;
+  - `assets_with_negative_score`: os ativos fora deste aporte pela nota
+    negativa, com `symbols`. Um ativo de nota negativa acima do teto aparece só
+    aqui, não em `asset_above_ceiling`.
+    `{ "code": "assets_with_negative_score", "symbols": ["XPTO3"] }`;
   - `no_targets`: nenhuma meta definida, nada é comprado;
   - `asset_above_ceiling`: o ativo ficou fora deste aporte porque o preço passou
     do teto da pessoa; `max_price` é o teto de hoje e `method` diz de onde ele
