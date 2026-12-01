@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useMagicNumberInputs } from "../../api/news";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { CountUp } from "../../components/CountUp";
 import { MoneyInput } from "../../components/MoneyInput";
 import { Term } from "../../components/Term";
 import { QuantityInput } from "../../components/QuantityInput";
@@ -10,11 +11,15 @@ import { isoDay } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 import { magicFact, magicTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { CoverageMeter } from "./ResultMeter";
 
 /** O que a pessoa trocou à mão; `null` = o que veio do servidor (ou zero, se digitando tudo). */
 type Edits = { price: number | null; monthlyYield: number | null; owned: number | null };
 
 const NO_EDITS: Edits = { price: null, monthlyYield: null, owned: null };
+
+/** O número mágico é uma contagem de cotas: inteiro, sem casas, enquanto conta. */
+const integerText = (value: number) => String(Math.round(value));
 
 /**
  * Número mágico de FII: quantas cotas fazem o rendimento de um mês comprar uma
@@ -59,12 +64,17 @@ export function MagicNumberCalculator({ funds }: Readonly<{ funds: readonly stri
             <StatStrip
               inset
               items={[
-                { label: "Número mágico", value: `${result.needed}`, detail: "cotas", tone: "gold" },
-                { label: "Você tem", value: money.quantity(owned, false), detail: "cotas" },
-                { label: "Faltam", value: result.missing === null ? "—" : money.quantity(result.missing, false), detail: "cotas" },
-                { label: "Custo das que faltam", value: result.cost === null ? "—" : money.brl(result.cost), detail: "ao preço informado" },
+                { label: "Número mágico", value: <CountUp value={result.needed} format={integerText} />, detail: "cotas", tone: "gold" },
+                { label: "Você tem", value: <CountUp value={owned} format={(n) => money.quantity(n, false)} />, detail: "cotas" },
+                {
+                  label: "Faltam",
+                  value: result.missing === null ? "—" : <CountUp value={result.missing} format={(n) => money.quantity(n, false)} />,
+                  detail: "cotas",
+                },
+                { label: "Custo das que faltam", value: result.cost === null ? "—" : <CountUp value={result.cost} />, detail: "ao preço informado" },
               ]}
             />
+            <CoverageMeter covered={result.needed > 0 ? owned / result.needed : 0} />
             <p>{magicFact(result, money)}</p>
           </>
         ) : (

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { CountUp } from "../../components/CountUp";
 import { MoneyInput } from "../../components/MoneyInput";
 import { Term } from "../../components/Term";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
@@ -8,6 +9,7 @@ import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { reserveTimeline, reserveTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { CoverageMeter } from "./ResultMeter";
 import { useEditable } from "./useEditable";
 
 /** O gasto mensal com que a calculadora abre, para já mostrar uma resposta. */
@@ -50,11 +52,12 @@ export function ReserveCalculator() {
         <StatStrip
           inset
           items={[
-            { label: "Meta da reserva", value: money.brl(result.target), tone: "gold" },
-            { label: "Já guardado", value: money.brl(saved), detail: `${formatPercent(result.covered * 100, 0)} da meta` },
-            { label: "Falta", value: money.brl(result.missing) },
+            { label: "Meta da reserva", value: <CountUp value={result.target} />, tone: "gold" },
+            { label: "Já guardado", value: <CountUp value={saved} />, detail: `${formatPercent(result.covered * 100, 0)} da meta` },
+            { label: "Falta", value: <CountUp value={result.missing} /> },
           ]}
         />
+        <CoverageMeter covered={result.covered} />
         {timeline && <p>{timeline}</p>}
         <section className="calc-note" aria-label="Onde a reserva costuma ficar">
           <h3 className="calc-note__title">Onde guardar: o que costuma importar</h3>

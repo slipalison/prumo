@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
+import { CountUp } from "../../components/CountUp";
 import { MoneyInput } from "../../components/MoneyInput";
 import { Term } from "../../components/Term";
 import { incomeByYield, incomeNeed } from "../../lib/calculators";
@@ -8,6 +9,7 @@ import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { incomeProgress, incomeTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { CoverageMeter } from "./ResultMeter";
 import { useEditable } from "./useEditable";
 
 type Prefill = {
@@ -62,11 +64,12 @@ export function IncomeCalculator({ prefill }: Readonly<{ prefill: Prefill }>) {
             <StatStrip
               inset
               items={[
-                { label: "Patrimônio necessário", value: money.brl(need.required), tone: "gold" },
-                { label: "Você tem", value: money.brl(current), detail: `${formatPercent(need.covered * 100, 0)} da renda` },
-                { label: "Falta", value: money.brl(need.missing) },
+                { label: "Patrimônio necessário", value: <CountUp value={need.required} />, tone: "gold" },
+                { label: "Você tem", value: <CountUp value={current} />, detail: `${formatPercent(need.covered * 100, 0)} da renda` },
+                { label: "Falta", value: <CountUp value={need.missing} /> },
               ]}
             />
+            <CoverageMeter covered={need.covered} />
             <p>{incomeProgress(need, money)}</p>
           </>
         )}

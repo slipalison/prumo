@@ -2,11 +2,13 @@ import { useId } from "react";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Grid, Panel, StatStrip } from "../../components/Layout";
 import { MoneyInput } from "../../components/MoneyInput";
+import { CountUp } from "../../components/CountUp";
 import { Term } from "../../components/Term";
 import { futureValue, monthsToTarget, yearByYear, type YearRow } from "../../lib/calculators";
 import { useMoney } from "../../lib/privacy";
 import { compoundTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
+import { SplitMeter } from "./ResultMeter";
 import { useEditable } from "./useEditable";
 
 type Prefill = { initial: number; monthly: number };
@@ -63,11 +65,12 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
         <StatStrip
           inset
           items={[
-            { label: `Saldo em ${horizon} ${horizon === 1 ? "ano" : "anos"}`, value: money.brl(balance), tone: "gold" },
-            { label: "Você pôs", value: money.brl(invested), detail: "o que já tinha mais os aportes" },
-            { label: "Juros", value: money.brl(balance - invested), detail: "o que a taxa somou" },
+            { label: `Saldo em ${horizon} ${horizon === 1 ? "ano" : "anos"}`, value: <CountUp value={balance} />, tone: "gold" },
+            { label: "Você pôs", value: <CountUp value={invested} />, detail: "o que já tinha mais os aportes" },
+            { label: "Juros", value: <CountUp value={balance - invested} />, detail: "o que a taxa somou" },
           ]}
         />
+        <SplitMeter put={invested} total={balance} />
         <DataTable caption="O saldo ano a ano" columns={columns} rows={shownYears(rows)} rowKey={(row) => String(row.year)} />
       </Panel>
       <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
