@@ -1,6 +1,7 @@
 // Espelho exato do JSON de docs/api.md. Campo novo no contrato entra aqui
 // primeiro; o compilador aponta o resto.
 
+import type { AutoAnswer, AutoChange, AutoRuleCode } from "./autoAnswersTypes";
 import type { Ceiling, CeilingChoice, CeilingMethod, PriceReference, ReferenceGap } from "./ceilingTypes";
 import type { TaxInstrument } from "./taxTypes";
 
@@ -74,7 +75,16 @@ export type Asset = {
   score: number;
   score_source: ScoreSource;
   score_override: number | null;
+  /** As respostas dadas à mão: vencem sempre. */
   answers: Record<string, boolean>;
+  /**
+   * A resposta automática de cada pergunta ligada a uma regra, por id da
+   * pergunta (docs/respostas-automaticas.md). Conta na nota só onde a pessoa
+   * não respondeu.
+   */
+  auto_answers: Record<string, AutoAnswer>;
+  /** As mudanças das automáticas que contam na nota hoje (último ano), da mais nova para a mais velha. */
+  auto_changes: AutoChange[];
   /**
    * Setor, subsetor e segmento da fonte pública (B3 nas ações, CVM nos FIIs).
    * Nulos onde não há fonte (EUA, cripto, renda fixa) ou enquanto ela não respondeu.
@@ -124,6 +134,8 @@ export type ChecklistQuestion = {
   id: string;
   position: number;
   prompt: string;
+  /** A regra que responde sozinha (`GET /auto-rules`); `null`: só a pessoa responde. */
+  auto_rule: AutoRuleCode | null;
 };
 
 export type Checklists = Record<ChecklistKind, ChecklistQuestion[]>;

@@ -23,6 +23,8 @@ import { hashQuery } from "../../lib/route";
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import "../ledger/ledger.css";
 import { useIsAllScope } from "../../app/portfolioScope";
+import { AutoChangesNotice } from "../autoAnswers/AutoChangesNotice";
+import { countingAutomatics } from "../autoAnswers/autoAnswersStory";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { HoldingsSheet } from "../portfolios/HoldingsSheet";
 import { AddAssetSheet } from "./AddAssetSheet";
@@ -128,6 +130,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         }
       />
       {all && <AllScopeNote action="adicionar, editar ou lançar num ativo" />}
+      <AutoChangesNotice assets={portfolio.assets} />
       {!all && wantedTab && !editing && (
         <p className="portfolio__tab-hint" role="status">
           Toque num ativo para abrir a folha dele em {ASSET_TAB_LABEL[wantedTab]}.
@@ -361,6 +364,8 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
   const notOwned = asset.quantity === 0;
   const quantityLine = quantityText(asset, unit, price, money);
   const b3Tag = asset.listed_on_b3 && acceptsB3Listing(asset.asset_class);
+  // Respostas automáticas que contam na nota (o dado no lugar do branco).
+  const automatics = countingAutomatics(asset);
 
   return (
     <button type="button" className={cx("asset-row", asset.symbol && "asset-row--ticker", notOwned && "asset-row--wish")} onClick={onClick}>
@@ -382,6 +387,11 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
             )}
             {(asset.portfolios?.length ?? 0) > 1 && (
               <span className="asset-row__tag">em {asset.portfolios?.length} carteiras</span>
+            )}
+            {automatics > 0 && (
+              <span className="asset-row__tag" title={`A nota usa ${automatics} ${plural(automatics, ["resposta automática", "respostas automáticas"])}`}>
+                {automatics} {plural(automatics, ["automática", "automáticas"])}
+              </span>
             )}
           </span>
           <span className="asset-row__name">

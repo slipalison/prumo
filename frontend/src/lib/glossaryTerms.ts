@@ -341,6 +341,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     auto: false,
   },
   {
+    id: "resposta-automatica",
+    term: "Resposta automática",
+    what: "A resposta que o Prumo dá a uma pergunta do checklist com dado público (CVM, B3), quando dá para saber.",
+    how: "Vale só onde você não respondeu e mostra o número e a fonte; a sua resposta vence sempre.",
+    group: "carteira",
+    auto: false,
+  },
+  {
     id: "teto",
     term: "Teto",
     name: "teto de preço",

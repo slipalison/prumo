@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { TermText } from "./TermText";
 import type { Answer } from "../lib/score";
 import { cx } from "../lib/cx";
@@ -11,6 +12,12 @@ type AnswerToggleProps = {
   disabled?: boolean;
   /** Os termos que o bloco (o checklist) já marcou: cada sigla da pergunta leva a marca uma vez por bloco. */
   seen?: Set<string>;
+  /** A resposta marcada é a automática (o dado), não a da pessoa: a pílula fica tracejada. */
+  automatic?: boolean;
+  /** O selo ao lado da pergunta ("Automática"). */
+  tag?: ReactNode;
+  /** O que vem embaixo das pílulas: de onde veio o dado, a divergência, o motivo do branco. */
+  children?: ReactNode;
 };
 
 const OPTIONS = [
@@ -25,12 +32,23 @@ const OPTIONS = [
  * neutra um passo acima, igual para as duas: "Sim" não é "bom" nem "Não" é
  * "ruim", é só a resposta marcada. Verde e vermelho ficam para alta e baixa.
  */
-export function AnswerToggle({ questionId, prompt, value, onChange, disabled, seen }: Readonly<AnswerToggleProps>) {
+export function AnswerToggle({
+  questionId,
+  prompt,
+  value,
+  onChange,
+  disabled,
+  seen,
+  automatic = false,
+  tag,
+  children,
+}: Readonly<AnswerToggleProps>) {
   const knob = useSlidingMark(String(value), questionId);
   return (
-    <fieldset className="answer" aria-label={prompt}>
+    <fieldset className={cx("answer", automatic && "answer--automatic")} aria-label={prompt}>
       <p className="answer__prompt">
         <TermText seen={seen}>{prompt}</TermText>
+        {tag}
       </p>
       <div className="answer__pills">
         {OPTIONS.map((option) => {
@@ -50,6 +68,7 @@ export function AnswerToggle({ questionId, prompt, value, onChange, disabled, se
           );
         })}
       </div>
+      {children}
     </fieldset>
   );
 }

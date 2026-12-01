@@ -1,0 +1,97 @@
+// Respostas automáticas do checklist (docs/api.md § Respostas automáticas,
+// docs/respostas-automaticas.md). Espelho exato do JSON.
+
+/** O código de uma regra (`GET /auto-rules`). */
+export type AutoRuleCode = string;
+
+export type AutoRule = { code: AutoRuleCode; label: string };
+
+export type AutoRules = { stocks: AutoRule[]; real_estate: AutoRule[] };
+
+export type EvidenceSource =
+  | "cvm_annual"
+  | "cvm_registry"
+  | "dividends"
+  | "cvm_fund_quarterly"
+  | "cvm_fund_monthly"
+  | "b3_trading"
+  | "fund_types"
+  | "none";
+
+export type EvidenceUnit = "percent" | "multiple" | "brl" | "count" | "years" | "date" | "text";
+
+/** Um número da evidência; `value` vem como texto (decimal com ponto, data ISO ou texto da fonte). */
+export type EvidenceFact = { label: string; value: string; unit: EvidenceUnit; key: boolean };
+
+export type EvidenceReason =
+  | "not_listed_on_b3"
+  | "no_cvm_data"
+  | "pending"
+  | "insufficient_history"
+  | "stale_data"
+  | "not_applicable"
+  | "missing_figure"
+  | "young_registration"
+  | "no_registration_date"
+  | "private_control"
+  | "no_control_data"
+  | "mixed_dividends"
+  | "no_dividend_data"
+  | "no_quote"
+  | "no_traded_value"
+  | "wrong_kind"
+  | "no_fund_type"
+  | "small_group"
+  | "no_tenant_data";
+
+export type Evidence = {
+  source: EvidenceSource;
+  /** Anos (`"2021"`) ou datas ISO. */
+  period: { from: string; to: string } | null;
+  facts: EvidenceFact[];
+  /** Só na resposta em branco. */
+  reason: EvidenceReason | null;
+};
+
+/** A resposta automática de uma pergunta para um ativo. */
+export type AutoAnswer = {
+  rule: AutoRuleCode;
+  /** `null` = sem resposta (o motivo em `evidence.reason`). */
+  answer: boolean | null;
+  evidence: Evidence;
+  computed_at: string | null;
+};
+
+/** Uma mudança da automática numa pergunta que conta na nota. */
+export type AutoChange = {
+  question_id: string;
+  rule: AutoRuleCode;
+  previous: boolean | null;
+  answer: boolean | null;
+  previous_evidence: Evidence;
+  evidence: Evidence;
+  changed_at: string;
+};
+
+export type AdoptRequest = { apply: boolean; asset_ids?: string[] };
+
+export type AdoptHandover = { question_id: string; prompt: string; from: boolean; to: boolean };
+
+export type AdoptAsset = {
+  asset_id: string;
+  label: string;
+  score_before: number;
+  score_source_before: "checklist" | "manual" | "none";
+  score_after: number;
+  score_source_after: "checklist" | "manual" | "none";
+  changed: number;
+  handovers: AdoptHandover[];
+};
+
+export type AdoptResult = {
+  applied: boolean;
+  handed_over: number;
+  changed: number;
+  scores_changed: number;
+  assets: AdoptAsset[];
+};

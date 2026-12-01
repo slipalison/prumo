@@ -38,7 +38,7 @@ import { looksMissingB3Flag, NO_CEILING_TIP, noticeText, referenceChecks, unitLi
 import { HIDE_VALUES_KEY, readHideValues, saveHideValues } from "./privacy";
 import { assetName } from "./rating";
 import { hashSegments, navigate, parseRoute, parseSection } from "./route";
-import { answeredCount, answersDiff, checklistScore, hasNegativeScore, isUnrated, receivesByScore, scoreWeight } from "./score";
+import { answeredCount, answerOrigins, answersDiff, checklistScore, effectiveAnswer, hasNegativeScore, isUnrated, receivesByScore, scoreWeight } from "./score";
 import { applyTheme, readThemePreference, saveThemePreference, THEME_KEY } from "./theme";
 
 /** Falha o teste em vez de usar `!`: índice fora da lista é defeito do teste. */
@@ -161,9 +161,9 @@ describe("goals", () => {
 
 describe("score", () => {
   const questions = [
-    { id: "a", position: 1, prompt: "A?" },
-    { id: "b", position: 2, prompt: "B?" },
-    { id: "c", position: 3, prompt: "C?" },
+    { id: "a", position: 1, prompt: "A?", auto_rule: null },
+    { id: "b", position: 2, prompt: "B?", auto_rule: "roe_above_5_history" },
+    { id: "c", position: 3, prompt: "C?", auto_rule: "state_control" },
   ];
 
   it("sim soma, não tira, sem piso (pode ficar negativa), ignora pergunta que sumiu", () => {
@@ -172,6 +172,18 @@ describe("score", () => {
     expect(checklistScore({ a: false, b: false, c: false }, questions)).toBe(-3);
     expect(checklistScore({ zzz: true, a: null }, questions)).toBe(0);
     expect(answeredCount({ a: true, b: null }, questions)).toBe(1);
+  });
+
+  it("a automática conta só onde a pessoa não respondeu", () => {
+    const auto = { b: { answer: true }, c: { answer: null } };
+    expect(checklistScore({ a: false }, questions, auto)).toBe(0);
+    // A da pessoa vence a do dado.
+    expect(checklistScore({ a: false, b: false }, questions, auto)).toBe(-2);
+    expect(effectiveAnswer("b", { b: null }, auto)).toBe(true);
+    expect(effectiveAnswer("c", {}, auto)).toBeNull();
+    expect(answeredCount({ a: true }, questions, auto)).toBe(2);
+    expect(answerOrigins({ a: true }, questions, auto)).toEqual({ mine: 1, data: 1, total: 3 });
+    expect(answerOrigins({ a: true, b: false }, questions, auto)).toEqual({ mine: 2, data: 0, total: 3 });
   });
 
   it("nota ≥ 0 pesa nota + 1; negativa e sem nota ficam fora (10, 5, 0, −3 → 11, 6, 1, 0)", () => {
