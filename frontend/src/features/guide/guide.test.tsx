@@ -59,7 +59,7 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
   it.each([
     ["reserva", "Reserva de emergência"],
     ["risco", "Risco"],
-    ["DARF", "Imposto de renda"],
+    ["DARF", "Imposto do mês"],
     ["rastreador", "Rastreador"],
     ["calculadora", "Juros compostos"],
     ["tema", "Tema claro, escuro ou do sistema"],
@@ -84,7 +84,7 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     ["achar uma ação por filtro", "Rastreador"],
     ["comparar dois ativos", "Comparar ativos"],
     ["ver o que um FII tem de imóveis", "Imóveis do fundo"],
-    ["declarar o IR", "Imposto de renda"],
+    ["declarar o IR", "Declaração anual"],
     ["transferir um ativo de carteira", "Transferir para outra carteira"],
     ["trocar de tema", "Tema claro, escuro ou do sistema"],
     ["esconder os valores", "Ocultar valores"],
