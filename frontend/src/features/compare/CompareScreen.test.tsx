@@ -8,7 +8,7 @@ import { readSelection, selectionHash, tokenFor } from "./selection";
 
 async function openCompare(keys: string) {
   const rendered = renderApp(`analise/comparar${keys ? `?ativos=${keys}` : ""}`);
-  await screen.findByRole("heading", { name: "Comparar ativos", level: 1 });
+  await screen.findByRole("heading", { name: "Como os ativos escolhidos se comparam?", level: 1 });
   return rendered;
 }
 
@@ -43,7 +43,7 @@ describe("tela Comparar ativos", () => {
   it("é uma página de Mercado; o endereço antigo, dentro da Análise, continua abrindo com a escolha", async () => {
     const { user } = renderApp("mercado/rastreador");
     await user.click(await within(await screen.findByRole("navigation", { name: "Páginas de Mercado" })).findByRole("link", { name: "Comparar ativos" }));
-    expect(await screen.findByRole("heading", { name: "Comparar ativos", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Como os ativos escolhidos se comparam?", level: 1 })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/mercado/comparar");
     expect(document.title).toBe("Comparar ativos · Mercado · Prumo");
     expect(screen.getByText(/Escolha ao menos um ativo/)).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("tela Comparar ativos", () => {
 
   it("#/analise/comparar?ativos=… abre a mesma comparação no endereço novo", async () => {
     renderApp("analise/comparar?ativos=ITSA4,KNRI11");
-    expect(await screen.findByRole("heading", { name: "Comparar ativos", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Como os ativos escolhidos se comparam?", level: 1 })).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe("#/mercado/comparar?ativos=ITSA4,KNRI11"));
     await waitFor(() => expect(lastRequest("compare")).toBe("?assets=ITSA4%2CKNRI11"));
   });
@@ -78,7 +78,7 @@ describe("tela Comparar ativos", () => {
     expect(row("Preço").querySelector(".compare-mark")).toBeNull();
     // Rendimento: o maior entre as empresas; o CDI líquido e o juro real ao
     // lado do nome, só como contexto (sem destaque).
-    const dy = row(/^Rendimento em 12 meses \(DY\)/);
+    const dy = row(/^Rendimento em 12 meses \(\s?DY\s?\)/);
     expect(dy.querySelector(".compare-mark")).toHaveTextContent("8,00%");
     expect(within(dy).getByRole("rowheader")).toHaveTextContent("CDI 12 meses líquido 12,1% · juro real 7,1%");
     // As linhas novas de fundo: o caixa sem destaque, a liquidez com o maior.

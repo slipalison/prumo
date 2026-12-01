@@ -1,6 +1,6 @@
-import type { CompareCurve, ComparePeriod, CompareReturns } from "../../api/compareTypes";
+import type { CompareAsset, CompareCurve, ComparePeriod, CompareReturns } from "../../api/compareTypes";
 import { isoDay } from "../../lib/dates";
-import { formatPercent, formatSignedPercent } from "../../lib/format";
+import { formatPercent, formatSignedPercent, joinNames, plural } from "../../lib/format";
 
 /*
  * O título-conclusão da rentabilidade comparada (docs/design.md, "Gráficos e
@@ -76,4 +76,27 @@ export function returnsSubtitle(data: CompareReturns): string {
     data.total_return ? "com proventos brutos reinvestidos na data ex" : "só o preço dos ativos",
   ];
   return parts.filter(Boolean).join(", ");
+}
+
+const FAMILY_WORD: Record<CompareAsset["family"], [string, string]> = {
+  company: ["empresa", "empresas"],
+  fund: ["fundo imobiliário", "fundos imobiliários"],
+  other: ["outro ativo", "outros ativos"],
+};
+
+/**
+ * A resposta do cabeçalho do comparador: quem está lado a lado e de que tipo
+ * ("ITSA4, KNRI11 e HGLG11 lado a lado: 1 empresa e 2 fundos imobiliários").
+ * Os tipos importam porque o destaque só compara empresa com empresa e fundo
+ * com fundo. Sem ativo, nada (`undefined`).
+ */
+export function compareSummary(assets: readonly CompareAsset[]): string | undefined {
+  if (assets.length === 0) return undefined;
+  const names = joinNames(assets.map((asset) => asset.symbol));
+  if (assets.length === 1) return `${names} sozinho: escolha mais um para ver o maior e o menor valor de cada linha.`;
+  const kinds = (["company", "fund", "other"] as const)
+    .map((family) => ({ family, count: assets.filter((asset) => asset.family === family).length }))
+    .filter((kind) => kind.count > 0)
+    .map((kind) => `${kind.count} ${plural(kind.count, FAMILY_WORD[kind.family])}`);
+  return `${names} lado a lado: ${joinNames(kinds)}.`;
 }

@@ -5,6 +5,7 @@ import { Page, PageHeader, Panel } from "../../components/Layout";
 import { useHash } from "../../lib/route";
 import { AssetPicker } from "./AssetPicker";
 import { CompareTable } from "./CompareTable";
+import { compareSummary } from "./compareStory";
 import { ReturnsPanel } from "./ReturnsPanel";
 import { readSelection, selectionHash } from "./selection";
 import "./compare.css";
@@ -33,7 +34,8 @@ export function CompareScreen() {
   return (
     <Page className="compare">
       <PageHeader
-        title="Comparar ativos"
+        title="Como os ativos escolhidos se comparam?"
+        summary={compareSummary(table.data?.assets ?? []) ?? (keys.length === 0 ? "Escolha até cinco ativos, da carteira ou da busca." : undefined)}
         info={
           <>
             Escolha até cinco ativos, da sua carteira ou da busca, e veja os indicadores lado a lado. O destaque marca só o maior ou o menor valor da

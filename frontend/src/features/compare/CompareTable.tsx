@@ -6,12 +6,15 @@ import type {
   CompareGroup,
   CompareReason,
   CompareRow,
+  CompareRowId,
   CompareTable as Table,
 } from "../../api/compareTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { TermText } from "../../components/TermText";
+import { termPieces, type TermPiece } from "../../lib/termPieces";
 import { cx } from "../../lib/cx";
 import { formatMultiple, formatPercent, formatUSD } from "../../lib/format";
 import type { Money } from "../../lib/money";
@@ -90,7 +93,17 @@ function Cell({ row, cell, asset, money }: Readonly<{ row: CompareRow; cell: Com
   );
 }
 
-function columnsOf(table: Table, money: Money): Array<DataColumn<CompareRow>> {
+/**
+ * O nome de cada linha com as siglas marcadas uma vez por bloco (em comum,
+ * empresas, fundos): "P/L", "VPA", "CAGR" explicados no lugar, na primeira vez
+ * que o bloco os cita (docs/design.md, "Glossário").
+ */
+function rowNames(rows: readonly CompareRow[]): Map<CompareRowId, TermPiece[]> {
+  const used = new Set<string>();
+  return new Map(rows.map((row) => [row.id, termPieces(ROW_TEXT[row.id].label, used)]));
+}
+
+function columnsOf(table: Table, money: Money, names: ReadonlyMap<CompareRowId, readonly TermPiece[]>): Array<DataColumn<CompareRow>> {
   return [
     {
       key: "indicator",
@@ -103,7 +116,7 @@ function columnsOf(table: Table, money: Money): Array<DataColumn<CompareRow>> {
         return (
           <span className="compare-row-label">
             <span>
-              {ROW_TEXT[row.id].label}
+              <TermText pieces={names.get(row.id) ?? [ROW_TEXT[row.id].label]} />
               {context && <span className="compare-row-label__context">{context}</span>}
             </span>
             <InfoTip label={`Sobre ${ROW_TEXT[row.id].label}`} align="start">
@@ -183,20 +196,35 @@ export function CompareTable({ table, pending, error, onRetry }: Readonly<Compar
     );
   }
   if (!table) return pending ? <Skeleton height={220} /> : null;
-  const columns = columnsOf(table, money);
-  // Nos blocos depois do primeiro, os nomes das colunas ficam só para o leitor
-  // de tela: a linha do cabeçalho continua na tabela (e na conta das larguras),
-  // sem altura à vista.
-  const continued = columns.map((column) => ({ ...column, header: <span className="sr-only">{column.label}</span> }));
   const groups = (["general", "company", "fund"] as const)
     .map((group) => ({ group, rows: table.rows.filter((row) => row.group === group) }))
     .filter((entry) => entry.rows.length > 0);
+  const marked = table.assets.length > 1 && table.rows.some((row) => row.cells.some((cell) => cell.mark !== null));
   return (
     <div
       className={cx("compare-table", pending && "is-refreshing")}
       style={{ "--compare-cols": table.assets.length } as CSSProperties}
     >
-      {groups.map(({ group, rows }, index) => (
+      {/* A legenda do destaque à vista, antes da tabela: o selo é posição na linha, não juízo. */}
+      {marked && (
+        <p className="compare-table__legend">
+          <span className="compare-mark__tag" aria-hidden="true">
+            maior
+          </span>{" "}
+          <span className="compare-mark__tag" aria-hidden="true">
+            menor
+          </span>{" "}
+          marcam o maior e o menor valor de cada linha, só entre ativos do mesmo tipo (empresa com empresa, fundo com fundo). Não diz
+          qual é melhor.
+        </p>
+      )}
+      {groups.map(({ group, rows }, index) => {
+        const columns = columnsOf(table, money, rowNames(rows));
+        // Nos blocos depois do primeiro, os nomes das colunas ficam só para o leitor
+        // de tela: a linha do cabeçalho continua na tabela (e na conta das larguras),
+        // sem altura à vista.
+        const continued = columns.map((column) => ({ ...column, header: <span className="sr-only">{column.label}</span> }));
+        return (
         <section key={group} aria-label={GROUP_TITLE[group]}>
           <h3 className="section-title compare-table__group">{GROUP_TITLE[group]}</h3>
           <DataTable
@@ -208,7 +236,8 @@ export function CompareTable({ table, pending, error, onRetry }: Readonly<Compar
           />
           {group === "company" && <NotApplicableNotes notes={notApplicableNotes(table, rows)} />}
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }

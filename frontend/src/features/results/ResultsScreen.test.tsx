@@ -29,7 +29,7 @@ describe("Resultados trimestrais", () => {
     const { user } = renderApp("analise");
     const pages = await screen.findByRole("navigation", { name: "Páginas de Análise" });
     await user.click(within(pages).getByRole("link", { name: "Resultados trimestrais" }));
-    expect(await screen.findByRole("heading", { name: "Resultados trimestrais" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Como foi o último trimestre das suas empresas?" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/analise/resultados");
     expect(document.title).toBe("Resultados trimestrais · Análise · Prumo");
     expect(within(pages).getByRole("link", { name: "Pontos a ver" })).toHaveAttribute("href", "#/analise");

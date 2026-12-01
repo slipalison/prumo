@@ -98,7 +98,7 @@ describe("Endereços antigos", () => {
     ["ajustes/impostos", "Quanto devo de imposto?", "#/impostos"],
     ["ajustes/importar-b3", "Importar da B3", "#/carteira/importar-b3"],
     ["ajustes/carteiras", "Carteiras", "#/carteira/gerenciar"],
-    ["analise/comparar?ativos=ITSA4", "Comparar ativos", "#/mercado/comparar?ativos=ITSA4"],
+    ["analise/comparar?ativos=ITSA4", "Como os ativos escolhidos se comparam?", "#/mercado/comparar?ativos=ITSA4"],
     ["analise/rastreador", "Que papéis da B3 passam nos seus critérios?", "#/mercado/rastreador"],
     ["analise/seguidos", "Como estão os ativos que você segue?", "#/mercado/seguidos"],
     ["renda/agenda", "Agenda da carteira", "#/agenda"],
@@ -111,7 +111,7 @@ describe("Endereços antigos", () => {
   it.each([
     ["agenda", "Agenda da carteira"],
     ["desempenho/risco", "Sua carteira oscila mais que o Ibovespa?"],
-    ["analise/resultados", "Resultados trimestrais"],
+    ["analise/resultados", "Como foi o último trimestre das suas empresas?"],
     ["ajustes/alertas", "Alertas no Telegram"],
     ["ajustes/proventos-automaticos", "Proventos automáticos"],
   ])("#/%s não mudou de endereço", async (address, heading) => {

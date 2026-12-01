@@ -4,11 +4,13 @@ import type { FundamentalsGap } from "../../api/fundamentalsTypes";
 import type { AssetResults, Comparison, Quarter } from "../../api/resultsTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Disclosure } from "../../components/Disclosure";
+import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatDay, formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
@@ -20,7 +22,7 @@ import { ChangeTag } from "./ChangeTag";
 import { FundMonths, type FundEntry } from "./FundMonths";
 import { MiniBars } from "./MiniBars";
 import { ResultsBubbles, type CompanyEntry } from "./ResultsBubbles";
-import { growthSubtitle, growthTitle, recordSubtitle, recordTitle, resultsSummary } from "./resultsStory";
+import { bubblesReading, growthSubtitle, growthTitle, recordSubtitle, recordTitle, resultsSummary } from "./resultsStory";
 import { pointsText, quarterLabel, quarterShort, TOP_LINE_LABEL, type BubbleMode } from "./resultsText";
 import "./results.css";
 
@@ -234,6 +236,12 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
       {companies.length > 0 && (
         <Panel
           title="O trimestre mais novo"
+          subtitle={
+            <>
+              Receita, lucro líquido e margem do último balanço de cada empresa; as variações são contra um ano antes (
+              <Term id="aa-tt">a/a</Term>) e contra o trimestre anterior (t/t).
+            </>
+          }
           flush
           info={
             <>
@@ -263,6 +271,11 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
             actions={<Segmented label="Comparar o trimestre" options={MODE_OPTIONS} value={mode} onChange={setMode} />}
           >
             <ResultsBubbles entries={companies} mode={mode} title={bubblesTitle} />
+            <HowToRead
+              yours={bubblesReading(companies, mode)}
+              measures="Para cada empresa, quanto o lucro (eixo de lado) e a receita (eixo de pé) mudaram no trimestre mais novo; o tamanho da bolha é o peso dela na carteira."
+              scale="À direita do zero o lucro subiu, à esquerda caiu; acima do zero a receita subiu, abaixo caiu. O canto de cima à direita junta quem subiu as duas. A posição mostra o trimestre, não diz qual empresa escolher."
+            />
           </Panel>
           <Panel
             title={recordTitle(companies)}
@@ -334,8 +347,9 @@ export function ResultsScreen() {
   return (
     <Page className="results">
       <PageHeader
-        title="Resultados trimestrais"
+        title="Como foi o último trimestre das suas empresas?"
         summary={summary ?? undefined}
+        actions={<HowToReadToggle />}
         infoLabel="Sobre os resultados"
         info={
           <>

@@ -267,3 +267,10 @@
   color: var(--text-subtle);
   font-size: var(--text-xs);
 }
+
+/* A legenda do destaque, à vista antes da tabela, com os mesmos selos das células. */
+.compare-table__legend {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}

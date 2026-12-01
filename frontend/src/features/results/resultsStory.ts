@@ -183,3 +183,24 @@ export function recordSubtitle(entries: readonly StoryEntry[]): string {
   if (!first || !last || first.period_end === last.period_end) return "Lucro líquido por trimestre";
   return `Lucro líquido por trimestre, de ${quarterShort(first)} a ${quarterShort(last)}`;
 }
+
+/**
+ * "O seu número" das bolhas: onde caiu a empresa que mais pesa na carteira
+ * (a maior bolha), com as duas variações escritas ("ITSA4, a empresa que mais
+ * pesa na carteira, teve lucro +25,0% e receita +10,0% contra um ano antes").
+ * Fato, sem dizer se é bom. Sem empresa com as duas linhas comparáveis, nada.
+ */
+export function bubblesReading(entries: ReadonlyArray<StoryEntry & { weight: number | null }>, mode: BubbleMode): string | undefined {
+  const judged = growthTally(entries, mode).judged as Array<StoryEntry & { weight: number | null }>;
+  if (judged.length === 0) return undefined;
+  const heaviest = [...judged].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))[0];
+  if (!heaviest) return undefined;
+  const comparison = comparisonOf(heaviest.company, mode);
+  if (!comparison) return undefined;
+  const numeric = comparison.net_income.kind === "percent" || comparison.net_income.kind === "unchanged";
+  const profit = changeView(comparison.net_income, "profit").text;
+  const top = changeView(comparison.top_line, "top").text;
+  const who = judged.length === 1 ? heaviest.symbol : `${heaviest.symbol}, a empresa que mais pesa na carteira,`;
+  const both = numeric ? `teve lucro ${profit} e receita ${top}` : `${profit} e teve receita ${top}`;
+  return `${who} ${both} ${AGAINST_TEXT[mode]}.`;
+}

@@ -31,10 +31,10 @@ export const ROW_TEXT: Record<CompareRowId, { label: string; hint: string }> = {
     hint: "EBITDA aproximado (EBIT + depreciação e amortização) sobre a receita líquida, nos últimos 12 meses.",
   },
   net_debt_to_ebitda: {
-    label: "Dív. líquida / EBITDA",
+    label: "Dívida líquida/EBITDA",
     hint: "Quantos anos de EBITDA a dívida líquida representa. Negativo quer dizer mais caixa que dívida.",
   },
-  net_debt_to_equity: { label: "Dív. líquida / patrimônio", hint: "Dívida líquida sobre o patrimônio líquido." },
+  net_debt_to_equity: { label: "Dívida líquida/patrimônio", hint: "Dívida líquida sobre o patrimônio líquido." },
   revenue_cagr: {
     label: "Receita, CAGR 5 anos",
     hint: "Crescimento anual composto da receita entre as pontas da janela de cinco exercícios.",
