@@ -117,11 +117,14 @@ export function listItem(index: number) {
   } as const;
 }
 
-/** A troca de tela: sai rápido, entra rápido (o `AnimatePresence` espera a saída). */
+/**
+ * A troca de tela: a nova monta no quadro do clique e entra subindo 6 px; a
+ * antiga sai na hora, sem animação de saída (esperar a saída deixava a tela
+ * vazia: a troca tem de parecer imediata).
+ */
 export const screenTransition = {
   initial: { opacity: 0, y: 6 },
   animate: { opacity: 1, y: 0, transition: { duration: DURATION.base, ease: EASE_OUT } },
-  exit: { opacity: 0, y: -4, transition: { duration: DURATION.instant, ease: EASE_IN } },
 } as const;
 
 /** A folha: sobe 48 px com mola; sai pelo mesmo caminho, mais rápido. */

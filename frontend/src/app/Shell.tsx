@@ -1,5 +1,5 @@
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { motion } from "motion/react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useInfo, useMe, usePortfolio } from "../api/queries";
 import type { Portfolio } from "../api/types";
 import { AuroraBackground } from "../components/AuroraBackground";
@@ -21,10 +21,17 @@ import { useSearchShortcut } from "./useSearchShortcut";
 /**
  * Cada tela abre do topo, e não na rolagem da anterior. Sem animação de
  * rolagem: um salto seco não incomoda quem pede menos movimento, e a tela nova
- * já entra com o próprio fade.
+ * já entra com o próprio fade. Roda antes de o navegador pintar a tela nova
+ * (efeito de layout), e nunca na abertura: ali a rolagem é a que o navegador
+ * restaurou.
  */
-function scrollToTop(): void {
-  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+function useScrollToTopOnChange(screenKey: string): void {
+  const previous = useRef(screenKey);
+  useLayoutEffect(() => {
+    if (previous.current === screenKey) return;
+    previous.current = screenKey;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [screenKey]);
 }
 
 /**
@@ -61,6 +68,9 @@ export function Shell() {
   useLivePrices(portfolio.isSuccess);
   useSearchShortcut();
 
+  const screenKey = `${area.id}/${page.id}`;
+  useScrollToTopOnChange(screenKey);
+
   const title = pageTitle(area, page);
   useEffect(() => {
     document.title = title;
@@ -78,21 +88,17 @@ export function Shell() {
           <SubNav area={area} current={page} />
           {portfolio.isPending && <ScreenSkeleton />}
           {portfolio.isError && <ErrorState error={portfolio.error} onRetry={() => void portfolio.refetch()} />}
-          {/* `AnimatePresence` sem `initial={false}`: ele passava a quem nasce dentro da
-              primeira tela o contexto "presença sem entrada", e nenhuma barra, rosca
-              ou número animava na abertura do app (só depois de trocar de tela). */}
+          {/* A tela nova entra com o próprio fade e a antiga sai na hora (a `key`
+              remonta). Sem `AnimatePresence`: no modo "wait" ele segurava a tela vazia
+              até a saída acabar (~0,3 s, e ~0,8 s quando a subnavegação aparecia ou
+              sumia junto: o botão do `Segmented`, então com `layoutId`, animava o
+              deslocamento e prendia a saída; docs/layout.md, "Troca de tela"). Sem ele
+              também não há contexto de presença para bloquear a entrada de quem nasce
+              na primeira tela. */}
           {portfolio.data && (
-            <AnimatePresence mode="wait" onExitComplete={scrollToTop}>
-              <motion.div
-                key={`${area.id}/${page.id}`}
-                className="route"
-                initial={screenTransition.initial}
-                animate={screenTransition.animate}
-                exit={screenTransition.exit}
-              >
-                <Screen page={page} portfolio={portfolio.data} />
-              </motion.div>
-            </AnimatePresence>
+            <motion.div key={screenKey} className="route" initial={screenTransition.initial} animate={screenTransition.animate}>
+              <Screen page={page} portfolio={portfolio.data} />
+            </motion.div>
           )}
         </main>
       </div>
