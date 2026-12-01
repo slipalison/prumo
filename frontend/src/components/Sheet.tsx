@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx";
 import { openModal } from "../lib/useFocusOnMount";
 import { IconClose } from "./icons";
-import { DURATION, SPRING } from "../lib/motion";
+import { DURATION, sheetMotion } from "../lib/motion";
 
 type SheetProps = {
   open: boolean;
@@ -139,10 +139,9 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
             aria-describedby={description ? descriptionId : undefined}
             tabIndex={-1}
             className={cx("sheet glass", size === "wide" && "sheet--wide", className)}
-            initial={{ y: 48, opacity: 0, scale: 0.98 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 48, opacity: 0, scale: 0.98 }}
-            transition={SPRING.enter}
+            initial={sheetMotion.initial}
+            animate={sheetMotion.animate}
+            exit={sheetMotion.exit}
           >
             <span className="sheet__grabber" aria-hidden="true" />
             <header className="sheet__header">

@@ -5,7 +5,9 @@ import { SPARKLINE_HEIGHT as HEIGHT, SPARKLINE_WIDTH as WIDTH, sparklineSegments
  * e números"): a linha em cinza (contexto) e a ponta, o valor de hoje, em
  * dourado. É desenho: quem o usa já escreve o número ao lado, então ele fica
  * fora do leitor de tela. `null` num ponto quebra a linha (mês sem dado não
- * ganha ponto inventado); com menos de dois pontos não há traço.
+ * ganha ponto inventado); com menos de dois pontos não há traço. Ao entrar, o
+ * traço se desenha da esquerda para a direita (`.chart-draw`, por recorte) e a
+ * ponta dourada chega por último.
  */
 
 type SparklineProps = {
@@ -22,7 +24,7 @@ export function Sparkline({ values, baseline }: Readonly<SparklineProps>) {
   if (!end) return <span className="sparkline sparkline--empty" aria-hidden="true" />;
   return (
     <svg
-      className="sparkline"
+      className="sparkline chart-draw"
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={WIDTH}
       height={HEIGHT}

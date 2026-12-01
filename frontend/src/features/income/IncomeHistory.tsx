@@ -15,7 +15,7 @@ import {
 import type { IncomeYear } from "../../api/incomeTypes";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
-import { Skeleton } from "../../components/Skeleton";
+import { ChartSkeleton, Skeleton } from "../../components/Skeleton";
 import {
   AMOUNT_LABEL,
   BASIS_LABEL,
@@ -239,14 +239,14 @@ export function IncomeHistory({ monthlyGoal = null }: Readonly<{ monthlyGoal?: n
 
       {view === "bars" && (
         <>
-          {history.isPending && <Skeleton height={220} radius={16} />}
+          {history.isPending && <ChartSkeleton height={220} label="Carregando o histórico de proventos" />}
           {history.isError && <p className="field__hint">Não consegui carregar o histórico: {errorMessage(history.error)}</p>}
           {history.data && bars && <HistoryView history={history.data} bars={bars} period={period} context={context} />}
         </>
       )}
       {view === "rolling" && (
         <>
-          {monthly.isPending && <Skeleton height={220} radius={16} />}
+          {monthly.isPending && <ChartSkeleton height={220} label="Carregando a soma dos 12 meses" />}
           {monthly.isError && <p className="field__hint">Não consegui carregar o histórico: {errorMessage(monthly.error)}</p>}
           {rolling?.length === 0 && (
             <p className="field__hint">O livro ainda não tem 12 meses de proventos: a soma móvel começa quando o primeiro mês completa a janela.</p>

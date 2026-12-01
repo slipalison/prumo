@@ -64,6 +64,8 @@
   margin: 0;
   padding: var(--space-1);
   list-style: none;
+  /* Cresce a partir do botão que o abriu (`popoverMotion`). */
+  transform-origin: 0 0;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-popover);

@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { RiskPair } from "../../api/riskTypes";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 import { describeCoefficient, formatCoefficient } from "./riskFormat";
 
 type CorrelationMatrixProps = {
@@ -63,7 +64,7 @@ export function CorrelationMatrix({ labels, ids, values, pairs, caption }: Reado
         </thead>
         <tbody>
           {labels.map((label, i) => (
-            <tr key={ids[i]}>
+            <tr key={ids[i]} className="chart-fade" style={staggerIndex(i)}>
               <th scope="row" className="corr__row">
                 {label}
               </th>

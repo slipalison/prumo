@@ -5,7 +5,7 @@ import { Panel } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent, plural } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
 import { sectorHeading, sectorSlices, type SectorSlice } from "../../lib/sectors";
 import { useViewChoice } from "../../lib/viewChoice";
 import { sectorSubtitle, sectorTitle } from "./portfolioStory";
@@ -42,7 +42,7 @@ function SectorBars({ slices, label }: Readonly<{ slices: SectorSlice[]; label: 
               style={{ width: `${(slice.percent / max) * 100}%` }}
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
-              transition={{ ...SPRING.value, delay: index * STAGGER }}
+              transition={chartGrow(index)}
             />
           </span>
           <span className="sector-bars__value">{formatPercent(slice.percent)}</span>

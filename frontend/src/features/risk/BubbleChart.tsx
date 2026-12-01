@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { placeLabels, type Side, type Spot } from "./labels";
 import { formatVolatility, niceTicks } from "./riskFormat";
@@ -171,7 +172,7 @@ export function BubbleChart({ bubbles, label, allNames = false, colorKey }: Read
             )}
           </svg>
         )}
-        {order.map((b) => {
+        {order.map((b, index) => {
           const d = diameter(b);
           const spot = spots.get(b.key);
           const hovered = hover === b.key && !spot ? sideOf(b.x) : null;
@@ -182,12 +183,13 @@ export function BubbleChart({ bubbles, label, allNames = false, colorKey }: Read
               key={b.key}
               className={cx(
                 "bubble",
+                "chart-pop",
                 `bubble--${b.kind}`,
                 b.named === true && "is-named",
                 b.color && "has-color",
                 hover === b.key && "is-hover",
               )}
-              style={{ left: `${left(b.x)}%`, top: `${top(b.y)}%`, width: d, height: d, ...(b.color ? { ["--bubble-color" as string]: b.color } : {}) }}
+              style={{ left: `${left(b.x)}%`, top: `${top(b.y)}%`, width: d, height: d, ...staggerIndex(index), ...(b.color ? { ["--bubble-color" as string]: b.color } : {}) }}
               onPointerEnter={() => setHover(b.key)}
               onPointerDown={() => setHover(b.key)}
               aria-hidden="true"

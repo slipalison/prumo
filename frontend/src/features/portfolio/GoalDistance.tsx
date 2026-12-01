@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
 import { gapPhrase, isOnTarget, type ClassGap } from "./portfolioStory";
 
 type GoalDistanceProps = {
@@ -47,7 +47,7 @@ export function GoalDistance({ gaps }: Readonly<GoalDistanceProps>) {
                     style={{ left: `${left}%`, width: `${width}%`, transformOrigin: g.gap > 0 ? "left" : "right" }}
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: 1 }}
-                    transition={{ ...SPRING.value, delay: index * STAGGER }}
+                    transition={chartGrow(index)}
                   />
                 )}
               </span>

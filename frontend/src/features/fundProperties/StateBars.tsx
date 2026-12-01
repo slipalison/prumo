@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { formatPercent, plural } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
 import type { StateGroup, StateMeasure } from "./fundPropertiesStory";
 import { formatArea } from "./fundPropertiesText";
 
@@ -43,7 +43,7 @@ export function StateBars({ groups, measure, label }: Readonly<StateBarsProps>) 
                 style={{ width: `${(value / max) * 100}%` }}
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ ...SPRING.value, delay: index * STAGGER }}
+                transition={chartGrow(index)}
               />
             </span>
             <span className="state-bars__value">{measure === "revenue" ? formatPercent(value * 100) : group.count}</span>

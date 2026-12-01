@@ -8,7 +8,7 @@ import { IconTrash } from "../../components/icons";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
-import { STAGGER } from "../../lib/motion";
+import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 import { useIsAllScope, usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
@@ -62,9 +62,7 @@ export function UpcomingList({
         <motion.li
           key={event.id}
           className="income-row"
-          initial={{ opacity: 0, x: -8 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: Math.min(index, 8) * STAGGER }}
+          {...listItem(index)}
         >
           <span className="income-row__date">{isoDay(event.pay_date)}</span>
           <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />

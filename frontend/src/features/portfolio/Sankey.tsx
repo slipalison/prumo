@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { classColor } from "../../lib/assetClasses";
 import type { Composition, CompositionNode } from "../../lib/composition";
 import { formatPercent } from "../../lib/format";
+import { staggerIndex } from "../../lib/motion";
 import { fitLabel, labelledIds, layoutSankey } from "../../lib/sankey";
 
 const WIDTH = 760;
@@ -58,7 +59,10 @@ export function Sankey({ composition, label }: Readonly<SankeyProps>) {
       <g transform={`translate(0 ${HEADING})`}>
         {layout.links.map((link) => {
           const node = nodes.get(link.to);
-          return node ? <path key={link.id} className="sankey__link" d={link.path} style={{ fill: fillOf(node) }} /> : null;
+          // A faixa aparece com a coluna aonde chega: o fluxo entra da esquerda para a direita.
+          return node ? (
+            <path key={link.id} className="sankey__link chart-fade" d={link.path} style={{ fill: fillOf(node), ...staggerIndex(node.column * 2) }} />
+          ) : null;
         })}
         {composition.nodes.map((node) => {
           const box = boxes.get(node.id);
@@ -69,7 +73,7 @@ export function Sankey({ composition, label }: Readonly<SankeyProps>) {
           const percent = formatPercent(node.percent);
           const fit = fitLabel(node.label, percent, room);
           return (
-            <g key={node.id}>
+            <g key={node.id} className="chart-fade" style={staggerIndex(node.column * 2)}>
               <rect className="sankey__node" x={box.x} y={box.y} width={box.width} height={Math.max(box.height, 1)} rx={2} style={{ fill: fillOf(node) }} />
               {shown && (
                 <text className="sankey__label" x={box.x + box.width + 6} y={box.y + box.height / 2} dominantBaseline="central">

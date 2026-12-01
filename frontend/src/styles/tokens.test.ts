@@ -67,8 +67,9 @@ describe("contraste do texto sobre o painel (AA, 4,5:1, nos dois temas)", () => 
     for (const name of TEXT) {
       it(`${name} no tema ${theme.name}`, () => {
         const text = parseColor(value(theme.body, name)).rgb;
-        // O painel opaco (a faixa de números) e o balão do toggletip, sobre o fundo da página.
-        for (const surface of ["--surface-strong", "--surface-popover"]) {
+        // O vidro do painel (onde quase todo texto pousa), o painel opaco (a faixa
+        // de números) e o balão do toggletip, sobre o fundo da página.
+        for (const surface of ["--surface", "--surface-strong", "--surface-popover"]) {
           const panel = over(value(theme.body, surface), value(theme.body, "--bg"));
           expect(contrast(text, panel), surface).toBeGreaterThanOrEqual(4.5);
         }
@@ -77,10 +78,12 @@ describe("contraste do texto sobre o painel (AA, 4,5:1, nos dois temas)", () => 
   }
 
   it('o tema "do sistema" claro repete o claro, cor por cor', () => {
-    const system = tokens.slice(tokens.indexOf(":root:not([data-theme]) {"));
-    for (const name of [...TEXT, "--bg", "--surface-strong", "--surface-popover", "--surface-sunken", "--border"]) {
-      expect(value(block(system, ":root:not([data-theme])"), name), name).toBe(value(THEMES[1]?.body ?? "", name));
-    }
+    const system = block(tokens.slice(tokens.indexOf(":root:not([data-theme]) {")), ":root:not([data-theme])");
+    const light = THEMES[1]?.body ?? "";
+    // Todo token que o claro define, não uma lista: token novo não fica de fora.
+    const names = [...light.matchAll(/(--[\w-]+):/g)].map((found) => found[1] ?? "");
+    expect(names.length).toBeGreaterThan(40);
+    for (const name of names) expect(value(system, name), name).toBe(value(light, name));
   });
 });
 
@@ -107,10 +110,6 @@ describe("cores das séries dos gráficos (3:1 sobre o painel, nos dois temas)",
     }
   });
 
-  it('o tema "do sistema" claro repete as séries do claro', () => {
-    const system = block(tokens.slice(tokens.indexOf(":root:not([data-theme]) {")), ":root:not([data-theme])");
-    for (const name of SERIES) expect(value(system, name), name).toBe(value(THEMES[1]?.body ?? "", name));
-  });
 });
 
 describe("movimento", () => {

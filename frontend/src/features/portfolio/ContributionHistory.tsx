@@ -5,7 +5,7 @@ import { Disclosure } from "../../components/Disclosure";
 import { GlassCard } from "../../components/GlassCard";
 import { Skeleton } from "../../components/Skeleton";
 import { formatDateTime } from "../../lib/format";
-import { STAGGER } from "../../lib/motion";
+import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
 
@@ -37,9 +37,7 @@ export function ContributionHistory() {
               <motion.li
                 key={contribution.id}
                 className="history__item"
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: Math.min(index, 8) * STAGGER }}
+                {...listItem(index)}
               >
                 <div className="history__head">
                   <span className="history__date">

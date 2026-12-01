@@ -12,7 +12,8 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { formatDay, formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
-import { SPRING } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { IncomeGoalProjection } from "./IncomeGoalProjection";
 
 type IncomeGoalCardProps = {
@@ -52,6 +53,7 @@ function perText(floor: boolean, basis: IncomeGoal["basis"]): string {
 export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Readonly<IncomeGoalCardProps>) {
   const money = useMoney();
   const [editing, setEditing] = useState(false);
+  const enter = useEntrance();
   const basis = goal?.basis ?? (monthlyAverage > 0 ? "received" : "estimate");
   const current = goal?.current_monthly ?? (monthlyAverage > 0 ? monthlyAverage : estimatedMonthly);
   const percent = goal?.percent ?? 0;
@@ -90,9 +92,9 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
           >
             <motion.div
               className={basis === "estimate" ? "income-progress__fill income-progress__fill--estimate" : "income-progress__fill"}
-              initial={{ width: "0%" }}
+              initial={enter({ width: "0%" })}
               animate={{ width: `${shown}%` }}
-              transition={SPRING.value}
+              transition={chartGrow()}
             />
           </div>
           <p className="income-goal__legend">

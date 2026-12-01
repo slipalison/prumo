@@ -119,7 +119,7 @@
   -webkit-backdrop-filter: blur(22px) saturate(150%);
   backdrop-filter: blur(22px) saturate(150%);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow-md), var(--inner-light);
+  box-shadow: var(--shadow-panel), var(--inner-light);
 }
 
 /* Borda de 1px em gradiente; acende onde o cursor passa. */
@@ -131,7 +131,7 @@
   padding: 1px;
   border-radius: inherit;
   background:
-    radial-gradient(260px circle at var(--mx, 50%) var(--my, -40%), color-mix(in srgb, var(--gold) 70%, transparent), transparent 70%),
+    radial-gradient(260px circle at var(--mx, 50%) var(--my, -40%), color-mix(in srgb, var(--gold) 42%, transparent), transparent 70%),
     linear-gradient(140deg, var(--border-strong), var(--border) 40%, transparent 80%, var(--border));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -500,7 +500,17 @@
   font-size: 1rem;
   letter-spacing: -0.005em;
   white-space: nowrap;
-  transition: box-shadow var(--dur-base) var(--ease-out), opacity var(--dur-fast), filter var(--dur-fast);
+  transition:
+    box-shadow var(--dur-base) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast),
+    filter var(--dur-fast),
+    transform var(--dur-instant) var(--ease-out);
+}
+
+/* Pressionado: a resposta em menos de 100 ms, antes de qualquer resultado. */
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn__label {
@@ -640,6 +650,10 @@
   text-decoration: underline;
 }
 
+.link-btn:disabled {
+  opacity: 0.45;
+}
+
 .link-btn--danger {
   color: var(--danger);
 }
@@ -676,7 +690,10 @@
 }
 
 .chip {
-  --chip-color: var(--gold);
+  /* A cor do escolhido: neutra por padrão (como o segmentado). Quem filtra por
+     classe ou por tipo diz a cor da coisa; o atalho de valor do aporte é
+     dourado, porque é dinheiro. */
+  --chip-color: var(--text-muted);
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -701,7 +718,14 @@
   color: var(--text);
   border-color: color-mix(in srgb, var(--chip-color) 70%, transparent);
   background: color-mix(in srgb, var(--chip-color) 16%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip-color) 14%, transparent);
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.chip:disabled {
+  opacity: 0.45;
 }
 
 .chip__dot {
@@ -709,7 +733,6 @@
   height: 9px;
   border-radius: 50%;
   background: var(--chip-color);
-  box-shadow: 0 0 10px var(--chip-color);
 }
 
 .chip--quick {
@@ -753,11 +776,34 @@
   width: 100%;
   min-height: 50px;
   padding: 0 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-field);
   border-radius: var(--r-md);
   background: var(--surface-sunken);
   color: var(--text);
   transition: border-color var(--dur-fast), box-shadow var(--dur-fast), background var(--dur-fast);
+}
+
+.text-input:hover:not(:disabled, :focus),
+.quantity__input:hover:not(:disabled, :focus),
+.combo__input:hover:not(:disabled, :focus),
+.money-field__input:hover:not(:disabled, :focus) {
+  border-color: var(--text-subtle);
+}
+
+.text-input:disabled,
+.quantity__input:disabled,
+.combo__input:disabled,
+.money-field__input:disabled {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+/* Erro: a borda na cor do erro reforça a mensagem escrita (`role="alert"`). */
+.text-input[aria-invalid="true"],
+.quantity__input[aria-invalid="true"],
+.combo__input[aria-invalid="true"],
+.money-field__input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .text-input::placeholder,
@@ -770,8 +816,8 @@
 .combo__input:focus,
 .money-field__input:focus {
   outline: none;
-  border-color: color-mix(in srgb, var(--gold) 70%, transparent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 18%, transparent);
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 28%, transparent);
   background: var(--surface-hover);
 }
 
@@ -1097,17 +1143,48 @@
   color: var(--text-subtle);
   font-weight: 600;
   font-size: 0.88rem;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
+}
+
+.segmented__option:hover:not(.is-active, :disabled) {
+  color: var(--text);
+}
+
+.segmented__option:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.segmented__option:disabled {
+  opacity: 0.45;
+}
+
+/* O anel de foco fica por dentro da cápsula, sem vazar para o vizinho. */
+.segmented__option:focus-visible {
+  outline-offset: -2px;
 }
 
 .segmented__option.is-active {
-  color: var(--gold-ink);
+  color: var(--text);
 }
 
+/* O escolhido: uma superfície um passo acima, neutra, que desliza até a opção.
+   O dourado fica para o dinheiro e para a ação principal: num painel de
+   gráfico, o seletor de visão não disputa com a série da mensagem. */
 .segmented__knob {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(135deg, var(--gold-1), var(--gold));
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+/* No toque, o alvo volta aos 44 px. */
+@media (pointer: coarse) {
+  .segmented__option {
+    min-height: var(--touch);
+  }
 }
 
 .segmented__label {
@@ -1129,9 +1206,9 @@
   position: absolute;
   inset: 0;
   border: 0;
-  background: rgba(3, 5, 12, 0.6);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  /* O véu só escurece: o desfoque é o da própria folha (um efeito por
+     superfície, e desfocar a página inteira a cada quadro da entrada custa). */
+  background: var(--scrim);
   cursor: default;
 }
 
@@ -1537,10 +1614,58 @@
 /* ================= Esqueleto ================= */
 
 .skeleton {
+  position: relative;
   display: block;
-  background: linear-gradient(90deg, var(--surface-sunken) 0%, var(--surface-hover) 40%, var(--surface-sunken) 80%);
-  background-size: 300% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+/* O brilho atravessa o bloco por `transform` (não repinta o fundo a cada
+   quadro). É movimento contínuo de espera: fica fora do teto de 300 ms. */
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface-hover), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s var(--ease-in-out) infinite;
+}
+
+/* O esqueleto de um gráfico: a linha de base e as barras apagadas, que
+   acendem em cascata (`ChartSkeleton`). */
+.chart-skeleton {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--chart-baseline);
+}
+
+.chart-skeleton__bar {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  background: var(--surface-sunken);
+  animation: skeleton-pulse 1.4s var(--ease-in-out) infinite alternate;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+
+/* O esqueleto de uma tabela ou lista (`RowsSkeleton`). */
+.rows-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.rows-skeleton__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: var(--row-height);
+  border-bottom: 1px solid var(--border);
+}
+
+.rows-skeleton__row:last-child {
+  border-bottom: 0;
 }
 
 .screen-skeleton {
@@ -1693,8 +1818,12 @@
 }
 
 @keyframes shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
+  to { transform: translateX(100%); }
+}
+
+@keyframes skeleton-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 
 @keyframes stripes {
@@ -1705,7 +1834,8 @@
 @media (prefers-reduced-motion: reduce) {
   .aurora__grain,
   .class-bar__added,
-  .skeleton {
+  .skeleton::after,
+  .chart-skeleton__bar {
     animation: none !important;
   }
 }

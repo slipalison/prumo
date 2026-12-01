@@ -3,7 +3,8 @@ import { useId } from "react";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel, MONTH_SHORT } from "../../lib/dates";
 import { signedMoney } from "../../lib/money";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
 import type { BridgeMonth } from "./bridgeMonths";
@@ -83,6 +84,7 @@ function monthLong(month: BridgeMonth): string {
  */
 export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChartProps>) {
   const hatch = useId();
+  const enter = useEntrance();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const height = width < NARROW ? NARROW_HEIGHT : HEIGHT;
@@ -160,9 +162,9 @@ export function MonthlyBridgeChart({ months, title }: Readonly<MonthlyBridgeChar
                     stroke={piece.key === "income" ? "var(--series-context)" : undefined}
                     strokeWidth={piece.key === "income" ? 1 : undefined}
                     className={`bridge-bars__part is-${piece.key}`}
-                    initial={{ height: 0, y: zeroY }}
+                    initial={enter({ height: 0, y: zeroY })}
                     animate={{ height: piece.height, y: piece.y }}
-                    transition={{ ...SPRING.value, delay: Math.min(index, 24) * STAGGER }}
+                    transition={chartGrow(index)}
                   />
                 ))}
                 {showLabel && (

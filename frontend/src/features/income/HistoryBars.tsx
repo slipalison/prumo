@@ -4,7 +4,8 @@ import type { HistoryBucket, HistoryInterval } from "../../api/incomeHistoryType
 import { niceScale } from "../../lib/chartScale";
 import { bucketLong, bucketShort, labelStep, segmentsOf, type Segment, type Series } from "../../lib/incomeHistory";
 import type { Money } from "../../lib/money";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
 import { inWindow, type Bracket, type HistoryStory } from "./incomeStory";
@@ -110,6 +111,7 @@ function BracketMark({ bracket, buckets, slot, recent, money }: Readonly<Bracket
  */
 export function HistoryBars({ buckets, series, interval, caption, story }: Readonly<HistoryBarsProps>) {
   const patternBase = useId();
+  const enter = useEntrance();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const plotW = Math.max(width - LEFT - RIGHT, 1);
@@ -186,9 +188,9 @@ export function HistoryBars({ buckets, series, interval, caption, story }: Reado
                     stroke={piece.upcoming ? piece.color : undefined}
                     strokeWidth={piece.upcoming ? 1.2 : undefined}
                     className={piece.upcoming ? "history-bars__upcoming" : "history-bars__received"}
-                    initial={{ height: 0, y: baseY }}
+                    initial={enter({ height: 0, y: baseY })}
                     animate={{ height: piece.height, y: piece.y }}
-                    transition={{ ...SPRING.value, delay: Math.min(index, 24) * STAGGER }}
+                    transition={chartGrow(index)}
                   />
                 ))}
                 {showLabel && (

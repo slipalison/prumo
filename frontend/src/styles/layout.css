@@ -210,6 +210,31 @@
   min-width: 0;
 }
 
+/* A troca de visão ou de período: quando o `Segmented` do painel muda, o corpo
+   reentra (fade + 4 px) em vez do corte seco. O atributo alterna entre "a" e
+   "b" para a animação recomeçar sem remontar o conteúdo (components/viewSwap.ts). */
+.panel__body[data-swap="a"] {
+  animation: panel-swap-a var(--dur-base) var(--ease-out) backwards;
+}
+
+.panel__body[data-swap="b"] {
+  animation: panel-swap-b var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes panel-swap-a {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes panel-swap-b {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
 /* ================= Faixa de números ================= */
 
 .stat-strip {
@@ -228,6 +253,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
   /* O número se mede pela largura da própria caixa (abaixo). */
   container-type: inline-size;
 }
@@ -344,7 +370,8 @@
   transition: background var(--dur-fast) var(--ease-out);
 }
 
-.data-table tbody tr:hover {
+.data-table tbody tr:hover,
+.data-table tbody tr:focus-within {
   background: var(--surface-hover);
 }
 
@@ -359,7 +386,8 @@
   border-bottom-color: transparent;
 }
 
-.data-table tbody tr.data-table__detail:hover {
+.data-table tbody tr.data-table__detail:hover,
+.data-table tbody tr.data-table__detail:focus-within {
   background: none;
 }
 

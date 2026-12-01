@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { SPRING } from "../lib/motion";
+import { useEntrance } from "../lib/useEntrance";
 
 type LimitBarProps = {
   /** Onde a medida está (0–100). */
@@ -26,6 +27,7 @@ function limitFill(current: number, limit: number): string {
 export function LimitBar({ current, limit, label }: Readonly<LimitBarProps>) {
   const scale = Math.min(Math.max(current, limit, 1) * 1.15, 100);
   const toWidth = (value: number) => `${Math.min((value / scale) * 100, 100)}%`;
+  const enter = useEntrance();
 
   return (
     <div // NOSONAR: o <meter> nativo desenha a própria barra e não mostra filhos; aqui a barra tem preenchimento e o fio do limite
@@ -40,7 +42,7 @@ export function LimitBar({ current, limit, label }: Readonly<LimitBarProps>) {
         <motion.div
           className="class-bar__fill"
           style={{ background: limitFill(current, limit) }}
-          initial={{ width: "0%" }}
+          initial={enter({ width: "0%" })}
           animate={{ width: toWidth(current) }}
           transition={SPRING.value}
         />

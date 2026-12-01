@@ -5,7 +5,8 @@ import { niceScale } from "../../lib/chartScale";
 import { useMoney } from "../../lib/privacy";
 import { barGeometry, barsSummary, monthLabel, monthShort } from "../../lib/income";
 import { bucketLong } from "../../lib/incomeHistory";
-import { DURATION, SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow, DURATION } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 import { useWidth } from "../../lib/useElementSize";
 import { monthRange, monthsAtGoal } from "./incomeStory";
 import "./monthlyBars.css";
@@ -76,6 +77,7 @@ const MAX_BAR = 48;
  */
 export function MonthlyBars({ months, today, goal, conclusion }: Readonly<MonthlyBarsProps>) {
   const patternId = useId();
+  const enter = useEntrance();
   const money = useMoney();
   const { ref, width } = useWidth(FALLBACK_WIDTH);
   const plotW = width - LEFT - RIGHT;
@@ -150,9 +152,9 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
                   width={bar.width}
                   rx={4}
                   className={`income-bars__received${atGoal.has(bar.month) ? " is-focus" : ""}`}
-                  initial={{ height: 0, y: baseY }}
+                  initial={enter({ height: 0, y: baseY })}
                   animate={{ height: bar.receivedHeight, y: baseY - bar.receivedHeight }}
-                  transition={{ ...SPRING.value, delay: index * STAGGER }}
+                  transition={chartGrow(index)}
                 />
                 {bar.upcomingHeight > 0 && (
                   <motion.rect
@@ -161,12 +163,12 @@ export function MonthlyBars({ months, today, goal, conclusion }: Readonly<Monthl
                     rx={4}
                     fill={`url(#${patternId})`}
                     className="income-bars__upcoming"
-                    initial={{ height: 0, y: baseY }}
+                    initial={enter({ height: 0, y: baseY })}
                     animate={{
                       height: bar.upcomingHeight,
                       y: baseY - bar.receivedHeight - bar.upcomingHeight,
                     }}
-                    transition={{ ...SPRING.value, delay: DURATION.fast + index * STAGGER }}
+                    transition={chartGrow(index, DURATION.fast)}
                   />
                 )}
                 {labeled.has(bar.month) && month.received > 0 && (

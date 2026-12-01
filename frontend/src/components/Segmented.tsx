@@ -1,6 +1,8 @@
 import { motion } from "motion/react";
 import { useId, type ReactNode } from "react";
 import { cx } from "../lib/cx";
+import { SPRING } from "../lib/motion";
+import { useViewSwapSignal } from "./viewSwap";
 
 export type SegmentedOption<T extends string> = { id: T; label: ReactNode };
 
@@ -15,15 +17,19 @@ type SegmentedProps<T extends string> = {
 
 /**
  * A escolha entre poucas opções (o segmentado do app, `.segmented`): um grupo
- * de botões com `aria-pressed`, e o fundo dourado desliza até a escolhida.
+ * de botões com `aria-pressed`, e o botão (uma superfície um passo acima,
+ * neutra) desliza até a escolhida com a mola das alternâncias.
  *
  * É também o seletor de visão: quando o mesmo dado tem mais de uma forma de
  * ver (barras e rosca, barras e mapa de calor), as opções ficam aqui, no canto
  * de ações do `Panel`, e a escolha é lembrada por `useViewChoice`
- * (docs/design.md, "Gráficos e números").
+ * (docs/design.md, "Gráficos e números"). Dentro de um `Panel`, trocar a
+ * escolha faz o corpo do painel reentrar com a transição de troca de visão
+ * (`components/viewSwap.ts`).
  */
 export function Segmented<T extends string>({ label, options, value, onChange, className }: Readonly<SegmentedProps<T>>) {
   const knob = useId();
+  useViewSwapSignal(value);
   return (
     <fieldset className={cx("segmented", className)} aria-label={label}>
       {options.map((option) => (
@@ -34,7 +40,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, c
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
         >
-          {value === option.id && <motion.span layoutId={knob} className="segmented__knob" />}
+          {value === option.id && <motion.span layoutId={knob} className="segmented__knob" transition={SPRING.snappy} />}
           <span className="segmented__label">{option.label}</span>
         </button>
       ))}

@@ -1,4 +1,5 @@
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 
 export type MiniBar = {
   key: string;
@@ -24,6 +25,8 @@ type MiniBarsProps = {
  * outra cor **e** outro desenho (listrada), para a cor não ser a única pista;
  * período sem número fica como uma marca baixa e vazada (o buraco não parece
  * zero). O número de cada uma está no `title` e no resumo do leitor de tela.
+ * As barras crescem da linha do zero em cascata; sob o ponteiro, a coluna
+ * apontada fica e as outras recuam (docs/design.md, "Efeitos de gráfico").
  */
 export function MiniBars({ bars, label, highlightLast = true }: Readonly<MiniBarsProps>) {
   const known = bars.map((b) => b.value).filter((v): v is number => v !== null);
@@ -35,7 +38,7 @@ export function MiniBars({ bars, label, highlightLast = true }: Readonly<MiniBar
   return (
     <div className="mini-bars">
       <div // NOSONAR: barras desenhadas com elementos; <img> pediria um arquivo, e o role="img" com aria-label é o que as nomeia
-        className="mini-bars__plot"
+        className="mini-bars__plot chart-marks"
         role="img"
         aria-label={label}
       >
@@ -44,18 +47,18 @@ export function MiniBars({ bars, label, highlightLast = true }: Readonly<MiniBar
           const height = value === null ? 0 : (Math.abs(value) / span) * 100;
           const last = highlightLast && index === bars.length - 1;
           return (
-            <div key={bar.key} className="mini-bars__col" title={bar.title}>
+            <div key={bar.key} className="mini-bars__col chart-mark" title={bar.title} style={staggerIndex(index)}>
               <div className="mini-bars__up" style={{ height: `${upShare}%` }}>
                 {value === null && <span className="mini-bars__gap" data-testid="mini-bars-gap" />}
                 {value !== null && value > 0 && (
-                  <span className={cx("mini-bars__bar", last && "is-last")} style={{ height: `${(height / upShare) * 100}%` }} />
+                  <span className={cx("mini-bars__bar", "chart-grow-y", last && "is-last")} style={{ height: `${(height / upShare) * 100}%` }} />
                 )}
               </div>
               {downShare > 0 && (
                 <div className="mini-bars__down" style={{ height: `${downShare}%` }}>
                   {value !== null && value < 0 && (
                     <span
-                      className={cx("mini-bars__bar", "is-negative", last && "is-last")}
+                      className={cx("mini-bars__bar", "is-negative", "chart-grow-y", "chart-grow-y--down", last && "is-last")}
                       style={{ height: `${(height / downShare) * 100}%` }}
                     />
                   )}

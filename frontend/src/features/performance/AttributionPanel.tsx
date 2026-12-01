@@ -9,7 +9,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
-import { SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow } from "../../lib/motion";
 import { useViewChoice } from "../../lib/viewChoice";
 import { assetBars, partialNote, type BarRow, type Range } from "./attributionRows";
 import { attributionTitle, TITLE_NEGATIVE_PP, type ContributionLine } from "./performanceStory";
@@ -151,7 +151,7 @@ export function ContributionBars({ rows, total, title, details = false }: Readon
             style={{ left: `${left}%`, width: `${width}%`, transformOrigin: value >= 0 ? "left" : "right" }}
             initial={{ scaleX: 0 }}
             animate={{ scaleX: 1 }}
-            transition={{ ...SPRING.value, delay: Math.min(index, 20) * STAGGER }}
+            transition={chartGrow(index)}
           />
         )}
       </span>

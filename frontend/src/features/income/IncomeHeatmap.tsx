@@ -1,5 +1,6 @@
 import type { HeatCell, HeatYear } from "../../api/incomeHistoryTypes";
 import { cx } from "../../lib/cx";
+import { staggerIndex } from "../../lib/motion";
 import {
   HEAT_LEVELS,
   HEAT_MONTHS,
@@ -40,7 +41,8 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
   const totalHeader = metric === "amount" ? "Total" : "No ano";
 
   /** O total do ano não entra na escala de cor: ele é a soma, não um mês. */
-  const cell = (value: HeatCell, short: string, label: string, total = false) => {
+  /** As células acendem em cascata, mês a mês (`column` é a posição na linha). */
+  const cell = (value: HeatCell, short: string, label: string, column: number, total = false) => {
     const level = total ? 0 : heatLevel(heatValue(value, metric), max);
     const partial = value.amount > 0 && heatPartial(value, metric);
     const detail = heatDetail(value, metric, money);
@@ -49,7 +51,8 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
       <td
         key={short}
         data-label={short}
-        className={cx("heatmap__cell", `heat-${level}`, upcoming && "is-upcoming", total && "heatmap__total")}
+        className={cx("heatmap__cell", "chart-fade", `heat-${level}`, upcoming && "is-upcoming", total && "heatmap__total")}
+        style={staggerIndex(column)}
         title={`${label}: ${detail}`}
       >
         <span aria-hidden="true">
@@ -81,9 +84,9 @@ export function IncomeHeatmap({ years, metric, context }: Readonly<IncomeHeatmap
             <tr key={year.year}>
               <th scope="row">{year.year}</th>
               {year.months.map((month, index) =>
-                cell(month, HEAT_MONTHS[index] ?? String(index), monthName(year.year, index)),
+                cell(month, HEAT_MONTHS[index] ?? String(index), monthName(year.year, index), index),
               )}
-              {cell(year.total, totalHeader, `${totalHeader} de ${year.year}`, true)}
+              {cell(year.total, totalHeader, `${totalHeader} de ${year.year}`, year.months.length, true)}
             </tr>
           ))}
         </tbody>

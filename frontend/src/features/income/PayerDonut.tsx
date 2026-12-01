@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { SPRING } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 
 export type PayerArc = {
   key: string;
@@ -56,6 +57,7 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
   const total = visible.reduce((acc, a) => acc + a.value, 0);
   const gap = visible.length > 1 ? GAP : 0;
   const [stop, setStop] = useState(0);
+  const enter = useEntrance();
   const nodes = useRef<(SVGCircleElement | null)[]>([]);
 
   let start = 0;
@@ -115,7 +117,7 @@ export function PayerDonut({ arcs, label, activeKey, onActive, onPick, size = 17
               stroke={arc.color}
               strokeWidth={thickness}
               strokeLinecap="round"
-              initial={{ strokeDasharray: `0 ${circumference}`, strokeDashoffset: offset }}
+              initial={enter({ strokeDasharray: `0 ${circumference}`, strokeDashoffset: offset })}
               animate={{ strokeDasharray: `${dash} ${circumference}`, strokeDashoffset: offset }}
               transition={SPRING.value}
               onPointerEnter={() => onActive(arc.key)}

@@ -2,7 +2,8 @@ import { motion } from "motion/react";
 import type { Dimension, DimensionId } from "../../api/analysisTypes";
 import { StatusPill } from "../../components/DataTable";
 import { DIMENSION_TEXT, dimensionAnchor, noDataText, scorePercent, scoreText } from "../../lib/analysisText";
-import { enterUp, SPRING, STAGGER } from "../../lib/motion";
+import { chartGrow, listItem } from "../../lib/motion";
+import { useEntrance } from "../../lib/useEntrance";
 
 /** Leva até o painel da dimensão e põe o foco nele (o teclado continua de lá). */
 function jumpTo(id: DimensionId) {
@@ -26,6 +27,7 @@ function ScorePill({ warnings, measured }: Readonly<{ warnings: number; measured
  * da dimensão.
  */
 export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension[] }>) {
+  const enter = useEntrance();
   return (
     <ul className="dim-scores" aria-label="Pontuação por dimensão">
       {dimensions.map((dimension, index) => {
@@ -38,9 +40,7 @@ export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension
           <motion.li
             key={dimension.id}
             className="glass dim-score"
-            initial={enterUp.initial}
-            animate={enterUp.animate}
-            transition={{ ...enterUp.transition, delay: index * STAGGER }}
+            {...listItem(index)}
           >
             <p className="dim-score__title">{title}</p>
             <div className="dim-score__head">
@@ -58,9 +58,9 @@ export function DimensionScores({ dimensions }: Readonly<{ dimensions: Dimension
               >
                 <motion.span
                   className="dim-score__fill"
-                  initial={{ width: "0%" }}
+                  initial={enter({ width: "0%" })}
                   animate={{ width: `${score.percent}%` }}
-                  transition={SPRING.value}
+                  transition={chartGrow(index)}
                 />
               </div>
             )}
