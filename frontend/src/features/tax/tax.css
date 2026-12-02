@@ -856,3 +856,8 @@ ul.tax-facts {
     break-inside: avoid;
   }
 }
+
+/* Exterior (Lei 14.754): a apuração do ano é uma lista curta de rótulo e valor; larga demais, o olho perde a linha. */
+.tax-abroad__summary {
+  max-width: 34rem;
+}

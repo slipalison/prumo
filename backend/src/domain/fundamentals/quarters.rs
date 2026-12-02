@@ -61,7 +61,7 @@ pub enum TopLine {
 }
 
 impl TopLine {
-    fn of(template: Template) -> Self {
+    pub(super) fn of(template: Template) -> Self {
         match template {
             Template::Commercial => TopLine::Revenue,
             Template::Bank => TopLine::IntermediationResult,
@@ -81,6 +81,8 @@ pub enum QuarterMethod {
     YearToDateDifference,
     /// 4º: o exercício da DFP menos o acumulado de nove meses do 3º ITR.
     AnnualLessNineMonths,
+    /// EUA: o 10-Q traz o trimestre (três meses) pronto.
+    Reported,
 }
 
 /// Um trimestre da companhia.
@@ -190,7 +192,7 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    fn of(before: &Quarter, now: &Quarter) -> Self {
+    pub(super) fn of(before: &Quarter, now: &Quarter) -> Self {
         let points = match (before.net_margin.value(), now.net_margin.value()) {
             (Some(b), Some(n)) => Figure::known((n - b).round_dp(RATIO_DP).normalize()),
             _ => now

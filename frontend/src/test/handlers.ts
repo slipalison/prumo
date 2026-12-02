@@ -28,6 +28,7 @@ import { compareHandlers } from "./compareHandlers";
 import { fundamentalsHandlers } from "./fundamentalsHandlers";
 import { fundPropertiesHandlers } from "./fundPropertiesHandlers";
 import { fundamentalsHistoryHandlers } from "./fundamentalsHistoryHandlers";
+import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
 import { marketHandlers } from "./marketHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
@@ -40,6 +41,7 @@ import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";
 import { projectionHandlers } from "./projectionHandlers";
+import { taxAbroadHandlers } from "./taxAbroadHandlers";
 import { taxHandlers } from "./taxHandlers";
 import {
   defaultAssets,
@@ -805,6 +807,7 @@ export const allHandlers: HttpHandler[] = [
   ...fundamentalsHandlers,
   ...fundPropertiesHandlers,
   ...fundamentalsHistoryHandlers,
+  ...usFundamentalsHandlers,
   ...resultsHandlers,
   ...incomeHandlers,
   ...incomeHistoryHandlers,
@@ -814,6 +817,7 @@ export const allHandlers: HttpHandler[] = [
   ...panelHandlers,
   ...projectionHandlers,
   ...taxHandlers,
+  ...taxAbroadHandlers,
   ...riskHandlers,
   ...performanceHandlers,
   ...marketHandlers,

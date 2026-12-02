@@ -22,6 +22,7 @@ pub mod fund;
 pub mod history;
 pub mod holding;
 pub mod quarters;
+pub mod us;
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -99,6 +100,17 @@ pub enum Gap {
     /// tributos) fica fora de 0 a 100% (crédito fiscal, prejuízo antes do
     /// imposto): o ROIC não tem a taxa da própria companhia.
     TaxRateUndefined,
+    /// Papel dos EUA com mais de uma classe de ação listada (BRK-A e BRK-B,
+    /// GOOGL e GOOG): o valor de mercado pelo preço de uma classe vezes a
+    /// contagem da SEC (que pode ser de outra base) engana.
+    ShareClasses,
+    /// Emissor estrangeiro na SEC (20-F ou 40-F): o papel negociado nos EUA
+    /// costuma ser um ADR, cuja razão ADR/ação a SEC não publica em dado
+    /// estruturado, e o balanço pode vir em outra moeda.
+    ForeignIssuer,
+    /// A medida pede uma escolha da empresa que o dado estruturado não traz
+    /// (o AFFO dos REITs): o Prumo não chuta.
+    NotComputable,
 }
 
 impl Gap {
@@ -118,10 +130,13 @@ impl Gap {
             Gap::Holding => "holding",
             Gap::Implausible => "implausible",
             Gap::TaxRateUndefined => "tax_rate_undefined",
+            Gap::ShareClasses => "share_classes",
+            Gap::ForeignIssuer => "foreign_issuer",
+            Gap::NotComputable => "not_computable",
         }
     }
 
-    pub const ALL: [Gap; 14] = [
+    pub const ALL: [Gap; 17] = [
         Gap::FinancialTemplate,
         Gap::UnknownTemplate,
         Gap::NotReported,
@@ -136,6 +151,9 @@ impl Gap {
         Gap::Holding,
         Gap::Implausible,
         Gap::TaxRateUndefined,
+        Gap::ShareClasses,
+        Gap::ForeignIssuer,
+        Gap::NotComputable,
     ];
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -225,6 +243,12 @@ pub enum Unsupported {
     FundNotFound,
     /// A primeira busca ainda não terminou: a próxima rodada traz.
     Pending,
+    /// Papel dos EUA, mas a leitura da SEC está desligada (sem
+    /// `SEC_USER_AGENT`, ou com `FUNDAMENTALS_ENABLED=false`).
+    SecDisabled,
+    /// Papel dos EUA que a lista de tickers da SEC não tem, ou sem balanço em
+    /// XBRL (ETF, fundo, empresa que não entrega 10-K/20-F).
+    NotInSec,
 }
 
 impl Unsupported {
@@ -236,6 +260,8 @@ impl Unsupported {
             Unsupported::NoFilings => "no_filings",
             Unsupported::FundNotFound => "fund_not_found",
             Unsupported::Pending => "pending",
+            Unsupported::SecDisabled => "sec_disabled",
+            Unsupported::NotInSec => "not_in_sec",
         }
     }
 }
@@ -365,6 +391,8 @@ mod tests {
             Unsupported::NoFilings,
             Unsupported::FundNotFound,
             Unsupported::Pending,
+            Unsupported::SecDisabled,
+            Unsupported::NotInSec,
         ] {
             assert_eq!(
                 serde_json::to_value(reason).unwrap(),

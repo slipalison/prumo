@@ -141,8 +141,8 @@ export const NOT_COVERED: readonly UncoveredItem[] = [
   },
   {
     id: "abroad",
-    title: "Investimentos no exterior",
-    why: "Ações, REITs, ETFs e cripto fora do Brasil seguem a apuração anual da Lei 14.754/2023. Só o BDR, negociado na B3, entra.",
+    title: "Cripto no exterior e renda fixa internacional por valor",
+    why: "Ações, REITs, ETFs e títulos cotados nos EUA têm a apuração anual da Lei 14.754/2023 no bloco “Exterior”. A cripto no exterior segue a mesma lei, mas o Prumo não sabe onde ela está guardada; a renda fixa lançada por valor não tem o valor em dólar de cada aplicação.",
   },
   {
     id: "broker",

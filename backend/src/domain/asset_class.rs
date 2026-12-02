@@ -7,7 +7,9 @@
 //! cripto na carteira e ação na bolsa — por isso as classes que não são da B3
 //! aceitam um ativo marcado como negociado lá (ETF, BDR). O título do Tesouro
 //! Direto é Renda Fixa na carteira e tem mercado próprio: o preço vem da tabela
-//! diária do Tesouro, não de bolsa.
+//! diária do Tesouro, não de bolsa. O título do Tesouro americano (Treasury) é
+//! Renda Fixa Internacional com mercado próprio também: o preço sai da curva
+//! diária do Tesouro americano (`domain::us_treasury`).
 
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +46,10 @@ pub enum Market {
     /// Título do Tesouro Direto, em reais, cotado pelo preço de resgate do dia
     /// (tabela do Tesouro Transparente, não do Yahoo).
     Treasury,
+    /// Título do Tesouro americano (Bill, Note, Bond, TIPS) pelo CUSIP, em
+    /// dólar, por lote de US$ 100 de face, avaliado pela curva diária do
+    /// Tesouro americano (`crate::us_treasury`, não do Yahoo).
+    UsTreasury,
     /// Sem cotação: a pessoa informa o valor (renda fixa).
     Manual,
 }
@@ -136,15 +142,20 @@ impl AssetClass {
         }
     }
 
-    /// Se a classe aceita título do Tesouro Direto (só Renda Fixa).
+    /// Se a classe aceita título público com preço do próprio Tesouro: o do
+    /// Tesouro Direto em Renda Fixa e o Treasury americano em Renda Fixa
+    /// Internacional.
     pub fn accepts_treasury(self) -> bool {
-        self == AssetClass::FixedIncome
+        matches!(self, AssetClass::FixedIncome | AssetClass::IntlFixedIncome)
     }
 
     /// O mercado de um ativo com as duas marcas: título do Tesouro vence a
-    /// B3 (a restrição do banco impede as duas juntas).
+    /// B3 (a restrição do banco impede as duas juntas). Na Renda Fixa
+    /// Internacional, o título é o Treasury americano.
     pub fn market_of(self, listed_on_b3: bool, treasury: bool) -> Market {
-        if treasury {
+        if treasury && self == AssetClass::IntlFixedIncome {
+            Market::UsTreasury
+        } else if treasury {
             Market::Treasury
         } else {
             self.market(listed_on_b3)
@@ -155,7 +166,8 @@ impl AssetClass {
 impl Market {
     pub fn unit_kind(self) -> UnitKind {
         match self {
-            Market::B3 | Market::Us => UnitKind::Whole,
+            // O Treasury é comprado em lotes inteiros de US$ 100 de face.
+            Market::B3 | Market::Us | Market::UsTreasury => UnitKind::Whole,
             Market::Crypto => UnitKind::Fractional,
             Market::Treasury => UnitKind::Hundredth,
             Market::Manual => UnitKind::Value,
@@ -180,6 +192,8 @@ impl Market {
             // 25/11/2026): vem em dolar e o cambio `USDBRL=X` converte.
             Market::Crypto => Some(format!("{symbol}-USD")),
             Market::Treasury => Some(symbol.to_owned()),
+            // O CUSIP com prefixo: nunca colide com um ticker do Yahoo.
+            Market::UsTreasury => Some(super::us_treasury::quote_symbol(symbol)),
             Market::Manual => None,
         }
     }
@@ -261,9 +275,15 @@ mod tests {
     #[test]
     fn the_treasury_mark_wins_over_the_b3_one_and_only_fixed_income_takes_it() {
         for class in AssetClass::ALL {
-            assert_eq!(class.accepts_treasury(), class == AssetClass::FixedIncome);
-            assert_eq!(class.market_of(false, true), Market::Treasury);
-            assert_eq!(class.market_of(true, true), Market::Treasury);
+            let bonds = matches!(class, AssetClass::FixedIncome | AssetClass::IntlFixedIncome);
+            assert_eq!(class.accepts_treasury(), bonds);
+            let bond_market = if class == AssetClass::IntlFixedIncome {
+                Market::UsTreasury
+            } else {
+                Market::Treasury
+            };
+            assert_eq!(class.market_of(false, true), bond_market);
+            assert_eq!(class.market_of(true, true), bond_market);
             assert_eq!(class.market_of(true, false), Market::B3);
             assert_eq!(class.market_of(false, false), class.native_market());
         }
@@ -271,7 +291,9 @@ mod tests {
         assert!(Market::Us.from_provider());
         assert!(Market::Crypto.from_provider());
         assert!(!Market::Treasury.from_provider());
+        assert!(!Market::UsTreasury.from_provider());
         assert!(!Market::Manual.from_provider());
+        assert_eq!(Market::UsTreasury.unit_kind(), UnitKind::Whole);
     }
 
     #[test]
@@ -296,6 +318,10 @@ mod tests {
         );
         assert_eq!(Market::Us.quote_symbol("O").as_deref(), Some("O"));
         assert_eq!(Market::Manual.quote_symbol("X"), None);
+        assert_eq!(
+            Market::UsTreasury.quote_symbol("91282CJN2").as_deref(),
+            Some("UST-91282CJN2")
+        );
         // O título é cotado pela própria chave, sem sufixo de provedor.
         assert_eq!(
             Market::Treasury.quote_symbol("TD-IPCA-20350515").as_deref(),

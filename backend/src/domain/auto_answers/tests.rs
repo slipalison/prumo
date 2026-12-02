@@ -419,6 +419,7 @@ fn fund() -> FundData {
             dividend_yield: Some(dec!(0.10)),
             group: (1..=11).map(|i| Decimal::new(80 + i, 3)).collect(),
         }),
+        us: false,
     }
 }
 
@@ -693,5 +694,109 @@ fn single_property_dependence_only_says_no() {
     assert_eq!(
         run_fund(AutoRule::SinglePropertyDependence, fund()).answer,
         None
+    );
+}
+
+// ---------------------------------------------------------------------------
+// EUA (balanço da SEC).
+
+fn us_company(roes: [Decimal; 5]) -> CompanyData {
+    CompanyData {
+        filer: Filer::Sec,
+        currency: Some("USD".into()),
+        ..company(roes)
+    }
+}
+
+#[test]
+fn a_us_company_answers_with_the_same_rules_and_says_the_sec() {
+    let c = us_company([dec!(0.12), dec!(0.11), dec!(0.10), dec!(0.12), dec!(0.13)]);
+    let o = run(AutoRule::RoeAverage5yAbove10, c.clone());
+    assert_eq!(o.answer, Some(true));
+    assert_eq!(o.evidence.source, EvidenceSource::SecAnnual);
+    let o = run(AutoRule::ProfitIn4Of5Years, c);
+    assert_eq!(o.answer, Some(true));
+    assert!(o
+        .evidence
+        .facts
+        .iter()
+        .all(|f| f.key || f.unit == Unit::Usd));
+}
+
+#[test]
+fn a_us_company_missing_years_says_the_sec_not_the_cvm() {
+    let mut c = us_company([dec!(0.12); 5]);
+    c.years.drain(..2);
+    let o = run(AutoRule::RoeAbove5History, c);
+    assert_eq!(o.evidence.reason, Some(Reason::InsufficientHistory));
+    assert!(o.evidence.facts[0].label.contains("SEC"));
+    let empty = CompanyData {
+        filer: Filer::Sec,
+        ..CompanyData::default()
+    };
+    assert_eq!(
+        run(AutoRule::RoeAbove5History, empty).evidence.reason,
+        Some(Reason::NoSecData)
+    );
+}
+
+#[test]
+fn thirty_years_and_state_control_stay_with_the_person_for_the_us() {
+    let c = us_company([dec!(0.12); 5]);
+    let founded = run(AutoRule::Founded30Years, c.clone());
+    assert_eq!(founded.answer, None);
+    assert_eq!(founded.evidence.reason, Some(Reason::NoFoundingDataUs));
+    let control = run(AutoRule::StateControl, c);
+    assert_eq!(control.answer, None);
+    assert_eq!(control.evidence.reason, Some(Reason::NoControlDataUs));
+}
+
+#[test]
+fn a_foreign_currency_goes_in_the_label() {
+    let mut c = us_company([dec!(0.12); 5]);
+    c.currency = Some("EUR".into());
+    let o = run(AutoRule::ProfitIn4Of5Years, c);
+    assert!(o.evidence.facts.iter().any(|f| f.label.contains("(EUR)")));
+}
+
+#[test]
+fn a_us_reit_answers_what_the_sec_has_and_says_why_not_the_rest() {
+    let reit = FundData {
+        us: true,
+        vacancy: Figure::missing(Gap::NotReported),
+        vacancy_reference: None,
+        nav_reference: None,
+        type_yield: None,
+        properties: Some(PropertyReport {
+            count: 1500,
+            top_revenue_share: None,
+            reference: date!(2025 - 12 - 31),
+        }),
+        ..fund()
+    };
+    let subject = Subject::Fund(Box::new(reit));
+    let on = |rule| answer(rule, &subject, TODAY);
+    assert_eq!(
+        on(AutoRule::VacancyBelow10).evidence.reason,
+        Some(Reason::NoOccupancyData)
+    );
+    assert_eq!(
+        on(AutoRule::PriceToBookBelow1).evidence.reason,
+        Some(Reason::GaapBookValue)
+    );
+    assert_eq!(
+        on(AutoRule::YieldVsTypeMedian).evidence.reason,
+        Some(Reason::NoUsUniverse)
+    );
+    let properties = on(AutoRule::MoreThan5Properties);
+    assert_eq!(properties.answer, Some(true));
+    assert_eq!(properties.evidence.source, EvidenceSource::SecFiling);
+    assert_eq!(
+        on(AutoRule::LiquidityAbove1m).evidence.source,
+        EvidenceSource::UsTrading
+    );
+    assert_eq!(
+        on(AutoRule::SinglePropertyDependence).evidence.reason,
+        Some(Reason::NoTenantData)
     );
 }

@@ -66,6 +66,11 @@ pub struct Config {
     /// Token da brapi (`BRAPI_TOKEN`), só do servidor. Sem ele, os logos dos
     /// ativos ficam desligados e todo ativo usa o ícone de iniciais.
     pub brapi_token: Option<Secret>,
+    /// `User-Agent` dos pedidos à SEC (`SEC_USER_AGENT`, "Nome Sobrenome
+    /// contato@exemplo.com"), que a política de acesso justo da SEC exige. Sem
+    /// ele, os fundamentos dos EUA ficam desligados (a tela diz o motivo).
+    /// Nunca vai a log: é nome e e-mail de uma pessoa.
+    pub sec_user_agent: Option<Secret>,
     pub version: String,
     pub commit: String,
 }
@@ -156,6 +161,7 @@ impl Config {
             snapshot_at: snapshot_time(get("SNAPSHOT_AT"))?,
             telegram_bot_token: get("TELEGRAM_BOT_TOKEN").map(Secret::new),
             brapi_token: get("BRAPI_TOKEN").map(Secret::new),
+            sec_user_agent: get("SEC_USER_AGENT").map(Secret::new),
             version: get("APP_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             commit: get("GIT_SHA").unwrap_or_else(|| "unknown".to_owned()),
         })
@@ -313,6 +319,24 @@ mod tests {
         let printed = format!("{config:?}");
         assert!(!printed.contains("segredo"), "{printed}");
         assert!(printed.contains("Secret(***)"));
+    }
+
+    #[test]
+    fn the_sec_user_agent_is_optional_and_never_printed() {
+        let with = |pairs: &[(&str, &str)]| {
+            let mut all = vec![("DATABASE_URL", "postgres://x"), ("AUTH_MODE", "dev")];
+            all.extend_from_slice(pairs);
+            Config::from_lookup(lookup(&all)).unwrap()
+        };
+        assert_eq!(with(&[]).sec_user_agent, None);
+        assert_eq!(with(&[("SEC_USER_AGENT", "  ")]).sec_user_agent, None);
+        let config = with(&[("SEC_USER_AGENT", " Fulano de Tal contato@exemplo.com ")]);
+        assert_eq!(
+            config.sec_user_agent.as_ref().map(Secret::expose),
+            Some("Fulano de Tal contato@exemplo.com")
+        );
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("contato@exemplo.com"), "{printed}");
     }
 
     #[test]

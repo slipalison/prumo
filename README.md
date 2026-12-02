@@ -53,7 +53,8 @@ comprar para a carteira ficar o mais perto possível das suas metas.
   receber, mês a mês, contra uma meta de renda mensal. O aporte mostra quanto de
   renda estimada ele soma. A renda "da carteira de hoje" é **estimativa**: o
   que cada cota pagou em 12 meses, **líquido do IR retido na fonte** (o do
-  JCP e os 30% dos dividendos americanos; o bruto ao lado),
+  JCP e os 30% dos dividendos de ações e REITs americanos, nada no juro de
+  Treasury; o bruto ao lado),
   pelos anúncios da B3 para ações e FIIs e pelo Yahoo para o resto (buscados
   em segundo plano: nenhuma tela espera por eles). Cada ativo mostra a fonte, a
   média de até 5 anos e a marca "acima do habitual" quando os 12 meses passam
@@ -195,7 +196,10 @@ comprar para a carteira ficar o mais perto possível das suas metas.
   dos campos do programa IRPF (situação em 31/12 dos dois anos, discriminação
   montada do dado, renda variável mês a mês, DARFs), com Copiar por campo, CSV
   para o Excel e impressão; não há arquivo para importar, porque a Receita não
-  publica formato para isso. Tudo sai do livro e dos proventos. Cada ativo tem o instrumento fiscal (ação, ETF, BDR, FII, Fiagro,
+  publica formato para isso. Ações, REITs, ETFs e títulos nos EUA têm o bloco
+  **Exterior: Lei 14.754** (apuração anual de 15%, perdas compensadas, o
+  imposto pago lá deduzido até o limite, PTAX do Banco Central de cada data) e
+  os Bens e Direitos no exterior ficha a ficha. Tudo sai do livro e dos proventos. Cada ativo tem o instrumento fiscal (ação, ETF, BDR, FII, Fiagro,
   cripto ou fora), com padrão pela classe e pelo nome e editável na folha. A
   tela diz o que o Prumo cobre (cada regra com a fonte) e o que fica fora
   (opções, termo, futuro…) e por quê; o que não foi calculado aparece com o
@@ -279,6 +283,7 @@ telas (`docs/layout.md`, "Como medir").
 | `FUNDAMENTALS_ENABLED` | `true` | `false` desliga a busca de fundamentos (CVM e página do emissor na B3, conferidas uma vez por dia) |
 | `SNAPSHOT_AT` | `19:00` | horário de Brasília da foto diária do desempenho (`HH:MM`), ou `off` |
 | `BRAPI_TOKEN` | — | segredo: chave da brapi (conta gratuita em brapi.dev), só do servidor. Sem ela, os logos dos ativos ficam desligados (iniciais no lugar); precisa de saída HTTPS para `brapi.dev` e `icons.brapi.dev` |
+| `SEC_USER_AGENT` | — | segredo: o `User-Agent` dos pedidos à SEC (EDGAR), "Nome Sobrenome contato@exemplo.com", que a política de acesso justo da SEC exige. Sem ela, os fundamentos das ações e REITs dos EUA ficam desligados (a tela diz o motivo); precisa de saída HTTPS para `www.sec.gov` e `data.sec.gov` |
 | `TELEGRAM_BOT_TOKEN` | — | segredo: token do bot do Telegram (criado por você no @BotFather). Sem ele, os alertas ficam desligados e a tela diz isso; precisa de saída HTTPS para `api.telegram.org` |
 
 O binário recusa subir com configuração pela metade.

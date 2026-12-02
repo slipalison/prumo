@@ -1,8 +1,8 @@
 //! Carteira e anúncios FICTÍCIOS: emissor `ABCD`, fundo `FICT`.
 
 use super::*;
-use crate::domain::asset_class::Market;
 use crate::domain::income::DividendPoint;
+use crate::domain::income::Origin;
 use crate::domain::ledger::Kind;
 use proptest::prelude::*;
 use rust_decimal_macros::dec;
@@ -253,14 +253,25 @@ fn yahoo_points_are_converted_and_lose_the_us_withholding() {
         amount: dec!(0.25),
     }];
     // Ação americana: US$ 0,25 a R$ 5,50 = R$ 1,375 bruto; 30% ficam lá.
-    let us = yahoo_unit_payments(&points, dec!(5.5), foreign_withholding_rate(Market::Us));
+    let us = yahoo_unit_payments(
+        &points,
+        dec!(5.5),
+        foreign_withholding_rate(Origin::Us(AssetClass::IntlStocks)),
+    );
     assert_eq!(us[0].gross, dec!(1.375));
     assert_eq!(us[0].net, dec!(0.9625));
     // Ação da B3 na reserva do Yahoo (e BDR, que já vem líquido): sem retenção
     // lá fora, e o Yahoo não separa o JCP.
-    let br = yahoo_unit_payments(&points, Decimal::ONE, foreign_withholding_rate(Market::B3));
+    let br = yahoo_unit_payments(
+        &points,
+        Decimal::ONE,
+        foreign_withholding_rate(Origin::Brazil),
+    );
     assert_eq!((br[0].gross, br[0].net), (dec!(0.25), dec!(0.25)));
-    assert_eq!(foreign_withholding_rate(Market::Us), dec!(0.30));
+    assert_eq!(
+        foreign_withholding_rate(Origin::Us(AssetClass::IntlStocks)),
+        dec!(0.30)
+    );
 
     // Na estimativa: 4 trimestres de US$ 0,25 × 12 cotas ÷ 12 = R$ 5,50 bruto
     // por mês, R$ 3,85 líquido; a média do habitual também fica líquida.

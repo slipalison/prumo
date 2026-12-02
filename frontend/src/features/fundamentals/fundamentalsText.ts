@@ -17,6 +17,9 @@ export const GAP_TEXT: Record<FundamentalsGap, string> = {
   holding: "não se aplica a holding (o lucro vem das participações)",
   implausible: "valor informado fora do possível (erro de preenchimento)",
   tax_rate_undefined: "taxa efetiva de IR fora de 0 a 100% (crédito fiscal ou prejuízo antes do IR): sem a taxa da própria companhia",
+  share_classes: "mais de uma classe de ação listada: o valor de mercado pelo preço de uma classe vezes a contagem da SEC engana",
+  foreign_issuer: "emissor estrangeiro (20-F): o papel nos EUA costuma ser um ADR, e a SEC não publica quantas ações cada ADR representa",
+  not_computable: "pede ajustes que cada empresa define e que o dado estruturado não traz: o Prumo não chuta",
 };
 
 /** Por que um indicador de empresa não se aplica. */
@@ -61,6 +64,8 @@ export const UNSUPPORTED_TEXT: Record<UnsupportedReason, string> = {
   no_filings: "A CVM não tem DFP nem ITR desta companhia nos últimos anos.",
   fund_not_found: "O fundo não aparece no informe mensal da CVM.",
   pending: "Buscando os dados na CVM. Volte em alguns minutos.",
+  sec_disabled: "A leitura da SEC (os balanços das empresas dos EUA) está desligada neste servidor: falta a identificação que a SEC exige.",
+  not_in_sec: "A SEC não tem balanço deste papel (um ETF ou fundo, talvez): sem fundamentos para mostrar.",
 };
 
 /**

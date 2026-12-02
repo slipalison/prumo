@@ -42,6 +42,7 @@ const GROUP_LABEL: Record<ProjectionGroup, string> = {
   other_reits: "FII híbrido ou de fundos",
   br_stocks: "Ações",
   foreign: "Exterior",
+  us_treasuries: "Treasury americano",
 };
 
 const DRIVER_LABEL: Record<ProjectionDriver, string> = {

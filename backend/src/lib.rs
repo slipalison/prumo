@@ -34,13 +34,16 @@ pub mod performance;
 pub mod projection;
 pub mod quotes;
 pub mod risk;
+pub mod sec;
 pub mod sectors;
 pub mod service;
 pub mod store;
+pub mod tax_ptax;
 pub mod tax_selic;
 pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
+pub mod us_treasury;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -208,6 +211,9 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         // A Selic do mês para os juros do DARF em atraso (SGS 4390).
         Arc::new(tax_selic::TaxSelicSync::new(store.clone(), http.clone()))
             .spawn(tax_selic::CHECK_EVERY);
+        // A PTAX de cada dia para o IR do exterior (SGS 1 e 10813).
+        Arc::new(tax_ptax::TaxPtaxSync::new(store.clone(), http.clone()))
+            .spawn(tax_ptax::CHECK_EVERY);
         if config.quotes_stream {
             live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
             tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));
@@ -299,12 +305,40 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         Arc::new(PropertiesService::new(store.clone(), http.clone()))
             .spawn(fund_properties::CHECK_EVERY);
     }
+    // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
+    // carteira, dos seguidos e dos abertos na página do ativo. Sem
+    // SEC_USER_AGENT (nome e contato que a SEC exige), só grava o motivo.
+    Arc::new(sec::SecService::new(
+        store.clone(),
+        http.clone(),
+        config.sec_user_agent.clone(),
+        config.fundamentals_enabled,
+        sec::client::Bases::default(),
+    ))
+    .spawn(sec::CHECK_EVERY);
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
     Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);
     let icons = Arc::new(IconService::new(store.clone(), logos));
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
+    }
+
+    // O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
+    // o CPI dos TIPS. A rodada só vai à rede com Treasury na carteira.
+    let us_treasury = Arc::new(
+        if config.quotes_enabled {
+            us_treasury::UsTreasuryService::new(
+                store.clone(),
+                Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone())),
+            )
+        } else {
+            us_treasury::UsTreasuryService::disabled(store.clone())
+        }
+        .with_live(Arc::clone(&live)),
+    );
+    if config.quotes_enabled {
+        Arc::clone(&us_treasury).spawn(us_treasury::CHECK_EVERY);
     }
 
     let state = AppState::new(
@@ -321,7 +355,8 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_alerts_service(alerts)
     .with_icon_service(icons)
     .with_fundamentals_service(fundamentals)
-    .with_history_provider(history);
+    .with_history_provider(history)
+    .with_us_treasury_service(us_treasury);
     let public = http::public_router(state.clone(), &config.static_dir);
     let operational = http::operational_router(state.clone());
 

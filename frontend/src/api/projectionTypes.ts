@@ -2,7 +2,7 @@
 // método em docs/projecao.md).
 
 /** O tipo do ativo na projeção. */
-export type ProjectionGroup = "paper_reits" | "brick_reits" | "other_reits" | "br_stocks" | "foreign";
+export type ProjectionGroup = "paper_reits" | "brick_reits" | "other_reits" | "br_stocks" | "foreign" | "us_treasuries";
 
 /** O que move a renda do tipo. */
 export type ProjectionDriver = "cdi" | "ipca" | "flat";

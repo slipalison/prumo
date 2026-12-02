@@ -14,6 +14,7 @@ import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatDay, formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
+import { moneyIn } from "../../lib/currency";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { Missing } from "../fundamentals/Missing";
@@ -31,10 +32,18 @@ const latestOf = (entry: CompanyEntry): Quarter | undefined => entry.company.qua
 const amount = (money: Money, value: number | null, gap: FundamentalsGap | null) =>
   value === null ? <Missing gap={gap} /> : money.compact(value);
 
+/** Os formatadores na moeda da empresa (a dos EUA vem em dólar, com a mesma máscara). */
+function moneyOf(money: Money, entry: CompanyEntry): Money {
+  const currency = entry.company.currency ?? "BRL";
+  if (currency === "BRL") return money;
+  const cash = moneyIn(money, currency);
+  return { ...money, compact: cash.compact, brl: cash.perShare, axis: cash.compact };
+}
+
 /** A linha de cima de banco e seguradora não é receita: a linha diz o que é. */
 function TopLineValue({ entry, money }: Readonly<{ entry: CompanyEntry; money: Money }>) {
   const latest = latestOf(entry);
-  const value = latest ? amount(money, latest.top_line.value, latest.top_line.gap) : <Missing gap="no_filing" />;
+  const value = latest ? amount(moneyOf(money, entry), latest.top_line.value, latest.top_line.gap) : <Missing gap="no_filing" />;
   if (entry.company.top_line === "revenue") return value;
   return (
     <span className="results__stack">
@@ -129,7 +138,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
       align: "end",
       cell: (row) => {
         const latest = latestOf(row);
-        return latest ? amount(money, latest.net_income.value, latest.net_income.gap) : <Missing gap="no_filing" />;
+        return latest ? amount(moneyOf(money, row), latest.net_income.value, latest.net_income.gap) : <Missing gap="no_filing" />;
       },
     },
     {
@@ -153,7 +162,8 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
 }
 
 /** Os oito trimestres de uma empresa: o lucro de cada um, em barras. */
-function SeriesCard({ entry, money }: Readonly<{ entry: CompanyEntry; money: Money }>) {
+function SeriesCard({ entry, money: base }: Readonly<{ entry: CompanyEntry; money: Money }>) {
+  const money = moneyOf(base, entry);
   const quarters = entry.company.quarters;
   const text = (q: Quarter) => {
     const profit = q.net_income.value === null ? "sem número" : money.compact(q.net_income.value);
@@ -167,7 +177,7 @@ function SeriesCard({ entry, money }: Readonly<{ entry: CompanyEntry; money: Mon
         <span className="results__symbol">{entry.symbol}</span>
       </div>
       {quarters.length === 0 ? (
-        <p className="results__note">Sem trimestre nos arquivos da CVM lidos.</p>
+        <p className="results__note">Sem trimestre nos balanços lidos.</p>
       ) : (
         <MiniBars
           label={`${entry.symbol}, ${quarters.map(text).join(". ")}.`}
@@ -362,8 +372,9 @@ export function ResultsScreen() {
         infoLabel="Sobre os resultados"
         info={
           <>
-            O que cada empresa da carteira entregou à CVM no último trimestre, comparado com o mesmo trimestre do ano
-            anterior e com o anterior. Os números são os da CVM, em reais; a conta está na documentação do Prumo.
+            O que cada empresa da carteira entregou à CVM (ou à SEC, nas dos EUA) no último trimestre, comparado com o
+            mesmo trimestre do ano anterior e com o anterior. Os números da CVM vêm em reais; os da SEC, em dólar (o 4º
+            trimestre sai do 10-K menos os nove meses dos 10-Q). A conta está na documentação do Prumo.
           </>
         }
       />

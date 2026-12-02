@@ -1,10 +1,14 @@
 // Espelho do JSON de proventos e renda de docs/api.md (§ Renda).
 
-export const INCOME_KINDS = ["dividend", "jcp", "reit_income", "amortization", "other"] as const;
+/** `interest`: o juro de título (o cupom do Treasury americano). */
+export const INCOME_KINDS = ["dividend", "jcp", "reit_income", "amortization", "other", "interest"] as const;
 export type IncomeKind = (typeof INCOME_KINDS)[number];
 
-/** `b3_announcement`: o provento automático, calculado do anúncio da B3 e do livro. */
-export type IncomeSource = "manual" | "estimate" | "b3_import" | "b3_announcement";
+/**
+ * `b3_announcement`: o provento automático, calculado do anúncio da B3 e do livro.
+ * `us_treasury`: o cupom do Treasury americano, calculado do calendário do título e do livro.
+ */
+export type IncomeSource = "manual" | "estimate" | "b3_import" | "b3_announcement" | "us_treasury";
 export type IncomeStatus = "received" | "upcoming";
 
 export type IncomeEvent = {
@@ -97,8 +101,11 @@ export type IncomeYear = {
   total: number;
 };
 
-/** De onde veio o valor por cota: os anúncios da B3 (JCP separado) ou o Yahoo (JCP junto; nos EUA, menos os 30% retidos lá). */
-export type IncomeEstimateSource = "b3" | "yahoo";
+/**
+ * De onde veio o valor por cota: os anúncios da B3 (JCP separado), o Yahoo (JCP junto; nos EUA, menos os 30% retidos lá) ou o
+ * calendário do Treasury americano (o cupom dos próximos 12 meses, contrato, sem retenção).
+ */
+export type IncomeEstimateSource = "b3" | "yahoo" | "us_treasury";
 
 /** A média anual do que o ativo costuma pagar (até 5 anos de histórico). */
 export type IncomeUsual = {

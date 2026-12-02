@@ -15,11 +15,14 @@ import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { formatDay, formatMultiple, formatPercent } from "../../lib/format";
+import { moneyIn, type CurrencyMoney } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useAnalysisConfig } from "../analysis/useAnalysis";
 import { FundMarketGrid, PriceToBook } from "./FundIndicators";
 import { Missing } from "./Missing";
+import { UsFfoBlock, UsMarketBlock, UsStaleNotice } from "./UsFundamentals";
+import { usSourceLine } from "./usStory";
 import { NOT_APPLICABLE_TEXT, QUALITY_CUTS, UNSUPPORTED_TEXT, cutNote, growthSign, notApplicableReason, type QualityCut } from "./fundamentalsText";
 import "./fundamentals.css";
 import { isoDay } from "../../lib/dates";
@@ -34,12 +37,12 @@ const times = (figure: Figure, name: string) =>
     formatMultiple(figure.value, 1)
   );
 
-const reais = (money: Money, figure: Figure, name: string) =>
-  figure.value === null ? <Missing gap={figure.gap} name={name} /> : money.compact(figure.value);
+const reais = (cash: CurrencyMoney, figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : cash.compact(figure.value);
 
-/** Lucro e patrimônio por ação: em reais com centavos. */
-const perShare = (money: Money, figure: Figure, name: string) =>
-  figure.value === null ? <Missing gap={figure.gap} name={name} /> : money.brl(figure.value);
+/** Lucro e patrimônio por ação: na moeda do balanço, com centavos. */
+const perShare = (cash: CurrencyMoney, figure: Figure, name: string) =>
+  figure.value === null ? <Missing gap={figure.gap} name={name} /> : cash.perShare(figure.value);
 
 const growth = (figure: Figure, name: string) => {
   if (figure.value === null) return <Missing gap={figure.gap} name={name} />;
@@ -89,7 +92,7 @@ function skippedNote(fund: FundFundamentals): string {
   return fund.vacancy.value === null || !fund.vacancy_reference_date ? left : `${left} (trimestre de ${isoDay(fund.vacancy_reference_date, true)})`;
 }
 
-function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFundamentals; money: Money; rules: Rules }>) {
+function CompanyBody({ company, money, rules }: Readonly<{ company: CompanyFundamentals; money: CurrencyMoney; rules: Rules }>) {
   const period = company.trailing;
   const reason = notApplicableReason(company.template, company.holding);
   const situation = company.issuer_status && company.issuer_status !== "FASE OPERACIONAL" ? company.issuer_status : null;
@@ -233,7 +236,7 @@ function FundBody({
           <dt>
             <Term id="patrimonio-liquido">Patrimônio líquido</Term>
           </dt>
-          <dd>{reais(money, fund.net_assets, "o patrimônio líquido")}</dd>
+          <dd>{reais(moneyIn(money, "BRL"), fund.net_assets, "o patrimônio líquido")}</dd>
         </div>
       </dl>
       {fund.market && (
@@ -253,9 +256,9 @@ function FundBody({
 }
 
 type FundamentalsSectionProps = {
-  /** O ticker da B3 (`ITSA4`, `KNRI11`); sem ele, nada a mostrar. */
+  /** O ticker (`ITSA4`, `KNRI11`, `AAPL`); sem ele, nada a mostrar. */
   symbol: string | null;
-  /** Só Ações Nacionais e FIIs têm fundamentos. */
+  /** Ações e FIIs da B3 (CVM) e ações e REITs dos EUA (SEC) têm fundamentos. */
   assetClass: AssetClass;
   /** O preço de agora, para o P/VP do FII acompanhar o ao vivo; `null` sem cotação. */
   price: number | null;
@@ -271,13 +274,17 @@ type FundamentalsSectionProps = {
  */
 export function FundamentalsSection({ symbol, assetClass, price }: Readonly<FundamentalsSectionProps>) {
   const headingId = useId();
-  const covered = assetClass === "br_stocks" || assetClass === "br_reits";
+  // Ações Internacionais e REITs dos EUA: os balanços da SEC (docs/fundamentos.md, seção EUA).
+  const abroad = assetClass === "intl_stocks" || assetClass === "us_reits";
+  const covered = assetClass === "br_stocks" || assetClass === "br_reits" || abroad;
   const query = useSymbolFundamentals(symbol, assetClass, covered);
   const money = useMoney();
   const config = useAnalysisConfig();
   if (!covered || !symbol) return null;
   const rules: Rules = new Set(config.data?.rules.filter((r) => r.enabled).map((r) => r.rule) ?? []);
   const entry = query.data?.asset;
+  const us = entry?.us ?? null;
+  const pendingText = abroad ? "Buscando os balanços na SEC (até um minuto depois de abrir). Volte em alguns instantes." : UNSUPPORTED_TEXT.pending;
 
   let body;
   let source: string | null = null;
@@ -286,9 +293,20 @@ export function FundamentalsSection({ symbol, assetClass, price }: Readonly<Fund
   } else if (query.isError) {
     body = <p className="field__hint">Não consegui carregar os fundamentos agora.</p>;
   } else if (!entry) {
-    body = <p className="field__hint">{UNSUPPORTED_TEXT.pending}</p>;
+    body = <p className="field__hint">{pendingText}</p>;
+  } else if (entry.kind === "company" && us) {
+    const cash = moneyIn(money, us.currency);
+    body = (
+      <>
+        <UsStaleNotice us={us} />
+        <UsFfoBlock us={us} cash={cash} />
+        <CompanyBody company={entry.company} money={cash} rules={rules} />
+        <UsMarketBlock us={us} cash={cash} money={money} />
+      </>
+    );
+    source = `${usSourceLine(us)} EBITDA aproximado: EBIT + depreciação e amortização.`;
   } else if (entry.kind === "company") {
-    body = <CompanyBody company={entry.company} money={money} rules={rules} />;
+    body = <CompanyBody company={entry.company} money={moneyIn(money, "BRL")} rules={rules} />;
     source = `${sourceLine(entry.company)}. EBITDA aproximado: EBIT + depreciação e amortização.`;
   } else if (entry.kind === "fund") {
     body = (
@@ -302,6 +320,8 @@ export function FundamentalsSection({ symbol, assetClass, price }: Readonly<Fund
       />
     );
     source = fundSourceLine(entry.fund);
+  } else if (entry.reason === "pending") {
+    body = <p className="field__hint">{pendingText}</p>;
   } else {
     body = <p className="field__hint">{UNSUPPORTED_TEXT[entry.reason]}</p>;
   }

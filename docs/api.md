@@ -401,7 +401,7 @@ Sempre as sete, sempre nesta ordem:
 | `us_reits` | REITs | `real_estate` | inteira | Yahoo `<SYMBOL>` em USD → BRL |
 | `crypto` | Criptomoedas | — (nota manual) | fracionada | Yahoo `<SYMBOL>-USD` em USD → BRL |
 | `fixed_income` | Renda Fixa | — (nota manual) | por valor; fração de título no Tesouro Direto | sem cotação; Tesouro: tabela do Tesouro Transparente |
-| `intl_fixed_income` | Renda Fixa Internacional | — (nota manual) | por valor | sem cotação |
+| `intl_fixed_income` | Renda Fixa Internacional | — (nota manual) | por valor; lote inteiro de US$ 100 de face no Treasury | sem cotação; Treasury: curva do Tesouro americano em USD → BRL |
 
 Classes **por valor** não têm símbolo nem cotação: a pessoa informa quanto tem
 (`amount`) e o sistema guarda como `quantity = amount`, `unit_price = 1`. A
@@ -453,6 +453,120 @@ digitar "tesouro", "ipca", "selic", "prefixado", "renda+" ou "educa+"; o
 - Um ativo por valor que já existe **não vira** título: são cadastros
   diferentes (valor informado × quantidade de títulos). Para migrar, cadastre o
   título e remova o antigo. Ver [`tesouro.md`](tesouro.md).
+
+### Treasury americano
+
+Renda Fixa Internacional também tem dois cadastros: **por valor** e o
+**Treasury americano** (Bill, Note, Bond e TIPS), `treasury: true` com o
+**CUSIP** em `symbol`. A quantidade é em **lotes de US$ 100 de valor de
+face** (inteiros: o Tesouro americano emite em múltiplos de US$ 100), o preço
+do lote é o preço sujo × index ratio (1 fora do TIPS) em dólar, pela curva par
+do dia, e o valor entra em reais pelo câmbio como uma ação americana
+(`currency: "USD"`, `price_source: "quote"`). Fontes, fórmulas e limites em
+[`treasuries.md`](treasuries.md).
+
+- O cadastro é em `POST /api/v1/us-treasuries` (abaixo); `POST /assets` com
+  `intl_fixed_income` e `treasury: true` é `422`.
+- `PATCH /assets/{id}` vale como em qualquer ativo por unidade: `quantity` em
+  lotes inteiros (ajuste no livro), `manual_price` (em reais por lote) vence a
+  curva, `listed_on_b3: true` é `422`. Compra e venda vão por `POST
+  /transactions` em `USD` com `fx_rate`, por lote.
+- Não passa pelo provedor nem pelo stream; `POST /quotes/refresh` o ignora. A
+  rodada de hora em hora grava o preço do dia (o símbolo da cotação é
+  `UST-<CUSIP>`) e avisa o stream.
+
+#### `GET /api/v1/us-treasuries/{cusip}` (rota da pessoa, sem prefixo de carteira)
+
+A prévia do cadastro: o título do CUSIP (do Fiscal Data, guardado) e a
+avaliação de hoje, se a curva já está no Prumo.
+
+```json
+{
+  "security": {
+    "cusip": "91282CJN2", "kind": "note", "name": "Treasury Note 4,375% 30/11/2028",
+    "coupon_rate": 4.375, "issue_date": "2023-11-30", "dated_date": "2023-11-30",
+    "maturity": "2028-11-30", "term": "5-Year",
+    "next_coupon_dates": ["2027-05-31", "2027-11-30", "2028-05-31", "2028-11-30"],
+    "ref_cpi_base": null
+  },
+  "valuation": {
+    "date": "2026-12-01", "rate_source": "curve", "curve": "nominal", "extrapolated": false,
+    "yield_percent": 4.832, "clean": 99.214512, "accrued": 0.012019, "dirty": 99.226531,
+    "index_ratio": null, "adjusted_clean": null, "adjusted_accrued": null,
+    "value_per_lot": 99.226531, "current_yield": 4.41, "modified_duration": 1.87,
+    "discount_rate": null
+  },
+  "unavailable_reason": null
+}
+```
+
+- `kind`: `bill`, `note`, `bond` ou `tips`. `coupon_rate` em % ao ano (zero no
+  Bill); no TIPS, sobre o principal corrigido, e `ref_cpi_base` é o CPI de
+  referência da dated date.
+- `valuation`: por US$ 100 de face, no dia da curva (`date`). `yield_percent` é
+  o YTM (% ao ano, semestral; no Bill, a taxa de investimento; no TIPS, real);
+  `clean`, `accrued` (juros acumulados, actual/actual) e `dirty = clean +
+  accrued`; no TIPS são os reais, e `index_ratio`, `adjusted_clean` e
+  `adjusted_accrued` trazem a correção. `value_per_lot` = sujo × index ratio
+  (o preço do lote, em dólar). `current_yield` (%; `null` no Bill),
+  `modified_duration` (anos), `discount_rate` (só no Bill, actual/360).
+  `extrapolated`: o prazo ficou fora da curva e valeu a taxa da ponta.
+- `valuation: null` com `unavailable_reason`: `no_curve` (ainda sem curva),
+  `missing_index_ratio` (TIPS sem o CPI do dia), `matured` ou `out_of_range`.
+- CUSIP fora do formato ou com o dígito verificador errado é `422` antes de ir
+  à fonte; CUSIP que o Tesouro não conhece, ou FRN (taxa flutuante, não
+  coberto), `422` com o motivo; fonte fora do ar, `502 source_unavailable`.
+
+#### `POST /api/v1/us-treasuries`
+
+```json
+{ "cusip": "91282CJN2", "face_value": 5000, "purchase_date": "2026-03-10", "purchase_price": 99.5, "fx_rate": 5.2, "score_override": 7 }
+```
+
+- `face_value`: dólares, múltiplos de 100 (vira `quantity = face ÷ 100`
+  lotes); ausente ou 0 cadastra o título ainda não comprado (data e preço
+  junto de face zero são `422`).
+- `purchase_date` (a liquidação; padrão hoje, nunca no futuro nem antes da dated
+  date) e `purchase_price` (o **preço limpo** pago por US$ 100 de face; no
+  TIPS, o real) viram uma compra (`buy`) em `USD` no livro, datada, pelo
+  **preço sujo** (limpo + juros acumulados até a data, × index ratio do dia no
+  TIPS). `fx_rate` (reais por dólar) é opcional: sem ele vale o fechamento do
+  dólar guardado até 7 dias antes da data (ou o de agora, se a compra é de
+  hoje); sem nenhum, `422` pedindo o câmbio. Sem `purchase_price`, o saldo
+  entra com custo desconhecido.
+- Opcionais: `score_override` (0 a 10), `display_name` (padrão: o nome do
+  título). Mesmo CUSIP na carteira: `409 asset_already_exists`.
+- Responde `201` com o ativo no formato de `portfolio.assets[]`, já com o preço
+  e os cupons (a curva e o CPI que faltam são buscados na hora; com a fonte fora
+  do ar, nasce sem preço e a rodada seguinte completa).
+
+#### `GET /api/v1/assets/{id}/us-treasury`
+
+O bloco da aba "Título" da folha (vale em "Todas": a posição soma o mesmo CUSIP
+das carteiras). `404` em ativo que não é Treasury.
+
+```json
+{
+  "security": { "…": "como na consulta" },
+  "valuation": { "…": "como na consulta" },
+  "unavailable_reason": null,
+  "position": {
+    "lots": 50, "face_value": 5000, "value_usd": 4961.33, "fx_rate": 5.5,
+    "value_brl": 27287.32, "maturity_principal_usd": 5000
+  },
+  "coupons": [
+    { "pay_date": "2027-05-31", "per_lot_usd": 2.1875, "total_usd": 109.38, "total_brl": 601.59, "withholding_rate": 0 }
+  ]
+}
+```
+
+- `position`: lotes, valor de face, valor em dólar e em reais (câmbio da
+  carteira) e o principal no vencimento (no TIPS, face × index ratio com o
+  **piso** da face).
+- `coupons`: os dos próximos 12 meses, com a quantidade de hoje (no TIPS, com o
+  index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
+  a não residente é isento da retenção de 30% ("portfolio interest", IRC §
+  871(h); IRS Publication 515).
 
 ### Ativo que a pessoa ainda não comprou
 
@@ -2710,18 +2824,26 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 ```
 
 - `portfolio_id`: a carteira do provento (em "Todas", de qual delas veio).
-- `kind`: `dividend`, `jcp`, `reit_income`, `amortization` ou `other`.
+- `kind`: `dividend`, `jcp`, `reit_income`, `amortization`, `other` ou
+  `interest` (juro de título: o cupom do Treasury americano).
 - `gross = amount_per_unit × quantity` (centavos). `withholding` é o IR retido
   na fonte: **no JCP, 15% do bruto até 2025 e 17,5% desde 2026** (pela
-  `pay_date`; LC 224/2025); **no dividendo e no rendimento de ativo dos EUA
-  (`Market::Us`: ação e REIT em dólar), 30% do bruto** retidos lá; zero nos
+  `pay_date`; LC 224/2025); **no dividendo de ação e no rendimento de REIT dos
+  EUA (`Market::Us`), 30% do bruto** retidos lá, e **nada no juro de Treasury**
+  (Renda Fixa Internacional: "portfolio interest exemption"; regra por tipo de
+  rendimento em `domain/income/withholding.rs`, [ir.md](ir.md) § 10.6); zero nos
   demais (dividendo e rendimento de FII brasileiros são isentos para pessoa
-  física, e o BDR já paga o valor líquido da depositária);
+  física, e o BDR já paga o valor líquido da depositária); **no juro do
+  Treasury americano (`interest`), zero** — "portfolio interest", isento para
+  não residente ([`treasuries.md`](treasuries.md#renda-e-agenda));
   `net = gross − withholding`.
 - `status`: `received` ou `upcoming`, pela `pay_date`.
 - `source`: `manual` (lançado pela pessoa), `b3_import` (extrato da B3),
   `b3_announcement` (o **automático**: anúncio da B3 × livro na data com, ver
-  [Proventos automáticos](#proventos-automáticos)) ou `estimate`. Só `manual`
+  [Proventos automáticos](#proventos-automáticos)), `us_treasury` (o cupom do
+  Treasury: o calendário do título × livro na véspera do pagamento, refeito a
+  cada rodada como o automático; `external_ref` `ust:<CUSIP>:<pagamento>`) ou
+  `estimate`. Só `manual`
   se edita; `external_ref` é único por pessoa (a importação repetida não
   duplica; no automático é `b3a:<isin>:<rótulo>:<data com>:<valor>`, com
   `:2`, `:3`... no fim da segunda parcela em diante).
@@ -2894,6 +3016,10 @@ de FII mensal, bonificação, limiar) está em
     Valores em dólar usam o câmbio da carteira, e ação e REIT dos EUA perdem
     no líquido os **30%** retidos lá na fonte (não há tratado Brasil × EUA); o
     BDR não, porque o valor dele já é o repassado pela depositária.
+  - `"us_treasury"`: o **calendário do Treasury americano**. O cupom é
+    contrato: `per_unit_12m` são os cupons dos **próximos** 12 meses por lote
+    (no TIPS, com o index ratio mais recente), em reais pelo câmbio de hoje,
+    sem retenção lá fora; `usual: null`. O Bill não paga cupom e fica de fora.
 - `usual`: a média anual do que o ativo costuma pagar, por cota de hoje, em até
   5 janelas de 365 dias; a de agora são os 12 meses da própria fonte, as
   anteriores vêm do Yahoo, e uma janela velha só entra inteira (com pagamento
@@ -3222,7 +3348,9 @@ Consulta (tudo opcional; campo desconhecido é `422`):
   pessimista, o base e o otimista do mês (líquidos, em reais); `by_group`, o
   base de cada tipo. Cada mês tem o peso que o mesmo mês teve nos últimos 12.
 - `group`: `paper_reits` e `brick_reits` (o tipo do FII pelo balanço da CVM),
-  `other_reits` (híbrido, de fundos ou sem tipo), `br_stocks`, `foreign`.
+  `other_reits` (híbrido, de fundos ou sem tipo), `br_stocks`, `foreign`,
+  `us_treasuries` (Treasury com cupom: o contrato, parado, até o mês do
+  vencimento; depois, nada).
   `driver`: `cdi`, `ipca` ou `flat`.
 - `basis`: `trailing_12m` (os 12 meses da estimativa) ou `usual` (a média do
   habitual, `usual_years` anos: ações e exterior que têm histórico longo).
@@ -3589,7 +3717,7 @@ regra (por ano-calendário, com a fonte de cada número), a ligação com o livr
 o que fica fora estão em [`docs/ir.md`](ir.md). Tudo **por titular** (o CPF):
 o livro e os proventos de todas as carteiras dele, nunca os de outro titular
 (ver [IR por titular](#ir-por-titular)). As respostas de `/tax/months`,
-`/tax/irpf/{year}`, `/tax/irpf/{year}/program` e `/tax/carryforward` trazem
+`/tax/irpf/{year}`, `/tax/irpf/{year}/program`, `/tax/abroad/{year}` e `/tax/carryforward` trazem
 `taxpayer: { "id", "name", "is_self" }`, o titular apurado.
 
 **Instrumento fiscal** (`tax_instrument` do ativo): `stock`, `etf`, `bdr`,
@@ -3919,12 +4047,100 @@ regra):
   "real_estate_fund_loss": 0.0,
   "agribusiness_fund_loss": 0.0,
   "pending_exchange_darf": 0.0,
-  "pending_capital_gain_darf": 0.0
+  "pending_capital_gain_darf": 0.0,
+  "abroad_loss": 0.0
 }
 ```
 
-`PUT` troca o saldo inteiro: `year` (com regra) e os seis valores (ausente =
+`PUT` troca o saldo inteiro: `year` (com regra) e os sete valores (ausente =
 zero), em centavos e não negativos. Responde `200` com o `GET`.
+`abroad_loss` é o prejuízo das aplicações no exterior ainda não compensado
+(Lei 14.754/2023, art. 9º, § 2º; migração 0049), no mesmo 1º de janeiro.
+
+### IR do exterior (Lei 14.754/2023)
+
+`GET /api/v1/tax/abroad/{year}` (também com o prefixo da carteira e em
+`all`, como o resto de `/tax/*`): a apuração anual das aplicações nos EUA do
+titular — ações, REITs, ETFs e títulos cotados nos EUA (não na B3). Regra,
+fontes e dúvidas em [ir.md](ir.md) § 10. `year` de 2024 (a lei vale desde
+1/1/2024) a 2026; fora disso, `422 tax_year_not_covered`.
+
+```json
+{
+  "taxpayer": { "id": "…", "name": "Eu", "is_self": true },
+  "year": 2025,
+  "covered_years": [2024, 2025, 2026],
+  "since_year": 2024,
+  "rules": {
+    "rate": 0.15,
+    "rate_source": "Lei 14.754/2023, art. 2º, § 1º; IN RFB 2.180/2024, art. 10",
+    "items": [{ "text": "Perda compensa com rendimentos do exterior do mesmo ano…", "source": "Lei 14.754/2023, art. 9º; …" }]
+  },
+  "summary": {
+    "gains": 1600.0, "losses": 0.0, "income": 540.0, "carried_in": 0.0,
+    "base": 2140.0, "rate": 0.15, "tax_before_credit": 321.0,
+    "foreign_tax_paid": 162.0, "credit": 81.0, "tax_due": 240.0, "carried_out": 0.0
+  },
+  "realizations": [
+    { "symbol": "XMPL", "date": "2025-09-15", "kind": "sale", "quantity": 10.0,
+      "foreign_proceeds": 1200.0, "currency": "USD",
+      "ptax": { "day": "2025-09-15", "buy": 5.49, "sell": 5.5 },
+      "proceeds": 6600.0, "cost": 5000.0, "result": 1600.0 }
+  ],
+  "incomes": [
+    { "symbol": "XMPL", "name": "XMPL Inc.", "income": "stock_dividend", "pay_date": "2025-06-14",
+      "gross": 540.0, "foreign_tax": 162.0, "credit_limit": 81.0,
+      "ptax": { "day": "2025-06-13", "buy": 5.39, "sell": 5.4 } }
+  ],
+  "assets": [
+    { "symbol": "RLTY", "name": "RLTY Inc.", "kind": "reit", "group": "03", "code": "01",
+      "country_code": "249", "currency": "USD",
+      "previous": { "quantity": 0.0, "cost": 0.0, "foreign_cost": 0.0 },
+      "current": { "quantity": 4.0, "cost": 1100.0, "foreign_cost": 200.0 },
+      "result": 0.0, "foreign_tax": 0.0, "foreign_tax_deductible": 0.0 }
+  ],
+  "skipped": [{ "subject": "Bond", "date": null, "reason": "value_only", "amount": null }],
+  "notices": ["payment_in_reais"],
+  "doubts": ["abroad_codes", "abroad_ptax_previous_day", "abroad_cost_quote", "abroad_average_cost", "abroad_foreign_tax_field"],
+  "ptax_through": "2025-10-01"
+}
+```
+
+- `realizations`: vendas, resgates e amortizações do ano (`kind`: `sale`,
+  `redemption`, `amortization`), com o valor em dólar líquido das taxas, a
+  PTAX de venda usada (`ptax.day` é o dia da cotação; outro dia = a data não
+  teve PTAX) e o valor, o custo médio e o resultado em reais.
+- `incomes`: dividendos e juros recebidos no ano (`income`:
+  `stock_dividend`, `reit_distribution`, `treasury_interest`), em reais como
+  foram lançados, com o retido lá fora, o teto da dedução (15% do bruto) e a
+  PTAX de venda e de compra do dia, para conferir.
+- `summary`: ganhos, perdas, dividendos e juros, o prejuízo de anos
+  anteriores, a base, o imposto de 15%, o imposto pago lá fora, a dedução e o
+  imposto devido. `credit` e `tax_due` são `null` quando ficam pendentes (a
+  perda come parte dos rendimentos com imposto lá fora, dúvida § 5.20, ou
+  retenção restituível sobre juro de Treasury).
+- `assets`: os bens para Bens e Direitos no exterior (grupo, código, país 249
+  e a situação em 31/12 do ano anterior e do ano pelo custo em reais, com o
+  custo em dólar), e o quadro "Aplicação Financeira": `result` ("Rendimento
+  ou Perda") e `foreign_tax` com `foreign_tax_deductible` ("Imposto pago no
+  Exterior", dúvida § 5.21). `kind`: `stock`, `etf`, `reit`, `treasury` (o
+  Treasury pelo CUSIP, [Treasury americano](#treasury-americano): `quantity`
+  em lotes de US$ 100 de face).
+- `skipped[].reason`: `missing_ptax` (com a `date` que falta),
+  `unknown_cost`, `ledger_inconsistent`, `transfer_between_taxpayers`,
+  `value_only` (renda fixa internacional por valor), `unclassified_payment`.
+- `notices`: `payment_in_reais`, `opening_at_recorded_rate`,
+  `adjustment_keeps_cost`, `refundable_withholding`.
+- `doubts` (ir.md § 5.16 a 5.22): `abroad_codes`, `abroad_ptax_previous_day`,
+  `abroad_cost_quote`, `abroad_average_cost`, `abroad_credit_with_loss`,
+  `abroad_foreign_tax_field`, `abroad_accrued_interest` (juros acumulados
+  pagos na compra do Treasury ficaram no custo).
+- `ptax_through`: o último dia com PTAX guardada (`null` enquanto a série do
+  Banco Central não chegou; a tarefa `tax_ptax` busca as séries 1 e 10813 do
+  SGS em `api.bcb.gov.br`).
+- Os ativos do exterior não aparecem como "não calculado" em `/tax/months` e
+  `/tax/irpf/{year}`, e o provento de um deles já removido não entra como
+  dividendo brasileiro.
 
 ## Alertas
 
@@ -4540,8 +4756,13 @@ parâmetro desconhecido: `422`. Só os ativos da pessoa. Números fictícios:
   `income_record` (data com), `income_payment` (pagamento), `unusual_income`
   (provento anunciado fora do padrão, no dia do anúncio), `results` (resultado
   entregue), `material_fact` (fato relevante), `notice` (comunicado, aviso,
-  assembleia, relatório gerencial). Exatamente um de `income`, `unusual`,
-  `document`, `closure` vem preenchido.
+  assembleia, relatório gerencial), `maturity` (vencimento de um título da
+  carteira com posição: Treasury americano ou Tesouro Direto). Exatamente um de
+  `income`, `unusual`, `document`, `closure`, `maturity` vem preenchido.
+- `maturity`: `quantity` (lotes de US$ 100 no Treasury, títulos no Tesouro
+  Direto) e, no Treasury, `face_usd` e `principal_usd` (o principal que volta,
+  em dólar; no TIPS, com o index ratio mais recente e o piso da face); `null`
+  no Tesouro Direto.
 - `assets`: os ativos da pessoa que o evento cita (ON e PN da mesma companhia
   recebem o mesmo documento), em ordem de código; vazio em `market_closed`.
 - `income`: o provento da Renda (`income_id` é o `IncomeEvent`), com o
@@ -4671,6 +4892,137 @@ ticker da B3 serve. Sem cotação ou histórico guardados os campos vêm `null`
 `owned` é `null` quando o ativo não está na carteira (a do prefixo; em "Todas",
 a soma das carteiras); `price` e `last_yield` só vêm em reais (`null` para outra
 moeda).
+
+## Fundamentos dos EUA
+
+As ações (`intl_stocks`) e os REITs (`us_reits`) negociados nos EUA, pela SEC
+(EDGAR). Fontes, contas, fórmulas e limites em
+[`fundamentos.md`](fundamentos.md#eua-ações-e-reits-pela-sec). Nada aqui chama
+a SEC: a tarefa lê em segundo plano (com `SEC_USER_AGENT`); abrir a página, o
+histórico ou o comparador de um papel dos EUA **pede** a leitura dele
+(`sec_requests`), que sai em até um minuto. Até lá, `reason: "pending"`.
+
+Os mesmos formatos da B3, com três diferenças:
+
+- **`company.cvm_code` é `null`** (o CIK vem em `us.cik`) em `GET /fundamentals`,
+  `GET /market/assets/{symbol}/fundamentals` e `GET /fundamentals/history`.
+- **Os valores em dinheiro vêm na moeda do balanço** (`us.currency`, quase
+  sempre `USD`; `currency` no histórico e nos resultados). Razões e múltiplos
+  não têm moeda.
+- **`us`**: o que só a SEC dá, ao lado de `company` (abaixo). `null` na B3.
+
+Motivos novos: `gap` `share_classes`, `foreign_issuer`, `not_computable`;
+`reason` `sec_disabled` (sem `SEC_USER_AGENT`) e `not_in_sec`.
+
+### `GET /api/v1/market/assets/{symbol}/fundamentals?class=intl_stocks`
+
+Com `class` `intl_stocks` ou `us_reits`, o símbolo americano (`AAPL`, `O`,
+`BRK-B`, `BRK.B`; 1 a 12 letras, dígitos, ponto ou hífen, começando por letra;
+outro: `404`). `{ asset, rates }` como na B3; `asset.kind` `company` (com `us`)
+ou `unsupported` (`pending`, `sec_disabled`, `not_in_sec`).
+
+```json
+"us": {
+  "cik": 1, "currency": "USD", "reit": false, "sic": "3571",
+  "sic_description": "Electronic Computers", "annual_form": "10-K", "foreign": false,
+  "latest": { "form": "10-Q", "period_end": "2026-09-26", "filed": "2026-10-30" },
+  "synced_at": "2026-12-01T15:00:00Z", "stale": false, "disabled_reason": null,
+  "shares": { "reported": 100, "reported_on": "2026-02-10",
+              "source": "dei:EntityCommonStockSharesOutstanding", "current": 100,
+              "other_classes": [], "gap": null },
+  "trailing": {
+    "period_start": "2025-01-01", "period_end": "2025-12-31",
+    "operating_cash_flow": { "value": 1100, "gap": null },
+    "capex": { "value": 350, "gap": null },
+    "free_cash_flow": { "value": 750, "gap": null },
+    "dividends_paid": { "value": 300, "gap": null },
+    "buybacks": { "value": 200, "gap": null },
+    "stock_issued": 0, "stock_issued_reported": false,
+    "net_buyback": { "value": 200, "gap": null },
+    "diluted_eps": { "value": null, "gap": "not_reported" },
+    "diluted_shares": { "value": null, "gap": "not_reported" },
+    "ffo": null
+  },
+  "annual_diluted_eps": { "value": 7.4, "gap": null },
+  "market": {
+    "price": 150, "price_currency": "USD",
+    "market_cap": { "value": 15000, "gap": null },
+    "market_cap_brl": { "value": 82500, "gap": null },
+    "price_to_earnings": { "value": 20, "gap": null },
+    "price_to_book": { "value": 3, "gap": null },
+    "ev_to_ebit": { "value": 15.2, "gap": null },
+    "dividend_yield": { "value": 0.02, "gap": null },
+    "shareholder_yield": { "value": 0.033333, "gap": null },
+    "buyback_yield": { "value": 0.013333, "gap": null },
+    "fcf_yield": { "value": 0.05, "gap": null },
+    "price_to_ffo": { "value": null, "gap": "not_reported" }
+  },
+  "usd_brl": { "rate": 5.5, "as_of": "2026-12-01T20:00:00Z" },
+  "properties": null
+}
+```
+
+- `trailing` são os 12 meses de `company.trailing` (os quatro trimestres mais
+  novos, ou o último exercício); `trailing.diluted_eps` só sai quando os 12
+  meses são o exercício. `annual_diluted_eps` é o LPA diluído reportado no
+  último 10-K.
+- `stock_issued_reported: false`: a empresa não declarou emissão no período, e a
+  recompra líquida é a bruta.
+- REIT: `trailing.ffo` = `{ net_income, depreciation, impairment,
+  impairment_reported, gains, gains_reported, value, per_share,
+  dividends_to_ffo, affo, reported }` (`affo` sempre `not_computable`;
+  `reported`: o FFO declarado numa extensão própria do XBRL, ou `null`), e
+  `market.price_to_ffo`. `properties`: `{ count, as_of }` dos imóveis
+  declarados.
+- `shares.gap` `share_classes` (com `other_classes`) ou `foreign_issuer`: o
+  valor de mercado, os múltiplos e os yields sem número.
+- `stale: true`: a última leitura da SEC falhou e os números são os de
+  `synced_at`; `disabled_reason`: a leitura está desligada agora.
+
+### `GET /api/v1/market/us/{symbol}`
+
+O cabeçalho da página de um papel dos EUA (`#/mercado/ativo/AAPL`); pede a
+leitura da SEC. `404` sem cotação nem dado da SEC.
+
+```json
+{ "symbol": "XREIT", "name": "Exemplo Imoveis Trust", "class": "us_reits",
+  "sic_description": "Real Estate Investment Trusts", "reason": null,
+  "asset_id": null,
+  "now": { "price": 54, "currency": "USD", "as_of": "2026-12-01T20:00:00Z",
+           "previous_close": 53, "previous_date": "2026-11-30", "day_change": 0.018868 },
+  "usd_brl": { "rate": 5.5, "as_of": "2026-12-01T20:00:00Z" } }
+```
+
+`class` é a do ativo na carteira da pessoa; fora dela, `us_reits` pelo SIC 6798,
+senão `intl_stocks`. `reason` é o estado da SEC (`pending`, `sec_disabled`,
+`not_in_sec`; `null` com os fundamentos prontos). `now` vem da cotação guardada
+ou, fora da carteira, do provedor na hora (sem gravar); `day_change` é sobre o
+último fechamento guardado antes do dia da cotação.
+
+### Nas outras rotas
+
+- `GET /fundamentals` (a carteira): os papéis dos EUA vêm como `company` com
+  `us`, em vez de `not_listed_on_b3`.
+- `GET /fundamentals/history?symbol=AAPL&class=intl_stocks` (ou `us_reits`):
+  `company` com `cvm_code: null`, `currency`, `reit` e `shares_basis:
+  "cover_of_each_year"` (as ações da capa do 10-K de cada ano); cada ano ganha
+  `us: { free_cash_flow, net_buyback, dividends_paid, diluted_eps, ffo,
+  ffo_per_share, dividends_to_ffo, price_to_ffo }` (`null` na B3).
+- `GET /results`: os papéis dos EUA da carteira entram como `company`, com os
+  trimestres da SEC (`method` `reported` no trimestre que o 10-Q traz;
+  `annual_less_nine_months` no 4º) e `currency: "USD"`. Na B3, `currency:
+  "BRL"`.
+- `GET /compare`: os papéis dos EUA recebem os fundamentos da SEC, em dólar como
+  a cotação (`price_to_earnings` e `price_to_book` dividem dólar por dólar).
+  Motivos novos: `share_classes`, `foreign_issuer`, `sec_disabled`,
+  `not_in_sec` e `gaap_book_value` (o P/VP do REIT dos EUA não fica ao lado do
+  FII: patrimônio a custo histórico). O papel dos EUA comparado fora da carteira
+  fica `pending` (a leitura foi pedida), não `not_tracked`.
+- Respostas automáticas: fontes `sec_annual`, `sec_registry`, `sec_filing`,
+  `us_trading`; unidade `usd`; motivos `sec_disabled`, `no_sec_data`,
+  `no_founding_data_us`, `no_control_data_us`, `no_occupancy_data`,
+  `gaap_book_value`, `no_us_universe` (ver
+  [respostas-automaticas.md](respostas-automaticas.md#eua-a-sec)).
 
 ## Resultados
 
@@ -4957,8 +5309,9 @@ os dois últimos fechamentos.
 Os fundamentos de um papel pelo símbolo, da carteira ou não (a seção da folha
 do ativo e a da página de qualquer ativo): `{ asset: AssetFundamentals, rates }`,
 os mesmos formatos de `GET /fundamentals` (`asset_id` nulo, `000…`, fora da
-carteira). `class`: `br_stocks` ou `br_reits` (outra classe: `422`); sem ela,
-o tipo da tabela do mercado (`404` fora dela).
+carteira). `class`: `br_stocks` ou `br_reits`; `intl_stocks` ou `us_reits` dão
+os fundamentos da SEC ([Fundamentos dos EUA](#fundamentos-dos-eua)); outra
+classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
 
 ### Seguidos: `/api/v1/market/follows`
 

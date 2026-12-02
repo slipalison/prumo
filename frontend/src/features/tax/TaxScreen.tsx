@@ -12,6 +12,7 @@ import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { Term } from "../../components/Term";
+import { AbroadNote, AbroadPanel } from "./AbroadPanel";
 import { CarryforwardPanel } from "./CarryforwardPanel";
 import { CoveragePanel } from "./CoveragePanel";
 import { DeclarationPanel } from "./DeclarationPanel";
@@ -202,6 +203,7 @@ export function TaxScreen() {
           <div className="tax-side">
             {pending.length > 0 && <PendingTransfersPanel pending={pending} />}
             <ExemptionPanel data={months.data} />
+            <AbroadNote year={months.data.year} />
             <SkippedPanel skipped={months.data.skipped} subtitle="O que o Prumo não calculou nos meses, e por quê" />
             {carry.data && <CarryforwardPanel carry={carry.data} />}
           </div>
@@ -244,8 +246,8 @@ export function DeclarationScreen() {
       summary={
         year !== null && (
           <>
-            Ano-calendário {year}, no <Term id="irpf">IRPF</Term> {year + 1}: <Term id="bens-direitos">Bens e Direitos</Term>, rendimentos e
-            renda variável, campo a campo para copiar.
+            Ano-calendário {year}, no <Term id="irpf">IRPF</Term> {year + 1}: <Term id="bens-direitos">Bens e Direitos</Term>, rendimentos,
+            renda variável e o exterior (<Term id="lei-14754">Lei 14.754</Term>), campo a campo para copiar.
           </>
         )
       }
@@ -260,6 +262,7 @@ export function DeclarationScreen() {
       {irpf.data && (
         <>
           <DeclarationPanel irpf={irpf.data} />
+          <AbroadPanel year={irpf.data.year} />
           <Grid cols={2} alignStart>
             <SkippedPanel skipped={irpf.data.skipped} subtitle="O que o Prumo não pôs na declaração, e por quê" />
             <CoveragePanel year={irpf.data.year} />

@@ -91,7 +91,7 @@ fn roic(raw: &Raw) -> Figure {
     nopat.ratio(capital)
 }
 
-fn annual_figures(raw: &Raw, source: FilingRef, holding: bool) -> AnnualFigures {
+pub(super) fn annual_figures(raw: &Raw, source: FilingRef, holding: bool) -> AnnualFigures {
     let ebitda = raw.ebit.add(raw.depreciation);
     let net_debt = raw.gross_debt.sub(raw.cash);
     AnnualFigures {
@@ -145,6 +145,9 @@ pub enum SharesBasis {
     /// O total de hoje da B3, desfeitos os desdobramentos, grupamentos e
     /// bonificações depois da data.
     CurrentAdjustedBySplits,
+    /// EUA: a contagem da capa do 10-K de cada exercício (a primeira depois do
+    /// fim dele), desfeitos os desdobramentos entre o fim e a capa.
+    CoverOfEachYear,
 }
 
 /// O produto dos fatores dos eventos (cotas novas por cota antiga) depois de

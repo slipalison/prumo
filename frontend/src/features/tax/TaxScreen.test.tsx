@@ -82,7 +82,7 @@ describe("Impostos", () => {
     expect(screen.getByRole("note", { name: "Aviso de responsabilidade" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /^Declaração de 2026: / })).toBeInTheDocument();
     expect(document.querySelector(".page-header__summary")).toHaveTextContent(
-      "Ano-calendário 2026, no IRPF 2027: Bens e Direitos, rendimentos e renda variável, campo a campo para copiar.",
+      "Ano-calendário 2026, no IRPF 2027: Bens e Direitos, rendimentos, renda variável e o exterior (Lei 14.754), campo a campo para copiar.",
     );
     expect(screen.queryByRole("table", { name: /^DARF por mês/ })).not.toBeInTheDocument();
   });
@@ -654,6 +654,7 @@ describe("Impostos", () => {
       agribusiness_fund_loss: 0,
       pending_exchange_darf: 0,
       pending_capital_gain_darf: 0,
+      abroad_loss: 0,
     });
     const saved = await within(card).findByRole("list", { name: "Saldo em 1º de janeiro de 2026" });
     expect(saved).toHaveTextContent(/Prejuízo em ações, ETF e BDR: R\$\s1\.500,00/);

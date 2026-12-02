@@ -1,6 +1,10 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { taxApi, taxKeys } from "../../api/tax";
+import { taxAbroadApi, taxAbroadKeys } from "../../api/taxAbroad";
 import type { CarryforwardRequest, DarfCode, TaxMonths } from "../../api/taxTypes";
+
+/** O primeiro ano da Lei 14.754/2023 (efeitos desde 1/1/2024). */
+export const ABROAD_FIRST_YEAR = 2024;
 
 /** Os meses do ano. O livro muda a cada lançamento: nunca fica "fresco". */
 export function useTaxMonths(year: number | null) {
@@ -116,5 +120,19 @@ export function useSaveCarryforward() {
   return useMutation({
     mutationFn: (body: CarryforwardRequest) => taxApi.saveCarryforward(body),
     onSuccess: () => client.invalidateQueries({ queryKey: taxKeys.all }),
+  });
+}
+
+/**
+ * O exterior do ano (Lei 14.754/2023): só nos anos da lei (desde 2024). Fora
+ * deles a tela não pede.
+ */
+export function useTaxAbroad(year: number | null) {
+  return useQuery({
+    queryKey: taxAbroadKeys.year(year ?? 0),
+    queryFn: () => taxAbroadApi.year(year ?? 0),
+    enabled: year !== null && year >= ABROAD_FIRST_YEAR,
+    staleTime: 0,
+    retry: false,
   });
 }

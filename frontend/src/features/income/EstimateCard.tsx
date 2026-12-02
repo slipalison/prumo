@@ -27,6 +27,7 @@ const nameOf = (asset: IncomeEstimateAsset) => asset.symbol ?? asset.display_nam
 const SOURCE = {
   b3: { label: "B3", spoken: "fonte: anúncios da B3" },
   yahoo: { label: "Yahoo", spoken: "fonte: Yahoo" },
+  us_treasury: { label: "Cupom", spoken: "fonte: calendário do título, sem retenção nos EUA" },
 } as const;
 
 /** O que o ⓘ da marca explica: o mesmo texto no painel e na folha. */
@@ -193,7 +194,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
       info={
         <>
           Pelo que cada cota pagou nos últimos 12 meses (pela data ex), com a quantidade de hoje, líquido do IR retido na fonte:
-          o do JCP e, nas ações e REITs dos EUA, os 30% retidos lá. Ações e FIIs vêm dos anúncios da B3; EUA, ETF, BDR e o que a
+          o do JCP e, nas ações e REITs dos EUA, os 30% retidos lá (o juro de Treasury não tem retenção nos EUA). Ações e FIIs vêm dos anúncios da B3; EUA, ETF, BDR e o que a
           B3 não tiver, do Yahoo, que não separa o JCP (numa ação da B3, o valor dele é o bruto). O rótulo ao lado de cada ativo
           diz a fonte. Não é extrato:
           {estimate.updated_at ? ` dados de ${formatRelative(estimate.updated_at)}.` : " ainda sem histórico."}

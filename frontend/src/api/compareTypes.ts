@@ -70,7 +70,14 @@ export type CompareReason =
   | "no_cvm_code"
   | "no_filings"
   | "fund_not_found"
-  | "pending";
+  | "pending"
+  /** EUA (a SEC): classes de ação, emissor estrangeiro (ADR), leitura desligada, papel fora da SEC. */
+  | "share_classes"
+  | "foreign_issuer"
+  | "sec_disabled"
+  | "not_in_sec"
+  /** REIT dos EUA: o valor contábil em US GAAP é custo histórico; o P/VP lado a lado com FII enganaria. */
+  | "gaap_book_value";
 
 export type CompareAsset = {
   /** A escolha como a tela mandou (`PETR4`, `KNRI11:br_reits`). */

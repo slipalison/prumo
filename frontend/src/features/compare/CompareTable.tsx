@@ -16,6 +16,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { TermText } from "../../components/TermText";
 import { termPieces, type TermPiece } from "../../lib/termPieces";
 import { cx } from "../../lib/cx";
+import { moneyIn } from "../../lib/currency";
 import { formatMultiple, formatPercent, formatUSD } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -40,7 +41,7 @@ function formatValue(row: CompareRow, value: number, asset: CompareAsset, money:
       if (asset.currency === "BRL") return money.brl(value);
       return asset.currency === "USD" ? formatUSD(value) : `${value.toLocaleString("pt-BR")} ${asset.currency}`;
     case "money_compact":
-      return money.compact(value);
+      return asset.currency === "BRL" ? money.compact(value) : moneyIn(money, asset.currency).compact(value);
     case "text":
       return String(value);
   }

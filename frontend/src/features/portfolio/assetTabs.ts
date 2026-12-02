@@ -6,10 +6,11 @@ import { paysDividends } from "../../lib/typicalMonths";
  * tem nome à vista, uma aberta por vez, e o endereço guarda a aberta
  * (`?aba=`), para o mapa de "Tudo" apontar direto.
  */
-export type AssetTab = "posicao" | "nota" | "lancamentos" | "fundamentos" | "proventos" | "noticias" | "imoveis";
+export type AssetTab = "posicao" | "titulo" | "nota" | "lancamentos" | "fundamentos" | "proventos" | "noticias" | "imoveis";
 
 export const ASSET_TAB_LABEL: Readonly<Record<AssetTab, string>> = {
   posicao: "Posição",
+  titulo: "Título",
   nota: "Nota",
   lancamentos: "Lançamentos",
   fundamentos: "Fundamentos",
@@ -18,7 +19,7 @@ export const ASSET_TAB_LABEL: Readonly<Record<AssetTab, string>> = {
   imoveis: "Imóveis",
 };
 
-const ORDER: readonly AssetTab[] = ["posicao", "nota", "lancamentos", "fundamentos", "proventos", "noticias", "imoveis"];
+const ORDER: readonly AssetTab[] = ["posicao", "titulo", "nota", "lancamentos", "fundamentos", "proventos", "noticias", "imoveis"];
 
 type TabTarget = Pick<Asset, "asset_class" | "symbol" | "listed_on_b3" | "treasury">;
 
@@ -31,6 +32,8 @@ export function assetTabs(asset: TabTarget): AssetTab[] {
   const covered = asset.asset_class === "br_stocks" || asset.asset_class === "br_reits";
   const has: Record<AssetTab, boolean> = {
     posicao: true,
+    // O Treasury americano: cupom, vencimento, preço limpo e sujo, YTM e duration.
+    titulo: asset.treasury && asset.asset_class === "intl_fixed_income",
     nota: true,
     lancamentos: true,
     fundamentos: covered && asset.symbol !== null,

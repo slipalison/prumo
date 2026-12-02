@@ -6,11 +6,11 @@ import type { Asset } from "../../api/types";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
-import { unitOf } from "../../lib/assetClasses";
+import { isUsTreasury, unitOf } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { parseDecimal } from "../../lib/format";
 import { InfoTip } from "../../components/InfoTip";
-import { isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
+import { isUsFixedIncome, isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 
@@ -26,8 +26,9 @@ type AddIncomeSheetProps = {
 
 const label = (asset: Asset) => asset.symbol ?? asset.display_name;
 
-/** O tipo mais provável para a classe do ativo: FII rende, o resto paga dividendo. */
+/** O tipo mais provável para a classe do ativo: FII rende, o Treasury paga juro (cupom), o resto paga dividendo. */
 function defaultKind(asset: Asset | undefined): IncomeKind {
+  if (asset && isUsTreasury(asset)) return "interest";
   return asset && (asset.asset_class === "br_reits" || asset.asset_class === "us_reits") ? "reit_income" : "dividend";
 }
 
@@ -277,6 +278,9 @@ export function AddIncomeSheet({ open, onClose, assets, today, initialAssetId }:
 
           <PreviewLine preview={preview} />
           {kind === "jcp" && <p className="field__hint">JCP tem IR retido na fonte (17,5% desde 2026; 15% até 2025); o líquido já desconta.</p>}
+          {asset && isUsFixedIncome(asset) && (
+            <p className="field__hint">Juro de título do Tesouro americano: os EUA não retêm imposto (isenção de “portfolio interest”).</p>
+          )}
 
           {create.isError && (
             <p className="form-error" role="alert">

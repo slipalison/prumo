@@ -44,7 +44,7 @@ use crate::domain::tax::rules::{
 use crate::domain::tax::{Instrument, TaxError, YearMonth};
 use crate::domain::tax_book::{
     self, annual_doubts, month_doubts, payer_registry, Book, Counterpart, Doubt, PayerRegistry,
-    Payment, SkipReason, Skipped, TransferDirection,
+    Payment, SkipReason, Skipped, TaxInstrument, TransferDirection,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::store::tax::{DarfPayment, PendingTransfer, StoredCarryforward};
@@ -111,6 +111,9 @@ pub struct CarryforwardRequest {
     pub pending_exchange_darf: Decimal,
     #[serde(default = "zero", deserialize_with = "decimal")]
     pub pending_capital_gain_darf: Decimal,
+    /// O prejuízo das aplicações no exterior (Lei 14.754/2023), § 10.
+    #[serde(default = "zero", deserialize_with = "decimal")]
+    pub abroad_loss: Decimal,
 }
 
 fn zero() -> Decimal {
@@ -661,6 +664,8 @@ pub struct CarryforwardDto {
     pub pending_exchange_darf: Decimal,
     #[serde(with = "decimal_out")]
     pub pending_capital_gain_darf: Decimal,
+    #[serde(with = "decimal_out")]
+    pub abroad_loss: Decimal,
 }
 
 impl CarryforwardDto {
@@ -677,6 +682,7 @@ impl CarryforwardDto {
             agribusiness_fund_loss: value.agribusiness_fund_loss,
             pending_exchange_darf: value.pending_exchange_darf,
             pending_capital_gain_darf: value.pending_capital_gain_darf,
+            abroad_loss: value.abroad_loss,
         }
     }
 }
@@ -969,6 +975,7 @@ fn empty_carryforward(year: i32) -> StoredCarryforward {
         agribusiness_fund_loss: Decimal::ZERO,
         pending_exchange_darf: Decimal::ZERO,
         pending_capital_gain_darf: Decimal::ZERO,
+        abroad_loss: Decimal::ZERO,
     }
 }
 
@@ -1082,7 +1089,14 @@ impl Loaded {
 /// saldo, o IR retido e os DARFs pagos dele.
 pub(crate) async fn load(store: &Store, scope: &TaxScope, today: Date) -> ApiResult<Loaded> {
     let ledger = store.tax_ledger(&scope.portfolios).await?;
-    let book = tax_book::book_for_taxpayer(&ledger.lines, &ledger.foreign_transfers());
+    let mut book = tax_book::book_for_taxpayer(&ledger.lines, &ledger.foreign_transfers());
+    // Os ativos do exterior têm conta própria (Lei 14.754/2023,
+    // `tax_abroad`): não são "não calculado" aqui, e o provento de um deles
+    // já removido não é dividendo brasileiro.
+    let abroad = super::tax_abroad::abroad_keys(store, scope).await?;
+    book.skipped.retain(|s| {
+        !(s.reason == SkipReason::UnsupportedInstrument && abroad.contains(&s.subject))
+    });
 
     let instruments = store.tax_instruments(&scope.portfolios).await?;
     let events = store.tax_incomes(&scope.portfolios, today).await?;
@@ -1094,10 +1108,15 @@ pub(crate) async fn load(store: &Store, scope: &TaxScope, today: Date) -> ApiRes
                 .as_deref()
                 .and_then(parse_ticker)
                 .map(|ticker| ticker.issuer);
+            let instrument = match event.asset_id {
+                Some(id) => instruments.get(&id).copied(),
+                None if abroad.contains(&event.payer_label()) => Some(TaxInstrument::Unsupported),
+                None => None,
+            };
             let payment = Payment {
                 payer: event.payer_label(),
                 kind: event.kind,
-                instrument: event.asset_id.and_then(|id| instruments.get(&id).copied()),
+                instrument,
                 pay_date: event.pay_date,
                 gross: event.gross,
                 withheld: event.withholding,
@@ -1108,7 +1127,9 @@ pub(crate) async fn load(store: &Store, scope: &TaxScope, today: Date) -> ApiRes
         .collect();
     fill_payers(store, &mut payments).await?;
     let payments: Vec<Payment> = payments.into_iter().map(|(payment, _)| payment).collect();
-    let (incomes, income_skipped) = tax_book::incomes(&payments);
+    let (incomes, mut income_skipped) = tax_book::incomes(&payments);
+    income_skipped
+        .retain(|s| !(s.reason == SkipReason::IncomeOutOfScope && abroad.contains(&s.subject)));
 
     let taxpayer = scope.taxpayer.id;
     let stored = store.tax_carryforward(taxpayer).await?;
@@ -1479,6 +1500,7 @@ pub async fn put_carryforward(
         agribusiness_fund_loss: amount("O prejuizo em Fiagro", body.agribusiness_fund_loss)?,
         pending_exchange_darf: amount("O DARF 6015 acumulado", body.pending_exchange_darf)?,
         pending_capital_gain_darf: amount("O DARF 4600 acumulado", body.pending_capital_gain_darf)?,
+        abroad_loss: amount("O prejuizo no exterior", body.abroad_loss)?,
     };
     state
         .store

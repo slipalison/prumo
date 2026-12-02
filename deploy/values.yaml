@@ -116,4 +116,10 @@ egress:
     port: 443
   - host: icons.brapi.dev
     port: 443
+  # fundamentos dos EUA: lista de tickers (www) e submissions/companyfacts
+  # (data) da SEC EDGAR; os pedidos levam o SEC_USER_AGENT (segredo do cluster)
+  - host: www.sec.gov
+    port: 443
+  - host: data.sec.gov
+    port: 443
 versao: 0.1.0

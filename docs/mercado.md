@@ -170,6 +170,22 @@ pelo símbolo e pela classe, `FundamentalsSection`) e a rentabilidade comparada
 do comparador com o CDI e o Ibovespa. Seções novas de outras áreas recebem
 `symbol` e a classe e entram aqui com uma linha.
 
+## Página de um papel dos EUA
+
+`#/mercado/ativo/AAPL` (o endereço que não é ticker da B3 abre a página dos
+EUA; a busca de ticker também abre ações e REITs dos EUA): o preço do Yahoo em
+dólar e em reais (câmbio do dia), a variação sobre o último fechamento, a seção
+Fundamentos com os números da SEC (o FFO primeiro no REIT), o histórico ano a
+ano, os meses em que costuma pagar e a rentabilidade comparada. Abrir a página
+pede a leitura da SEC do papel (em até um minuto); sem `SEC_USER_AGENT`, a
+seção diz que a leitura está desligada. Sem "Seguir" (a lista dos seguidos é a
+da tabela da B3) e sem teto. Contas e limites em
+[fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec); rota em
+[api.md](api.md#get-apiv1marketussymbol).
+
+**Rastreador dos EUA: não entregue**, e por quê (a fonte de preço em lote que
+falta) em [fundamentos.md](fundamentos.md#limites-1).
+
 ## Limites
 
 - **Atraso**: o fechamento é do último pregão publicado (a B3 publica à noite);

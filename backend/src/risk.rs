@@ -161,11 +161,15 @@ fn candidate(view: &AssetView, total: Decimal) -> Candidate<'_> {
     };
     let market = view.asset.market();
     let symbol = price_symbol(view);
-    let pays = market == Market::Treasury
-        && symbol
-            .as_deref()
-            .and_then(Bond::from_symbol)
-            .is_some_and(|bond| rules::pays_before_maturity(bond.kind));
+    // O Treasury americano tem a série de preço modelada pela curva e cupons
+    // no caminho: fica fora do risco por ativo, como o título do Tesouro
+    // Direto que paga juros semestrais.
+    let pays = market == Market::UsTreasury
+        || (market == Market::Treasury
+            && symbol
+                .as_deref()
+                .and_then(Bond::from_symbol)
+                .is_some_and(|bond| rules::pays_before_maturity(bond.kind)));
     let status = match (&symbol, pays) {
         (None, _) => RiskStatus::NoSeries,
         (Some(_), true) => RiskStatus::PaysAlongTheWay,

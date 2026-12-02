@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncomeMonth, IncomePayer } from "../api/incomeTypes";
-import { barGeometry, barsSummary, monthLabel, monthShort, payerSlices, previewAmounts } from "./income";
+import { barGeometry, barsSummary, isUsFixedIncome, isUsListed, monthLabel, monthShort, payerSlices, previewAmounts } from "./income";
 
 const money = (value: number) => `R$ ${value.toFixed(2)}`;
 
@@ -13,6 +13,20 @@ describe("previewAmounts", () => {
   it("dividendo e rendimento de FII não têm IR retido", () => {
     expect(previewAmounts("dividend", 1.1, 10, "2026-03-02")).toEqual({ gross: 11, withholding: 0, net: 11 });
     expect(previewAmounts("reit_income", 0.93, 7, "2026-03-02")).toEqual({ gross: 6.51, withholding: 0, net: 6.51 });
+  });
+
+  it("retenção nos EUA por tipo: 30% no dividendo de ação e de REIT, nada no juro de Treasury", () => {
+    const stock = { asset_class: "intl_stocks", listed_on_b3: false, treasury: false } as const;
+    const reit = { asset_class: "us_reits", listed_on_b3: false, treasury: false } as const;
+    const treasury = { asset_class: "intl_fixed_income", listed_on_b3: false, treasury: false } as const;
+    expect(previewAmounts("dividend", 2, 10, "2026-03-02", undefined, isUsListed(stock))).toEqual({ gross: 20, withholding: 6, net: 14 });
+    expect(previewAmounts("reit_income", 2, 10, "2026-03-02", undefined, isUsListed(reit))).toEqual({ gross: 20, withholding: 6, net: 14 });
+    expect(isUsListed(treasury)).toBe(false);
+    expect(isUsFixedIncome(treasury)).toBe(true);
+    expect(isUsFixedIncome(stock)).toBe(false);
+    expect(previewAmounts("other", 2, 10, "2026-03-02", undefined, isUsListed(treasury))).toEqual({ gross: 20, withholding: 0, net: 20 });
+    // O BDR é da B3: o valor já vem líquido da depositária.
+    expect(isUsListed({ ...stock, listed_on_b3: true })).toBe(false);
   });
 
   it("o IR informado vale mais que a regra do tipo", () => {

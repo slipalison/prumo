@@ -20,6 +20,7 @@ export const EVENT_TYPE_LABEL: Record<AgendaEventType, string> = {
   results: "Resultado",
   material_fact: "Fato relevante",
   notice: "Comunicados e avisos",
+  maturity: "Vencimento",
   market_closed: "Sem pregão",
 };
 
@@ -31,6 +32,7 @@ export const FILTER_ORDER: AgendaEventType[] = [
   "results",
   "material_fact",
   "notice",
+  "maturity",
   "market_closed",
 ];
 
@@ -236,6 +238,7 @@ export function kindPhrase(kind: IncomeKind | null): string {
   if (kind === "jcp") return "no JCP";
   if (kind === "dividend") return "no dividendo";
   if (kind === "reit_income") return "no rendimento";
+  if (kind === "interest") return "no juro";
   return "no provento";
 }
 

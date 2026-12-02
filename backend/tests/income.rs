@@ -16,7 +16,6 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::auth::DevAuthenticator;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
-use prumo::domain::asset_class::Market;
 use prumo::domain::income::{today_in_brazil, IncomeKind, IncomeSource};
 use prumo::domain::portfolio::PortfolioId;
 use prumo::http::{AppState, BuildInfo};
@@ -487,7 +486,7 @@ async fn manual_events_are_calculated_filtered_and_owned(env: &Env, dir: &tempfi
                 amount_per_unit: dec!(0.9),
                 quantity: dec!(10),
                 amounts: prumo::domain::income::amounts(
-                    Market::B3,
+                    prumo::domain::income::Origin::Brazil,
                     IncomeKind::ReitIncome,
                     today(),
                     dec!(0.9),
@@ -1141,7 +1140,7 @@ async fn store_keeps_one_event_per_external_ref(env: &Env) {
         amount_per_unit: dec!(1),
         quantity: dec!(10),
         amounts: prumo::domain::income::amounts(
-            Market::B3,
+            prumo::domain::income::Origin::Brazil,
             IncomeKind::ReitIncome,
             today(),
             dec!(1),

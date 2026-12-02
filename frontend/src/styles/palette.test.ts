@@ -234,7 +234,7 @@ describe("as cores dos eventos da Agenda (styles/agenda.css)", () => {
     { name: "escuro", vars: resolve(new Map([...dark, ...declared(block(agendaCss, ":root"))])) },
     { name: "claro", vars: resolve(new Map([...light, ...declared(block(agendaCss, ":root")), ...declared(block(agendaCss, '[data-theme="light"]'))])) },
   ];
-  const MARKS = ["--agenda-income_record", "--agenda-income_payment", "--agenda-unusual_income", "--agenda-results", "--agenda-material_fact", "--agenda-notice", "--agenda-market_closed"];
+  const MARKS = ["--agenda-income_record", "--agenda-income_payment", "--agenda-unusual_income", "--agenda-results", "--agenda-material_fact", "--agenda-notice", "--agenda-maturity", "--agenda-market_closed"];
 
   it("o tema do sistema claro repete o claro, cor por cor", () => {
     const system = declared(block(agendaCss.slice(agendaCss.indexOf("@media (prefers-color-scheme: light)")), ":root:not([data-theme])"));

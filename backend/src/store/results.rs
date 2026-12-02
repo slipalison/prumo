@@ -31,6 +31,8 @@ pub struct CompanyResults {
     pub holding: bool,
     pub results: QuarterlyResults,
     pub synced_at: Option<OffsetDateTime>,
+    /// A moeda dos valores: `BRL` (CVM) ou a do balanço da SEC (`USD`).
+    pub currency: String,
 }
 
 /// A série mensal de um FII da carteira.
@@ -118,6 +120,7 @@ impl Store {
                             template: m.template,
                             holding: m.holding,
                             synced_at: m.synced_at,
+                            currency: "BRL".to_owned(),
                         }))
                     }
                     AssetFundamentals::Fund(m) => {

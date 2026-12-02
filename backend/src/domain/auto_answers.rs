@@ -259,6 +259,14 @@ pub enum EvidenceSource {
     B3Trading,
     /// Proventos de 12 meses da B3 e o tipo do fundo pelo balanço da CVM.
     FundTypes,
+    /// Balanços anuais (10-K, 20-F) da SEC, em XBRL.
+    SecAnnual,
+    /// O cadastro da empresa na SEC (`submissions`) e o texto do relatório.
+    SecRegistry,
+    /// O 10-K do REIT na SEC (imóveis declarados, valor contábil).
+    SecFiling,
+    /// Volume negociado nos EUA (Yahoo Finance), em reais pelo câmbio do dia.
+    UsTrading,
     /// Nenhuma: o ativo não tem dado público no Prumo.
     None,
 }
@@ -273,6 +281,8 @@ pub enum Unit {
     Multiple,
     /// Reais.
     Brl,
+    /// Dólares.
+    Usd,
     Count,
     Years,
     /// Data ISO (`AAAA-MM-DD`).
@@ -399,6 +409,25 @@ pub enum Reason {
     /// Mais de um imóvel e nenhum com quase toda a receita: a dependência de
     /// inquilino não tem dado.
     NoTenantData,
+    /// Papel dos EUA com a leitura da SEC desligada (sem `SEC_USER_AGENT`).
+    SecDisabled,
+    /// Papel dos EUA que a SEC não tem (fora da lista de tickers, sem 10-K).
+    NoSecData,
+    /// A SEC não publica a data de fundação, e o EDGAR só vai até os anos
+    /// 1990: "30 anos de mercado" fica com a pessoa.
+    NoFoundingDataUs,
+    /// Controle estatal e cliente único só estão no texto do relatório (10-K),
+    /// não no dado estruturado.
+    NoControlDataUs,
+    /// REIT: a SEC não traz a vacância em dado estruturado (a ocupação está no
+    /// texto do 10-K).
+    NoOccupancyData,
+    /// REIT: o valor contábil em US GAAP é custo histórico menos depreciação,
+    /// não o valor de mercado dos imóveis do FII; P/VP abaixo de 1 não quer
+    /// dizer o mesmo.
+    GaapBookValue,
+    /// REIT: não há universo de REITs com DY e tipo para comparar.
+    NoUsUniverse,
 }
 
 /// De onde veio a resposta.
@@ -499,6 +528,53 @@ pub struct CompanyData {
     /// As datas ex dos proventos com valor; `None`: o provedor nunca foi lido
     /// para o símbolo.
     pub dividend_dates: Option<Vec<Date>>,
+    /// De quem é o balanço: CVM (padrão) ou SEC.
+    pub filer: Filer,
+    /// A moeda do balanço da SEC (`USD`; `EUR` em emissor estrangeiro).
+    pub currency: Option<String>,
+}
+
+/// De quem é o balanço da companhia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Filer {
+    #[default]
+    Cvm,
+    Sec,
+}
+
+impl CompanyData {
+    fn source(&self) -> EvidenceSource {
+        match self.filer {
+            Filer::Cvm => EvidenceSource::CvmAnnual,
+            Filer::Sec => EvidenceSource::SecAnnual,
+        }
+    }
+
+    fn agency(&self) -> &'static str {
+        match self.filer {
+            Filer::Cvm => "CVM",
+            Filer::Sec => "SEC",
+        }
+    }
+
+    /// Um valor em dinheiro na moeda do balanço (reais na CVM, dólares na
+    /// SEC; outra moeda vai com o código no rótulo).
+    fn money(&self, label: String, value: Decimal) -> Fact {
+        match (self.filer, self.currency.as_deref()) {
+            (Filer::Cvm, _) => Fact::number(label, value, Unit::Brl),
+            (Filer::Sec, None | Some("USD")) => Fact::number(label, value, Unit::Usd),
+            (Filer::Sec, Some(code)) => {
+                Fact::number(format!("{label} ({code})"), value, Unit::Count)
+            }
+        }
+    }
+
+    fn no_data(&self) -> Reason {
+        match self.filer {
+            Filer::Cvm => Reason::NoCvmData,
+            Filer::Sec => Reason::NoSecData,
+        }
+    }
 }
 
 /// O que se sabe de um FII da B3.
@@ -519,6 +595,8 @@ pub struct FundData {
     /// O DY de 12 meses do fundo e o dos FIIs do mesmo tipo (o rastreador);
     /// `None`: o fundo não está no universo ou não tem tipo.
     pub type_yield: Option<TypeYield>,
+    /// REIT dos EUA (o balanço é da SEC, não o informe da CVM).
+    pub us: bool,
 }
 
 /// Os imóveis de um FII no informe trimestral mais novo.
@@ -599,25 +677,24 @@ fn fund_answer(rule: AutoRule, f: &FundData, today: Date) -> Outcome {
 // ---------------------------------------------------------------------------
 // Ações.
 
-const CVM: EvidenceSource = EvidenceSource::CvmAnnual;
 const WINDOW_LEN: usize = WINDOW as usize;
 
-fn history_fact(have: usize) -> Fact {
-    Fact::count("exercícios na CVM (de 5)", have).key()
+fn history_fact(c: &CompanyData, have: usize) -> Fact {
+    Fact::count(format!("exercícios na {} (de 5)", c.agency()), have).key()
 }
 
 /// O exercício mais novo e os da janela de 5 até ele que a CVM tem, ou por que
 /// não há janela.
 fn window(c: &CompanyData, today: Date) -> Result<(i32, Vec<CompanyYear>), Box<Outcome>> {
     let Some(latest) = c.years.iter().map(|y| y.year).max() else {
-        return Err(Box::new(Outcome::without_data(Reason::NoCvmData)));
+        return Err(Box::new(Outcome::without_data(c.no_data())));
     };
     if latest < today.year() - MAX_FILING_AGE_YEARS {
         return Err(Box::new(Outcome::blank(
             Reason::StaleData,
-            CVM,
+            c.source(),
             Period::years(latest, latest),
-            vec![Fact::year("exercício mais novo na CVM", latest).key()],
+            vec![Fact::year(format!("exercício mais novo na {}", c.agency()), latest).key()],
         )));
     }
     let first = latest - WINDOW + 1;
@@ -638,9 +715,9 @@ fn full_window(c: &CompanyData, today: Date) -> Result<(i32, Vec<CompanyYear>), 
     if years.len() < WINDOW_LEN {
         return Err(Box::new(Outcome::blank(
             Reason::InsufficientHistory,
-            CVM,
+            c.source(),
             Period::years(latest - WINDOW + 1, latest),
-            vec![history_fact(years.len())],
+            vec![history_fact(c, years.len())],
         )));
     }
     Ok((latest, years))
@@ -692,7 +769,7 @@ fn roe_rule(c: &CompanyData, today: Date, threshold: Decimal, no_negative_year: 
     let mut facts = year_facts(&years, Unit::Percent, |y| y.roe);
     if let Some((year, gap)) = missing_year(&years, |y| y.roe) {
         facts.push(Fact::year("ano sem ROE", year).key());
-        return Outcome::blank(gap_reason(gap), CVM, period, facts);
+        return Outcome::blank(gap_reason(gap), c.source(), period, facts);
     }
     let values: Vec<Decimal> = years.iter().filter_map(|y| y.roe.value()).collect();
     let average =
@@ -703,7 +780,7 @@ fn roe_rule(c: &CompanyData, today: Date, threshold: Decimal, no_negative_year: 
         facts.push(Fact::count("anos com ROE negativo", negative).key());
     }
     let yes = average > threshold && (!no_negative_year || negative == 0);
-    Outcome::yes_no(yes, CVM, period, facts)
+    Outcome::yes_no(yes, c.source(), period, facts)
 }
 
 /// Crescimento anual composto entre duas pontas positivas.
@@ -734,9 +811,9 @@ fn growth_rule(c: &CompanyData, today: Date) -> Outcome {
     ) else {
         return Outcome::blank(
             Reason::InsufficientHistory,
-            CVM,
+            c.source(),
             period,
-            vec![history_fact(years.len())],
+            vec![history_fact(c, years.len())],
         );
     };
     let periods = latest - first_year;
@@ -768,19 +845,19 @@ fn growth_rule(c: &CompanyData, today: Date) -> Outcome {
     ends.push((format!("lucro {latest}"), last.net_income));
     facts.extend(
         ends.into_iter()
-            .filter_map(|(label, f)| f.value().map(|v| Fact::number(label, v, Unit::Brl))),
+            .filter_map(|(label, f)| f.value().map(|v| c.money(label, v))),
     );
     let limit = Decimal::new(5, 2);
     let above = |x: Option<Decimal>| x.is_some_and(|v| v > limit);
     if above(revenue) || above(profit) {
-        return Outcome::yes_no(true, CVM, period, facts);
+        return Outcome::yes_no(true, c.source(), period, facts);
     }
     if revenue.is_some() && profit.is_some() {
-        return Outcome::yes_no(false, CVM, period, facts);
+        return Outcome::yes_no(false, c.source(), period, facts);
     }
     // Uma das contas não dá taxa (prejuízo numa ponta, banco sem receita): a
     // outra abaixo de 5% não basta para dizer Não.
-    Outcome::blank(Reason::NotApplicable, CVM, period, facts)
+    Outcome::blank(Reason::NotApplicable, c.source(), period, facts)
 }
 
 fn leverage_not_applicable(c: &CompanyData) -> bool {
@@ -794,7 +871,7 @@ fn leverage_5y_rule(c: &CompanyData, today: Date) -> Outcome {
     };
     let period = Period::years(latest - WINDOW + 1, latest);
     if leverage_not_applicable(c) {
-        return Outcome::blank(Reason::NotApplicable, CVM, period, Vec::new());
+        return Outcome::blank(Reason::NotApplicable, c.source(), period, Vec::new());
     }
     let mut facts = year_facts(&years, Unit::Multiple, |y| y.net_debt_to_ebitda);
     let highest = years
@@ -805,17 +882,17 @@ fn leverage_5y_rule(c: &CompanyData, today: Date) -> Outcome {
         facts.push(Fact::number("maior Dív. líquida/EBITDA", h, Unit::Multiple).key());
     }
     if highest.is_some_and(|h| h >= Decimal::TWO) {
-        return Outcome::yes_no(false, CVM, period, facts);
+        return Outcome::yes_no(false, c.source(), period, facts);
     }
     if years.len() < WINDOW_LEN {
-        facts.push(history_fact(years.len()));
-        return Outcome::blank(Reason::InsufficientHistory, CVM, period, facts);
+        facts.push(history_fact(c, years.len()));
+        return Outcome::blank(Reason::InsufficientHistory, c.source(), period, facts);
     }
     if let Some((year, gap)) = missing_year(&years, |y| y.net_debt_to_ebitda) {
         facts.push(Fact::year("ano sem o indicador", year).key());
-        return Outcome::blank(gap_reason(gap), CVM, period, facts);
+        return Outcome::blank(gap_reason(gap), c.source(), period, facts);
     }
-    Outcome::yes_no(true, CVM, period, facts)
+    Outcome::yes_no(true, c.source(), period, facts)
 }
 
 fn leverage_latest_rule(c: &CompanyData, today: Date) -> Outcome {
@@ -825,21 +902,21 @@ fn leverage_latest_rule(c: &CompanyData, today: Date) -> Outcome {
     };
     let period = Period::years(latest, latest);
     if leverage_not_applicable(c) {
-        return Outcome::blank(Reason::NotApplicable, CVM, period, Vec::new());
+        return Outcome::blank(Reason::NotApplicable, c.source(), period, Vec::new());
     }
     let Some(last) = years.iter().find(|y| y.year == latest) else {
-        return Outcome::without_data(Reason::NoCvmData);
+        return Outcome::without_data(c.no_data());
     };
     match last.net_debt_to_ebitda.value() {
         Some(v) => Outcome::yes_no(
             v < Decimal::TWO,
-            CVM,
+            c.source(),
             period,
             vec![Fact::number("Dív. líquida/EBITDA", v, Unit::Multiple).key()],
         ),
         None => Outcome::blank(
             gap_reason(last.net_debt_to_ebitda.gap().unwrap_or(Gap::NotReported)),
-            CVM,
+            c.source(),
             period,
             Vec::new(),
         ),
@@ -852,17 +929,20 @@ fn profit_rule(c: &CompanyData, today: Date) -> Outcome {
         Err(blank) => return *blank,
     };
     let period = Period::years(latest - WINDOW + 1, latest);
-    let mut facts = year_facts(&years, Unit::Brl, |y| y.net_income);
+    let mut facts: Vec<Fact> = years
+        .iter()
+        .filter_map(|y| y.net_income.value().map(|v| c.money(y.year.to_string(), v)))
+        .collect();
     if let Some((year, gap)) = missing_year(&years, |y| y.net_income) {
         facts.push(Fact::year("ano sem lucro informado", year).key());
-        return Outcome::blank(gap_reason(gap), CVM, period, facts);
+        return Outcome::blank(gap_reason(gap), c.source(), period, facts);
     }
     let positive = years
         .iter()
         .filter(|y| y.net_income.value().is_some_and(|v| v > Decimal::ZERO))
         .count();
     facts.push(Fact::count("anos com lucro (de 5)", positive).key());
-    Outcome::yes_no(positive >= 4, CVM, period, facts)
+    Outcome::yes_no(positive >= 4, c.source(), period, facts)
 }
 
 /// Anos completos entre `from` e `today`.
@@ -875,6 +955,14 @@ pub fn full_years(from: Date, today: Date) -> i32 {
 }
 
 fn founded_rule(c: &CompanyData, today: Date) -> Outcome {
+    if c.filer == Filer::Sec {
+        return Outcome::blank(
+            Reason::NoFoundingDataUs,
+            EvidenceSource::SecRegistry,
+            None,
+            Vec::new(),
+        );
+    }
     let source = EvidenceSource::CvmRegistry;
     let Some(since) = c.constituted_on else {
         return Outcome::blank(Reason::NoRegistrationDate, source, None, Vec::new());
@@ -929,16 +1017,25 @@ fn dividend_rule(c: &CompanyData, today: Date) -> Outcome {
             .is_some_and(|v| v.is_zero())
     });
     if none_distributed {
-        facts.push(Fact::count(
-            "exercícios sem distribuição na DVA (de 5)",
-            WINDOW_LEN,
-        ));
+        let label = match c.filer {
+            Filer::Cvm => "exercícios sem distribuição na DVA (de 5)",
+            Filer::Sec => "exercícios sem dividendo pago no fluxo de caixa da SEC (de 5)",
+        };
+        facts.push(Fact::count(label, WINDOW_LEN));
         return Outcome::yes_no(false, source, period, facts);
     }
     Outcome::blank(Reason::NoDividendData, source, period, facts)
 }
 
 fn control_rule(c: &CompanyData) -> Outcome {
+    if c.filer == Filer::Sec {
+        return Outcome::blank(
+            Reason::NoControlDataUs,
+            EvidenceSource::SecRegistry,
+            None,
+            Vec::new(),
+        );
+    }
     let source = EvidenceSource::CvmRegistry;
     let Some(control) = c
         .share_control
@@ -971,7 +1068,27 @@ fn too_old(reference: Date, today: Date, max_days: i64) -> bool {
     (today - reference).whole_days() > max_days
 }
 
+/// A fonte dos imóveis: o informe trimestral da CVM ou o 10-K do REIT.
+fn property_source(f: &FundData) -> EvidenceSource {
+    if f.us {
+        EvidenceSource::SecFiling
+    } else {
+        EvidenceSource::CvmFundQuarterly
+    }
+}
+
+/// O 10-K sai uma vez por ano: o número de imóveis do REIT vale até ~15 meses.
+const MAX_ANNUAL_AGE_DAYS: i64 = 450;
+
 fn vacancy_rule(f: &FundData, today: Date) -> Outcome {
+    if f.us {
+        return Outcome::blank(
+            Reason::NoOccupancyData,
+            EvidenceSource::SecFiling,
+            None,
+            Vec::new(),
+        );
+    }
     let source = EvidenceSource::CvmFundQuarterly;
     let period = f.vacancy_reference.and_then(Period::day);
     if f.vacancy_reference
@@ -998,6 +1115,14 @@ fn vacancy_rule(f: &FundData, today: Date) -> Outcome {
 }
 
 fn price_to_book_rule(f: &FundData, today: Date) -> Outcome {
+    if f.us {
+        return Outcome::blank(
+            Reason::GaapBookValue,
+            EvidenceSource::SecFiling,
+            None,
+            Vec::new(),
+        );
+    }
     let source = EvidenceSource::CvmFundMonthly;
     let Some((day, close)) = f
         .close
@@ -1027,7 +1152,11 @@ fn price_to_book_rule(f: &FundData, today: Date) -> Outcome {
 }
 
 fn liquidity_rule(f: &FundData) -> Outcome {
-    let source = EvidenceSource::B3Trading;
+    let source = if f.us {
+        EvidenceSource::UsTrading
+    } else {
+        EvidenceSource::B3Trading
+    };
     match f.liquidity_30.value() {
         Some(v) => Outcome::yes_no(
             v > Decimal::from(1_000_000),
@@ -1041,16 +1170,25 @@ fn liquidity_rule(f: &FundData) -> Outcome {
 
 /// Os imóveis do informe, se ele não é velho demais.
 fn fresh_properties(f: &FundData, today: Date) -> Result<PropertyReport, Box<Outcome>> {
-    let source = EvidenceSource::CvmFundQuarterly;
+    let source = property_source(f);
     let Some(report) = f.properties else {
         return Err(Box::new(Outcome::blank(
-            Reason::NoCvmData,
+            if f.us {
+                Reason::NoSecData
+            } else {
+                Reason::NoCvmData
+            },
             source,
             None,
             Vec::new(),
         )));
     };
-    if too_old(report.reference, today, MAX_QUARTERLY_AGE_DAYS) {
+    let max_age = if f.us {
+        MAX_ANNUAL_AGE_DAYS
+    } else {
+        MAX_QUARTERLY_AGE_DAYS
+    };
+    if too_old(report.reference, today, max_age) {
         return Err(Box::new(Outcome::blank(
             Reason::StaleData,
             source,
@@ -1075,7 +1213,7 @@ fn properties_rule(f: &FundData, today: Date) -> Outcome {
     };
     Outcome::yes_no(
         report.count > 5,
-        EvidenceSource::CvmFundQuarterly,
+        property_source(f),
         Period::day(report.reference),
         vec![property_count_fact(report.count).key()],
     )
@@ -1085,7 +1223,7 @@ fn properties_rule(f: &FundData, today: Date) -> Outcome {
 pub const DEPENDENCE_SHARE: Decimal = Decimal::from_parts(9, 0, 0, false, 1);
 
 fn dependence_rule(f: &FundData, today: Date) -> Outcome {
-    let source = EvidenceSource::CvmFundQuarterly;
+    let source = property_source(f);
     let report = match fresh_properties(f, today) {
         Ok(r) => r,
         Err(blank) => return *blank,
@@ -1206,6 +1344,9 @@ pub fn median(values: &[Decimal]) -> Option<Decimal> {
 
 fn yield_rule(f: &FundData) -> Outcome {
     let source = EvidenceSource::FundTypes;
+    if f.us {
+        return Outcome::blank(Reason::NoUsUniverse, source, None, Vec::new());
+    }
     let Some(t) = &f.type_yield else {
         return Outcome::blank(Reason::NoFundType, source, None, Vec::new());
     };

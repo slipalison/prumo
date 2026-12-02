@@ -606,6 +606,9 @@ pub fn incomes(payments: &[Payment]) -> (Vec<Income>, Vec<Skipped>) {
             (PaymentKind::Amortization, _) => Err(SkipReason::IncomeAmortization),
             (PaymentKind::Other, _) => Err(SkipReason::IncomeOther),
             (_, Some(TaxInstrument::Bdr)) => Err(SkipReason::IncomeFromAbroad),
+            // O cupom do Treasury americano é rendimento do exterior (carnê-leão),
+            // fora do IR que o Prumo calcula (`docs/ir.md` § 7).
+            (PaymentKind::Interest, _) => Err(SkipReason::IncomeFromAbroad),
             (PaymentKind::Dividend | PaymentKind::ReitIncome, _) if fund => {
                 Ok(IncomeKind::FundIncome)
             }
@@ -1382,6 +1385,14 @@ mod tests {
             ),
             (
                 payment(PaymentKind::Dividend, Some(TaxInstrument::Bdr)),
+                Err(SkipReason::IncomeFromAbroad),
+            ),
+            (
+                payment(PaymentKind::Interest, Some(TaxInstrument::Unsupported)),
+                Err(SkipReason::IncomeFromAbroad),
+            ),
+            (
+                payment(PaymentKind::Interest, None),
                 Err(SkipReason::IncomeFromAbroad),
             ),
             (

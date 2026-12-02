@@ -11,7 +11,7 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { PriceFlash } from "../../components/PriceFlash";
 import { ScoreBadge } from "../../components/ScoreBadge";
 import { Term } from "../../components/Term";
-import { acceptsB3Listing, CLASS_META, classColor, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
+import { acceptsB3Listing, CLASS_META, classColor, isUsTreasury, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
@@ -331,8 +331,9 @@ function quantityText(asset: Asset, unit: UnitKind, price: string, money: Money)
   return `${money.quantity(asset.quantity, unit === "fraction")} ${noun} · ${price}${averagePrice}`;
 }
 
-/** A linha sob o nome: o Tesouro, o nome do ativo com ticker ou, sem ticker, a quantidade. */
+/** A linha sob o nome: o Tesouro (com o CUSIP no Treasury), o nome do ativo com ticker ou, sem ticker, a quantidade. */
 function subtitleOf(asset: Asset, quantityLine: string): string {
+  if (isUsTreasury(asset)) return `Treasury americano · ${asset.symbol ?? ""}`;
   if (asset.treasury) return "Tesouro Direto";
   return asset.symbol ? asset.display_name : quantityLine;
 }

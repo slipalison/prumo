@@ -21,10 +21,10 @@ use rust_decimal::Decimal;
 use time::{Date, Duration, Weekday};
 use uuid::Uuid;
 
-use super::asset_class::{AssetClass, Market};
+use super::asset_class::AssetClass;
 use super::entitlement::quantity_on;
 use super::fundamentals::FilingKind;
-use super::income::{amounts, IncomeKind, IncomeSource};
+use super::income::{amounts, IncomeKind, IncomeSource, Origin};
 use super::income_auto::{cash_kind, VALUE_TOLERANCE};
 use super::ledger::{Entry, LedgerError};
 use super::tax::calendar::{is_trading_day, Closure};
@@ -51,6 +51,9 @@ pub enum EventKind {
     /// Comunicado ao mercado, aviso aos acionistas ou cotistas, assembleia,
     /// relatório gerencial do FII.
     Notice,
+    /// Vencimento de um título (Treasury americano ou Tesouro Direto): o
+    /// principal volta.
+    Maturity,
 }
 
 /// O que um documento é. O nome vai para o banco e para o JSON.
@@ -220,12 +223,26 @@ pub struct UnusualDetail {
     pub unusual: Unusual,
 }
 
+/// O vencimento de um título da carteira.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaturityDetail {
+    /// A quantidade de hoje (lotes de US$ 100 no Treasury, títulos no
+    /// Tesouro Direto).
+    pub quantity: Decimal,
+    /// Treasury: o valor de face, em dólares.
+    pub face_usd: Option<Decimal>,
+    /// Treasury: o principal que volta, em dólares (TIPS: face × index ratio
+    /// mais recente, com o piso da face).
+    pub principal_usd: Option<Decimal>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Detail {
     Income(IncomeDetail),
     Unusual(UnusualDetail),
     Document(Document),
     Closed(Closure),
+    Maturity(MaturityDetail),
 }
 
 /// Um evento da Agenda.
@@ -383,7 +400,7 @@ pub fn undated_income(
         return Ok(None);
     }
     let kind = cash_kind(&row.label, class);
-    let Ok(values) = amounts(Market::B3, kind, today, row.rate, quantity, None) else {
+    let Ok(values) = amounts(Origin::Brazil, kind, today, row.rate, quantity, None) else {
         return Ok(None);
     };
     Ok(Some(IncomeDetail {
@@ -428,6 +445,8 @@ pub struct Input {
     /// Cada documento com os ativos que ele cita.
     pub documents: Vec<(Vec<Uuid>, Document)>,
     pub closures: Vec<(Date, Closure)>,
+    /// O vencimento de cada título da carteira (ativo, data).
+    pub maturities: Vec<(Uuid, Date, MaturityDetail)>,
 }
 
 fn income_detail(item: &IncomeItem, today: Date, mark: Option<UnusualMark>) -> IncomeDetail {
@@ -545,6 +564,17 @@ pub fn build(input: &Input) -> Vec<Event> {
         }
     }
 
+    for (asset, date, detail) in &input.maturities {
+        if inside(*date) {
+            events.push(Event {
+                date: *date,
+                kind: EventKind::Maturity,
+                assets: vec![*asset],
+                detail: Detail::Maturity(detail.clone()),
+            });
+        }
+    }
+
     events.sort_by(|a, b| {
         (a.date, a.kind, &a.assets, sort_key(&a.detail)).cmp(&(
             b.date,
@@ -562,7 +592,7 @@ fn sort_key(detail: &Detail) -> (Option<Uuid>, String) {
         Detail::Income(i) => (i.income_id, i.per_unit.to_string()),
         Detail::Unusual(u) => (None, u.record_date.to_string()),
         Detail::Document(d) => (None, d.url.clone().unwrap_or_default()),
-        Detail::Closed(_) => (None, String::new()),
+        Detail::Closed(_) | Detail::Maturity(_) => (None, String::new()),
     }
 }
 

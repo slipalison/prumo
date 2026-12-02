@@ -2,6 +2,7 @@ import type { AdoptResult, AutoChange, Evidence, EvidenceFact, EvidenceReason, E
 import type { Asset } from "../../api/types";
 import { isoDay } from "../../lib/dates";
 import { formatDay, formatMultiple, formatPercent, formatScore, plural } from "../../lib/format";
+import { moneyIn } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 
 /*
@@ -33,6 +34,14 @@ export const REASON_TEXT: Record<EvidenceReason, string> = {
   no_fund_type: "o fundo não tem tipo pelo balanço (tijolo, papel, híbrido, fundo de fundos) ou não está no rastreador",
   small_group: "há menos de 10 fundos do mesmo tipo com DY para comparar",
   no_tenant_data: "não há dado público sobre a concentração em inquilino, e nenhum imóvel tem quase toda a receita",
+  sec_disabled: "a leitura da SEC (os balanços das empresas dos EUA) está desligada neste servidor",
+  no_sec_data: "a SEC não tem balanço deste papel",
+  no_founding_data_us: "a SEC não publica a data de fundação, e o EDGAR só vai até os anos 1990",
+  no_control_data_us: "controle estatal e cliente único só aparecem no texto do relatório anual (10-K), não no dado estruturado da SEC",
+  no_occupancy_data: "a SEC não traz a vacância do REIT em dado estruturado (a ocupação está no texto do 10-K)",
+  gaap_book_value:
+    "o patrimônio do REIT em US GAAP é custo menos depreciação, não o valor dos imóveis a mercado como no FII: P/VP abaixo de 1 não quer dizer o mesmo",
+  no_us_universe: "não há um universo de REITs com DY e tipo no Prumo para comparar",
 };
 
 /** A fonte, como se lê na linha do dado. */
@@ -44,6 +53,10 @@ export const SOURCE_TEXT: Record<EvidenceSource, string> = {
   cvm_fund_monthly: "informe mensal do fundo na CVM e fechamento da B3",
   b3_trading: "volume negociado na B3",
   fund_types: "proventos de 12 meses da B3 e tipo do fundo pelo balanço da CVM",
+  sec_annual: "balanços anuais da SEC (10-K)",
+  sec_registry: "cadastro da empresa na SEC",
+  sec_filing: "relatório anual do REIT na SEC (10-K)",
+  us_trading: "volume negociado nos EUA (Yahoo), em reais pelo câmbio do dia",
   none: "sem fonte",
 };
 
@@ -66,6 +79,11 @@ export function factValue(fact: EvidenceFact, money: Money): string {
     case "brl":
       if (!Number.isFinite(n)) return fact.value;
       return Math.abs(n) >= 1_000_000 ? money.compact(n) : money.brl(n);
+    case "usd": {
+      if (!Number.isFinite(n)) return fact.value;
+      const cash = moneyIn(money, "USD");
+      return Math.abs(n) >= 1_000_000 ? cash.compact(n) : cash.perShare(n);
+    }
     case "count":
     case "years":
       return Number.isFinite(n) ? formatScore(n) : fact.value;
@@ -81,7 +99,7 @@ function factPhrase(fact: EvidenceFact, money: Money): string {
   const value = factValue(fact, money);
   // O número de um ano ("2021: 12,4%").
   if (/^\d{4}$/.test(fact.label)) return `${fact.label}: ${value}`;
-  if (fact.unit === "percent" || fact.unit === "multiple" || fact.unit === "brl") return `${fact.label} de ${value}`;
+  if (fact.unit === "percent" || fact.unit === "multiple" || fact.unit === "brl" || fact.unit === "usd") return `${fact.label} de ${value}`;
   return `${fact.label}: ${value}`;
 }
 

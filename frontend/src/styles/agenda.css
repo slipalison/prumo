@@ -12,6 +12,8 @@
   --agenda-material_fact: #fb923c;
   --agenda-notice: #a5b4fc;
   --agenda-market_closed: var(--text-subtle);
+  /* Vencimento de título: o violeta da Renda Fixa Internacional. */
+  --agenda-maturity: #c4b5fd;
   --agenda-cut: #ff9aa5;
   --agenda-increase: #6ee7b7;
 }
@@ -23,6 +25,7 @@
   --agenda-unusual_income: #be185d;
   --agenda-material_fact: #c2410c;
   --agenda-notice: #4338ca;
+  --agenda-maturity: #6d28d9;
   --agenda-cut: #b42335;
   --agenda-increase: #047857;
 }
@@ -33,6 +36,7 @@
     --agenda-unusual_income: #be185d;
     --agenda-material_fact: #c2410c;
     --agenda-notice: #4338ca;
+    --agenda-maturity: #6d28d9;
     --agenda-cut: #b42335;
     --agenda-increase: #047857;
   }
@@ -187,6 +191,11 @@
 .agenda-type--notice,
 .agenda-dot--notice {
   --chip-color: var(--agenda-notice);
+}
+.agenda-chip--maturity,
+.agenda-type--maturity,
+.agenda-dot--maturity {
+  --chip-color: var(--agenda-maturity);
 }
 .agenda-chip--market_closed,
 .agenda-type--market_closed,

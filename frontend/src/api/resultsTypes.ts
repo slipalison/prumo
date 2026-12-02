@@ -47,6 +47,8 @@ export type Comparison = {
 };
 
 export type CompanyResults = {
+  /** A moeda dos valores: `BRL` (CVM) ou a do balanço da SEC (`USD`). */
+  currency?: string;
   name: string;
   template: AccountTemplate;
   holding: boolean;

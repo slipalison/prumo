@@ -3,7 +3,7 @@ import type { Indicator, MarketRow } from "../../api/marketTypes";
 import { navigate } from "../../lib/route";
 import { useMoney } from "../../lib/privacy";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
-import { assetPath, formatIndicator, gapText, opensMarketPage } from "./marketText";
+import { assetPath, formatIndicator, gapText, opensAssetPage } from "./marketText";
 
 /**
  * O valor de um indicador numa célula: o número (R$ pelo olho) ou "—" com o
@@ -28,7 +28,7 @@ export function IndicatorValue({ row, indicator }: Readonly<{ row: Pick<MarketRo
  * A busca de ticker (a mesma do cadastro) que abre a página do ativo. Fora de
  * ações e FIIs da B3, diz que a página não cobre.
  */
-export function MarketSearch({ label = "Abrir um ativo da B3" }: Readonly<{ label?: string }>) {
+export function MarketSearch({ label = "Abrir um ativo da B3 ou dos EUA" }: Readonly<{ label?: string }>) {
   const id = useId();
   const [text, setText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function MarketSearch({ label = "Abrir um ativo da B3" }: Readonly<{ labe
       <SymbolCombobox
         id={id}
         label={label}
-        placeholder="PETR4, KNRI11…"
+        placeholder="PETR4, KNRI11, AAPL…"
         value={text}
         onChange={(next) => {
           setText(next);
@@ -45,8 +45,8 @@ export function MarketSearch({ label = "Abrir um ativo da B3" }: Readonly<{ labe
         }}
         onSelect={(suggestion) => {
           setText("");
-          if (!opensMarketPage(suggestion)) {
-            setNotice("A página cobre ações e FIIs da B3.");
+          if (!opensAssetPage(suggestion)) {
+            setNotice("A página cobre ações e FIIs da B3 e ações e REITs dos EUA.");
             return;
           }
           navigate(assetPath(suggestion.symbol));

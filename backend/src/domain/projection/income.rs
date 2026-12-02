@@ -11,6 +11,9 @@
 //! - **O resto** (ações, FII híbrido ou de fundos, exterior) fica na média
 //!   do que pagou, sem crescimento: a do habitual (até 5 anos) quando há, os
 //!   12 meses quando não.
+//! - **Treasury americano** segue o contrato: o cupom dos próximos 12 meses,
+//!   parado, até o mês do vencimento (`AssetInput::last_month`); depois dele,
+//!   nada.
 //!
 //! Cada mês recebe o peso que o mesmo mês teve nos últimos 12 ([`Shape`]): o
 //! ativo que paga em maio e em novembro continua pagando em maio e em
@@ -57,22 +60,27 @@ pub enum Group {
     BrStocks,
     /// Ação, REIT, ETF ou BDR do exterior.
     Foreign,
+    /// Treasury americano com cupom (Note, Bond, TIPS).
+    UsTreasuries,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
+    pub const ALL: [Group; 6] = [
         Group::PaperReits,
         Group::BrickReits,
         Group::OtherReits,
         Group::BrStocks,
         Group::Foreign,
+        Group::UsTreasuries,
     ];
 
     pub fn driver(self) -> Driver {
         match self {
             Group::PaperReits => Driver::Cdi,
             Group::BrickReits => Driver::Ipca,
-            Group::OtherReits | Group::BrStocks | Group::Foreign => Driver::Flat,
+            Group::OtherReits | Group::BrStocks | Group::Foreign | Group::UsTreasuries => {
+                Driver::Flat
+            }
         }
     }
 
@@ -83,7 +91,9 @@ impl Group {
     }
 
     /// O grupo de um ativo pela classe e pelo tipo de FII (o setor que a CVM
-    /// dá). `None` para o que não paga provento (renda fixa, cripto).
+    /// dá). `None` para o que não paga provento (renda fixa, cripto). Na
+    /// Renda Fixa Internacional, só o Treasury com cupom tem estimativa: ele
+    /// é o grupo dela.
     pub fn of(class: AssetClass, sector: Option<&str>) -> Option<Group> {
         match class {
             AssetClass::BrReits => Some(match sector {
@@ -93,7 +103,8 @@ impl Group {
             }),
             AssetClass::BrStocks => Some(Group::BrStocks),
             AssetClass::IntlStocks | AssetClass::UsReits => Some(Group::Foreign),
-            AssetClass::Crypto | AssetClass::FixedIncome | AssetClass::IntlFixedIncome => None,
+            AssetClass::IntlFixedIncome => Some(Group::UsTreasuries),
+            AssetClass::Crypto | AssetClass::FixedIncome => None,
         }
     }
 }
@@ -175,6 +186,8 @@ pub struct AssetInput {
     /// A renda líquida por mês com a quantidade de hoje: o ponto de partida.
     pub monthly: Decimal,
     pub shape: Shape,
+    /// O último mês com renda (o vencimento do Treasury); `None` = sem fim.
+    pub last_month: Option<YearMonth>,
 }
 
 /// O que a projeção usa além dos ativos.
@@ -263,6 +276,9 @@ pub fn project(
             high: 0.0,
         };
         for (i, slot) in months.iter_mut().enumerate() {
+            if asset.last_month.is_some_and(|last| slot.month > last) {
+                continue;
+            }
             let k = i + 1;
             let base = start
                 * driver_factor(driver, path, k, premises.cdi_trailing)
@@ -315,6 +331,7 @@ mod tests {
             group,
             monthly,
             shape: Shape::uniform(),
+            last_month: None,
         }
     }
 
@@ -343,6 +360,10 @@ mod tests {
             Some(Group::Foreign)
         );
         assert_eq!(Group::of(AssetClass::FixedIncome, None), None);
+        assert_eq!(
+            Group::of(AssetClass::IntlFixedIncome, None),
+            Some(Group::UsTreasuries)
+        );
         assert_eq!(Group::of(AssetClass::Crypto, None), None);
         assert_eq!(Group::PaperReits.driver(), Driver::Cdi);
         assert_eq!(Group::BrickReits.driver(), Driver::Ipca);
@@ -498,5 +519,25 @@ mod tests {
             let by_asset: f64 = result.assets.iter().map(|a| a.base).sum();
             prop_assert!((by_asset - result.totals().1).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn a_treasury_stops_paying_after_its_maturity_month() {
+        let mut bond = asset(Group::UsTreasuries, dec!(100));
+        bond.last_month = Some(YearMonth::of(date!(2027 - 02 - 15)));
+        let result = project(
+            &[bond],
+            &path(0.10, 0.04, 6),
+            IncomePremises {
+                spread: 0.1,
+                cdi_trailing: Some(0.10),
+            },
+        );
+        let paying: Vec<f64> = result.months.iter().map(|m| m.base).collect();
+        // Dezembro, janeiro e fevereiro pagam; de março em diante, nada.
+        assert!(paying[..3].iter().all(|b| (*b - 100.0).abs() < 1e-9));
+        assert!(paying[3..].iter().all(|b| *b == 0.0));
+        assert_eq!(Group::UsTreasuries.driver(), Driver::Flat);
+        assert!(!Group::UsTreasuries.prefers_usual());
     }
 }

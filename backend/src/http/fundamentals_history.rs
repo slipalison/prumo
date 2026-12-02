@@ -114,6 +114,21 @@ pub struct CompanyYearDto {
     pub year: i32,
     /// `null`: a CVM não tem o exercício (um buraco na série).
     pub figures: Option<CompanyYearFiguresDto>,
+    /// EUA: o fluxo de caixa livre, a recompra, o LPA diluído e o FFO do ano.
+    pub us: Option<UsYearDto>,
+}
+
+/// O que só a SEC dá de um exercício.
+#[derive(Debug, Serialize)]
+pub struct UsYearDto {
+    pub free_cash_flow: FigureDto,
+    pub net_buyback: FigureDto,
+    pub dividends_paid: FigureDto,
+    pub diluted_eps: FigureDto,
+    pub ffo: FigureDto,
+    pub ffo_per_share: FigureDto,
+    pub dividends_to_ffo: FigureDto,
+    pub price_to_ffo: FigureDto,
 }
 
 impl CompanyYearDto {
@@ -147,13 +162,19 @@ impl CompanyYearDto {
                     dividend_yield: m.dividend_yield.into(),
                     ev_to_ebit: m.ev_to_ebit.into(),
                 }),
+            us: None,
         }
     }
 }
 
 #[derive(Debug, Serialize)]
 pub struct CompanyHistoryDto {
-    pub cvm_code: i32,
+    /// `null` numa empresa dos EUA.
+    pub cvm_code: Option<i32>,
+    /// A moeda dos valores (`BRL` na B3; `USD` ou a do emissor estrangeiro).
+    pub currency: String,
+    /// REIT dos EUA: o FFO é o número principal (o P/L engana).
+    pub reit: bool,
     pub name: String,
     pub template: Template,
     pub holding: bool,
@@ -229,13 +250,16 @@ pub async fn history(
     _user: CurrentUser,
     ApiQuery(query): ApiQuery<HistoryQuery>,
 ) -> ApiResult<Json<HistoryDto>> {
-    let symbol = symbol_of(&query.symbol)?;
     let class = match query.class.as_deref() {
         None => AssetClass::BrStocks,
         Some(raw) => AssetClass::parse(raw).ok_or_else(|| {
             ApiError::validation("Classe desconhecida (use br_stocks ou br_reits).")
         })?,
     };
+    if super::us_fundamentals::us_class(class) {
+        return us_history(&state, &query.symbol).await;
+    }
+    let symbol = symbol_of(&query.symbol)?;
     let view = views::history(&sources(&state), &symbol, class, OffsetDateTime::now_utc()).await?;
     let mut dto = HistoryDto {
         symbol,
@@ -248,7 +272,9 @@ pub async fn history(
         HistoryView::Company(c) => {
             dto.kind = HistoryKind::Company;
             dto.company = Some(CompanyHistoryDto {
-                cvm_code: c.cvm_code,
+                cvm_code: Some(c.cvm_code),
+                currency: "BRL".to_owned(),
+                reit: false,
                 name: c.name.clone(),
                 template: c.template,
                 holding: c.holding,
@@ -411,4 +437,77 @@ pub async fn holding(
         holding,
         reason,
     }))
+}
+
+/// O histórico ano a ano de um papel dos EUA (a SEC), no mesmo formato.
+async fn us_history(state: &AppState, raw: &str) -> ApiResult<Json<HistoryDto>> {
+    use crate::sec::views::{self as us_views, UsEntry};
+    let symbol = super::us_fundamentals::valid_us_symbol(raw).ok_or_else(|| {
+        ApiError::validation("O simbolo precisa ter de 1 a 12 letras, digitos, ponto ou hifen.")
+    })?;
+    let now = OffsetDateTime::now_utc();
+    state.store.request_sec_symbol(&symbol, now).await?;
+    let today = crate::domain::income::today_in_brazil(now);
+    let entry = us_views::snapshots(
+        &state.store,
+        Some(state.quotes.as_ref()),
+        std::slice::from_ref(&symbol),
+        today,
+    )
+    .await?
+    .remove(&symbol)
+    .unwrap_or(UsEntry::Unsupported(Unsupported::Pending));
+    let mut dto = HistoryDto {
+        symbol: symbol.clone(),
+        kind: HistoryKind::Unsupported,
+        company: None,
+        fund: None,
+        reason: None,
+    };
+    match entry {
+        UsEntry::Unsupported(reason) => dto.reason = Some(reason),
+        UsEntry::Ready(snapshot) => {
+            let years = us_views::history(&sources(state), &snapshot, &symbol, now).await?;
+            let c = &snapshot.company;
+            dto.kind = HistoryKind::Company;
+            dto.company = Some(CompanyHistoryDto {
+                cvm_code: None,
+                currency: c.currency.clone(),
+                reit: c.reit,
+                name: c.filer.name.clone(),
+                template: c.metrics.template,
+                holding: false,
+                shares_basis: SharesBasis::CoverOfEachYear,
+                current_shares: c.shares.current,
+                years: years
+                    .iter()
+                    .map(|y| {
+                        let mut row = CompanyYearDto::new(&y.row, y.market.as_ref());
+                        row.us = y.extra.as_ref().map(|e| {
+                            let ffo = e.ffo.as_ref();
+                            let missing = || {
+                                crate::domain::fundamentals::Figure::missing(
+                                    crate::domain::fundamentals::Gap::NotReported,
+                                )
+                            };
+                            UsYearDto {
+                                free_cash_flow: e.free_cash_flow.into(),
+                                net_buyback: e.net_buyback.into(),
+                                dividends_paid: e.dividends_paid.into(),
+                                diluted_eps: e.diluted_eps.into(),
+                                ffo: ffo.map_or_else(missing, |f| f.value).into(),
+                                ffo_per_share: ffo.map_or_else(missing, |f| f.per_share).into(),
+                                dividends_to_ffo: ffo
+                                    .map_or_else(missing, |f| f.dividends_to_ffo)
+                                    .into(),
+                                price_to_ffo: y.price_to_ffo.into(),
+                            }
+                        });
+                        row
+                    })
+                    .collect(),
+            });
+        }
+    }
+    Ok(Json(dto))
 }

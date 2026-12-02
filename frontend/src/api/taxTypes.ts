@@ -10,6 +10,8 @@ export const TAX_INSTRUMENTS = [
   "crypto",
   "unsupported",
 ] as const;
+import type { AbroadDoubt } from "./taxAbroadTypes";
+
 export type TaxInstrument = (typeof TAX_INSTRUMENTS)[number];
 
 /** Os instrumentos que o IR do Prumo apura. */
@@ -49,7 +51,9 @@ export type Doubt =
   | "spot_stocks_line"
   | "fund_day_trade_withholding"
   | "darf_paid_sheet"
-  | "transfer_between_taxpayers";
+  | "transfer_between_taxpayers"
+  /** O exterior (Lei 14.754/2023), ir.md § 5.16 a 5.22. */
+  | AbroadDoubt;
 
 export type Skipped = {
   subject: string;
@@ -241,6 +245,8 @@ export type CarryforwardValues = {
   agribusiness_fund_loss: number;
   pending_exchange_darf: number;
   pending_capital_gain_darf: number;
+  /** O prejuízo das aplicações no exterior (Lei 14.754/2023, ir.md § 10). */
+  abroad_loss: number;
 };
 
 export type Carryforward = CarryforwardValues & {

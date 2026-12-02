@@ -44,16 +44,32 @@ export function acceptsB3Listing(assetClass: AssetClass): boolean {
 }
 
 /**
+ * O título público com preço do próprio Tesouro, na Renda Fixa Internacional:
+ * o Treasury americano, cadastrado pelo CUSIP e contado em lotes de US$ 100 de
+ * face (docs/treasuries.md).
+ */
+export function isUsTreasury(asset: { asset_class: AssetClass; treasury: boolean }): boolean {
+  return asset.treasury && asset.asset_class === "intl_fixed_income";
+}
+
+/** Onde o título é emitido: "Tesouro Direto" ou "Treasury americano". */
+export function bondVenue(assetClass: AssetClass): string {
+  return assetClass === "intl_fixed_income" ? "Treasury americano" : "Tesouro Direto";
+}
+
+/**
  * A unidade de um ativo: na B3 é cota inteira, seja qual for a classe; o
- * título do Tesouro Direto é fração (de título), mesmo dentro de Renda Fixa.
+ * título do Tesouro Direto é fração (de título), mesmo dentro de Renda Fixa;
+ * o Treasury americano é o lote inteiro de US$ 100 de face.
  */
 export function unitOf(assetClass: AssetClass, listedOnB3: boolean, treasury = false): UnitKind {
-  if (treasury) return "fraction";
+  if (treasury) return assetClass === "intl_fixed_income" ? "unit" : "fraction";
   return listedOnB3 ? "unit" : CLASS_META[assetClass].unit;
 }
 
 /** O substantivo da unidade: ETF e BDR da B3 fora de Ações BR e FIIs são "cotas". */
 export function nounOf(assetClass: AssetClass, listedOnB3: boolean, treasury = false): [string, string] {
+  if (treasury && assetClass === "intl_fixed_income") return ["lote de US$ 100", "lotes de US$ 100"];
   if (treasury) return ["título", "títulos"];
   return listedOnB3 && acceptsB3Listing(assetClass) ? ["cota", "cotas"] : CLASS_META[assetClass].noun;
 }

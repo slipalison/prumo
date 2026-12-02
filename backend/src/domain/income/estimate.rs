@@ -9,7 +9,8 @@
 //!   o valor é o oficial. O Yahoo fica de reserva (a B3 sem o ativo ou fora do
 //!   ar) e é a fonte de EUA, BDR e ETF. O Yahoo não separa JCP de dividendo:
 //!   numa ação da B3 o que vem dele é bruto e líquido ao mesmo tempo. Nos EUA
-//!   o líquido perde os 30% retidos lá ([`US_DIVIDEND_WITHHOLDING_RATE`]).
+//!   o líquido perde o que fica retido lá (30% na ação e no REIT,
+//!   [`super::withholding`]).
 //! - **Base de cotas de hoje.** O valor da B3 é por cota *da época*. Cada
 //!   bonificação, desdobramento ou grupamento com data com no mesmo dia ou
 //!   depois divide o valor (o Yahoo já vem assim: trata bonificação como
@@ -24,8 +25,10 @@
 use rust_decimal::Decimal;
 use time::{Date, Duration, OffsetDateTime};
 
+use super::withholding::Origin;
+pub use super::withholding::{foreign_withholding_rate, US_DIVIDEND_WITHHOLDING_RATE};
 use super::{amounts, jcp_withholding_rate, monthly_estimate, IncomeKind, TRAILING_DAYS};
-use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::asset_class::AssetClass;
 use crate::domain::entitlement::quantity_on;
 use crate::domain::income_auto::{
     cash_kind, ex_date_after, CashAnnouncement, StockAnnouncement, StockEventKind,
@@ -52,22 +55,6 @@ pub const ABOVE_USUAL_RATIO: Decimal = Decimal::from_parts(15, 0, 0, false, 1);
 /// dias são várias rodadas falhando seguidas.
 pub const B3_FRESH_FOR: Duration = Duration::days(3);
 
-/// IR retido na fonte nos EUA sobre o dividendo pago a residente no Brasil:
-/// 30%, porque não há tratado contra a bitributação entre os dois países
-/// (Internal Revenue Code, §§ 871(a) e 1441). Vale para ação e REIT cotados lá
-/// (`Market::Us`). O BDR não: o valor que a B3 e o Yahoo dão para ele já é o
-/// repassado pela depositária, depois do imposto lá fora.
-pub const US_DIVIDEND_WITHHOLDING_RATE: Decimal = Decimal::from_parts(30, 0, 0, false, 2);
-
-/// O imposto retido lá fora sobre o provento de um ativo do mercado `market`:
-/// 30% nos EUA, nada no resto (o IR brasileiro do JCP vem do rótulo da B3).
-pub fn foreign_withholding_rate(market: Market) -> Decimal {
-    match market {
-        Market::Us => US_DIVIDEND_WITHHOLDING_RATE,
-        _ => Decimal::ZERO,
-    }
-}
-
 /// De onde veio o valor por cota de um ativo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,6 +63,9 @@ pub enum EstimateSource {
     B3,
     /// O histórico do Yahoo: bruto, com o JCP misturado ao dividendo.
     Yahoo,
+    /// O calendário do Treasury americano: o cupom dos próximos 12 meses é
+    /// contrato (`domain::us_treasury`), não média do passado.
+    UsTreasury,
 }
 
 /// Um valor bruto e o líquido do IR retido na fonte (o do JCP, os 30% dos EUA).
@@ -180,7 +170,8 @@ pub fn b3_unit_payments(
 
 /// O histórico do Yahoo como pagamentos por cota de hoje, em reais (`rate` é o
 /// câmbio da moeda do histórico). `withholding` é o imposto retido lá fora
-/// ([`foreign_withholding_rate`]): 30% nos EUA. O Yahoo não separa o JCP, então
+/// ([`foreign_withholding_rate`]): 30% na ação e no REIT dos EUA, nada no
+/// Treasury. O Yahoo não separa o JCP, então
 /// numa ação da B3 que caiu na reserva o líquido é o bruto.
 pub fn yahoo_unit_payments(
     points: &[super::DividendPoint],
@@ -376,7 +367,7 @@ pub fn b3_trailing_income(
         }
         let kind = cash_kind(&c.label, class);
         let pay_date = c.pay_date.unwrap_or(today);
-        if let Ok(values) = amounts(Market::B3, kind, pay_date, c.rate, quantity, None) {
+        if let Ok(values) = amounts(Origin::Brazil, kind, pay_date, c.rate, quantity, None) {
             total = total.add(GrossNet {
                 gross: values.gross,
                 net: values.net,

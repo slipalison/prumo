@@ -86,6 +86,20 @@ export const DOUBT_TEXT: Record<Doubt, string> = {
     "Houve day trade de FII ou Fiagro: o 1% retido foi posto no campo do day trade da ficha das ações, porque a ficha de FII não tem esse campo. Confirme com o contador.",
   darf_paid_sheet:
     "Um DARF 6015 só paga as operações comuns, o day trade e os FII do mês, e o programa tem o campo “Imposto pago” nas duas fichas. O Prumo mostra o DARF uma vez, no mês de apuração (o que juntou meses abaixo de 10 reais, no último deles): confirme como repartir.",
+  abroad_codes:
+    "Grupo e código dos bens no exterior (ação e REIT 03/01, ETF 07/09, Treasury 04/02) e o país 249 vieram de guias de corretoras, não da Receita; há guia que põe o REIT em 07/99. Confira no programa do IRPF.",
+  abroad_ptax_previous_day:
+    "Um negócio ou provento caiu em dia sem PTAX (fim de semana ou feriado). A lei manda a cotação “da data do fato gerador” e não diz o que fazer sem ela: o Prumo usou a do último dia útil antes, que aparece ao lado do valor.",
+  abroad_cost_quote:
+    "O custo foi convertido pela PTAX de venda do dia da compra, como mandam a IN RFB 2.180/2024 (art. 57) e a P&R 474. O Perguntas e Respostas da Fazenda sobre a Lei 14.754 (item 21) fala na cotação de compra para o custo. Confirme com o contador.",
+  abroad_average_cost:
+    "O custo de cada venda é o custo médio ponderado em reais. A lei não diz o método para aplicação financeira no exterior (para participação em controlada, fala em custo médio): confirme com o contador.",
+  abroad_credit_with_loss:
+    "A perda do ano comeu parte dos rendimentos que pagaram imposto lá fora. A lei limita a dedução à diferença entre o imposto com e sem cada rendimento, e a ordem muda o resultado: a dedução e o imposto ficam pendentes. Confirme com o contador.",
+  abroad_foreign_tax_field:
+    "O campo “Imposto pago no Exterior” leva o imposto pago “passível de ser deduzido”. O Prumo mostra o retido nos EUA (30%) e, ao lado, quanto dele deduz (até 15% de cada rendimento). Confirme qual dos dois o programa espera.",
+  abroad_accrued_interest:
+    "Na compra de um Treasury entre dois cupons, os juros acumulados vão junto no preço (o preço sujo). O Prumo os somou ao custo de aquisição e tratou o cupom inteiro como juro (15%); a diferença volta como menor ganho na venda ou no vencimento. A lei e a IN não dizem se essa parte abate o primeiro cupom. Confirme com o contador.",
   transfer_between_taxpayers:
     "Ações que vão para a carteira de outro CPF (ou para uma fora do IR) podem ser doação (com ITCMD e, acima do valor declarado, ganho de capital de quem doa), venda fora da bolsa (ganho de capital no GCAP) ou só um acerto de cadastro. O livro não diz qual: o Prumo não calcula imposto sobre o ticker transferido. Confirme com o contador.",
 };
@@ -104,6 +118,13 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   fund_day_trade_withholding: "1% do day trade de FII",
   darf_paid_sheet: "DARF pago em qual ficha",
   transfer_between_taxpayers: "transferência entre titulares",
+  abroad_codes: "códigos dos bens no exterior",
+  abroad_ptax_previous_day: "dia sem PTAX",
+  abroad_cost_quote: "PTAX de venda no custo",
+  abroad_average_cost: "custo médio no exterior",
+  abroad_credit_with_loss: "dedução com perda no ano",
+  abroad_foreign_tax_field: "campo do imposto pago no exterior",
+  abroad_accrued_interest: "juros acumulados na compra do Treasury",
 };
 
 export function monthName(month: number): string {

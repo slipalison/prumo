@@ -35,10 +35,13 @@ pub(crate) mod references;
 mod results;
 mod risk;
 pub(crate) mod tax;
+mod tax_abroad;
 mod tax_program;
 mod taxpayers;
 mod treasury;
 mod typical_months;
+mod us_fundamentals;
+mod us_treasury;
 mod yoc;
 
 use std::collections::HashMap;
@@ -74,6 +77,7 @@ use crate::icons::IconService;
 use crate::income::IncomeService;
 use crate::service::QuoteService;
 use crate::store::Store;
+use crate::us_treasury::UsTreasuryService;
 
 /// Versão e commit, para `/api/v1/info`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +97,8 @@ pub struct AppState {
     pub fundamentals: Arc<FundamentalsService>,
     /// As séries públicas que o comparador busca sob demanda.
     pub history: Arc<dyn HistoryProvider>,
+    /// O Treasury americano: a consulta pelo CUSIP, o preço e os cupons.
+    pub us_treasury: Arc<UsTreasuryService>,
     pub info: Arc<BuildInfo>,
     pub metrics: Option<PrometheusHandle>,
     users: Arc<RwLock<HashMap<String, Uuid>>>,
@@ -117,6 +123,7 @@ impl AppState {
             icons: Arc::new(IconService::disabled(store.clone())),
             fundamentals: Arc::new(FundamentalsService::disabled(store.clone())),
             history: Arc::new(DisabledHistory),
+            us_treasury: Arc::new(UsTreasuryService::disabled(store.clone())),
             store,
             auth,
             quotes,
@@ -167,6 +174,13 @@ impl AppState {
     /// ativo fora da carteira na hora; sem ela, só vale o que está no cache).
     pub fn with_history_provider(mut self, history: Arc<dyn HistoryProvider>) -> Self {
         self.history = history;
+        self
+    }
+
+    /// Usa o serviço do Treasury americano já montado (o `run` o guarda para a
+    /// rodada de hora em hora).
+    pub fn with_us_treasury_service(mut self, service: Arc<UsTreasuryService>) -> Self {
+        self.us_treasury = service;
         self
     }
 
@@ -317,6 +331,9 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             patch(handlers::update_asset).delete(handlers::delete_asset),
         )
         .route("/assets/{id}/references", get(references::asset_references))
+        .route("/assets/{id}/us-treasury", get(us_treasury::asset_treasury))
+        .route("/us-treasuries", post(us_treasury::create))
+        .route("/us-treasuries/{cusip}", get(us_treasury::lookup))
         .route(
             "/checklists/{checklist}/questions",
             post(handlers::add_question),
@@ -381,6 +398,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/market/assets/{symbol}/fundamentals",
             get(market::fundamentals),
         )
+        .route("/market/us/{symbol}", get(us_fundamentals::asset))
         .route("/market/follows", get(market::follows))
         .route(
             "/market/follows/{symbol}",
@@ -432,6 +450,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/tax/months", get(tax::months))
         .route("/tax/irpf/{year}", get(tax::irpf))
         .route("/tax/irpf/{year}/program", get(tax_program::program))
+        .route("/tax/abroad/{year}", get(tax_abroad::abroad))
         .route(
             "/tax/darfs/{year}/{month}/paid",
             post(tax::mark_paid).delete(tax::unmark_paid),

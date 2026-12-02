@@ -3,7 +3,7 @@ import { request } from "./client";
 import type { FundamentalsHistory, HoldingView } from "./fundamentalsHistoryTypes";
 
 /** A classe que diz se o símbolo é companhia (ação) ou FII. */
-export type HistoryClass = "br_stocks" | "br_reits";
+export type HistoryClass = "br_stocks" | "br_reits" | "intl_stocks" | "us_reits";
 
 export const fundamentalsHistoryApi = {
   history: (symbol: string, assetClass: HistoryClass) =>

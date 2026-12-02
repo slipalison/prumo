@@ -208,6 +208,19 @@ seguradora; o detalhe da regra diz em quem não se aplicou e por quê
 (`not_applicable`, ver [analise.md](analise.md)). O ponto de atenção de margem
 líquida baixa e o de crescimento de receita baixo não aparecem para holding.
 
+## Empresas dos EUA
+
+Os papéis dos EUA da carteira entram na mesma tela, com os trimestres da SEC
+([fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec)): o trimestre que o
+10-Q traz pronto (`method: "reported"`), o que sai da diferença dos acumulados
+(`year_to_date_difference`) e o 4º, que sai do 10-K menos os nove meses
+(`annual_less_nine_months`). A comparação com um ano antes é contra o trimestre
+que termina de 350 a 380 dias antes (o ano de 52/53 semanas não fecha na mesma
+data). Os valores vêm em dólar (`currency: "USD"`), com a mesma máscara do olho;
+a entrega (`received_on`) é a data em que a SEC recebeu o documento do fato.
+Banco e seguradora pelo SIC: a linha de cima do banco é a receita líquida de
+juros, e a margem não se aplica.
+
 ## Data de entrega
 
 `received_on` é a data em que a CVM recebeu o documento que fecha o trimestre

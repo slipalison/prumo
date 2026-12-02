@@ -2,6 +2,7 @@ import type { AgendaEvent, AgendaIncome, UnusualMark } from "../../api/agendaTyp
 import { AssetIcon } from "../../components/AssetIcon";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
+import { formatUSD } from "../../lib/format";
 import { KIND_LABEL } from "../../lib/income";
 import { useMoney } from "../../lib/privacy";
 import {
@@ -42,7 +43,21 @@ function incomeLine(income: AgendaIncome, type: AgendaEvent["type"]): string {
 function EventBody({ event }: Readonly<{ event: AgendaEvent }>) {
   const money = useMoney();
   const names = assetNames(event);
-  const { income, unusual, document } = event;
+  const { income, unusual, document, maturity } = event;
+  if (maturity) {
+    const usd = (value: number) => (money.hidden ? "US$ ••••" : formatUSD(value));
+    const detail =
+      maturity.principal_usd !== null && maturity.face_usd !== null
+        ? `O principal volta: ${usd(maturity.principal_usd)} de ${usd(maturity.face_usd)} de face`
+        : "O título vence e o valor de resgate volta";
+    return (
+      <span className="agenda-item__text">
+        <strong>{names}</strong>
+        <span className="muted"> · Vencimento</span>
+        <span className="agenda-item__detail">{detail}</span>
+      </span>
+    );
+  }
   if (income) {
     return (
       <>

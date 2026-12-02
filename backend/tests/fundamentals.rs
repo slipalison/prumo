@@ -599,7 +599,8 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
     assert_eq!(assets[2]["kind"], "fund");
     assert_eq!(assets[2]["fund"]["price_to_book"]["value"], 0.9);
     assert_eq!(assets[2]["fund"]["vacancy_reference_date"], "2026-09-30");
-    assert_eq!(assets[3]["reason"], "not_listed_on_b3");
+    // O papel dos EUA tem os fundamentos da SEC: sem a leitura dela, "buscando".
+    assert_eq!(assets[3]["reason"], "pending");
     assert_eq!(assets[4]["reason"], "exchange_traded_product");
 }
 

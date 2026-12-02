@@ -150,6 +150,8 @@ pub struct CompanyResultsDto {
     pub quarters: Vec<QuarterDto>,
     pub year_ago: Option<ComparisonDto>,
     pub previous_quarter: Option<ComparisonDto>,
+    /// A moeda dos valores: `BRL` (CVM) ou `USD` (SEC).
+    pub currency: String,
 }
 
 impl From<&CompanyResults> for CompanyResultsDto {
@@ -163,6 +165,7 @@ impl From<&CompanyResults> for CompanyResultsDto {
             quarters: c.results.quarters.iter().map(QuarterDto::from).collect(),
             year_ago: c.results.year_ago.as_ref().map(ComparisonDto::from),
             previous_quarter: c.results.previous_quarter.as_ref().map(ComparisonDto::from),
+            currency: c.currency.clone(),
         }
     }
 }
@@ -278,8 +281,31 @@ pub async fn list(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<ResultsDto>> {
-    let by_symbol = state.store.results_for_scope(&scope).await?;
+    let mut by_symbol = state.store.results_for_scope(&scope).await?;
     let portfolio = service::portfolio(&state.store, user.id, &scope).await?;
+    // Os papéis dos EUA: os trimestres da SEC (10-Q e o 4º pelo 10-K).
+    let today = crate::domain::income::today_in_brazil(OffsetDateTime::now_utc());
+    let us = super::us_fundamentals::for_assets(&state, &portfolio, today).await?;
+    for view in &portfolio.assets {
+        let (Some(symbol), Some(entry)) = (view.asset.symbol.as_ref(), us.get(&view.asset.id))
+        else {
+            continue;
+        };
+        let results = match entry {
+            crate::sec::views::UsEntry::Ready(s) => {
+                AssetResults::Company(Box::new(CompanyResults {
+                    name: s.company.filer.name.clone(),
+                    template: s.company.metrics.template,
+                    holding: false,
+                    results: s.company.quarters.clone(),
+                    synced_at: s.synced_at,
+                    currency: s.company.currency.clone(),
+                }))
+            }
+            crate::sec::views::UsEntry::Unsupported(reason) => AssetResults::Unsupported(*reason),
+        };
+        by_symbol.insert(symbol.clone(), results);
+    }
     let total = portfolio.total_value;
     let mut held: Vec<(Uuid, &str, Decimal)> = Vec::new();
     for view in &portfolio.assets {

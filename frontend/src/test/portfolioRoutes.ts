@@ -30,6 +30,7 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/screen",
   "/market/assets/{symbol}",
   "/market/assets/{symbol}/fundamentals",
+  "/market/us/{symbol}",
   "/market/follows",
   "/market/follows/{symbol}",
   "/market/screens",
@@ -39,6 +40,7 @@ export const PERSON_ROUTES: readonly string[] = [
   "/imports/b3/institutions",
   "/taxpayers",
   "/taxpayers/{id}",
+  "/us-treasuries/{cusip}",
 ];
 
 /**
@@ -55,6 +57,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/portfolio/month"],
   ["GET", "/portfolio/day-reference"],
   ["GET", "/assets/{id}/references"],
+  ["GET", "/assets/{id}/us-treasury"],
   ["GET", "/contributions"],
   ["GET", "/transactions"],
   ["GET", "/income"],
@@ -93,6 +96,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/tax/months"],
   ["GET", "/tax/irpf/{year}"],
   ["GET", "/tax/irpf/{year}/program"],
+  ["GET", "/tax/abroad/{year}"],
   ["POST", "/tax/darfs/{year}/{month}/paid"],
   ["DELETE", "/tax/darfs/{year}/{month}/paid"],
   ["GET", "/tax/darfs/{year}/{month}/late"],

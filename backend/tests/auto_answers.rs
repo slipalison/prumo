@@ -418,16 +418,22 @@ async fn the_cache_follows_the_data_and_only_fills_what_the_person_left_blank() 
     let pending = &before["auto_answers"][id_of(&questions, "roe")];
     assert!(pending["answer"].is_null());
     assert_eq!(pending["evidence"]["reason"], "pending");
-    // O papel do exterior não tem checklist de ações? Tem (Ações do exterior):
-    // fica sem resposta, fora da B3.
+    // O papel dos EUA (Ações Internacionais) responde pela SEC: antes da
+    // primeira leitura dela, fica "buscando", com o mesmo checklist de ações.
     let abroad = asset(&app, "FAKEX").await;
     let outside = &abroad["auto_answers"][id_of(&questions, "roe")];
-    assert_eq!(outside["evidence"]["reason"], "not_listed_on_b3");
+    assert_eq!(outside["evidence"]["reason"], "pending");
 
     let service = AutoAnswerService::new(db.store.clone());
     let report = service.refresh(now).await.unwrap();
     assert!(report.ran);
-    assert_eq!(report.symbols, 1);
+    // A ação da B3 e a dos EUA (esta sem a SEC lida: sem resposta, buscando).
+    assert_eq!(report.symbols, 2);
+    let abroad = asset(&app, "FAKEX").await;
+    assert_eq!(
+        abroad["auto_answers"][id_of(&questions, "roe")]["evidence"]["reason"],
+        "pending"
+    );
     assert_eq!(report.changed, 0, "a primeira resposta não é mudança");
     // Nada mudou no dado: a conferência seguinte não recalcula.
     assert!(!service.refresh(now).await.unwrap().ran);

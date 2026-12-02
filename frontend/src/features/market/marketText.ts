@@ -152,7 +152,13 @@ export function assetPath(symbol: string): string {
   return `mercado/ativo/${encodeURIComponent(symbol.toUpperCase())}`;
 }
 
-/** Só ações e FIIs da B3 têm página: a busca do cadastro também traz EUA e cripto. */
+/** Só ações e FIIs da B3 entram no rastreador e nos seguidos: a busca do cadastro também traz EUA e cripto. */
 export function opensMarketPage(suggestion: SymbolSuggestion): boolean {
   return suggestion.listed_on_b3 && (suggestion.suggested_class === "br_stocks" || suggestion.suggested_class === "br_reits");
+}
+
+/** A página do ativo cobre também ações e REITs dos EUA (os fundamentos da SEC). */
+export function opensAssetPage(suggestion: SymbolSuggestion): boolean {
+  const us = !suggestion.listed_on_b3 && (suggestion.suggested_class === "intl_stocks" || suggestion.suggested_class === "us_reits");
+  return opensMarketPage(suggestion) || us;
 }

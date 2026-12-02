@@ -138,6 +138,7 @@ externa.
 | `results` (Resultado) | a entrega | ITR/DFP da companhia; demonstrações e informe trimestral do FII |
 | `material_fact` (Fato relevante) | a entrega | IPE; Fundos.NET |
 | `notice` (Comunicados e avisos) | a entrega | comunicado, aviso, assembleia, relatório gerencial |
+| `maturity` (Vencimento) | o vencimento | título da carteira com posição: Treasury americano (`docs/treasuries.md`) ou Tesouro Direto |
 | `market_closed` (Sem pregão) | o dia | calendário de pregões |
 
 ### Proventos
@@ -159,6 +160,12 @@ externa.
   repete.
 - Com os proventos automáticos **desligados**, a Agenda mostra o que está na
   Renda (o que a pessoa lançou ou importou) e os "a definir".
+
+- **O cupom do Treasury americano** é provento da Renda (tipo `interest`,
+  origem `us_treasury`, sem a retenção de 30%): aparece só no pagamento (o
+  registro do Fed não tem data ex). O **vencimento** do título é um evento
+  próprio, com o valor de face e o principal que volta, em dólar
+  ([`treasuries.md`](treasuries.md#renda-e-agenda)).
 
 ### Documentos
 

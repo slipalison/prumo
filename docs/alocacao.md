@@ -147,6 +147,7 @@ A unidade vem do **mercado** do ativo, não da classe:
 | B3 (ações, FIIs, ETFs, BDRs) e bolsa americana | inteira, arredondada para baixo |
 | Cripto | até 8 casas |
 | Título do Tesouro Direto | centésimos de título (0,01) |
+| Treasury americano | lote inteiro de US$ 100 de face |
 | Renda fixa por valor | centavos |
 
 O **título do Tesouro Direto** é Renda Fixa na carteira (a meta e a fatia são
@@ -157,6 +158,12 @@ baixo, e o que sobra do arredondamento (no máximo um centésimo de título,
 algo como R$ 25 num título de R$ 2.500) entra no troco ou vai para o ativo
 fracionável mais atrasado. Não modela o valor mínimo de compra do Tesouro
 (R$ 30): quem monta o aporte confere na hora de comprar.
+
+O **Treasury americano** (Renda Fixa Internacional, `docs/treasuries.md`)
+conta em **lotes de US$ 100 de valor de face**, inteiros: o Tesouro americano
+emite em múltiplos de US$ 100 e o preço do mercado é cotado "por 100 de face".
+O motor compra lotes inteiros pelo valor do lote em reais (preço sujo × index
+ratio × câmbio), como uma cota da B3; o pedido mínimo da corretora não entra.
 
 Quase sempre o mercado é o natural da classe. A exceção é o ativo marcado como
 negociado na B3 (`listed_on_b3`) fora de Ações Nacionais e FIIs: um ETF de

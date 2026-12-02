@@ -3,6 +3,8 @@
 Os indicadores fundamentalistas de cada empresa e de cada FII da carteira, de
 fontes públicas e gratuitas: os **dados abertos da CVM** e, para ligar o
 ticker à companhia e contar as ações, a **página pública do emissor na B3**.
+As ações e os REITs dos EUA vêm da **SEC** (EDGAR), com as mesmas contas e as
+fórmulas próprias de lá ([seção EUA](#eua-ações-e-reits-pela-sec)).
 Servem à folha do ativo (seção "Fundamentos", o histórico ano a ano e o
 desconto de holding) e à Análise da carteira (dimensão Qualidade, pontos de
 atenção e o Graham), que os consome pelo contrato do fim deste arquivo.
@@ -762,6 +764,262 @@ formulário da investida troca as dela) e o capital das duas
 (`cvm_share_capital`). Do FCA, os códigos de todas as companhias
 (`cvm_tickers`, ~1.500 linhas). Companhia nova na carteira relê o FRE.
 
+## EUA: ações e REITs pela SEC
+
+As mesmas análises da B3 — Fundamentos (12 meses), histórico ano a ano,
+resultados trimestrais, página do ativo, comparador e respostas automáticas —
+para **Ações Internacionais** (`intl_stocks`) e **REITs** (`us_reits`)
+negociados nos EUA, com o que as empresas entregam à **SEC** (EDGAR) em XBRL.
+BDR e ETF negociados na B3 continuam fora (não entregam balanço à CVM nem à SEC
+pelo ticker da B3).
+
+O código: regra pura em `backend/src/domain/fundamentals/us.rs` (com
+`us/concepts.rs`, os conceitos XBRL de cada conta), a leitura dos arquivos e a
+tarefa em `backend/src/sec/` (`parse.rs`, `client.rs`, `mod.rs`), a junção com
+preço, proventos e câmbio em `sec/views.rs`, as respostas automáticas em
+`sec/answers.rs`, o banco em `store/us_fundamentals.rs` (migração 0048) e as
+rotas em `http/us_fundamentals.rs` (contrato em
+[api.md](api.md#fundamentos-dos-eua)). Na tela,
+`features/fundamentals/UsFundamentals.tsx` e `features/market/UsAssetScreen.tsx`.
+
+### Fontes
+
+Conferidas em 02/12/2026 (respondem 200 com o `User-Agent` de contato):
+
+| Arquivo | Endereço | O que o Prumo usa |
+|---|---|---|
+| Lista de tickers | `www.sec.gov/files/company_tickers.json` | ticker → CIK (~10 mil linhas), trocada inteira uma vez por dia |
+| Cadastro | `data.sec.gov/submissions/CIK##########.json` | nome, SIC (e a descrição), fim do exercício, todos os tickers do CIK, o formulário anual mais novo (10-K, 20-F ou 40-F) |
+| Fatos XBRL | `data.sec.gov/api/xbrl/companyfacts/CIK##########.json` | os fatos dos conceitos da conta, das taxonomias `us-gaap`, `ifrs-full`, `dei` e `srt`, dos formulários 10-K, 10-Q, 20-F e 40-F (com as emendas `/A`) |
+
+**Hosts novos: `www.sec.gov` e `data.sec.gov`** (para o `egress` do deploy).
+
+**Identificação.** A política de acesso justo da SEC exige um `User-Agent` com
+nome e contato e no máximo 10 pedidos por segundo. O valor vem da variável
+**`SEC_USER_AGENT`** ("Nome Sobrenome contato@exemplo.com"), lida como segredo
+(nunca vai a log nem ao repositório). **Sem ela, a tarefa não pede nada** e
+grava o motivo (`sec_sources.disabled_reason`); a tela diz "a leitura da SEC
+está desligada neste servidor" (`reason: "sec_disabled"`). O mesmo com
+`FUNDAMENTALS_ENABLED=false`. O pedido sai pelo `http_client()` do app, com o
+`User-Agent` trocado só nos pedidos à SEC, um a cada 250 ms por réplica (duas
+réplicas: no máximo 8 por segundo).
+
+### Quando busca, e o quanto baixa
+
+- **Quem:** os papéis dos EUA de alguma carteira (Ações Internacionais e REITs
+  fora da B3), os seguidos e os **abertos na página do ativo** (ou no comparador,
+  ou no histórico) nos últimos 30 dias (`sec_requests`). Abrir a página pede a
+  leitura; a tarefa confere a cada **minuto** quem está pedindo e lê em seguida.
+- **Uma vez por dia por empresa** (20 h), com GET condicional na `companyfacts`
+  (`ETag` e `Last-Modified`; a SEC responde 304 quando nada mudou). O
+  `submissions` (~100 KB a 1 MB) vem inteiro. No máximo 40 empresas por volta;
+  as nunca lidas primeiro.
+- **O tamanho:** a `companyfacts` de uma empresa grande tem de 3 a 20 MB (a da
+  Realty Income, 3,3 MB); a leitura pula os conceitos fora da lista sem montar a
+  árvore na memória, e guarda só os fatos da conta, um por conceito, unidade e
+  período (algumas centenas a poucos milhares de linhas por empresa em
+  `sec_facts`).
+- **Falha não quebra nada:** o gravado continua valendo, a falha fica em
+  `sec_companies.last_error` (a tela diz "a última leitura da SEC não deu certo:
+  os números são os da leitura de …") e a próxima tentativa vem em 6 h. A SEC
+  respondendo 404 na `companyfacts` (ETF, fundo, empresa sem XBRL) vira
+  `not_in_sec`.
+- **Duas réplicas:** cada empresa e a lista são reservadas no banco
+  (`claimed_until`), e a gravação é uma transação com `pg_advisory_xact_lock`.
+- **Nada vai à SEC na hora da tela.** A conta é feita na leitura, do que está
+  gravado: mudar a regra não pede baixar de novo.
+
+### O período é o do próprio fato
+
+- **Reapresentação:** o mesmo conceito, na mesma unidade e no mesmo período,
+  vem de vários documentos (o 10-K repete o ano anterior; o 10-Q, o trimestre do
+  ano anterior). Vale o **entregue por último** (`filed`; empate, o número do
+  documento) — `latest_facts`.
+- **O campo `fy` da SEC não é o exercício do fato**: é o do documento que o
+  trouxe (o trimestre de 2023 repetido no 10-Q de 2025 vem com `fy` 2025). O
+  Prumo usa só `start` e `end` do fato.
+- **Exercício:** um período de 350 a 380 dias do lucro (ou da receita) — o ano
+  de 52 ou 53 semanas (a Apple fecha no último sábado de setembro) entra. O
+  exercício é o **ano do fim** (como na CVM); o que fecha na primeira semana de
+  janeiro é do ano anterior. Período de transição (10-KT) que se sobrepõe a outro
+  fica de fora.
+- **Trimestre:** um período de 80 a 100 dias. O 10-Q traz o trimestre e o
+  acumulado; o caixa operacional e os outros fluxos de caixa vêm **só
+  acumulados** e saem da diferença (acumulado − acumulado anterior). O **4º
+  trimestre não tem 10-Q**: sai do exercício do 10-K menos o acumulado de 9
+  meses (ou menos os três trimestres). A tela de resultados diz como cada um saiu
+  (`method`: `reported`, `year_to_date_difference`, `annual_less_nine_months`).
+- **Os 12 meses** são a **soma dos quatro trimestres mais novos que se
+  encaixam** (cada um começa no dia seguinte ao fim do anterior) e terminam
+  depois do último exercício; o balanço é o do fim do último trimestre. Sem os
+  quatro, os 12 meses são o último exercício. As datas dizem qual.
+- **Unidades:** dinheiro na moeda do balanço (a do lucro mais novo: `USD`; no
+  emissor estrangeiro, `EUR`, `TWD`...), ações em `shares`, LPA em
+  `<moeda>/shares`. Fato em outra moeda que não a do balanço não entra.
+
+### Contas
+
+Cada conta é o **primeiro conceito da lista que a empresa declara no período**
+(a lista inteira em `us/concepts.rs`). As da CVM passam pelas mesmas funções
+(`Raw` → ROE, margens, ROIC, payout, CAGR, anos com lucro):
+
+| Medida | US GAAP (`us-gaap:`) | IFRS (`ifrs-full:`) |
+|---|---|---|
+| Receita | `Revenues`, `RevenueFromContractWithCustomerExcludingAssessedTax`, `…IncludingAssessedTax`, `SalesRevenueNet`… | `Revenue`, `RevenueFromContractsWithCustomers` |
+| Resultado bruto | `GrossProfit` | `GrossProfit` |
+| EBIT | `OperatingIncomeLoss` | `ProfitLossFromOperatingActivities` |
+| Lucro antes do IR | `IncomeLossFromContinuingOperationsBeforeIncomeTaxes…` | `ProfitLossBeforeTax` |
+| IR | `IncomeTaxExpenseBenefit`, **com o sinal trocado** (na SEC a despesa é positiva; na DRE da CVM, negativa) | `IncomeTaxExpenseContinuingOperations` |
+| Lucro dos controladores | `NetIncomeLoss` (já é o da controladora no US GAAP), `ProfitLoss` | `ProfitLossAttributableToOwnersOfParent`, `ProfitLoss` |
+| D&A | `DepreciationDepletionAndAmortization`, `DepreciationAmortizationAndAccretionNet`, `DepreciationAndAmortization` | `DepreciationAndAmortisationExpense` |
+| Caixa operacional | `NetCashProvidedByUsedInOperatingActivities` | `CashFlowsFromUsedInOperatingActivities` |
+| Capex | `PaymentsToAcquirePropertyPlantAndEquipment`, `PaymentsToAcquireProductiveAssets` | `PurchaseOfPropertyPlantAndEquipment…` |
+| Dividendos pagos | `PaymentsOfDividendsCommonStock`, `PaymentsOfDividends` | `DividendsPaidClassifiedAsFinancingActivities` |
+| Recompra / emissão | `PaymentsForRepurchaseOfCommonStock` / `ProceedsFromIssuanceOfCommonStock` | `PaymentsToAcquireOrRedeemEntitysShares` / `ProceedsFromIssuingShares` |
+| Patrimônio (controladores / total) | `StockholdersEquity` / `…IncludingPortionAttributableToNoncontrollingInterest` | `EquityAttributableToOwnersOfParent` / `Equity` |
+| Dívida bruta | longo prazo (`LongTermDebtNoncurrent`) + corrente (`DebtCurrent`, ou `LongTermDebtCurrent` + `CommercialPaper` + `ShortTermBorrowings`); sem as duas, `LongTermDebt` | `NoncurrentPortionOfNoncurrentBorrowings` + `CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings` |
+| Caixa e aplicações | `CashAndCashEquivalentsAtCarryingValue` + `ShortTermInvestments` (ou `MarketableSecuritiesCurrent`) | `CashAndCashEquivalents` |
+| Ações | `dei:EntityCommonStockSharesOutstanding` (capa do documento); sem ela, `CommonStockSharesOutstanding` | a mesma da capa |
+
+- **Dívida sem conceito nenhum é "não declarada", nunca zero:** a
+  `companyfacts` só traz as taxonomias padrão; a empresa que declara a dívida
+  num conceito próprio (extensão) fica com a dívida líquida e a dívida ÷ EBITDA
+  sem número (`not_reported`).
+- **Plano de contas pelo SIC:** banco e corretora (SIC 6000–6299) e seguradora
+  (6311, 6321, 6331, 6351, 6361, 6399) recebem os mesmos "não se aplica" da CVM
+  (`financial_template`: receita, margens, EBIT, dívida). Plano de saúde (6324)
+  e corretor de seguros (6411) têm receita de verdade e ficam no plano comercial.
+  Na tela de resultados, a linha de cima do banco é a receita líquida de juros
+  (`InterestIncomeExpenseNet`).
+- **Holding** não existe na régua dos EUA (o setor de participações é do
+  cadastro da CVM): `holding` é sempre `false`.
+
+### Fórmulas próprias dos EUA
+
+| Medida | Fórmula | Fonte |
+|---|---|---|
+| **FFO** (REIT) | lucro dos acionistas ordinários (`NetIncomeLossAvailableToCommonStockholdersBasic`; sem ele, `NetIncomeLoss`) + depreciação e amortização + impairment de imóveis (`ImpairmentOfRealEstate`) − ganho na venda de imóveis (`GainLossOnSaleOfProperties`, `GainsLossesOnSalesOfInvestmentRealEstate`) | Nareit, *Funds From Operations White Paper* (restatement de 2018): "net income (GAAP), excluding gains (or losses) from sales of certain real estate assets [...] and impairment write-downs of certain real estate assets [...], plus depreciation and amortization related to real estate" |
+| FFO por ação | FFO ÷ ações diluídas médias do período (`WeightedAverageNumberOfDilutedSharesOutstanding`; nos 12 meses, a do trimestre mais novo) | a base que os REITs usam no FFO por ação diluído |
+| **P/FFO** | valor de mercado ÷ FFO dos 12 meses | o "P/L dos REITs" |
+| Dividendos ÷ FFO | dividendos pagos ÷ FFO (acima de 100%: pagou mais do que a operação gerou) | — |
+| **AFFO** | **não calculado** (`not_computable`): pede o capex de manutenção e o ajuste do aluguel linear, que cada REIT define e que o dado estruturado não separa; qualquer número seria chute | — |
+| **Recompra líquida** | pagamentos de recompra − emissão de ações (do fluxo de caixa) | — |
+| **Shareholder yield** | (dividendos pagos + recompra líquida dos 12 meses) ÷ valor de mercado; `buyback_yield` = só a recompra líquida ÷ valor de mercado | Meb Faber, *Shareholder Yield* (2013); Faber soma também a redução de dívida, o Prumo fica com o que vai ao acionista: dividendos + recompra líquida |
+| **Fluxo de caixa livre** | caixa operacional − capex (compra de imobilizado) | — |
+| **FCF yield** | fluxo de caixa livre dos 12 meses ÷ valor de mercado | — |
+| LPA diluído | `EarningsPerShareDiluted` **como a empresa reporta**, do último exercício (o do 4º trimestre não é reportado e a soma dos trimestres não é o do ano) | 10-K |
+| Valor de mercado | preço do Yahoo (o mesmo da carteira) × ações da capa levadas a hoje pelos desdobramentos depois da data delas; em reais pelo câmbio do dia (`USDBRL=X`) | — |
+| P/L, P/VP, EV/EBIT, DY | as da B3: valor de mercado ÷ lucro dos 12 meses; ÷ patrimônio dos controladores; (valor de mercado + dívida líquida) ÷ EBIT; proventos por ação do Yahoo com data ex nos 365 dias ÷ preço | — |
+
+- **Impairment e ganho que a empresa não declarou contam como zero** (nenhuma
+  baixa no ano não vira fato), e a tela diz "não declarado (zero)". O mesmo com a
+  emissão de ações na recompra líquida ("emissão não declarada: recompra bruta").
+- **A depreciação** é a do conceito de D&A da empresa: inclui a de móveis e
+  equipamentos, que a Nareit tira (na Realty Income, US$ 2,9 milhões de US$ 2,4
+  bilhões).
+- **O FFO da própria empresa**: os REITs publicam o FFO no release (8-K) e no
+  texto do 10-K, quase nunca em XBRL. A `companyfacts` **só traz as taxonomias
+  padrão** (`us-gaap`, `ifrs-full`, `dei`, `srt`), então o FFO numa extensão
+  própria não costuma vir. Quando vier (conceito de extensão com
+  `FundsFromOperations` no nome), a tela mostra os dois e diz que o principal é
+  o calculado pela definição da Nareit (`ffo.reported`).
+- **No REIT, o P/L engana**: a depreciação dos imóveis derruba o lucro. A tela
+  mostra o FFO e o P/FFO primeiro (e o histórico abre no FFO), o P/L como
+  "contexto".
+
+### O que a conta da B3 erraria num papel dos EUA
+
+- **Classes de ação com direitos diferentes.** BRK-A e BRK-B (uma A vale 1.500
+  B), GOOGL e GOOG: a contagem da SEC é por classe (vem com dimensão, que a
+  `companyfacts` não traz) ou em "equivalentes de classe A", e o preço é de uma
+  classe só. Quando o CIK tem **outra classe ordinária listada** (o `submissions`
+  traz os tickers; preferencial `-P*`, warrant, unit e direito não contam), o
+  valor de mercado, o P/L, o P/VP, o EV/EBIT, os yields e as contas por ação
+  ficam sem número (`share_classes`), com as classes escritas na tela. ROE,
+  margens, crescimento e FFO valem.
+- **ADR de emissor estrangeiro.** Quem entrega 20-F ou 40-F (Taiwan
+  Semiconductor, por exemplo) costuma ser negociado nos EUA por ADR, que
+  representa um número de ações que **a SEC não publica em dado estruturado**
+  (está no contrato do depósito), e o balanço vem na moeda do país. O valor de
+  mercado e as contas por ação ficam sem número (`foreign_issuer`); os valores
+  aparecem na moeda do balanço, com o código; ROE, margens e crescimento valem.
+- **Desdobramento.** O Yahoo já ajusta o preço; a SEC reporta a contagem da
+  época e **reapresenta** as médias e o LPA dos anos antes do desdobramento. Por
+  isso: (1) o valor de mercado de hoje usa a contagem da **capa** (nunca
+  reapresentada) levada a hoje pelos desdobramentos depois da data dela
+  (`price_splits`, os eventos do Yahoo); (2) o histórico usa, em cada exercício,
+  a contagem da capa do 10-K daquele ano, desfeitos os desdobramentos entre o fim
+  do exercício e a capa, contra o fechamento **real** do fim do exercício — os
+  dois sem reapresentação, então casam (`shares_basis: "cover_of_each_year"`).
+  Melhor que a B3, onde emissão e recompra entre a data e hoje não entram.
+- **O P/VP do REIT** é o patrimônio a custo histórico menos depreciação (US
+  GAAP), não o valor dos imóveis a mercado do FII: a tela avisa ("patrimônio a
+  custo histórico"), o comparador não põe o P/VP do REIT ao lado do FII
+  (`gaap_book_value`) e a resposta automática de P/VP fica sem resposta.
+- **Imposto sobre o dividendo** (30% retido nos EUA para residente no Brasil)
+  é da renda e do IR do exterior, outra frente: os yields aqui são brutos, como
+  os da B3.
+
+### Conferido contra o 10-K (dado da `companyconcept` da SEC, 02/12/2026)
+
+- **Apple (CIK 320193), exercício de 01/10/2023 a 28/09/2024** (52 semanas,
+  fecha em setembro): receita `RevenueFromContractWithCustomerExcludingAssessedTax`
+  US$ 391.035 milhões; caixa operacional US$ 118.254 milhões − capex US$ 9.447
+  milhões = **fluxo de caixa livre US$ 108.807 milhões**; recompra US$ 94.949
+  milhões; dividendos pagos US$ 15.234 milhões — os números da demonstração do
+  fluxo de caixa do 10-K de 2024. Os trimestres do 10-Q vêm com o 3 meses e o
+  acumulado (`2024-09-29` a `2024-12-28`, US$ 124.300 milhões de receita) e o
+  `fy` de cada fato é o do documento (o 1º trimestre de 2024 aparece no 10-Q de
+  2025 com `fy` 2025) — por isso o Prumo usa as datas do fato. A contagem da
+  capa (`dei:EntityCommonStockSharesOutstanding`) vem a cada documento, com a
+  data dela (14.776.353.000 em 17/10/2025).
+- **Realty Income (CIK 726728), 2024:** lucro dos ordinários US$ 847,9 milhões +
+  D&A US$ 2.395,6 milhões + `ImpairmentOfRealEstate` US$ 425,8 milhões − ganho
+  na venda (`GainLossOnSaleOfProperties`) US$ 117,3 milhões = **FFO pelo Prumo
+  US$ 3.552,1 milhões**, contra **US$ 3.467,7 milhões** que a empresa divulga
+  (release do 4º trimestre, 8-K): **+2,4%**. A diferença, linha a linha da
+  reconciliação dela: o impairment dela "de imóveis" é US$ 319,0 milhões (o
+  conceito XBRL tem US$ 106,8 milhões de outras baixas), ela tira a depreciação
+  de móveis (US$ 2,9 milhões), soma a parte das coligadas (US$ 29,1 milhões) e
+  tira a dos não controladores (US$ 3,9 milhões) — ajustes que o dado
+  estruturado não separa. O FFO dela não está em XBRL. AFFO dela: US$ 3.621,4
+  milhões (não calculado pelo Prumo).
+
+### O que fica guardado (migração 0048)
+
+`sec_tickers` (a lista), `sec_sources` (o estado da lista e o motivo de estar
+desligada), `sec_companies` (o cadastro e o estado de cada empresa),
+`sec_facts` (os fatos, trocados inteiros a cada leitura) e `sec_requests` (os
+papéis abertos na página). A migração só expande; também alarga a checagem do
+símbolo de `auto_answers` e `auto_answer_changes` para o ticker americano (`O`,
+`BRK-B`).
+
+### Limites
+
+- **A Análise da carteira (Qualidade, Graham, pontos de atenção) continua só
+  B3:** o Graham em dólar contra o preço da carteira em reais daria um teto
+  errado; os fundamentos dos EUA não entram em `fundamentals_for_scope`.
+- **Rastreador dos EUA: não entregue.** A SEC tem a API `frames` (um conceito
+  de todas as empresas num período: `api/xbrl/frames/us-gaap/Revenues/USD/CY2025.json`),
+  que daria os balanços de ~6 mil empresas com poucos pedidos, mas o **preço** de
+  milhares de papéis não tem arquivo diário gratuito como a COTAHIST da B3: o
+  Yahoo é um papel por pedido, e milhares de pedidos por dia a uma fonte não
+  oficial seriam frágeis e abusivos. Um universo limitado (os papéis já
+  conhecidos do app) seria uma tabela com meia dúzia de linhas que não cumpre o
+  que um rastreador promete. Fica documentado o que falta (fonte de preço em
+  lote) e a página de qualquer papel dos EUA cobre a consulta um a um.
+- **Seguir papel dos EUA:** a lista dos seguidos lê a tabela do mercado da B3;
+  seguir um papel americano fica para depois (a tarefa da SEC já lê o que estiver
+  na lista).
+- **Setor dos EUA:** o SIC fica guardado (`sec_companies.sic`) e aparece na
+  página do ativo, mas o painel de setores ([saude.md](saude.md)) não o usa.
+- **Vacância, inquilino e ocupação do REIT** estão no texto do 10-K, não no dado
+  estruturado.
+- **Banco e seguradora dos EUA:** só lucro, patrimônio, ROE e o que não depende
+  da receita, como na CVM.
+- **20-F semestral:** emissor estrangeiro não entrega 10-Q; os 12 meses são o
+  último exercício.
+
 ## Motivos (`gap`)
 
 | Código | Quer dizer |
@@ -780,17 +1038,22 @@ formulário da investida troca as dela) e o capital das duas
 | `holding` | holding de participações: o lucro vem das participadas, a medida não se aplica |
 | `implausible` | número informado fora do possível (rendimento mensal de FII negativo ou acima de 10%) |
 | `tax_rate_undefined` | a taxa efetiva de IR da DRE fica fora de 0 a 100% (crédito fiscal, prejuízo antes do IR): sem ROIC |
+| `share_classes` | EUA: mais de uma classe de ação ordinária listada (BRK-A e BRK-B): o valor de mercado pelo preço de uma classe engana |
+| `foreign_issuer` | EUA: emissor estrangeiro (20-F/40-F, ADR): a SEC não publica a razão ADR/ação, e o balanço pode vir em outra moeda |
+| `not_computable` | a medida pede ajustes que cada empresa define e o dado estruturado não traz (o AFFO dos REITs) |
 
 E por que um ativo inteiro fica sem fundamentos (`reason`):
 
 | Código | Quer dizer |
 |---|---|
-| `not_listed_on_b3` | EUA, cripto, Tesouro, renda fixa |
+| `not_listed_on_b3` | cripto, Tesouro, renda fixa (na Análise da carteira, também os EUA) |
 | `exchange_traded_product` | ETF ou BDR da B3 fora de Ações Nacionais e FIIs |
 | `no_cvm_code` | a B3 não informa código CVM (ETF em Ações Nacionais) |
 | `no_filings` | código CVM sem DFP nem ITR nos arquivos lidos |
 | `fund_not_found` | FII fora do informe mensal |
 | `pending` | a primeira busca ainda não terminou |
+| `sec_disabled` | EUA: a leitura da SEC está desligada (sem `SEC_USER_AGENT`, ou `FUNDAMENTALS_ENABLED=false`) |
+| `not_in_sec` | EUA: a lista de tickers da SEC não tem o papel, ou a SEC não tem balanço em XBRL dele (ETF, fundo) |
 
 ## Limitações
 
@@ -806,8 +1069,9 @@ E por que um ativo inteiro fica sem fundamentos (`reason`):
 - **Ações em tesouraria** não são descontadas no LPA/VPA (ver acima).
 - **Vacância** só física, e só do que o fundo declara. Os imóveis, o estado de
   cada um e a vacância trimestre a trimestre estão em [Imóveis do FII](#imóveis-do-fii).
-- **Empresas dos EUA, BDR e ETF:** fora (não entregam DFP à CVM; o SEC EDGAR
-  pede contato pessoal no User-Agent, ver `docs/saude.md`).
+- **Empresas e REITs dos EUA:** pela SEC, com `SEC_USER_AGENT` (ver [EUA: ações
+  e REITs pela SEC](#eua-ações-e-reits-pela-sec)). **BDR e ETF:** fora (não
+  entregam balanço à CVM nem à SEC pelo ticker da B3).
 - **Dados atrasam:** a DFP sai até março do ano seguinte e o ITR até 45 dias
   depois do trimestre; o Prumo mostra a data do documento e a da conferência.
 - **Histórico de mercado:** as ações de cada ano são as de hoje desfeitos os

@@ -1,4 +1,5 @@
 import type { Cdi12m, RealRate } from "./ceilingTypes";
+import type { UsFundamentals } from "./usFundamentalsTypes";
 
 /**
  * `GET /api/v1/fundamentals` (docs/api.md § Fundamentos): os indicadores da
@@ -24,7 +25,13 @@ export type FundamentalsGap =
   /** O número informado está fora do possível (erro de preenchimento). */
   | "implausible"
   /** A taxa efetiva de IR da DRE fica fora de 0 a 100%: sem ROIC. */
-  | "tax_rate_undefined";
+  | "tax_rate_undefined"
+  /** EUA: mais de uma classe de ação listada (BRK-A e BRK-B): o valor de mercado pelo preço de uma classe engana. */
+  | "share_classes"
+  /** EUA: emissor estrangeiro (20-F/40-F, ADR): a SEC não publica a razão ADR/ação. */
+  | "foreign_issuer"
+  /** A medida pede uma escolha da empresa que o dado estruturado não traz (o AFFO). */
+  | "not_computable";
 
 export type Figure = { value: number | null; gap: FundamentalsGap | null };
 
@@ -66,7 +73,8 @@ export type PeriodFigures = {
 export type YearCount = { positive: number; known: number; window: number; gap: FundamentalsGap | null };
 
 export type CompanyFundamentals = {
-  cvm_code: number;
+  /** `null` numa empresa dos EUA (o CIK vem em `us.cik`). */
+  cvm_code: number | null;
   name: string;
   template: AccountTemplate;
   /** Holding de participações (setor de participações no cadastro da CVM e o lucro vindo da equivalência patrimonial). */
@@ -140,9 +148,14 @@ export type UnsupportedReason =
   | "no_cvm_code"
   | "no_filings"
   | "fund_not_found"
-  | "pending";
+  | "pending"
+  /** EUA: a leitura da SEC está desligada (sem SEC_USER_AGENT). */
+  | "sec_disabled"
+  /** EUA: a SEC não tem o papel (fora da lista de tickers, sem balanço em XBRL). */
+  | "not_in_sec";
 
-type Base = { asset_id: string; symbol: string };
+/** Empresa dos EUA: o que só a SEC dá (docs/fundamentos.md, seção EUA); `null` na B3. */
+type Base = { asset_id: string; symbol: string; us?: UsFundamentals | null };
 
 export type AssetFundamentals =
   | (Base & { kind: "company"; company: CompanyFundamentals; fund: null; reason: null })

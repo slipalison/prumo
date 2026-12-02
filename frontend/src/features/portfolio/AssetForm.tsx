@@ -16,6 +16,7 @@ import {
   unitOf,
 } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
+import { UsTreasuryForm } from "../usTreasury/UsTreasuryForm";
 import { SymbolCombobox } from "./SymbolCombobox";
 
 type AssetFormProps = {
@@ -23,6 +24,18 @@ type AssetFormProps = {
   initialSymbol?: string;
   submitLabel?: string;
   onCreated: (asset: Asset) => void;
+};
+
+/** Os dois jeitos de cadastrar renda fixa: por valor ou o título do Tesouro (o daqui ou o americano). */
+const MODES: Partial<Record<AssetClass, ReadonlyArray<{ bond: boolean; label: string }>>> = {
+  fixed_income: [
+    { bond: false, label: "Por valor (CDB, LCI…)" },
+    { bond: true, label: "Tesouro Direto" },
+  ],
+  intl_fixed_income: [
+    { bond: false, label: "Por valor" },
+    { bond: true, label: "Treasury americano (CUSIP)" },
+  ],
 };
 
 function cleanSymbol(text: string): string {
@@ -124,13 +137,15 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
   const [listedOnB3, setListedOnB3] = useState(false);
   const [b3Touched, setB3Touched] = useState(false);
   // Renda Fixa tem dois jeitos: por valor (CDB, LCI) ou um título do Tesouro
-  // Direto, que se escolhe na busca e leva a chave dele.
+  // Direto, que se escolhe na busca e leva a chave dele. Renda Fixa
+  // Internacional também: por valor ou o Treasury americano, pelo CUSIP.
   const [bondMode, setBondMode] = useState(false);
   const [treasuryKey, setTreasuryKey] = useState<string | null>(null);
   const create = useCreateAsset();
 
   const meta = CLASS_META[assetClass];
   const treasury = bondMode && assetClass === "fixed_income";
+  const usTreasury = bondMode && assetClass === "intl_fixed_income";
   const b3Choice = acceptsB3Listing(assetClass) && !treasury;
   // Título do Tesouro nunca é da B3; onde a chave existe, vale ela; sem chave, o ativo é da B3.
   const onB3 = !treasury && (!b3Choice || listedOnB3);
@@ -183,7 +198,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
   const chooseClass = (next: AssetClass) => {
     setAssetClass(next);
     setClassTouched(true);
-    if (next !== "fixed_income") {
+    if (next !== assetClass) {
       setBondMode(false);
       setTreasuryKey(null);
     }
@@ -202,8 +217,9 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
     create.mutate(createRequest(draft), { onSuccess: onCreated });
   };
 
-  return (
-    <form className="asset-form" onSubmit={submit} noValidate>
+  const modes = MODES[assetClass];
+  const header = (
+    <>
       <fieldset className="chips-field">
         <legend className="field__label">Classe</legend>
         <div className="chips" role="radiogroup" aria-label="Classe do ativo">
@@ -224,21 +240,18 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
         </div>
       </fieldset>
 
-      {assetClass === "fixed_income" && (
+      {modes && (
         <fieldset className="chips-field">
           <legend className="field__label">Como cadastrar</legend>
           <div className="chips" role="radiogroup" aria-label="Como cadastrar a renda fixa">
-            {[
-              { bond: false, label: "Por valor (CDB, LCI…)" },
-              { bond: true, label: "Tesouro Direto" },
-            ].map(({ bond, label }) => (
+            {modes.map(({ bond, label }) => (
               <button // NOSONAR: chip de escolha, como o da classe acima; <input type="radio"> trocaria o teclado
                 key={label}
                 type="button"
                 role="radio"
                 aria-checked={bond === bondMode}
                 className={cx("chip", bond === bondMode && "is-active")}
-                style={{ ["--chip-color" as string]: classColor("fixed_income") }}
+                style={{ ["--chip-color" as string]: classColor(assetClass) }}
                 onClick={() => chooseFixedIncomeMode(bond)}
               >
                 {label}
@@ -247,6 +260,14 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
           </div>
         </fieldset>
       )}
+    </>
+  );
+
+  if (usTreasury) return <UsTreasuryForm header={header} submitLabel={submitLabel} onCreated={onCreated} />;
+
+  return (
+    <form className="asset-form" onSubmit={submit} noValidate>
+      {header}
 
       {b3Choice && (
         <div className="switch-row">

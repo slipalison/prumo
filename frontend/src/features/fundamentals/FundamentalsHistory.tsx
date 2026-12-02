@@ -9,12 +9,14 @@ import { Skeleton } from "../../components/Skeleton";
 import { TermText } from "../../components/TermText";
 import { termPieces, type TermPiece } from "../../lib/termPieces";
 import type { Money } from "../../lib/money";
+import { moneyIn } from "../../lib/currency";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
 import { useViewChoice } from "../../lib/viewChoice";
 import { GAP_TEXT, UNSUPPORTED_TEXT } from "./fundamentalsText";
 import {
   COMPANY_INDICATORS,
+  companyIndicators,
   FUND_INDICATORS,
   companyFigure,
   companyValues,
@@ -225,7 +227,40 @@ function HistoryBody<Id extends string>(props: Readonly<HistoryBodyProps<Id>>) {
   );
 }
 
+/** O histórico de uma empresa dos EUA: os mesmos indicadores, a SEC como fonte e os valores na moeda do balanço. */
+function UsCompanyBody({ symbol, company, money }: Readonly<{ symbol: string; company: CompanyHistory; money: Money }>) {
+  const years = company.years;
+  const span = yearSpan(years.map((y) => y.year));
+  const currency = company.currency ?? "USD";
+  const cash = moneyIn(money, currency);
+  const inCurrency: Money = { ...money, compact: cash.compact, brl: cash.perShare, axis: cash.compact };
+  const indicators = companyIndicators(true, company.reit === true);
+  const info = [
+    "Fonte: SEC (EDGAR), o dado XBRL do 10-K (ou 20-F) de cada exercício; vale o número entregue por último para o mesmo período (a reapresentação vence).",
+    "Margens, ROE, ROIC e payout pelas mesmas fórmulas da B3; payout = dividendos pagos ÷ lucro. Fluxo de caixa livre = caixa operacional − compra de imobilizado; recompra líquida = recompra − emissão de ações.",
+    company.reit ? "FFO pela definição da Nareit: lucro dos acionistas ordinários + depreciação e amortização + impairment de imóveis − ganho na venda de imóveis; P/FFO = valor de mercado do fim do ano ÷ FFO." : "",
+    "Valor de mercado no fim de cada exercício = fechamento real do último pregão × as ações da capa do 10-K daquele ano, desfeitos os desdobramentos entre o fim do exercício e a capa.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <HistoryBody
+      symbol={symbol}
+      indicators={indicators}
+      headline={company.reit ? "ffo" : "net_income"}
+      columns={years.map((y) => ({ year: y.year, figure: (id) => companyFigure(y, id as CompanyIndicatorId) }))}
+      values={(id) => companyValues(years, id)}
+      figures={(id) => years.map((y) => companyFigure(y, id))}
+      subtitle={`Exercícios de ${span}; razões em %, múltiplos em vezes, valores em ${currency === "USD" ? "dólares" : currency}`}
+      info={info}
+      money={inCurrency}
+      storageKey={company.reit ? "ativo.historico.reit" : "ativo.historico.empresa-eua"}
+    />
+  );
+}
+
 function CompanyBody({ symbol, company, money }: Readonly<{ symbol: string; company: CompanyHistory; money: Money }>) {
+  if (company.cvm_code === null) return <UsCompanyBody symbol={symbol} company={company} money={money} />;
   const years = company.years;
   const span = yearSpan(years.map((y) => y.year));
   const info = [
@@ -300,14 +335,16 @@ export function FundamentalsHistorySection({ symbol, assetClass }: Readonly<Sect
 }
 
 /**
- * Na folha do ativo: o histórico ano a ano e, nas ações, o desconto de
- * holding (que não aparece em quem não é holding). Ação Nacional e FII só.
+ * Na folha do ativo: o histórico ano a ano e, nas ações da B3, o desconto de
+ * holding (que não aparece em quem não é holding). Ação e FII da B3, ação e
+ * REIT dos EUA (a SEC).
  */
 export function FundamentalsYearly({ symbol, assetClass }: Readonly<{ symbol: string | null; assetClass: string }>) {
-  if (!symbol || (assetClass !== "br_stocks" && assetClass !== "br_reits")) return null;
+  const covered: readonly string[] = ["br_stocks", "br_reits", "intl_stocks", "us_reits"];
+  if (!symbol || !covered.includes(assetClass)) return null;
   return (
     <div className="fy-sections">
-      <FundamentalsHistorySection symbol={symbol} assetClass={assetClass} />
+      <FundamentalsHistorySection symbol={symbol} assetClass={assetClass as HistoryClass} />
       {assetClass === "br_stocks" && <HoldingDiscountSection symbol={symbol} />}
     </div>
   );

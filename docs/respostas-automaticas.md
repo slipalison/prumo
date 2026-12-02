@@ -99,11 +99,40 @@ balanço do informe mensal da CVM).
 O P/VP usa o **último fechamento** guardado, não a cotação ao vivo: a resposta
 não troca a cada negócio do dia.
 
-### Fora da B3
+### EUA (a SEC)
 
-Ativo do exterior, cripto, renda fixa, ETF ou BDR: toda pergunta ligada fica
-sem resposta (`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM:
-`no_cvm_data`; antes do primeiro cálculo: `pending`.
+Ações Internacionais e REITs negociados nos EUA respondem pelas **mesmas regras
+e limiares**, com o balanço da SEC ([fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec);
+código em `backend/src/sec/answers.rs`). A fonte da evidência diz SEC
+("balanços anuais da SEC (10-K)"), os valores vêm em dólar (`unit: "usd"`; o
+emissor estrangeiro, na moeda do balanço, com o código no rótulo) e "exercícios
+na SEC (de 5)" no lugar de "na CVM".
+
+| Regra | EUA |
+|---|---|
+| ROE histórico, ROE médio, lucro em 4 de 5 anos, crescimento de 5 anos, dívida líquida/EBITDA (5 anos e o mais novo) | as mesmas contas, com o histórico ano a ano da SEC (o 10-K de cada exercício; banco e seguradora pelo SIC: "não se aplica" como na CVM) |
+| histórico de dividendos | os proventos com data ex do Yahoo em cada um dos 5 anos fechados; o Não pede também nenhum dividendo pago no fluxo de caixa da SEC (`PaymentsOfDividends`) nos 5 exercícios |
+| 30 anos de mercado | **sem resposta** (`no_founding_data_us`): a SEC não publica a data de fundação, e o EDGAR só vai até os anos 1990 |
+| livre de controle estatal / cliente único | **sem resposta** (`no_control_data_us`): controle e concentração de cliente só aparecem no texto do 10-K, não no dado estruturado |
+| REIT: vacância abaixo de 10% | **sem resposta** (`no_occupancy_data`): a ocupação está no texto do 10-K |
+| REIT: P/VP abaixo de 1 | **sem resposta** (`gaap_book_value`): o patrimônio em US GAAP é custo menos depreciação, não o valor a mercado dos imóveis do FII; P/VP abaixo de 1 não quer dizer o mesmo |
+| REIT: liquidez acima de R$ 1 milhão | o volume médio dos últimos 30 pregões (Yahoo, em dólar) × o câmbio do dia (`us_trading`) |
+| REIT: mais de 5 imóveis | o número de imóveis que o REIT declara no 10-K (`NumberOfRealEstateProperties`); vale até 450 dias (o 10-K é anual) |
+| REIT: proventos consistentes há 4 anos | a mesma regra, com os proventos do Yahoo |
+| REIT: DY × mediana do tipo | **sem resposta** (`no_us_universe`): não há universo de REITs no Prumo |
+| REIT: imóvel único | Não com um imóvel só declarado; senão sem resposta (`no_tenant_data`) |
+
+Sem a SEC lida ainda: `pending`; leitura desligada (sem `SEC_USER_AGENT`):
+`sec_disabled`; papel que a SEC não tem: `no_sec_data`. A tarefa das respostas
+automáticas lê também os papéis dos EUA de alguma carteira, e a impressão do
+dado inclui a última leitura da SEC (`Store::sec_fingerprint`): balanço novo
+recalcula.
+
+### Fora da B3 e dos EUA
+
+Cripto, renda fixa, ETF ou BDR: toda pergunta ligada fica sem resposta
+(`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM: `no_cvm_data`; antes
+do primeiro cálculo: `pending`.
 
 ## De onde veio cada resposta
 
@@ -151,9 +180,10 @@ recalcula**; não mudou, recalcula mesmo assim a cada 6 horas (a conferência
 periódica). Só uma réplica por vez (advisory lock `0x5052554d4f47`), e nada vai
 à rede: a tarefa só lê o que as outras guardaram. A nota lê só o cache.
 
-Hoje o cache cobre as ações e os FIIs da B3 que estão em alguma carteira; ele é
-por símbolo, então o rastreador pode pô-lo no universo inteiro depois sem mudar
-o desenho.
+Hoje o cache cobre as ações e os FIIs da B3 e as ações e os REITs dos EUA que
+estão em alguma carteira; ele é por símbolo, então o rastreador pode pô-lo no
+universo inteiro depois sem mudar o desenho. A migração 0048 alargou a checagem
+do símbolo do cache (`O`, `BRK-B`).
 
 O cadastro da CVM ganhou a data de constituição e a espécie de controle
 (`cvm_companies.constituted_on` e `share_control`); o leitor do cadastro passou

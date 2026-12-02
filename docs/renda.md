@@ -35,8 +35,25 @@ foi gravado, a mesma regra da estimativa (`domain::income::default_withholding`)
 
 - JCP: 15% retidos até 31/12/2025 e 17,5% desde 1/1/2026, pela data de
   pagamento;
-- dividendo e rendimento de ação e REIT dos EUA: 30% retidos lá;
-- BDR, FII, dividendo brasileiro, amortização e o resto: nada.
+- dividendo de ação e distribuição de REIT dos EUA: **30%** retidos lá (sem
+  tratado Brasil–EUA; IRS, Publication 515, "Dividends paid by U.S.
+  corporations" e "Qualified investment entities");
+- juro de título do Tesouro americano (Renda Fixa Internacional): **nada**,
+  pela "portfolio interest exemption" (Pub. 515; IRC § 871(h)); o cupom
+  do Treasury cadastrado pelo CUSIP entra sozinho na Renda
+  ([`treasuries.md`](treasuries.md#renda-e-agenda));
+- BDR, FII, dividendo brasileiro, amortização, "outro" e o resto: nada.
+
+A regra é por **tipo de rendimento** (`domain/income/withholding.rs`: ação,
+REIT e Treasury) e vale igual na estimativa de 12 meses, no yield on cost, na
+projeção e no padrão do provento lançado. Ganho na venda não tem retenção nos
+EUA (não é renda FDAP). Limites: a parte da distribuição do REIT que é ganho
+de capital ou devolução de capital fica nos 30% (o dado não separa, e o
+pagador também retém sobre tudo quando não separa); ETF domiciliado fora dos
+EUA (Irlanda) não tem retenção americana, mas o Prumo não sabe o domicílio e
+conta o ativo cotado nos EUA como americano. Em qualquer caso, o valor do
+extrato digitado vale no lugar. O imposto dos EUA e o do Brasil sobre esses
+rendimentos estão em [ir.md](ir.md) § 10.
 
 A retenção que a pessoa digitou (inclusive 0) e a que o extrato da B3 trouxe
 valem como estão: o líquido é o dinheiro que caiu na conta. O histórico **não

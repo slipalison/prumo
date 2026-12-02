@@ -41,7 +41,43 @@ export type CompanyIndicatorId =
   | "market_cap"
   | "price_to_earnings"
   | "price_to_book"
-  | "ev_to_ebit";
+  | "ev_to_ebit"
+  | UsIndicatorId;
+
+/** EUA: as linhas que só a SEC dá (fluxo de caixa livre, recompra, LPA, FFO). */
+export type UsIndicatorId =
+  | "free_cash_flow"
+  | "net_buyback"
+  | "diluted_eps"
+  | "ffo"
+  | "ffo_per_share"
+  | "price_to_ffo"
+  | "dividends_to_ffo";
+
+const US_ID_SET: ReadonlySet<string> = new Set<UsIndicatorId>([
+  "free_cash_flow",
+  "net_buyback",
+  "diluted_eps",
+  "ffo",
+  "ffo_per_share",
+  "price_to_ffo",
+  "dividends_to_ffo",
+]);
+
+/** As linhas de caixa e acionistas de uma empresa dos EUA. */
+export const US_CASH_INDICATORS: readonly Indicator<CompanyIndicatorId>[] = [
+  { id: "free_cash_flow", label: "Fluxo de caixa livre (FCF)", subject: "O fluxo de caixa livre", up: "cresceu", unit: "money", positiveOnly: true, group: "Caixa e acionistas" },
+  { id: "net_buyback", label: "Recompra líquida", subject: "A recompra líquida", up: "cresceu", unit: "money", group: "Caixa e acionistas" },
+  { id: "diluted_eps", label: "LPA diluído (reportado)", subject: "O LPA diluído", up: "cresceu", unit: "price", positiveOnly: true, group: "Caixa e acionistas" },
+];
+
+/** As linhas do FFO de um REIT dos EUA (o número principal dele). */
+export const US_FFO_INDICATORS: readonly Indicator<CompanyIndicatorId>[] = [
+  { id: "ffo", label: "FFO", subject: "O FFO", up: "cresceu", unit: "money", positiveOnly: true, group: "FFO (Nareit)" },
+  { id: "ffo_per_share", label: "FFO por ação", subject: "O FFO por ação", up: "cresceu", unit: "price", positiveOnly: true, group: "FFO (Nareit)" },
+  { id: "price_to_ffo", label: "P/FFO", subject: "O P/FFO", up: "subiu", unit: "multiple", group: "FFO (Nareit)" },
+  { id: "dividends_to_ffo", label: "Dividendos ÷ FFO", subject: "A parte do FFO paga em dividendos", up: "subiu", unit: "percent", group: "FFO (Nareit)" },
+];
 
 export const COMPANY_INDICATORS: readonly Indicator<CompanyIndicatorId>[] = [
   { id: "revenue", label: "Receita líquida", subject: "A receita", up: "cresceu", unit: "money", positiveOnly: true, group: "Resultado" },
@@ -72,9 +108,19 @@ export const FUND_INDICATORS: readonly Indicator<FundIndicatorId>[] = [
   { id: "vacancy", label: "Vacância física", subject: "A vacância", up: "subiu", unit: "percent", group: "Imóveis" },
 ];
 
+/**
+ * As linhas do histórico da companhia: as da B3 e, nas dos EUA, as de caixa e
+ * acionistas; no REIT, o FFO primeiro (o P/L engana com a depreciação).
+ */
+export function companyIndicators(us: boolean, reit: boolean): readonly Indicator<CompanyIndicatorId>[] {
+  if (!us) return COMPANY_INDICATORS;
+  return reit ? [...US_FFO_INDICATORS, ...COMPANY_INDICATORS, ...US_CASH_INDICATORS] : [...COMPANY_INDICATORS, ...US_CASH_INDICATORS];
+}
+
 /** O indicador de um exercício da companhia. */
 export function companyFigure(year: CompanyYear, id: CompanyIndicatorId): Figure | null {
-  return year.figures ? year.figures[id] : null;
+  if (US_ID_SET.has(id)) return year.us ? year.us[id as UsIndicatorId] : null;
+  return year.figures ? year.figures[id as Exclude<CompanyIndicatorId, UsIndicatorId>] : null;
 }
 
 /** O indicador de um ano do FII. */

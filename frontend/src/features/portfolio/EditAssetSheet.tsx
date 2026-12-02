@@ -27,8 +27,9 @@ import { NewsSection } from "../news/NewsSection";
 import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { sectionMode } from "../fundProperties/fundPropertiesStory";
 import { TransactionsSection } from "../ledger/TransactionsSection";
+import { UsTreasurySection } from "../usTreasury/UsTreasurySection";
 import { INSTRUMENT_HINT, INSTRUMENT_LABEL } from "../tax/taxText";
-import { acceptsB3Listing, CLASS_META, unitOf, type UnitKind } from "../../lib/assetClasses";
+import { acceptsB3Listing, bondVenue, CLASS_META, isUsTreasury, unitOf, type UnitKind } from "../../lib/assetClasses";
 import {
   choiceOf,
   draftChanges,
@@ -99,6 +100,7 @@ function valueBasedClass(asset: Asset): boolean {
 
 function sheetDescription(asset: Asset): string {
   const listed = asset.listed_on_b3 && acceptsB3Listing(asset.asset_class) ? " · B3" : "";
+  if (isUsTreasury(asset)) return `${CLASS_META[asset.asset_class].label} · ${bondVenue(asset.asset_class)} · ${asset.symbol ?? ""}`;
   if (asset.treasury) return `${CLASS_META[asset.asset_class].label} · Tesouro Direto`;
   return `${asset.display_name} · ${CLASS_META[asset.asset_class].label}${listed}`;
 }
@@ -106,7 +108,9 @@ function sheetDescription(asset: Asset): string {
 function priceCaption(asset: Asset): string {
   if (asset.price_source === "manual") return "preço manual";
   if (asset.price_source === "missing") return "sem cotação";
-  // O Tesouro publica um preço por dia: a data-base diz de quando ele é.
+  // O Tesouro publica um preço por dia: a data-base diz de quando ele é. O
+  // Treasury é avaliado pela curva do dia, por lote de US$ 100 de face.
+  if (isUsTreasury(asset) && asset.quote_updated_at) return `por lote de US$ 100 · curva de ${formatDay(asset.quote_updated_at)}`;
   if (asset.treasury && asset.quote_updated_at) return `preço de resgate de ${formatDay(asset.quote_updated_at)}`;
   return `cotação ${formatRelative(asset.quote_updated_at)}`;
 }
@@ -250,13 +254,26 @@ type HoldingFieldProps = {
   ids: { amount: string; quantity: string };
   valueBased: boolean;
   treasury: boolean;
+  /** Treasury americano: a quantidade é em lotes de US$ 100 de face. */
+  lots: boolean;
   fractional: boolean;
   value: number;
   onChange: (value: number) => void;
 };
 
+function holdingTip(treasury: boolean, lots: boolean): string {
+  if (lots) return "Cada lote é US$ 100 de valor de face. Mudar aqui grava um ajuste em Lançamentos; compra e venda, lance lá, com data, preço em dólar e câmbio.";
+  if (treasury) return "Pode ser fração, como 0,35. Mudar aqui grava um ajuste em Lançamentos; compra e venda, lance lá, com data e preço.";
+  return "Mudar aqui grava um ajuste em Lançamentos. Compra e venda, lance lá, com data e preço.";
+}
+
+function holdingLabel(treasury: boolean, lots: boolean): string {
+  if (lots) return "Lotes de US$ 100 de face";
+  return treasury ? "Quantidade de títulos" : "Quantidade";
+}
+
 /** A quantidade (ou o valor, na renda fixa por valor), com o ⓘ do que mudar aqui grava. */
-function HoldingField({ ids, valueBased, treasury, fractional, value, onChange }: Readonly<HoldingFieldProps>) {
+function HoldingField({ ids, valueBased, treasury, lots, fractional, value, onChange }: Readonly<HoldingFieldProps>) {
   if (valueBased) {
     return (
       <FieldTip label="Sobre o valor atual" tip="Mudar o valor aqui grava uma atualização do saldo em Lançamentos.">
@@ -267,15 +284,11 @@ function HoldingField({ ids, valueBased, treasury, fractional, value, onChange }
   return (
     <FieldTip
       label="Sobre a quantidade"
-      tip={
-        treasury
-          ? "Pode ser fração, como 0,35. Mudar aqui grava um ajuste em Lançamentos; compra e venda, lance lá, com data e preço."
-          : "Mudar aqui grava um ajuste em Lançamentos. Compra e venda, lance lá, com data e preço."
-      }
+      tip={holdingTip(treasury, lots)}
     >
       <QuantityInput
         id={ids.quantity}
-        label={treasury ? "Quantidade de títulos" : "Quantidade"}
+        label={holdingLabel(treasury, lots)}
         value={value}
         onChange={onChange}
         fractional={fractional}
@@ -744,6 +757,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
         ids={ids}
         valueBased={valueBased}
         treasury={asset.treasury}
+        lots={isUsTreasury(asset)}
         fractional={unit === "fraction"}
         value={quantity}
         onChange={setQuantity}
@@ -821,6 +835,12 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
           {priceBlock && <div className="edit-asset__col">{priceBlock}</div>}
         </Grid>
       </SheetTabPanel>
+
+      {tabs.includes("titulo") && (
+        <SheetTabPanel idBase={ids.tabs} tab="titulo" active={tab === "titulo"}>
+          <UsTreasurySection assetId={asset.id} />
+        </SheetTabPanel>
+      )}
 
       <SheetTabPanel idBase={ids.tabs} tab="nota" active={tab === "nota"}>
         <div className="edit-asset__col">{scoreBlock}</div>

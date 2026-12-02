@@ -517,6 +517,7 @@ function createTaxDb(): TaxDb {
       agribusiness_fund_loss: 0,
       pending_exchange_darf: 0,
       pending_capital_gain_darf: 0,
+      abroad_loss: 0,
     },
   };
 }
