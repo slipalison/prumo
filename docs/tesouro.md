@@ -6,6 +6,10 @@ renda fixa por valor (CDB, LCI) continua como era. Roteiro: `docs/roadmap.md`
 § 3.8; contrato: [`api.md`](api.md); como o aporte compra fração:
 [`alocacao.md`](alocacao.md).
 
+O título público **americano** (Treasury Bill, Note, Bond e TIPS) usa a mesma
+marca `treasury`, na Renda Fixa Internacional, cadastrado pelo CUSIP:
+[`treasuries.md`](treasuries.md).
+
 ## A fonte
 
 **Tesouro Transparente**, conjunto "Taxas dos Títulos Ofertados pelo Tesouro

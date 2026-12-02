@@ -39,7 +39,9 @@ foi gravado, a mesma regra da estimativa (`domain::income::default_withholding`)
   tratado Brasil–EUA; IRS, Publication 515, "Dividends paid by U.S.
   corporations" e "Qualified investment entities");
 - juro de título do Tesouro americano (Renda Fixa Internacional): **nada**,
-  pela "portfolio interest exemption" (Pub. 515; IRC § 871(h));
+  pela "portfolio interest exemption" (Pub. 515; IRC § 871(h)); o cupom
+  do Treasury cadastrado pelo CUSIP entra sozinho na Renda
+  ([`treasuries.md`](treasuries.md#renda-e-agenda));
 - BDR, FII, dividendo brasileiro, amortização, "outro" e o resto: nada.
 
 A regra é por **tipo de rendimento** (`domain/income/withholding.rs`: ação,

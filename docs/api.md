@@ -401,7 +401,7 @@ Sempre as sete, sempre nesta ordem:
 | `us_reits` | REITs | `real_estate` | inteira | Yahoo `<SYMBOL>` em USD → BRL |
 | `crypto` | Criptomoedas | — (nota manual) | fracionada | Yahoo `<SYMBOL>-USD` em USD → BRL |
 | `fixed_income` | Renda Fixa | — (nota manual) | por valor; fração de título no Tesouro Direto | sem cotação; Tesouro: tabela do Tesouro Transparente |
-| `intl_fixed_income` | Renda Fixa Internacional | — (nota manual) | por valor | sem cotação |
+| `intl_fixed_income` | Renda Fixa Internacional | — (nota manual) | por valor; lote inteiro de US$ 100 de face no Treasury | sem cotação; Treasury: curva do Tesouro americano em USD → BRL |
 
 Classes **por valor** não têm símbolo nem cotação: a pessoa informa quanto tem
 (`amount`) e o sistema guarda como `quantity = amount`, `unit_price = 1`. A
@@ -453,6 +453,120 @@ digitar "tesouro", "ipca", "selic", "prefixado", "renda+" ou "educa+"; o
 - Um ativo por valor que já existe **não vira** título: são cadastros
   diferentes (valor informado × quantidade de títulos). Para migrar, cadastre o
   título e remova o antigo. Ver [`tesouro.md`](tesouro.md).
+
+### Treasury americano
+
+Renda Fixa Internacional também tem dois cadastros: **por valor** e o
+**Treasury americano** (Bill, Note, Bond e TIPS), `treasury: true` com o
+**CUSIP** em `symbol`. A quantidade é em **lotes de US$ 100 de valor de
+face** (inteiros: o Tesouro americano emite em múltiplos de US$ 100), o preço
+do lote é o preço sujo × index ratio (1 fora do TIPS) em dólar, pela curva par
+do dia, e o valor entra em reais pelo câmbio como uma ação americana
+(`currency: "USD"`, `price_source: "quote"`). Fontes, fórmulas e limites em
+[`treasuries.md`](treasuries.md).
+
+- O cadastro é em `POST /api/v1/us-treasuries` (abaixo); `POST /assets` com
+  `intl_fixed_income` e `treasury: true` é `422`.
+- `PATCH /assets/{id}` vale como em qualquer ativo por unidade: `quantity` em
+  lotes inteiros (ajuste no livro), `manual_price` (em reais por lote) vence a
+  curva, `listed_on_b3: true` é `422`. Compra e venda vão por `POST
+  /transactions` em `USD` com `fx_rate`, por lote.
+- Não passa pelo provedor nem pelo stream; `POST /quotes/refresh` o ignora. A
+  rodada de hora em hora grava o preço do dia (o símbolo da cotação é
+  `UST-<CUSIP>`) e avisa o stream.
+
+#### `GET /api/v1/us-treasuries/{cusip}` (rota da pessoa, sem prefixo de carteira)
+
+A prévia do cadastro: o título do CUSIP (do Fiscal Data, guardado) e a
+avaliação de hoje, se a curva já está no Prumo.
+
+```json
+{
+  "security": {
+    "cusip": "91282CJN2", "kind": "note", "name": "Treasury Note 4,375% 30/11/2028",
+    "coupon_rate": 4.375, "issue_date": "2023-11-30", "dated_date": "2023-11-30",
+    "maturity": "2028-11-30", "term": "5-Year",
+    "next_coupon_dates": ["2027-05-31", "2027-11-30", "2028-05-31", "2028-11-30"],
+    "ref_cpi_base": null
+  },
+  "valuation": {
+    "date": "2026-12-01", "rate_source": "curve", "curve": "nominal", "extrapolated": false,
+    "yield_percent": 4.832, "clean": 99.214512, "accrued": 0.012019, "dirty": 99.226531,
+    "index_ratio": null, "adjusted_clean": null, "adjusted_accrued": null,
+    "value_per_lot": 99.226531, "current_yield": 4.41, "modified_duration": 1.87,
+    "discount_rate": null
+  },
+  "unavailable_reason": null
+}
+```
+
+- `kind`: `bill`, `note`, `bond` ou `tips`. `coupon_rate` em % ao ano (zero no
+  Bill); no TIPS, sobre o principal corrigido, e `ref_cpi_base` é o CPI de
+  referência da dated date.
+- `valuation`: por US$ 100 de face, no dia da curva (`date`). `yield_percent` é
+  o YTM (% ao ano, semestral; no Bill, a taxa de investimento; no TIPS, real);
+  `clean`, `accrued` (juros acumulados, actual/actual) e `dirty = clean +
+  accrued`; no TIPS são os reais, e `index_ratio`, `adjusted_clean` e
+  `adjusted_accrued` trazem a correção. `value_per_lot` = sujo × index ratio
+  (o preço do lote, em dólar). `current_yield` (%; `null` no Bill),
+  `modified_duration` (anos), `discount_rate` (só no Bill, actual/360).
+  `extrapolated`: o prazo ficou fora da curva e valeu a taxa da ponta.
+- `valuation: null` com `unavailable_reason`: `no_curve` (ainda sem curva),
+  `missing_index_ratio` (TIPS sem o CPI do dia), `matured` ou `out_of_range`.
+- CUSIP fora do formato ou com o dígito verificador errado é `422` antes de ir
+  à fonte; CUSIP que o Tesouro não conhece, ou FRN (taxa flutuante, não
+  coberto), `422` com o motivo; fonte fora do ar, `502 source_unavailable`.
+
+#### `POST /api/v1/us-treasuries`
+
+```json
+{ "cusip": "91282CJN2", "face_value": 5000, "purchase_date": "2026-03-10", "purchase_price": 99.5, "fx_rate": 5.2, "score_override": 7 }
+```
+
+- `face_value`: dólares, múltiplos de 100 (vira `quantity = face ÷ 100`
+  lotes); ausente ou 0 cadastra o título ainda não comprado (data e preço
+  junto de face zero são `422`).
+- `purchase_date` (a liquidação; padrão hoje, nunca no futuro nem antes da dated
+  date) e `purchase_price` (o **preço limpo** pago por US$ 100 de face; no
+  TIPS, o real) viram uma compra (`buy`) em `USD` no livro, datada, pelo
+  **preço sujo** (limpo + juros acumulados até a data, × index ratio do dia no
+  TIPS). `fx_rate` (reais por dólar) é opcional: sem ele vale o fechamento do
+  dólar guardado até 7 dias antes da data (ou o de agora, se a compra é de
+  hoje); sem nenhum, `422` pedindo o câmbio. Sem `purchase_price`, o saldo
+  entra com custo desconhecido.
+- Opcionais: `score_override` (0 a 10), `display_name` (padrão: o nome do
+  título). Mesmo CUSIP na carteira: `409 asset_already_exists`.
+- Responde `201` com o ativo no formato de `portfolio.assets[]`, já com o preço
+  e os cupons (a curva e o CPI que faltam são buscados na hora; com a fonte fora
+  do ar, nasce sem preço e a rodada seguinte completa).
+
+#### `GET /api/v1/assets/{id}/us-treasury`
+
+O bloco da aba "Título" da folha (vale em "Todas": a posição soma o mesmo CUSIP
+das carteiras). `404` em ativo que não é Treasury.
+
+```json
+{
+  "security": { "…": "como na consulta" },
+  "valuation": { "…": "como na consulta" },
+  "unavailable_reason": null,
+  "position": {
+    "lots": 50, "face_value": 5000, "value_usd": 4961.33, "fx_rate": 5.5,
+    "value_brl": 27287.32, "maturity_principal_usd": 5000
+  },
+  "coupons": [
+    { "pay_date": "2027-05-31", "per_lot_usd": 2.1875, "total_usd": 109.38, "total_brl": 601.59, "withholding_rate": 0 }
+  ]
+}
+```
+
+- `position`: lotes, valor de face, valor em dólar e em reais (câmbio da
+  carteira) e o principal no vencimento (no TIPS, face × index ratio com o
+  **piso** da face).
+- `coupons`: os dos próximos 12 meses, com a quantidade de hoje (no TIPS, com o
+  index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
+  a não residente é isento da retenção de 30% ("portfolio interest", IRC §
+  871(h); IRS Publication 515).
 
 ### Ativo que a pessoa ainda não comprou
 
@@ -2710,7 +2824,8 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 ```
 
 - `portfolio_id`: a carteira do provento (em "Todas", de qual delas veio).
-- `kind`: `dividend`, `jcp`, `reit_income`, `amortization` ou `other`.
+- `kind`: `dividend`, `jcp`, `reit_income`, `amortization`, `other` ou
+  `interest` (juro de título: o cupom do Treasury americano).
 - `gross = amount_per_unit × quantity` (centavos). `withholding` é o IR retido
   na fonte: **no JCP, 15% do bruto até 2025 e 17,5% desde 2026** (pela
   `pay_date`; LC 224/2025); **no dividendo de ação e no rendimento de REIT dos
@@ -2718,12 +2833,17 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
   (Renda Fixa Internacional: "portfolio interest exemption"; regra por tipo de
   rendimento em `domain/income/withholding.rs`, [ir.md](ir.md) § 10.6); zero nos
   demais (dividendo e rendimento de FII brasileiros são isentos para pessoa
-  física, e o BDR já paga o valor líquido da depositária);
+  física, e o BDR já paga o valor líquido da depositária); **no juro do
+  Treasury americano (`interest`), zero** — "portfolio interest", isento para
+  não residente ([`treasuries.md`](treasuries.md#renda-e-agenda));
   `net = gross − withholding`.
 - `status`: `received` ou `upcoming`, pela `pay_date`.
 - `source`: `manual` (lançado pela pessoa), `b3_import` (extrato da B3),
   `b3_announcement` (o **automático**: anúncio da B3 × livro na data com, ver
-  [Proventos automáticos](#proventos-automáticos)) ou `estimate`. Só `manual`
+  [Proventos automáticos](#proventos-automáticos)), `us_treasury` (o cupom do
+  Treasury: o calendário do título × livro na véspera do pagamento, refeito a
+  cada rodada como o automático; `external_ref` `ust:<CUSIP>:<pagamento>`) ou
+  `estimate`. Só `manual`
   se edita; `external_ref` é único por pessoa (a importação repetida não
   duplica; no automático é `b3a:<isin>:<rótulo>:<data com>:<valor>`, com
   `:2`, `:3`... no fim da segunda parcela em diante).
@@ -2896,6 +3016,10 @@ de FII mensal, bonificação, limiar) está em
     Valores em dólar usam o câmbio da carteira, e ação e REIT dos EUA perdem
     no líquido os **30%** retidos lá na fonte (não há tratado Brasil × EUA); o
     BDR não, porque o valor dele já é o repassado pela depositária.
+  - `"us_treasury"`: o **calendário do Treasury americano**. O cupom é
+    contrato: `per_unit_12m` são os cupons dos **próximos** 12 meses por lote
+    (no TIPS, com o index ratio mais recente), em reais pelo câmbio de hoje,
+    sem retenção lá fora; `usual: null`. O Bill não paga cupom e fica de fora.
 - `usual`: a média anual do que o ativo costuma pagar, por cota de hoje, em até
   5 janelas de 365 dias; a de agora são os 12 meses da própria fonte, as
   anteriores vêm do Yahoo, e uma janela velha só entra inteira (com pagamento
@@ -3224,7 +3348,9 @@ Consulta (tudo opcional; campo desconhecido é `422`):
   pessimista, o base e o otimista do mês (líquidos, em reais); `by_group`, o
   base de cada tipo. Cada mês tem o peso que o mesmo mês teve nos últimos 12.
 - `group`: `paper_reits` e `brick_reits` (o tipo do FII pelo balanço da CVM),
-  `other_reits` (híbrido, de fundos ou sem tipo), `br_stocks`, `foreign`.
+  `other_reits` (híbrido, de fundos ou sem tipo), `br_stocks`, `foreign`,
+  `us_treasuries` (Treasury com cupom: o contrato, parado, até o mês do
+  vencimento; depois, nada).
   `driver`: `cdi`, `ipca` ou `flat`.
 - `basis`: `trailing_12m` (os 12 meses da estimativa) ou `usual` (a média do
   habitual, `usual_years` anos: ações e exterior que têm histórico longo).
@@ -4627,8 +4753,13 @@ parâmetro desconhecido: `422`. Só os ativos da pessoa. Números fictícios:
   `income_record` (data com), `income_payment` (pagamento), `unusual_income`
   (provento anunciado fora do padrão, no dia do anúncio), `results` (resultado
   entregue), `material_fact` (fato relevante), `notice` (comunicado, aviso,
-  assembleia, relatório gerencial). Exatamente um de `income`, `unusual`,
-  `document`, `closure` vem preenchido.
+  assembleia, relatório gerencial), `maturity` (vencimento de um título da
+  carteira com posição: Treasury americano ou Tesouro Direto). Exatamente um de
+  `income`, `unusual`, `document`, `closure`, `maturity` vem preenchido.
+- `maturity`: `quantity` (lotes de US$ 100 no Treasury, títulos no Tesouro
+  Direto) e, no Treasury, `face_usd` e `principal_usd` (o principal que volta,
+  em dólar; no TIPS, com o index ratio mais recente e o piso da face); `null`
+  no Tesouro Direto.
 - `assets`: os ativos da pessoa que o evento cita (ON e PN da mesma companhia
   recebem o mesmo documento), em ordem de código; vazio em `market_closed`.
 - `income`: o provento da Renda (`income_id` é o `IncomeEvent`), com o

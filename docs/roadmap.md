@@ -432,5 +432,6 @@ Assim ficam 5 itens na navegação, e nenhum é tela de "painel pelo painel".
 | Setor e segmento das ações | B3, Classificação Setorial (planilha pública) | Atualização periódica |
 | Setor das empresas dos EUA | SEC EDGAR (código SIC) | API pública |
 | Tesouro Direto (preço e taxa diários) | Tesouro Transparente, CSV público | Atualiza 1×/dia |
+| Treasury americano (feito: [`treasuries.md`](treasuries.md)): título, curva par e CPI dos TIPS | Fiscal Data (`api.fiscaldata.treasury.gov`) e curva par diária (`home.treasury.gov`) | APIs abertas oficiais; preço modelado pela curva, 1×/hora com download condicional |
 | Fundamentos (feito: [`fundamentos.md`](fundamentos.md)) | CVM dados abertos, DFP/ITR e informe trimestral de FII; ações pela B3 | Lidos em fluxo, só as companhias da carteira, conferidos 1×/dia |
 | Regras de IR | Receita Federal (legislação e Perguntas e Respostas do IRPF) | Versionar por ano |
