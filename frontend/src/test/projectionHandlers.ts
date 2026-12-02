@@ -13,7 +13,7 @@ const START: Array<[string, ProjectionGroup, number]> = [
   ["ACAO3", "br_stocks", 50],
 ];
 
-const DRIVER = { paper_reits: "cdi", brick_reits: "ipca", br_stocks: "flat", other_reits: "flat", foreign: "flat" } as const;
+const DRIVER = { paper_reits: "cdi", brick_reits: "ipca", br_stocks: "flat", other_reits: "flat", foreign: "flat", us_treasuries: "flat" } as const;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 

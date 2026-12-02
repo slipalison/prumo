@@ -27,6 +27,7 @@ const nameOf = (asset: IncomeEstimateAsset) => asset.symbol ?? asset.display_nam
 const SOURCE = {
   b3: { label: "B3", spoken: "fonte: anúncios da B3" },
   yahoo: { label: "Yahoo", spoken: "fonte: Yahoo" },
+  us_treasury: { label: "Cupom", spoken: "fonte: calendário do título, sem retenção nos EUA" },
 } as const;
 
 /** O que o ⓘ da marca explica: o mesmo texto no painel e na folha. */

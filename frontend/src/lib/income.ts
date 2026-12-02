@@ -38,6 +38,7 @@ export const KIND_LABEL: Record<IncomeKind, string> = {
   reit_income: "Rendimento",
   amortization: "Amortização",
   other: "Outro",
+  interest: "Juros (cupom)",
 };
 
 export const STATUS_LABEL: Record<IncomeStatus, string> = {

@@ -1,5 +1,6 @@
 import { setupWorker } from "msw/browser";
 import { allHandlers, getDb } from "../test/handlers";
+import { treasuryAsset, usTreasuryHandlers } from "../test/usTreasuryHandlers";
 import { demoExtraAssets, demoHandlers, seedDemoAutoAnswers } from "./demoHandlers";
 import { demoPrices, seedDemoPortfolios } from "./demoPortfolios";
 
@@ -45,8 +46,10 @@ export async function startDemo(): Promise<void> {
   window.EventSource = DemoEventSource as unknown as typeof EventSource;
   // Um FII híbrido e um fundo de fundos fictícios: a Análise mostra um de cada tipo.
   getDb().assets.push(...demoExtraAssets());
+  // Um Treasury americano fictício na Renda Fixa Internacional (a aba "Título" da folha).
+  getDb().assets.push(treasuryAsset());
   seedDemoAutoAnswers(getDb().assets);
   seedDemoPortfolios();
-  const worker = setupWorker(...demoHandlers, ...allHandlers);
+  const worker = setupWorker(...demoHandlers, ...allHandlers, ...usTreasuryHandlers);
   await worker.start({ onUnhandledRequest: "bypass", quiet: true });
 }

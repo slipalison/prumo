@@ -39,6 +39,7 @@ export const PERSON_ROUTES: readonly string[] = [
   "/imports/b3/institutions",
   "/taxpayers",
   "/taxpayers/{id}",
+  "/us-treasuries/{cusip}",
 ];
 
 /**
@@ -55,6 +56,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/portfolio/month"],
   ["GET", "/portfolio/day-reference"],
   ["GET", "/assets/{id}/references"],
+  ["GET", "/assets/{id}/us-treasury"],
   ["GET", "/contributions"],
   ["GET", "/transactions"],
   ["GET", "/income"],

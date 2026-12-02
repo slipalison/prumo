@@ -6,7 +6,7 @@ import type { Asset } from "../../api/types";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
-import { unitOf } from "../../lib/assetClasses";
+import { isUsTreasury, unitOf } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { parseDecimal } from "../../lib/format";
 import { InfoTip } from "../../components/InfoTip";
@@ -26,8 +26,9 @@ type AddIncomeSheetProps = {
 
 const label = (asset: Asset) => asset.symbol ?? asset.display_name;
 
-/** O tipo mais provável para a classe do ativo: FII rende, o resto paga dividendo. */
+/** O tipo mais provável para a classe do ativo: FII rende, o Treasury paga juro (cupom), o resto paga dividendo. */
 function defaultKind(asset: Asset | undefined): IncomeKind {
+  if (asset && isUsTreasury(asset)) return "interest";
   return asset && (asset.asset_class === "br_reits" || asset.asset_class === "us_reits") ? "reit_income" : "dividend";
 }
 

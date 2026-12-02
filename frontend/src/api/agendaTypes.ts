@@ -9,7 +9,8 @@ export type AgendaEventType =
   | "unusual_income"
   | "results"
   | "material_fact"
-  | "notice";
+  | "notice"
+  | "maturity";
 
 export type AgendaAsset = {
   asset_id: string;
@@ -128,6 +129,18 @@ export type AgendaEvent = {
   unusual: AgendaUnusual | null;
   document: AgendaDocument | null;
   closure: MarketClosure | null;
+  /** O vencimento de um título; ausente em servidor de antes dele. */
+  maturity?: AgendaMaturity | null;
+};
+
+/** O vencimento de um título da carteira (Treasury americano ou Tesouro Direto). */
+export type AgendaMaturity = {
+  /** Lotes de US$ 100 no Treasury; títulos no Tesouro Direto. */
+  quantity: number;
+  /** Treasury: o valor de face, em dólares. */
+  face_usd: number | null;
+  /** Treasury: o principal que volta, em dólares (TIPS com o piso da face). */
+  principal_usd: number | null;
 };
 
 export type Agenda = {

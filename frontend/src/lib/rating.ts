@@ -1,3 +1,4 @@
+import { isCusip } from "./cusip";
 import type { Asset } from "../api/types";
 import { CLASS_META, isTreasuryKey } from "./assetClasses";
 import { isUnrated } from "./score";
@@ -12,7 +13,8 @@ export function needsRating(asset: Pick<Asset, "asset_class" | "score_source">):
 
 /** Como a pessoa chama o ativo: o ticker, ou o nome quando não há ticker (título do Tesouro tem chave, não ticker). */
 export function assetName(asset: Pick<Asset, "symbol" | "display_name">): string {
-  return asset.symbol && !isTreasuryKey(asset.symbol) ? asset.symbol : asset.display_name;
+  // A chave do Tesouro Direto e o CUSIP do Treasury são códigos, não tickers: vale o nome.
+  return asset.symbol && !isTreasuryKey(asset.symbol) && !isCusip(asset.symbol) ? asset.symbol : asset.display_name;
 }
 
 /** A dica do topo da folha quando ela abre para dar nota. */

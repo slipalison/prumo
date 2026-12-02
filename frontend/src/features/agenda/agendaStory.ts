@@ -18,6 +18,7 @@ const SENTENCE_ORDER: AgendaEventType[] = [
   "results",
   "material_fact",
   "notice",
+  "maturity",
   "market_closed",
 ];
 
@@ -28,6 +29,7 @@ const NOUN: Record<AgendaEventType, [singular: string, plural: string]> = {
   results: ["resultado", "resultados"],
   material_fact: ["fato relevante", "fatos relevantes"],
   notice: ["comunicado ou aviso", "comunicados e avisos"],
+  maturity: ["vencimento de título", "vencimentos de títulos"],
   market_closed: ["dia sem pregão", "dias sem pregão"],
 };
 
