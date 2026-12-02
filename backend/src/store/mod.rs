@@ -311,6 +311,13 @@ pub use ledger::{
     TransactionFilter, Transfer,
 };
 
+/// Os checklists que este binário conhece, para o SQL de quem escreve: a
+/// pergunta de um checklist desconhecido (de uma versão mais nova) não é
+/// editada nem apagada por esta versão, que nem a mostra.
+fn known_checklists() -> Vec<&'static str> {
+    Checklist::ALL.iter().map(|c| c.as_str()).collect()
+}
+
 fn decode_error(what: &str) -> sqlx::Error {
     sqlx::Error::Decode(format!("valor desconhecido no banco: {what}").into())
 }
@@ -740,10 +747,19 @@ impl Store {
         .bind(user)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(Question::try_from)
-            .collect::<Result<_, _>>()?)
+        let mut questions = Vec::with_capacity(rows.len());
+        for row in rows {
+            // Checklist que este binário não conhece (gravado por uma versão
+            // mais nova, durante o canário): fica no banco, intocado, e some
+            // só desta leitura.
+            if Checklist::parse(&row.checklist).is_none() {
+                tracing::warn!(question = %row.id, checklist = %row.checklist,
+                    "pergunta de checklist desconhecido ignorada");
+                continue;
+            }
+            questions.push(Question::try_from(row)?);
+        }
+        Ok(questions)
     }
 
     pub async fn add_question(
@@ -784,10 +800,12 @@ impl Store {
     ) -> Result<Option<Question>, StoreError> {
         if let Some(Some(rule)) = rule {
             let checklist: Option<(String,)> = sqlx::query_as(
-                "select checklist from checklist_questions where user_id = $1 and id = $2",
+                "select checklist from checklist_questions
+                  where user_id = $1 and id = $2 and checklist = any($3)",
             )
             .bind(user)
             .bind(id)
+            .bind(known_checklists())
             .fetch_optional(&self.pool)
             .await?;
             match checklist {
@@ -803,7 +821,7 @@ impl Store {
                 set prompt = coalesce($3, prompt),
                     auto_rule = case when $4 then $5 else auto_rule end,
                     auto_rule_reviewed = auto_rule_reviewed or $4
-              where user_id = $1 and id = $2
+              where user_id = $1 and id = $2 and checklist = any($6)
              returning id, checklist, position, prompt, auto_rule",
         )
         .bind(user)
@@ -811,16 +829,20 @@ impl Store {
         .bind(prompt)
         .bind(rule.is_some())
         .bind(rule.flatten().map(AutoRule::code))
+        .bind(known_checklists())
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(Question::try_from).transpose()?)
     }
 
     pub async fn delete_question(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
-        let done = sqlx::query("delete from checklist_questions where user_id = $1 and id = $2")
-            .bind(user)
-            .bind(id)
-            .execute(&self.pool)
+        let done = sqlx::query(
+            "delete from checklist_questions where user_id = $1 and id = $2 and checklist = any($3)",
+        )
+        .bind(user)
+        .bind(id)
+        .bind(known_checklists())
+        .execute(&self.pool)
             .await?;
         Ok(done.rows_affected() == 1)
     }

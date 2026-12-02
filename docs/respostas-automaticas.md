@@ -213,3 +213,12 @@ anterior sobe sobre o banco novo (o arranque ignora a migração desconhecida) e
 não lê nem mexe no que é novo; a pergunta que ela criar no meio do canário nasce
 sem revisão e é ligada depois (teste
 `the_questions_that_existed_are_linked_once_by_their_text`).
+
+**Questionário desconhecido.** A pergunta de um checklist que o binário não
+conhece (gravada por uma versão mais nova, como os questionários de ETF) é
+ignorada na leitura, com um aviso no log: some da carteira, de Ajustes ›
+Critérios e da nota, e não é editada, apagada nem ligada a uma regra por essa
+versão (fica no banco, intocada, com as respostas). A escolha de questionário
+de um ativo, numa coluna que a versão não conhece, também não é lida. Teste
+`tests/unknown_checklist.rs`: o banco com um questionário novo sobe o binário,
+e a carteira, o aporte e as telas atuais respondem.
