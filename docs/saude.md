@@ -169,7 +169,11 @@ bloqueia (`403`, "Request Rate Threshold Exceeded") o cliente genérico do
 Prumo. O Prumo não envia nome, e-mail nem dado de ninguém a serviço externo e
 **não contorna bloqueio**; então Ações Internacionais e REITs ficam **sem
 setor**, e o painel diz isso. Para ligar, bastaria um contato institucional
-configurado em variável de ambiente; não foi feito.
+configurado em variável de ambiente. Desde os fundamentos dos EUA
+([fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec)), a SEC é lida com
+o `SEC_USER_AGENT` (nome e contato do responsável, um segredo do cluster) e o
+SIC de cada empresa fica em `sec_companies.sic`; o painel de setores ainda não o
+usa.
 
 ## Limitações conhecidas
 

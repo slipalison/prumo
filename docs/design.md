@@ -1441,6 +1441,14 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   que costuma pagar e, no FII, o número mágico), notícias e, no FII, os imóveis.
   A página fecha com a rentabilidade comparada, que a folha não tem. As abas da
   folha (F1) seguem a mesma ordem.
+- **Papel dos EUA** (`UsAssetScreen`, o endereço que não é ticker da B3): o
+  preço em dólar com o valor em reais na faixa de números ("Em reais", com o
+  câmbio e a hora), a seção Fundamentos da SEC (valores com "US$", o valor de
+  mercado com "≈ R$" embaixo; no REIT, o bloco do FFO primeiro, com "Como ler" e
+  "O seu número" por `ffoStory`, e o P/L rotulado "(contexto)"), o histórico
+  anual (com as linhas de caixa e acionistas; no REIT, abre no FFO), os meses em
+  que costuma pagar e a rentabilidade. FFO, AFFO, P/FFO, FCF e shareholder yield
+  levam `Term`. Dólar passa pela máscara do olho (`US$ ••••`, `lib/currency.ts`).
 - **"—" com o motivo no lugar**: nos blocos de indicadores (Indicadores,
   Fundamentos, a linha aberta do FII), o número que falta leva um ⓘ com o
   porquê ("Por que o ROE está sem número"), que abre no toque e no teclado; a

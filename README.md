@@ -283,6 +283,7 @@ telas (`docs/layout.md`, "Como medir").
 | `FUNDAMENTALS_ENABLED` | `true` | `false` desliga a busca de fundamentos (CVM e página do emissor na B3, conferidas uma vez por dia) |
 | `SNAPSHOT_AT` | `19:00` | horário de Brasília da foto diária do desempenho (`HH:MM`), ou `off` |
 | `BRAPI_TOKEN` | — | segredo: chave da brapi (conta gratuita em brapi.dev), só do servidor. Sem ela, os logos dos ativos ficam desligados (iniciais no lugar); precisa de saída HTTPS para `brapi.dev` e `icons.brapi.dev` |
+| `SEC_USER_AGENT` | — | segredo: o `User-Agent` dos pedidos à SEC (EDGAR), "Nome Sobrenome contato@exemplo.com", que a política de acesso justo da SEC exige. Sem ela, os fundamentos das ações e REITs dos EUA ficam desligados (a tela diz o motivo); precisa de saída HTTPS para `www.sec.gov` e `data.sec.gov` |
 | `TELEGRAM_BOT_TOKEN` | — | segredo: token do bot do Telegram (criado por você no @BotFather). Sem ele, os alertas ficam desligados e a tela diz isso; precisa de saída HTTPS para `api.telegram.org` |
 
 O binário recusa subir com configuração pela metade.

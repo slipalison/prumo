@@ -4893,6 +4893,137 @@ ticker da B3 serve. Sem cotação ou histórico guardados os campos vêm `null`
 a soma das carteiras); `price` e `last_yield` só vêm em reais (`null` para outra
 moeda).
 
+## Fundamentos dos EUA
+
+As ações (`intl_stocks`) e os REITs (`us_reits`) negociados nos EUA, pela SEC
+(EDGAR). Fontes, contas, fórmulas e limites em
+[`fundamentos.md`](fundamentos.md#eua-ações-e-reits-pela-sec). Nada aqui chama
+a SEC: a tarefa lê em segundo plano (com `SEC_USER_AGENT`); abrir a página, o
+histórico ou o comparador de um papel dos EUA **pede** a leitura dele
+(`sec_requests`), que sai em até um minuto. Até lá, `reason: "pending"`.
+
+Os mesmos formatos da B3, com três diferenças:
+
+- **`company.cvm_code` é `null`** (o CIK vem em `us.cik`) em `GET /fundamentals`,
+  `GET /market/assets/{symbol}/fundamentals` e `GET /fundamentals/history`.
+- **Os valores em dinheiro vêm na moeda do balanço** (`us.currency`, quase
+  sempre `USD`; `currency` no histórico e nos resultados). Razões e múltiplos
+  não têm moeda.
+- **`us`**: o que só a SEC dá, ao lado de `company` (abaixo). `null` na B3.
+
+Motivos novos: `gap` `share_classes`, `foreign_issuer`, `not_computable`;
+`reason` `sec_disabled` (sem `SEC_USER_AGENT`) e `not_in_sec`.
+
+### `GET /api/v1/market/assets/{symbol}/fundamentals?class=intl_stocks`
+
+Com `class` `intl_stocks` ou `us_reits`, o símbolo americano (`AAPL`, `O`,
+`BRK-B`, `BRK.B`; 1 a 12 letras, dígitos, ponto ou hífen, começando por letra;
+outro: `404`). `{ asset, rates }` como na B3; `asset.kind` `company` (com `us`)
+ou `unsupported` (`pending`, `sec_disabled`, `not_in_sec`).
+
+```json
+"us": {
+  "cik": 1, "currency": "USD", "reit": false, "sic": "3571",
+  "sic_description": "Electronic Computers", "annual_form": "10-K", "foreign": false,
+  "latest": { "form": "10-Q", "period_end": "2026-09-26", "filed": "2026-10-30" },
+  "synced_at": "2026-12-01T15:00:00Z", "stale": false, "disabled_reason": null,
+  "shares": { "reported": 100, "reported_on": "2026-02-10",
+              "source": "dei:EntityCommonStockSharesOutstanding", "current": 100,
+              "other_classes": [], "gap": null },
+  "trailing": {
+    "period_start": "2025-01-01", "period_end": "2025-12-31",
+    "operating_cash_flow": { "value": 1100, "gap": null },
+    "capex": { "value": 350, "gap": null },
+    "free_cash_flow": { "value": 750, "gap": null },
+    "dividends_paid": { "value": 300, "gap": null },
+    "buybacks": { "value": 200, "gap": null },
+    "stock_issued": 0, "stock_issued_reported": false,
+    "net_buyback": { "value": 200, "gap": null },
+    "diluted_eps": { "value": null, "gap": "not_reported" },
+    "diluted_shares": { "value": null, "gap": "not_reported" },
+    "ffo": null
+  },
+  "annual_diluted_eps": { "value": 7.4, "gap": null },
+  "market": {
+    "price": 150, "price_currency": "USD",
+    "market_cap": { "value": 15000, "gap": null },
+    "market_cap_brl": { "value": 82500, "gap": null },
+    "price_to_earnings": { "value": 20, "gap": null },
+    "price_to_book": { "value": 3, "gap": null },
+    "ev_to_ebit": { "value": 15.2, "gap": null },
+    "dividend_yield": { "value": 0.02, "gap": null },
+    "shareholder_yield": { "value": 0.033333, "gap": null },
+    "buyback_yield": { "value": 0.013333, "gap": null },
+    "fcf_yield": { "value": 0.05, "gap": null },
+    "price_to_ffo": { "value": null, "gap": "not_reported" }
+  },
+  "usd_brl": { "rate": 5.5, "as_of": "2026-12-01T20:00:00Z" },
+  "properties": null
+}
+```
+
+- `trailing` são os 12 meses de `company.trailing` (os quatro trimestres mais
+  novos, ou o último exercício); `trailing.diluted_eps` só sai quando os 12
+  meses são o exercício. `annual_diluted_eps` é o LPA diluído reportado no
+  último 10-K.
+- `stock_issued_reported: false`: a empresa não declarou emissão no período, e a
+  recompra líquida é a bruta.
+- REIT: `trailing.ffo` = `{ net_income, depreciation, impairment,
+  impairment_reported, gains, gains_reported, value, per_share,
+  dividends_to_ffo, affo, reported }` (`affo` sempre `not_computable`;
+  `reported`: o FFO declarado numa extensão própria do XBRL, ou `null`), e
+  `market.price_to_ffo`. `properties`: `{ count, as_of }` dos imóveis
+  declarados.
+- `shares.gap` `share_classes` (com `other_classes`) ou `foreign_issuer`: o
+  valor de mercado, os múltiplos e os yields sem número.
+- `stale: true`: a última leitura da SEC falhou e os números são os de
+  `synced_at`; `disabled_reason`: a leitura está desligada agora.
+
+### `GET /api/v1/market/us/{symbol}`
+
+O cabeçalho da página de um papel dos EUA (`#/mercado/ativo/AAPL`); pede a
+leitura da SEC. `404` sem cotação nem dado da SEC.
+
+```json
+{ "symbol": "XREIT", "name": "Exemplo Imoveis Trust", "class": "us_reits",
+  "sic_description": "Real Estate Investment Trusts", "reason": null,
+  "asset_id": null,
+  "now": { "price": 54, "currency": "USD", "as_of": "2026-12-01T20:00:00Z",
+           "previous_close": 53, "previous_date": "2026-11-30", "day_change": 0.018868 },
+  "usd_brl": { "rate": 5.5, "as_of": "2026-12-01T20:00:00Z" } }
+```
+
+`class` é a do ativo na carteira da pessoa; fora dela, `us_reits` pelo SIC 6798,
+senão `intl_stocks`. `reason` é o estado da SEC (`pending`, `sec_disabled`,
+`not_in_sec`; `null` com os fundamentos prontos). `now` vem da cotação guardada
+ou, fora da carteira, do provedor na hora (sem gravar); `day_change` é sobre o
+último fechamento guardado antes do dia da cotação.
+
+### Nas outras rotas
+
+- `GET /fundamentals` (a carteira): os papéis dos EUA vêm como `company` com
+  `us`, em vez de `not_listed_on_b3`.
+- `GET /fundamentals/history?symbol=AAPL&class=intl_stocks` (ou `us_reits`):
+  `company` com `cvm_code: null`, `currency`, `reit` e `shares_basis:
+  "cover_of_each_year"` (as ações da capa do 10-K de cada ano); cada ano ganha
+  `us: { free_cash_flow, net_buyback, dividends_paid, diluted_eps, ffo,
+  ffo_per_share, dividends_to_ffo, price_to_ffo }` (`null` na B3).
+- `GET /results`: os papéis dos EUA da carteira entram como `company`, com os
+  trimestres da SEC (`method` `reported` no trimestre que o 10-Q traz;
+  `annual_less_nine_months` no 4º) e `currency: "USD"`. Na B3, `currency:
+  "BRL"`.
+- `GET /compare`: os papéis dos EUA recebem os fundamentos da SEC, em dólar como
+  a cotação (`price_to_earnings` e `price_to_book` dividem dólar por dólar).
+  Motivos novos: `share_classes`, `foreign_issuer`, `sec_disabled`,
+  `not_in_sec` e `gaap_book_value` (o P/VP do REIT dos EUA não fica ao lado do
+  FII: patrimônio a custo histórico). O papel dos EUA comparado fora da carteira
+  fica `pending` (a leitura foi pedida), não `not_tracked`.
+- Respostas automáticas: fontes `sec_annual`, `sec_registry`, `sec_filing`,
+  `us_trading`; unidade `usd`; motivos `sec_disabled`, `no_sec_data`,
+  `no_founding_data_us`, `no_control_data_us`, `no_occupancy_data`,
+  `gaap_book_value`, `no_us_universe` (ver
+  [respostas-automaticas.md](respostas-automaticas.md#eua-a-sec)).
+
 ## Resultados
 
 Os resultados trimestrais das empresas da carteira e a série mensal dos FIIs,
@@ -5178,8 +5309,9 @@ os dois últimos fechamentos.
 Os fundamentos de um papel pelo símbolo, da carteira ou não (a seção da folha
 do ativo e a da página de qualquer ativo): `{ asset: AssetFundamentals, rates }`,
 os mesmos formatos de `GET /fundamentals` (`asset_id` nulo, `000…`, fora da
-carteira). `class`: `br_stocks` ou `br_reits` (outra classe: `422`); sem ela,
-o tipo da tabela do mercado (`404` fora dela).
+carteira). `class`: `br_stocks` ou `br_reits`; `intl_stocks` ou `us_reits` dão
+os fundamentos da SEC ([Fundamentos dos EUA](#fundamentos-dos-eua)); outra
+classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
 
 ### Seguidos: `/api/v1/market/follows`
 

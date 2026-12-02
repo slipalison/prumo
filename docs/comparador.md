@@ -42,6 +42,14 @@ patrimonial por cota), o tipo do fundo pelo balanço e o setor da B3.
   maior). Para o fundo, o comparador guarda 5 anos de preço (o CAGR de 5 anos),
   e o volume vem no mesmo pedido do preço.
 
+- **Papel dos EUA** (Ações Internacionais e REITs fora da B3): os fundamentos
+  da SEC ([fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec)), em
+  dólar como a cotação, então P/L e P/VP dividem dólar por dólar e o valor de
+  mercado vem em US$. Comparar pede a leitura da SEC do papel que ninguém tem
+  (fica "buscando" até a tarefa ler). Classes de ação e ADR deixam o valor de
+  mercado e os múltiplos sem número, com o motivo; o P/VP do REIT dos EUA não
+  fica ao lado do FII (`gaap_book_value`: patrimônio a custo histórico).
+
 ## Rentabilidade comparada
 
 Curvas normalizadas em 0% na data base (último fechamento em ou antes do início
