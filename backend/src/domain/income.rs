@@ -14,10 +14,11 @@ use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::allocation::{percent, round_cents};
-use super::asset_class::Market;
-use estimate::foreign_withholding_rate;
+use withholding::foreign_rate;
+pub use withholding::Origin;
 
 pub mod estimate;
+pub mod withholding;
 
 /// IR retido na fonte sobre o JCP pago até 31/12/2025: 15% do valor bruto
 /// (Lei 9.249/1995, art. 9º, § 2º, na redação até 2025).
@@ -191,23 +192,24 @@ pub struct IncomeAmounts {
 }
 
 /// O IR retido na fonte que a regra manda para o provento de um ativo do
-/// `market`: no JCP, 15% até 2025 e 17,5% desde 2026 (pela data do
-/// pagamento); no dividendo e no rendimento de ativo dos EUA, 30% retidos lá
-/// ([`US_DIVIDEND_WITHHOLDING_RATE`]); nada no resto (dividendo e rendimento
-/// de FII brasileiros são isentos para pessoa física, e o BDR já paga o valor
-/// líquido da depositária). Amortização e "outro" não perdem nada.
+/// `origin`: no JCP, 15% até 2025 e 17,5% desde 2026 (pela data do
+/// pagamento); no dividendo de ação e na distribuição de REIT dos EUA, 30%
+/// retidos lá, e nada no juro de Treasury ([`withholding`]); nada no resto
+/// (dividendo e rendimento de FII brasileiros são isentos para pessoa física,
+/// e o BDR já paga o valor líquido da depositária). Amortização e "outro"
+/// não perdem nada.
 pub fn default_withholding(
-    market: Market,
+    origin: Origin,
     kind: IncomeKind,
     gross: Decimal,
     pay_date: Date,
 ) -> Decimal {
     match kind {
         IncomeKind::Jcp => round_cents(gross * jcp_withholding_rate(pay_date)),
-        IncomeKind::Dividend | IncomeKind::ReitIncome => {
-            round_cents(gross * foreign_withholding_rate(market))
-        }
-        IncomeKind::Amortization | IncomeKind::Other => Decimal::ZERO,
+        IncomeKind::Dividend
+        | IncomeKind::ReitIncome
+        | IncomeKind::Amortization
+        | IncomeKind::Other => round_cents(gross * foreign_rate(origin, kind)),
     }
 }
 
@@ -221,7 +223,7 @@ pub enum AmountsError {
 /// Bruto = valor por cota × quantidade (em centavos). A retenção é a pedida
 /// ou a da regra do tipo; não passa do bruto.
 pub fn amounts(
-    market: Market,
+    origin: Origin,
     kind: IncomeKind,
     pay_date: Date,
     amount_per_unit: Decimal,
@@ -230,7 +232,7 @@ pub fn amounts(
 ) -> Result<IncomeAmounts, AmountsError> {
     let gross = round_cents(amount_per_unit * quantity);
     let withholding =
-        withholding.unwrap_or_else(|| default_withholding(market, kind, gross, pay_date));
+        withholding.unwrap_or_else(|| default_withholding(origin, kind, gross, pay_date));
     if withholding < Decimal::ZERO || withholding > gross {
         return Err(AmountsError::WithholdingAboveGross);
     }
@@ -491,6 +493,10 @@ pub fn goal_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::asset_class::{AssetClass, Market};
+
+    /// Ação cotada nos EUA.
+    const US_STOCK: Origin = Origin::Us(AssetClass::IntlStocks);
 
     /// Um pagamento em 2025 (JCP a 15%).
     const PAID_2025: Date = time::macros::date!(2025 - 06 - 02);
@@ -511,12 +517,12 @@ mod tests {
     #[test]
     fn us_dividend_and_reit_income_are_withheld_thirty_percent() {
         for kind in [IncomeKind::Dividend, IncomeKind::ReitIncome] {
-            let a = amounts(Market::Us, kind, PAID_2025, dec!(2), dec!(10), None).unwrap();
+            let a = amounts(US_STOCK, kind, PAID_2025, dec!(2), dec!(10), None).unwrap();
             assert_eq!(a.withholding, dec!(6.00));
             assert_eq!(a.net, dec!(14.00));
         }
         let odd = amounts(
-            Market::Us,
+            US_STOCK,
             IncomeKind::Dividend,
             PAID_2025,
             dec!(0.333),
@@ -534,7 +540,7 @@ mod tests {
         // O BDR e da B3: o valor ja e o liquido da depositaria.
         for market in [Market::B3, Market::Crypto, Market::Treasury, Market::Manual] {
             let a = amounts(
-                market,
+                Origin::of(AssetClass::IntlStocks, market),
                 IncomeKind::Dividend,
                 PAID_2025,
                 dec!(2),
@@ -549,7 +555,7 @@ mod tests {
     #[test]
     fn us_amortization_and_other_keep_no_default_withholding() {
         for kind in [IncomeKind::Amortization, IncomeKind::Other] {
-            let a = amounts(Market::Us, kind, PAID_2025, dec!(2), dec!(10), None).unwrap();
+            let a = amounts(US_STOCK, kind, PAID_2025, dec!(2), dec!(10), None).unwrap();
             assert_eq!(a.withholding, Decimal::ZERO);
         }
     }
@@ -557,7 +563,7 @@ mod tests {
     #[test]
     fn jcp_follows_the_date_whatever_the_market() {
         let a = amounts(
-            Market::Us,
+            US_STOCK,
             IncomeKind::Jcp,
             date!(2026 - 03 - 02),
             dec!(1),
@@ -571,7 +577,7 @@ mod tests {
     #[test]
     fn typed_withholding_wins_over_the_us_default_including_zero() {
         let typed = amounts(
-            Market::Us,
+            US_STOCK,
             IncomeKind::Dividend,
             PAID_2025,
             dec!(2),
@@ -581,7 +587,7 @@ mod tests {
         .unwrap();
         assert_eq!(typed.withholding, dec!(4));
         let zero = amounts(
-            Market::Us,
+            US_STOCK,
             IncomeKind::Dividend,
             PAID_2025,
             dec!(2),
@@ -596,7 +602,7 @@ mod tests {
     #[test]
     fn jcp_is_taxed_fifteen_percent_at_source() {
         let a = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::Jcp,
             PAID_2025,
             dec!(0.5),
@@ -612,7 +618,7 @@ mod tests {
     #[test]
     fn jcp_paid_from_2026_is_taxed_seventeen_and_a_half_percent() {
         let a = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::Jcp,
             date!(2026 - 01 - 02),
             dec!(0.5),
@@ -623,7 +629,7 @@ mod tests {
         assert_eq!(a.withholding, dec!(87.50));
         assert_eq!(a.net, dec!(412.50));
         let last = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::Jcp,
             date!(2025 - 12 - 31),
             dec!(0.5),
@@ -652,7 +658,7 @@ mod tests {
             IncomeKind::Amortization,
             IncomeKind::Other,
         ] {
-            let a = amounts(Market::B3, kind, PAID_2025, dec!(1.1), dec!(10), None).unwrap();
+            let a = amounts(Origin::Brazil, kind, PAID_2025, dec!(1.1), dec!(10), None).unwrap();
             assert_eq!(
                 (a.gross, a.withholding, a.net),
                 (dec!(11.00), dec!(0), dec!(11.00))
@@ -663,7 +669,7 @@ mod tests {
     #[test]
     fn explicit_withholding_replaces_the_rule_but_not_past_the_gross() {
         let a = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::Dividend,
             PAID_2025,
             dec!(2),
@@ -677,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             amounts(
-                Market::B3,
+                Origin::Brazil,
                 IncomeKind::Dividend,
                 PAID_2025,
                 dec!(2),
@@ -688,7 +694,7 @@ mod tests {
         );
         assert_eq!(
             amounts(
-                Market::B3,
+                Origin::Brazil,
                 IncomeKind::Dividend,
                 PAID_2025,
                 dec!(2),
@@ -698,7 +704,7 @@ mod tests {
             Err(AmountsError::WithholdingAboveGross)
         );
         let all = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::Dividend,
             PAID_2025,
             dec!(2),
@@ -712,7 +718,7 @@ mod tests {
     #[test]
     fn gross_rounds_to_cents() {
         let a = amounts(
-            Market::B3,
+            Origin::Brazil,
             IncomeKind::ReitIncome,
             PAID_2025,
             dec!(0.9333),
@@ -983,7 +989,7 @@ mod tests {
         ) {
             let kind = IncomeKind::ALL[kind];
             let per_unit = Decimal::new(cents, 2);
-            let a = amounts(Market::B3,kind, PAID_2025, per_unit, Decimal::ONE, None).unwrap();
+            let a = amounts(Origin::Brazil, kind, PAID_2025, per_unit, Decimal::ONE, None).unwrap();
             prop_assert_eq!(a.net + a.withholding, a.gross);
             prop_assert!(a.withholding <= a.gross);
             prop_assert!(a.net >= Decimal::ZERO);

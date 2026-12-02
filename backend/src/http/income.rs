@@ -14,12 +14,12 @@ use super::dto::{decimal, decimal_out, optional_decimal, PlanDto};
 use super::portfolios::WritablePortfolio;
 use super::yoc::{PortfolioYieldDto, YieldDto, YieldReport};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
-use crate::domain::asset_class::{Market, UnitKind};
+use crate::domain::asset_class::UnitKind;
 use crate::domain::entitlement::{quantity_on, record_date};
 use crate::domain::income::estimate::{EstimateSource, UsualEstimate};
 use crate::domain::income::{
     amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
-    IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ProgressBasis,
+    IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, Origin, ProgressBasis,
 };
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
@@ -437,7 +437,7 @@ fn pay_date_in_range(date: Date) -> ApiResult<Date> {
 
 /// Valida e calcula os campos de um provento (criação ou edição).
 fn build_fields(
-    market: Market,
+    origin: Origin,
     kind: IncomeKind,
     ex_date: Option<Date>,
     pay_date: Date,
@@ -454,7 +454,7 @@ fn build_fields(
     let amount_per_unit = positive("O valor por cota", amount_per_unit)?;
     let quantity = positive("A quantidade", quantity)?;
     let amounts = amounts(
-        market,
+        origin,
         kind,
         pay_date,
         amount_per_unit,
@@ -637,11 +637,14 @@ pub async fn create(
             entitled.quantity
         }
     };
-    let market = asset
-        .asset_class
-        .market_of(asset.listed_on_b3, asset.treasury);
+    let origin = Origin::of(
+        asset.asset_class,
+        asset
+            .asset_class
+            .market_of(asset.listed_on_b3, asset.treasury),
+    );
     let fields = build_fields(
-        market,
+        origin,
         body.kind,
         body.ex_date,
         body.pay_date,
@@ -691,20 +694,25 @@ pub async fn update(
         ));
     }
     // Evento sem ativo (o ativo foi apagado) não tem mercado: vale o da B3.
-    let market = match current.asset_id {
-        Some(asset_id) => state
-            .store
-            .asset(&scope, asset_id)
-            .await?
-            .map_or(Market::B3, |asset| {
-                asset
-                    .asset_class
-                    .market_of(asset.listed_on_b3, asset.treasury)
-            }),
-        None => Market::B3,
+    let origin = match current.asset_id {
+        Some(asset_id) => {
+            state
+                .store
+                .asset(&scope, asset_id)
+                .await?
+                .map_or(Origin::Brazil, |asset| {
+                    Origin::of(
+                        asset.asset_class,
+                        asset
+                            .asset_class
+                            .market_of(asset.listed_on_b3, asset.treasury),
+                    )
+                })
+        }
+        None => Origin::Brazil,
     };
     let fields = build_fields(
-        market,
+        origin,
         body.kind.unwrap_or(current.kind),
         body.ex_date.unwrap_or(current.ex_date),
         body.pay_date.unwrap_or(current.pay_date),

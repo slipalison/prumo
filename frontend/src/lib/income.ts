@@ -12,7 +12,11 @@ export function jcpWithholdingRate(payDate: string): number {
   return payDate >= "2026-01-01" ? JCP_WITHHOLDING_RATE_2026 : JCP_WITHHOLDING_RATE;
 }
 
-/** IR retido nos EUA sobre o dividendo pago a residente no Brasil — a mesma regra do servidor. */
+/**
+ * IR retido nos EUA sobre o dividendo de ação e a distribuição de REIT pagos a
+ * residente no Brasil (sem tratado: IRS, Pub. 515) — a mesma regra do
+ * servidor (`domain/income/withholding.rs`).
+ */
 export const US_DIVIDEND_WITHHOLDING_RATE = 0.3;
 
 /**
@@ -21,6 +25,11 @@ export const US_DIVIDEND_WITHHOLDING_RATE = 0.3;
  */
 export function isUsListed(asset: Pick<Asset, "asset_class" | "listed_on_b3" | "treasury">): boolean {
   return !asset.listed_on_b3 && !asset.treasury && (asset.asset_class === "intl_stocks" || asset.asset_class === "us_reits");
+}
+
+/** Renda fixa internacional (o Treasury): o juro não tem retenção nos EUA. */
+export function isUsFixedIncome(asset: Pick<Asset, "asset_class">): boolean {
+  return asset.asset_class === "intl_fixed_income";
 }
 
 export const KIND_LABEL: Record<IncomeKind, string> = {
@@ -49,7 +58,7 @@ export function monthLabel(month: string): string {
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
-/** O IR retido que a regra manda: JCP pela data, dividendo e rendimento de ativo dos EUA a 30%, o resto zero. */
+/** O IR retido que a regra manda: JCP pela data, dividendo de ação e REIT dos EUA a 30%, o resto zero (inclusive o juro de Treasury). */
 export function defaultWithholding(kind: IncomeKind, gross: number, payDate: string, usListed: boolean): number {
   if (kind === "jcp") return cents(gross * jcpWithholdingRate(payDate));
   if (usListed && (kind === "dividend" || kind === "reit_income")) return cents(gross * US_DIVIDEND_WITHHOLDING_RATE);

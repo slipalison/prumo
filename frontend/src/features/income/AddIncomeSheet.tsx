@@ -10,7 +10,7 @@ import { unitOf } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { parseDecimal } from "../../lib/format";
 import { InfoTip } from "../../components/InfoTip";
-import { isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
+import { isUsFixedIncome, isUsListed, KIND_LABEL, previewAmounts, type Amounts } from "../../lib/income";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 
@@ -277,6 +277,9 @@ export function AddIncomeSheet({ open, onClose, assets, today, initialAssetId }:
 
           <PreviewLine preview={preview} />
           {kind === "jcp" && <p className="field__hint">JCP tem IR retido na fonte (17,5% desde 2026; 15% até 2025); o líquido já desconta.</p>}
+          {asset && isUsFixedIncome(asset) && (
+            <p className="field__hint">Juro de título do Tesouro americano: os EUA não retêm imposto (isenção de “portfolio interest”).</p>
+          )}
 
           {create.isError && (
             <p className="form-error" role="alert">

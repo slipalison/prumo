@@ -21,10 +21,10 @@ use rust_decimal::Decimal;
 use time::{Date, Duration, Weekday};
 use uuid::Uuid;
 
-use super::asset_class::{AssetClass, Market};
+use super::asset_class::AssetClass;
 use super::entitlement::quantity_on;
 use super::fundamentals::FilingKind;
-use super::income::{amounts, IncomeKind, IncomeSource};
+use super::income::{amounts, IncomeKind, IncomeSource, Origin};
 use super::income_auto::{cash_kind, VALUE_TOLERANCE};
 use super::ledger::{Entry, LedgerError};
 use super::tax::calendar::{is_trading_day, Closure};
@@ -383,7 +383,7 @@ pub fn undated_income(
         return Ok(None);
     }
     let kind = cash_kind(&row.label, class);
-    let Ok(values) = amounts(Market::B3, kind, today, row.rate, quantity, None) else {
+    let Ok(values) = amounts(Origin::Brazil, kind, today, row.rate, quantity, None) else {
         return Ok(None);
     };
     Ok(Some(IncomeDetail {

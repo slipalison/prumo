@@ -36,7 +36,7 @@ use crate::domain::income::estimate::{
     foreign_withholding_rate, in_window, pick_source, yahoo_unit_payments, AssetEstimate,
     EstimateSource, UnitPayment,
 };
-use crate::domain::income::DividendPoint;
+use crate::domain::income::{DividendPoint, Origin};
 use crate::domain::portfolio::Scope;
 use crate::quotes::fx_symbol;
 use crate::service::{AssetView, PortfolioView};
@@ -411,8 +411,9 @@ pub async fn estimate_assets(
         });
         let announced = b3.get(&payer.asset_id);
         let source = pick_source(announced.map(|a| a.fetched_at), yahoo.is_some(), now);
-        // O imposto retido lá fora (30% nos EUA) sai do líquido do Yahoo.
-        let foreign = foreign_withholding_rate(payer.market);
+        // O imposto retido lá fora (30% na ação e no REIT dos EUA, nada no
+        // Treasury) sai do líquido do Yahoo.
+        let foreign = foreign_withholding_rate(Origin::of(payer.class, payer.market));
         let history = yahoo
             .as_ref()
             .map(|(points, rate, _)| yahoo_unit_payments(points, *rate, foreign))

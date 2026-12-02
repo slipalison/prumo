@@ -20,9 +20,11 @@ use rust_decimal::Decimal;
 use time::{Date, Duration, Month, Weekday};
 use uuid::Uuid;
 
-use super::asset_class::{AssetClass, Market};
+use super::asset_class::AssetClass;
 use super::entitlement::quantity_on;
-use super::income::{amounts, jcp_withholding_rate, IncomeAmounts, IncomeKind, IncomeSource};
+use super::income::{
+    amounts, jcp_withholding_rate, IncomeAmounts, IncomeKind, IncomeSource, Origin,
+};
 use super::ledger::{Entry, Kind};
 use super::tax::calendar::is_trading_day;
 
@@ -614,7 +616,7 @@ fn derive(
     }
     let kind = cash_kind(&announcement.label, asset.class);
     let Ok(values) = amounts(
-        Market::B3,
+        Origin::Brazil,
         kind,
         pay_date,
         announcement.rate,
