@@ -19,6 +19,7 @@ use super::{decode_error, Asset, NewAsset, Store, StoreError};
 use crate::domain::income::IncomeKind;
 use crate::domain::portfolio::PortfolioId;
 use crate::domain::us_treasury::income::CouponIncome;
+use crate::domain::us_treasury::ref_cpi::RefCpiOrigin;
 use crate::domain::us_treasury::{Curve, CurveKind, Security, SecurityKind};
 use crate::store::ledger::{insert_row, rebuild, NewTransaction, TransactionFields};
 
@@ -312,7 +313,8 @@ impl Store {
 
     // ------------------------------------------------------------------- CPI --
 
-    /// Grava o CPI de referência de cada dia (o publicado vence o guardado).
+    /// Grava o CPI de referência publicado pelo Tesouro de cada dia: o
+    /// publicado vence o guardado, inclusive o calculado.
     pub async fn save_us_treasury_ref_cpi(
         &self,
         values: &[(Date, Decimal)],
@@ -324,9 +326,10 @@ impl Store {
         let days: Vec<Date> = values.iter().map(|(d, _)| *d).collect();
         let cpis: Vec<Decimal> = values.iter().map(|(_, c)| *c).collect();
         sqlx::query(
-            "insert into us_treasury_ref_cpi (day, ref_cpi, fetched_at)
-             select d, c, $3 from unnest($1::date[], $2::numeric[]) as v (d, c)
-             on conflict (day) do update set ref_cpi = excluded.ref_cpi, fetched_at = excluded.fetched_at",
+            "insert into us_treasury_ref_cpi (day, ref_cpi, fetched_at, source)
+             select d, c, $3, 'official' from unnest($1::date[], $2::numeric[]) as v (d, c)
+             on conflict (day) do update set ref_cpi = excluded.ref_cpi,
+                 fetched_at = excluded.fetched_at, source = 'official'",
         )
         .bind(&days)
         .bind(&cpis)
@@ -334,6 +337,49 @@ impl Store {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Grava o CPI de referência calculado pela regra do Tesouro: só no dia
+    /// sem o oficial (o oficial nunca é trocado pelo calculado).
+    pub async fn save_computed_us_treasury_ref_cpi(
+        &self,
+        values: &[(Date, Decimal)],
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let days: Vec<Date> = values.iter().map(|(d, _)| *d).collect();
+        let cpis: Vec<Decimal> = values.iter().map(|(_, c)| *c).collect();
+        sqlx::query(
+            "insert into us_treasury_ref_cpi (day, ref_cpi, fetched_at, source)
+             select d, c, $3, 'computed' from unnest($1::date[], $2::numeric[]) as v (d, c)
+             on conflict (day) do update set ref_cpi = excluded.ref_cpi, fetched_at = excluded.fetched_at
+             where us_treasury_ref_cpi.source = 'computed'",
+        )
+        .bind(&days)
+        .bind(&cpis)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// De onde veio o CPI de referência guardado do dia (oficial ou
+    /// calculado); `None` sem ele.
+    pub async fn us_treasury_ref_cpi_origin(
+        &self,
+        day: Date,
+    ) -> Result<Option<RefCpiOrigin>, StoreError> {
+        let row: Option<(String,)> =
+            sqlx::query_as("select source from us_treasury_ref_cpi where day = $1")
+                .bind(day)
+                .fetch_optional(&self.pool)
+                .await?;
+        row.map(|(source,)| {
+            RefCpiOrigin::parse(&source).ok_or_else(|| StoreError::from(decode_error(&source)))
+        })
+        .transpose()
     }
 
     /// O CPI de referência de cada dia guardado em `[from, to]`.
@@ -352,12 +398,55 @@ impl Store {
         Ok(rows.into_iter().map(|(d, c)| (d, c.normalize())).collect())
     }
 
-    /// O dia mais novo com CPI de referência guardado.
-    pub async fn last_us_treasury_ref_cpi_day(&self) -> Result<Option<Date>, StoreError> {
-        let (day,): (Option<Date>,) = sqlx::query_as("select max(day) from us_treasury_ref_cpi")
-            .fetch_one(&self.pool)
-            .await?;
+    /// O dia mais novo com o CPI de referência **oficial** guardado (o
+    /// calculado não conta: o Fiscal Data é consultado a partir daqui até
+    /// publicar os dias que a fórmula tapou).
+    pub async fn last_official_us_treasury_ref_cpi_day(&self) -> Result<Option<Date>, StoreError> {
+        let (day,): (Option<Date>,) =
+            sqlx::query_as("select max(day) from us_treasury_ref_cpi where source = 'official'")
+                .fetch_one(&self.pool)
+                .await?;
         Ok(day)
+    }
+
+    /// Grava o CPI-U mensal (a chave é o primeiro dia do mês).
+    pub async fn save_us_cpi_u(
+        &self,
+        values: &[(Date, Decimal)],
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let months: Vec<Date> = values.iter().map(|(m, _)| *m).collect();
+        let cpis: Vec<Decimal> = values.iter().map(|(_, c)| *c).collect();
+        sqlx::query(
+            "insert into us_cpi_u (month, value, fetched_at)
+             select m, c, $3 from unnest($1::date[], $2::numeric[]) as v (m, c)
+             on conflict (month) do update set value = excluded.value, fetched_at = excluded.fetched_at",
+        )
+        .bind(&months)
+        .bind(&cpis)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// O CPI-U de cada mês guardado em `[from, to]` (primeiros dias do mês).
+    pub async fn us_cpi_u(
+        &self,
+        from: Date,
+        to: Date,
+    ) -> Result<BTreeMap<Date, Decimal>, StoreError> {
+        let rows: Vec<(Date, Decimal)> = sqlx::query_as(
+            "select month, value from us_cpi_u where month between $1 and $2 order by month",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(m, c)| (m, c.normalize())).collect())
     }
 
     // ------------------------------------------------------------- download --

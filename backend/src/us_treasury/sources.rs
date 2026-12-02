@@ -10,6 +10,10 @@
 //! - **Curvas par diárias** — `home.treasury.gov`, o arquivo anual da "Daily
 //!   Treasury Par Yield Curve Rates" e da "Par Real Yield Curve Rates" (CSV,
 //!   com ETag e Last-Modified: a conferência repetida custa um 304).
+//! - **CPI-U mensal** — a API pública do BLS (`api.bls.gov`, v1, sem chave),
+//!   série `CUUR0000SA0` (all items, U.S. city average, não dessazonalizado):
+//!   de onde o Prumo calcula o CPI de referência do dia que o Fiscal Data
+//!   ainda não publicou (`domain::us_treasury::ref_cpi`).
 //!
 //! Sem chave, sem cadastro, com o cliente HTTP do app (identificação genérica).
 //! URLs, frequência e limites em `docs/treasuries.md`.
@@ -29,9 +33,15 @@ use crate::domain::us_treasury::{tenor_years, Curve, CurveKind, Security, Securi
 pub const FISCAL_DATA_BASE: &str = "https://api.fiscaldata.treasury.gov";
 /// O servidor do site do Tesouro americano (as curvas).
 pub const HOME_BASE: &str = "https://home.treasury.gov";
+/// O servidor da API pública do BLS (o CPI-U).
+pub const BLS_BASE: &str = "https://api.bls.gov";
 
 const AUCTIONS_PATH: &str = "/services/api/fiscal_service/v1/accounting/od/auctions_query";
 const CPI_PATH: &str = "/services/api/fiscal_service/v1/accounting/od/tips_cpi_data_detail";
+/// CPI-U, all items, U.S. city average, não dessazonalizado (NSA): a série
+/// que o Tesouro usa nos TIPS. A v1 da API, sem chave, devolve os últimos três
+/// anos.
+const CPI_U_PATH: &str = "/publicAPI/v1/timeseries/data/CUUR0000SA0";
 const CURVE_ARCHIVES: &str =
     "/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives";
 
@@ -90,6 +100,10 @@ pub trait UsTreasurySource: Send + Sync {
         year: i32,
         cached: &Validators,
     ) -> Result<Download<Vec<Curve>>, SourceError>;
+
+    /// O CPI-U mensal (NSA) que o BLS publicou: o primeiro dia do mês e o
+    /// índice, em ordem.
+    async fn cpi_u(&self) -> Result<Vec<(Date, Decimal)>, SourceError>;
 }
 
 /// Fontes desligadas (`QUOTES_ENABLED=false`): nada sai do app.
@@ -124,6 +138,12 @@ impl UsTreasurySource for DisabledUsTreasury {
             "fontes externas desligadas".into(),
         ))
     }
+
+    async fn cpi_u(&self) -> Result<Vec<(Date, Decimal)>, SourceError> {
+        Err(SourceError::Unavailable(
+            "fontes externas desligadas".into(),
+        ))
+    }
 }
 
 /// As fontes de verdade.
@@ -131,6 +151,7 @@ pub struct TreasuryOpenData {
     http: reqwest::Client,
     fiscal_base: String,
     home_base: String,
+    bls_base: String,
 }
 
 impl TreasuryOpenData {
@@ -143,7 +164,14 @@ impl TreasuryOpenData {
             http,
             fiscal_base: fiscal_base.trim_end_matches('/').to_owned(),
             home_base: home_base.trim_end_matches('/').to_owned(),
+            bls_base: BLS_BASE.to_owned(),
         }
+    }
+
+    /// Troca o servidor do BLS (os testes apontam para um servidor de mentira).
+    pub fn with_bls_base(mut self, bls_base: &str) -> Self {
+        self.bls_base = bls_base.trim_end_matches('/').to_owned();
+        self
     }
 
     async fn fiscal(&self, path: &str, query: &[(&str, String)]) -> Result<String, SourceError> {
@@ -259,6 +287,21 @@ impl UsTreasurySource for TreasuryOpenData {
             body: parse_curve_csv(kind, &text)?,
             validators,
         })
+    }
+
+    async fn cpi_u(&self) -> Result<Vec<(Date, Decimal)>, SourceError> {
+        let body = self
+            .http
+            .get(format!("{}{CPI_U_PATH}", self.bls_base))
+            .timeout(TIMEOUT)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| SourceError::Unavailable(e.to_string()))?
+            .text()
+            .await
+            .map_err(|e| SourceError::Unavailable(e.to_string()))?;
+        parse_bls_cpi_u(&body)
     }
 }
 
@@ -429,6 +472,75 @@ pub fn parse_ref_cpi(json: &str) -> Result<Vec<(Date, Decimal)>, SourceError> {
     Ok(values)
 }
 
+#[derive(Deserialize)]
+struct BlsAnswer {
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    message: Vec<String>,
+    #[serde(default, rename = "Results")]
+    results: Option<BlsResults>,
+}
+
+#[derive(Deserialize)]
+struct BlsResults {
+    #[serde(default)]
+    series: Vec<BlsSeries>,
+}
+
+#[derive(Deserialize)]
+struct BlsSeries {
+    #[serde(default)]
+    data: Vec<BlsPoint>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct BlsPoint {
+    year: String,
+    period: String,
+    value: String,
+}
+
+/// A resposta do BLS (`Results.series[0].data[]`, com `year`, `period`
+/// `"M01"`…`"M12"` e `value`) vira o CPI-U de cada mês, no primeiro dia dele.
+/// A média anual (`"M13"`) e o mês sem dado (`"-"`, como outubro de 2025, que
+/// não saiu na paralisação do governo americano) ficam de fora. Pedido
+/// recusado (o limite diário da v1, por exemplo) é a fonte indisponível, com a
+/// mensagem.
+pub fn parse_bls_cpi_u(json: &str) -> Result<Vec<(Date, Decimal)>, SourceError> {
+    let answer: BlsAnswer =
+        serde_json::from_str(json).map_err(|e| SourceError::Malformed(e.to_string()))?;
+    if answer.status != "REQUEST_SUCCEEDED" {
+        return Err(SourceError::Unavailable(format!(
+            "BLS respondeu {}: {}",
+            answer.status,
+            answer.message.join(" ")
+        )));
+    }
+    let series = answer
+        .results
+        .and_then(|r| r.series.into_iter().next())
+        .ok_or_else(|| SourceError::Malformed("BLS sem a serie".into()))?;
+    let mut values: Vec<(Date, Decimal)> = series
+        .data
+        .iter()
+        .filter_map(|point| {
+            let month: u8 = point.period.trim().strip_prefix('M')?.parse().ok()?;
+            let month = Month::try_from(month).ok()?;
+            let year: i32 = point.year.trim().parse().ok()?;
+            let value = decimal(&point.value).filter(|v| *v > Decimal::ZERO)?;
+            Some((
+                Date::from_calendar_date(year, month, 1).ok()?,
+                value.normalize(),
+            ))
+        })
+        .collect();
+    values.sort_by_key(|(m, _)| *m);
+    values.dedup_by_key(|(m, _)| *m);
+    Ok(values)
+}
+
 /// `12/01/2026` → data.
 fn us_date(text: &str) -> Option<Date> {
     let mut parts = text.trim().trim_matches('"').split('/');
@@ -576,6 +688,48 @@ mod tests {
         ));
         assert!(matches!(
             parse_curve_csv(CurveKind::Nominal, ""),
+            Err(SourceError::Malformed(_))
+        ));
+    }
+
+    /// Recorte escrito à mão no formato da v1 do BLS (CUUR0000SA0), com os
+    /// valores públicos de agosto a outubro de 2026, a média anual, o mês sem
+    /// dado de 2025 e uma linha ilegível.
+    const BLS_CPI_U: &str = r#"{"status":"REQUEST_SUCCEEDED","responseTime":21,"message":[],"Results":{
+      "series":[{"seriesID":"CUUR0000SA0","data":[
+        {"year":"2026","period":"M10","periodName":"October","latest":"true","value":"337.511","footnotes":[{}]},
+        {"year":"2026","period":"M09","periodName":"September","value":"336.940","footnotes":[{}]},
+        {"year":"2026","period":"M08","periodName":"August","value":"334.980","footnotes":[{}]},
+        {"year":"2025","period":"M13","periodName":"Annual","value":"321.943","footnotes":[{}]},
+        {"year":"2025","period":"M10","periodName":"October","value":"-","footnotes":[{"code":"X","text":"Data unavailable due to the 2025 lapse in appropriations"}]},
+        {"year":"x","period":"M01","value":"1"}
+      ]}]}}"#;
+
+    #[test]
+    fn bls_months_are_read_and_the_annual_average_is_left_out() {
+        assert_eq!(
+            parse_bls_cpi_u(BLS_CPI_U).unwrap(),
+            vec![
+                (date!(2026 - 08 - 01), dec!(334.98)),
+                (date!(2026 - 09 - 01), dec!(336.94)),
+                (date!(2026 - 10 - 01), dec!(337.511)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_or_broken_bls_answer_is_an_error() {
+        let refused = r#"{"status":"REQUEST_NOT_PROCESSED","responseTime":1,"message":["daily threshold reached"],"Results":{}}"#;
+        assert!(matches!(
+            parse_bls_cpi_u(refused),
+            Err(SourceError::Unavailable(m)) if m.contains("threshold")
+        ));
+        assert!(matches!(
+            parse_bls_cpi_u("<html>erro</html>"),
+            Err(SourceError::Malformed(_))
+        ));
+        assert!(matches!(
+            parse_bls_cpi_u(r#"{"status":"REQUEST_SUCCEEDED","Results":{"series":[]}}"#),
             Err(SourceError::Malformed(_))
         ));
     }

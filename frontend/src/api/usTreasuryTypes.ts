@@ -37,6 +37,12 @@ export type TreasuryValuation = {
   accrued: number;
   dirty: number;
   index_ratio: number | null;
+  /**
+   * De onde veio o CPI de referência do dia: `official` (publicado pelo
+   * Tesouro) ou `computed` (a regra do Tesouro com o CPI-U do BLS, até o
+   * oficial sair); `null` fora do TIPS.
+   */
+  index_ratio_source: "official" | "computed" | null;
   adjusted_clean: number | null;
   adjusted_accrued: number | null;
   /** Um lote de US$ 100 de face, em dólares. */

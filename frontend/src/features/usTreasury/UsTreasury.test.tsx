@@ -9,6 +9,7 @@ import { createMoney } from "../../lib/money";
 import { renderApp, testClient } from "../../test/render";
 import { getDb } from "../../test/server";
 import { NOTE_CUSIP, treasuryAsset } from "../../test/usTreasuryHandlers";
+import { RatioSource } from "./UsTreasurySection";
 
 const lastRequest = (method: string, path: string) =>
   getDb().requests.filter((r) => r.method === method && r.path === path).at(-1);
@@ -90,6 +91,18 @@ describe("Treasury americano", () => {
     expect(panel).toHaveTextContent("Sem a retenção de 30% nos EUA");
     // As siglas têm a explicação no lugar.
     expect(within(panel).getAllByRole("button", { name: "CUSIP" }).length).toBeGreaterThan(0);
+  });
+
+  it("o index ratio calculado aparece discreto, com a sigla explicada; o oficial não ganha a linha", () => {
+    const { container, rerender } = render(<RatioSource text={null} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(
+      <Providers client={testClient()}>
+        <RatioSource text="Index ratio de 01/12/2026 calculado pela regra do Tesouro americano com o CPI-U do BLS; troca pelo oficial quando o Tesouro publicar." />
+      </Providers>,
+    );
+    expect(screen.getByText(/troca pelo oficial quando o Tesouro publicar/)).toHaveClass("field__hint");
+    expect(screen.getByRole("button", { name: "CPI-U" })).toBeInTheDocument();
   });
 
   it("só o Treasury ganha a aba Título", () => {

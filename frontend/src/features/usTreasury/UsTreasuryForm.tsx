@@ -20,7 +20,9 @@ import {
   KIND_LABEL,
   priceText,
   rateText,
+  ratioSourceText,
 } from "./usTreasuryStory";
+import { RatioSource } from "./UsTreasurySection";
 import "./usTreasury.css";
 
 type UsTreasuryFormProps = {
@@ -40,10 +42,13 @@ function Preview({ data }: Readonly<{ data: TreasuryLookup }>) {
         {KIND_LABEL[security.kind]}: {KIND_HINT[security.kind]}. {couponText(security)}; vence em {isoDay(security.maturity, true)}.
       </p>
       {valuation ? (
-        <p className="field__hint">
-          Hoje: <Term id="preco-limpo-sujo">preço limpo</Term> {priceText(valuation.clean)} por US$ 100 de face,{" "}
-          <Term id="ytm">YTM</Term> {rateText(valuation.yield_percent)} ao ano.
-        </p>
+        <>
+          <p className="field__hint">
+            Hoje: <Term id="preco-limpo-sujo">preço limpo</Term> {priceText(valuation.clean)} por US$ 100 de face,{" "}
+            <Term id="ytm">YTM</Term> {rateText(valuation.yield_percent)} ao ano.
+          </p>
+          <RatioSource text={ratioSourceText(valuation)} />
+        </>
       ) : (
         <p className="field__hint">O preço do dia chega depois do cadastro, pela curva do Tesouro americano.</p>
       )}

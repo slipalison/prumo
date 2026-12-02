@@ -76,6 +76,7 @@ export function sampleLookup(cusip = NOTE_CUSIP): TreasuryLookup {
       accrued: bill ? 0 : tips ? 0.75 : 2.054,
       dirty: bill ? 99.03 : tips ? 97.15 : 101.464,
       index_ratio: tips ? 1.0087 : null,
+      index_ratio_source: tips ? "official" : null,
       adjusted_clean: tips ? 97.23868 : null,
       adjusted_accrued: tips ? 0.756525 : null,
       value_per_lot: bill ? 99.03 : tips ? 97.995205 : 101.464,
