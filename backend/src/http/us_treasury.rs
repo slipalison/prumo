@@ -284,7 +284,7 @@ pub async fn lookup(
         .security(&cusip, now)
         .await
         .map_err(|e| lookup_error(e, &cusip))?;
-    let valued = state.us_treasury.valuation(&security, today).await?;
+    let valued = state.us_treasury.preview_valuation(&security, now).await?;
     Ok(Json(LookupDto {
         security: SecurityDto::new(&security, today),
         valuation: valued

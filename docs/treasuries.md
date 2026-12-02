@@ -26,7 +26,10 @@ se identifica de forma genérica, sem dado da pessoa). Conferidas com `curl` em
 | Curva par real (5 a 30 anos, a dos TIPS) | `…/daily-treasury-rate-archives/par-real-yield-curve-rates-<ano>.csv` | Igual, só com TIPS na carteira |
 
 **Nada sai do app sem Treasury na carteira**: a rodada só busca curva e CPI
-quando alguma carteira guarda um título. Fontes desligadas com
+quando alguma carteira guarda um título. A exceção é a prévia do cadastro
+(`GET /api/v1/us-treasuries/{cusip}`): é a pessoa pedindo aquele título, e ela
+busca a curva (e o CPI, no TIPS) que falta para mostrar o preço e o YTM antes
+de salvar, com o mesmo download condicional da rodada. Fontes desligadas com
 `QUOTES_ENABLED=false`, como as outras.
 
 **O que ficou de fora, e por quê.**
