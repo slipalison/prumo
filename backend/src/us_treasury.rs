@@ -6,7 +6,8 @@
 //! de `docs/treasuries.md`.
 //!
 //! - **Nada sai do app sem Treasury na carteira**: a rodada só busca curva e
-//!   CPI quando alguém guarda um título.
+//!   CPI quando alguém guarda um título. A prévia do cadastro, que é a pessoa
+//!   pedindo um CUSIP, busca o que falta para avaliar aquele título.
 //! - **Uma rodada por hora** ([`CHECK_EVERY`]): o arquivo da curva do ano é
 //!   conferido com download condicional (ETag/Last-Modified, um 304 quando não
 //!   mudou), os anos passados uma vez por semana, o CPI uma vez por dia.
@@ -161,6 +162,33 @@ impl UsTreasuryService {
             .ok_or(LookupError::NotFound)?;
         self.store.save_us_treasury_security(&security, now).await?;
         Ok(security)
+    }
+
+    /// A avaliação de hoje para a prévia do cadastro: pelo banco e, se ainda
+    /// falta a curva (ou o CPI do TIPS), busca o que falta só para este título
+    /// (download condicional, os mesmos intervalos da rodada) e avalia de novo.
+    /// É a pessoa pedindo o título: a rodada continua sem ir à rede enquanto
+    /// nenhuma carteira guarda um Treasury.
+    pub async fn preview_valuation(
+        &self,
+        security: &Security,
+        now: OffsetDateTime,
+    ) -> Result<Result<Valuation, ValuationError>, StoreError> {
+        let today = today_in_brazil(now);
+        let valued = self.valuation(security, today).await?;
+        if !matches!(
+            valued,
+            Err(ValuationError::EmptyCurve | ValuationError::MissingIndexRatio)
+        ) {
+            return Ok(valued);
+        }
+        let holding = UsTreasuryHolding {
+            cusip: security.cusip.clone(),
+            first_trade: None,
+        };
+        self.fetch_market_data(&[(holding, security.clone())], now)
+            .await?;
+        self.valuation(security, today).await
     }
 
     /// A avaliação de hoje pelo que está no banco (curva e CPI), sem rede.

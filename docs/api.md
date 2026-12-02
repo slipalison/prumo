@@ -478,7 +478,9 @@ do dia, e o valor entra em reais pelo câmbio como uma ação americana
 #### `GET /api/v1/us-treasuries/{cusip}` (rota da pessoa, sem prefixo de carteira)
 
 A prévia do cadastro: o título do CUSIP (do Fiscal Data, guardado) e a
-avaliação de hoje, se a curva já está no Prumo.
+avaliação de hoje. Sem a curva (ou, no TIPS, sem o CPI do dia) no Prumo, busca
+o que falta para este título antes de responder (download condicional);
+`no_curve` só sobra com a fonte fora do ar.
 
 ```json
 {

@@ -297,8 +297,21 @@ async fn us_treasuries_end_to_end() {
     assert_eq!(found.status, StatusCode::OK, "{}", found.text);
     assert_eq!(found.body["security"]["kind"], "note");
     assert_eq!(found.body["security"]["coupon_rate"], 4.5);
-    assert_eq!(found.body["valuation"], Value::Null);
-    assert_eq!(found.body["unavailable_reason"], "no_curve");
+    // A prévia busca a curva que falta (nenhuma carteira tem Treasury ainda)
+    // e já traz a avaliação do dia.
+    assert_eq!(
+        found.body["unavailable_reason"],
+        Value::Null,
+        "{}",
+        found.text
+    );
+    assert!(number(&found.body["valuation"]["dirty"]) > 0.0);
+    let calls_after_preview = *fake.curve_calls.lock().unwrap();
+    assert!(calls_after_preview > 0);
+    // A segunda prévia usa o que ficou no banco: nada de rede de novo.
+    let again = get(&app.router, &format!("/api/v1/us-treasuries/{NOTE}")).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    assert_eq!(*fake.curve_calls.lock().unwrap(), calls_after_preview);
 
     // ---- cadastro com a compra ------------------------------------------
     let bought_on = today() - Duration::days(200);
