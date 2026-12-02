@@ -16,9 +16,13 @@ export type EvidenceSource =
   | "cvm_fund_monthly"
   | "b3_trading"
   | "fund_types"
+  | "sec_annual"
+  | "sec_registry"
+  | "sec_filing"
+  | "us_trading"
   | "none";
 
-export type EvidenceUnit = "percent" | "multiple" | "brl" | "count" | "years" | "date" | "text";
+export type EvidenceUnit = "percent" | "multiple" | "brl" | "usd" | "count" | "years" | "date" | "text";
 
 /** Um número da evidência; `value` vem como texto (decimal com ponto, data ISO ou texto da fonte). */
 export type EvidenceFact = { label: string; value: string; unit: EvidenceUnit; key: boolean };
@@ -42,7 +46,14 @@ export type EvidenceReason =
   | "wrong_kind"
   | "no_fund_type"
   | "small_group"
-  | "no_tenant_data";
+  | "no_tenant_data"
+  | "sec_disabled"
+  | "no_sec_data"
+  | "no_founding_data_us"
+  | "no_control_data_us"
+  | "no_occupancy_data"
+  | "gaap_book_value"
+  | "no_us_universe";
 
 export type Evidence = {
   source: EvidenceSource;

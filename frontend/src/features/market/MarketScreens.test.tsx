@@ -292,10 +292,10 @@ describe("Página de um ativo do mercado", () => {
     );
     const { user } = renderApp("analise/ativo/NADA3");
     expect(await screen.findByRole("heading", { name: "Não encontrei NADA3 entre as ações e FIIs da B3" })).toBeInTheDocument();
-    const search = screen.getByRole("combobox", { name: "Abrir um ativo da B3" });
+    const search = screen.getByRole("combobox", { name: "Abrir um ativo da B3 ou dos EUA" });
     await user.type(search, "BTC");
     await user.click(await screen.findByRole("option", { name: /BTC/ }));
-    expect(await screen.findByText("A página cobre ações e FIIs da B3.")).toBeInTheDocument();
+    expect(await screen.findByText("A página cobre ações e FIIs da B3 e ações e REITs dos EUA.")).toBeInTheDocument();
     await user.type(search, "TIJ");
     await user.click(await screen.findByRole("option", { name: /TIJO11/ }));
     expect(await screen.findByRole("heading", { name: "TIJO11 · FII TIJOLO LAJES", level: 1 })).toBeInTheDocument();

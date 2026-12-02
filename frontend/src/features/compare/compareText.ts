@@ -99,6 +99,8 @@ export const REASON_TEXT: Record<CompareReason, string> = {
   no_sector_source: "Não há fonte pública de setor para esta classe.",
   not_tracked:
     "Sem fundamentos: o Prumo só baixa os balanços da CVM dos ativos da carteira, e este não está nela.",
+  gaap_book_value:
+    "REIT dos EUA: o patrimônio em US GAAP é custo menos depreciação, não o valor dos imóveis a mercado do FII; o P/VP lado a lado enganaria.",
 };
 
 export const CURVE_REASON_TEXT: Record<CurveReason, string> = {

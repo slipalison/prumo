@@ -28,6 +28,7 @@ import { compareHandlers } from "./compareHandlers";
 import { fundamentalsHandlers } from "./fundamentalsHandlers";
 import { fundPropertiesHandlers } from "./fundPropertiesHandlers";
 import { fundamentalsHistoryHandlers } from "./fundamentalsHistoryHandlers";
+import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
 import { marketHandlers } from "./marketHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
@@ -806,6 +807,7 @@ export const allHandlers: HttpHandler[] = [
   ...fundamentalsHandlers,
   ...fundPropertiesHandlers,
   ...fundamentalsHistoryHandlers,
+  ...usFundamentalsHandlers,
   ...resultsHandlers,
   ...incomeHandlers,
   ...incomeHistoryHandlers,

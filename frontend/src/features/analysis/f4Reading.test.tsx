@@ -77,7 +77,7 @@ describe("F4: siglas explicadas no lugar, uma marca por bloco", () => {
     expect(within(criteria).getByText("Margem EBITDA")).toBeInTheDocument();
     expectOneMarkPerTerm(criteria);
     // A busca "Abrir um ativo da B3" mora em Mercado › Página do ativo.
-    expect(within(criteria).queryByRole("combobox", { name: "Abrir um ativo da B3" })).not.toBeInTheDocument();
+    expect(within(criteria).queryByRole("combobox", { name: "Abrir um ativo da B3 ou dos EUA" })).not.toBeInTheDocument();
 
     const table = await screen.findByRole("table", { name: "Rastreador de ações" });
     expect(within(table).getByRole("button", { name: "P/L" })).toBeInTheDocument();

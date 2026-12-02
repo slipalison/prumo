@@ -213,3 +213,17 @@ describe("Resultados trimestrais", () => {
     expect(await row("INDU3")).toBeInTheDocument();
   });
 });
+
+describe("Resultados de uma empresa dos EUA", () => {
+  it("mostra a receita e o lucro em dólar, na mesma tabela", async () => {
+    setResults([
+      companyAsset("a-indu", "INDU3", 0.6, sampleCompany()),
+      companyAsset("a-xmpl", "XMPL", 0.4, sampleCompany({ name: "EXEMPLO CORP", currency: "USD" })),
+    ]);
+    renderApp("analise/resultados");
+    const us = await row("XMPL");
+    expect(cell(us, "Lucro líquido")).toHaveTextContent("US$");
+    const br = await row("INDU3");
+    expect(cell(br, "Lucro líquido")).toHaveTextContent("R$");
+  });
+});

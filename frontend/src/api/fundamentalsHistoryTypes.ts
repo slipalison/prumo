@@ -34,15 +34,32 @@ export type CompanyYearFigures = {
   ev_to_ebit: Figure;
 };
 
-export type CompanyYear = { year: number; figures: CompanyYearFigures | null };
+/** EUA: o que só a SEC dá de um exercício (docs/fundamentos.md, seção EUA). */
+export type UsYear = {
+  free_cash_flow: Figure;
+  net_buyback: Figure;
+  dividends_paid: Figure;
+  diluted_eps: Figure;
+  ffo: Figure;
+  ffo_per_share: Figure;
+  dividends_to_ffo: Figure;
+  price_to_ffo: Figure;
+};
+
+export type CompanyYear = { year: number; figures: CompanyYearFigures | null; us?: UsYear | null };
 
 export type CompanyHistory = {
-  cvm_code: number;
+  /** `null` numa empresa dos EUA. */
+  cvm_code: number | null;
+  /** A moeda dos valores: `BRL` (CVM) ou a do balanço da SEC (`USD`). */
+  currency?: string;
+  /** REIT dos EUA: o FFO é o número principal. */
+  reit?: boolean;
   name: string;
   template: AccountTemplate;
   holding: boolean;
   /** As ações de cada ano: as de hoje (B3), desfeitos os desdobramentos depois da data. */
-  shares_basis: "current_adjusted_by_splits";
+  shares_basis: "current_adjusted_by_splits" | "cover_of_each_year";
   current_shares: number | null;
   years: CompanyYear[];
 };
