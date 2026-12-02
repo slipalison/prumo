@@ -52,7 +52,7 @@ export type Doubt =
   | "fund_day_trade_withholding"
   | "darf_paid_sheet"
   | "transfer_between_taxpayers"
-  /** O exterior (Lei 14.754/2023), ir.md § 5.16 a 5.21. */
+  /** O exterior (Lei 14.754/2023), ir.md § 5.16 a 5.22. */
   | AbroadDoubt;
 
 export type Skipped = {

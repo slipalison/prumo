@@ -206,7 +206,7 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
             />
           </Section>
 
-          <Section title="Dividendos e juros" actions={<Doubts doubts={report.doubts} only={["abroad_foreign_tax_field"]} />}>
+          <Section title="Dividendos e juros" actions={<Doubts doubts={report.doubts} only={["abroad_foreign_tax_field", "abroad_accrued_interest"]} />}>
             <DataTable
               caption={`Proventos do exterior em ${year}`}
               columns={incomeColumns(fmt)}

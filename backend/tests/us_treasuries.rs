@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::auth::DevAuthenticator;
 use prumo::domain::income::today_in_brazil;
+use prumo::domain::tax::abroad::Ptax;
 use prumo::domain::us_treasury::{shift_months, Curve, CurveKind, Security, SecurityKind};
 use prumo::http::{AppState, BuildInfo};
 use prumo::live::LiveQuotes;
@@ -555,6 +556,46 @@ async fn us_treasuries_end_to_end() {
         .await
         .unwrap();
     assert_eq!(days, Some(last_business_day()));
+
+    // ---- IR do exterior (Lei 14.754): o Treasury entra pela PTAX ----------
+    let ptax: Vec<(Date, Ptax)> = (0..=(today() - bought_on).whole_days() + 10)
+        .map(|k| {
+            (
+                bought_on - Duration::days(10) + Duration::days(k),
+                Ptax {
+                    buy: dec!(4.99),
+                    sell: dec!(5.00),
+                },
+            )
+        })
+        .collect();
+    db.store.upsert_tax_ptax(&ptax).await.unwrap();
+    let year = bought_on.year();
+    let abroad = get(&app.router, &format!("/api/v1/tax/abroad/{year}")).await;
+    assert_eq!(abroad.status, StatusCode::OK, "{}", abroad.text);
+    let bond = find(&abroad.body["assets"], "symbol", NOTE);
+    assert_eq!(bond["kind"], "treasury");
+    assert_eq!(
+        (bond["group"].as_str(), bond["code"].as_str()),
+        (Some("04"), Some("02"))
+    );
+    // O custo é o preço sujo da compra pela PTAX de venda (5,00), não pelo
+    // câmbio digitado (5,20).
+    let held = &bond["current"];
+    assert_eq!(held["quantity"], 50.0);
+    let cost = number(&held["cost"]);
+    assert!(
+        cost > 50.0 * 99.5 * 5.0 && cost < 50.0 * 101.75 * 5.0,
+        "{cost}"
+    );
+    assert!(abroad.body["doubts"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("abroad_accrued_interest")));
+    for income in abroad.body["incomes"].as_array().unwrap() {
+        assert_eq!(income["income"], "treasury_interest");
+        assert_eq!(income["foreign_tax"], 0.0);
+    }
 
     // ---- automáticos desligados: os cupons saem ---------------------------
     let user = db.store.ensure_user("treasury@exemplo.test").await.unwrap();

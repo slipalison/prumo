@@ -568,3 +568,64 @@ proptest! {
         prop_assert!(s.tax_due.unwrap() >= Decimal::ZERO);
     }
 }
+
+/// Um Treasury fictício pelo CUSIP: 50 lotes de US$ 100 de face comprados
+/// pelo preço sujo de US$ 101,50 o lote em 10/03/2025 (PTAX de venda 5,00),
+/// um cupom de R$ 600 em 15/06/2025 (juro, sem retenção lá) e o vencimento em
+/// 15/12/2025 a US$ 100 o lote (PTAX de venda 5,40).
+#[test]
+fn a_treasury_coupon_is_taxed_interest_and_its_maturity_is_a_gain_in_reais() {
+    let table = ptax(&[
+        (date!(2025 - 03 - 10), dec!(4.99), dec!(5.00)),
+        (date!(2025 - 06 - 13), dec!(5.19), dec!(5.20)),
+        (date!(2025 - 12 - 15), dec!(5.39), dec!(5.40)),
+    ]);
+    let treasury = |kind, day, seq, price| AbroadLine {
+        kind: AbroadKind::Treasury,
+        name: "Treasury Note 4% 15/12/2025".into(),
+        ..line("91282CZZ7", kind, day, seq, dec!(50), Some(price))
+    };
+    let lines = vec![
+        treasury(Kind::Buy, date!(2025 - 03 - 10), 1, dec!(101.5)),
+        treasury(Kind::Redemption, date!(2025 - 12 - 15), 2, dec!(100)),
+    ];
+    let coupon = AbroadPayment {
+        key: "91282CZZ7".into(),
+        name: "Treasury Note 4% 15/12/2025".into(),
+        kind: AbroadKind::Treasury,
+        income: Some(UsIncome::TreasuryInterest),
+        pay_date: date!(2025 - 06 - 15),
+        gross: dec!(600),
+        withheld: Decimal::ZERO,
+    };
+    let report = run(&lines, &[coupon], &table, 2025);
+
+    // Custo 50 × 101,50 × 5,00 = 25.375; resgate 50 × 100 × 5,40 = 27.000:
+    // a variação cambial do principal é rendimento (Lei 14.754, art. 3º).
+    let redemption = &report.realizations[0];
+    assert_eq!(redemption.kind, RealizationKind::Redemption);
+    assert_eq!(redemption.cost, dec!(25375));
+    assert_eq!(redemption.proceeds, dec!(27000));
+    assert_eq!(redemption.result, dec!(1625));
+    // O cupom é juro: 15% sem nada a deduzir.
+    assert_eq!(report.incomes[0].income, UsIncome::TreasuryInterest);
+    assert_eq!(report.incomes[0].foreign_tax, Decimal::ZERO);
+    assert_eq!(report.summary.base, dec!(2225));
+    assert_eq!(report.summary.tax_due, Some(dec!(333.75)));
+    // Bens e Direitos: título público e privado sujeito à tributação (04/02).
+    let asset = &report.assets[0];
+    assert_eq!((asset.group, asset.code), ("04", "02"));
+    assert_eq!(asset.previous.quantity, Decimal::ZERO);
+    assert_eq!(asset.current.quantity, Decimal::ZERO);
+    assert_eq!(asset.result, dec!(2225));
+    // Os juros acumulados pagos na compra ficaram no custo: dúvida § 5.22.
+    assert!(report.doubts.contains(&AbroadDoubt::AbroadAccruedInterest));
+    assert!(!report
+        .notices
+        .contains(&AbroadNotice::RefundableWithholding));
+    // Sem Treasury, a dúvida não aparece.
+    let (stock, table) = gain_case();
+    assert!(!run(&stock, &[], &table, 2025)
+        .doubts
+        .contains(&AbroadDoubt::AbroadAccruedInterest));
+}

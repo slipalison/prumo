@@ -98,6 +98,8 @@ export const DOUBT_TEXT: Record<Doubt, string> = {
     "A perda do ano comeu parte dos rendimentos que pagaram imposto lá fora. A lei limita a dedução à diferença entre o imposto com e sem cada rendimento, e a ordem muda o resultado: a dedução e o imposto ficam pendentes. Confirme com o contador.",
   abroad_foreign_tax_field:
     "O campo “Imposto pago no Exterior” leva o imposto pago “passível de ser deduzido”. O Prumo mostra o retido nos EUA (30%) e, ao lado, quanto dele deduz (até 15% de cada rendimento). Confirme qual dos dois o programa espera.",
+  abroad_accrued_interest:
+    "Na compra de um Treasury entre dois cupons, os juros acumulados vão junto no preço (o preço sujo). O Prumo os somou ao custo de aquisição e tratou o cupom inteiro como juro (15%); a diferença volta como menor ganho na venda ou no vencimento. A lei e a IN não dizem se essa parte abate o primeiro cupom. Confirme com o contador.",
   transfer_between_taxpayers:
     "Ações que vão para a carteira de outro CPF (ou para uma fora do IR) podem ser doação (com ITCMD e, acima do valor declarado, ganho de capital de quem doa), venda fora da bolsa (ganho de capital no GCAP) ou só um acerto de cadastro. O livro não diz qual: o Prumo não calcula imposto sobre o ticker transferido. Confirme com o contador.",
 };
@@ -122,6 +124,7 @@ export const DOUBT_SHORT: Record<Doubt, string> = {
   abroad_average_cost: "custo médio no exterior",
   abroad_credit_with_loss: "dedução com perda no ano",
   abroad_foreign_tax_field: "campo do imposto pago no exterior",
+  abroad_accrued_interest: "juros acumulados na compra do Treasury",
 };
 
 export function monthName(month: number): string {

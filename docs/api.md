@@ -4123,15 +4123,18 @@ fontes e dúvidas em [ir.md](ir.md) § 10. `year` de 2024 (a lei vale desde
   e a situação em 31/12 do ano anterior e do ano pelo custo em reais, com o
   custo em dólar), e o quadro "Aplicação Financeira": `result` ("Rendimento
   ou Perda") e `foreign_tax` com `foreign_tax_deductible` ("Imposto pago no
-  Exterior", dúvida § 5.21). `kind`: `stock`, `etf`, `reit`, `treasury`.
+  Exterior", dúvida § 5.21). `kind`: `stock`, `etf`, `reit`, `treasury` (o
+  Treasury pelo CUSIP, [Treasury americano](#treasury-americano): `quantity`
+  em lotes de US$ 100 de face).
 - `skipped[].reason`: `missing_ptax` (com a `date` que falta),
   `unknown_cost`, `ledger_inconsistent`, `transfer_between_taxpayers`,
   `value_only` (renda fixa internacional por valor), `unclassified_payment`.
 - `notices`: `payment_in_reais`, `opening_at_recorded_rate`,
   `adjustment_keeps_cost`, `refundable_withholding`.
-- `doubts` (ir.md § 5.16 a 5.21): `abroad_codes`, `abroad_ptax_previous_day`,
+- `doubts` (ir.md § 5.16 a 5.22): `abroad_codes`, `abroad_ptax_previous_day`,
   `abroad_cost_quote`, `abroad_average_cost`, `abroad_credit_with_loss`,
-  `abroad_foreign_tax_field`.
+  `abroad_foreign_tax_field`, `abroad_accrued_interest` (juros acumulados
+  pagos na compra do Treasury ficaram no custo).
 - `ptax_through`: o último dia com PTAX guardada (`null` enquanto a série do
   Banco Central não chegou; a tarefa `tax_ptax` busca as séries 1 e 10813 do
   SGS em `api.bcb.gov.br`).

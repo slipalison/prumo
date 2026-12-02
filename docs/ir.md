@@ -506,6 +506,15 @@ todas de uma vez.
     "passível de ser deduzido". O Prumo mostra o retido (30%) e, ao lado,
     quanto dele deduz (até 15% de cada rendimento): confirmar qual dos dois
     o programa espera (ele pode aplicar o limite sozinho).
+22. **Juros acumulados na compra do Treasury.** Comprado entre dois cupons,
+    o Treasury sai pelo preço sujo (limpo + juros acumulados até a
+    liquidação, `docs/treasuries.md`). O Prumo soma tudo ao custo de
+    aquisição e trata o cupom inteiro como juro (15%); a diferença volta
+    como ganho menor na venda ou no vencimento. A Lei 14.754/2023 e a IN RFB
+    2.180/2024 não dizem se a parte dos juros acumulados pagos abate o
+    primeiro cupom (o que mudaria a repartição entre os anos, não o total):
+    confirmar com o contador. A conta segue feita, com a dúvida à vista, como
+    nas 5.18 e 5.19.
 
 ## 6. Como ler a saída
 
@@ -736,7 +745,8 @@ Impostos (`#/impostos`; antes, uma seção de Ajustes). Desenho em `docs/design.
   DARF pago (5.14), no titular, a transferência entre titulares (5.15) e,
   no exterior, os códigos (5.16), o dia sem PTAX (5.17), a PTAX do custo
   (5.18), o custo médio (5.19), a dedução com perda no ano (5.20) e o campo
-  do imposto pago lá fora (5.21).
+  do imposto pago lá fora (5.21) e os juros acumulados na compra do
+  Treasury (5.22).
 - O **saldo de antes do Prumo**, para informar e editar.
 - O olho fechado mascara todo R$ e toda quantidade (percentuais e datas
   ficam), inclusive na discriminação das fichas e no nome dos botões. O
@@ -905,7 +915,14 @@ Fontes (consultadas em 02/12/2026):
   B3 ficam no IR da B3. Lançamento de ativo removido vale pela moeda (dólar é
   do exterior).
 - O ETF é separado da ação pelo nome ("ETF"); o título do Tesouro americano é
-  a Renda Fixa Internacional com cotação.
+  a Renda Fixa Internacional com cotação: o **Treasury cadastrado pelo CUSIP**
+  (`docs/treasuries.md`). A compra entra no livro em dólar pelo preço sujo
+  (com os juros acumulados, dúvida 5.22) e vira custo pela PTAX de venda do
+  dia; o cupom (`interest`, sem retenção lá: "portfolio interest") é juro
+  tributado a 15%; o resgate no vencimento ou a venda é ganho ou perda em
+  reais, com a variação cambial do principal (no TIPS, a correção pelo index
+  ratio também). Na ficha, grupo 04, código 02 (dúvida 5.16), com o valor de
+  face e o CUSIP na discriminação.
 - Fica fora (e aparece em "O que ficou fora no exterior"): renda fixa
   internacional lançada por valor (sem o valor em dólar de cada aplicação),
   o ticker com transferência para outro titular (§ 5.15), o saldo inicial sem

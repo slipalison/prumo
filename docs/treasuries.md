@@ -215,9 +215,14 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
 - **Desempenho**: a série usa o `price_history` que a rodada grava (o Yahoo não
   é consultado para `UST-…`). **Risco por ativo**: fica de fora, como o
   Tesouro Direto que paga cupom (série modelada e cupom no caminho).
-- **IR**: o cupom é rendimento do exterior, fora do que o Prumo calcula
-  ([`ir.md`](ir.md) § 7: "fora: exterior"); o livro do IR o lista como
-  `IncomeFromAbroad`.
+- **IR (Lei 14.754/2023, [`ir.md`](ir.md) § 10)**: o Treasury entra na
+  apuração anual do exterior. A compra (em dólar, pelo preço sujo) vira custo
+  pela PTAX de venda do dia; o cupom é juro tributado a 15%, sem imposto pago
+  lá para deduzir; a venda ou o resgate no vencimento é ganho ou perda em
+  reais, com a variação cambial. Na ficha "Bens e Direitos" vai em 04/02
+  (país 249), com o valor de face e o CUSIP. Os juros acumulados pagos na
+  compra ficam no custo (dúvida § 5.22). O IR da B3 continua sem ele (o livro
+  da B3 o lista como `IncomeFromAbroad`).
 
 ## Renda e Agenda
 
@@ -231,9 +236,9 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
   EUA: é "portfolio interest" (Internal Revenue Code § 871(h) e § 1441(c)(9);
   IRS Publication 515, "Portfolio interest"), com o formulário W-8BEN na
   corretora. O desconto do Bill é juro do mesmo tipo (original issue discount
-  de obrigação registrada). A regra é a mesma função da renda do exterior
-  (`domain::income::default_withholding` → `foreign_withholding_rate`), com a
-  constante `domain::us_treasury::INTEREST_WITHHOLDING_RATE` (zero).
+  de obrigação registrada). A regra é a da retenção por tipo de rendimento
+  (`domain::income::withholding`): o Treasury é `Origin::Us` da Renda Fixa
+  Internacional, e o juro, `UsIncome::TreasuryInterest` (0%).
 - Derivado como o provento automático da B3: refeito a cada rodada (atualiza o
   que mudou, apaga o que não vale mais), na chave dos proventos automáticos
   (desligada, os cupons saem). O que a pessoa apagou não volta; o que ela já

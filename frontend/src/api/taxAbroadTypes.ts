@@ -83,14 +83,15 @@ export type AbroadSkipped = { subject: string; date: string | null; reason: Abro
 
 export type AbroadNotice = "payment_in_reais" | "opening_at_recorded_rate" | "adjustment_keeps_cost" | "refundable_withholding";
 
-/** As dúvidas de docs/ir.md § 5 (16 a 21) do exterior. */
+/** As dúvidas de docs/ir.md § 5 (16 a 22) do exterior. */
 export type AbroadDoubt =
   | "abroad_codes"
   | "abroad_ptax_previous_day"
   | "abroad_cost_quote"
   | "abroad_average_cost"
   | "abroad_credit_with_loss"
-  | "abroad_foreign_tax_field";
+  | "abroad_foreign_tax_field"
+  | "abroad_accrued_interest";
 
 export type AbroadRule = { text: string; source: string };
 

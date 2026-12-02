@@ -735,9 +735,7 @@ pub async fn estimate(
     with_ledger: bool,
     today: Date,
 ) -> (Vec<crate::income::AssetIncome>, Vec<String>) {
-    use crate::domain::income::estimate::{
-        AssetEstimate, EstimateSource, GrossNet, UnitPayment,
-    };
+    use crate::domain::income::estimate::{AssetEstimate, EstimateSource, GrossNet, UnitPayment};
     use crate::domain::income::monthly_estimate;
 
     let mine: Vec<&crate::service::AssetView> = assets

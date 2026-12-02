@@ -279,6 +279,10 @@ pub enum AbroadDoubt {
     /// § 5.21: o campo "Imposto pago no exterior" leva o que reteve ou só o
     /// que deduz?
     AbroadForeignTaxField,
+    /// § 5.22: os juros acumulados pagos na compra de um Treasury (o preço
+    /// sujo) entram no custo de aquisição, e o cupom inteiro é rendimento; a
+    /// lei não diz se essa parte abate o primeiro cupom.
+    AbroadAccruedInterest,
 }
 
 /// Avisos do exterior (não são dúvida jurídica: são limites do dado).
@@ -760,6 +764,9 @@ pub fn assess(input: &AbroadInput<'_>, year: i32) -> Result<AbroadReport, TaxErr
     }
     if summary.foreign_tax_paid > Decimal::ZERO {
         doubts.insert(AbroadDoubt::AbroadForeignTaxField);
+    }
+    if assets.iter().any(|a| a.kind == AbroadKind::Treasury) {
+        doubts.insert(AbroadDoubt::AbroadAccruedInterest);
     }
 
     Ok(AbroadReport {

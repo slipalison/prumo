@@ -54,9 +54,15 @@ const UNIT: Record<AbroadKind, [string, string]> = {
   treasury: ["título", "títulos"],
 };
 
+/** Quanto a pessoa tem: no Treasury, o valor de face (a quantidade é em lotes de US$ 100); no resto, as unidades. */
+function amountText(asset: AbroadAsset, holding: AbroadHolding, fmt: AbroadFormatters): string {
+  if (asset.kind === "treasury") return `${fmt.usd(holding.quantity * 100)} de valor de face`;
+  return `${fmt.quantity(holding.quantity, false)} ${plural(holding.quantity, UNIT[asset.kind])}`;
+}
+
 function holdingText(asset: AbroadAsset, holding: AbroadHolding, fmt: AbroadFormatters): string {
-  const quantity = fmt.quantity(holding.quantity, false);
-  const what = `${quantity} ${plural(holding.quantity, UNIT[asset.kind])} (${asset.name}, código ${asset.symbol}, ${COUNTRY_NAME[asset.country_code] ?? asset.country_code})`;
+  const code = asset.kind === "treasury" ? "CUSIP" : "código";
+  const what = `${amountText(asset, holding, fmt)} (${asset.name}, ${code} ${asset.symbol}, ${COUNTRY_NAME[asset.country_code] ?? asset.country_code})`;
   const foreign =
     holding.foreign_cost !== null && asset.currency !== "BRL"
       ? `Custo de aquisição em dólar: ${fmt.usd(holding.foreign_cost)}; em reais: ${fmt.brl(holding.cost)}`

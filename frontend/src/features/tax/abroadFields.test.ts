@@ -41,6 +41,23 @@ describe("abroadFields", () => {
     expect(abroadTitle(nothing, money)).toBe("Exterior em 2025: sem imposto a pagar");
   });
 
+  it("o Treasury é discriminado pelo valor de face e pelo CUSIP", () => {
+    const reit = assetOf(2025, "RLTY");
+    const bond: AbroadAsset = {
+      ...reit,
+      symbol: "91282CZZ7",
+      name: "Treasury Note 4,5% 15/06/2029",
+      kind: "treasury",
+      group: "04",
+      code: "02",
+      current: { quantity: 50, cost: 26_375, foreign_cost: 5_075 },
+    };
+    expect(abroadDiscrimination(bond, 2025, REAL_ABROAD)).toBe(
+      "US$ 5.000,00 de valor de face (Treasury Note 4,5% 15/06/2029, CUSIP 91282CZZ7, Estados Unidos). Custo de aquisição em dólar: US$ 5.075,00; em reais: R$ 26.375,00, pela PTAX de venda do dia de cada compra (Lei 14.754/2023, art. 15).",
+    );
+    expect(abroadDiscrimination(bond, 2025, abroadFormatters(createMoney(true)))).toMatch(/^US\$ •••• de valor de face/);
+  });
+
   it("a discriminação traz o custo em dólar e em reais, e a posição do ano anterior quando vendeu", () => {
     const reit = assetOf(2025, "RLTY");
     const sold = assetOf(2025, "XMPL");
