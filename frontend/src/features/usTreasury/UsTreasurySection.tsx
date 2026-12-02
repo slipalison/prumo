@@ -16,6 +16,7 @@ import {
   priceText,
   rateReading,
   rateText,
+  ratioSourceText,
   ratioText,
   sourceText,
   treasuryHeadline,
@@ -27,6 +28,22 @@ const RATES_MEASURES =
   "O YTM é a taxa ao ano que iguala o preço de hoje aos cupons e ao principal que faltam; a duration diz quanto o preço muda quando a taxa de juros muda.";
 const RATES_SCALE =
   "YTM maior quer dizer preço mais baixo para o mesmo fluxo. Duration de 4 anos: 1 ponto percentual a mais na taxa tira perto de 4% do preço, e 1 a menos põe perto de 4%.";
+
+/**
+ * A linha discreta de quando o index ratio do dia veio da regra do Tesouro
+ * (o oficial ainda não saiu), com as siglas explicadas no lugar.
+ */
+export function RatioSource({ text }: Readonly<{ text: string | null }>) {
+  if (text === null) return null;
+  const [before, after] = text.split("CPI-U");
+  return (
+    <p className="field__hint">
+      {before}
+      <Term id="cpi-u">CPI-U</Term>
+      {after}
+    </p>
+  );
+}
 
 /** Os números do título: o preço por US$ 100 de face e as taxas. */
 function priceStats(data: AssetTreasury): Stat[] {
@@ -122,6 +139,7 @@ export function UsTreasurySection({ assetId }: Readonly<{ assetId: string }>) {
           <StatStrip items={rateStats(data)} inset />
           <HowToRead measures={RATES_MEASURES} scale={RATES_SCALE} yours={rateReading(valuation, security.kind)} />
           <p className="field__hint">{sourceText(valuation)}</p>
+          <RatioSource text={ratioSourceText(valuation)} />
         </>
       )}
 

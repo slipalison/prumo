@@ -19,7 +19,10 @@ use common::*;
 use prumo::auth::DevAuthenticator;
 use prumo::domain::income::today_in_brazil;
 use prumo::domain::tax::abroad::Ptax;
-use prumo::domain::us_treasury::{shift_months, Curve, CurveKind, Security, SecurityKind};
+use prumo::domain::us_treasury::ref_cpi::{reference_cpi, RefCpiOrigin};
+use prumo::domain::us_treasury::{
+    index_ratio, shift_months, Curve, CurveKind, Security, SecurityKind, ValuationError,
+};
 use prumo::http::{AppState, BuildInfo};
 use prumo::live::LiveQuotes;
 use prumo::quotes::Quote;
@@ -47,8 +50,11 @@ const FRN: &str = "91282CXX4";
 struct FakeSource {
     securities: HashMap<String, Security>,
     curves: Mutex<Vec<Curve>>,
-    cpi: BTreeMap<Date, Decimal>,
+    cpi: Mutex<BTreeMap<Date, Decimal>>,
     curve_calls: Mutex<usize>,
+    /// O CPI-U do BLS; `None` é o BLS fora do ar.
+    cpi_u: Mutex<Option<Vec<(Date, Decimal)>>>,
+    cpi_u_calls: Mutex<usize>,
 }
 
 #[async_trait]
@@ -68,7 +74,22 @@ impl UsTreasurySource for FakeSource {
         from: Date,
         to: Date,
     ) -> Result<Vec<(Date, Decimal)>, SourceError> {
-        Ok(self.cpi.range(from..=to).map(|(d, c)| (*d, *c)).collect())
+        Ok(self
+            .cpi
+            .lock()
+            .unwrap()
+            .range(from..=to)
+            .map(|(d, c)| (*d, *c))
+            .collect())
+    }
+
+    async fn cpi_u(&self) -> Result<Vec<(Date, Decimal)>, SourceError> {
+        *self.cpi_u_calls.lock().unwrap() += 1;
+        self.cpi_u
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| SourceError::Unavailable("bls fora do ar".into()))
     }
 
     async fn curve_year(
@@ -208,8 +229,8 @@ fn source() -> Arc<FakeSource> {
     Arc::new(FakeSource {
         securities,
         curves: Mutex::new(curves),
-        cpi,
-        curve_calls: Mutex::new(0),
+        cpi: Mutex::new(cpi),
+        ..FakeSource::default()
     })
 }
 
@@ -416,6 +437,7 @@ async fn us_treasuries_end_to_end() {
     assert!(number(&valuation["modified_duration"]) > 2.0);
     assert!(number(&valuation["current_yield"]) > 4.0);
     assert_eq!(valuation["index_ratio"], Value::Null);
+    assert_eq!(valuation["index_ratio_source"], Value::Null);
     assert_eq!(sheet.body["position"]["face_value"], 5000.0);
     assert_eq!(sheet.body["position"]["maturity_principal_usd"], 5000.0);
     let coupons = sheet.body["coupons"].as_array().unwrap();
@@ -552,6 +574,9 @@ async fn us_treasuries_end_to_end() {
     assert_eq!(valuation["curve"], "real");
     let ratio = number(&valuation["index_ratio"]);
     assert!(ratio > 1.0, "{ratio}");
+    // O Fiscal Data falso tem o CPI do dia: o oficial, sem ir ao BLS.
+    assert_eq!(valuation["index_ratio_source"], "official");
+    assert_eq!(*fake.cpi_u_calls.lock().unwrap(), 0);
     assert!(
         (number(&valuation["adjusted_clean"]) - number(&valuation["clean"]) * ratio).abs() < 1e-4
     );
@@ -618,6 +643,176 @@ async fn us_treasuries_end_to_end() {
     assert!(!after.text.contains("us_treasury"), "{}", after.text);
 }
 
+/// O TIPS 91282CRE3 (dados públicos do título: dated date 15/07/2026, CPI de
+/// referência 333,96974 nela) com o CUSIP fictício do teste.
+fn tips_2036() -> Security {
+    Security {
+        cusip: TIPS.into(),
+        kind: SecurityKind::Tips,
+        coupon_rate: dec!(2.375),
+        issue_date: date(2026, 7, 31),
+        dated_date: date(2026, 7, 15),
+        first_coupon: Some(date(2027, 1, 15)),
+        maturity: date(2036, 7, 15),
+        ref_cpi_base: Some(dec!(333.96974)),
+        term: "10-Year".into(),
+    }
+}
+
+fn date(year: i32, month: u8, day: u8) -> Date {
+    Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), day).unwrap()
+}
+
+/// 15h em Brasília do dia.
+fn afternoon(day: Date) -> OffsetDateTime {
+    day.with_hms(18, 0, 0).unwrap().assume_utc()
+}
+
+/// O defeito de 02/12/2026: a curva é de 01/12, mas o Fiscal Data só tem o
+/// CPI de referência até 30/11. O dia que falta sai da regra do Tesouro com o
+/// CPI-U do BLS (os índices de agosto a outubro de 2026 são os publicados);
+/// o BLS fora do ar deixa como estava e só é pedido uma vez por dia; o
+/// oficial, quando chega, troca o calculado; e o mês cujo CPI-U de M−2 ainda
+/// não saiu continua sem índice.
+#[tokio::test]
+async fn tips_reference_cpi_falls_back_to_the_treasury_rule() {
+    let db = database().await;
+    let security = tips_2036();
+    // O Fiscal Data falso: novembro inteiro pela própria fórmula, nada de
+    // dezembro.
+    let november: BTreeMap<Date, Decimal> = (1..=30)
+        .map(|d| {
+            let day = date(2026, 11, d);
+            let cpi = reference_cpi(day, dec!(334.980), dec!(336.940)).unwrap();
+            (day, cpi)
+        })
+        .collect();
+    assert_eq!(november[&date(2026, 11, 30)], dec!(336.87467));
+    let fake = Arc::new(FakeSource {
+        securities: HashMap::from([(TIPS.to_owned(), security.clone())]),
+        curves: Mutex::new(vec![real(date(2026, 11, 30)), real(date(2026, 12, 1))]),
+        cpi: Mutex::new(november),
+        ..FakeSource::default()
+    });
+    let service = UsTreasuryService::new(
+        db.store.clone(),
+        Arc::clone(&fake) as Arc<dyn UsTreasurySource>,
+    );
+    let now = afternoon(date(2026, 12, 2));
+
+    // ---- o BLS fora do ar: fica como hoje, sem índice ---------------------
+    let valued = service.preview_valuation(&security, now).await.unwrap();
+    assert_eq!(valued, Err(ValuationError::MissingIndexRatio));
+    assert_eq!(*fake.cpi_u_calls.lock().unwrap(), 1);
+    // Na mesma janela de um dia, o BLS não é pedido de novo.
+    let again = service
+        .preview_valuation(&security, now + Duration::hours(2))
+        .await
+        .unwrap();
+    assert_eq!(again, Err(ValuationError::MissingIndexRatio));
+    assert_eq!(*fake.cpi_u_calls.lock().unwrap(), 1);
+
+    // ---- o BLS de volta: o dia sai da fórmula -----------------------------
+    *fake.cpi_u.lock().unwrap() = Some(vec![
+        (date(2026, 8, 1), dec!(334.980)),
+        (date(2026, 9, 1), dec!(336.940)),
+        (date(2026, 10, 1), dec!(337.511)),
+    ]);
+    let later = now + Duration::hours(21);
+    let valued = service
+        .preview_valuation(&security, later)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(*fake.cpi_u_calls.lock().unwrap(), 2);
+    assert_eq!(valued.settle, date(2026, 12, 1));
+    // 01/12: o CPI-U de setembro, 336,94000.
+    assert_eq!(
+        valued.index_ratio,
+        index_ratio(dec!(336.94), dec!(333.96974))
+    );
+    assert_eq!(
+        service.ref_cpi_origin(date(2026, 12, 1)).await.unwrap(),
+        Some(RefCpiOrigin::Computed)
+    );
+    // 02/12: 336,940 + 1/31 × 0,571 = 336,958419… → 336,95842.
+    let stored = db
+        .store
+        .us_treasury_ref_cpi(date(2026, 11, 30), date(2026, 12, 2))
+        .await
+        .unwrap();
+    assert_eq!(stored[&date(2026, 12, 2)], dec!(336.95842));
+    // O oficial guardado não é tocado pela fórmula.
+    assert_eq!(stored[&date(2026, 11, 30)], dec!(336.87467));
+    assert_eq!(
+        service.ref_cpi_origin(date(2026, 11, 30)).await.unwrap(),
+        Some(RefCpiOrigin::Official)
+    );
+
+    // ---- o oficial chega e troca o calculado ------------------------------
+    // (valor fictício, diferente do calculado, para ver a troca)
+    fake.cpi
+        .lock()
+        .unwrap()
+        .insert(date(2026, 12, 1), dec!(336.95));
+    assert_eq!(
+        service
+            .fetch_ref_cpi(TIPS, date(2026, 12, 1))
+            .await
+            .unwrap(),
+        Some(dec!(336.95))
+    );
+    assert_eq!(
+        service.ref_cpi_origin(date(2026, 12, 1)).await.unwrap(),
+        Some(RefCpiOrigin::Official)
+    );
+    // O calculado gravado de novo não volta o dia oficial para a fórmula.
+    db.store
+        .save_computed_us_treasury_ref_cpi(&[(date(2026, 12, 1), dec!(336.94))], later)
+        .await
+        .unwrap();
+    let valued = service
+        .valuation(&security, date(2026, 12, 2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        valued.index_ratio,
+        index_ratio(dec!(336.95), dec!(333.96974))
+    );
+    assert_eq!(
+        service.ref_cpi_origin(date(2026, 12, 1)).await.unwrap(),
+        Some(RefCpiOrigin::Official)
+    );
+
+    // ---- a compra num dia que o Fiscal Data ainda não tem -----------------
+    assert_eq!(
+        service
+            .fetch_ref_cpi(TIPS, date(2026, 12, 2))
+            .await
+            .unwrap(),
+        Some(dec!(336.95842))
+    );
+
+    // ---- janeiro sem o CPI-U de novembro (M−2): sem índice ----------------
+    let first_week = real(date(2027, 1, 4));
+    fake.curves.lock().unwrap().push(first_week.clone());
+    db.store
+        .save_us_treasury_curves(&[first_week])
+        .await
+        .unwrap();
+    let january = afternoon(date(2027, 1, 5));
+    let valued = service.preview_valuation(&security, january).await.unwrap();
+    assert_eq!(valued, Err(ValuationError::MissingIndexRatio));
+    assert_eq!(*fake.cpi_u_calls.lock().unwrap(), 3);
+    assert!(db
+        .store
+        .us_treasury_ref_cpi(date(2027, 1, 1), date(2027, 1, 5))
+        .await
+        .unwrap()
+        .is_empty());
+}
+
 #[tokio::test]
 async fn nothing_goes_out_without_a_treasury_in_a_portfolio() {
     let db = database().await;
@@ -630,6 +825,14 @@ async fn nothing_goes_out_without_a_treasury_in_a_portfolio() {
     assert_eq!(report.priced, 0);
     assert_eq!(*fake.curve_calls.lock().unwrap(), 0);
 }
+
+/// A resposta da v1 do BLS para a série CUUR0000SA0, gravada à mão no formato
+/// de `Results.series[0].data[]` (índices públicos de 2026; a média anual e o
+/// mês sem dado de 2025 como o BLS os manda).
+const BLS_RECORDED: &str = r#"{"status":"REQUEST_SUCCEEDED","responseTime":21,"message":[],"Results":{
+"series":
+[{"seriesID":"CUUR0000SA0","data":[{"year":"2026","period":"M10","periodName":"October","latest":"true","value":"337.511","footnotes":[{}]},{"year":"2026","period":"M09","periodName":"September","value":"336.940","footnotes":[{}]},{"year":"2026","period":"M08","periodName":"August","value":"334.980","footnotes":[{}]},{"year":"2025","period":"M13","periodName":"Annual","value":"321.943","footnotes":[{}]},{"year":"2025","period":"M10","periodName":"October","value":"-","footnotes":[{"code":"X","text":"Data unavailable due to the 2025 lapse in appropriations"}]}]}]
+}}"#;
 
 #[tokio::test]
 async fn the_real_client_asks_the_official_sources_and_downloads_conditionally() {
@@ -687,7 +890,13 @@ async fn the_real_client_asks_the_official_sources_and_downloads_conditionally()
         .respond_with(ResponseTemplate::new(404).set_body_string("<html>404</html>"))
         .mount(&server)
         .await;
-    let client = TreasuryOpenData::with_bases(reqwest::Client::new(), &server.uri(), &server.uri());
+    Mock::given(method("GET"))
+        .and(path("/publicAPI/v1/timeseries/data/CUUR0000SA0"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(BLS_RECORDED))
+        .mount(&server)
+        .await;
+    let client = TreasuryOpenData::with_bases(reqwest::Client::new(), &server.uri(), &server.uri())
+        .with_bls_base(&server.uri());
 
     let security = client.security(NOTE).await.unwrap().unwrap();
     assert_eq!(security.kind, SecurityKind::Note);
@@ -695,6 +904,28 @@ async fn the_real_client_asks_the_official_sources_and_downloads_conditionally()
     assert_eq!(client.security("91282CYY1").await.unwrap(), None);
     let cpi = client.ref_cpi(TIPS, today(), today()).await.unwrap();
     assert_eq!(cpi.len(), 1);
+    // O CPI-U do BLS: a resposta gravada, sem a média anual nem o mês vazio.
+    assert_eq!(
+        client.cpi_u().await.unwrap(),
+        vec![
+            (date(2026, 8, 1), dec!(334.98)),
+            (date(2026, 9, 1), dec!(336.94)),
+            (date(2026, 10, 1), dec!(337.511)),
+        ]
+    );
+    // O BLS fora do ar é a fonte indisponível.
+    let down = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&down)
+        .await;
+    let offline =
+        TreasuryOpenData::with_bases(reqwest::Client::new(), &server.uri(), &server.uri())
+            .with_bls_base(&down.uri());
+    assert!(matches!(
+        offline.cpi_u().await,
+        Err(SourceError::Unavailable(_))
+    ));
 
     let fresh = client
         .curve_year(CurveKind::Nominal, 2026, &Validators::default())

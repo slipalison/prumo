@@ -494,7 +494,7 @@ o que falta para este título antes de responder (download condicional);
   "valuation": {
     "date": "2026-12-01", "rate_source": "curve", "curve": "nominal", "extrapolated": false,
     "yield_percent": 4.832, "clean": 99.214512, "accrued": 0.012019, "dirty": 99.226531,
-    "index_ratio": null, "adjusted_clean": null, "adjusted_accrued": null,
+    "index_ratio": null, "index_ratio_source": null, "adjusted_clean": null, "adjusted_accrued": null,
     "value_per_lot": 99.226531, "current_yield": 4.41, "modified_duration": 1.87,
     "discount_rate": null
   },
@@ -509,12 +509,18 @@ o que falta para este título antes de responder (download condicional);
   o YTM (% ao ano, semestral; no Bill, a taxa de investimento; no TIPS, real);
   `clean`, `accrued` (juros acumulados, actual/actual) e `dirty = clean +
   accrued`; no TIPS são os reais, e `index_ratio`, `adjusted_clean` e
-  `adjusted_accrued` trazem a correção. `value_per_lot` = sujo × index ratio
+  `adjusted_accrued` trazem a correção; `index_ratio_source` diz de onde veio
+  o CPI de referência do dia: `official` (publicado pelo Tesouro) ou
+  `computed` (a regra do Tesouro, 31 CFR 356, Appendix B, com o CPI-U do BLS,
+  enquanto o Fiscal Data não publica o dia; troca pelo oficial quando ele
+  sai), `null` fora do TIPS. `value_per_lot` = sujo × index ratio
   (o preço do lote, em dólar). `current_yield` (%; `null` no Bill),
   `modified_duration` (anos), `discount_rate` (só no Bill, actual/360).
   `extrapolated`: o prazo ficou fora da curva e valeu a taxa da ponta.
 - `valuation: null` com `unavailable_reason`: `no_curve` (ainda sem curva),
-  `missing_index_ratio` (TIPS sem o CPI do dia), `matured` ou `out_of_range`.
+  `missing_index_ratio` (TIPS sem o CPI do dia, nem o publicado nem o
+  calculável: o CPI-U de dois meses antes ainda não saiu ou o BLS não
+  respondeu), `matured` ou `out_of_range`.
 - CUSIP fora do formato ou com o dígito verificador errado é `422` antes de ir
   à fonte; CUSIP que o Tesouro não conhece, ou FRN (taxa flutuante, não
   coberto), `422` com o motivo; fonte fora do ar, `502 source_unavailable`.

@@ -21,6 +21,7 @@ use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::withholding::foreign_rate;
 use crate::domain::income::{today_in_brazil, IncomeKind, Origin};
 use crate::domain::portfolio::Scope;
+use crate::domain::us_treasury::ref_cpi::RefCpiOrigin;
 use crate::domain::us_treasury::{
     index_ratio, maturity_principal, normalize_cusip, value_from_clean, CurveKind, RateSource,
     Security, SecurityKind, Valuation, ValuationError, LOT_FACE,
@@ -123,6 +124,10 @@ pub struct ValuationDto {
     pub dirty: Decimal,
     #[serde(with = "decimal_out::option")]
     pub index_ratio: Option<Decimal>,
+    /// De onde veio o CPI de referência do dia do index ratio: `official`
+    /// (publicado pelo Tesouro) ou `computed` (a regra do Tesouro com o CPI-U
+    /// do BLS, até o oficial sair); `null` fora do TIPS.
+    pub index_ratio_source: Option<RefCpiOrigin>,
     #[serde(with = "decimal_out::option")]
     pub adjusted_clean: Option<Decimal>,
     #[serde(with = "decimal_out::option")]
@@ -141,7 +146,7 @@ pub struct ValuationDto {
 }
 
 impl ValuationDto {
-    fn new(security: &Security, v: &Valuation) -> Self {
+    fn new(security: &Security, v: &Valuation, ratio_origin: Option<RefCpiOrigin>) -> Self {
         let adjust = |value: Decimal| v.index_ratio.map(|r| (value * r).round_dp(6));
         let (rate_source, extrapolated) = match v.source {
             RateSource::Curve(rate) => ("curve", rate.extrapolated),
@@ -157,6 +162,7 @@ impl ValuationDto {
             accrued: v.accrued,
             dirty: v.dirty,
             index_ratio: v.index_ratio,
+            index_ratio_source: v.index_ratio.and(ratio_origin),
             adjusted_clean: adjust(v.clean),
             adjusted_accrued: adjust(v.accrued),
             value_per_lot: v.value_per_lot,
@@ -270,6 +276,17 @@ fn cusip_from(raw: &str) -> ApiResult<String> {
     })
 }
 
+/// De onde veio o CPI de referência do index ratio da avaliação (só no TIPS).
+async fn ratio_origin(
+    state: &AppState,
+    valued: &Result<Valuation, ValuationError>,
+) -> ApiResult<Option<RefCpiOrigin>> {
+    match valued {
+        Ok(v) if v.index_ratio.is_some() => Ok(state.us_treasury.ref_cpi_origin(v.settle).await?),
+        _ => Ok(None),
+    }
+}
+
 /// `GET /api/v1/us-treasuries/{cusip}`: o título e a avaliação de hoje.
 pub async fn lookup(
     State(state): State<AppState>,
@@ -285,12 +302,13 @@ pub async fn lookup(
         .await
         .map_err(|e| lookup_error(e, &cusip))?;
     let valued = state.us_treasury.preview_valuation(&security, now).await?;
+    let ratio_origin = ratio_origin(&state, &valued).await?;
     Ok(Json(LookupDto {
         security: SecurityDto::new(&security, today),
         valuation: valued
             .as_ref()
             .ok()
-            .map(|v| ValuationDto::new(&security, v)),
+            .map(|v| ValuationDto::new(&security, v, ratio_origin)),
         unavailable_reason: valued.err().map(unavailable),
     }))
 }
@@ -316,6 +334,7 @@ pub async fn asset_treasury(
         .await
         .map_err(|e| lookup_error(e, &cusip))?;
     let valued = state.us_treasury.valuation(&security, today).await?;
+    let ratio_origin = ratio_origin(&state, &valued).await?;
     let fx_rate = state
         .store
         .quotes(&[USD_BRL_SYMBOL.to_owned()])
@@ -373,7 +392,7 @@ pub async fn asset_treasury(
         valuation: valued
             .as_ref()
             .ok()
-            .map(|v| ValuationDto::new(&security, v)),
+            .map(|v| ValuationDto::new(&security, v, ratio_origin)),
         unavailable_reason: valued.as_ref().err().map(|e| unavailable(*e)),
         position: PositionDto {
             lots,

@@ -88,7 +88,7 @@ export function gapText(reason: ValuationGap, security: TreasurySecurity): strin
     case "matured":
       return `Venceu em ${isoDay(security.maturity, true)}: o principal volta e o resgate entra em Lançamentos`;
     case "missing_index_ratio":
-      return "Sem o CPI de referência do dia: o index ratio do TIPS sai com a próxima publicação do Tesouro americano";
+      return "Sem o CPI de referência do dia: o Tesouro americano ainda não o publicou e o CPI-U de que ele sai ainda não está no BLS";
     case "out_of_range":
       return "A conta do preço não fechou com a curva de hoje";
     case "no_curve":
@@ -109,6 +109,16 @@ export function sourceText(valuation: TreasuryValuation): string {
   const curve = valuation.curve === "real" ? "curva real (TIPS)" : "curva par";
   const end = valuation.extrapolated ? " O prazo fica fora da curva: vale a taxa da ponta mais próxima." : "";
   return `Preço pela ${curve} do Tesouro americano de ${isoDay(valuation.date, true)}, com a taxa do prazo que falta.${end}`;
+}
+
+/**
+ * O index ratio do dia veio da fórmula (o Tesouro ainda não publicou o CPI de
+ * referência dele): de onde saiu e que ele troca pelo oficial. `null` quando é
+ * o publicado (ou fora do TIPS).
+ */
+export function ratioSourceText(valuation: TreasuryValuation): string | null {
+  if (valuation.index_ratio_source !== "computed") return null;
+  return `Index ratio de ${isoDay(valuation.date, true)} calculado pela regra do Tesouro americano com o CPI-U do BLS; troca pelo oficial quando o Tesouro publicar.`;
 }
 
 /** O principal no vencimento; no TIPS, com o piso da face. */

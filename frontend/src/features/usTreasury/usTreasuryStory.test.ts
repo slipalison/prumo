@@ -10,6 +10,7 @@ import {
   gapText,
   principalText,
   rateReading,
+  ratioSourceText,
   sourceText,
   treasuryHeadline,
   yearsText,
@@ -76,6 +77,16 @@ describe("a folha do Treasury", () => {
     expect(yearsText(1)).toBe("1,00 ano");
     expect(sourceText(valuation)).toBe("Preço pela curva par do Tesouro americano de 01/12/2026, com a taxa do prazo que falta.");
     expect(sourceText({ ...valuation, curve: "real", extrapolated: true })).toMatch(/curva real \(TIPS\).*fora da curva/);
+  });
+
+  it("o index ratio calculado pela regra do Tesouro diz de onde veio; o oficial não diz nada", () => {
+    const tips = sampleLookup(TIPS_CUSIP).valuation;
+    if (!tips) throw new Error("fixture sem avaliação");
+    expect(ratioSourceText(tips)).toBeNull();
+    expect(ratioSourceText({ ...tips, index_ratio_source: "computed" })).toBe(
+      "Index ratio de 01/12/2026 calculado pela regra do Tesouro americano com o CPI-U do BLS; troca pelo oficial quando o Tesouro publicar.",
+    );
+    expect(gapText("missing_index_ratio", sampleLookup(TIPS_CUSIP).security)).toMatch(/CPI-U de que ele sai ainda não está no BLS/);
   });
 
   it("o principal do TIPS no vencimento tem o piso da face", () => {

@@ -23,6 +23,7 @@
 //! `Decimal` exatos.
 
 pub mod income;
+pub mod ref_cpi;
 
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use rust_decimal::Decimal;

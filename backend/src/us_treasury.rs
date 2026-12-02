@@ -11,6 +11,10 @@
 //! - **Uma rodada por hora** ([`CHECK_EVERY`]): o arquivo da curva do ano é
 //!   conferido com download condicional (ETag/Last-Modified, um 304 quando não
 //!   mudou), os anos passados uma vez por semana, o CPI uma vez por dia.
+//! - **CPI de referência que o Fiscal Data ainda não tem** (o começo de cada
+//!   mês): calculado pela regra do Tesouro com o CPI-U do BLS
+//!   (`domain::us_treasury::ref_cpi`), guardado como `computed` e trocado
+//!   pelo oficial quando ele chega.
 //! - **Falha não derruba nada**: o preço e o cupom de ontem continuam, e a
 //!   próxima rodada tenta de novo.
 //! - **Uma réplica por vez** grava preço, histórico e cupons (o advisory lock
@@ -34,6 +38,7 @@ use crate::domain::income::today_in_brazil;
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::treasury::Bond;
 use crate::domain::us_treasury::income::coupon_incomes;
+use crate::domain::us_treasury::ref_cpi::{self, RefCpiOrigin};
 use crate::domain::us_treasury::{
     index_ratio, maturity_principal, quote_symbol, value_from_curve, Curve, CurveKind, Security,
     SecurityKind, Valuation, ValuationError, LOT_FACE,
@@ -60,6 +65,15 @@ const CPI_EVERY: time::Duration = time::Duration::hours(20);
 /// Quantos dias à frente o CPI de referência é pedido (o Tesouro publica o mês
 /// seguinte inteiro).
 const CPI_AHEAD_DAYS: i64 = 45;
+/// Até quantos dias para trás a fórmula tapa o CPI de referência que o Fiscal
+/// Data não tem: o buraco é o começo do mês corrente (a v1 do BLS só devolve
+/// três anos, e um dia antigo sem o oficial não é o caso que ela resolve).
+const COMPUTED_WINDOW: time::Duration = time::Duration::days(90);
+/// A marca do download do CPI-U no BLS (uma tentativa por dia).
+const CPI_U_RESOURCE: &str = "cpi_u";
+/// Quantos dias a curva mais nova pode estar atrás de hoje (fim de semana e
+/// feriado americano): a avaliação de hoje precisa do CPI do dia dela.
+const CURVE_LAG_DAYS: i64 = 10;
 /// Quantos anos de curva, no máximo, a série de preço busca para trás.
 const MAX_YEARS_BACK: i32 = 10;
 /// Até quando os cupons a receber entram na Renda: um ano à frente (a Agenda
@@ -219,18 +233,29 @@ impl UsTreasuryService {
         Ok(exact_ratio(security, &cpi, day))
     }
 
-    /// O CPI de referência de um dia direto do Fiscal Data (e guarda): o do
-    /// dia de uma compra antiga que o banco ainda não tem.
+    /// O CPI de referência de um dia que o banco ainda não tem (o de uma
+    /// compra): o do Fiscal Data e, se ele ainda não publicou o dia (ou não
+    /// respondeu), o calculado pela regra do Tesouro com o CPI-U do BLS. Erro
+    /// só quando nem a fórmula fecha e o Fiscal Data falhou.
     pub async fn fetch_ref_cpi(
         &self,
         cusip: &str,
         day: Date,
     ) -> Result<Option<Decimal>, LookupError> {
-        let values = self.source.ref_cpi(cusip, day, day).await?;
-        self.store
-            .save_us_treasury_ref_cpi(&values, OffsetDateTime::now_utc())
-            .await?;
-        Ok(values.into_iter().find(|(d, _)| *d == day).map(|(_, c)| c))
+        let now = OffsetDateTime::now_utc();
+        let official = self.source.ref_cpi(cusip, day, day).await;
+        if let Ok(values) = &official {
+            self.store.save_us_treasury_ref_cpi(values, now).await?;
+            if let Some((_, cpi)) = values.iter().find(|(d, _)| *d == day) {
+                return Ok(Some(*cpi));
+            }
+        }
+        self.fill_computed_cpi(day, day, now).await?;
+        if let Some(cpi) = self.store.us_treasury_ref_cpi(day, day).await?.remove(&day) {
+            return Ok(Some(cpi));
+        }
+        official?;
+        Ok(None)
     }
 
     /// Busca nas fontes o que falta para avaliar os títulos guardados: a
@@ -268,7 +293,11 @@ impl UsTreasuryService {
         if let Some((_, any_tips)) = tips.first() {
             let needed_from = tips
                 .iter()
-                .map(|(h, s)| h.first_trade.unwrap_or(today).max(s.dated_date))
+                .map(|(h, s)| {
+                    h.first_trade
+                        .unwrap_or(today - time::Duration::days(CURVE_LAG_DAYS))
+                        .max(s.dated_date)
+                })
                 .min()
                 .unwrap_or(today);
             self.fetch_cpi(&any_tips.cusip, needed_from, today, now)
@@ -324,7 +353,25 @@ impl UsTreasuryService {
         }
     }
 
+    /// O CPI de referência dos TIPS: o oficial do Fiscal Data e, nos dias
+    /// recentes que ele ainda não publicou, o calculado pela regra do Tesouro
+    /// com o CPI-U do BLS ([`Self::fill_computed_cpi`]).
     async fn fetch_cpi(
+        &self,
+        cusip: &str,
+        needed_from: Date,
+        today: Date,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        self.fetch_official_cpi(cusip, needed_from, today, now)
+            .await?;
+        self.fill_computed_cpi(needed_from.max(today - COMPUTED_WINDOW), today, now)
+            .await
+    }
+
+    /// O CPI de referência oficial do Fiscal Data, no máximo uma vez por dia,
+    /// desde o último dia oficial guardado.
+    async fn fetch_official_cpi(
         &self,
         cusip: &str,
         needed_from: Date,
@@ -343,7 +390,7 @@ impl UsTreasuryService {
         }
         let from = if have_start {
             self.store
-                .last_us_treasury_ref_cpi_day()
+                .last_official_us_treasury_ref_cpi_day()
                 .await?
                 .map_or(needed_from, |d| d.min(today))
         } else {
@@ -362,6 +409,72 @@ impl UsTreasuryService {
             }
         }
         Ok(())
+    }
+
+    /// Tapa com a fórmula do Tesouro (`domain::us_treasury::ref_cpi`) os dias
+    /// de `[from, to]` sem CPI de referência guardado: pelo CPI-U guardado e,
+    /// se ainda faltar, pelo do BLS, pedido no máximo uma vez por dia (a
+    /// tentativa conta, mesmo a que falha: a v1 sem chave tem limite diário
+    /// por IP). Falha do BLS só vira aviso no log; o dia cujo CPI-U de `M−2`
+    /// ainda não saiu continua sem índice. O oficial, quando chega, troca o
+    /// calculado (`save_us_treasury_ref_cpi`).
+    async fn fill_computed_cpi(
+        &self,
+        from: Date,
+        to: Date,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        if from > to {
+            return Ok(());
+        }
+        let stored = self.store.us_treasury_ref_cpi(from, to).await?;
+        let missing: Vec<Date> = (0..=(to - from).whole_days())
+            .map(|k| from + time::Duration::days(k))
+            .filter(|day| !stored.contains_key(day))
+            .collect();
+        let (Some(first), Some(last)) = (missing.first(), missing.last()) else {
+            return Ok(());
+        };
+        let months_from = ref_cpi::month_shift(*first, -3).unwrap_or(*first);
+        let months_to = ref_cpi::month_of(*last);
+        let mut cpi_u = self.store.us_cpi_u(months_from, months_to).await?;
+        let compute = |cpi_u: &BTreeMap<Date, Decimal>| -> Vec<(Date, Decimal)> {
+            missing
+                .iter()
+                .filter_map(|day| Some((*day, ref_cpi::reference_cpi_from(*day, cpi_u)?)))
+                .collect()
+        };
+        let mut computed = compute(&cpi_u);
+        if computed.len() < missing.len() {
+            let mark = self.store.us_treasury_download(CPI_U_RESOURCE).await?;
+            if !mark.fetched_at.is_some_and(|at| now - at < CPI_EVERY) {
+                self.store
+                    .save_us_treasury_download(CPI_U_RESOURCE, None, None, now)
+                    .await?;
+                match self.source.cpi_u().await {
+                    Ok(months) => {
+                        self.store.save_us_cpi_u(&months, now).await?;
+                        cpi_u.extend(
+                            months
+                                .into_iter()
+                                .filter(|(m, _)| (months_from..=months_to).contains(m)),
+                        );
+                        computed = compute(&cpi_u);
+                    }
+                    Err(error) => {
+                        tracing::warn!(error = %error, "cpi-u do bls nao atualizado");
+                    }
+                }
+            }
+        }
+        self.store
+            .save_computed_us_treasury_ref_cpi(&computed, now)
+            .await
+    }
+
+    /// De onde veio o CPI de referência do dia (oficial ou calculado).
+    pub async fn ref_cpi_origin(&self, day: Date) -> Result<Option<RefCpiOrigin>, StoreError> {
+        self.store.us_treasury_ref_cpi_origin(day).await
     }
 
     /// Os títulos guardados com os dados (busca o que falta; o CUSIP que a

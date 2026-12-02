@@ -274,6 +274,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     search: ["CPI", "inflação americana"],
   },
   {
+    id: "cpi-u",
+    term: "CPI-U",
+    name: "Consumer Price Index for All Urban Consumers",
+    what: "O índice de preços ao consumidor dos Estados Unidos, medido todo mês pelo BLS (o órgão de estatística do trabalho de lá); o TIPS usa a série sem ajuste sazonal.",
+    how: "O CPI de referência de cada dia do TIPS sai do CPI-U de três e de dois meses antes: o de setembro e outubro corrige dezembro.",
+    group: "ativos",
+    aliases: ["BLS"],
+    search: ["inflação americana", "CPI"],
+  },
+  {
     id: "ytm",
     term: "YTM",
     name: "yield to maturity, a rentabilidade até o vencimento",

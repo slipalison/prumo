@@ -24,6 +24,7 @@ se identifica de forma genérica, sem dado da pessoa). Conferidas com `curl` em
 | CPI de referência diário (TIPS) | Fiscal Data, "TIPS and CPI Data": `…/v1/accounting/od/tips_cpi_data_detail?filter=cusip:eq:<CUSIP>,index_date:gte:<de>,index_date:lte:<até>&fields=index_date,ref_cpi` | No máximo 1× por dia, só com TIPS na carteira (até 45 dias à frente: o Tesouro publica o mês seguinte inteiro) |
 | Curva par nominal (1 mês a 30 anos) | `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-<ano>.csv` | A cada hora, com download condicional (`If-None-Match`/`If-Modified-Since`: 304 quando não mudou); anos fechados 1× por semana |
 | Curva par real (5 a 30 anos, a dos TIPS) | `…/daily-treasury-rate-archives/par-real-yield-curve-rates-<ano>.csv` | Igual, só com TIPS na carteira |
+| CPI-U mensal (all items, U.S. city average, **não dessazonalizado**), para calcular o CPI de referência que o Fiscal Data ainda não tem | BLS, API pública v1 sem chave: `https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0` (`Results.series[0].data[]`, com `year`, `period` `M01`…`M12` e `value`; os últimos três anos) | Só quando falta o CPI de referência de um dia recente (até 90 dias) de um TIPS da carteira ou da prévia, e o CPI-U guardado não basta; **no máximo uma tentativa por dia** (a v1 sem chave aceita uns 25 pedidos por dia por IP) |
 
 **Nada sai do app sem Treasury na carteira**: a rodada só busca curva e CPI
 quando alguma carteira guarda um título. A exceção é a prévia do cadastro
@@ -45,8 +46,9 @@ de salvar, com o mesmo download condicional da rodada. Fontes desligadas com
 - **FRN** (Floating Rate Note, taxa flutuante): o cadastro recusa (`422`), com o
   motivo.
 
-Hosts novos de saída: **`api.fiscaldata.treasury.gov`** e
-**`home.treasury.gov`** (HTTPS, porta 443).
+Hosts de saída: **`api.fiscaldata.treasury.gov`**, **`home.treasury.gov`** e
+**`api.bls.gov`** (HTTPS, porta 443; o do BLS entrou com o CPI de referência
+calculado, abaixo).
 
 ## O preço do dia: a curva par
 
@@ -166,11 +168,51 @@ vencimento  = face × max(index ratio, 1)        (o piso: nunca abaixo da face)
 valor       = (preço limpo real + juros acumulados reais) × index ratio × face ÷ 100
 ```
 
-O CPI de referência de cada dia é o que o Tesouro publica (a interpolação do
-CPI-U de três e dois meses antes; o Prumo não recalcula, guarda o publicado em
-`us_treasury_ref_cpi`). Conferido no leilão acima: 333,91913 ÷ 333,96974 =
+O CPI de referência de cada dia é o que o Tesouro publica, guardado em
+`us_treasury_ref_cpi`. Conferido no leilão acima: 333,91913 ÷ 333,96974 =
 **0,99985**, e 97,612784 × 0,99985 = **97,598142**, o preço corrigido
-publicado. Para o cupom que ainda vai cair, vale o index ratio mais recente que
+publicado.
+
+#### O CPI de referência que o Fiscal Data ainda não tem
+
+O Tesouro publica a tabela do mês seguinte em meados do mês (o arquivo
+`CPI_<aaaammdd>` do TreasuryDirect), mas o Fiscal Data só a incorpora semanas
+depois: do dia 1º até lá, o dia da curva fica sem CPI de referência e o TIPS
+ficaria sem index ratio, sem preço e sem valor. Nesses dias o Prumo **calcula
+pela regra do Tesouro** (`domain/us_treasury/ref_cpi.rs`), do **31 CFR Part
+356, Appendix B, I.B.3** ("Reference CPI"):
+
+```
+Ref CPI(dia t do mês M) = CPI-U(M−3) + (t − 1) ÷ D × [CPI-U(M−2) − CPI-U(M−3)]
+```
+
+`D` = dias do mês `M`; o CPI-U é o **NSA** (all items, U.S. city average, não
+dessazonalizado, série `CUUR0000SA0` do BLS). "We truncate calculations with
+regard to the Ref CPI and the Index Ratio for a specific date to six decimal
+places" e arredonda em cinco: o Ref CPI sai com cinco casas, como o publicado
+(e o index ratio continua como acima). Conferido contra o Fiscal Data: CPI-U
+de agosto/2026 = 334,980 e de setembro/2026 = 336,940 → 01/11/2026 =
+**334,98000** e 30/11/2026 = 334,980 + 29/30 × 1,960 = 336,874666… →
+**336,87467**, os dois iguais ao `ref_cpi` publicado.
+
+- **O oficial vence.** O calculado é gravado com a origem `computed` e só no
+  dia sem o oficial; a consulta diária ao Fiscal Data continua a partir do
+  último dia **oficial** e, quando ele publica o dia, troca o calculado
+  (`official`).
+- **A tela diz quando o index ratio veio da fórmula**: na folha do ativo e na
+  prévia do cadastro, uma linha discreta ("calculado pela regra do Tesouro
+  americano com o CPI-U do BLS; troca pelo oficial quando o Tesouro
+  publicar"); na API, `valuation.index_ratio_source`.
+- **O CPI-U** fica em `us_cpi_u` (um mês por linha). O BLS é pedido só quando
+  falta um dia recente que o CPI-U guardado não fecha, no máximo uma vez por
+  dia (a tentativa conta, mesmo a que falha).
+- **Sem o CPI-U de `M−2`** (o BLS ainda não o publicou, ou o mês não saiu,
+  como outubro de 2025 na paralisação do governo americano), o dia continua
+  sem índice, com o motivo (`missing_index_ratio`). O Prumo não aplica a regra
+  de substituição do Tesouro para o CPI que não sai: espera o oficial.
+- **BLS fora do ar** não derruba nada: fica como antes (sem índice até o
+  oficial ou a próxima tentativa).
+- A compra de TIPS num dia sem o oficial usa o calculado para o custo. Para o cupom que ainda vai cair, vale o index ratio mais recente que
 se conhece (o futuro depende da inflação que ainda não saiu). A curva real não
 precifica o piso (a opção de deflação): o valor fica um pouco abaixo do de
 mercado só num TIPS perto do vencimento e com index ratio perto de 1.
@@ -265,6 +307,9 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
 - Data de pagamento em fim de semana ou feriado americano: a Agenda mostra a
   data contratual (o Tesouro paga no dia útil seguinte).
 - O pedido mínimo e as taxas da corretora não entram.
+- O CPI de referência calculado só tapa os últimos 90 dias (a v1 do BLS traz
+  três anos); um dia antigo sem o oficial continua sem índice. O mês cujo
+  CPI-U de dois meses antes ainda não saiu também.
 
 ## Operação
 
@@ -273,15 +318,23 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
   `us_treasury_securities`, `us_treasury_curves`, `us_treasury_ref_cpi`,
   `us_treasury_downloads`, tipo `interest` e origem `us_treasury` em
   `income_events`. Só expande.
+- Migração **`0051_us_treasury_cpi_u.sql`**: coluna `source` (`official` ou
+  `computed`, padrão `official`) em `us_treasury_ref_cpi` e a tabela
+  `us_cpi_u`. Só expande.
+- Hosts de saída no `egress`: `api.fiscaldata.treasury.gov`,
+  `home.treasury.gov` e `api.bls.gov`.
 - Rodada de hora em hora (`us_treasury::CHECK_EVERY`); a gravação sob o advisory
   lock `us_treasury::LOCK_KEY`.
 - Logs: `treasuries atualizados` (`priced`, `history_days`, `curve_files`,
   cupons), `curva do tesouro americano nao atualizada`, `cpi de referencia dos
-  tips nao atualizado`, `treasuries nao atualizados`.
+  tips nao atualizado`, `cpi-u do bls nao atualizado`, `treasuries nao
+  atualizados`.
 - Conferir na mão: `curl -sS
   "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-2026.csv" | head -3`
   e `curl -gsS
-  "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/auctions_query?filter=cusip:eq:91282CJN2"`.
+  "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/auctions_query?filter=cusip:eq:91282CJN2"`
+  e `curl -sS "https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0" |
+  head -c 600` (conta no limite diário da v1).
 
 ## Testes
 
@@ -289,14 +342,20 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
   um só dígito fecha cada prefixo), calendário de fim de mês, juros acumulados
   (normal, curto e longo), o preço dos leilões publicados (Note 91282CJN2, TIPS
   91282CRE3, Bills 912797WJ2 e 912797UE5), YTM (com proptest: preço e taxa são
-  inversos), current yield, duration, index ratio e piso, curva.
+  inversos), current yield, duration, index ratio e piso, curva. O CPI de
+  referência calculado: `domain/us_treasury/ref_cpi.rs` (o exemplo publicado
+  de novembro/2026, virada de ano, fevereiro comum e bissexto, mês de 31 dias,
+  truncar antes de arredondar, deflação, mês sem CPI-U).
 - Cupom: `domain/us_treasury/income.rs` (véspera do pagamento, sem retenção,
   TIPS corrigido); leitura das fontes: `us_treasury/sources.rs` (respostas
   escritas à mão).
 - Postgres de verdade: `backend/tests/us_treasuries.rs` — consulta, cadastro
   com custo em reais, preço pela curva, folha, cupons na Renda e na Agenda sem
   retenção, estimativa, apagado não volta, Bill com vencimento na Agenda, TIPS
-  com index ratio, histórico, automáticos desligados; e o cliente HTTP de
-  verdade contra um servidor de mentira (filtro do Fiscal Data, 304).
+  com index ratio, histórico, automáticos desligados; o CPI de referência que
+  o Fiscal Data não tem (BLS fora do ar e pedido uma vez por dia, a fórmula
+  tapando o dia, o oficial trocando o calculado, a compra no dia calculado, o
+  mês sem CPI-U); e o cliente HTTP de verdade contra um servidor de mentira
+  (filtro do Fiscal Data, 304, resposta gravada do BLS, BLS fora do ar).
 - Tela: `frontend/src/features/usTreasury/` (cadastro pelo CUSIP, aba Título,
   vencimento na Agenda, textos).
