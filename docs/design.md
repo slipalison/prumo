@@ -2768,8 +2768,9 @@ quatro telas de rolagem):
   "Como cada mês foi apurado" (6). Com o "Como ler" no cabeçalho.
 - **Declaração anual** (`#/impostos/declaracao`), título "O que vai na
   declaração?", com o resumo "Ano-calendário 2026, no IRPF 2027: Bens e
-  Direitos, rendimentos e renda variável, campo a campo para copiar.": a
-  declaração (5), o que ficou fora da declaração e o que o Prumo cobre. Abre
+  Direitos, rendimentos, renda variável e o exterior (Lei 14.754), campo a
+  campo para copiar.": a declaração (5), o bloco **Exterior: Lei 14.754**
+  (5b), o que ficou fora da declaração e o que o Prumo cobre. Abre
   no ano que se entrega agora (`declarationYear`): de janeiro a maio, o ano que
   passou; no resto do ano, o de hoje.
 
@@ -2923,6 +2924,24 @@ calculado, saldo) sai mascarado, inclusive no nome
 acessível dos botões e da barra; percentuais, datas, códigos e tickers ficam. O
 "Copiar" leva o valor de verdade para a área de transferência: é o que a pessoa
 pediu, e a tela continua mascarada.
+
+**5b. Exterior: Lei 14.754** (`AbroadPanel`, docs/ir.md § 10), na Declaração
+anual, depois da declaração: o título-conclusão (`abroadTitle`, testado: "Exterior
+em 2025: R$ 282,75 de imposto na declaração (15% sobre R$ 2.535,00)"; "sem
+imposto; R$ X de prejuízo passam para 2026"; "imposto pendente, falta confirmar
+a dedução do imposto pago lá"), a linha que diz que é anual e sem DARF, o
+"Como ler" (o que mede e como ler), a apuração numa tabela miúda (o pendente
+escrito "Pendente", em negrito, nunca só cor), as vendas (valor em dólar, PTAX de
+venda com o dia quando a data não teve cotação, valor, custo e resultado com
+sinal escrito) e os dividendos e juros (retido nos EUA e quanto deduz) em
+`DataTable`, os avisos, o que ficou fora e "A regra, com a fonte" aberta. As
+dúvidas 5.16 a 5.21 ficam no ⓘ azul ao lado do título que elas mexem. Termos com
+`Term`: DARF, PTAX, imposto pago no exterior e Lei 14.754 (no resumo do
+cabeçalho). No ficha a ficha, "Bens e Direitos no exterior" (um cartão por bem,
+com o quadro "Aplicação Financeira (R$)") e "Aplicações financeiras e lucros e
+dividendos no exterior" (o que o programa calcula). No Imposto do mês, a nota
+`AbroadNote` no lado (só com algo no exterior) leva à Declaração. O olho fechado
+mascara R$, US$ e quantidade; a PTAX fica (cotação, não patrimônio).
 
 ### 11. Ajustes › Alertas
 

@@ -2713,8 +2713,10 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 - `kind`: `dividend`, `jcp`, `reit_income`, `amortization` ou `other`.
 - `gross = amount_per_unit × quantity` (centavos). `withholding` é o IR retido
   na fonte: **no JCP, 15% do bruto até 2025 e 17,5% desde 2026** (pela
-  `pay_date`; LC 224/2025); **no dividendo e no rendimento de ativo dos EUA
-  (`Market::Us`: ação e REIT em dólar), 30% do bruto** retidos lá; zero nos
+  `pay_date`; LC 224/2025); **no dividendo de ação e no rendimento de REIT dos
+  EUA (`Market::Us`), 30% do bruto** retidos lá, e **nada no juro de Treasury**
+  (Renda Fixa Internacional: "portfolio interest exemption"; regra por tipo de
+  rendimento em `domain/income/withholding.rs`, [ir.md](ir.md) § 10.6); zero nos
   demais (dividendo e rendimento de FII brasileiros são isentos para pessoa
   física, e o BDR já paga o valor líquido da depositária);
   `net = gross − withholding`.
@@ -3589,7 +3591,7 @@ regra (por ano-calendário, com a fonte de cada número), a ligação com o livr
 o que fica fora estão em [`docs/ir.md`](ir.md). Tudo **por titular** (o CPF):
 o livro e os proventos de todas as carteiras dele, nunca os de outro titular
 (ver [IR por titular](#ir-por-titular)). As respostas de `/tax/months`,
-`/tax/irpf/{year}`, `/tax/irpf/{year}/program` e `/tax/carryforward` trazem
+`/tax/irpf/{year}`, `/tax/irpf/{year}/program`, `/tax/abroad/{year}` e `/tax/carryforward` trazem
 `taxpayer: { "id", "name", "is_self" }`, o titular apurado.
 
 **Instrumento fiscal** (`tax_instrument` do ativo): `stock`, `etf`, `bdr`,
@@ -3919,12 +3921,97 @@ regra):
   "real_estate_fund_loss": 0.0,
   "agribusiness_fund_loss": 0.0,
   "pending_exchange_darf": 0.0,
-  "pending_capital_gain_darf": 0.0
+  "pending_capital_gain_darf": 0.0,
+  "abroad_loss": 0.0
 }
 ```
 
-`PUT` troca o saldo inteiro: `year` (com regra) e os seis valores (ausente =
+`PUT` troca o saldo inteiro: `year` (com regra) e os sete valores (ausente =
 zero), em centavos e não negativos. Responde `200` com o `GET`.
+`abroad_loss` é o prejuízo das aplicações no exterior ainda não compensado
+(Lei 14.754/2023, art. 9º, § 2º; migração 0049), no mesmo 1º de janeiro.
+
+### IR do exterior (Lei 14.754/2023)
+
+`GET /api/v1/tax/abroad/{year}` (também com o prefixo da carteira e em
+`all`, como o resto de `/tax/*`): a apuração anual das aplicações nos EUA do
+titular — ações, REITs, ETFs e títulos cotados nos EUA (não na B3). Regra,
+fontes e dúvidas em [ir.md](ir.md) § 10. `year` de 2024 (a lei vale desde
+1/1/2024) a 2026; fora disso, `422 tax_year_not_covered`.
+
+```json
+{
+  "taxpayer": { "id": "…", "name": "Eu", "is_self": true },
+  "year": 2025,
+  "covered_years": [2024, 2025, 2026],
+  "since_year": 2024,
+  "rules": {
+    "rate": 0.15,
+    "rate_source": "Lei 14.754/2023, art. 2º, § 1º; IN RFB 2.180/2024, art. 10",
+    "items": [{ "text": "Perda compensa com rendimentos do exterior do mesmo ano…", "source": "Lei 14.754/2023, art. 9º; …" }]
+  },
+  "summary": {
+    "gains": 1600.0, "losses": 0.0, "income": 540.0, "carried_in": 0.0,
+    "base": 2140.0, "rate": 0.15, "tax_before_credit": 321.0,
+    "foreign_tax_paid": 162.0, "credit": 81.0, "tax_due": 240.0, "carried_out": 0.0
+  },
+  "realizations": [
+    { "symbol": "XMPL", "date": "2025-09-15", "kind": "sale", "quantity": 10.0,
+      "foreign_proceeds": 1200.0, "currency": "USD",
+      "ptax": { "day": "2025-09-15", "buy": 5.49, "sell": 5.5 },
+      "proceeds": 6600.0, "cost": 5000.0, "result": 1600.0 }
+  ],
+  "incomes": [
+    { "symbol": "XMPL", "name": "XMPL Inc.", "income": "stock_dividend", "pay_date": "2025-06-14",
+      "gross": 540.0, "foreign_tax": 162.0, "credit_limit": 81.0,
+      "ptax": { "day": "2025-06-13", "buy": 5.39, "sell": 5.4 } }
+  ],
+  "assets": [
+    { "symbol": "RLTY", "name": "RLTY Inc.", "kind": "reit", "group": "03", "code": "01",
+      "country_code": "249", "currency": "USD",
+      "previous": { "quantity": 0.0, "cost": 0.0, "foreign_cost": 0.0 },
+      "current": { "quantity": 4.0, "cost": 1100.0, "foreign_cost": 200.0 },
+      "result": 0.0, "foreign_tax": 0.0, "foreign_tax_deductible": 0.0 }
+  ],
+  "skipped": [{ "subject": "Bond", "date": null, "reason": "value_only", "amount": null }],
+  "notices": ["payment_in_reais"],
+  "doubts": ["abroad_codes", "abroad_ptax_previous_day", "abroad_cost_quote", "abroad_average_cost", "abroad_foreign_tax_field"],
+  "ptax_through": "2025-10-01"
+}
+```
+
+- `realizations`: vendas, resgates e amortizações do ano (`kind`: `sale`,
+  `redemption`, `amortization`), com o valor em dólar líquido das taxas, a
+  PTAX de venda usada (`ptax.day` é o dia da cotação; outro dia = a data não
+  teve PTAX) e o valor, o custo médio e o resultado em reais.
+- `incomes`: dividendos e juros recebidos no ano (`income`:
+  `stock_dividend`, `reit_distribution`, `treasury_interest`), em reais como
+  foram lançados, com o retido lá fora, o teto da dedução (15% do bruto) e a
+  PTAX de venda e de compra do dia, para conferir.
+- `summary`: ganhos, perdas, dividendos e juros, o prejuízo de anos
+  anteriores, a base, o imposto de 15%, o imposto pago lá fora, a dedução e o
+  imposto devido. `credit` e `tax_due` são `null` quando ficam pendentes (a
+  perda come parte dos rendimentos com imposto lá fora, dúvida § 5.20, ou
+  retenção restituível sobre juro de Treasury).
+- `assets`: os bens para Bens e Direitos no exterior (grupo, código, país 249
+  e a situação em 31/12 do ano anterior e do ano pelo custo em reais, com o
+  custo em dólar), e o quadro "Aplicação Financeira": `result` ("Rendimento
+  ou Perda") e `foreign_tax` com `foreign_tax_deductible` ("Imposto pago no
+  Exterior", dúvida § 5.21). `kind`: `stock`, `etf`, `reit`, `treasury`.
+- `skipped[].reason`: `missing_ptax` (com a `date` que falta),
+  `unknown_cost`, `ledger_inconsistent`, `transfer_between_taxpayers`,
+  `value_only` (renda fixa internacional por valor), `unclassified_payment`.
+- `notices`: `payment_in_reais`, `opening_at_recorded_rate`,
+  `adjustment_keeps_cost`, `refundable_withholding`.
+- `doubts` (ir.md § 5.16 a 5.21): `abroad_codes`, `abroad_ptax_previous_day`,
+  `abroad_cost_quote`, `abroad_average_cost`, `abroad_credit_with_loss`,
+  `abroad_foreign_tax_field`.
+- `ptax_through`: o último dia com PTAX guardada (`null` enquanto a série do
+  Banco Central não chegou; a tarefa `tax_ptax` busca as séries 1 e 10813 do
+  SGS em `api.bcb.gov.br`).
+- Os ativos do exterior não aparecem como "não calculado" em `/tax/months` e
+  `/tax/irpf/{year}`, e o provento de um deles já removido não entra como
+  dividendo brasileiro.
 
 ## Alertas
 

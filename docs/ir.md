@@ -18,7 +18,7 @@ parte (§ 7.5).
 - Fontes consultadas em **25/11/2026**; as do IR retido pela regra, da multa e
   dos juros do DARF em atraso e da Selic do mês (§§ 2.7 e 2.11), em
   **27/11/2026**; as do que o programa IRPF importa e do leiaute da DIRPF
-  (§ 9), em **30/11/2026**.
+  (§ 9), em **30/11/2026**; as do exterior (§ 10), em **02/12/2026**.
 - "P&R" é o **Perguntas e Respostas IRPF 2026** da Receita (v1.00, de
   23/04/2026; ano-calendário 2025), em
   [gov.br/receitafederal › Perguntas e respostas › DIRPF](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/dirpf/p-r-irpf-2026-v1-00-2026-04-23.pdf/view).
@@ -134,10 +134,13 @@ mudou de 2025 para 2026 foi o JCP e a retenção sobre dividendos altos (§ 2.9)
   abate o lucro de outra (IN SRF 84/2001, art. 2º, parágrafo único; P&R 583).
 - **DARF 4600**, até o último dia útil do mês seguinte (P&R 653).
 - Cripto custodiada ou negociada **no exterior** segue outra regra desde
-  1/1/2024: aplicação financeira no exterior, 15% na declaração anual, sem
-  isenção (Lei 14.754/2023, arts. 3º e 4º; P&R 653, item 1). O Prumo **não**
-  calcula esse caso. Em custódia própria, vale a residência da pessoa (P&R
-  473).
+  1/1/2024: é aplicação financeira no exterior, a **mesma lei** das ações e
+  REITs dos EUA (§ 10): 15% na declaração anual, sem isenção (Lei
+  14.754/2023, art. 3º, § 1º, I; IN RFB 2.180/2024, art. 9º, §§ 1º e 2º;
+  P&R 473 e 653, item 1). Em custódia própria, vale a residência da pessoa
+  (P&R 473). O Prumo **não** sabe onde a cripto está guardada (exchange
+  brasileira ou estrangeira): ela fica na regra do Brasil, e o caso do
+  exterior não é calculado.
 
 ### 2.6 Compensação de prejuízo: o que compensa com o quê
 
@@ -360,9 +363,12 @@ todas de uma vez.
 - Ouro ativo financeiro.
 - ETF de renda fixa (outra regra, Lei 13.043/2014), fundos fora de bolsa,
   clubes de investimento e come-cotas.
-- Ações fora de bolsa (ganho de capital) e investimentos no exterior (Lei
-  14.754/2023): ações e REITs nos EUA, ETFs no exterior e cripto em exchange
-  estrangeira. Fica só o BDR, que é negociado na B3.
+- Ações fora de bolsa (ganho de capital).
+- No exterior (§ 10): cripto em exchange estrangeira (o Prumo não sabe onde
+  está guardada), renda fixa internacional lançada por valor (sem o valor em
+  dólar de cada aplicação), entidade controlada e trust, e a opção de
+  atualização a valor de mercado de 2023 (Abex). Ações, REITs, ETFs e
+  títulos cotados nos EUA têm conta própria (§ 10).
 - Cripto:
   - permuta de cripto por cripto (é alienação, mas o livro só tem compra e
     venda em reais);
@@ -469,6 +475,38 @@ todas de uma vez.
     transferências pendentes). Confirmar com o contador o que foi e como
     declarar, nos dois CPFs.
 
+16. **Códigos dos bens no exterior.** Ação e REIT em 03/01, ETF em 07/09,
+    título do Tesouro americano em 04/02 e o país 249 (Estados Unidos)
+    vieram de guias de corretoras, não da Receita (a P&R 474 diz só "no
+    respectivo Grupo e Código"); há guia que põe o REIT em 07/99. Conferir no
+    programa IRPF.
+17. **Dia sem PTAX.** A lei manda a cotação "para a data do fato gerador"
+    (Lei 14.754/2023, art. 15) e não diz o que fazer em fim de semana ou
+    feriado. O Prumo usa a PTAX do último dia útil antes (até 7 dias) e
+    mostra de que dia ela é ao lado do valor.
+18. **PTAX de venda no custo.** A IN RFB 2.180/2024 (art. 57) e a P&R 474
+    convertem o custo pela PTAX de **venda** da data da compra; o Perguntas e
+    Respostas da Fazenda sobre a Lei 14.754 (versão após a IN 2.180, item 21)
+    fala na de **compra** para o custo. O Prumo segue a IN e a P&R (a norma e
+    o texto mais novo) e marca o ponto.
+19. **Custo médio no exterior.** A lei não diz o método de custo para
+    aplicação financeira (para a controlada fala em "custo de aquisição
+    médio", art. 7º, § 1º; para a moeda em espécie, custo médio ponderado,
+    IN, art. 7º, § 3º). O Prumo usa o custo médio ponderado em reais, como no
+    Brasil. Confirmar (a outra leitura seria PEPS).
+20. **Dedução com perda no ano.** A dedução do imposto pago lá fora "não
+    poderá exceder a diferença entre o IRPF calculado com a inclusão do
+    respectivo rendimento e o IRPF devido sem a sua inclusão" (Lei, art. 4º,
+    § 1º), e a de uma aplicação não serve a outra (IN, art. 12, § 2º).
+    Quando a base cobre todos os rendimentos com imposto lá fora, o teto de
+    cada um é 15% dele. Quando a perda come parte deles (base positiva menor
+    que a soma), o teto depende da ordem em que se tira cada rendimento: a
+    dedução e o imposto ficam **pendentes**, sem conta.
+21. **O campo "Imposto pago no Exterior".** A P&R 474 pede o imposto pago
+    "passível de ser deduzido". O Prumo mostra o retido (30%) e, ao lado,
+    quanto dele deduz (até 15% de cada rendimento): confirmar qual dos dois
+    o programa espera (ele pode aplicar o limite sozinho).
+
 ## 6. Como ler a saída
 
 - `monthly::assess(&TaxInput, até_o_ano)` devolve um `MonthReport` por mês,
@@ -517,7 +555,7 @@ O IR não vê a carteira como a carteira se vê. Cada ativo tem
 | `real_estate_fund` | FIIs |
 | `agribusiness_fund` | FIIs com "agro" no nome |
 | `crypto` | Cripto fora da B3 |
-| `unsupported` | Renda Fixa e Renda Fixa Internacional (inclusive Tesouro e ETF de IMA-B), ETF de renda fixa em outra classe, Ações Internacionais e REITs fora da B3 |
+| `unsupported` | Renda Fixa e Renda Fixa Internacional (inclusive Tesouro e ETF de IMA-B), ETF de renda fixa em outra classe, Ações Internacionais e REITs fora da B3 (estes têm a conta do exterior, § 10) |
 
 - O padrão sai de `TaxInstrument::default_for` (classe, `listed_on_b3` e as
   mesmas pistas de ETF e BDR que `quotes::classify_b3` usa). A migração 0015
@@ -581,6 +619,7 @@ provisionado (pagamento no futuro) não entram.
 | rendimento ou dividendo | FII ou Fiagro | isento, `99` |
 | rendimento | ativo removido | isento, `99` |
 | qualquer | BDR | fora: rendimento do exterior |
+| dividendo, rendimento, juro | ação, REIT ou título cotado nos EUA (ou removido, com o ticker no livro do exterior) | exterior (§ 10) |
 | qualquer | ETF, cripto, fora do IR | fora |
 | amortização, outro | qualquer | fora |
 
@@ -679,6 +718,13 @@ Impostos (`#/impostos`; antes, uma seção de Ajustes). Desenho em `docs/design.
   bens, 4 linhas de rendimento e 3 meses de renda variável").
 - **O que não foi calculado**: o que saiu do livro e dos proventos, com o
   motivo.
+- **Exterior: Lei 14.754** (§ 10), na Declaração anual: o título diz quanto
+  vai de imposto na declaração (ou por que não vai, ou que fica pendente), a
+  apuração do ano, as vendas com a PTAX de cada data, os dividendos e juros
+  com o retido nos EUA e quanto dele deduz, os avisos, o que ficou fora e a
+  regra com a fonte. No Imposto do mês, uma nota curta lembra que o exterior
+  é anual e leva à declaração. O provento de ativo dos EUA já removido
+  deixou de entrar como dividendo brasileiro (09).
 - **O que o Prumo cobre**: cada regra do ano com o número e a fonte (da tabela
   do servidor) e o que fica fora (§ 3), com o porquê.
 - As **dúvidas do § 5** aparecem como "Ponto a confirmar com contador" ao lado
@@ -687,7 +733,10 @@ Impostos (`#/impostos`; antes, uma seção de Ajustes). Desenho em `docs/design.
   DARF de novembro perto de 31/12 (5.5), a sobra de IR retido (5.6), o
   dividendo com retenção (5.7), o JCP líquido (5.8) e, nas fichas, ETF e BDR
   em "Mercado à vista – ações" (5.12), o 1% do day trade de FII (5.13), o
-  DARF pago (5.14) e, no titular, a transferência entre titulares (5.15).
+  DARF pago (5.14), no titular, a transferência entre titulares (5.15) e,
+  no exterior, os códigos (5.16), o dia sem PTAX (5.17), a PTAX do custo
+  (5.18), o custo médio (5.19), a dedução com perda no ano (5.20) e o campo
+  do imposto pago lá fora (5.21).
 - O **saldo de antes do Prumo**, para informar e editar.
 - O olho fechado mascara todo R$ e toda quantidade (percentuais e datas
   ficam), inclusive na discriminação das fichas e no nome dos botões. O
@@ -828,3 +877,183 @@ pode renomear um campo, e a pessoa confere.
   sai "não encontrado".
 - O Prumo não sabe se o bem já veio na declaração do ano anterior ou na
   pré-preenchida: o passo a passo pede para conferir antes de incluir.
+
+## 10. Exterior: aplicações financeiras nos EUA (Lei 14.754/2023)
+
+Desde **1/1/2024**, o que a pessoa residente ganha com aplicações financeiras
+no exterior tem regra própria. O cálculo mora em `domain/tax/abroad.rs` (puro,
+com teste), a ponte com o livro em `http/tax_abroad.rs` e a PTAX em
+`tax_ptax.rs` (`GET /tax/abroad/{year}`, [api.md](api.md#ir-do-exterior-lei-147542023)).
+
+Fontes (consultadas em 02/12/2026):
+
+- [Lei 14.754/2023](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14754.htm),
+  arts. 2º a 4º, 9º, 15 e 47;
+- IN RFB 2.180/2024, de 11/03/2024 (DOU de 13/03/2024), arts. 8º a 12, 57 e
+  58, no [Sijut da Receita](http://normas.receita.fazenda.gov.br/sijut2consulta/consulta.action)
+  (o texto foi lido na cópia de normaslegais.com.br);
+- P&R IRPF 2026, perguntas 140, 142, 171, 473, 474, 476, 640, 641 e 653;
+- [Perguntas e Respostas da Fazenda](https://www.gov.br/fazenda/pt-br/acesso-a-informacao/perguntas-frequentes/tributacao-offshore/29-4-24-perguntas-e-respostas-offshores-lei-14-754-e-in-rfb-2-180.pdf)
+  sobre a Lei 14.754 (versão após a IN 2.180), itens 21, 23 e 45;
+- IRS, [Publication 515](https://www.irs.gov/publications/p515) (2026), para
+  a retenção nos EUA (§ 10.6).
+
+### 10.1 O que entra
+
+- **Ativo do exterior**: Ações Internacionais, REITs e Renda Fixa
+  Internacional **cotados nos EUA** (não negociados na B3). O BDR e o ETF da
+  B3 ficam no IR da B3. Lançamento de ativo removido vale pela moeda (dólar é
+  do exterior).
+- O ETF é separado da ação pelo nome ("ETF"); o título do Tesouro americano é
+  a Renda Fixa Internacional com cotação.
+- Fica fora (e aparece em "O que ficou fora no exterior"): renda fixa
+  internacional lançada por valor (sem o valor em dólar de cada aplicação),
+  o ticker com transferência para outro titular (§ 5.15), o saldo inicial sem
+  preço, o livro que não fecha, o negócio sem PTAX do dia (até a série
+  chegar) e o provento de amortização ou "outro" de ação ou REIT.
+- A apuração da B3 não muda: os ativos do exterior já ficavam fora dela
+  (`unsupported`); agora só deixam de aparecer como "não calculado" lá (o
+  teste `the_abroad_block_follows_the_law_per_taxpayer` compara os meses e a
+  declaração da B3 com e sem eles).
+
+### 10.2 A apuração
+
+- **Anual**, na declaração de ajuste, separada dos demais rendimentos, à
+  alíquota de **15%** sobre a parcela anual dos rendimentos, **sem dedução**
+  da base (Lei, art. 2º, § 1º; IN, art. 10). Não há DARF por mês.
+- **Rendimento** é o dividendo, o juro e o ganho na venda, no resgate, na
+  amortização ou no vencimento, **inclusive a variação cambial** do principal
+  (Lei, art. 3º, § 1º, II, e § 2º; P&R 640), pelo **regime de caixa** (IN, art.
+  10, parágrafo único).
+- **Sem isenção** de pequeno valor: os R$ 35 mil não valem (P&R 641), nem os R$
+  20 mil das ações da B3.
+- **Ganho** de cada venda = valor em reais − custo médio em reais da quantidade
+  vendida (dúvida 5.19). Taxas somam ao custo e abatem da venda.
+- **Perda** compensa com os rendimentos do exterior do mesmo ano (ganhos,
+  dividendos e juros) e, o que sobrar, com os dos anos seguintes, **uma vez
+  só, pelo valor nominal** (Lei, art. 9º, caput e §§ 2º e 3º; IN, art. 11; P&R
+  476). A perda de antes de 2024 (regime antigo) não entra.
+- **Base** = ganhos + dividendos e juros − perdas do ano − prejuízo de anos
+  anteriores, sem ficar negativa; o que sobra de perda passa para o ano
+  seguinte (proptest: um dos dois é sempre zero e a conta fecha).
+- Venda de antes de 2024 só forma o custo (o ganho era do regime antigo, MP
+  2.158-35/2001, art. 24, que o Prumo não calcula). Ano antes de 2024 ou depois
+  de 2026 é `tax_year_not_covered`.
+- **Por titular**, como o resto do IR: o livro de todas as carteiras dele, o
+  custo médio por ticker juntando as carteiras, e o prejuízo dele.
+- O **saldo de antes do Prumo** ganhou o "Prejuízo no exterior" em 1º de
+  janeiro do mesmo ano dos outros saldos (`tax_carryforward.abroad_loss`,
+  migração 0049). Sem saldo informado, a conta parte de 1/1/2024.
+
+### 10.3 Imposto pago no exterior
+
+- Deduz do imposto brasileiro **daquele rendimento**, quando há tratado ou
+  **reciprocidade** (Lei, art. 4º, I e II). Os EUA têm reciprocidade
+  reconhecida pela Receita (P&R 142; Ato Declaratório SRF 28/2000).
+- **Limite**: a diferença entre o imposto com e sem o rendimento (art. 4º, §
+  1º). O de uma aplicação não deduz o de outra (IN, art. 12, § 2º), nem os
+  demais rendimentos e ganhos de capital, inclusive os do Brasil (IN, art.
+  12, § 7º; Perguntas da Fazenda, item 23). O que não deduzir no ano **não
+  passa** para outro ano (art. 4º, § 4º).
+- Na prática: dividendo de R$ 540 com R$ 162 retidos (30%) entra inteiro na
+  base, o imposto brasileiro sobre ele é R$ 81 (15%), e só R$ 81 deduzem; os
+  outros R$ 81 se perdem.
+- Quando a perda do ano come parte dos rendimentos com imposto lá fora, o
+  limite depende da ordem: a dedução fica **pendente** (dúvida 5.20). Sem
+  base nenhuma, não há o que deduzir (zero).
+- Imposto **passível de restituição** lá fora não deduz (art. 4º, § 3º): o
+  retido sobre juro de Treasury, que é isento nos EUA (§ 10.6), seria
+  restituível, e a dedução fica pendente com o aviso.
+
+### 10.4 Conversão em reais: a PTAX
+
+- **Custo, venda e rendimento**: a PTAX de fechamento de **venda** do Banco
+  Central **da data do fato gerador** (Lei, art. 15; IN, art. 57; P&R 171,
+  item 2, I, e 474). A compra vai pela PTAX do dia da compra, a venda pela do
+  dia da venda, e a diferença do dólar entra no ganho. Ver a dúvida 5.18
+  (compra × venda no custo).
+- **Imposto pago no exterior**: a PTAX de fechamento de **compra** do dia do
+  pagamento do imposto lá fora (Lei, art. 4º, § 2º; IN, art. 12, § 3º; P&R 140).
+- A lei **não distingue** o valor "originalmente investido em moeda
+  estrangeira": a variação cambial é rendimento (art. 3º, § 1º, II), e a IN
+  2.180 revogou a IN SRF 118/2000, que tinha essa regra (art. 58).
+- **De onde vem**: as séries **1** (dólar, venda) e **10813** (dólar,
+  compra) do SGS, na mesma API da Selic
+  (`https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados?formato=json`):
+  nenhum host novo. Conferidas em 02/12/2026 contra a PTAX do Olinda
+  (`CotacaoDolarPeriodo`) de 26/12/2025 a 05/01/2026: os mesmos números; o
+  31/12 repete a PTAX do último dia útil (o Olinda também publica o 31/12).
+- A tarefa `tax_ptax` roda a cada 6 horas: a primeira rodada baixa desde
+  1/1/2000 (em janelas de dez anos), as seguintes, da semana antes do último
+  dia guardado até hoje. Guarda em `tax_ptax_daily` (migração 0049),
+  compartilhada entre as carteiras, sob advisory lock. Falha da fonte não
+  derruba nada.
+- Dia sem PTAX (fim de semana, feriado): a do último dia útil antes, até 7
+  dias, com o dia escrito ao lado (dúvida 5.17). Sem PTAX nessa janela, o
+  ativo sai da conta com a data que falta.
+- O **saldo inicial** (`opening`) fica com o câmbio gravado nele: a data dele
+  é a do cadastro, não a da compra, e a PTAX daquele dia não seria o custo.
+  Aviso "confira com a declaração do ano anterior".
+- **Limite do dado**: o provento é guardado **em reais**, como a pessoa lançou
+  (o formulário pede o valor em reais). O Prumo usa esse valor como o
+  rendimento e o retido como o imposto pago, e mostra a PTAX de venda e de
+  compra do dia do pagamento ao lado, para conferir. Aviso
+  `payment_in_reais`.
+
+### 10.5 Na declaração (ficha a ficha)
+
+- **Bens e Direitos no exterior**, um cartão por bem nos EUA com posição em
+  31/12 do ano anterior ou do ano, ou com rendimento no ano (P&R 474): Grupo e
+  Código (ação e REIT 03/01, ETF 07/09, Treasury 04/02; dúvida 5.16),
+  **Localização 249 – Estados Unidos**, a **Discriminação** ("4 cotas de
+  REIT (Realty Exemplo Trust, código RLTY, Estados Unidos). Custo de
+  aquisição em dólar: US$ 200,00; em reais: R$ 1.100,00, pela PTAX de venda do
+  dia de cada compra (Lei 14.754/2023, art. 15).") e a **situação em 31/12**
+  dos dois anos pelo custo em reais.
+- O quadro **"Aplicação Financeira (R$)"** de cada bem: **"Rendimento ou
+  Perda"** (o ganho ou a perda nas vendas mais os proventos do ano daquele
+  bem) e **"Imposto pago no Exterior"** (o retido, com quanto dele deduz;
+  dúvida 5.21).
+- **Aplicações financeiras e lucros e dividendos no exterior**: o programa
+  soma os quadros dos bens e calcula os 15%; o Prumo mostra, em "O programa
+  calcula (confira)", ganhos, dividendos e juros, perdas, o prejuízo de anos
+  anteriores, a base, o imposto, a dedução e o imposto devido (ou
+  "Pendente").
+- O CSV `prumo-irpf-<exercício>-exterior.csv` leva os bens no exterior; o
+  olho fechado mascara R$, US$ e quantidade (a PTAX, cotação de mercado,
+  fica).
+
+### 10.6 A retenção nos EUA (renda)
+
+O Brasil não tem tratado contra a bitributação com os EUA: vale a regra geral
+do não residente (IRC §§ 871 e 1441; IRS, Publication 515, 2026), por tipo
+de rendimento (`domain/income/withholding.rs`):
+
+| Rendimento | Retido nos EUA | Fonte |
+|---|---|---|
+| dividendo de ação americana | 30% | Pub. 515, "Dividends paid by U.S. corporations—general (income code 6)" |
+| distribuição de REIT (a parte de ganho de capital, para quem tem até 10% de REIT em bolsa, vira dividendo) | 30% | Pub. 515, "Qualified investment entities (QIEs)"; IRC § 897(h) |
+| juro de título do Tesouro americano | 0% ("portfolio interest exemption"; T-Bill de até 183 dias também) | Pub. 515, "Portfolio interest exempt from chapter 3 withholding" e "Short-term obligations"; IRC § 871(h) |
+| ganho na venda | sem retenção (não é renda FDAP) | Pub. 515, "Gains" |
+
+- A devolução de capital do REIT entra na retenção quando o pagador não
+  separa (Pub. 515: "apply chapter 3 withholding on the full amount of the
+  distribution"). O Prumo não tem a separação (o Yahoo e o lançamento dão um
+  valor só): fica nos 30%, e a pessoa digita o que o extrato mostrar.
+- ETF domiciliado fora dos EUA (Irlanda, por exemplo) não tem retenção
+  americana, mas o Prumo não sabe o domicílio: o ativo cotado nos EUA conta
+  como americano. ETF de renda fixa americano distribui dividendo (30%), salvo
+  a parte que o fundo declara como "interest-related dividend" (Pub. 515):
+  vale o extrato.
+- Isso vale para a renda líquida, a estimativa, o yield on cost e a projeção
+  dos ativos dos EUA ([renda.md](renda.md), "Líquido ou bruto").
+
+### 10.7 O que fica fora
+
+- Entidade controlada no exterior, trust e a opção de atualização a valor de
+  mercado de 2023 (Abex; Lei, arts. 5º a 8º e 10 a 14).
+- Cripto no exterior (§ 2.5) e renda fixa internacional por valor (§ 10.1).
+- A moeda estrangeira em espécie e a conta corrente no exterior (Lei, art. 2º,
+  §§ 3º a 5º).
+- O IRPF mínimo (Lei 15.270/2025), que soma esses rendimentos à renda total.
+- O provento em dólar: o Prumo guarda o provento em reais (§ 10.4).
