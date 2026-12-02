@@ -27,6 +27,7 @@ pub mod sectors;
 pub mod tax;
 pub mod tax_abroad;
 pub mod taxpayers;
+pub mod us_fundamentals;
 
 use std::collections::{BTreeSet, HashMap};
 

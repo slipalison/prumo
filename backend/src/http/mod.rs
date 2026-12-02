@@ -40,6 +40,7 @@ mod tax_program;
 mod taxpayers;
 mod treasury;
 mod typical_months;
+mod us_fundamentals;
 mod us_treasury;
 mod yoc;
 
@@ -397,6 +398,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/market/assets/{symbol}/fundamentals",
             get(market::fundamentals),
         )
+        .route("/market/us/{symbol}", get(us_fundamentals::asset))
         .route("/market/follows", get(market::follows))
         .route(
             "/market/follows/{symbol}",

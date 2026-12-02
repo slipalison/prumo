@@ -543,7 +543,8 @@ pub async fn delete_screen(
 
 #[derive(Debug, Deserialize)]
 pub struct FundamentalsQuery {
-    /// `br_stocks` ou `br_reits`; sem ela, o tipo da tabela do mercado.
+    /// `br_stocks` ou `br_reits` (B3), `intl_stocks` ou `us_reits` (SEC); sem
+    /// ela, o tipo da tabela do mercado.
     #[serde(default)]
     pub class: Option<AssetClass>,
 }
@@ -563,6 +564,10 @@ pub async fn fundamentals(
     ApiPath(symbol): ApiPath<String>,
     ApiQuery(query): ApiQuery<FundamentalsQuery>,
 ) -> ApiResult<Json<SymbolFundamentalsDto>> {
+    // Ações Internacionais e REITs: a SEC (docs/fundamentos.md, seção EUA).
+    if query.class.is_some_and(super::us_fundamentals::us_class) {
+        return super::us_fundamentals::symbol_fundamentals(&state, user.id, &symbol).await;
+    }
     let symbol = valid_symbol(&symbol)?;
     let kind = match query.class {
         Some(AssetClass::BrReits) => Kind::Fund,

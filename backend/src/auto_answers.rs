@@ -86,12 +86,21 @@ impl AutoAnswerService {
         if linked > 0 {
             tracing::info!(linked, "perguntas ligadas a uma regra pelo texto");
         }
-        let subjects = self.store.auto_answer_subjects().await?;
-        let quote_symbols: Vec<String> = subjects
+        let mut subjects = self.store.auto_answer_subjects().await?;
+        let mut quote_symbols: Vec<String> = subjects
             .iter()
             .filter_map(|(symbol, _)| Market::B3.quote_symbol(symbol))
             .collect();
-        let data = self.store.auto_answer_fingerprint(&quote_symbols).await?;
+        // Os papéis dos EUA de alguma carteira (a SEC).
+        let us = self.store.us_auto_answer_subjects().await?;
+        let us_symbols: Vec<String> = us.iter().map(|(s, _)| s.clone()).collect();
+        quote_symbols.extend(us_symbols.iter().filter_map(|s| Market::Us.quote_symbol(s)));
+        subjects.extend(us);
+        let data = format!(
+            "{}|{}",
+            self.store.auto_answer_fingerprint(&quote_symbols).await?,
+            self.store.sec_fingerprint(&us_symbols).await?
+        );
         let listed: Vec<String> = subjects
             .iter()
             .map(|(s, c)| format!("{s}:{}", c.as_str()))
@@ -180,6 +189,8 @@ fn unsupported(reason: Unsupported) -> Reason {
             Reason::NoCvmData
         }
         Unsupported::Pending => Reason::Pending,
+        Unsupported::SecDisabled => Reason::SecDisabled,
+        Unsupported::NotInSec => Reason::NoSecData,
     }
 }
 
@@ -190,6 +201,9 @@ pub async fn subject_for(
     class: AssetClass,
     today: Date,
 ) -> Result<Subject, StoreError> {
+    if matches!(class, AssetClass::IntlStocks | AssetClass::UsReits) {
+        return crate::sec::answers::us_subject(store, symbol, class, today).await;
+    }
     let fundamentals = store
         .fundamentals_for_symbols(&[(symbol.to_owned(), class)])
         .await?
@@ -236,6 +250,7 @@ pub async fn subject_for(
                 properties,
                 dividend_dates,
                 type_yield,
+                us: false,
             })))
         }
     }
@@ -294,6 +309,8 @@ async fn company_subject(
         constituted_on: registration.as_ref().and_then(|r| r.constituted_on),
         share_control: registration.and_then(|r| r.share_control),
         dividend_dates,
+        filer: auto_answers::Filer::Cvm,
+        currency: None,
     })))
 }
 
@@ -327,6 +344,14 @@ pub struct AutoChangeView {
 
 /// A chave do cache de um ativo (o símbolo da B3), ou por que ele não tem.
 fn cache_key(asset: &Asset) -> Result<String, Reason> {
+    // Ações Internacionais e REITs negociados nos EUA: a SEC.
+    if matches!(
+        asset.asset_class,
+        AssetClass::IntlStocks | AssetClass::UsReits
+    ) && asset.market() == Market::Us
+    {
+        return asset.symbol.clone().ok_or(Reason::NoSecData);
+    }
     match coverage(asset.asset_class, asset.market(), asset.symbol.as_deref()) {
         Coverage::Company { .. } | Coverage::Fund { .. } => {
             asset.symbol.clone().ok_or(Reason::NoCvmData)

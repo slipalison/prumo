@@ -54,6 +54,7 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/screen",
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
+    "/market/us/{symbol}",
     "/market/follows",
     "/market/follows/{symbol}",
     "/market/screens",

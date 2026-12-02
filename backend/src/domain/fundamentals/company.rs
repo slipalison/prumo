@@ -295,7 +295,7 @@ impl Template {
     }
 
     /// O motivo de faltar uma conta que só o plano comercial tem.
-    fn absent(self) -> Option<Gap> {
+    pub(super) fn absent(self) -> Option<Gap> {
         match self {
             Template::Commercial => None,
             Template::Bank | Template::Insurer => Some(Gap::FinancialTemplate),
@@ -721,7 +721,7 @@ pub(super) fn not_for_holding(figure: Figure, holding: bool) -> Figure {
     }
 }
 
-fn derive(raw: &Raw, sources: Vec<FilingRef>, holding: bool) -> PeriodFigures {
+pub(super) fn derive(raw: &Raw, sources: Vec<FilingRef>, holding: bool) -> PeriodFigures {
     let ebitda = raw.ebit.add(raw.depreciation);
     let net_debt = raw.gross_debt.sub(raw.cash);
     PeriodFigures {
@@ -818,7 +818,7 @@ fn trailing(filings: &[Filing], annual: &(Raw, FilingRef)) -> (Raw, Vec<FilingRe
     (a.clone(), vec![*a_ref])
 }
 
-fn count(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> YearCount {
+pub(super) fn count(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> YearCount {
     let (mut positive, mut known, mut gap) = (0u8, 0u8, None);
     for figures in years.iter().filter_map(|y| y.figures.as_ref()) {
         let figure = pick(figures);
@@ -843,7 +843,7 @@ fn count(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> YearC
 }
 
 /// Crescimento anual composto entre o primeiro e o último exercício da janela.
-fn cagr(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> Figure {
+pub(super) fn cagr(years: &[FiscalYear], pick: impl Fn(&PeriodFigures) -> Figure) -> Figure {
     let ends = (years.first(), years.last());
     let (Some(first), Some(last)) = ends else {
         return Figure::missing(Gap::InsufficientHistory);

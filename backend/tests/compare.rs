@@ -693,7 +693,8 @@ async fn side_by_side_table_with_neutral_marks(db: &Database, dir: &tempfile_dir
         "not_applicable"
     );
     assert_eq!(cell(&body, "vacancy", 0)["reason"], "not_applicable");
-    assert_eq!(cell(&body, "roe", 4)["reason"], "not_listed_on_b3");
+    // O papel dos EUA pede a leitura da SEC ao ser comparado: "buscando".
+    assert_eq!(cell(&body, "roe", 4)["reason"], "pending");
     assert_eq!(cell(&body, "vacancy", 3)["reason"], "no_quarterly_report");
     assert_eq!(cell(&body, "segment", 4)["reason"], "no_sector_source");
 

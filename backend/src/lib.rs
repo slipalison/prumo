@@ -34,6 +34,7 @@ pub mod performance;
 pub mod projection;
 pub mod quotes;
 pub mod risk;
+pub mod sec;
 pub mod sectors;
 pub mod service;
 pub mod store;
@@ -304,6 +305,17 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         Arc::new(PropertiesService::new(store.clone(), http.clone()))
             .spawn(fund_properties::CHECK_EVERY);
     }
+    // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
+    // carteira, dos seguidos e dos abertos na página do ativo. Sem
+    // SEC_USER_AGENT (nome e contato que a SEC exige), só grava o motivo.
+    Arc::new(sec::SecService::new(
+        store.clone(),
+        http.clone(),
+        config.sec_user_agent.clone(),
+        config.fundamentals_enabled,
+        sec::client::Bases::default(),
+    ))
+    .spawn(sec::CHECK_EVERY);
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
     Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);

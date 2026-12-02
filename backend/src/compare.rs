@@ -468,7 +468,8 @@ pub async fn table(
     let dividends = store.dividend_cache(&dividend_symbols).await?;
     let assets: Vec<Asset> = subjects.iter().map(Subject::as_asset).collect();
     let asset_refs: Vec<&Asset> = assets.iter().collect();
-    let fundamentals = store.fundamentals_for_assets(&asset_refs).await?;
+    let mut fundamentals = store.fundamentals_for_assets(&asset_refs).await?;
+    us_fundamentals_into(store, subjects, today, now, &mut fundamentals).await?;
     let sector_keys: Vec<_> = subjects
         .iter()
         .filter_map(|s| reference_key(s.class, &s.symbol))
@@ -559,6 +560,45 @@ pub async fn table(
     })
 }
 
+/// Os papéis dos EUA (Ações Internacionais e REITs fora da B3) recebem os
+/// fundamentos da SEC, na moeda do balanço, a mesma da cotação (o P/L e o P/VP
+/// do comparador dividem dólar por dólar). Comparar pede a leitura da SEC do
+/// papel que ninguém tem (a tarefa lê em até um minuto).
+async fn us_fundamentals_into(
+    store: &Store,
+    subjects: &[Subject],
+    today: Date,
+    now: OffsetDateTime,
+    out: &mut HashMap<String, AssetFundamentals>,
+) -> Result<(), StoreError> {
+    let us: Vec<String> = subjects
+        .iter()
+        .filter(|s| {
+            matches!(s.class, AssetClass::IntlStocks | AssetClass::UsReits)
+                && s.market() == Market::Us
+        })
+        .map(|s| s.symbol.clone())
+        .collect();
+    if us.is_empty() {
+        return Ok(());
+    }
+    for symbol in &us {
+        store.request_sec_symbol(symbol, now).await?;
+    }
+    for (symbol, entry) in crate::sec::views::snapshots(store, None, &us, today).await? {
+        let found = match entry {
+            crate::sec::views::UsEntry::Ready(s) => {
+                AssetFundamentals::Company(Box::new(s.company.metrics))
+            }
+            crate::sec::views::UsEntry::Unsupported(reason) => {
+                AssetFundamentals::Unsupported(reason)
+            }
+        };
+        out.insert(symbol, found);
+    }
+    Ok(())
+}
+
 struct Inputs<'a> {
     price: Option<Decimal>,
     adjusted: &'a [(Date, Decimal)],
@@ -577,7 +617,10 @@ struct Inputs<'a> {
 fn without_fundamentals(subject: &Subject, inputs: &Inputs<'_>) -> &'static str {
     match inputs.fundamentals {
         Some(AssetFundamentals::Unsupported(Unsupported::Pending)) | None => {
-            if subject.in_portfolio() {
+            // O papel dos EUA comparado já pediu a leitura da SEC: está buscando.
+            let us = matches!(subject.class, AssetClass::IntlStocks | AssetClass::UsReits)
+                && subject.market() == Market::Us;
+            if subject.in_portfolio() || us {
                 "pending"
             } else {
                 "not_tracked"
@@ -686,6 +729,11 @@ fn cell(subject: &Subject, row: Row, inputs: &Inputs<'_>) -> Cell {
                 ),
         },
         Row::PriceToBook => match (company, fund) {
+            // O valor contábil do REIT em US GAAP é custo menos depreciação, não
+            // o valor dos imóveis a mercado do FII: lado a lado, enganaria.
+            (Some(_), _) if subject.class == AssetClass::UsReits => {
+                Cell::missing("gaap_book_value")
+            }
             (Some(c), _) => ratio(inputs.price, &c.book_value_per_share),
             (_, Some(f)) => match (inputs.price, f.nav_per_share.value()) {
                 (Some(price), Some(nav)) if nav > Decimal::ZERO => {

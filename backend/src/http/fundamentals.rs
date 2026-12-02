@@ -172,7 +172,8 @@ impl From<YearCount> for YearCountDto {
 
 #[derive(Debug, Serialize)]
 pub struct CompanyDto {
-    pub cvm_code: i32,
+    /// `null` numa empresa dos EUA (o CIK da SEC vem em `us.cik`).
+    pub cvm_code: Option<i32>,
     pub name: String,
     pub template: Template,
     /// Holding de participações: margens, dívida sobre EBITDA e CAGR da receita
@@ -201,7 +202,7 @@ pub struct CompanyDto {
 impl From<&CompanyMetrics> for CompanyDto {
     fn from(m: &CompanyMetrics) -> Self {
         Self {
-            cvm_code: m.cvm_code,
+            cvm_code: Some(m.cvm_code),
             name: m.name.clone(),
             template: m.template,
             holding: m.holding,
@@ -351,6 +352,9 @@ pub struct AssetFundamentalsDto {
     pub fund: Option<FundDto>,
     /// Com `kind = "unsupported"`: por quê.
     pub reason: Option<Unsupported>,
+    /// Empresa dos EUA: o que só a SEC dá (moeda, FFO, recompra, FCF, os
+    /// indicadores de mercado em dólar e em reais). `null` na B3.
+    pub us: Option<super::us_fundamentals::UsDto>,
 }
 
 impl AssetFundamentalsDto {
@@ -379,6 +383,7 @@ impl AssetFundamentalsDto {
             company,
             fund,
             reason,
+            us: None,
         }
     }
 }
@@ -410,6 +415,7 @@ pub async fn list(
         })
         .collect();
     let market = fund_indicators::market_of(&state.store, &funds, today).await?;
+    let us = super::us_fundamentals::for_assets(&state, &view, today).await?;
     let rates = RatesDto {
         cdi_12m: state.store.cdi_12m(today).await?.map(CdiDto::from),
         real_rate: state.store.real_rate().await?.map(RealRateDto::from),
@@ -420,6 +426,9 @@ pub async fn list(
             .iter()
             .filter_map(|a| {
                 let symbol = a.asset.symbol.as_deref()?;
+                if let Some(entry) = us.get(&a.asset.id) {
+                    return Some(super::us_fundamentals::asset_dto(a.asset.id, symbol, entry));
+                }
                 let fundamentals = by_symbol.get(symbol)?;
                 let mut dto = AssetFundamentalsDto::new(a.asset.id, symbol, fundamentals);
                 if let Some(fund) = dto.fund.as_mut() {
