@@ -40,6 +40,7 @@ import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";
 import { projectionHandlers } from "./projectionHandlers";
+import { taxAbroadHandlers } from "./taxAbroadHandlers";
 import { taxHandlers } from "./taxHandlers";
 import {
   defaultAssets,
@@ -814,6 +815,7 @@ export const allHandlers: HttpHandler[] = [
   ...panelHandlers,
   ...projectionHandlers,
   ...taxHandlers,
+  ...taxAbroadHandlers,
   ...riskHandlers,
   ...performanceHandlers,
   ...marketHandlers,

@@ -36,6 +36,8 @@ pub struct StoredCarryforward {
     pub agribusiness_fund_loss: Decimal,
     pub pending_exchange_darf: Decimal,
     pub pending_capital_gain_darf: Decimal,
+    /// O prejuízo das aplicações no exterior (Lei 14.754/2023), migração 0049.
+    pub abroad_loss: Decimal,
 }
 
 /// Um DARF marcado como pago.
@@ -137,6 +139,7 @@ struct CarryforwardRow {
     agribusiness_fund_loss: Decimal,
     pending_exchange_darf: Decimal,
     pending_capital_gain_darf: Decimal,
+    abroad_loss: Decimal,
 }
 
 #[derive(FromRow)]
@@ -320,7 +323,7 @@ impl Store {
     ) -> Result<Option<StoredCarryforward>, StoreError> {
         let row: Option<CarryforwardRow> = sqlx::query_as(
             "select year, common_loss, day_trade_loss, real_estate_fund_loss, agribusiness_fund_loss,
-                    pending_exchange_darf, pending_capital_gain_darf
+                    pending_exchange_darf, pending_capital_gain_darf, abroad_loss
                from tax_carryforward where taxpayer_id = $1",
         )
         .bind(taxpayer)
@@ -334,6 +337,7 @@ impl Store {
             agribusiness_fund_loss: r.agribusiness_fund_loss,
             pending_exchange_darf: r.pending_exchange_darf,
             pending_capital_gain_darf: r.pending_capital_gain_darf,
+            abroad_loss: r.abroad_loss,
         }))
     }
 
@@ -346,8 +350,9 @@ impl Store {
         sqlx::query(
             "insert into tax_carryforward
                 (user_id, taxpayer_id, year, common_loss, day_trade_loss, real_estate_fund_loss,
-                 agribusiness_fund_loss, pending_exchange_darf, pending_capital_gain_darf, updated_at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+                 agribusiness_fund_loss, pending_exchange_darf, pending_capital_gain_darf,
+                 abroad_loss, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
              on conflict (taxpayer_id) do update set
                 year = excluded.year,
                 common_loss = excluded.common_loss,
@@ -356,6 +361,7 @@ impl Store {
                 agribusiness_fund_loss = excluded.agribusiness_fund_loss,
                 pending_exchange_darf = excluded.pending_exchange_darf,
                 pending_capital_gain_darf = excluded.pending_capital_gain_darf,
+                abroad_loss = excluded.abroad_loss,
                 updated_at = now()",
         )
         .bind(user)
@@ -367,6 +373,7 @@ impl Store {
         .bind(value.agribusiness_fund_loss)
         .bind(value.pending_exchange_darf)
         .bind(value.pending_capital_gain_darf)
+        .bind(value.abroad_loss)
         .execute(&self.pool)
         .await?;
         Ok(())

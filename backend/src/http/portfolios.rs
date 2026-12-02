@@ -117,6 +117,7 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/tax/months"),
     ("GET", "/tax/irpf/{year}"),
     ("GET", "/tax/irpf/{year}/program"),
+    ("GET", "/tax/abroad/{year}"),
     ("POST", "/tax/darfs/{year}/{month}/paid"),
     ("DELETE", "/tax/darfs/{year}/{month}/paid"),
     ("GET", "/tax/darfs/{year}/{month}/late"),

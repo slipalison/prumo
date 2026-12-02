@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { errorMessage } from "../../api/client";
+import type { AbroadAsset, TaxAbroad } from "../../api/taxAbroadTypes";
 import type { Irpf, IrpfProgram, ProgramAsset, ProgramDarf, ProgramMonth } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
@@ -26,9 +28,11 @@ import {
   variableBlocks,
   variableIncomeCsv,
 } from "./programFields";
+import { abroadAssetFields, abroadCsv, abroadFormatters, type AbroadFormatters, financialFields, summaryRows } from "./abroadFields";
 import { CopyButton } from "./CopyButton";
 import { downloadText, printSheets } from "./programExport";
 import { monthName } from "./taxText";
+import { ABROAD_FIRST_YEAR, useTaxAbroad } from "./useTax";
 
 /** Leva o texto para a área de transferência e diz o que foi (nunca o valor). */
 type CopyFn = (text: string, what: string) => Promise<boolean>;
@@ -300,6 +304,12 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
             <strong>Renda Variável</strong>: em cada mês listado, digite os campos de “Você digita” e confira os que o programa
             calcula. O FII tem a ficha própria.
           </li>
+          {year >= ABROAD_FIRST_YEAR && (
+            <li>
+              <strong>Exterior</strong> (Lei 14.754/2023): cada ação, REIT, ETF ou título nos EUA é um bem com país 249 e o quadro
+              “Aplicação Financeira” preenchido; o programa soma o imposto de 15% da ficha das aplicações no exterior.
+            </li>
+          )}
           <li>Confira tudo com os informes de rendimentos das empresas, dos fundos e da corretora antes de entregar.</li>
         </ol>
       </section>
@@ -377,6 +387,89 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
         />
         <p className="field__hint">“Pago” é a marca que você pôs na tabela dos meses; o comprovante do banco é o que vale.</p>
       </section>
+
+      {year >= ABROAD_FIRST_YEAR && <AbroadSheets year={year} onCopy={copy} onDownload={(text) => download("exterior", text)} />}
     </div>
+  );
+}
+
+function AbroadAssetCard({ asset, year, fmt, onCopy, index }: Readonly<{ asset: AbroadAsset; year: number; fmt: AbroadFormatters; onCopy: CopyFn; index: number }>) {
+  return (
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem no exterior: ${asset.symbol}`}>
+      <header className="tax-fill-card__head">
+        <AssetIcon symbol={asset.symbol} assetClass={asset.kind === "reit" ? "us_reits" : "intl_stocks"} size="sm" />
+        <strong>{asset.symbol}</strong>
+        {asset.current.quantity === 0 && asset.previous.quantity > 0 && <span className="tax-payers">vendido no ano</span>}
+        {asset.previous.quantity === 0 && asset.current.quantity > 0 && <span className="tax-payers">novo no ano</span>}
+      </header>
+      <FieldList fields={abroadAssetFields(asset, year, fmt)} context={asset.symbol} onCopy={onCopy} />
+      <section className="tax-fill-block" aria-label={`Aplicação Financeira, ${asset.symbol}`}>
+        <h4 className="tax-fill-block__title">Aplicação Financeira (R$)</h4>
+        <FieldList fields={financialFields(asset, fmt)} context={`Aplicação Financeira, ${asset.symbol}`} onCopy={onCopy} />
+      </section>
+    </article>
+  );
+}
+
+/**
+ * O exterior na declaração (Lei 14.754/2023, docs/ir.md § 10): os bens com
+ * país 249 e o quadro "Aplicação Financeira" de cada um, e a ficha das
+ * aplicações financeiras e lucros e dividendos no exterior, que o programa
+ * soma (o Prumo mostra para conferir).
+ */
+function AbroadSheets({ year, onCopy, onDownload }: Readonly<{ year: number; onCopy: CopyFn; onDownload: (text: string) => void }>) {
+  const money = useMoney();
+  const abroad = useTaxAbroad(year);
+  const fmt = abroadFormatters(money);
+  const report: TaxAbroad | undefined = abroad.data;
+  return (
+    <>
+      <section className="tax-block" aria-label="Bens e Direitos no exterior">
+        <SheetHeader title="Bens e Direitos no exterior" file="Bens no exterior" onDownload={() => report && onDownload(abroadCsv(report.assets, year))}>
+          {report?.doubts.includes("abroad_codes") && <DoubtTip doubt="abroad_codes" />}
+          {report?.doubts.includes("abroad_foreign_tax_field") && <DoubtTip doubt="abroad_foreign_tax_field" />}
+        </SheetHeader>
+        {abroad.isError && (
+          <p role="alert" className="tax-facts">
+            Não consegui montar o exterior: {errorMessage(abroad.error)}
+          </p>
+        )}
+        {report && report.assets.length === 0 && <p className="tax-facts">Nenhum bem nos EUA em 31/12/{year - 1} nem em 31/12/{year}.</p>}
+        {report && report.assets.length > 0 && (
+          <div className="tax-fill-grid">
+            {report.assets.map((asset, index) => (
+              <AbroadAssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={onCopy} index={index} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {report && (
+        <section className="tax-block" aria-label="Aplicações financeiras e lucros e dividendos no exterior">
+          <h3 className="tax-subtitle">
+            Aplicações financeiras e lucros e dividendos no exterior
+            {report.doubts.includes("abroad_credit_with_loss") && <DoubtTip doubt="abroad_credit_with_loss" />}
+          </h3>
+          <p className="tax-field__hint">
+            O programa soma o “Rendimento ou Perda” e o “Imposto pago no Exterior” de cada bem acima e calcula o imposto de 15%. Nada a
+            digitar aqui: confira com o que o programa mostrar.
+          </p>
+          <table className="tax-computed">
+            <caption>
+              <span className="tax-fill-block__part">O programa calcula (confira)</span>
+              <span className="sr-only">Aplicações financeiras no exterior, {year}</span>
+            </caption>
+            <tbody>
+              {summaryRows(report.summary, year, fmt).map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  <td>{row.pending ? <strong>{row.shown}</strong> : row.shown}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
   );
 }

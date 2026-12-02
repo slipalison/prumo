@@ -23,6 +23,7 @@
 //! 4. [`late::late_charge`] calcula a multa e os juros do DARF pago depois do
 //!    vencimento, com a Selic de cada mês.
 
+pub mod abroad;
 pub mod calendar;
 pub mod irpf;
 pub mod late;

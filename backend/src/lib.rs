@@ -37,6 +37,7 @@ pub mod risk;
 pub mod sectors;
 pub mod service;
 pub mod store;
+pub mod tax_ptax;
 pub mod tax_selic;
 pub mod telegram;
 pub mod telemetry;
@@ -208,6 +209,9 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         // A Selic do mês para os juros do DARF em atraso (SGS 4390).
         Arc::new(tax_selic::TaxSelicSync::new(store.clone(), http.clone()))
             .spawn(tax_selic::CHECK_EVERY);
+        // A PTAX de cada dia para o IR do exterior (SGS 1 e 10813).
+        Arc::new(tax_ptax::TaxPtaxSync::new(store.clone(), http.clone()))
+            .spawn(tax_ptax::CHECK_EVERY);
         if config.quotes_stream {
             live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
             tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));

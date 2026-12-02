@@ -35,6 +35,7 @@ pub(crate) mod references;
 mod results;
 mod risk;
 pub(crate) mod tax;
+mod tax_abroad;
 mod tax_program;
 mod taxpayers;
 mod treasury;
@@ -432,6 +433,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/tax/months", get(tax::months))
         .route("/tax/irpf/{year}", get(tax::irpf))
         .route("/tax/irpf/{year}/program", get(tax_program::program))
+        .route("/tax/abroad/{year}", get(tax_abroad::abroad))
         .route(
             "/tax/darfs/{year}/{month}/paid",
             post(tax::mark_paid).delete(tax::unmark_paid),

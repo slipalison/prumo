@@ -16,6 +16,7 @@ const CARRY_FIELDS: Array<{ key: keyof CarryforwardValues; label: string }> = [
   { key: "agribusiness_fund_loss", label: "Prejuízo em Fiagro" },
   { key: "pending_exchange_darf", label: "DARF 6015 abaixo do mínimo, não pago" },
   { key: "pending_capital_gain_darf", label: "DARF 4600 abaixo do mínimo, não pago" },
+  { key: "abroad_loss", label: "Prejuízo no exterior (Lei 14.754)" },
 ];
 
 function valuesOf(carry: Carryforward): CarryforwardValues {
@@ -26,6 +27,7 @@ function valuesOf(carry: Carryforward): CarryforwardValues {
     agribusiness_fund_loss: carry.agribusiness_fund_loss,
     pending_exchange_darf: carry.pending_exchange_darf,
     pending_capital_gain_darf: carry.pending_capital_gain_darf,
+    abroad_loss: carry.abroad_loss,
   };
 }
 
@@ -63,7 +65,7 @@ export function CarryforwardPanel({ carry }: Readonly<{ carry: Carryforward }>) 
   return (
     <Panel
       title="Saldo de antes do Prumo"
-      info="O prejuízo a compensar e o DARF abaixo do mínimo ainda não pago, como estavam em 1º de janeiro do primeiro ano apurado. Estão na sua última declaração (Renda Variável) ou no controle do contador."
+      info="O prejuízo a compensar e o DARF abaixo do mínimo ainda não pago, como estavam em 1º de janeiro do primeiro ano apurado. Estão na sua última declaração (Renda Variável e, no exterior, a ficha das aplicações financeiras) ou no controle do contador."
       infoLabel="De onde vem o saldo de antes do Prumo"
     >
       {!editing ? (

@@ -374,8 +374,8 @@ export const NAV_AREAS = [
       {
         id: "declaracao",
         label: "Declaração anual",
-        description: "O que vai na declaração do imposto de renda, ficha a ficha e pronto para copiar: Bens e Direitos, rendimentos, renda variável e os DARFs do ano.",
-        keywords: ["IRPF", "declaração", "imposto de renda", "bens e direitos", "informe de rendimentos", "rendimentos isentos", "copiar", "CSV", "imprimir"],
+        description: "O que vai na declaração do imposto de renda, ficha a ficha e pronto para copiar: Bens e Direitos, rendimentos, renda variável, os DARFs do ano e o exterior (Lei 14.754).",
+        keywords: ["IRPF", "declaração", "imposto de renda", "bens e direitos", "informe de rendimentos", "rendimentos isentos", "copiar", "CSV", "imprimir", "exterior", "Lei 14.754", "ações americanas", "REIT", "PTAX", "imposto pago no exterior"],
         Screen: DeclarationScreen,
       },
     ],
