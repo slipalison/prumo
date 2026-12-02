@@ -42,6 +42,7 @@ pub mod tax_selic;
 pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
+pub mod us_treasury;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -311,6 +312,23 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
     }
 
+    // O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
+    // o CPI dos TIPS. A rodada só vai à rede com Treasury na carteira.
+    let us_treasury = Arc::new(
+        if config.quotes_enabled {
+            us_treasury::UsTreasuryService::new(
+                store.clone(),
+                Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone())),
+            )
+        } else {
+            us_treasury::UsTreasuryService::disabled(store.clone())
+        }
+        .with_live(Arc::clone(&live)),
+    );
+    if config.quotes_enabled {
+        Arc::clone(&us_treasury).spawn(us_treasury::CHECK_EVERY);
+    }
+
     let state = AppState::new(
         store,
         auth,
@@ -325,7 +343,8 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_alerts_service(alerts)
     .with_icon_service(icons)
     .with_fundamentals_service(fundamentals)
-    .with_history_provider(history);
+    .with_history_provider(history)
+    .with_us_treasury_service(us_treasury);
     let public = http::public_router(state.clone(), &config.static_dir);
     let operational = http::operational_router(state.clone());
 

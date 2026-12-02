@@ -62,7 +62,8 @@ pub fn abroad_kind(class: AssetClass, name: &str) -> AbroadKind {
 /// fixa sem cotação).
 fn abroad_market(row: &AbroadLedgerRow) -> Option<bool> {
     match row.market {
-        Some(Market::Us) => Some(true),
+        // O Treasury pelo CUSIP: comprado em dólar, como a ação americana.
+        Some(Market::Us | Market::UsTreasury) => Some(true),
         Some(Market::Manual) if row.class == AssetClass::IntlFixedIncome => Some(false),
         Some(Market::B3 | Market::Treasury | Market::Crypto | Market::Manual) => None,
         None => (row.currency != "BRL").then_some(true),
@@ -139,7 +140,7 @@ pub fn payments(rows: &[AbroadIncomeRow], book: &AbroadBook) -> Vec<AbroadPaymen
     rows.iter()
         .filter_map(|row| {
             let class = match row.asset {
-                Some((class, Market::Us)) => class,
+                Some((class, Market::Us | Market::UsTreasury)) => class,
                 Some(_) => return None,
                 None => *book.classes.get(&row.key)?,
             };

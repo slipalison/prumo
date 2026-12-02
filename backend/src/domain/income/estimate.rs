@@ -63,6 +63,9 @@ pub enum EstimateSource {
     B3,
     /// O histórico do Yahoo: bruto, com o JCP misturado ao dividendo.
     Yahoo,
+    /// O calendário do Treasury americano: o cupom dos próximos 12 meses é
+    /// contrato (`domain::us_treasury`), não média do passado.
+    UsTreasury,
 }
 
 /// Um valor bruto e o líquido do IR retido na fonte (o do JCP, os 30% dos EUA).

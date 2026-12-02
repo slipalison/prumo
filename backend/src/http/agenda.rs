@@ -17,7 +17,7 @@ use crate::agenda::{self, UnusualIncome};
 use crate::domain::agenda::unusual::{Basis, Direction, Reference, Unusual};
 use crate::domain::agenda::{
     valid_range, Detail, Document, DocumentCategory, DocumentSource, Event, EventKind,
-    IncomeDetail, IncomeState, UnusualDetail, UnusualMark, MAX_RANGE_DAYS,
+    IncomeDetail, IncomeState, MaturityDetail, UnusualDetail, UnusualMark, MAX_RANGE_DAYS,
 };
 use crate::domain::asset_class::AssetClass;
 use crate::domain::fundamentals::FilingKind;
@@ -247,6 +247,30 @@ impl From<&Document> for DocumentDto {
     }
 }
 
+/// O vencimento de um título.
+#[derive(Debug, Serialize)]
+pub struct MaturityDto {
+    /// Lotes de US$ 100 no Treasury; títulos no Tesouro Direto.
+    #[serde(with = "decimal_out")]
+    pub quantity: Decimal,
+    /// Treasury: o valor de face, em dólares.
+    #[serde(with = "decimal_out::option")]
+    pub face_usd: Option<Decimal>,
+    /// Treasury: o principal que volta, em dólares (TIPS com o piso).
+    #[serde(with = "decimal_out::option")]
+    pub principal_usd: Option<Decimal>,
+}
+
+impl From<&MaturityDetail> for MaturityDto {
+    fn from(d: &MaturityDetail) -> Self {
+        Self {
+            quantity: d.quantity,
+            face_usd: d.face_usd,
+            principal_usd: d.principal_usd,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct EventDto {
     #[serde(with = "iso_date")]
@@ -258,6 +282,7 @@ pub struct EventDto {
     pub unusual: Option<UnusualDto>,
     pub document: Option<DocumentDto>,
     pub closure: Option<Closure>,
+    pub maturity: Option<MaturityDto>,
 }
 
 fn event_dto(event: &Event, agenda: &agenda::Agenda) -> EventDto {
@@ -271,12 +296,14 @@ fn event_dto(event: &Event, agenda: &agenda::Agenda) -> EventDto {
             .cmp(&b.symbol)
             .then(a.display_name.cmp(&b.display_name))
     });
-    let (mut income, mut unusual, mut document, mut closure) = (None, None, None, None);
+    let (mut income, mut unusual, mut document, mut closure, mut maturity) =
+        (None, None, None, None, None);
     match &event.detail {
         Detail::Income(d) => income = Some(d.into()),
         Detail::Unusual(d) => unusual = Some(d.into()),
         Detail::Document(d) => document = Some(d.into()),
         Detail::Closed(c) => closure = Some(*c),
+        Detail::Maturity(d) => maturity = Some(d.into()),
     }
     EventDto {
         date: event.date,
@@ -286,6 +313,7 @@ fn event_dto(event: &Event, agenda: &agenda::Agenda) -> EventDto {
         unusual,
         document,
         closure,
+        maturity,
     }
 }
 

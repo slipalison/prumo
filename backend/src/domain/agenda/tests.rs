@@ -51,6 +51,7 @@ fn input(from: Date, to: Date) -> Input {
         undated: Vec::new(),
         documents: Vec::new(),
         closures: Vec::new(),
+        maturities: Vec::new(),
     }
 }
 
@@ -336,4 +337,28 @@ fn categories_round_trip() {
         DocumentCategory::ManagementReport.event_kind(),
         EventKind::Notice
     );
+}
+
+#[test]
+fn a_bond_maturity_inside_the_range_is_an_event_of_its_asset() {
+    let asset = Uuid::new_v4();
+    let detail = MaturityDetail {
+        quantity: dec!(50),
+        face_usd: Some(dec!(5000)),
+        principal_usd: Some(dec!(5000)),
+    };
+    let mut data = input(date!(2026 - 11 - 01), date!(2026 - 12 - 31));
+    data.maturities = vec![
+        (asset, date!(2026 - 11 - 30), detail.clone()),
+        (asset, date!(2027 - 05 - 31), detail.clone()),
+    ];
+    let events = build(&data);
+    let maturities: Vec<&Event> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::Maturity)
+        .collect();
+    assert_eq!(maturities.len(), 1);
+    assert_eq!(maturities[0].date, date!(2026 - 11 - 30));
+    assert_eq!(maturities[0].assets, vec![asset]);
+    assert_eq!(maturities[0].detail, Detail::Maturity(detail));
 }

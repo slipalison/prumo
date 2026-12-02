@@ -71,8 +71,12 @@ pub struct AssetIncome {
     /// pedida sem o livro, ou o livro não fecha.
     pub trailing_12m: Option<Decimal>,
     /// Os pagamentos por cota que entraram nos 12 meses, da fonte escolhida:
-    /// a projeção de renda (`domain::projection`) tira deles o calendário.
+    /// a projeção de renda (`domain::projection`) tira deles o calendário. No
+    /// Treasury, os cupons dos próximos 12 meses (o contrato).
     pub payments: Vec<UnitPayment>,
+    /// Quando a renda acaba: o vencimento do Treasury (a projeção para nele).
+    /// `None` no resto.
+    pub ends: Option<Date>,
 }
 
 /// A estimativa da carteira inteira.
@@ -472,9 +476,21 @@ pub async fn estimate_assets(
                     .into_iter()
                     .filter(|p| in_window(p.ex_date, today))
                     .collect(),
+                ends: None,
             },
         );
     }
+    // O Treasury americano: o cupom é contrato, e a estimativa é o calendário
+    // dos próximos 12 meses (`crate::us_treasury::estimate`).
+    let (treasuries, unpriced) =
+        crate::us_treasury::estimate(store, assets, &ledgers, scope.is_some(), today).await;
+    income.payers += treasuries.len() + unpriced.len();
+    for found in treasuries {
+        income.monthly_total += found.estimate.monthly.net;
+        income.monthly_total_gross += found.estimate.monthly.gross;
+        income.assets.insert(found.asset_id, found);
+    }
+    missing.extend(unpriced);
     income.missing = missing
         .into_iter()
         .map(|s| s.trim_end_matches(".SA").to_owned())

@@ -178,7 +178,12 @@ fn outside(token: &Token) -> Subject {
 fn supported(subject: Subject) -> Result<Subject, CompareError> {
     let market = subject.market();
     let treasury = subject.asset.as_ref().is_some_and(|a| a.treasury);
-    if treasury || matches!(market, Market::Treasury | Market::Manual) {
+    if treasury
+        || matches!(
+            market,
+            Market::Treasury | Market::UsTreasury | Market::Manual
+        )
+    {
         return Err(invalid(format!(
             "{} e renda fixa: o comparador cobre ativos com cotacao em bolsa.",
             subject.symbol

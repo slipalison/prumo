@@ -118,7 +118,7 @@ fn today() -> time::Date {
     today_in_brazil(time::OffsetDateTime::now_utc())
 }
 
-async fn asset_response(
+pub(super) async fn asset_response(
     state: &AppState,
     user: Uuid,
     portfolio: PortfolioId,
@@ -221,6 +221,11 @@ pub async fn create_asset(
     let class = body.asset_class;
     let score_override = body.score_override.map(score_value).transpose()?;
     let treasury = body.treasury.unwrap_or(false);
+    if treasury && class == AssetClass::IntlFixedIncome {
+        return Err(ApiError::validation(
+            "O Treasury americano e cadastrado em POST /api/v1/us-treasuries, pelo CUSIP, com valor de face, data e preco de compra.",
+        ));
+    }
     if treasury && !class.accepts_treasury() {
         return Err(ApiError::validation(
             "Titulo do Tesouro so cabe em Renda Fixa.",

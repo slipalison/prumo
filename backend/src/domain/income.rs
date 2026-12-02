@@ -54,15 +54,18 @@ pub enum IncomeKind {
     ReitIncome,
     Amortization,
     Other,
+    /// Juro de título (o cupom do Treasury americano).
+    Interest,
 }
 
 impl IncomeKind {
-    pub const ALL: [IncomeKind; 5] = [
+    pub const ALL: [IncomeKind; 6] = [
         IncomeKind::Dividend,
         IncomeKind::Jcp,
         IncomeKind::ReitIncome,
         IncomeKind::Amortization,
         IncomeKind::Other,
+        IncomeKind::Interest,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -72,6 +75,7 @@ impl IncomeKind {
             IncomeKind::ReitIncome => "reit_income",
             IncomeKind::Amortization => "amortization",
             IncomeKind::Other => "other",
+            IncomeKind::Interest => "interest",
         }
     }
 
@@ -83,7 +87,9 @@ impl IncomeKind {
 /// De onde o evento veio. `Estimate` existe no esquema para a projeção ser
 /// gravável um dia; hoje a estimativa mora no cache de histórico por cota.
 /// `B3Announcement` é o provento automático (`domain::income_auto`): derivado
-/// do anúncio da B3 e do livro, refeito a cada rodada.
+/// do anúncio da B3 e do livro, refeito a cada rodada. `UsTreasury` é o cupom
+/// do Treasury americano (`crate::us_treasury`): derivado do calendário do
+/// título e do livro, refeito do mesmo jeito.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IncomeSource {
@@ -91,14 +97,16 @@ pub enum IncomeSource {
     Estimate,
     B3Import,
     B3Announcement,
+    UsTreasury,
 }
 
 impl IncomeSource {
-    pub const ALL: [IncomeSource; 4] = [
+    pub const ALL: [IncomeSource; 5] = [
         IncomeSource::Manual,
         IncomeSource::Estimate,
         IncomeSource::B3Import,
         IncomeSource::B3Announcement,
+        IncomeSource::UsTreasury,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -107,6 +115,7 @@ impl IncomeSource {
             IncomeSource::Estimate => "estimate",
             IncomeSource::B3Import => "b3_import",
             IncomeSource::B3Announcement => "b3_announcement",
+            IncomeSource::UsTreasury => "us_treasury",
         }
     }
 
@@ -209,7 +218,8 @@ pub fn default_withholding(
         IncomeKind::Dividend
         | IncomeKind::ReitIncome
         | IncomeKind::Amortization
-        | IncomeKind::Other => round_cents(gross * foreign_rate(origin, kind)),
+        | IncomeKind::Other
+        | IncomeKind::Interest => round_cents(gross * foreign_rate(origin, kind)),
     }
 }
 

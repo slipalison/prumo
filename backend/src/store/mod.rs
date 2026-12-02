@@ -52,12 +52,14 @@ mod performance;
 mod price_check;
 mod retro;
 mod treasury;
+mod us_treasury;
 
 pub use alerts::{AchievedObjective, AlertSettings};
 pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
 pub use performance::{JobLock, Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
+pub use us_treasury::{AssetCoupon, CouponOutcome, DownloadMark, Purchase, UsTreasuryHolding};
 
 pub use cash::{CashReport, RECENT_SHOWN};
 pub(crate) use ledger::TRANSFER_ONLY;

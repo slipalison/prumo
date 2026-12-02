@@ -47,4 +47,5 @@ pub mod tax;
 pub mod tax_book;
 pub mod treasury;
 pub mod typical_months;
+pub mod us_treasury;
 pub mod yoc;

@@ -366,6 +366,11 @@ impl Performance {
         let mut bonds: BTreeMap<Bond, BondNeed> = BTreeMap::new();
         for (symbol, need) in needs.into_iter().chain(fx) {
             let Some(from) = need.from else { continue };
+            // O preço do Treasury americano não vem do Yahoo: a rodada diária de
+            // `crate::us_treasury` grava o do dia em `price_history`.
+            if need.market == Some(Market::UsTreasury) {
+                continue;
+            }
             if need.market == Some(Market::Treasury) {
                 if let Some((bond, bond_need)) =
                     self.bond_to_fetch(symbol, from, need, today).await?
@@ -399,9 +404,10 @@ impl Performance {
             if let Some(symbol) = held.market.quote_symbol(&held.symbol) {
                 // O título que paga no caminho fica fora do risco por ativo
                 // (`risk::pays_before_maturity`): não precisa do histórico longo.
-                let pays = held.market == Market::Treasury
-                    && Bond::from_symbol(&symbol)
-                        .is_some_and(|b| risk::pays_before_maturity(b.kind));
+                let pays = held.market == Market::UsTreasury
+                    || (held.market == Market::Treasury
+                        && Bond::from_symbol(&symbol)
+                            .is_some_and(|b| risk::pays_before_maturity(b.kind)));
                 let from = if pays {
                     held.first_trade
                 } else {
@@ -757,7 +763,7 @@ impl Performance {
 /// A moeda de um símbolo antes de ele ter cotação guardada.
 pub(crate) fn default_currency(market: Market) -> &'static str {
     match market {
-        Market::Us | Market::Crypto => "USD",
+        Market::Us | Market::Crypto | Market::UsTreasury => "USD",
         Market::B3 | Market::Treasury | Market::Manual => "BRL",
     }
 }

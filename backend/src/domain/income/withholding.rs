@@ -66,7 +66,8 @@ impl Origin {
     pub fn of(class: AssetClass, market: Market) -> Self {
         match market {
             Market::B3 | Market::Treasury => Origin::Brazil,
-            Market::Us => Origin::Us(class),
+            // O Treasury americano (Renda Fixa Internacional): juro isento.
+            Market::Us | Market::UsTreasury => Origin::Us(class),
             Market::Crypto | Market::Manual => Origin::Elsewhere,
         }
     }

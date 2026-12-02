@@ -64,6 +64,8 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/imports/b3/institutions",
     "/taxpayers",
     "/taxpayers/{id}",
+    // A consulta do título pelo CUSIP (a prévia do cadastro) é do mercado.
+    "/us-treasuries/{cusip}",
 ];
 
 /// O que "Todas" aceita (método, rota): a leitura da soma das carteiras, os
@@ -76,6 +78,7 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/month"),
     ("GET", "/portfolio/day-reference"),
     ("GET", "/assets/{id}/references"),
+    ("GET", "/assets/{id}/us-treasury"),
     ("GET", "/contributions"),
     ("GET", "/transactions"),
     ("GET", "/income"),

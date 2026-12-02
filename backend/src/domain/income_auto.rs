@@ -355,12 +355,13 @@ pub fn external_ref(announcement: &CashAnnouncement, installment: usize) -> Stri
 
 /// Tipos que contam como iguais na comparação: dividendo, rendimento e outro
 /// são "dinheiro distribuído" (a importação da B3 chama tudo de Rendimento,
-/// outras ferramentas lançam rendimento de FII como dividendo); JCP e
-/// amortização são cada um o seu.
+/// outras ferramentas lançam rendimento de FII como dividendo); JCP,
+/// amortização e juro de título são cada um o seu.
 fn family(kind: IncomeKind) -> u8 {
     match kind {
         IncomeKind::Jcp => 1,
         IncomeKind::Amortization => 2,
+        IncomeKind::Interest => 3,
         IncomeKind::Dividend | IncomeKind::ReitIncome | IncomeKind::Other => 0,
     }
 }

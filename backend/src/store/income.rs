@@ -315,8 +315,9 @@ impl Store {
         Ok(row.map(IncomeEvent::try_from).transpose()?)
     }
 
-    /// Apaga um provento. O automático apagado (`b3_announcement`) fica
-    /// lembrado na mesma instrução, para a próxima rodada não o recriar.
+    /// Apaga um provento. O automático apagado (`b3_announcement`, e o cupom
+    /// gerado do Treasury, `us_treasury`) fica lembrado na mesma instrução,
+    /// para a próxima rodada não o recriar.
     pub async fn delete_income_event(
         &self,
         portfolio: PortfolioId,
@@ -329,7 +330,7 @@ impl Store {
              ), remembered as (
                  insert into income_auto_dismissed (user_id, portfolio_id, external_ref)
                  select user_id, portfolio_id, external_ref from gone
-                  where source = 'b3_announcement' and external_ref is not null
+                  where source in ('b3_announcement', 'us_treasury') and external_ref is not null
                  on conflict do nothing
              )
              select count(*) from gone",

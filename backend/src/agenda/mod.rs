@@ -739,6 +739,7 @@ pub async fn agenda(
     );
     let freshness = store.agenda_freshness(&cnpjs).await?;
 
+    let maturities = crate::us_treasury::agenda_maturities(store, &assets, today).await?;
     let events = build(&Input {
         today,
         from,
@@ -748,6 +749,7 @@ pub async fn agenda(
         undated,
         documents,
         closures: trading_closures(from, to),
+        maturities,
     });
     Ok(Agenda {
         today,
