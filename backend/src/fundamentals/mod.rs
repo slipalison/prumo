@@ -70,6 +70,9 @@ pub const FIRST_FUND_YEAR: i32 = 2016;
 pub const ANNUAL_READER_VERSION: i32 = 1;
 /// A versão do leitor do Formulário de Referência.
 pub const REFERENCE_READER_VERSION: i32 = 1;
+/// A versão do leitor do cadastro: a 1 guarda a data de constituição e a
+/// espécie de controle (as respostas automáticas).
+pub const REGISTRY_READER_VERSION: i32 = 1;
 /// Pausa entre duas requisições à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Espera depois de um ativo novo, para juntar vários (importação da B3).
@@ -129,6 +132,7 @@ impl Source {
         match self {
             Source::Annual(_) => ANNUAL_READER_VERSION,
             Source::ReferenceForm(_) => REFERENCE_READER_VERSION,
+            Source::Registry => REGISTRY_READER_VERSION,
             _ => 0,
         }
     }
@@ -1036,6 +1040,22 @@ mod tests {
         assert_eq!(due(annual, Some(&failed), &set(&[1]), now), None);
         let fresh = state(Some(time::Duration::hours(2)), None, &[1], now);
         assert_eq!(due(annual, Some(&fresh), &set(&[1]), now), None);
+    }
+
+    #[test]
+    fn the_registry_read_before_the_constitution_is_read_again_in_full() {
+        let now = datetime!(2026-12-01 12:00 UTC);
+        let mut old = state(Some(time::Duration::hours(1)), None, &[], now);
+        old.reader_version = 0;
+        assert_eq!(
+            due(Source::Registry, Some(&old), &BTreeSet::new(), now),
+            Some(Mode::Full)
+        );
+        old.reader_version = REGISTRY_READER_VERSION;
+        assert_eq!(
+            due(Source::Registry, Some(&old), &BTreeSet::new(), now),
+            None
+        );
     }
 
     #[test]

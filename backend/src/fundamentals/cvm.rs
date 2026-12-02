@@ -357,6 +357,10 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
     let since = columns.index("DT_INI_SIT")?;
     let issuer_status = columns.index("SIT_EMISSOR")?;
     let sector = columns.index("SETOR_ATIV")?;
+    // Colunas que só as respostas automáticas leem: arquivo sem elas não
+    // reprova a leitura, só deixa as duas em branco.
+    let constituted = columns.optional("DT_CONST");
+    let control = columns.optional("CONTROLE_ACIONARIO");
     let mut chosen: HashMap<i32, ((bool, String), Registration)> = HashMap::new();
     let mut record = csv::ByteRecord::new();
     while csv.read_byte_record(&mut record).map_err(format_error)? {
@@ -377,6 +381,10 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
             .filter(|s| !s.is_empty()),
             sector: Some(text(&record, sector).chars().take(120).collect::<String>())
                 .filter(|s| !s.is_empty()),
+            constituted_on: constituted.and_then(|i| registry_date(&text(&record, i))),
+            share_control: control
+                .map(|i| text(&record, i).chars().take(60).collect::<String>())
+                .filter(|s| !s.is_empty()),
         };
         if registration.name.is_empty() {
             continue;
@@ -393,6 +401,14 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
     let mut list: Vec<Registration> = chosen.into_values().map(|(_, r)| r).collect();
     list.sort_by_key(|r| r.cvm_code);
     Ok(list)
+}
+
+/// A data do cadastro: `AAAA-MM-DD` (o arquivo de hoje) ou `DD/MM/AAAA`.
+fn registry_date(raw: &str) -> Option<Date> {
+    let raw = raw.trim();
+    let iso = time::macros::format_description!("[year]-[month]-[day]");
+    let br = time::macros::format_description!("[day]/[month]/[year]");
+    Date::parse(raw, iso).or_else(|_| Date::parse(raw, br)).ok()
 }
 
 /// A coluna com o nome de hoje ou com o de antes (os informes de FII até 2022
@@ -1272,6 +1288,34 @@ mod tests {
             "OUTRA FICTICIA S.A. - EM RECUPERAÇÃO JUDICIAL"
         );
         assert!(parse_registry(encode(REGISTRY_HEADER).as_slice()).is_err());
+        // A constituição e o controle (as respostas automáticas).
+        assert_eq!(
+            list[0].constituted_on,
+            Some(time::macros::date!(2000 - 01 - 01))
+        );
+        assert_eq!(list[0].share_control.as_deref(), Some("PRIVADO"));
+    }
+
+    #[test]
+    fn the_registry_reads_the_constitution_in_both_formats_and_without_the_columns() {
+        assert_eq!(
+            registry_date("16/09/1961"),
+            Some(time::macros::date!(1961 - 09 - 16))
+        );
+        assert_eq!(
+            registry_date(" 1961-09-16 "),
+            Some(time::macros::date!(1961 - 09 - 16))
+        );
+        assert_eq!(registry_date(""), None);
+        let old = [
+            "CNPJ_CIA;DENOM_SOCIAL;SIT;DT_INI_SIT;CD_CVM;SETOR_ATIV;SIT_EMISSOR",
+            "33.333.333/0001-33;ESTATAL FICTICIA S.A.;ATIVO;2010-01-01;99903;Energia;FASE OPERACIONAL",
+        ]
+        .join("
+");
+        let list = parse_registry(encode(&old).as_slice()).unwrap();
+        assert_eq!(list[0].constituted_on, None);
+        assert_eq!(list[0].share_control, None);
     }
 
     const GENERAL_HEADER: &str = "Tipo_Fundo_Classe;CNPJ_Fundo_Classe;Data_Referencia;Versao;Data_Entrega;Nome_Fundo_Classe;Data_Funcionamento;Publico_Alvo;Codigo_ISIN;Quantidade_Cotas_Emitidas";

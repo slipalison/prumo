@@ -1,20 +1,51 @@
+import type { AutoAnswer } from "../api/autoAnswersTypes";
 import type { Asset, ChecklistQuestion } from "../api/types";
 
 export type Answer = boolean | null;
 
+/** As respostas automáticas de um ativo, por id da pergunta. */
+export type AutoAnswers = Record<string, Pick<AutoAnswer, "answer">>;
+
+/**
+ * A resposta que conta numa pergunta (docs/respostas-automaticas.md): a da
+ * pessoa vence sempre; a automática (Sim ou Não) só no branco.
+ */
+export function effectiveAnswer(id: string, answers: Record<string, Answer>, auto: AutoAnswers = {}): Answer {
+  const mine = answers[id];
+  if (typeof mine === "boolean") return mine;
+  const data = auto[id]?.answer;
+  return typeof data === "boolean" ? data : null;
+}
+
 /**
  * A mesma regra do backend (docs/api.md § Nota): cada sim soma 1, cada não
  * tira 1, pergunta sem resposta não conta — sem piso: vai de −N a +N (N =
- * respondidas). Só entram respostas de perguntas que ainda existem.
+ * respondidas). Só entram respostas de perguntas que ainda existem; a
+ * automática entra onde a pessoa não respondeu.
  */
-export function checklistScore(answers: Record<string, Answer>, questions: ChecklistQuestion[]): number {
+export function checklistScore(answers: Record<string, Answer>, questions: ChecklistQuestion[], auto: AutoAnswers = {}): number {
   let total = 0;
   for (const q of questions) {
-    const answer = answers[q.id];
+    const answer = effectiveAnswer(q.id, answers, auto);
     if (answer === true) total += 1;
     else if (answer === false) total -= 1;
   }
   return total;
+}
+
+/** Quantas respondidas e de quem: "11 de 11 respondidas: 8 suas, 3 automáticas". */
+export function answerOrigins(
+  answers: Record<string, Answer>,
+  questions: ChecklistQuestion[],
+  auto: AutoAnswers = {},
+): { mine: number; data: number; total: number } {
+  let mine = 0;
+  let data = 0;
+  for (const q of questions) {
+    if (typeof answers[q.id] === "boolean") mine += 1;
+    else if (typeof auto[q.id]?.answer === "boolean") data += 1;
+  }
+  return { mine, data, total: questions.length };
 }
 
 type ScoreOf = Pick<Asset, "score" | "score_source">;
@@ -45,8 +76,8 @@ export function scoreWeight(asset: ScoreOf): number {
   return receivesByScore(asset) ? asset.score + 1 : 0;
 }
 
-export function answeredCount(answers: Record<string, Answer>, questions: ChecklistQuestion[]): number {
-  return questions.filter((q) => typeof answers[q.id] === "boolean").length;
+export function answeredCount(answers: Record<string, Answer>, questions: ChecklistQuestion[], auto: AutoAnswers = {}): number {
+  return questions.filter((q) => effectiveAnswer(q.id, answers, auto) !== null).length;
 }
 
 /** O que mudou entre o salvo e o rascunho, no formato do PATCH (`null` apaga). */

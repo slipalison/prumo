@@ -55,7 +55,7 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 1 nunca é arquivada.
 
 **Rotas da pessoa** (só sem prefixo): `/info`, `/me`, `/portfolios`,
-`/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`
+`/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`, `/auto-rules`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
 `/market/*`, `/icons*`, `/taxpayers*`
@@ -481,6 +481,13 @@ fora (aviso `assets_without_score`). Notas 10, 5, 0 e −3 na mesma classe: peso
 A nota não é gravada: sai das respostas e de `score_override` a cada leitura.
 No banco só ficam as respostas e `score_override` (`smallint`, de 0 a 10).
 
+**Respostas automáticas** ([respostas-automaticas.md](respostas-automaticas.md)):
+a pergunta ligada a uma regra (`auto_rule`) tem a resposta do dado público em
+`auto_answers`. As respostas que entram na conta são as da pessoa (`answers`,
+que vencem sempre) e, **só nas perguntas que ela deixou em branco**, a
+automática que diz Sim ou Não. Automática sem resposta (`answer: null`) não
+pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
+
 ## Erros
 
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), `application/problem+json`:
@@ -578,6 +585,20 @@ A tela inteira numa chamada.
       "score_source": "checklist",
       "score_override": null,
       "answers": { "4c1e…": true, "9a77…": false },
+      "auto_answers": {
+        "9a77…": {
+          "rule": "vacancy_below_10",
+          "answer": true,
+          "evidence": {
+            "source": "cvm_fund_quarterly",
+            "period": { "from": "2026-09-30", "to": "2026-09-30" },
+            "facts": [{ "label": "vacância física", "value": "0.05", "unit": "percent", "key": true }],
+            "reason": null
+          },
+          "computed_at": "2026-12-01T10:00:00Z"
+        }
+      },
+      "auto_changes": [],
       "sector": "Tijolo",
       "subsector": null,
       "segment": "Multicategoria",
@@ -890,13 +911,55 @@ guardado, sem rede.
 ### Checklists
 
 - `POST /api/v1/checklists/{checklist}/questions` — `{ "prompt": "…" }` → `201`
-  com `{ "id", "position", "prompt" }` (entra no fim).
-- `PATCH /api/v1/checklist-questions/{id}` — `{ "prompt": "…" }` → `200`.
+  com `{ "id", "position", "prompt", "auto_rule" }` (entra no fim). A pergunta
+  que pede uma regra que o Prumo tem (tema, comparação e limiar no texto) já
+  nasce com ela ([respostas-automaticas.md](respostas-automaticas.md)).
+- `PATCH /api/v1/checklist-questions/{id}` — `{ "prompt"?: "…", "auto_rule"?:
+  "código" | null }` → `200` (ao menos um dos dois). Editar o texto não tira a
+  regra; `"auto_rule": null` tira ("só você responde"). Regra desconhecida ou de
+  outro checklist: `422`.
 - `DELETE /api/v1/checklist-questions/{id}` → `204` (as respostas vão junto).
 - `POST /api/v1/checklists/{checklist}/reset` → `200` com a lista padrão
   (apaga as perguntas da pessoa e as respostas delas).
 
-`{checklist}` é `stocks` ou `real_estate`.
+`{checklist}` é `stocks` ou `real_estate`. Cada pergunta traz `auto_rule`
+(o código da regra que responde sozinha, ou `null`).
+
+### Respostas automáticas
+
+Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md).
+
+- `GET /api/v1/auto-rules` (da pessoa, sem prefixo de carteira) →
+  `{ "stocks": [{ "code", "label" }], "real_estate": [...] }`: as regras de cada
+  checklist em linguagem comum (a lista de Ajustes › Critérios).
+- Em cada ativo de `GET /portfolio`:
+  - `auto_answers`: `{ id da pergunta: { rule, answer: true | false | null,
+    evidence, computed_at } }`, para toda pergunta do checklist do ativo ligada
+    a uma regra. `evidence` é `{ source, period: { from, to } | null, facts:
+    [{ label, value, unit, key }], reason }`: `value` vem como texto (decimal com
+    ponto, data ISO ou o texto da fonte); `unit` é `percent` (fração), `multiple`,
+    `brl`, `count`, `years`, `date` ou `text`; `key` marca os números da linha
+    curta; `reason` (só no branco) é `not_listed_on_b3`, `no_cvm_data`,
+    `pending`, `insufficient_history`, `stale_data`, `not_applicable`,
+    `missing_figure`, `young_registration`, `no_registration_date`,
+    `private_control`, `no_control_data`, `mixed_dividends`, `no_dividend_data`,
+    `no_quote`, `no_traded_value` ou `wrong_kind`. `computed_at` nulo: sem cache
+    (fora da B3, ou o primeiro cálculo ainda não rodou: `reason: "pending"`).
+  - `auto_changes`: as mudanças da automática no último ano, só nas perguntas
+    que contam na nota hoje (ligadas e sem resposta da pessoa), da mais nova
+    para a mais velha: `{ question_id, rule, previous, answer,
+    previous_evidence, evidence, changed_at }`.
+- `POST /api/v1/portfolios/{pid}/auto-answers/adopt` — "usar o dado" em lote.
+  Corpo `{ "apply": false | true, "asset_ids"?: [uuid] }` (sem `asset_ids`, a
+  carteira inteira; ativo que não é da carteira: `404`; "Todas": `422
+  portfolio_required`). Com `apply: false` só a prévia; com `true` apaga as
+  respostas da pessoa nas perguntas em que o dado responde Sim ou Não. Resposta:
+  `{ applied, handed_over, changed, scores_changed, assets: [{ asset_id, label,
+  score_before, score_source_before, score_after, score_source_after, changed,
+  handovers: [{ question_id, prompt, from, to }] }] }`. Ativo sem nada a
+  entregar não aparece.
+- Uma pergunta só: `PATCH /api/v1/assets/{id}` com `{ "answers": { id: null } }`
+  (apagar a resposta à mão: a automática passa a valer).
 
 ### `POST /api/v1/plans`
 

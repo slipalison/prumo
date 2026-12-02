@@ -245,6 +245,8 @@ async fn seed_fundamentals(store: &Store) {
                 status: "ATIVO".to_owned(),
                 issuer_status: Some("FASE OPERACIONAL".to_owned()),
                 sector: None,
+                constituted_on: None,
+                share_control: None,
             }],
             &v,
             NOW,

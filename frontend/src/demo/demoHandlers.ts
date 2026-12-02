@@ -10,6 +10,7 @@ import type {
 } from "../api/performanceTypes";
 import type { Plan } from "../api/types";
 import { sampleAlerts } from "../test/alertsHandlers";
+import { autoAnswer, roeChange, roeEvidence } from "../test/autoAnswersFixtures";
 import { samplePlan, type StoredAsset } from "../test/fixtures";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
@@ -338,6 +339,59 @@ export function demoExtraAssets(): StoredAsset[] {
     fund("a-hibr", "HIBR11", "Híbrido Fictício FII", 10, 88, "Híbrido"),
     fund("a-foff", "FOFF11", "Fundo de Fundos Fictício FII", 12, 70.5, "Fundo de fundos"),
   ];
+}
+
+/**
+ * As respostas automáticas da demonstração (FICTÍCIAS): em ITSA4 o dado
+ * concorda com a resposta dela, responde uma em branco (que mudou há pouco:
+ * o aviso da Carteira) e não se aplica à terceira; em MXRF11 o P/VP diverge.
+ */
+export function seedDemoAutoAnswers(assets: StoredAsset[]): void {
+  const itsa = assets.find((a) => a.id === "a-itsa");
+  if (itsa) {
+    itsa.auto_answers = {
+      s1: autoAnswer("profit_4_of_5_years", true, {
+        source: "cvm_annual",
+        period: { from: "2021", to: "2025" },
+        facts: [
+          ...[2021, 2022, 2023, 2024, 2025].map((year, i) => ({
+            label: String(year),
+            value: String([12_100_000_000, 13_400_000_000, 14_800_000_000, 13_900_000_000, 15_200_000_000][i]),
+            unit: "brl" as const,
+            key: false,
+          })),
+          { label: "anos com lucro (de 5)", value: "5", unit: "count", key: true },
+        ],
+        reason: null,
+      }),
+      s2: autoAnswer("roe_average_5y_above_10", false, roeEvidence([0.1, 0.12, 0.1, 0.11, 0.05], 0.096)),
+      s3: autoAnswer("net_debt_ebitda_below_2", null, {
+        source: "cvm_annual",
+        period: { from: "2025", to: "2025" },
+        facts: [],
+        reason: "not_applicable",
+      }),
+    };
+    // s2 em branco: a automática conta, e mudou há três dias (o aviso da Carteira).
+    itsa.answers = { s1: true };
+    itsa.auto_changes = [roeChange("s2", new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())];
+  }
+  const mxrf = assets.find((a) => a.id === "a-mxrf");
+  if (mxrf) {
+    mxrf.auto_answers = {
+      r6: autoAnswer("price_to_book_below_1", true, {
+        source: "cvm_fund_monthly",
+        period: { from: "2026-11-24", to: "2026-11-24" },
+        facts: [
+          { label: "P/VP", value: "0.9712", unit: "multiple", key: true },
+          { label: "fechamento", value: "8.37", unit: "brl", key: false },
+          { label: "valor patrimonial por cota", value: "8.62", unit: "brl", key: false },
+          { label: "informe mensal de", value: "2026-10-31", unit: "date", key: false },
+        ],
+        reason: null,
+      }),
+    };
+  }
 }
 
 /** O plano dos testes com o que o desenho tem de mais longo: renda, referências de preço e os avisos de teto. */

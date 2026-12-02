@@ -7,7 +7,6 @@ import { useDeleteAsset, useUpdateAsset } from "../../api/queries";
 import type { FundReference, References, StockReference } from "../../api/ceilingTypes";
 import type { Asset, ChecklistQuestion, Portfolio, UpdateAssetRequest } from "../../api/types";
 import { TAX_INSTRUMENTS, type TaxInstrument } from "../../api/taxTypes";
-import { AnswerToggle } from "../../components/AnswerToggle";
 import { IconAlert, IconChevronDown, IconSparkle, IconTrash } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid } from "../../components/Layout";
@@ -44,7 +43,9 @@ import { formatDay, formatRelative } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
-import { answeredCount, answersDiff, checklistScore, type Answer } from "../../lib/score";
+import { answeredCount, answerOrigins, answersDiff, checklistScore, type Answer } from "../../lib/score";
+import { AdoptPreview } from "../autoAnswers/AdoptPreview";
+import { ChecklistAnswer } from "../autoAnswers/ChecklistAnswer";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
 import { SheetTabPanel, SheetTabs } from "./SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
@@ -422,6 +423,8 @@ function TaxField({
 
 type ScoreFieldsProps = {
   ids: { score: string; manualToggle: string };
+  /** O ativo como está salvo: as respostas automáticas, as mudanças e as respostas gravadas. */
+  asset: Asset;
   hasChecklist: boolean;
   questions: ChecklistQuestion[];
   answers: Record<string, Answer>;
@@ -434,7 +437,22 @@ type ScoreFieldsProps = {
   liveScore: number;
   /** Tem avaliação: nota na mão ou ao menos uma resposta. Sem ela, o ativo fica sem nota. */
   liveRated: boolean;
+  /** O rascunho das respostas difere do salvo (o lote espera salvar). */
+  dirty: boolean;
 };
+
+/** "11 de 11 respondidas: 8 suas, 3 automáticas" (sem automática, como antes: "8 de 11 respondidas"). */
+function answeredText(answers: Record<string, Answer>, questions: ChecklistQuestion[], asset: Asset): string {
+  const { mine, data, total } = answerOrigins(answers, questions, asset.auto_answers);
+  const head = `${mine + data} de ${total} respondidas`;
+  if (data === 0) return head;
+  return `${head}: ${mine} ${mine === 1 ? "sua" : "suas"}, ${data} ${data === 1 ? "automática" : "automáticas"}`;
+}
+
+/** Há resposta da pessoa, salva, numa pergunta que o dado responde (Sim ou Não): o lote tem o que fazer. */
+function canHandOver(asset: Asset, questions: ChecklistQuestion[]): boolean {
+  return questions.some((q) => typeof asset.answers[q.id] === "boolean" && typeof asset.auto_answers[q.id]?.answer === "boolean");
+}
 
 /** O que a nota de agora faz no aporte: sem nota e negativa ficam fora; 0 ainda recebe. */
 function ScoreEffect({ score, rated }: Readonly<{ score: number; rated: boolean }>) {
@@ -455,6 +473,7 @@ function ScoreEffect({ score, rated }: Readonly<{ score: number; rated: boolean 
 /** O checklist (ou a nota na mão) e o que a nota faz no aporte. */
 function ScoreFields({
   ids,
+  asset,
   hasChecklist,
   questions,
   answers,
@@ -466,6 +485,7 @@ function ScoreFields({
   onScoreOverride,
   liveScore,
   liveRated,
+  dirty,
 }: Readonly<ScoreFieldsProps>) {
   // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
   const [checklistSeen] = useState(() => new Set<string>());
@@ -477,25 +497,37 @@ function ScoreFields({
             <h3 className="section-title">
               <Term id="checklist">Checklist</Term>
             </h3>
-            <span className="field__hint">
-              {answeredCount(answers, questions)} de {questions.length} respondidas
-            </span>
+            <span className="field__hint">{answeredText(answers, questions, asset)}</span>
           </div>
+          {!useManualScore && Object.keys(asset.auto_answers).length > 0 && (
+            <p className="auto-answer__note">
+              As <Term id="resposta-automatica">automáticas</Term> são o dado público aplicado à sua pergunta, não uma
+              opinião. A sua resposta vence sempre.
+            </p>
+          )}
           {!useManualScore && (
             <div className="answers">
               {/* As siglas das perguntas (ROE, P/VP…) com a explicação no lugar, uma vez no checklist. */}
               {questions.map((q) => (
-                <AnswerToggle
+                <ChecklistAnswer
                   key={q.id}
-                  questionId={q.id}
-                  prompt={q.prompt}
+                  question={q}
                   seen={checklistSeen}
                   value={answers[q.id] ?? null}
+                  auto={asset.auto_answers[q.id]}
+                  changes={asset.auto_changes.filter((c) => c.question_id === q.id)}
                   onChange={(value) => onAnswers((current) => ({ ...current, [q.id]: value }))}
                 />
               ))}
               {questions.length === 0 && <p className="field__hint">Nenhuma pergunta. Crie as suas em Critérios.</p>}
             </div>
+          )}
+          {!useManualScore && canHandOver(asset, questions) && (
+            <AdoptPreview
+              assetIds={[asset.id]}
+              label="Usar o dado em todas as perguntas que ele responde"
+              blockedReason={dirty ? "Salve ou desfaça as respostas mudadas antes de usar o dado em todas." : null}
+            />
           )}
           <SwitchRow
             id={ids.manualToggle}
@@ -625,6 +657,14 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
   const references = useAssetReferences(asset.id, family !== null && !valueBasedClass(asset));
   const referenceItem = referenceOf(references.data);
   const [answers, setAnswers] = useState<Record<string, Answer>>({ ...asset.answers });
+  // As respostas salvas mudaram no servidor ("usar o dado" em lote): o rascunho
+  // acompanha. (O lote só roda sem rascunho por salvar.)
+  const savedAnswers = JSON.stringify(asset.answers);
+  const [serverAnswers, setServerAnswers] = useState(savedAnswers);
+  if (serverAnswers !== savedAnswers) {
+    setServerAnswers(savedAnswers);
+    setAnswers({ ...asset.answers });
+  }
   const [taxInstrument, setTaxInstrument] = useState<TaxInstrument>(asset.tax_instrument);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -644,9 +684,10 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
   const name = assetName(asset);
 
   const manualScoreActive = useManualScore || meta.checklist === null;
-  const liveScore = manualScoreActive ? scoreOverride : checklistScore(answers, questions);
+  // A nota ao vivo já conta as automáticas onde a pessoa deixou em branco, como o servidor.
+  const liveScore = manualScoreActive ? scoreOverride : checklistScore(answers, questions, asset.auto_answers);
   // A nota na mão sempre é avaliação (salvar grava o valor); no checklist, só com resposta.
-  const liveRated = manualScoreActive || answeredCount(answers, questions) > 0;
+  const liveRated = manualScoreActive || answeredCount(answers, questions, asset.auto_answers) > 0;
 
   const save = () => {
     const body = updateRequest(asset, {
@@ -735,6 +776,8 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
   const scoreBlock = (
     <ScoreFields
       ids={ids}
+      asset={asset}
+      dirty={answersDiff(asset.answers, answers) !== null}
       hasChecklist={meta.checklist !== null}
       questions={questions}
       answers={answers}

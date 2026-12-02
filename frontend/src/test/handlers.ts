@@ -12,6 +12,8 @@ import type {
   UpdateAssetRequest,
 } from "../api/types";
 import { ASSET_CLASSES } from "../api/types";
+import type { AdoptRequest, AdoptResult } from "../api/autoAnswersTypes";
+import { sampleAutoRules } from "./autoAnswersFixtures";
 import type { AllocationSettings } from "../api/allocationTypes";
 import type { CreateTransactionRequest, Transaction, UpdateTransactionRequest } from "../api/ledgerTypes";
 import type { AssetPortfolioPart, Portfolio } from "../api/types";
@@ -45,6 +47,7 @@ import {
   defaultGoals,
   defaultTransactions,
   samplePlan,
+  toAsset,
   toPortfolio,
   TREASURY_AT,
   type StoredAsset,
@@ -122,6 +125,13 @@ export function seedDb(portfolioId: string, overrides: Partial<FakeDb> = {}): Fa
 function dbOf(request: Request): FakeDb {
   const pid = portfolioOf(request);
   return getDb(pid === ALL_PORTFOLIOS ? FIRST_PORTFOLIO_ID : pid);
+}
+
+/** O checklist de uma classe, como no servidor. */
+function checklistKindOf(assetClass: AssetClass): "stocks" | "real_estate" | null {
+  if (assetClass === "br_reits" || assetClass === "us_reits") return "real_estate";
+  if (assetClass === "br_stocks" || assetClass === "intl_stocks") return "stocks";
+  return null;
 }
 
 /** As perguntas dos checklists, da pessoa. */
@@ -494,17 +504,18 @@ const handlers = [
   http.post("/api/v1/checklists/:kind/questions", async ({ request, params }) => {
     const kind = params.kind as ChecklistKind;
     const { prompt } = (await request.json()) as { prompt: string };
-    const question = { id: `q-${nextId()}`, position: checklists()[kind].length + 1, prompt };
+    const question = { id: `q-${nextId()}`, position: checklists()[kind].length + 1, prompt, auto_rule: null };
     checklists()[kind].push(question);
     return HttpResponse.json(question, { status: 201 });
   }),
 
   http.patch("/api/v1/checklist-questions/:id", async ({ request, params }) => {
-    const { prompt } = (await request.json()) as { prompt: string };
+    const body = (await request.json()) as { prompt?: string; auto_rule?: string | null };
     for (const kind of ["stocks", "real_estate"] as const) {
       const question = checklists()[kind].find((q) => q.id === params.id);
       if (question) {
-        question.prompt = prompt;
+        if (body.prompt !== undefined) question.prompt = body.prompt;
+        if (body.auto_rule !== undefined) question.auto_rule = body.auto_rule;
         return HttpResponse.json(question);
       }
     }
@@ -522,6 +533,53 @@ const handlers = [
     const kind = params.kind as ChecklistKind;
     checklists()[kind] = defaultChecklists()[kind];
     return HttpResponse.json(checklists()[kind]);
+  }),
+
+  http.get("/api/v1/auto-rules", () => HttpResponse.json(sampleAutoRules)),
+
+  // "Usar o dado" em lote, como o servidor: as respostas da pessoa nas
+  // perguntas que o dado responde (Sim ou Não) saem; a prévia não grava.
+  http.post("/api/v1/auto-answers/adopt", async ({ request }) => {
+    const db = dbOf(request);
+    const body = (await request.json()) as AdoptRequest;
+    if (body.asset_ids?.some((id) => !db.assets.some((a) => a.id === id))) {
+      return problem(404, "not_found", "Não encontrado");
+    }
+    const assets: AdoptResult["assets"] = [];
+    for (const stored of db.assets) {
+      if (body.asset_ids && !body.asset_ids.includes(stored.id)) continue;
+      const kind = checklistKindOf(stored.asset_class);
+      if (!kind) continue;
+      const questions = checklists()[kind];
+      const handovers = questions.flatMap((q) => {
+        const to = q.auto_rule === null ? undefined : stored.auto_answers?.[q.id]?.answer;
+        const from = stored.answers[q.id];
+        return typeof to === "boolean" && typeof from === "boolean" ? [{ question_id: q.id, prompt: q.prompt, from, to }] : [];
+      });
+      if (handovers.length === 0) continue;
+      const before = toAsset(stored, checklists(), 0);
+      const remaining = { ...stored.answers };
+      for (const h of handovers) delete remaining[h.question_id];
+      const after = toAsset({ ...stored, answers: remaining }, checklists(), 0);
+      if (body.apply) stored.answers = remaining;
+      assets.push({
+        asset_id: stored.id,
+        label: stored.symbol ?? stored.display_name,
+        score_before: before.score,
+        score_source_before: before.score_source,
+        score_after: after.score,
+        score_source_after: after.score_source,
+        changed: handovers.filter((h) => h.from !== h.to).length,
+        handovers,
+      });
+    }
+    return HttpResponse.json({
+      applied: body.apply,
+      handed_over: assets.reduce((acc, a) => acc + a.handovers.length, 0),
+      changed: assets.reduce((acc, a) => acc + a.changed, 0),
+      scores_changed: assets.filter((a) => a.score_before !== a.score_after || a.score_source_before !== a.score_source_after).length,
+      assets,
+    } satisfies AdoptResult);
   }),
 
   http.post("/api/v1/plans", async ({ request }) => {

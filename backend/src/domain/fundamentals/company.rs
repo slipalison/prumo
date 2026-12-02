@@ -393,6 +393,11 @@ pub struct Registration {
     /// EQUIVALENTE, FALIDA...
     pub issuer_status: Option<String>,
     pub sector: Option<String>,
+    /// `DT_CONST`: a data de constituição da pessoa jurídica (pode ser mais
+    /// nova que a fundação real, por reorganização).
+    pub constituted_on: Option<time::Date>,
+    /// `CONTROLE_ACIONARIO`: ESTATAL, PRIVADO, ESTRANGEIRO (com ou sem HOLDING).
+    pub share_control: Option<String>,
 }
 
 impl Registration {
@@ -1222,6 +1227,8 @@ mod tests {
             status: "ATIVO".into(),
             issuer_status: Some(issuer_status.into()),
             sector: Some("Máquinas".into()),
+            constituted_on: None,
+            share_control: None,
         }
     }
 
@@ -1888,6 +1895,8 @@ mod tests {
     fn sector(name: &str) -> Registration {
         Registration {
             sector: Some(name.into()),
+            constituted_on: None,
+            share_control: None,
             ..registration("FASE OPERACIONAL")
         }
     }

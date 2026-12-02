@@ -1,3 +1,4 @@
+import type { AutoAnswer, AutoChange } from "../api/autoAnswersTypes";
 import type { Ceiling } from "../api/ceilingTypes";
 import type { Transaction } from "../api/ledgerTypes";
 import {
@@ -44,6 +45,9 @@ export type StoredAsset = {
   realized_gain?: number | null;
   /** Instrumento fiscal escolhido; ausente = o padrão. */
   tax_instrument?: TaxInstrument;
+  /** As respostas automáticas do cache, por id da pergunta; ausente = nenhuma. */
+  auto_answers?: Record<string, AutoAnswer>;
+  auto_changes?: AutoChange[];
 };
 
 /** O padrão do instrumento fiscal, pela classe e pela B3 (o servidor também lê o nome). */
@@ -73,17 +77,17 @@ export const TREASURY_AT = "2026-11-19T03:00:00Z";
 export function defaultChecklists(): Checklists {
   return {
     stocks: [
-      { id: "s1", position: 1, prompt: "Lucro líquido positivo em pelo menos 4 dos últimos 5 anos?" },
-      { id: "s2", position: 2, prompt: "ROE médio acima de 10% nos últimos 5 anos?" },
-      { id: "s3", position: 3, prompt: "Dívida líquida/EBITDA abaixo de 2?" },
+      { id: "s1", position: 1, prompt: "Lucro líquido positivo em pelo menos 4 dos últimos 5 anos?", auto_rule: "profit_4_of_5_years" },
+      { id: "s2", position: 2, prompt: "ROE médio acima de 10% nos últimos 5 anos?", auto_rule: "roe_average_5y_above_10" },
+      { id: "s3", position: 3, prompt: "Dívida líquida/EBITDA abaixo de 2?", auto_rule: "net_debt_ebitda_below_2" },
     ],
     real_estate: [
-      { id: "r1", position: 1, prompt: "Os imóveis ficam em regiões de alta demanda?" },
-      { id: "r2", position: 2, prompt: "Paga rendimentos mensais há mais de 4 anos sem cortes bruscos?" },
-      { id: "r3", position: 3, prompt: "Os imóveis são modernos e sem reformas pesadas pela frente?" },
-      { id: "r4", position: 4, prompt: "O dividend yield está na média do segmento ou acima?" },
-      { id: "r5", position: 5, prompt: "Nenhum inquilino responde por mais de 25% da receita?" },
-      { id: "r6", position: 6, prompt: "Está negociado com P/VP abaixo de 1?" },
+      { id: "r1", position: 1, prompt: "Os imóveis ficam em regiões de alta demanda?", auto_rule: null },
+      { id: "r2", position: 2, prompt: "Paga rendimentos mensais há mais de 4 anos sem cortes bruscos?", auto_rule: null },
+      { id: "r3", position: 3, prompt: "Os imóveis são modernos e sem reformas pesadas pela frente?", auto_rule: null },
+      { id: "r4", position: 4, prompt: "O dividend yield está na média do segmento ou acima?", auto_rule: null },
+      { id: "r5", position: 5, prompt: "Nenhum inquilino responde por mais de 25% da receita?", auto_rule: null },
+      { id: "r6", position: 6, prompt: "Está negociado com P/VP abaixo de 1?", auto_rule: "price_to_book_below_1" },
     ],
   };
 }
@@ -195,13 +199,13 @@ function checklistKind(assetClass: AssetClass): "real_estate" | "stocks" | null 
 
 function scoreOf(stored: StoredAsset, checklists: Checklists): number {
   const kind = checklistKind(stored.asset_class);
-  return stored.score_override ?? (kind ? checklistScore(stored.answers, checklists[kind]) : 0);
+  return stored.score_override ?? (kind ? checklistScore(stored.answers, checklists[kind], stored.auto_answers) : 0);
 }
 
 /** Como o servidor: avaliado é quem tem nota manual ou ao menos uma resposta de pergunta que existe. */
 function sourceOf(stored: StoredAsset, checklists: Checklists): ScoreSource {
   const kind = checklistKind(stored.asset_class);
-  return scoreSourceOf(stored.score_override, kind !== null && answeredCount(stored.answers, checklists[kind]) > 0);
+  return scoreSourceOf(stored.score_override, kind !== null && answeredCount(stored.answers, checklists[kind], stored.auto_answers) > 0);
 }
 
 /**
@@ -236,6 +240,14 @@ function priceSourceOf(manualPrice: number | null, price: number | null): PriceS
   return price === null ? "missing" : "quote";
 }
 
+/** Como o servidor: só as perguntas do checklist do ativo que existem e têm regra. */
+function autoAnswersOf(stored: StoredAsset, checklists: Checklists): Record<string, AutoAnswer> {
+  const kind = checklistKind(stored.asset_class);
+  if (!kind || !stored.auto_answers) return {};
+  const linked = new Set(checklists[kind].filter((q) => q.auto_rule !== null).map((q) => q.id));
+  return Object.fromEntries(Object.entries(stored.auto_answers).filter(([id]) => linked.has(id)));
+}
+
 export function toAsset(stored: StoredAsset, checklists: Checklists, classTotal: number, idealPercent = 0): Asset {
   const price = stored.manual_price ?? stored.quote_price;
   const value = price === null ? 0 : stored.quantity * price;
@@ -268,6 +280,8 @@ export function toAsset(stored: StoredAsset, checklists: Checklists, classTotal:
     score_source: scoreSource,
     score_override: stored.score_override,
     answers: { ...stored.answers },
+    auto_answers: autoAnswersOf(stored, checklists),
+    auto_changes: stored.auto_changes ?? [],
     sector: stored.sector ?? null,
     subsector: stored.subsector ?? null,
     segment: stored.segment ?? null,

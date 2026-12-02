@@ -17,6 +17,7 @@ export const PERSON_ROUTES: readonly string[] = [
   "/checklists/{checklist}/questions",
   "/checklists/{checklist}/reset",
   "/checklist-questions/{id}",
+  "/auto-rules",
   "/income/auto",
   "/alerts",
   "/alerts/telegram",

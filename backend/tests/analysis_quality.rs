@@ -197,6 +197,8 @@ fn registration(cvm_code: i32, name: &str, issuer_status: &str) -> Registration 
         status: "ATIVO".to_owned(),
         issuer_status: Some(issuer_status.to_owned()),
         sector: None,
+        constituted_on: None,
+        share_control: None,
     }
 }
 

@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type SubmitEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
+import { useAutoRules, useSetQuestionRule } from "../../api/autoAnswers";
+import type { AutoRule } from "../../api/autoAnswersTypes";
 import { useAddQuestion, useDeleteQuestion, useResetChecklist, useUpdateQuestion } from "../../api/queries";
 import type { ChecklistKind, ChecklistQuestion, Portfolio } from "../../api/types";
 import { IconEdit, IconPlus, IconTrash } from "../../components/icons";
@@ -11,12 +13,16 @@ import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { CHECKLIST_CLASSES, CHECKLIST_LABEL, CLASS_META } from "../../lib/assetClasses";
 import { plural } from "../../lib/format";
+import { AdoptPreview } from "../autoAnswers/AdoptPreview";
+import { divergences, divergenceTitle } from "../autoAnswers/autoAnswersStory";
+import "../../styles/autoAnswers.css";
 
 type CriteriaScreenProps = { portfolio: Portfolio };
 
 const KINDS: ChecklistKind[] = ["stocks", "real_estate"];
 
 export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
+  const rules = useAutoRules();
   return (
     <Page className="criteria">
       <PageHeader
@@ -43,16 +49,42 @@ export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
             kind={kind}
             questions={portfolio.checklists[kind]}
             usage={portfolio.assets.filter((a) => CHECKLIST_CLASSES[kind].includes(a.asset_class)).length}
+            rules={rules.data?.[kind] ?? []}
           />
         ))}
       </Grid>
+      <FollowDataPanel portfolio={portfolio} />
     </Page>
   );
 }
 
-type ChecklistCardProps = { kind: ChecklistKind; questions: ChecklistQuestion[]; usage: number };
+/**
+ * "Acompanhar o dado" na carteira inteira: as respostas da pessoa nas
+ * perguntas que o dado responde passam a ser as dele (com a prévia e a
+ * confirmação), e mudam sozinhas quando o dado mudar.
+ */
+function FollowDataPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
+  const all = portfolio.scope === "all";
+  const counts = divergences(portfolio.assets);
+  return (
+    <Panel
+      className="follow-data"
+      title={divergenceTitle(counts)}
+      subtitle="Respostas suas nas perguntas que o Prumo responde pelo dado público, nesta carteira"
+      info="A pergunta ligada a uma regra responde sozinha onde você não respondeu. Usar o dado apaga as suas respostas nessas perguntas: a automática passa a valer e a mudar sozinha quando o dado mudar. Responder à mão por cima volta a ser sua."
+      infoLabel="Como funciona o acompanhar o dado"
+    >
+      <AdoptPreview
+        label="Usar o dado na carteira toda"
+        blockedReason={all ? "Escolha uma carteira para usar o dado em lote." : null}
+      />
+    </Panel>
+  );
+}
 
-function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>) {
+type ChecklistCardProps = { kind: ChecklistKind; questions: ChecklistQuestion[]; usage: number; rules: AutoRule[] };
+
+function ChecklistCard({ kind, questions, usage, rules }: Readonly<ChecklistCardProps>) {
   const inputId = useId();
   const [draft, setDraft] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
@@ -104,7 +136,7 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
               exit={{ opacity: 0, height: 0 }}
               className="checklist__item"
             >
-              <QuestionRow question={question} number={index + 1} seen={seen} />
+              <QuestionRow question={question} number={index + 1} seen={seen} rules={rules} />
             </motion.li>
           ))}
         </AnimatePresence>
@@ -151,7 +183,80 @@ function ChecklistCard({ kind, questions, usage }: Readonly<ChecklistCardProps>)
   );
 }
 
-function QuestionRow({ question, number, seen }: Readonly<{ question: ChecklistQuestion; number: number; seen: Set<string> }>) {
+/**
+ * "Responde sozinha: <regra>" ou "Só você responde", à vista; "Trocar" abre a
+ * escolha no lugar (as regras deste checklist ou só você), um ajuste em linha.
+ */
+function RuleLine({ question, number, rules }: Readonly<{ question: ChecklistQuestion; number: number; rules: AutoRule[] }>) {
+  const selectId = useId();
+  const [choosing, setChoosing] = useState(false);
+  const setRule = useSetQuestionRule();
+  const toast = useToast();
+  const current = rules.find((r) => r.code === question.auto_rule);
+  const text = question.auto_rule === null ? "Só você responde" : `Responde sozinha: ${current?.label ?? question.auto_rule}`;
+  const choose = (code: string) =>
+    setRule.mutate(
+      { id: question.id, rule: code === "" ? null : code },
+      {
+        onSuccess: () => setChoosing(false),
+        onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
+      },
+    );
+  return (
+    <div className="question__rule">
+      {choosing ? (
+        <>
+          <label htmlFor={selectId} className="sr-only">
+            Quem responde a pergunta {number}
+          </label>
+          <select
+            id={selectId}
+            value={question.auto_rule ?? ""}
+            disabled={setRule.isPending}
+            onChange={(event) => choose(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setChoosing(false);
+              }
+            }}
+          >
+            <option value="">Só você responde</option>
+            {rules.map((rule) => (
+              <option key={rule.code} value={rule.code}>
+                {rule.label}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="link-btn question__rule-btn" onClick={() => setChoosing(false)}>
+            Fechar
+          </button>
+        </>
+      ) : (
+        <>
+          <span>{text}</span>
+          {rules.length > 0 && (
+            <button
+              type="button"
+              className="link-btn question__rule-btn"
+              aria-label={`Trocar quem responde a pergunta ${number}`}
+              onClick={() => setChoosing(true)}
+            >
+              Trocar
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function QuestionRow({
+  question,
+  number,
+  seen,
+  rules,
+}: Readonly<{ question: ChecklistQuestion; number: number; seen: Set<string>; rules: AutoRule[] }>) {
   const inputId = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(question.prompt);
@@ -220,9 +325,12 @@ function QuestionRow({ question, number, seen }: Readonly<{ question: ChecklistQ
   return (
     <div className="question">
       <span className="question__number">{number}</span>
-      <p className="question__prompt">
-        <TermText seen={seen}>{question.prompt}</TermText>
-      </p>
+      <div>
+        <p className="question__prompt">
+          <TermText seen={seen}>{question.prompt}</TermText>
+        </p>
+        <RuleLine question={question} number={number} rules={rules} />
+      </div>
       {confirmDelete ? (
         <fieldset className="question__confirm" aria-label="Confirmar remoção">
           <MagneticButton variant="danger" magnetic={false} loading={remove.isPending} onClick={() => remove.mutate(question.id)}>
