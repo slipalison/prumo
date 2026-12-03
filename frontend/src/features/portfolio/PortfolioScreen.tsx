@@ -24,6 +24,7 @@ import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import "../ledger/ledger.css";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { AutoChangesNotice } from "../autoAnswers/AutoChangesNotice";
+import { EtfOfferNotice } from "../etf/EtfOfferNotice";
 import { countingAutomatics } from "../autoAnswers/autoAnswersStory";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { HoldingsSheet } from "../portfolios/HoldingsSheet";
@@ -131,6 +132,16 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
       />
       {all && <AllScopeNote action="adicionar, editar ou lançar num ativo" />}
       <AutoChangesNotice assets={portfolio.assets} />
+      {!all && (
+        <EtfOfferNotice
+          assets={portfolio.assets}
+          onOpen={(asset) => {
+            setWantedTab("nota");
+            setEditingId(asset.id);
+            window.history.replaceState(null, "", sheetAddress(asset, "nota"));
+          }}
+        />
+      )}
       {!all && wantedTab && !editing && (
         <p className="portfolio__tab-hint" role="status">
           Toque num ativo para abrir a folha dele em {ASSET_TAB_LABEL[wantedTab]}.

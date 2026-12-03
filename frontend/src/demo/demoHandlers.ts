@@ -336,9 +336,40 @@ export function demoExtraAssets(): StoredAsset[] {
     answers: {},
     sector,
   });
+  const etf = (id: string, symbol: string, name: string, assetClass: StoredAsset["asset_class"], quantity: number, price: number) => ({
+    id,
+    asset_class: assetClass,
+    symbol,
+    display_name: name,
+    quantity,
+    quote_price: price,
+    manual_price: null,
+    currency: "BRL",
+    score_override: null,
+    answers: {},
+    listed_on_b3: true,
+  });
   return [
     fund("a-hibr", "HIBR11", "Híbrido Fictício FII", 10, 88, "Híbrido"),
     fund("a-foff", "FOFF11", "Fundo de Fundos Fictício FII", 12, 70.5, "Fundo de fundos"),
+    // ETFs FICTÍCIOS (o questionário de ETF): um respondido no de empresas
+    // (congelado, com o aviso da troca), um de índice de fora na B3 (núcleo,
+    // bloco amplo e o complemento internacional) e um de cripto com nota na mão.
+    {
+      ...etf("a-ficb", "FICB11", "Fictício Ibovespa Fundo de Índice", "br_stocks", 40, 128.4),
+      answers: { s1: true, s3: false },
+      etf: { venue: "b3", evidence: "b3_list", fund_name: "FICTICIO IBOVESPA FUNDO DE INDICE", suggested: "etf_broad" },
+    },
+    {
+      ...etf("a-ficu", "FICU11", "Fictício S&P 500 Fundo de Índice", "intl_stocks", 12, 362.1),
+      answers: { e1: true, e6: true, ea1: true },
+      etf: { venue: "b3", evidence: "b3_list", fund_name: "FICTICIO S&P 500 FUNDO DE INDICE", suggested: "etf_broad" },
+    },
+    {
+      ...etf("a-hash", "HASH11", "Hashdex Nasdaq Crypto Index Fundo de Índice", "crypto", 30, 60),
+      score_override: 6,
+      etf: { venue: "b3", evidence: "tax_instrument", suggested: "etf_crypto" },
+    },
   ];
 }
 
@@ -376,6 +407,30 @@ export function seedDemoAutoAnswers(assets: StoredAsset[]): void {
     // s2 em branco: a automática conta, e mudou há três dias (o aviso da Carteira).
     itsa.answers = { s1: true };
     itsa.auto_changes = [roeChange("s2", new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())];
+  }
+  // ETF de índice de fora: o volume vem da COTAHIST; o resto, dado ainda não disponível.
+  const ficu = assets.find((a) => a.id === "a-ficu");
+  if (ficu) {
+    const pending = (rule: string) =>
+      autoAnswer(rule, null, { source: "none", period: null, facts: [], reason: "etf_data_pending" });
+    ficu.auto_answers = {
+      e1: pending("etf_fee_max"),
+      e2: pending("etf_tracking_12m"),
+      e3: pending("etf_net_assets_min"),
+      e4: pending("etf_age_min"),
+      e5: autoAnswer("etf_volume_30d_min", true, {
+        source: "b3_trading",
+        period: { from: "2026-10-13", to: "2026-11-24" },
+        facts: [
+          { label: "volume médio diário (30 pregões)", value: "152400000", unit: "brl", key: true },
+          { label: "limiar", value: "1000000", unit: "brl", key: false },
+        ],
+        reason: null,
+      }),
+      ea1: pending("etf_holdings_min"),
+      ea2: pending("etf_top_weight_max"),
+      ea3: pending("etf_top10_max"),
+    };
   }
   const mxrf = assets.find((a) => a.id === "a-mxrf");
   if (mxrf) {

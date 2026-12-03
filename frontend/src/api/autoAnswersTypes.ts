@@ -6,7 +6,10 @@ export type AutoRuleCode = string;
 
 export type AutoRule = { code: AutoRuleCode; label: string };
 
-export type AutoRules = { stocks: AutoRule[]; real_estate: AutoRule[] };
+/** As regras de cada checklist; as de ETF faltam em servidor de antes delas. */
+export type AutoRules = { stocks: AutoRule[]; real_estate: AutoRule[] } & Partial<
+  Record<"etf_core" | "etf_broad" | "etf_sector" | "etf_fixed_income" | "etf_crypto" | "etf_foreign" | "etf_feeder", AutoRule[]>
+>;
 
 export type EvidenceSource =
   | "cvm_annual"
@@ -20,6 +23,7 @@ export type EvidenceSource =
   | "sec_registry"
   | "sec_filing"
   | "us_trading"
+  | "yahoo_chart"
   | "none";
 
 export type EvidenceUnit = "percent" | "multiple" | "brl" | "usd" | "count" | "years" | "date" | "text";
@@ -53,7 +57,8 @@ export type EvidenceReason =
   | "no_control_data_us"
   | "no_occupancy_data"
   | "gaap_book_value"
-  | "no_us_universe";
+  | "no_us_universe"
+  | "etf_data_pending";
 
 export type Evidence = {
   source: EvidenceSource;

@@ -5,7 +5,7 @@ import { useAssetReferences } from "../../api/ceiling";
 import { errorMessage } from "../../api/client";
 import { useDeleteAsset, useUpdateAsset } from "../../api/queries";
 import type { FundReference, References, StockReference } from "../../api/ceilingTypes";
-import type { Asset, ChecklistQuestion, Portfolio, UpdateAssetRequest } from "../../api/types";
+import type { Asset, AssetQuestionnaire, ChecklistQuestion, Checklists, Portfolio, UpdateAssetRequest } from "../../api/types";
 import { TAX_INSTRUMENTS, type TaxInstrument } from "../../api/taxTypes";
 import { IconAlert, IconChevronDown, IconSparkle, IconTrash } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
@@ -47,6 +47,9 @@ import { assetName } from "../../lib/rating";
 import { answeredCount, answerOrigins, answersDiff, checklistScore, type Answer } from "../../lib/score";
 import { AdoptPreview } from "../autoAnswers/AdoptPreview";
 import { ChecklistAnswer } from "../autoAnswers/ChecklistAnswer";
+import { EtfScoreHow, GuaranteesBand, LayerTitle, QuestionReading } from "../etf/EtfNotes";
+import { etfScoreReading, isEtfKind, layersOf, questionnaireOf, questionsOf } from "../etf/etfQuestionnaire";
+import { QuestionnaireHeader } from "../etf/QuestionnaireHeader";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
 import { SheetTabPanel, SheetTabs } from "./SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
@@ -439,6 +442,9 @@ type ScoreFieldsProps = {
   /** O ativo como está salvo: as respostas automáticas, as mudanças e as respostas gravadas. */
   asset: Asset;
   hasChecklist: boolean;
+  /** O questionário do ativo (o da classe ou um de ETF) e as perguntas de cada parte. */
+  questionnaire: AssetQuestionnaire;
+  checklists: Checklists;
   questions: ChecklistQuestion[];
   answers: Record<string, Answer>;
   onAnswers: Dispatch<SetStateAction<Record<string, Answer>>>;
@@ -488,6 +494,8 @@ function ScoreFields({
   ids,
   asset,
   hasChecklist,
+  questionnaire,
+  checklists,
   questions,
   answers,
   onAnswers,
@@ -502,8 +510,25 @@ function ScoreFields({
 }: Readonly<ScoreFieldsProps>) {
   // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
   const [checklistSeen] = useState(() => new Set<string>());
+  const etf = isEtfKind(questionnaire.kind);
+  const answer = (q: ChecklistQuestion) => (
+    <div key={q.id}>
+      <ChecklistAnswer
+        question={q}
+        seen={checklistSeen}
+        value={answers[q.id] ?? null}
+        auto={asset.auto_answers[q.id]}
+        changes={asset.auto_changes.filter((c) => c.question_id === q.id)}
+        onChange={(value) => onAnswers((current) => ({ ...current, [q.id]: value }))}
+      />
+      {etf && <QuestionReading question={q} auto={asset.auto_answers[q.id]} />}
+    </div>
+  );
+  const layers = layersOf(questionnaire);
   return (
     <>
+      <QuestionnaireHeader asset={asset} dirty={dirty} />
+      {etf && <GuaranteesBand q={questionnaire} />}
       {hasChecklist && (
         <section className="edit-asset__checklist" aria-label="Checklist">
           <div className="edit-asset__checklist-head">
@@ -518,22 +543,32 @@ function ScoreFields({
               opinião. A sua resposta vence sempre.
             </p>
           )}
-          {!useManualScore && (
+          {!useManualScore && !etf && (
             <div className="answers">
               {/* As siglas das perguntas (ROE, P/VP…) com a explicação no lugar, uma vez no checklist. */}
-              {questions.map((q) => (
-                <ChecklistAnswer
-                  key={q.id}
-                  question={q}
-                  seen={checklistSeen}
-                  value={answers[q.id] ?? null}
-                  auto={asset.auto_answers[q.id]}
-                  changes={asset.auto_changes.filter((c) => c.question_id === q.id)}
-                  onChange={(value) => onAnswers((current) => ({ ...current, [q.id]: value }))}
-                />
-              ))}
+              {questions.map(answer)}
               {questions.length === 0 && <p className="field__hint">Nenhuma pergunta. Crie as suas em Critérios.</p>}
             </div>
+          )}
+          {!useManualScore && etf && (
+            <>
+              {/* Duas camadas: o veículo (custo, tamanho, idade, volume) e o que ele carrega. */}
+              {(["vehicle", "holdings"] as const).map((layer) => {
+                const part = layers[layer].flatMap((c) => checklists[c] ?? []);
+                return (
+                  <section key={layer} className="etf-layer" aria-label={layer === "vehicle" ? "O veículo e o custo" : "O que ele carrega"}>
+                    <LayerTitle layer={layer} />
+                    <div className="answers">
+                      {part.map(answer)}
+                      {part.length === 0 && <p className="field__hint">Nenhuma pergunta nesta parte. Crie as suas em Critérios.</p>}
+                    </div>
+                  </section>
+                );
+              })}
+              <EtfScoreHow
+                yours={etfScoreReading(answers, questions, asset.auto_answers, CLASS_META[asset.asset_class].label)}
+              />
+            </>
           )}
           {!useManualScore && canHandOver(asset, questions) && (
             <AdoptPreview
@@ -640,7 +675,10 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
     tabs: useId(),
   };
   const meta = CLASS_META[asset.asset_class];
-  const questions = meta.checklist ? portfolio.checklists[meta.checklist] : [];
+  // O questionário do ativo: o da classe ou um de ETF (núcleo, bloco e complemento).
+  const questionnaire = questionnaireOf(asset);
+  const questions = questionsOf(questionnaire, portfolio.checklists);
+  const hasChecklist = questionnaire.kind !== null;
 
   const [listedOnB3, setListedOnB3] = useState(asset.listed_on_b3);
   const unit = unitOf(asset.asset_class, listedOnB3, asset.treasury);
@@ -696,7 +734,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
   const toast = useToast();
   const name = assetName(asset);
 
-  const manualScoreActive = useManualScore || meta.checklist === null;
+  const manualScoreActive = useManualScore || !hasChecklist;
   // A nota ao vivo já conta as automáticas onde a pessoa deixou em branco, como o servidor.
   const liveScore = manualScoreActive ? scoreOverride : checklistScore(answers, questions, asset.auto_answers);
   // A nota na mão sempre é avaliação (salvar grava o valor); no checklist, só com resposta.
@@ -713,7 +751,7 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
       ceiling,
       manualScoreActive,
       scoreOverride,
-      hasChecklist: meta.checklist !== null,
+      hasChecklist,
       answers,
       taxInstrument,
     });
@@ -792,7 +830,9 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
       ids={ids}
       asset={asset}
       dirty={answersDiff(asset.answers, answers) !== null}
-      hasChecklist={meta.checklist !== null}
+      hasChecklist={hasChecklist}
+      questionnaire={questionnaire}
+      checklists={portfolio.checklists}
       questions={questions}
       answers={answers}
       onAnswers={setAnswers}

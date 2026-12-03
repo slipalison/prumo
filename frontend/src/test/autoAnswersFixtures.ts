@@ -31,6 +31,34 @@ export const sampleAutoRules: AutoRules = {
       label: "Um imóvel só, ou um com 90% ou mais da receita, responde Não (inquilino não tem dado: o resto fica sem resposta)",
     },
   ],
+  etf_core: [
+    { code: "etf_fee_max", label: "Taxa total do ETF até 0,50% ao ano (dado ainda não disponível: fica sem resposta)" },
+    { code: "etf_tracking_12m", label: "Até 1 p.p. atrás do índice em 12 meses (dado ainda não disponível: fica sem resposta)" },
+    { code: "etf_net_assets_min", label: "Patrimônio acima de 100 milhões (dado ainda não disponível: fica sem resposta)" },
+    {
+      code: "etf_age_min",
+      label: "Primeiro pregão há 3 anos ou mais (Yahoo Finance nos EUA; na B3, a data da CVM ainda não está no Prumo)",
+    },
+    {
+      code: "etf_volume_30d_min",
+      label: "Volume médio acima de R$ 1 milhão nos últimos 30 pregões (B3; nos EUA, em reais pelo câmbio do dia)",
+    },
+  ],
+  etf_broad: [
+    { code: "etf_holdings_min", label: "Pelo menos 50 ativos na carteira (dado ainda não disponível: fica sem resposta)" },
+    { code: "etf_top_weight_max", label: "O maior ativo pesa até 20% (dado ainda não disponível: fica sem resposta)" },
+    { code: "etf_top10_max", label: "Os 10 maiores somam até 50% (dado ainda não disponível: fica sem resposta)" },
+  ],
+  etf_sector: [
+    { code: "etf_top_weight_max", label: "O maior ativo pesa até 20% (dado ainda não disponível: fica sem resposta)" },
+    { code: "etf_turnover_max", label: "Giro da carteira até 50% no último ano (dado ainda não disponível: fica sem resposta)" },
+  ],
+  etf_fixed_income: [
+    { code: "etf_government_only", label: "Só títulos públicos federais na carteira (dado ainda não disponível: fica sem resposta)" },
+  ],
+  etf_crypto: [],
+  etf_foreign: [],
+  etf_feeder: [],
 };
 
 /** ROE fictício de 2021 a 2025 com a média e a resposta. */

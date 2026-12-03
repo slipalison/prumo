@@ -4,22 +4,31 @@ import { errorMessage } from "../../api/client";
 import { useAutoRules, useSetQuestionRule } from "../../api/autoAnswers";
 import type { AutoRule } from "../../api/autoAnswersTypes";
 import { useAddQuestion, useDeleteQuestion, useResetChecklist, useUpdateQuestion } from "../../api/queries";
-import type { ChecklistKind, ChecklistQuestion, Portfolio } from "../../api/types";
+import type { ChecklistKind, ChecklistQuestion, ClassChecklistKind, Portfolio } from "../../api/types";
 import { IconEdit, IconPlus, IconTrash } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Term } from "../../components/Term";
 import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
-import { CHECKLIST_CLASSES, CHECKLIST_LABEL, CLASS_META } from "../../lib/assetClasses";
+import { CHECKLIST_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { plural } from "../../lib/format";
 import { AdoptPreview } from "../autoAnswers/AdoptPreview";
 import { divergences, divergenceTitle } from "../autoAnswers/autoAnswersStory";
+import { CHECKLIST_PART_LABEL, CHECKLIST_PART_SCOPE, ETF_CHECKLISTS, questionnaireOf } from "../etf/etfQuestionnaire";
 import "../../styles/autoAnswers.css";
+import "../../styles/etf.css";
 
 type CriteriaScreenProps = { portfolio: Portfolio };
 
-const KINDS: ChecklistKind[] = ["stocks", "real_estate"];
+const KINDS: ClassChecklistKind[] = ["stocks", "real_estate"];
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Quantos ativos da carteira respondem este checklist (pelo questionário de cada um). */
+function usageOf(portfolio: Portfolio, kind: ChecklistKind): number {
+  return portfolio.assets.filter((a) => questionnaireOf(a).checklists.includes(kind)).length;
+}
 
 export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
   const rules = useAutoRules();
@@ -48,11 +57,32 @@ export function CriteriaScreen({ portfolio }: Readonly<CriteriaScreenProps>) {
             key={kind}
             kind={kind}
             questions={portfolio.checklists[kind]}
-            usage={portfolio.assets.filter((a) => CHECKLIST_CLASSES[kind].includes(a.asset_class)).length}
+            usage={usageOf(portfolio, kind)}
             rules={rules.data?.[kind] ?? []}
           />
         ))}
       </Grid>
+      {/* O questionário de ETF: o núcleo, um bloco por tipo e o complemento de fora, todos abertos. */}
+      <section className="criteria__group" aria-labelledby="criteria-etf">
+        <h2 id="criteria-etf" className="section-title criteria__group-title">
+          Fundos de índice (ETF)
+        </h2>
+        <p className="field__hint criteria__group-hint">
+          Todo <Term id="etf">ETF</Term> responde o núcleo e o bloco do tipo dele; o de exposição de fora soma o complemento internacional. O tipo de
+          cada ETF aparece na aba Nota, onde dá para trocar.
+        </p>
+        <Grid cols={2} alignStart>
+          {ETF_CHECKLISTS.map((kind) => (
+            <ChecklistCard
+              key={kind}
+              kind={kind}
+              questions={portfolio.checklists[kind] ?? []}
+              usage={usageOf(portfolio, kind)}
+              rules={rules.data?.[kind] ?? []}
+            />
+          ))}
+        </Grid>
+      </section>
       <FollowDataPanel portfolio={portfolio} />
     </Page>
   );
@@ -91,7 +121,11 @@ function ChecklistCard({ kind, questions, usage, rules }: Readonly<ChecklistCard
   const add = useAddQuestion();
   const reset = useResetChecklist();
   const toast = useToast();
-  const classes = CHECKLIST_CLASSES[kind].map((c) => CLASS_META[c].label).join(" e ");
+  const label = CHECKLIST_PART_LABEL[kind];
+  const scope =
+    kind === "stocks" || kind === "real_estate"
+      ? `vale para ${CHECKLIST_CLASSES[kind].map((c) => CLASS_META[c].label).join(" e ")}`
+      : lowerFirst((CHECKLIST_PART_SCOPE[kind] ?? "").replace(/\.$/, ""));
   // As siglas das perguntas (ROE, P/VP…) levam a explicação uma vez neste checklist (um bloco).
   const [seen] = useState(() => new Set<string>());
 
@@ -112,7 +146,7 @@ function ChecklistCard({ kind, questions, usage, rules }: Readonly<ChecklistCard
     reset.mutate(kind, {
       onSuccess: () => {
         setConfirmReset(false);
-        toast({ tone: "info", message: `Perguntas de ${CHECKLIST_LABEL[kind]} voltaram ao padrão.` });
+        toast({ tone: "info", message: `Perguntas de ${label} voltaram ao padrão.` });
       },
       onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
     });
@@ -121,8 +155,8 @@ function ChecklistCard({ kind, questions, usage, rules }: Readonly<ChecklistCard
   return (
     <Panel
       className="checklist"
-      title={CHECKLIST_LABEL[kind]}
-      subtitle={`${questions.length} ${plural(questions.length, ["pergunta", "perguntas"])} · vale para ${classes} · ${usage} ${plural(usage, ["ativo usa", "ativos usam"])}`}
+      title={label}
+      subtitle={`${questions.length} ${plural(questions.length, ["pergunta", "perguntas"])} · ${scope} · ${usage} ${plural(usage, ["ativo usa", "ativos usam"])}`}
     >
 
       <ol className="checklist__list">
@@ -147,7 +181,7 @@ function ChecklistCard({ kind, questions, usage, rules }: Readonly<ChecklistCard
 
       <form className="checklist__add" onSubmit={submit}>
         <label htmlFor={inputId} className="sr-only">
-          Nova pergunta para {CHECKLIST_LABEL[kind]}
+          Nova pergunta para {label}
         </label>
         <input
           id={inputId}

@@ -8,6 +8,9 @@ import type {
   CreateAssetRequest,
   GoalTargets,
   GoalsRequest,
+  QuestionnaireKind,
+  QuestionnairePreview,
+  QuestionnaireSide,
   SymbolSuggestion,
   UpdateAssetRequest,
 } from "../api/types";
@@ -49,11 +52,15 @@ import {
   defaultGoals,
   defaultTransactions,
   samplePlan,
+  scoreOf,
+  sourceOf,
   toAsset,
   toPortfolio,
   TREASURY_AT,
   type StoredAsset,
 } from "./fixtures";
+import { questionsIn, resolveQuestionnaire, withChoice } from "./questionnaireFixtures";
+import { answeredCount, scoreWeight } from "../lib/score";
 
 /** Banco em memória que segue docs/api.md; cada teste começa do zero. */
 export type FakeDb = {
@@ -129,12 +136,18 @@ function dbOf(request: Request): FakeDb {
   return getDb(pid === ALL_PORTFOLIOS ? FIRST_PORTFOLIO_ID : pid);
 }
 
-/** O checklist de uma classe, como no servidor. */
-function checklistKindOf(assetClass: AssetClass): "stocks" | "real_estate" | null {
-  if (assetClass === "br_reits" || assetClass === "us_reits") return "real_estate";
-  if (assetClass === "br_stocks" || assetClass === "intl_stocks") return "stocks";
-  return null;
-}
+/** Todos os checklists, como no servidor. */
+const CHECKLIST_KINDS: readonly ChecklistKind[] = [
+  "stocks",
+  "real_estate",
+  "etf_core",
+  "etf_broad",
+  "etf_sector",
+  "etf_fixed_income",
+  "etf_crypto",
+  "etf_foreign",
+  "etf_feeder",
+];
 
 /** As perguntas dos checklists, da pessoa. */
 const checklists = () => getDb().checklists;
@@ -491,8 +504,53 @@ const handlers = [
       // Na B3 o ativo tem cotação; fora dela, um ticker da B3 fica sem preço.
       stored.quote_price = body.listed_on_b3 ? 52 : null;
     }
+    if (body.questionnaire === null) delete stored.questionnaire_choice;
+    else if (body.questionnaire !== undefined) {
+      const allowed = resolveQuestionnaire(stored, checklists()).options;
+      if (!allowed.includes(body.questionnaire)) return problem(422, "validation", "Questionario desconhecido para essa classe.");
+      stored.questionnaire_choice = body.questionnaire;
+    }
     if (body.answers) applyAnswers(stored, body.answers);
     return HttpResponse.json(assetView(db, stored));
+  }),
+
+  // "Ver como fica": a nota e o peso hoje e no questionário escolhido, sem gravar.
+  http.get("/api/v1/assets/:id/questionnaire-preview", ({ request, params }) => {
+    const db = dbOf(request);
+    const stored = db.assets.find((a) => a.id === params.id);
+    if (!stored) return problem(404, "not_found", "Não encontrado");
+    const kind = new URL(request.url).searchParams.get("kind") as QuestionnaireKind | null;
+    if (!kind || !resolveQuestionnaire(stored, checklists()).options.includes(kind)) {
+      return problem(422, "validation", "Questionario desconhecido para essa classe.");
+    }
+    const others = db.assets.filter((a) => a.id !== stored.id && a.asset_class === stored.asset_class);
+    const othersWeight = others.reduce(
+      (acc, a) => acc + scoreWeight({ score: scoreOf(a, checklists()), score_source: sourceOf(a, checklists()) }),
+      0,
+    );
+    const side = (asset: typeof stored): QuestionnaireSide => {
+      const q = resolveQuestionnaire(asset, checklists());
+      const questions = questionsIn(q, checklists());
+      const score = scoreOf(asset, checklists());
+      const score_source = sourceOf(asset, checklists());
+      const weight = scoreWeight({ score, score_source });
+      return {
+        kind: q.kind,
+        checklists: q.checklists,
+        score,
+        score_source,
+        weight,
+        class_share: weight + othersWeight > 0 ? Math.round((weight / (weight + othersWeight)) * 10000) / 10000 : null,
+        questions: questions.length,
+        answered: answeredCount(asset.answers, questions, asset.auto_answers),
+      };
+    };
+    return HttpResponse.json({
+      asset_id: stored.id,
+      from: side(stored),
+      to: side(withChoice(stored, kind)),
+      manual: stored.score_override !== null,
+    } satisfies QuestionnairePreview);
   }),
 
   http.delete("/api/v1/assets/:id", ({ request, params }) => {
@@ -506,15 +564,16 @@ const handlers = [
   http.post("/api/v1/checklists/:kind/questions", async ({ request, params }) => {
     const kind = params.kind as ChecklistKind;
     const { prompt } = (await request.json()) as { prompt: string };
-    const question = { id: `q-${nextId()}`, position: checklists()[kind].length + 1, prompt, auto_rule: null };
-    checklists()[kind].push(question);
+    const list = (checklists()[kind] ??= []);
+    const question = { id: `q-${nextId()}`, position: list.length + 1, prompt, auto_rule: null };
+    list.push(question);
     return HttpResponse.json(question, { status: 201 });
   }),
 
   http.patch("/api/v1/checklist-questions/:id", async ({ request, params }) => {
     const body = (await request.json()) as { prompt?: string; auto_rule?: string | null };
-    for (const kind of ["stocks", "real_estate"] as const) {
-      const question = checklists()[kind].find((q) => q.id === params.id);
+    for (const kind of CHECKLIST_KINDS) {
+      const question = checklists()[kind]?.find((q) => q.id === params.id);
       if (question) {
         if (body.prompt !== undefined) question.prompt = body.prompt;
         if (body.auto_rule !== undefined) question.auto_rule = body.auto_rule;
@@ -525,16 +584,17 @@ const handlers = [
   }),
 
   http.delete("/api/v1/checklist-questions/:id", ({ params }) => {
-    for (const kind of ["stocks", "real_estate"] as const) {
-      checklists()[kind] = checklists()[kind].filter((q) => q.id !== params.id);
+    for (const kind of CHECKLIST_KINDS) {
+      checklists()[kind] = (checklists()[kind] ?? []).filter((q) => q.id !== params.id);
     }
     return new HttpResponse(null, { status: 204 });
   }),
 
   http.post("/api/v1/checklists/:kind/reset", ({ params }) => {
     const kind = params.kind as ChecklistKind;
-    checklists()[kind] = defaultChecklists()[kind];
-    return HttpResponse.json(checklists()[kind]);
+    const fresh = defaultChecklists()[kind] ?? [];
+    checklists()[kind] = fresh;
+    return HttpResponse.json(fresh);
   }),
 
   http.get("/api/v1/auto-rules", () => HttpResponse.json(sampleAutoRules)),
@@ -550,9 +610,8 @@ const handlers = [
     const assets: AdoptResult["assets"] = [];
     for (const stored of db.assets) {
       if (body.asset_ids && !body.asset_ids.includes(stored.id)) continue;
-      const kind = checklistKindOf(stored.asset_class);
-      if (!kind) continue;
-      const questions = checklists()[kind];
+      const questions = questionsIn(resolveQuestionnaire(stored, checklists()), checklists());
+      if (questions.length === 0) continue;
       const handovers = questions.flatMap((q) => {
         const to = q.auto_rule === null ? undefined : stored.auto_answers?.[q.id]?.answer;
         const from = stored.answers[q.id];

@@ -42,6 +42,7 @@ export const REASON_TEXT: Record<EvidenceReason, string> = {
   gaap_book_value:
     "o patrimônio do REIT em US GAAP é custo menos depreciação, não o valor dos imóveis a mercado como no FII: P/VP abaixo de 1 não quer dizer o mesmo",
   no_us_universe: "não há um universo de REITs com DY e tipo no Prumo para comparar",
+  etf_data_pending: "dado ainda não disponível: o registro e a carteira do ETF (CVM e SEC) ainda não estão no Prumo",
 };
 
 /** A fonte, como se lê na linha do dado. */
@@ -57,6 +58,7 @@ export const SOURCE_TEXT: Record<EvidenceSource, string> = {
   sec_registry: "cadastro da empresa na SEC",
   sec_filing: "relatório anual do REIT na SEC (10-K)",
   us_trading: "volume negociado nos EUA (Yahoo), em reais pelo câmbio do dia",
+  yahoo_chart: "primeiro pregão do papel no Yahoo Finance",
   none: "sem fonte",
 };
 
