@@ -342,12 +342,15 @@ impl Store {
     /// Liga, uma vez, as perguntas que ainda não passaram pela ligação
     /// automática (as que já existiam antes da 0047, ou criadas por uma versão
     /// anterior): a regra pelo texto (`rule_for_prompt`), e a pergunta fica
-    /// revista. Regra já escolhida não é trocada. Devolve quantas ganharam
-    /// regra.
+    /// revista. Regra já escolhida não é trocada. A pergunta de um checklist
+    /// que este binário não conhece fica para a versão que o conhece. Devolve
+    /// quantas ganharam regra.
     pub async fn link_unreviewed_questions(&self) -> Result<usize, StoreError> {
         let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "select id, checklist, prompt from checklist_questions where not auto_rule_reviewed",
+            "select id, checklist, prompt from checklist_questions
+              where not auto_rule_reviewed and checklist = any($1)",
         )
+        .bind(Checklist::ALL.map(Checklist::as_str).to_vec())
         .fetch_all(&self.pool)
         .await?;
         let mut linked = 0;
