@@ -76,7 +76,7 @@ pub const TRACKING_PER_ROUND: usize = 30;
 pub const NPORT_PER_ROUND: usize = 20;
 /// Quantos meses de balancete se leem (o último exercício completo cabe).
 pub const LEDGER_MONTHS: u8 = 24;
-/// Quantos meses para trás se procura a carteira mais nova publicada.
+/// Quantos meses de carteira (CDA) se leem.
 pub const PORTFOLIO_LOOKBACK: u8 = 4;
 /// Quantos trimestres da SEC se leem.
 pub const SEC_QUARTERS: u8 = 4;
@@ -391,22 +391,28 @@ impl EtfDataService {
         self.record(CVM_REGISTRY_KEY, &result, now, report).await
     }
 
-    /// A carteira do mês mais novo publicado: do mês passado para trás, até
-    /// achar um já lido e em dia ou um que a CVM tem.
+    /// As carteiras dos últimos [`PORTFOLIO_LOOKBACK`] meses: a CVM publica
+    /// o mês aos poucos (em 03/12/2026 a de novembro tinha 35 dos ~250 ETFs),
+    /// então cada fundo fica com a mais nova que tem. Os 2 meses mais novos 1×
+    /// por dia, os outros 1× por semana; mês ainda não publicado é 404.
     async fn cvm_portfolio(
         &self,
         now: OffsetDateTime,
         report: &mut RoundReport,
         budget: &mut usize,
     ) -> Result<(), StoreError> {
-        for (year, month) in months_before(now.date(), PORTFOLIO_LOOKBACK) {
+        for (n, (year, month)) in months_before(now.date(), PORTFOLIO_LOOKBACK)
+            .into_iter()
+            .enumerate()
+        {
             let key = month_key("cvm:cda", year, month);
+            let revalidate = if n < 2 {
+                REVALIDATE_AFTER
+            } else {
+                REVALIDATE_OLD_AFTER
+            };
             let state = self.store.etf_source(&key).await?;
-            if state.checked_at.is_some() && !due(&state, now, REVALIDATE_AFTER) {
-                return Ok(());
-            }
-            if !due(&state, now, REVALIDATE_AFTER) {
-                // Falhou há pouco (ainda não publicado): tenta o anterior.
+            if !due(&state, now, revalidate) {
                 continue;
             }
             if !self.cvm_pause(budget).await {
@@ -414,26 +420,15 @@ impl EtfDataService {
             }
             let url = format!("{}{}", self.cvm_base, cvm::portfolio_path(year, month));
             let Some(result) = self
-                .read_file(
-                    &key,
-                    &url,
-                    now,
-                    REVALIDATE_AFTER,
-                    false,
-                    cvm::parse_portfolios,
-                )
+                .read_file(&key, &url, now, revalidate, false, cvm::parse_portfolios)
                 .await?
             else {
-                return Ok(());
+                continue;
             };
             if let Ok(Read::Body(funds, _)) = &result {
                 self.store.save_etf_portfolios(funds).await?;
             }
-            let found = !matches!(result, Err(FetchError::NotFound));
             self.record(&key, &result, now, report).await?;
-            if found {
-                return Ok(());
-            }
         }
         Ok(())
     }

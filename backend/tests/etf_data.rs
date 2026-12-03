@@ -112,6 +112,27 @@ fn ledger(year: i32, month: u8) -> Vec<u8> {
     zip(&[(&format!("balancete_fie_{year}{month:02}.csv"), csv)])
 }
 
+/// Novembro publicado pela metade: só outro fundo (a carteira de outubro do
+/// fundo de teste continua valendo).
+fn cda_partial() -> Vec<u8> {
+    let line = "CLASSES FIIM;22.222.222/0001-91;OUTRO;2026-11-30;1;1000.00;Titulos Publicos;;N;;;;;;;1000.00;;;;;2030-01-01;;;;;210100;;;;;";
+    zip(&[
+        (
+            "cda_fie_202611.csv",
+            format!(
+                "{CDA_HEADER}
+{line}"
+            ),
+        ),
+        (
+            "cda_fie_CONFID_202611.csv",
+            "TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE
+"
+            .to_owned(),
+        ),
+    ])
+}
+
 async fn mount_cvm(server: &MockServer, registry_status: u16) {
     let registry_response = if registry_status == 200 {
         ResponseTemplate::new(200)
@@ -123,6 +144,11 @@ async fn mount_cvm(server: &MockServer, registry_status: u16) {
     Mock::given(method("GET"))
         .and(path("/dados/FI/CAD/DADOS/registro_fundo_classe.zip"))
         .respond_with(registry_response)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dados/FI/DOC/CDA/DADOS/cda_fi_202611.zip"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(cda_partial()))
         .mount(server)
         .await;
     Mock::given(method("GET"))
@@ -156,15 +182,17 @@ impl EtfDirectory for FakeB3 {
         if self.fail {
             return Err("B3 respondeu 503".to_owned());
         }
-        let items = match kind {
-            EtfKind::Equity => vec![ListedEtf {
-                b3_id: 990,
-                acronym: "TSTE".into(),
-                kind,
-                name: "FUNDO TESTE IBOVESPA".into(),
-            }],
-            _ => Vec::new(),
+        let (acronym, name) = match kind {
+            EtfKind::Equity => ("TSTE", "FUNDO TESTE IBOVESPA"),
+            EtfKind::FixedIncome => ("TSRF", "FUNDO TESTE IMA-B"),
+            EtfKind::Crypto => ("TSCR", "FUNDO TESTE CRIPTO"),
         };
+        let items = vec![ListedEtf {
+            b3_id: 990,
+            acronym: acronym.into(),
+            kind,
+            name: name.into(),
+        }];
         Ok(ListPage {
             total_records: Some(u32::try_from(items.len()).unwrap()),
             items,
@@ -175,7 +203,14 @@ impl EtfDirectory for FakeB3 {
     async fn detail(&self, _: EtfKind, _: i64, acronym: &str) -> Result<EtfDetail, String> {
         Ok(EtfDetail {
             trading_code: Some(format!("{acronym}11")),
-            cnpj: Some(CNPJ.to_owned()),
+            cnpj: Some(
+                if acronym == "TSTE" {
+                    CNPJ
+                } else {
+                    "22222222000191"
+                }
+                .to_owned(),
+            ),
         })
     }
 }
@@ -266,12 +301,16 @@ async fn the_rounds_read_cvm_b3_and_prices_and_the_b3_rules_answer() {
         let report = service.round(NOW).await.unwrap();
         reads += report.sources_read;
     }
-    // Registro, CDA, 12 balancetes e a lista da B3.
-    assert_eq!(reads, 15);
+    // Registro, 2 CDAs, 12 balancetes e a lista da B3.
+    assert_eq!(reads, 16);
 
     let data = db.store.etf_data_for("TSTE11", Venue::B3).await.unwrap();
     assert!(data.identified);
     assert_eq!(data.constituted_on, Some(date!(2010 - 01 - 04)));
+    assert_eq!(
+        data.portfolio.as_ref().map(|p| p.reference),
+        Some(date!(2026 - 10 - 31))
+    );
 
     let fee = answer(EtfRule::FeeMax, &data, NOW.date());
     assert_eq!(fee.answer, Some(true), "{fee:?}");
@@ -376,7 +415,7 @@ async fn a_failing_source_is_recorded_and_the_others_go_on() {
         .unwrap();
     let list = db.store.etf_source(B3_LIST_KEY).await.unwrap();
     assert!(list.last_error.unwrap().contains("503"));
-    assert_eq!(db.store.etf_listing().await.unwrap().len(), 1);
+    assert_eq!(db.store.etf_listing().await.unwrap().len(), 3);
 }
 
 // -- SEC ------------------------------------------------------------------------
