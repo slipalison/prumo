@@ -72,7 +72,8 @@ export type EvidenceReason =
   | "no_ledger_data"
   | "estimate_near_threshold"
   | "not_an_index_fund"
-  | "no_open_data";
+  | "no_open_data"
+  | "feeder_fund";
 
 export type Evidence = {
   source: EvidenceSource;

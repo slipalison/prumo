@@ -554,6 +554,9 @@ pub enum Reason {
     NotAnIndexFund,
     /// Não há dado aberto para a pergunta neste lugar (giro do ETF da B3).
     NoOpenData,
+    /// A carteira do ETF está em cotas de outro fundo (alimentador): a
+    /// concentração e a composição seriam as do fundo de fora.
+    FeederFund,
 }
 
 /// De onde veio a resposta.

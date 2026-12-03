@@ -52,6 +52,8 @@ export const REASON_TEXT: Record<EvidenceReason, string> = {
     "a taxa estimada fica a até 0,05 p.p. do limite: a diferença do método pode virar o lado da resposta, confira no regulamento",
   not_an_index_fund: "o fundo informa à SEC (N-CEN) que não segue índice",
   no_open_data: "não há dado aberto para esta pergunta neste mercado",
+  feeder_fund:
+    "a carteira do ETF está em cotas de outro fundo (quase sempre um ETF no exterior): a concentração e a composição de verdade são as do fundo de fora",
 };
 
 /** A fonte, como se lê na linha do dado. */

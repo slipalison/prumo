@@ -52,6 +52,10 @@ pub const TOP_WEIGHT_MAX: Decimal = Decimal::from_parts(20, 0, 0, false, 2);
 pub const TOP10_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
 /// B4: giro da carteira de no máximo 50% no ano.
 pub const TURNOVER_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
+/// Mais que isto da carteira em cotas de outro fundo: o ETF é alimentador
+/// (o IVVB11 compra o fundo de S&P 500 no exterior) e a carteira aberta tem 1
+/// ou 2 posições; a concentração de verdade é a do fundo de fora.
+pub const FEEDER_SHARE: Decimal = Decimal::from_parts(5, 0, 0, false, 1);
 /// C1: "só títulos públicos" admite até 0,5% do patrimônio em outra coisa que
 /// não título público, compromissada ou caixa (arredondamento, ajuste do dia).
 pub const PRIVATE_SHARE_MAX: Decimal = Decimal::from_parts(5, 0, 0, false, 3);
@@ -242,6 +246,13 @@ pub struct PortfolioStats {
     pub fund_share: Decimal,
     /// Há posição confidencial no mês: a carteira aberta está incompleta.
     pub confidential: bool,
+}
+
+impl PortfolioStats {
+    /// A carteira está em cotas de outro fundo (mais que [`FEEDER_SHARE`]).
+    pub fn is_feeder(&self) -> bool {
+        self.fund_share > FEEDER_SHARE
+    }
 }
 
 /// Como a taxa do ETF da B3 foi estimada.
@@ -561,10 +572,7 @@ fn fee_rule(data: &EtfData, today: Date) -> Outcome {
                 ),
                 text("onde confirmar", FEE_WHERE_TO_CONFIRM),
             ];
-            if data
-                .portfolio
-                .is_some_and(|p| p.fund_share > Decimal::new(5, 1))
-            {
+            if data.portfolio.is_some_and(|p| p.is_feeder()) {
                 facts.push(text(
                     "atenção",
                     "a carteira está em cotas de outro fundo: a taxa dele não entra nesta conta",
@@ -764,6 +772,18 @@ fn fresh_portfolio(data: &EtfData, today: Date) -> Result<PortfolioStats, Box<Ou
             source,
             day(p.reference),
             Vec::new(),
+        )));
+    }
+    if p.is_feeder() {
+        return Err(Box::new(blank(
+            Reason::FeederFund,
+            source,
+            day(p.reference),
+            vec![key(number(
+                "em cotas de outro fundo",
+                p.fund_share.round_dp(6),
+                Unit::Percent,
+            ))],
         )));
     }
     Ok(p)
@@ -1403,11 +1423,11 @@ pub fn universe_values(
         {
             push(Measure::NetAssets, n.value, n.on);
         }
-        if let Some(p) = etf
-            .portfolio
-            .as_ref()
-            .filter(|p| !p.confidential && !too_old(p.reference, today, MAX_PORTFOLIO_AGE_DAYS))
-        {
+        if let Some(p) = etf.portfolio.as_ref().filter(|p| {
+            !p.confidential
+                && !p.is_feeder()
+                && !too_old(p.reference, today, MAX_PORTFOLIO_AGE_DAYS)
+        }) {
             push(Measure::Holdings, Decimal::from(p.holdings), p.reference);
             if let Some(w) = p.top_weight {
                 push(Measure::TopWeight, w, p.reference);

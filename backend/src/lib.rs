@@ -122,7 +122,9 @@ fn client_builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(5))
 }
 
-fn http_client() -> Result<reqwest::Client, reqwest::Error> {
+/// O cliente HTTP do app (o `User-Agent` genérico do Prumo, sem dado da
+/// pessoa). Público para o exemplo de calibração dos ETFs usar o mesmo.
+pub fn http_client() -> Result<reqwest::Client, reqwest::Error> {
     client_builder().build()
 }
 

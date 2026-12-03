@@ -887,3 +887,36 @@ fn the_universe_median_skips_stale_and_confidential_data() {
     assert_eq!(medians[&Measure::AgeYears].sample, 2);
     assert!(!medians.contains_key(&Measure::FeeEstimate));
 }
+
+#[test]
+fn a_feeder_etf_has_no_concentration_answer() {
+    let mut data = b3();
+    data.portfolio = Some(PortfolioStats {
+        reference: date!(2026 - 10 - 31),
+        net_assets: dec!(1000),
+        holdings: 2,
+        top_weight: Some(dec!(0.99)),
+        top10_weight: Some(dec!(1)),
+        lent_share: Decimal::ZERO,
+        government_share: Decimal::ZERO,
+        private_share: dec!(0.99),
+        fund_share: dec!(0.99),
+        confidential: false,
+    });
+    for rule in [
+        EtfRule::HoldingsMin,
+        EtfRule::TopWeightMax,
+        EtfRule::Top10Max,
+        EtfRule::GovernmentOnly,
+    ] {
+        let out = answer(rule, &data, TODAY);
+        assert_eq!(out.answer, None, "{rule:?}");
+        assert_eq!(out.evidence.reason, Some(Reason::FeederFund));
+        assert_eq!(out.evidence.facts[0].value, "0.99");
+    }
+    let universe = vec![UniverseEtf {
+        portfolio: data.portfolio,
+        ..UniverseEtf::default()
+    }];
+    assert!(universe_medians(&universe, TODAY).is_empty());
+}
