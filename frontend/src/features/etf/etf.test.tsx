@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Asset, AssetQuestionnaire, ChecklistQuestion } from "../../api/types";
 import { autoAnswer } from "../../test/autoAnswersFixtures";
 import type { StoredAsset } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { getDb } from "../../test/server";
+import { GuaranteesBand } from "./EtfNotes";
 import {
   etfScoreReading,
   guaranteesOf,
@@ -26,6 +27,7 @@ const baseQ: AssetQuestionnaire = {
   venue: "b3",
   options: ["stocks", "etf_broad", "etf_sector", "etf_fixed_income", "etf_crypto"],
   offer: false,
+  lending: null,
 };
 
 /** Um ETF fictício na carteira 1 (o banco falso). */
@@ -146,7 +148,7 @@ describe("aba Nota de um ETF", () => {
     expect(type).toHaveTextContent("ETF de índice amplo: está na lista de ETFs da B3. ETF da B3.");
     const band = within(dialog).getByRole("region", { name: "O que a regra garante" });
     expect(band).toHaveTextContent("Resolução CVM 175, Anexo V, art. 41");
-    expect(band).toHaveTextContent("emprestado a terceiros: dado ainda não disponível");
+    expect(band).toHaveTextContent("emprestado a terceiros: a carteira do fundo na CVM ainda não está no Prumo");
     const vehicle = within(dialog).getByRole("region", { name: "O veículo e o custo" });
     const holdings = within(dialog).getByRole("region", { name: "O que ele carrega" });
     expect(within(vehicle).getByRole("group", { name: /volume médio dos últimos 30 pregões/ })).toBeInTheDocument();
@@ -159,6 +161,24 @@ describe("aba Nota de um ETF", () => {
     const how = within(dialog).getByRole("region", { name: "Como ler o questionário" });
     expect(how).toHaveTextContent("1 Sim, 0 Não, 8 sem resposta: nota 1, peso 2 entre os ativos de Ações Nacionais.");
     expect(how).toHaveTextContent("não a qualidade das empresas dentro dele");
+  });
+
+  it("a faixa da regra mostra o emprestado da carteira da CVM; fora da B3, sem dado aberto", async () => {
+    seedEtf({
+      etf: {
+        venue: "b3",
+        evidence: "b3_list",
+        fund_name: "FICTICIO IBOVESPA FUNDO DE INDICE",
+        suggested: "etf_broad",
+        lending: { share: 0.042, reference: "2026-10-31" },
+      },
+    });
+    const { dialog } = await openNota();
+    const band = within(dialog).getByRole("region", { name: "O que a regra garante" });
+    expect(band).toHaveTextContent("Emprestado a terceiros: 4,2% da carteira em 10/2026.");
+    expect(band).toHaveTextContent("Fonte: carteira mensal do fundo na CVM (CDA)");
+    const us = render(<GuaranteesBand q={{ ...baseQ, venue: "us", etf: null }} />);
+    expect(us.container).toHaveTextContent("emprestado a terceiros: não há dado aberto para este mercado no Prumo");
   });
 
   it("o ETF respondido no de empresas avisa, mostra como fica e só troca ao confirmar", async () => {

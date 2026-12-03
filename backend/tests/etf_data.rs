@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use common::*;
 use prumo::config::Secret;
 use prumo::domain::asset_class::AssetClass;
-use prumo::domain::auto_answers::{EvidenceSource, Reason};
-use prumo::domain::etf_metrics::{answer, EtfRule, Measure, Venue};
+use prumo::domain::auto_answers::{AutoRule, EvidenceSource, Reason};
+use prumo::domain::etf_metrics::{answer, Measure, Venue, RULES};
 use prumo::etf_data::b3::{EtfDetail, EtfDirectory, EtfKind, ListPage, ListedEtf};
 use prumo::etf_data::tracking::PriceSources;
 use prumo::etf_data::{EtfBases, EtfDataService, B3_LIST_KEY, CVM_REGISTRY_KEY};
@@ -312,7 +312,7 @@ async fn the_rounds_read_cvm_b3_and_prices_and_the_b3_rules_answer() {
         Some(date!(2026 - 10 - 31))
     );
 
-    let fee = answer(EtfRule::FeeMax, &data, NOW.date());
+    let fee = answer(AutoRule::EtfFeeMax, &data, NOW.date());
     assert_eq!(fee.answer, Some(true), "{fee:?}");
     assert_eq!(fee.evidence.source, EvidenceSource::CvmExpenseEstimate);
     assert!(
@@ -320,19 +320,19 @@ async fn the_rounds_read_cvm_b3_and_prices_and_the_b3_rules_answer() {
         "{fee:?}"
     );
 
-    let assets = answer(EtfRule::NetAssetsMin, &data, NOW.date());
+    let assets = answer(AutoRule::EtfNetAssetsMin, &data, NOW.date());
     assert_eq!(assets.answer, Some(true));
-    let holdings = answer(EtfRule::HoldingsMin, &data, NOW.date());
+    let holdings = answer(AutoRule::EtfHoldingsMin, &data, NOW.date());
     assert_eq!(holdings.answer, Some(true), "{holdings:?}");
-    let top = answer(EtfRule::TopWeightMax, &data, NOW.date());
+    let top = answer(AutoRule::EtfTopWeightMax, &data, NOW.date());
     assert_eq!(top.answer, Some(true));
 
-    let tracking = answer(EtfRule::Tracking12m, &data, NOW.date());
+    let tracking = answer(AutoRule::EtfTracking12m, &data, NOW.date());
     assert_eq!(tracking.answer, Some(true), "{tracking:?}");
     assert_eq!(tracking.evidence.source, EvidenceSource::B3PriceTracking);
 
     // Giro: na B3 não há dado aberto.
-    let turnover = answer(EtfRule::TurnoverMax, &data, NOW.date());
+    let turnover = answer(AutoRule::EtfTurnoverMax, &data, NOW.date());
     assert_eq!(turnover.answer, None);
     assert_eq!(turnover.evidence.reason, Some(Reason::NoOpenData));
 
@@ -349,7 +349,9 @@ async fn the_rounds_read_cvm_b3_and_prices_and_the_b3_rules_answer() {
     // Papel fora da lista da B3: não é ETF.
     let other = db.store.etf_data_for("XPTO11", Venue::B3).await.unwrap();
     assert_eq!(
-        answer(EtfRule::FeeMax, &other, NOW.date()).evidence.reason,
+        answer(AutoRule::EtfFeeMax, &other, NOW.date())
+            .evidence
+            .reason,
         Some(Reason::NotAnEtf)
     );
 
@@ -401,7 +403,7 @@ async fn a_failing_source_is_recorded_and_the_others_go_on() {
     assert!(data.portfolio.is_some());
     assert!(data.net_assets.is_none());
     assert_eq!(
-        answer(EtfRule::NetAssetsMin, &data, NOW.date())
+        answer(AutoRule::EtfNetAssetsMin, &data, NOW.date())
             .evidence
             .reason,
         Some(Reason::NoCvmData)
@@ -518,7 +520,7 @@ async fn without_the_user_agent_nothing_goes_to_the_sec_and_the_rules_say_why() 
         Some("sem SEC_USER_AGENT")
     );
     let data = db.store.etf_data_for("TSTX", Venue::Us).await.unwrap();
-    for rule in EtfRule::ALL {
+    for rule in RULES {
         assert_eq!(
             answer(rule, &data, NOW.date()).evidence.reason,
             Some(Reason::SecDisabled)
@@ -554,31 +556,34 @@ async fn with_the_user_agent_the_sec_files_answer_the_us_rules() {
 
     let data = db.store.etf_data_for("TSTX", Venue::Us).await.unwrap();
     let today = NOW.date();
-    let fee = answer(EtfRule::FeeMax, &data, today);
+    let fee = answer(AutoRule::EtfFeeMax, &data, today);
     assert_eq!(fee.answer, Some(true), "{fee:?}");
     assert_eq!(fee.evidence.source, EvidenceSource::SecRiskReturn);
-    let tracking = answer(EtfRule::Tracking12m, &data, today);
+    let tracking = answer(AutoRule::EtfTracking12m, &data, today);
     assert_eq!(tracking.answer, Some(true), "{tracking:?}");
     assert_eq!(tracking.evidence.source, EvidenceSource::SecNcen);
     assert_eq!(
-        answer(EtfRule::NetAssetsMin, &data, today).answer,
+        answer(AutoRule::EtfNetAssetsMin, &data, today).answer,
         Some(true)
     );
     assert_eq!(
-        answer(EtfRule::HoldingsMin, &data, today).answer,
+        answer(AutoRule::EtfHoldingsMin, &data, today).answer,
         Some(true)
     );
     assert_eq!(
-        answer(EtfRule::TopWeightMax, &data, today).answer,
-        Some(true)
-    );
-    assert_eq!(answer(EtfRule::Top10Max, &data, today).answer, Some(true));
-    assert_eq!(
-        answer(EtfRule::TurnoverMax, &data, today).answer,
+        answer(AutoRule::EtfTopWeightMax, &data, today).answer,
         Some(true)
     );
     assert_eq!(
-        answer(EtfRule::GovernmentOnly, &data, today)
+        answer(AutoRule::EtfTop10Max, &data, today).answer,
+        Some(true)
+    );
+    assert_eq!(
+        answer(AutoRule::EtfTurnoverMax, &data, today).answer,
+        Some(true)
+    );
+    assert_eq!(
+        answer(AutoRule::EtfGovernmentOnly, &data, today)
             .evidence
             .reason,
         Some(Reason::NoOpenData)

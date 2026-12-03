@@ -1,21 +1,25 @@
 //! As regras automáticas do questionário de ETF (`docs/questionario-etf.md`).
 //!
-//! Os ids são o contrato entre as frentes do ETF (não renomeie). Esta frente
-//! calcula a **idade** (`etf_age_min`, o primeiro pregão no Yahoo para o ETF
-//! dos EUA) e o **volume** (`etf_volume_30d_min`, a COTAHIST da B3 e o volume do
-//! Yahoo × câmbio nos EUA). As outras ficam **sem resposta, com o motivo**
-//! ([`Reason::EtfDataPending`]) até a frente de dados entregar os leitores
-//! (registro e carteira da CVM, N-CEN, N-PORT e Risk/Return da SEC).
+//! Os ids são o contrato entre as frentes do ETF (não renomeie). Aqui ficam a
+//! **idade** (`etf_age_min`: o primeiro pregão no Yahoo para o ETF dos EUA, a
+//! constituição do fundo no registro da CVM para o da B3) e o **volume**
+//! (`etf_volume_30d_min`, a COTAHIST da B3 e o volume do Yahoo × câmbio nos
+//! EUA). As outras oito saem dos dados de ETF (registro, carteira e balancete
+//! da CVM, preço × índice, N-CEN, N-PORT e Risk/Return da SEC), em
+//! [`crate::domain::etf_metrics`] (`docs/dados-etf.md`). O BDR de ETF não tem
+//! esses dados abertos: fica sem resposta, com o motivo.
 //!
 //! Os limiares vêm de `domain::questionnaire::limits`.
 
 use time::Date;
 
 use super::{full_years, AutoRule, EvidenceSource, Fact, Outcome, Reason, Unit};
+use crate::domain::etf_metrics::{self, EtfData, Measure};
 use crate::domain::fundamentals::{Figure, Gap};
 use crate::domain::questionnaire::{limits, EtfVenue};
 
-/// A data em que o ETF começou a negociar e de onde ela veio.
+/// A data em que o ETF começou (o primeiro pregão no Yahoo, ou a constituição
+/// do fundo no registro da CVM) e de onde ela veio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Inception {
     pub date: Date,
@@ -31,6 +35,8 @@ pub struct IndexFundData {
     /// Volume médio diário dos últimos 30 pregões, em reais (nos EUA, o
     /// volume em dólar × o câmbio do dia).
     pub volume_30: Figure,
+    /// Os dados de ETF (`Store::etf_data_for`); `None` no BDR, que não os tem.
+    pub metrics: Option<EtfData>,
 }
 
 impl IndexFundData {
@@ -47,33 +53,41 @@ pub fn answer(rule: AutoRule, data: &IndexFundData, today: Date) -> Outcome {
     match rule {
         AutoRule::EtfAgeMin => age_rule(data, today),
         AutoRule::EtfVolume30dMin => volume_rule(data),
-        AutoRule::EtfFeeMax
-        | AutoRule::EtfTracking12m
-        | AutoRule::EtfNetAssetsMin
-        | AutoRule::EtfHoldingsMin
-        | AutoRule::EtfTopWeightMax
-        | AutoRule::EtfTop10Max
-        | AutoRule::EtfTurnoverMax
-        | AutoRule::EtfGovernmentOnly => Outcome::without_data(Reason::EtfDataPending),
+        rule if etf_metrics::RULES.contains(&rule) => match &data.metrics {
+            Some(metrics) => etf_metrics::answer(rule, metrics, today),
+            None => Outcome::without_data(Reason::NoOpenData),
+        },
         _ => Outcome::without_data(Reason::WrongKind),
     }
 }
 
-/// N4: negocia há pelo menos 3 anos. No ETF da B3 a data vem do registro da
-/// CVM (a frente de dados); até lá, sem resposta.
+/// N4: negocia há pelo menos 3 anos. Nos EUA, o primeiro pregão no Yahoo; na
+/// B3, a constituição do fundo no registro da CVM (a data do fundo, nunca a da
+/// classe), com a mediana dos ETFs da B3 ao lado. O BDR não tem a data aberta.
 fn age_rule(data: &IndexFundData, today: Date) -> Outcome {
     let Some(inception) = data.inception else {
-        let reason = match data.venue {
-            EtfVenue::Us => Reason::Pending,
-            EtfVenue::B3 | EtfVenue::Bdr => Reason::EtfDataPending,
+        let reason = match (data.venue, &data.metrics) {
+            (EtfVenue::Bdr, _) => Reason::NoOpenData,
+            (EtfVenue::B3, Some(m)) if !m.identified => Reason::NotAnEtf,
+            _ => Reason::Pending,
         };
         return Outcome::without_data(reason);
     };
     let age = full_years(inception.date, today);
-    let facts = vec![
-        Fact::date("primeiro pregão", inception.date),
-        Fact::number("anos negociando", age.into(), Unit::Years).key(),
+    let (since, years) = if inception.source == EvidenceSource::CvmFundRegistry {
+        ("constituição do fundo", "anos desde a constituição")
+    } else {
+        ("primeiro pregão", "anos negociando")
+    };
+    let mut facts = vec![
+        Fact::date(since, inception.date),
+        Fact::number(years, age.into(), Unit::Years).key(),
     ];
+    facts.extend(
+        data.metrics
+            .as_ref()
+            .and_then(|m| m.median_fact(Measure::AgeYears)),
+    );
     Outcome::yes_no(age >= limits::AGE_MIN_YEARS, inception.source, None, facts)
 }
 
@@ -124,6 +138,7 @@ pub fn is_etf(rule: AutoRule) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::etf_metrics::{Median, NetAssets, Venue};
     use rust_decimal::Decimal;
     use time::macros::date;
 
@@ -132,6 +147,7 @@ mod tests {
             venue,
             inception: None,
             volume_30: Figure::missing(Gap::InsufficientHistory),
+            metrics: None,
         }
     }
 
@@ -152,11 +168,40 @@ mod tests {
             source: EvidenceSource::YahooChart,
         });
         assert_eq!(age_rule(&d, today).answer, Some(true));
-        // ETF da B3 sem a data da CVM: sem resposta, dado ainda não disponível.
+        // ETF da B3 sem a data da CVM: buscando; fora da lista da B3: não é
+        // ETF; BDR: sem dado aberto.
+        let mut b3 = data(EtfVenue::B3);
+        assert_eq!(age_rule(&b3, today).evidence.reason, Some(Reason::Pending));
+        b3.metrics = Some(EtfData {
+            identified: false,
+            ..EtfData::empty(Venue::B3)
+        });
+        assert_eq!(age_rule(&b3, today).evidence.reason, Some(Reason::NotAnEtf));
         assert_eq!(
-            age_rule(&data(EtfVenue::B3), today).evidence.reason,
-            Some(Reason::EtfDataPending)
+            age_rule(&data(EtfVenue::Bdr), today).evidence.reason,
+            Some(Reason::NoOpenData)
         );
+        // Pela constituição na CVM, com a mediana dos ETFs da B3.
+        let metrics = b3.metrics.as_mut().unwrap();
+        metrics.identified = true;
+        metrics.medians.insert(
+            Measure::AgeYears,
+            Median {
+                value: Decimal::new(15, 1),
+                sample: 244,
+                reference: None,
+            },
+        );
+        b3.inception = Some(Inception {
+            date: date!(2008 - 11 - 19),
+            source: EvidenceSource::CvmFundRegistry,
+        });
+        let old = age_rule(&b3, today);
+        assert_eq!(old.answer, Some(true));
+        assert_eq!(old.evidence.source, EvidenceSource::CvmFundRegistry);
+        assert_eq!(old.evidence.facts[0].label, "constituição do fundo");
+        assert_eq!(old.evidence.facts[1].value, "18");
+        assert_eq!(old.evidence.facts[2].value, "1.5");
     }
 
     #[test]
@@ -183,17 +228,30 @@ mod tests {
     }
 
     #[test]
-    fn the_rules_of_the_data_front_wait_with_the_reason() {
-        let d = data(EtfVenue::B3);
-        for rule in RULES {
-            let outcome = answer(rule, &d, date!(2026 - 12 - 02));
-            if !matches!(rule, AutoRule::EtfAgeMin | AutoRule::EtfVolume30dMin) {
-                assert_eq!(outcome.answer, None, "{rule:?}");
-                assert_eq!(outcome.evidence.reason, Some(Reason::EtfDataPending));
-            }
+    fn the_data_rules_answer_from_the_etf_data() {
+        let today = date!(2026 - 12 - 02);
+        // BDR: sem os dados abertos, cada regra diz o motivo.
+        let bdr = data(EtfVenue::Bdr);
+        for rule in etf_metrics::RULES {
+            let outcome = answer(rule, &bdr, today);
+            assert_eq!(outcome.answer, None, "{rule:?}");
+            assert_eq!(outcome.evidence.reason, Some(Reason::NoOpenData));
         }
+        // B3 com o patrimônio da CVM: a regra de dados responde.
+        let mut b3 = data(EtfVenue::B3);
+        b3.metrics = Some(EtfData {
+            identified: true,
+            net_assets: Some(NetAssets {
+                value: Decimal::from(17_000_000_000_i64),
+                on: date!(2026 - 11 - 28),
+            }),
+            ..EtfData::empty(Venue::B3)
+        });
+        let assets = answer(AutoRule::EtfNetAssetsMin, &b3, today);
+        assert_eq!(assets.answer, Some(true));
+        assert_eq!(assets.evidence.source, EvidenceSource::CvmFundRegistry);
         assert_eq!(
-            answer(AutoRule::RoeAverage5yAbove10, &d, date!(2026 - 12 - 02))
+            answer(AutoRule::RoeAverage5yAbove10, &b3, today)
                 .evidence
                 .reason,
             Some(Reason::WrongKind)

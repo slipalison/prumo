@@ -14,7 +14,7 @@
 //! - **Onde o ativo fica** ([`median`], [`distribution`]): a mediana dos ETFs
 //!   da B3 de cada medida vai junto da evidência.
 //!
-//! Cada regra ([`EtfRule`]) devolve Sim, Não ou sem resposta com o motivo, e a
+//! Cada regra ([`RULES`]) devolve Sim, Não ou sem resposta com o motivo, e a
 //! evidência no formato de `domain::auto_answers` ([`Outcome`]). Os limiares
 //! são os das perguntas do Prumo (`docs/dados-etf.md`, calibrados pela
 //! distribuição dos ETFs da B3).
@@ -25,33 +25,23 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use time::{Date, Month};
 
-use super::auto_answers::{Evidence, EvidenceSource, Fact, Outcome, Period, Reason, Unit};
+use super::auto_answers::{
+    AutoRule, Evidence, EvidenceSource, Fact, Outcome, Period, Reason, Unit,
+};
 use super::fundamentals::fold;
+use super::questionnaire::limits;
 
 #[cfg(test)]
 mod tests;
 
 // ---------------------------------------------------------------------------
-// Limiares das perguntas (proposta §2, calibrados em `docs/dados-etf.md`).
+// Limites das contas. Os limiares das perguntas estão em
+// `domain::questionnaire::limits` (calibração em `docs/dados-etf.md`).
 
-/// N1: taxa total de no máximo 0,50% ao ano.
-pub const FEE_MAX: Decimal = Decimal::from_parts(5, 0, 0, false, 3);
 /// A tolerância da estimativa pela despesa contábil, medida contra a taxa
 /// declarada (`docs/dados-etf.md`): estimativa a até 0,05 p.p. do limiar fica
 /// sem resposta (a diferença do método pode virar o lado da resposta).
 pub const FEE_ESTIMATE_TOLERANCE: Decimal = Decimal::from_parts(5, 0, 0, false, 4);
-/// N2: nos últimos 12 meses, no máximo 1 p.p. atrás do índice.
-pub const TRACKING_MAX_GAP: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
-/// N3: patrimônio acima de 100 milhões (reais na B3, dólares nos EUA).
-pub const NET_ASSETS_MIN: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
-/// A1: pelo menos 50 ativos.
-pub const HOLDINGS_MIN: u32 = 50;
-/// A2/B3: o maior ativo pesa no máximo 20% (UCITS, art. 53).
-pub const TOP_WEIGHT_MAX: Decimal = Decimal::from_parts(20, 0, 0, false, 2);
-/// A3: os 10 maiores somam no máximo 50%.
-pub const TOP10_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
-/// B4: giro da carteira de no máximo 50% no ano.
-pub const TURNOVER_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
 /// Mais que isto da carteira em cotas de outro fundo: o ETF é alimentador
 /// (o IVVB11 compra o fundo de S&P 500 no exterior) e a carteira aberta tem 1
 /// ou 2 posições; a concentração de verdade é a do fundo de fora.
@@ -83,75 +73,19 @@ pub const MAX_TRACKING_AGE_DAYS: i64 = 10;
 // ---------------------------------------------------------------------------
 // As regras.
 
-/// Uma regra automática do questionário de ETF. O código ([`EtfRule::code`])
-/// é o id do contrato entre as frentes (não renomear).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum EtfRule {
-    FeeMax,
-    Tracking12m,
-    NetAssetsMin,
-    HoldingsMin,
-    TopWeightMax,
-    Top10Max,
-    TurnoverMax,
-    GovernmentOnly,
-}
-
-impl EtfRule {
-    pub const ALL: [EtfRule; 8] = [
-        EtfRule::FeeMax,
-        EtfRule::Tracking12m,
-        EtfRule::NetAssetsMin,
-        EtfRule::HoldingsMin,
-        EtfRule::TopWeightMax,
-        EtfRule::Top10Max,
-        EtfRule::TurnoverMax,
-        EtfRule::GovernmentOnly,
-    ];
-
-    pub fn code(self) -> &'static str {
-        match self {
-            EtfRule::FeeMax => "etf_fee_max",
-            EtfRule::Tracking12m => "etf_tracking_12m",
-            EtfRule::NetAssetsMin => "etf_net_assets_min",
-            EtfRule::HoldingsMin => "etf_holdings_min",
-            EtfRule::TopWeightMax => "etf_top_weight_max",
-            EtfRule::Top10Max => "etf_top10_max",
-            EtfRule::TurnoverMax => "etf_turnover_max",
-            EtfRule::GovernmentOnly => "etf_government_only",
-        }
-    }
-
-    pub fn parse(code: &str) -> Option<Self> {
-        EtfRule::ALL.into_iter().find(|r| r.code() == code)
-    }
-
-    /// A regra em linguagem comum (Ajustes › Critérios: "Responde sozinha: …").
-    pub fn label(self) -> &'static str {
-        match self {
-            EtfRule::FeeMax => {
-                "Taxa de no máximo 0,50% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
-            }
-            EtfRule::Tracking12m => {
-                "Nos últimos 12 meses, no máximo 1 p.p. atrás do índice (EUA: N-CEN da SEC; B3: pelo preço de fechamento)"
-            }
-            EtfRule::NetAssetsMin => {
-                "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)"
-            }
-            EtfRule::HoldingsMin => "Pelo menos 50 ativos na carteira (CDA da CVM ou N-PORT da SEC)",
-            EtfRule::TopWeightMax => {
-                "O maior ativo pesa no máximo 20% (CDA da CVM ou N-PORT da SEC)"
-            }
-            EtfRule::Top10Max => "Os 10 maiores somam no máximo 50% (CDA da CVM ou N-PORT da SEC)",
-            EtfRule::TurnoverMax => {
-                "Giro da carteira de no máximo 50% no último ano (prospecto na SEC; na B3 não há dado aberto)"
-            }
-            EtfRule::GovernmentOnly => {
-                "Carteira só de títulos públicos federais (CDA da CVM; compromissada e caixa não contam como crédito privado)"
-            }
-        }
-    }
-}
+/// As regras de ETF que saem destes dados (as outras duas, idade e volume,
+/// ficam em `domain::auto_answers::etf`). Os ids são o contrato entre as
+/// frentes.
+pub const RULES: [AutoRule; 8] = [
+    AutoRule::EtfFeeMax,
+    AutoRule::EtfTracking12m,
+    AutoRule::EtfNetAssetsMin,
+    AutoRule::EtfHoldingsMin,
+    AutoRule::EtfTopWeightMax,
+    AutoRule::EtfTop10Max,
+    AutoRule::EtfTurnoverMax,
+    AutoRule::EtfGovernmentOnly,
+];
 
 // ---------------------------------------------------------------------------
 // O que as regras leem.
@@ -218,6 +152,31 @@ pub struct Median {
     pub value: Decimal,
     pub sample: u32,
     pub reference: Option<Date>,
+}
+
+/// Quanto da carteira do ETF da B3 está emprestado a terceiros, na carteira
+/// mensal da CVM (CDA): vai na faixa "O que a regra garante", fora da nota.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lending {
+    /// Fração do patrimônio (0,05 = 5%).
+    pub share: Decimal,
+    /// O mês da carteira.
+    pub reference: Date,
+}
+
+/// O emprestado de uma carteira, se ela serve: com posição confidencial a
+/// conta fica incompleta, e carteira com mais de [`MAX_PORTFOLIO_AGE_DAYS`]
+/// dias já não diz o de hoje.
+pub fn lending(
+    reference: Date,
+    lent_share: Decimal,
+    confidential: bool,
+    today: Date,
+) -> Option<Lending> {
+    (!confidential && !too_old(reference, today, MAX_PORTFOLIO_AGE_DAYS)).then_some(Lending {
+        share: lent_share,
+        reference,
+    })
 }
 
 /// O patrimônio, na moeda do lugar (reais na B3, dólares nos EUA).
@@ -387,8 +346,10 @@ impl EtfData {
         number(label, value.round_dp(2), unit)
     }
 
-    /// "a mediana dos ETFs da B3 é X" (onde o ativo fica), quando há.
-    fn median_fact(&self, measure: Measure) -> Option<Fact> {
+    /// "a mediana dos ETFs da B3 é X" (onde o ativo fica), quando há. A
+    /// regra de idade (`domain::auto_answers::etf`) usa a de
+    /// [`Measure::AgeYears`].
+    pub fn median_fact(&self, measure: Measure) -> Option<Fact> {
         let m = self.medians.get(&measure)?;
         let value = match measure.unit() {
             Unit::Percent => m.value.round_dp(6),
@@ -403,18 +364,15 @@ impl EtfData {
     }
 }
 
-/// A idade do ETF da B3 pelo registro da CVM (a data do fundo, nunca a da
-/// classe), para a regra de idade da outra frente.
-pub fn cvm_age(data: &EtfData, today: Date) -> Option<(Date, i32)> {
-    let since = data.constituted_on?;
-    Some((since, super::auto_answers::full_years(since, today)))
-}
-
 // ---------------------------------------------------------------------------
 // Respostas.
 
-/// A resposta de `rule` para o ETF hoje.
-pub fn answer(rule: EtfRule, data: &EtfData, today: Date) -> Outcome {
+/// A resposta de `rule` para o ETF hoje (regra que não é destes dados: sem
+/// resposta, `wrong_kind`).
+pub fn answer(rule: AutoRule, data: &EtfData, today: Date) -> Outcome {
+    if !RULES.contains(&rule) {
+        return Outcome::without_data(Reason::WrongKind);
+    }
     if data.venue == Venue::Us && data.sec_disabled {
         return Outcome::without_data(Reason::SecDisabled);
     }
@@ -422,20 +380,21 @@ pub fn answer(rule: EtfRule, data: &EtfData, today: Date) -> Outcome {
         return Outcome::without_data(Reason::NotAnEtf);
     }
     match rule {
-        EtfRule::FeeMax => fee_rule(data, today),
-        EtfRule::Tracking12m => tracking_rule(data, today),
-        EtfRule::NetAssetsMin => net_assets_rule(data, today),
-        EtfRule::HoldingsMin => holdings_rule(data, today),
-        EtfRule::TopWeightMax => top_weight_rule(data, today),
-        EtfRule::Top10Max => top10_rule(data, today),
-        EtfRule::TurnoverMax => turnover_rule(data, today),
-        EtfRule::GovernmentOnly => government_rule(data, today),
+        AutoRule::EtfFeeMax => fee_rule(data, today),
+        AutoRule::EtfTracking12m => tracking_rule(data, today),
+        AutoRule::EtfNetAssetsMin => net_assets_rule(data, today),
+        AutoRule::EtfHoldingsMin => holdings_rule(data, today),
+        AutoRule::EtfTopWeightMax => top_weight_rule(data, today),
+        AutoRule::EtfTop10Max => top10_rule(data, today),
+        AutoRule::EtfTurnoverMax => turnover_rule(data, today),
+        AutoRule::EtfGovernmentOnly => government_rule(data, today),
+        _ => Outcome::without_data(Reason::WrongKind),
     }
 }
 
 /// As respostas de todas as regras.
-pub fn answers(data: &EtfData, today: Date) -> Vec<(EtfRule, Outcome)> {
-    EtfRule::ALL
+pub fn answers(data: &EtfData, today: Date) -> Vec<(AutoRule, Outcome)> {
+    RULES
         .into_iter()
         .map(|rule| (rule, answer(rule, data, today)))
         .collect()
@@ -582,10 +541,10 @@ fn fee_rule(data: &EtfData, today: Date) -> Outcome {
             if too_old(e.to, today, max_age) {
                 return blank(Reason::StaleData, source, period, facts);
             }
-            if (e.rate - FEE_MAX).abs() <= FEE_ESTIMATE_TOLERANCE {
+            if (e.rate - limits::FEE_MAX).abs() <= FEE_ESTIMATE_TOLERANCE {
                 return blank(Reason::EstimateNearThreshold, source, period, facts);
             }
-            yes_no(e.rate <= FEE_MAX, source, period, facts)
+            yes_no(e.rate <= limits::FEE_MAX, source, period, facts)
         }
         (
             Venue::Us,
@@ -615,7 +574,7 @@ fn fee_rule(data: &EtfData, today: Date) -> Outcome {
             if too_old(filed, today, MAX_ANNUAL_SEC_AGE_DAYS) {
                 return blank(Reason::StaleData, source, period, facts);
             }
-            yes_no(rate <= FEE_MAX, source, period, facts)
+            yes_no(rate <= limits::FEE_MAX, source, period, facts)
         }
         (Venue::B3, _) => {
             let mut facts = vec![text("onde confirmar", FEE_WHERE_TO_CONFIRM)];
@@ -663,7 +622,12 @@ fn tracking_rule(data: &EtfData, today: Date) -> Outcome {
             if too_old(t.to, today, MAX_TRACKING_AGE_DAYS) {
                 return blank(Reason::StaleData, source, period, facts);
             }
-            yes_no(difference >= -TRACKING_MAX_GAP, source, period, facts)
+            yes_no(
+                difference >= -limits::TRACKING_GAP_MAX,
+                source,
+                period,
+                facts,
+            )
         }
         Some(Tracking::Reported {
             difference,
@@ -691,7 +655,12 @@ fn tracking_rule(data: &EtfData, today: Date) -> Outcome {
             if too_old(*report_date, today, MAX_ANNUAL_SEC_AGE_DAYS) {
                 return blank(Reason::StaleData, source, period, facts);
             }
-            yes_no(*difference >= -TRACKING_MAX_GAP, source, period, facts)
+            yes_no(
+                *difference >= -limits::TRACKING_GAP_MAX,
+                source,
+                period,
+                facts,
+            )
         }
         Some(Tracking::Unavailable {
             reason,
@@ -738,7 +707,7 @@ fn net_assets_rule(data: &EtfData, today: Date) -> Outcome {
     if too_old(n.on, today, max_age) {
         return blank(Reason::StaleData, source, day(n.on), facts);
     }
-    yes_no(n.value > NET_ASSETS_MIN, source, day(n.on), facts)
+    yes_no(n.value > limits::NET_ASSETS_MIN, source, day(n.on), facts)
 }
 
 fn portfolio_source(data: &EtfData) -> EvidenceSource {
@@ -801,7 +770,7 @@ fn holdings_rule(data: &EtfData, today: Date) -> Outcome {
     let mut facts = vec![key(holdings_fact(&p))];
     push_median(&mut facts, data, Measure::Holdings);
     yes_no(
-        p.holdings >= HOLDINGS_MIN,
+        p.holdings >= limits::HOLDINGS_MIN,
         portfolio_source(data),
         day(p.reference),
         facts,
@@ -827,7 +796,12 @@ fn top_weight_rule(data: &EtfData, today: Date) -> Outcome {
         holdings_fact(&p),
     ];
     push_median(&mut facts, data, Measure::TopWeight);
-    yes_no(top <= TOP_WEIGHT_MAX, source, day(p.reference), facts)
+    yes_no(
+        top <= limits::TOP_WEIGHT_MAX,
+        source,
+        day(p.reference),
+        facts,
+    )
 }
 
 fn top10_rule(data: &EtfData, today: Date) -> Outcome {
@@ -849,7 +823,7 @@ fn top10_rule(data: &EtfData, today: Date) -> Outcome {
         holdings_fact(&p),
     ];
     push_median(&mut facts, data, Measure::Top10Weight);
-    yes_no(top10 <= TOP10_MAX, source, day(p.reference), facts)
+    yes_no(top10 <= limits::TOP10_MAX, source, day(p.reference), facts)
 }
 
 fn turnover_rule(data: &EtfData, today: Date) -> Outcome {
@@ -869,7 +843,7 @@ fn turnover_rule(data: &EtfData, today: Date) -> Outcome {
     if too_old(t.filed, today, MAX_ANNUAL_SEC_AGE_DAYS) {
         return blank(Reason::StaleData, source, period, facts);
     }
-    yes_no(t.rate <= TURNOVER_MAX, source, period, facts)
+    yes_no(t.rate <= limits::TURNOVER_MAX, source, period, facts)
 }
 
 fn government_rule(data: &EtfData, today: Date) -> Outcome {

@@ -60,7 +60,7 @@ fn with_median(mut data: EtfData, measure: Measure, value: Decimal) -> EtfData {
 
 #[test]
 fn rule_codes_are_the_contract_ids() {
-    let codes: Vec<&str> = EtfRule::ALL.iter().map(|r| r.code()).collect();
+    let codes: Vec<&str> = RULES.iter().map(|r| r.code()).collect();
     assert_eq!(
         codes,
         [
@@ -74,11 +74,14 @@ fn rule_codes_are_the_contract_ids() {
             "etf_government_only"
         ]
     );
-    for rule in EtfRule::ALL {
-        assert_eq!(EtfRule::parse(rule.code()), Some(rule));
+    for rule in RULES {
+        assert_eq!(AutoRule::parse(rule.code()), Some(rule));
         assert!(!rule.label().is_empty());
     }
-    assert_eq!(EtfRule::parse("etf_age_min"), None);
+    assert_eq!(
+        answer(AutoRule::EtfAgeMin, &b3(), TODAY).evidence.reason,
+        Some(Reason::WrongKind)
+    );
     for m in Measure::ALL {
         assert_eq!(Measure::parse(m.code()), Some(m));
     }
@@ -107,7 +110,7 @@ fn net_assets_answers_with_where_the_etf_stands() {
         value: dec!(16_980_000_000),
         on: date!(2026 - 11 - 30),
     });
-    let o = answer(EtfRule::NetAssetsMin, &data, TODAY);
+    let o = answer(AutoRule::EtfNetAssetsMin, &data, TODAY);
     assert_eq!(o.answer, Some(true));
     assert_eq!(o.evidence.source, EvidenceSource::CvmFundRegistry);
     assert_eq!(fact(&o, "patrimônio").unit, Unit::Brl);
@@ -124,18 +127,20 @@ fn net_assets_answers_with_where_the_etf_stands() {
         on: date!(2026 - 11 - 30),
     });
     assert_eq!(
-        answer(EtfRule::NetAssetsMin, &data, TODAY).answer,
+        answer(AutoRule::EtfNetAssetsMin, &data, TODAY).answer,
         Some(false)
     );
     data.net_assets = Some(NetAssets {
         value: dec!(400_000_000),
         on: date!(2026 - 05 - 31),
     });
-    let stale = answer(EtfRule::NetAssetsMin, &data, TODAY);
+    let stale = answer(AutoRule::EtfNetAssetsMin, &data, TODAY);
     assert_eq!(stale.evidence.reason, Some(Reason::StaleData));
     data.net_assets = None;
     assert_eq!(
-        answer(EtfRule::NetAssetsMin, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfNetAssetsMin, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::NoCvmData)
     );
 
@@ -144,7 +149,7 @@ fn net_assets_answers_with_where_the_etf_stands() {
         value: dec!(881_268_883_563.93),
         on: date!(2026 - 09 - 30),
     });
-    let o = answer(EtfRule::NetAssetsMin, &usd, TODAY);
+    let o = answer(AutoRule::EtfNetAssetsMin, &usd, TODAY);
     assert_eq!(o.answer, Some(true));
     assert_eq!(o.evidence.source, EvidenceSource::SecNport);
     assert_eq!(fact(&o, "patrimônio").unit, Unit::Usd);
@@ -155,14 +160,14 @@ fn concentration_rules_read_the_portfolio() {
     let mut data = with_median(b3(), Measure::Top10Weight, dec!(0.61));
     data.portfolio = Some(stats(77, dec!(0.0969), dec!(0.5321)));
     assert_eq!(
-        answer(EtfRule::HoldingsMin, &data, TODAY).answer,
+        answer(AutoRule::EtfHoldingsMin, &data, TODAY).answer,
         Some(true)
     );
     assert_eq!(
-        answer(EtfRule::TopWeightMax, &data, TODAY).answer,
+        answer(AutoRule::EtfTopWeightMax, &data, TODAY).answer,
         Some(true)
     );
-    let top10 = answer(EtfRule::Top10Max, &data, TODAY);
+    let top10 = answer(AutoRule::EtfTop10Max, &data, TODAY);
     assert_eq!(top10.answer, Some(false));
     assert_eq!(top10.evidence.source, EvidenceSource::CvmPortfolio);
     assert_eq!(fact(&top10, "10 maiores").value, "0.5321");
@@ -170,11 +175,11 @@ fn concentration_rules_read_the_portfolio() {
 
     data.portfolio = Some(stats(12, dec!(0.25), dec!(0.95)));
     assert_eq!(
-        answer(EtfRule::HoldingsMin, &data, TODAY).answer,
+        answer(AutoRule::EtfHoldingsMin, &data, TODAY).answer,
         Some(false)
     );
     assert_eq!(
-        answer(EtfRule::TopWeightMax, &data, TODAY).answer,
+        answer(AutoRule::EtfTopWeightMax, &data, TODAY).answer,
         Some(false)
     );
 
@@ -182,14 +187,16 @@ fn concentration_rules_read_the_portfolio() {
     confidential.confidential = true;
     data.portfolio = Some(confidential);
     assert_eq!(
-        answer(EtfRule::HoldingsMin, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfHoldingsMin, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::ConfidentialPortfolio)
     );
     let mut old = stats(80, dec!(0.1), dec!(0.4));
     old.reference = date!(2026 - 05 - 31);
     data.portfolio = Some(old);
     assert_eq!(
-        answer(EtfRule::Top10Max, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTop10Max, &data, TODAY).evidence.reason,
         Some(Reason::StaleData)
     );
     let mut empty = stats(0, Decimal::ZERO, Decimal::ZERO);
@@ -197,16 +204,20 @@ fn concentration_rules_read_the_portfolio() {
     empty.top10_weight = None;
     data.portfolio = Some(empty);
     assert_eq!(
-        answer(EtfRule::TopWeightMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTopWeightMax, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::MissingFigure)
     );
     assert_eq!(
-        answer(EtfRule::Top10Max, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTop10Max, &data, TODAY).evidence.reason,
         Some(Reason::MissingFigure)
     );
     data.portfolio = None;
     assert_eq!(
-        answer(EtfRule::HoldingsMin, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfHoldingsMin, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::NoCvmData)
     );
 }
@@ -219,16 +230,16 @@ fn government_only_admits_repo_and_cash_but_not_credit() {
     p.private_share = dec!(0.002);
     data.portfolio = Some(p);
     assert_eq!(
-        answer(EtfRule::GovernmentOnly, &data, TODAY).answer,
+        answer(AutoRule::EtfGovernmentOnly, &data, TODAY).answer,
         Some(true)
     );
     p.government_share = dec!(0.7);
     p.private_share = dec!(0.3);
     data.portfolio = Some(p);
-    let o = answer(EtfRule::GovernmentOnly, &data, TODAY);
+    let o = answer(AutoRule::EtfGovernmentOnly, &data, TODAY);
     assert_eq!(o.answer, Some(false));
     assert!(fact(&o, "crédito privado").key);
-    let o = answer(EtfRule::GovernmentOnly, &us(), TODAY);
+    let o = answer(AutoRule::EtfGovernmentOnly, &us(), TODAY);
     assert_eq!(o.evidence.reason, Some(Reason::NoOpenData));
 }
 
@@ -248,7 +259,7 @@ fn estimate(rate: Decimal) -> FeeEstimate {
 fn fee_estimate_answers_outside_the_tolerance_band_only() {
     let mut data = with_median(b3(), Measure::FeeEstimate, dec!(0.0045));
     data.fee = Some(Fee::Estimate(estimate(dec!(0.00198))));
-    let o = answer(EtfRule::FeeMax, &data, TODAY);
+    let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
     assert_eq!(o.answer, Some(true));
     assert_eq!(o.evidence.source, EvidenceSource::CvmExpenseEstimate);
     assert_eq!(fact(&o, "taxa estimada").value, "0.00198");
@@ -264,11 +275,14 @@ fn fee_estimate_answers_outside_the_tolerance_band_only() {
     );
 
     data.fee = Some(Fee::Estimate(estimate(dec!(0.0060))));
-    assert_eq!(answer(EtfRule::FeeMax, &data, TODAY).answer, Some(false));
+    assert_eq!(
+        answer(AutoRule::EtfFeeMax, &data, TODAY).answer,
+        Some(false)
+    );
     // A até 0,05 p.p. do limiar, para os dois lados: sem resposta.
     for near in [dec!(0.0046), dec!(0.0050), dec!(0.0055)] {
         data.fee = Some(Fee::Estimate(estimate(near)));
-        let o = answer(EtfRule::FeeMax, &data, TODAY);
+        let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
         assert_eq!(o.answer, None, "{near}");
         assert_eq!(o.evidence.reason, Some(Reason::EstimateNearThreshold));
         assert_eq!(
@@ -280,11 +294,11 @@ fn fee_estimate_answers_outside_the_tolerance_band_only() {
     old.to = date!(2024 - 03 - 31);
     data.fee = Some(Fee::Estimate(old));
     assert_eq!(
-        answer(EtfRule::FeeMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfFeeMax, &data, TODAY).evidence.reason,
         Some(Reason::StaleData)
     );
     data.fee = None;
-    let o = answer(EtfRule::FeeMax, &data, TODAY);
+    let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
     assert_eq!(o.evidence.reason, Some(Reason::NoLedgerData));
     assert_eq!(fact(&o, "onde confirmar").value, FEE_WHERE_TO_CONFIRM);
 }
@@ -296,7 +310,7 @@ fn fee_of_a_fund_of_funds_warns_the_foreign_fee_is_out() {
     let mut p = stats(1, dec!(0.998), dec!(0.998));
     p.fund_share = dec!(0.998);
     data.portfolio = Some(p);
-    let o = answer(EtfRule::FeeMax, &data, TODAY);
+    let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
     assert!(fact(&o, "atenção").value.contains("outro fundo"));
 }
 
@@ -314,11 +328,11 @@ fn us_fee_and_turnover_come_from_the_prospectus() {
         period_end: Some(date!(2026 - 03 - 31)),
         filed: date!(2026 - 07 - 27),
     });
-    let fee = answer(EtfRule::FeeMax, &data, TODAY);
+    let fee = answer(AutoRule::EtfFeeMax, &data, TODAY);
     assert_eq!(fee.answer, Some(true));
     assert_eq!(fee.evidence.source, EvidenceSource::SecRiskReturn);
     assert_eq!(
-        answer(EtfRule::TurnoverMax, &data, TODAY).answer,
+        answer(AutoRule::EtfTurnoverMax, &data, TODAY).answer,
         Some(true)
     );
     data.fee = Some(Fee::Declared {
@@ -332,11 +346,11 @@ fn us_fee_and_turnover_come_from_the_prospectus() {
         period_end: None,
         filed: date!(2026 - 07 - 27),
     });
-    let fee = answer(EtfRule::FeeMax, &data, TODAY);
+    let fee = answer(AutoRule::EtfFeeMax, &data, TODAY);
     assert_eq!(fee.answer, Some(false));
     assert!(fact(&fee, "taxa total líquida").key);
     assert_eq!(
-        answer(EtfRule::TurnoverMax, &data, TODAY).answer,
+        answer(AutoRule::EtfTurnoverMax, &data, TODAY).answer,
         Some(false)
     );
     data.fee = Some(Fee::Declared {
@@ -351,25 +365,31 @@ fn us_fee_and_turnover_come_from_the_prospectus() {
         filed: date!(2024 - 07 - 27),
     });
     assert_eq!(
-        answer(EtfRule::FeeMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfFeeMax, &data, TODAY).evidence.reason,
         Some(Reason::StaleData)
     );
     assert_eq!(
-        answer(EtfRule::TurnoverMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTurnoverMax, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::StaleData)
     );
     data.fee = None;
     data.turnover = None;
     assert_eq!(
-        answer(EtfRule::FeeMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfFeeMax, &data, TODAY).evidence.reason,
         Some(Reason::NoSecData)
     );
     assert_eq!(
-        answer(EtfRule::TurnoverMax, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTurnoverMax, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::NoSecData)
     );
     assert_eq!(
-        answer(EtfRule::TurnoverMax, &b3(), TODAY).evidence.reason,
+        answer(AutoRule::EtfTurnoverMax, &b3(), TODAY)
+            .evidence
+            .reason,
         Some(Reason::NoOpenData)
     );
 }
@@ -384,7 +404,7 @@ fn tracking_by_closing_price_says_so() {
         etf_return: dec!(0.3473),
         index_return: dec!(0.3395),
     }));
-    let o = answer(EtfRule::Tracking12m, &data, TODAY);
+    let o = answer(AutoRule::EtfTracking12m, &data, TODAY);
     assert_eq!(o.answer, Some(true));
     assert_eq!(o.evidence.source, EvidenceSource::B3PriceTracking);
     assert!(fact(&o, "diferença para o índice (pelo preço de fechamento)").key);
@@ -401,7 +421,7 @@ fn tracking_by_closing_price_says_so() {
         index_return: dec!(0.125),
     }));
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).answer,
+        answer(AutoRule::EtfTracking12m, &data, TODAY).answer,
         Some(false)
     );
     data.tracking = Some(Tracking::Price(PriceTracking {
@@ -412,19 +432,23 @@ fn tracking_by_closing_price_says_so() {
         index_return: dec!(0.1),
     }));
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTracking12m, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::StaleData)
     );
     data.tracking = Some(Tracking::Unavailable {
         reason: Reason::IndexNotOpen,
         index_label: Some("IMA-B (ANBIMA)".into()),
     });
-    let o = answer(EtfRule::Tracking12m, &data, TODAY);
+    let o = answer(AutoRule::EtfTracking12m, &data, TODAY);
     assert_eq!(o.evidence.reason, Some(Reason::IndexNotOpen));
     assert_eq!(fact(&o, "índice").value, "IMA-B (ANBIMA)");
     data.tracking = None;
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTracking12m, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::Pending)
     );
 }
@@ -438,7 +462,7 @@ fn us_tracking_is_what_the_fund_reports() {
         report_date: date!(2026 - 03 - 31),
         is_index: Some(true),
     });
-    let o = answer(EtfRule::Tracking12m, &data, TODAY);
+    let o = answer(AutoRule::EtfTracking12m, &data, TODAY);
     assert_eq!(o.answer, Some(true));
     assert_eq!(o.evidence.source, EvidenceSource::SecNcen);
     assert_eq!(fact(&o, "erro de aderência").value, "0.0003");
@@ -449,7 +473,7 @@ fn us_tracking_is_what_the_fund_reports() {
         is_index: Some(true),
     });
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).answer,
+        answer(AutoRule::EtfTracking12m, &data, TODAY).answer,
         Some(false)
     );
     data.tracking = Some(Tracking::Reported {
@@ -459,7 +483,9 @@ fn us_tracking_is_what_the_fund_reports() {
         is_index: Some(false),
     });
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTracking12m, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::NotAnIndexFund)
     );
     data.tracking = Some(Tracking::Reported {
@@ -469,12 +495,16 @@ fn us_tracking_is_what_the_fund_reports() {
         is_index: None,
     });
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTracking12m, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::StaleData)
     );
     data.tracking = None;
     assert_eq!(
-        answer(EtfRule::Tracking12m, &data, TODAY).evidence.reason,
+        answer(AutoRule::EtfTracking12m, &data, TODAY)
+            .evidence
+            .reason,
         Some(Reason::NoSecData)
     );
 }
@@ -821,12 +851,21 @@ fn distribution_has_quartiles_and_median() {
 }
 
 #[test]
-fn the_age_is_the_fund_constitution() {
+fn the_age_median_is_a_fact_for_the_age_rule() {
     let mut data = b3();
-    assert_eq!(cvm_age(&data, TODAY), None);
-    data.constituted_on = Some(date!(2008 - 11 - 19));
-    assert_eq!(cvm_age(&data, TODAY), Some((date!(2008 - 11 - 19), 18)));
-    let _: HashMap<Measure, Median> = data.medians;
+    data.medians.clear();
+    assert_eq!(data.median_fact(Measure::AgeYears), None);
+    data.medians.insert(
+        Measure::AgeYears,
+        Median {
+            value: dec!(1.54),
+            sample: 244,
+            reference: None,
+        },
+    );
+    let fact = data.median_fact(Measure::AgeYears).unwrap();
+    assert_eq!(fact.label, "mediana dos ETFs da B3 (244 ETFs)");
+    assert_eq!(fact.value, "1.5");
 }
 
 #[test]
@@ -904,10 +943,10 @@ fn a_feeder_etf_has_no_concentration_answer() {
         confidential: false,
     });
     for rule in [
-        EtfRule::HoldingsMin,
-        EtfRule::TopWeightMax,
-        EtfRule::Top10Max,
-        EtfRule::GovernmentOnly,
+        AutoRule::EtfHoldingsMin,
+        AutoRule::EtfTopWeightMax,
+        AutoRule::EtfTop10Max,
+        AutoRule::EtfGovernmentOnly,
     ] {
         let out = answer(rule, &data, TODAY);
         assert_eq!(out.answer, None, "{rule:?}");
@@ -919,4 +958,16 @@ fn a_feeder_etf_has_no_concentration_answer() {
         ..UniverseEtf::default()
     }];
     assert!(universe_medians(&universe, TODAY).is_empty());
+}
+
+#[test]
+fn the_lent_share_needs_a_whole_and_recent_portfolio() {
+    let on = date!(2026 - 10 - 31);
+    let l = lending(on, dec!(0.031), false, TODAY).unwrap();
+    assert_eq!((l.share, l.reference), (dec!(0.031), on));
+    assert_eq!(
+        lending(on, dec!(0.031), false, on + time::Duration::days(151)),
+        None
+    );
+    assert_eq!(lending(on, dec!(0.031), true, TODAY), None);
 }

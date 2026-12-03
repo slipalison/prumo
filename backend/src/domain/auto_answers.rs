@@ -254,34 +254,34 @@ impl AutoRule {
                 "Um imóvel só, ou um com 90% ou mais da receita, responde Não (inquilino não tem dado: o resto fica sem resposta)"
             }
             AutoRule::EtfFeeMax => {
-                "Taxa total do ETF até 0,50% ao ano (dado ainda não disponível: fica sem resposta)"
+                "Taxa total do ETF até 0,50% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
             }
             AutoRule::EtfTracking12m => {
-                "Até 1 p.p. atrás do índice em 12 meses (dado ainda não disponível: fica sem resposta)"
+                "Até 1 p.p. atrás do índice em 12 meses (EUA: N-CEN da SEC; B3: pelo preço de fechamento contra o índice)"
             }
             AutoRule::EtfNetAssetsMin => {
-                "Patrimônio acima de 100 milhões (dado ainda não disponível: fica sem resposta)"
+                "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)"
             }
             AutoRule::EtfAgeMin => {
-                "Primeiro pregão há 3 anos ou mais (Yahoo Finance nos EUA; na B3, a data da CVM ainda não está no Prumo)"
+                "Começou há 3 anos ou mais (B3: constituição do fundo no registro da CVM; EUA: primeiro pregão no Yahoo Finance; BDR: sem dado aberto)"
             }
             AutoRule::EtfVolume30dMin => {
                 "Volume médio acima de R$ 1 milhão nos últimos 30 pregões (B3; nos EUA, em reais pelo câmbio do dia)"
             }
             AutoRule::EtfHoldingsMin => {
-                "Pelo menos 50 ativos na carteira (dado ainda não disponível: fica sem resposta)"
+                "Pelo menos 50 ativos na carteira (CDA da CVM ou N-PORT da SEC)"
             }
             AutoRule::EtfTopWeightMax => {
-                "O maior ativo pesa até 20% (dado ainda não disponível: fica sem resposta)"
+                "O maior ativo pesa até 20% (CDA da CVM ou N-PORT da SEC)"
             }
             AutoRule::EtfTop10Max => {
-                "Os 10 maiores somam até 50% (dado ainda não disponível: fica sem resposta)"
+                "Os 10 maiores somam até 50% (CDA da CVM ou N-PORT da SEC)"
             }
             AutoRule::EtfTurnoverMax => {
-                "Giro da carteira até 50% no último ano (dado ainda não disponível: fica sem resposta)"
+                "Giro da carteira até 50% no último ano (prospecto na SEC; na B3 não há dado aberto: fica sem resposta)"
             }
             AutoRule::EtfGovernmentOnly => {
-                "Só títulos públicos federais na carteira (dado ainda não disponível: fica sem resposta)"
+                "Só títulos públicos federais na carteira (CDA da CVM; nos EUA fica sem resposta)"
             }
         }
     }

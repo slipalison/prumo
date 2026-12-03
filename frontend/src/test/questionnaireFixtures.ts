@@ -18,7 +18,14 @@ import type {
  */
 
 /** O que o servidor falso sabe do ETF (a lista da B3, o Yahoo). */
-export type StoredEtf = { venue: EtfVenue; evidence: EtfEvidence; fund_name?: string; suggested: EtfType };
+export type StoredEtf = {
+  venue: EtfVenue;
+  evidence: EtfEvidence;
+  fund_name?: string;
+  suggested: EtfType;
+  /** O emprestado da carteira da CVM (só ETF da B3). */
+  lending?: { share: number; reference: string };
+};
 
 const q = (id: string, position: number, prompt: string, auto_rule: string | null = null): ChecklistQuestion => ({
   id,
@@ -132,6 +139,7 @@ export function resolveQuestionnaire(stored: Resolvable, checklists: Checklists)
     venue,
     options: [...(own ? [own] : []), ...ETF_TYPES],
     offer: why === "frozen",
+    lending: stored.etf?.lending ?? null,
   };
 }
 

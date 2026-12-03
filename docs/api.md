@@ -739,7 +739,8 @@ A tela inteira numa chamada.
         "etf": null,
         "venue": "b3",
         "options": ["real_estate", "etf_broad", "etf_sector", "etf_fixed_income", "etf_crypto"],
-        "offer": false
+        "offer": false,
+        "lending": null
       }
     }
   ],
@@ -1074,6 +1075,11 @@ Lógica, tipos e limiares em [questionario-etf.md](questionario-etf.md).
 - `options`: o que "Trocar tipo" oferece.
 - `offer`: ETF congelado no da classe sem escolha da pessoa — a tela avisa e
   oferece a troca.
+- `lending`: quanto da carteira do ETF da B3 está emprestado a terceiros, na
+  carteira mensal da CVM (CDA): `{ share, reference }`, `share` em fração
+  (0.031 = 3,1%) e `reference` o mês da carteira (data ISO). `null` fora da
+  B3, sem a carteira do fundo no Prumo, com posição confidencial no mês ou
+  carteira com mais de 150 dias ([dados-etf.md](dados-etf.md)).
 
 #### `GET /api/v1/assets/{id}/questionnaire-preview?kind=etf_broad`
 
@@ -1147,9 +1153,14 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
     `pending`, `insufficient_history`, `stale_data`, `not_applicable`,
     `missing_figure`, `young_registration`, `no_registration_date`,
     `private_control`, `no_control_data`, `mixed_dividends`, `no_dividend_data`,
-    `no_quote`, `no_traded_value`, `wrong_kind` ou `etf_data_pending` (regra
-    de ETF cujo dado ainda não chegou ao Prumo). `source` ganhou
-    `yahoo_chart` (o primeiro pregão do ETF dos EUA). `computed_at` nulo: sem cache
+    `no_quote`, `no_traded_value`, `wrong_kind`, `etf_data_pending` (ETF sem
+    símbolo), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
+    `no_ledger_data`, `estimate_near_threshold`, `not_an_index_fund`,
+    `no_open_data` ou `feeder_fund` (as de ETF em
+    [dados-etf.md](dados-etf.md)). `source` ganhou `yahoo_chart` (o primeiro
+    pregão do ETF dos EUA), `cvm_fund_registry`, `cvm_portfolio`,
+    `cvm_expense_estimate`, `b3_price_tracking`, `sec_ncen`,
+    `sec_risk_return` e `sec_nport`. `computed_at` nulo: sem cache
     (fora da B3, ou o primeiro cálculo ainda não rodou: `reason: "pending"`).
   - `auto_changes`: as mudanças da automática no último ano, só nas perguntas
     que contam na nota hoje (ligadas e sem resposta da pessoa), da mais nova

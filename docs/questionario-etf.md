@@ -90,7 +90,8 @@ Totais: ETF da B3 de S&P 500 = 6 + 3 + 2 = 11; ETF americano amplo = 6 + 3 + 1 =
 
 Os limiares estão em `domain::questionnaire::limits`; trocar um pede trocar o
 texto padrão (o teste `etf_texts_carry_the_thresholds` confere). A calibração
-pela distribuição real dos ETFs da B3 é da frente de dados.
+pela distribuição real dos ETFs da B3 está em
+[dados-etf.md](dados-etf.md#calibração-dos-limiares).
 
 ## As perguntas padrão chegam uma vez
 
@@ -108,16 +109,23 @@ pessoa vence, a automática conta só na pergunta em branco, a evidência diz
 número, período e fonte.
 
 - **N4, idade** (`etf_age_min`): ETF dos EUA pelo primeiro pregão do Yahoo
-  (`firstTradeDate` do `chart`); ETF da B3 e BDR ficam sem resposta
-  (`etf_data_pending`) até a data de constituição da CVM chegar (frente de
-  dados).
+  (`firstTradeDate` do `chart`); ETF da B3 pela data de constituição do fundo
+  no registro da CVM (`source: "cvm_fund_registry"`, a do fundo, nunca a da
+  classe), com a mediana dos ETFs da B3 ao lado. Antes da leitura do registro:
+  `pending`; sigla fora da lista de ETFs da B3: `not_an_etf`. BDR: sem
+  resposta, `no_open_data` (não há data aberta do programa).
 - **N5, volume** (`etf_volume_30d_min`): ETF da B3 pela média do volume
   financeiro dos últimos 30 pregões da COTAHIST (BDI 14, guardados em
   `etf_sessions`); BDR pela série de preço e volume em reais; ETF dos EUA pelo
   volume do Yahoo × preço × câmbio do dia (`USDBRL=X`), a conta dos REITs. Menos
   de 30 pregões, ou o mais novo com mais de 10 dias: sem resposta.
-- As outras regras do contrato respondem **"dado ainda não disponível"**
-  (`etf_data_pending`) até os leitores da CVM e da SEC (frente de dados).
+- As outras oito (taxa, distância para o índice, patrimônio, nº de ativos,
+  maior peso, 10 maiores, giro, só títulos públicos) saem dos dados de ETF
+  (`domain::etf_metrics`, fontes e fórmulas em [dados-etf.md](dados-etf.md)):
+  registro, carteira (CDA) e balancete da CVM e o preço contra o índice na B3;
+  N-CEN, N-PORT e Risk/Return da SEC nos EUA. O BDR não tem esses dados:
+  `no_open_data`. `etf_data_pending` sobra só para o ativo no questionário de
+  ETF sem símbolo.
 
 ## O que a regra garante (fora da nota)
 
@@ -132,7 +140,10 @@ No alto da aba Nota, com a fonte e o aviso "não entra na nota":
   garantia é a do país do ETF de baixo.
 - **ETF dos EUA**: domiciliado lá, distribui; 30% retidos nos dividendos;
   imposto americano sobre herança acima de US$ 60 mil (IRS).
-- **% da carteira emprestada**: "dado ainda não disponível" até o CDA da CVM.
+- **% da carteira emprestada**: no ETF da B3, o emprestado a terceiros na
+  carteira mensal da CVM (CDA), com o mês (`questionnaire.lending`); sem a
+  carteira, com posição confidencial no mês ou carteira com mais de 150 dias,
+  a linha diz que o dado não está no Prumo. Fora da B3: não há dado aberto.
 
 Se essas garantias contassem, todo ETF ganharia 5 pontos contra as ações da
 mesma classe sem nenhum critério da pessoa mudar (o ETF de nota 4 iria a 9, e a

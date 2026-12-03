@@ -11,8 +11,9 @@ use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::Json;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{ApiPath, ApiQuery, AppState, CurrentUser};
@@ -58,6 +59,20 @@ pub struct QuestionnaireDto {
     /// ETF ainda no questionário da classe sem a pessoa ter escolhido: a
     /// tela avisa e oferece a troca com prévia.
     pub offer: bool,
+    /// Quanto da carteira do ETF da B3 está emprestado (CDA da CVM); `null`:
+    /// fora da B3 ou sem a carteira do fundo no Prumo.
+    pub lending: Option<LendingDto>,
+}
+
+/// O emprestado da carteira, com o mês da carteira.
+#[derive(Debug, Serialize)]
+pub struct LendingDto {
+    /// Fração do patrimônio (0,05 = 5%).
+    #[serde(with = "super::dto::decimal_out")]
+    pub share: Decimal,
+    /// O mês da carteira (`AAAA-MM-DD`).
+    #[serde(with = "crate::domain::b3_import::iso_date")]
+    pub reference: Date,
 }
 
 /// As escolhas possíveis para a classe: a da classe (se tem) e os quatro de
@@ -92,6 +107,10 @@ impl QuestionnaireDto {
             venue,
             options: options(asset.asset_class),
             offer: r.offers_etf(),
+            lending: view.lending.map(|l| LendingDto {
+                share: l.share,
+                reference: l.reference,
+            }),
         }
     }
 }

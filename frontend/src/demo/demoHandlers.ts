@@ -358,12 +358,24 @@ export function demoExtraAssets(): StoredAsset[] {
     {
       ...etf("a-ficb", "FICB11", "Fictício Ibovespa Fundo de Índice", "br_stocks", 40, 128.4),
       answers: { s1: true, s3: false },
-      etf: { venue: "b3", evidence: "b3_list", fund_name: "FICTICIO IBOVESPA FUNDO DE INDICE", suggested: "etf_broad" },
+      etf: {
+        venue: "b3",
+        evidence: "b3_list",
+        fund_name: "FICTICIO IBOVESPA FUNDO DE INDICE",
+        suggested: "etf_broad",
+        lending: { share: 0.042, reference: "2026-10-31" },
+      },
     },
     {
       ...etf("a-ficu", "FICU11", "Fictício S&P 500 Fundo de Índice", "intl_stocks", 12, 362.1),
       answers: { e1: true, e6: true, ea1: true },
-      etf: { venue: "b3", evidence: "b3_list", fund_name: "FICTICIO S&P 500 FUNDO DE INDICE", suggested: "etf_broad" },
+      etf: {
+        venue: "b3",
+        evidence: "b3_list",
+        fund_name: "FICTICIO S&P 500 FUNDO DE INDICE",
+        suggested: "etf_broad",
+        lending: { share: 0, reference: "2026-10-31" },
+      },
     },
     {
       ...etf("a-hash", "HASH11", "Hashdex Nasdaq Crypto Index Fundo de Índice", "crypto", 30, 60),
@@ -408,16 +420,68 @@ export function seedDemoAutoAnswers(assets: StoredAsset[]): void {
     itsa.answers = { s1: true };
     itsa.auto_changes = [roeChange("s2", new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())];
   }
-  // ETF de índice de fora: o volume vem da COTAHIST; o resto, dado ainda não disponível.
+  // ETF de índice de fora (alimentador do S&P 500): taxa pela despesa contábil,
+  // distância pelo preço contra o S&P 500 em reais, patrimônio e idade pela
+  // CVM, volume pela COTAHIST; a carteira é de cotas do fundo de fora, então as
+  // perguntas da cesta ficam sem resposta com o motivo. Números fictícios.
   const ficu = assets.find((a) => a.id === "a-ficu");
   if (ficu) {
-    const pending = (rule: string) =>
-      autoAnswer(rule, null, { source: "none", period: null, facts: [], reason: "etf_data_pending" });
+    const median = (value: string, unit: "percent" | "brl" | "years", sample: number) => ({
+      label: `mediana dos ETFs da B3 (${sample} ETFs)`,
+      value,
+      unit,
+      key: false,
+    });
+    const feeder = (rule: string) =>
+      autoAnswer(rule, null, {
+        source: "cvm_portfolio",
+        period: { from: "2026-10-31", to: "2026-10-31" },
+        facts: [{ label: "em cotas de outro fundo", value: "0.994", unit: "percent", key: true }],
+        reason: "feeder_fund",
+      });
     ficu.auto_answers = {
-      e1: pending("etf_fee_max"),
-      e2: pending("etf_tracking_12m"),
-      e3: pending("etf_net_assets_min"),
-      e4: pending("etf_age_min"),
+      e1: autoAnswer("etf_fee_max", true, {
+        source: "cvm_expense_estimate",
+        period: { from: "2025-01-01", to: "2025-12-31" },
+        facts: [
+          { label: "taxa estimada ao ano", value: "0.0021", unit: "percent", key: true },
+          { label: "despesa de taxa de administração", value: "8925000", unit: "brl", key: false },
+          { label: "patrimônio médio", value: "4250000000", unit: "brl", key: false },
+          { label: "meses", value: "12", unit: "count", key: false },
+          { label: "conta", value: "COFI 8.1.7.81 no último exercício completo", unit: "text", key: false },
+          { label: "onde confirmar", value: "regulamento ou site do fundo (o regulamento está no Fundos.NET da CVM e da B3)", unit: "text", key: false },
+          { label: "atenção", value: "a carteira está em cotas de outro fundo: a taxa dele não entra nesta conta", unit: "text", key: false },
+          median("0.00295", "percent", 109),
+        ],
+        reason: null,
+      }),
+      e2: autoAnswer("etf_tracking_12m", true, {
+        source: "b3_price_tracking",
+        period: { from: "2025-11-28", to: "2026-11-27" },
+        facts: [
+          { label: "diferença para o índice (pelo preço de fechamento)", value: "-0.0031", unit: "percent", key: true },
+          { label: "retorno do ETF pelo preço de fechamento", value: "0.1412", unit: "percent", key: false },
+          { label: "retorno do índice (S&P 500 total return em reais)", value: "0.1443", unit: "percent", key: false },
+          median("-0.00462", "percent", 24),
+        ],
+        reason: null,
+      }),
+      e3: autoAnswer("etf_net_assets_min", true, {
+        source: "cvm_fund_registry",
+        period: { from: "2026-11-27", to: "2026-11-27" },
+        facts: [{ label: "patrimônio", value: "4380000000", unit: "brl", key: true }, median("65000000", "brl", 236)],
+        reason: null,
+      }),
+      e4: autoAnswer("etf_age_min", true, {
+        source: "cvm_fund_registry",
+        period: null,
+        facts: [
+          { label: "constituição do fundo", value: "2014-09-15", unit: "date", key: false },
+          { label: "anos desde a constituição", value: "12", unit: "years", key: true },
+          median("1.5", "years", 244),
+        ],
+        reason: null,
+      }),
       e5: autoAnswer("etf_volume_30d_min", true, {
         source: "b3_trading",
         period: { from: "2026-10-13", to: "2026-11-24" },
@@ -427,9 +491,9 @@ export function seedDemoAutoAnswers(assets: StoredAsset[]): void {
         ],
         reason: null,
       }),
-      ea1: pending("etf_holdings_min"),
-      ea2: pending("etf_top_weight_max"),
-      ea3: pending("etf_top10_max"),
+      ea1: feeder("etf_holdings_min"),
+      ea2: feeder("etf_top_weight_max"),
+      ea3: feeder("etf_top10_max"),
     };
   }
   const mxrf = assets.find((a) => a.id === "a-mxrf");

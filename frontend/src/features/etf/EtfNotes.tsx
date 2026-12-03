@@ -35,12 +35,32 @@ export function GuaranteesBand({ q }: Readonly<{ q: AssetQuestionnaire }>) {
             </span>
           </li>
         ))}
-        <li className="etf-band__item etf-band__item--pending">
-          Quanto da carteira está emprestado a terceiros: dado ainda não disponível no Prumo.
-        </li>
+        <LendingItem q={q} />
       </ul>
     </section>
   );
+}
+
+/**
+ * Quanto da carteira está emprestado a terceiros: a carteira mensal da CVM no
+ * ETF da B3; fora da B3 não há dado aberto.
+ */
+function LendingItem({ q }: Readonly<{ q: AssetQuestionnaire }>) {
+  if (q.lending) {
+    const share = q.lending.share.toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 1 });
+    const [year, month] = q.lending.reference.split("-");
+    return (
+      <li className="etf-band__item">
+        Emprestado a terceiros: {share} da carteira em {month}/{year}.{" "}
+        <span className="etf-band__source">Fonte: carteira mensal do fundo na CVM (CDA)</span>
+      </li>
+    );
+  }
+  const missing =
+    q.venue === "b3"
+      ? "a carteira do fundo na CVM ainda não está no Prumo (ou tem parte confidencial no mês)"
+      : "não há dado aberto para este mercado no Prumo";
+  return <li className="etf-band__item etf-band__item--pending">Quanto da carteira está emprestado a terceiros: {missing}.</li>;
 }
 
 /**

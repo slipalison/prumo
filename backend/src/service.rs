@@ -13,11 +13,12 @@ use crate::auto_answers::{score_in, AutoAnswerView, AutoChangeView, AutoData};
 use crate::domain::allocation::{self, class_index, percent, round_cents, Holding, Plan, Targets};
 use crate::domain::asset_class::{AssetClass, Market, UnitKind};
 use crate::domain::ceiling::Ceiling;
+use crate::domain::etf_metrics::Lending;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{self, Performance, Position};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::profit::{total_profit, AssetProfit, TotalProfit};
-use crate::domain::questionnaire::Resolution;
+use crate::domain::questionnaire::{EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::domain::sector::{reference_key, SectorInfo, SectorSource};
 use crate::live::LiveQuotes;
@@ -69,6 +70,9 @@ pub struct AssetView {
     pub auto_changes: Vec<AutoChangeView>,
     /// O questionário do ativo e por quê (`domain::questionnaire`).
     pub resolution: Resolution,
+    /// Quanto da carteira do ETF da B3 está emprestado (CDA da CVM), para a
+    /// faixa "O que a regra garante"; `None` fora da B3 ou sem a carteira.
+    pub lending: Option<Lending>,
     /// Setor e segmento da fonte pública; `None` fora de Ações Nacionais e FIIs,
     /// ou enquanto a fonte não respondeu.
     pub sector: Option<SectorInfo>,
@@ -289,6 +293,16 @@ pub async fn portfolio(
         })
         .collect();
 
+    // O emprestado dos ETFs da B3 ("O que a regra garante"): só o banco.
+    let b3_etfs: Vec<String> = assets
+        .iter()
+        .filter(|(_, a)| resolutions.get(&a.id).is_some_and(is_b3_etf))
+        .filter_map(|(_, a)| a.symbol.clone())
+        .collect();
+    let lent = store
+        .etf_lending(&b3_etfs, today_in_brazil(OffsetDateTime::now_utc()))
+        .await?;
+
     // As respostas automáticas: só o cache, nunca a rede.
     let asset_refs: Vec<(&Asset, &Resolution)> = assets
         .iter()
@@ -326,6 +340,11 @@ pub async fn portfolio(
                     .unwrap_or(Decimal::ZERO),
             );
             let sector = sector_key(&asset).and_then(|key| sectors.get(&key).cloned());
+            let lending = resolutions
+                .get(&asset.id)
+                .filter(|r| is_b3_etf(r))
+                .and(asset.symbol.as_ref())
+                .and_then(|symbol| lent.get(symbol).copied());
             let performance =
                 ledger::performance(&position, unit_price.map(|_| current_value), unit);
             let parts = vec![AssetPart {
@@ -350,6 +369,7 @@ pub async fn portfolio(
                 auto_answers,
                 auto_changes,
                 resolution,
+                lending,
                 sector,
                 performance,
                 parts,
@@ -672,6 +692,17 @@ impl QuoteService {
     }
 }
 
+/// O ativo está num questionário de ETF da B3, ou é reconhecido como ETF da B3.
+fn is_b3_etf(r: &Resolution) -> bool {
+    matches!(
+        r.questionnaire,
+        Some(Questionnaire::Etf {
+            venue: EtfVenue::B3,
+            ..
+        })
+    ) || r.identity.as_ref().is_some_and(|i| i.venue == EtfVenue::B3)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,6 +773,7 @@ mod tests {
                 None,
                 false,
             ),
+            lending: None,
             sector: None,
             performance: ledger::performance(&position, Some(value), unit),
             parts: vec![AssetPart {

@@ -14,8 +14,8 @@ use time::{Date, OffsetDateTime};
 use super::{Store, StoreError};
 use crate::domain::auto_answers::Reason;
 use crate::domain::etf_metrics::{
-    aggregate_nport, estimate_fee, EtfData, Fee, LedgerMonth, Measure, Median, NetAssets,
-    PortfolioStats, PriceTracking, Tracking, Turnover, UniverseEtf, Venue,
+    aggregate_nport, estimate_fee, lending, EtfData, Fee, LedgerMonth, Lending, Measure, Median,
+    NetAssets, PortfolioStats, PriceTracking, Tracking, Turnover, UniverseEtf, Venue,
 };
 use crate::domain::fundamentals::us::sec_ticker;
 use crate::etf_data::b3::{EtfDetail, EtfKind, ListedEtf};
@@ -970,20 +970,19 @@ impl Store {
     /// Muda quando algum dado de ETF muda (para o cache das respostas
     /// automáticas refazer as regras de ETF).
     pub async fn etf_data_fingerprint(&self) -> Result<String, StoreError> {
-        let row: (
-            Option<OffsetDateTime>,
-            Option<OffsetDateTime>,
-            Option<OffsetDateTime>,
-            Option<OffsetDateTime>,
-        ) = sqlx::query_as(
-            "select (select max(checked_at) from etf_sources),
-                    (select max(computed_at) from etf_tracking),
-                    (select max(computed_at) from etf_medians),
-                    (select max(checked_at) from sec_nport)",
+        // O detalhe da B3 (o CNPJ que liga a sigla ao fundo) chega sem leitura
+        // de fonte nova: entra também.
+        let (print,): (Option<String>,) = sqlx::query_as(
+            "select concat_ws('|',
+                coalesce((select max(checked_at)::text from etf_sources), '-'),
+                coalesce((select max(computed_at)::text from etf_tracking), '-'),
+                coalesce((select max(computed_at)::text from etf_medians), '-'),
+                coalesce((select max(checked_at)::text from sec_nport), '-'),
+                coalesce((select max(detail_at)::text from etf_b3_listing), '-'))",
         )
         .fetch_one(&self.pool)
         .await?;
-        Ok(format!("{:?}|{:?}|{:?}|{:?}", row.0, row.1, row.2, row.3))
+        Ok(print.unwrap_or_default())
     }
 
     async fn etf_portfolio_rows(
@@ -998,6 +997,44 @@ impl Store {
         .bind(cnpj)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// Quanto da carteira está emprestado, por símbolo da B3: a carteira
+    /// mensal da CVM do fundo ligado à sigla. Símbolo sem carteira que sirva
+    /// (confidencial, velha ou ainda não lida) fica de fora.
+    pub async fn etf_lending(
+        &self,
+        symbols: &[String],
+        today: Date,
+    ) -> Result<HashMap<String, Lending>, StoreError> {
+        let mut by_acronym: HashMap<String, Vec<&String>> = HashMap::new();
+        for symbol in symbols {
+            if let Some(a) = acronym(symbol) {
+                by_acronym.entry(a).or_default().push(symbol);
+            }
+        }
+        if by_acronym.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let acronyms: Vec<&str> = by_acronym.keys().map(String::as_str).collect();
+        let rows: Vec<(String, Date, Decimal, bool)> = sqlx::query_as(
+            "select l.acronym, p.reference, p.lent_share, p.confidential
+               from etf_b3_listing l join etf_portfolios p on p.cnpj = l.cnpj
+              where l.acronym = any($1)",
+        )
+        .bind(&acronyms)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = HashMap::new();
+        for (acronym, reference, lent_share, confidential) in rows {
+            let lending = lending(reference, lent_share, confidential, today);
+            for symbol in by_acronym.get(&acronym).into_iter().flatten() {
+                if let Some(l) = lending {
+                    out.insert((*symbol).clone(), l);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// O que se sabe de um ETF para as respostas automáticas.

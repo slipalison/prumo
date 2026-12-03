@@ -31,6 +31,7 @@ use crate::domain::auto_answers::{
     self, AutoRule, CompanyData, CompanyYear, EvidenceSource, FundData, Inception, IndexFundData,
     Outcome, Reason, Subject,
 };
+use crate::domain::etf_metrics::Venue;
 use crate::domain::fund_market::average_traded;
 use crate::domain::fundamentals::{
     annual_history, coverage, AssetFundamentals, Coverage, Figure, Gap, Unsupported,
@@ -108,10 +109,11 @@ impl AutoAnswerService {
             EtfVenue::B3 | EtfVenue::Bdr => Market::B3.quote_symbol(s),
         }));
         let data = format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}",
             self.store.auto_answer_fingerprint(&quote_symbols).await?,
             self.store.sec_fingerprint(&us_symbols).await?,
-            self.store.etf_fingerprint().await?
+            self.store.etf_fingerprint().await?,
+            self.store.etf_data_fingerprint().await?
         );
         let listed: Vec<String> = subjects
             .iter()
@@ -232,8 +234,9 @@ pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, Stor
 }
 
 /// O que as regras de ETF leem de um símbolo, do que está guardado: o
-/// primeiro pregão (Yahoo, nos EUA) e o volume dos últimos 30 pregões (a
-/// COTAHIST na B3; o Yahoo no BDR e, vezes o câmbio, nos EUA).
+/// começo (primeiro pregão no Yahoo nos EUA, constituição na CVM na B3), o
+/// volume dos últimos 30 pregões (a COTAHIST na B3; o Yahoo no BDR e, vezes o
+/// câmbio, nos EUA) e os dados de ETF (`docs/dados-etf.md`; o BDR não tem).
 pub async fn etf_subject(
     store: &Store,
     symbol: &str,
@@ -279,13 +282,29 @@ pub async fn etf_subject(
             }
         }
     };
-    Ok(Subject::IndexFund(Box::new(IndexFundData {
-        venue,
-        inception: first_trade.map(|date| Inception {
+    let metrics = match venue {
+        EtfVenue::B3 => Some(store.etf_data_for(symbol, Venue::B3).await?),
+        EtfVenue::Us => Some(store.etf_data_for(symbol, Venue::Us).await?),
+        EtfVenue::Bdr => None,
+    };
+    let inception = match venue {
+        EtfVenue::B3 => metrics
+            .as_ref()
+            .and_then(|m| m.constituted_on)
+            .map(|date| Inception {
+                date,
+                source: EvidenceSource::CvmFundRegistry,
+            }),
+        EtfVenue::Us | EtfVenue::Bdr => first_trade.map(|date| Inception {
             date,
             source: EvidenceSource::YahooChart,
         }),
+    };
+    Ok(Subject::IndexFund(Box::new(IndexFundData {
+        venue,
+        inception,
         volume_30,
+        metrics,
     })))
 }
 

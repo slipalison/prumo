@@ -74,6 +74,8 @@ export type AssetQuestionnaire = {
   options: QuestionnaireKind[];
   /** ETF ainda no questionário da classe sem a pessoa ter escolhido: avisa e oferece a troca. */
   offer: boolean;
+  /** Quanto da carteira do ETF da B3 está emprestado (CDA da CVM): fração e o mês da carteira; `null` sem o dado. */
+  lending: { share: number; reference: string } | null;
 };
 
 /** Um lado da prévia da troca ("Ver como fica"). */

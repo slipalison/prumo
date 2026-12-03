@@ -104,6 +104,7 @@ export function questionnaireOf(asset: Asset): AssetQuestionnaire {
     venue: "b3",
     options: checklist ? [checklist] : [],
     offer: false,
+    lending: null,
   };
 }
 

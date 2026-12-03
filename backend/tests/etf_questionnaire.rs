@@ -624,14 +624,12 @@ async fn volume_and_age_answer_by_themselves() {
         etf["auto_answers"][&volume_q]["evidence"]["reason"],
         "insufficient_history"
     );
+    // Sem os dados de ETF ainda: a taxa sem balancete, a idade buscando.
     assert_eq!(
         etf["auto_answers"][&fee_q]["evidence"]["reason"],
-        "etf_data_pending"
+        "no_ledger_data"
     );
-    assert_eq!(
-        etf["auto_answers"][&age_q]["evidence"]["reason"],
-        "etf_data_pending"
-    );
+    assert_eq!(etf["auto_answers"][&age_q]["evidence"]["reason"], "pending");
 
     read_sessions(&db.store, "FICB11", &days[29..], Decimal::from(2_000_000)).await;
     service.refresh(now).await.unwrap();
@@ -644,6 +642,30 @@ async fn volume_and_age_answer_by_themselves() {
     );
     assert_eq!(etf["score"], 1);
     assert_eq!(etf["score_source"], "checklist");
+
+    // Os dados de ETF chegam (docs/dados-etf.md): a idade pela constituição
+    // do fundo na CVM e o patrimônio pelo registro.
+    seed_cvm_fund(&db.store, "FICB", date!(2010 - 01 - 04), now).await;
+    service.refresh(now).await.unwrap();
+    let p = portfolio(&app).await;
+    let etf = asset(&p, "FICB11");
+    let assets_q = core[2].0.to_string();
+    assert_eq!(etf["auto_answers"][&age_q]["answer"], true, "{etf}");
+    assert_eq!(
+        etf["auto_answers"][&age_q]["evidence"]["source"],
+        "cvm_fund_registry"
+    );
+    assert_eq!(etf["auto_answers"][&assets_q]["answer"], true, "{etf}");
+    assert_eq!(etf["score"], 3);
+    // "O que a regra garante": o emprestado sai da carteira da CVM.
+    assert!(etf["questionnaire"]["lending"].is_null(), "{etf}");
+    seed_cda(&db.store, now.date()).await;
+    let p = portfolio(&app).await;
+    let lending = &asset(&p, "FICB11")["questionnaire"]["lending"];
+    assert_eq!(lending["share"], 0.031, "{lending}");
+    assert_eq!(lending["reference"], json!(now.date().to_string()));
+    let us = asset(&p, "FICV");
+    assert!(us["questionnaire"]["lending"].is_null());
 
     // O papel dos EUA vira ETF quando o Yahoo diz; a idade vem do primeiro
     // pregão.
@@ -672,6 +694,74 @@ async fn volume_and_age_answer_by_themselves() {
         us["auto_answers"][&age_q]["evidence"]["source"],
         "yahoo_chart"
     );
+}
+
+/// O ETF da B3 na lista da B3 (com o CNPJ do detalhe) e no registro da CVM,
+/// com R$ 500 milhões.
+async fn seed_cvm_fund(store: &Store, acronym: &str, constituted_on: Date, now: OffsetDateTime) {
+    use prumo::etf_data::b3::{EtfDetail, EtfKind, ListedEtf as B3Listed};
+    use prumo::etf_data::cvm::CvmFund;
+    let cnpj = "11111111000191";
+    store
+        .replace_etf_b3_listing(
+            &[B3Listed {
+                b3_id: 1,
+                acronym: acronym.into(),
+                kind: EtfKind::Equity,
+                name: "FICTICIO IBOVESPA FUNDO DE INDICE".into(),
+            }],
+            now,
+        )
+        .await
+        .unwrap();
+    store
+        .save_etf_detail(
+            acronym,
+            &EtfDetail {
+                trading_code: Some(format!("{acronym}11")),
+                cnpj: Some(cnpj.into()),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    store
+        .replace_etf_cvm_funds(&[CvmFund {
+            cnpj: cnpj.into(),
+            name: "FICTICIO IBOVESPA FUNDO DE INDICE".into(),
+            status: "EM FUNCIONAMENTO NORMAL".into(),
+            constituted_on: Some(constituted_on),
+            fiscal_year_end_month: Some(12),
+            net_assets: Some(Decimal::from(500_000_000)),
+            net_assets_on: Some(now.date()),
+            manager: None,
+        }])
+        .await
+        .unwrap();
+}
+
+/// A carteira do mês do ETF semeado, com 3,1% emprestado.
+async fn seed_cda(store: &Store, reference: Date) {
+    use prumo::domain::etf_metrics::PortfolioStats;
+    use prumo::etf_data::cvm::CdaFund;
+    store
+        .save_etf_portfolios(&[CdaFund {
+            cnpj: "11111111000191".into(),
+            stats: PortfolioStats {
+                reference,
+                net_assets: Decimal::from(500_000_000),
+                holdings: 80,
+                top_weight: Some(Decimal::new(12, 2)),
+                top10_weight: Some(Decimal::new(55, 2)),
+                lent_share: Decimal::new(31, 3),
+                government_share: Decimal::ZERO,
+                private_share: Decimal::new(99, 2),
+                fund_share: Decimal::ZERO,
+                confidential: false,
+            },
+        }])
+        .await
+        .unwrap();
 }
 
 struct FakeList {
