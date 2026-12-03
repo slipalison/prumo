@@ -357,6 +357,22 @@ pub enum EvidenceSource {
     UsTrading,
     /// O primeiro pregão do papel no Yahoo Finance (`firstTradeDate`).
     YahooChart,
+    /// Registro de fundos da CVM (patrimônio e constituição do ETF da B3).
+    CvmFundRegistry,
+    /// Carteira mensal (CDA) do ETF da B3 na CVM.
+    CvmPortfolio,
+    /// Estimativa pela despesa contábil: a despesa de taxa de administração
+    /// do balancete da CVM sobre o patrimônio médio (nunca a taxa declarada).
+    CvmExpenseEstimate,
+    /// Fechamento do ETF da B3 e série do índice (B3; S&P 500 pelo Yahoo e a
+    /// PTAX).
+    B3PriceTracking,
+    /// Relatório anual do fundo na SEC (N-CEN).
+    SecNcen,
+    /// Prospecto do fundo na SEC (Risk/Return Summary, XBRL).
+    SecRiskReturn,
+    /// Carteira trimestral do fundo na SEC (N-PORT).
+    SecNport,
     /// Nenhuma: o ativo não tem dado público no Prumo.
     None,
 }
@@ -521,6 +537,23 @@ pub enum Reason {
     /// ETF: o dado da regra (registro e carteira da CVM, relatórios da SEC)
     /// ainda não está no Prumo.
     EtfDataPending,
+    /// O papel não está na lista de ETFs da B3 nem na de fundos da SEC.
+    NotAnEtf,
+    /// O índice do ETF não tem série aberta (IMA-B e IRF-M da ANBIMA, TEVA)
+    /// ou o nome do fundo não diz um índice que o Prumo tenha.
+    IndexNotOpen,
+    /// A CVM tem posição confidencial do fundo no mês: a carteira aberta está
+    /// incompleta.
+    ConfidentialPortfolio,
+    /// O balancete da CVM não tem 12 meses seguidos do fundo.
+    NoLedgerData,
+    /// A estimativa da taxa fica a até 0,05 p.p. do limiar: a diferença do
+    /// método pode virar o lado da resposta.
+    EstimateNearThreshold,
+    /// O fundo diz à SEC que não segue índice (N-CEN).
+    NotAnIndexFund,
+    /// Não há dado aberto para a pergunta neste lugar (giro do ETF da B3).
+    NoOpenData,
 }
 
 /// De onde veio a resposta.

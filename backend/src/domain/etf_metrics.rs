@@ -1,0 +1,1455 @@
+//! Medidas de ETF e as regras automáticas do questionário de ETF que saem
+//! delas. Regra pura: sem banco, sem rede.
+//!
+//! - **Carteira** ([`aggregate_portfolio`]): a CDA da CVM (ETF da B3) somada
+//!   por ativo — a ação emprestada vem em linha separada e se junta à da
+//!   carteira — e dividida pelo patrimônio: número de ativos, maior peso, 10
+//!   maiores, quanto está emprestado, quanto é título público.
+//! - **Taxa do ETF da B3** ([`estimate_fee`]): não há campo aberto. A
+//!   estimativa é a despesa de taxa de administração do balancete (plano COFI,
+//!   conta 8.1.7.81.00-1) sobre o patrimônio médio do período, anualizada. A
+//!   validação contra a taxa declarada está em `docs/dados-etf.md`.
+//! - **Diferença para o índice pelo preço** ([`price_tracking`]): o retorno do
+//!   fechamento do ETF menos o do índice de retorno total, em 12 meses.
+//! - **Onde o ativo fica** ([`median`], [`distribution`]): a mediana dos ETFs
+//!   da B3 de cada medida vai junto da evidência.
+//!
+//! Cada regra ([`EtfRule`]) devolve Sim, Não ou sem resposta com o motivo, e a
+//! evidência no formato de `domain::auto_answers` ([`Outcome`]). Os limiares
+//! são os das perguntas do Prumo (`docs/dados-etf.md`, calibrados pela
+//! distribuição dos ETFs da B3).
+
+use std::collections::{BTreeMap, HashMap};
+
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+use time::{Date, Month};
+
+use super::auto_answers::{Evidence, EvidenceSource, Fact, Outcome, Period, Reason, Unit};
+use super::fundamentals::fold;
+
+#[cfg(test)]
+mod tests;
+
+// ---------------------------------------------------------------------------
+// Limiares das perguntas (proposta §2, calibrados em `docs/dados-etf.md`).
+
+/// N1: taxa total de no máximo 0,50% ao ano.
+pub const FEE_MAX: Decimal = Decimal::from_parts(5, 0, 0, false, 3);
+/// A tolerância da estimativa pela despesa contábil, medida contra a taxa
+/// declarada (`docs/dados-etf.md`): estimativa a até 0,05 p.p. do limiar fica
+/// sem resposta (a diferença do método pode virar o lado da resposta).
+pub const FEE_ESTIMATE_TOLERANCE: Decimal = Decimal::from_parts(5, 0, 0, false, 4);
+/// N2: nos últimos 12 meses, no máximo 1 p.p. atrás do índice.
+pub const TRACKING_MAX_GAP: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
+/// N3: patrimônio acima de 100 milhões (reais na B3, dólares nos EUA).
+pub const NET_ASSETS_MIN: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
+/// A1: pelo menos 50 ativos.
+pub const HOLDINGS_MIN: u32 = 50;
+/// A2/B3: o maior ativo pesa no máximo 20% (UCITS, art. 53).
+pub const TOP_WEIGHT_MAX: Decimal = Decimal::from_parts(20, 0, 0, false, 2);
+/// A3: os 10 maiores somam no máximo 50%.
+pub const TOP10_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
+/// B4: giro da carteira de no máximo 50% no ano.
+pub const TURNOVER_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
+/// C1: "só títulos públicos" admite até 0,5% do patrimônio em outra coisa que
+/// não título público, compromissada ou caixa (arredondamento, ajuste do dia).
+pub const PRIVATE_SHARE_MAX: Decimal = Decimal::from_parts(5, 0, 0, false, 3);
+
+// ---------------------------------------------------------------------------
+// Validade de cada fonte.
+
+/// A CDA sai com ~2 meses de atraso; mais velha que isto, o fundo parou de
+/// entregar.
+pub const MAX_PORTFOLIO_AGE_DAYS: i64 = 150;
+/// O patrimônio da classe no registro da CVM é mensal.
+pub const MAX_NET_ASSETS_AGE_DAYS: i64 = 120;
+/// O exercício completo do balancete: o mais novo pode ter até ~22 meses (o
+/// exercício que acabou em março só é trocado pelo do ano seguinte).
+pub const MAX_EXERCISE_AGE_DAYS: i64 = 700;
+/// O N-CEN e o prospecto são anuais (mais 75 dias para entregar e o
+/// trimestre do arquivo).
+pub const MAX_ANNUAL_SEC_AGE_DAYS: i64 = 550;
+/// O N-PORT é público só no fim do trimestre, 60 dias depois.
+pub const MAX_NPORT_AGE_DAYS: i64 = 200;
+/// A diferença pelo preço é refeita todo dia; o último fechamento pode ter
+/// até isto.
+pub const MAX_TRACKING_AGE_DAYS: i64 = 10;
+
+// ---------------------------------------------------------------------------
+// As regras.
+
+/// Uma regra automática do questionário de ETF. O código ([`EtfRule::code`])
+/// é o id do contrato entre as frentes (não renomear).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EtfRule {
+    FeeMax,
+    Tracking12m,
+    NetAssetsMin,
+    HoldingsMin,
+    TopWeightMax,
+    Top10Max,
+    TurnoverMax,
+    GovernmentOnly,
+}
+
+impl EtfRule {
+    pub const ALL: [EtfRule; 8] = [
+        EtfRule::FeeMax,
+        EtfRule::Tracking12m,
+        EtfRule::NetAssetsMin,
+        EtfRule::HoldingsMin,
+        EtfRule::TopWeightMax,
+        EtfRule::Top10Max,
+        EtfRule::TurnoverMax,
+        EtfRule::GovernmentOnly,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            EtfRule::FeeMax => "etf_fee_max",
+            EtfRule::Tracking12m => "etf_tracking_12m",
+            EtfRule::NetAssetsMin => "etf_net_assets_min",
+            EtfRule::HoldingsMin => "etf_holdings_min",
+            EtfRule::TopWeightMax => "etf_top_weight_max",
+            EtfRule::Top10Max => "etf_top10_max",
+            EtfRule::TurnoverMax => "etf_turnover_max",
+            EtfRule::GovernmentOnly => "etf_government_only",
+        }
+    }
+
+    pub fn parse(code: &str) -> Option<Self> {
+        EtfRule::ALL.into_iter().find(|r| r.code() == code)
+    }
+
+    /// A regra em linguagem comum (Ajustes › Critérios: "Responde sozinha: …").
+    pub fn label(self) -> &'static str {
+        match self {
+            EtfRule::FeeMax => {
+                "Taxa de no máximo 0,50% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
+            }
+            EtfRule::Tracking12m => {
+                "Nos últimos 12 meses, no máximo 1 p.p. atrás do índice (EUA: N-CEN da SEC; B3: pelo preço de fechamento)"
+            }
+            EtfRule::NetAssetsMin => {
+                "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)"
+            }
+            EtfRule::HoldingsMin => "Pelo menos 50 ativos na carteira (CDA da CVM ou N-PORT da SEC)",
+            EtfRule::TopWeightMax => {
+                "O maior ativo pesa no máximo 20% (CDA da CVM ou N-PORT da SEC)"
+            }
+            EtfRule::Top10Max => "Os 10 maiores somam no máximo 50% (CDA da CVM ou N-PORT da SEC)",
+            EtfRule::TurnoverMax => {
+                "Giro da carteira de no máximo 50% no último ano (prospecto na SEC; na B3 não há dado aberto)"
+            }
+            EtfRule::GovernmentOnly => {
+                "Carteira só de títulos públicos federais (CDA da CVM; compromissada e caixa não contam como crédito privado)"
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// O que as regras leem.
+
+/// Onde o ETF é negociado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Venue {
+    B3,
+    Us,
+}
+
+/// Uma medida com mediana dos ETFs da B3 (`etf_medians.measure`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Measure {
+    FeeEstimate,
+    Tracking12m,
+    NetAssets,
+    AgeYears,
+    Holdings,
+    TopWeight,
+    Top10Weight,
+}
+
+impl Measure {
+    pub const ALL: [Measure; 7] = [
+        Measure::FeeEstimate,
+        Measure::Tracking12m,
+        Measure::NetAssets,
+        Measure::AgeYears,
+        Measure::Holdings,
+        Measure::TopWeight,
+        Measure::Top10Weight,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Measure::FeeEstimate => "fee_estimate",
+            Measure::Tracking12m => "tracking_12m",
+            Measure::NetAssets => "net_assets",
+            Measure::AgeYears => "age_years",
+            Measure::Holdings => "holdings",
+            Measure::TopWeight => "top_weight",
+            Measure::Top10Weight => "top10_weight",
+        }
+    }
+
+    pub fn parse(code: &str) -> Option<Self> {
+        Measure::ALL.into_iter().find(|m| m.code() == code)
+    }
+
+    fn unit(self) -> Unit {
+        match self {
+            Measure::NetAssets => Unit::Brl,
+            Measure::AgeYears => Unit::Years,
+            Measure::Holdings => Unit::Count,
+            _ => Unit::Percent,
+        }
+    }
+}
+
+/// A mediana dos ETFs da B3 de uma medida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Median {
+    pub value: Decimal,
+    pub sample: u32,
+    pub reference: Option<Date>,
+}
+
+/// O patrimônio, na moeda do lugar (reais na B3, dólares nos EUA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetAssets {
+    pub value: Decimal,
+    pub on: Date,
+}
+
+/// A carteira já somada por ativo (CDA ou N-PORT). Pesos em fração do
+/// patrimônio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortfolioStats {
+    pub reference: Date,
+    pub net_assets: Decimal,
+    pub holdings: u32,
+    pub top_weight: Option<Decimal>,
+    pub top10_weight: Option<Decimal>,
+    /// Ações e outros valores cedidos em empréstimo (só a CDA tem).
+    pub lent_share: Decimal,
+    /// Título público federal e compromissada.
+    pub government_share: Decimal,
+    /// O que não é título público, compromissada nem caixa.
+    pub private_share: Decimal,
+    /// Cotas de outros fundos (no Brasil ou no exterior).
+    pub fund_share: Decimal,
+    /// Há posição confidencial no mês: a carteira aberta está incompleta.
+    pub confidential: bool,
+}
+
+/// Como a taxa do ETF da B3 foi estimada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeeMethod {
+    /// O último exercício completo: a despesa acumulada no mês de fim do
+    /// exercício sobre o patrimônio médio dos 12 meses dele.
+    CompleteExercise,
+    /// Os últimos 12 meses pela diferença mês a mês do acumulado (o fundo
+    /// sem data de exercício no registro).
+    Trailing12,
+}
+
+/// A taxa estimada pela despesa contábil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeeEstimate {
+    /// Fração ao ano (0,001 = 0,10%).
+    pub rate: Decimal,
+    /// Primeiro dia do primeiro mês e último dia do último mês do período.
+    pub from: Date,
+    pub to: Date,
+    pub months: u32,
+    pub expenses: Decimal,
+    pub average_net_assets: Decimal,
+    pub method: FeeMethod,
+}
+
+/// A taxa do ETF: estimada (B3) ou declarada no prospecto (EUA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fee {
+    Estimate(FeeEstimate),
+    /// `NetExpensesOverAssets` (ou `ExpensesOverAssets`) do Risk/Return.
+    Declared {
+        rate: Decimal,
+        /// `true`: a despesa líquida (depois de isenção da gestora).
+        net: bool,
+        period_end: Option<Date>,
+        filed: Date,
+    },
+}
+
+/// A diferença para o índice pelo preço de fechamento (ETF da B3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriceTracking {
+    pub index_label: String,
+    pub from: Date,
+    pub to: Date,
+    pub etf_return: Decimal,
+    pub index_return: Decimal,
+}
+
+impl PriceTracking {
+    /// ETF menos índice (fração; −0,005 = 0,5 p.p. atrás).
+    pub fn difference(&self) -> Decimal {
+        self.etf_return - self.index_return
+    }
+}
+
+/// A diferença para o índice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tracking {
+    Price(PriceTracking),
+    /// O que o próprio fundo informa no N-CEN (anualizado, depois das taxas).
+    Reported {
+        difference: Decimal,
+        error: Option<Decimal>,
+        report_date: Date,
+        is_index: Option<bool>,
+    },
+    /// Sem conta, com o motivo e o índice quando se sabe qual é.
+    Unavailable {
+        reason: Reason,
+        index_label: Option<String>,
+    },
+}
+
+/// O giro da carteira (Risk/Return).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turnover {
+    pub rate: Decimal,
+    pub period_end: Option<Date>,
+    pub filed: Date,
+}
+
+/// O que se sabe de um ETF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EtfData {
+    pub venue: Venue,
+    /// EUA: a leitura da SEC está desligada (sem `SEC_USER_AGENT`).
+    pub sec_disabled: bool,
+    /// O papel está na lista de ETFs da B3 (com CNPJ) ou na de fundos da SEC.
+    pub identified: bool,
+    pub constituted_on: Option<Date>,
+    pub net_assets: Option<NetAssets>,
+    pub portfolio: Option<PortfolioStats>,
+    pub fee: Option<Fee>,
+    pub tracking: Option<Tracking>,
+    pub turnover: Option<Turnover>,
+    /// A mediana dos ETFs da B3 de cada medida (só na B3).
+    pub medians: HashMap<Measure, Median>,
+}
+
+impl EtfData {
+    /// Um ETF sem dado nenhum ainda.
+    pub fn empty(venue: Venue) -> Self {
+        Self {
+            venue,
+            sec_disabled: false,
+            identified: false,
+            constituted_on: None,
+            net_assets: None,
+            portfolio: None,
+            fee: None,
+            tracking: None,
+            turnover: None,
+            medians: HashMap::new(),
+        }
+    }
+
+    fn no_data(&self) -> Reason {
+        match self.venue {
+            Venue::B3 => Reason::NoCvmData,
+            Venue::Us => Reason::NoSecData,
+        }
+    }
+
+    fn money(&self, label: impl Into<String>, value: Decimal) -> Fact {
+        let unit = match self.venue {
+            Venue::B3 => Unit::Brl,
+            Venue::Us => Unit::Usd,
+        };
+        number(label, value.round_dp(2), unit)
+    }
+
+    /// "a mediana dos ETFs da B3 é X" (onde o ativo fica), quando há.
+    fn median_fact(&self, measure: Measure) -> Option<Fact> {
+        let m = self.medians.get(&measure)?;
+        let value = match measure.unit() {
+            Unit::Percent => m.value.round_dp(6),
+            Unit::Brl => m.value.round_dp(0),
+            _ => m.value.round_dp(1),
+        };
+        Some(number(
+            format!("mediana dos ETFs da B3 ({} ETFs)", m.sample),
+            value,
+            measure.unit(),
+        ))
+    }
+}
+
+/// A idade do ETF da B3 pelo registro da CVM (a data do fundo, nunca a da
+/// classe), para a regra de idade da outra frente.
+pub fn cvm_age(data: &EtfData, today: Date) -> Option<(Date, i32)> {
+    let since = data.constituted_on?;
+    Some((since, super::auto_answers::full_years(since, today)))
+}
+
+// ---------------------------------------------------------------------------
+// Respostas.
+
+/// A resposta de `rule` para o ETF hoje.
+pub fn answer(rule: EtfRule, data: &EtfData, today: Date) -> Outcome {
+    if data.venue == Venue::Us && data.sec_disabled {
+        return Outcome::without_data(Reason::SecDisabled);
+    }
+    if !data.identified {
+        return Outcome::without_data(Reason::NotAnEtf);
+    }
+    match rule {
+        EtfRule::FeeMax => fee_rule(data, today),
+        EtfRule::Tracking12m => tracking_rule(data, today),
+        EtfRule::NetAssetsMin => net_assets_rule(data, today),
+        EtfRule::HoldingsMin => holdings_rule(data, today),
+        EtfRule::TopWeightMax => top_weight_rule(data, today),
+        EtfRule::Top10Max => top10_rule(data, today),
+        EtfRule::TurnoverMax => turnover_rule(data, today),
+        EtfRule::GovernmentOnly => government_rule(data, today),
+    }
+}
+
+/// As respostas de todas as regras.
+pub fn answers(data: &EtfData, today: Date) -> Vec<(EtfRule, Outcome)> {
+    EtfRule::ALL
+        .into_iter()
+        .map(|rule| (rule, answer(rule, data, today)))
+        .collect()
+}
+
+fn number(label: impl Into<String>, value: Decimal, unit: Unit) -> Fact {
+    Fact {
+        label: label.into(),
+        value: value.normalize().to_string(),
+        unit,
+        key: false,
+    }
+}
+
+fn text(label: impl Into<String>, value: impl Into<String>) -> Fact {
+    Fact {
+        label: label.into(),
+        value: value.into(),
+        unit: Unit::Text,
+        key: false,
+    }
+}
+
+fn key(mut fact: Fact) -> Fact {
+    fact.key = true;
+    fact
+}
+
+fn iso(day: Date) -> String {
+    format!(
+        "{:04}-{:02}-{:02}",
+        day.year(),
+        u8::from(day.month()),
+        day.day()
+    )
+}
+
+fn day(on: Date) -> Option<Period> {
+    Some(Period {
+        from: iso(on),
+        to: iso(on),
+    })
+}
+
+fn span(from: Date, to: Date) -> Option<Period> {
+    Some(Period {
+        from: iso(from),
+        to: iso(to),
+    })
+}
+
+fn too_old(reference: Date, today: Date, max_days: i64) -> bool {
+    (today - reference).whole_days() > max_days
+}
+
+fn outcome(
+    answer: Option<bool>,
+    reason: Option<Reason>,
+    source: EvidenceSource,
+    period: Option<Period>,
+    facts: Vec<Fact>,
+) -> Outcome {
+    Outcome {
+        answer,
+        evidence: Evidence {
+            source,
+            period,
+            facts,
+            reason,
+        },
+    }
+}
+
+fn yes_no(
+    answer: bool,
+    source: EvidenceSource,
+    period: Option<Period>,
+    facts: Vec<Fact>,
+) -> Outcome {
+    outcome(Some(answer), None, source, period, facts)
+}
+
+fn blank(
+    reason: Reason,
+    source: EvidenceSource,
+    period: Option<Period>,
+    facts: Vec<Fact>,
+) -> Outcome {
+    outcome(None, Some(reason), source, period, facts)
+}
+
+fn push_median(facts: &mut Vec<Fact>, data: &EtfData, measure: Measure) {
+    if let Some(fact) = data.median_fact(measure) {
+        facts.push(key(fact));
+    }
+}
+
+/// Onde confirmar a taxa do ETF da B3 (a resposta da pessoa vence).
+pub const FEE_WHERE_TO_CONFIRM: &str =
+    "regulamento ou site do fundo (o regulamento está no Fundos.NET da CVM e da B3)";
+
+fn fee_rule(data: &EtfData, today: Date) -> Outcome {
+    match (data.venue, data.fee) {
+        (Venue::B3, Some(Fee::Estimate(e))) => {
+            let source = EvidenceSource::CvmExpenseEstimate;
+            let period = span(e.from, e.to);
+            let max_age = match e.method {
+                FeeMethod::CompleteExercise => MAX_EXERCISE_AGE_DAYS,
+                FeeMethod::Trailing12 => MAX_PORTFOLIO_AGE_DAYS,
+            };
+            let mut facts = vec![
+                key(number(
+                    "taxa estimada ao ano",
+                    e.rate.round_dp(6),
+                    Unit::Percent,
+                )),
+                number(
+                    "despesa de taxa de administração",
+                    e.expenses.round_dp(2),
+                    Unit::Brl,
+                ),
+                number(
+                    "patrimônio médio",
+                    e.average_net_assets.round_dp(0),
+                    Unit::Brl,
+                ),
+                number("meses", Decimal::from(e.months), Unit::Count),
+                text(
+                    "conta",
+                    match e.method {
+                        FeeMethod::CompleteExercise => "COFI 8.1.7.81 no último exercício completo",
+                        FeeMethod::Trailing12 => "COFI 8.1.7.81 nos últimos 12 meses",
+                    },
+                ),
+                text("onde confirmar", FEE_WHERE_TO_CONFIRM),
+            ];
+            if data
+                .portfolio
+                .is_some_and(|p| p.fund_share > Decimal::new(5, 1))
+            {
+                facts.push(text(
+                    "atenção",
+                    "a carteira está em cotas de outro fundo: a taxa dele não entra nesta conta",
+                ));
+            }
+            push_median(&mut facts, data, Measure::FeeEstimate);
+            if too_old(e.to, today, max_age) {
+                return blank(Reason::StaleData, source, period, facts);
+            }
+            if (e.rate - FEE_MAX).abs() <= FEE_ESTIMATE_TOLERANCE {
+                return blank(Reason::EstimateNearThreshold, source, period, facts);
+            }
+            yes_no(e.rate <= FEE_MAX, source, period, facts)
+        }
+        (
+            Venue::Us,
+            Some(Fee::Declared {
+                rate,
+                net,
+                period_end,
+                filed,
+            }),
+        ) => {
+            let source = EvidenceSource::SecRiskReturn;
+            let label = if net {
+                "taxa total líquida ao ano (prospecto)"
+            } else {
+                "taxa total ao ano (prospecto)"
+            };
+            let facts = vec![
+                key(number(label, rate.round_dp(6), Unit::Percent)),
+                Fact {
+                    label: "prospecto entregue em".to_owned(),
+                    value: iso(filed),
+                    unit: Unit::Date,
+                    key: false,
+                },
+            ];
+            let period = period_end.and_then(day);
+            if too_old(filed, today, MAX_ANNUAL_SEC_AGE_DAYS) {
+                return blank(Reason::StaleData, source, period, facts);
+            }
+            yes_no(rate <= FEE_MAX, source, period, facts)
+        }
+        (Venue::B3, _) => {
+            let mut facts = vec![text("onde confirmar", FEE_WHERE_TO_CONFIRM)];
+            push_median(&mut facts, data, Measure::FeeEstimate);
+            blank(
+                Reason::NoLedgerData,
+                EvidenceSource::CvmExpenseEstimate,
+                None,
+                facts,
+            )
+        }
+        (Venue::Us, _) => blank(
+            Reason::NoSecData,
+            EvidenceSource::SecRiskReturn,
+            None,
+            Vec::new(),
+        ),
+    }
+}
+
+fn tracking_rule(data: &EtfData, today: Date) -> Outcome {
+    match &data.tracking {
+        Some(Tracking::Price(t)) => {
+            let source = EvidenceSource::B3PriceTracking;
+            let period = span(t.from, t.to);
+            let difference = t.difference();
+            let mut facts = vec![
+                key(number(
+                    "diferença para o índice (pelo preço de fechamento)",
+                    difference.round_dp(6),
+                    Unit::Percent,
+                )),
+                number(
+                    "retorno do ETF pelo preço de fechamento",
+                    t.etf_return.round_dp(6),
+                    Unit::Percent,
+                ),
+                number(
+                    format!("retorno do índice ({})", t.index_label),
+                    t.index_return.round_dp(6),
+                    Unit::Percent,
+                ),
+            ];
+            push_median(&mut facts, data, Measure::Tracking12m);
+            if too_old(t.to, today, MAX_TRACKING_AGE_DAYS) {
+                return blank(Reason::StaleData, source, period, facts);
+            }
+            yes_no(difference >= -TRACKING_MAX_GAP, source, period, facts)
+        }
+        Some(Tracking::Reported {
+            difference,
+            error,
+            report_date,
+            is_index,
+        }) => {
+            let source = EvidenceSource::SecNcen;
+            let period = day(*report_date);
+            if *is_index == Some(false) {
+                return blank(Reason::NotAnIndexFund, source, period, Vec::new());
+            }
+            let mut facts = vec![key(number(
+                "diferença anual para o índice, depois das taxas (o fundo informa)",
+                difference.round_dp(6),
+                Unit::Percent,
+            ))];
+            if let Some(e) = error {
+                facts.push(number(
+                    "erro de aderência ao ano",
+                    e.round_dp(6),
+                    Unit::Percent,
+                ));
+            }
+            if too_old(*report_date, today, MAX_ANNUAL_SEC_AGE_DAYS) {
+                return blank(Reason::StaleData, source, period, facts);
+            }
+            yes_no(*difference >= -TRACKING_MAX_GAP, source, period, facts)
+        }
+        Some(Tracking::Unavailable {
+            reason,
+            index_label,
+        }) => {
+            let source = match data.venue {
+                Venue::B3 => EvidenceSource::B3PriceTracking,
+                Venue::Us => EvidenceSource::SecNcen,
+            };
+            let facts = index_label
+                .iter()
+                .map(|label| text("índice", label.clone()))
+                .collect();
+            blank(*reason, source, None, facts)
+        }
+        None => match data.venue {
+            Venue::B3 => blank(
+                Reason::Pending,
+                EvidenceSource::B3PriceTracking,
+                None,
+                Vec::new(),
+            ),
+            Venue::Us => blank(Reason::NoSecData, EvidenceSource::SecNcen, None, Vec::new()),
+        },
+    }
+}
+
+fn net_assets_rule(data: &EtfData, today: Date) -> Outcome {
+    let source = match data.venue {
+        Venue::B3 => EvidenceSource::CvmFundRegistry,
+        Venue::Us => EvidenceSource::SecNport,
+    };
+    let Some(n) = data.net_assets else {
+        return blank(data.no_data(), source, None, Vec::new());
+    };
+    let max_age = match data.venue {
+        Venue::B3 => MAX_NET_ASSETS_AGE_DAYS,
+        Venue::Us => MAX_NPORT_AGE_DAYS,
+    };
+    let mut facts = vec![key(data.money("patrimônio", n.value))];
+    if data.venue == Venue::B3 {
+        push_median(&mut facts, data, Measure::NetAssets);
+    }
+    if too_old(n.on, today, max_age) {
+        return blank(Reason::StaleData, source, day(n.on), facts);
+    }
+    yes_no(n.value > NET_ASSETS_MIN, source, day(n.on), facts)
+}
+
+fn portfolio_source(data: &EtfData) -> EvidenceSource {
+    match data.venue {
+        Venue::B3 => EvidenceSource::CvmPortfolio,
+        Venue::Us => EvidenceSource::SecNport,
+    }
+}
+
+/// A carteira, se não é velha demais nem incompleta.
+fn fresh_portfolio(data: &EtfData, today: Date) -> Result<PortfolioStats, Box<Outcome>> {
+    let source = portfolio_source(data);
+    let Some(p) = data.portfolio else {
+        return Err(Box::new(blank(data.no_data(), source, None, Vec::new())));
+    };
+    let max_age = match data.venue {
+        Venue::B3 => MAX_PORTFOLIO_AGE_DAYS,
+        Venue::Us => MAX_NPORT_AGE_DAYS,
+    };
+    if too_old(p.reference, today, max_age) {
+        return Err(Box::new(blank(
+            Reason::StaleData,
+            source,
+            day(p.reference),
+            Vec::new(),
+        )));
+    }
+    if p.confidential {
+        return Err(Box::new(blank(
+            Reason::ConfidentialPortfolio,
+            source,
+            day(p.reference),
+            Vec::new(),
+        )));
+    }
+    Ok(p)
+}
+
+fn holdings_fact(p: &PortfolioStats) -> Fact {
+    number("ativos na carteira", Decimal::from(p.holdings), Unit::Count)
+}
+
+fn holdings_rule(data: &EtfData, today: Date) -> Outcome {
+    let p = match fresh_portfolio(data, today) {
+        Ok(p) => p,
+        Err(blank) => return *blank,
+    };
+    let mut facts = vec![key(holdings_fact(&p))];
+    push_median(&mut facts, data, Measure::Holdings);
+    yes_no(
+        p.holdings >= HOLDINGS_MIN,
+        portfolio_source(data),
+        day(p.reference),
+        facts,
+    )
+}
+
+fn top_weight_rule(data: &EtfData, today: Date) -> Outcome {
+    let p = match fresh_portfolio(data, today) {
+        Ok(p) => p,
+        Err(blank) => return *blank,
+    };
+    let source = portfolio_source(data);
+    let Some(top) = p.top_weight else {
+        return blank(
+            Reason::MissingFigure,
+            source,
+            day(p.reference),
+            vec![holdings_fact(&p)],
+        );
+    };
+    let mut facts = vec![
+        key(number("maior peso", top.round_dp(6), Unit::Percent)),
+        holdings_fact(&p),
+    ];
+    push_median(&mut facts, data, Measure::TopWeight);
+    yes_no(top <= TOP_WEIGHT_MAX, source, day(p.reference), facts)
+}
+
+fn top10_rule(data: &EtfData, today: Date) -> Outcome {
+    let p = match fresh_portfolio(data, today) {
+        Ok(p) => p,
+        Err(blank) => return *blank,
+    };
+    let source = portfolio_source(data);
+    let Some(top10) = p.top10_weight else {
+        return blank(
+            Reason::MissingFigure,
+            source,
+            day(p.reference),
+            vec![holdings_fact(&p)],
+        );
+    };
+    let mut facts = vec![
+        key(number("10 maiores", top10.round_dp(6), Unit::Percent)),
+        holdings_fact(&p),
+    ];
+    push_median(&mut facts, data, Measure::Top10Weight);
+    yes_no(top10 <= TOP10_MAX, source, day(p.reference), facts)
+}
+
+fn turnover_rule(data: &EtfData, today: Date) -> Outcome {
+    if data.venue == Venue::B3 {
+        return blank(Reason::NoOpenData, EvidenceSource::None, None, Vec::new());
+    }
+    let source = EvidenceSource::SecRiskReturn;
+    let Some(t) = data.turnover else {
+        return blank(Reason::NoSecData, source, None, Vec::new());
+    };
+    let facts = vec![key(number(
+        "giro da carteira no ano",
+        t.rate.round_dp(6),
+        Unit::Percent,
+    ))];
+    let period = t.period_end.and_then(day);
+    if too_old(t.filed, today, MAX_ANNUAL_SEC_AGE_DAYS) {
+        return blank(Reason::StaleData, source, period, facts);
+    }
+    yes_no(t.rate <= TURNOVER_MAX, source, period, facts)
+}
+
+fn government_rule(data: &EtfData, today: Date) -> Outcome {
+    if data.venue == Venue::Us {
+        // O N-PORT tem a categoria de cada posição, mas o leitor só guarda a
+        // concentração: a pergunta é do bloco de renda fixa da B3.
+        return blank(Reason::NoOpenData, EvidenceSource::None, None, Vec::new());
+    }
+    let p = match fresh_portfolio(data, today) {
+        Ok(p) => p,
+        Err(blank) => return *blank,
+    };
+    let facts = vec![
+        key(number(
+            "título público e compromissada",
+            p.government_share.round_dp(6),
+            Unit::Percent,
+        )),
+        key(number(
+            "crédito privado, ações e outros",
+            p.private_share.round_dp(6),
+            Unit::Percent,
+        )),
+    ];
+    yes_no(
+        p.private_share <= PRIVATE_SHARE_MAX,
+        EvidenceSource::CvmPortfolio,
+        day(p.reference),
+        facts,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Carteira (CDA).
+
+/// O que uma linha da CDA é para a conta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PositionKind {
+    /// Ação, BDR, recibo, debênture, cota, ativo no exterior: conta como
+    /// ativo da cesta.
+    Asset,
+    /// Ação ou outro valor cedido em empréstimo: conta como ativo (junto da
+    /// posição em carteira) e como emprestado.
+    Lent,
+    /// Título público federal.
+    Government,
+    /// Operação compromissada (lastreada em título público).
+    Repo,
+    /// Caixa, valores a pagar e a receber, futuros e termo: fora da cesta.
+    Other,
+}
+
+/// A categoria de uma linha pela `TP_APLIC` da CDA.
+pub fn position_kind(tp_aplic: &str) -> PositionKind {
+    let f = fold(tp_aplic);
+    if f.contains("emprestimo") {
+        PositionKind::Lent
+    } else if f.starts_with("titulos publicos") {
+        PositionKind::Government
+    } else if f.contains("compromissada") {
+        PositionKind::Repo
+    } else if f.starts_with("disponibilidades")
+        || f.starts_with("valores a")
+        || f.starts_with("mercado futuro")
+        || f.starts_with("obrigacoes")
+        || f.contains("a termo")
+        || f.contains("passivas")
+        || f.contains("swap")
+        || f.contains("opcoes")
+    {
+        PositionKind::Other
+    } else {
+        PositionKind::Asset
+    }
+}
+
+/// Uma linha da CDA de um fundo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CdaRow {
+    pub kind: PositionKind,
+    /// Cota de outro fundo (aqui ou no exterior).
+    pub fund_quota: bool,
+    /// Identifica o ativo: o código de negociação, ou o código SELIC com o
+    /// vencimento, ou o emissor com a descrição.
+    pub asset: String,
+    pub value: Decimal,
+}
+
+/// A carteira somada por ativo. `None` sem patrimônio positivo.
+pub fn aggregate_portfolio(
+    reference: Date,
+    net_assets: Decimal,
+    rows: &[CdaRow],
+    confidential: bool,
+) -> Option<PortfolioStats> {
+    if net_assets <= Decimal::ZERO {
+        return None;
+    }
+    let mut by_asset: BTreeMap<&str, Decimal> = BTreeMap::new();
+    let (mut lent, mut government, mut private, mut funds) =
+        (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
+    for row in rows {
+        match row.kind {
+            PositionKind::Other => continue,
+            PositionKind::Government | PositionKind::Repo => government += row.value,
+            PositionKind::Lent => {
+                lent += row.value;
+                private += row.value;
+            }
+            PositionKind::Asset => private += row.value,
+        }
+        if row.fund_quota {
+            funds += row.value;
+        }
+        if row.kind != PositionKind::Repo {
+            *by_asset.entry(row.asset.as_str()).or_default() += row.value;
+        }
+    }
+    let mut weights: Vec<Decimal> = by_asset
+        .values()
+        .filter(|v| **v > Decimal::ZERO)
+        .map(|v| *v / net_assets)
+        .collect();
+    weights.sort_by(|a, b| b.cmp(a));
+    let share = |v: Decimal| (v / net_assets).round_dp(8);
+    Some(PortfolioStats {
+        reference,
+        net_assets,
+        holdings: u32::try_from(weights.len()).unwrap_or(u32::MAX),
+        top_weight: weights.first().map(|w| w.round_dp(8)),
+        top10_weight: (!weights.is_empty()).then(|| {
+            weights
+                .iter()
+                .take(10)
+                .copied()
+                .sum::<Decimal>()
+                .round_dp(8)
+        }),
+        lent_share: share(lent),
+        government_share: share(government),
+        private_share: share(private),
+        fund_share: share(funds),
+        confidential,
+    })
+}
+
+/// Uma posição do N-PORT (`pctVal` já em fração).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NportPosition {
+    pub asset: String,
+    pub weight: Decimal,
+}
+
+/// A carteira do N-PORT somada por ativo (só posições compradas).
+pub fn aggregate_nport(
+    reference: Date,
+    net_assets: Decimal,
+    positions: &[NportPosition],
+) -> Option<PortfolioStats> {
+    if net_assets <= Decimal::ZERO {
+        return None;
+    }
+    let mut by_asset: BTreeMap<&str, Decimal> = BTreeMap::new();
+    for p in positions {
+        *by_asset.entry(p.asset.as_str()).or_default() += p.weight;
+    }
+    let mut weights: Vec<Decimal> = by_asset
+        .into_values()
+        .filter(|w| *w > Decimal::ZERO)
+        .collect();
+    weights.sort_by(|a, b| b.cmp(a));
+    Some(PortfolioStats {
+        reference,
+        net_assets,
+        holdings: u32::try_from(weights.len()).unwrap_or(u32::MAX),
+        top_weight: weights.first().map(|w| w.round_dp(8)),
+        top10_weight: (!weights.is_empty()).then(|| {
+            weights
+                .iter()
+                .take(10)
+                .copied()
+                .sum::<Decimal>()
+                .round_dp(8)
+        }),
+        lent_share: Decimal::ZERO,
+        government_share: Decimal::ZERO,
+        private_share: Decimal::ZERO,
+        fund_share: Decimal::ZERO,
+        confidential: false,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Taxa estimada pelo balancete.
+
+/// Um mês do balancete de um ETF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LedgerMonth {
+    /// Primeiro dia do mês.
+    pub month: Date,
+    /// A despesa de taxa de administração acumulada no exercício até o fim
+    /// do mês (positiva).
+    pub fee_accumulated: Decimal,
+    pub net_assets: Decimal,
+}
+
+fn month_index(day: Date) -> i32 {
+    day.year() * 12 + i32::from(u8::from(day.month())) - 1
+}
+
+fn month_start(index: i32) -> Option<Date> {
+    let month = Month::try_from(u8::try_from(index.rem_euclid(12) + 1).ok()?).ok()?;
+    Date::from_calendar_date(index.div_euclid(12), month, 1).ok()
+}
+
+fn month_end(index: i32) -> Option<Date> {
+    month_start(index + 1)?.previous_day()
+}
+
+fn average(values: impl Iterator<Item = Decimal>) -> Option<Decimal> {
+    let (sum, n) = values.fold((Decimal::ZERO, 0u32), |(s, n), v| (s + v, n + 1));
+    (n > 0).then(|| sum / Decimal::from(n))
+}
+
+/// A taxa estimada pela despesa contábil. Com o mês de fim do exercício
+/// (`fiscal_year_end_month`, do registro da CVM), o último exercício completo
+/// (a despesa acumulada no mês de fim sobre o patrimônio médio dos 12 meses
+/// dele: é o número que a auditoria fecha, já com os ajustes de fim de ano).
+/// Sem ele, os últimos 12 meses pela diferença do acumulado mês a mês (a
+/// virada do exercício é quando o acumulado cai). Sem 12 meses seguidos, ou
+/// sem patrimônio positivo, `None`.
+pub fn estimate_fee(
+    months: &[LedgerMonth],
+    fiscal_year_end_month: Option<u8>,
+) -> Option<FeeEstimate> {
+    let by_index: BTreeMap<i32, LedgerMonth> =
+        months.iter().map(|m| (month_index(m.month), *m)).collect();
+    match fiscal_year_end_month {
+        Some(end) if (1..=12).contains(&end) => complete_exercise(&by_index, end),
+        _ => trailing_12(&by_index),
+    }
+}
+
+fn complete_exercise(by_index: &BTreeMap<i32, LedgerMonth>, end: u8) -> Option<FeeEstimate> {
+    let last = by_index
+        .keys()
+        .rev()
+        .find(|i| i.rem_euclid(12) + 1 == i32::from(end))
+        .copied()?;
+    let window: Vec<LedgerMonth> = (last - 11..=last)
+        .map(|i| by_index.get(&i).copied())
+        .collect::<Option<_>>()?;
+    let average_net_assets = average(window.iter().map(|m| m.net_assets))?;
+    let expenses = by_index.get(&last)?.fee_accumulated;
+    rate_of(
+        expenses,
+        average_net_assets,
+        12,
+        last - 11,
+        last,
+        FeeMethod::CompleteExercise,
+    )
+}
+
+fn trailing_12(by_index: &BTreeMap<i32, LedgerMonth>) -> Option<FeeEstimate> {
+    let last = *by_index.keys().next_back()?;
+    // Os 12 meses e o anterior a eles (para a diferença do primeiro).
+    let window: Vec<LedgerMonth> = (last - 12..=last)
+        .map(|i| by_index.get(&i).copied())
+        .collect::<Option<_>>()?;
+    let mut expenses = Decimal::ZERO;
+    for pair in window.windows(2) {
+        let (prev, cur) = (pair[0].fee_accumulated, pair[1].fee_accumulated);
+        expenses += if cur < prev { cur } else { cur - prev };
+    }
+    let average_net_assets = average(window.iter().skip(1).map(|m| m.net_assets))?;
+    rate_of(
+        expenses,
+        average_net_assets,
+        12,
+        last - 11,
+        last,
+        FeeMethod::Trailing12,
+    )
+}
+
+fn rate_of(
+    expenses: Decimal,
+    average_net_assets: Decimal,
+    months: u32,
+    first: i32,
+    last: i32,
+    method: FeeMethod,
+) -> Option<FeeEstimate> {
+    if average_net_assets <= Decimal::ZERO || expenses < Decimal::ZERO {
+        return None;
+    }
+    let rate =
+        (expenses / average_net_assets * Decimal::from(12) / Decimal::from(months)).round_dp(8);
+    Some(FeeEstimate {
+        rate,
+        from: month_start(first)?,
+        to: month_end(last)?,
+        months,
+        expenses,
+        average_net_assets: average_net_assets.round_dp(2),
+        method,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Diferença para o índice pelo preço.
+
+/// O retorno de uma série entre a data `from` (ou o fechamento anterior mais
+/// próximo) e `to` (idem).
+fn level_at(series: &[(Date, Decimal)], at: Date) -> Option<(Date, Decimal)> {
+    series
+        .iter()
+        .rev()
+        .find(|(d, v)| *d <= at && *v > Decimal::ZERO)
+        .copied()
+}
+
+/// A diferença em 12 meses até o último dia em que os dois têm fechamento
+/// (no máximo `today`). O começo é o fechamento de um ano antes (ou o
+/// anterior mais próximo, no máximo 7 dias antes). `None` sem um ano de
+/// série dos dois.
+pub fn price_tracking(
+    index_label: &str,
+    etf: &[(Date, Decimal)],
+    index: &[(Date, Decimal)],
+    today: Date,
+) -> Option<PriceTracking> {
+    let mut etf: Vec<(Date, Decimal)> = etf.to_vec();
+    let mut index: Vec<(Date, Decimal)> = index.to_vec();
+    etf.sort_by_key(|(d, _)| *d);
+    index.sort_by_key(|(d, _)| *d);
+    let index_days: std::collections::BTreeSet<Date> = index.iter().map(|(d, _)| *d).collect();
+    let to = etf
+        .iter()
+        .rev()
+        .map(|(d, _)| *d)
+        .find(|d| *d <= today && index_days.contains(d))?;
+    let start_target = to.replace_year(to.year() - 1).ok().or_else(|| {
+        // 29/02: um ano antes é 28/02.
+        to.previous_day()?.replace_year(to.year() - 1).ok()
+    })?;
+    let (etf_from, etf_start) = level_at(&etf, start_target)?;
+    let (index_from, index_start) = level_at(&index, start_target)?;
+    let limit = time::Duration::days(7);
+    if start_target - etf_from > limit || start_target - index_from > limit {
+        return None;
+    }
+    let (_, etf_end) = level_at(&etf, to)?;
+    let (_, index_end) = level_at(&index, to)?;
+    Some(PriceTracking {
+        index_label: index_label.to_owned(),
+        from: etf_from.max(index_from),
+        to,
+        etf_return: (etf_end / etf_start - Decimal::ONE).round_dp(8),
+        index_return: (index_end / index_start - Decimal::ONE).round_dp(8),
+    })
+}
+
+/// O índice que um ETF da B3 segue, pelo nome do fundo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexGuess {
+    /// Índice da B3 com série aberta (estatísticas históricas da B3): o
+    /// código da B3 e o nome.
+    B3(&'static str, &'static str),
+    /// S&P 500 com dividendos reinvestidos (`^SP500TR`), em reais pela PTAX.
+    Sp500TotalReturn,
+    /// Índice da ANBIMA ou de provedor sem série aberta (IMA-B, IRF-M, TEVA).
+    NotOpen(&'static str),
+    /// O nome não diz um índice com série aberta (ou diz uma variação dele:
+    /// BR+, alavancado, com hedge, futuros, renda...).
+    Unknown,
+}
+
+/// Os índices da B3 com série aberta que [`index_for_name`] reconhece: o
+/// código e o nome.
+pub const B3_OPEN_INDEXES: [(&str, &str); 13] = [
+    ("IBOV", "Ibovespa"),
+    ("IBXX", "IBrX 100"),
+    ("IBXL", "IBrX 50"),
+    ("SMLL", "Small Cap (SMLL)"),
+    ("IDIV", "Dividendos (IDIV)"),
+    ("ICO2", "Carbono Eficiente (ICO2)"),
+    ("ISEE", "Sustentabilidade Empresarial (ISE)"),
+    ("IFNC", "Financeiro (IFNC)"),
+    ("IMAT", "Materiais Básicos (IMAT)"),
+    ("IGCT", "Governança Corporativa Trade (IGCT)"),
+    ("UTIL", "Utilidade Pública (UTIL)"),
+    ("IEEX", "Energia Elétrica (IEE)"),
+    ("IFIX", "IFIX"),
+];
+
+/// O índice pelo nome: só os casos sem ambiguidade. Variação de índice (BR+,
+/// pesos iguais, hedge, futuros, "smart", renda, alavancado) fica
+/// [`IndexGuess::Unknown`]: a conta contra o índice amplo seria de outro
+/// índice.
+pub fn index_for_name(name: &str) -> IndexGuess {
+    let f = fold(name).replace(['-', '_', '/', '.', ','], " ");
+    let has = |s: &str| f.contains(s);
+    const NOT_OPEN: [(&str, &str); 6] = [
+        ("ima b", "IMA-B (ANBIMA)"),
+        ("imab", "IMA-B (ANBIMA)"),
+        ("irf m", "IRF-M (ANBIMA)"),
+        ("irfm", "IRF-M (ANBIMA)"),
+        ("anbima", "índice da ANBIMA"),
+        ("teva", "índice TEVA"),
+    ];
+    if let Some((_, label)) = NOT_OPEN.iter().find(|(k, _)| has(k)) {
+        return IndexGuess::NotOpen(label);
+    }
+    const VARIANTS: [&str; 22] = [
+        "br+",
+        "value",
+        "micro",
+        "smart",
+        "hedge",
+        "quanto",
+        "futur",
+        "high income",
+        "boosted",
+        "estatais",
+        "privadas",
+        "renda",
+        "acumula",
+        "cap 5",
+        "equal weight",
+        "pesos iguais",
+        "neutral",
+        "alavanc",
+        "invers",
+        "high beta",
+        "momento",
+        "tesouro",
+    ];
+    if VARIANTS.iter().any(|v| has(v)) {
+        return IndexGuess::Unknown;
+    }
+    if has("s&p 500") || has("s&p500") {
+        return IndexGuess::Sp500TotalReturn;
+    }
+    const B3: [(&str, &str, &str); 13] = [
+        ("small cap", "SMLL", "Small Cap (SMLL)"),
+        ("smll", "SMLL", "Small Cap (SMLL)"),
+        ("ibrx 50", "IBXL", "IBrX 50"),
+        ("pibb", "IBXL", "IBrX 50"),
+        ("ibrx 100", "IBXX", "IBrX 100"),
+        ("idiv", "IDIV", "Dividendos (IDIV)"),
+        ("ico2", "ICO2", "Carbono Eficiente (ICO2)"),
+        (" ise ", "ISEE", "Sustentabilidade Empresarial (ISE)"),
+        ("ifnc", "IFNC", "Financeiro (IFNC)"),
+        ("imat", "IMAT", "Materiais Básicos (IMAT)"),
+        ("igct", "IGCT", "Governança Corporativa Trade (IGCT)"),
+        ("utilidade publica", "UTIL", "Utilidade Pública (UTIL)"),
+        ("ifix", "IFIX", "IFIX"),
+    ];
+    if let Some((_, code, label)) = B3.iter().find(|(k, _, _)| has(k)) {
+        return IndexGuess::B3(code, label);
+    }
+    if has("energia eletrica") {
+        return IndexGuess::B3("IEEX", "Energia Elétrica (IEE)");
+    }
+    if has("ibovespa") && !has("bm&fbovespa") {
+        return IndexGuess::B3("IBOV", "Ibovespa");
+    }
+    IndexGuess::Unknown
+}
+
+// ---------------------------------------------------------------------------
+// Distribuição.
+
+/// A mediana (a média dos dois do meio, com quantidade par).
+pub fn median(values: &[Decimal]) -> Option<Decimal> {
+    super::auto_answers::median(values)
+}
+
+/// Mínimo, quartis, mediana e máximo (quartil pela interpolação linear entre
+/// as posições, o "tipo 7" das planilhas).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Distribution {
+    pub n: usize,
+    pub min: Decimal,
+    pub q1: Decimal,
+    pub median: Decimal,
+    pub q3: Decimal,
+    pub max: Decimal,
+}
+
+fn quantile(sorted: &[Decimal], q: Decimal) -> Option<Decimal> {
+    let n = sorted.len();
+    let first = *sorted.first()?;
+    if n == 1 {
+        return Some(first);
+    }
+    let pos = q * Decimal::from(n - 1);
+    let low = pos.floor();
+    let frac = pos - low;
+    let i = low.to_usize()?;
+    let a = *sorted.get(i)?;
+    let b = sorted.get(i + 1).copied().unwrap_or(a);
+    Some(a + (b - a) * frac)
+}
+
+pub fn distribution(values: &[Decimal]) -> Option<Distribution> {
+    let mut sorted = values.to_vec();
+    sorted.sort();
+    Some(Distribution {
+        n: sorted.len(),
+        min: *sorted.first()?,
+        q1: quantile(&sorted, Decimal::new(25, 2))?,
+        median: median(&sorted)?,
+        q3: quantile(&sorted, Decimal::new(75, 2))?,
+        max: *sorted.last()?,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// O universo dos ETFs da B3 (a mediana de cada medida).
+
+/// Um ETF da B3 com o que se sabe dele, para a mediana.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UniverseEtf {
+    pub constituted_on: Option<Date>,
+    pub net_assets: Option<NetAssets>,
+    pub portfolio: Option<PortfolioStats>,
+    pub fee: Option<FeeEstimate>,
+    pub tracking: Option<PriceTracking>,
+}
+
+/// O valor de cada medida de cada ETF, com a data de referência. Dado velho
+/// demais para a regra (o mesmo limite das respostas) fica de fora; carteira
+/// com posição confidencial não entra nas contas de concentração.
+pub fn universe_values(
+    etfs: &[UniverseEtf],
+    today: Date,
+) -> BTreeMap<Measure, Vec<(Decimal, Date)>> {
+    let mut out: BTreeMap<Measure, Vec<(Decimal, Date)>> = BTreeMap::new();
+    let mut push = |m: Measure, v: Decimal, on: Date| out.entry(m).or_default().push((v, on));
+    for etf in etfs {
+        if let Some(since) = etf.constituted_on.filter(|d| *d <= today) {
+            let years = Decimal::from((today - since).whole_days()) / Decimal::new(36525, 2);
+            push(Measure::AgeYears, years.round_dp(2), today);
+        }
+        if let Some(n) = etf
+            .net_assets
+            .filter(|n| n.value > Decimal::ZERO && !too_old(n.on, today, MAX_NET_ASSETS_AGE_DAYS))
+        {
+            push(Measure::NetAssets, n.value, n.on);
+        }
+        if let Some(p) = etf
+            .portfolio
+            .as_ref()
+            .filter(|p| !p.confidential && !too_old(p.reference, today, MAX_PORTFOLIO_AGE_DAYS))
+        {
+            push(Measure::Holdings, Decimal::from(p.holdings), p.reference);
+            if let Some(w) = p.top_weight {
+                push(Measure::TopWeight, w, p.reference);
+            }
+            if let Some(w) = p.top10_weight {
+                push(Measure::Top10Weight, w, p.reference);
+            }
+        }
+        if let Some(f) = etf.fee.filter(|f| {
+            let max = match f.method {
+                FeeMethod::CompleteExercise => MAX_EXERCISE_AGE_DAYS,
+                FeeMethod::Trailing12 => MAX_PORTFOLIO_AGE_DAYS,
+            };
+            !too_old(f.to, today, max)
+        }) {
+            push(Measure::FeeEstimate, f.rate, f.to);
+        }
+        if let Some(t) = etf
+            .tracking
+            .as_ref()
+            .filter(|t| !too_old(t.to, today, MAX_TRACKING_AGE_DAYS))
+        {
+            push(Measure::Tracking12m, t.difference(), t.to);
+        }
+    }
+    out
+}
+
+/// A mediana de cada medida (a referência é a data mais nova da amostra).
+pub fn universe_medians(etfs: &[UniverseEtf], today: Date) -> Vec<(Measure, Median)> {
+    universe_values(etfs, today)
+        .into_iter()
+        .filter_map(|(measure, values)| {
+            let numbers: Vec<Decimal> = values.iter().map(|(v, _)| *v).collect();
+            Some((
+                measure,
+                Median {
+                    value: median(&numbers)?,
+                    sample: u32::try_from(numbers.len()).ok()?,
+                    reference: values.iter().map(|(_, d)| *d).max(),
+                },
+            ))
+        })
+        .collect()
+}

@@ -18,6 +18,7 @@ pub mod dividends;
 pub mod domain;
 pub mod error;
 pub mod etf;
+pub mod etf_data;
 pub mod focus;
 pub mod fund_indicators;
 pub mod fund_properties;
@@ -331,6 +332,19 @@ pub async fn run(config: Config) -> Result<(), StartError> {
             });
         Arc::new(etf::EtfService::new(store.clone(), list, instruments)).spawn(etf::CHECK_EVERY);
     }
+    // Dados de ETF (docs/dados-etf.md): CVM, B3, Yahoo e SEC, para as regras
+    // de ETF das respostas automáticas. Na chave dos fundamentos; a SEC só com
+    // SEC_USER_AGENT.
+    Arc::new(etf_data::EtfDataService::new(
+        store.clone(),
+        http.clone(),
+        Arc::new(etf_data::b3::B3Etfs::new(http.clone())),
+        Arc::new(etf_data::tracking::OpenPrices::new(http.clone())),
+        config.sec_user_agent.clone(),
+        config.fundamentals_enabled,
+        etf_data::EtfBases::default(),
+    ))
+    .spawn(etf_data::CHECK_EVERY);
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
     Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);

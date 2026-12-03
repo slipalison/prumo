@@ -17,6 +17,7 @@ pub mod class_returns;
 pub mod compare;
 pub mod defaults;
 pub mod entitlement;
+pub mod etf_metrics;
 pub mod fund_issuer;
 pub mod fund_market;
 pub mod fund_properties;

@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::config::Secret;
-use crate::fundamentals::download::Validators;
+use crate::fundamentals::download::{open_request, FetchError, Opened, Validators};
 
 /// O espaço mínimo entre dois pedidos da mesma réplica (4 por segundo).
 pub const MIN_INTERVAL: Duration = Duration::from_millis(250);
@@ -91,6 +91,19 @@ impl SecClient {
             }
         }
         *last = Some(Instant::now());
+    }
+
+    /// Abre `url` para ler em fluxo (os arquivos trimestrais grandes),
+    /// condicional quando há `known`, na mesma vez e com o mesmo `User-Agent`.
+    pub async fn open(&self, url: &str, known: Option<&Validators>) -> Result<Opened, FetchError> {
+        self.throttle().await;
+        open_request(
+            self.http
+                .get(url)
+                .header(USER_AGENT, self.user_agent.expose()),
+            known,
+        )
+        .await
     }
 
     /// GET de `url`, condicional quando há `known`.

@@ -76,7 +76,16 @@ pub async fn open(
     url: &str,
     known: Option<&Validators>,
 ) -> Result<Opened, FetchError> {
-    let mut request = http.get(url).timeout(DOWNLOAD_TIMEOUT);
+    open_request(http.get(url), known).await
+}
+
+/// Abre um pedido já montado (com os cabeçalhos de quem chama, como o
+/// `User-Agent` da SEC). Com `known`, o pedido é condicional.
+pub async fn open_request(
+    request: reqwest::RequestBuilder,
+    known: Option<&Validators>,
+) -> Result<Opened, FetchError> {
+    let mut request = request.timeout(DOWNLOAD_TIMEOUT);
     if let Some(known) = known {
         if let Some(etag) = &known.etag {
             request = request.header(IF_NONE_MATCH, etag);
