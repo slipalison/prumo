@@ -66,6 +66,8 @@ pub struct ListedEtf {
 pub struct ListPage {
     pub items: Vec<ListedEtf>,
     pub total_pages: u32,
+    /// Quantos ETFs a B3 diz que o tipo tem (para conferir a lista inteira).
+    pub total_records: Option<u32>,
 }
 
 /// O detalhe de um ETF.
@@ -112,6 +114,11 @@ pub fn parse_list(kind: EtfKind, body: &str) -> Result<ListPage, String> {
         .and_then(serde_json::Value::as_u64)
         .and_then(|n| u32::try_from(n).ok())
         .unwrap_or(1);
+    let total_records = value
+        .get("page")
+        .and_then(|p| p.get("totalRecords"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
     let items = results
         .iter()
         .filter_map(|item| {
@@ -134,7 +141,11 @@ pub fn parse_list(kind: EtfKind, body: &str) -> Result<ListPage, String> {
             })
         })
         .collect();
-    Ok(ListPage { items, total_pages })
+    Ok(ListPage {
+        items,
+        total_pages,
+        total_records,
+    })
 }
 
 /// O detalhe: o código de negociação e o CNPJ, quando vêm bem formados.
@@ -254,6 +265,7 @@ mod tests {
         ]}"#;
         let page = parse_list(EtfKind::Equity, body).unwrap();
         assert_eq!(page.total_pages, 2);
+        assert_eq!(page.total_records, Some(138));
         assert_eq!(
             page.items,
             vec![ListedEtf {

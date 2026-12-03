@@ -513,15 +513,7 @@ impl EtfDataService {
     async fn full_list(&self) -> Result<Vec<ListedEtf>, String> {
         let mut out = Vec::new();
         for kind in EtfKind::ALL {
-            let mut page = 1;
-            loop {
-                let got = self.directory.list(kind, page).await?;
-                out.extend(got.items);
-                if page >= got.total_pages || page >= 20 {
-                    break;
-                }
-                page += 1;
-            }
+            out.extend(list_kind(self.directory.as_ref(), kind).await?);
         }
         if out.is_empty() {
             return Err("lista de ETFs da B3 vazia".to_owned());
@@ -810,6 +802,35 @@ impl EtfDataService {
     }
 }
 
+/// A lista de um tipo de ETF, todas as páginas. Menos ETFs do que a B3 diz
+/// que o tipo tem (`totalRecords`) é erro: a B3 às vezes devolve uma página
+/// pela metade, e a lista incompleta apagaria ETFs que continuam listados.
+pub async fn list_kind(
+    directory: &dyn EtfDirectory,
+    kind: EtfKind,
+) -> Result<Vec<ListedEtf>, String> {
+    let mut out = Vec::new();
+    let mut expected = None;
+    let mut page = 1;
+    loop {
+        let got = directory.list(kind, page).await?;
+        expected = expected.or(got.total_records);
+        out.extend(got.items);
+        if page >= got.total_pages || page >= 20 {
+            break;
+        }
+        page += 1;
+    }
+    match expected {
+        Some(n) if usize::try_from(n).unwrap_or(usize::MAX) > out.len() => Err(format!(
+            "lista de {} da B3 incompleta: {} de {n}",
+            kind.type_fund(),
+            out.len()
+        )),
+        _ => Ok(out),
+    }
+}
+
 /// As séries de índice pedidas uma vez por volta (vários ETFs seguem o mesmo).
 struct CachedIndexes {
     inner: Arc<dyn PriceSources>,
@@ -872,6 +893,40 @@ mod tests {
         );
         assert_eq!(month_key("cvm:cda", 2026, 9), "cvm:cda:202609");
         assert_eq!(quarter_key("sec:rr", 2026, 3), "sec:rr:2026q3");
+    }
+
+    struct Pages(Vec<usize>, u32);
+
+    #[async_trait]
+    impl EtfDirectory for Pages {
+        async fn list(&self, kind: EtfKind, page: u32) -> Result<b3::ListPage, String> {
+            let n = self.0.get(page as usize - 1).copied().unwrap_or(0);
+            Ok(b3::ListPage {
+                items: (0..n)
+                    .map(|i| ListedEtf {
+                        b3_id: i64::from(page) * 1000 + i as i64,
+                        acronym: format!("T{page}{i:02}"),
+                        kind,
+                        name: "FUNDO".into(),
+                    })
+                    .collect(),
+                total_pages: u32::try_from(self.0.len()).unwrap(),
+                total_records: Some(self.1),
+            })
+        }
+        async fn detail(&self, _: EtfKind, _: i64, _: &str) -> Result<b3::EtfDetail, String> {
+            Err("sem detalhe".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_shorter_than_the_b3_total_is_an_error() {
+        let whole = list_kind(&Pages(vec![3, 2], 5), EtfKind::Equity)
+            .await
+            .unwrap();
+        assert_eq!(whole.len(), 5);
+        let half = list_kind(&Pages(vec![3, 0], 5), EtfKind::Equity).await;
+        assert!(half.unwrap_err().contains("incompleta: 3 de 5"));
     }
 
     #[test]

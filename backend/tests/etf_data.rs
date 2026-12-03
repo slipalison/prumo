@@ -166,6 +166,7 @@ impl EtfDirectory for FakeB3 {
             _ => Vec::new(),
         };
         Ok(ListPage {
+            total_records: Some(u32::try_from(items.len()).unwrap()),
             items,
             total_pages: 1,
         })
