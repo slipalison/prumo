@@ -1,14 +1,12 @@
-//! O que diz se um ativo é ETF (`docs/questionario-etf.md` § "Qual
-//! questionário"): a tarefa que mantém a lista de ETFs da B3 e o tipo e o
-//! primeiro pregão dos papéis dos EUA no Yahoo.
+//! O que diz se um ativo dos EUA é ETF (`docs/questionario-etf.md` § "Qual
+//! questionário"): a tarefa que mantém o tipo e o primeiro pregão dos papéis
+//! dos EUA no Yahoo. A lista de ETFs da B3 é a dos dados de ETF
+//! (`crate::etf_data`, tabela `etf_b3_listing`, lida 1× por dia com as
+//! guardas de lista vazia e incompleta).
 //!
-//! - **Lista da B3** (`fundsListedProxy/Search/GetListFunds`, `typeFund` ETF e
-//!   ETF-RF, o mesmo serviço público que o Prumo já usa para FII): a sigla do
-//!   emissor e o nome do fundo, lida inteira a cada [`LIST_TTL`]. Mais segura
-//!   que o nome do papel.
 //! - **Yahoo** (`v8/finance/chart`, já usado para as cotações): o
 //!   `instrumentType` (`ETF` nos ETFs dos EUA; o ETF da B3 aparece como
-//!   `EQUITY`, por isso a lista) e o `firstTradeDate` (a idade do ETF), dos
+//!   `EQUITY`, por isso a lista da B3) e o `firstTradeDate` (a idade do ETF), dos
 //!   papéis dos EUA de alguma carteira, a cada [`INSTRUMENT_TTL`].
 //!
 //! Uma rodada por hora, só uma réplica (advisory lock [`LOCK_KEY`]); falha não
@@ -21,16 +19,12 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use crate::domain::questionnaire::B3EtfListing;
-use crate::income_auto::encoded;
 use crate::store::etf::{ReadState, UsInstrument};
 use crate::store::{Store, StoreError};
 
 /// O advisory lock da tarefa (`PRUMO` + 0x45).
 pub const LOCK_KEY: i64 = 0x50_52_55_4d_4f_45;
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
-/// A lista da B3 é lida de novo depois disto.
-pub const LIST_TTL: time::Duration = time::Duration::days(7);
 /// O tipo e o primeiro pregão no Yahoo são lidos de novo depois disto.
 pub const INSTRUMENT_TTL: time::Duration = time::Duration::days(30);
 /// Depois de uma falha, espera isto para tentar de novo.
@@ -40,140 +34,12 @@ pub const MAX_INSTRUMENTS_PER_ROUND: usize = 50;
 /// Pausa entre dois pedidos à mesma fonte.
 pub const PAUSE: Duration = Duration::from_millis(800);
 
-const B3_BASE: &str = "https://sistemaswebb3-listados.b3.com.br";
 const YAHOO_BASE: &str = "https://query1.finance.yahoo.com";
-/// Tamanho da página da lista da B3 (a B3 aceita 120).
-const PAGE_SIZE: u32 = 120;
-/// Teto de páginas (a lista tem ~140 de renda variável e ~80 de renda fixa).
-const MAX_PAGES: u32 = 10;
-
-/// Um ETF da lista da B3.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedEtf {
-    pub issuer: String,
-    pub fund_name: String,
-}
-
-/// A lista de ETFs da B3 (renda variável ou renda fixa).
-#[async_trait]
-pub trait EtfListSource: Send + Sync {
-    async fn list(&self, fixed_income: bool) -> Result<Vec<ListedEtf>, String>;
-}
-
 /// O tipo e o primeiro pregão de um papel dos EUA. `Ok(None)`: a fonte não
 /// conhece o papel.
 #[async_trait]
 pub trait InstrumentSource: Send + Sync {
     async fn instrument(&self, symbol: &str) -> Result<Option<UsInstrument>, String>;
-}
-
-#[derive(Deserialize)]
-struct ListPage {
-    page: Option<PageInfo>,
-    #[serde(default)]
-    results: Vec<ListItem>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PageInfo {
-    total_pages: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListItem {
-    acronym: Option<String>,
-    fund_name: Option<String>,
-}
-
-/// Lê uma página da lista: os ETFs com sigla de 4 caracteres e o total de
-/// páginas.
-pub fn parse_list_page(body: &str) -> Result<(Vec<ListedEtf>, u32), String> {
-    let page: ListPage = serde_json::from_str(body).map_err(|e| e.to_string())?;
-    let etfs = page
-        .results
-        .into_iter()
-        .filter_map(|item| {
-            let issuer = item.acronym?.trim().to_uppercase();
-            let valid = issuer.len() == 4 && issuer.chars().all(|c| c.is_ascii_alphanumeric());
-            valid.then(|| ListedEtf {
-                issuer,
-                fund_name: item
-                    .fund_name
-                    .unwrap_or_default()
-                    .trim()
-                    .chars()
-                    .take(300)
-                    .collect(),
-            })
-        })
-        .collect();
-    Ok((etfs, page.page.and_then(|p| p.total_pages).unwrap_or(1)))
-}
-
-/// A lista pública da B3.
-pub struct B3EtfList {
-    http: reqwest::Client,
-    base: String,
-    pause: Duration,
-}
-
-impl B3EtfList {
-    pub fn new(http: reqwest::Client) -> Self {
-        Self::with_base(http, B3_BASE)
-    }
-
-    pub fn with_base(http: reqwest::Client, base: &str) -> Self {
-        Self {
-            http,
-            base: base.trim_end_matches('/').to_owned(),
-            pause: PAUSE,
-        }
-    }
-
-    pub fn with_pause(mut self, pause: Duration) -> Self {
-        self.pause = pause;
-        self
-    }
-}
-
-#[async_trait]
-impl EtfListSource for B3EtfList {
-    async fn list(&self, fixed_income: bool) -> Result<Vec<ListedEtf>, String> {
-        let kind = if fixed_income { "ETF-RF" } else { "ETF" };
-        let mut out = Vec::new();
-        let mut page = 1;
-        loop {
-            let url = format!(
-                "{}/fundsListedProxy/Search/GetListFunds/{}",
-                self.base,
-                encoded(&format!(
-                    r#"{{"language":"pt-br","typeFund":"{kind}","pageNumber":{page},"pageSize":{PAGE_SIZE},"keyword":""}}"#
-                ))
-            );
-            let body = self
-                .http
-                .get(url)
-                .timeout(Duration::from_secs(20))
-                .send()
-                .await
-                .map_err(|e| e.without_url().to_string())?
-                .error_for_status()
-                .map_err(|e| e.without_url().to_string())?
-                .text()
-                .await
-                .map_err(|e| e.without_url().to_string())?;
-            let (etfs, pages) = parse_list_page(&body)?;
-            out.extend(etfs);
-            if page >= pages.min(MAX_PAGES) {
-                break;
-            }
-            page += 1;
-            tokio::time::sleep(self.pause).await;
-        }
-        Ok(out)
-    }
 }
 
 #[derive(Deserialize)]
@@ -265,8 +131,6 @@ impl InstrumentSource for YahooInstruments {
 /// O que uma rodada fez.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoundReport {
-    /// ETFs na lista nova da B3 (`None`: a lista não foi lida nesta rodada).
-    pub listed: Option<usize>,
     pub instruments_read: usize,
     pub instruments_failed: usize,
 }
@@ -281,20 +145,14 @@ pub fn due(state: ReadState, ttl: time::Duration, now: OffsetDateTime) -> bool {
 
 pub struct EtfService {
     store: Store,
-    list: Option<Arc<dyn EtfListSource>>,
     instruments: Option<Arc<dyn InstrumentSource>>,
     pause: Duration,
 }
 
 impl EtfService {
-    pub fn new(
-        store: Store,
-        list: Option<Arc<dyn EtfListSource>>,
-        instruments: Option<Arc<dyn InstrumentSource>>,
-    ) -> Self {
+    pub fn new(store: Store, instruments: Option<Arc<dyn InstrumentSource>>) -> Self {
         Self {
             store,
-            list,
             instruments,
             pause: PAUSE,
         }
@@ -318,11 +176,6 @@ impl EtfService {
 
     async fn refresh_locked(&self, now: OffsetDateTime) -> Result<RoundReport, StoreError> {
         let mut report = RoundReport::default();
-        if let Some(source) = &self.list {
-            if due(self.store.etf_list_state().await?, LIST_TTL, now) {
-                report.listed = self.read_list(source.as_ref(), now).await?;
-            }
-        }
         if let Some(source) = &self.instruments {
             let due_now: Vec<String> = self
                 .store
@@ -358,41 +211,6 @@ impl EtfService {
         Ok(report)
     }
 
-    async fn read_list(
-        &self,
-        source: &dyn EtfListSource,
-        now: OffsetDateTime,
-    ) -> Result<Option<usize>, StoreError> {
-        let mut all = Vec::new();
-        for fixed_income in [false, true] {
-            match source.list(fixed_income).await {
-                Ok(list) => all.extend(list.into_iter().map(|etf| {
-                    (
-                        etf.issuer,
-                        B3EtfListing {
-                            fixed_income,
-                            fund_name: etf.fund_name,
-                        },
-                    )
-                })),
-                Err(error) => {
-                    tracing::warn!(error = %error, "lista de ETFs da B3 nao lida");
-                    self.store.record_etf_list_failure(&error, now).await?;
-                    return Ok(None);
-                }
-            }
-        }
-        // Lista vazia é falha da fonte, não "a B3 não tem ETF".
-        if all.is_empty() {
-            self.store
-                .record_etf_list_failure("lista vazia", now)
-                .await?;
-            return Ok(None);
-        }
-        self.store.replace_b3_etfs(&all, now).await?;
-        Ok(Some(all.len()))
-    }
-
     /// A rodada periódica, até o processo encerrar (a primeira na hora).
     pub fn spawn(self: Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
@@ -401,9 +219,8 @@ impl EtfService {
             loop {
                 ticker.tick().await;
                 match self.refresh(OffsetDateTime::now_utc()).await {
-                    Ok(Some(report)) if report.listed.is_some() || report.instruments_read > 0 => {
+                    Ok(Some(report)) if report.instruments_read > 0 => {
                         tracing::info!(
-                            listed = report.listed,
                             instruments = report.instruments_read,
                             failed = report.instruments_failed,
                             "identidade dos ETFs atualizada"
@@ -424,24 +241,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_page_keeps_four_character_issuers() {
-        let body = r#"{"page":{"pageNumber":1,"pageSize":120,"totalRecords":3,"totalPages":2},
-            "results":[{"id":1,"acronym":"FICB","fundName":"FICTICIO ETF IBOVESPA FUNDO DE INDICE"},
-                       {"id":2,"acronym":"XX","fundName":"CURTO"},
-                       {"id":3,"acronym":null,"fundName":"SEM SIGLA"}]}"#;
-        let (etfs, pages) = parse_list_page(body).unwrap();
-        assert_eq!(pages, 2);
-        assert_eq!(
-            etfs,
-            vec![ListedEtf {
-                issuer: "FICB".into(),
-                fund_name: "FICTICIO ETF IBOVESPA FUNDO DE INDICE".into()
-            }]
-        );
-        assert!(parse_list_page("<html>").is_err());
-    }
-
-    #[test]
     fn the_chart_meta_gives_the_type_and_the_first_session() {
         let body = r#"{"chart":{"result":[{"meta":{"symbol":"FICV","instrumentType":"ETF",
             "firstTradeDate":958743000,"gmtoffset":-14400}}],"error":null}}"#;
@@ -460,21 +259,21 @@ mod tests {
     #[test]
     fn a_source_is_read_when_stale_and_waits_after_a_failure() {
         let now = OffsetDateTime::UNIX_EPOCH + time::Duration::days(100);
-        assert!(due(ReadState::default(), LIST_TTL, now));
+        assert!(due(ReadState::default(), INSTRUMENT_TTL, now));
         let fresh = ReadState {
             fetched_at: Some(now - time::Duration::days(1)),
             attempted_at: Some(now - time::Duration::days(1)),
         };
-        assert!(!due(fresh, LIST_TTL, now));
+        assert!(!due(fresh, INSTRUMENT_TTL, now));
         let stale = ReadState {
-            fetched_at: Some(now - time::Duration::days(8)),
-            attempted_at: Some(now - time::Duration::days(8)),
+            fetched_at: Some(now - time::Duration::days(31)),
+            attempted_at: Some(now - time::Duration::days(31)),
         };
-        assert!(due(stale, LIST_TTL, now));
+        assert!(due(stale, INSTRUMENT_TTL, now));
         let failed = ReadState {
-            fetched_at: Some(now - time::Duration::days(8)),
+            fetched_at: Some(now - time::Duration::days(31)),
             attempted_at: Some(now - time::Duration::hours(1)),
         };
-        assert!(!due(failed, LIST_TTL, now));
+        assert!(!due(failed, INSTRUMENT_TTL, now));
     }
 }

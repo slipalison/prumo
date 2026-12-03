@@ -15,7 +15,8 @@ use common::*;
 use prumo::auto_answers::AutoAnswerService;
 use prumo::domain::market::EtfSession;
 use prumo::domain::questionnaire::B3EtfListing;
-use prumo::etf::{EtfListSource, EtfService, InstrumentSource, ListedEtf};
+use prumo::etf::{EtfService, InstrumentSource};
+use prumo::etf_data::b3::{EtfKind, ListedEtf as B3Listed};
 use prumo::store::etf::UsInstrument;
 use prumo::store::Store;
 use rust_decimal::Decimal;
@@ -699,7 +700,7 @@ async fn volume_and_age_answer_by_themselves() {
 /// O ETF da B3 na lista da B3 (com o CNPJ do detalhe) e no registro da CVM,
 /// com R$ 500 milhões.
 async fn seed_cvm_fund(store: &Store, acronym: &str, constituted_on: Date, now: OffsetDateTime) {
-    use prumo::etf_data::b3::{EtfDetail, EtfKind, ListedEtf as B3Listed};
+    use prumo::etf_data::b3::EtfDetail;
     use prumo::etf_data::cvm::CvmFund;
     let cnpj = "11111111000191";
     store
@@ -764,30 +765,6 @@ async fn seed_cda(store: &Store, reference: Date) {
         .unwrap();
 }
 
-struct FakeList {
-    fail: bool,
-}
-
-#[async_trait]
-impl EtfListSource for FakeList {
-    async fn list(&self, fixed_income: bool) -> Result<Vec<ListedEtf>, String> {
-        if self.fail {
-            return Err("fora do ar".into());
-        }
-        Ok(if fixed_income {
-            vec![ListedEtf {
-                issuer: "FICF".into(),
-                fund_name: "FICTICIO IMA-B FUNDO DE INDICE".into(),
-            }]
-        } else {
-            vec![ListedEtf {
-                issuer: "FICB".into(),
-                fund_name: "FICTICIO IBOVESPA FUNDO DE INDICE".into(),
-            }]
-        })
-    }
-}
-
 struct FakeYahoo;
 
 #[async_trait]
@@ -826,19 +803,36 @@ async fn the_identity_job_reads_the_b3_list_and_the_yahoo_type() {
         "etf_fixed_income"
     );
 
+    // A lista da B3 é a dos dados de ETF (etf_b3_listing, com as guardas de
+    // lista vazia e incompleta testadas em tests/etf_data.rs).
     let now = OffsetDateTime::now_utc();
-    let job = EtfService::new(
-        db.store.clone(),
-        Some(Arc::new(FakeList { fail: false })),
-        Some(Arc::new(FakeYahoo)),
-    )
-    .with_pause(std::time::Duration::ZERO);
+    let listed = |acronym: &str, kind: EtfKind, name: &str| B3Listed {
+        b3_id: 1,
+        acronym: acronym.into(),
+        kind,
+        name: name.into(),
+    };
+    db.store
+        .replace_etf_b3_listing(
+            &[
+                listed("FICB", EtfKind::Equity, "FICTICIO IBOVESPA FUNDO DE INDICE"),
+                listed(
+                    "FICF",
+                    EtfKind::FixedIncome,
+                    "FICTICIO IMA-B FUNDO DE INDICE",
+                ),
+                listed("FICC", EtfKind::Crypto, "FICTICIO CRIPTO FUNDO DE INDICE"),
+            ],
+            now,
+        )
+        .await
+        .unwrap();
+    let job = EtfService::new(db.store.clone(), Some(Arc::new(FakeYahoo)))
+        .with_pause(std::time::Duration::ZERO);
     let report = job.refresh(now).await.unwrap().unwrap();
-    assert_eq!(report.listed, Some(2));
     assert_eq!(report.instruments_read, 2);
     // A rodada seguinte não vai à rede (tudo em dia).
     let quiet = job.refresh(now).await.unwrap().unwrap();
-    assert_eq!(quiet.listed, None);
     assert_eq!(quiet.instruments_read, 0);
 
     let p = portfolio(&app).await;
@@ -853,23 +847,11 @@ async fn the_identity_job_reads_the_b3_list_and_the_yahoo_type() {
     assert_eq!(asset(&p, "FICV")["questionnaire"]["kind"], "etf_broad");
     assert_eq!(asset(&p, "FAKEX")["questionnaire"]["kind"], "stocks");
 
-    // A lista que falha não apaga a de antes.
-    let failing = EtfService::new(
-        db.store.clone(),
-        Some(Arc::new(FakeList { fail: true })),
-        None,
-    );
-    let later = now + time::Duration::days(8);
-    assert_eq!(failing.refresh(later).await.unwrap().unwrap().listed, None);
-    assert_eq!(db.store.b3_etf_listings().await.unwrap().len(), 2);
-    let listing: B3EtfListing = db
-        .store
-        .b3_etf_listings()
-        .await
-        .unwrap()
-        .remove("FICF")
-        .unwrap();
-    assert!(listing.fixed_income);
+    let listings = db.store.b3_etf_listings().await.unwrap();
+    assert_eq!(listings.len(), 3);
+    assert!(listings["FICF"].fixed_income);
+    let crypto: &B3EtfListing = &listings["FICC"];
+    assert!(!crypto.fixed_income);
 }
 
 #[tokio::test]

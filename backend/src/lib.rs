@@ -321,18 +321,13 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         sec::client::Bases::default(),
     ))
     .spawn(sec::CHECK_EVERY);
-    // Questionário de ETF: a lista de ETFs da B3 (mesma chave dos fundamentos)
-    // e o tipo e o primeiro pregão dos papéis dos EUA no Yahoo (mesma chave
-    // das cotações). Sem as duas, nada sai do app.
-    if config.fundamentals_enabled || config.quotes_enabled {
-        let list: Option<Arc<dyn etf::EtfListSource>> = config
-            .fundamentals_enabled
-            .then(|| Arc::new(etf::B3EtfList::new(http.clone())) as Arc<dyn etf::EtfListSource>);
-        let instruments: Option<Arc<dyn etf::InstrumentSource>> =
-            config.quotes_enabled.then(|| {
-                Arc::new(etf::YahooInstruments::new(http.clone())) as Arc<dyn etf::InstrumentSource>
-            });
-        Arc::new(etf::EtfService::new(store.clone(), list, instruments)).spawn(etf::CHECK_EVERY);
+    // Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no
+    // Yahoo (mesma chave das cotações). A lista de ETFs da B3 vem dos dados de
+    // ETF, logo abaixo.
+    if config.quotes_enabled {
+        let instruments: Arc<dyn etf::InstrumentSource> =
+            Arc::new(etf::YahooInstruments::new(http.clone()));
+        Arc::new(etf::EtfService::new(store.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
     }
     // Dados de ETF (docs/dados-etf.md): CVM, B3, Yahoo e SEC, para as regras
     // de ETF das respostas automáticas. Na chave dos fundamentos; a SEC só com

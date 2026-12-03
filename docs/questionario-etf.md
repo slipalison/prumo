@@ -175,11 +175,13 @@ Muda só quais perguntas valem para o ativo.
 
 ## A identidade em segundo plano
 
-`crate::etf::EtfService` (advisory lock `0x50_52_55_4d_4f_45`, a cada hora):
-
-- a lista de ETFs da B3 (`sistemaswebb3-listados.b3.com.br`, páginas de 120,
-  ETF e ETF-RF) a cada 7 dias, trocada inteira em `b3_etfs`;
-- o `chart` do Yahoo (`query1.finance.yahoo.com`) dos papéis dos EUA de alguma
+- A lista de ETFs da B3 é a dos dados de ETF ([dados-etf.md](dados-etf.md)):
+  `etf_b3_listing`, os três tipos (ETF, ETF-RF e cripto) lidos 1× por dia,
+  trocada inteira só com a lista completa (tipo vazio ou menor que o
+  `totalRecords` da B3 não troca). A identificação lê dela; ETF-RF marca
+  renda fixa.
+- `crate::etf::EtfService` (advisory lock `0x50_52_55_4d_4f_45`, a cada hora):
+  o `chart` do Yahoo (`query1.finance.yahoo.com`) dos papéis dos EUA de alguma
   carteira, no máximo 50 por rodada com pausa, guardado por 30 dias em
   `us_instruments` (falha tenta de novo em 6 horas).
 
@@ -198,3 +200,9 @@ vai na migração. A versão anterior sobe sobre o banco novo: ela ignora a
 pergunta de checklist que não conhece (leitura tolerante, lançada antes) e não
 lê o que é novo. Escolha de questionário que este binário não conhece (de uma
 versão mais nova) vira o padrão do Prumo, com um aviso no log.
+
+`b3_etfs` e `etf_list_state` ficaram **sem uso** desde que a lista da B3 passou
+a ser uma só (a dos dados de ETF, `etf_b3_listing`): esta versão não lê nem
+grava as duas, e nenhuma migração mexe nelas. A versão anterior, se voltar,
+continua lendo e gravando nelas (a lista dela). Saem numa contração futura,
+quando nenhuma versão no ar as usar.

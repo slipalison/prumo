@@ -1,5 +1,5 @@
 //! O dado de mercado do questionário de ETF (`docs/questionario-etf.md`): a
-//! lista de ETFs da B3, o tipo e o primeiro pregão dos papéis dos EUA no Yahoo
+//! lista de ETFs da B3 (lida pelos dados de ETF), o tipo e o primeiro pregão dos papéis dos EUA no Yahoo
 //! e o volume de cada ETF da B3 por pregão (COTAHIST). Igual para todo mundo;
 //! quem enche é `crate::etf` e a tarefa do mercado.
 
@@ -12,6 +12,7 @@ use super::{Asset, AssetRow, Store, StoreError};
 use crate::domain::fundamentals::{Figure, Gap};
 use crate::domain::market::EtfSession;
 use crate::domain::questionnaire::{limits, B3EtfListing};
+use crate::etf_data::b3::EtfKind;
 
 /// O que o `chart` do Yahoo disse de um papel dos EUA.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -33,100 +34,26 @@ pub struct ReadState {
 const STALE_DAYS: i64 = 10;
 
 impl Store {
-    /// A lista de ETFs da B3 que está guardada, pela sigla do emissor.
+    /// A lista de ETFs da B3 que está guardada, pela sigla do emissor: a dos
+    /// dados de ETF (`etf_b3_listing`, `docs/dados-etf.md`), os três tipos da
+    /// B3; a de renda fixa marca `fixed_income`.
     pub async fn b3_etf_listings(&self) -> Result<HashMap<String, B3EtfListing>, StoreError> {
-        let rows: Vec<(String, bool, String)> =
-            sqlx::query_as("select issuer, fixed_income, fund_name from b3_etfs")
+        let rows: Vec<(String, String, String)> =
+            sqlx::query_as("select acronym, kind, name from etf_b3_listing")
                 .fetch_all(&self.pool)
                 .await?;
         Ok(rows
             .into_iter()
-            .map(|(issuer, fixed_income, fund_name)| {
+            .map(|(acronym, kind, fund_name)| {
                 (
-                    issuer,
+                    acronym,
                     B3EtfListing {
-                        fixed_income,
+                        fixed_income: kind == EtfKind::FixedIncome.code(),
                         fund_name,
                     },
                 )
             })
             .collect())
-    }
-
-    /// Troca a lista inteira (uma leitura completa da B3).
-    pub async fn replace_b3_etfs(
-        &self,
-        list: &[(String, B3EtfListing)],
-        now: OffsetDateTime,
-    ) -> Result<(), StoreError> {
-        // A mesma sigla nas duas listas (renda variável e renda fixa): fica a
-        // de renda fixa.
-        let mut unique: std::collections::BTreeMap<&str, &B3EtfListing> =
-            std::collections::BTreeMap::new();
-        for (issuer, listing) in list {
-            let keep = unique
-                .get(issuer.as_str())
-                .is_none_or(|known| listing.fixed_income && !known.fixed_income);
-            if keep {
-                unique.insert(issuer.as_str(), listing);
-            }
-        }
-        let issuers: Vec<&str> = unique.keys().copied().collect();
-        let fixed: Vec<bool> = unique.values().map(|l| l.fixed_income).collect();
-        let names: Vec<&str> = unique.values().map(|l| l.fund_name.as_str()).collect();
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("delete from b3_etfs").execute(&mut *tx).await?;
-        sqlx::query(
-            "insert into b3_etfs (issuer, fixed_income, fund_name, fetched_at)
-             select issuer, fixed_income, fund_name, $4
-               from unnest($1::text[], $2::bool[], $3::text[]) as l (issuer, fixed_income, fund_name)",
-        )
-        .bind(&issuers)
-        .bind(&fixed)
-        .bind(&names)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "insert into etf_list_state (id, fetched_at, attempted_at, last_error)
-             values (true, $1, $1, null)
-             on conflict (id) do update set fetched_at = $1, attempted_at = $1, last_error = null",
-        )
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// A lista não veio: guarda a tentativa (a anterior continua valendo).
-    pub async fn record_etf_list_failure(
-        &self,
-        error: &str,
-        now: OffsetDateTime,
-    ) -> Result<(), StoreError> {
-        sqlx::query(
-            "insert into etf_list_state (id, attempted_at, last_error) values (true, $1, $2)
-             on conflict (id) do update set attempted_at = $1, last_error = $2",
-        )
-        .bind(now)
-        .bind(error.chars().take(300).collect::<String>())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn etf_list_state(&self) -> Result<ReadState, StoreError> {
-        let row: Option<(Option<OffsetDateTime>, Option<OffsetDateTime>)> =
-            sqlx::query_as("select fetched_at, attempted_at from etf_list_state")
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(
-            row.map_or_else(ReadState::default, |(fetched_at, attempted_at)| ReadState {
-                fetched_at,
-                attempted_at,
-            }),
-        )
     }
 
     /// O que o Yahoo disse dos papéis dos EUA dados.
@@ -365,7 +292,8 @@ impl Store {
             "select concat_ws('|',
                 (select max(trade_date)::text from etf_sessions),
                 (select count(*)::text from etf_sessions),
-                (select max(fetched_at)::text from b3_etfs),
+                (select count(*)::text from etf_b3_listing),
+                (select max(listed_at)::text from etf_b3_listing),
                 (select max(fetched_at)::text from us_instruments),
                 (select count(*)::text from assets where checklist_choice is not null))",
         )
