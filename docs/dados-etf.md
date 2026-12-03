@@ -233,14 +233,16 @@ não a tinham pela de outubro):
   244), volume > R$ 1 milhão (44% de 207), ≥ 50 ativos (36% de 90), maior
   peso ≤ 20% (68% de 90), 10 maiores ≤ 50% (27% de 90).
 - Passam de 80%: taxa ≤ 0,50% (84% de 109; mediana 0,30%) e distância ≤ 1
-  p.p. (96% de 24; mediana +0,46%). Pela regra, a proposta seria 0,30% e 0
-  p.p.; os padrões **não** foram trocados, porque a taxa estimada do
-  alimentador não soma a do fundo de fora (o barato é aparente) e a amostra
-  da distância é de 24 ETFs, puxada para cima pela receita de empréstimo.
+  p.p. (todos os 20; mediana +0,51%). Pela regra, a proposta seria 0,30% e
+  "pelo menos 0,5 p.p. à frente"; os padrões **não** foram trocados, porque a
+  taxa estimada do alimentador não soma a do fundo de fora (o barato é
+  aparente) e a amostra da distância é de 20 ETFs, puxada para cima pela
+  receita de empréstimo (exigir ficar à frente do índice não é critério de
+  fundo de índice).
   Trocar é decisão do dono, junto com o texto padrão das perguntas.
 - A rodada mostrou o SPXI11 com −85% num ano em que o S&P 500 subiu 15%:
   desdobramento sem ajuste no Yahoo. Daí a guarda `unadjusted_price` (salto de
-  mais de 25% num pregão).
+  mais de 25% num pregão), que tirou 4 dos 24 da conta.
 
 ## Limites
 
