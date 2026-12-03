@@ -28,7 +28,7 @@ base64 = "0.22"
 # Informe mensal de FII da CVM (CSV com ponto e virgula, em ISO-8859-1).
 csv = "1.4"
 # Leitura do .xlsx que a Area do Investidor da B3 exporta (importacao, em memoria).
-calamine = { version = "0.38", default-features = false }
+calamine = { version = "0.39", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.17", default-features = false }
