@@ -28,15 +28,20 @@ use uuid::Uuid;
 
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::auto_answers::{
-    self, AutoRule, CompanyData, CompanyYear, FundData, Outcome, Reason, Subject,
+    self, AutoRule, CompanyData, CompanyYear, EvidenceSource, FundData, Inception, IndexFundData,
+    Outcome, Reason, Subject,
 };
+use crate::domain::fund_market::average_traded;
 use crate::domain::fundamentals::{
     annual_history, coverage, AssetFundamentals, Coverage, Figure, Gap, Unsupported,
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
+use crate::domain::questionnaire::{limits, EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
+use crate::history::USD_BRL_SYMBOL;
 use crate::income::payer_symbol;
+use crate::questionnaire::Identities;
 use crate::service::{AssetView, PortfolioView};
 use crate::store::auto_answers::{AnswerChange, CachedAnswer};
 use crate::store::{Asset, Question, Store, StoreError};
@@ -96,14 +101,22 @@ impl AutoAnswerService {
         let us_symbols: Vec<String> = us.iter().map(|(s, _)| s.clone()).collect();
         quote_symbols.extend(us_symbols.iter().filter_map(|s| Market::Us.quote_symbol(s)));
         subjects.extend(us);
+        // Os ETFs de alguma carteira (`docs/questionario-etf.md`).
+        let etfs = etf_subjects(&self.store).await?;
+        quote_symbols.extend(etfs.iter().filter_map(|(s, venue)| match venue {
+            EtfVenue::Us => Market::Us.quote_symbol(s),
+            EtfVenue::B3 | EtfVenue::Bdr => Market::B3.quote_symbol(s),
+        }));
         let data = format!(
-            "{}|{}",
+            "{}|{}|{}",
             self.store.auto_answer_fingerprint(&quote_symbols).await?,
-            self.store.sec_fingerprint(&us_symbols).await?
+            self.store.sec_fingerprint(&us_symbols).await?,
+            self.store.etf_fingerprint().await?
         );
         let listed: Vec<String> = subjects
             .iter()
             .map(|(s, c)| format!("{s}:{}", c.as_str()))
+            .chain(etfs.iter().map(|(s, v)| format!("{s}:etf:{v:?}")))
             .collect();
         let print = format!("{}|{}|{data}", today_in_brazil(now), listed.join(","));
         let mut last = self.last.lock().await;
@@ -113,7 +126,7 @@ impl AutoAnswerService {
         if fresh {
             return Ok(RefreshReport::default());
         }
-        let Some(report) = recompute(&self.store, &subjects, now).await? else {
+        let Some(report) = recompute(&self.store, &subjects, &etfs, now).await? else {
             // Outra réplica está recalculando: confere de novo na próxima volta.
             return Ok(RefreshReport::default());
         };
@@ -149,12 +162,13 @@ impl AutoAnswerService {
 pub async fn recompute(
     store: &Store,
     subjects: &[(String, AssetClass)],
+    etfs: &[(String, EtfVenue)],
     now: OffsetDateTime,
 ) -> Result<Option<RefreshReport>, StoreError> {
     let Some(lock) = store.try_job_lock(LOCK_KEY).await? else {
         return Ok(None);
     };
-    let result = recompute_locked(store, subjects, now).await;
+    let result = recompute_locked(store, subjects, etfs, now).await;
     lock.release().await;
     result.map(Some)
 }
@@ -162,6 +176,7 @@ pub async fn recompute(
 async fn recompute_locked(
     store: &Store,
     subjects: &[(String, AssetClass)],
+    etfs: &[(String, EtfVenue)],
     now: OffsetDateTime,
 ) -> Result<RefreshReport, StoreError> {
     let today = today_in_brazil(now);
@@ -178,8 +193,100 @@ async fn recompute_locked(
         report.changed += store.save_auto_answers(symbol, &outcomes, now).await?;
         report.symbols += 1;
     }
+    let us_etfs: Vec<String> = etfs
+        .iter()
+        .filter(|(_, v)| *v == EtfVenue::Us)
+        .map(|(s, _)| s.clone())
+        .collect();
+    let instruments = store.us_instruments(&us_etfs).await?;
+    for (symbol, venue) in etfs {
+        let first_trade = instruments.get(symbol).and_then(|i| i.first_trade_date);
+        let subject = etf_subject(store, symbol, *venue, first_trade, today).await?;
+        let outcomes = auto_answers::etf_answers(&subject, today);
+        report.changed += store.save_auto_answers(symbol, &outcomes, now).await?;
+        report.symbols += 1;
+    }
     store.prune_auto_answer_changes(now - KEEP_CHANGES).await?;
     Ok(report)
+}
+
+/// Os ETFs de alguma carteira, pelo símbolo, com o mercado: os que o Prumo
+/// reconhece como ETF e os que a pessoa pôs no questionário de ETF.
+pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, StoreError> {
+    let assets = store.listed_assets().await?;
+    let identities = Identities::load(store, &assets).await?;
+    let mut out: BTreeSet<(String, EtfVenue)> = BTreeSet::new();
+    for asset in &assets {
+        let Some(symbol) = asset.symbol.clone() else {
+            continue;
+        };
+        let resolution = identities.resolve(asset, false);
+        let venue = match (resolution.questionnaire, resolution.identity) {
+            (Some(Questionnaire::Etf { venue, .. }), _) => venue,
+            (_, Some(identity)) => identity.venue,
+            _ => continue,
+        };
+        out.insert((symbol, venue));
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// O que as regras de ETF leem de um símbolo, do que está guardado: o
+/// primeiro pregão (Yahoo, nos EUA) e o volume dos últimos 30 pregões (a
+/// COTAHIST na B3; o Yahoo no BDR e, vezes o câmbio, nos EUA).
+pub async fn etf_subject(
+    store: &Store,
+    symbol: &str,
+    venue: EtfVenue,
+    first_trade: Option<Date>,
+    today: Date,
+) -> Result<Subject, StoreError> {
+    let volume_30 = match venue {
+        EtfVenue::B3 => store.etf_volume_30(symbol, today).await?,
+        EtfVenue::Bdr | EtfVenue::Us => {
+            let market = if venue == EtfVenue::Us {
+                Market::Us
+            } else {
+                Market::B3
+            };
+            let quote = market.quote_symbol(symbol).unwrap_or_default();
+            let traded = store
+                .traded_values(
+                    std::slice::from_ref(&quote),
+                    today - time::Duration::days(60),
+                    today,
+                )
+                .await?
+                .remove(&quote)
+                .unwrap_or_default();
+            let average = average_traded(&traded, today, limits::VOLUME_SESSIONS).value();
+            if venue == EtfVenue::Bdr {
+                average.map_or(Figure::missing(Gap::InsufficientHistory), |brl| {
+                    Figure::known(brl.round_dp(2).normalize())
+                })
+            } else {
+                let fx = store
+                    .quotes(&[USD_BRL_SYMBOL.to_owned()])
+                    .await?
+                    .remove(USD_BRL_SYMBOL)
+                    .map(|q| q.price)
+                    .filter(|p| *p > Decimal::ZERO);
+                match (average, fx) {
+                    (Some(usd), Some(rate)) => Figure::known((usd * rate).round_dp(2).normalize()),
+                    (Some(_), None) => Figure::missing(Gap::NoQuote),
+                    (None, _) => Figure::missing(Gap::InsufficientHistory),
+                }
+            }
+        }
+    };
+    Ok(Subject::IndexFund(Box::new(IndexFundData {
+        venue,
+        inception: first_trade.map(|date| Inception {
+            date,
+            source: EvidenceSource::YahooChart,
+        }),
+        volume_30,
+    })))
 }
 
 fn unsupported(reason: Unsupported) -> Reason {
@@ -342,8 +449,17 @@ pub struct AutoChangeView {
     pub changed_at: OffsetDateTime,
 }
 
-/// A chave do cache de um ativo (o símbolo da B3), ou por que ele não tem.
-fn cache_key(asset: &Asset) -> Result<String, Reason> {
+/// A chave do cache de um ativo no questionário resolvido (o símbolo), ou por
+/// que ele não tem.
+fn cache_key(asset: &Asset, resolution: &Resolution) -> Result<String, Reason> {
+    if matches!(resolution.questionnaire, Some(Questionnaire::Etf { .. })) {
+        return asset.symbol.clone().ok_or(Reason::EtfDataPending);
+    }
+    class_cache_key(asset)
+}
+
+/// A chave do cache no questionário da classe.
+fn class_cache_key(asset: &Asset) -> Result<String, Reason> {
     // Ações Internacionais e REITs negociados nos EUA: a SEC.
     if matches!(
         asset.asset_class,
@@ -373,14 +489,21 @@ pub struct AutoData {
 
 impl AutoData {
     /// Lê o cache e o histórico dos ativos (uma consulta de cada).
+    /// Inclui o símbolo do ETF ainda no questionário da classe (a prévia da
+    /// troca lê as respostas de ETF dele).
     pub async fn load(
         store: &Store,
-        assets: &[&Asset],
+        assets: &[(&Asset, &Resolution)],
         now: OffsetDateTime,
     ) -> Result<Self, StoreError> {
         let symbols: Vec<String> = assets
             .iter()
-            .filter_map(|a| cache_key(a).ok())
+            .filter_map(|(a, r)| {
+                class_cache_key(a)
+                    .ok()
+                    .or_else(|| r.identity.as_ref().and(a.symbol.clone()))
+                    .or_else(|| cache_key(a, r).ok())
+            })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -397,17 +520,18 @@ impl AutoData {
     pub fn for_asset(
         &self,
         asset: &Asset,
+        resolution: &Resolution,
         questions: &[Question],
     ) -> HashMap<Uuid, AutoAnswerView> {
-        let Some(checklist) = asset.asset_class.checklist() else {
+        let Some(questionnaire) = resolution.questionnaire else {
             return HashMap::new();
         };
-        let key = cache_key(asset);
+        let key = cache_key(asset, resolution);
         questions
             .iter()
-            .filter(|q| q.checklist == checklist)
+            .filter(|q| questionnaire.contains(q.checklist))
             .filter_map(|q| {
-                let rule = q.auto_rule.filter(|r| r.checklist() == checklist)?;
+                let rule = q.auto_rule.filter(|r| r.applies_to(q.checklist))?;
                 let view = match &key {
                     Err(reason) => AutoAnswerView {
                         rule,
@@ -441,10 +565,12 @@ impl AutoData {
     pub fn changes_for(
         &self,
         asset: &Asset,
+        resolution: &Resolution,
         questions: &[Question],
         manual: &HashMap<Uuid, bool>,
     ) -> Vec<AutoChangeView> {
-        let (Some(checklist), Ok(symbol)) = (asset.asset_class.checklist(), cache_key(asset))
+        let (Some(questionnaire), Ok(symbol)) =
+            (resolution.questionnaire, cache_key(asset, resolution))
         else {
             return Vec::new();
         };
@@ -455,7 +581,7 @@ impl AutoData {
                 questions
                     .iter()
                     .filter(move |q| {
-                        q.checklist == checklist
+                        questionnaire.contains(q.checklist)
                             && q.auto_rule == Some(c.rule)
                             && !manual.contains_key(&q.id)
                     })
@@ -526,10 +652,10 @@ pub fn adoption(view: &PortfolioView, only: Option<&[Uuid]>) -> Vec<AdoptionPrev
 }
 
 fn preview_of(view: &AssetView, questions: &[Question]) -> Option<AdoptionPreview> {
-    let checklist = view.asset.asset_class.checklist()?;
+    let questionnaire = view.resolution.questionnaire?;
     let handovers: Vec<Handover> = questions
         .iter()
-        .filter(|q| q.checklist == checklist)
+        .filter(|q| questionnaire.contains(q.checklist))
         .filter_map(|q| {
             let to = view.auto_answers.get(&q.id)?.answer?;
             let from = *view.answers.get(&q.id)?;
@@ -566,20 +692,38 @@ pub fn score_with(
     questions: &[Question],
     manual: &HashMap<Uuid, bool>,
 ) -> (i16, ScoreSource) {
-    let checklist = view.asset.asset_class.checklist();
+    score_in(
+        &view.asset,
+        &view.resolution,
+        questions,
+        manual,
+        &view.auto_answers,
+    )
+}
+
+/// A nota de um ativo num questionário: só as respostas (da pessoa e
+/// automáticas) às perguntas dele contam.
+pub fn score_in(
+    asset: &Asset,
+    resolution: &Resolution,
+    questions: &[Question],
+    manual: &HashMap<Uuid, bool>,
+    auto: &HashMap<Uuid, AutoAnswerView>,
+) -> (i16, ScoreSource) {
+    let parts = resolution.checklists();
     let relevant: HashMap<Uuid, bool> = manual
         .iter()
         .filter(|(q, _)| {
             questions
                 .iter()
-                .any(|question| question.id == **q && Some(question.checklist) == checklist)
+                .any(|question| question.id == **q && parts.contains(&question.checklist))
         })
         .map(|(q, a)| (*q, *a))
         .collect();
-    let effective = auto_answers::effective_answers(&relevant, &auto_values(&view.auto_answers));
+    let effective = auto_answers::effective_answers(&relevant, &auto_values(auto));
     scoring::score(
-        view.asset.score_override,
-        checklist,
+        asset.score_override,
+        resolution.questionnaire.is_some(),
         effective.values().map(|(answer, _)| *answer),
     )
 }

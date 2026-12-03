@@ -110,6 +110,7 @@ impl Subject {
                 &self.name,
             ),
             tax_instrument_custom: false,
+            checklist_choice: None,
         })
     }
 }

@@ -2,8 +2,6 @@
 
 use serde::Serialize;
 
-use super::asset_class::Checklist;
-
 /// Nota manual máxima aceita (a manual vai de 0 a 10).
 pub const MAX_SCORE: u8 = 10;
 
@@ -19,7 +17,8 @@ pub enum ScoreSource {
 ///
 /// - `score_override` vence tudo (é a nota que a pessoa escolheu à mão, de 0 a
 ///   10);
-/// - numa classe com checklist, cada "sim" soma 1 e cada "não" tira 1, **sem
+/// - num ativo com questionário (`has_questionnaire`, o de
+///   `domain::questionnaire::checklist_for`), cada "sim" soma 1 e cada "não" tira 1, **sem
 ///   piso**: vai de −N a +N (N = perguntas respondidas), como a pontuação
 ///   "sins − nãos" dos checklists de origem. Pergunta sem resposta não pesa;
 /// - sem nenhum dos dois, o ativo nunca foi avaliado (`ScoreSource::None`, nota
@@ -27,13 +26,13 @@ pub enum ScoreSource {
 ///   isso — ela recebe (ver [`weight`]).
 pub fn score(
     score_override: Option<u8>,
-    checklist: Option<Checklist>,
+    has_questionnaire: bool,
     answers: impl IntoIterator<Item = bool>,
 ) -> (i16, ScoreSource) {
     if let Some(manual) = score_override {
         return (i16::from(manual.min(MAX_SCORE)), ScoreSource::Manual);
     }
-    if checklist.is_none() {
+    if !has_questionnaire {
         return (0, ScoreSource::None);
     }
     let (mut yes, mut no, mut answered) = (0i64, 0i64, false);
@@ -73,49 +72,38 @@ mod tests {
     #[test]
     fn manual_score_wins_and_stays_between_zero_and_ten() {
         assert_eq!(
-            score(Some(7), Some(Checklist::Stocks), [false, false]),
+            score(Some(7), true, [false, false]),
             (7, ScoreSource::Manual)
         );
-        assert_eq!(score(Some(42), None, []), (10, ScoreSource::Manual));
-        assert_eq!(score(Some(0), None, []), (0, ScoreSource::Manual));
+        assert_eq!(score(Some(42), false, []), (10, ScoreSource::Manual));
+        assert_eq!(score(Some(0), false, []), (0, ScoreSource::Manual));
     }
 
     #[test]
     fn checklist_score_is_yes_minus_no_without_a_floor() {
         assert_eq!(
-            score(
-                None,
-                Some(Checklist::RealEstate),
-                [true, true, true, true, true, false]
-            ),
+            score(None, true, [true, true, true, true, true, false]),
             (4, ScoreSource::Checklist)
         );
         assert_eq!(
-            score(
-                None,
-                Some(Checklist::RealEstate),
-                [false, true, false, true, true, false]
-            ),
+            score(None, true, [false, true, false, true, true, false]),
             (0, ScoreSource::Checklist)
         );
         assert_eq!(
-            score(None, Some(Checklist::Stocks), [false, false]),
+            score(None, true, [false, false]),
             (-2, ScoreSource::Checklist)
         );
         // Onze "não": −11, como na pontuação de origem.
         assert_eq!(
-            score(None, Some(Checklist::Stocks), [false; 11]),
+            score(None, true, [false; 11]),
             (-11, ScoreSource::Checklist)
         );
     }
 
     #[test]
     fn no_answers_or_no_checklist_means_no_score() {
-        assert_eq!(
-            score(None, Some(Checklist::Stocks), []),
-            (0, ScoreSource::None)
-        );
-        assert_eq!(score(None, None, [true, true]), (0, ScoreSource::None));
+        assert_eq!(score(None, true, []), (0, ScoreSource::None));
+        assert_eq!(score(None, false, [true, true]), (0, ScoreSource::None));
     }
 
     #[test]

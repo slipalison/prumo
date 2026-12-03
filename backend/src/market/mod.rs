@@ -32,8 +32,8 @@ use crate::domain::asset_class::AssetClass;
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::{
-    average_liquidity, parse_cotahist, screen_row, Classification, Kind, ScreenInput, ScreenRow,
-    LIQUIDITY_SESSIONS,
+    average_liquidity, parse_cotahist, parse_cotahist_etfs, screen_row, Classification, Kind,
+    ScreenInput, ScreenRow, LIQUIDITY_SESSIONS,
 };
 use crate::domain::sector::SectorSource;
 use crate::domain::tax::calendar::is_trading_day;
@@ -62,6 +62,8 @@ pub const MAX_ISSUERS_PER_ROUND: usize = 400;
 /// A tabela é refeita no máximo a cada... e no mínimo a cada...
 pub const SCREEN_MAX_AGE: time::Duration = time::Duration::hours(6);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
+/// A releitura de um pregão só para os ETFs: com falha, espera isto.
+pub const ETF_CLAIM_FOR: time::Duration = time::Duration::hours(6);
 /// Pausa entre dois pedidos à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Papéis por lote no refazer da tabela.
@@ -116,6 +118,18 @@ pub fn sessions_due(states: &HashMap<Date, SessionState>, now: OffsetDateTime) -
         .collect()
 }
 
+/// Os pregões lidos sem os ETFs (por uma versão anterior), do mais novo ao
+/// mais velho.
+pub fn etf_sessions_due(states: &HashMap<Date, SessionState>) -> Vec<Date> {
+    let mut due: Vec<Date> = states
+        .iter()
+        .filter(|(_, s)| s.status == "read" && !s.etf_read)
+        .map(|(d, _)| *d)
+        .collect();
+    due.sort_unstable_by(|a, b| b.cmp(a));
+    due
+}
+
 /// Os emissores a ler agora: nunca lidos primeiro, depois os mais velhos; o
 /// que falhou há pouco espera.
 pub fn issuers_due(
@@ -164,6 +178,7 @@ pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
         ceiling: CeilingChoice::None,
         tax_instrument: TaxInstrument::default_for(class, true, Some(symbol), symbol),
         tax_instrument_custom: false,
+        checklist_choice: None,
     }
 }
 
@@ -171,6 +186,8 @@ pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoundReport {
     pub sessions_read: usize,
+    /// Pregões lidos de novo só para os ETFs.
+    pub etf_sessions_read: usize,
     pub sessions_absent: usize,
     pub sessions_failed: usize,
     pub issuers_fetched: usize,
@@ -248,11 +265,17 @@ impl MarketService {
                     .await
                     .map(|()| "absent"),
                 Ok(Some(text)) => match parse_cotahist(&text, Some(date)) {
-                    Ok((_, quotes)) if !quotes.is_empty() => self
-                        .store
-                        .save_market_session(date, &quotes, now)
-                        .await
-                        .map(|()| "read"),
+                    Ok((_, quotes)) if !quotes.is_empty() => {
+                        let saved = self
+                            .store
+                            .save_market_session(date, &quotes, now)
+                            .await
+                            .map(|()| "read");
+                        if saved.is_ok() {
+                            self.save_etfs(date, &text).await;
+                        }
+                        saved
+                    }
                     Ok(_) => self
                         .store
                         .record_market_session(date, "failed", Some("arquivo sem papeis"), now)
@@ -282,9 +305,59 @@ impl MarketService {
                 }
             }
         }
+        // Pregão lido por uma versão anterior (sem os ETFs): lido de novo só
+        // para eles, dentro da mesma janela.
+        for date in etf_sessions_due(&states) {
+            match self.store.claim_etf_session(date, now, ETF_CLAIM_FOR).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error = %error, "reserva do pregao dos etfs falhou");
+                    continue;
+                }
+            }
+            if !first {
+                tokio::time::sleep(self.pause).await;
+            }
+            first = false;
+            match source.session(date).await {
+                Ok(Some(text)) => {
+                    if self.save_etfs(date, &text).await {
+                        report.etf_sessions_read += 1;
+                    }
+                }
+                Ok(None) => tracing::warn!(date = %date, "pregao lido sumiu da b3"),
+                Err(reason) => {
+                    tracing::warn!(date = %date, reason = %reason, "pregao dos etfs nao lido")
+                }
+            }
+        }
         let keep_from = brazil(now).date() - time::Duration::days(KEEP_DAYS);
         if let Err(error) = self.store.prune_market(keep_from).await {
             tracing::error!(error = %error, "serie antiga nao apagada");
+        }
+        if let Err(error) = self.store.prune_etf_sessions(keep_from).await {
+            tracing::error!(error = %error, "volume antigo dos etfs nao apagado");
+        }
+    }
+
+    /// Os ETFs do arquivo do pregão (`true`: gravados). Falha só vai ao log:
+    /// o pregão fica para a releitura.
+    async fn save_etfs(&self, date: Date, text: &[u8]) -> bool {
+        let saved = match parse_cotahist_etfs(text) {
+            Ok(etfs) => self
+                .store
+                .save_etf_session(date, &etfs)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(reason) => Err(reason.to_string()),
+        };
+        match saved {
+            Ok(()) => true,
+            Err(reason) => {
+                tracing::warn!(date = %date, reason = %reason, "etfs do pregao nao gravados");
+                false
+            }
         }
     }
 
@@ -529,6 +602,7 @@ mod tests {
         SessionState {
             status: status.to_owned(),
             attempted_at: ago.map(|a| now - a),
+            etf_read: status == "read",
         }
     }
 

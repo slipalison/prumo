@@ -39,6 +39,7 @@ pub mod portfolio;
 pub mod price_check;
 pub mod profit;
 pub mod projection;
+pub mod questionnaire;
 pub mod retro;
 pub mod risk;
 pub mod scoring;

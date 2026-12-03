@@ -17,6 +17,7 @@ pub mod config;
 pub mod dividends;
 pub mod domain;
 pub mod error;
+pub mod etf;
 pub mod focus;
 pub mod fund_indicators;
 pub mod fund_properties;
@@ -32,6 +33,7 @@ pub mod news;
 pub mod objectives;
 pub mod performance;
 pub mod projection;
+pub mod questionnaire;
 pub mod quotes;
 pub mod risk;
 pub mod sec;
@@ -316,6 +318,19 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         sec::client::Bases::default(),
     ))
     .spawn(sec::CHECK_EVERY);
+    // Questionário de ETF: a lista de ETFs da B3 (mesma chave dos fundamentos)
+    // e o tipo e o primeiro pregão dos papéis dos EUA no Yahoo (mesma chave
+    // das cotações). Sem as duas, nada sai do app.
+    if config.fundamentals_enabled || config.quotes_enabled {
+        let list: Option<Arc<dyn etf::EtfListSource>> = config
+            .fundamentals_enabled
+            .then(|| Arc::new(etf::B3EtfList::new(http.clone())) as Arc<dyn etf::EtfListSource>);
+        let instruments: Option<Arc<dyn etf::InstrumentSource>> =
+            config.quotes_enabled.then(|| {
+                Arc::new(etf::YahooInstruments::new(http.clone())) as Arc<dyn etf::InstrumentSource>
+            });
+        Arc::new(etf::EtfService::new(store.clone(), list, instruments)).spawn(etf::CHECK_EVERY);
+    }
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
     Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);

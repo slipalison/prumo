@@ -35,6 +35,9 @@ async fn lock(tx: &mut sqlx::Transaction<'_, Postgres>, key: &str) -> Result<(),
 pub struct SessionState {
     pub status: String,
     pub attempted_at: Option<OffsetDateTime>,
+    /// O pregão lido também para os ETFs (`store::etf`); `false` num pregão
+    /// lido por uma versão anterior, que deixava o ETF de fora.
+    pub etf_read: bool,
 }
 
 type IssuerStateRow = (
@@ -274,20 +277,21 @@ impl Store {
         &self,
         from: Date,
     ) -> Result<HashMap<Date, SessionState>, StoreError> {
-        let rows: Vec<(Date, String, Option<OffsetDateTime>)> = sqlx::query_as(
-            "select trade_date, status, attempted_at from market_sessions where trade_date >= $1",
+        let rows: Vec<(Date, String, Option<OffsetDateTime>, bool)> = sqlx::query_as(
+            "select trade_date, status, attempted_at, etf_read from market_sessions where trade_date >= $1",
         )
         .bind(from)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(date, status, attempted_at)| {
+            .map(|(date, status, attempted_at, etf_read)| {
                 (
                     date,
                     SessionState {
                         status,
                         attempted_at,
+                        etf_read,
                     },
                 )
             })

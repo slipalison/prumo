@@ -276,6 +276,67 @@ pub fn parse_cotahist(
     Ok((date, standard.into_values().collect()))
 }
 
+/// Um ETF da B3 num pregão (COTAHIST, BDI 14): fora do universo do
+/// rastreador, guardado só para a liquidez do questionário de ETF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EtfSession {
+    pub symbol: String,
+    pub close: Option<Decimal>,
+    pub traded_value: Decimal,
+    pub trades: i32,
+}
+
+/// Os ETFs de um pregão: BDI 14 (cotas de fundo de índice), lote padrão
+/// (mercado 010), ISIN de cota (`CTF`) e sigla de cota (`XXXX11`). O mesmo
+/// arquivo de [`parse_cotahist`], que deixa o ETF de fora do universo.
+pub fn parse_cotahist_etfs(text: &[u8]) -> Result<Vec<EtfSession>, CotahistError> {
+    let mut lines = text
+        .split(|&b| b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l));
+    let header = lines.next().ok_or(CotahistError::MissingHeader)?;
+    if !header.starts_with(b"00COTAHIST") {
+        return Err(CotahistError::MissingHeader);
+    }
+    let mut out: BTreeMap<String, EtfSession> = BTreeMap::new();
+    for (index, line) in lines.enumerate() {
+        if !line.starts_with(b"01") {
+            continue;
+        }
+        if line.len() < LINE {
+            return Err(CotahistError::BadLine(index + 2));
+        }
+        let (bdi, market, isin, symbol) = (
+            field(line, 10, 12),
+            field(line, 24, 27),
+            field(line, 230, 242),
+            field(line, 12, 24),
+        );
+        let etf = bdi == "14"
+            && market == "010"
+            && isin.starts_with("BR")
+            && isin.get(6..9) == Some("CTF")
+            && super::questionnaire::b3_fund_issuer(symbol).is_some();
+        if !etf {
+            continue;
+        }
+        let bad = || CotahistError::BadLine(index + 2);
+        let factor = integer(line, 210, 217).filter(|f| *f > 0).ok_or_else(bad)?;
+        out.insert(
+            symbol.to_owned(),
+            EtfSession {
+                symbol: symbol.to_owned(),
+                close: cents(line, 108, 121)
+                    .filter(|p| *p > Decimal::ZERO)
+                    .map(|p| (p / Decimal::from(factor)).normalize()),
+                traded_value: cents(line, 170, 188).ok_or_else(bad)?,
+                trades: i32::try_from(integer(line, 147, 152).ok_or_else(bad)?)
+                    .map_err(|_| bad())?,
+            },
+        );
+    }
+    Ok(out.into_values().collect())
+}
+
 /// O nome do arquivo do pregão na B3 (`COTAHIST_D27112026.ZIP`).
 pub fn session_file(date: Date) -> String {
     format!(
@@ -928,6 +989,36 @@ mod tests {
             "99COTAHIST.2026BOVESPA 20261127000000004"
         ));
         text.into_bytes()
+    }
+
+    #[test]
+    fn etfs_are_read_apart_from_the_universe() {
+        let etf = Paper {
+            close_cents: 17_187,
+            trades: 42,
+            volume_cents: 79_250_000_000,
+            ..paper("14", "FICB11", "BRFICBCTF009")
+        };
+        let reit = paper("12", "FICR11", "BRFICRCTF001");
+        let stock = paper("02", "FICT3", "BRFICTACNOR1");
+        let text = file(&[line(&etf), line(&reit), line(&stock)]);
+        let etfs = parse_cotahist_etfs(&text).unwrap();
+        assert_eq!(
+            etfs,
+            vec![EtfSession {
+                symbol: "FICB11".into(),
+                close: Some(dec!(171.87)),
+                traded_value: dec!(792500000),
+                trades: 42,
+            }]
+        );
+        // O universo do rastreador continua sem o ETF.
+        let (_, universe) = parse_cotahist(&text, None).unwrap();
+        assert!(universe.iter().all(|q| q.symbol != "FICB11"));
+        assert_eq!(
+            parse_cotahist_etfs(b"lixo"),
+            Err(CotahistError::MissingHeader)
+        );
     }
 
     #[test]

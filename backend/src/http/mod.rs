@@ -31,6 +31,7 @@ pub mod portfolios;
 mod price_references;
 mod profit;
 mod projection;
+mod questionnaire;
 pub(crate) mod references;
 mod results;
 mod risk;
@@ -331,6 +332,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             patch(handlers::update_asset).delete(handlers::delete_asset),
         )
         .route("/assets/{id}/references", get(references::asset_references))
+        .route(
+            "/assets/{id}/questionnaire-preview",
+            get(questionnaire::preview),
+        )
         .route("/assets/{id}/us-treasury", get(us_treasury::asset_treasury))
         .route("/us-treasuries", post(us_treasury::create))
         .route("/us-treasuries/{cusip}", get(us_treasury::lookup))

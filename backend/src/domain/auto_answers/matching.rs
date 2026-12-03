@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 
 use super::AutoRule;
 use crate::domain::asset_class::Checklist;
+use crate::domain::defaults;
 use crate::domain::fundamentals::fold;
 
 /// O texto da pergunta para comparar: minúsculas, sem acento, só letras e
@@ -194,6 +195,17 @@ const PRUMO_DEFAULTS: &[(&str, AutoRule)] = &[
         "Está negociado abaixo do valor patrimonial (P/VP menor que 1)?",
         AutoRule::PriceToBookBelow1,
     ),
+    // O questionário de ETF: as padrão ligam pelo texto (`domain::defaults`).
+    (defaults::ETF_CORE[0], AutoRule::EtfFeeMax),
+    (defaults::ETF_CORE[1], AutoRule::EtfTracking12m),
+    (defaults::ETF_CORE[2], AutoRule::EtfNetAssetsMin),
+    (defaults::ETF_CORE[3], AutoRule::EtfAgeMin),
+    (defaults::ETF_CORE[4], AutoRule::EtfVolume30dMin),
+    (defaults::ETF_BROAD[0], AutoRule::EtfHoldingsMin),
+    (defaults::ETF_BROAD[1], AutoRule::EtfTopWeightMax),
+    (defaults::ETF_BROAD[2], AutoRule::EtfTop10Max),
+    (defaults::ETF_SECTOR[3], AutoRule::EtfTurnoverMax),
+    (defaults::ETF_FIXED_INCOME[0], AutoRule::EtfGovernmentOnly),
 ];
 
 fn stock_pattern(p: &Prompt) -> Option<AutoRule> {
@@ -287,7 +299,7 @@ pub fn rule_for_prompt(checklist: Checklist, prompt: &str) -> Option<AutoRule> {
     let wanted = normalize(prompt);
     if let Some((_, rule)) = PRUMO_DEFAULTS
         .iter()
-        .find(|(known, rule)| rule.checklist() == checklist && normalize(known) == wanted)
+        .find(|(known, rule)| rule.applies_to(checklist) && normalize(known) == wanted)
     {
         return Some(*rule);
     }
@@ -295,6 +307,9 @@ pub fn rule_for_prompt(checklist: Checklist, prompt: &str) -> Option<AutoRule> {
     match checklist {
         Checklist::Stocks => stock_pattern(&parsed),
         Checklist::RealEstate => fund_pattern(&parsed),
+        // As perguntas de ETF ligam pelo texto exato das padrão (acima); o
+        // texto livre da pessoa fica com ela, ou ela escolhe a regra.
+        _ => None,
     }
 }
 
@@ -450,9 +465,15 @@ mod tests {
         };
         assert_eq!(linked(Checklist::Stocks), 4);
         assert_eq!(linked(Checklist::RealEstate), 2);
+        assert_eq!(linked(Checklist::EtfCore), 5);
+        assert_eq!(linked(Checklist::EtfBroad), 3);
+        assert_eq!(linked(Checklist::EtfSector), 2);
+        assert_eq!(linked(Checklist::EtfFixedIncome), 1);
+        assert_eq!(linked(Checklist::EtfCrypto), 0);
         for (prompt, rule) in PRUMO_DEFAULTS {
-            assert!(questions(rule.checklist()).contains(prompt), "{prompt}");
-            assert_eq!(rule_for_prompt(rule.checklist(), prompt), Some(*rule));
+            let home = rule.checklists()[0];
+            assert!(questions(home).contains(prompt), "{prompt}");
+            assert_eq!(rule_for_prompt(home, prompt), Some(*rule));
         }
     }
 }

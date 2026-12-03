@@ -167,6 +167,11 @@ pub struct UpdateAssetRequest {
     /// Instrumento fiscal; `null` volta ao padrão.
     #[serde(default, deserialize_with = "patch_value")]
     pub tax_instrument: Option<Option<TaxInstrument>>,
+    /// O questionário ("Trocar tipo": `stocks`, `real_estate`, `etf_broad`,
+    /// `etf_sector`, `etf_fixed_income`, `etf_crypto`); `null` volta ao padrão
+    /// do Prumo. As respostas de antes ficam guardadas.
+    #[serde(default, deserialize_with = "patch_value")]
+    pub questionnaire: Option<Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -339,6 +344,9 @@ pub struct AssetDto {
     /// A posição por carteira: uma parte numa carteira; em "Todas", uma por
     /// carteira que tem o papel (a linha é a soma delas).
     pub portfolios: Vec<AssetPartDto>,
+    /// Qual questionário, por quê e o que dá para escolher
+    /// (`docs/questionario-etf.md`).
+    pub questionnaire: super::questionnaire::QuestionnaireDto,
 }
 
 /// O pedaço de uma posição que está numa carteira.
@@ -417,29 +425,35 @@ impl AssetDto {
                 .iter()
                 .map(|part| AssetPartDto::new(part, a.asset.market().unit_kind()))
                 .collect(),
+            questionnaire: super::questionnaire::QuestionnaireDto::of(a),
         }
     }
 }
 
+/// As perguntas de cada checklist, pelo código (`stocks`, `real_estate`,
+/// `etf_core`, `etf_broad`, `etf_sector`, `etf_fixed_income`, `etf_crypto`,
+/// `etf_foreign`, `etf_feeder`).
 #[derive(Debug, Serialize)]
-pub struct ChecklistsDto {
-    pub stocks: Vec<QuestionDto>,
-    pub real_estate: Vec<QuestionDto>,
-}
+#[serde(transparent)]
+pub struct ChecklistsDto(pub BTreeMap<&'static str, Vec<QuestionDto>>);
 
 impl ChecklistsDto {
     pub fn from_questions(questions: &[Question]) -> Self {
-        let of = |c: Checklist| {
-            questions
-                .iter()
-                .filter(|q| q.checklist == c)
-                .map(QuestionDto::from)
-                .collect()
-        };
-        Self {
-            stocks: of(Checklist::Stocks),
-            real_estate: of(Checklist::RealEstate),
-        }
+        Self(
+            Checklist::ALL
+                .into_iter()
+                .map(|c| {
+                    (
+                        c.as_str(),
+                        questions
+                            .iter()
+                            .filter(|q| q.checklist == c)
+                            .map(QuestionDto::from)
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
     }
 }
 

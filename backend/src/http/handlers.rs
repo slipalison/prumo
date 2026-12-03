@@ -420,15 +420,29 @@ pub async fn update_asset(
             .transpose()?,
         ceiling,
         tax_instrument: body.tax_instrument,
+        checklist_choice: body
+            .questionnaire
+            .as_ref()
+            .map(|code| super::questionnaire::parse_choice(asset.asset_class, code.as_deref()))
+            .transpose()?,
     };
-    state
+    let updated = state
         .store
         .update_asset(user.id, portfolio, id, &patch)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if let Some(answers) = body.answers {
         let answers: Vec<(Uuid, Option<bool>)> = answers.into_iter().collect();
-        state.store.set_answers(user.id, &asset, &answers).await?;
+        // As perguntas do questionário do ativo depois desta edição (a troca
+        // de tipo no mesmo pedido já vale).
+        let checklists =
+            crate::questionnaire::resolve_one(&state.store, user.id, portfolio, &updated)
+                .await?
+                .checklists();
+        state
+            .store
+            .set_answers(user.id, &updated, &checklists, &answers)
+            .await?;
     }
     // Mercado novo, símbolo novo no provedor: cota já, para a resposta vir com
     // preço em vez de esperar a próxima rodada.

@@ -10,7 +10,7 @@
 //! As respostas automáticas de cada ativo vêm em `GET /portfolio`
 //! (`assets[].auto_answers` e `assets[].auto_changes`, ver [`AutoAnswerDto`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
 use axum::Json;
@@ -34,11 +34,10 @@ pub struct RuleDto {
     pub label: &'static str,
 }
 
+/// As regras de cada checklist, pelo código (os de `ChecklistsDto`).
 #[derive(Debug, Serialize)]
-pub struct RulesDto {
-    pub stocks: Vec<RuleDto>,
-    pub real_estate: Vec<RuleDto>,
-}
+#[serde(transparent)]
+pub struct RulesDto(pub BTreeMap<&'static str, Vec<RuleDto>>);
 
 fn rules_of(checklist: Checklist) -> Vec<RuleDto> {
     AutoRule::of(checklist)
@@ -50,10 +49,12 @@ fn rules_of(checklist: Checklist) -> Vec<RuleDto> {
 }
 
 pub async fn rules(_user: CurrentUser) -> Json<RulesDto> {
-    Json(RulesDto {
-        stocks: rules_of(Checklist::Stocks),
-        real_estate: rules_of(Checklist::RealEstate),
-    })
+    Json(RulesDto(
+        Checklist::ALL
+            .into_iter()
+            .map(|c| (c.as_str(), rules_of(c)))
+            .collect(),
+    ))
 }
 
 /// A resposta automática de uma pergunta para um ativo.

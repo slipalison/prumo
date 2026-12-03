@@ -143,7 +143,8 @@ async fn copy_asset(
     )
     .await?;
     sqlx::query(
-        "update assets set tax_instrument = s.tax_instrument, tax_instrument_custom = s.tax_instrument_custom
+        "update assets set tax_instrument = s.tax_instrument, tax_instrument_custom = s.tax_instrument_custom,
+                checklist_choice = s.checklist_choice
            from assets s where assets.id = $1 and s.id = $2",
     )
     .bind(created.id)
