@@ -234,11 +234,13 @@ não a tinham pela de outubro):
   peso ≤ 20% (68% de 90), 10 maiores ≤ 50% (27% de 90).
 - Passam de 80%: taxa ≤ 0,50% (84% de 109; mediana 0,30%) e distância ≤ 1
   p.p. (todos os 20; mediana +0,51%). Pela regra, a proposta seria 0,30% e
-  "pelo menos 0,5 p.p. à frente"; os padrões **não** foram trocados, porque a
-  taxa estimada do alimentador não soma a do fundo de fora (o barato é
-  aparente) e a amostra da distância é de 20 ETFs, puxada para cima pela
-  receita de empréstimo (exigir ficar à frente do índice não é critério de
-  fundo de índice).
+  "pelo menos 0,5 p.p. à frente".
+- **Decisão do dono em 2026-12-03**: taxa padrão **0,30%** ao ano (o texto da
+  N1 e `limits::FEE_MAX`); no alimentador a evidência avisa que a taxa do
+  fundo de fora não está somada e aponta a X1 (custo em cascata). Distância
+  **fica em 1 p.p.** atrás: a amostra é de 20 ETFs, puxada para cima pela
+  receita de empréstimo, e exigir ficar à frente do índice não é critério de
+  fundo de índice.
   Trocar é decisão do dono, junto com o texto padrão das perguntas.
 - A rodada mostrou o SPXI11 com −85% num ano em que o S&P 500 subiu 15%:
   desdobramento sem ajuste no Yahoo. Daí a guarda `unadjusted_price` (salto de

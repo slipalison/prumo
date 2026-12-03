@@ -254,7 +254,7 @@ impl AutoRule {
                 "Um imóvel só, ou um com 90% ou mais da receita, responde Não (inquilino não tem dado: o resto fica sem resposta)"
             }
             AutoRule::EtfFeeMax => {
-                "Taxa total do ETF até 0,50% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
+                "Taxa total do ETF até 0,30% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
             }
             AutoRule::EtfTracking12m => {
                 "Até 1 p.p. atrás do índice em 12 meses (EUA: N-CEN da SEC; B3: pelo preço de fechamento contra o índice)"

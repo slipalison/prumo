@@ -218,7 +218,7 @@ describe("aba Nota de um ETF", () => {
     expect(lastPatch()?.body).toEqual({ questionnaire: null });
 
     // Com resposta mudada por salvar, a troca espera.
-    const first = within(dialog).getByRole("group", { name: "A taxa total é de no máximo 0,50% ao ano?" });
+    const first = within(dialog).getByRole("group", { name: "A taxa total é de no máximo 0,30% ao ano?" });
     await user.click(within(first).getByRole("button", { name: "Sim" }));
     expect(within(dialog).getByRole("button", { name: "Trocar tipo" })).toBeDisabled();
     expect(within(dialog).getByText("Salve ou desfaça as respostas mudadas antes de trocar o tipo.")).toBeInTheDocument();

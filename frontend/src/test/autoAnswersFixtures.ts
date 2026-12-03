@@ -32,7 +32,7 @@ export const sampleAutoRules: AutoRules = {
     },
   ],
   etf_core: [
-    { code: "etf_fee_max", label: "Taxa total do ETF até 0,50% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)" },
+    { code: "etf_fee_max", label: "Taxa total do ETF até 0,30% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)" },
     { code: "etf_tracking_12m", label: "Até 1 p.p. atrás do índice em 12 meses (EUA: N-CEN da SEC; B3: pelo preço de fechamento contra o índice)" },
     { code: "etf_net_assets_min", label: "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)" },
     {

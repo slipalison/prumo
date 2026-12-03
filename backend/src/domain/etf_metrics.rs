@@ -534,7 +534,7 @@ fn fee_rule(data: &EtfData, today: Date) -> Outcome {
             if data.portfolio.is_some_and(|p| p.is_feeder()) {
                 facts.push(text(
                     "atenção",
-                    "a carteira está em cotas de outro fundo: a taxa dele não entra nesta conta",
+                    "a carteira está em cotas de outro fundo: a taxa do fundo de fora não está somada aqui; o custo somado é a pergunta do custo em cascata (X1)",
                 ));
             }
             push_median(&mut facts, data, Measure::FeeEstimate);

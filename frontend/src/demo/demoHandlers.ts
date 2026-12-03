@@ -450,7 +450,7 @@ export function seedDemoAutoAnswers(assets: StoredAsset[]): void {
           { label: "meses", value: "12", unit: "count", key: false },
           { label: "conta", value: "COFI 8.1.7.81 no último exercício completo", unit: "text", key: false },
           { label: "onde confirmar", value: "regulamento ou site do fundo (o regulamento está no Fundos.NET da CVM e da B3)", unit: "text", key: false },
-          { label: "atenção", value: "a carteira está em cotas de outro fundo: a taxa dele não entra nesta conta", unit: "text", key: false },
+          { label: "atenção", value: "a carteira está em cotas de outro fundo: a taxa do fundo de fora não está somada aqui; o custo somado é a pergunta do custo em cascata (X1)", unit: "text", key: false },
           median("0.00295", "percent", 109),
         ],
         reason: null,

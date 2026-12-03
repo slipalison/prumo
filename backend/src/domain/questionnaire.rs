@@ -33,8 +33,9 @@ use super::tax_book::TaxInstrument;
 pub mod limits {
     use rust_decimal::Decimal;
 
-    /// N1: taxa total de até 0,50% ao ano.
-    pub const FEE_MAX: Decimal = Decimal::from_parts(50, 0, 0, false, 4);
+    /// N1: taxa total de até 0,30% ao ano (decisão do dono em 2026-12-03,
+    /// pela calibração dos ETFs da B3: com 0,50%, 84% passavam).
+    pub const FEE_MAX: Decimal = Decimal::from_parts(30, 0, 0, false, 4);
     /// N2: até 1 ponto percentual atrás do índice em 12 meses.
     pub const TRACKING_GAP_MAX: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
     /// N3: patrimônio acima de 100 milhões (reais na B3, dólares nos EUA).

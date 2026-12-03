@@ -68,7 +68,7 @@ favorável** (a nota é Sim − Não) e nenhum questionário passa de 12 pergunt
 
 | Parte (`checklist`) | Perguntas | Regras automáticas |
 |---|---|---|
-| Núcleo (`etf_core`) | N1 taxa total ≤ 0,50% a.a.; N2 até 1 p.p. atrás do índice em 12 meses; N3 patrimônio > 100 milhões; N4 negocia há ≥ 3 anos; N5 volume médio de 30 pregões > R$ 1 milhão; N6 proventos (acumular ou distribuir) como você quer | `etf_fee_max`, `etf_tracking_12m`, `etf_net_assets_min`, `etf_age_min`, `etf_volume_30d_min` |
+| Núcleo (`etf_core`) | N1 taxa total ≤ 0,30% a.a.; N2 até 1 p.p. atrás do índice em 12 meses; N3 patrimônio > 100 milhões; N4 negocia há ≥ 3 anos; N5 volume médio de 30 pregões > R$ 1 milhão; N6 proventos (acumular ou distribuir) como você quer | `etf_fee_max`, `etf_tracking_12m`, `etf_net_assets_min`, `etf_age_min`, `etf_volume_30d_min` |
 | Bloco A, índice amplo (`etf_broad`) | ≥ 50 ativos; maior peso ≤ 20%; 10 maiores ≤ 50% | `etf_holdings_min`, `etf_top_weight_max`, `etf_top10_max` |
 | Bloco B, setorial, fator ou tema (`etf_sector`) | razão do recorte em uma frase; índice com ≥ 5 anos de vida real; maior peso ≤ 20%; giro ≤ 50% | `etf_top_weight_max`, `etf_turnover_max` |
 | Bloco C, renda fixa (`etf_fixed_income`) | só títulos públicos federais; duration cabe no horizonte; prazo de repactuação > 720 dias; indexador | `etf_government_only` |
@@ -83,13 +83,22 @@ Totais: ETF da B3 de S&P 500 = 6 + 3 + 2 = 11; ETF americano amplo = 6 + 3 + 1 =
 
 | Limiar | Fonte |
 |---|---|
-| Taxa 0,50%, distância 1 p.p., patrimônio 100 mi, idade 3 anos, 50 ativos, 10 maiores 50%, giro 50%, vida real 5 anos, cascata 0,60% | **Prumo**: padrão sugerido, editável, sem norma por trás. Referências: Morningstar compara custo com a categoria e usa janelas de 1 e 3 anos; justETF sugere € 100 mi; a CVM obriga assembleia acima de 4 p.p. (renda variável) ou 2 p.p. (renda fixa) de distância em 12 meses (Res. CVM 175, Anexo V) |
+| Taxa 0,30%, distância 1 p.p., patrimônio 100 mi, idade 3 anos, 50 ativos, 10 maiores 50%, giro 50%, vida real 5 anos, cascata 0,60% | **Prumo**: padrão sugerido, editável, sem norma por trás. Referências: Morningstar compara custo com a categoria e usa janelas de 1 e 3 anos; justETF sugere € 100 mi; a CVM obriga assembleia acima de 4 p.p. (renda variável) ou 2 p.p. (renda fixa) de distância em 12 meses (Res. CVM 175, Anexo V) |
 | Volume R$ 1 milhão | o mesmo limiar da liquidez de FII que o Prumo já usa |
 | Maior peso 20% | teto por emissor de fundo de índice na Europa (Diretiva UCITS, art. 53) |
 | Repactuação 720 dias | Lei 13.043/2014, art. 2º (IR de 15% acima disso) |
 
 Os limiares estão em `domain::questionnaire::limits`; trocar um pede trocar o
-texto padrão (o teste `etf_texts_carry_the_thresholds` confere). A calibração
+texto padrão (o teste `etf_texts_carry_the_thresholds` confere).
+
+**Decisão do dono em 2026-12-03**, pela calibração dos ETFs da B3
+([dados-etf.md](dados-etf.md#calibração-dos-limiares)): a taxa total padrão
+passa de 0,50% para **0,30%** ao ano (com 0,50%, 84% dos ETFs passavam; a
+mediana é 0,30%), e a distância para o índice **fica em 1 p.p.** atrás. O
+padrão vale para quem recebe as perguntas de ETF a partir de agora; quem já
+tem a pergunta (ou a editou) mantém a sua. No ETF alimentador, a evidência da
+taxa diz que a taxa do fundo de fora não está somada e aponta a pergunta X1
+(custo em cascata). A calibração
 pela distribuição real dos ETFs da B3 está em
 [dados-etf.md](dados-etf.md#calibração-dos-limiares).
 

@@ -38,7 +38,7 @@ const q = (id: string, position: number, prompt: string, auto_rule: string | nul
 export function defaultEtfChecklists(): Record<EtfChecklistKind, ChecklistQuestion[]> {
   return {
     etf_core: [
-      q("e1", 1, "A taxa total é de no máximo 0,50% ao ano?", "etf_fee_max"),
+      q("e1", 1, "A taxa total é de no máximo 0,30% ao ano?", "etf_fee_max"),
       q("e2", 2, "Nos últimos 12 meses, o ETF ficou no máximo 1 p.p. atrás do índice?", "etf_tracking_12m"),
       q("e3", 3, "O patrimônio passa de R$ 100 milhões (no ETF dos EUA, US$ 100 milhões)?", "etf_net_assets_min"),
       q("e4", 4, "Negocia há pelo menos 3 anos?", "etf_age_min"),

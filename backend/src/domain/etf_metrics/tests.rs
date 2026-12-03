@@ -280,7 +280,7 @@ fn fee_estimate_answers_outside_the_tolerance_band_only() {
         Some(false)
     );
     // A até 0,05 p.p. do limiar, para os dois lados: sem resposta.
-    for near in [dec!(0.0046), dec!(0.0050), dec!(0.0055)] {
+    for near in [dec!(0.0026), dec!(0.0030), dec!(0.0035)] {
         data.fee = Some(Fee::Estimate(estimate(near)));
         let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
         assert_eq!(o.answer, None, "{near}");
@@ -311,7 +311,12 @@ fn fee_of_a_fund_of_funds_warns_the_foreign_fee_is_out() {
     p.fund_share = dec!(0.998);
     data.portfolio = Some(p);
     let o = answer(AutoRule::EtfFeeMax, &data, TODAY);
-    assert!(fact(&o, "atenção").value.contains("outro fundo"));
+    let warning = &fact(&o, "atenção").value;
+    assert!(
+        warning.contains("fundo de fora não está somada"),
+        "{warning}"
+    );
+    assert!(warning.contains("X1"), "{warning}");
 }
 
 #[test]

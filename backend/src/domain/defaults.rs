@@ -37,7 +37,7 @@ const REAL_ESTATE: &[&str] = &[
 
 /// N1–N6: o veículo e o custo, iguais para todo ETF.
 pub const ETF_CORE: &[&str] = &[
-    "A taxa total é de no máximo 0,50% ao ano?",
+    "A taxa total é de no máximo 0,30% ao ano?",
     "Nos últimos 12 meses, o ETF ficou no máximo 1 p.p. atrás do índice?",
     "O patrimônio passa de R$ 100 milhões (no ETF dos EUA, US$ 100 milhões)?",
     "Negocia há pelo menos 3 anos?",

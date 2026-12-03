@@ -145,7 +145,7 @@ type Reading = { measures: string; read: string; where: string };
 const BY_RULE: Record<string, Reading> = {
   etf_fee_max: {
     measures: "Quanto o fundo cobra por ano, tudo somado, em porcentagem do patrimônio.",
-    read: "0,50% ao ano tira R$ 5 de cada R$ 1.000 por ano, direto do preço da cota.",
+    read: "0,30% ao ano tira R$ 3 de cada R$ 1.000 por ano, direto do preço da cota.",
     where: "Na B3, a lâmina e o regulamento do fundo no site da gestora; nos EUA, o prospecto (expense ratio).",
   },
   etf_tracking_12m: {
