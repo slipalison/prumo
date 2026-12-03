@@ -73,7 +73,8 @@ export type EvidenceReason =
   | "estimate_near_threshold"
   | "not_an_index_fund"
   | "no_open_data"
-  | "feeder_fund";
+  | "feeder_fund"
+  | "unadjusted_price";
 
 export type Evidence = {
   source: EvidenceSource;

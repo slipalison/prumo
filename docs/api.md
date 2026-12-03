@@ -1156,7 +1156,7 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
     `no_quote`, `no_traded_value`, `wrong_kind`, `etf_data_pending` (ETF sem
     símbolo), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
     `no_ledger_data`, `estimate_near_threshold`, `not_an_index_fund`,
-    `no_open_data` ou `feeder_fund` (as de ETF em
+    `no_open_data`, `feeder_fund` ou `unadjusted_price` (as de ETF em
     [dados-etf.md](dados-etf.md)). `source` ganhou `yahoo_chart` (o primeiro
     pregão do ETF dos EUA), `cvm_fund_registry`, `cvm_portfolio`,
     `cvm_expense_estimate`, `b3_price_tracking`, `sec_ncen`,

@@ -22,7 +22,7 @@ use crate::etf_data::b3::{EtfDetail, EtfKind, ListedEtf};
 use crate::etf_data::cvm::{operating, CdaFund, CvmFund, LedgerRow};
 use crate::etf_data::sec::{FundClass, NcenFund, NportReport, RrFact};
 use crate::etf_data::tracking::{
-    index_label, TrackingRow, PROBLEM_INDEX_NOT_OPEN, PROBLEM_UNKNOWN_INDEX,
+    index_label, TrackingRow, PROBLEM_INDEX_NOT_OPEN, PROBLEM_PRICE_JUMP, PROBLEM_UNKNOWN_INDEX,
 };
 use crate::fundamentals::download::Validators;
 
@@ -177,6 +177,7 @@ impl TrackingDbRow {
         }
         let reason = match self.problem.as_deref() {
             Some(PROBLEM_INDEX_NOT_OPEN | PROBLEM_UNKNOWN_INDEX) => Reason::IndexNotOpen,
+            Some(PROBLEM_PRICE_JUMP) => Reason::UnadjustedPrice,
             _ => Reason::InsufficientHistory,
         };
         Tracking::Unavailable {

@@ -22,7 +22,7 @@ use serde::Deserialize;
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use crate::domain::etf_metrics::{
-    index_for_name, price_tracking, IndexGuess, PriceTracking, B3_OPEN_INDEXES,
+    index_for_name, price_jump, price_tracking, IndexGuess, PriceTracking, B3_OPEN_INDEXES,
 };
 use crate::domain::tax::abroad::Ptax;
 use crate::history::b3::{B3Index, B3Indexes};
@@ -40,6 +40,8 @@ pub const WINDOW_DAYS: i64 = 380;
 pub const PROBLEM_INDEX_NOT_OPEN: &str = "index_not_open";
 pub const PROBLEM_UNKNOWN_INDEX: &str = "unknown_index";
 pub const PROBLEM_SHORT_HISTORY: &str = "short_history";
+/// O fechamento ajustado do ETF salta mais que `MAX_DAILY_MOVE` num pregão.
+pub const PROBLEM_PRICE_JUMP: &str = "price_jump";
 
 /// O resultado de uma conta, como fica gravado.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,6 +279,9 @@ pub async fn compute(
         .adjusted(&format!("{trading_code}.SA"), from, today)
         .await?;
     Ok(match price_tracking(&label, &etf, &index, today) {
+        Some(tracking) if price_jump(&etf, tracking.from, tracking.to) => {
+            TrackingRow::problem(Some(&code), PROBLEM_PRICE_JUMP)
+        }
         Some(tracking) => TrackingRow {
             index_code: Some(code),
             tracking: Some(tracking),
@@ -422,6 +427,38 @@ mod tests {
         let t = row.tracking.unwrap();
         assert_eq!(t.index_return, dec!(0.1));
         assert_eq!(t.difference(), dec!(-0.005));
+    }
+
+    #[tokio::test]
+    async fn an_unadjusted_split_is_not_a_tracking_gap() {
+        // Desdobramento de 1 para 10 que a fonte não ajustou: −90% num dia.
+        let fake = Fake {
+            series: vec![
+                ("IBOV".into(), year(dec!(100), dec!(110))),
+                (
+                    "SPLT11.SA".into(),
+                    vec![
+                        (date!(2025 - 11 - 28), dec!(100)),
+                        (date!(2026 - 06 - 01), dec!(105)),
+                        (date!(2026 - 06 - 02), dec!(10.6)),
+                        (date!(2026 - 11 - 30), dec!(11)),
+                    ],
+                ),
+            ],
+            asked: Mutex::new(Vec::new()),
+        };
+        let row = compute(
+            &fake,
+            &BTreeMap::new(),
+            "SPLT11",
+            "FUNDO TESTE IBOVESPA",
+            date!(2026 - 12 - 01),
+        )
+        .await
+        .unwrap();
+        assert_eq!(row.problem, Some(PROBLEM_PRICE_JUMP));
+        assert_eq!(row.tracking, None);
+        assert_eq!(row.index_code.as_deref(), Some("IBOV"));
     }
 
     #[tokio::test]

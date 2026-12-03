@@ -37,7 +37,7 @@ export const sampleAutoRules: AutoRules = {
     { code: "etf_net_assets_min", label: "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)" },
     {
       code: "etf_age_min",
-      label: "Começou há 3 anos ou mais (B3: constituição do fundo no registro da CVM; EUA: primeiro pregão no Yahoo Finance; BDR: sem dado aberto)",
+      label: "Começou há 3 anos ou mais (B3: constituição do fundo na CVM; EUA: primeiro pregão no Yahoo; BDR: sem dado aberto)",
     },
     {
       code: "etf_volume_30d_min",

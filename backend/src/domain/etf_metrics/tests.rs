@@ -971,3 +971,23 @@ fn the_lent_share_needs_a_whole_and_recent_portfolio() {
     );
     assert_eq!(lending(on, dec!(0.031), true, TODAY), None);
 }
+
+#[test]
+fn a_jump_of_more_than_a_quarter_in_one_session_is_flagged() {
+    let from = date!(2026 - 06 - 01);
+    let to = date!(2026 - 06 - 05);
+    let calm = [
+        (from, dec!(100)),
+        (date!(2026 - 06 - 02), dec!(124)),
+        (to, dec!(99)),
+    ];
+    assert!(!price_jump(&calm, from, to));
+    let split = [
+        (from, dec!(100)),
+        (date!(2026 - 06 - 02), dec!(10)),
+        (to, dec!(10.2)),
+    ];
+    assert!(price_jump(&split, from, to));
+    // Fora do período não conta.
+    assert!(!price_jump(&split, date!(2026 - 06 - 02), to));
+}

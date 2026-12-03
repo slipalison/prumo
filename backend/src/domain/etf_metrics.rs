@@ -1208,6 +1208,26 @@ pub fn price_tracking(
     })
 }
 
+/// Variação de um pregão para o outro acima da qual o fechamento ajustado do
+/// ETF não é crível: desdobramento ou grupamento que a fonte não ajustou (o
+/// SPXI11 aparecia com −85% num ano em que o S&P 500 subiu 15%). Fundo de
+/// índice de ações não se move 25% num dia.
+pub const MAX_DAILY_MOVE: Decimal = Decimal::from_parts(25, 0, 0, false, 2);
+
+/// A série tem um salto maior que [`MAX_DAILY_MOVE`] entre dois fechamentos
+/// seguidos dentro do período.
+pub fn price_jump(series: &[(Date, Decimal)], from: Date, to: Date) -> bool {
+    let mut closes: Vec<(Date, Decimal)> = series
+        .iter()
+        .filter(|(d, v)| *d >= from && *d <= to && *v > Decimal::ZERO)
+        .copied()
+        .collect();
+    closes.sort_by_key(|(d, _)| *d);
+    closes
+        .windows(2)
+        .any(|w| (w[1].1 / w[0].1 - Decimal::ONE).abs() > MAX_DAILY_MOVE)
+}
+
 /// O índice que um ETF da B3 segue, pelo nome do fundo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexGuess {

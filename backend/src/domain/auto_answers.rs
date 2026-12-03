@@ -263,7 +263,7 @@ impl AutoRule {
                 "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)"
             }
             AutoRule::EtfAgeMin => {
-                "Começou há 3 anos ou mais (B3: constituição do fundo no registro da CVM; EUA: primeiro pregão no Yahoo Finance; BDR: sem dado aberto)"
+                "Começou há 3 anos ou mais (B3: constituição do fundo na CVM; EUA: primeiro pregão no Yahoo; BDR: sem dado aberto)"
             }
             AutoRule::EtfVolume30dMin => {
                 "Volume médio acima de R$ 1 milhão nos últimos 30 pregões (B3; nos EUA, em reais pelo câmbio do dia)"
@@ -557,6 +557,10 @@ pub enum Reason {
     /// A carteira do ETF está em cotas de outro fundo (alimentador): a
     /// concentração e a composição seriam as do fundo de fora.
     FeederFund,
+    /// O fechamento ajustado do ETF salta mais de 25% num pregão
+    /// (desdobramento ou grupamento sem ajuste na fonte): a distância para o
+    /// índice sairia errada.
+    UnadjustedPrice,
 }
 
 /// De onde veio a resposta.
