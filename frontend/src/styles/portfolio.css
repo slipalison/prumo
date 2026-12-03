@@ -616,10 +616,13 @@
   flex: 1;
 }
 
+/* O nome cresce até caber numa linha, mas encolhe até a palavra mais longa
+   quando falta espaço ("Renda Fixa Internacional" quebra em duas a 390 px):
+   com `max-content` rígido a grade passava da largura do painel. */
 .goal-distance {
   display: grid;
   flex: 1;
-  grid-template-columns: max-content minmax(72px, 1fr) max-content;
+  grid-template-columns: minmax(min-content, max-content) minmax(72px, 1fr) max-content;
   grid-template-rows: auto 1fr;
   gap: var(--space-1) var(--space-3);
 }
