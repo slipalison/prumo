@@ -730,7 +730,17 @@ A tela inteira numa chamada.
       "realized_gain": 0.0,
       "return_percent": 9.23,
       "tax_instrument": "real_estate_fund",
-      "tax_instrument_default": "real_estate_fund"
+      "tax_instrument_default": "real_estate_fund",
+      "questionnaire": {
+        "kind": "real_estate",
+        "checklists": ["real_estate"],
+        "why": "class",
+        "chosen": null,
+        "etf": null,
+        "venue": "b3",
+        "options": ["real_estate", "etf_broad", "etf_sector", "etf_fixed_income", "etf_crypto"],
+        "offer": false
+      }
     }
   ],
   "profit": {
@@ -744,7 +754,14 @@ A tela inteira numa chamada.
   },
   "checklists": {
     "stocks": [{ "id": "…", "position": 1, "prompt": "…" }],
-    "real_estate": [{ "id": "…", "position": 1, "prompt": "…" }]
+    "real_estate": [{ "id": "…", "position": 1, "prompt": "…" }],
+    "etf_core": [{ "id": "…", "position": 1, "prompt": "…" }],
+    "etf_broad": [],
+    "etf_sector": [],
+    "etf_fixed_income": [],
+    "etf_crypto": [],
+    "etf_foreign": [],
+    "etf_feeder": []
   }
 }
 ```
@@ -793,6 +810,10 @@ A tela inteira numa chamada.
   enquanto a fonte não respondeu ou não conhece o papel: a carteira nunca
   falha por isso.
 - `quantity` é a soma do livro do ativo ([Lançamentos](#lançamentos)).
+- `questionnaire`: qual questionário dá a nota do ativo e por quê (ver
+  [Questionário do ativo](#questionário-do-ativo)).
+- `checklists` traz todas as partes (`stocks`, `real_estate` e as sete de ETF);
+  servidor de antes do ETF manda só as duas primeiras.
 - Do livro, em reais (`null` = desconhecido, diferente de zero):
   - `average_price`: custo ÷ quantidade. `null` sem posição, com custo
     desconhecido e sempre em renda fixa por valor (lá não há "unidade").
@@ -947,7 +968,8 @@ Qualquer subconjunto de:
   "ceiling": { "method": "graham" },
   "answers": { "4c1e…": true, "9a77…": null },
   "listed_on_b3": true,
-  "tax_instrument": "etf"
+  "tax_instrument": "etf",
+  "questionnaire": "etf_broad"
 }
 ```
 
@@ -965,6 +987,12 @@ mercado novo na hora; se a unidade passa a ser inteira, a quantidade que fica
 `tax_instrument` escolhe o instrumento fiscal (ver [Impostos](#impostos));
 `null` volta ao padrão. Sem escolha da pessoa, o instrumento segue o padrão
 quando `listed_on_b3` ou o nome mudam; com escolha, fica.
+
+`questionnaire` é o "Trocar tipo": um dos `questionnaire.options` do ativo
+(`stocks`/`real_estate`, o da classe, ou `etf_broad`, `etf_sector`,
+`etf_fixed_income`, `etf_crypto`); `null` volta ao padrão do Prumo. Outro valor:
+`422`. As respostas não são apagadas: voltar ao questionário anterior traz a
+nota de volta. `answers` no mesmo pedido vale para o questionário novo.
 
 ### `DELETE /api/v1/assets/{id}`
 
@@ -1022,6 +1050,56 @@ campo `gap`):
 | `non_positive_target` | o alvo de rendimento saiu zero ou negativo |
 | `no_reference` | "pelas duas" sem nenhuma das duas |
 
+### Questionário do ativo
+
+Lógica, tipos e limiares em [questionario-etf.md](questionario-etf.md).
+`assets[].questionnaire` em `GET /portfolio`:
+
+- `kind`: `stocks`, `real_estate`, `etf_broad`, `etf_sector`,
+  `etf_fixed_income`, `etf_crypto` ou `null` (sem questionário: só a nota
+  manual, como cripto e renda fixa que não são ETF).
+- `checklists`: as partes na ordem da tela (`etf_core`, o bloco,
+  `etf_foreign`, `etf_feeder`); a nota é Sim − Não sobre as perguntas delas.
+- `why`: `class` (o da classe), `etf` (é ETF, o tipo sugerido), `chosen` (a
+  pessoa escolheu) ou `frozen` (é ETF, mas já tinha resposta no questionário
+  da classe: fica nele até a pessoa trocar).
+- `chosen`: a escolha da pessoa, ou `null` (o padrão do Prumo).
+- `etf`: `null` quando o Prumo não reconhece o ativo como ETF; senão
+  `{ venue: "b3" | "bdr" | "us", evidence, fund_name, suggested }`, com
+  `evidence` `b3_list`, `b3_list_fixed_income`, `bdr_code`,
+  `tax_instrument`, `index_fund_name`, `listed_outside_stocks` ou
+  `yahoo_etf`.
+- `venue`: o mercado do ETF se a pessoa escolher o de ETF (decide o
+  complemento internacional e os fatos da faixa "O que a regra garante").
+- `options`: o que "Trocar tipo" oferece.
+- `offer`: ETF congelado no da classe sem escolha da pessoa — a tela avisa e
+  oferece a troca.
+
+#### `GET /api/v1/assets/{id}/questionnaire-preview?kind=etf_broad`
+
+"Ver como fica": a nota e o peso do ativo hoje e no questionário `kind`, sem
+gravar nada. `kind` fora de `options`: `422`; ativo de outra pessoa: `404`.
+
+```json
+{
+  "asset_id": "…",
+  "from": {
+    "kind": "stocks", "checklists": ["stocks"], "score": 0, "score_source": "checklist",
+    "weight": 1, "class_share": 0.25, "questions": 8, "answered": 2
+  },
+  "to": {
+    "kind": "etf_broad", "checklists": ["etf_core", "etf_broad"], "score": 1, "score_source": "checklist",
+    "weight": 2, "class_share": 0.4, "questions": 9, "answered": 1
+  },
+  "manual": false
+}
+```
+
+`weight` é o peso no aporte (nota + 1; 0 sem nota ou com nota negativa);
+`class_share` é a fatia do ativo na classe pelo peso (fração, quatro casas;
+`null` sem peso nenhum na classe); `answered` conta as respostas da pessoa e as
+automáticas que valem. `manual: true`: a nota manual vence nos dois lados.
+
 ### `GET /api/v1/assets/{id}/references`
 
 As referências de preço e o teto de **um** ativo, para a escolha do teto na
@@ -1044,16 +1122,20 @@ guardado, sem rede.
 - `POST /api/v1/checklists/{checklist}/reset` → `200` com a lista padrão
   (apaga as perguntas da pessoa e as respostas delas).
 
-`{checklist}` é `stocks` ou `real_estate`. Cada pergunta traz `auto_rule`
-(o código da regra que responde sozinha, ou `null`).
+`{checklist}` é `stocks`, `real_estate` ou uma parte do questionário de ETF
+(`etf_core`, `etf_broad`, `etf_sector`, `etf_fixed_income`, `etf_crypto`,
+`etf_foreign`, `etf_feeder`). Cada pergunta traz `auto_rule` (o código da regra
+que responde sozinha, ou `null`).
 
 ### Respostas automáticas
 
 Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md).
 
 - `GET /api/v1/auto-rules` (da pessoa, sem prefixo de carteira) →
-  `{ "stocks": [{ "code", "label" }], "real_estate": [...] }`: as regras de cada
-  checklist em linguagem comum (a lista de Ajustes › Critérios).
+  `{ "stocks": [{ "code", "label" }], "real_estate": [...], "etf_core": [...], … }`:
+  as regras de cada checklist em linguagem comum (a lista de Ajustes ›
+  Critérios), uma chave por checklist (as sete de ETF incluídas, vazias onde
+  não há regra).
 - Em cada ativo de `GET /portfolio`:
   - `auto_answers`: `{ id da pergunta: { rule, answer: true | false | null,
     evidence, computed_at } }`, para toda pergunta do checklist do ativo ligada
@@ -1065,7 +1147,9 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
     `pending`, `insufficient_history`, `stale_data`, `not_applicable`,
     `missing_figure`, `young_registration`, `no_registration_date`,
     `private_control`, `no_control_data`, `mixed_dividends`, `no_dividend_data`,
-    `no_quote`, `no_traded_value` ou `wrong_kind`. `computed_at` nulo: sem cache
+    `no_quote`, `no_traded_value`, `wrong_kind` ou `etf_data_pending` (regra
+    de ETF cujo dado ainda não chegou ao Prumo). `source` ganhou
+    `yahoo_chart` (o primeiro pregão do ETF dos EUA). `computed_at` nulo: sem cache
     (fora da B3, ou o primeiro cálculo ainda não rodou: `reason: "pending"`).
   - `auto_changes`: as mudanças da automática no último ano, só nas perguntas
     que contam na nota hoje (ligadas e sem resposta da pessoa), da mais nova

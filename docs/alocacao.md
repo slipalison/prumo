@@ -90,8 +90,17 @@ dizem Sim ou Não (o dado público aplicado à pergunta,
 [respostas-automaticas.md](respostas-automaticas.md)): a resposta dada à mão
 vence sempre, e a automática conta como uma resposta. Automática sem resposta
 não pesa. Quando o dado muda, a automática que conta muda junto, e com ela a
-nota e o peso no aporte (a Carteira avisa). A nota manual vai de 0 a 10. A
-nota vira **peso** (`domain::scoring::weight`):
+nota e o peso no aporte (a Carteira avisa). A nota manual vai de 0 a 10.
+
+**Qual checklist** depende do ativo, não só da classe: a ação responde o de
+empresas, o FII o de imóveis, e o ETF (da B3, BDR de ETF ou dos EUA) o
+questionário de ETF, um núcleo de custo e veículo mais um bloco pelo que ele
+carrega ([questionario-etf.md](questionario-etf.md)). O ETF que já tinha
+resposta no de empresas fica nele até a pessoa trocar, com prévia; o que a
+regra da CVM garante num ETF fica **fora da nota**, para não inflar o ETF contra
+as ações da mesma classe. A regra da nota e do peso é a mesma para todos.
+
+A nota vira **peso** (`domain::scoring::weight`):
 
 | Nota | Peso | No aporte |
 |---|---|---|

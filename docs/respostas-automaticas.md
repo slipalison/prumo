@@ -128,10 +128,27 @@ automáticas lê também os papéis dos EUA de alguma carteira, e a impressão d
 dado inclui a última leitura da SEC (`Store::sec_fingerprint`): balanço novo
 recalcula.
 
+### ETF
+
+As regras do questionário de ETF ([questionario-etf.md](questionario-etf.md))
+são de outros checklists (`etf_core`, `etf_broad`…), com códigos próprios
+(`etf_*`); o cache continua por símbolo e regra.
+
+| Regra | Como responde |
+|---|---|
+| `etf_age_min` | ETF dos EUA: primeiro pregão (`firstTradeDate` do `chart` do Yahoo, `source: "yahoo_chart"`) há 3 anos ou mais. B3 e BDR: sem resposta (`etf_data_pending`) até a data da CVM |
+| `etf_volume_30d_min` | ETF da B3: média do volume financeiro dos últimos 30 pregões da COTAHIST (BDI 14) acima de R$ 1 milhão; BDR: a série de preço em reais; ETF dos EUA: volume × preço × câmbio do dia, como nos REITs. Menos de 30 pregões, ou o mais novo com mais de 10 dias: `insufficient_history`; sigla que nunca apareceu na COTAHIST: `no_quote`; sem volume: `no_traded_value` |
+| `etf_fee_max`, `etf_tracking_12m`, `etf_net_assets_min`, `etf_holdings_min`, `etf_top_weight_max`, `etf_top10_max`, `etf_turnover_max`, `etf_government_only` | sem resposta, "dado ainda não disponível" (`etf_data_pending`), até os leitores da CVM e da SEC |
+
+A COTAHIST dos ETFs sai do mesmo arquivo do pregão que o rastreador já baixa;
+os ETFs vão para `etf_sessions`, fora do universo do rastreador. A impressão do
+dado inclui a lista de ETFs da B3, o tipo do Yahoo e o pregão de ETF mais novo
+(`Store::etf_fingerprint`).
+
 ### Fora da B3 e dos EUA
 
-Cripto, renda fixa, ETF ou BDR: toda pergunta ligada fica sem resposta
-(`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM: `no_cvm_data`; antes
+Cripto, renda fixa, ETF ou BDR no questionário de empresas ou de imóveis: toda
+pergunta ligada fica sem resposta (`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM: `no_cvm_data`; antes
 do primeiro cálculo: `pending`.
 
 ## De onde veio cada resposta
