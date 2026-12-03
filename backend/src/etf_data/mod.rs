@@ -64,6 +64,10 @@ pub const UNIVERSE_TRACKING_TTL: time::Duration = time::Duration::days(7);
 pub const CVM_PAUSE: Duration = Duration::from_secs(10);
 /// No máximo tantos pedidos à CVM por volta (com a pausa, ~1,5 minuto).
 pub const CVM_PER_ROUND: usize = 8;
+/// Tentativas de cada tipo da lista da B3 (que às vezes responde vazio).
+pub const LIST_ATTEMPTS: u32 = 4;
+/// A primeira espera entre as tentativas (depois dobra).
+pub const LIST_RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// No máximo tantos detalhes da B3 por volta.
 pub const DETAILS_PER_ROUND: usize = 40;
 /// No máximo tantas contas de diferença para o índice por volta.
@@ -513,7 +517,12 @@ impl EtfDataService {
     async fn full_list(&self) -> Result<Vec<ListedEtf>, String> {
         let mut out = Vec::new();
         for kind in EtfKind::ALL {
-            out.extend(list_kind(self.directory.as_ref(), kind).await?);
+            let pause = if self.pause.is_zero() {
+                Duration::ZERO
+            } else {
+                LIST_RETRY_PAUSE
+            };
+            out.extend(list_kind(self.directory.as_ref(), kind, pause).await?);
         }
         if out.is_empty() {
             return Err("lista de ETFs da B3 vazia".to_owned());
@@ -802,10 +811,30 @@ impl EtfDataService {
     }
 }
 
-/// A lista de um tipo de ETF, todas as páginas. Menos ETFs do que a B3 diz
-/// que o tipo tem (`totalRecords`) é erro: a B3 às vezes devolve uma página
-/// pela metade, e a lista incompleta apagaria ETFs que continuam listados.
+/// A lista de um tipo de ETF, todas as páginas, em até [`LIST_ATTEMPTS`]
+/// tentativas com `pause` crescente entre elas. A B3 às vezes responde a
+/// página vazia (`totalRecords: 0`) ou pela metade: lista vazia ou com menos
+/// ETFs do que a B3 diz que o tipo tem é erro, porque a lista incompleta
+/// apagaria ETFs que continuam listados.
 pub async fn list_kind(
+    directory: &dyn EtfDirectory,
+    kind: EtfKind,
+    pause: Duration,
+) -> Result<Vec<ListedEtf>, String> {
+    let mut last = String::new();
+    for attempt in 0..LIST_ATTEMPTS {
+        if attempt > 0 && !pause.is_zero() {
+            tokio::time::sleep(pause * 2u32.pow(attempt - 1)).await;
+        }
+        match list_kind_once(directory, kind).await {
+            Ok(list) => return Ok(list),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+async fn list_kind_once(
     directory: &dyn EtfDirectory,
     kind: EtfKind,
 ) -> Result<Vec<ListedEtf>, String> {
@@ -820,6 +849,9 @@ pub async fn list_kind(
             break;
         }
         page += 1;
+    }
+    if out.is_empty() {
+        return Err(format!("lista de {} da B3 vazia", kind.type_fund()));
     }
     match expected {
         Some(n) if usize::try_from(n).unwrap_or(usize::MAX) > out.len() => Err(format!(
@@ -921,12 +953,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_list_shorter_than_the_b3_total_is_an_error() {
-        let whole = list_kind(&Pages(vec![3, 2], 5), EtfKind::Equity)
+        let whole = list_kind(&Pages(vec![3, 2], 5), EtfKind::Equity, Duration::ZERO)
             .await
             .unwrap();
         assert_eq!(whole.len(), 5);
-        let half = list_kind(&Pages(vec![3, 0], 5), EtfKind::Equity).await;
-        assert!(half.unwrap_err().contains("incompleta: 3 de 5"));
+        let half = list_kind(&Pages(vec![3, 0], 5), EtfKind::Equity, Duration::ZERO).await;
+        assert!(half.as_ref().unwrap_err().contains("incompleta: 3 de 5"));
+        let empty = list_kind(&Pages(vec![0], 0), EtfKind::Equity, Duration::ZERO).await;
+        assert!(empty.unwrap_err().contains("vazia"));
     }
 
     #[test]
