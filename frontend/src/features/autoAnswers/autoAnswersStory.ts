@@ -43,6 +43,15 @@ export const REASON_TEXT: Record<EvidenceReason, string> = {
     "o patrimônio do REIT em US GAAP é custo menos depreciação, não o valor dos imóveis a mercado como no FII: P/VP abaixo de 1 não quer dizer o mesmo",
   no_us_universe: "não há um universo de REITs com DY e tipo no Prumo para comparar",
   etf_data_pending: "dado ainda não disponível: o registro e a carteira do ETF (CVM e SEC) ainda não estão no Prumo",
+  not_an_etf: "o papel não está na lista de ETFs da B3 nem na lista de fundos da SEC",
+  index_not_open:
+    "o índice do ETF não tem série aberta (IMA-B e IRF-M da ANBIMA, por exemplo) ou o nome do fundo não diz um índice que o Prumo tenha",
+  confidential_portfolio: "a CVM tem parte da carteira do fundo como confidencial no mês, então a conta ficaria incompleta",
+  no_ledger_data: "o balancete da CVM não tem 12 meses seguidos do fundo para estimar a taxa",
+  estimate_near_threshold:
+    "a taxa estimada fica a até 0,05 p.p. do limite: a diferença do método pode virar o lado da resposta, confira no regulamento",
+  not_an_index_fund: "o fundo informa à SEC (N-CEN) que não segue índice",
+  no_open_data: "não há dado aberto para esta pergunta neste mercado",
 };
 
 /** A fonte, como se lê na linha do dado. */
@@ -59,6 +68,13 @@ export const SOURCE_TEXT: Record<EvidenceSource, string> = {
   sec_filing: "relatório anual do REIT na SEC (10-K)",
   us_trading: "volume negociado nos EUA (Yahoo), em reais pelo câmbio do dia",
   yahoo_chart: "primeiro pregão do papel no Yahoo Finance",
+  cvm_fund_registry: "registro de fundos da CVM",
+  cvm_portfolio: "carteira mensal do fundo na CVM (CDA)",
+  cvm_expense_estimate: "estimativa pela despesa contábil (balancete do fundo na CVM)",
+  b3_price_tracking: "fechamento do ETF e série do índice (B3; S&P 500 pelo Yahoo e a PTAX)",
+  sec_ncen: "relatório anual do fundo na SEC (N-CEN)",
+  sec_risk_return: "prospecto do fundo na SEC (Risk/Return)",
+  sec_nport: "carteira trimestral do fundo na SEC (N-PORT)",
   none: "sem fonte",
 };
 

@@ -24,6 +24,13 @@ export type EvidenceSource =
   | "sec_filing"
   | "us_trading"
   | "yahoo_chart"
+  | "cvm_fund_registry"
+  | "cvm_portfolio"
+  | "cvm_expense_estimate"
+  | "b3_price_tracking"
+  | "sec_ncen"
+  | "sec_risk_return"
+  | "sec_nport"
   | "none";
 
 export type EvidenceUnit = "percent" | "multiple" | "brl" | "usd" | "count" | "years" | "date" | "text";
@@ -58,7 +65,14 @@ export type EvidenceReason =
   | "no_occupancy_data"
   | "gaap_book_value"
   | "no_us_universe"
-  | "etf_data_pending";
+  | "etf_data_pending"
+  | "not_an_etf"
+  | "index_not_open"
+  | "confidential_portfolio"
+  | "no_ledger_data"
+  | "estimate_near_threshold"
+  | "not_an_index_fund"
+  | "no_open_data";
 
 export type Evidence = {
   source: EvidenceSource;
