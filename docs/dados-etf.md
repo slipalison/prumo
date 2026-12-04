@@ -130,9 +130,13 @@ patrimônio médio**:
   fechamento. Por isso, quando o registro dá o mês de fim do exercício, a
   conta usa o **último exercício completo**: o acumulado no mês do fim sobre a
   média dos 12 patrimônios de fim de mês do exercício.
-- Sem o mês de fim do exercício: os **últimos 12 meses**, somando a variação
-  do acumulado mês a mês (o acumulado que cai é o começo de um exercício novo),
-  sobre a média dos 12 patrimônios. Precisa de 13 meses seguidos.
+- Sem exercício completo (o fundo que começou no meio do primeiro exercício)
+  ou sem o mês de fim do exercício: os **últimos 12 meses**, somando a
+  variação do acumulado mês a mês sobre a média dos 12 patrimônios. Precisa de
+  13 meses seguidos. Com o mês de fim conhecido, o exercício novo começa no
+  mês seguinte a ele, e uma queda no meio do exercício é estorno ou ajuste
+  (entra negativa). Sem ele, o acumulado que cai marca o começo de um
+  exercício novo.
 - Patrimônio = ativo (conta 1.0.0.00.00-7) menos passivo (4.0.0.00.00-8).
 
 O número sai como "Estimativa pela despesa contábil", com o valor da despesa,
