@@ -214,7 +214,7 @@ o valor usado e de onde veio:
 | Inflação ao ano | Focus | a inflação de longo prazo do Focus (acima); sem Focus, o IPCA dos últimos 12 meses; sem ele, a meta de 3% |
 | Reinvestir os proventos | sim | — |
 | Crescimento real dos proventos ao ano | 0% | sem crescimento real: os proventos só acompanham a inflação |
-| Rendimento do dinheiro novo ao ano | o da carteira | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira) |
+| Rendimento do dinheiro novo ao ano | o da carteira; na meta de renda, o do caminho balanceado | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira). Na meta de renda, a base do cenário (abaixo, "A meta de renda pela média de até 5 anos") |
 | Amplitude dos cenários | 2 pontos ao ano | — |
 
 **A reserva pelo CDI usa o Focus** (`ReturnSource::CdiFocus`, `Focus::long_run_cdi`).
@@ -407,3 +407,37 @@ Dois lugares:
 
 O "último rendimento" é o da data ex mais recente do histórico (o do mês, bruto, por
 cota): a tela diz a data ex, e quem quiser outro mês troca o valor.
+
+## A meta de renda pela média de até 5 anos
+
+A meta de renda parte da **capacidade do cenário**, e o dinheiro novo rende o
+do caminho balanceado nessa mesma base. É a mesma conta da tela Estratégias
+([`estrategias.md`](estrategias.md)). Os 12 meses vão sempre ao lado.
+
+- **Renda de partida** (`assumptions.starting_income`): `I0`, a renda média
+  por mês da carteira de hoje pela média de até 5 anos de cada ativo, com o
+  líquido de hoje. `starting_income_12m` é a mesma conta pelos 12 meses.
+- **Rendimento do dinheiro novo** (`income_yield_source: "scenario"`), quando
+  a pessoa não informou:
+  - com metas por classe e a meta ainda longe: `12 × (meta − I0) ÷ x*`, onde
+    `x*` é o capital do balanceado;
+  - com a meta já alcançada: o rendimento de um aporte da premissa;
+  - sem metas por classe ou sem capital: o da carteira de hoje,
+    `12 × I0 ÷ patrimônio`.
+
+  `income_yield_12m_percent` é a mesma conta pelos 12 meses. O rendimento
+  informado vale para as duas bases.
+- **Piso**: o calendário da carteira (`Measure::IncomeFloor`) passa a ser o do
+  cenário, ou seja, o que cada mês paga, escalado para a média.
+- `GET /objectives` ganha `income_capacity`: as duas bases, o piso e o mês
+  dele, os 12 meses, o que falta no modo da meta, se as bases diferem mais de
+  10% (`bases_diverge`), e os ativos marcados `stopped`, `history_pending`,
+  `insufficient_history` ou sem fonte.
+
+Por que: com a renda de partida pelos 12 meses e o capital pela média, o mesmo
+objetivo teria dois pontos de partida conforme a tela. Um ano bom (ou ruim)
+mudaria a data da meta sem nada ter mudado na carteira. A média de até 5 anos
+amortece isso, e os 12 meses ficam à vista quando as duas diferem.
+
+O **progresso** da meta (o recebido dos 12 meses fechados) e a conquista não
+mudam: só o recebido conquista.
