@@ -104,6 +104,29 @@ export type Curve = {
   points: CurvePoint[];
 };
 
+/** A capacidade de renda da carteira de hoje nas duas bases (meta de renda). */
+export type IncomeCapacity = {
+  /** Por mês, pela média de até 5 anos. */
+  monthly: number;
+  monthly_12m: number;
+  /** O mês mais fraco, e qual é (1 a 12). */
+  floor: number;
+  floor_12m: number;
+  floor_month: number;
+  /** De janeiro a dezembro. */
+  months: number[];
+  months_12m: number[];
+  covered_months: number;
+  /** O que falta, no modo da meta. */
+  missing: number;
+  missing_12m: number;
+  bases_diverge: boolean;
+  stopped: string[];
+  history_pending: string[];
+  insufficient_history: string[];
+  no_data: string[];
+};
+
 export type Objective = {
   id: string;
   kind: ObjectiveKind;
@@ -130,6 +153,13 @@ export type Objective = {
   income_capacity_12m: number | null;
   /** Só na meta de renda todo mês: a renda de partida em cada mês, de janeiro a dezembro. */
   income_months: number[] | null;
+  /**
+   * Só na meta de renda, da frente de Estratégias (`GET /objectives` no ramo
+   * dela): a capacidade pela média de até 5 anos, com os 12 meses ao lado.
+   * Quando vem, é a base do "faltam" (decisão do dono); ausente, a tela usa
+   * os 12 meses com o nome.
+   */
+  income_capacity?: IncomeCapacity | null;
   status: "active" | "achieved";
   achieved_at: string | null;
   created_at: string;

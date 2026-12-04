@@ -2708,9 +2708,12 @@ no ⓘ, inteiro em [`projecao.md`](projecao.md).
     separam e a linha não aparece). Na renda média, "Faltam R$ X por mês, se
     repetir os 12 meses" e "Pelo recebido nos 12 meses fechados · faltam R$ Y";
     no piso, "Faltam R$ X no menor mês", "fev é o menor mês: R$ 310,00", os
-    meses que chegam à meta ("4 de 12") e os de baixo, todos com valor. A
-    média de até 5 anos e os avisos dela chegam com a frente de Estratégias; até
-    lá, a base dos 12 meses vai **com o nome**. Renda já coberta pela conta, mas
+    meses que chegam à meta ("4 de 12") e os de baixo, todos com valor. Com
+    `income_capacity` (da frente de Estratégias) na resposta, o título é pela
+    **média de até 5 anos** ("Faltam R$ 109,17 por mês · pela carteira de hoje,
+    na média de até 5 anos") e os 12 meses descem para a lista ("Se repetir os
+    12 meses · faltam R$ 76,33"); sem ela, a base dos 12 meses vai no título
+    **com o nome**. Renda já coberta pela conta, mas
     não pelo recebido: "Faltam R$ 0,00, se repetir os 12 meses: a carteira já
     paga a meta, com folga de R$ 12,40…", e o bloco do prazo some.
   - **Quando chega**: o título (`h4`) é a data do base na leitura escolhida,

@@ -273,10 +273,15 @@ function monthsBelow(months: readonly number[], target: number, money: Money): s
     .join(" · ");
 }
 
+/** O nome curto do mês (1 a 12). */
+const monthName = (month: number) => MONTH_SHORT[month - 1] ?? "";
+
 /**
- * Quanto falta, em reais de hoje. A meta de renda usa, até a frente C entregar
- * a média de até 5 anos, a capacidade dos 12 meses **com o nome** ("se repetir
- * os 12 meses"), e o recebido nos 12 meses fechados ao lado.
+ * Quanto falta, em reais de hoje. Na meta de renda, a base do título é a
+ * média de até 5 anos (`income_capacity`, decisão do dono) e os 12 meses ficam
+ * ao lado, com o nome; sem `income_capacity` (antes da frente de Estratégias),
+ * o título usa a capacidade dos 12 meses **com o nome** ("se repetir os 12
+ * meses"). O recebido nos 12 meses fechados vem sempre ao lado.
  */
 export function missingStory(objective: Objective, money: Money): MissingStory {
   const missing = Math.max(objective.missing, 0);
@@ -284,34 +289,41 @@ export function missingStory(objective: Objective, money: Money): MissingStory {
     return { lead: "Faltam", amount: money.brl(missing), note: "em reais de hoje", rows: [] };
   }
   const target = objective.target;
-  const rows: MissingRow[] = [];
+  const capacity = objective.income_capacity ?? null;
   const received = objective.income_received_closed;
-  if (received !== null) {
-    rows.push({ id: "received", label: "Pelo recebido nos 12 meses fechados", value: `faltam ${money.brl(Math.max(target - received, 0))}` });
-  }
+  const receivedRow: MissingRow[] =
+    received === null
+      ? []
+      : [{ id: "received", label: "Pelo recebido nos 12 meses fechados", value: `faltam ${money.brl(Math.max(target - received, 0))}` }];
+  const recentRow: MissingRow[] = capacity
+    ? [{ id: "recent", label: "Se repetir os 12 meses", value: `faltam ${money.brl(Math.max(capacity.missing_12m, 0))}` }]
+    : [];
+  const basis = capacity ? "pela média de até 5 anos" : "se repetir os 12 meses";
+  const lacking = capacity ? Math.max(capacity.missing, 0) : missing;
+
   if (objective.income_mode === "floor") {
-    const months = objective.income_months ?? [];
-    const lowest = months.length > 0 ? Math.min(...months) : 0;
-    const index = months.indexOf(lowest);
-    const name = index >= 0 ? (MONTH_SHORT[index] ?? "") : "";
-    const reaching = months.filter((v) => v >= target).length;
+    const months = capacity?.months ?? objective.income_months ?? [];
+    const lowest = capacity ? capacity.floor : months.length > 0 ? Math.min(...months) : 0;
+    const index = capacity ? capacity.floor_month - 1 : months.indexOf(lowest);
+    const name = index >= 0 ? monthName(index + 1) : "";
+    const reaching = capacity ? capacity.covered_months : months.filter((v) => v >= target).length;
     const below = monthsBelow(months, target, money);
     const floorRows: MissingRow[] = [
       { id: "reaching", label: `Meses que chegam a ${money.brl(target)}`, value: `${reaching} de 12` },
       ...(below ? [{ id: "below", label: "Abaixo da meta", value: below }] : []),
     ];
     return {
-      lead: `Faltam ${money.brl(missing)} no menor mês`,
+      lead: `Faltam ${money.brl(lacking)} no menor mês`,
       amount: "",
-      note: name ? `${name} é o menor mês: ${money.brl(lowest)}, se repetir os 12 meses` : "se repetir os 12 meses",
-      rows: [...floorRows, ...rows],
+      note: name ? `${name} é o menor mês: ${money.brl(lowest)}, ${basis}` : basis,
+      rows: [...floorRows, ...recentRow, ...receivedRow],
     };
   }
   return {
-    lead: `Faltam ${money.brl(missing)} por mês, se repetir os 12 meses`,
+    lead: capacity ? `Faltam ${money.brl(lacking)} por mês` : `Faltam ${money.brl(lacking)} por mês, se repetir os 12 meses`,
     amount: "",
-    note: "pela carteira de hoje",
-    rows,
+    note: capacity ? "pela carteira de hoje, na média de até 5 anos" : "pela carteira de hoje",
+    rows: [...recentRow, ...receivedRow],
   };
 }
 
@@ -320,9 +332,11 @@ export function missingStory(objective: Objective, money: Money): MissingStory {
  * marcada como concluída pelo recebido): a folga, com a base nomeada.
  */
 export function coveredText(objective: Objective, money: Money): string {
-  const capacity = objective.income_capacity_12m ?? objective.target;
-  const slack = Math.max(capacity - objective.target, 0);
-  return `Faltam ${money.brl(0)}, se repetir os 12 meses: a carteira já paga a meta, com folga de ${money.brl(slack)}. Ela é marcada como concluída quando o recebido chegar lá.`;
+  const capacity = objective.income_capacity ?? null;
+  const reach = capacity ? (objective.income_mode === "floor" ? capacity.floor : capacity.monthly) : (objective.income_capacity_12m ?? objective.target);
+  const slack = Math.max(reach - objective.target, 0);
+  const basis = capacity ? " pela média de até 5 anos" : ", se repetir os 12 meses";
+  return `Faltam ${money.brl(0)}${basis}: a carteira já paga a meta, com folga de ${money.brl(slack)}. Ela é marcada como concluída quando o recebido chegar lá.`;
 }
 
 /**

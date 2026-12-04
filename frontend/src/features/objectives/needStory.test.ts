@@ -256,6 +256,52 @@ describe("quanto falta", () => {
   });
 });
 
+describe("quanto falta pela média de até 5 anos (income_capacity, da frente de Estratégias)", () => {
+  const capacity = {
+    monthly: 390.83,
+    monthly_12m: 423.67,
+    floor: 310,
+    floor_12m: 330,
+    floor_month: 2,
+    months: [380, 310, 520, 450, 330, 560, 470, 340, 590, 480, 350, 620],
+    months_12m: [400, 330, 540, 470, 350, 580, 490, 360, 610, 500, 370, 640],
+    covered_months: 4,
+    missing: 109.17,
+    missing_12m: 76.33,
+    bases_diverge: true,
+    stopped: [],
+    history_pending: [],
+    insufficient_history: [],
+    no_data: [],
+  };
+
+  it("renda média: o título pela média, os 12 meses e o recebido ao lado", () => {
+    const story = missingStory(sampleIncomeObjective({ target: 500, income_received_closed: 402, income_capacity: capacity }), money);
+    expect(nb(story.lead)).toBe("Faltam R$ 109,17 por mês");
+    expect(story.note).toBe("pela carteira de hoje, na média de até 5 anos");
+    expect(story.rows.map((r) => `${r.label} · ${nb(r.value)}`)).toEqual([
+      "Se repetir os 12 meses · faltam R$ 76,33",
+      "Pelo recebido nos 12 meses fechados · faltam R$ 98,00",
+    ]);
+  });
+
+  it("renda todo mês: o menor mês e os meses pela média, os 12 meses ao lado", () => {
+    const floor = sampleIncomeObjective({ income_mode: "floor", target: 500, income_received_closed: null, income_capacity: { ...capacity, missing: 190 } });
+    const story = missingStory(floor, money);
+    expect(nb(story.lead)).toBe("Faltam R$ 190,00 no menor mês");
+    expect(nb(story.note)).toBe("fev é o menor mês: R$ 310,00, pela média de até 5 anos");
+    expect(story.rows.map((r) => r.id)).toEqual(["reaching", "below", "recent"]);
+    expect(story.rows[0]?.value).toBe("4 de 12");
+  });
+
+  it("coberta pela média: a folga com a base nomeada", () => {
+    const covered = sampleIncomeObjective({ target: 378.43, income_capacity: capacity });
+    expect(nb(coveredText(covered, money))).toBe(
+      "Faltam R$ 0,00 pela média de até 5 anos: a carteira já paga a meta, com folga de R$ 12,40. Ela é marcada como concluída quando o recebido chegar lá.",
+    );
+  });
+});
+
 describe("avisos das premissas", () => {
   it("a rentabilidade medida em 12 meses avisa; a informada, não", () => {
     expect(premiseWarnings(sampleObjective(), sampleAssumptions)[0]).toMatch(/^A rentabilidade de 5,10% foi medida em 12 meses/);
