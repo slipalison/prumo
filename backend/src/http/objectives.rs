@@ -22,9 +22,8 @@ use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{today_in_brazil, ObjectiveKind, ProgressBasis, YearMonth};
 use crate::domain::objectives::{
-    annualize, average_monthly_contribution, cdi_net_annual, deflate, is_reached, month_label,
-    percent_done, ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS,
-    FALLBACK_REAL_RETURN,
+    annualize, average_new_money, cdi_net_annual, deflate, is_reached, month_label, percent_done,
+    ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS, FALLBACK_REAL_RETURN,
 };
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
 use crate::domain::portfolio::Scope;
@@ -42,8 +41,8 @@ use crate::projection::{
 };
 use crate::service::{self, PortfolioView};
 use crate::store::{
-    IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
-    StoreError,
+    ContributionFlows, IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner,
+    ObjectivePremises, StoreError,
 };
 
 /// Quantos itens o corpo de `/objectives/impact` aceita (o plano tem um por ativo).
@@ -483,8 +482,8 @@ struct Defaults {
 }
 
 /// Tudo o que uma resposta precisa para avaliar objetivos — a carteira de
-/// agora, a estimativa de renda, o Focus, as premissas padrão e a média de
-/// aporte por classe —, cada coisa buscada uma vez só.
+/// agora, a estimativa de renda, o Focus, as premissas padrão e os fluxos do
+/// livro (o aporte médio) por classe —, cada coisa buscada uma vez só.
 struct Evaluator<'a> {
     state: &'a AppState,
     user: Uuid,
@@ -496,7 +495,7 @@ struct Evaluator<'a> {
     income: PortfolioIncome,
     outlook: Outlook,
     defaults: Option<Defaults>,
-    averages: HashMap<Option<AssetClass>, Decimal>,
+    flows: HashMap<Option<AssetClass>, ContributionFlows>,
     entries: Option<Vec<crate::domain::income::Entry>>,
 }
 
@@ -517,7 +516,7 @@ impl<'a> Evaluator<'a> {
             income,
             outlook,
             defaults: None,
-            averages: HashMap::new(),
+            flows: HashMap::new(),
             entries: None,
         })
     }
@@ -574,21 +573,28 @@ impl<'a> Evaluator<'a> {
         Ok(found)
     }
 
-    /// A média mensal do que foi comprado nos últimos 12 meses, no total ou
-    /// numa classe.
-    async fn average(&mut self, class: Option<AssetClass>) -> ApiResult<Decimal> {
-        if let Some(found) = self.averages.get(&class) {
-            return Ok(*found);
+    /// O aporte médio (o dinheiro novo dos últimos 12 meses), no total ou
+    /// numa classe. `reinvest` diz se os proventos recebidos saem da conta
+    /// (a premissa do objetivo; ver `average_new_money`).
+    async fn average(&mut self, class: Option<AssetClass>, reinvest: bool) -> ApiResult<Decimal> {
+        if !self.flows.contains_key(&class) {
+            let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
+            let flows = self
+                .state
+                .store
+                .contribution_flows(&self.scope, class, since)
+                .await?;
+            self.flows.insert(class, flows);
         }
-        let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
-        let (buys, first) = self
-            .state
-            .store
-            .buys_since(&self.scope, class, since)
-            .await?;
-        let average = average_monthly_contribution(&buys, first, self.today);
-        self.averages.insert(class, average);
-        Ok(average)
+        let flows = self.flows.get(&class).ok_or_else(ApiError::internal)?;
+        Ok(average_new_money(
+            &flows.buys,
+            &flows.withdrawals,
+            &flows.income,
+            flows.first_buy,
+            self.today,
+            reinvest,
+        ))
     }
 
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
@@ -625,9 +631,13 @@ impl<'a> Evaluator<'a> {
             ObjectiveKind::ClassValue => objective.asset_class,
             _ => None,
         };
+        let reinvest_income = p.reinvest_income.unwrap_or(true);
         let (monthly_contribution, contribution_source) = match p.monthly_contribution {
             Some(informed) => (informed, ContributionSource::Informed),
-            None => (self.average(class).await?, ContributionSource::Ledger),
+            None => (
+                self.average(class, reinvest_income).await?,
+                ContributionSource::Ledger,
+            ),
         };
         let defaults = self.defaults().await?;
         let (real_return_percent, return_source) = match p.real_return {
@@ -657,7 +667,7 @@ impl<'a> Evaluator<'a> {
             return_source,
             inflation_percent,
             inflation_source,
-            reinvest_income: p.reinvest_income.unwrap_or(true),
+            reinvest_income,
             reinvest_source: informed(p.reinvest_income.is_some()),
             income_growth_percent: p.income_growth.unwrap_or(Decimal::ZERO),
             income_growth_source: informed(p.income_growth.is_some()),

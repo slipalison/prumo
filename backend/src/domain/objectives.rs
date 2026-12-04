@@ -1,4 +1,4 @@
-//! Objetivos com prazo: quanto falta, a média de aporte do livro e as
+//! Objetivos com prazo: quanto falta, o aporte médio (dinheiro novo) e as
 //! premissas padrão da projeção. Regra pura, sem banco nem relógio: quem chama
 //! passa a data de hoje.
 //!
@@ -88,17 +88,39 @@ pub fn month_label(today: Date, months: u32) -> String {
     format!("{year:04}-{:02}", u8::from(month))
 }
 
-/// A média mensal do que foi aportado.
+/// A média mensal do **dinheiro novo**: o que a pessoa pôs do bolso na
+/// carteira (ou na classe), por mês.
 ///
-/// `buys` são as compras em reais, datadas; `first_buy` é a data da primeira
-/// compra de todas. Só entram as compras dos últimos 12 meses. A janela é a
-/// menor entre 12 meses e o tempo desde a primeira compra, em meses de 30 dias
-/// arredondados para cima (no mínimo um): quem começou há quatro meses é
-/// medido por quatro, não por doze.
-pub fn average_monthly_contribution(
+/// `buys` são as compras em reais (valor mais taxas), `withdrawals` o que
+/// voltou para a pessoa (vendas, resgates e amortizações, líquidos) e
+/// `income` os proventos líquidos recebidos, todos datados; `first_buy` é a
+/// data da primeira compra de todas. Só entra o que caiu nos últimos 12
+/// meses:
+///
+/// ```text
+/// dinheiro novo = Σ compras − Σ retiradas − (reinveste ? Σ proventos : 0)
+/// ```
+///
+/// - Trocar um ativo por outro (vender e comprar) não é dinheiro novo: a
+///   venda abate a compra.
+/// - Com os proventos reinvestidos, a rentabilidade real da projeção já é a
+///   **total** (com o provento dentro, como a cota do Desempenho), então a
+///   compra feita com o provento não pode contar de novo como aporte. Sem
+///   reinvestir, a conta do valor já tira o rendimento da taxa e o provento
+///   não é descontado aqui.
+/// - Piso em zero: quem tirou mais do que pôs tem aporte médio zero (a
+///   projeção não modela retirada).
+///
+/// A janela é a menor entre 12 meses e o tempo desde a primeira compra, em
+/// meses de 30 dias arredondados para cima (no mínimo um): quem começou há
+/// quatro meses é medido por quatro, não por doze.
+pub fn average_new_money(
     buys: &[(Date, Decimal)],
+    withdrawals: &[(Date, Decimal)],
+    income: &[(Date, Decimal)],
     first_buy: Option<Date>,
     today: Date,
+    reinvest: bool,
 ) -> Decimal {
     let Some(first) = first_buy else {
         return Decimal::ZERO;
@@ -107,12 +129,17 @@ pub fn average_monthly_contribution(
     let start = first.max(window_start);
     let days = (today - start).whole_days().max(0) + 1;
     let months = ((days + 29) / 30).clamp(1, i64::from(CONTRIBUTION_WINDOW_MONTHS));
-    let total: Decimal = buys
-        .iter()
-        .filter(|(date, _)| *date >= window_start && *date <= today)
-        .map(|(_, value)| *value)
-        .sum();
-    (total / Decimal::from(months)).round_dp(2)
+    let in_window = |rows: &[(Date, Decimal)]| -> Decimal {
+        rows.iter()
+            .filter(|(date, _)| *date >= window_start && *date <= today)
+            .map(|(_, value)| *value)
+            .sum()
+    };
+    let mut total = in_window(buys) - in_window(withdrawals);
+    if reinvest {
+        total -= in_window(income);
+    }
+    (total.max(Decimal::ZERO) / Decimal::from(months)).round_dp(2)
 }
 
 /// De onde veio a rentabilidade real usada.
@@ -137,7 +164,8 @@ pub enum ReturnSource {
 pub enum ContributionSource {
     /// A pessoa informou no objetivo.
     Informed,
-    /// A média do livro nos últimos 12 meses.
+    /// A média do dinheiro novo do livro nos últimos 12 meses
+    /// ([`average_new_money`]).
     Ledger,
 }
 
@@ -191,6 +219,11 @@ mod tests {
     use time::macros::date;
     use time::Duration;
 
+    /// A média só das compras (sem retirada nem provento): a de antes.
+    fn gross(buys: &[(Date, Decimal)], first: Option<Date>, today: Date) -> Decimal {
+        average_new_money(buys, &[], &[], first, today, true)
+    }
+
     #[test]
     fn reached_needs_a_positive_target() {
         assert!(is_reached(dec!(100), dec!(100)));
@@ -227,10 +260,7 @@ mod tests {
             (date!(2026 - 11 - 10), dec!(1000)),
         ];
         // Primeira compra em 10/08: 108 dias -> 4 meses de 30 dias.
-        assert_eq!(
-            average_monthly_contribution(&buys, Some(date!(2026 - 08 - 10)), today),
-            dec!(1000)
-        );
+        assert_eq!(gross(&buys, Some(date!(2026 - 08 - 10)), today), dec!(1000));
     }
 
     #[test]
@@ -242,28 +272,77 @@ mod tests {
             // Fora da janela de 12 meses: não conta.
             (date!(2025 - 06 - 15), dec!(99999)),
         ];
-        assert_eq!(
-            average_monthly_contribution(&buys, Some(date!(2024 - 01 - 02)), today),
-            dec!(1000)
-        );
+        assert_eq!(gross(&buys, Some(date!(2024 - 01 - 02)), today), dec!(1000));
     }
 
     #[test]
     fn average_without_buys_is_zero() {
         let today = date!(2026 - 11 - 25);
-        assert_eq!(average_monthly_contribution(&[], None, today), dec!(0));
-        assert_eq!(
-            average_monthly_contribution(&[], Some(date!(2026 - 01 - 01)), today),
-            dec!(0)
-        );
+        assert_eq!(gross(&[], None, today), dec!(0));
+        assert_eq!(gross(&[], Some(date!(2026 - 01 - 01)), today), dec!(0));
     }
 
     #[test]
     fn a_first_buy_today_counts_as_one_month() {
         let today = date!(2026 - 11 - 25);
+        assert_eq!(gross(&[(today, dec!(900))], Some(today), today), dec!(900));
+    }
+
+    /// Proposta § 2.3, D1: no ano, 24.000 do bolso, 12.000 de proventos
+    /// reinvestidos e uma troca de 24.000 (vendeu um ativo e comprou outro).
+    /// O livro tem 60.000 de compras, 5.000 por mês; o dinheiro novo é 2.000
+    /// por mês (3.000 sem reinvestir, quando o provento não é descontado).
+    #[test]
+    fn new_money_is_buys_minus_sells_minus_income() {
+        let today = date!(2026 - 11 - 25);
+        let first = Some(date!(2023 - 03 - 01));
+        let mut buys: Vec<(Date, Decimal)> = (1..=12)
+            .map(|m| {
+                let day = Date::from_calendar_date(
+                    if m == 12 { 2025 } else { 2026 },
+                    time::Month::try_from(m).unwrap(),
+                    5,
+                )
+                .unwrap();
+                (day, dec!(2000))
+            })
+            .collect();
+        // O provento de cada mês, reinvestido.
+        let income: Vec<(Date, Decimal)> = buys
+            .iter()
+            .map(|(day, _)| (*day + Duration::days(10), dec!(1000)))
+            .collect();
+        buys.extend(income.iter().copied());
+        // A troca: vendeu 24.000 de um e comprou 24.000 de outro no mesmo dia.
+        let swap = date!(2026 - 06 - 20);
+        buys.push((swap, dec!(24000)));
+        let sells = [(swap, dec!(24000))];
+        assert_eq!(gross(&buys, first, today), dec!(5000));
         assert_eq!(
-            average_monthly_contribution(&[(today, dec!(900))], Some(today), today),
-            dec!(900)
+            average_new_money(&buys, &sells, &income, first, today, true),
+            dec!(2000)
+        );
+        assert_eq!(
+            average_new_money(&buys, &sells, &income, first, today, false),
+            dec!(3000)
+        );
+    }
+
+    #[test]
+    fn withdrawing_more_than_was_put_in_is_zero() {
+        let today = date!(2026 - 11 - 25);
+        let first = Some(date!(2025 - 01 - 10));
+        let buys = [(date!(2026 - 02 - 10), dec!(1000))];
+        let sells = [(date!(2026 - 03 - 10), dec!(5000))];
+        assert_eq!(
+            average_new_money(&buys, &sells, &[], first, today, true),
+            dec!(0)
+        );
+        // Venda ou provento fora da janela de 12 meses não abate.
+        let old = [(date!(2025 - 06 - 10), dec!(5000))];
+        assert_eq!(
+            average_new_money(&buys, &old, &old, first, today, true),
+            dec!(83.33)
         );
     }
 
@@ -327,6 +406,38 @@ mod tests {
             prop_assert!(year.parse::<i32>().unwrap() >= today.year());
             let month: u8 = month.parse().unwrap();
             prop_assert!((1..=12).contains(&month));
+        }
+
+        /// O dinheiro novo nunca é negativo, nunca passa da média das compras
+        /// brutas, e trocar um ativo por outro de mesmo valor (vender e
+        /// comprar no mesmo dia) não o muda.
+        #[test]
+        fn new_money_is_bounded_and_ignores_swaps(
+            rows in proptest::collection::vec((0i64..500, 0i64..10_000_000, 0usize..3), 0..40),
+            swap in (0i64..400, 1i64..50_000_000),
+            first in 0i64..900,
+            reinvest in any::<bool>(),
+        ) {
+            let today = date!(2026 - 11 - 25);
+            let first = Some(today - Duration::days(first));
+            let mut lists: [Vec<(Date, Decimal)>; 3] = Default::default();
+            for (back, cents, list) in rows {
+                lists[list].push((today - Duration::days(back), Decimal::new(cents, 2)));
+            }
+            let [buys, sells, income] = &lists;
+            let average = average_new_money(buys, sells, income, first, today, reinvest);
+            prop_assert!(average >= Decimal::ZERO);
+            prop_assert!(average <= gross(buys, first, today));
+            let day = today - Duration::days(swap.0);
+            let value = Decimal::new(swap.1, 2);
+            let mut swapped_buys = buys.clone();
+            swapped_buys.push((day, value));
+            let mut swapped_sells = sells.clone();
+            swapped_sells.push((day, value));
+            prop_assert_eq!(
+                average_new_money(&swapped_buys, &swapped_sells, income, first, today, reinvest),
+                average
+            );
         }
 
         /// Descontar e voltar a pôr a inflação devolve a taxa nominal.

@@ -110,10 +110,16 @@ export const RETURN_DEFAULT_TEXT: Record<ReturnSource, string> = {
   fallback: "o padrão do Prumo, sem série da carteira nem CDI",
 };
 
-const CONTRIBUTION_SOURCE_TEXT: Record<ContributionSource, string> = {
-  informed: "informado por você",
-  ledger: "a média das suas compras nos últimos 12 meses, do livro de lançamentos",
-};
+/**
+ * De onde veio o aporte. O do livro é o dinheiro novo: compras menos vendas e,
+ * com os proventos reinvestidos, menos os proventos (a rentabilidade já os conta).
+ */
+function contributionSourceText(source: ContributionSource, reinvest: boolean): string {
+  if (source === "informed") return "informado por você";
+  return reinvest
+    ? "a média do dinheiro novo dos últimos 12 meses: compras menos vendas e menos os proventos, que a rentabilidade já conta"
+    : "a média do dinheiro novo dos últimos 12 meses: compras menos vendas";
+}
 
 /** Os anos da inflação do Focus: " para 2027" ou " de 2027 a 2030". */
 function yearSpan([first, last]: [number, number]): string {
@@ -144,7 +150,7 @@ export function inflationSourceText(
 /** As duas premissas principais em frase, para o ⓘ do Aportar. */
 export function assumptionLines(assumptions: Assumptions, money: Money): { contribution: string; rate: string } {
   return {
-    contribution: `Aporte de ${money.brl(assumptions.monthly_contribution)} por mês, em reais de hoje: ${CONTRIBUTION_SOURCE_TEXT[assumptions.contribution_source]}.`,
+    contribution: `Aporte de ${money.brl(assumptions.monthly_contribution)} por mês, em reais de hoje: ${contributionSourceText(assumptions.contribution_source, assumptions.reinvest_income)}.`,
     rate: `Rentabilidade de ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação: ${RETURN_SOURCE_TEXT[assumptions.return_source]}.`,
   };
 }
@@ -177,7 +183,7 @@ export function premiseRows(
       id: "contribution",
       label: "Aporte",
       value: `${money.brl(assumptions.monthly_contribution)} por mês`,
-      source: CONTRIBUTION_SOURCE_TEXT[assumptions.contribution_source],
+      source: contributionSourceText(assumptions.contribution_source, assumptions.reinvest_income),
       informed: assumptions.contribution_source === "informed",
     },
   ];

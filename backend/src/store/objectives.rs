@@ -1,6 +1,7 @@
 //! Objetivos (patrimônio, valor numa classe e a meta de renda mensal), as
 //! premissas da projeção de cada um e o que a projeção lê do livro: as
-//! compras dos últimos 12 meses. A meta de renda é uma por alcance e também
+//! compras, as retiradas e os proventos dos últimos 12 meses (o dinheiro
+//! novo). A meta de renda é uma por alcance e também
 //! tem as rotas de `/income/goal` (`store/income.rs`).
 //!
 //! Objetivo é de uma carteira ou de "Todas" (resposta 5 do dono):
@@ -34,6 +35,17 @@ pub struct ObjectivePremises {
     pub income_yield: Option<Decimal>,
     /// Amplitude dos cenários.
     pub scenario_spread: Option<Decimal>,
+}
+
+/// O que o livro diz do dinheiro que entrou e saiu numa janela (o aporte
+/// médio é feito disto), em reais, datado.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ContributionFlows {
+    pub buys: Vec<(Date, Decimal)>,
+    pub withdrawals: Vec<(Date, Decimal)>,
+    pub income: Vec<(Date, Decimal)>,
+    /// A primeira compra de todas (não só da janela).
+    pub first_buy: Option<Date>,
 }
 
 /// Um objetivo da pessoa.
@@ -322,20 +334,28 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    /// As compras do livro desde `since`, em reais, uma linha por lançamento
-    /// (valor mais taxas, no câmbio do lançamento), e a data da primeira compra
-    /// de todas. `asset_class` filtra pela classe do lançamento; sem ela entra
-    /// tudo. Em "Todas", as compras de todas as carteiras.
+    /// O que entra no aporte médio (o dinheiro novo,
+    /// `domain::objectives::average_new_money`) desde `since`, em reais, uma
+    /// linha por lançamento ou provento, e a data da primeira compra de
+    /// todas. `asset_class` filtra pela classe; sem ela entra tudo. Em
+    /// "Todas", todas as carteiras.
     ///
-    /// "Compra" é o lançamento `buy`: saldo inicial, bonificação e ajuste não
-    /// são dinheiro que a pessoa pôs na carteira; venda e resgate não abatem
-    /// (nem a transferência entre carteiras, que não é dinheiro novo).
-    pub async fn buys_since(
+    /// - **Compras**: o lançamento `buy`, valor mais taxas no câmbio do
+    ///   lançamento. Saldo inicial, bonificação e ajuste não são dinheiro que
+    ///   a pessoa pôs; a transferência entre carteiras não é dinheiro novo.
+    /// - **Retiradas**: venda e resgate (valor menos taxas, nunca negativo) e
+    ///   amortização (valor), os mesmos fluxos do Desempenho; e o provento do
+    ///   tipo amortização, que também devolve capital (o que tem a
+    ///   amortização do livro no mesmo ativo e na mesma data fica de fora,
+    ///   para o mesmo dinheiro não sair duas vezes).
+    /// - **Proventos**: os líquidos recebidos (pela data de pagamento), sem a
+    ///   estimativa e sem a amortização, de ativo que ainda existe.
+    pub async fn contribution_flows(
         &self,
         scope: &Scope,
         asset_class: Option<AssetClass>,
         since: Date,
-    ) -> Result<(Vec<(Date, Decimal)>, Option<Date>), StoreError> {
+    ) -> Result<ContributionFlows, StoreError> {
         let class = asset_class.map(AssetClass::as_str);
         let buys: Vec<(Date, Decimal)> = sqlx::query_as(
             "select trade_date,
@@ -350,7 +370,51 @@ impl Store {
         .bind(class)
         .fetch_all(&self.pool)
         .await?;
-        let (first,): (Option<Date>,) = sqlx::query_as(
+        let mut withdrawals: Vec<(Date, Decimal)> = sqlx::query_as(
+            "select trade_date,
+                    case when kind = 'amortization' then quantity * unit_price
+                         else greatest(quantity * unit_price - fees, 0) end
+                    * coalesce(fx_rate, 1)
+               from transactions
+              where portfolio_id = any($1)
+                and kind in ('sell', 'redemption', 'amortization')
+                and trade_date >= $2
+                and ($3::text is null or asset_class = $3)
+              order by trade_date, seq",
+        )
+        .bind(scope.ids())
+        .bind(since)
+        .bind(class)
+        .fetch_all(&self.pool)
+        .await?;
+        let received: Vec<(Date, bool, Decimal)> = sqlx::query_as(
+            "select e.pay_date, e.kind = 'amortization', e.net
+               from income_events e
+               join assets a on a.id = e.asset_id and a.portfolio_id = e.portfolio_id
+              where e.portfolio_id = any($1)
+                and e.source <> 'estimate'
+                and e.pay_date >= $2
+                and ($3::text is null or a.asset_class = $3)
+                and not (e.kind = 'amortization' and exists (
+                    select 1 from transactions t
+                     where t.asset_id = e.asset_id and t.kind = 'amortization'
+                       and t.trade_date = e.pay_date))
+              order by e.pay_date",
+        )
+        .bind(scope.ids())
+        .bind(since)
+        .bind(class)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut income = Vec::with_capacity(received.len());
+        for (date, amortization, net) in received {
+            if amortization {
+                withdrawals.push((date, net));
+            } else {
+                income.push((date, net));
+            }
+        }
+        let (first_buy,): (Option<Date>,) = sqlx::query_as(
             "select min(trade_date) from transactions
               where portfolio_id = any($1) and kind = 'buy' and ($2::text is null or asset_class = $2)",
         )
@@ -358,7 +422,12 @@ impl Store {
         .bind(class)
         .fetch_one(&self.pool)
         .await?;
-        Ok((buys, first))
+        Ok(ContributionFlows {
+            buys,
+            withdrawals,
+            income,
+            first_buy,
+        })
     }
 
     /// Os objetivos do alcance que ainda não foram atingidos, de todos os

@@ -76,7 +76,7 @@ mod projection;
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
 pub use objectives::{
-    NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
+    ContributionFlows, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
 };
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).

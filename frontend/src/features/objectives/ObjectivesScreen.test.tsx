@@ -219,7 +219,7 @@ describe("Objetivos (Planejar)", () => {
     await user.click(await screen.findByRole("button", { name: "Novo objetivo" }));
     const dialog = await screen.findByRole("dialog", { name: "Novo objetivo" });
     expect(within(dialog).getByRole("button", { name: "Criar objetivo" })).toBeDisabled();
-    expect(within(dialog).getByText(/A conta usa a média real das suas compras nos últimos 12 meses/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Padrão: 5,10%: a da sua carteira em Desempenho/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Padrão: 4,25%: o IPCA esperado pelo Focus/)).toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: "Meta" }), "100000000");

@@ -635,6 +635,42 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
     )
     .await;
     assert!(faster.body["projection"]["months"].as_u64().unwrap() <= 3);
+
+    // O aporte médio é o dinheiro novo: a venda abate a compra e, com os
+    // proventos reinvestidos (o padrão), o provento recebido também, porque a
+    // rentabilidade já o conta. (1.500 − 500 − 300) / 2 = 350.
+    let sold = post(
+        &me.router,
+        "/api/v1/transactions",
+        json!({
+            "asset_id": knri, "kind": "sell", "trade_date": days_ago(5),
+            "quantity": 5, "unit_price": 100,
+        }),
+    )
+    .await;
+    assert_eq!(sold.status, StatusCode::CREATED, "{}", sold.text);
+    let paid = post(
+        &me.router,
+        "/api/v1/income",
+        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(3),
+                "amount_per_unit": 30, "quantity": 10 }),
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::CREATED, "{}", paid.text);
+    let id = reits.body["id"].as_str().unwrap();
+    let list = get(&me.router, "/api/v1/objectives").await;
+    assert_eq!(
+        objective(&list.body, id)["assumptions"]["monthly_contribution"],
+        350.0
+    );
+    // Sem reinvestir, o provento não sai da conta: (1.500 − 500) / 2 = 500.
+    let withdrawn = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "reinvest_income": false }),
+    )
+    .await;
+    assert_eq!(withdrawn.body["assumptions"]["monthly_contribution"], 500.0);
 }
 
 async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile_dir::Dir) {

@@ -255,7 +255,9 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
               <span className="field__hint">
                 {ownContribution
                   ? "A conta usa o valor abaixo, corrigido pela inflação a cada mês."
-                  : "A conta usa a média real das suas compras nos últimos 12 meses, do livro."}
+                  : keepIncome
+                    ? "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas."
+                    : "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos, que a rentabilidade já conta."}
               </span>
             </label>
             <input

@@ -69,7 +69,8 @@ describe("lib/objectives", () => {
   it("as duas premissas principais em frase, com o valor mascarado quando o olho está fechado", () => {
     const assumptions = { ...sampleAssumptions, monthly_contribution: 1200, real_return_percent: 4, return_source: "fallback" } as const;
     const open = assumptionLines(assumptions, createMoney(false));
-    expect(open.contribution).toMatch(/R\$\s1\.200,00 por mês, em reais de hoje: a média das suas compras/);
+    expect(open.contribution).toMatch(/R\$\s1\.200,00 por mês, em reais de hoje: a média do dinheiro novo dos últimos 12 meses: compras menos vendas e menos os proventos/);
+    expect(assumptionLines({ ...assumptions, reinvest_income: false }, createMoney(false)).contribution).toMatch(/dinheiro novo dos últimos 12 meses: compras menos vendas\.$/);
     expect(open.rate).toBe("Rentabilidade de 4,00% ao ano acima da inflação: o padrão do Prumo, porque ainda não há série da carteira nem CDI.");
     expect(assumptionLines(assumptions, createMoney(true)).contribution).toContain("R$ ••••");
     expect(assumptionLines({ ...assumptions, return_source: "cdi_net" }, createMoney(false)).rate).toMatch(/CDI de hoje menos 15% de IR e a inflação/);

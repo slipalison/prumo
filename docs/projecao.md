@@ -189,13 +189,47 @@ o valor usado e de onde veio:
 
 | Premissa | Padrão | De onde vem o padrão |
 |---|---|---|
-| Aporte por mês (reais de hoje) | a média do livro | as compras (`buy`) dos últimos 12 meses ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe |
+| Aporte por mês (reais de hoje) | o dinheiro novo do livro | a média do **dinheiro novo** dos últimos 12 meses (abaixo), da classe no objetivo de classe |
 | Rentabilidade real ao ano | a do Desempenho, real | a rentabilidade da carteira em Desempenho (cotas, 12 meses, anualizada, com 6 meses de série pelo menos), descontado o IPCA medido no mesmo período (`(1 + n) ÷ (1 + i) − 1`); sem série, o CDI de hoje menos 15% de IR descontada a inflação padrão; sem nada, 4% ao ano (convenção do Prumo, não previsão) |
 | Inflação ao ano | Focus | a inflação de longo prazo do Focus (acima); sem Focus, o IPCA dos últimos 12 meses; sem ele, a meta de 3% |
 | Reinvestir os proventos | sim | — |
 | Crescimento real dos proventos ao ano | 0% | sem crescimento real: os proventos só acompanham a inflação |
 | Rendimento do dinheiro novo ao ano | o da carteira | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira) |
 | Amplitude dos cenários | 2 pontos ao ano | — |
+
+**O aporte médio é dinheiro novo, não compra bruta** (`average_new_money` em
+`domain/objectives.rs`, os fluxos em `Store::contribution_flows`):
+
+```text
+dinheiro novo = Σ compras − Σ retiradas − (reinveste ? Σ proventos : 0)
+aporte médio  = max(dinheiro novo, 0) ÷ meses
+```
+
+- **Compras**: o lançamento `buy`, valor mais taxas no câmbio do lançamento.
+  Saldo inicial, bonificação, ajuste e transferência entre carteiras não são
+  dinheiro que a pessoa pôs.
+- **Retiradas**: venda e resgate (valor menos taxas) e amortização, os mesmos
+  fluxos do Desempenho, mais o provento do tipo amortização (devolve capital;
+  o que já tem a amortização do livro no mesmo ativo e dia não conta duas vezes).
+- **Proventos**: os líquidos recebidos, pela data de pagamento, sem a
+  estimativa. Só saem da conta com "reinvestir" ligado (o padrão): aí a
+  rentabilidade real é a **total**, com o provento dentro (a cota do
+  Desempenho), e a compra feita com ele não pode contar de novo como aporte.
+  Sem reinvestir, a conta do valor já tira o rendimento da taxa e o provento
+  não é descontado.
+- **Meses**: o que caiu nos últimos 12 meses ÷ os meses desde a primeira compra
+  (de 1 a 12, em meses de 30 dias arredondados para cima). Piso em zero: quem
+  tirou mais do que pôs tem aporte zero (a projeção não modela retirada).
+
+Por que: somar compras brutas conta como dinheiro novo o giro (vendeu X,
+comprou Y) e o provento reinvestido, que a rentabilidade total já conta. No
+contraexemplo fictício, carteira de R$ 200.000 com R$ 24.000 do bolso no ano,
+R$ 12.000 de proventos reinvestidos e uma troca de R$ 24.000: o livro tem
+R$ 60.000 de compras (**R$ 5.000 por mês**), mas o dinheiro novo é **R$ 2.000
+por mês** (R$ 3.000 sem reinvestir). Para R$ 1 milhão em reais de hoje a 5%
+real, isso é **110 meses contra 190**: a média bruta prometia a meta quase sete
+anos antes. Teste: `new_money_is_buys_minus_sells_minus_income` e a
+propriedade "trocar um ativo por outro de mesmo valor não muda o aporte médio".
 
 Faixas aceitas (as mesmas do `check` da tabela): rentabilidade de −50% a 50%,
 inflação de −10% a 50%, crescimento de −50% a 50%, rendimento de 0% a 50%,
