@@ -20,7 +20,7 @@ use common::*;
 use prumo::domain::fundamentals::{
     Column, Figure, Filing, FilingKind, FundReport, Line, Registration, Scope, Statement, Vacancy,
 };
-use prumo::domain::income_auto::CashAnnouncement;
+use prumo::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fundamentals::download::Validators;
 use prumo::market::b3::{B3Series, B3Supplements, IssuerSource, SessionSource};
@@ -371,6 +371,7 @@ fn sources() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
                     date!(2026 - 06 - 01),
                     dec!(2.10),
                 )],
+                stock: Vec::new(),
             },
         );
         facts.insert(
@@ -391,6 +392,7 @@ fn sources() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
                         cash("FAKE", "BRFAKECTF007", record, dec!(1))
                     })
                     .collect(),
+                stock: Vec::new(),
             },
         );
     }
@@ -539,6 +541,84 @@ async fn a_round_builds_the_screen_and_the_screener_follows_the_criteria() {
     assert!(close(number(&fake["values"]["dividend_yield"]), 0.126316));
     assert!(close(number(&fake["values"]["vacancy"]), 0.05));
     assert!(fake["values"].get("roe").is_none());
+}
+
+/// O fundo que desdobrou no meio da janela: a B3 publica cada provento por
+/// cota da época, e o DY do rastreador soma na cota de hoje (proposta § 2.3,
+/// D2). 6 × R$ 1,00, desdobra 1:10, 6 × R$ 0,10, cota a R$ 10: 12%, não 66%.
+#[tokio::test]
+async fn a_split_in_the_window_does_not_inflate_the_yield() {
+    let db = database().await;
+    let sessions = Arc::new(FakeSessions::default());
+    let monday = date!(2026 - 11 - 30);
+    sessions.files.lock().unwrap().insert(
+        monday,
+        Ok(session(
+            monday,
+            &[paper("SPLT11", "BRSPLTCTF004", 1000, 30_000_000)],
+        )),
+    );
+    let issuers = Arc::new(FakeIssuers::default());
+    issuers.facts.lock().unwrap().insert(
+        "SPLT".into(),
+        IssuerFacts {
+            venue: "fund",
+            trading_name: Some("FII DESDOBRADO".into()),
+            total_shares: Some(dec!(100000)),
+            cvm_code: None,
+            cash: (1..=12)
+                .map(|m| {
+                    let record = Date::from_calendar_date(
+                        if m == 12 { 2025 } else { 2026 },
+                        Month::try_from(m).unwrap(),
+                        10,
+                    )
+                    .unwrap();
+                    // Dezembro e janeiro a maio: antes do desdobramento.
+                    let rate = if m == 12 || m <= 5 {
+                        dec!(1.00)
+                    } else {
+                        dec!(0.10)
+                    };
+                    cash("SPLT", "BRSPLTCTF004", record, rate)
+                })
+                .collect(),
+            stock: vec![StockAnnouncement {
+                issuer: "SPLT".into(),
+                isin: "BRSPLTCTF004".into(),
+                label: "DESDOBRAMENTO".into(),
+                record_date: date!(2026 - 05 - 20),
+                factor: dec!(900),
+                approved_on: None,
+            }],
+        },
+    );
+    let report = service(&db.store, &sessions, &issuers).round(NOW).await;
+    assert_eq!(report.issuers_fetched, 1, "{report:?}");
+    let stored = db
+        .store
+        .market_stock_events(&["BRSPLTCTF004".to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(stored["BRSPLTCTF004"].len(), 1);
+
+    let dir = tempfile_dir::Dir::new();
+    let app = app(
+        &db.store,
+        "mercado-desdobra@teste.local",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let funds = post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({"criteria": {"universe": "funds"}}),
+    )
+    .await;
+    assert_eq!(funds.status, StatusCode::OK, "{}", funds.text);
+    let row = find(&funds.body["rows"], "symbol", "SPLT11");
+    assert!(close(number(&row["price"]), 10.0));
+    assert!(close(number(&row["values"]["dividend_yield"]), 0.12));
 }
 
 #[tokio::test]

@@ -1561,6 +1561,7 @@ async fn the_market_universe_is_read_in_passes() {
                     total_shares: Some(dec!(1000)),
                     cvm_code: Some(90_000 + i),
                     cash: Vec::new(),
+                    stock: Vec::new(),
                 },
                 NOW,
             )
@@ -1643,6 +1644,7 @@ async fn a_file_that_changes_between_passes_keeps_the_old_reader_version() {
                     total_shares: Some(dec!(1000)),
                     cvm_code: Some(90_000 + i),
                     cash: Vec::new(),
+                    stock: Vec::new(),
                 },
                 NOW,
             )

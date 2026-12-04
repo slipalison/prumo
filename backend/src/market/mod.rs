@@ -593,6 +593,7 @@ pub async fn build_screen(
     let records = store.market_issuer_records(&issuers).await?;
     let isins: Vec<String> = quotes.iter().map(|q| q.isin.clone()).collect();
     let dividends = store.market_dividends(&isins).await?;
+    let stock_events = store.market_stock_events(&isins).await?;
     let keys: Vec<(SectorSource, String)> = quotes
         .iter()
         .filter_map(|q| {
@@ -650,6 +651,7 @@ pub async fn build_screen(
                 fundamentals: fundamentals.get(&quote.symbol),
                 classification,
                 dividends: record.map(|_| dividends.get(&quote.isin).unwrap_or(&empty).as_slice()),
+                stock_events: stock_events.get(&quote.isin).map_or(&[], Vec::as_slice),
                 total_shares: record.and_then(|r| r.total_shares),
                 today,
             };

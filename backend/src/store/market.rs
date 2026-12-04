@@ -13,7 +13,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{decode_error, Store, StoreError};
-use crate::domain::income_auto::CashAnnouncement;
+use crate::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use crate::domain::market::{
     Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
 };
@@ -77,6 +77,9 @@ pub struct IssuerFacts {
     /// Só companhia: o código CVM, que vai para `b3_issuer_cvm`.
     pub cvm_code: Option<i32>,
     pub cash: Vec<CashAnnouncement>,
+    /// Bonificação, desdobramento e grupamento: o DY do rastreador divide
+    /// cada provento por eles (docs/mercado.md).
+    pub stock: Vec<StockAnnouncement>,
 }
 
 /// Um papel nos últimos pregões: o último fechamento, o anterior e o volume.
@@ -580,7 +583,8 @@ impl Store {
     }
 
     /// Grava o que a B3 disse do emissor: as ações (ou cotas), o nome de
-    /// pregão, os proventos (trocados inteiros) e, na companhia, o código CVM
+    /// pregão, os proventos e os eventos em ações (trocados inteiros) e, na
+    /// companhia, o código CVM
     /// e as ações no mesmo lugar dos fundamentos (`b3_issuer_cvm`).
     pub async fn save_market_issuer(
         &self,
@@ -627,6 +631,29 @@ impl Store {
         .bind(&labels)
         .bind(&rates)
         .bind(&pays)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("delete from market_stock_events where issuer = $1")
+            .bind(issuer)
+            .execute(&mut *tx)
+            .await?;
+        let isins: Vec<&str> = facts.stock.iter().map(|s| s.isin.as_str()).collect();
+        let records: Vec<Date> = facts.stock.iter().map(|s| s.record_date).collect();
+        let labels: Vec<&str> = facts.stock.iter().map(|s| s.label.as_str()).collect();
+        let factors: Vec<Decimal> = facts.stock.iter().map(|s| s.factor).collect();
+        let approved: Vec<Option<Date>> = facts.stock.iter().map(|s| s.approved_on).collect();
+        sqlx::query(
+            "insert into market_stock_events (issuer, isin, record_date, label, factor, approved_on)
+             select $1, isin, record_date, label, factor, approved_on
+               from unnest($2::text[], $3::date[], $4::text[], $5::numeric[], $6::date[])
+                    as s (isin, record_date, label, factor, approved_on)",
+        )
+        .bind(issuer)
+        .bind(&isins)
+        .bind(&records)
+        .bind(&labels)
+        .bind(&factors)
+        .bind(&approved)
         .execute(&mut *tx)
         .await?;
         if facts.venue == "company" {
@@ -721,6 +748,37 @@ impl Store {
         let mut out: HashMap<String, Vec<(Date, Decimal)>> = HashMap::new();
         for (isin, date, rate) in rows {
             out.entry(isin).or_default().push((date, rate.normalize()));
+        }
+        Ok(out)
+    }
+
+    /// Os eventos em ações de cada ISIN (bonificação, desdobramento,
+    /// grupamento), pela data com.
+    pub async fn market_stock_events(
+        &self,
+        isins: &[String],
+    ) -> Result<HashMap<String, Vec<StockAnnouncement>>, StoreError> {
+        type Row = (String, String, Date, String, Decimal, Option<Date>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "select issuer, isin, record_date, label, factor, approved_on
+               from market_stock_events where isin = any($1)
+              order by isin, record_date",
+        )
+        .bind(isins)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out: HashMap<String, Vec<StockAnnouncement>> = HashMap::new();
+        for (issuer, isin, record_date, label, factor, approved_on) in rows {
+            out.entry(isin.clone())
+                .or_default()
+                .push(StockAnnouncement {
+                    issuer,
+                    isin,
+                    label,
+                    record_date,
+                    factor: factor.normalize(),
+                    approved_on,
+                });
         }
         Ok(out)
     }
