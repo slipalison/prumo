@@ -249,7 +249,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
   font-size: var(--text-sm);
 }
 

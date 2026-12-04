@@ -102,9 +102,10 @@ describe("Objetivos (Planejar)", () => {
     ]);
     const first = await screen.findByRole("article", { name: "Patrimônio total" });
     const premises = within(first).getByRole("group", { name: "Premissas da conta: Patrimônio total" });
-    // Uma linha: o aporte, a rentabilidade acima da inflação e o destino dos proventos.
+    // Uma linha: o aporte, a rentabilidade acima da inflação e o destino dos proventos
+    // (depois da legenda do grupo, que só o leitor de tela lê, como nome do grupo).
     expect(premises).toHaveTextContent(
-      /^Premissas\s*R\$\s2\.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano$/,
+      /^Premissas da conta: Patrimônio total\s*Premissas\s*R\$\s2\.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano$/,
     );
     // O resto, com o número e de onde vem cada uma, no ⓘ (todas continuam editáveis em "Editar").
     await user.click(within(first).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Patrimônio total" }));

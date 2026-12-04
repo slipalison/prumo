@@ -151,49 +151,8 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
   const contribution = money.brl(data.assumptions.monthly_contribution);
   const rateLabel = lever === "real_return" ? "Rentabilidade real ao ano" : "Rendimento do dinheiro novo ao ano";
 
-  const rateColumns: DataColumn<SensitivityRow>[] = [
-    {
-      key: "rate",
-      label: rateLabel,
-      rowHeader: true,
-      cell: (row) => (row.premise ? <strong>{rateText(row.rate_percent)} (sua premissa)</strong> : rateText(row.rate_percent)),
-    },
-  ];
-  if (income) {
-    rateColumns.push({
-      key: "capital",
-      label: "Capital à vista para a meta",
-      align: "end",
-      cell: (row) => <Bold on={row.premise}>{row.capital === null ? "sem conta" : money.brl(row.capital)}</Bold>,
-    });
-  }
-  if (deadline) {
-    rateColumns.push({
-      key: "required",
-      label: `Aporte por mês para ${deadline}`,
-      align: "end",
-      cell: (row) => <Bold on={row.premise}>{row.required_contribution ? requiredValue(row.required_contribution, money) : "sem conta"}</Bold>,
-    });
-  }
-  rateColumns.push({
-    key: "eta",
-    label: income ? "Chega com o aporte de hoje" : `Chega com ${contribution} por mês`,
-    align: "end",
-    cell: (row) => <Bold on={row.premise}>{shortDate(row.eta)}</Bold>,
-  });
-
-  const contributionColumns: DataColumn<ContributionRow>[] = [
-    {
-      key: "amount",
-      label: "Aporte por mês",
-      rowHeader: true,
-      cell: (row) => {
-        const text = `${money.brl(row.monthly_contribution)} (${factorLabel(row.factor)})`;
-        return row.factor === 1 ? <strong>{text}</strong> : text;
-      },
-    },
-    { key: "eta", label: "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
-  ];
+  const rateColumns = rateColumnsOf({ rateLabel, income, deadline, contribution, money });
+  const contributionColumns = contributionColumnsOf(money);
 
   return (
     <div className="objective-band__tables">
@@ -240,6 +199,65 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
 }
 
 /** A linha da premissa em negrito em todas as colunas (nunca só cor). */
+type RateColumnsArgs = {
+  rateLabel: string;
+  income: boolean;
+  deadline: string | null;
+  contribution: string;
+  money: TablesProps["money"];
+};
+
+/** As colunas da tabela "se a taxa for outra": a taxa, o capital (renda), o aporte para o prazo e a data. */
+function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: RateColumnsArgs): DataColumn<SensitivityRow>[] {
+  const columns: DataColumn<SensitivityRow>[] = [
+    {
+      key: "rate",
+      label: rateLabel,
+      rowHeader: true,
+      cell: (row) => (row.premise ? <strong>{rateText(row.rate_percent)} (sua premissa)</strong> : rateText(row.rate_percent)),
+    },
+  ];
+  if (income) {
+    columns.push({
+      key: "capital",
+      label: "Capital à vista para a meta",
+      align: "end",
+      cell: (row) => <Bold on={row.premise}>{row.capital === null ? "sem conta" : money.brl(row.capital)}</Bold>,
+    });
+  }
+  if (deadline) {
+    columns.push({
+      key: "required",
+      label: `Aporte por mês para ${deadline}`,
+      align: "end",
+      cell: (row) => <Bold on={row.premise}>{row.required_contribution ? requiredValue(row.required_contribution, money) : "sem conta"}</Bold>,
+    });
+  }
+  columns.push({
+    key: "eta",
+    label: income ? "Chega com o aporte de hoje" : `Chega com ${contribution} por mês`,
+    align: "end",
+    cell: (row) => <Bold on={row.premise}>{shortDate(row.eta)}</Bold>,
+  });
+  return columns;
+}
+
+/** As colunas da tabela "se o aporte for outro". */
+function contributionColumnsOf(money: TablesProps["money"]): DataColumn<ContributionRow>[] {
+  return [
+    {
+      key: "amount",
+      label: "Aporte por mês",
+      rowHeader: true,
+      cell: (row) => {
+        const text = `${money.brl(row.monthly_contribution)} (${factorLabel(row.factor)})`;
+        return row.factor === 1 ? <strong>{text}</strong> : text;
+      },
+    },
+    { key: "eta", label: "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
+  ];
+}
+
 function Bold({ on, children }: Readonly<{ on: boolean; children: string }>) {
   return on ? <strong>{children}</strong> : <>{children}</>;
 }

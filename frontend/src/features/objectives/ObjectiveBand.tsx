@@ -138,7 +138,7 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
   const money = useMoney();
   const toast = useToast();
   const update = useUpdateObjective();
-  const ids = { missing: useId(), when: useId() };
+  const ids = { missing: useId(), when: useId(), premises: useId() };
   const [basis, setBasis] = useState<CurveBasis>("today");
   const [draft, setDraft] = useState<string | null>(null);
   const today = currentMonth();
@@ -288,7 +288,8 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
 
         {assumptions && rows.length > 0 && (
           <footer className="objective-band__foot">
-            <div className="objective-premises-line" role="group" aria-label={`Premissas da conta: ${name}`}>
+            <fieldset className="objective-premises-line" aria-labelledby={ids.premises}>
+              <legend id={ids.premises} className="sr-only">{`Premissas da conta: ${name}`}</legend>
               <span className="objective-premises__head">
                 Premissas
                 <InfoTip label={`Todas as premissas e de onde vem cada uma: ${name}`} align="start">
@@ -303,7 +304,7 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
                 </InfoTip>
               </span>
               <span className="objective-premises-line__text">{premiseSummary(objective, assumptions, money)}</span>
-            </div>
+            </fieldset>
             {warnings.length > 0 && (
               <ul className="objective-warnings" aria-label={`Avisos das premissas: ${name}`}>
                 {warnings.map((warning) => (
