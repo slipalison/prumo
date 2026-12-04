@@ -257,6 +257,14 @@ pub fn target_today(target: f64, basis: TargetBasis, inflation: f64, m: u32) -> 
     }
 }
 
+/// Se o que a conta mede no mês `m` (`value`) já chegou à meta lida em reais
+/// de hoje naquele mês, com a tolerância de arredondamento da simulação. É a
+/// régua de [`months_to`] e da conta inversa (`need::required_contribution`):
+/// as duas respondem igual por construção.
+pub fn arrived(value: f64, target: f64, basis: TargetBasis, inflation: f64, m: u32) -> bool {
+    value / target_today(target, basis, inflation, m) >= 1.0 - 1e-12
+}
+
 /// Os meses até a meta num cenário. `Reached` quando o mês de hoje já chega;
 /// `Unreachable` quando a conta estaciona abaixo da meta ([`ceiling`] menor
 /// que a meta em reais de hoje, que com inflação ≤ 0 nunca encolhe) ou quando
@@ -285,7 +293,7 @@ pub fn months_to(
         if m > MAX_MONTHS {
             break;
         }
-        if ratio(m, *value) >= 1.0 - 1e-12 {
+        if arrived(*value, target, basis, premises.inflation, m) {
             return if m == 0 { Eta::Reached } else { Eta::In(m) };
         }
     }
