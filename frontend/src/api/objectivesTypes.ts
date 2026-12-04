@@ -117,6 +117,19 @@ export type Objective = {
   percent: number;
   /** Só na meta de renda: o número vem do recebido ou da estimativa. */
   basis: "received" | "estimate" | null;
+  /** O prazo desejado, `AAAA-MM`. */
+  target_date: string | null;
+  /**
+   * Quanto falta, em reais de hoje (por mês na meta de renda): a meta menos o
+   * ponto de partida da projeção. Zero quando passou da meta e no concluído.
+   */
+  missing: number;
+  /** Só na meta de renda, no modo dela: o recebido nos 12 meses fechados (`null` no piso sem nada recebido). */
+  income_received_closed: number | null;
+  /** Só na meta de renda, no modo dela: o que a carteira paga se repetir os 12 meses. */
+  income_capacity_12m: number | null;
+  /** Só na meta de renda todo mês: a renda de partida em cada mês, de janeiro a dezembro. */
+  income_months: number[] | null;
   status: "active" | "achieved";
   achieved_at: string | null;
   created_at: string;
@@ -168,6 +181,8 @@ export type CreateObjectiveRequest = PremiseFields & {
   asset_class?: AssetClass;
   target: number;
   income_mode?: IncomeMode;
+  /** `AAAA-MM`, depois do mês de hoje. */
+  target_date?: string;
 };
 
 /** `null` apaga a premissa (volta ao padrão). */
@@ -181,6 +196,8 @@ export type UpdateObjectiveRequest = {
   income_growth?: number | null;
   income_yield?: number | null;
   scenario_spread?: number | null;
+  /** `AAAA-MM`; `null` tira o prazo. */
+  target_date?: string | null;
 };
 
 export type ImpactItem = { asset_class: AssetClass; value: number };
@@ -196,8 +213,67 @@ export type ImpactEntry = {
   percent_before: number;
   percent_after: number;
   assumptions: Assumptions;
-  /** A data (cenário base) contada a partir do valor com este aporte. */
+  /** A data (cenário base, meta em reais da época) contada a partir do valor com este aporte. */
   projection: Projection;
+  /** A mesma data com a meta em reais de hoje (a do título). */
+  projection_today: Projection;
 };
 
 export type ImpactResponse = { objectives: ImpactEntry[] };
+
+// Espelho de `GET /objectives/{id}/need` (docs/api.md; método em docs/projecao.md,
+// "Quanto falta e o aporte para o prazo").
+
+/** Por que não há aporte que chegue ao prazo. */
+export type NoContribution = "no_yield" | "uncovered_month" | "out_of_reach";
+
+/** O aporte por mês para o prazo, ou o motivo de não haver. */
+export type Required = {
+  /** Reais de hoje por mês; `null` com `reason`. Zero: chega sem aporte novo. */
+  amount: number | null;
+  /** O aporte das premissas já basta para o prazo. */
+  already_enough: boolean;
+  reason: NoContribution | null;
+};
+
+export type RequiredPair = { today: Required; nominal: Required };
+
+export type SensitivityRow = {
+  /** % ao ano: a rentabilidade real (patrimônio, classe) ou o rendimento do dinheiro novo (renda). */
+  rate_percent: number;
+  premise: boolean;
+  /** `null` sem prazo. */
+  required_contribution: Required | null;
+  /** Com o aporte das premissas, cenário base, reais de hoje. */
+  eta: Projection;
+  /** Só na renda: o capital à vista para a meta a esse rendimento. */
+  capital: number | null;
+};
+
+export type ContributionRow = {
+  factor: number;
+  monthly_contribution: number;
+  /** Cenário base, reais de hoje. */
+  eta: Projection;
+};
+
+export type NeedResponse = {
+  objective_id: string;
+  measure: Curve["measure"];
+  /** O prazo da conta, `AAAA-MM`: o da consulta, senão o guardado. */
+  deadline: string | null;
+  deadline_source: "query" | "saved" | null;
+  saved_deadline: string | null;
+  /** O prazo guardado é o mês de hoje ou já passou. */
+  deadline_passed: boolean;
+  months: number | null;
+  missing: number;
+  /** Com prazo: a meta como número fixo, trazida a reais de hoje no mês do prazo. */
+  target_nominal_today: number | null;
+  missing_nominal: number | null;
+  required_contribution: { pessimistic: RequiredPair; base: RequiredPair; optimistic: RequiredPair } | null;
+  times_average: number | null;
+  sensitivity: { lever: "real_return" | "income_yield"; rows: SensitivityRow[] };
+  months_by_contribution: ContributionRow[];
+  assumptions: Assumptions;
+};

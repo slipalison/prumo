@@ -1,5 +1,15 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { Curve, CurvePoint, Objective, Projection, ScenarioDates } from "../api/objectivesTypes";
+import type {
+  ContributionRow,
+  Curve,
+  CurvePoint,
+  NeedResponse,
+  Objective,
+  Projection,
+  Required,
+  ScenarioDates,
+  SensitivityRow,
+} from "../api/objectivesTypes";
 import { achievedObjective, defaultObjectivesResponse, noPremises, sampleAssumptions } from "../test/objectivesHandlers";
 
 /*
@@ -63,12 +73,25 @@ function eta(sim: Simulation, today: number[], basis: "nominal" | "today"): Proj
 
 const monthsOf = (projection: Projection) => (projection.state === "eta" ? (projection.months ?? 0) : 0);
 
+/** Meses de hoje (da demonstração) até `AAAA-MM`; `null` sem mês. */
+function monthsUntil(month: string | null): number | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(month ?? "");
+  if (!match) return null;
+  return (Number(match[1]) - START_YEAR) * 12 + Number(match[2]) - START_MONTH;
+}
+
 /** As datas, a curva e o progresso de um objetivo em andamento, da mesma simulação. */
-function projected(sim: Simulation): Pick<Objective, "projection" | "scenarios" | "curve" | "current" | "percent"> {
+function projected(sim: Simulation, deadline: string | null): Pick<Objective, "projection" | "scenarios" | "curve" | "current" | "percent"> {
   const [low, base, high] = [-sim.spread, 0, sim.spread].map((shift) => simulate(sim, shift, MAX_MONTHS)) as [number[], number[], number[]];
   const dates = (series: number[]): ScenarioDates => ({ nominal: eta(sim, series, "nominal"), today: eta(sim, series, "today") });
   const scenarios = { pessimistic: dates(low), base: dates(base), optimistic: dates(high) };
-  const furthest = Math.max(monthsOf(scenarios.base.nominal), monthsOf(scenarios.base.today), monthsOf(scenarios.pessimistic.nominal));
+  const furthest = Math.max(
+    monthsOf(scenarios.base.nominal),
+    monthsOf(scenarios.base.today),
+    monthsOf(scenarios.pessimistic.nominal),
+    monthsOf(scenarios.pessimistic.today),
+    Math.max(monthsUntil(deadline) ?? 0, 0),
+  );
   const horizon = furthest > 0 ? Math.min(Math.max(furthest + 12, 24), 600) : 240;
   const step = Math.max(Math.ceil(horizon / 120), 1);
   const months: number[] = [];
@@ -98,7 +121,10 @@ function projected(sim: Simulation): Pick<Objective, "projection" | "scenarios" 
   };
 }
 
+const ceilCents = (value: number) => Math.ceil(Math.round(value * 1e6) / 1e4) / 100;
+
 function demoObjective(id: string, sim: Simulation, overrides: Partial<Objective>): Objective {
+  const deadline = overrides.target_date ?? null;
   return {
     id,
     kind: "net_worth",
@@ -107,40 +133,50 @@ function demoObjective(id: string, sim: Simulation, overrides: Partial<Objective
     income_mode: null,
     premises: noPremises,
     basis: null,
+    target_date: null,
+    missing: ceilCents(Math.max(sim.target - sim.start, 0)),
+    income_received_closed: null,
+    income_capacity_12m: null,
+    income_months: null,
     status: "active",
     achieved_at: null,
     created_at: "2026-11-01T12:00:00Z",
     assumptions: { ...sampleAssumptions, monthly_contribution: sim.contribution, starting_value: sim.start },
-    ...projected(sim),
+    ...projected(sim, deadline),
     ...overrides,
   };
 }
 
 const COMMON = { inflation: 4.25, spread: 2 };
 
-/** Patrimônio total, valor em Fundos Imobiliários, a meta de renda (a mesma da Renda) e um concluído. */
+/** As contas da demonstração, por objetivo (as mesmas que geram a lista). */
+const WORTH: Simulation = { ...COMMON, start: 250_000, target: 1_000_000, contribution: 2400, rate: 5.1, incomeYield: null };
+const REITS: Simulation = { ...COMMON, start: 82_000, target: 200_000, contribution: 800, rate: 5.1, incomeYield: null };
+const INCOME: Simulation = { ...COMMON, start: 410.5, target: 500, contribution: 600, rate: 0, incomeYield: 7.9 };
+const SIMULATIONS: Record<string, Simulation> = { "o-1": WORTH, "o-fii": REITS, "g-1": INCOME };
+
+/** A renda de partida de cada mês na meta todo mês (o menor é o ponto de partida da curva). FICTÍCIA. */
+const INCOME_MONTHS = [455.2, 410.5, 520.3, 470.8, 430.1, 560.4, 480.9, 445.6, 590.2, 500.7, 425.3, 620];
+
+/** Patrimônio total (com prazo), valor em Fundos Imobiliários (sem prazo), a meta de renda (a mesma da Renda) e um concluído. */
 export function demoObjectives(): Objective[] {
   return [
-    demoObjective("o-1", { ...COMMON, start: 250_000, target: 1_000_000, contribution: 2400, rate: 5.1, incomeYield: null }, {}),
-    demoObjective(
-      "o-fii",
-      { ...COMMON, start: 82_000, target: 200_000, contribution: 800, rate: 5.1, incomeYield: null },
-      { kind: "class_value", asset_class: "br_reits" },
-    ),
-    demoObjective(
-      "g-1",
-      { ...COMMON, start: 410.5, target: 500, contribution: 600, rate: 0, incomeYield: 7.9 },
-      {
-        kind: "monthly_income",
-        income_mode: "floor",
-        basis: "estimate",
-        assumptions: {
-          ...sampleAssumptions,
-          monthly_contribution: 600,
-          starting_income: 410.5,
-        },
+    demoObjective("o-1", WORTH, { target_date: "2034-12" }),
+    demoObjective("o-fii", REITS, { kind: "class_value", asset_class: "br_reits" }),
+    demoObjective("g-1", INCOME, {
+      kind: "monthly_income",
+      income_mode: "floor",
+      basis: "estimate",
+      target_date: "2029-12",
+      income_received_closed: 402,
+      income_capacity_12m: 410.5,
+      income_months: INCOME_MONTHS,
+      assumptions: {
+        ...sampleAssumptions,
+        monthly_contribution: 600,
+        starting_income: 410.5,
       },
-    ),
+    }),
     achievedObjective(),
   ];
 }
@@ -148,3 +184,85 @@ export function demoObjectives(): Objective[] {
 export const demoObjectivesHandler: HttpHandler = http.get("/api/v1/objectives", () =>
   HttpResponse.json({ ...defaultObjectivesResponse, objectives: demoObjectives() }),
 );
+
+/** Chega à meta até o mês `months` com este aporte, neste cenário e nesta leitura. */
+function arrives(sim: Simulation, contribution: number, shift: number, months: number, basis: "nominal" | "today"): boolean {
+  const value = simulate({ ...sim, contribution }, shift, months)[months] ?? 0;
+  return (basis === "nominal" ? value * inflate(sim, months) : value) >= sim.target * (1 - 1e-12);
+}
+
+/** O menor centavo que chega até o prazo (a mesma busca do servidor, `need.rs`). */
+function requiredFor(sim: Simulation, shift: number, months: number, basis: "nominal" | "today"): Required {
+  const done = (cents: number): Required => ({ amount: cents / 100, already_enough: cents / 100 <= sim.contribution, reason: null });
+  if (arrives(sim, 0, shift, months, basis)) return done(0);
+  let high = 100;
+  while (!arrives(sim, high / 100, shift, months, basis)) {
+    high *= 2;
+    if (high > 1e17) return { amount: null, already_enough: false, reason: sim.incomeYield === 0 ? "no_yield" : "out_of_reach" };
+  }
+  let low = high / 2;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (arrives(sim, mid / 100, shift, months, basis)) high = mid;
+    else low = mid;
+  }
+  return done(high);
+}
+
+const etaToday = (sim: Simulation): Projection => eta(sim, simulate(sim, 0, MAX_MONTHS), "today");
+
+/** O `/need` da demonstração, da mesma simulação da lista. */
+function demoNeed(id: string, asked: string | null): NeedResponse | null {
+  const sim = SIMULATIONS[id];
+  const objective = demoObjectives().find((o) => o.id === id);
+  if (!sim || !objective?.assumptions) return null;
+  const deadline = asked ?? objective.target_date;
+  const left = monthsUntil(deadline);
+  const months = left !== null && left > 0 ? left : null;
+  const income = sim.incomeYield !== null;
+  const pair = (shift: number, n: number) => ({ today: requiredFor(sim, shift, n, "today"), nominal: requiredFor(sim, shift, n, "nominal") });
+  const required = months === null ? null : { pessimistic: pair(-sim.spread, months), base: pair(0, months), optimistic: pair(sim.spread, months) };
+  const steps = income ? [4, 6, 8, 10, 12] : [0, 2, 4, 6, 8];
+  const premise = income ? (sim.incomeYield ?? 0) : sim.rate;
+  const rates = [...new Set([...steps, premise])].sort((a, b) => a - b);
+  const missing = ceilCents(Math.max(sim.target - sim.start, 0));
+  const rows: SensitivityRow[] = rates.map((rate) => {
+    const other: Simulation = income ? { ...sim, incomeYield: rate } : { ...sim, rate };
+    return {
+      rate_percent: rate,
+      premise: rate === premise,
+      required_contribution: months === null ? null : requiredFor(other, 0, months, "today"),
+      eta: etaToday(other),
+      capital: income && rate > 0 ? ceilCents((12 * missing) / (rate / 100)) : null,
+    };
+  });
+  const byContribution: ContributionRow[] = [0.5, 1, 1.5, 2].map((factor) => ({
+    factor,
+    monthly_contribution: sim.contribution * factor,
+    eta: etaToday({ ...sim, contribution: sim.contribution * factor }),
+  }));
+  const targetNominalToday = months === null ? null : Math.round((sim.target / inflate(sim, months)) * 100) / 100;
+  const baseAmount = required?.base.today.amount ?? null;
+  return {
+    objective_id: id,
+    measure: income ? "income_floor" : "value",
+    deadline: deadline ?? null,
+    deadline_source: asked ? "query" : deadline ? "saved" : null,
+    saved_deadline: objective.target_date,
+    deadline_passed: deadline !== null && months === null,
+    months,
+    missing,
+    target_nominal_today: targetNominalToday,
+    missing_nominal: targetNominalToday === null ? null : ceilCents(Math.max(targetNominalToday - sim.start, 0)),
+    required_contribution: required,
+    times_average: baseAmount !== null && sim.contribution > 0 ? Math.round((baseAmount / sim.contribution) * 100) / 100 : null,
+    sensitivity: { lever: income ? "income_yield" : "real_return", rows },
+    months_by_contribution: byContribution,
+    assumptions: objective.assumptions,
+  };
+}
+
+export const demoNeedHandler: HttpHandler = http.get("/api/v1/objectives/:id/need", ({ request, params }) => {
+  const need = demoNeed(String(params.id), new URL(request.url).searchParams.get("deadline"));
+  return need ? HttpResponse.json(need) : new HttpResponse(null, { status: 404 });
+});
