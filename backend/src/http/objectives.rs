@@ -28,7 +28,8 @@ use crate::domain::objectives::{
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
 use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::{
-    chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start, TargetBasis,
+    ceiling, chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start,
+    TargetBasis,
 };
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
 use crate::error::{ApiError, ApiResult};
@@ -309,10 +310,21 @@ pub struct ProjectionDto {
     months: Option<u32>,
     /// `AAAA-MM`, o mês estimado (só em `eta`).
     month: Option<String>,
+    /// Só em `unreachable`: onde a conta estaciona, em reais de hoje (o valor,
+    /// ou a renda por mês na meta de renda), abaixo da meta. `null` quando a
+    /// conta não tem teto (nada a faz crescer, ou a meta cresce mais rápido).
+    #[serde(with = "decimal_out::option")]
+    ceiling: Option<Decimal>,
 }
 
 impl ProjectionDto {
     fn new(eta: Eta, today: Date) -> Self {
+        Self::with_ceiling(eta, today, None)
+    }
+
+    /// `ceiling` é o teto da conta no cenário ([`ceiling`]); só sai em
+    /// `unreachable`.
+    fn with_ceiling(eta: Eta, today: Date, ceiling: Option<f64>) -> Self {
         let (state, months) = match eta {
             Eta::Reached => ("reached", None),
             Eta::In(months) => ("eta", Some(months)),
@@ -323,6 +335,10 @@ impl ProjectionDto {
             state,
             months,
             month: months.map(|m| month_label(today, m)),
+            ceiling: (eta == Eta::Unreachable)
+                .then_some(ceiling)
+                .flatten()
+                .map(|top| to_decimal(top, 2)),
         }
     }
 }
@@ -773,9 +789,16 @@ impl<'a> Evaluator<'a> {
         let start = assumptions.start();
         let target = to_f64(objective.target);
         let eta = |scenario, basis| months_to(start, target, measure, &premises, scenario, basis);
+        let projection = |scenario, basis| {
+            ProjectionDto::with_ceiling(
+                eta(scenario, basis),
+                self.today,
+                ceiling(start, measure, &premises, scenario),
+            )
+        };
         let pair = |scenario| ScenarioDto {
-            nominal: ProjectionDto::new(eta(scenario, TargetBasis::Nominal), self.today),
-            today: ProjectionDto::new(eta(scenario, TargetBasis::Today), self.today),
+            nominal: projection(scenario, TargetBasis::Nominal),
+            today: projection(scenario, TargetBasis::Today),
         };
         let horizon = chart_horizon(&[
             eta(Scenario::Base, TargetBasis::Nominal),
@@ -798,7 +821,7 @@ impl<'a> Evaluator<'a> {
                 high_today: to_decimal(p.today[2], 2),
             })
             .collect();
-        dto.projection = ProjectionDto::new(eta(Scenario::Base, TargetBasis::Nominal), self.today);
+        dto.projection = projection(Scenario::Base, TargetBasis::Nominal);
         dto.scenarios = Some(ScenariosDto {
             pessimistic: pair(Scenario::Pessimistic),
             base: pair(Scenario::Base),
@@ -1039,14 +1062,16 @@ pub async fn impact(
             value: to_f64(after),
             ..assumptions.start()
         };
+        let premises = assumptions.premises();
         let eta = months_to(
             start,
             to_f64(objective.target),
             Measure::Value,
-            &assumptions.premises(),
+            &premises,
             Scenario::Base,
             TargetBasis::Nominal,
         );
+        let top = ceiling(start, Measure::Value, &premises, Scenario::Base);
         entries.push(ImpactEntryDto {
             id: objective.id,
             kind: objective.kind,
@@ -1057,7 +1082,7 @@ pub async fn impact(
             percent_before: percent_done(current, objective.target),
             percent_after: percent_done(after, objective.target),
             assumptions,
-            projection: ProjectionDto::new(eta, evaluator.today),
+            projection: ProjectionDto::with_ceiling(eta, evaluator.today, top),
         });
     }
     Ok(Json(ImpactDto {

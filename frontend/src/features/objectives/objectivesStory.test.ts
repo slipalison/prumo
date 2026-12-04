@@ -9,8 +9,8 @@ function points(months: number[]): CurvePoint[] {
   return months.map((m) => ({ months: m, month: "", low: 0, base: 0, high: 0, low_today: 0, base_today: 0, high_today: 0 }));
 }
 
-const eta = (months: number, month: string): Projection => ({ state: "eta", months, month });
-const none = (state: Projection["state"]): Projection => ({ state, months: null, month: null });
+const eta = (months: number, month: string): Projection => ({ state: "eta", months, month, ceiling: null });
+const none = (state: Projection["state"]): Projection => ({ state, months: null, month: null, ceiling: null });
 
 function scenarios(optimistic: Projection, base: Projection, pessimistic: Projection, today: Projection): Scenarios {
   return {
@@ -42,7 +42,7 @@ describe("crossingPoint", () => {
     expect(crossingPoint(curve, none("unreachable"))).toBeNull();
     expect(crossingPoint(curve, eta(40, "2030-03"))).toBeNull();
     expect(crossingPoint(points([0]), eta(0, "2026-11"))).toBeNull();
-    expect(crossingPoint(curve, { state: "eta", months: 12, month: null })).toBeNull();
+    expect(crossingPoint(curve, { state: "eta", months: 12, month: null, ceiling: null })).toBeNull();
   });
 });
 

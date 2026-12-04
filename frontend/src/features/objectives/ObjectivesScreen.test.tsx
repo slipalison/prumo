@@ -90,7 +90,7 @@ describe("Objetivos (Planejar)", () => {
           reinvest_income: false,
           reinvest_source: "informed",
         },
-        projection: { state: "beyond", months: null, month: null },
+        projection: { state: "beyond", months: null, month: null, ceiling: null },
       }),
     ]);
     const first = await screen.findByRole("article", { name: "Patrimônio total" });
@@ -145,7 +145,7 @@ describe("Objetivos (Planejar)", () => {
       sampleIncomeObjective({
         id: "o-renda-2",
         income_mode: "floor",
-        projection: { state: "reached", months: null, month: null },
+        projection: { state: "reached", months: null, month: null, ceiling: null },
       }),
     ]);
     const card = await screen.findByRole("article", { name: "Renda mensal (média)" });
@@ -189,7 +189,7 @@ describe("Objetivos (Planejar)", () => {
   });
 
   it("diz quando a conta não chega à meta, sem ponto de cruzamento no desenho", async () => {
-    const unreachable = { state: "unreachable", months: null, month: null } as const;
+    const unreachable = { state: "unreachable", months: null, month: null, ceiling: null } as const;
     await openObjectives([
       sampleObjective({
         projection: unreachable,

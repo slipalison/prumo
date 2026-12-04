@@ -42,9 +42,9 @@ export const noPremises: ObjectivePremises = {
 };
 
 export const sampleScenarios: Scenarios = {
-  pessimistic: { nominal: { state: "eta", months: 70, month: "2032-09" }, today: { state: "eta", months: 96, month: "2034-11" } },
-  base: { nominal: { state: "eta", months: 52, month: "2031-03" }, today: { state: "eta", months: 66, month: "2032-05" } },
-  optimistic: { nominal: { state: "eta", months: 40, month: "2030-03" }, today: { state: "eta", months: 50, month: "2031-01" } },
+  pessimistic: { nominal: { state: "eta", months: 70, month: "2032-09", ceiling: null }, today: { state: "eta", months: 96, month: "2034-11", ceiling: null } },
+  base: { nominal: { state: "eta", months: 52, month: "2031-03", ceiling: null }, today: { state: "eta", months: 66, month: "2032-05", ceiling: null } },
+  optimistic: { nominal: { state: "eta", months: 40, month: "2030-03", ceiling: null }, today: { state: "eta", months: 50, month: "2031-01", ceiling: null } },
 };
 
 /** Uma curva FICTÍCIA de 82 meses, de 12 em 12 (e o último). */
@@ -88,7 +88,7 @@ export function sampleObjective(overrides: Partial<Objective> = {}): Objective {
     achieved_at: null,
     created_at: "2026-11-01T12:00:00Z",
     assumptions: sampleAssumptions,
-    projection: { state: "eta", months: 52, month: "2031-03" },
+    projection: { state: "eta", months: 52, month: "2031-03", ceiling: null },
     scenarios: sampleScenarios,
     curve: sampleCurve(),
     ...overrides,
@@ -121,7 +121,7 @@ export function achievedObjective(overrides: Partial<Objective> = {}): Objective
     status: "achieved",
     achieved_at: "2026-10-15T15:00:00Z",
     assumptions: null,
-    projection: { state: "reached", months: null, month: null },
+    projection: { state: "reached", months: null, month: null, ceiling: null },
     scenarios: null,
     curve: null,
     ...overrides,
@@ -139,7 +139,7 @@ export function sampleImpact(overrides: Partial<ImpactEntry> = {}): ImpactEntry 
     percent_before: 25,
     percent_after: 25.6,
     assumptions: sampleAssumptions,
-    projection: { state: "eta", months: 51, month: "2031-02" },
+    projection: { state: "eta", months: 51, month: "2031-02", ceiling: null },
     ...overrides,
   };
 }

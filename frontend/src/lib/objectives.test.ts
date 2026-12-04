@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createMoney } from "./money";
+
+/** O texto com o espaço fino do R$ trocado por um espaço comum. */
+const plainText = (text: string) => text.replaceAll(" ", " ");
 import { sampleAssumptions, sampleDefaults, sampleScenarios } from "../test/objectivesHandlers";
 import {
   assumptionLines,
@@ -40,23 +43,36 @@ describe("lib/objectives", () => {
   });
 
   it("a frase da projeção cobre os quatro estados", () => {
-    expect(projectionText({ state: "reached", months: null, month: null })).toMatch(/já foi atingida/);
-    expect(projectionText({ state: "eta", months: 1, month: "2026-12" })).toMatch(/chega em dez\/2026 \(daqui a 1 mês\)/);
-    expect(projectionText({ state: "beyond", months: null, month: null })).toMatch(/mais de 100 anos/);
-    expect(projectionText({ state: "unreachable", months: null, month: null })).toMatch(/Informe um aporte/);
-    expect(baseText({ state: "eta", months: 13, month: "2027-12" })).toBe("Cenário base: a meta chega em dez/2027 (daqui a 1 ano e 1 mês).");
-    expect(baseText({ state: "beyond", months: null, month: null })).toMatch(/^Cenário base: mais de 100 anos/);
-    expect(baseText({ state: "reached", months: null, month: null })).toMatch(/já foi atingida/);
+    const money = createMoney(false);
+    expect(projectionText({ state: "reached", months: null, month: null, ceiling: null }, money)).toMatch(/já foi atingida/);
+    expect(projectionText({ state: "eta", months: 1, month: "2026-12", ceiling: null }, money)).toMatch(/chega em dez\/2026 \(daqui a 1 mês\)/);
+    expect(projectionText({ state: "beyond", months: null, month: null, ceiling: null }, money)).toMatch(/mais de 100 anos/);
+    expect(projectionText({ state: "unreachable", months: null, month: null, ceiling: null }, money)).toMatch(/Informe um aporte/);
+    expect(baseText({ state: "eta", months: 13, month: "2027-12", ceiling: null }, money)).toBe("Cenário base: a meta chega em dez/2027 (daqui a 1 ano e 1 mês).");
+    expect(baseText({ state: "beyond", months: null, month: null, ceiling: null }, money)).toMatch(/^Cenário base: mais de 100 anos/);
+    expect(baseText({ state: "reached", months: null, month: null, ceiling: null }, money)).toMatch(/já foi atingida/);
+  });
+
+  it("a conta que estaciona abaixo da meta diz onde, em vez de \"mais de 100 anos\"", () => {
+    const stalled = { state: "unreachable", months: null, month: null, ceiling: 346601.3 } as const;
+    const money = createMoney(false);
+    expect(plainText(projectionText(stalled, money))).toBe(
+      "Com estas premissas a conta estaciona em R$ 346.601,30, em reais de hoje, abaixo da meta: não chega nunca. Revise o aporte ou as premissas.",
+    );
+    expect(plainText(baseText(stalled, money))).toBe("Cenário base: a conta estaciona em R$ 346.601,30, em reais de hoje, abaixo da meta. Revise o aporte ou as premissas.");
+    expect(plainText(baseText({ ...stalled, ceiling: 410 }, money, true))).toMatch(/estaciona em R\$ 410,00 por mês/);
+    expect(baseText(stalled, createMoney(true))).toContain("R$ ••••");
+    expect(shortDate(stalled)).toBe("não chega");
   });
 
   it("a faixa junta o otimista e o pessimista, e diz quando os três coincidem", () => {
     expect(rangeText(sampleScenarios, "nominal")).toBe("Faixa: mar/2030 no otimista, set/2032 no pessimista.");
     expect(rangeText(sampleScenarios, "today")).toBe("Faixa: jan/2031 no otimista, nov/2034 no pessimista.");
-    const same = { state: "unreachable", months: null, month: null } as const;
+    const same = { state: "unreachable", months: null, month: null, ceiling: null } as const;
     const flat = { pessimistic: { nominal: same, today: same }, base: { nominal: same, today: same }, optimistic: { nominal: same, today: same } };
     expect(rangeText(flat, "nominal")).toBe("Nos três cenários: não chega.");
-    expect(shortDate({ state: "reached", months: null, month: null })).toBe("já");
-    expect(shortDate({ state: "beyond", months: null, month: null })).toBe("mais de 100 anos");
+    expect(shortDate({ state: "reached", months: null, month: null, ceiling: null })).toBe("já");
+    expect(shortDate({ state: "beyond", months: null, month: null, ceiling: null })).toBe("mais de 100 anos");
   });
 
   it("nomeia a meta de renda pelo modo e escreve a meta por mês", () => {

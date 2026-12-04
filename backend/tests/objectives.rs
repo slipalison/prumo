@@ -613,6 +613,38 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
     assert_eq!(crypto.body["projection"]["state"], "unreachable");
     assert_eq!(crypto.body["projection"]["months"], Value::Null);
     assert_eq!(crypto.body["projection"]["month"], Value::Null);
+    // Nada cresce: a conta estaciona no valor de hoje, zero.
+    assert_eq!(crypto.body["projection"]["ceiling"], 0.0);
+
+    // Rentabilidade real negativa com aporte: o valor sobe e converge para
+    // 2.400 ÷ (1 − 0,92^(1/12)) = 346.601,30 sem nunca chegar a R$ 1 milhão.
+    // Antes saía `beyond` ("leva mais de 100 anos").
+    let stalled = post(
+        &me.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 1000000, "monthly_contribution": 2400,
+                "real_return": -8, "inflation": 0, "scenario_spread": 0 }),
+    )
+    .await;
+    assert_eq!(stalled.status, StatusCode::CREATED, "{}", stalled.text);
+    assert_eq!(stalled.body["projection"]["state"], "unreachable");
+    assert_eq!(stalled.body["projection"]["ceiling"], 346601.3);
+    assert_eq!(
+        stalled.body["scenarios"]["base"]["today"]["ceiling"],
+        346601.3
+    );
+    assert_eq!(
+        delete(
+            &me.router,
+            &format!(
+                "/api/v1/objectives/{}",
+                stalled.body["id"].as_str().unwrap()
+            )
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
 
     // O aporte informado vale no lugar da média.
     let informed = patch(

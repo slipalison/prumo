@@ -165,8 +165,28 @@ provento nenhum, o piso fica em zero e a resposta diz que não chega.
 A data é o primeiro mês em que o que o objetivo mede chega à meta (até 100
 anos). `reached` quando o mês de hoje já chega (na meta de renda, pela
 estimativa: a conquista só vale com o recebido); `unreachable` quando a
-distância até a meta não diminui em 100 anos (nada faz a conta andar);
-`beyond` quando diminui mas não chega.
+conta **estaciona** abaixo da meta ou quando a distância até ela não diminui
+em 100 anos (nada faz a conta andar); `beyond` quando chega, mas depois de 100
+anos.
+
+**A conta que estaciona** (`goal::ceiling`). As duas medidas seguem
+`x[m] = a·x[m−1] + b` com `b ≥ 0`: o valor com `a = 1 + i` (a taxa real
+mensal) e `b` = aporte; a renda com `a = 1 + g_m + (reinveste ? y/12 : 0)` e
+`b = aporte × y/12`. Com `a < 1` (rentabilidade real negativa, proventos
+encolhendo) a sequência converge para `b ÷ (1 − a)` sem nunca passar dele, e o
+maior valor que ela alcança é `max(x[0], b ÷ (1 − a))`; com `a = 1` e `b = 0`, ou
+partindo de zero sem aporte, fica parada em `x[0]`; no resto, cresce sem limite.
+No piso, o teto é o da renda × o peso do pior mês do calendário (o menor mês
+de uma janela de 12 nunca passa dele). Se o teto fica abaixo da meta em reais de
+hoje (na leitura `today`, ou na `nominal` com inflação ≤ 0, quando a meta não
+encolhe), a resposta é `unreachable` com o teto em `ceiling` ("a conta estaciona
+em R$ X, abaixo da meta"), em vez de `beyond` ("leva mais de 100 anos"), que
+prometia uma data que não existe. Exemplo fictício, o que acontece depois de um
+ano ruim (a premissa padrão é a rentabilidade de 12 meses): R$ 250.000, R$ 2.400
+por mês, −8% real ao ano → o valor converge para `2.400 ÷ (1 − 0,92^(1/12)) =
+R$ 346.601,30`; a meta de R$ 1 milhão nunca chega (teste
+`a_stalled_path_is_unreachable`). Na leitura `nominal` com inflação positiva a
+meta encolhe em reais de hoje e pode chegar ao teto: aí a data existe e vale.
 
 **Cenários:** o pessimista e o otimista somam `∓ amplitude` à rentabilidade
 real e ao crescimento dos proventos (padrão: 2 pontos ao ano). O valor só

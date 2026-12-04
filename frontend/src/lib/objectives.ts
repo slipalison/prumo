@@ -47,8 +47,21 @@ export function targetText(objective: Pick<Objective, "kind" | "target">, money:
   return objective.kind === "monthly_income" ? `${money.brl(objective.target)} por mês` : money.brl(objective.target);
 }
 
-/** A frase da data estimada (cenário base, meta em reais da época). */
-export function projectionText(projection: Projection): string {
+/**
+ * Onde a conta estaciona, em reais de hoje: "R$ 346.601,30" ou "R$ 410,00 por
+ * mês" na meta de renda. `null` sem teto.
+ */
+function stallText(projection: Projection, money: Money, income: boolean): string | null {
+  if (projection.state !== "unreachable" || projection.ceiling === null) return null;
+  const amount = money.brl(projection.ceiling);
+  return income ? `${amount} por mês` : amount;
+}
+
+/**
+ * A frase da data estimada (cenário base, meta em reais da época). `income`:
+ * a meta é de renda (o teto é por mês).
+ */
+export function projectionText(projection: Projection, money: Money, income = false): string {
   switch (projection.state) {
     case "reached":
       return "A meta já foi atingida.";
@@ -56,20 +69,30 @@ export function projectionText(projection: Projection): string {
       return `No ritmo das premissas, a meta chega em ${formatMonth(projection.month)} (daqui a ${formatDuration(projection.months ?? 0)}).`;
     case "beyond":
       return "No ritmo das premissas, a meta leva mais de 100 anos. Revise o aporte ou a rentabilidade.";
-    case "unreachable":
-      return "Com estas premissas nada leva a conta até a meta. Informe um aporte mensal ou revise as premissas.";
+    case "unreachable": {
+      const stall = stallText(projection, money, income);
+      return stall
+        ? `Com estas premissas a conta estaciona em ${stall}, em reais de hoje, abaixo da meta: não chega nunca. Revise o aporte ou as premissas.`
+        : "Com estas premissas nada leva a conta até a meta. Informe um aporte mensal ou revise as premissas.";
+    }
   }
 }
 
 /** A frase do cenário base na tela de objetivos. */
-export function baseText(projection: Projection): string {
+export function baseText(projection: Projection, money: Money, income = false): string {
   switch (projection.state) {
     case "eta":
       return `Cenário base: a meta chega em ${formatMonth(projection.month)} (daqui a ${formatDuration(projection.months ?? 0)}).`;
     case "beyond":
       return "Cenário base: mais de 100 anos. Revise o aporte ou as premissas.";
+    case "unreachable": {
+      const stall = stallText(projection, money, income);
+      return stall
+        ? `Cenário base: a conta estaciona em ${stall}, em reais de hoje, abaixo da meta. Revise o aporte ou as premissas.`
+        : projectionText(projection, money, income);
+    }
     default:
-      return projectionText(projection);
+      return projectionText(projection, money, income);
   }
 }
 

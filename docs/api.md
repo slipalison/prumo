@@ -3672,11 +3672,11 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
         "scenario_spread_percent": 2.0, "spread_source": "default",
         "starting_value": 41200.0, "starting_income": 288.4
       },
-      "projection": { "state": "eta", "months": 52, "month": "2031-03" },
+      "projection": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null },
       "scenarios": {
-        "pessimistic": { "nominal": { "state": "eta", "months": 58, "month": "2031-09" }, "today": { "state": "eta", "months": 66, "month": "2032-05" } },
-        "base":        { "nominal": { "state": "eta", "months": 52, "month": "2031-03" }, "today": { "state": "eta", "months": 58, "month": "2031-09" } },
-        "optimistic":  { "nominal": { "state": "eta", "months": 47, "month": "2030-10" }, "today": { "state": "eta", "months": 52, "month": "2031-03" } }
+        "pessimistic": { "nominal": { "state": "eta", "months": 58, "month": "2031-09", "ceiling": null }, "today": { "state": "eta", "months": 66, "month": "2032-05", "ceiling": null } },
+        "base":        { "nominal": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null }, "today": { "state": "eta", "months": 58, "month": "2031-09", "ceiling": null } },
+        "optimistic":  { "nominal": { "state": "eta", "months": 47, "month": "2030-10", "ceiling": null }, "today": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null } }
       },
       "curve": {
         "measure": "value",
@@ -3753,8 +3753,14 @@ a renda mensal estimada de hoje (a da Renda; da classe, no objetivo de classe).
 |---|---|---|
 | `reached` | o mês de hoje já chega (na meta de renda, pela estimativa) | `null` |
 | `eta` | chega em até 100 anos | meses (≥ 1) e `AAAA-MM` |
-| `unreachable` | a distância até a meta não diminui em 100 anos | `null` |
-| `beyond` | diminui, mas chega depois de 100 anos | `null` |
+| `unreachable` | a conta estaciona abaixo da meta, ou a distância até ela não diminui em 100 anos | `null` |
+| `beyond` | chega, mas depois de 100 anos | `null` |
+
+`ceiling` (em toda data, `null` fora de `unreachable`): onde a conta estaciona,
+em reais de hoje (o valor; na meta de renda, a renda por mês), abaixo da meta
+([`projecao.md`](projecao.md), "A conta que estaciona"). `null` também em
+`unreachable` quando a conta não tem teto (a meta em reais de hoje cresce mais
+rápido que ela, com inflação negativa).
 
 ### `POST /api/v1/objectives`
 
@@ -3806,7 +3812,7 @@ somado por classe:
       "target": 1000000.0, "current": 250000.0, "after": 251500.0,
       "percent_before": 25.0, "percent_after": 25.15,
       "assumptions": { "…": "como em GET /objectives" },
-      "projection": { "state": "eta", "months": 51, "month": "2031-02" }
+      "projection": { "state": "eta", "months": 51, "month": "2031-02", "ceiling": null }
     }
   ]
 }

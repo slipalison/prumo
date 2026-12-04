@@ -277,7 +277,7 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
       <h4 className="objective-card__eta">
         {reachedByEstimate
           ? "Pela estimativa, a renda de hoje já cobre a meta; ela é marcada quando o recebido chegar lá."
-          : baseText(objective.projection)}
+          : baseText(objective.projection, money, income)}
       </h4>
       {curve && curve.points.length > 1 && (
         <>

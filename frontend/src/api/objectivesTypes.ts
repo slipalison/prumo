@@ -64,6 +64,11 @@ export type Projection = {
   months: number | null;
   /** `AAAA-MM`, só em `eta`. */
   month: string | null;
+  /**
+   * Só em `unreachable`: onde a conta estaciona, em reais de hoje (o valor, ou a
+   * renda por mês na meta de renda), abaixo da meta; `null` sem teto.
+   */
+  ceiling: number | null;
 };
 
 /** A data de um cenário com a meta lida dos dois jeitos. */

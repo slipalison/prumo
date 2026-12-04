@@ -74,7 +74,7 @@ describe("Objetivos no Aportar", () => {
       after: 54_000,
       percent_before: 96,
       percent_after: 100,
-      projection: { state: "reached", months: null, month: null },
+      projection: { state: "reached", months: null, month: null, ceiling: null },
     });
     server.use(...fakeObjectives([sampleObjective()], [closes]).handlers);
     const { user } = renderApp("aportar");
@@ -88,7 +88,7 @@ describe("Objetivos no Aportar", () => {
   it("sem aporte e sem rentabilidade, explica em vez de inventar uma data", async () => {
     const stuck = sampleImpact({
       assumptions: { ...sampleAssumptions, monthly_contribution: 0, contribution_source: "ledger", real_return_percent: 0, return_source: "informed" },
-      projection: { state: "unreachable", months: null, month: null },
+      projection: { state: "unreachable", months: null, month: null, ceiling: null },
     });
     server.use(...fakeObjectives([sampleObjective()], [stuck]).handlers);
     const { user } = renderApp("aportar");

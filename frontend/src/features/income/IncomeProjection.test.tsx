@@ -265,7 +265,7 @@ describe("Renda: a data da meta de renda", () => {
     server.use(
       http.get("/api/v1/income/summary", () => HttpResponse.json(summary)),
       ...fakeObjectives([
-        sampleIncomeObjective({ id: "g-1", income_mode: "floor", projection: { state: "reached", months: null, month: null } }),
+        sampleIncomeObjective({ id: "g-1", income_mode: "floor", projection: { state: "reached", months: null, month: null, ceiling: null } }),
       ]).handlers,
     );
     const { user } = await openIncome();
