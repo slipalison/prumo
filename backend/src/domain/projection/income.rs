@@ -138,6 +138,12 @@ impl Shape {
         Self::normalized(by_month)
     }
 
+    /// A partir do que se paga em cada mês do calendário (janeiro a
+    /// dezembro). Sem pagamento nenhum, uniforme.
+    pub fn from_months(by_month: [f64; 12]) -> Self {
+        Self::normalized(by_month.map(|m| if m.is_finite() { m.max(0.0) } else { 0.0 }))
+    }
+
     /// A soma ponderada de várias formas: a forma da carteira, com o peso de
     /// cada ativo pela renda dele.
     pub fn combine(parts: impl IntoIterator<Item = (Shape, f64)>) -> Self {

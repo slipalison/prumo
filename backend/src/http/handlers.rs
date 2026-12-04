@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::dto::{
     AssetDto, ContributionDto, ContributionRequest, CreateAssetRequest, GoalsRequest,
-    GoalsResponse, InfoResponse, MeResponse, PlanDto, PlanRequest, PortfolioDto, QuestionDto,
+    GoalsResponse, InfoResponse, MeResponse, PlanRequest, PortfolioDto, QuestionDto,
     QuestionPatchRequest, QuestionRequest, RefreshDto, ScopeDto, SymbolDto, SymbolQuery,
     UpdateAssetRequest,
 };
@@ -546,18 +546,13 @@ pub async fn plan(
     user: CurrentUser,
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<PlanRequest>,
-) -> ApiResult<Json<PlanDto>> {
+) -> ApiResult<Json<super::strategy::StrategyPlanDto>> {
     let amount = non_negative("O valor do aporte", body.amount)?;
-    let (plan, view) = service::plan(&state.store, user.id, portfolio, amount).await?;
-    // Só o cache: o plano não espera o provedor de dividendos.
-    let today = today();
-    let income = state.income.estimate(&view, today).await;
-    // O aviso de quem está sem teto: só o que já está guardado, nunca a rede.
-    let references = ceiling::plan_references(&state.store, user.id, &plan, &view, today).await?;
+    // O plano pela estratégia (sem ela, o de sempre), com o efeito na meta da
+    // carteira e nos objetivos. Só o cache: o plano não espera o provedor de
+    // dividendos, e o aviso de quem está sem teto lê só o que está guardado.
     Ok(Json(
-        PlanDto::new(&plan, &view)
-            .with_income(&income)
-            .with_price_references(&references),
+        super::strategy::plan(&state, user.id, portfolio, amount, body.strategy).await?,
     ))
 }
 
@@ -591,9 +586,37 @@ pub async fn record_contribution(
             unit_price: positive("O preco", item.unit_price)?,
         });
     }
+    // A estratégia: o antes e o depois saem da carteira de antes e do que de
+    // fato foi comprado, nunca de número do cliente.
+    let record = match body.strategy {
+        Some(request) => {
+            let purchases: Vec<super::strategy::Purchase> = items
+                .iter()
+                .map(|i| super::strategy::Purchase {
+                    asset_id: i.asset_id,
+                    quantity: i.quantity,
+                    value: round_cents(i.quantity * i.unit_price),
+                })
+                .collect();
+            Some(
+                super::strategy::contribution_record(
+                    &state, user.id, portfolio, request, &purchases,
+                )
+                .await?,
+            )
+        }
+        None => None,
+    };
     let contribution = state
         .store
-        .record_contribution(user.id, portfolio, amount, cash_used, &items)
+        .record_contribution_with(
+            user.id,
+            portfolio,
+            amount,
+            cash_used,
+            &items,
+            record.as_ref(),
+        )
         .await?;
     Ok((
         StatusCode::CREATED,

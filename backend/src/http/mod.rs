@@ -36,6 +36,7 @@ mod questionnaire;
 pub(crate) mod references;
 mod results;
 mod risk;
+mod strategy;
 pub(crate) mod tax;
 mod tax_abroad;
 mod tax_program;
@@ -435,6 +436,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             patch(objectives::update).delete(objectives::delete),
         )
         .route("/objectives/{id}/need", get(objective_need::need))
+        .route("/objectives/{id}/strategies", get(strategy::strategies))
+        .route(
+            "/objectives/{id}/strategy",
+            put(strategy::put_strategy).delete(strategy::delete_strategy),
+        )
         .route("/alerts", get(alerts::get).put(alerts::save))
         .route(
             "/alerts/telegram",

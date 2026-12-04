@@ -1,0 +1,160 @@
+# Estratégias de aporte
+
+"Se o dinheiro novo for por este caminho, o que acontece com o objetivo e com a
+meta da carteira?" Cada estratégia é um caminho de aporte. O Prumo põe os
+caminhos lado a lado com os números de cada um: capital, prazo, aporte para um
+prazo, renda depois e distância da meta. **Quem escolhe é a pessoa.** O Prumo
+informa e não recomenda: nenhum caminho é marcado como o certo, e passar da meta
+de uma classe é uma escolha que a pessoa pode fazer.
+
+Regra pura em `backend/src/domain/strategy/`, carteira de verdade em
+`backend/src/strategy.rs`, API em `backend/src/http/strategy.rs`
+([`api.md`](api.md), "Estratégias de aporte"). O motor de alocação continua o
+mesmo ([`alocacao.md`](alocacao.md), "Estratégias: o motor com outra meta").
+
+## As estratégias da fase 1
+
+| `kind` | O caminho | Como o motor é chamado |
+|---|---|---|
+| `balanced` | pela meta da carteira, o aporte de sempre | `plan(valor, metas de verdade)` |
+| `directed` | a uma classe ou a algumas, com a parte de cada uma (somando 100) | para cada classe `c` com parte `p`: `plan(valor × p, só c = 100%)`, e as compras se somam |
+
+A cesta pelos seus critérios (`basket`) chega na fase 2. O banco já aceita o
+tipo, e a API responde `422 strategy_unavailable`.
+
+No direcionado, o motor de sempre trabalha dentro de cada classe: a nota vira
+peso, há teto de preço, limite de concentração e cotas inteiras. A meta da
+classe deixa de ser o limite, e por isso o direcionado pode passar dela. O
+limite de concentração é medido contra o patrimônio de hoje mais a parte da
+classe, uma leitura conservadora. Os avisos de ativo (sem teto, acima do teto,
+no limite) só aparecem para as classes escolhidas. A fatia de cada classe
+(`classes[]` do plano) é sempre medida contra a **meta de verdade**.
+
+`shares_by_target` dá as partes de um direcionado a várias classes na proporção
+das metas delas. É o padrão do quadro, e a pessoa pode trocar as partes no "sob
+medida".
+
+## O rendimento do cenário: a média de até 5 anos
+
+O rendimento de um ativo é a média do que uma cota pagou em até 5 janelas de
+365 dias, com o líquido de hoje. Os 12 meses aparecem sempre ao lado
+(`domain/strategy/yields.rs`):
+
+```text
+janela k (k = 0 … 4) = (hoje − 365·(k+1), hoje − 365·k]      pela data ex
+a_k = o recorrente BRUTO por cota de hoje na janela k
+ā   = (a_0 + … + a_{n−1}) ÷ n        n janelas inteiras seguidas
+f   = o fator líquido de hoje        (JCP 17,5% retido; EUA 30%; FII isento)
+u   = ā × f                          o rendimento por cota do cenário
+u12 = a_0 × f                        os 12 meses
+v[k] = v12[k] × u ÷ u12              o calendário: a média diz quanto, os 12 meses dizem em que mês
+```
+
+- **Janela inteira.** A janela k só conta se o primeiro provento conhecido tem
+  data ex até o começo dela. Uma janela inteira sem pagamento conta zero.
+- **Fontes.** Para ações e FIIs da B3, a janela 0 vem dos anúncios da B3 com
+  rótulo: o JCP se separa e a amortização sai. As outras janelas, e tudo de EUA,
+  ETF e BDR, vêm do histórico do Yahoo guardado no banco (por cota de hoje, sem
+  rótulo). Nenhuma requisição espera pela rede. O Treasury americano paga por
+  contrato: entram os cupons dos próximos 12 meses.
+- **Líquido.** Sem rótulo, a ação brasileira leva 17,5% de JCP sobre tudo e a
+  marca `tax_composition_unknown`. O IR de 10% sobre dividendo acima de
+  R$ 50.000 por mês da mesma empresa (Lei 15.270/2025) não é descontado por
+  ativo: a marca `tax_not_deducted` aparece quando o mês passaria do gatilho.
+
+As marcas (os guarda-corpos) chegam à tela com os números delas:
+
+| Marca | Quando |
+|---|---|
+| `cut` / `grew` | os 12 meses ficam em até 75% / a partir de 125% da média das janelas anteriores (`percent`) |
+| `falling` / `rising` | as janelas caem / sobem seguidas, da mais velha para a mais nova |
+| `outlier_year` | uma janela passa de duas vezes a mediana das outras (`window`) |
+| `stopped` | nada pago em 12 meses: o ativo conta zero no cenário |
+| `sources_disagree` | Yahoo e B3 diferem mais de 25% na janela 0: fica só a janela 0 (`yahoo`, `b3`) |
+| `amortization_excluded` | a B3 separou amortização na janela 0 (`amount`) |
+| `short_history` | menos de 5 janelas inteiras (`years`) |
+| `history_pending` | o histórico longo ainda não foi lido: valem os 12 meses |
+| `insufficient_history` | paga há menos de um ano: fica fora da conta |
+
+As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` ficam para
+a fase 2, porque dependem da régua do universo.
+
+## A capacidade de renda e o dinheiro novo
+
+- `I0 = Σ cotas × u ÷ 12` é a renda média por mês da carteira de hoje pelo
+  cenário. `I0_12` é a mesma conta com `u12`.
+- `F0 = min_k Σ cotas × v[k]` é o piso: o mês mais fraco.
+- O rendimento do dinheiro novo num caminho é `y = 12 × renda que entra ÷
+  valor`. A renda que entra vem do que o motor quer pôr em cada ativo
+  (`desired_allocation`) vezes o rendimento de cada um.
+
+**Capital** (`domain/strategy/need.rs` e `Book::capital_for_*`):
+
+- Média: o menor `x` com `I0 + renda que entra(x) ≥ meta`. A busca dobra até
+  R$ 1 bilhão e depois faz bisseção no centavo. A busca vale para todo caminho,
+  inclusive o balanceado, cuja mistura muda com o valor. No direcionado a um
+  ativo, ela dá o `12 × falta ÷ y` da frente B, arredondado para cima no
+  centavo.
+- Piso: a busca vale para todo mês. Os meses em que a estratégia não paga nada
+  e a carteira não chega à meta são `uncovered_months`, e aí não há capital.
+  Os meses que decidem o capital são `binding_months`.
+- Patrimônio: o que falta. É o mesmo capital em todos os caminhos, porque o
+  dinheiro entra inteiro.
+- Valor numa classe: o menor aporte cuja divisão leva a classe à meta. Um
+  direcionado que não passa por essa classe não serve ao objetivo
+  (`not_this_objective`).
+
+**Prazo e aporte para um prazo.** A simulação de sempre (`goal.rs`) roda com o
+rendimento do caminho (`y` no capital, ou num aporte de prova). No piso, a
+renda tem dois calendários: o da carteira de hoje e o do dinheiro novo pela
+estratégia (`domain/strategy/timeline.rs`). O aporte para um prazo é o da
+frente B (`projection/need.rs`). No piso, `required_floor_contribution` usa a
+mesma busca sobre os dois calendários.
+
+## A distância da meta da carteira
+
+`D = ½ Σ |fatia − meta|` em pontos percentuais (`distance.rs`). O veredito é
+`closer`, `farther` ou `unchanged`. `unchanged` vale para variações abaixo de
+0,05 p.p.
+
+- **Virada** (`turning_point`): no direcionado a uma classe abaixo da meta, até
+  quanto o aporte ainda aproxima. Se a classe já está na meta ou acima,
+  `moves_away_from_start`: o aporte afasta desde o primeiro real.
+- **Aporte de volta à meta** (`back_to_target`): o menor aporte que, só
+  comprando, leva todas as classes de volta à meta. Uma classe acima da meta
+  com meta zero não volta sem vender (`needs_selling`).
+
+## Exemplo fictício (o do teste `domain/strategy/tests.rs`)
+
+Carteira de R$ 100.000, um ativo por classe:
+
+- ações: R$ 40.000, meta 35%, rendimento de 5,5% (6,0% pelos 12 meses);
+- FIIs: R$ 22.000, meta 25%, 9,6% (10,4%);
+- internacionais: R$ 18.000, meta 20%, 2,1% (2,2%);
+- renda fixa: R$ 20.000, meta 20%, sem renda.
+
+A meta é de R$ 500 por mês, pela média. `I0 = 390,83` e `I0_12 = 423,67`.
+
+| Caminho | Capital (cenário) | Capital (12 meses) | `D` no fim do caminho |
+|---|---|---|---|
+| Balanceado | 26.448,90 | 16.731,52 | 5,00 → 0,00 |
+| Direcionado a FIIs | 13.645,84 | 8.807,70 | 5,00 → 6,56 |
+
+No balanceado, o dinheiro novo rende 4,95% ao ano. No direcionado a FIIs, a
+virada fica em R$ 4.000,00: até aí o aporte aproxima, e depois passa da meta.
+No fim desse caminho, o aporte de volta à meta é R$ 28.937,50. Um aporte único
+de R$ 1.500 leva `D` a 4,41 nos dois caminhos. A renda que ele soma é de
+R$ 7,79 por mês no balanceado e de R$ 12,00 no direcionado. As duas bases
+diferem mais de 10% (o capital pelos 12 meses fica uns 36% abaixo), e por isso
+o título diz as duas (`bases_diverge`).
+
+## A escolha
+
+- `PUT /objectives/{id}/strategy` guarda a estratégia escolhida do objetivo
+  (`objective_strategies`). O quadro marca `chosen`.
+- O Aportar manda `strategy` em `POST /plans` (sem o campo, o plano de sempre,
+  campo a campo) e em `POST /contributions`. No registro, o servidor lê a
+  carteira de antes, soma o que foi de fato comprado e grava a distância e a
+  medida do objetivo antes e depois. Nenhum número vem do cliente.
+- Os aportes de antes desta versão ficam com `strategy: null` ("sem estratégia
+  registrada").

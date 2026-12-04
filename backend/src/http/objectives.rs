@@ -35,6 +35,7 @@ use crate::domain::projection::goal::{
 use crate::domain::projection::need::{missing, months_until, parse_month};
 use crate::domain::projection::rates::first_day;
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
+use crate::domain::strategy::Basis;
 use crate::error::{ApiError, ApiResult};
 use crate::income::PortfolioIncome;
 use crate::objectives::{
@@ -250,6 +251,10 @@ pub enum YieldSource {
     /// A renda estimada da Renda sobre o valor de hoje (da classe, no
     /// objetivo de classe).
     Measured,
+    /// Meta de renda: o rendimento do dinheiro novo pela meta da carteira, na
+    /// base do cenário (a média de até 5 anos): `12·(meta − I0) ÷ x*` no
+    /// caminho do balanceado (`docs/estrategias.md`).
+    Scenario,
 }
 
 /// O que a pessoa informou; `null` = o padrão.
@@ -315,6 +320,13 @@ pub struct AssumptionsDto {
     starting_value: Decimal,
     #[serde(with = "decimal_out")]
     starting_income: Decimal,
+    /// Só na meta de renda: a renda de partida pelos 12 meses (a estimativa
+    /// da Renda), ao lado da do cenário.
+    #[serde(with = "decimal_out::option")]
+    starting_income_12m: Option<Decimal>,
+    /// Só na meta de renda: o rendimento do dinheiro novo pelos 12 meses.
+    #[serde(with = "decimal_out::option")]
+    income_yield_12m_percent: Option<Decimal>,
 }
 
 impl AssumptionsDto {
@@ -471,6 +483,11 @@ pub struct ObjectiveDto {
     projection: ProjectionDto,
     scenarios: Option<ScenariosDto>,
     curve: Option<CurveDto>,
+    /// Só na meta de renda ativa: a capacidade da carteira de hoje pelo
+    /// cenário e pelos 12 meses, com as marcas.
+    income_capacity: Option<super::strategy::IncomeCapacityDto>,
+    /// A estratégia que a pessoa deixou escolhida (vem marcada no Aportar).
+    strategy: Option<super::strategy::StrategyDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -573,12 +590,15 @@ pub(super) struct Evaluator<'a> {
     scope: Scope,
     now: OffsetDateTime,
     pub(super) today: Date,
-    view: PortfolioView,
+    pub(super) view: PortfolioView,
     income: PortfolioIncome,
     outlook: Outlook,
     defaults: Option<Defaults>,
     flows: HashMap<Option<AssetClass>, ContributionFlows>,
     entries: Option<Vec<crate::domain::income::Entry>>,
+    /// A carteira pela conta das estratégias (o rendimento do cenário),
+    /// carregada na primeira meta de renda.
+    scenario: Option<crate::strategy::Loaded>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -600,7 +620,18 @@ impl<'a> Evaluator<'a> {
             defaults: None,
             flows: HashMap::new(),
             entries: None,
+            scenario: None,
         })
+    }
+
+    /// A carteira pela conta das estratégias, carregada uma vez.
+    pub(super) async fn scenario(&mut self) -> ApiResult<&crate::strategy::Loaded> {
+        if self.scenario.is_none() {
+            let loaded =
+                crate::strategy::load(&self.state.store, self.user, &self.scope, self.now).await?;
+            self.scenario = Some(loaded);
+        }
+        self.scenario.as_ref().ok_or_else(ApiError::internal)
     }
 
     /// A inflação e a rentabilidade real de quem não informou as suas.
@@ -749,11 +780,39 @@ impl<'a> Evaluator<'a> {
                 PremiseSource::Default
             }
         };
-        let (income_yield_percent, income_yield_source) = match p.income_yield {
-            Some(informed) => (informed, YieldSource::Informed),
-            None => (self.measured_yield(objective), YieldSource::Measured),
-        };
-        let (starting_value, starting_income) = self.scope(objective);
+        let (starting_value, mut starting_income) = self.scope(objective);
+        let (mut starting_income_12m, mut income_yield_12m_percent) = (None, None);
+        let (income_yield_percent, income_yield_source) =
+            if objective.kind == ObjectiveKind::MonthlyIncome {
+                // A meta de renda parte da capacidade do cenário (a média de até 5
+                // anos) e o dinheiro novo rende o do balanceado nessa base: a
+                // mesma conta da tela Estratégias (proposta § 3.2, P3).
+                let book = &self.scenario().await?.book;
+                let scenario = super::strategy::new_money_yield(
+                    book,
+                    objective.target,
+                    monthly_contribution,
+                    Basis::Scenario,
+                );
+                let recent = super::strategy::new_money_yield(
+                    book,
+                    objective.target,
+                    monthly_contribution,
+                    Basis::Recent,
+                );
+                starting_income = book.capacity(Basis::Scenario).round_dp(2);
+                starting_income_12m = Some(book.capacity(Basis::Recent).round_dp(2));
+                income_yield_12m_percent = Some(p.income_yield.unwrap_or(recent));
+                match p.income_yield {
+                    Some(informed) => (informed, YieldSource::Informed),
+                    None => (scenario, YieldSource::Scenario),
+                }
+            } else {
+                match p.income_yield {
+                    Some(informed) => (informed, YieldSource::Informed),
+                    None => (self.measured_yield(objective), YieldSource::Measured),
+                }
+            };
         Ok(AssumptionsDto {
             monthly_contribution,
             contribution_source,
@@ -771,6 +830,8 @@ impl<'a> Evaluator<'a> {
             spread_source: informed(p.scenario_spread.is_some()),
             starting_value,
             starting_income,
+            starting_income_12m,
+            income_yield_12m_percent,
         })
     }
 
@@ -778,8 +839,13 @@ impl<'a> Evaluator<'a> {
     pub(super) fn measure(&self, objective: &Objective) -> Measure {
         match (objective.kind, objective.income_mode.unwrap_or_default()) {
             (ObjectiveKind::MonthlyIncome, IncomeMode::Average) => Measure::IncomeAverage,
+            // O calendário da carteira pelo cenário, quando já carregado (as
+            // premissas da meta de renda carregam); senão o da Renda.
             (ObjectiveKind::MonthlyIncome, IncomeMode::Floor) => Measure::IncomeFloor {
-                shape: portfolio_shape(&self.income),
+                shape: self.scenario.as_ref().map_or_else(
+                    || portfolio_shape(&self.income),
+                    |loaded| super::strategy::calendar_shape(loaded.book.months(Basis::Scenario)),
+                ),
                 start: YearMonth::of(self.today),
             },
             _ => Measure::Value,
@@ -872,6 +938,14 @@ impl<'a> Evaluator<'a> {
             projection: ProjectionDto::new(Eta::Reached, self.today),
             scenarios: None,
             curve: None,
+            income_capacity: None,
+            strategy: self
+                .state
+                .store
+                .objective_strategies(&[objective.id])
+                .await?
+                .remove(&objective.id)
+                .map(|s| super::strategy::StrategyDto::stored(&s, objective.id)),
         };
         if objective.kind == ObjectiveKind::MonthlyIncome {
             let (received, capacity) = self.income_readings(&objective).await?;
@@ -954,6 +1028,14 @@ impl<'a> Evaluator<'a> {
             points,
         });
         dto.assumptions = Some(assumptions);
+        if objective.kind == ObjectiveKind::MonthlyIncome {
+            let loaded = self.scenario().await?;
+            dto.income_capacity = Some(super::strategy::IncomeCapacityDto::new(
+                loaded,
+                objective.target,
+                objective.income_mode.unwrap_or_default(),
+            ));
+        }
         Ok(dto)
     }
 
