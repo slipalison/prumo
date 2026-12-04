@@ -86,8 +86,7 @@ export function YieldSources({ data }: Readonly<{ data: StrategiesResponse }>) {
                   Média
                 </th>
                 <th scope="col" className="is-end">
-                  Rendimento
-                  <span className="paths-table__pair">média · 12 meses</span>
+                  Rendimento<span className="paths-table__pair">média · 12 meses</span>
                 </th>
                 <th scope="col">Marcas</th>
               </tr>
@@ -113,7 +112,7 @@ export function YieldSources({ data }: Readonly<{ data: StrategiesResponse }>) {
                       </span>
                     ))}
                   </td>
-                  <td className="yield-table__spark" aria-hidden="true">
+                  <td className="yield-table__spark">
                     <Sparkline values={[...buy.windows].reverse()} baseline={0} />
                   </td>
                   <td data-label="Média" className="is-end">
