@@ -4,6 +4,7 @@ import type {
   CreateObjectiveRequest,
   ImpactItem,
   ImpactResponse,
+  NeedResponse,
   Objective,
   ObjectivesResponse,
   UpdateObjectiveRequest,
@@ -17,6 +18,7 @@ export const objectivesKeys = {
   all: ["objectives"] as const,
   list: ["objectives", "list"] as const,
   impact: (items: ImpactItem[]) => ["objectives", "impact", items] as const,
+  need: (id: string, deadline: string | null) => ["objectives", "need", id, deadline] as const,
 };
 
 export const objectivesApi = {
@@ -26,4 +28,10 @@ export const objectivesApi = {
     request<Objective>("PATCH", scoped(`/objectives/${encodeURIComponent(id)}`), body),
   remove: (id: string) => request<undefined>("DELETE", scoped(`/objectives/${encodeURIComponent(id)}`)),
   impact: (items: ImpactItem[]) => request<ImpactResponse>("POST", scoped("/objectives/impact"), { items }),
+  /** O aporte para o prazo; `deadline` (`AAAA-MM`) faz a conta "só para ver", sem gravar. */
+  need: (id: string, deadline: string | null) =>
+    request<NeedResponse>(
+      "GET",
+      scoped(`/objectives/${encodeURIComponent(id)}/need${deadline ? `?deadline=${encodeURIComponent(deadline)}` : ""}`),
+    ),
 };

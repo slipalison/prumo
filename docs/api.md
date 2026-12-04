@@ -3660,6 +3660,11 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
       "current": 41200.0,
       "percent": 41.2,
       "basis": null,
+      "target_date": "2030-12",
+      "missing": 58800.0,
+      "income_received_closed": null,
+      "income_capacity_12m": null,
+      "income_months": null,
       "status": "active",
       "achieved_at": null,
       "created_at": "2026-11-25T12:00:00Z",
@@ -3699,6 +3704,21 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
 - `percent`: de 0 a 100 (passou da meta, 100); na meta de renda pode passar de
   100, como em Renda. `basis` só existe na meta de renda.
 - `income_mode`: só na meta de renda, `average` ou `floor`.
+- `target_date`: o prazo desejado (`AAAA-MM`) ou `null`. Com ele,
+  [`GET /objectives/{id}/need`](#get-apiv1objectivesidneed) diz quanto aportar
+  por mês para chegar lá.
+- `missing`: quanto falta, em reais de hoje (por mês na meta de renda): a meta
+  menos o ponto de partida da projeção (`assumptions.starting_value`; na
+  renda, `starting_income` na média, ou o pior mês dele pelo calendário da
+  carteira no piso). Zero quando passou da meta e no concluído.
+- `income_received_closed` e `income_capacity_12m`: só na meta de renda, no
+  modo dela. O primeiro é o recebido nos 12 meses fechados (a média por mês,
+  ou o menor mês; `null` no piso sem nada recebido). O segundo é o que a
+  carteira de hoje paga **se repetir os 12 meses** (a estimativa da Renda, ou
+  o pior mês dela). A tela mostra os "faltam" de cada base com o nome.
+- `income_months`: só na meta de renda todo mês, a renda de partida em cada mês
+  do calendário, de janeiro a dezembro (a média × o peso do mês na carteira):
+  de onde saem "meses que chegam à meta" e "abaixo da meta".
 - `premises`: **o que a pessoa informou** (`null` = o padrão); o que a conta
   usou está em `assumptions`, com a fonte de cada número.
 - `projection`: o cenário base com a meta em reais da época (a data
@@ -3708,7 +3728,8 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
   hoje).
 - `curve`: o que o objetivo mede (`value`, `income_average` ou
   `income_floor`), de hoje até um ano depois da data mais distante entre o
-  base e o pessimista (de 2 a 50 anos; 20 sem data), com até ~120 pontos; cada
+  base, o pessimista (nas duas leituras) e o prazo guardado (de 2 a 50 anos;
+  20 sem data), com até ~120 pontos; cada
   ponto com os três cenários em reais da época (`low`, `base`, `high`) e de
   hoje (`*_today`).
 - `defaults`: os padrões para quem não informou (o rendimento é o da carteira;
@@ -3737,7 +3758,7 @@ valor passou da meta.
 
 | Campo | Fontes (`*_source`) |
 |---|---|
-| `monthly_contribution` (reais de hoje por mês) | `informed`; `ledger`: as compras (`buy`) do livro nos últimos 12 meses ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe |
+| `monthly_contribution` (reais de hoje por mês) | `informed`; `ledger`: o dinheiro novo do livro nos últimos 12 meses (compras − retiradas − os proventos, quando reinveste; piso zero) ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe ([`projecao.md`](projecao.md)) |
 | `real_return_percent` (% ao ano, acima da inflação) | `informed`; `performance`: a do Desempenho (cotas, 12 meses, anualizada, com 180 dias de série pelo menos) descontado o IPCA medido no período; `cdi_focus`: o CDI que o Focus espera no fim do último ano publicado (meta Selic − 0,10; o ano em `defaults.cdi_year`) menos 15% de IR, descontada a inflação padrão; `cdi_net`: o mesmo com o CDI de hoje, só sem Focus no banco; `fallback`: 4% |
 | `inflation_percent` | `informed`; `focus`: a média geométrica do IPCA anual do Focus dos anos depois do de hoje (`defaults.inflation_years`); `ipca_12m`: o IPCA dos últimos 12 meses publicados; `target`: a meta de 3% |
 | `reinvest_income` | `informed`; `default` (sim) |
@@ -3780,13 +3801,17 @@ obrigatório no `class_value` e proibido nos outros; `income_mode` só na meta d
 renda. `target` é maior que zero (duas casas). Premissas opcionais (% ao ano):
 `monthly_contribution` (≥ 0), `real_return` (−50 a 50), `inflation` (−10 a
 50), `reinvest_income` (booleano), `income_growth` (−50 a 50), `income_yield`
-(0 a 50), `scenario_spread` (0 a 20). A meta de renda já existente é `422`
-(edite a que existe). `201` com o objetivo, já avaliado. Erros: `422`.
+(0 a 50), `scenario_spread` (0 a 20). `target_date` (opcional, `AAAA-MM`) é o prazo
+desejado: precisa ser depois do mês de hoje (`422` com `code:
+"deadline_in_the_past"`; outro formato, `422` `validation_failed`); fica gravado
+como o dia 1 do mês. A meta de renda já existente é `422` (edite a que existe).
+`201` com o objetivo, já avaliado. Erros: `422`.
 
 ### `PATCH /api/v1/objectives/{id}`
 
-Qualquer subconjunto de `target`, `income_mode` e das premissas; `null` numa
-premissa volta ao padrão (e em `income_mode`, à média). O tipo e a classe não
+Qualquer subconjunto de `target`, `income_mode`, `target_date` e das
+premissas; `null` numa premissa volta ao padrão (em `income_mode`, à média; em
+`target_date`, tira o prazo). `target_date` segue a regra do `POST`. O tipo e a classe não
 mudam (campo desconhecido é `422`): apague e crie outro. `income_mode` fora da
 meta de renda é `422`. Trocar o valor de `target` ou o modo apaga o
 `achieved_at`. `200` com o objetivo; `404` se não existe ou é de outra pessoa.
@@ -3813,19 +3838,110 @@ somado por classe:
       "target": 1000000.0, "current": 250000.0, "after": 251500.0,
       "percent_before": 25.0, "percent_after": 25.15,
       "assumptions": { "…": "como em GET /objectives" },
-      "projection": { "state": "eta", "months": 51, "month": "2031-02", "ceiling": null }
+      "projection": { "state": "eta", "months": 51, "month": "2031-02", "ceiling": null },
+      "projection_today": { "state": "eta", "months": 57, "month": "2031-08", "ceiling": null }
     }
   ]
 }
 ```
 
-`after` é `current` mais o que o aporte põe no objetivo (todos os itens no
+`projection_today` é a mesma data com a meta em reais de hoje (a leitura que o
+Aportar põe no título, com a de reais da época ao lado). `after` é `current` mais o que o aporte põe no objetivo (todos os itens no
 patrimônio; só os da classe no objetivo de classe). `projection` é o cenário
 base, com a meta em reais da época, contado a partir de `after`, com as mesmas
 premissas de `GET /objectives`. Objetivo concluído (ou que já está na meta) não
 entra, nem a meta de renda (a renda que o aporte soma já está no plano,
 `income.added_monthly`). `items` aceita até 200 itens e valor ≥ 0; sem itens,
 `after = current`. Não grava nada.
+
+### `GET /api/v1/objectives/{id}/need`
+
+Quanto falta e **quanto aportar por mês para chegar no prazo** (a conta
+inversa), com a tabela "e se". `?deadline=AAAA-MM` faz a conta com outro prazo
+**sem gravar** (a tela troca o mês "só para ver" e grava com o `PATCH`); sem
+ele, vale o prazo guardado (`target_date`); sem nenhum, só o que não depende
+do prazo. Método em [`projecao.md`](projecao.md), "Quanto falta e o aporte
+para o prazo".
+
+```json
+{
+  "objective_id": "…",
+  "measure": "value",
+  "deadline": "2034-12", "deadline_source": "saved", "saved_deadline": "2034-12",
+  "deadline_passed": false,
+  "months": 96,
+  "missing": 750000.0,
+  "target_nominal_today": 694763.37,
+  "missing_nominal": 444763.37,
+  "required_contribution": {
+    "pessimistic": { "today": { "amount": 6269.2, "already_enough": false, "reason": null },
+                     "nominal": { "amount": 4100.5, "already_enough": false, "reason": null } },
+    "base":        { "today": { "amount": 5335.64, "already_enough": false, "reason": null },
+                     "nominal": { "amount": 3290.93, "already_enough": false, "reason": null } },
+    "optimistic":  { "today": { "amount": 4447.72, "already_enough": false, "reason": null },
+                     "nominal": { "amount": 2580.1, "already_enough": false, "reason": null } }
+  },
+  "times_average": 2.22,
+  "sensitivity": {
+    "lever": "real_return",
+    "rows": [
+      { "rate_percent": 0.0, "premise": false,
+        "required_contribution": { "amount": 7812.5, "already_enough": false, "reason": null },
+        "eta": { "state": "eta", "months": 313, "month": "2052-12", "ceiling": null },
+        "capital": null }
+    ]
+  },
+  "months_by_contribution": [
+    { "factor": 0.5, "monthly_contribution": 1200.0,
+      "eta": { "state": "eta", "months": 211, "month": "2044-07", "ceiling": null } }
+  ],
+  "assumptions": { "…": "como em GET /objectives" }
+}
+```
+
+(Números fictícios.)
+
+- `deadline` e `deadline_source`: o prazo da conta, o da consulta (`query`) ou
+  o guardado (`saved`); `null` sem prazo. `months`: do mês de hoje até o
+  prazo. `deadline_passed: true` quando o prazo **guardado** é o mês de hoje ou
+  já passou: a resposta vem sem `required_contribution`, e a tela pede outro
+  mês. Prazo da consulta no mês de hoje ou antes é `422` com `code:
+  "deadline_in_the_past"`; outro formato (ou outro parâmetro), `422`
+  `validation_failed`.
+- `missing`: igual ao de `GET /objectives` (reais de hoje, o título).
+  `target_nominal_today` é a meta lida como número fixo, que a inflação come
+  até o prazo, trazida a reais de hoje (`meta ÷ (1 + inflação)^(meses/12)`);
+  `missing_nominal`, quanto falta para ela. Só com prazo.
+- `required_contribution`: o **menor aporte por mês** (reais de hoje, no
+  centavo, para cima) com que a meta chega até o prazo, em cada cenário e nas
+  duas leituras: `today` (a meta com o poder de compra de hoje, a do título) e
+  `nominal` (o número fixo, em reais da época). Sai pela mesma simulação de
+  `scenarios`: posto como premissa, o aporte do base devolve o prazo como a
+  data de `scenarios.base.today`; com um centavo a menos, a data passa do
+  prazo. `amount: 0` = chega no prazo sem aporte novo (ou já chegou).
+  `already_enough`: o aporte das premissas já basta. Sem aporte que chegue,
+  `amount: null` e `reason`: `no_yield` (meta de renda com rendimento do
+  dinheiro novo zero: aporte não compra renda), `uncovered_month` (renda todo
+  mês com um mês do ano que a carteira nunca paga) ou `out_of_reach` (nem
+  R$ 10^15 por mês). `null` sem prazo.
+- `times_average`: o aporte do base (reais de hoje) ÷ o aporte das premissas,
+  duas casas; `null` sem prazo, sem conta ou com aporte zero. A tela diz "N
+  vezes o seu aporte" acima de 3.
+- `sensitivity`: a tabela "e se", no cenário base e com a meta em reais de
+  hoje. No patrimônio e na classe varia a rentabilidade real (`lever:
+  "real_return"`, 0, 2, 4, 6 e 8% e a premissa); na renda, o rendimento do
+  dinheiro novo (`income_yield`, 4, 6, 8, 10 e 12% e a premissa), porque a
+  rentabilidade não muda a renda. Em ordem de taxa; a da premissa tem
+  `premise: true` (sem repetir quando coincide com um degrau). Cada linha: o
+  aporte para o prazo (`null` sem prazo), quando chega com o aporte das
+  premissas (`eta`, como as datas de `scenarios`) e, só na renda, o `capital`
+  à vista para a meta (`12 × falta ÷ rendimento`, no piso pela média que põe o
+  pior mês na meta; `null` com rendimento zero ou mês sem pagamento).
+- `months_by_contribution`: quando a meta chega (base, reais de hoje) com
+  0,5, 1, 1,5 e 2 vezes o aporte das premissas.
+
+`200` também no objetivo concluído (a conta parte de hoje). `404` se não existe
+ou é de outro alcance. Não grava nada.
 
 ## Impostos
 

@@ -58,6 +58,8 @@ pub struct Objective {
     pub premises: ObjectivePremises,
     /// Só na meta de renda; `None` = média.
     pub income_mode: Option<IncomeMode>,
+    /// O prazo desejado: o dia 1 do mês em que a pessoa quer chegar à meta.
+    pub target_date: Option<Date>,
     pub achieved_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
 }
@@ -76,13 +78,14 @@ pub(super) struct ObjectiveRow {
     income_yield: Option<Decimal>,
     scenario_spread: Option<Decimal>,
     income_mode: Option<String>,
+    target_date: Option<Date>,
     achieved_at: Option<OffsetDateTime>,
     created_at: OffsetDateTime,
 }
 
 macro_rules! objective_columns {
     () => {
-        "id, kind, asset_class, target, monthly_contribution, real_return, inflation, reinvest_income, income_growth, income_yield, scenario_spread, income_mode, achieved_at, created_at"
+        "id, kind, asset_class, target, monthly_contribution, real_return, inflation, reinvest_income, income_growth, income_yield, scenario_spread, income_mode, target_date, achieved_at, created_at"
     };
 }
 pub(super) use objective_columns;
@@ -113,6 +116,7 @@ impl TryFrom<ObjectiveRow> for Objective {
                 .income_mode
                 .map(|m| IncomeMode::parse(&m).ok_or_else(|| decode_error(&m)))
                 .transpose()?,
+            target_date: row.target_date,
             achieved_at: row.achieved_at,
             created_at: row.created_at,
         })
@@ -127,6 +131,8 @@ pub struct NewObjective {
     pub target: Decimal,
     pub premises: ObjectivePremises,
     pub income_mode: Option<IncomeMode>,
+    /// O dia 1 do mês do prazo desejado.
+    pub target_date: Option<Date>,
 }
 
 /// O que o `PATCH` troca; o campo ausente fica como está e `Some(None)` volta
@@ -142,6 +148,7 @@ pub struct ObjectiveChanges {
     pub income_yield: Option<Option<Decimal>>,
     pub scenario_spread: Option<Option<Decimal>>,
     pub income_mode: Option<Option<IncomeMode>>,
+    pub target_date: Option<Option<Date>>,
 }
 
 /// De quem são os objetivos de um alcance, para o filtro
@@ -236,8 +243,8 @@ impl Store {
             "insert into objectives
                  (id, user_id, kind, asset_class, target, monthly_contribution, real_return,
                   inflation, reinvest_income, income_growth, income_yield, scenario_spread,
-                  income_mode, portfolio_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                  income_mode, portfolio_id, target_date)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
              returning ",
             objective_columns!()
         ))
@@ -255,6 +262,7 @@ impl Store {
         .bind(p.scenario_spread)
         .bind(new.income_mode.map(IncomeMode::as_str))
         .bind(portfolio)
+        .bind(new.target_date)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -286,7 +294,8 @@ impl Store {
                  income_growth = case when $13 then $14 else income_growth end,
                  income_yield = case when $15 then $16 else income_yield end,
                  scenario_spread = case when $17 then $18 else scenario_spread end,
-                 income_mode = case when $19 then $20 else income_mode end
+                 income_mode = case when $19 then $20 else income_mode end,
+                 target_date = case when $21 then $22 else target_date end
               where ",
             owner_filter!(),
             " and id = $3
@@ -313,6 +322,8 @@ impl Store {
         .bind(changes.scenario_spread.flatten())
         .bind(mode.is_some())
         .bind(mode.flatten())
+        .bind(changes.target_date.is_some())
+        .bind(changes.target_date.flatten())
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(Objective::try_from).transpose()?)

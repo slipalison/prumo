@@ -10,11 +10,13 @@ import {
   sampleDefaults,
   sampleIncomeObjective,
   sampleObjective,
+  sampleScenarios,
 } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { repeatedMarks } from "../../test/termMarks";
 import { HOW_TO_READ_KEY } from "../../lib/howToRead";
 import { server } from "../../test/server";
+import { ADVICE } from "../../test/riskPages";
 
 /** Troca o texto de um campo de taxa de uma vez (colar é o mesmo evento de digitar, sem uma volta por tecla). */
 async function fill(user: { clear: (e: Element) => Promise<void>; click: (e: Element) => Promise<void>; paste: (t: string) => Promise<void> }, input: HTMLElement, text: string) {
@@ -55,14 +57,17 @@ describe("Objetivos (Planejar)", () => {
     const bar = within(active).getByRole("progressbar", { name: "Progresso: Patrimônio total" });
     expect(bar).toHaveAttribute("aria-valuenow", "25");
     expect(bar.getAttribute("aria-valuetext")).toMatch(/R\$\s250\.000,00 de R\$\s1\.000\.000,00, 25,0%/);
-    // A frase do cenário base é o título do gráfico; as outras datas, uma lista de definição.
+    // Quanto falta é o ponto focal, em reais de hoje.
+    const missing = within(active).getByRole("region", { name: "Quanto falta" });
+    expect(missing).toHaveTextContent(/Faltam\s*R\$\s750\.000,00\s*em reais de hoje/);
+    // O título do cartão é a leitura em reais de hoje (decisão 5); as outras datas, uma lista de definição com a da época.
     expect(
-      within(active).getByRole("heading", { name: "Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4 meses).", level: 4 }),
+      within(active).getByRole("heading", { name: "Cenário base: a meta chega em mai/2032 (daqui a 5 anos e 6 meses).", level: 4 }),
     ).toBeInTheDocument();
     const dates = within(active).getByLabelText("Outras datas: Patrimônio total");
-    expect(dates).toHaveTextContent("Otimistamar/2030");
-    expect(dates).toHaveTextContent("Pessimistaset/2032");
-    expect(dates).toHaveTextContent("Poder de compra de hojemai/2032 no base");
+    expect(dates).toHaveTextContent("Otimistajan/2031");
+    expect(dates).toHaveTextContent("Pessimistanov/2034");
+    expect(dates).toHaveTextContent("Em reais da épocamar/2031 no base");
 
     const done = screen.getByRole("article", { name: "Valor em Fundos Imobiliários" });
     expect(within(done).getByRole("status")).toHaveTextContent("Concluído em 15/10/2026.");
@@ -74,6 +79,7 @@ describe("Objetivos (Planejar)", () => {
   });
 
   it("as premissas ficam numa linha à vista, e todas, com o número e a origem, no ⓘ", async () => {
+    const beyond = { state: "beyond", months: null, month: null, ceiling: null } as const;
     const { user } = await openObjectives([
       sampleObjective(),
       sampleObjective({
@@ -90,13 +96,16 @@ describe("Objetivos (Planejar)", () => {
           reinvest_income: false,
           reinvest_source: "informed",
         },
-        projection: { state: "beyond", months: null, month: null, ceiling: null },
+        projection: beyond,
+        scenarios: { ...sampleScenarios, base: { nominal: beyond, today: beyond } },
       }),
     ]);
     const first = await screen.findByRole("article", { name: "Patrimônio total" });
     const premises = within(first).getByRole("group", { name: "Premissas da conta: Patrimônio total" });
     // Uma linha: o aporte, a rentabilidade acima da inflação e o destino dos proventos.
-    expect(premises).toHaveTextContent(/^Premissas\s*R\$\s2\.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos$/);
+    expect(premises).toHaveTextContent(
+      /^Premissas\s*R\$\s2\.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano$/,
+    );
     // O resto, com o número e de onde vem cada uma, no ⓘ (todas continuam editáveis em "Editar").
     await user.click(within(first).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Patrimônio total" }));
     const tip = within(premises).getByRole("status");
@@ -112,27 +121,28 @@ describe("Objetivos (Planejar)", () => {
 
     const second = screen.getByRole("article", { name: "Valor em Criptomoedas" });
     const mine = within(second).getByRole("group", { name: "Premissas da conta: Valor em Criptomoedas" });
-    expect(mine).toHaveTextContent(/R\$\s500,00 por mês · 12,00% ao ano acima da inflação · proventos retirados todo mês/);
+    expect(mine).toHaveTextContent(/R\$\s500,00 por mês · 12,00% ao ano acima da inflação · proventos retirados todo mês · inflação/);
     await user.click(within(second).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Valor em Criptomoedas" }));
     const own = within(mine).getByRole("status");
     expect(own).toHaveTextContent(/Aporte:\s*R\$\s500,00 por mês \(sua\)/);
     expect(own).toHaveTextContent("Rentabilidade real: 12,00% ao ano (sua).");
     expect(own).toHaveTextContent("Proventos: retirados todo mês (sua).");
-    expect(within(second).getByText(/mais de 100 anos/)).toBeInTheDocument();
+    expect(within(second).getByRole("heading", { level: 4, name: /mais de 100 anos/ })).toBeInTheDocument();
   });
 
-  it("a leitura da curva tem o termo de reais da época e de hoje, e um só \"como ler\" vale para todas as curvas", async () => {
+  it("a leitura da curva tem o termo de reais da época e de hoje, e um \"como ler\" por desenho vale para todas as faixas", async () => {
     const { user } = await openObjectives([sampleObjective(), sampleIncomeObjective()]);
     const card = await screen.findByRole("article", { name: "Patrimônio total" });
     const term = within(card).getByRole("button", { name: "Leitura da curva" });
     await user.click(term);
     expect(within(card).getByText(/Reais de hoje descontam a inflação/)).toBeInTheDocument();
     expect(repeatedMarks()).toEqual([]);
-    // Um "como ler" para a página, embaixo dos cartões: o desenho é o mesmo em todos.
+    // Um "como ler" por desenho (as curvas e o "e se"), embaixo das faixas: é o mesmo em todas.
     const readings = document.querySelectorAll(".how-to-read");
-    expect(readings).toHaveLength(1);
-    expect(readings[0]).toHaveTextContent(/O que mede.*Como ler/);
-    expect(readings[0]?.textContent).not.toMatch(/\b(compre|evite|reduza|deveria|recomend|melhor)/i);
+    expect(readings).toHaveLength(2);
+    expect(readings[0]).toHaveTextContent(/O que mede.*Como ler.*traço em pé, o seu prazo/);
+    expect(readings[1]).toHaveTextContent(/O que mede.*Quanto aportar por mês.*Como ler.*a sua está marcada/);
+    for (const reading of readings) expect(reading.textContent).not.toMatch(ADVICE);
     // Desligado pelo botão do cabeçalho, some (não há "O seu número": o título do cartão já diz a data).
     await user.click(screen.getByRole("button", { name: "Como ler" }));
     expect(document.querySelectorAll(".how-to-read")).toHaveLength(0);
@@ -153,32 +163,53 @@ describe("Objetivos (Planejar)", () => {
     expect(within(card).getByText("estimativa", { exact: false })).toBeInTheDocument();
     expect(within(card).getByRole("progressbar").getAttribute("aria-valuetext")).toMatch(/pela estimativa/);
     const premises = within(card).getByRole("group", { name: "Premissas da conta: Renda mensal (média)" });
-    expect(premises).toHaveTextContent(/proventos reinvestidos, crescendo 0,00% ao ano acima da inflação$/);
+    expect(premises).toHaveTextContent(/proventos reinvestidos, crescendo 0,00% ao ano acima da inflação · inflação de 4,25% ao ano$/);
     await user.click(within(card).getByRole("button", { name: "Todas as premissas e de onde vem cada uma: Renda mensal (média)" }));
     expect(within(premises).getByRole("status")).toHaveTextContent("Crescimento dos proventos: 0,00% ao ano, acima da inflação.");
     expect(premises).not.toHaveTextContent("Rentabilidade real");
 
+    // Quanto falta na renda: a base dos 12 meses com o nome (até a média de 5 anos chegar), e o recebido ao lado.
+    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent(
+      /Faltam R\$\s1\.354,17 por mês, se repetir os 12 meses/,
+    );
+    expect(within(card).getByLabelText("Quanto falta em outras bases: Renda mensal (média)")).toHaveTextContent(
+      /Pelo recebido nos 12 meses fechadosfaltam R\$\s1\.598,00/,
+    );
+    // O dinheiro novo rende o que a carteira paga: aviso à vista.
+    expect(within(card).getByLabelText("Avisos das premissas: Renda mensal (média)")).toHaveTextContent(
+      "O dinheiro novo rende 7,90% ao ano: o que a carteira de hoje paga sobre o valor dela, se repetir os 12 meses.",
+    );
+
+    // Coberta pela conta, mas não pelo recebido: a folga, sem o bloco do prazo.
     const floor = screen.getByRole("article", { name: "Renda mensal (todo mês)" });
     expect(within(floor).getByText(/Pela estimativa, a renda de hoje já cobre a meta/)).toBeInTheDocument();
+    expect(within(floor).getByText(/Faltam R\$\s0,00, se repetir os 12 meses: a carteira já paga a meta/)).toBeInTheDocument();
+    expect(within(floor).queryByRole("region", { name: "Para chegar no prazo" })).not.toBeInTheDocument();
   });
 
   it("a curva troca de leitura e mostra os três cenários ao passar o ponteiro", async () => {
     const { user } = await openObjectives([sampleObjective()]);
     const card = await screen.findByRole("article", { name: "Patrimônio total" });
     const chart = within(card).getByRole("img");
+    // Reais de hoje é a primeira opção e a aberta (decisão 5).
+    const options = within(within(card).getByRole("group", { name: "Leitura da curva: Patrimônio total" })).getAllByRole("button");
+    expect(options.map((o) => o.textContent)).toEqual(["Reais de hoje", "Reais da época"]);
+    expect(options[0]).toHaveAttribute("aria-pressed", "true");
     // O resumo começa pela conclusão: a data que o ponto marca.
     expect(chart.getAttribute("aria-label")).toMatch(
-      /em reais da época: no cenário base, a meta de R\$\s1\smi chega em mar\/2031\. A curva vai de R\$\s250\smil hoje/,
+      /em reais de hoje: no cenário base, a meta de R\$\s1\smi chega em mai\/2032\. A curva vai de R\$\s250\smil hoje/,
     );
-    // O ponto do cruzamento traz a data do título; na leitura "Reais de hoje", a do poder de compra de hoje.
-    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mar/2031");
+    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mai/2032");
     // A tabela de ano em ano, para o leitor de tela.
     expect(within(card).getByRole("table", { name: /de ano em ano/ })).toBeInTheDocument();
 
-    await user.click(within(card).getByRole("button", { name: "Reais de hoje" }));
-    expect(within(card).getByRole("button", { name: "Reais de hoje" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/em reais de hoje: no cenário base, a meta de R\$\s1\smi chega em mai\/2032/);
-    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mai/2032");
+    await user.click(within(card).getByRole("button", { name: "Reais da época" }));
+    expect(within(card).getByRole("button", { name: "Reais da época" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/em reais da época: no cenário base, a meta de R\$\s1\smi chega em mar\/2031/);
+    expect(card.querySelector(".proj-chart__cross-label")).toHaveTextContent("mar/2031");
+    // O título segue a leitura; a lista traz a outra.
+    expect(within(card).getByRole("heading", { level: 4, name: /a meta chega em mar\/2031/ })).toBeInTheDocument();
+    expect(within(card).getByLabelText("Outras datas: Patrimônio total")).toHaveTextContent("Em reais de hojemai/2032 no base");
 
     const plot = within(card).getByTestId("projection-plot");
     vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({ left: 0, width: 200, top: 0, height: 150, right: 200, bottom: 150, x: 0, y: 0, toJSON: () => ({}) });
@@ -205,7 +236,7 @@ describe("Objetivos (Planejar)", () => {
     expect(card.querySelector(".proj-chart__cross")).toBeNull();
     expect(within(card).getByRole("img").getAttribute("aria-label")).toMatch(/a curva não chega à meta de R\$\s1\smi no período do gráfico/);
     expect(within(card).getByLabelText("Outras datas: Patrimônio total")).toHaveTextContent(
-      "Otimista e pessimistanão chegaPoder de compra de hojenão chega",
+      "Otimista e pessimistanão chegaEm reais da épocanão chega",
     );
   });
 
@@ -370,6 +401,7 @@ describe("Objetivos (Planejar)", () => {
           inflation: null,
           income_yield: null,
           scenario_spread: null,
+          target_date: null,
         },
       }),
     );

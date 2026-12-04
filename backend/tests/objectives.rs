@@ -13,16 +13,21 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use common::*;
 use prumo::domain::asset_class::AssetClass;
+use prumo::domain::income::YearMonth;
 use prumo::domain::income::{today_in_brazil, ObjectiveKind};
 use prumo::domain::performance::Quota;
 use prumo::domain::portfolio::{PortfolioId, Scope};
+use prumo::domain::projection::goal::{Measure, Premises, Start, TargetBasis};
+use prumo::domain::projection::need::required_contribution;
 use prumo::domain::projection::rates::{Expectation, Indicator, Period};
+use prumo::domain::projection::Scenario;
 use prumo::history::IndexCode;
 use prumo::history::{HistoryError, HistoryProvider, Series};
 use prumo::objectives::{record_achieved, record_achieved_for};
 use prumo::performance::Performance;
 use prumo::store::Snapshot;
 use prumo::store::{NewObjective, ObjectiveOwner, ObjectivePremises};
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
 use time::macros::format_description;
@@ -103,6 +108,9 @@ async fn objectives_contract() {
     return_premise_comes_from_the_best_source(&db, &dir).await;
     impact_of_a_contribution(&db, &dir).await;
     background_job_records_every_kind(&db, &dir).await;
+    deadline_and_the_contribution_it_asks(&db, &dir).await;
+    income_need_and_missing(&db, &dir).await;
+    an_older_version_works_on_the_new_column(&db).await;
 }
 
 async fn crud_validation_and_owner(db: &Database, dir: &tempfile_dir::Dir) {
@@ -981,6 +989,7 @@ fn new_objective(
         target: target.into(),
         premises: ObjectivePremises::default(),
         income_mode: None,
+        target_date: None,
     }
 }
 
@@ -1116,4 +1125,357 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
         .unwrap()
         .iter()
         .any(|o| o.id == later.id));
+}
+
+/// `AAAA-MM` daqui a `months` meses.
+fn month_ahead(months: i32) -> String {
+    YearMonth::of(today()).shift(months).label()
+}
+
+/// O prazo guardado e o "só para ver", e o aporte que ele pede: o mesmo
+/// número da conta inversa do domínio, e posto como premissa ele devolve o
+/// prazo como a data do cenário base em reais de hoje.
+async fn deadline_and_the_contribution_it_asks(db: &Database, dir: &tempfile_dir::Dir) {
+    let me = person(db, "obj-prazo@prumo.test", dir);
+    let other = person(db, "obj-prazo-outra@prumo.test", dir);
+    let deadline = month_ahead(120);
+
+    for (body, code) in [
+        (
+            json!({ "kind": "net_worth", "target": 10, "target_date": month_ahead(0) }),
+            "deadline_in_the_past",
+        ),
+        (
+            json!({ "kind": "net_worth", "target": 10, "target_date": "2020-01" }),
+            "deadline_in_the_past",
+        ),
+        (
+            json!({ "kind": "net_worth", "target": 10, "target_date": "2034-1" }),
+            "validation_failed",
+        ),
+        (
+            json!({ "kind": "net_worth", "target": 10, "target_date": "2034-12-01" }),
+            "validation_failed",
+        ),
+    ] {
+        let reply = post(&me.router, "/api/v1/objectives", body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.text
+        );
+        assert_eq!(reply.body["code"], code, "{}", reply.text);
+    }
+
+    let created = post(
+        &me.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 1000000, "monthly_contribution": 2400, "real_return": 5,
+                "inflation": 4, "scenario_spread": 2, "target_date": deadline }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    assert_eq!(created.body["target_date"], deadline.as_str());
+    // Carteira vazia: falta a meta inteira.
+    assert_eq!(created.body["missing"], 1000000.0);
+    assert_eq!(created.body["income_capacity_12m"], Value::Null);
+    // A curva vai até o prazo (o traço em pé) e até as datas do título, em reais de hoje.
+    let last = created.body["curve"]["points"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["months"]
+        .as_u64()
+        .unwrap();
+    assert!(last >= 120, "a curva para em {last}");
+    let pessimistic = &created.body["scenarios"]["pessimistic"]["today"];
+    if pessimistic["state"] == "eta" {
+        assert!(last >= pessimistic["months"].as_u64().unwrap());
+    }
+
+    let uri = format!("/api/v1/objectives/{id}/need");
+    let need = get(&me.router, &uri).await;
+    assert_eq!(need.status, StatusCode::OK, "{}", need.text);
+    let body = &need.body;
+    assert_eq!(body["measure"], "value");
+    assert_eq!(body["deadline"], deadline.as_str());
+    assert_eq!(body["deadline_source"], "saved");
+    assert_eq!(body["months"], 120);
+    assert_eq!(body["missing"], 1000000.0);
+    assert_eq!(body["target_nominal_today"], 675564.17);
+    assert_eq!(body["missing_nominal"], 675564.17);
+    // O mesmo número da conta do domínio, nos três cenários e nas duas leituras.
+    let premises = Premises {
+        monthly_contribution: 2400.0,
+        real_return: 0.05,
+        inflation: 0.04,
+        reinvest: true,
+        income_growth: 0.0,
+        income_yield: 0.0,
+        spread: 0.02,
+    };
+    let start = Start {
+        value: 0.0,
+        monthly_income: 0.0,
+    };
+    for (scenario, name) in [
+        (Scenario::Pessimistic, "pessimistic"),
+        (Scenario::Base, "base"),
+        (Scenario::Optimistic, "optimistic"),
+    ] {
+        for (basis, reading) in [
+            (TargetBasis::Today, "today"),
+            (TargetBasis::Nominal, "nominal"),
+        ] {
+            let expected =
+                required_contribution(start, 1e6, Measure::Value, &premises, scenario, basis, 120)
+                    .unwrap();
+            let got = &body["required_contribution"][name][reading];
+            assert_eq!(
+                got["amount"].as_f64().unwrap(),
+                expected.amount.to_f64().unwrap(),
+                "{name} {reading}"
+            );
+            assert_eq!(got["already_enough"], false);
+            assert_eq!(got["reason"], Value::Null);
+        }
+    }
+    let base_today = body["required_contribution"]["base"]["today"]["amount"]
+        .as_f64()
+        .unwrap();
+    let times = body["times_average"].as_f64().unwrap();
+    assert!((times - (base_today / 2400.0 * 100.0).round() / 100.0).abs() < 1e-9);
+    assert_eq!(body["sensitivity"]["lever"], "real_return");
+    let rates: Vec<f64> = body["sensitivity"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["rate_percent"].as_f64().unwrap())
+        .collect();
+    assert_eq!(rates, [0.0, 2.0, 4.0, 5.0, 6.0, 8.0]);
+    assert_eq!(body["sensitivity"]["rows"][3]["premise"], true);
+    let factors: Vec<f64> = body["months_by_contribution"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["monthly_contribution"].as_f64().unwrap())
+        .collect();
+    assert_eq!(factors, [1200.0, 2400.0, 3600.0, 4800.0]);
+    assert_eq!(body["assumptions"]["monthly_contribution"], 2400.0);
+
+    // Posto como premissa, o aporte do base devolve o prazo em reais de hoje.
+    let patched = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "monthly_contribution": base_today }),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.text);
+    assert_eq!(patched.body["scenarios"]["base"]["today"]["months"], 120);
+    assert_eq!(
+        patched.body["scenarios"]["base"]["today"]["month"],
+        deadline.as_str()
+    );
+    let again = get(&me.router, &uri).await;
+    assert_eq!(
+        again.body["required_contribution"]["base"]["today"]["already_enough"],
+        true
+    );
+    assert_eq!(again.body["times_average"], 1.0);
+
+    // "Só para ver": outro prazo na consulta não grava.
+    let closer = month_ahead(60);
+    let peek = get(&me.router, &format!("{uri}?deadline={closer}")).await;
+    assert_eq!(peek.status, StatusCode::OK, "{}", peek.text);
+    assert_eq!(peek.body["deadline"], closer.as_str());
+    assert_eq!(peek.body["deadline_source"], "query");
+    assert_eq!(peek.body["saved_deadline"], deadline.as_str());
+    assert_eq!(peek.body["months"], 60);
+    let list = get(&me.router, "/api/v1/objectives").await;
+    assert_eq!(objective(&list.body, &id)["target_date"], deadline.as_str());
+    for (query, code) in [
+        (month_ahead(0), "deadline_in_the_past"),
+        (month_ahead(-3), "deadline_in_the_past"),
+        ("amanha".to_owned(), "validation_failed"),
+    ] {
+        let reply = get(&me.router, &format!("{uri}?deadline={query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["code"], code, "{query}");
+    }
+    let unknown = get(&me.router, &format!("{uri}?prazo={closer}")).await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Guardar outro prazo e tirar o prazo.
+    let saved = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "target_date": closer }),
+    )
+    .await;
+    assert_eq!(saved.body["target_date"], closer.as_str());
+    let past = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "target_date": "2001-01" }),
+    )
+    .await;
+    assert_eq!(past.body["code"], "deadline_in_the_past");
+    let cleared = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "target_date": null, "target": 1000000 }),
+    )
+    .await;
+    assert_eq!(cleared.body["target_date"], Value::Null);
+    let without = get(&me.router, &uri).await;
+    assert_eq!(without.body["deadline"], Value::Null);
+    assert_eq!(without.body["deadline_source"], Value::Null);
+    assert_eq!(without.body["months"], Value::Null);
+    assert_eq!(without.body["required_contribution"], Value::Null);
+    assert_eq!(without.body["times_average"], Value::Null);
+    assert_eq!(without.body["target_nominal_today"], Value::Null);
+    assert!(without.body["sensitivity"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["required_contribution"].is_null() && r["eta"]["state"] == "eta"));
+
+    // Um prazo guardado que já passou (gravado antes de virar o mês).
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update objectives set target_date = date '2020-01-01' where id = $1::uuid")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let stale = get(&me.router, &uri).await;
+    assert_eq!(stale.status, StatusCode::OK, "{}", stale.text);
+    assert_eq!(stale.body["deadline"], "2020-01");
+    assert_eq!(stale.body["deadline_passed"], true);
+    assert_eq!(stale.body["required_contribution"], Value::Null);
+
+    // Só o dono.
+    assert_eq!(get(&other.router, &uri).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        get(
+            &me.router,
+            &format!("/api/v1/objectives/{}/need", uuid::Uuid::new_v4())
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// A meta de renda: quanto falta pela carteira de hoje, o recebido e o que a
+/// carteira paga, e a tabela "e se" pelo rendimento do dinheiro novo.
+async fn income_need_and_missing(db: &Database, dir: &tempfile_dir::Dir) {
+    let me = person(db, "obj-renda-prazo@prumo.test", dir);
+    let created = post(
+        &me.router,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 500, "monthly_contribution": 1500, "income_yield": 9.6,
+                "target_date": month_ahead(36) }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    // Nada recebido e nada estimado: falta a meta inteira.
+    assert_eq!(created.body["missing"], 500.0);
+    assert_eq!(created.body["income_received_closed"], 0.0);
+    assert_eq!(created.body["income_capacity_12m"], 0.0);
+    assert_eq!(created.body["income_months"], Value::Null);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let need = get(&me.router, &format!("/api/v1/objectives/{id}/need")).await;
+    assert_eq!(need.status, StatusCode::OK, "{}", need.text);
+    assert_eq!(need.body["measure"], "income_average");
+    assert_eq!(need.body["sensitivity"]["lever"], "income_yield");
+    let rows = need.body["sensitivity"]["rows"].as_array().unwrap();
+    let rates: Vec<f64> = rows
+        .iter()
+        .map(|r| r["rate_percent"].as_f64().unwrap())
+        .collect();
+    assert_eq!(rates, [4.0, 6.0, 8.0, 9.6, 10.0, 12.0]);
+    // O capital à vista: 12 × 500 ÷ 9,6% = 62.500.
+    assert_eq!(rows[3]["capital"], 62500.0);
+    assert_eq!(rows[3]["premise"], true);
+    assert!(
+        need.body["required_contribution"]["base"]["today"]["amount"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+
+    // Todo mês: o recebido é o menor mês (nada recebido, `null`) e os 12
+    // meses do calendário.
+    let floor = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "income_mode": "floor", "income_yield": 0 }),
+    )
+    .await;
+    assert_eq!(floor.status, StatusCode::OK, "{}", floor.text);
+    assert_eq!(floor.body["income_received_closed"], Value::Null);
+    assert_eq!(floor.body["income_months"].as_array().unwrap().len(), 12);
+    let need = get(&me.router, &format!("/api/v1/objectives/{id}/need")).await;
+    assert_eq!(need.body["measure"], "income_floor");
+    // Rendimento zero: aporte não compra renda.
+    let base = &need.body["required_contribution"]["base"]["today"];
+    assert_eq!(base["amount"], Value::Null);
+    assert_eq!(base["reason"], "no_yield");
+    assert_eq!(need.body["times_average"], Value::Null);
+}
+
+/// A versão anterior não conhece `target_date`: grava objetivos sem ela (a
+/// coluna é opcional) e lê pela lista de colunas de antes, com ou sem prazo
+/// gravado pela versão nova.
+async fn an_older_version_works_on_the_new_column(db: &Database) {
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let user = db
+        .store
+        .ensure_user("obj-versao-anterior@prumo.test")
+        .await
+        .unwrap();
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "insert into objectives
+             (id, user_id, kind, asset_class, target, monthly_contribution, real_return,
+              inflation, reinvest_income, income_growth, income_yield, scenario_spread,
+              income_mode, portfolio_id)
+         values ($1, $2, 'net_worth', null, 1000, null, null, null, null, null, null, null,
+                 null, $2)",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("update objectives set target_date = date '2040-06-01' where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let rows: Vec<(uuid::Uuid, String, rust_decimal::Decimal)> = sqlx::query_as(
+        "select id, kind, target from objectives where user_id = $1 order by created_at",
+    )
+    .bind(user)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    let read = db
+        .store
+        .objectives(&Scope::One(PortfolioId(user)))
+        .await
+        .unwrap();
+    assert_eq!(
+        read[0].target_date,
+        Some(time::macros::date!(2040 - 06 - 01))
+    );
+    // O dia fora do 1º não entra.
+    let wrong = sqlx::query("update objectives set target_date = date '2040-06-15' where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await;
+    assert!(wrong.is_err());
 }

@@ -22,7 +22,7 @@ import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
-import { demoObjectivesHandler } from "./demoObjectivesDesign";
+import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
@@ -639,6 +639,7 @@ export const demoHandlers: HttpHandler[] = [
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
   demoObjectivesHandler,
+  demoNeedHandler,
   sampleProjectionHandler,
   http.post("/api/v1/objectives/impact", () => HttpResponse.json({ objectives: [sampleImpact()] })),
   ...demoFundPropertiesHandlers,

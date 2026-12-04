@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { incomeKeys } from "./incomeQueries";
 import { objectivesApi, objectivesKeys } from "./objectives";
 import type { CreateObjectiveRequest, ImpactItem, UpdateObjectiveRequest } from "./objectivesTypes";
@@ -19,6 +19,21 @@ export function useObjectiveImpact(items: ImpactItem[]) {
     queryFn: () => objectivesApi.impact(items),
     enabled: items.length > 0,
     retry: false,
+  });
+}
+
+/**
+ * Quanto falta e o aporte para o prazo de um objetivo. `deadline` é o mês "só
+ * para ver" (sem gravar); `null` usa o guardado. Mantém a resposta anterior
+ * enquanto a nova chega, para o bloco não piscar ao trocar o mês.
+ */
+export function useObjectiveNeed(id: string, deadline: string | null, enabled = true) {
+  return useQuery({
+    queryKey: objectivesKeys.need(id, deadline),
+    queryFn: () => objectivesApi.need(id, deadline),
+    enabled,
+    retry: false,
+    placeholderData: keepPreviousData,
   });
 }
 

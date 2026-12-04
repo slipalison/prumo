@@ -72,6 +72,17 @@ impl ApiError {
         }
     }
 
+    /// O prazo de um objetivo no mês de hoje ou antes: não há aporte que
+    /// chegue a tempo.
+    pub fn deadline_in_the_past(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            code: "deadline_in_the_past",
+            title: "O prazo precisa ser depois do mes de hoje",
+            detail: detail.into(),
+        }
+    }
+
     pub fn not_found() -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
@@ -167,6 +178,10 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(ApiError::not_found().status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            ApiError::deadline_in_the_past("x").status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
         assert_eq!(
             ApiError::exceeds_position("x").status,
             StatusCode::UNPROCESSABLE_ENTITY

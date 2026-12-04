@@ -105,3 +105,246 @@
   flex-direction: column;
   gap: 2px;
 }
+
+/*
+ * A faixa de um objetivo em andamento (telas-f1 § 1): largura inteira, um por
+ * linha. Em cima, quanto falta, quando chega e o aporte para o prazo, na mesma
+ * coluna em toda faixa (os "faltam" se leem de cima para baixo); embaixo, o
+ * "e se", as premissas e os avisos. O DOM segue a ordem da leitura em toda
+ * largura; só a grade muda.
+ */
+.objective-bands {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.objective-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--pad-panel);
+  container-type: inline-size;
+}
+
+.objective-band__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.objective-card__actions-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+/* Celular: falta → quando → prazo, uma coluna. */
+.objective-band__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+/* De 768 a 1199 de conteúdo: falta e prazo lado a lado, a curva na largura inteira embaixo. */
+@container (min-width: 720px) {
+  .objective-band__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "missing deadline"
+      "when when";
+  }
+
+  .objective-band__missing {
+    grid-area: missing;
+  }
+
+  .objective-band__when {
+    grid-area: when;
+  }
+
+  .objective-band__deadline {
+    grid-area: deadline;
+  }
+}
+
+/* Largo: as três perguntas lado a lado, a curva com mais espaço. */
+@container (min-width: 1100px) {
+  .objective-band__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-areas: "missing when deadline";
+  }
+}
+
+.objective-band__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* O rótulo de cada bloco: pequeno, em caixa alta, um tom abaixo; a conclusão é o título logo abaixo. */
+.objective-band__kicker {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.objective-band__lead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* "Faltam R$ 750.000,00": o maior número da faixa, o ponto focal. */
+.objective-band__amount {
+  color: var(--gold-text);
+  font-family: var(--font-display);
+  font-size: var(--text-4xl);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.objective-band__amount--sentence {
+  font-size: var(--text-2xl);
+}
+
+.objective-band__note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.objective-band__covered {
+  margin: 0;
+  font-weight: 600;
+}
+
+.objective-band__title {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.objective-band__field {
+  gap: 4px;
+}
+
+.objective-band__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  min-height: 1.5em;
+  font-size: var(--text-sm);
+}
+
+.objective-band__look,
+.objective-band__saved {
+  color: var(--text-subtle);
+}
+
+.objective-band__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.objective-band__failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.objective-band__failure p {
+  margin: 0;
+}
+
+.objective-band__whatif {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* As duas tabelas "e se" lado a lado quando cabem; no celular, uma embaixo da outra. */
+.objective-band__tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@container (min-width: 900px) {
+  .objective-band__tables {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* Os cabeçalhos das colunas quebram em duas linhas: as três colunas cabem em 390 px sem rolar de lado. */
+.objective-whatif .data-table thead th {
+  white-space: normal;
+}
+
+@container (max-width: 480px) {
+  .objective-whatif .data-table th,
+  .objective-whatif .data-table td {
+    padding-inline: var(--space-1);
+  }
+}
+
+/* No celular, a faixa gasta menos borda: as tabelas "e se" dentro dela ganham a largura. */
+@container page (max-width: 520px) {
+  .objective-band {
+    padding: var(--space-3);
+  }
+}
+
+.objective-band__foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.objective-warnings {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.objective-warnings__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.objective-warnings__item svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+/* Uma lista longa (os meses abaixo da meta): o valor desce para a linha de baixo e se lê da esquerda. */
+.objective-premises__row.objective-premises__row--list {
+  flex-direction: column;
+}
+
+.objective-premises__row.objective-premises__row--list dd {
+  text-align: start;
+}

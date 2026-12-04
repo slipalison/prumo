@@ -324,3 +324,32 @@
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--space-3);
 }
+
+/* O prazo: um traço em pé na cor de referência (a mesma da meta), tracejado
+   e com o nome escrito no topo; a cor nunca vai sozinha. */
+.proj-chart__deadline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px dashed var(--chart-reference);
+  pointer-events: none;
+}
+
+.proj-chart__deadline-label {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  padding: 0 4px;
+  color: var(--chart-reference);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: var(--proj-halo);
+}
+
+/* Perto da borda direita, o nome vai para o lado de dentro do traço. */
+.proj-chart__deadline.is-end .proj-chart__deadline-label {
+  right: 4px;
+  left: auto;
+}

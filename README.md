@@ -98,13 +98,17 @@ comprar para a carteira ficar o mais perto possível das suas metas.
 - **Lucro total** — na Carteira: ganho de capital (realizado + não realizado)
   mais os proventos recebidos. O que falta saber (preço médio, cotação) deixa o
   número marcado como parcial, sem estimativa.
-- **Objetivos** — em Ajustes: um patrimônio total, um valor numa classe
+- **Objetivos** — em Planejar: um patrimônio total, um valor numa classe
   ("R$ 1 milhão", "R$ 100 mil em FIIs") ou uma renda por mês ("quando a renda
-  cobre R$ 3 mil", pela média ou pelo pior mês de 12). Cada um mostra o
-  progresso e **quando chega em três cenários** (pessimista, base, otimista),
-  com a curva projetada e a faixa num gráfico, e com a meta lida de dois
-  jeitos: o número que você digitou e o mesmo número com o poder de compra de
-  hoje. **A conta fica sempre à vista e é editável**: aporte (a média real das
+  cobre R$ 3 mil", pela média ou pelo pior mês de 12), com um **prazo**
+  opcional. Cada um mostra **quanto falta**, o progresso e **quando chega em
+  três cenários** (pessimista, base, otimista), com a curva projetada, a faixa
+  e o prazo num gráfico, e com a meta lida de dois jeitos: com o poder de
+  compra de hoje (o título) e o número fixo, que a inflação come (reais da
+  época, ao lado). Com prazo, **quanto aportar por mês para chegar lá** nos
+  três cenários (trocar o mês mostra outro prazo sem gravar), e tabelas "e
+  se" com outras rentabilidades (na renda, outros rendimentos do dinheiro
+  novo) e outros aportes. **A conta fica sempre à vista e é editável**: aporte (a média real das
   suas compras nos últimos 12 meses), rentabilidade acima da inflação (a da
   carteira em Desempenho menos o IPCA), inflação (o IPCA esperado pelo Focus do
   Banco Central), proventos reinvestidos ou não, crescimento e rendimento dos

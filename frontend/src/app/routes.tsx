@@ -322,8 +322,8 @@ export const NAV_AREAS = [
       {
         id: "objetivos",
         label: "Objetivos",
-        description: "Quanto você quer ter ou receber por mês, e quando chega em três cenários, com as premissas à vista.",
-        keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira", "aposentadoria", "liberdade financeira"],
+        description: "Quanto você quer ter ou receber por mês: quanto falta, quando chega em três cenários e quanto aportar por mês para chegar no prazo, com as premissas à vista.",
+        keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira", "aposentadoria", "liberdade financeira", "prazo", "quanto aportar", "quanto falta", "sensibilidade"],
         Screen: ObjectivesScreen,
       },
       {

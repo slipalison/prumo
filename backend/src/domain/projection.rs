@@ -9,6 +9,8 @@
 //!   CDI, FII de tijolo com o IPCA, o resto pela média do que pagou).
 //! - [`goal`]: a simulação mês a mês dos objetivos (patrimônio, classe e renda
 //!   mensal), em reais de hoje, com a data em cada cenário.
+//! - [`need`]: a conta inversa: quanto falta, o aporte por mês para chegar
+//!   num prazo e a tabela "e se".
 //! - [`progress`]: o progresso da meta de renda na média e no piso (o menor
 //!   mês de 12).
 //!
@@ -19,6 +21,7 @@
 
 pub mod goal;
 pub mod income;
+pub mod need;
 pub mod progress;
 pub mod rates;
 

@@ -24,7 +24,7 @@ export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
       title="Seus objetivos"
       className="plan-objectives"
       infoLabel="Sobre as datas dos objetivos"
-      info="A data é a do cenário base, uma conta com as premissas de cada objetivo (as principais no ⓘ dele; todas, com o pessimista e o otimista, em Planejar › Objetivos). É um cenário, não uma promessa."
+      info="A data é a do cenário base com a meta em reais de hoje (o poder de compra de agora), com a da meta como número fixo, em reais da época, ao lado; uma conta com as premissas de cada objetivo (as principais no ⓘ dele; todas, com o pessimista e o otimista, em Planejar › Objetivos). É um cenário, não uma promessa."
       actions={
         <a className="link-btn" href="#/planejar/objetivos">
           Trocar premissas
@@ -44,7 +44,7 @@ function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
   const money = useMoney();
   const name = objectiveName(entry);
   const lines = assumptionLines(entry.assumptions, money);
-  const { projection } = entry;
+  const { projection, projection_today: today } = entry;
   const completes = projection.state === "reached";
   const pace =
     entry.assumptions.contribution_source === "ledger"
@@ -80,12 +80,13 @@ function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
         </p>
       )}
       {!completes &&
-        (projection.state === "eta" ? (
+        (today.state === "eta" ? (
           <p>
-            Com aportes {pace}, a meta chega em <strong>{formatMonth(projection.month)}</strong>.
+            Com aportes {pace}, a meta chega em <strong>{formatMonth(today.month)}</strong> em reais de hoje
+            {projection.state === "eta" && <span className="muted"> ({formatMonth(projection.month)} em reais da época)</span>}.
           </p>
         ) : (
-          <p>{projectionText(projection, money)}</p>
+          <p>{projectionText(today, money)}</p>
         ))}
     </li>
   );
