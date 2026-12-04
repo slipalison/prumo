@@ -209,7 +209,8 @@ function reachedSummary(data: StrategiesResponse, money: Money): string {
   const slack = surplusTail(data, money).replace(", com folga de", ",");
   const twelve = data.missing_12m !== null && data.missing_12m > 0 ? ` (se repetir os 12 meses, faltariam ${money.brl(data.missing_12m)})` : "";
   const lead = receivedClause(data, money);
-  const head = `${lead.charAt(0).toUpperCase()}${lead.slice(1)}; os ativos que você já tem pagariam ${forecast} ${perMonth(data)} pela média de até 5 anos${slack ? `${slack} acima da meta` : ""}${twelve}, então nenhum caminho precisa de capital a mais`;
+  const above = slack ? slack + " acima da meta" : "";
+  const head = `${lead.charAt(0).toUpperCase()}${lead.slice(1)}; os ativos que você já tem pagariam ${forecast} ${perMonth(data)} pela média de até 5 anos${above}${twelve}, então nenhum caminho precisa de capital a mais`;
   const eta = data.reached_received ? "" : receivedEtaTail(data);
   return `${head}${eta}. Os ${count} caminhos mostram o efeito de um aporte na meta da carteira e na renda.`;
 }
