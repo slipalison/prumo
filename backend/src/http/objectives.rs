@@ -908,10 +908,20 @@ impl<'a> Evaluator<'a> {
             nominal: projection(scenario, TargetBasis::Nominal),
             today: projection(scenario, TargetBasis::Today),
         };
+        // O desenho vai até a data mais distante que a tela cita (as do título,
+        // em reais de hoje, e as da época ao lado) e até o prazo guardado, que
+        // tem o traço em pé.
+        let deadline = objective
+            .target_date
+            .map(|d| months_until(YearMonth::of(self.today), YearMonth::of(d)))
+            .and_then(|n| u32::try_from(n).ok().filter(|n| *n > 0))
+            .map_or(Eta::Reached, Eta::In);
         let horizon = chart_horizon(&[
             eta(Scenario::Base, TargetBasis::Nominal),
             eta(Scenario::Base, TargetBasis::Today),
             eta(Scenario::Pessimistic, TargetBasis::Nominal),
+            eta(Scenario::Pessimistic, TargetBasis::Today),
+            deadline,
         ]);
         let month_zero = YearMonth::of(self.today);
         let points = curve(start, measure, &premises, horizon, chart_step(horizon))

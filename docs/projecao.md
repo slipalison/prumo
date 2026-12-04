@@ -198,10 +198,11 @@ depende da primeira e a renda só do segundo, então o otimista nunca chega
 depois do base (testado por propriedade). O aporte, a inflação e o rendimento
 são os mesmos nos três.
 
-**A curva:** do mês de hoje até a data mais distante entre o base (nas duas
-leituras) e o pessimista em reais da época, mais um ano, de 2 a 50 anos (20 sem
-data nenhuma), com até ~120 pontos; cada ponto traz os três cenários nas duas
-leituras. A tela troca a leitura num botão, e em cada uma a meta é uma linha
+**A curva:** do mês de hoje até a data mais distante entre o base e o
+pessimista (nas duas leituras) e o prazo guardado, mais um ano, de 2 a 50 anos
+(20 sem data nenhuma), com até ~120 pontos; cada ponto traz os três cenários nas
+duas leituras. O prazo é um traço em pé com o mês escrito. A tela troca a
+leitura num botão (reais de hoje primeiro), e em cada uma a meta é uma linha
 reta: o cruzamento é a data daquela leitura, marcado com um ponto e o mês (a
 data vem da resposta, não de uma conta da tela sobre os pontos, que vêm de
 `step` em `step` meses).

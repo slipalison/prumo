@@ -3728,7 +3728,8 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
   hoje).
 - `curve`: o que o objetivo mede (`value`, `income_average` ou
   `income_floor`), de hoje até um ano depois da data mais distante entre o
-  base e o pessimista (de 2 a 50 anos; 20 sem data), com até ~120 pontos; cada
+  base, o pessimista (nas duas leituras) e o prazo guardado (de 2 a 50 anos;
+  20 sem data), com até ~120 pontos; cada
   ponto com os três cenários em reais da época (`low`, `base`, `high`) e de
   hoje (`*_today`).
 - `defaults`: os padrões para quem não informou (o rendimento é o da carteira;

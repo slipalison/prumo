@@ -1181,6 +1181,19 @@ async fn deadline_and_the_contribution_it_asks(db: &Database, dir: &tempfile_dir
     // Carteira vazia: falta a meta inteira.
     assert_eq!(created.body["missing"], 1000000.0);
     assert_eq!(created.body["income_capacity_12m"], Value::Null);
+    // A curva vai até o prazo (o traço em pé) e até as datas do título, em reais de hoje.
+    let last = created.body["curve"]["points"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["months"]
+        .as_u64()
+        .unwrap();
+    assert!(last >= 120, "a curva para em {last}");
+    let pessimistic = &created.body["scenarios"]["pessimistic"]["today"];
+    if pessimistic["state"] == "eta" {
+        assert!(last >= pessimistic["months"].as_u64().unwrap());
+    }
 
     let uri = format!("/api/v1/objectives/{id}/need");
     let need = get(&me.router, &uri).await;
