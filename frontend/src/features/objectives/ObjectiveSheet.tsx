@@ -19,6 +19,7 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent, parseDecimal } from "../../lib/format";
 import { formatPoints, inflationSourceText, objectiveName, percentToField, returnDefaultText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { currentMonth, deadlineError } from "./needStory";
 
 /** As taxas que a folha aceita, em % ao ano (os mesmos limites do servidor). */
 type RateKey = "real_return" | "inflation" | "income_growth" | "income_yield" | "scenario_spread";
@@ -67,6 +68,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     class: useId(),
     mode: useId(),
     target: useId(),
+    targetHint: useId(),
+    deadline: useId(),
     ownContribution: useId(),
     contribution: useId(),
     reinvest: useId(),
@@ -77,6 +80,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
   const [assetClass, setAssetClass] = useState<AssetClass>("br_reits");
   const [mode, setMode] = useState<IncomeMode>("average");
   const [target, setTarget] = useState(0);
+  const [deadline, setDeadline] = useState("");
+  const [deadlineTouched, setDeadlineTouched] = useState(false);
   const [ownContribution, setOwnContribution] = useState(false);
   const [contribution, setContribution] = useState(0);
   const [keepIncome, setKeepIncome] = useState(false);
@@ -94,6 +99,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     setAssetClass(objective?.asset_class ?? "br_reits");
     setMode(objective?.income_mode ?? "average");
     setTarget(objective?.target ?? 0);
+    setDeadline(objective?.target_date ?? "");
+    setDeadlineTouched(false);
     setOwnContribution((p?.monthly_contribution ?? null) !== null);
     setContribution(p?.monthly_contribution ?? 0);
     setKeepIncome(p?.reinvest_income === false);
@@ -117,7 +124,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
   const checks = Object.fromEntries(shown.map((key) => [key, parseRate(key, rates[key])])) as Partial<
     Record<RateKey, ReturnType<typeof parseRate>>
   >;
-  const valid = target > 0 && shown.every((key) => !checks[key]?.error);
+  const deadlineProblem = deadline === "" ? null : deadlineError(deadline, currentMonth());
+  const valid = target > 0 && deadlineProblem === null && shown.every((key) => !checks[key]?.error);
   const pending = create.isPending || update.isPending;
   const error = create.error ?? update.error;
 
@@ -146,6 +154,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
         reinvest_income: keepIncome ? false : null,
         ...Object.fromEntries(shown.map((key) => [key, value(key)])),
         ...(income ? { income_mode: mode } : {}),
+        target_date: deadline === "" ? null : deadline,
       };
       update.mutate({ id: objective.id, body }, done("Objetivo salvo."));
       return;
@@ -161,6 +170,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
       target,
       ...(kind === "class_value" ? { asset_class: assetClass } : {}),
       ...(income ? { income_mode: mode } : {}),
+      ...(deadline === "" ? {} : { target_date: deadline }),
       ...(ownContribution ? { monthly_contribution: contribution } : {}),
       ...(keepIncome ? { reinvest_income: false } : {}),
       ...informed,
@@ -233,8 +243,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
             </select>
             <span className="field__hint">
               {mode === "floor"
-                ? "A meta só conta quando o pior mês de 12 seguidos chega ao valor."
-                : "A meta conta pela média: um mês fraco é compensado por um forte."}
+                ? "Todo mês: o menor mês do ano precisa chegar à meta. A meta só conta quando o pior mês de 12 seguidos chega ao valor."
+                : "Média por mês: a soma do ano ÷ 12. Um mês fraco é compensado por um forte."}
             </span>
           </div>
         )}
@@ -246,6 +256,34 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           onChange={setTarget}
           focusOnMount={!money.hidden}
         />
+        <p id={ids.targetHint} className="field__hint objective-form__hint">
+          Em reais de hoje: o poder de compra de agora. A leitura em reais da época aparece ao lado, na tela.
+        </p>
+
+        <div className="field">
+          <label htmlFor={ids.deadline} className="field__label">
+            Prazo (opcional)
+          </label>
+          <input
+            id={ids.deadline}
+            type="month"
+            className="text-input"
+            value={deadline}
+            aria-invalid={deadlineTouched && deadlineProblem ? true : undefined}
+            aria-describedby={`${ids.deadline}-hint`}
+            onChange={(event) => setDeadline(event.currentTarget.value)}
+            onBlur={() => setDeadlineTouched(true)}
+          />
+          <span
+            id={`${ids.deadline}-hint`}
+            className={deadlineTouched && deadlineProblem ? "rule-row__error" : "field__hint"}
+            role={deadlineTouched && deadlineProblem ? "alert" : undefined}
+          >
+            {deadlineTouched && deadlineProblem
+              ? deadlineProblem
+              : "Com um prazo, o Prumo mostra quanto aportar por mês para chegar lá, em três cenários."}
+          </span>
+        </div>
 
         <fieldset className="objective-form__premise">
           <legend className="field__label">Aporte por mês, em reais de hoje</legend>

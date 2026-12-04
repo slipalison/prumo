@@ -10,6 +10,7 @@ import { useMoney } from "../../lib/privacy";
 import { chartDraw } from "../../lib/motion";
 import { useEntrance } from "../../lib/useEntrance";
 import { crossingPoint, curveSummary, labelLayout } from "./objectivesStory";
+import { deadlinePoint } from "./needStory";
 import "./projection.css";
 
 export type CurveBasis = "nominal" | "today";
@@ -29,6 +30,8 @@ type ProjectionChartProps = {
    * hoje): o ponto onde a linha do base cruza a meta, com o mês escrito.
    */
   eta: Projection | null;
+  /** O prazo, `AAAA-MM`: um traço em pé com o nome, quando cai dentro da curva. */
+  deadline?: string | null;
 };
 
 const W = 640;
@@ -94,7 +97,7 @@ function yearly(points: CurvePoint[]): number[] {
  * tela tem o resumo, que começa pela conclusão, e uma tabela de ano em ano;
  * cada valor passa pelo "ocultar valores".
  */
-export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: Readonly<ProjectionChartProps>) {
+export function ProjectionChart({ curve, target, basis, perMonth, name, eta, deadline = null }: Readonly<ProjectionChartProps>) {
   const money = useMoney();
   const enter = useEntrance();
   const uid = useId();
@@ -125,12 +128,14 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
   const readingLabel = basis === "nominal" ? "em reais da época" : "em reais de hoje";
   const crossing = crossingPoint(points, eta);
   const layout = labelLayout(crossing, (values.base[0] ?? 0) >= target);
+  const limit = deadlinePoint(points, deadline);
   const targetTop = `${(targetY / H) * 100}%`;
   const scrubAt = hover ?? count - 1;
   const scrubPoint = points[scrubAt];
   const scrubText = scrubPoint
     ? `${formatMonth(scrubPoint.month)}: Otimista ${fmt(values.high[scrubAt] ?? 0)}; Base ${fmt(values.base[scrubAt] ?? 0)}; Pessimista ${fmt(values.low[scrubAt] ?? 0)}`
     : "";
+  const deadlineNote = limit ? ` O traço em pé marca o seu prazo, ${limit.month}.` : "";
   const summary =
     first && last
       ? curveSummary({
@@ -144,7 +149,7 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
           endMonth: formatMonth(last.month),
           low: fmt(values.low[count - 1] ?? 0),
           high: fmt(values.high[count - 1] ?? 0),
-        })
+        }) + deadlineNote
       : `${name}: sem curva.`;
 
   return (
@@ -205,6 +210,16 @@ export function ProjectionChart({ curve, target, basis, perMonth, name, eta }: R
           <span className={cx("proj-chart__target-label chart-fade", `is-${layout.target}`)} style={{ top: targetTop }} aria-hidden="true">
             Meta
           </span>
+          {limit && (
+            <span
+              className={cx("proj-chart__deadline chart-fade", limit.fraction > 0.75 && "is-end")}
+              style={{ left: `${limit.fraction * 100}%` }}
+              aria-hidden="true"
+              data-testid="projection-deadline"
+            >
+              <span className="proj-chart__deadline-label">Prazo {limit.month}</span>
+            </span>
+          )}
           {crossing && (
             <>
               {/* O ponto surge quando o traço o alcança: a posição dele é a fração do desenho. */}

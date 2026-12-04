@@ -2434,8 +2434,8 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    foi ("Meta atingida em 05/10/2026"). A explicação da base vai no ⓘ. Sem nada
    recebido ainda, a barra usa a **estimativa** e fica listrada, com a etiqueta
    "estimativa" ao lado do número: o desenho muda, não só a cor. Sob a barra,
-   uma linha com a data do cenário base e a faixa ("Cenário base: mar/2031.
-   Faixa: …") e o link "Ver projeção e premissas" para Objetivos; se a consulta
+   uma linha com a data do cenário base em reais de hoje e a faixa ("Cenário
+   base, em reais de hoje: mai/2032. Faixa: …") e o link "Ver projeção e premissas" para Objetivos; se a consulta
    falha, a linha some.
 2. **Três números** (`StatStrip` na coluna estreita, em duas linhas da altura
    da meta): **Recebido em 12 meses** na linha inteira (o fato, em dourado; na
@@ -2683,58 +2683,93 @@ Na tela **Aportar**:
 Página de Planejar (`#/planejar/objetivos`, uma linha em `NAV_AREAS`; antes, uma seção de Ajustes):
 patrimônio total, valor numa classe e a meta de renda mensal (a mesma da tela
 Renda, que também a mostra; uma linha sob o título aponta para lá). O título
-leva o resumo "Cenários com premissas à vista, não promessa" e o método no ⓘ.
-Método inteiro em [`projecao.md`](projecao.md).
+leva o resumo (`pageSummary`, `features/objectives/needStory.ts`): com algum
+prazo, "Com o aporte de hoje, 1 de 2 objetivos com prazo chega a tempo no
+cenário base."; sem prazo, "Cenários com premissas à vista, não promessa. Com um
+prazo, cada objetivo mostra quanto aportar por mês para chegar lá." O método fica
+no ⓘ, inteiro em [`projecao.md`](projecao.md).
 
-- **Em andamento**: um cartão por objetivo, em grade (`Grid auto`, 340 px:
-  três por linha em 1440, um no celular), com o nome ("Patrimônio total",
-  "Valor em Fundos Imobiliários", "Renda mensal (média)" ou "Renda mensal
-  (todo mês)"), a meta ("R$ 3.000 por mês" na renda), a barra de progresso
-  (`role="progressbar"`, com "R$ 250 mil de R$ 1 mi, 25,0%" para o leitor de
-  tela; na renda, a etiqueta "estimativa" ou "recebido" ao lado do número) e:
-  - a frase do **cenário base** como **título do gráfico** (um `h4` no
-    cartão): "Cenário base: a meta chega em mar/2031 (daqui a 4 anos e 4
-    meses).";
-  - a **curva** (`ProjectionChart`, SVG próprio): a linha do base em dourado,
-    a faixa do pessimista ao otimista no mesmo tom transparente e a meta
-    tracejada na cor de referência (`--chart-reference`) com o nome "Meta" na
-    própria linha (no começo, onde a curva ainda não chegou). Um **ponto
-    dourado** marca onde a linha do base cruza a meta, com o mês escrito ao
-    lado: é a data do título em "Reais da época" e a do poder de compra de hoje
-    em "Reais de hoje" (dois botões segmentados trocam a leitura, cada uma com
-    a sua curva e a meta na mesma altura). A data do ponto é a do servidor, a
-    mesma conta da curva (`projecao.md`, "A curva"), posta na escala dos pontos
-    por `features/objectives/objectivesStory.ts`; o texto fica do lado em que a
-    linha do base não passa. Sem data (mais de 100 anos, não chega), sem ponto.
-    O eixo vai de R$ 0 a um teto redondo (`niceScale`, três intervalos, para o
-    formato compacto não arredondar o teto); o ponteiro mostra o mês e os três
-    cenários; o leitor de tela tem um resumo que começa pela conclusão ("no
-    cenário base, a meta de R$ 1 mi chega em mar/2031") e uma tabela de ano em
-    ano; a legenda dá nome ao base e à faixa (a meta já tem o nome na linha);
-  - as **outras datas** numa lista de definição, como as premissas: "Otimista
-    mar/2030", "Pessimista set/2032" (uma linha só, "Otimista e pessimista",
-    quando caem no mesmo mês) e "Poder de compra de hoje mai/2032 no base";
-  - as **premissas em uma linha à vista** (decisão do dono, 2026-12-01), por
-    `premiseSummary` (`objectivesStory.ts`): "R$ 2.400,00 por mês · 5,10% ao
-    ano acima da inflação · proventos reinvestidos" (na renda, "proventos
-    reinvestidos, crescendo 0,00% ao ano acima da inflação"). **Todas** as
-    premissas — aporte, rentabilidade real, inflação, proventos, crescimento
-    dos proventos, rendimento do dinheiro novo e a amplitude dos cenários —,
-    com o valor, "(sua)" quando a pessoa informou e de onde vem cada uma (o
-    livro, o Desempenho menos o IPCA, o Focus com os anos e a data da pesquisa,
-    o padrão), ficam no ⓘ "Todas as premissas e de onde vem cada uma", ao lado
-    do rótulo. Todas continuam editáveis em "Editar", como antes. Com três
-    objetivos, eram 18 linhas de premissa à vista; agora são três.
-  - **"Leitura da curva"** (o termo `real-nominal` do glossário) antes do
-    seletor "Reais da época × Reais de hoje": o seletor mais difícil do app
-    ganhou a explicação ao lado. Um só **"como ler"** para as curvas da página,
-    embaixo dos cartões em andamento (o desenho é o mesmo em todos; repetir em
-    cada cartão era ruído), com o botão "Como ler" no cabeçalho. Sem "O seu
-    número": o título de cada cartão já diz a data. Nenhuma data
-    aparece sem a conta que a produziu. Sem nada que leve a conta à meta, a
-    frase diz isso e pede um aporte; depois de 100 anos, diz isso em vez de uma
-    data; na renda, quando a estimativa já cobre a meta, diz que ela é marcada
-    quando o recebido chegar lá.
+- **Em andamento**: uma **faixa de largura inteira por objetivo** (decisão do
+  dono, 2026-12-04; antes, cartões de 340 px em grade), na ordem da leitura:
+  quanto falta → quando chega → para chegar no prazo → e se → premissas e
+  avisos. A partir de ~1100 px de faixa, as três primeiras perguntas ficam lado
+  a lado (1 : 1,4 : 1), na mesma coluna em toda faixa, e os "faltam" se leem de
+  cima para baixo; de ~720 a 1099, falta e prazo lado a lado e a curva na
+  largura inteira embaixo; no celular, uma coluna. A grade é por
+  `@container`, o DOM não muda.
+  - **Cabeçalho**: o nome ("Patrimônio total", "Valor em Fundos Imobiliários",
+    "Renda mensal (média)", "Renda mensal (todo mês)"), "Meta de **R$
+    1.000.000,00** em reais de hoje · prazo dez/2034" (ou "· sem prazo"; o termo
+    `prazo-desejado` no "prazo"), Editar e Remover.
+  - **Quanto falta** (o ponto focal, o maior número da faixa, em dourado):
+    "Faltam **R$ 750.000,00** em reais de hoje" e a barra de hoje; com prazo,
+    "Em reais da época, até dez/2034 · R$ 509.411,56" (a meta como número fixo,
+    trazida a reais de hoje no mês do prazo; sem prazo, as leituras não se
+    separam e a linha não aparece). Na renda média, "Faltam R$ X por mês, se
+    repetir os 12 meses" e "Pelo recebido nos 12 meses fechados · faltam R$ Y";
+    no piso, "Faltam R$ X no menor mês", "fev é o menor mês: R$ 310,00", os
+    meses que chegam à meta ("4 de 12") e os de baixo, todos com valor. A
+    média de até 5 anos e os avisos dela chegam com a frente de Estratégias; até
+    lá, a base dos 12 meses vai **com o nome**. Renda já coberta pela conta, mas
+    não pelo recebido: "Faltam R$ 0,00, se repetir os 12 meses: a carteira já
+    paga a meta, com folga de R$ 12,40…", e o bloco do prazo some.
+  - **Quando chega**: o título (`h4`) é a data do base na leitura escolhida,
+    contra o prazo ("Cenário base: a meta chega em dez/2039, 5 anos depois do
+    seu prazo." · "…, 7 meses antes do seu prazo." · "…, no mês do seu prazo.";
+    sem prazo, "(daqui a 13 anos)"). O seletor "Leitura da curva" (termo
+    `real-nominal`) tem **Reais de hoje primeiro e aberto** (decisão 5): a meta
+    com o poder de compra de hoje é o título; reais da época ficam ao lado. A
+    **curva** (`ProjectionChart`, SVG próprio): a linha do base, a faixa do
+    pessimista ao otimista, a meta tracejada em `--chart-reference` com o nome
+    na linha, o **ponto** onde o base cruza a meta com o mês escrito e um
+    **traço em pé** no prazo, na mesma cor de referência, com "Prazo dez/2034"
+    no topo (a curva vai até o prazo guardado; um "só para ver" além do fim não
+    tem traço). O resumo do leitor de tela começa pela conclusão e cita o prazo;
+    há a tabela de ano em ano. As **outras datas** numa lista: "Otimista",
+    "Pessimista" (na leitura escolhida) e a outra leitura com o nome ("Em reais
+    da época · ago/2035 no base").
+  - **Para chegar no prazo** (`GET /objectives/{id}/need`): o campo "Prazo"
+    (`type="month"`). Trocar o mês **recalcula sem guardar** (decisão 3);
+    embaixo, "guardado" ou "só para ver · Guardar este prazo · Voltar a
+    dez/2034" ("Tirar o prazo" sem prazo guardado). Mês de hoje ou passado:
+    "Escolha um mês depois de dez/2026." no campo, sem perguntar ao servidor (o
+    422 `deadline_in_the_past` dá a mesma frase). O título (`needText`): "Para
+    chegar em dez/2034, a conta pede R$ 5.335,64 por mês no cenário base: R$
+    2.935,64 a mais que a premissa."; acima de 3 vezes, "…: 4,2 vezes o seu
+    aporte médio."; "O aporte de hoje já basta para dez/2034: … R$ 500,00 a
+    menos que a premissa."; "No cenário base, a meta chega em dez/2034 sem
+    aporte novo."; sem conta, "Sem conta para este prazo: <o motivo>." Não
+    existe "impossível": o número, os três cenários e as vezes. A lista dos
+    três cenários em reais de hoje, com a taxa ("Otimista (7,10% ao ano) · R$
+    4.447,72"), mais "Em reais da época (a meta como número fixo) · R$ 3.290,93
+    no base". Sem prazo: "Sem prazo escolhido. Escolha um mês no campo acima…".
+    Prazo guardado que já passou: diz, sem conta. Falha do `/need`: "Não
+    consegui calcular o aporte para o prazo agora." e "Tentar de novo", só aqui
+    e no "e se"; o resto da faixa segue.
+  - **E se as premissas forem outras?** Duas tabelas (`DataTable` num `Panel`
+    compacto, título-conclusão `h4`), lado a lado a partir de ~900 px e uma
+    embaixo da outra no celular: "Entre 0% e 8% ao ano acima da inflação, a meta
+    chega entre abr/2037 e jan/2053." (rentabilidade real 0, 2, 4, 6, 8% e a
+    premissa: o aporte para o prazo e quando chega com o aporte de hoje; na
+    renda, o **rendimento do dinheiro novo** 4–12% com o capital à vista) e
+    "Com o dobro do aporte de hoje, a meta chega em ago/2035, 4 anos e 4 meses
+    antes." (metade, o de hoje, 1,5 vez, o dobro). A linha da premissa vai em
+    negrito com "(sua premissa)" ou "(o de hoje)": nunca só cor. O termo
+    `sensibilidade` no subtítulo. Os cabeçalhos quebram em duas linhas para as
+    três colunas caberem em 390 px sem rolar de lado.
+  - **Premissas e avisos** (rodapé da faixa): a linha de premissas
+    (`premiseSummary`, agora com a inflação: "R$ 2.400,00 por mês · 5,10% ao
+    ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano")
+    e o ⓘ "Todas as premissas e de onde vem cada uma", como antes; embaixo, os
+    **avisos das premissas**, ⚠ e frase inteira, todos à vista: a rentabilidade
+    medida em 12 meses ("um ano não é premissa de longo prazo"), na renda o
+    rendimento do dinheiro novo e a estimativa que falta.
+  - **Como ler**: dois, embaixo da lista em andamento (um por desenho): o das
+    curvas (agora com "o traço em pé, o seu prazo") e o do "e se". O botão
+    "Como ler" do cabeçalho liga e desliga os dois.
+  - Carregando: um esqueleto por faixa; o `/need` chega depois, com esqueleto
+    só no prazo e no "e se", e mantém a resposta anterior enquanto o mês "só
+    para ver" muda (a faixa não pisca).
 - **Concluídos**: o cartão fica com a barra verde e "Concluído em 15/10/2026",
   sem premissas nem curva (não há mais conta). A cor nunca vai sozinha: o
   estado e a data estão escritos.
@@ -2747,17 +2782,25 @@ Método inteiro em [`projecao.md`](projecao.md).
   dinheiro novo, amplitude). Campo de taxa em branco é o padrão, e cada um diz
   qual é e de onde vem ("Padrão: 4,25%: o IPCA esperado pelo Focus…"); fora da
   faixa, o campo explica e o botão trava. Na edição o tipo e a classe são texto
-  fixo. Remover pede confirmação no próprio cartão.
+  fixo. Depois de "Meta" (com a dica "Em reais de hoje: o poder de compra de
+  agora. A leitura em reais da época aparece ao lado, na tela."), o campo
+  **"Prazo (opcional)"** (mês/ano), com "Com um prazo, o Prumo mostra quanto
+  aportar por mês para chegar lá, em três cenários." e, ao sair do campo com um
+  mês de hoje ou passado, "Escolha um mês depois de dez/2026." (o botão trava);
+  vazio, sem prazo. "Como a renda conta" diz cada opção: "Média por mês: a soma
+  do ano ÷ 12." · "Todo mês: o menor mês do ano precisa chegar à meta." Remover
+  pede confirmação no próprio cartão.
 
 Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
 (só aparece com objetivo ativo; se a consulta falha, some e o plano segue):
 
 - "Com este aporte, você chega a **25,6%** da meta de R$ 1.000.000 (hoje,
   25,0%)." Se o aporte fecha a meta: "você completa a meta de R$ …".
-- "Com aportes assim, a meta chega em **fev/2031**." (com aporte informado:
-  "Com aportes de R$ 1.500 por mês, …"). A data é a do cenário base, com a meta
-  em reais da época, e conta a partir do valor que a carteira passa a ter com o
-  aporte. A meta de renda não entra aqui: a renda que o aporte soma já está no
+- "Com aportes assim, a meta chega em **mar/2032** em reais de hoje (fev/2031
+  em reais da época)." (com aporte informado: "Com aportes de R$ 1.500 por mês,
+  …"). A data é a do cenário base com a meta em reais de hoje (decisão 5;
+  `projection_today`), com a da época ao lado, e conta a partir do valor que a
+  carteira passa a ter com o aporte. A meta de renda não entra aqui: a renda que o aporte soma já está no
   plano.
 - Uma barra fina com o que a meta já tem (cinza) e o que o aporte soma
   (dourado), só como reforço do percentual escrito.
@@ -3392,6 +3435,7 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Premissas de cada objetivo em uma linha à vista, todas no ⓘ; um "como ler" só para as curvas da página. | 18 linhas de premissa com três objetivos; o mesmo texto de leitura repetido em cada cartão seria ruído (decisão do dono: linha-resumo + ⓘ). |
 | 2026-12-01 | Curva dos objetivos: entra por recorte (não `pathLength`), a faixa é um degradê (mais denso junto ao otimista), o ponto de chegada leva halo e surge quando o traço o alcança; balão pelo `ChartTooltip` e controle deslizante no teclado. | `pathLength` corta a linha com `non-scaling-stroke`; o balão e o teclado só existiam no `LineChart`; a faixa chapada saía num marrom opaco no escuro. |
 | 2026-12-01 | Barra de progresso do objetivo cresce com `chartGrow` e `useEntrance` (em cascata entre os cartões), não mais `SPRING.value` direto. | A mola de largura ignorava "menos movimento"; o cartão entra em cascata (`Reveal`). |
+| 2026-12-04 | Objetivos em faixas de largura inteira (quanto falta, quando chega, para chegar no prazo, e se, premissas e avisos); o título da data em reais de hoje, com reais da época ao lado; prazo "só para ver" com "Guardar este prazo". | Em cartões de 340 px, as três perguntas mais a sensibilidade passavam de 1.100 px de altura e cartões de alturas diferentes; a meta com o poder de compra de hoje é a que a pessoa quer dizer (decisões 1, 3 e 5 do dono). |
 | 2026-12-01 | Calculadoras: o resultado é o número, sem caixa dentro do painel (o principal ocupa a linha e tem tamanho de resposta; os de apoio vêm embaixo); os números contam (`CountUp`) e uma barra sob eles se ajusta a cada premissa (`clip-path` + transição de 280 ms); os juros compostos mostram a composição do saldo (o que se pôs × juros, só a proporção escrita). | O dono pediu que a resposta acompanhasse a premissa ao vivo; três cartões afundados dentro do painel eram caixa dentro de caixa. A barra é o "X% da meta" que o número já dizia, desenhada. |
 | 2026-12-01 | "Copiar" das fichas confirma no próprio botão (um visto por 1,6 s, largura constante) e fica em tinta de apoio, com o dourado no ponteiro. | Cem links dourados disputavam com o dinheiro; o único retorno era um aviso longe do campo. |
 | 2026-12-01 | Impostos: o aviso de responsabilidade e o "fora da conta" são neutros (superfície afundada, sem borda dourada); o ano-calendário escolhido é a superfície um passo acima (como o segmentado); as ações de cada mês ficam na tinta do texto com sublinhado (o dourado volta no ponteiro); os meses e as fichas entram em cascata (≤ 8 itens). | Aviso permanente não é alerta; o dourado é do dinheiro; sem o sublinhado a ação na tabela não pareceria clicável (exceção à regra de 2026-11-30, dentro de tabela onde a tinta já é a do texto). |

@@ -47,20 +47,23 @@ describe("Objetivos com o olho fechado", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     server.use(
       ...fakeObjectives([
-        sampleObjective({ premises: { ...noPremises, monthly_contribution: 3000 } }),
+        sampleObjective({ premises: { ...noPremises, monthly_contribution: 3000 }, target_date: "2032-12" }),
         sampleIncomeObjective(),
         achievedObjective(),
       ]).handlers,
     );
     const { user } = renderApp("ajustes/objetivos");
     const active = await screen.findByRole("article", { name: "Patrimônio total" });
+    // O aporte para o prazo e as tabelas "e se" chegam depois: também mascarados.
+    expect(await within(active).findByRole("heading", { level: 4, name: /^Para chegar em dez\/2032, a conta pede/ })).toHaveTextContent(MASK_BRL);
+    expect(within(active).getByRole("table", { name: "Se o aporte for outro" })).toHaveTextContent(MASK_BRL);
 
     expectNoMoney();
     // O que não é dinheiro continua: percentual, data estimada, nome.
     const bar = within(active).getByRole("progressbar");
     expect(bar.getAttribute("aria-valuetext")).toContain(MASK_BRL);
     expect(bar.getAttribute("aria-valuetext")).toMatch(/25,0%/);
-    expect(within(active).getByText(/a meta chega em mar\/2031/)).toBeInTheDocument();
+    expect(within(active).getByText(/a meta chega em mai\/2032/)).toBeInTheDocument();
     const premises = within(active).getByLabelText("Premissas da conta: Patrimônio total");
     expect(premises).toHaveTextContent(`${MASK_BRL} por mês`);
     expect(premises).toHaveTextContent("5,10% ao ano");
