@@ -183,6 +183,22 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         href: "#/impostos",
         keywords: ["DARF atrasado", "pagar com atraso", "mora", "Selic"],
       },
+      {
+        key: "botoes.caminho-aporte",
+        label: "Como este aporte entra?",
+        where: "Aportar, junto do valor: Pela meta da carteira ou Direcionado",
+        description: "Escolha se o aporte segue a meta da carteira ou vai só para as classes que você indicar; o painel mostra a distância da meta antes e depois.",
+        href: "#/aportar",
+        keywords: ["direcionado", "caminho do aporte", "aportar só em FIIs", "objetivo do aporte"],
+      },
+      {
+        key: "botoes.escolher-caminho",
+        label: "Escolher um caminho para o Aportar",
+        where: "Planejar › Estratégias, botão Escolher no quadro Lado a lado",
+        description: "Guarda o caminho de um objetivo: ele vem selecionado no Aportar quando você escolhe esse objetivo.",
+        href: "#/planejar/estrategias",
+        keywords: ["estratégia", "caminho escolhido", "guardar caminho"],
+      },
     ],
   },
 ];

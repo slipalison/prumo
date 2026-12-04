@@ -1,0 +1,145 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Objective } from "../../api/objectivesTypes";
+import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
+import { renderApp } from "../../test/render";
+import { server } from "../../test/server";
+import { exampleModel, type FakeModel } from "../../test/strategyFake";
+import { deadlineHandler, fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
+import { STUDY_LABEL } from "./strategyStory";
+
+const income = () => sampleIncomeObjective({ id: "g-1" });
+
+async function openStrategies(objectives: Objective[], models: FakeModel[], options: { fail?: boolean } = {}) {
+  const strategies = fakeStrategies(models, options);
+  const fake = fakeObjectives(withDeadlines(objectives, models));
+  server.use(deadlineHandler(strategies, fake), ...strategies.handlers, ...fake.handlers);
+  const rendered = renderApp("planejar/estrategias");
+  await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
+  return { ...rendered, strategies };
+}
+
+/** A linha de um caminho no quadro, pelo nome. */
+async function pathRow(name: string) {
+  const table = await screen.findByRole("table", { name: /lado a lado/ });
+  const header = within(table).getByRole("rowheader", { name: new RegExp(`^${name}`) });
+  return header.closest("tr") as HTMLElement;
+}
+
+describe("Planejar › Estratégias", () => {
+  it("tem nome na navegação, logo depois de Objetivos", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const pages = screen.getByRole("navigation", { name: "Páginas de Planejar" });
+    const links = within(pages).getAllByRole("link").map((link) => link.textContent);
+    expect(links.slice(0, 2)).toEqual(["Objetivos", "Estratégias"]);
+    expect(within(pages).getByRole("link", { name: "Estratégias" })).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Estratégias · Planejar · Prumo");
+  });
+
+  it("sem objetivo em andamento: diz para que serve e leva a Objetivos", async () => {
+    await openStrategies([], []);
+    expect(await screen.findByRole("heading", { name: "Nenhum objetivo em andamento" })).toBeInTheDocument();
+    expect(screen.getByText("Estratégias comparam caminhos de aporte para um objetivo. Crie um em Objetivos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Criar um objetivo/ })).toBeInTheDocument();
+  });
+
+  it("mostra todos os caminhos lado a lado, com o rótulo de estudo e o motivo de quem não fecha", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    expect(await screen.findByText(STUDY_LABEL)).toHaveAttribute("role", "note");
+    for (const name of ["Pela meta da carteira", "Direcionado a Ações Nacionais", "Direcionado a FIIs", "Direcionado a Ações Internacionais", "Direcionado a Renda Fixa"]) {
+      expect(await pathRow(name)).toBeInTheDocument();
+    }
+    // A linha que não fecha a conta fica, com o porquê escrito.
+    expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("não paga proventos: sem capital para renda")).toBeInTheDocument();
+    // O resumo, os avisos e todas as visões com nome.
+    expect(screen.getByText(/faltam R\$\s109,17 pela média de até 5 anos: 5 caminhos para estudar/)).toBeInTheDocument();
+    const notices = screen.getByRole("list", { name: "Avisos das premissas" });
+    expect(within(notices).getByText(/XPTO3/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Depois de um aporte de R\$\s1\.500,00, a distância da meta vai de 4,41 a 5,89 p\.p\./ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "No fim do caminho" }));
+    expect(screen.getByRole("heading", { name: /^No fim do caminho, a distância da meta vai de/ })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /^De onde vem o rendimento de cada ativo/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Hoje: \d+ de 12 meses$/ })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /E se o rendimento for outro/ })).toBeInTheDocument();
+  });
+
+  it("escolher um caminho guarda no objetivo e marca a linha: ele vem selecionado no Aportar", async () => {
+    const { user, strategies } = await openStrategies([income()], [exampleModel()]);
+    const row = await pathRow("Direcionado a FIIs");
+    await user.click(within(row).getByRole("button", { name: "Escolher para o Aportar: Direcionado a FIIs" }));
+    await waitFor(() =>
+      expect(strategies.requests.find((r) => r.method === "PUT")?.body).toEqual({ kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] }),
+    );
+    expect(await within(await pathRow("Direcionado a FIIs")).findByText("Vem escolhida no Aportar")).toBeInTheDocument();
+    await user.click(within(await pathRow("Direcionado a FIIs")).getByRole("button", { name: "Tirar a escolha: Direcionado a FIIs" }));
+    await waitFor(() => expect(strategies.requests.some((r) => r.method === "DELETE")).toBe(true));
+  });
+
+  it("o prazo troca a conta só para ver; guardar grava no objetivo", async () => {
+    const { user, strategies } = await openStrategies([income()], [exampleModel()]);
+    const field = await screen.findByLabelText("Prazo");
+    await waitFor(() => expect(field).toHaveValue("2028-12"));
+    expect(screen.getByText("guardado")).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "2030-06" } });
+    await waitFor(() => expect(strategies.requests.some((r) => r.url.includes("deadline=2030-06"))).toBe(true));
+    expect(await screen.findByText(/só para ver/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Voltar a dez/2028" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Guardar este prazo/ }));
+    await waitFor(() => expect(strategies.requests.find((r) => r.method === "PATCH")?.body).toEqual({ target_date: "2030-06" }));
+    expect(await screen.findByText("guardado")).toBeInTheDocument();
+  });
+
+  it("sem prazo: o aporte por mês espera um mês no campo", async () => {
+    await openStrategies([income()], [exampleModel({ saved_deadline: null })]);
+    expect(await screen.findByText("Sem prazo escolhido: o aporte por mês aparece quando houver um mês no campo Prazo.")).toBeInTheDocument();
+    expect(screen.getByText("sem prazo", { selector: ".deadline__state" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Prazo")).toHaveValue("");
+  });
+
+  it("sem metas por classe: o balanceado diz por que não divide e a distância não aparece", async () => {
+    const model = exampleModel();
+    for (const c of model.classes) c.target_percent = 0;
+    await openStrategies([income()], [model]);
+    expect(within(await pathRow("Pela meta da carteira")).getByText("sem metas por classe: não há como dividir")).toBeInTheDocument();
+    expect(screen.getByText(/^Sem metas por classe, não há distância para medir\./)).toBeInTheDocument();
+    // Os direcionados seguem com capital e prazo.
+    expect(within(await pathRow("Direcionado a FIIs")).getAllByText(/R\$\s[\d.]+,\d{2}/).length).toBeGreaterThan(0);
+  });
+
+  it("sem dado de rendimento de um ativo: a janela diz que é antes do primeiro provento, e a marca diz quantos anos conta", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const yields = await screen.findByRole("table", { name: /^De onde vem o rendimento de cada ativo/ });
+    const voo = within(yields).getByRole("rowheader", { name: /VOO/ }).closest("tr") as HTMLElement;
+    expect(within(voo).getAllByLabelText("antes do primeiro provento").length).toBeGreaterThanOrEqual(2);
+    expect(within(voo).getByText("Média de 3 anos")).toBeInTheDocument();
+  });
+
+  it("a conta falha: diz o que houve e tenta de novo sem recarregar", async () => {
+    await openStrategies([income()], [exampleModel()], { fail: true });
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Não consegui calcular os caminhos agora.")).toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  it("monta um direcionado de duas classes e o põe no quadro", async () => {
+    const { user, strategies } = await openStrategies([income()], [exampleModel()]);
+    const builder = await screen.findByRole("region", { name: "Montar um direcionado com mais de uma classe" });
+    const put = within(builder).getByRole("button", { name: "Pôr no quadro" });
+    expect(put).toBeDisabled();
+    await user.click(within(builder).getByRole("button", { name: /^FIIs/ }));
+    await user.click(within(builder).getByRole("button", { name: /^Ações Nacionais/ }));
+    expect(put).toBeEnabled();
+    await user.click(put);
+    await waitFor(() => expect(strategies.requests.some((r) => r.url.includes("mix="))).toBe(true));
+    const custom = await pathRow("Direcionado: Ações Nacionais");
+    expect(within(custom).getByRole("link", { name: "Editar divisão" })).toHaveAttribute("href", "#estrategias-mix");
+  });
+
+  it("patrimônio: o mesmo capital em todo caminho, e o título diz isso", async () => {
+    const objective = sampleObjective({ id: "o-1" });
+    await openStrategies([objective], [exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 })]);
+    expect(await screen.findByRole("heading", { name: /de capital em qualquer caminho/ })).toBeInTheDocument();
+    // Sem renda, sem o mês a mês.
+    expect(screen.queryByRole("heading", { name: /de 12 meses/ })).toBeNull();
+  });
+});
