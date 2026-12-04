@@ -25,6 +25,7 @@ import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
 
 const FALLBACK_DEFAULTS: ObjectivesDefaults = {
+  monthly_contribution: 0,
   real_return_percent: 0,
   return_source: "fallback",
   inflation_percent: 0,
