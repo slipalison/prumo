@@ -61,6 +61,18 @@ type ObjectiveSheetProps = {
  * premissa começa no padrão (a folha diz qual e de onde vem) e quem quiser
  * trocar digita a sua. Campo vazio volta ao padrão.
  */
+
+/** De onde vem o aporte da conta, dito embaixo do interruptor. */
+function contributionHint(own: boolean, keepIncome: boolean): string {
+  if (own) {
+    return "A conta usa o valor abaixo, corrigido pela inflação a cada mês.";
+  }
+  if (keepIncome) {
+    return "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas.";
+  }
+  return "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos, que a rentabilidade já conta.";
+}
+
 export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGoal }: Readonly<ObjectiveSheetProps>) {
   const ids = {
     kind: useId(),
@@ -252,13 +264,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           <div className="switch-row">
             <label htmlFor={ids.ownContribution} className="switch-row__label">
               Informar o meu aporte{" "}
-              <span className="field__hint">
-                {ownContribution
-                  ? "A conta usa o valor abaixo, corrigido pela inflação a cada mês."
-                  : keepIncome
-                    ? "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas."
-                    : "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos, que a rentabilidade já conta."}
-              </span>
+              <span className="field__hint">{contributionHint(ownContribution, keepIncome)}</span>
             </label>
             <input
               id={ids.ownContribution}
