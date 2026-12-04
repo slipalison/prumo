@@ -715,9 +715,7 @@ async fn effect_of(
             target: objective.target,
             before: measure_of(&now).round_dp(2),
             after: after_value,
-            missing_after: (objective.target - after_value)
-                .max(Decimal::ZERO)
-                .round_dp(2),
+            missing_after: need_missing(after_value, objective.target),
             before_12m: Some(measure_of(&now_12m).round_dp(2)),
             after_12m: Some(measure_of(&later_12m).round_dp(2)),
             projection_before: projection(&now, start.value),
@@ -774,9 +772,7 @@ async fn effect_of(
         target: objective.target,
         before: before.round_dp(2),
         after: (before + gain).round_dp(2),
-        missing_after: (objective.target - before - gain)
-            .max(Decimal::ZERO)
-            .round_dp(2),
+        missing_after: need_missing(before + gain, objective.target),
         before_12m: None,
         after_12m: None,
         projection_before: projection(before),
