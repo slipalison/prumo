@@ -74,7 +74,7 @@ describe("Calculadoras (Planejar)", () => {
 
   it("pré-preenche o aporte com o aporte médio dos objetivos (o dinheiro novo), uma definição só", async () => {
     await openCalculator();
-    await waitFor(() => expect(plain((screen.getByLabelText("Aporte por mês") as HTMLInputElement).value)).toBe("R$ 1.500,00"));
+    await waitFor(() => expect(plain(screen.getByLabelText<HTMLInputElement>("Aporte por mês").value)).toBe("R$ 1.500,00"));
   });
 
   it.each(Object.keys(CALCULATORS) as CalculatorName[])(
