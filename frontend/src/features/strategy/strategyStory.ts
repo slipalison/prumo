@@ -51,7 +51,12 @@ export function pathName(params: StrategyParams): string {
   if (params.kind === "balanced") return "Pela meta da carteira";
   const [only] = params.classes;
   if (params.classes.length === 1 && only) return `Direcionado a ${pathClassName(only.asset_class)}`;
-  return `Direcionado: ${params.classes.map((c) => `${pathClassName(c.asset_class)} ${formatShare(c.share)}`).join(" · ")}`;
+  return `Direcionado: ${params.classes.map(shareLabel).join(" · ")}`;
+}
+
+/** `FIIs 60%`: a classe e a parte dela no direcionado. */
+function shareLabel(share: StrategyClassShare): string {
+  return `${pathClassName(share.asset_class)} ${formatShare(share.share)}`;
 }
 
 /** `5,00 p.p.`: a distância da meta com duas casas, como a Carteira. */
@@ -134,8 +139,9 @@ export function boardTitle(data: StrategiesResponse, money: Money): string {
     closing.map((e) => e.capital as number),
     money,
   );
-  if (!span) return `Nenhum caminho fecha a conta com os ativos de hoje${away ? `; ${away}` : ""}.`;
-  const main = `O capital para os ${money.brl(data.target)} ${span}${away ? `; ${away}` : ""}.`;
+  const awayTail = away ? `; ${away}` : "";
+  if (!span) return `Nenhum caminho fecha a conta com os ativos de hoje${awayTail}.`;
+  const main = `O capital para os ${money.brl(data.target)} ${span}${awayTail}.`;
   if (!data.bases_diverge) return main;
   const twelve = closing.map((e) => e.capital_12m).filter((v): v is number => v !== null);
   const low = twelve.length > 0 ? Math.min(...twelve) : null;
@@ -203,7 +209,7 @@ export function etaRangeText(range: EtaRange): string {
   const high = etaShort(range.optimistic.today);
   const low = etaShort(range.pessimistic.today);
   if (high === low) return `faixa: ${high}`;
-  const bothMonths = / meses$/.test(high) && / meses$/.test(low);
+  const bothMonths = high.endsWith(" meses") && low.endsWith(" meses");
   return bothMonths ? `faixa: ${high.replace(/ meses$/, "")} a ${low}` : `faixa: ${high} a ${low}`;
 }
 
@@ -299,17 +305,18 @@ export function boardYours(data: StrategiesResponse, money: Money): string | nul
     data.strategies.find((e) => e.id === chosenId && e.params.kind === "directed" && e.net_yield_percent !== null) ??
     data.strategies.find((e) => e.params.kind === "directed" && e.net_yield_percent !== null && e.net_yield_percent > 0);
   const first = balanced ?? directed;
-  if (!first || first.net_yield_percent === null) return null;
+  const firstYield = first?.net_yield_percent ?? null;
+  if (!first || firstYield === null) return null;
   const head = balanced ? "Pelo caminho da meta da carteira" : pathName(first.params);
   const other = balanced && directed && directed.net_yield_percent !== null ? directed : null;
   const otherName = other ? pathName(other.params).replace("Direcionado", "direcionado") : "";
   if (money.hidden) {
     const tail = other ? `; ${otherName}, ${formatPercent(other.net_yield_percent as number, 2)}` : "";
-    return `${head}, o capital rende ${formatPercent(first.net_yield_percent, 2)} ao ano em proventos${tail}.`;
+    return `${head}, o capital rende ${formatPercent(firstYield, 2)} ao ano em proventos${tail}.`;
   }
   const per100 = (yieldPercent: number) => money.brl(yieldPercent / 12);
   const tail = other ? `; ${otherName}, ${per100(other.net_yield_percent as number)}` : "";
-  return `${head}, cada ${money.brl(100)} de capital paga ${per100(first.net_yield_percent)} por mês${tail}.`;
+  return `${head}, cada ${money.brl(100)} de capital paga ${per100(firstYield)} por mês${tail}.`;
 }
 
 /** Dois caminhos são o mesmo: o mesmo tipo, as mesmas classes e as mesmas partes, em qualquer ordem. */
@@ -351,12 +358,17 @@ export function sharesProblem(shares: readonly StrategyClassShare[], context: "b
   return total < 100 ? `As partes somam ${sum}; faltam ${diff} para 100%.` : `As partes somam ${sum}; passam ${diff} de 100%.`;
 }
 
+/** `47% ` (com o espaço) antes de "abaixo da média"; nada sem o número. */
+function percentBefore(value: number | null): string {
+  return value === null ? "" : `${formatPercent(value, 0)} `;
+}
+
 /** A frase de uma marca, com o tamanho escrito. */
 export function markText(mark: YieldMark, money: Money): string {
   const value = mark.value ?? null;
   switch (mark.code) {
     case "cut":
-      return `Cortou: 12 meses ${value === null ? "" : `${formatPercent(value, 0)} `}abaixo da média dos anos anteriores`;
+      return `Cortou: 12 meses ${percentBefore(value)}abaixo da média dos anos anteriores`;
     case "grew":
       return value === null ? "Cresceu" : `Cresceu +${formatPercent(value, 0)}`;
     case "falling":
@@ -409,7 +421,7 @@ export function yieldsTitle(buys: readonly StrategyBuy[]): string {
   const parts: string[] = [];
   if (cut) {
     const value = cut.marks.find((m) => m.code === "cut")?.value;
-    parts.push(`${cut.symbol} pagou nos 12 meses ${value ? `${formatPercent(value, 0)} ` : ""}abaixo da média dos anos anteriores`);
+    parts.push(`${cut.symbol} pagou nos 12 meses ${percentBefore(value || null)}abaixo da média dos anos anteriores`);
   }
   if (stopped) parts.push(`${stopped.symbol} não pagou nada e conta zero`);
   if (parts.length > 0) {
@@ -428,11 +440,13 @@ export function yieldsTitle(buys: readonly StrategyBuy[]): string {
 /** "O seu número" da 2.3: o ativo de maior diferença entre as bases. */
 export function yieldsYours(buys: readonly StrategyBuy[], money: Money): string | null {
   const widest = [...buys].filter((b) => baseGap(b) > 0).sort((a, b) => baseGap(b) - baseGap(a))[0];
-  if (!widest || widest.yield_percent === null || widest.yield_12m_percent === null) return null;
+  const average = widest?.yield_percent ?? null;
+  const recent = widest?.yield_12m_percent ?? null;
+  if (!widest || average === null || recent === null) return null;
   if (money.hidden) {
-    return `Em ${widest.symbol}, os 12 meses renderam ${formatPercent(widest.yield_12m_percent, 2)} ao ano, contra ${formatPercent(widest.yield_percent, 2)} pela média.`;
+    return `Em ${widest.symbol}, os 12 meses renderam ${formatPercent(recent, 2)} ao ano, contra ${formatPercent(average, 2)} pela média.`;
   }
-  return `Em ${widest.symbol}, cada ${money.brl(100)} em cotas pagou ${money.brl(widest.yield_12m_percent)} nos 12 meses, contra ${money.brl(widest.yield_percent)} pela média.`;
+  return `Em ${widest.symbol}, cada ${money.brl(100)} em cotas pagou ${money.brl(recent)} nos 12 meses, contra ${money.brl(average)} pela média.`;
 }
 
 /** `nos caminhos: Pela meta · FIIs`: onde o ativo recebe, em texto curto. */
@@ -473,7 +487,7 @@ export function monthsPathLine(entry: StrategyEntry, target: number, money: Mone
 export function timeTitle(data: StrategiesResponse, basis: "today" | "nominal", money: Money): string {
   const etas = data.strategies
     .map((e) => e.eta?.[basis])
-    .filter((p): p is Projection => p !== undefined && p.state === "eta" && p.month !== null)
+    .filter((p): p is Projection => p?.state === "eta" && p.month !== null)
     .map((p) => p.month as string)
     .sort((a, b) => a.localeCompare(b));
   const pace = `Com ${money.brl(data.monthly_contribution)} por mês`;
@@ -570,7 +584,8 @@ export function planStrategyLine(params: StrategyParams, objective: NamedObjecti
 
 /** A linha da folha "Registrar aporte". */
 export function registeredLine(params: StrategyParams, objective: NamedObjective | null): string {
-  return `Caminho registrado: ${pathName(params)} · ${objective ? `objetivo: ${objectiveName(objective)}` : "sem objetivo"}`;
+  const target = objective ? `objetivo: ${objectiveName(objective)}` : "sem objetivo";
+  return `Caminho registrado: ${pathName(params)} · ${target}`;
 }
 
 /** Os parâmetros de um aporte gravado (`strategy` do `GET /contributions`). */

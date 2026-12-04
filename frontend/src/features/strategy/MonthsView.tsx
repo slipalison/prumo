@@ -13,7 +13,8 @@ type Strip = { key: string; title: string; months: number[] };
 function belowLine(months: readonly number[], target: number, brl: (v: number) => string): string {
   const below = months.map((v, i) => ({ v, i })).filter(({ v }) => v < target - 0.005);
   if (below.length === 0) return "Todos os meses chegam à meta.";
-  return `Abaixo da meta: ${below.map(({ v, i }) => `${MONTH_SHORT[i]} ${brl(v)}`).join(" · ")}`;
+  const label = ({ v, i }: { v: number; i: number }) => `${MONTH_SHORT[i]} ${brl(v)}`;
+  return `Abaixo da meta: ${below.map(label).join(" · ")}`;
 }
 
 /**

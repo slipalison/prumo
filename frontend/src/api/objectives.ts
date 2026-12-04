@@ -21,6 +21,11 @@ export const objectivesKeys = {
   need: (id: string, deadline: string | null) => ["objectives", "need", id, deadline] as const,
 };
 
+/** `?deadline=AAAA-MM` do "só para ver"; nada sem ele (vale o prazo guardado). */
+function deadlineQuery(deadline: string | null): string {
+  return deadline ? `?deadline=${encodeURIComponent(deadline)}` : "";
+}
+
 export const objectivesApi = {
   list: () => request<ObjectivesResponse>("GET", scoped("/objectives")),
   create: (body: CreateObjectiveRequest) => request<Objective>("POST", scoped("/objectives"), body),
@@ -32,6 +37,6 @@ export const objectivesApi = {
   need: (id: string, deadline: string | null) =>
     request<NeedResponse>(
       "GET",
-      scoped(`/objectives/${encodeURIComponent(id)}/need${deadline ? `?deadline=${encodeURIComponent(deadline)}` : ""}`),
+      scoped(`/objectives/${encodeURIComponent(id)}/need${deadlineQuery(deadline)}`),
     ),
 };

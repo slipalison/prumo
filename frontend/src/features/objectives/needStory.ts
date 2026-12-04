@@ -218,7 +218,7 @@ function spanPhrase(low: Projection, high: Projection): string {
 /** O título da tabela "Se a rentabilidade (ou o rendimento) for outra". */
 export function sensitivityTitle(lever: NeedResponse["sensitivity"]["lever"], rows: readonly SensitivityRow[]): string {
   const first = rows[0];
-  const last = rows[rows.length - 1];
+  const last = rows.at(-1);
   if (!first || !last) return "";
   const what = lever === "real_return" ? "ao ano acima da inflação" : "ao ano de rendimento do dinheiro novo";
   return `Entre ${rateText(first.rate_percent)} e ${rateText(last.rate_percent)} ${what}, a meta ${spanPhrase(first.eta, last.eta)}.`;

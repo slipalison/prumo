@@ -39,7 +39,8 @@ export function strategyId(entry: { kind: string; classes: readonly { asset_clas
   if (entry.kind === "balanced") return "balanced";
   const only = entry.classes.length === 1 ? entry.classes[0] : undefined;
   if (only && !entry.custom) return `directed:${only.asset_class}`;
-  return `mix:${entry.classes.map((c) => `${c.asset_class}:${c.share}`).join(",")}`;
+  const part = (c: { asset_class: string; share: number }) => `${c.asset_class}:${c.share}`;
+  return `mix:${entry.classes.map(part).join(",")}`;
 }
 
 function paramsOfEntry(entry: ServerStrategyEntry): StrategyParams {
@@ -63,11 +64,13 @@ function gapOf(capital: ServerCapital, entry: ServerStrategyEntry, noTargets: bo
 }
 
 function goalEffectOf(effect: ServerGoalEffect | null): GoalEffect | null {
-  if (!effect || effect.distance_before === null || effect.distance_after === null || effect.verdict === null) return null;
+  if (!effect) return null;
+  const { distance_before: before, distance_after: after, verdict } = effect;
+  if (before === null || after === null || verdict === null) return null;
   return {
-    distance_before: effect.distance_before,
-    distance_after: effect.distance_after,
-    verdict: effect.verdict,
+    distance_before: before,
+    distance_after: after,
+    verdict,
     turning_point: effect.turning_point,
     back_to_target_before: effect.back_to_target_before,
     back_to_target_after: effect.back_to_target_after,

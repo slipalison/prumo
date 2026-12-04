@@ -17,7 +17,8 @@ function strategiesPath(objectiveId: string, query: StrategiesQuery): string {
   if (query.deadline) params.set("deadline", query.deadline);
   if (query.mix && query.mix.length > 0) params.set("mix", mixParam(query.mix));
   const search = params.toString();
-  return scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategies${search ? `?${search}` : ""}`);
+  const suffix = search ? `?${search}` : "";
+  return scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategies${suffix}`);
 }
 
 /** Um caminho no `POST /plans/paths`: o plano de sempre por aquela estratégia, só o efeito na meta. */
