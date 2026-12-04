@@ -1,5 +1,6 @@
 //! Os arquivos da CVM dos ETFs da B3 (`dados.cvm.gov.br`, CSV em `;` e
-//! latin1 dentro de `.zip`), lidos em fluxo:
+//! latin1 dentro de `.zip`), lidos pelo diretório central do `.zip` e linha a
+//! linha (ver `crate::fundamentals::download`):
 //!
 //! - **registro de fundos e classes** (`FI/CAD/DADOS/registro_fundo_classe.zip`,
 //!   todo dia): só `Tipo_Fundo = FIIM` (fundo de índice). A idade é a
@@ -15,7 +16,7 @@
 //!   administração acumulada no exercício (8.1.7.81.00-1).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek};
 
 use rust_decimal::Decimal;
 use time::Date;
@@ -23,7 +24,7 @@ use time::Date;
 use crate::domain::etf_metrics::{aggregate_portfolio, position_kind, CdaRow, PortfolioStats};
 use crate::domain::fundamentals::fold;
 use crate::fundamentals::cvm::{csv_reader, date, entry_name, format_error, number, text, Columns};
-use crate::fundamentals::download::{FetchError, Limited};
+use crate::fundamentals::download::{FetchError, Limited, ZipEntries};
 
 /// O maior CSV aberto aceito (o `registro_fundo.csv` tem ~27 MB; a CDA dos
 /// fundos estruturados, ~6 MB).
@@ -68,13 +69,12 @@ struct ClassRow {
 
 /// O registro: os fundos `FIIM` que não foram cancelados, com o patrimônio
 /// da classe. Arquivo sem as colunas é erro de formato, nunca lista vazia.
-pub fn parse_registry<R: Read>(mut reader: R) -> Result<Vec<CvmFund>, FetchError> {
+pub fn parse_registry<R: Read + Seek>(reader: R) -> Result<Vec<CvmFund>, FetchError> {
     let mut classes: HashMap<String, ClassRow> = HashMap::new();
     let mut funds: Vec<(String, CvmFund)> = Vec::new();
     let (mut saw_funds, mut saw_classes) = (false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name.starts_with("registro_classe") {
             saw_classes = true;
@@ -201,13 +201,12 @@ fn asset_key(code: &str, selic: &str, maturity: &str, issuer: &str, description:
 }
 
 /// A CDA dos ETFs: cada fundo `CLASSES FIIM` com a carteira somada por ativo.
-pub fn parse_portfolios<R: Read>(mut reader: R) -> Result<Vec<CdaFund>, FetchError> {
+pub fn parse_portfolios<R: Read + Seek>(reader: R) -> Result<Vec<CdaFund>, FetchError> {
     let mut drafts: BTreeMap<String, Draft> = BTreeMap::new();
     let mut confidential: HashSet<String> = HashSet::new();
     let (mut saw_open, mut saw_confidential) = (false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name.starts_with("cda_fie_CONFID") {
             saw_confidential = true;
@@ -340,12 +339,11 @@ struct LedgerDraft {
 
 /// O balancete do mês dos ETFs: patrimônio (ativo menos passivo) e a despesa
 /// de taxa de administração acumulada no exercício, em valor positivo.
-pub fn parse_ledger<R: Read>(mut reader: R) -> Result<Vec<LedgerRow>, FetchError> {
+pub fn parse_ledger<R: Read + Seek>(reader: R) -> Result<Vec<LedgerRow>, FetchError> {
     let mut drafts: BTreeMap<String, LedgerDraft> = BTreeMap::new();
     let mut saw = false;
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         if !entry_name(&entry)?.starts_with("balancete_fie") {
             continue;
         }
@@ -407,6 +405,7 @@ mod tests {
 
     use super::*;
     use crate::fundamentals::cvm::fixtures::zip;
+    use std::io::Cursor;
 
     const FUND_HEADER: &str = "ID_Registro_Fundo;CNPJ_Fundo;Codigo_CVM;Data_Registro;Data_Constituicao;Tipo_Fundo;Denominacao_Social;Data_Cancelamento;Situacao;Data_Inicio_Situacao;Data_Adaptacao_RCVM175;Data_Inicio_Exercicio_Social;Data_Fim_Exercicio_Social;Patrimonio_Liquido;Data_Patrimonio_Liquido;Diretor;CNPJ_Administrador;Administrador;Tipo_Pessoa_Gestor;CPF_CNPJ_Gestor;Gestor";
     const CLASS_HEADER: &str = "ID_Registro_Fundo;ID_Registro_Classe;CNPJ_Classe;Codigo_CVM;Data_Registro;Data_Constituicao;Data_Inicio;Tipo_Classe;Denominacao_Social;Situacao;Data_Inicio_Situacao;Classificacao;Indicador_Desempenho;Classe_Cotas;Classificacao_Anbima;Tributacao_Longo_Prazo;Entidade_Investimento;Permitido_Aplicacao_CemPorCento_Exterior;Classe_ESG;Forma_Condominio;Exclusivo;Publico_Alvo;Patrimonio_Liquido;Data_Patrimonio_Liquido;CNPJ_Auditor;Auditor;CNPJ_Custodiante;Custodiante;CNPJ_Controlador;Controlador";
@@ -433,7 +432,7 @@ mod tests {
 
     #[test]
     fn the_registry_keeps_the_index_funds_with_the_fund_date_and_the_class_equity() {
-        let funds = parse_registry(registry().as_slice()).unwrap();
+        let funds = parse_registry(Cursor::new(registry())).unwrap();
         assert_eq!(funds.len(), 2);
         let etf = &funds[0];
         assert_eq!(etf.cnpj, "11111111000191");
@@ -454,7 +453,7 @@ mod tests {
     fn a_registry_without_its_files_or_columns_is_an_error() {
         let only_funds = zip(&[("registro_fundo.csv", format!("{FUND_HEADER}\n"))]);
         assert!(matches!(
-            parse_registry(only_funds.as_slice()),
+            parse_registry(Cursor::new(&only_funds)),
             Err(FetchError::Format(_))
         ));
         let broken = zip(&[
@@ -465,10 +464,10 @@ mod tests {
             ("registro_fundo.csv", format!("{FUND_HEADER}\n")),
         ]);
         assert!(matches!(
-            parse_registry(broken.as_slice()),
+            parse_registry(Cursor::new(&broken)),
             Err(FetchError::Format(_))
         ));
-        assert!(parse_registry(&b"isto nao e zip"[..]).is_err());
+        assert!(parse_registry(Cursor::new(&b"isto nao e zip"[..])).is_err());
     }
 
     const CDA_HEADER: &str = "TP_FUNDO_CLASSE;CNPJ_FUNDO_CLASSE;DENOM_SOCIAL;DT_COMPTC;ID_DOC;VL_PATRIM_LIQ;TP_APLIC;TP_ATIVO;EMISSOR_LIGADO;TP_NEGOC;QT_VENDA_NEGOC;VL_VENDA_NEGOC;QT_AQUIS_NEGOC;VL_AQUIS_NEGOC;QT_POS_FINAL;VL_MERC_POS_FINAL;VL_CUSTO_POS_FINAL;DT_CONFID_APLIC;CD_ATIVO;DS_ATIVO;DT_VENC;PF_PJ_EMISSOR;CPF_CNPJ_EMISSOR;EMISSOR;RISCO_EMISSOR;CD_SELIC;DT_INI_VIGENCIA;CD_PAIS;PAIS;CD_BV_MERC;BV_MERC";
@@ -604,7 +603,7 @@ mod tests {
 
     #[test]
     fn the_portfolio_is_summed_by_asset_for_index_funds_only() {
-        let funds = parse_portfolios(cda().as_slice()).unwrap();
+        let funds = parse_portfolios(Cursor::new(cda())).unwrap();
         assert_eq!(funds.len(), 2);
         let a = &funds[0];
         assert_eq!(a.cnpj, "11111111000191");
@@ -627,7 +626,7 @@ mod tests {
     fn a_zip_without_the_index_fund_portfolio_is_an_error() {
         let other = zip(&[("cda_fi_BLC_1_202609.csv", "x".to_owned())]);
         assert!(matches!(
-            parse_portfolios(other.as_slice()),
+            parse_portfolios(Cursor::new(&other)),
             Err(FetchError::Format(_))
         ));
     }
@@ -641,8 +640,11 @@ mod tests {
             CLASSES FIIM;11.111.111/0001-91;2026-10-31;COFI;81781056;-2664170.07\n\
             CLASSES FIIM;22.222.222/0001-91;2026-10-31;COFI;10000007;1000.00\n\
             CLASSE FIF/FAPI;33.333.333/0001-91;2026-10-31;COFI;81781001;-5.00\n";
-        let rows =
-            parse_ledger(zip(&[("balancete_fie_202610.csv", csv.to_owned())]).as_slice()).unwrap();
+        let rows = parse_ledger(Cursor::new(zip(&[(
+            "balancete_fie_202610.csv",
+            csv.to_owned(),
+        )])))
+        .unwrap();
         assert_eq!(
             rows,
             vec![
@@ -660,7 +662,7 @@ mod tests {
                 },
             ]
         );
-        assert!(parse_ledger(zip(&[("outro.csv", String::new())]).as_slice()).is_err());
+        assert!(parse_ledger(Cursor::new(zip(&[("outro.csv", String::new())]))).is_err());
     }
 
     #[test]

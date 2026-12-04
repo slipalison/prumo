@@ -9,8 +9,9 @@
 //! **Uma vez por dia, sem baixar à toa.** Cada arquivo é conferido com GET
 //! condicional (a CVM responde 304 quando nada mudou). Só um arquivo novo, ou
 //! uma companhia que entrou na carteira e ainda não foi lida naquela versão,
-//! faz baixar de novo. Os arquivos de companhia são lidos em fluxo e só as
-//! companhias da carteira (de todas as pessoas) ficam.
+//! faz baixar de novo. Os arquivos de companhia vão para um arquivo temporário
+//! e são lidos linha a linha; só as companhias da carteira (de todas as
+//! pessoas) ficam.
 //!
 //! **Duas réplicas, quatro conexões.** Cada arquivo e cada emissor é
 //! *reservado* no banco (quem marca primeiro lê; a outra réplica pula) e cada

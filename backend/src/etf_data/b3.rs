@@ -7,7 +7,11 @@
 //!   `ETF-CRIPTO` (27): 243 ETFs listados, todos `FIIM` no registro da CVM;
 //! - `GetDetailFund/{base64}` com `{"idFNET":990,"idCEM":"BOVA","typeFund":"ETF"}`
 //!   (o `idFNET` **numérico**: como texto volta vazio) dá o `tradingCode`
-//!   (`BOVA11`) e o `cnpj` (14 dígitos).
+//!   (`BOVA11`) e o `cnpj` (14 dígitos). O mesmo caminho serve aos 3 tipos (o
+//!   `typeFund` só ecoa em `typeName`; medido em 04/12/2026 com os ETFs de
+//!   cripto e de renda fixa). A B3 às vezes responde **200 com corpo vazio**
+//!   (`Content-Length: 0`, em ~0,1 s), ao acaso: o mesmo pedido, repetido,
+//!   volta com o detalhe. É [`EMPTY_DETAIL`], e a volta tenta de novo.
 
 use std::time::Duration;
 
@@ -17,6 +21,8 @@ use base64::Engine;
 const B3_BASE: &str = "https://sistemaswebb3-listados.b3.com.br";
 /// O maior número de itens por página que a B3 aceita.
 pub const PAGE_SIZE: u32 = 120;
+/// O erro do detalhe que a B3 respondeu sem corpo (falha passageira dela).
+pub const EMPTY_DETAIL: &str = "B3 respondeu o detalhe vazio";
 
 /// O tipo de ETF na lista da B3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -149,7 +155,11 @@ pub fn parse_list(kind: EtfKind, body: &str) -> Result<ListPage, String> {
 }
 
 /// O detalhe: o código de negociação e o CNPJ, quando vêm bem formados.
+/// Corpo vazio é [`EMPTY_DETAIL`] (a B3 falhou), não detalhe sem dado.
 pub fn parse_detail(body: &str) -> Result<EtfDetail, String> {
+    if body.trim().is_empty() {
+        return Err(EMPTY_DETAIL.to_owned());
+    }
     let value: serde_json::Value =
         serde_json::from_str(body).map_err(|e| format!("detalhe do ETF ilegivel: {e}"))?;
     let text = |name: &str| {
@@ -295,6 +305,54 @@ mod tests {
                 cnpj: None
             }
         );
-        assert!(parse_detail("").is_err());
+        assert_eq!(parse_detail("").unwrap_err(), EMPTY_DETAIL);
+        assert_eq!(parse_detail(" \n").unwrap_err(), EMPTY_DETAIL);
+        assert!(parse_detail("<html>").unwrap_err().contains("ilegivel"));
+    }
+
+    /// O detalhe de um ETF de cripto no formato que a B3 devolve (campos e
+    /// ordem de 04/12/2026; fundo, CNPJ e números inventados).
+    const CRYPTO_DETAIL: &str = r#"{"idFNET":5904,"typeFNET":"ETF","type":3,"typeName":"ETF-CRIPTO","acronym":"QBTC","tradingName":"TESTE QBTC","tradingCode":"QBTC11","tradingCodeOthers":"QBTC11T","cnpj":"33333333000191","classification":null,"webSite":"","fundAddress":"RUA FICTICIA, 1","fundPhoneNumberDDD":"11 ","fundPhoneNumber":"00000000","fundPhoneNumberFax":null,"positionManager":"ADMINISTRADORA FICTICIA","managerName":"PESSOA FICTICIA","fundName":"FUNDO TESTE BITCOIN FUNDO DE ÍNDICE","quotaCount":"100.000","quotaDateApproved":"17/09/2025"}"#;
+
+    #[tokio::test]
+    async fn the_crypto_detail_comes_from_the_same_path_and_an_empty_body_is_an_error() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let detail_path = format!(
+            "/fundsListedProxy/Search/GetDetailFund/{}",
+            detail_query(EtfKind::Crypto, 5904, "QBTC")
+        );
+        // A primeira resposta vem como a B3 falha: 200, JSON, sem corpo.
+        Mock::given(method("GET"))
+            .and(path(detail_path.as_str()))
+            .respond_with(
+                ResponseTemplate::new(200).insert_header("content-type", "application/json"),
+            )
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(detail_path.as_str()))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_string(CRYPTO_DETAIL),
+            )
+            .mount(&server)
+            .await;
+        let b3 = B3Etfs::with_base(reqwest::Client::new(), &server.uri());
+        assert_eq!(
+            b3.detail(EtfKind::Crypto, 5904, "QBTC").await.unwrap_err(),
+            EMPTY_DETAIL
+        );
+        assert_eq!(
+            b3.detail(EtfKind::Crypto, 5904, "QBTC").await.unwrap(),
+            EtfDetail {
+                trading_code: Some("QBTC11".into()),
+                cnpj: Some("33333333000191".into()),
+            }
+        );
     }
 }

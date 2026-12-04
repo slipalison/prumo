@@ -1072,9 +1072,10 @@ fn average(values: impl Iterator<Item = Decimal>) -> Option<Decimal> {
 /// (`fiscal_year_end_month`, do registro da CVM), o último exercício completo
 /// (a despesa acumulada no mês de fim sobre o patrimônio médio dos 12 meses
 /// dele: é o número que a auditoria fecha, já com os ajustes de fim de ano).
-/// Sem ele, os últimos 12 meses pela diferença do acumulado mês a mês (a
-/// virada do exercício é quando o acumulado cai). Sem 12 meses seguidos, ou
-/// sem patrimônio positivo, `None`.
+/// Sem exercício completo (o fundo que começou no meio do primeiro) ou sem o
+/// mês de fim, os últimos 12 meses pela diferença do acumulado mês a mês (ver
+/// [`trailing_12`]). Sem 13 meses seguidos, ou sem patrimônio positivo,
+/// `None`.
 pub fn estimate_fee(
     months: &[LedgerMonth],
     fiscal_year_end_month: Option<u8>,
@@ -1082,8 +1083,10 @@ pub fn estimate_fee(
     let by_index: BTreeMap<i32, LedgerMonth> =
         months.iter().map(|m| (month_index(m.month), *m)).collect();
     match fiscal_year_end_month {
-        Some(end) if (1..=12).contains(&end) => complete_exercise(&by_index, end),
-        _ => trailing_12(&by_index),
+        Some(end) if (1..=12).contains(&end) => {
+            complete_exercise(&by_index, end).or_else(|| trailing_12(&by_index, Some(end)))
+        }
+        _ => trailing_12(&by_index, None),
     }
 }
 
@@ -1108,18 +1111,28 @@ fn complete_exercise(by_index: &BTreeMap<i32, LedgerMonth>, end: u8) -> Option<F
     )
 }
 
-fn trailing_12(by_index: &BTreeMap<i32, LedgerMonth>) -> Option<FeeEstimate> {
+/// Os últimos 12 meses: a despesa de cada mês é o acumulado menos o do mês
+/// anterior, e no primeiro mês de um exercício é o próprio acumulado. Com o
+/// mês de fim do exercício conhecido, o primeiro mês é o seguinte a ele, e
+/// uma queda no meio do exercício é estorno ou ajuste (entra negativa, como a
+/// auditoria fecha). Sem ele, o primeiro mês é o em que o acumulado cai.
+fn trailing_12(by_index: &BTreeMap<i32, LedgerMonth>, end: Option<u8>) -> Option<FeeEstimate> {
     let last = *by_index.keys().next_back()?;
     // Os 12 meses e o anterior a eles (para a diferença do primeiro).
-    let window: Vec<LedgerMonth> = (last - 12..=last)
-        .map(|i| by_index.get(&i).copied())
+    let window: Vec<(i32, LedgerMonth)> = (last - 12..=last)
+        .map(|i| by_index.get(&i).map(|m| (i, *m)))
         .collect::<Option<_>>()?;
     let mut expenses = Decimal::ZERO;
     for pair in window.windows(2) {
-        let (prev, cur) = (pair[0].fee_accumulated, pair[1].fee_accumulated);
-        expenses += if cur < prev { cur } else { cur - prev };
+        let (index, cur) = (pair[1].0, pair[1].1.fee_accumulated);
+        let prev = pair[0].1.fee_accumulated;
+        let opens_exercise = match end {
+            Some(end) => index.rem_euclid(12) == i32::from(end % 12),
+            None => cur < prev,
+        };
+        expenses += if opens_exercise { cur } else { cur - prev };
     }
-    let average_net_assets = average(window.iter().skip(1).map(|m| m.net_assets))?;
+    let average_net_assets = average(window.iter().skip(1).map(|(_, m)| m.net_assets))?;
     rate_of(
         expenses,
         average_net_assets,

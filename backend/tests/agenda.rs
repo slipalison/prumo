@@ -46,10 +46,12 @@ fn latin1(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Escrito em fluxo: o tamanho de cada entrada só no data descriptor, depois
+/// dos dados (o caso que a leitura do zip em fluxo recusava).
 fn zip(files: &[(String, String)]) -> Vec<u8> {
-    let mut out = std::io::Cursor::new(Vec::new());
+    let mut out = Vec::new();
     {
-        let mut writer = zip::ZipWriter::new(&mut out);
+        let mut writer = zip::ZipWriter::new_stream(&mut out);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in files {
@@ -58,7 +60,7 @@ fn zip(files: &[(String, String)]) -> Vec<u8> {
         }
         writer.finish().unwrap();
     }
-    out.into_inner()
+    out
 }
 
 /// O IPE do ano de hoje: um fato relevante da companhia da carteira, uma ata

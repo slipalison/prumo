@@ -146,15 +146,20 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
 - **Os arquivos antigos quase nunca mudam** (as DFP de 2010 a 2019 têm a mesma
   data desde agosto de 2024): a conferência diária deles é um 304 sem corpo.
   Companhia nova na carteira faz ler de novo, só para ela, cada arquivo de
-  companhia (as 17 DFP, em fluxo: ~180 MB de rede, a memória de sempre).
+  companhia (as 17 DFP: ~180 MB de rede, a memória de sempre).
 - **Os informes de FII antigos** (do ano retrasado para trás) só alimentam o
   histórico ano a ano (`cvm_fund_years`): não tocam o informe de hoje
   (`cvm_funds`) nem a série mensal (`cvm_fund_months`), que a escolha do fundo
   de um emissor disputado lê com a janela de dois anos de sempre.
-- **Em fluxo:** o corpo é lido enquanto chega, entrada a entrada do `.zip` e
-  linha a linha do CSV, sem guardar o arquivo em memória nem em disco (o pod tem
-  192 MiB; o ITR aberto passa de 700 MB). As demonstrações que o Prumo não usa
-  (DMPL, DRA, parecer) nem são descompactadas. Medido com os arquivos reais de
+- **Linha a linha, compactado em disco:** o corpo vai para um arquivo
+  temporário anônimo (o `/tmp` do pod; some ao fechar) e o `.zip` é lido pelo
+  diretório central, entrada a entrada, e o CSV linha a linha, sem guardar o
+  arquivo em memória (o pod tem 192 MiB; o ITR aberto passa de 700 MB, o
+  compactado tem ~31 MB). Não se lê o `.zip` em fluxo: o arquivo escrito em
+  fluxo põe o tamanho de cada entrada num *data descriptor* depois dos dados,
+  e a leitura em fluxo do crate `zip` recusa (foi o que derrubou o Risk/Return
+  da SEC em 04/12/2026). As demonstrações que o Prumo não usa (DMPL, DRA,
+  parecer) nem são descompactadas. Medido com os arquivos reais de
   26/11/2026: as seis DFP e um ITR lidos para sete companhias em ~1,2 s
   (binário de release).
 - **Fonte fora do ar não quebra nada:** a falha fica em
@@ -465,10 +470,11 @@ Prumo lê três (nomes e colunas conferidos nos arquivos de 28/11/2026):
   renomeada, tabela faltando) fica em `cvm_sources.last_error`, o gravado
   continua servido e a próxima tentativa vem em 6 h. `FUNDAMENTALS_ENABLED=false`
   desliga.
-- **Em fluxo**: o corpo é lido enquanto chega, entrada a entrada do `.zip` e
-  linha a linha do CSV; o que fica em memória são os imóveis (2026: 18.325
+- **Linha a linha**: o `.zip` vai para um arquivo temporário e é lido pelo
+  diretório central, entrada a entrada, e o CSV linha a linha; o que fica em
+  memória são os imóveis (2026: 18.325
   linhas, ~1,4 MB de texto; a leitura inteira levou 0,45 s num binário de
-  depuração). As outras 13 tabelas passam pelo fluxo sem ser guardadas. O pod
+  depuração). As outras 13 tabelas nem são descompactadas. O pod
   tem 192 MiB.
 - **Lê o ano corrente e o anterior** e guarda os informes de todos os fundos do
   arquivo (não só os das carteiras: a página de qualquer FII precisa deles), de

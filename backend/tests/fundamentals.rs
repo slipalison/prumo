@@ -52,10 +52,12 @@ fn latin1(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Escrito em fluxo: o tamanho de cada entrada só no data descriptor, depois
+/// dos dados (o caso que a leitura do zip em fluxo recusava).
 fn zip(files: &[(String, String)]) -> Vec<u8> {
-    let mut out = std::io::Cursor::new(Vec::new());
+    let mut out = Vec::new();
     {
-        let mut writer = zip::ZipWriter::new(&mut out);
+        let mut writer = zip::ZipWriter::new_stream(&mut out);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in files {
@@ -64,7 +66,7 @@ fn zip(files: &[(String, String)]) -> Vec<u8> {
         }
         writer.finish().unwrap();
     }
-    out.into_inner()
+    out
 }
 
 const FLOW: &str = "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;GRUPO_DFP;MOEDA;ESCALA_MOEDA;ORDEM_EXERC;DT_INI_EXERC;DT_FIM_EXERC;CD_CONTA;DS_CONTA;VL_CONTA;ST_CONTA_FIXA";

@@ -11,17 +11,18 @@
 //! - `FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_AAAA.zip`: informe mensal;
 //! - `FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_AAAA.zip`: trimestral.
 //!
-//! Cada leitor recebe o corpo como `Read` (em fluxo, ver [`super::download`])
-//! e devolve só o que o Prumo guarda.
+//! Cada leitor recebe o corpo como `Read + Seek` (o arquivo temporário, ver
+//! [`super::download`]), lê o `.zip` pelo diretório central e o CSV linha a
+//! linha, e devolve só o que o Prumo guarda.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::str::FromStr;
 
 use rust_decimal::Decimal;
 use time::Date;
 
-use super::download::{FetchError, Limited};
+use super::download::{FetchError, Limited, ZipEntries};
 use crate::domain::fundamentals::{
     keeps_line, Column, Filing, FilingKind, FundMonth, FundReport, Line, Registration,
     RentalProperty, Scope, Statement,
@@ -170,17 +171,16 @@ struct Draft {
 
 /// Lê o `.zip` de DFP ou ITR de `year` e devolve os documentos das
 /// companhias `codes`, na versão mais alta, com só as contas que o Prumo usa.
-pub fn parse_company_archive<R: Read>(
-    mut reader: R,
+pub fn parse_company_archive<R: Read + Seek>(
+    reader: R,
     kind: FilingKind,
     year: i32,
     codes: &HashSet<i32>,
 ) -> Result<Vec<Filing>, FetchError> {
     let mut drafts: HashMap<(i32, Date), Draft> = HashMap::new();
     let mut seen: HashSet<Statement> = HashSet::new();
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let Some((statement, scope)) = statement_entry(&entry_name(&entry)?, kind, year) else {
             continue;
         };
@@ -517,7 +517,7 @@ type ComplementRow = (Option<Decimal>, Option<Decimal>, Option<Decimal>);
 /// rendimento do mês sobre o valor patrimonial) e, do `ativo_passivo`, o caixa
 /// (o grupo de liquidez), de cada fundo com ISIN de cota: o informe mais novo e
 /// a série de meses. Sem o `ativo_passivo` no arquivo, o caixa fica sem número.
-pub fn parse_fund_monthly<R: Read>(mut reader: R, year: i32) -> Result<FundMonthly, FetchError> {
+pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMonthly, FetchError> {
     let general_name = format!("inf_mensal_fii_geral_{year}.csv");
     let complement_name = format!("inf_mensal_fii_complemento_{year}.csv");
     let balance_name = format!("inf_mensal_fii_ativo_passivo_{year}.csv");
@@ -526,9 +526,8 @@ pub fn parse_fund_monthly<R: Read>(mut reader: R, year: i32) -> Result<FundMonth
     let mut balance: Latest<Option<Decimal>> = Latest::new();
     let mut months: Vec<FundMonth> = Vec::new();
     let (mut saw_general, mut saw_complement) = (false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name == general_name {
             saw_general = true;
@@ -650,8 +649,8 @@ pub struct FundQuarter {
 /// Lê o informe trimestral de `year`: o `geral` diz qual é o informe mais
 /// novo de cada fundo; o `imovel` traz os imóveis dele. Só os imóveis para
 /// renda acabados entram (os em construção e os para venda não têm vacância).
-pub fn parse_fund_quarterly<R: Read>(
-    mut reader: R,
+pub fn parse_fund_quarterly<R: Read + Seek>(
+    reader: R,
     year: i32,
 ) -> Result<Vec<FundQuarter>, FetchError> {
     let general_name = format!("inf_trimestral_fii_geral_{year}.csv");
@@ -659,9 +658,8 @@ pub fn parse_fund_quarterly<R: Read>(
     let mut latest: Latest<()> = Latest::new();
     let mut properties: HashMap<(String, Date, i32), Vec<RentalProperty>> = HashMap::new();
     let (mut saw_general, mut saw_property) = (false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name == general_name {
             saw_general = true;
@@ -740,11 +738,14 @@ pub(crate) mod fixtures {
             .collect()
     }
 
-    /// Um `.zip` com estes arquivos (nome, conteúdo em texto).
+    /// Um `.zip` com estes arquivos (nome, conteúdo em texto), escrito em
+    /// fluxo: o tamanho de cada entrada só no *data descriptor*, depois dos
+    /// dados, como no Risk/Return da SEC. É o caso que a leitura em fluxo
+    /// recusa; o zip comum (o da CVM hoje) o diretório central lê igual.
     pub fn zip(files: &[(&str, String)]) -> Vec<u8> {
-        let mut out = std::io::Cursor::new(Vec::new());
+        let mut out = Vec::new();
         {
-            let mut writer = zip::ZipWriter::new(&mut out);
+            let mut writer = zip::ZipWriter::new_stream(&mut out);
             let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated);
             for (name, content) in files {
@@ -753,7 +754,7 @@ pub(crate) mod fixtures {
             }
             writer.finish().unwrap();
         }
-        out.into_inner()
+        out
     }
 
     /// Uma linha de resultado ou fluxo: o período é (início, fim) e a conta é
@@ -789,6 +790,7 @@ mod tests {
     use super::fixtures::*;
     use super::*;
     use rust_decimal_macros::dec;
+    use std::io::Cursor;
     use time::macros::date;
 
     fn codes(list: &[i32]) -> HashSet<i32> {
@@ -1010,7 +1012,7 @@ mod tests {
     fn reads_only_the_portfolio_companies_in_the_highest_version() {
         let bytes = dfp_2025();
         let filings = parse_company_archive(
-            bytes.as_slice(),
+            Cursor::new(&bytes),
             FilingKind::Annual,
             2025,
             &codes(&[99901, 99902]),
@@ -1074,11 +1076,14 @@ mod tests {
     #[test]
     fn an_empty_portfolio_reads_nothing() {
         let bytes = dfp_2025();
-        assert!(
-            parse_company_archive(bytes.as_slice(), FilingKind::Annual, 2025, &HashSet::new())
-                .unwrap()
-                .is_empty()
-        );
+        assert!(parse_company_archive(
+            Cursor::new(&bytes),
+            FilingKind::Annual,
+            2025,
+            &HashSet::new()
+        )
+        .unwrap()
+        .is_empty());
     }
 
     #[test]
@@ -1129,7 +1134,7 @@ mod tests {
             ("itr_cia_aberta_DRE_con_2026.csv", dre),
         ]);
         let filings = parse_company_archive(
-            bytes.as_slice(),
+            Cursor::new(&bytes),
             FilingKind::Quarterly,
             2026,
             &codes(&[99901]),
@@ -1189,9 +1194,13 @@ mod tests {
             ("dfp_cia_aberta_BPP_ind_2025.csv", BALANCE_HEADER.to_owned()),
             ("dfp_cia_aberta_DRE_ind_2025.csv", dre),
         ]);
-        let filings =
-            parse_company_archive(bytes.as_slice(), FilingKind::Annual, 2025, &codes(&[99901]))
-                .unwrap();
+        let filings = parse_company_archive(
+            Cursor::new(&bytes),
+            FilingKind::Annual,
+            2025,
+            &codes(&[99901]),
+        )
+        .unwrap();
         let f = &filings[0];
         assert_eq!(f.lines.len(), 1);
         assert_eq!(f.lines[0].value, dec!(3));
@@ -1202,7 +1211,7 @@ mod tests {
         // Sem DRE no zip.
         let bytes = zip(&[("dfp_cia_aberta_BPA_con_2025.csv", BALANCE_HEADER.to_owned())]);
         assert!(matches!(
-            parse_company_archive(bytes.as_slice(), FilingKind::Annual, 2025, &codes(&[1])),
+            parse_company_archive(Cursor::new(&bytes), FilingKind::Annual, 2025, &codes(&[1])),
             Err(FetchError::Format(_))
         ));
         // Coluna renomeada.
@@ -1215,17 +1224,20 @@ mod tests {
             ("dfp_cia_aberta_DRE_con_2025.csv", COMPANY_HEADER.to_owned()),
         ]);
         assert!(
-            parse_company_archive(bytes.as_slice(), FilingKind::Annual, 2025, &codes(&[1]))
+            parse_company_archive(Cursor::new(&bytes), FilingKind::Annual, 2025, &codes(&[1]))
                 .is_err()
         );
-        assert!(
-            parse_company_archive(&b"nao e zip"[..], FilingKind::Annual, 2025, &codes(&[1]))
-                .is_err()
-        );
+        assert!(parse_company_archive(
+            Cursor::new(&b"nao e zip"[..]),
+            FilingKind::Annual,
+            2025,
+            &codes(&[1])
+        )
+        .is_err());
         // Zip do ano errado: os nomes não batem.
         let bytes = dfp_2025();
         assert!(parse_company_archive(
-            bytes.as_slice(),
+            Cursor::new(&bytes),
             FilingKind::Annual,
             2024,
             &codes(&[99901])
@@ -1352,7 +1364,7 @@ mod tests {
             ("inf_mensal_fii_complemento_2026.csv", complement),
             ("inf_mensal_fii_geral_2026.csv", general),
         ]);
-        let monthly = parse_fund_monthly(bytes.as_slice(), 2026).unwrap();
+        let monthly = parse_fund_monthly(Cursor::new(&bytes), 2026).unwrap();
         let reports = &monthly.reports;
         assert_eq!(reports.len(), 1);
         let r = &reports[0];
@@ -1373,7 +1385,10 @@ mod tests {
             .all(|m| m.cnpj == "00.000.000/0001-91"));
         assert!(monthly.months.iter().all(|m| m.dividend_yield.is_none()));
         assert!(parse_fund_monthly(
-            zip(&[("inf_mensal_fii_geral_2026.csv", GENERAL_HEADER.to_owned())]).as_slice(),
+            Cursor::new(zip(&[(
+                "inf_mensal_fii_geral_2026.csv",
+                GENERAL_HEADER.to_owned()
+            )])),
             2026
         )
         .is_err());
@@ -1404,7 +1419,7 @@ mod tests {
             ("inf_trimestral_fii_geral_2026.csv", general),
             ("inf_trimestral_fii_imovel_2026.csv", properties),
         ]);
-        let quarters = parse_fund_quarterly(bytes.as_slice(), 2026).unwrap();
+        let quarters = parse_fund_quarterly(Cursor::new(&bytes), 2026).unwrap();
         assert_eq!(quarters.len(), 2);
         let brick = &quarters[0];
         assert_eq!(brick.reference_date, date!(2026 - 09 - 30));
@@ -1546,8 +1561,9 @@ mod tests {
                 ),
             ];
             for (kind, year, bytes) in archives {
-                filings
-                    .extend(parse_company_archive(bytes.as_slice(), kind, year, &wanted).unwrap());
+                filings.extend(
+                    parse_company_archive(Cursor::new(&bytes), kind, year, &wanted).unwrap(),
+                );
             }
         }
         for cvm_code in [99921, 99922] {
@@ -1600,7 +1616,7 @@ mod tests {
             ("inf_mensal_fii_complemento_2026.csv", complement),
             ("inf_mensal_fii_geral_2026.csv", general),
         ]);
-        let monthly = parse_fund_monthly(bytes.as_slice(), 2026).unwrap();
+        let monthly = parse_fund_monthly(Cursor::new(&bytes), 2026).unwrap();
         assert_eq!(monthly.months.len(), 2);
         assert_eq!(monthly.months[0].reference_date, date!(2026 - 09 - 01));
         assert_eq!(monthly.months[0].dividend_yield, Some(dec!(0.007)));

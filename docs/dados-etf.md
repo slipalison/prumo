@@ -3,7 +3,7 @@
 Os dados que respondem as regras de ETF do checklist
 ([respostas-automaticas.md](respostas-automaticas.md#etfs-b3-e-eua)). Código:
 `backend/src/etf_data/` (leitores e tarefa), `backend/src/store/etf_data.rs`
-(banco, migração 0053) e `backend/src/domain/etf_metrics.rs` (contas e
+(banco, migrações 0053 e 0054) e `backend/src/domain/etf_metrics.rs` (contas e
 respostas). O Prumo informa: a resposta é o dado aplicado à pergunta da
 pessoa, e a resposta dela vence.
 
@@ -17,18 +17,24 @@ Nenhum host novo: todos já estão na lista de saída (`deploy/values.yaml`).
 | Carteira (CDA) | `dados.cvm.gov.br/dados/FI/DOC/CDA/DADOS/cda_fi_AAAAMM.zip` (`cda_fie_AAAAMM.csv`, `cda_fie_CONFID_AAAAMM.csv`) | mensal, publicada aos poucos (em 03/12/2026 a de novembro tinha 35 dos ~250 fundos de índice) | os últimos 4 meses (os 2 mais novos 1×/dia, os outros 1×/semana); cada fundo fica com a carteira mais nova que tem |
 | Balancete | `dados.cvm.gov.br/dados/FIE/DOC/BALANCETE/DADOS/balancete_fie_AAAAMM.zip` | mensal | os últimos 24 meses: os 3 mais novos 1×/dia, os outros 1×/semana |
 | Lista de ETFs da B3 | `sistemaswebb3-listados.b3.com.br/fundsListedProxy/Search/GetListFunds/{base64}` (`ETF`, `ETF-RF`, `ETF-CRIPTO`) | contínua | 1×/dia; cada tipo em até 4 tentativas (a B3 às vezes responde `totalRecords: 0`). É a única leitura da lista no Prumo: a identificação do ETF no questionário lê a mesma tabela (`etf_b3_listing`) |
-| Detalhe do ETF | `…/fundsListedProxy/Search/GetDetailFund/{base64}` (`idFNET` numérico) | contínua | CNPJ e código de negociação: dos ETFs de alguém 1×/semana, dos demais 1×/mês |
+| Detalhe do ETF | `…/fundsListedProxy/Search/GetDetailFund/{base64}` (`idFNET` numérico; o mesmo caminho para os 3 tipos) | contínua | CNPJ e código de negociação: dos ETFs de alguém 1×/semana, dos demais 1×/mês, sem CNPJ 1×/dia; 1 s entre dois detalhes e até 4 tentativas cada (a B3 às vezes responde 200 sem corpo; ver "Detalhe da B3") |
 | Índices da B3 | `…/indexStatisticsProxy/IndexCall/GetPortfolioDay/{base64}` | diária | junto da diferença para o índice |
 | Fechamento ajustado | `query1.finance.yahoo.com/v8/finance/chart/{XXXX11.SA ou ^SP500TR}` (`adjclose`) | diária | ETFs de alguém 1×/dia; os demais com índice aberto 1×/semana (para a mediana) |
 | PTAX de venda | já guardada pelo Prumo (`api.bcb.gov.br`, série SGS 1) | diária | — |
 | Fundos da SEC | `www.sec.gov/files/company_tickers_mf.json` | diária | 1×/dia |
 | N-CEN | `www.sec.gov/files/dera/data/form-n-cen-data-sets/AAAAqT_ncen.zip` (`SUBMISSION.tsv`, `FUND_REPORTED_INFO.tsv`) | trimestral | os 4 últimos trimestres; o mais novo 1×/dia, os outros 1×/semana |
-| Risk/Return | `www.sec.gov/files/dera/data/mutual-fund-prospectus-risk/return-summary-data-sets/AAAAqT_rr1.zip` (`sub.tsv`, `num.tsv`) | trimestral | como o N-CEN; a leitura para depois do `num.tsv` (o `txt.tsv`, 190 MB, não é baixado) |
+| Risk/Return | `www.sec.gov/files/dera/data/mutual-fund-prospectus-risk/return-summary-data-sets/AAAAqT_rr1.zip` (`sub.tsv`, `num.tsv`) | trimestral | como o N-CEN; ~37 MB compactado, escrito em fluxo (o tamanho de cada entrada só no *data descriptor*); o `txt.tsv` (~210 MB aberto) não é descompactado |
 | N-PORT | `www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={série}&type=NPORT-P&output=atom` e `www.sec.gov/Archives/edgar/data/{cik}/{envio}/primary_doc.xml` | trimestral (público 60 dias depois) | séries de alguém, 1×/semana |
 
-Os arquivos da CVM e os trimestrais da SEC são lidos **em fluxo** (o zip
-entrada por entrada, o CSV linha por linha) e só o que interessa fica em
-memória. A CVM pede `Crawl-Delay: 10`: a tarefa espera 10 s entre dois
+Os arquivos da CVM e os trimestrais da SEC vão inteiros (até 256 MiB) para um
+arquivo temporário anônimo no `/tmp` do pod (que o sistema apaga ao fechar) e o
+`.zip` é lido pelo **diretório central**, entrada a entrada, com o CSV linha
+por linha: só o que interessa fica em memória. Não se lê o `.zip` em fluxo: o
+Risk/Return da SEC é escrito em fluxo e põe o tamanho de cada entrada num
+*data descriptor* depois dos dados (bit 3 das flags, medido no `2025q4_rr1.zip`
+de 04/12/2026), e a leitura em fluxo do crate `zip` recusa ("The file length is
+not available in the local header"). Os zips da CVM e o N-CEN trazem o tamanho
+no cabeçalho local hoje; o diretório central serve aos dois jeitos. A CVM pede `Crawl-Delay: 10`: a tarefa espera 10 s entre dois
 pedidos e faz no máximo 8 por volta (de 15 em 15 minutos).
 
 "De alguém" = um ativo de alguma carteira, um papel seguido ou um ETF aberto
@@ -56,6 +62,27 @@ seguem. Arquivo que falhou espera 20 h para a nova tentativa (é também como o
 mês ainda não publicado é tratado): `attempted_at` é gravado na falha, não na
 reserva.
 
+### Detalhe da B3
+
+A B3 às vezes responde o `GetDetailFund` com **200 e corpo vazio**
+(`Content-Type: application/json`, `Content-Length: 0`, em ~0,1 s em vez de
+~0,6 s). Medido em 04/12/2026 com a página pública: ao acaso, em qualquer ETF
+e com qualquer pausa (de 1 em 25 a 1 em 4 pedidos; 40 detalhes seguidos deram
+10 vazios), e o mesmo pedido, repetido, volta com o detalhe. Não é endereço
+errado nem tipo errado: o caminho é o mesmo para renda variável, renda fixa e
+cripto (o `typeFund` só ecoa em `typeName`), e os ETFs de cripto (o caso visto
+em produção) vêm com `cnpj` como os outros. O que o log de produção mostrava
+(`EOF while parsing a value at line 1 column 0`) era esse corpo vazio lido como
+JSON, e o ETF voltava a ser pedido a cada volta de 15 minutos.
+
+Agora o corpo vazio é a falha `B3 respondeu o detalhe vazio`, e a volta tenta
+de novo na hora (até 4 tentativas, espera de 2 s que dobra; 1 s entre dois
+ETFs). Se todas vierem vazias, o ETF guarda quando e por quê
+(`etf_b3_listing.detail_attempted_at` e `detail_error`, migração 0054), o
+detalhe gravado continua valendo e a próxima tentativa espera 20 h, como os
+arquivos. O aviso no log sai na primeira falha; a repetição fica no banco e
+no log de depuração. A leitura que dá certo apaga o motivo.
+
 Além do advisory lock da volta, cada arquivo, cada detalhe da B3 e cada N-PORT
 é reservado no banco (`claimed_until`). A reserva devolve o estado lido na
 mesma consulta, e a volta decide de novo com ele (o lido antes pode estar
@@ -70,7 +97,9 @@ que continua listado.
 
 - **Ticker da B3 → CNPJ**: o detalhe da B3 (`GetDetailFund`) dá o CNPJ da
   classe e o código de negociação. A lista de ETFs vem dos 3 tipos da B3
-  (renda variável, renda fixa, cripto).
+  (renda variável, renda fixa, cripto). É o CNPJ que liga o ETF (o de cripto
+  também) aos dados da CVM: idade, patrimônio, carteira e taxa estimada; sem
+  ele, essas regras ficam em branco.
 - **Ticker dos EUA → série e classe**: `company_tickers_mf.json`. O N-CEN, o
   N-PORT e o giro são por série; a taxa é da classe (a da série, quando o
   prospecto não separa).
@@ -101,9 +130,13 @@ patrimônio médio**:
   fechamento. Por isso, quando o registro dá o mês de fim do exercício, a
   conta usa o **último exercício completo**: o acumulado no mês do fim sobre a
   média dos 12 patrimônios de fim de mês do exercício.
-- Sem o mês de fim do exercício: os **últimos 12 meses**, somando a variação
-  do acumulado mês a mês (o acumulado que cai é o começo de um exercício novo),
-  sobre a média dos 12 patrimônios. Precisa de 13 meses seguidos.
+- Sem exercício completo (o fundo que começou no meio do primeiro exercício)
+  ou sem o mês de fim do exercício: os **últimos 12 meses**, somando a
+  variação do acumulado mês a mês sobre a média dos 12 patrimônios. Precisa de
+  13 meses seguidos. Com o mês de fim conhecido, o exercício novo começa no
+  mês seguinte a ele, e uma queda no meio do exercício é estorno ou ajuste
+  (entra negativa). Sem ele, o acumulado que cai marca o começo de um
+  exercício novo.
 - Patrimônio = ativo (conta 1.0.0.00.00-7) menos passivo (4.0.0.00.00-8).
 
 O número sai como "Estimativa pela despesa contábil", com o valor da despesa,

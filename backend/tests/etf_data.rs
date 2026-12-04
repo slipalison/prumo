@@ -1,6 +1,6 @@
 //! Os dados de ETF contra fontes falsas (wiremock com arquivos no formato real
-//! da CVM e da SEC, a lista da B3 e os preços em memória) e um Postgres de
-//! verdade: a volta lê a CVM em fluxo, guarda a carteira, o balancete e a
+//! da CVM e da SEC, zip com data descriptor como o da SEC; a lista da B3 e os
+//! preços em memória) e um Postgres de verdade: a volta lê a CVM, guarda a carteira, o balancete e a
 //! diferença para o índice, calcula a mediana e as regras respondem; a fonte
 //! que falha fica registrada sem derrubar as outras; sem `SEC_USER_AGENT` nada
 //! vai à SEC e as regras dos EUA dizem por quê; com ele, o N-CEN, o
@@ -22,11 +22,14 @@ use prumo::config::Secret;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::auto_answers::{AutoRule, EvidenceSource, Reason};
 use prumo::domain::etf_metrics::{answer, Measure, Venue, RULES};
-use prumo::etf_data::b3::{EtfDetail, EtfDirectory, EtfKind, ListPage, ListedEtf};
+use prumo::etf_data::b3::{
+    detail_query, list_query, B3Etfs, EtfDetail, EtfDirectory, EtfKind, ListPage, ListedEtf,
+    EMPTY_DETAIL,
+};
 use prumo::etf_data::tracking::PriceSources;
 use prumo::etf_data::{
     due, nport_due, EtfBases, EtfDataService, B3_LIST_KEY, CLAIM_FOR, CVM_REGISTRY_KEY,
-    RETRY_AFTER, REVALIDATE_AFTER,
+    DETAIL_ATTEMPTS, RETRY_AFTER, REVALIDATE_AFTER,
 };
 use prumo::history::Series;
 use prumo::sec::client::Bases;
@@ -44,10 +47,14 @@ const NOW: OffsetDateTime = datetime!(2026-12-03 12:00 UTC);
 const UA: &str = "Pessoa Ficticia contato@exemplo.invalid";
 const CNPJ: &str = "11111111000191";
 
+/// O zip como a SEC publica: escrito em fluxo, com o tamanho de cada entrada
+/// só no *data descriptor*, depois dos dados (bit 3 das flags; o cabeçalho
+/// local leva tamanho zero). A leitura em fluxo do crate `zip` recusa esse
+/// arquivo ("The file length is not available in the local header").
 fn zip(files: &[(&str, String)]) -> Vec<u8> {
-    let mut out = std::io::Cursor::new(Vec::new());
+    let mut out = Vec::new();
     {
-        let mut writer = zip::ZipWriter::new(&mut out);
+        let mut writer = zip::ZipWriter::new_stream(&mut out);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in files {
@@ -56,7 +63,10 @@ fn zip(files: &[(&str, String)]) -> Vec<u8> {
         }
         writer.finish().unwrap();
     }
-    out.into_inner()
+    // A primeira entrada usa data descriptor, como o arquivo real.
+    assert_eq!(&out[..4], b"PK");
+    assert_ne!(u16::from_le_bytes([out[6], out[7]]) & 0x0008, 0);
+    out
 }
 
 // -- CVM ----------------------------------------------------------------------
@@ -512,6 +522,219 @@ async fn a_detail_another_replica_just_read_is_not_read_again() {
     assert_eq!(directory.calls.lock().unwrap().len(), 1, "{report:?}");
     assert_eq!(report.details, 1);
     assert_eq!(db.store.etf_listing().await.unwrap().len(), 3);
+}
+
+// -- B3 de verdade (servidor falso no formato da página pública) -------------
+
+/// Uma página da lista no formato da B3 (campos de 04/12/2026).
+fn b3_list(items: &[(i64, &str, &str)]) -> String {
+    let results: Vec<String> = items
+        .iter()
+        .map(|(id, acronym, name)| {
+            format!(
+                r#"{{"id":{id},"typeName":null,"acronym":"{acronym}","fundName":"{name}","tradingName":"TESTE {acronym}"}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"page":{{"pageNumber":1,"pageSize":120,"totalRecords":{},"totalPages":1}},"results":[{}]}}"#,
+        items.len(),
+        results.join(",")
+    )
+}
+
+/// O detalhe no formato da B3 (os campos que vêm antes e depois do CNPJ).
+fn b3_detail(id: i64, acronym: &str, type_name: &str, cnpj: &str) -> String {
+    format!(
+        r#"{{"idFNET":{id},"typeFNET":"ETF","type":3,"typeName":"{type_name}","acronym":"{acronym}","tradingName":"TESTE {acronym}","tradingCode":"{acronym}11","tradingCodeOthers":"{acronym}11T","cnpj":"{cnpj}","classification":null,"webSite":"","fundAddress":"RUA FICTICIA, 1","positionManager":"ADMINISTRADORA FICTICIA","fundName":"FUNDO TESTE {acronym} FUNDO DE ÍNDICE","quotaCount":"100.000"}}"#
+    )
+}
+
+fn detail_path(kind: EtfKind, id: i64, acronym: &str) -> String {
+    format!(
+        "/fundsListedProxy/Search/GetDetailFund/{}",
+        detail_query(kind, id, acronym)
+    )
+}
+
+/// A falha da B3: 200, JSON, sem corpo.
+fn b3_empty() -> ResponseTemplate {
+    ResponseTemplate::new(200).insert_header("content-type", "application/json")
+}
+
+fn b3_json(body: String) -> ResponseTemplate {
+    ResponseTemplate::new(200)
+        .insert_header("content-type", "application/json")
+        .set_body_string(body)
+}
+
+/// A B3 falsa: o ETF de cripto QBTC (de alguém) responde vazio duas vezes e
+/// depois o detalhe com o CNPJ do fundo da CVM falsa; o HASH responde sempre
+/// vazio; os outros respondem de primeira.
+async fn mount_b3(server: &MockServer) {
+    for (kind, items) in [
+        (EtfKind::Equity, vec![(990, "TSTE", "FUNDO TESTE IBOVESPA")]),
+        (
+            EtfKind::FixedIncome,
+            vec![(991, "TSRF", "FUNDO TESTE IMA-B")],
+        ),
+        (
+            EtfKind::Crypto,
+            vec![
+                (5904, "QBTC", "FUNDO TESTE BITCOIN"),
+                (5899, "HASH", "FUNDO TESTE CRIPTO"),
+            ],
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/fundsListedProxy/Search/GetListFunds/{}",
+                list_query(kind, 1)
+            )))
+            .respond_with(b3_json(b3_list(&items)))
+            .mount(server)
+            .await;
+    }
+    let qbtc = detail_path(EtfKind::Crypto, 5904, "QBTC");
+    Mock::given(method("GET"))
+        .and(path(qbtc.as_str()))
+        .respond_with(b3_empty())
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(qbtc.as_str()))
+        .respond_with(b3_json(b3_detail(5904, "QBTC", "ETF-CRIPTO", CNPJ)))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(detail_path(EtfKind::Crypto, 5899, "HASH")))
+        .respond_with(b3_empty())
+        .mount(server)
+        .await;
+    for (kind, id, acronym, type_name, cnpj) in [
+        (EtfKind::Equity, 990, "TSTE", "ETF", "22222222000191"),
+        (
+            EtfKind::FixedIncome,
+            991,
+            "TSRF",
+            "ETF-RF",
+            "44444444000191",
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(detail_path(kind, id, acronym)))
+            .respond_with(b3_json(b3_detail(id, acronym, type_name, cnpj)))
+            .mount(server)
+            .await;
+    }
+}
+
+async fn hits(server: &MockServer, wanted: &str) -> usize {
+    server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == wanted)
+        .count()
+}
+
+#[tokio::test]
+async fn an_empty_b3_detail_is_asked_again_and_the_crypto_etf_gets_its_cvm_data() {
+    let db = database().await;
+    let cvm = MockServer::start().await;
+    let sec = MockServer::start().await;
+    let b3 = MockServer::start().await;
+    mount_cvm(&cvm, 200).await;
+    mount_b3(&b3).await;
+    let user = db.store.ensure_user("etfcripto@teste.local").await.unwrap();
+    asset(&db.store, user, "QBTC11", AssetClass::BrStocks, true).await;
+
+    let service = EtfDataService::new(
+        db.store.clone(),
+        reqwest::Client::new(),
+        Arc::new(B3Etfs::with_base(reqwest::Client::new(), &b3.uri())),
+        prices(),
+        None,
+        true,
+        EtfBases {
+            cvm: cvm.uri(),
+            sec: Bases {
+                www: sec.uri(),
+                data: sec.uri(),
+            },
+        },
+    )
+    .with_pause(Duration::ZERO);
+    let first = service.round(NOW).await.unwrap();
+
+    // QBTC: duas respostas vazias e o detalhe na terceira, na mesma volta.
+    let qbtc = detail_path(EtfKind::Crypto, 5904, "QBTC");
+    assert_eq!(hits(&b3, &qbtc).await, 3);
+    assert_eq!(first.details, 3, "{first:?}");
+    // As voltas seguintes leem os arquivos da CVM (8 pedidos por volta).
+    for _ in 0..3 {
+        service.round(NOW).await.unwrap();
+    }
+    let listing = db.store.etf_listing().await.unwrap();
+    let row = |acronym: &str| {
+        listing
+            .iter()
+            .find(|e| e.acronym == acronym)
+            .cloned()
+            .unwrap()
+    };
+    let q = row("QBTC");
+    assert_eq!(q.kind, EtfKind::Crypto);
+    assert_eq!(q.cnpj.as_deref(), Some(CNPJ));
+    assert_eq!(q.trading_code.as_deref(), Some("QBTC11"));
+    assert!(q.detail_error.is_none());
+
+    // O CNPJ liga o ETF de cripto à CVM: as regras automáticas recebem os
+    // dados (idade, patrimônio, carteira, taxa estimada).
+    let data = db.store.etf_data_for("QBTC11", Venue::B3).await.unwrap();
+    assert!(data.identified);
+    assert_eq!(data.constituted_on, Some(date!(2010 - 01 - 04)));
+    let today = NOW.date();
+    assert_eq!(
+        answer(AutoRule::EtfNetAssetsMin, &data, today).answer,
+        Some(true)
+    );
+    assert_eq!(
+        answer(AutoRule::EtfHoldingsMin, &data, today).answer,
+        Some(true)
+    );
+    let fee = answer(AutoRule::EtfFeeMax, &data, today);
+    assert_eq!(fee.answer, Some(true), "{fee:?}");
+    assert_eq!(fee.evidence.source, EvidenceSource::CvmExpenseEstimate);
+
+    // HASH: vazio em todas as tentativas vira estado conhecido, com motivo.
+    let hash = detail_path(EtfKind::Crypto, 5899, "HASH");
+    assert_eq!(hits(&b3, &hash).await, DETAIL_ATTEMPTS as usize);
+    let h = row("HASH");
+    assert!(h.cnpj.is_none());
+    assert_eq!(h.detail_error.as_deref(), Some(EMPTY_DETAIL));
+    assert_eq!(h.detail_attempted_at, Some(NOW));
+
+    // Na volta seguinte (15 min) e até 20 h depois, a B3 não é pedida de novo.
+    service
+        .round(NOW + time::Duration::minutes(15))
+        .await
+        .unwrap();
+    service
+        .round(NOW + time::Duration::hours(19))
+        .await
+        .unwrap();
+    assert_eq!(hits(&b3, &hash).await, DETAIL_ATTEMPTS as usize);
+    assert_eq!(hits(&b3, &qbtc).await, 3);
+    // Passada a espera, tenta de novo.
+    service
+        .round(NOW + RETRY_AFTER + time::Duration::minutes(1))
+        .await
+        .unwrap();
+    assert_eq!(hits(&b3, &hash).await, 2 * DETAIL_ATTEMPTS as usize);
 }
 
 /// Uma hora, e o fim da espera depois de falha (com um minuto de folga).

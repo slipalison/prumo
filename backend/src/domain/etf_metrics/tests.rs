@@ -716,6 +716,55 @@ fn trailing_12_months_resets_when_the_accumulated_falls() {
     assert_eq!(estimate_fee(&[], Some(3)), None);
 }
 
+/// Um fundo que começou no meio do primeiro exercício (fim em março): de
+/// junho de 2025 a outubro de 2026, 1 milhão por mês sobre 1 bilhão, e o
+/// ajuste de fim de exercício tira 1,5 milhão em março.
+fn young_fund_with_year_end_adjustment() -> Vec<LedgerMonth> {
+    let mut rows = Vec::new();
+    for (i, m) in (6..=12u8).enumerate() {
+        rows.push((
+            2025,
+            m,
+            Decimal::from(i + 1) * dec!(1_000_000),
+            dec!(1_000_000_000),
+        ));
+    }
+    // Janeiro e fevereiro seguem o acumulado (8 e 9); março fecha em 8,5.
+    rows.push((2026, 1, dec!(8_000_000), dec!(1_000_000_000)));
+    rows.push((2026, 2, dec!(9_000_000), dec!(1_000_000_000)));
+    rows.push((2026, 3, dec!(8_500_000), dec!(1_000_000_000)));
+    for m in 4..=10u8 {
+        rows.push((
+            2026,
+            m,
+            Decimal::from(m - 3) * dec!(1_000_000),
+            dec!(1_000_000_000),
+        ));
+    }
+    ledger(&rows)
+}
+
+#[test]
+fn a_fund_without_a_complete_exercise_uses_the_last_12_months() {
+    let months = young_fund_with_year_end_adjustment();
+    // O primeiro exercício (abril de 2025 a março de 2026) não está inteiro:
+    // vale a soma dos últimos 12 meses, com a virada em abril e o ajuste de
+    // março entrando negativo (novembro a fevereiro 4, março -0,5, abril a
+    // outubro 7).
+    let e = estimate_fee(&months, Some(3)).unwrap_or_else(|| panic!("sem estimativa"));
+    assert_eq!(e.method, FeeMethod::Trailing12);
+    assert_eq!(
+        (e.from, e.to),
+        (date!(2025 - 11 - 01), date!(2026 - 10 - 31))
+    );
+    assert_eq!(e.expenses, dec!(10_500_000));
+    assert_eq!(e.rate, dec!(0.0105));
+    // Sem o mês de fim, a queda de março parece a virada e o ajuste vira
+    // despesa: o mês de fim é o que separa os dois.
+    let guess = estimate_fee(&months, None).unwrap_or_else(|| panic!("sem estimativa"));
+    assert_eq!(guess.expenses, dec!(19_500_000));
+}
+
 #[test]
 fn price_tracking_compares_the_same_days() {
     let etf = vec![
