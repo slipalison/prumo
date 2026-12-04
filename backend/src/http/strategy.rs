@@ -255,8 +255,10 @@ pub struct IncomeCapacityDto {
     stopped: Vec<String>,
     /// Ativos sem o histórico longo lido: contam os 12 meses.
     history_pending: Vec<String>,
-    /// Ativos que pagam há menos de um ano: fora da conta.
+    /// Ativos que pagam há menos de um ano: sem média, contam os 12 meses.
     insufficient_history: Vec<String>,
+    /// Ativos sem nenhum provento conhecido: contam zero.
+    never_paid: Vec<String>,
     /// Ativos que pagam provento e ficaram sem fonte nenhuma.
     no_data: Vec<String>,
 }
@@ -283,11 +285,6 @@ fn labels_with(loaded: &Loaded, code: &str) -> Vec<String> {
 }
 
 impl IncomeCapacityDto {
-    /// O que falta no modo da meta, pelo cenário (a média de até 5 anos).
-    pub fn missing(&self) -> Decimal {
-        self.missing
-    }
-
     pub fn new(loaded: &Loaded, target: Decimal, mode: IncomeMode) -> Self {
         let book = &loaded.book;
         let monthly = book.capacity(Basis::Scenario).round_dp(2);
@@ -319,6 +316,7 @@ impl IncomeCapacityDto {
             stopped: labels_with(loaded, "stopped"),
             history_pending: labels_with(loaded, "history_pending"),
             insufficient_history: labels_with(loaded, "insufficient_history"),
+            never_paid: labels_with(loaded, "never_paid"),
             no_data: loaded.missing.clone(),
         }
     }

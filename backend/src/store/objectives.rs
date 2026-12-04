@@ -169,6 +169,16 @@ macro_rules! owner_filter {
 }
 pub(super) use owner_filter;
 
+/// A ordem dos degraus de renda em que o primeiro é o próximo: as metas ainda
+/// não conquistadas, da menor para a maior; depois as conquistadas, da maior
+/// para a menor.
+macro_rules! next_step_order {
+    () => {
+        "order by (achieved_at is not null),          case when achieved_at is null then target end asc,          target desc, created_at, id"
+    };
+}
+pub(super) use next_step_order;
+
 /// A chave do lock da meta de renda de um alcance. A carteira 1 tem a chave
 /// de antes (o id da pessoa).
 pub(super) fn income_goal_lock(user: Uuid, portfolio: Option<PortfolioId>) -> String {
@@ -208,10 +218,10 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Grava um objetivo da carteira (ou de "Todas", `portfolio` `None`). A
-    /// meta de renda é uma por alcance: se já existe, `Duplicate` (o lock é o
-    /// mesmo de `set_income_goal`, então dois pedidos ao mesmo tempo não criam
-    /// duas).
+    /// Grava um objetivo da carteira (ou de "Todas", `portfolio` `None`).
+    /// Pode haver vários do mesmo tipo, também de renda mensal: são degraus
+    /// (R$ 500, depois R$ 1.000), cada um com a sua conquista (decisão do dono,
+    /// 2026-12-04).
     pub async fn insert_objective(
         &self,
         owner: ObjectiveOwner,
@@ -220,24 +230,6 @@ impl Store {
         let ObjectiveOwner { user, portfolio } = owner;
         let portfolio = portfolio.map(PortfolioId::as_uuid);
         let mut tx = self.pool.begin().await?;
-        if new.kind == ObjectiveKind::MonthlyIncome {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-                .bind(income_goal_lock(user, owner.portfolio))
-                .execute(&mut *tx)
-                .await?;
-            let (exists,): (bool,) = sqlx::query_as(concat!(
-                "select exists (select 1 from objectives where ",
-                owner_filter!(),
-                " and kind = 'monthly_income')"
-            ))
-            .bind(portfolio)
-            .bind(user)
-            .fetch_one(&mut *tx)
-            .await?;
-            if exists {
-                return Err(StoreError::Duplicate);
-            }
-        }
         let p = &new.premises;
         let row: ObjectiveRow = sqlx::query_as(concat!(
             "insert into objectives

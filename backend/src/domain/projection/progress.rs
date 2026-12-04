@@ -87,6 +87,52 @@ pub fn received_average(entries: &[Entry], today: Date) -> Decimal {
     round_cents(total / Decimal::from(FLOOR_MONTHS))
 }
 
+/// O recebido em cada um dos 12 meses fechados antes do mês de `today`, do
+/// mais velho para o mais novo.
+pub fn closed_received(entries: &[Entry], today: Date) -> [Decimal; 12] {
+    let (months, _) = closed_months(entries, today);
+    let values: Vec<Decimal> = months.values().copied().collect();
+    std::array::from_fn(|k| values.get(k).copied().unwrap_or(Decimal::ZERO))
+}
+
+/// A medida da meta numa janela de 12 meses: a média ou o menor mês.
+fn window_measure(window: &[Decimal], mode: IncomeMode) -> Decimal {
+    match mode {
+        IncomeMode::Average => {
+            round_cents(window.iter().copied().sum::<Decimal>() / Decimal::from(FLOOR_MONTHS))
+        }
+        IncomeMode::Floor => window.iter().copied().min().unwrap_or(Decimal::ZERO),
+    }
+}
+
+/// Quando o **recebido** chega à meta só com os ativos de hoje, sem aporte
+/// (decisão do dono, 2026-12-04: o objetivo de renda conta pelo recebido). A
+/// janela começa nos 12 meses fechados de verdade (`closed`, do mais velho
+/// para o mais novo) e anda um mês por vez: cada mês a partir do de `today`
+/// recebe o que as cotas de hoje pagam naquele mês do calendário
+/// (`calendar[k]`, janeiro a dezembro). Devolve quantos meses depois do de
+/// hoje fecha a primeira janela que chega à meta (0 = o próprio mês de hoje),
+/// ou `None` se nem 12 meses só com o calendário chegam (a estimativa não
+/// cobre a meta).
+pub fn received_reaches(
+    closed: &[Decimal; 12],
+    calendar: &[Decimal; 12],
+    today: Date,
+    mode: IncomeMode,
+    target: Decimal,
+) -> Option<u32> {
+    let mut window: std::collections::VecDeque<Decimal> = closed.iter().copied().collect();
+    let current = YearMonth::of(today);
+    (0..FLOOR_MONTHS).find_map(|m| {
+        let month = current.shift(m);
+        window.pop_front();
+        window.push_back(calendar[usize::from(month.month) - 1]);
+        let (front, back) = window.as_slices();
+        let all: Vec<Decimal> = front.iter().chain(back).copied().collect();
+        (window_measure(&all, mode) >= target).then(|| u32::try_from(m).unwrap_or(0))
+    })
+}
+
 /// O progresso da meta no modo dela.
 pub fn progress(
     mode: IncomeMode,
@@ -129,6 +175,62 @@ mod tests {
     }
 
     const TODAY: Date = date!(2026 - 11 - 27);
+
+    #[test]
+    fn received_reaches_the_target_when_todays_calendar_fills_the_window() {
+        // Recebeu 300 por mês nos 12 fechados (a carteira era menor); as cotas
+        // de hoje pagam 600 todo mês. A média de 12 meses passa de 500 quando
+        // 8 meses novos entram: (4 × 300 + 8 × 600) ÷ 12 = 500, no 8º mês
+        // contando o de hoje (m = 7).
+        let closed = [dec!(300); 12];
+        let calendar = [dec!(600); 12];
+        assert_eq!(
+            received_reaches(&closed, &calendar, TODAY, IncomeMode::Average, dec!(500)),
+            Some(7)
+        );
+        // No menor mês, só quando a janela inteira for das cotas de hoje.
+        assert_eq!(
+            received_reaches(&closed, &calendar, TODAY, IncomeMode::Floor, dec!(500)),
+            Some(11)
+        );
+        // Calendário que não cobre a meta: nunca chega só com os ativos de hoje.
+        assert_eq!(
+            received_reaches(
+                &closed,
+                &[dec!(400); 12],
+                TODAY,
+                IncomeMode::Average,
+                dec!(500)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn received_reaches_follows_the_calendar_month() {
+        // Só dezembro paga (1.200 por cota de hoje): a janela recebe dezembro
+        // no mês 1 (hoje é novembro) e a média vai a 100.
+        let closed = [Decimal::ZERO; 12];
+        let mut calendar = [Decimal::ZERO; 12];
+        calendar[11] = dec!(1200);
+        assert_eq!(
+            received_reaches(&closed, &calendar, TODAY, IncomeMode::Average, dec!(100)),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn closed_received_runs_from_the_oldest_month() {
+        let entries = vec![
+            paid(date!(2025 - 11 - 10), dec!(10)),
+            paid(date!(2026 - 10 - 10), dec!(30)),
+            paid(date!(2026 - 11 - 10), dec!(99)),
+        ];
+        let months = closed_received(&entries, TODAY);
+        assert_eq!(months[0], dec!(10));
+        assert_eq!(months[11], dec!(30));
+        assert_eq!(months.iter().copied().sum::<Decimal>(), dec!(40));
+    }
 
     #[test]
     fn the_floor_is_the_weakest_closed_month() {

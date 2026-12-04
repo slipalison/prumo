@@ -942,6 +942,40 @@ async fn income_goal_crud_and_progress(env: &Env, dir: &tempfile_dir::Dir) {
     // A data fica: a segunda leitura não a troca.
     let again = get(&me.router, "/api/v1/income/goal").await;
     assert_eq!(again.body["achieved_at"], achieved.as_str());
+    // Um segundo degrau: a Renda passa a mostrar o próximo (o de 40, ainda
+    // não conquistado), lista os dois do menor para o maior, e o objetivo
+    // conquistado guarda o recebido do dia da conquista.
+    let next = post(
+        &me.router,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 40 }),
+    )
+    .await;
+    assert_eq!(next.status, StatusCode::CREATED, "{}", next.text);
+    assert_eq!(next.body["missing"], 10.0);
+    let summary = get(&me.router, "/api/v1/income/summary").await;
+    assert_eq!(summary.body["goal"]["target"], 40.0);
+    let steps = summary.body["goal_steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0]["target"], 25.0);
+    assert_eq!(steps[0]["achieved_at"], achieved.as_str());
+    assert_eq!(steps[1]["target"], 40.0);
+    assert_eq!(steps[1]["achieved_at"], Value::Null);
+    let list = get(&me.router, "/api/v1/objectives").await;
+    let done = list.body["objectives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(done["status"], "achieved");
+    assert_eq!(done["received_at_achievement"], 30.0);
+    let next_uri = format!("/api/v1/objectives/{}", next.body["id"].as_str().unwrap());
+    assert_eq!(
+        delete(&me.router, &next_uri).await.status,
+        StatusCode::NO_CONTENT
+    );
     // Meta nova, conquista nova.
     let raised = put(&me.router, "/api/v1/income/goal", json!({ "target": 500 })).await;
     assert_eq!(raised.body["reached"], false);

@@ -14,8 +14,8 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::objectives::{
-    income_goal_lock, objective_columns, owner_binds, owner_filter, Objective, ObjectiveOwner,
-    ObjectiveRow,
+    income_goal_lock, next_step_order, objective_columns, owner_binds, owner_filter, Objective,
+    ObjectiveOwner, ObjectiveRow,
 };
 use super::{decode_error, is_unique_violation, Store, StoreError};
 use crate::dividends::{DividendEvent, DividendHistory};
@@ -342,8 +342,10 @@ impl Store {
         Ok(deleted == 1)
     }
 
-    /// A meta de renda mensal do alcance (a da carteira, ou a de "Todas"), se
-    /// houver.
+    /// A meta de renda mensal que a Renda mostra (a da carteira, ou a de
+    /// "Todas"), se houver: com vários degraus, o **próximo** — a menor meta
+    /// ainda não conquistada; com todos conquistados, a maior. Nunca uma
+    /// qualquer.
     pub async fn income_goal(&self, scope: &Scope) -> Result<Option<Objective>, StoreError> {
         let (portfolio, user) = owner_binds(scope);
         let row: Option<ObjectiveRow> = sqlx::query_as(concat!(
@@ -351,8 +353,9 @@ impl Store {
             objective_columns!(),
             " from objectives where ",
             owner_filter!(),
-            " and kind = 'monthly_income'
-              order by created_at desc, id limit 1"
+            " and kind = 'monthly_income' ",
+            next_step_order!(),
+            " limit 1"
         ))
         .bind(portfolio)
         .bind(user)
@@ -361,9 +364,10 @@ impl Store {
         Ok(row.map(Objective::try_from).transpose()?)
     }
 
-    /// Cria a meta de renda mensal ou troca o valor da que existe (e zera a
-    /// data de conquista: meta nova, conquista nova). Uma meta por alcance; o
-    /// lock da transação impede dois `PUT` simultâneos de criarem duas.
+    /// Cria a meta de renda mensal ou troca o valor da que a Renda mostra (o
+    /// próximo degrau, `income_goal`), e zera a data de conquista dela: meta
+    /// nova, conquista nova. Os outros degraus ficam como estão. O lock da
+    /// transação impede dois `PUT` simultâneos de criarem duas.
     pub async fn set_income_goal(
         &self,
         owner: ObjectiveOwner,
@@ -378,10 +382,11 @@ impl Store {
             .await?;
         let updated: Option<ObjectiveRow> = sqlx::query_as(concat!(
             "update objectives set target = $3, achieved_at = null
-              where ",
+              where id = (select id from objectives where ",
             owner_filter!(),
-            " and kind = 'monthly_income'
-              returning ",
+            " and kind = 'monthly_income' ",
+            next_step_order!(),
+            " limit 1) returning ",
             objective_columns!()
         ))
         .bind(portfolio)
@@ -409,12 +414,16 @@ impl Store {
         Ok(Objective::try_from(row)?)
     }
 
+    /// Apaga a meta de renda que a Renda mostra (o próximo degrau); os outros
+    /// degraus ficam.
     pub async fn delete_income_goal(&self, scope: &Scope) -> Result<bool, StoreError> {
         let (portfolio, user) = owner_binds(scope);
         let done = sqlx::query(concat!(
-            "delete from objectives where ",
+            "delete from objectives where id = (select id from objectives where ",
             owner_filter!(),
-            " and kind = 'monthly_income'"
+            " and kind = 'monthly_income' ",
+            next_step_order!(),
+            " limit 1)"
         ))
         .bind(portfolio)
         .bind(user)

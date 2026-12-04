@@ -19,7 +19,7 @@ use crate::domain::entitlement::{quantity_on, record_date};
 use crate::domain::income::estimate::{EstimateSource, UsualEstimate};
 use crate::domain::income::{
     amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
-    IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, Origin, ProgressBasis,
+    IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ObjectiveKind, Origin, ProgressBasis,
 };
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
@@ -319,6 +319,18 @@ pub struct GoalDto {
     pub reached: bool,
 }
 
+/// Um degrau de renda: cada meta de renda mensal do alcance, da menor para a
+/// maior (decisão do dono, 2026-12-04: várias metas do mesmo tipo são degraus).
+#[derive(Debug, Serialize)]
+pub struct GoalStepDto {
+    pub id: Uuid,
+    #[serde(with = "decimal_out")]
+    pub target: Decimal,
+    pub mode: IncomeMode,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub achieved_at: Option<OffsetDateTime>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct IncomeSummaryDto {
     /// O dia de hoje no Brasil, que separa recebido de a receber.
@@ -343,7 +355,11 @@ pub struct IncomeSummaryDto {
     pub estimate: EstimateDto,
     /// Yield on cost da carteira: renda de 12 meses ÷ custo.
     pub yield_on_cost: PortfolioYieldDto,
+    /// A meta que a Renda mostra: com vários degraus, o próximo (a menor
+    /// ainda não conquistada; com todos conquistados, a maior).
     pub goal: Option<GoalDto>,
+    /// Todas as metas de renda do alcance, da menor para a maior.
+    pub goal_steps: Vec<GoalStepDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -773,6 +789,25 @@ pub async fn summary(
         None => None,
     };
 
+    let mut goal_steps: Vec<GoalStepDto> = state
+        .store
+        .objectives(&scope)
+        .await?
+        .into_iter()
+        .filter(|o| o.kind == ObjectiveKind::MonthlyIncome)
+        .map(|o| GoalStepDto {
+            id: o.id,
+            target: o.target,
+            mode: o.income_mode.unwrap_or_default(),
+            // O próximo degrau acabou de ser medido: a conquista dele vale.
+            achieved_at: match &goal {
+                Some(g) if g.id == o.id => g.achieved_at,
+                _ => o.achieved_at,
+            },
+        })
+        .collect();
+    goal_steps.sort_by(|a, b| a.target.cmp(&b.target).then(a.id.cmp(&b.id)));
+
     let mut estimated_assets: Vec<EstimateAssetDto> = view
         .assets
         .iter()
@@ -858,6 +893,7 @@ pub async fn summary(
         },
         yield_on_cost: PortfolioYieldDto::from(&yields.portfolio),
         goal,
+        goal_steps,
     }))
 }
 

@@ -24,6 +24,14 @@
 //!   zero (`stopped`); fontes que não fecham ficam só com a janela 0
 //!   (`sources_disagree`); histórico curto, ainda não lido ou de menos de um
 //!   ano tem marca própria.
+//! - **Nunca pagou** (nenhum provento em fonte nenhuma, com o histórico lido):
+//!   conta zero, com a marca `never_paid` (a decisão 7 do dono: quem não pagou
+//!   nada em 12 meses conta zero).
+//! - **Paga há menos de um ano** (o primeiro provento tem menos de 365 dias):
+//!   não há janela inteira para a média, e o cenário conta o que a cota pagou
+//!   nos 12 meses (`u = u12`), com a marca `insufficient_history`. É a mesma
+//!   regra da decisão 7 olhando o outro lado: sem média, valem os 12 meses
+//!   (zero se nada, o que pagou se pagou), como a Renda estima.
 //! - **Calendário**: o que a cota pagou em cada mês nos 12 meses, escalado
 //!   para a média (`v[k] = v12[k] × u ÷ u12`): a média diz quanto, os 12 meses
 //!   dizem em que mês.
@@ -113,8 +121,11 @@ pub enum Mark {
     ShortHistory { years: u8 },
     /// O histórico longo ainda não foi lido: o cenário usa os 12 meses.
     HistoryPending,
-    /// O primeiro provento tem menos de um ano: fora da conta do rendimento.
+    /// O primeiro provento tem menos de um ano: sem janela inteira para a
+    /// média, o cenário conta os 12 meses (`u = u12`).
     InsufficientHistory,
+    /// Nenhum provento conhecido, com o histórico lido: conta zero.
+    NeverPaid,
     /// Não pagou nada nos 12 meses: o rendimento do cenário é zero.
     Stopped,
     /// Os 12 meses ficaram `percent`% abaixo da média das janelas anteriores
@@ -147,6 +158,7 @@ impl Mark {
             Mark::ShortHistory { .. } => "short_history",
             Mark::HistoryPending => "history_pending",
             Mark::InsufficientHistory => "insufficient_history",
+            Mark::NeverPaid => "never_paid",
             Mark::Stopped => "stopped",
             Mark::Cut { .. } => "cut",
             Mark::Grew { .. } => "grew",
@@ -176,8 +188,9 @@ pub struct ScenarioIncome {
     pub recent_gross: Decimal,
     /// `f`, de 0 a 1.
     pub net_factor: Decimal,
-    /// `u`: o líquido por cota por ano pela média. `None` = fora da conta do
-    /// rendimento (`insufficient_history`).
+    /// `u`: o líquido por cota por ano pela média (os 12 meses com
+    /// `insufficient_history`, zero com `never_paid` e `stopped`). Sempre
+    /// presente: `Option` para o rendimento sem preço do resto do domínio.
     pub unit: Option<Decimal>,
     /// `u12`: o líquido por cota pelos 12 meses.
     pub unit_12m: Decimal,
@@ -314,6 +327,16 @@ fn outlier(windows: &[Decimal]) -> Option<usize> {
     })
 }
 
+/// Por que não há janela inteira para a média.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Short {
+    No,
+    /// Nenhum provento conhecido.
+    NeverPaid,
+    /// O primeiro provento tem menos de 365 dias.
+    UnderAYear,
+}
+
 /// O rendimento do cenário de um ativo, das fontes que há. `None` sem fonte
 /// nenhuma (nem a B3 nem o histórico).
 pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<ScenarioIncome> {
@@ -359,7 +382,7 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
     let mut windows: [Option<Decimal>; MAX_WINDOWS] = [None; MAX_WINDOWS];
     windows[0] = Some(recent_gross);
     let mut whole = vec![recent_gross];
-    let mut insufficient = false;
+    let mut short = Short::No;
     match sources.history {
         None => marks.push(Mark::HistoryPending),
         Some(history) => {
@@ -377,8 +400,10 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
                     yahoo: yahoo_recent,
                     b3: b3_total,
                 });
-            } else if first_payment.is_none_or(|first| first > window_bounds(today, 0).0) {
-                insufficient = true;
+            } else if first_payment.is_none() {
+                short = Short::NeverPaid;
+            } else if first_payment.is_some_and(|first| first > window_bounds(today, 0).0) {
+                short = Short::UnderAYear;
             } else if let Some(first) = first_payment {
                 for (k, slot) in windows.iter_mut().enumerate().skip(1) {
                     let (start, _) = window_bounds(today, k);
@@ -399,10 +424,7 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
 
     let unit_12m = recent_gross * factor;
     let months_12m = calendar(&window0, origin, labeled, jcp_rate, factor);
-    let (unit, months, count) = if insufficient {
-        marks.push(Mark::InsufficientHistory);
-        (None, [Decimal::ZERO; 12], 0)
-    } else {
+    let (unit, months, count) = if short == Short::No {
         let (average, found) = summarize(&whole);
         marks.extend(found);
         let unit = average * factor;
@@ -416,6 +438,13 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
             months,
             u8::try_from(whole.len()).unwrap_or(u8::MAX),
         )
+    } else {
+        // Sem janela inteira: valem os 12 meses (zero quando nunca pagou).
+        marks.push(match short {
+            Short::NeverPaid => Mark::NeverPaid,
+            _ => Mark::InsufficientHistory,
+        });
+        (Some(unit_12m), months_12m, 0)
     };
     let average_gross = if count == 0 {
         Decimal::ZERO
@@ -427,8 +456,11 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
             amount: amortization,
         });
     }
-    marks.extend(tax_mark);
-    if insufficient {
+    // Quem nunca pagou não tem imposto a descontar: a marca do IR seria ruído.
+    if short != Short::NeverPaid {
+        marks.extend(tax_mark);
+    }
+    if short != Short::No {
         windows = [None; MAX_WINDOWS];
         windows[0] = Some(recent_gross);
     }
