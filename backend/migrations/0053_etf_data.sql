@@ -4,6 +4,13 @@
 -- mediana dos ETFs da B3 por medida. So expande: tabelas novas, nada
 -- existente muda. A versao anterior sobe sobre este banco sem ler nada daqui.
 
+-- Os dois identificadores que se repetem nas tabelas, com a forma conferida
+-- num lugar so: o CNPJ (14 digitos, sem pontuacao) e a serie de fundo da SEC
+-- (`S` e 9 digitos). Dominio sobre `text`: a coluna continua texto para quem
+-- le e escreve, e o protocolo entrega o tipo-base.
+create domain etf_cnpj as text check (value ~ '^[0-9]{14}$');
+create domain sec_series_id as text check (value ~ '^S[0-9]{9}$');
+
 -- O estado de cada arquivo lido (GET condicional, reserva entre as replicas,
 -- a falha e o motivo de a leitura estar desligada).
 create table etf_sources (
@@ -24,7 +31,7 @@ create table etf_sources (
 -- vem do fundo (`Data_Constituicao` do registro_fundo, nunca a da classe, que
 -- e a da adaptacao a Res. 175); o patrimonio, da classe.
 create table etf_cvm_funds (
-    cnpj text primary key check (cnpj ~ '^[0-9]{14}$'),
+    cnpj etf_cnpj primary key,
     name text not null check (char_length(name) <= 300),
     status text not null check (char_length(status) <= 60),
     constituted_on date,
@@ -42,7 +49,7 @@ create table etf_b3_listing (
     kind text not null check (kind in ('etf', 'etf_rf', 'etf_crypto')),
     name text not null check (char_length(name) <= 300),
     trading_code text check (trading_code ~ '^[A-Z0-9]{4,12}$'),
-    cnpj text check (cnpj ~ '^[0-9]{14}$'),
+    cnpj etf_cnpj,
     detail_at timestamptz,
     detail_claimed_until timestamptz,
     listed_at timestamptz not null
@@ -51,7 +58,7 @@ create table etf_b3_listing (
 -- A carteira mensal (CDA) de cada ETF da CVM, ja somada por ativo: so a mais
 -- nova de cada fundo.
 create table etf_portfolios (
-    cnpj text primary key check (cnpj ~ '^[0-9]{14}$'),
+    cnpj etf_cnpj primary key,
     reference date not null,
     net_assets numeric not null,
     holdings integer not null check (holdings >= 0),
@@ -70,7 +77,7 @@ create table etf_portfolios (
 -- administracao acumulada no exercicio (conta 8.1.7.81.00-1, em valor
 -- positivo) e o patrimonio (ativo menos passivo) no fim do mes.
 create table etf_ledger (
-    cnpj text not null check (cnpj ~ '^[0-9]{14}$'),
+    cnpj etf_cnpj not null,
     month date not null check (extract(day from month) = 1),
     fee_accumulated numeric not null,
     net_assets numeric not null,
@@ -112,7 +119,7 @@ create table etf_requests (
 create table sec_fund_classes (
     symbol text primary key check (symbol ~ '^[A-Z0-9.-]{1,16}$'),
     cik integer not null check (cik > 0),
-    series_id text not null check (series_id ~ '^S[0-9]{9}$'),
+    series_id sec_series_id not null,
     class_id text not null check (class_id ~ '^C[0-9]{9}$')
 );
 
@@ -121,7 +128,7 @@ create index sec_fund_classes_by_series on sec_fund_classes (series_id);
 -- SEC N-CEN: o mais novo de cada serie de ETF (diferenca e erro para o
 -- indice, se segue indice, se e alavancado ou inverso, se empresta ativos).
 create table sec_ncen_funds (
-    series_id text primary key check (series_id ~ '^S[0-9]{9}$'),
+    series_id sec_series_id primary key,
     report_date date not null,
     accession text not null check (char_length(accession) <= 30),
     is_etf boolean,
@@ -137,7 +144,7 @@ create table sec_ncen_funds (
 -- carteira do prospecto mais novo de cada classe (ou da serie, quando o
 -- prospecto nao separa a classe: `class_id` vazio).
 create table sec_rr_facts (
-    series_id text not null check (series_id ~ '^S[0-9]{9}$'),
+    series_id sec_series_id not null,
     class_id text not null check (class_id = '' or class_id ~ '^C[0-9]{9}$'),
     tag text not null check (tag in ('NetExpensesOverAssets', 'ExpensesOverAssets', 'PortfolioTurnoverRate')),
     value numeric not null,
@@ -151,7 +158,7 @@ create table sec_rr_facts (
 -- segue ou abriu (patrimonio, numero de posicoes, maior peso, 10 maiores) e o
 -- estado da leitura.
 create table sec_nport (
-    series_id text primary key check (series_id ~ '^S[0-9]{9}$'),
+    series_id sec_series_id primary key,
     report_date date,
     accession text check (char_length(accession) <= 30),
     net_assets numeric,
