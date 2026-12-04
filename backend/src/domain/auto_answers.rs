@@ -28,10 +28,12 @@ use uuid::Uuid;
 use super::asset_class::Checklist;
 use super::fundamentals::{fold, Figure, Gap, Template};
 
+mod etf;
 mod matching;
 #[cfg(test)]
 mod tests;
 
+pub use etf::{is_etf, Inception, IndexFundData, RULES as ETF_RULES};
 pub use matching::{normalize, rule_for_prompt};
 
 /// Quantos exercícios as regras de "últimos 5 anos" pedem.
@@ -87,10 +89,31 @@ pub enum AutoRule {
     /// Depende de um imóvel só: responde só Não (um imóvel, ou um com ≥ 90% da
     /// receita); o resto, sem resposta (inquilino não tem dado).
     SinglePropertyDependence,
+    // ETF (`docs/questionario-etf.md`): os ids são o contrato entre as frentes.
+    /// N1: taxa total até o limiar.
+    EtfFeeMax,
+    /// N2: diferença para o índice em 12 meses até o limiar.
+    EtfTracking12m,
+    /// N3: patrimônio acima do limiar.
+    EtfNetAssetsMin,
+    /// N4: negocia há pelo menos o limiar de anos.
+    EtfAgeMin,
+    /// N5: volume médio dos últimos 30 pregões acima do limiar.
+    EtfVolume30dMin,
+    /// A1: número de ativos da carteira acima do limiar.
+    EtfHoldingsMin,
+    /// A2/B3: o maior ativo pesa até o limiar.
+    EtfTopWeightMax,
+    /// A3: os 10 maiores somam até o limiar.
+    EtfTop10Max,
+    /// B4: giro da carteira até o limiar.
+    EtfTurnoverMax,
+    /// C1: só títulos públicos federais.
+    EtfGovernmentOnly,
 }
 
 impl AutoRule {
-    pub const ALL: [AutoRule; 16] = [
+    pub const ALL: [AutoRule; 26] = [
         AutoRule::RoeAbove5History,
         AutoRule::Growth5yAbove5,
         AutoRule::NetDebtEbitdaBelow2For5y,
@@ -107,6 +130,16 @@ impl AutoRule {
         AutoRule::ConsistentIncome4y,
         AutoRule::YieldVsTypeMedian,
         AutoRule::SinglePropertyDependence,
+        AutoRule::EtfFeeMax,
+        AutoRule::EtfTracking12m,
+        AutoRule::EtfNetAssetsMin,
+        AutoRule::EtfAgeMin,
+        AutoRule::EtfVolume30dMin,
+        AutoRule::EtfHoldingsMin,
+        AutoRule::EtfTopWeightMax,
+        AutoRule::EtfTop10Max,
+        AutoRule::EtfTurnoverMax,
+        AutoRule::EtfGovernmentOnly,
     ];
 
     pub fn code(self) -> &'static str {
@@ -127,6 +160,16 @@ impl AutoRule {
             AutoRule::ConsistentIncome4y => "consistent_income_4y",
             AutoRule::YieldVsTypeMedian => "yield_vs_type_median",
             AutoRule::SinglePropertyDependence => "single_property_dependence",
+            AutoRule::EtfFeeMax => "etf_fee_max",
+            AutoRule::EtfTracking12m => "etf_tracking_12m",
+            AutoRule::EtfNetAssetsMin => "etf_net_assets_min",
+            AutoRule::EtfAgeMin => "etf_age_min",
+            AutoRule::EtfVolume30dMin => "etf_volume_30d_min",
+            AutoRule::EtfHoldingsMin => "etf_holdings_min",
+            AutoRule::EtfTopWeightMax => "etf_top_weight_max",
+            AutoRule::EtfTop10Max => "etf_top10_max",
+            AutoRule::EtfTurnoverMax => "etf_turnover_max",
+            AutoRule::EtfGovernmentOnly => "etf_government_only",
         }
     }
 
@@ -134,8 +177,9 @@ impl AutoRule {
         AutoRule::ALL.into_iter().find(|r| r.code() == code)
     }
 
-    /// O checklist da regra: uma regra de ação não responde pergunta de FII.
-    pub fn checklist(self) -> Checklist {
+    /// Os checklists em que a regra responde: uma regra de ação não responde
+    /// pergunta de FII. O maior peso de ETF vale no bloco amplo e no setorial.
+    pub fn checklists(self) -> &'static [Checklist] {
         match self {
             AutoRule::VacancyBelow10
             | AutoRule::PriceToBookBelow1
@@ -143,9 +187,23 @@ impl AutoRule {
             | AutoRule::MoreThan5Properties
             | AutoRule::ConsistentIncome4y
             | AutoRule::YieldVsTypeMedian
-            | AutoRule::SinglePropertyDependence => Checklist::RealEstate,
-            _ => Checklist::Stocks,
+            | AutoRule::SinglePropertyDependence => &[Checklist::RealEstate],
+            AutoRule::EtfFeeMax
+            | AutoRule::EtfTracking12m
+            | AutoRule::EtfNetAssetsMin
+            | AutoRule::EtfAgeMin
+            | AutoRule::EtfVolume30dMin => &[Checklist::EtfCore],
+            AutoRule::EtfHoldingsMin | AutoRule::EtfTop10Max => &[Checklist::EtfBroad],
+            AutoRule::EtfTopWeightMax => &[Checklist::EtfBroad, Checklist::EtfSector],
+            AutoRule::EtfTurnoverMax => &[Checklist::EtfSector],
+            AutoRule::EtfGovernmentOnly => &[Checklist::EtfFixedIncome],
+            _ => &[Checklist::Stocks],
         }
+    }
+
+    /// Se a regra responde pergunta do checklist.
+    pub fn applies_to(self, checklist: Checklist) -> bool {
+        self.checklists().contains(&checklist)
     }
 
     /// A regra em linguagem comum (Ajustes › Critérios: "Responde sozinha: …").
@@ -195,6 +253,36 @@ impl AutoRule {
             AutoRule::SinglePropertyDependence => {
                 "Um imóvel só, ou um com 90% ou mais da receita, responde Não (inquilino não tem dado: o resto fica sem resposta)"
             }
+            AutoRule::EtfFeeMax => {
+                "Taxa total do ETF até 0,30% ao ano (EUA: prospecto na SEC; B3: estimativa pela despesa contábil do balancete da CVM)"
+            }
+            AutoRule::EtfTracking12m => {
+                "Até 1 p.p. atrás do índice em 12 meses (EUA: N-CEN da SEC; B3: pelo preço de fechamento contra o índice)"
+            }
+            AutoRule::EtfNetAssetsMin => {
+                "Patrimônio acima de 100 milhões (B3: registro da CVM, em reais; EUA: N-PORT da SEC, em dólares)"
+            }
+            AutoRule::EtfAgeMin => {
+                "Começou há 3 anos ou mais (B3: constituição do fundo na CVM; EUA: primeiro pregão no Yahoo; BDR: sem dado aberto)"
+            }
+            AutoRule::EtfVolume30dMin => {
+                "Volume médio acima de R$ 1 milhão nos últimos 30 pregões (B3; nos EUA, em reais pelo câmbio do dia)"
+            }
+            AutoRule::EtfHoldingsMin => {
+                "Pelo menos 50 ativos na carteira (CDA da CVM ou N-PORT da SEC)"
+            }
+            AutoRule::EtfTopWeightMax => {
+                "O maior ativo pesa até 20% (CDA da CVM ou N-PORT da SEC)"
+            }
+            AutoRule::EtfTop10Max => {
+                "Os 10 maiores somam até 50% (CDA da CVM ou N-PORT da SEC)"
+            }
+            AutoRule::EtfTurnoverMax => {
+                "Giro da carteira até 50% no último ano (prospecto na SEC; na B3 não há dado aberto: fica sem resposta)"
+            }
+            AutoRule::EtfGovernmentOnly => {
+                "Só títulos públicos federais na carteira (CDA da CVM; nos EUA fica sem resposta)"
+            }
         }
     }
 
@@ -202,7 +290,7 @@ impl AutoRule {
     pub fn of(checklist: Checklist) -> impl Iterator<Item = AutoRule> {
         AutoRule::ALL
             .into_iter()
-            .filter(move |r| r.checklist() == checklist)
+            .filter(move |r| r.applies_to(checklist))
     }
 }
 
@@ -267,6 +355,24 @@ pub enum EvidenceSource {
     SecFiling,
     /// Volume negociado nos EUA (Yahoo Finance), em reais pelo câmbio do dia.
     UsTrading,
+    /// O primeiro pregão do papel no Yahoo Finance (`firstTradeDate`).
+    YahooChart,
+    /// Registro de fundos da CVM (patrimônio e constituição do ETF da B3).
+    CvmFundRegistry,
+    /// Carteira mensal (CDA) do ETF da B3 na CVM.
+    CvmPortfolio,
+    /// Estimativa pela despesa contábil: a despesa de taxa de administração
+    /// do balancete da CVM sobre o patrimônio médio (nunca a taxa declarada).
+    CvmExpenseEstimate,
+    /// Fechamento do ETF da B3 e série do índice (B3; S&P 500 pelo Yahoo e a
+    /// PTAX).
+    B3PriceTracking,
+    /// Relatório anual do fundo na SEC (N-CEN).
+    SecNcen,
+    /// Prospecto do fundo na SEC (Risk/Return Summary, XBRL).
+    SecRiskReturn,
+    /// Carteira trimestral do fundo na SEC (N-PORT).
+    SecNport,
     /// Nenhuma: o ativo não tem dado público no Prumo.
     None,
 }
@@ -428,6 +534,33 @@ pub enum Reason {
     GaapBookValue,
     /// REIT: não há universo de REITs com DY e tipo para comparar.
     NoUsUniverse,
+    /// ETF: o dado da regra (registro e carteira da CVM, relatórios da SEC)
+    /// ainda não está no Prumo.
+    EtfDataPending,
+    /// O papel não está na lista de ETFs da B3 nem na de fundos da SEC.
+    NotAnEtf,
+    /// O índice do ETF não tem série aberta (IMA-B e IRF-M da ANBIMA, TEVA)
+    /// ou o nome do fundo não diz um índice que o Prumo tenha.
+    IndexNotOpen,
+    /// A CVM tem posição confidencial do fundo no mês: a carteira aberta está
+    /// incompleta.
+    ConfidentialPortfolio,
+    /// O balancete da CVM não tem 12 meses seguidos do fundo.
+    NoLedgerData,
+    /// A estimativa da taxa fica a até 0,05 p.p. do limiar: a diferença do
+    /// método pode virar o lado da resposta.
+    EstimateNearThreshold,
+    /// O fundo diz à SEC que não segue índice (N-CEN).
+    NotAnIndexFund,
+    /// Não há dado aberto para a pergunta neste lugar (giro do ETF da B3).
+    NoOpenData,
+    /// A carteira do ETF está em cotas de outro fundo (alimentador): a
+    /// concentração e a composição seriam as do fundo de fora.
+    FeederFund,
+    /// O fechamento ajustado do ETF salta mais de 25% num pregão
+    /// (desdobramento ou grupamento sem ajuste na fonte): a distância para o
+    /// índice sairia errada.
+    UnadjustedPrice,
 }
 
 /// De onde veio a resposta.
@@ -625,16 +758,23 @@ pub struct TypeYield {
 pub enum Subject {
     Company(Box<CompanyData>),
     Fund(Box<FundData>),
+    /// Um ETF (da B3, BDR de ETF ou dos EUA).
+    IndexFund(Box<IndexFundData>),
     /// Sem dado (fora da B3, sem CVM, buscando), com o motivo.
     Unsupported(Reason),
 }
 
 /// A resposta de `rule` para `subject` hoje.
 pub fn answer(rule: AutoRule, subject: &Subject, today: Date) -> Outcome {
-    match (subject, rule.checklist()) {
-        (Subject::Unsupported(reason), _) => Outcome::without_data(*reason),
-        (Subject::Company(company), Checklist::Stocks) => company_answer(rule, company, today),
-        (Subject::Fund(fund), Checklist::RealEstate) => fund_answer(rule, fund, today),
+    match subject {
+        Subject::Unsupported(reason) => Outcome::without_data(*reason),
+        Subject::Company(company) if rule.applies_to(Checklist::Stocks) => {
+            company_answer(rule, company, today)
+        }
+        Subject::Fund(fund) if rule.applies_to(Checklist::RealEstate) => {
+            fund_answer(rule, fund, today)
+        }
+        Subject::IndexFund(data) if is_etf(rule) => etf::answer(rule, data, today),
         _ => Outcome::without_data(Reason::WrongKind),
     }
 }
@@ -642,6 +782,14 @@ pub fn answer(rule: AutoRule, subject: &Subject, today: Date) -> Outcome {
 /// As respostas de todas as regras de um checklist.
 pub fn answers(checklist: Checklist, subject: &Subject, today: Date) -> Vec<(AutoRule, Outcome)> {
     AutoRule::of(checklist)
+        .map(|rule| (rule, answer(rule, subject, today)))
+        .collect()
+}
+
+/// As respostas de todas as regras do questionário de ETF.
+pub fn etf_answers(subject: &Subject, today: Date) -> Vec<(AutoRule, Outcome)> {
+    ETF_RULES
+        .into_iter()
         .map(|rule| (rule, answer(rule, subject, today)))
         .collect()
 }

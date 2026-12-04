@@ -566,6 +566,7 @@ mod tests {
             ceiling: crate::domain::ceiling::CeilingChoice::None,
             tax_instrument: crate::domain::tax_book::TaxInstrument::Stock,
             tax_instrument_custom: false,
+            checklist_choice: None,
         }
     }
 

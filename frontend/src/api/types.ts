@@ -17,7 +17,88 @@ export const ASSET_CLASSES = [
 
 export type AssetClass = (typeof ASSET_CLASSES)[number];
 
-export type ChecklistKind = "stocks" | "real_estate";
+/** Os checklists de antes: o de empresas e o de imóveis. */
+export type ClassChecklistKind = "stocks" | "real_estate";
+
+/**
+ * As partes do questionário de ETF (docs/questionario-etf.md): o núcleo, um
+ * bloco por tipo e o complemento internacional (X1 e X2).
+ */
+export type EtfChecklistKind =
+  | "etf_core"
+  | "etf_broad"
+  | "etf_sector"
+  | "etf_fixed_income"
+  | "etf_crypto"
+  | "etf_foreign"
+  | "etf_feeder";
+
+export type ChecklistKind = ClassChecklistKind | EtfChecklistKind;
+
+/** O tipo de ETF ("Trocar tipo"). */
+export type EtfType = "etf_broad" | "etf_sector" | "etf_fixed_income" | "etf_crypto";
+
+/** O questionário inteiro de um ativo: o da classe ou um de ETF. */
+export type QuestionnaireKind = ClassChecklistKind | EtfType;
+
+/** Onde o ETF é negociado: na B3, como BDR de ETF ou nos EUA. */
+export type EtfVenue = "b3" | "bdr" | "us";
+
+/** Como o Prumo sabe que o ativo é ETF. */
+export type EtfEvidence =
+  | "b3_list"
+  | "b3_list_fixed_income"
+  | "tax_instrument"
+  | "index_fund_name"
+  | "listed_outside_stocks"
+  | "bdr_code"
+  | "yahoo_etf";
+
+/** Por que o ativo recebe aquele questionário. */
+export type QuestionnaireWhy = "class" | "etf" | "chosen" | "frozen";
+
+/** O questionário de um ativo (docs/api.md § Questionário de ETF). */
+export type AssetQuestionnaire = {
+  /** `null`: sem questionário (só a nota manual). */
+  kind: QuestionnaireKind | null;
+  /** As partes, na ordem da tela. */
+  checklists: ChecklistKind[];
+  why: QuestionnaireWhy;
+  /** O que a pessoa escolheu; `null` = o padrão do Prumo. */
+  chosen: QuestionnaireKind | null;
+  /** `null`: o Prumo não reconhece o ativo como ETF. */
+  etf: { venue: EtfVenue; evidence: EtfEvidence; fund_name: string | null; suggested: EtfType | null } | null;
+  /** O mercado do ETF, se a pessoa escolher um de ETF. */
+  venue: EtfVenue;
+  /** O que "Trocar tipo" oferece. */
+  options: QuestionnaireKind[];
+  /** ETF ainda no questionário da classe sem a pessoa ter escolhido: avisa e oferece a troca. */
+  offer: boolean;
+  /** Quanto da carteira do ETF da B3 está emprestado (CDA da CVM): fração e o mês da carteira; `null` sem o dado. */
+  lending: { share: number; reference: string } | null;
+};
+
+/** Um lado da prévia da troca ("Ver como fica"). */
+export type QuestionnaireSide = {
+  kind: QuestionnaireKind | null;
+  checklists: ChecklistKind[];
+  score: number;
+  score_source: ScoreSource;
+  /** nota + 1; negativa ou sem nota, 0. */
+  weight: number;
+  /** A fatia do peso na classe (fração de 0 a 1), com os outros como estão. */
+  class_share: number | null;
+  questions: number;
+  answered: number;
+};
+
+export type QuestionnairePreview = {
+  asset_id: string;
+  from: QuestionnaireSide;
+  to: QuestionnaireSide;
+  /** A nota manual vence: a troca não muda a nota. */
+  manual: boolean;
+};
 
 export type ClassSummary = {
   asset_class: AssetClass;
@@ -112,6 +193,11 @@ export type Asset = {
    * de carteiras (`GET /portfolios`). Ausente em servidor de antes das carteiras.
    */
   portfolios?: AssetPortfolioPart[];
+  /**
+   * Qual questionário, por quê e o que dá para escolher (docs/questionario-etf.md).
+   * Ausente em servidor de antes do questionário de ETF: o da classe.
+   */
+  questionnaire?: AssetQuestionnaire;
 };
 
 /** A parte de uma carteira numa posição (em "Todas", a quebra da linha juntada). */
@@ -138,7 +224,9 @@ export type ChecklistQuestion = {
   auto_rule: AutoRuleCode | null;
 };
 
-export type Checklists = Record<ChecklistKind, ChecklistQuestion[]>;
+/** As perguntas de cada checklist; as de ETF faltam em servidor de antes delas. */
+export type Checklists = Record<ClassChecklistKind, ChecklistQuestion[]> &
+  Partial<Record<EtfChecklistKind, ChecklistQuestion[]>>;
 
 /** Por que um ativo não entrou inteiro no lucro total. */
 export type ProfitGap = "unknown_cost" | "unknown_realized" | "missing_price";
@@ -232,6 +320,8 @@ export type UpdateAssetRequest = {
   ceiling?: CeilingChoice | null;
   /** `null` volta ao padrão. */
   tax_instrument?: TaxInstrument | null;
+  /** "Trocar tipo": o questionário escolhido; `null` volta ao padrão do Prumo. As respostas de antes ficam guardadas. */
+  questionnaire?: QuestionnaireKind | null;
 };
 
 export type PlanItem = {

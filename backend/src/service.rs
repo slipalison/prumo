@@ -9,18 +9,20 @@ use rust_decimal::Decimal;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::auto_answers::{auto_values, AutoAnswerView, AutoChangeView, AutoData};
+use crate::auto_answers::{score_in, AutoAnswerView, AutoChangeView, AutoData};
 use crate::domain::allocation::{self, class_index, percent, round_cents, Holding, Plan, Targets};
 use crate::domain::asset_class::{AssetClass, Market, UnitKind};
-use crate::domain::auto_answers::effective_answers;
 use crate::domain::ceiling::Ceiling;
+use crate::domain::etf_metrics::Lending;
 use crate::domain::income::today_in_brazil;
 use crate::domain::ledger::{self, Performance, Position};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::profit::{total_profit, AssetProfit, TotalProfit};
+use crate::domain::questionnaire::{EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::domain::sector::{reference_key, SectorInfo, SectorSource};
 use crate::live::LiveQuotes;
+use crate::questionnaire::{has_class_answers, Identities};
 use crate::quotes::{fx_symbol, Quote, QuoteError, QuoteProvider};
 use crate::store::{unit_value, Asset, Question, Store, StoreError, StoredQuote};
 
@@ -66,6 +68,11 @@ pub struct AssetView {
     pub auto_answers: HashMap<Uuid, AutoAnswerView>,
     /// As mudanças das automáticas que contam na nota hoje (último ano).
     pub auto_changes: Vec<AutoChangeView>,
+    /// O questionário do ativo e por quê (`domain::questionnaire`).
+    pub resolution: Resolution,
+    /// Quanto da carteira do ETF da B3 está emprestado (CDA da CVM), para a
+    /// faixa "O que a regra garante"; `None` fora da B3 ou sem a carteira.
+    pub lending: Option<Lending>,
     /// Setor e segmento da fonte pública; `None` fora de Ações Nacionais e FIIs,
     /// ou enquanto a fonte não respondeu.
     pub sector: Option<SectorInfo>,
@@ -267,10 +274,6 @@ pub async fn portfolio(
         .collect();
     let sectors = store.sector_reference(&keys).await?;
 
-    // As respostas automáticas: só o cache, nunca a rede.
-    let asset_refs: Vec<&Asset> = assets.iter().map(|(_, a)| a).collect();
-    let auto = AutoData::load(store, &asset_refs, OffsetDateTime::now_utc()).await?;
-
     let mut by_asset: HashMap<Uuid, HashMap<Uuid, bool>> = HashMap::new();
     for answer in answers {
         by_asset
@@ -278,6 +281,34 @@ pub async fn portfolio(
             .or_default()
             .insert(answer.question_id, answer.answer);
     }
+
+    // O questionário de cada ativo (ETF ou o da classe), do que está guardado.
+    let identities = Identities::load(store, assets.iter().map(|(_, a)| a)).await?;
+    let empty = HashMap::new();
+    let resolutions: HashMap<Uuid, Resolution> = assets
+        .iter()
+        .map(|(_, a)| {
+            let answered = has_class_answers(a, &questions, by_asset.get(&a.id).unwrap_or(&empty));
+            (a.id, identities.resolve(a, answered))
+        })
+        .collect();
+
+    // O emprestado dos ETFs da B3 ("O que a regra garante"): só o banco.
+    let b3_etfs: Vec<String> = assets
+        .iter()
+        .filter(|(_, a)| resolutions.get(&a.id).is_some_and(is_b3_etf))
+        .filter_map(|(_, a)| a.symbol.clone())
+        .collect();
+    let lent = store
+        .etf_lending(&b3_etfs, today_in_brazil(OffsetDateTime::now_utc()))
+        .await?;
+
+    // As respostas automáticas: só o cache, nunca a rede.
+    let asset_refs: Vec<(&Asset, &Resolution)> = assets
+        .iter()
+        .filter_map(|(_, a)| resolutions.get(&a.id).map(|r| (a, r)))
+        .collect();
+    let auto = AutoData::load(store, &asset_refs, OffsetDateTime::now_utc()).await?;
 
     let views: Vec<AssetView> = assets
         .into_iter()
@@ -292,25 +323,16 @@ pub async fn portfolio(
             let (unit_price, currency, price_source, quote_updated_at) =
                 resolve_price(&asset, &quotes);
             let answers = by_asset.remove(&asset.id).unwrap_or_default();
-            let checklist = asset.asset_class.checklist();
-            let relevant: HashMap<Uuid, bool> = answers
-                .iter()
-                .filter(|(question, _)| {
-                    questions
-                        .iter()
-                        .any(|q| q.id == **question && Some(q.checklist) == checklist)
-                })
-                .map(|(question, answer)| (*question, *answer))
-                .collect();
-            // A resposta da pessoa vence; a automática só no branco.
-            let auto_answers = auto.for_asset(&asset, &questions);
-            let effective = effective_answers(&relevant, &auto_values(&auto_answers));
-            let (score, score_source) = scoring::score(
-                asset.score_override,
-                checklist,
-                effective.values().map(|(answer, _)| *answer),
-            );
-            let auto_changes = auto.changes_for(&asset, &questions, &answers);
+            let resolution = resolutions
+                .get(&asset.id)
+                .cloned()
+                .unwrap_or_else(|| identities.resolve(&asset, false));
+            // A resposta da pessoa vence; a automática só no branco. Só as
+            // perguntas do questionário do ativo contam.
+            let auto_answers = auto.for_asset(&asset, &resolution, &questions);
+            let (score, score_source) =
+                score_in(&asset, &resolution, &questions, &answers, &auto_answers);
+            let auto_changes = auto.changes_for(&asset, &resolution, &questions, &answers);
             let unit = asset.market().unit_kind();
             let current_value = round_cents(
                 unit_price
@@ -318,6 +340,11 @@ pub async fn portfolio(
                     .unwrap_or(Decimal::ZERO),
             );
             let sector = sector_key(&asset).and_then(|key| sectors.get(&key).cloned());
+            let lending = resolutions
+                .get(&asset.id)
+                .filter(|r| is_b3_etf(r))
+                .and(asset.symbol.as_ref())
+                .and_then(|symbol| lent.get(symbol).copied());
             let performance =
                 ledger::performance(&position, unit_price.map(|_| current_value), unit);
             let parts = vec![AssetPart {
@@ -341,6 +368,8 @@ pub async fn portfolio(
                 answers,
                 auto_answers,
                 auto_changes,
+                resolution,
+                lending,
                 sector,
                 performance,
                 parts,
@@ -663,6 +692,17 @@ impl QuoteService {
     }
 }
 
+/// O ativo está num questionário de ETF da B3, ou é reconhecido como ETF da B3.
+fn is_b3_etf(r: &Resolution) -> bool {
+    matches!(
+        r.questionnaire,
+        Some(Questionnaire::Etf {
+            venue: EtfVenue::B3,
+            ..
+        })
+    ) || r.identity.as_ref().is_some_and(|i| i.venue == EtfVenue::B3)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,6 +722,7 @@ mod tests {
             ceiling: crate::domain::ceiling::CeilingChoice::None,
             tax_instrument: crate::domain::tax_book::TaxInstrument::Stock,
             tax_instrument_custom: false,
+            checklist_choice: None,
         }
     }
 
@@ -724,6 +765,15 @@ mod tests {
             answers: HashMap::new(),
             auto_answers: HashMap::new(),
             auto_changes: Vec::new(),
+            resolution: crate::domain::questionnaire::checklist_for(
+                asset.asset_class,
+                asset.market(),
+                asset.tax_instrument,
+                None,
+                None,
+                false,
+            ),
+            lending: None,
             sector: None,
             performance: ledger::performance(&position, Some(value), unit),
             parts: vec![AssetPart {

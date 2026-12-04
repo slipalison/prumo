@@ -34,6 +34,10 @@ jobs:
           {"nome":"backend","linguagem":"rust","versao":"1.98","caminho":"backend","cobertura":80,"auditoria":true},
           {"nome":"frontend","linguagem":"node","versao":"24","caminho":"frontend","cobertura":80}
         ]
+      # O `qualidade / backend` compila instrumentado e roda ~95 binários de
+      # teste: 15 a 21 min medidos no runner, e os 20 do padrão cancelaram o
+      # run 47241096594 no meio dos testes.
+      timeout_qualidade: 30
 
       imagem: ghcr.io/slipalison/prumo
       # Contexto na raiz: o Dockerfile copia de `backend/` e de `frontend/`.
@@ -63,11 +67,15 @@ jobs:
         --lcov --output-path backend/resultados/lcov.info &&
         npm ci --ignore-scripts --prefix frontend &&
         npm test --prefix frontend
+      # `frontend/src/test/` é infraestrutura de teste (o banco falso do msw e as
+      # massas, que a demonstração reaproveita): nunca entra no build e o
+      # vitest a deixa fora da cobertura. Aqui ela é teste também, e não fonte
+      # sem cobertura.
       sonar_parametros: |
         sonar.sources=backend/src,frontend/src
         sonar.tests=backend/tests,frontend/src
-        sonar.test.inclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx
-        sonar.exclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/dist/**,backend/target/**
+        sonar.test.inclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/src/test/**
+        sonar.exclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/src/test/**,frontend/dist/**,backend/target/**
         sonar.rust.cargo.manifestPaths=backend/Cargo.toml
         sonar.rust.lcov.reportPaths=backend/resultados/lcov.info
         sonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info

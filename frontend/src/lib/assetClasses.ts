@@ -1,4 +1,4 @@
-import type { AssetClass, ChecklistKind } from "../api/types";
+import type { AssetClass, ClassChecklistKind } from "../api/types";
 
 export { ASSET_CLASSES } from "../api/types";
 
@@ -8,7 +8,7 @@ export type UnitKind = "unit" | "fraction" | "value";
 export type ClassMeta = {
   label: string;
   shortLabel: string;
-  checklist: ChecklistKind | null;
+  checklist: ClassChecklistKind | null;
   unit: UnitKind;
   /** Substantivo da unidade, singular e plural ("cota", "cotas"). */
   noun: [string, string];
@@ -109,12 +109,7 @@ export function guessClassFromSymbol(raw: string): AssetClass | null {
   return null;
 }
 
-export const CHECKLIST_LABEL: Record<ChecklistKind, string> = {
-  stocks: "Ações",
-  real_estate: "Imobiliário",
-};
-
-export const CHECKLIST_CLASSES: Record<ChecklistKind, AssetClass[]> = {
+export const CHECKLIST_CLASSES: Record<ClassChecklistKind, AssetClass[]> = {
   stocks: ["br_stocks", "intl_stocks"],
   real_estate: ["br_reits", "us_reits"],
 };

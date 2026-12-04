@@ -110,6 +110,14 @@ pub(super) async fn mark_checked(
 
 type IssuerRow = (String, Option<i32>, Option<Decimal>, Option<OffsetDateTime>);
 
+fn issuer_code((_, cvm_code, total_shares, fetched_at): IssuerRow) -> IssuerCode {
+    IssuerCode {
+        cvm_code,
+        total_shares: total_shares.map(|s| s.normalize()),
+        fetched_at,
+    }
+}
+
 type SourceRow = (
     String,
     Option<String>,
@@ -264,40 +272,38 @@ impl Store {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(issuer, cvm_code, total_shares, fetched_at)| {
-                (
-                    issuer,
-                    IssuerCode {
-                        cvm_code,
-                        total_shares: total_shares.map(|s| s.normalize()),
-                        fetched_at,
-                    },
-                )
-            })
+            .map(|row| (row.0.clone(), issuer_code(row)))
             .collect())
     }
 
-    /// Reserva a busca do código de um emissor. `false`: outra réplica está
+    /// Reserva a busca do código de um emissor e devolve o que está gravado
+    /// dele, lido na mesma consulta que reservou. `None`: outra réplica está
     /// buscando.
+    ///
+    /// A lista que a rodada leu no começo pode estar velha (outra réplica pode
+    /// ter acabado de buscar este emissor e soltado a reserva): quem reserva
+    /// decide de novo com este estado e solta a reserva se não precisa mais
+    /// ([`Store::release_issuer_code`]). Toda reserva de leitura segue esta
+    /// regra (`docs/fundamentos.md`, "Duas réplicas").
     pub async fn claim_issuer_code(
         &self,
         issuer: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
+    ) -> Result<Option<IssuerCode>, StoreError> {
+        let claimed: Option<IssuerRow> = sqlx::query_as(
             "insert into b3_issuer_cvm as c (issuer, claimed_until)
              values ($1, $2::timestamptz + $3::interval)
              on conflict (issuer) do update set claimed_until = excluded.claimed_until
               where c.claimed_until is null or c.claimed_until <= $2::timestamptz
-             returning issuer",
+             returning issuer, cvm_code, total_shares, fetched_at",
         )
         .bind(issuer)
         .bind(now)
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(issuer_code))
     }
 
     pub async fn save_issuer_code(

@@ -593,13 +593,27 @@ fn plan_item<'a>(plan: &'a Value, symbol: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{symbol} fora do plano: {plan}"))
 }
 
-async fn plan_of(app: &TestApp, amount: u32) -> (Value, std::time::Duration) {
-    let started = std::time::Instant::now();
+async fn plan_of(app: &TestApp, amount: u32) -> Value {
     let reply = post(&app.router, "/api/v1/plans", json!({ "amount": amount })).await;
-    let took = started.elapsed();
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
-    (reply.body, took)
+    reply.body
 }
+
+/// O custo de um plano, robusto à carga da máquina: o menor tempo de
+/// [`PLAN_RUNS`] pedidos seguidos (a carga só soma, nunca tira) e quantos
+/// pedidos foram ao provedor de cotações (a única rede do app de teste).
+async fn plan_cost(app: &TestApp, quotes: &FakeQuotes) -> (std::time::Duration, usize) {
+    let calls = *quotes.calls.lock().unwrap();
+    let mut best = std::time::Duration::MAX;
+    for _ in 0..PLAN_RUNS {
+        let started = std::time::Instant::now();
+        plan_of(app, 10_000).await;
+        best = best.min(started.elapsed());
+    }
+    (best, *quotes.calls.lock().unwrap() - calls)
+}
+
+const PLAN_RUNS: usize = 5;
 
 /// O valor do chip de `method` nas referências de um item do plano.
 fn chip(references: &Value, method: &str) -> Option<f64> {
@@ -648,10 +662,11 @@ async fn the_plan_shows_references_only_for_assets_without_a_ceiling() {
             .unwrap();
     }
 
+    let fake = quotes();
     let app = app(
         &db.store,
         "aviso-sem-teto@prumo.test",
-        quotes(),
+        fake.clone(),
         &dir.path(),
     );
     let goals = put(
@@ -680,7 +695,8 @@ async fn the_plan_shows_references_only_for_assets_without_a_ceiling() {
         ids.insert(symbol, created.body["id"].as_str().unwrap().to_owned());
     }
 
-    let (plan, with_warning) = plan_of(&app, 10_000).await;
+    let plan = plan_of(&app, 10_000).await;
+    let with_warning = plan_cost(&app, &fake).await;
     // Sem teto e com as duas referências: o Bazin dos dividendos e o Graham dos
     // fundamentos (os mesmos números da Análise), cada um por si.
     let fort = &plan_item(&plan, "FORT3")["price_references"];
@@ -723,7 +739,7 @@ async fn the_plan_shows_references_only_for_assets_without_a_ceiling() {
     )
     .await;
     assert_eq!(tuned.status, StatusCode::OK, "{}", tuned.text);
-    let (eight, _) = plan_of(&app, 10_000).await;
+    let eight = plan_of(&app, 10_000).await;
     assert_eq!(
         chip(&plan_item(&eight, "FORT3")["price_references"], "bazin"),
         Some(15.0)
@@ -741,14 +757,23 @@ async fn the_plan_shows_references_only_for_assets_without_a_ceiling() {
         .await;
         assert_eq!(raised.status, StatusCode::OK, "{}", raised.text);
     }
-    let (ceilinged, without_warning) = plan_of(&app, 10_000).await;
+    let ceilinged = plan_of(&app, 10_000).await;
+    let without_warning = plan_cost(&app, &fake).await;
     for item in ceilinged["items"].as_array().unwrap() {
         assert_eq!(item["price_references"], Value::Null);
     }
     assert_eq!(numbers(&ceilinged), numbers(&plan));
-    // O aviso só lê o cache: o plano com ele não vira outra ordem de grandeza.
+    // O aviso só lê o cache: nenhum pedido a mais à rede, e o plano com ele
+    // não vira outra ordem de grandeza. A comparação é com o mesmo plano sem
+    // aviso, medido do mesmo jeito: a carga da máquina (o vitest rodando
+    // junto) pesa nos dois, então a razão não depende dela; um teto fixo em
+    // segundos dependia (76 ms sozinho, 2,18 s com carga).
     eprintln!("plano com aviso: {with_warning:?}; sem aviso: {without_warning:?}");
-    assert!(with_warning < std::time::Duration::from_secs(2));
+    assert_eq!(with_warning.1, without_warning.1, "o aviso foi à rede");
+    assert!(
+        with_warning.0 < without_warning.0 * 5 + std::time::Duration::from_millis(250),
+        "o aviso multiplicou o custo do plano: {with_warning:?} contra {without_warning:?}"
+    );
 
     // Tirar o teto devolve o aviso; o teto é opcional e a escolha é da pessoa.
     let cleared = patch(
@@ -758,7 +783,7 @@ async fn the_plan_shows_references_only_for_assets_without_a_ceiling() {
     )
     .await;
     assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.text);
-    let (again, _) = plan_of(&app, 10_000).await;
+    let again = plan_of(&app, 10_000).await;
     assert_eq!(
         chip(&plan_item(&again, "KNRI11")["price_references"], "nav"),
         Some(100.0)

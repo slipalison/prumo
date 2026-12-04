@@ -24,7 +24,7 @@ use prumo::domain::income_auto::CashAnnouncement;
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fundamentals::download::Validators;
 use prumo::market::b3::{B3Series, B3Supplements, IssuerSource, SessionSource};
-use prumo::market::MarketService;
+use prumo::market::{screen_due, MarketService, CLAIM_FOR};
 use prumo::sectors::SectorEntry;
 use prumo::store::fundamentals::FundVacancy;
 use prumo::store::market::IssuerFacts;
@@ -781,6 +781,144 @@ async fn a_second_round_reuses_what_it_has_and_a_failure_waits() {
         .round(NOW + time::Duration::minutes(190))
         .await;
     assert_eq!(fourth.sessions_failed, 1, "{fourth:?}");
+}
+
+/// A B3 falsa cujo primeiro pedido de pregão faz o papel da outra réplica:
+/// grava os outros pregões da janela como conferidos agora (ausentes) e solta
+/// as reservas.
+struct OtherReplicaSessions {
+    inner: Arc<FakeSessions>,
+    store: Store,
+    calls: Mutex<Vec<Date>>,
+}
+
+#[async_trait]
+impl SessionSource for OtherReplicaSessions {
+    async fn session(&self, date: Date) -> Result<Option<Vec<u8>>, String> {
+        let first = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(date);
+            calls.len() == 1
+        };
+        if first {
+            for back in 0..=prumo::market::SESSION_WINDOW_DAYS {
+                let other = date - time::Duration::days(back);
+                if other != date {
+                    self.store
+                        .record_market_session(other, "absent", None, NOW)
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        self.inner.session(date).await
+    }
+}
+
+/// A B3 falsa cujo primeiro pedido de emissor faz o papel da outra réplica:
+/// grava os outros emissores como lidos agora e solta as reservas.
+struct OtherReplicaIssuers {
+    inner: Arc<FakeIssuers>,
+    store: Store,
+    calls: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl IssuerSource for OtherReplicaIssuers {
+    async fn issuer(&self, issuer: &str, venue: &'static str) -> Result<IssuerFacts, String> {
+        let first = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(issuer.to_owned());
+            calls.len() == 1
+        };
+        if first {
+            let others: Vec<(String, IssuerFacts)> = self
+                .inner
+                .facts
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(other, _)| *other != issuer)
+                .map(|(other, facts)| (other.clone(), facts.clone()))
+                .collect();
+            for (other, facts) in others {
+                self.store
+                    .save_market_issuer(&other, &facts, NOW)
+                    .await
+                    .unwrap();
+            }
+        }
+        self.inner.issuer(issuer, venue).await
+    }
+}
+
+#[tokio::test]
+async fn a_session_or_issuer_another_replica_just_read_is_not_read_again() {
+    let db = database().await;
+    let (sessions, issuers) = sources();
+    let racing_sessions = Arc::new(OtherReplicaSessions {
+        inner: sessions,
+        store: db.store.clone(),
+        calls: Mutex::default(),
+    });
+    let racing_issuers = Arc::new(OtherReplicaIssuers {
+        inner: issuers,
+        store: db.store.clone(),
+        calls: Mutex::default(),
+    });
+    let report = MarketService::new(
+        db.store.clone(),
+        Arc::clone(&racing_sessions) as Arc<dyn SessionSource>,
+        Arc::clone(&racing_issuers) as Arc<dyn IssuerSource>,
+    )
+    .with_pause(Duration::ZERO)
+    .round(NOW)
+    .await;
+
+    // A lista lida no começo dizia que os pregões da janela (e os emissores)
+    // venceram; a reserva devolve o estado de agora, e o que a outra réplica
+    // gravou vale: um pedido de cada.
+    assert_eq!(racing_sessions.calls.lock().unwrap().len(), 1, "{report:?}");
+    assert_eq!(racing_issuers.calls.lock().unwrap().len(), 1, "{report:?}");
+    assert_eq!(report.sessions_read, 1);
+    assert_eq!(report.issuers_fetched, 1);
+}
+
+#[tokio::test]
+async fn the_screen_claim_returns_the_run_it_reserved() {
+    let db = database().await;
+    let store = &db.store;
+    let latest = date!(2026 - 11 - 30);
+    // Esta réplica lê a última vez que a tabela foi feita: nunca.
+    let stale = store.market_screen_run().await.unwrap();
+    assert!(screen_due(false, &stale, latest, NOW));
+    // A outra reserva, refaz a tabela e solta nesse meio-tempo.
+    store
+        .claim_market_screen(NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .replace_market_screen(&[], Some(latest), NOW)
+        .await
+        .unwrap();
+    // Esta consegue a reserva, mas o que volta com ela diz que a tabela já é
+    // a do pregão mais novo: não refaz, e solta.
+    let fresh = store
+        .claim_market_screen(NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fresh.session, Some(latest));
+    assert!(!screen_due(false, &fresh, latest, NOW));
+    // A rodada que mudou os dados refaz mesmo assim.
+    assert!(screen_due(true, &fresh, latest, NOW));
+    store.release_market_screen().await.unwrap();
+    assert!(store
+        .claim_market_screen(NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[tokio::test]

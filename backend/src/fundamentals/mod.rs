@@ -437,13 +437,21 @@ impl FundamentalsService {
             if !code_due(known.get(issuer), now) {
                 continue;
             }
-            match self.store.claim_issuer_code(issuer, now, CLAIM_FOR).await {
-                Ok(true) => {}
-                Ok(false) => continue,
+            let fresh = match self.store.claim_issuer_code(issuer, now, CLAIM_FOR).await {
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error = %error, "reserva do emissor falhou");
                     continue;
                 }
+            };
+            // A lista lida no começo pode estar velha: outra réplica pode ter
+            // buscado este emissor e soltado a reserva nesse meio-tempo.
+            if !code_due(Some(&fresh), now) {
+                if let Err(error) = self.store.release_issuer_code(issuer).await {
+                    tracing::error!(error = %error, "reserva do emissor nao liberada");
+                }
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;
@@ -488,13 +496,20 @@ impl FundamentalsService {
             if !fund_due(known.get(issuer), now) {
                 continue;
             }
-            match self.store.claim_b3_fund(issuer, now, CLAIM_FOR).await {
-                Ok(true) => {}
-                Ok(false) => continue,
+            let fresh = match self.store.claim_b3_fund(issuer, now, CLAIM_FOR).await {
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error = %error, "reserva do fundo falhou");
                     continue;
                 }
+            };
+            // A decisão que vale é a tomada com o estado lido ao reservar.
+            if !fund_due(Some(&fresh), now) {
+                if let Err(error) = self.store.release_b3_fund(issuer).await {
+                    tracing::error!(error = %error, "reserva do fundo nao liberada");
+                }
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;

@@ -32,7 +32,7 @@ use time::OffsetDateTime;
 use self::client::{Bases, Fetched, SecClient};
 use crate::config::Secret;
 use crate::domain::fundamentals::us::latest_facts;
-use crate::store::us_fundamentals::{SecCompanyState, TICKERS_KEY};
+use crate::store::us_fundamentals::{SecCompanyState, SecSourceState, TICKERS_KEY};
 use crate::store::{Store, StoreError};
 
 /// De quanto em quanto tempo a tarefa confere o que venceu (um papel aberto na
@@ -104,19 +104,7 @@ impl SecService {
         };
         let mut report = RoundReport::default();
         let wanted = self.store.sec_wanted_symbols(now).await?;
-        let source = self.store.sec_source(TICKERS_KEY).await?;
-        let tickers_due = source
-            .checked_at
-            .is_none_or(|at| now - at >= REVALIDATE_AFTER)
-            && !(source.last_error.is_some()
-                && source.attempted_at.is_some_and(|at| now - at < RETRY_AFTER));
-        if tickers_due
-            && (!wanted.is_empty() || source.checked_at.is_none())
-            && self
-                .store
-                .claim_sec_source(TICKERS_KEY, now, CLAIM_FOR)
-                .await?
-        {
+        if let Some(source) = self.claim_tickers(wanted.is_empty(), now).await? {
             let known = (source.checked_at.is_some()).then_some(&source.validators);
             match client.get(&client.bases.tickers(), known).await {
                 Ok(Fetched::NotModified) => {
@@ -133,20 +121,20 @@ impl SecService {
                     }
                     Err(error) => {
                         self.store
-                            .record_sec_source_failure(TICKERS_KEY, &error)
+                            .record_sec_source_failure(TICKERS_KEY, now, &error)
                             .await?;
                         report.failures += 1;
                     }
                 },
                 Ok(Fetched::NotFound) => {
                     self.store
-                        .record_sec_source_failure(TICKERS_KEY, "lista de tickers: 404")
+                        .record_sec_source_failure(TICKERS_KEY, now, "lista de tickers: 404")
                         .await?;
                     report.failures += 1;
                 }
                 Err(error) => {
                     self.store
-                        .record_sec_source_failure(TICKERS_KEY, &error)
+                        .record_sec_source_failure(TICKERS_KEY, now, &error)
                         .await?;
                     report.failures += 1;
                 }
@@ -171,21 +159,47 @@ impl SecService {
             };
             if !due_company(Some(&state), now) {
                 // Outra réplica acabou de ler: só solta a reserva.
-                self.store
-                    .record_sec_company_failure(cik, state.last_error.as_deref().unwrap_or(""))
-                    .await?;
+                self.store.release_sec_company(cik).await?;
                 continue;
             }
             match self.read_company(client, &state, now).await {
                 Ok(()) => report.companies += 1,
                 Err(error) => {
                     tracing::warn!(cik, error = %error, "SEC: empresa nao lida");
-                    self.store.record_sec_company_failure(cik, &error).await?;
+                    self.store
+                        .record_sec_company_failure(cik, now, &error)
+                        .await?;
                     report.failures += 1;
                 }
             }
         }
         Ok(report)
+    }
+
+    /// Reserva a lista de tickers se venceu, e confere de novo com o estado
+    /// lido ao reservar (o lido antes pode estar velho: outra réplica pode ter
+    /// acabado de lê-la e soltado a reserva). `None`: não lê.
+    async fn claim_tickers(
+        &self,
+        nothing_wanted: bool,
+        now: OffsetDateTime,
+    ) -> Result<Option<SecSourceState>, StoreError> {
+        let source = self.store.sec_source(TICKERS_KEY).await?;
+        if !tickers_due(&source, nothing_wanted, now) {
+            return Ok(None);
+        }
+        let Some(fresh) = self
+            .store
+            .claim_sec_source(TICKERS_KEY, now, CLAIM_FOR)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if tickers_due(&fresh, nothing_wanted, now) {
+            return Ok(Some(fresh));
+        }
+        self.store.release_sec_source(TICKERS_KEY).await?;
+        Ok(None)
     }
 
     async fn read_company(
@@ -239,6 +253,18 @@ impl SecService {
             }
         })
     }
+}
+
+/// Se a lista de tickers precisa ser lida agora: nunca lida (mesmo sem papel
+/// dos EUA em carteira), ou lida há mais de [`REVALIDATE_AFTER`] com alguém
+/// querendo, e sem falha nas últimas [`RETRY_AFTER`].
+pub fn tickers_due(source: &SecSourceState, nothing_wanted: bool, now: OffsetDateTime) -> bool {
+    let failed_recently =
+        source.last_error.is_some() && source.attempted_at.is_some_and(|at| now - at < RETRY_AFTER);
+    let stale = source
+        .checked_at
+        .is_none_or(|at| now - at >= REVALIDATE_AFTER);
+    stale && !failed_recently && (!nothing_wanted || source.checked_at.is_none())
 }
 
 /// Se a empresa precisa ser lida agora: nunca lida, ou lida há mais de

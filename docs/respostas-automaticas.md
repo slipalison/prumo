@@ -128,10 +128,48 @@ automáticas lê também os papéis dos EUA de alguma carteira, e a impressão d
 dado inclui a última leitura da SEC (`Store::sec_fingerprint`): balanço novo
 recalcula.
 
+### ETF
+
+As regras do questionário de ETF ([questionario-etf.md](questionario-etf.md))
+são de outros checklists (`etf_core`, `etf_broad`…), com códigos próprios
+(`etf_*`); o cache continua por símbolo e regra. A idade e o volume ficam em
+`domain::auto_answers::etf`; as outras oito saem dos dados de ETF em
+`domain::etf_metrics` (uma função por regra, `answer(AutoRule, &EtfData,
+hoje)`), com os dados de `Store::etf_data_for(símbolo, Venue)`; as fontes, as
+fórmulas e a validação da taxa estão em [dados-etf.md](dados-etf.md). O BDR de
+ETF não tem esses dados abertos: as oito e a idade ficam sem resposta,
+`no_open_data`.
+
+| Regra | Sim | Não | Sem resposta |
+|---|---|---|---|
+| `etf_fee_max` | B3: taxa **estimada pela despesa contábil** (balancete da CVM, COFI 8.1.7.81, sobre o patrimônio médio) **≤ 0,30%** ao ano; EUA: `NetExpensesOverAssets` do prospecto (Risk/Return) ≤ 0,30%; no alimentador, um fato avisa que a taxa do fundo de fora não está somada e aponta a pergunta X1 (custo em cascata) | acima | B3: estimativa a até 0,05 p.p. do limite (`estimate_near_threshold`), sem 12 meses de balancete (`no_ledger_data`), exercício com mais de 700 dias; EUA: sem prospecto (`no_sec_data`), prospecto com mais de 550 dias |
+| `etf_tracking_12m` | B3: retorno do ETF **pelo preço de fechamento** (ajustado por proventos) menos o do índice em 12 meses **≥ −1 p.p.**; EUA: diferença anual depois das taxas que o fundo informa no N-CEN ≥ −1 p.p. | mais de 1 p.p. atrás | índice sem série aberta (IMA-B, IRF-M, TEVA) ou nome sem índice conhecido (`index_not_open`); menos de um ano de preço (`insufficient_history`); salto de mais de 25% num pregão no preço do ETF, desdobramento sem ajuste na fonte (`unadjusted_price`); conta com mais de 10 dias; EUA: fundo que não segue índice (`not_an_index_fund`) |
+| `etf_net_assets_min` | patrimônio **> 100 milhões** (B3: registro da CVM, em reais; EUA: N-PORT, em dólares) | ≤ 100 milhões | sem dado; B3 com mais de 120 dias, EUA com mais de 200 |
+| `etf_age_min` | ETF dos EUA: primeiro pregão (`firstTradeDate` do `chart` do Yahoo, `source: "yahoo_chart"`) há **3 anos** ou mais; ETF da B3: constituição do fundo no registro da CVM (`cvm_fund_registry`) há 3 anos ou mais | menos | sem a data (`pending`); sigla fora da lista de ETFs da B3 (`not_an_etf`); BDR (`no_open_data`) |
+| `etf_volume_30d_min` | ETF da B3: média do volume financeiro dos últimos 30 pregões da COTAHIST (BDI 14) acima de R$ 1 milhão; BDR: a série de preço em reais; ETF dos EUA: volume × preço × câmbio do dia, como nos REITs | até R$ 1 milhão | menos de 30 pregões, ou o mais novo com mais de 10 dias: `insufficient_history`; sigla que nunca apareceu na COTAHIST: `no_quote`; sem volume: `no_traded_value` |
+| `etf_holdings_min` | **50 ou mais** ativos na carteira (CDA da CVM ou N-PORT, somados por ativo) | menos de 50 | carteira com mais de 150 dias (B3) ou 200 (EUA); posição confidencial no mês (`confidential_portfolio`); mais de 50% em cotas de outro fundo (`feeder_fund`: a cesta é a do fundo de fora) |
+| `etf_top_weight_max` | maior ativo **≤ 20%** do patrimônio | acima | como a de cima |
+| `etf_top10_max` | 10 maiores **≤ 50%** | acima | como a de cima |
+| `etf_turnover_max` | EUA: giro da carteira no prospecto (`PortfolioTurnoverRate`) **≤ 50%** | acima | B3: sempre (`no_open_data`: não há dado aberto do giro) |
+| `etf_government_only` | B3: título público e compromissada somam a carteira, crédito privado e ações **≤ 0,5%** | acima de 0,5% | EUA: sempre (`no_open_data`); alimentador (`feeder_fund`) |
+
+Toda regra da B3 traz junto, como fato, a **mediana dos ETFs da B3** da mesma
+medida (com o tamanho da amostra), recalculada quando a fonte muda. Papel fora
+da lista de ETFs da B3 e da lista de fundos da SEC: `not_an_etf`; SEC
+desligada: `sec_disabled`. `etf_data_pending` sobra para o ativo no
+questionário de ETF sem símbolo.
+
+A COTAHIST dos ETFs sai do mesmo arquivo do pregão que o rastreador já baixa;
+os ETFs vão para `etf_sessions`, fora do universo do rastreador. A impressão do
+dado inclui a lista de ETFs da B3, o tipo do Yahoo e o pregão de ETF mais novo
+(`Store::etf_fingerprint`) e a leitura mais nova dos dados de ETF (fontes,
+detalhe da B3, preço × índice, medianas e N-PORT:
+`Store::etf_data_fingerprint`).
+
 ### Fora da B3 e dos EUA
 
-Cripto, renda fixa, ETF ou BDR: toda pergunta ligada fica sem resposta
-(`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM: `no_cvm_data`; antes
+Cripto, renda fixa, ETF ou BDR no questionário de empresas ou de imóveis: toda
+pergunta ligada fica sem resposta (`not_listed_on_b3`). Ação ou FII da B3 sem dado da CVM: `no_cvm_data`; antes
 do primeiro cálculo: `pending`.
 
 ## De onde veio cada resposta

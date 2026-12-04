@@ -26,12 +26,29 @@ pub enum AssetClass {
     IntlFixedIncome,
 }
 
-/// Qual checklist dá a nota dos ativos de uma classe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Um checklist: uma lista de perguntas Sim/Não que a pessoa edita em Ajustes
+/// › Critérios. O de empresas e o de imóveis são o questionário da classe; os
+/// de ETF são as partes do questionário de ETF (o núcleo, um bloco por tipo e
+/// os complementos de fora), que `domain::questionnaire` junta por ativo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Checklist {
     Stocks,
     RealEstate,
+    /// ETF: o veículo e o custo (vale para todo ETF).
+    EtfCore,
+    /// ETF de ações, índice amplo.
+    EtfBroad,
+    /// ETF setorial, de fator, temático ou de dividendos.
+    EtfSector,
+    /// ETF de renda fixa.
+    EtfFixedIncome,
+    /// ETF de cripto.
+    EtfCrypto,
+    /// ETF com exposição de fora: o dólar.
+    EtfForeign,
+    /// ETF da B3 (ou BDR) que compra um ETF de fora: o custo em cascata.
+    EtfFeeder,
 }
 
 /// Onde o ativo é negociado.
@@ -200,13 +217,46 @@ impl Market {
 }
 
 impl Checklist {
-    pub const ALL: [Checklist; 2] = [Checklist::Stocks, Checklist::RealEstate];
+    pub const ALL: [Checklist; 9] = [
+        Checklist::Stocks,
+        Checklist::RealEstate,
+        Checklist::EtfCore,
+        Checklist::EtfBroad,
+        Checklist::EtfSector,
+        Checklist::EtfFixedIncome,
+        Checklist::EtfCrypto,
+        Checklist::EtfForeign,
+        Checklist::EtfFeeder,
+    ];
+
+    /// As partes do questionário de ETF, na ordem de Ajustes › Critérios.
+    pub const ETF: [Checklist; 7] = [
+        Checklist::EtfCore,
+        Checklist::EtfBroad,
+        Checklist::EtfSector,
+        Checklist::EtfFixedIncome,
+        Checklist::EtfCrypto,
+        Checklist::EtfForeign,
+        Checklist::EtfFeeder,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Checklist::Stocks => "stocks",
             Checklist::RealEstate => "real_estate",
+            Checklist::EtfCore => "etf_core",
+            Checklist::EtfBroad => "etf_broad",
+            Checklist::EtfSector => "etf_sector",
+            Checklist::EtfFixedIncome => "etf_fixed_income",
+            Checklist::EtfCrypto => "etf_crypto",
+            Checklist::EtfForeign => "etf_foreign",
+            Checklist::EtfFeeder => "etf_feeder",
         }
+    }
+
+    /// Se é uma parte do questionário de ETF.
+    pub fn is_etf(self) -> bool {
+        Checklist::ETF.contains(&self)
     }
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -253,6 +303,8 @@ mod tests {
             assert_eq!(Checklist::parse(checklist.as_str()), Some(checklist));
         }
         assert_eq!(Checklist::parse("crypto"), None);
+        assert!(Checklist::ETF.iter().all(|c| c.is_etf()));
+        assert!(!Checklist::Stocks.is_etf() && !Checklist::RealEstate.is_etf());
     }
 
     #[test]

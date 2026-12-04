@@ -15,7 +15,8 @@ use common::*;
 use prumo::config::Secret;
 use prumo::domain::asset_class::AssetClass;
 use prumo::sec::client::Bases;
-use prumo::sec::SecService;
+use prumo::sec::{tickers_due, SecService, CLAIM_FOR, RETRY_AFTER};
+use prumo::store::us_fundamentals::TICKERS_KEY;
 use prumo::store::{NewAsset, Store};
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
@@ -451,6 +452,26 @@ async fn a_failure_keeps_the_last_good_reading() {
         .await
         .unwrap();
     assert_eq!(report.failures, 2, "a lista e a empresa falham");
+    let hits = sec.hits().await;
+
+    // Uma hora depois as duas falhas esperam: nada vai à SEC.
+    let failed_at = NOW + time::Duration::hours(21);
+    let report = sec
+        .service(&db.store, Some(UA))
+        .round(failed_at + time::Duration::hours(1))
+        .await
+        .unwrap();
+    assert_eq!(report.failures, 0);
+    assert_eq!(sec.hits().await, hits);
+
+    // Passada a espera, a lista e a empresa são pedidas de novo (a reserva
+    // não conta como tentativa: senão a empresa que falhou não voltaria mais).
+    let report = sec
+        .service(&db.store, Some(UA))
+        .round(failed_at + RETRY_AFTER + time::Duration::minutes(1))
+        .await
+        .unwrap();
+    assert_eq!(report.failures, 2, "{report:?}");
     let app = api(&db, "secfalha@teste.local");
     let reply = get(
         &app.router,
@@ -459,4 +480,60 @@ async fn a_failure_keeps_the_last_good_reading() {
     .await;
     assert_eq!(reply.body["asset"]["kind"], "company");
     assert_eq!(reply.body["asset"]["us"]["stale"], true);
+}
+
+#[tokio::test]
+async fn the_tickers_claim_returns_the_state_it_reserved_and_the_wait_counts_from_the_failure() {
+    let db = database().await;
+    let store = &db.store;
+    // Esta réplica lê o estado: a lista nunca foi lida.
+    let stale = store.sec_source(TICKERS_KEY).await.unwrap();
+    assert!(tickers_due(&stale, false, NOW));
+    // A outra reserva, confere (304) e solta nesse meio-tempo.
+    store
+        .claim_sec_source(TICKERS_KEY, NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .record_sec_source_unchanged(TICKERS_KEY, NOW)
+        .await
+        .unwrap();
+    // Esta consegue a reserva, mas o estado que volta com ela diz que não
+    // precisa: não lê, e solta.
+    let fresh = store
+        .claim_sec_source(TICKERS_KEY, NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!tickers_due(&fresh, false, NOW));
+    store.release_sec_source(TICKERS_KEY).await.unwrap();
+
+    // Vencida e com falha: a reserva não conta como tentativa.
+    let failed_at = NOW + time::Duration::hours(21);
+    store
+        .claim_sec_source(TICKERS_KEY, failed_at, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .record_sec_source_failure(TICKERS_KEY, failed_at, "503")
+        .await
+        .unwrap();
+    let soon = failed_at + time::Duration::hours(1);
+    let waiting = store
+        .claim_sec_source(TICKERS_KEY, soon, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!tickers_due(&waiting, false, soon));
+    store.release_sec_source(TICKERS_KEY).await.unwrap();
+    let later = failed_at + RETRY_AFTER + time::Duration::minutes(1);
+    let retry = store
+        .claim_sec_source(TICKERS_KEY, later, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(retry.attempted_at, Some(failed_at));
+    assert!(tickers_due(&retry, false, later));
 }

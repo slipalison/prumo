@@ -273,6 +273,10 @@ mod tests {
             .with_writer(capture.clone())
             .finish();
         let _guard = tracing::subscriber::set_default(subscriber);
+        // Outro teste pode ter registrado o mesmo ponto de log ao mesmo tempo,
+        // com o interesse calculado antes deste assinante existir (e guardado
+        // como "ninguém quer"): recalculado aqui, o evento chega a ele.
+        tracing::callsite::rebuild_interest_cache();
         let failed: Result<(), ReaderPanic> = isolate(|| panic!("dado secreto 12345 PETR4"));
         assert_eq!(failed, Err(ReaderPanic));
         let logged = String::from_utf8_lossy(&capture.0.lock().unwrap()).into_owned();

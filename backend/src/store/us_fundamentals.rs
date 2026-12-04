@@ -94,6 +94,21 @@ struct CompanyRow {
     last_error: Option<String>,
 }
 
+impl From<SourceRow> for SecSourceState {
+    fn from(r: SourceRow) -> Self {
+        Self {
+            validators: Validators {
+                etag: r.etag,
+                last_modified: r.last_modified,
+            },
+            checked_at: r.checked_at,
+            attempted_at: r.attempted_at,
+            last_error: r.last_error,
+            disabled_reason: r.disabled_reason,
+        }
+    }
+}
+
 impl CompanyRow {
     fn filer(&self) -> UsFiler {
         UsFiler {
@@ -156,18 +171,7 @@ impl Store {
         .bind(key)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(
-            row.map_or_else(SecSourceState::default, |r| SecSourceState {
-                validators: Validators {
-                    etag: r.etag,
-                    last_modified: r.last_modified,
-                },
-                checked_at: r.checked_at,
-                attempted_at: r.attempted_at,
-                last_error: r.last_error,
-                disabled_reason: r.disabled_reason,
-            }),
-        )
+        Ok(row.map_or_else(SecSourceState::default, SecSourceState::from))
     }
 
     /// Grava por que a leitura da SEC está desligada (`None`: ligada).
@@ -183,27 +187,43 @@ impl Store {
         Ok(())
     }
 
-    /// Reserva a leitura de um arquivo da SEC. `false`: outra réplica está lendo.
+    /// Reserva a leitura de um arquivo da SEC e devolve o estado dele lido na
+    /// mesma consulta que reservou. `None`: outra réplica está lendo.
+    ///
+    /// O estado lido antes pode estar velho (outra réplica pode ter acabado de
+    /// ler o arquivo e soltado a reserva): quem reserva decide de novo com
+    /// este e solta a reserva ([`Store::release_sec_source`]) se não precisa
+    /// mais. A reserva não grava `attempted_at`: ele marca a última falha.
     pub async fn claim_sec_source(
         &self,
         key: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
-            "insert into sec_sources as s (key, claimed_until, attempted_at)
-             values ($1, $2::timestamptz + $3::interval, $2)
-             on conflict (key) do update set claimed_until = excluded.claimed_until,
-                attempted_at = excluded.attempted_at
+    ) -> Result<Option<SecSourceState>, StoreError> {
+        let claimed: Option<SourceRow> = sqlx::query_as(
+            "insert into sec_sources as s (key, claimed_until)
+             values ($1, $2::timestamptz + $3::interval)
+             on conflict (key) do update set claimed_until = excluded.claimed_until
               where s.claimed_until is null or s.claimed_until <= $2::timestamptz
-             returning key",
+             returning etag, last_modified, checked_at, attempted_at, last_error,
+                       disabled_reason",
         )
         .bind(key)
         .bind(now)
         .bind(interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(SecSourceState::from))
+    }
+
+    /// Solta a reserva de um arquivo que, relido o estado, não precisava mais
+    /// ser lido.
+    pub async fn release_sec_source(&self, key: &str) -> Result<(), StoreError> {
+        sqlx::query("update sec_sources set claimed_until = null where key = $1")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Troca a lista de tickers inteira (uma transação).
@@ -267,16 +287,23 @@ impl Store {
         Ok(())
     }
 
+    /// Uma leitura que falhou: `attempted_at` marca a falha (a espera de
+    /// `sec::RETRY_AFTER`).
     pub async fn record_sec_source_failure(
         &self,
         key: &str,
+        now: OffsetDateTime,
         error: &str,
     ) -> Result<(), StoreError> {
-        sqlx::query("update sec_sources set last_error = $2, claimed_until = null where key = $1")
-            .bind(key)
-            .bind(error.chars().take(500).collect::<String>())
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "update sec_sources set attempted_at = $2, last_error = $3, claimed_until = null
+              where key = $1",
+        )
+        .bind(key)
+        .bind(now)
+        .bind(error.chars().take(500).collect::<String>())
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -350,6 +377,9 @@ impl Store {
 
     /// Reserva a leitura de uma empresa. `None`: outra réplica está lendo.
     /// Devolve o estado daquele instante (a lista lida antes pode estar velha).
+    /// A reserva não grava `attempted_at`: ele marca a última falha, e a
+    /// espera depois dela é decidida com este estado (gravado aqui, a empresa
+    /// que falhou uma vez nunca mais seria lida).
     pub async fn claim_sec_company(
         &self,
         cik: i32,
@@ -357,10 +387,9 @@ impl Store {
         lease: time::Duration,
     ) -> Result<Option<SecCompanyState>, StoreError> {
         let row: Option<CompanyRow> = sqlx::query_as(concat!(
-            "insert into sec_companies as c (cik, claimed_until, attempted_at)
-             values ($1, $2::timestamptz + $3::interval, $2)
-             on conflict (cik) do update set claimed_until = excluded.claimed_until,
-                attempted_at = excluded.attempted_at
+            "insert into sec_companies as c (cik, claimed_until)
+             values ($1, $2::timestamptz + $3::interval)
+             on conflict (cik) do update set claimed_until = excluded.claimed_until
               where c.claimed_until is null or c.claimed_until <= $2::timestamptz
              returning ",
             company_columns!()
@@ -455,18 +484,33 @@ impl Store {
         Ok(())
     }
 
+    /// Uma leitura que falhou: `attempted_at` marca a falha (a espera de
+    /// `sec::RETRY_AFTER`).
     pub async fn record_sec_company_failure(
         &self,
         cik: i32,
+        now: OffsetDateTime,
         error: &str,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "update sec_companies set last_error = $2, claimed_until = null where cik = $1",
+            "update sec_companies set attempted_at = $2, last_error = $3, claimed_until = null
+              where cik = $1",
         )
         .bind(cik)
+        .bind(now)
         .bind(error.chars().take(500).collect::<String>())
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// Solta a reserva de uma empresa que, relido o estado, não precisava mais
+    /// ser lida.
+    pub async fn release_sec_company(&self, cik: i32) -> Result<(), StoreError> {
+        sqlx::query("update sec_companies set claimed_until = null where cik = $1")
+            .bind(cik)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

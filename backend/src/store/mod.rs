@@ -12,6 +12,7 @@ pub mod auto_answers;
 mod b3_import;
 mod cash;
 mod compare;
+pub mod etf_data;
 pub mod fund_issuer;
 pub mod fund_properties;
 pub mod fundamentals;
@@ -44,6 +45,7 @@ use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
 use crate::domain::portfolio::{PortfolioId, Scope};
+use crate::domain::questionnaire::Choice;
 use crate::domain::tax_book::TaxInstrument;
 use crate::live::Tick;
 use crate::quotes::Quote;
@@ -129,6 +131,9 @@ pub struct Asset {
     pub tax_instrument: TaxInstrument,
     /// A pessoa escolheu o instrumento; sem escolha, ele segue o padrão.
     pub tax_instrument_custom: bool,
+    /// O questionário que a pessoa escolheu ("Trocar tipo"); `None`: o padrão
+    /// do Prumo (`domain::questionnaire::checklist_for`).
+    pub checklist_choice: Option<Choice>,
 }
 
 impl Asset {
@@ -172,6 +177,8 @@ pub struct AssetPatch {
     pub ceiling: Option<CeilingChoice>,
     /// `Some(None)` volta ao padrão.
     pub tax_instrument: Option<Option<TaxInstrument>>,
+    /// O questionário escolhido; `Some(None)` volta ao padrão do Prumo.
+    pub checklist_choice: Option<Option<Choice>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +262,7 @@ struct AssetRow {
     ceiling_method: Option<String>,
     tax_instrument: String,
     tax_instrument_custom: bool,
+    checklist_choice: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -300,10 +308,11 @@ struct ContributionItemRow {
 /// aceita SQL estático (`&'static str`), e a lista é a única parte repetida.
 macro_rules! asset_columns {
     () => {
-        "id, portfolio_id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, ceiling_method, tax_instrument, tax_instrument_custom"
+        "id, portfolio_id, asset_class, symbol, display_name, quantity, manual_price, score_override, listed_on_b3, treasury, max_price, ceiling_method, tax_instrument, tax_instrument_custom, checklist_choice"
     };
 }
 
+pub mod etf;
 pub mod ledger;
 
 pub use ledger::{
@@ -366,6 +375,15 @@ impl TryFrom<AssetRow> for Asset {
             tax_instrument: TaxInstrument::parse(&row.tax_instrument)
                 .ok_or_else(|| decode_error(&row.tax_instrument))?,
             tax_instrument_custom: row.tax_instrument_custom,
+            // Escolha que este binário não conhece (de uma versão mais nova):
+            // o padrão do Prumo.
+            checklist_choice: row.checklist_choice.as_deref().and_then(|code| {
+                let choice = Choice::parse(code);
+                if choice.is_none() {
+                    tracing::warn!(asset = %row.id, choice = %code, "escolha de questionario desconhecida ignorada");
+                }
+                choice
+            }),
         })
     }
 }
@@ -447,12 +465,15 @@ impl Store {
     /// O id da pessoa, criando a carteira (com as perguntas padrão) no primeiro acesso.
     pub async fn ensure_user(&self, email: &str) -> Result<Uuid, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let inserted: Option<(Uuid,)> =
-            sqlx::query_as("insert into users (id, email) values ($1, $2) on conflict (email) do nothing returning id")
-                .bind(Uuid::new_v4())
-                .bind(email)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let inserted: Option<(Uuid,)> = sqlx::query_as(
+            "insert into users (id, email, seeded_checklists) values ($1, $2, $3)
+             on conflict (email) do nothing returning id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(email)
+        .bind(SEEDED_TAGS)
+        .fetch_optional(&mut *tx)
+        .await?;
         let id = match inserted {
             Some((id,)) => {
                 for checklist in Checklist::ALL {
@@ -465,6 +486,7 @@ impl Store {
                     .bind(email)
                     .fetch_one(&mut *tx)
                     .await?;
+                seed_etf_checklists(&mut tx, id).await?;
                 id
             }
         };
@@ -629,6 +651,7 @@ impl Store {
                 ceiling_method = case when $9 then $13 else ceiling_method end,
                 tax_instrument = $11,
                 tax_instrument_custom = $12,
+                checklist_choice = case when $14 then $15 else checklist_choice end,
                 updated_at = now()
              where portfolio_id = $1 and id = $2
              returning ",
@@ -648,6 +671,13 @@ impl Store {
         .bind(tax_instrument.as_str())
         .bind(tax_instrument_custom)
         .bind(ceiling_method)
+        .bind(patch.checklist_choice.is_some())
+        .bind(
+            patch
+                .checklist_choice
+                .flatten()
+                .map(|choice| choice.code(current.asset_class)),
+        )
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -684,29 +714,33 @@ impl Store {
     }
 
     /// Grava (`Some`) ou apaga (`None`) respostas. A pergunta tem de ser da
-    /// pessoa e do checklist da classe do ativo.
+    /// pessoa e de um dos checklists do questionário do ativo (`checklists`,
+    /// de `domain::questionnaire::checklist_for`).
     pub async fn set_answers(
         &self,
         user: Uuid,
         asset: &Asset,
+        checklists: &[Checklist],
         answers: &[(Uuid, Option<bool>)],
     ) -> Result<(), StoreError> {
-        let Some(checklist) = asset.asset_class.checklist() else {
+        if checklists.is_empty() {
             return if answers.is_empty() {
                 Ok(())
             } else {
                 Err(StoreError::Invalid("essa classe nao tem checklist".into()))
             };
-        };
+        }
+        let allowed: Vec<&str> = checklists.iter().map(|c| c.as_str()).collect();
         let mut tx = self.pool.begin().await?;
         for (question_id, answer) in answers {
-            let owned: Option<(Uuid,)> =
-                sqlx::query_as("select id from checklist_questions where id = $1 and user_id = $2 and checklist = $3")
-                    .bind(question_id)
-                    .bind(user)
-                    .bind(checklist.as_str())
-                    .fetch_optional(&mut *tx)
-                    .await?;
+            let owned: Option<(Uuid,)> = sqlx::query_as(
+                "select id from checklist_questions where id = $1 and user_id = $2 and checklist = any($3)",
+            )
+            .bind(question_id)
+            .bind(user)
+            .bind(&allowed)
+            .fetch_optional(&mut *tx)
+            .await?;
             if owned.is_none() {
                 return Err(StoreError::Invalid(format!(
                     "pergunta {question_id} nao pertence a este checklist"
@@ -810,7 +844,7 @@ impl Store {
             .await?;
             match checklist {
                 None => return Ok(None),
-                Some((c,)) if c != rule.checklist().as_str() => {
+                Some((c,)) if Checklist::parse(&c).is_none_or(|c| !rule.applies_to(c)) => {
                     return Err(StoreError::Invalid("a regra e de outro checklist".into()));
                 }
                 Some(_) => {}
@@ -1181,6 +1215,46 @@ async fn insert_asset_row(
         Err(error) if is_unique_violation(&error) => Err(StoreError::Duplicate),
         Err(error) => Err(error.into()),
     }
+}
+
+/// As marcas dos questionários padrão que quem chega já recebe
+/// (`users.seeded_checklists`).
+const SEEDED_TAGS: &[&str] = &[ETF_SEED_TAG];
+/// A marca das perguntas padrão de ETF.
+const ETF_SEED_TAG: &str = "etf";
+
+/// As perguntas padrão de ETF para quem já tinha carteira, uma vez só (a
+/// marca em `users.seeded_checklists`): quem apagou não as recebe de volta, e
+/// as perguntas que a pessoa já tem não são tocadas.
+async fn seed_etf_checklists(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    let marked: Option<(Uuid,)> = sqlx::query_as(
+        "update users set seeded_checklists = array_append(seeded_checklists, $2)
+          where id = $1 and not ($2 = any(seeded_checklists)) returning id",
+    )
+    .bind(user)
+    .bind(ETF_SEED_TAG)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if marked.is_none() {
+        return Ok(());
+    }
+    for checklist in Checklist::ETF {
+        let (has,): (bool,) = sqlx::query_as(
+            "select exists (select 1 from checklist_questions where user_id = $1 and checklist = $2)",
+        )
+        .bind(user)
+        .bind(checklist.as_str())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !has {
+            seed_questions(tx, user, checklist).await?;
+        }
+    }
+    tracing::info!(user = %user, "perguntas padrao de ETF semeadas");
+    Ok(())
 }
 
 async fn seed_questions(

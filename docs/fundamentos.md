@@ -165,9 +165,18 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   no banco (`claimed_until`; quem marca primeiro lê, a outra réplica pula) e
   cada gravação é uma transação curta com `pg_advisory_xact_lock`. Nenhuma
   conexão fica presa durante o download. A reserva devolve o estado do
-  arquivo naquele instante, e é com ele que a réplica decide se lê: a lista
+  arquivo (ou do emissor, ou do fundo) naquele instante, lido na mesma
+  consulta que reservou, e é com ele que a réplica decide se lê: a lista
   lida no começo da rodada pode estar velha, porque a outra réplica pode ter
-  acabado de ler o arquivo e soltado a reserva.
+  acabado de ler e soltado a reserva. Se o estado novo diz que não precisa,
+  a réplica solta a reserva e segue. É a regra de **toda** reserva de
+  leitura do Prumo (CVM, código CVM e fundo da B3, pregões, emissores e
+  tabela do mercado, dados de ETF, SEC); as que decidem tudo dentro da
+  própria consulta de reserva (Fundos.NET, proventos da B3, notícias, Focus,
+  ícones) já nascem certas. A reserva não grava `attempted_at`: ele marca a
+  última falha, e a espera depois dela é decidida com o estado que a reserva
+  devolve (gravado na reserva, a fonte que falhou uma vez nunca mais seria
+  lida).
 - **Leitor novo relê o arquivo** (`cvm_sources.reader_version`, migração
   0039): o leitor de DFP passou a guardar os proventos da DVA (o payout), e
   arquivo lido por uma versão menor do leitor é lido de novo, inteiro. A versão
@@ -826,6 +835,9 @@ réplicas: no máximo 8 por segundo).
   `not_in_sec`.
 - **Duas réplicas:** cada empresa e a lista são reservadas no banco
   (`claimed_until`), e a gravação é uma transação com `pg_advisory_xact_lock`.
+  A reserva devolve o estado lido na mesma consulta, e a réplica decide de
+  novo com ele (a lista lida antes pode estar velha); `attempted_at` é gravado
+  na falha, não na reserva, para a espera de 6 h contar da falha.
 - **Nada vai à SEC na hora da tela.** A conta é feita na leitura, do que está
   gravado: mudar a regra não pede baixar de novo.
 

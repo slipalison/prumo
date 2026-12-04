@@ -32,14 +32,14 @@ use crate::domain::asset_class::AssetClass;
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::{
-    average_liquidity, parse_cotahist, screen_row, Classification, Kind, ScreenInput, ScreenRow,
-    LIQUIDITY_SESSIONS,
+    average_liquidity, parse_cotahist, parse_cotahist_etfs, screen_row, Classification, Kind,
+    ScreenInput, ScreenRow, LIQUIDITY_SESSIONS,
 };
 use crate::domain::sector::SectorSource;
 use crate::domain::tax::calendar::is_trading_day;
 use crate::domain::tax_book::TaxInstrument;
 use crate::fundamentals::FundamentalsService;
-use crate::store::market::{IssuerState, SessionState, UniverseQuote};
+use crate::store::market::{IssuerState, ScreenRun, SessionState, UniverseQuote};
 use crate::store::{Asset, Store, StoreError};
 
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -62,6 +62,8 @@ pub const MAX_ISSUERS_PER_ROUND: usize = 400;
 /// A tabela é refeita no máximo a cada... e no mínimo a cada...
 pub const SCREEN_MAX_AGE: time::Duration = time::Duration::hours(6);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
+/// A releitura de um pregão só para os ETFs: com falha, espera isto.
+pub const ETF_CLAIM_FOR: time::Duration = time::Duration::hours(6);
 /// Pausa entre dois pedidos à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Papéis por lote no refazer da tabela.
@@ -116,6 +118,37 @@ pub fn sessions_due(states: &HashMap<Date, SessionState>, now: OffsetDateTime) -
         .collect()
 }
 
+/// Os pregões lidos sem os ETFs (por uma versão anterior), do mais novo ao
+/// mais velho.
+pub fn etf_sessions_due(states: &HashMap<Date, SessionState>) -> Vec<Date> {
+    let mut due: Vec<Date> = states
+        .iter()
+        .filter(|(_, s)| s.status == "read" && !s.etf_read)
+        .map(|(d, _)| *d)
+        .collect();
+    due.sort_unstable_by(|a, b| b.cmp(a));
+    due
+}
+
+/// Se o emissor precisa ser lido agora: nunca lido ou lido há mais de
+/// [`ISSUER_TTL`], e sem falha nas últimas [`ISSUER_RETRY`].
+pub fn issuer_due(state: Option<&IssuerState>, now: OffsetDateTime) -> bool {
+    let failed_recently =
+        state.is_some_and(|s| s.failed && s.attempted_at.is_some_and(|at| now - at < ISSUER_RETRY));
+    let stale = state
+        .and_then(|s| s.fetched_at)
+        .is_none_or(|at| now - at >= ISSUER_TTL);
+    stale && !failed_recently
+}
+
+/// Se a tabela do rastreador precisa ser refeita: a rodada mudou o que ela
+/// usa, há pregão mais novo que o dela, ou ela passou de [`SCREEN_MAX_AGE`].
+pub fn screen_due(changed: bool, run: &ScreenRun, latest: Date, now: OffsetDateTime) -> bool {
+    changed
+        || run.session.is_none_or(|s| s < latest)
+        || run.computed_at.is_none_or(|at| now - at >= SCREEN_MAX_AGE)
+}
+
 /// Os emissores a ler agora: nunca lidos primeiro, depois os mais velhos; o
 /// que falhou há pouco espera.
 pub fn issuers_due(
@@ -128,12 +161,8 @@ pub fn issuers_due(
         .iter()
         .filter_map(|(issuer, venue)| {
             let state = states.get(issuer);
-            let failed_recently = state.is_some_and(|s| {
-                s.failed && s.attempted_at.is_some_and(|at| now - at < ISSUER_RETRY)
-            });
-            let fetched = state.and_then(|s| s.fetched_at);
-            let stale = fetched.is_none_or(|at| now - at >= ISSUER_TTL);
-            (stale && !failed_recently).then(|| (fetched, issuer.clone(), *venue))
+            issuer_due(state, now)
+                .then(|| (state.and_then(|s| s.fetched_at), issuer.clone(), *venue))
         })
         .collect();
     due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -164,6 +193,7 @@ pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
         ceiling: CeilingChoice::None,
         tax_instrument: TaxInstrument::default_for(class, true, Some(symbol), symbol),
         tax_instrument_custom: false,
+        checklist_choice: None,
     }
 }
 
@@ -171,6 +201,8 @@ pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoundReport {
     pub sessions_read: usize,
+    /// Pregões lidos de novo só para os ETFs.
+    pub etf_sessions_read: usize,
     pub sessions_absent: usize,
     pub sessions_failed: usize,
     pub issuers_fetched: usize,
@@ -229,62 +261,156 @@ impl MarketService {
         };
         let mut first = true;
         for date in sessions_due(&states, now) {
-            match self.store.claim_market_session(date, now, CLAIM_FOR).await {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(error) => {
-                    tracing::error!(error = %error, "reserva do pregao falhou");
-                    continue;
-                }
+            if !self.claim_session(date, now).await {
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;
             }
             first = false;
-            let outcome = match source.session(date).await {
-                Ok(None) => self
-                    .store
-                    .record_market_session(date, "absent", None, now)
-                    .await
-                    .map(|()| "absent"),
-                Ok(Some(text)) => match parse_cotahist(&text, Some(date)) {
-                    Ok((_, quotes)) if !quotes.is_empty() => self
-                        .store
-                        .save_market_session(date, &quotes, now)
-                        .await
-                        .map(|()| "read"),
-                    Ok(_) => self
-                        .store
-                        .record_market_session(date, "failed", Some("arquivo sem papeis"), now)
-                        .await
-                        .map(|()| "failed"),
-                    Err(reason) => self
-                        .store
-                        .record_market_session(date, "failed", Some(&reason.to_string()), now)
-                        .await
-                        .map(|()| "failed"),
-                },
-                Err(reason) => {
-                    tracing::warn!(date = %date, reason = %reason, "pregao nao lido");
-                    self.store
-                        .record_market_session(date, "failed", Some(&reason), now)
-                        .await
-                        .map(|()| "failed")
-                }
-            };
-            match outcome {
-                Ok("read") => report.sessions_read += 1,
-                Ok("absent") => report.sessions_absent += 1,
-                Ok(_) => report.sessions_failed += 1,
-                Err(error) => {
-                    report.sessions_failed += 1;
-                    tracing::error!(date = %date, error = %error, "pregao nao gravado");
-                }
-            }
+            let outcome = self.read_session(source.as_ref(), date, now).await;
+            count_session(report, date, outcome);
         }
+        self.reread_etf_sessions(source.as_ref(), &states, now, &mut first, report)
+            .await;
         let keep_from = brazil(now).date() - time::Duration::days(KEEP_DAYS);
         if let Err(error) = self.store.prune_market(keep_from).await {
             tracing::error!(error = %error, "serie antiga nao apagada");
+        }
+        if let Err(error) = self.store.prune_etf_sessions(keep_from).await {
+            tracing::error!(error = %error, "volume antigo dos etfs nao apagado");
+        }
+    }
+
+    /// Reserva o pregão para esta réplica (`false`: outra réplica o tem, a
+    /// reserva falhou ou ele já foi conferido).
+    async fn claim_session(&self, date: Date, now: OffsetDateTime) -> bool {
+        let fresh = match self.store.claim_market_session(date, now, CLAIM_FOR).await {
+            Ok(Some(fresh)) => fresh,
+            Ok(None) => return false,
+            Err(error) => {
+                tracing::error!(error = %error, "reserva do pregao falhou");
+                return false;
+            }
+        };
+        // A lista lida no começo pode estar velha: outra réplica pode ter
+        // conferido este pregão e soltado a reserva nesse meio-tempo.
+        if !session_due(date, Some(&fresh), now) {
+            if let Err(error) = self.store.release_market_session(date).await {
+                tracing::error!(error = %error, "reserva do pregao nao solta");
+            }
+            return false;
+        }
+        true
+    }
+
+    /// Baixa o pregão e grava o que deu: `"read"`, `"absent"` ou `"failed"`.
+    async fn read_session(
+        &self,
+        source: &dyn SessionSource,
+        date: Date,
+        now: OffsetDateTime,
+    ) -> Result<&'static str, StoreError> {
+        match source.session(date).await {
+            Ok(None) => self
+                .store
+                .record_market_session(date, "absent", None, now)
+                .await
+                .map(|()| "absent"),
+            Ok(Some(text)) => self.save_session_file(date, &text, now).await,
+            Err(reason) => {
+                tracing::warn!(date = %date, reason = %reason, "pregao nao lido");
+                self.store
+                    .record_market_session(date, "failed", Some(&reason), now)
+                    .await
+                    .map(|()| "failed")
+            }
+        }
+    }
+
+    /// O arquivo do pregão baixado: as cotações (e os ETFs) quando ele tem
+    /// papéis, a falha com o motivo quando não tem ou está ilegível.
+    async fn save_session_file(
+        &self,
+        date: Date,
+        text: &[u8],
+        now: OffsetDateTime,
+    ) -> Result<&'static str, StoreError> {
+        let reason = match parse_cotahist(text, Some(date)) {
+            Ok((_, quotes)) if !quotes.is_empty() => {
+                let saved = self
+                    .store
+                    .save_market_session(date, &quotes, now)
+                    .await
+                    .map(|()| "read");
+                if saved.is_ok() {
+                    self.save_etfs(date, text).await;
+                }
+                return saved;
+            }
+            Ok(_) => "arquivo sem papeis".to_owned(),
+            Err(reason) => reason.to_string(),
+        };
+        self.store
+            .record_market_session(date, "failed", Some(&reason), now)
+            .await
+            .map(|()| "failed")
+    }
+
+    /// Pregão lido por uma versão anterior (sem os ETFs): lido de novo só
+    /// para eles, dentro da mesma janela.
+    async fn reread_etf_sessions(
+        &self,
+        source: &dyn SessionSource,
+        states: &HashMap<Date, SessionState>,
+        now: OffsetDateTime,
+        first: &mut bool,
+        report: &mut RoundReport,
+    ) {
+        for date in etf_sessions_due(states) {
+            match self.store.claim_etf_session(date, now, ETF_CLAIM_FOR).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error = %error, "reserva do pregao dos etfs falhou");
+                    continue;
+                }
+            }
+            if !*first {
+                tokio::time::sleep(self.pause).await;
+            }
+            *first = false;
+            match source.session(date).await {
+                Ok(Some(text)) => {
+                    if self.save_etfs(date, &text).await {
+                        report.etf_sessions_read += 1;
+                    }
+                }
+                Ok(None) => tracing::warn!(date = %date, "pregao lido sumiu da b3"),
+                Err(reason) => {
+                    tracing::warn!(date = %date, reason = %reason, "pregao dos etfs nao lido")
+                }
+            }
+        }
+    }
+
+    /// Os ETFs do arquivo do pregão (`true`: gravados). Falha só vai ao log:
+    /// o pregão fica para a releitura.
+    async fn save_etfs(&self, date: Date, text: &[u8]) -> bool {
+        let saved = match parse_cotahist_etfs(text) {
+            Ok(etfs) => self
+                .store
+                .save_etf_session(date, &etfs)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(reason) => Err(reason.to_string()),
+        };
+        match saved {
+            Ok(()) => true,
+            Err(reason) => {
+                tracing::warn!(date = %date, reason = %reason, "etfs do pregao nao gravados");
+                false
+            }
         }
     }
 
@@ -306,17 +432,24 @@ impl MarketService {
         let mut first = true;
         let mut new_codes = false;
         for (issuer, venue) in issuers_due(&universe, &states, now, MAX_ISSUERS_PER_ROUND) {
-            match self
+            let fresh = match self
                 .store
                 .claim_market_issuer(&issuer, venue, now, CLAIM_FOR)
                 .await
             {
-                Ok(true) => {}
-                Ok(false) => continue,
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error = %error, "reserva do emissor falhou");
                     continue;
                 }
+            };
+            // A decisão que vale é a tomada com o estado lido ao reservar.
+            if !issuer_due(Some(&fresh), now) {
+                if let Err(error) = self.store.release_market_issuer(&issuer).await {
+                    tracing::error!(error = %error, "reserva do emissor nao solta");
+                }
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;
@@ -324,7 +457,7 @@ impl MarketService {
             first = false;
             match source.issuer(&issuer, venue).await {
                 Ok(facts) => {
-                    let had_code = states.get(&issuer).is_some_and(|s| s.fetched_at.is_some());
+                    let had_code = fresh.fetched_at.is_some();
                     match self.store.save_market_issuer(&issuer, &facts, now).await {
                         Ok(()) => {
                             report.issuers_fetched += 1;
@@ -371,10 +504,16 @@ impl MarketService {
             return Ok(None);
         };
         let run = self.store.market_screen_run().await?;
-        let due = changed
-            || run.session.is_none_or(|s| s < latest)
-            || run.computed_at.is_none_or(|at| now - at >= SCREEN_MAX_AGE);
-        if !due || !self.store.claim_market_screen(now, CLAIM_FOR).await? {
+        if !screen_due(changed, &run, latest, now) {
+            return Ok(None);
+        }
+        let Some(fresh) = self.store.claim_market_screen(now, CLAIM_FOR).await? else {
+            return Ok(None);
+        };
+        // A lida antes pode estar velha: outra réplica pode ter refeito a
+        // tabela e soltado a reserva nesse meio-tempo.
+        if !screen_due(changed, &fresh, latest, now) {
+            self.store.release_market_screen().await?;
             return Ok(None);
         }
         let rows = match self.build_screen(&sessions, now).await {
@@ -520,6 +659,19 @@ pub async fn build_screen(
     Ok(rows)
 }
 
+/// Soma o desfecho de um pregão no relatório da rodada.
+fn count_session(report: &mut RoundReport, date: Date, outcome: Result<&str, StoreError>) {
+    match outcome {
+        Ok("read") => report.sessions_read += 1,
+        Ok("absent") => report.sessions_absent += 1,
+        Ok(_) => report.sessions_failed += 1,
+        Err(error) => {
+            report.sessions_failed += 1;
+            tracing::error!(date = %date, error = %error, "pregao nao gravado");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,6 +681,7 @@ mod tests {
         SessionState {
             status: status.to_owned(),
             attempted_at: ago.map(|a| now - a),
+            etf_read: status == "read",
         }
     }
 

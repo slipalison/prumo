@@ -75,7 +75,10 @@ export default defineConfig(({ mode }) => ({
       // Sem `include`, o vitest 4 só conta arquivo que algum teste importa — um
       // módulo esquecido sumiria do denominador em vez de derrubar o piso.
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/demo/**", "src/main.tsx", "src/**/*.d.ts"],
+      // `src/test/` é a infraestrutura dos testes (o banco falso do msw e as
+      // massas): fora da conta, e o Sonar a classifica como teste. A
+      // demonstração (`src/demo/`) é entregue e conta, como no Sonar.
+      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/main.tsx", "src/**/*.d.ts"],
     },
   },
 }));

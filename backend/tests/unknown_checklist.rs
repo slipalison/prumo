@@ -20,8 +20,10 @@ async fn as_a_newer_version(pool: &sqlx::PgPool) {
     for statement in [
         "alter table checklist_questions drop constraint checklist_questions_checklist_check",
         "alter table checklist_questions add constraint checklist_questions_checklist_check
-             check (checklist in ('stocks', 'real_estate', 'index_fund'))",
-        "alter table assets add column checklist_choice text",
+             check (checklist in ('stocks', 'real_estate', 'etf_core', 'etf_broad', 'etf_sector',
+                                  'etf_fixed_income', 'etf_crypto', 'etf_foreign', 'etf_feeder',
+                                  'fund_active'))",
+        "alter table assets add column if not exists checklist_choice text",
     ] {
         sqlx::query(statement).execute(pool).await.unwrap();
     }
@@ -32,7 +34,7 @@ async fn unknown_question(pool: &sqlx::PgPool, email: &str, reviewed: bool) -> U
     sqlx::query(
         "insert into checklist_questions (id, user_id, checklist, position, prompt, auto_rule,
                                           auto_rule_reviewed)
-         select $1, id, 'index_fund', 1, 'A taxa total e de no maximo 0,50% ao ano?',
+         select $1, id, 'fund_active', 1, 'A taxa total e de no maximo 0,50% ao ano?',
                 'etf_fee_max', $3
            from users where email = $2",
     )
@@ -85,7 +87,7 @@ async fn an_unknown_checklist_is_ignored_and_left_untouched() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("update assets set checklist_choice = 'index_fund' where id = $1")
+    sqlx::query("update assets set checklist_choice = 'fund_active' where id = $1")
         .bind(etf_id)
         .execute(&pool)
         .await
@@ -96,10 +98,8 @@ async fn an_unknown_checklist_is_ignored_and_left_untouched() {
     let portfolio = get(&app.router, "/api/v1/portfolio").await;
     assert_eq!(portfolio.status, StatusCode::OK, "{}", portfolio.text);
     let checklists = portfolio.body["checklists"].as_object().unwrap();
-    assert_eq!(
-        checklists.keys().collect::<Vec<_>>(),
-        ["real_estate", "stocks"]
-    );
+    assert!(!checklists.contains_key("fund_active"));
+    assert!(checklists.contains_key("stocks") && checklists.contains_key("etf_core"));
     assert_eq!(checklists["stocks"].as_array().unwrap().len(), 10);
     assert!(!portfolio.body["checklists"]
         .to_string()

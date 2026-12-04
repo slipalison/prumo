@@ -11,10 +11,12 @@ import {
   type Portfolio,
   type PriceSource,
   type Profit,
+  type QuestionnaireKind,
   type ScoreSource,
 } from "../api/types";
 import type { TaxInstrument } from "../api/taxTypes";
 import { answeredCount, checklistScore, receivesByScore, scoreWeight } from "../lib/score";
+import { defaultEtfChecklists, questionsIn, resolveQuestionnaire, type StoredEtf } from "./questionnaireFixtures";
 
 /** Ativo como o banco falso guarda: o que o servidor calcula sai em `toPortfolio`. */
 export type StoredAsset = {
@@ -48,6 +50,10 @@ export type StoredAsset = {
   /** As respostas automáticas do cache, por id da pergunta; ausente = nenhuma. */
   auto_answers?: Record<string, AutoAnswer>;
   auto_changes?: AutoChange[];
+  /** O que o servidor sabe do ETF; ausente = não é ETF. */
+  etf?: StoredEtf;
+  /** "Trocar tipo"; ausente = o padrão do Prumo. */
+  questionnaire_choice?: QuestionnaireKind;
 };
 
 /** O padrão do instrumento fiscal, pela classe e pela B3 (o servidor também lê o nome). */
@@ -89,6 +95,7 @@ export function defaultChecklists(): Checklists {
       { id: "r5", position: 5, prompt: "Nenhum inquilino responde por mais de 25% da receita?", auto_rule: null },
       { id: "r6", position: 6, prompt: "Está negociado com P/VP abaixo de 1?", auto_rule: "price_to_book_below_1" },
     ],
+    ...defaultEtfChecklists(),
   };
 }
 
@@ -191,21 +198,19 @@ export function defaultTransactions(): Transaction[] {
   ];
 }
 
-function checklistKind(assetClass: AssetClass): "real_estate" | "stocks" | null {
-  if (assetClass === "br_reits" || assetClass === "us_reits") return "real_estate";
-  if (assetClass === "br_stocks" || assetClass === "intl_stocks") return "stocks";
-  return null;
+/** As perguntas do questionário do ativo (o da classe ou o de ETF). */
+function questionsOf(stored: StoredAsset, checklists: Checklists) {
+  return questionsIn(resolveQuestionnaire(stored, checklists), checklists);
 }
 
-function scoreOf(stored: StoredAsset, checklists: Checklists): number {
-  const kind = checklistKind(stored.asset_class);
-  return stored.score_override ?? (kind ? checklistScore(stored.answers, checklists[kind], stored.auto_answers) : 0);
+export function scoreOf(stored: StoredAsset, checklists: Checklists): number {
+  const questions = questionsOf(stored, checklists);
+  return stored.score_override ?? (questions.length > 0 ? checklistScore(stored.answers, questions, stored.auto_answers) : 0);
 }
 
 /** Como o servidor: avaliado é quem tem nota manual ou ao menos uma resposta de pergunta que existe. */
-function sourceOf(stored: StoredAsset, checklists: Checklists): ScoreSource {
-  const kind = checklistKind(stored.asset_class);
-  return scoreSourceOf(stored.score_override, kind !== null && answeredCount(stored.answers, checklists[kind], stored.auto_answers) > 0);
+export function sourceOf(stored: StoredAsset, checklists: Checklists): ScoreSource {
+  return scoreSourceOf(stored.score_override, answeredCount(stored.answers, questionsOf(stored, checklists), stored.auto_answers) > 0);
 }
 
 /**
@@ -240,11 +245,10 @@ function priceSourceOf(manualPrice: number | null, price: number | null): PriceS
   return price === null ? "missing" : "quote";
 }
 
-/** Como o servidor: só as perguntas do checklist do ativo que existem e têm regra. */
+/** Como o servidor: só as perguntas do questionário do ativo que existem e têm regra. */
 function autoAnswersOf(stored: StoredAsset, checklists: Checklists): Record<string, AutoAnswer> {
-  const kind = checklistKind(stored.asset_class);
-  if (!kind || !stored.auto_answers) return {};
-  const linked = new Set(checklists[kind].filter((q) => q.auto_rule !== null).map((q) => q.id));
+  if (!stored.auto_answers) return {};
+  const linked = new Set(questionsOf(stored, checklists).filter((q) => q.auto_rule !== null).map((q) => q.id));
   return Object.fromEntries(Object.entries(stored.auto_answers).filter(([id]) => linked.has(id)));
 }
 
@@ -292,6 +296,7 @@ export function toAsset(stored: StoredAsset, checklists: Checklists, classTotal:
     return_percent: unrealized === null || cost === null || cost <= 0 ? null : round2((unrealized / cost) * 100),
     tax_instrument: stored.tax_instrument ?? defaultTaxInstrument(stored),
     tax_instrument_default: defaultTaxInstrument(stored),
+    questionnaire: resolveQuestionnaire(stored, checklists),
   };
 }
 
