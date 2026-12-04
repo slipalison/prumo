@@ -138,6 +138,7 @@ async fn crud_validation_and_owner(db: &Database, dir: &tempfile_dir::Dir) {
     assert_eq!(created.body["achieved_at"], Value::Null);
     let assumptions = &created.body["assumptions"];
     assert_eq!(assumptions["contribution_source"], "informed");
+    assert_eq!(assumptions["contribution_months"], Value::Null);
     assert_eq!(assumptions["return_source"], "informed");
     assert_eq!(assumptions["real_return_percent"], 4.5);
     assert_eq!(assumptions["inflation_percent"], 3.5);
@@ -165,6 +166,8 @@ async fn crud_validation_and_owner(db: &Database, dir: &tempfile_dir::Dir) {
     );
     let defaults = &by_class.body["assumptions"];
     assert_eq!(defaults["contribution_source"], "ledger");
+    // Sem compra nenhuma no livro, a média sai de zero meses.
+    assert_eq!(defaults["contribution_months"], 0);
     // Sem nada no banco: a inflação é a meta (3%), a rentabilidade o padrão do
     // Prumo (4% real), reinveste, sem crescimento, amplitude de 2 pontos.
     assert_eq!(defaults["inflation_source"], "target");
@@ -592,6 +595,8 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
     assert_eq!(reits.status, StatusCode::CREATED, "{}", reits.text);
     assert_eq!(reits.body["assumptions"]["contribution_source"], "ledger");
     assert_eq!(reits.body["assumptions"]["monthly_contribution"], 750.0);
+    // A média sai de 2 meses do livro: a tela avisa que muda rápido.
+    assert_eq!(reits.body["assumptions"]["contribution_months"], 2);
     // Faltam 2.250 a 750 por mês, sem rendimento: 3 meses.
     assert_eq!(reits.body["projection"]["state"], "eta");
     assert_eq!(reits.body["projection"]["months"], 3);

@@ -23,8 +23,8 @@ use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{today_in_brazil, ObjectiveKind, ProgressBasis, YearMonth};
 use crate::domain::objectives::{
     annualize, average_new_money, cdi_net_annual, deflate, is_reached, month_label, net_of_cdi_tax,
-    percent_done, ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS,
-    FALLBACK_REAL_RETURN,
+    new_money_months, percent_done, ContributionSource, Eta, ReturnSource,
+    CONTRIBUTION_WINDOW_MONTHS, FALLBACK_REAL_RETURN,
 };
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
 use crate::domain::portfolio::Scope;
@@ -337,6 +337,10 @@ pub struct AssumptionsDto {
     #[serde(with = "decimal_out")]
     monthly_contribution: Decimal,
     contribution_source: ContributionSource,
+    /// Com o aporte do livro: de quantos meses sai a média do dinheiro novo
+    /// (1 a 12; 0 sem compra). Com poucos, a tela avisa que a média muda
+    /// rápido. `null` com o aporte informado.
+    contribution_months: Option<u32>,
     #[serde(with = "decimal_out")]
     real_return_percent: Decimal,
     return_source: ReturnSource,
@@ -790,13 +794,19 @@ impl<'a> Evaluator<'a> {
             _ => None,
         };
         let reinvest_income = p.reinvest_income.unwrap_or(true);
-        let (monthly_contribution, contribution_source) = match p.monthly_contribution {
-            Some(informed) => (informed, ContributionSource::Informed),
-            None => (
-                self.average(class, reinvest_income).await?,
-                ContributionSource::Ledger,
-            ),
-        };
+        let (monthly_contribution, contribution_source, contribution_months) =
+            match p.monthly_contribution {
+                Some(informed) => (informed, ContributionSource::Informed, None),
+                None => {
+                    let average = self.average(class, reinvest_income).await?;
+                    let first_buy = self.flows.get(&class).and_then(|f| f.first_buy);
+                    (
+                        average,
+                        ContributionSource::Ledger,
+                        Some(new_money_months(first_buy, self.today)),
+                    )
+                }
+            };
         let defaults = self.defaults().await?;
         let (real_return_percent, return_source) = match p.real_return {
             Some(informed) => (informed, ReturnSource::Informed),
@@ -849,6 +859,7 @@ impl<'a> Evaluator<'a> {
         Ok(AssumptionsDto {
             monthly_contribution,
             contribution_source,
+            contribution_months,
             real_return_percent,
             return_source,
             inflation_percent,

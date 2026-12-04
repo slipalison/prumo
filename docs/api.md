@@ -3668,7 +3668,7 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
       "achieved_at": null,
       "created_at": "2026-11-25T12:00:00Z",
       "assumptions": {
-        "monthly_contribution": 750.0, "contribution_source": "ledger",
+        "monthly_contribution": 750.0, "contribution_source": "ledger", "contribution_months": 12,
         "real_return_percent": 5.1, "return_source": "performance",
         "inflation_percent": 4.25, "inflation_source": "focus",
         "reinvest_income": true, "reinvest_source": "default",
@@ -3769,6 +3769,10 @@ valor passou da meta.
 
 `starting_value` e `starting_income` são o ponto de partida: o valor de hoje e
 a renda mensal estimada de hoje (a da Renda; da classe, no objetivo de classe).
+
+`contribution_months`: com `contribution_source: "ledger"`, de quantos meses do
+livro sai a média (de 1 a 12; 0 sem compra nenhuma); `null` com o aporte
+informado. Com poucos meses a média muda rápido, e a tela avisa.
 
 `projection.state` (e cada data de `scenarios`):
 
