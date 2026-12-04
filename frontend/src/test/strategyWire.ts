@@ -1,0 +1,240 @@
+import type {
+  ServerCapital,
+  ServerCapitalReason,
+  ServerEta,
+  ServerGoalEffect,
+  ServerMark,
+  ServerRequired,
+  ServerStrategies,
+  ServerStrategyEntry,
+} from "../api/strategyServer";
+import type {
+  EtaPair,
+  GoalEffect,
+  StoredStrategy,
+  StrategiesResponse,
+  StrategyClassEffect,
+  StrategyEntry,
+  StrategyGap,
+  StrategyParams,
+  YieldMark,
+} from "../api/strategyTypes";
+
+/*
+ * O banco falso monta a forma da tela (`buildStrategies`) e manda pela rede a
+ * forma do servidor (docs/api.md, "Estratégias de aporte"): este é o caminho
+ * de volta do adaptador. O teste do adaptador confere que
+ * `fromServer(toServer(x)) = x`, então a tela, nos testes e na demonstração,
+ * lê exatamente o que leria do servidor de verdade.
+ */
+
+function stored(params: StrategyParams, objectiveId: string | null): StoredStrategy {
+  return { kind: params.kind, classes: params.kind === "directed" ? params.classes : [], objective_id: objectiveId };
+}
+
+function reasonOf(gap: StrategyGap | null): ServerCapitalReason | null {
+  if (!gap) return null;
+  if (gap.code === "no_targets" || gap.code === "no_assets") return "nothing_to_buy";
+  return gap.code;
+}
+
+function capitalOf(capital: number | null, capital12: number | null, gap: StrategyGap | null): ServerCapital {
+  const reason = capital === null ? reasonOf(gap) : null;
+  return {
+    capital,
+    reason,
+    capital_12m: capital12,
+    reason_12m: capital12 === null ? reasonOf(gap) : null,
+    binding_months: [],
+    uncovered_months: gap?.code === "uncovered_months" ? gap.months : [],
+    unallocated: 0,
+  };
+}
+
+function etaOf(pair: EtaPair | null): ServerEta | null {
+  return pair ? { pessimistic: pair, base: pair, optimistic: pair } : null;
+}
+
+function requiredOf(amount: number | null, deadline: string | null): ServerRequired | null {
+  if (!deadline) return null;
+  const entry = { amount, already_enough: false, reason: amount === null ? ("no_yield" as const) : null };
+  return { today: entry, nominal: entry };
+}
+
+type PathExtras = Pick<StrategyEntry, "income_after" | "income_after_12m" | "largest_asset_after" | "top3_income_percent_after" | "months_after">;
+
+function effectOf(effect: GoalEffect | null, classes: readonly StrategyClassEffect[], extras: PathExtras | null): ServerGoalEffect {
+  const added = classes.reduce((sum, c) => sum + c.allocated, 0);
+  return {
+    invested: added,
+    unallocated: 0,
+    distance_before: effect?.distance_before ?? null,
+    distance_after: effect?.distance_after ?? null,
+    verdict: effect?.verdict ?? null,
+    turning_point: effect?.turning_point ?? null,
+    moves_away_from_start: false,
+    back_to_target_before: effect?.back_to_target_before ?? 0,
+    back_to_target_after: effect?.back_to_target_after ?? 0,
+    needs_selling_after: effect?.needs_selling_after ?? [],
+    largest_asset_after: extras?.largest_asset_after
+      ? { asset_id: extras.largest_asset_after.symbol, symbol: extras.largest_asset_after.symbol, percent: extras.largest_asset_after.percent }
+      : null,
+    max_asset_percent: extras?.largest_asset_after?.limit_percent ?? null,
+    top_payers_percent_after: extras?.top3_income_percent_after ?? null,
+    income_added: 0,
+    income_added_12m: 0,
+    income_after: extras?.income_after ?? 0,
+    income_after_12m: extras?.income_after_12m ?? 0,
+    floor_after: 0,
+    floor_after_12m: 0,
+    months_after: extras?.months_after ?? [],
+    classes: classes.map((c) => ({
+      asset_class: c.asset_class,
+      target_percent: c.target_percent,
+      percent_before: c.percent_before,
+      percent_after: c.percent_after,
+      added: c.allocated,
+    })),
+  };
+}
+
+/** O caminho inteiro existe no servidor sempre que há o que dizer dele, mesmo sem distância (sem metas). */
+function hasPath(e: StrategyEntry): boolean {
+  return (
+    e.goal_effect_path !== null ||
+    e.classes_path.length > 0 ||
+    e.income_after !== null ||
+    e.largest_asset_after !== null ||
+    e.top3_income_percent_after !== null ||
+    e.months_after !== null
+  );
+}
+
+function entryOf(e: StrategyEntry, data: StrategiesResponse): ServerStrategyEntry {
+  const income = data.kind === "monthly_income";
+  const diverge = !!e.capital && !!e.capital_12m && Math.abs(e.capital_12m - e.capital) / e.capital > 0.1;
+  return {
+    ...stored(e.params, null),
+    custom: e.custom,
+    chosen: data.chosen !== null && JSON.stringify(data.chosen) === JSON.stringify(e.params),
+    net_yield_percent: e.net_yield_percent,
+    net_yield_12m_percent: e.net_yield_12m_percent,
+    capital: capitalOf(e.capital, e.capital_12m, e.gap),
+    capital_other_mode: income ? capitalOf(e.capital_other_mode, e.capital_other_mode_12m, e.gap) : null,
+    bases_diverge: income && diverge,
+    eta: etaOf(e.eta),
+    eta_12m: etaOf(e.eta_12m),
+    required_contribution: requiredOf(e.required_contribution, data.deadline),
+    required_contribution_12m: requiredOf(e.required_contribution_12m, data.deadline),
+    goal_effect_once: effectOf(e.goal_effect_once, e.classes_once, null),
+    goal_effect_path: hasPath(e) ? effectOf(e.goal_effect_path, e.classes_path, e) : null,
+    buys: data.buys
+      .filter((b) => b.paths.includes(e.id))
+      .map((b) => ({ asset_id: b.symbol, symbol: b.symbol, asset_class: b.asset_class, value_once: 0, value_path: 0 })),
+    curve: e.curve,
+    notices: [],
+  };
+}
+
+function markOf(mark: YieldMark): ServerMark {
+  const value = mark.value ?? null;
+  return {
+    code: mark.code,
+    percent: mark.code === "cut" || mark.code === "grew" ? value : null,
+    years: mark.code === "short_history" ? value : null,
+    window: null,
+    amount: mark.code === "amortization_excluded" ? value : null,
+    yahoo: null,
+    b3: null,
+  };
+}
+
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split("-").map(Number) as [number, number];
+  const [ty, tm] = to.split("-").map(Number) as [number, number];
+  return (ty - fy) * 12 + (tm - fm);
+}
+
+/** A forma da tela na forma do servidor (o inverso de `fromServer`). */
+export function toServer(data: StrategiesResponse): ServerStrategies {
+  const income = data.kind === "monthly_income";
+  const floor = data.income_mode === "floor";
+  const ids = data.strategies.map((e) => e.id);
+  // O valor de hoje que dá o "quanto falta" (e a folga) que a tela mostra.
+  const measure = data.reached ? data.target + (data.surplus ?? 0) : data.target - data.missing;
+  const months = data.months_today ?? [];
+  const weakest = months.length > 0 ? Math.min(...months) : 0;
+  const noEstimate = data.notices.some((n) => n.code === "no_estimate");
+  return {
+    objective: {
+      id: data.objective_id,
+      kind: data.kind,
+      asset_class: data.asset_class,
+      income_mode: data.income_mode,
+      target: data.target,
+      achieved: data.reached,
+    },
+    today: data.sources.as_of,
+    amount: data.monthly_contribution,
+    deadline: data.deadline,
+    deadline_months: data.deadline ? monthsBetween(data.sources.windows_to, data.deadline) : null,
+    assumptions: { monthly_contribution: data.monthly_contribution, starting_value: income ? 0 : measure },
+    capacity:
+      income && !noEstimate
+        ? {
+            monthly: floor ? months.reduce((s, v) => s + v, 0) / 12 : measure,
+            monthly_12m: floor ? 0 : data.target - (data.missing_12m ?? 0),
+            floor: floor ? measure : weakest,
+            floor_12m: 0,
+            floor_month: months.indexOf(weakest) + 1,
+            months,
+            months_12m: [],
+            covered_months: months.filter((m) => m >= data.target).length,
+            missing: data.missing,
+            missing_12m: data.missing_12m ?? 0,
+            bases_diverge: false,
+            stopped: [],
+            history_pending: [],
+            insufficient_history: [],
+            no_data: [],
+          }
+        : null,
+    distance_now: data.goal_distance,
+    back_to_target_now: {
+      amount: data.strategies[0]?.goal_effect_once?.back_to_target_before ?? 0,
+      needs_selling: [],
+    },
+    classes: (data.strategies[0]?.classes_once ?? []).map((c) => ({
+      asset_class: c.asset_class,
+      value: 0,
+      percent: c.percent_before,
+      target_percent: c.target_percent,
+    })),
+    strategies: data.strategies.map((e) => entryOf(e, data)),
+    assets: data.buys.map((b) => ({
+      asset_id: b.symbol,
+      symbol: b.symbol,
+      asset_class: b.asset_class,
+      price: null,
+      windows: b.windows,
+      years: b.average_years,
+      average_gross: b.average,
+      recent_gross: b.windows[0] ?? null,
+      net_factor: null,
+      unit_income: null,
+      unit_income_12m: null,
+      yield_percent: b.yield_percent,
+      yield_12m_percent: b.yield_12m_percent,
+      marks: b.marks.map(markOf),
+      in_strategies: b.paths.map((id) => ids.indexOf(id)).filter((i) => i >= 0),
+    })),
+    chosen: data.chosen ? stored(data.chosen, data.objective_id) : null,
+    sensitivity: data.sensitivity,
+    sources: { income_updated_at: `${data.sources.as_of}T12:00:00Z`, quotes_updated_at: `${data.sources.as_of}T12:00:00Z`, tax_rule_year: data.sources.tax_year },
+  };
+}
+
+/** O que o `PUT /objectives/{id}/strategy` devolve: a estratégia normalizada. */
+export function storedOf(params: StrategyParams, objectiveId: string): StoredStrategy {
+  return stored(params, objectiveId);
+}

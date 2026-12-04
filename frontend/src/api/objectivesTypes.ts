@@ -1,6 +1,8 @@
 // Espelho do JSON de `/objectives` (docs/api.md § Objetivos; método em docs/projecao.md).
 
 import type { AssetClass } from "./types";
+import type { ServerIncomeCapacity } from "./strategyServer";
+import type { StoredStrategy } from "./strategyTypes";
 
 /** Patrimônio total, valor numa classe ou a meta de renda mensal (uma por pessoa). */
 export type ObjectiveKind = "net_worth" | "class_value" | "monthly_income";
@@ -126,6 +128,12 @@ export type Objective = {
   projection: Projection;
   scenarios: Scenarios | null;
   curve: Curve | null;
+  /** O caminho escolhido em Planejar › Estratégias (frente C): vem selecionado no Aportar. Ausente = nenhum. */
+  strategy?: StoredStrategy | null;
+  /** O prazo guardado (`target_date`, frente B), `AAAA-MM`; ausente ou `null`, sem prazo. */
+  target_date?: string | null;
+  /** Só na meta de renda (frente C): o que a carteira paga hoje pelo cenário. */
+  income_capacity?: ServerIncomeCapacity | null;
 };
 
 export type ObjectivesDefaults = {

@@ -17,6 +17,7 @@ import type {
   UpdateAssetRequest,
 } from "./types";
 import { scoped } from "./scope";
+import type { StrategyChoice } from "./strategyTypes";
 
 const BASE = "/api/v1";
 
@@ -138,7 +139,9 @@ export const api = {
     request<undefined>("DELETE", `/checklist-questions/${encodeURIComponent(id)}`),
   resetChecklist: (checklist: ChecklistKind) =>
     request<ChecklistQuestion[]>("POST", `/checklists/${checklist}/reset`),
-  plan: (amount: number) => request<Plan>("POST", scoped("/plans"), { amount }),
+  /** Sem `strategy`, o corpo de sempre (o balanceado sem objetivo segue byte a byte). */
+  plan: (amount: number, strategy?: StrategyChoice) =>
+    request<Plan>("POST", scoped("/plans"), strategy ? { amount, strategy } : { amount }),
   contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
   contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
   searchSymbols: (query: string, signal?: AbortSignal) =>
