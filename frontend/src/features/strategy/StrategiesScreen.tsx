@@ -12,7 +12,7 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
-import { objectiveName } from "../../lib/objectives";
+import { listedName, objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -114,7 +114,7 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
 
   const picker =
     active.length <= 4 && !narrow ? (
-      <Segmented label="Objetivo" options={active.map((o) => ({ id: o.id, label: objectiveName(o) }))} value={objective.id} onChange={pick} />
+      <Segmented label="Objetivo" options={active.map((o) => ({ id: o.id, label: listedName(o, active, money) }))} value={objective.id} onChange={pick} />
     ) : (
       <div className="strategies__select">
         <label htmlFor={selectId} className="strategies__select-label">
@@ -123,7 +123,7 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
         <select id={selectId} className="text-input" value={objective.id} onChange={(event) => pick(event.target.value)}>
           {active.map((o) => (
             <option key={o.id} value={o.id}>
-              {objectiveName(o)}
+              {listedName(o, active, money)}
             </option>
           ))}
         </select>
@@ -191,6 +191,9 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
   );
 }
 
+/** Os avisos de ativo que a tabela "De onde vem o rendimento" explica, com o link para ela. */
+const LINKED_NOTICES = new Set(["stopped", "never_paid", "insufficient_history"]);
+
 type ViewsProps = {
   data: StrategiesResponse;
   mix: StrategyClassShare[] | null;
@@ -211,7 +214,7 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
               <IconAlert width={16} height={16} aria-hidden="true" />
               <span>
                 {noticeText(notice, data, money)}
-                {notice.code === "stopped" && (
+                {LINKED_NOTICES.has(notice.code) && (
                   <>
                     {" "}
                     Veja <a href="#estrategias-rendimento">De onde vem o rendimento</a>, abaixo.

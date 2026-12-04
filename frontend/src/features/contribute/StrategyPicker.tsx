@@ -3,7 +3,8 @@ import type { Objective } from "../../api/objectivesTypes";
 import type { StrategyClassShare, StrategyParams } from "../../api/strategyTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
-import { objectiveName } from "../../lib/objectives";
+import { listedName } from "../../lib/objectives";
+import { useMoney } from "../../lib/privacy";
 import { ClassShareChips, type ShareClass } from "../strategy/ClassShareChips";
 import { COPY } from "../strategy/strategyCopy";
 import type { PathChoice } from "./pathChoice";
@@ -32,6 +33,7 @@ type StrategyPickerProps = {
  * "Para qual objetivo?", que traz o caminho guardado em Estratégias.
  */
 export function StrategyPicker({ value, onChange, classes, noTargets, objectives, fromStrategies, problemId }: Readonly<StrategyPickerProps>) {
+  const money = useMoney();
   const labelId = useId();
   const selectId = useId();
   const options: readonly SegmentedOption<Kind>[] = [
@@ -79,7 +81,7 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
             <option value="">Nenhum</option>
             {objectives.map((o) => (
               <option key={o.id} value={o.id}>
-                {objectiveName(o)}
+                {listedName(o, objectives, money)}
               </option>
             ))}
           </select>

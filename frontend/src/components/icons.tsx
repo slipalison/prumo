@@ -181,6 +181,20 @@ export function IconSparkle(props: IconProps) {
   );
 }
 
+/** O troféu das conquistas (Planejar › Objetivos). */
+export function IconTrophy(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 4h8v5a4 4 0 0 1-8 0z" />
+      <path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 4" />
+      <path d="M16 6h2.5a2.5 2.5 0 0 1-2.6 4" />
+      <path d="M12 13v4" />
+      <path d="M8.5 20h7" />
+      <path d="M10 17h4l.5 3h-5z" />
+    </Svg>
+  );
+}
+
 export function IconArrowRight(props: IconProps) {
   return (
     <Svg {...props}>

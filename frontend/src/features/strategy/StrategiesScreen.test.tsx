@@ -4,7 +4,7 @@ import type { Objective } from "../../api/objectivesTypes";
 import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
-import { exampleModel, type FakeModel } from "../../test/strategyFake";
+import { exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
 import { deadlineHandler, fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
 import { STUDY_LABEL } from "./strategyStory";
 
@@ -25,6 +25,34 @@ async function pathRow(name: string) {
   const header = within(table).getByRole("rowheader", { name: new RegExp(`^${name}`) });
   return header.closest("tr") as HTMLElement;
 }
+
+describe("Planejar › Estratégias com a meta prevista e ainda não recebida", () => {
+  const goal = () =>
+    sampleIncomeObjective({
+      id: "g-1",
+      target: 7000,
+      missing: 500,
+      income_received_closed: 6500,
+      received_eta: { month: "2027-05", month_12m: "2027-09" },
+    });
+
+  it("o resumo e o quadro falam do recebido e da previsão, sem capital e sem dizer que chegou", async () => {
+    await openStrategies([goal()], [reachedModel()]);
+    expect(await screen.findByText(/^Pelo recebido nos 12 meses fechados faltam R\$\s500,00 por mês; os ativos que você já tem pagariam R\$\s7\.600,00/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Nenhum caminho precisa de capital: pela média de até 5 anos, os ativos de hoje pagariam os R\$\s7\.000,00, com folga de R\$\s600,00/ })).toBeInTheDocument();
+    // O caminho que mexe menos de 0,05 p.p. diz o lado e o tamanho.
+    const balanced = await pathRow("Pela meta da carteira");
+    expect(balanced).toHaveTextContent(/(afasta|aproxima) 0,0\d p\.p\./);
+    // Quem nunca pagou e quem paga há menos de 1 ano têm marca própria, sem "fora da conta".
+    const notices = screen.getByRole("list", { name: "Avisos das premissas" });
+    expect(notices).toHaveTextContent("ACUM11");
+    expect(notices).toHaveTextContent("NOVO11");
+    expect(document.body).not.toHaveTextContent(/fora da conta/);
+    // No tempo: todos partem acima pela previsão, e a data do recebido.
+    expect(await screen.findByRole("heading", { name: /todos os caminhos partem acima da meta pela previsão.*o recebido passa da meta em mai\/2027/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/já paga|já atingiu|meta alcançada|nenhum caminho chega/);
+  });
+});
 
 describe("Planejar › Estratégias", () => {
   it("tem nome na navegação, logo depois de Objetivos", async () => {
@@ -52,7 +80,7 @@ describe("Planejar › Estratégias", () => {
     // A linha que não fecha a conta fica, com o porquê escrito.
     expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("não paga proventos: sem capital para renda")).toBeInTheDocument();
     // O resumo, os avisos e todas as visões com nome.
-    expect(screen.getByText(/faltam R\$\s109,17 pela média de até 5 anos: 5 caminhos para estudar/)).toBeInTheDocument();
+    expect(screen.getByText(/pelo recebido nos 12 meses fechados faltam R\$\s98,00 por mês; pela média de até 5 anos, os ativos de hoje pagariam R\$\s390,83 e faltariam R\$\s109,17, o que o capital dos caminhos cobre: 5 caminhos para estudar/)).toBeInTheDocument();
     const notices = screen.getByRole("list", { name: "Avisos das premissas" });
     expect(within(notices).getByText(/XPTO3/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^Depois de um aporte de R\$\s1\.500,00, a distância da meta vai de 4,41 a 5,89 p\.p\./ })).toBeInTheDocument();

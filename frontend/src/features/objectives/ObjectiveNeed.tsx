@@ -182,7 +182,7 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
         compact
         spotlight={false}
         titleAs="h4"
-        title={contributionTitle(data.months_by_contribution)}
+        title={contributionTitle(data.months_by_contribution, income)}
         subtitle="Cenário base, com as outras premissas iguais e a meta em reais de hoje"
         className="objective-whatif"
       >

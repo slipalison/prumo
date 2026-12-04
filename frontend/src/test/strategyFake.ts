@@ -1,4 +1,4 @@
-import type { IncomeMode, ObjectiveKind, Projection } from "../api/objectivesTypes";
+import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "../api/objectivesTypes";
 import type {
   EtaPair,
   EtaRange,
@@ -61,6 +61,13 @@ export type FakeObjective = {
   real_return: number;
   inflation: number;
   saved_deadline: string | null;
+  /**
+   * Renda: a média recebida nos 12 meses fechados (o que marca o objetivo como
+   * alcançado). Ausente, o recebido acompanha a média de até 5 anos.
+   */
+  received?: number | null;
+  /** Quando o recebido chega à meta só com os ativos de hoje (o servidor calcula; aqui vem pronto). */
+  received_eta?: ReceivedEta | null;
 };
 
 export type FakeModel = {
@@ -204,6 +211,21 @@ function paths(model: FakeModel, mix: StrategyClassShare[] | null): Path[] {
   for (const c of order) list.push({ params: { kind: "directed", classes: [{ asset_class: c, share: 100 }] }, id: `directed:${c}`, custom: false });
   if (mix && mix.length > 1) list.push({ params: { kind: "directed", classes: mix }, id: strategyId({ kind: "directed", classes: mix, custom: true }), custom: true });
   return list;
+}
+
+/** A medida de hoje no modo da renda: a média por mês ou o menor mês. */
+function startMeasure(model: FakeModel, mode: IncomeMode, twelve: boolean): number {
+  return mode === "floor" ? Math.min(...monthsOf(model, null, twelve)) : startIncome(model, twelve);
+}
+
+/** O que impede o caminho de fechar num modo (a linha fica, com o motivo); a meta já paga nesse modo fecha em todo caminho. */
+function gapIn(model: FakeModel, params: StrategyParams, hasTargets: boolean, mode: IncomeMode): StrategyGap | null {
+  const income = model.objective.kind === "monthly_income";
+  if (income && startMeasure(model, mode, false) >= model.objective.target - 0.005) return null;
+  const gap = gapOf(model, params, hasTargets);
+  if (gap || !income || mode !== "floor") return gap;
+  const uncovered = uncoveredMonths(model, params);
+  return uncovered.length > 0 ? { code: "uncovered_months", months: uncovered } : null;
 }
 
 /** O que impede o caminho de fechar (a linha fica, com o motivo). */
@@ -385,17 +407,15 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
   const income = o.kind === "monthly_income";
   const mode: IncomeMode = o.income_mode ?? "average";
   const other: IncomeMode = mode === "average" ? "floor" : "average";
-  let gap = gapOf(model, path.params, hasTargets);
-  if (!gap && income && mode === "floor") {
-    const uncovered = uncoveredMonths(model, path.params);
-    if (uncovered.length > 0) gap = { code: "uncovered_months", months: uncovered };
-  }
+  const gap = gapIn(model, path.params, hasTargets, mode);
+  const gapOther = income ? gapIn(model, path.params, hasTargets, other) : null;
   const once = allocation(model, path.params, o.monthly_contribution);
   const capital = gap ? null : capitalFor(model, path.params, mode, false);
   const capital12 = gap ? null : capitalFor(model, path.params, mode, true);
-  const otherCapital = gap || !income ? null : capitalFor(model, path.params, other, false);
-  const otherCapital12 = gap || !income ? null : capitalFor(model, path.params, other, true);
-  const pathAlloc = capital === null ? null : allocation(model, path.params, capital);
+  const otherCapital = gapOther || !income ? null : capitalFor(model, path.params, other, false);
+  const otherCapital12 = gapOther || !income ? null : capitalFor(model, path.params, other, true);
+  // Capital zero (a meta já paga) não tem caminho: o servidor manda o efeito do caminho `null`.
+  const pathAlloc = capital ? allocation(model, path.params, capital) : null;
   const yieldOf = (twelve: boolean) => {
     if (gap?.code === "no_targets" || gap?.code === "no_assets") return null;
     const probe = allocation(model, path.params, capital && capital > 0 ? capital : 1000);
@@ -425,6 +445,7 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     capital_12m: capital12,
     capital_other_mode: otherCapital,
     capital_other_mode_12m: otherCapital12,
+    gap_other_mode: gapOther,
     eta: run ? etaPair(model, run) : null,
     eta_12m: run12 ? etaPair(model, run12) : null,
     eta_range: run ? rangeOf(model, y ?? 0, false) : null,
@@ -449,28 +470,41 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
   };
 }
 
+const hasMark = (a: FakeAsset, code: YieldMark["code"]) => a.marks?.some((m) => m.code === code) ?? false;
+const youngOrNever = (a: FakeAsset) => hasMark(a, "never_paid") || hasMark(a, "insufficient_history");
+
+/** O rendimento de um ativo pela média (zero para quem parou ou nunca pagou; os 12 meses sem janela inteira). */
+function averageYield(a: FakeAsset, average: number | null, head: number | null): number | null {
+  if (hasMark(a, "stopped") || hasMark(a, "never_paid")) return 0;
+  if (hasMark(a, "insufficient_history")) return head === null ? null : pp((head / a.price) * 100);
+  return average === null ? null : pp((average / a.price) * 100);
+}
+
+function buyOf(a: FakeAsset, assetClass: AssetClass, ids: string[]): StrategyBuy {
+  const full = youngOrNever(a) ? [] : a.windows.filter((w): w is number => w !== null);
+  const average = full.length > 0 ? full.reduce((s, v) => s + v, 0) / full.length : null;
+  const head = a.windows[0] ?? null;
+  return {
+    symbol: a.symbol,
+    asset_class: assetClass,
+    paths: ids,
+    windows: a.windows,
+    average: average === null ? null : cents(average),
+    average_years: full.length,
+    yield_percent: averageYield(a, average, head),
+    yield_12m_percent: head === null ? null : pp((head / a.price) * 100),
+    marks: a.marks ?? [],
+  };
+}
+
 function buysOf(model: FakeModel, entries: StrategyEntry[]): StrategyBuy[] {
   const out: StrategyBuy[] = [];
   for (const c of model.classes) {
-    if (c.assets.length === 0 || !c.yield) continue;
     const ids = entries.filter((e) => e.gap === null && e.receiving_classes.includes(c.asset_class)).map((e) => e.id);
-    if (ids.length === 0) continue;
     for (const a of c.assets) {
-      const full = a.windows.filter((w): w is number => w !== null);
-      const stopped = a.marks?.some((m) => m.code === "stopped") ?? false;
-      const average = full.length > 0 ? full.reduce((s, v) => s + v, 0) / full.length : null;
-      const head = a.windows[0] ?? null;
-      out.push({
-        symbol: a.symbol,
-        asset_class: c.asset_class,
-        paths: ids,
-        windows: a.windows,
-        average: average === null ? null : cents(average),
-        average_years: full.length,
-        yield_percent: stopped ? 0 : average === null ? null : pp((average / a.price) * 100),
-        yield_12m_percent: head === null ? null : pp((head / a.price) * 100),
-        marks: a.marks ?? [],
-      });
+      // O servidor lista quem tem rendimento (quem nunca pagou e quem paga há menos de um ano também) e quem algum caminho compra.
+      if (!youngOrNever(a) && (!c.yield || ids.length === 0)) continue;
+      out.push(buyOf(a, c.asset_class, ids));
     }
   }
   return out;
@@ -529,15 +563,19 @@ export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesR
   const measure = (list: number[] | null, twelve: boolean) => (floor && list ? Math.min(...list) : startIncome(model, twelve));
   const missing = income ? cents(Math.max(0, o.target - measure(today, false))) : cents(Math.max(0, o.target - startValue(model)));
   const missing12 = income ? cents(Math.max(0, o.target - measure(today12, true))) : null;
-  const reached = income && missing <= 0;
+  const reached = missing <= 0;
+  const received = o.received ?? null;
+  const reachedReceived = income && received !== null ? received >= o.target : reached;
   const diverge = entries.some((e) => e.capital && e.capital_12m && Math.abs(e.capital_12m - e.capital) / e.capital > 0.1);
   const buys = buysOf(model, entries);
   const notices: StrategyNotice[] = [];
   if (income && diverge) notices.push({ code: "bases_diverge" });
   const stopped = buys.filter((b) => b.marks.some((m) => m.code === "stopped")).map((b) => b.symbol);
   if (stopped.length > 0) notices.push({ code: "stopped", symbols: stopped });
-  const pending = buys.filter((b) => b.marks.some((m) => m.code === "history_pending")).map((b) => b.symbol);
-  if (pending.length > 0) notices.push({ code: "history_pending", symbols: pending });
+  for (const code of ["history_pending", "never_paid", "insufficient_history"] as const) {
+    const symbols = buys.filter((b) => b.marks.some((m) => m.code === code)).map((b) => b.symbol);
+    if (symbols.length > 0) notices.push({ code, symbols });
+  }
   return {
     objective_id: o.id,
     kind: o.kind,
@@ -552,7 +590,10 @@ export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesR
     missing,
     missing_12m: missing12,
     reached,
-    surplus: reached ? cents(measure(today, false) - o.target) : null,
+    surplus: reached ? cents((income ? measure(today, false) : startValue(model)) - o.target) : null,
+    reached_received: reachedReceived,
+    received: income ? received : null,
+    received_eta: income ? (o.received_eta ?? null) : null,
     goal_distance: hasTargets ? distance(new Map(model.classes.map((c) => [c.asset_class, c.value])), weights(model.classes)) : null,
     bases_diverge: income && diverge,
     chosen: model.chosen,
@@ -582,6 +623,7 @@ export function exampleModel(overrides: Partial<FakeObjective> = {}, chosen: Str
       real_return: 5.1,
       inflation: 3.5,
       saved_deadline: "2028-12",
+      received: 402,
       ...overrides,
     },
     classes: [
@@ -627,6 +669,89 @@ export function exampleModel(overrides: Partial<FakeObjective> = {}, chosen: Str
         yield12: null,
         calendar: Array.from({ length: 12 }, () => 0),
         assets: [{ symbol: "IPCA2035", name: "Tesouro IPCA+ 2035", value: 20_000, price: 1, windows: [null, null, null, null, null] }],
+      },
+    ],
+  };
+}
+
+/**
+ * Uma carteira grande (R$ 2,4 milhões, FICTÍCIA) que já paga a meta de renda
+ * pela média de até 5 anos (R$ 7.600 por mês contra R$ 7.000), mas não pelos
+ * 12 meses (R$ 6.750) nem pelo recebido (R$ 6.500): capital zero em todo
+ * caminho, um ETF que nunca pagou, um que paga há menos de um ano, cripto sem
+ * provento e um aporte de R$ 1.000 que mexe a distância menos de 0,05 p.p.
+ */
+export function reachedModel(overrides: Partial<FakeObjective> = {}, chosen: StrategyParams | null = null): FakeModel {
+  return {
+    month: "2026-12",
+    asOf: "2026-12-04",
+    maxAssetPercent: 15,
+    chosen,
+    objective: {
+      id: "g-1",
+      kind: "monthly_income",
+      income_mode: "average",
+      asset_class: null,
+      target: 7000,
+      monthly_contribution: 1000,
+      real_return: 5.1,
+      inflation: 3.5,
+      saved_deadline: "2030-12",
+      received: 6500,
+      received_eta: { month: "2027-05", month_12m: "2027-09" },
+      ...overrides,
+    },
+    classes: [
+      {
+        asset_class: "br_stocks",
+        value: 900_000,
+        target_percent: 30,
+        yield: 5.0,
+        yield12: 4.2,
+        calendar: STOCKS_CALENDAR,
+        assets: [
+          { symbol: "ACME3", name: "Acme Fictícia", value: 500_000, price: 20, windows: [0.84, 1.0, 1.05, 1.06, 1.05], marks: [{ code: "cut", value: 20 }] },
+          { symbol: "BETA4", name: "Beta Fictícia", value: 400_000, price: 12, windows: [0.5, 0.62, 0.6, 0.6, 0.58] },
+        ],
+      },
+      {
+        asset_class: "br_reits",
+        value: 500_000,
+        target_percent: 25,
+        yield: 9.0,
+        yield12: 8.4,
+        calendar: MONTHLY,
+        assets: [{ symbol: "FICT11", name: "Fundo Fictício", value: 500_000, price: 100, windows: [8.4, 9.2, 9.1, 9.2, 9.1] }],
+      },
+      {
+        asset_class: "intl_stocks",
+        value: 300_000,
+        target_percent: 20,
+        yield: 0.4,
+        yield12: 0.4,
+        calendar: QUARTERLY,
+        assets: [
+          { symbol: "ACUM11", name: "ETF Fictício de Acumulação", value: 200_000, price: 100, windows: [0, null, null, null, null], marks: [{ code: "never_paid" }] },
+          { symbol: "NOVO11", name: "ETF Fictício Novo", value: 100_000, price: 50, windows: [0.6, null, null, null, null], marks: [{ code: "insufficient_history" }] },
+        ],
+      },
+      {
+        asset_class: "fixed_income",
+        value: 600_000,
+        target_percent: 15,
+        yield: null,
+        yield12: null,
+        calendar: Array.from({ length: 12 }, () => 0),
+        assets: [{ symbol: "SELIC2031", name: "Tesouro Selic 2031", value: 600_000, price: 1, windows: [null, null, null, null, null] }],
+      },
+      {
+        asset_class: "crypto",
+        value: 100_000,
+        target_percent: 10,
+        yield: null,
+        yield12: null,
+        calendar: Array.from({ length: 12 }, () => 0),
+        assets: [{ symbol: "HASH11", name: "ETF Fictício de Cripto", value: 100_000, price: 60, windows: [null, null, null, null, null] }],
       },
     ],
   };

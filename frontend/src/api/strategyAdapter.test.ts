@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildStrategies, exampleModel, type FakeModel, type FakeQuery } from "../test/strategyFake";
+import { buildStrategies, exampleModel, reachedModel, type FakeModel, type FakeQuery } from "../test/strategyFake";
 import { toServer } from "../test/strategyWire";
 import { fromServer, strategyId } from "./strategyAdapter";
 import type { ServerStrategies } from "./strategyServer";
@@ -20,6 +20,8 @@ function cases(): Array<[string, FakeModel, FakeQuery]> {
     ["valor numa classe", exampleModel({ kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, saved_deadline: null }), { deadline: null, mix: null }],
     ["sem metas por classe", noTargets, { deadline: null, mix: null }],
     ["caminho guardado", exampleModel({}, { kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] }), { deadline: null, mix: null }],
+    ["meta prevista e ainda não recebida, com quem nunca pagou", reachedModel(), { deadline: null, mix: null }],
+    ["meta prevista e recebida", reachedModel({ received: 7200, received_eta: null }), { deadline: "2030-06", mix: null }],
   ];
 }
 

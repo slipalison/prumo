@@ -53,7 +53,7 @@ type ObjectiveSheetProps = {
   /** Sem objetivo, a folha cria um; com ele, troca a meta e as premissas. */
   objective: Objective | null;
   defaults: ObjectivesDefaults;
-  /** Já existe a meta de renda (uma por pessoa): a opção fica desligada. */
+  /** Já existe meta de renda: a nova vira mais um degrau, e a folha diz isso. */
   hasIncomeGoal: boolean;
 };
 
@@ -273,10 +273,11 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
               >
                 <option value="net_worth">Patrimônio total</option>
                 <option value="class_value">Valor numa classe</option>
-                <option value="monthly_income" disabled={hasIncomeGoal}>
-                  {hasIncomeGoal ? "Renda mensal (já existe: edite a sua)" : "Renda mensal"}
-                </option>
+                <option value="monthly_income">Renda mensal</option>
               </select>
+              {kind === "monthly_income" && hasIncomeGoal && (
+                <p className="field__hint">Você já tem meta de renda: esta vira mais um degrau, e cada uma mostra o quanto falta para ela.</p>
+              )}
             </div>
             {kind === "class_value" && (
               <div className="field">

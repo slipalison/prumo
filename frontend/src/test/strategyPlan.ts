@@ -146,10 +146,14 @@ export function objectiveEffects(plan: Plan, objectives: readonly Objective[], m
       const after = cents(before + added);
       const months = o.scenarios?.base.today.months ?? 60;
       const shift = added > 0 ? 1 : 0;
-      const pair = (m: number) => ({
-        today: { state: "eta" as const, months: m, month: addMonths(month, m), ceiling: null },
-        nominal: { state: "eta" as const, months: Math.max(1, m - 2), month: addMonths(month, Math.max(1, m - 2)), ceiling: null },
-      });
+      const reached = { state: "reached" as const, months: null, month: null, ceiling: null };
+      const pair = (m: number, there: boolean) =>
+        there
+          ? { today: reached, nominal: reached }
+          : {
+              today: { state: "eta" as const, months: m, month: addMonths(month, m), ceiling: null },
+              nominal: { state: "eta" as const, months: Math.max(1, m - 2), month: addMonths(month, Math.max(1, m - 2)), ceiling: null },
+            };
       return {
         objective_id: o.id,
         kind: o.kind,
@@ -165,8 +169,8 @@ export function objectiveEffects(plan: Plan, objectives: readonly Objective[], m
         after_12m: income ? cents(after * 1.084) : null,
         floor_month: income && o.income_mode === "floor" ? 2 : null,
         months_reaching_after: income && o.income_mode === "floor" ? 4 : null,
-        projection_before: pair(months),
-        projection_after: pair(Math.max(1, months - shift)),
+        projection_before: pair(months, before >= o.target),
+        projection_after: pair(Math.max(1, months - shift), after >= o.target),
       };
     });
 }

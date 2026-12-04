@@ -123,6 +123,7 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
     capital_12m: entry.capital.capital_12m,
     capital_other_mode: entry.capital_other_mode?.capital ?? null,
     capital_other_mode_12m: entry.capital_other_mode?.capital_12m ?? null,
+    gap_other_mode: entry.capital_other_mode ? gapOf(entry.capital_other_mode, entry, noTargets) : null,
     eta: entry.eta?.base ?? null,
     eta_12m: entry.eta_12m?.base ?? null,
     eta_range: rangeOf(entry.eta),
@@ -210,6 +211,10 @@ function noticesOf(data: ServerStrategies, income: boolean): StrategyNotice[] {
   if (stopped.length > 0) notices.push({ code: "stopped", symbols: stopped });
   const pending = symbolsWith(data.assets, "history_pending");
   if (pending.length > 0) notices.push({ code: "history_pending", symbols: pending });
+  const never = symbolsWith(data.assets, "never_paid");
+  if (never.length > 0) notices.push({ code: "never_paid", symbols: never });
+  const young = symbolsWith(data.assets, "insufficient_history");
+  if (young.length > 0) notices.push({ code: "insufficient_history", symbols: young });
   return notices;
 }
 
@@ -227,6 +232,9 @@ export function fromServer(data: ServerStrategies): StrategiesResponse {
   const startValue = typeof data.assumptions.starting_value === "number" ? data.assumptions.starting_value : 0;
   const measure = measureOf(data, startValue);
   const missing = income ? (capacity?.missing ?? objective.target) : Math.max(0, objective.target - startValue);
+  // Na meta pela base do título: a média de até 5 anos (renda) ou o valor de hoje. O
+  // `achieved` do objetivo é outra coisa: na renda, o recebido nos 12 meses fechados.
+  const reached = missing <= 0 && (!income || capacity !== null);
 
   const month = data.today.slice(0, 7);
   return {
@@ -242,8 +250,11 @@ export function fromServer(data: ServerStrategies): StrategiesResponse {
     monthly_contribution: data.amount,
     missing,
     missing_12m: income ? (capacity?.missing_12m ?? null) : null,
-    reached: objective.achieved,
-    surplus: objective.achieved ? Math.round((measure - objective.target) * 100) / 100 : null,
+    reached,
+    surplus: reached ? Math.round((measure - objective.target) * 100) / 100 : null,
+    reached_received: objective.achieved,
+    received: income ? (data.received ?? null) : null,
+    received_eta: income ? (data.received_eta ?? null) : null,
     goal_distance: data.distance_now,
     bases_diverge: diverges(data, income),
     chosen: paramsOf(data.chosen),

@@ -16,7 +16,8 @@ import { ADVICE } from "../../test/riskPages";
 import {
   arrivesInTime,
   contributionTitle,
-  coveredText,
+  forecastAhead,
+  forecastText,
   currentMonth,
   deadlineError,
   deadlinePoint,
@@ -26,6 +27,7 @@ import {
   monthNumber,
   needText,
   oneBasisText,
+  receivedEtaText,
   pageSummary,
   premiseWarnings,
   rateText,
@@ -196,6 +198,12 @@ describe("as tabelas e se", () => {
     const ends = [row(0, none("unreachable")), row(2, etaAt("2040-01"))];
     expect(sensitivityTitle("real_return", ends)).toBe("Entre 0% e 2% ao ano acima da inflação, a meta fica em jan/2040 com a maior taxa e não chega com a menor.");
     expect(sensitivityTitle("real_return", [])).toBe("");
+    // Na renda já na meta pela previsão: a conta parte acima, e o objetivo espera o recebido.
+    const above = [row(4, none("reached")), row(12, none("reached"))];
+    expect(sensitivityTitle("income_yield", above)).toBe(
+      "Entre 4% e 12% ao ano de rendimento do dinheiro novo, a conta já parte acima da meta: é a previsão pelos ativos de hoje, e o objetivo é marcado quando o recebido chegar lá.",
+    );
+    expect(sensitivityTitle("real_return", above)).toBe("Entre 4% e 12% ao ano acima da inflação, a conta já parte acima da meta.");
   });
 
   it("o título do aporte: o que o dobro faz com a data", () => {
@@ -208,7 +216,10 @@ describe("as tabelas e se", () => {
       "Com o dobro do aporte de hoje, a conta leva mais de 100 anos.",
     );
     expect(contributionTitle(rows.map((r) => ({ ...r, eta: r.factor === 2 ? none("unreachable") : r.eta })))).toMatch(/não chega à meta\.$/);
-    expect(contributionTitle(rows.map((r) => ({ ...r, eta: none("reached") })))).toBe("A meta já foi atingida, com qualquer aporte.");
+    expect(contributionTitle(rows.map((r) => ({ ...r, eta: none("reached") })))).toBe("A conta já parte acima da meta, com qualquer aporte.");
+    expect(contributionTitle(rows.map((r) => ({ ...r, eta: none("reached") })), true)).toBe(
+      "A conta já parte acima da meta, com qualquer aporte: é a previsão pelos ativos de hoje, e o objetivo é marcado quando o recebido chegar lá.",
+    );
     expect(contributionTitle(rows.map((r) => ({ ...r, eta: r.factor === 1 ? none("beyond") : r.eta })))).toBe(
       "Com o dobro do aporte de hoje, a meta chega em ago/2035.",
     );
@@ -252,54 +263,77 @@ describe("quanto falta pela média de até 5 anos (income_capacity)", () => {
     stopped: [],
     history_pending: [],
     insufficient_history: [],
+    never_paid: [],
     no_data: [],
   };
 
-  it("renda média: o título pela média, os 12 meses e o recebido ao lado", () => {
-    const story = missingStory(sampleIncomeObjective({ target: 500, income_received_closed: 402, income_capacity: capacity }), money);
-    expect(nb(story.lead)).toBe("Faltam R$ 109,17 por mês");
-    expect(story.note).toBe("pela carteira de hoje, na média de até 5 anos");
+  it("renda média: o título pelo recebido, a previsão nas duas bases embaixo", () => {
+    const story = missingStory(sampleIncomeObjective({ target: 500, missing: 98, income_received_closed: 402, income_capacity: capacity }), money);
+    expect(nb(story.lead)).toBe("Faltam R$ 98,00 por mês");
+    expect(nb(story.note)).toBe("pelo recebido nos 12 meses fechados (R$ 402,00 por mês)");
     expect(story.rows.map((r) => `${r.label} · ${nb(r.value)}`)).toEqual([
-      "Se repetir os 12 meses · faltam R$ 76,33",
-      "Pelo recebido nos 12 meses fechados · faltam R$ 98,00",
+      "Previsão pela média de até 5 anos · faltariam R$ 109,17",
+      "Previsão se repetir os 12 meses · faltariam R$ 76,33",
     ]);
   });
 
-  it("renda todo mês: o menor mês e os meses pela média, os 12 meses ao lado", () => {
-    const floor = sampleIncomeObjective({ income_mode: "floor", target: 500, income_received_closed: null, income_capacity: { ...capacity, missing: 190 } });
+  it("renda todo mês: o menor mês recebido no título, o calendário da previsão embaixo", () => {
+    const floor = sampleIncomeObjective({ income_mode: "floor", target: 500, missing: 500, income_received_closed: null, income_capacity: { ...capacity, missing: 190 } });
     const story = missingStory(floor, money);
-    expect(nb(story.lead)).toBe("Faltam R$ 190,00 no menor mês");
-    expect(nb(story.note)).toBe("fev é o menor mês: R$ 310,00, pela média de até 5 anos");
-    expect(story.rows.map((r) => r.id)).toEqual(["reaching", "below", "recent"]);
-    expect(story.rows[0]?.value).toBe("4 de 12");
-    expect(nb(story.rows[1]?.value ?? "")).toBe(
+    expect(nb(story.lead)).toBe("Faltam R$ 500,00 no menor mês");
+    expect(story.note).toBe("nada recebido nos 12 meses fechados");
+    expect(story.rows.map((r) => r.id)).toEqual(["scenario", "recent", "weakest", "reaching", "below"]);
+    expect(nb(story.rows[2]?.value ?? "")).toBe("fev R$ 310,00");
+    expect(story.rows[3]?.value).toBe("4 de 12");
+    expect(nb(story.rows[4]?.value ?? "")).toBe(
       "jan R$ 380,00 · fev R$ 310,00 · abr R$ 450,00 · mai R$ 330,00 · jul R$ 470,00 · ago R$ 340,00 · out R$ 480,00 · nov R$ 350,00",
     );
+    const received = missingStory({ ...floor, missing: 160, income_received_closed: 340 }, money);
+    expect(nb(received.note)).toBe("pelo menor mês recebido nos 12 meses fechados (R$ 340,00)");
   });
 
-  it("todo mês com os 12 meses chegando: sem a linha dos meses abaixo", () => {
-    const all = { ...capacity, months: Array.from({ length: 12 }, () => 600), covered_months: 12, missing: 0 };
+  it("todo mês com os 12 meses chegando: sem a linha dos meses abaixo, e a previsão diz a folga", () => {
+    const all = { ...capacity, months: Array.from({ length: 12 }, () => 600), floor: 600, floor_12m: 620, covered_months: 12, missing: 0 };
     const story = missingStory(sampleIncomeObjective({ income_mode: "floor", target: 500, income_received_closed: null, income_capacity: all }), money);
-    expect(story.rows.map((r) => r.id)).toEqual(["reaching", "recent"]);
+    expect(story.rows.map((r) => r.id)).toEqual(["scenario", "recent", "weakest", "reaching"]);
+    expect(nb(story.rows[0]?.value ?? "")).toBe("pagariam a meta, com folga de R$ 100,00");
   });
 
-  it("atingida numa base só: a frase com as duas", () => {
+  it("previsões em lados opostos da meta: a frase com as duas, no condicional", () => {
     const recentOnly = sampleIncomeObjective({ income_capacity: { ...capacity, missing: 23.1, missing_12m: 0 } });
-    expect(nb(oneBasisText(recentOnly, money) ?? "")).toBe("Pelos 12 meses, a carteira já paga a meta; pela média de até 5 anos, faltam R$ 23,10.");
+    expect(nb(oneBasisText(recentOnly, money) ?? "")).toBe("Se repetir os 12 meses, os ativos de hoje pagariam a meta; pela média de até 5 anos, faltariam R$ 23,10.");
     const averageOnly = sampleIncomeObjective({ income_capacity: { ...capacity, missing: 0, missing_12m: 8 } });
-    expect(nb(oneBasisText(averageOnly, money) ?? "")).toBe("Pela média de até 5 anos, a carteira já paga a meta; pelos 12 meses, faltam R$ 8,00.");
+    expect(nb(oneBasisText(averageOnly, money) ?? "")).toBe("Pela média de até 5 anos, os ativos de hoje pagariam a meta; se repetir os 12 meses, faltariam R$ 8,00.");
     expect(oneBasisText(sampleIncomeObjective({ income_capacity: capacity }), money)).toBeNull();
     expect(oneBasisText(sampleObjective(), money)).toBeNull();
   });
 
-  it("coberta pela média: a folga com a base nomeada", () => {
-    const covered = sampleIncomeObjective({ target: 378.43, income_capacity: capacity });
-    expect(nb(coveredText(covered, money))).toBe(
-      "Faltam R$ 0,00 pela média de até 5 anos: a carteira já paga a meta, com folga de R$ 12,40. Ela é marcada como concluída quando o recebido chegar lá.",
+  it("previsão acima da meta e recebido abaixo: as duas leituras juntas, sem dizer que chegou", () => {
+    const ahead = sampleIncomeObjective({ target: 378.43, missing: 52.3, income_received_closed: 326.13, income_capacity: { ...capacity, missing: -12.4 } });
+    expect(forecastAhead(ahead)).toBe(true);
+    const text = nb(forecastText(ahead, money) ?? "");
+    expect(text).toBe(
+      "Os ativos de hoje, pelo que pagaram por cota, pagariam R$ 390,83 por mês pela média de até 5 anos (12 meses: R$ 423,67): R$ 12,40 acima da meta, então nenhum capital a mais é preciso. O recebido ainda não chegou lá porque parte das cotas de hoje ainda não estava na carteira quando os proventos dos 12 meses foram pagos; a meta é marcada como concluída quando ele chegar.",
     );
-    const floor = sampleIncomeObjective({ income_mode: "floor", target: 300, income_capacity: capacity });
-    expect(nb(coveredText(floor, money))).toMatch(/folga de R\$ 10,00/);
-    expect(nb(coveredText(sampleIncomeObjective({ income_capacity: null }), money))).toMatch(/folga de R\$ 0,00/);
+    expect(text).not.toMatch(/já paga|já atingiu|meta alcançada/);
+    const floor = sampleIncomeObjective({ income_mode: "floor", target: 300, missing: 20, income_capacity: { ...capacity, missing: -10 } });
+    expect(nb(forecastText(floor, money) ?? "")).toMatch(/^Os ativos de hoje, pelo que pagaram por cota, pagariam R\$ 310,00 no menor mês pela média de até 5 anos \(12 meses: R\$ 330,00\): R\$ 10,00 acima da meta/);
+    expect(forecastAhead(sampleIncomeObjective({ income_capacity: capacity }))).toBe(false);
+    expect(nb(forecastText(sampleIncomeObjective({ income_capacity: capacity }), money) ?? "")).toBe(
+      "Os ativos de hoje, pelo que pagaram por cota, pagariam R$ 390,83 por mês pela média de até 5 anos (12 meses: R$ 423,67).",
+    );
+    expect(forecastText(sampleObjective(), money)).toBeNull();
+  });
+
+  it("quando o recebido chega: o mês nas duas bases, ou a que tiver", () => {
+    const at = (month: string | null, month_12m: string | null) => sampleIncomeObjective({ received_eta: { month, month_12m } });
+    expect(receivedEtaText(at("2027-06", "2027-03"))).toBe(
+      "Pelo recebido, a meta chega em jun/2027 só com os ativos de hoje, sem aporte (pela média de até 5 anos; se repetir os 12 meses, em mar/2027).",
+    );
+    expect(receivedEtaText(at("2027-06", "2027-06"))).toBe("Pelo recebido, a meta chega em jun/2027 só com os ativos de hoje, sem aporte (pela média de até 5 anos).");
+    expect(receivedEtaText(at(null, "2027-03"))).toBe("Pelo recebido, a meta chega em mar/2027 só com os ativos de hoje, sem aporte (se repetir os 12 meses).");
+    expect(receivedEtaText(at(null, null))).toBeNull();
+    expect(receivedEtaText(sampleIncomeObjective({ received_eta: null }))).toBeNull();
   });
 });
 
@@ -340,7 +374,7 @@ describe("avisos das premissas", () => {
     const capacity = sampleIncomeCapacity({ bases_diverge: true, missing: 109.17, missing_12m: 76.33, stopped: ["XPTO3", "XPTO11"], history_pending: ["QBTC11"] });
     const warnings = premiseWarnings(sampleIncomeObjective({ income_capacity: capacity }), { ...sampleAssumptions, income_yield_source: "informed" }, money).map(nb);
     expect(warnings).toEqual([
-      "As duas bases diferem em mais de 10%: pela média de até 5 anos, faltam R$ 109,17; pelos 12 meses, R$ 76,33.",
+      "As duas previsões diferem em mais de 10%: pela média de até 5 anos, faltariam R$ 1.354,17; se repetir os 12 meses, faltariam R$ 1.300,00.",
       ' 2 ativos não pagaram nada em 12 meses e contam zero: XPTO3, XPTO11. Veja "De onde vem o rendimento" em Estratégias.'.trim(),
       "O histórico de 5 anos de 1 ativo ainda está em leitura; por ora, ele entra pelos 12 meses: QBTC11.",
     ]);
@@ -362,7 +396,8 @@ describe("nunca conselho", () => {
       pageSummary([sampleObjective({ target_date: "2030-01", scenarios: sampleScenarios })]),
       pageSummary([sampleObjective()]),
       whenText(etaAt("2039-12"), "2034-12", money, false),
-      coveredText(sampleIncomeObjective(), money),
+      forecastText(sampleIncomeObjective({ income_capacity: sampleIncomeCapacity({ missing: -5 }) }), money) ?? "",
+      receivedEtaText(sampleIncomeObjective({ received_eta: { month: "2027-06", month_12m: null } })) ?? "",
       ...premiseWarnings(sampleIncomeObjective(), { ...sampleAssumptions, income_yield_source: "scenario", starting_income: 0 }, money),
       ...premiseWarnings(sampleObjective(), { ...sampleAssumptions, contribution_months: 7 }, money),
       oneBasisText(sampleIncomeObjective({ income_capacity: sampleIncomeCapacity({ missing_12m: 0 }) }), money) ?? "",

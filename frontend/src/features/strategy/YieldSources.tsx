@@ -41,6 +41,13 @@ function Mark({ mark }: Readonly<{ mark: YieldMark }>) {
 
 const classOrder = (buy: StrategyBuy) => ASSET_CLASSES.indexOf(buy.asset_class);
 
+/** Por que não há média: nunca pagou, paga há menos de um ano (conta os 12 meses) ou o histórico não tem janela inteira. */
+function noAverageText(buy: StrategyBuy): string {
+  if (buy.marks.some((m) => m.code === "never_paid")) return "não pagou";
+  if (buy.marks.some((m) => m.code === "insufficient_history")) return "menos de 1 ano";
+  return "sem janela inteira";
+}
+
 /**
  * 2.3 De onde vem o rendimento: por ativo que algum caminho recebe, as cinco
  * janelas de 12 meses em números e num traço, a média, as duas bases e as
@@ -117,7 +124,7 @@ export function YieldSources({ data }: Readonly<{ data: StrategiesResponse }>) {
                   </td>
                   <td data-label="Média" className="is-end">
                     {buy.average === null ? (
-                      "fora da conta"
+                      noAverageText(buy)
                     ) : (
                       <>
                         <span className="paths-table__top">{perShare.format(buy.average)}</span>

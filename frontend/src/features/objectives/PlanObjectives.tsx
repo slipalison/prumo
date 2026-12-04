@@ -5,7 +5,7 @@ import type { Plan } from "../../api/types";
 import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { formatPercent } from "../../lib/format";
-import { assumptionLines, formatMonth, objectiveName, projectionText } from "../../lib/objectives";
+import { assumptionLines, formatMonth, listedName, objectiveName, projectionText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { effectLines, progressOf } from "../strategy/strategyStory";
 
@@ -120,7 +120,7 @@ function EffectsPanel({ effects, chosen }: Readonly<{ effects: ObjectiveEffect[]
     >
       <ul className="plan-objectives__list">
         {ordered.map((effect) => {
-          const name = objectiveName(effect);
+          const name = listedName({ ...effect, id: effect.objective_id }, ordered.map((e) => ({ ...e, id: e.objective_id })), money);
           const before = Math.min(Math.max(progressOf(effect, "before"), 0), 100);
           const after = Math.min(Math.max(progressOf(effect, "after"), 0), 100);
           const lines = effectLines(effect, money);

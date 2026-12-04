@@ -1,20 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective, ObjectivesDefaults, ObjectivesResponse } from "../../api/objectivesTypes";
 import { GlassCard } from "../../components/GlassCard";
 import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { Grid, Page, PageHeader } from "../../components/Layout";
-import { IconCheck, IconPlus } from "../../components/icons";
+import { IconPlus, IconTrophy } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
 import { Skeleton } from "../../components/Skeleton";
-import { formatDay } from "../../lib/format";
 import { objectiveName, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { pageSummary } from "./needStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
 import { ObjectiveSheet } from "./ObjectiveSheet";
+import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
 
 const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   monthly_contribution: 0,
@@ -34,8 +34,9 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
 /**
  * Planejar › Objetivos: patrimônio, valor numa classe e renda mensal. Cada
  * objetivo em andamento é uma faixa de largura inteira com quanto falta,
- * quando chega (três cenários), o aporte para o prazo e o "e se"; os
- * concluídos ficam em cartões pequenos no fim.
+ * quando chega (três cenários), o aporte para o prazo e o "e se". Vários do
+ * mesmo tipo são degraus, do menor valor para o maior; os que chegaram ficam
+ * em "Conquistas", no fim, até a pessoa apagar.
  */
 export function ObjectivesScreen() {
   const objectives = useObjectives();
@@ -91,8 +92,8 @@ export function ObjectivesScreen() {
 }
 
 function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (objective: Objective) => void }>) {
-  const active = data.objectives.filter((o) => o.status === "active");
-  const achieved = data.objectives.filter((o) => o.status === "achieved");
+  const active = orderedActive(data.objectives);
+  const achieved = orderedConquests(data.objectives);
 
   if (data.objectives.length === 0) {
     return (
@@ -115,7 +116,14 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
           </h2>
           <ul className="objective-bands objective-list">
             {active.map((objective, index) => (
-              <ObjectiveBand key={objective.id} objective={objective} defaults={data.defaults} onEdit={onEdit} index={index} />
+              <ObjectiveBand
+                key={objective.id}
+                objective={objective}
+                defaults={data.defaults}
+                onEdit={onEdit}
+                index={index}
+                step={stepLabel(objective, data.objectives)}
+              />
             ))}
           </ul>
           {/* Um "como ler" por tipo de desenho, embaixo da lista: é o mesmo em toda faixa, e repetir o texto em cada uma seria ruído. */}
@@ -134,11 +142,11 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
       {achieved.length > 0 && (
         <section aria-labelledby="objectives-achieved">
           <h2 id="objectives-achieved" className="section-title">
-            Concluídos
+            Conquistas
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
             {achieved.map((objective, index) => (
-              <AchievedCard key={objective.id} objective={objective} onEdit={onEdit} index={active.length + index} />
+              <ConquestCard key={objective.id} objective={objective} all={data.objectives} onEdit={onEdit} index={active.length + index} />
             ))}
           </Grid>
         </section>
@@ -147,30 +155,73 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
   );
 }
 
-type CardProps = { objective: Objective; onEdit: (objective: Objective) => void; index: number };
+type CardProps = { objective: Objective; all: readonly Objective[]; onEdit: (objective: Objective) => void; index: number };
 
-/** Um objetivo concluído: o cartão pequeno, com a meta, a barra e a data. */
-function AchievedCard({ objective, onEdit, index }: Readonly<CardProps>) {
+/** As conquistas que a pessoa já viu (o brilho de chegada passa uma vez só). */
+const SEEN_KEY = "prumo.conquests.seen";
+
+function seenConquests(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(SEEN_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A conquista é nova se a pessoa ainda não a viu; depois de mostrada, fica marcada como vista. */
+function useFirstSight(id: string): boolean {
+  const [fresh] = useState(() => !seenConquests().includes(id));
+  useEffect(() => {
+    if (!fresh) return;
+    try {
+      globalThis.localStorage?.setItem(SEEN_KEY, JSON.stringify([...seenConquests(), id]));
+    } catch {
+      // Sem armazenamento (modo privado): o brilho volta na próxima visita, e só isso.
+    }
+  }, [fresh, id]);
+  return fresh;
+}
+
+/**
+ * Uma conquista: o selo, a meta, a data, quanto tempo levou, o recebido do dia
+ * (na renda) e o próximo degrau do mesmo tipo. Nunca some sozinha; a pessoa
+ * apaga pelo menu do cartão.
+ */
+function ConquestCard({ objective, all, onEdit, index }: Readonly<CardProps>) {
   const money = useMoney();
   const name = objectiveName(objective);
   const target = targetText(objective, money);
+  const fresh = useFirstSight(objective.id);
+  const rows = conquestRows(objective, all, money);
   return (
     <Reveal as="li" index={index}>
-      <GlassCard as="article" className="objective-card objective-card--achieved" aria-label={name}>
+      <GlassCard as="article" className={fresh ? "objective-card conquest conquest--fresh" : "objective-card conquest"} aria-label={`Conquista: ${name}`}>
         <header className="objective-card__head">
-          <div>
-            <h3 className="objective-card__name">{name}</h3>
-            <p className="objective-card__target">
-              Meta de <strong>{target}</strong>
-            </p>
+          <div className="conquest__title">
+            <span className="conquest__badge" aria-hidden="true">
+              <IconTrophy width={22} height={22} />
+            </span>
+            <div>
+              <h3 className="objective-card__name">{name}</h3>
+              <p className="conquest__target">
+                Meta de <strong>{target}</strong> conquistada
+              </p>
+            </div>
           </div>
           <ObjectiveActions objective={objective} onEdit={onEdit} />
         </header>
         <ObjectiveProgress objective={objective} index={index} />
-        <output className="objective-card__done">
-          <IconCheck width={18} height={18} /> Concluído
-          {objective.achieved_at ? ` em ${formatDay(objective.achieved_at)}` : ""}.
-        </output>
+        {rows.length > 0 && (
+          <dl className="objective-premises conquest__rows" aria-label={`Sobre a conquista: ${name}`}>
+            {rows.map((row) => (
+              <div key={row.id} className="objective-premises__row">
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </GlassCard>
     </Reveal>
   );

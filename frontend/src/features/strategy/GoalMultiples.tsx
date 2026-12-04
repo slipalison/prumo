@@ -99,7 +99,9 @@ export function GoalMultiples({ data }: Readonly<{ data: StrategiesResponse }>) 
             (c) => c.target_percent > 0 || c.percent_before > 0 || c.percent_after > 0,
           );
           const name = pathName(entry.params);
-          const turning = turningText(entry, entry.goal_effect_path ?? entry.goal_effect_once, money);
+          // A virada mede o caminho inteiro (o capital) ou, sem caminho, o aporte da premissa.
+          const measured = entry.goal_effect_path ? entry.capital : data.monthly_contribution;
+          const turning = turningText(entry, entry.goal_effect_path ?? entry.goal_effect_once, money, measured);
           const concentration = moment === "path" ? concentrationText(entry) : null;
           return (
             <li key={entry.id} className="goal-multiple">

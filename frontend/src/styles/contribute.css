@@ -1268,8 +1268,9 @@
     gap: var(--space-2);
   }
 
+  /* O rótulo fica do tamanho dele e o valor quebra linha no que sobra: o "não muda (aproxima 0,01 p.p.)" é longo. */
   .same-paths__cell {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--space-2);
     text-align: right;
   }

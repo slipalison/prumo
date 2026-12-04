@@ -259,6 +259,29 @@ describe("Renda: a data da meta de renda", () => {
     expect(within(card).getByRole("link", { name: "Ver projeção e premissas" })).toHaveAttribute("href", "#/planejar/objetivos");
   });
 
+  it("previsão acima da meta e recebido abaixo: a linha diz quando o recebido chega, sem dizer que chegou", async () => {
+    const summary = sampleSummary();
+    const reached = { state: "reached" as const, months: null, month: null, ceiling: null };
+    const pair = { today: reached, nominal: reached };
+    server.use(
+      http.get("/api/v1/income/summary", () => HttpResponse.json(summary)),
+      ...fakeObjectives([
+        sampleIncomeObjective({
+          id: summary.goal?.id ?? "g-1",
+          projection: reached,
+          scenarios: { optimistic: pair, base: pair, pessimistic: pair },
+          received_eta: { month: "2027-04", month_12m: null },
+        }),
+      ]).handlers,
+    );
+    await openIncome();
+    const card = await screen.findByRole("region", { name: "Meta de renda mensal" });
+    expect(
+      await within(card).findByText(/^Pelo recebido, a meta chega em abr\/2027 só com os ativos de hoje, sem aporte \(pela média de até 5 anos\)\./),
+    ).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/já cobre|já paga|Meta atingida/);
+  });
+
   it("no piso, o cartão diz que é o menor mês", async () => {
     const summary = sampleSummary();
     if (summary.goal) summary.goal = { ...summary.goal, mode: "floor" };

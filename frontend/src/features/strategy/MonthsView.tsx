@@ -5,7 +5,7 @@ import { cx } from "../../lib/cx";
 import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
 import { COPY } from "./strategyCopy";
-import { monthsPathLine, monthsReaching, monthsTitle } from "./strategyStory";
+import { monthsLeftText, monthsPathLine, monthsReaching, monthsTitle } from "./strategyStory";
 
 type Strip = { key: string; title: string; months: number[] };
 
@@ -33,7 +33,7 @@ export function MonthsView({ data }: Readonly<{ data: StrategiesResponse }>) {
   ];
   const top = Math.max(data.target, ...strips.flatMap((s) => s.months)) * 1.1 || 1;
   const targetAt = `${(1 - data.target / top) * 100}%`;
-  const closing = data.strategies.filter((e) => !e.months_after);
+  const left = monthsLeftText(data, money);
 
   return (
     <Panel className="months-view" title={monthsTitle(today, data.target, money)} subtitle="Renda de cada mês do calendário pela média de até 5 anos, hoje e com o capital de cada caminho">
@@ -61,11 +61,11 @@ export function MonthsView({ data }: Readonly<{ data: StrategiesResponse }>) {
           </li>
         ))}
       </ul>
-      {closing.length > 0 && (
-        <p className="months-view__left">
-          Sem faixa, porque não fecham a conta: {closing.map((e) => monthsPathLine(e, data.target, money)).join("; ")}.
+      {left.map((line) => (
+        <p key={line} className="months-view__left">
+          {line}
         </p>
-      )}
+      ))}
       <HowToRead measures={COPY.months.measures} scale={COPY.months.scale} />
     </Panel>
   );
