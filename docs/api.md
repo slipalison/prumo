@@ -3386,8 +3386,10 @@ alcance: a da carteira do prefixo, ou a de "Todas" (medida sobre a soma).
 é um objetivo, [abaixo](#objetivos)); o `PUT` daqui só troca o valor e mantém
 o modo.
 
-Em `average`, `current_monthly` é a média mensal do **recebido**
-(`basis: "received"`) ou, enquanto não há nada recebido nos 12 meses, a
+Em `average`, `current_monthly` é a média mensal do **recebido** nos 12 meses
+**fechados** antes do mês de hoje (`basis: "received"`; a soma ÷ 12, sem o mês
+corrente, que ainda tem pagamento por vir; o `monthly_average` do resumo
+continua com ele) ou, enquanto não há nada recebido nesses meses, a
 estimativa da carteira (`basis: "estimate"`, o `estimate.monthly` líquido do
 resumo: os dois lados falam do líquido). Em `floor`, é o menor mês recebido
 dos 12 meses **fechados** antes do mês de hoje ou, sem nada recebido neles, a
@@ -3635,8 +3637,10 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
 ```json
 {
   "defaults": {
+    "monthly_contribution": 750.0,
     "real_return_percent": 5.1, "return_source": "performance",
     "inflation_percent": 4.25, "inflation_source": "focus", "inflation_years": [2027, 2030],
+    "cdi_year": null,
     "reinvest_income": true, "income_growth_percent": 0.0, "income_yield_percent": 7.9,
     "scenario_spread_percent": 2.0,
     "focus": { "survey_date": "2026-11-19", "fetched_at": "2026-11-27T09:00:00Z" }
@@ -3669,11 +3673,11 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
         "scenario_spread_percent": 2.0, "spread_source": "default",
         "starting_value": 41200.0, "starting_income": 288.4
       },
-      "projection": { "state": "eta", "months": 52, "month": "2031-03" },
+      "projection": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null },
       "scenarios": {
-        "pessimistic": { "nominal": { "state": "eta", "months": 58, "month": "2031-09" }, "today": { "state": "eta", "months": 66, "month": "2032-05" } },
-        "base":        { "nominal": { "state": "eta", "months": 52, "month": "2031-03" }, "today": { "state": "eta", "months": 58, "month": "2031-09" } },
-        "optimistic":  { "nominal": { "state": "eta", "months": 47, "month": "2030-10" }, "today": { "state": "eta", "months": 52, "month": "2031-03" } }
+        "pessimistic": { "nominal": { "state": "eta", "months": 58, "month": "2031-09", "ceiling": null }, "today": { "state": "eta", "months": 66, "month": "2032-05", "ceiling": null } },
+        "base":        { "nominal": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null }, "today": { "state": "eta", "months": 58, "month": "2031-09", "ceiling": null } },
+        "optimistic":  { "nominal": { "state": "eta", "months": 47, "month": "2030-10", "ceiling": null }, "today": { "state": "eta", "months": 52, "month": "2031-03", "ceiling": null } }
       },
       "curve": {
         "measure": "value",
@@ -3709,7 +3713,11 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
   hoje (`*_today`).
 - `defaults`: os padrões para quem não informou (o rendimento é o da carteira;
   no objetivo de classe, o da classe) e a pesquisa do Focus que está no banco
-  (`null` antes da primeira busca).
+  (`null` antes da primeira busca). `monthly_contribution` é o aporte médio da
+  carteira: o dinheiro novo dos últimos 12 meses com os proventos
+  reinvestidos ([`projecao.md`](projecao.md), "As premissas e os padrões"), o
+  mesmo de um objetivo de patrimônio sem aporte informado; as calculadoras
+  pré-preenchem com ele.
 
 Do mais antigo para o mais novo. Cada leitura recalcula o progresso; se o valor
 chegou à meta, grava `achieved_at` (uma vez só) e o objetivo passa a
@@ -3730,7 +3738,7 @@ valor passou da meta.
 | Campo | Fontes (`*_source`) |
 |---|---|
 | `monthly_contribution` (reais de hoje por mês) | `informed`; `ledger`: as compras (`buy`) do livro nos últimos 12 meses ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe |
-| `real_return_percent` (% ao ano, acima da inflação) | `informed`; `performance`: a do Desempenho (cotas, 12 meses, anualizada, com 180 dias de série pelo menos) descontado o IPCA medido no período; `cdi_net`: o CDI de hoje menos 15% de IR, descontada a inflação padrão; `fallback`: 4% |
+| `real_return_percent` (% ao ano, acima da inflação) | `informed`; `performance`: a do Desempenho (cotas, 12 meses, anualizada, com 180 dias de série pelo menos) descontado o IPCA medido no período; `cdi_focus`: o CDI que o Focus espera no fim do último ano publicado (meta Selic − 0,10; o ano em `defaults.cdi_year`) menos 15% de IR, descontada a inflação padrão; `cdi_net`: o mesmo com o CDI de hoje, só sem Focus no banco; `fallback`: 4% |
 | `inflation_percent` | `informed`; `focus`: a média geométrica do IPCA anual do Focus dos anos depois do de hoje (`defaults.inflation_years`); `ipca_12m`: o IPCA dos últimos 12 meses publicados; `target`: a meta de 3% |
 | `reinvest_income` | `informed`; `default` (sim) |
 | `income_growth_percent` (real) | `informed`; `default` (0%) |
@@ -3746,8 +3754,14 @@ a renda mensal estimada de hoje (a da Renda; da classe, no objetivo de classe).
 |---|---|---|
 | `reached` | o mês de hoje já chega (na meta de renda, pela estimativa) | `null` |
 | `eta` | chega em até 100 anos | meses (≥ 1) e `AAAA-MM` |
-| `unreachable` | a distância até a meta não diminui em 100 anos | `null` |
-| `beyond` | diminui, mas chega depois de 100 anos | `null` |
+| `unreachable` | a conta estaciona abaixo da meta, ou a distância até ela não diminui em 100 anos | `null` |
+| `beyond` | chega, mas depois de 100 anos | `null` |
+
+`ceiling` (em toda data, `null` fora de `unreachable`): onde a conta estaciona,
+em reais de hoje (o valor; na meta de renda, a renda por mês), abaixo da meta
+([`projecao.md`](projecao.md), "A conta que estaciona"). `null` também em
+`unreachable` quando a conta não tem teto (a meta em reais de hoje cresce mais
+rápido que ela, com inflação negativa).
 
 ### `POST /api/v1/objectives`
 
@@ -3799,7 +3813,7 @@ somado por classe:
       "target": 1000000.0, "current": 250000.0, "after": 251500.0,
       "percent_before": 25.0, "percent_after": 25.15,
       "assumptions": { "…": "como em GET /objectives" },
-      "projection": { "state": "eta", "months": 51, "month": "2031-02" }
+      "projection": { "state": "eta", "months": 51, "month": "2031-02", "ceiling": null }
     }
   ]
 }

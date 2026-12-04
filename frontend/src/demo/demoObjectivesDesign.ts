@@ -56,9 +56,9 @@ function monthLabel(months: number): string {
 /** O primeiro mês que chega à meta, na leitura pedida. */
 function eta(sim: Simulation, today: number[], basis: "nominal" | "today"): Projection {
   const months = today.findIndex((value, m) => (basis === "nominal" ? value * inflate(sim, m) : value) >= sim.target);
-  if (months === 0) return { state: "reached", months: null, month: null };
-  if (months > 0) return { state: "eta", months, month: monthLabel(months) };
-  return { state: "beyond", months: null, month: null };
+  if (months === 0) return { state: "reached", months: null, month: null, ceiling: null };
+  if (months > 0) return { state: "eta", months, month: monthLabel(months), ceiling: null };
+  return { state: "beyond", months: null, month: null, ceiling: null };
 }
 
 const monthsOf = (projection: Projection) => (projection.state === "eta" ? (projection.months ?? 0) : 0);

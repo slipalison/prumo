@@ -47,8 +47,21 @@ export function targetText(objective: Pick<Objective, "kind" | "target">, money:
   return objective.kind === "monthly_income" ? `${money.brl(objective.target)} por mês` : money.brl(objective.target);
 }
 
-/** A frase da data estimada (cenário base, meta em reais da época). */
-export function projectionText(projection: Projection): string {
+/**
+ * Onde a conta estaciona, em reais de hoje: "R$ 346.601,30" ou "R$ 410,00 por
+ * mês" na meta de renda. `null` sem teto.
+ */
+function stallText(projection: Projection, money: Money, income: boolean): string | null {
+  if (projection.state !== "unreachable" || projection.ceiling === null) return null;
+  const amount = money.brl(projection.ceiling);
+  return income ? `${amount} por mês` : amount;
+}
+
+/**
+ * A frase da data estimada (cenário base, meta em reais da época). `income`:
+ * a meta é de renda (o teto é por mês).
+ */
+export function projectionText(projection: Projection, money: Money, income = false): string {
   switch (projection.state) {
     case "reached":
       return "A meta já foi atingida.";
@@ -56,20 +69,30 @@ export function projectionText(projection: Projection): string {
       return `No ritmo das premissas, a meta chega em ${formatMonth(projection.month)} (daqui a ${formatDuration(projection.months ?? 0)}).`;
     case "beyond":
       return "No ritmo das premissas, a meta leva mais de 100 anos. Revise o aporte ou a rentabilidade.";
-    case "unreachable":
-      return "Com estas premissas nada leva a conta até a meta. Informe um aporte mensal ou revise as premissas.";
+    case "unreachable": {
+      const stall = stallText(projection, money, income);
+      return stall
+        ? `Com estas premissas a conta estaciona em ${stall}, em reais de hoje, abaixo da meta: não chega nunca. Revise o aporte ou as premissas.`
+        : "Com estas premissas nada leva a conta até a meta. Informe um aporte mensal ou revise as premissas.";
+    }
   }
 }
 
 /** A frase do cenário base na tela de objetivos. */
-export function baseText(projection: Projection): string {
+export function baseText(projection: Projection, money: Money, income = false): string {
   switch (projection.state) {
     case "eta":
       return `Cenário base: a meta chega em ${formatMonth(projection.month)} (daqui a ${formatDuration(projection.months ?? 0)}).`;
     case "beyond":
       return "Cenário base: mais de 100 anos. Revise o aporte ou as premissas.";
+    case "unreachable": {
+      const stall = stallText(projection, money, income);
+      return stall
+        ? `Cenário base: a conta estaciona em ${stall}, em reais de hoje, abaixo da meta. Revise o aporte ou as premissas.`
+        : projectionText(projection, money, income);
+    }
     default:
-      return projectionText(projection);
+      return projectionText(projection, money, income);
   }
 }
 
@@ -95,25 +118,54 @@ export function rangeText(scenarios: Scenarios, basis: "nominal" | "today"): str
   return `Faixa: ${early} no otimista, ${late} no pessimista.`;
 }
 
-const RETURN_SOURCE_TEXT: Record<ReturnSource, string> = {
-  informed: "informada por você",
-  performance: "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período",
-  cdi_net: "o CDI de hoje menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série",
-  fallback: "o padrão do Prumo, porque ainda não há série da carteira nem CDI",
-};
+/** O CDI do Focus: "o CDI que o Focus do Banco Central espera para o fim de 2029 (…)". */
+function focusCdi(year: number | null): string {
+  const when = year === null ? "do último ano publicado" : `de ${year}`;
+  return `o CDI que o Focus do Banco Central espera para o fim ${when} (a meta Selic menos 0,10 ponto)`;
+}
+
+/** De onde veio a rentabilidade real; `cdiYear` é o ano do Focus em `cdi_focus`. */
+export function returnSourceText(source: ReturnSource, cdiYear: number | null): string {
+  switch (source) {
+    case "informed":
+      return "informada por você";
+    case "performance":
+      return "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período";
+    case "cdi_focus":
+      return `${focusCdi(cdiYear)} menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série`;
+    case "cdi_net":
+      return "o CDI de hoje menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série nem há Focus no banco";
+    case "fallback":
+      return "o padrão do Prumo, porque ainda não há série da carteira nem CDI";
+  }
+}
 
 /** O padrão de rentabilidade, dito na folha antes de a pessoa escolher o seu. */
-export const RETURN_DEFAULT_TEXT: Record<ReturnSource, string> = {
-  informed: "o seu",
-  performance: "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período",
-  cdi_net: "o CDI de hoje menos 15% de IR e a inflação",
-  fallback: "o padrão do Prumo, sem série da carteira nem CDI",
-};
+export function returnDefaultText(source: ReturnSource, cdiYear: number | null): string {
+  switch (source) {
+    case "informed":
+      return "o seu";
+    case "performance":
+      return "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período";
+    case "cdi_focus":
+      return `${focusCdi(cdiYear)} menos 15% de IR e a inflação`;
+    case "cdi_net":
+      return "o CDI de hoje menos 15% de IR e a inflação";
+    case "fallback":
+      return "o padrão do Prumo, sem série da carteira nem CDI";
+  }
+}
 
-const CONTRIBUTION_SOURCE_TEXT: Record<ContributionSource, string> = {
-  informed: "informado por você",
-  ledger: "a média das suas compras nos últimos 12 meses, do livro de lançamentos",
-};
+/**
+ * De onde veio o aporte. O do livro é o dinheiro novo: compras menos vendas e,
+ * com os proventos reinvestidos, menos os proventos (a rentabilidade já os conta).
+ */
+function contributionSourceText(source: ContributionSource, reinvest: boolean): string {
+  if (source === "informed") return "informado por você";
+  return reinvest
+    ? "a média do dinheiro novo dos últimos 12 meses: compras menos vendas e menos os proventos, que a rentabilidade já conta"
+    : "a média do dinheiro novo dos últimos 12 meses: compras menos vendas";
+}
 
 /** Os anos da inflação do Focus: " para 2027" ou " de 2027 a 2030". */
 function yearSpan([first, last]: [number, number]): string {
@@ -142,10 +194,14 @@ export function inflationSourceText(
 }
 
 /** As duas premissas principais em frase, para o ⓘ do Aportar. */
-export function assumptionLines(assumptions: Assumptions, money: Money): { contribution: string; rate: string } {
+export function assumptionLines(
+  assumptions: Assumptions,
+  money: Money,
+  cdiYear: number | null = null,
+): { contribution: string; rate: string } {
   return {
-    contribution: `Aporte de ${money.brl(assumptions.monthly_contribution)} por mês, em reais de hoje: ${CONTRIBUTION_SOURCE_TEXT[assumptions.contribution_source]}.`,
-    rate: `Rentabilidade de ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação: ${RETURN_SOURCE_TEXT[assumptions.return_source]}.`,
+    contribution: `Aporte de ${money.brl(assumptions.monthly_contribution)} por mês, em reais de hoje: ${contributionSourceText(assumptions.contribution_source, assumptions.reinvest_income)}.`,
+    rate: `Rentabilidade de ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação: ${returnSourceText(assumptions.return_source, cdiYear)}.`,
   };
 }
 
@@ -169,7 +225,7 @@ export function premiseRows(
   objective: Pick<Objective, "kind">,
   assumptions: Assumptions,
   money: Money,
-  defaults: Pick<ObjectivesDefaults, "inflation_years" | "focus"> | null,
+  defaults: Pick<ObjectivesDefaults, "inflation_years" | "focus" | "cdi_year"> | null,
 ): PremiseRow[] {
   const income = objective.kind === "monthly_income";
   const rows: PremiseRow[] = [
@@ -177,7 +233,7 @@ export function premiseRows(
       id: "contribution",
       label: "Aporte",
       value: `${money.brl(assumptions.monthly_contribution)} por mês`,
-      source: CONTRIBUTION_SOURCE_TEXT[assumptions.contribution_source],
+      source: contributionSourceText(assumptions.contribution_source, assumptions.reinvest_income),
       informed: assumptions.contribution_source === "informed",
     },
   ];
@@ -186,7 +242,7 @@ export function premiseRows(
       id: "return",
       label: "Rentabilidade real",
       value: `${formatPercent(assumptions.real_return_percent, 2)} ao ano`,
-      source: RETURN_SOURCE_TEXT[assumptions.return_source],
+      source: returnSourceText(assumptions.return_source, defaults?.cdi_year ?? null),
       informed: assumptions.return_source === "informed",
     });
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMoney } from "./money";
+
 import { sampleAssumptions, sampleDefaults, sampleScenarios } from "../test/objectivesHandlers";
 import {
   assumptionLines,
@@ -12,9 +13,14 @@ import {
   premiseRows,
   projectionText,
   rangeText,
+  returnDefaultText,
+  returnSourceText,
   shortDate,
   targetText,
 } from "./objectives";
+
+/** O texto com o espaço sem quebra do R$ trocado por um espaço comum. */
+const plainText = (text: string) => text.replaceAll(" ", " ");
 
 describe("lib/objectives", () => {
   it("escreve o mês estimado como mês/ano", () => {
@@ -40,23 +46,36 @@ describe("lib/objectives", () => {
   });
 
   it("a frase da projeção cobre os quatro estados", () => {
-    expect(projectionText({ state: "reached", months: null, month: null })).toMatch(/já foi atingida/);
-    expect(projectionText({ state: "eta", months: 1, month: "2026-12" })).toMatch(/chega em dez\/2026 \(daqui a 1 mês\)/);
-    expect(projectionText({ state: "beyond", months: null, month: null })).toMatch(/mais de 100 anos/);
-    expect(projectionText({ state: "unreachable", months: null, month: null })).toMatch(/Informe um aporte/);
-    expect(baseText({ state: "eta", months: 13, month: "2027-12" })).toBe("Cenário base: a meta chega em dez/2027 (daqui a 1 ano e 1 mês).");
-    expect(baseText({ state: "beyond", months: null, month: null })).toMatch(/^Cenário base: mais de 100 anos/);
-    expect(baseText({ state: "reached", months: null, month: null })).toMatch(/já foi atingida/);
+    const money = createMoney(false);
+    expect(projectionText({ state: "reached", months: null, month: null, ceiling: null }, money)).toMatch(/já foi atingida/);
+    expect(projectionText({ state: "eta", months: 1, month: "2026-12", ceiling: null }, money)).toMatch(/chega em dez\/2026 \(daqui a 1 mês\)/);
+    expect(projectionText({ state: "beyond", months: null, month: null, ceiling: null }, money)).toMatch(/mais de 100 anos/);
+    expect(projectionText({ state: "unreachable", months: null, month: null, ceiling: null }, money)).toMatch(/Informe um aporte/);
+    expect(baseText({ state: "eta", months: 13, month: "2027-12", ceiling: null }, money)).toBe("Cenário base: a meta chega em dez/2027 (daqui a 1 ano e 1 mês).");
+    expect(baseText({ state: "beyond", months: null, month: null, ceiling: null }, money)).toMatch(/^Cenário base: mais de 100 anos/);
+    expect(baseText({ state: "reached", months: null, month: null, ceiling: null }, money)).toMatch(/já foi atingida/);
+  });
+
+  it("a conta que estaciona abaixo da meta diz onde, em vez de \"mais de 100 anos\"", () => {
+    const stalled = { state: "unreachable", months: null, month: null, ceiling: 346601.3 } as const;
+    const money = createMoney(false);
+    expect(plainText(projectionText(stalled, money))).toBe(
+      "Com estas premissas a conta estaciona em R$ 346.601,30, em reais de hoje, abaixo da meta: não chega nunca. Revise o aporte ou as premissas.",
+    );
+    expect(plainText(baseText(stalled, money))).toBe("Cenário base: a conta estaciona em R$ 346.601,30, em reais de hoje, abaixo da meta. Revise o aporte ou as premissas.");
+    expect(plainText(baseText({ ...stalled, ceiling: 410 }, money, true))).toMatch(/estaciona em R\$ 410,00 por mês/);
+    expect(baseText(stalled, createMoney(true))).toContain("R$ ••••");
+    expect(shortDate(stalled)).toBe("não chega");
   });
 
   it("a faixa junta o otimista e o pessimista, e diz quando os três coincidem", () => {
     expect(rangeText(sampleScenarios, "nominal")).toBe("Faixa: mar/2030 no otimista, set/2032 no pessimista.");
     expect(rangeText(sampleScenarios, "today")).toBe("Faixa: jan/2031 no otimista, nov/2034 no pessimista.");
-    const same = { state: "unreachable", months: null, month: null } as const;
+    const same = { state: "unreachable", months: null, month: null, ceiling: null } as const;
     const flat = { pessimistic: { nominal: same, today: same }, base: { nominal: same, today: same }, optimistic: { nominal: same, today: same } };
     expect(rangeText(flat, "nominal")).toBe("Nos três cenários: não chega.");
-    expect(shortDate({ state: "reached", months: null, month: null })).toBe("já");
-    expect(shortDate({ state: "beyond", months: null, month: null })).toBe("mais de 100 anos");
+    expect(shortDate({ state: "reached", months: null, month: null, ceiling: null })).toBe("já");
+    expect(shortDate({ state: "beyond", months: null, month: null, ceiling: null })).toBe("mais de 100 anos");
   });
 
   it("nomeia a meta de renda pelo modo e escreve a meta por mês", () => {
@@ -69,10 +88,17 @@ describe("lib/objectives", () => {
   it("as duas premissas principais em frase, com o valor mascarado quando o olho está fechado", () => {
     const assumptions = { ...sampleAssumptions, monthly_contribution: 1200, real_return_percent: 4, return_source: "fallback" } as const;
     const open = assumptionLines(assumptions, createMoney(false));
-    expect(open.contribution).toMatch(/R\$\s1\.200,00 por mês, em reais de hoje: a média das suas compras/);
+    expect(open.contribution).toMatch(/R\$\s1\.200,00 por mês, em reais de hoje: a média do dinheiro novo dos últimos 12 meses: compras menos vendas e menos os proventos/);
+    expect(assumptionLines({ ...assumptions, reinvest_income: false }, createMoney(false)).contribution).toMatch(/dinheiro novo dos últimos 12 meses: compras menos vendas\.$/);
     expect(open.rate).toBe("Rentabilidade de 4,00% ao ano acima da inflação: o padrão do Prumo, porque ainda não há série da carteira nem CDI.");
     expect(assumptionLines(assumptions, createMoney(true)).contribution).toContain("R$ ••••");
     expect(assumptionLines({ ...assumptions, return_source: "cdi_net" }, createMoney(false)).rate).toMatch(/CDI de hoje menos 15% de IR e a inflação/);
+    // Com o Focus no banco, o CDI é o que o mercado espera no último ano publicado, não o de hoje parado.
+    expect(assumptionLines({ ...assumptions, return_source: "cdi_focus" }, createMoney(false), 2029).rate).toMatch(
+      /o CDI que o Focus do Banco Central espera para o fim de 2029 \(a meta Selic menos 0,10 ponto\) menos 15% de IR e a inflação/,
+    );
+    expect(returnSourceText("cdi_focus", null)).toMatch(/para o fim do último ano publicado/);
+    expect(returnDefaultText("cdi_focus", 2029)).toBe("o CDI que o Focus do Banco Central espera para o fim de 2029 (a meta Selic menos 0,10 ponto) menos 15% de IR e a inflação");
   });
 
   it("cada premissa da tabela diz o número, a origem e se é sua", () => {

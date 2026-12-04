@@ -232,7 +232,10 @@ describe("Renda: com proventos", () => {
     const estimate = screen.getByRole("region", { name: /^~R\$\s410,50 por mês com a carteira de hoje$/ });
     expect(estimate).toHaveAccessibleDescription(/^Por mês, líquido do IR retido na fonte; bruto ~R\$\s422,50$/);
     expect(within(estimate).getByText("estimativa")).toBeInTheDocument();
-    expect(await openTip(user, estimate, "Como a estimativa é feita")).toHaveTextContent(/Não é extrato/);
+    const how = await openTip(user, estimate, "Como a estimativa é feita");
+    expect(how).toHaveTextContent(/Não é extrato/);
+    // O cupom de Treasury: sem retenção nos EUA, mas com os 15% da declaração anual descontados.
+    expect(how).toHaveTextContent(/O cupom de Treasury não tem retenção nos EUA, mas paga 15% na declaração anual/);
     expect(within(estimate).getByText(/ZZZZ3/)).toBeInTheDocument();
     expect(within(estimate).getByText("~R$ 10,50")).toBeInTheDocument();
 
@@ -260,6 +263,16 @@ describe("Renda: com proventos", () => {
     expect(bar.getAttribute("aria-valuetext")).toMatch(/130%/);
   });
 
+  it("a média recebida da meta é a dos 12 meses fechados", async () => {
+    const summary = sampleSummary();
+    summary.goal = { id: "g", target: 500, mode: "average", achieved_at: null, current_monthly: 410.5, basis: "received", percent: 82.1, reached: false };
+    useSummary(summary);
+    const { user } = await openIncome();
+    await screen.findByRole("progressbar");
+    const goal = screen.getByRole("region", { name: "Meta de renda mensal" });
+    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Média do que você recebeu nos 12 meses fechados/);
+  });
+
   it("a barra pela estimativa avisa que é estimativa", async () => {
     const summary = sampleSummary();
     summary.monthly_average = 0;
@@ -269,7 +282,7 @@ describe("Renda: com proventos", () => {
     const bar = await screen.findByRole("progressbar");
     expect(bar.getAttribute("aria-valuetext")).toMatch(/pela estimativa/);
     const goal = screen.getByRole("region", { name: "Meta de renda mensal" });
-    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Ainda não há proventos recebidos lançados/);
+    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Ainda não há proventos recebidos nos 12 meses fechados/);
   });
 
   it("junta o que passa de seis pagadores em Outros", async () => {

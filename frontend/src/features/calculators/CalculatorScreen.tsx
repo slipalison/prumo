@@ -1,8 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { useObjectives } from "../../api/objectivesQueries";
-import { useContributions, usePortfolio } from "../../api/queries";
+import { usePortfolio } from "../../api/queries";
 import { Page, PageHeader } from "../../components/Layout";
-import { averageMonthlyContribution } from "../../lib/calculators";
 import { CompoundCalculator } from "./CompoundCalculator";
 import { IncomeCalculator } from "./IncomeCalculator";
 import { MagicNumberCalculator } from "./MagicNumberCalculator";
@@ -29,15 +28,16 @@ function CalculatorPage({ title, children }: Readonly<{ title: string; children:
   );
 }
 
-/** O patrimônio de hoje e o aporte médio dos últimos 12 meses: o que vem preenchido, e a pessoa pode trocar. */
+/**
+ * O patrimônio de hoje e o aporte médio: o que vem preenchido, e a pessoa pode
+ * trocar. O aporte médio é o mesmo número dos objetivos (o dinheiro novo dos
+ * últimos 12 meses, `GET /objectives` › `defaults.monthly_contribution`): uma
+ * definição só.
+ */
 function usePrefill(): { total: number; monthly: number } {
   const portfolio = usePortfolio();
-  const contributions = useContributions();
-  const monthly = useMemo(
-    () => (contributions.data ? (averageMonthlyContribution(contributions.data, new Date()) ?? 0) : 0),
-    [contributions.data],
-  );
-  return { total: portfolio.data?.total_value ?? 0, monthly };
+  const objectives = useObjectives();
+  return { total: portfolio.data?.total_value ?? 0, monthly: objectives.data?.defaults.monthly_contribution ?? 0 };
 }
 
 /** Planejar › Juros compostos: quanto o que você tem, mais um aporte por mês, vira no prazo. */

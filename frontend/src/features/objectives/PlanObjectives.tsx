@@ -85,7 +85,7 @@ function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
             Com aportes {pace}, a meta chega em <strong>{formatMonth(projection.month)}</strong>.
           </p>
         ) : (
-          <p>{projectionText(projection)}</p>
+          <p>{projectionText(projection, money)}</p>
         ))}
     </li>
   );

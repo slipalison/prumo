@@ -16,6 +16,7 @@ use prumo::domain::asset_class::AssetClass;
 use prumo::domain::income::{today_in_brazil, ObjectiveKind};
 use prumo::domain::performance::Quota;
 use prumo::domain::portfolio::{PortfolioId, Scope};
+use prumo::domain::projection::rates::{Expectation, Indicator, Period};
 use prumo::history::IndexCode;
 use prumo::history::{HistoryError, HistoryProvider, Series};
 use prumo::objectives::{record_achieved, record_achieved_for};
@@ -613,6 +614,38 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
     assert_eq!(crypto.body["projection"]["state"], "unreachable");
     assert_eq!(crypto.body["projection"]["months"], Value::Null);
     assert_eq!(crypto.body["projection"]["month"], Value::Null);
+    // Nada cresce: a conta estaciona no valor de hoje, zero.
+    assert_eq!(crypto.body["projection"]["ceiling"], 0.0);
+
+    // Rentabilidade real negativa com aporte: o valor sobe e converge para
+    // 2.400 ÷ (1 − 0,92^(1/12)) = 346.601,30 sem nunca chegar a R$ 1 milhão.
+    // Antes saía `beyond` ("leva mais de 100 anos").
+    let stalled = post(
+        &me.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 1000000, "monthly_contribution": 2400,
+                "real_return": -8, "inflation": 0, "scenario_spread": 0 }),
+    )
+    .await;
+    assert_eq!(stalled.status, StatusCode::CREATED, "{}", stalled.text);
+    assert_eq!(stalled.body["projection"]["state"], "unreachable");
+    assert_eq!(stalled.body["projection"]["ceiling"], 346601.3);
+    assert_eq!(
+        stalled.body["scenarios"]["base"]["today"]["ceiling"],
+        346601.3
+    );
+    assert_eq!(
+        delete(
+            &me.router,
+            &format!(
+                "/api/v1/objectives/{}",
+                stalled.body["id"].as_str().unwrap()
+            )
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
 
     // O aporte informado vale no lugar da média.
     let informed = patch(
@@ -635,6 +668,45 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
     )
     .await;
     assert!(faster.body["projection"]["months"].as_u64().unwrap() <= 3);
+
+    // O aporte médio é o dinheiro novo: a venda abate a compra e, com os
+    // proventos reinvestidos (o padrão), o provento recebido também, porque a
+    // rentabilidade já o conta. (1.500 − 500 − 300) / 2 = 350.
+    let sold = post(
+        &me.router,
+        "/api/v1/transactions",
+        json!({
+            "asset_id": knri, "kind": "sell", "trade_date": days_ago(5),
+            "quantity": 5, "unit_price": 100,
+        }),
+    )
+    .await;
+    assert_eq!(sold.status, StatusCode::CREATED, "{}", sold.text);
+    let paid = post(
+        &me.router,
+        "/api/v1/income",
+        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(3),
+                "amount_per_unit": 30, "quantity": 10 }),
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::CREATED, "{}", paid.text);
+    let id = reits.body["id"].as_str().unwrap();
+    let list = get(&me.router, "/api/v1/objectives").await;
+    assert_eq!(
+        objective(&list.body, id)["assumptions"]["monthly_contribution"],
+        350.0
+    );
+    // O padrão da carteira (o que as calculadoras pré-preenchem) é o mesmo
+    // número: uma definição só de aporte médio.
+    assert_eq!(list.body["defaults"]["monthly_contribution"], 350.0);
+    // Sem reinvestir, o provento não sai da conta: (1.500 − 500) / 2 = 500.
+    let withdrawn = patch(
+        &me.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "reinvest_income": false }),
+    )
+    .await;
+    assert_eq!(withdrawn.body["assumptions"]["monthly_contribution"], 500.0);
 }
 
 async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile_dir::Dir) {
@@ -661,6 +733,37 @@ async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile
     let expected = ((1.0 + gross * 0.85) / inflation - 1.0) * 100.0;
     assert!(
         (percent - expected).abs() < 0.02,
+        "{percent} contra {expected}"
+    );
+    assert_eq!(cdi.body["defaults"]["cdi_year"], Value::Null);
+
+    // Com o Focus no banco, o CDI não é o de hoje parado por décadas: é o que
+    // o mercado espera no fim do último ano publicado (meta Selic − 0,10).
+    // Selic de 10% em três anos: CDI de 9,9%, líquido de 15%, menos a inflação.
+    let year = today().year() + 3;
+    let focus: Vec<Expectation> = [(today().year() + 1, dec!(12.0)), (year, dec!(10.0))]
+        .into_iter()
+        .map(|(y, median)| Expectation {
+            indicator: Indicator::Selic,
+            period: Period::Annual,
+            reference: Date::from_calendar_date(y, time::Month::January, 1).unwrap(),
+            median,
+            survey_date: today() - Duration::days(3),
+        })
+        .collect();
+    db.store
+        .save_focus(&focus, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let long_run = get(&me.router, "/api/v1/objectives").await;
+    assert_eq!(long_run.body["defaults"]["return_source"], "cdi_focus");
+    assert_eq!(long_run.body["defaults"]["cdi_year"], year);
+    let percent = long_run.body["defaults"]["real_return_percent"]
+        .as_f64()
+        .unwrap();
+    let expected = ((1.0 + 0.099 * 0.85) / inflation - 1.0) * 100.0;
+    assert!(
+        (percent - expected).abs() < 0.01,
         "{percent} contra {expected}"
     );
 
@@ -898,7 +1001,8 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     let income = post(
         &me.router,
         "/api/v1/income",
-        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(10), "amount_per_unit": 120 }),
+        // 35 dias atrás: sempre num mês fechado, o que a meta de renda lê.
+        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(35), "amount_per_unit": 120, "quantity": 10 }),
     )
     .await;
     assert_eq!(income.status, StatusCode::CREATED, "{}", income.text);

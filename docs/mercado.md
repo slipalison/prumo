@@ -74,7 +74,9 @@ continua valendo.
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
    para `b3_issuer_cvm`, o mesmo lugar dos fundamentos; os proventos, para
-   `market_dividends` (trocados inteiros a cada leitura). Emissor com código CVM
+   `market_dividends`, e os eventos em ações (bonificação, desdobramento,
+   grupamento), para `market_stock_events` (migração `0055`), os dois trocados
+   inteiros a cada leitura. Emissor com código CVM
    novo acorda a tarefa dos fundamentos.
 3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão,
    quando um emissor foi lido ou a cada 6 horas (os balanços mudam sem aviso). Os
@@ -119,7 +121,7 @@ balanço são as de [fundamentos.md](fundamentos.md) (`company_metrics`,
 | P/L | preço ÷ LPA (lucro dos controladores de 12 meses ÷ total de ações da B3) | LPA ≤ 0 (`non_positive_base`); unit (`unit`); sem balanço (motivo dos fundamentos) |
 | P/VP (ação) | preço ÷ VPA | VPA ≤ 0; unit |
 | P/VP (FII) | preço ÷ valor patrimonial por cota (informe mensal da CVM) | sem informe |
-| DY 12 meses | soma dos proventos em dinheiro por cota que a B3 lista para o **ISIN do papel**, com data com nos 365 dias até hoje, ÷ preço | página do emissor ainda não lida (`no_dividend_data`) |
+| DY 12 meses | soma dos proventos em dinheiro que a B3 lista para o **ISIN do papel**, com data com nos 365 dias até hoje, cada um **na cota de hoje** (abaixo), ÷ preço | página do emissor ainda não lida (`no_dividend_data`) |
 | Valor de mercado | total de ações da B3 × preço do papel (a mesma aproximação do comparador; com ON e PN, usa o preço do papel da linha) | unit; sem o total de ações |
 | Vacância, patrimônio (FII) | os dos fundamentos | os dos fundamentos |
 
@@ -132,6 +134,18 @@ balanço são as de [fundamentos.md](fundamentos.md) (`company_metrics`,
   anúncios de uma companhia de dezembro a agosto). Bruto (JCP com o IR na
   fonte). Sem provento nos 12 meses é 0%, um número de verdade. O DY da carteira
   (a Renda) e o do comparador continuam com as fontes deles.
+- **DY com desdobramento**: a B3 publica o provento por cota **da época**. Cada
+  provento é dividido pelos eventos em ações do mesmo ISIN com data com no mesmo
+  dia ou depois e data ex até hoje (bonificação e desdobramento: `1 + fator ÷
+  100`; grupamento: o fator), a mesma regra da estimativa da carteira
+  (`domain::income::estimate::shares_after`, em `domain::market::dividends_12m`).
+  Sem isso, um fundo a R$ 100 que paga R$ 1,00 por mês e desdobra 1:10 depois
+  do sexto mês (cota a R$ 10, R$ 0,10 por mês) somaria `6 × 1,00 + 6 × 0,10 =
+  6,60`, **DY de 66%**; na cota de hoje é `12 × 0,10 = 1,20`, **12%** (teste
+  `universe_yield_survives_a_split`; exemplo fictício). O conserto vale para a
+  coluna do rastreador e para a mediana do tipo de FII que a resposta
+  automática `yield_vs_type_median` lê dela. Até o emissor ser lido de novo
+  depois da migração, `market_stock_events` está vazia e o DY é o de antes.
 - **Setor**: da classificação setorial da B3; **tipo de FII**: o do balanço
   (tijolo, papel, híbrido, fundo de fundos, `sectors::cvm`), e o segmento é o
   que o administrador declara.

@@ -919,6 +919,13 @@ pub async fn estimate(
         ),
         crate::domain::income::IncomeKind::Interest,
     );
+    // O cupom não tem retenção nos EUA, mas paga 15% aqui, na declaração
+    // anual (Lei 14.754/2023, art. 2º, § 1º; o mesmo que `domain::tax::abroad`
+    // cobra). A estimativa é "o que sobra": 85% do bruto. O recebido continua
+    // sendo o que caiu na conta (bruto = líquido no provento): o imposto sai
+    // depois, na declaração.
+    let kept =
+        (Decimal::ONE - withholding) * (Decimal::ONE - crate::domain::tax::abroad::ANNUAL_RATE);
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for view in mine {
@@ -949,7 +956,7 @@ pub async fn estimate(
                     ex_date: day,
                     pay_date: Some(day),
                     gross,
-                    net: (gross * (Decimal::ONE - withholding)).round_dp(8),
+                    net: (gross * kept).round_dp(8),
                 })
             })
             .collect();

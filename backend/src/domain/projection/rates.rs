@@ -131,6 +131,15 @@ impl Focus {
         self.find(Indicator::Selic, Period::Annual, first_day(jan(year))?)
     }
 
+    /// O CDI esperado no fim do **último** ano que o Focus publica (fração ao
+    /// ano), e o ano: a meta Selic desse ano menos [`CDI_BELOW_SELIC`]. É a
+    /// taxa de longo prazo que o mercado espera, no lugar do CDI de hoje
+    /// parado por décadas. `None` sem Selic anual no banco.
+    pub fn long_run_cdi(&self) -> Option<(f64, i32)> {
+        let year = *self.annual_years(Indicator::Selic).last()?;
+        Some((self.selic_year_end(year)? - CDI_BELOW_SELIC, year))
+    }
+
     fn annual_years(&self, indicator: Indicator) -> Vec<i32> {
         let mut years: Vec<i32> = self
             .rows
@@ -446,6 +455,22 @@ mod tests {
                 dec!(11.0),
             ),
         ])
+    }
+
+    #[test]
+    fn the_long_run_cdi_is_the_last_selic_minus_the_gap() {
+        let (cdi, year) = focus().long_run_cdi().unwrap();
+        assert_eq!(year, 2028);
+        assert!((cdi - 0.109).abs() < 1e-12, "{cdi}");
+        assert_eq!(Focus::default().long_run_cdi(), None);
+        let only_ipca = Focus::new(
+            focus()
+                .rows
+                .into_iter()
+                .filter(|r| r.indicator == Indicator::Ipca)
+                .collect(),
+        );
+        assert_eq!(only_ipca.long_run_cdi(), None);
     }
 
     #[test]

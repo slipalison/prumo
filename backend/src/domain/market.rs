@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
 use super::fundamentals::{AssetFundamentals, Figure};
-use super::income_auto::parse_ticker;
+use super::income::estimate::shares_after;
+use super::income_auto::{parse_ticker, StockAnnouncement};
 
 /// O tamanho de uma linha da COTAHIST (sem a quebra).
 pub const LINE: usize = 245;
@@ -360,13 +361,25 @@ pub fn average_liquidity(traded: &[Decimal], sessions: usize) -> Option<Decimal>
     Some((total / Decimal::from(sessions)).round_dp(2))
 }
 
-/// Os proventos por cota com data com nos 365 dias até `today`.
-pub fn dividends_12m(events: &[(Date, Decimal)], today: Date) -> Decimal {
+/// Os proventos com data com nos 365 dias até `today`, por cota **de hoje**.
+///
+/// O valor que a B3 publica é por cota da época. Cada provento é dividido
+/// pelos eventos em ações (`stock`: bonificação, desdobramento, grupamento)
+/// com data com no mesmo dia ou depois e data ex até hoje — a mesma regra da
+/// estimativa da carteira ([`shares_after`]). Sem isso, um fundo que paga
+/// R$ 1,00 por mês e desdobra 1:10 depois do sexto mês somaria
+/// `6 × 1,00 + 6 × 0,10 = 6,60` (DY de 66% na cota de R$ 10) em vez de
+/// `12 × 0,10 = 1,20` (12%).
+pub fn dividends_12m(
+    events: &[(Date, Decimal)],
+    stock: &[StockAnnouncement],
+    today: Date,
+) -> Decimal {
     let since = today - Duration::days(DIVIDEND_WINDOW_DAYS);
     events
         .iter()
         .filter(|(record, _)| *record > since && *record <= today)
-        .map(|(_, rate)| *rate)
+        .filter_map(|(record, rate)| rate.checked_div(shares_after(*record, stock, today)))
         .sum()
 }
 
@@ -529,6 +542,9 @@ pub struct ScreenInput<'a> {
     /// Os proventos do ISIN (data com, valor por cota); `None`: o emissor
     /// ainda não foi lido na B3.
     pub dividends: Option<&'a [(Date, Decimal)]>,
+    /// Os eventos em ações do ISIN (bonificação, desdobramento, grupamento):
+    /// o DY divide cada provento por eles ([`dividends_12m`]).
+    pub stock_events: &'a [StockAnnouncement],
     /// Ações (ou cotas) que a B3 informa.
     pub total_shares: Option<Decimal>,
     pub today: Date,
@@ -598,7 +614,7 @@ pub fn screen_row(input: &ScreenInput<'_>) -> ScreenRow {
         book_value_per_share: None,
         dividends_12m: input
             .dividends
-            .map(|events| dividends_12m(events, input.today)),
+            .map(|events| dividends_12m(events, input.stock_events, input.today)),
         total_shares: input.total_shares,
         judicial_recovery: None,
     };
@@ -1150,10 +1166,83 @@ mod tests {
             (date!(2026 - 11 - 30), dec!(2)),
             (date!(2026 - 12 - 15), dec!(5)),
         ];
-        assert_eq!(dividends_12m(&events, today), dec!(3));
+        assert_eq!(dividends_12m(&events, &[], today), dec!(3));
         assert_eq!(change(dec!(11), Some(dec!(10))), Some(dec!(0.1)));
         assert_eq!(change(dec!(11), Some(dec!(0))), None);
         assert_eq!(change(dec!(11), None), None);
+    }
+
+    fn stock_event(label: &str, record_date: Date, factor: Decimal) -> StockAnnouncement {
+        StockAnnouncement {
+            issuer: "FICT".into(),
+            isin: "BRFICTCTF000".into(),
+            label: label.into(),
+            record_date,
+            factor,
+            approved_on: None,
+        }
+    }
+
+    /// Um provento por mês, no dia 10, de dez/2025 a nov/2026.
+    fn monthly(rate: impl Fn(u8) -> Decimal) -> Vec<(Date, Decimal)> {
+        (0..12u8)
+            .map(|i| {
+                let (year, month) = if i == 0 { (2025, 12) } else { (2026, i) };
+                let day = Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), 10)
+                    .unwrap();
+                (day, rate(i))
+            })
+            .collect()
+    }
+
+    /// Proposta § 2.3, D2: o fundo a R$ 100 paga R$ 1,00 por mês e desdobra
+    /// 1:10 depois do sexto mês (cota a R$ 10, R$ 0,10 por mês). A soma crua
+    /// dá 6,60 (DY de 66%); na cota de hoje, 1,20 (12%).
+    #[test]
+    fn universe_yield_survives_a_split() {
+        let events = monthly(|i| if i < 6 { dec!(1.00) } else { dec!(0.10) });
+        // 1:10 é "DESDOBRAMENTO" de 900% na B3: cada cota vira dez.
+        let split = [stock_event(
+            "DESDOBRAMENTO",
+            date!(2026 - 05 - 20),
+            dec!(900),
+        )];
+        let today = date!(2026 - 11 - 30);
+        assert_eq!(dividends_12m(&events, &[], today), dec!(6.60));
+        assert_eq!(dividends_12m(&events, &split, today), dec!(1.20));
+        let mut fund = input(Kind::Fund, None, Some(&events));
+        fund.stock_events = &split;
+        let row = screen_row(&fund);
+        assert_eq!(row.dividends_12m, Some(dec!(1.20)));
+        assert_eq!(row.value(Indicator::DividendYield), Some(dec!(0.12)));
+        // Desdobramento anunciado que ainda não ficou ex: a cota de hoje ainda
+        // é a velha, nada muda.
+        let ahead = [stock_event(
+            "DESDOBRAMENTO",
+            date!(2026 - 12 - 15),
+            dec!(900),
+        )];
+        assert_eq!(dividends_12m(&events, &ahead, today), dec!(6.60));
+    }
+
+    #[test]
+    fn bonus_and_reverse_split_are_discounted_too() {
+        let today = date!(2026 - 11 - 30);
+        // Bonificação de 10%: R$ 1,10 por cota velha é R$ 1,00 por cota de hoje.
+        let events = [(date!(2026 - 03 - 10), dec!(1.10))];
+        let bonus = [stock_event("BONIFICACAO", date!(2026 - 04 - 01), dec!(10))];
+        assert_eq!(dividends_12m(&events, &bonus, today), dec!(1));
+        // Grupamento de 10 para 1 (multiplicador 0,1): R$ 0,10 por cota velha
+        // é R$ 1,00 por cota de hoje; o provento depois do grupamento fica.
+        let events = [
+            (date!(2026 - 03 - 10), dec!(0.10)),
+            (date!(2026 - 09 - 10), dec!(1.00)),
+        ];
+        let reverse = [stock_event("GRUPAMENTO", date!(2026 - 06 - 01), dec!(0.1))];
+        assert_eq!(dividends_12m(&events, &reverse, today), dec!(2));
+        // Outro rótulo (resgate, por exemplo) não mexe na cota.
+        let other = [stock_event("RESGATE", date!(2026 - 06 - 01), dec!(0.1))];
+        assert_eq!(dividends_12m(&events, &other, today), dec!(1.10));
     }
 
     fn figure(value: Decimal) -> Figure {
@@ -1238,6 +1327,7 @@ mod tests {
                 segment: Some("Motores".into()),
             },
             dividends,
+            stock_events: &[],
             total_shares: None,
             today: date!(2026 - 11 - 30),
         }
@@ -1437,6 +1527,31 @@ mod tests {
     }
 
     proptest! {
+        /// Sem evento em ações, a soma é a de sempre; um desdobramento 1:k
+        /// com data com antes de todos os proventos não muda nada (a cota
+        /// deles já é a de depois).
+        #[test]
+        fn a_split_before_every_payment_changes_nothing(
+            payments in proptest::collection::vec((0i64..360, 1i64..1_000_000), 0..24),
+            k in 2i64..=20,
+            before in 1i64..60,
+        ) {
+            let today = date!(2026 - 11 - 30);
+            let events: Vec<(Date, Decimal)> = payments
+                .iter()
+                .map(|(back, cents)| (today - Duration::days(*back), Decimal::new(*cents, 4)))
+                .collect();
+            let plain: Decimal = events.iter().map(|(_, rate)| *rate).sum();
+            prop_assert_eq!(dividends_12m(&events, &[], today), plain);
+            let first = events.iter().map(|(d, _)| *d).min().unwrap_or(today);
+            let split = [stock_event(
+                "DESDOBRAMENTO",
+                first - Duration::days(before),
+                Decimal::from((k - 1) * 100),
+            )];
+            prop_assert_eq!(dividends_12m(&events, &split, today), plain);
+        }
+
         #[test]
         fn liquidity_is_never_above_the_largest_day(days in proptest::collection::vec(0i64..1_000_000_000, 0..30), extra in 0usize..10) {
             let traded: Vec<Decimal> = days.iter().map(|d| Decimal::new(*d, 2)).collect();

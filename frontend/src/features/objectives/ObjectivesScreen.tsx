@@ -25,11 +25,13 @@ import { ObjectiveSheet } from "./ObjectiveSheet";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
 
 const FALLBACK_DEFAULTS: ObjectivesDefaults = {
+  monthly_contribution: 0,
   real_return_percent: 0,
   return_source: "fallback",
   inflation_percent: 0,
   inflation_source: "target",
   inflation_years: null,
+  cdi_year: null,
   reinvest_income: true,
   income_growth_percent: 0,
   income_yield_percent: 0,
@@ -276,7 +278,7 @@ function Projection({ objective, defaults, basis, onBasis }: Readonly<Projection
       <h4 className="objective-card__eta">
         {reachedByEstimate
           ? "Pela estimativa, a renda de hoje já cobre a meta; ela é marcada quando o recebido chegar lá."
-          : baseText(objective.projection)}
+          : baseText(objective.projection, money, income)}
       </h4>
       {curve && curve.points.length > 1 && (
         <>

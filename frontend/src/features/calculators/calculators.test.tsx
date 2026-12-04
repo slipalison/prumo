@@ -72,6 +72,11 @@ describe("Calculadoras (Planejar)", () => {
     expect(resultTitle()).toMatch(/^Neste cenário, em 20 anos o saldo é R\$ /);
   });
 
+  it("pré-preenche o aporte com o aporte médio dos objetivos (o dinheiro novo), uma definição só", async () => {
+    await openCalculator();
+    await waitFor(() => expect(plain(screen.getByLabelText<HTMLInputElement>("Aporte por mês").value)).toBe("R$ 1.500,00"));
+  });
+
   it.each(Object.keys(CALCULATORS) as CalculatorName[])(
     "%s abre com o título-pergunta e o resultado como primeiro painel, antes das premissas",
     async (name) => {

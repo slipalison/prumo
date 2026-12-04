@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  averageMonthlyContribution,
   durationText,
   futureValue,
   incomeByYield,
@@ -187,23 +186,5 @@ describe("número mágico", () => {
       expect(needed * yieldPerShare).toBeGreaterThanOrEqual(price - 1e-9);
       expect((needed - 1) * yieldPerShare).toBeLessThan(price);
     }
-  });
-});
-
-describe("aporte médio", () => {
-  const now = new Date("2026-11-25T12:00:00Z");
-  it("soma os últimos 12 meses e divide por 12", () => {
-    const list = [
-      { created_at: "2026-10-01T12:00:00Z", amount: 3000 },
-      { created_at: "2026-01-15T12:00:00Z", amount: 3000 },
-      // Há mais de um ano: fica fora.
-      { created_at: "2025-10-01T12:00:00Z", amount: 99_999 },
-    ];
-    expect(averageMonthlyContribution(list, now)).toBe(500);
-  });
-
-  it("sem aporte no período, nulo", () => {
-    expect(averageMonthlyContribution([], now)).toBeNull();
-    expect(averageMonthlyContribution([{ created_at: "2020-01-01T00:00:00Z", amount: 10 }], now)).toBeNull();
   });
 });

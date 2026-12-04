@@ -291,6 +291,14 @@ pago por US$ 100 de face (no TIPS, o preço real, como a corretora mostra).
 - **Estimativa** (`/income/summary`, fonte `us_treasury`): o cupom é contrato,
   então a estimativa é **o calendário dos próximos 12 meses** (não a média do
   passado), em reais pelo câmbio de hoje. O Bill não paga cupom e fica de fora.
+  O **líquido** da estimativa é **85% do bruto**: o cupom não tem retenção nos
+  EUA, mas paga 15% na declaração anual daqui (Lei 14.754/2023, art. 2º, § 1º;
+  `domain::tax::abroad::ANNUAL_RATE`, o mesmo que a apuração do exterior
+  cobra). Sem isso, a "renda líquida" do cupom (a que a meta de renda e as
+  estratégias usam) seria 100% enquanto a de uma ação americana já desconta os
+  30% de lá. O **recebido** continua sendo o que caiu na conta (no provento,
+  bruto = líquido): o imposto sai depois, na declaração, e a tela da estimativa
+  diz isso no ⓘ.
 - **Projeção** (`/income/projection`, grupo `us_treasuries`): o cupom parado
   até o **mês do vencimento**; depois, nada.
 - **Agenda**: o pagamento de cada cupom (da Renda) e o **vencimento** (tipo

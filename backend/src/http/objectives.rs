@@ -22,14 +22,15 @@ use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{today_in_brazil, ObjectiveKind, ProgressBasis, YearMonth};
 use crate::domain::objectives::{
-    annualize, average_monthly_contribution, cdi_net_annual, deflate, is_reached, month_label,
+    annualize, average_new_money, cdi_net_annual, deflate, is_reached, month_label, net_of_cdi_tax,
     percent_done, ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS,
     FALLBACK_REAL_RETURN,
 };
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
 use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::{
-    chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start, TargetBasis,
+    ceiling, chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start,
+    TargetBasis,
 };
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
 use crate::error::{ApiError, ApiResult};
@@ -42,8 +43,8 @@ use crate::projection::{
 };
 use crate::service::{self, PortfolioView};
 use crate::store::{
-    IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
-    StoreError,
+    ContributionFlows, IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner,
+    ObjectivePremises, StoreError,
 };
 
 /// Quantos itens o corpo de `/objectives/impact` aceita (o plano tem um por ativo).
@@ -310,10 +311,21 @@ pub struct ProjectionDto {
     months: Option<u32>,
     /// `AAAA-MM`, o mês estimado (só em `eta`).
     month: Option<String>,
+    /// Só em `unreachable`: onde a conta estaciona, em reais de hoje (o valor,
+    /// ou a renda por mês na meta de renda), abaixo da meta. `null` quando a
+    /// conta não tem teto (nada a faz crescer, ou a meta cresce mais rápido).
+    #[serde(with = "decimal_out::option")]
+    ceiling: Option<Decimal>,
 }
 
 impl ProjectionDto {
     fn new(eta: Eta, today: Date) -> Self {
+        Self::with_ceiling(eta, today, None)
+    }
+
+    /// `ceiling` é o teto da conta no cenário ([`ceiling`]); só sai em
+    /// `unreachable`.
+    fn with_ceiling(eta: Eta, today: Date, ceiling: Option<f64>) -> Self {
         let (state, months) = match eta {
             Eta::Reached => ("reached", None),
             Eta::In(months) => ("eta", Some(months)),
@@ -324,6 +336,10 @@ impl ProjectionDto {
             state,
             months,
             month: months.map(|m| month_label(today, m)),
+            ceiling: (eta == Eta::Unreachable)
+                .then_some(ceiling)
+                .flatten()
+                .map(|top| to_decimal(top, 2)),
         }
     }
 }
@@ -417,6 +433,12 @@ time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
 #[derive(Debug, Serialize)]
 pub struct DefaultsDto {
+    /// O aporte médio da carteira (o dinheiro novo dos últimos 12 meses, com
+    /// os proventos reinvestidos, o padrão): o mesmo número que um objetivo
+    /// de patrimônio sem aporte informado usa, e o que as calculadoras
+    /// pré-preenchem.
+    #[serde(with = "decimal_out")]
+    monthly_contribution: Decimal,
     #[serde(with = "decimal_out")]
     real_return_percent: Decimal,
     return_source: ReturnSource,
@@ -425,6 +447,8 @@ pub struct DefaultsDto {
     inflation_source: InflationSource,
     /// Os anos do Focus que entram na média da inflação.
     inflation_years: Option<[i32; 2]>,
+    /// O ano do Focus de onde veio o CDI da rentabilidade (`cdi_focus`).
+    cdi_year: Option<i32>,
     reinvest_income: bool,
     #[serde(with = "decimal_out")]
     income_growth_percent: Decimal,
@@ -480,11 +504,13 @@ struct Defaults {
     inflation: Decimal,
     inflation_source: InflationSource,
     inflation_years: Option<(i32, i32)>,
+    /// O ano do Focus de onde veio o CDI, em `CdiFocus`.
+    cdi_year: Option<i32>,
 }
 
 /// Tudo o que uma resposta precisa para avaliar objetivos — a carteira de
-/// agora, a estimativa de renda, o Focus, as premissas padrão e a média de
-/// aporte por classe —, cada coisa buscada uma vez só.
+/// agora, a estimativa de renda, o Focus, as premissas padrão e os fluxos do
+/// livro (o aporte médio) por classe —, cada coisa buscada uma vez só.
 struct Evaluator<'a> {
     state: &'a AppState,
     user: Uuid,
@@ -496,7 +522,7 @@ struct Evaluator<'a> {
     income: PortfolioIncome,
     outlook: Outlook,
     defaults: Option<Defaults>,
-    averages: HashMap<Option<AssetClass>, Decimal>,
+    flows: HashMap<Option<AssetClass>, ContributionFlows>,
     entries: Option<Vec<crate::domain::income::Entry>>,
 }
 
@@ -517,7 +543,7 @@ impl<'a> Evaluator<'a> {
             income,
             outlook,
             defaults: None,
-            averages: HashMap::new(),
+            flows: HashMap::new(),
             entries: None,
         })
     }
@@ -526,8 +552,11 @@ impl<'a> Evaluator<'a> {
     ///
     /// Rentabilidade: a do Desempenho (cota da carteira, 12 meses, anualizada,
     /// com pelo menos 6 meses de série) descontado o IPCA do mesmo período;
-    /// senão o CDI de hoje líquido de IR descontada a inflação padrão; senão o
-    /// padrão do Prumo.
+    /// senão o CDI líquido de IR descontada a inflação padrão — o CDI que o
+    /// Focus espera no último ano publicado ou, sem Focus, o de hoje; senão o
+    /// padrão do Prumo. O CDI de hoje parado por décadas é premissa frágil: a
+    /// Selic de um ciclo alto não dura o prazo de um objetivo (proposta
+    /// § 2.4, P2).
     async fn defaults(&mut self) -> ApiResult<Defaults> {
         if let Some(found) = self.defaults {
             return Ok(found);
@@ -549,18 +578,26 @@ impl<'a> Evaluator<'a> {
                 let ipca = self.outlook.ipca_between(w.from, w.to).unwrap_or(expected);
                 deflate(annual, to_decimal(ipca, 6))
             });
-        let (real, source) = if let Some(real) = measured {
-            (real, ReturnSource::Performance)
-        } else {
-            match self
-                .outlook
+        let expected = to_decimal(expected, 6);
+        let focus_cdi = self.outlook.focus.long_run_cdi().and_then(|(cdi, year)| {
+            let real = deflate(net_of_cdi_tax(to_decimal(cdi, 6)), expected)?;
+            Some((real, year))
+        });
+        let today_cdi = || {
+            self.outlook
                 .cdi_series
                 .last()
                 .and_then(|(_, rate)| cdi_net_annual(*rate))
-                .and_then(|net| deflate(net, to_decimal(expected, 6)))
-            {
-                Some(real) => (real, ReturnSource::CdiNet),
-                None => (FALLBACK_REAL_RETURN, ReturnSource::Fallback),
+                .and_then(|net| deflate(net, expected))
+        };
+        let (real, source, cdi_year) = if let Some(real) = measured {
+            (real, ReturnSource::Performance, None)
+        } else if let Some((real, year)) = focus_cdi {
+            (real, ReturnSource::CdiFocus, Some(year))
+        } else {
+            match today_cdi() {
+                Some(real) => (real, ReturnSource::CdiNet, None),
+                None => (FALLBACK_REAL_RETURN, ReturnSource::Fallback, None),
             }
         };
         let found = Defaults {
@@ -569,26 +606,34 @@ impl<'a> Evaluator<'a> {
             inflation: inflation.percent,
             inflation_source: inflation.source,
             inflation_years: inflation.years,
+            cdi_year,
         };
         self.defaults = Some(found);
         Ok(found)
     }
 
-    /// A média mensal do que foi comprado nos últimos 12 meses, no total ou
-    /// numa classe.
-    async fn average(&mut self, class: Option<AssetClass>) -> ApiResult<Decimal> {
-        if let Some(found) = self.averages.get(&class) {
-            return Ok(*found);
+    /// O aporte médio (o dinheiro novo dos últimos 12 meses), no total ou
+    /// numa classe. `reinvest` diz se os proventos recebidos saem da conta
+    /// (a premissa do objetivo; ver `average_new_money`).
+    async fn average(&mut self, class: Option<AssetClass>, reinvest: bool) -> ApiResult<Decimal> {
+        if !self.flows.contains_key(&class) {
+            let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
+            let flows = self
+                .state
+                .store
+                .contribution_flows(&self.scope, class, since)
+                .await?;
+            self.flows.insert(class, flows);
         }
-        let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
-        let (buys, first) = self
-            .state
-            .store
-            .buys_since(&self.scope, class, since)
-            .await?;
-        let average = average_monthly_contribution(&buys, first, self.today);
-        self.averages.insert(class, average);
-        Ok(average)
+        let flows = self.flows.get(&class).ok_or_else(ApiError::internal)?;
+        Ok(average_new_money(
+            &flows.buys,
+            &flows.withdrawals,
+            &flows.income,
+            flows.first_buy,
+            self.today,
+            reinvest,
+        ))
     }
 
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
@@ -625,9 +670,13 @@ impl<'a> Evaluator<'a> {
             ObjectiveKind::ClassValue => objective.asset_class,
             _ => None,
         };
+        let reinvest_income = p.reinvest_income.unwrap_or(true);
         let (monthly_contribution, contribution_source) = match p.monthly_contribution {
             Some(informed) => (informed, ContributionSource::Informed),
-            None => (self.average(class).await?, ContributionSource::Ledger),
+            None => (
+                self.average(class, reinvest_income).await?,
+                ContributionSource::Ledger,
+            ),
         };
         let defaults = self.defaults().await?;
         let (real_return_percent, return_source) = match p.real_return {
@@ -657,7 +706,7 @@ impl<'a> Evaluator<'a> {
             return_source,
             inflation_percent,
             inflation_source,
-            reinvest_income: p.reinvest_income.unwrap_or(true),
+            reinvest_income,
             reinvest_source: informed(p.reinvest_income.is_some()),
             income_growth_percent: p.income_growth.unwrap_or(Decimal::ZERO),
             income_growth_source: informed(p.income_growth.is_some()),
@@ -757,9 +806,16 @@ impl<'a> Evaluator<'a> {
         let start = assumptions.start();
         let target = to_f64(objective.target);
         let eta = |scenario, basis| months_to(start, target, measure, &premises, scenario, basis);
+        let projection = |scenario, basis| {
+            ProjectionDto::with_ceiling(
+                eta(scenario, basis),
+                self.today,
+                ceiling(start, measure, &premises, scenario),
+            )
+        };
         let pair = |scenario| ScenarioDto {
-            nominal: ProjectionDto::new(eta(scenario, TargetBasis::Nominal), self.today),
-            today: ProjectionDto::new(eta(scenario, TargetBasis::Today), self.today),
+            nominal: projection(scenario, TargetBasis::Nominal),
+            today: projection(scenario, TargetBasis::Today),
         };
         let horizon = chart_horizon(&[
             eta(Scenario::Base, TargetBasis::Nominal),
@@ -782,7 +838,7 @@ impl<'a> Evaluator<'a> {
                 high_today: to_decimal(p.today[2], 2),
             })
             .collect();
-        dto.projection = ProjectionDto::new(eta(Scenario::Base, TargetBasis::Nominal), self.today);
+        dto.projection = projection(Scenario::Base, TargetBasis::Nominal);
         dto.scenarios = Some(ScenariosDto {
             pessimistic: pair(Scenario::Pessimistic),
             base: pair(Scenario::Base),
@@ -802,12 +858,15 @@ impl<'a> Evaluator<'a> {
 
     async fn defaults_dto(&mut self) -> ApiResult<DefaultsDto> {
         let d = self.defaults().await?;
+        let monthly_contribution = self.average(None, true).await?;
         Ok(DefaultsDto {
+            monthly_contribution,
             real_return_percent: d.real_return,
             return_source: d.return_source,
             inflation_percent: d.inflation,
             inflation_source: d.inflation_source,
             inflation_years: d.inflation_years.map(|(a, b)| [a, b]),
+            cdi_year: d.cdi_year,
             reinvest_income: true,
             income_growth_percent: Decimal::ZERO,
             income_yield_percent: net_yield_percent(
@@ -1021,14 +1080,16 @@ pub async fn impact(
             value: to_f64(after),
             ..assumptions.start()
         };
+        let premises = assumptions.premises();
         let eta = months_to(
             start,
             to_f64(objective.target),
             Measure::Value,
-            &assumptions.premises(),
+            &premises,
             Scenario::Base,
             TargetBasis::Nominal,
         );
+        let top = ceiling(start, Measure::Value, &premises, Scenario::Base);
         entries.push(ImpactEntryDto {
             id: objective.id,
             kind: objective.kind,
@@ -1039,7 +1100,7 @@ pub async fn impact(
             percent_before: percent_done(current, objective.target),
             percent_after: percent_done(after, objective.target),
             assumptions,
-            projection: ProjectionDto::new(eta, evaluator.today),
+            projection: ProjectionDto::with_ceiling(eta, evaluator.today, top),
         });
     }
     Ok(Json(ImpactDto {

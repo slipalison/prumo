@@ -90,7 +90,7 @@ describe("Objetivos (Planejar)", () => {
           reinvest_income: false,
           reinvest_source: "informed",
         },
-        projection: { state: "beyond", months: null, month: null },
+        projection: { state: "beyond", months: null, month: null, ceiling: null },
       }),
     ]);
     const first = await screen.findByRole("article", { name: "Patrimônio total" });
@@ -145,7 +145,7 @@ describe("Objetivos (Planejar)", () => {
       sampleIncomeObjective({
         id: "o-renda-2",
         income_mode: "floor",
-        projection: { state: "reached", months: null, month: null },
+        projection: { state: "reached", months: null, month: null, ceiling: null },
       }),
     ]);
     const card = await screen.findByRole("article", { name: "Renda mensal (média)" });
@@ -189,7 +189,7 @@ describe("Objetivos (Planejar)", () => {
   });
 
   it("diz quando a conta não chega à meta, sem ponto de cruzamento no desenho", async () => {
-    const unreachable = { state: "unreachable", months: null, month: null } as const;
+    const unreachable = { state: "unreachable", months: null, month: null, ceiling: null } as const;
     await openObjectives([
       sampleObjective({
         projection: unreachable,
@@ -219,7 +219,7 @@ describe("Objetivos (Planejar)", () => {
     await user.click(await screen.findByRole("button", { name: "Novo objetivo" }));
     const dialog = await screen.findByRole("dialog", { name: "Novo objetivo" });
     expect(within(dialog).getByRole("button", { name: "Criar objetivo" })).toBeDisabled();
-    expect(within(dialog).getByText(/A conta usa a média real das suas compras nos últimos 12 meses/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Padrão: 5,10%: a da sua carteira em Desempenho/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Padrão: 4,25%: o IPCA esperado pelo Focus/)).toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: "Meta" }), "100000000");

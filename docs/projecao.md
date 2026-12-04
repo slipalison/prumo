@@ -165,8 +165,28 @@ provento nenhum, o piso fica em zero e a resposta diz que não chega.
 A data é o primeiro mês em que o que o objetivo mede chega à meta (até 100
 anos). `reached` quando o mês de hoje já chega (na meta de renda, pela
 estimativa: a conquista só vale com o recebido); `unreachable` quando a
-distância até a meta não diminui em 100 anos (nada faz a conta andar);
-`beyond` quando diminui mas não chega.
+conta **estaciona** abaixo da meta ou quando a distância até ela não diminui
+em 100 anos (nada faz a conta andar); `beyond` quando chega, mas depois de 100
+anos.
+
+**A conta que estaciona** (`goal::ceiling`). As duas medidas seguem
+`x[m] = a·x[m−1] + b` com `b ≥ 0`: o valor com `a = 1 + i` (a taxa real
+mensal) e `b` = aporte; a renda com `a = 1 + g_m + (reinveste ? y/12 : 0)` e
+`b = aporte × y/12`. Com `a < 1` (rentabilidade real negativa, proventos
+encolhendo) a sequência converge para `b ÷ (1 − a)` sem nunca passar dele, e o
+maior valor que ela alcança é `max(x[0], b ÷ (1 − a))`; com `a = 1` e `b = 0`, ou
+partindo de zero sem aporte, fica parada em `x[0]`; no resto, cresce sem limite.
+No piso, o teto é o da renda × o peso do pior mês do calendário (o menor mês
+de uma janela de 12 nunca passa dele). Se o teto fica abaixo da meta em reais de
+hoje (na leitura `today`, ou na `nominal` com inflação ≤ 0, quando a meta não
+encolhe), a resposta é `unreachable` com o teto em `ceiling` ("a conta estaciona
+em R$ X, abaixo da meta"), em vez de `beyond` ("leva mais de 100 anos"), que
+prometia uma data que não existe. Exemplo fictício, o que acontece depois de um
+ano ruim (a premissa padrão é a rentabilidade de 12 meses): R$ 250.000, R$ 2.400
+por mês, −8% real ao ano → o valor converge para `2.400 ÷ (1 − 0,92^(1/12)) =
+R$ 346.601,30`; a meta de R$ 1 milhão nunca chega (teste
+`a_stalled_path_is_unreachable`). Na leitura `nominal` com inflação positiva a
+meta encolhe em reais de hoje e pode chegar ao teto: aí a data existe e vale.
 
 **Cenários:** o pessimista e o otimista somam `∓ amplitude` à rentabilidade
 real e ao crescimento dos proventos (padrão: 2 pontos ao ano). O valor só
@@ -189,13 +209,59 @@ o valor usado e de onde veio:
 
 | Premissa | Padrão | De onde vem o padrão |
 |---|---|---|
-| Aporte por mês (reais de hoje) | a média do livro | as compras (`buy`) dos últimos 12 meses ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe |
-| Rentabilidade real ao ano | a do Desempenho, real | a rentabilidade da carteira em Desempenho (cotas, 12 meses, anualizada, com 6 meses de série pelo menos), descontado o IPCA medido no mesmo período (`(1 + n) ÷ (1 + i) − 1`); sem série, o CDI de hoje menos 15% de IR descontada a inflação padrão; sem nada, 4% ao ano (convenção do Prumo, não previsão) |
+| Aporte por mês (reais de hoje) | o dinheiro novo do livro | a média do **dinheiro novo** dos últimos 12 meses (abaixo), da classe no objetivo de classe |
+| Rentabilidade real ao ano | a do Desempenho, real | a rentabilidade da carteira em Desempenho (cotas, 12 meses, anualizada, com 6 meses de série pelo menos), descontado o IPCA medido no mesmo período (`(1 + n) ÷ (1 + i) − 1`); sem série, o CDI menos 15% de IR descontada a inflação padrão — o CDI que o **Focus** espera no fim do último ano publicado (meta Selic − 0,10) ou, sem Focus, o de hoje; sem nada, 4% ao ano (convenção do Prumo, não previsão) |
 | Inflação ao ano | Focus | a inflação de longo prazo do Focus (acima); sem Focus, o IPCA dos últimos 12 meses; sem ele, a meta de 3% |
 | Reinvestir os proventos | sim | — |
 | Crescimento real dos proventos ao ano | 0% | sem crescimento real: os proventos só acompanham a inflação |
 | Rendimento do dinheiro novo ao ano | o da carteira | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira) |
 | Amplitude dos cenários | 2 pontos ao ano | — |
+
+**A reserva pelo CDI usa o Focus** (`ReturnSource::CdiFocus`, `Focus::long_run_cdi`).
+Quando a carteira ainda não tem 6 meses de série, a rentabilidade padrão é a da
+renda fixa: CDI líquido de 15% de IR, descontada a inflação. O CDI de hoje,
+parado por até 100 anos, é premissa frágil: a Selic de um ciclo alto não dura o
+prazo de um objetivo. Por isso o padrão usa o CDI que o Focus espera no fim do
+**último ano** que ele publica (a meta Selic daquele ano menos 0,10 ponto, a
+mesma folga do caminho do CDI acima) e só cai no CDI de hoje sem Focus no banco.
+Exemplo fictício (R$ 250.000 → R$ 1 milhão, R$ 2.400 por mês, inflação de
+4,25%): CDI de hoje de 14,89% → 12,66% líquido → **8,06% real**, 123 meses; com
+a Selic de 10% no último ano do Focus → CDI de 9,9% → **4,0% real**, 174 meses.
+A tela diz o ano ("o CDI que o Focus do Banco Central espera para o fim de 2029").
+
+**O aporte médio é dinheiro novo, não compra bruta** (`average_new_money` em
+`domain/objectives.rs`, os fluxos em `Store::contribution_flows`):
+
+```text
+dinheiro novo = Σ compras − Σ retiradas − (reinveste ? Σ proventos : 0)
+aporte médio  = max(dinheiro novo, 0) ÷ meses
+```
+
+- **Compras**: o lançamento `buy`, valor mais taxas no câmbio do lançamento.
+  Saldo inicial, bonificação, ajuste e transferência entre carteiras não são
+  dinheiro que a pessoa pôs.
+- **Retiradas**: venda e resgate (valor menos taxas) e amortização, os mesmos
+  fluxos do Desempenho, mais o provento do tipo amortização (devolve capital;
+  o que já tem a amortização do livro no mesmo ativo e dia não conta duas vezes).
+- **Proventos**: os líquidos recebidos, pela data de pagamento, sem a
+  estimativa. Só saem da conta com "reinvestir" ligado (o padrão): aí a
+  rentabilidade real é a **total**, com o provento dentro (a cota do
+  Desempenho), e a compra feita com ele não pode contar de novo como aporte.
+  Sem reinvestir, a conta do valor já tira o rendimento da taxa e o provento
+  não é descontado.
+- **Meses**: o que caiu nos últimos 12 meses ÷ os meses desde a primeira compra
+  (de 1 a 12, em meses de 30 dias arredondados para cima). Piso em zero: quem
+  tirou mais do que pôs tem aporte zero (a projeção não modela retirada).
+
+Por que: somar compras brutas conta como dinheiro novo o giro (vendeu X,
+comprou Y) e o provento reinvestido, que a rentabilidade total já conta. No
+contraexemplo fictício, carteira de R$ 200.000 com R$ 24.000 do bolso no ano,
+R$ 12.000 de proventos reinvestidos e uma troca de R$ 24.000: o livro tem
+R$ 60.000 de compras (**R$ 5.000 por mês**), mas o dinheiro novo é **R$ 2.000
+por mês** (R$ 3.000 sem reinvestir). Para R$ 1 milhão em reais de hoje a 5%
+real, isso é **110 meses contra 190**: a média bruta prometia a meta quase sete
+anos antes. Teste: `new_money_is_buys_minus_sells_minus_income` e a
+propriedade "trocar um ativo por outro de mesmo valor não muda o aporte médio".
 
 Faixas aceitas (as mesmas do `check` da tabela): rentabilidade de −50% a 50%,
 inflação de −10% a 50%, crescimento de −50% a 50%, rendimento de 0% a 50%,
@@ -232,11 +298,22 @@ mai/2032 (pessimista, −2%).
 A meta de renda mensal (`kind = monthly_income`, uma por pessoa) aparece em
 `GET /objectives` com a projeção e as premissas e se edita por
 `PATCH /objectives/{id}` (o modo `income_mode`, a meta, as premissas); a tela
-Renda continua com `/income/goal`, que agora diz o `mode`. O progresso no
-**piso** usa o recebido dos 12 meses **fechados** antes do mês de hoje (o mês
-corrente ainda tem pagamento por vir); sem nada recebido neles, a estimativa
-da Renda × o peso do pior mês do calendário da carteira, marcada como
-estimativa. Só o recebido conquista a meta, nos dois modos. Trocar o modo
+Renda continua com `/income/goal`, que agora diz o `mode`. O progresso, nos
+**dois** modos, usa o recebido dos 12 meses **fechados** antes do mês de hoje
+(o mês corrente ainda tem pagamento por vir): na **média**, a soma deles ÷ 12;
+no **piso**, o menor deles. Sem nada recebido neles, a estimativa da Renda (na
+média) ou ela × o peso do pior mês do calendário da carteira (no piso),
+marcada como estimativa.
+
+Por que fechados também na média: a janela antiga terminava no mês de hoje. No
+começo do mês ele ainda não recebeu quase nada e o mesmo mês do ano passado já
+saiu da janela, e o progresso virava uma serra de até 1/12. Exemplo fictício,
+R$ 500 todo dia 15: no dia 4, 11 pagamentos, média **R$ 458,33** (91,7% da
+meta); no dia 20, **R$ 500,00**; no dia 4 do mês seguinte, R$ 458,33 de novo.
+Pelos meses fechados é R$ 500,00 o mês inteiro (teste
+`income_average_ignores_the_open_month`, em `progress.rs`). "Recebido em 12
+meses" e a média mensal do topo da Renda continuam com o mês de hoje: o que
+mudou é só o número da meta. Só o recebido conquista a meta, nos dois modos. Trocar o modo
 apaga a data de conquista (o que a meta mede mudou), como trocar o valor.
 
 O impacto do aporte (`POST /objectives/impact`, no Aportar) usa a mesma
@@ -249,8 +326,10 @@ Em **Planejar**, uma página por calculadora (`frontend/src/features/calculators
 quatro contas puras, feitas **no navegador** (a regra em `frontend/src/lib/calculators.ts`,
 com teste; nenhum dado vai ao servidor). Todas são **cenário com premissas à vista
 e editáveis**, rotuladas assim na tela, nunca promessa. O que vem pré-preenchido é o
-patrimônio (`GET /portfolio`), o aporte médio dos últimos 12 meses (`GET /contributions`,
-soma dos aportes ÷ 12) e o rendimento líquido da carteira (`GET /objectives`,
+patrimônio (`GET /portfolio`), o aporte médio (`GET /objectives`,
+`defaults.monthly_contribution`: o mesmo dinheiro novo dos objetivos, acima, uma
+definição só; antes as calculadoras somavam os aportes registrados ÷ 12, outro
+número para a mesma pergunta) e o rendimento líquido da carteira (`GET /objectives`,
 `defaults.income_yield_percent`); a pessoa troca qualquer um, e o que ela trocou
 deixa de seguir o pré-preenchimento. Cada página tem por título a pergunta que
 a calculadora responde ("De quanto é a sua reserva de emergência?") e o

@@ -9,7 +9,7 @@ export type ObjectiveKind = "net_worth" | "class_value" | "monthly_income";
 export type IncomeMode = "average" | "floor";
 
 /** De onde veio a rentabilidade real usada na conta. */
-export type ReturnSource = "informed" | "performance" | "cdi_net" | "fallback";
+export type ReturnSource = "informed" | "performance" | "cdi_focus" | "cdi_net" | "fallback";
 
 /** De onde veio o aporte mensal usado na conta. */
 export type ContributionSource = "informed" | "ledger";
@@ -64,6 +64,11 @@ export type Projection = {
   months: number | null;
   /** `AAAA-MM`, só em `eta`. */
   month: string | null;
+  /**
+   * Só em `unreachable`: onde a conta estaciona, em reais de hoje (o valor, ou a
+   * renda por mês na meta de renda), abaixo da meta; `null` sem teto.
+   */
+  ceiling: number | null;
 };
 
 /** A data de um cenário com a meta lida dos dois jeitos. */
@@ -124,12 +129,16 @@ export type Objective = {
 };
 
 export type ObjectivesDefaults = {
+  /** O aporte médio da carteira: o dinheiro novo dos últimos 12 meses (o mesmo dos objetivos). */
+  monthly_contribution: number;
   real_return_percent: number;
   return_source: ReturnSource;
   inflation_percent: number;
   inflation_source: InflationSource;
   /** Os anos do Focus na média da inflação. */
   inflation_years: [number, number] | null;
+  /** O ano do Focus de onde veio o CDI da rentabilidade (`cdi_focus`). */
+  cdi_year: number | null;
   reinvest_income: boolean;
   income_growth_percent: number;
   /** O rendimento líquido da carteira de hoje. */

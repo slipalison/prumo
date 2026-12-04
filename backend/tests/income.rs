@@ -926,10 +926,12 @@ async fn income_goal_crud_and_progress(env: &Env, dir: &tempfile_dir::Dir) {
     post(
         &me.router,
         "/api/v1/income",
-        json!({ "asset_id": asset, "kind": "reit_income", "pay_date": days_from_today(-3), "amount_per_unit": 36, "quantity": 10 }),
+        json!({ "asset_id": asset, "kind": "reit_income", "pay_date": days_from_today(-35), "amount_per_unit": 36, "quantity": 10 }),
     )
     .await;
-    // 360 reais em 12 meses = 30 por mês, acima da meta de 25.
+    // 360 reais nos 12 meses fechados = 30 por mês, acima da meta de 25. A
+    // meta lê só meses fechados: 35 dias atrás cai sempre num mês que já
+    // terminou (o mês de hoje ainda tem pagamento por vir).
     let summary = get(&me.router, "/api/v1/income/summary").await;
     let goal = &summary.body["goal"];
     assert_eq!(goal["basis"], "received");

@@ -233,26 +233,3 @@ export function magicNumber(price: number, monthlyYield: number, owned: number |
   const missing = Math.max(0, needed - Math.floor(owned));
   return { needed, owned, missing, cost: missing * price };
 }
-
-// ---------------------------------------------------------------------------
-// Pré-preenchimento
-// ---------------------------------------------------------------------------
-
-/**
- * O aporte médio por mês dos últimos 12 meses (a soma dos aportes feitos de
- * `since` até `now`, dividida por 12); `null` sem aporte nesse período.
- */
-export function averageMonthlyContribution(
-  contributions: ReadonlyArray<{ created_at: string; amount: number }>,
-  now: Date,
-): number | null {
-  const since = new Date(now);
-  since.setFullYear(since.getFullYear() - 1);
-  const total = contributions
-    .filter((c) => {
-      const at = new Date(c.created_at);
-      return at >= since && at <= now;
-    })
-    .reduce((sum, c) => sum + c.amount, 0);
-  return total > 0 ? Math.round((total / 12) * 100) / 100 : null;
-}

@@ -6,8 +6,9 @@
 //!   da noite do próprio pregão; antes disso, 404.
 //! - **A página do emissor** (`sistemaswebb3-listados`), a mesma dos proventos
 //!   automáticos e dos fundamentos: na companhia, o código CVM, o total de
-//!   ações, o nome de pregão e os proventos em dinheiro de ~12 meses; no fundo,
-//!   o número de cotas, o nome e os proventos.
+//!   ações, o nome de pregão, os proventos em dinheiro de ~12 meses e os
+//!   eventos em ações (bonificação, desdobramento, grupamento); no fundo, o
+//!   número de cotas, o nome, os proventos e os eventos em ações.
 
 use std::io::{Cursor, Read};
 use std::time::Duration;
@@ -146,7 +147,8 @@ fn text<'a>(value: Option<&'a serde_json::Value>, name: &str) -> Option<&'a str>
 /// Lê a página do emissor (companhia ou fundo).
 pub fn parse_facts(issuer: &str, venue: &'static str, value: &serde_json::Value) -> IssuerFacts {
     let item = single(value);
-    let cash = parse_supplement(issuer, value).cash;
+    let supplement = parse_supplement(issuer, value);
+    let (cash, stock) = (supplement.cash, supplement.stock);
     let name = |field: &str| text(item, field).map(|n| n.chars().take(80).collect::<String>());
     if venue == "fund" {
         IssuerFacts {
@@ -157,6 +159,7 @@ pub fn parse_facts(issuer: &str, venue: &'static str, value: &serde_json::Value)
                 .filter(|q| q.is_sign_positive() && !q.is_zero()),
             cvm_code: None,
             cash,
+            stock,
         }
     } else {
         let info = parse_issuer(value);
@@ -166,6 +169,7 @@ pub fn parse_facts(issuer: &str, venue: &'static str, value: &serde_json::Value)
             total_shares: info.total_shares,
             cvm_code: info.cvm_code,
             cash,
+            stock,
         }
     }
 }
@@ -233,6 +237,24 @@ mod tests {
         assert_eq!(facts.total_shares, Some(dec!(1000000)));
         assert_eq!(facts.cash.len(), 1);
         assert_eq!(facts.cash[0].rate, dec!(0.5));
+        assert!(facts.stock.is_empty());
+    }
+
+    #[test]
+    fn the_stock_events_are_kept_for_the_yield() {
+        let page = json!({
+            "fund": "FII FICTICIO",
+            "quantity": "20.000",
+            "cashDividends": [],
+            "stockDividends": [{
+                "isinCode": "BRFAKECTF007", "label": "DESDOBRAMENTO", "factor": "900,00000000000",
+                "lastDatePrior": "10/06/2026", "approvedOn": "01/06/2026"
+            }]
+        });
+        let facts = parse_facts("FAKE", "fund", &page);
+        assert_eq!(facts.stock.len(), 1);
+        assert_eq!(facts.stock[0].label, "DESDOBRAMENTO");
+        assert_eq!(facts.stock[0].factor, dec!(900));
     }
 
     #[test]
@@ -247,6 +269,7 @@ mod tests {
             }]
         });
         let facts = parse_facts("FAKE", "fund", &page);
+        assert!(facts.stock.is_empty());
         assert_eq!(facts.trading_name.as_deref(), Some("FII FICTICIO"));
         assert_eq!(facts.total_shares, Some(dec!(2000)));
         assert_eq!(facts.cvm_code, None);

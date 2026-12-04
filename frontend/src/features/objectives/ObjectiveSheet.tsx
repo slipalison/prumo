@@ -17,7 +17,7 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent, parseDecimal } from "../../lib/format";
-import { formatPoints, inflationSourceText, objectiveName, percentToField, RETURN_DEFAULT_TEXT } from "../../lib/objectives";
+import { formatPoints, inflationSourceText, objectiveName, percentToField, returnDefaultText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 
 /** As taxas que a folha aceita, em % ao ano (os mesmos limites do servidor). */
@@ -61,6 +61,18 @@ type ObjectiveSheetProps = {
  * premissa começa no padrão (a folha diz qual e de onde vem) e quem quiser
  * trocar digita a sua. Campo vazio volta ao padrão.
  */
+
+/** De onde vem o aporte da conta, dito embaixo do interruptor. */
+function contributionHint(own: boolean, keepIncome: boolean): string {
+  if (own) {
+    return "A conta usa o valor abaixo, corrigido pela inflação a cada mês.";
+  }
+  if (keepIncome) {
+    return "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas.";
+  }
+  return "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos, que a rentabilidade já conta.";
+}
+
 export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGoal }: Readonly<ObjectiveSheetProps>) {
   const ids = {
     kind: useId(),
@@ -122,7 +134,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
   const error = create.error ?? update.error;
 
   const defaultHint: Record<RateKey, string> = {
-    real_return: `${formatPercent(defaults.real_return_percent, 2)}: ${RETURN_DEFAULT_TEXT[defaults.return_source]}`,
+    real_return: `${formatPercent(defaults.real_return_percent, 2)}: ${returnDefaultText(defaults.return_source, defaults.cdi_year)}`,
     inflation: `${formatPercent(defaults.inflation_percent, 2)}: ${inflationSourceText(defaults.inflation_source, defaults)}`,
     income_growth: `${formatPercent(defaults.income_growth_percent, 2)}: sem crescimento real`,
     income_yield: `${formatPercent(defaults.income_yield_percent, 2)}: o da carteira de hoje (num objetivo de classe, o da classe)`,
@@ -252,11 +264,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           <div className="switch-row">
             <label htmlFor={ids.ownContribution} className="switch-row__label">
               Informar o meu aporte{" "}
-              <span className="field__hint">
-                {ownContribution
-                  ? "A conta usa o valor abaixo, corrigido pela inflação a cada mês."
-                  : "A conta usa a média real das suas compras nos últimos 12 meses, do livro."}
-              </span>
+              <span className="field__hint">{contributionHint(ownContribution, keepIncome)}</span>
             </label>
             <input
               id={ids.ownContribution}
