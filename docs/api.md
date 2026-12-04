@@ -146,7 +146,7 @@ estão na seção dela):
 | `GET /transactions`, `/contributions` | os dela | os de todas, com `portfolio_id` |
 | `GET /cash` | o caixa dela (`portfolios.cash_since`) | a soma dos caixas (cada um cortado em zero na própria carteira); `since` = o mais antigo; `recent[].portfolio_id` |
 | `GET /history/allocation` | metas e histórico dela | a soma, sem meta |
-| `POST /plans`, `POST /contributions`, `PUT /goals`, `GET`/`PUT /settings/allocation`, escrita em `/assets` e `/transactions`, `POST /transfers`, importação da B3 | na carteira | `422 portfolio_required` |
+| `POST /plans`, `POST /plans/paths`, `POST /contributions`, `PUT /goals`, `GET`/`PUT /settings/allocation`, escrita em `/assets` e `/transactions`, `POST /transfers`, importação da B3 | na carteira | `422 portfolio_required` |
 
 O ativo de cada linha de `/portfolio` ganha:
 
@@ -3663,8 +3663,7 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
       "target_date": "2030-12",
       "missing": 58800.0,
       "income_received_closed": null,
-      "income_capacity_12m": null,
-      "income_months": null,
+      "income_capacity": null,
       "status": "active",
       "achieved_at": null,
       "created_at": "2026-11-25T12:00:00Z",
@@ -3707,18 +3706,20 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
 - `target_date`: o prazo desejado (`AAAA-MM`) ou `null`. Com ele,
   [`GET /objectives/{id}/need`](#get-apiv1objectivesidneed) diz quanto aportar
   por mês para chegar lá.
-- `missing`: quanto falta, em reais de hoje (por mês na meta de renda): a meta
-  menos o ponto de partida da projeção (`assumptions.starting_value`; na
-  renda, `starting_income` na média, ou o pior mês dele pelo calendário da
-  carteira no piso). Zero quando passou da meta e no concluído.
-- `income_received_closed` e `income_capacity_12m`: só na meta de renda, no
-  modo dela. O primeiro é o recebido nos 12 meses fechados (a média por mês,
-  ou o menor mês; `null` no piso sem nada recebido). O segundo é o que a
-  carteira de hoje paga **se repetir os 12 meses** (a estimativa da Renda, ou
-  o pior mês dela). A tela mostra os "faltam" de cada base com o nome.
-- `income_months`: só na meta de renda todo mês, a renda de partida em cada mês
-  do calendário, de janeiro a dezembro (a média × o peso do mês na carteira):
-  de onde saem "meses que chegam à meta" e "abaixo da meta".
+- `missing`: quanto falta, em reais de hoje, centavo para cima. No valor e na
+  classe, a meta menos `assumptions.starting_value`. Na meta de renda, por
+  mês, é `income_capacity.missing`: a meta menos a capacidade do cenário (a
+  média de até 5 anos) no modo dela (a renda média, ou o menor mês). Uma conta
+  só: a mesma de `GET /objectives/{id}/need` e de Estratégias. Zero quando
+  passou da meta e no concluído.
+- `income_received_closed`: só na meta de renda, no modo dela, o recebido nos
+  12 meses fechados (a média por mês, ou o menor mês; `null` no piso sem nada
+  recebido).
+- `income_capacity`: só na meta de renda ativa (`null` no resto), a capacidade
+  da carteira de hoje nas duas bases, com os 12 meses ao lado (`monthly_12m`,
+  `floor_12m`, `missing_12m`) e os 12 meses do calendário (`months`, de onde
+  saem "meses que chegam à meta" e "abaixo da meta"). Formato em
+  ["`GET /api/v1/objectives`: o que a estratégia soma"](#get-apiv1objectives-o-que-a-estratégia-soma).
 - `premises`: **o que a pessoa informou** (`null` = o padrão); o que a conta
   usou está em `assumptions`, com a fonte de cada número.
 - `projection`: o cenário base com a meta em reais da época (a data
@@ -5608,8 +5609,10 @@ ser da carteira (`404` se não for).
 
 Consulta (tudo opcional):
 
-- `deadline=AAAA-MM`: o prazo da conta inversa. Não é gravado. O mês de hoje
-  ou antes responde `422 deadline_in_the_past`. Sem ele,
+- `deadline=AAAA-MM`: o prazo da conta inversa, "só para ver" (não é gravado).
+  O mês de hoje ou antes responde `422 deadline_in_the_past`; outro formato,
+  `422 validation_failed`. Sem ele vale o prazo guardado no objetivo
+  (`target_date`), como no `GET /objectives/{id}/need`; sem prazo nenhum,
   `required_contribution` vem `null`.
 - `amount`: o aporte de hoje dos efeitos `goal_effect_once`. O padrão é o
   aporte das premissas.
@@ -5623,6 +5626,7 @@ Consulta (tudo opcional):
 {
   "objective": { "id": "…", "kind": "monthly_income", "asset_class": null, "income_mode": "average", "target": 500.0, "achieved": false },
   "today": "2026-12-04", "amount": 1500.0, "deadline": "2028-12", "deadline_months": 24,
+  "deadline_source": "saved", "saved_deadline": "2028-12", "deadline_passed": false,
   "assumptions": { "…": "como em GET /objectives" },
   "capacity": { "…": "como income_capacity em GET /objectives" },
   "distance_now": 1.52,
@@ -5645,7 +5649,9 @@ Consulta (tudo opcional):
       "goal_effect_once": { "…": "o efeito de um aporte de amount, abaixo" },
       "goal_effect_path": { "…": "o efeito do caminho inteiro até o capital" },
       "buys": [{ "asset_id": "…", "symbol": "KNRI11", "asset_class": "br_reits", "value_once": 1420.0, "value_path": 676275.01 }],
-      "notices": []
+      "notices": [],
+      "curve": [{ "months": 0, "month": "2026-12", "base": 23.75, "base_today": 23.75 },
+                { "months": 6, "month": "2027-06", "base": 32.4, "base_today": 31.73 }]
     }
   ],
   "assets": [
@@ -5655,10 +5661,20 @@ Consulta (tudo opcional):
       "yield_percent": 0.85, "yield_12m_percent": 0.85, "marks": [], "in_strategies": [0, 1] }
   ],
   "chosen": { "kind": "directed", "classes": [{ "asset_class": "br_reits", "share": 100.0 }], "objective_id": "…" },
-  "sources": { "income_updated_at": "…", "quotes_updated_at": "…", "tax_rule_year": 2026 }
+  "sources": { "income_updated_at": "…", "quotes_updated_at": "…", "tax_rule_year": 2026 },
+  "sensitivity": [
+    { "rate_percent": 0.85, "path": 2, "premise": false, "capital": 676275.0, "required_contribution": 534.73,
+      "eta": { "state": "eta", "months": 613, "month": "2078-01", "ceiling": null } },
+    { "rate_percent": 4.0, "path": null, "premise": false, "capital": 142875.0, "required_contribution": 120.5,
+      "eta": { "…": "…" } }
+  ]
 }
 ```
 
+- `deadline`, `deadline_source` (`query`, "só para ver"; `saved`, o guardado;
+  `null` sem prazo), `saved_deadline` e `deadline_passed` (o prazo guardado é
+  o mês de hoje ou já passou: sem conta), como no `/need`. `deadline_months`:
+  os meses até o prazo (`null` sem conta).
 - `strategies`: o balanceado primeiro, depois um direcionado por classe, o sob
   medida (`custom: true`) e, se não estiver no quadro, a estratégia escolhida
   (também `custom`). `chosen` marca a escolhida do objetivo.
@@ -5689,6 +5705,22 @@ Consulta (tudo opcional):
   `out_of_reach`), como em `GET /objectives/{id}/need`.
 - `buys`: o que cada caminho compra, no aporte de hoje (`value_once`, cotas
   inteiras) e no caminho inteiro (`value_path`, sem arredondar).
+- `curve`: o cenário base do caminho mês a mês, com o aporte das premissas e
+  o rendimento do caminho (pela média de até 5 anos): a renda média por mês, o
+  menor mês dos 12 seguintes (piso, com os dois calendários) ou o valor. A
+  grade de meses é a mesma em todos os caminhos: de hoje até um ano depois da
+  data mais distante entre o base de cada caminho (nas duas leituras) e o
+  prazo, como a `curve` de `GET /objectives`. `base` em reais da época,
+  `base_today` em reais de hoje. Vazia sem rendimento ou em
+  `not_this_objective`.
+- `sensitivity`: o "e se", no cenário base com a meta em reais de hoje, em
+  ordem de taxa. Na meta de renda, o rendimento do dinheiro novo a 4, 6, 8, 10
+  e 12% ao ano (`path: null`), com o capital à vista, o aporte para o prazo e o
+  prazo com o aporte das premissas (a conta do `/need`), e uma linha por
+  caminho que rende (`path`: o índice em `strategies`), com os números do
+  próprio caminho. No valor e na classe, a rentabilidade real a 0, 2, 4, 6 e
+  8% e a da premissa (`premise: true`), sem `capital`.
+  `required_contribution` vem `null` sem prazo ou sem conta.
 - `assets`: o rendimento do cenário de cada ativo que paga (ou que algum
   caminho compra).
   - `windows`: o bruto por cota de hoje, da janela mais nova (os 12 meses)
@@ -5762,6 +5794,37 @@ escolha em `strategy` (`null` sem escolha).
     média de até 5 anos");
   - entram `starting_income_12m` e `income_yield_12m_percent`, a mesma conta
     pelos 12 meses. Os dois vêm `null` fora da meta de renda.
+
+### `POST /api/v1/plans/paths`
+
+O mesmo valor em cada caminho, numa chamada só (o painel "O mesmo valor em
+cada caminho" do Aportar). Não grava nada; "Todas" responde
+`422 portfolio_required`.
+
+```json
+{ "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 }, { "asset_class": "br_stocks", "share": 40 }] }
+```
+
+- `amount`: de 0 a 10^15 (fora disso, `422 validation_failed`).
+- `mix`: opcional, o direcionado sob medida, validado como a estratégia.
+
+```json
+{
+  "amount": 1500.0,
+  "paths": [
+    { "strategy": { "kind": "balanced", "classes": [], "objective_id": null }, "custom": false,
+      "goal_effect": { "…": "como em POST /plans" } },
+    { "strategy": { "kind": "directed", "classes": [{ "asset_class": "br_reits", "share": 100.0 }], "objective_id": null },
+      "custom": false, "goal_effect": { "…": "…" } }
+  ]
+}
+```
+
+- `paths`: na ordem do quadro de Estratégias. Primeiro o balanceado, depois um
+  direcionado por classe com meta ou valor e, com `mix`, o sob medida
+  (`custom: true`). Cada `goal_effect` é o de `POST /plans` com aquela
+  estratégia e o mesmo valor (cotas inteiras): investido, distância depois,
+  veredito e a renda que entra nas duas bases.
 
 ### `POST /api/v1/plans` com `strategy`
 

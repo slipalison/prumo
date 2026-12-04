@@ -490,6 +490,11 @@ classe (`classes[]`) é sempre medida contra a meta de verdade.
 a campo. O teste `tests/strategies.rs` compara a resposta com o
 `service::plan` do motor.
 
+**`POST /plans/paths`** roda o mesmo plano para cada caminho (o balanceado, um
+direcionado por classe com meta ou valor e o sob medida) com o mesmo valor,
+numa chamada só. Cada `goal_effect` é o que `POST /plans` daria com aquela
+estratégia: o teste compara os dois.
+
 **Ressalva (R1).** "Nunca passa da meta" vale sobre `N = patrimônio + aporte`.
 Com uma classe **bloqueada**, parte do aporte volta como `unallocated`. Sobre o
 que foi de fato investido, a classe que recebeu pode ficar acima da meta.

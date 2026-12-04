@@ -333,19 +333,23 @@ A conta inversa da data: dado um **prazo** (o mês guardado no objetivo,
 para chegar lá. Rota `GET /objectives/{id}/need` ([`api.md`](api.md)).
 
 **Quanto falta** (`need::missing`), sempre em reais de hoje no título: a meta
-menos o ponto de partida da projeção (o valor de hoje; na renda média, a renda
-de partida; no piso, o pior mês dela pelo calendário da carteira), no centavo,
-para cima, e nunca negativo. Com prazo, ao lado, a leitura da época: a meta
-como número fixo trazida a reais de hoje no mês do prazo,
-`meta ÷ (1 + inflação)^(n/12)`, menos o mesmo ponto de partida. Na meta de renda
-a tela mostra também quanto falta pelo recebido nos 12 meses fechados e pelo
-que a carteira paga se repetir os 12 meses, cada um com o nome.
+menos o ponto de partida, no centavo, para cima, e nunca negativo. No valor e
+na classe, o ponto de partida é o valor de hoje. Na renda é a **capacidade do
+cenário** no modo da meta (a renda média pela média de até 5 anos, ou o menor
+mês dela): o mesmo `income_capacity.missing` de `GET /objectives` e de
+Estratégias, uma conta só. Com prazo, ao lado, a leitura da época: a meta como
+número fixo trazida a reais de hoje no mês do prazo,
+`meta ÷ (1 + inflação)^(n/12)`, menos o mesmo ponto de partida. Na meta de
+renda a tela mostra também quanto falta pelos 12 meses
+(`income_capacity.missing_12m`) e pelo recebido nos 12 meses fechados, cada um
+com o nome.
 
 **O aporte para o prazo** (`need::required_contribution`) é o **menor centavo
 por mês** com que a simulação de cima chega à meta até o mês `n` do prazo, num
 cenário e numa leitura. Sai por **busca binária no centavo sobre a mesma
-simulação** de `months_to` (dobra o aporte até chegar e divide o intervalo ao
-meio), não pela fórmula fechada: assim o número é coerente, por construção, com
+simulação** de `months_to` (`need::least_contribution`: dobra o aporte até
+chegar e divide o intervalo ao meio; a mesma busca que Estratégias roda no piso
+com dois calendários), não pela fórmula fechada: assim o número é coerente, por construção, com
 a data que a tela mostra, nos três modos (valor, renda média e piso). As
 fórmulas fechadas ficam como oráculo dos testes:
 
@@ -387,13 +391,16 @@ meses (teste `sensitivity_table`). Na renda a rentabilidade não muda a conta;
 varia o **rendimento do dinheiro novo** (4, 6, 8, 10 e 12% e a premissa), com o
 capital à vista para a meta ao lado: `12 × falta ÷ rendimento`, no centavo para
 cima (R$ 500 de meta, partindo de R$ 180, a 9,6%: R$ 40.000,00; teste
-`missing_capital_uses_todays_capacity`); no piso, pela renda média que põe o
-pior mês na meta. A segunda tabela é a data com 0,5, 1, 1,5 e 2 vezes o aporte
+`missing_capital_uses_todays_capacity`); no piso, pela fórmula do piso
+(`need::capital_for_floor`, a mesma de Estratégias) com o calendário da
+carteira, que dá a renda média que põe o pior mês na meta. A segunda tabela é a data com 0,5, 1, 1,5 e 2 vezes o aporte
 de hoje. A tabela não diz qual taxa vai acontecer: mostra quanto a resposta
 depende dela.
 
 O prazo da consulta não grava nada: a tela troca o mês "só para ver" e grava
-com "Guardar este prazo" (`PATCH /objectives/{id}` com `target_date`). O prazo
+com "Guardar este prazo" (`PATCH /objectives/{id}` com `target_date`), em
+Objetivos e em Estratégias, que usa o mesmo prazo guardado quando a consulta
+não traz outro. O prazo
 fica na coluna `objectives.target_date` (migração `0056`, só expande: o dia 1
 do mês, opcional).
 
@@ -507,7 +514,8 @@ do caminho balanceado nessa mesma base. É a mesma conta da tela Estratégias
 - **Piso**: o calendário da carteira (`Measure::IncomeFloor`) passa a ser o do
   cenário, ou seja, o que cada mês paga, escalado para a média.
 - `GET /objectives` ganha `income_capacity`: as duas bases, o piso e o mês
-  dele, os 12 meses, o que falta no modo da meta, se as bases diferem mais de
+  dele, os 12 meses, o que falta no modo da meta (que é o `missing` do
+  objetivo), se as bases diferem mais de
   10% (`bases_diverge`), e os ativos marcados `stopped`, `history_pending`,
   `insufficient_history` ou sem fonte.
 

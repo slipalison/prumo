@@ -88,14 +88,18 @@ a fase 2, porque dependem da régua do universo.
   valor`. A renda que entra vem do que o motor quer pôr em cada ativo
   (`desired_allocation`) vezes o rendimento de cada um.
 
-**Capital** (`domain/strategy/need.rs` e `Book::capital_for_*`):
+**Capital** (`Book::capital_for_*`, sobre as contas de
+`domain/projection/need.rs`, que `domain/strategy/need.rs` só reexporta: a
+conta mora uma vez só, a mesma dos objetivos):
 
-- Média: o menor `x` com `I0 + renda que entra(x) ≥ meta`. A busca dobra até
-  R$ 1 bilhão e depois faz bisseção no centavo. A busca vale para todo caminho,
-  inclusive o balanceado, cuja mistura muda com o valor. No direcionado a um
-  ativo, ela dá o `12 × falta ÷ y` da frente B, arredondado para cima no
-  centavo.
-- Piso: a busca vale para todo mês. Os meses em que a estratégia não paga nada
+- Média: o menor `x` com `I0 + renda que entra(x) ≥ meta` (`solve_capital`).
+  A busca dobra até R$ 1 bilhão e depois faz bisseção no centavo. Ela vale
+  para todo caminho, inclusive o balanceado, cuja mistura muda com o valor. No
+  direcionado a um ativo, dá o `12 × falta ÷ y` de `capital_for_average`,
+  arredondado para cima no centavo.
+- Piso: a busca vale para todo mês. A fórmula fechada do piso
+  (`capital_for_floor`, `x* = max_k (M − I[k]) ÷ q[k]`) é a mesma que o
+  `capital_for_income` dos objetivos usa com o calendário da carteira. Os meses em que a estratégia não paga nada
   e a carteira não chega à meta são `uncovered_months`, e aí não há capital.
   Os meses que decidem o capital são `binding_months`.
 - Patrimônio: o que falta. É o mesmo capital em todos os caminhos, porque o
@@ -107,9 +111,24 @@ a fase 2, porque dependem da régua do universo.
 **Prazo e aporte para um prazo.** A simulação de sempre (`goal.rs`) roda com o
 rendimento do caminho (`y` no capital, ou num aporte de prova). No piso, a
 renda tem dois calendários: o da carteira de hoje e o do dinheiro novo pela
-estratégia (`domain/strategy/timeline.rs`). O aporte para um prazo é o da
-frente B (`projection/need.rs`). No piso, `required_floor_contribution` usa a
-mesma busca sobre os dois calendários.
+estratégia (`domain/strategy/timeline.rs`). O aporte para um prazo é a busca
+de `projection/need.rs` (`least_contribution`, o menor centavo que chega até o
+prazo), a mesma de `GET /objectives/{id}/need`; no piso,
+`required_floor_contribution` a roda sobre os dois calendários. O prazo é o da
+consulta ("só para ver") ou, sem ele, o guardado no objetivo (`target_date`).
+
+**No tempo e "e se".** Cada caminho que rende traz a curva do cenário base
+(`curve`), mês a mês, na mesma grade em todos: a medida do objetivo com o
+aporte das premissas e o rendimento do caminho, em reais de hoje e da época.
+O "e se" (`sensitivity`) é a tabela do `/need` no cenário base: na renda, o
+capital, o aporte para o prazo e o prazo com o dinheiro novo rendendo 4, 6, 8,
+10 e 12% ao ano, mais uma linha por caminho com os números dele; no valor e na
+classe, a rentabilidade real de 0 a 8% e a premissa.
+
+**O mesmo valor em cada caminho.** `POST /plans/paths` devolve, numa chamada,
+o plano de cada caminho (o balanceado, um direcionado por classe e o sob
+medida) para o mesmo valor, com o efeito na meta da carteira e na renda. É o
+painel do Aportar que compara os caminhos sem trocar o seletor.
 
 ## A distância da meta da carteira
 
