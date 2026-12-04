@@ -26,7 +26,7 @@ use prumo::domain::etf_metrics::{
 };
 use prumo::domain::questionnaire::limits;
 use prumo::domain::tax::abroad::Ptax;
-use prumo::etf_data::b3::{B3Etfs, EtfDirectory, EtfKind, ListedEtf};
+use prumo::etf_data::b3::{B3Etfs, EtfDetail, EtfDirectory, EtfKind, ListedEtf};
 use prumo::etf_data::tracking::{compute, OpenPrices};
 use prumo::etf_data::{cvm, list_kind, months_before, LEDGER_MONTHS, PORTFOLIO_LOOKBACK};
 use prumo::fundamentals::download::{self, FetchError, Opened};
@@ -104,10 +104,65 @@ async fn main() -> Result<(), Failure> {
         .nth(1)
         .ok_or("uso: cargo run --example etf_calibration -- <saida.md>")?;
     let http = prumo::http_client()?;
-    let now = OffsetDateTime::now_utc();
-    let today = now.date();
+    let today = OffsetDateTime::now_utc().date();
 
-    // B3: lista e detalhe.
+    let etfs = read_b3(&http).await?;
+    let cvm = read_cvm(&http, today).await?;
+
+    // Preços: diferença para o índice e volume de 30 pregões.
+    let bcb = BcbClient::new(http.clone());
+    let from = today - time::Duration::days(400);
+    let sell = bcb.series(1, from, today).await?;
+    let ptax: BTreeMap<Date, Ptax> = sell
+        .into_iter()
+        .map(|(d, v)| (d, Ptax { buy: v, sell: v }))
+        .collect();
+    let markets = Markets {
+        prices: OpenPrices::new(http.clone()),
+        yahoo: YahooHistory::new(http.clone()),
+        ptax,
+        today,
+    };
+
+    let mut all = Vec::new();
+    for (listed, trading_code, cnpj) in etfs {
+        let fund = cnpj.as_ref().and_then(|c| cvm.funds.get(c)).cloned();
+        let portfolio = cnpj.as_ref().and_then(|c| cvm.portfolios.get(c)).cloned();
+        let months: Vec<LedgerMonth> = cnpj
+            .as_ref()
+            .and_then(|c| cvm.ledger.get(c))
+            .map(|m| m.values().copied().collect())
+            .unwrap_or_default();
+        let fee = estimate_fee(&months, fund.as_ref().and_then(|f| f.fiscal_year_end_month));
+        let (tracking, volume_30d) = match &trading_code {
+            Some(code) => (
+                markets.tracking(code, &listed.name).await,
+                markets.volume_30d(code).await,
+            ),
+            None => (None, None),
+        };
+        all.push(Etf {
+            listed,
+            trading_code,
+            fund,
+            portfolio,
+            fee,
+            tracking,
+            volume_30d,
+        });
+    }
+
+    let report = render(&all, today, cvm.portfolio_month);
+    let path = out.clone();
+    tokio::task::spawn_blocking(move || std::fs::write(path, report)).await??;
+    eprintln!("escrito em {out}");
+    Ok(())
+}
+
+/// B3: a lista e, de cada ETF, o código de negociação e o CNPJ do detalhe.
+async fn read_b3(
+    http: &reqwest::Client,
+) -> Result<Vec<(ListedEtf, Option<String>, Option<String>)>, Failure> {
     let b3 = B3Etfs::new(http.clone());
     let mut listed = Vec::new();
     for kind in EtfKind::ALL {
@@ -117,16 +172,7 @@ async fn main() -> Result<(), Failure> {
     eprintln!("B3: {} ETFs listados", listed.len());
     let mut etfs = Vec::new();
     for etf in listed {
-        // A B3 às vezes responde vazio: tenta de novo com espera crescente.
-        let mut detail = Err(String::new());
-        for attempt in 0..4u32 {
-            tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt))).await;
-            detail = b3.detail(etf.kind, etf.b3_id, &etf.acronym).await;
-            if detail.is_ok() {
-                break;
-            }
-        }
-        let (trading_code, cnpj) = match detail {
+        let (trading_code, cnpj) = match detail_with_retry(&b3, &etf).await {
             Ok(d) => (d.trading_code, d.cnpj),
             Err(e) => {
                 eprintln!("detalhe {}: {e}", etf.acronym);
@@ -135,10 +181,34 @@ async fn main() -> Result<(), Failure> {
         };
         etfs.push((etf, trading_code, cnpj));
     }
+    Ok(etfs)
+}
 
-    // CVM: registro, CDA mais nova e balancetes.
+/// A B3 às vezes responde vazio: tenta de novo com espera crescente.
+async fn detail_with_retry(b3: &B3Etfs, etf: &ListedEtf) -> Result<EtfDetail, String> {
+    let mut detail = Err(String::new());
+    for attempt in 0..4u32 {
+        tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt))).await;
+        detail = b3.detail(etf.kind, etf.b3_id, &etf.acronym).await;
+        if detail.is_ok() {
+            break;
+        }
+    }
+    detail
+}
+
+/// O que a CVM dá de cada fundo, pelo CNPJ.
+struct CvmData {
+    funds: HashMap<String, cvm::CvmFund>,
+    portfolios: HashMap<String, PortfolioStats>,
+    portfolio_month: Option<(i32, u8)>,
+    ledger: HashMap<String, BTreeMap<Date, LedgerMonth>>,
+}
+
+/// CVM: registro, CDA mais nova e balancetes.
+async fn read_cvm(http: &reqwest::Client, today: Date) -> Result<CvmData, Failure> {
     let funds: HashMap<String, cvm::CvmFund> =
-        cvm_file(&http, cvm::REGISTRY_PATH, cvm::parse_registry)
+        cvm_file(http, cvm::REGISTRY_PATH, cvm::parse_registry)
             .await?
             .ok_or("registro da CVM ausente")?
             .into_iter()
@@ -150,7 +220,7 @@ async fn main() -> Result<(), Failure> {
     let mut portfolio_month = None;
     for (year, month) in months_before(today, PORTFOLIO_LOOKBACK) {
         if let Some(found) = cvm_file(
-            &http,
+            http,
             &cvm::portfolio_path(year, month),
             cvm::parse_portfolios,
         )
@@ -165,7 +235,7 @@ async fn main() -> Result<(), Failure> {
     eprintln!("CVM: CDA {portfolio_month:?}, {} fundos", portfolios.len());
     let mut ledger: HashMap<String, BTreeMap<Date, LedgerMonth>> = HashMap::new();
     for (year, month) in months_before(today, LEDGER_MONTHS) {
-        let Some(rows) = cvm_file(&http, &cvm::ledger_path(year, month), cvm::parse_ledger).await?
+        let Some(rows) = cvm_file(http, &cvm::ledger_path(year, month), cvm::parse_ledger).await?
         else {
             continue;
         };
@@ -181,83 +251,68 @@ async fn main() -> Result<(), Failure> {
         }
     }
     eprintln!("CVM: balancete de {} fundos", ledger.len());
+    Ok(CvmData {
+        funds,
+        portfolios,
+        portfolio_month,
+        ledger,
+    })
+}
 
-    // Preços: diferença para o índice e volume de 30 pregões.
-    let bcb = BcbClient::new(http.clone());
-    let from = today - time::Duration::days(400);
-    let sell = bcb.series(1, from, today).await?;
-    let ptax: BTreeMap<Date, Ptax> = sell
-        .into_iter()
-        .map(|(d, v)| (d, Ptax { buy: v, sell: v }))
-        .collect();
-    let prices = OpenPrices::new(http.clone());
-    let yahoo = YahooHistory::new(http.clone());
+/// As fontes de preço: o fechamento ajustado e o índice, a PTAX e o volume.
+struct Markets {
+    prices: OpenPrices,
+    yahoo: YahooHistory,
+    ptax: BTreeMap<Date, Ptax>,
+    today: Date,
+}
 
-    let mut all = Vec::new();
-    for (listed, trading_code, cnpj) in etfs {
-        let fund = cnpj.as_ref().and_then(|c| funds.get(c)).cloned();
-        let portfolio = cnpj.as_ref().and_then(|c| portfolios.get(c)).cloned();
-        let months: Vec<LedgerMonth> = cnpj
-            .as_ref()
-            .and_then(|c| ledger.get(c))
-            .map(|m| m.values().copied().collect())
-            .unwrap_or_default();
-        let fee = estimate_fee(&months, fund.as_ref().and_then(|f| f.fiscal_year_end_month));
-        let mut tracking = None;
-        let mut volume_30d = None;
-        if let Some(code) = &trading_code {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            match compute(&prices, &ptax, code, &listed.name, today).await {
-                Ok(row) => {
-                    if let Some(t) = &row.tracking {
-                        eprintln!(
-                            "diferenca {code} ({}): ETF {} indice {} de {} a {}",
-                            t.index_label, t.etf_return, t.index_return, t.from, t.to
-                        );
-                    }
-                    tracking = row.tracking.map(|t| t.difference());
+impl Markets {
+    /// A diferença para o índice em 12 meses pelo preço de fechamento.
+    async fn tracking(&self, code: &str, name: &str) -> Option<Decimal> {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        match compute(&self.prices, &self.ptax, code, name, self.today).await {
+            Ok(row) => {
+                if let Some(t) = &row.tracking {
+                    eprintln!(
+                        "diferenca {code} ({}): ETF {} indice {} de {} a {}",
+                        t.index_label, t.etf_return, t.index_return, t.from, t.to
+                    );
                 }
-                Err(e) => eprintln!("diferenca {code}: {e}"),
+                row.tracking.map(|t| t.difference())
             }
-            match yahoo
-                .chart(
-                    &format!("{code}.SA"),
-                    today - time::Duration::days(60),
-                    today,
-                )
-                .await
-            {
-                Ok(chart) => {
-                    let last: Vec<Decimal> = chart
-                        .traded
-                        .iter()
-                        .rev()
-                        .take(30)
-                        .map(|(_, v)| *v)
-                        .collect();
-                    if last.len() == 30 {
-                        volume_30d =
-                            Some(last.iter().copied().sum::<Decimal>() / Decimal::from(30));
-                    }
-                }
-                Err(e) => eprintln!("volume {code}: {e}"),
+            Err(e) => {
+                eprintln!("diferenca {code}: {e}");
+                None
             }
         }
-        all.push(Etf {
-            listed,
-            trading_code,
-            fund,
-            portfolio,
-            fee,
-            tracking,
-            volume_30d,
-        });
     }
 
-    let report = render(&all, today, portfolio_month);
-    std::fs::write(&out, report)?;
-    eprintln!("escrito em {out}");
-    Ok(())
+    /// O volume médio dos últimos 30 pregões (nada com menos de 30).
+    async fn volume_30d(&self, code: &str) -> Option<Decimal> {
+        let from = self.today - time::Duration::days(60);
+        match self
+            .yahoo
+            .chart(&format!("{code}.SA"), from, self.today)
+            .await
+        {
+            Ok(chart) => {
+                let last: Vec<Decimal> = chart
+                    .traded
+                    .iter()
+                    .rev()
+                    .take(30)
+                    .map(|(_, v)| *v)
+                    .collect();
+                (last.len() == 30)
+                    .then(|| last.iter().copied().sum::<Decimal>() / Decimal::from(30))
+            }
+            Err(e) => {
+                eprintln!("volume {code}: {e}");
+                None
+            }
+        }
+    }
 }
 
 fn values(etfs: &[&Etf], pick: impl Fn(&Etf) -> Option<Decimal>) -> Vec<Decimal> {
