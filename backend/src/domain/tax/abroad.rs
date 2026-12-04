@@ -46,6 +46,10 @@ use crate::domain::ledger::{self, Entry, Kind, Position, Step};
 /// 47, II).
 pub const FIRST_YEAR: i32 = 2024;
 
+/// A alíquota do IR sobre o rendimento do exterior na declaração anual: 15%
+/// (Lei 14.754/2023, art. 2º, § 1º; IN RFB 2.180/2024, art. 10).
+pub const ANNUAL_RATE: Decimal = Decimal::from_parts(15, 0, 0, false, 2);
+
 /// Quantos dias, no máximo, a busca da PTAX volta quando a data não tem
 /// cotação (fim de semana, feriado): cobre o Carnaval com o fim de semana.
 pub const PTAX_LOOKBACK_DAYS: i64 = 7;
@@ -79,7 +83,7 @@ pub fn abroad_rules(year: i32) -> Result<AbroadRules, TaxError> {
     Ok(AbroadRules {
         year,
         rate: Sourced {
-            value: Decimal::new(15, 2),
+            value: ANNUAL_RATE,
             source: "Lei 14.754/2023, art. 2º, § 1º; IN RFB 2.180/2024, art. 10",
         },
         annual: Sourced {

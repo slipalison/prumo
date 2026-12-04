@@ -232,7 +232,10 @@ describe("Renda: com proventos", () => {
     const estimate = screen.getByRole("region", { name: /^~R\$\s410,50 por mês com a carteira de hoje$/ });
     expect(estimate).toHaveAccessibleDescription(/^Por mês, líquido do IR retido na fonte; bruto ~R\$\s422,50$/);
     expect(within(estimate).getByText("estimativa")).toBeInTheDocument();
-    expect(await openTip(user, estimate, "Como a estimativa é feita")).toHaveTextContent(/Não é extrato/);
+    const how = await openTip(user, estimate, "Como a estimativa é feita");
+    expect(how).toHaveTextContent(/Não é extrato/);
+    // O cupom de Treasury: sem retenção nos EUA, mas com os 15% da declaração anual descontados.
+    expect(how).toHaveTextContent(/O cupom de Treasury não tem retenção nos EUA, mas paga 15% na declaração anual/);
     expect(within(estimate).getByText(/ZZZZ3/)).toBeInTheDocument();
     expect(within(estimate).getByText("~R$ 10,50")).toBeInTheDocument();
 

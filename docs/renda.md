@@ -41,7 +41,11 @@ foi gravado, a mesma regra da estimativa (`domain::income::default_withholding`)
 - juro de título do Tesouro americano (Renda Fixa Internacional): **nada**,
   pela "portfolio interest exemption" (Pub. 515; IRC § 871(h)); o cupom
   do Treasury cadastrado pelo CUSIP entra sozinho na Renda
-  ([`treasuries.md`](treasuries.md#renda-e-agenda));
+  ([`treasuries.md`](treasuries.md#renda-e-agenda)). Na **estimativa** de 12
+  meses (só nela), o líquido do cupom é 85% do bruto: ele paga 15% na
+  declaração anual daqui (Lei 14.754/2023, art. 2º, § 1º), e a renda líquida
+  que a meta e as estratégias usam precisa descontar isso como desconta os 30%
+  da ação americana; o provento recebido continua com o que caiu na conta;
 - BDR, FII, dividendo brasileiro, amortização, "outro" e o resto: nada.
 
 A regra é por **tipo de rendimento** (`domain/income/withholding.rs`: ação,

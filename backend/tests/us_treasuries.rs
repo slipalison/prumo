@@ -495,8 +495,11 @@ async fn us_treasuries_end_to_end() {
     assert_eq!(summary.status, StatusCode::OK, "{}", summary.text);
     let estimated = find(&summary.body["estimate"]["assets"], "asset_id", &note_id);
     assert_eq!(estimated["source"], "us_treasury");
-    // 2 cupons × US$ 2,25 × R$ 5 por lote, 50 lotes, ÷ 12.
-    assert_eq!(estimated["monthly"], 93.75);
+    // 2 cupons × US$ 2,25 × R$ 5 por lote, 50 lotes, ÷ 12 = 93,75 bruto; o
+    // líquido desconta os 15% da declaração anual (o cupom não tem retenção
+    // nos EUA, mas é tributado aqui): 93,75 × 0,85 = 79,69.
+    assert_eq!(estimated["monthly_gross"], 93.75);
+    assert_eq!(estimated["monthly"], 79.69);
 
     // ---- apagar um cupom: não volta ---------------------------------------
     let first = coupons[0]["id"].as_str().unwrap().to_owned();
