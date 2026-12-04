@@ -1,4 +1,4 @@
-import type { IncomeMode, NoContribution, ObjectiveKind, Projection } from "../../api/objectivesTypes";
+import type { IncomeMode, NoContribution, Objective, ObjectiveKind, Projection } from "../../api/objectivesTypes";
 import type {
   EtaPair,
   EtaRange,
@@ -868,6 +868,26 @@ function incomeEffectLines(effect: ObjectiveEffect, money: Money): string[] {
     lines.push(`Pelos 12 meses, de ${money.brl(effect.before_12m)} para ${money.brl(effect.after_12m)}.`);
   }
   return lines;
+}
+
+/** O recebido de um objetivo de renda, como Objetivos o mostra. */
+export type ReceivedOf = Pick<Objective, "income_mode" | "income_received_closed" | "missing" | "percent" | "target">;
+
+/**
+ * A primeira frase da renda em "Seus objetivos": o recebido nos 12 meses
+ * fechados, que é o que marca o objetivo (decisão do dono, 2026-12-04). Um
+ * aporte não muda esse número: entra nele quando os ativos comprados pagarem.
+ */
+export function receivedLine(objective: ReceivedOf, money: Money): string {
+  const target = money.brl(objective.target);
+  const share = formatPercent(Math.max(objective.percent, 0), 1);
+  const received = objective.income_received_closed;
+  const lead =
+    objective.income_mode === "floor"
+      ? `Pelo recebido, o menor dos 12 meses fechados foi ${money.brl(received ?? 0)} de ${target} (${share})`
+      : `Pelo recebido nos 12 meses fechados, ${money.brl(received ?? 0)} de ${target} por mês (${share})`;
+  if (objective.missing <= 0) return `${lead}: o recebido já chegou à meta.`;
+  return `${lead}: faltam ${money.brl(objective.missing)}; este aporte entra no recebido quando os ativos comprados pagarem.`;
 }
 
 /** As frases de um objetivo em "Seus objetivos" (telas-f1 § 3.3), a partir do `objective_effects`. */

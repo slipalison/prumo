@@ -1,5 +1,5 @@
-import { useObjectiveImpact } from "../../api/objectivesQueries";
-import type { ImpactEntry } from "../../api/objectivesTypes";
+import { useObjectiveImpact, useObjectives } from "../../api/objectivesQueries";
+import type { ImpactEntry, Objective } from "../../api/objectivesTypes";
 import type { ObjectiveEffect } from "../../api/strategyTypes";
 import type { Plan } from "../../api/types";
 import { InfoTip } from "../../components/InfoTip";
@@ -7,7 +7,7 @@ import { Panel } from "../../components/Layout";
 import { formatPercent } from "../../lib/format";
 import { assumptionLines, formatMonth, listedName, objectiveName, projectionText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { effectLines, progressOf } from "../strategy/strategyStory";
+import { effectLines, progressOf, receivedLine } from "../strategy/strategyStory";
 
 /**
  * O que este aporte faz com os objetivos, abaixo do resultado do plano: o
@@ -104,8 +104,10 @@ const INFO =
 /** "Seus objetivos" pelo `objective_effects`: todos os ativos, o do aporte primeiro e com o rótulo. */
 function EffectsPanel({ effects, chosen }: Readonly<{ effects: ObjectiveEffect[]; chosen: string | null }>) {
   const money = useMoney();
+  const objectives = useObjectives().data?.objectives ?? [];
   if (effects.length === 0) return null;
   const ordered = chosen ? [...effects.filter((e) => e.objective_id === chosen), ...effects.filter((e) => e.objective_id !== chosen)] : effects;
+  const listed = ordered.map((e) => ({ ...e, id: e.objective_id }));
   return (
     <Panel
       title="Seus objetivos"
@@ -119,30 +121,55 @@ function EffectsPanel({ effects, chosen }: Readonly<{ effects: ObjectiveEffect[]
       }
     >
       <ul className="plan-objectives__list">
-        {ordered.map((effect) => {
-          const name = listedName({ ...effect, id: effect.objective_id }, ordered.map((e) => ({ ...e, id: e.objective_id })), money);
-          const before = Math.min(Math.max(progressOf(effect, "before"), 0), 100);
-          const after = Math.min(Math.max(progressOf(effect, "after"), 0), 100);
-          const lines = effectLines(effect, money);
-          return (
-            <li key={effect.objective_id} className="plan-objectives__item">
-              <div className="plan-objectives__head">
-                <strong className="plan-objectives__name">{name}</strong>
-                {effect.objective_id === chosen && <span className="plan-objectives__tag">Objetivo deste aporte</span>}
-              </div>
-              <div className="plan-objectives__bar" aria-hidden="true">
-                <span className="plan-objectives__added" style={{ width: `${after}%` }} />
-                <span className="plan-objectives__before" style={{ width: `${before}%` }} />
-              </div>
-              <div className="plan-objectives__lines">
-                {lines.map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
-              </div>
-            </li>
-          );
-        })}
+        {ordered.map((effect) => (
+          <EffectItem
+            key={effect.objective_id}
+            effect={effect}
+            name={listedName({ ...effect, id: effect.objective_id }, listed, money)}
+            chosen={effect.objective_id === chosen}
+            objective={objectives.find((o) => o.id === effect.objective_id) ?? null}
+          />
+        ))}
       </ul>
     </Panel>
+  );
+}
+
+/** O objetivo de renda ativo, com o recebido para mostrar; os outros seguem só com o efeito. */
+function incomeObjective(effect: ObjectiveEffect, objective: Objective | null): Objective | null {
+  if (effect.kind !== "monthly_income" || objective?.status !== "active") return null;
+  return objective;
+}
+
+type EffectItemProps = { effect: ObjectiveEffect; name: string; chosen: boolean; objective: Objective | null };
+
+/**
+ * Um objetivo em "Seus objetivos". Na renda, a barra e a primeira frase são
+ * do recebido, o que marca o objetivo (decisão do dono, 2026-12-04); o efeito
+ * do aporte, pela previsão, vem nas frases de baixo.
+ */
+function EffectItem({ effect, name, chosen, objective }: Readonly<EffectItemProps>) {
+  const money = useMoney();
+  const income = incomeObjective(effect, objective);
+  const clamp = (value: number) => Math.min(Math.max(value, 0), 100);
+  const before = clamp(income ? income.percent : progressOf(effect, "before"));
+  const after = clamp(income ? income.percent : progressOf(effect, "after"));
+  const lines = income ? [receivedLine(income, money), ...effectLines(effect, money)] : effectLines(effect, money);
+  return (
+    <li className="plan-objectives__item">
+      <div className="plan-objectives__head">
+        <strong className="plan-objectives__name">{name}</strong>
+        {chosen && <span className="plan-objectives__tag">Objetivo deste aporte</span>}
+      </div>
+      <div className="plan-objectives__bar" aria-hidden="true">
+        <span className="plan-objectives__added" style={{ width: `${after}%` }} />
+        <span className="plan-objectives__before" style={{ width: `${before}%` }} />
+      </div>
+      <div className="plan-objectives__lines">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </li>
   );
 }
