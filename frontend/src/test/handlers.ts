@@ -681,6 +681,11 @@ const handlers = [
   http.post("/api/v1/contributions", async ({ request }) => {
     const db = dbOf(request);
     const body = (await request.json()) as ContributionRequest;
+    // A carteira de antes das compras, para a distância e o objetivo.
+    const invested = body.items.reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
+    const before = body.strategy
+      ? planWithStrategy(samplePlan(invested), body.strategy, planAssetsOf(db), defaultObjectivesResponse.objectives)
+      : null;
     const items = body.items.map((item) => {
       const stored = db.assets.find((a) => a.id === item.asset_id);
       if (stored) stored.quantity += item.quantity;
@@ -700,7 +705,13 @@ const handlers = [
       cash_used: body.cash_used ?? 0,
       invested: items.reduce((acc, i) => acc + i.value, 0),
       items,
-      ...contributionStrategyOf(body.strategy),
+      ...(before
+        ? contributionStrategyOf(
+            body.strategy,
+            before,
+            items.map((i) => ({ asset_class: db.assets.find((a) => a.id === i.asset_id)?.asset_class ?? "fixed_income", value: i.value })),
+          )
+        : {}),
     };
     db.contributions.unshift(contribution);
     return HttpResponse.json(contribution, { status: 201 });

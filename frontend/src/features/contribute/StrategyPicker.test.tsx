@@ -118,6 +118,9 @@ describe("Aportar: como este aporte entra?", () => {
     await user.click(screen.getByRole("button", { name: /^FIIs/ }));
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     await user.click(await screen.findByRole("button", { name: "Comprei todos como sugerido" }));
+    // A distância que o plano mostrou é a que o histórico vai dizer.
+    const shown = (await screen.findByText(/a carteira da meta: de [\d,]+ para [\d,]+ p\.p\./)).textContent ?? "";
+    const [, before, after] = /de ([\d,]+) para ([\d,]+) p\.p\./.exec(shown) ?? [];
     await user.click(screen.getByRole("button", { name: /^Registrar \d+ comprados?$/ }));
     const dialog = await screen.findByRole("dialog", { name: "Registrar aporte" });
     expect(within(dialog).getByText("Caminho registrado: Direcionado a FIIs · sem objetivo")).toBeInTheDocument();
@@ -125,6 +128,9 @@ describe("Aportar: como este aporte entra?", () => {
     expect(await screen.findByRole("heading", { name: "Aporte registrado!" })).toBeInTheDocument();
     const body = getDb().requests.find((r) => r.path === "/api/v1/contributions" && r.method === "POST")?.body as { strategy?: unknown };
     expect(body.strategy).toEqual({ kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] });
+    const recorded = getDb().contributions[0]?.strategy;
+    const comma = (v: number | null | undefined) => v?.toFixed(2).replace(".", ",");
+    expect([comma(recorded?.goal_distance_before), comma(recorded?.goal_distance_after)]).toEqual([before, after]);
   });
 });
 

@@ -229,21 +229,34 @@ export function planAssetOf(asset: Asset): PlanAsset {
 }
 
 /**
- * O que o `POST /contributions` grava com o caminho (proposta § 5.4). No banco
- * falso, a distância e a medida são fixas e FICTÍCIAS: o servidor as refaz com
- * o que foi comprado.
+ * O que o `POST /contributions` grava com o caminho (proposta § 5.4): como o
+ * servidor, a distância antes e depois do que foi de fato comprado (as classes
+ * de antes do plano mais as compras) e a medida do objetivo pelo plano do
+ * valor investido. FICTÍCIO.
  */
-export function contributionStrategyOf(strategy: StrategyChoice | undefined): Partial<Contribution> {
+export function contributionStrategyOf(
+  strategy: StrategyChoice | undefined,
+  plan: Plan,
+  bought: ReadonlyArray<{ asset_class: AssetClass; value: number }>,
+): Partial<Contribution> {
   if (!strategy) return {};
+  const invested = bought.reduce((sum, b) => sum + b.value, 0);
+  const totalAfter = plan.total_before + invested;
+  const after = plan.classes.map((c) => {
+    const added = bought.filter((b) => b.asset_class === c.asset_class).reduce((sum, b) => sum + b.value, 0);
+    const value = (c.percent_before / 100) * plan.total_before + added;
+    return { ...c, percent_after: totalAfter > 0 ? (value * 100) / totalAfter : 0 };
+  });
+  const objective = plan.objective_effects?.find((e) => e.objective_id === strategy.objective_id);
   return {
     strategy: {
       kind: strategy.kind,
       classes: strategy.kind === "directed" ? strategy.classes : [],
       objective_id: strategy.objective_id ?? null,
-      goal_distance_before: 5,
-      goal_distance_after: strategy.kind === "directed" ? 5.45 : 4.41,
-      objective_before: strategy.objective_id ? 390.83 : null,
-      objective_after: strategy.objective_id ? 402.83 : null,
+      goal_distance_before: distanceOf(plan.classes, "percent_before"),
+      goal_distance_after: distanceOf(after, "percent_after"),
+      objective_before: objective?.before ?? null,
+      objective_after: objective?.after ?? null,
     },
   };
 }
