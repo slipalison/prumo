@@ -154,7 +154,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const objectivesQuery = useObjectives();
   const activeObjectives = (objectivesQuery.data?.objectives ?? []).filter((o) => o.status === "active");
   const pathProblemId = useId();
-  const [chosenPath, setPath] = useState<PathChoice>({ params: { kind: "balanced" }, objectiveId: null });
+  const [chosenPath, setChosenPath] = useState<PathChoice>({ params: { kind: "balanced" }, objectiveId: null });
   // Sem metas por classe, "Pela meta da carteira" fica desligado e a tela
   // mostra o direcionado; quando as metas chegam (o assistente do primeiro
   // uso), o balanceado volta sozinho.
@@ -208,7 +208,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
       const saved = paramsOf(objectiveOf(next.objectiveId)?.strategy);
       if (saved) chosen = { ...next, params: saved };
     }
-    setPath(chosen);
+    setChosenPath(chosen);
     const amountOnScreen = plan?.amount ?? awaiting;
     if (amountOnScreen === null) return;
     if (plan) setCleared(Object.keys(marks).length > 0);
@@ -227,7 +227,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
     const found = activeObjectives.find((o) => o.id === last);
     if (found) {
       const saved = paramsOf(found.strategy);
-      setPath((current) => ({ objectiveId: found.id, params: saved ?? current.params }));
+      setChosenPath((current) => ({ objectiveId: found.id, params: saved ?? current.params }));
     }
   }
   const fromStrategies = (() => {
