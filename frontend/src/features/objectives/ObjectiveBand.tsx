@@ -16,7 +16,7 @@ import { chartGrow } from "../../lib/motion";
 import { formatMonth, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { useEntrance } from "../../lib/useEntrance";
-import { askedDeadline, coveredText, currentMonth, missingStory, oneBasisText, premiseWarnings, whenText, type MissingStory } from "./needStory";
+import { askedDeadline, currentMonth, forecastAhead, forecastText, missingStory, oneBasisText, premiseWarnings, receivedEtaText, whenText, type MissingStory } from "./needStory";
 import { DeadlineBlock, WhatIfBlock } from "./ObjectiveNeed";
 import { dateRows, premiseSummary } from "./objectivesStory";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
@@ -98,10 +98,8 @@ export function ObjectiveProgress({ objective, index }: Readonly<{ objective: Ob
   );
 }
 
-/** O ponto focal de "Quanto falta": a folga (renda coberta pela conta), o número grande ou a frase inteira. */
-function MissingLead({ covered, objective, story }: Readonly<{ covered: boolean; objective: Objective; story: MissingStory }>) {
-  const money = useMoney();
-  if (covered) return <p className="objective-band__covered">{coveredText(objective, money)}</p>;
+/** O ponto focal de "Quanto falta": o número grande ou a frase inteira (na renda, pelo recebido). */
+function MissingLead({ story }: Readonly<{ story: MissingStory }>) {
   if (story.amount) {
     return (
       <p className="objective-band__lead">
@@ -125,7 +123,14 @@ const BASIS_OPTIONS: ReadonlyArray<{ id: CurveBasis; label: string }> = [
   { id: "nominal", label: "Reais da época" },
 ];
 
-type BandProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (objective: Objective) => void; index: number };
+type BandProps = {
+  objective: Objective;
+  defaults: ObjectivesDefaults;
+  onEdit: (objective: Objective) => void;
+  index: number;
+  /** "Degrau 2 de 3" quando há outros objetivos do mesmo tipo. */
+  step?: string | null;
+};
 
 /**
  * Um objetivo em andamento, numa faixa de largura inteira (telas-f1 § 1): o
@@ -134,7 +139,7 @@ type BandProps = { objective: Objective; defaults: ObjectivesDefaults; onEdit: (
  * segue a ordem da leitura. O prazo "só para ver" é desta faixa e não grava
  * nada até "Guardar este prazo".
  */
-export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<BandProps>) {
+export function ObjectiveBand({ objective, defaults, onEdit, index, step = null }: Readonly<BandProps>) {
   const money = useMoney();
   const toast = useToast();
   const update = useUpdateObjective();
@@ -150,17 +155,17 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
   const { scenarios, curve, assumptions } = objective;
   const name = objectiveName(objective);
   const income = objective.kind === "monthly_income";
-  const covered = income && objective.projection.state === "reached";
+  // A previsão já passa da meta e o recebido não: a data é a do recebido, sem aporte (decisão do dono, 2026-12-04).
+  const covered = forecastAhead(objective);
   const story = missingStory(objective, money);
+  const forecast = forecastText(objective, money);
   const oneBasis = covered ? null : oneBasisText(objective, money);
   const epoch = !income && need.data?.missing_nominal != null && need.data.deadline && !need.data.deadline_passed ? need.data : null;
   const rows = assumptions ? premiseRows(objective, assumptions, money, defaults) : [];
   const warnings = assumptions ? premiseWarnings(objective, assumptions, money) : [];
   const dates = scenarios && !covered ? dateRows(scenarios, basis) : [];
   const projection = scenarios ? scenarios.base[basis] : objective.projection;
-  const title = covered
-    ? "Pela estimativa, a renda de hoje já cobre a meta; ela é marcada quando o recebido chegar lá."
-    : whenText(projection, deadline, money, income);
+  const title = (covered ? receivedEtaText(objective) : null) ?? whenText(projection, deadline, money, income);
 
   const save = (month: string) =>
     update.mutate(
@@ -179,7 +184,15 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
       <GlassCard as="article" className="objective-band" aria-label={name}>
         <header className="objective-band__head">
           <div>
-            <h3 className="objective-card__name">{name}</h3>
+            <h3 className="objective-card__name">
+              {name}
+              {step && (
+                <>
+                  {" "}
+                  <span className="objective-step">{step}</span>
+                </>
+              )}
+            </h3>
             <p className="objective-card__target">
               Meta de <strong>{targetText(objective, money)}</strong> em reais de hoje ·{" "}
               {saved ? (
@@ -206,7 +219,8 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
             <p id={ids.missing} className="objective-band__kicker">
               Quanto falta
             </p>
-            <MissingLead covered={covered} objective={objective} story={story} />
+            <MissingLead story={story} />
+            {forecast && <p className={covered ? "objective-band__covered" : "objective-band__one-basis"}>{forecast}</p>}
             {oneBasis && <p className="objective-band__one-basis">{oneBasis}</p>}
             <ObjectiveProgress objective={objective} index={index} />
             {(story.rows.length > 0 || epoch) && (

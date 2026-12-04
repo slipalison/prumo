@@ -125,6 +125,13 @@ export type Curve = {
 /** A capacidade de renda da carteira de hoje nas duas bases (meta de renda), pela conta das estratégias. */
 export type IncomeCapacity = ServerIncomeCapacity;
 
+/**
+ * Quando o recebido nos 12 meses chega à meta só com os ativos de hoje, sem
+ * aporte: os meses fechados de verdade e, depois, o calendário das cotas de
+ * hoje. `AAAA-MM`; `null` quando, nessa base, os ativos de hoje não cobrem a meta.
+ */
+export type ReceivedEta = { month: string | null; month_12m: string | null };
+
 export type Objective = {
   id: string;
   kind: ObjectiveKind;
@@ -142,17 +149,23 @@ export type Objective = {
   target_date: string | null;
   /**
    * Quanto falta, em reais de hoje (por mês na meta de renda): a meta menos o
-   * ponto de partida da projeção. Zero quando passou da meta e no concluído.
+   * ponto de partida da projeção; na renda, a meta menos o recebido nos 12
+   * meses fechados (decisão do dono, 2026-12-04). Zero quando passou da meta
+   * e no concluído.
    */
   missing: number;
   /** Só na meta de renda, no modo dela: o recebido nos 12 meses fechados (`null` no piso sem nada recebido). */
   income_received_closed: number | null;
+  /** Só na meta de renda concluída: o recebido no modo dela no dia da conquista. */
+  received_at_achievement?: number | null;
   /**
-   * Só na meta de renda ativa: a capacidade pela média de até 5 anos (a base
-   * do "faltam", decisão do dono), com os 12 meses ao lado. `null` no
+   * Só na meta de renda ativa: a previsão pelos ativos de hoje, pela média de
+   * até 5 anos e pelos 12 meses (o capital e o aporte saem dela). `null` no
    * concluído e fora da meta de renda.
    */
   income_capacity: IncomeCapacity | null;
+  /** Só na meta de renda ativa com o recebido abaixo da meta: quando o recebido chega lá só com os ativos de hoje. */
+  received_eta?: ReceivedEta | null;
   status: "active" | "achieved";
   achieved_at: string | null;
   created_at: string;

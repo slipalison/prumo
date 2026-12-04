@@ -33,6 +33,7 @@ use crate::domain::projection::goal::{
     TargetBasis,
 };
 use crate::domain::projection::need::{missing, months_until, parse_month};
+use crate::domain::projection::progress::{closed_received, received_reaches};
 use crate::domain::projection::rates::first_day;
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
 use crate::domain::strategy::Basis;
@@ -508,6 +509,10 @@ pub struct ObjectiveDto {
     /// média, ou o menor mês; `null` no piso sem nada recebido).
     #[serde(with = "decimal_out::option")]
     income_received_closed: Option<Decimal>,
+    /// Só na meta de renda concluída: o recebido no modo dela (a média ou o
+    /// menor dos 12 meses fechados) no dia da conquista, pelo livro de hoje.
+    #[serde(with = "decimal_out::option")]
+    received_at_achievement: Option<Decimal>,
     /// `active` ou `achieved`.
     status: &'static str,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -525,6 +530,22 @@ pub struct ObjectiveDto {
     income_capacity: Option<super::strategy::IncomeCapacityDto>,
     /// A estratégia que a pessoa deixou escolhida (vem marcada no Aportar).
     strategy: Option<super::strategy::StrategyDto>,
+    /// Só na meta de renda ativa com o recebido abaixo da meta: quando o
+    /// recebido chega lá só com os ativos de hoje.
+    received_eta: Option<ReceivedEtaDto>,
+}
+
+/// Quando o **recebido** nos 12 meses chega à meta só com os ativos de hoje,
+/// sem aporte (decisão do dono de 2026-12-04: o objetivo de renda conta pelo
+/// recebido; a estimativa é previsão): os meses fechados de verdade e, daí em
+/// diante, o calendário das cotas de hoje, pela média de até 5 anos e pelos
+/// 12 meses. `null` quando, nessa base, os ativos de hoje não cobrem a meta
+/// (aí vale a projeção com aporte).
+#[derive(Debug, Clone, Serialize)]
+pub struct ReceivedEtaDto {
+    /// `AAAA-MM`: o mês que fecha a primeira janela de 12 meses na meta.
+    month: Option<String>,
+    month_12m: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -896,9 +917,38 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// Na meta de renda com o recebido abaixo da meta: quando o recebido chega
+    /// lá só com os ativos de hoje, nas duas bases (`None` com a meta já
+    /// recebida).
+    pub(super) async fn received_eta(
+        &mut self,
+        objective: &Objective,
+    ) -> ApiResult<Option<ReceivedEtaDto>> {
+        let mode = objective.income_mode.unwrap_or_default();
+        let received = self.income_received(objective).await?.unwrap_or_default();
+        if received >= objective.target {
+            return Ok(None);
+        }
+        let today = self.today;
+        let closed = closed_received(self.entries().await?, today);
+        let book = &self.scenario().await?.book;
+        let month_zero = YearMonth::of(today);
+        let when = |basis: Basis| {
+            received_reaches(&closed, book.months(basis), today, mode, objective.target)
+                .map(|m| month_zero.shift(i32::try_from(m).unwrap_or(0)).label())
+        };
+        Ok(Some(ReceivedEtaDto {
+            month: when(Basis::Scenario),
+            month_12m: when(Basis::Recent),
+        }))
+    }
+
     /// Na meta de renda, no modo dela: o recebido nos 12 meses fechados (a
     /// média, ou o menor mês).
-    async fn income_received(&mut self, objective: &Objective) -> ApiResult<Option<Decimal>> {
+    pub(super) async fn income_received(
+        &mut self,
+        objective: &Objective,
+    ) -> ApiResult<Option<Decimal>> {
         let today = self.today;
         let received = received_income(self.entries().await?, today);
         Ok(match objective.income_mode.unwrap_or_default() {
@@ -987,6 +1037,7 @@ impl<'a> Evaluator<'a> {
             target_date: objective.target_date.map(deadline_label),
             missing: Decimal::ZERO,
             income_received_closed: None,
+            received_at_achievement: None,
             status: if achieved { "achieved" } else { "active" },
             achieved_at: objective.achieved_at,
             created_at: objective.created_at,
@@ -1002,9 +1053,18 @@ impl<'a> Evaluator<'a> {
                 .await?
                 .remove(&objective.id)
                 .map(|s| super::strategy::StrategyDto::stored(&s, objective.id)),
+            received_eta: None,
         };
         if objective.kind == ObjectiveKind::MonthlyIncome {
             dto.income_received_closed = self.income_received(&objective).await?;
+            if let Some(at) = objective.achieved_at {
+                let day = today_in_brazil(at);
+                let received = received_income(self.entries().await?, day);
+                dto.received_at_achievement = match objective.income_mode.unwrap_or_default() {
+                    IncomeMode::Average => Some(received.average),
+                    IncomeMode::Floor => received.floor,
+                };
+            }
         }
         if achieved {
             return Ok(dto);
@@ -1076,16 +1136,20 @@ impl<'a> Evaluator<'a> {
         });
         dto.assumptions = Some(assumptions);
         if objective.kind == ObjectiveKind::MonthlyIncome {
-            // Na renda, quanto falta é o da capacidade do cenário (a média de
-            // até 5 anos, no modo da meta): a mesma conta de Estratégias. Os 12
-            // meses vão ao lado, na própria capacidade.
+            // Na renda, quanto falta é o do recebido nos 12 meses fechados, no
+            // modo da meta (decisão do dono, 2026-12-04): é o mesmo número que
+            // marca a conclusão. A capacidade do cenário (a média de até 5
+            // anos, e os 12 meses) vai junto como previsão, e é dela que saem
+            // o capital e o aporte (`/need`, Estratégias).
+            let received = dto.income_received_closed.unwrap_or_default();
+            dto.missing = missing(received, objective.target);
+            dto.received_eta = self.received_eta(&objective).await?;
             let loaded = self.scenario().await?;
             let capacity = super::strategy::IncomeCapacityDto::new(
                 loaded,
                 objective.target,
                 objective.income_mode.unwrap_or_default(),
             );
-            dto.missing = capacity.missing();
             dto.income_capacity = Some(capacity);
         }
         Ok(dto)

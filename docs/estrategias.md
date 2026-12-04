@@ -74,12 +74,45 @@ As marcas (os guarda-corpos) chegam à tela com os números delas:
 | `amortization_excluded` | a B3 separou amortização na janela 0 (`amount`) |
 | `short_history` | menos de 5 janelas inteiras (`years`) |
 | `history_pending` | o histórico longo ainda não foi lido: valem os 12 meses |
-| `insufficient_history` | paga há menos de um ano: fica fora da conta |
+| `insufficient_history` | paga há menos de um ano: sem média, conta os 12 meses (`u = u12`) |
+| `never_paid` | nenhum provento conhecido no histórico: conta zero, com marca própria |
+
+**Nunca pagou ≠ paga há menos de um ano** (2026-12-04). Os dois casos tinham a
+mesma marca, "Menos de 1 ano: fora da conta", e a frase era falsa nos dois: o
+que nunca pagou não fica fora (conta zero, como decide a regra do `stopped`),
+e o que paga há menos de um ano entra pelo que pagou. Agora:
+
+- `never_paid` (o histórico não tem provento nenhum): conta zero, com o motivo
+  "Não pagou proventos: conta zero". Sem a média, a coluna da média fica vazia
+  (`average_gross` `null`).
+- `insufficient_history` (o primeiro provento é de menos de um ano): não há
+  janela inteira para a média, então o cenário usa os 12 meses (o que ele
+  pagou, por cota de hoje); a tela diz "Paga há menos de 1 ano: conta os 12
+  meses". É a mesma escolha de `history_pending`: sem média, vale o que se
+  sabe.
+
+Os dois aparecem também em `income_capacity` (`never_paid`,
+`insufficient_history`), nos avisos de Estratégias e de Objetivos e em "De onde
+vem o rendimento".
 
 As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` ficam para
 a fase 2, porque dependem da régua do universo.
 
 ## A capacidade de renda e o dinheiro novo
+
+**O objetivo de renda conta pelo recebido (decisão do dono, 2026-12-04).** O
+"faltam" e o título do objetivo de renda saem do **recebido** nos 12 meses
+fechados (na média; no modo todo mês, o menor mês recebido), o mesmo número
+que marca a conquista. A capacidade abaixo é **previsão**: o que os ativos de
+hoje pagariam pelo que pagaram por cota, pela média de até 5 anos e pelos 12
+meses. O capital e o aporte (Estratégias e `/need`) continuam saindo da
+previsão, porque é ela que dinheiro novo muda; a tela diz as duas leituras sem
+contradição: "Pelo recebido faltam R$ 52,30 por mês; os ativos que você já tem
+pagariam R$ 1.120,00 pela média, então nenhum capital a mais é preciso; o
+recebido passa da meta em mai/2027". Nenhuma tela diz "já atingiu", "já paga a
+meta" ou "meta alcançada" antes do recebido chegar; o verbo da previsão fica
+no condicional ("pagariam", "faltariam"). A data em que o recebido chega está
+em `docs/projecao.md`, "Quando o recebido chega".
 
 - `I0 = Σ cotas × u ÷ 12` é a renda média por mês da carteira de hoje pelo
   cenário. `I0_12` é a mesma conta com `u12`.
@@ -125,6 +158,13 @@ capital, o aporte para o prazo e o prazo com o dinheiro novo rendendo 4, 6, 8,
 10 e 12% ao ano, mais uma linha por caminho com os números dele; no valor e na
 classe, a rentabilidade real de 0 a 8% e a premissa.
 
+**Meta já coberta pela previsão.** Com a capacidade na meta, todo caminho tem
+capital 0 com o motivo `already_there`, o prazo `reached` nas duas leituras e
+a curva desde o mês de hoje, inclusive no caminho que não rende (renda fixa sem
+cupom, cripto): quem já está na meta não precisa render para estar lá. Não há
+faixa no mês a mês nem `goal_effect_path` (x = 0); o quadro mostra o efeito de
+um aporte (`goal_effect_once`). O "e se" fica sem capital em toda taxa.
+
 **O mesmo valor em cada caminho.** `POST /plans/paths` devolve, numa chamada,
 o plano de cada caminho (o balanceado, um direcionado por classe e o sob
 medida) para o mesmo valor, com o efeito na meta da carteira e na renda. É o
@@ -135,6 +175,14 @@ painel do Aportar que compara os caminhos sem trocar o seletor.
 `D = ½ Σ |fatia − meta|` em pontos percentuais (`distance.rs`). O veredito é
 `closer`, `farther` ou `unchanged`. `unchanged` vale para variações abaixo de
 0,05 p.p.
+
+O "não muda" diz o lado e o tamanho (2026-12-04): "não muda: 5,00 → 4,98 p.p.
+(aproxima 0,02 p.p.)". Um aporte pequeno numa carteira grande mexe pouco, mas
+mexe; sem o lado, o cartão dizia "cada real afasta" e o veredito "não muda". Os
+títulos contam esses caminhos à parte ("2 afastam menos de 0,05 p.p."), e a
+virada no "não muda" diz "cada real aqui afasta, mas R$ 1.000,00 move a
+distância menos de 0,05 p.p.". Vale no quadro, no efeito na meta, no "O mesmo
+valor em cada caminho" do Aportar e no histórico.
 
 - **Virada** (`turning_point`): no direcionado a uma classe abaixo da meta, até
   quanto o aporte ainda aproxima. Se a classe já está na meta ou acima,
@@ -177,3 +225,16 @@ o título diz as duas (`bases_diverge`).
   medida do objetivo antes e depois. Nenhum número vem do cliente.
 - Os aportes de antes desta versão ficam com `strategy: null` ("sem estratégia
   registrada").
+
+## Demonstração: a meta prevista e ainda não recebida
+
+`npm run dev:demo` com `?cenario=meta-atingida` (ex.:
+`http://localhost:5180/?cenario=meta-atingida#/planejar/estrategias`) troca a
+meta de renda pela carteira grande e FICTÍCIA de `reachedModel`
+(`test/strategyFake.ts`): meta de R$ 7.000,00, previsão de R$ 7.600,00 pela
+média de até 5 anos e R$ 6.750,00 pelos 12 meses, R$ 6.500,00 recebidos, um ETF
+que nunca pagou (ACUM11), um que paga há menos de um ano (NOVO11), cripto e
+renda fixa sem provento e um aporte de R$ 1.000,00 que mexe a distância menos
+de 0,05 p.p. Objetivos e Renda mostram um degrau de renda já conquistado
+(R$ 5.000,00) antes dele. Sem o parâmetro, a demonstração de sempre.
+

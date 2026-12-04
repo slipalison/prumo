@@ -61,8 +61,81 @@
   background: linear-gradient(90deg, var(--gold-2), var(--gold));
 }
 
-.objective-card--achieved .objective-progress__fill {
+/* Conquistas (docs/design.md, § 9, "Conquistas"): o selo dourado com o troféu, a barra cheia em
+   verde e um brilho de chegada uma vez só, na primeira vez que a conquista aparece. */
+.conquest {
+  border-color: color-mix(in oklab, var(--gold) 45%, var(--border));
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in oklab, var(--gold) 14%, transparent), transparent 60%),
+    var(--surface);
+}
+
+.conquest .objective-progress__fill {
   background: var(--success);
+}
+
+.conquest__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.conquest__badge {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  flex: none;
+  border-radius: var(--r-pill);
+  background: linear-gradient(135deg, var(--gold-1), var(--gold-2));
+  color: var(--gold-ink);
+  box-shadow: var(--shadow-md);
+}
+
+.conquest__target {
+  color: var(--text-muted);
+}
+
+.conquest__target strong {
+  color: var(--gold-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.conquest--fresh .conquest__badge {
+  animation: conquest-arrive var(--chart-dur-draw) var(--ease-out) backwards;
+  animation-delay: var(--dur-slow);
+}
+
+@keyframes conquest-arrive {
+  0% {
+    scale: 0.6;
+    rotate: -12deg;
+    opacity: 0;
+  }
+
+  70% {
+    scale: 1.08;
+    rotate: 4deg;
+    opacity: 1;
+  }
+
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+.objective-step {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
 }
 
 .objective-card__legend {
@@ -80,14 +153,6 @@
 .objective-card__eta {
   margin: 0;
   font-size: 1em;
-  font-weight: 600;
-}
-
-.objective-card__done {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--success);
   font-weight: 600;
 }
 

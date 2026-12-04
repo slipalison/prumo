@@ -12,6 +12,8 @@ import type {
   SensitivityRow,
 } from "../api/objectivesTypes";
 import { achievedObjective, defaultObjectivesResponse, noPremises, sampleAssumptions } from "../test/objectivesHandlers";
+import { QUARTERLY, STOCKS_CALENDAR } from "../test/strategyFake";
+import { reachedScenario } from "./demoScenario";
 
 /*
  * Os objetivos da demonstração, com a curva e as datas saídas da MESMA conta,
@@ -153,7 +155,10 @@ const COMMON = { inflation: 4.25, spread: 2 };
 const WORTH: Simulation = { ...COMMON, start: 250_000, target: 1_000_000, contribution: 2400, rate: 5.1, incomeYield: null };
 const REITS: Simulation = { ...COMMON, start: 82_000, target: 200_000, contribution: 800, rate: 5.1, incomeYield: null };
 const INCOME: Simulation = { ...COMMON, start: 410.5, target: 500, contribution: 600, rate: 0, incomeYield: 7.9 };
-const SIMULATIONS: Record<string, Simulation> = { "o-1": WORTH, "o-fii": REITS, "g-1": INCOME };
+/** O cenário "meta já atingida": a renda da carteira grande de `reachedModel` (R$ 7.600 pela média contra R$ 7.000). */
+const INCOME_REACHED: Simulation = { ...COMMON, start: 7600, target: 7000, contribution: 1000, rate: 0, incomeYield: 4 };
+const incomeSimulation = () => (reachedScenario() ? INCOME_REACHED : INCOME);
+const SIMULATIONS: Record<string, () => Simulation> = { "o-1": () => WORTH, "o-fii": () => REITS, "g-1": incomeSimulation };
 
 /** A renda de partida de cada mês na meta todo mês (o menor é o ponto de partida da curva). FICTÍCIA. */
 const INCOME_MONTHS = [455.2, 410.5, 520.3, 470.8, 430.1, 560.4, 480.9, 445.6, 590.2, 500.7, 425.3, 620];
@@ -177,11 +182,102 @@ const INCOME_CAPACITY: IncomeCapacity = {
   stopped: ["XPTO3"],
   history_pending: [],
   insufficient_history: [],
+  never_paid: [],
   no_data: [],
 };
 
-/** Patrimônio total (com prazo), valor em Fundos Imobiliários (sem prazo), a meta de renda (a mesma da Renda) e um concluído. */
+/**
+ * O que a carteira grande do cenário "meta já atingida" paga em cada mês, pelas
+ * duas bases: ações, FIIs e ETFs de `reachedModel`, cada um no seu calendário.
+ * FICTÍCIO.
+ */
+function reachedMonths(stocks: number, reits: number): number[] {
+  return STOCKS_CALENDAR.map((weight, k) => Math.round((stocks * weight + reits / 12 + 1200 * (QUARTERLY[k] ?? 0)) * 100) / 100);
+}
+
+const REACHED_MONTHS = reachedMonths(45_000, 45_000);
+const REACHED_MONTHS_12M = reachedMonths(37_800, 42_000);
+
+/**
+ * A meta de renda que a previsão já cobre pela média de até 5 anos, mas não
+ * pelos 12 meses nem pelo recebido: faltam R$ 500,00 pelo recebido, e ele
+ * passa da meta em mai/2027 só com os ativos de hoje. FICTÍCIA.
+ */
+function reachedIncomeObjective(): Objective {
+  const capacity: IncomeCapacity = {
+    monthly: average(REACHED_MONTHS),
+    monthly_12m: average(REACHED_MONTHS_12M),
+    floor: Math.min(...REACHED_MONTHS),
+    floor_12m: Math.min(...REACHED_MONTHS_12M),
+    floor_month: REACHED_MONTHS.indexOf(Math.min(...REACHED_MONTHS)) + 1,
+    months: REACHED_MONTHS,
+    months_12m: REACHED_MONTHS_12M,
+    covered_months: REACHED_MONTHS.filter((v) => v >= 7000).length,
+    missing: 0,
+    missing_12m: ceilCents(7000 - average(REACHED_MONTHS_12M)),
+    bases_diverge: true,
+    stopped: [],
+    history_pending: [],
+    insufficient_history: ["NOVO11"],
+    never_paid: ["ACUM11"],
+    no_data: [],
+  };
+  return demoObjective("g-1", INCOME_REACHED, {
+    kind: "monthly_income",
+    income_mode: "average",
+    basis: "received",
+    target_date: "2030-12",
+    current: 6500,
+    percent: Math.round((6500 / 7000) * 10_000) / 100,
+    income_received_closed: 6500,
+    missing: 500,
+    income_capacity: capacity,
+    received_eta: { month: "2027-05", month_12m: "2027-09" },
+    created_at: "2026-08-20T12:00:00Z",
+    assumptions: {
+      ...sampleAssumptions,
+      monthly_contribution: 1000,
+      starting_income: capacity.monthly,
+      income_yield_source: "scenario",
+      income_yield_percent: 4,
+      starting_income_12m: capacity.monthly_12m,
+      income_yield_12m_percent: 3.6,
+    },
+  });
+}
+
+/** Um degrau de renda já conquistado: a meta, as datas e o recebido do dia. FICTÍCIO. */
+export function conqueredIncome(target: number, received: number): Objective {
+  return achievedObjective({
+    id: "g-0",
+    kind: "monthly_income",
+    asset_class: null,
+    income_mode: "average",
+    target,
+    current: received,
+    basis: "received",
+    income_received_closed: received,
+    received_at_achievement: received,
+    created_at: "2025-06-10T12:00:00Z",
+    achieved_at: "2026-08-03T12:00:00Z",
+  });
+}
+
+/**
+ * Patrimônio total (com prazo), valor em Fundos Imobiliários (sem prazo), dois
+ * degraus de renda (um conquistado, o outro em andamento, o mesmo da Renda) e
+ * um concluído por classe. No cenário "meta já atingida", o degrau em andamento
+ * é o que a previsão cobre e o recebido ainda não.
+ */
 export function demoObjectives(): Objective[] {
+  if (reachedScenario()) {
+    const [worth, reits, , , achieved] = baseObjectives();
+    return [worth, reits, reachedIncomeObjective(), conqueredIncome(5000, 5120), achieved].filter((o): o is Objective => o !== undefined);
+  }
+  return baseObjectives();
+}
+
+function baseObjectives(): Objective[] {
   return [
     demoObjective("o-1", WORTH, { target_date: "2034-12" }),
     // Livro curto: a média do dinheiro novo sai de 7 meses (o aviso da faixa).
@@ -196,7 +292,7 @@ export function demoObjectives(): Objective[] {
       basis: "estimate",
       target_date: "2029-12",
       income_received_closed: 402,
-      missing: INCOME_CAPACITY.missing,
+      missing: ceilCents(INCOME.target - 402),
       income_capacity: INCOME_CAPACITY,
       assumptions: {
         ...sampleAssumptions,
@@ -207,6 +303,7 @@ export function demoObjectives(): Objective[] {
         income_yield_12m_percent: 8.3,
       },
     }),
+    conqueredIncome(250, 268.4),
     achievedObjective(),
   ];
 }
@@ -265,7 +362,7 @@ function sourceOf(asked: string | null, deadline: string | null): NeedResponse["
 
 /** O `/need` da demonstração, da mesma simulação da lista. */
 function demoNeed(id: string, asked: string | null): NeedResponse | null {
-  const sim = SIMULATIONS[id];
+  const sim = SIMULATIONS[id]?.();
   const objective = demoObjectives().find((o) => o.id === id);
   if (!sim || !objective?.assumptions) return null;
   const deadline = asked ?? objective.target_date;

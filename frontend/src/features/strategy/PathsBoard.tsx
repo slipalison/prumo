@@ -26,6 +26,8 @@ import {
   requiredText,
   sameParams,
   sharesProblem,
+  slightText,
+  startsAbove,
 } from "./strategyStory";
 
 /** `top` é a média de até 5 anos, `bottom` os 12 meses e `note` uma linha a mais (a faixa, "já basta"). */
@@ -79,8 +81,9 @@ function useColumns(data: StrategiesResponse): Column[] {
       const effect = effectOf(e);
       if (e.params.kind === "balanced" || !effect) return { top: dash };
       if (effect.turning_point && effect.turning_point > 0) return { top: `os primeiros ${money.brl(effect.turning_point)}` };
-      if (effect.verdict === "farther") return { top: "afasta desde o primeiro real" };
-      return { top: dash };
+      if (!startsAbove(e)) return { top: dash };
+      // Já acima da meta: cada real afasta, mesmo quando o valor move menos de 0,05 p.p.
+      return { top: "afasta desde o primeiro real", bottom: slightText(effect) ?? undefined };
     },
   };
   const back: Column = {
@@ -124,12 +127,17 @@ function useColumns(data: StrategiesResponse): Column[] {
     ];
   }
 
+  // O capital do outro modo que não fecha diz por quê (o mês sem provento, nada rende), em vez do traço sozinho.
+  const otherModeCell = (e: StrategyEntry): Cell =>
+    e.capital_other_mode === null && e.gap_other_mode
+      ? { top: gapText(e.gap_other_mode) }
+      : { top: brl(e.capital_other_mode), bottom: brl(e.capital_other_mode_12m) };
   const capitalAverage: Column = {
     key: "capital-average",
     label: "Capital: renda média",
     pair: true,
     header: "Capital: renda média",
-    cell: (e) => ({ top: brl(floor ? e.capital_other_mode : e.capital), bottom: brl(floor ? e.capital_other_mode_12m : e.capital_12m) }),
+    cell: (e) => (floor ? otherModeCell(e) : { top: brl(e.capital), bottom: brl(e.capital_12m) }),
     sort: (e) => (floor ? e.capital_other_mode : e.capital),
   };
   const capitalFloor: Column = {
@@ -137,7 +145,7 @@ function useColumns(data: StrategiesResponse): Column[] {
     label: "Capital: todo mês",
     pair: true,
     header: "Capital: todo mês",
-    cell: (e) => ({ top: brl(floor ? e.capital : e.capital_other_mode), bottom: brl(floor ? e.capital_12m : e.capital_other_mode_12m) }),
+    cell: (e) => (floor ? { top: brl(e.capital), bottom: brl(e.capital_12m) } : otherModeCell(e)),
     sort: (e) => (floor ? e.capital : e.capital_other_mode),
   };
   const deadline = data.deadline && !data.deadline_passed ? formatMonth(data.deadline) : null;

@@ -211,9 +211,11 @@ function spanPhrase(low: Projection, high: Projection): string {
     const b = formatMonth(low.month);
     return a === b ? `chega em ${a}` : `chega entre ${a} e ${b}`;
   }
-  if (high.state === "reached" && low.state === "reached") return "já foi atingida";
   return `fica em ${etaText(high)} com a maior taxa e ${etaText(low)} com a menor`;
 }
+
+/** Na renda, a conta "já na meta" é a previsão: o objetivo espera o recebido (decisão do dono, 2026-12-04). */
+const INCOME_FORECAST_TAIL = ": é a previsão pelos ativos de hoje, e o objetivo é marcado quando o recebido chegar lá";
 
 /** O título da tabela "Se a rentabilidade (ou o rendimento) for outra". */
 export function sensitivityTitle(lever: NeedResponse["sensitivity"]["lever"], rows: readonly SensitivityRow[]): string {
@@ -221,7 +223,11 @@ export function sensitivityTitle(lever: NeedResponse["sensitivity"]["lever"], ro
   const last = rows.at(-1);
   if (!first || !last) return "";
   const what = lever === "real_return" ? "ao ano acima da inflação" : "ao ano de rendimento do dinheiro novo";
-  return `Entre ${rateText(first.rate_percent)} e ${rateText(last.rate_percent)} ${what}, a meta ${spanPhrase(first.eta, last.eta)}.`;
+  const span = `Entre ${rateText(first.rate_percent)} e ${rateText(last.rate_percent)} ${what}`;
+  if (first.eta.state === "reached" && last.eta.state === "reached") {
+    return `${span}, a conta já parte acima da meta${lever === "income_yield" ? INCOME_FORECAST_TAIL : ""}.`;
+  }
+  return `${span}, a meta ${spanPhrase(first.eta, last.eta)}.`;
 }
 
 /** O nome de cada linha da tabela do aporte. */
@@ -233,12 +239,12 @@ export function factorLabel(factor: number): string {
 }
 
 /** O título da tabela "Se o aporte for outro": o que o dobro faz com a data. */
-export function contributionTitle(rows: readonly ContributionRow[]): string {
+export function contributionTitle(rows: readonly ContributionRow[], income = false): string {
   const today = rows.find((r) => r.factor === 1);
   const double = rows.find((r) => r.factor === 2);
   if (!today || !double) return "";
   if (today.monthly_contribution <= 0) return "Com aporte zero nas premissas, mudar o aporte não muda a data.";
-  if (double.eta.state === "reached") return "A meta já foi atingida, com qualquer aporte.";
+  if (double.eta.state === "reached") return `A conta já parte acima da meta, com qualquer aporte${income ? INCOME_FORECAST_TAIL : ""}.`;
   if (double.eta.state !== "eta") {
     return `Com o dobro do aporte de hoje, a conta ${double.eta.state === "beyond" ? "leva mais de 100 anos" : "não chega à meta"}.`;
   }
@@ -277,26 +283,47 @@ function monthsBelow(months: readonly number[], target: number, money: Money): s
 /** O nome curto do mês (1 a 12). */
 const monthName = (month: number) => MONTH_SHORT[month - 1] ?? "";
 
-/** A linha "pelo recebido nos 12 meses fechados", quando há recebido. */
-function receivedRows(objective: Objective, money: Money): MissingRow[] {
-  const received = objective.income_received_closed;
-  if (received === null) return [];
-  const value = `faltam ${money.brl(Math.max(objective.target - received, 0))}`;
-  return [{ id: "received", label: "Pelo recebido nos 12 meses fechados", value }];
+/**
+ * Uma linha de previsão: `faltariam R$ 50,00`, ou que os ativos de hoje
+ * pagariam a meta, com a folga. Previsão é condicional: só o recebido diz que
+ * a meta chegou (decisão do dono, 2026-12-04).
+ */
+function forecastLack(missing: number, money: Money): string {
+  return missing > 0 ? `faltariam ${money.brl(missing)}` : `pagariam a meta, com folga de ${money.brl(-missing)}`;
 }
 
-/** As linhas do piso: quantos meses chegam e os que ficam abaixo, todos com valor. */
+/** As linhas do piso: quantos meses chegam e os que ficam abaixo, todos com valor (previsão). */
 function floorRows(capacity: IncomeCapacity, target: number, money: Money): MissingRow[] {
-  const rows: MissingRow[] = [{ id: "reaching", label: `Meses que chegam a ${money.brl(target)}`, value: `${capacity.covered_months} de 12` }];
+  const rows: MissingRow[] = [
+    { id: "weakest", label: "Menor mês da previsão", value: `${monthName(capacity.floor_month)} ${money.brl(capacity.floor)}` },
+    { id: "reaching", label: `Meses que chegariam a ${money.brl(target)}, pela média de até 5 anos`, value: `${capacity.covered_months} de 12` },
+  ];
   const below = monthsBelow(capacity.months, target, money);
   if (below) rows.push({ id: "below", label: "Abaixo da meta", value: below });
   return rows;
 }
 
+/** O que a carteira pagaria no modo da meta: o menor mês ou a média por mês. */
+function capacityIn(capacity: IncomeCapacity, floor: boolean): number {
+  return floor ? capacity.floor : capacity.monthly;
+}
+
+/** O mesmo, pelos 12 meses. */
+function capacity12In(capacity: IncomeCapacity, floor: boolean): number {
+  return floor ? capacity.floor_12m : capacity.monthly_12m;
+}
+
+/** A estimativa cobre a meta, mas o recebido ainda não: o caso em que as duas leituras precisam vir juntas. */
+export function forecastAhead(objective: Objective): boolean {
+  const capacity = objective.income_capacity;
+  return objective.kind === "monthly_income" && capacity !== null && capacity.missing <= 0 && objective.missing > 0;
+}
+
 /**
- * Quanto falta, em reais de hoje. Na meta de renda, a base do título é a
- * média de até 5 anos (`income_capacity`, decisão do dono) e os 12 meses ficam
- * ao lado, com o nome, junto do recebido nos 12 meses fechados.
+ * Quanto falta, em reais de hoje. Na meta de renda, o número é o do
+ * **recebido** nos 12 meses fechados, no modo da meta (decisão do dono,
+ * 2026-12-04): é o mesmo que marca a conclusão. A estimativa pelos ativos de
+ * hoje vem nas linhas de baixo, com o nome de previsão.
  */
 export function missingStory(objective: Objective, money: Money): MissingStory {
   const capacity = objective.income_capacity;
@@ -304,51 +331,76 @@ export function missingStory(objective: Objective, money: Money): MissingStory {
     return { lead: "Faltam", amount: money.brl(Math.max(objective.missing, 0)), note: "em reais de hoje", rows: [] };
   }
   const target = objective.target;
-  const lacking = money.brl(Math.max(capacity.missing, 0));
-  const recentRow: MissingRow = { id: "recent", label: "Se repetir os 12 meses", value: `faltam ${money.brl(Math.max(capacity.missing_12m, 0))}` };
-  const sideRows = [recentRow, ...receivedRows(objective, money)];
-  if (objective.income_mode === "floor") {
-    const name = monthName(capacity.floor_month);
+  const floor = objective.income_mode === "floor";
+  const lacking = money.brl(Math.max(objective.missing, 0));
+  const forecastRows: MissingRow[] = [
+    { id: "scenario", label: "Previsão pela média de até 5 anos", value: forecastLack(target - capacityIn(capacity, floor), money) },
+    { id: "recent", label: "Previsão se repetir os 12 meses", value: forecastLack(target - capacity12In(capacity, floor), money) },
+  ];
+  const received = objective.income_received_closed;
+  const nothing = received === null ? "nada recebido nos 12 meses fechados" : null;
+  if (floor) {
     return {
       lead: `Faltam ${lacking} no menor mês`,
       amount: "",
-      note: `${name} é o menor mês: ${money.brl(capacity.floor)}, pela média de até 5 anos`,
-      rows: [...floorRows(capacity, target, money), ...sideRows],
+      note: nothing ?? `pelo menor mês recebido nos 12 meses fechados (${money.brl(received ?? 0)})`,
+      rows: [...forecastRows, ...floorRows(capacity, target, money)],
     };
   }
-  return { lead: `Faltam ${lacking} por mês`, amount: "", note: "pela carteira de hoje, na média de até 5 anos", rows: sideRows };
+  return {
+    lead: `Faltam ${lacking} por mês`,
+    amount: "",
+    note: `pelo recebido nos 12 meses fechados (${money.brl(received ?? 0)} por mês)`,
+    rows: forecastRows,
+  };
 }
 
 /**
- * A renda já coberta pela conta, mas ainda não pelo recebido (a meta é
- * marcada como concluída pelo recebido): a folga pela média de até 5 anos.
+ * A previsão, na linha de baixo do "quanto falta" da meta de renda: o que os
+ * ativos de hoje pagariam pelo que pagaram por cota, nas duas bases, e por que
+ * o recebido ainda não chegou lá quando a previsão já passa da meta. `null`
+ * fora da meta de renda.
  */
-export function coveredText(objective: Objective, money: Money): string {
+export function forecastText(objective: Objective, money: Money): string | null {
   const capacity = objective.income_capacity;
+  if (objective.kind !== "monthly_income" || !capacity) return null;
   const floor = objective.income_mode === "floor";
-  const reach = capacity ? capacityIn(capacity, floor) : objective.target;
-  const slack = Math.max(reach - objective.target, 0);
-  return `Faltam ${money.brl(0)} pela média de até 5 anos: a carteira já paga a meta, com folga de ${money.brl(slack)}. Ela é marcada como concluída quando o recebido chegar lá.`;
-}
-
-/** O que a carteira paga no modo da meta: o menor mês ou a média por mês. */
-function capacityIn(capacity: IncomeCapacity, floor: boolean): number {
-  return floor ? capacity.floor : capacity.monthly;
+  const per = floor ? "no menor mês" : "por mês";
+  const scenario = capacityIn(capacity, floor);
+  const recent = capacity12In(capacity, floor);
+  const lead = `Os ativos de hoje, pelo que pagaram por cota, pagariam ${money.brl(scenario)} ${per} pela média de até 5 anos (12 meses: ${money.brl(recent)})`;
+  if (!forecastAhead(objective)) return `${lead}.`;
+  return `${lead}: ${money.brl(scenario - objective.target)} acima da meta, então nenhum capital a mais é preciso. O recebido ainda não chegou lá porque parte das cotas de hoje ainda não estava na carteira quando os proventos dos 12 meses foram pagos; a meta é marcada como concluída quando ele chegar.`;
 }
 
 /**
- * Na meta de renda atingida numa base só: a frase com as duas, embaixo do
- * título (telas-f1 § 1, "Atingida numa base só"). `null` quando as duas
- * concordam.
+ * Quando o recebido chega à meta só com os ativos de hoje, sem aporte: o
+ * título de "Quando chega" na meta de renda com a previsão acima da meta e o
+ * recebido abaixo. `null` sem mês para dizer.
+ */
+export function receivedEtaText(objective: Objective): string | null {
+  const eta = objective.received_eta;
+  if (!eta?.month && !eta?.month_12m) return null;
+  if (eta.month && eta.month_12m && eta.month !== eta.month_12m) {
+    return `Pelo recebido, a meta chega em ${formatMonth(eta.month)} só com os ativos de hoje, sem aporte (pela média de até 5 anos; se repetir os 12 meses, em ${formatMonth(eta.month_12m)}).`;
+  }
+  const month = eta.month ?? eta.month_12m ?? "";
+  const basis = eta.month ? "pela média de até 5 anos" : "se repetir os 12 meses";
+  return `Pelo recebido, a meta chega em ${formatMonth(month)} só com os ativos de hoje, sem aporte (${basis}).`;
+}
+
+/**
+ * Na meta de renda com as duas previsões em lados opostos da meta: a frase
+ * com as duas, embaixo do título (telas-f1 § 1). `null` quando concordam.
  */
 export function oneBasisText(objective: Objective, money: Money): string | null {
   const capacity = objective.income_capacity;
   if (objective.kind !== "monthly_income" || !capacity) return null;
   if (capacity.missing_12m <= 0 && capacity.missing > 0) {
-    return `Pelos 12 meses, a carteira já paga a meta; pela média de até 5 anos, faltam ${money.brl(capacity.missing)}.`;
+    return `Se repetir os 12 meses, os ativos de hoje pagariam a meta; pela média de até 5 anos, faltariam ${money.brl(capacity.missing)}.`;
   }
   if (capacity.missing <= 0 && capacity.missing_12m > 0) {
-    return `Pela média de até 5 anos, a carteira já paga a meta; pelos 12 meses, faltam ${money.brl(capacity.missing_12m)}.`;
+    return `Pela média de até 5 anos, os ativos de hoje pagariam a meta; se repetir os 12 meses, faltariam ${money.brl(capacity.missing_12m)}.`;
   }
   return null;
 }
@@ -360,6 +412,8 @@ const names = (list: readonly string[]) => list.join(", ");
 function incomeWarnings(objective: Objective, assumptions: Assumptions, money: Money): string[] {
   const warnings: string[] = [];
   const capacity = objective.income_capacity;
+  const { target } = objective;
+  const floor = objective.income_mode === "floor";
   if (assumptions.income_yield_source === "scenario") {
     const recent = assumptions.income_yield_12m_percent;
     const side = recent === null ? "" : ` (12 meses: ${formatPercent(recent, 2)})`;
@@ -369,7 +423,7 @@ function incomeWarnings(objective: Objective, assumptions: Assumptions, money: M
   }
   if (capacity?.bases_diverge) {
     warnings.push(
-      `As duas bases diferem em mais de 10%: pela média de até 5 anos, faltam ${money.brl(capacity.missing)}; pelos 12 meses, ${money.brl(capacity.missing_12m)}.`,
+      `As duas previsões diferem em mais de 10%: pela média de até 5 anos, ${forecastLack(target - capacityIn(capacity, floor), money)}; se repetir os 12 meses, ${forecastLack(target - capacity12In(capacity, floor), money)}.`,
     );
   }
   if (capacity && capacity.stopped.length > 0) {
@@ -382,6 +436,18 @@ function incomeWarnings(objective: Objective, assumptions: Assumptions, money: M
     const n = capacity.history_pending.length;
     warnings.push(
       `O histórico de 5 anos de ${n} ${plural(n, ["ativo", "ativos"])} ainda está em leitura; por ora, ${plural(n, ["ele entra", "eles entram"])} pelos 12 meses: ${names(capacity.history_pending)}.`,
+    );
+  }
+  if (capacity && capacity.never_paid.length > 0) {
+    const n = capacity.never_paid.length;
+    warnings.push(
+      `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} provento nenhum no histórico e ${plural(n, ["conta", "contam"])} zero: ${names(capacity.never_paid)}.`,
+    );
+  }
+  if (capacity && capacity.insufficient_history.length > 0) {
+    const n = capacity.insufficient_history.length;
+    warnings.push(
+      `${n} ${plural(n, ["ativo paga", "ativos pagam"])} há menos de 1 ano: sem média, ${plural(n, ["entra", "entram"])} pelo que ${plural(n, ["pagou", "pagaram"])} nos 12 meses: ${names(capacity.insufficient_history)}.`,
     );
   }
   if (assumptions.starting_income <= 0) {

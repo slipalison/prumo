@@ -1,5 +1,5 @@
 import type { AssetClass } from "./types";
-import type { IncomeMode, ObjectiveKind, Projection } from "./objectivesTypes";
+import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { GoalVerdict, StoredStrategy, StrategyCurvePoint, StrategySensitivityRow } from "./strategyTypes";
 
 /*
@@ -42,6 +42,8 @@ export type ServerIncomeCapacity = {
   stopped: string[];
   history_pending: string[];
   insufficient_history: string[];
+  /** Ativos sem nenhum provento conhecido: contam zero. */
+  never_paid: string[];
   no_data: string[];
 };
 
@@ -162,6 +164,10 @@ export type ServerStrategies = {
   assumptions: { monthly_contribution?: number; starting_value?: number | null } & Record<string, unknown>;
   /** Só na meta de renda. */
   capacity: ServerIncomeCapacity | null;
+  /** Só na meta de renda: o recebido nos 12 meses fechados no modo dela (a base do "faltam", decisão do dono de 2026-12-04). */
+  received?: number | null;
+  /** Só na meta de renda com o recebido abaixo da meta: quando ele chega lá só com os ativos de hoje. */
+  received_eta?: ReceivedEta | null;
   distance_now: number | null;
   back_to_target_now: { amount: number; needs_selling: AssetClass[] };
   classes: Array<{ asset_class: AssetClass; value: number; percent: number; target_percent: number }>;

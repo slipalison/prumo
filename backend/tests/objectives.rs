@@ -369,18 +369,21 @@ async fn income_goal_is_an_objective_too(db: &Database, dir: &tempfile_dir::Dir)
     assert_eq!(found["status"], "active");
     assert_eq!(found["curve"]["measure"], "income_average");
 
-    // Uma por pessoa.
+    // Várias metas de renda são degraus; a Renda mostra o próximo (a menor
+    // ainda não conquistada), e editar pela Renda mexe só nele.
     let second = post(
         &me.router,
         "/api/v1/objectives",
-        json!({ "kind": "monthly_income", "target": 10 }),
+        json!({ "kind": "monthly_income", "target": 6000 }),
     )
     .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.text);
+    let renda = get(&me.router, "/api/v1/income/goal").await;
+    assert_eq!(renda.body["id"], goal_id.as_str());
+    let second_uri = format!("/api/v1/objectives/{}", second.body["id"].as_str().unwrap());
     assert_eq!(
-        second.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        second.text
+        delete(&me.router, &second_uri).await.status,
+        StatusCode::NO_CONTENT
     );
 
     // O piso troca pelo objetivo e a Renda vê o mesmo.

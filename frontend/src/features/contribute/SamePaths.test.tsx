@@ -41,7 +41,7 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
       expect(row).toHaveTextContent(/Renda a mais por mêsR\$\s[\d.]+,\d{2} · R\$\s[\d.]+,\d{2}/);
       expect(row.textContent).not.toMatch(/[↑↓→←]/);
     }
-    const title = screen.getByRole("heading", { name: /^Com R\$\s6\.000,00, \d dos \d caminhos aproxima(m)? a carteira da meta\.$/ });
+    const title = screen.getByRole("heading", { name: /^Com R\$\s6\.000,00, \d dos \d caminhos aproxima(m)? a carteira da meta(; .+)?\.$/ });
     expect(title.textContent).not.toMatch(ADVICE);
   });
 

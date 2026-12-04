@@ -1,5 +1,6 @@
 import { useObjectives } from "../../api/objectivesQueries";
 import { rangeText, shortDate } from "../../lib/objectives";
+import { receivedEtaText } from "../objectives/needStory";
 import "./incomeProjection.css";
 
 /**
@@ -13,9 +14,10 @@ export function IncomeGoalProjection({ goalId }: Readonly<{ goalId: string }>) {
   if (goal?.status !== "active" || !goal.scenarios) return null;
   // Em reais de hoje, como o título em Planejar › Objetivos (a meta com o poder de compra de agora).
   const base = goal.scenarios.base.today;
+  // A previsão já cobre a meta e o recebido não: a data é a do recebido, só com os ativos de hoje (decisão do dono, 2026-12-04).
   const lead =
     base.state === "reached"
-      ? "Pela estimativa, a renda de hoje já cobre a meta."
+      ? (receivedEtaText(goal) ?? "Pela previsão, os ativos de hoje pagariam a meta; ela é marcada quando o recebido chegar lá.")
       : `Cenário base, em reais de hoje: ${shortDate(base)}. ${rangeText(goal.scenarios, "today")}`;
   return (
     <p className="income-goal__projection">

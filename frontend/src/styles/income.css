@@ -119,6 +119,26 @@
   font-family: var(--font-display);
 }
 
+.income-goal__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.income-goal__step strong {
+  color: var(--text);
+}
+
+.income-goal__step--done strong {
+  color: var(--success);
+}
+
 .income-goal__done {
   margin: 0;
   color: var(--success);

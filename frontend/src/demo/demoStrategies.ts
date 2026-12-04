@@ -5,24 +5,28 @@ import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
 import type { Plan } from "../api/types";
 import { getDb, planAssetsOf } from "../test/handlers";
 import { fakeStrategies, deadlineHandler } from "../test/strategyHandlers";
-import { exampleModel, type FakeModel } from "../test/strategyFake";
+import { exampleModel, reachedModel, type FakeModel } from "../test/strategyFake";
 import { pathPlans, planWithStrategy } from "../test/strategyPlan";
 import { defaultObjectivesResponse } from "../test/objectivesHandlers";
 import { demoObjectives } from "./demoObjectivesDesign";
+import { reachedScenario } from "./demoScenario";
 
 /*
  * Planejar › Estratégias na demonstração: a conta de brinquedo dos testes
  * (test/strategyFake.ts) para cada objetivo em andamento da demonstração, com
  * a meta e o aporte de cada um. O patrimônio total tem prazo guardado; o de
- * FIIs, não (o estado "sem prazo"); a renda, o do exemplo do § 4.0. Tudo
- * FICTÍCIO.
+ * FIIs, não (o estado "sem prazo"); a renda, o do exemplo do § 4.0 ou, no
+ * cenário "meta já atingida" (`?cenario=meta-atingida`), a carteira grande que
+ * já paga a meta pela média. Tudo FICTÍCIO.
  */
 
 function demoModels(): FakeModel[] {
   return [
     exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400, saved_deadline: "2036-12" }),
     exampleModel({ id: "o-fii", kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800, saved_deadline: null }),
-    exampleModel({ id: "g-1", kind: "monthly_income", income_mode: "average", target: 500, monthly_contribution: 1500, saved_deadline: "2028-12" }),
+    reachedScenario()
+      ? reachedModel()
+      : exampleModel({ id: "g-1", kind: "monthly_income", income_mode: "average", target: 500, monthly_contribution: 1500, saved_deadline: "2028-12" }),
   ];
 }
 

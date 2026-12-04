@@ -1,5 +1,6 @@
 import type { IncomeEvent, IncomeKind, IncomePayer, IncomeSummary } from "../api/incomeTypes";
 import { estimateAsset, estimateOf, knownYield, sampleEvent, sampleSummary, unknownCostYield } from "../test/incomeHandlers";
+import { reachedScenario } from "./demoScenario";
 
 /*
  * A Renda da demonstração com o que a tela tem de mais longo: 25 pagadores (o
@@ -128,10 +129,35 @@ export function demoIncomeSummary(): IncomeSummary {
     total_prev_12m: round2(SUM / 1.14),
     monthly_average: round2(SUM / 12),
     months: base.months.map((m) => ({ ...m, received: round2(m.received * scale) })),
-    goal: base.goal && { ...base.goal, mode: "floor", current_monthly: round2(SUM / 12), percent: round2((SUM / 12 / base.goal.target) * 100) },
+    ...demoGoal(base.goal, round2(SUM / 12)),
     by_payer: payers(),
     upcoming: list,
     upcoming_total: round2(list.reduce((acc, e) => acc + e.net, 0)),
     estimate: estimateOf(estimateAssets),
+  };
+}
+
+/**
+ * A meta da Renda na demonstração: os dois degraus de Planejar › Objetivos
+ * (um conquistado, o próximo na barra). No cenário "meta já atingida", o
+ * próximo é o de R$ 7.000,00, que a previsão cobre e o recebido ainda não.
+ */
+function demoGoal(goal: IncomeSummary["goal"], received: number): Pick<IncomeSummary, "goal" | "goal_steps"> {
+  if (!goal) return { goal: null, goal_steps: [] };
+  if (reachedScenario()) {
+    return {
+      goal: { ...goal, target: 7000, mode: "average", current_monthly: 6500, basis: "received", percent: round2((6500 / 7000) * 100) },
+      goal_steps: [
+        { id: "g-0", target: 5000, mode: "average", achieved_at: "2026-08-03T12:00:00Z" },
+        { id: goal.id, target: 7000, mode: "average", achieved_at: null },
+      ],
+    };
+  }
+  return {
+    goal: { ...goal, mode: "floor", current_monthly: received, percent: round2((received / goal.target) * 100) },
+    goal_steps: [
+      { id: "g-0", target: 250, mode: "average", achieved_at: "2026-08-03T12:00:00Z" },
+      { id: goal.id, target: goal.target, mode: "floor", achieved_at: null },
+    ],
   };
 }

@@ -1,4 +1,4 @@
-import type { IncomeMode, NoContribution, ObjectiveKind, Projection } from "./objectivesTypes";
+import type { IncomeMode, NoContribution, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { ServerGoalEffect } from "./strategyServer";
 import type { AssetClass } from "./types";
 
@@ -105,6 +105,8 @@ export type StrategyEntry = {
   /** Só na renda: o capital no outro modo, para "renda média × todo mês" lado a lado. */
   capital_other_mode: number | null;
   capital_other_mode_12m: number | null;
+  /** Por que o capital do outro modo não fecha (o mês sem provento, nada rende); `null` quando fecha. */
+  gap_other_mode: StrategyGap | null;
   /** O prazo com o aporte da premissa, nas duas leituras; pela média e pelos 12 meses. */
   eta: EtaPair | null;
   eta_12m: EtaPair | null;
@@ -143,6 +145,7 @@ export type YieldMarkCode =
   | "stopped"
   | "short_history"
   | "insufficient_history"
+  | "never_paid"
   | "outlier_year"
   | "sources_disagree"
   | "amortization_excluded"
@@ -171,7 +174,7 @@ export type StrategyBuy = {
    * é janela sem pagamento.
    */
   windows: Array<number | null>;
-  /** A média das janelas inteiras, por cota; `null` fora da conta. */
+  /** A média das janelas inteiras, por cota; `null` sem janela inteira (`insufficient_history`, `never_paid`). */
   average: number | null;
   /** Quantas janelas a média usa (1 a 5). */
   average_years: number;
@@ -201,6 +204,8 @@ export type StrategyNotice =
   | { code: "bases_diverge" }
   | { code: "stopped"; symbols: string[] }
   | { code: "history_pending"; symbols: string[] }
+  | { code: "never_paid"; symbols: string[] }
+  | { code: "insufficient_history"; symbols: string[] }
   | { code: "no_estimate" };
 
 /** As datas de onde vêm os números (os ⓘ dizem a base e a data). */
@@ -234,9 +239,23 @@ export type StrategiesResponse = {
   missing: number;
   /** Renda: quanto falta pelos 12 meses. */
   missing_12m: number | null;
-  /** Renda: a carteira de hoje já paga a meta pela média; `surplus` é a folga. */
+  /**
+   * A carteira de hoje já está na meta pela base do título (renda: a média de
+   * até 5 anos; patrimônio e classe: o valor de hoje); `surplus` é a folga.
+   */
   reached: boolean;
   surplus: number | null;
+  /** O objetivo marcado como alcançado (na renda, pelo recebido nos 12 meses fechados). */
+  reached_received: boolean;
+  /**
+   * Renda: o recebido nos 12 meses fechados no modo da meta (a média, ou o
+   * menor mês; `null` no piso sem nada recebido e fora da renda). É dele o
+   * "faltam" do objetivo (decisão do dono, 2026-12-04); o capital sai da
+   * previsão, que é o que dinheiro novo muda.
+   */
+  received: number | null;
+  /** Renda com o recebido abaixo da meta: quando ele chega lá só com os ativos de hoje. */
+  received_eta: ReceivedEta | null;
   /** A distância da meta de hoje; `null` sem metas por classe. */
   goal_distance: number | null;
   /** Os capitais pelas duas bases diferem em mais de 10% (guarda 4). */

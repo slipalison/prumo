@@ -56,6 +56,7 @@ export function sampleIncomeCapacity(overrides: Partial<IncomeCapacity> = {}): I
     stopped: [],
     history_pending: [],
     insufficient_history: [],
+    never_paid: [],
     no_data: [],
     ...overrides,
   };
@@ -139,7 +140,7 @@ export function sampleIncomeObjective(overrides: Partial<Objective> = {}): Objec
     current: 1_645.83,
     percent: 54.86,
     basis: "estimate",
-    missing: 1_354.17,
+    missing: 1_598,
     income_received_closed: 1_402,
     income_capacity: sampleIncomeCapacity(),
     assumptions: { ...sampleAssumptions, income_yield_source: "scenario", starting_income_12m: 1_700, income_yield_12m_percent: 8.2 },

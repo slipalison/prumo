@@ -263,6 +263,33 @@ describe("Renda: com proventos", () => {
     expect(bar.getAttribute("aria-valuetext")).toMatch(/130%/);
   });
 
+  it("vários degraus de renda: todos à vista, do menor para o maior, com o próximo na barra", async () => {
+    const summary = sampleSummary();
+    summary.goal = { id: "g-2", target: 1000, mode: "average", achieved_at: null, current_monthly: 610, basis: "received", percent: 61, reached: false };
+    summary.goal_steps = [
+      { id: "g-1", target: 500, mode: "average", achieved_at: "2026-09-02T12:00:00Z" },
+      { id: "g-2", target: 1000, mode: "average", achieved_at: null },
+      { id: "g-3", target: 2000, mode: "floor", achieved_at: null },
+    ];
+    useSummary(summary);
+    await openIncome();
+    const steps = await screen.findByRole("list", { name: "Degraus da meta de renda" });
+    expect(within(steps).getAllByRole("listitem").map((li) => li.textContent?.replaceAll(" ", " "))).toEqual([
+      "R$ 500,00 por mês · conquistado em 02/09/2026",
+      "R$ 1.000,00 por mês · o próximo, na barra",
+      "R$ 2.000,00 todo mês · depois",
+    ]);
+  });
+
+  it("um degrau só: sem a lista", async () => {
+    const summary = sampleSummary();
+    summary.goal_steps = summary.goal ? [{ id: summary.goal.id, target: summary.goal.target, mode: "average", achieved_at: null }] : [];
+    useSummary(summary);
+    await openIncome();
+    await screen.findByRole("region", { name: "Meta de renda mensal" });
+    expect(screen.queryByRole("list", { name: "Degraus da meta de renda" })).not.toBeInTheDocument();
+  });
+
   it("a média recebida da meta é a dos 12 meses fechados", async () => {
     const summary = sampleSummary();
     summary.goal = { id: "g", target: 500, mode: "average", achieved_at: null, current_monthly: 410.5, basis: "received", percent: 82.1, reached: false };

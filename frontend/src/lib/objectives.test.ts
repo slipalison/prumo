@@ -3,6 +3,7 @@ import { createMoney } from "./money";
 
 import { sampleAssumptions, sampleDefaults, sampleScenarios } from "../test/objectivesHandlers";
 import {
+  listedName,
   assumptionLines,
   baseText,
   formatDuration,
@@ -74,7 +75,7 @@ describe("lib/objectives", () => {
     const same = { state: "unreachable", months: null, month: null, ceiling: null } as const;
     const flat = { pessimistic: { nominal: same, today: same }, base: { nominal: same, today: same }, optimistic: { nominal: same, today: same } };
     expect(rangeText(flat, "nominal")).toBe("Nos três cenários: não chega.");
-    expect(shortDate({ state: "reached", months: null, month: null, ceiling: null })).toBe("já");
+    expect(shortDate({ state: "reached", months: null, month: null, ceiling: null })).toBe("parte acima");
     expect(shortDate({ state: "beyond", months: null, month: null, ceiling: null })).toBe("mais de 100 anos");
   });
 
@@ -145,5 +146,23 @@ describe("lib/objectives", () => {
     expect(percentToField(12.5)).toBe("12,5");
     expect(percentToField(8)).toBe("8");
     expect(percentToField(null)).toBe("");
+  });
+});
+
+describe("listedName: degraus do mesmo tipo numa lista", () => {
+  const money = createMoney(false);
+  const a = { id: "a", kind: "monthly_income" as const, asset_class: null, income_mode: "average" as const, target: 500 };
+  const b = { ...a, id: "b", target: 1000 };
+  const floor = { ...a, id: "c", income_mode: "floor" as const };
+  it("com outro de mesmo nome, a meta vai junto; sozinho, só o nome", () => {
+    expect(listedName(a, [a, b, floor], money).replaceAll(" ", " ")).toBe("Renda mensal (média) · R$ 500,00 por mês");
+    expect(listedName(floor, [a, b, floor], money)).toBe("Renda mensal (todo mês)");
+    expect(listedName(a, [a], money)).toBe("Renda mensal (média)");
+  });
+  it("a meta de renda já coberta pela previsão não diz que foi atingida", async () => {
+    const { projectionText } = await import("./objectives");
+    const reached = { state: "reached" as const, months: null, month: null, ceiling: null };
+    expect(projectionText(reached, money, true)).toBe("Pela previsão, os ativos de hoje pagariam a meta; o objetivo é marcado quando o recebido chegar lá.");
+    expect(projectionText(reached, money)).toBe("A meta já foi atingida.");
   });
 });

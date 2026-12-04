@@ -138,6 +138,7 @@ async fn strategies_plans_and_contributions() {
 
     the_paths_side_by_side(&db, &dir).await;
     curves_and_what_if(&db, &dir).await;
+    already_reached_by_the_average(&db, &dir).await;
     the_saved_deadline(&db, &dir).await;
     the_same_amount_in_each_path(&db, &dir).await;
     the_chosen_strategy(&db, &dir).await;
@@ -359,6 +360,110 @@ async fn curves_and_what_if(db: &Database, dir: &tempfile_dir::Dir) {
         first["base_today"],
         value.body["assumptions"]["starting_value"]
     );
+}
+
+/// A meta de renda que a carteira de hoje já paga pela média de até 5 anos
+/// (I0 = 23,75 contra a meta de 20), com um ETF que nunca distribuiu: capital
+/// zero em todo caminho (`already_there`), prazo "já chega" e curva também no
+/// caminho que não rende, e o ETF conta zero com a marca própria.
+async fn already_reached_by_the_average(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "estrategias-atingida@prumo.test").await;
+    db.store
+        .save_dividends(
+            "IMAB11.SA",
+            &DividendHistory {
+                currency: "BRL".into(),
+                events: Vec::new(),
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+    create(
+        &app,
+        json!({ "asset_class": "fixed_income", "symbol": "IMAB11", "quantity": 10, "listed_on_b3": true, "score_override": 6 }),
+    )
+    .await;
+    let edited = patch(
+        &app.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "target": 20 }),
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.text);
+    let reply = get(
+        &app.router,
+        &format!("/api/v1/objectives/{id}/strategies?deadline=2040-12"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    informs_only(&reply.text);
+    let body = &reply.body;
+    assert_eq!(body["capacity"]["monthly"], 23.75);
+    assert_eq!(body["capacity"]["missing"], 0.0);
+    assert_eq!(body["capacity"]["never_paid"], json!(["IMAB11"]));
+    assert_eq!(body["capacity"]["insufficient_history"], json!([]));
+    for e in body["strategies"].as_array().unwrap() {
+        assert_eq!(e["capital"]["capital"], 0.0, "{e}");
+        assert_eq!(e["capital"]["reason"], "already_there", "{e}");
+        assert_eq!(e["eta"]["base"]["today"]["state"], "reached", "{e}");
+        assert!(e["goal_effect_path"].is_null(), "{e}");
+        assert!(!e["curve"].as_array().unwrap().is_empty(), "{e}");
+    }
+    // A renda fixa não rende, mas a meta já chegou: prazo e curva também ali.
+    let fixed = entry(body, "directed", Some("fixed_income"));
+    assert_eq!(fixed["net_yield_percent"], 0.0);
+    assert_eq!(fixed["curve"][0]["base_today"], 23.75);
+    let etf = body["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["symbol"] == "IMAB11")
+        .unwrap_or_else(|| panic!("sem IMAB11: {body}"));
+    assert_eq!(etf["marks"][0]["code"], "never_paid");
+    assert_eq!(etf["marks"].as_array().unwrap().len(), 1);
+    assert!(etf["average_gross"].is_null());
+    assert_eq!(etf["yield_percent"], 0.0);
+    assert_eq!(etf["yield_12m_percent"], 0.0);
+    // Pela estimativa a carteira cobre a meta, mas nada foi recebido: o
+    // objetivo conta pelo recebido (decisão do dono, 2026-12-04). Falta a meta
+    // inteira, e o recebido chega lá num mês dito, só com os ativos de hoje.
+    assert_eq!(body["received"], 0.0);
+    assert!(body["received_eta"]["month"].is_string(), "{body}");
+    let listed = get(&app.router, "/api/v1/objectives").await;
+    let goal = listed.body["objectives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id.as_str())
+        .unwrap_or_else(|| panic!("sem a meta: {}", listed.text))
+        .clone();
+    assert_eq!(goal["status"], "active");
+    assert_eq!(goal["missing"], 20.0);
+    assert_eq!(goal["income_capacity"]["missing"], 0.0);
+    assert_eq!(goal["received_eta"], body["received_eta"]);
+    // Um segundo degrau de renda é aceito e tem o seu próprio "falta".
+    let second = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 40 }),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.text);
+    assert_eq!(second.body["missing"], 40.0);
+    assert_eq!(second.body["income_capacity"]["missing"], 16.25);
+    // Com os ativos de hoje (23,75 por mês) o recebido não chega a 40.
+    assert!(second.body["received_eta"]["month"].is_null());
+    let summary = get(&app.router, "/api/v1/income/summary").await;
+    let steps: Vec<f64> = summary.body["goal_steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["target"].as_f64().unwrap())
+        .collect();
+    assert_eq!(steps, vec![20.0, 40.0]);
+    // A Renda mostra o próximo degrau: o menor ainda não conquistado.
+    assert_eq!(summary.body["goal"]["target"], 20.0);
 }
 
 /// Sem prazo na consulta, as estratégias usam o guardado no objetivo; o da

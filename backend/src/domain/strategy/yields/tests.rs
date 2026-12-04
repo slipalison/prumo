@@ -138,12 +138,21 @@ fn one_whole_window_is_the_twelve_months() {
 }
 
 #[test]
-fn under_a_year_is_out_of_the_yield() {
-    let history = vec![payout(
-        TODAY - Duration::days(200),
-        dec!(0.50),
-        IncomeKind::Dividend,
-    )];
+fn under_a_year_counts_the_twelve_months() {
+    // Paga há 200 dias: sem janela inteira para a média, o cenário conta o que
+    // a cota pagou nos 12 meses (a regra da decisão 7 do outro lado), com a
+    // marca, e o calendário é o dos 12 meses.
+    let history = vec![
+        Payout {
+            pay_date: Some(TODAY - Duration::days(190)),
+            ..payout(
+                TODAY - Duration::days(200),
+                dec!(0.30),
+                IncomeKind::Dividend,
+            )
+        },
+        payout(TODAY - Duration::days(20), dec!(0.20), IncomeKind::Dividend),
+    ];
     let s = scenario(
         Sources {
             labeled: None,
@@ -153,12 +162,61 @@ fn under_a_year_is_out_of_the_yield() {
         TODAY,
     )
     .unwrap();
-    assert_eq!(s.unit, None);
-    assert_eq!(s.count, 0);
-    assert_eq!(s.marks, vec![Mark::InsufficientHistory]);
-    assert_eq!(s.months, [Decimal::ZERO; 12]);
-    // Os 12 meses continuam ao lado (é o que a Renda estima).
+    assert_eq!(s.unit, Some(dec!(0.50)));
     assert_eq!(s.unit_12m, dec!(0.50));
+    assert_eq!(s.count, 0);
+    assert_eq!(s.average_gross, Decimal::ZERO);
+    assert_eq!(s.marks, vec![Mark::InsufficientHistory]);
+    assert_eq!(s.months, s.months_12m);
+    assert_eq!(s.months.iter().copied().sum::<Decimal>(), dec!(0.50));
+    assert_eq!(s.windows, [Some(dec!(0.50)), None, None, None, None]);
+}
+
+#[test]
+fn never_paid_counts_zero_with_its_own_mark() {
+    // ETF de acumulação: o histórico foi lido e não tem provento nenhum. Não
+    // é "menos de um ano": conta zero, com a marca própria e sem a do IR.
+    let empty: Vec<Payout> = Vec::new();
+    for (labeled, origin) in [
+        (None, TaxOrigin::B3Other),
+        (Some(empty.as_slice()), TaxOrigin::BrazilStock),
+        (None, TaxOrigin::UsEquity),
+    ] {
+        let s = scenario(
+            Sources {
+                labeled,
+                history: Some(&empty),
+            },
+            origin,
+            TODAY,
+        )
+        .unwrap();
+        assert_eq!(s.unit, Some(Decimal::ZERO));
+        assert_eq!(s.unit_12m, Decimal::ZERO);
+        assert_eq!(s.count, 0);
+        assert_eq!(s.first_payment, None);
+        assert_eq!(s.marks, vec![Mark::NeverPaid], "{origin:?}");
+        assert_eq!(s.months, [Decimal::ZERO; 12]);
+        assert_eq!(s.windows, [Some(Decimal::ZERO), None, None, None, None]);
+    }
+}
+
+#[test]
+fn never_paid_is_zero_money_in_the_book() {
+    // O dinheiro posto em quem nunca pagou compra renda zero, pelas duas bases.
+    let empty: Vec<Payout> = Vec::new();
+    let s = scenario(
+        Sources {
+            labeled: None,
+            history: Some(&empty),
+        },
+        TaxOrigin::B3Other,
+        TODAY,
+    )
+    .unwrap();
+    let y = crate::domain::strategy::AssetYield::of(&s, dec!(100));
+    assert_eq!(y.scenario, Some(Decimal::ZERO));
+    assert_eq!(y.recent, Decimal::ZERO);
 }
 
 #[test]
@@ -383,6 +441,7 @@ fn origins_follow_class_and_market() {
         Mark::ShortHistory { years: 2 },
         Mark::HistoryPending,
         Mark::InsufficientHistory,
+        Mark::NeverPaid,
         Mark::Stopped,
         Mark::Cut { percent: dec!(-30) },
         Mark::Grew { percent: dec!(30) },

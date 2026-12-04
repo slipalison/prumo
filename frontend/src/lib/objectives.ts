@@ -42,6 +42,17 @@ export function objectiveName(objective: Named): string {
   return "Patrimônio total";
 }
 
+/**
+ * O nome do objetivo numa lista: com outro de mesmo nome na lista (degraus do
+ * mesmo tipo), a meta vai junto, "Renda mensal (média) · R$ 500,00 por mês",
+ * para nenhum ficar igual ao outro.
+ */
+export function listedName(objective: Named & Pick<Objective, "id" | "target">, all: ReadonlyArray<Named & Pick<Objective, "id">>, money: Money): string {
+  const name = objectiveName(objective);
+  const twin = all.some((o) => o.id !== objective.id && objectiveName(o) === name);
+  return twin ? `${name} · ${targetText(objective, money)}` : name;
+}
+
 /** A meta escrita: "R$ 1 mi" ou "R$ 3.000 por mês". */
 export function targetText(objective: Pick<Objective, "kind" | "target">, money: Money): string {
   return objective.kind === "monthly_income" ? `${money.brl(objective.target)} por mês` : money.brl(objective.target);
@@ -64,7 +75,8 @@ function stallText(projection: Projection, money: Money, income: boolean): strin
 export function projectionText(projection: Projection, money: Money, income = false): string {
   switch (projection.state) {
     case "reached":
-      return "A meta já foi atingida.";
+      // Na renda, a conta parte da previsão: o objetivo só chega com o recebido (decisão do dono, 2026-12-04).
+      return income ? "Pela previsão, os ativos de hoje pagariam a meta; o objetivo é marcado quando o recebido chegar lá." : "A meta já foi atingida.";
     case "eta":
       return `No ritmo das premissas, a meta chega em ${formatMonth(projection.month)} (daqui a ${formatDuration(projection.months ?? 0)}).`;
     case "beyond":
@@ -96,11 +108,14 @@ export function baseText(projection: Projection, money: Money, income = false): 
   }
 }
 
-/** Uma data curta: `mar/2031`, "já", "mais de 100 anos" ou "não chega". */
+/**
+ * Uma data curta: `mar/2031`, "parte acima" (a conta começa acima da meta; na
+ * renda é previsão, e o objetivo espera o recebido), "mais de 100 anos" ou "não chega".
+ */
 export function shortDate(projection: Projection): string {
   switch (projection.state) {
     case "reached":
-      return "já";
+      return "parte acima";
     case "eta":
       return formatMonth(projection.month);
     case "beyond":

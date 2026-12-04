@@ -67,7 +67,7 @@ describe("Objetivos com o olho fechado", () => {
     const premises = within(active).getByLabelText("Premissas da conta: Patrimônio total");
     expect(premises).toHaveTextContent(`${MASK_BRL} por mês`);
     expect(premises).toHaveTextContent("5,10% ao ano");
-    expect(screen.getByText("Concluído em 15/10/2026.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("15/10/2026")).toBeInTheDocument();
     // A curva: o resumo, a tabela e o balão do ponteiro também saem mascarados.
     expect(within(active).getByRole("img").getAttribute("aria-label")).toContain(MASK_BRL);
     const plot = within(active).getByTestId("projection-plot");

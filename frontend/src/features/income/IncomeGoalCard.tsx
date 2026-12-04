@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useDeleteIncomeGoal, useSaveIncomeGoal } from "../../api/incomeQueries";
-import type { IncomeGoal } from "../../api/incomeTypes";
+import type { IncomeGoal, IncomeGoalStep } from "../../api/incomeTypes";
 import { CountUp } from "../../components/CountUp";
 import { IconEdit, IconTarget } from "../../components/icons";
 import { Panel } from "../../components/Layout";
@@ -18,6 +18,8 @@ import { IncomeGoalProjection } from "./IncomeGoalProjection";
 
 type IncomeGoalCardProps = {
   goal: IncomeGoal | null;
+  /** Todas as metas de renda, da menor para a maior: com mais de uma, a lista dos degraus vai sob a barra. */
+  steps?: readonly IncomeGoalStep[];
   /** Média mensal do que foi recebido nos 12 meses; vale sem meta definida. */
   monthlyAverage: number;
   /** Estimativa mensal da carteira (histórico por cota). */
@@ -51,7 +53,7 @@ function perText(floor: boolean, basis: IncomeGoal["basis"]): string {
  * (média mensal dos 12 meses fechados, nos dois modos); sem nada recebido
  * neles, usa a estimativa e diz isso.
  */
-export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Readonly<IncomeGoalCardProps>) {
+export function IncomeGoalCard({ goal, steps = [], monthlyAverage, estimatedMonthly }: Readonly<IncomeGoalCardProps>) {
   const money = useMoney();
   const [editing, setEditing] = useState(false);
   const enter = useEntrance();
@@ -108,6 +110,7 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
           ) : (
             <IncomeGoalProjection goalId={goal.id} />
           )}
+          {steps.length > 1 && <GoalSteps steps={steps} shown={goal.id} />}
         </>
       ) : (
         <p className="field__hint">Defina quanto quer receber por mês e acompanhe a barra encher a cada pagamento.</p>
@@ -115,6 +118,28 @@ export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Reado
 
       <GoalSheet open={editing} goal={goal} onClose={() => setEditing(false)} />
     </Panel>
+  );
+}
+
+/**
+ * Os degraus de renda, do menor para o maior: o conquistado com a data, o
+ * mostrado na barra como "o próximo", os outros com a meta. Todos à vista,
+ * nenhum escolhido ao acaso (decisão do dono, 2026-12-04).
+ */
+function GoalSteps({ steps, shown }: Readonly<{ steps: readonly IncomeGoalStep[]; shown: string }>) {
+  const money = useMoney();
+  const stateOf = (step: IncomeGoalStep) => {
+    if (step.achieved_at) return `conquistado em ${formatDay(step.achieved_at)}`;
+    return step.id === shown ? "o próximo, na barra" : "depois";
+  };
+  return (
+    <ol className="income-goal__steps" aria-label="Degraus da meta de renda">
+      {steps.map((step) => (
+        <li key={step.id} className={step.achieved_at ? "income-goal__step income-goal__step--done" : "income-goal__step"}>
+          <strong>{money.brl(step.target)}</strong> {step.mode === "floor" ? "todo mês" : "por mês"} · {stateOf(step)}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -165,7 +190,7 @@ function GoalSheet({ open, goal, onClose }: Readonly<{ open: boolean; goal: Inco
       open={open}
       onClose={onClose}
       title="Meta de renda mensal"
-      description="Quanto você quer receber de proventos por mês. Para contar pelo pior mês ou trocar as premissas da projeção, use Planejar › Objetivos."
+      description="Quanto você quer receber de proventos por mês. Com vários degraus, aqui muda o próximo; para criar outro degrau, contar pelo pior mês ou trocar as premissas da projeção, use Planejar › Objetivos."
     >
       <form
         className="asset-form"

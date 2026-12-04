@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::super::dto::{decimal_out, NoticeDto};
 use super::super::objectives::{
-    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ProjectionDto,
+    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ProjectionDto, ReceivedEtaDto,
 };
 use super::super::portfolios::WritablePortfolio;
 use super::super::{ApiPath, AppState, CurrentUser};
@@ -450,6 +450,14 @@ pub struct StrategiesDto {
     deadline_passed: bool,
     assumptions: AssumptionsDto,
     capacity: IncomeCapacityDto,
+    /// Só na meta de renda: o recebido nos 12 meses fechados no modo dela (a
+    /// base do "quanto falta", decisão do dono de 2026-12-04; o capital sai
+    /// da capacidade, que é o que dinheiro novo muda).
+    #[serde(with = "decimal_out::option")]
+    received: Option<Decimal>,
+    /// Só na meta de renda com o recebido abaixo da meta: quando ele chega lá
+    /// só com os ativos de hoje.
+    received_eta: Option<ReceivedEtaDto>,
     #[serde(with = "decimal_out::option")]
     distance_now: Option<Decimal>,
     back_to_target_now: BackDto,
@@ -757,9 +765,13 @@ impl Context<'_> {
         let y = self.path_yield(&strategy, x, Basis::Scenario);
         let y_12m = self.path_yield(&strategy, x_12m, Basis::Recent);
         // Sem rendimento na renda, o prazo não anda; o aporte para o prazo
-        // ainda sai, com o motivo (`no_yield`).
-        let yields =
-            |y: Option<Decimal>| self.mode().is_none() || y.is_some_and(|y| y > Decimal::ZERO);
+        // ainda sai, com o motivo (`no_yield`). A meta já alcançada nessa base
+        // tem prazo (já chega) e curva em qualquer caminho, rendendo ou não.
+        let there = |reason: Option<Reason>| reason == Some(Reason::AlreadyThere);
+        let (there_now, there_12m) = (there(capital.reason), there(capital.reason_12m));
+        let yields = |y: Option<Decimal>, there: bool| {
+            there || self.mode().is_none() || y.is_some_and(|y| y > Decimal::ZERO)
+        };
         let sim = (!not_this).then(|| {
             self.sim(
                 &strategy,
@@ -778,11 +790,11 @@ impl Context<'_> {
         });
         let eta = sim
             .as_ref()
-            .filter(|_| yields(y))
+            .filter(|_| yields(y, there_now))
             .map(|s| s.eta_dto(self.today));
         let eta_12m = sim_12m
             .as_ref()
-            .filter(|_| yields(y_12m))
+            .filter(|_| yields(y_12m, there_12m))
             .map(|s| s.eta_dto(self.today));
         let required = |s: &Option<PathSim>| {
             s.as_ref()
@@ -820,7 +832,7 @@ impl Context<'_> {
         };
         Computed {
             entry,
-            sim: sim.filter(|_| yields(y)),
+            sim: sim.filter(|_| yields(y, there_now)),
         }
     }
 }
@@ -932,7 +944,10 @@ fn asset_dto(loaded: &Loaded, index: usize, in_strategies: Vec<usize>) -> AssetY
         price: a.price,
         windows,
         years: income.map_or(0, |i| i.count),
-        average_gross: income.map(|i| i.average_gross.round_dp(6)),
+        // Sem janela inteira (`insufficient_history`, `never_paid`) não há média.
+        average_gross: income
+            .filter(|i| i.count > 0)
+            .map(|i| i.average_gross.round_dp(6)),
         recent_gross: income.map(|i| i.recent_gross.round_dp(6)),
         net_factor: income.map(|i| i.net_factor.round_dp(6)),
         unit_income: income.and_then(|i| i.unit).map(|u| u.round_dp(6)),
@@ -1047,6 +1062,15 @@ pub async fn strategies(
     let deadline = choose_deadline(query.deadline.as_deref(), objective.target_date, today)?;
     let assumptions = evaluator.assumptions(&objective).await?;
     let chosen = state.store.objective_strategies(&[id]).await?.remove(&id);
+    let income = objective.kind == ObjectiveKind::MonthlyIncome;
+    let (received, received_eta) = if income {
+        (
+            evaluator.income_received(&objective).await?,
+            evaluator.received_eta(&objective).await?,
+        )
+    } else {
+        (None, None)
+    };
     let loaded = evaluator.scenario().await?;
     // O calendário do piso pelo cenário: o de `Evaluator::measure` com a
     // carteira das estratégias já carregada.
@@ -1098,6 +1122,8 @@ pub async fn strategies(
         saved_deadline: objective.target_date.map(deadline_label),
         deadline_passed: deadline.passed(),
         capacity: IncomeCapacityDto::new(loaded, objective.target, mode),
+        received,
+        received_eta,
         assumptions,
         distance_now: distance::distance(&values, book.targets).map(|d| d.round_dp(2)),
         back_to_target_now: BackDto {

@@ -41,12 +41,13 @@ function reasonOf(gap: StrategyGap | null): ServerCapitalReason | null {
 }
 
 function capitalOf(capital: number | null, capital12: number | null, gap: StrategyGap | null): ServerCapital {
-  const reason = capital === null ? reasonOf(gap) : null;
+  // Capital zero é a meta já alcançada nessa base (o servidor diz `already_there`).
+  const reasonFor = (value: number | null) => (value === null ? reasonOf(gap) : value === 0 ? "already_there" : null);
   return {
     capital,
-    reason,
+    reason: reasonFor(capital),
     capital_12m: capital12,
-    reason_12m: capital12 === null ? reasonOf(gap) : null,
+    reason_12m: reasonFor(capital12),
     binding_months: [],
     uncovered_months: gap?.code === "uncovered_months" ? gap.months : [],
     unallocated: 0,
@@ -123,7 +124,7 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | nu
     net_yield_percent: e.net_yield_percent,
     net_yield_12m_percent: e.net_yield_12m_percent,
     capital: capitalOf(e.capital, e.capital_12m, e.gap),
-    capital_other_mode: income ? capitalOf(e.capital_other_mode, e.capital_other_mode_12m, e.gap) : null,
+    capital_other_mode: income ? capitalOf(e.capital_other_mode, e.capital_other_mode_12m, e.gap_other_mode) : null,
     bases_diverge: income && diverge,
     eta: etaOf(e.eta, e.eta_range),
     eta_12m: etaOf(e.eta_12m, null),
@@ -158,6 +159,10 @@ function monthsBetween(from: string, to: string): number {
   return (ty - fy) * 12 + (tm - fm);
 }
 
+function symbolsWith(data: StrategiesResponse, code: YieldMark["code"]): string[] {
+  return data.buys.filter((b) => b.marks.some((m) => m.code === code)).map((b) => b.symbol);
+}
+
 /** A forma da tela na forma do servidor (o inverso de `fromServer`). */
 export function toServer(data: StrategiesResponse): ServerStrategies {
   const income = data.kind === "monthly_income";
@@ -176,7 +181,7 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
       asset_class: data.asset_class,
       income_mode: data.income_mode,
       target: data.target,
-      achieved: data.reached,
+      achieved: data.reached_received,
     },
     today: data.sources.as_of,
     amount: data.monthly_contribution,
@@ -200,12 +205,15 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
             missing: data.missing,
             missing_12m: data.missing_12m ?? 0,
             bases_diverge: false,
-            stopped: [],
-            history_pending: [],
-            insufficient_history: [],
+            stopped: symbolsWith(data, "stopped"),
+            history_pending: symbolsWith(data, "history_pending"),
+            insufficient_history: symbolsWith(data, "insufficient_history"),
+            never_paid: symbolsWith(data, "never_paid"),
             no_data: [],
           }
         : null,
+    received: data.received,
+    received_eta: data.received_eta,
     distance_now: data.goal_distance,
     back_to_target_now: {
       amount: data.strategies[0]?.goal_effect_once?.back_to_target_before ?? 0,

@@ -106,7 +106,7 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
     <>
       {/* A meta na coluna larga e os números na estreita: a mesma linha de colunas das outras faixas. */}
       <Grid cols="main-aside" className="income-top">
-        <IncomeGoalCard goal={summary.goal} monthlyAverage={summary.monthly_average} estimatedMonthly={summary.estimate.monthly} />
+        <IncomeGoalCard goal={summary.goal} steps={summary.goal_steps} monthlyAverage={summary.monthly_average} estimatedMonthly={summary.estimate.monthly} />
         <section className="income-top__stats" aria-label="Resumo dos últimos 12 meses">
           <StatStrip items={statsOf(summary, money)} />
         </section>

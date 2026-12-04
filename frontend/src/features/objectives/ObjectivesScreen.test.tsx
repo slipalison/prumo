@@ -8,6 +8,7 @@ import {
   noPremises,
   sampleAssumptions,
   sampleDefaults,
+  sampleIncomeCapacity,
   sampleIncomeObjective,
   sampleObjective,
   sampleScenarios,
@@ -69,13 +70,46 @@ describe("Objetivos (Planejar)", () => {
     expect(dates).toHaveTextContent("Pessimistanov/2034");
     expect(dates).toHaveTextContent("Em reais da épocamar/2031 no base");
 
-    const done = screen.getByRole("article", { name: "Valor em Fundos Imobiliários" });
-    expect(within(done).getByRole("status")).toHaveTextContent("Concluído em 15/10/2026.");
-    expect(within(done).queryByRole("term")).not.toBeInTheDocument();
+    const done = screen.getByRole("article", { name: "Conquista: Valor em Fundos Imobiliários" });
+    expect(within(done).getByLabelText("Sobre a conquista: Valor em Fundos Imobiliários")).toHaveTextContent("Conquistada em15/10/2026");
+    expect(within(done).queryByRole("region", { name: "Quanto falta" })).not.toBeInTheDocument();
     expect(within(done).queryByRole("img")).not.toBeInTheDocument();
 
     expect(screen.getByRole("heading", { name: "Em andamento" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Concluídos" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conquistas" })).toBeInTheDocument();
+  });
+
+  it("vários objetivos de renda são degraus do menor para o maior; o conquistado diz a data, o tempo, o recebido e o próximo", async () => {
+    await openObjectives([
+      sampleIncomeObjective({ id: "r-1000", target: 1_000, missing: 120, income_received_closed: 880, created_at: "2026-03-01T12:00:00Z" }),
+      achievedObjective({
+        id: "r-500",
+        kind: "monthly_income",
+        asset_class: null,
+        income_mode: "average",
+        target: 500,
+        received_at_achievement: 512.4,
+        created_at: "2025-08-10T12:00:00Z",
+        achieved_at: "2026-10-15T15:00:00Z",
+      }),
+      sampleIncomeObjective({ id: "r-2000", target: 2_000, missing: 1_120, income_received_closed: 880, created_at: "2026-01-01T12:00:00Z" }),
+    ]);
+    const bands = await screen.findAllByRole("article", { name: "Renda mensal (média)" });
+    // Do menor para o maior, cada um com o seu "faltam" e o lugar entre os degraus.
+    expect(bands.map((b) => within(b).getByRole("heading", { level: 3 }).textContent)).toEqual([
+      "Renda mensal (média) Degrau 2 de 3",
+      "Renda mensal (média) Degrau 3 de 3",
+    ]);
+    const [first, second] = bands.map((b) => within(b).getByRole("region", { name: "Quanto falta" }));
+    expect(first).toHaveTextContent(/Faltam R\$\s120,00 por mês/);
+    expect(second).toHaveTextContent(/Faltam R\$\s1\.120,00 por mês/);
+    const conquest = screen.getByRole("article", { name: "Conquista: Renda mensal (média)" });
+    expect(within(conquest).getByText(/conquistada/)).toHaveTextContent(/Meta de R\$\s500,00 por mês conquistada/);
+    const rows = within(conquest).getByLabelText("Sobre a conquista: Renda mensal (média)");
+    expect(rows).toHaveTextContent("Conquistada em15/10/2026");
+    expect(rows).toHaveTextContent("Levou1 ano e 2 meses desde a criação");
+    expect(rows).toHaveTextContent(/Recebido por mês, naquele diaR\$\s512,40/);
+    expect(rows).toHaveTextContent(/Próximo degrauR\$\s1\.000,00 por mês, faltam R\$\s120,00 por mês/);
   });
 
   it("as premissas ficam numa linha à vista, e todas, com o número e a origem, no ⓘ", async () => {
@@ -156,6 +190,11 @@ describe("Objetivos (Planejar)", () => {
       sampleIncomeObjective({
         id: "o-renda-2",
         income_mode: "floor",
+        target: 1_350,
+        missing: 52.3,
+        income_received_closed: 1_297.7,
+        income_capacity: sampleIncomeCapacity({ missing: -50 }),
+        received_eta: { month: "2027-05", month_12m: "2027-02" },
         projection: { state: "reached", months: null, month: null, ceiling: null },
       }),
     ]);
@@ -169,21 +208,25 @@ describe("Objetivos (Planejar)", () => {
     expect(within(premises).getByRole("status")).toHaveTextContent("Crescimento dos proventos: 0,00% ao ano, acima da inflação.");
     expect(premises).not.toHaveTextContent("Rentabilidade real");
 
-    // Quanto falta na renda: pela média de até 5 anos no título; os 12 meses e o recebido ao lado.
-    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent(/Faltam R\$\s1\.354,17 por mês/);
-    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent("pela carteira de hoje, na média de até 5 anos");
+    // Quanto falta na renda: pelo recebido no título (decisão do dono, 2026-12-04); a previsão nas duas bases embaixo.
+    const missing = within(card).getByRole("region", { name: "Quanto falta" });
+    expect(missing).toHaveTextContent(/Faltam R\$\s1\.598,00 por mês/);
+    expect(missing).toHaveTextContent(/pelo recebido nos 12 meses fechados \(R\$\s1\.402,00 por mês\)/);
+    expect(missing).toHaveTextContent(/Os ativos de hoje, pelo que pagaram por cota, pagariam R\$\s1\.645,83 por mês pela média de até 5 anos \(12 meses: R\$\s1\.700,00\)\./);
     expect(within(card).getByLabelText("Quanto falta em outras bases: Renda mensal (média)")).toHaveTextContent(
-      /Se repetir os 12 mesesfaltam R\$\s1\.300,00Pelo recebido nos 12 meses fechadosfaltam R\$\s1\.598,00/,
+      /Previsão pela média de até 5 anosfaltariam R\$\s1\.354,17Previsão se repetir os 12 mesesfaltariam R\$\s1\.300,00/,
     );
     // O dinheiro novo rende o do caminho pela meta da carteira: aviso à vista, com os 12 meses ao lado.
     expect(within(card).getByLabelText("Avisos das premissas: Renda mensal (média)")).toHaveTextContent(
       "O dinheiro novo rende 7,90% ao ano: é o rendimento do caminho pela meta da carteira, pela média de até 5 anos (12 meses: 8,20%).",
     );
 
-    // Coberta pela conta, mas não pelo recebido: a folga, sem o bloco do prazo.
+    // A previsão passa da meta e o recebido não: faltam pelo recebido, a data é a do recebido, e nada diz que chegou.
     const floor = screen.getByRole("article", { name: "Renda mensal (todo mês)" });
-    expect(within(floor).getByText(/Pela estimativa, a renda de hoje já cobre a meta/)).toBeInTheDocument();
-    expect(within(floor).getByText(/Faltam R\$\s0,00 pela média de até 5 anos: a carteira já paga a meta/)).toBeInTheDocument();
+    expect(within(floor).getByRole("region", { name: "Quanto falta" })).toHaveTextContent(/Faltam R\$\s52,30 no menor mês/);
+    expect(within(floor).getByText(/nenhum capital a mais é preciso\. O recebido ainda não chegou lá/)).toBeInTheDocument();
+    expect(within(floor).getByRole("heading", { name: /^Pelo recebido, a meta chega em mai\/2027 só com os ativos de hoje, sem aporte/ })).toBeInTheDocument();
+    expect(floor).not.toHaveTextContent(/já paga|já atingiu|meta alcançada/);
     expect(within(floor).queryByRole("region", { name: "Para chegar no prazo" })).not.toBeInTheDocument();
   });
 
@@ -305,7 +348,7 @@ describe("Objetivos (Planejar)", () => {
     );
   });
 
-  it("cria a meta de renda pelo piso; com uma já criada, a opção fica desligada", async () => {
+  it("cria a meta de renda pelo piso; com uma já criada, a segunda vira outro degrau", async () => {
     const { user, fake } = await openObjectives([]);
     await user.click(await screen.findByRole("button", { name: "Novo objetivo" }));
     let dialog = await screen.findByRole("dialog", { name: "Novo objetivo" });
@@ -328,7 +371,10 @@ describe("Objetivos (Planejar)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Novo objetivo" }));
     dialog = await screen.findByRole("dialog", { name: "Novo objetivo" });
-    expect(within(dialog).getByRole("option", { name: /Renda mensal \(já existe/ })).toBeDisabled();
+    // Uma segunda meta de renda é aceita: vira mais um degrau, e a folha diz isso.
+    expect(within(dialog).getByRole("option", { name: "Renda mensal" })).toBeEnabled();
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "O que medir" }), "monthly_income");
+    expect(within(dialog).getByText(/esta vira mais um degrau/)).toBeInTheDocument();
   });
 
   it("taxa fora da faixa trava o botão e explica", async () => {

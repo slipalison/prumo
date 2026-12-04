@@ -71,51 +71,178 @@ export function verdictWord(effect: Pick<GoalEffect, "verdict">): string {
   return "não muda";
 }
 
-/** `aproxima: 5,00 → 0,00 p.p.` */
-export function distanceText(effect: GoalEffect): string {
-  return `${verdictWord(effect)}: ${formatDistance(effect.distance_before).replace(" p.p.", "")} → ${formatDistance(effect.distance_after)}`;
+/** O limite do veredito: abaixo disto, em p.p., a distância "não muda" (proposta § 4.4). */
+const UNCHANGED_LIMIT = "0,05 p.p.";
+
+type Distances = Pick<GoalEffect, "distance_before" | "distance_after" | "verdict">;
+
+/**
+ * Para que lado a distância andou. No "não muda" (|ΔD| < 0,05 p.p.) a conta
+ * ainda tem lado, e a tela o diz: `flat` só quando as duas casas são iguais.
+ */
+export function leanOf(effect: Distances): "closer" | "farther" | "flat" {
+  if (effect.verdict !== "unchanged") return effect.verdict;
+  const steps = Math.round((effect.distance_after - effect.distance_before) * 100);
+  if (steps > 0) return "farther";
+  return steps < 0 ? "closer" : "flat";
 }
 
+/** `afasta 0,02 p.p.`: o lado e o tamanho de um "não muda"; `null` quando não mexe ou o veredito já diz. */
+export function slightText(effect: Distances): string | null {
+  const lean = leanOf(effect);
+  if (effect.verdict !== "unchanged" || lean === "flat") return null;
+  const step = formatDistance(Math.abs(effect.distance_after - effect.distance_before));
+  return `${lean === "farther" ? "afasta" : "aproxima"} ${step}`;
+}
+
+/** `aproxima: 5,00 → 0,00 p.p.`; no "não muda", o lado ao fim: `não muda: 32,98 → 33,00 p.p. (afasta 0,02 p.p.)`. */
+export function distanceText(effect: GoalEffect): string {
+  const slight = slightText(effect);
+  const tail = slight ? ` (${slight})` : "";
+  return `${verdictWord(effect)}: ${formatDistance(effect.distance_before).replace(" p.p.", "")} → ${formatDistance(effect.distance_after)}${tail}`;
+}
+
+/** Quantos caminhos aproximam, afastam ou mexem menos que o limite (e para que lado). */
+type Tally = { closer: number; farther: number; slightCloser: number; slightFarther: number; flat: number };
+
+function tally(effects: ReadonlyArray<Distances>): Tally {
+  const out: Tally = { closer: 0, farther: 0, slightCloser: 0, slightFarther: 0, flat: 0 };
+  for (const e of effects) {
+    const lean = leanOf(e);
+    if (e.verdict === "closer") out.closer += 1;
+    else if (e.verdict === "farther") out.farther += 1;
+    else if (lean === "closer") out.slightCloser += 1;
+    else if (lean === "farther") out.slightFarther += 1;
+    else out.flat += 1;
+  }
+  return out;
+}
+
+/** "2 afastam e 1 aproxima menos de 0,05 p.p.; 1 não mexe na distância": os que o veredito chama de "não muda". */
+function slightPhrase(t: Tally): string | null {
+  const moving: string[] = [];
+  if (t.slightFarther > 0) moving.push(`${t.slightFarther} ${plural(t.slightFarther, ["afasta", "afastam"])}`);
+  if (t.slightCloser > 0) moving.push(`${t.slightCloser} ${plural(t.slightCloser, ["aproxima", "aproximam"])}`);
+  const parts: string[] = [];
+  if (moving.length > 0) parts.push(`${moving.join(" e ")} menos de ${UNCHANGED_LIMIT}`);
+  if (t.flat > 0) parts.push(`${t.flat} não ${plural(t.flat, ["mexe", "mexem"])} na distância`);
+  return parts.length > 0 ? parts.join("; ") : null;
+}
+
+type SameEffect = { distance_before?: number | null; distance_after?: number | null; verdict: GoalEffect["verdict"] | null };
+
+/** A distância antes e depois de um efeito com veredito (sem metas por classe, nenhuma). */
+function measuredOf(effect: SameEffect): Distances[] {
+  if (effect.verdict === null) return [];
+  const after = effect.distance_after ?? effect.distance_before ?? 0;
+  return [{ distance_before: effect.distance_before ?? after, distance_after: after, verdict: effect.verdict }];
+}
 
 /**
  * O título de "O mesmo valor em cada caminho": quantos caminhos aproximam a
  * carteira da meta. Sem metas por classe não há distância: o título diz o que
  * as linhas comparam.
  */
-export function samePathsTitle(amount: number, paths: ReadonlyArray<{ goal_effect: Pick<GoalEffect, "verdict"> | { verdict: null } }>, money: Money): string {
+export function samePathsTitle(amount: number, paths: ReadonlyArray<{ goal_effect: SameEffect }>, money: Money): string {
   const total = paths.length;
   if (paths.every((p) => p.goal_effect.verdict === null)) {
     return `Com ${money.brl(amount)}, o quanto cada um dos ${total} caminhos investe e paga a mais por mês.`;
   }
-  const closer = paths.filter((p) => p.goal_effect.verdict === "closer").length;
-  return `Com ${money.brl(amount)}, ${closer} dos ${total} caminhos ${plural(closer, ["aproxima", "aproximam"])} a carteira da meta.`;
+  const t = tally(paths.map((p) => p.goal_effect).flatMap(measuredOf));
+  const parts = [`Com ${money.brl(amount)}, ${t.closer} dos ${total} caminhos ${plural(t.closer, ["aproxima", "aproximam"])} a carteira da meta`];
+  if (t.farther > 0) parts.push(`${t.farther} ${plural(t.farther, ["afasta", "afastam"])}`);
+  const slight = slightPhrase(t);
+  if (slight) parts.push(slight);
+  const text = parts.join("; ");
+  // "… menos de 0,05 p.p." já termina em ponto.
+  return text.endsWith(".") ? text : `${text}.`;
 }
 
-/** `0,42 p.p. · aproxima`: a distância depois com a palavra; sem metas por classe, diz por quê. */
-export function samePathDistance(effect: { distance_after: number | null; verdict: GoalEffect["verdict"] | null }): string {
-  if (effect.distance_after === null || effect.verdict === null) return "sem metas por classe";
-  return `${formatDistance(effect.distance_after)} · ${verdictWord({ verdict: effect.verdict })}`;
+/** `0,42 p.p. · aproxima`: a distância depois com a palavra (no "não muda", o lado); sem metas por classe, diz por quê. */
+export function samePathDistance(effect: SameEffect): string {
+  const [measured] = measuredOf(effect);
+  if (effect.distance_after === null || effect.distance_after === undefined || !measured) return "sem metas por classe";
+  const slight = slightText(measured);
+  const tail = slight ? ` (${slight})` : "";
+  return `${formatDistance(effect.distance_after)} · ${verdictWord(measured)}${tail}`;
 }
 
-/** O resumo do cabeçalho: quanto falta e o que os caminhos comparam. */
+/** `, com folga de R$ 600,00`, ou nada sem folga. */
+function surplusTail(data: Pick<StrategiesResponse, "surplus">, money: Money): string {
+  return data.surplus && data.surplus >= 0.01 ? `, com folga de ${money.brl(data.surplus)}` : "";
+}
+
+/** A base do título da renda: a média de até 5 anos, no menor mês quando a meta é todo mês. */
+function incomeBasis(data: Pick<StrategiesResponse, "income_mode">): string {
+  return data.income_mode === "floor" ? "no menor mês, pela média de até 5 anos" : "pela média de até 5 anos";
+}
+
+/** "por mês", ou "no menor mês" na meta todo mês. */
+function perMonth(data: Pick<StrategiesResponse, "income_mode">): string {
+  return data.income_mode === "floor" ? "no menor mês" : "por mês";
+}
+
+/**
+ * O que o recebido nos 12 meses fechados diz da meta de renda (decisão do
+ * dono, 2026-12-04: o objetivo conta pelo recebido; a estimativa é previsão):
+ * quanto falta, ou que o recebido já passou dela.
+ */
+export function receivedClause(data: Pick<StrategiesResponse, "target" | "received" | "income_mode">, money: Money): string {
+  const received = data.received ?? 0;
+  const per = perMonth(data);
+  if (received >= data.target) return `o recebido nos 12 meses fechados (${money.brl(received)} ${per}) já passou da meta`;
+  return `pelo recebido nos 12 meses fechados faltam ${money.brl(data.target - received)} ${per}`;
+}
+
+/** `; o recebido passa da meta em mai/2027 só com os ativos de hoje`, ou nada sem mês. */
+function receivedEtaTail(data: Pick<StrategiesResponse, "received_eta">): string {
+  const month = data.received_eta?.month ?? data.received_eta?.month_12m;
+  if (!month) return "";
+  const basis = data.received_eta?.month ? "" : " (se repetir os 12 meses)";
+  return `; o recebido passa da meta em ${formatMonth(month)} só com os ativos de hoje, sem aporte${basis}`;
+}
+
+/** A previsão cobre a meta: as duas leituras juntas, sem dizer que a meta chegou antes do recebido (§ 3.6: "a tela mostra a folga"). */
+function reachedSummary(data: StrategiesResponse, money: Money): string {
+  const count = data.strategies.length;
+  const forecast = money.brl(data.target + (data.surplus ?? 0));
+  const slack = surplusTail(data, money).replace(", com folga de", ",");
+  const twelve = data.missing_12m !== null && data.missing_12m > 0 ? ` (se repetir os 12 meses, faltariam ${money.brl(data.missing_12m)})` : "";
+  const lead = receivedClause(data, money);
+  const above = slack ? slack + " acima da meta" : "";
+  const head = `${lead.charAt(0).toUpperCase()}${lead.slice(1)}; os ativos que você já tem pagariam ${forecast} ${perMonth(data)} pela média de até 5 anos${above}${twelve}, então nenhum caminho precisa de capital a mais`;
+  const eta = data.reached_received ? "" : receivedEtaTail(data);
+  return `${head}${eta}. Os ${count} caminhos mostram o efeito de um aporte na meta da carteira e na renda.`;
+}
+
+/** O resumo do cabeçalho: quanto falta (na renda, pelo recebido, com a previsão ao lado) e o que os caminhos comparam. */
 export function pageSummary(data: StrategiesResponse, money: Money): string {
   const count = data.strategies.length;
   if (data.kind === "monthly_income") {
-    if (data.reached) {
-      const surplus = data.surplus && data.surplus >= 0.01 ? `, com folga de ${money.brl(data.surplus)}` : "";
-      return `Pela média de até 5 anos, a carteira já paga os ${money.brl(data.target)} por mês${surplus}. Os caminhos mostram o efeito de um aporte na meta da carteira e na renda.`;
-    }
-    const basis = data.income_mode === "floor" ? "no menor mês, pela média de até 5 anos" : "pela média de até 5 anos";
-    return `Para ${money.brl(data.target)} por mês faltam ${money.brl(data.missing)} ${basis}: ${count} ${plural(count, ["caminho", "caminhos"])} para estudar.`;
+    if (data.reached) return reachedSummary(data, money);
+    const twelve = data.missing_12m === 0 ? "; se repetir os 12 meses, os ativos de hoje pagariam a meta" : "";
+    const forecast = `pela média de até 5 anos, os ativos de hoje pagariam ${money.brl(data.target - data.missing)} e faltariam ${money.brl(data.missing)}, o que o capital dos caminhos cobre`;
+    return `Para ${money.brl(data.target)} ${perMonth(data)}, ${receivedClause(data, money)}; ${forecast}${twelve}: ${count} ${plural(count, ["caminho", "caminhos"])} para estudar.`;
+  }
+  if (data.reached) {
+    return `O valor de hoje já passou dos ${money.brl(data.target)}${surplusTail(data, money)}. Os caminhos mostram o efeito de um aporte na meta da carteira, na renda e na concentração.`;
   }
   return `Para ${money.brl(data.target)} faltam ${money.brl(data.missing)}. Os caminhos pedem o mesmo capital e o mesmo aporte, porque a conta depende da rentabilidade suposta, não do ativo; muda o efeito na meta da carteira, a renda e a concentração.`;
 }
 
 const closes = (entry: StrategyEntry) => entry.gap === null && entry.capital !== null;
 
-/** Quantos caminhos afastam a carteira da meta no fim do caminho (ou depois de um aporte, sem caminho). */
-function fartherCount(entries: readonly StrategyEntry[]): number {
-  return entries.filter((e) => (e.goal_effect_path ?? e.goal_effect_once)?.verdict === "farther").length;
+/**
+ * "2 dos 6 caminhos afastam a carteira da meta (2 por menos de 0,05 p.p.)":
+ * no fim do caminho, ou depois de um aporte quando não há caminho. Os que
+ * mexem menos que o limite também contam, com o tamanho dito.
+ */
+function awayPhrase(entries: readonly StrategyEntry[]): string {
+  const effects = entries.map((e) => e.goal_effect_path ?? e.goal_effect_once).filter((e): e is GoalEffect => e !== null);
+  const t = tally(effects);
+  const away = t.farther + t.slightFarther;
+  const slight = t.slightFarther > 0 ? ` (${t.slightFarther} por menos de ${UNCHANGED_LIMIT})` : "";
+  return `${away} dos ${entries.length} caminhos ${plural(away, ["afasta", "afastam"])} a carteira da meta${slight}`;
 }
 
 function range(values: number[], money: Money): string | null {
@@ -127,9 +254,8 @@ function range(values: number[], money: Money): string | null {
 
 /** O título do quadro "Lado a lado". */
 export function boardTitle(data: StrategiesResponse, money: Money): string {
-  const total = data.strategies.length;
-  const farther = fartherCount(data.strategies);
-  const away = data.goal_distance === null ? "" : `${farther} dos ${total} caminhos afastam a carteira da meta`;
+  const away = data.goal_distance === null ? "" : awayPhrase(data.strategies);
+  if (data.kind === "monthly_income" && data.reached) return reachedBoardTitle(data, away, money);
   if (data.kind !== "monthly_income") {
     const head = `Com ${money.brl(data.missing)} de capital em qualquer caminho`;
     return away ? `${head}, ${away}.` : `${head}, muda a renda e a concentração de cada um.`;
@@ -148,6 +274,16 @@ export function boardTitle(data: StrategiesResponse, money: Money): string {
   const high = twelve.length > 0 ? Math.max(...twelve) : null;
   if (low === null || high === null) return main;
   return `${main} Pelos 12 meses, de ${money.brl(low)} a ${money.brl(high)}.`;
+}
+
+/** O título do quadro com a previsão acima da meta: nenhum capital, a folga da previsão, o que falta pelo recebido e o que pelos 12 meses. */
+function reachedBoardTitle(data: StrategiesResponse, away: string, money: Money): string {
+  const awayTail = away ? `; ${away}` : "";
+  const forecast = `${incomeBasis(data)}, os ativos de hoje pagariam os ${money.brl(data.target)}${surplusTail(data, money)}`;
+  const main = `Nenhum caminho precisa de capital: ${forecast}, e ${receivedClause(data, money)}${awayTail}.`;
+  const twelve = data.strategies.map((e) => e.capital_12m).filter((v): v is number => v !== null && v > 0);
+  const span = range(twelve, money);
+  return span ? `${main} Pelos 12 meses, o capital ${span}.` : main;
 }
 
 /** O subtítulo do quadro: o que é igual em todos os caminhos. */
@@ -175,11 +311,15 @@ export function gapText(gap: StrategyGap): string {
   }
 }
 
-/** Uma data curta do prazo: `14 meses`, `3 anos e 2 meses`, ou o estado. */
+/**
+ * Uma data curta do prazo: `14 meses`, `3 anos e 2 meses`, ou o estado. Na
+ * meta já coberta, "parte acima": a conta começa acima da meta (na renda, pela
+ * previsão; o objetivo espera o recebido, decisão do dono de 2026-12-04).
+ */
 export function etaShort(projection: Projection): string {
   switch (projection.state) {
     case "reached":
-      return "já chega";
+      return "parte acima";
     case "unreachable":
       return "não chega";
     case "beyond":
@@ -232,8 +372,23 @@ export function requiredText(amount: number | null, note: RequiredNote | null, m
   return money.brl(amount);
 }
 
-/** A frase do ponto de virada embaixo das barras (2.2) ou `null` quando não se aplica. */
-export function turningText(entry: StrategyEntry, effect: GoalEffect | null, money: Money): string | null {
+/** A classe única de um direcionado já está na meta ou acima: cada real ali afasta (P2 do § 4.4). */
+export function startsAbove(entry: Pick<StrategyEntry, "params" | "classes_once">): boolean {
+  if (entry.params.kind !== "directed" || entry.params.classes.length !== 1) return false;
+  const only = entry.params.classes[0]?.asset_class;
+  const cls = entry.classes_once.find((c) => c.asset_class === only);
+  return !!cls && cls.target_percent > 0 && cls.percent_before >= cls.target_percent;
+}
+
+const isPlural = (name: string) => name === "FIIs" || name.endsWith("s");
+
+/**
+ * A frase do ponto de virada embaixo das barras (2.2) ou `null` quando não se
+ * aplica. `amount` é o valor que o efeito mede (o aporte da premissa ou o
+ * capital): com ele, o "não muda" de quem já está acima diz que cada real
+ * afasta, mas o valor move menos de 0,05 p.p.
+ */
+export function turningText(entry: StrategyEntry, effect: GoalEffect | null, money: Money, amount: number | null = null): string | null {
   if (entry.params.kind === "balanced") return "Pela meta da carteira, nenhum real afasta.";
   const [only] = entry.params.classes;
   if (entry.params.classes.length !== 1 || !only) return null;
@@ -241,11 +396,12 @@ export function turningText(entry: StrategyEntry, effect: GoalEffect | null, mon
   if (effect?.turning_point !== null && effect?.turning_point !== undefined && effect.turning_point > 0) {
     return `Os primeiros ${money.brl(effect.turning_point)} em ${name} aproximam a carteira da meta; daí em diante, afastam.`;
   }
-  const cls = entry.classes_once.find((c) => c.asset_class === only.asset_class);
-  if (cls && cls.percent_before >= cls.target_percent) {
-    return `${name} já ${name === "FIIs" || name.endsWith("s") ? "estão" : "está"} acima da meta: afasta desde o primeiro real.`;
-  }
-  return null;
+  if (!startsAbove(entry)) return null;
+  const head = `${name} já ${isPlural(name) ? "estão" : "está"} acima da meta`;
+  if (effect?.verdict !== "unchanged") return `${head}: afasta desde o primeiro real.`;
+  const value = amount === null ? "este valor" : money.brl(amount);
+  const moves = `${formatDistance(effect.distance_before).replace(" p.p.", "")} → ${formatDistance(effect.distance_after)}`;
+  return `${head}: cada real aqui afasta, mas ${value} move a distância menos de ${UNCHANGED_LIMIT} (${moves}).`;
 }
 
 /** Fora de quem fica acima da meta: "fora de FIIs" no direcionado. */
@@ -380,7 +536,9 @@ export function markText(mark: YieldMark, money: Money): string {
     case "short_history":
       return value === null || value <= 1 ? "Média de 1 ano: só os 12 meses" : `Média de ${value} anos`;
     case "insufficient_history":
-      return "Menos de 1 ano: fora da conta";
+      return "Paga há menos de 1 ano: conta os 12 meses";
+    case "never_paid":
+      return "Não pagou proventos: conta zero";
     case "outlier_year":
       return "Ano fora do padrão";
     case "sources_disagree":
@@ -402,7 +560,7 @@ export function markText(mark: YieldMark, money: Money): string {
 
 /** Marca de atenção (desenho de alerta) ou de informação; a cor nunca vai sozinha, o texto diz. */
 export function markTone(mark: YieldMark): "down" | "up" | "alert" | "info" {
-  if (mark.code === "cut" || mark.code === "falling" || mark.code === "stopped") return "down";
+  if (["cut", "falling", "stopped", "never_paid"].includes(mark.code)) return "down";
   if (mark.code === "grew" || mark.code === "rising") return "up";
   if (["outlier_year", "sources_disagree", "price_drop", "payout_above_earnings", "insufficient_history"].includes(mark.code)) return "alert";
   return "info";
@@ -418,12 +576,14 @@ export function baseGap(buy: StrategyBuy): number {
 export function yieldsTitle(buys: readonly StrategyBuy[]): string {
   const cut = buys.find((b) => b.marks.some((m) => m.code === "cut"));
   const stopped = buys.find((b) => b.marks.some((m) => m.code === "stopped"));
+  const never = buys.find((b) => b.marks.some((m) => m.code === "never_paid"));
   const parts: string[] = [];
   if (cut) {
     const value = cut.marks.find((m) => m.code === "cut")?.value;
     parts.push(`${cut.symbol} pagou nos 12 meses ${percentBefore(value || null)}abaixo da média dos anos anteriores`);
   }
   if (stopped) parts.push(`${stopped.symbol} não pagou nada e conta zero`);
+  if (never) parts.push(`${never.symbol} não pagou proventos no histórico e conta zero`);
   if (parts.length > 0) {
     const text = parts.join("; ");
     return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
@@ -483,19 +643,57 @@ export function monthsPathLine(entry: StrategyEntry, target: number, money: Mone
   return `${name}, com ${money.brl(entry.capital)}: ${reaching} de 12 meses`;
 }
 
+/**
+ * Os caminhos sem faixa no mês a mês, em frases: os que não precisam de
+ * capital (a previsão já cobre a meta) e os que não fecham a conta, cada um com
+ * o motivo. Vazio quando todos têm faixa.
+ */
+export function monthsLeftText(data: StrategiesResponse, money: Money): string[] {
+  const left = data.strategies.filter((e) => !e.months_after);
+  const there = left.filter((e) => e.gap === null && e.capital === 0);
+  const broken = left.filter((e) => !there.includes(e));
+  const out: string[] = [];
+  if (there.length > 0) out.push(monthsThereText(data, there, money));
+  if (broken.length > 0) out.push(`Sem faixa, porque não fecham a conta: ${broken.map((e) => monthsPathLine(e, data.target, money)).join("; ")}.`);
+  return out;
+}
+
+/** A previsão já cobre a meta: nenhum caminho precisa de capital; na média sem todo mês chegar, o capital do todo mês. */
+function monthsThereText(data: StrategiesResponse, there: readonly StrategyEntry[], money: Money): string {
+  const months = data.months_today ?? [];
+  const all = there.length === data.strategies.length ? "nenhum caminho" : `${there.length} ${plural(there.length, ["caminho não", "caminhos não"])}`;
+  const need = all === "nenhum caminho" ? "precisa" : plural(there.length, ["precisa", "precisam"]);
+  if (monthsReaching(months, data.target).reaching === 12) {
+    return `Pela média de até 5 anos, os ativos de hoje pagariam os ${money.brl(data.target)} em todos os meses: ${all} ${need} de capital a mais, e por isso não há faixa depois.`;
+  }
+  const head = `Pela média de até 5 anos, os ativos de hoje pagariam os ${money.brl(data.target)} por mês: ${all} ${need} de capital a mais para a média, e por isso não há faixa depois.`;
+  const span = range(
+    there.map((e) => e.capital_other_mode).filter((v): v is number => v !== null && v > 0),
+    money,
+  );
+  return span ? `${head} Para todo mês chegar, o capital ${span} (coluna "Capital: todo mês" do quadro).` : head;
+}
+
 /** O título do "No tempo": entre que meses a meta chega, conforme o caminho. */
 export function timeTitle(data: StrategiesResponse, basis: "today" | "nominal", money: Money): string {
-  const etas = data.strategies
-    .map((e) => e.eta?.[basis])
-    .filter((p): p is Projection => p?.state === "eta" && p.month !== null)
+  const projections = data.strategies.map((e) => e.eta?.[basis]).filter((p): p is Projection => p !== undefined);
+  const already = projections.filter((p) => p.state === "reached").length;
+  const etas = projections
+    .filter((p) => p.state === "eta" && p.month !== null)
     .map((p) => p.month as string)
     .sort((a, b) => a.localeCompare(b));
   const pace = `Com ${money.brl(data.monthly_contribution)} por mês`;
   const first = etas[0];
   const last = etas.at(-1);
-  if (!first || !last) return `${pace}, nenhum caminho chega à meta nesta conta.`;
-  if (first === last) return `${pace}, a meta chega em ${formatMonth(first)} em todos os caminhos que fecham.`;
-  return `${pace}, a meta chega entre ${formatMonth(first)} e ${formatMonth(last)}, conforme o caminho.`;
+  if (already > 0 && already === projections.length) {
+    const eta = data.kind === "monthly_income" && !data.reached_received ? receivedEtaTail(data) : "";
+    return `${pace}, todos os caminhos partem acima da meta pela previsão: a conta cruza a meta no mês de hoje${eta}.`;
+  }
+  const startsAboveText = `${already} ${plural(already, ["caminho parte", "caminhos partem"])} acima da meta pela previsão`;
+  if (!first || !last) return already > 0 ? `${pace}, ${startsAboveText}; nenhum outro chega nesta conta.` : `${pace}, nenhum caminho chega à meta nesta conta.`;
+  const lead = already > 0 ? `${startsAboveText}; nos outros, ` : "";
+  if (first === last) return `${pace}, ${lead}a meta chega em ${formatMonth(first)} em todos os caminhos que fecham.`;
+  return `${pace}, ${lead}a meta chega entre ${formatMonth(first)} e ${formatMonth(last)}, conforme o caminho.`;
 }
 
 /** O título do "E se": o capital nas pontas (renda) ou as datas nas pontas (patrimônio). */
@@ -507,6 +705,9 @@ export function sensitivityTitle(rows: readonly StrategySensitivityRow[], kind: 
   const rate = (r: StrategySensitivityRow) => formatPercent(r.rate_percent, Number.isInteger(r.rate_percent) ? 0 : 2);
   if (kind === "monthly_income") {
     if (first.capital === null || last.capital === null) return null;
+    if (ordered.every((r) => r.capital !== null && r.capital <= 0)) {
+      return `Entre ${rate(first)} e ${rate(last)} ao ano de rendimento do dinheiro novo, nenhuma taxa pede capital: pela média de até 5 anos, os ativos de hoje pagariam a meta.`;
+    }
     return `A ${rate(first)} ao ano, a meta pede ${money.brl(first.capital)} de capital; a ${rate(last)}, ${money.brl(last.capital)}.`;
   }
   const dated = ordered.filter((r) => r.eta?.state === "eta" && r.eta.month);
@@ -516,11 +717,16 @@ export function sensitivityTitle(rows: readonly StrategySensitivityRow[], kind: 
   return `Entre ${rate(first)} e ${rate(last)} ao ano acima da inflação, a meta chega entre ${formatMonth(early)} e ${formatMonth(late)}.`;
 }
 
+/** `faltariam R$ 250,00`, ou que os ativos de hoje pagariam a meta (previsão, nunca o recebido). */
+function missingPhrase(missing: number, money: Money): string {
+  return missing > 0 ? `faltariam ${money.brl(missing)}` : "os ativos de hoje pagariam a meta";
+}
+
 /** O aviso de premissa, em frase inteira. */
 export function noticeText(notice: StrategyNotice, data: Pick<StrategiesResponse, "missing" | "missing_12m">, money: Money): string {
   switch (notice.code) {
     case "bases_diverge":
-      return `As duas bases diferem em mais de 10%: pela média de até 5 anos, faltam ${money.brl(data.missing)}; pelos 12 meses, ${money.brl(data.missing_12m ?? 0)}.`;
+      return `As duas bases diferem em mais de 10%: pela média de até 5 anos, ${missingPhrase(data.missing, money)}; pelos 12 meses, ${missingPhrase(data.missing_12m ?? 0, money)}.`;
     case "stopped": {
       const n = notice.symbols.length;
       return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} nada em 12 meses e ${plural(n, ["conta", "contam"])} zero: ${joinNames(notice.symbols)}.`;
@@ -528,6 +734,14 @@ export function noticeText(notice: StrategyNotice, data: Pick<StrategiesResponse
     case "history_pending": {
       const n = notice.symbols.length;
       return `O histórico de 5 anos de ${n} ${plural(n, ["ativo", "ativos"])} ainda está em leitura; por ora, ${plural(n, ["ele entra", "eles entram"])} pelos 12 meses.`;
+    }
+    case "never_paid": {
+      const n = notice.symbols.length;
+      return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} provento nenhum no histórico e ${plural(n, ["conta", "contam"])} zero: ${joinNames(notice.symbols)}.`;
+    }
+    case "insufficient_history": {
+      const n = notice.symbols.length;
+      return `${n} ${plural(n, ["ativo paga", "ativos pagam"])} há menos de 1 ano: sem média, ${plural(n, ["entra", "entram"])} pelo que ${plural(n, ["pagou", "pagaram"])} nos 12 meses: ${joinNames(notice.symbols)}.`;
     }
     default:
       return "Estimativa de renda indisponível agora: a conta parte de zero.";
@@ -543,6 +757,8 @@ export function planGoalTitle(effect: GoalEffect): string {
   const after = formatDistance(effect.distance_after);
   if (effect.verdict === "closer") return `Este aporte aproxima a carteira da meta: de ${before} para ${after}`;
   if (effect.verdict === "farther") return `Este aporte afasta a carteira da meta: de ${before} para ${after}`;
+  const slight = slightText(effect);
+  if (slight) return `Este aporte move a distância da meta menos de ${UNCHANGED_LIMIT}: de ${before} para ${after} (${slight})`;
   return `Este aporte não muda a distância da meta: ${formatDistance(effect.distance_after)}`;
 }
 
@@ -627,17 +843,27 @@ export function progressOf(effect: ObjectiveEffect, moment: "before" | "after"):
   return effect.target > 0 ? Math.min((value / effect.target) * 100, 100) : 0;
 }
 
+/**
+ * `faltariam R$ 50,00 dos R$ 500,00`; com a previsão na meta, a folga (antes
+ * do aporte ou só com ele). É previsão: o objetivo só chega com o recebido
+ * (decisão do dono, 2026-12-04), então o verbo fica no condicional.
+ */
+function whereTo(effect: ObjectiveEffect, money: Money, who: string): string {
+  const target = money.brl(effect.target);
+  if (effect.missing_after > 0) return `faltariam ${money.brl(effect.missing_after)} dos ${target}`;
+  const slack = money.brl(Math.max(effect.after - effect.target, 0));
+  if (effect.before >= effect.target) return `${who} pagaria os ${target} antes deste aporte, e a folga da previsão vai a ${slack}`;
+  return `com este aporte, ${who} pagaria os ${target}, com folga de ${slack} na previsão`;
+}
+
 /** As frases da renda de um objetivo em "Seus objetivos": o menor mês, ou a média com os 12 meses ao lado. */
 function incomeEffectLines(effect: ObjectiveEffect, money: Money): string[] {
-  const target = money.brl(effect.target);
   if (effect.income_mode === "floor") {
     const month = effect.floor_month ? ` (${monthName(effect.floor_month - 1)})` : "";
     const reaching = (effect.months_reaching_after ?? null) === null ? "" : ` ${effect.months_reaching_after} de 12 meses chegam à meta.`;
-    return [`O menor mês vai de ${money.brl(effect.before)} para ${money.brl(effect.after)}${month}; faltam ${money.brl(effect.missing_after)} dos ${target}.${reaching}`];
+    return [`O menor mês vai de ${money.brl(effect.before)} para ${money.brl(effect.after)}${month}; ${whereTo(effect, money, "todo mês")}.${reaching}`];
   }
-  const lines = [
-    `Pela média de até 5 anos, a renda vai de ${money.brl(effect.before)} para ${money.brl(effect.after)} por mês; faltam ${money.brl(effect.missing_after)} dos ${target}.`,
-  ];
+  const lines = [`Pela média de até 5 anos, a renda vai de ${money.brl(effect.before)} para ${money.brl(effect.after)} por mês; ${whereTo(effect, money, "a carteira")}.`];
   if (effect.before_12m !== null && effect.after_12m !== null) {
     lines.push(`Pelos 12 meses, de ${money.brl(effect.before_12m)} para ${money.brl(effect.after_12m)}.`);
   }
@@ -657,11 +883,18 @@ export function effectLines(effect: ObjectiveEffect, money: Money): string[] {
   return lines;
 }
 
-/** A data com aportes assim, antes e depois deste aporte, nas duas leituras. */
+/**
+ * A data com aportes assim, antes e depois deste aporte, nas duas leituras.
+ * Na renda, a conta é previsão: a meta só é alcançada quando o recebido chegar
+ * (decisão do dono, 2026-12-04), e a frase diz isso.
+ */
 function dateLine(effect: ObjectiveEffect): string | null {
   const after = effect.projection_after.today;
   const before = effect.projection_before.today;
-  if (after.state === "reached") return "Com este aporte, a meta é alcançada.";
+  const income = effect.kind === "monthly_income";
+  const received = "; o objetivo é marcado quando o recebido nos 12 meses fechados chegar lá";
+  if (before.state === "reached") return income ? `Pela previsão, os ativos de hoje pagariam a meta antes deste aporte${received}.` : "A conta já estava na meta antes deste aporte.";
+  if (after.state === "reached") return income ? `Com este aporte, a previsão passa da meta${received}.` : "Com este aporte, a meta é alcançada.";
   if (after.state !== "eta" || !after.month) return null;
   const without = before.state === "eta" && before.month && before.month !== after.month ? ` (sem este aporte, ${formatMonth(before.month)})` : "";
   const nominal = effect.projection_after.nominal;

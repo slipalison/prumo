@@ -180,8 +180,14 @@ export type IncomeSummary = {
   upcoming: IncomeEvent[];
   estimate: IncomeEstimate;
   yield_on_cost: PortfolioYield;
+  /** A meta que a Renda mostra: com vários degraus, o próximo (a menor ainda não conquistada; com todos conquistados, a maior). */
   goal: IncomeGoal | null;
+  /** Todas as metas de renda do alcance, da menor para a maior (ausente nas respostas antigas). */
+  goal_steps?: IncomeGoalStep[];
 };
+
+/** Um degrau de renda: cada meta de renda mensal, da menor para a maior. */
+export type IncomeGoalStep = { id: string; target: number; mode: "average" | "floor"; achieved_at: string | null };
 
 /** `GET /income/entitlement`: as cotas do livro na data com. */
 export type Entitlement = {
