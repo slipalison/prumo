@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { useObjectives } from "../../api/objectivesQueries";
 import { useContributions } from "../../api/queries";
 import { usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
 import { Panel } from "../../components/Layout";
@@ -7,6 +8,7 @@ import { formatDateTime, plural } from "../../lib/format";
 import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
+import { contributionStrategyLine } from "../strategy/strategyStory";
 
 /** O subtítulo: quantos aportes há (nada enquanto carrega ou com a lista vazia). */
 function historyCount(count: number | undefined): string | undefined {
@@ -25,6 +27,8 @@ export function ContributionHistory() {
   const nameOf = usePortfolioName();
   const contributions = useContributions();
   const money = useMoney();
+  const objectives = useObjectives();
+  const objectiveOf = (id: string | null | undefined) => (id ? (objectives.data?.objectives.find((o) => o.id === id) ?? null) : null);
 
   return (
     <Panel compact titleAs="h2" className="history" title="Histórico de aportes" subtitle={historyCount(contributions.data?.length)}>
@@ -61,6 +65,7 @@ export function ContributionHistory() {
                   .map((item) => `${money.quantity(item.quantity, !Number.isInteger(item.quantity))} ${assetName(item)}`)
                   .join(" · ")}
               </p>
+              <p className="history__path">{contributionStrategyLine(contribution, objectiveOf(contribution.strategy?.objective_id), money)}</p>
             </motion.li>
           ))}
         </ol>
