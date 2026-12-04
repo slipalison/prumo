@@ -2803,8 +2803,12 @@ Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
   em reais da época)." (com aporte informado: "Com aportes de R$ 1.500 por mês,
   …"). A data é a do cenário base com a meta em reais de hoje (decisão 5;
   `projection_today`), com a da época ao lado, e conta a partir do valor que a
-  carteira passa a ter com o aporte. A meta de renda não entra aqui: a renda que o aporte soma já está no
-  plano.
+  carteira passa a ter com o aporte. Com `objective_effects` no plano (frentes
+  de Estratégias, 2026-12-04), todos os objetivos entram, a meta de renda
+  inclusive ("Pela média de até 5 anos, a renda vai de … para …"), e o objetivo
+  escolhido em "Para qual objetivo?" vem primeiro, com o rótulo "Objetivo deste
+  aporte" (fundo dourado a 16%, texto na tinta do texto). Sem o campo, vale o
+  `/objectives/impact` de antes, e nele a meta de renda não entra.
 - Uma barra fina com o que a meta já tem (cinza) e o que o aporte soma
   (dourado), só como reforço do percentual escrito.
 - As duas premissas principais (aporte e rentabilidade acima da inflação)
@@ -2813,6 +2817,88 @@ Na tela **Aportar**, abaixo do resultado do plano, um painel "Seus objetivos"
 - Com o olho fechado, a meta e o aporte saem como `R$ ••••`, inclusive nos
   `aria-valuetext` e nos campos da folha; ficam o percentual, o mês estimado e
   os nomes.
+
+
+### 9.1 Planejar › Estratégias (`#/planejar/estrategias`)
+
+Página de Planejar logo depois de Objetivos ("Como chegar lá?"). Mostra, para
+um objetivo em andamento, os caminhos de aporte lado a lado: pela meta da
+carteira, um direcionado por classe e o sob medida. Informa e compara, nunca
+recomenda: o rótulo "Cenário para estudo … Não é recomendação." fica à vista
+(`role="note"`) e um teste de palavras (`strategyWords.test.tsx`) varre todo
+texto fixo, toda frase montada e a tela renderizada, inclusive `aria-label`.
+Método em `metas-pesquisa/proposta.md`; contrato e o adaptador do servidor em
+`metas-pesquisa/contrato-f1.md`.
+
+- **Cabeçalho**: o resumo é a resposta ("Para R$ 500 por mês faltam … Os
+  caminhos pedem capitais diferentes…"). Ao lado, o objetivo (segmentado até
+  quatro objetivos em tela larga, `select` no resto, com `?objetivo=` no
+  endereço), o **Prazo** (`input type="month"`) com o estado escrito embaixo,
+  "guardado", "só para ver" ou "sem prazo", e "Guardar este prazo" / "Voltar a
+  dez/2028" quando o prazo é só para ver, e o "Como ler".
+- **Lado a lado (2.1)**: a tabela é a peça principal. Uma linha por caminho,
+  com o nome em negrito e, no balanceado, "onde o Aportar poria: …". Colunas:
+  renda depois (média em cima, 12 meses embaixo, em tinta apagada), maior
+  fatia de um ativo, distância da meta hoje → fim (o verbo, "aproxima" ou
+  "afasta", vem antes do número), virada, aporte de volta no fim e "No
+  Aportar" (botão "Escolher"; na escolhida, o selo "Vem escolhida no Aportar"
+  e "Tirar a escolha"). A linha que não fecha a conta fica com o motivo
+  escrito no lugar do número, nunca vazia. Abaixo de 1100 px de **contêiner**
+  vira um cartão por caminho (dois por linha a partir de 700 px, um no
+  celular), com cada número rotulado (`data-label`). Embaixo, "Montar um
+  direcionado com mais de uma classe" (chips de classe com a parte de cada
+  uma, e "Pôr no quadro").
+- **A meta da carteira (2.2)**: pequenos múltiplos, um por caminho, com as
+  barras das classes antes → depois e a meta em tracejado, na mesma escala.
+  "Um aporte" × "O caminho inteiro" num segmentado.
+- **De onde vem o rendimento (2.3)**: as cinco janelas de 12 meses de cada
+  ativo, a média, o rendimento líquido e as marcas (corte, alta, histórico
+  curto…) em frase, com o número que a marca cita. É uma tabela até 820 px de
+  contêiner e cartões abaixo disso.
+- **Mês a mês (2.4, só renda)**: uma faixa de 12 barras por caminho, todas na
+  mesma escala, com a meta tracejada. O mês abaixo da meta é listrado (a cor
+  nunca vai sozinha) e a linha "Abaixo da meta: jan R$ …" diz os meses por
+  extenso. Os caminhos que não fecham são citados pelo nome, sem faixa.
+- **No tempo (2.5, só renda)**: a curva do caminho escolhido (ou do
+  balanceado) em dourado, as outras no cinza de contexto, a meta tracejada
+  (`--chart-reference`) e o prazo marcado. "Reais de hoje" × "Reais da época".
+  A legenda embaixo dá o nome inteiro e o último valor (o rótulo na ponta
+  cortava "Direcionado a …" em "D…").
+- **E se o rendimento for outro (2.6)**: as taxas em ordem, e as linhas do
+  caminho e da premissa com o nome em negrito. Abaixo de 560 px de contêiner,
+  empilha. Nada rola de lado.
+- **Estados**: carregando (esqueleto do quadro), erro ("Tentar de novo"), sem
+  objetivo em andamento ("Criar um objetivo"), sem metas por classe (o
+  balanceado diz por que não divide e a distância some), sem prazo ("o aporte
+  por mês aparece quando houver um mês no campo Prazo") e janela sem dado
+  (em branco escrito, não zero).
+- **Movimento**: o da casa. O corpo do painel reentra ao trocar o segmentado,
+  as barras crescem em cascata contida e a curva entra desenhando. Trocar o
+  prazo ou o sob medida mantém os números de antes na tela até os novos
+  chegarem, sem esqueleto piscando.
+
+Na tela **Aportar**, antes do "Calcular":
+
+- **"Como este aporte entra?"**: segmentado "Pela meta da carteira" ×
+  "Direcionado" (o primeiro desligado, com o motivo escrito, quando não há
+  metas por classe). No direcionado, os chips de classe com a fatia e a meta
+  de cada uma e a parte de cada classe quando há mais de uma. Antes de marcar,
+  a frase é instrução em tinta apagada; com as partes fora de 100%, vira o
+  aviso âmbar e o "Calcular" trava, com o motivo ligado por
+  `aria-describedby`.
+- **"Para qual objetivo?"**: `select` com os objetivos em andamento. O
+  objetivo traz o caminho guardado em Estratégias ("Vem da estratégia
+  escolhida em Estratégias. Ver") e fica lembrado para o próximo aporte.
+- Trocar o caminho com o plano na tela refaz a conta na hora e limpa as
+  marcas de Comprei, com aviso.
+- **O plano**: o cabeçalho diz "O plano: N ativos" (antes "Compre N") e o
+  caminho ("Direcionado a FIIs · para Renda mensal (média)"). O painel de
+  classes ganha no título o efeito na meta ("Este aporte aproxima a carteira
+  da meta: de 35,76 para 35,04 p.p."), a linha de como a classe se move e o
+  "Aporte de volta à meta". A folha de registro diz o caminho gravado.
+- **Carteira › Posições, Histórico de aportes**: cada aporte diz o caminho, o
+  objetivo e a distância antes → depois. Os de antes da versão dizem "Sem
+  caminho registrado".
 
 ### 10. Impostos
 
@@ -3486,3 +3572,10 @@ Erros dizem o que fazer, não o código.
 | 2026-12-03 | Questionário de ETF na aba Nota: no alto, o tipo e o porquê ("ETF de índice amplo: está na lista de ETFs da B3.") com "Trocar tipo" (uma frase por tipo e a prévia da nota, do peso e da fatia antes de confirmar); a faixa "O que a regra garante · não entra na nota" com a fonte (Res. CVM 175, Anexo V; IRS no ETF dos EUA) e o "% emprestado: dado ainda não disponível"; as perguntas em duas camadas, "O veículo e o custo" e "O que ele carrega", cada uma com "Como ler" (seu número, o que mede, como ler) e "Onde achar". ETF já respondido no de empresas: aviso com "Ver como fica" → prévia → "Confirmar a troca" ou "Manter o de empresas". Carteira: um aviso só para os ETFs que podem trocar. Critérios: o grupo "Fundos de índice (ETF)", todos os painéis abertos. | Pedido do dono: ETF não é empresa. O garantido pela regra fica fora da nota para não inflar o ETF contra as ações da classe; a migração congelada não muda nota de ninguém sem a pessoa confirmar. |
 | 2026-12-03 | Faixa "O que a regra garante" do ETF da B3: a linha do emprestado passa a dizer "Emprestado a terceiros: 4,2% da carteira em 10/2026." com a fonte (carteira mensal do fundo na CVM, CDA); sem a carteira, diz que o dado não está no Prumo; fora da B3, "não há dado aberto para este mercado". Fica na faixa, fora da nota, sem cor própria. | Dado da frente de dados (CDA da CVM). O empréstimo é fato da estrutura do fundo, não critério da pessoa: informa sem pontuar. |
 | 2026-12-03 | Distância da meta (Carteira): a coluna do nome cresce até caber numa linha e encolhe até a palavra mais longa quando falta espaço ("Renda Fixa Internacional" quebra em duas a 390 px). | Com a coluna rígida no tamanho do nome inteiro, a grade passava 33 px do painel e a Carteira rolava 1 px para o lado a 390 px. |
+| 2026-12-04 | Estratégias: o quadro "Lado a lado" é tabela em contêiner largo e cartão por caminho abaixo de 1100 px de contêiner; as células quebram na palavra, sem `nowrap`. | Com `nowrap`, a tabela passava 203 px do painel em 1440. Cartão rotulado em vez de rolagem lateral (rolar de lado esconde coluna). |
+| 2026-12-04 | Caminho escolhido em dourado, os outros no cinza de contexto (curva e múltiplos); a meta sempre tracejada em `--chart-reference`. | Um momento por gráfico: a pessoa acha o seu caminho sem legenda; o resto fica para comparar. |
+| 2026-12-04 | Mês abaixo da meta listrado, com a lista escrita embaixo. | A cor nunca vai sozinha; o listrado sobrevive em tons de cinza. |
+| 2026-12-04 | Legenda embaixo do gráfico "No tempo" no lugar do rótulo na ponta. | Os nomes dos caminhos são longos e o rótulo na ponta cortava em "D…". |
+| 2026-12-04 | Segmentado no celular em largura inteira, com a opção quebrando em duas linhas (página de Estratégias e "Como este aporte entra?"). | Os nomes dos objetivos e caminhos não cabem em 390 px numa linha; rolar de lado esconderia opção. |
+| 2026-12-04 | Validação antes de qualquer interação em tinta apagada; âmbar só depois de a pessoa mexer. | "Escolha ao menos uma classe" em âmbar na primeira tela parecia erro de quem nem começou. |
+| 2026-12-04 | Aportar: "Compre N" passa a "O plano: N ativos"; o painel "O mesmo valor em cada caminho" fica para a fase 2. | O Prumo informa, não manda comprar (teste de palavras). O painel pedia um plano por caminho a cada cálculo, e Estratégias já compara os caminhos. |

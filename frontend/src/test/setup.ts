@@ -14,6 +14,7 @@ import { resetIcons } from "./iconsHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
+import { resetStrategies } from "./strategyHandlers";
 import { FIRST_PORTFOLIO_ID, getScopeState, resetScopeState } from "./scope";
 import { resetDb, server } from "./server";
 import { resetTaxDb } from "./taxHandlers";
@@ -50,6 +51,7 @@ afterEach(() => {
   resetFundProperties();
   resetFundamentalsHistory();
   resetResults();
+  resetStrategies();
   resetTaxDb();
   resetMarket();
   window.localStorage.clear();

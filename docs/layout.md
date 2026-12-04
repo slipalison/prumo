@@ -1644,3 +1644,27 @@ compensa.
   `MoneyInput` apontados na F5 têm rótulo; não se reproduziu).
 
 Sondas fora do repositório, em `pw-aporte/fin-e-*.mjs`.
+
+## 25. Planejar › Estratégias e o caminho no Aportar (Metas, fase 1, frente C)
+
+O contrato está em [design.md](design.md) (§ 9.1 e as decisões de
+2026-12-04). O que muda no layout:
+
+- **Quadro "Lado a lado"** por `@container` do `.panel`: até 700 px, um cartão
+  por caminho; de 700 a 1100 px, dois por linha; a partir de 1100 px, tabela.
+  Na tabela, a coluna do nome tem pelo menos 9 rem, e as outras quebram na
+  palavra.
+- **Rendimento por ativo**: tabela acima de 820 px de contêiner, cartões
+  abaixo. **Sensibilidade**: empilha abaixo de 560 px.
+- **Mês a mês** e **No tempo** lado a lado (`.strategies__pair`) a partir de
+  1440 px; uma coluna abaixo disso.
+- **Segmentados** da página e do "Como este aporte entra?" em largura inteira
+  abaixo de 640 px, com a opção em até duas linhas.
+- Os campos novos (objetivo, prazo, parte da classe) usam `.text-input`. No
+  cabeçalho, têm a altura do segmentado ao lado (`--touch`, `--r-sm`).
+
+Verificado na demonstração (`vite --mode demo`), em Chromium sem janela
+(Playwright), a 1440 e a 390 px, claro e escuro: Estratégias (renda,
+patrimônio e classe sem prazo) e Aportar com o direcionado calculado. A
+rolagem lateral do documento ficou em 0 em todas as capturas. Antes do ajuste
+das tabelas, era de 203 px a 1440 e de 60 px a 390.

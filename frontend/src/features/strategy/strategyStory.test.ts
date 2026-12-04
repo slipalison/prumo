@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import type { ContributionStrategy, GoalEffect } from "../../api/strategyTypes";
+import type { Contribution } from "../../api/types";
+import { createMoney } from "../../lib/money";
+import { buildStrategies, exampleModel } from "../../test/strategyFake";
+import {
+  backLine,
+  boardTitle,
+  contributionStrategyLine,
+  defaultShares,
+  directedLine,
+  distanceText,
+  etaPairText,
+  formatDistance,
+  gapText,
+  goalTitle,
+  pageSummary,
+  pathName,
+  planGoalTitle,
+  registeredLine,
+  sameParams,
+  sharesProblem,
+  turningText,
+} from "./strategyStory";
+
+const money = createMoney(false);
+const hidden = createMoney(true);
+const NO_QUERY = { deadline: null, mix: null };
+/** O real formatado leva espaço sem quebra depois do "R$". */
+const nb = (text: string) => text.replaceAll("R$ ", "R$ ");
+
+const effect = (overrides: Partial<GoalEffect> = {}): GoalEffect => ({
+  distance_before: 5,
+  distance_after: 4.41,
+  verdict: "closer",
+  turning_point: null,
+  back_to_target_before: 14_285.71,
+  back_to_target_after: 18_000,
+  needs_selling_after: [],
+  ...overrides,
+});
+
+describe("nomes e distância (telas-f1 § 1)", () => {
+  it("os nomes dos caminhos são fixos: FIIs pelo apelido, as partes sem casas à toa", () => {
+    expect(pathName({ kind: "balanced" })).toBe("Pela meta da carteira");
+    expect(pathName({ kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] })).toBe("Direcionado a FIIs");
+    expect(
+      pathName({
+        kind: "directed",
+        classes: [
+          { asset_class: "br_reits", share: 60 },
+          { asset_class: "br_stocks", share: 40 },
+        ],
+      }),
+    ).toBe("Direcionado: FIIs 60% · Ações Nacionais 40%");
+  });
+
+  it("a distância tem sempre duas casas e a direção vai em palavra, sem seta de cor", () => {
+    expect(formatDistance(5)).toBe("5,00 p.p.");
+    expect(distanceText(effect())).toBe("aproxima: 5,00 → 4,41 p.p.");
+    expect(distanceText(effect({ distance_after: 5.45, verdict: "farther" }))).toBe("afasta: 5,00 → 5,45 p.p.");
+    expect(distanceText(effect({ distance_after: 4.98, verdict: "unchanged" }))).toBe("não muda: 5,00 → 4,98 p.p.");
+  });
+
+  it("dois caminhos com as mesmas partes em outra ordem são o mesmo", () => {
+    const a = { kind: "directed" as const, classes: [{ asset_class: "br_reits" as const, share: 60 }, { asset_class: "br_stocks" as const, share: 40 }] };
+    const b = { kind: "directed" as const, classes: [{ asset_class: "br_stocks" as const, share: 40 }, { asset_class: "br_reits" as const, share: 60 }] };
+    expect(sameParams(a, b)).toBe(true);
+    expect(sameParams(a, { kind: "balanced" })).toBe(false);
+    expect(sameParams(a, { ...b, classes: [{ asset_class: "br_stocks", share: 50 }, { asset_class: "br_reits", share: 50 }] })).toBe(false);
+  });
+});
+
+describe("o sob medida", () => {
+  it("divide pela proporção das metas e a última classe leva o resto dos centavos", () => {
+    expect(
+      defaultShares([
+        { asset_class: "br_reits", target_percent: 25 },
+        { asset_class: "br_stocks", target_percent: 35 },
+        { asset_class: "intl_stocks", target_percent: 20 },
+      ]),
+    ).toEqual([
+      { asset_class: "br_reits", share: 31.25 },
+      { asset_class: "br_stocks", share: 43.75 },
+      { asset_class: "intl_stocks", share: 25 },
+    ]);
+    // Sem meta, partes iguais; a soma fecha 100 nos centavos.
+    const equal = defaultShares([
+      { asset_class: "br_reits", target_percent: 0 },
+      { asset_class: "br_stocks", target_percent: 0 },
+      { asset_class: "crypto", target_percent: 0 },
+    ]);
+    expect(equal.map((s) => s.share)).toEqual([33.33, 33.33, 33.34]);
+  });
+
+  it("a validação diz o que falta, em linha, e muda com o lugar", () => {
+    expect(sharesProblem([], "board")).toBe("Escolha ao menos duas classes.");
+    expect(sharesProblem([], "aportar")).toBe("Escolha ao menos uma classe para calcular.");
+    expect(sharesProblem([{ asset_class: "br_reits", share: 100 }], "aportar")).toBeNull();
+    expect(sharesProblem([{ asset_class: "br_reits", share: 100 }], "board")).toMatch(/o caminho já está no quadro/);
+    const off = [
+      { asset_class: "br_reits" as const, share: 60 },
+      { asset_class: "br_stocks" as const, share: 30 },
+    ];
+    expect(sharesProblem(off, "board")).toBe("As partes somam 90%; faltam 10 p.p. para 100%.");
+    expect(sharesProblem([...off.slice(0, 1), { asset_class: "br_stocks", share: 50 }], "board")).toBe("As partes somam 110%; passam 10 p.p. de 100%.");
+    expect(sharesProblem(off, "aportar")).toBe("As partes somam 90%: ajuste para 100%.");
+  });
+});
+
+describe("o quadro (exemplo do § 4.0)", () => {
+  const data = buildStrategies(exampleModel(), NO_QUERY);
+
+  it("renda: o resumo diz quanto falta e quantos caminhos; o título, a faixa do capital e quantos afastam", () => {
+    expect(pageSummary(data, money)).toBe(nb("Para R$ 500,00 por mês faltam R$ 109,17 pela média de até 5 anos: 5 caminhos para estudar."));
+    expect(boardTitle(data, money)).toBe(
+      nb("O capital para os R$ 500,00 vai de R$ 13.645,21 a R$ 62.378,10; 4 dos 5 caminhos afastam a carteira da meta. Pelos 12 meses, de R$ 8.807,12 a R$ 41.633,64."),
+    );
+    expect(goalTitle(data, "once", money)).toBe(
+      nb("Depois de um aporte de R$ 1.500,00, a distância da meta vai de 4,41 a 5,89 p.p. entre os caminhos; hoje é 5,00 p.p."),
+    );
+  });
+
+  it("patrimônio: o capital e o aporte são os mesmos em todo caminho, e o resumo diz por quê", () => {
+    const value = buildStrategies(exampleModel({ kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 }), NO_QUERY);
+    expect(pageSummary(value, money)).toMatch(/^Para R\$\s1\.000\.000,00 faltam R\$\s900\.000,00\. Os caminhos pedem o mesmo capital/);
+    expect(boardTitle(value, money)).toBe(nb("Com R$ 900.000,00 de capital em qualquer caminho, 4 dos 5 caminhos afastam a carteira da meta."));
+  });
+
+  it("a linha que não fecha diz por quê, e nunca some", () => {
+    const fixed = data.strategies.find((e) => e.id === "directed:fixed_income");
+    expect(fixed?.gap).toEqual({ code: "no_yield" });
+    expect(gapText({ code: "no_yield" })).toBe("não paga proventos: sem capital para renda");
+    expect(gapText({ code: "no_targets" })).toBe("sem metas por classe: não há como dividir");
+    expect(gapText({ code: "uncovered_months", months: [1, 2] })).toBe("não fecha: nada aqui paga em jan e fev");
+  });
+
+  it("sem metas por classe: só o balanceado não fecha e não há distância", () => {
+    const model = exampleModel();
+    for (const c of model.classes) c.target_percent = 0;
+    const none = buildStrategies(model, NO_QUERY);
+    expect(none.goal_distance).toBeNull();
+    expect(none.strategies.find((e) => e.id === "balanced")?.gap).toEqual({ code: "no_targets" });
+    expect(goalTitle(none, "path", money)).toBeNull();
+    expect(boardTitle(none, money)).not.toMatch(/afastam/);
+  });
+
+  it("o prazo vem em reais de hoje e da época, lado a lado", () => {
+    const eta = (months: number) => ({ state: "eta" as const, months, month: null, ceiling: null });
+    expect(etaPairText({ today: eta(14), nominal: eta(12) })).toBe("14 · 12 meses");
+    expect(etaPairText({ today: eta(40), nominal: eta(30) })).toBe("3 anos e 4 meses · 2 anos e 6 meses");
+    expect(etaPairText({ today: { state: "reached", months: null, month: null, ceiling: null }, nominal: eta(0) })).toMatch(/^já chega/);
+  });
+
+  it("o ponto de virada: só no direcionado de uma classe abaixo da meta", () => {
+    const balanced = data.strategies.find((e) => e.id === "balanced");
+    const reits = data.strategies.find((e) => e.id === "directed:br_reits");
+    const stocks = data.strategies.find((e) => e.id === "directed:br_stocks");
+    if (!balanced || !reits || !stocks) throw new Error("caminho sumiu do exemplo");
+    expect(turningText(balanced, balanced.goal_effect_path, money)).toBe("Pela meta da carteira, nenhum real afasta.");
+    expect(turningText(reits, reits.goal_effect_path, money)).toMatch(/^Os primeiros R\$\s[\d.]+,\d{2} em FIIs aproximam a carteira da meta; daí em diante, afastam\.$/);
+    // Ações Nacionais já estão acima da meta no exemplo (40% contra 35%).
+    expect(turningText(stocks, stocks.goal_effect_path, money)).toBe("Ações Nacionais já estão acima da meta: afasta desde o primeiro real.");
+  });
+});
+
+describe("Aportar e histórico (telas-f1 § 3)", () => {
+  it("o título do painel é a distância em todo caminho", () => {
+    expect(planGoalTitle(effect())).toBe("Este aporte aproxima a carteira da meta: de 5,00 para 4,41 p.p.");
+    expect(planGoalTitle(effect({ distance_after: 5.45, verdict: "farther" }))).toBe("Este aporte afasta a carteira da meta: de 5,00 para 5,45 p.p.");
+    expect(planGoalTitle(effect({ distance_after: 4.98, verdict: "unchanged" }))).toBe("Este aporte não muda a distância da meta: 4,98 p.p.");
+    expect(planGoalTitle(effect({ distance_after: 0.02 }))).toBe("Com este aporte, a carteira fica na meta");
+  });
+
+  it("a primeira linha do direcionado diz como a classe se move e até onde aproximava", () => {
+    const line = directedLine(
+      { kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] },
+      [{ asset_class: "br_reits", target_percent: 25, percent_before: 22, percent_after: 29.1 }],
+      effect({ verdict: "farther", distance_after: 5.45, turning_point: 4000 }),
+      money,
+    );
+    expect(line).toBe(nb("FIIs passam de 22,0% para 29,1% (meta 25,0%). Os primeiros R$ 4.000,00 ainda aproximavam."));
+    expect(directedLine({ kind: "balanced" }, [], null, money)).toBeNull();
+  });
+
+  it("o aporte de volta: antes → depois, ou por que não volta sem vender", () => {
+    expect(backLine(effect(), money)).toBe(nb("R$ 14.285,71 → R$ 18.000,00."));
+    expect(backLine(effect({ needs_selling_after: ["us_reits"] }), money)).toBe("não volta sem vender, porque REITs tem meta zero e valor.");
+    expect(backLine(effect(), hidden)).not.toMatch(/14\.285/);
+  });
+
+  it("a folha de registro diz o caminho e o objetivo", () => {
+    expect(registeredLine({ kind: "balanced" }, null)).toBe("Caminho registrado: Pela meta da carteira · sem objetivo");
+    expect(
+      registeredLine({ kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] }, { kind: "monthly_income", asset_class: null, income_mode: "average" }),
+    ).toBe("Caminho registrado: Direcionado a FIIs · objetivo: Renda mensal (média)");
+  });
+
+  it("a linha do histórico: caminho, objetivo, distância e a medida do objetivo; os de antes dizem que não têm", () => {
+    const base = { id: "c-1", amount: 1500, invested: 1490, change: 10, created_at: "2026-12-01T12:00:00Z", items: [] } as unknown as Contribution;
+    expect(contributionStrategyLine(base, null, money)).toBe("Sem caminho registrado");
+    const recorded: ContributionStrategy = {
+      kind: "directed",
+      classes: [{ asset_class: "br_reits", share: 100 }],
+      objective_id: "g-1",
+      goal_distance_before: 5,
+      goal_distance_after: 4.41,
+      objective_before: 390.83,
+      objective_after: 402.83,
+    };
+    const directed: Contribution = { ...base, strategy: recorded };
+    const income = { kind: "monthly_income" as const, asset_class: null, income_mode: "average" as const };
+    expect(contributionStrategyLine(directed, income, money)).toBe(
+      nb("Direcionado a FIIs · Renda mensal (média) · distância 5,00 → 4,41 p.p. · renda R$ 390,83 → R$ 402,83"),
+    );
+    expect(contributionStrategyLine({ ...directed, strategy: { ...recorded, kind: "balanced", classes: [], objective_id: null } }, null, money)).toBe(
+      "Pela meta da carteira · distância 5,00 → 4,41 p.p.",
+    );
+    // Olho fechado: o R$ some, o p.p. fica.
+    const masked = contributionStrategyLine(directed, income, hidden);
+    expect(masked).toContain("distância 5,00 → 4,41 p.p.");
+    expect(masked).not.toMatch(/390,83/);
+  });
+});

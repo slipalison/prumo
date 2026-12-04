@@ -112,7 +112,7 @@ describe("Objetivos no Aportar", () => {
     server.use(http.post("/api/v1/objectives/impact", () => new HttpResponse(null, { status: 500 })));
     const { user } = renderApp("aportar");
     const result = await calculate(user);
-    expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Seus objetivos" })).not.toBeInTheDocument();
   });
 });

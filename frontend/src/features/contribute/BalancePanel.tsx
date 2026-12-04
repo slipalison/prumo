@@ -1,5 +1,6 @@
 import { useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
+import { hasDistance, type PlanGoalEffect, type StrategyParams } from "../../api/strategyTypes";
 import type { PlanClass } from "../../api/types";
 import { ClassBar } from "../../components/ClassBar";
 import { Donut } from "../../components/Donut";
@@ -11,6 +12,8 @@ import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { TermText } from "../../components/TermText";
+import { Term } from "../../components/Term";
+import { backLine, directedLine, formatDistance, planGoalTitle } from "../strategy/strategyStory";
 import {
   gapPhrase,
   GOAL_SUBTITLE,
@@ -37,6 +40,13 @@ type BalancePanelProps = {
   mode: "today" | "plan";
   /** O plano na tela: um plano novo escorrega de novo do "antes" para o "depois". */
   planKey?: unknown;
+  /**
+   * A distância da meta antes e depois (`goal_effect` do plano): com ela, o
+   * título vira a distância em qualquer caminho, e o corpo ganha a linha do
+   * caminho e a do aporte de volta (telas-f1 § 3.2).
+   */
+  goalEffect?: PlanGoalEffect | null;
+  strategy?: StrategyParams | null;
 };
 
 type BalanceView = "bars" | "donut";
@@ -126,7 +136,8 @@ function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; pla
  * no começo da barra. A rosca, com a alternância Antes/Depois, é a outra visão
  * do mesmo dado, no seletor do cabeçalho (a escolha fica lembrada).
  */
-export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }: Readonly<BalancePanelProps>) {
+export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey, goalEffect = null, strategy = null }: Readonly<BalancePanelProps>) {
+  const money = useMoney();
   const reduce = useReducedMotion();
   const planned = mode === "plan";
   const [view, setView] = useViewChoice<BalanceView>("aportar.classes", ["bars", "donut"], "bars");
@@ -143,9 +154,18 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
   if (shown.length === 0) return null;
 
   const showAfter = planned && moment === "after";
-  const barsTitle = planned
+  const classTitle = planned
     ? planTitle(shown.map((c) => ({ assetClass: c.asset_class, target: c.target_percent, before: c.percent_before, after: c.percent_after })))
     : goalTitle(shown.map((c) => ({ assetClass: c.asset_class, current: c.percent_before, target: c.target_percent })));
+  // Sem metas por classe o servidor manda a distância `null`: fica o título das classes.
+  const effect = planned && hasDistance(goalEffect) ? goalEffect : null;
+  const barsTitle = effect ? planGoalTitle(effect) : classTitle;
+  // A primeira linha do corpo: no balanceado, a frase das classes; no
+  // direcionado, como as escolhidas se movem e a virada. Antes do cálculo, a
+  // distância de hoje (a "Soma" do painel da Carteira).
+  const hasTargets = shown.some((c) => c.target_percent > 0);
+  const todayDistance = shown.reduce((sum, c) => sum + Math.abs(c.percent_before - c.target_percent), 0) / 2;
+  const firstLine = effect ? (strategy?.kind === "directed" ? directedLine(strategy, shown, effect, money) : classTitle && `${classTitle}.`) : null;
   const donutTitle = shareTitle(
     shown.map((c) => ({ assetClass: c.asset_class, share: showAfter ? c.percent_after : c.percent_before })),
     whenText(planned, showAfter),
@@ -161,6 +181,21 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
       info={planned ? INFO_PLAN : INFO_TODAY}
       actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}
     >
+      {(effect || (!planned && hasTargets)) && (
+        <div className="plan-balance__lines">
+          {!planned && (
+            <p>
+              <Term id="distancia-meta">Distância da meta</Term>: {formatDistance(todayDistance)}
+            </p>
+          )}
+          {firstLine && <p>{firstLine}</p>}
+          {effect && (
+            <p>
+              <Term id="aporte-de-volta">Aporte de volta à meta</Term>: {backLine(effect, money)}
+            </p>
+          )}
+        </div>
+      )}
       {view === "bars" ? (
         <ClassBars classes={shown} planned={planned} />
       ) : (

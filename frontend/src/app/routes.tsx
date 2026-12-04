@@ -32,6 +32,7 @@ import { ResultsScreen } from "../features/results/ResultsScreen";
 import { RiskScreen } from "../features/risk/RiskScreen";
 import { RiskSourcesScreen } from "../features/risk/RiskSourcesScreen";
 import { RiskTogetherScreen } from "../features/risk/RiskTogetherScreen";
+import { StrategiesScreen } from "../features/strategy/StrategiesScreen";
 import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
 import type { NavArea } from "./navigation";
 import { IconAll, IconMarket, IconTax } from "./navIcons";
@@ -325,6 +326,14 @@ export const NAV_AREAS = [
         description: "Quanto você quer ter ou receber por mês: quanto falta, quando chega em três cenários e quanto aportar por mês para chegar no prazo, com as premissas à vista.",
         keywords: ["meta de patrimônio", "meta de renda", "projeção", "cenários", "premissas", "independência financeira", "aposentadoria", "liberdade financeira", "prazo", "quanto aportar", "quanto falta", "sensibilidade"],
         Screen: ObjectivesScreen,
+      },
+      {
+        id: "estrategias",
+        label: "Estratégias",
+        description: "Para um objetivo, quanto cada caminho de aporte pede em capital, prazo e aporte por mês, e o que ele faz com a meta da carteira.",
+        keywords: ["caminho", "direcionado", "como chegar", "aporte por mês", "capital necessário", "prazo", "meta da carteira", "rendimento"],
+        Screen: StrategiesScreen,
+        singleReason: "Os caminhos seguem as metas por classe e os ativos de uma carteira: cada uma tem os seus.",
       },
       {
         id: "juros-compostos",

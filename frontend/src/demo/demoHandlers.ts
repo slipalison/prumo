@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import type { StrategyChoice } from "../api/strategyTypes";
 import type {
   BenchmarkCode,
   ClassesPerformance,
@@ -23,6 +24,7 @@ import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
 import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
+import { demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
@@ -613,8 +615,8 @@ const asPeriod = (request: Request): PerformancePeriod =>
 export const demoHandlers: HttpHandler[] = [
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {
-    const { amount } = (await request.json()) as { amount: number };
-    return HttpResponse.json(demoPlan(amount));
+    const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
+    return HttpResponse.json(demoPlanWithStrategy(demoPlan(amount), strategy));
   }),
   http.get("/api/v1/history/net-worth", ({ request }) => HttpResponse.json(demoNetWorth(asPeriod(request)))),
   http.get("/api/v1/performance", ({ request }) => HttpResponse.json(demoPerformance(asPeriod(request)))),
@@ -638,6 +640,8 @@ export const demoHandlers: HttpHandler[] = [
   ...demoUsHandlers,
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
+  // Antes dos objetivos de sempre: a lista leva o caminho escolhido em Estratégias.
+  ...demoStrategiesHandlers,
   demoObjectivesHandler,
   demoNeedHandler,
   sampleProjectionHandler,

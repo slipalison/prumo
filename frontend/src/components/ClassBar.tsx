@@ -13,6 +13,12 @@ type ClassBarProps = {
   target: number;
   /** % depois do aporte; o pedaço entre `current` e `after` aparece dourado. */
   after?: number;
+  /**
+   * O fim da régua, em %, quando várias barras da mesma classe se comparam
+   * lado a lado (pequenos múltiplos): a mesma escala em todas. Sem ele, a
+   * régua acompanha a maior das três medidas desta barra.
+   */
+  scale?: number;
 };
 
 /**
@@ -20,8 +26,8 @@ type ClassBarProps = {
  * classe de 5% não virar um risco invisível numa régua de 0 a 100. A meta é o
  * fio de prumo: uma linha vertical com o peso no topo.
  */
-export function ClassBar({ assetClass, current, target, after }: Readonly<ClassBarProps>) {
-  const scale = Math.min(Math.max(target, current, after ?? 0, 1) * 1.25, 100);
+export function ClassBar({ assetClass, current, target, after, scale: fixed }: Readonly<ClassBarProps>) {
+  const scale = fixed ?? Math.min(Math.max(target, current, after ?? 0, 1) * 1.25, 100);
   const toWidth = (value: number) => `${Math.min((value / scale) * 100, 100)}%`;
   const enter = useEntrance();
   const added = after !== undefined && after > current + 0.005;

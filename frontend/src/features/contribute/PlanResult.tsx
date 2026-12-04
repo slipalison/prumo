@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Asset, AssetClass, Plan, PlanItem, PlanNotice } from "../../api/types";
+import { paramsOf } from "../../api/strategyTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { CountUp } from "../../components/CountUp";
 import { IconAlert, IconArrowRight, IconCheck, IconClose, IconInfo, IconPlus } from "../../components/icons";
@@ -209,6 +210,8 @@ type PlanResultProps = AssetActions & {
   onConfirm: () => void;
   /** A terceira coluna do que fica abaixo (os objetivos); some se não vier nada. */
   children?: ReactNode;
+  /** "Direcionado a FIIs · para Renda mensal (média)": o caminho e o objetivo, embaixo do valor. */
+  strategyLine?: string;
 };
 
 /**
@@ -219,7 +222,7 @@ type PlanResultProps = AssetActions & {
  * depois, os avisos e os objetivos. "Registrar N comprados" fica no cabeçalho
  * do painel; no celular ele flutua no rodapé (contribute.css).
  */
-export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, ...actions }: PlanResultProps) {
+export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, strategyLine, ...actions }: PlanResultProps) {
   const money = useMoney();
   const reduce = useReducedMotion();
   const count = plan.items.length;
@@ -245,7 +248,7 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
   const title =
     count > 0 ? (
       <span aria-live="polite">
-        Compre <span className="gold">{count}</span> {plural(count, ["ativo", "ativos"])}
+        O plano: <span className="gold">{count}</span> {plural(count, ["ativo", "ativos"])}
       </span>
     ) : (
       <span aria-live="polite">{empty.title}</span>
@@ -253,7 +256,15 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
 
   return (
     <section className="plan-region" aria-label="Resultado do aporte">
-      <BalancePanel classes={plan.classes} totalBefore={plan.total_before} totalAfter={plan.total_after} mode="plan" planKey={plan} />
+      <BalancePanel
+        classes={plan.classes}
+        totalBefore={plan.total_before}
+        totalAfter={plan.total_after}
+        mode="plan"
+        planKey={plan}
+        goalEffect={plan.goal_effect ?? null}
+        strategy={paramsOf(plan.strategy)}
+      />
 
       <motion.div
         className="plan-top"
@@ -291,6 +302,7 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                     )}
                   </div>
                 </div>
+                {strategyLine && <p className="plan__path">{strategyLine}</p>}
                 {plan.income && <PlanIncomeLine income={plan.income} />}
               </div>
               <motion.div variants={list} initial="hidden" animate="show">

@@ -1,0 +1,599 @@
+import type { IncomeMode, ObjectiveKind, Projection } from "../api/objectivesTypes";
+import type {
+  EtaPair,
+  GoalEffect,
+  StrategiesResponse,
+  StrategyBuy,
+  StrategyClassEffect,
+  StrategyClassShare,
+  StrategyEntry,
+  StrategyGap,
+  StrategyNotice,
+  StrategyParams,
+  StrategySensitivityRow,
+  YieldMark,
+} from "../api/strategyTypes";
+import type { AssetClass } from "../api/types";
+import { ASSET_CLASSES } from "../api/types";
+import { strategyId } from "../api/strategyAdapter";
+
+/*
+ * Um motor de estratégias de brinquedo para os testes e a demonstração: as
+ * fórmulas da proposta (§§ 3.2, 3.3, 4.0–4.4) numa versão curta, sobre uma
+ * carteira FICTÍCIA dada na entrada. Não é o oráculo do servidor (que é da
+ * frente C-back, com o motor de verdade); serve para a tela ter números
+ * coerentes entre si: o capital fecha a meta, a distância sai da mesma
+ * fórmula, trocar o prazo ou o sob medida muda a conta.
+ */
+
+export type FakeAsset = {
+  symbol: string;
+  name: string;
+  value: number;
+  price: number;
+  /** As cinco janelas por cota, da mais nova à mais velha (`null` = sem dado). */
+  windows: Array<number | null>;
+  marks?: YieldMark[];
+};
+
+export type FakeClass = {
+  asset_class: AssetClass;
+  value: number;
+  target_percent: number;
+  /** Rendimento líquido do dinheiro novo, % ao ano: média de até 5 anos e 12 meses (`null`: não paga). */
+  yield: number | null;
+  yield12: number | null;
+  /** Peso de cada mês do calendário no que a classe paga (12 valores que somam 1). */
+  calendar: number[];
+  assets: FakeAsset[];
+};
+
+export type FakeObjective = {
+  id: string;
+  kind: ObjectiveKind;
+  income_mode: IncomeMode | null;
+  asset_class: AssetClass | null;
+  target: number;
+  monthly_contribution: number;
+  /** Rentabilidade real da premissa, % ao ano (patrimônio e classe). */
+  real_return: number;
+  inflation: number;
+  saved_deadline: string | null;
+};
+
+export type FakeModel = {
+  classes: FakeClass[];
+  objective: FakeObjective;
+  maxAssetPercent: number | null;
+  chosen: StrategyParams | null;
+  /** O mês de hoje (`AAAA-MM`) e o dia dos preços. */
+  month: string;
+  asOf: string;
+};
+
+export type FakeQuery = { deadline: string | null; mix: StrategyClassShare[] | null };
+
+const MAX_MONTHS = 1200;
+const MAX_CAPITAL = 1e9;
+const cents = (v: number) => Math.round(v * 100) / 100;
+const pp = (v: number) => Math.round(v * 100) / 100;
+
+export const MONTHLY = Array.from({ length: 12 }, () => 1 / 12);
+export const QUARTERLY = [0, 0, 1 / 4, 0, 0, 1 / 4, 0, 0, 1 / 4, 0, 0, 1 / 4];
+export const STOCKS_CALENDAR = [0, 0.05, 0.25, 0.05, 0.15, 0.05, 0.05, 0.2, 0.05, 0, 0.1, 0.05];
+
+/** Meses entre dois `AAAA-MM` (de `from` até `to`). */
+export function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split("-").map(Number) as [number, number];
+  const [ty, tm] = to.split("-").map(Number) as [number, number];
+  return (ty - fy) * 12 + (tm - fm);
+}
+
+export function addMonths(month: string, count: number): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const total = y * 12 + (m - 1) + count;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+function eta(month: string, months: number | null, state: Projection["state"] = "eta"): Projection {
+  if (state !== "eta" || months === null) return { state, months: null, month: null, ceiling: null };
+  if (months <= 0) return { state: "reached", months: null, month: null, ceiling: null };
+  return { state: "eta", months, month: addMonths(month, months), ceiling: null };
+}
+
+type Values = Map<AssetClass, number>;
+
+function weights(classes: readonly FakeClass[]): Map<AssetClass, number> {
+  const total = classes.reduce((s, c) => s + c.target_percent, 0);
+  return new Map(classes.map((c) => [c.asset_class, total > 0 ? c.target_percent / total : 0]));
+}
+
+/** `½·Σ|fatia − meta|`, em p.p. (proposta § 4.4). */
+export function distance(values: Values, targets: Map<AssetClass, number>): number {
+  const total = [...values.values()].reduce((s, v) => s + v, 0);
+  if (total <= 0) return 0;
+  let sum = 0;
+  for (const [c, t] of targets) sum += Math.abs((values.get(c) ?? 0) / total - t);
+  for (const [c, v] of values) if (!targets.has(c)) sum += v / total;
+  return pp((sum / 2) * 100);
+}
+
+/** O aporte de volta à meta: quanto nas outras classes traz de volta quem está acima. */
+function backToTarget(values: Values, targets: Map<AssetClass, number>): { amount: number; sale: AssetClass[] } {
+  const total = [...values.values()].reduce((s, v) => s + v, 0);
+  let amount = 0;
+  const sale: AssetClass[] = [];
+  for (const [c, v] of values) {
+    const t = targets.get(c) ?? 0;
+    if (t <= 0) {
+      if (v > 0.005) sale.push(c);
+      continue;
+    }
+    amount = Math.max(amount, v / t - total);
+  }
+  return { amount: cents(Math.max(0, amount)), sale };
+}
+
+/** Onde o motor poria `x` pela meta: proporcional ao que falta em cada classe que tem ativo (§ 4.1). */
+function balancedAllocation(model: FakeModel, x: number): Values {
+  const targets = weights(model.classes);
+  const total = model.classes.reduce((s, c) => s + c.value, 0) + x;
+  const deficits = model.classes
+    .filter((c) => c.assets.length > 0)
+    .map((c) => ({ c: c.asset_class, d: Math.max(0, (targets.get(c.asset_class) ?? 0) * total - c.value) }));
+  const sum = deficits.reduce((s, d) => s + d.d, 0);
+  return new Map(deficits.map((d) => [d.c, sum > 0 ? (x * d.d) / sum : 0]));
+}
+
+function allocation(model: FakeModel, params: StrategyParams, x: number): Values {
+  if (params.kind === "balanced") return balancedAllocation(model, x);
+  return new Map(params.classes.map((c) => [c.asset_class, (x * c.share) / 100]));
+}
+
+const classOf = (model: FakeModel, c: AssetClass) => model.classes.find((k) => k.asset_class === c);
+
+function addedIncome(model: FakeModel, alloc: Values, twelve: boolean): number {
+  let sum = 0;
+  for (const [c, v] of alloc) {
+    const k = classOf(model, c);
+    const y = (twelve ? k?.yield12 : k?.yield) ?? 0;
+    sum += (v * y) / 100 / 12;
+  }
+  return sum;
+}
+
+function monthsOf(model: FakeModel, alloc: Values | null, twelve: boolean): number[] {
+  return Array.from({ length: 12 }, (_, k) =>
+    cents(
+      model.classes.reduce((sum, c) => {
+        const y = (twelve ? c.yield12 : c.yield) ?? 0;
+        const value = c.value + (alloc?.get(c.asset_class) ?? 0);
+        return sum + value * (y / 100) * (c.calendar[k] ?? 0);
+      }, 0),
+    ),
+  );
+}
+
+const startIncome = (model: FakeModel, twelve: boolean) =>
+  model.classes.reduce((s, c) => s + (c.value * (((twelve ? c.yield12 : c.yield) ?? 0) / 100)) / 12, 0);
+
+/** O menor `x` em que `reaches(x)` vale (dobra e bissecção ao centavo); `null` acima de R$ 10^9. */
+function search(reaches: (x: number) => boolean): number | null {
+  if (reaches(0)) return 0;
+  let hi = 100;
+  while (!reaches(hi)) {
+    hi *= 2;
+    if (hi > MAX_CAPITAL) return null;
+  }
+  let lo = 0;
+  while (hi - lo > 0.01) {
+    const mid = (lo + hi) / 2;
+    if (reaches(mid)) hi = mid;
+    else lo = mid;
+  }
+  return cents(hi);
+}
+
+type Path = { params: StrategyParams; id: string; custom: boolean };
+
+function paths(model: FakeModel, mix: StrategyClassShare[] | null): Path[] {
+  const order = ASSET_CLASSES.filter((c) => model.classes.some((k) => k.asset_class === c && (k.value > 0 || k.target_percent > 0)));
+  const list: Path[] = [{ params: { kind: "balanced" }, id: "balanced", custom: false }];
+  for (const c of order) list.push({ params: { kind: "directed", classes: [{ asset_class: c, share: 100 }] }, id: `directed:${c}`, custom: false });
+  if (mix && mix.length > 1) list.push({ params: { kind: "directed", classes: mix }, id: strategyId({ kind: "directed", classes: mix, custom: true }), custom: true });
+  return list;
+}
+
+/** O que impede o caminho de fechar (a linha fica, com o motivo). */
+function gapOf(model: FakeModel, params: StrategyParams, hasTargets: boolean): StrategyGap | null {
+  const income = model.objective.kind === "monthly_income";
+  if (params.kind === "balanced") return hasTargets ? null : { code: "no_targets" };
+  if (model.objective.kind === "class_value" && !params.classes.some((c) => c.asset_class === model.objective.asset_class)) {
+    return { code: "not_this_objective" };
+  }
+  const classes = params.classes.map((c) => classOf(model, c.asset_class));
+  if (income && classes.every((k) => !k || !k.yield)) return { code: "no_yield" };
+  if (classes.every((k) => !k || k.assets.length === 0)) return { code: "no_assets" };
+  return null;
+}
+
+/** Simula a medida do objetivo mês a mês com o aporte `contribution` e devolve quando chega e a curva. */
+function simulate(
+  model: FakeModel,
+  pathYield: number,
+  contribution: number,
+  twelve: boolean,
+  limit = MAX_MONTHS,
+): { today: number | null; nominal: number | null; curve: number[] } {
+  const o = model.objective;
+  const pi = o.inflation / 100;
+  const income = o.kind === "monthly_income";
+  const startValue =
+    o.kind === "class_value" ? (classOf(model, o.asset_class as AssetClass)?.value ?? 0) : model.classes.reduce((s, c) => s + c.value, 0);
+  let measure = income ? startIncome(model, twelve) : startValue;
+  const r = (1 + o.real_return / 100) ** (1 / 12) - 1;
+  const curve = [measure];
+  let today: number | null = measure >= o.target ? 0 : null;
+  let nominal: number | null = today;
+  for (let m = 1; m <= limit; m += 1) {
+    if (income) measure += ((contribution + measure) * pathYield) / 100 / 12;
+    else measure = measure * (1 + r) + contribution;
+    curve.push(measure);
+    if (today === null && measure >= o.target) today = m;
+    if (nominal === null && measure >= o.target / (1 + pi) ** (m / 12)) nominal = m;
+    if (today !== null && nominal !== null && m > today + 12) break;
+  }
+  return { today, nominal, curve };
+}
+
+function etaPair(model: FakeModel, run: { today: number | null; nominal: number | null }): EtaPair {
+  return {
+    today: run.today === null ? eta(model.month, null, "unreachable") : eta(model.month, run.today),
+    nominal: run.nominal === null ? eta(model.month, null, "unreachable") : eta(model.month, run.nominal),
+  };
+}
+
+/** O aporte por mês que faz a meta chegar até o prazo (reais de hoje, base). */
+function requiredContribution(model: FakeModel, pathYield: number, months: number, twelve: boolean): number | null {
+  if (months <= 0) return null;
+  const reaches = (c: number) => {
+    const run = simulate(model, pathYield, c, twelve, months);
+    return run.today !== null && run.today <= months;
+  };
+  return search(reaches);
+}
+
+function classEffects(model: FakeModel, alloc: Values): StrategyClassEffect[] {
+  const targets = weights(model.classes);
+  const before = model.classes.reduce((s, c) => s + c.value, 0);
+  const added = [...alloc.values()].reduce((s, v) => s + v, 0);
+  return model.classes
+    .filter((c) => c.value > 0 || c.target_percent > 0)
+    .map((c) => ({
+      asset_class: c.asset_class,
+      target_percent: pp((targets.get(c.asset_class) ?? 0) * 100),
+      percent_before: before > 0 ? pp((c.value / before) * 100) : 0,
+      percent_after: before + added > 0 ? pp(((c.value + (alloc.get(c.asset_class) ?? 0)) / (before + added)) * 100) : 0,
+      allocated: cents(alloc.get(c.asset_class) ?? 0),
+    }));
+}
+
+function goalEffect(model: FakeModel, params: StrategyParams, alloc: Values): GoalEffect {
+  const targets = weights(model.classes);
+  const values: Values = new Map(model.classes.map((c) => [c.asset_class, c.value]));
+  const after: Values = new Map(model.classes.map((c) => [c.asset_class, c.value + (alloc.get(c.asset_class) ?? 0)]));
+  const dBefore = distance(values, targets);
+  const dAfter = distance(after, targets);
+  const diff = dAfter - dBefore;
+  let turning: number | null = null;
+  const [only] = params.kind === "directed" ? params.classes : [];
+  if (params.kind === "directed" && params.classes.length === 1 && only) {
+    const total = model.classes.reduce((s, c) => s + c.value, 0);
+    const t = targets.get(only.asset_class) ?? 0;
+    const v = classOf(model, only.asset_class)?.value ?? 0;
+    if (t > 0 && t < 1 && v < t * total) turning = cents((t * total - v) / (1 - t));
+  }
+  const backBefore = backToTarget(values, targets);
+  const backAfter = backToTarget(after, targets);
+  return {
+    distance_before: dBefore,
+    distance_after: dAfter,
+    verdict: Math.abs(diff) < 0.05 ? "unchanged" : diff < 0 ? "closer" : "farther",
+    turning_point: turning,
+    back_to_target_before: backBefore.amount,
+    back_to_target_after: backAfter.amount,
+    needs_selling_after: backAfter.sale,
+  };
+}
+
+function largestAsset(model: FakeModel, alloc: Values): { symbol: string; percent: number } | null {
+  const total = model.classes.reduce((s, c) => s + c.value, 0) + [...alloc.values()].reduce((s, v) => s + v, 0);
+  let best: { symbol: string; percent: number } | null = null;
+  for (const c of model.classes) {
+    const share = c.assets.length > 0 ? (alloc.get(c.asset_class) ?? 0) / c.assets.length : 0;
+    for (const a of c.assets) {
+      const percent = total > 0 ? pp(((a.value + share) / total) * 100) : 0;
+      if (!best || percent > best.percent) best = { symbol: a.symbol, percent };
+    }
+  }
+  return best;
+}
+
+function top3Income(model: FakeModel, alloc: Values): number | null {
+  const incomes: number[] = [];
+  for (const c of model.classes) {
+    if (!c.yield) continue;
+    const share = c.assets.length > 0 ? (alloc.get(c.asset_class) ?? 0) / c.assets.length : 0;
+    for (const a of c.assets) incomes.push((a.value + share) * c.yield);
+  }
+  const total = incomes.reduce((s, v) => s + v, 0);
+  if (total <= 0) return null;
+  const top = [...incomes].sort((a, b) => b - a).slice(0, 3);
+  return Math.round((top.reduce((s, v) => s + v, 0) / total) * 100);
+}
+
+function capitalFor(model: FakeModel, params: StrategyParams, mode: IncomeMode, twelve: boolean): number | null {
+  const o = model.objective;
+  if (o.kind !== "monthly_income") return cents(Math.max(0, o.target - startValue(model)));
+  const start = startIncome(model, twelve);
+  if (mode === "average") return search((x) => start + addedIncome(model, allocation(model, params, x), twelve) >= o.target - 0.005);
+  return search((x) => Math.min(...monthsOf(model, allocation(model, params, x), twelve)) >= o.target - 0.005);
+}
+
+function startValue(model: FakeModel): number {
+  const o = model.objective;
+  if (o.kind === "class_value") return classOf(model, o.asset_class as AssetClass)?.value ?? 0;
+  return model.classes.reduce((s, c) => s + c.value, 0);
+}
+
+function uncoveredMonths(model: FakeModel, params: StrategyParams): number[] {
+  const today = monthsOf(model, null, false);
+  const receiving =
+    params.kind === "balanced"
+      ? model.classes.filter((c) => c.assets.length > 0)
+      : params.classes.map((p) => classOf(model, p.asset_class)).filter((c): c is FakeClass => c !== undefined);
+  return today
+    .map((v, k) => ({ v, k }))
+    .filter(({ v, k }) => v < model.objective.target && receiving.every((c) => !c.yield || (c.calendar[k] ?? 0) === 0))
+    .map(({ k }) => k + 1);
+}
+
+function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets: boolean): StrategyEntry {
+  const o = model.objective;
+  const income = o.kind === "monthly_income";
+  const mode: IncomeMode = o.income_mode ?? "average";
+  const other: IncomeMode = mode === "average" ? "floor" : "average";
+  let gap = gapOf(model, path.params, hasTargets);
+  if (!gap && income && mode === "floor") {
+    const uncovered = uncoveredMonths(model, path.params);
+    if (uncovered.length > 0) gap = { code: "uncovered_months", months: uncovered };
+  }
+  const once = allocation(model, path.params, o.monthly_contribution);
+  const capital = gap ? null : capitalFor(model, path.params, mode, false);
+  const capital12 = gap ? null : capitalFor(model, path.params, mode, true);
+  const otherCapital = gap || !income ? null : capitalFor(model, path.params, other, false);
+  const otherCapital12 = gap || !income ? null : capitalFor(model, path.params, other, true);
+  const pathAlloc = capital === null ? null : allocation(model, path.params, capital);
+  const yieldOf = (twelve: boolean) => {
+    if (gap?.code === "no_targets" || gap?.code === "no_assets") return null;
+    const probe = allocation(model, path.params, capital && capital > 0 ? capital : 1000);
+    const total = [...probe.values()].reduce((s, v) => s + v, 0);
+    return total > 0 ? pp((addedIncome(model, probe, twelve) * 12 * 100) / total) : 0;
+  };
+  const y = yieldOf(false);
+  const y12 = yieldOf(true);
+  const run = gap ? null : simulate(model, y ?? 0, o.monthly_contribution, false);
+  const run12 = gap ? null : simulate(model, y12 ?? 0, o.monthly_contribution, true);
+  const curveRun = run ?? simulate(model, 0, o.monthly_contribution, false, 120);
+  const step = Math.max(1, Math.ceil(curveRun.curve.length / 120));
+  const curve = curveRun.curve
+    .map((v, m) => ({ months: m, month: addMonths(model.month, m), base_today: cents(v), base: cents(v * (1 + o.inflation / 100) ** (m / 12)) }))
+    .filter((_, m) => m % step === 0 || m === curveRun.curve.length - 1);
+  return {
+    id: path.id,
+    params: path.params,
+    custom: path.custom,
+    receiving_classes:
+      path.params.kind === "balanced" ? [...once.entries()].filter(([, v]) => v > 0.005).map(([c]) => c) : path.params.classes.map((c) => c.asset_class),
+    gap,
+    net_yield_percent: income ? y : null,
+    net_yield_12m_percent: income ? y12 : null,
+    capital,
+    capital_12m: capital12,
+    capital_other_mode: otherCapital,
+    capital_other_mode_12m: otherCapital12,
+    eta: run ? etaPair(model, run) : null,
+    eta_12m: run12 ? etaPair(model, run12) : null,
+    required_contribution: gap || months === null ? null : requiredContribution(model, y ?? 0, months, false),
+    required_contribution_12m: gap || months === null ? null : requiredContribution(model, y12 ?? 0, months, true),
+    goal_effect_once: hasTargets && gap?.code !== "no_assets" ? goalEffect(model, path.params, once) : null,
+    goal_effect_path: hasTargets && pathAlloc ? goalEffect(model, path.params, pathAlloc) : null,
+    classes_once: classEffects(model, once),
+    classes_path: pathAlloc ? classEffects(model, pathAlloc) : [],
+    income_after: !income && pathAlloc ? cents(startIncome(model, false) + addedIncome(model, pathAlloc, false)) : null,
+    income_after_12m: !income && pathAlloc ? cents(startIncome(model, true) + addedIncome(model, pathAlloc, true)) : null,
+    largest_asset_after: pathAlloc
+      ? (() => {
+          const found = largestAsset(model, pathAlloc);
+          return found ? { ...found, limit_percent: model.maxAssetPercent } : null;
+        })()
+      : null,
+    top3_income_percent_after: pathAlloc ? top3Income(model, pathAlloc) : null,
+    months_after: income && pathAlloc ? monthsOf(model, pathAlloc, false) : null,
+    curve,
+  };
+}
+
+function buysOf(model: FakeModel, entries: StrategyEntry[]): StrategyBuy[] {
+  const out: StrategyBuy[] = [];
+  for (const c of model.classes) {
+    if (c.assets.length === 0 || !c.yield) continue;
+    const ids = entries.filter((e) => e.gap === null && e.receiving_classes.includes(c.asset_class)).map((e) => e.id);
+    if (ids.length === 0) continue;
+    for (const a of c.assets) {
+      const full = a.windows.filter((w): w is number => w !== null);
+      const stopped = a.marks?.some((m) => m.code === "stopped") ?? false;
+      const average = full.length > 0 ? full.reduce((s, v) => s + v, 0) / full.length : null;
+      const head = a.windows[0] ?? null;
+      out.push({
+        symbol: a.symbol,
+        asset_class: c.asset_class,
+        paths: ids,
+        windows: a.windows,
+        average: average === null ? null : cents(average),
+        average_years: full.length,
+        yield_percent: stopped ? 0 : average === null ? null : pp((average / a.price) * 100),
+        yield_12m_percent: head === null ? null : pp((head / a.price) * 100),
+        marks: a.marks ?? [],
+      });
+    }
+  }
+  return out;
+}
+
+function sensitivityOf(model: FakeModel, entries: StrategyEntry[], months: number | null): StrategySensitivityRow[] {
+  const o = model.objective;
+  if (o.kind === "monthly_income") {
+    const missing = Math.max(0, o.target - startIncome(model, false));
+    const rows: StrategySensitivityRow[] = [4, 6, 8, 10, 12].map((r) => ({ rate_percent: r, path_id: null, premise: false, capital: null, required_contribution: null, eta: null }));
+    for (const e of entries) if (e.net_yield_percent && e.gap === null) rows.push({ rate_percent: e.net_yield_percent, path_id: e.id, premise: false, capital: null, required_contribution: null, eta: null });
+    return rows
+      .sort((a, b) => a.rate_percent - b.rate_percent)
+      .map((row) => ({
+        ...row,
+        capital: cents((12 * missing) / (row.rate_percent / 100)),
+        required_contribution: months === null ? null : requiredContribution(model, row.rate_percent, months, false),
+        eta: etaPair(model, simulate(model, row.rate_percent, o.monthly_contribution, false)).today,
+      }));
+  }
+  const rates = [0, 2, 4, 6, 8];
+  if (!rates.includes(o.real_return)) rates.push(o.real_return);
+  return rates
+    .sort((a, b) => a - b)
+    .map((rate) => {
+      const variant = { ...model, objective: { ...o, real_return: rate } };
+      return {
+        rate_percent: rate,
+        path_id: null,
+        premise: rate === o.real_return,
+        capital: null,
+        required_contribution: months === null ? null : requiredContribution(variant, 0, months, false),
+        eta: etaPair(variant, simulate(variant, 0, o.monthly_contribution, false)).today,
+      };
+    });
+}
+
+/** O `GET /objectives/{id}/strategies` do banco falso. */
+export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesResponse {
+  const o = model.objective;
+  const income = o.kind === "monthly_income";
+  const hasTargets = model.classes.some((c) => c.target_percent > 0);
+  const deadline = query.deadline ?? o.saved_deadline;
+  const months = deadline ? monthsBetween(model.month, deadline) : null;
+  const entries = paths(model, query.mix).map((p) => entryOf(model, p, months, hasTargets));
+  const floor = o.income_mode === "floor";
+  const today = income ? monthsOf(model, null, false) : null;
+  const today12 = income ? monthsOf(model, null, true) : null;
+  const measure = (list: number[] | null, twelve: boolean) => (floor && list ? Math.min(...list) : startIncome(model, twelve));
+  const missing = income ? cents(Math.max(0, o.target - measure(today, false))) : cents(Math.max(0, o.target - startValue(model)));
+  const missing12 = income ? cents(Math.max(0, o.target - measure(today12, true))) : null;
+  const reached = income && missing <= 0;
+  const diverge = entries.some((e) => e.capital && e.capital_12m && Math.abs(e.capital_12m - e.capital) / e.capital > 0.1);
+  const buys = buysOf(model, entries);
+  const notices: StrategyNotice[] = [];
+  if (income && diverge) notices.push({ code: "bases_diverge" });
+  const stopped = buys.filter((b) => b.marks.some((m) => m.code === "stopped")).map((b) => b.symbol);
+  if (stopped.length > 0) notices.push({ code: "stopped", symbols: stopped });
+  const pending = buys.filter((b) => b.marks.some((m) => m.code === "history_pending")).map((b) => b.symbol);
+  if (pending.length > 0) notices.push({ code: "history_pending", symbols: pending });
+  return {
+    objective_id: o.id,
+    kind: o.kind,
+    income_mode: o.income_mode,
+    asset_class: o.asset_class,
+    target: o.target,
+    deadline,
+    saved_deadline: o.saved_deadline,
+    monthly_contribution: o.monthly_contribution,
+    missing,
+    missing_12m: missing12,
+    reached,
+    surplus: reached ? cents(measure(today, false) - o.target) : null,
+    goal_distance: hasTargets ? distance(new Map(model.classes.map((c) => [c.asset_class, c.value])), weights(model.classes)) : null,
+    bases_diverge: income && diverge,
+    chosen: model.chosen,
+    months_today: today,
+    strategies: entries,
+    buys,
+    sensitivity: sensitivityOf(model, entries, months),
+    notices,
+    sources: { as_of: model.asOf, windows_from: addMonths(model.month, -60), windows_to: model.month, tax_year: 2026 },
+  };
+}
+
+/** A carteira do exemplo do § 4.0 da proposta (FICTÍCIA): R$ 100 mil, meta de R$ 500 por mês. */
+export function exampleModel(overrides: Partial<FakeObjective> = {}, chosen: StrategyParams | null = null): FakeModel {
+  return {
+    month: "2026-12",
+    asOf: "2026-12-04",
+    maxAssetPercent: 15,
+    chosen,
+    objective: {
+      id: "g-1",
+      kind: "monthly_income",
+      income_mode: "average",
+      asset_class: null,
+      target: 500,
+      monthly_contribution: 1500,
+      real_return: 5.1,
+      inflation: 3.5,
+      saved_deadline: "2028-12",
+      ...overrides,
+    },
+    classes: [
+      {
+        asset_class: "br_stocks",
+        value: 40_000,
+        target_percent: 35,
+        yield: 5.5,
+        yield12: 6.0,
+        calendar: STOCKS_CALENDAR,
+        assets: [
+          { symbol: "ITSA4", name: "Itaúsa", value: 16_000, price: 10, windows: [0.62, 0.58, 0.55, 0.52, 0.5], marks: [{ code: "rising" }] },
+          { symbol: "BBSE3", name: "BB Seguridade", value: 16_000, price: 30, windows: [1.8, 1.7, 1.7, 1.6, 1.6] },
+          { symbol: "XPTO3", name: "Empresa Fictícia", value: 8_000, price: 10, windows: [0, 1, 1, 1, 1], marks: [{ code: "stopped" }] },
+        ],
+      },
+      {
+        asset_class: "br_reits",
+        value: 22_000,
+        target_percent: 25,
+        yield: 9.6,
+        yield12: 10.4,
+        calendar: MONTHLY,
+        assets: [
+          { symbol: "HGLG11", name: "CSHG Logística", value: 12_000, price: 160, windows: [15.2, 14.8, 14.5, 14.0, 13.6] },
+          { symbol: "XPTO11", name: "Fundo Fictício", value: 10_000, price: 10, windows: [0.6, 0.9, 1.1, 1.2, 1.3], marks: [{ code: "cut", value: 47 }, { code: "falling" }] },
+        ],
+      },
+      {
+        asset_class: "intl_stocks",
+        value: 18_000,
+        target_percent: 20,
+        yield: 2.1,
+        yield12: 2.2,
+        calendar: QUARTERLY,
+        assets: [{ symbol: "VOO", name: "Vanguard S&P 500 ETF", value: 18_000, price: 2_900, windows: [62, 60, 58, null, null], marks: [{ code: "short_history", value: 3 }] }],
+      },
+      {
+        asset_class: "fixed_income",
+        value: 20_000,
+        target_percent: 20,
+        yield: null,
+        yield12: null,
+        calendar: Array.from({ length: 12 }, () => 0),
+        assets: [{ symbol: "IPCA2035", name: "Tesouro IPCA+ 2035", value: 20_000, price: 1, windows: [null, null, null, null, null] }],
+      },
+    ],
+  };
+}

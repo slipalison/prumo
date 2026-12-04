@@ -2,6 +2,7 @@
 // primeiro; o compilador aponta o resto.
 
 import type { AutoAnswer, AutoChange, AutoRuleCode } from "./autoAnswersTypes";
+import type { ContributionStrategy, ObjectiveEffect, PlanGoalEffect, StoredStrategy, StrategyChoice } from "./strategyTypes";
 import type { Ceiling, CeilingChoice, CeilingMethod, PriceReference, ReferenceGap } from "./ceilingTypes";
 import type { TaxInstrument } from "./taxTypes";
 
@@ -418,6 +419,14 @@ export type Plan = {
   notices: PlanNotice[];
   /** `null` quando nenhum ativo da carteira paga provento (só renda fixa e cripto). */
   income: PlanIncome | null;
+  /** O caminho do aporte, como foi pedido (ausente no servidor de antes das estratégias). */
+  strategy?: StoredStrategy | null;
+  /** A distância da meta da carteira antes e depois, em todo caminho. */
+  goal_effect?: PlanGoalEffect | null;
+  /** O efeito em todos os objetivos ativos (renda nos dois modos e nas duas bases); ausente, o Aportar usa `/objectives/impact`. */
+  objective_effects?: ObjectiveEffect[] | null;
+  /** A comparação da cesta (fase 2): vazia até lá. */
+  study?: unknown[];
 };
 
 export type ContributionItemRequest = {
@@ -431,6 +440,8 @@ export type ContributionRequest = {
   /** Quanto do aporte veio do caixa (`GET /cash`); ausente = dinheiro todo de fora. */
   cash_used?: number;
   items: ContributionItemRequest[];
+  /** O caminho e o objetivo do plano registrado; o servidor refaz as distâncias com o que foi comprado. */
+  strategy?: StrategyChoice;
 };
 
 export type ContributionItem = {
@@ -452,6 +463,12 @@ export type Contribution = {
   items: ContributionItem[];
   /** A carteira do aporte (em "Todas", a de cada um). */
   portfolio_id?: string;
+  /**
+   * O caminho registrado (proposta § 5.4): `null` (ou ausente) nos aportes de
+   * antes da versão. O servidor refaz as distâncias e a medida do objetivo
+   * com o que foi de fato comprado.
+   */
+  strategy?: ContributionStrategy | null;
 };
 
 export type SymbolSuggestion = {

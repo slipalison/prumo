@@ -38,7 +38,10 @@ import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
 import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
 import { defaultTypicalHandlers } from "./typicalMonthsHandlers";
-import { objectivesHandlers } from "./objectivesHandlers";
+import { defaultObjectivesResponse, objectivesHandlers } from "./objectivesHandlers";
+import { strategyHandlers } from "./strategyHandlers";
+import { contributionStrategyOf, planAssetOf, planWithStrategy, type PlanAsset } from "./strategyPlan";
+import type { StrategyChoice } from "../api/strategyTypes";
 import { panelHandlers } from "./panelHandlers";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
@@ -131,6 +134,11 @@ export function seedDb(portfolioId: string, overrides: Partial<FakeDb> = {}): Fa
 }
 
 /** O banco da carteira do pedido; em "Todas" (só leitura, ver `allPortfolio`), o da carteira 1. */
+/** Os ativos do banco falso como o plano direcionado os usa (o da demonstração também). */
+export function planAssetsOf(db: FakeDb): PlanAsset[] {
+  return db.assets.map((a) => planAssetOf(toAsset(a, checklists(), 0)));
+}
+
 function dbOf(request: Request): FakeDb {
   const pid = portfolioOf(request);
   return getDb(pid === ALL_PORTFOLIOS ? FIRST_PORTFOLIO_ID : pid);
@@ -656,9 +664,12 @@ const handlers = [
     } satisfies AdoptResult);
   }),
 
+  // Com `strategy`, o caminho pedido, a distância da meta e o efeito nos
+  // objetivos (strategyPlan.ts); sem, o plano de sempre com a distância.
   http.post("/api/v1/plans", async ({ request }) => {
-    const { amount } = (await request.json()) as { amount: number };
-    return HttpResponse.json(samplePlan(amount));
+    const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
+    const plan = planWithStrategy(samplePlan(amount), strategy, planAssetsOf(dbOf(request)), strategy ? defaultObjectivesResponse.objectives : []);
+    return HttpResponse.json(strategy ? plan : { ...plan, strategy: undefined, objective_effects: undefined });
   }),
 
   http.post("/api/v1/contributions", async ({ request }) => {
@@ -683,6 +694,7 @@ const handlers = [
       cash_used: body.cash_used ?? 0,
       invested: items.reduce((acc, i) => acc + i.value, 0),
       items,
+      ...contributionStrategyOf(body.strategy),
     };
     db.contributions.unshift(contribution);
     return HttpResponse.json(contribution, { status: 201 });
@@ -886,6 +898,7 @@ export const allHandlers: HttpHandler[] = [
   ...defaultTypicalHandlers,
   ...defaultIncomeAutoHandlers,
   ...objectivesHandlers,
+  ...strategyHandlers,
   ...panelHandlers,
   ...projectionHandlers,
   ...taxHandlers,
