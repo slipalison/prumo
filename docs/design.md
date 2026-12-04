@@ -2700,22 +2700,25 @@ no ⓘ, inteiro em [`projecao.md`](projecao.md).
   - **Cabeçalho**: o nome ("Patrimônio total", "Valor em Fundos Imobiliários",
     "Renda mensal (média)", "Renda mensal (todo mês)"), "Meta de **R$
     1.000.000,00** em reais de hoje · prazo dez/2034" (ou "· sem prazo"; o termo
-    `prazo-desejado` no "prazo"), Editar e Remover.
+    `prazo-desejado` no "prazo"), **"Estratégias deste objetivo"** (secundário
+    suave, leva a `#/planejar/estrategias?objetivo=<id>`), Editar e Remover; no
+    celular, o link vira um botão de largura inteira no fim do cabeçalho.
   - **Quanto falta** (o ponto focal, o maior número da faixa, em dourado):
     "Faltam **R$ 750.000,00** em reais de hoje" e a barra de hoje; com prazo,
     "Em reais da época, até dez/2034 · R$ 509.411,56" (a meta como número fixo,
     trazida a reais de hoje no mês do prazo; sem prazo, as leituras não se
-    separam e a linha não aparece). Na renda média, "Faltam R$ X por mês, se
-    repetir os 12 meses" e "Pelo recebido nos 12 meses fechados · faltam R$ Y";
-    no piso, "Faltam R$ X no menor mês", "fev é o menor mês: R$ 310,00", os
-    meses que chegam à meta ("4 de 12") e os de baixo, todos com valor. Com
-    `income_capacity` (da frente de Estratégias) na resposta, o título é pela
-    **média de até 5 anos** ("Faltam R$ 109,17 por mês · pela carteira de hoje,
-    na média de até 5 anos") e os 12 meses descem para a lista ("Se repetir os
-    12 meses · faltam R$ 76,33"); sem ela, a base dos 12 meses vai no título
-    **com o nome**. Renda já coberta pela conta, mas
-    não pelo recebido: "Faltam R$ 0,00, se repetir os 12 meses: a carteira já
-    paga a meta, com folga de R$ 12,40…", e o bloco do prazo some.
+    separam e a linha não aparece). Na meta de renda o título é sempre pela
+    **média de até 5 anos** (`income_capacity`, sempre presente na meta de
+    renda ativa): na média, "Faltam R$ 109,17 por mês · pela carteira de hoje,
+    na média de até 5 anos", com "Se repetir os 12 meses · faltam R$ 76,33" e
+    "Pelo recebido nos 12 meses fechados · faltam R$ Y" na lista ao lado; no
+    piso, "Faltam R$ X no menor mês", "fev é o menor mês: R$ 310,00, pela média
+    de até 5 anos", os meses que chegam à meta ("4 de 12") e os de baixo, todos
+    com valor, e os 12 meses ao lado. Atingida numa base só, uma frase diz as
+    duas ("Pelos 12 meses, a carteira já paga a meta; pela média de até 5 anos,
+    faltam R$ 23,10."). Renda já coberta pela conta, mas não pelo recebido:
+    "Faltam R$ 0,00 pela média de até 5 anos: a carteira já paga a meta, com
+    folga de R$ 12,40…", e o bloco do prazo some.
   - **Quando chega**: o título (`h4`) é a data do base na leitura escolhida,
     contra o prazo ("Cenário base: a meta chega em dez/2039, 5 anos depois do
     seu prazo." · "…, 7 meses antes do seu prazo." · "…, no mês do seu prazo.";
@@ -2732,9 +2735,11 @@ no ⓘ, inteiro em [`projecao.md`](projecao.md).
     "Pessimista" (na leitura escolhida) e a outra leitura com o nome ("Em reais
     da época · ago/2035 no base").
   - **Para chegar no prazo** (`GET /objectives/{id}/need`): o campo "Prazo"
-    (`type="month"`). Trocar o mês **recalcula sem guardar** (decisão 3);
-    embaixo, "guardado" ou "só para ver · Guardar este prazo · Voltar a
-    dez/2034" ("Tirar o prazo" sem prazo guardado). Mês de hoje ou passado:
+    (`DeadlineField`, o **mesmo componente** de Estratégias). Trocar o mês
+    **recalcula sem guardar** (decisão 3); embaixo, o estado escrito:
+    "guardado", "sem prazo" ou "só para ver · Guardar este prazo · Voltar a
+    dez/2034" ("Voltar a sem prazo" sem prazo guardado). Só o "só para ver" vai
+    na consulta; sem ele, o servidor usa o prazo guardado. Mês de hoje ou passado:
     "Escolha um mês depois de dez/2026." no campo, sem perguntar ao servidor (o
     422 `deadline_in_the_past` dá a mesma frase). O título (`needText`): "Para
     chegar em dez/2034, a conta pede R$ 5.335,64 por mês no cenário base: R$
@@ -2759,14 +2764,22 @@ no ⓘ, inteiro em [`projecao.md`](projecao.md).
     antes." (metade, o de hoje, 1,5 vez, o dobro). A linha da premissa vai em
     negrito com "(sua premissa)" ou "(o de hoje)": nunca só cor. O termo
     `sensibilidade` no subtítulo. Os cabeçalhos quebram em duas linhas para as
-    três colunas caberem em 390 px sem rolar de lado.
+    três colunas caberem em 390 px sem rolar de lado; na renda (quatro
+    colunas), a tabela empilha no celular, um número por linha com o rótulo à
+    esquerda. Taxa sem aporte que chegue ao prazo diz "sem conta", nunca traço.
   - **Premissas e avisos** (rodapé da faixa): a linha de premissas
     (`premiseSummary`, agora com a inflação: "R$ 2.400,00 por mês · 5,10% ao
     ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano")
     e o ⓘ "Todas as premissas e de onde vem cada uma", como antes; embaixo, os
-    **avisos das premissas**, ⚠ e frase inteira, todos à vista: a rentabilidade
-    medida em 12 meses ("um ano não é premissa de longo prazo"), na renda o
-    rendimento do dinheiro novo e a estimativa que falta.
+    **avisos das premissas**, ⚠ e frase inteira, todos à vista, um por
+    condição: a rentabilidade medida em 12 meses ("um ano não é premissa de
+    longo prazo"); o livro curto ("O aporte de R$ 2.400,00 é a média do
+    dinheiro novo de 7 meses do livro; com pouco histórico, essa média muda
+    rápido.", com `contribution_months` entre 1 e 11); na renda, o rendimento
+    do dinheiro novo pela média de até 5 anos com os 12 meses entre parênteses,
+    as bases que diferem em mais de 10% (as duas com valor), os ativos que não
+    pagaram nada em 12 meses (com os nomes) e o histórico de 5 anos ainda em
+    leitura, e a estimativa que falta.
   - **Como ler**: dois, embaixo da lista em andamento (um por desenho): o das
     curvas (agora com "o traço em pé, o seu prazo") e o do "e se". O botão
     "Como ler" do cabeçalho liga e desliga os dois.
@@ -2833,16 +2846,27 @@ Método em `metas-pesquisa/proposta.md`; contrato e o adaptador do servidor em
 - **Cabeçalho**: o resumo é a resposta ("Para R$ 500 por mês faltam … Os
   caminhos pedem capitais diferentes…"). Ao lado, o objetivo (segmentado até
   quatro objetivos em tela larga, `select` no resto, com `?objetivo=` no
-  endereço), o **Prazo** (`input type="month"`) com o estado escrito embaixo,
+  endereço; o link "Estratégias deste objetivo" de Objetivos chega aqui), o
+  **Prazo** (o mesmo `DeadlineField` de Objetivos, com o mesmo estado escrito:
   "guardado", "só para ver" ou "sem prazo", e "Guardar este prazo" / "Voltar a
-  dez/2028" quando o prazo é só para ver, e o "Como ler".
+  dez/2028" quando o prazo é só para ver) e o "Como ler". O prazo guardado vem
+  do servidor (`saved_deadline`, `deadline_source`); a consulta só leva
+  `deadline` com um "só para ver". Prazo guardado que já passou: a frase diz,
+  e o aporte por mês espera um mês depois de hoje.
 - **Lado a lado (2.1)**: a tabela é a peça principal. Uma linha por caminho,
   com o nome em negrito e, no balanceado, "onde o Aportar poria: …". Colunas:
-  renda depois (média em cima, 12 meses embaixo, em tinta apagada), maior
-  fatia de um ativo, distância da meta hoje → fim (o verbo, "aproxima" ou
+  na renda, o rendimento do dinheiro novo, o capital (média e todo mês), o
+  **prazo com o aporte de hoje** (hoje · época, com a **faixa** do otimista ao
+  pessimista numa terceira linha: "faixa: 13 a 16 meses") e o **aporte por mês
+  até o prazo** (o valor; "sem aporte novo"; "o aporte de hoje já basta" numa
+  linha a mais; ou o motivo de não haver conta, "sem conta: o dinheiro novo
+  deste caminho não rende proventos", nunca um traço mudo); no patrimônio e na
+  classe, renda depois (média em cima, 12 meses embaixo, em tinta apagada) e
+  maior fatia de um ativo; em todos, distância da meta hoje → fim (o verbo, "aproxima" ou
   "afasta", vem antes do número), virada, aporte de volta no fim e "No
   Aportar" (botão "Escolher"; na escolhida, o selo "Vem escolhida no Aportar"
-  e "Tirar a escolha"). A linha que não fecha a conta fica com o motivo
+  e "Tirar a escolha"). O cabeçalho ordena ao clicar; onde o nome tem termo do
+  glossário (um botão), a seta ao lado é o botão de ordenar. A linha que não fecha a conta fica com o motivo
   escrito no lugar do número, nunca vazia. Abaixo de 1100 px de **contêiner**
   vira um cartão por caminho (dois por linha a partir de 700 px, um no
   celular), com cada número rotulado (`data-label`). Embaixo, "Montar um
@@ -2859,13 +2883,16 @@ Método em `metas-pesquisa/proposta.md`; contrato e o adaptador do servidor em
   mesma escala, com a meta tracejada. O mês abaixo da meta é listrado (a cor
   nunca vai sozinha) e a linha "Abaixo da meta: jan R$ …" diz os meses por
   extenso. Os caminhos que não fecham são citados pelo nome, sem faixa.
-- **No tempo (2.5, só renda)**: a curva do caminho escolhido (ou do
+- **No tempo (2.5)**: a curva do cenário base de cada caminho (`curve` do
+  servidor, a mesma grade de meses em todos), a do caminho escolhido (ou do
   balanceado) em dourado, as outras no cinza de contexto, a meta tracejada
   (`--chart-reference`) e o prazo marcado. "Reais de hoje" × "Reais da época".
   A legenda embaixo dá o nome inteiro e o último valor (o rótulo na ponta
   cortava "Direcionado a …" em "D…").
-- **E se o rendimento for outro (2.6)**: as taxas em ordem, e as linhas do
-  caminho e da premissa com o nome em negrito. Abaixo de 560 px de contêiner,
+- **E se o rendimento for outro (2.6)**: as taxas em ordem (na renda, 4 a 12%
+  e uma linha por caminho com o rendimento dele; no valor, 0 a 8% e a
+  premissa), e as linhas do caminho e da premissa com o nome em negrito. O
+  aporte para o prazo diz "sem prazo" ou "sem conta" em vez de traço. Abaixo de 560 px de contêiner,
   empilha. Nada rola de lado.
 - **Estados**: carregando (esqueleto do quadro), erro ("Tentar de novo"), sem
   objetivo em andamento ("Criar um objetivo"), sem metas por classe (o
@@ -2896,6 +2923,17 @@ Na tela **Aportar**, antes do "Calcular":
   classes ganha no título o efeito na meta ("Este aporte aproxima a carteira
   da meta: de 35,76 para 35,04 p.p."), a linha de como a classe se move e o
   "Aporte de volta à meta". A folha de registro diz o caminho gravado.
+- **"O mesmo valor em cada caminho"** (no fim do plano, depois de "Seus
+  objetivos"; `POST /plans/paths`, uma chamada com o valor do plano e o sob
+  medida do seletor, se houver): título "Com R$ 6.000,00, 2 dos 5 caminhos
+  aproximam a carteira da meta." e uma linha por caminho, na ordem do quadro
+  de Estratégias, com Investido · Distância depois (o número e a palavra,
+  "aproxima", "afasta" ou "não muda", nunca seta) · Renda a mais por mês
+  (média · 12 meses). Cada linha é um botão: tocar troca o seletor e refaz o
+  plano; a do caminho de agora fica marcada (`aria-pressed`, fundo dourado
+  suave e borda). Quatro colunas no computador; no celular, empilha com o
+  rótulo à esquerda. Olho fechado mascara os R$; os p.p. ficam. Se a conta
+  falha, o painel some e o plano segue.
 - **Carteira › Posições, Histórico de aportes**: cada aporte diz o caminho, o
   objetivo e a distância antes → depois. Os de antes da versão dizem "Sem
   caminho registrado".
@@ -3524,6 +3562,7 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Premissas de cada objetivo em uma linha à vista, todas no ⓘ; um "como ler" só para as curvas da página. | 18 linhas de premissa com três objetivos; o mesmo texto de leitura repetido em cada cartão seria ruído (decisão do dono: linha-resumo + ⓘ). |
 | 2026-12-01 | Curva dos objetivos: entra por recorte (não `pathLength`), a faixa é um degradê (mais denso junto ao otimista), o ponto de chegada leva halo e surge quando o traço o alcança; balão pelo `ChartTooltip` e controle deslizante no teclado. | `pathLength` corta a linha com `non-scaling-stroke`; o balão e o teclado só existiam no `LineChart`; a faixa chapada saía num marrom opaco no escuro. |
 | 2026-12-01 | Barra de progresso do objetivo cresce com `chartGrow` e `useEntrance` (em cascata entre os cartões), não mais `SPRING.value` direto. | A mola de largura ignorava "menos movimento"; o cartão entra em cascata (`Reveal`). |
+| 2026-12-04 | Um campo de prazo só (`DeadlineField`) em Objetivos e Estratégias; o link "Estratégias deste objetivo" no cabeçalho da faixa; a faixa do prazo e o "já basta"/motivo no quadro; "O mesmo valor em cada caminho" no fim do plano do Aportar. | Dois campos com estados diferentes para o mesmo prazo confundiam; o objetivo e os caminhos dele estavam a duas telas sem ligação; traço mudo na célula escondia o porquê; comparar caminhos pedia trocar o seletor um a um. |
 | 2026-12-04 | Objetivos em faixas de largura inteira (quanto falta, quando chega, para chegar no prazo, e se, premissas e avisos); o título da data em reais de hoje, com reais da época ao lado; prazo "só para ver" com "Guardar este prazo". | Em cartões de 340 px, as três perguntas mais a sensibilidade passavam de 1.100 px de altura e cartões de alturas diferentes; a meta com o poder de compra de hoje é a que a pessoa quer dizer (decisões 1, 3 e 5 do dono). |
 | 2026-12-01 | Calculadoras: o resultado é o número, sem caixa dentro do painel (o principal ocupa a linha e tem tamanho de resposta; os de apoio vêm embaixo); os números contam (`CountUp`) e uma barra sob eles se ajusta a cada premissa (`clip-path` + transição de 280 ms); os juros compostos mostram a composição do saldo (o que se pôs × juros, só a proporção escrita). | O dono pediu que a resposta acompanhasse a premissa ao vivo; três cartões afundados dentro do painel eram caixa dentro de caixa. A barra é o "X% da meta" que o número já dizia, desenhada. |
 | 2026-12-01 | "Copiar" das fichas confirma no próprio botão (um visto por 1,6 s, largura constante) e fica em tinta de apoio, com o dourado no ponteiro. | Cem links dourados disputavam com o dinheiro; o único retorno era um aviso longe do campo. |
