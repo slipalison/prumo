@@ -5,9 +5,16 @@ import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { formatMonth } from "../../lib/objectives";
+import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { COPY } from "./strategyCopy";
-import { etaShort, pathName, sensitivityTitle } from "./strategyStory";
+import { etaShort, pathName, requiredText, sensitivityTitle } from "./strategyStory";
+
+/** O aporte por mês de uma linha: sem prazo, sem conta (nenhum aporte chega) ou o valor. */
+function requiredCell(row: StrategySensitivityRow, deadline: string | null, money: Money): string {
+  if (!deadline) return "sem prazo";
+  return requiredText(row.required_contribution, null, money);
+}
 
 const rateText = (row: StrategySensitivityRow) => formatPercent(row.rate_percent, Number.isInteger(row.rate_percent) ? 0 : 2);
 
@@ -20,7 +27,7 @@ export function SensitivityTable({ data }: Readonly<{ data: StrategiesResponse }
   const money = useMoney();
   if (data.sensitivity.length === 0) return null;
   const income = data.kind === "monthly_income";
-  const deadline = data.deadline ? formatMonth(data.deadline) : null;
+  const deadline = data.deadline && !data.deadline_passed ? formatMonth(data.deadline) : null;
   const rows = [...data.sensitivity].sort((a, b) => a.rate_percent - b.rate_percent);
   const nameOf = (row: StrategySensitivityRow) => {
     if (row.premise) return "sua premissa";
@@ -81,7 +88,7 @@ export function SensitivityTable({ data }: Readonly<{ data: StrategiesResponse }
                     </td>
                   )}
                   <td className="is-end" data-label="Aporte por mês">
-                    {deadline ? (row.required_contribution === null ? "—" : money.brl(row.required_contribution)) : "sem prazo"}
+                    {requiredCell(row, deadline, money)}
                   </td>
                   <td className="is-end" data-label="Chega em">
                     {dateOf(row)}

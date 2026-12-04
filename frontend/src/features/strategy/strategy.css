@@ -11,43 +11,22 @@
   gap: var(--space-3);
 }
 
-.strategies__select,
-.deadline {
+.strategies__select {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.deadline {
-  grid-template-columns: auto;
-}
-
-.deadline__label {
+.strategies__select-label {
   color: var(--text-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.deadline__input {
-  min-height: var(--touch);
-  font-variant-numeric: tabular-nums;
-}
-
-.deadline__status {
-  min-height: 1.2em;
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
-}
-
-.deadline__error {
-  color: var(--danger);
   font-weight: 600;
 }
 
 @media (max-width: 640px) {
   .strategies__controls,
   .strategies__select,
-  .deadline {
+  .strategies__controls .deadline-field {
     width: 100%;
   }
 
@@ -164,6 +143,35 @@
 }
 
 .paths-table__sort:hover {
+  color: var(--text);
+}
+
+/* Com Term no nome: a seta ao lado é o botão de ordenar (24 px de toque). */
+.paths-table__sort-term {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.paths-table__sort-arrow {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+
+.paths-table__sort-arrow:hover,
+.paths-table th[aria-sort="ascending"] .paths-table__sort-arrow,
+.paths-table th[aria-sort="descending"] .paths-table__sort-arrow {
   color: var(--text);
 }
 
@@ -337,6 +345,14 @@
 
 .paths-table tbody td .paths-table__top,
 .paths-table tbody td .paths-table__bottom {
+  white-space: normal;
+}
+
+.paths-table__note-line {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
   white-space: normal;
 }
 
@@ -518,6 +534,7 @@
 }
 
 .share-chips__problem {
+  display: block;
   margin: 0;
   color: var(--warning);
   font-size: var(--text-sm);

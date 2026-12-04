@@ -6,6 +6,7 @@ import { formatMonth } from "../../lib/objectives";
 import {
   fakeObjectives,
   needWithoutDeadline,
+  sampleAssumptions,
   sampleIncomeObjective,
   sampleNeed,
   sampleObjective,
@@ -31,6 +32,21 @@ const timed = (overrides: Partial<Objective> = {}) => sampleObjective({ target_d
 const visibleText = (element: HTMLElement) => element.textContent ?? "";
 
 describe("Objetivos: quanto falta e o aporte para o prazo", () => {
+  it("o cabeçalho leva às Estratégias deste objetivo, ao lado de Editar e Remover", async () => {
+    const { band } = await openBand([timed()]);
+    const link = within(band).getByRole("link", { name: "Estratégias deste objetivo" });
+    expect(link).toHaveAttribute("href", "#/planejar/estrategias?objetivo=o-1");
+    expect(link).toHaveClass("btn--soft");
+  });
+
+  it("livro curto: o aviso das premissas diz de quantos meses sai a média do aporte", async () => {
+    const assumptions = { ...sampleAssumptions, return_source: "informed" as const, contribution_months: 7 };
+    const { band } = await openBand([timed({ assumptions })]);
+    expect(within(band).getByLabelText("Avisos das premissas: Patrimônio total")).toHaveTextContent(
+      /O aporte de R\$\s2\.400,00 é a média do dinheiro novo de 7 meses do livro; com pouco histórico, essa média muda rápido\./,
+    );
+  });
+
   it("com prazo guardado: quanto falta nas duas leituras, a data contra o prazo, o aporte nos três cenários e o traço na curva", async () => {
     const { band } = await openBand([timed()]);
     expect(within(band).getByText(/em reais de hoje ·/)).toHaveTextContent(/Meta de R\$\s1\.000\.000,00 em reais de hoje · prazo dez\/2032/);
@@ -106,7 +122,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     expect(within(deadline).getByText("guardado")).toBeInTheDocument();
 
     fireEvent.change(within(deadline).getByLabelText("Prazo"), { target: { value: "2036-06" } });
-    await user.click(within(deadline).getByRole("button", { name: "Guardar este prazo" }));
+    await user.click(within(deadline).getByRole("button", { name: /^Guardar este prazo/ }));
     await waitFor(() => expect(fake.requests.find((r) => r.method === "PATCH")).toEqual({ method: "PATCH", path: "/api/v1/objectives/o-1", body: { target_date: "2036-06" } }));
     expect(await screen.findByText("Prazo guardado.")).toBeInTheDocument();
     await waitFor(() => expect(within(band).getByText(/em reais de hoje ·/)).toHaveTextContent("prazo jun/2036"));
@@ -138,7 +154,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
 
     fireEvent.change(within(deadline).getByLabelText("Prazo"), { target: { value: "2032-06" } });
     expect(await within(deadline).findByRole("heading", { level: 4, name: /^Para chegar em jun\/2032/ })).toBeInTheDocument();
-    await user.click(within(deadline).getByRole("button", { name: "Tirar o prazo" }));
+    await user.click(within(deadline).getByRole("button", { name: "Voltar a sem prazo" }));
     expect(await within(deadline).findByText(/^Sem prazo escolhido/)).toBeInTheDocument();
   });
 

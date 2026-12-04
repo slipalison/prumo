@@ -1,7 +1,7 @@
 import { request } from "./client";
 import type { Objective } from "./objectivesTypes";
 import { scoped } from "./scope";
-import type { ServerStrategies } from "./strategyServer";
+import type { ServerGoalEffect, ServerStrategies } from "./strategyServer";
 import type { StoredStrategy, StrategyClassShare, StrategyParams } from "./strategyTypes";
 
 /** O que muda a conta dos caminhos: o prazo "só para ver" e o sob medida montado na tela. */
@@ -20,6 +20,12 @@ function strategiesPath(objectiveId: string, query: StrategiesQuery): string {
   return scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategies${search ? `?${search}` : ""}`);
 }
 
+/** Um caminho no `POST /plans/paths`: o plano de sempre por aquela estratégia, só o efeito na meta. */
+export type PathPlan = { strategy: StoredStrategy; custom: boolean; goal_effect: ServerGoalEffect };
+
+/** `POST /plans/paths`: o mesmo valor em cada caminho, na ordem fixa do quadro de Estratégias. */
+export type PathPlans = { amount: number; paths: PathPlan[] };
+
 /**
  * As chaves do cache. O plano e os objetivos mudam a conta: quem registra um
  * aporte ou troca uma premissa invalida `strategyKeys.all`.
@@ -27,6 +33,8 @@ function strategiesPath(objectiveId: string, query: StrategiesQuery): string {
 export const strategyKeys = {
   all: ["strategies"] as const,
   list: (objectiveId: string, query: StrategiesQuery) => ["strategies", objectiveId, query] as const,
+  // Debaixo de `all`: registrar um aporte refaz também o painel do Aportar.
+  paths: (amount: number, mix: readonly StrategyClassShare[] | null) => ["strategies", "paths", amount, mix] as const,
 };
 
 export const strategyApi = {
@@ -35,6 +43,9 @@ export const strategyApi = {
   choose: (objectiveId: string, strategy: StrategyParams) =>
     request<StoredStrategy>("PUT", scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategy`), strategy),
   clear: (objectiveId: string) => request<undefined>("DELETE", scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategy`)),
+  /** Sem `mix`, só o balanceado e um direcionado por classe; com ele, o sob medida no fim. */
+  paths: (amount: number, mix: readonly StrategyClassShare[] | null) =>
+    request<PathPlans>("POST", scoped("/plans/paths"), mix && mix.length > 0 ? { amount, mix } : { amount }),
   /** O prazo do objetivo (`target_date`, frente B): `null` tira o prazo. */
   saveDeadline: (objectiveId: string, month: string | null) =>
     request<Objective>("PATCH", scoped(`/objectives/${encodeURIComponent(objectiveId)}`), { target_date: month }),

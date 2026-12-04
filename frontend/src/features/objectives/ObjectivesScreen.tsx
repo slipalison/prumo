@@ -65,10 +65,10 @@ export function ObjectivesScreen() {
 
       {objectives.isPending && (
         // Guarda o lugar das faixas (largura inteira, altura próxima): a tela não pula quando elas chegam.
-        <div className="objective-bands" role="status" aria-label="Carregando os objetivos">
+        <output className="objective-bands" aria-label="Carregando os objetivos">
           <Skeleton height={520} radius={22} />
           <Skeleton height={520} radius={22} />
-        </div>
+        </output>
       )}
       {objectives.isError && (
         <GlassCard as="section" className="state-card" role="alert">

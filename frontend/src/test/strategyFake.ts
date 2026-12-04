@@ -1,6 +1,8 @@
 import type { IncomeMode, ObjectiveKind, Projection } from "../api/objectivesTypes";
 import type {
   EtaPair,
+  EtaRange,
+  RequiredNote,
   GoalEffect,
   StrategiesResponse,
   StrategyBuy,
@@ -224,6 +226,7 @@ function simulate(
   contribution: number,
   twelve: boolean,
   limit = MAX_MONTHS,
+  shift = 0,
 ): { today: number | null; nominal: number | null; curve: number[] } {
   const o = model.objective;
   const pi = o.inflation / 100;
@@ -231,12 +234,14 @@ function simulate(
   const startValue =
     o.kind === "class_value" ? (classOf(model, o.asset_class as AssetClass)?.value ?? 0) : model.classes.reduce((s, c) => s + c.value, 0);
   let measure = income ? startIncome(model, twelve) : startValue;
-  const r = (1 + o.real_return / 100) ** (1 / 12) - 1;
+  // O cenário: na renda, o crescimento dos proventos ± a amplitude; no valor, a rentabilidade.
+  const r = (1 + (o.real_return + shift) / 100) ** (1 / 12) - 1;
+  const growth = (1 + shift / 100) ** (1 / 12) - 1;
   const curve = [measure];
   let today: number | null = measure >= o.target ? 0 : null;
   let nominal: number | null = today;
   for (let m = 1; m <= limit; m += 1) {
-    if (income) measure += ((contribution + measure) * pathYield) / 100 / 12;
+    if (income) measure = measure * (1 + growth) + ((contribution + measure) * pathYield) / 100 / 12;
     else measure = measure * (1 + r) + contribution;
     curve.push(measure);
     if (today === null && measure >= o.target) today = m;
@@ -251,6 +256,23 @@ function etaPair(model: FakeModel, run: { today: number | null; nominal: number 
     today: run.today === null ? eta(model.month, null, "unreachable") : eta(model.month, run.today),
     nominal: run.nominal === null ? eta(model.month, null, "unreachable") : eta(model.month, run.nominal),
   };
+}
+
+/** A amplitude dos cenários pessimista e otimista, em pontos ao ano (o padrão do servidor). */
+const SPREAD = 2;
+
+function rangeOf(model: FakeModel, pathYield: number, twelve: boolean): EtaRange {
+  const contribution = model.objective.monthly_contribution;
+  return {
+    pessimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, -SPREAD)),
+    optimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, SPREAD)),
+  };
+}
+
+/** O que acompanha o aporte para o prazo: se o de hoje já basta, ou o motivo de não haver conta. */
+function noteOf(model: FakeModel, required: number | null): RequiredNote {
+  if (required === null) return { already_enough: false, reason: "out_of_reach" };
+  return { already_enough: required <= model.objective.monthly_contribution, reason: null };
 }
 
 /** O aporte por mês que faz a meta chegar até o prazo (reais de hoje, base). */
@@ -384,6 +406,7 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
   const y12 = yieldOf(true);
   const run = gap ? null : simulate(model, y ?? 0, o.monthly_contribution, false);
   const run12 = gap ? null : simulate(model, y12 ?? 0, o.monthly_contribution, true);
+  const required = gap || months === null ? null : requiredContribution(model, y ?? 0, months, false);
   const curveRun = run ?? simulate(model, 0, o.monthly_contribution, false, 120);
   const step = Math.max(1, Math.ceil(curveRun.curve.length / 120));
   const curve = curveRun.curve
@@ -404,8 +427,10 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     capital_other_mode_12m: otherCapital12,
     eta: run ? etaPair(model, run) : null,
     eta_12m: run12 ? etaPair(model, run12) : null,
-    required_contribution: gap || months === null ? null : requiredContribution(model, y ?? 0, months, false),
+    eta_range: run ? rangeOf(model, y ?? 0, false) : null,
+    required_contribution: required,
     required_contribution_12m: gap || months === null ? null : requiredContribution(model, y12 ?? 0, months, true),
+    required_note: gap || months === null ? null : noteOf(model, required),
     goal_effect_once: hasTargets && gap?.code !== "no_assets" ? goalEffect(model, path.params, once) : null,
     goal_effect_path: hasTargets && pathAlloc ? goalEffect(model, path.params, pathAlloc) : null,
     classes_once: classEffects(model, once),
@@ -483,13 +508,20 @@ function sensitivityOf(model: FakeModel, entries: StrategyEntry[], months: numbe
     });
 }
 
+function sourceOf(asked: string | null, deadline: string | null): StrategiesResponse["deadline_source"] {
+  if (asked) return "query";
+  return deadline ? "saved" : null;
+}
+
 /** O `GET /objectives/{id}/strategies` do banco falso. */
 export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesResponse {
   const o = model.objective;
   const income = o.kind === "monthly_income";
   const hasTargets = model.classes.some((c) => c.target_percent > 0);
   const deadline = query.deadline ?? o.saved_deadline;
-  const months = deadline ? monthsBetween(model.month, deadline) : null;
+  const left = deadline ? monthsBetween(model.month, deadline) : null;
+  // O prazo guardado que já passou não tem conta (o servidor diz `deadline_passed`).
+  const months = left !== null && left > 0 ? left : null;
   const entries = paths(model, query.mix).map((p) => entryOf(model, p, months, hasTargets));
   const floor = o.income_mode === "floor";
   const today = income ? monthsOf(model, null, false) : null;
@@ -514,6 +546,8 @@ export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesR
     target: o.target,
     deadline,
     saved_deadline: o.saved_deadline,
+    deadline_source: sourceOf(query.deadline, deadline),
+    deadline_passed: deadline !== null && months === null,
     monthly_contribution: o.monthly_contribution,
     missing,
     missing_12m: missing12,

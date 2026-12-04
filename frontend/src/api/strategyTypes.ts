@@ -1,4 +1,4 @@
-import type { IncomeMode, ObjectiveKind, Projection } from "./objectivesTypes";
+import type { IncomeMode, NoContribution, ObjectiveKind, Projection } from "./objectivesTypes";
 import type { ServerGoalEffect } from "./strategyServer";
 import type { AssetClass } from "./types";
 
@@ -59,6 +59,12 @@ export type StrategyClassEffect = {
 /** A data nas duas leituras da meta: reais de hoje (a do título) e reais da época. */
 export type EtaPair = { today: Projection; nominal: Projection };
 
+/** A faixa do prazo: o pessimista e o otimista, nas duas leituras. */
+export type EtaRange = { pessimistic: EtaPair; optimistic: EtaPair };
+
+/** O aporte para o prazo, além do valor: se o de hoje já basta, ou por que não há conta. */
+export type RequiredNote = { already_enough: boolean; reason: NoContribution | null };
+
 /** Por que um caminho não fecha a conta (a linha fica, com o motivo). */
 export type StrategyGap =
   /** Pela meta da carteira, sem metas por classe: não há como dividir. */
@@ -102,9 +108,13 @@ export type StrategyEntry = {
   /** O prazo com o aporte da premissa, nas duas leituras; pela média e pelos 12 meses. */
   eta: EtaPair | null;
   eta_12m: EtaPair | null;
+  /** A faixa do prazo pela média de até 5 anos (pessimista e otimista). */
+  eta_range: EtaRange | null;
   /** O aporte por mês para chegar no prazo (reais de hoje, cenário base); `null` sem prazo. */
   required_contribution: number | null;
   required_contribution_12m: number | null;
+  /** Pela média, reais de hoje: o aporte de hoje já basta, ou o motivo de não haver conta; `null` sem prazo. */
+  required_note: RequiredNote | null;
   /** Um aporte da premissa hoje. */
   goal_effect_once: GoalEffect | null;
   /** O caminho inteiro, até o capital (`null` quando o capital não fecha). */
@@ -214,6 +224,10 @@ export type StrategiesResponse = {
   deadline: string | null;
   /** O prazo guardado no objetivo. */
   saved_deadline: string | null;
+  /** De onde veio o prazo da conta: o "só para ver" da consulta ou o guardado. */
+  deadline_source: "query" | "saved" | null;
+  /** O prazo guardado já passou: sem conta para ele. */
+  deadline_passed: boolean;
   /** O aporte por mês da premissa do objetivo. */
   monthly_contribution: number;
   /** Quanto falta hoje: renda por mês pela média de até 5 anos, ou R$ no patrimônio e na classe. */

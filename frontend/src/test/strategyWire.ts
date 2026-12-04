@@ -10,6 +10,8 @@ import type {
 } from "../api/strategyServer";
 import type {
   EtaPair,
+  EtaRange,
+  RequiredNote,
   GoalEffect,
   StoredStrategy,
   StrategiesResponse,
@@ -51,13 +53,14 @@ function capitalOf(capital: number | null, capital12: number | null, gap: Strate
   };
 }
 
-function etaOf(pair: EtaPair | null): ServerEta | null {
-  return pair ? { pessimistic: pair, base: pair, optimistic: pair } : null;
+function etaOf(pair: EtaPair | null, range: EtaRange | null): ServerEta | null {
+  if (!pair) return null;
+  return { pessimistic: range?.pessimistic ?? pair, base: pair, optimistic: range?.optimistic ?? pair };
 }
 
-function requiredOf(amount: number | null, deadline: string | null): ServerRequired | null {
-  if (!deadline) return null;
-  const entry = { amount, already_enough: false, reason: amount === null ? ("no_yield" as const) : null };
+function requiredOf(amount: number | null, note: RequiredNote | null, months: number | null): ServerRequired | null {
+  if (months === null) return null;
+  const entry = { amount, already_enough: note?.already_enough ?? false, reason: note?.reason ?? (amount === null ? ("no_yield" as const) : null) };
   return { today: entry, nominal: entry };
 }
 
@@ -110,7 +113,7 @@ function hasPath(e: StrategyEntry): boolean {
   );
 }
 
-function entryOf(e: StrategyEntry, data: StrategiesResponse): ServerStrategyEntry {
+function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | null): ServerStrategyEntry {
   const income = data.kind === "monthly_income";
   const diverge = !!e.capital && !!e.capital_12m && Math.abs(e.capital_12m - e.capital) / e.capital > 0.1;
   return {
@@ -122,10 +125,10 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse): ServerStrategyEntr
     capital: capitalOf(e.capital, e.capital_12m, e.gap),
     capital_other_mode: income ? capitalOf(e.capital_other_mode, e.capital_other_mode_12m, e.gap) : null,
     bases_diverge: income && diverge,
-    eta: etaOf(e.eta),
-    eta_12m: etaOf(e.eta_12m),
-    required_contribution: requiredOf(e.required_contribution, data.deadline),
-    required_contribution_12m: requiredOf(e.required_contribution_12m, data.deadline),
+    eta: etaOf(e.eta, e.eta_range),
+    eta_12m: etaOf(e.eta_12m, null),
+    required_contribution: e.required_note ? requiredOf(e.required_contribution, e.required_note, months) : null,
+    required_contribution_12m: e.required_note ? requiredOf(e.required_contribution_12m, null, months) : null,
     goal_effect_once: effectOf(e.goal_effect_once, e.classes_once, null),
     goal_effect_path: hasPath(e) ? effectOf(e.goal_effect_path, e.classes_path, e) : null,
     buys: data.buys
@@ -165,6 +168,7 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
   const months = data.months_today ?? [];
   const weakest = months.length > 0 ? Math.min(...months) : 0;
   const noEstimate = data.notices.some((n) => n.code === "no_estimate");
+  const deadlineMonths = data.deadline && !data.deadline_passed ? monthsBetween(data.sources.windows_to, data.deadline) : null;
   return {
     objective: {
       id: data.objective_id,
@@ -177,7 +181,10 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
     today: data.sources.as_of,
     amount: data.monthly_contribution,
     deadline: data.deadline,
-    deadline_months: data.deadline ? monthsBetween(data.sources.windows_to, data.deadline) : null,
+    deadline_source: data.deadline_source,
+    saved_deadline: data.saved_deadline,
+    deadline_passed: data.deadline_passed,
+    deadline_months: deadlineMonths,
     assumptions: { monthly_contribution: data.monthly_contribution, starting_value: income ? 0 : measure },
     capacity:
       income && !noEstimate
@@ -210,7 +217,7 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
       percent: c.percent_before,
       target_percent: c.target_percent,
     })),
-    strategies: data.strategies.map((e) => entryOf(e, data)),
+    strategies: data.strategies.map((e) => entryOf(e, data, deadlineMonths)),
     assets: data.buys.map((b) => ({
       asset_id: b.symbol,
       symbol: b.symbol,
@@ -229,7 +236,11 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
       in_strategies: b.paths.map((id) => ids.indexOf(id)).filter((i) => i >= 0),
     })),
     chosen: data.chosen ? stored(data.chosen, data.objective_id) : null,
-    sensitivity: data.sensitivity,
+    sensitivity: data.sensitivity.map(({ path_id, eta, ...row }) => ({
+      ...row,
+      path: path_id === null ? null : ids.indexOf(path_id),
+      eta: eta ?? { state: "unreachable", months: null, month: null, ceiling: null },
+    })),
     sources: { income_updated_at: `${data.sources.as_of}T12:00:00Z`, quotes_updated_at: `${data.sources.as_of}T12:00:00Z`, tax_rule_year: data.sources.tax_year },
   };
 }

@@ -1,6 +1,7 @@
-import type { IncomeMode, ObjectiveKind, Projection } from "../../api/objectivesTypes";
+import type { IncomeMode, NoContribution, ObjectiveKind, Projection } from "../../api/objectivesTypes";
 import type {
   EtaPair,
+  EtaRange,
   GoalEffect,
   ObjectiveEffect,
   StrategiesResponse,
@@ -9,6 +10,7 @@ import type {
   StrategyEntry,
   StrategyGap,
   StrategyNotice,
+  RequiredNote,
   StrategyParams,
   StrategySensitivityRow,
   YieldMark,
@@ -69,6 +71,26 @@ export function distanceText(effect: GoalEffect): string {
   return `${verdictWord(effect)}: ${formatDistance(effect.distance_before).replace(" p.p.", "")} → ${formatDistance(effect.distance_after)}`;
 }
 
+
+/**
+ * O título de "O mesmo valor em cada caminho": quantos caminhos aproximam a
+ * carteira da meta. Sem metas por classe não há distância: o título diz o que
+ * as linhas comparam.
+ */
+export function samePathsTitle(amount: number, paths: ReadonlyArray<{ goal_effect: Pick<GoalEffect, "verdict"> | { verdict: null } }>, money: Money): string {
+  const total = paths.length;
+  if (paths.every((p) => p.goal_effect.verdict === null)) {
+    return `Com ${money.brl(amount)}, o quanto cada um dos ${total} caminhos investe e paga a mais por mês.`;
+  }
+  const closer = paths.filter((p) => p.goal_effect.verdict === "closer").length;
+  return `Com ${money.brl(amount)}, ${closer} dos ${total} caminhos ${plural(closer, ["aproxima", "aproximam"])} a carteira da meta.`;
+}
+
+/** `0,42 p.p. · aproxima`: a distância depois com a palavra; sem metas por classe, diz por quê. */
+export function samePathDistance(effect: { distance_after: number | null; verdict: GoalEffect["verdict"] | null }): string {
+  if (effect.distance_after === null || effect.verdict === null) return "sem metas por classe";
+  return `${formatDistance(effect.distance_after)} · ${verdictWord({ verdict: effect.verdict })}`;
+}
 
 /** O resumo do cabeçalho: quanto falta e o que os caminhos comparam. */
 export function pageSummary(data: StrategiesResponse, money: Money): string {
@@ -171,6 +193,37 @@ export function etaPairText(pair: EtaPair): string {
     return `${today.months} · ${nominal.months} meses`;
   }
   return `${etaShort(today)} · ${etaShort(nominal)}`;
+}
+
+/**
+ * A faixa do prazo em reais de hoje, do otimista ao pessimista: "faixa: 12 a
+ * 16 meses", "faixa: 1 ano e 2 meses a não chega".
+ */
+export function etaRangeText(range: EtaRange): string {
+  const high = etaShort(range.optimistic.today);
+  const low = etaShort(range.pessimistic.today);
+  if (high === low) return `faixa: ${high}`;
+  const bothMonths = / meses$/.test(high) && / meses$/.test(low);
+  return bothMonths ? `faixa: ${high.replace(/ meses$/, "")} a ${low}` : `faixa: ${high} a ${low}`;
+}
+
+/** Por que não há aporte que chegue ao prazo num caminho, em frase curta. */
+export function requiredReasonText(reason: NoContribution): string {
+  switch (reason) {
+    case "no_yield":
+      return "sem conta: o dinheiro novo deste caminho não rende proventos";
+    case "uncovered_month":
+      return "sem conta: algum mês do ano fica sem provento";
+    case "out_of_reach":
+      return "sem conta: passaria de um quatrilhão de reais por mês";
+  }
+}
+
+/** O aporte para o prazo de um caminho, já escrito: o valor, "sem aporte novo" ou o motivo de não haver conta. */
+export function requiredText(amount: number | null, note: RequiredNote | null, money: Money): string {
+  if (amount === null) return note?.reason ? requiredReasonText(note.reason) : "sem conta";
+  if (amount <= 0) return "sem aporte novo";
+  return money.brl(amount);
 }
 
 /** A frase do ponto de virada embaixo das barras (2.2) ou `null` quando não se aplica. */
@@ -559,30 +612,31 @@ export function progressOf(effect: ObjectiveEffect, moment: "before" | "after"):
   return effect.target > 0 ? Math.min((value / effect.target) * 100, 100) : 0;
 }
 
+/** As frases da renda de um objetivo em "Seus objetivos": o menor mês, ou a média com os 12 meses ao lado. */
+function incomeEffectLines(effect: ObjectiveEffect, money: Money): string[] {
+  const target = money.brl(effect.target);
+  if (effect.income_mode === "floor") {
+    const month = effect.floor_month ? ` (${monthName(effect.floor_month - 1)})` : "";
+    const reaching = (effect.months_reaching_after ?? null) === null ? "" : ` ${effect.months_reaching_after} de 12 meses chegam à meta.`;
+    return [`O menor mês vai de ${money.brl(effect.before)} para ${money.brl(effect.after)}${month}; faltam ${money.brl(effect.missing_after)} dos ${target}.${reaching}`];
+  }
+  const lines = [
+    `Pela média de até 5 anos, a renda vai de ${money.brl(effect.before)} para ${money.brl(effect.after)} por mês; faltam ${money.brl(effect.missing_after)} dos ${target}.`,
+  ];
+  if (effect.before_12m !== null && effect.after_12m !== null) {
+    lines.push(`Pelos 12 meses, de ${money.brl(effect.before_12m)} para ${money.brl(effect.after_12m)}.`);
+  }
+  return lines;
+}
+
 /** As frases de um objetivo em "Seus objetivos" (telas-f1 § 3.3), a partir do `objective_effects`. */
 export function effectLines(effect: ObjectiveEffect, money: Money): string[] {
-  const lines: string[] = [];
-  const target = money.brl(effect.target);
-  if (effect.kind === "monthly_income") {
-    if (effect.income_mode === "floor") {
-      const month = effect.floor_month ? ` (${monthName(effect.floor_month - 1)})` : "";
-      const reaching = effect.months_reaching_after === null || effect.months_reaching_after === undefined ? "" : ` ${effect.months_reaching_after} de 12 meses chegam à meta.`;
-      lines.push(
-        `O menor mês vai de ${money.brl(effect.before)} para ${money.brl(effect.after)}${month}; faltam ${money.brl(effect.missing_after)} dos ${target}.${reaching}`,
-      );
-    } else {
-      lines.push(
-        `Pela média de até 5 anos, a renda vai de ${money.brl(effect.before)} para ${money.brl(effect.after)} por mês; faltam ${money.brl(effect.missing_after)} dos ${target}.`,
-      );
-      if (effect.before_12m !== null && effect.after_12m !== null) {
-        lines.push(`Pelos 12 meses, de ${money.brl(effect.before_12m)} para ${money.brl(effect.after_12m)}.`);
-      }
-    }
-  } else {
-    lines.push(
-      `Com este aporte, você chega a ${formatPercent(progressOf(effect, "after"), 1)} da meta de ${target} (hoje, ${formatPercent(progressOf(effect, "before"), 1)}).`,
-    );
-  }
+  const lines =
+    effect.kind === "monthly_income"
+      ? incomeEffectLines(effect, money)
+      : [
+          `Com este aporte, você chega a ${formatPercent(progressOf(effect, "after"), 1)} da meta de ${money.brl(effect.target)} (hoje, ${formatPercent(progressOf(effect, "before"), 1)}).`,
+        ];
   const date = dateLine(effect);
   if (date) lines.push(date);
   return lines;

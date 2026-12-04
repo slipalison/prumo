@@ -6,6 +6,7 @@ import {
   needWithoutDeadline,
   sampleAssumptions,
   sampleCurve,
+  sampleIncomeCapacity,
   sampleIncomeObjective,
   sampleNeed,
   sampleObjective,
@@ -24,6 +25,7 @@ import {
   missingStory,
   monthNumber,
   needText,
+  oneBasisText,
   pageSummary,
   premiseWarnings,
   rateText,
@@ -228,35 +230,13 @@ describe("quanto falta", () => {
     expect(story.note).toBe("em reais de hoje");
   });
 
-  it("renda média: os 12 meses com o nome e o recebido ao lado", () => {
-    const story = missingStory(sampleIncomeObjective(), money);
-    expect(nb(story.lead)).toBe("Faltam R$ 1.354,17 por mês, se repetir os 12 meses");
-    expect(story.rows.map((r) => `${r.label} · ${nb(r.value)}`)).toEqual(["Pelo recebido nos 12 meses fechados · faltam R$ 1.598,00"]);
-  });
-
-  it("renda todo mês: o menor mês, os meses que chegam e os que ficam abaixo, com valor", () => {
-    const months = [380, 310, 520, 450, 330, 560, 470, 340, 590, 480, 350, 620];
-    const floor = sampleIncomeObjective({ income_mode: "floor", target: 500, missing: 190, income_months: months, income_received_closed: null });
-    const story = missingStory(floor, money);
-    expect(nb(story.lead)).toBe("Faltam R$ 190,00 no menor mês");
-    expect(nb(story.note)).toBe("fev é o menor mês: R$ 310,00, se repetir os 12 meses");
-    expect(story.rows.map((r) => `${nb(r.label)} · ${nb(r.value)}`)).toEqual([
-      "Meses que chegam a R$ 500,00 · 4 de 12",
-      "Abaixo da meta · jan R$ 380,00 · fev R$ 310,00 · abr R$ 450,00 · mai R$ 330,00 · jul R$ 470,00 · ago R$ 340,00 · out R$ 480,00 · nov R$ 350,00",
-    ]);
-    const empty = missingStory(sampleIncomeObjective({ income_mode: "floor", income_months: null }), money);
-    expect(empty.note).toBe("se repetir os 12 meses");
-  });
-
-  it("a renda coberta pela conta, com a folga", () => {
-    const covered = sampleIncomeObjective({ target: 400, income_capacity_12m: 412.4 });
-    expect(nb(coveredText(covered, money))).toBe(
-      "Faltam R$ 0,00, se repetir os 12 meses: a carteira já paga a meta, com folga de R$ 12,40. Ela é marcada como concluída quando o recebido chegar lá.",
-    );
+  it("sem capacidade (fora da meta de renda), o número grande em reais de hoje", () => {
+    const story = missingStory(sampleIncomeObjective({ income_capacity: null, missing: 12 }), money);
+    expect(nb(story.amount)).toBe("R$ 12,00");
   });
 });
 
-describe("quanto falta pela média de até 5 anos (income_capacity, da frente de Estratégias)", () => {
+describe("quanto falta pela média de até 5 anos (income_capacity)", () => {
   const capacity = {
     monthly: 390.83,
     monthly_12m: 423.67,
@@ -292,6 +272,24 @@ describe("quanto falta pela média de até 5 anos (income_capacity, da frente de
     expect(nb(story.note)).toBe("fev é o menor mês: R$ 310,00, pela média de até 5 anos");
     expect(story.rows.map((r) => r.id)).toEqual(["reaching", "below", "recent"]);
     expect(story.rows[0]?.value).toBe("4 de 12");
+    expect(nb(story.rows[1]?.value ?? "")).toBe(
+      "jan R$ 380,00 · fev R$ 310,00 · abr R$ 450,00 · mai R$ 330,00 · jul R$ 470,00 · ago R$ 340,00 · out R$ 480,00 · nov R$ 350,00",
+    );
+  });
+
+  it("todo mês com os 12 meses chegando: sem a linha dos meses abaixo", () => {
+    const all = { ...capacity, months: Array.from({ length: 12 }, () => 600), covered_months: 12, missing: 0 };
+    const story = missingStory(sampleIncomeObjective({ income_mode: "floor", target: 500, income_received_closed: null, income_capacity: all }), money);
+    expect(story.rows.map((r) => r.id)).toEqual(["reaching", "recent"]);
+  });
+
+  it("atingida numa base só: a frase com as duas", () => {
+    const recentOnly = sampleIncomeObjective({ income_capacity: { ...capacity, missing: 23.1, missing_12m: 0 } });
+    expect(nb(oneBasisText(recentOnly, money) ?? "")).toBe("Pelos 12 meses, a carteira já paga a meta; pela média de até 5 anos, faltam R$ 23,10.");
+    const averageOnly = sampleIncomeObjective({ income_capacity: { ...capacity, missing: 0, missing_12m: 8 } });
+    expect(nb(oneBasisText(averageOnly, money) ?? "")).toBe("Pela média de até 5 anos, a carteira já paga a meta; pelos 12 meses, faltam R$ 8,00.");
+    expect(oneBasisText(sampleIncomeObjective({ income_capacity: capacity }), money)).toBeNull();
+    expect(oneBasisText(sampleObjective(), money)).toBeNull();
   });
 
   it("coberta pela média: a folga com a base nomeada", () => {
@@ -299,23 +297,56 @@ describe("quanto falta pela média de até 5 anos (income_capacity, da frente de
     expect(nb(coveredText(covered, money))).toBe(
       "Faltam R$ 0,00 pela média de até 5 anos: a carteira já paga a meta, com folga de R$ 12,40. Ela é marcada como concluída quando o recebido chegar lá.",
     );
+    const floor = sampleIncomeObjective({ income_mode: "floor", target: 300, income_capacity: capacity });
+    expect(nb(coveredText(floor, money))).toMatch(/folga de R\$ 10,00/);
+    expect(nb(coveredText(sampleIncomeObjective({ income_capacity: null }), money))).toMatch(/folga de R\$ 0,00/);
   });
 });
 
 describe("avisos das premissas", () => {
   it("a rentabilidade medida em 12 meses avisa; a informada, não", () => {
-    expect(premiseWarnings(sampleObjective(), sampleAssumptions)[0]).toMatch(/^A rentabilidade de 5,10% foi medida em 12 meses/);
-    expect(premiseWarnings(sampleObjective(), { ...sampleAssumptions, return_source: "informed" })).toEqual([]);
+    expect(premiseWarnings(sampleObjective(), sampleAssumptions, money)[0]).toMatch(/^A rentabilidade de 5,10% foi medida em 12 meses/);
+    expect(premiseWarnings(sampleObjective(), { ...sampleAssumptions, return_source: "informed" }, money)).toEqual([]);
   });
 
-  it("na renda: o rendimento do dinheiro novo e a estimativa que falta", () => {
-    const income = sampleIncomeObjective();
-    expect(premiseWarnings(income, sampleAssumptions)).toEqual([
-      "O dinheiro novo rende 7,90% ao ano: o que a carteira de hoje paga sobre o valor dela, se repetir os 12 meses.",
+  it("livro curto: a média do dinheiro novo de menos de 12 meses avisa, com o aporte e os meses", () => {
+    const short = { ...sampleAssumptions, return_source: "informed" as const, contribution_months: 7 };
+    expect(premiseWarnings(sampleObjective(), short, money).map(nb)).toEqual([
+      "O aporte de R$ 2.400,00 é a média do dinheiro novo de 7 meses do livro; com pouco histórico, essa média muda rápido.",
     ]);
-    expect(premiseWarnings(income, { ...sampleAssumptions, income_yield_source: "informed", starting_income: 0 })).toEqual([
+    expect(nb(premiseWarnings(sampleObjective(), { ...short, contribution_months: 1 }, money)[0] ?? "")).toMatch(/de 1 mês do livro/);
+    // Junto da rentabilidade medida, depois dela; na renda, antes dos avisos da renda.
+    expect(premiseWarnings(sampleObjective(), { ...sampleAssumptions, contribution_months: 7 }, money)[1]).toMatch(/^O aporte de/);
+    expect(premiseWarnings(sampleIncomeObjective(), { ...short, income_yield_source: "informed" }, money)[0]).toMatch(/^O aporte de/);
+    for (const months of [0, 12, null]) {
+      expect(premiseWarnings(sampleObjective(), { ...short, contribution_months: months }, money)).toEqual([]);
+    }
+    expect(premiseWarnings(sampleObjective(), { ...short, contribution_source: "informed" }, money)).toEqual([]);
+  });
+
+  it("na renda: o rendimento do dinheiro novo pela média, com os 12 meses ao lado", () => {
+    const income = sampleIncomeObjective();
+    expect(premiseWarnings(income, income.assumptions ?? sampleAssumptions, money)).toEqual([
+      "O dinheiro novo rende 7,90% ao ano: é o rendimento do caminho pela meta da carteira, pela média de até 5 anos (12 meses: 8,20%).",
+    ]);
+    expect(premiseWarnings(income, { ...sampleAssumptions, income_yield_source: "informed", starting_income: 0 }, money)).toEqual([
       "Estimativa de renda indisponível agora: a conta parte de zero.",
     ]);
+    const withoutSide = premiseWarnings(income, { ...sampleAssumptions, income_yield_source: "scenario", income_yield_12m_percent: null }, money);
+    expect(withoutSide[0]).toMatch(/pela média de até 5 anos\.$/);
+  });
+
+  it("na renda: bases que divergem, ativos parados e histórico em leitura, cada um numa frase", () => {
+    const capacity = sampleIncomeCapacity({ bases_diverge: true, missing: 109.17, missing_12m: 76.33, stopped: ["XPTO3", "XPTO11"], history_pending: ["QBTC11"] });
+    const warnings = premiseWarnings(sampleIncomeObjective({ income_capacity: capacity }), { ...sampleAssumptions, income_yield_source: "informed" }, money).map(nb);
+    expect(warnings).toEqual([
+      "As duas bases diferem em mais de 10%: pela média de até 5 anos, faltam R$ 109,17; pelos 12 meses, R$ 76,33.",
+      ' 2 ativos não pagaram nada em 12 meses e contam zero: XPTO3, XPTO11. Veja "De onde vem o rendimento" em Estratégias.'.trim(),
+      "O histórico de 5 anos de 1 ativo ainda está em leitura; por ora, ele entra pelos 12 meses: QBTC11.",
+    ]);
+    const one = premiseWarnings(sampleIncomeObjective({ income_capacity: sampleIncomeCapacity({ stopped: ["XPTO3"], history_pending: ["A11", "B11"] }) }), { ...sampleAssumptions, income_yield_source: "informed" }, money);
+    expect(one[0]).toMatch(/^1 ativo não pagou nada em 12 meses e conta zero/);
+    expect(one[1]).toMatch(/de 2 ativos .* eles entram/);
   });
 });
 
@@ -332,8 +363,9 @@ describe("nunca conselho", () => {
       pageSummary([sampleObjective()]),
       whenText(etaAt("2039-12"), "2034-12", money, false),
       coveredText(sampleIncomeObjective(), money),
-      ...premiseWarnings(sampleIncomeObjective(), { ...sampleAssumptions, starting_income: 0 }),
-      ...premiseWarnings(sampleObjective(), sampleAssumptions),
+      ...premiseWarnings(sampleIncomeObjective(), { ...sampleAssumptions, income_yield_source: "scenario", starting_income: 0 }, money),
+      ...premiseWarnings(sampleObjective(), { ...sampleAssumptions, contribution_months: 7 }, money),
+      oneBasisText(sampleIncomeObjective({ income_capacity: sampleIncomeCapacity({ missing_12m: 0 }) }), money) ?? "",
       reasonText("no_yield", { income_yield_source: "informed" }),
       reasonText("no_yield", { income_yield_source: "measured" }),
       reasonText("uncovered_month", { income_yield_source: "measured" }),

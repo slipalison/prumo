@@ -5,7 +5,7 @@ import { useDeleteObjective, useObjectiveNeed, useUpdateObjective } from "../../
 import type { Objective, ObjectivesDefaults } from "../../api/objectivesTypes";
 import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
-import { IconAlert, IconEdit, IconTrash } from "../../components/icons";
+import { IconAlert, IconArrowRight, IconEdit, IconTrash } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
 import { Segmented } from "../../components/Segmented";
@@ -16,7 +16,7 @@ import { chartGrow } from "../../lib/motion";
 import { formatMonth, objectiveName, premiseRows, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { useEntrance } from "../../lib/useEntrance";
-import { coveredText, currentMonth, deadlineError, missingStory, premiseWarnings, whenText } from "./needStory";
+import { askedDeadline, coveredText, currentMonth, missingStory, oneBasisText, premiseWarnings, whenText, type MissingStory } from "./needStory";
 import { DeadlineBlock, WhatIfBlock } from "./ObjectiveNeed";
 import { dateRows, premiseSummary } from "./objectivesStory";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
@@ -98,6 +98,27 @@ export function ObjectiveProgress({ objective, index }: Readonly<{ objective: Ob
   );
 }
 
+/** O ponto focal de "Quanto falta": a folga (renda coberta pela conta), o número grande ou a frase inteira. */
+function MissingLead({ covered, objective, story }: Readonly<{ covered: boolean; objective: Objective; story: MissingStory }>) {
+  const money = useMoney();
+  if (covered) return <p className="objective-band__covered">{coveredText(objective, money)}</p>;
+  if (story.amount) {
+    return (
+      <p className="objective-band__lead">
+        {story.lead}
+        <strong className="objective-band__amount">{story.amount}</strong>
+        <span className="objective-band__note">{story.note}</span>
+      </p>
+    );
+  }
+  return (
+    <p className="objective-band__lead">
+      <strong className="objective-band__amount objective-band__amount--sentence">{story.lead}</strong>
+      <span className="objective-band__note">{story.note}</span>
+    </p>
+  );
+}
+
 /** A leitura da curva: reais de hoje primeiro e aberta (decisão 5), reais da época ao lado. */
 const BASIS_OPTIONS: ReadonlyArray<{ id: CurveBasis; label: string }> = [
   { id: "today", label: "Reais de hoje" },
@@ -122,30 +143,31 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
   const [draft, setDraft] = useState<string | null>(null);
   const today = currentMonth();
   const saved = objective.target_date;
-  const draftOk = draft !== null && deadlineError(draft, today) === null;
-  const asked = draftOk && draft !== saved ? draft : null;
+  const asked = askedDeadline(draft, saved, today);
   const need = useObjectiveNeed(objective.id, asked);
-  const deadline = draftOk ? draft : saved;
+  const deadline = asked ?? saved;
 
   const { scenarios, curve, assumptions } = objective;
   const name = objectiveName(objective);
   const income = objective.kind === "monthly_income";
   const covered = income && objective.projection.state === "reached";
   const story = missingStory(objective, money);
+  const oneBasis = covered ? null : oneBasisText(objective, money);
   const epoch = !income && need.data?.missing_nominal != null && need.data.deadline && !need.data.deadline_passed ? need.data : null;
   const rows = assumptions ? premiseRows(objective, assumptions, money, defaults) : [];
-  const warnings = assumptions ? premiseWarnings(objective, assumptions) : [];
+  const warnings = assumptions ? premiseWarnings(objective, assumptions, money) : [];
   const dates = scenarios && !covered ? dateRows(scenarios, basis) : [];
+  const projection = scenarios ? scenarios.base[basis] : objective.projection;
   const title = covered
     ? "Pela estimativa, a renda de hoje já cobre a meta; ela é marcada quando o recebido chegar lá."
-    : whenText(scenarios ? scenarios.base[basis] : objective.projection, deadline, money, income);
+    : whenText(projection, deadline, money, income);
 
-  const save = (month: string | null) =>
+  const save = (month: string) =>
     update.mutate(
       { id: objective.id, body: { target_date: month } },
       {
         onSuccess: () => {
-          toast({ tone: "success", message: month ? "Prazo guardado." : "Prazo tirado." });
+          toast({ tone: "success", message: "Prazo guardado." });
           setDraft(null);
         },
         onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
@@ -171,7 +193,12 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
               )}
             </p>
           </div>
-          <ObjectiveActions objective={objective} onEdit={onEdit} />
+          <div className="objective-band__head-actions">
+            <a className="btn btn--soft objective-band__strategies" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(objective.id)}`}>
+              Estratégias deste objetivo <IconArrowRight width={16} height={16} aria-hidden="true" />
+            </a>
+            <ObjectiveActions objective={objective} onEdit={onEdit} />
+          </div>
         </header>
 
         <div className="objective-band__grid">
@@ -179,20 +206,8 @@ export function ObjectiveBand({ objective, defaults, onEdit, index }: Readonly<B
             <p id={ids.missing} className="objective-band__kicker">
               Quanto falta
             </p>
-            {covered ? (
-              <p className="objective-band__covered">{coveredText(objective, money)}</p>
-            ) : story.amount ? (
-              <p className="objective-band__lead">
-                {story.lead}
-                <strong className="objective-band__amount">{story.amount}</strong>
-                <span className="objective-band__note">{story.note}</span>
-              </p>
-            ) : (
-              <p className="objective-band__lead">
-                <strong className="objective-band__amount objective-band__amount--sentence">{story.lead}</strong>
-                <span className="objective-band__note">{story.note}</span>
-              </p>
-            )}
+            <MissingLead covered={covered} objective={objective} story={story} />
+            {oneBasis && <p className="objective-band__one-basis">{oneBasis}</p>}
             <ObjectiveProgress objective={objective} index={index} />
             {(story.rows.length > 0 || epoch) && (
               <dl className="objective-premises" aria-label={`Quanto falta em outras bases: ${name}`}>

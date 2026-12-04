@@ -168,22 +168,21 @@ describe("Objetivos (Planejar)", () => {
     expect(within(premises).getByRole("status")).toHaveTextContent("Crescimento dos proventos: 0,00% ao ano, acima da inflação.");
     expect(premises).not.toHaveTextContent("Rentabilidade real");
 
-    // Quanto falta na renda: a base dos 12 meses com o nome (até a média de 5 anos chegar), e o recebido ao lado.
-    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent(
-      /Faltam R\$\s1\.354,17 por mês, se repetir os 12 meses/,
-    );
+    // Quanto falta na renda: pela média de até 5 anos no título; os 12 meses e o recebido ao lado.
+    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent(/Faltam R\$\s1\.354,17 por mês/);
+    expect(within(card).getByRole("region", { name: "Quanto falta" })).toHaveTextContent("pela carteira de hoje, na média de até 5 anos");
     expect(within(card).getByLabelText("Quanto falta em outras bases: Renda mensal (média)")).toHaveTextContent(
-      /Pelo recebido nos 12 meses fechadosfaltam R\$\s1\.598,00/,
+      /Se repetir os 12 mesesfaltam R\$\s1\.300,00Pelo recebido nos 12 meses fechadosfaltam R\$\s1\.598,00/,
     );
-    // O dinheiro novo rende o que a carteira paga: aviso à vista.
+    // O dinheiro novo rende o do caminho pela meta da carteira: aviso à vista, com os 12 meses ao lado.
     expect(within(card).getByLabelText("Avisos das premissas: Renda mensal (média)")).toHaveTextContent(
-      "O dinheiro novo rende 7,90% ao ano: o que a carteira de hoje paga sobre o valor dela, se repetir os 12 meses.",
+      "O dinheiro novo rende 7,90% ao ano: é o rendimento do caminho pela meta da carteira, pela média de até 5 anos (12 meses: 8,20%).",
     );
 
     // Coberta pela conta, mas não pelo recebido: a folga, sem o bloco do prazo.
     const floor = screen.getByRole("article", { name: "Renda mensal (todo mês)" });
     expect(within(floor).getByText(/Pela estimativa, a renda de hoje já cobre a meta/)).toBeInTheDocument();
-    expect(within(floor).getByText(/Faltam R\$\s0,00, se repetir os 12 meses: a carteira já paga a meta/)).toBeInTheDocument();
+    expect(within(floor).getByText(/Faltam R\$\s0,00 pela média de até 5 anos: a carteira já paga a meta/)).toBeInTheDocument();
     expect(within(floor).queryByRole("region", { name: "Para chegar no prazo" })).not.toBeInTheDocument();
   });
 

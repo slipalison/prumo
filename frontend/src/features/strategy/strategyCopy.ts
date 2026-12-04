@@ -1,3 +1,4 @@
+import { formatMonth } from "../../lib/objectives";
 /*
  * Os textos fixos de Planejar › Estratégias e do caminho no Aportar
  * (telas-f1.md §§ 2 e 3): o "Como ler" de cada visão, os ⓘ e os estados. Num
@@ -48,6 +49,8 @@ export const COPY = {
     noObjective: "Estratégias comparam caminhos de aporte para um objetivo. Crie um em Objetivos.",
     error: "Não consegui calcular os caminhos agora.",
     noDeadline: "Sem prazo escolhido: o aporte por mês aparece quando houver um mês no campo Prazo.",
+    deadlinePassed: (month: string) =>
+      `O prazo guardado, ${formatMonth(month)}, já passou: o aporte por mês aparece quando houver um mês depois de hoje no campo Prazo.`,
   },
   picker: {
     info: "Pela meta da carteira: o Prumo divide o valor como sempre, pelas classes mais longe da meta e pela nota. Direcionado: o valor vai só para as classes que você escolher, pela nota dentro delas, e pode passar da meta da classe; o painel ao lado mostra a distância antes e depois.",

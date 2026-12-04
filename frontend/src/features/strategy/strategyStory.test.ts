@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ContributionStrategy, GoalEffect } from "../../api/strategyTypes";
 import type { Contribution } from "../../api/types";
-import { createMoney } from "../../lib/money";
+import { createMoney, MASK_BRL } from "../../lib/money";
 import { buildStrategies, exampleModel } from "../../test/strategyFake";
 import {
+  etaRangeText,
+  requiredText,
+  samePathDistance,
+  samePathsTitle,
   backLine,
   boardTitle,
   contributionStrategyLine,
@@ -220,5 +224,40 @@ describe("Aportar e histórico (telas-f1 § 3)", () => {
     const masked = contributionStrategyLine(directed, income, hidden);
     expect(masked).toContain("distância 5,00 → 4,41 p.p.");
     expect(masked).not.toMatch(/390,83/);
+  });
+});
+
+describe("faixa do prazo, aporte para o prazo e o mesmo valor em cada caminho", () => {
+  const at = (months: number) => ({ state: "eta" as const, months, month: null, ceiling: null });
+  const pair = (months: number) => ({ today: at(months), nominal: at(months) });
+
+  it("a faixa vai do otimista ao pessimista, em reais de hoje", () => {
+    expect(etaRangeText({ optimistic: pair(13), pessimistic: pair(16) })).toBe("faixa: 13 a 16 meses");
+    expect(etaRangeText({ optimistic: pair(14), pessimistic: pair(14) })).toBe("faixa: 14 meses");
+    const never = { state: "unreachable" as const, months: null, month: null, ceiling: null };
+    expect(etaRangeText({ optimistic: pair(30), pessimistic: { today: never, nominal: never } })).toBe("faixa: 2 anos e 6 meses a não chega");
+  });
+
+  it("o aporte para o prazo: o valor, sem aporte novo, ou o motivo de não haver conta (nunca um traço mudo)", () => {
+    expect(requiredText(659.8, { already_enough: true, reason: null }, money)).toBe(nb("R$ 659,80"));
+    expect(requiredText(0, { already_enough: true, reason: null }, money)).toBe("sem aporte novo");
+    expect(requiredText(null, { already_enough: false, reason: "no_yield" }, money)).toBe("sem conta: o dinheiro novo deste caminho não rende proventos");
+    expect(requiredText(null, { already_enough: false, reason: "uncovered_month" }, money)).toBe("sem conta: algum mês do ano fica sem provento");
+    expect(requiredText(null, { already_enough: false, reason: "out_of_reach" }, money)).toBe("sem conta: passaria de um quatrilhão de reais por mês");
+    expect(requiredText(null, null, money)).toBe("sem conta");
+    expect(requiredText(10, null, createMoney(true))).toBe(MASK_BRL);
+  });
+
+  it("o título conta quantos caminhos aproximam; sem metas por classe, diz o que as linhas comparam", () => {
+    const of = (verdict: GoalEffect["verdict"] | null) => ({ goal_effect: { verdict } });
+    expect(samePathsTitle(1500, [of("closer"), of("farther"), of("closer")], money)).toBe(nb("Com R$ 1.500,00, 2 dos 3 caminhos aproximam a carteira da meta."));
+    expect(samePathsTitle(1500, [of("closer"), of("unchanged")], money)).toBe(nb("Com R$ 1.500,00, 1 dos 2 caminhos aproxima a carteira da meta."));
+    expect(samePathsTitle(1500, [of(null), of(null)], money)).toBe(nb("Com R$ 1.500,00, o quanto cada um dos 2 caminhos investe e paga a mais por mês."));
+  });
+
+  it("a distância depois vem com a palavra, nunca com seta", () => {
+    expect(samePathDistance({ distance_after: 4.41, verdict: "closer" })).toBe("4,41 p.p. · aproxima");
+    expect(samePathDistance({ distance_after: 6.56, verdict: "farther" })).toBe("6,56 p.p. · afasta");
+    expect(samePathDistance({ distance_after: null, verdict: null })).toBe("sem metas por classe");
   });
 });

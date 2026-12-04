@@ -1039,6 +1039,7 @@
 .path-picker__reason,
 .path-picker__from,
 .path-picker__cleared {
+  display: block;
   margin: 0;
   color: var(--text-subtle);
   font-size: var(--text-sm);
@@ -1183,5 +1184,89 @@
 
   .plan-card__actions .link-btn {
     padding: 0 2px;
+  }
+}
+
+
+/* --- O mesmo valor em cada caminho --- */
+
+.same-paths__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Uma linha por caminho; tocar escolhe o caminho no seletor. Quatro colunas
+   no computador, empilhadas no celular, com o rótulo sempre à vista. */
+.same-paths__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.same-paths__row:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+}
+
+.same-paths__row:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.same-paths__row.is-current {
+  background: color-mix(in srgb, var(--gold) 12%, var(--surface-sunken));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 60%, transparent);
+}
+
+.same-paths__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-display);
+}
+
+.same-paths__tag {
+  padding: 0 var(--space-1);
+  border-radius: var(--r-pill);
+  color: var(--gold-text);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  font-size: var(--text-sm);
+}
+
+.same-paths__cell {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.same-paths__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 640px) {
+  .same-paths__row {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+
+  .same-paths__cell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
   }
 }

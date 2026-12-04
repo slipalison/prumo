@@ -74,6 +74,85 @@ function contributionHint(own: boolean, keepIncome: boolean): string {
   return "A conta usa a média do dinheiro novo dos últimos 12 meses, do livro: compras menos vendas e menos os proventos, que a rentabilidade já conta.";
 }
 
+/** O que a folha tem digitado, fora as premissas de taxa. */
+type FormValues = {
+  kind: ObjectiveKind;
+  assetClass: AssetClass;
+  mode: IncomeMode;
+  target: number;
+  deadline: string;
+  ownContribution: boolean;
+  contribution: number;
+  keepIncome: boolean;
+};
+
+/** O `PATCH`: toda premissa vai, `null` volta ao padrão. */
+function updateBody(form: FormValues, rates: Partial<Record<RateKey, number | null>>): UpdateObjectiveRequest {
+  return {
+    target: form.target,
+    monthly_contribution: form.ownContribution ? form.contribution : null,
+    reinvest_income: form.keepIncome ? false : null,
+    ...rates,
+    ...(form.kind === "monthly_income" ? { income_mode: form.mode } : {}),
+    target_date: form.deadline === "" ? null : form.deadline,
+  };
+}
+
+/** O `POST`: só vai o que a pessoa informou; o resto fica no padrão. */
+function createBody(form: FormValues, rates: Partial<Record<RateKey, number | null>>): CreateObjectiveRequest {
+  const informed = Object.fromEntries(Object.entries(rates).filter(([, v]) => v !== null));
+  return {
+    kind: form.kind,
+    target: form.target,
+    ...(form.kind === "class_value" ? { asset_class: form.assetClass } : {}),
+    ...(form.kind === "monthly_income" ? { income_mode: form.mode } : {}),
+    ...(form.deadline === "" ? {} : { target_date: form.deadline }),
+    ...(form.ownContribution ? { monthly_contribution: form.contribution } : {}),
+    ...(form.keepIncome ? { reinvest_income: false } : {}),
+    ...informed,
+  };
+}
+
+type SheetDeadlineProps = {
+  id: string;
+  value: string;
+  /** O erro do mês, só depois de sair do campo. */
+  error: string | null;
+  onChange: (month: string) => void;
+  onBlur: () => void;
+};
+
+/** O prazo da folha: opcional; mês de hoje ou passado diz qual mês vale. */
+function SheetDeadline({ id, value, error, onChange, onBlur }: Readonly<SheetDeadlineProps>) {
+  const hintId = `${id}-hint`;
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field__label">
+        Prazo (opcional)
+      </label>
+      <input
+        id={id}
+        type="month"
+        className="text-input"
+        value={value}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={hintId}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onBlur={onBlur}
+      />
+      {error ? (
+        <span id={hintId} className="rule-row__error" role="alert">
+          {error}
+        </span>
+      ) : (
+        <span id={hintId} className="field__hint">
+          Com um prazo, o Prumo mostra quanto aportar por mês para chegar lá, em três cenários.
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGoal }: Readonly<ObjectiveSheetProps>) {
   const ids = {
     kind: useId(),
@@ -158,36 +237,13 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
         onClose();
       },
     });
-    const value = (key: RateKey) => checks[key]?.value ?? null;
+    const form: FormValues = { kind, assetClass, mode, target, deadline, ownContribution, contribution, keepIncome };
+    const values = Object.fromEntries(shown.map((key) => [key, checks[key]?.value ?? null])) as Partial<Record<RateKey, number | null>>;
     if (objective) {
-      const body: UpdateObjectiveRequest = {
-        target,
-        monthly_contribution: ownContribution ? contribution : null,
-        reinvest_income: keepIncome ? false : null,
-        ...Object.fromEntries(shown.map((key) => [key, value(key)])),
-        ...(income ? { income_mode: mode } : {}),
-        target_date: deadline === "" ? null : deadline,
-      };
-      update.mutate({ id: objective.id, body }, done("Objetivo salvo."));
+      update.mutate({ id: objective.id, body: updateBody(form, values) }, done("Objetivo salvo."));
       return;
     }
-    const informed = Object.fromEntries(
-      shown.flatMap((key) => {
-        const v = value(key);
-        return v === null ? [] : [[key, v]];
-      }),
-    );
-    const body: CreateObjectiveRequest = {
-      kind,
-      target,
-      ...(kind === "class_value" ? { asset_class: assetClass } : {}),
-      ...(income ? { income_mode: mode } : {}),
-      ...(deadline === "" ? {} : { target_date: deadline }),
-      ...(ownContribution ? { monthly_contribution: contribution } : {}),
-      ...(keepIncome ? { reinvest_income: false } : {}),
-      ...informed,
-    };
-    create.mutate(body, done("Objetivo criado."));
+    create.mutate(createBody(form, values), done("Objetivo criado."));
   };
 
   return (
@@ -272,30 +328,13 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           Em reais de hoje: o poder de compra de agora. A leitura em reais da época aparece ao lado, na tela.
         </p>
 
-        <div className="field">
-          <label htmlFor={ids.deadline} className="field__label">
-            Prazo (opcional)
-          </label>
-          <input
-            id={ids.deadline}
-            type="month"
-            className="text-input"
-            value={deadline}
-            aria-invalid={deadlineTouched && deadlineProblem ? true : undefined}
-            aria-describedby={`${ids.deadline}-hint`}
-            onChange={(event) => setDeadline(event.currentTarget.value)}
-            onBlur={() => setDeadlineTouched(true)}
-          />
-          <span
-            id={`${ids.deadline}-hint`}
-            className={deadlineTouched && deadlineProblem ? "rule-row__error" : "field__hint"}
-            role={deadlineTouched && deadlineProblem ? "alert" : undefined}
-          >
-            {deadlineTouched && deadlineProblem
-              ? deadlineProblem
-              : "Com um prazo, o Prumo mostra quanto aportar por mês para chegar lá, em três cenários."}
-          </span>
-        </div>
+        <SheetDeadline
+          id={ids.deadline}
+          value={deadline}
+          error={deadlineTouched ? deadlineProblem : null}
+          onChange={setDeadline}
+          onBlur={() => setDeadlineTouched(true)}
+        />
 
         <fieldset className="objective-form__premise">
           <legend className="field__label">Aporte por mês, em reais de hoje</legend>

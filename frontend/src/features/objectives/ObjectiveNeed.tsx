@@ -7,8 +7,9 @@ import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
-import { formatMonth, shortDate } from "../../lib/objectives";
+import { formatMonth, objectiveName, shortDate } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { DeadlineField } from "./DeadlineField";
 import {
   contributionTitle,
   deadlineError,
@@ -48,89 +49,76 @@ type DeadlineProps = {
   /** O mês de hoje, `AAAA-MM`. */
   today: string;
   saving: boolean;
-  onSave: (month: string | null) => void;
+  onSave: (month: string) => void;
 };
 
-/**
- * "Para chegar no prazo": o campo do prazo (trocar o mês recalcula sem
- * guardar; guardar é um toque a mais), o aporte que o prazo pede no cenário
- * base contra o das premissas e os três cenários em reais de hoje, com a
- * leitura da época no base.
- */
-export function DeadlineBlock({ objective, need, draft, onDraft, today, saving, onSave }: Readonly<DeadlineProps>) {
+/** Os três cenários em reais de hoje, com a leitura da época no base. */
+function ScenarioList({ data }: Readonly<{ data: NeedResponse }>) {
   const money = useMoney();
-  const ids = { kicker: useId(), field: useId(), status: useId() };
-  const saved = objective.target_date;
-  const shown = draft ?? saved ?? "";
-  const looking = draft !== null && draft !== saved;
-  const fieldError =
-    (draft === null ? null : deadlineError(draft, today)) ?? (pastDeadline(need.error) ? `Escolha um mês depois de ${formatMonth(today)}.` : null);
-  const data = fieldError ? undefined : need.data;
-  const title = data ? needText(data, money) : null;
-  const rows = data ? scenarioRows(data, money) : [];
-
+  const rows = scenarioRows(data, money);
+  if (rows.length === 0) return null;
   return (
-    <section className="objective-band__block objective-band__deadline" aria-labelledby={ids.kicker}>
-      <p id={ids.kicker} className="objective-band__kicker">
-        Para chegar no prazo
-      </p>
-      <div className="field objective-band__field">
-        <label htmlFor={ids.field} className="field__label">
-          Prazo
-        </label>
-        <input
-          id={ids.field}
-          type="month"
-          className="text-input"
-          value={shown}
-          aria-invalid={fieldError ? true : undefined}
-          aria-describedby={ids.status}
-          onChange={(event) => onDraft(event.currentTarget.value === "" ? null : event.currentTarget.value)}
-        />
-        <div id={ids.status} className="objective-band__status">
-          {fieldError ? (
-            <span className="rule-row__error" role="alert">
-              {fieldError}
-            </span>
-          ) : looking ? (
-            <>
-              <span className="objective-band__look">só para ver</span>
-              <button type="button" className="link-btn" disabled={saving} onClick={() => onSave(draft)}>
-                Guardar este prazo
-              </button>
-              <button type="button" className="link-btn" onClick={() => onDraft(null)}>
-                {saved ? `Voltar a ${formatMonth(saved)}` : "Tirar o prazo"}
-              </button>
-            </>
-          ) : (
-            saved && <span className="objective-band__saved">guardado</span>
-          )}
+    <dl className="objective-premises objective-band__scenarios" aria-label={`Aporte por mês para o prazo nos três cenários: ${formatMonth(data.deadline)}`}>
+      {rows.map((row) => (
+        <div key={row.id} className="objective-premises__row">
+          <dt>{row.label}</dt>
+          <dd>{row.value}</dd>
         </div>
-      </div>
+      ))}
+    </dl>
+  );
+}
 
-      {!fieldError && need.isError && <NeedFailure need={need} />}
-      {!fieldError && need.isPending && <Skeleton height={120} radius={14} />}
-      {data && !data.deadline && (
-        <p className="objective-band__hint">
-          Sem prazo escolhido. Escolha um mês no campo acima para ver quanto aportar por mês para chegar lá.
-        </p>
+/** O que o `/need` respondeu para o prazo: sem prazo, prazo guardado que passou, o título e os cenários. */
+function NeedAnswer({ data, today }: Readonly<{ data: NeedResponse; today: string }>) {
+  const money = useMoney();
+  const title = needText(data, money);
+  return (
+    <>
+      {!data.deadline && (
+        <p className="objective-band__hint">Sem prazo escolhido. Escolha um mês no campo acima para ver quanto aportar por mês para chegar lá.</p>
       )}
-      {data?.deadline_passed && (
-        <p className="objective-band__hint" role="status">
+      {data.deadline_passed && (
+        <output className="objective-band__hint">
           O prazo guardado, {formatMonth(data.deadline)}, já passou. Escolha um mês depois de {formatMonth(today)}.
-        </p>
+        </output>
       )}
       {title && <h4 className="objective-band__title">{title}</h4>}
-      {rows.length > 0 && (
-        <dl className="objective-premises objective-band__scenarios" aria-label={`Aporte por mês para o prazo nos três cenários: ${data ? formatMonth(data.deadline) : ""}`}>
-          {rows.map((row) => (
-            <div key={row.id} className="objective-premises__row">
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <ScenarioList data={data} />
+    </>
+  );
+}
+
+/**
+ * "Para chegar no prazo": o campo do prazo (o mesmo de Estratégias: trocar o
+ * mês recalcula sem guardar; guardar é um toque a mais), o aporte que o prazo
+ * pede no cenário base contra o das premissas e os três cenários em reais de
+ * hoje, com a leitura da época no base.
+ */
+export function DeadlineBlock({ objective, need, draft, onDraft, today, saving, onSave }: Readonly<DeadlineProps>) {
+  const kicker = useId();
+  const serverError = pastDeadline(need.error) ? `Escolha um mês depois de ${formatMonth(today)}.` : null;
+  const fieldError = (draft === null ? null : deadlineError(draft, today)) ?? serverError;
+  const data = fieldError ? undefined : need.data;
+
+  return (
+    <section className="objective-band__block objective-band__deadline" aria-labelledby={kicker}>
+      <p id={kicker} className="objective-band__kicker">
+        Para chegar no prazo
+      </p>
+      <DeadlineField
+        saved={objective.target_date}
+        draft={draft}
+        onDraft={onDraft}
+        onSave={onSave}
+        saving={saving}
+        today={today}
+        objectiveName={objectiveName(objective)}
+        error={serverError}
+      />
+      {!fieldError && need.isError && <NeedFailure need={need} />}
+      {!fieldError && need.isPending && <Skeleton height={120} radius={14} />}
+      {data && <NeedAnswer data={data} today={today} />}
     </section>
   );
 }

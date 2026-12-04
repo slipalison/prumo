@@ -3,6 +3,7 @@ import type {
   ContributionRow,
   Curve,
   CurvePoint,
+  IncomeCapacity,
   NeedResponse,
   Objective,
   Projection,
@@ -136,8 +137,7 @@ function demoObjective(id: string, sim: Simulation, overrides: Partial<Objective
     target_date: null,
     missing: ceilCents(Math.max(sim.target - sim.start, 0)),
     income_received_closed: null,
-    income_capacity_12m: null,
-    income_months: null,
+    income_capacity: null,
     status: "active",
     achieved_at: null,
     created_at: "2026-11-01T12:00:00Z",
@@ -158,23 +158,53 @@ const SIMULATIONS: Record<string, Simulation> = { "o-1": WORTH, "o-fii": REITS, 
 /** A renda de partida de cada mês na meta todo mês (o menor é o ponto de partida da curva). FICTÍCIA. */
 const INCOME_MONTHS = [455.2, 410.5, 520.3, 470.8, 430.1, 560.4, 480.9, 445.6, 590.2, 500.7, 425.3, 620];
 
+const average = (values: readonly number[]) => Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 100) / 100;
+const INCOME_MONTHS_12M = INCOME_MONTHS.map((v) => Math.round(v * 1.05 * 100) / 100);
+
+/** A capacidade da meta de renda pela média de até 5 anos (o menor mês é o ponto de partida) e pelos 12 meses. FICTÍCIA. */
+const INCOME_CAPACITY: IncomeCapacity = {
+  monthly: average(INCOME_MONTHS),
+  monthly_12m: average(INCOME_MONTHS_12M),
+  floor: 410.5,
+  floor_12m: Math.min(...INCOME_MONTHS_12M),
+  floor_month: 2,
+  months: INCOME_MONTHS,
+  months_12m: INCOME_MONTHS_12M,
+  covered_months: INCOME_MONTHS.filter((v) => v >= 500).length,
+  missing: ceilCents(500 - 410.5),
+  missing_12m: ceilCents(500 - Math.min(...INCOME_MONTHS_12M)),
+  bases_diverge: false,
+  stopped: ["XPTO3"],
+  history_pending: [],
+  insufficient_history: [],
+  no_data: [],
+};
+
 /** Patrimônio total (com prazo), valor em Fundos Imobiliários (sem prazo), a meta de renda (a mesma da Renda) e um concluído. */
 export function demoObjectives(): Objective[] {
   return [
     demoObjective("o-1", WORTH, { target_date: "2034-12" }),
-    demoObjective("o-fii", REITS, { kind: "class_value", asset_class: "br_reits" }),
+    // Livro curto: a média do dinheiro novo sai de 7 meses (o aviso da faixa).
+    demoObjective("o-fii", REITS, {
+      kind: "class_value",
+      asset_class: "br_reits",
+      assumptions: { ...sampleAssumptions, monthly_contribution: REITS.contribution, starting_value: REITS.start, contribution_months: 7 },
+    }),
     demoObjective("g-1", INCOME, {
       kind: "monthly_income",
       income_mode: "floor",
       basis: "estimate",
       target_date: "2029-12",
       income_received_closed: 402,
-      income_capacity_12m: 410.5,
-      income_months: INCOME_MONTHS,
+      missing: INCOME_CAPACITY.missing,
+      income_capacity: INCOME_CAPACITY,
       assumptions: {
         ...sampleAssumptions,
         monthly_contribution: 600,
         starting_income: 410.5,
+        income_yield_source: "scenario",
+        starting_income_12m: 431.03,
+        income_yield_12m_percent: 8.3,
       },
     }),
     achievedObjective(),
@@ -211,6 +241,28 @@ function requiredFor(sim: Simulation, shift: number, months: number, basis: "nom
 
 const etaToday = (sim: Simulation): Projection => eta(sim, simulate(sim, 0, MAX_MONTHS), "today");
 
+/** As linhas do "E se": os passos fixos e a premissa, sem repetir, do menor ao maior. */
+function sensitivityRows(sim: Simulation, asked: number[], premise: number, months: number | null, missing: number): SensitivityRow[] {
+  const income = sim.incomeYield !== null;
+  const rates = [...new Set(asked)].sort((a, b) => a - b);
+  return rates.map((rate) => {
+    const other: Simulation = income ? { ...sim, incomeYield: rate } : { ...sim, rate };
+    return {
+      rate_percent: rate,
+      premise: rate === premise,
+      required_contribution: months === null ? null : requiredFor(other, 0, months, "today"),
+      eta: etaToday(other),
+      capital: income && rate > 0 ? ceilCents((12 * missing) / (rate / 100)) : null,
+    };
+  });
+}
+
+/** De onde vem o prazo da conta: o "só para ver", o guardado ou nenhum. */
+function sourceOf(asked: string | null, deadline: string | null): NeedResponse["deadline_source"] {
+  if (asked) return "query";
+  return deadline ? "saved" : null;
+}
+
 /** O `/need` da demonstração, da mesma simulação da lista. */
 function demoNeed(id: string, asked: string | null): NeedResponse | null {
   const sim = SIMULATIONS[id];
@@ -224,18 +276,8 @@ function demoNeed(id: string, asked: string | null): NeedResponse | null {
   const required = months === null ? null : { pessimistic: pair(-sim.spread, months), base: pair(0, months), optimistic: pair(sim.spread, months) };
   const steps = income ? [4, 6, 8, 10, 12] : [0, 2, 4, 6, 8];
   const premise = income ? (sim.incomeYield ?? 0) : sim.rate;
-  const rates = [...new Set([...steps, premise])].sort((a, b) => a - b);
   const missing = ceilCents(Math.max(sim.target - sim.start, 0));
-  const rows: SensitivityRow[] = rates.map((rate) => {
-    const other: Simulation = income ? { ...sim, incomeYield: rate } : { ...sim, rate };
-    return {
-      rate_percent: rate,
-      premise: rate === premise,
-      required_contribution: months === null ? null : requiredFor(other, 0, months, "today"),
-      eta: etaToday(other),
-      capital: income && rate > 0 ? ceilCents((12 * missing) / (rate / 100)) : null,
-    };
-  });
+  const rows = sensitivityRows(sim, [...steps, premise], premise, months, missing);
   const byContribution: ContributionRow[] = [0.5, 1, 1.5, 2].map((factor) => ({
     factor,
     monthly_contribution: sim.contribution * factor,
@@ -247,7 +289,7 @@ function demoNeed(id: string, asked: string | null): NeedResponse | null {
     objective_id: id,
     measure: income ? "income_floor" : "value",
     deadline: deadline ?? null,
-    deadline_source: asked ? "query" : deadline ? "saved" : null,
+    deadline_source: sourceOf(asked, deadline),
     saved_deadline: objective.target_date,
     deadline_passed: deadline !== null && months === null,
     months,

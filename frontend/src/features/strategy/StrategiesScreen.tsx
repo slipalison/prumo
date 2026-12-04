@@ -16,7 +16,8 @@ import { objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { DeadlineField } from "./DeadlineField";
+import { DeadlineField } from "../objectives/DeadlineField";
+import { askedDeadline, currentMonth } from "../objectives/needStory";
 import { GoalMultiples } from "./GoalMultiples";
 import { MonthsView } from "./MonthsView";
 import { PathsBoard } from "./PathsBoard";
@@ -85,9 +86,9 @@ export function StrategiesScreen() {
   );
 }
 
-/** O que muda a conta, por objetivo: o prazo "só para ver" e o sob medida. */
-type View = { deadline: string | undefined; mix: StrategyClassShare[] | null };
-const FRESH: View = { deadline: undefined, mix: null };
+/** O que muda a conta, por objetivo: o prazo "só para ver" (`null` segue o guardado) e o sob medida. */
+type View = { draft: string | null; mix: StrategyClassShare[] | null };
+const FRESH: View = { draft: null, mix: null };
 
 function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Objective }>) {
   const money = useMoney();
@@ -99,7 +100,9 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
   const objective = active.find((o) => o.id === objectiveId) ?? first;
   const view = views[objective.id] ?? FRESH;
   const setView = (next: Partial<View>) => setViews((current) => ({ ...current, [objective.id]: { ...(current[objective.id] ?? FRESH), ...next } }));
-  const strategies = useStrategies(objective.id, { deadline: view.deadline ?? null, mix: view.mix }, objective.target_date ?? null);
+  const today = currentMonth();
+  const saved = objective.target_date;
+  const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix });
   const saveDeadline = useSaveDeadline();
   const data = strategies.data;
   const name = objectiveName(objective);
@@ -114,7 +117,7 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
       <Segmented label="Objetivo" options={active.map((o) => ({ id: o.id, label: objectiveName(o) }))} value={objective.id} onChange={pick} />
     ) : (
       <div className="strategies__select">
-        <label htmlFor={selectId} className="deadline__label">
+        <label htmlFor={selectId} className="strategies__select-label">
           Objetivo
         </label>
         <select id={selectId} className="text-input" value={objective.id} onChange={(event) => pick(event.target.value)}>
@@ -127,26 +130,27 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
       </div>
     );
 
+  const save = (month: string) =>
+    saveDeadline.mutate(
+      { objectiveId: objective.id, month },
+      {
+        onSuccess: () => {
+          setView({ draft: null });
+          toast({ tone: "success", message: `Prazo guardado: ${name}.` });
+        },
+        onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
+      },
+    );
+
   const deadlineField = (
     <DeadlineField
-      value={data?.deadline ?? null}
-      saved={data?.saved_deadline ?? null}
-      objectiveName={name}
+      saved={data?.saved_deadline ?? saved}
+      draft={view.draft}
+      onDraft={(month) => setView({ draft: month })}
+      onSave={save}
       saving={saveDeadline.isPending}
-      onChange={(month) => setView({ deadline: month ?? undefined })}
-      onSave={() => {
-        if (!data?.deadline) return;
-        saveDeadline.mutate(
-          { objectiveId: objective.id, month: data.deadline },
-          {
-            onSuccess: () => {
-              setView({ deadline: undefined });
-              toast({ tone: "success", message: `Prazo guardado: ${name}.` });
-            },
-            onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
-          },
-        );
-      }}
+      today={today}
+      objectiveName={name}
     />
   );
 
@@ -170,10 +174,10 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
       </p>
 
       {strategies.isPending && (
-        <div role="status" aria-label="Calculando os caminhos" className="strategies__loading">
+        <output aria-label="Calculando os caminhos" className="strategies__loading">
           <Skeleton height={360} radius={22} />
           <Skeleton height={300} radius={22} />
-        </div>
+        </output>
       )}
       {strategies.isError && !data && (
         <GlassCard as="section" className="state-card" role="alert">
@@ -219,6 +223,7 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
         </ul>
       )}
       {!data.deadline && <p className="strategies__no-deadline">{COPY.states.noDeadline}</p>}
+      {data.deadline_passed && data.deadline && <p className="strategies__no-deadline">{COPY.states.deadlinePassed(data.deadline)}</p>}
       <PathsBoard key={data.objective_id} data={data} mix={mix} onMix={onMix} objectiveName={name} />
       <GoalMultiples data={data} />
       <div id="estrategias-rendimento">

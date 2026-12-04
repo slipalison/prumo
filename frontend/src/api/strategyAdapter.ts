@@ -4,7 +4,10 @@ import type {
   ServerCapital,
   ServerCapitalReason,
   ServerGoalEffect,
+  ServerEta,
   ServerMark,
+  ServerRequired,
+  ServerSensitivityRow,
   ServerStrategies,
   ServerStrategyEntry,
 } from "./strategyServer";
@@ -17,7 +20,10 @@ import {
   type StrategyEntry,
   type StrategyGap,
   type StrategyNotice,
+  type EtaRange,
+  type RequiredNote,
   type StrategyParams,
+  type StrategySensitivityRow,
   type YieldMark,
   type YieldMarkCode,
 } from "./strategyTypes";
@@ -25,9 +31,7 @@ import {
 /*
  * Da resposta do servidor (`ServerStrategies`, docs/api.md) para a forma que
  * as visões de Planejar › Estratégias leem (`StrategiesResponse`). Nada aqui
- * calcula número novo: só reorganiza o que o servidor mandou. O que o
- * servidor da fase 1 não manda (a curva "No tempo" e a sensibilidade) vem
- * vazio, e a visão correspondente não aparece.
+ * calcula número novo: só reorganiza o que o servidor mandou.
  */
 
 /** A chave estável de um caminho na tela: `balanced`, `directed:br_reits`, `mix:br_reits:60,br_stocks:40`. */
@@ -87,6 +91,20 @@ function receivingOf(entry: ServerStrategyEntry): AssetClass[] {
   return entry.goal_effect_once.classes.filter((c) => c.added > 0.005).map((c) => c.asset_class);
 }
 
+function rangeOf(eta: ServerEta | null): EtaRange | null {
+  return eta ? { pessimistic: eta.pessimistic, optimistic: eta.optimistic } : null;
+}
+
+function noteOf(required: ServerRequired | null): RequiredNote | null {
+  return required ? { already_enough: required.today.already_enough, reason: required.today.reason } : null;
+}
+
+/** A renda depois do caminho é linha das metas de valor; na de renda, a conta é o próprio capital. */
+function incomeAfter(path: ServerGoalEffect | null, income: boolean): Pick<StrategyEntry, "income_after" | "income_after_12m"> {
+  if (income || !path) return { income_after: null, income_after_12m: null };
+  return { income_after: path.income_after, income_after_12m: path.income_after_12m };
+}
+
 function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: boolean): StrategyEntry {
   const income = data.objective.kind === "monthly_income";
   const path = entry.goal_effect_path;
@@ -104,21 +122,21 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
     capital_other_mode_12m: entry.capital_other_mode?.capital_12m ?? null,
     eta: entry.eta?.base ?? null,
     eta_12m: entry.eta_12m?.base ?? null,
+    eta_range: rangeOf(entry.eta),
     required_contribution: entry.required_contribution?.today.amount ?? null,
     required_contribution_12m: entry.required_contribution_12m?.today.amount ?? null,
+    required_note: noteOf(entry.required_contribution),
     goal_effect_once: goalEffectOf(entry.goal_effect_once),
     goal_effect_path: goalEffectOf(path),
     classes_once: classesOf(entry.goal_effect_once),
     classes_path: classesOf(path),
-    // A renda depois do caminho é linha das metas de valor; na de renda, a conta é o próprio capital.
-    income_after: !income && path ? path.income_after : null,
-    income_after_12m: !income && path ? path.income_after_12m : null,
+    ...incomeAfter(path, income),
     largest_asset_after: path?.largest_asset_after
       ? { symbol: path.largest_asset_after.symbol, percent: path.largest_asset_after.percent, limit_percent: path.max_asset_percent }
       : null,
     top3_income_percent_after: path?.top_payers_percent_after ?? null,
     months_after: income && path ? path.months_after : null,
-    curve: entry.curve ?? [],
+    curve: entry.curve,
   };
 }
 
@@ -166,29 +184,46 @@ function addMonths(month: string, count: number): string {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
-/**
- * A resposta do servidor na forma da tela. `savedDeadline` é o prazo guardado
- * no objetivo (`target_date` de `GET /objectives`): o servidor não o repete.
- */
-export function fromServer(data: ServerStrategies, savedDeadline: string | null): StrategiesResponse {
-  const { objective, capacity } = data;
-  const income = objective.kind === "monthly_income";
-  const floor = objective.income_mode === "floor";
-  const noTargets = data.distance_now === null;
-  const strategies = data.strategies.map((entry) => entryOf(entry, data, noTargets));
-  const ids = strategies.map((e) => e.id);
-  const startValue = typeof data.assumptions.starting_value === "number" ? data.assumptions.starting_value : 0;
-  const measure = income ? (floor ? (capacity?.floor ?? 0) : (capacity?.monthly ?? 0)) : startValue;
-  const missing = income ? (capacity?.missing ?? objective.target) : Math.max(0, objective.target - startValue);
-  const diverge = income && ((capacity?.bases_diverge ?? false) || data.strategies.some((e) => e.bases_diverge));
+/** A linha do "E se" com a chave do caminho no lugar do índice. */
+function sensitivityOf(row: ServerSensitivityRow, ids: readonly string[]): StrategySensitivityRow {
+  const { path, ...rest } = row;
+  return { ...rest, path_id: path === null ? null : (ids[path] ?? null) };
+}
 
+/** A medida de hoje no modo do objetivo: o menor mês ou a média por mês (renda), ou o valor de partida. */
+function measureOf(data: ServerStrategies, startValue: number): number {
+  const { objective, capacity } = data;
+  if (objective.kind !== "monthly_income") return startValue;
+  if (!capacity) return 0;
+  return objective.income_mode === "floor" ? capacity.floor : capacity.monthly;
+}
+
+/** Os avisos de premissa da página, um por condição. */
+function noticesOf(data: ServerStrategies, income: boolean): StrategyNotice[] {
   const notices: StrategyNotice[] = [];
-  if (income && !capacity) notices.push({ code: "no_estimate" });
-  if (diverge) notices.push({ code: "bases_diverge" });
+  if (income && !data.capacity) notices.push({ code: "no_estimate" });
+  if (diverges(data, income)) notices.push({ code: "bases_diverge" });
   const stopped = symbolsWith(data.assets, "stopped");
   if (stopped.length > 0) notices.push({ code: "stopped", symbols: stopped });
   const pending = symbolsWith(data.assets, "history_pending");
   if (pending.length > 0) notices.push({ code: "history_pending", symbols: pending });
+  return notices;
+}
+
+function diverges(data: ServerStrategies, income: boolean): boolean {
+  return income && ((data.capacity?.bases_diverge ?? false) || data.strategies.some((e) => e.bases_diverge));
+}
+
+/** A resposta do servidor na forma da tela. */
+export function fromServer(data: ServerStrategies): StrategiesResponse {
+  const { objective, capacity } = data;
+  const income = objective.kind === "monthly_income";
+  const noTargets = data.distance_now === null;
+  const strategies = data.strategies.map((entry) => entryOf(entry, data, noTargets));
+  const ids = strategies.map((e) => e.id);
+  const startValue = typeof data.assumptions.starting_value === "number" ? data.assumptions.starting_value : 0;
+  const measure = measureOf(data, startValue);
+  const missing = income ? (capacity?.missing ?? objective.target) : Math.max(0, objective.target - startValue);
 
   const month = data.today.slice(0, 7);
   return {
@@ -198,20 +233,22 @@ export function fromServer(data: ServerStrategies, savedDeadline: string | null)
     asset_class: objective.asset_class,
     target: objective.target,
     deadline: data.deadline,
-    saved_deadline: savedDeadline,
+    saved_deadline: data.saved_deadline,
+    deadline_source: data.deadline_source,
+    deadline_passed: data.deadline_passed,
     monthly_contribution: data.amount,
     missing,
     missing_12m: income ? (capacity?.missing_12m ?? null) : null,
     reached: objective.achieved,
     surplus: objective.achieved ? Math.round((measure - objective.target) * 100) / 100 : null,
     goal_distance: data.distance_now,
-    bases_diverge: diverge,
+    bases_diverge: diverges(data, income),
     chosen: paramsOf(data.chosen),
     months_today: income ? (capacity?.months ?? null) : null,
     strategies,
     buys: data.assets.map((asset) => buyOf(asset, ids)),
-    sensitivity: data.sensitivity ?? [],
-    notices,
+    sensitivity: data.sensitivity.map((row) => sensitivityOf(row, ids)),
+    notices: noticesOf(data, income),
     sources: {
       as_of: (data.sources.quotes_updated_at ?? data.today).slice(0, 10),
       windows_from: addMonths(month, -60),

@@ -17,6 +17,9 @@ async function openCalculator() {
   return { ...rendered, input };
 }
 
+/** Fora de "O mesmo valor em cada caminho": o painel repete números e nomes do plano de propósito. */
+const outsidePaths = (elements: HTMLElement[]) => elements.filter((el) => !el.closest(".same-paths"));
+
 describe("Aportar", () => {
   it("calcula e mostra o que comprar, os avisos e o antes/depois", async () => {
     const { user, input } = await openCalculator();
@@ -26,7 +29,7 @@ describe("Aportar", () => {
 
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
-    expect(await within(result).findByText(/R\$\s5\.947,92/)).toBeInTheDocument();
+    expect(outsidePaths(await within(result).findAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
     expect(within(result).getByText(/troco de R\$\s52,08/)).toBeInTheDocument();
     // O que é o troco: o ⓘ ao lado da frase, com o texto do glossário.
     await user.click(within(result).getByRole("button", { name: "O que é o troco" }));
@@ -82,7 +85,7 @@ describe("Aportar", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    const balance = within(result).getByRole("heading", { name: /a carteira da meta/ });
+    const balance = within(result).getByRole("heading", { name: /a carteira da meta: de/ });
     const buy = within(result).getByRole("heading", { name: /O plano: 4 ativos/ });
     expect(input.compareDocumentPosition(balance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(balance.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

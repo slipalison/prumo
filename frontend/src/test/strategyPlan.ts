@@ -1,6 +1,7 @@
 import type { Objective } from "../api/objectivesTypes";
-import type { ObjectiveEffect, PlanGoalEffect, StrategyChoice } from "../api/strategyTypes";
-import type { Asset, AssetClass, Contribution, Plan, PlanClass, PlanItem } from "../api/types";
+import type { PathPlans } from "../api/strategy";
+import type { ObjectiveEffect, PlanGoalEffect, StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
+import { ASSET_CLASSES, type Asset, type AssetClass, type Contribution, type Plan, type PlanClass, type PlanItem } from "../api/types";
 import { addMonths } from "./strategyFake";
 
 /*
@@ -183,6 +184,33 @@ export function planWithStrategy(base: Plan, strategy: StrategyChoice | undefine
       : null,
     goal_effect: planGoalEffect(plan, strategy ?? null),
     objective_effects: chosen ? [...effects.filter((e) => e.objective_id === chosen), ...effects.filter((e) => e.objective_id !== chosen)] : effects,
+  };
+}
+
+/**
+ * O `POST /plans/paths` do banco falso: o mesmo valor em cada caminho, na
+ * ordem do servidor (o balanceado, um direcionado por classe com meta ou
+ * valor, na ordem de `ASSET_CLASSES`, e o sob medida no fim). A renda a mais
+ * sai de um rendimento fixo de brinquedo sobre o investido (8% e 8,5% ao ano).
+ */
+export function pathPlans(base: Plan, mix: StrategyClassShare[] | null, assets: readonly PlanAsset[]): PathPlans {
+  const classes = ASSET_CLASSES.filter((cls) => base.classes.some((c) => c.asset_class === cls && (c.target_percent > 0 || c.percent_before > 0)));
+  const strategies: Array<{ choice: StrategyChoice; custom: boolean }> = [
+    { choice: { kind: "balanced" }, custom: false },
+    ...classes.map((cls) => ({ choice: { kind: "directed" as const, classes: [{ asset_class: cls, share: 100 }] }, custom: false })),
+    ...(mix && mix.length > 0 ? [{ choice: { kind: "directed" as const, classes: mix }, custom: true }] : []),
+  ];
+  return {
+    amount: base.amount,
+    paths: strategies.map(({ choice, custom }) => {
+      const plan = planWithStrategy(base, choice, assets, []);
+      const effect = planGoalEffect(plan, choice);
+      return {
+        strategy: { kind: choice.kind, classes: choice.kind === "directed" ? choice.classes : [], objective_id: null },
+        custom,
+        goal_effect: { ...effect, income_added: cents((plan.invested * 0.08) / 12), income_added_12m: cents((plan.invested * 0.085) / 12) },
+      };
+    }),
   };
 }
 

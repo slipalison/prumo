@@ -26,7 +26,7 @@ function cases(): Array<[string, FakeModel, FakeQuery]> {
 describe("fromServer: a resposta do servidor na forma da tela", () => {
   it.each(cases())("%s: a volta devolve a mesma coisa", (_name, model, query) => {
     const screen = buildStrategies(model, query);
-    expect(fromServer(toServer(screen), screen.saved_deadline)).toEqual(screen);
+    expect(fromServer(toServer(screen))).toEqual(screen);
   });
 
   it("o caminho tem chave estável pela estratégia", () => {
@@ -55,28 +55,41 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
         { ...second, capital: { ...second.capital, capital: 0, reason: "already_there" } },
       ],
     };
-    const [notReached, there] = fromServer(reasons, null).strategies;
+    const [notReached, there] = fromServer(reasons).strategies;
     expect(notReached?.gap).toEqual({ code: "not_reached" });
     expect(there?.gap).toBeNull();
     expect(there?.capital).toBe(0);
   });
 
-  it("o que a fase 1 do servidor não manda some sem quebrar: curva, sensibilidade e estimativa", () => {
+  it("sem estimativa de renda, a página avisa e o quanto falta é a meta inteira", () => {
     const server = toServer(buildStrategies(exampleModel(), { deadline: null, mix: null }));
-    const bare: ServerStrategies = {
-      ...server,
-      capacity: null,
-      sensitivity: undefined,
-      strategies: server.strategies.map((e) => ({ ...e, curve: undefined })),
-      sources: { ...server.sources, quotes_updated_at: null },
-    };
-    const data = fromServer(bare, null);
-    expect(data.sensitivity).toEqual([]);
-    expect(data.strategies.every((e) => e.curve.length === 0)).toBe(true);
+    const bare: ServerStrategies = { ...server, capacity: null, sources: { ...server.sources, quotes_updated_at: null } };
+    const data = fromServer(bare);
     expect(data.notices[0]).toEqual({ code: "no_estimate" });
     expect(data.missing).toBe(data.target);
     expect(data.months_today).toBeNull();
     expect(data.sources.as_of).toBe(server.today);
+  });
+
+  it("a curva e a sensibilidade do servidor chegam à tela, com o índice do caminho virando a chave", () => {
+    const screen = buildStrategies(exampleModel(), { deadline: "2028-12", mix: null });
+    const server = toServer(screen);
+    const marked = server.sensitivity.find((row) => row.path !== null);
+    expect(marked).toBeDefined();
+    expect(server.strategies.every((e) => e.curve.length > 1)).toBe(true);
+    const data = fromServer(server);
+    const row = data.sensitivity.find((r) => r.rate_percent === marked?.rate_percent && r.path_id !== null);
+    expect(row?.path_id).toBe(data.strategies[marked?.path ?? -1]?.id);
+    expect(data.strategies[0]?.eta_range?.pessimistic.today.state).toBeDefined();
+    expect(data.strategies[0]?.required_note).toEqual(expect.objectContaining({ reason: null }));
+  });
+
+  it("prazo guardado que passou: sem conta e o servidor diz", () => {
+    const model = exampleModel({ saved_deadline: "2026-10" });
+    const data = fromServer(toServer(buildStrategies(model, { deadline: null, mix: null })));
+    expect(data.deadline_passed).toBe(true);
+    expect(data.deadline_source).toBe("saved");
+    expect(data.strategies.every((e) => e.required_contribution === null && e.required_note === null)).toBe(true);
   });
 
   it("as marcas trazem o número que a frase cita", () => {
@@ -98,7 +111,7 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
         },
       ],
     };
-    expect(fromServer(marked, null).buys[0]?.marks).toEqual([
+    expect(fromServer(marked).buys[0]?.marks).toEqual([
       { code: "cut", value: 47 },
       { code: "short_history", value: 3 },
       { code: "amortization_excluded", value: 0.8 },

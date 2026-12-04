@@ -89,10 +89,40 @@ describe("Planejar › Estratégias", () => {
     expect(await screen.findByText("guardado")).toBeInTheDocument();
   });
 
+  it("o prazo guardado vai pelo servidor: a primeira consulta não manda `deadline`, e voltar ao guardado também não", async () => {
+    const { user, strategies } = await openStrategies([income()], [exampleModel()]);
+    const field = await screen.findByLabelText("Prazo");
+    await waitFor(() => expect(field).toHaveValue("2028-12"));
+    const gets = () => strategies.requests.filter((r) => r.method === "GET");
+    expect(gets().every((r) => !r.url.includes("deadline="))).toBe(true);
+    fireEvent.change(field, { target: { value: "2031-01" } });
+    await waitFor(() => expect(gets().at(-1)?.url).toContain("deadline=2031-01"));
+    await user.click(await screen.findByRole("button", { name: "Voltar a dez/2028" }));
+    expect(field).toHaveValue("2028-12");
+    expect(screen.getByText("guardado", { selector: ".deadline-field__state" })).toBeInTheDocument();
+    // Mês de hoje ou passado não vai para a conta: o campo diz qual mês vale.
+    fireEvent.change(field, { target: { value: "2020-01" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Escolha um mês depois de/);
+    expect(gets().some((r) => r.url.includes("deadline=2020-01"))).toBe(false);
+  });
+
+  it("prazo guardado que passou: a frase diz, e o aporte por mês espera um mês depois de hoje", async () => {
+    await openStrategies([income()], [exampleModel({ saved_deadline: "2026-10" })]);
+    expect(await screen.findByText(/^O prazo guardado, out\/2026, já passou/)).toBeInTheDocument();
+    expect(within(await pathRow("Pela meta da carteira")).getByText("sem prazo")).toBeInTheDocument();
+  });
+
+  it("a data de cada caminho traz a faixa do otimista ao pessimista, e o aporte para o prazo diz quando o de hoje já basta", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const row = await pathRow("Pela meta da carteira");
+    expect(within(row).getByText(/^faixa: .+ a .+/)).toBeInTheDocument();
+    expect(within(row).getByText("o aporte de hoje já basta")).toBeInTheDocument();
+  });
+
   it("sem prazo: o aporte por mês espera um mês no campo", async () => {
     await openStrategies([income()], [exampleModel({ saved_deadline: null })]);
     expect(await screen.findByText("Sem prazo escolhido: o aporte por mês aparece quando houver um mês no campo Prazo.")).toBeInTheDocument();
-    expect(screen.getByText("sem prazo", { selector: ".deadline__state" })).toBeInTheDocument();
+    expect(screen.getByText("sem prazo", { selector: ".deadline-field__state" })).toBeInTheDocument();
     expect(screen.getByLabelText("Prazo")).toHaveValue("");
   });
 

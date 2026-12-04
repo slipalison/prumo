@@ -20,6 +20,9 @@ async function openCalculator() {
 
 const kinds = () => screen.getByRole("group", { name: "Como este aporte entra?" });
 
+/** Fora de "O mesmo valor em cada caminho": o painel repete números e nomes do plano de propósito. */
+const outsidePaths = (elements: HTMLElement[]) => elements.filter((el) => !el.closest(".same-paths"));
+
 describe("Aportar: como este aporte entra?", () => {
   it("o balanceado sem objetivo manda o corpo de sempre; o direcionado manda o caminho", async () => {
     const { user, input } = await openCalculator();
@@ -40,7 +43,7 @@ describe("Aportar: como este aporte entra?", () => {
     );
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     // O cabeçalho do plano diz o caminho; o painel, a distância e como a classe se move.
-    expect(await within(result).findByText("Direcionado a FIIs")).toBeInTheDocument();
+    expect(outsidePaths(await within(result).findAllByText("Direcionado a FIIs"))).toHaveLength(1);
     const balance = within(result).getByRole("region", { name: /a carteira da meta: de \d+,\d{2} para \d+,\d{2} p\.p\.$/ });
     expect(balance).toHaveTextContent(/FIIs passam de [\d,]+% para [\d,]+% \(meta [\d,]+%\)/);
     expect(within(balance).getByText("Aporte de volta à meta")).toBeInTheDocument();

@@ -6,11 +6,13 @@ import type { GoalVerdict, StoredStrategy, StrategyCurvePoint, StrategySensitivi
  * A resposta de `GET /objectives/{id}/strategies` como o servidor a manda
  * (docs/api.md, "Estratégias de aporte"). A tela não lê esta forma: o
  * adaptador (`strategyAdapter.ts`) monta dela o que as visões usam.
- *
- * Os campos marcados "proposta da C-front" não existem no servidor da fase 1
- * (`metas-pesquisa/contrato-f1.md`): sem eles, a visão que depende deles não
- * aparece, e o resto da página segue igual.
  */
+
+/**
+ * Uma linha do "E se": `path` é o índice em `strategies` do caminho cujo
+ * rendimento é a linha (`null` nas linhas fixas e na premissa).
+ */
+export type ServerSensitivityRow = Omit<StrategySensitivityRow, "path_id" | "eta"> & { path: number | null; eta: Projection };
 
 /** A estratégia como a API a devolve: achatada, `classes` vazio no balanceado. */
 export type ServerStrategy = StoredStrategy;
@@ -103,8 +105,12 @@ export type ServerStrategyEntry = ServerStrategy & {
   goal_effect_once: ServerGoalEffect;
   goal_effect_path: ServerGoalEffect | null;
   buys: ServerBuy[];
-  /** Proposta da C-front: a curva do cenário base com o aporte da premissa (visão "No tempo"). */
-  curve?: StrategyCurvePoint[];
+  /**
+   * A curva do cenário base com o aporte da premissa (visão "No tempo"), na
+   * mesma grade de meses em todos os caminhos: a medida do objetivo em reais
+   * da época (`base`) e de hoje (`base_today`).
+   */
+  curve: StrategyCurvePoint[];
   /** Os avisos do plano daquele caminho (o mesmo formato de `notices` do `POST /plans`). */
   notices: unknown[];
 };
@@ -143,7 +149,14 @@ export type ServerStrategies = {
   /** `AAAA-MM-DD`. */
   today: string;
   amount: number;
+  /** O prazo da conta, `AAAA-MM`: o da consulta, senão o guardado. */
   deadline: string | null;
+  /** `query` (só para ver) ou `saved`; `null` sem prazo. */
+  deadline_source: "query" | "saved" | null;
+  /** O prazo guardado no objetivo (`target_date`). */
+  saved_deadline: string | null;
+  /** O prazo guardado já passou (ou é o mês de hoje): sem conta para ele. */
+  deadline_passed: boolean;
   deadline_months: number | null;
   /** As premissas, como em `GET /objectives`; a tela lê o aporte e o valor de partida. */
   assumptions: { monthly_contribution?: number; starting_value?: number | null } & Record<string, unknown>;
@@ -155,10 +168,7 @@ export type ServerStrategies = {
   strategies: ServerStrategyEntry[];
   assets: ServerAssetYield[];
   chosen: ServerStrategy | null;
-  /**
-   * Proposta da C-front: o "E se o rendimento for outro". `path_id` é a chave
-   * que o adaptador dá ao caminho (`strategyId`).
-   */
-  sensitivity?: StrategySensitivityRow[];
+  /** O "E se o rendimento (ou a rentabilidade) for outro". */
+  sensitivity: ServerSensitivityRow[];
   sources: { income_updated_at: string | null; quotes_updated_at: string | null; tax_rule_year: number };
 };

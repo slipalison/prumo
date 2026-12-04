@@ -1,11 +1,12 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type { Objective } from "../api/objectivesTypes";
-import type { StrategyChoice } from "../api/strategyTypes";
+import type { PathPlans } from "../api/strategy";
+import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
 import type { Plan } from "../api/types";
 import { getDb, planAssetsOf } from "../test/handlers";
 import { fakeStrategies, deadlineHandler } from "../test/strategyHandlers";
 import { exampleModel, type FakeModel } from "../test/strategyFake";
-import { planWithStrategy } from "../test/strategyPlan";
+import { pathPlans, planWithStrategy } from "../test/strategyPlan";
 import { defaultObjectivesResponse } from "../test/objectivesHandlers";
 import { demoObjectives } from "./demoObjectivesDesign";
 
@@ -45,6 +46,11 @@ function objectivesWithStrategy(): Objective[] {
 export function demoPlanWithStrategy(base: Plan, strategy: StrategyChoice | undefined): Plan {
   const plan = planWithStrategy(base, strategy, planAssetsOf(getDb()), strategy ? demoObjectives() : []);
   return strategy ? plan : { ...plan, strategy: undefined, objective_effects: undefined };
+}
+
+/** O mesmo valor em cada caminho na demonstração (o painel do fim do plano no Aportar). */
+export function demoPathPlans(base: Plan, mix: StrategyClassShare[] | null): PathPlans {
+  return pathPlans(base, mix, planAssetsOf(getDb()));
 }
 
 export const demoStrategiesHandlers: HttpHandler[] = [

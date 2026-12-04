@@ -76,9 +76,9 @@ export function ClassShareChips({ legend, classes, shares, onChange, context, pr
         })}
       </div>
       {problem && (
-        <p id={problemId} className={cx("share-chips__problem", shares.length === 0 && "is-hint")} role="status">
+        <output id={problemId} className={cx("share-chips__problem", shares.length === 0 && "is-hint")}>
           {problem}
-        </p>
+        </output>
       )}
     </fieldset>
   );

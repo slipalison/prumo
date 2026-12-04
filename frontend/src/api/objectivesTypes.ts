@@ -22,8 +22,12 @@ export type InflationSource = "informed" | "focus" | "ipca_12m" | "target";
 /** Premissa sem outra fonte além do padrão. */
 export type PremiseSource = "informed" | "default";
 
-/** De onde veio o rendimento do dinheiro novo. */
-export type YieldSource = "informed" | "measured";
+/**
+ * De onde veio o rendimento do dinheiro novo: informado, medido na carteira
+ * (patrimônio e classe) ou, na meta de renda, o do caminho pela meta da
+ * carteira na média de até 5 anos (`scenario`).
+ */
+export type YieldSource = "informed" | "measured" | "scenario";
 
 /** O que a pessoa informou; `null` = o padrão. Taxas em % ao ano. */
 export type ObjectivePremises = {
@@ -41,6 +45,11 @@ export type Assumptions = {
   /** Reais de hoje por mês. */
   monthly_contribution: number;
   contribution_source: ContributionSource;
+  /**
+   * Com o aporte do livro (`ledger`): de quantos meses sai a média do dinheiro
+   * novo (1 a 12; 0 sem compra). `null` com o aporte informado.
+   */
+  contribution_months: number | null;
   real_return_percent: number;
   return_source: ReturnSource;
   inflation_percent: number;
@@ -53,9 +62,16 @@ export type Assumptions = {
   income_yield_source: YieldSource;
   scenario_spread_percent: number;
   spread_source: PremiseSource;
-  /** O valor de hoje e a renda mensal estimada de hoje (da Renda). */
+  /**
+   * O valor de hoje e a renda mensal de partida: na meta de renda, a
+   * capacidade pela média de até 5 anos; no resto, a estimativa da Renda.
+   */
   starting_value: number;
   starting_income: number;
+  /** Só na meta de renda: a renda de partida pelos 12 meses (a estimativa da Renda), ao lado. */
+  starting_income_12m: number | null;
+  /** Só na meta de renda: o rendimento do dinheiro novo pelos 12 meses, % ao ano. */
+  income_yield_12m_percent: number | null;
 };
 
 export type ProjectionState = "reached" | "eta" | "unreachable" | "beyond";
@@ -106,28 +122,8 @@ export type Curve = {
   points: CurvePoint[];
 };
 
-/** A capacidade de renda da carteira de hoje nas duas bases (meta de renda). */
-export type IncomeCapacity = {
-  /** Por mês, pela média de até 5 anos. */
-  monthly: number;
-  monthly_12m: number;
-  /** O mês mais fraco, e qual é (1 a 12). */
-  floor: number;
-  floor_12m: number;
-  floor_month: number;
-  /** De janeiro a dezembro. */
-  months: number[];
-  months_12m: number[];
-  covered_months: number;
-  /** O que falta, no modo da meta. */
-  missing: number;
-  missing_12m: number;
-  bases_diverge: boolean;
-  stopped: string[];
-  history_pending: string[];
-  insufficient_history: string[];
-  no_data: string[];
-};
+/** A capacidade de renda da carteira de hoje nas duas bases (meta de renda), pela conta das estratégias. */
+export type IncomeCapacity = ServerIncomeCapacity;
 
 export type Objective = {
   id: string;
@@ -151,17 +147,12 @@ export type Objective = {
   missing: number;
   /** Só na meta de renda, no modo dela: o recebido nos 12 meses fechados (`null` no piso sem nada recebido). */
   income_received_closed: number | null;
-  /** Só na meta de renda, no modo dela: o que a carteira paga se repetir os 12 meses. */
-  income_capacity_12m: number | null;
-  /** Só na meta de renda todo mês: a renda de partida em cada mês, de janeiro a dezembro. */
-  income_months: number[] | null;
   /**
-   * Só na meta de renda, da frente de Estratégias (`GET /objectives` no ramo
-   * dela): a capacidade pela média de até 5 anos, com os 12 meses ao lado.
-   * Quando vem, é a base do "faltam" (decisão do dono); ausente, a tela usa
-   * os 12 meses com o nome.
+   * Só na meta de renda ativa: a capacidade pela média de até 5 anos (a base
+   * do "faltam", decisão do dono), com os 12 meses ao lado. `null` no
+   * concluído e fora da meta de renda.
    */
-  income_capacity?: IncomeCapacity | null;
+  income_capacity: IncomeCapacity | null;
   status: "active" | "achieved";
   achieved_at: string | null;
   created_at: string;
@@ -173,10 +164,6 @@ export type Objective = {
   curve: Curve | null;
   /** O caminho escolhido em Planejar › Estratégias (frente C): vem selecionado no Aportar. Ausente = nenhum. */
   strategy?: StoredStrategy | null;
-  /** O prazo guardado (`target_date`, frente B), `AAAA-MM`; ausente ou `null`, sem prazo. */
-  target_date?: string | null;
-  /** Só na meta de renda (frente C): o que a carteira paga hoje pelo cenário. */
-  income_capacity?: ServerIncomeCapacity | null;
 };
 
 export type ObjectivesDefaults = {

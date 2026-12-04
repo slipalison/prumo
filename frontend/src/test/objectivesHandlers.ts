@@ -2,6 +2,7 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import type {
   Assumptions,
   CreateObjectiveRequest,
+  IncomeCapacity,
   Curve,
   ImpactEntry,
   NeedResponse,
@@ -18,6 +19,7 @@ import type {
 export const sampleAssumptions: Assumptions = {
   monthly_contribution: 2400,
   contribution_source: "ledger",
+  contribution_months: 12,
   real_return_percent: 5.1,
   return_source: "performance",
   inflation_percent: 4.25,
@@ -32,7 +34,32 @@ export const sampleAssumptions: Assumptions = {
   spread_source: "default",
   starting_value: 250_000,
   starting_income: 1_645.83,
+  starting_income_12m: null,
+  income_yield_12m_percent: null,
 };
+
+/** A capacidade FICTÍCIA da meta de renda: R$ 1.645,83 pela média de até 5 anos, R$ 1.700,00 pelos 12 meses. */
+export function sampleIncomeCapacity(overrides: Partial<IncomeCapacity> = {}): IncomeCapacity {
+  const months = [1500, 1400, 1700, 1800, 1600, 1500, 1400, 1900, 1700, 1600, 1800, 1850];
+  return {
+    monthly: 1_645.83,
+    monthly_12m: 1_700,
+    floor: 1_400,
+    floor_12m: 1_450,
+    floor_month: 2,
+    months,
+    months_12m: months.map((v) => v + 50),
+    covered_months: 0,
+    missing: 1_354.17,
+    missing_12m: 1_300,
+    bases_diverge: false,
+    stopped: [],
+    history_pending: [],
+    insufficient_history: [],
+    no_data: [],
+    ...overrides,
+  };
+}
 
 export const noPremises: ObjectivePremises = {
   monthly_contribution: null,
@@ -90,8 +117,7 @@ export function sampleObjective(overrides: Partial<Objective> = {}): Objective {
     target_date: null,
     missing: 750_000,
     income_received_closed: null,
-    income_capacity_12m: null,
-    income_months: null,
+    income_capacity: null,
     status: "active",
     achieved_at: null,
     created_at: "2026-11-01T12:00:00Z",
@@ -115,7 +141,8 @@ export function sampleIncomeObjective(overrides: Partial<Objective> = {}): Objec
     basis: "estimate",
     missing: 1_354.17,
     income_received_closed: 1_402,
-    income_capacity_12m: 1_645.83,
+    income_capacity: sampleIncomeCapacity(),
+    assumptions: { ...sampleAssumptions, income_yield_source: "scenario", starting_income_12m: 1_700, income_yield_12m_percent: 8.2 },
     curve: sampleCurve(1_645.83, "income_average"),
     ...overrides,
   });

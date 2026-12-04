@@ -146,7 +146,7 @@ describe("Ocultar valores", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    await within(result).findByText(/R\$\s5\.947,92/);
+    await within(result).findAllByText(/R\$\s5\.947,92/);
     expect(within(result).getByText(/17 cotas × R\$\s53,81/)).toBeInTheDocument();
 
     await user.click(eye());

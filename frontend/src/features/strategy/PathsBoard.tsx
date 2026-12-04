@@ -20,13 +20,16 @@ import {
   boardYours,
   distanceText,
   etaPairText,
+  etaRangeText,
   gapText,
   pathName,
+  requiredText,
   sameParams,
   sharesProblem,
 } from "./strategyStory";
 
-type Cell = { top: ReactNode; bottom?: ReactNode } | { span: ReactNode };
+/** `top` é a média de até 5 anos, `bottom` os 12 meses e `note` uma linha a mais (a faixa, "já basta"). */
+type Cell = { top: ReactNode; bottom?: ReactNode; note?: ReactNode } | { span: ReactNode };
 
 type Column = {
   key: string;
@@ -38,6 +41,8 @@ type Column = {
   cell: (entry: StrategyEntry) => Cell;
   /** O número da ordenação (o cabeçalho ordena ao clicar; a página abre na ordem fixa). */
   sort?: (entry: StrategyEntry) => number | null;
+  /** O nome tem um `Term` (um botão): a ordenação vai num botão à parte, ao lado. */
+  term?: boolean;
 };
 
 const dash = <span aria-label="sem valor">—</span>;
@@ -56,6 +61,7 @@ function useColumns(data: StrategiesResponse): Column[] {
   const distance: Column = {
     key: "distance",
     label: "Distância da meta hoje → fim",
+    term: true,
     header: (
       <>
         <Term id="distancia-meta">Distância da meta</Term> hoje → fim
@@ -71,6 +77,7 @@ function useColumns(data: StrategiesResponse): Column[] {
   const turning: Column = {
     key: "turning",
     label: "Virada",
+    term: true,
     header: <Term id="ponto-de-virada">Virada</Term>,
     cell: (e) => {
       const effect = effectOf(e);
@@ -137,12 +144,22 @@ function useColumns(data: StrategiesResponse): Column[] {
     cell: (e) => ({ top: brl(floor ? e.capital : e.capital_other_mode), bottom: brl(floor ? e.capital_12m : e.capital_other_mode_12m) }),
     sort: (e) => (floor ? e.capital : e.capital_other_mode),
   };
-  const deadline = data.deadline ? formatMonth(data.deadline) : null;
+  const deadline = data.deadline && !data.deadline_passed ? formatMonth(data.deadline) : null;
+  const required = (e: StrategyEntry): Cell => {
+    if (!deadline) return { top: "sem prazo" };
+    const note = e.required_note?.already_enough && (e.required_contribution ?? 0) > 0 ? "o aporte de hoje já basta" : undefined;
+    return {
+      top: requiredText(e.required_contribution, e.required_note, money),
+      bottom: requiredText(e.required_contribution_12m, null, money),
+      note,
+    };
+  };
   const numeric: Column[] = [
     {
       key: "yield",
       label: "Rendimento do dinheiro novo",
       pair: true,
+      term: true,
       header: <Term id="dinheiro-novo">Rendimento do dinheiro novo</Term>,
       cell: (e) => ({ top: pct(e.net_yield_percent), bottom: pct(e.net_yield_12m_percent) }),
       sort: (e) => e.net_yield_percent,
@@ -153,7 +170,11 @@ function useColumns(data: StrategiesResponse): Column[] {
       label: `Prazo com ${money.brl(data.monthly_contribution)} por mês (hoje · época)`,
       pair: true,
       header: `Prazo com ${money.brl(data.monthly_contribution)} por mês (hoje · época)`,
-      cell: (e) => ({ top: e.eta ? etaPairText(e.eta) : dash, bottom: e.eta_12m ? etaPairText(e.eta_12m) : dash }),
+      cell: (e) => ({
+        top: e.eta ? etaPairText(e.eta) : dash,
+        bottom: e.eta_12m ? etaPairText(e.eta_12m) : dash,
+        note: e.eta_range ? etaRangeText(e.eta_range) : undefined,
+      }),
       sort: (e) => (e.eta?.today.state === "eta" ? (e.eta.today.months ?? null) : null),
     },
     {
@@ -161,7 +182,7 @@ function useColumns(data: StrategiesResponse): Column[] {
       label: deadline ? `Aporte por mês até ${deadline}` : "Aporte por mês até o prazo",
       pair: true,
       header: deadline ? `Aporte por mês até ${deadline}` : "Aporte por mês até o prazo",
-      cell: (e) => (deadline ? { top: brl(e.required_contribution), bottom: brl(e.required_contribution_12m) } : { top: "sem prazo" }),
+      cell: required,
       sort: (e) => e.required_contribution,
     },
   ];
@@ -177,6 +198,42 @@ function useColumns(data: StrategiesResponse): Column[] {
 const pathNameOfClass = (part: StrategyClassShare) => (part.asset_class === "br_reits" ? "FIIs" : CLASS_META[part.asset_class].label);
 
 type SortState = { key: string; direction: "ascending" | "descending" } | null;
+
+/** O `aria-sort` do cabeçalho: só nas colunas que ordenam. */
+function ariaSort(column: Column, sort: SortState): "ascending" | "descending" | "none" | undefined {
+  if (!column.sort) return undefined;
+  return sort?.key === column.key ? sort.direction : "none";
+}
+
+/**
+ * O nome da coluna e a ordenação. Sem `Term`, o nome é o botão; com `Term`
+ * (que é um botão), a seta ao lado é o botão de ordenar: botão não vai dentro
+ * de botão.
+ */
+function SortHeader({ column, sort, onSort }: Readonly<{ column: Column; sort: SortState; onSort: () => void }>) {
+  if (!column.sort) return <>{column.header}</>;
+  if (!column.term) {
+    return (
+      <button type="button" className="paths-table__sort" onClick={onSort}>
+        {column.header}
+      </button>
+    );
+  }
+  const active = sort?.key === column.key;
+  return (
+    <span className="paths-table__sort-term">
+      {column.header}
+      <button type="button" className="paths-table__sort-arrow" aria-label={`Ordenar por ${column.label}`} onClick={onSort}>
+        <span aria-hidden="true">{arrowOf(active ? sort.direction : null)}</span>
+      </button>
+    </span>
+  );
+}
+
+function arrowOf(direction: "ascending" | "descending" | null): string {
+  if (direction === null) return "↕";
+  return direction === "ascending" ? "↑" : "↓";
+}
 
 type PathsBoardProps = {
   data: StrategiesResponse;
@@ -261,15 +318,9 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                   key={column.key}
                   scope="col"
                   className="is-end"
-                  aria-sort={column.sort ? (sort?.key === column.key ? sort.direction : "none") : undefined}
+                  aria-sort={ariaSort(column, sort)}
                 >
-                  {column.sort ? (
-                    <button type="button" className="paths-table__sort" onClick={() => toggleSort(column.key)}>
-                      {column.header}
-                    </button>
-                  ) : (
-                    column.header
-                  )}
+                  <SortHeader column={column} sort={sort} onSort={() => toggleSort(column.key)} />
                   {column.pair && <span className="paths-table__pair">média · 12 meses</span>}
                 </th>
               ))}
@@ -319,6 +370,7 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                       <td key={column.key} data-label={column.label} className="is-end">
                         <span className="paths-table__top">{cell.top}</span>
                         {cell.bottom !== undefined && <span className="paths-table__bottom">{cell.bottom}</span>}
+                        {cell.note !== undefined && <span className="paths-table__note-line">{cell.note}</span>}
                       </td>
                     );
                   })}

@@ -7,7 +7,7 @@ import { incomeKeys } from "../../api/incomeQueries";
 import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
 import { useContributions, usePlan } from "../../api/queries";
 import { strategyKeys } from "../../api/strategy";
-import { paramsOf } from "../../api/strategyTypes";
+import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
 import type { Asset, AssetClass, Plan, Portfolio } from "../../api/types";
 import { GlassCard } from "../../components/GlassCard";
 import { IconArrowRight, IconSparkle } from "../../components/icons";
@@ -24,6 +24,7 @@ import { useMoney } from "../../lib/privacy";
 import { needsRating, ratingIntro } from "../../lib/rating";
 import { CashSuggestion } from "../cash/CashSuggestion";
 import { PlanObjectives } from "../objectives/PlanObjectives";
+import { SamePaths } from "./SamePaths";
 import { Onboarding } from "../onboarding/Onboarding";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { RateAssetSheet, type RatingTarget } from "../portfolio/RateAssetSheet";
@@ -117,6 +118,22 @@ export function ContributeScreen({ portfolio }: Readonly<ContributeScreenProps>)
   );
 }
 
+/** Os valores rápidos, com o último aporte no fim quando ele não é um deles. */
+function quickAmounts(lastAmount: number | undefined): readonly number[] {
+  return lastAmount && !QUICK_AMOUNTS.includes(lastAmount) ? [...QUICK_AMOUNTS, lastAmount] : QUICK_AMOUNTS;
+}
+
+/** Por que "Calcular" está desligado: sem valor, ou o caminho incompleto. */
+function describedBy(amount: number, pathProblem: string | null, ids: { zero: string; path: string }): string | undefined {
+  if (amount <= 0) return ids.zero;
+  return pathProblem === null ? undefined : ids.path;
+}
+
+/** O direcionado de mais de uma classe vai como sob medida no "O mesmo valor em cada caminho". */
+function customMix(params: StrategyParams, pathProblem: string | null): StrategyClassShare[] | null {
+  return params.kind === "directed" && params.classes.length > 1 && pathProblem === null ? params.classes : null;
+}
+
 function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const titleId = useId();
   const inputId = useId();
@@ -156,7 +173,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const queryClient = useQueryClient();
 
   const lastAmount = contributions.data?.[0]?.amount;
-  const quick = lastAmount && !QUICK_AMOUNTS.includes(lastAmount) ? [...QUICK_AMOUNTS, lastAmount] : QUICK_AMOUNTS;
+  const quick = quickAmounts(lastAmount);
   const noGoals = goalsMissing;
 
   const replacePlan = (next: Plan | null) => {
@@ -324,9 +341,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               problemId={pathProblemId}
             />
             {cleared && plan && (
-              <p className="path-picker__cleared" role="status">
-                {COPY.picker.marksCleared}
-              </p>
+              <output className="path-picker__cleared">{COPY.picker.marksCleared}</output>
             )}
             {/* Com o plano na tela, a ação principal é registrar o que foi
                 comprado: refazer a conta vira secundário ("Recalcular"). Mudar
@@ -335,7 +350,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               type="submit"
               variant={plan ? "ghost" : "primary"}
               disabled={amount <= 0 || pathProblem !== null}
-              aria-describedby={amount <= 0 ? zeroHintId : pathProblem !== null ? pathProblemId : undefined}
+              aria-describedby={describedBy(amount, pathProblem, { zero: zeroHintId, path: pathProblemId })}
               loading={planMutation.isPending}
               className="ask__submit"
             >
@@ -383,6 +398,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               {...assetActions}
             >
               <PlanObjectives plan={plan} />
+              <SamePaths amount={plan.amount} mix={customMix(path.params, pathProblem)} current={path.params} onPick={(params) => changePath({ ...path, params })} />
             </PlanResult>
           )}
         </AnimatePresence>
