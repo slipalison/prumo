@@ -72,12 +72,14 @@ mod income_auto;
 mod income_history;
 mod objectives;
 mod projection;
+mod strategy;
 
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
 pub use objectives::{
     ContributionFlows, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
 };
+pub use strategy::{ContributionStrategy, StoredStrategy, StrategyKind};
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;
@@ -244,6 +246,9 @@ pub struct Contribution {
     /// Quanto do aporte veio do caixa (o resto é dinheiro de fora).
     pub cash_used: Decimal,
     pub items: Vec<ContributionItem>,
+    /// A estratégia escolhida no registro, com o antes e o depois; `None` nos
+    /// aportes sem estratégia (os de antes da versão das estratégias).
+    pub strategy: Option<ContributionStrategy>,
 }
 
 #[derive(FromRow)]
@@ -291,6 +296,13 @@ struct ContributionRow {
     created_at: OffsetDateTime,
     amount: Decimal,
     cash_used: Decimal,
+    strategy_kind: Option<String>,
+    strategy_params: Option<sqlx::types::Json<serde_json::Value>>,
+    objective_id: Option<Uuid>,
+    goal_distance_before: Option<Decimal>,
+    goal_distance_after: Option<Decimal>,
+    objective_before: Option<Decimal>,
+    objective_after: Option<Decimal>,
 }
 
 #[derive(FromRow)]
@@ -1041,6 +1053,21 @@ impl Store {
         cash_used: Decimal,
         items: &[NewContributionItem],
     ) -> Result<Contribution, StoreError> {
+        self.record_contribution_with(user, portfolio, amount, cash_used, items, None)
+            .await
+    }
+
+    /// [`Store::record_contribution`] com a estratégia escolhida, gravada na
+    /// mesma transação.
+    pub async fn record_contribution_with(
+        &self,
+        user: Uuid,
+        portfolio: PortfolioId,
+        amount: Decimal,
+        cash_used: Decimal,
+        items: &[NewContributionItem],
+        strategy: Option<&ContributionStrategy>,
+    ) -> Result<Contribution, StoreError> {
         let mut tx = self.pool.begin().await?;
         let id = Uuid::new_v4();
         let date = ledger::today(&mut tx).await?;
@@ -1117,6 +1144,9 @@ impl Store {
                 value,
             });
         }
+        if let Some(record) = strategy {
+            strategy::write_contribution_strategy(&mut tx, id, record).await?;
+        }
         tx.commit().await?;
         Ok(Contribution {
             id,
@@ -1125,13 +1155,17 @@ impl Store {
             amount,
             cash_used,
             items: stored,
+            strategy: strategy.cloned(),
         })
     }
 
     /// Os aportes do alcance, do mais novo para o mais velho (até 200).
     pub async fn contributions(&self, scope: &Scope) -> Result<Vec<Contribution>, StoreError> {
         let rows: Vec<ContributionRow> = sqlx::query_as(
-            "select id, portfolio_id, created_at, amount, cash_used from contributions
+            "select id, portfolio_id, created_at, amount, cash_used,
+                    strategy_kind, strategy_params, objective_id, goal_distance_before,
+                    goal_distance_after, objective_before, objective_after
+               from contributions
               where portfolio_id = any($1)
               order by created_at desc, id limit 200",
         )
@@ -1169,6 +1203,16 @@ impl Store {
                 created_at: r.created_at,
                 amount: r.amount,
                 cash_used: r.cash_used,
+                strategy: strategy::ContributionStrategyColumns {
+                    kind: r.strategy_kind,
+                    params: r.strategy_params,
+                    objective_id: r.objective_id,
+                    goal_distance_before: r.goal_distance_before,
+                    goal_distance_after: r.goal_distance_after,
+                    objective_before: r.objective_before,
+                    objective_after: r.objective_after,
+                }
+                .read(),
             })
             .collect())
     }

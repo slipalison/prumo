@@ -372,7 +372,7 @@ mod properties {
             let target = Decimal::from(target);
             let x = capital(book.capital_for_average(&strategy, target, Basis::Scenario));
             let reach = |x: Decimal| book.capacity(Basis::Scenario) + book.income_added(&book.desired(&strategy, x).per_holding, Basis::Scenario);
-            prop_assert!(reach(x) >= target);
+            prop_assert!(reach(x) + dec!(0.000000000001) >= target);
             prop_assert!(reach(x - CENT) < target);
         }
 

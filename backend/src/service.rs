@@ -130,7 +130,7 @@ impl AssetView {
 
     /// O ativo como o motor do aporte o enxerga, com o teto de hoje
     /// (`crate::ceiling`).
-    fn holding(&self, ceiling: Ceiling) -> Holding {
+    pub(crate) fn holding(&self, ceiling: Ceiling) -> Holding {
         Holding {
             asset_id: self.asset.id,
             asset_class: self.asset.asset_class,

@@ -16,6 +16,10 @@ pub use crate::domain::projection::need::{capital_for_average, ceil_cents};
 pub const MAX_CAPITAL: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 
 const CENT: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
+/// A folga de arredondamento da busca (R$ 10^-12): `1,20 ÷ 142` em `Decimal`
+/// é uma dízima cortada na 28ª casa, e sem folga o capital que paga a meta
+/// exata sairia um centavo acima da conta fechada.
+const SLACK: Decimal = Decimal::from_parts(1, 0, 0, false, 12);
 
 /// O que a renda "todo mês" pede (§ 3.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +71,7 @@ pub fn capital_for_floor(income: &[Decimal; 12], q: &[Decimal; 12], target: Deci
 /// `reach` não decrescente: dobra `x` até chegar, depois bisseção no centavo, e
 /// confere o achado. `None` quando nem o teto chega.
 pub fn solve_capital(reach: impl Fn(Decimal) -> Decimal, target: Decimal) -> Option<Decimal> {
+    let reach = |x: Decimal| reach(x) + SLACK;
     if reach(Decimal::ZERO) >= target {
         return Some(Decimal::ZERO);
     }
@@ -218,12 +223,12 @@ mod tests {
                 let reach = |x: Decimal| start + x * slope;
                 match solve_capital(reach, target) {
                     Some(x) => {
-                        prop_assert!(reach(x) >= target);
+                        prop_assert!(reach(x) + SLACK >= target);
                         if x > Decimal::ZERO {
                             prop_assert!(reach(x - CENT) < target);
                         }
                     }
-                    None => prop_assert!(reach(MAX_CAPITAL) < target),
+                    None => prop_assert!(reach(MAX_CAPITAL) + SLACK < target),
                 }
             }
         }
