@@ -11,11 +11,13 @@ use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
 
 use crate::domain::asset_class::AssetClass;
-use crate::domain::income::{summarize, today_in_brazil, Entry, GoalProgress, ObjectiveKind};
+use crate::domain::income::{today_in_brazil, Entry, GoalProgress, ObjectiveKind};
 use crate::domain::objectives::is_reached;
 use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::IncomeMode;
-use crate::domain::projection::progress::{progress, received_floor, Estimated, Received};
+use crate::domain::projection::progress::{
+    progress, received_average, received_floor, Estimated, Received,
+};
 use crate::income::PortfolioIncome;
 use crate::projection::portfolio_shape;
 use crate::service::{self, PortfolioView};
@@ -39,11 +41,12 @@ pub fn class_value(view: &PortfolioView, class: AssetClass) -> Decimal {
         .map_or(Decimal::ZERO, |c| c.current_value)
 }
 
-/// O recebido, como a meta de renda lê: a média dos 12 meses e o piso dos
-/// 12 fechados.
+/// O recebido, como a meta de renda lê: a média e o piso dos 12 meses
+/// fechados antes do mês de hoje (nos dois modos; o mês corrente ainda tem
+/// pagamento por vir).
 pub fn received_income(entries: &[Entry], today: Date) -> Received {
     Received {
-        average: summarize(entries, today).monthly_average,
+        average: received_average(entries, today),
         floor: received_floor(entries, today),
     }
 }

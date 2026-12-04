@@ -3386,8 +3386,10 @@ alcance: a da carteira do prefixo, ou a de "Todas" (medida sobre a soma).
 é um objetivo, [abaixo](#objetivos)); o `PUT` daqui só troca o valor e mantém
 o modo.
 
-Em `average`, `current_monthly` é a média mensal do **recebido**
-(`basis: "received"`) ou, enquanto não há nada recebido nos 12 meses, a
+Em `average`, `current_monthly` é a média mensal do **recebido** nos 12 meses
+**fechados** antes do mês de hoje (`basis: "received"`; a soma ÷ 12, sem o mês
+corrente, que ainda tem pagamento por vir; o `monthly_average` do resumo
+continua com ele) ou, enquanto não há nada recebido nesses meses, a
 estimativa da carteira (`basis: "estimate"`, o `estimate.monthly` líquido do
 resumo: os dois lados falam do líquido). Em `floor`, é o menor mês recebido
 dos 12 meses **fechados** antes do mês de hoje ou, sem nada recebido neles, a

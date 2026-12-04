@@ -266,11 +266,22 @@ mai/2032 (pessimista, −2%).
 A meta de renda mensal (`kind = monthly_income`, uma por pessoa) aparece em
 `GET /objectives` com a projeção e as premissas e se edita por
 `PATCH /objectives/{id}` (o modo `income_mode`, a meta, as premissas); a tela
-Renda continua com `/income/goal`, que agora diz o `mode`. O progresso no
-**piso** usa o recebido dos 12 meses **fechados** antes do mês de hoje (o mês
-corrente ainda tem pagamento por vir); sem nada recebido neles, a estimativa
-da Renda × o peso do pior mês do calendário da carteira, marcada como
-estimativa. Só o recebido conquista a meta, nos dois modos. Trocar o modo
+Renda continua com `/income/goal`, que agora diz o `mode`. O progresso, nos
+**dois** modos, usa o recebido dos 12 meses **fechados** antes do mês de hoje
+(o mês corrente ainda tem pagamento por vir): na **média**, a soma deles ÷ 12;
+no **piso**, o menor deles. Sem nada recebido neles, a estimativa da Renda (na
+média) ou ela × o peso do pior mês do calendário da carteira (no piso),
+marcada como estimativa.
+
+Por que fechados também na média: a janela antiga terminava no mês de hoje. No
+começo do mês ele ainda não recebeu quase nada e o mesmo mês do ano passado já
+saiu da janela, e o progresso virava uma serra de até 1/12. Exemplo fictício,
+R$ 500 todo dia 15: no dia 4, 11 pagamentos, média **R$ 458,33** (91,7% da
+meta); no dia 20, **R$ 500,00**; no dia 4 do mês seguinte, R$ 458,33 de novo.
+Pelos meses fechados é R$ 500,00 o mês inteiro (teste
+`income_average_ignores_the_open_month`, em `progress.rs`). "Recebido em 12
+meses" e a média mensal do topo da Renda continuam com o mês de hoje: o que
+mudou é só o número da meta. Só o recebido conquista a meta, nos dois modos. Trocar o modo
 apaga a data de conquista (o que a meta mede mudou), como trocar o valor.
 
 O impacto do aporte (`POST /objectives/impact`, no Aportar) usa a mesma

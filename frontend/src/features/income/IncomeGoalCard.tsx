@@ -32,8 +32,8 @@ function goalInfo(floor: boolean, basis: IncomeGoal["basis"]): string {
       : "O pior mês pela estimativa (o que cada cota pagou nos últimos 12 meses, no calendário de cada ativo). Ainda não há proventos recebidos nos 12 meses fechados.";
   }
   return basis === "received"
-    ? "Média do que você recebeu nos últimos 12 meses."
-    : "Estimativa pelo que cada cota pagou nos últimos 12 meses, líquida do IR retido na fonte como o recebido. Ainda não há proventos recebidos lançados.";
+    ? "Média do que você recebeu nos 12 meses fechados: o mês de hoje ainda tem pagamento por vir e fica de fora, para a barra não cair no começo de cada mês."
+    : "Estimativa pelo que cada cota pagou nos últimos 12 meses, líquida do IR retido na fonte como o recebido. Ainda não há proventos recebidos nos 12 meses fechados.";
 }
 
 /**
@@ -48,7 +48,8 @@ function perText(floor: boolean, basis: IncomeGoal["basis"]): string {
 
 /**
  * A meta de renda mensal contra a renda de 12 meses. A barra usa o recebido
- * (média mensal); sem nada recebido ainda, usa a estimativa e diz isso.
+ * (média mensal dos 12 meses fechados, nos dois modos); sem nada recebido
+ * neles, usa a estimativa e diz isso.
  */
 export function IncomeGoalCard({ goal, monthlyAverage, estimatedMonthly }: Readonly<IncomeGoalCardProps>) {
   const money = useMoney();

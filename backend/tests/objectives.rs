@@ -937,7 +937,8 @@ async fn background_job_records_every_kind(db: &Database, dir: &tempfile_dir::Di
     let income = post(
         &me.router,
         "/api/v1/income",
-        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(10), "amount_per_unit": 120 }),
+        // 35 dias atrás: sempre num mês fechado, o que a meta de renda lê.
+        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": days_ago(35), "amount_per_unit": 120, "quantity": 10 }),
     )
     .await;
     assert_eq!(income.status, StatusCode::CREATED, "{}", income.text);

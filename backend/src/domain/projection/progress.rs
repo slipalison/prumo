@@ -3,8 +3,13 @@
 //! mês de 12. Só o recebido conquista a meta; sem nada recebido, a barra usa
 //! a estimativa e diz que é estimativa.
 //!
-//! No piso, o recebido conta pelos 12 meses **fechados** antes do mês de hoje
-//! (o mês corrente ainda tem pagamento por vir e seria sempre o pior). A
+//! Nos **dois** modos, o recebido conta pelos 12 meses **fechados** antes do
+//! mês de hoje. O mês corrente ainda tem pagamento por vir: no piso seria
+//! sempre o pior; na média, no começo do mês ele ainda não recebeu quase nada
+//! e o mesmo mês do ano passado já saiu da janela, e o progresso virava uma
+//! serra de até 1/12 (R$ 500 todo dia 15: 458,33 no dia 4, 500,00 no dia 20).
+//! "Recebido em 12 meses" da tela Renda continua com o mês de hoje
+//! (`domain::income::summarize`); só a meta lê os meses fechados. A
 //! estimativa do piso é a estimativa da Renda × o peso do pior mês no ano da
 //! carteira ([`Shape::min`]).
 
@@ -16,7 +21,7 @@ use time::Date;
 use super::goal::IncomeMode;
 use super::income::Shape;
 use super::{to_decimal, to_f64};
-use crate::domain::allocation::percent;
+use crate::domain::allocation::{percent, round_cents};
 use crate::domain::income::{goal_progress, Entry, GoalProgress, ProgressBasis, YearMonth};
 
 /// Quantos meses fechados o piso olha.
@@ -25,7 +30,7 @@ pub const FLOOR_MONTHS: i32 = 12;
 /// O que foi recebido, como a meta lê.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Received {
-    /// A média mensal dos 12 meses que terminam no mês de hoje (a da Renda).
+    /// A média mensal dos 12 meses fechados antes do mês de hoje.
     pub average: Decimal,
     /// O menor mês dos 12 fechados; `None` quando nada foi recebido neles.
     pub floor: Option<Decimal>,
@@ -48,9 +53,9 @@ impl Estimated {
     }
 }
 
-/// O menor mês recebido nos 12 fechados antes do mês de `today`, pela data de
-/// pagamento. `None` sem nenhum recebido nesses meses.
-pub fn received_floor(entries: &[Entry], today: Date) -> Option<Decimal> {
+/// O recebido em cada um dos 12 meses fechados antes do mês de `today`, pela
+/// data de pagamento, e se algum provento caiu neles.
+fn closed_months(entries: &[Entry], today: Date) -> (BTreeMap<YearMonth, Decimal>, bool) {
     let current = YearMonth::of(today);
     let first = current.shift(-FLOOR_MONTHS);
     let mut months: BTreeMap<YearMonth, Decimal> = (0..FLOOR_MONTHS)
@@ -63,7 +68,23 @@ pub fn received_floor(entries: &[Entry], today: Date) -> Option<Decimal> {
             any = true;
         }
     }
+    (months, any)
+}
+
+/// O menor mês recebido nos 12 fechados antes do mês de `today`, pela data de
+/// pagamento. `None` sem nenhum recebido nesses meses.
+pub fn received_floor(entries: &[Entry], today: Date) -> Option<Decimal> {
+    let (months, any) = closed_months(entries, today);
     any.then(|| months.values().copied().min().unwrap_or(Decimal::ZERO))
+}
+
+/// A média mensal recebida nos 12 meses fechados antes do mês de `today`,
+/// pela data de pagamento (a soma ÷ 12, no centavo). Zero sem nada recebido
+/// neles.
+pub fn received_average(entries: &[Entry], today: Date) -> Decimal {
+    let (months, _) = closed_months(entries, today);
+    let total: Decimal = months.values().copied().sum();
+    round_cents(total / Decimal::from(FLOOR_MONTHS))
 }
 
 /// O progresso da meta no modo dela.
@@ -149,6 +170,52 @@ mod tests {
             None
         );
         assert_eq!(received_floor(&[], TODAY), None);
+    }
+
+    /// Proposta § 2.3, D3: R$ 500 todo dia 15. Lida no dia 4, a média dos 12
+    /// meses que terminam no mês de hoje dava 458,33 (11 pagamentos); a dos
+    /// meses fechados dá 500,00, e não muda ao longo do mês.
+    #[test]
+    fn income_average_ignores_the_open_month() {
+        let entries: Vec<Entry> = (0..30)
+            .map(|i| {
+                let month = YearMonth {
+                    year: 2024,
+                    month: 9,
+                }
+                .shift(i);
+                let day = Date::from_calendar_date(
+                    month.year,
+                    time::Month::try_from(month.month).unwrap(),
+                    15,
+                )
+                .unwrap();
+                paid(day, dec!(500))
+            })
+            .collect();
+        let day_4 = date!(2026 - 11 - 04);
+        let day_20 = date!(2026 - 11 - 20);
+        // A regra antiga, a da tela Renda ("Recebido em 12 meses").
+        assert_eq!(
+            crate::domain::income::summarize(&entries, day_4).monthly_average,
+            dec!(458.33)
+        );
+        assert_eq!(received_average(&entries, day_4), dec!(500.00));
+        assert_eq!(received_average(&entries, day_20), dec!(500.00));
+        assert_eq!(
+            received_average(&entries, date!(2026 - 12 - 04)),
+            dec!(500.00)
+        );
+        // O que ainda vai cair e o que saiu da janela não contam.
+        assert_eq!(received_average(&[], day_4), dec!(0));
+        assert_eq!(
+            received_average(&[paid(date!(2025 - 10 - 31), dec!(1200))], day_4),
+            dec!(0)
+        );
+        assert_eq!(
+            received_average(&[paid(date!(2025 - 11 - 01), dec!(1200))], day_4),
+            dec!(100)
+        );
     }
 
     #[test]

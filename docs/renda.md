@@ -214,6 +214,15 @@ patrimônio médio do mês somado dia a dia entre as carteiras. Cada provento di
 de que carteira veio (`portfolio_id`). A meta de renda é uma por alcance: a de
 cada carteira e a de "Todas", medida sobre a soma.
 
+### A meta de renda lê os meses fechados
+
+O progresso da meta (média ou piso) conta o recebido nos **12 meses fechados**
+antes do mês de hoje, não nos 12 que terminam no mês de hoje como o "Recebido
+em 12 meses" do topo. O mês corrente ainda tem pagamento por vir: com ele, a
+barra da média caía no começo de cada mês e voltava no fim (R$ 500 todo dia 15
+dá R$ 458,33 no dia 4 e R$ 500,00 no dia 20, exemplo fictício). Regra e teste
+em [`projecao.md`](projecao.md#a-meta-de-renda-é-um-objetivo).
+
 ## 4. Limites
 
 - O DY é da **carteira inteira**; não há filtro por classe nem por ativo.

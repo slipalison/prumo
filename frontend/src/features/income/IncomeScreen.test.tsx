@@ -260,6 +260,16 @@ describe("Renda: com proventos", () => {
     expect(bar.getAttribute("aria-valuetext")).toMatch(/130%/);
   });
 
+  it("a média recebida da meta é a dos 12 meses fechados", async () => {
+    const summary = sampleSummary();
+    summary.goal = { id: "g", target: 500, mode: "average", achieved_at: null, current_monthly: 410.5, basis: "received", percent: 82.1, reached: false };
+    useSummary(summary);
+    const { user } = await openIncome();
+    await screen.findByRole("progressbar");
+    const goal = screen.getByRole("region", { name: "Meta de renda mensal" });
+    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Média do que você recebeu nos 12 meses fechados/);
+  });
+
   it("a barra pela estimativa avisa que é estimativa", async () => {
     const summary = sampleSummary();
     summary.monthly_average = 0;
@@ -269,7 +279,7 @@ describe("Renda: com proventos", () => {
     const bar = await screen.findByRole("progressbar");
     expect(bar.getAttribute("aria-valuetext")).toMatch(/pela estimativa/);
     const goal = screen.getByRole("region", { name: "Meta de renda mensal" });
-    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Ainda não há proventos recebidos lançados/);
+    expect(await openTip(user, goal, "Como a renda da meta é medida")).toHaveTextContent(/Ainda não há proventos recebidos nos 12 meses fechados/);
   });
 
   it("junta o que passa de seis pagadores em Outros", async () => {
