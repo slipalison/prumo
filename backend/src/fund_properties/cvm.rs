@@ -1,6 +1,6 @@
 //! Leitura dos imóveis do informe trimestral de FII da CVM
-//! (`FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_AAAA.zip`), em fluxo, como
-//! os outros arquivos da CVM (ver `crate::fundamentals::cvm`): CSV com `;` em
+//! (`FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_AAAA.zip`), linha a linha,
+//! como os outros arquivos da CVM (ver `crate::fundamentals::cvm`): CSV com `;` em
 //! ISO-8859-1, sem aspas como delimitador.
 //!
 //! Do `.zip` entram três tabelas:
@@ -19,7 +19,7 @@
 //! guardadas.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Seek};
 
 use time::Date;
 
@@ -27,7 +27,7 @@ use crate::domain::fund_properties::{FundProperty, PropertyKind};
 use crate::fundamentals::cvm::{
     csv_reader, date, entry_name, format_error, integer, number, text, Columns, MAX_CSV,
 };
-use crate::fundamentals::download::{FetchError, Limited};
+use crate::fundamentals::download::{FetchError, Limited, ZipEntries};
 
 /// O tamanho do que cabe nas colunas do banco (o arquivo diz `varchar(255)`).
 const MAX_TEXT: usize = 255;
@@ -92,7 +92,7 @@ fn clipped(value: String) -> String {
 }
 
 /// Lê os imóveis do informe trimestral de `year`.
-pub fn parse_fund_properties<R: Read>(mut reader: R, year: i32) -> Result<Parsed, FetchError> {
+pub fn parse_fund_properties<R: Read + Seek>(reader: R, year: i32) -> Result<Parsed, FetchError> {
     let general_name = format!("inf_trimestral_fii_geral_{year}.csv");
     let property_name = format!("inf_trimestral_fii_imovel_{year}.csv");
     let land_name = format!("inf_trimestral_fii_terreno_{year}.csv");
@@ -101,9 +101,8 @@ pub fn parse_fund_properties<R: Read>(mut reader: R, year: i32) -> Result<Parsed
     let mut lands: HashMap<Key, Vec<FundProperty>> = HashMap::new();
     let mut unknown_class = 0usize;
     let (mut saw_general, mut saw_property, mut saw_land) = (false, false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name == general_name {
             saw_general = true;
@@ -213,6 +212,7 @@ mod tests {
 
     use super::*;
     use crate::fundamentals::cvm::fixtures::zip;
+    use std::io::Cursor;
 
     const GENERAL_HEADER: &str = "Tipo_Fundo_Classe;CNPJ_Fundo_Classe;Data_Referencia;Versao;Data_Entrega;Nome_Fundo_Classe;Codigo_ISIN";
     const PROPERTY_HEADER: &str = "CNPJ_Fundo_Classe;Data_Referencia;Versao;Classe;Nome_Imovel;Endereco;Area;Numero_Unidades;Outras_Caracteristicas_Relevantes;Percentual_Vacancia;Percentual_Inadimplencia;Percentual_Receitas_FII;Percentual_Locado;Percentual_Vendido";
@@ -320,7 +320,7 @@ mod tests {
                 "{A};2026-06-30;2;Rua do Terreno, 7 - Campinas - SP;Terreno;8000;0.1;0.02"
             )],
         );
-        let parsed = parse_fund_properties(bytes.as_slice(), 2026).unwrap();
+        let parsed = parse_fund_properties(Cursor::new(&bytes), 2026).unwrap();
         assert_eq!(parsed.unknown_class, 1);
         let keys: Vec<(&str, Date, i32, usize)> = parsed
             .quarters
@@ -380,7 +380,7 @@ mod tests {
             vec![],
             vec![format!("{A};2026-03-31;1;Rua T, 1;-;10;0;0")],
         );
-        let parsed = parse_fund_properties(bytes.as_slice(), 2026).unwrap();
+        let parsed = parse_fund_properties(Cursor::new(&bytes), 2026).unwrap();
         assert_eq!(parsed.quarters[0].properties[0].name, "");
     }
 
@@ -397,7 +397,7 @@ mod tests {
                 PROPERTY_HEADER.to_owned(),
             ),
         ]);
-        let error = parse_fund_properties(bytes.as_slice(), 2026).unwrap_err();
+        let error = parse_fund_properties(Cursor::new(&bytes), 2026).unwrap_err();
         assert!(error.to_string().contains("incompleto"), "{error}");
         // Coluna renomeada.
         let renamed = zip(&[
@@ -411,7 +411,7 @@ mod tests {
                 LAND_HEADER.to_owned(),
             ),
         ]);
-        let error = parse_fund_properties(renamed.as_slice(), 2026).unwrap_err();
+        let error = parse_fund_properties(Cursor::new(&renamed), 2026).unwrap_err();
         assert!(error.to_string().contains("falta a coluna"), "{error}");
     }
 }

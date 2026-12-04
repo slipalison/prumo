@@ -9,9 +9,9 @@
 //! fundos do arquivo, cada trimestre do ano e cada imóvel (ver [`cvm`]).
 //!
 //! **Uma vez por dia, sem baixar à toa.** Cada arquivo é conferido com GET
-//! condicional (a CVM responde 304 quando nada mudou), em fluxo (o pod tem 192
-//! MiB: o `.zip` de 2 MB é lido enquanto chega e só os imóveis ficam na
-//! memória), reservado no banco para uma réplica só (`cvm_sources`) e gravado
+//! condicional (a CVM responde 304 quando nada mudou), linha a linha (o pod tem
+//! 192 MiB: o `.zip` de 2 MB vai para um arquivo temporário e só os imóveis
+//! ficam na memória), reservado no banco para uma réplica só (`cvm_sources`) e gravado
 //! numa transação curta com `pg_advisory_xact_lock`.
 //!
 //! **Fonte fora do ar não quebra nada.** A falha fica em

@@ -7,7 +7,8 @@
 //!
 //! - **CVM** (`dados.cvm.gov.br`, `Crawl-Delay: 10`, uma pausa entre os
 //!   pedidos): o registro de fundos, a carteira (CDA) do mês mais novo e os
-//!   balancetes dos últimos 24 meses, todos com GET condicional e em fluxo.
+//!   balancetes dos últimos 24 meses, todos com GET condicional (o `.zip` vai
+//!   para um arquivo temporário e é lido pelo diretório central).
 //!   São arquivos de todos os fundos: a mediana precisa do universo.
 //! - **B3**: a lista de ETFs (renda variável, renda fixa e cripto) uma vez por
 //!   dia; o detalhe (CNPJ e código de negociação) dos ETFs que alguém tem,
@@ -326,7 +327,7 @@ impl EtfDataService {
     ) -> Result<Option<Result<Read<T>, FetchError>>, StoreError>
     where
         T: Send + 'static,
-        F: FnOnce(download::ChannelReader) -> Result<T, FetchError> + Send + 'static,
+        F: FnOnce(download::Body) -> Result<T, FetchError> + Send + 'static,
     {
         let Some(state) = self.claim_source(key, now, revalidate).await? else {
             return Ok(None);

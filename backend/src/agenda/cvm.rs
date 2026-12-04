@@ -14,7 +14,7 @@
 //!   é baixado.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek};
 
 use time::Date;
 
@@ -23,7 +23,7 @@ use crate::domain::fundamentals::{fold, FilingKind};
 use crate::fundamentals::cvm::{
     csv_reader, date, entry_name, format_error, integer, text, Columns, MAX_CSV,
 };
-use crate::fundamentals::download::{FetchError, Limited};
+use crate::fundamentals::download::{FetchError, Limited, ZipEntries};
 
 /// O endereço do arquivo IPE de um ano, a partir da raiz do site.
 pub fn ipe_path(year: i32) -> String {
@@ -89,17 +89,16 @@ fn optional(value: String, limit: usize) -> Option<String> {
 /// Lê o IPE de `year` e devolve os documentos das companhias `codes` nas
 /// categorias que a Agenda guarda. Linha repetida (o arquivo repete algumas)
 /// conta uma vez.
-pub fn parse_ipe<R: Read>(
-    mut reader: R,
+pub fn parse_ipe<R: Read + Seek>(
+    reader: R,
     year: i32,
     codes: &HashSet<i32>,
 ) -> Result<Vec<CompanyDocument>, FetchError> {
     let wanted_name = format!("ipe_cia_aberta_{year}.csv");
     let mut seen = false;
     let mut found: HashMap<String, CompanyDocument> = HashMap::new();
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         if entry_name(&entry)? != wanted_name {
             continue;
         }
@@ -188,8 +187,8 @@ pub fn filing_path(kind: FilingKind, year: i32) -> String {
 
 /// Lê o índice do `.zip` de DFP ou ITR de `year` (a primeira entrada) e para:
 /// a entrega de cada documento das companhias `codes`, na versão mais alta.
-pub fn parse_receipts<R: Read>(
-    mut reader: R,
+pub fn parse_receipts<R: Read + Seek>(
+    reader: R,
     kind: FilingKind,
     year: i32,
     codes: &HashSet<i32>,
@@ -199,9 +198,8 @@ pub fn parse_receipts<R: Read>(
         FilingKind::Quarterly => "itr",
     };
     let wanted_name = format!("{prefix}_cia_aberta_{year}.csv");
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         if entry_name(&entry)? != wanted_name {
             continue;
         }
@@ -256,6 +254,7 @@ pub fn parse_receipts<R: Read>(
 mod tests {
     use super::*;
     use crate::fundamentals::cvm::fixtures::zip;
+    use std::io::Cursor;
     use time::macros::date;
 
     const IPE_HEADER: &str = "CNPJ_Companhia;Nome_Companhia;Codigo_CVM;Data_Referencia;Categoria;Tipo;Especie;Assunto;Data_Entrega;Tipo_Apresentacao;Protocolo_Entrega;Versao;Link_Download";
@@ -343,7 +342,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let bytes = zip(&[("ipe_cia_aberta_2026.csv", csv)]);
-        let found = parse_ipe(bytes.as_slice(), 2026, &codes(&[99901])).unwrap();
+        let found = parse_ipe(Cursor::new(&bytes), 2026, &codes(&[99901])).unwrap();
         let categories: Vec<DocumentCategory> = found.iter().map(|d| d.document.category).collect();
         assert_eq!(
             categories,
@@ -371,16 +370,16 @@ mod tests {
             found[1].document.title.as_deref(),
             Some("Outros Comunicados Não Considerados Fatos Relevantes")
         );
-        assert!(parse_ipe(bytes.as_slice(), 2026, &HashSet::new())
+        assert!(parse_ipe(Cursor::new(&bytes), 2026, &HashSet::new())
             .unwrap()
             .is_empty());
         // Sem o CSV do ano, ou com coluna faltando: erro, não "nada".
-        assert!(parse_ipe(bytes.as_slice(), 2025, &codes(&[99901])).is_err());
+        assert!(parse_ipe(Cursor::new(&bytes), 2025, &codes(&[99901])).is_err());
         let broken = zip(&[(
             "ipe_cia_aberta_2026.csv",
             "Codigo_CVM;Categoria\n1;x".to_owned(),
         )]);
-        assert!(parse_ipe(broken.as_slice(), 2026, &codes(&[1])).is_err());
+        assert!(parse_ipe(Cursor::new(&broken), 2026, &codes(&[1])).is_err());
     }
 
     #[test]
@@ -417,7 +416,7 @@ mod tests {
             ("itr_cia_aberta_DRE_con_2026.csv", "nao lido".to_owned()),
         ]);
         let found = parse_receipts(
-            bytes.as_slice(),
+            Cursor::new(&bytes),
             FilingKind::Quarterly,
             2026,
             &codes(&[99901]),
@@ -429,7 +428,9 @@ mod tests {
         assert_eq!(found[1].version, 2);
         assert_eq!(found[1].received_on, date!(2026 - 11 - 14));
         assert!(found[1].url.as_deref().is_some_and(|u| u.starts_with(RAD)));
-        assert!(parse_receipts(bytes.as_slice(), FilingKind::Annual, 2026, &codes(&[1])).is_err());
+        assert!(
+            parse_receipts(Cursor::new(&bytes), FilingKind::Annual, 2026, &codes(&[1])).is_err()
+        );
         assert_eq!(
             filing_path(FilingKind::Annual, 2025),
             "/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_2025.zip"

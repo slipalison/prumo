@@ -16,14 +16,14 @@
 //! compactado (57 MB aberto); o FCA, 360 KB.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::str::FromStr;
 
 use rust_decimal::Decimal;
 use time::Date;
 
 use super::cvm::{csv_reader, date, entry_name, format_error, integer, text, Columns, MAX_CSV};
-use super::download::{FetchError, Limited};
+use super::download::{FetchError, Limited, ZipEntries};
 use crate::domain::fund_issuer::cnpj_digits;
 use crate::domain::fundamentals::{fold, look_through, Position, ShareKind, ShareholderRow};
 
@@ -150,8 +150,8 @@ impl FormColumns {
 /// `holders` (CNPJ só com dígitos), as posições delas nas investidas (as
 /// declaradas neste arquivo e as `known_investees`) e o capital emitido das
 /// holdings e das investidas.
-pub fn parse_reference_form<R: Read>(
-    mut reader: R,
+pub fn parse_reference_form<R: Read + Seek>(
+    reader: R,
     year: i32,
     holders: &HashSet<String>,
     known_investees: &HashSet<String>,
@@ -163,9 +163,8 @@ pub fn parse_reference_form<R: Read>(
     let mut stakes: Newest<DeclaredStake> = Newest::new();
     let mut shareholders: Newest<ShareholderRow> = Newest::new();
     let mut seen = (false, false, false);
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         let name = entry_name(&entry)?;
         if name == capital_name {
             seen.0 = true;
@@ -405,16 +404,15 @@ fn valid_ticker(ticker: &str) -> bool {
 
 /// Lê o FCA de `year`: os códigos de negociação em bolsa, ainda negociados,
 /// de cada companhia (ações ON, PN e units), da versão mais nova.
-pub fn parse_registration_form<R: Read>(
-    mut reader: R,
+pub fn parse_registration_form<R: Read + Seek>(
+    reader: R,
     year: i32,
 ) -> Result<Vec<TickerRow>, FetchError> {
     let wanted = format!("fca_cia_aberta_valor_mobiliario_{year}.csv");
     let mut tickers: Newest<TickerRow> = Newest::new();
     let mut seen = false;
-    while let Some(entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(entry) = entries.next_entry().map_err(format_error)? {
         if entry_name(&entry)? != wanted {
             continue;
         }
@@ -485,6 +483,7 @@ mod tests {
     use super::super::cvm::fixtures::zip;
     use super::*;
     use rust_decimal_macros::dec;
+    use std::io::Cursor;
     use time::macros::date;
 
     const CAPITAL_HEADER: &str = "CNPJ_Companhia;Data_Referencia;Versao;ID_Documento;Nome_Companhia;ID_Capital_Social;Tipo_Capital;Data_Autorizacao_Aprovacao;Valor_Capital;Prazo_Integralizacao;Quantidade_Acoes_Ordinarias;Quantidade_Acoes_Preferenciais;Quantidade_Total_Acoes";
@@ -595,7 +594,7 @@ mod tests {
     #[test]
     fn the_stakes_positions_and_capital_of_a_holding() {
         let form = parse_reference_form(
-            reference_zip().as_slice(),
+            Cursor::new(reference_zip()),
             2026,
             &holders(),
             &HashSet::new(),
@@ -635,7 +634,7 @@ mod tests {
     fn a_known_investee_is_read_even_without_a_stake_in_this_file() {
         let known: HashSet<String> = ["66666666000166".to_owned()].into_iter().collect();
         let form =
-            parse_reference_form(reference_zip().as_slice(), 2026, &holders(), &known).unwrap();
+            parse_reference_form(Cursor::new(reference_zip()), 2026, &holders(), &known).unwrap();
         assert!(form
             .positions
             .iter()
@@ -648,10 +647,16 @@ mod tests {
             "fre_cia_aberta_capital_social_2026.csv",
             CAPITAL_HEADER.to_owned(),
         )]);
-        assert!(parse_reference_form(bytes.as_slice(), 2026, &holders(), &HashSet::new()).is_err());
         assert!(
-            parse_reference_form(&b"nao e zip"[..], 2026, &holders(), &HashSet::new()).is_err()
+            parse_reference_form(Cursor::new(&bytes), 2026, &holders(), &HashSet::new()).is_err()
         );
+        assert!(parse_reference_form(
+            Cursor::new(&b"nao e zip"[..]),
+            2026,
+            &holders(),
+            &HashSet::new()
+        )
+        .is_err());
     }
 
     #[test]
@@ -668,7 +673,7 @@ mod tests {
         ]
         .join("\r\n");
         let bytes = zip(&[("fca_cia_aberta_valor_mobiliario_2026.csv", rows)]);
-        let list = parse_registration_form(bytes.as_slice(), 2026).unwrap();
+        let list = parse_registration_form(Cursor::new(&bytes), 2026).unwrap();
         let of = |cnpj: &str| -> Vec<(String, ShareKind)> {
             list.iter()
                 .filter(|t| t.cnpj == cnpj_digits(cnpj))
@@ -686,7 +691,7 @@ mod tests {
         // Sem código em bolsa: uma linha vazia, para apagar a lista velha.
         assert_eq!(of(MIDDLE), vec![(String::new(), ShareKind::Common)]);
         assert!(
-            parse_registration_form(zip(&[("outro.csv", "x".to_owned())]).as_slice(), 2026)
+            parse_registration_form(Cursor::new(zip(&[("outro.csv", "x".to_owned())])), 2026)
                 .is_err()
         );
     }

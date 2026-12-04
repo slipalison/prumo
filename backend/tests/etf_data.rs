@@ -1,6 +1,6 @@
 //! Os dados de ETF contra fontes falsas (wiremock com arquivos no formato real
-//! da CVM e da SEC, a lista da B3 e os preços em memória) e um Postgres de
-//! verdade: a volta lê a CVM em fluxo, guarda a carteira, o balancete e a
+//! da CVM e da SEC, zip com data descriptor como o da SEC; a lista da B3 e os
+//! preços em memória) e um Postgres de verdade: a volta lê a CVM, guarda a carteira, o balancete e a
 //! diferença para o índice, calcula a mediana e as regras respondem; a fonte
 //! que falha fica registrada sem derrubar as outras; sem `SEC_USER_AGENT` nada
 //! vai à SEC e as regras dos EUA dizem por quê; com ele, o N-CEN, o
@@ -44,10 +44,14 @@ const NOW: OffsetDateTime = datetime!(2026-12-03 12:00 UTC);
 const UA: &str = "Pessoa Ficticia contato@exemplo.invalid";
 const CNPJ: &str = "11111111000191";
 
+/// O zip como a SEC publica: escrito em fluxo, com o tamanho de cada entrada
+/// só no *data descriptor*, depois dos dados (bit 3 das flags; o cabeçalho
+/// local leva tamanho zero). A leitura em fluxo do crate `zip` recusa esse
+/// arquivo ("The file length is not available in the local header").
 fn zip(files: &[(&str, String)]) -> Vec<u8> {
-    let mut out = std::io::Cursor::new(Vec::new());
+    let mut out = Vec::new();
     {
-        let mut writer = zip::ZipWriter::new(&mut out);
+        let mut writer = zip::ZipWriter::new_stream(&mut out);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in files {
@@ -56,7 +60,10 @@ fn zip(files: &[(&str, String)]) -> Vec<u8> {
         }
         writer.finish().unwrap();
     }
-    out.into_inner()
+    // A primeira entrada usa data descriptor, como o arquivo real.
+    assert_eq!(&out[..4], b"PK");
+    assert_ne!(u16::from_le_bytes([out[6], out[7]]) & 0x0008, 0);
+    out
 }
 
 // -- CVM ----------------------------------------------------------------------

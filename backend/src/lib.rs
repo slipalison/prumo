@@ -305,7 +305,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         .spawn(news::CHECK_EVERY);
     }
     // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
-    // fundamentos (uma conferência por dia, GET condicional, em fluxo).
+    // fundamentos (uma conferência por dia, GET condicional).
     if config.fundamentals_enabled {
         Arc::new(PropertiesService::new(store.clone(), http.clone()))
             .spawn(fund_properties::CHECK_EVERY);

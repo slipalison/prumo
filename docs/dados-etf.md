@@ -23,12 +23,18 @@ Nenhum host novo: todos já estão na lista de saída (`deploy/values.yaml`).
 | PTAX de venda | já guardada pelo Prumo (`api.bcb.gov.br`, série SGS 1) | diária | — |
 | Fundos da SEC | `www.sec.gov/files/company_tickers_mf.json` | diária | 1×/dia |
 | N-CEN | `www.sec.gov/files/dera/data/form-n-cen-data-sets/AAAAqT_ncen.zip` (`SUBMISSION.tsv`, `FUND_REPORTED_INFO.tsv`) | trimestral | os 4 últimos trimestres; o mais novo 1×/dia, os outros 1×/semana |
-| Risk/Return | `www.sec.gov/files/dera/data/mutual-fund-prospectus-risk/return-summary-data-sets/AAAAqT_rr1.zip` (`sub.tsv`, `num.tsv`) | trimestral | como o N-CEN; a leitura para depois do `num.tsv` (o `txt.tsv`, 190 MB, não é baixado) |
+| Risk/Return | `www.sec.gov/files/dera/data/mutual-fund-prospectus-risk/return-summary-data-sets/AAAAqT_rr1.zip` (`sub.tsv`, `num.tsv`) | trimestral | como o N-CEN; ~37 MB compactado, escrito em fluxo (o tamanho de cada entrada só no *data descriptor*); o `txt.tsv` (~210 MB aberto) não é descompactado |
 | N-PORT | `www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={série}&type=NPORT-P&output=atom` e `www.sec.gov/Archives/edgar/data/{cik}/{envio}/primary_doc.xml` | trimestral (público 60 dias depois) | séries de alguém, 1×/semana |
 
-Os arquivos da CVM e os trimestrais da SEC são lidos **em fluxo** (o zip
-entrada por entrada, o CSV linha por linha) e só o que interessa fica em
-memória. A CVM pede `Crawl-Delay: 10`: a tarefa espera 10 s entre dois
+Os arquivos da CVM e os trimestrais da SEC vão inteiros (até 256 MiB) para um
+arquivo temporário anônimo no `/tmp` do pod (que o sistema apaga ao fechar) e o
+`.zip` é lido pelo **diretório central**, entrada a entrada, com o CSV linha
+por linha: só o que interessa fica em memória. Não se lê o `.zip` em fluxo: o
+Risk/Return da SEC é escrito em fluxo e põe o tamanho de cada entrada num
+*data descriptor* depois dos dados (bit 3 das flags, medido no `2025q4_rr1.zip`
+de 04/12/2026), e a leitura em fluxo do crate `zip` recusa ("The file length is
+not available in the local header"). Os zips da CVM e o N-CEN trazem o tamanho
+no cabeçalho local hoje; o diretório central serve aos dois jeitos. A CVM pede `Crawl-Delay: 10`: a tarefa espera 10 s entre dois
 pedidos e faz no máximo 8 por volta (de 15 em 15 minutos).
 
 "De alguém" = um ativo de alguma carteira, um papel seguido ou um ETF aberto

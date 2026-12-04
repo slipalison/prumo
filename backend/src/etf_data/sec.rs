@@ -8,12 +8,14 @@
 //!   desvio para o índice, em %);
 //! - `files/dera/data/mutual-fund-prospectus-risk/return-summary-data-sets/{ano}q{t}_rr1.zip`
 //!   (trimestral): `sub.tsv` (data de entrega) e `num.tsv` (taxa e giro do
-//!   prospecto). O `txt.tsv` (190 MB) vem depois e não é baixado;
+//!   prospecto). O zip é escrito em fluxo (o tamanho de cada entrada num
+//!   *data descriptor*), por isso é lido pelo diretório central; o `txt.tsv`
+//!   (~210 MB aberto) não é aberto;
 //! - o N-PORT de cada série: o feed atom do `browse-edgar` dá o número do
 //!   envio mais novo e o `primary_doc.xml` dá a carteira.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::str::FromStr;
 
 use quick_xml::events::Event;
@@ -22,7 +24,7 @@ use rust_decimal::Decimal;
 use time::Date;
 
 use crate::domain::etf_metrics::NportPosition;
-use crate::fundamentals::download::{FetchError, Limited};
+use crate::fundamentals::download::{FetchError, Limited, ZipEntries};
 
 /// O maior TSV aberto aceito (o `num.tsv` do Risk/Return tem ~45 MB).
 const MAX_TSV: u64 = 512 * 1024 * 1024;
@@ -227,17 +229,16 @@ fn compact_date(value: &str) -> Option<Date> {
 }
 
 /// Uma entrada do zip pelo nome: lê até achar `wanted` (na ordem do arquivo),
-/// chamando `read` para cada uma, e para quando todas foram lidas (o resto do
-/// arquivo não é baixado).
-fn read_entries<R: Read>(
-    mut reader: R,
+/// chamando `read` para cada uma, e para quando todas foram lidas (as outras
+/// entradas, como o `txt.tsv` do Risk/Return, não são abertas).
+fn read_entries<R: Read + Seek>(
+    reader: R,
     wanted: &[&str],
     mut read: impl FnMut(&str, &mut dyn Read) -> Result<(), FetchError>,
 ) -> Result<(), FetchError> {
     let mut left: HashSet<&str> = wanted.iter().copied().collect();
-    while let Some(mut entry) =
-        zip::read::read_zipfile_from_stream(&mut reader).map_err(format_error)?
-    {
+    let mut entries = ZipEntries::new(reader).map_err(format_error)?;
+    while let Some(mut entry) = entries.next_entry().map_err(format_error)? {
         let name = entry.name().map(|n| n.into_owned()).map_err(format_error)?;
         if let Some(found) = wanted.iter().find(|w| name.eq_ignore_ascii_case(w)) {
             left.remove(found);
@@ -278,7 +279,7 @@ const NCEN_FUNDS: &str = "FUND_REPORTED_INFO.tsv";
 
 /// O N-CEN de um trimestre: o mais novo de cada série (pela data do
 /// relatório). Os percentuais vêm em % (−0,02 = −0,02%) e viram fração.
-pub fn parse_ncen<R: Read>(reader: R) -> Result<Vec<NcenFund>, FetchError> {
+pub fn parse_ncen<R: Read + Seek>(reader: R) -> Result<Vec<NcenFund>, FetchError> {
     let mut reports: HashMap<String, Date> = HashMap::new();
     let mut funds: HashMap<String, NcenFund> = HashMap::new();
     read_entries(reader, &[NCEN_SUBMISSION, NCEN_FUNDS], |name, entry| {
@@ -370,7 +371,7 @@ const RR_NUM: &str = "num.tsv";
 
 /// O Risk/Return de um trimestre: o número mais novo (pela entrega e depois
 /// pela data do período) de cada série, classe e tag.
-pub fn parse_rr<R: Read>(reader: R) -> Result<Vec<RrFact>, FetchError> {
+pub fn parse_rr<R: Read + Seek>(reader: R) -> Result<Vec<RrFact>, FetchError> {
     let mut filed: HashMap<String, Date> = HashMap::new();
     let mut facts: HashMap<(String, String, String), RrFact> = HashMap::new();
     read_entries(reader, &[RR_SUB, RR_NUM], |name, entry| {
@@ -688,6 +689,7 @@ mod tests {
     use super::*;
     use crate::fundamentals::cvm::fixtures::zip;
     use rust_decimal_macros::dec;
+    use std::io::Cursor;
     use time::macros::date;
 
     #[test]
@@ -740,7 +742,7 @@ mod tests {
 
     #[test]
     fn ncen_keeps_the_newest_report_of_each_series_in_fractions() {
-        let funds = parse_ncen(ncen_zip().as_slice()).unwrap();
+        let funds = parse_ncen(Cursor::new(ncen_zip())).unwrap();
         assert_eq!(funds.len(), 2);
         let ivv = &funds[1];
         assert_eq!(ivv.series_id, "S000004310");
@@ -762,7 +764,7 @@ mod tests {
     fn ncen_without_the_tables_is_a_format_error() {
         let only_meta = zip(&[("ncen_metadata.json", "{}".to_owned())]);
         assert!(matches!(
-            parse_ncen(only_meta.as_slice()),
+            parse_ncen(Cursor::new(&only_meta)),
             Err(FetchError::Format(_))
         ));
         let no_column = zip(&[
@@ -770,7 +772,7 @@ mod tests {
             ("FUND_REPORTED_INFO.tsv", "X\n".to_owned()),
         ]);
         assert!(matches!(
-            parse_ncen(no_column.as_slice()),
+            parse_ncen(Cursor::new(&no_column)),
             Err(FetchError::Format(_))
         ));
     }
@@ -793,9 +795,20 @@ mod tests {
         ])
     }
 
+    /// Com o arquivo real da SEC, baixado à parte (nunca no repositório):
+    /// `PRUMO_SEC_RR_ZIP=/caminho/2025q4_rr1.zip cargo test real_rr -- --ignored`.
+    #[test]
+    #[ignore = "precisa do arquivo real da SEC em PRUMO_SEC_RR_ZIP"]
+    fn the_real_rr_file_reads() {
+        let path = std::env::var("PRUMO_SEC_RR_ZIP").unwrap();
+        let facts = parse_rr(std::fs::File::open(path).unwrap()).unwrap();
+        assert!(!facts.is_empty());
+        println!("{} fatos do Risk/Return", facts.len());
+    }
+
     #[test]
     fn rr_keeps_the_newest_fee_and_turnover() {
-        let facts = parse_rr(rr_zip().as_slice()).unwrap();
+        let facts = parse_rr(Cursor::new(rr_zip())).unwrap();
         assert_eq!(facts.len(), 2, "{facts:?}");
         let fee = facts
             .iter()

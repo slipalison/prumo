@@ -41,7 +41,7 @@ type Failure = Box<dyn Error + Send + Sync>;
 async fn cvm_file<T, F>(http: &reqwest::Client, path: &str, parse: F) -> Result<Option<T>, Failure>
 where
     T: Send + 'static,
-    F: FnOnce(download::ChannelReader) -> Result<T, FetchError> + Send + 'static,
+    F: FnOnce(download::Body) -> Result<T, FetchError> + Send + 'static,
 {
     tokio::time::sleep(CVM_PAUSE).await;
     match download::open(http, &format!("{CVM}{path}"), None).await {

@@ -75,8 +75,10 @@ O índice de cada `.zip` de ITR e DFP tem uma linha por documento entregue:
 O evento "Resultado" é o `DT_RECEB` (o dia em que o ITR ou a DFP chegou à CVM),
 na versão mais alta, com o `LINK_DOC`. É a fonte certa: o IPE também tem
 "Demonstrações Financeiras Intermediárias", mas só de um terço das companhias.
-Ler só o índice corta o download: o leitor em fluxo para na primeira entrada e
-a conexão fecha (`fundamentals::download`).
+O `.zip` vem inteiro para um arquivo temporário (`fundamentals::download`: o
+zip escrito em fluxo, com *data descriptor*, não se lê em fluxo) e só o índice
+é descompactado; a conferência diária é um GET condicional (304 sem corpo
+quando nada mudou).
 
 ### O Fundos.NET
 

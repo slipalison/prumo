@@ -93,7 +93,7 @@ impl SecClient {
         *last = Some(Instant::now());
     }
 
-    /// Abre `url` para ler em fluxo (os arquivos trimestrais grandes),
+    /// Abre `url` para baixar o corpo (os arquivos trimestrais grandes),
     /// condicional quando há `known`, na mesma vez e com o mesmo `User-Agent`.
     pub async fn open(&self, url: &str, known: Option<&Validators>) -> Result<Opened, FetchError> {
         self.throttle().await;

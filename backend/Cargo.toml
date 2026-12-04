@@ -42,6 +42,10 @@ rust_decimal = { version = "1", features = ["serde-with-float", "maths"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "time", "rust_decimal"] }
+# O .zip baixado vai para um arquivo temporario anonimo (o /tmp do pod), que
+# o sistema apaga ao fechar: o ZipArchive precisa de Seek para ler o diretorio
+# central (o zip com data descriptor nao se le em fluxo).
+tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net"] }
