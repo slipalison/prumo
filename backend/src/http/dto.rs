@@ -196,6 +196,10 @@ pub struct QuestionPatchRequest {
 pub struct PlanRequest {
     #[serde(deserialize_with = "decimal")]
     pub amount: Decimal,
+    /// A estratégia (`docs/estrategias.md`); ausente = pela meta da carteira,
+    /// o plano de sempre.
+    #[serde(default)]
+    pub strategy: Option<super::strategy::StrategyRequest>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -218,6 +222,10 @@ pub struct ContributionRequest {
     #[serde(default, deserialize_with = "optional_decimal")]
     pub cash_used: Option<Decimal>,
     pub items: Vec<ContributionItemRequest>,
+    /// A estratégia escolhida no Aportar; o servidor calcula o antes e o
+    /// depois e grava junto.
+    #[serde(default)]
+    pub strategy: Option<super::strategy::StrategyRequest>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -833,6 +841,9 @@ pub struct ContributionDto {
     #[serde(with = "decimal_out")]
     pub invested: Decimal,
     pub items: Vec<ContributionItemDto>,
+    /// A estratégia registrada, com a distância da meta e o objetivo antes e
+    /// depois; `null` no aporte sem estratégia registrada.
+    pub strategy: Option<super::strategy::ContributionStrategyDto>,
 }
 
 impl From<&Contribution> for ContributionDto {
@@ -845,6 +856,10 @@ impl From<&Contribution> for ContributionDto {
             cash_used: c.cash_used,
             invested: c.items.iter().map(|i| i.value).sum(),
             items: c.items.iter().map(ContributionItemDto::from).collect(),
+            strategy: c
+                .strategy
+                .as_ref()
+                .map(super::strategy::ContributionStrategyDto::from),
         }
     }
 }

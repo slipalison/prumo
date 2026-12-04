@@ -1,0 +1,498 @@
+//! Os exemplos do § 3.7 da proposta (o rendimento do cenário) e as
+//! propriedades do § 6.3. Valores fictícios; janelas da mais nova para a mais
+//! velha.
+
+use super::*;
+use rust_decimal_macros::dec;
+use time::macros::date;
+
+const TODAY: Date = date!(2026 - 12 - 04);
+
+/// Um provento no meio da janela `k` (100 dias depois do começo dela).
+fn mid(k: usize) -> Date {
+    TODAY - Duration::days(TRAILING_DAYS * k as i64 + 100)
+}
+
+fn payout(ex_date: Date, gross: Decimal, kind: IncomeKind) -> Payout {
+    Payout {
+        ex_date,
+        pay_date: None,
+        gross,
+        kind,
+    }
+}
+
+/// O histórico do Yahoo com `windows` inteiras: um provento no meio de cada
+/// janela que pagou e um centavo no meio da janela seguinte à mais velha,
+/// para ela ser a primeira data conhecida (e a janela dele não ser inteira).
+fn history(windows: &[Decimal]) -> Vec<Payout> {
+    let mut out: Vec<Payout> = windows
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| **g > Decimal::ZERO)
+        .map(|(k, g)| payout(mid(k), *g, IncomeKind::Dividend))
+        .collect();
+    out.push(payout(mid(windows.len()), dec!(0.01), IncomeKind::Dividend));
+    out
+}
+
+fn yahoo(windows: &[Decimal], origin: TaxOrigin) -> ScenarioIncome {
+    let history = history(windows);
+    scenario(
+        Sources {
+            labeled: None,
+            history: Some(&history),
+        },
+        origin,
+        TODAY,
+    )
+    .unwrap()
+}
+
+fn yield_percent(per_unit: Decimal, price: Decimal) -> Decimal {
+    (per_unit / price * dec!(100)).round_dp(2)
+}
+
+#[test]
+fn scenario_yield_is_the_mean_of_up_to_five_windows() {
+    let s = yahoo(
+        &[dec!(1.10), dec!(1.05), dec!(1.00), dec!(0.95), dec!(0.90)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(dec!(1.00)));
+    assert_eq!(s.count, 5);
+    assert_eq!(yield_percent(s.unit.unwrap(), dec!(12.50)), dec!(8.00));
+    assert_eq!(yield_percent(s.unit_12m, dec!(12.50)), dec!(8.80));
+    assert_eq!(s.marks, vec![Mark::Rising]);
+}
+
+#[test]
+fn a_cut_is_marked_and_the_mean_stays() {
+    let s = yahoo(
+        &[dec!(0.60), dec!(0.90), dec!(1.10), dec!(1.20), dec!(1.30)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(dec!(1.02)));
+    assert_eq!(yield_percent(s.unit.unwrap(), dec!(10)), dec!(10.20));
+    assert_eq!(yield_percent(s.unit_12m, dec!(10)), dec!(6.00));
+    assert_eq!(
+        s.marks,
+        vec![
+            Mark::Cut {
+                percent: dec!(-46.67)
+            },
+            Mark::Falling
+        ]
+    );
+}
+
+#[test]
+fn a_jump_is_marked() {
+    let s = yahoo(
+        &[dec!(1.10), dec!(0.60), dec!(0.60), dec!(0.60), dec!(0.60)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(dec!(0.70)));
+    assert_eq!(yield_percent(s.unit_12m, dec!(10)), dec!(11.00));
+    assert_eq!(
+        s.marks,
+        vec![Mark::Grew {
+            percent: dec!(83.33)
+        }]
+    );
+}
+
+#[test]
+fn short_history_averages_what_exists() {
+    let s = yahoo(&[dec!(1.10), dec!(1.00), dec!(0.90)], TaxOrigin::BrazilReit);
+    assert_eq!(s.unit, Some(dec!(1.00)));
+    assert_eq!(s.count, 3);
+    assert!(s.marks.contains(&Mark::ShortHistory { years: 3 }));
+    assert!(s.marks.contains(&Mark::Rising));
+    assert_eq!(s.windows[3], None, "janela antes do primeiro provento");
+}
+
+#[test]
+fn one_whole_window_is_the_twelve_months() {
+    // Paga há mais de 12 e menos de 24 meses.
+    let history = vec![
+        payout(mid(0), dec!(1.10), IncomeKind::Dividend),
+        payout(
+            TODAY - Duration::days(400),
+            dec!(0.50),
+            IncomeKind::Dividend,
+        ),
+    ];
+    let s = scenario(
+        Sources {
+            labeled: None,
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.unit, Some(dec!(1.10)));
+    assert_eq!(s.count, 1);
+    assert_eq!(s.marks, vec![Mark::ShortHistory { years: 1 }]);
+}
+
+#[test]
+fn under_a_year_is_out_of_the_yield() {
+    let history = vec![payout(
+        TODAY - Duration::days(200),
+        dec!(0.50),
+        IncomeKind::Dividend,
+    )];
+    let s = scenario(
+        Sources {
+            labeled: None,
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.unit, None);
+    assert_eq!(s.count, 0);
+    assert_eq!(s.marks, vec![Mark::InsufficientHistory]);
+    assert_eq!(s.months, [Decimal::ZERO; 12]);
+    // Os 12 meses continuam ao lado (é o que a Renda estima).
+    assert_eq!(s.unit_12m, dec!(0.50));
+}
+
+#[test]
+fn stopped_paying_counts_zero() {
+    let s = yahoo(
+        &[dec!(0), dec!(1.00), dec!(1.00), dec!(1.00), dec!(1.00)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(Decimal::ZERO));
+    assert_eq!(s.marks, vec![Mark::Stopped]);
+    // A média vai ao lado: 0,80.
+    assert_eq!(s.average_gross, dec!(0.80));
+}
+
+#[test]
+fn a_whole_window_without_payment_counts_zero() {
+    let s = yahoo(
+        &[dec!(1.00), dec!(1.00), dec!(1.00), dec!(0), dec!(1.00)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(dec!(0.80)));
+    assert_eq!(s.windows[3], Some(Decimal::ZERO));
+    assert_eq!(
+        s.marks,
+        vec![Mark::Grew {
+            percent: dec!(33.33)
+        }]
+    );
+}
+
+#[test]
+fn an_outlier_year_is_marked() {
+    let s = yahoo(
+        &[dec!(1.00), dec!(1.00), dec!(3.00), dec!(1.00), dec!(1.00)],
+        TaxOrigin::BrazilReit,
+    );
+    assert_eq!(s.unit, Some(dec!(1.40)));
+    assert_eq!(
+        s.marks,
+        vec![
+            Mark::Cut {
+                percent: dec!(-33.33)
+            },
+            Mark::OutlierYear { window: 2 }
+        ]
+    );
+}
+
+#[test]
+fn net_factor_uses_todays_rule_and_the_recent_mix() {
+    let labeled = vec![
+        payout(mid(0), dec!(1.20), IncomeKind::Dividend),
+        payout(mid(0) + Duration::days(30), dec!(0.80), IncomeKind::Jcp),
+    ];
+    let history = history(&[dec!(2.00); 5]);
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilStock,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.net_factor, dec!(0.93));
+    assert_eq!(s.unit, Some(dec!(1.86)));
+    assert_eq!(yield_percent(s.unit.unwrap(), dec!(30)), dec!(6.20));
+    assert_eq!(s.unit_12m, dec!(1.86));
+    assert!(s.marks.is_empty(), "{:?}", s.marks);
+    // O calendário perde o JCP no mês dele: Σ = u12.
+    assert_eq!(s.months_12m.iter().copied().sum::<Decimal>(), dec!(1.86));
+}
+
+#[test]
+fn a_stock_without_labels_counts_jcp_on_everything() {
+    let s = yahoo(&[dec!(2.00); 5], TaxOrigin::BrazilStock);
+    assert_eq!(s.net_factor, dec!(0.825));
+    assert!(s.marks.contains(&Mark::TaxCompositionUnknown));
+    let us = yahoo(&[dec!(2.00); 5], TaxOrigin::UsEquity);
+    assert_eq!(us.unit, Some(dec!(1.40)));
+    let bdr = yahoo(&[dec!(2.00); 5], TaxOrigin::B3Other);
+    assert_eq!(bdr.unit, Some(dec!(2.00)));
+    assert!(bdr.marks.contains(&Mark::TaxNotDeducted));
+}
+
+#[test]
+fn sources_that_disagree_fall_back_to_the_recent_window() {
+    let labeled = vec![payout(mid(0), dec!(1.20), IncomeKind::ReitIncome)];
+    let history = history(&[
+        dec!(12.00),
+        dec!(11.00),
+        dec!(12.00),
+        dec!(12.50),
+        dec!(13.00),
+    ]);
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.count, 1);
+    assert_eq!(s.unit, Some(dec!(1.20)));
+    assert_eq!(yield_percent(s.unit.unwrap(), dec!(10)), dec!(12.00));
+    assert!(s.marks.contains(&Mark::SourcesDisagree {
+        yahoo: dec!(12.00),
+        b3: dec!(1.20)
+    }));
+    assert!(s.marks.contains(&Mark::ShortHistory { years: 1 }));
+}
+
+#[test]
+fn the_calendar_is_the_recent_one_scaled_to_the_mean() {
+    let history = vec![
+        payout(date!(2026 - 05 - 15), dec!(0.55), IncomeKind::Dividend),
+        payout(date!(2026 - 11 - 16), dec!(0.55), IncomeKind::Dividend),
+        payout(date!(2025 - 05 - 15), dec!(0.45), IncomeKind::Dividend),
+        payout(date!(2025 - 11 - 17), dec!(0.45), IncomeKind::Dividend),
+        // Uma janela antes, só para ela ser o começo do histórico.
+        payout(date!(2024 - 11 - 18), dec!(0.40), IncomeKind::Dividend),
+    ];
+    let s = scenario(
+        Sources {
+            labeled: None,
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!((s.unit, s.unit_12m), (Some(dec!(1.00)), dec!(1.10)));
+    assert_eq!(s.months_12m[4], dec!(0.55));
+    assert_eq!(s.months_12m[10], dec!(0.55));
+    assert_eq!(s.months[4], dec!(0.50));
+    assert_eq!(s.months[10], dec!(0.50));
+    assert_eq!(s.months.iter().copied().sum::<Decimal>(), dec!(1.00));
+}
+
+#[test]
+fn dividends_above_the_monthly_threshold_lose_ten_percent() {
+    assert_eq!(net_dividend(dec!(60000)), dec!(54000));
+    assert_eq!(net_dividend(dec!(50000)), dec!(50000));
+}
+
+#[test]
+fn amortization_stays_out_of_the_recent_window() {
+    let labeled = vec![
+        payout(mid(0), dec!(1.00), IncomeKind::ReitIncome),
+        payout(mid(0), dec!(0.40), IncomeKind::Amortization),
+    ];
+    let history = history(&[dec!(1.40), dec!(1.00), dec!(1.00), dec!(1.00), dec!(1.00)]);
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: Some(&history),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.recent_gross, dec!(1.00));
+    assert_eq!(s.unit, Some(dec!(1.00)));
+    assert!(s
+        .marks
+        .contains(&Mark::AmortizationExcluded { amount: dec!(0.40) }));
+}
+
+#[test]
+fn without_the_long_history_the_twelve_months_go() {
+    let labeled = vec![payout(mid(0), dec!(1.00), IncomeKind::ReitIncome)];
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: None,
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert_eq!(s.unit, Some(dec!(1.00)));
+    assert_eq!(
+        s.marks,
+        vec![Mark::HistoryPending, Mark::ShortHistory { years: 1 }]
+    );
+    assert!(scenario(Sources::default(), TaxOrigin::BrazilReit, TODAY).is_none());
+}
+
+#[test]
+fn a_contract_pays_what_it_says() {
+    let s = contract(&[
+        (date!(2027 - 02 - 15), dec!(10)),
+        (date!(2027 - 08 - 15), dec!(10)),
+    ]);
+    assert_eq!((s.unit, s.unit_12m), (Some(dec!(20)), dec!(20)));
+    assert_eq!(s.months[1], dec!(10));
+    assert!(s.marks.is_empty());
+}
+
+#[test]
+fn origins_follow_class_and_market() {
+    assert_eq!(
+        TaxOrigin::of(AssetClass::BrStocks, Market::B3),
+        Some(TaxOrigin::BrazilStock)
+    );
+    assert_eq!(
+        TaxOrigin::of(AssetClass::BrReits, Market::B3),
+        Some(TaxOrigin::BrazilReit)
+    );
+    assert_eq!(
+        TaxOrigin::of(AssetClass::IntlStocks, Market::B3),
+        Some(TaxOrigin::B3Other)
+    );
+    assert_eq!(
+        TaxOrigin::of(AssetClass::UsReits, Market::Us),
+        Some(TaxOrigin::UsEquity)
+    );
+    assert_eq!(TaxOrigin::of(AssetClass::Crypto, Market::Crypto), None);
+    for mark in [
+        Mark::ShortHistory { years: 2 },
+        Mark::HistoryPending,
+        Mark::InsufficientHistory,
+        Mark::Stopped,
+        Mark::Cut { percent: dec!(-30) },
+        Mark::Grew { percent: dec!(30) },
+        Mark::Falling,
+        Mark::Rising,
+        Mark::OutlierYear { window: 1 },
+        Mark::SourcesDisagree {
+            yahoo: dec!(1),
+            b3: dec!(2),
+        },
+        Mark::AmortizationExcluded { amount: dec!(1) },
+        Mark::TaxCompositionUnknown,
+        Mark::TaxNotDeducted,
+    ] {
+        assert!(!mark.code().is_empty());
+    }
+}
+
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn arb_windows() -> impl Strategy<Value = Vec<Decimal>> {
+        prop::collection::vec(0u32..400, 1..=5).prop_map(|cents| {
+            cents
+                .into_iter()
+                .map(|c| Decimal::new(i64::from(c), 2))
+                .collect()
+        })
+    }
+
+    fn arb_origin() -> impl Strategy<Value = TaxOrigin> {
+        prop_oneof![
+            Just(TaxOrigin::BrazilStock),
+            Just(TaxOrigin::BrazilReit),
+            Just(TaxOrigin::UsEquity),
+            Just(TaxOrigin::B3Other),
+        ]
+    }
+
+    const EPS: Decimal = Decimal::from_parts(1, 0, 0, false, 12);
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(400))]
+
+        #[test]
+        fn the_mean_stays_between_the_windows(windows in arb_windows(), origin in arb_origin()) {
+            let s = yahoo(&windows, origin);
+            let u = s.unit.unwrap();
+            let f = s.net_factor;
+            prop_assert!(f >= Decimal::ZERO && f <= Decimal::ONE);
+            let min = windows.iter().copied().min().unwrap();
+            let max = windows.iter().copied().max().unwrap();
+            prop_assert!(min * f <= u + EPS && u <= max * f + EPS, "{min} {u} {max}");
+            // Σ do calendário = u.
+            let sum: Decimal = s.months.iter().copied().sum();
+            prop_assert!((sum - u).abs() < EPS, "{sum} != {u}");
+            // Parou ⟺ u = 0 com os 12 meses em zero.
+            prop_assert_eq!(s.has("stopped"), windows[0].is_zero());
+            prop_assert_eq!(u.is_zero(), windows[0].is_zero());
+            // Cortou e cresceu nunca juntos.
+            prop_assert!(!(s.has("cut") && s.has("grew")));
+        }
+
+        #[test]
+        fn equal_windows_have_no_divergence(value in 1u32..400, n in 1usize..=5) {
+            let windows = vec![Decimal::new(i64::from(value), 2); n];
+            let s = yahoo(&windows, TaxOrigin::BrazilReit);
+            prop_assert_eq!(s.unit, Some(s.unit_12m));
+            for code in ["cut", "grew", "falling", "rising", "outlier_year"] {
+                prop_assert!(!s.has(code), "{code}");
+            }
+        }
+
+        #[test]
+        fn shuffling_the_older_windows_keeps_the_mean(windows in arb_windows(), seed in any::<u64>()) {
+            let mut shuffled = windows.clone();
+            if shuffled.len() > 2 {
+                let tail = &mut shuffled[1..];
+                let len = tail.len();
+                tail.rotate_left((seed as usize) % len);
+                tail.swap(0, len - 1);
+            }
+            let a = yahoo(&windows, TaxOrigin::BrazilReit).unit.unwrap();
+            let b = yahoo(&shuffled, TaxOrigin::BrazilReit).unit.unwrap();
+            prop_assert!((a - b).abs() < EPS, "{a} != {b}");
+        }
+
+        #[test]
+        fn a_window_equal_to_the_mean_changes_nothing(windows in prop::collection::vec(1u32..400, 1..=4)) {
+            let windows: Vec<Decimal> = windows.into_iter().map(|c| Decimal::new(i64::from(c), 2)).collect();
+            let before = yahoo(&windows, TaxOrigin::BrazilReit).unit.unwrap();
+            let mean = windows.iter().copied().sum::<Decimal>() / Decimal::from(windows.len());
+            let mut longer = windows.clone();
+            longer.push(mean.round_dp(12));
+            let after = yahoo(&longer, TaxOrigin::BrazilReit).unit.unwrap();
+            prop_assert!((before - after).abs() < dec!(0.000000001), "{before} != {after}");
+        }
+
+        #[test]
+        fn amortization_never_enters_the_recent_window(gross in 1u32..400, amort in 1u32..400) {
+            let gross = Decimal::new(i64::from(gross), 2);
+            let labeled = vec![payout(mid(0), gross, IncomeKind::ReitIncome)];
+            let mut with = labeled.clone();
+            with.push(payout(mid(0), Decimal::new(i64::from(amort), 2), IncomeKind::Amortization));
+            let sources = |l: &[Payout]| scenario(Sources { labeled: Some(l), history: None }, TaxOrigin::BrazilReit, TODAY).unwrap();
+            let (a, b) = (sources(&labeled), sources(&with));
+            prop_assert_eq!(a.recent_gross, b.recent_gross);
+            prop_assert_eq!(a.unit, b.unit);
+            prop_assert!(b.has("amortization_excluded"));
+        }
+    }
+}

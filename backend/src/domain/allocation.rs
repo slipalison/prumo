@@ -73,6 +73,10 @@ pub struct Holding {
     /// Acima dele, ou com o método escolhido sem valor, o ativo fica fora deste
     /// aporte.
     pub ceiling: Ceiling,
+    /// Fora desta estratégia (`docs/alocacao.md`, "Estratégias"): não recebe
+    /// e ocupa o espaço dele na classe, como o que está acima do teto. O
+    /// motor de sempre manda `false` em todos.
+    pub excluded: bool,
 }
 
 impl Holding {
@@ -125,9 +129,10 @@ impl Holding {
         self.rated() && self.price().is_some()
     }
 
-    /// Recebe neste aporte: tem fatia e o teto não o tira.
+    /// Recebe neste aporte: tem fatia, o teto não o tira e não está fora da
+    /// estratégia.
     fn is_eligible(&self) -> bool {
-        self.has_slice() && !self.blocked_by_ceiling()
+        self.has_slice() && !self.blocked_by_ceiling() && !self.excluded
     }
 }
 
@@ -204,6 +209,8 @@ pub enum BlockReason {
     CeilingUnavailable,
     /// Os ativos que receberiam já estão no limite de concentração.
     ConcentrationLimit,
+    /// Os ativos que receberiam estão fora da estratégia escolhida.
+    Excluded,
 }
 
 impl BlockReason {
@@ -216,6 +223,7 @@ impl BlockReason {
             BlockReason::AboveCeiling => "above_ceiling",
             BlockReason::CeilingUnavailable => "ceiling_unavailable",
             BlockReason::ConcentrationLimit => "concentration_limit",
+            BlockReason::Excluded => "excluded",
         }
     }
 }
@@ -349,19 +357,80 @@ impl ClassState {
     }
 }
 
-/// Calcula o plano de compra para `amount` reais.
-pub fn plan(amount: Decimal, targets: Targets, holdings: &[Holding], limits: Limits) -> Plan {
-    let amount = floor_cents(amount.max(Decimal::ZERO));
+/// O que os passos 1 a 4 decidem, antes de virar unidade.
+struct Steps {
+    total: Decimal,
+    asset_cap: Option<Decimal>,
+    classes: [ClassState; 7],
+    /// O que ficou sem destino entre as classes, sem arredondar.
+    unallocated: Decimal,
+    desired: Vec<Decimal>,
+    at_limit: Vec<usize>,
+}
+
+/// Os passos 1 a 4 para `amount` reais: a meta de cada classe em `N`, a
+/// divisão entre as classes e, dentro de cada uma, quanto cada ativo deveria
+/// receber.
+fn steps(amount: Decimal, targets: Targets, holdings: &[Holding], limits: Limits) -> Steps {
     let total: Decimal = holdings.iter().map(|h| h.value).sum();
     let grand_total = total + amount;
     // O limite de concentração em reais: a fatia máxima de um ativo em `N`.
     let asset_cap = limits
         .max_asset_bp
         .map(|bp| grand_total * Decimal::from(bp) / Decimal::from(FULL_BP));
-
     let mut classes = class_states(targets, holdings, grand_total, asset_cap);
-    let unallocated = round_cents(split_between_classes(amount, &mut classes).max(Decimal::ZERO));
+    let unallocated = split_between_classes(amount, &mut classes).max(Decimal::ZERO);
     let (desired, at_limit) = desired_values(&classes, holdings, asset_cap);
+    Steps {
+        total,
+        asset_cap,
+        classes,
+        unallocated,
+        desired,
+        at_limit,
+    }
+}
+
+/// O que o motor quer pôr em cada ativo, antes do arredondamento em unidades
+/// (passos 1 a 4): `per_holding` na ordem de `holdings`, e `unallocated`, o
+/// que não foi para ativo nenhum. `Σ per_holding + unallocated = amount`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Desired {
+    pub per_holding: Vec<Decimal>,
+    pub unallocated: Decimal,
+}
+
+/// Os passos 1 a 4 do plano, sem o arredondamento em cotas: contínuo e, sem
+/// limite de concentração, monótono no aporte. É o que as estratégias usam
+/// para procurar o capital que leva a um objetivo (`domain::strategy`); o
+/// plano que o Aportar mostra continua sendo o [`plan`], com unidades inteiras.
+pub fn desired_allocation(
+    amount: Decimal,
+    targets: Targets,
+    holdings: &[Holding],
+    limits: Limits,
+) -> Desired {
+    let amount = amount.max(Decimal::ZERO);
+    let Steps { desired, .. } = steps(amount, targets, holdings, limits);
+    let given: Decimal = desired.iter().copied().sum();
+    Desired {
+        per_holding: desired,
+        unallocated: amount - given,
+    }
+}
+
+/// Calcula o plano de compra para `amount` reais.
+pub fn plan(amount: Decimal, targets: Targets, holdings: &[Holding], limits: Limits) -> Plan {
+    let amount = floor_cents(amount.max(Decimal::ZERO));
+    let Steps {
+        total,
+        asset_cap,
+        classes,
+        unallocated,
+        desired,
+        at_limit,
+    } = steps(amount, targets, holdings, limits);
+    let unallocated = round_cents(unallocated);
     let (planned_qty, planned_value) = buyable(holdings, &desired);
 
     // Passo 6: o troco do arredondamento.
@@ -931,6 +1000,9 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             } else if state.candidates {
                 // Tem quem receberia, mas todos já estão no limite.
                 BlockReason::ConcentrationLimit
+            } else if members.iter().any(|h| h.has_slice() && h.excluded) {
+                // Quem receberia está fora da estratégia escolhida.
+                BlockReason::Excluded
             } else if members
                 .iter()
                 .any(|h| h.rated() && h.price().is_some() && h.ceiling_unavailable().is_some())
@@ -954,7 +1026,10 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             });
         }
     }
-    for holding in holdings.iter().filter(|h| h.rated()) {
+    // Quem está fora da estratégia não gera aviso de ativo: não ia receber
+    // nesta estratégia de qualquer jeito.
+    let in_strategy = || holdings.iter().filter(|h| !h.excluded);
+    for holding in in_strategy().filter(|h| h.rated()) {
         match (holding.ceiling, holding.price()) {
             (Ceiling::Price { source, value }, Some(price)) if price > value => {
                 out.push(Notice::AssetAboveCeiling {
@@ -976,8 +1051,7 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             _ => {}
         }
     }
-    let without_price: Vec<String> = holdings
-        .iter()
+    let without_price: Vec<String> = in_strategy()
         .filter(|h| h.price().is_none())
         .map(|h| h.label.clone())
         .collect();
@@ -986,8 +1060,7 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
             labels: without_price,
         });
     }
-    let without_score: Vec<String> = holdings
-        .iter()
+    let without_score: Vec<String> = in_strategy()
         .filter(|h| h.price().is_some() && h.score.is_none())
         .map(|h| h.label.clone())
         .collect();
@@ -1005,7 +1078,7 @@ fn notices(targets: Targets, classes: &[ClassState; 7], holdings: &[Holding]) ->
 fn negative_score_notice(holdings: &[Holding]) -> Option<Notice> {
     let labels: Vec<String> = holdings
         .iter()
-        .filter(|h| h.negative_score())
+        .filter(|h| h.negative_score() && !h.excluded)
         .map(|h| h.label.clone())
         .collect();
     (!labels.is_empty()).then_some(Notice::AssetsWithNegativeScore { labels })
@@ -1110,6 +1183,7 @@ mod tests {
             unit: class.native_market().unit_kind(),
             score: Some(score),
             ceiling: Ceiling::None,
+            excluded: false,
         }
     }
 
@@ -2360,6 +2434,110 @@ mod tests {
                     plan(amount, targets, &holdings, Limits::default()),
                     legacy::plan(amount, targets, &holdings)
                 );
+            }
+
+            /// Quem está fora da estratégia nunca recebe, e ocupa o espaço dele
+            /// na classe exatamente como um ativo sem nota: itens, classes e
+            /// dinheiro saem iguais (só os avisos mudam).
+            #[test]
+            fn an_excluded_asset_never_receives_and_keeps_its_space(
+                holdings in prop::collection::vec(arb_holding_with_ceiling(), 1..12),
+                targets in arb_targets(),
+                limits in arb_limits(),
+                amount_cents in 0u32..10_000_000,
+                picks in prop::collection::vec(any::<bool>(), 12),
+            ) {
+                let amount = Decimal::new(i64::from(amount_cents), 2);
+                let excluded: Vec<Holding> = holdings
+                    .iter()
+                    .zip(&picks)
+                    .map(|(h, pick)| Holding { excluded: *pick, ..h.clone() })
+                    .collect();
+                let with = plan(amount, targets, &excluded, limits);
+                assert_common_invariants(&with, targets, &excluded, amount)?;
+                for item in &with.items {
+                    let h = excluded.iter().find(|h| h.asset_id == item.asset_id).expect("item de um ativo");
+                    prop_assert!(!h.excluded, "{} fora da estrategia recebeu", h.label);
+                }
+                let desired = desired_allocation(amount, targets, &excluded, limits);
+                for (h, d) in excluded.iter().zip(&desired.per_holding) {
+                    if h.excluded {
+                        prop_assert_eq!(*d, Decimal::ZERO);
+                    }
+                }
+                // O mesmo ativo sem nota: fora do aporte, ocupando a classe.
+                let unrated: Vec<Holding> = excluded
+                    .iter()
+                    .map(|h| if h.excluded { Holding { excluded: false, score: None, ..h.clone() } } else { h.clone() })
+                    .collect();
+                let without = plan(amount, targets, &unrated, limits);
+                prop_assert_eq!(&with.items, &without.items);
+                prop_assert_eq!(&with.classes, &without.classes);
+                prop_assert_eq!(
+                    (with.invested, with.change, with.unallocated),
+                    (without.invested, without.change, without.unallocated)
+                );
+            }
+
+            /// Nenhum excluído: o plano é o de sempre, aviso por aviso (o
+            /// oráculo `legacy.rs` continua valendo com a marca desligada).
+            #[test]
+            fn nobody_excluded_is_the_plan_of_today(
+                holdings in prop::collection::vec(arb_holding(), 0..12),
+                targets in arb_targets(),
+                amount_cents in 0u32..10_000_000,
+            ) {
+                let amount = Decimal::new(i64::from(amount_cents), 2);
+                prop_assert!(holdings.iter().all(|h| !h.excluded));
+                prop_assert_eq!(
+                    plan(amount, targets, &holdings, Limits::default()),
+                    legacy::plan(amount, targets, &holdings)
+                );
+            }
+
+            /// O que o motor quer pôr fecha com o aporte, nunca é negativo e só
+            /// vai para quem recebe.
+            #[test]
+            fn desired_adds_up_to_the_amount(
+                holdings in prop::collection::vec(arb_holding_with_ceiling(), 0..12),
+                targets in arb_targets(),
+                limits in arb_limits(),
+                amount_cents in 0u32..10_000_000,
+            ) {
+                let amount = Decimal::new(i64::from(amount_cents), 2);
+                let desired = desired_allocation(amount, targets, &holdings, limits);
+                prop_assert_eq!(desired.per_holding.len(), holdings.len());
+                let given: Decimal = desired.per_holding.iter().copied().sum();
+                prop_assert_eq!(given + desired.unallocated, amount);
+                prop_assert!(desired.unallocated >= dec!(-0.000001), "sobra {}", desired.unallocated);
+                for (h, d) in holdings.iter().zip(&desired.per_holding) {
+                    prop_assert!(*d >= Decimal::ZERO);
+                    if !h.is_eligible() {
+                        prop_assert_eq!(*d, Decimal::ZERO);
+                    }
+                }
+                // O plano arredonda para baixo o que o motor quer: nunca
+                // investe mais do que o que foi para os ativos.
+                let rounded = plan(amount, targets, &holdings, limits);
+                prop_assert!(rounded.invested <= given + CENT, "{} > {}", rounded.invested, given);
+            }
+
+            /// Sem limite de concentração, mais aporte nunca tira de nenhum
+            /// ativo: cada fatia desejada é monótona no aporte.
+            #[test]
+            fn desired_is_monotone_in_the_amount(
+                holdings in prop::collection::vec(arb_holding_with_ceiling(), 0..12),
+                targets in arb_targets(),
+                a_cents in 0u32..10_000_000,
+                extra_cents in 0u32..10_000_000,
+            ) {
+                let a = Decimal::new(i64::from(a_cents), 2);
+                let b = a + Decimal::new(i64::from(extra_cents), 2);
+                let small = desired_allocation(a, targets, &holdings, Limits::default());
+                let large = desired_allocation(b, targets, &holdings, Limits::default());
+                for (i, (s, l)) in small.per_holding.iter().zip(&large.per_holding).enumerate() {
+                    prop_assert!(*s <= *l + dec!(0.000001), "ativo {i}: {s} > {l}");
+                }
             }
 
             /// Limite de 100% não corta ninguém: nenhum ativo passa da carteira

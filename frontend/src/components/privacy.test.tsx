@@ -146,7 +146,7 @@ describe("Ocultar valores", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    await within(result).findByText(/R\$\s5\.947,92/);
+    await within(result).findAllByText(/R\$\s5\.947,92/);
     expect(within(result).getByText(/17 cotas × R\$\s53,81/)).toBeInTheDocument();
 
     await user.click(eye());
@@ -156,7 +156,7 @@ describe("Ocultar valores", () => {
     // A frase do aviso ("precisa de R$ 25,2 mil") também.
     expect(within(result).getByText(/Ações Internacionais precisa de R\$ ••••/)).toBeInTheDocument();
     // O que não é valor segue.
-    expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
   });
 
   it("o campo do aporte segue editável: mostra o número só enquanto tem o foco", async () => {

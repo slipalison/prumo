@@ -444,3 +444,66 @@ Vistos em calculadoras de rebalanceamento por aí:
 | Nota tratada só como ordem de prioridade | a nota vira peso da fatia (nota + 1) |
 | Limite de concentração que corta o ativo e devolve o resto | o excedente vai para os outros da classe, depois para as outras classes abaixo da meta |
 | "Caiu, compra mais" pelo preço médio | o PM não entra na conta; o teto é da pessoa e só tira do aporte |
+
+## Estratégias: o motor com outra meta
+
+As estratégias de aporte ([`estrategias.md`](estrategias.md)) são montadas
+**fora** do motor (`domain/strategy`, `crate::strategy`). O motor ganhou duas
+mudanças aditivas, e só elas:
+
+- **`Holding.excluded`** ("fora desta estratégia"). O ativo não recebe
+  (`BlockReason::Excluded`), mas **ocupa o espaço dele** na classe, como o que
+  está acima do teto, e não gera aviso. Quem usa é a cesta da fase 2. Hoje
+  ninguém é excluído (`excluded: false` em `AssetView::holding`).
+- **`desired_allocation(amount, targets, holdings, limits) -> Desired`**: os
+  passos 1 a 4 sem o arredondamento das cotas. `per_holding` é o que o motor
+  quer pôr em cada ativo, e `unallocated` é o que fica sem destino. É a base do
+  capital e do rendimento do dinheiro novo de cada caminho. `plan()` usa os
+  mesmos passos (`steps()`), então os dois não divergem.
+
+Conferido por proptest em `allocation.rs`:
+
+- um ativo excluído nunca recebe e mantém o espaço dele;
+- sem ninguém excluído, o plano é **idêntico** ao do oráculo `legacy.rs`;
+- `Σ desired + unallocated = amount`;
+- cada `desired_i` é monótono no aporte (sem limite de concentração).
+
+**O direcionado** chama o motor uma vez por classe escolhida:
+`plan(amount × parte, Targets{só a classe = 100%}, holdings, limits)`. A última
+classe leva o resto dos centavos, e os planos se somam. O que continua valendo
+é o de sempre:
+
+- nota negativa, sem nota, sem preço, teto e limite tiram o ativo;
+- a cota é inteira;
+- `amount = invested + change + unallocated`.
+
+O que **deixa** de valer, de propósito e à vista, é "classe acima da meta não
+recebe". O motor decide pela meta e pela nota. Passar da meta é escolha da
+pessoa, numa estratégia que ela escolheu, com a distância escrita
+(`goal_effect`). Como `holdings` vai inteiro, o limite de concentração continua
+sobre a carteira toda. A base dele é o patrimônio mais a parte da classe, um
+pouco menor que a do plano inteiro, e por isso é uma leitura conservadora. Os
+avisos de ativo saem só das classes escolhidas, sem repetição. A fatia por
+classe (`classes[]`) é sempre medida contra a meta de verdade.
+
+**`POST /plans` sem `strategy`** (ou com `balanced`) é o plano de sempre, campo
+a campo. O teste `tests/strategies.rs` compara a resposta com o
+`service::plan` do motor.
+
+**`POST /plans/paths`** roda o mesmo plano para cada caminho (o balanceado, um
+direcionado por classe com meta ou valor e o sob medida) com o mesmo valor,
+numa chamada só. Cada `goal_effect` é o que `POST /plans` daria com aquela
+estratégia: o teste compara os dois.
+
+**Ressalva (R1).** "Nunca passa da meta" vale sobre `N = patrimônio + aporte`.
+Com uma classe **bloqueada**, parte do aporte volta como `unallocated`. Sobre o
+que foi de fato investido, a classe que recebeu pode ficar acima da meta.
+
+Exemplo fictício: A = 60.000 (meta 60%, bloqueada) e B = 40.000 (meta 40%). Um
+aporte de 100.000 leva `N` a 200.000. B recebe 40.000, e 60.000 ficam sem
+destino. Depois, B fica com 80.000 de 140.000, ou 57,1%. `D` vai de 0,00 a
+17,14 p.p.
+
+Por isso o antes e o depois das estratégias medem `D` sobre o que foi
+investido, com o `unallocated` ao lado. "O balanceado nunca afasta" só é
+afirmado com `unallocated = 0`.

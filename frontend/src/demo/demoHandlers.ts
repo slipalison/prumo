@@ -1,4 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
 import type {
   BenchmarkCode,
   ClassesPerformance,
@@ -22,7 +23,8 @@ import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
-import { demoObjectivesHandler } from "./demoObjectivesDesign";
+import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
+import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
@@ -613,8 +615,12 @@ const asPeriod = (request: Request): PerformancePeriod =>
 export const demoHandlers: HttpHandler[] = [
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {
-    const { amount } = (await request.json()) as { amount: number };
-    return HttpResponse.json(demoPlan(amount));
+    const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
+    return HttpResponse.json(demoPlanWithStrategy(demoPlan(amount), strategy));
+  }),
+  http.post("/api/v1/plans/paths", async ({ request }) => {
+    const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
+    return HttpResponse.json(demoPathPlans(demoPlan(amount), mix ?? null));
   }),
   http.get("/api/v1/history/net-worth", ({ request }) => HttpResponse.json(demoNetWorth(asPeriod(request)))),
   http.get("/api/v1/performance", ({ request }) => HttpResponse.json(demoPerformance(asPeriod(request)))),
@@ -638,7 +644,10 @@ export const demoHandlers: HttpHandler[] = [
   ...demoUsHandlers,
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
+  // Antes dos objetivos de sempre: a lista leva o caminho escolhido em Estratégias.
+  ...demoStrategiesHandlers,
   demoObjectivesHandler,
+  demoNeedHandler,
   sampleProjectionHandler,
   http.post("/api/v1/objectives/impact", () => HttpResponse.json({ objectives: [sampleImpact()] })),
   ...demoFundPropertiesHandlers,

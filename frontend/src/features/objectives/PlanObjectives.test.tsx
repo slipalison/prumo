@@ -24,7 +24,10 @@ describe("Objetivos no Aportar", () => {
     expect(within(card).getByText(/Com este aporte, você chega a/)).toHaveTextContent(
       /chega a 25,6% da meta de R\$\s1\.000\.000,00 \(hoje, 25,0%\)/,
     );
-    expect(within(card).getByText(/Com aportes assim, a meta chega em/)).toHaveTextContent("fev/2031");
+    // O título é a leitura em reais de hoje; a da época vem ao lado (decisão 5).
+    expect(within(card).getByText(/Com aportes assim, a meta chega em/)).toHaveTextContent(
+      "Com aportes assim, a meta chega em mar/2032 em reais de hoje (fev/2031 em reais da época).",
+    );
     // A conta não é prometida sem as premissas: elas vêm junto, no ⓘ do objetivo.
     await user.click(within(card).getByRole("button", { name: "Premissas da conta: Patrimônio total" }));
     const premises = card;
@@ -75,6 +78,7 @@ describe("Objetivos no Aportar", () => {
       percent_before: 96,
       percent_after: 100,
       projection: { state: "reached", months: null, month: null, ceiling: null },
+      projection_today: { state: "reached", months: null, month: null, ceiling: null },
     });
     server.use(...fakeObjectives([sampleObjective()], [closes]).handlers);
     const { user } = renderApp("aportar");
@@ -89,6 +93,7 @@ describe("Objetivos no Aportar", () => {
     const stuck = sampleImpact({
       assumptions: { ...sampleAssumptions, monthly_contribution: 0, contribution_source: "ledger", real_return_percent: 0, return_source: "informed" },
       projection: { state: "unreachable", months: null, month: null, ceiling: null },
+      projection_today: { state: "unreachable", months: null, month: null, ceiling: null },
     });
     server.use(...fakeObjectives([sampleObjective()], [stuck]).handlers);
     const { user } = renderApp("aportar");
@@ -107,7 +112,7 @@ describe("Objetivos no Aportar", () => {
     server.use(http.post("/api/v1/objectives/impact", () => new HttpResponse(null, { status: 500 })));
     const { user } = renderApp("aportar");
     const result = await calculate(user);
-    expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Seus objetivos" })).not.toBeInTheDocument();
   });
 });

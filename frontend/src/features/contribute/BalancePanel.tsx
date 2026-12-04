@@ -1,5 +1,6 @@
 import { useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
+import { hasDistance, type GoalEffect, type PlanGoalEffect, type StrategyParams } from "../../api/strategyTypes";
 import type { PlanClass } from "../../api/types";
 import { ClassBar } from "../../components/ClassBar";
 import { Donut } from "../../components/Donut";
@@ -8,9 +9,12 @@ import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
+import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
 import { TermText } from "../../components/TermText";
+import { Term } from "../../components/Term";
+import { backLine, directedLine, formatDistance, planGoalTitle } from "../strategy/strategyStory";
 import {
   gapPhrase,
   GOAL_SUBTITLE,
@@ -37,6 +41,13 @@ type BalancePanelProps = {
   mode: "today" | "plan";
   /** O plano na tela: um plano novo escorrega de novo do "antes" para o "depois". */
   planKey?: unknown;
+  /**
+   * A distância da meta antes e depois (`goal_effect` do plano): com ela, o
+   * título vira a distância em qualquer caminho, e o corpo ganha a linha do
+   * caminho e a do aporte de volta (telas-f1 § 3.2).
+   */
+  goalEffect?: PlanGoalEffect | null;
+  strategy?: StrategyParams | null;
 };
 
 type BalanceView = "bars" | "donut";
@@ -117,6 +128,68 @@ function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; pla
   );
 }
 
+/** O título das classes: com o plano, o que o aporte faz; antes, a carteira de hoje contra a meta. */
+function classTitleOf(shown: readonly BalanceClass[], planned: boolean): string | null {
+  if (planned) {
+    return planTitle(shown.map((c) => ({ assetClass: c.asset_class, target: c.target_percent, before: c.percent_before, after: c.percent_after })));
+  }
+  return goalTitle(shown.map((c) => ({ assetClass: c.asset_class, current: c.percent_before, target: c.target_percent })));
+}
+
+/**
+ * O título das barras e a primeira linha do corpo. Sem metas por classe o
+ * servidor manda a distância `null`: fica o título das classes.
+ */
+function barsTextOf(shown: readonly BalanceClass[], planned: boolean, goalEffect: PlanGoalEffect | null, strategy: StrategyParams | null, money: Money) {
+  const classTitle = classTitleOf(shown, planned);
+  if (!planned || !hasDistance(goalEffect)) return { effect: null, barsTitle: classTitle, firstLine: null };
+  return { effect: goalEffect, barsTitle: planGoalTitle(goalEffect), firstLine: firstLineOf(goalEffect, strategy, shown, classTitle, money) };
+}
+
+/**
+ * A primeira linha do corpo com o plano: no direcionado, como as escolhidas se
+ * movem e a virada; no balanceado, a frase das classes.
+ */
+function firstLineOf(effect: GoalEffect, strategy: StrategyParams | null, shown: readonly BalanceClass[], classTitle: string | null, money: Money): string | null {
+  if (strategy?.kind === "directed") return directedLine(strategy, shown, effect, money);
+  return classTitle && `${classTitle}.`;
+}
+
+/** A distância de hoje (a "Soma" do painel da Carteira): só antes do cálculo e com metas por classe. */
+function todayDistanceOf(shown: readonly BalanceClass[], planned: boolean): number | null {
+  if (planned || !shown.some((c) => c.target_percent > 0)) return null;
+  return shown.reduce((sum, c) => sum + Math.abs(c.percent_before - c.target_percent), 0) / 2;
+}
+
+type BalanceLinesProps = {
+  /** O efeito do plano na meta (com metas por classe), ou `null` antes do cálculo. */
+  effect: GoalEffect | null;
+  /** A distância de hoje, antes do cálculo e com metas; senão `null`. */
+  todayDistance: number | null;
+  firstLine: string | null;
+};
+
+/** As linhas do corpo: a distância de hoje, ou a frase do plano e o aporte de volta à meta. */
+function BalanceLines({ effect, todayDistance, firstLine }: Readonly<BalanceLinesProps>) {
+  const money = useMoney();
+  if (!effect && todayDistance === null) return null;
+  return (
+    <div className="plan-balance__lines">
+      {todayDistance !== null && (
+        <p>
+          <Term id="distancia-meta">Distância da meta</Term>: {formatDistance(todayDistance)}
+        </p>
+      )}
+      {firstLine && <p>{firstLine}</p>}
+      {effect && (
+        <p>
+          <Term id="aporte-de-volta">Aporte de volta à meta</Term>: {backLine(effect, money)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * A carteira por classe, ao lado do campo do valor (docs/layout.md, 7.1). A
  * visão principal são as barras com a meta e a distância escrita: antes do
@@ -126,7 +199,8 @@ function ClassBars({ classes, planned }: Readonly<{ classes: BalanceClass[]; pla
  * no começo da barra. A rosca, com a alternância Antes/Depois, é a outra visão
  * do mesmo dado, no seletor do cabeçalho (a escolha fica lembrada).
  */
-export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }: Readonly<BalancePanelProps>) {
+export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey, goalEffect = null, strategy = null }: Readonly<BalancePanelProps>) {
+  const money = useMoney();
   const reduce = useReducedMotion();
   const planned = mode === "plan";
   const [view, setView] = useViewChoice<BalanceView>("aportar.classes", ["bars", "donut"], "bars");
@@ -143,9 +217,7 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
   if (shown.length === 0) return null;
 
   const showAfter = planned && moment === "after";
-  const barsTitle = planned
-    ? planTitle(shown.map((c) => ({ assetClass: c.asset_class, target: c.target_percent, before: c.percent_before, after: c.percent_after })))
-    : goalTitle(shown.map((c) => ({ assetClass: c.asset_class, current: c.percent_before, target: c.target_percent })));
+  const { effect, barsTitle, firstLine } = barsTextOf(shown, planned, goalEffect, strategy, money);
   const donutTitle = shareTitle(
     shown.map((c) => ({ assetClass: c.asset_class, share: showAfter ? c.percent_after : c.percent_before })),
     whenText(planned, showAfter),
@@ -161,6 +233,7 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey }
       info={planned ? INFO_PLAN : INFO_TODAY}
       actions={<Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} />}
     >
+      <BalanceLines effect={effect} todayDistance={todayDistanceOf(shown, planned)} firstLine={firstLine} />
       {view === "bars" ? (
         <ClassBars classes={shown} planned={planned} />
       ) : (

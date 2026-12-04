@@ -122,13 +122,11 @@ pub fn average_new_money(
     today: Date,
     reinvest: bool,
 ) -> Decimal {
-    let Some(first) = first_buy else {
+    let months = new_money_months(first_buy, today);
+    if months == 0 {
         return Decimal::ZERO;
-    };
+    }
     let window_start = months_before(today, CONTRIBUTION_WINDOW_MONTHS);
-    let start = first.max(window_start);
-    let days = (today - start).whole_days().max(0) + 1;
-    let months = ((days + 29) / 30).clamp(1, i64::from(CONTRIBUTION_WINDOW_MONTHS));
     let in_window = |rows: &[(Date, Decimal)]| -> Decimal {
         rows.iter()
             .filter(|(date, _)| *date >= window_start && *date <= today)
@@ -140,6 +138,20 @@ pub fn average_new_money(
         total -= in_window(income);
     }
     (total.max(Decimal::ZERO) / Decimal::from(months)).round_dp(2)
+}
+
+/// Em quantos meses do livro sai a média do dinheiro novo: da primeira compra
+/// (ou do começo da janela de 12 meses) até hoje, em meses de 30 dias para
+/// cima, de 1 a 12; zero sem compra nenhuma. Com poucos meses, a média muda
+/// rápido, e a tela avisa.
+pub fn new_money_months(first_buy: Option<Date>, today: Date) -> u32 {
+    let Some(first) = first_buy else {
+        return 0;
+    };
+    let start = first.max(months_before(today, CONTRIBUTION_WINDOW_MONTHS));
+    let days = (today - start).whole_days().max(0) + 1;
+    let months = ((days + 29) / 30).clamp(1, i64::from(CONTRIBUTION_WINDOW_MONTHS));
+    u32::try_from(months).unwrap_or(CONTRIBUTION_WINDOW_MONTHS)
 }
 
 /// De onde veio a rentabilidade real usada.
@@ -301,6 +313,16 @@ mod tests {
     /// reinvestidos e uma troca de 24.000 (vendeu um ativo e comprou outro).
     /// O livro tem 60.000 de compras, 5.000 por mês; o dinheiro novo é 2.000
     /// por mês (3.000 sem reinvestir, quando o provento não é descontado).
+    #[test]
+    fn new_money_months_count_the_book_up_to_twelve() {
+        let today = date!(2026 - 11 - 25);
+        assert_eq!(new_money_months(None, today), 0);
+        assert_eq!(new_money_months(Some(today), today), 1);
+        // Sete meses de livro: de 1º de maio a 25 de novembro, 209 dias.
+        assert_eq!(new_money_months(Some(date!(2026 - 05 - 01)), today), 7);
+        assert_eq!(new_money_months(Some(date!(2020 - 01 - 01)), today), 12);
+    }
+
     #[test]
     fn new_money_is_buys_minus_sells_minus_income() {
         let today = date!(2026 - 11 - 25);

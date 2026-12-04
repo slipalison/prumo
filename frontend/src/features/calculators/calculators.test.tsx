@@ -187,6 +187,7 @@ describe("Calculadoras (Planejar)", () => {
     const pages = screen.getByRole("navigation", { name: "Páginas de Planejar" });
     expect(within(pages).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Objetivos",
+      "Estratégias",
       "Juros compostos",
       "Reserva de emergência",
       "Renda com proventos",

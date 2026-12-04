@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CurvePoint, Projection, Scenarios } from "../../api/objectivesTypes";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { sampleAssumptions } from "../../test/objectivesHandlers";
-import { crossingPoint, curveSummary, dateRows, labelLayout, premiseSummary, todayValue } from "./objectivesStory";
+import { crossingPoint, curveSummary, dateRows, labelLayout, otherValue, premiseSummary } from "./objectivesStory";
 
 /** Pontos FICTÍCIOS nos meses pedidos (só o mês importa para o cruzamento). */
 function points(months: number[]): CurvePoint[] {
@@ -60,23 +60,28 @@ describe("labelLayout", () => {
 });
 
 describe("dateRows", () => {
-  it("o otimista, o pessimista e o poder de compra de hoje, cada um numa linha curta", () => {
+  it("em reais de hoje (o título): o otimista, o pessimista e a data da época ao lado, cada um numa linha curta", () => {
     const rows = dateRows(scenarios(eta(40, "2030-03"), eta(52, "2031-03"), eta(70, "2032-09"), eta(66, "2032-05")));
     expect(rows).toEqual([
       { id: "optimistic", label: "Otimista", value: "mar/2030" },
       { id: "pessimistic", label: "Pessimista", value: "set/2032" },
-      { id: "today", label: "Poder de compra de hoje", value: "mai/2032 no base" },
+      { id: "other", label: "Em reais da época", value: "mar/2031 no base" },
     ]);
+  });
+
+  it("na leitura da época, a outra linha é a de reais de hoje", () => {
+    const rows = dateRows(scenarios(eta(40, "2030-03"), eta(52, "2031-03"), eta(70, "2032-09"), eta(66, "2032-05")), "nominal");
+    expect(rows.at(-1)).toEqual({ id: "other", label: "Em reais de hoje", value: "mai/2032 no base" });
   });
 
   it("os dois cenários no mesmo mês viram uma linha só", () => {
     const rows = dateRows(scenarios(eta(5, "2027-04"), eta(5, "2027-04"), eta(5, "2027-04"), eta(5, "2027-04")));
-    expect(rows.map((row) => `${row.label}: ${row.value}`)).toEqual(["Otimista e pessimista: abr/2027", "Poder de compra de hoje: abr/2027 no base"]);
+    expect(rows.map((row) => `${row.label}: ${row.value}`)).toEqual(["Otimista e pessimista: abr/2027", "Em reais da época: abr/2027 no base"]);
   });
 
   it("sem data, diz por quê", () => {
-    expect(todayValue(none("beyond"))).toBe("mais de 100 anos");
-    expect(todayValue(none("unreachable"))).toBe("não chega");
+    expect(otherValue(none("beyond"))).toBe("mais de 100 anos");
+    expect(otherValue(none("unreachable"))).toBe("não chega");
   });
 });
 
@@ -98,24 +103,24 @@ describe("curveSummary", () => {
 describe("premiseSummary", () => {
   const nb = (text: string) => text.replaceAll(" ", " ");
 
-  it("no patrimônio: o aporte, a rentabilidade acima da inflação e os proventos", () => {
+  it("no patrimônio: o aporte, a rentabilidade acima da inflação, os proventos e a inflação", () => {
     expect(nb(premiseSummary({ kind: "net_worth" }, sampleAssumptions, createMoney(false)))).toBe(
-      "R$ 2.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos",
+      "R$ 2.400,00 por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano",
     );
   });
 
   it("proventos retirados e rentabilidade negativa dizem isso, com o sinal", () => {
     const text = premiseSummary({ kind: "class_value" }, { ...sampleAssumptions, reinvest_income: false, real_return_percent: -1.5 }, createMoney(false));
-    expect(nb(text)).toBe("R$ 2.400,00 por mês · −1,50% ao ano acima da inflação · proventos retirados todo mês");
+    expect(nb(text)).toBe("R$ 2.400,00 por mês · −1,50% ao ano acima da inflação · proventos retirados todo mês · inflação de 4,25% ao ano");
   });
 
   it("na renda: o crescimento dos proventos no lugar da rentabilidade", () => {
     const text = premiseSummary({ kind: "monthly_income" }, { ...sampleAssumptions, income_growth_percent: 1 }, createMoney(false));
-    expect(nb(text)).toBe("R$ 2.400,00 por mês · proventos reinvestidos, crescendo 1,00% ao ano acima da inflação");
+    expect(nb(text)).toBe("R$ 2.400,00 por mês · proventos reinvestidos, crescendo 1,00% ao ano acima da inflação · inflação de 4,25% ao ano");
   });
 
   it("com o olho fechado, o aporte vira máscara e os percentuais ficam", () => {
     const text = premiseSummary({ kind: "net_worth" }, sampleAssumptions, createMoney(true));
-    expect(text).toBe(`${MASK_BRL} por mês · 5,10% ao ano acima da inflação · proventos reinvestidos`);
+    expect(text).toBe(`${MASK_BRL} por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de 4,25% ao ano`);
   });
 });

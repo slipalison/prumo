@@ -64,23 +64,23 @@ export function labelLayout(crossing: Crossing | null, startsAtTarget: boolean):
 }
 
 /** Uma linha da lista de datas do cartão. */
-export type DateRow = { id: "optimistic" | "pessimistic" | "range" | "today"; label: string; value: string };
+export type DateRow = { id: "optimistic" | "pessimistic" | "range" | "other"; label: string; value: string };
 
-/** A data do base com o poder de compra de hoje: "mai/2032 no base", "mais de 100 anos", "não chega". */
-export function todayValue(projection: Projection): string {
+/** A data do base na outra leitura: "ago/2035 no base", "mais de 100 anos", "não chega". */
+export function otherValue(projection: Projection): string {
   return projection.state === "eta" ? `${shortDate(projection)} no base` : shortDate(projection);
 }
 
 /**
- * As outras datas do cartão, depois do título (o base em reais da época), numa
- * lista de definição como a das premissas: a faixa, do otimista ao pessimista
- * (uma linha só quando os dois caem no mesmo mês), e o base com o poder de
- * compra de hoje, que é a data que o ponto marca na leitura "Reais de hoje".
- * Cada valor é curto, para caber na linha do rótulo no cartão estreito.
+ * As outras datas do objetivo, depois do título (o base na leitura escolhida),
+ * numa lista de definição como a das premissas: a faixa, do otimista ao
+ * pessimista na mesma leitura (uma linha só quando os dois caem no mesmo mês),
+ * e o base na outra leitura, com o nome dela (decisão 5: reais de hoje no
+ * título, reais da época ao lado).
  */
-export function dateRows(scenarios: Scenarios): DateRow[] {
-  const early = shortDate(scenarios.optimistic.nominal);
-  const late = shortDate(scenarios.pessimistic.nominal);
+export function dateRows(scenarios: Scenarios, basis: "nominal" | "today" = "today"): DateRow[] {
+  const early = shortDate(scenarios.optimistic[basis]);
+  const late = shortDate(scenarios.pessimistic[basis]);
   const range: DateRow[] =
     early === late
       ? [{ id: "range", label: "Otimista e pessimista", value: early }]
@@ -88,7 +88,11 @@ export function dateRows(scenarios: Scenarios): DateRow[] {
           { id: "optimistic", label: "Otimista", value: early },
           { id: "pessimistic", label: "Pessimista", value: late },
         ];
-  return [...range, { id: "today", label: "Poder de compra de hoje", value: todayValue(scenarios.base.today) }];
+  const other =
+    basis === "today"
+      ? { label: "Em reais da época", value: otherValue(scenarios.base.nominal) }
+      : { label: "Em reais de hoje", value: otherValue(scenarios.base.today) };
+  return [...range, { id: "other", ...other }];
 }
 
 type SummaryInput = {
@@ -125,16 +129,18 @@ export function curveSummary(input: SummaryInput): string {
 /**
  * As premissas de um objetivo em uma linha, à vista no cartão: o aporte, o que
  * faz o dinheiro crescer (a rentabilidade acima da inflação; na renda, o
- * crescimento dos proventos) e o destino dos proventos. "R$ 2.400,00 por mês ·
- * 5,10% ao ano acima da inflação · proventos reinvestidos". Todas as premissas,
+ * crescimento dos proventos), o destino dos proventos e a inflação. "R$ 2.400,00
+ * por mês · 5,10% ao ano acima da inflação · proventos reinvestidos · inflação de
+ * 4,25% ao ano". Todas as premissas,
  * com o valor e de onde vem cada uma, ficam no ⓘ ao lado; todas se trocam em
  * "Editar". O R$ passa pela máscara do olho fechado.
  */
 export function premiseSummary(objective: Pick<Objective, "kind">, assumptions: Assumptions, money: Money): string {
   const contribution = `${money.brl(assumptions.monthly_contribution)} por mês`;
   const income = assumptions.reinvest_income ? "proventos reinvestidos" : "proventos retirados todo mês";
+  const inflation = `inflação de ${formatPercent(assumptions.inflation_percent, 2)} ao ano`;
   if (objective.kind === "monthly_income") {
-    return `${contribution} · ${income}, crescendo ${formatPercent(assumptions.income_growth_percent, 2)} ao ano acima da inflação`;
+    return `${contribution} · ${income}, crescendo ${formatPercent(assumptions.income_growth_percent, 2)} ao ano acima da inflação · ${inflation}`;
   }
-  return `${contribution} · ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação · ${income}`;
+  return `${contribution} · ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação · ${income} · ${inflation}`;
 }

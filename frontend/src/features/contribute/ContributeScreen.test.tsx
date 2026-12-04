@@ -17,6 +17,9 @@ async function openCalculator() {
   return { ...rendered, input };
 }
 
+/** Fora de "O mesmo valor em cada caminho": o painel repete números e nomes do plano de propósito. */
+const outsidePaths = (elements: HTMLElement[]) => elements.filter((el) => !el.closest(".same-paths"));
+
 describe("Aportar", () => {
   it("calcula e mostra o que comprar, os avisos e o antes/depois", async () => {
     const { user, input } = await openCalculator();
@@ -25,8 +28,8 @@ describe("Aportar", () => {
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
 
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
-    expect(await within(result).findByText(/R\$\s5\.947,92/)).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
+    expect(outsidePaths(await within(result).findAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
     expect(within(result).getByText(/troco de R\$\s52,08/)).toBeInTheDocument();
     // O que é o troco: o ⓘ ao lado da frase, com o texto do glossário.
     await user.click(within(result).getByRole("button", { name: "O que é o troco" }));
@@ -40,8 +43,11 @@ describe("Aportar", () => {
     const plans = getDb().requests.filter((r) => r.path === "/api/v1/plans");
     expect(plans.at(-1)?.body).toEqual({ amount: 6000 });
 
-    // As barras dizem o que o aporte faz com a distância de cada classe até a meta.
-    const balance = within(result).getByRole("region", { name: "O aporte aproxima 4 classes da meta; Renda Fixa segue 32,4 p.p. acima" });
+    // O título é a distância da meta antes e depois (goal_effect); a primeira
+    // linha, o que o aporte faz com cada classe; as barras, o detalhe.
+    const balance = within(result).getByRole("region", { name: /^Este aporte aproxima a carteira da meta: de \d+,\d{2} para \d+,\d{2} p\.p\.$/ });
+    expect(balance).toHaveTextContent("O aporte aproxima 4 classes da meta; Renda Fixa segue 32,4 p.p. acima.");
+    expect(balance).toHaveTextContent(/Aporte de volta à meta: R\$\s[\d.]+,\d{2} → R\$\s[\d.]+,\d{2}\./);
     expect(within(balance).getAllByRole("meter").length).toBeGreaterThan(0);
     expect(balance).toHaveTextContent("70,8% → 67,4% · meta 35,0%32,4 p.p. acima");
     expect(within(balance).queryByRole("group", { name: "Comparar" })).toBeNull();
@@ -79,8 +85,8 @@ describe("Aportar", () => {
     await user.type(input, "600000");
     await user.click(screen.getByRole("button", { name: /Calcular/ }));
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
-    const balance = within(result).getByRole("heading", { name: /O aporte aproxima/ });
-    const buy = within(result).getByRole("heading", { name: /Compre 4 ativos/ });
+    const balance = within(result).getByRole("heading", { name: /a carteira da meta: de/ });
+    const buy = within(result).getByRole("heading", { name: /O plano: 4 ativos/ });
     expect(input.compareDocumentPosition(balance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(balance.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -223,25 +229,39 @@ describe("Aportar", () => {
     expect(await screen.findByText(/Sem conexão com o servidor/)).toBeInTheDocument();
   });
 
-  it("sem metas: convida a ir em Metas", async () => {
+  it("sem metas: convida a ir em Metas, e o resultado diz que o valor ficou sem destino", async () => {
     resetDb({ goals: zeroGoals });
+    const bodies: unknown[] = [];
     server.use(
-      http.post("/api/v1/plans", () =>
-        HttpResponse.json({
+      http.post("/api/v1/plans", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
           ...samplePlan(),
           invested: 0,
           change: 0,
           unallocated: 6000,
           items: [],
           notices: [{ code: "no_targets" }],
-        }),
-      ),
+        });
+      }),
     );
     const { user, input } = await openCalculator();
     expect(screen.getByRole("link", { name: "Defina em Metas" })).toHaveAttribute("href", "#/ajustes/metas");
+    // Sem metas, "Pela meta da carteira" fica à vista, desligado, com o motivo;
+    // o direcionado pede ao menos uma classe antes de calcular.
+    const kinds = screen.getByRole("group", { name: "Como este aporte entra?" });
+    expect(within(kinds).getByRole("button", { name: "Pela meta da carteira" })).toBeDisabled();
+    expect(within(kinds).getByRole("button", { name: "Direcionado" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Sem metas por classe: defina em Ajustes › Metas por classe.")).toBeInTheDocument();
     await user.type(input, "600000");
-    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const calculate = screen.getByRole("button", { name: /Calcular/ });
+    expect(calculate).toBeDisabled();
+    expect(calculate).toHaveAccessibleDescription("Escolha ao menos uma classe para calcular.");
+    await user.click(screen.getByRole("button", { name: /^Ações Nacionais/ }));
+    expect(calculate).toBeEnabled();
+    await user.click(calculate);
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    expect(bodies.at(-1)).toEqual({ amount: 6000, strategy: { kind: "directed", classes: [{ asset_class: "br_stocks", share: 100 }] } });
     expect(within(result).getByRole("heading", { name: "Defina suas metas primeiro" })).toBeInTheDocument();
     expect(within(result).getByText(/R\$\s6\.000,00 ficaram sem destino/)).toBeInTheDocument();
     expect(within(result).getByRole("link", { name: /Ir para Metas/ })).toHaveAttribute("href", "#/ajustes/metas");
@@ -818,6 +838,6 @@ describe("A carteira ao lado do campo", () => {
     const headings = within(result)
       .getAllByRole("heading")
       .map((h) => h.textContent ?? "");
-    expect(headings.findIndex((t) => /O aporte aproxima/.test(t))).toBeLessThan(headings.findIndex((t) => /Compre 4/.test(t)));
+    expect(headings.findIndex((t) => /a carteira da meta/.test(t))).toBeLessThan(headings.findIndex((t) => /O plano: 4/.test(t)));
   });
 });

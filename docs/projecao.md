@@ -157,10 +157,14 @@ provento nenhum, o piso fica em zero e a resposta diz que não chega.
 
 **Duas leituras da meta, as duas na resposta:**
 
-- **em reais da época** (`nominal`): o número digitado. Em reais de hoje ele
-  encolhe com a inflação: `meta ÷ (1 + inflação)^(m/12)`. É a data principal
-  (a que a barra de progresso, também nominal, conversa).
-- **em reais de hoje** (`today`): o número com o poder de compra de hoje.
+- **em reais de hoje** (`today`): o número com o poder de compra de hoje. É a
+  leitura **do título** na tela (decisão do dono de 2026-12-04, proposta de
+  metas § 7, 5): "a meta chega em jan/2040" quer dizer R$ 1 milhão de hoje.
+- **em reais da época** (`nominal`): o número digitado como número fixo. Em
+  reais de hoje ele encolhe com a inflação: `meta ÷ (1 + inflação)^(m/12)`.
+  Vai **ao lado** do título ("em reais da época, out/2035"). O campo
+  `projection` da API continua sendo esta leitura, por compatibilidade; a tela
+  lê `scenarios.base.today`.
 
 A data é o primeiro mês em que o que o objetivo mede chega à meta (até 100
 anos). `reached` quando o mês de hoje já chega (na meta de renda, pela
@@ -194,10 +198,11 @@ depende da primeira e a renda só do segundo, então o otimista nunca chega
 depois do base (testado por propriedade). O aporte, a inflação e o rendimento
 são os mesmos nos três.
 
-**A curva:** do mês de hoje até a data mais distante entre o base (nas duas
-leituras) e o pessimista em reais da época, mais um ano, de 2 a 50 anos (20 sem
-data nenhuma), com até ~120 pontos; cada ponto traz os três cenários nas duas
-leituras. A tela troca a leitura num botão, e em cada uma a meta é uma linha
+**A curva:** do mês de hoje até a data mais distante entre o base e o
+pessimista (nas duas leituras) e o prazo guardado, mais um ano, de 2 a 50 anos
+(20 sem data nenhuma), com até ~120 pontos; cada ponto traz os três cenários nas
+duas leituras. O prazo é um traço em pé com o mês escrito. A tela troca a
+leitura num botão (reais de hoje primeiro), e em cada uma a meta é uma linha
 reta: o cruzamento é a data daquela leitura, marcado com um ponto e o mês (a
 data vem da resposta, não de uma conta da tela sobre os pontos, que vêm de
 `step` em `step` meses).
@@ -214,7 +219,7 @@ o valor usado e de onde veio:
 | Inflação ao ano | Focus | a inflação de longo prazo do Focus (acima); sem Focus, o IPCA dos últimos 12 meses; sem ele, a meta de 3% |
 | Reinvestir os proventos | sim | — |
 | Crescimento real dos proventos ao ano | 0% | sem crescimento real: os proventos só acompanham a inflação |
-| Rendimento do dinheiro novo ao ano | o da carteira | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira) |
+| Rendimento do dinheiro novo ao ano | o da carteira; na meta de renda, o do caminho balanceado | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira). Na meta de renda, a base do cenário (abaixo, "A meta de renda pela média de até 5 anos") |
 | Amplitude dos cenários | 2 pontos ao ano | — |
 
 **A reserva pelo CDI usa o Focus** (`ReturnSource::CdiFocus`, `Focus::long_run_cdi`).
@@ -317,8 +322,87 @@ mudou é só o número da meta. Só o recebido conquista a meta, nos dois modos.
 apaga a data de conquista (o que a meta mede mudou), como trocar o valor.
 
 O impacto do aporte (`POST /objectives/impact`, no Aportar) usa a mesma
-simulação (cenário base, meta em reais da época) e cobre só os objetivos de
-valor: a renda que o aporte soma já está no plano.
+simulação (cenário base, nas duas leituras: `projection_today` no título,
+`projection` em reais da época ao lado) e cobre só os objetivos de valor: a
+renda que o aporte soma já está no plano.
+
+## Quanto falta e o aporte para o prazo (`need.rs`)
+
+A conta inversa da data: dado um **prazo** (o mês guardado no objetivo,
+`target_date`, ou um mês "só para ver" na consulta), quanto aportar por mês
+para chegar lá. Rota `GET /objectives/{id}/need` ([`api.md`](api.md)).
+
+**Quanto falta** (`need::missing`), sempre em reais de hoje no título: a meta
+menos o ponto de partida, no centavo, para cima, e nunca negativo. No valor e
+na classe, o ponto de partida é o valor de hoje. Na renda é a **capacidade do
+cenário** no modo da meta (a renda média pela média de até 5 anos, ou o menor
+mês dela): o mesmo `income_capacity.missing` de `GET /objectives` e de
+Estratégias, uma conta só. Com prazo, ao lado, a leitura da época: a meta como
+número fixo trazida a reais de hoje no mês do prazo,
+`meta ÷ (1 + inflação)^(n/12)`, menos o mesmo ponto de partida. Na meta de
+renda a tela mostra também quanto falta pelos 12 meses
+(`income_capacity.missing_12m`) e pelo recebido nos 12 meses fechados, cada um
+com o nome.
+
+**O aporte para o prazo** (`need::required_contribution`) é o **menor centavo
+por mês** com que a simulação de cima chega à meta até o mês `n` do prazo, num
+cenário e numa leitura. Sai por **busca binária no centavo sobre a mesma
+simulação** de `months_to` (`need::least_contribution`: dobra o aporte até
+chegar e divide o intervalo ao meio; a mesma busca que Estratégias roda no piso
+com dois calendários), não pela fórmula fechada: assim o número é coerente, por construção, com
+a data que a tela mostra, nos três modos (valor, renda média e piso). As
+fórmulas fechadas ficam como oráculo dos testes:
+
+```text
+valor  A(n) = (VF_n − P0·(1+i)^n)·i ÷ ((1+i)^n − 1)          (i = 0: (VF_n − P0)/n)
+renda  A(n) = (M_n − I0·a^n)·(a − 1) ÷ (a^n − 1) × 12 ÷ y     a = 1 + g_m + ρ·y/12
+       VF_n, M_n = a meta (reais de hoje) ou a meta ÷ (1+π)^(n/12) (reais da época)
+```
+
+Garantias (testadas por propriedade): com o aporte da resposta a meta chega
+até o prazo e com um centavo a menos não chega; prazo maior nunca pede mais; o
+otimista nunca pede mais que o base, nem o base mais que o pessimista; a busca
+é a fórmula fechada no centavo de cima. Zero quer dizer "chega no prazo sem
+aporte novo"; `already_enough`, que o aporte das premissas já basta. Não há
+aporte quando a meta de renda tem rendimento do dinheiro novo zero
+(`no_yield`), quando o piso tem um mês que a carteira nunca paga
+(`uncovered_month`) ou acima de R$ 10^15 por mês (`out_of_reach`). Prazo no mês
+de hoje ou antes é erro (`deadline_in_the_past`). "N vezes o seu aporte"
+(`times_average`) é o aporte do base sobre o das premissas.
+
+Exemplo fictício (o mesmo de cima: R$ 250.000 → R$ 1 milhão, 5% real, inflação
+de 4%, amplitude de 2 pontos), em reais de hoje: para 60, 120 e 180 meses, a
+conta pede **R$ 10.041,18**, **R$ 3.840,15** e **R$ 1.813,54** por mês. Para
+120 meses: R$ 4.761,79 no pessimista (3%) e R$ 2.971,11 no otimista (7%); em
+reais da época (a meta vira R$ 675.564,17 de hoje), R$ 1.738,38 no base. Na
+renda (R$ 180 de partida, meta de R$ 500, rendimento de 9,6%, reinvestindo),
+36 meses pedem **R$ 783,19** por mês (R$ 1.447,01 a 6%; R$ 606,53 em reais da
+época, com inflação de 4,25%); com R$ 783,18, a meta chega em 37 meses
+(testes `net_worth_months_and_payment`, `payment_by_scenario_and_reading`,
+`contribution_for_a_deadline_is_the_least_that_arrives`).
+
+**E se as premissas forem outras** (`need::sensitivity`, `eta_by_contribution`):
+a mesma conta, no cenário base e em reais de hoje, com outra taxa e com outro
+aporte, lado a lado com a da pessoa (a linha dela marcada). No patrimônio e na
+classe varia a **rentabilidade real** (0, 2, 4, 6 e 8% e a premissa): no
+exemplo, o aporte para 120 meses vai de R$ 6.250,00 (0%) a R$ 5.243,35,
+R$ 4.294,19, R$ 3.399,26 e R$ 2.555,29 (8%), e a data com R$ 2.400 de 313 a 124
+meses (teste `sensitivity_table`). Na renda a rentabilidade não muda a conta;
+varia o **rendimento do dinheiro novo** (4, 6, 8, 10 e 12% e a premissa), com o
+capital à vista para a meta ao lado: `12 × falta ÷ rendimento`, no centavo para
+cima (R$ 500 de meta, partindo de R$ 180, a 9,6%: R$ 40.000,00; teste
+`missing_capital_uses_todays_capacity`); no piso, pela fórmula do piso
+(`need::capital_for_floor`, a mesma de Estratégias) com o calendário da
+carteira, que dá a renda média que põe o pior mês na meta. A segunda tabela é a data com 0,5, 1, 1,5 e 2 vezes o aporte
+de hoje. A tabela não diz qual taxa vai acontecer: mostra quanto a resposta
+depende dela.
+
+O prazo da consulta não grava nada: a tela troca o mês "só para ver" e grava
+com "Guardar este prazo" (`PATCH /objectives/{id}` com `target_date`), em
+Objetivos e em Estratégias, que usa o mesmo prazo guardado quando a consulta
+não traz outro. O prazo
+fica na coluna `objectives.target_date` (migração `0056`, só expande: o dia 1
+do mês, opcional).
 
 ## Calculadoras
 
@@ -407,3 +491,38 @@ Dois lugares:
 
 O "último rendimento" é o da data ex mais recente do histórico (o do mês, bruto, por
 cota): a tela diz a data ex, e quem quiser outro mês troca o valor.
+
+## A meta de renda pela média de até 5 anos
+
+A meta de renda parte da **capacidade do cenário**, e o dinheiro novo rende o
+do caminho balanceado nessa mesma base. É a mesma conta da tela Estratégias
+([`estrategias.md`](estrategias.md)). Os 12 meses vão sempre ao lado.
+
+- **Renda de partida** (`assumptions.starting_income`): `I0`, a renda média
+  por mês da carteira de hoje pela média de até 5 anos de cada ativo, com o
+  líquido de hoje. `starting_income_12m` é a mesma conta pelos 12 meses.
+- **Rendimento do dinheiro novo** (`income_yield_source: "scenario"`), quando
+  a pessoa não informou:
+  - com metas por classe e a meta ainda longe: `12 × (meta − I0) ÷ x*`, onde
+    `x*` é o capital do balanceado;
+  - com a meta já alcançada: o rendimento de um aporte da premissa;
+  - sem metas por classe ou sem capital: o da carteira de hoje,
+    `12 × I0 ÷ patrimônio`.
+
+  `income_yield_12m_percent` é a mesma conta pelos 12 meses. O rendimento
+  informado vale para as duas bases.
+- **Piso**: o calendário da carteira (`Measure::IncomeFloor`) passa a ser o do
+  cenário, ou seja, o que cada mês paga, escalado para a média.
+- `GET /objectives` ganha `income_capacity`: as duas bases, o piso e o mês
+  dele, os 12 meses, o que falta no modo da meta (que é o `missing` do
+  objetivo), se as bases diferem mais de
+  10% (`bases_diverge`), e os ativos marcados `stopped`, `history_pending`,
+  `insufficient_history` ou sem fonte.
+
+Por que: com a renda de partida pelos 12 meses e o capital pela média, o mesmo
+objetivo teria dois pontos de partida conforme a tela. Um ano bom (ou ruim)
+mudaria a data da meta sem nada ter mudado na carteira. A média de até 5 anos
+amortece isso, e os 12 meses ficam à vista quando as duas diferem.
+
+O **progresso** da meta (o recebido dos 12 meses fechados) e a conquista não
+mudam: só o recebido conquista.

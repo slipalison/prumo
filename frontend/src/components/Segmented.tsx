@@ -3,7 +3,12 @@ import { cx } from "../lib/cx";
 import { useSlidingMark } from "../lib/useSlidingMark";
 import { useViewSwapSignal } from "./viewSwap";
 
-export type SegmentedOption<T extends string> = { id: T; label: ReactNode };
+export type SegmentedOption<T extends string> = {
+  id: T;
+  label: ReactNode;
+  /** A opção existe mas não vale agora: fica à vista, desligada, e quem a usa escreve o motivo ao lado. */
+  disabled?: boolean;
+};
 
 type SegmentedProps<T extends string> = {
   /** O nome do grupo para o leitor de tela ("Visão de quem pagou"). */
@@ -41,6 +46,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, c
           type="button"
           className={cx("segmented__option", value === option.id && "is-active")}
           aria-pressed={value === option.id}
+          disabled={option.disabled}
           onClick={() => onChange(option.id)}
         >
           {value === option.id && <span ref={knob} className="segmented__knob" />}

@@ -255,7 +255,7 @@ describe("Renda: a data da meta de renda", () => {
     );
     await openIncome();
     const card = await screen.findByRole("region", { name: "Meta de renda mensal" });
-    expect(await within(card).findByText(/Cenário base: mar\/2031\. Faixa: mar\/2030 no otimista, set\/2032 no pessimista\./)).toBeInTheDocument();
+    expect(await within(card).findByText(/Cenário base, em reais de hoje: mai\/2032\. Faixa: jan\/2031 no otimista, nov\/2034 no pessimista\./)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Ver projeção e premissas" })).toHaveAttribute("href", "#/planejar/objetivos");
   });
 

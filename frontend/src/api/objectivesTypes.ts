@@ -1,6 +1,8 @@
 // Espelho do JSON de `/objectives` (docs/api.md § Objetivos; método em docs/projecao.md).
 
 import type { AssetClass } from "./types";
+import type { ServerIncomeCapacity } from "./strategyServer";
+import type { StoredStrategy } from "./strategyTypes";
 
 /** Patrimônio total, valor numa classe ou a meta de renda mensal (uma por pessoa). */
 export type ObjectiveKind = "net_worth" | "class_value" | "monthly_income";
@@ -20,8 +22,12 @@ export type InflationSource = "informed" | "focus" | "ipca_12m" | "target";
 /** Premissa sem outra fonte além do padrão. */
 export type PremiseSource = "informed" | "default";
 
-/** De onde veio o rendimento do dinheiro novo. */
-export type YieldSource = "informed" | "measured";
+/**
+ * De onde veio o rendimento do dinheiro novo: informado, medido na carteira
+ * (patrimônio e classe) ou, na meta de renda, o do caminho pela meta da
+ * carteira na média de até 5 anos (`scenario`).
+ */
+export type YieldSource = "informed" | "measured" | "scenario";
 
 /** O que a pessoa informou; `null` = o padrão. Taxas em % ao ano. */
 export type ObjectivePremises = {
@@ -39,6 +45,11 @@ export type Assumptions = {
   /** Reais de hoje por mês. */
   monthly_contribution: number;
   contribution_source: ContributionSource;
+  /**
+   * Com o aporte do livro (`ledger`): de quantos meses sai a média do dinheiro
+   * novo (1 a 12; 0 sem compra). `null` com o aporte informado.
+   */
+  contribution_months: number | null;
   real_return_percent: number;
   return_source: ReturnSource;
   inflation_percent: number;
@@ -51,9 +62,16 @@ export type Assumptions = {
   income_yield_source: YieldSource;
   scenario_spread_percent: number;
   spread_source: PremiseSource;
-  /** O valor de hoje e a renda mensal estimada de hoje (da Renda). */
+  /**
+   * O valor de hoje e a renda mensal de partida: na meta de renda, a
+   * capacidade pela média de até 5 anos; no resto, a estimativa da Renda.
+   */
   starting_value: number;
   starting_income: number;
+  /** Só na meta de renda: a renda de partida pelos 12 meses (a estimativa da Renda), ao lado. */
+  starting_income_12m: number | null;
+  /** Só na meta de renda: o rendimento do dinheiro novo pelos 12 meses, % ao ano. */
+  income_yield_12m_percent: number | null;
 };
 
 export type ProjectionState = "reached" | "eta" | "unreachable" | "beyond";
@@ -104,6 +122,9 @@ export type Curve = {
   points: CurvePoint[];
 };
 
+/** A capacidade de renda da carteira de hoje nas duas bases (meta de renda), pela conta das estratégias. */
+export type IncomeCapacity = ServerIncomeCapacity;
+
 export type Objective = {
   id: string;
   kind: ObjectiveKind;
@@ -117,6 +138,21 @@ export type Objective = {
   percent: number;
   /** Só na meta de renda: o número vem do recebido ou da estimativa. */
   basis: "received" | "estimate" | null;
+  /** O prazo desejado, `AAAA-MM`. */
+  target_date: string | null;
+  /**
+   * Quanto falta, em reais de hoje (por mês na meta de renda): a meta menos o
+   * ponto de partida da projeção. Zero quando passou da meta e no concluído.
+   */
+  missing: number;
+  /** Só na meta de renda, no modo dela: o recebido nos 12 meses fechados (`null` no piso sem nada recebido). */
+  income_received_closed: number | null;
+  /**
+   * Só na meta de renda ativa: a capacidade pela média de até 5 anos (a base
+   * do "faltam", decisão do dono), com os 12 meses ao lado. `null` no
+   * concluído e fora da meta de renda.
+   */
+  income_capacity: IncomeCapacity | null;
   status: "active" | "achieved";
   achieved_at: string | null;
   created_at: string;
@@ -126,6 +162,8 @@ export type Objective = {
   projection: Projection;
   scenarios: Scenarios | null;
   curve: Curve | null;
+  /** O caminho escolhido em Planejar › Estratégias (frente C): vem selecionado no Aportar. Ausente = nenhum. */
+  strategy?: StoredStrategy | null;
 };
 
 export type ObjectivesDefaults = {
@@ -168,6 +206,8 @@ export type CreateObjectiveRequest = PremiseFields & {
   asset_class?: AssetClass;
   target: number;
   income_mode?: IncomeMode;
+  /** `AAAA-MM`, depois do mês de hoje. */
+  target_date?: string;
 };
 
 /** `null` apaga a premissa (volta ao padrão). */
@@ -181,6 +221,8 @@ export type UpdateObjectiveRequest = {
   income_growth?: number | null;
   income_yield?: number | null;
   scenario_spread?: number | null;
+  /** `AAAA-MM`; `null` tira o prazo. */
+  target_date?: string | null;
 };
 
 export type ImpactItem = { asset_class: AssetClass; value: number };
@@ -196,8 +238,67 @@ export type ImpactEntry = {
   percent_before: number;
   percent_after: number;
   assumptions: Assumptions;
-  /** A data (cenário base) contada a partir do valor com este aporte. */
+  /** A data (cenário base, meta em reais da época) contada a partir do valor com este aporte. */
   projection: Projection;
+  /** A mesma data com a meta em reais de hoje (a do título). */
+  projection_today: Projection;
 };
 
 export type ImpactResponse = { objectives: ImpactEntry[] };
+
+// Espelho de `GET /objectives/{id}/need` (docs/api.md; método em docs/projecao.md,
+// "Quanto falta e o aporte para o prazo").
+
+/** Por que não há aporte que chegue ao prazo. */
+export type NoContribution = "no_yield" | "uncovered_month" | "out_of_reach";
+
+/** O aporte por mês para o prazo, ou o motivo de não haver. */
+export type Required = {
+  /** Reais de hoje por mês; `null` com `reason`. Zero: chega sem aporte novo. */
+  amount: number | null;
+  /** O aporte das premissas já basta para o prazo. */
+  already_enough: boolean;
+  reason: NoContribution | null;
+};
+
+export type RequiredPair = { today: Required; nominal: Required };
+
+export type SensitivityRow = {
+  /** % ao ano: a rentabilidade real (patrimônio, classe) ou o rendimento do dinheiro novo (renda). */
+  rate_percent: number;
+  premise: boolean;
+  /** `null` sem prazo. */
+  required_contribution: Required | null;
+  /** Com o aporte das premissas, cenário base, reais de hoje. */
+  eta: Projection;
+  /** Só na renda: o capital à vista para a meta a esse rendimento. */
+  capital: number | null;
+};
+
+export type ContributionRow = {
+  factor: number;
+  monthly_contribution: number;
+  /** Cenário base, reais de hoje. */
+  eta: Projection;
+};
+
+export type NeedResponse = {
+  objective_id: string;
+  measure: Curve["measure"];
+  /** O prazo da conta, `AAAA-MM`: o da consulta, senão o guardado. */
+  deadline: string | null;
+  deadline_source: "query" | "saved" | null;
+  saved_deadline: string | null;
+  /** O prazo guardado é o mês de hoje ou já passou. */
+  deadline_passed: boolean;
+  months: number | null;
+  missing: number;
+  /** Com prazo: a meta como número fixo, trazida a reais de hoje no mês do prazo. */
+  target_nominal_today: number | null;
+  missing_nominal: number | null;
+  required_contribution: { pessimistic: RequiredPair; base: RequiredPair; optimistic: RequiredPair } | null;
+  times_average: number | null;
+  sensitivity: { lever: "real_return" | "income_yield"; rows: SensitivityRow[] };
+  months_by_contribution: ContributionRow[];
+  assumptions: Assumptions;
+};

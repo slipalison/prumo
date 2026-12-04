@@ -4,6 +4,7 @@ import { allocationHistoryKeys } from "./allocationHistory";
 import { analysisKeys } from "./analysis";
 import { cashKeys } from "./cashQueries";
 import { api } from "./client";
+import type { StrategyChoice } from "./strategyTypes";
 import type {
   Asset,
   ChecklistKind,
@@ -44,8 +45,11 @@ export function useMe() {
   return useQuery({ queryKey: keys.me, queryFn: api.me, staleTime: Infinity, retry: false });
 }
 
+/** O pedido do plano: o valor e, fora do balanceado sem objetivo, o caminho. */
+export type PlanRequest = { amount: number; strategy?: StrategyChoice };
+
 export function usePlan() {
-  return useMutation({ mutationFn: (amount: number) => api.plan(amount) });
+  return useMutation({ mutationFn: ({ amount, strategy }: PlanRequest) => api.plan(amount, strategy) });
 }
 
 export function useContribute() {

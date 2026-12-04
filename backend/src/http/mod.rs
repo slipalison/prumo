@@ -23,6 +23,7 @@ mod ledger;
 mod live;
 mod market;
 mod news;
+mod objective_need;
 mod objectives;
 mod ops;
 mod panel;
@@ -35,6 +36,7 @@ mod questionnaire;
 pub(crate) mod references;
 mod results;
 mod risk;
+mod strategy;
 pub(crate) mod tax;
 mod tax_abroad;
 mod tax_program;
@@ -354,6 +356,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/auto-rules", get(auto_answers::rules))
         .route("/auto-answers/adopt", post(auto_answers::adopt))
         .route("/plans", post(handlers::plan))
+        .route("/plans/paths", post(strategy::paths))
         .route(
             "/contributions",
             get(handlers::contributions).post(handlers::record_contribution),
@@ -432,6 +435,12 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route(
             "/objectives/{id}",
             patch(objectives::update).delete(objectives::delete),
+        )
+        .route("/objectives/{id}/need", get(objective_need::need))
+        .route("/objectives/{id}/strategies", get(strategy::strategies))
+        .route(
+            "/objectives/{id}/strategy",
+            put(strategy::put_strategy).delete(strategy::delete_strategy),
         )
         .route("/alerts", get(alerts::get).put(alerts::save))
         .route(

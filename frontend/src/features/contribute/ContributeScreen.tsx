@@ -4,8 +4,10 @@ import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { cashKeys } from "../../api/cashQueries";
 import { incomeKeys } from "../../api/incomeQueries";
-import { objectivesKeys } from "../../api/objectivesQueries";
+import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
 import { useContributions, usePlan } from "../../api/queries";
+import { strategyKeys } from "../../api/strategy";
+import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
 import type { Asset, AssetClass, Plan, Portfolio } from "../../api/types";
 import { GlassCard } from "../../components/GlassCard";
 import { IconArrowRight, IconSparkle } from "../../components/icons";
@@ -22,6 +24,7 @@ import { useMoney } from "../../lib/privacy";
 import { needsRating, ratingIntro } from "../../lib/rating";
 import { CashSuggestion } from "../cash/CashSuggestion";
 import { PlanObjectives } from "../objectives/PlanObjectives";
+import { SamePaths } from "./SamePaths";
 import { Onboarding } from "../onboarding/Onboarding";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { RateAssetSheet, type RatingTarget } from "../portfolio/RateAssetSheet";
@@ -29,8 +32,33 @@ import { BalancePanel, type BalanceClass } from "./BalancePanel";
 import { ContributionSheet } from "./ContributionSheet";
 import { suggested, type Marks } from "./marks";
 import { PlanResult } from "./PlanResult";
+import { choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
+import { StrategyPicker } from "./StrategyPicker";
+import { planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
+import { COPY } from "../strategy/strategyCopy";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000];
+
+/** O último objetivo escolhido no Aportar, lembrado neste navegador (o padrão do próximo aporte). */
+const LAST_OBJECTIVE_KEY = "prumo.aportar.objetivo";
+
+function readLastObjective(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_OBJECTIVE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastObjective(id: string | null): void {
+  try {
+    if (id) window.localStorage.setItem(LAST_OBJECTIVE_KEY, id);
+    else window.localStorage.removeItem(LAST_OBJECTIVE_KEY);
+  } catch {
+    // Armazenamento bloqueado: a escolha vale até recarregar.
+  }
+}
+
 
 /** `R$ 500`, `R$ 1.000`: os atalhos fixos não são dado da pessoa, e aparecem sempre. */
 const formatQuick = (value: number) => formatBRL(value).replace(",00", "");
@@ -90,6 +118,22 @@ export function ContributeScreen({ portfolio }: Readonly<ContributeScreenProps>)
   );
 }
 
+/** Os valores rápidos, com o último aporte no fim quando ele não é um deles. */
+function quickAmounts(lastAmount: number | undefined): readonly number[] {
+  return lastAmount && !QUICK_AMOUNTS.includes(lastAmount) ? [...QUICK_AMOUNTS, lastAmount] : QUICK_AMOUNTS;
+}
+
+/** Por que "Calcular" está desligado: sem valor, ou o caminho incompleto. */
+function describedBy(amount: number, pathProblem: string | null, ids: { zero: string; path: string }): string | undefined {
+  if (amount <= 0) return ids.zero;
+  return pathProblem === null ? undefined : ids.path;
+}
+
+/** O direcionado de mais de uma classe vai como sob medida no "O mesmo valor em cada caminho". */
+function customMix(params: StrategyParams, pathProblem: string | null): StrategyClassShare[] | null {
+  return params.kind === "directed" && params.classes.length > 1 && pathProblem === null ? params.classes : null;
+}
+
 function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const titleId = useId();
   const inputId = useId();
@@ -107,27 +151,92 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const [adding, setAdding] = useState<AssetClass | null>(null);
   const planMutation = usePlan();
   const contributions = useContributions();
+  const objectivesQuery = useObjectives();
+  const activeObjectives = (objectivesQuery.data?.objectives ?? []).filter((o) => o.status === "active");
+  const pathProblemId = useId();
+  const [chosenPath, setChosenPath] = useState<PathChoice>({ params: { kind: "balanced" }, objectiveId: null });
+  // Sem metas por classe, "Pela meta da carteira" fica desligado e a tela
+  // mostra o direcionado; quando as metas chegam (o assistente do primeiro
+  // uso), o balanceado volta sozinho.
+  const goalsMissing = sumTargets(targetsFromClasses(portfolio.classes)) === 0;
+  const path: PathChoice =
+    goalsMissing && chosenPath.params.kind === "balanced" ? { ...chosenPath, params: { kind: "directed", classes: [] } } : chosenPath;
+  // O último objetivo escolhido vira o padrão quando a lista chega (uma vez só).
+  const [seeded, setSeeded] = useState(false);
+  // O plano limpou marcas de "Comprei" ao trocar o caminho: a frase avisa.
+  const [cleared, setCleared] = useState(false);
+  // O valor do plano que saiu da tela porque o caminho ficou incompleto (o
+  // direcionado sem classe): quando o caminho fecha de novo, a conta volta sozinha.
+  const [awaiting, setAwaiting] = useState<number | null>(null);
   const toast = useToast();
   const money = useMoney();
   const queryClient = useQueryClient();
 
   const lastAmount = contributions.data?.[0]?.amount;
-  const quick = lastAmount && !QUICK_AMOUNTS.includes(lastAmount) ? [...QUICK_AMOUNTS, lastAmount] : QUICK_AMOUNTS;
-  const noGoals = sumTargets(targetsFromClasses(portfolio.classes)) === 0;
+  const quick = quickAmounts(lastAmount);
+  const noGoals = goalsMissing;
 
   const replacePlan = (next: Plan | null) => {
     setPlan(next);
     setMarks({});
   };
 
-  const calculate = (value: number = amount) => {
-    if (value <= 0 || planMutation.isPending) return;
+  const objectiveOf = (id: string | null) => activeObjectives.find((o) => o.id === id) ?? null;
+  const pathProblem = pathProblemOf(path);
+
+  const calculate = (value: number = amount, choice: PathChoice = path) => {
+    if (value <= 0 || planMutation.isPending || pathProblemOf(choice) !== null) return;
     setRegistered(false);
-    planMutation.mutate(value, {
-      onSuccess: replacePlan,
-      onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
-    });
+    planMutation.mutate(
+      { amount: value, strategy: choiceOf(choice) },
+      {
+        onSuccess: replacePlan,
+        onError: (error) => toast({ tone: "error", message: errorMessage(error) }),
+      },
+    );
   };
+
+  /**
+   * Trocar o caminho, as classes ou o objetivo: com o plano na tela, a conta é
+   * refeita na hora e as marcas de "Comprei" saem (valem para o plano em que
+   * foram feitas). Objetivo com caminho guardado traz o caminho junto.
+   */
+  const changePath = (next: PathChoice) => {
+    let chosen = next;
+    if (next.objectiveId !== path.objectiveId) {
+      saveLastObjective(next.objectiveId);
+      const saved = paramsOf(objectiveOf(next.objectiveId)?.strategy);
+      if (saved) chosen = { ...next, params: saved };
+    }
+    setChosenPath(chosen);
+    const amountOnScreen = plan?.amount ?? awaiting;
+    if (amountOnScreen === null) return;
+    if (plan) setCleared(Object.keys(marks).length > 0);
+    if (pathProblemOf(chosen) === null) {
+      setAwaiting(null);
+      calculate(amountOnScreen, chosen);
+    } else {
+      setAwaiting(amountOnScreen);
+      replacePlan(null);
+    }
+  };
+
+  if (!seeded && objectivesQuery.data) {
+    setSeeded(true);
+    const last = readLastObjective();
+    const found = activeObjectives.find((o) => o.id === last);
+    if (found) {
+      const saved = paramsOf(found.strategy);
+      setChosenPath((current) => ({ objectiveId: found.id, params: saved ?? current.params }));
+    }
+  }
+  const fromStrategies = (() => {
+    const saved = paramsOf(objectiveOf(path.objectiveId)?.strategy);
+    return saved !== null && sameParams(saved, path.params);
+  })();
+  const shareClasses = portfolio.classes
+    .filter((c) => c.target_percent > 0 || c.current_percent > 0)
+    .map((c) => ({ asset_class: c.asset_class, percent: c.current_percent, target_percent: c.target_percent }));
 
   // O valor muda por digitação, chip ou caixa incluído: o plano na tela deixa
   // de valer em qualquer um dos três. Valor menor que o caixa incluído desfaz
@@ -135,6 +244,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const changeAmount = (value: number, included: number = cashIncluded) => {
     setAmount(value);
     setCashIncluded(value >= included ? included : 0);
+    setCleared(false);
+    setAwaiting(null);
     if (plan) replacePlan(null);
   };
 
@@ -220,14 +331,26 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
                 </motion.button>
               ))}
             </fieldset>
+            <StrategyPicker
+              value={path}
+              onChange={changePath}
+              classes={shareClasses}
+              noTargets={noGoals}
+              objectives={activeObjectives}
+              fromStrategies={fromStrategies}
+              problemId={pathProblemId}
+            />
+            {cleared && plan && (
+              <output className="path-picker__cleared">{COPY.picker.marksCleared}</output>
+            )}
             {/* Com o plano na tela, a ação principal é registrar o que foi
                 comprado: refazer a conta vira secundário ("Recalcular"). Mudar
                 o valor descarta o plano, e "Calcular" volta a ser o primário. */}
             <MagneticButton
               type="submit"
               variant={plan ? "ghost" : "primary"}
-              disabled={amount <= 0}
-              aria-describedby={amount <= 0 ? zeroHintId : undefined}
+              disabled={amount <= 0 || pathProblem !== null}
+              aria-describedby={describedBy(amount, pathProblem, { zero: zeroHintId, path: pathProblemId })}
               loading={planMutation.isPending}
               className="ask__submit"
             >
@@ -271,9 +394,11 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
                 setMarks((current) => Object.fromEntries(plan.items.map((item) => [item.asset_id, current[item.asset_id] ?? suggested(item)])))
               }
               onConfirm={() => setConfirming(true)}
+              strategyLine={plan.strategy || path.objectiveId ? planStrategyLine(path.params, objectiveOf(path.objectiveId)) : undefined}
               {...assetActions}
             >
               <PlanObjectives plan={plan} />
+              <SamePaths amount={plan.amount} mix={customMix(path.params, pathProblem)} current={path.params} onPick={(params) => changePath({ ...path, params })} />
             </PlanResult>
           )}
         </AnimatePresence>
@@ -311,6 +436,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
           plan={plan}
           marks={marks}
           cashIncluded={cashIncluded}
+          strategy={choiceOf(path)}
+          strategyLine={registeredLine(path.params, objectiveOf(path.objectiveId))}
           onClose={() => setConfirming(false)}
           onRegistered={() => {
             setConfirming(false);
@@ -321,8 +448,10 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
             // O aporte baixou o caixa que usou: o saldo e a renda se refazem.
             void queryClient.invalidateQueries({ queryKey: cashKeys.all });
             void queryClient.invalidateQueries({ queryKey: incomeKeys.all });
-            // O aporte entra na média e no valor dos objetivos.
+            // O aporte entra na média e no valor dos objetivos, e na conta dos caminhos.
             void queryClient.invalidateQueries({ queryKey: objectivesKeys.all });
+            void queryClient.invalidateQueries({ queryKey: strategyKeys.all });
+            setCleared(false);
             toast({ tone: "success", message: "Aporte registrado. A carteira já está atualizada." });
           }}
         />

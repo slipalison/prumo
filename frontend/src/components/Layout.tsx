@@ -98,7 +98,7 @@ type PanelProps = Omit<HTMLAttributes<HTMLElement>, "title"> & {
    * precisa de `aria-label` se for `section`.
    */
   title?: ReactNode;
-  titleAs?: "h2" | "h3";
+  titleAs?: "h2" | "h3" | "h4";
   /**
    * Uma linha curta sob o título: o que o gráfico mede, a unidade e o período
    * ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Só quando o
