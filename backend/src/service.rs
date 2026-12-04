@@ -140,6 +140,7 @@ impl AssetView {
             unit: self.asset.market().unit_kind(),
             score: self.rated_score(),
             ceiling,
+            excluded: false,
         }
     }
 
