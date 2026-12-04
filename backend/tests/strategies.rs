@@ -142,6 +142,7 @@ async fn strategies_plans_and_contributions() {
     the_same_amount_in_each_path(&db, &dir).await;
     the_chosen_strategy(&db, &dir).await;
     plans_by_strategy(&db, &dir).await;
+    directed_notices_and_value_effects(&db, &dir).await;
     contributions_record_the_strategy(&db, &dir).await;
     the_previous_version_runs_on_the_new_database(&db, &dir).await;
 }
@@ -657,6 +658,97 @@ async fn plans_by_strategy(db: &Database, dir: &tempfile_dir::Dir) {
     )
     .await;
     assert_eq!(stranger.status, StatusCode::NOT_FOUND);
+}
+
+/// O direcionado só leva os avisos das classes escolhidas (o limite de
+/// concentração somado fica no teste do domínio), e os objetivos de valor
+/// medem o antes e o depois pelo que foi investido (na carteira ou na classe).
+async fn directed_notices_and_value_effects(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, _) = portfolio(db, dir, "avisos-direcionado@prumo.test").await;
+    create(
+        &app,
+        json!({ "asset_class": "br_reits", "symbol": "MXRF11", "quantity": 10 }),
+    )
+    .await;
+    let hglg = create(
+        &app,
+        json!({ "asset_class": "br_reits", "symbol": "HGLG11", "quantity": 1, "score_override": 6 }),
+    )
+    .await;
+    let capped = patch(
+        &app.router,
+        &format!("/api/v1/assets/{}", hglg["id"].as_str().unwrap()),
+        json!({ "ceiling": { "method": "manual", "value": 100 } }),
+    )
+    .await;
+    assert_eq!(capped.status, StatusCode::OK, "{}", capped.text);
+    let worth = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000 }),
+    )
+    .await;
+    let worth_id = worth.body["id"].as_str().unwrap().to_owned();
+    let reits_goal = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "class_value", "asset_class": "br_reits", "target": 20000 }),
+    )
+    .await;
+    let reits_id = reits_goal.body["id"].as_str().unwrap().to_owned();
+    let directed = |class: &str| {
+        json!({ "amount": 1000, "strategy": { "kind": "directed",
+                "classes": [{ "asset_class": class, "share": 100 }] } })
+    };
+    let codes = |body: &Value| -> Vec<String> {
+        body["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["code"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // Só FIIs: os avisos dos FIIs, com o valor de cada objetivo.
+    let reits = post(&app.router, "/api/v1/plans", directed("br_reits")).await;
+    assert_eq!(reits.status, StatusCode::OK, "{}", reits.text);
+    let notices = codes(&reits.body);
+    for code in ["assets_without_score", "asset_above_ceiling"] {
+        assert!(notices.iter().any(|c| c == code), "{code}: {notices:?}");
+    }
+    let invested = reits.body["invested"].as_f64().unwrap();
+    assert!(invested > 0.0);
+    let effects = &reits.body["objective_effects"];
+    for id in [&worth_id, &reits_id] {
+        let effect = find(effects, "objective_id", id);
+        let (before, after) = (
+            effect["before"].as_f64().unwrap(),
+            effect["after"].as_f64().unwrap(),
+        );
+        assert!((after - before - invested).abs() < 0.005, "{effect}");
+        let target = effect["target"].as_f64().unwrap();
+        assert!((effect["missing_after"].as_f64().unwrap() - (target - after)).abs() < 0.005);
+        assert_eq!(effect["income_mode"], Value::Null);
+        assert_eq!(effect["before_12m"], Value::Null);
+        assert!(
+            effect["projection_after"]["today"]["state"].is_string(),
+            "{effect}"
+        );
+    }
+    assert_eq!(
+        find(effects, "objective_id", &reits_id)["asset_class"],
+        "br_reits"
+    );
+
+    // Só ações: nenhum aviso dos FIIs, e a classe dos FIIs não ganha nada.
+    let stocks = post(&app.router, "/api/v1/plans", directed("br_stocks")).await;
+    assert_eq!(stocks.status, StatusCode::OK, "{}", stocks.text);
+    let notices = codes(&stocks.body);
+    for code in ["assets_without_score", "asset_above_ceiling"] {
+        assert!(!notices.iter().any(|c| c == code), "{code}: {notices:?}");
+    }
+    let class_effect = find(&stocks.body["objective_effects"], "objective_id", &reits_id);
+    assert_eq!(class_effect["before"], class_effect["after"]);
 }
 
 async fn contributions_record_the_strategy(db: &Database, dir: &tempfile_dir::Dir) {

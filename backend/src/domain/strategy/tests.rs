@@ -354,6 +354,91 @@ fn value_goals_cost_the_same_in_every_strategy() {
     assert!(balanced > dec!(8000));
 }
 
+/// Duas classes do direcionado que param no limite por ativo dão um aviso de
+/// limite só (os ativos e o que ficou sem destino somados), e os avisos de
+/// ativo saem só das classes escolhidas.
+#[test]
+fn directed_merges_the_limit_and_keeps_only_the_chosen_notices() {
+    use AssetClass::*;
+    let mut targets = Targets::default();
+    for (class, bp) in [(BrReits, 2000), (BrStocks, 2000), (FixedIncome, 6000)] {
+        targets.set(class, bp);
+    }
+    let mut unpriced = holding(FixedIncome, "SEMPRECO", dec!(0));
+    unpriced.unit_price = None;
+    let mut negative = holding(FixedIncome, "NEGATIVA", dec!(100));
+    negative.score = Some(-1);
+    let book = Book {
+        holdings: vec![
+            holding(BrReits, "FIIA11", dec!(1000)),
+            holding(BrReits, "FIIB11", dec!(1000)),
+            holding(BrStocks, "ACAA3", dec!(1000)),
+            holding(BrStocks, "ACAB3", dec!(1000)),
+            holding(FixedIncome, "CDB", dec!(5900)),
+            unpriced,
+            negative,
+        ],
+        yields: vec![AssetYield::flat(Decimal::ZERO, Decimal::ZERO); 7],
+        targets,
+        limits: Limits {
+            max_asset_bp: Some(1000),
+        },
+        income: [Decimal::ZERO; 12],
+        income_recent: [Decimal::ZERO; 12],
+    };
+    let half = |class| ClassShare {
+        asset_class: class,
+        share: dec!(50),
+    };
+    // O limite de cada classe é sobre a carteira mais a parte dela (R$ 15.000,
+    // `docs/alocacao.md`): cada ativo cabe até R$ 1.500, R$ 500 a mais. De
+    // R$ 5.000 por classe, R$ 4.000 ficam sem destino.
+    let both = book.plan(
+        &Strategy::Directed(vec![half(BrReits), half(BrStocks)]),
+        dec!(10000),
+    );
+    let limits: Vec<&Notice> = both
+        .notices
+        .iter()
+        .filter(|n| matches!(n, Notice::ConcentrationLimit { .. }))
+        .collect();
+    assert_eq!(limits.len(), 1, "{:#?}", both.notices);
+    let Notice::ConcentrationLimit {
+        max_percent,
+        assets,
+        amount,
+    } = limits[0]
+    else {
+        unreachable!()
+    };
+    assert_eq!(*max_percent, dec!(10));
+    assert_eq!(assets.len(), 4);
+    assert_eq!(*amount, dec!(8000));
+    assert_eq!(both.unallocated, dec!(8000));
+    let asset_notice = |plan: &Plan| {
+        plan.notices.iter().any(|n| {
+            matches!(
+                n,
+                Notice::AssetsWithoutPrice { .. } | Notice::AssetsWithNegativeScore { .. }
+            )
+        })
+    };
+    assert!(!asset_notice(&both), "{:#?}", both.notices);
+    let fixed = book.plan(
+        &Strategy::Directed(vec![ClassShare {
+            asset_class: FixedIncome,
+            share: dec!(100),
+        }]),
+        dec!(1000),
+    );
+    assert!(fixed.notices.contains(&Notice::AssetsWithoutPrice {
+        labels: vec!["SEMPRECO".into()]
+    }));
+    assert!(fixed.notices.contains(&Notice::AssetsWithNegativeScore {
+        labels: vec!["NEGATIVA".into()]
+    }));
+}
+
 mod properties {
     use super::super::Strategy;
     use super::*;
