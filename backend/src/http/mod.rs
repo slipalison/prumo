@@ -23,6 +23,7 @@ mod ledger;
 mod live;
 mod market;
 mod news;
+mod objective_need;
 mod objectives;
 mod ops;
 mod panel;
@@ -433,6 +434,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/objectives/{id}",
             patch(objectives::update).delete(objectives::delete),
         )
+        .route("/objectives/{id}/need", get(objective_need::need))
         .route("/alerts", get(alerts::get).put(alerts::save))
         .route(
             "/alerts/telegram",

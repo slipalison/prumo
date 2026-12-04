@@ -32,6 +32,8 @@ use crate::domain::projection::goal::{
     ceiling, chart_horizon, chart_step, curve, months_to, IncomeMode, Measure, Premises, Start,
     TargetBasis,
 };
+use crate::domain::projection::need::{missing, months_until, parse_month};
+use crate::domain::projection::rates::first_day;
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
 use crate::error::{ApiError, ApiResult};
 use crate::income::PortfolioIncome;
@@ -114,6 +116,9 @@ pub struct CreateObjectiveRequest {
     pub income_yield: Option<Decimal>,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub scenario_spread: Option<Decimal>,
+    /// O prazo desejado, `AAAA-MM`, depois do mês de hoje.
+    #[serde(default)]
+    pub target_date: Option<String>,
 }
 
 /// O tipo e a classe não mudam: para trocar, apague e crie outro. `null` numa
@@ -139,6 +144,9 @@ pub struct UpdateObjectiveRequest {
     pub income_yield: Option<Option<Decimal>>,
     #[serde(default, deserialize_with = "patch_decimal")]
     pub scenario_spread: Option<Option<Decimal>>,
+    /// `AAAA-MM`; `null` tira o prazo.
+    #[serde(default, deserialize_with = "patch_value")]
+    pub target_date: Option<Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,6 +189,33 @@ fn rate_input(range: &Range, value: Decimal) -> ApiResult<Decimal> {
         )));
     }
     Ok(value.round_dp(4))
+}
+
+/// O mês de um prazo (`AAAA-MM`), que precisa ser depois do mês de hoje:
+/// no mês de hoje ou antes, não há aporte que chegue a tempo.
+pub(super) fn deadline_month(value: &str, today: Date) -> ApiResult<YearMonth> {
+    let month = parse_month(value)
+        .ok_or_else(|| ApiError::validation("O prazo precisa estar no formato AAAA-MM."))?;
+    let now = YearMonth::of(today);
+    if months_until(now, month) <= 0 {
+        return Err(ApiError::deadline_in_the_past(format!(
+            "O prazo precisa ser depois de {:02}/{:04}.",
+            now.month, now.year
+        )));
+    }
+    Ok(month)
+}
+
+/// O prazo como a tabela guarda: o dia 1 do mês.
+fn deadline_date(value: &str, today: Date) -> ApiResult<Date> {
+    let month = deadline_month(value, today)?;
+    first_day(month)
+        .ok_or_else(|| ApiError::validation("O prazo precisa estar no formato AAAA-MM."))
+}
+
+/// `AAAA-MM` do prazo guardado.
+pub(super) fn deadline_label(date: Date) -> String {
+    YearMonth::of(date).label()
 }
 
 fn optional<T>(
@@ -283,7 +318,7 @@ pub struct AssumptionsDto {
 }
 
 impl AssumptionsDto {
-    fn premises(&self) -> Premises {
+    pub(super) fn premises(&self) -> Premises {
         Premises {
             monthly_contribution: to_f64(self.monthly_contribution),
             real_return: fraction(self.real_return_percent),
@@ -295,7 +330,7 @@ impl AssumptionsDto {
         }
     }
 
-    fn start(&self) -> Start {
+    pub(super) fn start(&self) -> Start {
         Start {
             value: to_f64(self.starting_value),
             monthly_income: to_f64(self.starting_income),
@@ -325,7 +360,7 @@ impl ProjectionDto {
 
     /// `ceiling` é o teto da conta no cenário ([`ceiling`]); só sai em
     /// `unreachable`.
-    fn with_ceiling(eta: Eta, today: Date, ceiling: Option<f64>) -> Self {
+    pub(super) fn with_ceiling(eta: Eta, today: Date, ceiling: Option<f64>) -> Self {
         let (state, months) = match eta {
             Eta::Reached => ("reached", None),
             Eta::In(months) => ("eta", Some(months)),
@@ -406,6 +441,24 @@ pub struct ObjectiveDto {
     percent: Decimal,
     /// Só na meta de renda: o número vem do recebido ou da estimativa.
     basis: Option<ProgressBasis>,
+    /// O prazo desejado, `AAAA-MM`.
+    target_date: Option<String>,
+    /// Quanto falta, em reais (por mês na meta de renda), em reais de hoje:
+    /// a meta menos o ponto de partida da projeção (o valor de hoje; na
+    /// renda, a renda de partida no modo da meta). Zero no concluído.
+    #[serde(with = "decimal_out")]
+    missing: Decimal,
+    /// Só na meta de renda, no modo dela: o recebido nos 12 meses fechados (a
+    /// média, ou o menor mês; `null` no piso sem nada recebido).
+    #[serde(with = "decimal_out::option")]
+    income_received_closed: Option<Decimal>,
+    /// Só na meta de renda, no modo dela: o que a carteira de hoje paga se
+    /// repetir os 12 meses (a estimativa da Renda, ou o pior mês dela).
+    #[serde(with = "decimal_out::option")]
+    income_capacity_12m: Option<Decimal>,
+    /// Só na meta de renda todo mês: a renda de partida em cada mês do
+    /// calendário, de janeiro a dezembro (a média × o peso do mês).
+    income_months: Option<Vec<f64>>,
     /// `active` ou `achieved`.
     status: &'static str,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -486,6 +539,8 @@ pub struct ImpactEntryDto {
     /// A data (cenário base, meta em reais da época) contada a partir do valor
     /// com este aporte.
     projection: ProjectionDto,
+    /// A mesma data com a meta em reais de hoje (a leitura do título).
+    projection_today: ProjectionDto,
 }
 
 #[derive(Debug, Serialize)]
@@ -511,13 +566,13 @@ struct Defaults {
 /// Tudo o que uma resposta precisa para avaliar objetivos — a carteira de
 /// agora, a estimativa de renda, o Focus, as premissas padrão e os fluxos do
 /// livro (o aporte médio) por classe —, cada coisa buscada uma vez só.
-struct Evaluator<'a> {
+pub(super) struct Evaluator<'a> {
     state: &'a AppState,
     user: Uuid,
     /// Onde os objetivos são medidos: a carteira, ou a soma ("Todas").
     scope: Scope,
     now: OffsetDateTime,
-    today: Date,
+    pub(super) today: Date,
     view: PortfolioView,
     income: PortfolioIncome,
     outlook: Outlook,
@@ -527,7 +582,7 @@ struct Evaluator<'a> {
 }
 
 impl<'a> Evaluator<'a> {
-    async fn new(state: &'a AppState, user: Uuid, scope: &Scope) -> ApiResult<Self> {
+    pub(super) async fn new(state: &'a AppState, user: Uuid, scope: &Scope) -> ApiResult<Self> {
         let now = OffsetDateTime::now_utc();
         let today = today_in_brazil(now);
         let view = service::portfolio(&state.store, user, scope).await?;
@@ -664,7 +719,7 @@ impl<'a> Evaluator<'a> {
             .unwrap_or(Decimal::ZERO)
     }
 
-    async fn assumptions(&mut self, objective: &Objective) -> ApiResult<AssumptionsDto> {
+    pub(super) async fn assumptions(&mut self, objective: &Objective) -> ApiResult<AssumptionsDto> {
         let p = objective.premises;
         let class = match objective.kind {
             ObjectiveKind::ClassValue => objective.asset_class,
@@ -720,7 +775,7 @@ impl<'a> Evaluator<'a> {
     }
 
     /// O que a simulação mede para o objetivo.
-    fn measure(&self, objective: &Objective) -> Measure {
+    pub(super) fn measure(&self, objective: &Objective) -> Measure {
         match (objective.kind, objective.income_mode.unwrap_or_default()) {
             (ObjectiveKind::MonthlyIncome, IncomeMode::Average) => Measure::IncomeAverage,
             (ObjectiveKind::MonthlyIncome, IncomeMode::Floor) => Measure::IncomeFloor {
@@ -729,6 +784,22 @@ impl<'a> Evaluator<'a> {
             },
             _ => Measure::Value,
         }
+    }
+
+    /// Na meta de renda, no modo dela: o recebido nos 12 meses fechados (a
+    /// média, ou o menor mês) e o que a carteira paga se repetir os 12 meses
+    /// (a estimativa da Renda, ou o pior mês dela).
+    async fn income_readings(
+        &mut self,
+        objective: &Objective,
+    ) -> ApiResult<(Option<Decimal>, Decimal)> {
+        let today = self.today;
+        let received = received_income(self.entries().await?, today);
+        let estimated = estimated_income(&self.income);
+        Ok(match objective.income_mode.unwrap_or_default() {
+            IncomeMode::Average => (Some(received.average), estimated.average),
+            IncomeMode::Floor => (received.floor, estimated.floor),
+        })
     }
 
     /// O valor de hoje, o percentual, a base (meta de renda) e se chegou.
@@ -789,6 +860,11 @@ impl<'a> Evaluator<'a> {
                 percent
             },
             basis,
+            target_date: objective.target_date.map(deadline_label),
+            missing: Decimal::ZERO,
+            income_received_closed: None,
+            income_capacity_12m: None,
+            income_months: None,
             status: if achieved { "achieved" } else { "active" },
             achieved_at: objective.achieved_at,
             created_at: objective.created_at,
@@ -797,6 +873,11 @@ impl<'a> Evaluator<'a> {
             scenarios: None,
             curve: None,
         };
+        if objective.kind == ObjectiveKind::MonthlyIncome {
+            let (received, capacity) = self.income_readings(&objective).await?;
+            dto.income_received_closed = received;
+            dto.income_capacity_12m = Some(capacity);
+        }
         if achieved {
             return Ok(dto);
         }
@@ -804,6 +885,16 @@ impl<'a> Evaluator<'a> {
         let measure = self.measure(&objective);
         let premises = assumptions.premises();
         let start = assumptions.start();
+        dto.missing = missing(starting_measure(start, measure), objective.target);
+        if let Measure::IncomeFloor { shape, .. } = measure {
+            dto.income_months = Some(
+                shape
+                    .weights()
+                    .iter()
+                    .map(|w| (start.monthly_income * w * 100.0).round() / 100.0)
+                    .collect(),
+            );
+        }
         let target = to_f64(objective.target);
         let eta = |scenario, basis| months_to(start, target, measure, &premises, scenario, basis);
         let projection = |scenario, basis| {
@@ -887,6 +978,17 @@ impl<'a> Evaluator<'a> {
     }
 }
 
+/// O que a conta mede no ponto de partida: o valor, a renda média ou o pior
+/// mês dela pelo calendário da carteira.
+pub(super) fn starting_measure(start: Start, measure: Measure) -> Decimal {
+    let value = match measure {
+        Measure::Value => start.value,
+        Measure::IncomeAverage => start.monthly_income,
+        Measure::IncomeFloor { shape, .. } => start.monthly_income * shape.min(),
+    };
+    to_decimal(value, 2)
+}
+
 // --------------------------------------------------------------- handlers --
 
 /// Os objetivos do alcance: os da carteira, ou os de "Todas" (medidos sobre a
@@ -953,6 +1055,11 @@ pub async fn create(
         target: positive_money("A meta", body.target)?,
         premises: premises_of(&body)?,
         income_mode: body.income_mode,
+        target_date: body
+            .target_date
+            .as_deref()
+            .map(|d| deadline_date(d, today_in_brazil(OffsetDateTime::now_utc())))
+            .transpose()?,
     };
     let owner = ObjectiveOwner {
         user: user.id,
@@ -991,6 +1098,14 @@ pub async fn update(
         income_yield: patched(body.income_yield, |v| rate_input(&INCOME_YIELD, v))?,
         scenario_spread: patched(body.scenario_spread, |v| rate_input(&SPREAD, v))?,
         income_mode: body.income_mode,
+        target_date: body
+            .target_date
+            .map(|d| {
+                d.as_deref()
+                    .map(|d| deadline_date(d, today_in_brazil(OffsetDateTime::now_utc())))
+                    .transpose()
+            })
+            .transpose()?,
     };
     if changes.income_mode.is_some() {
         let stored = state.store.objectives(&scope).await?;
@@ -1090,6 +1205,14 @@ pub async fn impact(
             TargetBasis::Nominal,
         );
         let top = ceiling(start, Measure::Value, &premises, Scenario::Base);
+        let eta_today = months_to(
+            start,
+            to_f64(objective.target),
+            Measure::Value,
+            &premises,
+            Scenario::Base,
+            TargetBasis::Today,
+        );
         entries.push(ImpactEntryDto {
             id: objective.id,
             kind: objective.kind,
@@ -1101,6 +1224,7 @@ pub async fn impact(
             percent_after: percent_done(after, objective.target),
             assumptions,
             projection: ProjectionDto::with_ceiling(eta, evaluator.today, top),
+            projection_today: ProjectionDto::with_ceiling(eta_today, evaluator.today, top),
         });
     }
     Ok(Json(ImpactDto {

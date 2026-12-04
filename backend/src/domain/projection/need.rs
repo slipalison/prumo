@@ -29,6 +29,7 @@ use super::goal::{
     TargetBasis,
 };
 use super::{to_decimal, Scenario};
+use crate::domain::income::YearMonth;
 use crate::domain::objectives::Eta;
 
 /// O maior aporte por mês que a busca considera: R$ 10^15, o teto de
@@ -46,6 +47,28 @@ pub const INCOME_YIELD_STEPS: [f64; 5] = [0.04, 0.06, 0.08, 0.10, 0.12];
 
 /// Os múltiplos do aporte de hoje da tabela "se o aporte for outro".
 pub const CONTRIBUTION_FACTORS: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
+
+/// Um mês no formato `AAAA-MM` (o prazo do objetivo e o da consulta).
+/// `None` em qualquer outro formato ou mês fora de 1 a 12.
+pub fn parse_month(value: &str) -> Option<YearMonth> {
+    let (year, month) = value.split_once('-')?;
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(year, 4) || !digits(month, 2) {
+        return None;
+    }
+    let month: u8 = month.parse().ok()?;
+    (1..=12).contains(&month).then_some(YearMonth {
+        year: year.parse().ok()?,
+        month,
+    })
+}
+
+/// Quantos meses vão do mês de hoje até o prazo: o prazo de dez/2034 visto em
+/// dez/2026 está a 96 meses (a simulação conta o fim de cada mês). Zero ou
+/// negativo: o prazo é o mês de hoje ou já passou.
+pub fn months_until(today: YearMonth, deadline: YearMonth) -> i32 {
+    (deadline.year - today.year) * 12 + i32::from(deadline.month) - i32::from(today.month)
+}
 
 /// Arredonda para cima no centavo: o que é preciso nunca fica um centavo
 /// abaixo do que a conta pede.
@@ -1026,6 +1049,31 @@ mod tests {
             prop_assert!(need(Scenario::Base, n + more) <= need(Scenario::Base, n));
             prop_assert!(need(Scenario::Optimistic, n) <= need(Scenario::Base, n));
             prop_assert!(need(Scenario::Base, n) <= need(Scenario::Pessimistic, n));
+        }
+    }
+
+    #[test]
+    fn deadlines_are_months_ahead() {
+        let dec_2026 = YearMonth {
+            year: 2026,
+            month: 12,
+        };
+        let deadline = parse_month("2034-12").unwrap();
+        assert_eq!(months_until(dec_2026, deadline), 96);
+        assert_eq!(months_until(dec_2026, parse_month("2027-01").unwrap()), 1);
+        assert_eq!(months_until(dec_2026, dec_2026), 0);
+        assert_eq!(months_until(dec_2026, parse_month("2026-03").unwrap()), -9);
+        for bad in [
+            "2034-13",
+            "2034-00",
+            "34-12",
+            "2034-1",
+            "2034/12",
+            "",
+            "abcd-ef",
+            "2034-12-01",
+        ] {
+            assert_eq!(parse_month(bad), None, "{bad}");
         }
     }
 
