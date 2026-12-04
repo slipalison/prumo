@@ -22,8 +22,9 @@ use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{today_in_brazil, ObjectiveKind, ProgressBasis, YearMonth};
 use crate::domain::objectives::{
-    annualize, average_new_money, cdi_net_annual, deflate, is_reached, month_label, percent_done,
-    ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS, FALLBACK_REAL_RETURN,
+    annualize, average_new_money, cdi_net_annual, deflate, is_reached, month_label, net_of_cdi_tax,
+    percent_done, ContributionSource, Eta, ReturnSource, CONTRIBUTION_WINDOW_MONTHS,
+    FALLBACK_REAL_RETURN,
 };
 use crate::domain::performance::{months_before, period_return, QuotaPoint};
 use crate::domain::portfolio::Scope;
@@ -446,6 +447,8 @@ pub struct DefaultsDto {
     inflation_source: InflationSource,
     /// Os anos do Focus que entram na média da inflação.
     inflation_years: Option<[i32; 2]>,
+    /// O ano do Focus de onde veio o CDI da rentabilidade (`cdi_focus`).
+    cdi_year: Option<i32>,
     reinvest_income: bool,
     #[serde(with = "decimal_out")]
     income_growth_percent: Decimal,
@@ -501,6 +504,8 @@ struct Defaults {
     inflation: Decimal,
     inflation_source: InflationSource,
     inflation_years: Option<(i32, i32)>,
+    /// O ano do Focus de onde veio o CDI, em `CdiFocus`.
+    cdi_year: Option<i32>,
 }
 
 /// Tudo o que uma resposta precisa para avaliar objetivos — a carteira de
@@ -547,8 +552,11 @@ impl<'a> Evaluator<'a> {
     ///
     /// Rentabilidade: a do Desempenho (cota da carteira, 12 meses, anualizada,
     /// com pelo menos 6 meses de série) descontado o IPCA do mesmo período;
-    /// senão o CDI de hoje líquido de IR descontada a inflação padrão; senão o
-    /// padrão do Prumo.
+    /// senão o CDI líquido de IR descontada a inflação padrão — o CDI que o
+    /// Focus espera no último ano publicado ou, sem Focus, o de hoje; senão o
+    /// padrão do Prumo. O CDI de hoje parado por décadas é premissa frágil: a
+    /// Selic de um ciclo alto não dura o prazo de um objetivo (proposta
+    /// § 2.4, P2).
     async fn defaults(&mut self) -> ApiResult<Defaults> {
         if let Some(found) = self.defaults {
             return Ok(found);
@@ -570,18 +578,26 @@ impl<'a> Evaluator<'a> {
                 let ipca = self.outlook.ipca_between(w.from, w.to).unwrap_or(expected);
                 deflate(annual, to_decimal(ipca, 6))
             });
-        let (real, source) = if let Some(real) = measured {
-            (real, ReturnSource::Performance)
-        } else {
-            match self
-                .outlook
+        let expected = to_decimal(expected, 6);
+        let focus_cdi = self.outlook.focus.long_run_cdi().and_then(|(cdi, year)| {
+            let real = deflate(net_of_cdi_tax(to_decimal(cdi, 6)), expected)?;
+            Some((real, year))
+        });
+        let today_cdi = || {
+            self.outlook
                 .cdi_series
                 .last()
                 .and_then(|(_, rate)| cdi_net_annual(*rate))
-                .and_then(|net| deflate(net, to_decimal(expected, 6)))
-            {
-                Some(real) => (real, ReturnSource::CdiNet),
-                None => (FALLBACK_REAL_RETURN, ReturnSource::Fallback),
+                .and_then(|net| deflate(net, expected))
+        };
+        let (real, source, cdi_year) = if let Some(real) = measured {
+            (real, ReturnSource::Performance, None)
+        } else if let Some((real, year)) = focus_cdi {
+            (real, ReturnSource::CdiFocus, Some(year))
+        } else {
+            match today_cdi() {
+                Some(real) => (real, ReturnSource::CdiNet, None),
+                None => (FALLBACK_REAL_RETURN, ReturnSource::Fallback, None),
             }
         };
         let found = Defaults {
@@ -590,6 +606,7 @@ impl<'a> Evaluator<'a> {
             inflation: inflation.percent,
             inflation_source: inflation.source,
             inflation_years: inflation.years,
+            cdi_year,
         };
         self.defaults = Some(found);
         Ok(found)
@@ -849,6 +866,7 @@ impl<'a> Evaluator<'a> {
             inflation_percent: d.inflation,
             inflation_source: d.inflation_source,
             inflation_years: d.inflation_years.map(|(a, b)| [a, b]),
+            cdi_year: d.cdi_year,
             reinvest_income: true,
             income_growth_percent: Decimal::ZERO,
             income_yield_percent: net_yield_percent(

@@ -3640,6 +3640,7 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
     "monthly_contribution": 750.0,
     "real_return_percent": 5.1, "return_source": "performance",
     "inflation_percent": 4.25, "inflation_source": "focus", "inflation_years": [2027, 2030],
+    "cdi_year": null,
     "reinvest_income": true, "income_growth_percent": 0.0, "income_yield_percent": 7.9,
     "scenario_spread_percent": 2.0,
     "focus": { "survey_date": "2026-11-19", "fetched_at": "2026-11-27T09:00:00Z" }
@@ -3737,7 +3738,7 @@ valor passou da meta.
 | Campo | Fontes (`*_source`) |
 |---|---|
 | `monthly_contribution` (reais de hoje por mês) | `informed`; `ledger`: as compras (`buy`) do livro nos últimos 12 meses ÷ os meses desde a primeira compra (de 1 a 12), da classe no objetivo de classe |
-| `real_return_percent` (% ao ano, acima da inflação) | `informed`; `performance`: a do Desempenho (cotas, 12 meses, anualizada, com 180 dias de série pelo menos) descontado o IPCA medido no período; `cdi_net`: o CDI de hoje menos 15% de IR, descontada a inflação padrão; `fallback`: 4% |
+| `real_return_percent` (% ao ano, acima da inflação) | `informed`; `performance`: a do Desempenho (cotas, 12 meses, anualizada, com 180 dias de série pelo menos) descontado o IPCA medido no período; `cdi_focus`: o CDI que o Focus espera no fim do último ano publicado (meta Selic − 0,10; o ano em `defaults.cdi_year`) menos 15% de IR, descontada a inflação padrão; `cdi_net`: o mesmo com o CDI de hoje, só sem Focus no banco; `fallback`: 4% |
 | `inflation_percent` | `informed`; `focus`: a média geométrica do IPCA anual do Focus dos anos depois do de hoje (`defaults.inflation_years`); `ipca_12m`: o IPCA dos últimos 12 meses publicados; `target`: a meta de 3% |
 | `reinvest_income` | `informed`; `default` (sim) |
 | `income_growth_percent` (real) | `informed`; `default` (0%) |

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMoney } from "./money";
 
-/** O texto com o espaço fino do R$ trocado por um espaço comum. */
-const plainText = (text: string) => text.replaceAll(" ", " ");
 import { sampleAssumptions, sampleDefaults, sampleScenarios } from "../test/objectivesHandlers";
 import {
   assumptionLines,
@@ -15,9 +13,14 @@ import {
   premiseRows,
   projectionText,
   rangeText,
+  returnDefaultText,
+  returnSourceText,
   shortDate,
   targetText,
 } from "./objectives";
+
+/** O texto com o espaço sem quebra do R$ trocado por um espaço comum. */
+const plainText = (text: string) => text.replaceAll(" ", " ");
 
 describe("lib/objectives", () => {
   it("escreve o mês estimado como mês/ano", () => {
@@ -90,6 +93,12 @@ describe("lib/objectives", () => {
     expect(open.rate).toBe("Rentabilidade de 4,00% ao ano acima da inflação: o padrão do Prumo, porque ainda não há série da carteira nem CDI.");
     expect(assumptionLines(assumptions, createMoney(true)).contribution).toContain("R$ ••••");
     expect(assumptionLines({ ...assumptions, return_source: "cdi_net" }, createMoney(false)).rate).toMatch(/CDI de hoje menos 15% de IR e a inflação/);
+    // Com o Focus no banco, o CDI é o que o mercado espera no último ano publicado, não o de hoje parado.
+    expect(assumptionLines({ ...assumptions, return_source: "cdi_focus" }, createMoney(false), 2029).rate).toMatch(
+      /o CDI que o Focus do Banco Central espera para o fim de 2029 \(a meta Selic menos 0,10 ponto\) menos 15% de IR e a inflação/,
+    );
+    expect(returnSourceText("cdi_focus", null)).toMatch(/para o fim do último ano publicado/);
+    expect(returnDefaultText("cdi_focus", 2029)).toBe("o CDI que o Focus do Banco Central espera para o fim de 2029 (a meta Selic menos 0,10 ponto) menos 15% de IR e a inflação");
   });
 
   it("cada premissa da tabela diz o número, a origem e se é sua", () => {

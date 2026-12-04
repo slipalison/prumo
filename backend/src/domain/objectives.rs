@@ -152,8 +152,12 @@ pub enum ReturnSource {
     /// descontado o IPCA do mesmo período.
     Performance,
     /// O CDI de hoje menos o IR de renda fixa de longo prazo, descontada a
-    /// inflação esperada.
+    /// inflação esperada: só sem Focus no banco.
     CdiNet,
+    /// O CDI que o Focus espera no fim do último ano publicado (a meta Selic
+    /// menos 0,10 ponto) menos o IR de renda fixa de longo prazo, descontada
+    /// a inflação esperada.
+    CdiFocus,
     /// O padrão fixo do Prumo ([`FALLBACK_REAL_RETURN`]).
     Fallback,
 }
@@ -198,7 +202,12 @@ pub fn cdi_annual(daily_percent: Decimal) -> Option<Decimal> {
 
 /// O CDI de hoje, líquido do IR de renda fixa de longo prazo ([`CDI_TAX`]).
 pub fn cdi_net_annual(daily_percent: Decimal) -> Option<Decimal> {
-    cdi_annual(daily_percent).map(|gross| (gross * (Decimal::ONE - CDI_TAX)).round_dp(6))
+    cdi_annual(daily_percent).map(net_of_cdi_tax)
+}
+
+/// Uma taxa de renda fixa ao ano (fração), líquida do IR de longo prazo.
+pub fn net_of_cdi_tax(gross: Decimal) -> Decimal {
+    (gross * (Decimal::ONE - CDI_TAX)).round_dp(6)
 }
 
 /// Uma taxa nominal descontada a inflação (frações): `(1 + n) / (1 + i) − 1`.

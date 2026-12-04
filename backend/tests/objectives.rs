@@ -16,6 +16,7 @@ use prumo::domain::asset_class::AssetClass;
 use prumo::domain::income::{today_in_brazil, ObjectiveKind};
 use prumo::domain::performance::Quota;
 use prumo::domain::portfolio::{PortfolioId, Scope};
+use prumo::domain::projection::rates::{Expectation, Indicator, Period};
 use prumo::history::IndexCode;
 use prumo::history::{HistoryError, HistoryProvider, Series};
 use prumo::objectives::{record_achieved, record_achieved_for};
@@ -732,6 +733,37 @@ async fn return_premise_comes_from_the_best_source(db: &Database, dir: &tempfile
     let expected = ((1.0 + gross * 0.85) / inflation - 1.0) * 100.0;
     assert!(
         (percent - expected).abs() < 0.02,
+        "{percent} contra {expected}"
+    );
+    assert_eq!(cdi.body["defaults"]["cdi_year"], Value::Null);
+
+    // Com o Focus no banco, o CDI não é o de hoje parado por décadas: é o que
+    // o mercado espera no fim do último ano publicado (meta Selic − 0,10).
+    // Selic de 10% em três anos: CDI de 9,9%, líquido de 15%, menos a inflação.
+    let year = today().year() + 3;
+    let focus: Vec<Expectation> = [(today().year() + 1, dec!(12.0)), (year, dec!(10.0))]
+        .into_iter()
+        .map(|(y, median)| Expectation {
+            indicator: Indicator::Selic,
+            period: Period::Annual,
+            reference: Date::from_calendar_date(y, time::Month::January, 1).unwrap(),
+            median,
+            survey_date: today() - Duration::days(3),
+        })
+        .collect();
+    db.store
+        .save_focus(&focus, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let long_run = get(&me.router, "/api/v1/objectives").await;
+    assert_eq!(long_run.body["defaults"]["return_source"], "cdi_focus");
+    assert_eq!(long_run.body["defaults"]["cdi_year"], year);
+    let percent = long_run.body["defaults"]["real_return_percent"]
+        .as_f64()
+        .unwrap();
+    let expected = ((1.0 + 0.099 * 0.85) / inflation - 1.0) * 100.0;
+    assert!(
+        (percent - expected).abs() < 0.01,
         "{percent} contra {expected}"
     );
 

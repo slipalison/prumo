@@ -118,20 +118,43 @@ export function rangeText(scenarios: Scenarios, basis: "nominal" | "today"): str
   return `Faixa: ${early} no otimista, ${late} no pessimista.`;
 }
 
-const RETURN_SOURCE_TEXT: Record<ReturnSource, string> = {
-  informed: "informada por você",
-  performance: "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período",
-  cdi_net: "o CDI de hoje menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série",
-  fallback: "o padrão do Prumo, porque ainda não há série da carteira nem CDI",
-};
+/** O CDI do Focus: "o CDI que o Focus do Banco Central espera para o fim de 2029 (…)". */
+function focusCdi(year: number | null): string {
+  const when = year === null ? "do último ano publicado" : `de ${year}`;
+  return `o CDI que o Focus do Banco Central espera para o fim ${when} (a meta Selic menos 0,10 ponto)`;
+}
+
+/** De onde veio a rentabilidade real; `cdiYear` é o ano do Focus em `cdi_focus`. */
+export function returnSourceText(source: ReturnSource, cdiYear: number | null): string {
+  switch (source) {
+    case "informed":
+      return "informada por você";
+    case "performance":
+      return "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período";
+    case "cdi_focus":
+      return `${focusCdi(cdiYear)} menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série`;
+    case "cdi_net":
+      return "o CDI de hoje menos 15% de IR e a inflação, porque a carteira ainda não tem 6 meses de série nem há Focus no banco";
+    case "fallback":
+      return "o padrão do Prumo, porque ainda não há série da carteira nem CDI";
+  }
+}
 
 /** O padrão de rentabilidade, dito na folha antes de a pessoa escolher o seu. */
-export const RETURN_DEFAULT_TEXT: Record<ReturnSource, string> = {
-  informed: "o seu",
-  performance: "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período",
-  cdi_net: "o CDI de hoje menos 15% de IR e a inflação",
-  fallback: "o padrão do Prumo, sem série da carteira nem CDI",
-};
+export function returnDefaultText(source: ReturnSource, cdiYear: number | null): string {
+  switch (source) {
+    case "informed":
+      return "o seu";
+    case "performance":
+      return "a da sua carteira em Desempenho nos últimos 12 meses, menos o IPCA do período";
+    case "cdi_focus":
+      return `${focusCdi(cdiYear)} menos 15% de IR e a inflação`;
+    case "cdi_net":
+      return "o CDI de hoje menos 15% de IR e a inflação";
+    case "fallback":
+      return "o padrão do Prumo, sem série da carteira nem CDI";
+  }
+}
 
 /**
  * De onde veio o aporte. O do livro é o dinheiro novo: compras menos vendas e,
@@ -171,10 +194,14 @@ export function inflationSourceText(
 }
 
 /** As duas premissas principais em frase, para o ⓘ do Aportar. */
-export function assumptionLines(assumptions: Assumptions, money: Money): { contribution: string; rate: string } {
+export function assumptionLines(
+  assumptions: Assumptions,
+  money: Money,
+  cdiYear: number | null = null,
+): { contribution: string; rate: string } {
   return {
     contribution: `Aporte de ${money.brl(assumptions.monthly_contribution)} por mês, em reais de hoje: ${contributionSourceText(assumptions.contribution_source, assumptions.reinvest_income)}.`,
-    rate: `Rentabilidade de ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação: ${RETURN_SOURCE_TEXT[assumptions.return_source]}.`,
+    rate: `Rentabilidade de ${formatPercent(assumptions.real_return_percent, 2)} ao ano acima da inflação: ${returnSourceText(assumptions.return_source, cdiYear)}.`,
   };
 }
 
@@ -198,7 +225,7 @@ export function premiseRows(
   objective: Pick<Objective, "kind">,
   assumptions: Assumptions,
   money: Money,
-  defaults: Pick<ObjectivesDefaults, "inflation_years" | "focus"> | null,
+  defaults: Pick<ObjectivesDefaults, "inflation_years" | "focus" | "cdi_year"> | null,
 ): PremiseRow[] {
   const income = objective.kind === "monthly_income";
   const rows: PremiseRow[] = [
@@ -215,7 +242,7 @@ export function premiseRows(
       id: "return",
       label: "Rentabilidade real",
       value: `${formatPercent(assumptions.real_return_percent, 2)} ao ano`,
-      source: RETURN_SOURCE_TEXT[assumptions.return_source],
+      source: returnSourceText(assumptions.return_source, defaults?.cdi_year ?? null),
       informed: assumptions.return_source === "informed",
     });
   }

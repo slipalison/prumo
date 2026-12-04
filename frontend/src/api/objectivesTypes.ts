@@ -9,7 +9,7 @@ export type ObjectiveKind = "net_worth" | "class_value" | "monthly_income";
 export type IncomeMode = "average" | "floor";
 
 /** De onde veio a rentabilidade real usada na conta. */
-export type ReturnSource = "informed" | "performance" | "cdi_net" | "fallback";
+export type ReturnSource = "informed" | "performance" | "cdi_focus" | "cdi_net" | "fallback";
 
 /** De onde veio o aporte mensal usado na conta. */
 export type ContributionSource = "informed" | "ledger";
@@ -137,6 +137,8 @@ export type ObjectivesDefaults = {
   inflation_source: InflationSource;
   /** Os anos do Focus na média da inflação. */
   inflation_years: [number, number] | null;
+  /** O ano do Focus de onde veio o CDI da rentabilidade (`cdi_focus`). */
+  cdi_year: number | null;
   reinvest_income: boolean;
   income_growth_percent: number;
   /** O rendimento líquido da carteira de hoje. */

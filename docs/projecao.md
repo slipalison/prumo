@@ -210,12 +210,24 @@ o valor usado e de onde veio:
 | Premissa | Padrão | De onde vem o padrão |
 |---|---|---|
 | Aporte por mês (reais de hoje) | o dinheiro novo do livro | a média do **dinheiro novo** dos últimos 12 meses (abaixo), da classe no objetivo de classe |
-| Rentabilidade real ao ano | a do Desempenho, real | a rentabilidade da carteira em Desempenho (cotas, 12 meses, anualizada, com 6 meses de série pelo menos), descontado o IPCA medido no mesmo período (`(1 + n) ÷ (1 + i) − 1`); sem série, o CDI de hoje menos 15% de IR descontada a inflação padrão; sem nada, 4% ao ano (convenção do Prumo, não previsão) |
+| Rentabilidade real ao ano | a do Desempenho, real | a rentabilidade da carteira em Desempenho (cotas, 12 meses, anualizada, com 6 meses de série pelo menos), descontado o IPCA medido no mesmo período (`(1 + n) ÷ (1 + i) − 1`); sem série, o CDI menos 15% de IR descontada a inflação padrão — o CDI que o **Focus** espera no fim do último ano publicado (meta Selic − 0,10) ou, sem Focus, o de hoje; sem nada, 4% ao ano (convenção do Prumo, não previsão) |
 | Inflação ao ano | Focus | a inflação de longo prazo do Focus (acima); sem Focus, o IPCA dos últimos 12 meses; sem ele, a meta de 3% |
 | Reinvestir os proventos | sim | — |
 | Crescimento real dos proventos ao ano | 0% | sem crescimento real: os proventos só acompanham a inflação |
 | Rendimento do dinheiro novo ao ano | o da carteira | a renda estimada da Renda × 12 ÷ o valor de hoje (da classe no objetivo de classe; classe vazia, o da carteira) |
 | Amplitude dos cenários | 2 pontos ao ano | — |
+
+**A reserva pelo CDI usa o Focus** (`ReturnSource::CdiFocus`, `Focus::long_run_cdi`).
+Quando a carteira ainda não tem 6 meses de série, a rentabilidade padrão é a da
+renda fixa: CDI líquido de 15% de IR, descontada a inflação. O CDI de hoje,
+parado por até 100 anos, é premissa frágil: a Selic de um ciclo alto não dura o
+prazo de um objetivo. Por isso o padrão usa o CDI que o Focus espera no fim do
+**último ano** que ele publica (a meta Selic daquele ano menos 0,10 ponto, a
+mesma folga do caminho do CDI acima) e só cai no CDI de hoje sem Focus no banco.
+Exemplo fictício (R$ 250.000 → R$ 1 milhão, R$ 2.400 por mês, inflação de
+4,25%): CDI de hoje de 14,89% → 12,66% líquido → **8,06% real**, 123 meses; com
+a Selic de 10% no último ano do Focus → CDI de 9,9% → **4,0% real**, 174 meses.
+A tela diz o ano ("o CDI que o Focus do Banco Central espera para o fim de 2029").
 
 **O aporte médio é dinheiro novo, não compra bruta** (`average_new_money` em
 `domain/objectives.rs`, os fluxos em `Store::contribution_flows`):

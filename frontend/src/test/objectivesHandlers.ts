@@ -151,6 +151,7 @@ export const sampleDefaults: ObjectivesDefaults = {
   inflation_percent: 4.25,
   inflation_source: "focus",
   inflation_years: [2027, 2030],
+  cdi_year: null,
   reinvest_income: true,
   income_growth_percent: 0,
   income_yield_percent: 7.9,

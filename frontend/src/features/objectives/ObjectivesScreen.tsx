@@ -31,6 +31,7 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   inflation_percent: 0,
   inflation_source: "target",
   inflation_years: null,
+  cdi_year: null,
   reinvest_income: true,
   income_growth_percent: 0,
   income_yield_percent: 0,

@@ -17,7 +17,7 @@ import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent, parseDecimal } from "../../lib/format";
-import { formatPoints, inflationSourceText, objectiveName, percentToField, RETURN_DEFAULT_TEXT } from "../../lib/objectives";
+import { formatPoints, inflationSourceText, objectiveName, percentToField, returnDefaultText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 
 /** As taxas que a folha aceita, em % ao ano (os mesmos limites do servidor). */
@@ -122,7 +122,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
   const error = create.error ?? update.error;
 
   const defaultHint: Record<RateKey, string> = {
-    real_return: `${formatPercent(defaults.real_return_percent, 2)}: ${RETURN_DEFAULT_TEXT[defaults.return_source]}`,
+    real_return: `${formatPercent(defaults.real_return_percent, 2)}: ${returnDefaultText(defaults.return_source, defaults.cdi_year)}`,
     inflation: `${formatPercent(defaults.inflation_percent, 2)}: ${inflationSourceText(defaults.inflation_source, defaults)}`,
     income_growth: `${formatPercent(defaults.income_growth_percent, 2)}: sem crescimento real`,
     income_yield: `${formatPercent(defaults.income_yield_percent, 2)}: o da carteira de hoje (num objetivo de classe, o da classe)`,
