@@ -920,6 +920,7 @@ async fn nothing_from_the_sheets_reaches_the_log(app: &TestApp) {
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
+        .without_time()
         .with_writer(capture.clone())
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
@@ -945,8 +946,29 @@ async fn nothing_from_the_sheets_reaches_the_log(app: &TestApp) {
         "3000",
         "Tesouro",
     ] {
-        assert!(!logged.contains(secret), "o log tem {secret}: {logged}");
+        assert!(!leaks(&logged, secret), "o log tem {secret}: {logged}");
     }
+}
+
+/// Se `secret` aparece no log. O número só conta inteiro (sem dígito dos
+/// lados): `3000` da planilha, não o `0.0003000` de um tempo medido.
+fn leaks(logged: &str, secret: &str) -> bool {
+    if !secret.chars().all(|c| c.is_ascii_digit()) {
+        return logged.contains(secret);
+    }
+    logged.match_indices(secret).any(|(at, _)| {
+        let before = logged[..at].chars().next_back();
+        let after = logged[at + secret.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_digit()) && !after.is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+#[test]
+fn a_number_in_the_log_counts_only_whole() {
+    assert!(leaks("quantidade=3000 preco=1", "3000"));
+    assert!(leaks("valor 3000.00", "3000"));
+    assert!(!leaks("13:12:45.030002Z elapsed_secs=0.0003000", "3000"));
+    assert!(leaks("PETR4 comprada", "PETR4"));
 }
 
 async fn nothing_is_written(app: &TestApp) {
