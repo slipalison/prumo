@@ -33,6 +33,14 @@ type B3FundRow = (
     Option<OffsetDateTime>,
 );
 
+fn b3_fund((_, cnpj, name, fetched_at): B3FundRow) -> B3Fund {
+    B3Fund {
+        cnpj,
+        name,
+        fetched_at,
+    }
+}
+
 fn pg_interval(duration: time::Duration) -> String {
     format!("{} seconds", duration.whole_seconds())
 }
@@ -54,40 +62,33 @@ impl Store {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(issuer, cnpj, name, fetched_at)| {
-                (
-                    issuer,
-                    B3Fund {
-                        cnpj,
-                        name,
-                        fetched_at,
-                    },
-                )
-            })
+            .map(|row| (row.0.clone(), b3_fund(row)))
             .collect())
     }
 
-    /// Reserva a busca do fundo de uma sigla na B3. `false`: outra réplica
-    /// está buscando.
+    /// Reserva a busca do fundo de uma sigla na B3 e devolve o que está
+    /// gravado dela, lido na mesma consulta que reservou (quem reserva decide
+    /// de novo com isto: a lista lida antes pode estar velha). `None`: outra
+    /// réplica está buscando.
     pub async fn claim_b3_fund(
         &self,
         issuer: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
+    ) -> Result<Option<B3Fund>, StoreError> {
+        let claimed: Option<B3FundRow> = sqlx::query_as(
             "insert into b3_fund_cnpj as f (issuer, claimed_until)
              values ($1, $2::timestamptz + $3::interval)
              on conflict (issuer) do update set claimed_until = excluded.claimed_until
               where f.claimed_until is null or f.claimed_until <= $2::timestamptz
-             returning issuer",
+             returning issuer, cnpj, name, fetched_at",
         )
         .bind(issuer)
         .bind(now)
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(b3_fund))
     }
 
     /// Grava o que a B3 disse (`None`: não lista o fundo) e solta a reserva.

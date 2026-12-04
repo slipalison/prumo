@@ -135,6 +135,37 @@ pub fn due(state: &EtfSourceState, now: OffsetDateTime, revalidate: time::Durati
     !failed_recently && state.checked_at.is_none_or(|at| now - at >= revalidate)
 }
 
+/// Se o detalhe da B3 de um ETF precisa ser lido agora: sem o CNPJ, uma vez
+/// por dia; o de alguém, uma vez por semana; os demais, a cada
+/// [`DETAIL_TTL`].
+pub fn detail_due(
+    cnpj_known: bool,
+    detail_at: Option<OffsetDateTime>,
+    mine: bool,
+    now: OffsetDateTime,
+) -> bool {
+    let ttl = if mine {
+        REVALIDATE_AFTER * 7
+    } else {
+        DETAIL_TTL
+    };
+    !cnpj_known && detail_at.is_none_or(|at| now - at >= REVALIDATE_AFTER)
+        || detail_at.is_none_or(|at| now - at >= ttl)
+}
+
+/// Se o N-PORT de uma série precisa ser lido agora: a última falha (mais nova
+/// que a última leitura) espera [`RETRY_AFTER`]; a leitura vale
+/// [`REVALIDATE_OLD_AFTER`].
+pub fn nport_due(
+    checked_at: Option<OffsetDateTime>,
+    attempted_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    let failed = attempted_at.is_some_and(|at| now - at < RETRY_AFTER)
+        && checked_at.is_none_or(|c| attempted_at.is_some_and(|a| a > c));
+    !failed && checked_at.is_none_or(|at| now - at >= REVALIDATE_OLD_AFTER)
+}
+
 /// O que uma volta fez (para o log e os testes).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RoundReport {
@@ -297,12 +328,9 @@ impl EtfDataService {
         T: Send + 'static,
         F: FnOnce(download::ChannelReader) -> Result<T, FetchError> + Send + 'static,
     {
-        let state = self.store.etf_source(key).await?;
-        if !due(&state, now, revalidate)
-            || !self.store.claim_etf_source(key, now, CLAIM_FOR).await?
-        {
+        let Some(state) = self.claim_source(key, now, revalidate).await? else {
             return Ok(None);
-        }
+        };
         let known = state.checked_at.is_some().then_some(&state.validators);
         let opened = match (&self.sec, sec) {
             (Some(client), true) => client.open(url, known).await,
@@ -319,6 +347,29 @@ impl EtfDataService {
             Err(error) => Err(error),
         };
         Ok(Some(result))
+    }
+
+    /// Reserva `key` se venceu e confere de novo com o estado lido ao
+    /// reservar: o lido antes pode estar velho (outra réplica pode ter acabado
+    /// de ler o arquivo e soltado a reserva). `None`: não lê (e a reserva, se
+    /// veio, foi solta).
+    async fn claim_source(
+        &self,
+        key: &str,
+        now: OffsetDateTime,
+        revalidate: time::Duration,
+    ) -> Result<Option<EtfSourceState>, StoreError> {
+        if !due(&self.store.etf_source(key).await?, now, revalidate) {
+            return Ok(None);
+        }
+        let Some(fresh) = self.store.claim_etf_source(key, now, CLAIM_FOR).await? else {
+            return Ok(None);
+        };
+        if due(&fresh, now, revalidate) {
+            return Ok(Some(fresh));
+        }
+        self.store.release_etf_source(key).await?;
+        Ok(None)
     }
 
     async fn record<T>(
@@ -342,7 +393,7 @@ impl EtfDataService {
                     tracing::warn!(key, error = %error, "ETF: arquivo nao lido");
                 }
                 self.store
-                    .record_etf_source_failure(key, &error.to_string())
+                    .record_etf_source_failure(key, now, &error.to_string())
                     .await
             }
         }
@@ -480,12 +531,10 @@ impl EtfDataService {
         now: OffsetDateTime,
         report: &mut RoundReport,
     ) -> Result<(), StoreError> {
-        let state = self.store.etf_source(B3_LIST_KEY).await?;
-        if !due(&state, now, REVALIDATE_AFTER)
-            || !self
-                .store
-                .claim_etf_source(B3_LIST_KEY, now, CLAIM_FOR)
-                .await?
+        if self
+            .claim_source(B3_LIST_KEY, now, REVALIDATE_AFTER)
+            .await?
+            .is_none()
         {
             return Ok(());
         }
@@ -501,7 +550,7 @@ impl EtfDataService {
                 report.failures += 1;
                 tracing::warn!(error = %error, "ETF: lista da B3 nao lida");
                 self.store
-                    .record_etf_source_failure(B3_LIST_KEY, &error)
+                    .record_etf_source_failure(B3_LIST_KEY, now, &error)
                     .await
             }
         }
@@ -545,24 +594,29 @@ impl EtfDataService {
             .await?
             .into_iter()
             .filter(|e| {
-                let mine = wanted.contains(&e.acronym);
-                let ttl = if mine {
-                    REVALIDATE_AFTER * 7
-                } else {
-                    DETAIL_TTL
-                };
-                e.cnpj.is_none() && e.detail_at.is_none_or(|at| now - at >= REVALIDATE_AFTER)
-                    || e.detail_at.is_none_or(|at| now - at >= ttl)
+                detail_due(
+                    e.cnpj.is_some(),
+                    e.detail_at,
+                    wanted.contains(&e.acronym),
+                    now,
+                )
             })
             .collect();
         // Os de alguém primeiro, depois os nunca lidos.
         due.sort_by_key(|e| (!wanted.contains(&e.acronym), e.detail_at));
         for etf in due.into_iter().take(DETAILS_PER_ROUND) {
-            if !self
+            let Some(fresh) = self
                 .store
                 .claim_etf_detail(&etf.acronym, now, CLAIM_FOR)
                 .await?
-            {
+            else {
+                continue;
+            };
+            // A lista lida no começo pode estar velha: outra réplica pode ter
+            // lido este detalhe e soltado a reserva nesse meio-tempo.
+            let mine = wanted.contains(&etf.acronym);
+            if !detail_due(fresh.cnpj.is_some(), fresh.detail_at, mine, now) {
+                self.store.release_etf_detail(&etf.acronym).await?;
                 continue;
             }
             match self
@@ -666,13 +720,7 @@ impl EtfDataService {
             return Ok(());
         }
         // A lista de fundos.
-        let state = self.store.etf_source(SEC_MF_KEY).await?;
-        if due(&state, now, REVALIDATE_AFTER)
-            && self
-                .store
-                .claim_etf_source(SEC_MF_KEY, now, CLAIM_FOR)
-                .await?
-        {
+        if let Some(state) = self.claim_source(SEC_MF_KEY, now, REVALIDATE_AFTER).await? {
             let known = state.checked_at.is_some().then_some(&state.validators);
             let url = format!("{}{}", client.bases.www, sec::MF_TICKERS_PATH);
             let result = match client.get(&url, known).await {
@@ -727,26 +775,24 @@ impl EtfDataService {
             .sec_wanted_series(now)
             .await?
             .into_iter()
-            .filter(|s| {
-                let failed = s.attempted_at.is_some_and(|at| now - at < RETRY_AFTER)
-                    && s.checked_at
-                        .is_none_or(|c| s.attempted_at.is_some_and(|a| a > c));
-                !failed
-                    && s.checked_at
-                        .is_none_or(|at| now - at >= REVALIDATE_OLD_AFTER)
-            })
+            .filter(|s| nport_due(s.checked_at, s.attempted_at, now))
             .collect();
         series.sort_by_key(|s| s.checked_at);
         for s in series.into_iter().take(NPORT_PER_ROUND) {
-            if !self
+            let Some(fresh) = self
                 .store
                 .claim_sec_nport(&s.series_id, now, CLAIM_FOR)
                 .await?
-            {
+            else {
+                continue;
+            };
+            // A decisão que vale é a tomada com o estado lido ao reservar.
+            if !nport_due(fresh.checked_at, fresh.attempted_at, now) {
+                self.store.release_sec_nport(&s.series_id).await?;
                 continue;
             }
             match self
-                .read_nport(client, s.cik, &s.series_id, s.accession.as_deref())
+                .read_nport(client, s.cik, &s.series_id, fresh.accession.as_deref())
                 .await
             {
                 Ok(Some((accession, nport))) => {
@@ -760,7 +806,7 @@ impl EtfDataService {
                     report.failures += 1;
                     tracing::warn!(series = %s.series_id, error = %error, "ETF: N-PORT nao lido");
                     self.store
-                        .record_sec_nport_failure(&s.series_id, &error)
+                        .record_sec_nport_failure(&s.series_id, now, &error)
                         .await?;
                 }
             }

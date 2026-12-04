@@ -39,7 +39,7 @@ use crate::domain::sector::SectorSource;
 use crate::domain::tax::calendar::is_trading_day;
 use crate::domain::tax_book::TaxInstrument;
 use crate::fundamentals::FundamentalsService;
-use crate::store::market::{IssuerState, SessionState, UniverseQuote};
+use crate::store::market::{IssuerState, ScreenRun, SessionState, UniverseQuote};
 use crate::store::{Asset, Store, StoreError};
 
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -130,6 +130,25 @@ pub fn etf_sessions_due(states: &HashMap<Date, SessionState>) -> Vec<Date> {
     due
 }
 
+/// Se o emissor precisa ser lido agora: nunca lido ou lido há mais de
+/// [`ISSUER_TTL`], e sem falha nas últimas [`ISSUER_RETRY`].
+pub fn issuer_due(state: Option<&IssuerState>, now: OffsetDateTime) -> bool {
+    let failed_recently =
+        state.is_some_and(|s| s.failed && s.attempted_at.is_some_and(|at| now - at < ISSUER_RETRY));
+    let stale = state
+        .and_then(|s| s.fetched_at)
+        .is_none_or(|at| now - at >= ISSUER_TTL);
+    stale && !failed_recently
+}
+
+/// Se a tabela do rastreador precisa ser refeita: a rodada mudou o que ela
+/// usa, há pregão mais novo que o dela, ou ela passou de [`SCREEN_MAX_AGE`].
+pub fn screen_due(changed: bool, run: &ScreenRun, latest: Date, now: OffsetDateTime) -> bool {
+    changed
+        || run.session.is_none_or(|s| s < latest)
+        || run.computed_at.is_none_or(|at| now - at >= SCREEN_MAX_AGE)
+}
+
 /// Os emissores a ler agora: nunca lidos primeiro, depois os mais velhos; o
 /// que falhou há pouco espera.
 pub fn issuers_due(
@@ -142,12 +161,8 @@ pub fn issuers_due(
         .iter()
         .filter_map(|(issuer, venue)| {
             let state = states.get(issuer);
-            let failed_recently = state.is_some_and(|s| {
-                s.failed && s.attempted_at.is_some_and(|at| now - at < ISSUER_RETRY)
-            });
-            let fetched = state.and_then(|s| s.fetched_at);
-            let stale = fetched.is_none_or(|at| now - at >= ISSUER_TTL);
-            (stale && !failed_recently).then(|| (fetched, issuer.clone(), *venue))
+            issuer_due(state, now)
+                .then(|| (state.and_then(|s| s.fetched_at), issuer.clone(), *venue))
         })
         .collect();
     due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -246,13 +261,21 @@ impl MarketService {
         };
         let mut first = true;
         for date in sessions_due(&states, now) {
-            match self.store.claim_market_session(date, now, CLAIM_FOR).await {
-                Ok(true) => {}
-                Ok(false) => continue,
+            let fresh = match self.store.claim_market_session(date, now, CLAIM_FOR).await {
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error = %error, "reserva do pregao falhou");
                     continue;
                 }
+            };
+            // A lista lida no começo pode estar velha: outra réplica pode ter
+            // conferido este pregão e soltado a reserva nesse meio-tempo.
+            if !session_due(date, Some(&fresh), now) {
+                if let Err(error) = self.store.release_market_session(date).await {
+                    tracing::error!(error = %error, "reserva do pregao nao solta");
+                }
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;
@@ -379,17 +402,24 @@ impl MarketService {
         let mut first = true;
         let mut new_codes = false;
         for (issuer, venue) in issuers_due(&universe, &states, now, MAX_ISSUERS_PER_ROUND) {
-            match self
+            let fresh = match self
                 .store
                 .claim_market_issuer(&issuer, venue, now, CLAIM_FOR)
                 .await
             {
-                Ok(true) => {}
-                Ok(false) => continue,
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => continue,
                 Err(error) => {
                     tracing::error!(error = %error, "reserva do emissor falhou");
                     continue;
                 }
+            };
+            // A decisão que vale é a tomada com o estado lido ao reservar.
+            if !issuer_due(Some(&fresh), now) {
+                if let Err(error) = self.store.release_market_issuer(&issuer).await {
+                    tracing::error!(error = %error, "reserva do emissor nao solta");
+                }
+                continue;
             }
             if !first {
                 tokio::time::sleep(self.pause).await;
@@ -397,7 +427,7 @@ impl MarketService {
             first = false;
             match source.issuer(&issuer, venue).await {
                 Ok(facts) => {
-                    let had_code = states.get(&issuer).is_some_and(|s| s.fetched_at.is_some());
+                    let had_code = fresh.fetched_at.is_some();
                     match self.store.save_market_issuer(&issuer, &facts, now).await {
                         Ok(()) => {
                             report.issuers_fetched += 1;
@@ -444,10 +474,16 @@ impl MarketService {
             return Ok(None);
         };
         let run = self.store.market_screen_run().await?;
-        let due = changed
-            || run.session.is_none_or(|s| s < latest)
-            || run.computed_at.is_none_or(|at| now - at >= SCREEN_MAX_AGE);
-        if !due || !self.store.claim_market_screen(now, CLAIM_FOR).await? {
+        if !screen_due(changed, &run, latest, now) {
+            return Ok(None);
+        }
+        let Some(fresh) = self.store.claim_market_screen(now, CLAIM_FOR).await? else {
+            return Ok(None);
+        };
+        // A lida antes pode estar velha: outra réplica pode ter refeito a
+        // tabela e soltado a reserva nesse meio-tempo.
+        if !screen_due(changed, &fresh, latest, now) {
+            self.store.release_market_screen().await?;
             return Ok(None);
         }
         let rows = match self.build_screen(&sessions, now).await {

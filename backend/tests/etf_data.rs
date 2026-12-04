@@ -24,7 +24,10 @@ use prumo::domain::auto_answers::{AutoRule, EvidenceSource, Reason};
 use prumo::domain::etf_metrics::{answer, Measure, Venue, RULES};
 use prumo::etf_data::b3::{EtfDetail, EtfDirectory, EtfKind, ListPage, ListedEtf};
 use prumo::etf_data::tracking::PriceSources;
-use prumo::etf_data::{EtfBases, EtfDataService, B3_LIST_KEY, CVM_REGISTRY_KEY};
+use prumo::etf_data::{
+    due, nport_due, EtfBases, EtfDataService, B3_LIST_KEY, CLAIM_FOR, CVM_REGISTRY_KEY,
+    RETRY_AFTER, REVALIDATE_AFTER,
+};
 use prumo::history::Series;
 use prumo::sec::client::Bases;
 use prumo::store::etf_data::SEC_KEY;
@@ -391,6 +394,14 @@ async fn a_failing_source_is_recorded_and_the_others_go_on() {
     assert!(report.failures >= 1);
     let registry = db.store.etf_source(CVM_REGISTRY_KEY).await.unwrap();
     assert!(registry.last_error.unwrap().contains("500"));
+    assert_eq!(registry_hits(&cvm).await, 1);
+    // Uma hora depois o registro que falhou espera (a reserva da volta nova
+    // não conta como tentativa).
+    service(&db.store, &cvm, &sec, false, None)
+        .round(NOW + time::Duration::hours(1))
+        .await
+        .unwrap();
+    assert_eq!(registry_hits(&cvm).await, 1);
     // A lista da B3 e a carteira foram lidas mesmo assim.
     assert!(db
         .store
@@ -418,6 +429,201 @@ async fn a_failing_source_is_recorded_and_the_others_go_on() {
     let list = db.store.etf_source(B3_LIST_KEY).await.unwrap();
     assert!(list.last_error.unwrap().contains("503"));
     assert_eq!(db.store.etf_listing().await.unwrap().len(), 3);
+    // Passada a espera, o registro que falhou é pedido de novo.
+    assert_eq!(registry_hits(&cvm).await, 2);
+}
+
+async fn registry_hits(cvm: &MockServer) -> usize {
+    cvm.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/dados/FI/CAD/DADOS/registro_fundo_classe.zip")
+        .count()
+}
+
+/// A lista da B3 falsa cujo primeiro pedido de detalhe faz o papel da outra
+/// réplica: grava o detalhe dos outros ETFs agora e solta as reservas.
+struct OtherReplicaB3 {
+    inner: FakeB3,
+    store: Store,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl EtfDirectory for OtherReplicaB3 {
+    async fn list(&self, kind: EtfKind, page: u32) -> Result<ListPage, String> {
+        self.inner.list(kind, page).await
+    }
+
+    async fn detail(&self, kind: EtfKind, b3_id: i64, acronym: &str) -> Result<EtfDetail, String> {
+        let first = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(acronym.to_owned());
+            calls.len() == 1
+        };
+        if first {
+            for other in ["TSTE", "TSRF", "TSCR"]
+                .into_iter()
+                .filter(|a| *a != acronym)
+            {
+                let detail = self.inner.detail(kind, b3_id, other).await?;
+                self.store
+                    .save_etf_detail(other, &detail, NOW)
+                    .await
+                    .unwrap();
+            }
+        }
+        self.inner.detail(kind, b3_id, acronym).await
+    }
+}
+
+#[tokio::test]
+async fn a_detail_another_replica_just_read_is_not_read_again() {
+    let db = database().await;
+    let cvm = MockServer::start().await;
+    let sec = MockServer::start().await;
+    let directory = Arc::new(OtherReplicaB3 {
+        inner: FakeB3 { fail: false },
+        store: db.store.clone(),
+        calls: std::sync::Mutex::default(),
+    });
+    let report = EtfDataService::new(
+        db.store.clone(),
+        reqwest::Client::new(),
+        Arc::clone(&directory) as Arc<dyn EtfDirectory>,
+        prices(),
+        None,
+        true,
+        EtfBases {
+            cvm: cvm.uri(),
+            sec: Bases {
+                www: sec.uri(),
+                data: sec.uri(),
+            },
+        },
+    )
+    .with_pause(Duration::ZERO)
+    .round(NOW)
+    .await
+    .unwrap();
+    // A lista lida no começo dizia que os três ETFs não tinham detalhe; a
+    // reserva devolve o estado de agora, e o que a outra réplica gravou vale.
+    assert_eq!(directory.calls.lock().unwrap().len(), 1, "{report:?}");
+    assert_eq!(report.details, 1);
+    assert_eq!(db.store.etf_listing().await.unwrap().len(), 3);
+}
+
+/// Uma hora, e o fim da espera depois de falha (com um minuto de folga).
+const HOUR: time::Duration = time::Duration::hours(1);
+
+#[tokio::test]
+async fn a_file_claim_returns_the_state_it_reserved_and_the_wait_counts_from_the_failure() {
+    let db = database().await;
+    let store = &db.store;
+    // Esta réplica lê o estado: a lista nunca foi lida.
+    let stale = store.etf_source(B3_LIST_KEY).await.unwrap();
+    assert!(due(&stale, NOW, REVALIDATE_AFTER));
+    // A outra reserva, lê e solta a reserva nesse meio-tempo.
+    let other = store
+        .claim_etf_source(B3_LIST_KEY, NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(due(&other, NOW, REVALIDATE_AFTER));
+    store
+        .record_etf_source_read(B3_LIST_KEY, None, NOW)
+        .await
+        .unwrap();
+    // Esta consegue a reserva (está livre), mas o estado que volta com ela diz
+    // que a lista já foi lida: não lê, e solta.
+    let fresh = store
+        .claim_etf_source(B3_LIST_KEY, NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fresh.checked_at, Some(NOW));
+    assert!(!due(&fresh, NOW, REVALIDATE_AFTER));
+    store.release_etf_source(B3_LIST_KEY).await.unwrap();
+    assert!(store
+        .claim_etf_source(B3_LIST_KEY, NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .is_some());
+
+    // A reserva não conta como tentativa: a espera depois da falha conta da
+    // falha, e o estado devolvido pela reserva diz isso.
+    let key = "cvm:ledger:202601";
+    store.claim_etf_source(key, NOW, CLAIM_FOR).await.unwrap();
+    store
+        .record_etf_source_failure(key, NOW, "503")
+        .await
+        .unwrap();
+    let soon = NOW + HOUR;
+    let waiting = store
+        .claim_etf_source(key, soon, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(waiting.attempted_at, Some(NOW));
+    assert!(!due(&waiting, soon, REVALIDATE_AFTER));
+    store.release_etf_source(key).await.unwrap();
+    let later = NOW + RETRY_AFTER + time::Duration::minutes(1);
+    let retry = store
+        .claim_etf_source(key, later, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(retry.attempted_at, Some(NOW));
+    assert!(due(&retry, later, REVALIDATE_AFTER));
+}
+
+#[tokio::test]
+async fn an_nport_claim_returns_the_state_it_reserved_and_the_wait_counts_from_the_failure() {
+    let db = database().await;
+    let store = &db.store;
+    // A outra réplica reserva o N-PORT, lê e solta entre a lista desta e a
+    // reserva desta.
+    store
+        .claim_sec_nport("S000000001", NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    store.save_sec_nport("S000000001", None, NOW).await.unwrap();
+    let fresh = store
+        .claim_sec_nport("S000000001", NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!nport_due(fresh.checked_at, fresh.attempted_at, NOW));
+    store.release_sec_nport("S000000001").await.unwrap();
+
+    // Nunca lido, falhou: espera; passada a espera, lê de novo.
+    let first = store
+        .claim_sec_nport("S000000002", NOW, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(nport_due(first.checked_at, first.attempted_at, NOW));
+    store
+        .record_sec_nport_failure("S000000002", NOW, "feed do N-PORT: 404")
+        .await
+        .unwrap();
+    let soon = NOW + HOUR;
+    let waiting = store
+        .claim_sec_nport("S000000002", soon, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!nport_due(waiting.checked_at, waiting.attempted_at, soon));
+    store.release_sec_nport("S000000002").await.unwrap();
+    let later = NOW + RETRY_AFTER + time::Duration::minutes(1);
+    let retry = store
+        .claim_sec_nport("S000000002", later, CLAIM_FOR)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(nport_due(retry.checked_at, retry.attempted_at, later));
 }
 
 // -- SEC ------------------------------------------------------------------------

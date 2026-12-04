@@ -55,6 +55,19 @@ pub struct IssuerState {
     pub failed: bool,
 }
 
+fn issuer_state(
+    (issuer, fetched_at, attempted_at, error): IssuerStateRow,
+) -> (String, IssuerState) {
+    (
+        issuer,
+        IssuerState {
+            fetched_at,
+            attempted_at,
+            failed: error.is_some(),
+        },
+    )
+}
+
 /// O que a página do emissor na B3 diz, pronto para gravar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuerFacts {
@@ -298,28 +311,50 @@ impl Store {
             .collect())
     }
 
-    /// Reserva a leitura de um pregão. `false`: outra réplica está lendo, ou
-    /// o pregão já foi lido.
+    /// Reserva a leitura de um pregão e devolve o estado dele lido na mesma
+    /// consulta que reservou. `None`: outra réplica está lendo, ou o pregão
+    /// já foi lido.
+    ///
+    /// A lista que a rodada leu no começo pode estar velha (outra réplica pode
+    /// ter acabado de conferir este pregão — ausente, com falha — e soltado a
+    /// reserva): quem reserva decide de novo com este estado e solta a reserva
+    /// ([`Store::release_market_session`]) se não precisa mais.
     pub async fn claim_market_session(
         &self,
         date: Date,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(Date,)> = sqlx::query_as(
+    ) -> Result<Option<SessionState>, StoreError> {
+        let claimed: Option<(String, Option<OffsetDateTime>, bool)> = sqlx::query_as(
             "insert into market_sessions as s (trade_date, status, claimed_until)
              values ($1, 'pending', $2::timestamptz + $3::interval)
              on conflict (trade_date) do update set claimed_until = excluded.claimed_until
               where s.status <> 'read'
                 and (s.claimed_until is null or s.claimed_until <= $2::timestamptz)
-             returning trade_date",
+             returning status, attempted_at, etf_read",
         )
         .bind(date)
         .bind(now)
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(
+            claimed.map(|(status, attempted_at, etf_read)| SessionState {
+                status,
+                attempted_at,
+                etf_read,
+            }),
+        )
+    }
+
+    /// Solta a reserva de um pregão que, relido o estado, não precisava mais
+    /// ser lido.
+    pub async fn release_market_session(&self, date: Date) -> Result<(), StoreError> {
+        sqlx::query("update market_sessions set claimed_until = null where trade_date = $1")
+            .bind(date)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Grava os papéis de um pregão (troca o que havia dele) e o marca lido.
@@ -504,36 +539,26 @@ impl Store {
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(issuer, fetched_at, attempted_at, error)| {
-                (
-                    issuer,
-                    IssuerState {
-                        fetched_at,
-                        attempted_at,
-                        failed: error.is_some(),
-                    },
-                )
-            })
-            .collect())
+        Ok(rows.into_iter().map(issuer_state).collect())
     }
 
-    /// Reserva a leitura de um emissor. `false`: outra réplica está lendo.
+    /// Reserva a leitura de um emissor e devolve o estado dele lido na mesma
+    /// consulta que reservou (quem reserva decide de novo com ele: a lista
+    /// lida antes pode estar velha). `None`: outra réplica está lendo.
     pub async fn claim_market_issuer(
         &self,
         issuer: &str,
         venue: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
+    ) -> Result<Option<IssuerState>, StoreError> {
+        let claimed: Option<IssuerStateRow> = sqlx::query_as(
             "insert into market_issuers as i (issuer, venue, claimed_until)
              values ($1, $2, $3::timestamptz + $4::interval)
              on conflict (issuer) do update set claimed_until = excluded.claimed_until,
                 venue = excluded.venue
               where i.claimed_until is null or i.claimed_until <= $3::timestamptz
-             returning issuer",
+             returning issuer, fetched_at, attempted_at, last_error",
         )
         .bind(issuer)
         .bind(venue)
@@ -541,7 +566,17 @@ impl Store {
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(|row| issuer_state(row).1))
+    }
+
+    /// Solta a reserva de um emissor que, relido o estado, não precisava mais
+    /// ser lido.
+    pub async fn release_market_issuer(&self, issuer: &str) -> Result<(), StoreError> {
+        sqlx::query("update market_issuers set claimed_until = null where issuer = $1")
+            .bind(issuer)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Grava o que a B3 disse do emissor: as ações (ou cotas), o nome de
@@ -704,24 +739,30 @@ impl Store {
         })
     }
 
-    /// Reserva o refazer da tabela. `false`: outra réplica está refazendo.
+    /// Reserva o refazer da tabela e devolve a última vez que ela foi feita,
+    /// lida na mesma consulta que reservou (quem reserva decide de novo com
+    /// isto: a lida antes pode estar velha). `None`: outra réplica está
+    /// refazendo.
     pub async fn claim_market_screen(
         &self,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(bool,)> = sqlx::query_as(
+    ) -> Result<Option<ScreenRun>, StoreError> {
+        let claimed: Option<(Option<OffsetDateTime>, Option<Date>)> = sqlx::query_as(
             "insert into market_screen_runs as r (id, claimed_until)
              values (true, $1::timestamptz + $2::interval)
              on conflict (id) do update set claimed_until = excluded.claimed_until
               where r.claimed_until is null or r.claimed_until <= $1::timestamptz
-             returning id",
+             returning computed_at, session",
         )
         .bind(now)
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(|(computed_at, session)| ScreenRun {
+            computed_at,
+            session,
+        }))
     }
 
     pub async fn release_market_screen(&self) -> Result<(), StoreError> {

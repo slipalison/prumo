@@ -53,7 +53,15 @@ respondem em branco com `sec_disabled`.
 Cada fonte falha sozinha: o erro fica em `etf_sources.last_error` (no N-PORT,
 `sec_nport.last_error`), o dado gravado continua valendo e as outras fontes
 seguem. Arquivo que falhou espera 20 h para a nova tentativa (é também como o
-mês ainda não publicado é tratado). A lista da B3 só é trocada inteira: um
+mês ainda não publicado é tratado): `attempted_at` é gravado na falha, não na
+reserva.
+
+Além do advisory lock da volta, cada arquivo, cada detalhe da B3 e cada N-PORT
+é reservado no banco (`claimed_until`). A reserva devolve o estado lido na
+mesma consulta, e a volta decide de novo com ele (o lido antes pode estar
+velho: outra réplica pode ter acabado de ler e soltado a reserva); se não
+precisa mais, solta a reserva e segue. É a regra de `docs/fundamentos.md`
+("Duas réplicas"). A lista da B3 só é trocada inteira: um
 tipo vazio, com menos ETFs do que o `totalRecords` da própria B3 ou com uma
 página que falhe derruba a leitura, para uma lista pela metade não apagar ETF
 que continua listado.

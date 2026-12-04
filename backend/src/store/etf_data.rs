@@ -63,6 +63,22 @@ pub struct WantedSeries {
     pub attempted_at: Option<OffsetDateTime>,
 }
 
+/// O que está gravado do detalhe de um ETF da B3, lido ao reservar.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct EtfDetailState {
+    pub cnpj: Option<String>,
+    pub detail_at: Option<OffsetDateTime>,
+}
+
+/// O estado do N-PORT de uma série, lido ao reservar.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct NportState {
+    pub accession: Option<String>,
+    pub checked_at: Option<OffsetDateTime>,
+    /// A última leitura que falhou (a reserva não conta como tentativa).
+    pub attempted_at: Option<OffsetDateTime>,
+}
+
 #[derive(FromRow)]
 struct SourceRow {
     etag: Option<String>,
@@ -71,6 +87,21 @@ struct SourceRow {
     attempted_at: Option<OffsetDateTime>,
     last_error: Option<String>,
     disabled_reason: Option<String>,
+}
+
+impl From<SourceRow> for EtfSourceState {
+    fn from(r: SourceRow) -> Self {
+        Self {
+            validators: Validators {
+                etag: r.etag,
+                last_modified: r.last_modified,
+            },
+            checked_at: r.checked_at,
+            attempted_at: r.attempted_at,
+            last_error: r.last_error,
+            disabled_reason: r.disabled_reason,
+        }
+    }
 }
 
 #[derive(FromRow)]
@@ -247,41 +278,48 @@ impl Store {
         .bind(key)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(
-            row.map_or_else(EtfSourceState::default, |r| EtfSourceState {
-                validators: Validators {
-                    etag: r.etag,
-                    last_modified: r.last_modified,
-                },
-                checked_at: r.checked_at,
-                attempted_at: r.attempted_at,
-                last_error: r.last_error,
-                disabled_reason: r.disabled_reason,
-            }),
-        )
+        Ok(row.map_or_else(EtfSourceState::default, EtfSourceState::from))
     }
 
-    /// Reserva a leitura de um arquivo. `false`: outra réplica está lendo.
+    /// Reserva a leitura de um arquivo e devolve o estado dele lido na mesma
+    /// consulta que reservou. `None`: outra réplica está lendo.
+    ///
+    /// O estado que a volta leu antes pode estar velho (outra réplica pode ter
+    /// acabado de ler o arquivo e soltado a reserva): quem reserva decide de
+    /// novo com este e solta a reserva ([`Store::release_etf_source`]) se não
+    /// precisa mais. A reserva não grava `attempted_at`: ele marca a última
+    /// falha ([`Store::record_etf_source_failure`]), e a espera depois dela é
+    /// decidida com este mesmo estado.
     pub async fn claim_etf_source(
         &self,
         key: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
-            "insert into etf_sources as s (key, claimed_until, attempted_at)
-             values ($1, $2::timestamptz + $3::interval, $2)
-             on conflict (key) do update set claimed_until = excluded.claimed_until,
-                attempted_at = excluded.attempted_at
+    ) -> Result<Option<EtfSourceState>, StoreError> {
+        let claimed: Option<SourceRow> = sqlx::query_as(
+            "insert into etf_sources as s (key, claimed_until)
+             values ($1, $2::timestamptz + $3::interval)
+             on conflict (key) do update set claimed_until = excluded.claimed_until
               where s.claimed_until is null or s.claimed_until <= $2::timestamptz
-             returning key",
+             returning etag, last_modified, checked_at, attempted_at, last_error,
+                       disabled_reason",
         )
         .bind(key)
         .bind(now)
         .bind(interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(claimed.is_some())
+        Ok(claimed.map(EtfSourceState::from))
+    }
+
+    /// Solta a reserva de um arquivo que, relido o estado, não precisava mais
+    /// ser lido.
+    pub async fn release_etf_source(&self, key: &str) -> Result<(), StoreError> {
+        sqlx::query("update etf_sources set claimed_until = null where key = $1")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Leu (ou o servidor disse que não mudou): grava a versão, quando há, e a
@@ -310,16 +348,21 @@ impl Store {
         Ok(())
     }
 
+    /// Uma leitura que falhou: a versão e a conferência ficam como estavam, e
+    /// `attempted_at` marca a falha (a espera de `etf_data::RETRY_AFTER`).
     pub async fn record_etf_source_failure(
         &self,
         key: &str,
+        now: OffsetDateTime,
         error: &str,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "insert into etf_sources as s (key, last_error) values ($1, $2)
-             on conflict (key) do update set last_error = excluded.last_error, claimed_until = null",
+            "insert into etf_sources as s (key, attempted_at, last_error) values ($1, $2, $3)
+             on conflict (key) do update set attempted_at = excluded.attempted_at,
+                last_error = excluded.last_error, claimed_until = null",
         )
         .bind(key)
+        .bind(now)
         .bind(error.chars().take(500).collect::<String>())
         .execute(&self.pool)
         .await?;
@@ -532,25 +575,27 @@ impl Store {
         Ok(rows.into_iter().filter_map(ListingRow::wanted).collect())
     }
 
-    /// Reserva a leitura do detalhe de um ETF. `false`: outra réplica está lendo.
+    /// Reserva a leitura do detalhe de um ETF e devolve o detalhe gravado,
+    /// lido na mesma consulta que reservou (quem reserva decide de novo com
+    /// ele: a lista lida antes pode estar velha). `None`: outra réplica está
+    /// lendo (ou a sigla saiu da lista).
     pub async fn claim_etf_detail(
         &self,
         acronym: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
+    ) -> Result<Option<EtfDetailState>, StoreError> {
+        Ok(sqlx::query_as(
             "update etf_b3_listing set detail_claimed_until = $2::timestamptz + $3::interval
               where acronym = $1
                 and (detail_claimed_until is null or detail_claimed_until <= $2::timestamptz)
-             returning acronym",
+             returning cnpj, detail_at",
         )
         .bind(acronym)
         .bind(now)
         .bind(interval(lease))
         .fetch_optional(&self.pool)
-        .await?;
-        Ok(claimed.is_some())
+        .await?)
     }
 
     /// Grava o detalhe (o que veio vazio não apaga o gravado).
@@ -885,27 +930,38 @@ impl Store {
         .await?)
     }
 
-    /// Reserva a leitura do N-PORT de uma série. `false`: outra réplica está lendo.
+    /// Reserva a leitura do N-PORT de uma série e devolve o estado dele lido
+    /// na mesma consulta que reservou (quem reserva decide de novo com ele: a
+    /// lista lida antes pode estar velha). `None`: outra réplica está lendo.
+    /// A reserva não grava `attempted_at` (ele marca a última falha).
     pub async fn claim_sec_nport(
         &self,
         series_id: &str,
         now: OffsetDateTime,
         lease: time::Duration,
-    ) -> Result<bool, StoreError> {
-        let claimed: Option<(String,)> = sqlx::query_as(
-            "insert into sec_nport as n (series_id, claimed_until, attempted_at)
-             values ($1, $2::timestamptz + $3::interval, $2)
-             on conflict (series_id) do update set claimed_until = excluded.claimed_until,
-                attempted_at = excluded.attempted_at
+    ) -> Result<Option<NportState>, StoreError> {
+        Ok(sqlx::query_as(
+            "insert into sec_nport as n (series_id, claimed_until)
+             values ($1, $2::timestamptz + $3::interval)
+             on conflict (series_id) do update set claimed_until = excluded.claimed_until
               where n.claimed_until is null or n.claimed_until <= $2::timestamptz
-             returning series_id",
+             returning accession, checked_at, attempted_at",
         )
         .bind(series_id)
         .bind(now)
         .bind(interval(lease))
         .fetch_optional(&self.pool)
-        .await?;
-        Ok(claimed.is_some())
+        .await?)
+    }
+
+    /// Solta a reserva de um N-PORT que, relido o estado, não precisava mais
+    /// ser lido.
+    pub async fn release_sec_nport(&self, series_id: &str) -> Result<(), StoreError> {
+        sqlx::query("update sec_nport set claimed_until = null where series_id = $1")
+            .bind(series_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Grava a carteira do N-PORT (ou só a conferência, com `report` vazio:
@@ -951,15 +1007,20 @@ impl Store {
         Ok(())
     }
 
+    /// Uma leitura do N-PORT que falhou: `attempted_at` marca a falha (a
+    /// espera de `etf_data::RETRY_AFTER`).
     pub async fn record_sec_nport_failure(
         &self,
         series_id: &str,
+        now: OffsetDateTime,
         error: &str,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "update sec_nport set last_error = $2, claimed_until = null where series_id = $1",
+            "update sec_nport set attempted_at = $2, last_error = $3, claimed_until = null
+              where series_id = $1",
         )
         .bind(series_id)
+        .bind(now)
         .bind(error.chars().take(500).collect::<String>())
         .execute(&self.pool)
         .await?;

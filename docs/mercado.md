@@ -84,7 +84,12 @@ continua valendo.
 
 Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco
 (`claimed_until`, 30 minutos) e cada gravação é uma transação curta com
-`pg_advisory_xact_lock`.
+`pg_advisory_xact_lock`. A reserva devolve o estado lido na mesma consulta
+(o pregão, o emissor, a última vez que a tabela foi feita), e a réplica decide
+de novo com ele: a lista lida no começo da rodada pode estar velha, porque a
+outra réplica pode ter acabado de conferir o pregão (ausente, com falha), ler
+o emissor ou refazer a tabela e soltado a reserva. Se não precisa mais, solta a
+reserva e segue.
 
 ### Os balanços do universo
 

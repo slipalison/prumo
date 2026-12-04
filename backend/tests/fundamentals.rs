@@ -777,6 +777,118 @@ async fn two_replicas_split_the_work() {
     }
 }
 
+/// A B3 falsa que, na primeira busca de código e na primeira de fundo, faz o
+/// papel da outra réplica: grava como recém-buscados os outros emissores (ou
+/// fundos) da carteira e solta as reservas. A réplica que segue com a lista
+/// lida antes disso não pode buscá-los de novo.
+struct OtherReplicaFinishes {
+    store: Store,
+    issuers: Vec<String>,
+    funds: Vec<String>,
+    issuer_calls: Mutex<Vec<String>>,
+    fund_calls: Mutex<Vec<String>>,
+}
+
+fn first_call(calls: &Mutex<Vec<String>>, current: &str) -> bool {
+    let mut calls = calls.lock().unwrap();
+    calls.push(current.to_owned());
+    calls.len() == 1
+}
+
+#[async_trait]
+impl IssuerDirectory for OtherReplicaFinishes {
+    async fn issuer(&self, issuer: &str) -> Result<IssuerInfo, String> {
+        if first_call(&self.issuer_calls, issuer) {
+            for other in self.issuers.iter().filter(|i| *i != issuer) {
+                let info = IssuerInfo {
+                    cvm_code: Some(99901),
+                    total_shares: None,
+                };
+                self.store
+                    .save_issuer_code(other, &info, NOW)
+                    .await
+                    .unwrap();
+            }
+        }
+        Ok(IssuerInfo {
+            cvm_code: None,
+            total_shares: None,
+        })
+    }
+
+    async fn fund(&self, issuer: &str) -> Result<Option<ListedFund>, String> {
+        if first_call(&self.fund_calls, issuer) {
+            for other in self.funds.iter().filter(|f| *f != issuer) {
+                let fund = ListedFund {
+                    cnpj: "11111111000191".into(),
+                    name: "FII OUTRA REPLICA".into(),
+                };
+                self.store
+                    .save_b3_fund(other, Some(&fund), NOW)
+                    .await
+                    .unwrap();
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn a_code_or_fund_another_replica_just_fetched_is_not_fetched_again() {
+    let db = database().await;
+    let cvm = FakeCvm::start().await;
+    let user = db.store.ensure_user("outra@teste.local").await.unwrap();
+    for symbol in ["UMUM3", "DOIS3", "TRES3"] {
+        asset(&db.store, user, AssetClass::BrStocks, Some(symbol), true).await;
+    }
+    for symbol in ["FICT11", "SEGU11"] {
+        asset(&db.store, user, AssetClass::BrReits, Some(symbol), true).await;
+    }
+    let directory = Arc::new(OtherReplicaFinishes {
+        store: db.store.clone(),
+        issuers: vec!["UMUM".into(), "DOIS".into(), "TRES".into()],
+        funds: vec!["FICT".into(), "SEGU".into()],
+        issuer_calls: Mutex::default(),
+        fund_calls: Mutex::default(),
+    });
+    let service = FundamentalsService::new(
+        db.store.clone(),
+        reqwest::Client::new(),
+        Arc::clone(&directory) as Arc<dyn IssuerDirectory>,
+    )
+    .with_base(&cvm.server.uri())
+    .with_timing(Duration::ZERO, Duration::ZERO);
+    service.round(NOW).await;
+
+    // A lista lida no começo dizia que os três (e os dois fundos) venceram;
+    // a reserva devolve o estado de agora, e o que a outra réplica gravou vale.
+    assert_eq!(directory.issuer_calls.lock().unwrap().len(), 1);
+    assert_eq!(directory.fund_calls.lock().unwrap().len(), 1);
+    let issuers: Vec<String> = directory.issuers.clone();
+    let codes = db.store.issuer_codes(&issuers).await.unwrap();
+    let fetched = directory.issuer_calls.lock().unwrap()[0].clone();
+    for issuer in issuers.iter().filter(|i| **i != fetched) {
+        assert_eq!(codes[issuer].cvm_code, Some(99901), "{issuer}");
+    }
+    // E as reservas soltas: a próxima réplica não espera o prazo delas.
+    for issuer in &issuers {
+        assert!(db
+            .store
+            .claim_issuer_code(issuer, NOW, time::Duration::minutes(1))
+            .await
+            .unwrap()
+            .is_some());
+    }
+    for fund in &directory.funds {
+        assert!(db
+            .store
+            .claim_b3_fund(fund, NOW, time::Duration::minutes(1))
+            .await
+            .unwrap()
+            .is_some());
+    }
+}
+
 fn filing(version: i32, revenue: Decimal) -> Filing {
     Filing {
         cvm_code: 99909,
