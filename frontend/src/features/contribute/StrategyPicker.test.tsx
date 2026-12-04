@@ -107,7 +107,7 @@ describe("Aportar: como este aporte entra?", () => {
     expect(items[0]).toHaveTextContent("Objetivo deste aporte");
     expect(items[0]).toHaveTextContent(/Pela média de até 5 anos, a renda vai de/);
     // Na renda, a primeira frase é a do recebido, que marca o objetivo (decisão do dono, 2026-12-04).
-    expect(within(items[0]).getAllByRole("paragraph")[0]).toHaveTextContent(/^Pelo recebido nos 12 meses fechados, R\$\s1\.402,00 de .+: faltam R\$\s1\.598,00;/);
+    expect(items[0]?.querySelector(".plan-objectives__lines p")).toHaveTextContent(/^Pelo recebido nos 12 meses fechados, R\$\s1\.402,00 de .+: faltam R\$\s1\.598,00;/);
     expect(items).toHaveLength(2);
     // Lembrado para o próximo aporte.
     expect(window.localStorage.getItem("prumo.aportar.objetivo")).toBe("g-1");
