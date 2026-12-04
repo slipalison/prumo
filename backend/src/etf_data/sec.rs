@@ -523,6 +523,27 @@ struct Holding {
 }
 
 impl Holding {
+    /// Um campo de `invstOrSec` (`raw` sem aparar: o nome chega em pedaços).
+    fn read_field(&mut self, field: &str, raw: &str) {
+        let text = raw.trim();
+        match field {
+            "name" => self.name.push_str(raw),
+            "cusip" => self.cusip = text.to_owned(),
+            "pctVal" => self.pct = decimal(text),
+            "payoffProfile" => self.long = !text.eq_ignore_ascii_case("Short"),
+            _ => {}
+        }
+    }
+
+    /// A posição comprada com peso, em fração; vendida ou sem peso fica de fora.
+    fn into_long_position(self) -> Option<NportPosition> {
+        let pct = self.pct.filter(|_| self.long)?;
+        Some(NportPosition {
+            asset: self.key(),
+            weight: (pct / Decimal::ONE_HUNDRED).normalize(),
+        })
+    }
+
     fn key(&self) -> String {
         let cusip = self.cusip.trim();
         if !self.isin.trim().is_empty() {
@@ -546,99 +567,120 @@ impl Holding {
 /// (`pctVal` em % vira fração; posição vendida fica de fora).
 pub fn parse_nport(xml: &str) -> Result<NportReport, String> {
     let mut reader = Reader::from_str(xml);
-    let mut path: Vec<String> = Vec::new();
-    let mut series_id = None;
-    let mut report_date = None;
-    let mut net_assets = None;
-    let mut holding: Option<Holding> = None;
-    let mut positions = Vec::new();
-    let iso = time::macros::format_description!("[year]-[month]-[day]");
+    let mut state = NportParser::default();
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Start(e) => {
-                let name = local_name(e.name().as_ref());
-                if name == "invstOrSec" {
-                    holding = Some(Holding {
-                        long: true,
-                        ..Holding::default()
-                    });
-                }
-                path.push(name);
-            }
+            Event::Start(e) => state.open(local_name(e.name().as_ref())),
             Event::Empty(e) => {
                 if local_name(e.name().as_ref()) == "isin" {
-                    if let Some(h) = holding.as_mut() {
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == "value" {
-                                h.isin = attr.value.trim().to_owned();
-                            }
-                        }
-                    }
+                    state.read_isin(&e);
                 }
             }
-            Event::Text(t) => {
-                let raw = t.xml10_content();
-                let text = raw.trim();
-                let n = path.len();
-                let leaf = path.last().map(String::as_str).unwrap_or_default();
-                let parent = n
-                    .checked_sub(2)
-                    .and_then(|i| path.get(i))
-                    .map(String::as_str);
-                match (parent, leaf) {
-                    (Some("genInfo"), "seriesId") => series_id = Some(text.to_owned()),
-                    (Some("genInfo"), "repPdDate") => report_date = Date::parse(text, &iso).ok(),
-                    (Some("fundInfo"), "netAssets") => net_assets = decimal(text),
-                    (Some("invstOrSec"), field) => {
-                        if let Some(h) = holding.as_mut() {
-                            match field {
-                                "name" => h.name.push_str(&raw),
-                                "cusip" => h.cusip = text.to_owned(),
-                                "pctVal" => h.pct = decimal(text),
-                                "payoffProfile" => h.long = !text.eq_ignore_ascii_case("Short"),
-                                _ => {}
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Event::GeneralRef(r) => {
-                // `&amp;` no nome do ativo.
-                let in_name = path.last().is_some_and(|l| l == "name");
-                if let (true, Some(h)) = (in_name, holding.as_mut()) {
-                    if let Some(c) = r.resolve_char_ref().map_err(xml_error)? {
-                        h.name.push(c);
-                    } else if let Some(e) = quick_xml::escape::resolve_predefined_entity(&r) {
-                        h.name.push_str(e);
-                    }
-                }
-            }
-            Event::End(e) => {
-                if local_name(e.name().as_ref()) == "invstOrSec" {
-                    if let Some(h) = holding.take() {
-                        if let (true, Some(pct)) = (h.long, h.pct) {
-                            positions.push(NportPosition {
-                                asset: h.key(),
-                                weight: (pct / Decimal::ONE_HUNDRED).normalize(),
-                            });
-                        }
-                    }
-                }
-                path.pop();
-            }
+            Event::Text(t) => state.read_text(&t.xml10_content()),
+            Event::GeneralRef(r) => state.read_entity(&r)?,
+            Event::End(e) => state.close(&local_name(e.name().as_ref())),
             Event::Eof => break,
             _ => {}
         }
     }
-    let report_date = report_date.ok_or_else(|| "N-PORT sem repPdDate".to_owned())?;
-    let net_assets = net_assets.ok_or_else(|| "N-PORT sem netAssets".to_owned())?;
-    Ok(NportReport {
-        series_id: series_id.filter(|s| valid_series(s)),
-        report_date,
-        net_assets,
-        positions,
-    })
+    state.finish()
+}
+
+/// O que a leitura do N-PORT já juntou: o caminho das tags abertas, os dados
+/// gerais e a posição aberta.
+#[derive(Default)]
+struct NportParser {
+    path: Vec<String>,
+    series_id: Option<String>,
+    report_date: Option<Date>,
+    net_assets: Option<Decimal>,
+    holding: Option<Holding>,
+    positions: Vec<NportPosition>,
+}
+
+impl NportParser {
+    fn open(&mut self, name: String) {
+        if name == "invstOrSec" {
+            self.holding = Some(Holding {
+                long: true,
+                ..Holding::default()
+            });
+        }
+        self.path.push(name);
+    }
+
+    /// `<isin value="…"/>` dentro da posição aberta.
+    fn read_isin(&mut self, e: &quick_xml::events::BytesStart<'_>) {
+        let Some(h) = self.holding.as_mut() else {
+            return;
+        };
+        for attr in e.attributes().flatten() {
+            if attr.key.as_ref() == "value" {
+                h.isin = attr.value.trim().to_owned();
+            }
+        }
+    }
+
+    fn read_text(&mut self, raw: &str) {
+        let text = raw.trim();
+        let leaf = self.path.last().map(String::as_str).unwrap_or_default();
+        let parent = self
+            .path
+            .len()
+            .checked_sub(2)
+            .and_then(|i| self.path.get(i))
+            .map(String::as_str);
+        let iso = time::macros::format_description!("[year]-[month]-[day]");
+        match (parent, leaf) {
+            (Some("genInfo"), "seriesId") => self.series_id = Some(text.to_owned()),
+            (Some("genInfo"), "repPdDate") => self.report_date = Date::parse(text, &iso).ok(),
+            (Some("fundInfo"), "netAssets") => self.net_assets = decimal(text),
+            (Some("invstOrSec"), field) => {
+                if let Some(h) = self.holding.as_mut() {
+                    h.read_field(field, raw);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `&amp;` no nome do ativo.
+    fn read_entity(&mut self, r: &quick_xml::events::BytesRef<'_>) -> Result<(), String> {
+        let in_name = self.path.last().is_some_and(|l| l == "name");
+        let Some(h) = self.holding.as_mut().filter(|_| in_name) else {
+            return Ok(());
+        };
+        if let Some(c) = r.resolve_char_ref().map_err(xml_error)? {
+            h.name.push(c);
+        } else if let Some(e) = quick_xml::escape::resolve_predefined_entity(r) {
+            h.name.push_str(e);
+        }
+        Ok(())
+    }
+
+    fn close(&mut self, name: &str) {
+        if name == "invstOrSec" {
+            if let Some(position) = self.holding.take().and_then(Holding::into_long_position) {
+                self.positions.push(position);
+            }
+        }
+        self.path.pop();
+    }
+
+    fn finish(self) -> Result<NportReport, String> {
+        let report_date = self
+            .report_date
+            .ok_or_else(|| "N-PORT sem repPdDate".to_owned())?;
+        let net_assets = self
+            .net_assets
+            .ok_or_else(|| "N-PORT sem netAssets".to_owned())?;
+        Ok(NportReport {
+            series_id: self.series_id.filter(|s| valid_series(s)),
+            report_date,
+            net_assets,
+            positions: self.positions,
+        })
+    }
 }
 
 #[cfg(test)]
