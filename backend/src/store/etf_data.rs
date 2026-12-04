@@ -1,4 +1,4 @@
-//! Os dados de ETF no Postgres (migração 0053, docs/dados-etf.md): o estado de
+//! Os dados de ETF no Postgres (migrações 0053 e 0054, docs/dados-etf.md): o estado de
 //! cada arquivo lido, o que os leitores da CVM, da B3 e da SEC trazem, a
 //! diferença para o índice e a mediana dos ETFs da B3.
 //!
@@ -51,6 +51,10 @@ pub struct WantedEtf {
     pub trading_code: Option<String>,
     pub cnpj: Option<String>,
     pub detail_at: Option<OffsetDateTime>,
+    /// A última leitura do detalhe que falhou depois das tentativas.
+    pub detail_attempted_at: Option<OffsetDateTime>,
+    /// Por que falhou (vazio quando a última leitura deu certo).
+    pub detail_error: Option<String>,
 }
 
 /// Uma série dos EUA que a tarefa lê, com o estado do N-PORT.
@@ -68,6 +72,8 @@ pub struct WantedSeries {
 pub struct EtfDetailState {
     pub cnpj: Option<String>,
     pub detail_at: Option<OffsetDateTime>,
+    pub detail_attempted_at: Option<OffsetDateTime>,
+    pub detail_error: Option<String>,
 }
 
 /// O estado do N-PORT de uma série, lido ao reservar.
@@ -113,6 +119,8 @@ struct ListingRow {
     trading_code: Option<String>,
     cnpj: Option<String>,
     detail_at: Option<OffsetDateTime>,
+    detail_attempted_at: Option<OffsetDateTime>,
+    detail_error: Option<String>,
 }
 
 impl ListingRow {
@@ -125,6 +133,8 @@ impl ListingRow {
             trading_code: self.trading_code,
             cnpj: self.cnpj,
             detail_at: self.detail_at,
+            detail_attempted_at: self.detail_attempted_at,
+            detail_error: self.detail_error,
         })
     }
 }
@@ -546,7 +556,8 @@ impl Store {
     /// Os ETFs da B3 que alguém tem, segue ou abriu nos últimos 30 dias.
     pub async fn etf_wanted_b3(&self, now: OffsetDateTime) -> Result<Vec<WantedEtf>, StoreError> {
         let rows: Vec<ListingRow> = sqlx::query_as(
-            "select acronym, b3_id, kind, name, trading_code, cnpj, detail_at
+            "select acronym, b3_id, kind, name, trading_code, cnpj, detail_at,
+                    detail_attempted_at, detail_error
                from etf_b3_listing
               where acronym in (
                     select upper(left(symbol, 4)) from assets
@@ -567,7 +578,8 @@ impl Store {
     /// Todos os ETFs da lista da B3.
     pub async fn etf_listing(&self) -> Result<Vec<WantedEtf>, StoreError> {
         let rows: Vec<ListingRow> = sqlx::query_as(
-            "select acronym, b3_id, kind, name, trading_code, cnpj, detail_at
+            "select acronym, b3_id, kind, name, trading_code, cnpj, detail_at,
+                    detail_attempted_at, detail_error
                from etf_b3_listing order by acronym",
         )
         .fetch_all(&self.pool)
@@ -589,7 +601,7 @@ impl Store {
             "update etf_b3_listing set detail_claimed_until = $2::timestamptz + $3::interval
               where acronym = $1
                 and (detail_claimed_until is null or detail_claimed_until <= $2::timestamptz)
-             returning cnpj, detail_at",
+             returning cnpj, detail_at, detail_attempted_at, detail_error",
         )
         .bind(acronym)
         .bind(now)
@@ -598,7 +610,8 @@ impl Store {
         .await?)
     }
 
-    /// Grava o detalhe (o que veio vazio não apaga o gravado).
+    /// Grava o detalhe (o que veio vazio não apaga o gravado) e apaga o motivo
+    /// da falha anterior.
     pub async fn save_etf_detail(
         &self,
         acronym: &str,
@@ -607,13 +620,35 @@ impl Store {
     ) -> Result<(), StoreError> {
         sqlx::query(
             "update etf_b3_listing set trading_code = coalesce($2, trading_code),
-                cnpj = coalesce($3, cnpj), detail_at = $4, detail_claimed_until = null
+                cnpj = coalesce($3, cnpj), detail_at = $4, detail_error = null,
+                detail_claimed_until = null
               where acronym = $1",
         )
         .bind(acronym)
         .bind(&detail.trading_code)
         .bind(&detail.cnpj)
         .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// O detalhe falhou depois das tentativas: quando e por quê (o gravado
+    /// continua valendo) e solta a reserva.
+    pub async fn record_etf_detail_failure(
+        &self,
+        acronym: &str,
+        now: OffsetDateTime,
+        error: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "update etf_b3_listing set detail_attempted_at = $2, detail_error = $3,
+                detail_claimed_until = null
+              where acronym = $1",
+        )
+        .bind(acronym)
+        .bind(now)
+        .bind(error.chars().take(500).collect::<String>())
         .execute(&self.pool)
         .await?;
         Ok(())

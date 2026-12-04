@@ -71,6 +71,10 @@ pub const LIST_ATTEMPTS: u32 = 4;
 pub const LIST_RETRY_PAUSE: Duration = Duration::from_secs(2);
 /// No máximo tantos detalhes da B3 por volta.
 pub const DETAILS_PER_ROUND: usize = 40;
+/// Tentativas do detalhe de um ETF (a B3 às vezes responde 200 sem corpo).
+pub const DETAIL_ATTEMPTS: u32 = 4;
+/// A pausa entre dois detalhes da B3 (para não martelar a página pública).
+pub const DETAIL_PAUSE: Duration = Duration::from_secs(1);
 /// No máximo tantas contas de diferença para o índice por volta.
 pub const TRACKING_PER_ROUND: usize = 30;
 /// No máximo tantos N-PORT por volta.
@@ -138,20 +142,25 @@ pub fn due(state: &EtfSourceState, now: OffsetDateTime, revalidate: time::Durati
 
 /// Se o detalhe da B3 de um ETF precisa ser lido agora: sem o CNPJ, uma vez
 /// por dia; o de alguém, uma vez por semana; os demais, a cada
-/// [`DETAIL_TTL`].
+/// [`DETAIL_TTL`]. A última falha (mais nova que a última leitura) espera
+/// [`RETRY_AFTER`].
 pub fn detail_due(
     cnpj_known: bool,
     detail_at: Option<OffsetDateTime>,
+    failed_at: Option<OffsetDateTime>,
     mine: bool,
     now: OffsetDateTime,
 ) -> bool {
+    let failed = failed_at.is_some_and(|at| now - at < RETRY_AFTER)
+        && detail_at.is_none_or(|d| failed_at.is_some_and(|f| f > d));
     let ttl = if mine {
         REVALIDATE_AFTER * 7
     } else {
         DETAIL_TTL
     };
-    !cnpj_known && detail_at.is_none_or(|at| now - at >= REVALIDATE_AFTER)
-        || detail_at.is_none_or(|at| now - at >= ttl)
+    !failed
+        && (!cnpj_known && detail_at.is_none_or(|at| now - at >= REVALIDATE_AFTER)
+            || detail_at.is_none_or(|at| now - at >= ttl))
 }
 
 /// Se o N-PORT de uma série precisa ser lido agora: a última falha (mais nova
@@ -598,6 +607,7 @@ impl EtfDataService {
                 detail_due(
                     e.cnpj.is_some(),
                     e.detail_at,
+                    e.detail_attempted_at,
                     wanted.contains(&e.acronym),
                     now,
                 )
@@ -605,6 +615,12 @@ impl EtfDataService {
             .collect();
         // Os de alguém primeiro, depois os nunca lidos.
         due.sort_by_key(|e| (!wanted.contains(&e.acronym), e.detail_at));
+        let (pause, retry_pause) = if self.pause.is_zero() {
+            (Duration::ZERO, Duration::ZERO)
+        } else {
+            (DETAIL_PAUSE, LIST_RETRY_PAUSE)
+        };
+        let mut asked = false;
         for etf in due.into_iter().take(DETAILS_PER_ROUND) {
             let Some(fresh) = self
                 .store
@@ -616,15 +632,22 @@ impl EtfDataService {
             // A lista lida no começo pode estar velha: outra réplica pode ter
             // lido este detalhe e soltado a reserva nesse meio-tempo.
             let mine = wanted.contains(&etf.acronym);
-            if !detail_due(fresh.cnpj.is_some(), fresh.detail_at, mine, now) {
+            let due_now = detail_due(
+                fresh.cnpj.is_some(),
+                fresh.detail_at,
+                fresh.detail_attempted_at,
+                mine,
+                now,
+            );
+            if !due_now {
                 self.store.release_etf_detail(&etf.acronym).await?;
                 continue;
             }
-            match self
-                .directory
-                .detail(etf.kind, etf.b3_id, &etf.acronym)
-                .await
-            {
+            if asked && !pause.is_zero() {
+                tokio::time::sleep(pause).await;
+            }
+            asked = true;
+            match detail_with_retries(self.directory.as_ref(), &etf, retry_pause).await {
                 Ok(detail) => {
                     self.store
                         .save_etf_detail(&etf.acronym, &detail, now)
@@ -633,8 +656,16 @@ impl EtfDataService {
                 }
                 Err(error) => {
                     report.failures += 1;
-                    tracing::warn!(acronym = %etf.acronym, error = %error, "ETF: detalhe da B3 nao lido");
-                    self.store.release_etf_detail(&etf.acronym).await?;
+                    // O aviso sai na primeira falha; a repetição (uma vez a
+                    // cada 20 h) fica no banco e no log de depuração.
+                    if fresh.detail_error.is_none() {
+                        tracing::warn!(acronym = %etf.acronym, error = %error, "ETF: detalhe da B3 nao lido");
+                    } else {
+                        tracing::debug!(acronym = %etf.acronym, error = %error, "ETF: detalhe da B3 ainda nao lido");
+                    }
+                    self.store
+                        .record_etf_detail_failure(&etf.acronym, now, &error)
+                        .await?;
                 }
             }
         }
@@ -863,13 +894,37 @@ pub async fn list_kind(
     kind: EtfKind,
     pause: Duration,
 ) -> Result<Vec<ListedEtf>, String> {
+    with_attempts(LIST_ATTEMPTS, pause, || list_kind_once(directory, kind)).await
+}
+
+/// O detalhe de um ETF em até [`DETAIL_ATTEMPTS`] tentativas, com `pause`
+/// crescente entre elas: a B3 às vezes responde 200 sem corpo
+/// ([`b3::EMPTY_DETAIL`]) e o mesmo pedido, repetido, vem com o detalhe.
+pub async fn detail_with_retries(
+    directory: &dyn EtfDirectory,
+    etf: &WantedEtf,
+    pause: Duration,
+) -> Result<b3::EtfDetail, String> {
+    with_attempts(DETAIL_ATTEMPTS, pause, || {
+        directory.detail(etf.kind, etf.b3_id, &etf.acronym)
+    })
+    .await
+}
+
+/// `once` em até `attempts` tentativas; a espera começa em `pause` e dobra.
+/// Devolve o último erro.
+async fn with_attempts<T, F, Fut>(attempts: u32, pause: Duration, mut once: F) -> Result<T, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
     let mut last = String::new();
-    for attempt in 0..LIST_ATTEMPTS {
+    for attempt in 0..attempts {
         if attempt > 0 && !pause.is_zero() {
             tokio::time::sleep(pause * 2u32.pow(attempt - 1)).await;
         }
-        match list_kind_once(directory, kind).await {
-            Ok(list) => return Ok(list),
+        match once().await {
+            Ok(value) => return Ok(value),
             Err(error) => last = error,
         }
     }
@@ -1031,5 +1086,92 @@ mod tests {
             ..failing
         };
         assert!(due(&failed_long_ago, now, REVALIDATE_AFTER));
+    }
+
+    #[test]
+    fn a_detail_that_failed_waits_and_a_newer_read_clears_the_wait() {
+        let now = datetime!(2026-12-03 12:00 UTC);
+        let h = time::Duration::hours;
+        // Nunca lido: vai.
+        assert!(detail_due(false, None, None, true, now));
+        // Falhou há 1 h sem leitura antes: espera; há 21 h: vai.
+        assert!(!detail_due(false, None, Some(now - h(1)), true, now));
+        assert!(detail_due(false, None, Some(now - h(21)), true, now));
+        // Sem CNPJ, lido há 2 dias e falhou há 1 h: espera a falha.
+        assert!(!detail_due(
+            false,
+            Some(now - h(48)),
+            Some(now - h(1)),
+            false,
+            now
+        ));
+        // A falha mais velha que a última leitura não conta.
+        assert!(detail_due(
+            false,
+            Some(now - h(21)),
+            Some(now - h(30)),
+            false,
+            now
+        ));
+        // Com CNPJ: o de alguém a cada semana, os demais a cada 30 dias.
+        assert!(!detail_due(true, Some(now - h(48)), None, true, now));
+        assert!(detail_due(true, Some(now - h(24 * 8)), None, true, now));
+        assert!(!detail_due(true, Some(now - h(24 * 8)), None, false, now));
+    }
+
+    /// Responde vazio as `empty` primeiras vezes, depois o detalhe.
+    struct Flaky {
+        empty: usize,
+        calls: std::sync::Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl EtfDirectory for Flaky {
+        async fn list(&self, _: EtfKind, _: u32) -> Result<b3::ListPage, String> {
+            Err("sem lista".into())
+        }
+        async fn detail(&self, _: EtfKind, _: i64, _: &str) -> Result<b3::EtfDetail, String> {
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            if *calls <= self.empty {
+                return b3::parse_detail("");
+            }
+            b3::parse_detail(r#"{"tradingCode":"QBTC11","cnpj":"33333333000191"}"#)
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_detail_is_asked_again_up_to_the_attempts() {
+        let etf = WantedEtf {
+            acronym: "QBTC".into(),
+            b3_id: 5904,
+            kind: EtfKind::Crypto,
+            name: "FUNDO TESTE".into(),
+            trading_code: None,
+            cnpj: None,
+            detail_at: None,
+            detail_attempted_at: None,
+            detail_error: None,
+        };
+        let flaky = Flaky {
+            empty: 3,
+            calls: std::sync::Mutex::new(0),
+        };
+        let detail = detail_with_retries(&flaky, &etf, Duration::ZERO)
+            .await
+            .unwrap();
+        assert_eq!(detail.cnpj.as_deref(), Some("33333333000191"));
+        assert_eq!(*flaky.calls.lock().unwrap(), 4);
+        let always = Flaky {
+            empty: usize::MAX,
+            calls: std::sync::Mutex::new(0),
+        };
+        assert_eq!(
+            detail_with_retries(&always, &etf, Duration::ZERO)
+                .await
+                .unwrap_err(),
+            b3::EMPTY_DETAIL
+        );
+        assert_eq!(*always.calls.lock().unwrap(), DETAIL_ATTEMPTS as usize);
     }
 }
