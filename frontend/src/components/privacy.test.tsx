@@ -156,7 +156,7 @@ describe("Ocultar valores", () => {
     // A frase do aviso ("precisa de R$ 25,2 mil") também.
     expect(within(result).getByText(/Ações Internacionais precisa de R\$ ••••/)).toBeInTheDocument();
     // O que não é valor segue.
-    expect(within(result).getByRole("heading", { name: /Compre 4 ativos/ })).toBeInTheDocument();
+    expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
   });
 
   it("o campo do aporte segue editável: mostra o número só enquanto tem o foco", async () => {

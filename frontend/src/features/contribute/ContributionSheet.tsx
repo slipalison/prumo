@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { errorMessage } from "../../api/client";
 import { useContribute } from "../../api/queries";
+import type { StrategyChoice } from "../../api/strategyTypes";
 import type { Contribution, Plan } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { MagneticButton } from "../../components/MagneticButton";
@@ -19,6 +20,10 @@ type ContributionSheetProps = {
   marks: Marks;
   /** Quanto do valor digitado era caixa; o aporte baixa dele o que couber (`cashUsedFor`). */
   cashIncluded: number;
+  /** O caminho e o objetivo do plano, gravados com o aporte (o servidor refaz as distâncias). */
+  strategy?: StrategyChoice;
+  /** "Caminho registrado: …", a linha da conferência. */
+  strategyLine?: string;
   onClose: () => void;
   onRegistered: (contribution: Contribution) => void;
 };
@@ -28,7 +33,7 @@ type ContributionSheetProps = {
  * ativos marcados, com o que foi comprado e o total; quem ficou de fora não
  * entra. A quantidade e o preço se corrigem nos cartões (Editar), não aqui.
  */
-export function ContributionSheet({ open, plan, marks, cashIncluded, onClose, onRegistered }: Readonly<ContributionSheetProps>) {
+export function ContributionSheet({ open, plan, marks, cashIncluded, strategy, strategyLine, onClose, onRegistered }: Readonly<ContributionSheetProps>) {
   return (
     <Sheet
       open={open}
@@ -36,19 +41,21 @@ export function ContributionSheet({ open, plan, marks, cashIncluded, onClose, on
       title="Registrar aporte"
       description="Confira o que você comprou. As quantidades entram na carteira."
     >
-      {open && <ContributionForm plan={plan} marks={marks} cashIncluded={cashIncluded} onRegistered={onRegistered} />}
+      {open && (
+        <ContributionForm plan={plan} marks={marks} cashIncluded={cashIncluded} strategy={strategy} strategyLine={strategyLine} onRegistered={onRegistered} />
+      )}
     </Sheet>
   );
 }
 
-type FormProps = Pick<ContributionSheetProps, "plan" | "marks" | "cashIncluded" | "onRegistered">;
+type FormProps = Pick<ContributionSheetProps, "plan" | "marks" | "cashIncluded" | "strategy" | "strategyLine" | "onRegistered">;
 
-function ContributionForm({ plan, marks, cashIncluded, onRegistered }: Readonly<FormProps>) {
+function ContributionForm({ plan, marks, cashIncluded, strategy, strategyLine, onRegistered }: Readonly<FormProps>) {
   const money = useMoney();
   const contribute = useContribute();
   const buttonRef = useRef<HTMLDivElement>(null);
 
-  const body = contributionBody(plan, marks, cashIncluded);
+  const body = { ...contributionBody(plan, marks, cashIncluded), ...(strategy ? { strategy } : {}) };
   const chosen = markedItems(plan, marks);
   const left = plan.items.length - chosen.length;
 
@@ -89,6 +96,7 @@ function ContributionForm({ plan, marks, cashIncluded, onRegistered }: Readonly<
           <span className="contribution-form__cash">{money.brl(body.cash_used ?? 0)} deste aporte saem do caixa.</span>
         )}
       </div>
+      {strategyLine && <p className="contribution-form__path">{strategyLine}</p>}
       {left > 0 && (
         <p className="field__hint">
           {left} {plural(left, ["ativo ficou", "ativos ficaram"])} de fora deste registro.
