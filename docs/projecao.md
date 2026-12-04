@@ -300,7 +300,8 @@ mai/2032 (pessimista, −2%).
 
 ### A meta de renda é um objetivo
 
-A meta de renda mensal (`kind = monthly_income`, uma por pessoa) aparece em
+A meta de renda mensal (`kind = monthly_income`; pode haver várias, que são
+degraus, ver "Degraus e conquistas" abaixo) aparece em
 `GET /objectives` com a projeção e as premissas e se edita por
 `PATCH /objectives/{id}` (o modo `income_mode`, a meta, as premissas); a tela
 Renda continua com `/income/goal`, que agora diz o `mode`. O progresso, nos
@@ -334,15 +335,13 @@ para chegar lá. Rota `GET /objectives/{id}/need` ([`api.md`](api.md)).
 
 **Quanto falta** (`need::missing`), sempre em reais de hoje no título: a meta
 menos o ponto de partida, no centavo, para cima, e nunca negativo. No valor e
-na classe, o ponto de partida é o valor de hoje. Na renda é a **capacidade do
-cenário** no modo da meta (a renda média pela média de até 5 anos, ou o menor
-mês dela): o mesmo `income_capacity.missing` de `GET /objectives` e de
-Estratégias, uma conta só. Com prazo, ao lado, a leitura da época: a meta como
-número fixo trazida a reais de hoje no mês do prazo,
-`meta ÷ (1 + inflação)^(n/12)`, menos o mesmo ponto de partida. Na meta de
-renda a tela mostra também quanto falta pelos 12 meses
-(`income_capacity.missing_12m`) e pelo recebido nos 12 meses fechados, cada um
-com o nome.
+na classe, o ponto de partida é o valor de hoje. Na renda é o **recebido** nos
+12 meses fechados no modo da meta (decisão do dono, 2026-12-04, abaixo): o
+`missing` de `GET /objectives`. A capacidade do cenário (`income_capacity`,
+pela média de até 5 anos e pelos 12 meses) vem ao lado como previsão, e é dela
+que saem o capital e o aporte para o prazo. Com prazo, ao lado, a leitura da
+época: a meta como número fixo trazida a reais de hoje no mês do prazo,
+`meta ÷ (1 + inflação)^(n/12)`, menos o mesmo ponto de partida.
 
 **O aporte para o prazo** (`need::required_contribution`) é o **menor centavo
 por mês** com que a simulação de cima chega à meta até o mês `n` do prazo, num
@@ -514,10 +513,10 @@ do caminho balanceado nessa mesma base. É a mesma conta da tela Estratégias
 - **Piso**: o calendário da carteira (`Measure::IncomeFloor`) passa a ser o do
   cenário, ou seja, o que cada mês paga, escalado para a média.
 - `GET /objectives` ganha `income_capacity`: as duas bases, o piso e o mês
-  dele, os 12 meses, o que falta no modo da meta (que é o `missing` do
-  objetivo), se as bases diferem mais de
-  10% (`bases_diverge`), e os ativos marcados `stopped`, `history_pending`,
-  `insufficient_history` ou sem fonte.
+  dele, os 12 meses, o que faltaria no modo da meta pela previsão, se as bases
+  diferem mais de 10% (`bases_diverge`), e os ativos marcados `stopped`,
+  `history_pending`, `insufficient_history`, `never_paid` ou sem fonte. O
+  `missing` do objetivo é o do recebido (abaixo).
 
 Por que: com a renda de partida pelos 12 meses e o capital pela média, o mesmo
 objetivo teria dois pontos de partida conforme a tela. Um ano bom (ou ruim)
@@ -526,3 +525,70 @@ amortece isso, e os 12 meses ficam à vista quando as duas diferem.
 
 O **progresso** da meta (o recebido dos 12 meses fechados) e a conquista não
 mudam: só o recebido conquista.
+
+## O objetivo de renda conta pelo recebido (decisão do dono, 2026-12-04)
+
+Caso que levou à decisão: uma meta de renda pela média, já coberta pela
+estimativa (a média de até 5 anos × as cotas de hoje), mas não pelo recebido. A
+tela dizia "a carteira já paga a meta" enquanto o recebido ainda não tinha
+chegado, porque parte das cotas era recente: elas não estavam na carteira
+quando os proventos dos 12 meses foram pagos.
+
+- **O número do objetivo é o recebido.** "Faltam R$ X" e o título vêm do
+  recebido nos 12 meses fechados (na média, a soma ÷ 12; no todo mês, o menor
+  mês recebido). É o mesmo número que marca a conquista. Em Objetivos,
+  Estratégias, Aportar e Renda.
+- **A estimativa é previsão, numa linha de baixo e no condicional.** "Os ativos
+  de hoje, pelo que pagaram por cota, pagariam R$ X por mês (12 meses: R$ Y);
+  o recebido ainda não chegou lá porque parte das cotas de hoje ainda não
+  estava na carteira quando os proventos dos 12 meses foram pagos."
+- **Capital e aporte ficam na previsão**, porque é ela que dinheiro novo muda,
+  e a frase diz as duas leituras sem contradição: "Pelo recebido faltam
+  R$ 52,30 por mês; os ativos que você já tem pagariam R$ 1.120,00 pela média,
+  então nenhum capital a mais é preciso; o recebido passa da meta em
+  mai/2027."
+- **Nunca "já atingiu", "já paga a meta" ou "meta alcançada"** antes do recebido
+  chegar, inclusive no "Seus objetivos" do Aportar ("Com este aporte, a
+  previsão passa da meta; o objetivo é marcado quando o recebido nos 12 meses
+  fechados chegar lá").
+- As tabelas "e se" (rendimento e aporte) dizem que a conta **parte acima** da
+  meta, com a cauda "é a previsão pelos ativos de hoje, e o objetivo é marcado
+  quando o recebido chegar lá"; a célula curta da data é "parte acima" (antes
+  "já" / "já chega"), em qualquer objetivo. As linhas da previsão mostram a
+  folga como a capacidade menos a meta (o `missing` da capacidade é preso em
+  zero), e o aviso das duas bases fala em previsão ("faltariam R$ X").
+
+### Quando o recebido chega (`received_eta`)
+
+Com a previsão na meta e o recebido abaixo, a data do objetivo não é a da
+projeção (que já parte acima), e sim a do **recebido**
+(`progress::received_reaches`):
+
+```text
+janela = o recebido de verdade nos 12 meses fechados, do mais velho ao mais novo
+para m = 0, 1, …, 11 (o mês de hoje e os seguintes):
+    a janela perde o mês mais velho e ganha o calendário das cotas de hoje
+    naquele mês do ano (months, ou months_12m, × cotas: o Book já soma)
+    se a média da janela (ou o menor mês, no todo mês) ≥ meta: chega no mês m
+```
+
+Exemplo fictício (teste `received_reaches_the_target_when_todays_calendar_fills_the_window`):
+recebeu R$ 300 por mês nos 12 fechados, as cotas de hoje pagam R$ 600 todo
+mês, meta de R$ 500 pela média: (4 × 300 + 8 × 600) ÷ 12 = 500 no oitavo mês
+contando o de hoje. No todo mês, só quando a janela inteira for das cotas de
+hoje (o 12º). A conta roda nas duas bases (`month` pela média de até 5 anos,
+`month_12m` pelos 12 meses), sem aporte: é o que os ativos que a pessoa já tem
+entregam. Se a previsão não cobre a meta, nenhum mês chega em 12 e o campo da
+base fica `null`: vale a projeção com aporte de sempre. Um pessimista e um
+otimista não entram: o calendário já é o da base escolhida, e as duas bases
+estão à vista.
+
+### Degraus e conquistas
+
+Vários objetivos do mesmo tipo (também de renda) são **degraus**, do menor
+valor para o maior (R$ 500, depois R$ 1.000), cada um com o seu "faltam" e a
+sua conquista. A Renda mostra o **próximo** (a menor meta ainda não
+conquistada; com todas conquistadas, a maior) e a lista de todos
+(`goal_steps`); `PUT /income/goal` muda só o próximo. O objetivo conquistado
+guarda o recebido do dia da conquista (`received_at_achievement`), pelo livro.
+

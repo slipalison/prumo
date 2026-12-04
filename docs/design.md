@@ -2436,7 +2436,14 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    "estimativa" ao lado do número: o desenho muda, não só a cor. Sob a barra,
    uma linha com a data do cenário base em reais de hoje e a faixa ("Cenário
    base, em reais de hoje: mai/2032. Faixa: …") e o link "Ver projeção e premissas" para Objetivos; se a consulta
-   falha, a linha some.
+   falha, a linha some. Com a previsão já acima da meta e o recebido abaixo, a
+   linha diz quando o recebido chega ("Pelo recebido, a meta chega em
+   mai/2027 só com os ativos de hoje, sem aporte…"), nunca que a meta chegou.
+   Com vários degraus de renda, a barra é a do **próximo** (a menor meta ainda
+   não conquistada) e embaixo vai a lista de todos, do menor para o maior
+   (`.income-goal__steps`: "R$ 500,00 por mês · conquistado em 02/09/2026",
+   "R$ 1.000,00 por mês · o próximo, na barra", "R$ 2.000,00 todo mês ·
+   depois"), com o valor conquistado em `--success`. Um degrau só, sem lista.
 2. **Três números** (`StatStrip` na coluna estreita, em duas linhas da altura
    da meta): **Recebido em 12 meses** na linha inteira (o fato, em dourado; na
    meta pelo piso, "R$ X por mês, em média" embaixo), e lado a lado **A
@@ -2786,11 +2793,44 @@ no ⓘ, inteiro em [`projecao.md`](projecao.md).
   - Carregando: um esqueleto por faixa; o `/need` chega depois, com esqueleto
     só no prazo e no "e se", e mantém a resposta anterior enquanto o mês "só
     para ver" muda (a faixa não pisca).
-- **Concluídos**: o cartão fica com a barra verde e "Concluído em 15/10/2026",
-  sem premissas nem curva (não há mais conta). A cor nunca vai sozinha: o
-  estado e a data estão escritos.
-- **Novo objetivo / Editar** (folha): tipo (patrimônio, classe ou renda mensal
-  — desligada quando já existe a meta de renda), classe, "Como a renda conta"
+- **Renda: o recebido no título, a previsão embaixo** (decisão do dono,
+  2026-12-04). "Faltam R$ X por mês" vem do recebido nos 12 meses fechados
+  (no todo mês, do menor mês recebido); a linha de baixo diz a previsão, no
+  condicional, pelos ativos de hoje nas duas bases ("pagariam R$ X por mês
+  pela média de até 5 anos (12 meses: R$ Y)"), e as linhas "Previsão pela
+  média de até 5 anos" e "Previsão se repetir os 12 meses" dizem o que
+  faltaria ou a folga. Com a previsão acima da meta e o recebido abaixo, a
+  linha de baixo ganha o tom do destaque (`objective-band__covered`) e explica
+  por que o recebido ainda não chegou; o título de "Quando chega" passa a ser a
+  data do recebido, só com os ativos de hoje ("Pelo recebido, a meta chega em
+  mai/2027…"). Nada diz "já paga", "já atingiu" ou "meta alcançada" antes do
+  recebido.
+- **Degraus**: vários objetivos do mesmo tipo (o tipo e, na classe, a classe)
+  ficam juntos na lista em andamento, do menor valor para o maior, e cada
+  faixa leva ao lado do nome a pílula "Degrau 2 de 3" (`.objective-step`:
+  contorno `--border-strong`, texto `--text-muted`, `--text-xs`). Cada uma tem
+  o seu "faltam". Nos seletores (Estratégias, Aportar) e em "Seus objetivos",
+  o nome que se repete leva a meta junto ("Renda mensal (média) · R$ 500,00
+  por mês", `listedName`).
+- **Conquistas** (antes "Concluídos"): a seção "Conquistas", a mais recente
+  primeiro. O cartão (`.conquest`) é um prêmio, não um arquivo morto: borda e
+  um halo de canto em `--gold` misturado ao vidro, o selo redondo com o troféu
+  (`IconTrophy`) no degradê `--gold-1` → `--gold-2` com tinta `--gold-ink`, a
+  meta em `--gold-text` ("Meta de R$ 500,00 por mês conquistada") e a barra
+  cheia em `--success`. Embaixo, uma lista de definição: "Conquistada em", "Levou"
+  (da criação à conquista, "1 ano e 2 meses desde a criação"), na renda o
+  recebido do dia da conquista e o "Próximo degrau" do mesmo tipo com o que
+  falta para ele. Na primeira vez que a conquista aparece, o selo entra com
+  `conquest-arrive` (escala de 0,6 a 1, um giro de 12° que assenta, em
+  `--chart-dur-draw` com `--ease-out`, depois de `--dur-slow`); as já vistas
+  ficam guardadas no navegador (`prumo.conquests.seen`) e não brilham de novo.
+  Com menos movimento, a regra global de `base.css` tira a animação e o selo
+  nasce pronto. A conquista nunca some sozinha: só a pessoa apaga, pelo menu
+  do cartão. A cor nunca vai sozinha: o estado, a data e o troféu estão
+  escritos ou desenhados.
+- **Novo objetivo / Editar** (folha): tipo (patrimônio, classe ou renda mensal;
+  com uma meta de renda já criada, a folha avisa que a nova vira mais um
+  degrau), classe, "Como a renda conta"
   (a média por mês ou todo mês, o menor mês de 12), a meta e as premissas: a
   chave "Informar o meu aporte" (desligada, a média do livro), a chave
   "Retirar os proventos todo mês" e os campos de taxa em grade (rentabilidade

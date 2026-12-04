@@ -3065,9 +3065,14 @@ O que a tela Renda precisa, numa chamada.
     "income_12m": 972.0, "basis": "received", "cost": 9000.0, "percent": 10.8, "gap": null, "message": null,
     "partial": true, "unknown_cost": ["WEGE3"]
   },
-  "goal": null
+  "goal": null,
+  "goal_steps": []
 }
 ```
+
+- `goal`: a meta que a tela mostra, como em `/income/goal` (o próximo degrau).
+  `goal_steps`: todas as metas de renda do alcance, da menor para a maior,
+  `{ id, target, mode, achieved_at }`.
 
 - `months`: os 12 meses civis que terminam no mês de hoje, do mais velho ao
   atual. `received` é o líquido com `pay_date` até hoje; `upcoming`, o líquido
@@ -3360,13 +3365,17 @@ Parâmetros (tudo opcional, `deny_unknown_fields`):
 
 ### Meta de renda: `/api/v1/income/goal`
 
-A meta de renda mensal (`kind = monthly_income` na tabela `objectives`). Uma por
-alcance: a da carteira do prefixo, ou a de "Todas" (medida sobre a soma).
+A meta de renda mensal (`kind = monthly_income` na tabela `objectives`) do
+alcance: a da carteira do prefixo, ou a de "Todas" (medida sobre a soma). Pode
+haver várias (degraus, criados em `POST /objectives`); esta rota fala do
+**próximo**: a menor meta ainda não conquistada ou, com todas conquistadas, a
+maior. Nunca uma qualquer.
 
-- `GET`: a meta com o progresso, ou `null` sem meta.
-- `PUT { "target": 800 }`: cria ou troca o valor (maior que zero) e zera a data
-  de conquista. `200` com a meta.
-- `DELETE`: `204`; `404` sem meta.
+- `GET`: o próximo degrau com o progresso, ou `null` sem meta.
+- `PUT { "target": 800 }`: cria a meta (sem nenhuma) ou troca o valor do
+  próximo degrau (maior que zero) e zera a data de conquista dele; os outros
+  degraus ficam. `200` com a meta.
+- `DELETE`: apaga o próximo degrau. `204`; `404` sem meta.
 
 ```json
 {
@@ -3616,9 +3625,10 @@ carteiras não mexe no caixa (não é venda).
 ## Objetivos
 
 Patrimônio total (`net_worth`), valor numa classe (`class_value`, com
-`asset_class`) e a meta de renda mensal (`monthly_income`, uma por alcance — a
-mesma de [`/income/goal`](#meta-de-renda-apiv1incomegoal), que a tela Renda
-usa). Ficam na tabela `objectives`. O nome **não** é `goals`: no Prumo, `goals`
+`asset_class`) e a meta de renda mensal (`monthly_income`; a tela Renda usa a
+próxima pela [`/income/goal`](#meta-de-renda-apiv1incomegoal)). Pode haver
+vários objetivos do mesmo tipo, também de renda: são degraus (decisão do dono,
+2026-12-04). Ficam na tabela `objectives`. O nome **não** é `goals`: no Prumo, `goals`
 são as metas por classe (`PUT /goals`).
 
 Cada objetivo ativo vem com a projeção em **três cenários** (pessimista, base,
@@ -3708,13 +3718,20 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
   por mês para chegar lá.
 - `missing`: quanto falta, em reais de hoje, centavo para cima. No valor e na
   classe, a meta menos `assumptions.starting_value`. Na meta de renda, por
-  mês, é `income_capacity.missing`: a meta menos a capacidade do cenário (a
-  média de até 5 anos) no modo dela (a renda média, ou o menor mês). Uma conta
-  só: a mesma de `GET /objectives/{id}/need` e de Estratégias. Zero quando
+  mês, a meta menos `income_received_closed` (o recebido, decisão do dono de
+  2026-12-04: é o número que marca a conquista); o que faltaria pela previsão
+  é `income_capacity.missing`, de onde saem o capital e o aporte. Zero quando
   passou da meta e no concluído.
 - `income_received_closed`: só na meta de renda, no modo dela, o recebido nos
   12 meses fechados (a média por mês, ou o menor mês; `null` no piso sem nada
   recebido).
+- `received_eta`: só na meta de renda ativa com o recebido abaixo da meta,
+  `{ "month": "2027-05", "month_12m": "2027-09" }`: o mês em que o recebido
+  nos 12 meses chega à meta só com os ativos de hoje, sem aporte, pela média
+  de até 5 anos e pelos 12 meses; `null` na base em que os ativos de hoje não
+  cobrem a meta ([`projecao.md`](projecao.md), "Quando o recebido chega").
+- `received_at_achievement`: só na meta de renda concluída, o recebido no modo
+  dela no dia da conquista, pelo livro de hoje.
 - `income_capacity`: só na meta de renda ativa (`null` no resto), a capacidade
   da carteira de hoje nas duas bases, com os 12 meses ao lado (`monthly_12m`,
   `floor_12m`, `missing_12m`) e os 12 meses do calendário (`months`, de onde
@@ -3809,8 +3826,8 @@ renda. `target` é maior que zero (duas casas). Premissas opcionais (% ao ano):
 (0 a 50), `scenario_spread` (0 a 20). `target_date` (opcional, `AAAA-MM`) é o prazo
 desejado: precisa ser depois do mês de hoje (`422` com `code:
 "deadline_in_the_past"`; outro formato, `422` `validation_failed`); fica gravado
-como o dia 1 do mês. A meta de renda já existente é `422` (edite a que existe).
-`201` com o objetivo, já avaliado. Erros: `422`.
+como o dia 1 do mês. Pode haver vários do mesmo tipo, também de renda (cada
+um é um degrau). `201` com o objetivo, já avaliado. Erros: `422`.
 
 ### `PATCH /api/v1/objectives/{id}`
 
@@ -5633,6 +5650,8 @@ Consulta (tudo opcional):
   "deadline_source": "saved", "saved_deadline": "2028-12", "deadline_passed": false,
   "assumptions": { "…": "como em GET /objectives" },
   "capacity": { "…": "como income_capacity em GET /objectives" },
+  "received": 402.0,
+  "received_eta": null,
   "distance_now": 1.52,
   "back_to_target_now": { "amount": 1300.0, "needs_selling": [] },
   "classes": [{ "asset_class": "br_reits", "value": 14200.0, "percent": 41.52, "target_percent": 40.0 }],
@@ -5732,6 +5751,8 @@ Consulta (tudo opcional):
     pagamento.
   - `marks`: `{ code, percent, years, window, amount, yahoo, b3 }`, com os
     códigos de [`estrategias.md`](estrategias.md).
+  - `average_gross`: a média bruta das janelas inteiras; `null` sem nenhuma
+    (o que nunca pagou ou paga há menos de um ano).
   - `in_strategies`: os índices em `strategies` dos caminhos que compram o
     ativo.
 
@@ -5777,19 +5798,26 @@ escolha em `strategy` (`null` sem escolha).
 
 - `strategy`: a estratégia escolhida, ou `null`.
 - `income_capacity`: só na meta de renda.
+- `received` e `received_eta` (só em Estratégias, na meta de renda): o recebido
+  nos 12 meses fechados no modo da meta e quando ele chega lá só com os ativos
+  de hoje, como em `GET /objectives`. Com a capacidade na meta, todo caminho
+  vem com capital 0 (`already_there`), `eta` `reached` e a curva, mesmo o que
+  não rende.
 
   ```json
   { "monthly": 23.75, "monthly_12m": 23.75, "floor": 11.0, "floor_12m": 11.0, "floor_month": 1,
     "months": [11.0, 52.25, "…"], "months_12m": ["…"], "covered_months": 0,
     "missing": 476.25, "missing_12m": 476.25, "bases_diverge": false,
-    "stopped": [], "history_pending": [], "insufficient_history": [], "no_data": [] }
+    "stopped": [], "history_pending": [], "insufficient_history": [], "never_paid": [], "no_data": [] }
   ```
 
   - `monthly`: a renda média por mês pela média de até 5 anos (`I0`).
   - `floor`: o mês mais fraco, e `floor_month` diz qual é (1 a 12).
-  - `missing`: o que falta, no modo da meta.
-  - `stopped`, `history_pending`, `insufficient_history`: os ativos com essas
-    marcas.
+  - `missing`: o que faltaria pela previsão, no modo da meta (negativo não:
+    zero quando a previsão cobre a meta).
+  - `stopped`, `history_pending`, `insufficient_history`, `never_paid`: os
+    ativos com essas marcas (`insufficient_history` conta os 12 meses;
+    `never_paid` conta zero).
   - `no_data`: os ativos que pagam provento e ficaram sem fonte nenhuma.
 - Na meta de renda, `assumptions` muda assim:
   - `starting_income` passa a ser `I0`;
