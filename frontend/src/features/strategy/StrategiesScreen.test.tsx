@@ -119,6 +119,16 @@ describe("Planejar › Estratégias", () => {
     expect(within(row).getByText("o aporte de hoje já basta")).toBeInTheDocument();
   });
 
+  it("o cabeçalho ordena sem botão dentro de botão: com termo, a seta ao lado é o botão", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const table = await screen.findByRole("table", { name: /lado a lado/ });
+    expect(table.querySelectorAll("button button")).toHaveLength(0);
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
+    expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "ascending");
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
+    expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "descending");
+  });
+
   it("sem prazo: o aporte por mês espera um mês no campo", async () => {
     await openStrategies([income()], [exampleModel({ saved_deadline: null })]);
     expect(await screen.findByText("Sem prazo escolhido: o aporte por mês aparece quando houver um mês no campo Prazo.")).toBeInTheDocument();

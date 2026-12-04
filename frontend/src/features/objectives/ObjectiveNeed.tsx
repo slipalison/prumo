@@ -172,7 +172,7 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
       key: "required",
       label: `Aporte por mês para ${deadline}`,
       align: "end",
-      cell: (row) => <Bold on={row.premise}>{row.required_contribution ? requiredValue(row.required_contribution, money) : "—"}</Bold>,
+      cell: (row) => <Bold on={row.premise}>{row.required_contribution ? requiredValue(row.required_contribution, money) : "sem conta"}</Bold>,
     });
   }
   rateColumns.push({

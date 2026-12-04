@@ -352,6 +352,28 @@
   }
 }
 
+/* Empilhada (renda, até 560 px): cada número numa linha inteira, o rótulo à
+   esquerda e o valor à direita. Na grade de duas colunas da tabela de sempre,
+   o valor longo do aporte espremia o rótulo do capital palavra por palavra. */
+@container (max-width: 560px) {
+  .objective-whatif .data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .objective-whatif .data-table--stack td[data-label] {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    text-align: right;
+  }
+
+  .objective-whatif .data-table--stack td[data-label]::before {
+    flex: 1 1 auto;
+    text-align: left;
+  }
+}
+
 /* No celular, a faixa gasta menos borda: as tabelas "e se" dentro dela ganham a largura. */
 @container page (max-width: 520px) {
   .objective-band {

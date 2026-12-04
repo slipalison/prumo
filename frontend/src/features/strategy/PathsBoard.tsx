@@ -41,8 +41,6 @@ type Column = {
   cell: (entry: StrategyEntry) => Cell;
   /** O número da ordenação (o cabeçalho ordena ao clicar; a página abre na ordem fixa). */
   sort?: (entry: StrategyEntry) => number | null;
-  /** O nome tem um `Term` (um botão): a ordenação vai num botão à parte, ao lado. */
-  term?: boolean;
 };
 
 const dash = <span aria-label="sem valor">—</span>;
@@ -61,7 +59,6 @@ function useColumns(data: StrategiesResponse): Column[] {
   const distance: Column = {
     key: "distance",
     label: "Distância da meta hoje → fim",
-    term: true,
     header: (
       <>
         <Term id="distancia-meta">Distância da meta</Term> hoje → fim
@@ -77,7 +74,6 @@ function useColumns(data: StrategiesResponse): Column[] {
   const turning: Column = {
     key: "turning",
     label: "Virada",
-    term: true,
     header: <Term id="ponto-de-virada">Virada</Term>,
     cell: (e) => {
       const effect = effectOf(e);
@@ -159,8 +155,7 @@ function useColumns(data: StrategiesResponse): Column[] {
       key: "yield",
       label: "Rendimento do dinheiro novo",
       pair: true,
-      term: true,
-      header: <Term id="dinheiro-novo">Rendimento do dinheiro novo</Term>,
+        header: <Term id="dinheiro-novo">Rendimento do dinheiro novo</Term>,
       cell: (e) => ({ top: pct(e.net_yield_percent), bottom: pct(e.net_yield_12m_percent) }),
       sort: (e) => e.net_yield_percent,
     },
@@ -212,7 +207,8 @@ function ariaSort(column: Column, sort: SortState): "ascending" | "descending" |
  */
 function SortHeader({ column, sort, onSort }: Readonly<{ column: Column; sort: SortState; onSort: () => void }>) {
   if (!column.sort) return <>{column.header}</>;
-  if (!column.term) {
+  // Texto puro é o próprio botão; nome com `Term` (um botão) leva a seta como botão ao lado.
+  if (typeof column.header === "string") {
     return (
       <button type="button" className="paths-table__sort" onClick={onSort}>
         {column.header}

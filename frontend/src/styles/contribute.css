@@ -1191,6 +1191,7 @@
 /* --- O mesmo valor em cada caminho --- */
 
 .same-paths__list {
+  container: same-paths / inline-size;
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -1259,7 +1260,9 @@
   font-size: var(--text-sm);
 }
 
-@media (max-width: 640px) {
+/* O painel mora ao lado de "Seus objetivos" (coluna de ~400 px) ou sozinho
+   no celular: a linha empilha pela largura da lista, não da janela. */
+@container same-paths (max-width: 640px) {
   .same-paths__row {
     grid-template-columns: 1fr;
     gap: var(--space-2);
@@ -1268,5 +1271,10 @@
   .same-paths__cell {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space-2);
+    text-align: right;
+  }
+
+  .same-paths__label {
+    text-align: left;
   }
 }
