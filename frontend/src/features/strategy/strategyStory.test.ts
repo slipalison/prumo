@@ -24,6 +24,7 @@ import {
   noticeText,
   pageSummary,
   pathName,
+  receivedLine,
   planGoalTitle,
   registeredLine,
   sameParams,
@@ -188,6 +189,18 @@ describe("Seus objetivos no Aportar: a renda é previsão até o recebido chegar
     projection_before: { today: reached, nominal: reached },
     projection_after: { today: reached, nominal: reached },
     ...overrides,
+  });
+
+  it("a primeira frase da renda é o recebido, com quanto falta, e o aporte não muda esse número", () => {
+    const base = { income_mode: "average" as const, income_received_closed: 6500, missing: 500, percent: 92.86, target: 7000 };
+    expect(nb(receivedLine(base, money))).toBe(
+      nb("Pelo recebido nos 12 meses fechados, R$ 6.500,00 de R$ 7.000,00 por mês (92,9%): faltam R$ 500,00; este aporte entra no recebido quando os ativos comprados pagarem."),
+    );
+    expect(nb(receivedLine({ ...base, income_mode: "floor", income_received_closed: 300, missing: 200, percent: 60 }, money))).toMatch(
+      /^Pelo recebido, o menor dos 12 meses fechados foi R\$\s300,00 de R\$\s7\.000,00 \(60,0%\): faltam R\$\s200,00;/,
+    );
+    expect(nb(receivedLine({ ...base, income_received_closed: null, missing: 7000, percent: 0 }, money))).toMatch(/R\$\s0,00 de R\$\s7\.000,00 por mês \(0,0%\): faltam R\$\s7\.000,00/);
+    expect(receivedLine({ ...base, income_received_closed: 7100, missing: 0, percent: 101.43 }, money)).toMatch(/: o recebido já chegou à meta\.$/);
   });
 
   it("previsão já acima antes do aporte: folga da previsão e que o objetivo espera o recebido", () => {
