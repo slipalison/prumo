@@ -11,11 +11,12 @@ export function IncomeGoalProjection({ goalId }: Readonly<{ goalId: string }>) {
   const objectives = useObjectives();
   const goal = objectives.data?.objectives.find((o) => o.id === goalId);
   if (goal?.status !== "active" || !goal.scenarios) return null;
-  const base = goal.scenarios.base.nominal;
+  // Em reais de hoje, como o título em Planejar › Objetivos (a meta com o poder de compra de agora).
+  const base = goal.scenarios.base.today;
   const lead =
     base.state === "reached"
       ? "Pela estimativa, a renda de hoje já cobre a meta."
-      : `Cenário base: ${shortDate(base)}. ${rangeText(goal.scenarios, "nominal")}`;
+      : `Cenário base, em reais de hoje: ${shortDate(base)}. ${rangeText(goal.scenarios, "today")}`;
   return (
     <p className="income-goal__projection">
       {lead}{" "}
