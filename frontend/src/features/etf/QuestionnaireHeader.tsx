@@ -37,26 +37,31 @@ function PreviewCompare({ assetId, kind }: Readonly<{ assetId: string; kind: Que
     { label: "Hoje", side: from },
     { label: "Depois", side: to },
   ];
+  // `<output>` (papel `status`) só aceita conteúdo de frase: os blocos são `span` com `display: block`.
   return (
-    <div className="etf-preview" role="status">
-      <dl className="etf-preview__grid">
+    <output className="etf-preview">
+      <span className="etf-preview__grid">
         {rows.map(({ label, side }) => (
-          <div key={label} className="etf-preview__side">
-            <dt>
+          <span key={label} className="etf-preview__side">
+            <span className="etf-preview__label">
               {label}: {side.kind ? QUESTIONNAIRE_LABEL[side.kind] : "sem questionário"}
-            </dt>
-            <dd>
+            </span>
+            <span className="etf-preview__value">
               <strong>{sideScore(side)}</strong> · {sideWeight(side)}
-            </dd>
-            <dd className="field__hint">
+            </span>
+            <span className="etf-preview__value field__hint">
               {side.answered} de {side.questions} perguntas com resposta (sua ou do dado)
-            </dd>
-          </div>
+            </span>
+          </span>
         ))}
-      </dl>
-      {manual && <p className="field__hint">A nota na mão vence o questionário: a troca não muda a nota de hoje.</p>}
-      <p className="field__hint">As respostas de agora ficam guardadas: voltar ao tipo de antes traz a nota de antes.</p>
-    </div>
+      </span>
+      {manual && (
+        <span className="etf-preview__note field__hint">A nota na mão vence o questionário: a troca não muda a nota de hoje.</span>
+      )}
+      <span className="etf-preview__note field__hint">
+        As respostas de agora ficam guardadas: voltar ao tipo de antes traz a nota de antes.
+      </span>
+    </output>
   );
 }
 
