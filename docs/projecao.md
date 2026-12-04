@@ -283,8 +283,10 @@ Em **Planejar**, uma página por calculadora (`frontend/src/features/calculators
 quatro contas puras, feitas **no navegador** (a regra em `frontend/src/lib/calculators.ts`,
 com teste; nenhum dado vai ao servidor). Todas são **cenário com premissas à vista
 e editáveis**, rotuladas assim na tela, nunca promessa. O que vem pré-preenchido é o
-patrimônio (`GET /portfolio`), o aporte médio dos últimos 12 meses (`GET /contributions`,
-soma dos aportes ÷ 12) e o rendimento líquido da carteira (`GET /objectives`,
+patrimônio (`GET /portfolio`), o aporte médio (`GET /objectives`,
+`defaults.monthly_contribution`: o mesmo dinheiro novo dos objetivos, acima, uma
+definição só; antes as calculadoras somavam os aportes registrados ÷ 12, outro
+número para a mesma pergunta) e o rendimento líquido da carteira (`GET /objectives`,
 `defaults.income_yield_percent`); a pessoa troca qualquer um, e o que ela trocou
 deixa de seguir o pré-preenchimento. Cada página tem por título a pergunta que
 a calculadora responde ("De quanto é a sua reserva de emergência?") e o

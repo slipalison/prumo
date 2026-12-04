@@ -416,6 +416,12 @@ time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
 #[derive(Debug, Serialize)]
 pub struct DefaultsDto {
+    /// O aporte médio da carteira (o dinheiro novo dos últimos 12 meses, com
+    /// os proventos reinvestidos, o padrão): o mesmo número que um objetivo
+    /// de patrimônio sem aporte informado usa, e o que as calculadoras
+    /// pré-preenchem.
+    #[serde(with = "decimal_out")]
+    monthly_contribution: Decimal,
     #[serde(with = "decimal_out")]
     real_return_percent: Decimal,
     return_source: ReturnSource,
@@ -812,7 +818,9 @@ impl<'a> Evaluator<'a> {
 
     async fn defaults_dto(&mut self) -> ApiResult<DefaultsDto> {
         let d = self.defaults().await?;
+        let monthly_contribution = self.average(None, true).await?;
         Ok(DefaultsDto {
+            monthly_contribution,
             real_return_percent: d.real_return,
             return_source: d.return_source,
             inflation_percent: d.inflation,

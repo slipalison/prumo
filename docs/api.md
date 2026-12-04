@@ -3635,6 +3635,7 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
 ```json
 {
   "defaults": {
+    "monthly_contribution": 750.0,
     "real_return_percent": 5.1, "return_source": "performance",
     "inflation_percent": 4.25, "inflation_source": "focus", "inflation_years": [2027, 2030],
     "reinvest_income": true, "income_growth_percent": 0.0, "income_yield_percent": 7.9,
@@ -3709,7 +3710,11 @@ das carteiras. "Todas" não lista os de cada carteira. O `id` de outro alcance
   hoje (`*_today`).
 - `defaults`: os padrões para quem não informou (o rendimento é o da carteira;
   no objetivo de classe, o da classe) e a pesquisa do Focus que está no banco
-  (`null` antes da primeira busca).
+  (`null` antes da primeira busca). `monthly_contribution` é o aporte médio da
+  carteira: o dinheiro novo dos últimos 12 meses com os proventos
+  reinvestidos ([`projecao.md`](projecao.md), "As premissas e os padrões"), o
+  mesmo de um objetivo de patrimônio sem aporte informado; as calculadoras
+  pré-preenchem com ele.
 
 Do mais antigo para o mais novo. Cada leitura recalcula o progresso; se o valor
 chegou à meta, grava `achieved_at` (uma vez só) e o objetivo passa a

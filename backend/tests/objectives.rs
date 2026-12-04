@@ -663,6 +663,9 @@ async fn contribution_comes_from_the_ledger(db: &Database, dir: &tempfile_dir::D
         objective(&list.body, id)["assumptions"]["monthly_contribution"],
         350.0
     );
+    // O padrão da carteira (o que as calculadoras pré-preenchem) é o mesmo
+    // número: uma definição só de aporte médio.
+    assert_eq!(list.body["defaults"]["monthly_contribution"], 350.0);
     // Sem reinvestir, o provento não sai da conta: (1.500 − 500) / 2 = 500.
     let withdrawn = patch(
         &me.router,

@@ -124,6 +124,8 @@ export type Objective = {
 };
 
 export type ObjectivesDefaults = {
+  /** O aporte médio da carteira: o dinheiro novo dos últimos 12 meses (o mesmo dos objetivos). */
+  monthly_contribution: number;
   real_return_percent: number;
   return_source: ReturnSource;
   inflation_percent: number;

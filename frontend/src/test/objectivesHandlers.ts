@@ -145,6 +145,7 @@ export function sampleImpact(overrides: Partial<ImpactEntry> = {}): ImpactEntry 
 }
 
 export const sampleDefaults: ObjectivesDefaults = {
+  monthly_contribution: 1500,
   real_return_percent: 5.1,
   return_source: "performance",
   inflation_percent: 4.25,
