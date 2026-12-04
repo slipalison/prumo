@@ -1180,7 +1180,7 @@ async fn deadline_and_the_contribution_it_asks(db: &Database, dir: &tempfile_dir
     assert_eq!(created.body["target_date"], deadline.as_str());
     // Carteira vazia: falta a meta inteira.
     assert_eq!(created.body["missing"], 1000000.0);
-    assert_eq!(created.body["income_capacity_12m"], Value::Null);
+    assert_eq!(created.body["income_capacity"], Value::Null);
     // A curva vai até o prazo (o traço em pé) e até as datas do título, em reais de hoje.
     let last = created.body["curve"]["points"]
         .as_array()
@@ -1380,11 +1380,15 @@ async fn income_need_and_missing(db: &Database, dir: &tempfile_dir::Dir) {
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
-    // Nada recebido e nada estimado: falta a meta inteira.
+    // Nada recebido e nada estimado: falta a meta inteira, e quanto falta é
+    // o da capacidade do cenário (uma conta só), com os 12 meses ao lado.
     assert_eq!(created.body["missing"], 500.0);
+    assert_eq!(created.body["income_capacity"]["missing"], 500.0);
+    assert_eq!(created.body["income_capacity"]["missing_12m"], 500.0);
+    assert_eq!(created.body["income_capacity"]["monthly_12m"], 0.0);
     assert_eq!(created.body["income_received_closed"], 0.0);
-    assert_eq!(created.body["income_capacity_12m"], 0.0);
-    assert_eq!(created.body["income_months"], Value::Null);
+    assert!(created.body.get("income_capacity_12m").is_none());
+    assert!(created.body.get("income_months").is_none());
     let id = created.body["id"].as_str().unwrap().to_owned();
     let need = get(&me.router, &format!("/api/v1/objectives/{id}/need")).await;
     assert_eq!(need.status, StatusCode::OK, "{}", need.text);
@@ -1416,7 +1420,17 @@ async fn income_need_and_missing(db: &Database, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(floor.status, StatusCode::OK, "{}", floor.text);
     assert_eq!(floor.body["income_received_closed"], Value::Null);
-    assert_eq!(floor.body["income_months"].as_array().unwrap().len(), 12);
+    assert_eq!(
+        floor.body["income_capacity"]["months"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
+    assert_eq!(
+        floor.body["missing"],
+        floor.body["income_capacity"]["missing"]
+    );
     let need = get(&me.router, &format!("/api/v1/objectives/{id}/need")).await;
     assert_eq!(need.body["measure"], "income_floor");
     // Rendimento zero: aporte não compra renda.

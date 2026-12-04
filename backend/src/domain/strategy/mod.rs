@@ -427,7 +427,7 @@ impl Book {
         let values = self.class_values();
         let Some(class) = class else {
             let total: Decimal = values.iter().copied().sum();
-            return Capital::found(Ok(need::ceil_cents((target - total).max(Decimal::ZERO))));
+            return Capital::found(Ok(need::missing(total, target)));
         };
         let current = values[class_index(class)];
         let reach = |x: Decimal| {

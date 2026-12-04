@@ -111,10 +111,98 @@ pub fn capital_for_average(
     ))
 }
 
+/// Acima disto a busca do capital desiste: "não fecha" (R$ 10^9).
+pub const MAX_CAPITAL: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+
+const CENT: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
+/// A folga de arredondamento da busca do capital (R$ 10^-12): `1,20 ÷ 142` em
+/// `Decimal` é uma dízima cortada na 28ª casa, e sem folga o capital que paga a
+/// meta exata sairia um centavo acima da conta fechada.
+const SLACK: Decimal = Decimal::from_parts(1, 0, 0, false, 12);
+
+/// O que a renda "todo mês" pede (proposta § 3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FloorNeed {
+    /// `x* = max_k (M − I[k]) ÷ q[k]` sobre os meses abaixo da meta; `None`
+    /// quando algum mês abaixo não recebe nada do dinheiro novo.
+    pub capital: Option<Decimal>,
+    /// Os meses (1 a 12) que mandam: os do máximo.
+    pub binding_months: Vec<u8>,
+    /// Meses abaixo da meta em que R$ 1 de dinheiro novo não paga nada.
+    pub uncovered_months: Vec<u8>,
+}
+
+/// O capital do piso com o calendário da carteira `income` (`I[k]`, reais por
+/// mês) e o que R$ 1 de dinheiro novo paga em cada mês (`q[k]`): o menor `x`
+/// com `I[k] + x·q[k] ≥ M` em todo mês, para cima no centavo.
+pub fn capital_for_floor(income: &[Decimal; 12], q: &[Decimal; 12], target: Decimal) -> FloorNeed {
+    let mut best = Decimal::ZERO;
+    let mut binding: Vec<u8> = Vec::new();
+    let mut uncovered: Vec<u8> = Vec::new();
+    for (k, (i, rate)) in income.iter().zip(q).enumerate() {
+        let month = u8::try_from(k + 1).unwrap_or(12);
+        if *i >= target {
+            continue;
+        }
+        if *rate <= Decimal::ZERO {
+            uncovered.push(month);
+            continue;
+        }
+        let needed = ceil_cents((target - *i) / *rate);
+        if needed > best {
+            best = needed;
+            binding = vec![month];
+        } else if needed == best {
+            binding.push(month);
+        }
+    }
+    if !uncovered.is_empty() {
+        binding.clear();
+    }
+    FloorNeed {
+        capital: uncovered.is_empty().then_some(best),
+        binding_months: binding,
+        uncovered_months: uncovered,
+    }
+}
+
+/// O menor centavo `x` em `[0, MAX_CAPITAL]` com `reach(x) ≥ target`, para
+/// `reach` não decrescente: dobra `x` até chegar, depois bisseção no centavo, e
+/// confere o achado. `None` quando nem o teto chega. É a busca do capital
+/// quando a divisão do aporte muda com o valor (as estratégias).
+pub fn solve_capital(reach: impl Fn(Decimal) -> Decimal, target: Decimal) -> Option<Decimal> {
+    let reach = |x: Decimal| reach(x) + SLACK;
+    if reach(Decimal::ZERO) >= target {
+        return Some(Decimal::ZERO);
+    }
+    let mut high = Decimal::ONE_HUNDRED;
+    while reach(high) < target {
+        if high >= MAX_CAPITAL {
+            return None;
+        }
+        high = (high * Decimal::TWO).min(MAX_CAPITAL);
+    }
+    // Em centavos inteiros: `low` não chega, `high` chega.
+    let mut low: i64 = 0;
+    let mut high_cents: i64 = (high / CENT).trunc().try_into().ok()?;
+    let cents = |c: i64| Decimal::new(c, 2);
+    while high_cents - low > 1 {
+        let mid = low + (high_cents - low) / 2;
+        if reach(cents(mid)) >= target {
+            high_cents = mid;
+        } else {
+            low = mid;
+        }
+    }
+    let found = cents(high_cents);
+    (reach(found) >= target).then_some(found)
+}
+
 /// O capital à vista para a meta de renda no modo dela, com o dinheiro novo
 /// pagando no calendário da carteira (o modelo da projeção de hoje): na média,
-/// [`capital_for_average`] da falta; no piso, a renda média que põe o pior mês
-/// na meta (`meta ÷ peso do pior mês`) menos a de hoje. `None` no valor, sem
+/// [`capital_for_average`] da falta; no piso, [`capital_for_floor`] com
+/// `I[k] = renda de hoje × peso do mês` e `q[k] = y/12 × peso do mês` (que dá
+/// `(meta ÷ peso do pior mês − renda de hoje) · 12 ÷ y`). `None` no valor, sem
 /// rendimento, ou com um mês do ano que a carteira nunca paga.
 pub fn capital_for_income(
     start_monthly: f64,
@@ -122,19 +210,24 @@ pub fn capital_for_income(
     measure: Measure,
     net_yield: f64,
 ) -> Option<Decimal> {
-    let needed_average = match measure {
-        Measure::Value => return None,
-        Measure::IncomeAverage => target,
+    let target = to_decimal(target, 6);
+    let start = to_decimal(start_monthly, 6);
+    match measure {
+        Measure::Value => None,
+        Measure::IncomeAverage => {
+            capital_for_average(missing(start, target), to_decimal(net_yield * 100.0, 6))
+        }
         Measure::IncomeFloor { shape, .. } => {
-            let weakest = shape.min();
-            if weakest <= 0.0 {
+            if net_yield <= 0.0 {
                 return None;
             }
-            target / weakest
+            let rate = to_decimal(net_yield, 9) / Decimal::from(12);
+            let weights = shape.weights().map(|w| to_decimal(w, 9));
+            let income = weights.map(|w| start * w);
+            let q = weights.map(|w| rate * w);
+            capital_for_floor(&income, &q, target).capital
         }
-    };
-    let missing = ceil_cents(to_decimal((needed_average - start_monthly).max(0.0), 6));
-    capital_for_average(missing, to_decimal(net_yield * 100.0, 6))
+    }
 }
 
 /// O aporte por mês que o prazo pede.
@@ -203,30 +296,24 @@ fn cents(value: f64) -> i64 {
     (value * 100.0).round().min(MAX_CONTRIBUTION_CENTS as f64) as i64
 }
 
-/// O menor aporte por mês (reais de hoje) com que a meta chega até `months`
-/// meses, num cenário e numa leitura da meta. As outras premissas ficam como
-/// estão; o aporte delas só decide `already_enough`.
-///
-/// Propriedades (proptest): com `amount` a meta chega até `months`; com um
-/// centavo a menos, não (salvo `amount = 0`); não cresce com o prazo; o
-/// otimista não pede mais que o base, nem o base mais que o pessimista; igual
-/// à fórmula fechada no centavo.
-pub fn required_contribution(
-    start: Start,
-    target: f64,
-    measure: Measure,
+/// O menor centavo por mês (reais de hoje) com que `reaches` vale até o
+/// prazo, com as outras premissas como estão (o aporte delas só decide
+/// `already_enough`). `blocked` diz, depois de conferir que sem aporte não
+/// chega, por que nenhum aporte chegaria. A busca de toda conta inversa: a do
+/// objetivo ([`required_contribution`]) e a do piso com dois calendários
+/// (`strategy::timeline`).
+pub fn least_contribution(
     premises: &Premises,
-    scenario: Scenario,
-    basis: TargetBasis,
     months: u32,
+    blocked: impl FnOnce() -> Option<NoContribution>,
+    reaches: impl Fn(&Premises) -> bool,
 ) -> Result<Required, NoContribution> {
     let premise_cents = cents(premises.monthly_contribution);
     let reaches = |amount: i64| {
-        let with = Premises {
+        reaches(&Premises {
             monthly_contribution: amount as f64 / 100.0,
             ..*premises
-        };
-        arrives_by(start, target, measure, &with, scenario, basis, months)
+        })
     };
     let answer = |amount: i64| Required {
         amount: Decimal::new(amount, 2),
@@ -238,15 +325,8 @@ pub fn required_contribution(
     if months == 0 {
         return Err(NoContribution::OutOfReach);
     }
-    match measure {
-        Measure::Value => {}
-        Measure::IncomeAverage | Measure::IncomeFloor { .. } if premises.income_yield <= 0.0 => {
-            return Err(NoContribution::NoYield);
-        }
-        Measure::IncomeFloor { shape, .. } if shape.min() <= 0.0 => {
-            return Err(NoContribution::UncoveredMonth);
-        }
-        Measure::IncomeAverage | Measure::IncomeFloor { .. } => {}
+    if let Some(reason) = blocked() {
+        return Err(reason);
     }
     // Dobra até chegar; o último que não chegou é o piso da bisseção.
     let (mut low, mut high) = (0_i64, 100_i64);
@@ -266,6 +346,38 @@ pub fn required_contribution(
         }
     }
     Ok(answer(high))
+}
+
+/// O menor aporte por mês (reais de hoje) com que a meta chega até `months`
+/// meses, num cenário e numa leitura da meta. As outras premissas ficam como
+/// estão; o aporte delas só decide `already_enough`.
+///
+/// Propriedades (proptest): com `amount` a meta chega até `months`; com um
+/// centavo a menos, não (salvo `amount = 0`); não cresce com o prazo; o
+/// otimista não pede mais que o base, nem o base mais que o pessimista; igual
+/// à fórmula fechada no centavo.
+pub fn required_contribution(
+    start: Start,
+    target: f64,
+    measure: Measure,
+    premises: &Premises,
+    scenario: Scenario,
+    basis: TargetBasis,
+    months: u32,
+) -> Result<Required, NoContribution> {
+    let blocked = || match measure {
+        Measure::Value => None,
+        Measure::IncomeAverage | Measure::IncomeFloor { .. } if premises.income_yield <= 0.0 => {
+            Some(NoContribution::NoYield)
+        }
+        Measure::IncomeFloor { shape, .. } if shape.min() <= 0.0 => {
+            Some(NoContribution::UncoveredMonth)
+        }
+        Measure::IncomeAverage | Measure::IncomeFloor { .. } => None,
+    };
+    least_contribution(premises, months, blocked, |with| {
+        arrives_by(start, target, measure, with, scenario, basis, months)
+    })
 }
 
 /// O que a tabela "e se" varia.
@@ -1082,5 +1194,138 @@ mod tests {
         // A meta em reais da época encolhe pela inflação composta.
         let today = target_in_todays_money(dec!(500), TargetBasis::Nominal, 0.0425, 36);
         assert_eq!(today, to_decimal(500.0 / growth(0.0425, 36.0), 2));
+    }
+
+    /// A carteira do § 3.3: o calendário de hoje e um FII que paga 0,8% ao
+    /// mês.
+    fn floor_portfolio() -> [Decimal; 12] {
+        [
+            dec!(176),
+            dec!(176),
+            dec!(270.5),
+            dec!(836),
+            dec!(506),
+            dec!(270.5),
+            dec!(176),
+            dec!(726),
+            dec!(270.5),
+            dec!(176),
+            dec!(396),
+            dec!(710.5),
+        ]
+    }
+
+    #[test]
+    fn floor_capital_is_set_by_the_weakest_month() {
+        let need = capital_for_floor(&floor_portfolio(), &[dec!(0.008); 12], dec!(500));
+        assert_eq!(need.capital, Some(dec!(40500.00)));
+        assert_eq!(need.binding_months, vec![1, 2, 7, 10]);
+        assert!(need.uncovered_months.is_empty());
+        // A média depois: a de hoje mais 0,8% de 40.500.
+        let average: Decimal = floor_portfolio().iter().copied().sum::<Decimal>() / dec!(12);
+        assert_eq!(
+            (average + dec!(40500) * dec!(0.008)).round_dp(2),
+            dec!(714.83)
+        );
+    }
+
+    #[test]
+    fn floor_is_unreachable_when_a_short_month_never_pays() {
+        let mut q = [Decimal::ZERO; 12];
+        q[4] = dec!(0.03);
+        q[10] = dec!(0.03);
+        let need = capital_for_floor(&floor_portfolio(), &q, dec!(500));
+        assert_eq!(need.capital, None);
+        assert_eq!(need.uncovered_months, vec![1, 2, 3, 6, 7, 9, 10]);
+    }
+
+    #[test]
+    fn floor_with_a_mix() {
+        let mut q = [dec!(0.7) * dec!(0.008); 12];
+        q[4] += dec!(0.3) * dec!(0.03);
+        q[10] += dec!(0.3) * dec!(0.03);
+        let need = capital_for_floor(&floor_portfolio(), &q, dec!(500));
+        assert_eq!(need.capital, Some(dec!(57857.15)));
+        assert_eq!(need.binding_months[0], 1);
+    }
+
+    #[test]
+    fn solving_finds_the_least_cent() {
+        // Renda de hoje 180, 9,6% ao ano: 40.000,00 exatos.
+        let reach = |x: Decimal| dec!(180) + x * dec!(0.096) / dec!(12);
+        assert_eq!(solve_capital(reach, dec!(500)), Some(dec!(40000.00)));
+        assert_eq!(solve_capital(reach, dec!(100)), Some(dec!(0)));
+        assert_eq!(solve_capital(|_| dec!(1), dec!(2)), None);
+    }
+
+    #[test]
+    fn the_income_floor_capital_is_the_floor_formula_on_the_portfolio_calendar() {
+        // Calendário que paga só em maio e novembro: os outros meses nunca chegam.
+        let mut months = [0.0; 12];
+        months[4] = 6.0;
+        months[10] = 6.0;
+        let measure = Measure::IncomeFloor {
+            shape: Shape::from_months(months),
+            start: NOV,
+        };
+        assert_eq!(capital_for_income(100.0, 500.0, measure, 0.096), None);
+        // Calendário plano: o piso é a média, e o capital é o da média.
+        let flat = Measure::IncomeFloor {
+            shape: Shape::from_months([1.0; 12]),
+            start: NOV,
+        };
+        assert_eq!(
+            capital_for_income(180.0, 500.0, flat, 0.096),
+            Some(dec!(40000.00))
+        );
+        assert_eq!(capital_for_income(180.0, 500.0, flat, 0.0), None);
+    }
+
+    mod capital_properties {
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(300))]
+
+            #[test]
+            fn the_floor_capital_reaches_and_a_cent_less_does_not(
+                income in prop::collection::vec(0u32..100_000, 12),
+                q in prop::collection::vec(1u32..2_000, 12),
+                target in 1u32..100_000,
+            ) {
+                let income: [Decimal; 12] = std::array::from_fn(|k| Decimal::new(i64::from(income[k]), 2));
+                let q: [Decimal; 12] = std::array::from_fn(|k| Decimal::new(i64::from(q[k]), 5));
+                let target = Decimal::new(i64::from(target), 2);
+                let need = capital_for_floor(&income, &q, target);
+                let x = need.capital.unwrap();
+                let floor = |x: Decimal| (0..12).map(|k| income[k] + x * q[k]).min().unwrap();
+                prop_assert!(floor(x) >= target);
+                if x > Decimal::ZERO {
+                    prop_assert!(floor(x - CENT) < target);
+                }
+                // Mais rendimento em todo mês nunca pede mais capital.
+                let richer: [Decimal; 12] = std::array::from_fn(|k| q[k] * dec!(1.5));
+                prop_assert!(capital_for_floor(&income, &richer, target).capital.unwrap() <= x);
+            }
+
+            #[test]
+            fn solving_returns_the_least_cent_of_a_monotone_function(
+                slope in 1u32..100_000, start in 0u32..100_000, target in 0u32..10_000_000,
+            ) {
+                let slope = Decimal::new(i64::from(slope), 6);
+                let start = Decimal::new(i64::from(start), 2);
+                let target = Decimal::new(i64::from(target), 2);
+                let reach = |x: Decimal| start + x * slope;
+                match solve_capital(reach, target) {
+                    Some(x) => {
+                        prop_assert!(reach(x) + SLACK >= target);
+                        if x > Decimal::ZERO {
+                            prop_assert!(reach(x - CENT) < target);
+                        }
+                    }
+                    None => prop_assert!(reach(MAX_CAPITAL) + SLACK < target),
+                }
+            }
+        }
     }
 }

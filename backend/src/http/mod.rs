@@ -356,6 +356,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/auto-rules", get(auto_answers::rules))
         .route("/auto-answers/adopt", post(auto_answers::adopt))
         .route("/plans", post(handlers::plan))
+        .route("/plans/paths", post(strategy::paths))
         .route(
             "/contributions",
             get(handlers::contributions).post(handlers::record_contribution),

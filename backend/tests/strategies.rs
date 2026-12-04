@@ -137,6 +137,9 @@ async fn strategies_plans_and_contributions() {
     paid(&db, "WEGE3.SA", dec!(0.25), 4).await;
 
     the_paths_side_by_side(&db, &dir).await;
+    curves_and_what_if(&db, &dir).await;
+    the_saved_deadline(&db, &dir).await;
+    the_same_amount_in_each_path(&db, &dir).await;
     the_chosen_strategy(&db, &dir).await;
     plans_by_strategy(&db, &dir).await;
     contributions_record_the_strategy(&db, &dir).await;
@@ -250,6 +253,238 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     assert!(found["income_capacity"]["floor_month"].as_u64().unwrap() >= 1);
     assert_eq!(found["assumptions"]["starting_income_12m"], 23.75);
     assert_eq!(found["strategy"], Value::Null);
+}
+
+/// Cada caminho com rendimento traz a curva do cenário base na mesma grade de
+/// meses, e o "e se" da renda põe as linhas fixas e a de cada caminho.
+async fn curves_and_what_if(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "estrategias-curva@prumo.test").await;
+    let reply = get(
+        &app.router,
+        &format!("/api/v1/objectives/{id}/strategies?deadline=2040-12"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    let body = &reply.body;
+    let reits = entry(body, "directed", Some("br_reits"));
+    let curve = reits["curve"].as_array().unwrap();
+    assert!(curve.len() > 2, "{reits}");
+    assert_eq!(curve[0]["months"], 0);
+    // O começo da curva é a renda de hoje pela média de até 5 anos.
+    assert_eq!(curve[0]["base_today"], 23.75);
+    assert_eq!(curve[0]["base"], 23.75);
+    // A renda cresce com o aporte, e em reais da época fica acima da de hoje.
+    let last = curve.last().unwrap();
+    assert!(last["base_today"].as_f64().unwrap() > 23.75);
+    assert!(last["base"].as_f64().unwrap() > last["base_today"].as_f64().unwrap());
+    let grid = |e: &Value| -> Vec<u64> {
+        e["curve"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["months"].as_u64().unwrap())
+            .collect()
+    };
+    let balanced = entry(body, "balanced", None);
+    assert_eq!(grid(reits), grid(balanced));
+    // Renda fixa não rende: sem curva, sem linha no "e se".
+    let fixed = entry(body, "directed", Some("fixed_income"));
+    assert_eq!(fixed["curve"], json!([]));
+
+    let rows = body["sensitivity"].as_array().unwrap();
+    let rates: Vec<f64> = rows
+        .iter()
+        .map(|r| r["rate_percent"].as_f64().unwrap())
+        .collect();
+    let mut sorted = rates.clone();
+    sorted.sort_by(f64::total_cmp);
+    assert_eq!(rates, sorted);
+    for step in [4.0, 6.0, 8.0, 10.0, 12.0] {
+        let row = rows
+            .iter()
+            .find(|r| r["rate_percent"] == step && r["path"].is_null())
+            .unwrap_or_else(|| panic!("sem {step}: {rows:?}"));
+        assert_eq!(row["premise"], false);
+        assert!(row["required_contribution"].is_number());
+    }
+    // A 12%: 12 × 476,25 ÷ 12% = 47.625,00.
+    let twelve = rows.iter().find(|r| r["rate_percent"] == 12.0).unwrap();
+    assert_eq!(twelve["capital"], 47625.0);
+    // A linha do direcionado a FIIs é a do próprio caminho.
+    let index = body["strategies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|e| e == reits)
+        .unwrap();
+    let own = rows.iter().find(|r| r["path"] == index).unwrap();
+    assert_eq!(own["rate_percent"], reits["net_yield_percent"]);
+    assert_eq!(own["capital"], reits["capital"]["capital"]);
+    assert_eq!(
+        own["required_contribution"],
+        reits["required_contribution"]["today"]["amount"]
+    );
+    assert_eq!(own["eta"], reits["eta"]["base"]["today"]);
+    assert!(rows.iter().all(|r| r["path"] != json!(index + 2)));
+    informs_only(&reply.text);
+
+    // Patrimônio: 0 a 8% reais e a premissa marcada, sem linha de caminho.
+    let worth = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000, "monthly_contribution": 1000, "real_return": 5 }),
+    )
+    .await;
+    assert_eq!(worth.status, StatusCode::CREATED, "{}", worth.text);
+    let worth_id = worth.body["id"].as_str().unwrap();
+    let value = get(
+        &app.router,
+        &format!("/api/v1/objectives/{worth_id}/strategies"),
+    )
+    .await;
+    assert_eq!(value.status, StatusCode::OK, "{}", value.text);
+    let rows = value.body["sensitivity"].as_array().unwrap();
+    let rates: Vec<f64> = rows
+        .iter()
+        .map(|r| r["rate_percent"].as_f64().unwrap())
+        .collect();
+    assert_eq!(rates, [0.0, 2.0, 4.0, 5.0, 6.0, 8.0]);
+    assert!(rows.iter().all(|r| r["path"].is_null()));
+    assert_eq!(rows[3]["premise"], true);
+    // Sem prazo, sem aporte para o prazo; a curva do valor parte do valor de hoje.
+    assert!(rows.iter().all(|r| r["required_contribution"].is_null()));
+    let first = &entry(&value.body, "balanced", None)["curve"][0];
+    assert_eq!(
+        first["base_today"],
+        value.body["assumptions"]["starting_value"]
+    );
+}
+
+/// Sem prazo na consulta, as estratégias usam o guardado no objetivo; o da
+/// consulta é "só para ver"; o guardado vencido fica sem conta.
+async fn the_saved_deadline(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "estrategias-prazo@prumo.test").await;
+    let uri = format!("/api/v1/objectives/{id}/strategies");
+    let none = get(&app.router, &uri).await;
+    assert_eq!(none.body["deadline"], Value::Null);
+    assert_eq!(none.body["deadline_source"], Value::Null);
+    assert_eq!(none.body["deadline_passed"], false);
+    assert_eq!(
+        entry(&none.body, "balanced", None)["required_contribution"],
+        Value::Null
+    );
+    let saved = patch(
+        &app.router,
+        &format!("/api/v1/objectives/{id}"),
+        json!({ "target_date": "2040-06" }),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    let stored = get(&app.router, &uri).await;
+    assert_eq!(stored.body["deadline"], "2040-06");
+    assert_eq!(stored.body["deadline_source"], "saved");
+    assert_eq!(stored.body["saved_deadline"], "2040-06");
+    assert!(stored.body["deadline_months"].as_u64().unwrap() > 12);
+    assert!(
+        entry(&stored.body, "directed", Some("br_reits"))["required_contribution"]["today"]
+            ["amount"]
+            .is_number()
+    );
+    let peek = get(&app.router, &format!("{uri}?deadline=2045-01")).await;
+    assert_eq!(peek.body["deadline"], "2045-01");
+    assert_eq!(peek.body["deadline_source"], "query");
+    assert_eq!(peek.body["saved_deadline"], "2040-06");
+    let bad = get(&app.router, &format!("{uri}?deadline=2045-1")).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // O guardado que passou (gravado antes, no banco): sem meses, sem conta.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update objectives set target_date = date '2020-01-01' where id = $1")
+        .bind(Uuid::parse_str(&id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let stale = get(&app.router, &uri).await;
+    assert_eq!(stale.status, StatusCode::OK, "{}", stale.text);
+    assert_eq!(stale.body["deadline"], "2020-01");
+    assert_eq!(stale.body["deadline_passed"], true);
+    assert_eq!(stale.body["deadline_months"], Value::Null);
+}
+
+/// "O mesmo valor em cada caminho": uma chamada, o plano de cada caminho para
+/// o mesmo valor, na ordem do quadro.
+async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, _) = portfolio(db, dir, "mesmo-valor@prumo.test").await;
+    let reply = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 1500 }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    informs_only(&reply.text);
+    assert_eq!(reply.body["amount"], 1500.0);
+    let paths = reply.body["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 4, "{}", reply.text);
+    assert_eq!(paths[0]["strategy"]["kind"], "balanced");
+    assert_eq!(
+        paths[1]["strategy"]["classes"][0]["asset_class"],
+        "br_stocks"
+    );
+    assert_eq!(
+        paths[2]["strategy"]["classes"][0]["asset_class"],
+        "br_reits"
+    );
+    assert!(paths.iter().all(|p| p["custom"] == false));
+    // O balanceado é o plano de sempre: o mesmo investido e a mesma distância.
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1500 })).await;
+    assert_eq!(paths[0]["goal_effect"]["invested"], plan.body["invested"]);
+    assert_eq!(paths[0]["goal_effect"], plan.body["goal_effect"]);
+    let reits = post(
+        &app.router,
+        "/api/v1/plans",
+        json!({ "amount": 1500, "strategy": { "kind": "directed",
+                "classes": [{ "asset_class": "br_reits", "share": 100 }] } }),
+    )
+    .await;
+    assert_eq!(paths[2]["goal_effect"], reits.body["goal_effect"]);
+    assert!(paths[2]["goal_effect"]["income_added"].as_f64().unwrap() > 0.0);
+
+    let mixed = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 },
+                                        { "asset_class": "br_stocks", "share": 40 }] }),
+    )
+    .await;
+    assert_eq!(mixed.status, StatusCode::OK, "{}", mixed.text);
+    let list = mixed.body["paths"].as_array().unwrap();
+    assert_eq!(list.len(), 5);
+    assert_eq!(list[4]["custom"], true);
+    assert_eq!(list[4]["strategy"]["classes"][1]["share"], 40.0);
+    for (body, code) in [
+        (json!({ "amount": -1 }), "validation_failed"),
+        (
+            json!({ "amount": 10, "mix": [{ "asset_class": "br_reits", "share": 50 }] }),
+            "shares_must_sum_100",
+        ),
+    ] {
+        let reply = post(&app.router, "/api/v1/plans/paths", body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.text
+        );
+        assert_eq!(reply.body["code"], code, "{}", reply.text);
+    }
+    let all = post(
+        &app.router,
+        "/api/v1/portfolios/all/plans/paths",
+        json!({ "amount": 1500 }),
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(all.body["code"], "portfolio_required");
 }
 
 async fn the_chosen_strategy(db: &Database, dir: &tempfile_dir::Dir) {

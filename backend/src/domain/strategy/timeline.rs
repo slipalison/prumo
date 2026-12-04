@@ -20,7 +20,7 @@ use crate::domain::projection::goal::{
     arrived, ceiling, target_today, Measure, Premises, Start, TargetBasis,
 };
 use crate::domain::projection::income::Shape;
-use crate::domain::projection::need::{NoContribution, Required, MAX_CONTRIBUTION_CENTS};
+use crate::domain::projection::need::{least_contribution, NoContribution, Required};
 use crate::domain::projection::{monthly_rate, Scenario};
 
 /// Os dois calendários, cada um com média 1 (peso de cada mês, janeiro a
@@ -109,6 +109,18 @@ pub fn floor_series(states: &[TwoParts], calendars: &Calendars, start: YearMonth
         .collect()
 }
 
+/// O piso de cada mês, de hoje até `horizon` (inclusive), num cenário: a
+/// curva da renda "todo mês" com os dois calendários, em reais de hoje.
+pub fn floor_curve(
+    goal: &FloorGoal,
+    premises: &Premises,
+    scenario: Scenario,
+    horizon: u32,
+) -> Vec<f64> {
+    let states = simulate_two(goal.start_income, premises, scenario, horizon + 11);
+    floor_series(&states, &goal.calendars, goal.start)
+}
+
 /// O que a conta do piso precisa, junto.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FloorGoal {
@@ -185,15 +197,8 @@ pub fn months_to_floor(
     }
 }
 
-fn cents(value: f64) -> i64 {
-    if !value.is_finite() || value <= 0.0 {
-        return 0;
-    }
-    (value * 100.0).round().min(MAX_CONTRIBUTION_CENTS as f64) as i64
-}
-
 /// O menor aporte por mês (reais de hoje) com que o piso chega até `months`
-/// meses. As regras de `need::required_contribution`, com dois calendários.
+/// meses: a busca de [`least_contribution`], com dois calendários.
 pub fn required_floor_contribution(
     goal: &FloorGoal,
     premises: &Premises,
@@ -201,50 +206,19 @@ pub fn required_floor_contribution(
     basis: TargetBasis,
     months: u32,
 ) -> Result<Required, NoContribution> {
-    let premise_cents = cents(premises.monthly_contribution);
-    let reaches = |amount: i64| {
-        let with = Premises {
-            monthly_contribution: amount as f64 / 100.0,
-            ..*premises
-        };
-        goal.target <= 0.0 || arrives_within(goal, &with, scenario, basis, months).is_some()
-    };
-    let answer = |amount: i64| Required {
-        amount: rust_decimal::Decimal::new(amount, 2),
-        already_enough: amount <= premise_cents,
-    };
-    if reaches(0) {
-        return Ok(answer(0));
-    }
-    if months == 0 {
-        return Err(NoContribution::OutOfReach);
-    }
-    if premises.income_yield <= 0.0 {
-        return Err(NoContribution::NoYield);
-    }
-    // Um mês em que nem a carteira nem a estratégia pagam nunca sai do zero.
-    let uncovered =
-        (0..12).any(|k| goal.calendars.portfolio[k] <= 0.0 && goal.calendars.strategy[k] <= 0.0);
-    if uncovered || goal.calendars.strategy.iter().all(|w| *w <= 0.0) {
-        return Err(NoContribution::UncoveredMonth);
-    }
-    let (mut low, mut high) = (0_i64, 100_i64);
-    while !reaches(high) {
-        if high >= MAX_CONTRIBUTION_CENTS {
-            return Err(NoContribution::OutOfReach);
+    let blocked = || {
+        if premises.income_yield <= 0.0 {
+            return Some(NoContribution::NoYield);
         }
-        low = high;
-        high = high.saturating_mul(2).min(MAX_CONTRIBUTION_CENTS);
-    }
-    while high - low > 1 {
-        let mid = low + (high - low) / 2;
-        if reaches(mid) {
-            high = mid;
-        } else {
-            low = mid;
-        }
-    }
-    Ok(answer(high))
+        // Um mês em que nem a carteira nem a estratégia pagam nunca sai do zero.
+        let uncovered = (0..12)
+            .any(|k| goal.calendars.portfolio[k] <= 0.0 && goal.calendars.strategy[k] <= 0.0);
+        (uncovered || goal.calendars.strategy.iter().all(|w| *w <= 0.0))
+            .then_some(NoContribution::UncoveredMonth)
+    };
+    least_contribution(premises, months, blocked, |with| {
+        goal.target <= 0.0 || arrives_within(goal, with, scenario, basis, months).is_some()
+    })
 }
 
 #[cfg(test)]

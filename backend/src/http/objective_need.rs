@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::dto::decimal_out;
 use super::objectives::{
-    deadline_label, deadline_month, starting_measure, AssumptionsDto, Evaluator, ProjectionDto,
+    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ProjectionDto,
 };
 use super::{ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::income::YearMonth;
@@ -26,8 +26,8 @@ use crate::domain::objectives::Eta;
 use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::{Measure, Premises, Start, TargetBasis};
 use crate::domain::projection::need::{
-    eta_by_contribution, missing, months_until, required_contribution, sensitivity,
-    target_in_todays_money, Lever, NoContribution, Required,
+    eta_by_contribution, missing, required_contribution, sensitivity, target_in_todays_money,
+    Lever, NoContribution, Required,
 };
 use crate::domain::projection::{percent, to_decimal, to_f64, Scenario};
 use crate::error::{ApiError, ApiResult};
@@ -223,20 +223,8 @@ pub async fn need(
         .ok_or_else(ApiError::not_found)?;
     let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
     let today = evaluator.today;
-    let asked = query
-        .deadline
-        .as_deref()
-        .map(|d| deadline_month(d, today))
-        .transpose()?;
-    let saved = objective.target_date.map(YearMonth::of);
-    let (deadline, source) = match (asked, saved) {
-        (Some(month), _) => (Some(month), Some("query")),
-        (None, Some(month)) => (Some(month), Some("saved")),
-        (None, None) => (None, None),
-    };
-    let months = deadline
-        .map(|d| months_until(YearMonth::of(today), d))
-        .and_then(|n| u32::try_from(n).ok().filter(|n| *n > 0));
+    let choice = choose_deadline(query.deadline.as_deref(), objective.target_date, today)?;
+    let (deadline, source, months) = (choice.month, choice.source, choice.months);
     let assumptions = evaluator.assumptions(&objective).await?;
     let inputs = Inputs {
         start: assumptions.start(),
@@ -245,7 +233,9 @@ pub async fn need(
         premises: assumptions.premises(),
         today,
     };
-    let current = starting_measure(inputs.start, inputs.measure);
+    let current = evaluator
+        .current_measure(&objective, inputs.start, inputs.measure)
+        .await?;
 
     let target_nominal_today = months.map(|n| {
         target_in_todays_money(
@@ -301,7 +291,7 @@ pub async fn need(
         deadline: deadline.map(YearMonth::label),
         deadline_source: source,
         saved_deadline: objective.target_date.map(deadline_label),
-        deadline_passed: deadline.is_some() && months.is_none(),
+        deadline_passed: choice.passed(),
         months,
         missing: missing(current, objective.target),
         missing_nominal: target_nominal_today.map(|t| missing(current, t)),

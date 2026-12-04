@@ -51,7 +51,7 @@ impl From<StoreError> for ApiError {
     }
 }
 
-fn non_negative(name: &str, value: Decimal) -> ApiResult<Decimal> {
+pub(super) fn non_negative(name: &str, value: Decimal) -> ApiResult<Decimal> {
     if value < Decimal::ZERO || value > max_money() {
         return Err(ApiError::validation(format!(
             "{name} precisa estar entre 0 e 10^15."

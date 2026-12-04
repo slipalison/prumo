@@ -207,6 +207,46 @@ pub(super) fn deadline_month(value: &str, today: Date) -> ApiResult<YearMonth> {
     Ok(month)
 }
 
+/// O prazo de uma conta: o da consulta ("só para ver"), senão o guardado no
+/// objetivo. O da consulta precisa ser depois do mês de hoje (422); o guardado
+/// que já passou fica sem meses (`passed`), sem conta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DeadlineChoice {
+    pub month: Option<YearMonth>,
+    /// `query` ou `saved`; `None` sem prazo.
+    pub source: Option<&'static str>,
+    /// Meses do mês de hoje até o prazo; `None` sem prazo ou com o guardado
+    /// vencido.
+    pub months: Option<u32>,
+}
+
+impl DeadlineChoice {
+    pub fn passed(&self) -> bool {
+        self.month.is_some() && self.months.is_none()
+    }
+}
+
+pub(super) fn choose_deadline(
+    asked: Option<&str>,
+    saved: Option<Date>,
+    today: Date,
+) -> ApiResult<DeadlineChoice> {
+    let asked = asked.map(|d| deadline_month(d, today)).transpose()?;
+    let (month, source) = match (asked, saved.map(YearMonth::of)) {
+        (Some(month), _) => (Some(month), Some("query")),
+        (None, Some(month)) => (Some(month), Some("saved")),
+        (None, None) => (None, None),
+    };
+    let months = month
+        .map(|d| months_until(YearMonth::of(today), d))
+        .and_then(|n| u32::try_from(n).ok().filter(|n| *n > 0));
+    Ok(DeadlineChoice {
+        month,
+        source,
+        months,
+    })
+}
+
 /// O prazo como a tabela guarda: o dia 1 do mês.
 fn deadline_date(value: &str, today: Date) -> ApiResult<Date> {
     let month = deadline_month(value, today)?;
@@ -464,13 +504,6 @@ pub struct ObjectiveDto {
     /// média, ou o menor mês; `null` no piso sem nada recebido).
     #[serde(with = "decimal_out::option")]
     income_received_closed: Option<Decimal>,
-    /// Só na meta de renda, no modo dela: o que a carteira de hoje paga se
-    /// repetir os 12 meses (a estimativa da Renda, ou o pior mês dela).
-    #[serde(with = "decimal_out::option")]
-    income_capacity_12m: Option<Decimal>,
-    /// Só na meta de renda todo mês: a renda de partida em cada mês do
-    /// calendário, de janeiro a dezembro (a média × o peso do mês).
-    income_months: Option<Vec<f64>>,
     /// `active` ou `achieved`.
     status: &'static str,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -853,18 +886,32 @@ impl<'a> Evaluator<'a> {
     }
 
     /// Na meta de renda, no modo dela: o recebido nos 12 meses fechados (a
-    /// média, ou o menor mês) e o que a carteira paga se repetir os 12 meses
-    /// (a estimativa da Renda, ou o pior mês dela).
-    async fn income_readings(
-        &mut self,
-        objective: &Objective,
-    ) -> ApiResult<(Option<Decimal>, Decimal)> {
+    /// média, ou o menor mês).
+    async fn income_received(&mut self, objective: &Objective) -> ApiResult<Option<Decimal>> {
         let today = self.today;
         let received = received_income(self.entries().await?, today);
-        let estimated = estimated_income(&self.income);
         Ok(match objective.income_mode.unwrap_or_default() {
-            IncomeMode::Average => (Some(received.average), estimated.average),
-            IncomeMode::Floor => (received.floor, estimated.floor),
+            IncomeMode::Average => Some(received.average),
+            IncomeMode::Floor => received.floor,
+        })
+    }
+
+    /// O ponto de partida de "quanto falta": na meta de renda, a capacidade
+    /// do cenário (a média de até 5 anos) no modo da meta, a mesma de
+    /// `income_capacity`; no resto, o valor de partida da projeção.
+    pub(super) async fn current_measure(
+        &mut self,
+        objective: &Objective,
+        start: Start,
+        measure: Measure,
+    ) -> ApiResult<Decimal> {
+        if objective.kind != ObjectiveKind::MonthlyIncome {
+            return Ok(starting_measure(start, measure));
+        }
+        let book = &self.scenario().await?.book;
+        Ok(match objective.income_mode.unwrap_or_default() {
+            IncomeMode::Average => book.capacity(Basis::Scenario).round_dp(2),
+            IncomeMode::Floor => book.floor(Basis::Scenario).round_dp(2),
         })
     }
 
@@ -929,8 +976,6 @@ impl<'a> Evaluator<'a> {
             target_date: objective.target_date.map(deadline_label),
             missing: Decimal::ZERO,
             income_received_closed: None,
-            income_capacity_12m: None,
-            income_months: None,
             status: if achieved { "achieved" } else { "active" },
             achieved_at: objective.achieved_at,
             created_at: objective.created_at,
@@ -948,9 +993,7 @@ impl<'a> Evaluator<'a> {
                 .map(|s| super::strategy::StrategyDto::stored(&s, objective.id)),
         };
         if objective.kind == ObjectiveKind::MonthlyIncome {
-            let (received, capacity) = self.income_readings(&objective).await?;
-            dto.income_received_closed = received;
-            dto.income_capacity_12m = Some(capacity);
+            dto.income_received_closed = self.income_received(&objective).await?;
         }
         if achieved {
             return Ok(dto);
@@ -959,15 +1002,8 @@ impl<'a> Evaluator<'a> {
         let measure = self.measure(&objective);
         let premises = assumptions.premises();
         let start = assumptions.start();
-        dto.missing = missing(starting_measure(start, measure), objective.target);
-        if let Measure::IncomeFloor { shape, .. } = measure {
-            dto.income_months = Some(
-                shape
-                    .weights()
-                    .iter()
-                    .map(|w| (start.monthly_income * w * 100.0).round() / 100.0)
-                    .collect(),
-            );
+        if objective.kind != ObjectiveKind::MonthlyIncome {
+            dto.missing = missing(starting_measure(start, measure), objective.target);
         }
         let target = to_f64(objective.target);
         let eta = |scenario, basis| months_to(start, target, measure, &premises, scenario, basis);
@@ -1029,12 +1065,17 @@ impl<'a> Evaluator<'a> {
         });
         dto.assumptions = Some(assumptions);
         if objective.kind == ObjectiveKind::MonthlyIncome {
+            // Na renda, quanto falta é o da capacidade do cenário (a média de
+            // até 5 anos, no modo da meta): a mesma conta de Estratégias. Os 12
+            // meses vão ao lado, na própria capacidade.
             let loaded = self.scenario().await?;
-            dto.income_capacity = Some(super::strategy::IncomeCapacityDto::new(
+            let capacity = super::strategy::IncomeCapacityDto::new(
                 loaded,
                 objective.target,
                 objective.income_mode.unwrap_or_default(),
-            ));
+            );
+            dto.missing = capacity.missing();
+            dto.income_capacity = Some(capacity);
         }
         Ok(dto)
     }
