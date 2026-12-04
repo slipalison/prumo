@@ -256,6 +256,23 @@ const problem = (status: number, code: string, title: string, detail?: string) =
     { status, headers: { "Content-Type": "application/problem+json" } },
   );
 
+/**
+ * A troca de questionário do PATCH, como o servidor: `null` volta ao do
+ * Prumo; fora das opções da classe, 422 (a resposta de recusa).
+ */
+function chooseQuestionnaire(stored: StoredAsset, choice: QuestionnaireKind | null | undefined): Response | null {
+  if (choice === undefined) return null;
+  if (choice === null) {
+    delete stored.questionnaire_choice;
+    return null;
+  }
+  if (!resolveQuestionnaire(stored, checklists()).options.includes(choice)) {
+    return problem(422, "validation", "Questionario desconhecido para essa classe.");
+  }
+  stored.questionnaire_choice = choice;
+  return null;
+}
+
 /** O ativo como o servidor o devolve: com a carteira inteira em volta (% da classe, ideal). */
 const assetView = (db: FakeDb, stored: StoredAsset) =>
   toPortfolio(db.assets, db.goals, checklists()).assets.find((a) => a.id === stored.id);
@@ -504,12 +521,8 @@ const handlers = [
       // Na B3 o ativo tem cotação; fora dela, um ticker da B3 fica sem preço.
       stored.quote_price = body.listed_on_b3 ? 52 : null;
     }
-    if (body.questionnaire === null) delete stored.questionnaire_choice;
-    else if (body.questionnaire !== undefined) {
-      const allowed = resolveQuestionnaire(stored, checklists()).options;
-      if (!allowed.includes(body.questionnaire)) return problem(422, "validation", "Questionario desconhecido para essa classe.");
-      stored.questionnaire_choice = body.questionnaire;
-    }
+    const refused = chooseQuestionnaire(stored, body.questionnaire);
+    if (refused) return refused;
     if (body.answers) applyAnswers(stored, body.answers);
     return HttpResponse.json(assetView(db, stored));
   }),

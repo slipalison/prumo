@@ -1,10 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import { api, ApiError } from "../../api/client";
+import { questionnaireApi } from "../../api/questionnaire";
 import type { Asset, AssetQuestionnaire, ChecklistQuestion } from "../../api/types";
 import { autoAnswer } from "../../test/autoAnswersFixtures";
 import type { StoredAsset } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { getDb } from "../../test/server";
+import { getDb, server } from "../../test/server";
 import { GuaranteesBand } from "./EtfNotes";
 import {
   etfScoreReading,
@@ -236,6 +239,41 @@ describe("aba Nota de um ETF", () => {
     await user.click(within(chooser).getByRole("radio", { name: /setorial/ }));
     await user.click(within(chooser).getByRole("button", { name: "Confirmar a troca" }));
     await waitFor(() => expect(getDb().assets.find((a) => a.id === "a-ficb")?.questionnaire_choice).toBe("etf_sector"));
+  });
+
+  it("a prévia e a troca que o servidor recusa mostram o motivo e nada muda", async () => {
+    seedEtf({ answers: { s1: true } });
+    const refusal = (title: string) =>
+      HttpResponse.json(
+        { code: "validation", title, status: 422 },
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      );
+    server.use(
+      http.get("*/assets/:id/questionnaire-preview", () => refusal("Prévia indisponível agora.")),
+      http.patch("*/assets/:id", () => refusal("Troca recusada agora.")),
+    );
+    const { dialog, user } = await openNota();
+    await user.click(within(dialog).getByRole("button", { name: "Ver como fica" }));
+    expect(await within(dialog).findByText("Prévia indisponível agora.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Confirmar a troca" }));
+    expect(await screen.findByText("Troca recusada agora.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("note")).toHaveTextContent("FICB11 é um ETF e tem um questionário próprio");
+    expect(getDb().assets.find((a) => a.id === "a-ficb")?.questionnaire_choice).toBeUndefined();
+  });
+
+  it("o servidor recusa, na prévia e na troca, o questionário fora das opções da classe", async () => {
+    seedEtf({
+      id: "a-hash",
+      asset_class: "crypto",
+      symbol: "HASH11",
+      etf: { venue: "b3", evidence: "tax_instrument", suggested: "etf_crypto" },
+    });
+    const preview = await questionnaireApi.preview("a-hash", "stocks").catch((e: unknown) => e);
+    expect(preview).toBeInstanceOf(ApiError);
+    expect((preview as ApiError).status).toBe(422);
+    const patch = await api.updateAsset("a-hash", { questionnaire: "stocks" }).catch((e: unknown) => e);
+    expect((patch as ApiError).status).toBe(422);
+    expect(getDb().assets.find((a) => a.id === "a-hash")?.questionnaire_choice).toBeUndefined();
   });
 
   it("o ETF de cripto com nota na mão mantém a nota e mostra o questionário", async () => {
