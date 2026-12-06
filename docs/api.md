@@ -5946,7 +5946,8 @@ resposta soma quatro campos aos de sempre:
     por mês ou o piso. `before_12m` e `after_12m` são pelos 12 meses.
   - No valor, a medida é o patrimônio ou o valor da classe.
   - `projection_*`: o cenário base, nas duas leituras.
-- `study`: fica vazio até a cesta.
+- `study`: os membros de fora da carteira quando a estratégia é a cesta (ver
+  [A cesta pelos seus critérios](#a-cesta-pelos-seus-critérios)); nos outros caminhos, vazio.
 
 ### `POST /api/v1/contributions` com `strategy`
 
@@ -6003,18 +6004,30 @@ Fora disso, `422 validation`.
 
 ### `GET /api/v1/strategies/candidates?class=br_reits&objective_id=…&page=1&page_size=1000`
 
-A régua inteira de uma classe: a carteira mais o universo (ações e units, FIIs). Detalhes:
+A régua inteira de uma classe, com candidatos de quatro origens:
+
+1. os ativos da carteira na classe;
+2. o universo da B3 (ações e units em `br_stocks`, FIIs em `br_reits`);
+3. os ETFs da lista da B3 cuja classe sugerida é a pedida (`br_stocks`, `intl_stocks`,
+   `fixed_income`, `crypto`; ver [`dados-etf.md`](dados-etf.md));
+4. os papéis da lista de estudo dos EUA da pessoa na classe (`intl_stocks`, `us_reits`).
+
+Detalhes:
 
 - Aceita o prefixo de carteira e "Todas" (lá, "na carteira" é estar em alguma).
 - `class` é obrigatório.
 - Classe sem régua: todas as linhas vêm `excluded` com `no_calculable_score`.
 - Objetivo de renda em `objective_id` liga `stopped` e `insufficient_history`. Objetivo de outra
   pessoa ou de outra carteira dá 404.
+- A regra "só para ver": `basket_size`, `min_liquidity` e `max_per_segment` na consulta montam a
+  cesta com esses números sem gravar (`preview: true`, e `settings` traz os números usados). Os
+  três vão juntos e passam pelas mesmas conferências do `PUT`; faltando um ou fora da faixa,
+  `422 validation`.
 
 ```json
 {
   "asset_class": "br_reits", "objective_id": null, "income_objective": false,
-  "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 },
+  "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }, "preview": false,
   "criteria_count": 6, "total": 8, "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
   "page": 1, "page_size": 1000,
   "rows": [{
@@ -6029,9 +6042,21 @@ A régua inteira de uma classe: a carteira mais o universo (ações e units, FII
 }
 ```
 
+- `kind`: `stock`, `unit`, `fund` ou `etf` na B3; `stock`, `reit` ou `etf` nos EUA; `null` só para
+  ativo da carteira sem tipo conhecido.
+- `market`: `b3` ou `us`. O preço vem em reais (nos EUA, a cotação guardada vezes o câmbio do dia).
+- `issuer`: um papel por emissor. B3: os quatro primeiros caracteres do ticker. ETF:
+  `index:<código>` quando o índice é reconhecido, senão `manager:<gestora>`, senão `etf:<sigla>`.
+  EUA: `cik:<CIK da SEC>`, ou o símbolo enquanto a SEC não foi lida.
+- `segment`: o teto por segmento. FII: tipo · segmento; ação: subsetor; ETF: o tipo (amplo,
+  setorial, renda fixa, cripto); empresa dos EUA: `SIC` de dois dígitos; REIT e ETF dos EUA: `null`.
 - `status`: `selected`, `skipped`, `eligible` (sobrou depois de encher) ou `excluded`.
-- `skipped_reason`: `{ "code": "same_issuer", "same_issuer_as": "…" }` ou
+- `skipped_reason`: `{ "code": "same_issuer", "same_issuer_as": "…" }`,
+  `{ "code": "same_index", "same_index_as": "…" }` (outro ETF do mesmo índice já entrou) ou
   `{ "code": "segment_full", "segment": "…" }`.
+- `reading` (só nos EUA, ausente quando pronta): `pending` (a primeira leitura da SEC ainda não
+  terminou), `sec_disabled` (sem `SEC_USER_AGENT`) ou `no_sec_data` (a SEC não tem o papel), os
+  mesmos estados de `GET /study-list`.
 - `excluded_reason`: os códigos de [`estrategias.md`](estrategias.md).
 - `rank`: a posição na caminhada, só de quem entrou.
 - `weight_percent`: a parte na classe no cenário.
@@ -6040,7 +6065,8 @@ A régua inteira de uma classe: a carteira mais o universo (ações e units, FII
 
 ### Em `GET /api/v1/objectives/{id}/strategies`
 
-Há uma entrada `kind: "basket"` depois do sob medida. Nas outras entradas, `basket: null`.
+Há uma entrada `kind: "basket"`, depois dos direcionados e antes do sob medida. Nas outras
+entradas, `basket: null`.
 
 - As classes vêm de `basket=classe:parte,…` na consulta (então `custom: true`), senão das da cesta
   escolhida, senão das classes com régua que têm meta ou valor, com as partes pela meta.
@@ -6063,7 +6089,8 @@ As validações são as do direcionado (`strategy_class_required`, `shares_must_
 - `items`: só membros que já estão na carteira e têm nota (o motor de sempre). Ativo de fora
   **nunca** aparece em `items`.
 - `study`: os membros de fora, sem valor, no formato
-  `{ "symbol", "market", "asset_class", "name", "kind", "needs_study": true, "criteria", "yield_percent", "yield_12m_percent", "windows", "years", "marks", "income_pending" }`.
+  `{ "symbol", "market", "asset_class", "name", "kind", "needs_study": true, "criteria", "yield_percent", "yield_12m_percent", "windows", "years", "marks", "income_pending", "reading"? }`,
+  das quatro origens (ação, unit e FII do universo, ETF da B3, papel da lista de estudo).
   Nos outros caminhos, `study` vem vazio.
 - O aporte registrado grava em `strategy_params` as classes e os `symbols` do dia, e
   `GET /contributions` devolve `strategy.symbols`.
@@ -6082,8 +6109,10 @@ As validações são as do direcionado (`strategy_class_required`, `shares_must_
 ### `GET /api/v1/market/assets/{symbol}/criteria` e `GET /api/v1/market/us/{symbol}/criteria?class=intl_stocks|us_reits`
 
 A ficha "Seus critérios", da pessoa (sem prefixo de carteira). Na B3, vale para ação, unit ou FII do
-universo, ou para ativo da pessoa; fora disso, 404. Nos EUA, a classe padrão é `intl_stocks`, e
-outra classe dá 422.
+universo, para ETF da lista da B3 (pela régua de ETF da classe sugerida) ou para ativo da pessoa;
+fora disso, 404. Nos EUA, a classe padrão é `intl_stocks`, e outra classe dá 422; o questionário é
+o do mesmo papel cadastrado na classe (ETF pelo tipo do Yahoo), e `reading` vem como nas linhas
+da régua.
 
 ```json
 { "symbol": "AAAA11", "market": "b3", "asset_class": "br_reits", "in_portfolio": false, "asset_id": null,

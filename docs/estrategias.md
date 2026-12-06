@@ -42,6 +42,16 @@ pura em `backend/src/domain/strategy/basket.rs` (com proptests), dado de
 verdade em `backend/src/basket.rs` e `backend/src/criteria.rs`, API em
 `backend/src/http/criteria.rs` e `backend/src/http/strategy/basket.rs`.
 
+**Os candidatos** de cada classe vêm de quatro origens: os ativos da carteira
+na classe; o universo da B3 (ações e units, FIIs: a tabela do rastreador); os
+ETFs da lista da B3 cuja classe sugerida é aquela (seção "O ETF da B3 na
+régua", abaixo); e os papéis da lista de estudo dos EUA da pessoa na classe
+(Ações Internacionais ou REITs, frente G). Tudo sai do banco (`basket.rs`):
+nenhum candidato espera pela rede no caminho da requisição. O papel dos EUA
+cuja leitura da SEC ainda não deu a régua entra com `reading` (`pending`,
+`sec_disabled` ou `no_sec_data`) e, sem respostas, fica fora com
+`no_calculable_score`.
+
 **A régua.** São as perguntas da pessoa ligadas a uma regra automática
 (`checklist_questions.auto_rule`), respondidas pelo cache `auto_answers`, que
 é por símbolo e igual para todo mundo. Uma função só mede quem está dentro e
@@ -81,11 +91,16 @@ Papel sem dado de liquidez (fora do universo, EUA) não sai por isso.
 **A ordem**, fixa e visível: aderência ↓, cobertura ↓, na carteira antes,
 liquidez ↓ (sem dado no fim), ticker ↑. A caminhada desce essa ordem e pega
 **um por emissor** (as 4 letras da B3: ITUB3 e ITUB4 são o mesmo; o pulado
-leva `same_issuer`). Pega também **no máximo `max_per_segment` por segmento**
-(`segment_full`) e para em `basket_size` membros. Com menos de 3 membros a
+leva `same_issuer`; nos EUA, o CIK da SEC; no ETF sem índice reconhecido, a
+gestora), **um ETF por índice** (`same_index`: dois ETFs de Ibovespa de
+gestoras diferentes não entram juntos). Pega também **no máximo `max_per_segment` por segmento**
+(`segment_full`: no ETF o segmento é o tipo, na empresa dos EUA o SIC de dois
+dígitos) e para em `basket_size` membros. Com menos de 3 membros a
 cesta é `incomplete`. Os números são da pessoa (`strategy_settings`, migração
 `0060`, `/settings/strategy`): tamanho 5 (3 a 10), liquidez mínima de
-R$ 1.000.000,00 por dia e 2 por segmento (1 a 10).
+R$ 1.000.000,00 por dia e 2 por segmento (1 a 10). A tela pode ver a cesta
+com outros números antes de guardar: a consulta leva os três e a resposta diz
+`preview: true`.
 
 **No cenário**, as partes das classes vêm como no direcionado (pela meta, ou
 as da pessoa). Dentro de cada classe os membros dividem em partes iguais,
@@ -105,7 +120,15 @@ há "top N" e a posição não vira medalha nem cor. O Rastreador ganha a coluna
 "Seus critérios" (`criteria` em cada linha), os mínimos `adherence_min` e
 `coverage_min` e a ordem por aderência só quando a pessoa pede. O título é a
 contagem ("32 de 361"). A Página do ativo ganha a ficha
-`/market/assets/{symbol}/criteria`.
+`/market/assets/{symbol}/criteria` (ação, unit, FII e ETF da B3) e
+`/market/us/{symbol}/criteria` (com `reading`). No quadro de Estratégias, a
+entrada da cesta vem depois dos direcionados e antes do sob medida.
+
+Com os filtros de "Seus critérios" o Rastreador mede a tabela inteira do tipo
+antes de paginar (a régua é da pessoa). Medido em `tests/screen_speed.rs`
+(700 papéis, 26 respostas automáticas por papel, carteira com 20 papéis do
+universo, build de depuração): a régua de FIIs abre em 0,22 a 0,31 s e a de
+ações em até 0,43 s. O teste falha acima de 2 s.
 
 **Exemplo fictício** (o do teste `basket/tests.rs`): uma ação com 9 regras na
 escala tem 6 Sim, 1 Não e 2 sem dado. Então `S = 5`, a aderência é

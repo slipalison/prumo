@@ -242,8 +242,9 @@ mais lenta (teste
   (`subject_for`, `domain::auto_answers::answers`, `save_auto_answers`): o
   mesmo papel responde igual dentro e fora;
 - confere a cada 30 minutos uma impressão do dado (o pregão da tabela do
-  rastreador e o que chega da CVM: balanços, cadastro, informes de FII);
-  mudou, recalcula todos; não mudou, recalcula mesmo assim a cada 24 horas.
+  rastreador, o que chega da CVM: balanços, cadastro, informes de FII, e o
+  conteúdo do dado de ETF: CNPJ, registro, carteira, balancete, distância,
+  medianas, `Store::etf_universe_fingerprint`); mudou, recalcula todos; não mudou, recalcula mesmo assim a cada 24 horas.
   Proventos novos do Yahoo não entram na impressão (chegam a toda hora na
   rodada semanal): entram no recálculo seguinte;
 - recalcula em lotes de 25 símbolos, uma conexão por vez, com 200 ms de pausa

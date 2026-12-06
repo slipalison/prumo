@@ -128,8 +128,12 @@ units e FIIs, e as linhas de outro tipo (ETFs, EUA) ficam. Papéis em lotes de
 O histórico do Yahoo dos papéis que nenhuma carteira tem vem da **rodada
 semanal do universo** (`IncomeService::refresh_universe`, na tarefa de hora em
 hora dos proventos, depois da das carteiras): vale 7 dias, até 120 papéis por
-rodada, 4 ao mesmo tempo, nunca lidos primeiro e depois o mais velho; quem
-falhou descansa 10 minutos, como os das carteiras. Os papéis de carteira
+rodada, 4 pedidos ao mesmo tempo, nunca lidos primeiro e depois o mais velho;
+quem falhou descansa 10 minutos, como os das carteiras. Os pedidos seguem em
+paralelo sem conexão nenhuma na mão; as gravações vêm depois, uma por vez,
+então a rodada usa no máximo uma conexão (medido no `pg_stat_activity` em
+`tests/pool_budget.rs`). As tarefas em segundo plano têm um pool de uma
+conexão só delas, separado das três das telas (README, `DATABASE_MAX_CONNECTIONS`). Os papéis de carteira
 continuam lidos todo dia. Os candidatos se juntam numa função só
 (`income::universe_candidates`): os ETFs da B3 entram ali, e o limite e o
 descanso valem para o total. Um histórico novo entra em `market_income` na
@@ -140,8 +144,10 @@ com 661 papéis inventados, 370 ações, 11 units e 280 FIIs, 10 anos de
 histórico; pool de 4 conexões; perfil de teste, sem otimização): a renda por
 cota leva ~2,8 s, +1,7 MiB de memória residente e 1 conexão; as respostas do
 universo (659 papéis) ~20 s com as pausas, +0,3 MiB e 1 conexão; uma rodada do
-Yahoo com 120 papéis (80 ms por pedido) ~2,8 s, 4 conexões no pico (as
-gravações dos 4 ao mesmo tempo), 659 pedidos em 6 rodadas para o universo todo.
+Yahoo com 120 papéis (80 ms por pedido) ~2,8 s, 659 pedidos em 6 rodadas para
+o universo todo. Essa medida tinha 4 conexões no pico (as gravações dos 4 ao
+mesmo tempo); desde a integração da fase 2 as gravações são uma por vez e a
+rodada fica em 1 conexão.
 
 ## As contas
 

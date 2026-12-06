@@ -117,6 +117,14 @@ impressão do dado (`Store::etf_data_fingerprint`) entra na das respostas
 automáticas: fonte lida, detalhe novo da B3, preço × índice, mediana ou N-PORT
 novos recalculam.
 
+A rodada do universo (ETFs de fora de carteira) tem impressão própria, pelo
+**conteúdo** e não pela hora da leitura (`Store::etf_universe_fingerprint`):
+listagem e CNPJ da B3, registro da CVM, carteira (CDA), balancete, distância
+para o índice, medianas e o último pregão. Dado novo de ETF dispara a rodada
+na próxima volta de 30 minutos, sem esperar as 24 h; a conferência das fontes
+que não trouxe nada novo não dispara (teste
+`new_etf_data_triggers_the_universe_answers_without_waiting_a_day`).
+
 ## Na régua de quem está fora (Metas, fase 2)
 
 Os ~244 ETFs da lista da B3 ganham respostas automáticas e renda por cota,

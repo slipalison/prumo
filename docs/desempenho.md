@@ -227,13 +227,17 @@ perda no dia do evento.
   (`rebuilding_since`; em "Todas", a marca mais antiga das carteiras) e a tela
   avisa e pergunta de novo a cada 5 s.
 
-**Duas réplicas:** a tarefa diária e a reconstrução usam o mesmo advisory lock
-`JOB_LOCK_KEY` (`pg_try_advisory_lock`, sem esperar): só uma réplica escreve
+**Duas réplicas:** a tarefa diária e a reconstrução pedem a mesma vez,
+`JOB_LOCK_KEY` (`Store::try_job_lock`, sem esperar): só uma réplica escreve
 séries por vez, e a diária e a reconstrução nunca ao mesmo tempo. Quem não pega
-o lock pula a rodada e a marca fica para a próxima. O lock fica preso a uma
-conexão: se o processo cair, a conexão fecha e o Postgres solta o lock. E se
-duas rodadas rodassem uma depois da outra, o mesmo livro dá a mesma série e os
-caches só inserem data nova.
+a vez pula a rodada e a marca fica para a próxima. A vez é uma linha com prazo
+em `job_leases` (migração `0062`), renovada a cada 30 s enquanto a rodada
+roda, e não prende conexão nenhuma (antes era um advisory lock de sessão, que
+segurava uma das quatro conexões da réplica durante a rodada inteira). Se o
+processo cair, a vez vence em até 2 minutos e outra réplica entra. No canário,
+a versão nova confere também o advisory lock da anterior e não roda junto com
+ela. E se duas rodadas rodassem uma depois da outra, o mesmo livro dá a mesma
+série e os caches só inserem data nova.
 
 **Hoje parcial:** antes da foto do dia, as rotas calculam hoje na hora (da
 última foto até hoje, com a cotação do momento onde ainda não há fechamento),
