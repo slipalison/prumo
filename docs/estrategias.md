@@ -254,7 +254,10 @@ cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
 para o papel. Os papéis dos EUA ficam lá **em dólar** (`IncomeMarket::currency`)
 e viram reais na leitura, pelo câmbio do preço do mesmo pedido: com o dólar da
 rodada de um lado e o do pedido do outro, US$ 1,00 por ano a US$ 25 com
-f = 0,70 sairia 2,745% em vez de 2,80% (conferência C-9).
+f = 0,70 sairia 2,745% em vez de 2,80% (conferência C-9). Os cinco anos de
+proventos em dólar passam por um câmbio só (o de agora): a média fica em
+dólares de fato, e o câmbio não mexe nas marcas de corte e crescimento
+(divergência aceita na conferência).
 
 ## O ETF da B3 na régua
 
