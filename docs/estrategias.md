@@ -433,3 +433,138 @@ renda fixa sem provento e um aporte de R$ 1.000,00 que mexe a distância menos
 de 0,05 p.p. Objetivos e Renda mostram um degrau de renda já conquistado
 (R$ 5.000,00) antes dele. Sem o parâmetro, a demonstração de sempre.
 
+
+## Ganhar de um índice
+
+"Minha carteira está ficando acima do CDI (ou do IPCA + 6%, do Ibovespa)?" É
+um objetivo de **estado**, não de chegada: guarda o índice, a regra do alvo e
+a janela principal, e o placar muda todo dia. O Prumo mede e mostra a conta;
+não diz o que comprar para ganhar do índice, e o passado não garante o futuro
+— todo número traz a base e a janela.
+
+Regra pura em `backend/src/domain/benchmark.rs`, a carteira de verdade em
+`backend/src/benchmark.rs`, API em `backend/src/http/benchmark_objectives.rs`
+([`api.md`](api.md), "Ganhar de um índice"), tabela `benchmark_objectives`
+(migração `0061`). As peças são as da tela Desempenho
+([`desempenho.md`](desempenho.md#objetivo-de-índice-o-placar-e-a-carteira-sombra)).
+
+### O objetivo
+
+| Campo | Valores |
+|---|---|
+| `index_code` | `cdi`, `ipca`, `ibov`, `ifix`, `sp500_brl` |
+| `rule` | `percent_of` (`value` % do CDI, só no CDI, de 0 a 500) ou `spread` (o índice mais `value` pontos ao ano, de −50 a 50; "ganhar do Ibovespa" é `spread` 0) |
+| `main_window` | `12m`, `24m`, `36m`, `60m`, `since_start` (desde a primeira cota), `since_created` (desde a criação do objetivo) |
+
+Como os outros objetivos, é de uma carteira ou de "Todas" (a soma das
+carteiras, com a série de "Todas" da tela Desempenho).
+
+### As contas
+
+```text
+alvo no período [base, fim]
+  "% do CDI" (k = 1,10):   Π_d (1 + k·cdi_d) − 1     dia útil a dia útil, base <= d < fim
+  "índice + s ao ano":     (1 + R_índice)·(1 + s)^(dias/365) − 1
+placar
+  excesso         e = (1 + R_carteira) ÷ (1 + R_alvo) − 1
+  ao ano          (1 + e)^(365/dias) − 1            só em janela de mais de 365 dias
+  "% do CDI"      R_carteira ÷ R_CDI                só no CDI, com os dois positivos
+  veredito        acima, empate (|e| < 0,005 p.p.) ou abaixo
+carteira-sombra   S_0 = patrimônio na base; S_t = S_{t−1}·(1 + alvo do dia) + (fluxo − proventos)
+  diferença       patrimônio no fim − S_fim
+retorno para empatar nos próximos 12 meses (só CDI e IPCA + s)
+  x = (1 + R_alvo até hoje)·(1 + alvo_12m) ÷ (1 + R_carteira até hoje) − 1
+conta de empate por composição (renda fixa × o resto)
+  r_resto = (alvo_12m − w_f·r_f) ÷ (1 − w_f)
+  w_f = fatia da classe Renda Fixa hoje; r_f = premissa (padrão 100% do CDI do Focus; a pessoa troca)
+  o resto = tudo que não é a classe Renda Fixa, Treasuries (Renda Fixa Internacional) incluídos
+```
+
+- **A base da carteira** é a cota do Desempenho (TWR): bruta de IR sobre
+  ganho não realizado e líquida do IR retido nos proventos. O CDI é bruto. A
+  tela diz isso e mostra ao lado o "CDI líquido de 15%" como leitura, sem
+  trocar o alvo.
+- **A janela** de `12m`…`60m` começa `n` meses antes de hoje, com a base na
+  última cota em ou antes desse dia (a regra do cartão do Desempenho). Carteira
+  mais nova que a janela não tem placar nela (`state: "short"`): a resposta não
+  estica a janela nem inventa um começo.
+- **Índice sem dado** no começo da janela (a primeira data guardada mais de 7
+  dias depois da base) ou sem dado nenhum: `state: "no_index"`, sem placar.
+- **O IPCA sai um mês depois** (o de novembro, por volta de 10 de dezembro).
+  Com ele, as janelas terminam no último dia do último mês publicado, **dos dois
+  lados**: a carteira, o índice, o alvo, a sombra e o retorno para empatar param
+  na mesma data (`cut_to_index: true`), e a janela de 12 meses são os 12 meses
+  até lá. Comparar a carteira até hoje com o IPCA até o mês passado deixaria o
+  alvo menor do que é, sempre a favor da carteira. O Prumo não completa o mês
+  que falta com o Focus.
+- **O alvo dos próximos 12 meses** vem do caminho do Focus (`Outlook::path`,
+  [`projecao.md`](projecao.md#o-caminho-de-juro-e-inflação-ratesrs)): no
+  `percent_of`, `Π_m (1 + k·((1 + cdi_m)^(1/252) − 1))^21 − 1`; no IPCA + s,
+  `ipca_factor(12)·(1 + s) − 1`. Ibovespa, IFIX e S&P 500 não têm caminho: sem
+  retorno para empatar nem conta de empate (`reason: "no_forward_path"`).
+- **A conta de empate** separa só a classe Renda Fixa (`w_f`), que rende a
+  premissa `r_f` (o CDI, ou a taxa que a pessoa informa). Treasuries e
+  qualquer outra classe ficam no "resto que precisa render x%", porque `r_f`
+  em CDI não serve para um título em dólar; a tela escreve isso.
+- **Um aporte não muda o placar** (a cota não mexe com aporte). Muda a fatia
+  em renda fixa e, com ela, a conta de empate: é o que o Aportar mostra
+  (`benchmark_effects` do `POST /plans`).
+
+### Frequência histórica
+
+Um fato sobre índices, não sobre ativos: em janelas móveis de 12, 36 e 60
+meses, mês a mês desde 2011 (o histórico fundo, [`desempenho.md`](desempenho.md#fontes)),
+em quantas cada um dos outros quatro índices ficou acima do alvo, e o mínimo,
+a mediana e o máximo do excesso ao ano. As marcas são o acumulado no último dia
+de cada mês (`month_marks`); a linha diz desde quando há dado dos dois lados.
+Só na folha (`GET /benchmark-objectives/{id}`), não na lista.
+
+### A conquista
+
+O objetivo de índice não tem "atingido para sempre", mas vira **Conquista**
+como os outros: no **primeiro fim de mês fechado** em que a janela principal,
+terminando nesse dia, tem placar, tem pelo menos 365 dias e fica **acima** do
+alvo (empate não conta), com a foto da carteira daquele dia fechada e o índice
+já publicado até lá (o IPCA do mês, um dado do CDI, do Ibovespa, do IFIX ou do
+S&P 500 nesse dia ou depois).
+
+**Decisão de 2026-12-06 (regra dos meses fechados).** É a mesma regra que o
+dono deu para a renda em 2026-12-04 (conta pelos 12 meses fechados), aplicada
+ao índice: o placar do dia continua na tela como leitura, com a data, mas só o
+fechamento do mês grava. Assim a conquista nunca nasce da foto parcial do
+pregão (a carteira já com o movimento de hoje, o Ibovespa só com o fechamento
+de ontem), nem de um IPCA que ainda não saiu, nem de um dia isolado acima.
+
+- **Quem grava**: só a tarefa diária (`benchmark::record_achieved`, depois dos
+  índices), olhando o último fim de mês fechado. A leitura da tela (lista,
+  folha, criar, trocar) não grava nada. O `update` tem `where achieved_at is
+  null` e o alvo apurado igual ao do objetivo: duas réplicas nunca gravam duas
+  datas, e uma troca no meio da apuração não herda a conquista do alvo antigo.
+- **O que guarda**: o alvo daquele dia (índice, regra, valor e janela), a
+  janela (base e fim) e os dois números (`achieved_*`). O cartão escreve o alvo
+  guardado e mostra o placar de hoje ao lado, que continua mudando.
+- **Trocar o alvo apaga a conquista** (índice, regra, valor ou janela): o que o
+  objetivo mede mudou, a mesma regra da fase 1 para o valor e o modo da renda
+  ([`projecao.md`](projecao.md)). O objetivo volta a "em andamento" e a tarefa
+  diária apura o alvo novo. Salvar o mesmo alvo não mexe na conquista. Quem
+  quer guardar a conquista e buscar outro alvo cria outro objetivo (o degrau
+  seguinte).
+
+### Exemplo fictício (os testes `domain/benchmark/tests.rs`)
+
+- Carteira 11,20% e CDI 13,65% em 12 meses: excesso `1,1120 ÷ 1,1365 − 1 =
+  −2,16%`, 82,05% do CDI, abaixo (`excess_is_geometric`).
+- R$ 100.000 mais R$ 2.000 por mês: a 13,65% ao ano a sombra chega a
+  R$ 139.116,82; a 11,20%, a carteira chega a R$ 136.408,39 — R$ 2.708,43 a
+  menos do que se cada aporte tivesse rendido o CDI (`shadow_portfolio`).
+- Para empatar em 12 meses com o CDI do Focus de 12,6%:
+  `1,1365 × 1,126 ÷ 1,1120 − 1 = 15,08%` (`catch_up_return`).
+- CDI + 2 com o Focus em 12,6%: alvo de 14,852%. Com 40% em renda fixa a
+  12,6%, o resto precisa de 16,35% (`break_even_by_composition`).
+- 110% do CDI com o CDI a 12,6%: 13,94% nos 12 meses, pelo caminho mensal e
+  pelos 252 dias úteis (`percent_of_cdi_compounds_daily`).
+
+As propriedades (proptest): uma carteira que rende exatamente o alvo empata e
+a sombra é o patrimônio dela; a sombra é linear nos fluxos; trocar carteira e
+alvo troca o sinal do excesso; com a renda fixa rendendo o alvo, o resto
+precisa do alvo; mais renda fixa abaixo do alvo pede mais do resto.

@@ -6130,3 +6130,138 @@ da régua.
 ```
 
 `placement` é `yes`, `no`, `no_data` ou `out_of_scale`.
+
+## Ganhar de um índice
+
+O objetivo "ganhar de um índice": o placar da carteira contra um alvo (X% do
+CDI, ou um índice mais X pontos ao ano) em seis janelas, a carteira-sombra, o
+retorno para empatar nos próximos 12 meses e a conta de empate por composição.
+Método em [`estrategias.md`](estrategias.md#ganhar-de-um-índice). Na carteira e
+em "Todas" (`/portfolios/all/…`, sobre a série de "Todas"), como os outros
+objetivos; cada alcance lê só os seus. Os percentuais vão como porcentagem
+(`2.16` = 2,16%), com quatro casas; dinheiro com duas. Números fictícios.
+
+### `GET /api/v1/benchmark-objectives`
+
+```json
+{
+  "indexes": [{ "code": "cdi", "label": "CDI", "since": "2011-01-03", "until": "2026-12-04" }],
+  "forward": { "cdi_12m_percent": 12.6, "ipca_12m_percent": 4.3, "cdi_source": "focus",
+               "ipca_source": "focus", "survey_date": "2026-11-28" },
+  "fixed_share_percent": 40.0,
+  "objectives": [{
+    "id": "…", "index_code": "cdi", "index_label": "CDI", "rule": "percent_of", "value": 110.0,
+    "main_window": "12m", "created_at": "2026-12-01T12:00:00Z",
+    "status": "active", "achieved_at": null, "achievement": null,
+    "series_start": "2023-03-10",
+    "windows": [{
+      "window": "12m", "state": "scored", "asked_from": "2025-12-06",
+      "from": "2025-12-05", "to": "2026-12-05", "days": 365,
+      "portfolio_return_percent": 11.2, "index_return_percent": 12.42, "index_as_of": "2026-12-04",
+      "cut_to_index": false, "target_return_percent": 13.65, "excess_percent": -2.1557, "excess_annual_percent": null,
+      "percent_of_index": 90.2, "verdict": "below",
+      "shadow": { "start_value": 100000.0, "value": 139116.82, "market_value": 136408.39,
+                  "difference": -2708.43, "exhausted_on": null },
+      "catch_up_12m_percent": 15.0808
+    }],
+    "break_even": { "target_12m_percent": 13.94, "fixed_share_percent": 40.0, "fixed_rate_percent": 12.6,
+                    "fixed_rate_informed": false, "rest_needed_percent": 14.83, "all_fixed": false, "reason": null }
+  }]
+}
+```
+
+- `indexes`: os cinco índices, com o primeiro e o último dia guardados (`null`
+  sem dado). CDI, IPCA, Ibovespa e IFIX vêm desde 2011.
+- `forward`: o alvo dos próximos 12 meses pelo caminho do Focus, com a fonte de
+  cada lado (`focus`, `measured`, `fallback`, `missing`).
+- `fixed_share_percent`: a fatia de Renda Fixa no valor do alcance hoje.
+- `windows`: sempre as seis (`12m`, `24m`, `36m`, `60m`, `since_start`,
+  `since_created`), nessa ordem. `state`:
+  - `scored`: tem placar;
+  - `short`: a série da carteira começa depois do começo da janela (carteira
+    nova); `from`, `to` e os números vêm `null`;
+  - `no_index`: o índice não cobre o começo da janela (ou não tem dado);
+  - `no_series`: a carteira ainda não tem série.
+- `cut_to_index`: com índice mensal (IPCA), a janela termina no último dia do
+  último mês publicado, dos dois lados (carteira, índice, alvo, sombra e
+  retorno para empatar na mesma data); `true` quando isso foi antes de hoje. A
+  janela de 12 meses são os 12 meses até lá.
+- `excess_annual_percent`: só em janela de mais de 365 dias.
+  `percent_of_index`: só no CDI, com a carteira e o CDI positivos, com uma casa
+  (como o `percent_of_cdi` do Desempenho). `verdict`: `above`, `tie`
+  (|excesso| < 0,005 p.p.) ou `below`.
+- `shadow.difference`: patrimônio no fim − sombra; com a sombra esgotada
+  (retiradas maiores que o saldo), `null` e `exhausted_on` com a data.
+- `catch_up_12m_percent`: só CDI e IPCA (os índices com caminho do Focus).
+- `break_even.reason`: `no_forward_path` (Ibovespa, IFIX, S&P 500) ou
+  `no_forward_cdi` (sem CDI no caminho); `all_fixed`: tudo em renda fixa, a
+  carteira é a premissa (`rest_needed_percent: null`).
+- `break_even`: `fixed_share_percent` é só a classe Renda Fixa; Treasuries e
+  as outras classes estão no resto (`rest_needed_percent`).
+- `status: "achieved"` com `achievement`
+  `{ "at", "index_code", "index_label", "rule", "value", "window", "from", "to",
+  "portfolio_return_percent", "target_return_percent", "excess_percent" }`: o
+  primeiro fim de mês fechado em que a janela principal, de pelo menos 365 dias
+  e terminando nele, ficou acima do alvo, com o índice publicado até lá. O alvo
+  e os números são os daquele dia; `windows` segue com o placar de hoje. Só a
+  tarefa diária grava; nenhuma rota daqui grava conquista.
+
+### `GET /api/v1/benchmark-objectives/{id}?fixed_income_rate=12.5`
+
+O objetivo, como na lista, mais `history`: a frequência histórica, uma linha por
+outro índice (os quatro que não são o do objetivo) e janela móvel (12, 36, 60
+meses), na ordem dos índices.
+
+```json
+{ "other": "ibov", "label": "Ibovespa", "months": 36, "windows": 132, "above": 41,
+  "min_percent": -18.4, "median_percent": -4.1, "max_percent": 21.7,
+  "first_end": "2014-01-31", "last_end": "2026-11-30", "since": "2011-01-03" }
+```
+
+`windows: 0` e os números `null` quando não há janela inteira. A frequência é
+um fato sobre os índices desde `since`, não uma previsão.
+`fixed_income_rate` (opcional, % ao ano, de 0 a 100) troca a premissa da renda
+fixa na conta de empate (`fixed_rate_informed: true`); sem ele, 100% do CDI do
+Focus. Fora da faixa, `422`. De outro alcance ou inexistente, `404`.
+
+### `POST /api/v1/benchmark-objectives`
+
+```json
+{ "index_code": "ipca", "rule": "spread", "value": 6, "main_window": "since_start" }
+```
+
+Responde `201` com o objetivo (sem `history`). `422 validation_failed` quando:
+`index_code` fora dos cinco; `rule` fora de `percent_of`/`spread`;
+`percent_of` em índice que não é o CDI; `percent_of` fora de (0, 500];
+`spread` fora de [−50, 50]; `main_window` fora das seis. O valor é guardado com
+quatro casas.
+
+### `PATCH /api/v1/benchmark-objectives/{id}`
+
+Os mesmos campos, todos opcionais; a combinação final passa pelas mesmas
+regras (trocar só o índice para IPCA num `percent_of` responde `422`).
+Trocar o índice, a regra, o valor ou a janela apaga a conquista (`status`
+volta a `active`) e a tarefa diária apura o alvo novo; o mesmo alvo de antes
+deixa a conquista como está.
+
+### `DELETE /api/v1/benchmark-objectives/{id}`
+
+`204`; de outro alcance ou inexistente, `404`.
+
+### `POST /api/v1/plans`: `benchmark_effects`
+
+O plano ganha `benchmark_effects`, à parte de `objective_effects` (que tem os
+campos de valor e de renda): os objetivos de índice da carteira
+(`scope: "portfolio"`) e os de "Todas" (`scope: "all"`), com a conta de empate
+antes e depois das compras. O aporte não muda o placar; muda a fatia em renda
+fixa.
+
+```json
+{ "objective_id": "…", "scope": "portfolio", "index_code": "cdi", "index_label": "CDI",
+  "rule": "spread", "value": 2.0,
+  "break_even_before": { "target_12m_percent": 14.852, "fixed_share_percent": 40.0, "…": "…" },
+  "break_even_after":  { "target_12m_percent": 14.852, "fixed_share_percent": 43.75, "…": "…" } }
+```
+
+Lista vazia sem objetivo de índice. Servidor de antes desta versão: o campo
+não vem.

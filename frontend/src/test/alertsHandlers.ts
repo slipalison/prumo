@@ -58,6 +58,13 @@ type Change = { enabled?: boolean; threshold?: number };
  * `/alerts` com estado, como o servidor responde (docs/api.md § Alertas). Quem
  * testa vincula "do lado do Telegram" trocando `state.alerts.telegram.linked`.
  */
+/**
+ * O padrão de todo teste (em `allHandlers`): só a leitura, sempre a mesma.
+ * Sem ele, a tela de Alertas aberta por outro teste (a navegação) pedia
+ * `/alerts` sem resposta e o pedido saía para a rede de verdade.
+ */
+export const defaultAlertsHandlers = [http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts()))];
+
 export function alertsHandlers(initial: Alerts = sampleAlerts()) {
   const state: FakeAlerts = { alerts: initial, saved: [], links: 0, tests: 0, unlinks: 0, failTest: false };
   const handlers = [

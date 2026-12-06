@@ -72,6 +72,7 @@ pub use us_treasury::{AssetCoupon, CouponOutcome, DownloadMark, Purchase, UsTrea
 pub use cash::{CashReport, RECENT_SHOWN};
 pub(crate) use ledger::TRANSFER_ONLY;
 
+mod benchmark_objectives;
 mod income;
 mod income_auto;
 mod income_history;
@@ -80,6 +81,10 @@ mod projection;
 mod strategy;
 mod strategy_settings;
 
+pub use benchmark_objectives::{
+    BenchmarkAchievement, BenchmarkFields, BenchmarkObjective, BenchmarkRule, BenchmarkWindow,
+    BENCHMARK_INDEXES,
+};
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
 pub use objectives::{

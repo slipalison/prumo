@@ -72,6 +72,14 @@ IPCA dos últimos 12 meses publicados.
   geométrica das medianas anuais do IPCA dos anos **depois** do de hoje (o ano
   corrente já tem meses publicados). Exemplo fictício: 4,5% em 2027 e 4,0% em
   2028 → `√(1,045 × 1,040) − 1 = 4,25%`. Sem ano à frente, o último publicado.
+- **O alvo dos próximos 12 meses do objetivo de índice** sai deste mesmo
+  caminho, de hoje a 12 meses (`benchmark::Forward::of`): o CDI mês a mês
+  composto em 21 dias úteis por mês (no "% do CDI", `k` vezes a taxa diária) e o
+  IPCA por `ipca_factor(12)`. A resposta diz a fonte de cada lado
+  (`cdi_source`, `ipca_source`) e a data do Focus. Sem CDI no caminho
+  (`missing`), o objetivo de CDI fica sem retorno para empatar e sem conta de
+  empate (`reason: "no_forward_cdi"`). Método em
+  [`estrategias.md`](estrategias.md#ganhar-de-um-índice).
 
 ## Renda projetada (`income.rs`)
 

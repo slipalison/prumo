@@ -43,6 +43,8 @@ import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
 import { defaultTypicalHandlers } from "./typicalMonthsHandlers";
 import { defaultObjectivesResponse, objectivesHandlers } from "./objectivesHandlers";
 import { strategyHandlers } from "./strategyHandlers";
+import { defaultAlertsHandlers } from "./alertsHandlers";
+import { benchmarkHandlers } from "./benchmarkHandlers";
 import { contributionStrategyOf, pathPlans, planAssetOf, planWithStrategy, type PlanAsset } from "./strategyPlan";
 import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
 import { panelHandlers } from "./panelHandlers";
@@ -919,6 +921,8 @@ export const allHandlers: HttpHandler[] = [
   ...defaultIncomeAutoHandlers,
   ...objectivesHandlers,
   ...strategyHandlers,
+  ...benchmarkHandlers,
+  ...defaultAlertsHandlers,
   ...panelHandlers,
   ...projectionHandlers,
   ...taxHandlers,

@@ -7,6 +7,7 @@ mod allocation_history;
 mod analysis;
 mod auto_answers;
 mod b3_import;
+mod benchmark_objectives;
 mod cash;
 mod compare;
 mod criteria;
@@ -458,6 +459,16 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route(
             "/objectives/{id}/strategy",
             put(strategy::put_strategy).delete(strategy::delete_strategy),
+        )
+        .route(
+            "/benchmark-objectives",
+            get(benchmark_objectives::list).post(benchmark_objectives::create),
+        )
+        .route(
+            "/benchmark-objectives/{id}",
+            get(benchmark_objectives::show)
+                .patch(benchmark_objectives::update)
+                .delete(benchmark_objectives::delete),
         )
         .route("/alerts", get(alerts::get).put(alerts::save))
         .route(

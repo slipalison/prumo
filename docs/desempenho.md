@@ -413,6 +413,19 @@ e o cliente trata como lista vazia. Os índices se estendem para trás sozinhos
 quando a série passa a começar mais cedo; o Ibovespa começa, no mínimo, no
 começo da janela longa do risco.
 
+**Histórico fundo (objetivo de índice).** CDI, IPCA, Ibovespa e IFIX são
+guardados desde **1º/01/2011**, com ou sem carteira (`deep_index` em
+`performance.rs`): a frequência histórica do objetivo "ganhar de um índice"
+compara janelas móveis de até 60 meses desde então ([`estrategias.md`](estrategias.md#ganhar-de-um-índice)).
+O primeiro pedido traz os 15 anos (o CDI em duas janelas de 3.600 dias, o IFIX
+em um pedido por ano); depois, a tarefa diária pede só o que vem depois do
+último dia. O começo de 2011 cai em feriado e fim de semana: a primeira data
+guardada até 7 dias depois do começo pedido conta como o começo, para o buraco
+não ser pedido de novo a cada rodada. Selic e Bitcoin seguem como estavam; o
+S&P 500 em reais é montado de fechamentos e segue o começo dos preços — a tela
+diz desde quando há dado de cada índice (`indexes[].since` em
+`GET /benchmark-objectives`).
+
 **IFIX, estatísticas da B3** (medido com `curl` em 27/11/2026, com o cliente do
 app): a página pública "Estatísticas históricas" do IFIX no site da B3 lê
 `GET https://sistemaswebb3-listados.b3.com.br/indexStatisticsProxy/IndexCall/GetPortfolioDay/<base64>`,
@@ -461,6 +474,26 @@ A API manda essa diferença pronta para 12 meses e desde o início
 contra o índice dela**, a tela faz a mesma conta com as rentabilidades que já
 vêm no período (`excessOver`, em `features/performance/performanceStory.ts`):
 nada novo no servidor, e a mesma fórmula nos três lugares.
+
+## Objetivo de índice: o placar e a carteira-sombra
+
+O objetivo "ganhar de um índice" (método inteiro em
+[`estrategias.md`](estrategias.md#ganhar-de-um-índice)) lê **as mesmas peças
+desta tela**: a cota da carteira (`series`, o TWR do método de cotas), os
+índices de `index_history` acumulados por `accrue` e a janela de 12 meses do
+cartão (`months_before(hoje, 12)`, base na última cota em ou antes do começo).
+O teste `twelve_months_against_the_cdi_is_the_performance_card` (unidade) e o
+de integração em `tests/benchmark_objectives.rs` conferem que, contra 100% do
+CDI, o excesso de 12 meses do objetivo é o "acima do CDI" desta tela, com a
+mesma base, o mesmo fim e a mesma rentabilidade.
+
+A **carteira-sombra** é o "aplicado" do gráfico de patrimônio × aportado
+rendendo o alvo: começa no patrimônio da base e, a cada dia da série,
+`S_t = S_{t−1}·(1 + alvo do dia) + (fluxo − proventos)` — o mesmo fluxo da cota.
+Com o alvo em zero, a sombra fecha com o aportado líquido dos proventos do
+`/history/net-worth` (teste `the_shadow_at_zero_closes_with_the_invested`).
+Retiradas maiores que o saldo esgotam a sombra: a resposta dá a data e não
+compara depois.
 
 ## Períodos
 

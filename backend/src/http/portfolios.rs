@@ -127,6 +127,11 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("DELETE", "/objectives/{id}"),
     // A régua da cesta em "Todas": "na carteira" é estar em alguma delas.
     ("GET", "/strategies/candidates"),
+    ("GET", "/benchmark-objectives"),
+    ("POST", "/benchmark-objectives"),
+    ("GET", "/benchmark-objectives/{id}"),
+    ("PATCH", "/benchmark-objectives/{id}"),
+    ("DELETE", "/benchmark-objectives/{id}"),
     ("GET", "/tax/months"),
     ("GET", "/tax/irpf/{year}"),
     ("GET", "/tax/irpf/{year}/program"),
