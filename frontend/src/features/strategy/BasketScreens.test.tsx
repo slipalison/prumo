@@ -239,6 +239,26 @@ describe("Aportar › Cesta pelos seus critérios", () => {
     expect(offending(pageTexts())).toEqual([]);
   });
 
+  it("classe sem membro da cesta na carteira: o aviso diz e a ação é adicionar na classe", async () => {
+    server.use(
+      http.post("/api/v1/plans", async ({ request }) => {
+        const { amount, strategy } = (await request.json()) as { amount: number; strategy?: { classes: unknown[] } };
+        return HttpResponse.json({
+          ...samplePlan(amount),
+          notices: [
+            { code: "basket_part_moved", asset_class: "intl_stocks", amount: 464.8, reason: "no_member_in_portfolio", symbols: [], unit_price: null, to: ["br_stocks"] },
+          ],
+          strategy: { kind: "basket", classes: strategy?.classes ?? [], objective_id: null },
+          study: [],
+        });
+      }),
+    );
+    const { result, user } = await calculateBasket();
+    expect(within(result).getByText(/^Ações Internacionais: a parte de R\$\s464,80 não compra nada — nenhum membro da cesta está na sua carteira\. O valor foi para Ações Nacionais\.$/)).toBeInTheDocument();
+    await user.click(within(result).getByRole("button", { name: /Adicionar em Ações EUA/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("só ativos da carteira: Para estudar diz que não há nada para estudar", async () => {
     onlyPortfolioSeeds();
     await calculateBasket();

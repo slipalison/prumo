@@ -97,8 +97,6 @@ function noticeTarget(notice: PlanNotice, assets: Asset[]): NoticeTarget {
       return assetTarget("open", bySymbol(notice.symbols));
     case "basket_part_moved":
       return notice.reason === "no_member_in_portfolio" ? { kind: "add", assetClass: notice.asset_class } : assetTarget("open", bySymbol(notice.symbols));
-    default:
-      return PORTFOLIO_TARGET;
   }
 }
 
