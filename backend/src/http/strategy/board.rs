@@ -17,6 +17,7 @@ use super::super::objectives::{
 };
 use super::super::portfolios::WritablePortfolio;
 use super::super::{ApiPath, AppState, CurrentUser};
+use super::basket::{self, BasketEntryDto};
 use super::{
     bought, checked_shares, diverge, goal_effect, pair, pct, GoalEffectDto, IncomeCapacityDto,
     ProjectionPairDto, ShareRequest, StrategyDto, HUNDRED, MAX_DIRECTED, PROBE_AMOUNT,
@@ -41,11 +42,12 @@ use crate::domain::strategy::timeline::{
 use crate::domain::strategy::yields::{Mark, MAX_WINDOWS};
 use crate::domain::strategy::{shares_by_target, Basis, Book, ClassShare, NoCapital, Strategy};
 use crate::error::{ApiError, ApiResult};
-use crate::store::{Objective, StoredStrategy};
+use crate::store::{Objective, StoredStrategy, StrategyKind};
 use crate::strategy::Loaded;
 
 /// A consulta: `deadline=AAAA-MM`, `amount`, `directed=<classe>` (repetível;
-/// sem ele, um por classe com meta ou valor) e `mix=br_reits:60,br_stocks:40`.
+/// sem ele, um por classe com meta ou valor), `mix=br_reits:60,br_stocks:40`
+/// e `basket=` (as classes e partes da cesta, no mesmo formato).
 #[derive(Debug, Default)]
 pub(super) struct StrategiesQuery {
     /// Validado no handler, contra o mês de hoje (o mesmo do `/need`).
@@ -53,9 +55,28 @@ pub(super) struct StrategiesQuery {
     pub(super) amount: Option<Decimal>,
     pub(super) directed: Vec<AssetClass>,
     pub(super) mix: Option<Vec<ClassShare>>,
+    pub(super) basket: Option<Vec<ClassShare>>,
 }
 
-pub(super) fn percent_decode(raw: &str) -> String {
+/// `classe:parte,classe:parte`, somando 100.
+fn shares_param(value: &str) -> ApiResult<Vec<ClassShare>> {
+    let mut shares = Vec::new();
+    for part in value.split(',').filter(|p| !p.trim().is_empty()) {
+        let (class, share) = part.split_once(':').ok_or_else(|| {
+            ApiError::validation("A divisao vai como classe:parte, separadas por virgula.")
+        })?;
+        shares.push(ShareRequest {
+            asset_class: class_param(class)?,
+            share: share
+                .trim()
+                .parse()
+                .map_err(|_| ApiError::validation("A parte e um numero."))?,
+        });
+    }
+    checked_shares(shares)
+}
+
+pub(crate) fn percent_decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -119,24 +140,8 @@ pub(super) fn parse_query(raw: Option<&str>) -> ApiResult<StrategiesQuery> {
                     return Err(ApiError::validation("No maximo 7 direcionados."));
                 }
             }
-            "mix" => {
-                let mut shares = Vec::new();
-                for part in value.split(',').filter(|p| !p.trim().is_empty()) {
-                    let (class, share) = part.split_once(':').ok_or_else(|| {
-                        ApiError::validation(
-                            "A divisao vai como classe:parte, separadas por virgula.",
-                        )
-                    })?;
-                    shares.push(ShareRequest {
-                        asset_class: class_param(class)?,
-                        share: share
-                            .trim()
-                            .parse()
-                            .map_err(|_| ApiError::validation("A parte e um numero."))?,
-                    });
-                }
-                q.mix = Some(checked_shares(shares)?);
-            }
+            "mix" => q.mix = Some(shares_param(&value)?),
+            "basket" => q.basket = Some(shares_param(&value)?),
             other => {
                 return Err(ApiError::validation(format!(
                     "Parametro desconhecido: {other}."
@@ -377,11 +382,14 @@ pub struct StrategyEntryDto {
     required_contribution_12m: Option<RequiredDto>,
     goal_effect_once: GoalEffectDto,
     goal_effect_path: Option<GoalEffectDto>,
+    /// Só ativos da carteira (quem está fora da cesta nunca leva valor).
     buys: Vec<BuyDto>,
     notices: Vec<NoticeDto>,
     /// O cenário base com o aporte das premissas, mês a mês, na mesma grade
     /// em todos os caminhos (visão "No tempo"); vazio sem conta.
     curve: Vec<StrategyCurvePointDto>,
+    /// Só na cesta: as classes e os membros.
+    basket: Option<BasketEntryDto>,
 }
 
 /// Um ponto da curva de um caminho: a medida do objetivo (valor, renda média
@@ -590,6 +598,32 @@ struct Context<'a> {
     today: Date,
 }
 
+impl<'a> Context<'a> {
+    /// O mesmo contexto, para trocar a carteira (a da cesta).
+    fn with_loaded(&self) -> Context<'a> {
+        Context {
+            loaded: self.loaded,
+            objective: self.objective,
+            premises: self.premises,
+            start: self.start,
+            amount: self.amount,
+            deadline: self.deadline,
+            today: self.today,
+        }
+    }
+}
+
+/// A cesta padrão de um objetivo: as classes com régua que têm meta ou valor
+/// na carteira, com as partes pela meta; `None` sem nenhuma.
+fn default_basket(book: &Book) -> Option<Vec<ClassShare>> {
+    let listed = listed_classes(book);
+    let classes: Vec<AssetClass> = crate::basket::default_classes()
+        .into_iter()
+        .filter(|c| listed.contains(c))
+        .collect();
+    (!classes.is_empty()).then(|| shares_by_target(&classes, book.targets))
+}
+
 /// Um caminho calculado: a linha do quadro e a simulação pela média de até 5
 /// anos (`None` sem conta: o direcionado que não soma ao objetivo, ou sem
 /// rendimento), que a curva e o "e se" reusam.
@@ -611,10 +645,11 @@ impl Context<'_> {
         }
     }
 
-    /// O direcionado que não passa pela classe do objetivo de classe.
+    /// O direcionado (ou a cesta) que não passa pela classe do objetivo de
+    /// classe.
     fn not_this(&self, strategy: &Strategy) -> bool {
         self.objective.kind == ObjectiveKind::ClassValue
-            && matches!(strategy, Strategy::Directed(_))
+            && matches!(strategy, Strategy::Directed(_) | Strategy::Basket(_))
             && self
                 .class()
                 .is_some_and(|c| !strategy.classes().contains(&c))
@@ -732,6 +767,7 @@ impl Context<'_> {
             .holdings
             .iter()
             .enumerate()
+            .filter(|(_, h)| !h.excluded)
             .filter_map(|(i, h)| {
                 let value_once = once[i];
                 let value_path = path.map_or(Decimal::ZERO, |d| d.per_holding[i]);
@@ -810,7 +846,8 @@ impl Context<'_> {
         };
         let stored = StoredStrategy::of(&strategy);
         let entry = StrategyEntryDto {
-            chosen: chosen.is_some_and(|c| *c == stored),
+            // A cesta escolhida guarda as classes; os membros são os de agora.
+            chosen: chosen.is_some_and(|c| c.kind == stored.kind && c.classes == stored.classes),
             strategy: StrategyDto::stored(&stored, None),
             custom,
             net_yield_percent: y.map(|y| (y * HUNDRED).round_dp(2)),
@@ -829,6 +866,7 @@ impl Context<'_> {
             buys: self.buys(&once, path.as_ref()),
             notices: plan.notices.iter().map(NoticeDto::from).collect(),
             curve: Vec::new(),
+            basket: None,
         };
         Computed {
             entry,
@@ -1098,6 +1136,38 @@ pub async fn strategies(
         .into_iter()
         .map(|(s, custom)| ctx.entry(s, custom, chosen.as_ref()))
         .collect();
+    // A cesta: as classes da consulta, senão as da escolhida, senão as que
+    // servem ao objetivo e têm meta ou valor (partes pela meta).
+    let chosen_basket = chosen
+        .as_ref()
+        .filter(|c| c.kind == StrategyKind::Basket && !c.classes.is_empty())
+        .map(|c| c.classes.clone());
+    let custom_basket = query.basket.is_some();
+    if let Some(shares) = query
+        .basket
+        .or(chosen_basket)
+        .or_else(|| default_basket(book))
+    {
+        let resolved = basket::resolve(
+            &state,
+            user.id,
+            loaded,
+            basket::unresolved(shares.clone()),
+            income,
+        )
+        .await?;
+        let extended = Loaded {
+            book: resolved.book(loaded).clone(),
+            ..loaded.clone()
+        };
+        let with_outside = Context {
+            loaded: &extended,
+            ..ctx.with_loaded()
+        };
+        let mut c = with_outside.entry(resolved.strategy.clone(), custom_basket, chosen.as_ref());
+        c.entry.basket = Some(BasketEntryDto::of(&resolved.baskets, &shares));
+        computed.push(c);
+    }
     fill_curves(&mut computed, ctx.deadline, today);
     let sensitivity = sensitivity_rows(&ctx, measure, &computed);
     let amount = ctx.amount;

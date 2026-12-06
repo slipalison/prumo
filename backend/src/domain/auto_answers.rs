@@ -468,8 +468,9 @@ impl Period {
     }
 }
 
-/// Por que a regra ficou sem resposta.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Por que a regra ficou sem resposta. O código (`snake_case`) é o que a
+/// evidência guardada no cache traz; a cesta o lê de volta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     /// Fora da B3 (exterior, cripto, renda fixa) ou ETF/BDR: sem dado público.

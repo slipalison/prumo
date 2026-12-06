@@ -59,6 +59,10 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/follows/{symbol}",
     "/market/screens",
     "/market/screens/{id}",
+    "/market/assets/{symbol}/criteria",
+    "/market/us/{symbol}/criteria",
+    // Os números da cesta são da pessoa.
+    "/settings/strategy",
     "/icons",
     "/icons/{symbol}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
@@ -118,6 +122,8 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("POST", "/objectives/impact"),
     ("PATCH", "/objectives/{id}"),
     ("DELETE", "/objectives/{id}"),
+    // A régua da cesta em "Todas": "na carteira" é estar em alguma delas.
+    ("GET", "/strategies/candidates"),
     ("GET", "/tax/months"),
     ("GET", "/tax/irpf/{year}"),
     ("GET", "/tax/irpf/{year}/program"),

@@ -167,18 +167,32 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     assert_eq!(body["deadline"], "2099-12");
     assert_eq!(body["assumptions"]["starting_income"], 23.75);
     assert_eq!(body["assumptions"]["income_yield_source"], "scenario");
-    // Um balanceado e um direcionado por classe com meta, na ordem da carteira.
+    // Um balanceado, um direcionado por classe com meta (na ordem da carteira)
+    // e a cesta das classes com régua, com as partes pela meta (30 e 40).
     let kinds: Vec<(String, Value)> = body["strategies"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| (s["kind"].as_str().unwrap().to_owned(), s["classes"].clone()))
         .collect();
-    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    assert_eq!(kinds.len(), 5, "{kinds:?}");
     assert_eq!(kinds[0].0, "balanced");
     assert_eq!(kinds[1].1[0]["asset_class"], "br_stocks");
     assert_eq!(kinds[2].1[0]["asset_class"], "br_reits");
     assert_eq!(kinds[3].1[0]["asset_class"], "fixed_income");
+    assert_eq!(kinds[4].0, "basket");
+    assert_eq!(
+        kinds[4].1,
+        json!([{ "asset_class": "br_stocks", "share": 42.86 },
+               { "asset_class": "br_reits", "share": 57.14 }])
+    );
+    // Sem universo nem resposta do dado, ninguém tem dado bastante: a cesta
+    // sai vazia e incompleta, sem compra.
+    let basket = &body["strategies"][4];
+    assert_eq!(basket["basket"]["in_portfolio"], 0, "{basket}");
+    assert_eq!(basket["basket"]["classes"][0]["incomplete"], true);
+    assert_eq!(basket["buys"], json!([]));
+    assert_eq!(body["strategies"][0]["basket"], Value::Null);
     // Direcionado a FIIs: 12 × 476,25 ÷ (1,20 ÷ 142) = 676.275,00.
     let reits = entry(body, "directed", Some("br_reits"));
     assert_eq!(reits["capital"]["capital"], 676275.0, "{reits}");
@@ -216,7 +230,7 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     )
     .await;
     assert_eq!(mixed.status, StatusCode::OK, "{}", mixed.text);
-    assert_eq!(mixed.body["strategies"].as_array().unwrap().len(), 3);
+    assert_eq!(mixed.body["strategies"].as_array().unwrap().len(), 4);
     assert_eq!(mixed.body["strategies"][2]["custom"], true);
     assert_eq!(mixed.body["strategies"][2]["classes"][1]["share"], 40.0);
     let past = get(
@@ -749,7 +763,7 @@ async fn plans_by_strategy(db: &Database, dir: &tempfile_dir::Dir) {
         ),
         (
             json!({ "amount": 1000, "strategy": { "kind": "basket" } }),
-            "strategy_unavailable",
+            "strategy_class_required",
         ),
     ] {
         let reply = post(&app.router, "/api/v1/plans", body).await;

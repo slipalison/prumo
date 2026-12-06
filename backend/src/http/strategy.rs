@@ -7,10 +7,12 @@
 //! Tudo aqui informa: a conta diz o que acontece com o objetivo e com a meta
 //! da carteira em cada caminho; quem escolhe é a pessoa.
 
+mod basket;
 mod board;
 mod paths;
 
 pub use board::strategies;
+pub(crate) use board::{percent_decode, MarkDto};
 pub use paths::paths;
 
 use axum::extract::State;
@@ -93,15 +95,6 @@ fn strategy_class_required() -> ApiError {
     }
 }
 
-fn strategy_unavailable() -> ApiError {
-    ApiError {
-        status: StatusCode::UNPROCESSABLE_ENTITY,
-        code: "strategy_unavailable",
-        title: "Estrategia ainda nao disponivel",
-        detail: "A cesta pelos seus criterios chega numa proxima versao.".into(),
-    }
-}
-
 /// Confere as partes de um direcionado: de 1 a 7 classes, sem repetir, cada
 /// parte positiva com até duas casas, somando 100.
 fn checked_shares(shares: Vec<ShareRequest>) -> ApiResult<Vec<ClassShare>> {
@@ -137,6 +130,8 @@ fn checked_shares(shares: Vec<ShareRequest>) -> ApiResult<Vec<ClassShare>> {
 }
 
 /// A estratégia de um pedido. Sem pedido, o balanceado (o plano de sempre).
+/// A cesta sai sem membros: quem faz a conta a monta com o dado de agora
+/// ([`basket::resolve`]).
 pub fn checked_strategy(request: Option<StrategyRequest>) -> ApiResult<(Strategy, Option<Uuid>)> {
     let Some(request) = request else {
         return Ok((Strategy::Balanced, None));
@@ -153,7 +148,9 @@ pub fn checked_strategy(request: Option<StrategyRequest>) -> ApiResult<(Strategy
         StrategyKind::Directed => {
             Strategy::Directed(checked_shares(request.classes.unwrap_or_default())?)
         }
-        StrategyKind::Basket => return Err(strategy_unavailable()),
+        StrategyKind::Basket => {
+            basket::unresolved(checked_shares(request.classes.unwrap_or_default())?)
+        }
     };
     Ok((strategy, request.objective_id))
 }
@@ -173,6 +170,9 @@ pub struct StrategyDto {
     kind: StrategyKind,
     classes: Vec<ShareDto>,
     objective_id: Option<Uuid>,
+    /// Na cesta montada: os símbolos dos membros (dentro e fora da carteira).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    symbols: Vec<String>,
 }
 
 impl StrategyDto {
@@ -192,6 +192,7 @@ impl StrategyDto {
                 })
                 .collect(),
             objective_id: objective_id.into(),
+            symbols: stored.symbols.clone(),
         }
     }
 }
@@ -472,10 +473,12 @@ fn goal_effect(
         }
         _ => (None, false),
     };
+    // Os membros de fora da cesta (fora do motor) não são posição de ninguém.
     let largest = book
         .holdings
         .iter()
         .zip(per_holding)
+        .filter(|(h, _)| !h.excluded)
         .map(|(h, a)| (h, h.value + *a))
         .max_by(|a, b| a.1.cmp(&b.1))
         .filter(|(_, v)| *v > Decimal::ZERO)
@@ -842,7 +845,8 @@ async fn objective_in_reach(
 // ------------------------------------------------------------ /plans ------
 
 /// O plano de sempre e o que a estratégia soma: a estratégia normalizada, o
-/// efeito na meta da carteira e nos objetivos. `study` fica vazio até a cesta.
+/// efeito na meta da carteira e nos objetivos. `study`: na cesta, os membros
+/// de fora da carteira (para estudar, sem valor; nunca em `items`).
 #[derive(Debug, Serialize)]
 pub struct StrategyPlanDto {
     #[serde(flatten)]
@@ -850,7 +854,17 @@ pub struct StrategyPlanDto {
     strategy: StrategyDto,
     goal_effect: GoalEffectDto,
     objective_effects: Vec<ObjectiveEffectDto>,
-    study: Vec<serde_json::Value>,
+    study: Vec<basket::StudyDto>,
+}
+
+/// Se o objetivo pedido é de renda (a cesta tira `stopped` só nele).
+async fn income_flag(
+    state: &AppState,
+    user: Uuid,
+    portfolio: PortfolioId,
+    objective_id: Option<Uuid>,
+) -> ApiResult<bool> {
+    super::criteria::income_objective(state, user, &Scope::One(portfolio), objective_id).await
 }
 
 /// O plano por uma estratégia. `objective_id`, quando dado, precisa ser da
@@ -870,9 +884,12 @@ pub async fn plan(
     }
     let now = time::OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user, &Scope::One(portfolio), now).await?;
-    let plan = loaded.book.plan(&strategy, amount);
+    let income = income_flag(state, user, portfolio, objective_id).await?;
+    let resolved = basket::resolve(state, user, &loaded, strategy, income).await?;
+    let strategy = &resolved.strategy;
+    let plan = resolved.book(&loaded).plan(strategy, amount);
     let today = loaded.today;
-    let income = state.income.estimate(&loaded.view, today).await;
+    let income_estimate = state.income.estimate(&loaded.view, today).await;
     let references =
         crate::ceiling::plan_references(&state.store, user, &plan, &loaded.view, today).await?;
     let per_holding = bought(&loaded.book, &plan);
@@ -885,16 +902,16 @@ pub async fn plan(
             value: i.value,
         })
         .collect();
-    let goal_effect = goal_effect(&loaded, &strategy, &per_holding, plan.unallocated);
+    let goal_effect = goal_effect(&loaded, strategy, &per_holding, plan.unallocated);
     let objective_effects = objective_effects(state, user, portfolio, &purchases).await?;
     Ok(StrategyPlanDto {
         plan: PlanDto::new(&plan, &loaded.view)
-            .with_income(&income)
+            .with_income(&income_estimate)
             .with_price_references(&references),
-        strategy: StrategyDto::of(&strategy, objective_id),
+        strategy: StrategyDto::of(strategy, objective_id),
         goal_effect,
         objective_effects,
-        study: Vec::new(),
+        study: resolved.study,
     })
 }
 
@@ -916,6 +933,11 @@ pub async fn contribution_record(
     }
     let now = time::OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user, &Scope::One(portfolio), now).await?;
+    // A cesta registrada leva os símbolos daquele dia.
+    let income = income_flag(state, user, portfolio, objective_id).await?;
+    let strategy = basket::resolve(state, user, &loaded, strategy, income)
+        .await?
+        .strategy;
     let book = &loaded.book;
     let mut per_holding = vec![Decimal::ZERO; book.holdings.len()];
     for p in purchases {

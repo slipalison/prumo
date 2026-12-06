@@ -11,12 +11,16 @@
 //! Duas na fase 1: o **balanceado** (onde o motor poria: [`desired_allocation`]
 //! com as metas de sempre) e o **direcionado** (uma chamada ao motor por
 //! classe, com a meta só daquela classe e a parte do aporte dela; dentro da
-//! classe nada muda). A cesta é da fase 2.
+//! classe nada muda). Na fase 2, a **cesta** ([`basket`]): no cenário, partes
+//! iguais entre os membros de cada classe, dentro e fora da carteira; no
+//! plano, o direcionado com quem não é da cesta fora (só os membros que já
+//! estão na carteira e têm nota recebem).
 //!
 //! O capital que leva um objetivo à meta é o menor `x` cuja divisão chega
 //! nela: busca monótona no centavo ([`need::solve_capital`]), porque a
 //! divisão do balanceado muda com `x`.
 
+pub mod basket;
 pub mod distance;
 pub mod need;
 pub mod timeline;
@@ -111,6 +115,18 @@ pub struct ClassShare {
     pub share: Decimal,
 }
 
+/// A cesta de agora: as classes com as partes e os membros (índices em
+/// `Book::holdings`). Quem está fora da carteira entra no `Book` como um
+/// ativo de valor zero e `excluded`: o motor nunca lhe dá dinheiro; só o
+/// cenário (partes iguais) o conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BasketMix {
+    pub shares: Vec<ClassShare>,
+    pub members: Vec<usize>,
+    /// Os símbolos dos membros, na mesma ordem (o que o aporte registra).
+    pub symbols: Vec<String>,
+}
+
 /// Onde o dinheiro novo entra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Strategy {
@@ -118,6 +134,8 @@ pub enum Strategy {
     Balanced,
     /// Nas classes escolhidas, cada uma com a sua parte (somam 100).
     Directed(Vec<ClassShare>),
+    /// A cesta pelos seus critérios.
+    Basket(BasketMix),
 }
 
 impl Strategy {
@@ -126,6 +144,7 @@ impl Strategy {
         match self {
             Strategy::Balanced => Vec::new(),
             Strategy::Directed(shares) => shares.iter().map(|s| s.asset_class).collect(),
+            Strategy::Basket(mix) => mix.shares.iter().map(|s| s.asset_class).collect(),
         }
     }
 }
@@ -296,6 +315,39 @@ impl Book {
                     unallocated,
                 }
             }
+            Strategy::Basket(mix) => self.basket_desired(amount, mix),
+        }
+    }
+
+    /// O cenário da cesta: a parte de cada classe em partes iguais entre os
+    /// membros dela (nenhum peso pela nota: a de quem está fora não existe).
+    /// Classe sem membro: a parte fica sem destino.
+    fn basket_desired(&self, amount: Decimal, mix: &BasketMix) -> Desired {
+        let mut per_holding = vec![Decimal::ZERO; self.holdings.len()];
+        let mut unallocated = Decimal::ZERO;
+        for (share, part) in mix.shares.iter().zip(split_exact(amount, &mix.shares)) {
+            let members: Vec<usize> = mix
+                .members
+                .iter()
+                .copied()
+                .filter(|i| {
+                    self.holdings
+                        .get(*i)
+                        .is_some_and(|h| h.asset_class == share.asset_class)
+                })
+                .collect();
+            if members.is_empty() {
+                unallocated += part;
+                continue;
+            }
+            let each = part / Decimal::from(members.len());
+            for i in members {
+                per_holding[i] += each;
+            }
+        }
+        Desired {
+            per_holding,
+            unallocated,
         }
     }
 
@@ -458,6 +510,16 @@ impl Book {
         match strategy {
             Strategy::Balanced => plan(amount, self.targets, &self.holdings, self.limits),
             Strategy::Directed(shares) => self.directed_plan(amount, shares),
+            Strategy::Basket(mix) => {
+                let chosen: Vec<AssetClass> = mix.shares.iter().map(|s| s.asset_class).collect();
+                let mut only_members = self.clone();
+                for (i, h) in only_members.holdings.iter_mut().enumerate() {
+                    if chosen.contains(&h.asset_class) && !mix.members.contains(&i) {
+                        h.excluded = true;
+                    }
+                }
+                only_members.directed_plan(amount, &mix.shares)
+            }
         }
     }
 

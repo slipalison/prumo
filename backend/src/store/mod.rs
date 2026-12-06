@@ -73,6 +73,7 @@ mod income_history;
 mod objectives;
 mod projection;
 mod strategy;
+mod strategy_settings;
 
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
