@@ -11,6 +11,7 @@ mod board;
 mod paths;
 
 pub use board::strategies;
+pub(crate) use board::MarkDto;
 pub use paths::paths;
 
 use axum::extract::State;

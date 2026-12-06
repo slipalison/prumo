@@ -34,6 +34,7 @@ import { fundamentalsHistoryHandlers } from "./fundamentalsHistoryHandlers";
 import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
 import { marketHandlers } from "./marketHandlers";
+import { studyListHandlers } from "./studyListHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
 import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
@@ -923,4 +924,5 @@ export const allHandlers: HttpHandler[] = [
   ...riskHandlers,
   ...performanceHandlers,
   ...marketHandlers,
+  ...studyListHandlers,
 ];

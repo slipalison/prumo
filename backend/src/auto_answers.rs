@@ -101,7 +101,7 @@ impl AutoAnswerService {
             .iter()
             .filter_map(|(symbol, _)| Market::B3.quote_symbol(symbol))
             .collect();
-        // Os papéis dos EUA de alguma carteira (a SEC).
+        // Os papéis dos EUA de alguma carteira e das listas de estudo (a SEC).
         let us = self.store.us_auto_answer_subjects().await?;
         let us_symbols: Vec<String> = us.iter().map(|(s, _)| s.clone()).collect();
         quote_symbols.extend(us_symbols.iter().filter_map(|s| Market::Us.quote_symbol(s)));
@@ -217,7 +217,8 @@ async fn recompute_locked(
 }
 
 /// Os ETFs de alguma carteira, pelo símbolo, com o mercado: os que o Prumo
-/// reconhece como ETF e os que a pessoa pôs no questionário de ETF.
+/// reconhece como ETF e os que a pessoa pôs no questionário de ETF; e os ETFs
+/// dos EUA das listas de estudo.
 pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, StoreError> {
     let assets = store.listed_assets().await?;
     let identities = Identities::load(store, &assets).await?;
@@ -233,6 +234,11 @@ pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, Stor
             _ => continue,
         };
         out.insert((symbol, venue));
+    }
+    // Os ETFs dos EUA das listas de estudo: o tipo vem do Yahoo, como o da
+    // carteira (`domain::questionnaire::identify`).
+    for symbol in crate::study_list::etf_symbols(store).await? {
+        out.insert((symbol, EtfVenue::Us));
     }
     Ok(out.into_iter().collect())
 }

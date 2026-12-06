@@ -37,6 +37,7 @@ pub(crate) mod references;
 mod results;
 mod risk;
 mod strategy;
+mod study_list;
 pub(crate) mod tax;
 mod tax_abroad;
 mod tax_program;
@@ -408,6 +409,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         )
         .route("/market/us/{symbol}", get(us_fundamentals::asset))
         .route("/market/follows", get(market::follows))
+        .route("/study-list", get(study_list::list).post(study_list::add))
+        .route(
+            "/study-list/{symbol}",
+            axum::routing::delete(study_list::remove),
+        )
         .route(
             "/market/follows/{symbol}",
             put(market::follow).delete(market::unfollow),

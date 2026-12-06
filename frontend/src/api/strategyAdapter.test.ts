@@ -105,7 +105,8 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
         {
           ...asset,
           marks: [
-            { ...base, code: "cut", percent: 47 },
+            // O servidor manda o corte negativo: a frase diz "47% abaixo", sem o sinal.
+            { ...base, code: "cut", percent: -47.06 },
             { ...base, code: "short_history", years: 3 },
             { ...base, code: "amortization_excluded", amount: 0.8 },
             { ...base, code: "sources_disagree", yahoo: 1.1, b3: 1.2 },
@@ -114,7 +115,7 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
       ],
     };
     expect(fromServer(marked).buys[0]?.marks).toEqual([
-      { code: "cut", value: 47 },
+      { code: "cut", value: 47.06 },
       { code: "short_history", value: 3 },
       { code: "amortization_excluded", value: 0.8 },
       { code: "sources_disagree" },

@@ -17,6 +17,7 @@ import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { MarketSearch } from "./MarketParts";
+import { StudyListAction } from "./StudyListAction";
 import { usAssetSummary } from "./usAssetStory";
 import "./market.css";
 
@@ -119,6 +120,7 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         }
       />
       <StatStrip items={stats(asset, brlValue)} />
+      {!asset.asset_id && <StudyListAction symbol={asset.symbol} assetClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"} />}
       <Grid cols={2}>
         <Panel className="market-fundamentals">
           <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now?.price ?? null} />

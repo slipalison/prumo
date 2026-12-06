@@ -648,6 +648,7 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 | `portfolio_name_taken` | 409 | `POST`/`PATCH /portfolios` com o nome de outra carteira da pessoa |
 | `portfolio_limit` | 422 | `POST /portfolios` com a pessoa já no limite de carteiras |
 | `first_portfolio_not_archivable` | 422 | `PATCH /portfolios/{id}` arquivando a carteira 1 |
+| `study_list_full` | 422 | `POST /study-list` com 100 papéis na lista e um símbolo novo (quem já está troca de classe; ver [Lista de estudo](#lista-de-estudo-dos-eua-apiv1study-list)) |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |
@@ -5577,6 +5578,63 @@ classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
   universo, ou mais de 200 seguidos: `422`. O símbolo passa a ser cotado na
   rodada de 15 minutos e entra na assinatura do preço ao vivo.
 - `DELETE /market/follows/{symbol}` → `204`; não seguia: `404`.
+
+### Lista de estudo dos EUA: `/api/v1/study-list`
+
+Até **100** ações, REITs ou ETFs dos EUA por pessoa (rota da pessoa: sem o
+prefixo de carteira). Cada papel da lista entra nas leituras que o Prumo já
+faz, na volta seguinte de cada tarefa e dentro dos limites que elas já têm (a
+SEC lê até 40 companhias por volta; nenhum pedido sai na hora de pôr): a SEC
+(balanços e, no ETF, o N-PORT e o prospecto), o Yahoo (tipo do papel, cotação e
+proventos), o histórico de preço (P/VP e liquidez do REIT) e as respostas
+automáticas. A renda por cota é a mesma `market_income` dos EUA (`market='us'`,
+líquida dos 30% retidos lá). Estar na lista não é recomendação e nunca põe o
+papel num aporte; tirar da lista não toca no que é de carteira.
+
+- `GET /study-list` →
+
+  ```json
+  {
+    "limit": 100, "count": 1, "sec_disabled": false,
+    "items": [{
+      "symbol": "XMPL", "asset_class": "intl_stocks", "kind": "stock",
+      "name": "Exemplo Corp", "added_at": "2026-12-01T12:00:00Z",
+      "status": "ready", "in_portfolio": false, "asset_id": null,
+      "needs_study": true,
+      "price": { "price": 150, "currency": "USD", "price_brl": 825, "as_of": "…" },
+      "answers": { "checklists": ["stocks"], "rules": 9, "yes": 6, "no": 1,
+                   "no_data": 2, "computed_at": "…" },
+      "income": { "yield_percent": 0.47, "yield_12m_percent": 0.52,
+                  "unit_net": 3.85, "recent_net": 4.29,
+                  "windows": [6.13, 5.5, 5.5, 5.23, 5.15], "years": 5,
+                  "marks": [], "computed_at": "…" }
+    }]
+  }
+  ```
+
+  - `kind`: `etf` pelo tipo do Yahoo; senão `reit` (classe `us_reits`) ou `stock`.
+  - `status`: `pending` (ainda não lido), `ready`, `sec_disabled` (sem
+    `SEC_USER_AGENT` no servidor) ou `no_sec_data` (a SEC não tem o papel, ou
+    não tem fato). Nos dois últimos o papel fica **fora da régua** e `answers`
+    é `null`; preço e proventos seguem sendo lidos. `sec_disabled` no topo diz o
+    mesmo para a lista inteira.
+  - `answers`: o resumo da régua — as perguntas da pessoa ligadas a uma regra
+    automática nos questionários que valem para o papel (`checklists`), e
+    quantas o dado público respondeu sim, não ou sem dado. `null` enquanto nada
+    foi calculado. O detalhe por critério (fora da régua, aderência) fica com a rota
+    de critérios dos EUA, que ainda vem (Frente H de Metas).
+  - `income`: `null` até o histórico de proventos ser lido. Valores em reais
+    por cota; `windows` são as cinco janelas brutas de 12 meses, da mais nova
+    para a mais velha; `marks` no formato de `MarkDto` de
+    [Estratégias](#estratégias-de-aporte) (o corte vem com `percent` negativo).
+    `yield_percent`/`yield_12m_percent` são `null` sem preço em reais.
+  - `needs_study`: fora da carteira (`!in_portfolio`).
+- `POST /study-list` `{ "symbol": "XMPL", "asset_class": "intl_stocks" | "us_reits" }`
+  → `201 { symbol, asset_class, created: true }`; já na lista →
+  `200 { …, created: false }` com a classe trocada. Símbolo fora de
+  `^[A-Z][A-Z0-9.-]{0,9}$` (caixa baixa vira alta) ou classe que não é dos EUA:
+  `422 validation_failed`. Cheia, com símbolo novo: `422 study_list_full`.
+- `DELETE /study-list/{symbol}` → `204`; não estava: `404`.
 
 ### Filtros guardados: `/api/v1/market/screens`
 

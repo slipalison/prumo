@@ -348,6 +348,16 @@ impl Performance {
         let today = local_date(now);
         let (mut needs, first_trade) = self.held_needs(today).await?;
         let mut fx = self.currency_needs(&needs).await?;
+        // Os papéis das listas de estudo dos EUA: os fechamentos e o volume da
+        // janela da liquidez (o P/VP do REIT e a liquidez das respostas
+        // automáticas). Sem dono: o fechamento não suja a série de ninguém.
+        for (market, symbol) in crate::study_list::tracked(&self.store).await? {
+            if let Some(quote) = market.quote_symbol(&symbol) {
+                let need = needs.entry(quote).or_default();
+                need.reach(today - Duration::days(TRADED_LOOKBACK_DAYS));
+                need.market.get_or_insert(market);
+            }
+        }
         // O S&P 500 e o Bitcoin em reais são feitos de fechamentos: o símbolo e
         // o câmbio entram como os de um ativo (o mesmo caminho de gravação, com
         // a regra do pregão aberto, a revisão e o filtro de fechamento ruim),

@@ -308,8 +308,8 @@ impl Store {
     }
 
     /// Os papéis dos EUA que a tarefa lê: os de alguma carteira (Ações
-    /// Internacionais e REITs fora da B3), os seguidos e os abertos na página
-    /// do ativo nos últimos 30 dias.
+    /// Internacionais e REITs fora da B3), os seguidos, os abertos na página
+    /// do ativo nos últimos 30 dias e os da lista de estudo (`study_list`).
     pub async fn sec_wanted_symbols(&self, now: OffsetDateTime) -> Result<Vec<String>, StoreError> {
         let rows: Vec<(String,)> = sqlx::query_as(
             "select symbol from assets
@@ -318,7 +318,9 @@ impl Store {
              union
              select symbol from sec_requests where requested_at > $1::timestamptz - interval '30 days'
              union
-             select symbol from market_follows",
+             select symbol from market_follows
+             union
+             select symbol from study_list",
         )
         .bind(now)
         .fetch_all(&self.pool)
@@ -585,16 +587,19 @@ impl Store {
         Ok(out)
     }
 
-    /// Os papéis dos EUA de alguma carteira, para as respostas automáticas.
+    /// Os papéis dos EUA de alguma carteira e das listas de estudo, para as
+    /// respostas automáticas.
     pub async fn us_auto_answer_subjects(
         &self,
     ) -> Result<Vec<(String, crate::domain::asset_class::AssetClass)>, StoreError> {
         let rows: Vec<(String, String)> = sqlx::query_as(
-            "select distinct symbol, asset_class from assets
+            "select symbol, asset_class from assets
               where asset_class in ('intl_stocks', 'us_reits')
                 and not listed_on_b3 and not treasury
                 and symbol ~ '^[A-Z0-9.-]{1,16}$'
-              order by symbol",
+             union
+             select symbol, asset_class from study_list
+              order by symbol, asset_class",
         )
         .fetch_all(&self.pool)
         .await?;
