@@ -1,5 +1,5 @@
 import type { Evidence, EvidenceReason } from "./autoAnswersTypes";
-import type { BasketExclusion, BasketSettings, CriteriaMarket, CriteriaReading } from "./basketTypes";
+import type { BasketExclusion, BasketSettings, CriteriaMarket, CriteriaReading, OffClass } from "./basketTypes";
 import type { YieldMark } from "./strategyTypes";
 import type { AssetClass } from "./types";
 
@@ -140,4 +140,6 @@ export type WireAssetCriteria = {
   questions: WireQuestion[];
   manual_questions: number;
   reading?: CriteriaReading;
+  /** ETF da B3 que não cabe em classe nenhuma (ouro, prata, futuro de commodity ou de moeda); ausente no resto. */
+  off_class?: OffClass;
 };

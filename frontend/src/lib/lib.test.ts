@@ -1,6 +1,7 @@
 import confetti from "canvas-confetti";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultAssets, defaultChecklists, samplePlan, toAsset } from "../test/fixtures";
+import type { AssetClass } from "../api/types";
 import {
   acceptsB3Listing,
   CLASS_META,
@@ -334,6 +335,36 @@ describe("planText", () => {
     expect(noticeText({ code: "assets_without_price", symbols: ["XYZW11"] }, [], shown)).toContain("XYZW11");
     expect(noticeText({ code: "assets_without_score", symbols: ["MXRF11", "ITSA4"] }, [], shown)).toContain("MXRF11, ITSA4");
     expect(noticeText({ code: "no_targets" }, [], shown)).toContain("metas");
+  });
+
+  it("cesta: a parte que não compra diz a classe, a parte, o motivo e para onde foi", () => {
+    const moved = (reason: "no_member_in_portfolio" | "price_above_part" | "members_cannot_receive", symbols: string[], to: AssetClass[]) =>
+      nbsp(
+        noticeText(
+          {
+            code: "basket_part_moved",
+            asset_class: "intl_stocks",
+            amount: 464.8,
+            reason,
+            symbols,
+            unit_price: reason === "price_above_part" ? 761.74 : null,
+            to,
+          },
+          [],
+          shown,
+        ),
+      );
+    expect(moved("price_above_part", ["TECX"], ["br_stocks", "br_reits"])).toBe(
+      "Ações Internacionais: a parte de R$ 464,80 não compra nada — TECX custa R$ 761,74, mais que os R$ 464,80 da classe. O valor foi para Ações Nacionais e Fundos Imobiliários, na mesma proporção entre elas.",
+    );
+    expect(moved("no_member_in_portfolio", [], ["br_stocks"])).toBe(
+      "Ações Internacionais: a parte de R$ 464,80 não compra nada — nenhum membro da cesta está na sua carteira. O valor foi para Ações Nacionais.",
+    );
+    expect(moved("members_cannot_receive", ["TECX", "OUTR"], [])).toBe(
+      "Ações Internacionais: a parte de R$ 464,80 não compra nada — TECX e OUTR não recebem neste aporte (veja os outros avisos). Nenhuma outra classe da cesta compra, e o valor ficou de fora do aporte.",
+    );
+    expect(moved("members_cannot_receive", ["TECX"], ["br_reits"])).toContain("TECX não recebe neste aporte");
+    expect(moved("price_above_part", [], ["br_reits"])).toContain("o membro mais barato custa R$ 761,74");
   });
 
   it("nota negativa: o ativo fica fora pela nota, e a classe só com negativas diz o motivo próprio", () => {

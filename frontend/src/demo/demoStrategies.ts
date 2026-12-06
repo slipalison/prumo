@@ -68,8 +68,8 @@ export function demoPlanWithStrategy(base: Plan, strategy: StrategyChoice | unde
 }
 
 /** O mesmo valor em cada caminho na demonstração (o painel do fim do plano no Aportar). */
-export function demoPathPlans(base: Plan, mix: StrategyClassShare[] | null): PathPlans {
-  return pathPlans(base, mix, planAssetsOf(getDb()));
+export function demoPathPlans(base: Plan, mix: StrategyClassShare[] | null, basket: StrategyClassShare[] | null = null): PathPlans {
+  return pathPlans(base, mix, planAssetsOf(getDb()), basket);
 }
 
 export const demoStrategiesHandlers: HttpHandler[] = [

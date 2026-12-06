@@ -560,7 +560,12 @@ async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
     informs_only(&reply.text);
     assert_eq!(reply.body["amount"], 1500.0);
     let paths = reply.body["paths"].as_array().unwrap();
-    assert_eq!(paths.len(), 4, "{}", reply.text);
+    // Balanceado, um direcionado por classe e a cesta (sem o mercado lido, a
+    // cesta não tem membro: não investe nada, e o valor fica sem destino).
+    assert_eq!(paths.len(), 5, "{}", reply.text);
+    assert_eq!(paths[4]["strategy"]["kind"], "basket");
+    assert_eq!(paths[4]["goal_effect"]["invested"], 0.0);
+    assert_eq!(paths[4]["goal_effect"]["unallocated"], 1500.0);
     assert_eq!(paths[0]["strategy"]["kind"], "balanced");
     assert_eq!(
         paths[1]["strategy"]["classes"][0]["asset_class"],
@@ -594,9 +599,10 @@ async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(mixed.status, StatusCode::OK, "{}", mixed.text);
     let list = mixed.body["paths"].as_array().unwrap();
-    assert_eq!(list.len(), 5);
-    assert_eq!(list[4]["custom"], true);
-    assert_eq!(list[4]["strategy"]["classes"][1]["share"], 40.0);
+    assert_eq!(list.len(), 6);
+    assert_eq!(list[4]["strategy"]["kind"], "basket");
+    assert_eq!(list[5]["custom"], true);
+    assert_eq!(list[5]["strategy"]["classes"][1]["share"], 40.0);
     for (body, code) in [
         (json!({ "amount": -1 }), "validation_failed"),
         (

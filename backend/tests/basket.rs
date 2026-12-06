@@ -357,7 +357,9 @@ async fn the_basket_by_your_criteria() {
     the_same_symbol_measures_the_same_inside_and_outside(&db, &dir).await;
     the_whole_ruler_of_a_class(&db, &dir, rules.len()).await;
     an_outsider_never_receives_money(&db, &dir).await;
+    a_class_that_buys_nothing_passes_its_part(&db, &dir).await;
     the_basket_path(&db, &dir).await;
+    the_basket_among_the_paths(&db, &dir).await;
     your_criteria_in_the_screener(&db, &dir).await;
     the_basket_settings(&db, &dir).await;
     the_criteria_sheets(&db, &dir).await;
@@ -602,6 +604,138 @@ async fn an_outsider_never_receives_money(db: &Database, dir: &tempfile_dir::Dir
     )
     .await;
     assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+}
+
+/// A parte de uma classe que não compra nenhum membro da carteira passa para
+/// as outras classes da cesta, com o aviso (classe, parte, motivo e destino);
+/// se nenhuma compra, fica de fora, com um aviso por classe.
+async fn a_class_that_buys_nothing_passes_its_part(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = holder(db, dir, "cesta-parte@prumo.test").await;
+    let plan_of = |reits: &str, fixed: &str| {
+        json!({ "amount": 2000, "strategy": { "kind": "basket", "objective_id": id,
+                "classes": [{ "asset_class": "br_reits", "share": reits },
+                            { "asset_class": "fixed_income", "share": fixed }] } })
+    };
+    // Renda Fixa não tem membro da cesta na carteira (o Tesouro Selic não tem
+    // régua): os R$ 1.000 dela vão para os FIIs, e a KNRI11 (R$ 142) leva 14
+    // cotas em vez de 7, sem os R$ 1.000 sem destino.
+    let plan = post(&app.router, "/api/v1/plans", plan_of("50", "50")).await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    informs_only(&plan.text);
+    let notice = plan.body["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["code"] == "basket_part_moved")
+        .unwrap_or_else(|| panic!("sem aviso: {}", plan.text));
+    assert_eq!(notice["asset_class"], "fixed_income");
+    assert_eq!(notice["amount"], 1000.0);
+    assert_eq!(notice["reason"], "no_member_in_portfolio");
+    assert_eq!(notice["to"], json!(["br_reits"]));
+    assert!(!plan.body["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["code"] == "class_blocked"));
+    assert_eq!(plan.body["invested"], 1988.0);
+    assert_eq!(plan.body["change"], 12.0);
+    assert_eq!(plan.body["unallocated"], 0.0);
+    assert_eq!(plan.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(plan.body["items"][0]["symbol"], "KNRI11");
+
+    // R$ 100 dos FIIs não compram uma KNRI11 e Renda Fixa não tem membro:
+    // nenhuma classe compra, e cada uma diz por quê.
+    let none = post(&app.router, "/api/v1/plans", plan_of("5", "95")).await;
+    assert_eq!(none.status, StatusCode::OK, "{}", none.text);
+    assert!(none.body["items"].as_array().unwrap().is_empty());
+    let moved: Vec<&Value> = none.body["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "basket_part_moved")
+        .collect();
+    assert_eq!(moved.len(), 2, "{}", none.text);
+    let reits = moved
+        .iter()
+        .find(|n| n["asset_class"] == "br_reits")
+        .unwrap();
+    assert_eq!(reits["reason"], "price_above_part");
+    assert_eq!(reits["symbols"], json!(["KNRI11"]));
+    assert_eq!(reits["unit_price"], 142.0);
+    assert_eq!(reits["amount"], 100.0);
+    assert!(moved.iter().all(|n| n["to"] == json!([])));
+}
+
+/// A cesta é um caminho do "O mesmo valor em cada caminho": com as classes
+/// que servem à cesta (pela meta) ou as do seletor, antes do sob medida, e
+/// só os membros da carteira recebem.
+async fn the_basket_among_the_paths(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = holder(db, dir, "cesta-caminhos@prumo.test").await;
+    let reply = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 2000 }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    informs_only(&reply.text);
+    let paths = reply.body["paths"].as_array().unwrap();
+    let kinds: Vec<&str> = paths
+        .iter()
+        .map(|p| p["strategy"]["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds.first(), Some(&"balanced"));
+    assert_eq!(kinds.last(), Some(&"basket"), "{kinds:?}");
+    let basket = paths.last().unwrap();
+    assert_eq!(
+        basket["strategy"]["classes"],
+        json!([{ "asset_class": "br_reits", "share": 100.0 }])
+    );
+    assert_eq!(basket["custom"], false);
+    let effect = &basket["goal_effect"];
+    // Só a KNRI11 (da carteira) recebe: 14 cotas de R$ 142.
+    assert_eq!(effect["invested"], 1988.0);
+    for class in effect["classes"].as_array().unwrap() {
+        let added = class["added"].as_f64().unwrap();
+        assert!(
+            class["asset_class"] == "br_reits" || added == 0.0,
+            "{class}"
+        );
+    }
+    assert!(effect["income_added"].as_f64().unwrap() >= 0.0);
+
+    // As classes do seletor e o objetivo; a cesta vem antes do sob medida.
+    let chosen = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 2000, "objective_id": id,
+                "basket": [{ "asset_class": "br_reits", "share": "50" },
+                           { "asset_class": "fixed_income", "share": "50" }],
+                "mix": [{ "asset_class": "br_reits", "share": "60" },
+                        { "asset_class": "fixed_income", "share": "40" }] }),
+    )
+    .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+    let paths = chosen.body["paths"].as_array().unwrap();
+    let at = paths
+        .iter()
+        .position(|p| p["strategy"]["kind"] == "basket")
+        .unwrap();
+    assert_eq!(paths[at + 1]["custom"], true, "{}", chosen.text);
+    assert_eq!(
+        paths[at]["strategy"]["classes"].as_array().unwrap().len(),
+        2
+    );
+    // Renda Fixa sem membro: a parte dela foi para os FIIs também aqui.
+    assert_eq!(paths[at]["goal_effect"]["invested"], 1988.0);
+
+    let stranger = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 2000, "objective_id": Uuid::new_v4() }),
+    )
+    .await;
+    assert_eq!(stranger.status, StatusCode::NOT_FOUND);
 }
 
 /// O caminho (c) ao lado dos outros: o cenário conta os membros de fora, a

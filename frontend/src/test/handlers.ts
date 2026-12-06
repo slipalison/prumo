@@ -679,8 +679,8 @@ const handlers = [
 
   // O mesmo valor em cada caminho (o painel do fim do plano no Aportar).
   http.post("/api/v1/plans/paths", async ({ request }) => {
-    const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
-    return HttpResponse.json(pathPlans(samplePlan(amount), mix ?? null, planAssetsOf(dbOf(request))));
+    const { amount, mix, basket } = (await request.json()) as { amount: number; mix?: StrategyClassShare[]; basket?: StrategyClassShare[] };
+    return HttpResponse.json(pathPlans(samplePlan(amount), mix ?? null, planAssetsOf(dbOf(request)), basket ?? null));
   }),
 
   http.post("/api/v1/contributions", async ({ request }) => {

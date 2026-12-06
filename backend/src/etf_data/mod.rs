@@ -187,6 +187,15 @@ pub struct RoundReport {
     pub medians: bool,
 }
 
+/// O passo da volta que falhou no banco vai para o log e conta em
+/// `failures`; a volta segue.
+fn alone(report: &mut RoundReport, step: &'static str, result: Result<(), StoreError>) {
+    if let Err(error) = result {
+        report.failures += 1;
+        tracing::error!(error = %error, step, "ETF: passo da volta falhou; os outros seguem");
+    }
+}
+
 /// Os endereços das fontes (trocados nos testes por um servidor falso).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EtfBases {
@@ -271,21 +280,42 @@ impl EtfDataService {
         result
     }
 
+    /// Os passos da volta, cada um falhando sozinho: um erro do banco num
+    /// passo vai para o log e conta em `failures`, e os outros seguem (a
+    /// lista da B3 não espera o registro da CVM).
     async fn round_locked(&self, now: OffsetDateTime) -> Result<RoundReport, StoreError> {
         let mut report = RoundReport::default();
         if !self.enabled {
-            self.sec_round(now, &mut report).await?;
+            let sec = self.sec_round(now, &mut report).await;
+            alone(&mut report, "sec", sec);
             return Ok(report);
         }
         let mut cvm_budget = CVM_PER_ROUND;
-        self.cvm_registry(now, &mut report, &mut cvm_budget).await?;
-        self.cvm_portfolio(now, &mut report, &mut cvm_budget)
-            .await?;
-        self.cvm_ledger(now, &mut report, &mut cvm_budget).await?;
-        self.b3_list(now, &mut report).await?;
-        self.b3_details(now, &mut report).await?;
-        self.price_tracking(now, &mut report).await?;
-        self.sec_round(now, &mut report).await?;
+        let step = self.cvm_registry(now, &mut report, &mut cvm_budget).await;
+        alone(&mut report, "cvm_registry", step);
+        let step = self.cvm_portfolio(now, &mut report, &mut cvm_budget).await;
+        alone(&mut report, "cvm_portfolio", step);
+        let step = self.cvm_ledger(now, &mut report, &mut cvm_budget).await;
+        alone(&mut report, "cvm_ledger", step);
+        let step = self.b3_list(now, &mut report).await;
+        alone(&mut report, "b3_list", step);
+        let step = self.b3_details(now, &mut report).await;
+        alone(&mut report, "b3_details", step);
+        let step = self.price_tracking(now, &mut report).await;
+        alone(&mut report, "price_tracking", step);
+        let step = self.sec_round(now, &mut report).await;
+        alone(&mut report, "sec", step);
+        let step = self.medians(now, &mut report).await;
+        alone(&mut report, "medians", step);
+        Ok(report)
+    }
+
+    /// As medianas do universo, quando chegou dado novo ou ainda não há.
+    async fn medians(
+        &self,
+        now: OffsetDateTime,
+        report: &mut RoundReport,
+    ) -> Result<(), StoreError> {
         if report.sources_read > 0
             || report.tracking > 0
             || self.store.etf_medians().await?.is_empty()
@@ -296,7 +326,7 @@ impl EtfDataService {
                 report.medians = true;
             }
         }
-        Ok(report)
+        Ok(())
     }
 
     /// A volta periódica, até o processo encerrar (a primeira na hora).
@@ -1009,6 +1039,16 @@ impl PriceSources for CachedIndexes {
 mod tests {
     use super::*;
     use time::macros::{date, datetime};
+
+    #[test]
+    fn a_step_that_fails_in_the_database_counts_and_the_round_goes_on() {
+        let mut report = RoundReport::default();
+        alone(&mut report, "b3_list", Ok(()));
+        assert_eq!(report, RoundReport::default());
+        alone(&mut report, "cvm_registry", Err(StoreError::NotFound));
+        alone(&mut report, "b3_list", Ok(()));
+        assert_eq!(report.failures, 1);
+    }
 
     #[test]
     fn months_and_quarters_go_back_from_today() {

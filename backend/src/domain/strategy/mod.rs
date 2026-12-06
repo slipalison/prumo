@@ -21,6 +21,7 @@
 //! divisão do balanceado muda com `x`.
 
 pub mod basket;
+mod basket_plan;
 pub mod distance;
 pub mod need;
 pub mod timeline;
@@ -178,16 +179,23 @@ fn only(class: AssetClass) -> Targets {
     t
 }
 
-/// As partes em reais de `amount` (para baixo no centavo; a última classe
-/// leva o que sobra dos centavos).
+/// As partes em reais de `amount`, na proporção das partes dadas (que somam
+/// 100 no direcionado; na cesta, depois que uma classe sai, menos): para
+/// baixo no centavo, e a última classe leva o que sobra dos centavos.
 fn split(amount: Decimal, shares: &[ClassShare]) -> Vec<Decimal> {
+    let total: Decimal = shares.iter().map(|s| s.share).sum();
+    let total = if total > Decimal::ZERO {
+        total
+    } else {
+        HUNDRED
+    };
     let mut out = Vec::with_capacity(shares.len());
     let mut given = Decimal::ZERO;
     for (i, share) in shares.iter().enumerate() {
         let part = if i + 1 == shares.len() {
             amount - given
         } else {
-            (amount * share.share / HUNDRED)
+            (amount * share.share / total)
                 .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToZero)
         };
         given += part;
@@ -510,33 +518,35 @@ impl Book {
         match strategy {
             Strategy::Balanced => plan(amount, self.targets, &self.holdings, self.limits),
             Strategy::Directed(shares) => self.directed_plan(amount, shares),
-            Strategy::Basket(mix) => {
-                let chosen: Vec<AssetClass> = mix.shares.iter().map(|s| s.asset_class).collect();
-                let mut only_members = self.clone();
-                for (i, h) in only_members.holdings.iter_mut().enumerate() {
-                    if chosen.contains(&h.asset_class) && !mix.members.contains(&i) {
-                        h.excluded = true;
-                    }
-                }
-                only_members.directed_plan(amount, &mix.shares)
-            }
+            Strategy::Basket(mix) => self.basket_plan(amount, mix),
         }
     }
 
     fn directed_plan(&self, amount: Decimal, shares: &[ClassShare]) -> Plan {
-        let amount = amount
-            .max(Decimal::ZERO)
-            .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToZero);
+        let amount = cents(amount);
         let parts = split(amount, shares);
         let chosen: Vec<AssetClass> = shares.iter().map(|s| s.asset_class).collect();
+        let by_class: Vec<(AssetClass, Decimal)> = chosen.iter().copied().zip(parts).collect();
+        self.parts_plan(amount, &by_class, &chosen)
+    }
+
+    /// Soma os planos de cada classe (a meta só dela e a parte dela), com as
+    /// classes lidas contra a meta de verdade da carteira. Os avisos de ativo
+    /// ficam os das classes `chosen`.
+    fn parts_plan(
+        &self,
+        amount: Decimal,
+        parts: &[(AssetClass, Decimal)],
+        chosen: &[AssetClass],
+    ) -> Plan {
         let at_rest = plan(Decimal::ZERO, self.targets, &self.holdings, self.limits);
         let mut items = Vec::new();
         let (mut invested, mut change, mut unallocated) =
             (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
         let mut notices: Vec<Notice> = Vec::new();
         let mut asset_notices: Vec<Notice> = Vec::new();
-        for (share, part) in shares.iter().zip(&parts) {
-            let p = plan(*part, only(share.asset_class), &self.holdings, self.limits);
+        for (class, part) in parts {
+            let p = plan(*part, only(*class), &self.holdings, self.limits);
             invested += p.invested;
             change += p.change;
             unallocated += p.unallocated;
@@ -547,7 +557,7 @@ impl Book {
                         asset_class,
                         reason,
                         ..
-                    } if asset_class == share.asset_class => notices.push(Notice::ClassBlocked {
+                    } if asset_class == *class => notices.push(Notice::ClassBlocked {
                         asset_class,
                         amount: *part,
                         reason,
@@ -559,7 +569,7 @@ impl Book {
                         amount: stuck,
                     } => merge_limit(&mut notices, max_percent, assets, stuck),
                     other => {
-                        if let Some(kept) = self.only_in(other, &chosen) {
+                        if let Some(kept) = self.only_in(other, chosen) {
                             if !asset_notices.contains(&kept) {
                                 asset_notices.push(kept);
                             }
@@ -685,6 +695,13 @@ fn merge_limit(
         assets,
         amount: stuck,
     });
+}
+
+/// O aporte do plano: sem negativo, para baixo no centavo.
+fn cents(amount: Decimal) -> Decimal {
+    amount
+        .max(Decimal::ZERO)
+        .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToZero)
 }
 
 /// As partes de um aporte contínuo, sem arredondar (para a busca do capital).

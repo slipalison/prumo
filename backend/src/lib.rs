@@ -448,6 +448,11 @@ fn spawn_cvm_and_b3(
         .with_fundamentals(Arc::clone(fundamentals)),
     )
     .spawn(market::CHECK_EVERY);
+    // A renda por cota do universo (ações, units, FIIs e ETFs da B3 fora da
+    // carteira): só o banco, quando o dado que ela lê muda; a primeira volta
+    // é na subida.
+    Arc::new(market::income::IncomeTask::new(background.clone()))
+        .spawn(market::income::CHECK_EVERY);
     // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
     // DFP) e dos FIIs (Fundos.NET).
     Arc::new(AgendaService::new(

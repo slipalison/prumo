@@ -512,6 +512,7 @@ export function assetCriteriaOf(seed: CandidateSeed): AssetCriteria {
     reason: null,
     items,
     computed_at: "2026-12-04T23:00:00Z",
+    off_class: null,
   };
 }
 

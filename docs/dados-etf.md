@@ -58,7 +58,10 @@ respondem em branco com `sec_disabled`.
 
 Cada fonte falha sozinha: o erro fica em `etf_sources.last_error` (no N-PORT,
 `sec_nport.last_error`), o dado gravado continua valendo e as outras fontes
-seguem. Arquivo que falhou espera 20 h para a nova tentativa (é também como o
+seguem. Um erro do banco num passo da volta (registro da CVM, carteira,
+balancete, lista e detalhe da B3, distância para o índice, SEC, medianas) vai
+para o log e conta em `failures`, e os passos seguintes rodam do mesmo jeito
+(desde 2026-12-06; antes ele interrompia a volta inteira). Arquivo que falhou espera 20 h para a nova tentativa (é também como o
 mês ainda não publicado é tratado): `attempted_at` é gravado na falha, não na
 reserva.
 
@@ -142,7 +145,9 @@ continua mensal (os sem CNPJ, diário).
   regra, como o mesmo ETF cadastrado sem escolha de tipo (teste
   `tests/etf_universe.rs`). Os de carteira continuam com a tarefa de 10
   minutos.
-- **Renda por cota** (`market/income.rs`, `refresh_etfs`): as cinco janelas do
+- **Renda por cota** (`market/income.rs`, `refresh_etfs`, na tarefa da renda
+  por cota do universo, que refaz quando a lista, o dado de ETF ou o
+  histórico mudam; ver [mercado.md](mercado.md#a-renda-por-cota-do-universo)): as cinco janelas do
   histórico do Yahoo (`XXXX11.SA`), com o IR retido na distribuição: 15% no
   ETF de renda variável e 25% (marca `etf_tax_by_duration`) no de renda
   fixa, o mesmo fator da carteira (`TaxOrigin::b3_etf`; fontes em

@@ -47,6 +47,37 @@ function limitText(notice: Extract<PlanNotice, { code: "concentration_limit" }>,
     : `${lead}; o que passaria foi para os outros ativos da classe.`;
 }
 
+function partReasonText(notice: Extract<PlanNotice, { code: "basket_part_moved" }>, money: Money): string {
+  switch (notice.reason) {
+    case "no_member_in_portfolio":
+      return "nenhum membro da cesta está na sua carteira";
+    case "price_above_part": {
+      const symbol = notice.symbols[0] ?? "o membro mais barato";
+      const price = notice.unit_price === null ? "mais" : money.brl(notice.unit_price);
+      return `${symbol} custa ${price}, mais que os ${money.brl(notice.amount)} da classe`;
+    }
+    case "members_cannot_receive": {
+      const verb = notice.symbols.length === 1 ? "não recebe" : "não recebem";
+      return `${joinNames(notice.symbols)} ${verb} neste aporte (veja os outros avisos)`;
+    }
+  }
+}
+
+/**
+ * Na cesta, a parte que não compra: a classe, a parte em reais, o motivo e
+ * para onde o valor foi.
+ */
+function partMovedText(notice: Extract<PlanNotice, { code: "basket_part_moved" }>, money: Money): string {
+  const lead = `${CLASS_META[notice.asset_class].label}: a parte de ${money.brl(notice.amount)} não compra nada`;
+  const reason = partReasonText(notice, money);
+  if (notice.to.length === 0) {
+    return `${lead} — ${reason}. Nenhuma outra classe da cesta compra, e o valor ficou de fora do aporte.`;
+  }
+  const names = joinNames(notice.to.map((c) => CLASS_META[c].label));
+  const share = notice.to.length > 1 ? ", na mesma proporção entre elas" : "";
+  return `${lead} — ${reason}. O valor foi para ${names}${share}.`;
+}
+
 /** O aviso do plano em uma frase que diz o que fazer. */
 export function noticeText(notice: PlanNotice, assets: Asset[], money: Money): string {
   switch (notice.code) {
@@ -77,6 +108,8 @@ export function noticeText(notice: PlanNotice, assets: Asset[], money: Money): s
       return `${notice.symbol} fica fora deste aporte: o teto ${methodPhrase(notice.method)} está sem valor hoje (${GAP_TEXT[notice.reason]}). Troque o teto ou escolha Sem teto.`;
     case "concentration_limit":
       return limitText(notice, money);
+    case "basket_part_moved":
+      return partMovedText(notice, money);
   }
 }
 

@@ -320,7 +320,7 @@ async fn class_data(
     };
     let outside_etfs: Vec<String> = etfs
         .values()
-        .filter(|e| e.class == class && !held_symbols.contains(&e.paper.symbol))
+        .filter(|e| e.in_class(class) && !held_symbols.contains(&e.paper.symbol))
         .map(|e| e.paper.symbol.clone())
         .collect();
     let etf_market = if outside_etfs.is_empty() {
@@ -511,7 +511,7 @@ fn universe_rows(
 fn etf_rows(inputs: &Inputs<'_>, data: &ClassData, class: AssetClass, held: &[String]) -> Vec<Row> {
     data.etfs
         .values()
-        .filter(|e| e.class == class && !held.contains(&e.paper.symbol))
+        .filter(|e| e.in_class(class) && !held.contains(&e.paper.symbol))
         .map(|etf| {
             let symbol = &etf.paper.symbol;
             let measured = etf

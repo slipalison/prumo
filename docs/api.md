@@ -1293,7 +1293,20 @@ Calcula, não grava.
     `asset_ids`, na mesma ordem) chegaram no limite, e o que iria para eles
     foi para os outros ativos da classe ou para outras classes; `amount` é o
     que ficou sem destino por causa do limite (0 quando tudo coube).
-    `{ "code": "concentration_limit", "max_percent": 15.0, "asset_ids": ["…"], "symbols": ["XPTO3"], "amount": 0 }`.
+    `{ "code": "concentration_limit", "max_percent": 15.0, "asset_ids": ["…"], "symbols": ["XPTO3"], "amount": 0 }`;
+  - `basket_part_moved`, só na cesta: a parte `amount` de `asset_class` não
+    compra nenhum membro da carteira e passou para as classes `to`, na
+    proporção delas (`to` vazio: nenhuma classe da cesta compra e o valor
+    ficou de fora). `reason` pode ser:
+    - `no_member_in_portfolio`;
+    - `price_above_part`, com `symbols` = o membro mais barato e `unit_price`
+      = o preço de uma unidade dele;
+    - `members_cannot_receive`, com `symbols` = os membros da carteira na
+      classe.
+
+    Substitui o `class_blocked` da classe. Ver
+    [`estrategias.md`](estrategias.md), "A parte que não compra".
+    `{ "code": "basket_part_moved", "asset_class": "intl_stocks", "amount": 464.8, "reason": "price_above_part", "symbols": ["TECX"], "unit_price": 761.74, "to": ["br_stocks", "br_reits"] }`.
 
 O algoritmo está em [`alocacao.md`](alocacao.md).
 
@@ -5897,11 +5910,17 @@ cada caminho" do Aportar). Não grava nada; "Todas" responde
 `422 portfolio_required`.
 
 ```json
-{ "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 }, { "asset_class": "br_stocks", "share": 40 }] }
+{ "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 }, { "asset_class": "br_stocks", "share": 40 }],
+  "basket": [{ "asset_class": "br_reits", "share": 100 }], "objective_id": "…" }
 ```
 
 - `amount`: de 0 a 10^15 (fora disso, `422 validation_failed`).
 - `mix`: opcional, o direcionado sob medida, validado como a estratégia.
+- `basket`: opcional, as classes da cesta (validadas como a estratégia). Sem
+  ele, as classes que servem à cesta e têm meta ou valor, pela meta. Sem
+  nenhuma, não há linha da cesta.
+- `objective_id`: opcional, o objetivo do aporte. Num objetivo de renda, a
+  cesta tira quem parou de pagar. Objetivo de outra pessoa: `404`.
 
 ```json
 {
@@ -5916,8 +5935,9 @@ cada caminho" do Aportar). Não grava nada; "Todas" responde
 ```
 
 - `paths`: na ordem do quadro de Estratégias. Primeiro o balanceado, depois um
-  direcionado por classe com meta ou valor e, com `mix`, o sob medida
-  (`custom: true`). Cada `goal_effect` é o de `POST /plans` com aquela
+  direcionado por classe com meta ou valor, a cesta (`kind: "basket"`, só os
+  membros da carteira recebem, com a regra da parte que não compra) e, com
+  `mix`, o sob medida (`custom: true`). Cada `goal_effect` é o de `POST /plans` com aquela
   estratégia e o mesmo valor (cotas inteiras): investido, distância depois,
   veredito e a renda que entra nas duas bases.
 
@@ -6130,6 +6150,12 @@ da régua.
 ```
 
 `placement` é `yes`, `no`, `no_data` ou `out_of_scale`.
+
+`off_class`, só no ETF da lista da B3 que não cabe em classe nenhuma:
+`precious_metal` (ouro, prata), `commodity` (futuro de boi gordo, milho,
+petróleo) ou `currency` (dólar). Ele fica fora da cesta e da régua das
+classes, e `asset_class` é a do questionário (a que o nome daria). Ausente no
+resto. Ver [`estrategias.md`](estrategias.md#o-etf-da-b3-na-régua).
 
 ## Ganhar de um índice
 

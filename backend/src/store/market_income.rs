@@ -337,7 +337,91 @@ fn fit_ratio(value: Decimal) -> Decimal {
     value.clamp(Decimal::ZERO, Decimal::ONE).round_dp(6)
 }
 
+/// A última rodada da renda por cota do universo (`market_income_runs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomeRun {
+    /// A impressão do dado com que ela rodou.
+    pub fingerprint: String,
+    pub computed_at: OffsetDateTime,
+    /// Quantas linhas gravou (ações, units, FIIs e ETFs da B3).
+    pub rows: i32,
+}
+
 impl Store {
+    /// A última rodada da renda por cota do universo; `None` se nunca rodou
+    /// (o banco logo depois do deploy que criou `market_income_runs`).
+    pub async fn market_income_run(&self) -> Result<Option<IncomeRun>, StoreError> {
+        let row: Option<(String, OffsetDateTime, i32)> = sqlx::query_as(
+            "select fingerprint, computed_at, row_count from market_income_runs where id",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(fingerprint, computed_at, rows)| IncomeRun {
+            fingerprint,
+            computed_at,
+            rows,
+        }))
+    }
+
+    /// Grava a rodada que terminou.
+    pub async fn finish_market_income_run(&self, run: &IncomeRun) -> Result<(), StoreError> {
+        sqlx::query(
+            "insert into market_income_runs (id, fingerprint, computed_at, row_count)
+             values (true, $1, $2, $3)
+             on conflict (id) do update
+                set fingerprint = excluded.fingerprint, computed_at = excluded.computed_at,
+                    row_count = excluded.row_count",
+        )
+        .bind(&run.fingerprint)
+        .bind(run.computed_at)
+        .bind(run.rows)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Quantas linhas da B3 (ações, units, FIIs e ETFs) `market_income` tem.
+    pub async fn b3_market_income_rows(&self) -> Result<i64, StoreError> {
+        let (count,): (i64,) =
+            sqlx::query_as("select count(*) from market_income where market = 'b3'")
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(count)
+    }
+
+    /// Uma impressão **do conteúdo** do que a renda por cota do universo lê:
+    /// os papéis da tabela do rastreador, os anúncios da B3 (em dinheiro e em
+    /// ações), quantos emissores a B3 já leu, o histórico do Yahoo (a soma, a
+    /// contagem e a data mais nova dos proventos, os papéis lidos e os que o
+    /// provedor não tem) e o dado dos ETFs da B3
+    /// (`Store::etf_universe_fingerprint`). Uma releitura que não trouxe nada
+    /// novo não muda a impressão; o dia entra pela tarefa (as janelas andam com
+    /// ele).
+    pub async fn market_income_fingerprint(&self) -> Result<String, StoreError> {
+        let etf = self.etf_universe_fingerprint().await?;
+        let (print,): (Option<String>,) = sqlx::query_as(
+            "select concat_ws('|',
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', symbol, kind, isin), ',' order by symbol), ''))
+                   from market_screen),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', isin, record_date, label, rate, pay_date),
+                    ',' order by isin, record_date, label, rate, pay_date), ''))
+                   from market_dividends),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', isin, record_date, label, factor, approved_on),
+                    ',' order by isin, record_date, label, factor, approved_on), ''))
+                   from market_stock_events),
+                (select count(*)::text from market_issuers where fetched_at is not null),
+                (select concat_ws(':', count(*), sum(amount), max(ex_date)) from dividend_history),
+                (select count(*)::text from dividend_fetches),
+                (select md5(coalesce(string_agg(symbol, ',' order by symbol), ''))
+                   from dividend_misses))",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(format!("{}|{etf}", print.unwrap_or_default()))
+    }
     /// Troca, numa transação, as linhas de `market_income` do `market` com
     /// tipo em `kinds` pelas de `rows`: o papel que saiu do universo sai daqui
     /// junto, e quem lê no meio vê a troca inteira ou nada. Linhas de outro

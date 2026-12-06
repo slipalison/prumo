@@ -221,5 +221,6 @@ export function assetCriteriaOf(data: WireAssetCriteria): AssetCriteria {
     reason: null,
     items: data.questions.map(itemOf),
     computed_at: latest(data.questions),
+    off_class: data.off_class ?? null,
   };
 }

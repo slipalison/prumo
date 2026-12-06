@@ -2964,10 +2964,11 @@ Na tela **Aportar**, antes do "Calcular":
   da meta: de 35,76 para 35,04 p.p."), a linha de como a classe se move e o
   "Aporte de volta à meta". A folha de registro diz o caminho gravado.
 - **"O mesmo valor em cada caminho"** (no fim do plano, depois de "Seus
-  objetivos"; `POST /plans/paths`, uma chamada com o valor do plano e o sob
-  medida do seletor, se houver): título "Com R$ 6.000,00, 2 dos 5 caminhos
-  aproximam a carteira da meta." e uma linha por caminho, na ordem do quadro
-  de Estratégias, com Investido · Distância depois (o número e a palavra,
+  objetivos"; `POST /plans/paths`, uma chamada com o valor do plano, o sob
+  medida do seletor, se houver, e as classes da cesta, se ela está no
+  seletor): título "Com R$ 6.000,00, 2 dos 5 caminhos aproximam a carteira
+  da meta." e uma linha por caminho, na ordem do quadro de Estratégias, com a
+  cesta antes do sob medida (etiqueta "só os da carteira recebem"), com Investido · Distância depois (o número e a palavra,
   "aproxima", "afasta" ou "não muda", nunca seta) · Renda a mais por mês
   (média · 12 meses). Cada linha é um botão: tocar troca o seletor e refaz o
   plano; a do caminho de agora fica marcada (`aria-pressed`, fundo dourado
@@ -3664,6 +3665,7 @@ Erros dizem o que fazer, não o código.
 | 2026-12-01 | Premissas de cada objetivo em uma linha à vista, todas no ⓘ; um "como ler" só para as curvas da página. | 18 linhas de premissa com três objetivos; o mesmo texto de leitura repetido em cada cartão seria ruído (decisão do dono: linha-resumo + ⓘ). |
 | 2026-12-01 | Curva dos objetivos: entra por recorte (não `pathLength`), a faixa é um degradê (mais denso junto ao otimista), o ponto de chegada leva halo e surge quando o traço o alcança; balão pelo `ChartTooltip` e controle deslizante no teclado. | `pathLength` corta a linha com `non-scaling-stroke`; o balão e o teclado só existiam no `LineChart`; a faixa chapada saía num marrom opaco no escuro. |
 | 2026-12-01 | Barra de progresso do objetivo cresce com `chartGrow` e `useEntrance` (em cascata entre os cartões), não mais `SPRING.value` direto. | A mola de largura ignorava "menos movimento"; o cartão entra em cascata (`Reveal`). |
+| 2026-12-06 | Aportar: a cesta entra em "O mesmo valor em cada caminho", com a etiqueta "só os da carteira recebem"; na cesta, o painel Avisos diz a parte de uma classe que não compra, o motivo e para onde o valor foi. | Com R$ 1.000, a cesta mostrava R$ 491,12 de troco sem explicação e não aparecia ao lado dos outros caminhos. |
 | 2026-12-04 | Um campo de prazo só (`DeadlineField`) em Objetivos e Estratégias; o link "Estratégias deste objetivo" no cabeçalho da faixa; a faixa do prazo e o "já basta"/motivo no quadro; "O mesmo valor em cada caminho" no fim do plano do Aportar. | Dois campos com estados diferentes para o mesmo prazo confundiam; o objetivo e os caminhos dele estavam a duas telas sem ligação; traço mudo na célula escondia o porquê; comparar caminhos pedia trocar o seletor um a um. |
 | 2026-12-04 | Objetivos em faixas de largura inteira (quanto falta, quando chega, para chegar no prazo, e se, premissas e avisos); o título da data em reais de hoje, com reais da época ao lado; prazo "só para ver" com "Guardar este prazo". | Em cartões de 340 px, as três perguntas mais a sensibilidade passavam de 1.100 px de altura e cartões de alturas diferentes; a meta com o poder de compra de hoje é a que a pessoa quer dizer (decisões 1, 3 e 5 do dono). |
 | 2026-12-01 | Calculadoras: o resultado é o número, sem caixa dentro do painel (o principal ocupa a linha e tem tamanho de resposta; os de apoio vêm embaixo); os números contam (`CountUp`) e uma barra sob eles se ajusta a cada premissa (`clip-path` + transição de 280 ms); os juros compostos mostram a composição do saldo (o que se pôs × juros, só a proporção escrita). | O dono pediu que a resposta acompanhasse a premissa ao vivo; três cartões afundados dentro do painel eram caixa dentro de caixa. A barra é o "X% da meta" que o número já dizia, desenhada. |

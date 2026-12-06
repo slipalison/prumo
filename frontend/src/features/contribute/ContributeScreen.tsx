@@ -136,6 +136,11 @@ function customMix(params: StrategyParams, pathProblem: string | null): Strategy
   return params.kind === "directed" && params.classes.length > 1 && pathProblem === null ? params.classes : null;
 }
 
+/** As classes da cesta escolhidas no seletor, para a linha da cesta nos caminhos. */
+function basketMix(params: StrategyParams, pathProblem: string | null): StrategyClassShare[] | null {
+  return params.kind === "basket" && pathProblem === null ? params.classes : null;
+}
+
 function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const titleId = useId();
   const inputId = useId();
@@ -402,7 +407,14 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               {...assetActions}
             >
               <PlanObjectives plan={plan} />
-              <SamePaths amount={plan.amount} mix={customMix(path.params, pathProblem)} current={path.params} onPick={(params) => changePath({ ...path, params })} />
+              <SamePaths
+                amount={plan.amount}
+                mix={customMix(path.params, pathProblem)}
+                basket={basketMix(path.params, pathProblem)}
+                objectiveId={path.objectiveId}
+                current={path.params}
+                onPick={(params) => changePath({ ...path, params })}
+              />
             </PlanResult>
           )}
         </AnimatePresence>

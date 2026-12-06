@@ -114,6 +114,40 @@ perguntas respondidas antes de qualquer aporte. O aporte registrado guarda os
 símbolos da cesta do dia. A escolha guarda só as classes, e os membros são
 sempre os de agora.
 
+**A parte que não compra** (regra de 2026-12-06, `domain/strategy/basket_plan.rs`).
+A parte de uma classe da cesta que não compra nenhum membro da carteira passa
+para as outras classes escolhidas da cesta, na proporção delas, e cada uma
+compra pela mesma regra (o motor só naquela classe). A parte não compra
+quando:
+
+- nenhum membro da cesta naquela classe está na carteira (`no_member_in_portfolio`);
+- uma unidade do membro mais barato da carteira custa mais que a parte
+  (`price_above_part`);
+- os membros da carteira não recebem neste aporte, sem nota, acima do teto,
+  sem cotação ou no limite (`members_cannot_receive`, com os avisos de ativo
+  de sempre ao lado).
+
+A conta se repete até toda classe que sobrou comprar. Uma classe que só
+compra depois que outra saiu fica. Se nenhuma classe compra, o valor fica de
+fora, como no direcionado. Cada classe que passou a parte ganha o aviso
+`basket_part_moved` com a classe, a parte em reais, o motivo e para onde o
+valor foi (`to`, vazio quando ficou de fora). Esse aviso substitui o
+`class_blocked` daquela classe. Quem não é membro e quem está fora da carteira
+continuam sem receber.
+
+O balanceado já passava o troco entre as classes (um plano só, com a rodada
+do troco). O direcionado soma um plano por classe e não tem esse caminho: lá
+a classe escolhida que não compra fica com `class_blocked` e o valor fora,
+porque a pessoa pediu aquela divisão.
+
+Exemplo fictício (o caso visto em produção em 06/12/2026, nos testes
+`basket_plan/tests.rs` e `tests/basket.rs`): R$ 1.000 em Ações Nacionais
+46,48%, FIIs 7,04% e Ações Internacionais 46,48%. O único membro da carteira
+em Internacionais custa R$ 761,74, e os outros dois estão fora. Os R$ 464,80
+de Internacionais não compram nada e vão para Ações Nacionais e FIIs na
+proporção 46,48 : 7,04 (R$ 868,46 e R$ 131,54). O troco é só o do
+arredondamento das cotas, e não mais os R$ 491,12 de antes sem explicação.
+
 **Na tela.** As respostas trazem as linhas **pelo ticker**. `rank` é só a
 posição de quem entrou na caminhada. Nada é "recomendado" nem "melhor", não
 há "top N" e a posição não vira medalha nem cor. O Rastreador ganha a coluna
@@ -248,8 +282,10 @@ rendimento são `cut`, `outlier_year` e `sources_disagree`.
 A escolha da fonte e a conta saíram de `strategy.rs` para o domínio
 (`yields::labeled_payouts`, `yields::history_payouts` e `yields::scenario_of`:
 B3 fresca vence, velha cede ao Yahoo, sem Yahoo vale a B3 velha). A carteira
-usa essas funções, e a rodada do mercado também, para gravar a renda por cota
-de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
+usa essas funções, e a tarefa da renda por cota do universo também
+(`market::income::IncomeTask`, que refaz quando o dado que ela lê muda), para
+gravar a renda por cota de cada papel do universo em `market_income` (ver
+`mercado.md`): a régua e a
 cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
 para o papel. Os papéis dos EUA ficam lá **em dólar** (`IncomeMarket::currency`)
 e viram reais na leitura, pelo câmbio do preço do mesmo pedido: com o dólar da
@@ -275,7 +311,25 @@ automáticas e renda por cota calculadas do dado que o Prumo já guarda
   provedor de fora: "S&P/B3 Brazil ESG", "S&P Dividendos Brasil" e "MSCI
   Brazil 25/50" são Ações Nacionais (conferência C-3, teste com os nomes da
   lista pública da B3). O mesmo vale para o índice: "MSCI US Small Cap" não é
-  o SMLL da B3 (C-10).
+  o SMLL da B3 (C-10). Cripto no nome (bitcoin, cripto, ethereum, solana,
+  blockchain) é Criptomoedas também no ETF da lista de renda variável, como
+  no cadastro (`quotes::classify_b3`). HASH11 e QBTC11 (ETF-CRIPTO) são
+  Criptomoedas mesmo com "Nasdaq" ou "exterior" no nome.
+- **Os que não cabem em classe nenhuma** (`OffClass`, regra de 2026-12-06): ETF
+  de ouro ou prata (físico, à vista ou futuro, LBMA), de futuro de commodity
+  (boi gordo, milho, soja, café, petróleo) ou de moeda (dólar, cambial). Não
+  é ação, FII, renda fixa nem cripto, e o Prumo não tem classe de metal,
+  commodity nem moeda. Por isso fica fora da cesta e da régua de todas as
+  classes, mesmo com "B3" ou "exterior" no nome. Antes, GOLB11 e GOLX11
+  apareciam em Ações Nacionais e GOLD11 em Ações Internacionais. O motivo
+  aparece onde o papel aparece: a ficha "Seus critérios" da Página do ativo
+  (`off_class`). A ficha mede pela régua de ETF da classe que o nome daria.
+  "Commodities" sozinho não tira: o índice de ações de empresas de
+  commodities do Brasil é ação. Renda fixa e cripto vêm antes: o ETF-CRIPTO
+  de ouro e bitcoin é Criptomoedas. Teste com os nomes da lista pública da B3
+  (`domain/questionnaire.rs`, `gold_commodity_and_currency_etfs_fit_no_class`).
+  A pessoa que tem um desses na carteira escolheu a classe dele, e ali ele
+  continua.
 - **O questionário**: o do mesmo ETF cadastrado nessa classe sem escolha de
   tipo (o de ETF com o tipo sugerido: amplo, setorial, renda fixa ou cripto,
   mais o complemento internacional na classe de fora). É por ele que as
@@ -361,9 +415,13 @@ faixa no mês a mês nem `goal_effect_path` (x = 0); o quadro mostra o efeito de
 um aporte (`goal_effect_once`). O "e se" fica sem capital em toda taxa.
 
 **O mesmo valor em cada caminho.** `POST /plans/paths` devolve, numa chamada,
-o plano de cada caminho (o balanceado, um direcionado por classe e o sob
-medida) para o mesmo valor, com o efeito na meta da carteira e na renda. É o
-painel do Aportar que compara os caminhos sem trocar o seletor.
+o plano de cada caminho para o mesmo valor, com o efeito na meta da carteira e
+na renda: o balanceado, um direcionado por classe, a cesta pelos seus
+critérios e o sob medida. É o painel do Aportar que compara os caminhos sem
+trocar o seletor. A cesta vem com as classes do seletor ou, sem elas, com as
+que servem à cesta e têm meta ou valor, pela meta, e entra antes do sob medida,
+como no quadro de Estratégias. Nela só os membros da carteira recebem.
+Tocar na linha escolhe a cesta no seletor.
 
 ## A distância da meta da carteira
 

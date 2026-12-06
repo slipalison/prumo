@@ -396,7 +396,22 @@ export type PlanNotice =
       method: CeilingMethod | "manual";
     }
   | { code: "asset_ceiling_unavailable"; asset_id: string; symbol: string; method: CeilingMethod; reason: ReferenceGap }
-  | { code: "concentration_limit"; max_percent: number; asset_ids: string[]; symbols: string[]; amount: number };
+  | { code: "concentration_limit"; max_percent: number; asset_ids: string[]; symbols: string[]; amount: number }
+  | {
+      /** Na cesta: a parte de uma classe que não compra nenhum membro da carteira e para onde foi (`to` vazio: ficou de fora). */
+      code: "basket_part_moved";
+      asset_class: AssetClass;
+      amount: number;
+      reason: BasketPartReason;
+      /** `price_above_part`: o membro mais barato; `members_cannot_receive`: os membros da carteira na classe. */
+      symbols: string[];
+      /** `price_above_part`: o preço de uma unidade dele. */
+      unit_price: number | null;
+      to: AssetClass[];
+    };
+
+/** Por que a parte de uma classe da cesta não compra nada. */
+export type BasketPartReason = "no_member_in_portfolio" | "price_above_part" | "members_cannot_receive";
 
 /** A renda mensal estimada da carteira antes e depois do aporte (estimativa, não extrato). */
 export type PlanIncome = {

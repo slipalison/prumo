@@ -448,13 +448,19 @@ Vistos em calculadoras de rebalanceamento por aí:
 ## Estratégias: o motor com outra meta
 
 As estratégias de aporte ([`estrategias.md`](estrategias.md)) são montadas
-**fora** do motor (`domain/strategy`, `crate::strategy`). O motor ganhou duas
+**fora** do motor (`domain/strategy`, `crate::strategy`). O motor ganhou estas
 mudanças aditivas, e só elas:
 
 - **`Holding.excluded`** ("fora desta estratégia"). O ativo não recebe
   (`BlockReason::Excluded`), mas **ocupa o espaço dele** na classe, como o que
-  está acima do teto, e não gera aviso. Quem usa é a cesta da fase 2. Hoje
-  ninguém é excluído (`excluded: false` em `AssetView::holding`).
+  está acima do teto, e não gera aviso. Quem usa é a cesta da fase 2: quem
+  não é membro e quem está fora da carteira. Fora dela ninguém é excluído
+  (`excluded: false` em `AssetView::holding`).
+- **`Notice::BasketPartMoved`**, só no plano da cesta
+  (`domain/strategy/basket_plan.rs`): a parte de uma classe que não compra
+  nenhum membro da carteira passa para as outras classes da cesta, com o
+  aviso. O motor não muda; a cesta chama `plan()` de novo com as partes
+  refeitas ([`estrategias.md`](estrategias.md), "A parte que não compra").
 - **`desired_allocation(amount, targets, holdings, limits) -> Desired`**: os
   passos 1 a 4 sem o arredondamento das cotas. `per_holding` é o que o motor
   quer pôr em cada ativo, e `unallocated` é o que fica sem destino. É a base do
