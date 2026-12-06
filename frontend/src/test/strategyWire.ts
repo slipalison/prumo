@@ -140,11 +140,18 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | nu
   };
 }
 
+/** Como o servidor manda: o corte negativo (−47), o crescimento positivo. */
+function wirePercent(code: YieldMark["code"], value: number | null): number | null {
+  if (value === null) return null;
+  if (code === "cut") return -value;
+  return code === "grew" ? value : null;
+}
+
 function markOf(mark: YieldMark): ServerMark {
   const value = mark.value ?? null;
   return {
     code: mark.code,
-    percent: mark.code === "cut" || mark.code === "grew" ? value : null,
+    percent: wirePercent(mark.code, value),
     years: mark.code === "short_history" ? value : null,
     window: null,
     amount: mark.code === "amortization_excluded" ? value : null,
