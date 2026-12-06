@@ -194,7 +194,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     rate: useId(),
   };
   const editing = objective !== null;
-  const [sheetKind, setKind] = useState<SheetKind>("net_worth");
+  const [sheetKind, setSheetKind] = useState<SheetKind>("net_worth");
   const kind: ObjectiveKind = sheetKind === "benchmark" ? "net_worth" : sheetKind;
   const [assetClass, setAssetClass] = useState<AssetClass>("br_reits");
   const [mode, setMode] = useState<IncomeMode>("average");
@@ -214,7 +214,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
   useEffect(() => {
     if (!open) return;
     const p = objective?.premises;
-    setKind(objective?.kind ?? "net_worth");
+    setSheetKind(objective?.kind ?? "net_worth");
     setAssetClass(objective?.asset_class ?? "br_reits");
     setMode(objective?.income_mode ?? "average");
     setTarget(objective?.target ?? 0);
@@ -278,7 +278,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     return (
       <Sheet open={open} onClose={onClose} title="Novo objetivo" description={BENCHMARK_SHEET_DESCRIPTION}>
         <div className="asset-form">
-          <KindField id={ids.kind} kind={sheetKind} onChange={setKind} hasIncomeGoal={hasIncomeGoal} />
+          <KindField id={ids.kind} kind={sheetKind} onChange={setSheetKind} hasIncomeGoal={hasIncomeGoal} />
         </div>
         <BenchmarkForm objective={null} onDone={onClose} />
       </Sheet>
@@ -300,7 +300,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           </p>
         ) : (
           <>
-            <KindField id={ids.kind} kind={sheetKind} onChange={setKind} hasIncomeGoal={hasIncomeGoal} />
+            <KindField id={ids.kind} kind={sheetKind} onChange={setSheetKind} hasIncomeGoal={hasIncomeGoal} />
             {kind === "class_value" && (
               <div className="field">
                 <label htmlFor={ids.class} className="field__label">
