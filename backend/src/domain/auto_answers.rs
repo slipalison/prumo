@@ -717,7 +717,8 @@ pub struct FundData {
     pub vacancy_reference: Option<Date>,
     pub nav_per_share: Figure,
     pub nav_reference: Option<Date>,
-    /// O último fechamento (`price_history`).
+    /// O último fechamento: a COTAHIST (`market_quotes`), senão o Yahoo
+    /// (`price_history`).
     pub close: Option<(Date, Decimal)>,
     /// Volume financeiro médio dos últimos 30 pregões (`domain::fund_market`).
     pub liquidity_30: Figure,

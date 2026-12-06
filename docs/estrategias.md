@@ -98,6 +98,16 @@ vem o rendimento".
 As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` ficam para
 a fase 2, porque dependem da régua do universo.
 
+### O mesmo número fora da carteira
+
+A escolha da fonte e a conta saíram de `strategy.rs` para o domínio
+(`yields::labeled_payouts`, `yields::history_payouts` e `yields::scenario_of`:
+B3 fresca vence, velha cede ao Yahoo, sem Yahoo vale a B3 velha). A carteira
+usa essas funções, e a rodada do mercado também, para gravar a renda por cota
+de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
+cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
+para o papel.
+
 ## A capacidade de renda e o dinheiro novo
 
 **O objetivo de renda conta pelo recebido (decisão do dono, 2026-12-04).** O
