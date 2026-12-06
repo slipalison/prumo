@@ -1206,28 +1206,6 @@ mod tests {
     fn liquidity_dividends_and_change() {
         assert_eq!(average_liquidity(&[dec!(100), dec!(50)], 3), Some(dec!(50)));
         assert_eq!(average_liquidity(&[], 0), None);
-    }
-
-    /// Conferência C-5: o FII que negocia R$ 1,3 milhão em 30 dos últimos 41
-    /// pregões tem a liquidez do rastreador (823.333,33), não a média das 30
-    /// linhas que tem (1.300.000,00).
-    #[test]
-    fn the_liquidity_counts_the_market_sessions_with_zero_when_it_did_not_trade() {
-        let sessions: Vec<Date> = (0..30)
-            .map(|i| date!(2026 - 11 - 30) - Duration::days(i))
-            .collect();
-        let traded: Vec<(Date, Decimal)> = (0..41)
-            .filter(|i| i % 4 != 1)
-            .map(|i| (date!(2026 - 11 - 30) - Duration::days(i), dec!(1300000)))
-            .collect();
-        let on_sessions = traded.iter().filter(|(d, _)| sessions.contains(d)).count();
-        assert_eq!(
-            liquidity_over_sessions(&traded, &sessions),
-            Some((dec!(1300000) * Decimal::from(on_sessions) / dec!(30)).round_dp(2))
-        );
-        assert!(liquidity_over_sessions(&traded, &sessions) < Some(dec!(1300000)));
-        assert_eq!(liquidity_over_sessions(&[], &sessions), None);
-        assert_eq!(liquidity_over_sessions(&traded, &[]), None);
         let today = date!(2026 - 11 - 30);
         let events = [
             (date!(2025 - 11 - 30), dec!(9)),
@@ -1239,6 +1217,26 @@ mod tests {
         assert_eq!(change(dec!(11), Some(dec!(10))), Some(dec!(0.1)));
         assert_eq!(change(dec!(11), Some(dec!(0))), None);
         assert_eq!(change(dec!(11), None), None);
+    }
+
+    /// Conferência C-5: o FII que negocia R$ 1,3 milhão em 19 dos 30 últimos
+    /// pregões do mercado tem a liquidez do rastreador (823.333,33), não a
+    /// média das linhas que tem (1.300.000,00).
+    #[test]
+    fn the_liquidity_counts_the_market_sessions_with_zero_when_it_did_not_trade() {
+        let day = |i: i64| date!(2026 - 11 - 30) - Duration::days(i);
+        let sessions: Vec<Date> = (0..30).map(day).collect();
+        // 19 dos 30 pregões, e mais 11 dias com negócio fora da janela.
+        let traded: Vec<(Date, Decimal)> = (0..19)
+            .chain(30..41)
+            .map(|i| (day(i), dec!(1300000)))
+            .collect();
+        assert_eq!(
+            liquidity_over_sessions(&traded, &sessions),
+            Some(dec!(823333.33))
+        );
+        assert_eq!(liquidity_over_sessions(&[], &sessions), None);
+        assert_eq!(liquidity_over_sessions(&traded, &[]), None);
     }
 
     fn stock_event(label: &str, record_date: Date, factor: Decimal) -> StockAnnouncement {

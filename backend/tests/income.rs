@@ -176,6 +176,11 @@ async fn reset_cache(env: &Env) {
         .execute(&env.pool)
         .await
         .unwrap();
+    // "O provedor não tem o papel" também é leitura guardada.
+    sqlx::query("delete from dividend_misses")
+        .execute(&env.pool)
+        .await
+        .unwrap();
 }
 
 async fn cached(env: &Env, symbols: &[&str]) -> bool {

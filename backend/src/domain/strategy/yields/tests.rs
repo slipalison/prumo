@@ -890,6 +890,10 @@ fn a_failed_reread_keeps_the_last_good_b3_reading_in_the_universe() {
     assert_eq!(income.recent_gross, dec!(1.20));
     assert!(income.has("amortization_excluded"));
     assert!(!income.has("outlier_year"), "{:?}", income.marks);
+    // B3 de 4 dias (a releitura dos 3 falhou): continua a fonte.
+    let (income, source) = read(Duration::days(4), UNIVERSE_B3_FRESH_FOR);
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.unit, Some(dec!(1.20)));
     // Fora do prazo do universo (dias sem conseguir ler), o Yahoo.
     let (_, source) = read(Duration::days(8), UNIVERSE_B3_FRESH_FOR);
     assert_eq!(source, RecentSource::Yahoo);

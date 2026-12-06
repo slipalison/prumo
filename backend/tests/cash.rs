@@ -570,6 +570,12 @@ async fn manual_income_uses_the_book_quantity_on_the_record_date(
 
 async fn yield_on_cost_and_the_estimate_on_the_record_date(env: &Env, dir: &tempfile_dir::Dir) {
     let me = person(env, "cx-yoc@prumo.test", dir);
+    // O provedor falso das pessoas de antes não tinha KNRI11: o 404 ficou
+    // guardado como leitura ("sem histórico na fonte"), e valeria por um dia.
+    sqlx::query("delete from dividend_misses")
+        .execute(&env.pool)
+        .await
+        .unwrap();
     // O histórico por cota entra antes do ativo (o cadastro já o busca em segundo plano).
     // O histórico por cota do provedor: R$ 1 por cota há 100, 60 e 20 dias. Na
     // data com delas o livro tinha 10, 20 e 20 cotas (não as 20 de hoje em todas).
