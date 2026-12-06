@@ -1279,3 +1279,9 @@
     text-align: left;
   }
 }
+
+/* "Para estudar" (frente H): logo depois do plano, na largura inteira. */
+.plan-study {
+  grid-column: 1 / -1;
+  min-width: 0;
+}

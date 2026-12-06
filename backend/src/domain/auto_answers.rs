@@ -468,8 +468,9 @@ impl Period {
     }
 }
 
-/// Por que a regra ficou sem resposta.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Por que a regra ficou sem resposta. O código (`snake_case`) é o que a
+/// evidência guardada no cache traz; a cesta o lê de volta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     /// Fora da B3 (exterior, cripto, renda fixa) ou ETF/BDR: sem dado público.
@@ -717,7 +718,8 @@ pub struct FundData {
     pub vacancy_reference: Option<Date>,
     pub nav_per_share: Figure,
     pub nav_reference: Option<Date>,
-    /// O último fechamento (`price_history`).
+    /// O último fechamento: a COTAHIST (`market_quotes`), senão o Yahoo
+    /// (`price_history`).
     pub close: Option<(Date, Decimal)>,
     /// Volume financeiro médio dos últimos 30 pregões (`domain::fund_market`).
     pub liquidity_30: Figure,

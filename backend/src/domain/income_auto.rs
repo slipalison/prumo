@@ -225,16 +225,35 @@ pub struct StockAnnouncement {
 /// O tipo do provento pelo rótulo da B3. "RENDIMENTO" é rendimento de FII só
 /// no FII; numa ação é a correção do valor entre a data com e o pagamento, e
 /// num ETF a distribuição do fundo — os dois sem regra de IR que a B3 informe,
-/// e por isso "outro". O que a B3 chamar de outro jeito também é "outro".
+/// e por isso "outro". Devolução de capital em dinheiro (amortização,
+/// restituição de capital, redução de capital) é "amortização": não é renda,
+/// em ação como em FII (conferência C-11). O que a B3 chamar de outro jeito
+/// também é "outro".
 pub fn cash_kind(label: &str, class: AssetClass) -> IncomeKind {
     let label = label.trim().to_ascii_uppercase();
     match label.as_str() {
         "DIVIDENDO" => IncomeKind::Dividend,
         "JRS CAP PROPRIO" => IncomeKind::Jcp,
         "RENDIMENTO" if class == AssetClass::BrReits => IncomeKind::ReitIncome,
-        _ if label.starts_with("AMORTIZ") => IncomeKind::Amortization,
+        _ if returns_capital(&label) => IncomeKind::Amortization,
         _ => IncomeKind::Other,
     }
+}
+
+/// Se o rótulo (em maiúsculas) diz devolução de capital: "AMORTIZAÇÃO",
+/// "RESTITUIÇÃO DE CAPITAL", "REDUÇÃO DE CAPITAL" e as abreviações ("RED CAP",
+/// "REST CAP"), com ou sem acento.
+fn returns_capital(label: &str) -> bool {
+    let folded: String = super::fundamentals::fold(label)
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let words: Vec<&str> = folded.split_whitespace().collect();
+    let first = words.first().copied().unwrap_or_default();
+    let capital = words.iter().any(|w| w.starts_with("cap"));
+    first.starts_with("amortiz")
+        || (first.starts_with("restitui") || first == "rest") && capital
+        || (first.starts_with("reduc") || first == "red") && capital
 }
 
 /// O evento em ações que vira pendência. Os outros rótulos da B3 (resgate,

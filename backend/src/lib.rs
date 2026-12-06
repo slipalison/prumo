@@ -10,11 +10,13 @@ pub mod analysis;
 pub mod auth;
 pub mod auto_answers;
 pub mod b3_xlsx;
+pub mod basket;
 pub mod benchmark;
 pub mod brapi;
 pub mod ceiling;
 pub mod compare;
 pub mod config;
+pub mod criteria;
 pub mod dividends;
 pub mod domain;
 pub mod error;
@@ -43,11 +45,13 @@ pub mod sectors;
 pub mod service;
 pub mod store;
 pub mod strategy;
+pub mod study_list;
 pub mod tax_ptax;
 pub mod tax_selic;
 pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
+pub mod universe_answers;
 pub mod us_treasury;
 
 use std::sync::Arc;
@@ -138,236 +142,53 @@ fn pinned_http_client() -> Result<reqwest::Client, reqwest::Error> {
         .build()
 }
 
+/// Os dois pools (`Config::pool_split`): o das requisições das telas e o das
+/// tarefas em segundo plano, que nunca tiram conexão de uma tela. Com uma
+/// conexão só, os dois são o mesmo.
+async fn pools(config: &Config) -> Result<(Store, Store), StartError> {
+    match config.pool_split() {
+        Some((screens, tasks)) => Ok((
+            connect_with_retry(&config.database_url, screens, PoolRole::Screens).await?,
+            connect_with_retry(&config.database_url, tasks, PoolRole::Background).await?,
+        )),
+        None => {
+            let store = connect_with_retry(
+                &config.database_url,
+                config.database_max_connections,
+                PoolRole::Screens,
+            )
+            .await?;
+            Ok((store.clone(), store))
+        }
+    }
+}
+
 /// Sobe tudo e só volta quando o processo recebe sinal para encerrar.
 pub async fn run(config: Config) -> Result<(), StartError> {
-    let store = connect_with_retry(&config.database_url, config.database_max_connections).await?;
+    // `store` para as telas, `background` para as tarefas; serviço usado
+    // pelos dois lados tem uma instância de cada lado.
+    let (store, background) = pools(&config).await?;
     store.migrate().await?;
     tracing::info!("migracoes aplicadas");
 
     let http = http_client()?;
     if config.sectors_enabled {
-        Arc::new(SectorService::with_public_sources(store.clone(), &http)).spawn();
-    }
-    let auth: Arc<dyn Authenticator> = match &config.auth {
-        AuthConfig::CloudflareAccess {
-            team_domain,
-            audience,
-        } => Arc::new(AccessAuthenticator::new(
-            team_domain,
-            audience,
-            http.clone(),
-        )),
-        AuthConfig::Dev { email } => {
-            tracing::warn!(email = %email, "AUTH_MODE=dev: toda requisicao entra como esta pessoa");
-            Arc::new(DevAuthenticator::new(email.clone()))
-        }
-    };
-    let (history, bonds): (Arc<dyn HistoryProvider>, Arc<dyn TreasuryHistory>) =
-        if config.quotes_enabled {
-            (
-                Arc::new(PublicHistory::new(http.clone())),
-                Arc::new(TransparenteFeed::new(http.clone())),
-            )
-        } else {
-            (Arc::new(DisabledHistory), Arc::new(DisabledTreasuryHistory))
-        };
-    if let Some(at) = config.snapshot_at {
-        let performance = Arc::new(
-            performance::Performance::new(store.clone(), Arc::clone(&history))
-                .with_treasury_history(bonds),
-        );
-        Arc::clone(&performance).spawn(at);
-        // A série refeita quando o livro muda no passado (importação da B3,
-        // lançamento antigo editado ou apagado).
-        performance.spawn_rebuilds(performance::REBUILD_EVERY);
-    }
-    let (provider, dividends): (Arc<dyn QuoteProvider>, Arc<dyn DividendProvider>) =
-        if config.quotes_enabled {
-            (
-                Arc::new(YahooProvider::new(http.clone())),
-                Arc::new(YahooDividends::new(http.clone())),
-            )
-        } else {
-            (Arc::new(DisabledQuotes), Arc::new(DisabledDividends))
-        };
-    let income = Arc::new(IncomeService::new(store.clone(), dividends));
-    let live = LiveQuotes::new(store.clone());
-    let quotes = Arc::new(QuoteService::new(
-        store.clone(),
-        provider,
-        Arc::clone(&live),
-    ));
-    if config.quotes_enabled {
-        Arc::clone(&quotes).spawn_refresher(config.quotes_refresh);
-        // O histórico de dividendos da estimativa de renda: fora do caminho das
-        // requisições, uma conferência por hora (só o vencido vai ao Yahoo).
-        Arc::clone(&income).spawn_refresher(income::CHECK_EVERY);
-        // O preço do Tesouro Direto: uma tabela por dia, fora do streamer.
-        Arc::new(TreasurySync::new(
-            store.clone(),
-            Arc::new(TransparenteFeed::new(http.clone())),
-            Arc::clone(&live),
+        Arc::new(SectorService::with_public_sources(
+            background.clone(),
+            &http,
         ))
-        .spawn(treasury::CHECK_EVERY, treasury::MAX_AGE);
-        // O Focus do Banco Central para a projeção: uma busca por dia.
-        Arc::new(focus::FocusSync::new(
-            store.clone(),
-            Arc::new(focus::OlindaFocus::new(http.clone())),
-        ))
-        .spawn(focus::CHECK_EVERY);
-        // A Selic do mês para os juros do DARF em atraso (SGS 4390).
-        Arc::new(tax_selic::TaxSelicSync::new(store.clone(), http.clone()))
-            .spawn(tax_selic::CHECK_EVERY);
-        // A PTAX de cada dia para o IR do exterior (SGS 1 e 10813).
-        Arc::new(tax_ptax::TaxPtaxSync::new(store.clone(), http.clone()))
-            .spawn(tax_ptax::CHECK_EVERY);
-        if config.quotes_stream {
-            live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
-            tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));
-        }
+        .spawn();
     }
-
-    // Proventos automáticos: o anúncio da B3 vezes o livro. A busca na B3 só
-    // com as fontes externas ligadas; a rodada (que refaz com o que já está no
-    // banco) roda sempre, porque o livro muda no passado.
-    let income_auto = if config.quotes_enabled {
-        IncomeAutoService::new(store.clone(), Arc::new(B3Listed::new(http.clone())))
-    } else {
-        IncomeAutoService::disabled(store.clone())
-    };
-    Arc::new(income_auto).spawn(income_auto::CHECK_EVERY);
-
-    // Alertas: só com o token do bot. Sem ele a tela diz que estão desligados.
-    let alerts = Arc::new(AlertService::new(
-        store.clone(),
-        config
-            .telegram_bot_token
-            .clone()
-            .map(|token| Arc::new(BotApi::new(http.clone(), token)) as Arc<dyn TelegramApi>),
-    ));
-    Arc::clone(&alerts).spawn_polling();
-    Arc::clone(&alerts).spawn_digest(alerts::DIGEST_EVERY);
-
-    // Logos dos ativos: só com o token da brapi. Sem ele, o que já está no
-    // cache continua servido e os ativos novos ficam com as iniciais.
-    let logos = config
-        .brapi_token
-        .clone()
-        .map(|token| -> Result<Arc<dyn LogoSource>, reqwest::Error> {
-            Ok(Arc::new(BrapiLogos::new(pinned_http_client()?, token)))
-        })
-        .transpose()?;
-    if logos.is_none() {
-        tracing::info!("BRAPI_TOKEN ausente: logos dos ativos desligados");
-    }
-    // Fundamentos: DFP/ITR e informes de FII da CVM, uma conferência por dia.
-    let fundamentals = Arc::new(if config.fundamentals_enabled {
-        FundamentalsService::new(
-            store.clone(),
-            http.clone(),
-            Arc::new(B3Issuers::new(http.clone())),
-        )
-    } else {
-        FundamentalsService::disabled(store.clone())
-    });
-    if fundamentals.enabled() {
-        Arc::clone(&fundamentals).spawn(fundamentals::CHECK_EVERY);
-    }
-    // Mercado: o universo de ações e FIIs da B3 (COTAHIST e a página de cada
-    // emissor) e a tabela do rastreador. Na chave dos fundamentos, que lê os
-    // balanços das companhias do universo.
-    if config.fundamentals_enabled {
-        Arc::new(
-            market::MarketService::new(
-                store.clone(),
-                Arc::new(market::b3::B3Series::new(http.clone())),
-                Arc::new(market::b3::B3Supplements::new(http.clone())),
-            )
-            .with_fundamentals(Arc::clone(&fundamentals)),
-        )
-        .spawn(market::CHECK_EVERY);
-    }
-    // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
-    // DFP) e dos FIIs (Fundos.NET), na mesma chave dos fundamentos.
-    if config.fundamentals_enabled {
-        Arc::new(AgendaService::new(
-            store.clone(),
-            http.clone(),
-            Arc::new(FundosNet::new(http.clone())),
-        ))
-        .spawn(agenda::CHECK_EVERY);
-    }
-    // Noticias dos ativos (so titulo, veiculo, data e link), do RSS publico do
-    // Google Noticias: so o ticker sai do app, e so com as fontes ligadas.
-    if config.quotes_enabled {
-        Arc::new(NewsService::new(
-            store.clone(),
-            Arc::new(GoogleNews::new(http.clone())),
-        ))
-        .spawn(news::CHECK_EVERY);
-    }
-    // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
-    // fundamentos (uma conferência por dia, GET condicional).
-    if config.fundamentals_enabled {
-        Arc::new(PropertiesService::new(store.clone(), http.clone()))
-            .spawn(fund_properties::CHECK_EVERY);
-    }
-    // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
-    // carteira, dos seguidos e dos abertos na página do ativo. Sem
-    // SEC_USER_AGENT (nome e contato que a SEC exige), só grava o motivo.
-    Arc::new(sec::SecService::new(
-        store.clone(),
-        http.clone(),
-        config.sec_user_agent.clone(),
-        config.fundamentals_enabled,
-        sec::client::Bases::default(),
-    ))
-    .spawn(sec::CHECK_EVERY);
-    // Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no
-    // Yahoo (mesma chave das cotações). A lista de ETFs da B3 vem dos dados de
-    // ETF, logo abaixo.
-    if config.quotes_enabled {
-        let instruments: Arc<dyn etf::InstrumentSource> =
-            Arc::new(etf::YahooInstruments::new(http.clone()));
-        Arc::new(etf::EtfService::new(store.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
-    }
-    // Dados de ETF (docs/dados-etf.md): CVM, B3, Yahoo e SEC, para as regras
-    // de ETF das respostas automáticas. Na chave dos fundamentos; a SEC só com
-    // SEC_USER_AGENT.
-    Arc::new(etf_data::EtfDataService::new(
-        store.clone(),
-        http.clone(),
-        Arc::new(etf_data::b3::B3Etfs::new(http.clone())),
-        Arc::new(etf_data::tracking::OpenPrices::new(http.clone())),
-        config.sec_user_agent.clone(),
-        config.fundamentals_enabled,
-        etf_data::EtfBases::default(),
-    ))
-    .spawn(etf_data::CHECK_EVERY);
-    // Respostas automáticas do checklist: o cache refeito quando o dado que as
-    // regras leem muda (só o banco, nenhuma rede).
-    Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);
-    let icons = Arc::new(IconService::new(store.clone(), logos));
-    if icons.enabled() {
-        Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
-    }
-
-    // O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
-    // o CPI dos TIPS. A rodada só vai à rede com Treasury na carteira.
-    let us_treasury = Arc::new(
-        if config.quotes_enabled {
-            us_treasury::UsTreasuryService::new(
-                store.clone(),
-                Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone())),
-            )
-        } else {
-            us_treasury::UsTreasuryService::disabled(store.clone())
-        }
-        .with_live(Arc::clone(&live)),
-    );
-    if config.quotes_enabled {
-        Arc::clone(&us_treasury).spawn(us_treasury::CHECK_EVERY);
-    }
+    let auth = authenticator(&config, &http);
+    let history = spawn_performance(&config, &background, &http);
+    let live = LiveQuotes::new(background.clone());
+    let (quotes, income) = spawn_quotes(&config, &store, &background, &http, &live);
+    spawn_income_auto(&config, &background, &http);
+    let alerts = spawn_alerts(&config, &store, &background, &http);
+    let fundamentals = spawn_fundamentals(&config, &background, &http);
+    spawn_public_data(&config, &background, &http, &fundamentals);
+    let icons = spawn_icons(&config, &background)?;
+    let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
 
     let state = AppState::new(
         store,
@@ -385,6 +206,331 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_fundamentals_service(fundamentals)
     .with_history_provider(history)
     .with_us_treasury_service(us_treasury);
+    serve(&config, state).await
+}
+
+/// Quem entra: o Cloudflare Access em produção, a pessoa fixa no modo dev.
+fn authenticator(config: &Config, http: &reqwest::Client) -> Arc<dyn Authenticator> {
+    match &config.auth {
+        AuthConfig::CloudflareAccess {
+            team_domain,
+            audience,
+        } => Arc::new(AccessAuthenticator::new(
+            team_domain,
+            audience,
+            http.clone(),
+        )),
+        AuthConfig::Dev { email } => {
+            tracing::warn!(email = %email, "AUTH_MODE=dev: toda requisicao entra como esta pessoa");
+            Arc::new(DevAuthenticator::new(email.clone()))
+        }
+    }
+}
+
+/// O histórico de preços (e do Tesouro) e, com `SNAPSHOT_AT`, a tarefa diária
+/// do desempenho e a reconstrução da série quando o livro muda no passado
+/// (importação da B3, lançamento antigo editado ou apagado). Devolve o
+/// histórico, que as telas também leem.
+fn spawn_performance(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Arc<dyn HistoryProvider> {
+    let (history, bonds): (Arc<dyn HistoryProvider>, Arc<dyn TreasuryHistory>) =
+        if config.quotes_enabled {
+            (
+                Arc::new(PublicHistory::new(http.clone())),
+                Arc::new(TransparenteFeed::new(http.clone())),
+            )
+        } else {
+            (Arc::new(DisabledHistory), Arc::new(DisabledTreasuryHistory))
+        };
+    if let Some(at) = config.snapshot_at {
+        let performance = Arc::new(
+            performance::Performance::new(background.clone(), Arc::clone(&history))
+                .with_treasury_history(bonds),
+        );
+        Arc::clone(&performance).spawn(at);
+        performance.spawn_rebuilds(performance::REBUILD_EVERY);
+    }
+    history
+}
+
+/// Cotações e proventos: o serviço das telas e, com as fontes ligadas, as
+/// rodadas em segundo plano (cotações, histórico de dividendos, Tesouro
+/// Direto, Focus, Selic e PTAX do IR, streamer).
+fn spawn_quotes(
+    config: &Config,
+    store: &Store,
+    background: &Store,
+    http: &reqwest::Client,
+    live: &Arc<LiveQuotes>,
+) -> (Arc<QuoteService>, Arc<IncomeService>) {
+    let (provider, dividends): (Arc<dyn QuoteProvider>, Arc<dyn DividendProvider>) =
+        if config.quotes_enabled {
+            (
+                Arc::new(YahooProvider::new(http.clone())),
+                Arc::new(YahooDividends::new(http.clone())),
+            )
+        } else {
+            (Arc::new(DisabledQuotes), Arc::new(DisabledDividends))
+        };
+    let income = Arc::new(IncomeService::new(store.clone(), Arc::clone(&dividends)));
+    let quotes = Arc::new(QuoteService::new(
+        store.clone(),
+        Arc::clone(&provider),
+        Arc::clone(live),
+    ));
+    if config.quotes_enabled {
+        spawn_quote_jobs(config, background, http, live, provider, dividends);
+    }
+    (quotes, income)
+}
+
+/// As rodadas das fontes de preço e de índice (só com `QUOTES_ENABLED`).
+fn spawn_quote_jobs(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+    live: &Arc<LiveQuotes>,
+    provider: Arc<dyn QuoteProvider>,
+    dividends: Arc<dyn DividendProvider>,
+) {
+    Arc::new(QuoteService::new(
+        background.clone(),
+        provider,
+        Arc::clone(live),
+    ))
+    .spawn_refresher(config.quotes_refresh);
+    // O histórico de dividendos da estimativa de renda: fora do caminho das
+    // requisições, uma conferência por hora (só o vencido vai ao Yahoo).
+    Arc::new(IncomeService::new(background.clone(), dividends))
+        .spawn_refresher(income::CHECK_EVERY);
+    // O preço do Tesouro Direto: uma tabela por dia, fora do streamer.
+    Arc::new(TreasurySync::new(
+        background.clone(),
+        Arc::new(TransparenteFeed::new(http.clone())),
+        Arc::clone(live),
+    ))
+    .spawn(treasury::CHECK_EVERY, treasury::MAX_AGE);
+    // O Focus do Banco Central para a projeção: uma busca por dia.
+    Arc::new(focus::FocusSync::new(
+        background.clone(),
+        Arc::new(focus::OlindaFocus::new(http.clone())),
+    ))
+    .spawn(focus::CHECK_EVERY);
+    // A Selic do mês para os juros do DARF em atraso (SGS 4390).
+    Arc::new(tax_selic::TaxSelicSync::new(
+        background.clone(),
+        http.clone(),
+    ))
+    .spawn(tax_selic::CHECK_EVERY);
+    // A PTAX de cada dia para o IR do exterior (SGS 1 e 10813).
+    Arc::new(tax_ptax::TaxPtaxSync::new(background.clone(), http.clone()))
+        .spawn(tax_ptax::CHECK_EVERY);
+    if config.quotes_stream {
+        live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
+        tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));
+    }
+}
+
+/// Proventos automáticos: o anúncio da B3 vezes o livro. A busca na B3 só
+/// com as fontes externas ligadas; a rodada (que refaz com o que já está no
+/// banco) roda sempre, porque o livro muda no passado.
+fn spawn_income_auto(config: &Config, background: &Store, http: &reqwest::Client) {
+    let income_auto = if config.quotes_enabled {
+        IncomeAutoService::new(background.clone(), Arc::new(B3Listed::new(http.clone())))
+    } else {
+        IncomeAutoService::disabled(background.clone())
+    };
+    Arc::new(income_auto).spawn(income_auto::CHECK_EVERY);
+}
+
+/// Alertas: só com o token do bot. Sem ele a tela diz que estão desligados.
+fn spawn_alerts(
+    config: &Config,
+    store: &Store,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Arc<AlertService> {
+    let telegram = config
+        .telegram_bot_token
+        .clone()
+        .map(|token| Arc::new(BotApi::new(http.clone(), token)) as Arc<dyn TelegramApi>);
+    let alerts = Arc::new(AlertService::new(store.clone(), telegram.clone()));
+    let alert_jobs = Arc::new(AlertService::new(background.clone(), telegram));
+    Arc::clone(&alert_jobs).spawn_polling();
+    alert_jobs.spawn_digest(alerts::DIGEST_EVERY);
+    alerts
+}
+
+/// Fundamentos: DFP/ITR e informes de FII da CVM, uma conferência por dia.
+fn spawn_fundamentals(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Arc<FundamentalsService> {
+    let fundamentals = Arc::new(if config.fundamentals_enabled {
+        FundamentalsService::new(
+            background.clone(),
+            http.clone(),
+            Arc::new(B3Issuers::new(http.clone())),
+        )
+    } else {
+        FundamentalsService::disabled(background.clone())
+    });
+    if fundamentals.enabled() {
+        Arc::clone(&fundamentals).spawn(fundamentals::CHECK_EVERY);
+    }
+    fundamentals
+}
+
+/// As rodadas do dado público dos ativos: as da CVM e da B3 na chave dos
+/// fundamentos, as do Yahoo e do Google Notícias na das cotações, e as que
+/// só leem o banco sempre.
+fn spawn_public_data(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+    fundamentals: &Arc<FundamentalsService>,
+) {
+    if config.fundamentals_enabled {
+        spawn_cvm_and_b3(background, http, fundamentals);
+    }
+    if config.quotes_enabled {
+        spawn_yahoo_and_news(background, http);
+    }
+    // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
+    // carteira, dos seguidos e dos abertos na página do ativo. Sem
+    // SEC_USER_AGENT (nome e contato que a SEC exige), só grava o motivo.
+    Arc::new(sec::SecService::new(
+        background.clone(),
+        http.clone(),
+        config.sec_user_agent.clone(),
+        config.fundamentals_enabled,
+        sec::client::Bases::default(),
+    ))
+    .spawn(sec::CHECK_EVERY);
+    // Dados de ETF (docs/dados-etf.md): CVM, B3, Yahoo e SEC, para as regras
+    // de ETF das respostas automáticas. Na chave dos fundamentos; a SEC só com
+    // SEC_USER_AGENT.
+    Arc::new(etf_data::EtfDataService::new(
+        background.clone(),
+        http.clone(),
+        Arc::new(etf_data::b3::B3Etfs::new(http.clone())),
+        Arc::new(etf_data::tracking::OpenPrices::new(http.clone())),
+        config.sec_user_agent.clone(),
+        config.fundamentals_enabled,
+        etf_data::EtfBases::default(),
+    ))
+    .spawn(etf_data::CHECK_EVERY);
+    // Respostas automáticas do checklist: o cache refeito quando o dado que as
+    // regras leem muda (só o banco, nenhuma rede).
+    Arc::new(auto_answers::AutoAnswerService::new(background.clone()))
+        .spawn(auto_answers::CHECK_EVERY);
+}
+
+/// As rodadas na chave dos fundamentos (`FUNDAMENTALS_ENABLED`).
+fn spawn_cvm_and_b3(
+    background: &Store,
+    http: &reqwest::Client,
+    fundamentals: &Arc<FundamentalsService>,
+) {
+    // Mercado: o universo de ações e FIIs da B3 (COTAHIST e a página de cada
+    // emissor) e a tabela do rastreador; lê os balanços das companhias do
+    // universo.
+    Arc::new(
+        market::MarketService::new(
+            background.clone(),
+            Arc::new(market::b3::B3Series::new(http.clone())),
+            Arc::new(market::b3::B3Supplements::new(http.clone())),
+        )
+        .with_fundamentals(Arc::clone(fundamentals)),
+    )
+    .spawn(market::CHECK_EVERY);
+    // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
+    // DFP) e dos FIIs (Fundos.NET).
+    Arc::new(AgendaService::new(
+        background.clone(),
+        http.clone(),
+        Arc::new(FundosNet::new(http.clone())),
+    ))
+    .spawn(agenda::CHECK_EVERY);
+    // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
+    // fundamentos (uma conferência por dia, GET condicional).
+    Arc::new(PropertiesService::new(background.clone(), http.clone()))
+        .spawn(fund_properties::CHECK_EVERY);
+    // As respostas do universo (ações, units e FIIs fora da carteira): depois
+    // da tabela do rastreador, uma vez por pregão e quando chega dado da CVM.
+    Arc::new(universe_answers::UniverseAnswerService::new(
+        background.clone(),
+    ))
+    .spawn(universe_answers::CHECK_EVERY);
+}
+
+/// As rodadas na chave das cotações (`QUOTES_ENABLED`).
+fn spawn_yahoo_and_news(background: &Store, http: &reqwest::Client) {
+    // Noticias dos ativos (so titulo, veiculo, data e link), do RSS publico do
+    // Google Noticias: so o ticker sai do app.
+    Arc::new(NewsService::new(
+        background.clone(),
+        Arc::new(GoogleNews::new(http.clone())),
+    ))
+    .spawn(news::CHECK_EVERY);
+    // Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no
+    // Yahoo. A lista de ETFs da B3 vem dos dados de ETF.
+    let instruments: Arc<dyn etf::InstrumentSource> =
+        Arc::new(etf::YahooInstruments::new(http.clone()));
+    Arc::new(etf::EtfService::new(background.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
+}
+
+/// Logos dos ativos: só com o token da brapi. Sem ele, o que já está no
+/// cache continua servido e os ativos novos ficam com as iniciais.
+fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, StartError> {
+    let logos = config
+        .brapi_token
+        .clone()
+        .map(|token| -> Result<Arc<dyn LogoSource>, reqwest::Error> {
+            Ok(Arc::new(BrapiLogos::new(pinned_http_client()?, token)))
+        })
+        .transpose()?;
+    if logos.is_none() {
+        tracing::info!("BRAPI_TOKEN ausente: logos dos ativos desligados");
+    }
+    let icons = Arc::new(IconService::new(background.clone(), logos));
+    if icons.enabled() {
+        Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
+    }
+    Ok(icons)
+}
+
+/// O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
+/// o CPI dos TIPS. A rodada só vai à rede com Treasury na carteira.
+fn spawn_us_treasury(
+    config: &Config,
+    store: &Store,
+    background: &Store,
+    http: &reqwest::Client,
+    live: &Arc<LiveQuotes>,
+) -> Arc<us_treasury::UsTreasuryService> {
+    let source: Arc<dyn us_treasury::sources::UsTreasurySource> =
+        Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone()));
+    let service_of = |store: &Store| {
+        if config.quotes_enabled {
+            us_treasury::UsTreasuryService::new(store.clone(), Arc::clone(&source))
+        } else {
+            us_treasury::UsTreasuryService::disabled(store.clone())
+        }
+        .with_live(Arc::clone(live))
+    };
+    if config.quotes_enabled {
+        Arc::new(service_of(background)).spawn(us_treasury::CHECK_EVERY);
+    }
+    Arc::new(service_of(store))
+}
+
+/// As duas portas (a pública e a operacional) até o sinal de encerrar.
+async fn serve(config: &Config, state: AppState) -> Result<(), StartError> {
     let public = http::public_router(state.clone(), &config.static_dir);
     let operational = http::operational_router(state.clone());
 
@@ -411,11 +557,26 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     Ok(())
 }
 
+/// De quem é o pool (`Config::pool_split`).
+#[derive(Clone, Copy)]
+enum PoolRole {
+    Screens,
+    Background,
+}
+
 /// O Postgres pode demorar a aceitar conexão logo depois de um deploy.
-async fn connect_with_retry(url: &str, max_connections: u32) -> Result<Store, sqlx::Error> {
+async fn connect_with_retry(
+    url: &str,
+    max_connections: u32,
+    role: PoolRole,
+) -> Result<Store, sqlx::Error> {
     let mut attempt = 0u32;
     loop {
-        match Store::connect_with(url, max_connections).await {
+        let connected = match role {
+            PoolRole::Screens => Store::connect_with(url, max_connections).await,
+            PoolRole::Background => Store::connect_background(url, max_connections).await,
+        };
+        match connected {
             Ok(store) => return Ok(store),
             Err(error) if attempt < 10 => {
                 attempt += 1;

@@ -152,17 +152,18 @@ limpo da URL (o token mora nela, na Bot API) e a `Config` o imprime como
 
 ## Várias réplicas
 
-Duas tarefas em segundo plano disputam **advisory locks do Postgres**, como a
-tarefa diária de desempenho:
+Duas tarefas em segundo plano disputam **a vez** (`Store::try_job_lock`, uma
+linha com prazo em `job_leases`, sem prender conexão; ver
+[desempenho.md](desempenho.md)), como a tarefa diária de desempenho:
 
 - leitura do Telegram: `0x50_52_55_4d_4f_27`, uma réplica por rodada de
   `getUpdates` (duas leriam as mesmas mensagens e o Telegram devolveria `409`);
 - resumo diário: `0x50_52_55_4d_4f_17`, uma réplica por vez apura e envia. A
-  apuração grava o dia (`alert_settings.last_run_on`) antes de soltar o lock,
-  então quem pega o lock depois não encontra mais ninguém devido: o resumo não
+  apuração grava o dia (`alert_settings.last_run_on`) antes de soltar a vez,
+  então quem pega a vez depois não encontra mais ninguém devido: o resumo não
   duplica.
 
-Se a réplica que tinha o lock cair, o Postgres o solta e outra assume.
+Se a réplica que tinha a vez cair, ela vence em até 2 minutos e outra assume.
 
 ## Dados guardados (migração 0017)
 

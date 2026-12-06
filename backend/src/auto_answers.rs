@@ -38,6 +38,7 @@ use crate::domain::fundamentals::{
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
+use crate::domain::market::{liquidity_over_sessions, LIQUIDITY_SESSIONS};
 use crate::domain::questionnaire::{limits, EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::history::USD_BRL_SYMBOL;
@@ -55,6 +56,10 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 pub const FULL_EVERY: time::Duration = time::Duration::hours(6);
 /// Quanto do histórico das mudanças fica guardado.
 pub const KEEP_CHANGES: time::Duration = time::Duration::days(730);
+/// O fechamento do FII vale até esta idade (dias), como antes.
+const CLOSE_DAYS: i64 = 30;
+/// Quanto da série da COTAHIST o volume de 30 pregões lê (dias corridos).
+const TRADING_DAYS: i64 = 60;
 /// Quanto do histórico a folha do ativo mostra.
 pub const SHOW_CHANGES: time::Duration = time::Duration::days(365);
 
@@ -97,7 +102,7 @@ impl AutoAnswerService {
             .iter()
             .filter_map(|(symbol, _)| Market::B3.quote_symbol(symbol))
             .collect();
-        // Os papéis dos EUA de alguma carteira (a SEC).
+        // Os papéis dos EUA de alguma carteira e das listas de estudo (a SEC).
         let us = self.store.us_auto_answer_subjects().await?;
         let us_symbols: Vec<String> = us.iter().map(|(s, _)| s.clone()).collect();
         quote_symbols.extend(us_symbols.iter().filter_map(|s| Market::Us.quote_symbol(s)));
@@ -213,7 +218,8 @@ async fn recompute_locked(
 }
 
 /// Os ETFs de alguma carteira, pelo símbolo, com o mercado: os que o Prumo
-/// reconhece como ETF e os que a pessoa pôs no questionário de ETF.
+/// reconhece como ETF e os que a pessoa pôs no questionário de ETF; e os ETFs
+/// dos EUA das listas de estudo.
 pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, StoreError> {
     let assets = store.listed_assets().await?;
     let identities = Identities::load(store, &assets).await?;
@@ -229,6 +235,11 @@ pub async fn etf_subjects(store: &Store) -> Result<Vec<(String, EtfVenue)>, Stor
             _ => continue,
         };
         out.insert((symbol, venue));
+    }
+    // Os ETFs dos EUA das listas de estudo: o tipo vem do Yahoo, como o da
+    // carteira (`domain::questionnaire::identify`).
+    for symbol in crate::study_list::etf_symbols(store).await? {
+        out.insert((symbol, EtfVenue::Us));
     }
     Ok(out.into_iter().collect())
 }
@@ -343,23 +354,7 @@ pub async fn subject_for(
             company_subject(store, symbol, metrics.template, metrics.holding).await
         }
         Some(AssetFundamentals::Fund(metrics)) => {
-            let quote = Market::B3.quote_symbol(symbol).unwrap_or_default();
-            let close = store
-                .price_series(
-                    std::slice::from_ref(&quote),
-                    today - time::Duration::days(30),
-                    today,
-                )
-                .await?
-                .remove(&quote)
-                .and_then(|series| series.into_iter().max_by_key(|(day, _)| *day));
-            let liquidity =
-                crate::fund_indicators::market_of(store, &[(symbol.to_owned(), None)], today)
-                    .await?
-                    .remove(symbol)
-                    .map_or(Figure::missing(Gap::InsufficientHistory), |m| {
-                        m.liquidity_short
-                    });
+            let (close, liquidity) = fund_trading(store, symbol, today).await?;
             let properties = store
                 .fund_property_reports(std::slice::from_ref(&metrics.cnpj))
                 .await?
@@ -380,6 +375,55 @@ pub async fn subject_for(
             })))
         }
     }
+}
+
+/// O último fechamento (até 30 dias) e o volume médio de 30 pregões de um
+/// FII. A COTAHIST (`market_quotes`, a série do rastreador) vem primeiro: ela
+/// tem todo o universo, e o mesmo papel responde igual dentro e fora da
+/// carteira. A liquidez é a do rastreador: os 30 últimos pregões lidos do
+/// mercado, com zero onde o papel não negociou (conferência C-5). Sem ela (o papel não negociou na janela guardada, ou o mercado
+/// está desligado), o histórico do Yahoo dos ativos de alguém, como antes.
+async fn fund_trading(
+    store: &Store,
+    symbol: &str,
+    today: Date,
+) -> Result<(Option<(Date, Decimal)>, Figure), StoreError> {
+    let since = today - time::Duration::days(CLOSE_DAYS);
+    let series = store
+        .market_trading(symbol, today - time::Duration::days(TRADING_DAYS), today)
+        .await?;
+    let mut close = series
+        .iter()
+        .rev()
+        .find_map(|(day, close, _)| close.filter(|_| *day >= since).map(|c| (*day, c)));
+    let traded: Vec<(Date, Decimal)> = series.iter().map(|(d, _, v)| (*d, *v)).collect();
+    let sessions: Vec<Date> = store
+        .market_read_sessions(LIQUIDITY_SESSIONS as i64)
+        .await?
+        .into_iter()
+        .filter(|d| *d <= today)
+        .collect();
+    let mut liquidity = liquidity_over_sessions(&traded, &sessions)
+        .map_or(Figure::missing(Gap::InsufficientHistory), |v| {
+            Figure::known(v.normalize())
+        });
+    if close.is_none() {
+        let quote = Market::B3.quote_symbol(symbol).unwrap_or_default();
+        close = store
+            .price_series(std::slice::from_ref(&quote), since, today)
+            .await?
+            .remove(&quote)
+            .and_then(|series| series.into_iter().max_by_key(|(day, _)| *day));
+    }
+    if liquidity.value().is_none() {
+        liquidity = crate::fund_indicators::market_of(store, &[(symbol.to_owned(), None)], today)
+            .await?
+            .remove(symbol)
+            .map_or(Figure::missing(Gap::InsufficientHistory), |m| {
+                m.liquidity_short
+            });
+    }
+    Ok((close, liquidity))
 }
 
 /// As datas ex dos proventos com valor (o cache do Yahoo); `None`: nunca lido.

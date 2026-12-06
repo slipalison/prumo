@@ -83,7 +83,7 @@ de entregar), fica sem resposta (`stale_data`).
 |---|---|---|---|---|
 | vacância abaixo de 10% | `vacancy_below_10` | vacância física do informe trimestral mais novo **< 10%** (a mesma da seção Imóveis) | ≥ 10% | fundo sem imóvel para renda (papel, fundo de fundos); sem informe; informe com mais de 270 dias |
 | P/VP abaixo de 1 | `price_to_book_below_1` | último fechamento ÷ valor patrimonial por cota do informe mensal mais novo **< 1** | ≥ 1 | sem fechamento nos últimos 10 dias; informe mensal com mais de 120 dias |
-| liquidez acima de R$ 1 milhão | `liquidity_above_1m` | volume médio negociado nos últimos 30 pregões **> R$ 1 milhão** | ≤ R$ 1 milhão | sem volume guardado |
+| liquidez acima de R$ 1 milhão | `liquidity_above_1m` | volume médio negociado nos últimos 30 pregões lidos do mercado **> R$ 1 milhão**, com zero no pregão em que o FII não negociou (a conta do rastreador, `domain::market::liquidity_over_sessions`; conferência C-5) | ≤ R$ 1 milhão | sem volume guardado |
 | mais de 5 imóveis | `more_than_5_properties` | **mais de 5** imóveis (sem terreno) no informe trimestral mais novo | 5 ou menos | sem informe; informe com mais de 270 dias |
 | proventos de forma consistente há mais de 4 anos | `consistent_income_4y` | os 48 meses fechados antes do mês de hoje: fundo que paga todo mês (algum bloco de 12 meses com 6 ou mais meses pagos) com provento em **44 ou mais** dos 48 meses; fundo que não paga todo mês (semestral, anual) com provento em **cada um** dos 4 blocos de 12 meses | histórico de proventos com menos de 4 anos (o primeiro provento mais de 2 meses depois do começo da janela); fundo mensal com **36 ou menos** meses pagos; fundo não mensal com 2 ou menos anos pagos | fundo mensal com 37 a 43 meses; fundo não mensal com 3 anos; provedor nunca lido |
 | DY dentro ou acima da média dos FIIs do mesmo tipo | `yield_vs_type_median` | DY de 12 meses do fundo **≥ a mediana** do DY dos FIIs do mesmo tipo pelo balanço (tijolo, papel, híbrido, fundo de fundos), no universo do rastreador (`market_screen`), com o próprio fundo | abaixo da mediana | fundo fora do rastreador ou sem tipo; sem DY; menos de **10** fundos do tipo com DY |
@@ -145,7 +145,7 @@ ETF não tem esses dados abertos: as oito e a idade ficam sem resposta,
 | `etf_fee_max` | B3: taxa **estimada pela despesa contábil** (balancete da CVM, COFI 8.1.7.81, sobre o patrimônio médio) **≤ 0,30%** ao ano; EUA: `NetExpensesOverAssets` do prospecto (Risk/Return) ≤ 0,30%; no alimentador, um fato avisa que a taxa do fundo de fora não está somada e aponta a pergunta X1 (custo em cascata) | acima | B3: estimativa a até 0,05 p.p. do limite (`estimate_near_threshold`), sem 12 meses de balancete (`no_ledger_data`), exercício com mais de 700 dias; EUA: sem prospecto (`no_sec_data`), prospecto com mais de 550 dias |
 | `etf_tracking_12m` | B3: retorno do ETF **pelo preço de fechamento** (ajustado por proventos) menos o do índice em 12 meses **≥ −1 p.p.**; EUA: diferença anual depois das taxas que o fundo informa no N-CEN ≥ −1 p.p. | mais de 1 p.p. atrás | índice sem série aberta (IMA-B, IRF-M, TEVA) ou nome sem índice conhecido (`index_not_open`); menos de um ano de preço (`insufficient_history`); salto de mais de 25% num pregão no preço do ETF, desdobramento sem ajuste na fonte (`unadjusted_price`); conta com mais de 10 dias; EUA: fundo que não segue índice (`not_an_index_fund`) |
 | `etf_net_assets_min` | patrimônio **> 100 milhões** (B3: registro da CVM, em reais; EUA: N-PORT, em dólares) | ≤ 100 milhões | sem dado; B3 com mais de 120 dias, EUA com mais de 200 |
-| `etf_age_min` | ETF dos EUA: primeiro pregão (`firstTradeDate` do `chart` do Yahoo, `source: "yahoo_chart"`) há **3 anos** ou mais; ETF da B3: constituição do fundo no registro da CVM (`cvm_fund_registry`) há 3 anos ou mais | menos | sem a data (`pending`); sigla fora da lista de ETFs da B3 (`not_an_etf`); BDR (`no_open_data`) |
+| `etf_age_min` | ETF dos EUA: primeiro pregão (`firstTradeDate` do `chart` do Yahoo, `source: "yahoo_chart"`) há **3 anos** ou mais; ETF da B3: constituição do fundo no registro da CVM (`cvm_fund_registry`) há 3 anos ou mais | menos | sem a data (`pending`); na lista da B3 sem o CNPJ do detalhe ainda (`etf_data_pending`); sigla fora da lista de ETFs da B3 (`not_an_etf`); BDR (`no_open_data`) |
 | `etf_volume_30d_min` | ETF da B3: média do volume financeiro dos últimos 30 pregões da COTAHIST (BDI 14) acima de R$ 1 milhão; BDR: a série de preço em reais; ETF dos EUA: volume × preço × câmbio do dia, como nos REITs | até R$ 1 milhão | menos de 30 pregões, ou o mais novo com mais de 10 dias: `insufficient_history`; sigla que nunca apareceu na COTAHIST: `no_quote`; sem volume: `no_traded_value` |
 | `etf_holdings_min` | **50 ou mais** ativos na carteira (CDA da CVM ou N-PORT, somados por ativo) | menos de 50 | carteira com mais de 150 dias (B3) ou 200 (EUA); posição confidencial no mês (`confidential_portfolio`); mais de 50% em cotas de outro fundo (`feeder_fund`: a cesta é a do fundo de fora) |
 | `etf_top_weight_max` | maior ativo **≤ 20%** do patrimônio | acima | como a de cima |
@@ -156,8 +156,10 @@ ETF não tem esses dados abertos: as oito e a idade ficam sem resposta,
 Toda regra da B3 traz junto, como fato, a **mediana dos ETFs da B3** da mesma
 medida (com o tamanho da amostra), recalculada quando a fonte muda. Papel fora
 da lista de ETFs da B3 e da lista de fundos da SEC: `not_an_etf`; SEC
-desligada: `sec_disabled`. `etf_data_pending` sobra para o ativo no
-questionário de ETF sem símbolo.
+desligada: `sec_disabled`. `etf_data_pending`: o ativo no questionário de
+ETF sem símbolo e o ETF da lista da B3 ainda sem o CNPJ do detalhe (as regras
+da CVM e a idade). Os ETFs da lista que nenhuma carteira tem também ganham
+respostas (`universe_answers.rs`, [dados-etf.md](dados-etf.md#na-régua-de-quem-está-fora-metas-fase-2)).
 
 A COTAHIST dos ETFs sai do mesmo arquivo do pregão que o rastreador já baixa;
 os ETFs vão para `etf_sessions`, fora do universo do rastreador. A impressão do
@@ -226,6 +228,39 @@ do símbolo do cache (`O`, `BRK-B`).
 O cadastro da CVM ganhou a data de constituição e a espécie de controle
 (`cvm_companies.constituted_on` e `share_control`); o leitor do cadastro passou
 para a versão 1 e lê o arquivo de novo, inteiro, uma vez.
+
+### O universo (fora da carteira)
+
+Desde a fase 2 das Metas o cache também tem as ações, units e FIIs do
+rastreador que nenhuma carteira tem, para a régua "Seus critérios" e a cesta.
+É **outra tarefa** (`crate::universe_answers::UniverseAnswerService`), à parte
+da de 10 minutos: os sujeitos da tarefa da carteira não mudam e ela não fica
+mais lenta (teste
+`the_universe_answers_run_apart_and_answer_like_the_portfolio`). A do universo:
+
+- pula os símbolos que a da carteira calcula e usa as mesmas peças
+  (`subject_for`, `domain::auto_answers::answers`, `save_auto_answers`): o
+  mesmo papel responde igual dentro e fora;
+- confere a cada 30 minutos uma impressão do dado (o pregão da tabela do
+  rastreador, o que chega da CVM: balanços, cadastro, informes de FII, e o
+  conteúdo do dado de ETF: CNPJ, registro, carteira, balancete, distância,
+  medianas, `Store::etf_universe_fingerprint`); mudou, recalcula todos; não mudou, recalcula mesmo assim a cada 24 horas.
+  Proventos novos do Yahoo não entram na impressão (chegam a toda hora na
+  rodada semanal): entram no recálculo seguinte;
+- recalcula em lotes de 25 símbolos, uma conexão por vez, com 200 ms de pausa
+  entre os lotes;
+- é reservada por linha (`universe_answer_runs.claimed_until`, 30 minutos),
+  não por advisory lock de sessão, para não prender uma das 4 conexões do pool
+  durante a rodada; a linha guarda a impressão, quantos símbolos, quantas
+  mudanças e quanto levou;
+- liga com os fundamentos (`FUNDAMENTALS_ENABLED`).
+
+O **fechamento e a liquidez dos FIIs** passaram a sair primeiro da COTAHIST
+(`market_quotes`, a série do rastreador), que tem o universo todo: o último
+fechamento dos últimos 30 dias e o volume médio dos últimos 30 pregões
+(`domain::fund_market::average_traded`). Sem pregão guardado, vale o de antes
+(o preço e o volume do Yahoo dos ativos de alguém). Vale para a tarefa da
+carteira também: dentro e fora, o mesmo número.
 
 ## O histórico das mudanças
 

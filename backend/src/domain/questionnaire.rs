@@ -149,10 +149,13 @@ pub struct EtfIdentity {
     pub fund_name: Option<String>,
 }
 
-/// O ETF na lista da B3 (`fundsListedProxy`, `typeFund` ETF ou ETF-RF).
+/// O ETF na lista da B3 (`fundsListedProxy`, `typeFund` ETF, ETF-RF ou
+/// ETF-CRIPTO).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct B3EtfListing {
     pub fixed_income: bool,
+    /// Está na lista de ETFs de cripto (ETF-CRIPTO).
+    pub crypto: bool,
     pub fund_name: String,
 }
 
@@ -289,6 +292,80 @@ const SECTOR_WORDS: &[&str] = &[
     "milho",
     "carbono",
 ];
+
+/// Pedaços do nome do fundo (já sem acento e em minúsculas) que dizem índice
+/// de fora: o provedor (S&P, Nasdaq, MSCI, FTSE…), a bolsa ou o lugar.
+const FOREIGN_PHRASES: &[&str] = &[
+    "s&p",
+    "nasdaq",
+    "msci",
+    "dow jones",
+    "stoxx",
+    "ftse",
+    "nyse",
+    "russell",
+    "nikkei",
+    "hang seng",
+    "acwi",
+    "estados unidos",
+    "internacional",
+    "international",
+    "exterior",
+    "mundial",
+    "emergentes",
+    "emerging",
+    "desenvolvidos",
+    "developed",
+];
+
+/// Palavras inteiras do nome do fundo que dizem índice de fora.
+const FOREIGN_WORDS: &[&str] = &[
+    "eua", "usa", "us", "global", "world", "europa", "europe", "china", "japao", "japan", "india",
+    "asia",
+];
+
+/// Palavras inteiras do nome do fundo que dizem índice do Brasil. Vencem as
+/// de fora: o provedor do índice (S&P, MSCI, Nasdaq, MarketVector) faz
+/// índices da B3 e do Brasil ("S&P/B3 Brazil ESG", "MSCI Brazil 25/50",
+/// "S&P Dividendos Brasil", "MarketVector Brazil Global Exposure").
+const BRAZIL_WORDS: &[&str] = &[
+    "brasil",
+    "brazil",
+    "b3",
+    "ibovespa",
+    "bovespa",
+    "ibov",
+    "bmfbovespa",
+];
+
+/// Se o nome do fundo diz um índice de fora (S&P 500, Nasdaq, MSCI World…).
+/// Nome que diz Brasil ou B3 não é de fora, mesmo com o provedor de lá.
+pub fn tracks_foreign_index(fund_name: &str) -> bool {
+    let folded = fold(fund_name).replace("bm&f", "bmf");
+    let words = || folded.split(|c: char| !c.is_alphanumeric());
+    if words().any(|piece| BRAZIL_WORDS.contains(&piece)) {
+        return false;
+    }
+    FOREIGN_PHRASES.iter().any(|p| folded.contains(p))
+        || words().any(|piece| FOREIGN_WORDS.contains(&piece))
+}
+
+/// A classe que o cadastro sugeriria para um ETF da B3 que não é ativo de
+/// ninguém (proposta de Metas § 4.3.6): ETF-RF, Renda Fixa; ETF-CRIPTO,
+/// Criptomoedas; renda variável com índice de fora (pelo nome, ou o
+/// alimentador, que compra o ETF de lá), Ações Internacionais; o resto,
+/// Ações Nacionais.
+pub fn suggested_etf_class(listing: &B3EtfListing, feeder: bool) -> AssetClass {
+    if listing.fixed_income {
+        AssetClass::FixedIncome
+    } else if listing.crypto {
+        AssetClass::Crypto
+    } else if feeder || tracks_foreign_index(&listing.fund_name) {
+        AssetClass::IntlStocks
+    } else {
+        AssetClass::BrStocks
+    }
+}
 
 /// O tipo de ETF que o Prumo sugere pelo que sabe (a pessoa troca).
 pub fn suggested_type(class: AssetClass, identity: &EtfIdentity) -> EtfType {
@@ -545,6 +622,7 @@ mod tests {
     fn the_b3_list_is_the_strongest_evidence_and_gives_the_fund_name() {
         let listing = B3EtfListing {
             fixed_income: false,
+            crypto: false,
             fund_name: "FICTICIO ETF IBOVESPA FUNDO DE INDICE".into(),
         };
         let mut i = inputs(
@@ -561,6 +639,7 @@ mod tests {
         assert_eq!(suggested_type(AssetClass::BrStocks, &id), EtfType::Broad);
         let rf = B3EtfListing {
             fixed_income: true,
+            crypto: false,
             fund_name: "FICTICIO IMA-B".into(),
         };
         i.b3_listing = Some(&rf);
@@ -836,6 +915,60 @@ mod tests {
     }
 
     #[test]
+    fn an_etf_outside_any_portfolio_gets_the_class_the_registration_would_suggest() {
+        let listing = |fixed_income: bool, crypto: bool, name: &str| B3EtfListing {
+            fixed_income,
+            crypto,
+            fund_name: name.into(),
+        };
+        let class = |l: &B3EtfListing| suggested_etf_class(l, false);
+        assert_eq!(
+            class(&listing(true, false, "FICTICIO IMA-B FUNDO DE INDICE")),
+            AssetClass::FixedIncome
+        );
+        assert_eq!(
+            class(&listing(false, true, "FICTICIO BITCOIN FUNDO DE ÍNDICE")),
+            AssetClass::Crypto
+        );
+        for name in [
+            "FICTICIO S&P 500 FUNDO DE INDICE",
+            "FICTICIO NASDAQ-100 FUNDO DE INDICE",
+            "FICTICIO MSCI WORLD FUNDO DE ÍNDICE",
+            "FICTICIO ACOES EUA FUNDO DE INDICE",
+            "FICTICIO CHINA FUNDO DE INDICE",
+        ] {
+            assert_eq!(
+                class(&listing(false, false, name)),
+                AssetClass::IntlStocks,
+                "{name}"
+            );
+        }
+        for name in [
+            "FICTICIO IBOVESPA FUNDO DE INDICE",
+            "FICTICIO SMALL CAP FUNDO DE INDICE",
+            "FICTICIO DIVIDENDOS FUNDO DE ÍNDICE",
+            // "us" só como palavra inteira: "BRUS", "plus" não contam.
+            "FICTICIO BRUS PLUS FUNDO DE INDICE",
+        ] {
+            assert_eq!(
+                class(&listing(false, false, name)),
+                AssetClass::BrStocks,
+                "{name}"
+            );
+        }
+        // O alimentador compra o ETF de fora mesmo sem o nome dizer.
+        assert_eq!(
+            suggested_etf_class(&listing(false, false, "FICTICIO FUNDO DE INDICE"), true),
+            AssetClass::IntlStocks
+        );
+        // Renda fixa e cripto vencem o alimentador.
+        assert_eq!(
+            suggested_etf_class(&listing(false, true, "FICTICIO NASDAQ CRIPTO"), true),
+            AssetClass::Crypto
+        );
+    }
+
+    #[test]
     fn b3_fund_issuers_are_four_characters_and_11() {
         assert_eq!(b3_fund_issuer("BOVA11"), Some("BOVA"));
         assert_eq!(b3_fund_issuer("BOVA3"), None);
@@ -846,5 +979,73 @@ mod tests {
     fn the_class_share_is_the_weight_over_the_sum() {
         assert_eq!(class_share(5, 5), Some(Decimal::new(5, 1)));
         assert_eq!(class_share(0, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod brazil_wins {
+    use super::*;
+    use crate::domain::etf_metrics::index_key;
+
+    /// Conferência C-3: nomes da lista pública de ETFs da B3 (consultada em
+    /// 06/12/2026). Provedor de fora com índice do Brasil é Ações Nacionais;
+    /// índice de fora continua Ações Internacionais.
+    #[test]
+    fn a_brazilian_index_from_a_foreign_provider_stays_in_brazilian_stocks() {
+        let class = |name: &str| {
+            suggested_etf_class(
+                &B3EtfListing {
+                    fixed_income: false,
+                    crypto: false,
+                    fund_name: name.to_owned(),
+                },
+                false,
+            )
+        };
+        for name in [
+            "BTG PACTUAL ESG FUNDO DE ÍNDICE S&P/B3 BRAZIL ESG",
+            "BB ETF S&P DIVIDENDOS BRASIL FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "BTG PACTUAL MSCI BRAZIL 25/50 FUNDO DE ÍNDICE",
+            "BTG PACTUAL S&P/B3 INGENIUS FUNDO DE ÍNDICE",
+            "TREND ETF S&P / B3 DOLAR CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "BUENA VISTA NASDAQ NOVO BRAZIL TOTAL RETURN FUNDO DE ÍNDICE DE RESPONSABILIDADE LIMITADA",
+            "INVESTO MARKETVECTOR BRAZIL GLOBAL EXPOSURE ETF CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "ISHARES BM&FBOVESPA SMALL CAP CLASSE DE  ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "BTG PACTUAL B3 IBOVESPA FUNDO DE ÍNDICE",
+        ] {
+            assert_eq!(class(name), AssetClass::BrStocks, "{name}");
+        }
+        for name in [
+            "BTG PACTUAL S&P 500 FUNDO DE ÍNDICE",
+            "B-INDEX ETF S&P 500 BRL FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "INVESTO ETF MSCI US TECHNOLOGY CLASSE DE ÍNDICE - INVESTIMENTO NO EXTERIOR - RESP LIMITADA",
+            "INVESTO ETF S&P SMALLCAP 600 VALUE CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "IT NOW ETF CONNECT E FUND MSCI CHINA  A50 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "NU FTSE GLOBAL ALL CAP BRL HEDGE CLASSE DE ÍNDICE -  RESPONSABILIDADE LIMITADA",
+            "INVESTO MSCI US REAL ESTATE ETF CLASSE DE ÍNDICE - IE - RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(class(name), AssetClass::IntlStocks, "{name}");
+        }
+    }
+
+    /// Conferência C-10: small cap de fora não é o SMLL da B3; o da B3 é.
+    #[test]
+    fn a_foreign_small_cap_is_not_the_b3_small_cap_index() {
+        assert_eq!(
+            index_key("INVESTO ETF MSCI US SMALL CAP CLASSE DE ÍNDICE"),
+            None
+        );
+        assert_eq!(
+            index_key("ISHARES BM&FBOVESPA SMALL CAP CLASSE DE  ÍNDICE").map(|k| k.code),
+            Some("SMLL")
+        );
+        assert_eq!(
+            index_key("BTG PACTUAL SMLL B3 FUNDO DE ÍNDICE").map(|k| k.code),
+            Some("SMLL")
+        );
+        assert_eq!(
+            index_key("BTG PACTUAL S&P 500 FUNDO DE ÍNDICE").map(|k| k.code),
+            Some("SP500")
+        );
     }
 }

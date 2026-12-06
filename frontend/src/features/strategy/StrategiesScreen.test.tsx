@@ -37,7 +37,7 @@ describe("Planejar › Estratégias com a meta prevista e ainda não recebida", 
     });
 
   it("o resumo e o quadro falam do recebido e da previsão, sem capital e sem dizer que chegou", async () => {
-    await openStrategies([goal()], [reachedModel()]);
+    const { user } = await openStrategies([goal()], [reachedModel()]);
     expect(await screen.findByText(/^Pelo recebido nos 12 meses fechados faltam R\$\s500,00 por mês; os ativos que você já tem pagariam R\$\s7\.600,00/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^Nenhum caminho precisa de capital: pela média de até 5 anos, os ativos de hoje pagariam os R\$\s7\.000,00, com folga de R\$\s600,00/ })).toBeInTheDocument();
     // O caminho que mexe menos de 0,05 p.p. diz o lado e o tamanho.
@@ -47,6 +47,13 @@ describe("Planejar › Estratégias com a meta prevista e ainda não recebida", 
     const notices = screen.getByRole("list", { name: "Avisos das premissas" });
     expect(notices).toHaveTextContent("ACUM11");
     expect(notices).toHaveTextContent("NOVO11");
+    // O aviso leva à seção do rendimento sem sair de Estratégias (o hash é a rota).
+    const hash = window.location.hash;
+    const [toYields] = within(notices).getAllByRole("button", { name: "De onde vem o rendimento" });
+    if (!toYields) throw new Error("sem o atalho do aviso");
+    await user.click(toYields);
+    expect(window.location.hash).toBe(hash);
+    expect(document.getElementById("estrategias-rendimento")).toHaveFocus();
     expect(document.body).not.toHaveTextContent(/fora da conta/);
     // No tempo: todos partem acima pela previsão, e a data do recebido.
     expect(await screen.findByRole("heading", { name: /todos os caminhos partem acima da meta pela previsão.*o recebido passa da meta em mai\/2027/ })).toBeInTheDocument();
@@ -200,7 +207,11 @@ describe("Planejar › Estratégias", () => {
     await user.click(put);
     await waitFor(() => expect(strategies.requests.some((r) => r.url.includes("mix="))).toBe(true));
     const custom = await pathRow("Direcionado: Ações Nacionais");
-    expect(within(custom).getByRole("link", { name: "Editar divisão" })).toHaveAttribute("href", "#estrategias-mix");
+    // A âncora é um botão: leva à seção sem trocar o hash (que é a rota da tela).
+    const hash = window.location.hash;
+    await user.click(within(custom).getByRole("button", { name: "Editar divisão" }));
+    expect(window.location.hash).toBe(hash);
+    expect(document.getElementById("estrategias-mix")).toHaveFocus();
   });
 
   it("patrimônio: o mesmo capital em todo caminho, e o título diz isso", async () => {

@@ -16,6 +16,8 @@ import type {
   SymbolSuggestion,
   UpdateAssetRequest,
 } from "./types";
+import { studyOf } from "./basketAdapter";
+import type { WireStudy } from "./basketWire";
 import { scoped } from "./scope";
 import type { StrategyChoice } from "./strategyTypes";
 
@@ -45,6 +47,7 @@ const FRIENDLY: Partial<Record<string, string>> = {
   taxpayer_is_self: "O titular \"Eu\" não sai: ele é o dono da primeira carteira.",
   taxpayer_in_use: "Esse titular ainda tem carteira. Troque o titular da carteira antes de tirá-lo.",
   taxpayer_name_taken: "Já existe um titular com esse nome. Escolha outro.",
+  study_list_full: "A lista de estudo está cheia (100 papéis). Tire um papel da lista para pôr outro.",
   internal: INTERNAL,
   network: NETWORK,
 };
@@ -122,6 +125,9 @@ export async function request<T>(method: string, path: string, body?: unknown, s
   return (await response.json()) as T;
 }
 
+/** O plano como o servidor o manda: `study` na forma do contrato da H-back. */
+type ServerPlan = Omit<Plan, "study"> & { study?: WireStudy[] };
+
 export const api = {
   info: () => request<Info>("GET", "/info"),
   me: () => request<Me>("GET", "/me"),
@@ -140,8 +146,11 @@ export const api = {
   resetChecklist: (checklist: ChecklistKind) =>
     request<ChecklistQuestion[]>("POST", `/checklists/${checklist}/reset`),
   /** Sem `strategy`, o corpo de sempre (o balanceado sem objetivo segue byte a byte). */
-  plan: (amount: number, strategy?: StrategyChoice) =>
-    request<Plan>("POST", scoped("/plans"), strategy ? { amount, strategy } : { amount }),
+  plan: async (amount: number, strategy?: StrategyChoice): Promise<Plan> => {
+    const { study, ...plan } = await request<ServerPlan>("POST", scoped("/plans"), strategy ? { amount, strategy } : { amount });
+    // "Para estudar" (frente H) vem na forma do contrato; sem cesta, o servidor não manda o campo.
+    return study === undefined ? plan : { ...plan, study: study.map(studyOf) };
+  },
   contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
   contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
   searchSymbols: (query: string, signal?: AbortSignal) =>

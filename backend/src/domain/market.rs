@@ -361,6 +361,23 @@ pub fn average_liquidity(traded: &[Decimal], sessions: usize) -> Option<Decimal>
     Some((total / Decimal::from(sessions)).round_dp(2))
 }
 
+/// A liquidez de um papel pelos pregões do mercado (`sessions`), com zero no
+/// pregão em que ele não negociou: a mesma conta do rastreador
+/// ([`average_liquidity`]) para quem lê a série de um papel só (a resposta
+/// automática de liquidez do FII). `None` sem pregão ou sem negócio do papel
+/// em nenhum deles.
+pub fn liquidity_over_sessions(traded: &[(Date, Decimal)], sessions: &[Date]) -> Option<Decimal> {
+    let days: Vec<Decimal> = traded
+        .iter()
+        .filter(|(day, _)| sessions.contains(day))
+        .map(|(_, value)| *value)
+        .collect();
+    if days.is_empty() {
+        return None;
+    }
+    average_liquidity(&days, sessions.len())
+}
+
 /// Os proventos com data com nos 365 dias até `today`, por cota **de hoje**.
 ///
 /// O valor que a B3 publica é por cota da época. Cada provento é dividido
@@ -800,12 +817,16 @@ pub enum SortField {
     Name,
     Sector,
     Segment,
+    /// A aderência de "Seus critérios" (só quando a pessoa toca no cabeçalho;
+    /// sem dado vai para o fim). Não é coluna da tabela: a API ordena depois
+    /// de medir, e o SQL fica com o ticker.
+    Criteria,
 }
 
 impl SortKey {
     pub fn column(self) -> &'static str {
         match self {
-            SortKey::Field(SortField::Symbol) => "symbol",
+            SortKey::Field(SortField::Symbol | SortField::Criteria) => "symbol",
             SortKey::Field(SortField::Name) => "name",
             SortKey::Field(SortField::Sector) => "sector",
             SortKey::Field(SortField::Segment) => "segment",
@@ -845,6 +866,13 @@ pub struct Criteria {
     pub sort: Option<SortKey>,
     #[serde(default)]
     pub direction: Direction,
+    /// "Seus critérios": aderência mínima, em % (vazia por padrão). A régua é
+    /// da pessoa: a API filtra depois de medir, não o SQL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adherence_min: Option<Decimal>,
+    /// "Seus critérios": cobertura mínima, em %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage_min: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -857,12 +885,22 @@ pub enum CriteriaError {
     TooMany,
     #[error("texto grande demais")]
     TooLong,
+    #[error("percentual de seus criterios fora de 0 a 100")]
+    PercentOutOfRange,
 }
 
 pub const MAX_LIST: usize = 60;
 const MAX_TEXT: usize = 120;
 
 impl Criteria {
+    /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
+    /// tabela inteira antes de paginar.
+    pub fn personal(&self) -> bool {
+        self.adherence_min.is_some()
+            || self.coverage_min.is_some()
+            || self.sort == Some(SortKey::Field(SortField::Criteria))
+    }
+
     pub fn validate(&self) -> Result<(), CriteriaError> {
         for (indicator, range) in &self.ranges {
             if !indicator.applies_to(self.universe) {
@@ -887,6 +925,13 @@ impl Criteria {
         if self.sectors.len() > MAX_LIST || self.segments.len() > MAX_LIST {
             return Err(CriteriaError::TooMany);
         }
+        if [self.adherence_min, self.coverage_min]
+            .into_iter()
+            .flatten()
+            .any(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED)
+        {
+            return Err(CriteriaError::PercentOutOfRange);
+        }
         if self
             .sectors
             .iter()
@@ -899,7 +944,9 @@ impl Criteria {
     }
 
     /// Se a linha passa (a mesma regra do SQL, para a demonstração e os
-    /// testes).
+    /// testes). Os mínimos de "Seus critérios" ficam de fora: dependem da
+    /// régua da pessoa, que a API aplica depois de medir
+    /// ([`Criteria::personal`]).
     pub fn accepts(&self, row: &ScreenRow) -> bool {
         if row.kind.universe() != self.universe {
             return false;
@@ -1172,6 +1219,26 @@ mod tests {
         assert_eq!(change(dec!(11), None), None);
     }
 
+    /// Conferência C-5: o FII que negocia R$ 1,3 milhão em 19 dos 30 últimos
+    /// pregões do mercado tem a liquidez do rastreador (823.333,33), não a
+    /// média das linhas que tem (1.300.000,00).
+    #[test]
+    fn the_liquidity_counts_the_market_sessions_with_zero_when_it_did_not_trade() {
+        let day = |i: i64| date!(2026 - 11 - 30) - Duration::days(i);
+        let sessions: Vec<Date> = (0..30).map(day).collect();
+        // 19 dos 30 pregões, e mais 11 dias com negócio fora da janela.
+        let traded: Vec<(Date, Decimal)> = (0..19)
+            .chain(30..41)
+            .map(|i| (day(i), dec!(1300000)))
+            .collect();
+        assert_eq!(
+            liquidity_over_sessions(&traded, &sessions),
+            Some(dec!(823333.33))
+        );
+        assert_eq!(liquidity_over_sessions(&[], &sessions), None);
+        assert_eq!(liquidity_over_sessions(&traded, &[]), None);
+    }
+
     fn stock_event(label: &str, record_date: Date, factor: Decimal) -> StockAnnouncement {
         StockAnnouncement {
             issuer: "FICT".into(),
@@ -1441,6 +1508,8 @@ mod tests {
             exclude_judicial_recovery: false,
             sort: None,
             direction: Direction::Asc,
+            adherence_min: None,
+            coverage_min: None,
         }
     }
 

@@ -1026,9 +1026,17 @@ símbolo de `auto_answers` e `auto_answer_changes` para o ticker americano (`O`,
   conhecidos do app) seria uma tabela com meia dúzia de linhas que não cumpre o
   que um rastreador promete. Fica documentado o que falta (fonte de preço em
   lote) e a página de qualquer papel dos EUA cobre a consulta um a um.
-- **Seguir papel dos EUA:** a lista dos seguidos lê a tabela do mercado da B3;
-  seguir um papel americano fica para depois (a tarefa da SEC já lê o que estiver
-  na lista).
+- **Lista de estudo, não rastreador:** para estudar papéis dos EUA sem tê-los,
+  a pessoa põe até **100** ações, REITs ou ETFs na lista de estudo (Mercado ›
+  Seguidos, ou o botão da página do ativo). A lista entra nas uniões que as
+  tarefas já leem (`sec_wanted_symbols`, `us_instrument_candidates`, as cotações,
+  os proventos, o histórico de preço e as respostas automáticas), então cada
+  papel ganha a régua e a renda por cota na volta seguinte, sem pedido novo à
+  SEC fora do limite de 40 companhias por volta. Sem `SEC_USER_AGENT`, os papéis
+  ficam `sec_disabled`: fora da régua, com o motivo. Estar na lista não é
+  recomendação. Contrato em [api.md](api.md#lista-de-estudo-dos-eua-apiv1study-list).
+- **Seguir papel dos EUA:** os seguidos leem a tabela do mercado da B3; um papel
+  americano entra pela lista de estudo, acima.
 - **Setor dos EUA:** o SIC fica guardado (`sec_companies.sic`) e aparece na
   página do ativo, mas o painel de setores ([saude.md](saude.md)) não o usa.
 - **Vacância, inquilino e ocupação do REIT** estão no texto do 10-K, não no dado

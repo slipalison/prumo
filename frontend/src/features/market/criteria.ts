@@ -17,11 +17,30 @@ export type Choice = {
   sectors: string[];
   segments: string[];
   excludeRecovery: boolean;
+  /** Seus critérios: aderência mínima e cobertura mínima, em % (texto, como nos campos). */
+  adherenceMin: string;
+  coverageMin: string;
   sort: Sort;
   direction: "asc" | "desc";
 };
 
-export const EMPTY: Choice = { drafts: {}, includeMissing: [], sectors: [], segments: [], excludeRecovery: false, sort: "symbol", direction: "asc" };
+export const EMPTY: Choice = {
+  drafts: {},
+  includeMissing: [],
+  sectors: [],
+  segments: [],
+  excludeRecovery: false,
+  adherenceMin: "",
+  coverageMin: "",
+  sort: "symbol",
+  direction: "asc",
+};
+
+/** Um percentual de 0 a 100 digitado, ou `null` (vazio ou fora da faixa não filtra). */
+function percentOf(text: string): number | null {
+  const value = parseDecimal(text);
+  return value === null || value < 0 || value > 100 ? null : value;
+}
 
 export const UNIVERSES = ["stocks", "funds"] as const;
 
@@ -52,6 +71,8 @@ export function criteriaOf(universe: Universe, choice: Choice): Criteria {
     sectors: choice.sectors,
     segments: choice.segments,
     exclude_judicial_recovery: universe === "stocks" && choice.excludeRecovery,
+    adherence_min: percentOf(choice.adherenceMin),
+    coverage_min: percentOf(choice.coverageMin),
     sort: choice.sort,
     direction: choice.direction,
   };
@@ -74,6 +95,8 @@ export function choiceOf(criteria: Criteria): Choice {
     sectors: criteria.sectors ?? [],
     segments: criteria.segments ?? [],
     excludeRecovery: Boolean(criteria.exclude_judicial_recovery),
+    adherenceMin: criteria.adherence_min === undefined || criteria.adherence_min === null ? "" : typed(criteria.adherence_min),
+    coverageMin: criteria.coverage_min === undefined || criteria.coverage_min === null ? "" : typed(criteria.coverage_min),
     sort: criteria.sort ?? "symbol",
     direction: criteria.direction ?? "asc",
   };

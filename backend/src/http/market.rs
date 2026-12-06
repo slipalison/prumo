@@ -13,14 +13,18 @@ use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
+use super::criteria::CriteriaDto;
 use super::fundamentals::{AssetFundamentalsDto, FundMarketDto, RatesDto};
 use super::references::{CdiDto, RealRateDto};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
+use crate::criteria::{self, percent, Measured};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::fundamentals::AssetFundamentals;
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
-use crate::domain::market::{change, reprice, Criteria, Kind, ScreenRow};
+use crate::domain::market::{
+    change, reprice, Criteria, Direction, Kind, ScreenRow, SortField, SortKey,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::fund_indicators;
 use crate::market::probe_asset;
@@ -64,6 +68,9 @@ pub struct MarketRowDto {
     pub judicial_recovery: Option<bool>,
     pub followed: bool,
     pub in_portfolio: bool,
+    /// "Seus critérios": a parte calculável da nota pela régua da pessoa
+    /// (`null` só fora do rastreador).
+    pub criteria: Option<CriteriaDto>,
 }
 
 impl MarketRowDto {
@@ -93,6 +100,7 @@ impl MarketRowDto {
             judicial_recovery: row.judicial_recovery,
             followed,
             in_portfolio,
+            criteria: None,
         }
     }
 }
@@ -171,14 +179,65 @@ async fn marks(
     Ok((followed, held))
 }
 
-/// `POST /market/screen`: as linhas que passam nos critérios da pessoa.
+/// A régua da pessoa nas linhas do rastreador: quem ela tem é medido pela
+/// leitura da carteira (com a nota completa ao lado); o resto, pelo cache.
+async fn measured_rows(
+    state: &AppState,
+    user: Uuid,
+    rows: &[ScreenRow],
+    held: &HashMap<String, Uuid>,
+) -> ApiResult<HashMap<String, Measured>> {
+    let questions = state.store.questions(user).await?;
+    let symbols: Vec<String> = rows.iter().map(|r| r.symbol.clone()).collect();
+    let cache = state.store.auto_answers_for(&symbols).await?;
+    let mut out = HashMap::with_capacity(rows.len());
+    if rows.iter().any(|r| held.contains_key(&r.symbol)) {
+        let scope = state.store.person_scope(user).await?;
+        let view = crate::service::portfolio(&state.store, user, &scope).await?;
+        for a in &view.assets {
+            let Some(symbol) = a.asset.symbol.as_deref().map(str::to_uppercase) else {
+                continue;
+            };
+            if a.asset.market() == Market::B3 && held.contains_key(&symbol) {
+                if let Some(m) = criteria::measure_held(a, &questions) {
+                    out.insert(symbol, m);
+                }
+            }
+        }
+    }
+    for row in rows {
+        if !out.contains_key(&row.symbol) {
+            let questionnaire = criteria::universe_questionnaire(row.kind);
+            out.insert(
+                row.symbol.clone(),
+                criteria::measure_outside(&questions, questionnaire, &row.symbol, &cache),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// Os mínimos de "Seus critérios" (em %): quem não tem o número não passa.
+fn passes(criteria: &Criteria, m: &Measured) -> bool {
+    let at_least = |min: Option<Decimal>, value: Option<Decimal>| {
+        min.is_none_or(|min| value.is_some_and(|v| v >= min))
+    };
+    at_least(criteria.adherence_min, percent(m.score.adherence()))
+        && at_least(criteria.coverage_min, percent(m.score.coverage()))
+}
+
+/// A tabela inteira de um tipo cabe aqui (o rastreador tem centenas).
+const WHOLE_TABLE: i64 = 5000;
+
+/// `POST /market/screen`: as linhas que passam nos critérios da pessoa. A
+/// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede.
 pub async fn screen(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiJson(request): ApiJson<ScreenRequest>,
 ) -> ApiResult<Json<ScreenPageDto>> {
-    request
-        .criteria
+    let criteria_in = &request.criteria;
+    criteria_in
         .validate()
         .map_err(|e| ApiError::validation(e.to_string()))?;
     let page = request.page.unwrap_or(1).max(1);
@@ -187,16 +246,58 @@ pub async fn screen(
         .unwrap_or(DEFAULT_PAGE_SIZE)
         .clamp(1, MAX_PAGE_SIZE);
     let offset = i64::from(page - 1) * i64::from(page_size);
-    let (total, rows) = state
-        .store
-        .market_screen_page(&request.criteria, i64::from(page_size), offset)
-        .await?;
+    let (followed, held) = marks(&state, user.id).await?;
+    let (total, rows, measured) = if criteria_in.personal() {
+        // A régua é da pessoa: mede a tabela inteira (pelo ticker), filtra,
+        // ordena se ela pediu, e só então pagina.
+        let (_, all) = state
+            .store
+            .market_screen_page(criteria_in, WHOLE_TABLE, 0)
+            .await?;
+        let measured = measured_rows(&state, user.id, &all, &held).await?;
+        let mut kept: Vec<ScreenRow> = all
+            .into_iter()
+            .filter(|r| {
+                measured
+                    .get(&r.symbol)
+                    .is_some_and(|m| passes(criteria_in, m))
+            })
+            .collect();
+        if criteria_in.sort == Some(SortKey::Field(SortField::Criteria)) {
+            let adherence =
+                |r: &ScreenRow| measured.get(&r.symbol).and_then(|m| m.score.adherence());
+            kept.sort_by(|a, b| match (adherence(a), adherence(b)) {
+                (Some(x), Some(y)) => match criteria_in.direction {
+                    Direction::Asc => x.cmp(&y),
+                    Direction::Desc => y.cmp(&x),
+                }
+                .then_with(|| a.symbol.cmp(&b.symbol)),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => a.symbol.cmp(&b.symbol),
+            });
+        }
+        let total = i64::try_from(kept.len()).unwrap_or(i64::MAX);
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        let rows: Vec<ScreenRow> = kept
+            .into_iter()
+            .skip(start)
+            .take(page_size as usize)
+            .collect();
+        (total, rows, measured)
+    } else {
+        let (total, rows) = state
+            .store
+            .market_screen_page(criteria_in, i64::from(page_size), offset)
+            .await?;
+        let measured = measured_rows(&state, user.id, &rows, &held).await?;
+        (total, rows, measured)
+    };
     let facets = state
         .store
-        .market_screen_facets(request.criteria.universe)
+        .market_screen_facets(criteria_in.universe)
         .await?;
     let run = state.store.market_screen_run().await?;
-    let (followed, held) = marks(&state, user.id).await?;
     Ok(Json(ScreenPageDto {
         as_of: run.session.map(day),
         computed_at: run.computed_at,
@@ -206,11 +307,13 @@ pub async fn screen(
         rows: rows
             .iter()
             .map(|r| {
-                MarketRowDto::new(
+                let mut dto = MarketRowDto::new(
                     r,
                     followed.contains(&r.symbol),
                     held.contains_key(&r.symbol),
-                )
+                );
+                dto.criteria = measured.get(&r.symbol).map(CriteriaDto::of);
+                dto
             })
             .collect(),
         facets: facets.into(),

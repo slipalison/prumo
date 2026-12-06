@@ -5,6 +5,8 @@ import { createMoney, MASK_BRL } from "../../lib/money";
 import { ADVICE } from "../../test/riskPages";
 import { buildStrategies, exampleModel, reachedModel } from "../../test/strategyFake";
 import {
+  markText,
+  markTone,
   etaRangeText,
   requiredText,
   samePathDistance,
@@ -393,5 +395,15 @@ describe("faixa do prazo, aporte para o prazo e o mesmo valor em cada caminho", 
     expect(samePathDistance({ distance_after: 4.41, verdict: "closer" })).toBe("4,41 p.p. · aproxima");
     expect(samePathDistance({ distance_after: 6.56, verdict: "farther" })).toBe("6,56 p.p. · afasta");
     expect(samePathDistance({ distance_after: null, verdict: null })).toBe("sem metas por classe");
+  });
+});
+
+describe("as marcas do imposto do ETF da B3", () => {
+  it("o ETF de renda fixa diz a faixa do IR e que a conta usa a maior", () => {
+    const money = createMoney(false);
+    expect(markText({ code: "etf_tax_by_duration" }, money)).toBe("ETF de renda fixa: IR de 15% a 25% pelo prazo; conta 25%");
+    expect(markTone({ code: "etf_tax_by_duration" })).toBe("info");
+    expect(markText({ code: "tax_not_deducted" }, money)).toBe("IR da declaração não descontado");
+    expect(markText({ code: "no_source_history" }, money)).toBe("Sem histórico de proventos na fonte");
   });
 });

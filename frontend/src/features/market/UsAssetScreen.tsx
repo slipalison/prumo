@@ -4,6 +4,7 @@ import { useUsAsset } from "../../api/usFundamentals";
 import type { UsAsset } from "../../api/usFundamentalsTypes";
 import { Delta } from "../../components/Delta";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
+import { CriteriaSection } from "./CriteriaSection";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { moneyIn } from "../../lib/currency";
@@ -17,6 +18,7 @@ import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { MarketSearch } from "./MarketParts";
+import { StudyListAction } from "./StudyListAction";
 import { usAssetSummary } from "./usAssetStory";
 import "./market.css";
 
@@ -119,6 +121,8 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         }
       />
       <StatStrip items={stats(asset, brlValue)} />
+      {!asset.asset_id && <StudyListAction symbol={asset.symbol} assetClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"} />}
+      <CriteriaSection symbol={asset.symbol} market="us" onAdd={() => setAdding(true)} />
       <Grid cols={2}>
         <Panel className="market-fundamentals">
           <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now?.price ?? null} />

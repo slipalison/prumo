@@ -90,12 +90,12 @@ impl Holding {
     }
 
     /// Tem nota e preço, mas o preço passou do teto da pessoa.
-    fn above_ceiling(&self) -> bool {
+    pub fn above_ceiling(&self) -> bool {
         matches!((self.price(), self.max_price()), (Some(price), Some(max)) if price > max)
     }
 
     /// A pessoa escolheu um método de teto que hoje está sem valor.
-    fn ceiling_unavailable(&self) -> Option<(CeilingMethod, ReferenceGap)> {
+    pub fn ceiling_unavailable(&self) -> Option<(CeilingMethod, ReferenceGap)> {
         match self.ceiling {
             Ceiling::Unavailable { method, reason } => Some((method, reason)),
             _ => None,

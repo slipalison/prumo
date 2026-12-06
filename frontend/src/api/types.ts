@@ -2,6 +2,7 @@
 // primeiro; o compilador aponta o resto.
 
 import type { AutoAnswer, AutoChange, AutoRuleCode } from "./autoAnswersTypes";
+import type { StudyMember } from "./basketTypes";
 import type { BenchmarkEffect } from "./benchmarkTypes";
 import type { ContributionStrategy, ObjectiveEffect, PlanGoalEffect, StoredStrategy, StrategyChoice } from "./strategyTypes";
 import type { Ceiling, CeilingChoice, CeilingMethod, PriceReference, ReferenceGap } from "./ceilingTypes";
@@ -428,8 +429,8 @@ export type Plan = {
   objective_effects?: ObjectiveEffect[] | null;
   /** O efeito nos objetivos "ganhar de um índice": a conta de empate antes e depois (ausente no servidor de antes deles). */
   benchmark_effects?: BenchmarkEffect[] | null;
-  /** A comparação da cesta (fase 2): vazia até lá. */
-  study?: unknown[];
+  /** Na cesta: os membros de fora da carteira ("Para estudar"), sem valor; vazio nos outros caminhos. */
+  study?: StudyMember[];
 };
 
 export type ContributionItemRequest = {

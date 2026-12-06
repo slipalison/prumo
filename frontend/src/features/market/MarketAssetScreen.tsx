@@ -6,6 +6,7 @@ import type { AssetClass } from "../../api/types";
 import { Delta } from "../../components/Delta";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
+import { CriteriaSection } from "./CriteriaSection";
 import { MagneticButton } from "../../components/MagneticButton";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
@@ -190,6 +191,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
       )}
       {asset.judicial_recovery && <p className="inline-notice">Em recuperação judicial, segundo o cadastro da CVM.</p>}
       <StatStrip items={stats(asset)} />
+      <CriteriaSection symbol={asset.symbol} market="b3" onAdd={() => setAdding(true)} />
       {/* As seções do ativo na mesma ordem da folha do ativo (docs/design.md,
           "Página do ativo e seções da folha"): indicadores e fundamentos,
           histórico anual (e o desconto de holding), proventos (os meses e, no

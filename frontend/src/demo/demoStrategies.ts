@@ -2,13 +2,14 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import type { Objective } from "../api/objectivesTypes";
 import type { PathPlans } from "../api/strategy";
 import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
-import type { Plan } from "../api/types";
+import type { AssetClass, Plan } from "../api/types";
 import { getDb, planAssetsOf } from "../test/handlers";
 import { fakeStrategies, deadlineHandler } from "../test/strategyHandlers";
 import { exampleModel, reachedModel, type FakeModel } from "../test/strategyFake";
 import { pathPlans, planWithStrategy } from "../test/strategyPlan";
 import { defaultObjectivesResponse } from "../test/objectivesHandlers";
 import { demoObjectives } from "./demoObjectivesDesign";
+import { demoBasketMembers } from "./demoBasket";
 import { reachedScenario } from "./demoScenario";
 
 /*
@@ -20,13 +21,27 @@ import { reachedScenario } from "./demoScenario";
  * já paga a meta pela média. Tudo FICTÍCIO.
  */
 
+/** O modelo com a cesta pelos critérios nas classes dele (demo/demoBasket.ts). */
+function withBasket(model: FakeModel, classes: AssetClass[]): FakeModel {
+  return { ...model, basket: demoBasketMembers(classes) };
+}
+
 function demoModels(): FakeModel[] {
   return [
-    exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400, saved_deadline: "2036-12" }),
-    exampleModel({ id: "o-fii", kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800, saved_deadline: null }),
+    withBasket(exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400, saved_deadline: "2036-12" }), [
+      "br_stocks",
+      "br_reits",
+    ]),
+    withBasket(
+      exampleModel({ id: "o-fii", kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800, saved_deadline: null }),
+      ["br_reits"],
+    ),
     reachedScenario()
       ? reachedModel()
-      : exampleModel({ id: "g-1", kind: "monthly_income", income_mode: "average", target: 500, monthly_contribution: 1500, saved_deadline: "2028-12" }),
+      : withBasket(exampleModel({ id: "g-1", kind: "monthly_income", income_mode: "average", target: 500, monthly_contribution: 1500, saved_deadline: "2028-12" }), [
+          "br_stocks",
+          "br_reits",
+        ]),
   ];
 }
 
@@ -41,7 +56,7 @@ function objectivesWithStrategy(): Objective[] {
     return {
       ...o,
       target_date: model.objective.saved_deadline,
-      strategy: chosen ? { kind: chosen.kind, classes: chosen.kind === "directed" ? chosen.classes : [], objective_id: o.id } : null,
+      strategy: chosen ? { kind: chosen.kind, classes: chosen.kind === "balanced" ? [] : chosen.classes, objective_id: o.id } : null,
     };
   });
 }

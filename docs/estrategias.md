@@ -19,8 +19,8 @@ mesmo ([`alocacao.md`](alocacao.md), "Estratégias: o motor com outra meta").
 | `balanced` | pela meta da carteira, o aporte de sempre | `plan(valor, metas de verdade)` |
 | `directed` | a uma classe ou a algumas, com a parte de cada uma (somando 100) | para cada classe `c` com parte `p`: `plan(valor × p, só c = 100%)`, e as compras se somam |
 
-A cesta pelos seus critérios (`basket`) chega na fase 2. O banco já aceita o
-tipo, e a API responde `422 strategy_unavailable`.
+A cesta pelos seus critérios (`basket`, fase 2) tem a seção dela, logo abaixo
+desta.
 
 No direcionado, o motor de sempre trabalha dentro de cada classe: a nota vira
 peso, há teto de preço, limite de concentração e cotas inteiras. A meta da
@@ -34,6 +34,107 @@ no limite) só aparecem para as classes escolhidas. A fatia de cada classe
 das metas delas. É o padrão do quadro, e a pessoa pode trocar as partes no "sob
 medida".
 
+## A cesta pelos seus critérios (`basket`)
+
+A cesta junta, em cada classe escolhida, os ativos com a **maior parte
+calculável da nota pela régua da pessoa**, dentro ou fora da carteira. Regra
+pura em `backend/src/domain/strategy/basket.rs` (com proptests), dado de
+verdade em `backend/src/basket.rs` e `backend/src/criteria.rs`, API em
+`backend/src/http/criteria.rs` e `backend/src/http/strategy/basket.rs`.
+
+**Os candidatos** de cada classe vêm de quatro origens: os ativos da carteira
+na classe; o universo da B3 (ações e units, FIIs: a tabela do rastreador); os
+ETFs da lista da B3 cuja classe sugerida é aquela (seção "O ETF da B3 na
+régua", abaixo); e os papéis da lista de estudo dos EUA da pessoa na classe
+(Ações Internacionais ou REITs, frente G). Tudo sai do banco (`basket.rs`):
+nenhum candidato espera pela rede no caminho da requisição. O papel dos EUA
+cuja leitura da SEC ainda não deu a régua entra com `reading` (`pending`,
+`sec_disabled` ou `no_sec_data`) e, sem respostas, fica fora com
+`no_calculable_score`.
+
+**A régua.** São as perguntas da pessoa ligadas a uma regra automática
+(`checklist_questions.auto_rule`), respondidas pelo cache `auto_answers`, que
+é por símbolo e igual para todo mundo. Uma função só mede quem está dentro e
+quem está fora (`criteria::measure_answers`), e por isso **o mesmo símbolo tem
+a mesma aderência dentro e fora da carteira**. Para cada regra:
+
+- Sim ou Não conta;
+- sem dado (`no_data`) fica na escala e baixa a cobertura;
+- os 17 motivos estruturais (a regra não vale para aquele ativo, como dívida
+  de banco ou inquilino sem dado) saem da escala (`out_of_scale`).
+
+Três regras só respondem um lado: `founded_30_years` só Sim, `state_control` e
+`single_property_dependence` só Não.
+
+**As contas**, com `P⁺` e `P⁻` as regras na escala que podem dar Sim e Não:
+
+- parte calculável: `S = sins − nãos`;
+- aderência: `(S + P⁻) ÷ (P⁺ + P⁻)`, de 0 a 1 (sem regra na escala, sem
+  número);
+- cobertura: respondidas ÷ regras na escala. Há dado bastante com cobertura de
+  pelo menos 50% e pelo menos 3 respostas;
+- intervalo da nota completa possível: `[S − r, S + r]`, com `r` as perguntas
+  ainda sem resposta. Na carteira, a nota completa vai ao lado e só veta.
+
+**Quem fica de fora** (`excluded_reason`):
+
+- `no_calculable_score` e `insufficient_data`;
+- `negative_calculable_score` e `negative_full_score`;
+- `above_ceiling` e `ceiling_unavailable`, só na carteira (o teto é escolha da
+  pessoa);
+- `no_price`, `low_liquidity` (a liquidez mínima da pessoa) e
+  `judicial_recovery`;
+- `stopped` e `insufficient_history`, só em objetivo de renda.
+
+Papel sem dado de liquidez (fora do universo, EUA) não sai por isso.
+
+**A ordem**, fixa e visível: aderência ↓, cobertura ↓, na carteira antes,
+liquidez ↓ (sem dado no fim), ticker ↑. A caminhada desce essa ordem e pega
+**um por emissor** (as 4 letras da B3: ITUB3 e ITUB4 são o mesmo; o pulado
+leva `same_issuer`; nos EUA, o CIK da SEC; no ETF sem índice reconhecido, a
+gestora), **um ETF por índice** (`same_index`: dois ETFs de Ibovespa de
+gestoras diferentes não entram juntos). Pega também **no máximo `max_per_segment` por segmento**
+(`segment_full`: no ETF o segmento é o tipo, na empresa dos EUA o SIC de dois
+dígitos) e para em `basket_size` membros. Com menos de 3 membros a
+cesta é `incomplete`. Os números são da pessoa (`strategy_settings`, migração
+`0060`, `/settings/strategy`): tamanho 5 (3 a 10), liquidez mínima de
+R$ 1.000.000,00 por dia e 2 por segmento (1 a 10). A tela pode ver a cesta
+com outros números antes de guardar: a consulta leva os três e a resposta diz
+`preview: true`.
+
+**No cenário**, as partes das classes vêm como no direcionado (pela meta, ou
+as da pessoa). Dentro de cada classe os membros dividem em partes iguais,
+dentro e fora da carteira: quem está fora entra no `Book` com valor zero e o
+rendimento por cota de `market_income`. **No plano**, quem está fora **nunca
+recebe dinheiro**: ele fica fora do motor (`excluded`), e só os membros que já
+estão na carteira e têm nota recebem pelo motor de sempre (direcionado às
+classes da cesta). Os de fora vão para `study` ("Para estudar"), sem valor em
+reais e sempre com `needs_study: true`: precisa ser estudado e ter todas as
+perguntas respondidas antes de qualquer aporte. O aporte registrado guarda os
+símbolos da cesta do dia. A escolha guarda só as classes, e os membros são
+sempre os de agora.
+
+**Na tela.** As respostas trazem as linhas **pelo ticker**. `rank` é só a
+posição de quem entrou na caminhada. Nada é "recomendado" nem "melhor", não
+há "top N" e a posição não vira medalha nem cor. O Rastreador ganha a coluna
+"Seus critérios" (`criteria` em cada linha), os mínimos `adherence_min` e
+`coverage_min` e a ordem por aderência só quando a pessoa pede. O título é a
+contagem ("32 de 361"). A Página do ativo ganha a ficha
+`/market/assets/{symbol}/criteria` (ação, unit, FII e ETF da B3) e
+`/market/us/{symbol}/criteria` (com `reading`). No quadro de Estratégias, a
+entrada da cesta vem depois dos direcionados e antes do sob medida.
+
+Com os filtros de "Seus critérios" o Rastreador mede a tabela inteira do tipo
+antes de paginar (a régua é da pessoa). Medido em `tests/screen_speed.rs`
+(700 papéis, 26 respostas automáticas por papel, carteira com 20 papéis do
+universo, build de depuração): a régua de FIIs abre em 0,22 a 0,31 s e a de
+ações em até 0,43 s. O teste falha acima de 2 s.
+
+**Exemplo fictício** (o do teste `basket/tests.rs`): uma ação com 9 regras na
+escala tem 6 Sim, 1 Não e 2 sem dado. Então `S = 5`, a aderência é
+`(5 + 8) ÷ 16 = 81,25%`, a cobertura é 7 de 9 e, com 13 perguntas ainda sem
+resposta, a nota completa possível vai de −8 a 18.
+
 ## O rendimento do cenário: a média de até 5 anos
 
 O rendimento de um ativo é a média do que uma cota pagou em até 5 janelas de
@@ -44,7 +145,7 @@ O rendimento de um ativo é a média do que uma cota pagou em até 5 janelas de
 janela k (k = 0 … 4) = (hoje − 365·(k+1), hoje − 365·k]      pela data ex
 a_k = o recorrente BRUTO por cota de hoje na janela k
 ā   = (a_0 + … + a_{n−1}) ÷ n        n janelas inteiras seguidas
-f   = o fator líquido de hoje        (JCP 17,5% retido; EUA 30%; FII isento)
+f   = o fator líquido de hoje        (JCP 17,5% retido; EUA 30%; FII isento; ETF da B3 15%)
 u   = ā × f                          o rendimento por cota do cenário
 u12 = a_0 × f                        os 12 meses
 v[k] = v12[k] × u ÷ u12              o calendário: a média diz quanto, os 12 meses dizem em que mês
@@ -59,8 +160,29 @@ v[k] = v12[k] × u ÷ u12              o calendário: a média diz quanto, os 12
   contrato: entram os cupons dos próximos 12 meses.
 - **Líquido.** Sem rótulo, a ação brasileira leva 17,5% de JCP sobre tudo e a
   marca `tax_composition_unknown`. O IR de 10% sobre dividendo acima de
-  R$ 50.000 por mês da mesma empresa (Lei 15.270/2025) não é descontado por
-  ativo: a marca `tax_not_deducted` aparece quando o mês passaria do gatilho.
+  R$ 50.000 por mês da mesma empresa (Lei 15.270/2025) **não é descontado e
+  não tem marca**: o gatilho é por pessoa, por empresa e por mês, e o cenário
+  conta por cota. Quem recebe mais de R$ 50 mil por mês de uma mesma empresa
+  vê o rendimento dessa ação até 11% acima do líquido (1 ÷ 0,9).
+- **ETF da B3.** O ETF que distribui tem o IR retido na distribuição, e o
+  fator é o mesmo dentro e fora da carteira (`TaxOrigin::b3_etf`, pela lista da
+  B3: dentro da carteira pela identificação do questionário, em qualquer
+  classe em que foi cadastrado; fora, pela lista):
+  - renda variável (ações e cripto): **15%**, fator 0,85 ([Lei 14.754/2023,
+    art. 24](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14754.htm):
+    IRRF de 15% na distribuição de rendimentos dos fundos do art. 18, que
+    inclui o ETF, com exceção do de renda fixa);
+  - renda fixa: **15% a 25% pelo prazo médio da carteira** ([Lei 13.043/2014,
+    art. 2º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2014/lei/l13043.htm):
+    25% até 180 dias, 20% até 720, 15% acima, retido na fonte também na
+    distribuição). O Prumo não lê o prazo médio: a conta usa 25% (fator 0,75)
+    e a marca `etf_tax_by_duration` diz isso.
+  - BDR continua como recebido, com a marca `tax_not_deducted` (o IR da
+    declaração, menos o crédito de fora, não é descontado).
+
+  Antes desta regra, o ETF de ações cadastrado em Ações Nacionais contava como
+  ação (0,825 sem rótulo) e o de fora contava 1: o mesmo papel rendia 21% a
+  mais fora da carteira (conferência C-2).
 
 As marcas (os guarda-corpos) chegam à tela com os números delas:
 
@@ -76,6 +198,27 @@ As marcas (os guarda-corpos) chegam à tela com os números delas:
 | `history_pending` | o histórico longo ainda não foi lido: valem os 12 meses |
 | `insufficient_history` | paga há menos de um ano: sem média, conta os 12 meses (`u = u12`) |
 | `never_paid` | nenhum provento conhecido no histórico: conta zero, com marca própria |
+| `tax_composition_unknown` | ação da B3 sem rótulo na janela 0: 17,5% de JCP sobre tudo |
+| `etf_tax_by_duration` | ETF de renda fixa da B3: a alíquota de 15% a 25% depende do prazo médio; a conta usa 25% |
+| `tax_not_deducted` | BDR: o IR da declaração não está descontado |
+| `no_source_history` | o Yahoo não tem o papel (404, guardado em `dividend_misses`): com a B3, a conta fica nos 12 meses; sem ela, sem rendimento. Não é "nunca pagou" nem "em leitura" (conferência T-3) |
+
+**A guarda das fontes** (`sources_disagree`) compara o Yahoo e a B3 **no
+período que as duas cobrem**: o provento que ficou ex depois do dia em que o
+Yahoo foi lido só a B3 tem, e não conta contra ele (conferência C-1). Fecha
+quando o Yahoo bate com o recorrente da B3 ou com o recorrente mais a
+amortização, porque o Yahoo pode trazer a amortização ou não (C-7). Antes da
+guarda vêm "nunca pagou" e "menos de um ano": o FII de 8 meses com o Yahoo
+vazio é `insufficient_history`, não fontes que não fecham (C-8). A B3 sem
+nenhum anúncio do papel com o Yahoo pagando é `sources_disagree` e não
+`stopped` (ISIN que mudou, lista vazia), e a conta fica nos 12 meses (C-6).
+
+**A B3 que falha na releitura não troca a fonte.** A carteira lê o emissor
+todo dia e a B3 vale por 3 dias. O rastreador relê o emissor a cada 3 dias,
+então no universo a leitura vale por 7 (`UNIVERSE_B3_FRESH_FOR`: o prazo de
+releitura mais 4 dias de folga); uma releitura que falha mantém a última
+leitura boa em vez de trocar a janela 0 para o Yahoo (C-4: um FII que amortizou
+passaria de 1,20 para 2,20).
 
 **Nunca pagou ≠ paga há menos de um ano** (2026-12-04). Os dois casos tinham a
 mesma marca, "Menos de 1 ano: fora da conta", e a frase era falsa nos dois: o
@@ -95,8 +238,60 @@ Os dois aparecem também em `income_capacity` (`never_paid`,
 `insufficient_history`), nos avisos de Estratégias e de Objetivos e em "De onde
 vem o rendimento".
 
-As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` ficam para
-a fase 2, porque dependem da régua do universo.
+As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` da
+proposta (§ 3.1) **não são calculadas**: nenhuma rodada as produz, e a tela
+não tem frase para elas. As guardas que existem contra a armadilha de
+rendimento são `cut`, `outlier_year` e `sources_disagree`.
+
+### O mesmo número fora da carteira
+
+A escolha da fonte e a conta saíram de `strategy.rs` para o domínio
+(`yields::labeled_payouts`, `yields::history_payouts` e `yields::scenario_of`:
+B3 fresca vence, velha cede ao Yahoo, sem Yahoo vale a B3 velha). A carteira
+usa essas funções, e a rodada do mercado também, para gravar a renda por cota
+de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
+cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
+para o papel. Os papéis dos EUA ficam lá **em dólar** (`IncomeMarket::currency`)
+e viram reais na leitura, pelo câmbio do preço do mesmo pedido: com o dólar da
+rodada de um lado e o do pedido do outro, US$ 1,00 por ano a US$ 25 com
+f = 0,70 sairia 2,745% em vez de 2,80% (conferência C-9). Os cinco anos de
+proventos em dólar passam por um câmbio só (o de agora): a média fica em
+dólares de fato, e o câmbio não mexe nas marcas de corte e crescimento
+(divergência aceita na conferência).
+
+## O ETF da B3 na régua
+
+Na fase 2 a cesta pelos seus critérios mede também ETFs da B3 de fora da
+carteira (proposta de Metas § 4.3.6). Os ~244 da lista da B3 têm respostas
+automáticas e renda por cota calculadas do dado que o Prumo já guarda
+([dados-etf.md](dados-etf.md#na-régua-de-quem-está-fora-metas-fase-2));
+`universe_answers::b3_etfs` diz, de cada um:
+
+- **A classe que o cadastro sugeriria**: ETF de renda fixa (ETF-RF) → Renda
+  Fixa; de cripto (ETF-CRIPTO) → Criptomoedas; renda variável com índice de
+  fora (o nome diz S&P, Nasdaq, MSCI, FTSE, EUA, China…, ou o ETF compra o de
+  lá: mais de 50% da carteira em cotas de fundo) → Ações Internacionais; o
+  resto → Ações Nacionais. Nome que diz Brasil, B3 ou Ibovespa vence o
+  provedor de fora: "S&P/B3 Brazil ESG", "S&P Dividendos Brasil" e "MSCI
+  Brazil 25/50" são Ações Nacionais (conferência C-3, teste com os nomes da
+  lista pública da B3). O mesmo vale para o índice: "MSCI US Small Cap" não é
+  o SMLL da B3 (C-10).
+- **O questionário**: o do mesmo ETF cadastrado nessa classe sem escolha de
+  tipo (o de ETF com o tipo sugerido: amplo, setorial, renda fixa ou cripto,
+  mais o complemento internacional na classe de fora). É por ele que as
+  perguntas da pessoa entram na régua, e por isso o ETF de fora tem os mesmos
+  Sim e Não automáticos que teria na carteira.
+- **Com quem ele não entra junto**: o mesmo índice (os da B3 e o S&P 500,
+  reconhecidos pelo nome); sem índice reconhecido, a mesma gestora do registro
+  da CVM. IMA-B e IRF-M não contam como índice reconhecido: o nome não separa
+  IMA-B, IMA-B 5 e IMA-B 5+. O tipo sugerido é o teto por tipo.
+- **O rendimento**: as cinco janelas do Yahoo com o IR do ETF da B3 (15% no
+  de renda variável, 25% com `etf_tax_by_duration` no de renda fixa), o mesmo
+  fator que o ETF tem na carteira. O ETF que acumula conta zero (`never_paid`) e, num
+  objetivo de renda, sai da cesta como `stopped`.
+- **ETF ainda sem CNPJ** (o detalhe da B3 não foi lido): as regras da CVM ficam
+  com `etf_data_pending`, ele não tem respostas suficientes e fica fora da
+  cesta, com o motivo em cada regra.
 
 ## A capacidade de renda e o dinheiro novo
 

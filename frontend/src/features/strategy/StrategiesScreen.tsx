@@ -16,6 +16,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { listedName, objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { benchmarkName, INDEX_STUDY_LABEL, mainWindow, orderedBenchmarks, todayIso, windowTitle } from "../objectives/benchmarkStory";
@@ -30,6 +31,7 @@ import { SensitivityTable } from "./SensitivityTable";
 import { COPY } from "./strategyCopy";
 import { noticeText, pageSummary, STUDY_LABEL } from "./strategyStory";
 import { YieldSources } from "./YieldSources";
+import { BasketView } from "./BasketView";
 import "./strategy.css";
 
 /** Uma opção do seletor: um objetivo de valor ou renda em andamento, ou um de índice (em andamento ou conquistado: o placar segue mudando). */
@@ -101,8 +103,8 @@ export function StrategiesScreen() {
 }
 
 /** O que muda a conta, por objetivo: o prazo "só para ver" (`null` segue o guardado) e o sob medida. */
-type View = { draft: string | null; mix: StrategyClassShare[] | null };
-const FRESH: View = { draft: null, mix: null };
+type View = { draft: string | null; mix: StrategyClassShare[] | null; basket: StrategyClassShare[] | null };
+const FRESH: View = { draft: null, mix: null, basket: null };
 
 type LoadedProps = { choices: Choice[]; first: Choice; benchmarks: BenchmarkListResponse | null };
 
@@ -187,7 +189,7 @@ function ValueStrategies({ objective, picker, view, setView }: Readonly<ValuePro
   const toast = useToast();
   const today = currentMonth();
   const saved = objective.target_date;
-  const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix });
+  const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix, basket: view.basket });
   const saveDeadline = useSaveDeadline();
   const data = strategies.data;
   const name = objectiveName(objective);
@@ -248,23 +250,37 @@ function ValueStrategies({ objective, picker, view, setView }: Readonly<ValuePro
           <MagneticButton onClick={() => void strategies.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {data && <Views data={data} mix={view.mix} onMix={(mix) => setView({ mix })} name={name} refreshing={strategies.isFetching} />}
+      {data && (
+        <Views
+          data={data}
+          mix={view.mix}
+          onMix={(mix) => setView({ mix })}
+          basket={view.basket}
+          onBasket={(basket) => setView({ basket })}
+          name={name}
+          refreshing={strategies.isFetching}
+        />
+      )}
     </>
   );
 }
 
 /** Os avisos de ativo que a tabela "De onde vem o rendimento" explica, com o link para ela. */
 const LINKED_NOTICES = new Set(["stopped", "never_paid", "insufficient_history"]);
+/** A seção "De onde vem o rendimento": a âncora é um botão (o hash é a rota da tela). */
+const YIELD_ANCHOR = "estrategias-rendimento";
 
 type ViewsProps = {
   data: StrategiesResponse;
   mix: StrategyClassShare[] | null;
   onMix: (mix: StrategyClassShare[] | null) => void;
+  basket: StrategyClassShare[] | null;
+  onBasket: (basket: StrategyClassShare[] | null) => void;
   name: string;
   refreshing: boolean;
 };
 
-function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
+function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonly<ViewsProps>) {
   const money = useMoney();
   const income = data.kind === "monthly_income";
   return (
@@ -279,7 +295,11 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
                 {LINKED_NOTICES.has(notice.code) && (
                   <>
                     {" "}
-                    Veja <a href="#estrategias-rendimento">De onde vem o rendimento</a>, abaixo.
+                    Veja{" "}
+                    <button type="button" className="link-btn" onClick={() => jumpTo(YIELD_ANCHOR)}>
+                      De onde vem o rendimento
+                    </button>
+                    , abaixo.
                   </>
                 )}
               </span>
@@ -291,7 +311,7 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
       {data.deadline_passed && data.deadline && <p className="strategies__no-deadline">{COPY.states.deadlinePassed(data.deadline)}</p>}
       <PathsBoard key={data.objective_id} data={data} mix={mix} onMix={onMix} objectiveName={name} />
       <GoalMultiples data={data} />
-      <div id="estrategias-rendimento">
+      <div id={YIELD_ANCHOR} tabIndex={-1}>
         <YieldSources data={data} />
       </div>
       {income && (
@@ -301,6 +321,7 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
         </div>
       )}
       <SensitivityTable data={data} />
+      <BasketView key={`cesta-${data.objective_id}`} data={data} shares={basket} onShares={onBasket} />
     </div>
   );
 }

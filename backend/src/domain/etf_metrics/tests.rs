@@ -104,6 +104,36 @@ fn without_identification_or_sec_nothing_is_answered() {
 }
 
 #[test]
+fn a_listed_etf_without_its_cnpj_yet_waits_for_the_cvm_data() {
+    // O detalhe da B3 (o CNPJ) ainda não foi lido: as regras da CVM ficam com
+    // `etf_data_pending`; a distância (pela sigla) e o giro seguem a regra deles.
+    let pending = EtfData {
+        cnpj_pending: true,
+        ..b3()
+    };
+    for (rule, o) in answers(&pending, TODAY) {
+        assert_eq!(o.answer, None, "{rule:?}");
+        let expected = match rule {
+            AutoRule::EtfTracking12m => Reason::Pending,
+            AutoRule::EtfTurnoverMax => Reason::NoOpenData,
+            _ => Reason::EtfDataPending,
+        };
+        assert_eq!(o.evidence.reason, Some(expected), "{rule:?}");
+    }
+}
+
+#[test]
+fn the_index_key_is_the_recognized_index_only() {
+    let key = |name: &str| index_key(name).map(|k| k.code);
+    assert_eq!(key("FICTICIO IBOVESPA FUNDO DE INDICE"), Some("IBOV"));
+    assert_eq!(key("FICTICIO S&P 500 FUNDO DE INDICE"), Some("SP500"));
+    assert_eq!(key("FICTICIO IFIX FUNDO DE INDICE"), Some("IFIX"));
+    // IMA-B, IMA-B 5 e IMA-B 5+ são índices diferentes que o nome não separa.
+    assert_eq!(key("FICTICIO IMA-B 5 FUNDO DE INDICE"), None);
+    assert_eq!(key("FICTICIO BITCOIN FUNDO DE INDICE"), None);
+}
+
+#[test]
 fn net_assets_answers_with_where_the_etf_stands() {
     let mut data = with_median(b3(), Measure::NetAssets, dec!(150_000_000));
     data.net_assets = Some(NetAssets {

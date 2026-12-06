@@ -16,6 +16,7 @@ import type {
   YieldMark,
 } from "../../api/strategyTypes";
 import type { AssetClass, Contribution } from "../../api/types";
+import { paramsOf } from "../../api/strategyTypes";
 import { CLASS_META } from "../../lib/assetClasses";
 import { MONTH_SHORT } from "../../lib/dates";
 import { formatPercent, formatPoints, joinNames, plural } from "../../lib/format";
@@ -46,9 +47,13 @@ export function formatShare(share: number): string {
   return Number.isInteger(share) ? `${share}%` : formatPercent(share, 2);
 }
 
+/** O nome da cesta, igual em toda tela (telas-f2-h § 0). */
+export const BASKET_NAME = "Cesta pelos seus critérios";
+
 /** O nome fixo do caminho, igual na tela, no Aportar e no histórico (telas-f1 § 0). */
 export function pathName(params: StrategyParams): string {
   if (params.kind === "balanced") return "Pela meta da carteira";
+  if (params.kind === "basket") return BASKET_NAME;
   const [only] = params.classes;
   if (params.classes.length === 1 && only) return `Direcionado a ${pathClassName(only.asset_class)}`;
   return `Direcionado: ${params.classes.map(shareLabel).join(" · ")}`;
@@ -308,6 +313,8 @@ export function gapText(gap: StrategyGap): string {
       return "não fecha: nem R$ 1 bilhão chega à meta por aqui";
     case "not_this_objective":
       return "não soma a este objetivo";
+    case "no_members":
+      return "sem membros: nenhum ativo passa nas regras da cesta";
   }
 }
 
@@ -547,12 +554,12 @@ export function markText(mark: YieldMark, money: Money): string {
       return value === null ? "Amortização fora" : `Amortização fora: ${money.brl(value)}`;
     case "history_pending":
       return "Histórico em leitura: usa os 12 meses";
+    case "no_source_history":
+      return "Sem histórico de proventos na fonte";
     case "tax_composition_unknown":
       return "JCP não separado: conta 17,5% sobre tudo";
-    case "price_drop":
-      return "Preço caiu mais de 30% em 12 meses";
-    case "payout_above_earnings":
-      return "Pagou mais do que lucrou";
+    case "etf_tax_by_duration":
+      return "ETF de renda fixa: IR de 15% a 25% pelo prazo; conta 25%";
     default:
       return "IR da declaração não descontado";
   }
@@ -562,7 +569,7 @@ export function markText(mark: YieldMark, money: Money): string {
 export function markTone(mark: YieldMark): "down" | "up" | "alert" | "info" {
   if (["cut", "falling", "stopped", "never_paid"].includes(mark.code)) return "down";
   if (mark.code === "grew" || mark.code === "rising") return "up";
-  if (["outlier_year", "sources_disagree", "price_drop", "payout_above_earnings", "insufficient_history"].includes(mark.code)) return "alert";
+  if (["outlier_year", "sources_disagree", "insufficient_history"].includes(mark.code)) return "alert";
   return "info";
 }
 
@@ -609,12 +616,17 @@ export function yieldsYours(buys: readonly StrategyBuy[], money: Money): string 
   return `Em ${widest.symbol}, cada ${money.brl(100)} em cotas pagou ${money.brl(recent)} nos 12 meses, contra ${money.brl(average)} pela média.`;
 }
 
+/** O nome curto de um caminho por classes: `FIIs`, `FIIs 60% · Ações Nacionais 40%`, `Cesta`. */
+function shortPathName(params: StrategyParams): string {
+  return params.kind === "basket" ? "Cesta" : pathName(params).replace(/^Direcionado( a|:) /, "");
+}
+
 /** `nos caminhos: Pela meta · FIIs`: onde o ativo recebe, em texto curto. */
 export function buyPaths(buy: StrategyBuy, entries: readonly StrategyEntry[]): string {
   const names = buy.paths
     .map((id) => entries.find((e) => e.id === id))
     .filter((e): e is StrategyEntry => e !== undefined)
-    .map((e) => (e.params.kind === "balanced" ? "Pela meta" : pathName(e.params).replace(/^Direcionado( a|:) /, "")));
+    .map((e) => (e.params.kind === "balanced" ? "Pela meta" : shortPathName(e.params)));
   return names.length > 0 ? `nos caminhos: ${names.join(" · ")}` : "";
 }
 
@@ -766,7 +778,7 @@ type ClassMove = { asset_class: AssetClass; target_percent: number; percent_befo
 
 /** A primeira linha do painel no direcionado: como as classes escolhidas se movem e até onde ainda aproximava. */
 export function directedLine(params: StrategyParams, classes: readonly ClassMove[], effect: GoalEffect | null, money: Money): string | null {
-  if (params.kind !== "directed") return null;
+  if (params.kind === "balanced") return null;
   const moves = params.classes
     .map((part) => classes.find((c) => c.asset_class === part.asset_class))
     .filter((c): c is ClassMove => c !== undefined)
@@ -806,10 +818,7 @@ export function registeredLine(params: StrategyParams, objective: NamedObjective
 
 /** Os parâmetros de um aporte gravado (`strategy` do `GET /contributions`). */
 export function contributionParams(contribution: Contribution): StrategyParams | null {
-  const strategy = contribution.strategy;
-  if (strategy?.kind === "balanced") return { kind: "balanced" };
-  if (strategy?.kind === "directed" && strategy.classes.length > 0) return { kind: "directed", classes: strategy.classes };
-  return null;
+  return paramsOf(contribution.strategy);
 }
 
 /** `R$ 250 mil` → `R$ 251,5 mil` no valor; `R$ 390,83` na renda. */

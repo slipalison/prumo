@@ -33,7 +33,10 @@ import { fundPropertiesHandlers } from "./fundPropertiesHandlers";
 import { fundamentalsHistoryHandlers } from "./fundamentalsHistoryHandlers";
 import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
+import { serverPlan } from "./basketWire";
+import { basketHandlers } from "./basketHandlers";
 import { marketHandlers } from "./marketHandlers";
+import { studyListHandlers } from "./studyListHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
 import { incomeHistoryHandlers } from "./incomeHistoryHandlers";
@@ -671,7 +674,7 @@ const handlers = [
   http.post("/api/v1/plans", async ({ request }) => {
     const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
     const plan = planWithStrategy(samplePlan(amount), strategy, planAssetsOf(dbOf(request)), strategy ? defaultObjectivesResponse.objectives : []);
-    return HttpResponse.json(strategy ? plan : { ...plan, strategy: undefined, objective_effects: undefined });
+    return HttpResponse.json(serverPlan(strategy ? plan : { ...plan, strategy: undefined, objective_effects: undefined }));
   }),
 
   // O mesmo valor em cada caminho (o painel do fim do plano no Aportar).
@@ -926,5 +929,8 @@ export const allHandlers: HttpHandler[] = [
   ...taxAbroadHandlers,
   ...riskHandlers,
   ...performanceHandlers,
+  // Antes do mercado: a folha "De onde vem" (`/market/assets/{s}/criteria`).
+  ...basketHandlers,
   ...marketHandlers,
+  ...studyListHandlers,
 ];

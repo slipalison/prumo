@@ -1,5 +1,7 @@
 import { http, HttpResponse } from "msw";
 import type { Criteria, Facet, Indicator, MarketAsset, MarketKind, MarketRow, SavedScreen } from "../api/marketTypes";
+import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
+import { wireCriteria } from "./basketWire";
 
 /*
  * O mercado falso (docs/api.md § Mercado): um universo pequeno de ações e FIIs
@@ -224,10 +226,12 @@ type State = {
   screens: SavedScreen[];
   held: Set<string>;
   failing: boolean;
+  /** O servidor de antes da coluna Seus critérios: as linhas vêm sem `criteria`. */
+  noCriteria: boolean;
 };
 
 function fresh(): State {
-  return { universe: sampleUniverse(), follows: new Map(), screens: [], held: new Set(["FAKE11"]), failing: false };
+  return { universe: sampleUniverse(), follows: new Map(), screens: [], held: new Set(["FAKE11"]), failing: false, noCriteria: false };
 }
 
 let state = fresh();
@@ -244,6 +248,10 @@ export function setMarketUniverse(rows: MarketRow[]) {
   state.universe = rows;
 }
 
+export function marketWithoutCriteria(on: boolean) {
+  state.noCriteria = on;
+}
+
 export function failMarket(on: boolean) {
   state.failing = on;
 }
@@ -254,8 +262,35 @@ export function followSymbols(symbols: string[]) {
 
 const KINDS: Record<Criteria["universe"], MarketKind[]> = { stocks: ["stock", "unit"], funds: ["fund"] };
 
+/**
+ * A régua da pessoa na linha (Seus critérios), pela semente da cesta falsa
+ * (test/basketFake.ts); o papel da carteira traz a nota completa. Sem
+ * semente, sem régua (`null`). Com `noCriteria`, o servidor de antes da coluna.
+ */
+function criteriaOf(r: MarketRow): MarketRow["criteria"] {
+  const seed = seedOf(r.symbol);
+  if (!seed) return null;
+  const held = state.held.has(r.symbol);
+  return { ...rowCriteriaOf(seed), in_portfolio: held, full_score: held ? (seed.inPortfolio?.full_score ?? 7) : null };
+}
+
+/** A linha como o servidor a manda: a régua na forma do contrato da H-back (`CriteriaDto`). */
+function onWire(r: MarketRow) {
+  const row = marked(r);
+  if (!("criteria" in row)) return row;
+  const seed = seedOf(r.symbol);
+  const own = row.criteria;
+  if (!seed || !own) return { ...row, criteria: null };
+  const sheet = assetCriteriaOf(seed);
+  return {
+    ...row,
+    criteria: wireCriteria({ ...sheet, scale: seed.scale, in_portfolio: own.in_portfolio, full_score: own.full_score, full_score_range: own.in_portfolio ? null : sheet.full_score_range }),
+  };
+}
+
 function marked(r: MarketRow): MarketRow {
-  return { ...r, followed: state.follows.has(r.symbol), in_portfolio: state.held.has(r.symbol) };
+  const base = { ...r, followed: state.follows.has(r.symbol), in_portfolio: state.held.has(r.symbol) };
+  return state.noCriteria ? base : { ...base, criteria: criteriaOf(r) };
 }
 
 /** Passa nas faixas? Sem o dado, só se a pessoa marcou "incluir quem não tem o dado" para o indicador. */
@@ -278,9 +313,20 @@ function inList(chosen: readonly string[] | undefined, value: string | null): bo
   return !chosen || chosen.length === 0 || chosen.includes(value ?? "");
 }
 
+/** Seus critérios: aderência e cobertura mínimas; sem régua (ou sem cobertura suficiente) não passa. */
+function inScale(criteria: Criteria, r: MarketRow): boolean {
+  const min = criteria.adherence_min ?? null;
+  const coverage = criteria.coverage_min ?? null;
+  if (min === null && coverage === null) return true;
+  const own = criteriaOf(r);
+  if (!own || own.adherence_percent === null) return false;
+  if (min !== null && (!own.sufficient || own.adherence_percent < min)) return false;
+  return coverage === null || own.coverage_percent >= coverage;
+}
+
 function accepts(criteria: Criteria, r: MarketRow): boolean {
   if (!KINDS[criteria.universe].includes(r.kind)) return false;
-  if (!inRanges(criteria, r)) return false;
+  if (!inRanges(criteria, r) || !inScale(criteria, r)) return false;
   if (!inList(criteria.sectors, r.sector) || !inList(criteria.segments, r.segment)) return false;
   return !(criteria.exclude_judicial_recovery && r.judicial_recovery === true);
 }
@@ -288,6 +334,11 @@ function accepts(criteria: Criteria, r: MarketRow): boolean {
 function sortValue(r: MarketRow, key: string): string | number | undefined {
   if (key === "symbol" || key === "name") return r[key];
   if (key === "sector" || key === "segment") return r[key] ?? undefined;
+  // Seus critérios: a aderência de quem tem cobertura; sem dado vai para o fim.
+  if (key === "criteria") {
+    const own = criteriaOf(r);
+    return own?.sufficient ? (own.adherence_percent ?? undefined) : undefined;
+  }
   return r.values[key as Indicator];
 }
 
@@ -349,7 +400,7 @@ export const marketHandlers = [
       total: passing.length,
       page,
       page_size: size,
-      rows: passing.slice((page - 1) * size, page * size).map(marked),
+      rows: passing.slice((page - 1) * size, page * size).map(onWire),
       facets: {
         sectors: facets(universe, "sector"),
         segments: facets(universe, "segment"),

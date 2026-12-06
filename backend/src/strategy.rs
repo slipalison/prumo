@@ -18,11 +18,12 @@ use uuid::Uuid;
 
 use crate::domain::allocation::{Holding, Limits};
 use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::income::estimate::{b3_window_start, pick_source, shares_after, EstimateSource};
-use crate::domain::income::IncomeKind;
-use crate::domain::income_auto::{cash_kind, ex_date_after};
+use crate::domain::income::estimate::b3_window_start;
+use crate::domain::income::estimate::B3_FRESH_FOR;
 use crate::domain::portfolio::Scope;
-use crate::domain::strategy::yields::{self, Payout, ScenarioIncome, Sources, TaxOrigin};
+use crate::domain::strategy::yields::{
+    self, Announced, Payout, RecentSource, ScenarioIncome, TaxOrigin,
+};
 use crate::domain::strategy::{AssetYield, Book};
 
 use crate::income::payer_symbol;
@@ -188,6 +189,13 @@ async fn scenario_incomes(
         .into_iter()
         .collect();
     let fx = store.quotes(&currencies).await.unwrap_or_default();
+    let misses = store
+        .dividend_misses(&symbols)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!(error = %error, "faltas do provedor ilegiveis para as estrategias");
+            HashMap::new()
+        });
 
     let mut out = HashMap::new();
     let mut missing = BTreeSet::new();
@@ -196,7 +204,7 @@ async fn scenario_incomes(
     for (asset, symbol) in payers {
         let class = asset.asset.asset_class;
         let market = asset.asset.market();
-        let Some(origin) = TaxOrigin::of(class, market) else {
+        let Some(origin) = TaxOrigin::of_asset(class, market, &asset.resolution) else {
             continue;
         };
         // O histórico do Yahoo em reais por cota de hoje.
@@ -207,56 +215,38 @@ async fn scenario_incomes(
                 } else {
                     fx.get(&fx_symbol(&cached.currency)).map(|q| q.price)
                 }?;
-                let points = cached
-                    .events
-                    .iter()
-                    .map(|e| Payout {
-                        ex_date: e.ex_date,
-                        pay_date: None,
-                        gross: e.amount * rate,
-                        kind: IncomeKind::Dividend,
-                    })
-                    .collect();
+                let points = yields::history_payouts(
+                    cached.events.iter().map(|e| (e.ex_date, e.amount)),
+                    rate,
+                );
                 Some((points, cached.fetched_at))
             });
         let announced = b3.get(&asset.asset.id);
-        let labeled: Option<Vec<Payout>> = match (
-            pick_source(announced.map(|a| a.fetched_at), history.is_some(), now),
-            announced,
-        ) {
-            (Some(EstimateSource::B3), Some(found)) => {
-                oldest(found.fetched_at);
-                Some(
-                    found
-                        .cash
-                        .iter()
-                        .filter_map(|c| {
-                            let gross = c.rate.checked_div(shares_after(
-                                c.record_date,
-                                &found.stock,
-                                today,
-                            ))?;
-                            Some(Payout {
-                                ex_date: ex_date_after(c.record_date),
-                                pay_date: c.pay_date,
-                                gross,
-                                kind: cash_kind(&c.label, class),
-                            })
-                        })
-                        .collect(),
-                )
-            }
-            _ => None,
-        };
-        if let Some((_, at)) = &history {
-            oldest(*at);
-        }
-        let sources = Sources {
-            labeled: labeled.as_deref(),
-            history: history.as_ref().map(|(points, _)| points.as_slice()),
-        };
-        match yields::scenario(sources, origin, today) {
-            Some(found) => {
+        let found = yields::scenario_of(
+            announced.map(|a| Announced {
+                cash: &a.cash,
+                stock: &a.stock,
+                fetched_at: a.fetched_at,
+                fresh_for: B3_FRESH_FOR,
+            }),
+            match (&history, misses.get(&symbol)) {
+                (Some((points, at)), _) => yields::YahooRead::Read(points, *at),
+                (None, Some(at)) => yields::YahooRead::Missing(*at),
+                (None, None) => yields::YahooRead::NotYet,
+            },
+            class,
+            origin,
+            today,
+            now,
+        );
+        match found {
+            Some((found, source)) => {
+                if let (RecentSource::B3, Some(a)) = (source, announced) {
+                    oldest(a.fetched_at);
+                }
+                if let Some((_, at)) = &history {
+                    oldest(*at);
+                }
                 out.insert(asset.asset.id, found);
             }
             None => {

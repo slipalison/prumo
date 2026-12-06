@@ -270,8 +270,29 @@ fn label_decides_the_kind() {
         cash_kind("AMORTIZACAO", AssetClass::BrReits),
         IncomeKind::Amortization
     );
+    // Conferência C-11: devolução de capital em dinheiro não é renda.
+    for label in [
+        "RESTITUICAO DE CAPITAL",
+        "RESTITUIÇÃO DE CAPITAL",
+        "REST CAP DIN",
+        "REDUCAO DE CAPITAL",
+        "Redução de Capital",
+        "RED CAP",
+        "AMORTIZAÇÃO",
+    ] {
+        assert_eq!(
+            cash_kind(label, AssetClass::BrStocks),
+            IncomeKind::Amortization,
+            "{label}"
+        );
+    }
+    // "Rendimento" e o que não diz capital continuam outro.
     assert_eq!(
-        cash_kind("RESTITUICAO DE CAPITAL", AssetClass::BrStocks),
+        cash_kind("RESGATE", AssetClass::BrStocks),
+        IncomeKind::Other
+    );
+    assert_eq!(
+        cash_kind("REDENCAO", AssetClass::BrStocks),
         IncomeKind::Other
     );
     assert_eq!(

@@ -3,6 +3,7 @@
 //! velha.
 
 use super::*;
+use crate::domain::income::estimate::B3_FRESH_FOR;
 use rust_decimal_macros::dec;
 use time::macros::date;
 
@@ -42,6 +43,7 @@ fn yahoo(windows: &[Decimal], origin: TaxOrigin) -> ScenarioIncome {
         Sources {
             labeled: None,
             history: Some(&history),
+            history_as_of: None,
         },
         origin,
         TODAY,
@@ -127,6 +129,7 @@ fn one_whole_window_is_the_twelve_months() {
         Sources {
             labeled: None,
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -157,6 +160,7 @@ fn under_a_year_counts_the_twelve_months() {
         Sources {
             labeled: None,
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -186,6 +190,7 @@ fn never_paid_counts_zero_with_its_own_mark() {
             Sources {
                 labeled,
                 history: Some(&empty),
+                history_as_of: None,
             },
             origin,
             TODAY,
@@ -209,6 +214,7 @@ fn never_paid_is_zero_money_in_the_book() {
         Sources {
             labeled: None,
             history: Some(&empty),
+            history_as_of: None,
         },
         TaxOrigin::B3Other,
         TODAY,
@@ -276,6 +282,7 @@ fn net_factor_uses_todays_rule_and_the_recent_mix() {
         Sources {
             labeled: Some(&labeled),
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilStock,
         TODAY,
@@ -303,6 +310,64 @@ fn a_stock_without_labels_counts_jcp_on_everything() {
 }
 
 #[test]
+fn a_b3_etf_has_the_withholding_of_its_kind() {
+    // Renda variável: 15% na distribuição (Lei 14.754/2023, art. 24).
+    let equity = yahoo(&[dec!(2.00); 5], TaxOrigin::b3_etf(false));
+    assert_eq!(equity.net_factor, dec!(0.85));
+    assert_eq!(equity.unit, Some(dec!(1.70)));
+    assert!(equity.marks.is_empty(), "{:?}", equity.marks);
+    // Renda fixa: de 15% a 25% pelo prazo médio; a conta usa 25% e diz.
+    let fixed = yahoo(&[dec!(2.00); 5], TaxOrigin::b3_etf(true));
+    assert_eq!(fixed.unit, Some(dec!(1.50)));
+    assert!(fixed.marks.contains(&Mark::EtfTaxByDuration));
+}
+
+#[test]
+fn the_portfolio_finds_the_b3_etf_by_its_identification_in_any_class() {
+    use crate::domain::questionnaire::{
+        EtfEvidence, EtfIdentity, EtfType, EtfVenue, Resolution, Why,
+    };
+    let etf = |evidence, suggested| Resolution {
+        questionnaire: None,
+        why: Why::Frozen,
+        identity: Some(EtfIdentity {
+            venue: EtfVenue::B3,
+            evidence,
+            fund_name: None,
+        }),
+        suggested,
+    };
+    let of = |class, r: &Resolution| TaxOrigin::of_asset(class, Market::B3, r);
+    let listed = etf(EtfEvidence::B3List, Some(EtfType::Broad));
+    assert_eq!(
+        of(AssetClass::BrStocks, &listed),
+        Some(TaxOrigin::b3_etf(false))
+    );
+    assert_eq!(
+        of(AssetClass::IntlStocks, &listed),
+        Some(TaxOrigin::b3_etf(false))
+    );
+    let rf = etf(EtfEvidence::B3ListFixedIncome, Some(EtfType::FixedIncome));
+    assert_eq!(
+        of(AssetClass::FixedIncome, &rf),
+        Some(TaxOrigin::b3_etf(true))
+    );
+    let by_name = etf(EtfEvidence::IndexFundName, Some(EtfType::FixedIncome));
+    assert_eq!(
+        of(AssetClass::BrStocks, &by_name),
+        Some(TaxOrigin::b3_etf(true))
+    );
+    let stock = Resolution {
+        identity: None,
+        ..listed.clone()
+    };
+    assert_eq!(
+        of(AssetClass::BrStocks, &stock),
+        Some(TaxOrigin::BrazilStock)
+    );
+}
+
+#[test]
 fn sources_that_disagree_fall_back_to_the_recent_window() {
     let labeled = vec![payout(mid(0), dec!(1.20), IncomeKind::ReitIncome)];
     let history = history(&[
@@ -316,6 +381,7 @@ fn sources_that_disagree_fall_back_to_the_recent_window() {
         Sources {
             labeled: Some(&labeled),
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -345,6 +411,7 @@ fn the_calendar_is_the_recent_one_scaled_to_the_mean() {
         Sources {
             labeled: None,
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -375,6 +442,7 @@ fn amortization_stays_out_of_the_recent_window() {
         Sources {
             labeled: Some(&labeled),
             history: Some(&history),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -394,6 +462,7 @@ fn without_the_long_history_the_twelve_months_go() {
         Sources {
             labeled: Some(&labeled),
             history: None,
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         TODAY,
@@ -547,11 +616,371 @@ mod properties {
             let labeled = vec![payout(mid(0), gross, IncomeKind::ReitIncome)];
             let mut with = labeled.clone();
             with.push(payout(mid(0), Decimal::new(i64::from(amort), 2), IncomeKind::Amortization));
-            let sources = |l: &[Payout]| scenario(Sources { labeled: Some(l), history: None }, TaxOrigin::BrazilReit, TODAY).unwrap();
+            let sources = |l: &[Payout]| scenario(Sources { labeled: Some(l), history: None, history_as_of: None }, TaxOrigin::BrazilReit, TODAY).unwrap();
             let (a, b) = (sources(&labeled), sources(&with));
             prop_assert_eq!(a.recent_gross, b.recent_gross);
             prop_assert_eq!(a.unit, b.unit);
             prop_assert!(b.has("amortization_excluded"));
         }
     }
+}
+
+fn announcement(record: Date, label: &str, rate: Decimal) -> CashAnnouncement {
+    CashAnnouncement {
+        issuer: "FICT".to_owned(),
+        isin: "BRFICTCTF000".to_owned(),
+        label: label.to_owned(),
+        record_date: record,
+        rate,
+        pay_date: None,
+        approved_on: None,
+        related_to: None,
+    }
+}
+
+#[test]
+fn labeled_payouts_split_by_the_later_events_and_keep_the_label() {
+    // 1,00 por cota antes de um desdobramento 1:10 (fator 900%) e 0,10 depois:
+    // na cota de hoje, os dois são 0,10.
+    let cash = [
+        announcement(date!(2026 - 03 - 10), "RENDIMENTO", dec!(1.00)),
+        announcement(date!(2026 - 09 - 10), "AMORTIZACAO", dec!(0.10)),
+    ];
+    let stock = [StockAnnouncement {
+        issuer: "FICT".to_owned(),
+        isin: "BRFICTCTF000".to_owned(),
+        label: "DESDOBRAMENTO".to_owned(),
+        record_date: date!(2026 - 06 - 01),
+        factor: dec!(900),
+        approved_on: None,
+    }];
+    let payouts = labeled_payouts(&cash, &stock, AssetClass::BrReits, TODAY);
+    assert_eq!(payouts.len(), 2);
+    assert_eq!(payouts[0].gross, dec!(0.10));
+    assert_eq!(payouts[0].kind, IncomeKind::ReitIncome);
+    assert_eq!(payouts[0].ex_date, date!(2026 - 03 - 11));
+    assert_eq!(payouts[1].gross, dec!(0.10));
+    assert_eq!(payouts[1].kind, IncomeKind::Amortization);
+    let history = history_payouts([(date!(2026 - 05 - 02), dec!(0.20))], dec!(5.5));
+    assert_eq!(history[0].gross, dec!(1.1));
+    assert_eq!(history[0].kind, IncomeKind::Dividend);
+}
+
+#[test]
+fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = [announcement(mid(0), "RENDIMENTO", dec!(1.20))];
+    let long = history(&[dec!(1.20), dec!(1.00), dec!(1.00), dec!(1.00), dec!(1.00)]);
+    let fresh = Announced {
+        cash: &cash,
+        stock: &[],
+        fetched_at: now - Duration::days(1),
+        fresh_for: B3_FRESH_FOR,
+    };
+    let (income, source) = scenario_of(
+        Some(fresh),
+        YahooRead::Read(long.as_slice(), now),
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.recent_gross, dec!(1.20));
+    assert_eq!(income.count, 5);
+    // A B3 velha (fora do ar há dias) com o Yahoo guardado: o Yahoo.
+    let stale = Announced {
+        fetched_at: now - Duration::days(4),
+        ..fresh
+    };
+    let (_, source) = scenario_of(
+        Some(stale),
+        YahooRead::Read(long.as_slice(), now),
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::Yahoo);
+    // Sem o Yahoo, a B3 velha vale (e o histórico fica pendente).
+    let (income, source) = scenario_of(
+        Some(stale),
+        YahooRead::NotYet,
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert!(income.has("history_pending"));
+    assert!(scenario_of(
+        None,
+        YahooRead::NotYet,
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now
+    )
+    .is_none());
+    assert_eq!(
+        RecentSource::parse(RecentSource::Yahoo.as_str()),
+        Some(RecentSource::Yahoo)
+    );
+    assert_eq!(RecentSource::parse("cvm"), None);
+}
+
+/// Conferência C-1: o Yahoo lido antes da última data ex não "discorda" da
+/// B3. Ação que paga 0,60 por semestre; ficou ex há 185 e há 3 dias; o Yahoo
+/// foi lido há 5 dias (só tem o de 185).
+#[test]
+fn sources_compare_only_the_period_both_cover() {
+    let labeled = vec![
+        payout(
+            TODAY - Duration::days(185),
+            dec!(0.60),
+            IncomeKind::Dividend,
+        ),
+        payout(TODAY - Duration::days(3), dec!(0.60), IncomeKind::Dividend),
+    ];
+    let mut long = history(&[dec!(0), dec!(1.00), dec!(0.90), dec!(0.80), dec!(0.70)]);
+    long.push(payout(
+        TODAY - Duration::days(185),
+        dec!(0.60),
+        IncomeKind::Dividend,
+    ));
+    let read = |as_of| {
+        scenario(
+            Sources {
+                labeled: Some(&labeled),
+                history: Some(&long),
+                history_as_of: as_of,
+            },
+            TaxOrigin::BrazilStock,
+            TODAY,
+        )
+        .unwrap()
+    };
+    let s = read(Some(TODAY - Duration::days(5)));
+    assert_eq!(s.count, 5, "{:?}", s.marks);
+    assert_eq!(s.unit, Some(dec!(0.92)));
+    assert!(!s.has("sources_disagree"));
+    // Sem o dia da leitura, a comparação inteira (o defeito de antes).
+    assert!(read(None).has("sources_disagree"));
+}
+
+/// Conferência C-7: a amortização que o Yahoo não traz não faz as fontes
+/// "não fecharem": o Yahoo bate com o recorrente.
+#[test]
+fn an_amortization_the_history_lacks_still_closes() {
+    let mut labeled: Vec<Payout> = (0..12)
+        .map(|m| {
+            payout(
+                TODAY - Duration::days(15 + 30 * m),
+                dec!(0.10),
+                IncomeKind::ReitIncome,
+            )
+        })
+        .collect();
+    labeled.push(payout(mid(0), dec!(5.00), IncomeKind::Amortization));
+    let long = history(&[dec!(1.20); 5]);
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: Some(&long),
+            history_as_of: Some(TODAY),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert!(!s.has("sources_disagree"), "{:?}", s.marks);
+    assert_eq!(s.count, 5);
+    assert_eq!(s.unit, Some(dec!(1.20)));
+    assert!(s.has("amortization_excluded"));
+}
+
+/// Conferência C-8: FII de 8 meses com o Yahoo vazio é "menos de um ano",
+/// não "fontes não fecham".
+#[test]
+fn a_new_fund_without_history_is_under_a_year_not_a_disagreement() {
+    let labeled: Vec<Payout> = (0..8)
+        .map(|m| {
+            payout(
+                TODAY - Duration::days(15 + 30 * m),
+                dec!(0.10),
+                IncomeKind::ReitIncome,
+            )
+        })
+        .collect();
+    let s = scenario(
+        Sources {
+            labeled: Some(&labeled),
+            history: Some(&[]),
+            history_as_of: Some(TODAY),
+        },
+        TaxOrigin::BrazilReit,
+        TODAY,
+    )
+    .unwrap();
+    assert!(s.has("insufficient_history"), "{:?}", s.marks);
+    assert!(!s.has("sources_disagree"));
+    assert_eq!(s.unit, Some(dec!(0.80)));
+}
+
+/// Conferência C-6: a B3 sem anúncio do ISIN com o Yahoo pagando não é
+/// "parou de pagar": as fontes não fecham, e a conta fica nos 12 meses.
+#[test]
+fn a_silent_b3_with_a_paying_history_is_a_disagreement_not_a_stop() {
+    let long = history(&[dec!(1.00); 5]);
+    let s = scenario(
+        Sources {
+            labeled: Some(&[]),
+            history: Some(&long),
+            history_as_of: Some(TODAY),
+        },
+        TaxOrigin::BrazilStock,
+        TODAY,
+    )
+    .unwrap();
+    assert!(s.has("sources_disagree"), "{:?}", s.marks);
+    assert!(!s.has("stopped"));
+    assert_eq!(s.unit, Some(Decimal::ZERO));
+}
+
+/// Conferência C-4: no universo, a releitura do emissor que falha não troca
+/// a fonte. FII de 0,10 por mês que amortizou 5,00: a B3 lida há 3 dias e 1
+/// hora continua valendo (o Yahoo traria a amortização como renda).
+#[test]
+fn a_failed_reread_keeps_the_last_good_b3_reading_in_the_universe() {
+    use crate::market::income::UNIVERSE_B3_FRESH_FOR;
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let mut cash: Vec<CashAnnouncement> = (0..12)
+        .map(|m| {
+            announcement(
+                TODAY - Duration::days(20 + 30 * m),
+                "RENDIMENTO",
+                dec!(0.10),
+            )
+        })
+        .collect();
+    cash.push(announcement(mid(0), "AMORTIZACAO", dec!(5.00)));
+    let long = history(&[dec!(6.20), dec!(1.20), dec!(1.20), dec!(1.20), dec!(1.20)]);
+    let read = |age: Duration, fresh_for| {
+        scenario_of(
+            Some(Announced {
+                cash: &cash,
+                stock: &[],
+                fetched_at: now - age,
+                fresh_for,
+            }),
+            YahooRead::Read(long.as_slice(), now),
+            AssetClass::BrReits,
+            TaxOrigin::BrazilReit,
+            TODAY,
+            now,
+        )
+        .unwrap()
+    };
+    let late = Duration::days(3) + Duration::hours(1);
+    let (income, source) = read(late, UNIVERSE_B3_FRESH_FOR);
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.recent_gross, dec!(1.20));
+    assert!(income.has("amortization_excluded"));
+    assert!(!income.has("outlier_year"), "{:?}", income.marks);
+    // B3 de 4 dias (a releitura dos 3 falhou): continua a fonte.
+    let (income, source) = read(Duration::days(4), UNIVERSE_B3_FRESH_FOR);
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.unit, Some(dec!(1.20)));
+    // Fora do prazo do universo (dias sem conseguir ler), o Yahoo.
+    let (_, source) = read(Duration::days(8), UNIVERSE_B3_FRESH_FOR);
+    assert_eq!(source, RecentSource::Yahoo);
+    // A carteira lê todo dia: lá o prazo continua o de 3 dias.
+    let (_, source) = read(late, B3_FRESH_FOR);
+    assert_eq!(source, RecentSource::Yahoo);
+}
+
+/// Conferência C-11: ação com 0,60 de dividendo e 0,40 de restituição de
+/// capital pela B3: a restituição sai da renda, como a amortização do FII.
+#[test]
+fn a_capital_return_of_a_stock_is_not_income() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = vec![
+        announcement(mid(0), "DIVIDENDO", dec!(0.60)),
+        announcement(
+            mid(0) + Duration::days(10),
+            "RESTITUICAO DE CAPITAL",
+            dec!(0.40),
+        ),
+    ];
+    let (income, _) = scenario_of(
+        Some(Announced {
+            cash: &cash,
+            stock: &[],
+            fetched_at: now,
+            fresh_for: B3_FRESH_FOR,
+        }),
+        YahooRead::NotYet,
+        AssetClass::BrStocks,
+        TaxOrigin::BrazilStock,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(income.recent_gross, dec!(0.60), "{:?}", income.marks);
+    assert!(income.has("amortization_excluded"));
+}
+
+/// Conferência T-3: o provedor sem o papel (404) é uma resposta. Com a B3, a
+/// conta fica nos 12 meses e diz por quê; sem a B3, sem rendimento e sem
+/// "nunca pagou" nem "em leitura".
+#[test]
+fn a_paper_the_provider_does_not_have_says_so() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = vec![announcement(mid(0), "DIVIDENDO", dec!(0.60))];
+    let announced = Announced {
+        cash: &cash,
+        stock: &[],
+        fetched_at: now,
+        fresh_for: B3_FRESH_FOR,
+    };
+    let (income, source) = scenario_of(
+        Some(announced),
+        YahooRead::Missing(now),
+        AssetClass::BrStocks,
+        TaxOrigin::BrazilStock,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.recent_gross, dec!(0.60));
+    assert!(income.has("no_source_history"), "{:?}", income.marks);
+    assert!(!income.has("history_pending"));
+
+    let (alone, _) = scenario_of(
+        None,
+        YahooRead::Missing(now),
+        AssetClass::IntlStocks,
+        TaxOrigin::UsEquity,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(alone.unit, None);
+    assert_eq!(alone.count, 0);
+    assert_eq!(alone.marks, vec![Mark::NoSourceHistory]);
+    assert!(!alone.has("never_paid"));
+    // Nada lido ainda: nenhuma linha.
+    assert!(scenario_of(
+        None,
+        YahooRead::NotYet,
+        AssetClass::IntlStocks,
+        TaxOrigin::UsEquity,
+        TODAY,
+        now
+    )
+    .is_none());
 }

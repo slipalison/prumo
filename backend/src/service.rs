@@ -649,19 +649,26 @@ impl QuoteService {
         Ok(quote)
     }
 
-    /// Todas as carteiras e os ativos seguidos (docs/mercado.md).
+    /// Todas as carteiras, os ativos seguidos (docs/mercado.md) e os papéis
+    /// das listas de estudo dos EUA.
     pub async fn refresh_all(&self) -> RefreshReport {
-        let followed = match self.store.followed_symbols().await {
-            Ok(followed) => followed,
-            Err(error) => {
-                tracing::error!(error = %error, "seguidos ilegiveis");
+        let followed = self.store.followed_symbols().await.unwrap_or_else(|error| {
+            tracing::error!(error = %error, "seguidos ilegiveis");
+            Vec::new()
+        });
+        let studied = crate::study_list::tracked(&self.store)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(error = %error, "lista de estudo ilegivel");
                 Vec::new()
-            }
-        };
+            });
         match self.store.tracked_symbols().await {
             Ok(mut symbols) => {
-                for symbol in followed {
-                    let target = (Market::B3, symbol);
+                let extra = followed
+                    .into_iter()
+                    .map(|symbol| (Market::B3, symbol))
+                    .chain(studied);
+                for target in extra {
                     if !symbols.contains(&target) {
                         symbols.push(target);
                     }

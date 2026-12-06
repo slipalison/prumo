@@ -11,6 +11,7 @@ import type {
 } from "../api/performanceTypes";
 import type { Plan } from "../api/types";
 import { sampleAlerts } from "../test/alertsHandlers";
+import { serverPlan } from "../test/basketWire";
 import { autoAnswer, roeChange, roeEvidence } from "../test/autoAnswersFixtures";
 import { samplePlan, type StoredAsset } from "../test/fixtures";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
@@ -23,6 +24,7 @@ import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
+import { demoStudyListHandlers } from "./demoStudyList";
 import { demoBenchmarkHandlers, withBenchmarkEffects } from "./demoBenchmarks";
 import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
@@ -617,7 +619,7 @@ export const demoHandlers: HttpHandler[] = [
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {
     const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
-    return HttpResponse.json(withBenchmarkEffects(demoPlanWithStrategy(demoPlan(amount), strategy)));
+    return HttpResponse.json(serverPlan(withBenchmarkEffects(demoPlanWithStrategy(demoPlan(amount), strategy))));
   }),
   http.post("/api/v1/plans/paths", async ({ request }) => {
     const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
@@ -643,6 +645,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/results", () => HttpResponse.json({ assets: demoResults() })),
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),
   ...demoUsHandlers,
+  ...demoStudyListHandlers,
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
   // Antes dos objetivos de sempre: a lista leva o caminho escolhido em Estratégias.

@@ -121,7 +121,7 @@ número, período e fonte.
   (`firstTradeDate` do `chart`); ETF da B3 pela data de constituição do fundo
   no registro da CVM (`source: "cvm_fund_registry"`, a do fundo, nunca a da
   classe), com a mediana dos ETFs da B3 ao lado. Antes da leitura do registro:
-  `pending`; sigla fora da lista de ETFs da B3: `not_an_etf`. BDR: sem
+  `pending`; na lista sem o CNPJ do detalhe ainda: `etf_data_pending`; sigla fora da lista de ETFs da B3: `not_an_etf`. BDR: sem
   resposta, `no_open_data` (não há data aberta do programa).
 - **N5, volume** (`etf_volume_30d_min`): ETF da B3 pela média do volume
   financeiro dos últimos 30 pregões da COTAHIST (BDI 14, guardados em
@@ -133,8 +133,9 @@ número, período e fonte.
   (`domain::etf_metrics`, fontes e fórmulas em [dados-etf.md](dados-etf.md)):
   registro, carteira (CDA) e balancete da CVM e o preço contra o índice na B3;
   N-CEN, N-PORT e Risk/Return da SEC nos EUA. O BDR não tem esses dados:
-  `no_open_data`. `etf_data_pending` sobra só para o ativo no questionário de
-  ETF sem símbolo.
+  `no_open_data`. `etf_data_pending`: o ativo no questionário de ETF sem
+  símbolo e o ETF da lista da B3 cujo CNPJ (o detalhe da B3) ainda não foi
+  lido; aí ficam em branco as regras da CVM e a idade.
 
 ## O que a regra garante (fora da nota)
 

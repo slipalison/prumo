@@ -21,6 +21,8 @@ import type {
   StrategyParams,
   YieldMark,
 } from "../api/strategyTypes";
+import type { AssetClass } from "../api/types";
+import { wireBasketFromCounts } from "./basketWire";
 
 /*
  * O banco falso monta a forma da tela (`buildStrategies`) e manda pela rede a
@@ -31,12 +33,12 @@ import type {
  */
 
 function stored(params: StrategyParams, objectiveId: string | null): StoredStrategy {
-  return { kind: params.kind, classes: params.kind === "directed" ? params.classes : [], objective_id: objectiveId };
+  return { kind: params.kind, classes: params.kind === "balanced" ? [] : params.classes, objective_id: objectiveId };
 }
 
 function reasonOf(gap: StrategyGap | null): ServerCapitalReason | null {
   if (!gap) return null;
-  if (gap.code === "no_targets" || gap.code === "no_assets") return "nothing_to_buy";
+  if (gap.code === "no_targets" || gap.code === "no_assets" || gap.code === "no_members") return "nothing_to_buy";
   return gap.code;
 }
 
@@ -137,6 +139,7 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | nu
       .map((b) => ({ asset_id: b.symbol, symbol: b.symbol, asset_class: b.asset_class, value_once: 0, value_path: 0 })),
     curve: e.curve,
     notices: [],
+    basket: e.basket ? wireBasketFromCounts(e.basket.map((b) => ({ ...b, share: shareIn(e.params, b.asset_class) }))) : null,
   };
 }
 
@@ -171,10 +174,21 @@ function symbolsWith(data: StrategiesResponse, code: YieldMark["code"]): string[
 }
 
 /** A forma da tela na forma do servidor (o inverso de `fromServer`). */
+/** A cesta no fim, como o servidor manda. */
+function serverOrder(entries: readonly StrategyEntry[]): StrategyEntry[] {
+  return [...entries.filter((e) => e.params.kind !== "basket"), ...entries.filter((e) => e.params.kind === "basket")];
+}
+
+function shareIn(params: StrategyEntry["params"], assetClass: AssetClass): number {
+  return params.kind === "balanced" ? 0 : (params.classes.find((c) => c.asset_class === assetClass)?.share ?? 0);
+}
+
 export function toServer(data: StrategiesResponse): ServerStrategies {
   const income = data.kind === "monthly_income";
   const floor = data.income_mode === "floor";
-  const ids = data.strategies.map((e) => e.id);
+  // A ordem do servidor: a cesta vem depois do sob medida (a tela a põe antes).
+  const order = serverOrder(data.strategies);
+  const ids = order.map((e) => e.id);
   // O valor de hoje que dá o "quanto falta" (e a folga) que a tela mostra.
   const measure = data.reached ? data.target + (data.surplus ?? 0) : data.target - data.missing;
   const months = data.months_today ?? [];
@@ -232,7 +246,7 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
       percent: c.percent_before,
       target_percent: c.target_percent,
     })),
-    strategies: data.strategies.map((e) => entryOf(e, data, deadlineMonths)),
+    strategies: order.map((e) => entryOf(e, data, deadlineMonths)),
     assets: data.buys.map((b) => ({
       asset_id: b.symbol,
       symbol: b.symbol,

@@ -27,6 +27,32 @@ pub struct CachedAnswer {
     pub answer_since: OffsetDateTime,
 }
 
+/// A última rodada das respostas do universo (`universe_answer_runs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UniverseRun {
+    /// A impressão do dado com que ela rodou.
+    pub fingerprint: Option<String>,
+    pub computed_at: Option<OffsetDateTime>,
+    pub symbols: i32,
+    pub changed: i32,
+    pub duration_ms: i64,
+}
+
+type UniverseRunRow = (Option<String>, Option<OffsetDateTime>, i32, i32, i64);
+
+fn universe_run(row: Option<UniverseRunRow>) -> UniverseRun {
+    row.map(
+        |(fingerprint, computed_at, symbols, changed, duration_ms)| UniverseRun {
+            fingerprint,
+            computed_at,
+            symbols,
+            changed,
+            duration_ms,
+        },
+    )
+    .unwrap_or_default()
+}
+
 /// Uma vez em que a resposta de uma regra para um ativo mudou.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnswerChange {
@@ -80,6 +106,31 @@ impl Store {
         Ok(rows
             .into_iter()
             .filter_map(|(symbol, class)| AssetClass::parse(&class).map(|c| (symbol, c)))
+            .collect())
+    }
+
+    /// O fechamento (nulo quando só o fracionário negociou) e o volume em reais
+    /// de um papel do universo em cada pregão da COTAHIST de `from` a `to`, do
+    /// mais velho para o mais novo.
+    pub async fn market_trading(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<Vec<(Date, Option<Decimal>, Decimal)>, StoreError> {
+        let rows: Vec<(Date, Option<Decimal>, Decimal)> = sqlx::query_as(
+            "select trade_date, close, traded_value from market_quotes
+              where symbol = $1 and trade_date between $2 and $3
+              order by trade_date",
+        )
+        .bind(symbol)
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(d, c, v)| (d, c.map(|c| c.normalize()), v.normalize()))
             .collect())
     }
 
@@ -264,6 +315,89 @@ impl Store {
         .fetch_one(&self.pool)
         .await?;
         Ok(print.unwrap_or_default())
+    }
+
+    /// A última rodada das respostas do universo.
+    pub async fn universe_answer_run(&self) -> Result<UniverseRun, StoreError> {
+        let row: Option<UniverseRunRow> = sqlx::query_as(
+            "select fingerprint, computed_at, symbols, changed, duration_ms
+               from universe_answer_runs",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(universe_run(row))
+    }
+
+    /// Reserva a rodada das respostas do universo para esta réplica até
+    /// `now + claim_for`, e devolve a última rodada como estava ao reservar.
+    /// `None`: outra réplica está com ela. Reserva por linha, não advisory
+    /// lock de sessão: nenhuma conexão fica presa durante a rodada.
+    pub async fn claim_universe_answers(
+        &self,
+        now: OffsetDateTime,
+        claim_for: time::Duration,
+    ) -> Result<Option<UniverseRun>, StoreError> {
+        let row: Option<UniverseRunRow> = sqlx::query_as(
+            "insert into universe_answer_runs (id, claimed_until) values (true, $2)
+             on conflict (id) do update set claimed_until = excluded.claimed_until
+              where universe_answer_runs.claimed_until is null
+                 or universe_answer_runs.claimed_until <= $1
+             returning fingerprint, computed_at, symbols, changed, duration_ms",
+        )
+        .bind(now)
+        .bind(now + claim_for)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| universe_run(Some(r))))
+    }
+
+    /// Grava a rodada que terminou e solta a reserva.
+    pub async fn finish_universe_answers(&self, run: &UniverseRun) -> Result<(), StoreError> {
+        sqlx::query(
+            "update universe_answer_runs
+                set fingerprint = $1, computed_at = $2, symbols = $3, changed = $4,
+                    duration_ms = $5, claimed_until = null",
+        )
+        .bind(&run.fingerprint)
+        .bind(run.computed_at)
+        .bind(run.symbols)
+        .bind(run.changed)
+        .bind(run.duration_ms)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Solta a reserva sem gravar a rodada (não precisou, ou falhou).
+    pub async fn release_universe_answers(&self) -> Result<(), StoreError> {
+        sqlx::query("update universe_answer_runs set claimed_until = null")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Uma impressão do dado que as respostas do universo leem: o pregão da
+    /// tabela do rastreador (uma vez por pregão), os balanços, o cadastro e
+    /// os informes da CVM, e o dado dos ETFs da B3 (CNPJ, registro, carteira,
+    /// balancete: `Store::etf_universe_fingerprint`), quando chega dado novo.
+    /// O histórico de proventos do Yahoo, que muda toda hora na rodada
+    /// semanal, entra no pregão seguinte, sem disparar uma rodada a cada
+    /// leitura.
+    pub async fn universe_answer_fingerprint(&self) -> Result<String, StoreError> {
+        let etf = self.etf_universe_fingerprint().await?;
+        let (print,): (Option<String>,) = sqlx::query_as(
+            "select concat_ws('|',
+                (select session::text from market_screen_runs),
+                (select max(fetched_at)::text from cvm_filings),
+                (select count(*)::text from cvm_filings),
+                (select max(updated_at)::text from cvm_companies),
+                (select max(updated_at)::text from cvm_funds),
+                (select max(updated_at)::text from cvm_fund_vacancy),
+                (select max(updated_at)::text from cvm_fund_quarters))",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(format!("{}|{etf}", print.unwrap_or_default()))
     }
 
     /// Os imóveis do informe trimestral mais novo de cada fundo: quantos (sem

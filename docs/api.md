@@ -648,6 +648,7 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 | `portfolio_name_taken` | 409 | `POST`/`PATCH /portfolios` com o nome de outra carteira da pessoa |
 | `portfolio_limit` | 422 | `POST /portfolios` com a pessoa já no limite de carteiras |
 | `first_portfolio_not_archivable` | 422 | `PATCH /portfolios/{id}` arquivando a carteira 1 |
+| `study_list_full` | 422 | `POST /study-list` com 100 papéis na lista e um símbolo novo (quem já está troca de classe; ver [Lista de estudo](#lista-de-estudo-dos-eua-apiv1study-list)) |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |
@@ -1154,7 +1155,7 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
     `missing_figure`, `young_registration`, `no_registration_date`,
     `private_control`, `no_control_data`, `mixed_dividends`, `no_dividend_data`,
     `no_quote`, `no_traded_value`, `wrong_kind`, `etf_data_pending` (ETF sem
-    símbolo), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
+    símbolo, ou da lista da B3 ainda sem o CNPJ), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
     `no_ledger_data`, `estimate_near_threshold`, `not_an_index_fund`,
     `no_open_data`, `feeder_fund` ou `unadjusted_price` (as de ETF em
     [dados-etf.md](dados-etf.md)). `source` ganhou `yahoo_chart` (o primeiro
@@ -5578,6 +5579,68 @@ classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
   rodada de 15 minutos e entra na assinatura do preço ao vivo.
 - `DELETE /market/follows/{symbol}` → `204`; não seguia: `404`.
 
+### Lista de estudo dos EUA: `/api/v1/study-list`
+
+Até **100** ações, REITs ou ETFs dos EUA por pessoa (rota da pessoa: sem o
+prefixo de carteira). Cada papel da lista entra nas leituras que o Prumo já
+faz, na volta seguinte de cada tarefa e dentro dos limites que elas já têm (a
+SEC lê até 40 companhias por volta; nenhum pedido sai na hora de pôr): a SEC
+(balanços e, no ETF, o N-PORT e o prospecto), o Yahoo (tipo do papel, cotação e
+proventos), o histórico de preço (P/VP e liquidez do REIT) e as respostas
+automáticas. A renda por cota é a mesma `market_income` dos EUA (`market='us'`,
+líquida dos 30% retidos lá). Estar na lista não é recomendação e nunca põe o
+papel num aporte; tirar da lista não toca no que é de carteira.
+
+- `GET /study-list` →
+
+  ```json
+  {
+    "limit": 100, "count": 1, "sec_disabled": false,
+    "items": [{
+      "symbol": "XMPL", "asset_class": "intl_stocks", "kind": "stock",
+      "name": "Exemplo Corp", "added_at": "2026-12-01T12:00:00Z",
+      "status": "ready", "in_portfolio": false, "asset_id": null,
+      "needs_study": true,
+      "price": { "price": 150, "currency": "USD", "price_brl": 825, "as_of": "…" },
+      "answers": { "checklists": ["stocks"], "rules": 9, "yes": 6, "no": 1,
+                   "no_data": 2, "computed_at": "…" },
+      "income": { "yield_percent": 0.47, "yield_12m_percent": 0.52,
+                  "unit_net": 3.85, "recent_net": 4.29,
+                  "windows": [6.13, 5.5, 5.5, 5.23, 5.15], "years": 5,
+                  "marks": [], "computed_at": "…" }
+    }]
+  }
+  ```
+
+  - `kind`: `etf` pelo tipo do Yahoo; senão `reit` (classe `us_reits`) ou `stock`.
+  - `status`: `pending` (ainda não lido), `ready`, `sec_disabled` (sem
+    `SEC_USER_AGENT` no servidor) ou `no_sec_data` (a SEC não tem o papel, ou
+    não tem fato). Nos dois últimos o papel fica **fora da régua** e `answers`
+    é `null`; preço e proventos seguem sendo lidos. `sec_disabled` no topo diz o
+    mesmo para a lista inteira.
+  - `answers`: o resumo da régua — as perguntas da pessoa ligadas a uma regra
+    automática nos questionários que valem para o papel (`checklists`), e
+    quantas o dado público respondeu sim, não ou sem dado. `null` enquanto nada
+    foi calculado. O detalhe por critério (fora da régua, aderência) fica com a rota
+    de critérios dos EUA, que ainda vem (Frente H de Metas).
+  - `income`: `null` até o histórico de proventos ser lido, ou sem o câmbio
+    do dólar. Valores em reais por cota, pelo câmbio do pedido, o mesmo do
+    preço (a renda fica guardada em dólar: o rendimento não mistura o dólar
+    da rodada com o de agora, conferência C-9); `windows` são as cinco janelas
+    brutas de 12 meses, da mais nova para a mais velha; `marks` no formato de
+    `MarkDto` de [Estratégias](#estratégias-de-aporte) (o corte vem com
+    `percent` negativo). `yield_percent`/`yield_12m_percent` são `null` sem
+    preço em reais, e também quando o Yahoo não tem o papel: aí `years` é 0 e
+    a marca é `no_source_history` (a tela diz "sem histórico de proventos na
+    fonte").
+  - `needs_study`: fora da carteira (`!in_portfolio`).
+- `POST /study-list` `{ "symbol": "XMPL", "asset_class": "intl_stocks" | "us_reits" }`
+  → `201 { symbol, asset_class, created: true }`; já na lista →
+  `200 { …, created: false }` com a classe trocada. Símbolo fora de
+  `^[A-Z][A-Z0-9.-]{0,9}$` (caixa baixa vira alta) ou classe que não é dos EUA:
+  `422 validation_failed`. Cheia, com símbolo novo: `422 study_list_full`.
+- `DELETE /study-list/{symbol}` → `204`; não estava: `404`.
+
 ### Filtros guardados: `/api/v1/market/screens`
 
 - `GET /market/screens` → `{ screens: [{ id, name, criteria, created_at }] }`,
@@ -5888,7 +5951,8 @@ resposta soma quatro campos aos de sempre:
     por mês ou o piso. `before_12m` e `after_12m` são pelos 12 meses.
   - No valor, a medida é o patrimônio ou o valor da classe.
   - `projection_*`: o cenário base, nas duas leituras.
-- `study`: fica vazio até a cesta.
+- `study`: os membros de fora da carteira quando a estratégia é a cesta (ver
+  [A cesta pelos seus critérios](#a-cesta-pelos-seus-critérios)); nos outros caminhos, vazio.
 
 ### `POST /api/v1/contributions` com `strategy`
 
@@ -5908,6 +5972,164 @@ depois (renda média ou piso pelo cenário, ou valor).
 Os aportes sem estratégia, inclusive os de antes desta versão, vêm com
 `strategy: null`. Se o objetivo for apagado depois, `objective_id` vira `null`
 e o resto fica.
+
+## A cesta pelos seus critérios
+
+A regra está em [`estrategias.md`](estrategias.md), "A cesta pelos seus critérios". Os números saem
+em JSON como números, e os percentuais vêm em %, com duas casas. As linhas vêm **pelo ticker**.
+Nenhuma resposta usa "recomendado" ou "melhor". Quem está fora da carteira sempre traz
+`needs_study: true`: precisa ser estudado e ter todas as perguntas respondidas antes de qualquer
+aporte.
+
+`criteria` ("Seus critérios" de um ativo, a mesma conta dentro e fora da carteira):
+
+```json
+{ "scale": "real_estate", "yes": 5, "no": 1, "no_data": 0, "out_of_scale": 0, "rules": 6, "answered": 6,
+  "calculable_score": 4, "adherence_percent": 83.33, "coverage_percent": 100.0, "sufficient": true,
+  "in_portfolio": false, "full_score": null, "full_score_range": { "min": -1, "max": 9 }, "questions": 11 }
+```
+
+- `scale`: `stocks`, `real_estate` ou `etf`.
+- `adherence_percent` e `coverage_percent` vêm `null` sem regra na escala.
+- `full_score` só vem na carteira com avaliação. `full_score_range` vem `null` com nota manual.
+- Sem questionário (cripto, renda fixa), `criteria: null`.
+
+### `GET`/`PUT /api/v1/settings/strategy`
+
+São os números da cesta, da pessoa (sem prefixo de carteira, migração `0060`):
+`{ "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }`.
+
+O `PUT` leva os três campos e nada mais:
+
+- `basket_size`: de 3 a 10;
+- `min_liquidity`: a partir de 0, com até 2 casas, como número ou texto;
+- `max_per_segment`: de 1 a 10.
+
+Fora disso, `422 validation`.
+
+### `GET /api/v1/strategies/candidates?class=br_reits&objective_id=…&page=1&page_size=1000`
+
+A régua inteira de uma classe, com candidatos de quatro origens:
+
+1. os ativos da carteira na classe;
+2. o universo da B3 (ações e units em `br_stocks`, FIIs em `br_reits`);
+3. os ETFs da lista da B3 cuja classe sugerida é a pedida (`br_stocks`, `intl_stocks`,
+   `fixed_income`, `crypto`; ver [`dados-etf.md`](dados-etf.md));
+4. os papéis da lista de estudo dos EUA da pessoa na classe (`intl_stocks`, `us_reits`).
+
+Detalhes:
+
+- Aceita o prefixo de carteira e "Todas" (lá, "na carteira" é estar em alguma).
+- `class` é obrigatório.
+- Classe sem régua: todas as linhas vêm `excluded` com `no_calculable_score`.
+- Objetivo de renda em `objective_id` liga `stopped` e `insufficient_history`. Objetivo de outra
+  pessoa ou de outra carteira dá 404.
+- A regra "só para ver": `basket_size`, `min_liquidity` e `max_per_segment` na consulta montam a
+  cesta com esses números sem gravar (`preview: true`, e `settings` traz os números usados). Os
+  três vão juntos e passam pelas mesmas conferências do `PUT`; faltando um ou fora da faixa,
+  `422 validation`.
+
+```json
+{
+  "asset_class": "br_reits", "objective_id": null, "income_objective": false,
+  "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }, "preview": false,
+  "criteria_count": 6, "total": 8, "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
+  "page": 1, "page_size": 1000,
+  "rows": [{
+    "symbol": "AAAA11", "market": "b3", "name": "FII AAAA FICTICIO", "kind": "fund", "asset_class": "br_reits",
+    "in_portfolio": false, "asset_id": null, "needs_study": true, "criteria": { "…": "como acima" },
+    "liquidity": 3000000.0, "price": 100.0, "price_date": "2026-12-04", "issuer": "AAAA", "segment": "Tijolo · Lajes",
+    "yield_percent": 1.0, "yield_12m_percent": 1.0, "windows": [1.0, 1.0, 1.0, 1.0, 1.0], "years": 5,
+    "marks": [], "income_pending": false,
+    "status": "selected", "selected": true, "rank": 2, "excluded_reason": null, "skipped_reason": null,
+    "weight_percent": 20.0
+  }]
+}
+```
+
+- `kind`: `stock`, `unit`, `fund` ou `etf` na B3; `stock`, `reit` ou `etf` nos EUA; `null` só para
+  ativo da carteira sem tipo conhecido.
+- `market`: `b3` ou `us`. O preço vem em reais (nos EUA, a cotação guardada vezes o câmbio do dia).
+- `issuer`: um papel por emissor. B3: os quatro primeiros caracteres do ticker. ETF:
+  `index:<código>` quando o índice é reconhecido, senão `manager:<gestora>`, senão `etf:<sigla>`.
+  EUA: `cik:<CIK da SEC>`, ou o símbolo enquanto a SEC não foi lida.
+- `segment`: o teto por segmento. FII: tipo · segmento; ação: subsetor; ETF: o tipo (amplo,
+  setorial, renda fixa, cripto); empresa dos EUA: `SIC` de dois dígitos; REIT e ETF dos EUA: `null`.
+- `status`: `selected`, `skipped`, `eligible` (sobrou depois de encher) ou `excluded`.
+- `skipped_reason`: `{ "code": "same_issuer", "same_issuer_as": "…" }`,
+  `{ "code": "same_index", "same_index_as": "…" }` (outro ETF do mesmo índice já entrou) ou
+  `{ "code": "segment_full", "segment": "…" }`.
+- `reading` (só nos EUA, ausente quando pronta): `pending` (a primeira leitura da SEC ainda não
+  terminou), `sec_disabled` (sem `SEC_USER_AGENT`) ou `no_sec_data` (a SEC não tem o papel), os
+  mesmos estados de `GET /study-list`.
+- `excluded_reason`: os códigos de [`estrategias.md`](estrategias.md).
+- `rank`: a posição na caminhada, só de quem entrou.
+- `weight_percent`: a parte na classe no cenário.
+- `income_pending`: a renda por cota (`market_income`) ainda não foi lida. Sem rendimento na conta,
+  o papel não sai da cesta. O papel que o Yahoo não tem (a busca deu 404) não
+  fica pendente: vem com a marca `no_source_history` e sem rendimento.
+
+### Em `GET /api/v1/objectives/{id}/strategies`
+
+Há uma entrada `kind: "basket"`, depois dos direcionados e antes do sob medida. Nas outras
+entradas, `basket: null`.
+
+- As classes vêm de `basket=classe:parte,…` na consulta (então `custom: true`), senão das da cesta
+  escolhida, senão das classes com régua que têm meta ou valor, com as partes pela meta.
+- O capital, o prazo e o rendimento contam os membros de fora em partes iguais.
+- `buys` só tem ativos da carteira.
+- `strategy.symbols` traz os membros.
+
+```json
+"basket": { "in_portfolio": 1, "outside": 4,
+  "classes": [{ "asset_class": "br_reits", "share": 100.0, "total": 8, "eligible": 5, "incomplete": false,
+                "members": [{ "…": "linhas como as de /strategies/candidates" }] }] }
+```
+
+### `POST /api/v1/plans` e `POST /api/v1/contributions` com `kind: "basket"`
+
+`"strategy": { "kind": "basket", "classes": [{ "asset_class": "br_reits", "share": "100" }], "objective_id": "…" }`
+
+As validações são as do direcionado (`strategy_class_required`, `shares_must_sum_100`).
+
+- `items`: só membros que já estão na carteira e têm nota (o motor de sempre). Ativo de fora
+  **nunca** aparece em `items`.
+- `study`: os membros de fora, sem valor, no formato
+  `{ "symbol", "market", "asset_class", "name", "kind", "needs_study": true, "criteria", "yield_percent", "yield_12m_percent", "windows", "years", "marks", "income_pending", "reading"? }`,
+  das quatro origens (ação, unit e FII do universo, ETF da B3, papel da lista de estudo).
+  Nos outros caminhos, `study` vem vazio.
+- O aporte registrado grava em `strategy_params` as classes e os `symbols` do dia, e
+  `GET /contributions` devolve `strategy.symbols`.
+- `PUT /objectives/{id}/strategy` aceita `basket` e guarda as classes. Os membros são sempre os de
+  agora.
+
+### Em `POST /api/v1/market/screen`
+
+- Cada linha ganha `criteria`.
+- Os critérios aceitam `adherence_min` e `coverage_min`, em % de 0 a 100. Vêm vazios por padrão, e
+  quem não tem o número não passa.
+- `sort: "criteria"` ordena pela aderência, com quem não tem dado no fim.
+- A ordem padrão continua `symbol`.
+- O título é a contagem: `total` de `facets.universe`.
+
+### `GET /api/v1/market/assets/{symbol}/criteria` e `GET /api/v1/market/us/{symbol}/criteria?class=intl_stocks|us_reits`
+
+A ficha "Seus critérios", da pessoa (sem prefixo de carteira). Na B3, vale para ação, unit ou FII do
+universo, para ETF da lista da B3 (pela régua de ETF da classe sugerida) ou para ativo da pessoa;
+fora disso, 404. Nos EUA, a classe padrão é `intl_stocks`, e outra classe dá 422; o questionário é
+o do mesmo papel cadastrado na classe (ETF pelo tipo do Yahoo), e `reading` vem como nas linhas
+da régua.
+
+```json
+{ "symbol": "AAAA11", "market": "b3", "asset_class": "br_reits", "in_portfolio": false, "asset_id": null,
+  "needs_study": true, "criteria": { "…": "como acima" },
+  "questions": [{ "question_id": "…", "checklist": "real_estate", "prompt": "(o texto da pessoa)",
+                  "rule": "vacancy_below_10", "rule_label": "…", "answer": true, "placement": "yes",
+                  "reason": null, "evidence": { "…": "…" }, "computed_at": "…" }],
+  "manual_questions": 5 }
+```
+
+`placement` é `yes`, `no`, `no_data` ou `out_of_scale`.
 
 ## Ganhar de um índice
 

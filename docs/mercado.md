@@ -107,6 +107,48 @@ individual); 150 companhias deixam a passada abaixo de ~12 MB. O universo tem
 fica para a versão anterior e a rodada seguinte lê o resto. Arquivo que não
 mudou continua respondendo 304, sem download.
 
+### A renda por cota do universo
+
+Cada vez que a tabela do rastreador é refeita, o mesmo passo refaz
+`market_income` (migração `0058`, `market::income::refresh`): para cada ação,
+unit e FII do rastreador, as cinco janelas de 365 dias, a média `ā`, os 12
+meses `a_0`, o fator líquido `f`, `u`, `u12`, o calendário por mês e as marcas
+(corte, parou, histórico curto...). A conta é **a mesma da carteira**
+(`domain::strategy::yields::scenario_of`, ver `estrategias.md`): os proventos da
+página do emissor (`market_dividends` e `market_stock_events`, com o rótulo, que
+separa JCP de dividendo) para os 12 meses quando o emissor foi lido há até 3
+dias, e o histórico de 10 anos do Yahoo para a média. O mesmo papel dá o mesmo
+número dentro e fora da carteira (teste
+`the_income_per_share_is_the_same_inside_and_outside_the_portfolio`).
+
+A troca é por mercado e por tipo (`kind`): a rodada da B3 troca só ações,
+units e FIIs, e as linhas de outro tipo (ETFs, EUA) ficam. Papéis em lotes de
+100, uma transação curta para gravar.
+
+O histórico do Yahoo dos papéis que nenhuma carteira tem vem da **rodada
+semanal do universo** (`IncomeService::refresh_universe`, na tarefa de hora em
+hora dos proventos, depois da das carteiras): vale 7 dias, até 120 papéis por
+rodada, 4 pedidos ao mesmo tempo, nunca lidos primeiro e depois o mais velho;
+quem falhou descansa 10 minutos, como os das carteiras. Os pedidos seguem em
+paralelo sem conexão nenhuma na mão; as gravações vêm depois, uma por vez,
+então a rodada usa no máximo uma conexão (medido no `pg_stat_activity` em
+`tests/pool_budget.rs`). As tarefas em segundo plano têm um pool de uma
+conexão só delas, separado das três das telas (README, `DATABASE_MAX_CONNECTIONS`). Os papéis de carteira
+continuam lidos todo dia. Os candidatos se juntam numa função só
+(`income::universe_candidates`): os ETFs da B3 entram ali, e o limite e o
+descanso valem para o total. Um histórico novo entra em `market_income` na
+próxima tabela do rastreador.
+
+**Medido** (teste `universe_measure`, ignorado no `cargo test` de sempre; banco
+com 661 papéis inventados, 370 ações, 11 units e 280 FIIs, 10 anos de
+histórico; pool de 4 conexões; perfil de teste, sem otimização): a renda por
+cota leva ~2,8 s, +1,7 MiB de memória residente e 1 conexão; as respostas do
+universo (659 papéis) ~20 s com as pausas, +0,3 MiB e 1 conexão; uma rodada do
+Yahoo com 120 papéis (80 ms por pedido) ~2,8 s, 659 pedidos em 6 rodadas para
+o universo todo. Essa medida tinha 4 conexões no pico (as gravações dos 4 ao
+mesmo tempo); desde a integração da fase 2 as gravações são uma por vez e a
+rodada fica em 1 conexão.
+
 ## As contas
 
 Toda medida é número ou motivo (`gaps`), nunca zero no lugar. As contas de

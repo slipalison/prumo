@@ -30,6 +30,15 @@ pub struct ReadState {
     pub attempted_at: Option<OffsetDateTime>,
 }
 
+/// O pregão de um ETF da B3: o último fechamento e o volume de 30 pregões.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EtfMarket {
+    /// O último fechamento com preço e o dia (`None`: nunca negociou na
+    /// janela guardada).
+    pub close: Option<(Date, Decimal)>,
+    pub volume_30: Figure,
+}
+
 /// O último pregão pode ter até isto de idade para a média valer.
 const STALE_DAYS: i64 = 10;
 
@@ -49,6 +58,7 @@ impl Store {
                     acronym,
                     B3EtfListing {
                         fixed_income: kind == EtfKind::FixedIncome.code(),
+                        crypto: kind == EtfKind::Crypto.code(),
                         fund_name,
                     },
                 )
@@ -85,14 +95,18 @@ impl Store {
             .collect())
     }
 
-    /// Os papéis dos EUA de alguma carteira e quando cada um foi lido.
+    /// Os papéis dos EUA de alguma carteira e das listas de estudo, e quando
+    /// cada um foi lido.
     pub async fn us_instrument_candidates(&self) -> Result<Vec<(String, ReadState)>, StoreError> {
         let rows: Vec<(String, Option<OffsetDateTime>, Option<OffsetDateTime>)> = sqlx::query_as(
-            "select distinct a.symbol, u.fetched_at, u.attempted_at
-               from assets a left join us_instruments u on u.symbol = a.symbol
-              where a.asset_class in ('intl_stocks', 'us_reits') and not a.listed_on_b3
-                and a.symbol ~ '^[A-Z0-9.-]{1,16}$'
-              order by a.symbol",
+            "select distinct w.symbol, u.fetched_at, u.attempted_at
+               from (select symbol from assets
+                      where asset_class in ('intl_stocks', 'us_reits') and not listed_on_b3
+                        and symbol ~ '^[A-Z0-9.-]{1,16}$'
+                     union
+                     select symbol from study_list) w
+               left join us_instruments u on u.symbol = w.symbol
+              order by w.symbol",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -232,6 +246,21 @@ impl Store {
     /// rastreador). Sem 30 pregões, com o último velho, ou sigla que nunca
     /// apareceu na COTAHIST: sem o número.
     pub async fn etf_volume_30(&self, symbol: &str, today: Date) -> Result<Figure, StoreError> {
+        Ok(self
+            .etf_market(std::slice::from_ref(&symbol.to_owned()), today)
+            .await?
+            .remove(symbol)
+            .map_or(Figure::missing(Gap::NoQuote), |m| m.volume_30))
+    }
+
+    /// O volume de 30 pregões ([`Store::etf_volume_30`]) e o último
+    /// fechamento de vários ETFs da B3 de uma vez (duas consultas): a régua e a
+    /// cesta de quem está fora leem daqui o preço e a liquidez.
+    pub async fn etf_market(
+        &self,
+        symbols: &[String],
+        today: Date,
+    ) -> Result<HashMap<String, EtfMarket>, StoreError> {
         let sessions = i64::try_from(limits::VOLUME_SESSIONS).unwrap_or(30);
         let dates: Vec<(Date,)> = sqlx::query_as(
             "select trade_date from market_sessions where status = 'read' and etf_read
@@ -244,27 +273,53 @@ impl Store {
         let fresh = dates
             .first()
             .is_some_and(|d| *d >= today - time::Duration::days(STALE_DAYS));
-        if dates.len() < limits::VOLUME_SESSIONS || !fresh {
-            return Ok(Figure::missing(Gap::InsufficientHistory));
-        }
-        let (seen, total): (bool, Option<Decimal>) = sqlx::query_as(
-            "select exists (select 1 from etf_sessions where symbol = $1),
-                    (select sum(traded_value) from etf_sessions
-                      where symbol = $1 and trade_date = any($2))",
+        let enough = dates.len() >= limits::VOLUME_SESSIONS && fresh;
+        // O símbolo, a soma do volume nos 30 pregões e o último fechamento.
+        type Row = (String, Option<Decimal>, Option<Date>, Option<Decimal>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "select s.symbol,
+                    sum(s.traded_value) filter (where s.trade_date = any($2)),
+                    c.trade_date, c.close
+               from etf_sessions s
+               left join lateral (
+                    select trade_date, close from etf_sessions
+                     where symbol = s.symbol and close > 0
+                     order by trade_date desc limit 1) c on true
+              where s.symbol = any($1)
+              group by s.symbol, c.trade_date, c.close",
         )
-        .bind(symbol)
+        .bind(symbols)
         .bind(&dates)
-        .fetch_one(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        if !seen {
-            return Ok(Figure::missing(Gap::NoQuote));
+        let mut out: HashMap<String, EtfMarket> = rows
+            .into_iter()
+            .map(|(symbol, total, close_date, close)| {
+                let volume_30 = if enough {
+                    Figure::known(
+                        (total.unwrap_or(Decimal::ZERO) / Decimal::from(limits::VOLUME_SESSIONS))
+                            .round_dp(2)
+                            .normalize(),
+                    )
+                } else {
+                    Figure::missing(Gap::InsufficientHistory)
+                };
+                let close = close_date.zip(close);
+                (symbol, EtfMarket { close, volume_30 })
+            })
+            .collect();
+        // Sigla que nunca apareceu na COTAHIST: sem fechamento e sem volume.
+        for symbol in symbols {
+            out.entry(symbol.clone()).or_insert_with(|| EtfMarket {
+                close: None,
+                volume_30: if enough {
+                    Figure::missing(Gap::NoQuote)
+                } else {
+                    Figure::missing(Gap::InsufficientHistory)
+                },
+            });
         }
-        let total = total.unwrap_or(Decimal::ZERO);
-        Ok(Figure::known(
-            (total / Decimal::from(limits::VOLUME_SESSIONS))
-                .round_dp(2)
-                .normalize(),
-        ))
+        Ok(out)
     }
 
     /// Os ativos com símbolo negociados na B3 ou nos EUA, de todas as

@@ -151,7 +151,7 @@ function barsTextOf(shown: readonly BalanceClass[], planned: boolean, goalEffect
  * movem e a virada; no balanceado, a frase das classes.
  */
 function firstLineOf(effect: GoalEffect, strategy: StrategyParams | null, shown: readonly BalanceClass[], classTitle: string | null, money: Money): string | null {
-  if (strategy?.kind === "directed") return directedLine(strategy, shown, effect, money);
+  if (strategy && strategy.kind !== "balanced") return directedLine(strategy, shown, effect, money);
   return classTitle && `${classTitle}.`;
 }
 

@@ -304,6 +304,9 @@ pub struct EtfData {
     pub sec_disabled: bool,
     /// O papel está na lista de ETFs da B3 (com CNPJ) ou na de fundos da SEC.
     pub identified: bool,
+    /// B3: a sigla está na lista de ETFs, mas o detalhe da B3 (o CNPJ que liga
+    /// o ETF ao registro, à carteira e ao balancete da CVM) ainda não foi lido.
+    pub cnpj_pending: bool,
     pub constituted_on: Option<Date>,
     pub net_assets: Option<NetAssets>,
     pub portfolio: Option<PortfolioStats>,
@@ -321,6 +324,7 @@ impl EtfData {
             venue,
             sec_disabled: false,
             identified: false,
+            cnpj_pending: false,
             constituted_on: None,
             net_assets: None,
             portfolio: None,
@@ -379,6 +383,9 @@ pub fn answer(rule: AutoRule, data: &EtfData, today: Date) -> Outcome {
     if !data.identified {
         return Outcome::without_data(Reason::NotAnEtf);
     }
+    if data.cnpj_pending && needs_cnpj(rule) {
+        return Outcome::without_data(Reason::EtfDataPending);
+    }
     match rule {
         AutoRule::EtfFeeMax => fee_rule(data, today),
         AutoRule::EtfTracking12m => tracking_rule(data, today),
@@ -390,6 +397,21 @@ pub fn answer(rule: AutoRule, data: &EtfData, today: Date) -> Outcome {
         AutoRule::EtfGovernmentOnly => government_rule(data, today),
         _ => Outcome::without_data(Reason::WrongKind),
     }
+}
+
+/// As regras que leem o registro, a carteira ou o balancete da CVM (ligados
+/// pelo CNPJ). A distância para o índice é pela sigla; o giro do ETF da B3
+/// nunca tem dado aberto.
+fn needs_cnpj(rule: AutoRule) -> bool {
+    matches!(
+        rule,
+        AutoRule::EtfFeeMax
+            | AutoRule::EtfNetAssetsMin
+            | AutoRule::EtfHoldingsMin
+            | AutoRule::EtfTopWeightMax
+            | AutoRule::EtfTop10Max
+            | AutoRule::EtfGovernmentOnly
+    )
 }
 
 /// As respostas de todas as regras.
@@ -1322,6 +1344,11 @@ pub fn index_for_name(name: &str) -> IndexGuess {
     if has("s&p 500") || has("s&p500") {
         return IndexGuess::Sp500TotalReturn;
     }
+    // Índice de fora com nome parecido com um da B3 ("MSCI US Small Cap"
+    // não é o SMLL).
+    if crate::domain::questionnaire::tracks_foreign_index(name) {
+        return IndexGuess::Unknown;
+    }
     const B3: [(&str, &str, &str); 13] = [
         ("small cap", "SMLL", "Small Cap (SMLL)"),
         ("smll", "SMLL", "Small Cap (SMLL)"),
@@ -1347,6 +1374,30 @@ pub fn index_for_name(name: &str) -> IndexGuess {
         return IndexGuess::B3("IBOV", "Ibovespa");
     }
     IndexGuess::Unknown
+}
+
+/// O índice de um ETF da B3 para a diversificação da cesta ("um por índice",
+/// proposta de Metas § 4.3.6): o código e o nome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct IndexKey {
+    pub code: &'static str,
+    pub label: &'static str,
+}
+
+/// O índice que [`index_for_name`] reconhece sem ambiguidade (os da B3 e o
+/// S&P 500). Índice sem série aberta (IMA-B, IRF-M, TEVA) ou nome sem índice
+/// conhecido: `None`, e a cesta cai para "um por gestora". O IMA-B fica de
+/// fora de propósito: o nome não separa IMA-B, IMA-B 5 e IMA-B 5+, que são
+/// índices diferentes.
+pub fn index_key(fund_name: &str) -> Option<IndexKey> {
+    match index_for_name(fund_name) {
+        IndexGuess::B3(code, label) => Some(IndexKey { code, label }),
+        IndexGuess::Sp500TotalReturn => Some(IndexKey {
+            code: "SP500",
+            label: "S&P 500",
+        }),
+        IndexGuess::NotOpen(_) | IndexGuess::Unknown => None,
+    }
 }
 
 // ---------------------------------------------------------------------------

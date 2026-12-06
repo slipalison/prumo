@@ -15,12 +15,16 @@ export type StrategyClassShare = { asset_class: AssetClass; share: number };
 
 /**
  * Como o aporte entra. `balanced` é o de sempre (pela meta da carteira);
- * `directed`, só nas classes escolhidas, na divisão escolhida. A cesta
- * (`basket`) é da fase 2 e não aparece nas telas agora.
+ * `directed`, só nas classes escolhidas, na divisão escolhida; `basket` (fase
+ * 2), nas classes escolhidas, só para os membros da cesta que já estão na
+ * carteira (os de fora ficam em "Para estudar", nunca no plano).
  */
-export type StrategyParams = { kind: "balanced" } | { kind: "directed"; classes: StrategyClassShare[] };
+export type StrategyParams =
+  | { kind: "balanced" }
+  | { kind: "directed"; classes: StrategyClassShare[] }
+  | { kind: "basket"; classes: StrategyClassShare[] };
 
-/** O tipo do caminho gravado num aporte; `basket` chega com a fase 2. */
+/** O tipo do caminho gravado num aporte. */
 export type StrategyKind = "balanced" | "directed" | "basket";
 
 /** O que vai no `POST /plans` e no `POST /contributions`: o caminho e, se houver, o objetivo do aporte. */
@@ -78,10 +82,15 @@ export type StrategyGap =
   /** Objetivo de valor numa classe: o direcionado a outra classe não soma a ele. */
   | { code: "not_this_objective" }
   /** Nem R$ 1 bilhão chega à meta por este caminho. */
-  | { code: "not_reached" };
+  | { code: "not_reached" }
+  /** Cesta: nenhum papel passa nas regras da cesta nas classes escolhidas. */
+  | { code: "no_members" };
 
 /** A maior fatia de um ativo depois, contra o limite por ativo de Ajustes. */
 export type LargestAsset = { symbol: string; percent: number; limit_percent: number | null };
+
+/** A cesta de uma classe no caminho "Cesta pelos seus critérios": quantos membros e quantos de fora da carteira. */
+export type BasketClassMembers = { asset_class: AssetClass; members: number; outside: number };
 
 /** Um ponto da curva do caminho no tempo (a medida do objetivo, cenário base). */
 export type StrategyCurvePoint = { months: number; month: string; base: number; base_today: number };
@@ -134,6 +143,8 @@ export type StrategyEntry = {
   months_after: number[] | null;
   /** Renda: a curva do cenário base com o aporte da premissa. */
   curve: StrategyCurvePoint[];
+  /** Só na cesta: os membros por classe (na ordem das classes do caminho); `null` nos outros caminhos. */
+  basket: BasketClassMembers[] | null;
 };
 
 /** As marcas de um ativo na conta do rendimento (proposta § 3.1); o número vai em `value` quando a frase o cita. */
@@ -151,8 +162,8 @@ export type YieldMarkCode =
   | "amortization_excluded"
   | "history_pending"
   | "tax_composition_unknown"
-  | "price_drop"
-  | "payout_above_earnings"
+  | "etf_tax_by_duration"
+  | "no_source_history"
   | "tax_not_deducted";
 
 /**
@@ -278,12 +289,17 @@ export type StrategiesResponse = {
  */
 export type StoredStrategy = { kind: StrategyKind; classes: StrategyClassShare[]; objective_id: string | null };
 
-/** A forma da tela a partir da guardada; a cesta (fase 2) não tem caminho nas telas agora. */
+/** A forma da tela a partir da guardada; direcionado e cesta sem classe não são caminho. */
 export function paramsOf(stored: Pick<StoredStrategy, "kind" | "classes"> | null | undefined): StrategyParams | null {
   if (!stored) return null;
   if (stored.kind === "balanced") return { kind: "balanced" };
-  if (stored.kind === "directed" && stored.classes.length > 0) return { kind: "directed", classes: stored.classes };
-  return null;
+  if (stored.classes.length === 0) return null;
+  return stored.kind === "directed" ? { kind: "directed", classes: stored.classes } : { kind: "basket", classes: stored.classes };
+}
+
+/** As classes de um caminho por classes (direcionado ou cesta); vazio no da meta da carteira. */
+export function classesOf(params: StrategyParams): StrategyClassShare[] {
+  return params.kind === "balanced" ? [] : params.classes;
 }
 
 /** O efeito do aporte num objetivo (o `objective_effects` do `POST /plans`). */
