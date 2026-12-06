@@ -69,6 +69,8 @@ fn age_rule(data: &IndexFundData, today: Date) -> Outcome {
         let reason = match (data.venue, &data.metrics) {
             (EtfVenue::Bdr, _) => Reason::NoOpenData,
             (EtfVenue::B3, Some(m)) if !m.identified => Reason::NotAnEtf,
+            // A constituição vem do registro da CVM, pelo CNPJ do detalhe.
+            (EtfVenue::B3, Some(m)) if m.cnpj_pending => Reason::EtfDataPending,
             _ => Reason::Pending,
         };
         return Outcome::without_data(reason);
@@ -177,6 +179,16 @@ mod tests {
             ..EtfData::empty(Venue::B3)
         });
         assert_eq!(age_rule(&b3, today).evidence.reason, Some(Reason::NotAnEtf));
+        // Na lista da B3, sem o CNPJ do detalhe ainda: o dado está a caminho.
+        b3.metrics = Some(EtfData {
+            identified: true,
+            cnpj_pending: true,
+            ..EtfData::empty(Venue::B3)
+        });
+        assert_eq!(
+            age_rule(&b3, today).evidence.reason,
+            Some(Reason::EtfDataPending)
+        );
         assert_eq!(
             age_rule(&data(EtfVenue::Bdr), today).evidence.reason,
             Some(Reason::NoOpenData)

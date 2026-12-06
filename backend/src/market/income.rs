@@ -15,10 +15,10 @@
 //! **Nada vai à rede**, e o dado é lido em lotes de [`BATCH`] papéis (uma
 //! conexão por vez). A troca é uma transação só.
 //!
-//! **Quem acrescenta.** A frente F (ETFs da B3) e a G (EUA da lista de estudo)
-//! usam [`history_income`] (só o Yahoo, sem rótulo) e trocam as linhas do seu
-//! tipo com `Store::replace_market_income`; a F chama o passo dela em
-//! [`refresh`], ao lado do da D.
+//! **Quem acrescenta.** A frente F (ETFs da B3, [`refresh_etfs`]) e a G (EUA
+//! da lista de estudo) usam [`history_income`] (só o Yahoo, sem rótulo) e
+//! trocam as linhas do seu tipo com `Store::replace_market_income`; o passo
+//! dos ETFs roda em [`refresh`], depois do da D.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -30,6 +30,7 @@ use crate::domain::income::today_in_brazil;
 use crate::domain::market::Kind;
 use crate::domain::strategy::yields::{self, Announced, Payout, TaxOrigin};
 use crate::quotes::fx_symbol;
+use crate::store::etf_data::B3EtfPaper;
 use crate::store::market_income::{IncomeMarket, MarketIncome, PaperKind, UniversePaper};
 use crate::store::{CachedDividends, Store, StoreError};
 
@@ -207,15 +208,43 @@ pub async fn b3_universe_income(
     Ok(out)
 }
 
-/// O passo da rodada do mercado: refaz a renda por cota do universo e troca as
-/// linhas, numa transação. Devolve quantas gravou. (A frente F acrescenta aqui
-/// o passo dos ETFs da B3, com `PaperKind::Etf`.)
+/// Os ETFs da lista da B3 como papéis só com o histórico do Yahoo: fator 1,
+/// com a marca do imposto da declaração não descontado (`TaxOrigin::B3Other`).
+pub fn etf_history_papers(papers: &[B3EtfPaper]) -> Vec<HistoryPaper> {
+    papers
+        .iter()
+        .filter_map(|p| {
+            Some(HistoryPaper {
+                provider_symbol: Market::B3.quote_symbol(&p.symbol)?,
+                symbol: p.symbol.clone(),
+                kind: PaperKind::Etf,
+                origin: TaxOrigin::B3Other,
+            })
+        })
+        .collect()
+}
+
+/// A renda por cota dos ETFs da B3 (frente F): as cinco janelas do Yahoo pela
+/// mesma função; quem acumula sai com zero e `never_paid` (ou `stopped`, se
+/// parou). Troca só as linhas de ETF. Devolve quantas gravou.
+pub async fn refresh_etfs(store: &Store, now: OffsetDateTime) -> Result<usize, StoreError> {
+    let papers = etf_history_papers(&store.b3_etf_papers().await?);
+    let rows = history_income(store, IncomeMarket::B3, &papers, now).await?;
+    store
+        .replace_market_income(IncomeMarket::B3, &[PaperKind::Etf], &rows)
+        .await
+}
+
+/// O passo da rodada do mercado: refaz a renda por cota do universo (ações,
+/// units e FIIs; depois os ETFs da B3) e troca as linhas de cada tipo, numa
+/// transação cada. Devolve quantas gravou.
 pub async fn refresh(store: &Store, now: OffsetDateTime) -> Result<usize, StoreError> {
     let papers = store.universe_papers().await?;
     let rows = b3_universe_income(store, &papers, now).await?;
-    store
+    let stocks = store
         .replace_market_income(IncomeMarket::B3, &B3_UNIVERSE_KINDS, &rows)
-        .await
+        .await?;
+    Ok(stocks + refresh_etfs(store, now).await?)
 }
 
 #[cfg(test)]
@@ -230,5 +259,23 @@ mod tests {
         assert_eq!(paper_kind(Kind::Unit), PaperKind::Unit);
         assert!(B3_UNIVERSE_KINDS.contains(&paper_kind(Kind::Fund)));
         assert!(!B3_UNIVERSE_KINDS.contains(&PaperKind::Etf));
+    }
+
+    #[test]
+    fn an_etf_is_read_from_yahoo_by_its_trading_code_with_factor_one() {
+        let paper = B3EtfPaper {
+            symbol: "QBTC11".into(),
+            acronym: "QBTC".into(),
+            kind: crate::etf_data::b3::EtfKind::Crypto,
+            name: "FICTICIO BITCOIN FUNDO DE INDICE".into(),
+            cnpj: None,
+            manager: None,
+            feeder: false,
+        };
+        let papers = etf_history_papers(&[paper]);
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].provider_symbol, "QBTC11.SA");
+        assert_eq!(papers[0].kind, PaperKind::Etf);
+        assert_eq!(papers[0].origin, TaxOrigin::B3Other);
     }
 }

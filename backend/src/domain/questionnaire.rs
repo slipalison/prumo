@@ -149,10 +149,13 @@ pub struct EtfIdentity {
     pub fund_name: Option<String>,
 }
 
-/// O ETF na lista da B3 (`fundsListedProxy`, `typeFund` ETF ou ETF-RF).
+/// O ETF na lista da B3 (`fundsListedProxy`, `typeFund` ETF, ETF-RF ou
+/// ETF-CRIPTO).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct B3EtfListing {
     pub fixed_income: bool,
+    /// Está na lista de ETFs de cripto (ETF-CRIPTO).
+    pub crypto: bool,
     pub fund_name: String,
 }
 
@@ -289,6 +292,63 @@ const SECTOR_WORDS: &[&str] = &[
     "milho",
     "carbono",
 ];
+
+/// Pedaços do nome do fundo (já sem acento e em minúsculas) que dizem índice
+/// de fora: o provedor (S&P, Nasdaq, MSCI, FTSE…), a bolsa ou o lugar.
+const FOREIGN_PHRASES: &[&str] = &[
+    "s&p",
+    "nasdaq",
+    "msci",
+    "dow jones",
+    "stoxx",
+    "ftse",
+    "nyse",
+    "russell",
+    "nikkei",
+    "hang seng",
+    "acwi",
+    "estados unidos",
+    "internacional",
+    "international",
+    "exterior",
+    "mundial",
+    "emergentes",
+    "emerging",
+    "desenvolvidos",
+    "developed",
+];
+
+/// Palavras inteiras do nome do fundo que dizem índice de fora.
+const FOREIGN_WORDS: &[&str] = &[
+    "eua", "usa", "us", "global", "world", "europa", "europe", "china", "japao", "japan", "india",
+    "asia",
+];
+
+/// Se o nome do fundo diz um índice de fora (S&P 500, Nasdaq, MSCI World…).
+pub fn tracks_foreign_index(fund_name: &str) -> bool {
+    let folded = fold(fund_name);
+    FOREIGN_PHRASES.iter().any(|p| folded.contains(p))
+        || folded
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|piece| FOREIGN_WORDS.contains(&piece))
+}
+
+/// A classe que o cadastro sugeriria para um ETF da B3 que não é ativo de
+/// ninguém (proposta de Metas § 4.3.6): ETF-RF, Renda Fixa; ETF-CRIPTO,
+/// Criptomoedas; renda variável com índice de fora (pelo nome, ou o
+/// alimentador, que compra o ETF de lá), Ações Internacionais; o resto,
+/// Ações Nacionais.
+pub fn suggested_etf_class(listing: &B3EtfListing, feeder: bool) -> AssetClass {
+    if listing.fixed_income {
+        AssetClass::FixedIncome
+    } else if listing.crypto {
+        AssetClass::Crypto
+    } else if feeder || tracks_foreign_index(&listing.fund_name) {
+        AssetClass::IntlStocks
+    } else {
+        AssetClass::BrStocks
+    }
+}
 
 /// O tipo de ETF que o Prumo sugere pelo que sabe (a pessoa troca).
 pub fn suggested_type(class: AssetClass, identity: &EtfIdentity) -> EtfType {
@@ -545,6 +605,7 @@ mod tests {
     fn the_b3_list_is_the_strongest_evidence_and_gives_the_fund_name() {
         let listing = B3EtfListing {
             fixed_income: false,
+            crypto: false,
             fund_name: "FICTICIO ETF IBOVESPA FUNDO DE INDICE".into(),
         };
         let mut i = inputs(
@@ -561,6 +622,7 @@ mod tests {
         assert_eq!(suggested_type(AssetClass::BrStocks, &id), EtfType::Broad);
         let rf = B3EtfListing {
             fixed_income: true,
+            crypto: false,
             fund_name: "FICTICIO IMA-B".into(),
         };
         i.b3_listing = Some(&rf);
@@ -833,6 +895,60 @@ mod tests {
         assert_eq!(Choice::parse("fund_active"), None);
         assert_eq!(Choice::Class.code(AssetClass::BrReits), "real_estate");
         assert_eq!(Choice::Class.code(AssetClass::BrStocks), "stocks");
+    }
+
+    #[test]
+    fn an_etf_outside_any_portfolio_gets_the_class_the_registration_would_suggest() {
+        let listing = |fixed_income: bool, crypto: bool, name: &str| B3EtfListing {
+            fixed_income,
+            crypto,
+            fund_name: name.into(),
+        };
+        let class = |l: &B3EtfListing| suggested_etf_class(l, false);
+        assert_eq!(
+            class(&listing(true, false, "FICTICIO IMA-B FUNDO DE INDICE")),
+            AssetClass::FixedIncome
+        );
+        assert_eq!(
+            class(&listing(false, true, "FICTICIO BITCOIN FUNDO DE ÍNDICE")),
+            AssetClass::Crypto
+        );
+        for name in [
+            "FICTICIO S&P 500 FUNDO DE INDICE",
+            "FICTICIO NASDAQ-100 FUNDO DE INDICE",
+            "FICTICIO MSCI WORLD FUNDO DE ÍNDICE",
+            "FICTICIO ACOES EUA FUNDO DE INDICE",
+            "FICTICIO CHINA FUNDO DE INDICE",
+        ] {
+            assert_eq!(
+                class(&listing(false, false, name)),
+                AssetClass::IntlStocks,
+                "{name}"
+            );
+        }
+        for name in [
+            "FICTICIO IBOVESPA FUNDO DE INDICE",
+            "FICTICIO SMALL CAP FUNDO DE INDICE",
+            "FICTICIO DIVIDENDOS FUNDO DE ÍNDICE",
+            // "us" só como palavra inteira: "BRUS", "plus" não contam.
+            "FICTICIO BRUS PLUS FUNDO DE INDICE",
+        ] {
+            assert_eq!(
+                class(&listing(false, false, name)),
+                AssetClass::BrStocks,
+                "{name}"
+            );
+        }
+        // O alimentador compra o ETF de fora mesmo sem o nome dizer.
+        assert_eq!(
+            suggested_etf_class(&listing(false, false, "FICTICIO FUNDO DE INDICE"), true),
+            AssetClass::IntlStocks
+        );
+        // Renda fixa e cripto vencem o alimentador.
+        assert_eq!(
+            suggested_etf_class(&listing(false, true, "FICTICIO NASDAQ CRIPTO"), true),
+            AssetClass::Crypto
+        );
     }
 
     #[test]

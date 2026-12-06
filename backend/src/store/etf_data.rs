@@ -15,7 +15,7 @@ use super::{Store, StoreError};
 use crate::domain::auto_answers::Reason;
 use crate::domain::etf_metrics::{
     aggregate_nport, estimate_fee, lending, EtfData, Fee, LedgerMonth, Lending, Measure, Median,
-    NetAssets, PortfolioStats, PriceTracking, Tracking, Turnover, UniverseEtf, Venue,
+    NetAssets, PortfolioStats, PriceTracking, Tracking, Turnover, UniverseEtf, Venue, FEEDER_SHARE,
 };
 use crate::domain::fundamentals::us::sec_ticker;
 use crate::etf_data::b3::{EtfDetail, EtfKind, ListedEtf};
@@ -55,6 +55,27 @@ pub struct WantedEtf {
     pub detail_attempted_at: Option<OffsetDateTime>,
     /// Por que falhou (vazio quando a última leitura deu certo).
     pub detail_error: Option<String>,
+}
+
+/// Um ETF da lista da B3 com o que a régua de quem está fora lê dele
+/// (proposta de Metas § 4.3.6): o código, o nome, a lista, o CNPJ e o que o
+/// registro e a carteira da CVM dizem (gestora, alimentador).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct B3EtfPaper {
+    /// O código de negociação (`BOVA11`): a chave do cache `auto_answers` e
+    /// de `market_income`. Sem o detalhe da B3, a sigla com 11.
+    pub symbol: String,
+    pub acronym: String,
+    pub kind: EtfKind,
+    /// O nome do fundo na lista da B3.
+    pub name: String,
+    /// `None`: o detalhe da B3 ainda não foi lido (`etf_data_pending`).
+    pub cnpj: Option<String>,
+    /// A gestora no registro da CVM.
+    pub manager: Option<String>,
+    /// Mais da metade da carteira em cotas de outro fundo (o ETF da B3 de
+    /// índice de fora que compra o ETF de lá).
+    pub feeder: bool,
 }
 
 /// Uma série dos EUA que a tarefa lê, com o estado do N-PORT.
@@ -585,6 +606,65 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().filter_map(ListingRow::wanted).collect())
+    }
+
+    /// Todos os ETFs da lista da B3, com a gestora e se é alimentador (uma
+    /// consulta). É o universo de ETF da régua de quem está fora e da renda
+    /// por cota (`crate::universe_answers::b3_etfs`).
+    pub async fn b3_etf_papers(&self) -> Result<Vec<B3EtfPaper>, StoreError> {
+        type Row = (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            bool,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
+            "select l.acronym, l.kind, l.name, l.trading_code, l.cnpj, f.manager,
+                    coalesce(p.fund_share > $1, false)
+               from etf_b3_listing l
+               left join etf_cvm_funds f on f.cnpj = l.cnpj
+               left join etf_portfolios p on p.cnpj = l.cnpj
+              order by l.acronym",
+        )
+        .bind(FEEDER_SHARE)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(acronym, kind, name, code, cnpj, manager, feeder)| {
+                Some(B3EtfPaper {
+                    symbol: code.unwrap_or_else(|| format!("{acronym}11")),
+                    kind: EtfKind::parse(&kind)?,
+                    acronym,
+                    name,
+                    cnpj,
+                    manager,
+                    feeder,
+                })
+            })
+            .collect())
+    }
+
+    /// Os ETFs da lista da B3 no Yahoo (`BOVA11.SA`) e quando o histórico de
+    /// proventos de cada um foi lido (`None`: nunca), no formato dos
+    /// candidatos da rodada semanal do universo (`crate::income`): é dele que
+    /// sai a renda por cota dos ETFs (quem acumula volta sem provento e fica
+    /// `never_paid`).
+    pub async fn etf_dividend_fetches(
+        &self,
+    ) -> Result<Vec<(String, Option<OffsetDateTime>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "select y.symbol, f.fetched_at
+               from (select coalesce(trading_code, acronym || '11') || '.SA' as symbol
+                       from etf_b3_listing) y
+               left join dividend_fetches f on f.symbol = y.symbol
+              order by 1",
+        )
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Reserva a leitura do detalhe de um ETF e devolve o detalhe gravado,
@@ -1160,7 +1240,14 @@ impl Store {
                 .await?;
         // Antes da primeira leitura da lista, "não é ETF" seria chute.
         data.identified = row.is_some() || !listing_read;
-        let Some((Some(cnpj), trading_code)) = row else {
+        let Some((cnpj, trading_code)) = row else {
+            return Ok(data);
+        };
+        let code = trading_code.unwrap_or_else(|| format!("{acronym}11"));
+        data.tracking = self.etf_tracking_of(&code).await?;
+        // Na lista, sem o CNPJ do detalhe ainda: o que vem da CVM espera.
+        let Some(cnpj) = cnpj else {
+            data.cnpj_pending = true;
             return Ok(data);
         };
         let fund: Option<FundRow> = sqlx::query_as(
@@ -1199,16 +1286,19 @@ impl Store {
         })
         .collect();
         data.fee = estimate_fee(&months, fiscal).map(Fee::Estimate);
-        let code = trading_code.unwrap_or_else(|| format!("{acronym}11"));
+        Ok(data)
+    }
+
+    /// A diferença para o índice guardada de um código de negociação.
+    async fn etf_tracking_of(&self, code: &str) -> Result<Option<Tracking>, StoreError> {
         let tracking: Option<TrackingDbRow> = sqlx::query_as(
             "select index_code, from_date, to_date, etf_return, index_return, problem
                from etf_tracking where symbol = $1",
         )
-        .bind(&code)
+        .bind(code)
         .fetch_optional(&self.pool)
         .await?;
-        data.tracking = tracking.map(TrackingDbRow::tracking);
-        Ok(data)
+        Ok(tracking.map(TrackingDbRow::tracking))
     }
 
     async fn etf_data_us(&self, symbol: &str) -> Result<EtfData, StoreError> {
