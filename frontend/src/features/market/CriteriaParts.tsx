@@ -14,7 +14,7 @@ import {
   adherenceText,
   answeredOf,
   blankEvidenceText,
-  countsText,
+  countsParts,
   criteriaHeadline,
   insideLine,
   outEvidenceText,
@@ -58,6 +58,20 @@ export function RulerTicks({ counts }: Readonly<{ counts: CriteriaCounts }>) {
   );
 }
 
+/** "5 sim · 1 não · 1 sem dado", quebrando só entre as partes (o "·" fica no fim da linha). */
+function CountParts({ counts }: Readonly<{ counts: CriteriaCounts }>) {
+  const parts = countsParts(counts);
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={part} className="criteria-cell__part">
+          {i < parts.length - 1 ? `${part} ·` : part}
+        </span>
+      ))}
+    </>
+  );
+}
+
 type CellProps = {
   criteria: RowCriteria;
   /** Abre a folha "De onde vem"; sem ele, a célula é só texto. */
@@ -75,7 +89,7 @@ export function CriteriaCell({ criteria, onOpen, symbol }: Readonly<CellProps>) 
   const { rules } = answeredOf(criteria);
   const body = (
     <>
-      <span className="criteria-cell__counts">{rules === 0 ? "—" : countsText(criteria)}</span>
+      <span className="criteria-cell__counts">{rules === 0 ? "—" : <CountParts counts={criteria} />}</span>
       <span className="criteria-cell__adherence">{adherenceText(criteria)}</span>
       {criteria.in_portfolio && <span className="criteria-cell__badge">{portfolioBadge(criteria.full_score)}</span>}
     </>
@@ -107,16 +121,18 @@ export function OutsideNotice({ answered, questions, children, className }: Read
   );
 }
 
-function ItemLine({ item }: Readonly<{ item: CriteriaItem }>) {
+type ItemProps = Readonly<{ item: CriteriaItem; market: CriteriaMarket }>;
+
+function ItemLine({ item, market }: ItemProps) {
   const money = useMoney();
   if (item.answer === null) {
-    return <p className="criteria-item__evidence criteria-item__evidence--blank">{blankEvidenceText(item.evidence)}</p>;
+    return <p className="criteria-item__evidence criteria-item__evidence--blank">{blankEvidenceText(item.evidence, market)}</p>;
   }
   return <p className="criteria-item__evidence">{evidenceDetail(item.evidence, money)}</p>;
 }
 
 /** Uma pergunta da pessoa e o que o dado público responde. */
-function Item({ item }: Readonly<{ item: CriteriaItem }>) {
+function Item({ item, market }: ItemProps) {
   const kind = tickKind(item.answer);
   return (
     <li className={`criteria-item criteria-item--${kind}`}>
@@ -125,17 +141,17 @@ function Item({ item }: Readonly<{ item: CriteriaItem }>) {
         {item.answer === null ? "Sem dado" : `Pelo dado: ${answerWord(item.answer)}`}
       </span>
       <span className="criteria-item__prompt">{item.prompt}</span>
-      <ItemLine item={item} />
+      <ItemLine item={item} market={market} />
     </li>
   );
 }
 
 /** Fora da régua: a regra não se aplica ao papel (não conta), com o motivo. */
-function OutItem({ item }: Readonly<{ item: CriteriaItem }>) {
+function OutItem({ item, market }: ItemProps) {
   return (
     <li className="criteria-item criteria-item--out">
       <span className="criteria-item__prompt">{item.prompt}</span>
-      <p className="criteria-item__evidence">{outEvidenceText(item.evidence)}</p>
+      <p className="criteria-item__evidence">{outEvidenceText(item.evidence, market)}</p>
     </li>
   );
 }
@@ -159,7 +175,7 @@ export function CriteriaEvidence({ data }: Readonly<{ data: AssetCriteria }>) {
       {inside.length > 0 && (
         <ol className="criteria-items" aria-label="As suas perguntas ligadas e o que o dado público responde">
           {inside.map((item) => (
-            <Item key={item.question_id} item={item} />
+            <Item key={item.question_id} item={item} market={data.market} />
           ))}
         </ol>
       )}
@@ -168,7 +184,7 @@ export function CriteriaEvidence({ data }: Readonly<{ data: AssetCriteria }>) {
           <h4 className="criteria-evidence__out-title">Fora da régua deste ativo (não contam)</h4>
           <ul className="criteria-items">
             {outside.map((item) => (
-              <OutItem key={item.question_id} item={item} />
+              <OutItem key={item.question_id} item={item} market={data.market} />
             ))}
           </ul>
         </section>

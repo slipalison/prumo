@@ -60,8 +60,16 @@
 }
 
 .criteria-cell__counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.3em;
+  justify-content: flex-end;
   color: var(--text);
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.criteria-cell__part {
   white-space: nowrap;
 }
 
@@ -114,6 +122,10 @@
   .data-table--stack .criteria-cell {
     justify-items: start;
     text-align: start;
+  }
+
+  .data-table--stack .criteria-cell__counts {
+    justify-content: flex-start;
   }
 }
 
@@ -354,4 +366,11 @@
 .market-sort--term:has(.market-sort__sub) {
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+/* No Rastreador a coluna é a 15ª: a contagem quebra no "·" em vez de
+   alargar a tabela (a linha de baixo continua inteira). */
+.market-table .criteria-cell__counts {
+  max-width: 9.5rem;
+  white-space: normal;
 }

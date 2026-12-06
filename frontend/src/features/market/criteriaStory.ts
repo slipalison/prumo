@@ -4,11 +4,12 @@ import type {
   Candidate,
   CandidateOrigin,
   CriteriaCounts,
+  CriteriaMarket,
   CriteriaReading,
   CriteriaScale,
   RowCriteria,
 } from "../../api/basketTypes";
-import type { Evidence } from "../../api/autoAnswersTypes";
+import type { Evidence, EvidenceReason } from "../../api/autoAnswersTypes";
 import { formatPercent, formatSignedQuantity, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { ONLY_YOU, REASON_TEXT } from "../autoAnswers/autoAnswersStory";
@@ -33,15 +34,30 @@ export function tickKind(answer: boolean | null): "yes" | "no" | "none" {
   return answer ? "yes" : "no";
 }
 
+/**
+ * Os motivos que nomeiam a fonte: nos EUA o balanço vem da SEC, não da CVM
+ * (os textos de REASON_TEXT são os da B3, do autopreenchimento).
+ */
+const US_REASON_TEXT: Partial<Record<EvidenceReason, string>> = {
+  no_cvm_data: "a SEC não tem dado deste ativo",
+  insufficient_history: "a SEC tem menos anos de histórico do que a pergunta pede",
+  stale_data: "o relatório mais novo na SEC é antigo demais",
+  missing_figure: "a SEC não traz o número de algum dos anos",
+};
+
+function reasonOf(evidence: Evidence, market: CriteriaMarket): string {
+  if (!evidence.reason) return ONLY_YOU;
+  return (market === "us" ? US_REASON_TEXT[evidence.reason] : undefined) ?? REASON_TEXT[evidence.reason];
+}
+
 /** A pergunta sem resposta do dado público: o motivo, e que conta zero. */
-export function blankEvidenceText(evidence: Evidence): string {
-  const why = evidence.reason ? REASON_TEXT[evidence.reason] : ONLY_YOU;
-  return `Sem dado: ${why}. Conta zero na parte calculável.`;
+export function blankEvidenceText(evidence: Evidence, market: CriteriaMarket = "b3"): string {
+  return `Sem dado: ${reasonOf(evidence, market)}. Conta zero na parte calculável.`;
 }
 
 /** A pergunta fora da régua do ativo: só o motivo (ela não conta). */
-export function outEvidenceText(evidence: Evidence): string {
-  const why = evidence.reason ? REASON_TEXT[evidence.reason] : ONLY_YOU;
+export function outEvidenceText(evidence: Evidence, market: CriteriaMarket = "b3"): string {
+  const why = reasonOf(evidence, market);
   return `${why.charAt(0).toLocaleUpperCase("pt-BR")}${why.slice(1)}.`;
 }
 
@@ -89,10 +105,15 @@ export function scaleText(counts: CriteriaCounts, scale: CriteriaScale): string 
 
 /** `5 sim · 1 não · 1 sem dado · 2 fora da régua`: a contagem, com a palavra (nunca só cor). */
 export function countsText(counts: CriteriaCounts): string {
+  return countsParts(counts).join(" · ");
+}
+
+/** As partes da contagem, para a célula quebrar entre elas e nunca no meio de uma. */
+export function countsParts(counts: CriteriaCounts): string[] {
   const parts = [`${counts.yes} sim`, `${counts.no} não`];
   if (counts.no_data > 0) parts.push(`${counts.no_data} sem dado`);
   if (counts.out_of_scale > 0) parts.push(`${counts.out_of_scale} fora da régua`);
-  return parts.join(" · ");
+  return parts;
 }
 
 /** `84,6%`: a aderência sempre com uma casa (com zero, apareceriam empates que não existem). */

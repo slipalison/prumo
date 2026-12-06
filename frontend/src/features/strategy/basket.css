@@ -275,24 +275,22 @@
   gap: var(--space-4);
 }
 
+/* Dois membros por linha onde cabe (cada um com o aviso inteiro, a lista fica
+   com metade da altura); separados só por espaço: o aviso de cada um já é uma
+   superfície tingida, e caixa por membro seria caixa dentro de caixa. */
 .study-list {
   display: grid;
-  gap: var(--space-5);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: var(--space-6) var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* Cada membro separado do próximo por espaço e um fio fino (a lista é curta,
-   o aviso de cada um já é uma superfície tingida: sem caixa por membro). */
 .study-row {
   display: grid;
   gap: var(--space-3);
-}
-
-.study-row + .study-row {
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--border);
+  align-content: start;
 }
 
 .study-row__head {
@@ -328,4 +326,36 @@
 
 .basket-nowrap {
   white-space: nowrap;
+}
+
+/* Empilhada (até 560 px): uma linha por número, o nome da coluna à esquerda e
+   o valor à direita (o padrão das tabelas "e se"); na grade de duas colunas o
+   rótulo "Respostas e aderência" quebrava palavra por palavra. */
+@container (max-width: 560px) {
+  .basket-table.data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .basket-table.data-table--stack td[data-label] {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    text-align: right;
+  }
+
+  .basket-table.data-table--stack td[data-label]::before {
+    flex: 0 0 auto;
+    max-width: 45%;
+    text-align: left;
+  }
+
+  .basket-table.data-table--stack .criteria-cell {
+    justify-items: end;
+    text-align: right;
+  }
+
+  .basket-table.data-table--stack .criteria-cell__counts {
+    justify-content: flex-end;
+  }
 }
