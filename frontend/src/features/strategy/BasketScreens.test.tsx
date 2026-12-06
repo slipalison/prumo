@@ -2,11 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Objective } from "../../api/objectivesTypes";
-import type { AssetClass } from "../../api/types";
+import type { AssetClass, PlanItem } from "../../api/types";
 import { offending, pageTexts } from "../../test/bannedWords";
 import { CANDIDATE_SEEDS, DEFAULT_SETTINGS, assetCriteriaOf, basketMembersOf } from "../../test/basketFake";
 import { emptyStudyList, failBasket, onlyPortfolioSeeds, savedBasketSettings, setBasketSeeds } from "../../test/basketHandlers";
 import { wireAssetCriteria } from "../../test/basketWire";
+import { samplePlan } from "../../test/fixtures";
 import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
@@ -179,6 +180,62 @@ describe("Aportar › Cesta pelos seus critérios", () => {
         .filter((el) => !study.contains(el));
       expect(elsewhere).toHaveLength(0);
     }
+    expect(offending(pageTexts())).toEqual([]);
+  });
+
+  it("a parte de uma classe que não compra vai para as outras, com o aviso (caso de 06/12/2026, fictício)", async () => {
+    // R$ 1.000 em Ações Nacionais 46,48%, FIIs 7,04% e Ações Internacionais
+    // 46,48%: o único membro da carteira em Internacionais (TECX) custa
+    // R$ 761,74, mais que os R$ 464,80 da classe, e a parte foi para as outras
+    // duas. O servidor manda o aviso; a tela mostra o painel Avisos na cesta.
+    const kinds: string[] = [];
+    server.use(
+      http.post("/api/v1/plans", async ({ request }) => {
+        const { amount, strategy } = (await request.json()) as { amount: number; strategy?: { kind: string; classes: unknown[] } };
+        kinds.push(strategy?.kind ?? "");
+        const base = samplePlan(amount);
+        const [itsa, btlg] = base.items as [PlanItem, PlanItem];
+        return HttpResponse.json({
+          ...base,
+          invested: 956.95,
+          change: 43.05,
+          unallocated: 0,
+          items: [
+            { ...itsa, quantity: 77, value: 862.4 },
+            { ...btlg, quantity: 1, value: 94.55 },
+          ],
+          notices: [
+            {
+              code: "basket_part_moved",
+              asset_class: "intl_stocks",
+              amount: 464.8,
+              reason: "price_above_part",
+              symbols: ["TECX"],
+              unit_price: 761.74,
+              to: ["br_stocks", "br_reits"],
+            },
+          ],
+          strategy: { kind: "basket", classes: strategy?.classes ?? [], objective_id: null },
+          study: [],
+        });
+      }),
+    );
+    const rendered = renderApp("aportar");
+    const { user } = rendered;
+    await user.type(await screen.findByRole("textbox", { name: "Quanto você vai aportar?" }), "100000");
+    await user.click(within(screen.getByRole("group", { name: "Como este aporte entra?" })).getByRole("button", { name: "Cesta pelos seus critérios" }));
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    expect(kinds).toEqual(["basket"]);
+    expect(within(result).getByRole("heading", { name: "Avisos (1)" })).toBeInTheDocument();
+    expect(
+      within(result).getByText(
+        "Ações Internacionais: a parte de R$ 464,80 não compra nada — TECX custa R$ 761,74, mais que os R$ 464,80 da classe. O valor foi para Ações Nacionais e Fundos Imobiliários, na mesma proporção entre elas.",
+      ),
+    ).toBeInTheDocument();
+    // O troco é o do arredondamento das cotas, não a parte inteira da classe.
+    expect(within(result).getByText(/troco de R\$\s43,05/)).toBeInTheDocument();
+    expect(within(result).queryByText(/troco de R\$\s4\d\d,/)).toBeNull();
     expect(offending(pageTexts())).toEqual([]);
   });
 

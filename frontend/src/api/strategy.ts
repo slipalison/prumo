@@ -33,6 +33,27 @@ export type PathPlan = { strategy: StoredStrategy; custom: boolean; goal_effect:
 export type PathPlans = { amount: number; paths: PathPlan[] };
 
 /**
+ * O que o painel dos caminhos manda além do valor: o direcionado sob medida,
+ * as classes da cesta (sem elas, o servidor usa as que servem à cesta, pela
+ * meta) e o objetivo do aporte.
+ */
+export type PathsQuery = {
+  mix: readonly StrategyClassShare[] | null;
+  basket: readonly StrategyClassShare[] | null;
+  objectiveId: string | null;
+};
+
+/** O corpo do `POST /plans/paths`: só o valor quando não há mais nada. */
+function pathsBody(amount: number, query: PathsQuery) {
+  return {
+    amount,
+    ...(query.mix && query.mix.length > 0 ? { mix: query.mix } : {}),
+    ...(query.basket && query.basket.length > 0 ? { basket: query.basket } : {}),
+    ...(query.objectiveId ? { objective_id: query.objectiveId } : {}),
+  };
+}
+
+/**
  * As chaves do cache. O plano e os objetivos mudam a conta: quem registra um
  * aporte ou troca uma premissa invalida `strategyKeys.all`.
  */
@@ -40,7 +61,7 @@ export const strategyKeys = {
   all: ["strategies"] as const,
   list: (objectiveId: string, query: StrategiesQuery) => ["strategies", objectiveId, query] as const,
   // Debaixo de `all`: registrar um aporte refaz também o painel do Aportar.
-  paths: (amount: number, mix: readonly StrategyClassShare[] | null) => ["strategies", "paths", amount, mix] as const,
+  paths: (amount: number, query: PathsQuery) => ["strategies", "paths", amount, query] as const,
 };
 
 export const strategyApi = {
@@ -49,9 +70,8 @@ export const strategyApi = {
   choose: (objectiveId: string, strategy: StrategyParams) =>
     request<StoredStrategy>("PUT", scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategy`), strategy),
   clear: (objectiveId: string) => request<undefined>("DELETE", scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategy`)),
-  /** Sem `mix`, só o balanceado e um direcionado por classe; com ele, o sob medida no fim. */
-  paths: (amount: number, mix: readonly StrategyClassShare[] | null) =>
-    request<PathPlans>("POST", scoped("/plans/paths"), mix && mix.length > 0 ? { amount, mix } : { amount }),
+  /** O balanceado, um direcionado por classe, a cesta e, com `mix`, o sob medida no fim. */
+  paths: (amount: number, query: PathsQuery) => request<PathPlans>("POST", scoped("/plans/paths"), pathsBody(amount, query)),
   /** O prazo do objetivo (`target_date`, frente B): `null` tira o prazo. */
   saveDeadline: (objectiveId: string, month: string | null) =>
     request<Objective>("PATCH", scoped(`/objectives/${encodeURIComponent(objectiveId)}`), { target_date: month }),

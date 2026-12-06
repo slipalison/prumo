@@ -114,6 +114,40 @@ perguntas respondidas antes de qualquer aporte. O aporte registrado guarda os
 símbolos da cesta do dia. A escolha guarda só as classes, e os membros são
 sempre os de agora.
 
+**A parte que não compra** (regra de 2026-12-06, `domain/strategy/basket_plan.rs`).
+A parte de uma classe da cesta que não compra nenhum membro da carteira passa
+para as outras classes escolhidas da cesta, na proporção delas, e cada uma
+compra pela mesma regra (o motor só naquela classe). A parte não compra
+quando:
+
+- nenhum membro da cesta naquela classe está na carteira (`no_member_in_portfolio`);
+- uma unidade do membro mais barato da carteira custa mais que a parte
+  (`price_above_part`);
+- os membros da carteira não recebem neste aporte, sem nota, acima do teto,
+  sem cotação ou no limite (`members_cannot_receive`, com os avisos de ativo
+  de sempre ao lado).
+
+A conta se repete até toda classe que sobrou comprar. Uma classe que só
+compra depois que outra saiu fica. Se nenhuma classe compra, o valor fica de
+fora, como no direcionado. Cada classe que passou a parte ganha o aviso
+`basket_part_moved` com a classe, a parte em reais, o motivo e para onde o
+valor foi (`to`, vazio quando ficou de fora). Esse aviso substitui o
+`class_blocked` daquela classe. Quem não é membro e quem está fora da carteira
+continuam sem receber.
+
+O balanceado já passava o troco entre as classes (um plano só, com a rodada
+do troco). O direcionado soma um plano por classe e não tem esse caminho: lá
+a classe escolhida que não compra fica com `class_blocked` e o valor fora,
+porque a pessoa pediu aquela divisão.
+
+Exemplo fictício (o caso visto em produção em 06/12/2026, nos testes
+`basket_plan/tests.rs` e `tests/basket.rs`): R$ 1.000 em Ações Nacionais
+46,48%, FIIs 7,04% e Ações Internacionais 46,48%. O único membro da carteira
+em Internacionais custa R$ 761,74, e os outros dois estão fora. Os R$ 464,80
+de Internacionais não compram nada e vão para Ações Nacionais e FIIs na
+proporção 46,48 : 7,04 (R$ 868,46 e R$ 131,54). O troco é só o do
+arredondamento das cotas, e não mais os R$ 491,12 de antes sem explicação.
+
 **Na tela.** As respostas trazem as linhas **pelo ticker**. `rank` é só a
 posição de quem entrou na caminhada. Nada é "recomendado" nem "melhor", não
 há "top N" e a posição não vira medalha nem cor. O Rastreador ganha a coluna
@@ -361,9 +395,13 @@ faixa no mês a mês nem `goal_effect_path` (x = 0); o quadro mostra o efeito de
 um aporte (`goal_effect_once`). O "e se" fica sem capital em toda taxa.
 
 **O mesmo valor em cada caminho.** `POST /plans/paths` devolve, numa chamada,
-o plano de cada caminho (o balanceado, um direcionado por classe e o sob
-medida) para o mesmo valor, com o efeito na meta da carteira e na renda. É o
-painel do Aportar que compara os caminhos sem trocar o seletor.
+o plano de cada caminho para o mesmo valor, com o efeito na meta da carteira e
+na renda: o balanceado, um direcionado por classe, a cesta pelos seus
+critérios e o sob medida. É o painel do Aportar que compara os caminhos sem
+trocar o seletor. A cesta vem com as classes do seletor ou, sem elas, com as
+que servem à cesta e têm meta ou valor, pela meta, e entra antes do sob medida,
+como no quadro de Estratégias. Nela só os membros da carteira recebem.
+Tocar na linha escolhe a cesta no seletor.
 
 ## A distância da meta da carteira
 

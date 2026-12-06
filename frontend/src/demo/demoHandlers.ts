@@ -622,8 +622,8 @@ export const demoHandlers: HttpHandler[] = [
     return HttpResponse.json(serverPlan(withBenchmarkEffects(demoPlanWithStrategy(demoPlan(amount), strategy))));
   }),
   http.post("/api/v1/plans/paths", async ({ request }) => {
-    const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
-    return HttpResponse.json(demoPathPlans(demoPlan(amount), mix ?? null));
+    const { amount, mix, basket } = (await request.json()) as { amount: number; mix?: StrategyClassShare[]; basket?: StrategyClassShare[] };
+    return HttpResponse.json(demoPathPlans(demoPlan(amount), mix ?? null, basket ?? null));
   }),
   http.get("/api/v1/history/net-worth", ({ request }) => HttpResponse.json(demoNetWorth(asPeriod(request)))),
   http.get("/api/v1/performance", ({ request }) => HttpResponse.json(demoPerformance(asPeriod(request)))),

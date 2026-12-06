@@ -12,6 +12,10 @@ type SamePathsProps = {
   amount: number;
   /** O direcionado sob medida do seletor, quando há (vira a última linha). */
   mix: readonly StrategyClassShare[] | null;
+  /** As classes da cesta no seletor, quando é a cesta (sem elas, as que servem à cesta, pela meta). */
+  basket: readonly StrategyClassShare[] | null;
+  /** O objetivo do aporte (a cesta de um objetivo de renda tira quem parou de pagar). */
+  objectiveId: string | null;
   /** O caminho do seletor agora: a linha dele fica marcada. */
   current: StrategyParams;
   /** Tocar numa linha troca o seletor (e refaz o plano). */
@@ -22,12 +26,13 @@ type SamePathsProps = {
  * "O mesmo valor em cada caminho" (telas-f1 § 3.3), no fim do plano: uma
  * linha por caminho, com quanto é investido, a distância da meta da carteira
  * depois (com a palavra, nunca seta) e a renda a mais por mês nas duas bases.
- * Uma chamada só (`POST /plans/paths`); se ela falha, o painel some e o plano
- * segue inteiro.
+ * A cesta pelos seus critérios é uma das linhas: nela só os membros que já
+ * estão na carteira recebem. Uma chamada só (`POST /plans/paths`); se ela
+ * falha, o painel some e o plano segue inteiro.
  */
-export function SamePaths({ amount, mix, current, onPick }: Readonly<SamePathsProps>) {
+export function SamePaths({ amount, mix, basket, objectiveId, current, onPick }: Readonly<SamePathsProps>) {
   const money = useMoney();
-  const query = usePathPlans(amount, mix);
+  const query = usePathPlans(amount, { mix, basket, objectiveId });
   const paths = query.data?.paths ?? [];
   if (query.isError || paths.length === 0) return null;
 
@@ -67,6 +72,7 @@ function SamePathRow({ plan, current, onPick }: Readonly<{ plan: PathPlan; curre
         <span className="same-paths__name">
           {pathName(params)}
           {plan.custom && <span className="same-paths__tag">sob medida</span>}
+          {params.kind === "basket" && <span className="same-paths__tag">só os da carteira recebem</span>}
         </span>
         <span className="same-paths__cell">
           <span className="same-paths__label">Investido</span>

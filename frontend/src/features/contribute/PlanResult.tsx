@@ -95,6 +95,8 @@ function noticeTarget(notice: PlanNotice, assets: Asset[]): NoticeTarget {
       return assetTarget("rate", bySymbol(notice.symbols));
     case "assets_without_price":
       return assetTarget("open", bySymbol(notice.symbols));
+    case "basket_part_moved":
+      return notice.reason === "no_member_in_portfolio" ? { kind: "add", assetClass: notice.asset_class } : assetTarget("open", bySymbol(notice.symbols));
     default:
       return PORTFOLIO_TARGET;
   }
@@ -479,7 +481,8 @@ type PlanBelowProps = AssetActions & {
  * a explicação, uma vez para o painel (os avisos são frases inteiras, lidas
  * como estão).
  */
-const NOTICES_SUBTITLE = "Por que parte do valor ou algum ativo ficou fora do plano: teto, nota, limite, cotação ou classe sem ativo";
+const NOTICES_SUBTITLE =
+  "Por que parte do valor ou algum ativo ficou fora do plano, ou passou para outra classe: teto, nota, limite, cotação ou classe sem ativo";
 const NOTICE_TERMS = [
   { word: "teto", id: "teto" },
   { word: "nota", id: "nota" },

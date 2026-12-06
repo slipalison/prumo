@@ -615,7 +615,7 @@ impl<'a> Context<'a> {
 
 /// A cesta padrão de um objetivo: as classes com régua que têm meta ou valor
 /// na carteira, com as partes pela meta; `None` sem nenhuma.
-fn default_basket(book: &Book) -> Option<Vec<ClassShare>> {
+pub(super) fn default_basket(book: &Book) -> Option<Vec<ClassShare>> {
     let listed = listed_classes(book);
     let classes: Vec<AssetClass> = crate::basket::default_classes()
         .into_iter()

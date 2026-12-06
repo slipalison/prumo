@@ -18,7 +18,7 @@ use super::income::PlanIncomeDto;
 use super::price_references::PriceReferenceDto;
 use super::profit::ProfitDto;
 use super::references::{source_name, CeilingDto, CeilingRequest};
-use crate::domain::allocation::{ClassOutcome, Notice, Plan};
+use crate::domain::allocation::{ClassOutcome, Notice, PartReason, Plan};
 use crate::domain::analysis::references::ReferenceGap;
 use crate::domain::asset_class::{AssetClass, Checklist};
 use crate::domain::ceiling::{Ceiling, CeilingMethod};
@@ -678,6 +678,35 @@ pub enum NoticeDto {
         #[serde(with = "decimal_out")]
         amount: Decimal,
     },
+    /// Na cesta: a parte de uma classe que não compra nenhum membro da
+    /// carteira e para onde ela foi (`to` vazio: ficou de fora).
+    BasketPartMoved {
+        asset_class: AssetClass,
+        #[serde(with = "decimal_out")]
+        amount: Decimal,
+        /// `no_member_in_portfolio`, `price_above_part` ou
+        /// `members_cannot_receive`.
+        reason: &'static str,
+        /// `price_above_part`: o membro mais barato; `members_cannot_receive`:
+        /// os membros da carteira na classe.
+        symbols: Vec<String>,
+        /// `price_above_part`: o preço de uma unidade dele.
+        #[serde(with = "decimal_out::option")]
+        unit_price: Option<Decimal>,
+        to: Vec<AssetClass>,
+    },
+}
+
+fn part_reason(reason: &PartReason) -> (&'static str, Vec<String>, Option<Decimal>) {
+    match reason {
+        PartReason::NoMemberInPortfolio => ("no_member_in_portfolio", Vec::new(), None),
+        PartReason::PriceAbovePart { label, price } => {
+            ("price_above_part", vec![label.clone()], Some(*price))
+        }
+        PartReason::MembersCannotReceive { labels } => {
+            ("members_cannot_receive", labels.clone(), None)
+        }
+    }
 }
 
 impl From<&Notice> for NoticeDto {
@@ -736,6 +765,22 @@ impl From<&Notice> for NoticeDto {
                 symbols: assets.iter().map(|(_, label)| label.clone()).collect(),
                 amount: *amount,
             },
+            Notice::BasketPartMoved {
+                asset_class,
+                amount,
+                reason,
+                to,
+            } => {
+                let (reason, symbols, unit_price) = part_reason(reason);
+                NoticeDto::BasketPartMoved {
+                    asset_class: *asset_class,
+                    amount: *amount,
+                    reason,
+                    symbols,
+                    unit_price,
+                    to: to.clone(),
+                }
+            }
         }
     }
 }
@@ -1021,5 +1066,43 @@ mod tests {
         assert_eq!(json["asset_ids"][0], id.to_string());
         assert_eq!(json["symbols"][0], "XPTO3");
         assert_eq!(json["amount"], 120.5);
+        let json = serde_json::to_value(NoticeDto::from(&Notice::BasketPartMoved {
+            asset_class: AssetClass::IntlStocks,
+            amount: dec!(464.80),
+            reason: PartReason::PriceAbovePart {
+                label: "INTL".into(),
+                price: dec!(761.74),
+            },
+            to: vec![AssetClass::BrStocks, AssetClass::BrReits],
+        }))
+        .unwrap();
+        assert_eq!(json["code"], "basket_part_moved");
+        assert_eq!(json["asset_class"], "intl_stocks");
+        assert_eq!(json["amount"], 464.8);
+        assert_eq!(json["reason"], "price_above_part");
+        assert_eq!(json["symbols"][0], "INTL");
+        assert_eq!(json["unit_price"], 761.74);
+        assert_eq!(json["to"], serde_json::json!(["br_stocks", "br_reits"]));
+        for (reason, code, symbols) in [
+            (PartReason::NoMemberInPortfolio, "no_member_in_portfolio", 0),
+            (
+                PartReason::MembersCannotReceive {
+                    labels: vec!["A".into(), "B".into()],
+                },
+                "members_cannot_receive",
+                2,
+            ),
+        ] {
+            let json = serde_json::to_value(NoticeDto::from(&Notice::BasketPartMoved {
+                asset_class: AssetClass::IntlStocks,
+                amount: dec!(1),
+                reason,
+                to: Vec::new(),
+            }))
+            .unwrap();
+            assert_eq!(json["reason"], code);
+            assert_eq!(json["symbols"].as_array().unwrap().len(), symbols);
+            assert!(json["unit_price"].is_null());
+        }
     }
 }

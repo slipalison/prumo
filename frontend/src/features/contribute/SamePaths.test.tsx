@@ -67,6 +67,25 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
     await waitFor(() => expect(within(last as HTMLElement).getByText("sob medida")).toBeInTheDocument());
   });
 
+  it("a cesta é um caminho: só os da carteira recebem, e tocar nela escolhe a cesta no seletor", async () => {
+    const { user } = await calculate();
+    const list = await panel();
+    const basket = within(list).getByRole("button", { name: /^Cesta pelos seus critérios/ });
+    expect(basket).toHaveTextContent("só os da carteira recebem");
+    expect(basket).toHaveTextContent(/InvestidoR\$\s[\d.]+,\d{2}/);
+    expect(basket).toHaveTextContent(/Renda a mais por mêsR\$\s[\d.]+,\d{2} · R\$\s[\d.]+,\d{2}/);
+    // Sem a cesta no seletor, o servidor usa as classes que servem à cesta.
+    expect(bodiesOf("/api/v1/plans/paths")).toEqual([{ amount: 6000 }]);
+    await user.click(basket);
+    expect(within(kinds()).getByRole("button", { name: "Cesta pelos seus critérios" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect((bodiesOf("/api/v1/plans").at(-1) as { strategy?: { kind: string } } | undefined)?.strategy?.kind).toBe("basket"));
+    // Com a cesta escolhida, as classes dela vão no pedido dos caminhos, e a linha fica marcada.
+    await waitFor(() => expect((bodiesOf("/api/v1/plans/paths").at(-1) as { basket?: unknown[] } | undefined)?.basket).toHaveLength(3));
+    await waitFor(async () =>
+      expect(within(await panel()).getByRole("button", { name: /^Cesta pelos seus critérios/ })).toHaveAttribute("aria-pressed", "true"),
+    );
+  });
+
   it("olho fechado mascara todo R$ do painel; os p.p. ficam", async () => {
     const { user } = await calculate();
     const list = await panel();

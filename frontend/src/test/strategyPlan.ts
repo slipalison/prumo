@@ -4,6 +4,8 @@ import type { ObjectiveEffect, PlanGoalEffect, StrategyChoice, StrategyClassShar
 import { ASSET_CLASSES, type Asset, type AssetClass, type Contribution, type Plan, type PlanClass, type PlanItem } from "../api/types";
 import { candidatesPage, studyOf } from "./basketFake";
 import { basketSeeds, basketSettings } from "./basketHandlers";
+import { BASKET_CLASSES } from "../features/strategy/basketStory";
+import { defaultShares } from "../features/strategy/strategyStory";
 import { addMonths } from "./strategyFake";
 
 /*
@@ -214,14 +216,24 @@ export function planWithStrategy(base: Plan, strategy: StrategyChoice | undefine
 /**
  * O `POST /plans/paths` do banco falso: o mesmo valor em cada caminho, na
  * ordem do servidor (o balanceado, um direcionado por classe com meta ou
- * valor, na ordem de `ASSET_CLASSES`, e o sob medida no fim). A renda a mais
- * sai de um rendimento fixo de brinquedo sobre o investido (8% e 8,5% ao ano).
+ * valor, na ordem de `ASSET_CLASSES`, a cesta e o sob medida no fim). A cesta
+ * sem classes pedidas usa as que servem à cesta e têm meta ou valor, pela
+ * meta. A renda a mais sai de um rendimento fixo de brinquedo sobre o
+ * investido (8% e 8,5% ao ano).
  */
-export function pathPlans(base: Plan, mix: StrategyClassShare[] | null, assets: readonly PlanAsset[]): PathPlans {
-  const classes = ASSET_CLASSES.filter((cls) => base.classes.some((c) => c.asset_class === cls && (c.target_percent > 0 || c.percent_before > 0)));
+export function pathPlans(
+  base: Plan,
+  mix: StrategyClassShare[] | null,
+  assets: readonly PlanAsset[],
+  basket: StrategyClassShare[] | null = null,
+): PathPlans {
+  const listed = base.classes.filter((c) => c.target_percent > 0 || c.percent_before > 0);
+  const classes = ASSET_CLASSES.filter((cls) => listed.some((c) => c.asset_class === cls));
+  const basketClasses = basket && basket.length > 0 ? basket : defaultShares(listed.filter((c) => BASKET_CLASSES.includes(c.asset_class)));
   const strategies: Array<{ choice: StrategyChoice; custom: boolean }> = [
     { choice: { kind: "balanced" }, custom: false },
     ...classes.map((cls) => ({ choice: { kind: "directed" as const, classes: [{ asset_class: cls, share: 100 }] }, custom: false })),
+    ...(basketClasses.length > 0 ? [{ choice: { kind: "basket" as const, classes: basketClasses }, custom: false }] : []),
     ...(mix && mix.length > 0 ? [{ choice: { kind: "directed" as const, classes: mix }, custom: true }] : []),
   ];
   return {
@@ -230,7 +242,7 @@ export function pathPlans(base: Plan, mix: StrategyClassShare[] | null, assets: 
       const plan = planWithStrategy(base, choice, assets, []);
       const effect = planGoalEffect(plan, choice);
       return {
-        strategy: { kind: choice.kind, classes: choice.kind === "directed" ? choice.classes : [], objective_id: null },
+        strategy: { kind: choice.kind, classes: choice.kind === "balanced" ? [] : choice.classes, objective_id: null },
         custom,
         goal_effect: { ...effect, income_added: cents((plan.invested * 0.08) / 12), income_added_12m: cents((plan.invested * 0.085) / 12) },
       };

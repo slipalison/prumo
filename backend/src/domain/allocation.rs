@@ -131,7 +131,7 @@ impl Holding {
 
     /// Recebe neste aporte: tem fatia, o teto não o tira e não está fora da
     /// estratégia.
-    fn is_eligible(&self) -> bool {
+    pub(crate) fn is_eligible(&self) -> bool {
         self.has_slice() && !self.blocked_by_ceiling() && !self.excluded
     }
 }
@@ -274,6 +274,29 @@ pub enum Notice {
         assets: Vec<(Uuid, String)>,
         amount: Decimal,
     },
+    /// Na cesta pelos seus critérios: a parte `amount` de `asset_class` não
+    /// compra nenhum membro da carteira (`reason`) e passou para as outras
+    /// classes escolhidas da cesta (`to`, na proporção delas). `to` vazio:
+    /// nenhuma classe da cesta compra, e o valor ficou de fora do aporte.
+    BasketPartMoved {
+        asset_class: AssetClass,
+        amount: Decimal,
+        reason: PartReason,
+        to: Vec<AssetClass>,
+    },
+}
+
+/// Por que a parte de uma classe da cesta não compra nada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartReason {
+    /// Nenhum membro da cesta nesta classe está na carteira (os de fora vão
+    /// para "Para estudar" e nunca recebem).
+    NoMemberInPortfolio,
+    /// Uma unidade do membro mais barato da carteira custa mais que a parte.
+    PriceAbovePart { label: String, price: Decimal },
+    /// Os membros da carteira não recebem neste aporte (sem nota, teto,
+    /// cotação ou limite): os avisos de ativo dizem por quê.
+    MembersCannotReceive { labels: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]

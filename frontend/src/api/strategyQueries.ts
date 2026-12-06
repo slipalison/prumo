@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { objectivesKeys } from "./objectives";
-import { strategyApi, strategyKeys, type StrategiesQuery } from "./strategy";
+import { strategyApi, strategyKeys, type PathsQuery, type StrategiesQuery } from "./strategy";
 import { fromServer } from "./strategyAdapter";
-import type { StrategyClassShare, StrategyParams } from "./strategyTypes";
+import type { StrategyParams } from "./strategyTypes";
 
 export { strategyKeys };
 
@@ -27,10 +27,10 @@ export function useStrategies(objectiveId: string | null, query: StrategiesQuery
  * O mesmo valor em cada caminho (o painel do Aportar). Só com valor; um erro
  * apenas tira o painel da tela, sem tentar de novo.
  */
-export function usePathPlans(amount: number, mix: readonly StrategyClassShare[] | null) {
+export function usePathPlans(amount: number, query: PathsQuery) {
   return useQuery({
-    queryKey: strategyKeys.paths(amount, mix),
-    queryFn: () => strategyApi.paths(amount, mix),
+    queryKey: strategyKeys.paths(amount, query),
+    queryFn: () => strategyApi.paths(amount, query),
     enabled: amount > 0,
     retry: false,
   });
