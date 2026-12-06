@@ -6151,6 +6151,12 @@ da régua.
 
 `placement` é `yes`, `no`, `no_data` ou `out_of_scale`.
 
+`off_class`, só no ETF da lista da B3 que não cabe em classe nenhuma:
+`precious_metal` (ouro, prata), `commodity` (futuro de boi gordo, milho,
+petróleo) ou `currency` (dólar). Ele fica fora da cesta e da régua das
+classes, e `asset_class` é a do questionário (a que o nome daria). Ausente no
+resto. Ver [`estrategias.md`](estrategias.md#o-etf-da-b3-na-régua).
+
 ## Ganhar de um índice
 
 O objetivo "ganhar de um índice": o placar da carteira contra um alvo (X% do

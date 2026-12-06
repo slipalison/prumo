@@ -17,10 +17,12 @@
 //! de estudo na tarefa da carteira (`us_auto_answer_subjects`), não aqui.
 //!
 //! **O ETF de fora como a régua o vê** ([`OutsideEtf`], [`b3_etfs`]): a
-//! classe que o cadastro sugeriria (`domain::questionnaire::suggested_etf_class`),
-//! o questionário do mesmo ETF cadastrado nela sem escolha de tipo (o caminho
-//! do cadastro, `questionnaire::Identities::resolve`) e o índice da regra "um
-//! por índice" da cesta (`domain::etf_metrics::index_key`).
+//! classe em que entra na cesta, ou por que não entra em nenhuma (ouro,
+//! commodity, moeda: `domain::questionnaire::suggested_etf_class`), o
+//! questionário do mesmo ETF cadastrado na classe que o nome daria, sem
+//! escolha de tipo (o caminho do cadastro, `questionnaire::Identities::resolve`)
+//! e o índice da regra "um por índice" da cesta
+//! (`domain::etf_metrics::index_key`).
 //!
 //! **Quando roda.** A cada [`CHECK_EVERY`] confere a impressão do dado
 //! (`Store::universe_answer_fingerprint`: o pregão da tabela do rastreador e o
@@ -45,7 +47,8 @@ use crate::domain::etf_metrics::{index_key, IndexKey};
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::Kind;
 use crate::domain::questionnaire::{
-    suggested_etf_class, B3EtfListing, EtfType, EtfVenue, Questionnaire, Resolution,
+    listed_etf_class, suggested_etf_class, B3EtfListing, EtfType, EtfVenue, OffClass,
+    Questionnaire, Resolution,
 };
 use crate::domain::tax_book::TaxInstrument;
 use crate::etf_data::b3::EtfKind;
@@ -274,17 +277,32 @@ impl UniverseAnswerService {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutsideEtf {
     pub paper: B3EtfPaper,
-    /// A classe que o cadastro sugeriria (Renda Fixa, Criptomoedas, Ações
-    /// Internacionais ou Ações Nacionais).
-    pub class: AssetClass,
-    /// O questionário do mesmo ETF cadastrado nessa classe sem escolha de
-    /// tipo: o de ETF com o tipo sugerido (o bloco da cesta, `suggested`).
+    /// A classe em que entra na cesta e na régua (Renda Fixa, Criptomoedas,
+    /// Ações Internacionais ou Ações Nacionais), ou por que não entra em
+    /// nenhuma (ouro, prata, futuro de commodity ou de moeda).
+    pub class: Result<AssetClass, OffClass>,
+    /// A classe que o nome daria, sem a regra de fora: a do questionário.
+    pub listed_class: AssetClass,
+    /// O questionário do mesmo ETF cadastrado na classe que o nome daria, sem
+    /// escolha de tipo: o de ETF com o tipo sugerido (o bloco da cesta,
+    /// `suggested`).
     pub resolution: Resolution,
     /// O índice da regra "um por índice" (`None`: sem índice reconhecido).
     pub index: Option<IndexKey>,
 }
 
 impl OutsideEtf {
+    /// Entra na cesta e na régua de `class`.
+    pub fn in_class(&self, class: AssetClass) -> bool {
+        self.class == Ok(class)
+    }
+
+    /// A classe da ficha "Seus critérios": a da cesta, ou a que o nome daria
+    /// (a do questionário) quando não cabe em nenhuma.
+    pub fn sheet_class(&self) -> AssetClass {
+        self.class.unwrap_or(self.listed_class)
+    }
+
     /// O questionário que mede o ETF (núcleo, bloco do tipo e complemento).
     pub fn questionnaire(&self) -> Option<Questionnaire> {
         self.resolution.questionnaire
@@ -341,11 +359,12 @@ pub fn outside_etf(paper: B3EtfPaper, identities: &Identities) -> OutsideEtf {
         crypto: paper.kind == EtfKind::Crypto,
         fund_name: paper.name.clone(),
     };
-    let class = suggested_etf_class(&listing, paper.feeder);
-    let resolution = identities.resolve(&registered_as(&paper, class), false);
+    let listed = listed_etf_class(&listing, paper.feeder);
+    let resolution = identities.resolve(&registered_as(&paper, listed), false);
     OutsideEtf {
         index: index_key(&paper.name),
-        class,
+        class: suggested_etf_class(&listing, paper.feeder),
+        listed_class: listed,
         resolution,
         paper,
     }

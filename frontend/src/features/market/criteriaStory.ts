@@ -7,6 +7,7 @@ import type {
   CriteriaMarket,
   CriteriaReading,
   CriteriaScale,
+  OffClass,
   RowCriteria,
 } from "../../api/basketTypes";
 import type { Evidence, EvidenceReason } from "../../api/autoAnswersTypes";
@@ -186,6 +187,21 @@ export function rangeFooter(range: readonly [number, number], unanswered: number
 /** A linha de quem já está na carteira: a nota é a dela, com as respostas dela. */
 export function insideLine(fullScore: number | null): string {
   return fullScore === null ? "Na sua carteira, ainda sem nota sua." : `Na sua carteira: nota completa ${signed(fullScore)}, com as suas respostas.`;
+}
+
+const OFF_CLASS_WHAT: Record<OffClass, string> = {
+  precious_metal: "ETF de ouro ou prata",
+  commodity: "ETF de futuro de commodity (boi gordo, milho, petróleo)",
+  currency: "ETF de dólar",
+};
+
+/**
+ * O ETF da B3 que não cabe em classe nenhuma: o que ele segue e por que fica
+ * fora da cesta e da régua das classes (o Prumo não tem classe para metal,
+ * commodity nem moeda).
+ */
+export function offClassText(offClass: OffClass): string {
+  return `${OFF_CLASS_WHAT[offClass]}: não é ação, FII, renda fixa nem cripto, e o Prumo não tem classe para ele. Fica fora da cesta e da régua das classes; a parte calculável abaixo é pela régua de ETF.`;
 }
 
 /** O estado da leitura, quando não está pronta (`null` com a régua pronta). */

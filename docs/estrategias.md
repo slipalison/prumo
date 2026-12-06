@@ -309,7 +309,25 @@ automáticas e renda por cota calculadas do dado que o Prumo já guarda
   provedor de fora: "S&P/B3 Brazil ESG", "S&P Dividendos Brasil" e "MSCI
   Brazil 25/50" são Ações Nacionais (conferência C-3, teste com os nomes da
   lista pública da B3). O mesmo vale para o índice: "MSCI US Small Cap" não é
-  o SMLL da B3 (C-10).
+  o SMLL da B3 (C-10). Cripto no nome (bitcoin, cripto, ethereum, solana,
+  blockchain) é Criptomoedas também no ETF da lista de renda variável, como
+  no cadastro (`quotes::classify_b3`). HASH11 e QBTC11 (ETF-CRIPTO) são
+  Criptomoedas mesmo com "Nasdaq" ou "exterior" no nome.
+- **Os que não cabem em classe nenhuma** (`OffClass`, regra de 2026-12-06): ETF
+  de ouro ou prata (físico, à vista ou futuro, LBMA), de futuro de commodity
+  (boi gordo, milho, soja, café, petróleo) ou de moeda (dólar, cambial). Não
+  é ação, FII, renda fixa nem cripto, e o Prumo não tem classe de metal,
+  commodity nem moeda. Por isso fica fora da cesta e da régua de todas as
+  classes, mesmo com "B3" ou "exterior" no nome. Antes, GOLB11 e GOLX11
+  apareciam em Ações Nacionais e GOLD11 em Ações Internacionais. O motivo
+  aparece onde o papel aparece: a ficha "Seus critérios" da Página do ativo
+  (`off_class`). A ficha mede pela régua de ETF da classe que o nome daria.
+  "Commodities" sozinho não tira: o índice de ações de empresas de
+  commodities do Brasil é ação. Renda fixa e cripto vêm antes: o ETF-CRIPTO
+  de ouro e bitcoin é Criptomoedas. Teste com os nomes da lista pública da B3
+  (`domain/questionnaire.rs`, `gold_commodity_and_currency_etfs_fit_no_class`).
+  A pessoa que tem um desses na carteira escolheu a classe dele, e ali ele
+  continua.
 - **O questionário**: o do mesmo ETF cadastrado nessa classe sem escolha de
   tipo (o de ETF com o tipo sugerido: amplo, setorial, renda fixa ou cripto,
   mais o complemento internacional na classe de fora). É por ele que as

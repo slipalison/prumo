@@ -31,7 +31,7 @@ use crate::domain::income::ObjectiveKind;
 use crate::domain::income_auto::parse_ticker;
 use crate::domain::market::Kind;
 use crate::domain::portfolio::Scope;
-use crate::domain::questionnaire::{class_questionnaire, Questionnaire};
+use crate::domain::questionnaire::{class_questionnaire, OffClass, Questionnaire};
 use crate::domain::strategy::basket::{
     Placement, Settings, Skipped, Status, BASKET_SIZE_RANGE, MAX_PER_SEGMENT_RANGE,
 };
@@ -594,12 +594,18 @@ pub struct AssetCriteriaDto {
     /// EUA: a leitura da SEC ainda não deu a régua; ausente quando pronta.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reading: Option<StudyStatus>,
+    /// ETF da B3 de fora que não cabe em classe nenhuma (`precious_metal`,
+    /// `commodity`, `currency`): fica fora da cesta e da régua das classes;
+    /// `asset_class` é então a do questionário. Ausente no resto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off_class: Option<OffClass>,
 }
 
 fn sheet(symbol: String, market: Market, class: AssetClass, m: &Measured) -> AssetCriteriaDto {
     let linked = u32::try_from(m.answers.len()).unwrap_or(u32::MAX);
     AssetCriteriaDto {
         reading: None,
+        off_class: None,
         symbol,
         market: market_code(market),
         asset_class: class,
@@ -674,7 +680,10 @@ pub async fn asset_criteria(
         .ok_or_else(ApiError::not_found)?;
     let questionnaire = etf.questionnaire().ok_or_else(ApiError::not_found)?;
     let m = criteria::measure_outside(&questions, questionnaire, &upper, &cache);
-    Ok(Json(sheet(upper, Market::B3, etf.class, &m)))
+    Ok(Json(AssetCriteriaDto {
+        off_class: etf.class.err(),
+        ..sheet(upper, Market::B3, etf.sheet_class(), &m)
+    }))
 }
 
 #[derive(Debug, Deserialize)]

@@ -323,6 +323,23 @@ describe("Página do ativo › Seus critérios", () => {
     expect(within(section).getByRole("link", { name: "Abrir na aba Nota" })).toBeInTheDocument();
   });
 
+  it("ETF da B3 de ouro: diz que não cabe em classe nenhuma e fica fora da cesta", async () => {
+    const [seed] = CANDIDATE_SEEDS.br_reits.filter((s) => s.symbol === "FAKE11");
+    if (!seed) throw new Error("semente FAKE11");
+    // O papel da página falsa, com a ficha que o servidor manda para um ETF de ouro.
+    const gold = { ...assetCriteriaOf(seed), off_class: "precious_metal" as const };
+    server.use(http.get("/api/v1/market/assets/FAKE11/criteria", () => HttpResponse.json(wireAssetCriteria(gold, "br_stocks"))));
+    renderApp("mercado/ativo/FAKE11");
+    const section = await screen.findByRole("region", { name: /Seus critérios/ });
+    expect(
+      await within(section).findByText(
+        "ETF de ouro ou prata: não é ação, FII, renda fixa nem cripto, e o Prumo não tem classe para ele. Fica fora da cesta e da régua das classes; a parte calculável abaixo é pela régua de ETF.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(section).getByText(OUTSIDE)).toBeInTheDocument();
+    expect(offending(pageTexts())).toEqual([]);
+  });
+
   it("EUA sem questionário ligado: diz que não há parte calculável", async () => {
     renderApp("mercado/ativo/XMPL");
     const section = await screen.findByRole("region", { name: /Seus critérios/ });

@@ -350,20 +350,94 @@ pub fn tracks_foreign_index(fund_name: &str) -> bool {
         || words().any(|piece| FOREIGN_WORDS.contains(&piece))
 }
 
-/// A classe que o cadastro sugeriria para um ETF da B3 que não é ativo de
-/// ninguém (proposta de Metas § 4.3.6): ETF-RF, Renda Fixa; ETF-CRIPTO,
-/// Criptomoedas; renda variável com índice de fora (pelo nome, ou o
-/// alimentador, que compra o ETF de lá), Ações Internacionais; o resto,
-/// Ações Nacionais.
-pub fn suggested_etf_class(listing: &B3EtfListing, feeder: bool) -> AssetClass {
+/// Pedaços do nome do fundo (já sem acento e em minúsculas) que dizem cripto,
+/// os mesmos do cadastro (`quotes::classify_b3`): o ETF de renda variável da
+/// lista com bitcoin no nome é cripto, como o da lista ETF-CRIPTO.
+const CRYPTO_PIECES: &[&str] = &[
+    "bitcoin",
+    "crypto",
+    "cripto",
+    "ethereum",
+    "blockchain",
+    "solana",
+];
+
+/// Por que um ETF da B3 não cabe em nenhuma classe do Prumo: não segue ação,
+/// FII, renda fixa nem cripto, e o Prumo não tem classe de commodity nem de
+/// moeda. Fica fora da cesta e da régua das classes, com o motivo à vista
+/// onde o papel aparece (a ficha "Seus critérios" da Página do ativo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OffClass {
+    /// Ouro ou prata: físico, à vista ou futuro.
+    PreciousMetal,
+    /// Futuro de commodity agrícola ou de energia (boi gordo, milho, petróleo).
+    Commodity,
+    /// Futuro ou referência de moeda (dólar).
+    Currency,
+}
+
+/// Palavras inteiras do nome do fundo que dizem metal precioso (LBMA é a
+/// referência de Londres do ouro e da prata).
+const PRECIOUS_METAL_WORDS: &[&str] = &["ouro", "gold", "prata", "silver", "lbma"];
+/// Palavras inteiras do nome que dizem futuro de commodity. "Commodities"
+/// sozinho não conta: o índice de ações de empresas de commodities do Brasil
+/// é ação.
+const COMMODITY_WORDS: &[&str] = &[
+    "boi", "milho", "soja", "cafe", "acucar", "etanol", "petroleo", "brent", "wti",
+];
+/// Palavras inteiras do nome que dizem moeda.
+const CURRENCY_WORDS: &[&str] = &["dolar", "dollar", "cambial", "cambio"];
+
+/// Se o nome do fundo diz um ETF que não cabe em classe nenhuma (ouro,
+/// prata, futuro de commodity ou de moeda).
+pub fn off_class(fund_name: &str) -> Option<OffClass> {
+    let folded = fold(fund_name);
+    let has = |list: &[&str]| {
+        folded
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|piece| list.contains(&piece))
+    };
+    if has(PRECIOUS_METAL_WORDS) {
+        Some(OffClass::PreciousMetal)
+    } else if has(COMMODITY_WORDS) {
+        Some(OffClass::Commodity)
+    } else if has(CURRENCY_WORDS) {
+        Some(OffClass::Currency)
+    } else {
+        None
+    }
+}
+
+/// A classe que o cadastro daria pelo nome a um ETF da B3 que não é ativo de
+/// ninguém (proposta de Metas § 4.3.6): ETF-RF, Renda Fixa; ETF-CRIPTO, ou
+/// cripto no nome, Criptomoedas; renda variável com índice de fora (pelo
+/// nome, ou o alimentador, que compra o ETF de lá), Ações Internacionais; o
+/// resto, Ações Nacionais. É a classe do questionário do ETF; a da cesta é
+/// [`suggested_etf_class`].
+pub fn listed_etf_class(listing: &B3EtfListing, feeder: bool) -> AssetClass {
+    let folded = fold(&listing.fund_name);
     if listing.fixed_income {
         AssetClass::FixedIncome
-    } else if listing.crypto {
+    } else if listing.crypto || CRYPTO_PIECES.iter().any(|p| folded.contains(p)) {
         AssetClass::Crypto
     } else if feeder || tracks_foreign_index(&listing.fund_name) {
         AssetClass::IntlStocks
     } else {
         AssetClass::BrStocks
+    }
+}
+
+/// A classe em que um ETF da B3 de fora entra na cesta e na régua, ou por
+/// que ele não entra em nenhuma ([`OffClass`]): o ETF de ouro, de futuro de
+/// boi ou de dólar não é ação brasileira nem internacional, mesmo com "B3"
+/// ou "exterior" no nome. Renda fixa e cripto vêm antes (o ETF-CRIPTO de
+/// ouro e bitcoin é cripto).
+pub fn suggested_etf_class(listing: &B3EtfListing, feeder: bool) -> Result<AssetClass, OffClass> {
+    let class = listed_etf_class(listing, feeder);
+    match class {
+        AssetClass::FixedIncome | AssetClass::Crypto => Ok(class),
+        _ => off_class(&listing.fund_name).map_or(Ok(class), Err),
     }
 }
 
@@ -924,11 +998,11 @@ mod tests {
         let class = |l: &B3EtfListing| suggested_etf_class(l, false);
         assert_eq!(
             class(&listing(true, false, "FICTICIO IMA-B FUNDO DE INDICE")),
-            AssetClass::FixedIncome
+            Ok(AssetClass::FixedIncome)
         );
         assert_eq!(
             class(&listing(false, true, "FICTICIO BITCOIN FUNDO DE ÍNDICE")),
-            AssetClass::Crypto
+            Ok(AssetClass::Crypto)
         );
         for name in [
             "FICTICIO S&P 500 FUNDO DE INDICE",
@@ -939,7 +1013,7 @@ mod tests {
         ] {
             assert_eq!(
                 class(&listing(false, false, name)),
-                AssetClass::IntlStocks,
+                Ok(AssetClass::IntlStocks),
                 "{name}"
             );
         }
@@ -952,19 +1026,19 @@ mod tests {
         ] {
             assert_eq!(
                 class(&listing(false, false, name)),
-                AssetClass::BrStocks,
+                Ok(AssetClass::BrStocks),
                 "{name}"
             );
         }
         // O alimentador compra o ETF de fora mesmo sem o nome dizer.
         assert_eq!(
             suggested_etf_class(&listing(false, false, "FICTICIO FUNDO DE INDICE"), true),
-            AssetClass::IntlStocks
+            Ok(AssetClass::IntlStocks)
         );
         // Renda fixa e cripto vencem o alimentador.
         assert_eq!(
             suggested_etf_class(&listing(false, true, "FICTICIO NASDAQ CRIPTO"), true),
-            AssetClass::Crypto
+            Ok(AssetClass::Crypto)
         );
     }
 
@@ -990,30 +1064,34 @@ mod brazil_wins {
     /// Conferência C-3: nomes da lista pública de ETFs da B3 (consultada em
     /// 06/12/2026). Provedor de fora com índice do Brasil é Ações Nacionais;
     /// índice de fora continua Ações Internacionais.
+    fn class(name: &str) -> Result<AssetClass, OffClass> {
+        suggested_etf_class(
+            &B3EtfListing {
+                fixed_income: false,
+                crypto: false,
+                fund_name: name.to_owned(),
+            },
+            false,
+        )
+    }
+
     #[test]
     fn a_brazilian_index_from_a_foreign_provider_stays_in_brazilian_stocks() {
-        let class = |name: &str| {
-            suggested_etf_class(
-                &B3EtfListing {
-                    fixed_income: false,
-                    crypto: false,
-                    fund_name: name.to_owned(),
-                },
-                false,
-            )
-        };
         for name in [
             "BTG PACTUAL ESG FUNDO DE ÍNDICE S&P/B3 BRAZIL ESG",
             "BB ETF S&P DIVIDENDOS BRASIL FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
             "BTG PACTUAL MSCI BRAZIL 25/50 FUNDO DE ÍNDICE",
             "BTG PACTUAL S&P/B3 INGENIUS FUNDO DE ÍNDICE",
-            "TREND ETF S&P / B3 DOLAR CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
             "BUENA VISTA NASDAQ NOVO BRAZIL TOTAL RETURN FUNDO DE ÍNDICE DE RESPONSABILIDADE LIMITADA",
             "INVESTO MARKETVECTOR BRAZIL GLOBAL EXPOSURE ETF CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
             "ISHARES BM&FBOVESPA SMALL CAP CLASSE DE  ÍNDICE - RESPONSABILIDADE LIMITADA",
             "BTG PACTUAL B3 IBOVESPA FUNDO DE ÍNDICE",
+            // Ações de empresas de commodities e do agro do Brasil são ação.
+            "BTG PACTUAL TEVA AÇÕES COMMODITIES BRASIL FUNDO DE ÍNDICE",
+            "BB ETF IAGRO-FFS B3 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "ISHARES INDICE CARBONO EFICIENTE (ICO2)  BRASIL IS CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
         ] {
-            assert_eq!(class(name), AssetClass::BrStocks, "{name}");
+            assert_eq!(class(name), Ok(AssetClass::BrStocks), "{name}");
         }
         for name in [
             "BTG PACTUAL S&P 500 FUNDO DE ÍNDICE",
@@ -1024,8 +1102,90 @@ mod brazil_wins {
             "NU FTSE GLOBAL ALL CAP BRL HEDGE CLASSE DE ÍNDICE -  RESPONSABILIDADE LIMITADA",
             "INVESTO MSCI US REAL ESTATE ETF CLASSE DE ÍNDICE - IE - RESPONSABILIDADE LIMITADA",
         ] {
-            assert_eq!(class(name), AssetClass::IntlStocks, "{name}");
+            assert_eq!(class(name), Ok(AssetClass::IntlStocks), "{name}");
         }
+    }
+
+    /// Defeito de 06/12/2026: GOLB11 e GOLX11 apareciam como Ações Nacionais
+    /// (o "B3" do nome vencia). Ouro, prata, futuro de boi ou milho e dólar não
+    /// são ação: ficam fora de toda classe, com o motivo. Nomes da lista
+    /// pública de ETFs da B3 (consultada em 06/12/2026).
+    #[test]
+    fn gold_commodity_and_currency_etfs_fit_no_class() {
+        for name in [
+            // GOLB11 e GOLX11: futuro de ouro e ouro da B3.
+            "BTG PACTUAL FUTURO DE OURO B3 FUNDO DE ÍNDICE",
+            "TREND ETF B3 OURO CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            // Ouro de Londres com "exterior" no nome: nem Ações Internacionais.
+            "TREND ETF LBMA OURO CLASSE DE ÍNDICE INVESTIMENTO NO EXTERIOR - RESPONSABILIDADE LIMITADA",
+            "B-INDEX ETF OURO BRL B3 FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "CLASSE A DA INVESTO ETF SOLACTIVE GOLD SPOT INDEX DE FUNDO DE ÍNDICE  RESPONSABILIDADE LIMITADA",
+            "IT NOW GOLD BRL FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "GALAPAGOS OURO FÍSICO DEX FUNDO DE ÍNDICE",
+            "BUENA VISTA NEOS GOLD HIGH INCOME INDEX FUNDO DE ÍNDICE DE RESPONSABILIDADE LIMITADA",
+            "GALAPAGOS PRATA FÍSICA DEX FUNDO DE ÍNDICE",
+            "TREND ETF LBMA PRATA CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(class(name), Err(OffClass::PreciousMetal), "{name}");
+        }
+        for name in [
+            "BB ETF ÍNDICE FUTURO DE BOI GORDO B3 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "BB ETF ÍNDICE FUTURO DE MILHO B3 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(class(name), Err(OffClass::Commodity), "{name}");
+        }
+        for name in [
+            "BB ETF ÍNDICE FUTURO DE DOLAR S&P/B3 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "BTG PACTUAL REFERENCE S&P/B3 CAMBIAL FUNDO DE ÍNDICE",
+            "TREND ETF S&P / B3 DOLAR CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(class(name), Err(OffClass::Currency), "{name}");
+        }
+        // O questionário segue o da classe pelo nome (o ETF de ouro é setorial).
+        assert_eq!(
+            listed_etf_class(
+                &B3EtfListing {
+                    fixed_income: false,
+                    crypto: false,
+                    fund_name: "BTG PACTUAL FUTURO DE OURO B3 FUNDO DE ÍNDICE".into(),
+                },
+                false
+            ),
+            AssetClass::BrStocks
+        );
+        // "Tesouro" não é ouro: palavra inteira.
+        assert_eq!(off_class("FICTICIO TESOURO PREFIXADO"), None);
+    }
+
+    /// HASH11 e QBTC11 (lista ETF-CRIPTO) são Criptomoedas, nunca Ações
+    /// Nacionais, mesmo com "exterior", "Nasdaq" ou ouro no nome; e o ETF de
+    /// renda variável com bitcoin no nome também.
+    #[test]
+    fn crypto_etfs_are_crypto_never_brazilian_stocks() {
+        let listed = |crypto: bool, name: &str| {
+            suggested_etf_class(
+                &B3EtfListing {
+                    fixed_income: false,
+                    crypto,
+                    fund_name: name.to_owned(),
+                },
+                true,
+            )
+        };
+        for name in [
+            "HASHDEX NASDAQ CME CRYPTO INDEX FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "QR CME CF BITCOIN REFERENCE RATE FUNDO DE ÍNDICE - INVESTIMENTO NO EXTERIOR",
+            "BUENA VISTA HASHDEX GOLD & BITCOIN FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "QR CME CF SOLANA DOLLAR REFERENCE RATE FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(listed(true, name), Ok(AssetClass::Crypto), "{name}");
+            // Mesmo se a lista viesse sem o tipo: o nome diz cripto.
+            assert_eq!(listed(false, name), Ok(AssetClass::Crypto), "{name}");
+        }
+        assert_eq!(
+            class("BUENA VISTA NEOS BITCOIN HIGH INCOME INDEX FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA"),
+            Ok(AssetClass::Crypto)
+        );
     }
 
     /// Conferência C-10: small cap de fora não é o SMLL da B3; o da B3 é.

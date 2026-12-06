@@ -39,8 +39,9 @@ use time::macros::date;
 use time::{Date, Duration, OffsetDateTime};
 
 /// Os ETFs fictícios: um de Ibovespa e um de S&P 500 (alimentador) com CNPJ,
-/// e um de cripto ainda sem o detalhe da B3.
-const LIST: [(&str, EtfKind, &str, Option<&str>); 3] = [
+/// um de cripto ainda sem o detalhe da B3 e um de futuro de ouro (que não cabe
+/// em classe nenhuma, mesmo com "B3" no nome).
+const LIST: [(&str, EtfKind, &str, Option<&str>); 4] = [
     (
         "FICB",
         EtfKind::Equity,
@@ -57,6 +58,12 @@ const LIST: [(&str, EtfKind, &str, Option<&str>); 3] = [
         "QBTC",
         EtfKind::Crypto,
         "FICTICIO BITCOIN FUNDO DE INDICE",
+        None,
+    ),
+    (
+        "FICG",
+        EtfKind::Equity,
+        "FICTICIO FUTURO DE OURO B3 FUNDO DE INDICE",
         None,
     ),
 ];
@@ -212,12 +219,12 @@ async fn the_outside_etf_answers_rule_by_rule_like_the_same_etf_registered_witho
     }
     // A classe e o questionário que o cadastro sugeriria.
     let ibov = outside(store, "FICB11").await;
-    assert_eq!(ibov.class, AssetClass::BrStocks);
+    assert_eq!(ibov.class, Ok(AssetClass::BrStocks));
     assert_eq!(ibov.suggested_type(), Some(EtfType::Broad));
     assert_eq!(ibov.index.map(|i| i.code), Some("IBOV"));
     assert_eq!(ibov.diversification_key(), "index:IBOV");
     let sp = outside(store, "FICS11").await;
-    assert_eq!(sp.class, AssetClass::IntlStocks);
+    assert_eq!(sp.class, Ok(AssetClass::IntlStocks));
     assert_eq!(sp.index.map(|i| i.code), Some("SP500"));
     assert!(sp.paper.feeder);
     assert!(!ibov.data_pending() && !sp.data_pending());
@@ -314,7 +321,7 @@ async fn an_etf_without_its_cnpj_yet_is_etf_data_pending_out_of_the_scale_with_t
 
     let crypto = outside(store, "QBTC11").await;
     assert!(crypto.data_pending());
-    assert_eq!(crypto.class, AssetClass::Crypto);
+    assert_eq!(crypto.class, Ok(AssetClass::Crypto));
     assert_eq!(crypto.suggested_type(), Some(EtfType::Crypto));
     // Sem índice reconhecido nem gestora no registro: só ele.
     assert_eq!(crypto.diversification_key(), "etf:QBTC");
@@ -406,7 +413,7 @@ async fn every_listed_etf_gets_income_per_share_and_one_that_accumulates_is_zero
     let due = store.etf_dividend_fetches().await.unwrap();
     assert_eq!(
         due.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
-        ["FICB11.SA", "FICS11.SA", "QBTC11.SA"]
+        ["FICB11.SA", "FICG11.SA", "FICS11.SA", "QBTC11.SA"]
     );
     assert!(due.iter().all(|(_, at)| at.is_none()));
 
@@ -504,7 +511,7 @@ async fn the_weekly_yahoo_round_reads_the_listed_etfs_within_the_same_limit() {
     let store = &db.store;
     let now = OffsetDateTime::now_utc();
     seed(store, now).await;
-    // 125 papéis no rastreador, mais os 3 ETFs da lista: 128 candidatos.
+    // 125 papéis no rastreador, mais os 4 ETFs da lista: 129 candidatos.
     let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
     for i in 0..125 {
         sqlx::query(
@@ -526,12 +533,12 @@ async fn the_weekly_yahoo_round_reads_the_listed_etfs_within_the_same_limit() {
     // (nunca lidos, pela ordem do símbolo).
     assert_eq!(service.refresh_universe(now).await, UNIVERSE_PER_ROUND);
     let calls = yahoo.calls.lock().unwrap().clone();
-    for etf in ["FICB11.SA", "FICS11.SA", "QBTC11.SA"] {
+    for etf in ["FICB11.SA", "FICG11.SA", "FICS11.SA", "QBTC11.SA"] {
         assert!(calls.contains(&etf.to_owned()), "{etf} na rodada");
     }
     assert_eq!(
         service.refresh_universe(now).await,
-        128 - UNIVERSE_PER_ROUND
+        129 - UNIVERSE_PER_ROUND
     );
     // Lidos há menos de uma semana: nada na rodada seguinte.
     assert_eq!(service.refresh_universe(now).await, 0);
@@ -796,6 +803,23 @@ async fn the_basket_brings_the_four_origins_and_never_pays_an_outsider() {
     assert_eq!(sheet.status, StatusCode::OK, "{}", sheet.text);
     assert_eq!(sheet.body["criteria"]["scale"], "etf");
     assert_eq!(sheet.body["asset_class"], "br_stocks");
+    assert!(sheet.body.get("off_class").is_none(), "{}", sheet.text);
+    // O ETF de futuro de ouro não entra em régua de classe nenhuma; a ficha
+    // dele diz por quê (e mede pela régua de ETF da classe que o nome daria).
+    for ruler in [&stocks, &intl, &reits] {
+        assert!(
+            !ruler["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["symbol"] == "FICG11"),
+            "{ruler}"
+        );
+    }
+    let gold = get(&app.router, "/api/v1/market/assets/FICG11/criteria").await;
+    assert_eq!(gold.status, StatusCode::OK, "{}", gold.text);
+    assert_eq!(gold.body["off_class"], "precious_metal");
+    assert_eq!(gold.body["criteria"]["scale"], "etf");
     let us = get(&app.router, "/api/v1/market/us/XMPL/criteria").await;
     assert_eq!(us.status, StatusCode::OK, "{}", us.text);
     assert_eq!(us.body["reading"], study["reading"]);

@@ -9,7 +9,7 @@ import { Term } from "../../components/Term";
 import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
 import { CriteriaEvidence, OutsideNotice, RulerTicks } from "./CriteriaParts";
-import { answeredOf, countsText, CRITERIA_HOW, criteriaHeadline, insideSummary, outsideSubline, readingText, SECTION_ID } from "./criteriaStory";
+import { answeredOf, countsText, CRITERIA_HOW, criteriaHeadline, insideSummary, offClassText, outsideSubline, readingText, SECTION_ID } from "./criteriaStory";
 
 /*
  * A seção "Seus critérios (parte calculável)" da Página do ativo, B3 e EUA
@@ -50,6 +50,7 @@ function Outside({ data, onAdd }: Readonly<OutsideProps>) {
   const { answered, rules } = answeredOf(data);
   return (
     <div className="criteria-section__outside">
+      {data.off_class && <p className="inline-notice">{offClassText(data.off_class)}</p>}
       <h3 className="criteria-section__headline">{criteriaHeadline(data, data.scale)}</h3>
       {rules > 0 && (
         <div className="criteria-summary">

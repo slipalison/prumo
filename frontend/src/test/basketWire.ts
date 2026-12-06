@@ -213,6 +213,7 @@ export function wireAssetCriteria(a: AssetCriteria, assetClass: AssetClass): Wir
     })),
     manual_questions: a.unanswered,
     ...(a.reading === "ready" ? {} : { reading: a.reading }),
+    ...(a.off_class ? { off_class: a.off_class } : {}),
   };
 }
 

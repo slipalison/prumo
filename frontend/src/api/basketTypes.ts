@@ -194,4 +194,9 @@ export type AssetCriteria = CriteriaCounts & {
   reason: EvidenceReason | null;
   items: CriteriaItem[];
   computed_at: string | null;
+  /** ETF da B3 que não cabe em classe nenhuma: fica fora da cesta e da régua das classes. */
+  off_class: OffClass | null;
 };
+
+/** Por que um ETF da B3 não cabe em classe nenhuma do Prumo (não há classe de metal, commodity nem moeda). */
+export type OffClass = "precious_metal" | "commodity" | "currency";
