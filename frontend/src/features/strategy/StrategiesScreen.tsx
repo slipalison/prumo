@@ -66,10 +66,15 @@ export function StrategiesScreen() {
     ...indexes.map((o) => ({ id: o.id, label: o.status === "achieved" ? `${benchmarkName(o)} (conquistado)` : benchmarkName(o), value: null, index: o })),
   ];
   const [first] = choices;
+  // O seletor nasce com o objetivo do endereço: espera as duas listas, senão o
+  // link de um objetivo de índice aberto direto (recarga, favorito) cai no
+  // primeiro de valor ou renda, que chega antes. A lista de índice com erro não
+  // segura a tela.
+  const loading = objectives.isPending || benchmarks.isPending;
 
   return (
     <Page className="strategies">
-      {objectives.isPending && (
+      {loading && !objectives.isError && (
         <>
           <PageHeader title="Como chegar lá?" />
           <Skeleton height={420} radius={22} />
@@ -85,7 +90,7 @@ export function StrategiesScreen() {
           </GlassCard>
         </>
       )}
-      {objectives.data && choices.length === 0 && (
+      {objectives.data && !benchmarks.isPending && choices.length === 0 && (
         <>
           <PageHeader title="Como chegar lá?" />
           <GlassCard as="section" className="state-card">
@@ -97,7 +102,7 @@ export function StrategiesScreen() {
           </GlassCard>
         </>
       )}
-      {objectives.data && first && <Loaded choices={choices} first={first} benchmarks={benchmarks.data ?? null} />}
+      {objectives.data && !benchmarks.isPending && first && <Loaded choices={choices} first={first} benchmarks={benchmarks.data ?? null} />}
     </Page>
   );
 }
