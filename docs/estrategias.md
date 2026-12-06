@@ -145,7 +145,7 @@ O rendimento de um ativo é a média do que uma cota pagou em até 5 janelas de
 janela k (k = 0 … 4) = (hoje − 365·(k+1), hoje − 365·k]      pela data ex
 a_k = o recorrente BRUTO por cota de hoje na janela k
 ā   = (a_0 + … + a_{n−1}) ÷ n        n janelas inteiras seguidas
-f   = o fator líquido de hoje        (JCP 17,5% retido; EUA 30%; FII isento)
+f   = o fator líquido de hoje        (JCP 17,5% retido; EUA 30%; FII isento; ETF da B3 15%)
 u   = ā × f                          o rendimento por cota do cenário
 u12 = a_0 × f                        os 12 meses
 v[k] = v12[k] × u ÷ u12              o calendário: a média diz quanto, os 12 meses dizem em que mês
@@ -160,8 +160,29 @@ v[k] = v12[k] × u ÷ u12              o calendário: a média diz quanto, os 12
   contrato: entram os cupons dos próximos 12 meses.
 - **Líquido.** Sem rótulo, a ação brasileira leva 17,5% de JCP sobre tudo e a
   marca `tax_composition_unknown`. O IR de 10% sobre dividendo acima de
-  R$ 50.000 por mês da mesma empresa (Lei 15.270/2025) não é descontado por
-  ativo: a marca `tax_not_deducted` aparece quando o mês passaria do gatilho.
+  R$ 50.000 por mês da mesma empresa (Lei 15.270/2025) **não é descontado e
+  não tem marca**: o gatilho é por pessoa, por empresa e por mês, e o cenário
+  conta por cota. Quem recebe mais de R$ 50 mil por mês de uma mesma empresa
+  vê o rendimento dessa ação até 11% acima do líquido (1 ÷ 0,9).
+- **ETF da B3.** O ETF que distribui tem o IR retido na distribuição, e o
+  fator é o mesmo dentro e fora da carteira (`TaxOrigin::b3_etf`, pela lista da
+  B3: dentro da carteira pela identificação do questionário, em qualquer
+  classe em que foi cadastrado; fora, pela lista):
+  - renda variável (ações e cripto): **15%**, fator 0,85 ([Lei 14.754/2023,
+    art. 24](https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14754.htm):
+    IRRF de 15% na distribuição de rendimentos dos fundos do art. 18, que
+    inclui o ETF, com exceção do de renda fixa);
+  - renda fixa: **15% a 25% pelo prazo médio da carteira** ([Lei 13.043/2014,
+    art. 2º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2014/lei/l13043.htm):
+    25% até 180 dias, 20% até 720, 15% acima, retido na fonte também na
+    distribuição). O Prumo não lê o prazo médio: a conta usa 25% (fator 0,75)
+    e a marca `etf_tax_by_duration` diz isso.
+  - BDR continua como recebido, com a marca `tax_not_deducted` (o IR da
+    declaração, menos o crédito de fora, não é descontado).
+
+  Antes desta regra, o ETF de ações cadastrado em Ações Nacionais contava como
+  ação (0,825 sem rótulo) e o de fora contava 1: o mesmo papel rendia 21% a
+  mais fora da carteira (conferência C-2).
 
 As marcas (os guarda-corpos) chegam à tela com os números delas:
 
@@ -177,6 +198,26 @@ As marcas (os guarda-corpos) chegam à tela com os números delas:
 | `history_pending` | o histórico longo ainda não foi lido: valem os 12 meses |
 | `insufficient_history` | paga há menos de um ano: sem média, conta os 12 meses (`u = u12`) |
 | `never_paid` | nenhum provento conhecido no histórico: conta zero, com marca própria |
+| `tax_composition_unknown` | ação da B3 sem rótulo na janela 0: 17,5% de JCP sobre tudo |
+| `etf_tax_by_duration` | ETF de renda fixa da B3: a alíquota de 15% a 25% depende do prazo médio; a conta usa 25% |
+| `tax_not_deducted` | BDR: o IR da declaração não está descontado |
+
+**A guarda das fontes** (`sources_disagree`) compara o Yahoo e a B3 **no
+período que as duas cobrem**: o provento que ficou ex depois do dia em que o
+Yahoo foi lido só a B3 tem, e não conta contra ele (conferência C-1). Fecha
+quando o Yahoo bate com o recorrente da B3 ou com o recorrente mais a
+amortização, porque o Yahoo pode trazer a amortização ou não (C-7). Antes da
+guarda vêm "nunca pagou" e "menos de um ano": o FII de 8 meses com o Yahoo
+vazio é `insufficient_history`, não fontes que não fecham (C-8). A B3 sem
+nenhum anúncio do papel com o Yahoo pagando é `sources_disagree` e não
+`stopped` (ISIN que mudou, lista vazia), e a conta fica nos 12 meses (C-6).
+
+**A B3 que falha na releitura não troca a fonte.** A carteira lê o emissor
+todo dia e a B3 vale por 3 dias. O rastreador relê o emissor a cada 3 dias,
+então no universo a leitura vale por 7 (`UNIVERSE_B3_FRESH_FOR`: o prazo de
+releitura mais 4 dias de folga); uma releitura que falha mantém a última
+leitura boa em vez de trocar a janela 0 para o Yahoo (C-4: um FII que amortizou
+passaria de 1,20 para 2,20).
 
 **Nunca pagou ≠ paga há menos de um ano** (2026-12-04). Os dois casos tinham a
 mesma marca, "Menos de 1 ano: fora da conta", e a frase era falsa nos dois: o
@@ -196,8 +237,10 @@ Os dois aparecem também em `income_capacity` (`never_paid`,
 `insufficient_history`), nos avisos de Estratégias e de Objetivos e em "De onde
 vem o rendimento".
 
-As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` ficam para
-a fase 2, porque dependem da régua do universo.
+As marcas `price_drop`, `payout_above_earnings` e `yield_above_peers` da
+proposta (§ 3.1) **não são calculadas**: nenhuma rodada as produz, e a tela
+não tem frase para elas. As guardas que existem contra a armadilha de
+rendimento são `cut`, `outlier_year` e `sources_disagree`.
 
 ### O mesmo número fora da carteira
 
@@ -221,7 +264,11 @@ automáticas e renda por cota calculadas do dado que o Prumo já guarda
   Fixa; de cripto (ETF-CRIPTO) → Criptomoedas; renda variável com índice de
   fora (o nome diz S&P, Nasdaq, MSCI, FTSE, EUA, China…, ou o ETF compra o de
   lá: mais de 50% da carteira em cotas de fundo) → Ações Internacionais; o
-  resto → Ações Nacionais.
+  resto → Ações Nacionais. Nome que diz Brasil, B3 ou Ibovespa vence o
+  provedor de fora: "S&P/B3 Brazil ESG", "S&P Dividendos Brasil" e "MSCI
+  Brazil 25/50" são Ações Nacionais (conferência C-3, teste com os nomes da
+  lista pública da B3). O mesmo vale para o índice: "MSCI US Small Cap" não é
+  o SMLL da B3 (C-10).
 - **O questionário**: o do mesmo ETF cadastrado nessa classe sem escolha de
   tipo (o de ETF com o tipo sugerido: amplo, setorial, renda fixa ou cripto,
   mais o complemento internacional na classe de fora). É por ele que as
@@ -231,8 +278,9 @@ automáticas e renda por cota calculadas do dado que o Prumo já guarda
   reconhecidos pelo nome); sem índice reconhecido, a mesma gestora do registro
   da CVM. IMA-B e IRF-M não contam como índice reconhecido: o nome não separa
   IMA-B, IMA-B 5 e IMA-B 5+. O tipo sugerido é o teto por tipo.
-- **O rendimento**: as cinco janelas do Yahoo com fator 1 e a marca
-  `tax_not_deducted`. O ETF que acumula conta zero (`never_paid`) e, num
+- **O rendimento**: as cinco janelas do Yahoo com o IR do ETF da B3 (15% no
+  de renda variável, 25% com `etf_tax_by_duration` no de renda fixa), o mesmo
+  fator que o ETF tem na carteira. O ETF que acumula conta zero (`never_paid`) e, num
   objetivo de renda, sai da cesta como `stopped`.
 - **ETF ainda sem CNPJ** (o detalhe da B3 não foi lido): as regras da CVM ficam
   com `etf_data_pending`, ele não tem respostas suficientes e fica fora da

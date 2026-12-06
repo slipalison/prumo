@@ -231,6 +231,7 @@ async fn seed_income(db: &Database, today: Date) {
         Sources {
             labeled: None,
             history: Some(&points),
+            history_as_of: None,
         },
         TaxOrigin::BrazilReit,
         today,

@@ -29,6 +29,8 @@ use crate::domain::income::estimate::b3_window_start;
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::Kind;
 use crate::domain::strategy::yields::{self, Announced, Payout, TaxOrigin};
+use crate::etf_data::b3::EtfKind;
+use crate::market::ISSUER_TTL;
 use crate::quotes::fx_symbol;
 use crate::store::etf_data::B3EtfPaper;
 use crate::store::market_income::{IncomeMarket, MarketIncome, PaperKind, UniversePaper};
@@ -58,6 +60,13 @@ pub fn paper_kind(kind: Kind) -> PaperKind {
     }
 }
 
+/// Até quando a leitura da B3 de um emissor do universo vale antes de ceder
+/// ao Yahoo: o prazo de releitura do rastreador ([`ISSUER_TTL`], 3 dias)
+/// mais 4 dias de folga. Uma releitura que falha (nova tentativa em 6 h)
+/// mantém a última leitura boa em vez de trocar a fonte da janela 0.
+pub const UNIVERSE_B3_FRESH_FOR: time::Duration =
+    ISSUER_TTL.saturating_add(time::Duration::days(4));
+
 /// Um papel que só tem o histórico do Yahoo (ETF da B3, EUA): frentes F e G.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryPaper {
@@ -66,8 +75,8 @@ pub struct HistoryPaper {
     /// O código no Yahoo (`BOVA11.SA`, `AAPL`).
     pub provider_symbol: String,
     pub kind: PaperKind,
-    /// Quem retém o quê: `B3Other` no ETF da B3 (com a marca do imposto não
-    /// descontado), `UsEquity` nos EUA (30%).
+    /// Quem retém o quê: `B3Etf` no ETF da B3 (15%; renda fixa até 25%),
+    /// `UsEquity` nos EUA (30%).
     pub origin: TaxOrigin,
 }
 
@@ -122,6 +131,7 @@ pub async fn history_income(
             let sources = yields::Sources {
                 labeled: None,
                 history: Some(points),
+                history_as_of: Some(today_in_brazil(*fetched_at)),
             };
             if let Some(income) = yields::scenario(sources, paper.origin, today) {
                 out.push(MarketIncome {
@@ -181,13 +191,14 @@ pub async fn b3_universe_income(
                 cash: cash.get(&paper.isin).map_or(&[], Vec::as_slice),
                 stock: stock.get(&paper.isin).map_or(&[], Vec::as_slice),
                 fetched_at: *fetched_at,
+                fresh_for: UNIVERSE_B3_FRESH_FOR,
             });
             let history = Market::B3
                 .quote_symbol(&paper.symbol)
                 .and_then(|s| found.get(&s));
             let Some((income, source)) = yields::scenario_of(
                 announced,
-                history.map(|(points, _)| points.as_slice()),
+                history.map(|(points, at)| (points.as_slice(), *at)),
                 class,
                 origin,
                 today,
@@ -209,8 +220,9 @@ pub async fn b3_universe_income(
     Ok(out)
 }
 
-/// Os ETFs da lista da B3 como papéis só com o histórico do Yahoo: fator 1,
-/// com a marca do imposto da declaração não descontado (`TaxOrigin::B3Other`).
+/// Os ETFs da lista da B3 como papéis só com o histórico do Yahoo, com o
+/// fator do ETF da B3 (`TaxOrigin::b3_etf`, o mesmo da carteira): renda
+/// fixa quando a lista o põe em ETF-RF.
 pub fn etf_history_papers(papers: &[B3EtfPaper]) -> Vec<HistoryPaper> {
     papers
         .iter()
@@ -219,7 +231,7 @@ pub fn etf_history_papers(papers: &[B3EtfPaper]) -> Vec<HistoryPaper> {
                 provider_symbol: Market::B3.quote_symbol(&p.symbol)?,
                 symbol: p.symbol.clone(),
                 kind: PaperKind::Etf,
-                origin: TaxOrigin::B3Other,
+                origin: TaxOrigin::b3_etf(p.kind == EtfKind::FixedIncome),
             })
         })
         .collect()
@@ -277,6 +289,6 @@ mod tests {
         assert_eq!(papers.len(), 1);
         assert_eq!(papers[0].provider_symbol, "QBTC11.SA");
         assert_eq!(papers[0].kind, PaperKind::Etf);
-        assert_eq!(papers[0].origin, TaxOrigin::B3Other);
+        assert_eq!(papers[0].origin, TaxOrigin::b3_etf(false));
     }
 }

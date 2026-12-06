@@ -162,8 +162,7 @@ export type YieldMarkCode =
   | "amortization_excluded"
   | "history_pending"
   | "tax_composition_unknown"
-  | "price_drop"
-  | "payout_above_earnings"
+  | "etf_tax_by_duration"
   | "tax_not_deducted";
 
 /**

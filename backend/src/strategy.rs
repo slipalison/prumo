@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::domain::allocation::{Holding, Limits};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::income::estimate::b3_window_start;
+use crate::domain::income::estimate::B3_FRESH_FOR;
 use crate::domain::portfolio::Scope;
 use crate::domain::strategy::yields::{
     self, Announced, Payout, RecentSource, ScenarioIncome, TaxOrigin,
@@ -196,7 +197,7 @@ async fn scenario_incomes(
     for (asset, symbol) in payers {
         let class = asset.asset.asset_class;
         let market = asset.asset.market();
-        let Some(origin) = TaxOrigin::of(class, market) else {
+        let Some(origin) = TaxOrigin::of_asset(class, market, &asset.resolution) else {
             continue;
         };
         // O histórico do Yahoo em reais por cota de hoje.
@@ -219,8 +220,11 @@ async fn scenario_incomes(
                 cash: &a.cash,
                 stock: &a.stock,
                 fetched_at: a.fetched_at,
+                fresh_for: B3_FRESH_FOR,
             }),
-            history.as_ref().map(|(points, _)| points.as_slice()),
+            history
+                .as_ref()
+                .map(|(points, at)| (points.as_slice(), *at)),
             class,
             origin,
             today,

@@ -324,13 +324,30 @@ const FOREIGN_WORDS: &[&str] = &[
     "asia",
 ];
 
+/// Palavras inteiras do nome do fundo que dizem índice do Brasil. Vencem as
+/// de fora: o provedor do índice (S&P, MSCI, Nasdaq, MarketVector) faz
+/// índices da B3 e do Brasil ("S&P/B3 Brazil ESG", "MSCI Brazil 25/50",
+/// "S&P Dividendos Brasil", "MarketVector Brazil Global Exposure").
+const BRAZIL_WORDS: &[&str] = &[
+    "brasil",
+    "brazil",
+    "b3",
+    "ibovespa",
+    "bovespa",
+    "ibov",
+    "bmfbovespa",
+];
+
 /// Se o nome do fundo diz um índice de fora (S&P 500, Nasdaq, MSCI World…).
+/// Nome que diz Brasil ou B3 não é de fora, mesmo com o provedor de lá.
 pub fn tracks_foreign_index(fund_name: &str) -> bool {
-    let folded = fold(fund_name);
+    let folded = fold(fund_name).replace("bm&f", "bmf");
+    let words = || folded.split(|c: char| !c.is_alphanumeric());
+    if words().any(|piece| BRAZIL_WORDS.contains(&piece)) {
+        return false;
+    }
     FOREIGN_PHRASES.iter().any(|p| folded.contains(p))
-        || folded
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|piece| FOREIGN_WORDS.contains(&piece))
+        || words().any(|piece| FOREIGN_WORDS.contains(&piece))
 }
 
 /// A classe que o cadastro sugeriria para um ETF da B3 que não é ativo de
@@ -962,5 +979,73 @@ mod tests {
     fn the_class_share_is_the_weight_over_the_sum() {
         assert_eq!(class_share(5, 5), Some(Decimal::new(5, 1)));
         assert_eq!(class_share(0, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod brazil_wins {
+    use super::*;
+    use crate::domain::etf_metrics::index_key;
+
+    /// Conferência C-3: nomes da lista pública de ETFs da B3 (consultada em
+    /// 06/12/2026). Provedor de fora com índice do Brasil é Ações Nacionais;
+    /// índice de fora continua Ações Internacionais.
+    #[test]
+    fn a_brazilian_index_from_a_foreign_provider_stays_in_brazilian_stocks() {
+        let class = |name: &str| {
+            suggested_etf_class(
+                &B3EtfListing {
+                    fixed_income: false,
+                    crypto: false,
+                    fund_name: name.to_owned(),
+                },
+                false,
+            )
+        };
+        for name in [
+            "BTG PACTUAL ESG FUNDO DE ÍNDICE S&P/B3 BRAZIL ESG",
+            "BB ETF S&P DIVIDENDOS BRASIL FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "BTG PACTUAL MSCI BRAZIL 25/50 FUNDO DE ÍNDICE",
+            "BTG PACTUAL S&P/B3 INGENIUS FUNDO DE ÍNDICE",
+            "TREND ETF S&P / B3 DOLAR CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "BUENA VISTA NASDAQ NOVO BRAZIL TOTAL RETURN FUNDO DE ÍNDICE DE RESPONSABILIDADE LIMITADA",
+            "INVESTO MARKETVECTOR BRAZIL GLOBAL EXPOSURE ETF CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "ISHARES BM&FBOVESPA SMALL CAP CLASSE DE  ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "BTG PACTUAL B3 IBOVESPA FUNDO DE ÍNDICE",
+        ] {
+            assert_eq!(class(name), AssetClass::BrStocks, "{name}");
+        }
+        for name in [
+            "BTG PACTUAL S&P 500 FUNDO DE ÍNDICE",
+            "B-INDEX ETF S&P 500 BRL FUNDO DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "INVESTO ETF MSCI US TECHNOLOGY CLASSE DE ÍNDICE - INVESTIMENTO NO EXTERIOR - RESP LIMITADA",
+            "INVESTO ETF S&P SMALLCAP 600 VALUE CLASSE DE ÍNDICE - RESPONSABILIDADE LIMITADA",
+            "IT NOW ETF CONNECT E FUND MSCI CHINA  A50 FUNDO DE ÍNDICE RESPONSABILIDADE LIMITADA",
+            "NU FTSE GLOBAL ALL CAP BRL HEDGE CLASSE DE ÍNDICE -  RESPONSABILIDADE LIMITADA",
+            "INVESTO MSCI US REAL ESTATE ETF CLASSE DE ÍNDICE - IE - RESPONSABILIDADE LIMITADA",
+        ] {
+            assert_eq!(class(name), AssetClass::IntlStocks, "{name}");
+        }
+    }
+
+    /// Conferência C-10: small cap de fora não é o SMLL da B3; o da B3 é.
+    #[test]
+    fn a_foreign_small_cap_is_not_the_b3_small_cap_index() {
+        assert_eq!(
+            index_key("INVESTO ETF MSCI US SMALL CAP CLASSE DE ÍNDICE"),
+            None
+        );
+        assert_eq!(
+            index_key("ISHARES BM&FBOVESPA SMALL CAP CLASSE DE  ÍNDICE").map(|k| k.code),
+            Some("SMLL")
+        );
+        assert_eq!(
+            index_key("BTG PACTUAL SMLL B3 FUNDO DE ÍNDICE").map(|k| k.code),
+            Some("SMLL")
+        );
+        assert_eq!(
+            index_key("BTG PACTUAL S&P 500 FUNDO DE ÍNDICE").map(|k| k.code),
+            Some("SP500")
+        );
     }
 }

@@ -143,8 +143,10 @@ continua mensal (os sem CNPJ, diário).
   `tests/etf_universe.rs`). Os de carteira continuam com a tarefa de 10
   minutos.
 - **Renda por cota** (`market/income.rs`, `refresh_etfs`): as cinco janelas do
-  histórico do Yahoo (`XXXX11.SA`), fator 1 com a marca `tax_not_deducted`
-  (o IR da declaração do ETF que distribui está em aberto em `docs/ir.md`).
+  histórico do Yahoo (`XXXX11.SA`), com o IR retido na distribuição: 15% no
+  ETF de renda variável e 25% (marca `etf_tax_by_duration`) no de renda
+  fixa, o mesmo fator da carteira (`TaxOrigin::b3_etf`; fontes em
+  [estrategias.md](estrategias.md#o-rendimento-do-cenário-a-média-de-até-5-anos)).
   Quem acumula tem o histórico vazio: rendimento zero e `never_paid` (ou
   `stopped`, se parou). O histórico vem da rodada semanal do universo
   (`Store::etf_dividend_fetches`: todos os listados, porque "distribui" só se

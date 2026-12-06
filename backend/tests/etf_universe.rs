@@ -434,13 +434,10 @@ async fn every_listed_etf_gets_income_per_share_and_one_that_accumulates_is_zero
     let ibov = get("FICB11").unwrap();
     assert_eq!(ibov.kind, PaperKind::Etf);
     assert_eq!(ibov.income.count, 5);
-    assert_eq!(ibov.income.net_factor, Decimal::ONE);
-    assert_eq!(ibov.income.unit, Some(Decimal::ONE));
-    assert!(
-        ibov.income.has("tax_not_deducted"),
-        "{:?}",
-        ibov.income.marks
-    );
+    // 15% retidos na distribuição do ETF de renda variável (Lei 14.754/2023).
+    assert_eq!(ibov.income.net_factor, dec!(0.85));
+    assert_eq!(ibov.income.unit, Some(dec!(0.85)));
+    assert!(ibov.income.marks.is_empty(), "{:?}", ibov.income.marks);
     let crypto = get("QBTC11").unwrap();
     assert_eq!(crypto.income.unit, Some(Decimal::ZERO));
     assert!(crypto.income.has("never_paid"), "{:?}", crypto.income.marks);
@@ -859,4 +856,54 @@ async fn the_basket_brings_the_four_origins_and_never_pays_an_outsider() {
             "{s}"
         );
     }
+}
+
+/// Mesmo ativo, mesmo número (conferência C-2): o ETF da B3 cadastrado em
+/// Ações Nacionais rende na carteira o mesmo que fora dela, com o fator do
+/// ETF (não o da ação, 0,825 sem rótulo).
+#[tokio::test]
+async fn the_same_b3_etf_yields_the_same_inside_and_outside_the_portfolio() {
+    let db = database().await;
+    let store = &db.store;
+    let now = OffsetDateTime::now_utc();
+    seed(store, now).await;
+    let t = today(now);
+    let paying: Vec<DividendEvent> = (0..6)
+        .map(|k| DividendEvent {
+            ex_date: t - Duration::days(365 * k + 100),
+            amount: dec!(2),
+        })
+        .collect();
+    save_history(store, "FICB11.SA", paying, now).await;
+    refresh_etfs(store, now).await.unwrap();
+    let outside = store
+        .market_income(IncomeMarket::B3, &["FICB11".to_owned()])
+        .await
+        .unwrap()
+        .remove("FICB11")
+        .unwrap()
+        .income;
+
+    let dir = tempfile_dir::Dir::new();
+    let email = "etf-mesmo-numero@prumo.test";
+    let app = app(store, email, FakeQuotes::with_market(), &dir.path());
+    let reply = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_stocks", "symbol": "FICB11", "quantity": 10,
+                "display_name": "Fictício Ibovespa" }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
+    let user = store.ensure_user(email).await.unwrap();
+    let scope = store.person_scope(user).await.unwrap();
+    let loaded = prumo::strategy::load(store, user, &scope, now)
+        .await
+        .unwrap();
+    let inside = loaded.assets[0].income.clone().unwrap();
+    assert_eq!(inside.net_factor, dec!(0.85));
+    assert_eq!(inside.net_factor, outside.net_factor);
+    assert_eq!(inside.unit, outside.unit);
+    assert_eq!(inside.unit_12m, outside.unit_12m);
+    assert_eq!(inside.marks, outside.marks);
 }

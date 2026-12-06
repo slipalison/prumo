@@ -143,7 +143,8 @@ pub fn mark_json(mark: &Mark) -> Value {
         | Mark::Falling
         | Mark::Rising
         | Mark::TaxCompositionUnknown
-        | Mark::TaxNotDeducted => json!({ "code": code }),
+        | Mark::TaxNotDeducted
+        | Mark::EtfTaxByDuration => json!({ "code": code }),
     }
 }
 
@@ -185,6 +186,7 @@ pub fn json_mark(value: &Value) -> Option<Mark> {
         },
         "tax_composition_unknown" => Mark::TaxCompositionUnknown,
         "tax_not_deducted" => Mark::TaxNotDeducted,
+        "etf_tax_by_duration" => Mark::EtfTaxByDuration,
         _ => return None,
     })
 }

@@ -556,10 +556,8 @@ export function markText(mark: YieldMark, money: Money): string {
       return "Histórico em leitura: usa os 12 meses";
     case "tax_composition_unknown":
       return "JCP não separado: conta 17,5% sobre tudo";
-    case "price_drop":
-      return "Preço caiu mais de 30% em 12 meses";
-    case "payout_above_earnings":
-      return "Pagou mais do que lucrou";
+    case "etf_tax_by_duration":
+      return "ETF de renda fixa: IR de 15% a 25% pelo prazo; conta 25%";
     default:
       return "IR da declaração não descontado";
   }
@@ -569,7 +567,7 @@ export function markText(mark: YieldMark, money: Money): string {
 export function markTone(mark: YieldMark): "down" | "up" | "alert" | "info" {
   if (["cut", "falling", "stopped", "never_paid"].includes(mark.code)) return "down";
   if (mark.code === "grew" || mark.code === "rising") return "up";
-  if (["outlier_year", "sources_disagree", "price_drop", "payout_above_earnings", "insufficient_history"].includes(mark.code)) return "alert";
+  if (["outlier_year", "sources_disagree", "insufficient_history"].includes(mark.code)) return "alert";
   return "info";
 }
 

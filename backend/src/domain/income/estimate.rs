@@ -339,8 +339,19 @@ pub fn pick_source(
     yahoo: bool,
     now: OffsetDateTime,
 ) -> Option<EstimateSource> {
-    match b3_fetched_at {
-        Some(at) if now - at <= B3_FRESH_FOR || !yahoo => Some(EstimateSource::B3),
+    pick_source_within(b3_fetched_at.map(|at| (at, B3_FRESH_FOR)), yahoo, now)
+}
+
+/// [`pick_source`] com o prazo de frescor de quem lê a B3 (`(lida em,
+/// vale por)`): o universo relê o emissor a cada 3 dias e usa esse prazo
+/// mais uma folga, para uma releitura que falha não trocar a fonte.
+pub fn pick_source_within(
+    b3: Option<(OffsetDateTime, Duration)>,
+    yahoo: bool,
+    now: OffsetDateTime,
+) -> Option<EstimateSource> {
+    match b3 {
+        Some((at, fresh_for)) if now - at <= fresh_for || !yahoo => Some(EstimateSource::B3),
         _ if yahoo => Some(EstimateSource::Yahoo),
         _ => None,
     }

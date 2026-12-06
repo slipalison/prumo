@@ -56,6 +56,7 @@ fn row(market: IncomeMarket, symbol: &str, kind: PaperKind, windows: &[Decimal])
         Sources {
             labeled: None,
             history: Some(&points),
+            history_as_of: None,
         },
         origin,
         TODAY,

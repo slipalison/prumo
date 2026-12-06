@@ -182,7 +182,7 @@ const INTL: CandidateSeed[] = [
   {
     symbol: "ACME", name: "ACME CORP (EUA)", asset_class: "intl_stocks", origin: "us_stock", scale: "us_stocks",
     yes: 5, no: 1, noData: 1, out: 2, canYes: 6, canNo: 6, questions: 20, liquidity: 2_100_000_000, price: 182.5, yield: 1.1, yield12: 1.2, windows: 5,
-    marks: [{ code: "tax_not_deducted" }], segment: "SIC 35", issuer: "0000001",
+    segment: "SIC 35", issuer: "0000001",
   },
   {
     symbol: "WIDG", name: "WIDGET TOTAL MARKET ETF (EUA)", asset_class: "intl_stocks", origin: "us_etf", scale: "us_etf",
@@ -210,7 +210,7 @@ const US_REITS: CandidateSeed[] = [
   {
     symbol: "RLTY", name: "REALTY TRUST (EUA)", asset_class: "us_reits", origin: "us_reit", scale: "us_reits",
     yes: 4, no: 1, noData: 1, out: 1, canYes: 5, canNo: 6, questions: 18, liquidity: 380_000_000, price: 58.3, yield: 3.9, yield12: 4.1, windows: 5,
-    marks: [{ code: "tax_not_deducted" }], segment: "REIT sem tipo", issuer: "0000005",
+    segment: "REIT sem tipo", issuer: "0000005",
   },
 ];
 

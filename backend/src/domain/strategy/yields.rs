@@ -41,10 +41,11 @@ use time::{Date, Duration, OffsetDateTime};
 
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::income::estimate::{
-    pick_source, shares_after, EstimateSource, US_DIVIDEND_WITHHOLDING_RATE,
+    pick_source_within, shares_after, EstimateSource, US_DIVIDEND_WITHHOLDING_RATE,
 };
-use crate::domain::income::{jcp_withholding_rate, IncomeKind, TRAILING_DAYS};
+use crate::domain::income::{jcp_withholding_rate, today_in_brazil, IncomeKind, TRAILING_DAYS};
 use crate::domain::income_auto::{cash_kind, ex_date_after, CashAnnouncement, StockAnnouncement};
+use crate::domain::questionnaire::{EtfEvidence, EtfType, EtfVenue, Resolution};
 
 /// Quantas janelas de 365 dias, no máximo, entram na média.
 pub const MAX_WINDOWS: usize = 5;
@@ -64,6 +65,12 @@ const SOURCES_TOLERANCE: Decimal = Decimal::from_parts(25, 0, 0, false, 2);
 pub const DIVIDEND_MONTHLY_THRESHOLD: Decimal = Decimal::from_parts(50_000, 0, 0, false, 0);
 /// A alíquota acima do gatilho.
 pub const DIVIDEND_ABOVE_THRESHOLD_RATE: Decimal = Decimal::from_parts(10, 0, 0, false, 2);
+/// IR na fonte na distribuição do ETF de renda variável da B3 (Lei
+/// 14.754/2023, art. 24): 15%.
+pub const ETF_EQUITY_RATE: Decimal = Decimal::from_parts(15, 0, 0, false, 2);
+/// A maior alíquota do ETF de renda fixa da B3 (Lei 13.043/2014, art. 2º, I:
+/// prazo médio de até 180 dias): 25%.
+pub const ETF_FIXED_INCOME_MAX_RATE: Decimal = Decimal::from_parts(25, 0, 0, false, 2);
 
 /// Um provento por cota **de hoje** (o desdobramento já descontado), bruto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +93,11 @@ pub struct Sources<'a> {
     pub labeled: Option<&'a [Payout]>,
     /// O histórico longo (o Yahoo). `None`: ainda não foi lido.
     pub history: Option<&'a [Payout]>,
+    /// O dia em que o histórico foi lido. A comparação das duas fontes na
+    /// janela 0 fica no período que as duas cobrem: o provento da B3 com
+    /// data ex depois da leitura do Yahoo não conta contra ele. `None`: o
+    /// período inteiro.
+    pub history_as_of: Option<Date>,
 }
 
 /// Quem retém o quê no provento, para o fator líquido.
@@ -97,8 +109,15 @@ pub enum TaxOrigin {
     BrazilReit,
     /// Ação, REIT e ETF cotados nos EUA: 30% retidos lá.
     UsEquity,
-    /// BDR e ETF da B3 que distribui: como recebido; o IR da declaração (15%
-    /// menos o crédito de fora) está em aberto e não é descontado.
+    /// ETF da B3 que distribui. O de renda variável (ações e cripto) tem 15%
+    /// retidos na distribuição (Lei 14.754/2023, art. 24); o de renda fixa,
+    /// de 15% a 25% pelo prazo médio da carteira (Lei 13.043/2014, art. 2º),
+    /// que o Prumo não lê: a conta usa os 25% e marca
+    /// [`Mark::EtfTaxByDuration`]. A mesma origem dentro e fora da carteira
+    /// ([`TaxOrigin::b3_etf`]).
+    B3Etf { fixed_income: bool },
+    /// BDR: como recebido; o IR da declaração (15% menos o crédito de fora)
+    /// está em aberto e não é descontado.
     B3Other,
 }
 
@@ -113,6 +132,31 @@ impl TaxOrigin {
             (Market::B3, _) => Some(TaxOrigin::B3Other),
             (Market::Us, _) => Some(TaxOrigin::UsEquity),
             _ => None,
+        }
+    }
+
+    /// A origem de um ETF da B3: renda fixa quando a lista da B3 o põe em
+    /// ETF-RF. A rodada dos ETFs de fora e a carteira passam por aqui.
+    pub fn b3_etf(fixed_income: bool) -> Self {
+        TaxOrigin::B3Etf { fixed_income }
+    }
+
+    /// A origem de um ativo da carteira: o ETF da B3 pela identificação do
+    /// questionário (a lista da B3; fora dela, o tipo sugerido), o resto
+    /// pela classe ([`TaxOrigin::of`]). Assim o mesmo ETF tem o mesmo fator
+    /// dentro e fora da carteira, em qualquer classe em que foi cadastrado.
+    pub fn of_asset(class: AssetClass, market: Market, resolution: &Resolution) -> Option<Self> {
+        let b3_etf = resolution
+            .identity
+            .as_ref()
+            .filter(|id| market == Market::B3 && id.venue == EtfVenue::B3);
+        match b3_etf {
+            Some(id) => Some(TaxOrigin::b3_etf(match id.evidence {
+                EtfEvidence::B3ListFixedIncome => true,
+                EtfEvidence::B3List => false,
+                _ => resolution.suggested == Some(EtfType::FixedIncome),
+            })),
+            None => TaxOrigin::of(class, market),
         }
     }
 }
@@ -151,8 +195,11 @@ pub enum Mark {
     /// Janela 0 de uma ação da B3 pelo Yahoo: sem rótulo, o JCP não se separa
     /// e o fator vai a 0,825 (o conservador).
     TaxCompositionUnknown,
-    /// BDR ou ETF da B3: o IR da declaração não está descontado.
+    /// BDR: o IR da declaração não está descontado.
     TaxNotDeducted,
+    /// ETF de renda fixa da B3: a alíquota vai de 15% a 25% pelo prazo
+    /// médio da carteira; a conta usa a maior.
+    EtfTaxByDuration,
 }
 
 impl Mark {
@@ -172,6 +219,7 @@ impl Mark {
             Mark::AmortizationExcluded { .. } => "amortization_excluded",
             Mark::TaxCompositionUnknown => "tax_composition_unknown",
             Mark::TaxNotDeducted => "tax_not_deducted",
+            Mark::EtfTaxByDuration => "etf_tax_by_duration",
         }
     }
 }
@@ -250,6 +298,13 @@ pub fn net_factor(
         },
         TaxOrigin::BrazilReit => (Decimal::ONE, None),
         TaxOrigin::UsEquity => (Decimal::ONE - US_DIVIDEND_WITHHOLDING_RATE, None),
+        TaxOrigin::B3Etf {
+            fixed_income: false,
+        } => (Decimal::ONE - ETF_EQUITY_RATE, None),
+        TaxOrigin::B3Etf { fixed_income: true } => (
+            Decimal::ONE - ETF_FIXED_INCOME_MAX_RATE,
+            Some(Mark::EtfTaxByDuration),
+        ),
         TaxOrigin::B3Other => (Decimal::ONE, Some(Mark::TaxNotDeducted)),
     }
 }
@@ -330,6 +385,57 @@ fn outlier(windows: &[Decimal]) -> Option<usize> {
     })
 }
 
+/// As duas fontes da janela 0 que não fecham.
+struct Disagreement {
+    yahoo: Decimal,
+    b3: Decimal,
+    /// A B3 não tem nada no período e o Yahoo tem.
+    b3_silent: bool,
+}
+
+/// A guarda das fontes (proposta § 3.1): o total do Yahoo na janela 0
+/// contra o da B3, **no período que as duas cobrem** (até o dia em que o
+/// Yahoo foi lido: o provento que ficou ex depois disso só a B3 tem). Fecha
+/// quando o Yahoo bate com o recorrente da B3 ou com o recorrente mais a
+/// amortização (o Yahoo pode trazer a amortização ou não). Sem período em
+/// comum, nada a comparar.
+fn sources_disagree(
+    labeled: &[Payout],
+    history: &[Payout],
+    as_of: Option<Date>,
+    today: Date,
+) -> Option<Disagreement> {
+    let (start, end) = window_bounds(today, 0);
+    let end = as_of.map_or(end, |at| at.min(end));
+    if end <= start {
+        return None;
+    }
+    let covered = |p: &&Payout| p.ex_date > start && p.ex_date <= end;
+    let yahoo: Decimal = history.iter().filter(covered).map(|p| p.gross).sum();
+    let recurring_b3: Decimal = labeled
+        .iter()
+        .filter(covered)
+        .filter(|p| recurring(p.kind))
+        .map(|p| p.gross)
+        .sum();
+    let b3: Decimal = labeled.iter().filter(covered).map(|p| p.gross).sum();
+    let off = |reference: Decimal| {
+        reference <= Decimal::ZERO || ((yahoo / reference) - Decimal::ONE).abs() > SOURCES_TOLERANCE
+    };
+    if b3 <= Decimal::ZERO {
+        return (yahoo > Decimal::ZERO).then_some(Disagreement {
+            yahoo,
+            b3,
+            b3_silent: true,
+        });
+    }
+    (off(recurring_b3) && off(b3)).then_some(Disagreement {
+        yahoo,
+        b3,
+        b3_silent: false,
+    })
+}
+
 /// Por que não há janela inteira para a média.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Short {
@@ -386,27 +492,25 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
     windows[0] = Some(recent_gross);
     let mut whole = vec![recent_gross];
     let mut short = Short::No;
+    let mut b3_silent = false;
     match sources.history {
         None => marks.push(Mark::HistoryPending),
         Some(history) => {
-            let yahoo_recent: Decimal = history
-                .iter()
-                .filter(|p| in_window(p, today, 0))
-                .map(|p| p.gross)
-                .sum();
-            let b3_total = recent_gross + amortization;
-            let disagree = labeled
-                && b3_total > Decimal::ZERO
-                && ((yahoo_recent / b3_total) - Decimal::ONE).abs() > SOURCES_TOLERANCE;
-            if disagree {
-                marks.push(Mark::SourcesDisagree {
-                    yahoo: yahoo_recent,
-                    b3: b3_total,
-                });
-            } else if first_payment.is_none() {
+            if first_payment.is_none() {
                 short = Short::NeverPaid;
             } else if first_payment.is_some_and(|first| first > window_bounds(today, 0).0) {
+                // Menos de um ano: nada a comparar com a média (antes da
+                // guarda das fontes, que veria o Yahoo vazio contra a B3).
                 short = Short::UnderAYear;
+            } else if let Some(disagree) = labeled
+                .then(|| sources_disagree(recent_source, history, sources.history_as_of, today))
+                .flatten()
+            {
+                b3_silent = disagree.b3_silent;
+                marks.push(Mark::SourcesDisagree {
+                    yahoo: disagree.yahoo,
+                    b3: disagree.b3,
+                });
             } else if let Some(first) = first_payment {
                 for (k, slot) in windows.iter_mut().enumerate().skip(1) {
                     let (start, _) = window_bounds(today, k);
@@ -429,7 +533,13 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
     let months_12m = calendar(&window0, origin, labeled, jcp_rate, factor);
     let (unit, months, count) = if short == Short::No {
         let (average, found) = summarize(&whole);
-        marks.extend(found);
+        // A B3 sem nada com o Yahoo pagando não é "parou": as fontes não
+        // fecham (ISIN que mudou, lista vazia), e a conta fica nos 12 meses.
+        marks.extend(
+            found
+                .into_iter()
+                .filter(|m| !(b3_silent && *m == Mark::Stopped)),
+        );
         let unit = average * factor;
         let months = if unit_12m > Decimal::ZERO {
             months_12m.map(|v| v * unit / unit_12m)
@@ -587,6 +697,12 @@ pub struct Announced<'a> {
     pub cash: &'a [CashAnnouncement],
     pub stock: &'a [StockAnnouncement],
     pub fetched_at: OffsetDateTime,
+    /// Até quando a leitura da B3 vale antes de ceder ao Yahoo: o prazo de
+    /// releitura de quem lê mais uma folga, para uma falha de leitura nunca
+    /// trocar a fonte. Carteira:
+    /// [`crate::domain::income::estimate::B3_FRESH_FOR`] (lida todo dia); universo:
+    /// o prazo do emissor do rastreador mais a folga.
+    pub fresh_for: Duration,
 }
 
 /// O rendimento do cenário de um papel a partir das fontes guardadas, com a
@@ -596,16 +712,18 @@ pub struct Announced<'a> {
 /// número dentro e fora da carteira. `None` sem fonte nenhuma.
 pub fn scenario_of(
     announced: Option<Announced<'_>>,
-    history: Option<&[Payout]>,
+    history: Option<(&[Payout], OffsetDateTime)>,
     class: AssetClass,
     origin: TaxOrigin,
     today: Date,
     now: OffsetDateTime,
 ) -> Option<(ScenarioIncome, RecentSource)> {
-    let labeled = match (
-        pick_source(announced.map(|a| a.fetched_at), history.is_some(), now),
-        announced,
-    ) {
+    let picked = pick_source_within(
+        announced.map(|a| (a.fetched_at, a.fresh_for)),
+        history.is_some(),
+        now,
+    );
+    let labeled = match (picked, announced) {
         (Some(EstimateSource::B3), Some(found)) => {
             Some(labeled_payouts(found.cash, found.stock, class, today))
         }
@@ -618,7 +736,8 @@ pub fn scenario_of(
     };
     let sources = Sources {
         labeled: labeled.as_deref(),
-        history,
+        history: history.map(|(points, _)| points),
+        history_as_of: history.map(|(_, at)| today_in_brazil(at)),
     };
     scenario(sources, origin, today).map(|income| (income, source))
 }

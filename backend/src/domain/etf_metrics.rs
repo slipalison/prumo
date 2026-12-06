@@ -1344,6 +1344,11 @@ pub fn index_for_name(name: &str) -> IndexGuess {
     if has("s&p 500") || has("s&p500") {
         return IndexGuess::Sp500TotalReturn;
     }
+    // Índice de fora com nome parecido com um da B3 ("MSCI US Small Cap"
+    // não é o SMLL).
+    if crate::domain::questionnaire::tracks_foreign_index(name) {
+        return IndexGuess::Unknown;
+    }
     const B3: [(&str, &str, &str); 13] = [
         ("small cap", "SMLL", "Small Cap (SMLL)"),
         ("smll", "SMLL", "Small Cap (SMLL)"),
