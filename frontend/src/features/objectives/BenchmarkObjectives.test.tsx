@@ -1,12 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { BenchmarkObjective } from "../../api/benchmarkTypes";
 import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { emptyWindow, fakeBenchmarks, sampleBenchmark, sampleWindow, WINDOW_KEYS } from "../../test/benchmarkHandlers";
+import { emptyWindow, fakeBenchmarks, sampleBenchmark, sampleBenchmarkList, sampleWindow, WINDOW_KEYS } from "../../test/benchmarkHandlers";
 import { samplePlan } from "../../test/fixtures";
-import { fakeObjectives } from "../../test/objectivesHandlers";
+import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { addMonths, todayIso } from "./benchmarkStory";
 import { server } from "../../test/server";
@@ -250,6 +250,21 @@ describe("Ganhar de um índice em Estratégias (visão 8)", () => {
     await user.click(within(picker).getByRole("button", { name: "Ganhar do IPCA + 6% ao ano (conquistado)" }));
     expect(window.location.hash).toBe("#/planejar/estrategias?objetivo=b-ipca");
     expect(await screen.findByText(/A carteira ficou 0,49% acima do IPCA \+ 6% ao ano nos últimos 36 meses\./)).toBeInTheDocument();
+  });
+});
+
+describe("Ganhar de um índice pelo endereço, com objetivo de renda na lista", () => {
+  it("abre no objetivo de índice do endereço mesmo quando a lista de índice chega depois", async () => {
+    const fake = fakeBenchmarks([sampleBenchmark(), ipcaAchieved()]);
+    const late = http.get("/api/v1/benchmark-objectives", async () => {
+      await delay(300);
+      return HttpResponse.json(sampleBenchmarkList([sampleBenchmark(), ipcaAchieved()]));
+    });
+    server.use(late, ...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fake.handlers);
+    renderApp("planejar/estrategias?objetivo=b-ipca");
+    expect(await screen.findByText(/A carteira ficou 0,49% acima do IPCA \+ 6% ao ano nos últimos 36 meses\./)).toBeInTheDocument();
+    const picker = screen.getByRole("group", { name: "Objetivo" });
+    expect(within(picker).getByRole("button", { name: "Ganhar do IPCA + 6% ao ano (conquistado)" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
