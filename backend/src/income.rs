@@ -57,6 +57,15 @@ const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(10 * 60);
 /// Quantos símbolos vão ao provedor ao mesmo tempo.
 const FETCH_BATCH: usize = 8;
 
+/// A rodada do universo (as ações, units e FIIs da B3 fora de qualquer
+/// carteira, para a renda por cota e as regras de histórico de proventos): o
+/// histórico de cada papel vale uma semana...
+pub const UNIVERSE_TTL: time::Duration = time::Duration::days(7);
+/// ... no máximo tantos papéis por rodada (uma por hora, por réplica)...
+pub const UNIVERSE_PER_ROUND: usize = 120;
+/// ... e tantos ao provedor ao mesmo tempo.
+pub const UNIVERSE_BATCH: usize = 4;
+
 /// A estimativa de um ativo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetIncome {
@@ -226,6 +235,46 @@ impl IncomeService {
         }
     }
 
+    /// A rodada do universo: o histórico dos papéis da tabela do rastreador
+    /// que nenhuma carteira tem (os de carteira já são lidos todo dia por
+    /// [`IncomeService::refresh_all`]), nunca lidos primeiro, depois os mais
+    /// velhos, vencidos há [`UNIVERSE_TTL`], até [`UNIVERSE_PER_ROUND`] por
+    /// rodada, [`UNIVERSE_BATCH`] de cada vez; quem falhou descansa como os
+    /// outros. Os candidatos vêm de [`universe_candidates`]: o limite e o
+    /// descanso valem para o total. Devolve quantos foram ao provedor.
+    pub async fn refresh_universe(&self, now: OffsetDateTime) -> usize {
+        if !self.enabled() {
+            return 0;
+        }
+        let (tracked, candidates) = match (
+            self.store.tracked_symbols().await,
+            universe_candidates(&self.store).await,
+        ) {
+            (Ok(tracked), Ok(candidates)) => (tracked, candidates),
+            (Err(error), _) | (_, Err(error)) => {
+                tracing::error!(error = %error, "universo de proventos ilegivel");
+                return 0;
+            }
+        };
+        let tracked: BTreeSet<String> = tracked
+            .into_iter()
+            .filter_map(|(market, symbol)| payer_symbol(market, Some(&symbol)))
+            .collect();
+        let due = {
+            let mut resting = self
+                .resting
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            resting.retain(|_, at| at.elapsed() < RETRY_AFTER_FAILURE);
+            universe_due(&candidates, &tracked, &resting, now)
+        };
+        for batch in due.chunks(UNIVERSE_BATCH) {
+            futures_util::future::join_all(batch.iter().map(|s| self.fetch_and_store(s, now)))
+                .await;
+        }
+        due.len()
+    }
+
     /// Busca em segundo plano o histórico de um ativo recém-criado (ou que
     /// mudou de mercado), para a primeira estimativa já o encontrar.
     pub fn prefetch(self: &Arc<Self>, market: Market, symbol: Option<&str>) {
@@ -273,7 +322,8 @@ impl IncomeService {
             loop {
                 ticker.tick().await;
                 let fetched = self.refresh_all(OffsetDateTime::now_utc()).await;
-                tracing::info!(fetched, "historico de dividendos conferido");
+                let universe = self.refresh_universe(OffsetDateTime::now_utc()).await;
+                tracing::info!(fetched, universe, "historico de dividendos conferido");
             }
         })
     }
@@ -321,6 +371,44 @@ impl IncomeService {
                 .insert(symbol.to_owned(), Instant::now());
         }
     }
+}
+
+/// Todos os candidatos da rodada semanal do universo, com quando o histórico
+/// de cada um foi lido: as ações, units e FIIs do rastreador (frente D). É o
+/// ponto único em que as listas de origem se juntam; os ETFs da B3 (frente F,
+/// `Store::etf_dividend_fetches`, o mesmo formato) entram aqui com um
+/// `extend`. Símbolo repetido conta uma vez.
+pub async fn universe_candidates(
+    store: &Store,
+) -> Result<Vec<(String, Option<OffsetDateTime>)>, crate::store::StoreError> {
+    let mut candidates = store.universe_dividend_fetches().await?;
+    candidates.sort();
+    candidates.dedup_by(|a, b| a.0 == b.0);
+    Ok(candidates)
+}
+
+/// Os papéis do universo a buscar nesta rodada: fora de carteira, sem
+/// descanso, nunca lidos ou lidos há [`UNIVERSE_TTL`]; nunca lidos primeiro,
+/// depois o mais velho; no máximo [`UNIVERSE_PER_ROUND`].
+pub fn universe_due(
+    candidates: &[(String, Option<OffsetDateTime>)],
+    tracked: &BTreeSet<String>,
+    resting: &HashMap<String, Instant>,
+    now: OffsetDateTime,
+) -> Vec<String> {
+    let mut due: Vec<&(String, Option<OffsetDateTime>)> = candidates
+        .iter()
+        .filter(|(symbol, fetched)| {
+            !tracked.contains(symbol)
+                && !resting.contains_key(symbol)
+                && fetched.is_none_or(|at| now - at >= UNIVERSE_TTL)
+        })
+        .collect();
+    due.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    due.into_iter()
+        .take(UNIVERSE_PER_ROUND)
+        .map(|(symbol, _)| symbol.clone())
+        .collect()
 }
 
 /// A estimativa de `assets`, só com o banco (os anúncios da B3 e o cache do

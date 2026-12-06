@@ -347,6 +347,12 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
     Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);
+    // As do universo (ações, units e FIIs fora da carteira), à parte: depois
+    // da tabela do rastreador, uma vez por pregão e quando chega dado da CVM.
+    if config.fundamentals_enabled {
+        Arc::new(universe_answers::UniverseAnswerService::new(store.clone()))
+            .spawn(universe_answers::CHECK_EVERY);
+    }
     let icons = Arc::new(IconService::new(store.clone(), logos));
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);

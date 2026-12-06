@@ -227,6 +227,38 @@ O cadastro da CVM ganhou a data de constituição e a espécie de controle
 (`cvm_companies.constituted_on` e `share_control`); o leitor do cadastro passou
 para a versão 1 e lê o arquivo de novo, inteiro, uma vez.
 
+### O universo (fora da carteira)
+
+Desde a fase 2 das Metas o cache também tem as ações, units e FIIs do
+rastreador que nenhuma carteira tem, para a régua "Seus critérios" e a cesta.
+É **outra tarefa** (`crate::universe_answers::UniverseAnswerService`), à parte
+da de 10 minutos: os sujeitos da tarefa da carteira não mudam e ela não fica
+mais lenta (teste
+`the_universe_answers_run_apart_and_answer_like_the_portfolio`). A do universo:
+
+- pula os símbolos que a da carteira calcula e usa as mesmas peças
+  (`subject_for`, `domain::auto_answers::answers`, `save_auto_answers`): o
+  mesmo papel responde igual dentro e fora;
+- confere a cada 30 minutos uma impressão do dado (o pregão da tabela do
+  rastreador e o que chega da CVM: balanços, cadastro, informes de FII);
+  mudou, recalcula todos; não mudou, recalcula mesmo assim a cada 24 horas.
+  Proventos novos do Yahoo não entram na impressão (chegam a toda hora na
+  rodada semanal): entram no recálculo seguinte;
+- recalcula em lotes de 25 símbolos, uma conexão por vez, com 200 ms de pausa
+  entre os lotes;
+- é reservada por linha (`universe_answer_runs.claimed_until`, 30 minutos),
+  não por advisory lock de sessão, para não prender uma das 4 conexões do pool
+  durante a rodada; a linha guarda a impressão, quantos símbolos, quantas
+  mudanças e quanto levou;
+- liga com os fundamentos (`FUNDAMENTALS_ENABLED`).
+
+O **fechamento e a liquidez dos FIIs** passaram a sair primeiro da COTAHIST
+(`market_quotes`, a série do rastreador), que tem o universo todo: o último
+fechamento dos últimos 30 dias e o volume médio dos últimos 30 pregões
+(`domain::fund_market::average_traded`). Sem pregão guardado, vale o de antes
+(o preço e o volume do Yahoo dos ativos de alguém). Vale para a tarefa da
+carteira também: dentro e fora, o mesmo número.
+
 ## O histórico das mudanças
 
 Cada vez que a resposta de uma regra para um ativo muda (Sim → Não, branco →

@@ -476,6 +476,22 @@ impl Store {
         Ok(out)
     }
 
+    /// Os papéis do universo da B3 no Yahoo (`KNRI11.SA`) e quando o
+    /// histórico de proventos de cada um foi lido (`None`: nunca), para a
+    /// rodada semanal do universo em `crate::income`.
+    pub async fn universe_dividend_fetches(
+        &self,
+    ) -> Result<Vec<(String, Option<OffsetDateTime>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "select s.symbol || '.SA', f.fetched_at
+               from market_screen s
+               left join dividend_fetches f on f.symbol = s.symbol || '.SA'
+              order by 1",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Quando cada emissor do universo foi lido com sucesso na B3.
     pub async fn market_issuer_fetches(
         &self,

@@ -32,7 +32,7 @@ use crate::domain::auto_answers::{
     Outcome, Reason, Subject,
 };
 use crate::domain::etf_metrics::Venue;
-use crate::domain::fund_market::average_traded;
+use crate::domain::fund_market::{average_traded, SHORT_SESSIONS};
 use crate::domain::fundamentals::{
     annual_history, coverage, AssetFundamentals, Coverage, Figure, Gap, Unsupported,
 };
@@ -55,6 +55,10 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 pub const FULL_EVERY: time::Duration = time::Duration::hours(6);
 /// Quanto do histórico das mudanças fica guardado.
 pub const KEEP_CHANGES: time::Duration = time::Duration::days(730);
+/// O fechamento do FII vale até esta idade (dias), como antes.
+const CLOSE_DAYS: i64 = 30;
+/// Quanto da série da COTAHIST o volume de 30 pregões lê (dias corridos).
+const TRADING_DAYS: i64 = 60;
 /// Quanto do histórico a folha do ativo mostra.
 pub const SHOW_CHANGES: time::Duration = time::Duration::days(365);
 
@@ -343,23 +347,7 @@ pub async fn subject_for(
             company_subject(store, symbol, metrics.template, metrics.holding).await
         }
         Some(AssetFundamentals::Fund(metrics)) => {
-            let quote = Market::B3.quote_symbol(symbol).unwrap_or_default();
-            let close = store
-                .price_series(
-                    std::slice::from_ref(&quote),
-                    today - time::Duration::days(30),
-                    today,
-                )
-                .await?
-                .remove(&quote)
-                .and_then(|series| series.into_iter().max_by_key(|(day, _)| *day));
-            let liquidity =
-                crate::fund_indicators::market_of(store, &[(symbol.to_owned(), None)], today)
-                    .await?
-                    .remove(symbol)
-                    .map_or(Figure::missing(Gap::InsufficientHistory), |m| {
-                        m.liquidity_short
-                    });
+            let (close, liquidity) = fund_trading(store, symbol, today).await?;
             let properties = store
                 .fund_property_reports(std::slice::from_ref(&metrics.cnpj))
                 .await?
@@ -380,6 +368,45 @@ pub async fn subject_for(
             })))
         }
     }
+}
+
+/// O último fechamento (até 30 dias) e o volume médio de 30 pregões de um
+/// FII. A COTAHIST (`market_quotes`, a série do rastreador) vem primeiro: ela
+/// tem todo o universo, e o mesmo papel responde igual dentro e fora da
+/// carteira. Sem ela (o papel não negociou na janela guardada, ou o mercado
+/// está desligado), o histórico do Yahoo dos ativos de alguém, como antes.
+async fn fund_trading(
+    store: &Store,
+    symbol: &str,
+    today: Date,
+) -> Result<(Option<(Date, Decimal)>, Figure), StoreError> {
+    let since = today - time::Duration::days(CLOSE_DAYS);
+    let series = store
+        .market_trading(symbol, today - time::Duration::days(TRADING_DAYS), today)
+        .await?;
+    let mut close = series
+        .iter()
+        .rev()
+        .find_map(|(day, close, _)| close.filter(|_| *day >= since).map(|c| (*day, c)));
+    let traded: Vec<(Date, Decimal)> = series.iter().map(|(d, _, v)| (*d, *v)).collect();
+    let mut liquidity = average_traded(&traded, today, SHORT_SESSIONS);
+    if close.is_none() {
+        let quote = Market::B3.quote_symbol(symbol).unwrap_or_default();
+        close = store
+            .price_series(std::slice::from_ref(&quote), since, today)
+            .await?
+            .remove(&quote)
+            .and_then(|series| series.into_iter().max_by_key(|(day, _)| *day));
+    }
+    if liquidity.value().is_none() {
+        liquidity = crate::fund_indicators::market_of(store, &[(symbol.to_owned(), None)], today)
+            .await?
+            .remove(symbol)
+            .map_or(Figure::missing(Gap::InsufficientHistory), |m| {
+                m.liquidity_short
+            });
+    }
+    Ok((close, liquidity))
 }
 
 /// As datas ex dos proventos com valor (o cache do Yahoo); `None`: nunca lido.
