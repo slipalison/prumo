@@ -14,6 +14,9 @@ import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
 import { BASKET_ANCHOR, boardClassesLine, boardOutsideLine } from "./basketStory";
+
+/** A seção do sob medida: a âncora é um botão (o hash é a rota da tela). */
+const MIX_ANCHOR = "estrategias-mix";
 import { ClassShareChips, type ShareClass } from "./ClassShareChips";
 import { COPY } from "./strategyCopy";
 import {
@@ -355,9 +358,9 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                     )}
                     {entry.custom && (
                       <span className="paths-table__custom">
-                        <a className="link-btn" href="#estrategias-mix">
+                        <button type="button" className="link-btn" onClick={() => jumpTo(MIX_ANCHOR)}>
                           Editar divisão
-                        </a>
+                        </button>
                         <button type="button" className="link-btn" onClick={() => onMix(null)} aria-label={`Tirar do quadro: ${pathName(entry.params)}`}>
                           Tirar
                         </button>
@@ -439,7 +442,7 @@ function MixBuilder({ classes, mix, onMix }: Readonly<{ classes: ShareClass[]; m
   const problem = sharesProblem(draft, "board");
   if (classes.length < 2) return null;
   return (
-    <section id="estrategias-mix" className="mix-builder" aria-labelledby="estrategias-mix-title">
+    <section id={MIX_ANCHOR} className="mix-builder" aria-labelledby="estrategias-mix-title" tabIndex={-1}>
       <h3 id="estrategias-mix-title" className="mix-builder__title">
         {COPY.mix.title}
       </h3>

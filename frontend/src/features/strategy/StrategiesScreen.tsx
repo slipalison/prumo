@@ -14,6 +14,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { listedName, objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { DeadlineField } from "../objectives/DeadlineField";
@@ -204,6 +205,8 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
 
 /** Os avisos de ativo que a tabela "De onde vem o rendimento" explica, com o link para ela. */
 const LINKED_NOTICES = new Set(["stopped", "never_paid", "insufficient_history"]);
+/** A seção "De onde vem o rendimento": a âncora é um botão (o hash é a rota da tela). */
+const YIELD_ANCHOR = "estrategias-rendimento";
 
 type ViewsProps = {
   data: StrategiesResponse;
@@ -230,7 +233,11 @@ function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonl
                 {LINKED_NOTICES.has(notice.code) && (
                   <>
                     {" "}
-                    Veja <a href="#estrategias-rendimento">De onde vem o rendimento</a>, abaixo.
+                    Veja{" "}
+                    <button type="button" className="link-btn" onClick={() => jumpTo(YIELD_ANCHOR)}>
+                      De onde vem o rendimento
+                    </button>
+                    , abaixo.
                   </>
                 )}
               </span>
@@ -242,7 +249,7 @@ function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonl
       {data.deadline_passed && data.deadline && <p className="strategies__no-deadline">{COPY.states.deadlinePassed(data.deadline)}</p>}
       <PathsBoard key={data.objective_id} data={data} mix={mix} onMix={onMix} objectiveName={name} />
       <GoalMultiples data={data} />
-      <div id="estrategias-rendimento">
+      <div id={YIELD_ANCHOR} tabIndex={-1}>
         <YieldSources data={data} />
       </div>
       {income && (
