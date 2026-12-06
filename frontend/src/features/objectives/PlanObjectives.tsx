@@ -1,3 +1,5 @@
+import { useBenchmarkObjectives } from "../../api/benchmarkQueries";
+import type { BenchmarkEffect, BenchmarkObjective } from "../../api/benchmarkTypes";
 import { useObjectiveImpact, useObjectives } from "../../api/objectivesQueries";
 import type { ImpactEntry, Objective } from "../../api/objectivesTypes";
 import type { ObjectiveEffect } from "../../api/strategyTypes";
@@ -8,6 +10,7 @@ import { formatPercent } from "../../lib/format";
 import { assumptionLines, formatMonth, listedName, objectiveName, projectionText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { effectLines, progressOf, receivedLine } from "../strategy/strategyStory";
+import { benchmarkName, effectLines as benchmarkLines, todayIso } from "./benchmarkStory";
 
 /**
  * O que este aporte faz com os objetivos, abaixo do resultado do plano: o
@@ -21,9 +24,10 @@ export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
   // inclusive); o de antes, não: aí vale o `/objectives/impact` de sempre.
   const effects = plan.objective_effects ?? null;
   const impact = useObjectiveImpact(effects ? [] : items);
-  if (effects) return <EffectsPanel effects={effects} chosen={plan.strategy?.objective_id ?? null} />;
+  if (effects) return <EffectsPanel effects={effects} benchmarks={plan.benchmark_effects ?? []} chosen={plan.strategy?.objective_id ?? null} />;
   const entries = impact.data?.objectives ?? [];
-  if (entries.length === 0) return null;
+  const benchmarks = plan.benchmark_effects ?? [];
+  if (entries.length + benchmarks.length === 0) return null;
 
   return (
     <Panel
@@ -41,6 +45,7 @@ export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
         {entries.map((entry) => (
           <Entry key={entry.id} entry={entry} />
         ))}
+        <BenchmarkEffectItems effects={benchmarks} />
       </ul>
     </Panel>
   );
@@ -99,13 +104,15 @@ function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
 }
 
 const INFO =
-  "A data é a do cenário base, uma conta com as premissas de cada objetivo (todas, com o pessimista e o otimista, em Planejar › Objetivos), em reais de hoje, com a leitura em reais da época ao lado. Na renda, a média de até 5 anos do que cada ativo pagou, com os 12 meses ao lado. É um cenário, não uma promessa.";
+  "A data é a do cenário base, uma conta com as premissas de cada objetivo (todas, com o pessimista e o otimista, em Planejar › Objetivos), em reais de hoje, com a leitura em reais da época ao lado. Na renda, a média de até 5 anos do que cada ativo pagou, com os 12 meses ao lado. Nos objetivos de índice, o aporte só muda a fatia em Renda Fixa e, com ela, a conta de empate. É um cenário, não uma promessa.";
 
 /** "Seus objetivos" pelo `objective_effects`: todos os ativos, o do aporte primeiro e com o rótulo. */
-function EffectsPanel({ effects, chosen }: Readonly<{ effects: ObjectiveEffect[]; chosen: string | null }>) {
+type EffectsPanelProps = { effects: ObjectiveEffect[]; benchmarks: BenchmarkEffect[]; chosen: string | null };
+
+function EffectsPanel({ effects, benchmarks, chosen }: Readonly<EffectsPanelProps>) {
   const money = useMoney();
   const objectives = useObjectives().data?.objectives ?? [];
-  if (effects.length === 0) return null;
+  if (effects.length + benchmarks.length === 0) return null;
   const ordered = chosen ? [...effects.filter((e) => e.objective_id === chosen), ...effects.filter((e) => e.objective_id !== chosen)] : effects;
   const listed = ordered.map((e) => ({ ...e, id: e.objective_id }));
   return (
@@ -130,6 +137,7 @@ function EffectsPanel({ effects, chosen }: Readonly<{ effects: ObjectiveEffect[]
             objective={objectives.find((o) => o.id === effect.objective_id) ?? null}
           />
         ))}
+        <BenchmarkEffectItems effects={benchmarks} />
       </ul>
     </Panel>
   );
@@ -167,6 +175,38 @@ function EffectItem({ effect, name, chosen, objective }: Readonly<EffectItemProp
       </div>
       <div className="plan-objectives__lines">
         {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+/** Os objetivos de índice em "Seus objetivos", com o placar de cada um (a lista de `/benchmark-objectives`). */
+function BenchmarkEffectItems({ effects }: Readonly<{ effects: BenchmarkEffect[] }>) {
+  const indexes = useBenchmarkObjectives(effects.length > 0).data?.objectives ?? [];
+  return (
+    <>
+      {effects.map((effect) => (
+        <BenchmarkEffectItem key={effect.objective_id} effect={effect} objective={indexes.find((o) => o.id === effect.objective_id)} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Um objetivo de índice em "Seus objetivos", depois dos outros e sem barra
+ * (não há percentual): o aporte não muda o placar; muda a fatia em Renda Fixa
+ * e, com ela, a conta de empate (telas-e § 5). Nunca é "Objetivo deste aporte".
+ */
+function BenchmarkEffectItem({ effect, objective }: Readonly<{ effect: BenchmarkEffect; objective: BenchmarkObjective | undefined }>) {
+  return (
+    <li className="plan-objectives__item">
+      <div className="plan-objectives__head">
+        <strong className="plan-objectives__name">{benchmarkName(effect)}</strong>
+      </div>
+      <div className="plan-objectives__lines">
+        {benchmarkLines(effect, objective, todayIso()).map((line) => (
           <p key={line}>{line}</p>
         ))}
       </div>

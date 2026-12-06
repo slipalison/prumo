@@ -19,6 +19,8 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { formatPercent, parseDecimal } from "../../lib/format";
 import { formatPoints, inflationSourceText, objectiveName, percentToField, returnDefaultText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { BenchmarkForm } from "./BenchmarkForm";
+import { BENCHMARK_SHEET_DESCRIPTION } from "./benchmarkStory";
 import { currentMonth, deadlineError } from "./needStory";
 
 /** As taxas que a folha aceita, em % ao ano (os mesmos limites do servidor). */
@@ -153,6 +155,31 @@ function SheetDeadline({ id, value, error, onChange, onBlur }: Readonly<SheetDea
   );
 }
 
+/** O que a folha mede: os três tipos de valor e renda, mais "ganhar de um índice" (outra tabela, outra forma). */
+type SheetKind = ObjectiveKind | "benchmark";
+
+type KindFieldProps = { id: string; kind: SheetKind; onChange: (kind: SheetKind) => void; hasIncomeGoal: boolean };
+
+/** "O que medir": o primeiro campo da folha nova. */
+function KindField({ id, kind, onChange, hasIncomeGoal }: Readonly<KindFieldProps>) {
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field__label">
+        O que medir
+      </label>
+      <select id={id} className="text-input" value={kind} onChange={(event) => onChange(event.target.value as SheetKind)}>
+        <option value="net_worth">Patrimônio total</option>
+        <option value="class_value">Valor numa classe</option>
+        <option value="monthly_income">Renda mensal</option>
+        <option value="benchmark">Ganhar de um índice</option>
+      </select>
+      {kind === "monthly_income" && hasIncomeGoal && (
+        <p className="field__hint">Você já tem meta de renda: esta vira mais um degrau, e cada uma mostra o quanto falta para ela.</p>
+      )}
+    </div>
+  );
+}
+
 export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGoal }: Readonly<ObjectiveSheetProps>) {
   const ids = {
     kind: useId(),
@@ -167,7 +194,8 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     rate: useId(),
   };
   const editing = objective !== null;
-  const [kind, setKind] = useState<ObjectiveKind>("net_worth");
+  const [sheetKind, setKind] = useState<SheetKind>("net_worth");
+  const kind: ObjectiveKind = sheetKind === "benchmark" ? "net_worth" : sheetKind;
   const [assetClass, setAssetClass] = useState<AssetClass>("br_reits");
   const [mode, setMode] = useState<IncomeMode>("average");
   const [target, setTarget] = useState(0);
@@ -246,6 +274,17 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
     create.mutate(createBody(form, values), done("Objetivo criado."));
   };
 
+  if (!editing && sheetKind === "benchmark") {
+    return (
+      <Sheet open={open} onClose={onClose} title="Novo objetivo" description={BENCHMARK_SHEET_DESCRIPTION}>
+        <div className="asset-form">
+          <KindField id={ids.kind} kind={sheetKind} onChange={setKind} hasIncomeGoal={hasIncomeGoal} />
+        </div>
+        <BenchmarkForm objective={null} onDone={onClose} />
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet
       open={open}
@@ -261,24 +300,7 @@ export function ObjectiveSheet({ open, onClose, objective, defaults, hasIncomeGo
           </p>
         ) : (
           <>
-            <div className="field">
-              <label htmlFor={ids.kind} className="field__label">
-                O que medir
-              </label>
-              <select
-                id={ids.kind}
-                className="text-input"
-                value={kind}
-                onChange={(event) => setKind(event.target.value as ObjectiveKind)}
-              >
-                <option value="net_worth">Patrimônio total</option>
-                <option value="class_value">Valor numa classe</option>
-                <option value="monthly_income">Renda mensal</option>
-              </select>
-              {kind === "monthly_income" && hasIncomeGoal && (
-                <p className="field__hint">Você já tem meta de renda: esta vira mais um degrau, e cada uma mostra o quanto falta para ela.</p>
-              )}
-            </div>
+            <KindField id={ids.kind} kind={sheetKind} onChange={setKind} hasIncomeGoal={hasIncomeGoal} />
             {kind === "class_value" && (
               <div className="field">
                 <label htmlFor={ids.class} className="field__label">

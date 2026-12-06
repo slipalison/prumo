@@ -23,6 +23,7 @@ import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
+import { demoBenchmarkHandlers, withBenchmarkEffects } from "./demoBenchmarks";
 import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
 import { demoResults } from "../test/resultsHandlers";
@@ -616,7 +617,7 @@ export const demoHandlers: HttpHandler[] = [
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {
     const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
-    return HttpResponse.json(demoPlanWithStrategy(demoPlan(amount), strategy));
+    return HttpResponse.json(withBenchmarkEffects(demoPlanWithStrategy(demoPlan(amount), strategy)));
   }),
   http.post("/api/v1/plans/paths", async ({ request }) => {
     const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
@@ -646,6 +647,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
   // Antes dos objetivos de sempre: a lista leva o caminho escolhido em Estratégias.
   ...demoStrategiesHandlers,
+  ...demoBenchmarkHandlers,
   demoObjectivesHandler,
   demoNeedHandler,
   sampleProjectionHandler,
