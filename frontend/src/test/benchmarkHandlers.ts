@@ -41,6 +41,7 @@ export function sampleWindow(overrides: Partial<BenchmarkWindow> = {}): Benchmar
     portfolio_return_percent: 11.2,
     index_return_percent: 12.42,
     index_as_of: "2026-12-04",
+    cut_to_index: false,
     target_return_percent: 13.65,
     excess_percent: -2.1557,
     excess_annual_percent: null,
@@ -64,6 +65,7 @@ export function emptyWindow(window: BenchmarkWindowKey, state: BenchmarkWindow["
     portfolio_return_percent: null,
     index_return_percent: null,
     index_as_of: null,
+    cut_to_index: false,
     target_return_percent: null,
     excess_percent: null,
     excess_annual_percent: null,
@@ -232,7 +234,10 @@ export function fakeBenchmarks(initial: BenchmarkObjective[], others: Record<str
       const list = listOf(request);
       const current = list.find((o) => o.id === params.id);
       if (!current) return new HttpResponse(null, { status: 404 });
-      const next: BenchmarkObjective = { ...current, ...body, index_label: BENCHMARK_LABELS[body.index_code ?? current.index_code] };
+      const merged: BenchmarkObjective = { ...current, ...body, index_label: BENCHMARK_LABELS[body.index_code ?? current.index_code] };
+      // Como o servidor: trocar o alvo apaga a conquista; o mesmo alvo a deixa.
+      const same = (["index_code", "rule", "value", "main_window"] as const).every((key) => merged[key] === current[key]);
+      const next: BenchmarkObjective = same ? merged : { ...merged, status: "active", achieved_at: null, achievement: null };
       setList(request, list.map((o) => (o.id === current.id ? next : o)));
       return HttpResponse.json(next);
     }),

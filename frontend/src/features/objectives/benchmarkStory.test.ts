@@ -125,6 +125,10 @@ describe("o placar de uma janela", () => {
     const ipca = sampleBenchmark({ index_code: "ipca", rule: "spread", value: 6 });
     expect(story.indexAsOfText(ipca, sampleWindow({ index_as_of: "2026-10-31" }))).toBe("IPCA publicado até out/2026: a janela do índice vai até 31/10/2026.");
     expect(story.indexAsOfText(ipca, emptyWindow("12m", "short"))).toBeNull();
+    // E-2: a janela parou no último IPCA publicado, dos dois lados.
+    expect(story.indexAsOfText(ipca, sampleWindow({ to: "2026-10-31", index_as_of: "2026-10-31", cut_to_index: true }))).toBe(
+      "IPCA publicado até out/2026: carteira e índice param em 31/10/2026.",
+    );
   });
 });
 
@@ -198,10 +202,10 @@ describe("daqui para frente", () => {
     const b = sampleBreakEven();
     expect(story.fixedRateText(b, 12.6)).toBe("100% do CDI (+12,60%)");
     expect(story.fixedRateText(b, null)).toBe("12,60% ao ano (+12,60%)");
-    expect(story.breakEvenText(objective, b, 12.6)).toBe("Com 40,0% em Renda Fixa rendendo 100% do CDI (+12,60%), o resto precisa render +14,83% em 12 meses para empatar.");
+    expect(story.breakEvenText(objective, b, 12.6)).toBe("Com 40,0% em Renda Fixa rendendo 100% do CDI (+12,60%), o resto (tudo fora da Renda Fixa, Treasuries incluídos) precisa render +14,83% em 12 meses para empatar.");
     expect(story.breakEvenEquation(objective, b)).toBe("40,0% × +12,60% + 60,0% × +14,83% = +13,94% (110% do CDI pelo Focus)");
     expect(story.breakEvenTitle(objective, b, 12.6)).toBe(
-      "Com 40,0% em Renda Fixa a 100% do CDI, o resto da carteira precisa render +14,83% em 12 meses para empatar com 110% do CDI",
+      "Com 40,0% em Renda Fixa a 100% do CDI, o resto da carteira (Treasuries incluídos) precisa render +14,83% em 12 meses para empatar com 110% do CDI",
     );
     const noPath = sampleBreakEven({ reason: "no_forward_path", rest_needed_percent: null, target_12m_percent: null });
     expect(story.breakEvenGap(ibov(), noPath)).toMatch(/^Não há conta para frente contra o Ibovespa/);
@@ -259,7 +263,7 @@ describe("a frequência histórica", () => {
 });
 
 describe("a conquista", () => {
-  const achievement = { at: "2026-09-01", from: "2023-09-01", to: "2026-09-01", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.85 };
+  const achievement = { at: "2026-09-01", index_code: "cdi" as const, index_label: "CDI", rule: "percent_of" as const, value: 110, window: "12m" as const, from: "2023-09-01", to: "2026-09-01", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.85 };
   const objective = sampleBenchmark({ status: "achieved", achieved_at: "2026-09-01", achievement });
 
   it("naquele dia e hoje", () => {
@@ -277,6 +281,19 @@ describe("a conquista", () => {
     expect(story.conquestNow(sampleBenchmark({ windows: [sampleWindow({ verdict: "tie" })] }), TODAY).result).toBe("empate");
     expect(story.conquestNow(sampleBenchmark({ windows: [emptyWindow("12m", "no_series")] }), TODAY).result).toBe("Sem placar ainda: a carteira não tem histórico de cota.");
     expect(story.conquestNow(sampleBenchmark({ windows: [] }), TODAY).result).toBe("Sem placar hoje.");
+    expect(story.conquestWhen(objective)).toBe(" no fechamento de set/2026");
+    expect(story.conquestWhen(sampleBenchmark())).toBe("");
+  });
+
+  it("o cartão escreve o alvo guardado naquele dia, não o de agora (E-1)", () => {
+    const stored = { ...achievement, index_code: "ipca" as const, index_label: "IPCA", rule: "spread" as const, value: 6, window: "36m" as const };
+    const changed = sampleBenchmark({ status: "achieved", achievement: stored });
+    expect(story.achievedGoal(changed)).toEqual({ index_code: "ipca", rule: "spread", value: 6 });
+    expect(story.benchmarkName(story.achievedGoal(changed))).toBe("Ganhar do IPCA + 6% ao ano");
+    const then = story.conquestThen(changed);
+    expect(then?.period).toBe("36 meses, de 01/09/2023 a 01/09/2026");
+    expect(then?.rows[1]?.label).toBe("IPCA + 6% ao ano");
+    expect(story.achievedGoal(sampleBenchmark())).toMatchObject({ index_code: "cdi", value: 110 });
   });
 });
 

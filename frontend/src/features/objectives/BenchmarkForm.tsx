@@ -93,6 +93,12 @@ export function BenchmarkForm({ objective, onDone }: Readonly<BenchmarkFormProps
         <p className="objective-form__fixed">
           <strong>{benchmarkName(objective)}</strong>
           <span className="field__hint"> O índice e a regra não mudam. Para trocar, crie outro objetivo.</span>
+          {objective.achievement && (
+            <span className="field__hint">
+              {" "}
+              Trocar o valor ou a janela apaga a conquista: o objetivo volta para em andamento e é apurado de novo no fechamento do mês.
+            </span>
+          )}
         </p>
       ) : (
         <>
@@ -163,7 +169,7 @@ export function BenchmarkForm({ objective, onDone }: Readonly<BenchmarkFormProps
               : "Composta, como nos títulos atrelados: IPCA + 6% ao ano é (1 + IPCA) × 1,06 em um ano."}
           </span>
         )}
-        {repeated && target && <span className="field__hint benchmark-form__note">Você já acompanha {target}.</span>}
+        {repeated && target && <span className="field__hint">Você já acompanha {target}.</span>}
       </div>
 
       <div className="field">
@@ -180,7 +186,7 @@ export function BenchmarkForm({ objective, onDone }: Readonly<BenchmarkFormProps
         <span id={`${ids.window}-hint`} className="field__hint">
           A janela do título e da conquista. As outras cinco aparecem sempre ao lado.
         </span>
-        {warning && <span className="field__hint benchmark-form__note">{warning}</span>}
+        {warning && <span className="field__hint">{warning}</span>}
       </div>
 
       {target && (

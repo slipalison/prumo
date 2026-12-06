@@ -379,7 +379,7 @@ function ForwardPanel({ objective, breakEven, cdi12m, ofCdi, onRate, surveyDate 
     <Panel
       title={breakEvenTitle(objective, breakEven, cdi12m)}
       subtitle={<><Term id="conta-empate">Conta de empate</Term> e <Term id="retorno-empatar">retorno para empatar</Term>, nos próximos 12 meses</>}
-      info={`Premissas: ${premise}; a taxa da Renda Fixa (padrão 100% do CDI, ou a sua); a fatia em Renda Fixa de hoje. O resto = (alvo − fatia × taxa) ÷ (1 − fatia). Fora da conta: IR, custos, a Renda Fixa não render a taxa e o futuro das outras classes.`}
+      info={`Premissas: ${premise}; a taxa da Renda Fixa (padrão 100% do CDI, ou a sua); a fatia em Renda Fixa de hoje, só a classe Renda Fixa (Treasuries, a Renda Fixa Internacional, ficam no resto: a taxa em CDI não serve para título em dólar). O resto = (alvo − fatia × taxa) ÷ (1 − fatia). Fora da conta: IR, custos, a Renda Fixa não render a taxa e o futuro das outras classes.`}
     >
       {!gap && <RateField cdi12m={cdi12m} ofCdi={ofCdi} onChange={onRate} />}
       <p className="benchmark-band__forward">{breakEvenText(objective, breakEven, cdi12m)}</p>
@@ -408,7 +408,7 @@ function ForwardPanel({ objective, breakEven, cdi12m, ofCdi, onRate, surveyDate 
       )}
       <HowToRead
         yours={!gap && rest !== null ? `De cada R$ 100,00 fora da Renda Fixa, a conta pede R$ ${formatPercent(100 + rest, 2).replace("%", "")} daqui a 12 meses.` : undefined}
-        measures="Quanto o resto teria de render para a carteira igualar a régua em 12 meses."
+        measures="Quanto o resto (tudo fora da classe Renda Fixa, Treasuries incluídos) teria de render para a carteira igualar a régua em 12 meses."
         scale="Mais Renda Fixa ou taxa maior nela muda o que sobra para o resto. É aritmética sobre premissas, não uma previsão."
       />
     </Panel>

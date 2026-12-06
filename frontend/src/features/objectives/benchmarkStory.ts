@@ -114,6 +114,12 @@ export function benchmarkName(objective: Target): string {
   return `Ganhar ${ofTarget(objective)}`;
 }
 
+/** O alvo da conquista (o guardado naquele dia) ou, sem conquista, o de agora. */
+export function achievedGoal(objective: BenchmarkObjective): Target {
+  const a = objective.achievement;
+  return a ? { index_code: a.index_code, rule: a.rule, value: a.value } : objective;
+}
+
 export function mainWindow(objective: BenchmarkObjective): BenchmarkWindow | undefined {
   return objective.windows.find((w) => w.window === objective.main_window);
 }
@@ -233,8 +239,11 @@ export function periodText(w: BenchmarkWindow): string {
   return `de ${isoDay(w.from, true)} a ${isoDay(w.to, true)}`;
 }
 
-/** O índice atrasado (o IPCA sai um mês depois): "IPCA publicado até out/2026: a janela vai até 31/10/2026." */
+/** O índice atrasado (o IPCA sai um mês depois): a janela parou nele, dos dois lados. */
 export function indexAsOfText(objective: BenchmarkObjective, w: BenchmarkWindow): string | null {
+  if (w.state === "scored" && w.cut_to_index && w.to) {
+    return `${indexLabel(objective.index_code)} publicado até ${isoMonthLabel(w.to)}: carteira e índice param em ${isoDay(w.to, true)}.`;
+  }
   // O CDI de hoje só sai amanhã: um dia de atraso é o normal e não ganha aviso; o IPCA, um mês.
   if (w.state !== "scored" || !w.index_as_of || !w.to || w.index_as_of >= addDays(w.to, -7)) return null;
   return `${indexLabel(objective.index_code)} publicado até ${isoMonthLabel(w.index_as_of)}: a janela do índice vai até ${isoDay(w.index_as_of, true)}.`;
@@ -335,7 +344,7 @@ export function breakEvenGap(objective: Target, b: BenchmarkBreakEven): string |
 export function breakEvenText(objective: Target, b: BenchmarkBreakEven, cdi12m: number | null): string {
   const gap = breakEvenGap(objective, b);
   if (gap) return gap;
-  return `Com ${formatPercent(b.fixed_share_percent, 1)} em Renda Fixa rendendo ${fixedRateText(b, cdi12m)}, o resto precisa render ${formatSignedPercent(b.rest_needed_percent ?? 0, 2)} em 12 meses para empatar.`;
+  return `Com ${formatPercent(b.fixed_share_percent, 1)} em Renda Fixa rendendo ${fixedRateText(b, cdi12m)}, o resto (tudo fora da Renda Fixa, Treasuries incluídos) precisa render ${formatSignedPercent(b.rest_needed_percent ?? 0, 2)} em 12 meses para empatar.`;
 }
 
 /** A conta à vista, numa linha só: "35,0% × +12,00% + 65,0% × +13,92% = +13,25% (110% do CDI pelo Focus)". */
@@ -348,7 +357,7 @@ export function breakEvenEquation(objective: Target, b: BenchmarkBreakEven): str
 /** O título-conclusão do painel da conta de empate. */
 export function breakEvenTitle(objective: Target, b: BenchmarkBreakEven, cdi12m: number | null): string {
   if (breakEvenGap(objective, b)) return "Daqui para frente";
-  return `Com ${formatPercent(b.fixed_share_percent, 1)} em Renda Fixa a ${fixedRateText(b, cdi12m).replace(/ \(.*\)$/, "")}, o resto da carteira precisa render ${formatSignedPercent(b.rest_needed_percent ?? 0, 2)} em 12 meses para empatar com ${theTarget(objective)}`;
+  return `Com ${formatPercent(b.fixed_share_percent, 1)} em Renda Fixa a ${fixedRateText(b, cdi12m).replace(/ \(.*\)$/, "")}, o resto da carteira (Treasuries incluídos) precisa render ${formatSignedPercent(b.rest_needed_percent ?? 0, 2)} em 12 meses para empatar com ${theTarget(objective)}`;
 }
 
 /** O título-conclusão do placar por janela: "Acima de 110% do CDI em 2 das 5 janelas com placar; abaixo nos últimos 12 meses (−2,16%)". */
@@ -435,13 +444,19 @@ export function conquestThen(objective: BenchmarkObjective): ConquestColumn | nu
   if (!a) return null;
   return {
     heading: "Naquele dia",
-    period: `${windowLabel(objective.main_window)}, de ${isoDay(a.from, true)} a ${isoDay(a.to, true)}`,
+    period: `${windowLabel(a.window)}, de ${isoDay(a.from, true)} a ${isoDay(a.to, true)}`,
     rows: [
       { id: "portfolio", label: "Carteira", value: formatSignedPercent(a.portfolio_return_percent, 2) },
-      { id: "target", label: objectiveTarget(objective), value: formatSignedPercent(a.target_return_percent, 2) },
+      { id: "target", label: objectiveTarget(achievedGoal(objective)), value: formatSignedPercent(a.target_return_percent, 2) },
     ],
     result: `${formatPercent(Math.abs(a.excess_percent), 2)} acima`,
   };
+}
+
+/** "conquistado no fechamento de nov/2026": a conquista é sempre de um fim de mês fechado. */
+export function conquestWhen(objective: BenchmarkObjective): string {
+  const a = objective.achievement;
+  return a ? ` no fechamento de ${isoMonthLabel(a.to)}` : "";
 }
 
 export function conquestNow(objective: BenchmarkObjective, today: string): ConquestColumn {

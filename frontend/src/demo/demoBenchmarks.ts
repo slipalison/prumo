@@ -7,7 +7,7 @@ import { SECOND_PORTFOLIO_ID } from "../test/scope";
  * Ganhar de um índice na demonstração: os estados de borda à vista (telas-e).
  * Na carteira 1 ("Aposentadoria"): 110% do CDI abaixo nos 12 meses (com o
  * empate desde o começo e os 60 meses ainda por fechar), IPCA + 6% conquistado
- * (e abaixo hoje), o Ibovespa com a carteira e o índice negativos, e o S&P 500
+ * (e abaixo hoje, com o placar parado no último IPCA publicado), o Ibovespa com a carteira e o índice negativos, e o S&P 500
  * em reais sem dado desde o começo da carteira. Na carteira 2 ("Reserva"), a
  * carteira nova de 8 meses e a carteira-sombra esgotada. Tudo FICTÍCIO.
  */
@@ -23,15 +23,15 @@ function ipcaObjective(): BenchmarkObjective {
     value: 6,
     main_window: "36m",
     status: "achieved",
-    achieved_at: "2026-09-02T22:10:00Z",
-    achievement: { at: "2026-09-02T22:10:00Z", from: "2023-09-01", to: "2026-09-01", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.8535 },
+    achieved_at: "2026-09-11T22:10:00Z",
+    achievement: { at: "2026-09-11T22:10:00Z", index_code: "ipca", index_label: "IPCA", rule: "spread", value: 6, window: "36m", from: "2023-08-31", to: "2026-08-31", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.8535 },
     windows: [
-      sampleWindow({ index_return_percent: 4.6, index_as_of: "2026-10-31", target_return_percent: 10.88, excess_percent: 0.2886, percent_of_index: null, verdict: "above", catch_up_12m_percent: 10.24, shadow: { start_value: 100_000, value: 136_020, market_value: 136_408.39, difference: 388.39, exhausted_on: null } }),
-      sampleWindow({ window: "24m", asked_from: "2024-12-06", from: "2024-12-05", days: 730, portfolio_return_percent: 26.1, index_return_percent: 9.4, index_as_of: "2026-10-31", target_return_percent: 22.9, excess_percent: 2.6037, excess_annual_percent: 1.2933, percent_of_index: null, verdict: "above", catch_up_12m_percent: 7.62, shadow: { start_value: 80_000, value: 137_100, market_value: 139_900, difference: 2_800, exhausted_on: null } }),
-      sampleWindow({ window: "36m", asked_from: "2023-12-06", from: "2023-12-05", days: 1096, portfolio_return_percent: 34.6, index_return_percent: 14.9, index_as_of: "2026-10-31", target_return_percent: 36.85, excess_percent: -1.6441, excess_annual_percent: -0.5511, percent_of_index: null, verdict: "below", catch_up_12m_percent: 12.38, shadow: { start_value: 60_000, value: 141_850, market_value: 139_400, difference: -2_450, exhausted_on: null } }),
+      sampleWindow({ asked_from: "2025-10-31", from: "2025-10-31", to: "2026-10-31", cut_to_index: true, index_return_percent: 4.6, index_as_of: "2026-10-31", target_return_percent: 10.88, excess_percent: 0.2886, percent_of_index: null, verdict: "above", catch_up_12m_percent: 10.24, shadow: { start_value: 100_000, value: 136_020, market_value: 136_408.39, difference: 388.39, exhausted_on: null } }),
+      sampleWindow({ window: "24m", asked_from: "2024-10-31", from: "2024-10-31", to: "2026-10-31", cut_to_index: true, days: 730, portfolio_return_percent: 26.1, index_return_percent: 9.4, index_as_of: "2026-10-31", target_return_percent: 22.9, excess_percent: 2.6037, excess_annual_percent: 1.2933, percent_of_index: null, verdict: "above", catch_up_12m_percent: 7.62, shadow: { start_value: 80_000, value: 137_100, market_value: 139_900, difference: 2_800, exhausted_on: null } }),
+      sampleWindow({ window: "36m", asked_from: "2023-10-31", from: "2023-10-31", to: "2026-10-31", cut_to_index: true, days: 1096, portfolio_return_percent: 34.6, index_return_percent: 14.9, index_as_of: "2026-10-31", target_return_percent: 36.85, excess_percent: -1.6441, excess_annual_percent: -0.5511, percent_of_index: null, verdict: "below", catch_up_12m_percent: 12.38, shadow: { start_value: 60_000, value: 141_850, market_value: 139_400, difference: -2_450, exhausted_on: null } }),
       emptyWindow("60m", "short", "2021-12-06"),
-      sampleWindow({ window: "since_start", asked_from: "2023-03-10", from: "2023-03-10", days: 1366, portfolio_return_percent: 55.2, index_return_percent: 17.8, index_as_of: "2026-10-31", target_return_percent: 47.2, excess_percent: 5.4348, excess_annual_percent: 1.4219, percent_of_index: null, verdict: "above", catch_up_12m_percent: 4.86, shadow: { start_value: 20_000, value: 131_900, market_value: 136_408.39, difference: 4_508.39, exhausted_on: null } }),
-      sampleWindow({ window: "since_created", asked_from: "2026-06-01", from: "2026-06-01", days: 187, portfolio_return_percent: 5.9, index_return_percent: 2.2, index_as_of: "2026-10-31", target_return_percent: 5.24, excess_percent: 0.6271, percent_of_index: null, verdict: "above", catch_up_12m_percent: 9.85, shadow: { start_value: 120_000, value: 135_600, market_value: 136_408.39, difference: 808.39, exhausted_on: null } }),
+      sampleWindow({ window: "since_start", asked_from: "2023-03-10", from: "2023-03-10", to: "2026-10-31", cut_to_index: true, days: 1331, portfolio_return_percent: 55.2, index_return_percent: 17.8, index_as_of: "2026-10-31", target_return_percent: 47.2, excess_percent: 5.4348, excess_annual_percent: 1.4219, percent_of_index: null, verdict: "above", catch_up_12m_percent: 4.86, shadow: { start_value: 20_000, value: 131_900, market_value: 136_408.39, difference: 4_508.39, exhausted_on: null } }),
+      sampleWindow({ window: "since_created", asked_from: "2026-06-01", from: "2026-06-01", to: "2026-10-31", cut_to_index: true, days: 152, portfolio_return_percent: 5.9, index_return_percent: 2.2, index_as_of: "2026-10-31", target_return_percent: 5.24, excess_percent: 0.6271, percent_of_index: null, verdict: "above", catch_up_12m_percent: 9.85, shadow: { start_value: 120_000, value: 135_600, market_value: 136_408.39, difference: 808.39, exhausted_on: null } }),
     ],
     break_even: sampleBreakEven({ target_12m_percent: IPCA_FORWARD, rest_needed_percent: 9.2633 }),
   });

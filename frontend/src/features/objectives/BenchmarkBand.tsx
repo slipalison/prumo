@@ -14,6 +14,7 @@ import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import {
+  achievedGoal,
   BASE_TEXT,
   benchmarkName,
   breakEvenEquation,
@@ -21,6 +22,7 @@ import {
   breakEvenText,
   catchUpText,
   conquestNow,
+  conquestWhen,
   conquestThen,
   indexAsOfText,
   indexLabel,
@@ -411,7 +413,8 @@ type ConquestProps = {
 
 /** A conquista de um objetivo de índice: o dia em que a janela principal ficou acima, e o placar de hoje ao lado (telas-e § 3). */
 export function BenchmarkConquestCard({ objective, all, onEdit, index, today }: Readonly<ConquestProps>) {
-  const name = benchmarkName(objective);
+  const goal = achievedGoal(objective);
+  const name = benchmarkName(goal);
   const fresh = useFirstSight(`benchmark:${objective.id}`);
   const then = conquestThen(objective);
   const next = nextStep(objective, all);
@@ -426,8 +429,8 @@ export function BenchmarkConquestCard({ objective, all, onEdit, index, today }: 
             <div>
               <h3 className="objective-card__name">{name}</h3>
               <p className="conquest__target">
-                Alvo de <strong>{objectiveTarget(objective)}</strong> conquistado
-                {objective.achievement ? ` em ${isoDay(objective.achievement.to, true)}` : ""}
+                Alvo de <strong>{objectiveTarget(goal)}</strong> conquistado
+                {conquestWhen(objective)}
               </p>
             </div>
           </div>

@@ -48,6 +48,8 @@ export type BenchmarkWindow = {
   index_return_percent: number | null;
   /** Até quando o índice estava publicado (o IPCA sai um mês depois). */
   index_as_of: string | null;
+  /** A janela para no último dia com índice publicado (IPCA): carteira, índice e alvo na mesma data, antes de hoje. */
+  cut_to_index: boolean;
   target_return_percent: number | null;
   excess_percent: number | null;
   /** Só em janela de mais de 365 dias. */
@@ -63,6 +65,7 @@ export type BenchmarkWindow = {
 export type BenchmarkBreakEven = {
   /** O alvo dos próximos 12 meses pelo caminho do Focus. */
   target_12m_percent: number | null;
+  /** Só a classe Renda Fixa; Treasuries e o resto ficam em `rest_needed_percent`. */
   fixed_share_percent: number;
   /** O que a renda fixa rende por premissa (padrão: 100% do CDI do Focus). */
   fixed_rate_percent: number | null;
@@ -74,8 +77,14 @@ export type BenchmarkBreakEven = {
   reason: "no_forward_path" | "no_forward_cdi" | null;
 };
 
+/** A conquista: o primeiro fim de mês fechado acima do alvo, com o alvo daquele dia. */
 export type BenchmarkAchievement = {
   at: string;
+  index_code: BenchmarkIndex;
+  index_label: string;
+  rule: BenchmarkRule;
+  value: number;
+  window: BenchmarkWindowKey;
   from: string;
   to: string;
   portfolio_return_percent: number;

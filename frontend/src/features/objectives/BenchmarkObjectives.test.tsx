@@ -17,7 +17,7 @@ import { server } from "../../test/server";
  * Estratégias. Os números vêm do exemplo de benchmarkHandlers.
  */
 
-const achievement = { at: "2026-09-01", from: "2023-09-01", to: "2026-09-01", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.85 };
+const achievement = { at: "2026-09-01", index_code: "ipca" as const, index_label: "IPCA", rule: "spread" as const, value: 6, window: "36m" as const, from: "2023-08-31", to: "2026-08-31", portfolio_return_percent: 41.8, target_return_percent: 40.6, excess_percent: 0.85 };
 
 function ipcaAchieved(): BenchmarkObjective {
   return sampleBenchmark({
@@ -71,6 +71,22 @@ describe("Ganhar de um índice em Objetivos", () => {
     expect(within(card).getByText("Hoje")).toBeInTheDocument();
     expect(within(card).getByText(/A conquista fica/)).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Ganhar do IPCA + 6% ao ano" })).not.toBeInTheDocument();
+    expect(within(card).getByText(/conquistado no fechamento de ago\/2026/)).toBeInTheDocument();
+  });
+
+  it("trocar o alvo de uma conquista apaga a conquista e volta para em andamento (E-1)", async () => {
+    const { user, fake } = await openObjectives([ipcaAchieved()]);
+    const card = await screen.findByRole("article", { name: "Conquista: Ganhar do IPCA + 6% ao ano" });
+    await user.click(within(card).getByRole("button", { name: "Editar objetivo: Ganhar do IPCA + 6% ao ano" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Trocar o valor ou a janela apaga a conquista/)).toBeInTheDocument();
+    const value = within(dialog).getByRole("textbox", { name: "Acima do índice" });
+    await user.clear(value);
+    await user.type(value, "15");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar alterações" }));
+    await waitFor(() => expect(fake.requests.find((r) => r.method === "PATCH")?.body).toEqual({ value: 15, main_window: "36m" }));
+    expect(await screen.findByRole("article", { name: "Ganhar do IPCA + 15% ao ano" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: /^Conquista:/ })).not.toBeInTheDocument();
   });
 
   it("carteira nova: diz quando cada janela fecha, sem número inventado", async () => {
@@ -196,7 +212,7 @@ describe("Ganhar de um índice em Estratégias (visão 8)", () => {
     expect(await screen.findByText("A carteira ficou 2,16% abaixo de 110% do CDI nos últimos 12 meses.")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /^Acima de 110% do CDI em 1 das 5 janelas com placar/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /você tem R\$\s2,7\smil a menos/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /o resto da carteira precisa render \+14,83%/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /o resto da carteira \(Treasuries incluídos\) precisa render \+14,83%/ })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /os outros índices ficaram acima de 110% do CDI/ })).toBeInTheDocument();
     expect(screen.getByText(/Não é recomendação/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tabela" }));
