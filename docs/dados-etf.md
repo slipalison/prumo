@@ -99,7 +99,9 @@ que continua listado.
   classe e o código de negociação. A lista de ETFs vem dos 3 tipos da B3
   (renda variável, renda fixa, cripto). É o CNPJ que liga o ETF (o de cripto
   também) aos dados da CVM: idade, patrimônio, carteira e taxa estimada; sem
-  ele, essas regras ficam em branco.
+  ele (o detalhe da B3 ainda não lido), essas regras ficam em branco com
+  `etf_data_pending`, o volume responde pela sigla na COTAHIST e a distância
+  para o índice é lida pelo código de negociação.
 - **Ticker dos EUA → série e classe**: `company_tickers_mf.json`. O N-CEN, o
   N-PORT e o giro são por série; a taxa é da classe (a da série, quando o
   prospecto não separa).
@@ -114,6 +116,55 @@ e a idade do ETF da B3 pela constituição do fundo no registro da CVM. A
 impressão do dado (`Store::etf_data_fingerprint`) entra na das respostas
 automáticas: fonte lida, detalhe novo da B3, preço × índice, mediana ou N-PORT
 novos recalculam.
+
+## Na régua de quem está fora (Metas, fase 2)
+
+Os ~244 ETFs da lista da B3 ganham respostas automáticas e renda por cota,
+não só os "de alguém", para a régua "Seus critérios" e a cesta
+([estrategias.md](estrategias.md#o-etf-da-b3-na-régua)). A frente **calcula,
+não baixa nada novo**: registro, carteira e balancete da CVM já são de todos os
+fundos, o volume (COTAHIST) de todos, e o detalhe da B3 dos ETFs sem dono
+continua mensal (os sem CNPJ, diário).
+
+- **Respostas** (`universe_answers.rs`, sujeito `Etf`): cada ETF da lista que
+  nenhuma carteira tem passa pelo mesmo caminho da carteira
+  (`auto_answers::etf_subject` com o mercado B3 e
+  `domain::auto_answers::etf_answers`) e vai para o mesmo cache
+  (`auto_answers`, por código de negociação). O ETF de fora responde, regra a
+  regra, como o mesmo ETF cadastrado sem escolha de tipo (teste
+  `tests/etf_universe.rs`). Os de carteira continuam com a tarefa de 10
+  minutos.
+- **Renda por cota** (`market/income.rs`, `refresh_etfs`): as cinco janelas do
+  histórico do Yahoo (`XXXX11.SA`), fator 1 com a marca `tax_not_deducted`
+  (o IR da declaração do ETF que distribui está em aberto em `docs/ir.md`).
+  Quem acumula tem o histórico vazio: rendimento zero e `never_paid` (ou
+  `stopped`, se parou). O histórico vem da rodada semanal do universo
+  (`Store::etf_dividend_fetches`: todos os listados, porque "distribui" só se
+  sabe depois de ler).
+- **Sem CNPJ ainda**: as regras da CVM e a idade ficam com `etf_data_pending`;
+  com 1 resposta de 9, o ETF fica fora da cesta por dado insuficiente, com o
+  motivo em cada regra.
+
+### Medida da rodada
+
+Banco de demonstração com 244 ETFs fictícios (138 de renda variável, 79 de
+renda fixa, 27 de cripto; 4 sem CNPJ; 24 meses de balancete; 30 pregões; 5
+anos de proventos dos que distribuem), pool de 4 conexões como no pod,
+binário de release (`examples/etf_universe_round.rs`):
+
+| Passo | Tempo | Memória do processo | Conexões do app |
+|---|---|---|---|
+| Respostas automáticas dos 244 (sujeitos, `answer`, cache) | 7,2 s | 9,8 → 11,3 MiB | até 2 abertas, 1 ativa |
+| As mesmas de novo, sem mudança | 9,4 s | 11,3 → 11,5 MiB | até 3 abertas, 1 ativa |
+| Renda por cota (`refresh_etfs`, 240 com histórico) | 0,05 s | pico 12,6 MiB | até 3 abertas, 1 ativa |
+| Leitura da régua (`b3_etfs` + `etf_market`) | 0,02 s | 12,0 MiB | até 3 abertas, 1 ativa |
+
+Medido em 06/12/2026 numa máquina Windows com o Postgres no Docker (cada
+consulta paga a ida e volta do Docker Desktop; no cluster é menor). O tempo
+das respostas é ~30 ms por ETF, quase todo de consultas pequenas, uma por
+vez; a memória cresce menos de 3 MiB sobre o processo conectado (conjunto de
+trabalho do Windows, a medida mais próxima do RSS do pod). Nada passa de uma
+conexão ativa: a rodada não disputa o pool de 4 com as telas.
 
 ## Fórmulas
 
