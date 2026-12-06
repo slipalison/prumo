@@ -141,20 +141,15 @@ fn pinned_http_client() -> Result<reqwest::Client, reqwest::Error> {
         .build()
 }
 
-/// Sobe tudo e só volta quando o processo recebe sinal para encerrar.
-pub async fn run(config: Config) -> Result<(), StartError> {
-    // Dois pools (`Config::pool_split`): `store` para as requisições das
-    // telas e `background` para as tarefas em segundo plano, que nunca tiram
-    // conexão de uma tela. Serviço usado pelos dois lados tem uma instância de
-    // cada lado.
-    let (store, background) = match config.pool_split() {
-        Some((screens, tasks)) => {
-            let store =
-                connect_with_retry(&config.database_url, screens, PoolRole::Screens).await?;
-            let background =
-                connect_with_retry(&config.database_url, tasks, PoolRole::Background).await?;
-            (store, background)
-        }
+/// Os dois pools (`Config::pool_split`): o das requisições das telas e o das
+/// tarefas em segundo plano, que nunca tiram conexão de uma tela. Com uma
+/// conexão só, os dois são o mesmo.
+async fn pools(config: &Config) -> Result<(Store, Store), StartError> {
+    match config.pool_split() {
+        Some((screens, tasks)) => Ok((
+            connect_with_retry(&config.database_url, screens, PoolRole::Screens).await?,
+            connect_with_retry(&config.database_url, tasks, PoolRole::Background).await?,
+        )),
         None => {
             let store = connect_with_retry(
                 &config.database_url,
@@ -162,9 +157,16 @@ pub async fn run(config: Config) -> Result<(), StartError> {
                 PoolRole::Screens,
             )
             .await?;
-            (store.clone(), store)
+            Ok((store.clone(), store))
         }
-    };
+    }
+}
+
+/// Sobe tudo e só volta quando o processo recebe sinal para encerrar.
+pub async fn run(config: Config) -> Result<(), StartError> {
+    // `store` para as telas, `background` para as tarefas; serviço usado
+    // pelos dois lados tem uma instância de cada lado.
+    let (store, background) = pools(&config).await?;
     store.migrate().await?;
     tracing::info!("migracoes aplicadas");
 
