@@ -147,7 +147,9 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
 /** O número que a frase da marca cita, conforme a marca. */
 function markValue(mark: ServerMark): number | null {
   switch (mark.code) {
+    // O servidor manda o corte negativo (−47,06); a frase já diz "abaixo".
     case "cut":
+      return mark.percent === null ? null : Math.abs(mark.percent);
     case "grew":
       return mark.percent;
     case "short_history":
@@ -159,7 +161,7 @@ function markValue(mark: ServerMark): number | null {
   }
 }
 
-function markOf(mark: ServerMark): YieldMark {
+export function markOf(mark: ServerMark): YieldMark {
   const value = markValue(mark);
   return value === null ? { code: mark.code as YieldMarkCode } : { code: mark.code as YieldMarkCode, value };
 }
