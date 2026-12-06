@@ -5936,7 +5936,7 @@ objetivos; cada alcance lê só os seus. Os percentuais vão como porcentagem
       "window": "12m", "state": "scored", "asked_from": "2025-12-06",
       "from": "2025-12-05", "to": "2026-12-05", "days": 365,
       "portfolio_return_percent": 11.2, "index_return_percent": 12.42, "index_as_of": "2026-12-04",
-      "target_return_percent": 13.65, "excess_percent": -2.1557, "excess_annual_percent": null,
+      "cut_to_index": false, "target_return_percent": 13.65, "excess_percent": -2.1557, "excess_annual_percent": null,
       "percent_of_index": 90.2, "verdict": "below",
       "shadow": { "start_value": 100000.0, "value": 139116.82, "market_value": 136408.39,
                   "difference": -2708.43, "exhausted_on": null },
@@ -5960,6 +5960,10 @@ objetivos; cada alcance lê só os seus. Os percentuais vão como porcentagem
     nova); `from`, `to` e os números vêm `null`;
   - `no_index`: o índice não cobre o começo da janela (ou não tem dado);
   - `no_series`: a carteira ainda não tem série.
+- `cut_to_index`: com índice mensal (IPCA), a janela termina no último dia do
+  último mês publicado, dos dois lados (carteira, índice, alvo, sombra e
+  retorno para empatar na mesma data); `true` quando isso foi antes de hoje. A
+  janela de 12 meses são os 12 meses até lá.
 - `excess_annual_percent`: só em janela de mais de 365 dias.
   `percent_of_index`: só no CDI, com a carteira e o CDI positivos, com uma casa
   (como o `percent_of_cdi` do Desempenho). `verdict`: `above`, `tie`
@@ -5970,10 +5974,15 @@ objetivos; cada alcance lê só os seus. Os percentuais vão como porcentagem
 - `break_even.reason`: `no_forward_path` (Ibovespa, IFIX, S&P 500) ou
   `no_forward_cdi` (sem CDI no caminho); `all_fixed`: tudo em renda fixa, a
   carteira é a premissa (`rest_needed_percent: null`).
+- `break_even`: `fixed_share_percent` é só a classe Renda Fixa; Treasuries e
+  as outras classes estão no resto (`rest_needed_percent`).
 - `status: "achieved"` com `achievement`
-  `{ "at", "from", "to", "portfolio_return_percent", "target_return_percent", "excess_percent" }`:
-  a primeira vez que a janela principal, de pelo menos 365 dias, ficou acima do
-  alvo. Os números são os daquele dia; `windows` segue com o placar de hoje.
+  `{ "at", "index_code", "index_label", "rule", "value", "window", "from", "to",
+  "portfolio_return_percent", "target_return_percent", "excess_percent" }`: o
+  primeiro fim de mês fechado em que a janela principal, de pelo menos 365 dias
+  e terminando nele, ficou acima do alvo, com o índice publicado até lá. O alvo
+  e os números são os daquele dia; `windows` segue com o placar de hoje. Só a
+  tarefa diária grava; nenhuma rota daqui grava conquista.
 
 ### `GET /api/v1/benchmark-objectives/{id}?fixed_income_rate=12.5`
 
@@ -6008,8 +6017,10 @@ quatro casas.
 ### `PATCH /api/v1/benchmark-objectives/{id}`
 
 Os mesmos campos, todos opcionais; a combinação final passa pelas mesmas
-regras (trocar só o índice para IPCA num `percent_of` responde `422`). A
-conquista gravada fica: ela diz o alvo daquele dia.
+regras (trocar só o índice para IPCA num `percent_of` responde `422`).
+Trocar o índice, a regra, o valor ou a janela apaga a conquista (`status`
+volta a `active`) e a tarefa diária apura o alvo novo; o mesmo alvo de antes
+deixa a conquista como está.
 
 ### `DELETE /api/v1/benchmark-objectives/{id}`
 

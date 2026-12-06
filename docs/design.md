@@ -3002,12 +3002,19 @@ mora nas mesmas telas dos outros objetivos.
   em 10/03/2023 … Fecha em 10/03/2028"; "Sem dado do S&P 500 em reais no
   começo desta janela"), nunca zero. A coluna do índice some quando o alvo é
   o próprio índice; "% do CDI" só no CDI. No celular a tabela empilha com o
-  nome da coluna antes do valor. Atraso de índice de mais de uma semana (o
-  IPCA) ganha a nota "IPCA publicado até out/2026".
-- **A conquista**: a primeira vez que a janela principal (de 12 meses ou
-  mais) fica acima, o objetivo vira cartão em Conquistas com "Naquele dia" e
-  "Hoje" lado a lado. A conquista fica; o placar de hoje segue mudando e pode
-  estar abaixo, escrito.
+  nome da coluna antes do valor. Índice diário ou de nível com mais de uma
+  semana de atraso ganha a nota de até quando foi publicado.
+- **A conquista**: no primeiro fim de mês fechado em que a janela principal
+  (de 12 meses ou mais) fica acima, com o índice publicado até lá, o objetivo
+  vira cartão em Conquistas ("conquistado no fechamento de ago/2026") com
+  "Naquele dia" e "Hoje" lado a lado. O cartão escreve o alvo guardado naquele
+  dia. A conquista fica; o placar de hoje segue mudando e pode estar abaixo,
+  escrito. Editar uma conquista avisa que trocar o valor ou a janela a apaga
+  (o objetivo volta para em andamento).
+- **IPCA**: o placar para no último mês publicado, dos dois lados, e a nota
+  diz "IPCA publicado até out/2026: carteira e índice param em 31/10/2026".
+- **Conta de empate**: a frase diz que o resto é tudo fora da Renda Fixa,
+  Treasuries incluídos.
 - **Estratégias, visão 8** (o seletor lista os de índice, os conquistados com
   "(conquistado)"): rótulo de estudo próprio e quatro painéis com título-
   conclusão, base e "Como ler": (1) o placar por janela em halteres (ponto da

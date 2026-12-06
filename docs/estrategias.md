@@ -281,7 +281,8 @@ retorno para empatar nos próximos 12 meses (só CDI e IPCA + s)
   x = (1 + R_alvo até hoje)·(1 + alvo_12m) ÷ (1 + R_carteira até hoje) − 1
 conta de empate por composição (renda fixa × o resto)
   r_resto = (alvo_12m − w_f·r_f) ÷ (1 − w_f)
-  w_f = fatia em Renda Fixa hoje; r_f = premissa (padrão 100% do CDI do Focus; a pessoa troca)
+  w_f = fatia da classe Renda Fixa hoje; r_f = premissa (padrão 100% do CDI do Focus; a pessoa troca)
+  o resto = tudo que não é a classe Renda Fixa, Treasuries (Renda Fixa Internacional) incluídos
 ```
 
 - **A base da carteira** é a cota do Desempenho (TWR): bruta de IR sobre
@@ -293,14 +294,23 @@ conta de empate por composição (renda fixa × o resto)
   mais nova que a janela não tem placar nela (`state: "short"`): a resposta não
   estica a janela nem inventa um começo.
 - **Índice sem dado** no começo da janela (a primeira data guardada mais de 7
-  dias depois da base) ou sem dado nenhum: `state: "no_index"`, sem placar. O
-  IPCA sai um mês depois: `index_as_of` diz até onde ele cobre, e a conta usa só
-  os meses publicados (a mesma de `accrue`).
+  dias depois da base) ou sem dado nenhum: `state: "no_index"`, sem placar.
+- **O IPCA sai um mês depois** (o de novembro, por volta de 10 de dezembro).
+  Com ele, as janelas terminam no último dia do último mês publicado, **dos dois
+  lados**: a carteira, o índice, o alvo, a sombra e o retorno para empatar param
+  na mesma data (`cut_to_index: true`), e a janela de 12 meses são os 12 meses
+  até lá. Comparar a carteira até hoje com o IPCA até o mês passado deixaria o
+  alvo menor do que é, sempre a favor da carteira. O Prumo não completa o mês
+  que falta com o Focus.
 - **O alvo dos próximos 12 meses** vem do caminho do Focus (`Outlook::path`,
   [`projecao.md`](projecao.md#o-caminho-de-juro-e-inflação-ratesrs)): no
   `percent_of`, `Π_m (1 + k·((1 + cdi_m)^(1/252) − 1))^21 − 1`; no IPCA + s,
   `ipca_factor(12)·(1 + s) − 1`. Ibovespa, IFIX e S&P 500 não têm caminho: sem
   retorno para empatar nem conta de empate (`reason: "no_forward_path"`).
+- **A conta de empate** separa só a classe Renda Fixa (`w_f`), que rende a
+  premissa `r_f` (o CDI, ou a taxa que a pessoa informa). Treasuries e
+  qualquer outra classe ficam no "resto que precisa render x%", porque `r_f`
+  em CDI não serve para um título em dólar; a tela escreve isso.
 - **Um aporte não muda o placar** (a cota não mexe com aporte). Muda a fatia
   em renda fixa e, com ela, a conta de empate: é o que o Aportar mostra
   (`benchmark_effects` do `POST /plans`).
@@ -317,14 +327,33 @@ Só na folha (`GET /benchmark-objectives/{id}`), não na lista.
 ### A conquista
 
 O objetivo de índice não tem "atingido para sempre", mas vira **Conquista**
-como os outros: na primeira vez que a janela principal tem placar, tem pelo
-menos 365 dias e fica **acima** do alvo (empate não conta). O Prumo grava o dia,
-a janela e os dois números daquele dia (`achieved_*`); o cartão da conquista
-mostra esses números e o placar de hoje ao lado, que continua mudando. A
-gravação acontece na leitura e na tarefa diária (`benchmark::record_achieved`,
-depois dos índices), com `where achieved_at is null`: duas réplicas nunca gravam
-duas datas. Trocar o índice ou a regra depois não apaga a conquista: ela diz o
-alvo daquele dia.
+como os outros: no **primeiro fim de mês fechado** em que a janela principal,
+terminando nesse dia, tem placar, tem pelo menos 365 dias e fica **acima** do
+alvo (empate não conta), com a foto da carteira daquele dia fechada e o índice
+já publicado até lá (o IPCA do mês, um dado do CDI, do Ibovespa, do IFIX ou do
+S&P 500 nesse dia ou depois).
+
+**Decisão de 2026-12-06 (regra dos meses fechados).** É a mesma regra que o
+dono deu para a renda em 2026-12-04 (conta pelos 12 meses fechados), aplicada
+ao índice: o placar do dia continua na tela como leitura, com a data, mas só o
+fechamento do mês grava. Assim a conquista nunca nasce da foto parcial do
+pregão (a carteira já com o movimento de hoje, o Ibovespa só com o fechamento
+de ontem), nem de um IPCA que ainda não saiu, nem de um dia isolado acima.
+
+- **Quem grava**: só a tarefa diária (`benchmark::record_achieved`, depois dos
+  índices), olhando o último fim de mês fechado. A leitura da tela (lista,
+  folha, criar, trocar) não grava nada. O `update` tem `where achieved_at is
+  null` e o alvo apurado igual ao do objetivo: duas réplicas nunca gravam duas
+  datas, e uma troca no meio da apuração não herda a conquista do alvo antigo.
+- **O que guarda**: o alvo daquele dia (índice, regra, valor e janela), a
+  janela (base e fim) e os dois números (`achieved_*`). O cartão escreve o alvo
+  guardado e mostra o placar de hoje ao lado, que continua mudando.
+- **Trocar o alvo apaga a conquista** (índice, regra, valor ou janela): o que o
+  objetivo mede mudou, a mesma regra da fase 1 para o valor e o modo da renda
+  ([`projecao.md`](projecao.md)). O objetivo volta a "em andamento" e a tarefa
+  diária apura o alvo novo. Salvar o mesmo alvo não mexe na conquista. Quem
+  quer guardar a conquista e buscar outro alvo cria outro objetivo (o degrau
+  seguinte).
 
 ### Exemplo fictício (os testes `domain/benchmark/tests.rs`)
 
