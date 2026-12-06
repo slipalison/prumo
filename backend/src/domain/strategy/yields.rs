@@ -37,11 +37,14 @@
 //!   dizem em que mês.
 
 use rust_decimal::Decimal;
-use time::{Date, Duration};
+use time::{Date, Duration, OffsetDateTime};
 
 use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::income::estimate::US_DIVIDEND_WITHHOLDING_RATE;
+use crate::domain::income::estimate::{
+    pick_source, shares_after, EstimateSource, US_DIVIDEND_WITHHOLDING_RATE,
+};
 use crate::domain::income::{jcp_withholding_rate, IncomeKind, TRAILING_DAYS};
+use crate::domain::income_auto::{cash_kind, ex_date_after, CashAnnouncement, StockAnnouncement};
 
 /// Quantas janelas de 365 dias, no máximo, entram na média.
 pub const MAX_WINDOWS: usize = 5;
@@ -506,6 +509,118 @@ fn calendar(
         out[usize::from(u8::from(month)) - 1] += net;
     }
     out
+}
+
+/// De onde veio a janela 0 de um ativo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecentSource {
+    /// Os anúncios da B3, com rótulo (o JCP se separa, a amortização sai).
+    B3,
+    /// O histórico do Yahoo, sem rótulo.
+    Yahoo,
+}
+
+impl RecentSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RecentSource::B3 => "b3",
+            RecentSource::Yahoo => "yahoo",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "b3" => Some(RecentSource::B3),
+            "yahoo" => Some(RecentSource::Yahoo),
+            _ => None,
+        }
+    }
+}
+
+/// Os anúncios em dinheiro da B3 de um papel como proventos por cota **de
+/// hoje**: cada valor dividido pelos desdobramentos, bonificações e
+/// grupamentos com data com no mesmo dia ou depois (`shares_after`), a data ex
+/// no pregão seguinte à data com e o tipo pelo rótulo. É a conversão única: a
+/// carteira (`b3_cash_announcements`) e o universo (`market_dividends`) passam
+/// por ela.
+pub fn labeled_payouts(
+    cash: &[CashAnnouncement],
+    stock: &[StockAnnouncement],
+    class: AssetClass,
+    today: Date,
+) -> Vec<Payout> {
+    cash.iter()
+        .filter_map(|c| {
+            let gross = c
+                .rate
+                .checked_div(shares_after(c.record_date, stock, today))?;
+            Some(Payout {
+                ex_date: ex_date_after(c.record_date),
+                pay_date: c.pay_date,
+                gross,
+                kind: cash_kind(&c.label, class),
+            })
+        })
+        .collect()
+}
+
+/// O histórico do Yahoo (data ex, valor na moeda dele) em reais por cota de
+/// hoje (o Yahoo já ajusta os desdobramentos), sem rótulo.
+pub fn history_payouts(
+    events: impl IntoIterator<Item = (Date, Decimal)>,
+    rate: Decimal,
+) -> Vec<Payout> {
+    events
+        .into_iter()
+        .map(|(ex_date, amount)| Payout {
+            ex_date,
+            pay_date: None,
+            gross: amount * rate,
+            kind: IncomeKind::Dividend,
+        })
+        .collect()
+}
+
+/// Os anúncios da B3 de um papel e quando o emissor foi lido.
+#[derive(Debug, Clone, Copy)]
+pub struct Announced<'a> {
+    pub cash: &'a [CashAnnouncement],
+    pub stock: &'a [StockAnnouncement],
+    pub fetched_at: OffsetDateTime,
+}
+
+/// O rendimento do cenário de um papel a partir das fontes guardadas, com a
+/// escolha da estimativa da Renda (`pick_source`: a B3 fresca vence; velha, o
+/// Yahoo; sem Yahoo, a B3 velha). É o caminho único da carteira e do universo:
+/// o mesmo papel, com os mesmos anúncios e o mesmo histórico, dá o mesmo
+/// número dentro e fora da carteira. `None` sem fonte nenhuma.
+pub fn scenario_of(
+    announced: Option<Announced<'_>>,
+    history: Option<&[Payout]>,
+    class: AssetClass,
+    origin: TaxOrigin,
+    today: Date,
+    now: OffsetDateTime,
+) -> Option<(ScenarioIncome, RecentSource)> {
+    let labeled = match (
+        pick_source(announced.map(|a| a.fetched_at), history.is_some(), now),
+        announced,
+    ) {
+        (Some(EstimateSource::B3), Some(found)) => {
+            Some(labeled_payouts(found.cash, found.stock, class, today))
+        }
+        _ => None,
+    };
+    let source = if labeled.is_some() {
+        RecentSource::B3
+    } else {
+        RecentSource::Yahoo
+    };
+    let sources = Sources {
+        labeled: labeled.as_deref(),
+        history,
+    };
+    scenario(sources, origin, today).map(|income| (income, source))
 }
 
 /// O rendimento de quem paga por contrato (o cupom do Treasury americano): os

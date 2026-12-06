@@ -19,6 +19,7 @@
 //! Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco.
 
 pub mod b3;
+pub mod income;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -209,6 +210,9 @@ pub struct RoundReport {
     pub issuers_failed: usize,
     /// Linhas da tabela refeita; `None` se não foi refeita.
     pub screen_rows: Option<usize>,
+    /// Papéis com renda por cota gravada (`market_income`), refeita junto com
+    /// a tabela; `None` se não foi refeita.
+    pub income_rows: Option<usize>,
 }
 
 pub struct MarketService {
@@ -548,6 +552,16 @@ impl MarketService {
             Ok(rows) => report.screen_rows = rows,
             Err(error) => tracing::error!(error = %error, "tabela do rastreador nao refeita"),
         }
+        // A renda por cota do universo, depois da tabela (ela é o universo) e
+        // só quando ela foi refeita: quem refez está com a reserva da rodada.
+        if report.screen_rows.is_some() {
+            match income::refresh(&self.store, now).await {
+                Ok(rows) => report.income_rows = Some(rows),
+                Err(error) => {
+                    tracing::error!(error = %error, "renda por cota do universo nao refeita")
+                }
+            }
+        }
         report
     }
 
@@ -564,6 +578,7 @@ impl MarketService {
                     issuers_fetched = report.issuers_fetched,
                     issuers_failed = report.issuers_failed,
                     screen_rows = report.screen_rows,
+                    income_rows = report.income_rows,
                     "mercado conferido"
                 );
             }

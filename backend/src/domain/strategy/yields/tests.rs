@@ -555,3 +555,109 @@ mod properties {
         }
     }
 }
+
+fn announcement(record: Date, label: &str, rate: Decimal) -> CashAnnouncement {
+    CashAnnouncement {
+        issuer: "FICT".to_owned(),
+        isin: "BRFICTCTF000".to_owned(),
+        label: label.to_owned(),
+        record_date: record,
+        rate,
+        pay_date: None,
+        approved_on: None,
+        related_to: None,
+    }
+}
+
+#[test]
+fn labeled_payouts_split_by_the_later_events_and_keep_the_label() {
+    // 1,00 por cota antes de um desdobramento 1:10 (fator 900%) e 0,10 depois:
+    // na cota de hoje, os dois são 0,10.
+    let cash = [
+        announcement(date!(2026 - 03 - 10), "RENDIMENTO", dec!(1.00)),
+        announcement(date!(2026 - 09 - 10), "AMORTIZACAO", dec!(0.10)),
+    ];
+    let stock = [StockAnnouncement {
+        issuer: "FICT".to_owned(),
+        isin: "BRFICTCTF000".to_owned(),
+        label: "DESDOBRAMENTO".to_owned(),
+        record_date: date!(2026 - 06 - 01),
+        factor: dec!(900),
+        approved_on: None,
+    }];
+    let payouts = labeled_payouts(&cash, &stock, AssetClass::BrReits, TODAY);
+    assert_eq!(payouts.len(), 2);
+    assert_eq!(payouts[0].gross, dec!(0.10));
+    assert_eq!(payouts[0].kind, IncomeKind::ReitIncome);
+    assert_eq!(payouts[0].ex_date, date!(2026 - 03 - 11));
+    assert_eq!(payouts[1].gross, dec!(0.10));
+    assert_eq!(payouts[1].kind, IncomeKind::Amortization);
+    let history = history_payouts([(date!(2026 - 05 - 02), dec!(0.20))], dec!(5.5));
+    assert_eq!(history[0].gross, dec!(1.1));
+    assert_eq!(history[0].kind, IncomeKind::Dividend);
+}
+
+#[test]
+fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = [announcement(mid(0), "RENDIMENTO", dec!(1.20))];
+    let long = history(&[dec!(1.20), dec!(1.00), dec!(1.00), dec!(1.00), dec!(1.00)]);
+    let fresh = Announced {
+        cash: &cash,
+        stock: &[],
+        fetched_at: now - Duration::days(1),
+    };
+    let (income, source) = scenario_of(
+        Some(fresh),
+        Some(&long),
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.recent_gross, dec!(1.20));
+    assert_eq!(income.count, 5);
+    // A B3 velha (fora do ar há dias) com o Yahoo guardado: o Yahoo.
+    let stale = Announced {
+        fetched_at: now - Duration::days(4),
+        ..fresh
+    };
+    let (_, source) = scenario_of(
+        Some(stale),
+        Some(&long),
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::Yahoo);
+    // Sem o Yahoo, a B3 velha vale (e o histórico fica pendente).
+    let (income, source) = scenario_of(
+        Some(stale),
+        None,
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert!(income.has("history_pending"));
+    assert!(scenario_of(
+        None,
+        None,
+        AssetClass::BrReits,
+        TaxOrigin::BrazilReit,
+        TODAY,
+        now
+    )
+    .is_none());
+    assert_eq!(
+        RecentSource::parse(RecentSource::Yahoo.as_str()),
+        Some(RecentSource::Yahoo)
+    );
+    assert_eq!(RecentSource::parse("cvm"), None);
+}
