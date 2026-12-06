@@ -88,7 +88,7 @@ export function CriteriaSection({ symbol, market, onAdd }: Readonly<SectionProps
   const query = useAssetCriteria(symbol, market);
   const data = query.data;
   useArrival(data !== undefined);
-  const reading = data && data.items.length === 0 ? readingText(data.reading, market) : null;
+  const reading = data?.items.length === 0 ? readingText(data.reading, market) : null;
   return (
     <Panel id={SECTION_ID} tabIndex={-1} title={SECTION_TITLE} className="criteria-section">
       {query.isPending && <Skeleton height={180} />}

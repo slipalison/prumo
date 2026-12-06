@@ -43,7 +43,7 @@ function useArrival(ready: boolean) {
 
 export function BasketView({ data, shares, onShares }: Readonly<BasketViewProps>) {
   const entry = data.strategies.find((e) => e.params.kind === "basket");
-  if (!entry || entry.params.kind !== "basket") return null;
+  if (entry?.params.kind !== "basket") return null;
   return <Basket data={data} serverShares={entry.params.classes} shares={shares} onShares={onShares} />;
 }
 

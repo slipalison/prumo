@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useStudyList, useStudyListAdd, useStudyListRemove } from "../../api/studyList";
 import type { StudyClass, StudyItem, StudyList } from "../../api/studyListTypes";
@@ -53,7 +53,7 @@ function StudyAddForm({ full }: Readonly<{ full: boolean }>) {
   const [notice, setNotice] = useState<string | null>(null);
   const add = useStudyListAdd();
   const symbol = text.trim().toUpperCase();
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (!symbol) return;
     add.mutate(

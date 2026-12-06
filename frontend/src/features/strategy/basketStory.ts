@@ -15,7 +15,8 @@ import { pathClassName } from "./strategyStory";
 
 /** `FIIs: 5 · Ações Nacionais: 5, em partes iguais`: os membros por classe, na linha do quadro. */
 export function boardClassesLine(basket: readonly BasketClassMembers[]): string {
-  return `${basket.map((b) => `${pathClassName(b.asset_class)}: ${b.members}`).join(" · ")}, em partes iguais`;
+  const classes = basket.map((b) => pathClassName(b.asset_class) + ": " + String(b.members)).join(" · ");
+  return `${classes}, em partes iguais`;
 }
 
 /**
@@ -28,8 +29,14 @@ export function boardOutsideLine(basket: readonly BasketClassMembers[]): string 
   if (members === 0) return null;
   if (outside === 0) return members === 1 ? "O membro já está na sua carteira." : `Os ${members} membros já estão na sua carteira.`;
   const inside = members - outside;
-  const who = inside === 0 ? "no Aportar, nenhum recebe até você cadastrar e avaliar" : `no Aportar, só ${inside === 1 ? "o 1" : `os ${inside}`} da carteira ${plural(inside, ["recebe", "recebem"])}`;
+  const who = inside === 0 ? "no Aportar, nenhum recebe até você cadastrar e avaliar" : onlyInside(inside);
   return `${outside} de ${members} fora da carteira: o cenário conta com ${plural(outside, ["ele", "eles"])}; ${who}.`;
+}
+
+/** "no Aportar, só os 7 da carteira recebem" (ou "só o 1 … recebe"). */
+function onlyInside(inside: number): string {
+  const who = inside === 1 ? "o 1" : "os " + String(inside);
+  return `no Aportar, só ${who} da carteira ${plural(inside, ["recebe", "recebem"])}`;
 }
 
 /** O resumo do cabeçalho da visão 7. */
@@ -188,7 +195,10 @@ export function studyEmpty(members: number): string {
 
 /** "A cesta de hoje: FIIs 5 (2 na carteira) · Ações Nacionais 5 (5 na carteira)." */
 export function basketTodayLine(basket: readonly BasketClassMembers[]): string {
-  return `A cesta de hoje: ${basket.map((b) => `${pathClassName(b.asset_class)} ${b.members} (${b.members - b.outside} na carteira)`).join(" · ")}.`;
+  const classes = basket
+    .map((b) => pathClassName(b.asset_class) + " " + String(b.members) + " (" + String(b.members - b.outside) + " na carteira)")
+    .join(" · ");
+  return `A cesta de hoje: ${classes}.`;
 }
 
 /** De onde vem o membro, em "Para estudar": "FIIs · B3", "Ações Internacionais · EUA, lista de estudo". */

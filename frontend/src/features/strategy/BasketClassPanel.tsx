@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Candidate, CandidatesPage } from "../../api/basketTypes";
 import { errorMessage } from "../../api/client";
@@ -206,6 +206,21 @@ type PanelProps = {
   onAdd: (row: Candidate) => void;
 };
 
+/** O aviso de estudar sob a linha de um membro de fora, com Estudar e Adicionar à carteira. */
+function outsideDetail(row: Candidate, onAdd: (row: Candidate) => void): ReactNode {
+  if (!outsideMember(row)) return null;
+  return (
+    <OutsideNotice answered={answeredOf(row).answered} questions={row.questions}>
+      <a className="btn btn--soft" href={studyHref(row.symbol)}>
+        Estudar
+      </a>
+      <MagneticButton variant="ghost" magnetic={false} onClick={() => onAdd(row)}>
+        Adicionar à carteira
+      </MagneticButton>
+    </OutsideNotice>
+  );
+}
+
 function Loaded({ page, onOpen, onAdd }: Readonly<{ page: CandidatesPage } & Actions>) {
   const money = useMoney();
   const searchId = useId();
@@ -270,18 +285,7 @@ function Loaded({ page, onOpen, onAdd }: Readonly<{ page: CandidatesPage } & Act
         rowKey={(row) => row.symbol}
         rowClassName={(row) => (row.selected ? "basket-row is-member" : "basket-row")}
         empty="Nenhum ativo desta classe com esse filtro."
-        detail={(row) =>
-          outsideMember(row) ? (
-            <OutsideNotice answered={answeredOf(row).answered} questions={row.questions}>
-              <a className="btn btn--soft" href={studyHref(row.symbol)}>
-                Estudar
-              </a>
-              <MagneticButton variant="ghost" magnetic={false} onClick={() => onAdd(row)}>
-                Adicionar à carteira
-              </MagneticButton>
-            </OutsideNotice>
-          ) : null
-        }
+        detail={(row) => outsideDetail(row, onAdd)}
         detailId={(row) => `cesta-${row.symbol}`}
         className="basket-table"
       />
