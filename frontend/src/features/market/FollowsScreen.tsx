@@ -14,6 +14,7 @@ import { useMoney } from "../../lib/privacy";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
+import { StudyListPanel } from "./StudyListPanel";
 import { assetPath, INDICATOR, KIND_LABEL, opensMarketPage } from "./marketText";
 import "./market.css";
 
@@ -146,7 +147,8 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
 /**
  * Ativos seguidos fora da carteira (`#/mercado/seguidos`): preço de agora,
  * variação do dia, DY de 12 meses e P/L (ação) ou P/VP (FII), com o link para
- * a página do ativo. Não entram no aporte nem no patrimônio.
+ * a página do ativo. Embaixo, a lista de estudo dos EUA (até 100 papéis com
+ * a régua e a renda por cota). Não entram no aporte nem no patrimônio.
  */
 export function FollowsScreen() {
   const follows = useFollows();
@@ -191,6 +193,7 @@ export function FollowsScreen() {
           </p>
         )}
       </Panel>
+      <StudyListPanel />
     </Page>
   );
 }

@@ -292,8 +292,8 @@ export const NAV_AREAS = [
       {
         id: "seguidos",
         label: "Seguidos",
-        description: "Os ativos que você acompanha sem ter: preço de agora, variação do dia e indicadores.",
-        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo"],
+        description: "Os ativos que você acompanha sem ter: preço de agora, variação do dia e indicadores; e a lista de estudo dos EUA, com a régua e a renda por cota.",
+        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo", "lista de estudo", "EUA", "estudar ação americana", "REIT", "ETF dos EUA"],
         Screen: FollowsScreen,
       },
       {

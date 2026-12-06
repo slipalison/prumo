@@ -35,6 +35,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/follows/{symbol}",
   "/market/screens",
   "/market/screens/{id}",
+  "/study-list",
+  "/study-list/{symbol}",
   "/icons",
   "/icons/{symbol}",
   "/imports/b3/institutions",

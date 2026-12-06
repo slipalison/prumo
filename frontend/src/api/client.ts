@@ -45,6 +45,7 @@ const FRIENDLY: Partial<Record<string, string>> = {
   taxpayer_is_self: "O titular \"Eu\" não sai: ele é o dono da primeira carteira.",
   taxpayer_in_use: "Esse titular ainda tem carteira. Troque o titular da carteira antes de tirá-lo.",
   taxpayer_name_taken: "Já existe um titular com esse nome. Escolha outro.",
+  study_list_full: "A lista de estudo está cheia (100 papéis). Tire um papel da lista para pôr outro.",
   internal: INTERNAL,
   network: NETWORK,
 };

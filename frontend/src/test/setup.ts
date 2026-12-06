@@ -15,6 +15,7 @@ import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
 import { resetStrategies } from "./strategyHandlers";
+import { resetStudyList } from "./studyListHandlers";
 import { FIRST_PORTFOLIO_ID, getScopeState, resetScopeState } from "./scope";
 import { resetDb, server } from "./server";
 import { resetTaxDb } from "./taxHandlers";
@@ -54,6 +55,7 @@ afterEach(() => {
   resetStrategies();
   resetTaxDb();
   resetMarket();
+  resetStudyList();
   window.localStorage.clear();
   window.location.hash = "";
   delete document.documentElement.dataset.theme;

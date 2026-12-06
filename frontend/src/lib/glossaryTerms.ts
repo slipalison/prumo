@@ -1435,4 +1435,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     aliases: ["média de 5 anos", "média de cinco anos"],
     auto: false,
   },
+  {
+    id: "lista-de-estudo",
+    term: "Lista de estudo",
+    what: "Até 100 ações, REITs ou ETFs dos EUA que você quer estudar sem ter na carteira: o Prumo lê a SEC e o Yahoo deles e calcula as respostas automáticas e a renda por cota.",
+    how: "Estar na lista não é recomendação nem põe o papel num aporte: a régua cobre só as perguntas que o dado público responde; o resto do questionário é seu.",
+    group: "ativos",
+    aliases: ["lista de estudo dos EUA"],
+    auto: false,
+  },
 ];
