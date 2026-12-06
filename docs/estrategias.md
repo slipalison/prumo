@@ -19,8 +19,8 @@ mesmo ([`alocacao.md`](alocacao.md), "Estratégias: o motor com outra meta").
 | `balanced` | pela meta da carteira, o aporte de sempre | `plan(valor, metas de verdade)` |
 | `directed` | a uma classe ou a algumas, com a parte de cada uma (somando 100) | para cada classe `c` com parte `p`: `plan(valor × p, só c = 100%)`, e as compras se somam |
 
-A cesta pelos seus critérios (`basket`) chega na fase 2. O banco já aceita o
-tipo, e a API responde `422 strategy_unavailable`.
+A cesta pelos seus critérios (`basket`, fase 2) tem a seção dela, logo abaixo
+desta.
 
 No direcionado, o motor de sempre trabalha dentro de cada classe: a nota vira
 peso, há teto de preço, limite de concentração e cotas inteiras. A meta da
@@ -33,6 +33,84 @@ no limite) só aparecem para as classes escolhidas. A fatia de cada classe
 `shares_by_target` dá as partes de um direcionado a várias classes na proporção
 das metas delas. É o padrão do quadro, e a pessoa pode trocar as partes no "sob
 medida".
+
+## A cesta pelos seus critérios (`basket`)
+
+A cesta junta, em cada classe escolhida, os ativos com a **maior parte
+calculável da nota pela régua da pessoa**, dentro ou fora da carteira. Regra
+pura em `backend/src/domain/strategy/basket.rs` (com proptests), dado de
+verdade em `backend/src/basket.rs` e `backend/src/criteria.rs`, API em
+`backend/src/http/criteria.rs` e `backend/src/http/strategy/basket.rs`.
+
+**A régua.** São as perguntas da pessoa ligadas a uma regra automática
+(`checklist_questions.auto_rule`), respondidas pelo cache `auto_answers`, que
+é por símbolo e igual para todo mundo. Uma função só mede quem está dentro e
+quem está fora (`criteria::measure_answers`), e por isso **o mesmo símbolo tem
+a mesma aderência dentro e fora da carteira**. Para cada regra:
+
+- Sim ou Não conta;
+- sem dado (`no_data`) fica na escala e baixa a cobertura;
+- os 17 motivos estruturais (a regra não vale para aquele ativo, como dívida
+  de banco ou inquilino sem dado) saem da escala (`out_of_scale`).
+
+Três regras só respondem um lado: `founded_30_years` só Sim, `state_control` e
+`single_property_dependence` só Não.
+
+**As contas**, com `P⁺` e `P⁻` as regras na escala que podem dar Sim e Não:
+
+- parte calculável: `S = sins − nãos`;
+- aderência: `(S + P⁻) ÷ (P⁺ + P⁻)`, de 0 a 1 (sem regra na escala, sem
+  número);
+- cobertura: respondidas ÷ regras na escala. Há dado bastante com cobertura de
+  pelo menos 50% e pelo menos 3 respostas;
+- intervalo da nota completa possível: `[S − r, S + r]`, com `r` as perguntas
+  ainda sem resposta. Na carteira, a nota completa vai ao lado e só veta.
+
+**Quem fica de fora** (`excluded_reason`):
+
+- `no_calculable_score` e `insufficient_data`;
+- `negative_calculable_score` e `negative_full_score`;
+- `above_ceiling` e `ceiling_unavailable`, só na carteira (o teto é escolha da
+  pessoa);
+- `no_price`, `low_liquidity` (a liquidez mínima da pessoa) e
+  `judicial_recovery`;
+- `stopped` e `insufficient_history`, só em objetivo de renda.
+
+Papel sem dado de liquidez (fora do universo, EUA) não sai por isso.
+
+**A ordem**, fixa e visível: aderência ↓, cobertura ↓, na carteira antes,
+liquidez ↓ (sem dado no fim), ticker ↑. A caminhada desce essa ordem e pega
+**um por emissor** (as 4 letras da B3: ITUB3 e ITUB4 são o mesmo; o pulado
+leva `same_issuer`). Pega também **no máximo `max_per_segment` por segmento**
+(`segment_full`) e para em `basket_size` membros. Com menos de 3 membros a
+cesta é `incomplete`. Os números são da pessoa (`strategy_settings`, migração
+`0060`, `/settings/strategy`): tamanho 5 (3 a 10), liquidez mínima de
+R$ 1.000.000,00 por dia e 2 por segmento (1 a 10).
+
+**No cenário**, as partes das classes vêm como no direcionado (pela meta, ou
+as da pessoa). Dentro de cada classe os membros dividem em partes iguais,
+dentro e fora da carteira: quem está fora entra no `Book` com valor zero e o
+rendimento por cota de `market_income`. **No plano**, quem está fora **nunca
+recebe dinheiro**: ele fica fora do motor (`excluded`), e só os membros que já
+estão na carteira e têm nota recebem pelo motor de sempre (direcionado às
+classes da cesta). Os de fora vão para `study` ("Para estudar"), sem valor em
+reais e sempre com `needs_study: true`: precisa ser estudado e ter todas as
+perguntas respondidas antes de qualquer aporte. O aporte registrado guarda os
+símbolos da cesta do dia. A escolha guarda só as classes, e os membros são
+sempre os de agora.
+
+**Na tela.** As respostas trazem as linhas **pelo ticker**. `rank` é só a
+posição de quem entrou na caminhada. Nada é "recomendado" nem "melhor", não
+há "top N" e a posição não vira medalha nem cor. O Rastreador ganha a coluna
+"Seus critérios" (`criteria` em cada linha), os mínimos `adherence_min` e
+`coverage_min` e a ordem por aderência só quando a pessoa pede. O título é a
+contagem ("32 de 361"). A Página do ativo ganha a ficha
+`/market/assets/{symbol}/criteria`.
+
+**Exemplo fictício** (o do teste `basket/tests.rs`): uma ação com 9 regras na
+escala tem 6 Sim, 1 Não e 2 sem dado. Então `S = 5`, a aderência é
+`(5 + 8) ÷ 16 = 81,25%`, a cobertura é 7 de 9 e, com 13 perguntas ainda sem
+resposta, a nota completa possível vai de −8 a 18.
 
 ## O rendimento do cenário: a média de até 5 anos
 

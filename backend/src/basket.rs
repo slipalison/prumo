@@ -26,6 +26,7 @@ use crate::domain::strategy::basket::{
 use crate::domain::strategy::yields::ScenarioIncome;
 use crate::domain::strategy::{AssetYield, BasketMix, Book, ClassShare};
 use crate::store::auto_answers::CachedAnswer;
+use crate::store::market_income::IncomeMarket;
 use crate::store::{Question, Store, StoreError};
 use crate::strategy::Loaded;
 
@@ -148,14 +149,22 @@ fn fresh(date: Date, today: Date) -> bool {
     today - date <= Duration::days(MAX_CLOSE_AGE_DAYS)
 }
 
-/// A renda por cota dos papéis de fora da carteira (`market_income`, a
-/// tabela da frente D, com as janelas pela mesma função da carteira). Sem
-/// linha, o papel fica sem rendimento na conta (não sai da cesta).
+/// A renda por cota dos papéis de fora da carteira (`market_income`, refeita
+/// pela rodada do mercado com a mesma função da carteira). Sem linha, o papel
+/// fica sem rendimento na conta (não sai da cesta).
 async fn outside_incomes(
-    _store: &Store,
-    _symbols: &[String],
+    store: &Store,
+    symbols: &[String],
 ) -> Result<HashMap<String, ScenarioIncome>, StoreError> {
-    Ok(HashMap::new())
+    if symbols.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(store
+        .market_income(IncomeMarket::B3, symbols)
+        .await?
+        .into_iter()
+        .map(|(symbol, row)| (symbol, row.income))
+        .collect())
 }
 
 /// O universo e as respostas do cache que a cesta de uma classe lê.

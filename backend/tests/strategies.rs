@@ -648,7 +648,7 @@ async fn the_chosen_strategy(db: &Database, dir: &tempfile_dir::Dir) {
             "shares_must_sum_100",
         ),
         (json!({ "kind": "directed" }), "strategy_class_required"),
-        (json!({ "kind": "basket" }), "strategy_unavailable"),
+        (json!({ "kind": "basket" }), "strategy_class_required"),
     ] {
         let reply = put(&app.router, &path, body).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);

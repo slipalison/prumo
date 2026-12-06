@@ -91,7 +91,7 @@ fn strategy_class_required() -> ApiError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
         code: "strategy_class_required",
         title: "Escolha pelo menos uma classe",
-        detail: "O direcionado precisa de pelo menos uma classe.".into(),
+        detail: "O direcionado e a cesta precisam de pelo menos uma classe.".into(),
     }
 }
 

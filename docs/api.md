@@ -5908,3 +5908,132 @@ depois (renda média ou piso pelo cenário, ou valor).
 Os aportes sem estratégia, inclusive os de antes desta versão, vêm com
 `strategy: null`. Se o objetivo for apagado depois, `objective_id` vira `null`
 e o resto fica.
+
+## A cesta pelos seus critérios
+
+A regra está em [`estrategias.md`](estrategias.md), "A cesta pelos seus critérios". Os números saem
+em JSON como números, e os percentuais vêm em %, com duas casas. As linhas vêm **pelo ticker**.
+Nenhuma resposta usa "recomendado" ou "melhor". Quem está fora da carteira sempre traz
+`needs_study: true`: precisa ser estudado e ter todas as perguntas respondidas antes de qualquer
+aporte.
+
+`criteria` ("Seus critérios" de um ativo, a mesma conta dentro e fora da carteira):
+
+```json
+{ "scale": "real_estate", "yes": 5, "no": 1, "no_data": 0, "out_of_scale": 0, "rules": 6, "answered": 6,
+  "calculable_score": 4, "adherence_percent": 83.33, "coverage_percent": 100.0, "sufficient": true,
+  "in_portfolio": false, "full_score": null, "full_score_range": { "min": -1, "max": 9 }, "questions": 11 }
+```
+
+- `scale`: `stocks`, `real_estate` ou `etf`.
+- `adherence_percent` e `coverage_percent` vêm `null` sem regra na escala.
+- `full_score` só vem na carteira com avaliação. `full_score_range` vem `null` com nota manual.
+- Sem questionário (cripto, renda fixa), `criteria: null`.
+
+### `GET`/`PUT /api/v1/settings/strategy`
+
+São os números da cesta, da pessoa (sem prefixo de carteira, migração `0060`):
+`{ "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }`.
+
+O `PUT` leva os três campos e nada mais:
+
+- `basket_size`: de 3 a 10;
+- `min_liquidity`: a partir de 0, com até 2 casas, como número ou texto;
+- `max_per_segment`: de 1 a 10.
+
+Fora disso, `422 validation`.
+
+### `GET /api/v1/strategies/candidates?class=br_reits&objective_id=…&page=1&page_size=1000`
+
+A régua inteira de uma classe: a carteira mais o universo (ações e units, FIIs). Detalhes:
+
+- Aceita o prefixo de carteira e "Todas" (lá, "na carteira" é estar em alguma).
+- `class` é obrigatório.
+- Classe sem régua: todas as linhas vêm `excluded` com `no_calculable_score`.
+- Objetivo de renda em `objective_id` liga `stopped` e `insufficient_history`. Objetivo de outra
+  pessoa ou de outra carteira dá 404.
+
+```json
+{
+  "asset_class": "br_reits", "objective_id": null, "income_objective": false,
+  "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 },
+  "criteria_count": 6, "total": 8, "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
+  "page": 1, "page_size": 1000,
+  "rows": [{
+    "symbol": "AAAA11", "market": "b3", "name": "FII AAAA FICTICIO", "kind": "fund", "asset_class": "br_reits",
+    "in_portfolio": false, "asset_id": null, "needs_study": true, "criteria": { "…": "como acima" },
+    "liquidity": 3000000.0, "price": 100.0, "price_date": "2026-12-04", "issuer": "AAAA", "segment": "Tijolo · Lajes",
+    "yield_percent": 1.0, "yield_12m_percent": 1.0, "windows": [1.0, 1.0, 1.0, 1.0, 1.0], "years": 5,
+    "marks": [], "income_pending": false,
+    "status": "selected", "selected": true, "rank": 2, "excluded_reason": null, "skipped_reason": null,
+    "weight_percent": 20.0
+  }]
+}
+```
+
+- `status`: `selected`, `skipped`, `eligible` (sobrou depois de encher) ou `excluded`.
+- `skipped_reason`: `{ "code": "same_issuer", "same_issuer_as": "…" }` ou
+  `{ "code": "segment_full", "segment": "…" }`.
+- `excluded_reason`: os códigos de [`estrategias.md`](estrategias.md).
+- `rank`: a posição na caminhada, só de quem entrou.
+- `weight_percent`: a parte na classe no cenário.
+- `income_pending`: a renda por cota (`market_income`) ainda não foi lida. Sem rendimento na conta,
+  o papel não sai da cesta.
+
+### Em `GET /api/v1/objectives/{id}/strategies`
+
+Há uma entrada `kind: "basket"` depois do sob medida. Nas outras entradas, `basket: null`.
+
+- As classes vêm de `basket=classe:parte,…` na consulta (então `custom: true`), senão das da cesta
+  escolhida, senão das classes com régua que têm meta ou valor, com as partes pela meta.
+- O capital, o prazo e o rendimento contam os membros de fora em partes iguais.
+- `buys` só tem ativos da carteira.
+- `strategy.symbols` traz os membros.
+
+```json
+"basket": { "in_portfolio": 1, "outside": 4,
+  "classes": [{ "asset_class": "br_reits", "share": 100.0, "total": 8, "eligible": 5, "incomplete": false,
+                "members": [{ "…": "linhas como as de /strategies/candidates" }] }] }
+```
+
+### `POST /api/v1/plans` e `POST /api/v1/contributions` com `kind: "basket"`
+
+`"strategy": { "kind": "basket", "classes": [{ "asset_class": "br_reits", "share": "100" }], "objective_id": "…" }`
+
+As validações são as do direcionado (`strategy_class_required`, `shares_must_sum_100`).
+
+- `items`: só membros que já estão na carteira e têm nota (o motor de sempre). Ativo de fora
+  **nunca** aparece em `items`.
+- `study`: os membros de fora, sem valor, no formato
+  `{ "symbol", "market", "asset_class", "name", "kind", "needs_study": true, "criteria", "yield_percent", "yield_12m_percent", "windows", "years", "marks", "income_pending" }`.
+  Nos outros caminhos, `study` vem vazio.
+- O aporte registrado grava em `strategy_params` as classes e os `symbols` do dia, e
+  `GET /contributions` devolve `strategy.symbols`.
+- `PUT /objectives/{id}/strategy` aceita `basket` e guarda as classes. Os membros são sempre os de
+  agora.
+
+### Em `POST /api/v1/market/screen`
+
+- Cada linha ganha `criteria`.
+- Os critérios aceitam `adherence_min` e `coverage_min`, em % de 0 a 100. Vêm vazios por padrão, e
+  quem não tem o número não passa.
+- `sort: "criteria"` ordena pela aderência, com quem não tem dado no fim.
+- A ordem padrão continua `symbol`.
+- O título é a contagem: `total` de `facets.universe`.
+
+### `GET /api/v1/market/assets/{symbol}/criteria` e `GET /api/v1/market/us/{symbol}/criteria?class=intl_stocks|us_reits`
+
+A ficha "Seus critérios", da pessoa (sem prefixo de carteira). Na B3, vale para ação, unit ou FII do
+universo, ou para ativo da pessoa; fora disso, 404. Nos EUA, a classe padrão é `intl_stocks`, e
+outra classe dá 422.
+
+```json
+{ "symbol": "AAAA11", "market": "b3", "asset_class": "br_reits", "in_portfolio": false, "asset_id": null,
+  "needs_study": true, "criteria": { "…": "como acima" },
+  "questions": [{ "question_id": "…", "checklist": "real_estate", "prompt": "(o texto da pessoa)",
+                  "rule": "vacancy_below_10", "rule_label": "…", "answer": true, "placement": "yes",
+                  "reason": null, "evidence": { "…": "…" }, "computed_at": "…" }],
+  "manual_questions": 5 }
+```
+
+`placement` é `yes`, `no`, `no_data` ou `out_of_scale`.
