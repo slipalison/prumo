@@ -282,8 +282,10 @@ rendimento são `cut`, `outlier_year` e `sources_disagree`.
 A escolha da fonte e a conta saíram de `strategy.rs` para o domínio
 (`yields::labeled_payouts`, `yields::history_payouts` e `yields::scenario_of`:
 B3 fresca vence, velha cede ao Yahoo, sem Yahoo vale a B3 velha). A carteira
-usa essas funções, e a rodada do mercado também, para gravar a renda por cota
-de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
+usa essas funções, e a tarefa da renda por cota do universo também
+(`market::income::IncomeTask`, que refaz quando o dado que ela lê muda), para
+gravar a renda por cota de cada papel do universo em `market_income` (ver
+`mercado.md`): a régua e a
 cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
 para o papel. Os papéis dos EUA ficam lá **em dólar** (`IncomeMarket::currency`)
 e viram reais na leitura, pelo câmbio do preço do mesmo pedido: com o dólar da
