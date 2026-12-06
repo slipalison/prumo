@@ -99,10 +99,13 @@ impl BenchmarkWindow {
     }
 }
 
-/// O que a pessoa guardou de uma conquista: a janela e os dois números dela.
+/// O que a pessoa guardou de uma conquista: o alvo daquele dia, a janela e os
+/// dois números dela.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BenchmarkAchievement {
     pub at: OffsetDateTime,
+    /// O índice, a regra, o valor e a janela conquistados.
+    pub goal: BenchmarkFields,
     pub from: Date,
     pub to: Date,
     /// Frações.
@@ -145,29 +148,57 @@ struct BenchmarkRow {
     achieved_to: Option<Date>,
     achieved_portfolio_return: Option<Decimal>,
     achieved_target_return: Option<Decimal>,
+    achieved_index_code: Option<String>,
+    achieved_rule: Option<String>,
+    achieved_value: Option<Decimal>,
+    achieved_window: Option<String>,
 }
 
 macro_rules! benchmark_columns {
     () => {
         "id, index_code, rule, value, main_window, created_at, achieved_at, achieved_from, \
-         achieved_to, achieved_portfolio_return, achieved_target_return"
+         achieved_to, achieved_portfolio_return, achieved_target_return, achieved_index_code, \
+         achieved_rule, achieved_value, achieved_window"
     };
+}
+
+/// Um índice do objetivo, guardado como texto.
+fn index_code(text: &str) -> Result<IndexCode, sqlx::Error> {
+    IndexCode::parse(text)
+        .filter(|code| BENCHMARK_INDEXES.contains(code))
+        .ok_or_else(|| decode_error(text))
 }
 
 impl TryFrom<BenchmarkRow> for BenchmarkObjective {
     type Error = sqlx::Error;
 
     fn try_from(row: BenchmarkRow) -> Result<Self, Self::Error> {
+        let goal = match (
+            row.achieved_index_code.as_deref(),
+            row.achieved_rule.as_deref(),
+            row.achieved_value,
+            row.achieved_window.as_deref(),
+        ) {
+            (Some(index), Some(rule), Some(value), Some(window)) => Some(BenchmarkFields {
+                index: index_code(index)?,
+                rule: BenchmarkRule::parse(rule).ok_or_else(|| decode_error(rule))?,
+                value: value.normalize(),
+                main_window: BenchmarkWindow::parse(window).ok_or_else(|| decode_error(window))?,
+            }),
+            _ => None,
+        };
         let achievement = match (
             row.achieved_at,
+            goal,
             row.achieved_from,
             row.achieved_to,
             row.achieved_portfolio_return,
             row.achieved_target_return,
         ) {
-            (Some(at), Some(from), Some(to), Some(portfolio), Some(target)) => {
+            (Some(at), Some(goal), Some(from), Some(to), Some(portfolio), Some(target)) => {
                 Some(BenchmarkAchievement {
                     at,
+                    goal,
                     from,
                     to,
                     portfolio_return: portfolio.normalize(),
@@ -178,9 +209,7 @@ impl TryFrom<BenchmarkRow> for BenchmarkObjective {
         };
         Ok(BenchmarkObjective {
             id: row.id,
-            index: IndexCode::parse(&row.index_code)
-                .filter(|code| BENCHMARK_INDEXES.contains(code))
-                .ok_or_else(|| decode_error(&row.index_code))?,
+            index: index_code(&row.index_code)?,
             rule: BenchmarkRule::parse(&row.rule).ok_or_else(|| decode_error(&row.rule))?,
             value: row.value.normalize(),
             main_window: BenchmarkWindow::parse(&row.main_window)
@@ -240,8 +269,10 @@ impl Store {
         Ok(BenchmarkObjective::try_from(row)?)
     }
 
-    /// Troca o índice, a regra, o valor e a janela. A conquista guardada fica
-    /// (ela diz a janela e o alvo daquele dia). `None`: não é do alcance.
+    /// Troca o índice, a regra, o valor e a janela. Trocar o alvo apaga a
+    /// conquista (o que o objetivo mede mudou), como trocar o valor ou o modo
+    /// nos outros objetivos; a tarefa diária volta a apurar o alvo novo. O
+    /// mesmo alvo de antes deixa a conquista como está. `None`: não é do alcance.
     pub async fn update_benchmark_objective(
         &self,
         scope: &Scope,
@@ -250,8 +281,23 @@ impl Store {
     ) -> Result<Option<BenchmarkObjective>, StoreError> {
         let (portfolio, user) = owner_binds(scope);
         let row: Option<BenchmarkRow> = sqlx::query_as(concat!(
-            "update benchmark_objectives
-                set index_code = $3, rule = $4, value = $5, main_window = $6
+            "with old as (
+                 select (index_code, rule, value, main_window)
+                        is not distinct from ($3::text, $4::text, $5::numeric, $6::text) as same
+                   from benchmark_objectives where id = $7
+             )
+             update benchmark_objectives
+                set index_code = $3, rule = $4, value = $5, main_window = $6,
+                    achieved_at = case when old.same then achieved_at end,
+                    achieved_from = case when old.same then achieved_from end,
+                    achieved_to = case when old.same then achieved_to end,
+                    achieved_portfolio_return = case when old.same then achieved_portfolio_return end,
+                    achieved_target_return = case when old.same then achieved_target_return end,
+                    achieved_index_code = case when old.same then achieved_index_code end,
+                    achieved_rule = case when old.same then achieved_rule end,
+                    achieved_value = case when old.same then achieved_value end,
+                    achieved_window = case when old.same then achieved_window end
+               from old
               where id = $7 and ",
             owner_filter!(),
             " returning ",
@@ -287,18 +333,23 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    /// Grava a conquista se ainda não há uma (duas réplicas, ou a tela e a
-    /// tarefa diária, nunca gravam duas datas). `true` se gravou agora.
+    /// Grava a conquista se ainda não há uma (duas réplicas nunca gravam duas
+    /// datas) e se o alvo apurado ainda é o do objetivo (uma troca no meio da
+    /// apuração não herda a conquista do alvo antigo). `true` se gravou agora.
     pub async fn achieve_benchmark_objective(
         &self,
         id: Uuid,
         achievement: BenchmarkAchievement,
     ) -> Result<bool, StoreError> {
+        let goal = achievement.goal;
         let done = sqlx::query(
             "update benchmark_objectives
                 set achieved_at = $2, achieved_from = $3, achieved_to = $4,
-                    achieved_portfolio_return = $5, achieved_target_return = $6
-              where id = $1 and achieved_at is null",
+                    achieved_portfolio_return = $5, achieved_target_return = $6,
+                    achieved_index_code = index_code, achieved_rule = rule,
+                    achieved_value = value, achieved_window = main_window
+              where id = $1 and achieved_at is null
+                and index_code = $7 and rule = $8 and value = $9 and main_window = $10",
         )
         .bind(id)
         .bind(achievement.at)
@@ -306,6 +357,10 @@ impl Store {
         .bind(achievement.to)
         .bind(achievement.portfolio_return.round_dp(8))
         .bind(achievement.target_return.round_dp(8))
+        .bind(goal.index.as_str())
+        .bind(goal.rule.as_str())
+        .bind(goal.value)
+        .bind(goal.main_window.as_str())
         .execute(&self.pool)
         .await?;
         Ok(done.rows_affected() > 0)

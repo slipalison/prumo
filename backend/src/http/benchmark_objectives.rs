@@ -183,6 +183,9 @@ pub struct WindowDto {
     portfolio_return_percent: Option<f64>,
     index_return_percent: Option<f64>,
     index_as_of: Option<String>,
+    /// A janela para no último dia com índice publicado (IPCA): carteira,
+    /// índice e alvo na mesma data, antes de hoje.
+    cut_to_index: bool,
     target_return_percent: Option<f64>,
     excess_percent: Option<f64>,
     /// Só em janela de mais de 365 dias.
@@ -210,6 +213,7 @@ impl From<&WindowReport> for WindowDto {
             portfolio_return_percent: w.portfolio.map(percent),
             index_return_percent: w.index.map(percent),
             index_as_of: w.index_as_of.map(day),
+            cut_to_index: w.cut_to_index,
             target_return_percent: w.target.map(percent),
             excess_percent: w.excess.map(percent),
             excess_annual_percent: w.excess_annual.map(percent),
@@ -232,6 +236,7 @@ impl From<&WindowReport> for WindowDto {
 #[derive(Debug, Serialize)]
 pub struct BreakEvenDto {
     target_12m_percent: Option<f64>,
+    /// Só a classe Renda Fixa; Treasuries ficam no resto (`rest_needed_percent`).
     fixed_share_percent: f64,
     fixed_rate_percent: Option<f64>,
     /// `true` quando a taxa da renda fixa veio da consulta.
@@ -260,6 +265,13 @@ impl From<&BreakEvenReport> for BreakEvenDto {
 pub struct AchievementDto {
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
+    /// O alvo conquistado (o de agora pode ser outro só até a próxima troca,
+    /// que apaga a conquista): índice, regra, valor e janela daquele dia.
+    index_code: &'static str,
+    index_label: &'static str,
+    rule: &'static str,
+    value: f64,
+    window: &'static str,
     from: String,
     to: String,
     portfolio_return_percent: f64,
@@ -332,6 +344,11 @@ fn objective_dto(
 ) -> BenchmarkObjectiveDto {
     let achievement = objective.achievement.map(|a| AchievementDto {
         at: a.at,
+        index_code: a.goal.index.as_str(),
+        index_label: a.goal.index.label(),
+        rule: a.goal.rule.as_str(),
+        value: a.goal.value.to_f64().unwrap_or(0.0),
+        window: a.goal.main_window.as_str(),
         from: day(a.from),
         to: day(a.to),
         portfolio_return_percent: percent(a.portfolio_return),
@@ -386,30 +403,17 @@ fn bounds(ctx: &Context) -> Vec<IndexBoundsDto> {
         .collect()
 }
 
-/// O placar do objetivo, gravando a conquista que a janela principal já dá
-/// (como a tarefa diária; o `update` condicional nunca grava duas datas).
-async fn evaluate(
-    state: &AppState,
+/// O placar do objetivo: a leitura do dia, que não grava conquista (só a
+/// tarefa diária grava, em fim de mês fechado).
+fn evaluate(
     ctx: &Context,
-    mut objective: BenchmarkObjective,
+    objective: &BenchmarkObjective,
     fixed: Option<Decimal>,
-    now: OffsetDateTime,
     with_history: bool,
-) -> ApiResult<BenchmarkObjectiveDto> {
-    let report = service::report(&objective, ctx, fixed, now);
-    if objective.achievement.is_none() {
-        if let Some(achievement) = report.achievable {
-            if state
-                .store
-                .achieve_benchmark_objective(objective.id, achievement)
-                .await?
-            {
-                objective.achievement = Some(achievement);
-            }
-        }
-    }
-    let history = with_history.then(|| service::history(&objective, ctx));
-    Ok(objective_dto(&objective, &report, history))
+) -> BenchmarkObjectiveDto {
+    let report = service::report(objective, ctx, fixed);
+    let history = with_history.then(|| service::history(objective, ctx));
+    objective_dto(objective, &report, history)
 }
 
 // -------------------------------------------------------------- handlers --
@@ -423,10 +427,13 @@ pub async fn list(
     let fixed = fixed_rate(&query)?;
     let now = OffsetDateTime::now_utc();
     let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    let mut objectives = Vec::new();
-    for objective in state.store.benchmark_objectives(&scope).await? {
-        objectives.push(evaluate(&state, &ctx, objective, fixed, now, false).await?);
-    }
+    let objectives = state
+        .store
+        .benchmark_objectives(&scope)
+        .await?
+        .iter()
+        .map(|objective| evaluate(&ctx, objective, fixed, false))
+        .collect();
     Ok(Json(BenchmarkListDto {
         indexes: bounds(&ctx),
         forward: ForwardDto::from(&ctx.forward),
@@ -453,9 +460,7 @@ pub async fn show(
         .ok_or_else(ApiError::not_found)?;
     let now = OffsetDateTime::now_utc();
     let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    Ok(Json(
-        evaluate(&state, &ctx, objective, fixed, now, true).await?,
-    ))
+    Ok(Json(evaluate(&ctx, &objective, fixed, true)))
 }
 
 pub async fn create(
@@ -480,7 +485,7 @@ pub async fn create(
         .await?;
     let now = OffsetDateTime::now_utc();
     let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    let dto = evaluate(&state, &ctx, objective, None, now, false).await?;
+    let dto = evaluate(&ctx, &objective, None, false);
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -526,9 +531,7 @@ pub async fn update(
         .ok_or_else(ApiError::not_found)?;
     let now = OffsetDateTime::now_utc();
     let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    Ok(Json(
-        evaluate(&state, &ctx, objective, None, now, false).await?,
-    ))
+    Ok(Json(evaluate(&ctx, &objective, None, false)))
 }
 
 pub async fn delete(

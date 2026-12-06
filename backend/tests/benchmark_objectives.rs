@@ -1,6 +1,7 @@
 //! Ganhar de um índice (`docs/estrategias.md` § "Ganhar de um índice"): as
 //! rotas, o placar contra a tela Desempenho, os estados de borda, a conquista
-//! (na leitura e na tarefa diária), a conta de empate no `POST /plans` e a
+//! (só na tarefa diária, em fim de mês fechado, com o alvo daquele dia; trocar
+//! o alvo apaga), a conta de empate no `POST /plans` e a
 //! migração `0061` sob a versão anterior. Carteiras e índices fictícios.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -247,9 +248,11 @@ async fn the_score_is_the_performance_card(db: &Database, dir: &tempfile_dir::Di
     assert_eq!(twelve["from"], card["from"]);
     assert_eq!(twelve["verdict"], "above");
     assert!(twelve["shadow"]["difference"].as_f64().unwrap() > 0.0);
-    // Acima numa janela de um ano: a leitura grava a conquista.
-    assert_eq!(created.body["status"], "achieved", "{}", created.text);
-    assert_eq!(created.body["achievement"]["from"], twelve["from"]);
+    // Acima numa janela de um ano, mas a leitura não grava: a conquista é do
+    // fechamento do mês, na tarefa diária.
+    assert_eq!(created.body["status"], "active", "{}", created.text);
+    assert_eq!(created.body["achievement"], Value::Null);
+    assert_eq!(twelve["cut_to_index"], false);
     // A folha traz a frequência histórica: quatro outros índices × três janelas.
     let sheet = get(
         &app.router,
@@ -311,7 +314,7 @@ async fn edge_states(db: &Database, dir: &tempfile_dir::Dir) {
 }
 
 async fn the_daily_job_records_the_conquest(db: &Database, dir: &tempfile_dir::Dir) {
-    let (_app, user) = person(
+    let (app, user) = person(
         db,
         dir,
         "indice-tarefa@prumo.test",
@@ -322,17 +325,16 @@ async fn the_daily_job_records_the_conquest(db: &Database, dir: &tempfile_dir::D
         user,
         portfolio: Some(PortfolioId::first_of(user)),
     };
+    let scope = prumo::domain::portfolio::Scope::One(PortfolioId::first_of(user));
+    let hundred = BenchmarkFields {
+        index: IndexCode::Cdi,
+        rule: BenchmarkRule::PercentOf,
+        value: dec!(100),
+        main_window: BenchmarkWindow::Months12,
+    };
     let stored = db
         .store
-        .insert_benchmark_objective(
-            owner,
-            BenchmarkFields {
-                index: IndexCode::Cdi,
-                rule: BenchmarkRule::PercentOf,
-                value: dec!(100),
-                main_window: BenchmarkWindow::Months12,
-            },
-        )
+        .insert_benchmark_objective(owner, hundred)
         .await
         .unwrap();
     assert!(stored.achievement.is_none());
@@ -341,20 +343,72 @@ async fn the_daily_job_records_the_conquest(db: &Database, dir: &tempfile_dir::D
         .await
         .unwrap();
     assert!(recorded >= 1);
-    let after = db
-        .store
-        .benchmark_objectives(&prumo::domain::portfolio::Scope::One(
-            PortfolioId::first_of(user),
-        ))
-        .await
-        .unwrap();
+    let after = db.store.benchmark_objectives(&scope).await.unwrap();
     let achievement = after[0].achievement.unwrap();
     assert!(achievement.portfolio_return > achievement.target_return);
+    // A janela é a do último fim de mês fechado, com o alvo daquele dia.
+    assert_eq!(achievement.to, prumo::benchmark::last_month_end(today()));
+    assert_eq!(achievement.goal, hundred);
     // De novo: nada a gravar (a data fica a primeira).
     let again = prumo::benchmark::record_achieved_for(&db.store, owner, now + Duration::days(1))
         .await
         .unwrap();
     assert_eq!(again, 0);
+    let path = format!("/api/v1/benchmark-objectives/{}", stored.id);
+    let shown = get(&app.router, &path).await;
+    assert_eq!(shown.body["status"], "achieved", "{}", shown.text);
+    assert_eq!(shown.body["achievement"]["index_code"], "cdi");
+    assert_eq!(shown.body["achievement"]["rule"], "percent_of");
+    assert_eq!(shown.body["achievement"]["value"], 100.0);
+    assert_eq!(shown.body["achievement"]["window"], "12m");
+    // O mesmo alvo de novo não mexe na conquista.
+    let same = patch(
+        &app.router,
+        &path,
+        json!({ "value": 100, "main_window": "12m" }),
+    )
+    .await;
+    assert_eq!(same.body["status"], "achieved", "{}", same.text);
+
+    // E-1 (conferência): trocar para "IPCA + 15% ao ano, 60 meses" não pode
+    // dizer que o alvo novo foi conquistado. A troca apaga a conquista, e a
+    // tarefa diária volta a apurar (sem IPCA guardado, não grava).
+    let changed = patch(
+        &app.router,
+        &path,
+        json!({ "index_code": "ipca", "rule": "spread", "value": 15, "main_window": "60m" }),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
+    assert_eq!(changed.body["status"], "active", "{}", changed.text);
+    assert_eq!(changed.body["achieved_at"], Value::Null);
+    assert_eq!(changed.body["achievement"], Value::Null);
+    let open = db.store.owners_with_open_benchmarks().await.unwrap();
+    assert!(open.contains(&owner));
+    let none = prumo::benchmark::record_achieved_for(&db.store, owner, now)
+        .await
+        .unwrap();
+    assert_eq!(none, 0);
+    // A conquista apurada para o alvo antigo não entra depois da troca.
+    assert!(!db
+        .store
+        .achieve_benchmark_objective(stored.id, achievement)
+        .await
+        .unwrap());
+    // Trocar só o valor também apaga; voltar ao alvo batido, a tarefa grava de novo.
+    let back = patch(
+        &app.router,
+        &path,
+        json!({ "index_code": "cdi", "rule": "percent_of", "value": 100, "main_window": "12m" }),
+    )
+    .await;
+    assert_eq!(back.body["status"], "active", "{}", back.text);
+    let regained = prumo::benchmark::record_achieved_for(&db.store, owner, now)
+        .await
+        .unwrap();
+    assert_eq!(regained, 1);
+    let higher = patch(&app.router, &path, json!({ "value": 101 })).await;
+    assert_eq!(higher.body["status"], "active", "{}", higher.text);
 }
 
 async fn plans_carry_the_break_even(db: &Database, dir: &tempfile_dir::Dir) {

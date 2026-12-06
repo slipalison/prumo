@@ -2,7 +2,7 @@
 //! Desempenho, a sombra fecha com o aplicado do gráfico de patrimônio, e os
 //! estados de borda (carteira nova, índice sem dado, acima, abaixo, empate).
 
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, MathematicalOps};
 use rust_decimal_macros::dec;
 use time::macros::{date, datetime};
 use time::{Date, Duration, OffsetDateTime};
@@ -109,7 +109,6 @@ fn twelve_months_against_the_cdi_is_the_performance_card() {
         &objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100)),
         &ctx,
         None,
-        NOW,
     );
     let twelve = window(&report, BenchmarkWindow::Months12);
     let indexes: performance::Indexes = [(IndexCode::Cdi, rates)].into_iter().collect();
@@ -136,7 +135,6 @@ fn the_shadow_at_zero_closes_with_the_invested() {
         &objective(IndexCode::Ifix, BenchmarkRule::Spread, Decimal::ZERO),
         &ctx,
         None,
-        NOW,
     );
     let since = window(&report, BenchmarkWindow::SinceStart);
     let shadow = since.shadow.unwrap();
@@ -161,12 +159,8 @@ fn a_new_portfolio_has_no_twelve_months() {
             cdi(TODAY - Duration::days(400), dec!(0.045)),
         )],
     );
-    let report = report(
-        &objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100)),
-        &ctx,
-        None,
-        NOW,
-    );
+    let goal = objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100));
+    let report = report(&goal, &ctx, None);
     for w in [
         BenchmarkWindow::Months12,
         BenchmarkWindow::Months24,
@@ -180,7 +174,7 @@ fn a_new_portfolio_has_no_twelve_months() {
     assert_eq!(since.excess_annual, None);
     // Menos de um ano não conquista, mesmo acima.
     assert_eq!(since.verdict, Some(Verdict::Below));
-    assert_eq!(report.achievable, None);
+    assert_eq!(month_end_achievement(&goal, &ctx, NOW), None);
 }
 
 #[test]
@@ -198,7 +192,6 @@ fn an_index_without_data_has_no_score() {
         &objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100)),
         &ctx,
         None,
-        NOW,
     );
     assert_eq!(
         window(&percent, BenchmarkWindow::Months12).state,
@@ -210,7 +203,6 @@ fn an_index_without_data_has_no_score() {
         &objective(IndexCode::Ipca, BenchmarkRule::Spread, dec!(6)),
         &none,
         None,
-        NOW,
     );
     assert_eq!(
         window(&ipca, BenchmarkWindow::Months12).state,
@@ -222,7 +214,6 @@ fn an_index_without_data_has_no_score() {
         &objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100)),
         &empty,
         None,
-        NOW,
     );
     assert!(nothing
         .windows
@@ -235,34 +226,38 @@ fn an_index_without_data_has_no_score() {
 fn above_below_and_a_tie() {
     // A carteira rende 0,04% ao dia; o CDI, 0,045% (abaixo), 0,035% (acima) e 0,04% (empate).
     let points = series(800, dec!(0.0004));
-    let score = |percent: Decimal| {
-        let ctx = context(
+    let goal = objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100));
+    let ctx_at = |percent: Decimal| {
+        context(
             points.clone(),
             vec![(IndexCode::Cdi, cdi(TODAY - Duration::days(900), percent))],
-        );
-        report(
-            &objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100)),
-            &ctx,
-            None,
-            NOW,
         )
     };
+    let score = |percent: Decimal| report(&goal, &ctx_at(percent), None);
     let below = score(dec!(0.045));
     let main = window(&below, BenchmarkWindow::Months12);
     assert_eq!(main.verdict, Some(Verdict::Below));
     assert!(main.shadow.unwrap().difference.unwrap() < Decimal::ZERO);
-    assert_eq!(below.achievable, None);
+    assert_eq!(
+        month_end_achievement(&goal, &ctx_at(dec!(0.045)), NOW),
+        None
+    );
     let above = score(dec!(0.035));
     let main = window(&above, BenchmarkWindow::Months12);
     assert_eq!(main.verdict, Some(Verdict::Above));
     assert!(main.shadow.unwrap().difference.unwrap() > Decimal::ZERO);
-    let achieved = above.achievable.unwrap();
-    assert_eq!(Some(achieved.from), main.from);
-    assert_eq!(Some(achieved.portfolio_return), main.portfolio);
+    // A conquista é a do fim de mês fechado (30/11), não a do placar de hoje.
+    let achieved = month_end_achievement(&goal, &ctx_at(dec!(0.035)), NOW).unwrap();
+    assert_eq!(achieved.to, date!(2026 - 11 - 30));
+    assert_eq!(achieved.from, date!(2025 - 11 - 30));
+    assert!(achieved.portfolio_return > achieved.target_return);
+    assert_eq!(achieved.goal.index, IndexCode::Cdi);
+    assert_eq!(achieved.goal.value, dec!(100));
+    assert_eq!(achieved.goal.main_window, BenchmarkWindow::Months12);
     let tie = score(dec!(0.04));
     let main = window(&tie, BenchmarkWindow::Months12);
     assert_eq!(main.verdict, Some(Verdict::Tie));
-    assert_eq!(tie.achievable, None);
+    assert_eq!(month_end_achievement(&goal, &ctx_at(dec!(0.04)), NOW), None);
     // Mais de um ano: o excesso ao ano existe na janela de 24 meses.
     assert!(window(&above, BenchmarkWindow::Months24)
         .excess_annual
@@ -280,7 +275,7 @@ fn catch_up_and_break_even_follow_the_focus_path() {
         )],
     );
     let target = objective(IndexCode::Cdi, BenchmarkRule::Spread, dec!(2));
-    let report = report(&target, &ctx, None, NOW);
+    let report = report(&target, &ctx, None);
     // CDI do Focus 12,6% + 2: 14,852%; 40% em renda fixa a 12,6% → 16,35% no resto.
     let even = report.break_even;
     assert_eq!(rules::to_percent(even.target_12m.unwrap(), 3), dec!(14.852));
@@ -327,12 +322,12 @@ fn since_created_counts_from_the_creation() {
     );
     let mut target = objective(IndexCode::Cdi, BenchmarkRule::PercentOf, dec!(100));
     target.created_at = datetime!(2026-06-01 15:00 UTC);
-    let report = report(&target, &ctx, None, NOW);
+    let report = report(&target, &ctx, None);
     let since = window(&report, BenchmarkWindow::SinceCreated);
     assert_eq!(since.from, Some(date!(2026 - 06 - 01)));
     // Criado hoje: a janela não tem dia nenhum.
     target.created_at = NOW;
-    let today = super::report(&target, &ctx, None, NOW);
+    let today = super::report(&target, &ctx, None);
     assert_eq!(
         window(&today, BenchmarkWindow::SinceCreated).state,
         WindowState::Short
@@ -380,4 +375,208 @@ fn history_compares_the_other_indexes() {
         .unwrap();
     assert_eq!(ibov.rolling, None);
     assert_eq!(ibov.since, None);
+}
+
+// ------------------------------------------- conferência da frente E --
+// Os casos do validador (conferencia-f2.md § Frente E), com 06/12/2026 como
+// hoje: o IPCA publicado até outubro e a foto parcial do pregão.
+
+const FABLE_TODAY: Date = date!(2026 - 12 - 06);
+const FABLE_NOW: OffsetDateTime = datetime!(2026-12-06 17:00 UTC);
+
+/// Uma foto por dia sem aporte, rendendo `annual` ao ano até `last`;
+/// `intraday` soma a foto parcial do dia seguinte.
+fn annual_series(
+    days: i64,
+    annual: Decimal,
+    last: Date,
+    intraday: Option<Decimal>,
+) -> Vec<SeriesPoint> {
+    let daily = (Decimal::ONE + annual).powd(Decimal::ONE / Decimal::from(365)) - Decimal::ONE;
+    let mut out = Vec::new();
+    let mut value = dec!(100000);
+    let mut quota = None;
+    let mut push = |date: Date, value: Decimal, flow: Decimal, partial: bool| {
+        let next = advance(quota, value, flow);
+        quota = Some(next);
+        out.push(SeriesPoint {
+            date,
+            market_value: value.round_dp(2),
+            net_flow: flow,
+            income: Decimal::ZERO,
+            purchase_cost: Decimal::ZERO,
+            quota_value: next.value,
+            partial,
+        });
+    };
+    for i in 0..days {
+        if i > 0 {
+            value *= Decimal::ONE + daily;
+        }
+        let flow = if i == 0 { value } else { Decimal::ZERO };
+        push(last - Duration::days(days - 1 - i), value, flow, false);
+    }
+    if let Some(jump) = intraday {
+        value *= Decimal::ONE + jump;
+        push(last + Duration::days(1), value, Decimal::ZERO, true);
+    }
+    out
+}
+
+/// O IPCA de `percent` ao mês, de jan/2024 até o mês de `until` (no dia 1º).
+fn monthly_ipca(percent: Decimal, until: Date) -> Series {
+    let mut out = Vec::new();
+    let mut month = date!(2024 - 01 - 01);
+    while month <= until {
+        out.push((month, percent));
+        let days = time::util::days_in_month(month.month(), month.year());
+        month += Duration::days(i64::from(days));
+    }
+    out
+}
+
+/// Um índice de nível rendendo `annual` ao ano, um fechamento por dia até `last`.
+fn level(annual: Decimal, last: Date) -> Series {
+    let daily = (Decimal::ONE + annual).powd(Decimal::ONE / Decimal::from(365)) - Decimal::ONE;
+    let mut out = Vec::new();
+    let mut value = dec!(100000);
+    let mut day = date!(2024 - 01 - 01);
+    while day <= last {
+        out.push((day, value));
+        value *= Decimal::ONE + daily;
+        day += Duration::days(1);
+    }
+    out
+}
+
+fn fable_context(points: Vec<SeriesPoint>, index: IndexCode, values: Series) -> Context {
+    Context {
+        today: FABLE_TODAY,
+        ..context(points, vec![(index, values)])
+    }
+}
+
+fn ipca_plus_six() -> BenchmarkObjective {
+    objective(IndexCode::Ipca, BenchmarkRule::Spread, dec!(6))
+}
+
+#[test]
+fn ipca_plus_x_stops_both_sides_where_the_ipca_stops() {
+    // E-2: carteira +10,50% ao ano, IPCA de 0,3675% ao mês publicado até
+    // outubro. Antes, a carteira ia até hoje e o IPCA até 31/10: +0,19%, acima.
+    // Com os doze meses de IPCA dos dois lados, a conta é −0,24%, abaixo.
+    let points = annual_series(500, dec!(0.105), FABLE_TODAY, None);
+    let goal = ipca_plus_six();
+    let published = fable_context(
+        points.clone(),
+        IndexCode::Ipca,
+        monthly_ipca(dec!(0.3675), date!(2026 - 10 - 01)),
+    );
+    let main = window(&report(&goal, &published, None), BenchmarkWindow::Months12);
+    assert_eq!(main.state, WindowState::Scored);
+    assert!(main.cut_to_index);
+    assert_eq!(main.to, Some(date!(2026 - 10 - 31)));
+    assert_eq!(main.from, Some(date!(2025 - 10 - 31)));
+    assert_eq!(main.index_as_of, main.to);
+    assert_eq!(main.verdict, Some(Verdict::Below));
+    assert_eq!(rules::to_percent(main.excess.unwrap(), 2), dec!(-0.24));
+    assert_eq!(rules::to_percent(main.target.unwrap(), 2), dec!(10.77));
+    assert!(main.shadow.unwrap().difference.unwrap() < Decimal::ZERO);
+    // Com o IPCA publicado até o fim do mês de hoje, a janela vai até hoje.
+    let current = fable_context(
+        points,
+        IndexCode::Ipca,
+        monthly_ipca(dec!(0.3675), date!(2026 - 12 - 01)),
+    );
+    let main = window(&report(&goal, &current, None), BenchmarkWindow::Months12);
+    assert!(!main.cut_to_index);
+    assert_eq!(main.to, Some(FABLE_TODAY));
+    assert_eq!(main.verdict, Some(Verdict::Below));
+}
+
+#[test]
+fn no_conquest_before_the_ipca_covers_the_month_end() {
+    // Carteira +12% ao ano bate IPCA + 6 (10,77%). Em 06/12, o IPCA de
+    // novembro ainda não saiu: o fechamento de 30/11 não grava. Quando sai, grava.
+    let points = annual_series(500, dec!(0.12), FABLE_TODAY, None);
+    let goal = ipca_plus_six();
+    let october = fable_context(
+        points.clone(),
+        IndexCode::Ipca,
+        monthly_ipca(dec!(0.3675), date!(2026 - 10 - 01)),
+    );
+    assert_eq!(
+        window(&report(&goal, &october, None), BenchmarkWindow::Months12).verdict,
+        Some(Verdict::Above)
+    );
+    assert_eq!(month_end_achievement(&goal, &october, FABLE_NOW), None);
+    let november = fable_context(
+        points,
+        IndexCode::Ipca,
+        monthly_ipca(dec!(0.3675), date!(2026 - 11 - 01)),
+    );
+    let achieved = month_end_achievement(&goal, &november, FABLE_NOW).unwrap();
+    assert_eq!(achieved.to, date!(2026 - 11 - 30));
+    assert_eq!(achieved.goal.index, IndexCode::Ipca);
+    assert_eq!(achieved.goal.rule, BenchmarkRule::Spread);
+    assert_eq!(achieved.goal.value, dec!(6));
+}
+
+#[test]
+fn the_partial_photo_of_today_never_makes_a_conquest() {
+    // E-3: carteira +10,0% e Ibovespa +10,5% ao ano até ontem; hoje, às 14h,
+    // a carteira sobe 1,2%. O placar do dia mostra acima (leitura, com a data),
+    // mas o fechamento do mês estava abaixo: nada é gravado.
+    let yesterday = FABLE_TODAY - Duration::days(1);
+    let goal = objective(IndexCode::Ibov, BenchmarkRule::Spread, Decimal::ZERO);
+    let index = level(dec!(0.105), yesterday);
+    let intraday = fable_context(
+        annual_series(500, dec!(0.10), yesterday, Some(dec!(0.012))),
+        IndexCode::Ibov,
+        index.clone(),
+    );
+    let live = window(&report(&goal, &intraday, None), BenchmarkWindow::Months12);
+    assert_eq!(live.to, Some(FABLE_TODAY));
+    assert_eq!(live.verdict, Some(Verdict::Above));
+    assert_eq!(month_end_achievement(&goal, &intraday, FABLE_NOW), None);
+    let closed = fable_context(
+        annual_series(500, dec!(0.10), yesterday, None),
+        IndexCode::Ibov,
+        index,
+    );
+    assert_eq!(
+        window(&report(&goal, &closed, None), BenchmarkWindow::Months12).verdict,
+        Some(Verdict::Below)
+    );
+}
+
+#[test]
+fn the_month_end_needs_a_closed_photo_and_the_index_published() {
+    let goal = objective(IndexCode::Ibov, BenchmarkRule::Spread, Decimal::ZERO);
+    let close = date!(2026 - 11 - 30);
+    // A carteira (+15% ao ano) bate o Ibovespa (+5%) no fechamento de novembro.
+    let mut points = annual_series(500, dec!(0.15), FABLE_TODAY, None);
+    let ctx = fable_context(
+        points.clone(),
+        IndexCode::Ibov,
+        level(dec!(0.05), FABLE_TODAY),
+    );
+    assert_eq!(
+        month_end_achievement(&goal, &ctx, FABLE_NOW).unwrap().to,
+        close
+    );
+    // O Ibovespa guardado só até 28/11: o fim da janela não está publicado.
+    let stale = fable_context(
+        points.clone(),
+        IndexCode::Ibov,
+        level(dec!(0.05), date!(2026 - 11 - 28)),
+    );
+    assert_eq!(month_end_achievement(&goal, &stale, FABLE_NOW), None);
+    // A foto do fim do mês ainda parcial também não serve.
+    if let Some(point) = points.iter_mut().find(|p| p.date == close) {
+        point.partial = true;
+    }
+    let partial = fable_context(points, IndexCode::Ibov, level(dec!(0.05), FABLE_TODAY));
+    assert_eq!(month_end_achievement(&goal, &partial, FABLE_NOW), None);
+    assert_eq!(last_month_end(date!(2026 - 03 - 01)), date!(2026 - 02 - 28));
 }

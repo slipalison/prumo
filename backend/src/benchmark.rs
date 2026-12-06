@@ -5,10 +5,11 @@
 //! pura está em [`crate::domain::benchmark`]; o método, em
 //! `docs/estrategias.md` § "Ganhar de um índice".
 //!
-//! A conquista (a primeira vez que a janela principal, inteira e de pelo menos
-//! 12 meses, fica acima do alvo) é gravada pela tarefa diária
-//! ([`record_achieved`]) e pela leitura da tela, com o `update` condicional que
-//! nunca grava duas datas.
+//! A conquista (o primeiro fim de mês fechado em que a janela principal,
+//! inteira e de pelo menos 12 meses, ficou acima do alvo, com o índice
+//! publicado até lá) é gravada só pela tarefa diária ([`record_achieved`]),
+//! com o `update` condicional que nunca grava duas datas. A leitura da tela
+//! mostra o placar do dia e não grava nada.
 
 use std::collections::HashMap;
 
@@ -29,8 +30,8 @@ use crate::performance::{self, local_date, SeriesPoint};
 use crate::projection::Outlook;
 use crate::service;
 use crate::store::{
-    BenchmarkAchievement, BenchmarkObjective, BenchmarkRule, BenchmarkWindow, ObjectiveOwner,
-    Store, StoreError, BENCHMARK_INDEXES,
+    BenchmarkAchievement, BenchmarkFields, BenchmarkObjective, BenchmarkRule, BenchmarkWindow,
+    ObjectiveOwner, Store, StoreError, BENCHMARK_INDEXES,
 };
 
 /// Desde quando os índices são guardados para o objetivo de índice: o IFIX
@@ -92,7 +93,8 @@ pub struct Context {
     pub points: Vec<SeriesPoint>,
     pub indexes: HashMap<IndexCode, Series>,
     pub forward: Forward,
-    /// O valor em Renda Fixa e o patrimônio de agora.
+    /// O valor na classe Renda Fixa (em reais; Treasuries ficam de fora, no
+    /// "resto" da conta de empate) e o patrimônio de agora.
     pub fixed_value: Decimal,
     pub total_value: Decimal,
 }
@@ -122,7 +124,9 @@ fn share(part: Decimal, whole: Decimal) -> Decimal {
     }
 }
 
-/// O valor da Renda Fixa numa carteira de agora.
+/// O valor da classe Renda Fixa numa carteira de agora. Só ela entra em `w_f`
+/// da conta de empate: a premissa `r_f` é em CDI, que não serve para um título
+/// em dólar, então Treasuries ficam no resto que precisa render x%.
 pub fn fixed_income_value(view: &service::PortfolioView) -> Decimal {
     crate::objectives::class_value(view, AssetClass::FixedIncome)
 }
@@ -224,6 +228,9 @@ pub struct WindowReport {
     pub portfolio: Option<Decimal>,
     pub index: Option<Decimal>,
     pub index_as_of: Option<Date>,
+    /// A janela para no último dia com índice publicado (o IPCA sai um mês
+    /// depois): carteira, índice e alvo param na mesma data, antes de hoje.
+    pub cut_to_index: bool,
     pub target: Option<Decimal>,
     pub excess: Option<Decimal>,
     pub excess_annual: Option<Decimal>,
@@ -245,6 +252,7 @@ impl WindowReport {
             portfolio: None,
             index: None,
             index_as_of: None,
+            cut_to_index: false,
             target: None,
             excess: None,
             excess_annual: None,
@@ -279,6 +287,7 @@ impl BreakEvenGap {
 pub struct BreakEvenReport {
     /// O alvo dos próximos 12 meses pelo caminho do Focus.
     pub target_12m: Option<Decimal>,
+    /// A fatia da classe Renda Fixa (`w_f`); o resto é todo o mais.
     pub fixed_share: Decimal,
     /// O que a renda fixa rende por premissa (padrão: 100% do CDI do Focus).
     pub fixed_rate: Option<Decimal>,
@@ -296,8 +305,6 @@ pub struct Report {
     pub series_start: Option<Date>,
     pub windows: Vec<WindowReport>,
     pub break_even: BreakEvenReport,
-    /// A conquista que a janela principal dá hoje, se dá.
-    pub achievable: Option<BenchmarkAchievement>,
 }
 
 impl Report {
@@ -362,15 +369,15 @@ fn shadow_steps(objective: &BenchmarkObjective, ctx: &Context) -> Vec<ShadowStep
         .collect()
 }
 
-/// O começo pedido de cada janela.
+/// O começo pedido de cada janela que termina em `end`.
 fn asked_from(
     window: BenchmarkWindow,
     objective: &BenchmarkObjective,
     first: Date,
-    today: Date,
+    end: Date,
 ) -> Date {
     match window.months() {
-        Some(months) => months_before(today, months),
+        Some(months) => months_before(end, months),
         None if window == BenchmarkWindow::SinceCreated => {
             local_date(objective.created_at).max(first)
         }
@@ -378,19 +385,41 @@ fn asked_from(
     }
 }
 
+/// Até onde o placar vai: hoje, ou o último dia com índice publicado quando o
+/// índice é mensal (o IPCA de um mês sai por volta do dia 10 do seguinte).
+/// Comparar a carteira até hoje com o IPCA até o mês passado deixaria o alvo
+/// menor do que é, sempre a favor da carteira.
+pub fn score_end(objective: &BenchmarkObjective, ctx: &Context) -> Date {
+    if series_kind(objective.index) != SeriesKind::MonthlyRate {
+        return ctx.today;
+    }
+    match ctx.values(objective.index).last() {
+        Some((month, _)) => {
+            let days = time::util::days_in_month(month.month(), month.year());
+            month.replace_day(days).unwrap_or(*month).min(ctx.today)
+        }
+        None => ctx.today,
+    }
+}
+
+/// O placar de uma janela que termina em `until`.
 fn window_report(
     window: BenchmarkWindow,
     objective: &BenchmarkObjective,
     ctx: &Context,
     steps: &[ShadowStep],
     forward: Option<Decimal>,
+    until: Date,
 ) -> WindowReport {
     let Some(first) = ctx.points.first().map(|p| p.date) else {
         return WindowReport::empty(window, WindowState::NoSeries, None);
     };
-    let asked = asked_from(window, objective, first, ctx.today);
+    let asked = asked_from(window, objective, first, until);
+    if asked >= until {
+        return WindowReport::empty(window, WindowState::Short, Some(asked));
+    }
     let quotas = performance::quota_points(&ctx.points);
-    let Some(span) = performance_rules::period_return(&quotas, asked, ctx.today) else {
+    let Some(span) = performance_rules::period_return(&quotas, asked, until) else {
         return WindowReport::empty(window, WindowState::NoSeries, Some(asked));
     };
     if span.from > asked || span.from >= span.to {
@@ -439,6 +468,7 @@ fn window_report(
         portfolio: Some(span.ret),
         index: Some(accrued.index.ret),
         index_as_of: accrued.index.as_of,
+        cut_to_index: until < ctx.today,
         target: Some(accrued.target),
         excess: Some(excess),
         excess_annual: rules::annualized(excess, days),
@@ -482,44 +512,77 @@ pub fn break_even_report(
     }
 }
 
-/// O placar de todas as janelas, a conta de empate e a conquista de hoje.
+/// O placar de todas as janelas e a conta de empate. É a leitura do dia: não
+/// grava conquista (só a tarefa diária grava, em fim de mês fechado).
 pub fn report(
     objective: &BenchmarkObjective,
     ctx: &Context,
     fixed_rate: Option<Decimal>,
-    now: OffsetDateTime,
 ) -> Report {
     let steps = shadow_steps(objective, ctx);
     let forward = forward_target(objective, &ctx.forward);
+    let end = score_end(objective, ctx);
     let windows: Vec<WindowReport> = BenchmarkWindow::ALL
         .into_iter()
-        .map(|w| window_report(w, objective, ctx, &steps, forward))
+        .map(|w| window_report(w, objective, ctx, &steps, forward, end))
         .collect();
-    let achievable = windows
-        .iter()
-        .find(|w| w.window == objective.main_window)
-        .and_then(|w| achievement(w, now));
     Report {
         series_start: ctx.points.first().map(|p| p.date),
         windows,
         break_even: break_even_report(objective, &ctx.forward, ctx.fixed_share(), fixed_rate),
-        achievable,
     }
 }
 
-/// A janela principal vira conquista quando tem placar, um ano ou mais e
-/// ficou acima do alvo (empate não conta).
-fn achievement(window: &WindowReport, now: OffsetDateTime) -> Option<BenchmarkAchievement> {
+/// O último fim de mês fechado antes de hoje.
+pub fn last_month_end(today: Date) -> Date {
+    let first = today.replace_day(1).unwrap_or(today);
+    first.previous_day().unwrap_or(first)
+}
+
+/// O índice já publicou o fim da janela: o mês de `to` (índice mensal) ou um
+/// dado em `to` ou depois (diário e de nível), então nada até `to` muda mais.
+fn index_covers(objective: &BenchmarkObjective, ctx: &Context, to: Date) -> bool {
+    let Some((last, _)) = ctx.values(objective.index).last() else {
+        return false;
+    };
+    match series_kind(objective.index) {
+        SeriesKind::MonthlyRate => *last >= to.replace_day(1).unwrap_or(to),
+        SeriesKind::DailyRate | SeriesKind::Level => *last >= to,
+    }
+}
+
+/// A conquista do último fim de mês fechado (`docs/estrategias.md`, regra dos
+/// meses fechados de 2026-12-06): a janela principal termina nele, tem placar,
+/// um ano ou mais, ficou acima do alvo (empate não conta), a foto do fim é
+/// fechada e o índice já publicou até lá. O placar do dia não grava nada.
+pub fn month_end_achievement(
+    objective: &BenchmarkObjective,
+    ctx: &Context,
+    now: OffsetDateTime,
+) -> Option<BenchmarkAchievement> {
+    let close = last_month_end(ctx.today);
+    let steps = shadow_steps(objective, ctx);
+    let window = window_report(objective.main_window, objective, ctx, &steps, None, close);
+    let to = window.to?;
+    let closed = ctx.points.iter().any(|p| p.date == to && !p.partial);
     if window.state != WindowState::Scored
         || window.days < MIN_ACHIEVEMENT_DAYS
         || window.verdict != Some(Verdict::Above)
+        || !closed
+        || !index_covers(objective, ctx, to)
     {
         return None;
     }
     Some(BenchmarkAchievement {
         at: now,
+        goal: BenchmarkFields {
+            index: objective.index,
+            rule: objective.rule,
+            value: objective.value,
+            main_window: objective.main_window,
+        },
         from: window.from?,
-        to: window.to?,
+        to,
         portfolio_return: window.portfolio?,
         target_return: window.target?,
     })
@@ -577,8 +640,8 @@ pub fn history(objective: &BenchmarkObjective, ctx: &Context) -> Vec<HistoryRow>
     rows
 }
 
-/// Grava a conquista dos objetivos de índice abertos de um dono que a janela
-/// principal já dá. Devolve quantas gravou.
+/// Grava a conquista dos objetivos de índice abertos de um dono que o último
+/// fim de mês fechado dá. Devolve quantas gravou.
 pub async fn record_achieved_for(
     store: &Store,
     owner: ObjectiveOwner,
@@ -597,7 +660,7 @@ pub async fn record_achieved_for(
     let ctx = context(store, owner.user, &scope, now).await?;
     let mut recorded = 0;
     for objective in &open {
-        if let Some(achievement) = report(objective, &ctx, None, now).achievable {
+        if let Some(achievement) = month_end_achievement(objective, &ctx, now) {
             if store
                 .achieve_benchmark_objective(objective.id, achievement)
                 .await?
