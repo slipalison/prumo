@@ -210,13 +210,20 @@ pub async fn outside_incomes(
 }
 
 /// O preço em reais dos papéis dos EUA (a cotação guardada vezes o câmbio do
-/// dia) e o dia dela.
+/// dia) e o dia dela, e a renda por cota, guardada em dólar, pelo mesmo
+/// câmbio (conferência C-9). Sem câmbio, nenhuma renda.
 async fn us_prices(
     store: &Store,
     symbols: &[String],
-) -> Result<HashMap<String, (Decimal, Date)>, StoreError> {
+) -> Result<
+    (
+        HashMap<String, (Decimal, Date)>,
+        HashMap<String, ScenarioIncome>,
+    ),
+    StoreError,
+> {
     if symbols.is_empty() {
-        return Ok(HashMap::new());
+        return Ok((HashMap::new(), HashMap::new()));
     }
     let mut wanted: Vec<String> = symbols
         .iter()
@@ -228,7 +235,15 @@ async fn us_prices(
         .get(USD_BRL)
         .map(|q| q.price)
         .filter(|p| *p > Decimal::ZERO);
-    Ok(symbols
+    let incomes = match fx {
+        Some(rate) => outside_incomes(store, IncomeMarket::Us, symbols)
+            .await?
+            .into_iter()
+            .map(|(symbol, income)| (symbol, income.converted(rate)))
+            .collect(),
+        None => HashMap::new(),
+    };
+    let prices = symbols
         .iter()
         .filter_map(|s| {
             let quote = quotes.get(&Market::Us.quote_symbol(s)?)?;
@@ -240,7 +255,8 @@ async fn us_prices(
             let price = quote.price * rate;
             (price > Decimal::ZERO).then(|| (s.clone(), (price, quote.as_of().date())))
         })
-        .collect())
+        .collect();
+    Ok((prices, incomes))
 }
 
 /// O que a cesta de uma classe lê do banco, das quatro origens.
@@ -353,11 +369,12 @@ async fn class_data(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    let (us_prices, us_incomes) = us_prices(store, &study).await?;
     Ok(ClassData {
         cache: store.auto_answers_for(&symbols).await?,
         b3_incomes: outside_incomes(store, IncomeMarket::B3, &outside_b3).await?,
-        us_incomes: outside_incomes(store, IncomeMarket::Us, &study).await?,
-        us_prices: us_prices(store, &study).await?,
+        us_incomes,
+        us_prices,
         rows,
         etfs,
         etf_market,

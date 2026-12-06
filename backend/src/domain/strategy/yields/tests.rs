@@ -679,7 +679,7 @@ fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
     };
     let (income, source) = scenario_of(
         Some(fresh),
-        Some((long.as_slice(), now)),
+        YahooRead::Read(long.as_slice(), now),
         AssetClass::BrReits,
         TaxOrigin::BrazilReit,
         TODAY,
@@ -696,7 +696,7 @@ fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
     };
     let (_, source) = scenario_of(
         Some(stale),
-        Some((long.as_slice(), now)),
+        YahooRead::Read(long.as_slice(), now),
         AssetClass::BrReits,
         TaxOrigin::BrazilReit,
         TODAY,
@@ -707,7 +707,7 @@ fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
     // Sem o Yahoo, a B3 velha vale (e o histórico fica pendente).
     let (income, source) = scenario_of(
         Some(stale),
-        None,
+        YahooRead::NotYet,
         AssetClass::BrReits,
         TaxOrigin::BrazilReit,
         TODAY,
@@ -718,7 +718,7 @@ fn scenario_of_takes_the_fresh_b3_and_falls_back_to_the_history() {
     assert!(income.has("history_pending"));
     assert!(scenario_of(
         None,
-        None,
+        YahooRead::NotYet,
         AssetClass::BrReits,
         TaxOrigin::BrazilReit,
         TODAY,
@@ -876,7 +876,7 @@ fn a_failed_reread_keeps_the_last_good_b3_reading_in_the_universe() {
                 fetched_at: now - age,
                 fresh_for,
             }),
-            Some((long.as_slice(), now)),
+            YahooRead::Read(long.as_slice(), now),
             AssetClass::BrReits,
             TaxOrigin::BrazilReit,
             TODAY,
@@ -896,4 +896,87 @@ fn a_failed_reread_keeps_the_last_good_b3_reading_in_the_universe() {
     // A carteira lê todo dia: lá o prazo continua o de 3 dias.
     let (_, source) = read(late, B3_FRESH_FOR);
     assert_eq!(source, RecentSource::Yahoo);
+}
+
+/// Conferência C-11: ação com 0,60 de dividendo e 0,40 de restituição de
+/// capital pela B3: a restituição sai da renda, como a amortização do FII.
+#[test]
+fn a_capital_return_of_a_stock_is_not_income() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = vec![
+        announcement(mid(0), "DIVIDENDO", dec!(0.60)),
+        announcement(
+            mid(0) + Duration::days(10),
+            "RESTITUICAO DE CAPITAL",
+            dec!(0.40),
+        ),
+    ];
+    let (income, _) = scenario_of(
+        Some(Announced {
+            cash: &cash,
+            stock: &[],
+            fetched_at: now,
+            fresh_for: B3_FRESH_FOR,
+        }),
+        YahooRead::NotYet,
+        AssetClass::BrStocks,
+        TaxOrigin::BrazilStock,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(income.recent_gross, dec!(0.60), "{:?}", income.marks);
+    assert!(income.has("amortization_excluded"));
+}
+
+/// Conferência T-3: o provedor sem o papel (404) é uma resposta. Com a B3, a
+/// conta fica nos 12 meses e diz por quê; sem a B3, sem rendimento e sem
+/// "nunca pagou" nem "em leitura".
+#[test]
+fn a_paper_the_provider_does_not_have_says_so() {
+    let now = OffsetDateTime::new_utc(TODAY, time::Time::from_hms(15, 0, 0).unwrap());
+    let cash = vec![announcement(mid(0), "DIVIDENDO", dec!(0.60))];
+    let announced = Announced {
+        cash: &cash,
+        stock: &[],
+        fetched_at: now,
+        fresh_for: B3_FRESH_FOR,
+    };
+    let (income, source) = scenario_of(
+        Some(announced),
+        YahooRead::Missing(now),
+        AssetClass::BrStocks,
+        TaxOrigin::BrazilStock,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(source, RecentSource::B3);
+    assert_eq!(income.recent_gross, dec!(0.60));
+    assert!(income.has("no_source_history"), "{:?}", income.marks);
+    assert!(!income.has("history_pending"));
+
+    let (alone, _) = scenario_of(
+        None,
+        YahooRead::Missing(now),
+        AssetClass::IntlStocks,
+        TaxOrigin::UsEquity,
+        TODAY,
+        now,
+    )
+    .unwrap();
+    assert_eq!(alone.unit, None);
+    assert_eq!(alone.count, 0);
+    assert_eq!(alone.marks, vec![Mark::NoSourceHistory]);
+    assert!(!alone.has("never_paid"));
+    // Nada lido ainda: nenhuma linha.
+    assert!(scenario_of(
+        None,
+        YahooRead::NotYet,
+        AssetClass::IntlStocks,
+        TaxOrigin::UsEquity,
+        TODAY,
+        now
+    )
+    .is_none());
 }

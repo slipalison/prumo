@@ -75,6 +75,15 @@ async fn universe(pool: &PgPool, symbol: &str, isin: &str, kind: &str, close: De
         .execute(pool)
         .await
         .unwrap();
+        // O pregão lido (a liquidez conta os pregões do mercado).
+        sqlx::query(
+            "insert into market_sessions (trade_date, status, attempted_at) values ($1, 'read', now())
+             on conflict (trade_date) do nothing",
+        )
+        .bind(day)
+        .execute(pool)
+        .await
+        .unwrap();
     }
     sqlx::query(
         "insert into market_issuers (issuer, venue, fetched_at) values ($1, $2, now())

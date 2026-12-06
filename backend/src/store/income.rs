@@ -497,6 +497,42 @@ impl Store {
         Ok(cache)
     }
 
+    /// Quando o provedor respondeu que não tem cada símbolo pedido (os que
+    /// ele tem, ou que nunca foram buscados, não aparecem).
+    pub async fn dividend_misses(
+        &self,
+        symbols: &[String],
+    ) -> Result<HashMap<String, OffsetDateTime>, StoreError> {
+        if symbols.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, OffsetDateTime)> =
+            sqlx::query_as("select symbol, fetched_at from dividend_misses where symbol = any($1)")
+                .bind(symbols)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Guarda que o provedor não tem o símbolo. O histórico que houver fica
+    /// (o provedor pode ter tirado o papel por um tempo); quem lê o cache
+    /// confere a falta só quando não há histórico.
+    pub async fn save_dividend_miss(
+        &self,
+        symbol: &str,
+        fetched_at: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "insert into dividend_misses (symbol, fetched_at) values ($1, $2)
+             on conflict (symbol) do update set fetched_at = excluded.fetched_at",
+        )
+        .bind(symbol)
+        .bind(fetched_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Troca o histórico de um símbolo pelo que o provedor acabou de dizer.
     /// Idempotente: duas réplicas gravando o mesmo símbolo ao mesmo tempo
     /// terminam no mesmo estado (o lock da transação as põe em fila, e a
@@ -544,6 +580,10 @@ impl Store {
         .bind(fetched_at)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("delete from dividend_misses where symbol = $1")
+            .bind(symbol)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

@@ -361,6 +361,23 @@ pub fn average_liquidity(traded: &[Decimal], sessions: usize) -> Option<Decimal>
     Some((total / Decimal::from(sessions)).round_dp(2))
 }
 
+/// A liquidez de um papel pelos pregões do mercado (`sessions`), com zero no
+/// pregão em que ele não negociou: a mesma conta do rastreador
+/// ([`average_liquidity`]) para quem lê a série de um papel só (a resposta
+/// automática de liquidez do FII). `None` sem pregão ou sem negócio do papel
+/// em nenhum deles.
+pub fn liquidity_over_sessions(traded: &[(Date, Decimal)], sessions: &[Date]) -> Option<Decimal> {
+    let days: Vec<Decimal> = traded
+        .iter()
+        .filter(|(day, _)| sessions.contains(day))
+        .map(|(_, value)| *value)
+        .collect();
+    if days.is_empty() {
+        return None;
+    }
+    average_liquidity(&days, sessions.len())
+}
+
 /// Os proventos com data com nos 365 dias até `today`, por cota **de hoje**.
 ///
 /// O valor que a B3 publica é por cota da época. Cada provento é dividido
@@ -1189,6 +1206,28 @@ mod tests {
     fn liquidity_dividends_and_change() {
         assert_eq!(average_liquidity(&[dec!(100), dec!(50)], 3), Some(dec!(50)));
         assert_eq!(average_liquidity(&[], 0), None);
+    }
+
+    /// Conferência C-5: o FII que negocia R$ 1,3 milhão em 30 dos últimos 41
+    /// pregões tem a liquidez do rastreador (823.333,33), não a média das 30
+    /// linhas que tem (1.300.000,00).
+    #[test]
+    fn the_liquidity_counts_the_market_sessions_with_zero_when_it_did_not_trade() {
+        let sessions: Vec<Date> = (0..30)
+            .map(|i| date!(2026 - 11 - 30) - Duration::days(i))
+            .collect();
+        let traded: Vec<(Date, Decimal)> = (0..41)
+            .filter(|i| i % 4 != 1)
+            .map(|i| (date!(2026 - 11 - 30) - Duration::days(i), dec!(1300000)))
+            .collect();
+        let on_sessions = traded.iter().filter(|(d, _)| sessions.contains(d)).count();
+        assert_eq!(
+            liquidity_over_sessions(&traded, &sessions),
+            Some((dec!(1300000) * Decimal::from(on_sessions) / dec!(30)).round_dp(2))
+        );
+        assert!(liquidity_over_sessions(&traded, &sessions) < Some(dec!(1300000)));
+        assert_eq!(liquidity_over_sessions(&[], &sessions), None);
+        assert_eq!(liquidity_over_sessions(&traded, &[]), None);
         let today = date!(2026 - 11 - 30);
         let events = [
             (date!(2025 - 11 - 30), dec!(9)),

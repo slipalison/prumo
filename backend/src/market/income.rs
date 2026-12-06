@@ -80,29 +80,44 @@ pub struct HistoryPaper {
     pub origin: TaxOrigin,
 }
 
-/// O histórico do Yahoo de cada símbolo do provedor, em reais por cota de
-/// hoje, e quando foi lido. Sem câmbio para a moeda, o símbolo fica de fora.
+/// O histórico do Yahoo de cada símbolo do provedor, por cota de hoje, na
+/// moeda `currency` (a da linha que vai ser gravada), e quando foi lido. O
+/// provento noutra moeda passa pelo real (`XXXBRL=X` ÷ `currency`BRL=X); sem
+/// câmbio para alguma das duas, o símbolo fica de fora.
 async fn histories(
     store: &Store,
     provider_symbols: &[String],
+    currency: &str,
 ) -> Result<HashMap<String, (Vec<Payout>, OffsetDateTime)>, StoreError> {
     let cache = store.dividend_cache(provider_symbols).await?;
     let currencies: Vec<String> = cache
         .values()
-        .filter(|c| c.currency != "BRL")
-        .map(|c| fx_symbol(&c.currency))
+        .map(|c| c.currency.as_str())
+        .chain(std::iter::once(currency))
+        .filter(|c| *c != "BRL")
+        .map(fx_symbol)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
     let fx = store.quotes(&currencies).await?;
+    let in_brl = |c: &str| {
+        if c == "BRL" {
+            Some(rust_decimal::Decimal::ONE)
+        } else {
+            fx.get(&fx_symbol(c))
+                .map(|q| q.price)
+                .filter(|p| *p > rust_decimal::Decimal::ZERO)
+        }
+    };
+    let target = in_brl(currency);
     Ok(cache
         .into_iter()
         .filter_map(|(symbol, cached): (String, CachedDividends)| {
-            let rate = if cached.currency == "BRL" {
-                Some(rust_decimal::Decimal::ONE)
+            let rate = if cached.currency == currency {
+                rust_decimal::Decimal::ONE
             } else {
-                fx.get(&fx_symbol(&cached.currency)).map(|q| q.price)
-            }?;
+                in_brl(&cached.currency)? / target?
+            };
             let points =
                 yields::history_payouts(cached.events.iter().map(|e| (e.ex_date, e.amount)), rate);
             Some((symbol, (points, cached.fetched_at)))
@@ -110,9 +125,25 @@ async fn histories(
         .collect())
 }
 
+/// O que se sabe do histórico de `symbol`: lido, o provedor sem o papel, ou
+/// ainda não lido.
+pub fn yahoo_read<'a>(
+    found: &'a HashMap<String, (Vec<Payout>, OffsetDateTime)>,
+    misses: &HashMap<String, OffsetDateTime>,
+    symbol: &str,
+) -> yields::YahooRead<'a> {
+    match (found.get(symbol), misses.get(symbol)) {
+        (Some((points, at)), _) => yields::YahooRead::Read(points, *at),
+        (None, Some(at)) => yields::YahooRead::Missing(*at),
+        (None, None) => yields::YahooRead::NotYet,
+    }
+}
+
 /// A renda por cota de papéis que só têm o histórico do Yahoo (sem a B3 com
 /// rótulo): as cinco janelas do Yahoo, pela mesma função. Papel sem histórico
-/// lido fica de fora (ainda não há o que gravar; a rodada do Yahoo o lê).
+/// lido fica de fora (ainda não há o que gravar; a rodada do Yahoo o lê); o
+/// que o provedor não tem ganha a linha sem rendimento, com a marca
+/// `no_source_history`.
 pub async fn history_income(
     store: &Store,
     market: IncomeMarket,
@@ -123,15 +154,18 @@ pub async fn history_income(
     let mut out = Vec::with_capacity(papers.len());
     for batch in papers.chunks(BATCH) {
         let symbols: Vec<String> = batch.iter().map(|p| p.provider_symbol.clone()).collect();
-        let found = histories(store, &symbols).await?;
+        let found = histories(store, &symbols, market.currency()).await?;
+        let misses = store.dividend_misses(&symbols).await?;
         for paper in batch {
-            let Some((points, fetched_at)) = found.get(&paper.provider_symbol) else {
-                continue;
+            let (history, fetched_at) = match yahoo_read(&found, &misses, &paper.provider_symbol) {
+                yields::YahooRead::Read(points, at) => (Some(points), at),
+                yields::YahooRead::Missing(at) => (None, at),
+                yields::YahooRead::NotYet => continue,
             };
             let sources = yields::Sources {
                 labeled: None,
-                history: Some(points),
-                history_as_of: Some(today_in_brazil(*fetched_at)),
+                history,
+                history_as_of: Some(today_in_brazil(fetched_at)),
             };
             if let Some(income) = yields::scenario(sources, paper.origin, today) {
                 out.push(MarketIncome {
@@ -140,7 +174,7 @@ pub async fn history_income(
                     kind: paper.kind,
                     income,
                     recent_source: yields::RecentSource::Yahoo,
-                    history_fetched_at: Some(*fetched_at),
+                    history_fetched_at: Some(fetched_at),
                     computed_at: now,
                 });
             }
@@ -175,7 +209,8 @@ pub async fn b3_universe_income(
         let cash = store.market_cash_announcements(&isins, since).await?;
         let stock = store.market_stock_events(&isins).await?;
         let fetched = store.market_issuer_fetches(&issuers).await?;
-        let found = histories(store, &provider).await?;
+        let found = histories(store, &provider, IncomeMarket::B3.currency()).await?;
+        let misses = store.dividend_misses(&provider).await?;
         for paper in batch {
             let Some(kind) = Kind::parse(&paper.kind) else {
                 continue;
@@ -195,15 +230,12 @@ pub async fn b3_universe_income(
             });
             let history = Market::B3
                 .quote_symbol(&paper.symbol)
-                .and_then(|s| found.get(&s));
-            let Some((income, source)) = yields::scenario_of(
-                announced,
-                history.map(|(points, at)| (points.as_slice(), *at)),
-                class,
-                origin,
-                today,
-                now,
-            ) else {
+                .map_or(yields::YahooRead::NotYet, |s| {
+                    yahoo_read(&found, &misses, &s)
+                });
+            let Some((income, source)) =
+                yields::scenario_of(announced, history, class, origin, today, now)
+            else {
                 continue;
             };
             out.push(MarketIncome {
@@ -212,7 +244,10 @@ pub async fn b3_universe_income(
                 kind: paper_kind(kind),
                 income,
                 recent_source: source,
-                history_fetched_at: history.map(|(_, at)| *at),
+                history_fetched_at: match history {
+                    yields::YahooRead::Read(_, at) => Some(at),
+                    yields::YahooRead::Missing(_) | yields::YahooRead::NotYet => None,
+                },
                 computed_at: now,
             });
         }

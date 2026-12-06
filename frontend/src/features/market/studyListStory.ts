@@ -72,6 +72,7 @@ export function answersDetail(item: Pick<StudyItem, "answers" | "status">): stri
 
 /** "0,47% pela média de 5 anos" (ou de n anos); sem preço, sem rendimento. */
 export function yieldLine(income: StudyIncome): string {
+  if (withoutHistory(income)) return "sem histórico de proventos na fonte";
   if (income.yield_percent === null) return "sem preço em reais para o rendimento";
   const years = income.years;
   const base = years >= 2 ? `pela média de ${years} anos` : "pelos 12 meses";
@@ -86,7 +87,14 @@ export function yield12mLine(income: StudyIncome): string | null {
 
 /** As marcas da renda por cota, cada uma com o nome escrito (as mesmas de Estratégias). */
 export function incomeMarks(income: StudyIncome, money: Money): string[] {
-  return income.marks.map((mark) => markText(markOf(mark), money));
+  return income.marks.filter((mark) => mark.code !== NO_SOURCE).map((mark) => markText(markOf(mark), money));
+}
+
+const NO_SOURCE = "no_source_history";
+
+/** O Yahoo não tem o papel: a linha de rendimento já diz isso. */
+function withoutHistory(income: StudyIncome): boolean {
+  return income.marks.some((mark) => mark.code === NO_SOURCE);
 }
 
 /** O fato que importa da lista (a contagem já vai no título e embaixo do formulário). */

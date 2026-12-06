@@ -264,7 +264,8 @@ FII esconde a troca de juro que move o preço dele).
   histórico não chega) não vira "zero dividendo". A tela diz quantos anos entraram
   (no ⓘ do Bazin). Dividendo é o bruto por cota (data ex) do cache do Yahoo
   (`dividend_history`), que pede **10 anos** (`dividends.rs`; o cache se refaz em
-  um dia): com 5, o primeiro dividendo do histórico era sempre depois do começo da
+  um dia; o símbolo que o Yahoo não tem fica em `dividend_misses`, lido como
+  "sem histórico na fonte" e pedido de novo só depois de um dia): com 5, o primeiro dividendo do histórico era sempre depois do começo da
   quinta janela, e a média nunca passava de 4 anos.
 - **Graham**: `√(22,5 × LPA × VPA)`, com lucro e patrimônio **por ação**: o LPA é
   o lucro dos controladores dos últimos 12 meses ÷ ações e o VPA, o patrimônio

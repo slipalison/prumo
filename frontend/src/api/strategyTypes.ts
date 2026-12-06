@@ -163,6 +163,7 @@ export type YieldMarkCode =
   | "history_pending"
   | "tax_composition_unknown"
   | "etf_tax_by_duration"
+  | "no_source_history"
   | "tax_not_deducted";
 
 /**

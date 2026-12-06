@@ -201,6 +201,7 @@ As marcas (os guarda-corpos) chegam à tela com os números delas:
 | `tax_composition_unknown` | ação da B3 sem rótulo na janela 0: 17,5% de JCP sobre tudo |
 | `etf_tax_by_duration` | ETF de renda fixa da B3: a alíquota de 15% a 25% depende do prazo médio; a conta usa 25% |
 | `tax_not_deducted` | BDR: o IR da declaração não está descontado |
+| `no_source_history` | o Yahoo não tem o papel (404, guardado em `dividend_misses`): com a B3, a conta fica nos 12 meses; sem ela, sem rendimento. Não é "nunca pagou" nem "em leitura" (conferência T-3) |
 
 **A guarda das fontes** (`sources_disagree`) compara o Yahoo e a B3 **no
 período que as duas cobrem**: o provento que ficou ex depois do dia em que o
@@ -250,7 +251,10 @@ B3 fresca vence, velha cede ao Yahoo, sem Yahoo vale a B3 velha). A carteira
 usa essas funções, e a rodada do mercado também, para gravar a renda por cota
 de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
 cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
-para o papel.
+para o papel. Os papéis dos EUA ficam lá **em dólar** (`IncomeMarket::currency`)
+e viram reais na leitura, pelo câmbio do preço do mesmo pedido: com o dólar da
+rodada de um lado e o do pedido do outro, US$ 1,00 por ano a US$ 25 com
+f = 0,70 sairia 2,745% em vez de 2,80% (conferência C-9).
 
 ## O ETF da B3 na régua
 

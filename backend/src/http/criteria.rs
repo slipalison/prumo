@@ -213,7 +213,9 @@ pub struct RowYieldDto {
     /// Quantas janelas entram na média.
     pub years: u8,
     pub marks: Vec<MarkDto>,
-    /// A renda por cota ainda não foi lida (sem rendimento na conta).
+    /// A renda por cota ainda não foi lida (sem rendimento na conta). O papel
+    /// que o provedor não tem não está pendente: vem com a marca
+    /// `no_source_history`.
     pub income_pending: bool,
 }
 
@@ -231,7 +233,10 @@ impl RowYieldDto {
         let priced = row.price.is_some_and(|p| p > Decimal::ZERO);
         Self {
             yield_percent: y.scenario.filter(|_| priced).map(pct),
-            yield_12m_percent: income.filter(|_| priced).map(|_| pct(y.recent)),
+            // Sem histórico na fonte única (`unit` sem número): nem os 12 meses.
+            yield_12m_percent: income
+                .filter(|i| priced && i.unit.is_some())
+                .map(|_| pct(y.recent)),
             windows,
             years: income.map_or(0, |i| i.count),
             marks: income.map_or_else(Vec::new, |i| i.marks.iter().map(MarkDto::from).collect()),

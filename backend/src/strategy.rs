@@ -189,6 +189,13 @@ async fn scenario_incomes(
         .into_iter()
         .collect();
     let fx = store.quotes(&currencies).await.unwrap_or_default();
+    let misses = store
+        .dividend_misses(&symbols)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!(error = %error, "faltas do provedor ilegiveis para as estrategias");
+            HashMap::new()
+        });
 
     let mut out = HashMap::new();
     let mut missing = BTreeSet::new();
@@ -222,9 +229,11 @@ async fn scenario_incomes(
                 fetched_at: a.fetched_at,
                 fresh_for: B3_FRESH_FOR,
             }),
-            history
-                .as_ref()
-                .map(|(points, at)| (points.as_slice(), *at)),
+            match (&history, misses.get(&symbol)) {
+                (Some((points, at)), _) => yields::YahooRead::Read(points, *at),
+                (None, Some(at)) => yields::YahooRead::Missing(*at),
+                (None, None) => yields::YahooRead::NotYet,
+            },
             class,
             origin,
             today,

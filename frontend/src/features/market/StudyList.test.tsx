@@ -6,9 +6,11 @@ import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { disableStudySec, failStudyList, fillStudyList, setStudyItems, studyItem } from "../../test/studyListHandlers";
 import { usAsset } from "../../test/usFundamentalsHandlers";
+import { createMoney } from "../../lib/money";
 import {
   answersDetail,
   countText,
+  incomeMarks,
   outOfScale,
   STUDY_NOTICE,
   studySummary,
@@ -39,6 +41,11 @@ describe("as frases da lista de estudo", () => {
     expect(yieldLine({ ...income, years: 1 })).toBe("0,47% pelos 12 meses");
     expect(yieldLine({ ...income, yield_percent: null })).toBe("sem preço em reais para o rendimento");
     expect(yield12mLine({ ...income, yield_12m_percent: null })).toBeNull();
+    // O Yahoo não tem o papel: a linha diz isso, e a marca não se repete.
+    const none = { code: "no_source_history", percent: null, years: null, window: null, amount: null, yahoo: null, b3: null };
+    const missing = { ...income, yield_percent: null, yield_12m_percent: null, years: 0, marks: [none] };
+    expect(yieldLine(missing)).toBe("sem histórico de proventos na fonte");
+    expect(incomeMarks(missing, createMoney(false))).toEqual([]);
     expect(answersDetail({ answers: null, status: "sec_disabled" })).toBe("fora da régua");
     expect(answersDetail({ answers: null, status: "pending" })).toMatch(/ainda sem resposta/);
     expect(answersDetail(studyItem({ answers: { checklists: ["stocks"], rules: 1, yes: 1, no: 0, no_data: 0, computed_at: "" } }))).toBe(

@@ -34,6 +34,16 @@ impl IncomeMarket {
         }
     }
 
+    /// A moeda dos valores por cota guardados. A dos EUA fica em dólar: o
+    /// leitor converte pelo câmbio do preço que mostra, e o rendimento não
+    /// mistura o dólar da rodada com o do pedido (conferência C-9).
+    pub fn currency(self) -> &'static str {
+        match self {
+            IncomeMarket::B3 => "BRL",
+            IncomeMarket::Us => "USD",
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "b3" => Some(IncomeMarket::B3),
@@ -137,6 +147,7 @@ pub fn mark_json(mark: &Mark) -> Value {
             json!({ "code": code, "amount": decimal_json(*amount) })
         }
         Mark::HistoryPending
+        | Mark::NoSourceHistory
         | Mark::InsufficientHistory
         | Mark::NeverPaid
         | Mark::Stopped
@@ -163,6 +174,7 @@ pub fn json_mark(value: &Value) -> Option<Mark> {
             years: small("years")?,
         },
         "history_pending" => Mark::HistoryPending,
+        "no_source_history" => Mark::NoSourceHistory,
         "insufficient_history" => Mark::InsufficientHistory,
         "never_paid" => Mark::NeverPaid,
         "stopped" => Mark::Stopped,
@@ -283,6 +295,14 @@ fn read_row(row: IncomeRow) -> Option<MarketIncome> {
         history_fetched_at,
         computed_at,
     } = row;
+    let marks: Vec<Mark> = marks
+        .0
+        .as_array()
+        .map(|items| items.iter().filter_map(json_mark).collect())
+        .unwrap_or_default();
+    // Sem histórico na fonte única: a coluna guarda zero, o rendimento não
+    // tem número.
+    let without_history = windows == 0 && marks.contains(&Mark::NoSourceHistory);
     Some(MarketIncome {
         market: IncomeMarket::parse(&market)?,
         symbol,
@@ -293,17 +313,13 @@ fn read_row(row: IncomeRow) -> Option<MarketIncome> {
             average_gross: average_gross.normalize(),
             recent_gross: recent_gross.normalize(),
             net_factor: net_factor.normalize(),
-            unit: Some(unit_net.normalize()),
+            unit: (!without_history).then(|| unit_net.normalize()),
             unit_12m: recent_net.normalize(),
             months: json_months(&months.0),
             months_12m: json_months(&months_12m.0),
             jcp_share: jcp_share.normalize(),
             first_payment,
-            marks: marks
-                .0
-                .as_array()
-                .map(|items| items.iter().filter_map(json_mark).collect())
-                .unwrap_or_default(),
+            marks,
         },
         recent_source: RecentSource::parse(&recent_source)?,
         history_fetched_at,

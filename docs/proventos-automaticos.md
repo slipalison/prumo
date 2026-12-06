@@ -124,7 +124,14 @@ quantidade sai da data com.
 | `RENDIMENTO` em FII | `reit_income` | nenhum |
 | `RENDIMENTO` em ação ou ETF | `other` | nenhum (ver limites) |
 | começa com `AMORTIZ` | `amortization` | nenhum |
+| restituição ou redução de capital (`RESTITUIÇÃO DE CAPITAL`, `REDUÇÃO DE CAPITAL`, `REST CAP…`, `RED CAP…`, com ou sem acento) | `amortization` | nenhum |
 | qualquer outro | `other` | nenhum |
+
+Devolução de capital em dinheiro não é renda, em ação como em FII: o
+rendimento da estratégia e o padrão da agenda a deixam de fora como a
+amortização (conferência C-11). Os rótulos de restituição e redução foram
+escritos pela forma conhecida; o texto exato que a B3 usa só a primeira
+leitura com um evento desses confirma.
 
 `amount_per_unit` = `rate` (gravado com 8 casas), `gross = rate × quantidade`
 com as 11 casas da B3, em centavos; `net = gross − withholding`.

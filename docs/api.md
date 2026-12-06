@@ -5623,11 +5623,16 @@ papel num aporte; tirar da lista não toca no que é de carteira.
     quantas o dado público respondeu sim, não ou sem dado. `null` enquanto nada
     foi calculado. O detalhe por critério (fora da régua, aderência) fica com a rota
     de critérios dos EUA, que ainda vem (Frente H de Metas).
-  - `income`: `null` até o histórico de proventos ser lido. Valores em reais
-    por cota; `windows` são as cinco janelas brutas de 12 meses, da mais nova
-    para a mais velha; `marks` no formato de `MarkDto` de
-    [Estratégias](#estratégias-de-aporte) (o corte vem com `percent` negativo).
-    `yield_percent`/`yield_12m_percent` são `null` sem preço em reais.
+  - `income`: `null` até o histórico de proventos ser lido, ou sem o câmbio
+    do dólar. Valores em reais por cota, pelo câmbio do pedido, o mesmo do
+    preço (a renda fica guardada em dólar: o rendimento não mistura o dólar
+    da rodada com o de agora, conferência C-9); `windows` são as cinco janelas
+    brutas de 12 meses, da mais nova para a mais velha; `marks` no formato de
+    `MarkDto` de [Estratégias](#estratégias-de-aporte) (o corte vem com
+    `percent` negativo). `yield_percent`/`yield_12m_percent` são `null` sem
+    preço em reais, e também quando o Yahoo não tem o papel: aí `years` é 0 e
+    a marca é `no_source_history` (a tela diz "sem histórico de proventos na
+    fonte").
   - `needs_study`: fora da carteira (`!in_portfolio`).
 - `POST /study-list` `{ "symbol": "XMPL", "asset_class": "intl_stocks" | "us_reits" }`
   → `201 { symbol, asset_class, created: true }`; já na lista →
@@ -6061,7 +6066,8 @@ Detalhes:
 - `rank`: a posição na caminhada, só de quem entrou.
 - `weight_percent`: a parte na classe no cenário.
 - `income_pending`: a renda por cota (`market_income`) ainda não foi lida. Sem rendimento na conta,
-  o papel não sai da cesta.
+  o papel não sai da cesta. O papel que o Yahoo não tem (a busca deu 404) não
+  fica pendente: vem com a marca `no_source_history` e sem rendimento.
 
 ### Em `GET /api/v1/objectives/{id}/strategies`
 

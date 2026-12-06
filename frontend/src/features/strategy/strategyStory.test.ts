@@ -404,5 +404,6 @@ describe("as marcas do imposto do ETF da B3", () => {
     expect(markText({ code: "etf_tax_by_duration" }, money)).toBe("ETF de renda fixa: IR de 15% a 25% pelo prazo; conta 25%");
     expect(markTone({ code: "etf_tax_by_duration" })).toBe("info");
     expect(markText({ code: "tax_not_deducted" }, money)).toBe("IR da declaração não descontado");
+    expect(markText({ code: "no_source_history" }, money)).toBe("Sem histórico de proventos na fonte");
   });
 });

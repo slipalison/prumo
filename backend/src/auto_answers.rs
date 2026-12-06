@@ -32,12 +32,13 @@ use crate::domain::auto_answers::{
     Outcome, Reason, Subject,
 };
 use crate::domain::etf_metrics::Venue;
-use crate::domain::fund_market::{average_traded, SHORT_SESSIONS};
+use crate::domain::fund_market::average_traded;
 use crate::domain::fundamentals::{
     annual_history, coverage, AssetFundamentals, Coverage, Figure, Gap, Unsupported,
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
+use crate::domain::market::{liquidity_over_sessions, LIQUIDITY_SESSIONS};
 use crate::domain::questionnaire::{limits, EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::history::USD_BRL_SYMBOL;
@@ -379,7 +380,8 @@ pub async fn subject_for(
 /// O último fechamento (até 30 dias) e o volume médio de 30 pregões de um
 /// FII. A COTAHIST (`market_quotes`, a série do rastreador) vem primeiro: ela
 /// tem todo o universo, e o mesmo papel responde igual dentro e fora da
-/// carteira. Sem ela (o papel não negociou na janela guardada, ou o mercado
+/// carteira. A liquidez é a do rastreador: os 30 últimos pregões lidos do
+/// mercado, com zero onde o papel não negociou (conferência C-5). Sem ela (o papel não negociou na janela guardada, ou o mercado
 /// está desligado), o histórico do Yahoo dos ativos de alguém, como antes.
 async fn fund_trading(
     store: &Store,
@@ -395,7 +397,16 @@ async fn fund_trading(
         .rev()
         .find_map(|(day, close, _)| close.filter(|_| *day >= since).map(|c| (*day, c)));
     let traded: Vec<(Date, Decimal)> = series.iter().map(|(d, _, v)| (*d, *v)).collect();
-    let mut liquidity = average_traded(&traded, today, SHORT_SESSIONS);
+    let sessions: Vec<Date> = store
+        .market_read_sessions(LIQUIDITY_SESSIONS as i64)
+        .await?
+        .into_iter()
+        .filter(|d| *d <= today)
+        .collect();
+    let mut liquidity = liquidity_over_sessions(&traded, &sessions)
+        .map_or(Figure::missing(Gap::InsufficientHistory), |v| {
+            Figure::known(v.normalize())
+        });
     if close.is_none() {
         let quote = Market::B3.quote_symbol(symbol).unwrap_or_default();
         close = store

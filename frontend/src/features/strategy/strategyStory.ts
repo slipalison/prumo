@@ -554,6 +554,8 @@ export function markText(mark: YieldMark, money: Money): string {
       return value === null ? "Amortização fora" : `Amortização fora: ${money.brl(value)}`;
     case "history_pending":
       return "Histórico em leitura: usa os 12 meses";
+    case "no_source_history":
+      return "Sem histórico de proventos na fonte";
     case "tax_composition_unknown":
       return "JCP não separado: conta 17,5% sobre tudo";
     case "etf_tax_by_duration":

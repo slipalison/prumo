@@ -91,12 +91,14 @@ pub struct Sources<'a> {
     /// A janela 0 com o rótulo (os anúncios da B3), quando ela é a fonte da
     /// estimativa do ativo.
     pub labeled: Option<&'a [Payout]>,
-    /// O histórico longo (o Yahoo). `None`: ainda não foi lido.
+    /// O histórico longo (o Yahoo). `None`: não lido, ou o provedor não tem
+    /// o papel (com `history_as_of`).
     pub history: Option<&'a [Payout]>,
     /// O dia em que o histórico foi lido. A comparação das duas fontes na
     /// janela 0 fica no período que as duas cobrem: o provento da B3 com
     /// data ex depois da leitura do Yahoo não conta contra ele. `None`: o
-    /// período inteiro.
+    /// período inteiro. Com `history` em `None`, o dia em que o provedor
+    /// respondeu que não tem o papel ([`Mark::NoSourceHistory`]).
     pub history_as_of: Option<Date>,
 }
 
@@ -168,6 +170,10 @@ pub enum Mark {
     ShortHistory { years: u8 },
     /// O histórico longo ainda não foi lido: o cenário usa os 12 meses.
     HistoryPending,
+    /// O provedor do histórico não tem o papel (o Yahoo respondeu 404): o
+    /// cenário usa os 12 meses da B3, ou fica sem rendimento quando o
+    /// histórico era a única fonte.
+    NoSourceHistory,
     /// O primeiro provento tem menos de um ano: sem janela inteira para a
     /// média, o cenário conta os 12 meses (`u = u12`).
     InsufficientHistory,
@@ -207,6 +213,7 @@ impl Mark {
         match self {
             Mark::ShortHistory { .. } => "short_history",
             Mark::HistoryPending => "history_pending",
+            Mark::NoSourceHistory => "no_source_history",
             Mark::InsufficientHistory => "insufficient_history",
             Mark::NeverPaid => "never_paid",
             Mark::Stopped => "stopped",
@@ -259,6 +266,25 @@ pub struct ScenarioIncome {
 impl ScenarioIncome {
     pub fn has(&self, code: &str) -> bool {
         self.marks.iter().any(|m| m.code() == code)
+    }
+
+    /// O mesmo cenário noutra moeda (`rate` unidades da nova por unidade da
+    /// guardada): os valores por cota vezes o câmbio; contagem, fator, parte
+    /// de JCP e marcas não mudam. A renda dos EUA fica guardada em dólar e
+    /// vira reais na leitura, pelo mesmo câmbio do preço.
+    #[must_use]
+    pub fn converted(&self, rate: Decimal) -> Self {
+        let times = |v: Decimal| v * rate;
+        Self {
+            windows: self.windows.map(|w| w.map(times)),
+            average_gross: times(self.average_gross),
+            recent_gross: times(self.recent_gross),
+            unit: self.unit.map(times),
+            unit_12m: times(self.unit_12m),
+            months: self.months.map(times),
+            months_12m: self.months_12m.map(times),
+            ..self.clone()
+        }
     }
 }
 
@@ -436,6 +462,37 @@ fn sources_disagree(
     })
 }
 
+/// O papel cujo histórico era a única fonte e o provedor não tem: nenhum
+/// valor, rendimento sem número (`unit` em `None`) e a marca que diz por quê
+/// (não é "nunca pagou" nem "em leitura").
+fn without_history(origin: TaxOrigin, jcp_rate: Decimal) -> ScenarioIncome {
+    ScenarioIncome {
+        windows: [None; MAX_WINDOWS],
+        count: 0,
+        average_gross: Decimal::ZERO,
+        recent_gross: Decimal::ZERO,
+        net_factor: net_factor(origin, None, jcp_rate).0,
+        unit: None,
+        unit_12m: Decimal::ZERO,
+        months: [Decimal::ZERO; 12],
+        months_12m: [Decimal::ZERO; 12],
+        jcp_share: Decimal::ZERO,
+        first_payment: None,
+        marks: vec![Mark::NoSourceHistory],
+    }
+}
+
+/// O que se sabe do histórico do Yahoo de um papel.
+#[derive(Debug, Clone, Copy)]
+pub enum YahooRead<'a> {
+    /// Ainda não lido.
+    NotYet,
+    /// O provedor respondeu, no instante dado, que não tem o papel.
+    Missing(OffsetDateTime),
+    /// Lido no instante dado (por cota de hoje, na moeda da conta).
+    Read(&'a [Payout], OffsetDateTime),
+}
+
 /// Por que não há janela inteira para a média.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Short {
@@ -454,7 +511,11 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
     let (recent_source, labeled) = match (sources.labeled, sources.history) {
         (Some(labeled), _) => (labeled, true),
         (None, Some(history)) => (history, false),
-        (None, None) => return None,
+        (None, None) => {
+            return sources
+                .history_as_of
+                .map(|_| without_history(origin, jcp_rate));
+        }
     };
     let window0: Vec<&Payout> = recent_source
         .iter()
@@ -494,6 +555,7 @@ pub fn scenario(sources: Sources<'_>, origin: TaxOrigin, today: Date) -> Option<
     let mut short = Short::No;
     let mut b3_silent = false;
     match sources.history {
+        None if sources.history_as_of.is_some() => marks.push(Mark::NoSourceHistory),
         None => marks.push(Mark::HistoryPending),
         Some(history) => {
             if first_payment.is_none() {
@@ -712,7 +774,7 @@ pub struct Announced<'a> {
 /// número dentro e fora da carteira. `None` sem fonte nenhuma.
 pub fn scenario_of(
     announced: Option<Announced<'_>>,
-    history: Option<(&[Payout], OffsetDateTime)>,
+    history: YahooRead<'_>,
     class: AssetClass,
     origin: TaxOrigin,
     today: Date,
@@ -720,7 +782,7 @@ pub fn scenario_of(
 ) -> Option<(ScenarioIncome, RecentSource)> {
     let picked = pick_source_within(
         announced.map(|a| (a.fetched_at, a.fresh_for)),
-        history.is_some(),
+        matches!(history, YahooRead::Read(..)),
         now,
     );
     let labeled = match (picked, announced) {
@@ -736,8 +798,14 @@ pub fn scenario_of(
     };
     let sources = Sources {
         labeled: labeled.as_deref(),
-        history: history.map(|(points, _)| points),
-        history_as_of: history.map(|(_, at)| today_in_brazil(at)),
+        history: match history {
+            YahooRead::Read(points, _) => Some(points),
+            YahooRead::NotYet | YahooRead::Missing(_) => None,
+        },
+        history_as_of: match history {
+            YahooRead::Read(_, at) | YahooRead::Missing(at) => Some(today_in_brazil(at)),
+            YahooRead::NotYet => None,
+        },
     };
     scenario(sources, origin, today).map(|income| (income, source))
 }

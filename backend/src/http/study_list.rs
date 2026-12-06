@@ -81,11 +81,13 @@ pub struct StudyAnswersDto {
     pub computed_at: OffsetDateTime,
 }
 
-/// A renda por cota (`market_income`, a mesma conta da carteira).
+/// A renda por cota (`market_income`, a mesma conta da carteira), em reais
+/// pelo câmbio do pedido; sem câmbio, nenhuma.
 #[derive(Debug, Serialize)]
 pub struct StudyIncomeDto {
     /// Em % ao ano, líquido dos 30% retidos nos EUA, pela média de até 5 anos
-    /// (`null` sem preço em reais).
+    /// (`null` sem preço em reais, ou sem histórico de proventos na fonte:
+    /// marca `no_source_history`).
     #[serde(with = "decimal_out::option")]
     pub yield_percent: Option<Decimal>,
     /// O mesmo pelos 12 meses.
@@ -144,12 +146,16 @@ fn percent(unit: Decimal, price: Option<Decimal>) -> Option<Decimal> {
         .map(|p| (unit / p * Decimal::ONE_HUNDRED).round_dp(2))
 }
 
-fn income_dto(row: &MarketIncome, price_brl: Option<Decimal>) -> StudyIncomeDto {
-    let income = &row.income;
+/// A renda guardada em dólar vira reais pelo câmbio do pedido, o mesmo do
+/// preço (conferência C-9).
+fn income_dto(row: &MarketIncome, usd_brl: Decimal, price_brl: Option<Decimal>) -> StudyIncomeDto {
+    let income = &row.income.converted(usd_brl);
     let unit = income.unit.unwrap_or(Decimal::ZERO);
+    // Sem histórico na fonte (`unit` sem número): sem rendimento, com a marca.
+    let price = price_brl.filter(|_| income.unit.is_some());
     StudyIncomeDto {
-        yield_percent: percent(unit, price_brl),
-        yield_12m_percent: percent(income.unit_12m, price_brl),
+        yield_percent: percent(unit, price),
+        yield_12m_percent: percent(income.unit_12m, price),
         unit_net: unit.round_dp(6),
         recent_net: income.unit_12m.round_dp(6),
         windows: income
@@ -310,7 +316,8 @@ pub async fn list(
                 answers,
                 income: incomes
                     .get(&entry.symbol)
-                    .map(|row| income_dto(row, price_brl)),
+                    .zip(fx)
+                    .map(|(row, rate)| income_dto(row, rate, price_brl)),
                 symbol: entry.symbol,
                 asset_class: entry.asset_class,
             }

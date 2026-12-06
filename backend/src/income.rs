@@ -207,7 +207,12 @@ impl IncomeService {
             return 0;
         }
         let cache = self.store.dividend_cache(symbols).await.unwrap_or_default();
-        let stale = self.stale(symbols, &cache, now);
+        let misses = self
+            .store
+            .dividend_misses(symbols)
+            .await
+            .unwrap_or_default();
+        let stale = self.stale(symbols, &cache, &misses, now);
         for batch in stale.chunks(FETCH_BATCH) {
             self.fetch_batch(batch, now).await;
         }
@@ -341,11 +346,13 @@ impl IncomeService {
     }
 
     /// Os símbolos que precisam de busca: nunca buscados ou com o cache vencido,
-    /// fora os que falharam há pouco.
+    /// fora os que falharam há pouco. A resposta "não tenho o papel" vale
+    /// como uma leitura: só vence com o cache.
     fn stale(
         &self,
         symbols: &[String],
         cache: &HashMap<String, CachedDividends>,
+        misses: &HashMap<String, OffsetDateTime>,
         now: OffsetDateTime,
     ) -> Vec<String> {
         let mut resting = self
@@ -358,7 +365,9 @@ impl IncomeService {
             .filter(|symbol| {
                 let fresh = cache
                     .get(*symbol)
-                    .is_some_and(|c| now - c.fetched_at < CACHE_TTL);
+                    .map(|c| c.fetched_at)
+                    .max(misses.get(*symbol).copied())
+                    .is_some_and(|at| now - at < CACHE_TTL);
                 !fresh && !resting.contains_key(*symbol)
             })
             .cloned()
@@ -382,7 +391,13 @@ impl IncomeService {
                     .save_dividends(symbol, &history, now)
                     .await
                     .map_err(|e| e.to_string()),
-                Err(DividendError::NotFound) => Err("sem historico no provedor".to_owned()),
+                // O provedor não tem o papel: é uma resposta, guardada como
+                // leitura (a tela diz "sem histórico de proventos na fonte").
+                Err(DividendError::NotFound) => self
+                    .store
+                    .save_dividend_miss(symbol, now)
+                    .await
+                    .map_err(|e| e.to_string()),
                 Err(DividendError::Unavailable(reason)) => Err(reason),
             };
             if let Err(reason) = outcome {
@@ -409,6 +424,12 @@ pub async fn universe_candidates(
     candidates.extend(store.etf_dividend_fetches().await?);
     candidates.sort();
     candidates.dedup_by(|a, b| a.0 == b.0);
+    // "Não tenho o papel" também é leitura: entra na fila pela data dela.
+    let symbols: Vec<String> = candidates.iter().map(|(s, _)| s.clone()).collect();
+    let misses = store.dividend_misses(&symbols).await?;
+    for (symbol, fetched) in &mut candidates {
+        *fetched = (*fetched).max(misses.get(symbol).copied());
+    }
     Ok(candidates)
 }
 

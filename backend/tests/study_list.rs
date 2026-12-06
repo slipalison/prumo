@@ -326,6 +326,19 @@ async fn a_paper_put_on_the_list_is_read_by_the_sec_on_the_next_round_and_gets_a
     assert_eq!(income["years"], 5);
     assert_eq!(income["windows"], json!([5.5, 5.5, 5.5, 5.5, 5.5]));
     assert_eq!(row["price"]["price_brl"], 825.0);
+    // Guardada em dólar (US$ 0,70 por cota).
+    assert_eq!(stored["XMPL"].income.unit, Some(dec!(0.70)));
+
+    // Conferência C-9: o dólar muda depois da rodada. A renda e o preço usam o
+    // câmbio do pedido, e o rendimento não muda (0,70 ÷ 150 = 0,47%).
+    quote(&db.store, "USDBRL=X", dec!(6.00), "BRL").await;
+    let later = get(&app.router, "/api/v1/study-list").await;
+    let row = item(&later.body, "XMPL");
+    let income = &row["income"];
+    assert_eq!(income["unit_net"], 4.2, "{}", later.text);
+    assert_eq!(income["windows"], json!([6.0, 6.0, 6.0, 6.0, 6.0]));
+    assert_eq!(income["yield_percent"], 0.47);
+    assert_eq!(row["price"]["price_brl"], 900.0);
 }
 
 #[tokio::test]
@@ -618,4 +631,90 @@ async fn the_previous_version_starts_on_the_0059_database() {
         .await
         .unwrap();
     assert_eq!(left, 0, "a lista vai junto com a pessoa");
+}
+
+/// O Yahoo que não tem papel nenhum (404), contando os pedidos.
+struct EmptyYahoo(std::sync::atomic::AtomicUsize);
+
+#[async_trait::async_trait]
+impl prumo::dividends::DividendProvider for EmptyYahoo {
+    async fn history(
+        &self,
+        _symbol: &str,
+    ) -> Result<DividendHistory, prumo::dividends::DividendError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(prumo::dividends::DividendError::NotFound)
+    }
+}
+
+/// Conferência T-3: o papel que o Yahoo não tem não fica "ainda não lido"
+/// para sempre. A resposta é guardada, a busca não se repete antes de vencer,
+/// e a lista diz "sem histórico de proventos na fonte" (sem rendimento).
+#[tokio::test]
+async fn a_paper_the_provider_does_not_have_is_read_as_without_history() {
+    use std::sync::atomic::Ordering;
+    let db = database().await;
+    let app = api(&db, "sem-historico@teste.local");
+    let reply = post(
+        &app.router,
+        "/api/v1/study-list",
+        json!({ "symbol": "NOPE", "asset_class": "intl_stocks" }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
+    quote(&db.store, "NOPE", dec!(40), "USD").await;
+    quote(&db.store, "USDBRL=X", dec!(5.50), "BRL").await;
+
+    let yahoo = std::sync::Arc::new(EmptyYahoo(std::sync::atomic::AtomicUsize::new(0)));
+    let service = prumo::income::IncomeService::new(
+        db.store.clone(),
+        std::sync::Arc::clone(&yahoo) as std::sync::Arc<dyn prumo::dividends::DividendProvider>,
+    );
+    assert_eq!(service.fill(&["NOPE".to_owned()], NOW).await, 1);
+    assert_eq!(yahoo.0.load(Ordering::SeqCst), 1);
+    // Respondido: não pede de novo antes de a leitura vencer.
+    let later = NOW + time::Duration::hours(2);
+    assert_eq!(service.fill(&["NOPE".to_owned()], later).await, 0);
+    assert_eq!(yahoo.0.load(Ordering::SeqCst), 1);
+
+    prumo::study_list::refresh_income(&db.store, NOW)
+        .await
+        .unwrap();
+    let stored = db
+        .store
+        .market_income(IncomeMarket::Us, &["NOPE".to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(stored["NOPE"].income.unit, None);
+
+    let list = get(&app.router, "/api/v1/study-list").await;
+    let income = &item(&list.body, "NOPE")["income"];
+    assert_eq!(income["yield_percent"], Value::Null, "{}", list.text);
+    assert_eq!(income["yield_12m_percent"], Value::Null);
+    assert_eq!(income["years"], 0);
+    let marks = income["marks"].as_array().unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0]["code"], "no_source_history");
+
+    // O provedor passou a ter o papel: a leitura nova apaga a falta.
+    db.store
+        .save_dividends(
+            "NOPE",
+            &DividendHistory {
+                currency: "USD".into(),
+                events: vec![DividendEvent {
+                    ex_date: date!(2026 - 03 - 10),
+                    amount: dec!(0.50),
+                }],
+            },
+            later,
+        )
+        .await
+        .unwrap();
+    assert!(db
+        .store
+        .dividend_misses(&["NOPE".to_owned()])
+        .await
+        .unwrap()
+        .is_empty());
 }
