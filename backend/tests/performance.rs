@@ -276,14 +276,16 @@ async fn daily_job_is_idempotent_and_separates_flow_from_return(
     // dias, que entram todos.
     assert_eq!(cdi_from, day1 + Duration::days(1) - Duration::days(19));
     assert_eq!(cdi_to, day1 + Duration::days(1));
-    // O Ibovespa é pedido desde o começo da janela mais longa do risco.
+    // O Ibovespa é pedido desde 2011 (o histórico fundo do objetivo de
+    // índice), antes do começo da janela mais longa do risco.
     let ibov_from = requests
         .iter()
         .filter(|r| r.0 == "ibov")
         .map(|r| r.1)
         .min()
         .unwrap();
-    assert_eq!(ibov_from, history_start(day1));
+    assert_eq!(ibov_from, prumo::benchmark::HISTORY_START);
+    assert!(ibov_from <= history_start(day1));
     let first_cdi = requests
         .iter()
         .find(|r| r.0 == "cdi")

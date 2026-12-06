@@ -137,6 +137,21 @@ impl Need {
     }
 }
 
+/// Os índices guardados desde [`crate::benchmark::HISTORY_START`]: os que a
+/// frequência histórica do objetivo de índice compara. Selic e Bitcoin ficam
+/// como estão; o S&P 500 em reais é feito de fechamentos e segue o começo dos
+/// preços (a tela diz desde quando há dado).
+fn deep_index(code: IndexCode) -> bool {
+    matches!(
+        code,
+        IndexCode::Cdi | IndexCode::Ipca | IndexCode::Ibov | IndexCode::Ifix
+    )
+}
+
+/// A folga do começo do histórico fundo: a primeira data guardada até uma
+/// semana depois do começo pedido conta como o começo.
+const DEEP_START_SLACK_DAYS: i64 = 7;
+
 /// O símbolo e o câmbio dos índices feitos de fechamentos entram como os de um
 /// ativo, desde `start`.
 fn add_index_closes(
@@ -222,6 +237,14 @@ impl Performance {
             }
         }
         report.indexes = self.sync_indexes(now, Revise::Recent).await?;
+        // Depois dos índices: o placar do objetivo de índice precisa deles.
+        match crate::benchmark::record_achieved(&self.store, now).await {
+            Ok(count) => report.objectives += count,
+            Err(error) => {
+                report.failed += 1;
+                tracing::error!(error = %error, "objetivos de indice nao apurados");
+            }
+        }
         Ok(report)
     }
 
@@ -629,11 +652,18 @@ impl Performance {
             if matches!(code.source(), IndexSource::Closes { .. }) {
                 continue;
             }
+            // CDI, IPCA, Ibovespa e IFIX vêm desde 2011 (a frequência histórica
+            // do objetivo de índice, `crate::benchmark`), com ou sem série.
+            let deep = deep_index(code).then_some(crate::benchmark::HISTORY_START);
             let start = match (code, first) {
                 (IndexCode::Cdi, first) => first.map_or(cdi_floor, |f| f.min(cdi_floor)),
                 (_, Some(first)) => first,
-                (_, None) => continue,
+                (_, None) => match deep {
+                    Some(deep) => deep,
+                    None => continue,
+                },
             };
+            let start = deep.map_or(start, |deep| start.min(deep));
             let start = if code.monthly() {
                 start.replace_day(1).unwrap_or(start)
             } else if code == IndexCode::Ibov {
@@ -647,6 +677,15 @@ impl Performance {
             let ranges = match self.store.index_bounds(code).await? {
                 None => vec![(start, today)],
                 Some((first, last)) => {
+                    // O começo de 2011 cai em feriado e fim de semana: a fonte
+                    // começa uns dias depois, e pedir esse buraco todo dia não traz nada.
+                    let start = if deep.is_some_and(|deep| start <= deep)
+                        && first <= start + Duration::days(DEEP_START_SLACK_DAYS)
+                    {
+                        first
+                    } else {
+                        start
+                    };
                     let next = last + Duration::days(1);
                     let next = match revise {
                         Revise::Recent if !code.monthly() => {

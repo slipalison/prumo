@@ -2,6 +2,7 @@
 // primeiro; o compilador aponta o resto.
 
 import type { AutoAnswer, AutoChange, AutoRuleCode } from "./autoAnswersTypes";
+import type { BenchmarkEffect } from "./benchmarkTypes";
 import type { ContributionStrategy, ObjectiveEffect, PlanGoalEffect, StoredStrategy, StrategyChoice } from "./strategyTypes";
 import type { Ceiling, CeilingChoice, CeilingMethod, PriceReference, ReferenceGap } from "./ceilingTypes";
 import type { TaxInstrument } from "./taxTypes";
@@ -425,6 +426,8 @@ export type Plan = {
   goal_effect?: PlanGoalEffect | null;
   /** O efeito em todos os objetivos ativos (renda nos dois modos e nas duas bases); ausente, o Aportar usa `/objectives/impact`. */
   objective_effects?: ObjectiveEffect[] | null;
+  /** O efeito nos objetivos "ganhar de um índice": a conta de empate antes e depois (ausente no servidor de antes deles). */
+  benchmark_effects?: BenchmarkEffect[] | null;
   /** A comparação da cesta (fase 2): vazia até lá. */
   study?: unknown[];
 };

@@ -1,5 +1,7 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
+import { useBenchmarkObjectives } from "../../api/benchmarkQueries";
+import type { BenchmarkListResponse, BenchmarkObjective } from "../../api/benchmarkTypes";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective } from "../../api/objectivesTypes";
 import { useSaveDeadline, useStrategies } from "../../api/strategyQueries";
@@ -16,8 +18,10 @@ import { listedName, objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { benchmarkName, INDEX_STUDY_LABEL, mainWindow, orderedBenchmarks, todayIso, windowTitle } from "../objectives/benchmarkStory";
 import { DeadlineField } from "../objectives/DeadlineField";
 import { askedDeadline, currentMonth } from "../objectives/needStory";
+import { BenchmarkPanel } from "./BenchmarkPanel";
 import { GoalMultiples } from "./GoalMultiples";
 import { MonthsView } from "./MonthsView";
 import { PathsBoard } from "./PathsBoard";
@@ -28,10 +32,13 @@ import { noticeText, pageSummary, STUDY_LABEL } from "./strategyStory";
 import { YieldSources } from "./YieldSources";
 import "./strategy.css";
 
-/** O objetivo do endereço (`?objetivo=<id>`, o atalho "Estratégias deste objetivo"), se ainda está em andamento. */
-function objectiveFromAddress(active: readonly Objective[]): string | null {
+/** Uma opção do seletor: um objetivo de valor ou renda em andamento, ou um de índice (em andamento ou conquistado: o placar segue mudando). */
+type Choice = { id: string; label: string; value: Objective | null; index: BenchmarkObjective | null };
+
+/** O objetivo do endereço (`?objetivo=<id>`, o atalho "Estratégias deste objetivo"), se ainda está no seletor. */
+function objectiveFromAddress(choices: readonly Choice[]): string | null {
   const wanted = hashQuery(window.location.hash).get("objetivo");
-  return active.find((o) => o.id === wanted)?.id ?? active[0]?.id ?? null;
+  return choices.find((o) => o.id === wanted)?.id ?? choices[0]?.id ?? null;
 }
 
 /** Guarda o objetivo no endereço, sem entrada nova no histórico: o link copiado abre no mesmo objetivo. */
@@ -48,8 +55,15 @@ function rememberObjective(id: string) {
  */
 export function StrategiesScreen() {
   const objectives = useObjectives();
+  const benchmarks = useBenchmarkObjectives();
+  const money = useMoney();
   const active = (objectives.data?.objectives ?? []).filter((o) => o.status === "active");
-  const [first] = active;
+  const indexes = orderedBenchmarks(benchmarks.data?.objectives ?? []);
+  const choices: Choice[] = [
+    ...active.map((o) => ({ id: o.id, label: listedName(o, active, money), value: o, index: null })),
+    ...indexes.map((o) => ({ id: o.id, label: o.status === "achieved" ? `${benchmarkName(o)} (conquistado)` : benchmarkName(o), value: null, index: o })),
+  ];
+  const [first] = choices;
 
   return (
     <Page className="strategies">
@@ -69,7 +83,7 @@ export function StrategiesScreen() {
           </GlassCard>
         </>
       )}
-      {objectives.data && active.length === 0 && (
+      {objectives.data && choices.length === 0 && (
         <>
           <PageHeader title="Como chegar lá?" />
           <GlassCard as="section" className="state-card">
@@ -81,7 +95,7 @@ export function StrategiesScreen() {
           </GlassCard>
         </>
       )}
-      {objectives.data && first && <Loaded active={active} first={first} />}
+      {objectives.data && first && <Loaded choices={choices} first={first} benchmarks={benchmarks.data ?? null} />}
     </Page>
   );
 }
@@ -90,45 +104,93 @@ export function StrategiesScreen() {
 type View = { draft: string | null; mix: StrategyClassShare[] | null };
 const FRESH: View = { draft: null, mix: null };
 
-function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Objective }>) {
-  const money = useMoney();
-  const toast = useToast();
+type LoadedProps = { choices: Choice[]; first: Choice; benchmarks: BenchmarkListResponse | null };
+
+/** O seletor de objetivo e a visão do escolhido: os caminhos (valor e renda) ou a visão 8 (índice). */
+function Loaded({ choices, first, benchmarks }: Readonly<LoadedProps>) {
   const narrow = useMediaQuery("(max-width: 640px)");
   const selectId = useId();
-  const [objectiveId, setObjectiveId] = useState<string>(() => objectiveFromAddress(active) ?? first.id);
+  const [chosenId, setChosenId] = useState<string>(() => objectiveFromAddress(choices) ?? first.id);
   const [views, setViews] = useState<Record<string, View>>({});
-  const objective = active.find((o) => o.id === objectiveId) ?? first;
-  const view = views[objective.id] ?? FRESH;
-  const setView = (next: Partial<View>) => setViews((current) => ({ ...current, [objective.id]: { ...(current[objective.id] ?? FRESH), ...next } }));
+  const chosen = choices.find((c) => c.id === chosenId) ?? first;
+
+  const pick = (id: string) => {
+    setChosenId(id);
+    rememberObjective(id);
+  };
+
+  const picker =
+    choices.length <= 4 && !narrow ? (
+      <Segmented label="Objetivo" options={choices.map((c) => ({ id: c.id, label: c.label }))} value={chosen.id} onChange={pick} />
+    ) : (
+      <div className="strategies__select">
+        <label htmlFor={selectId} className="strategies__select-label">
+          Objetivo
+        </label>
+        <select id={selectId} className="text-input" value={chosen.id} onChange={(event) => pick(event.target.value)}>
+          {choices.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+
+  if (chosen.index) {
+    return <IndexStrategies objective={chosen.index} picker={picker} benchmarks={benchmarks} />;
+  }
+  if (!chosen.value) return null;
+  const id = chosen.value.id;
+  return (
+    <ValueStrategies
+      objective={chosen.value}
+      picker={picker}
+      view={views[id] ?? FRESH}
+      setView={(next) => setViews((current) => ({ ...current, [id]: { ...(current[id] ?? FRESH), ...next } }))}
+    />
+  );
+}
+
+type IndexProps = { objective: BenchmarkObjective; picker: ReactNode; benchmarks: BenchmarkListResponse | null };
+
+/** A visão 8 de um objetivo de índice: sem prazo (não existe) e sem os caminhos de aporte (não se aplicam). */
+function IndexStrategies({ objective, picker, benchmarks }: Readonly<IndexProps>) {
+  const main = mainWindow(objective);
+  return (
+    <>
+      <PageHeader
+        title="Como chegar lá?"
+        summary={main ? windowTitle(objective, main, todayIso()) : undefined}
+        infoLabel="Como o placar contra o índice é medido"
+        info="A rentabilidade da carteira pela cota (a mesma da tela Desempenho) contra o alvo, em seis janelas; a carteira-sombra em reais; e, para CDI e IPCA, a conta dos próximos 12 meses pelo Focus. Os caminhos de aporte não se aplicam: um aporte não muda o placar, só a fatia em Renda Fixa."
+        actions={
+          <div className="strategies__controls">
+            {picker}
+            <HowToReadToggle />
+          </div>
+        }
+      />
+      <p className="study-label" role="note">
+        {INDEX_STUDY_LABEL}
+      </p>
+      <BenchmarkPanel key={objective.id} objective={objective} cdi12m={benchmarks?.forward.cdi_12m_percent ?? null} surveyDate={benchmarks?.forward.survey_date ?? null} />
+    </>
+  );
+}
+
+/** Os caminhos de aporte de um objetivo de valor ou renda (telas-f1 § 2). */
+type ValueProps = { objective: Objective; picker: ReactNode; view: View; setView: (next: Partial<View>) => void };
+
+function ValueStrategies({ objective, picker, view, setView }: Readonly<ValueProps>) {
+  const money = useMoney();
+  const toast = useToast();
   const today = currentMonth();
   const saved = objective.target_date;
   const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix });
   const saveDeadline = useSaveDeadline();
   const data = strategies.data;
   const name = objectiveName(objective);
-
-  const pick = (id: string) => {
-    setObjectiveId(id);
-    rememberObjective(id);
-  };
-
-  const picker =
-    active.length <= 4 && !narrow ? (
-      <Segmented label="Objetivo" options={active.map((o) => ({ id: o.id, label: listedName(o, active, money) }))} value={objective.id} onChange={pick} />
-    ) : (
-      <div className="strategies__select">
-        <label htmlFor={selectId} className="strategies__select-label">
-          Objetivo
-        </label>
-        <select id={selectId} className="text-input" value={objective.id} onChange={(event) => pick(event.target.value)}>
-          {active.map((o) => (
-            <option key={o.id} value={o.id}>
-              {listedName(o, active, money)}
-            </option>
-          ))}
-        </select>
-      </div>
-    );
 
   const save = (month: string) =>
     saveDeadline.mutate(

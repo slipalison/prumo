@@ -2978,6 +2978,68 @@ Na tela **Aportar**, antes do "Calcular":
   objetivo e a distância antes → depois. Os de antes da versão dizem "Sem
   caminho registrado".
 
+### 9.2 Planejar › Ganhar de um índice
+
+O objetivo de rentabilidade relativa: a carteira contra CDI, IPCA, Ibovespa,
+IFIX ou S&P 500 em reais (método em [estrategias.md](estrategias.md) § "Ganhar
+de um índice"; API em [api.md](api.md)). Não tem prazo nem valor em reais, e
+mora nas mesmas telas dos outros objetivos.
+
+- **A folha** ("Novo objetivo", "O que medir" = "Ganhar de um índice"): índice
+  (`select`, com o `Term` e uma linha do que é cada um), "Como comparar" só no
+  CDI (rádio "Um percentual do CDI" × "O CDI mais uma taxa ao ano"; nos outros,
+  taxa ao ano fixa e 0 é o próprio índice), o valor com o sufixo ("% do CDI",
+  "% ao ano") e a janela principal (12, 24, 36, 60 meses, desde o começo,
+  desde que criei). A confirmação em `<output>` lê o objetivo em uma frase. A
+  janela maior que a carteira é aviso ("só fecha em 10/03/2028"), não trava.
+  Editar troca só o valor e a janela; índice e regra ficam (outro objetivo).
+- **A faixa** em Objetivos, depois das faixas de valor: título "Ganhar de 110%
+  do CDI", três blocos (o placar da janela principal com o número grande e a
+  palavra "acima"/"abaixo"/"empatou", a carteira-sombra em reais, "Daqui para
+  frente" com o retorno para empatar e a conta de empate) e, embaixo, a
+  tabela das **seis janelas sempre abertas**, a principal marcada pelo nome.
+  Janela sem placar ocupa a linha com o motivo e a data ("A carteira começa
+  em 10/03/2023 … Fecha em 10/03/2028"; "Sem dado do S&P 500 em reais no
+  começo desta janela"), nunca zero. A coluna do índice some quando o alvo é
+  o próprio índice; "% do CDI" só no CDI. No celular a tabela empilha com o
+  nome da coluna antes do valor. Índice diário ou de nível com mais de uma
+  semana de atraso ganha a nota de até quando foi publicado.
+- **A conquista**: no primeiro fim de mês fechado em que a janela principal
+  (de 12 meses ou mais) fica acima, com o índice publicado até lá, o objetivo
+  vira cartão em Conquistas ("conquistado no fechamento de ago/2026") com
+  "Naquele dia" e "Hoje" lado a lado. O cartão escreve o alvo guardado naquele
+  dia. A conquista fica; o placar de hoje segue mudando e pode estar abaixo,
+  escrito. Editar uma conquista avisa que trocar o valor ou a janela a apaga
+  (o objetivo volta para em andamento).
+- **IPCA**: o placar para no último mês publicado, dos dois lados, e a nota
+  diz "IPCA publicado até out/2026: carteira e índice param em 31/10/2026".
+- **Conta de empate**: a frase diz que o resto é tudo fora da Renda Fixa,
+  Treasuries incluídos.
+- **Estratégias, visão 8** (o seletor lista os de índice, os conquistados com
+  "(conquistado)"): rótulo de estudo próprio e quatro painéis com título-
+  conclusão, base e "Como ler": (1) o placar por janela em halteres (ponto da
+  carteira, anel do alvo, traço em pé no zero) ou tabela, com a leitura do
+  CDI líquido de 15% ao lado; (2) a diferença em reais por janela em barras
+  divergentes do zero, com a tabela base · sombra · hoje; (3) a conta de
+  empate com o campo "Taxa da Renda Fixa" em % do CDI (vira % ao ano no
+  pedido; Enter ou sair do campo aplica; "Voltar ao padrão"), a conta numa
+  linha, a barra das duas fatias e o retorno para empatar por janela; (4) a
+  frequência histórica dos outros índices em janelas móveis desde 2011, por
+  índice ou por janela, com a faixa mín–máx, a mediana e o zero desenhados na
+  linha. É fato sobre índices: o título dá a faixa de vezes acima, sem
+  ranking.
+- **Aportar**: em "Seus objetivos", cada objetivo de índice diz que o aporte
+  não muda o placar (a cota não mexe com aporte) e como a fatia da Renda Fixa
+  move a conta de empate ("Renda Fixa vai de 40,0% para 35,0%; o resto
+  precisa render +14,83% → +14,50%"). Sem barra: não há meta em reais.
+- **Ibovespa, IFIX e S&P**: sem conta para frente, escrito ("não existe
+  projeção pública dele, como o Focus faz para o CDI e o IPCA").
+- **Olho fechado**: os R$ da sombra viram máscara e a frase troca o valor por
+  "valeria outro valor"; os % ficam.
+- **Palavras**: o texto passa pela lista de palavras banidas
+  (`benchmarkWords.test.tsx`); "Passado não garante futuro" vai na base de
+  todo placar.
+
 ### 10. Impostos
 
 Área própria, em **duas páginas com nome** (decisão do dono, 2026-12-01: tela

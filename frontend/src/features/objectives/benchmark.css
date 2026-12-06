@@ -1,0 +1,488 @@
+/* Ganhar de um índice (telas-e): a folha, a faixa em Objetivos, a conquista e
+   a visão 8 em Estratégias. O tom de acima/abaixo vai na palavra escrita,
+   nunca sozinho. */
+
+/* ---------- A folha ---------- */
+
+.benchmark-form__rule {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.benchmark-form__rule-fixed {
+  margin: 0;
+}
+
+.benchmark-form__value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.benchmark-form__value .text-input {
+  max-width: 10rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmark-form__suffix {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.benchmark-form__note {
+  color: var(--text-muted);
+}
+
+.benchmark-form__confirm {
+  display: block;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 14px);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- O veredito ---------- */
+
+.benchmark-verdict {
+  font-weight: 650;
+}
+
+.benchmark-verdict--above {
+  color: var(--success);
+}
+
+.benchmark-verdict--below {
+  color: var(--danger);
+}
+
+.benchmark-verdict--tie {
+  color: var(--text);
+}
+
+/* ---------- A faixa ---------- */
+
+/* Os três blocos lado a lado quando cabem (placar, em reais, daqui para frente). */
+@container (min-width: 720px) {
+  .benchmark-band__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: none;
+  }
+}
+
+@container (min-width: 1100px) {
+  .benchmark-band__grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: none;
+  }
+}
+
+.benchmark-band__early {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--border);
+}
+
+.benchmark-band__forward {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.benchmark-band__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.benchmark-equation {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- As seis janelas ---------- */
+
+.benchmark-table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmark-table__asof,
+.benchmark-table__state {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.benchmark-table tbody td.benchmark-table__state {
+  font-size: var(--text-sm);
+  white-space: normal;
+}
+
+.benchmark-table tr.is-marked > * {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.benchmark-table__main {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+@container (max-width: 560px) {
+  .benchmark-table tbody td.benchmark-table__state {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- A conquista ---------- */
+
+.benchmark-conquest__cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.benchmark-conquest__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.benchmark-conquest__period {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.benchmark-conquest__result {
+  margin: 0;
+  font-weight: 650;
+}
+
+/* ---------- A visão 8 ---------- */
+
+.benchmark-views {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.benchmark-net {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Halteres: uma linha por janela, o ponto da carteira e o do alvo numa régua comum. */
+.dumbbell {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dumbbell__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dumbbell__label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.dumbbell__track {
+  position: relative;
+  height: 2.75rem;
+}
+
+.dumbbell__axis {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--border);
+}
+
+.dumbbell__zero {
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  width: 1px;
+  background: var(--text-subtle);
+}
+
+.dumbbell__gap {
+  position: absolute;
+  top: calc(50% - 2px);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--gold);
+  opacity: 0.55;
+}
+
+.dumbbell__dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.dumbbell__dot--portfolio {
+  background: var(--gold);
+}
+
+.dumbbell__dot--target {
+  border: 2px solid var(--text-muted);
+  background: var(--surface, transparent);
+}
+
+.dumbbell__value {
+  position: absolute;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.dumbbell__value--portfolio {
+  top: 0;
+  color: var(--text);
+}
+
+.dumbbell__value--target {
+  bottom: 0;
+  color: var(--text-muted);
+}
+
+.dumbbell__state {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.dumbbell__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.dumbbell__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dumbbell__key .dumbbell__dot {
+  position: static;
+  transform: none;
+}
+
+/* Barras divergentes a partir do zero: a carteira contra a sombra, por janela. */
+.diverging {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diverging__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.diverging__track {
+  position: relative;
+  min-height: 1.75rem;
+}
+
+.diverging__zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--text-subtle);
+}
+
+.diverging__bar {
+  position: absolute;
+  top: 25%;
+  height: 50%;
+  border-radius: 4px;
+}
+
+.diverging__bar--up {
+  left: 50%;
+  background: var(--success);
+}
+
+.diverging__bar--down {
+  right: 50%;
+  background: var(--danger);
+}
+
+.diverging__row--bar {
+  grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr) minmax(6.5rem, auto);
+}
+
+.diverging__value {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.75rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.diverging__value--plain {
+  color: var(--text-muted);
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+
+@container page (max-width: 520px) {
+  .diverging__row,
+  .diverging__row--bar,
+  .dumbbell__row {
+    grid-template-columns: minmax(0, 1fr) minmax(5.5rem, auto);
+  }
+
+  .diverging__row--bar .diverging__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .dumbbell__row > :last-child,
+  .diverging__row > .diverging__value--plain {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A conta de empate: o campo, a conta numa linha e as duas fatias. */
+.benchmark-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.benchmark-rate .field {
+  margin: 0;
+}
+
+.stack-bar {
+  display: flex;
+  overflow: hidden;
+  height: 1.75rem;
+  border-radius: 8px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.stack-bar__part {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.stack-bar__part--fixed {
+  background: color-mix(in srgb, var(--gold) 35%, transparent);
+  color: var(--text);
+}
+
+.stack-bar__part--rest {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* A frequência histórica: a faixa mín–máx com a mediana e o zero, desenhada na linha. */
+.range-glyph {
+  position: relative;
+  display: inline-block;
+  width: 7rem;
+  height: 1rem;
+  vertical-align: middle;
+}
+
+.range-glyph__line {
+  position: absolute;
+  top: calc(50% - 1.5px);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+
+.range-glyph__median {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
+}
+
+.range-glyph__zero {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--text-subtle);
+}
+
+.history-table tbody tr.is-group-start > * {
+  border-top: 2px solid var(--border);
+}
+
+.benchmark-fact {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* No celular, cada linha vira um bloco: os números alinham à esquerda, depois do nome da coluna. */
+@container (max-width: 560px) {
+  .benchmark-table__wrap tbody td.is-end {
+    text-align: left;
+  }
+
+  /* Empilhada, a divisa do grupo fica na linha inteira, não em cada célula. */
+  .history-table tbody tr.is-group-start > * {
+    border-top: 0;
+  }
+
+  .history-table tbody tr.is-group-start {
+    border-top: 2px solid var(--border);
+  }
+}

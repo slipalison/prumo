@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { errorMessage } from "../../api/client";
+import { useBenchmarkObjectives } from "../../api/benchmarkQueries";
+import type { BenchmarkListResponse, BenchmarkObjective } from "../../api/benchmarkTypes";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective, ObjectivesDefaults, ObjectivesResponse } from "../../api/objectivesTypes";
 import { GlassCard } from "../../components/GlassCard";
@@ -11,10 +13,14 @@ import { Reveal } from "../../components/Reveal";
 import { Skeleton } from "../../components/Skeleton";
 import { objectiveName, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { BenchmarkBand, BenchmarkConquestCard } from "./BenchmarkBand";
+import { BenchmarkSheet } from "./BenchmarkSheet";
+import { benchmarkStep, benchmarkSummary, orderedBenchmarks, todayIso } from "./benchmarkStory";
 import { pageSummary } from "./needStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
+import { useFirstSight } from "./useFirstSight";
 
 const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   monthly_contribution: 0,
@@ -40,7 +46,9 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
  */
 export function ObjectivesScreen() {
   const objectives = useObjectives();
+  const benchmarks = useBenchmarkObjectives();
   const [sheet, setSheet] = useState<{ objective: Objective | null } | null>(null);
+  const [benchmarkSheet, setBenchmarkSheet] = useState<BenchmarkObjective | null>(null);
   const hasIncomeGoal = objectives.data?.objectives.some((o) => o.kind === "monthly_income") ?? false;
 
   return (
@@ -49,7 +57,8 @@ export function ObjectivesScreen() {
         title="Para onde a carteira vai?"
         summary={
           <>
-            {pageSummary(objectives.data?.objectives ?? [])} A meta de renda também aparece em <a href="#/renda">Renda</a>.
+            {pageSummary(objectives.data?.objectives ?? [])} {benchmarkSummary(benchmarks.data?.objectives ?? [])} A meta de renda também aparece em{" "}
+            <a href="#/renda">Renda</a>.
           </>
         }
         infoLabel="Como a data de cada objetivo é estimada"
@@ -78,7 +87,14 @@ export function ObjectivesScreen() {
           <MagneticButton onClick={() => void objectives.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {objectives.data && <Loaded data={objectives.data} onEdit={(objective) => setSheet({ objective })} />}
+      {objectives.data && (
+        <Loaded
+          data={objectives.data}
+          benchmarks={benchmarks.data ?? null}
+          onEdit={(objective) => setSheet({ objective })}
+          onEditBenchmark={setBenchmarkSheet}
+        />
+      )}
 
       <ObjectiveSheet
         open={sheet !== null}
@@ -87,15 +103,29 @@ export function ObjectivesScreen() {
         defaults={objectives.data?.defaults ?? FALLBACK_DEFAULTS}
         hasIncomeGoal={hasIncomeGoal}
       />
+      <BenchmarkSheet objective={benchmarkSheet} onClose={() => setBenchmarkSheet(null)} />
     </Page>
   );
 }
 
-function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (objective: Objective) => void }>) {
+type LoadedProps = {
+  data: ObjectivesResponse;
+  /** Os objetivos de índice; `null` enquanto carregam ou se a rota falhar (a seção só não aparece). */
+  benchmarks: BenchmarkListResponse | null;
+  onEdit: (objective: Objective) => void;
+  onEditBenchmark: (objective: BenchmarkObjective) => void;
+};
+
+function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedProps>) {
   const active = orderedActive(data.objectives);
   const achieved = orderedConquests(data.objectives);
+  const indexes = orderedBenchmarks(benchmarks?.objectives ?? []);
+  const indexActive = indexes.filter((o) => o.status === "active");
+  const indexAchieved = indexes.filter((o) => o.status === "achieved");
+  const today = todayIso();
+  const cdi12m = benchmarks?.forward.cdi_12m_percent ?? null;
 
-  if (data.objectives.length === 0) {
+  if (data.objectives.length === 0 && indexes.length === 0) {
     return (
       <GlassCard as="section" className="state-card">
         <h2 className="state-card__title">Nenhum objetivo ainda</h2>
@@ -109,7 +139,7 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
 
   return (
     <>
-      {active.length > 0 && (
+      {active.length + indexActive.length > 0 && (
         <section aria-labelledby="objectives-active">
           <h2 id="objectives-active" className="section-title">
             Em andamento
@@ -125,6 +155,17 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
                 step={stepLabel(objective, data.objectives)}
               />
             ))}
+            {indexActive.map((objective, index) => (
+              <BenchmarkBand
+                key={objective.id}
+                objective={objective}
+                onEdit={onEditBenchmark}
+                index={active.length + index}
+                step={benchmarkStep(objective, indexes)}
+                today={today}
+                cdi12m={cdi12m}
+              />
+            ))}
           </ul>
           {/* Um "como ler" por tipo de desenho, embaixo da lista: é o mesmo em toda faixa, e repetir o texto em cada uma seria ruído. */}
           <HowToRead
@@ -137,9 +178,16 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
             measures="Quanto aportar por mês para chegar no prazo, e quando a meta chega com o aporte de hoje, se a rentabilidade ou o aporte forem outros."
             scale="Cada linha muda uma premissa e mantém as outras; a sua está marcada. Mais rentabilidade ou mais aporte trazem a data para perto; a tabela não diz qual taxa vai acontecer."
           />
+          {indexActive.length > 0 && (
+            <HowToRead
+              className="objectives-how"
+              measures="Quanto a carteira rendeu a mais ou a menos que a régua, em cada janela, e quanto isso dá em reais com os seus aportes."
+              scale="Acima de zero, rendeu mais que a régua na janela; abaixo, menos. Cada janela conta outra história; nenhuma diz o que vem depois."
+            />
+          )}
         </section>
       )}
-      {achieved.length > 0 && (
+      {achieved.length + indexAchieved.length > 0 && (
         <section aria-labelledby="objectives-achieved">
           <h2 id="objectives-achieved" className="section-title">
             Conquistas
@@ -147,6 +195,16 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
             {achieved.map((objective, index) => (
               <ConquestCard key={objective.id} objective={objective} all={data.objectives} onEdit={onEdit} index={active.length + index} />
+            ))}
+            {indexAchieved.map((objective, index) => (
+              <BenchmarkConquestCard
+                key={objective.id}
+                objective={objective}
+                all={indexes}
+                onEdit={onEditBenchmark}
+                index={active.length + achieved.length + index}
+                today={today}
+              />
             ))}
           </Grid>
         </section>
@@ -156,32 +214,6 @@ function Loaded({ data, onEdit }: Readonly<{ data: ObjectivesResponse; onEdit: (
 }
 
 type CardProps = { objective: Objective; all: readonly Objective[]; onEdit: (objective: Objective) => void; index: number };
-
-/** As conquistas que a pessoa já viu (o brilho de chegada passa uma vez só). */
-const SEEN_KEY = "prumo.conquests.seen";
-
-function seenConquests(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(SEEN_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** A conquista é nova se a pessoa ainda não a viu; depois de mostrada, fica marcada como vista. */
-function useFirstSight(id: string): boolean {
-  const [fresh] = useState(() => !seenConquests().includes(id));
-  useEffect(() => {
-    if (!fresh) return;
-    try {
-      globalThis.localStorage?.setItem(SEEN_KEY, JSON.stringify([...seenConquests(), id]));
-    } catch {
-      // Sem armazenamento (modo privado): o brilho volta na próxima visita, e só isso.
-    }
-  }, [fresh, id]);
-  return fresh;
-}
 
 /**
  * Uma conquista: o selo, a meta, a data, quanto tempo levou, o recebido do dia

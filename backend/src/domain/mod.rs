@@ -11,6 +11,7 @@ pub mod auto_answers;
 pub mod b3_import;
 pub mod b3_institutions;
 pub mod b3_plan;
+pub mod benchmark;
 pub mod cash;
 pub mod ceiling;
 pub mod class_returns;

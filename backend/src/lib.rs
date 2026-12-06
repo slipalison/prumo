@@ -10,6 +10,7 @@ pub mod analysis;
 pub mod auth;
 pub mod auto_answers;
 pub mod b3_xlsx;
+pub mod benchmark;
 pub mod brapi;
 pub mod ceiling;
 pub mod compare;
