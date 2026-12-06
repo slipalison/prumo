@@ -1,7 +1,7 @@
 import type { Objective } from "../api/objectivesTypes";
 import type { PathPlans } from "../api/strategy";
 import type { ObjectiveEffect, PlanGoalEffect, StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
-import { ASSET_CLASSES, type Asset, type AssetClass, type Contribution, type Plan, type PlanClass, type PlanItem } from "../api/types";
+import { ASSET_CLASSES, type Asset, type AssetClass, type Contribution, type Plan, type PlanNotice, type PlanClass, type PlanItem } from "../api/types";
 import { candidatesPage, studyOf } from "./basketFake";
 import { basketSeeds, basketSettings } from "./basketHandlers";
 import { BASKET_CLASSES } from "../features/strategy/basketStory";
@@ -179,16 +179,52 @@ export function objectiveEffects(plan: Plan, objectives: readonly Objective[], m
     });
 }
 
+type PartMoved = Extract<PlanNotice, { code: "basket_part_moved" }>;
+
+/** Por que a parte da classe não compra nenhum membro da carteira; `null` quando compra. */
+function stuckPart(part: number, members: readonly PlanAsset[]): Pick<PartMoved, "reason" | "symbols" | "unit_price"> | null {
+  if (part < 0.01) return null;
+  if (members.length === 0) return { reason: "no_member_in_portfolio", symbols: [], unit_price: null };
+  const cheapest = [...members].sort((a, b) => a.unit_price - b.unit_price)[0];
+  if (cheapest && members.every((a) => !a.divisible) && cheapest.unit_price > part) {
+    return { reason: "price_above_part", symbols: [cheapest.symbol ?? ""], unit_price: cheapest.unit_price };
+  }
+  return null;
+}
+
+/** As partes de `classes` em `amount`, na proporção entre elas. */
+function sharesOf(classes: readonly StrategyClassShare[]): StrategyClassShare[] {
+  const sum = classes.reduce((s, c) => s + c.share, 0);
+  return classes.map((c) => ({ ...c, share: sum > 0 ? (c.share / sum) * 100 : 0 }));
+}
+
 /**
  * A cesta no plano (proposta § 4.3.4, passo 6): só os membros que já estão na
  * carteira recebem, divididos como no direcionado; os de fora vão para
- * `study`, sem valor. A cesta é a da régua falsa (test/basketFake.ts).
+ * `study`, sem valor. A classe cuja parte não compra nenhum membro passa a
+ * parte para as outras, na proporção delas, com o aviso `basket_part_moved`
+ * (docs/estrategias.md, "A parte que não compra"). A cesta é a da régua falsa
+ * (test/basketFake.ts).
  */
 function basketPlan(base: Plan, strategy: Extract<StrategyChoice, { kind: "basket" }>, assets: readonly PlanAsset[]): Plan {
   const rows = strategy.classes.flatMap((part) => candidatesPage(part.asset_class, basketSeeds(part.asset_class), basketSettings(), null, false).rows);
   const inside = new Set(rows.filter((r) => r.selected && r.in_portfolio).map((r) => r.symbol));
-  const plan = directedPlan(base, { kind: "directed", classes: strategy.classes }, assets.filter((a) => inside.has(a.symbol ?? "")));
-  return { ...plan, study: studyOf(rows) };
+  const members = assets.filter((a) => inside.has(a.symbol ?? "") && a.unit_price > 0);
+  let active = sharesOf(strategy.classes);
+  const moved: PartMoved[] = [];
+  for (;;) {
+    const failing = active.flatMap((c) => {
+      const amount = cents((base.amount * c.share) / 100);
+      const stuck = stuckPart(amount, members.filter((a) => a.asset_class === c.asset_class));
+      return stuck ? [{ code: "basket_part_moved" as const, asset_class: c.asset_class, amount, ...stuck, to: [] }] : [];
+    });
+    if (failing.length === 0) break;
+    moved.push(...failing);
+    active = sharesOf(active.filter((c) => !failing.some((f) => f.asset_class === c.asset_class)));
+  }
+  const to = active.map((c) => c.asset_class);
+  const plan = directedPlan(base, { kind: "directed", classes: active.length > 0 ? active : strategy.classes }, members);
+  return { ...plan, notices: [...moved.map((m) => ({ ...m, to })), ...plan.notices], study: studyOf(rows) };
 }
 
 function strategyPlan(base: Plan, strategy: StrategyChoice | undefined, assets: readonly PlanAsset[]): Plan {
