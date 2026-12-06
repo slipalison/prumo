@@ -850,6 +850,8 @@ pub struct StrategyPlanDto {
     strategy: StrategyDto,
     goal_effect: GoalEffectDto,
     objective_effects: Vec<ObjectiveEffectDto>,
+    /// Os objetivos "ganhar de um índice": a conta de empate antes e depois.
+    benchmark_effects: Vec<super::benchmark_objectives::BenchmarkEffectDto>,
     study: Vec<serde_json::Value>,
 }
 
@@ -887,6 +889,16 @@ pub async fn plan(
         .collect();
     let goal_effect = goal_effect(&loaded, &strategy, &per_holding, plan.unallocated);
     let objective_effects = objective_effects(state, user, portfolio, &purchases).await?;
+    let by_class: Vec<super::benchmark_objectives::ClassPurchase> = plan
+        .items
+        .iter()
+        .map(|i| super::benchmark_objectives::ClassPurchase {
+            asset_class: i.asset_class,
+            value: i.value,
+        })
+        .collect();
+    let benchmark_effects =
+        super::benchmark_objectives::benchmark_effects(state, user, portfolio, &by_class).await?;
     Ok(StrategyPlanDto {
         plan: PlanDto::new(&plan, &loaded.view)
             .with_income(&income)
@@ -894,6 +906,7 @@ pub async fn plan(
         strategy: StrategyDto::of(&strategy, objective_id),
         goal_effect,
         objective_effects,
+        benchmark_effects,
         study: Vec::new(),
     })
 }
