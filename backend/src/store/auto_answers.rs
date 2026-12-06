@@ -377,11 +377,14 @@ impl Store {
     }
 
     /// Uma impressão do dado que as respostas do universo leem: o pregão da
-    /// tabela do rastreador (uma vez por pregão) e os balanços, o cadastro e
-    /// os informes da CVM (quando chega dado novo). O histórico de proventos
-    /// do Yahoo, que muda toda hora na rodada semanal, entra no pregão
-    /// seguinte, sem disparar uma rodada a cada leitura.
+    /// tabela do rastreador (uma vez por pregão), os balanços, o cadastro e
+    /// os informes da CVM, e o dado dos ETFs da B3 (CNPJ, registro, carteira,
+    /// balancete: `Store::etf_universe_fingerprint`), quando chega dado novo.
+    /// O histórico de proventos do Yahoo, que muda toda hora na rodada
+    /// semanal, entra no pregão seguinte, sem disparar uma rodada a cada
+    /// leitura.
     pub async fn universe_answer_fingerprint(&self) -> Result<String, StoreError> {
+        let etf = self.etf_universe_fingerprint().await?;
         let (print,): (Option<String>,) = sqlx::query_as(
             "select concat_ws('|',
                 (select session::text from market_screen_runs),
@@ -394,7 +397,7 @@ impl Store {
         )
         .fetch_one(&self.pool)
         .await?;
-        Ok(print.unwrap_or_default())
+        Ok(format!("{}|{etf}", print.unwrap_or_default()))
     }
 
     /// Os imóveis do informe trimestral mais novo de cada fundo: quantos (sem

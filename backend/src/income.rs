@@ -209,8 +209,7 @@ impl IncomeService {
         let cache = self.store.dividend_cache(symbols).await.unwrap_or_default();
         let stale = self.stale(symbols, &cache, now);
         for batch in stale.chunks(FETCH_BATCH) {
-            futures_util::future::join_all(batch.iter().map(|s| self.fetch_and_store(s, now)))
-                .await;
+            self.fetch_batch(batch, now).await;
         }
         stale.len()
     }
@@ -283,8 +282,7 @@ impl IncomeService {
             universe_due(&candidates, &tracked, &resting, now)
         };
         for batch in due.chunks(UNIVERSE_BATCH) {
-            futures_util::future::join_all(batch.iter().map(|s| self.fetch_and_store(s, now)))
-                .await;
+            self.fetch_batch(batch, now).await;
         }
         due.len()
     }
@@ -367,35 +365,48 @@ impl IncomeService {
             .collect()
     }
 
-    async fn fetch_and_store(&self, symbol: &str, now: OffsetDateTime) {
-        let outcome = match self.provider.history(symbol).await {
-            Ok(history) => self
-                .store
-                .save_dividends(symbol, &history, now)
-                .await
-                .map_err(|e| e.to_string()),
-            Err(DividendError::NotFound) => Err("sem historico no provedor".to_owned()),
-            Err(DividendError::Unavailable(reason)) => Err(reason),
-        };
-        if let Err(reason) = outcome {
-            tracing::warn!(symbol = %symbol, reason = %reason, "historico de dividendos nao atualizado");
-            self.resting
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(symbol.to_owned(), Instant::now());
+    /// Um lote: os pedidos ao provedor ao mesmo tempo, **sem conexão do banco
+    /// na mão** enquanto esperam a rede; depois grava um por um, uma conexão
+    /// por vez (o pool da réplica tem quatro, e as telas vêm primeiro).
+    async fn fetch_batch(&self, symbols: &[String], now: OffsetDateTime) {
+        let fetched = futures_util::future::join_all(
+            symbols
+                .iter()
+                .map(|s| async move { (s, self.provider.history(s).await) }),
+        )
+        .await;
+        for (symbol, history) in fetched {
+            let outcome = match history {
+                Ok(history) => self
+                    .store
+                    .save_dividends(symbol, &history, now)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(DividendError::NotFound) => Err("sem historico no provedor".to_owned()),
+                Err(DividendError::Unavailable(reason)) => Err(reason),
+            };
+            if let Err(reason) = outcome {
+                tracing::warn!(symbol = %symbol, reason = %reason, "historico de dividendos nao atualizado");
+                self.resting
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(symbol.clone(), Instant::now());
+            }
         }
     }
 }
 
 /// Todos os candidatos da rodada semanal do universo, com quando o histórico
-/// de cada um foi lido: as ações, units e FIIs do rastreador (frente D). É o
-/// ponto único em que as listas de origem se juntam; os ETFs da B3 (frente F,
-/// `Store::etf_dividend_fetches`, o mesmo formato) entram aqui com um
-/// `extend`. Símbolo repetido conta uma vez.
+/// de cada um foi lido: as ações, units e FIIs do rastreador (frente D) e os
+/// ETFs da lista da B3 (frente F; todos, porque "quem distribui" só se sabe
+/// depois de ler). É o ponto único em que as listas de origem se juntam: o
+/// corte de [`universe_due`] (limite por rodada, descanso, validade) vale para
+/// o total. Símbolo repetido conta uma vez.
 pub async fn universe_candidates(
     store: &Store,
 ) -> Result<Vec<(String, Option<OffsetDateTime>)>, crate::store::StoreError> {
     let mut candidates = store.universe_dividend_fetches().await?;
+    candidates.extend(store.etf_dividend_fetches().await?);
     candidates.sort();
     candidates.dedup_by(|a, b| a.0 == b.0);
     Ok(candidates)

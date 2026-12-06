@@ -83,7 +83,22 @@ pub enum ConfigError {
     Invalid { name: &'static str, value: String },
 }
 
+/// Conexões do teto da réplica que ficam com as tarefas em segundo plano
+/// (`Config::pool_split`).
+pub const BACKGROUND_CONNECTIONS: u32 = 1;
+
 impl Config {
+    /// Como o teto de conexões da réplica se divide: `(telas, segundo plano)`.
+    /// As tarefas em segundo plano (cotações, renda, mercado, universo, ETF,
+    /// SEC, lista de estudo...) dividem [`BACKGROUND_CONNECTIONS`] num pool
+    /// próprio, e as telas ficam com o resto, sempre: nenhuma rodada tira
+    /// conexão de uma requisição. Com teto menor que 3 não há o que dividir
+    /// (`None`: um pool só).
+    pub fn pool_split(&self) -> Option<(u32, u32)> {
+        let total = self.database_max_connections;
+        (total >= 3).then(|| (total - BACKGROUND_CONNECTIONS, BACKGROUND_CONNECTIONS))
+    }
+
     /// Lê do ambiente do processo.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
@@ -238,6 +253,7 @@ mod tests {
         assert!(config.quotes_enabled);
         assert!(config.quotes_stream);
         assert_eq!(config.database_max_connections, 4);
+        assert_eq!(config.pool_split(), Some((3, 1)));
         assert!(config.sectors_enabled);
         assert!(config.fundamentals_enabled);
         assert_eq!(config.quotes_refresh, Duration::from_secs(900));
@@ -269,6 +285,12 @@ mod tests {
         assert!(!config.quotes_enabled);
         assert!(!config.quotes_stream);
         assert_eq!(config.database_max_connections, 8);
+        assert_eq!(config.pool_split(), Some((7, 1)));
+        let small = Config {
+            database_max_connections: 2,
+            ..config.clone()
+        };
+        assert_eq!(small.pool_split(), None);
         assert!(!config.sectors_enabled);
         assert!(!config.fundamentals_enabled);
         assert_eq!(config.quotes_refresh, Duration::from_secs(60));

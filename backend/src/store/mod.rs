@@ -32,7 +32,8 @@ pub mod tax_abroad;
 pub mod taxpayers;
 pub mod us_fundamentals;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use rust_decimal::Decimal;
 use sqlx::postgres::{PgPool, PgPoolOptions};
@@ -52,6 +53,7 @@ use crate::domain::tax_book::TaxInstrument;
 use crate::live::Tick;
 use crate::quotes::Quote;
 
+mod job_lease;
 mod market_rates;
 mod performance;
 mod price_check;
@@ -62,7 +64,8 @@ mod us_treasury;
 pub use alerts::{AchievedObjective, AlertSettings};
 pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
-pub use performance::{JobLock, Snapshot, SnapshotPoint};
+pub use job_lease::{JobLock, LEASE, RENEW_EVERY};
+pub use performance::{Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
 pub use us_treasury::{AssetCoupon, CouponOutcome, DownloadMark, Purchase, UsTreasuryHolding};
 
@@ -86,6 +89,10 @@ pub use strategy::{ContributionStrategy, StoredStrategy, StrategyKind};
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;
+/// Quanto uma requisição espera por uma conexão antes de desistir.
+const SCREEN_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Quanto uma tarefa em segundo plano espera pela conexão dela.
+const BACKGROUND_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// As migrações do binário. `ignore_missing`: migração que o banco já tem e
 /// este binário não conhece (a versão seguinte já subiu e migrou) não derruba
@@ -436,6 +443,11 @@ pub fn unit_value(unit: UnitKind, quantity: Decimal, unit_price: Decimal) -> Dec
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+    /// Esta réplica para a vez das tarefas em segundo plano
+    /// (`job_lease`): um por `Store` criado, compartilhado pelos clones.
+    replica: Uuid,
+    /// As vezes que esta réplica segura agora.
+    leases: Arc<std::sync::Mutex<HashSet<i64>>>,
 }
 
 impl Store {
@@ -450,18 +462,47 @@ impl Store {
         database_url: &str,
         max_connections: u32,
     ) -> Result<Self, sqlx::Error> {
+        Self::open(database_url, max_connections, SCREEN_ACQUIRE_TIMEOUT).await
+    }
+
+    /// O pool das tarefas em segundo plano (`Config::pool_split`): separado
+    /// do das telas, para nenhuma rodada tirar conexão de uma requisição. A
+    /// tarefa espera a vez dela mais que uma tela esperaria.
+    pub async fn connect_background(
+        database_url: &str,
+        max_connections: u32,
+    ) -> Result<Self, sqlx::Error> {
+        Self::open(database_url, max_connections, BACKGROUND_ACQUIRE_TIMEOUT).await
+    }
+
+    async fn open(
+        database_url: &str,
+        max_connections: u32,
+        acquire_timeout: std::time::Duration,
+    ) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .min_connections(0)
             .idle_timeout(std::time::Duration::from_secs(60))
-            .acquire_timeout(std::time::Duration::from_secs(5))
+            .acquire_timeout(acquire_timeout)
             .connect(database_url)
             .await?;
-        Ok(Self { pool })
+        Ok(Self::from_pool(pool))
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            replica: Uuid::new_v4(),
+            leases: Arc::default(),
+        }
+    }
+
+    /// Quantas conexões do pool estão emprestadas agora (abertas e não
+    /// ociosas): a medida de quanto uma rodada segura.
+    pub fn connections_in_use(&self) -> u32 {
+        let idle = u32::try_from(self.pool.num_idle()).unwrap_or(u32::MAX);
+        self.pool.size().saturating_sub(idle)
     }
 
     /// Aplica as migrations. Duas réplicas subindo juntas não brigam: o sqlx

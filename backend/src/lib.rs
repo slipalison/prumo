@@ -143,13 +143,38 @@ fn pinned_http_client() -> Result<reqwest::Client, reqwest::Error> {
 
 /// Sobe tudo e só volta quando o processo recebe sinal para encerrar.
 pub async fn run(config: Config) -> Result<(), StartError> {
-    let store = connect_with_retry(&config.database_url, config.database_max_connections).await?;
+    // Dois pools (`Config::pool_split`): `store` para as requisições das
+    // telas e `background` para as tarefas em segundo plano, que nunca tiram
+    // conexão de uma tela. Serviço usado pelos dois lados tem uma instância de
+    // cada lado.
+    let (store, background) = match config.pool_split() {
+        Some((screens, tasks)) => {
+            let store =
+                connect_with_retry(&config.database_url, screens, PoolRole::Screens).await?;
+            let background =
+                connect_with_retry(&config.database_url, tasks, PoolRole::Background).await?;
+            (store, background)
+        }
+        None => {
+            let store = connect_with_retry(
+                &config.database_url,
+                config.database_max_connections,
+                PoolRole::Screens,
+            )
+            .await?;
+            (store.clone(), store)
+        }
+    };
     store.migrate().await?;
     tracing::info!("migracoes aplicadas");
 
     let http = http_client()?;
     if config.sectors_enabled {
-        Arc::new(SectorService::with_public_sources(store.clone(), &http)).spawn();
+        Arc::new(SectorService::with_public_sources(
+            background.clone(),
+            &http,
+        ))
+        .spawn();
     }
     let auth: Arc<dyn Authenticator> = match &config.auth {
         AuthConfig::CloudflareAccess {
@@ -176,7 +201,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         };
     if let Some(at) = config.snapshot_at {
         let performance = Arc::new(
-            performance::Performance::new(store.clone(), Arc::clone(&history))
+            performance::Performance::new(background.clone(), Arc::clone(&history))
                 .with_treasury_history(bonds),
         );
         Arc::clone(&performance).spawn(at);
@@ -193,36 +218,45 @@ pub async fn run(config: Config) -> Result<(), StartError> {
         } else {
             (Arc::new(DisabledQuotes), Arc::new(DisabledDividends))
         };
-    let income = Arc::new(IncomeService::new(store.clone(), dividends));
-    let live = LiveQuotes::new(store.clone());
+    let income = Arc::new(IncomeService::new(store.clone(), Arc::clone(&dividends)));
+    let live = LiveQuotes::new(background.clone());
     let quotes = Arc::new(QuoteService::new(
         store.clone(),
-        provider,
+        Arc::clone(&provider),
         Arc::clone(&live),
     ));
     if config.quotes_enabled {
-        Arc::clone(&quotes).spawn_refresher(config.quotes_refresh);
+        Arc::new(QuoteService::new(
+            background.clone(),
+            provider,
+            Arc::clone(&live),
+        ))
+        .spawn_refresher(config.quotes_refresh);
         // O histórico de dividendos da estimativa de renda: fora do caminho das
         // requisições, uma conferência por hora (só o vencido vai ao Yahoo).
-        Arc::clone(&income).spawn_refresher(income::CHECK_EVERY);
+        Arc::new(IncomeService::new(background.clone(), dividends))
+            .spawn_refresher(income::CHECK_EVERY);
         // O preço do Tesouro Direto: uma tabela por dia, fora do streamer.
         Arc::new(TreasurySync::new(
-            store.clone(),
+            background.clone(),
             Arc::new(TransparenteFeed::new(http.clone())),
             Arc::clone(&live),
         ))
         .spawn(treasury::CHECK_EVERY, treasury::MAX_AGE);
         // O Focus do Banco Central para a projeção: uma busca por dia.
         Arc::new(focus::FocusSync::new(
-            store.clone(),
+            background.clone(),
             Arc::new(focus::OlindaFocus::new(http.clone())),
         ))
         .spawn(focus::CHECK_EVERY);
         // A Selic do mês para os juros do DARF em atraso (SGS 4390).
-        Arc::new(tax_selic::TaxSelicSync::new(store.clone(), http.clone()))
-            .spawn(tax_selic::CHECK_EVERY);
+        Arc::new(tax_selic::TaxSelicSync::new(
+            background.clone(),
+            http.clone(),
+        ))
+        .spawn(tax_selic::CHECK_EVERY);
         // A PTAX de cada dia para o IR do exterior (SGS 1 e 10813).
-        Arc::new(tax_ptax::TaxPtaxSync::new(store.clone(), http.clone()))
+        Arc::new(tax_ptax::TaxPtaxSync::new(background.clone(), http.clone()))
             .spawn(tax_ptax::CHECK_EVERY);
         if config.quotes_stream {
             live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
@@ -234,22 +268,21 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // com as fontes externas ligadas; a rodada (que refaz com o que já está no
     // banco) roda sempre, porque o livro muda no passado.
     let income_auto = if config.quotes_enabled {
-        IncomeAutoService::new(store.clone(), Arc::new(B3Listed::new(http.clone())))
+        IncomeAutoService::new(background.clone(), Arc::new(B3Listed::new(http.clone())))
     } else {
-        IncomeAutoService::disabled(store.clone())
+        IncomeAutoService::disabled(background.clone())
     };
     Arc::new(income_auto).spawn(income_auto::CHECK_EVERY);
 
     // Alertas: só com o token do bot. Sem ele a tela diz que estão desligados.
-    let alerts = Arc::new(AlertService::new(
-        store.clone(),
-        config
-            .telegram_bot_token
-            .clone()
-            .map(|token| Arc::new(BotApi::new(http.clone(), token)) as Arc<dyn TelegramApi>),
-    ));
-    Arc::clone(&alerts).spawn_polling();
-    Arc::clone(&alerts).spawn_digest(alerts::DIGEST_EVERY);
+    let telegram = config
+        .telegram_bot_token
+        .clone()
+        .map(|token| Arc::new(BotApi::new(http.clone(), token)) as Arc<dyn TelegramApi>);
+    let alerts = Arc::new(AlertService::new(store.clone(), telegram.clone()));
+    let alert_jobs = Arc::new(AlertService::new(background.clone(), telegram));
+    Arc::clone(&alert_jobs).spawn_polling();
+    alert_jobs.spawn_digest(alerts::DIGEST_EVERY);
 
     // Logos dos ativos: só com o token da brapi. Sem ele, o que já está no
     // cache continua servido e os ativos novos ficam com as iniciais.
@@ -266,12 +299,12 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // Fundamentos: DFP/ITR e informes de FII da CVM, uma conferência por dia.
     let fundamentals = Arc::new(if config.fundamentals_enabled {
         FundamentalsService::new(
-            store.clone(),
+            background.clone(),
             http.clone(),
             Arc::new(B3Issuers::new(http.clone())),
         )
     } else {
-        FundamentalsService::disabled(store.clone())
+        FundamentalsService::disabled(background.clone())
     });
     if fundamentals.enabled() {
         Arc::clone(&fundamentals).spawn(fundamentals::CHECK_EVERY);
@@ -282,7 +315,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     if config.fundamentals_enabled {
         Arc::new(
             market::MarketService::new(
-                store.clone(),
+                background.clone(),
                 Arc::new(market::b3::B3Series::new(http.clone())),
                 Arc::new(market::b3::B3Supplements::new(http.clone())),
             )
@@ -294,7 +327,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // DFP) e dos FIIs (Fundos.NET), na mesma chave dos fundamentos.
     if config.fundamentals_enabled {
         Arc::new(AgendaService::new(
-            store.clone(),
+            background.clone(),
             http.clone(),
             Arc::new(FundosNet::new(http.clone())),
         ))
@@ -304,7 +337,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // Google Noticias: so o ticker sai do app, e so com as fontes ligadas.
     if config.quotes_enabled {
         Arc::new(NewsService::new(
-            store.clone(),
+            background.clone(),
             Arc::new(GoogleNews::new(http.clone())),
         ))
         .spawn(news::CHECK_EVERY);
@@ -312,14 +345,14 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
     // fundamentos (uma conferência por dia, GET condicional).
     if config.fundamentals_enabled {
-        Arc::new(PropertiesService::new(store.clone(), http.clone()))
+        Arc::new(PropertiesService::new(background.clone(), http.clone()))
             .spawn(fund_properties::CHECK_EVERY);
     }
     // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
     // carteira, dos seguidos e dos abertos na página do ativo. Sem
     // SEC_USER_AGENT (nome e contato que a SEC exige), só grava o motivo.
     Arc::new(sec::SecService::new(
-        store.clone(),
+        background.clone(),
         http.clone(),
         config.sec_user_agent.clone(),
         config.fundamentals_enabled,
@@ -332,13 +365,14 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     if config.quotes_enabled {
         let instruments: Arc<dyn etf::InstrumentSource> =
             Arc::new(etf::YahooInstruments::new(http.clone()));
-        Arc::new(etf::EtfService::new(store.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
+        Arc::new(etf::EtfService::new(background.clone(), Some(instruments)))
+            .spawn(etf::CHECK_EVERY);
     }
     // Dados de ETF (docs/dados-etf.md): CVM, B3, Yahoo e SEC, para as regras
     // de ETF das respostas automáticas. Na chave dos fundamentos; a SEC só com
     // SEC_USER_AGENT.
     Arc::new(etf_data::EtfDataService::new(
-        store.clone(),
+        background.clone(),
         http.clone(),
         Arc::new(etf_data::b3::B3Etfs::new(http.clone())),
         Arc::new(etf_data::tracking::OpenPrices::new(http.clone())),
@@ -349,33 +383,36 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .spawn(etf_data::CHECK_EVERY);
     // Respostas automáticas do checklist: o cache refeito quando o dado que as
     // regras leem muda (só o banco, nenhuma rede).
-    Arc::new(auto_answers::AutoAnswerService::new(store.clone())).spawn(auto_answers::CHECK_EVERY);
+    Arc::new(auto_answers::AutoAnswerService::new(background.clone()))
+        .spawn(auto_answers::CHECK_EVERY);
     // As do universo (ações, units e FIIs fora da carteira), à parte: depois
     // da tabela do rastreador, uma vez por pregão e quando chega dado da CVM.
     if config.fundamentals_enabled {
-        Arc::new(universe_answers::UniverseAnswerService::new(store.clone()))
-            .spawn(universe_answers::CHECK_EVERY);
+        Arc::new(universe_answers::UniverseAnswerService::new(
+            background.clone(),
+        ))
+        .spawn(universe_answers::CHECK_EVERY);
     }
-    let icons = Arc::new(IconService::new(store.clone(), logos));
+    let icons = Arc::new(IconService::new(background.clone(), logos));
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
     }
 
     // O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
     // o CPI dos TIPS. A rodada só vai à rede com Treasury na carteira.
-    let us_treasury = Arc::new(
+    let treasury_source: Arc<dyn us_treasury::sources::UsTreasurySource> =
+        Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone()));
+    let us_treasury_of = |store: &Store| {
         if config.quotes_enabled {
-            us_treasury::UsTreasuryService::new(
-                store.clone(),
-                Arc::new(us_treasury::sources::TreasuryOpenData::new(http.clone())),
-            )
+            us_treasury::UsTreasuryService::new(store.clone(), Arc::clone(&treasury_source))
         } else {
             us_treasury::UsTreasuryService::disabled(store.clone())
         }
-        .with_live(Arc::clone(&live)),
-    );
+        .with_live(Arc::clone(&live))
+    };
+    let us_treasury = Arc::new(us_treasury_of(&store));
     if config.quotes_enabled {
-        Arc::clone(&us_treasury).spawn(us_treasury::CHECK_EVERY);
+        Arc::new(us_treasury_of(&background)).spawn(us_treasury::CHECK_EVERY);
     }
 
     let state = AppState::new(
@@ -421,10 +458,25 @@ pub async fn run(config: Config) -> Result<(), StartError> {
 }
 
 /// O Postgres pode demorar a aceitar conexão logo depois de um deploy.
-async fn connect_with_retry(url: &str, max_connections: u32) -> Result<Store, sqlx::Error> {
+/// De quem é o pool (`Config::pool_split`).
+#[derive(Clone, Copy)]
+enum PoolRole {
+    Screens,
+    Background,
+}
+
+async fn connect_with_retry(
+    url: &str,
+    max_connections: u32,
+    role: PoolRole,
+) -> Result<Store, sqlx::Error> {
     let mut attempt = 0u32;
     loop {
-        match Store::connect_with(url, max_connections).await {
+        let connected = match role {
+            PoolRole::Screens => Store::connect_with(url, max_connections).await,
+            PoolRole::Background => Store::connect_background(url, max_connections).await,
+        };
+        match connected {
             Ok(store) => return Ok(store),
             Err(error) if attempt < 10 => {
                 attempt += 1;

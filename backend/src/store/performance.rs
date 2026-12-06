@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 
 use rust_decimal::Decimal;
-use sqlx::pool::PoolConnection;
-use sqlx::{FromRow, Postgres};
+use sqlx::FromRow;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -89,56 +88,7 @@ impl TryFrom<SnapshotRow> for Snapshot {
     }
 }
 
-/// O advisory lock da tarefa diária, preso a uma conexão. Duas réplicas
-/// pedem o mesmo número; só uma leva. Se o processo cair, o Postgres solta o
-/// lock quando a conexão fecha.
-pub struct JobLock {
-    key: i64,
-    conn: Option<PoolConnection<Postgres>>,
-}
-
-impl JobLock {
-    /// Solta o lock e devolve a conexão ao pool. Se o `unlock` falhar, a
-    /// conexão é fechada (e o lock vai junto).
-    pub async fn release(mut self) {
-        if let Some(mut conn) = self.conn.take() {
-            let unlocked: Result<(bool,), sqlx::Error> =
-                sqlx::query_as("select pg_advisory_unlock($1)")
-                    .bind(self.key)
-                    .fetch_one(&mut *conn)
-                    .await;
-            if !matches!(unlocked, Ok((true,))) {
-                drop(conn.detach());
-            }
-        }
-    }
-}
-
-impl Drop for JobLock {
-    /// Sem `release` (pânico, tarefa cancelada): a conexão não volta ao pool
-    /// com o lock preso — ela é fechada.
-    fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            drop(conn.detach());
-        }
-    }
-}
-
 impl Store {
-    /// Tenta o advisory lock `key` sem esperar. `None`: outra réplica está
-    /// rodando a tarefa.
-    pub async fn try_job_lock(&self, key: i64) -> Result<Option<JobLock>, StoreError> {
-        let mut conn = self.pool.acquire().await?;
-        let (taken,): (bool,) = sqlx::query_as("select pg_try_advisory_lock($1)")
-            .bind(key)
-            .fetch_one(&mut *conn)
-            .await?;
-        Ok(taken.then(|| JobLock {
-            key,
-            conn: Some(conn),
-        }))
-    }
-
     /// A primeira e a última data guardadas de um índice.
     pub async fn index_bounds(&self, code: IndexCode) -> Result<Option<(Date, Date)>, StoreError> {
         let (first, last): (Option<Date>, Option<Date>) =

@@ -1162,6 +1162,41 @@ impl Store {
         Ok(print.unwrap_or_default())
     }
 
+    /// Uma impressão **do conteúdo** do dado de ETF que as respostas do
+    /// universo leem (`Store::universe_answer_fingerprint`): a lista da B3 e
+    /// os CNPJs, o registro, a carteira e o balancete da CVM, a distância para
+    /// o índice, as medianas e o pregão. Ao contrário de
+    /// [`Store::etf_data_fingerprint`], não muda com uma conferência que não
+    /// trouxe nada novo (as fontes são conferidas várias vezes por dia), então
+    /// só dado novo dispara a rodada dos ~244 ETFs.
+    pub async fn etf_universe_fingerprint(&self) -> Result<String, StoreError> {
+        let (print,): (Option<String>,) = sqlx::query_as(
+            "select concat_ws('|',
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', acronym, kind, trading_code, cnpj), ',' order by acronym), ''))
+                   from etf_b3_listing),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', cnpj, status, manager, constituted_on, net_assets_on),
+                    ',' order by cnpj), ''))
+                   from etf_cvm_funds),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', cnpj, reference, holdings, confidential), ',' order by cnpj), ''))
+                   from etf_portfolios),
+                (select concat(count(*), ':', max(month)) from etf_ledger),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', symbol, index_code, from_date, to_date, problem),
+                    ',' order by symbol), ''))
+                   from etf_tracking),
+                (select md5(coalesce(string_agg(
+                    concat_ws(':', measure, median, sample, reference), ',' order by measure), ''))
+                   from etf_medians),
+                (select max(trade_date)::text from etf_sessions))",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(print.unwrap_or_default())
+    }
+
     async fn etf_portfolio_rows(
         &self,
         cnpj: Option<&str>,

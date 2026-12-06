@@ -8,11 +8,14 @@
 mod common;
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration as StdDuration;
 
+use async_trait::async_trait;
 use axum::http::StatusCode;
 use common::*;
 use prumo::auto_answers::AutoAnswerService;
-use prumo::dividends::{DividendEvent, DividendHistory};
+use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::auto_answers::{AutoRule, Outcome, Reason, ETF_RULES};
 use prumo::domain::etf_metrics::PortfolioStats;
@@ -20,10 +23,13 @@ use prumo::domain::market::EtfSession;
 use prumo::domain::questionnaire::EtfType;
 use prumo::etf_data::b3::{EtfDetail, EtfKind, ListedEtf};
 use prumo::etf_data::cvm::{CdaFund, CvmFund};
+use prumo::income::{IncomeService, UNIVERSE_PER_ROUND};
 use prumo::market::income::refresh_etfs;
 use prumo::store::market_income::{IncomeMarket, PaperKind};
 use prumo::store::Store;
-use prumo::universe_answers::{answer, b3_etfs, universe_subjects, OutsideEtf, UniverseSubject};
+use prumo::universe_answers::{
+    answer, b3_etfs, universe_subjects, OutsideEtf, UniverseAnswerService, UniverseSubject,
+};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
@@ -459,4 +465,149 @@ async fn every_listed_etf_gets_income_per_share_and_one_that_accumulates_is_zero
         .await
         .unwrap();
     assert_eq!(funds.len(), 1);
+}
+
+/// O Yahoo de mentira da rodada semanal: o ETF de Ibovespa distribui R$ 1 por
+/// cota por ano há seis anos, o de cripto acumula, o resto paga uma vez.
+#[derive(Default)]
+struct WeeklyYahoo {
+    calls: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl DividendProvider for WeeklyYahoo {
+    async fn history(&self, symbol: &str) -> Result<DividendHistory, DividendError> {
+        self.calls.lock().unwrap().push(symbol.to_owned());
+        let t = today(OffsetDateTime::now_utc());
+        let events = match symbol {
+            "FICB11.SA" => (0..6)
+                .map(|k| DividendEvent {
+                    ex_date: t - Duration::days(365 * k + 100),
+                    amount: Decimal::ONE,
+                })
+                .collect(),
+            "QBTC11.SA" => Vec::new(),
+            _ => vec![DividendEvent {
+                ex_date: t - Duration::days(40),
+                amount: dec!(0.10),
+            }],
+        };
+        Ok(DividendHistory {
+            currency: "BRL".into(),
+            events,
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_weekly_yahoo_round_reads_the_listed_etfs_within_the_same_limit() {
+    let db = database().await;
+    let store = &db.store;
+    let now = OffsetDateTime::now_utc();
+    seed(store, now).await;
+    // 125 papéis no rastreador, mais os 3 ETFs da lista: 128 candidatos.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    for i in 0..125 {
+        sqlx::query(
+            "insert into market_screen (symbol, kind, issuer, isin, name, price, price_date, sessions, computed_at)
+             values ($1, 'fund', substr($1, 1, 4), 'BR' || $1, $1, 10, current_date, 30, now())",
+        )
+        .bind(format!("U{i:03}11"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let yahoo = Arc::new(WeeklyYahoo::default());
+    let service = IncomeService::new(
+        store.clone(),
+        Arc::clone(&yahoo) as Arc<dyn DividendProvider>,
+    );
+
+    // O limite vale para o total: 120 na primeira rodada, os ETFs entre eles
+    // (nunca lidos, pela ordem do símbolo).
+    assert_eq!(service.refresh_universe(now).await, UNIVERSE_PER_ROUND);
+    let calls = yahoo.calls.lock().unwrap().clone();
+    for etf in ["FICB11.SA", "FICS11.SA", "QBTC11.SA"] {
+        assert!(calls.contains(&etf.to_owned()), "{etf} na rodada");
+    }
+    assert_eq!(
+        service.refresh_universe(now).await,
+        128 - UNIVERSE_PER_ROUND
+    );
+    // Lidos há menos de uma semana: nada na rodada seguinte.
+    assert_eq!(service.refresh_universe(now).await, 0);
+
+    // A renda por cota sai do que a rodada leu.
+    refresh_etfs(store, now).await.unwrap();
+    let rows = store
+        .market_income(
+            IncomeMarket::B3,
+            &["FICB11".into(), "QBTC11".into(), "FICS11".into()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows["FICB11"].income.count, 5);
+    assert!(
+        rows["QBTC11"].income.has("never_paid"),
+        "{:?}",
+        rows["QBTC11"].income.marks
+    );
+    assert_eq!(rows["QBTC11"].income.unit, Some(Decimal::ZERO));
+    assert_eq!(rows["FICS11"].kind, PaperKind::Etf);
+}
+
+#[tokio::test]
+async fn new_etf_data_triggers_the_universe_answers_without_waiting_a_day() {
+    let db = database().await;
+    let store = &db.store;
+    let now = OffsetDateTime::now_utc();
+    seed(store, now).await;
+    let service = UniverseAnswerService::new(store.clone()).with_pause(StdDuration::ZERO);
+    let at = |minutes: i64| now + Duration::minutes(minutes);
+    assert!(service.refresh(at(0)).await.unwrap().ran);
+    assert!(!service.refresh(at(30)).await.unwrap().ran);
+
+    // Uma conferência das fontes que não trouxe nada novo não dispara.
+    store
+        .record_etf_source_read("cvm:registry", None, at(31))
+        .await
+        .unwrap();
+    assert!(!service.refresh(at(32)).await.unwrap().ran);
+
+    // O CNPJ novo do ETF de cripto (o detalhe da B3) dispara na hora.
+    store
+        .save_etf_detail(
+            "QBTC",
+            &EtfDetail {
+                trading_code: Some("QBTC11".into()),
+                cnpj: Some("33333333000191".into()),
+            },
+            at(33),
+        )
+        .await
+        .unwrap();
+    assert!(service.refresh(at(34)).await.unwrap().ran);
+    assert!(!service.refresh(at(35)).await.unwrap().ran);
+
+    // A carteira nova da CVM (outro mês de referência) também.
+    store
+        .save_etf_portfolios(&[CdaFund {
+            cnpj: "11111111000191".into(),
+            stats: PortfolioStats {
+                reference: today(now) - Duration::days(10),
+                net_assets: Decimal::from(410_000_000),
+                holdings: 86,
+                top_weight: Some(dec!(0.11)),
+                top10_weight: Some(dec!(0.52)),
+                lent_share: dec!(0.02),
+                government_share: Decimal::ZERO,
+                private_share: dec!(0.99),
+                fund_share: Decimal::ZERO,
+                confidential: false,
+            },
+        }])
+        .await
+        .unwrap();
+    assert!(service.refresh(at(36)).await.unwrap().ran);
+    assert!(!service.refresh(at(37)).await.unwrap().ran);
 }
