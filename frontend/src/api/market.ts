@@ -1,16 +1,29 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "./client";
 import type { AssetClass } from "./types";
-import type { Criteria, Follows, MarketAsset, SavedScreen, ScreenPage, SymbolFundamentals } from "./marketTypes";
+import { rowCriteriaOf } from "./basketAdapter";
+import type { WireCriteria } from "./basketWire";
+import type { Criteria, Follows, MarketAsset, MarketRow, SavedScreen, ScreenPage, SymbolFundamentals } from "./marketTypes";
+
+/** A página do rastreador como o servidor a manda: a régua de cada linha na forma do contrato. */
+type ServerScreenPage = Omit<ScreenPage, "rows"> & { rows: Array<Omit<MarketRow, "criteria"> & { criteria?: WireCriteria | null }> };
 
 const enc = encodeURIComponent;
 
 /** Linhas por página: a tabela inteira de um tipo cabe numa (o universo tem ~400 de cada). */
 export const SCREEN_PAGE_SIZE = 500;
 
+/** A linha na forma da tela (sem o campo, a coluna Seus critérios não aparece). */
+function rowOf({ criteria, ...row }: ServerScreenPage["rows"][number]): MarketRow {
+  return criteria === undefined ? row : { ...row, criteria: rowCriteriaOf(criteria) };
+}
+
 export const marketApi = {
-  screen: (criteria: Criteria, page = 1) =>
-    request<ScreenPage>("POST", "/market/screen", { criteria, page, page_size: SCREEN_PAGE_SIZE }),
+  screen: async (criteria: Criteria, page = 1): Promise<ScreenPage> => {
+    const data = await request<ServerScreenPage>("POST", "/market/screen", { criteria, page, page_size: SCREEN_PAGE_SIZE });
+    // `criteria` de cada linha vem na forma do contrato da H-back; servidor de antes da coluna não manda o campo.
+    return { ...data, rows: data.rows.map(rowOf) };
+  },
   asset: (symbol: string) => request<MarketAsset>("GET", `/market/assets/${enc(symbol)}`),
   fundamentals: (symbol: string, assetClass: AssetClass) =>
     request<SymbolFundamentals>("GET", `/market/assets/${enc(symbol)}/fundamentals?class=${assetClass}`),

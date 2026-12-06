@@ -53,7 +53,7 @@ export const COPY = {
       `O prazo guardado, ${formatMonth(month)}, já passou: o aporte por mês aparece quando houver um mês depois de hoje no campo Prazo.`,
   },
   picker: {
-    info: "Pela meta da carteira: o Prumo divide o valor como sempre, pelas classes mais longe da meta e pela nota. Direcionado: o valor vai só para as classes que você escolher, pela nota dentro delas, e pode passar da meta da classe; o painel ao lado mostra a distância antes e depois.",
+    info: "Pela meta da carteira: o Prumo divide o valor como sempre, pelas classes mais longe da meta e pela nota. Direcionado: o valor vai só para as classes que você escolher, pela nota dentro delas, e pode passar da meta da classe; o painel ao lado mostra a distância antes e depois. Cesta pelos seus critérios: o valor vai para as classes que você escolher e, dentro delas, só para os membros da cesta que já estão na carteira e têm nota sua, pela nota. Os membros de fora não recebem: ficam em Para estudar.",
     noTargets: "Sem metas por classe: defina em Ajustes › Metas por classe",
     fromStrategies: "Vem da estratégia escolhida em Estratégias.",
     marksCleared: "As marcas de Comprei foram limpas: valem para o plano em que foram feitas.",

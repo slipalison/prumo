@@ -24,6 +24,9 @@ import { TermText } from "../../components/TermText";
 import { BalancePanel } from "./BalancePanel";
 import { BoughtSheet } from "./BoughtSheet";
 import { differsFromPlan, markValue, type Mark, type Marks } from "./marks";
+import { StudyPanel } from "./StudyPanel";
+import { basketEmptyPlan } from "../strategy/basketStory";
+import type { StudyMember } from "../../api/basketTypes";
 
 type AssetActions = {
   /** Abre a folha do ativo no checklist, para dar nota. */
@@ -32,6 +35,8 @@ type AssetActions = {
   onEditAsset: (asset: Asset) => void;
   /** Abre o cadastro de ativo já na classe. */
   onAddAsset: (assetClass: AssetClass) => void;
+  /** Cadastra um membro de fora da cesta ("Para estudar"), que segue para a nota. */
+  onAddStudy?: (member: StudyMember) => void;
 };
 
 /** O texto do glossário para o ⓘ do troco. */
@@ -222,7 +227,7 @@ type PlanResultProps = AssetActions & {
  * depois, os avisos e os objetivos. "Registrar N comprados" fica no cabeçalho
  * do painel; no celular ele flutua no rodapé (contribute.css).
  */
-export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, strategyLine, ...actions }: PlanResultProps) {
+export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, strategyLine, onAddStudy, ...actions }: PlanResultProps) {
   const money = useMoney();
   const reduce = useReducedMotion();
   const count = plan.items.length;
@@ -243,7 +248,8 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
 
   const marked = plan.items.filter((item) => marks[item.asset_id] !== undefined).length;
   const left = count - marked;
-  const empty = emptyPlanText(noTargets, missingAssets);
+  const basket = plan.strategy?.kind === "basket" ? plan.strategy.classes.map((c) => c.asset_class) : null;
+  const empty = basket ? basketEmptyPlan(basket, plan.study?.length ?? 0) : emptyPlanText(noTargets, missingAssets);
 
   const title =
     count > 0 ? (
@@ -431,6 +437,12 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
           </div>
         )}
       </motion.div>
+
+      {basket && (
+        <div className="plan-study">
+          <StudyPanel study={plan.study ?? []} classes={basket} objectiveId={plan.strategy?.objective_id ?? null} onAdd={(member) => onAddStudy?.(member)} />
+        </div>
+      )}
 
       <PlanBelow plan={plan} assets={assets} {...actions}>
         {children}

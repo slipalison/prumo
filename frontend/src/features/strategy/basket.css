@@ -1,0 +1,331 @@
+/*
+ * Visão 7 de Estratégias, "A cesta, a régua inteira" (telas-f2-h § 1.2). A
+ * régua, a célula e o aviso fixo vêm de features/market/criteriaScale.css.
+ * Nada aqui marca posição: o membro da cesta se diz pela palavra "na cesta"
+ * e por um fio à esquerda da linha (forma, nunca só cor).
+ */
+
+.basket {
+  display: grid;
+  gap: var(--gap-grid);
+  min-width: 0;
+  scroll-margin-top: var(--space-6);
+}
+
+.basket:focus {
+  outline: none;
+}
+
+.basket__head {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-4);
+}
+
+.basket__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.basket__summary {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---- A regra da cesta ---- */
+
+.basket-rule {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.basket-rule__classes {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.basket-rule__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* A classe sem régua não é botão: o motivo vem escrito, sem caixa. */
+.basket-rule__off {
+  padding: 0 var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.basket-rule__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.basket-rule__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: baseline;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.basket-rule__state {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.basket-rule__order {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* ---- Painel de uma classe ---- */
+
+.basket-panel .panel__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.basket-members {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.basket-members__label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.basket-reasons {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.basket-reasons__title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.basket-reasons__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Cada motivo é um filtro: a contagem em tinta cheia, o nome atenuado.
+   Ligado, a superfície sobe um passo (elevação por tom, sem cor de destaque). */
+.basket-reason {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.basket-reason:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.basket-reason:active {
+  transform: scale(0.97);
+}
+
+.basket-reason[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-strong);
+  color: var(--text);
+}
+
+.basket-reason:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.basket-reason__count {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.basket-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.basket-tools__search {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.basket-showing {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- Tabela ---- */
+
+.basket-asset {
+  display: grid;
+  gap: 2px;
+  min-width: 10rem;
+}
+
+.basket-asset__symbol {
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.basket-asset__symbol:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.basket-asset__name,
+.basket-asset__meta,
+.basket-muted {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.basket-two {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.basket-state {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-width: 9rem;
+  font-size: var(--text-sm);
+}
+
+.basket-state__in {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.basket-state__text {
+  color: var(--text-muted);
+}
+
+/* O membro: um fio de 2 px na borda de dentro da primeira célula (forma, além
+   da palavra "na cesta"). Neutro, como a régua. */
+.basket-table .basket-row.is-member > :first-child {
+  box-shadow: inset 2px 0 0 var(--text-muted);
+}
+
+.basket-table .data-table__detail td {
+  padding-top: 0;
+}
+
+/* No cartão do celular, a palavra já basta e o fio iria para o topo do cartão. */
+@media (max-width: 959px) {
+  .basket-table .basket-row.is-member > :first-child {
+    box-shadow: none;
+  }
+
+  .basket-two {
+    justify-items: start;
+  }
+}
+
+/* ---- "Para estudar" no Aportar ---- */
+
+.study-panel .panel__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.study-list {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Cada membro separado do próximo por espaço e um fio fino (a lista é curta,
+   o aviso de cada um já é uma superfície tingida: sem caixa por membro). */
+.study-row {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.study-row + .study-row {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.study-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.study-row__name {
+  display: grid;
+  gap: 2px;
+}
+
+.study-row__range {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.basket-classes {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.basket-classes__today {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.basket-nowrap {
+  white-space: nowrap;
+}

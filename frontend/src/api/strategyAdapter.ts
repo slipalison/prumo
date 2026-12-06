@@ -1,3 +1,4 @@
+import { basketMembersOf } from "./basketAdapter";
 import type { AssetClass } from "./types";
 import type {
   ServerAssetYield,
@@ -37,6 +38,7 @@ import {
 /** A chave estável de um caminho na tela: `balanced`, `directed:br_reits`, `mix:br_reits:60,br_stocks:40`. */
 export function strategyId(entry: { kind: string; classes: readonly { asset_class: AssetClass; share: number }[]; custom: boolean }): string {
   if (entry.kind === "balanced") return "balanced";
+  if (entry.kind === "basket") return "basket";
   const only = entry.classes.length === 1 ? entry.classes[0] : undefined;
   if (only && !entry.custom) return `directed:${only.asset_class}`;
   const part = (c: { asset_class: string; share: number }) => `${c.asset_class}:${c.share}`;
@@ -54,8 +56,10 @@ function gapOf(capital: ServerCapital, entry: ServerStrategyEntry, noTargets: bo
     case "already_there":
       return null;
     case "nothing_to_buy":
-      // Pela meta da carteira sem metas por classe não há como dividir; no resto, falta ativo avaliado.
-      return entry.kind === "balanced" && noTargets ? { code: "no_targets" } : { code: "no_assets" };
+      // Pela meta da carteira sem metas por classe não há como dividir; na cesta sem membro, nenhum
+      // papel passa nas regras; no resto, falta ativo avaliado.
+      if (entry.kind === "balanced" && noTargets) return { code: "no_targets" };
+      return entry.kind === "basket" && (basketMembersOf(entry.basket) ?? []).every((b) => b.members === 0) ? { code: "no_members" } : { code: "no_assets" };
     case "uncovered_months":
       return { code: "uncovered_months", months: capital.uncovered_months };
     default:
@@ -90,7 +94,7 @@ function classesOf(effect: ServerGoalEffect | null): StrategyClassEffect[] {
 
 /** Pela meta da carteira: as classes em que um aporte de hoje cai; no direcionado, as escolhidas. */
 function receivingOf(entry: ServerStrategyEntry): AssetClass[] {
-  if (entry.kind === "directed") return entry.classes.map((c) => c.asset_class);
+  if (entry.kind !== "balanced") return entry.classes.map((c) => c.asset_class);
   return entry.goal_effect_once.classes.filter((c) => c.added > 0.005).map((c) => c.asset_class);
 }
 
@@ -114,7 +118,8 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
   return {
     id: strategyId(entry),
     params: paramsOfEntry(entry),
-    custom: entry.custom,
+    // Com as classes pedidas na consulta o servidor marca a cesta `custom`; na tela, "sob medida" é só o direcionado montado.
+    custom: entry.custom && entry.kind !== "basket",
     receiving_classes: receivingOf(entry),
     gap: gapOf(entry.capital, entry, noTargets),
     net_yield_percent: entry.net_yield_percent,
@@ -141,6 +146,7 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
     top3_income_percent_after: path?.top_payers_percent_after ?? null,
     months_after: income && path ? path.months_after : null,
     curve: entry.curve,
+    basket: entry.kind === "basket" ? basketMembersOf(entry.basket) : null,
   };
 }
 
@@ -222,6 +228,18 @@ function diverges(data: ServerStrategies, income: boolean): boolean {
   return income && ((data.capacity?.bases_diverge ?? false) || data.strategies.some((e) => e.bases_diverge));
 }
 
+/**
+ * A ordem da tela (telas-f2-h § 1.1): a cesta depois dos direcionados e antes
+ * do sob medida; o servidor a manda no fim.
+ */
+function screenOrder(entries: StrategyEntry[]): StrategyEntry[] {
+  const basket = entries.filter((e) => e.params.kind === "basket");
+  const rest = entries.filter((e) => e.params.kind !== "basket");
+  const firstCustom = rest.findIndex((e) => e.custom);
+  const at = firstCustom === -1 ? rest.length : firstCustom;
+  return [...rest.slice(0, at), ...basket, ...rest.slice(at)];
+}
+
 /** A resposta do servidor na forma da tela. */
 export function fromServer(data: ServerStrategies): StrategiesResponse {
   const { objective, capacity } = data;
@@ -259,7 +277,7 @@ export function fromServer(data: ServerStrategies): StrategiesResponse {
     bases_diverge: diverges(data, income),
     chosen: paramsOf(data.chosen),
     months_today: income ? (capacity?.months ?? null) : null,
-    strategies,
+    strategies: screenOrder(strategies),
     buys: data.assets.map((asset) => buyOf(asset, ids)),
     sensitivity: data.sensitivity.map((row) => sensitivityOf(row, ids)),
     notices: noticesOf(data, income),

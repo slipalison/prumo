@@ -1,0 +1,357 @@
+/*
+ * A régua dos critérios da pessoa ("Seus critérios", telas-f2-h): a célula,
+ * os traços, o aviso fixo de quem está fora da carteira, a lista "De onde vem"
+ * e a seção da Página do ativo. Sim, Não e sem dado nunca se distinguem só
+ * por cor: o traço muda de desenho (cheio, vazado, pontilhado) e a palavra
+ * vem escrita. Nada aqui usa a cor de destaque nem verde e vermelho: a régua
+ * é evidência, não juízo.
+ */
+
+/* ---- Traços ---- */
+
+.ruler {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
+}
+
+.ruler__tick {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 14px;
+  border-radius: var(--r-2xs);
+  /* Os traços entram em fila (20 ms cada, teto de 300 ms): a régua se monta
+     da esquerda, como se lê. Só na primeira pintura; com menos movimento,
+     aparecem prontos. */
+  animation: ruler-in var(--dur-base) var(--ease-out) backwards;
+  animation-delay: min(calc(var(--tick, 0) * 20ms), 300ms);
+}
+
+.ruler__tick--yes {
+  background: var(--text-muted);
+}
+
+.ruler__tick--no {
+  box-shadow: inset 0 0 0 1.5px var(--text-muted);
+}
+
+.ruler__tick--none {
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+
+@keyframes ruler-in {
+  from {
+    transform: scaleY(0.4);
+    opacity: 0;
+  }
+}
+
+/* ---- Célula ---- */
+
+.criteria-cell {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.criteria-cell__counts {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.criteria-cell__adherence,
+.criteria-cell__badge {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.criteria-cell__badge {
+  white-space: nowrap;
+}
+
+/* A célula que abre "De onde vem": o texto é o alvo, sublinhado no ponteiro,
+   afunda ao pressionar, anel de foco do produto. */
+.criteria-cell--button {
+  margin: calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.criteria-cell--button:hover {
+  background: var(--surface-hover);
+}
+
+.criteria-cell--button:hover .criteria-cell__counts {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.criteria-cell--button:active {
+  transform: scale(0.98);
+}
+
+.criteria-cell--button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* No cartão do celular a célula alinha à esquerda, como o resto do `dl`. */
+@media (max-width: 959px) {
+  .data-table--stack .criteria-cell {
+    justify-items: start;
+    text-align: start;
+  }
+}
+
+/* ---- Aviso fixo de quem está fora da carteira ---- */
+
+/* Separado pela superfície tingida de informação (elevação por tom), sem
+   borda: aparece em cada linha de fora, e caixa com moldura em toda linha
+   viraria grade. O ícone diz "informação"; o texto é inteiro. */
+.outside-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--info) 9%, var(--surface-sunken));
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.outside-notice__icon {
+  margin-top: 2px;
+  color: var(--info);
+}
+
+.outside-notice__text {
+  max-width: 72ch;
+  margin: 0;
+}
+
+.outside-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+@media (max-width: 599px) {
+  .outside-notice__actions {
+    grid-column: 1 / -1;
+  }
+
+  .outside-notice__actions > * {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}
+
+/* ---- Aviso do Rastreador ---- */
+
+.criteria-note {
+  max-width: 80ch;
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- "De onde vem" ---- */
+
+.criteria-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.criteria-summary__line {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.criteria-sheet__headline,
+.criteria-section__headline {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+
+.criteria-sheet .sheet__body,
+.criteria-section__outside,
+.criteria-section__inside {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.criteria-sheet__inside {
+  margin: 0;
+}
+
+.criteria-sheet__actions,
+.criteria-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.criteria-evidence {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.criteria-evidence__reading {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.criteria-items {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.criteria-item {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 72ch;
+}
+
+.criteria-item__answer {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.criteria-item__answer .ruler__tick {
+  animation: none;
+}
+
+.criteria-item__prompt {
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.criteria-item__evidence {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.criteria-evidence__out {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.criteria-evidence__out-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.criteria-item--out .criteria-item__prompt {
+  color: var(--text-muted);
+}
+
+.criteria-evidence__footer {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Seção da Página do ativo ---- */
+
+/* A âncora de "Estudar": chegando por ela, o painel recebe o foco sem anel
+   (o foco é só para o teclado continuar dali) e para abaixo do topo fixo. */
+.criteria-section {
+  scroll-margin-top: var(--space-6);
+}
+
+.criteria-section:focus {
+  outline: none;
+}
+
+.criteria-section__error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: baseline;
+}
+
+/* ---- Filtro do Rastreador: "Pelas suas perguntas" ---- */
+
+.market-scale {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.market-scale legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.market-scale__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+}
+
+.market-sort__sub {
+  flex-basis: 100%;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: 400;
+  text-align: end;
+}
+
+.market-sort--term:has(.market-sort__sub) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

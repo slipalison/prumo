@@ -21,6 +21,11 @@ export function parseMix(text: string | null): StrategyClassShare[] | null {
   });
 }
 
+/** O que muda a conta, pela consulta: o prazo, o sob medida e as classes da cesta. */
+function queryOf(url: URL) {
+  return { deadline: url.searchParams.get("deadline"), mix: parseMix(url.searchParams.get("mix")), basket: parseMix(url.searchParams.get("basket")) };
+}
+
 export type FakeStrategies = {
   handlers: HttpHandler[];
   /** O modelo de cada objetivo, mudado pelas rotas (caminho guardado, prazo). */
@@ -38,7 +43,7 @@ export function fakeStrategies(models: FakeModel[], options: { fail?: boolean } 
       const model = state.models.get(String(params.id));
       if (!model) return HttpResponse.json({ code: "not_found", status: 404 }, { status: 404 });
       const url = new URL(request.url);
-      return HttpResponse.json(toServer(buildStrategies(model, { deadline: url.searchParams.get("deadline"), mix: parseMix(url.searchParams.get("mix")) })));
+      return HttpResponse.json(toServer(buildStrategies(model, queryOf(url))));
     }),
     http.put("/api/v1/objectives/:id/strategy", async ({ request, params }) => {
       const body = (await request.json()) as StrategyParams;
@@ -99,7 +104,7 @@ export const strategyHandlers: HttpHandler[] = [
     const model = defaults.get(id) ?? exampleModel({ id });
     defaults.set(id, model);
     const url = new URL(request.url);
-    return HttpResponse.json(toServer(buildStrategies(model, { deadline: url.searchParams.get("deadline"), mix: parseMix(url.searchParams.get("mix")) })));
+    return HttpResponse.json(toServer(buildStrategies(model, queryOf(url))));
   }),
   http.put("/api/v1/objectives/:id/strategy", async ({ request, params }) => {
     const body = (await request.json()) as StrategyParams;

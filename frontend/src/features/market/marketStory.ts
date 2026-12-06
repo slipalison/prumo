@@ -16,7 +16,8 @@ export function hasCriteria(criteria: Criteria): boolean {
   const ranges = Object.values(criteria.ranges ?? {}).some(
     (range) => range && ((range.min !== undefined && range.min !== null) || (range.max !== undefined && range.max !== null)),
   );
-  return ranges || (criteria.sectors?.length ?? 0) > 0 || (criteria.segments?.length ?? 0) > 0 || Boolean(criteria.exclude_judicial_recovery);
+  const scale = (criteria.adherence_min ?? null) !== null || (criteria.coverage_min ?? null) !== null;
+  return ranges || scale || (criteria.sectors?.length ?? 0) > 0 || (criteria.segments?.length ?? 0) > 0 || Boolean(criteria.exclude_judicial_recovery);
 }
 
 /** "361 ações negociadas nos últimos pregões" (sem critério): o gênero e o número concordam com o papel. */

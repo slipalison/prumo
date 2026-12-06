@@ -11,6 +11,7 @@ import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
 import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
+import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
@@ -54,6 +55,7 @@ afterEach(() => {
   resetStrategies();
   resetTaxDb();
   resetMarket();
+  resetBasket();
   window.localStorage.clear();
   window.location.hash = "";
   delete document.documentElement.dataset.theme;

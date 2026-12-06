@@ -7,7 +7,11 @@ import { listedName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { ClassShareChips, type ShareClass } from "../strategy/ClassShareChips";
 import { COPY } from "../strategy/strategyCopy";
+import { BASKET_CLASSES } from "../strategy/basketStory";
+import { BASKET_NAME } from "../strategy/strategyStory";
+import { BasketClasses } from "./BasketClasses";
 import type { PathChoice } from "./pathChoice";
+import { paramsFor } from "./pathChoice";
 
 
 type Kind = StrategyParams["kind"];
@@ -36,14 +40,16 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
   const money = useMoney();
   const labelId = useId();
   const selectId = useId();
+  const measured = classes.filter((c) => BASKET_CLASSES.includes(c.asset_class));
+  const unmeasured = classes.filter((c) => !BASKET_CLASSES.includes(c.asset_class));
   const options: readonly SegmentedOption<Kind>[] = [
     { id: "balanced", label: "Pela meta da carteira", disabled: noTargets },
     { id: "directed", label: "Direcionado" },
+    { id: "basket", label: BASKET_NAME, disabled: measured.length === 0 },
   ];
-  const shares: StrategyClassShare[] = value.params.kind === "directed" ? value.params.classes : [];
+  const shares: StrategyClassShare[] = value.params.kind === "balanced" ? [] : value.params.classes;
 
-  const setKind = (kind: Kind) =>
-    onChange({ ...value, params: kind === "balanced" ? { kind: "balanced" } : { kind: "directed", classes: shares } });
+  const setKind = (kind: Kind) => onChange({ ...value, params: paramsFor(kind, shares, measured) });
 
   return (
     <div className="path-picker">
@@ -57,6 +63,16 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
       </div>
       <Segmented<Kind> label="Como este aporte entra?" options={options} value={value.params.kind} onChange={setKind} className="path-picker__kinds" />
       {noTargets && <p className="path-picker__reason">{COPY.picker.noTargets}.</p>}
+      {value.params.kind === "basket" && (
+        <BasketClasses
+          classes={measured}
+          unmeasured={unmeasured}
+          shares={shares}
+          objectiveId={value.objectiveId}
+          problemId={problemId}
+          onChange={(next) => onChange({ ...value, params: { kind: "basket", classes: next } })}
+        />
+      )}
       {value.params.kind === "directed" && (
         <ClassShareChips
           legend="Para quais classes?"

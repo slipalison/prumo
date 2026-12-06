@@ -10,6 +10,17 @@ import type { ServerStrategies } from "./strategyServer";
  * mesma coisa, a tela dos testes e da demonstração não seria a do servidor.
  */
 
+/** O modelo com a cesta pelos critérios em FIIs e Ações Nacionais (frente H). */
+function withBasket(members = 5): FakeModel {
+  return {
+    ...exampleModel(),
+    basket: [
+      { asset_class: "br_stocks", members, outside: Math.min(members, 2) },
+      { asset_class: "br_reits", members, outside: Math.min(members, 1) },
+    ],
+  };
+}
+
 function cases(): Array<[string, FakeModel, FakeQuery]> {
   const noTargets = exampleModel();
   for (const c of noTargets.classes) c.target_percent = 0;
@@ -22,6 +33,8 @@ function cases(): Array<[string, FakeModel, FakeQuery]> {
     ["caminho guardado", exampleModel({}, { kind: "directed", classes: [{ asset_class: "br_reits", share: 100 }] }), { deadline: null, mix: null }],
     ["meta prevista e ainda não recebida, com quem nunca pagou", reachedModel(), { deadline: null, mix: null }],
     ["meta prevista e recebida", reachedModel({ received: 7200, received_eta: null }), { deadline: "2030-06", mix: null }],
+    ["com a cesta e o sob medida (o servidor manda a cesta no fim)", withBasket(), { deadline: null, mix: [{ asset_class: "br_reits", share: 60 }, { asset_class: "br_stocks", share: 40 }] }],
+    ["cesta sem membros", withBasket(0), { deadline: null, mix: null }],
   ];
 }
 

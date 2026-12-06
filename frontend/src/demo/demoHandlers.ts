@@ -11,6 +11,7 @@ import type {
 } from "../api/performanceTypes";
 import type { Plan } from "../api/types";
 import { sampleAlerts } from "../test/alertsHandlers";
+import { serverPlan } from "../test/basketWire";
 import { autoAnswer, roeChange, roeEvidence } from "../test/autoAnswersFixtures";
 import { samplePlan, type StoredAsset } from "../test/fixtures";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
@@ -616,7 +617,7 @@ export const demoHandlers: HttpHandler[] = [
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {
     const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
-    return HttpResponse.json(demoPlanWithStrategy(demoPlan(amount), strategy));
+    return HttpResponse.json(serverPlan(demoPlanWithStrategy(demoPlan(amount), strategy)));
   }),
   http.post("/api/v1/plans/paths", async ({ request }) => {
     const { amount, mix } = (await request.json()) as { amount: number; mix?: StrategyClassShare[] };
