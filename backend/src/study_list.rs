@@ -27,7 +27,9 @@ use std::collections::{BTreeMap, HashMap};
 use time::OffsetDateTime;
 
 use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::questionnaire::{checklist_for, identify, IdentityInputs, Resolution};
 use crate::domain::strategy::yields::TaxOrigin;
+use crate::domain::tax_book::TaxInstrument;
 use crate::market::income::{history_income, HistoryPaper};
 use crate::store::market_income::{IncomeMarket, PaperKind};
 use crate::store::study_list::EtfRead;
@@ -156,6 +158,85 @@ pub async fn refresh_income(store: &Store, now: OffsetDateTime) -> Result<usize,
     store
         .replace_market_income(IncomeMarket::Us, &US_KINDS, &rows)
         .await
+}
+
+/// O questionário de um papel dos EUA fora da carteira: o do mesmo papel
+/// cadastrado na classe, pela identificação do cadastro (ETF pelo Yahoo).
+pub fn resolution(symbol: &str, class: AssetClass, name: &str, kind: PaperKind) -> Resolution {
+    let tax = TaxInstrument::default_for(class, false, Some(symbol), name);
+    let identity = identify(&IdentityInputs {
+        class,
+        market: Market::Us,
+        symbol: Some(symbol),
+        display_name: name,
+        tax_instrument: tax,
+        b3_listing: None,
+        us_instrument: (kind == PaperKind::Etf).then_some("ETF"),
+    });
+    checklist_for(class, Market::Us, tax, identity, None, false)
+}
+
+/// Um papel dos EUA como a régua e a cesta o leem: o tipo, o estado da
+/// leitura da SEC e o cadastro (CIK e SIC, quando lidos).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsReading {
+    pub kind: PaperKind,
+    pub status: StudyStatus,
+    pub cik: Option<i32>,
+    pub sic: Option<String>,
+    pub name: Option<String>,
+}
+
+/// O tipo, o estado e o cadastro de cada papel (símbolo, classe), sem os
+/// balanços: três consultas, nada vai à rede.
+pub async fn readings(
+    store: &Store,
+    entries: &[(String, AssetClass)],
+) -> Result<HashMap<String, UsReading>, StoreError> {
+    let kinds = kinds(store, entries).await?;
+    let is_etf = |s: &String| kinds.get(s) == Some(&PaperKind::Etf);
+    let companies: Vec<String> = entries
+        .iter()
+        .map(|(s, _)| s.clone())
+        .filter(|s| !is_etf(s))
+        .collect();
+    let etfs: Vec<String> = entries
+        .iter()
+        .map(|(s, _)| s.clone())
+        .filter(|s| is_etf(s))
+        .collect();
+    let stored = store.us_readings(&companies).await?;
+    let etf_reads = store.study_etf_reads(&etfs).await?;
+    let etf_disabled = !etfs.is_empty()
+        && store
+            .etf_source(crate::store::etf_data::SEC_KEY)
+            .await?
+            .disabled_reason
+            .is_some();
+    Ok(entries
+        .iter()
+        .map(|(symbol, _)| {
+            let kind = kinds.get(symbol).copied().unwrap_or(PaperKind::Stock);
+            let record = stored.get(symbol);
+            let filer = match record {
+                Some(UsStored::Ready(r)) => Some(&r.filer),
+                _ => None,
+            };
+            let status = if kind == PaperKind::Etf {
+                etf_status(etf_disabled, etf_reads.get(symbol).copied())
+            } else {
+                company_status(record)
+            };
+            let reading = UsReading {
+                kind,
+                status,
+                cik: filer.map(|f| f.cik),
+                sic: filer.and_then(|f| f.sic.clone()),
+                name: filer.map(|f| f.name.clone()),
+            };
+            (symbol.clone(), reading)
+        })
+        .collect())
 }
 
 /// O tipo de cada papel de uma lista, pelo Yahoo e pela classe.

@@ -82,13 +82,14 @@ function unlinked(symbol: string, market: "b3" | "us"): WireAssetCriteria {
   };
 }
 
-/** A regra "só para ver" da consulta (os três números juntos), ou `null`. */
-function draftOf(url: URL): BasketSettings | null {
-  const size = url.searchParams.get("basket_size");
-  const liquidity = url.searchParams.get("min_liquidity");
-  const segment = url.searchParams.get("max_per_segment");
-  if (size === null || liquidity === null || segment === null) return null;
-  return { basket_size: Number(size), min_liquidity: Number(liquidity), max_per_segment: Number(segment) };
+/** A regra "só para ver" da consulta (os três números juntos), `null` sem ela, ou o erro (como o servidor). */
+function draftOf(url: URL): BasketSettings | null | string {
+  const values = ["basket_size", "min_liquidity", "max_per_segment"].map((name) => url.searchParams.get(name));
+  const given = values.filter((v) => v !== null).length;
+  if (given === 0) return null;
+  if (given < values.length) return "a regra so para ver vai com os tres numeros";
+  const [size, liquidity, segment] = values.map(Number);
+  return { basket_size: size ?? Number.NaN, min_liquidity: liquidity ?? Number.NaN, max_per_segment: segment ?? Number.NaN };
 }
 
 const problem = (status: number, code: string, detail: string) => HttpResponse.json({ code, title: detail, detail, status }, { status });
@@ -108,7 +109,12 @@ export const basketHandlers: HttpHandler[] = [
     if (!assetClass || !ASSET_CLASSES.includes(assetClass)) return problem(422, "strategy_class_required", "classe obrigatoria");
     const objectiveId = url.searchParams.get("objective_id");
     const income = objectiveId !== null && state.incomeObjectives.has(objectiveId);
-    return HttpResponse.json(wireCandidatesPage(candidatesPage(assetClass, state.seeds[assetClass], draftOf(url) ?? state.settings, objectiveId, income), income));
+    const draft = draftOf(url);
+    if (typeof draft === "string") return problem(422, "validation", draft);
+    const wrong = draft && settingsProblem(draft);
+    if (wrong) return problem(422, "validation", wrong);
+    const page = candidatesPage(assetClass, state.seeds[assetClass], draft ?? state.settings, objectiveId, income);
+    return HttpResponse.json(wireCandidatesPage(page, income, draft !== null));
   }),
   http.get("/api/v1/settings/strategy", () => HttpResponse.json(state.settings)),
   http.put("/api/v1/settings/strategy", async ({ request }) => {

@@ -26,8 +26,17 @@ import type { AssetClass } from "./types";
 
 const NO_COUNTS: CriteriaCounts = { yes: 0, no: 0, no_data: 0, out_of_scale: 0 };
 
+/** O tipo de quem está só na carteira sem tipo conhecido (`kind: null`): a família da classe. */
+function kindOf(kind: WireKind | null, assetClass: AssetClass): WireKind {
+  if (kind) return kind;
+  if (assetClass === "br_reits") return "fund";
+  if (assetClass === "us_reits") return "reit";
+  return "stock";
+}
+
 /** As quatro origens da cesta, pelo mercado, pelo tipo e pela classe. */
-export function originOf(market: CriteriaMarket, kind: WireKind, assetClass: AssetClass): CandidateOrigin {
+export function originOf(market: CriteriaMarket, wireKind: WireKind | null, assetClass: AssetClass): CandidateOrigin {
+  const kind = kindOf(wireKind, assetClass);
   if (market === "us") {
     if (kind === "etf") return "us_etf";
     return kind === "reit" || assetClass === "us_reits" ? "us_reit" : "us_stock";
@@ -44,9 +53,9 @@ export function scaleOf(market: CriteriaMarket, scale: WireScale): CriteriaScale
 }
 
 /** A régua de quem não tem questionário: a família do tipo do papel (só para o nome). */
-function fallbackScale(market: CriteriaMarket, kind: WireKind): CriteriaScale {
+function fallbackScale(market: CriteriaMarket, kind: WireKind | null, assetClass: AssetClass): CriteriaScale {
   const family: Record<WireKind, WireScale> = { stock: "stocks", unit: "stocks", fund: "real_estate", reit: "real_estate", etf: "etf" };
-  return scaleOf(market, family[kind]);
+  return scaleOf(market, family[kindOf(kind, assetClass)]);
 }
 
 function countsOf(criteria: WireCriteria | null): CriteriaCounts {
@@ -90,7 +99,7 @@ export function candidateOf(row: WireCandidate): Candidate {
     origin: originOf(row.market, row.kind, row.asset_class),
     in_portfolio: row.in_portfolio,
     asset_id: row.asset_id,
-    scale: c ? scaleOf(row.market, c.scale) : fallbackScale(row.market, row.kind),
+    scale: c ? scaleOf(row.market, c.scale) : fallbackScale(row.market, row.kind, row.asset_class),
     calculable_score: c?.calculable_score ?? 0,
     adherence_percent: c?.adherence_percent ?? null,
     coverage_percent: c?.coverage_percent ?? 0,
@@ -150,7 +159,7 @@ export function studyOf(row: WireStudy): StudyMember {
     name: row.name,
     asset_class: row.asset_class,
     origin: originOf(row.market, row.kind, row.asset_class),
-    scale: c ? scaleOf(row.market, c.scale) : fallbackScale(row.market, row.kind),
+    scale: c ? scaleOf(row.market, c.scale) : fallbackScale(row.market, row.kind, row.asset_class),
     adherence_percent: c?.adherence_percent ?? 0,
     calculable_score: c?.calculable_score ?? 0,
     answered: c?.answered ?? 0,

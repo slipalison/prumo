@@ -226,6 +226,7 @@ fn candidate(symbol: &str, yes: u32, no: u32, no_data: u32) -> Candidate {
         judicial_recovery: false,
         income: IncomeCheck::Paying,
         issuer: b3_issuer(symbol),
+        index: None,
         segment: None,
     }
 }
@@ -377,6 +378,44 @@ fn the_walk_keeps_one_per_issuer_and_caps_segments() {
 }
 
 #[test]
+fn one_etf_per_index_even_from_different_managers() {
+    let etf = |symbol: &str, manager: &str, index: Option<&str>, yes: u32| Candidate {
+        issuer: index.map_or_else(|| format!("manager:{manager}"), |i| format!("index:{i}")),
+        index: index.map(str::to_owned),
+        ..candidate(symbol, yes, 0, 1)
+    };
+    let list = vec![
+        etf("BOVA11", "GESTORA A", Some("IBOV"), 6),
+        etf("BOVV11", "GESTORA B", Some("IBOV"), 5),
+        etf("IMAB11", "GESTORA A", None, 4),
+        etf("FIXA11", "GESTORA A", None, 3),
+    ];
+    let basket = select(&list, &Settings::default(), false);
+    assert_eq!(basket.statuses[0], Status::Selected { rank: 1 });
+    assert_eq!(
+        basket.statuses[1],
+        Status::Skipped(Skipped::SameIndex {
+            same_index_as: "BOVA11".into()
+        })
+    );
+    assert_eq!(basket.statuses[2], Status::Selected { rank: 2 });
+    // Sem índice reconhecido, um por gestora.
+    assert_eq!(
+        basket.statuses[3],
+        Status::Skipped(Skipped::SameIssuer {
+            same_issuer_as: "IMAB11".into()
+        })
+    );
+    let skipped = Skipped::SameIndex {
+        same_index_as: "BOVA11".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&skipped).ok(),
+        Some(serde_json::json!({"code": "same_index", "same_index_as": "BOVA11"}))
+    );
+}
+
+#[test]
 fn the_tie_break_is_fixed_and_visible() {
     let mut held = candidate("ZZZZ3", 5, 1, 1);
     held.in_portfolio = true;
@@ -490,6 +529,7 @@ fn arb_candidates() -> impl Strategy<Value = Vec<Candidate>> {
                         judicial_recovery: false,
                         income: IncomeCheck::Paying,
                         issuer: b3_issuer(&symbol),
+                        index: (issuer == 5).then(|| format!("I{}", i % 2)),
                         segment: segment.map(|s| format!("S{s}")),
                     }
                 },
@@ -623,11 +663,15 @@ proptest! {
         prop_assert!(basket.members.len() <= usize::from(settings.basket_size));
         prop_assert_eq!(basket.incomplete, basket.members.len() < MIN_MEMBERS);
         let mut issuers = std::collections::HashSet::new();
+        let mut indexes = std::collections::HashSet::new();
         let mut segments: HashMap<String, u8> = HashMap::new();
         for i in &basket.members {
             let c = &list[*i];
             prop_assert!(eligibility(c, &settings, income).is_ok());
             prop_assert!(issuers.insert(c.issuer.clone()), "dois de {}", c.issuer);
+            if let Some(index) = &c.index {
+                prop_assert!(indexes.insert(index.clone()), "dois do índice {}", index);
+            }
             if let Some(s) = &c.segment {
                 *segments.entry(s.clone()).or_default() += 1;
             }

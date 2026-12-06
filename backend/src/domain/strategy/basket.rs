@@ -293,8 +293,12 @@ pub struct Candidate {
     pub judicial_recovery: bool,
     pub income: IncomeCheck,
     /// O emissor: no máximo um papel de cada (B3: os quatro primeiros
-    /// caracteres do ticker).
+    /// caracteres do ticker; ETF sem índice reconhecido: a gestora; EUA: o
+    /// CIK da SEC).
     pub issuer: String,
+    /// O índice que o ETF segue, quando reconhecido: no máximo um ETF por
+    /// índice (`None` no resto).
+    pub index: Option<String>,
     /// O subsetor (ações) ou o tipo e segmento (FIIs); `None`: sem teto.
     pub segment: Option<String>,
 }
@@ -423,6 +427,8 @@ pub fn order(a: &Candidate, b: &Candidate) -> Ordering {
 pub enum Skipped {
     /// Outro papel do mesmo emissor já entrou.
     SameIssuer { same_issuer_as: String },
+    /// Outro ETF do mesmo índice já entrou.
+    SameIndex { same_index_as: String },
     /// O subsetor ou segmento já tem o máximo.
     SegmentFull { segment: String },
 }
@@ -453,8 +459,8 @@ pub struct Basket {
 }
 
 /// Escolhe a cesta: tira os inelegíveis (cada um com o motivo), anda pela
-/// ordem fixa com no máximo um papel por emissor e `max_per_segment` por
-/// segmento, e para em `basket_size`. Determinística, e não depende da ordem
+/// ordem fixa com no máximo um papel por emissor, um ETF por índice e
+/// `max_per_segment` por segmento, e para em `basket_size`. Determinística, e não depende da ordem
 /// de entrada (os símbolos são únicos).
 pub fn select(candidates: &[Candidate], settings: &Settings, income_objective: bool) -> Basket {
     let mut statuses: Vec<Status> = vec![Status::Beyond; candidates.len()];
@@ -469,12 +475,19 @@ pub fn select(candidates: &[Candidate], settings: &Settings, income_objective: b
     let size = usize::from(settings.basket_size);
     let mut members: Vec<usize> = Vec::new();
     let mut issuers: HashMap<&str, &str> = HashMap::new();
+    let mut indexes: HashMap<&str, &str> = HashMap::new();
     let mut segments: HashMap<&str, u8> = HashMap::new();
     for i in eligible {
         if members.len() >= size {
             break;
         }
         let c = &candidates[i];
+        if let Some(first) = c.index.as_deref().and_then(|x| indexes.get(x)) {
+            statuses[i] = Status::Skipped(Skipped::SameIndex {
+                same_index_as: (*first).to_owned(),
+            });
+            continue;
+        }
         if let Some(first) = issuers.get(c.issuer.as_str()) {
             statuses[i] = Status::Skipped(Skipped::SameIssuer {
                 same_issuer_as: (*first).to_owned(),
@@ -492,6 +505,9 @@ pub fn select(candidates: &[Candidate], settings: &Settings, income_objective: b
             segments.insert(segment.as_str(), used + 1);
         }
         issuers.insert(c.issuer.as_str(), c.symbol.as_str());
+        if let Some(index) = c.index.as_deref() {
+            indexes.insert(index, c.symbol.as_str());
+        }
         members.push(i);
         statuses[i] = Status::Selected {
             rank: u32::try_from(members.len()).unwrap_or(u32::MAX),

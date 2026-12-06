@@ -243,8 +243,12 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(mixed.status, StatusCode::OK, "{}", mixed.text);
     assert_eq!(mixed.body["strategies"].as_array().unwrap().len(), 4);
-    assert_eq!(mixed.body["strategies"][2]["custom"], true);
-    assert_eq!(mixed.body["strategies"][2]["classes"][1]["share"], 40.0);
+    // A cesta vem antes do sob medida.
+    let list = mixed.body["strategies"].as_array().unwrap();
+    let custom = list.iter().position(|s| s["custom"] == true).unwrap();
+    assert_eq!(custom, 3, "{list:?}");
+    assert!(list[custom - 1]["basket"].is_object(), "{list:?}");
+    assert_eq!(list[custom]["classes"][1]["share"], 40.0);
     let past = get(
         &app.router,
         &format!("/api/v1/objectives/{id}/strategies?deadline=2020-01"),

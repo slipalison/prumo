@@ -13,10 +13,11 @@ use super::super::dto::decimal_out;
 use super::super::AppState;
 use crate::basket::{ClassBasket, Inputs, Row};
 use crate::domain::asset_class::AssetClass;
-use crate::domain::market::Kind;
 use crate::domain::strategy::{BasketMix, Book, ClassShare, Strategy};
 use crate::error::ApiResult;
+use crate::store::market_income::PaperKind;
 use crate::strategy::Loaded;
+use crate::study_list::StudyStatus;
 
 /// Um membro da cesta de fora da carteira: para estudar, sem valor.
 #[derive(Debug, Serialize)]
@@ -25,13 +26,16 @@ pub struct StudyDto {
     pub market: &'static str,
     pub asset_class: AssetClass,
     pub name: String,
-    pub kind: Option<Kind>,
+    pub kind: Option<PaperKind>,
     /// Sempre verdadeiro: precisa ser estudado e ter todas as perguntas
     /// respondidas antes de qualquer aporte.
     pub needs_study: bool,
     pub criteria: Option<CriteriaDto>,
     #[serde(flatten)]
     pub income: RowYieldDto,
+    /// EUA: a leitura da SEC ainda não deu a régua; ausente quando pronta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<StudyStatus>,
 }
 
 impl StudyDto {
@@ -45,6 +49,7 @@ impl StudyDto {
             needs_study: true,
             criteria: row.measured.as_ref().map(CriteriaDto::of),
             income: RowYieldDto::of(row),
+            reading: row.reading,
         }
     }
 }
@@ -150,6 +155,7 @@ pub async fn resolve(
     let questions = state.store.questions(user).await?;
     let settings = state.store.strategy_settings(user).await?;
     let inputs = Inputs {
+        user,
         loaded,
         questions: &questions,
         settings,

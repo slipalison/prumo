@@ -60,8 +60,24 @@ describe("basketAdapter: a régua do servidor na forma da tela", () => {
     expect(originOf("us", "stock", "us_reits")).toBe("us_reit");
     expect(originOf("us", "etf", "intl_stocks")).toBe("us_etf");
     expect(originOf("us", "stock", "intl_stocks")).toBe("us_stock");
+    // Só na carteira, sem tipo conhecido: a família da classe.
+    expect(originOf("b3", null, "br_reits")).toBe("b3_fund");
+    expect(originOf("b3", null, "fixed_income")).toBe("b3_stock");
+    expect(originOf("us", null, "us_reits")).toBe("us_reit");
     expect(scaleOf("b3", "real_estate")).toBe("real_estate");
     expect(scaleOf("us", "stocks")).toBe("us_stocks");
+  });
+
+  it("a régua só para ver volta igual; sem questionário e sem tipo, a régua sai da classe", () => {
+    const page = candidatesPage("br_reits", CANDIDATE_SEEDS.br_reits, settings[1] ?? DEFAULT_SETTINGS, null, false);
+    const wire = wireCandidatesPage(page, false, true);
+    expect(wire.preview).toBe(true);
+    expect(candidatesPageOf(wire)).toEqual({ ...page, as_of: null });
+    const [first] = wire.rows;
+    if (!first) throw new Error("sem linha");
+    const [row] = candidatesPageOf({ ...wire, rows: [{ ...first, kind: null, criteria: null }] }).rows;
+    expect(row?.origin).toBe("b3_fund");
+    expect(row?.scale).toBe("real_estate");
   });
 
   it("a cesta do caminho vira a contagem por classe", () => {

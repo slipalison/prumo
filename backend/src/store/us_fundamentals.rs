@@ -521,6 +521,24 @@ impl Store {
         &self,
         symbols: &[String],
     ) -> Result<HashMap<String, UsStored>, StoreError> {
+        self.us_stored_with(symbols, true).await
+    }
+
+    /// O estado da leitura e o cadastro (CIK, SIC) de cada papel dos EUA, sem
+    /// os fatos: o que a cesta e a régua precisam para dizer de onde vem a
+    /// régua e o emissor, sem carregar os balanços.
+    pub async fn us_readings(
+        &self,
+        symbols: &[String],
+    ) -> Result<HashMap<String, UsStored>, StoreError> {
+        self.us_stored_with(symbols, false).await
+    }
+
+    async fn us_stored_with(
+        &self,
+        symbols: &[String],
+        with_facts: bool,
+    ) -> Result<HashMap<String, UsStored>, StoreError> {
         let source = self.sec_source(TICKERS_KEY).await?;
         let ciks = self.sec_ciks(symbols).await?;
         let wanted: Vec<i32> = ciks
@@ -537,13 +555,17 @@ impl Store {
         .bind(&wanted)
         .fetch_all(&self.pool)
         .await?;
-        let facts: Vec<FactRow> = sqlx::query_as(
-            "select cik, concept, unit, start_date, end_date, value, form, filed, accession
-               from sec_facts where cik = any($1)",
-        )
-        .bind(&wanted)
-        .fetch_all(&self.pool)
-        .await?;
+        let facts: Vec<FactRow> = if with_facts {
+            sqlx::query_as(
+                "select cik, concept, unit, start_date, end_date, value, form, filed, accession
+                   from sec_facts where cik = any($1)",
+            )
+            .bind(&wanted)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            Vec::new()
+        };
         let mut by_cik: HashMap<i32, Vec<UsFact>> = HashMap::new();
         for row in facts {
             by_cik.entry(row.cik).or_default().push(UsFact {

@@ -735,6 +735,36 @@ async fn the_basket_settings(db: &Database, dir: &tempfile_dir::Dir) {
         json!({ "code": "segment_full", "segment": "Papel · Recebiveis" })
     );
     assert_eq!(row(rows, "CCCC11")["selected"], true);
+    // A regra "só para ver": a consulta monta a cesta sem gravar.
+    let preview = get(
+        &app.router,
+        "/api/v1/strategies/candidates?class=br_reits&basket_size=4&min_liquidity=2100000&max_per_segment=1",
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK, "{}", preview.text);
+    assert_eq!(preview.body["preview"], true);
+    assert_eq!(preview.body["members"], 3);
+    assert_eq!(
+        row(&preview.body["rows"], "BBBB11")["excluded_reason"],
+        "low_liquidity"
+    );
+    let kept = get(&app.router, "/api/v1/settings/strategy").await;
+    assert_eq!(kept.body["min_liquidity"], 2000000.0, "a prévia não grava");
+    assert_eq!(ruler.body["preview"], false);
+    for bad in [
+        "basket_size=4",
+        "basket_size=4&min_liquidity=0",
+        "basket_size=11&min_liquidity=0&max_per_segment=2",
+        "basket_size=5&min_liquidity=-1&max_per_segment=2",
+        "basket_size=x&min_liquidity=0&max_per_segment=2",
+    ] {
+        let reply = get(
+            &app.router,
+            &format!("/api/v1/strategies/candidates?class=br_reits&{bad}"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
     for bad in [
         json!({ "basket_size": 11, "min_liquidity": 0, "max_per_segment": 2 }),
         json!({ "basket_size": 5, "min_liquidity": -1, "max_per_segment": 2 }),

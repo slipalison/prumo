@@ -1166,7 +1166,12 @@ pub async fn strategies(
         };
         let mut c = with_outside.entry(resolved.strategy.clone(), custom_basket, chosen.as_ref());
         c.entry.basket = Some(BasketEntryDto::of(&resolved.baskets, &shares));
-        computed.push(c);
+        // A cesta vem antes do sob medida (o direcionado montado na consulta).
+        let at = computed
+            .iter()
+            .position(|x| x.entry.custom)
+            .unwrap_or(computed.len());
+        computed.insert(at, c);
     }
     fill_curves(&mut computed, ctx.deadline, today);
     let sensitivity = sensitivity_rows(&ctx, measure, &computed);

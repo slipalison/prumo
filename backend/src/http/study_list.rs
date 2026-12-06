@@ -23,8 +23,6 @@ use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::asset_class::{AssetClass, Checklist, Market};
 use crate::domain::auto_answers::AutoRule;
 use crate::domain::fundamentals::us::sec_ticker;
-use crate::domain::questionnaire::{checklist_for, identify, IdentityInputs};
-use crate::domain::tax_book::TaxInstrument;
 use crate::error::{ApiError, ApiResult};
 use crate::sec::views::USD_BRL;
 use crate::store::auto_answers::CachedAnswer;
@@ -168,21 +166,9 @@ fn income_dto(row: &MarketIncome, price_brl: Option<Decimal>) -> StudyIncomeDto 
 /// Os questionários que valem para o papel: a regra do cadastro
 /// (`checklist_for`), com o ETF pelo tipo do Yahoo.
 fn checklists_of(entry: &StudyEntry, name: &str, kind: PaperKind) -> Vec<Checklist> {
-    let tax = TaxInstrument::default_for(entry.asset_class, false, Some(&entry.symbol), name);
-    let identity = identify(&IdentityInputs {
-        class: entry.asset_class,
-        market: Market::Us,
-        symbol: Some(&entry.symbol),
-        display_name: name,
-        tax_instrument: tax,
-        b3_listing: None,
-        us_instrument: (kind == PaperKind::Etf).then_some("ETF"),
-    });
-    checklist_for(entry.asset_class, Market::Us, tax, identity, None, false).checklists()
+    crate::study_list::resolution(&entry.symbol, entry.asset_class, name, kind).checklists()
 }
 
-/// A régua do papel: as regras das perguntas da pessoa nos questionários dele
-/// e o que o cache respondeu. `None`: nada calculado ainda.
 fn answers_dto(
     symbol: &str,
     checklists: Vec<Checklist>,

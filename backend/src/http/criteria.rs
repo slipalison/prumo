@@ -38,6 +38,8 @@ use crate::domain::strategy::basket::{
 use crate::domain::strategy::yields::MAX_WINDOWS;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
+use crate::store::market_income::PaperKind;
+use crate::study_list::StudyStatus;
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
 /// Linhas por página da régua: a de uma classe inteira cabe em uma.
@@ -244,8 +246,9 @@ pub struct CandidateDto {
     pub symbol: String,
     pub market: &'static str,
     pub name: String,
-    /// `stock`, `unit` ou `fund` no universo; `null` fora dele.
-    pub kind: Option<Kind>,
+    /// `stock`, `unit`, `fund` ou `etf` na B3; `stock`, `reit` ou `etf` nos
+    /// EUA; `null` só na carteira sem tipo conhecido.
+    pub kind: Option<PaperKind>,
     pub asset_class: AssetClass,
     pub in_portfolio: bool,
     pub asset_id: Option<Uuid>,
@@ -274,6 +277,10 @@ pub struct CandidateDto {
     /// A parte dentro da classe no cenário (partes iguais entre os membros).
     #[serde(with = "decimal_out::option")]
     pub weight_percent: Option<Decimal>,
+    /// EUA: a leitura da SEC ainda não deu a régua (`pending`,
+    /// `sec_disabled`, `no_sec_data`); ausente quando está pronta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<StudyStatus>,
 }
 
 pub fn day(date: Date) -> String {
@@ -319,6 +326,7 @@ impl CandidateDto {
             weight_percent: rank
                 .filter(|_| members > 0)
                 .map(|_| (HUNDRED / Decimal::from(members)).round_dp(2)),
+            reading: row.reading,
         }
     }
 }
@@ -329,7 +337,11 @@ pub struct CandidatesDto {
     pub objective_id: Option<Uuid>,
     /// Objetivo de renda: `stopped` e `insufficient_history` tiram da cesta.
     pub income_objective: bool,
+    /// A regra que montou a cesta: a guardada, ou a "só para ver" da consulta.
     pub settings: StrategySettingsDto,
+    /// A regra veio da consulta (`basket_size`, `min_liquidity` e
+    /// `max_per_segment`) e não foi guardada.
+    pub preview: bool,
     /// As perguntas da pessoa ligadas a uma regra no questionário da classe
     /// ("pelos seus 7 critérios calculáveis").
     pub criteria_count: u32,
@@ -353,6 +365,46 @@ struct CandidatesQuery {
     objective_id: Option<Uuid>,
     page: Option<usize>,
     page_size: Option<usize>,
+    /// A regra "só para ver": os três números juntos, sem gravar.
+    basket_size: Option<String>,
+    min_liquidity: Option<String>,
+    max_per_segment: Option<String>,
+}
+
+impl CandidatesQuery {
+    /// A regra "só para ver" da consulta, conferida como no `PUT`; `None`
+    /// sem ela. Os três números vão juntos.
+    fn preview(&self) -> ApiResult<Option<Settings>> {
+        let (Some(size), Some(liquidity), Some(segment)) = (
+            &self.basket_size,
+            &self.min_liquidity,
+            &self.max_per_segment,
+        ) else {
+            if self.basket_size.is_some()
+                || self.min_liquidity.is_some()
+                || self.max_per_segment.is_some()
+            {
+                return Err(ApiError::validation(
+                    "A regra so para ver vai com os tres numeros: basket_size, min_liquidity e max_per_segment.",
+                ));
+            }
+            return Ok(None);
+        };
+        let small = |v: &str| {
+            v.trim()
+                .parse::<u8>()
+                .map_err(|_| ApiError::validation("O tamanho e o teto sao numeros inteiros."))
+        };
+        let request = StrategySettingsRequest {
+            basket_size: small(size)?,
+            min_liquidity: liquidity
+                .trim()
+                .parse::<Decimal>()
+                .map_err(|_| ApiError::validation("A liquidez minima e um valor em reais."))?,
+            max_per_segment: small(segment)?,
+        };
+        request.checked().map(Some)
+    }
 }
 
 fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
@@ -379,6 +431,9 @@ fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
             }
             "page" => q.page = Some(number(&value)?),
             "page_size" => q.page_size = Some(number(&value)?),
+            "basket_size" => q.basket_size = Some(value),
+            "min_liquidity" => q.min_liquidity = Some(value),
+            "max_per_segment" => q.max_per_segment = Some(value),
             other => {
                 return Err(ApiError::validation(format!(
                     "Parametro desconhecido: {other}."
@@ -424,12 +479,17 @@ pub async fn candidates(
     let class = query
         .class
         .ok_or_else(|| ApiError::validation("Diga a classe (class=...)."))?;
+    let preview = query.preview()?;
     let income = income_objective(&state, user.id, &scope, query.objective_id).await?;
     let now = OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user.id, &scope, now).await?;
     let questions = state.store.questions(user.id).await?;
-    let settings = state.store.strategy_settings(user.id).await?;
+    let settings = match preview {
+        Some(settings) => settings,
+        None => state.store.strategy_settings(user.id).await?,
+    };
     let inputs = Inputs {
+        user: user.id,
         loaded: &loaded,
         questions: &questions,
         settings,
@@ -459,6 +519,7 @@ pub async fn candidates(
         objective_id: query.objective_id,
         income_objective: income,
         settings: settings.into(),
+        preview: preview.is_some(),
         criteria_count: class_questionnaire(class)
             .map_or(0, |q| criteria::linked_count(&questions, q)),
         total,
@@ -525,11 +586,15 @@ pub struct AssetCriteriaDto {
     pub questions: Vec<EvidenceItemDto>,
     /// As perguntas que só a pessoa responde (sem regra).
     pub manual_questions: u32,
+    /// EUA: a leitura da SEC ainda não deu a régua; ausente quando pronta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<StudyStatus>,
 }
 
 fn sheet(symbol: String, market: Market, class: AssetClass, m: &Measured) -> AssetCriteriaDto {
     let linked = u32::try_from(m.answers.len()).unwrap_or(u32::MAX);
     AssetCriteriaDto {
+        reading: None,
         symbol,
         market: market_code(market),
         asset_class: class,
@@ -562,7 +627,7 @@ fn held(
         .find_map(|a| Some((a.asset.asset_class, criteria::measure_held(a, questions)?)))
 }
 
-/// `GET /market/assets/{symbol}/criteria`: ação, unit ou FII da B3.
+/// `GET /market/assets/{symbol}/criteria`: ação, unit, FII ou ETF da B3.
 pub async fn asset_criteria(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -578,23 +643,33 @@ pub async fn asset_criteria(
     if let Some((class, m)) = held(&view, &upper, Market::B3, &questions) {
         return Ok(Json(sheet(upper, Market::B3, class, &m)));
     }
-    let row = state
-        .store
-        .market_screen_rows(std::slice::from_ref(&upper))
-        .await?
-        .remove(&upper)
-        .ok_or_else(ApiError::not_found)?;
     let cache = state
         .store
         .auto_answers_for(std::slice::from_ref(&upper))
         .await?;
-    let questionnaire = criteria::universe_questionnaire(row.kind);
+    let row = state
+        .store
+        .market_screen_rows(std::slice::from_ref(&upper))
+        .await?
+        .remove(&upper);
+    if let Some(row) = row {
+        let questionnaire = criteria::universe_questionnaire(row.kind);
+        let m = criteria::measure_outside(&questions, questionnaire, &upper, &cache);
+        let class = match row.kind {
+            Kind::Fund => AssetClass::BrReits,
+            Kind::Stock | Kind::Unit => AssetClass::BrStocks,
+        };
+        return Ok(Json(sheet(upper, Market::B3, class, &m)));
+    }
+    // ETF da lista da B3: a classe e o questionário que o cadastro daria.
+    let etf = crate::universe_answers::b3_etfs(&state.store)
+        .await?
+        .into_iter()
+        .find(|e| e.paper.symbol == upper)
+        .ok_or_else(ApiError::not_found)?;
+    let questionnaire = etf.questionnaire().ok_or_else(ApiError::not_found)?;
     let m = criteria::measure_outside(&questions, questionnaire, &upper, &cache);
-    let class = match row.kind {
-        Kind::Fund => AssetClass::BrReits,
-        Kind::Stock | Kind::Unit => AssetClass::BrStocks,
-    };
-    Ok(Json(sheet(upper, Market::B3, class, &m)))
+    Ok(Json(sheet(upper, Market::B3, etf.class, &m)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -624,27 +699,47 @@ pub async fn us_criteria(
 ) -> ApiResult<Json<AssetCriteriaDto>> {
     let upper = valid_us_symbol(&symbol).ok_or_else(ApiError::not_found)?;
     let class = query.class.unwrap_or(AssetClass::IntlStocks);
-    let questionnaire = match class {
-        AssetClass::IntlStocks => Questionnaire::Stocks,
-        AssetClass::UsReits => Questionnaire::RealEstate,
-        _ => {
-            return Err(ApiError::validation(
-                "Nos EUA a classe e intl_stocks ou us_reits.",
-            ))
-        }
-    };
+    if !matches!(class, AssetClass::IntlStocks | AssetClass::UsReits) {
+        return Err(ApiError::validation(
+            "Nos EUA a classe e intl_stocks ou us_reits.",
+        ));
+    }
     let questions = state.store.questions(user.id).await?;
     let scope = state.store.person_scope(user.id).await?;
     let view = service::portfolio(&state.store, user.id, &scope).await?;
-    if let Some((held_class, m)) = held(&view, &upper, Market::Us, &questions) {
-        return Ok(Json(sheet(upper, Market::Us, held_class, &m)));
+    let held = held(&view, &upper, Market::Us, &questions);
+    let class = held.as_ref().map_or(class, |(c, _)| *c);
+    let reading = crate::study_list::readings(&state.store, &[(upper.clone(), class)])
+        .await?
+        .remove(&upper);
+    let status = reading
+        .as_ref()
+        .map(|r| r.status)
+        .filter(|s| *s != StudyStatus::Ready);
+    if let Some((held_class, m)) = held {
+        let mut dto = sheet(upper, Market::Us, held_class, &m);
+        dto.reading = status;
+        return Ok(Json(dto));
     }
+    // O questionário do mesmo papel cadastrado na classe (ETF pelo Yahoo).
+    let kind = reading.as_ref().map_or(PaperKind::Stock, |r| r.kind);
+    let name = reading
+        .and_then(|r| r.name)
+        .unwrap_or_else(|| upper.clone());
+    let questionnaire = crate::study_list::resolution(&upper, class, &name, kind)
+        .questionnaire
+        .unwrap_or(match class {
+            AssetClass::UsReits => Questionnaire::RealEstate,
+            _ => Questionnaire::Stocks,
+        });
     let cache = state
         .store
         .auto_answers_for(std::slice::from_ref(&upper))
         .await?;
     let m = criteria::measure_outside(&questions, questionnaire, &upper, &cache);
-    Ok(Json(sheet(upper, Market::Us, class, &m)))
+    let mut dto = sheet(upper, Market::Us, class, &m);
+    dto.reading = status;
+    Ok(Json(dto))
 }
 
 #[cfg(test)]

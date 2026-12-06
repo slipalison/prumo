@@ -53,7 +53,8 @@ export type WireCandidate = WireRowYield & {
   symbol: string;
   market: CriteriaMarket;
   name: string;
-  kind: WireKind;
+  /** `null`: só na carteira, sem tipo conhecido (a classe diz a família). */
+  kind: WireKind | null;
   asset_class: AssetClass;
   in_portfolio: boolean;
   asset_id: string | null;
@@ -70,7 +71,7 @@ export type WireCandidate = WireRowYield & {
   excluded_reason: BasketExclusion | null;
   skipped_reason: WireSkip | null;
   weight_percent: number | null;
-  /** Pedido da H-front (contrato, "Frente H-front"): o estado da leitura; ausente = pronta. */
+  /** O estado da leitura da SEC (`study_list::{company_status, etf_status}`); ausente = pronta. */
   reading?: CriteriaReading;
 };
 
@@ -78,7 +79,10 @@ export type WireCandidatesPage = {
   asset_class: AssetClass;
   objective_id: string | null;
   income_objective: boolean;
+  /** A regra que montou a cesta: a guardada ou a "só para ver" da consulta. */
   settings: BasketSettings;
+  /** A regra veio da consulta (`basket_size`, `min_liquidity`, `max_per_segment`) e não foi guardada. */
+  preview: boolean;
   criteria_count: number;
   total: number;
   members: number;
@@ -103,7 +107,7 @@ export type WireStudy = WireRowYield & {
   market: CriteriaMarket;
   asset_class: AssetClass;
   name: string;
-  kind: WireKind;
+  kind: WireKind | null;
   needs_study: boolean;
   criteria: WireCriteria | null;
   reading?: CriteriaReading;

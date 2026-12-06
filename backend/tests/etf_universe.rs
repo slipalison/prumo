@@ -19,12 +19,14 @@ use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendPr
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::auto_answers::{AutoRule, Outcome, Reason, ETF_RULES};
 use prumo::domain::etf_metrics::PortfolioStats;
-use prumo::domain::market::EtfSession;
+use prumo::domain::market::{EtfSession, Kind, ScreenRow};
 use prumo::domain::questionnaire::EtfType;
+use prumo::domain::questionnaire::Questionnaire;
 use prumo::etf_data::b3::{EtfDetail, EtfKind, ListedEtf};
 use prumo::etf_data::cvm::{CdaFund, CvmFund};
 use prumo::income::{IncomeService, UNIVERSE_PER_ROUND};
 use prumo::market::income::refresh_etfs;
+use prumo::quotes::Quote;
 use prumo::store::market_income::{IncomeMarket, PaperKind};
 use prumo::store::Store;
 use prumo::universe_answers::{
@@ -610,4 +612,251 @@ async fn new_etf_data_triggers_the_universe_answers_without_waiting_a_day() {
         .unwrap();
     assert!(service.refresh(at(36)).await.unwrap().ran);
     assert!(!service.refresh(at(37)).await.unwrap().ran);
+}
+
+/// Uma linha do rastreador inventada (ação ou FII), líquida e com preço de
+/// hoje.
+fn screen_row(symbol: &str, kind: Kind, segment: &str, now: OffsetDateTime) -> ScreenRow {
+    ScreenRow {
+        symbol: symbol.to_owned(),
+        kind,
+        issuer: symbol[..4].to_owned(),
+        isin: format!("BR{}CTF000", &symbol[..4]),
+        name: format!("{} FICTICIA", &symbol[..4]),
+        price: dec!(50),
+        price_date: today(now),
+        previous_close: Some(dec!(49)),
+        liquidity: Some(dec!(5000000)),
+        sessions: 30,
+        sector: Some(segment.to_owned()),
+        subsector: None,
+        segment: Some(segment.to_owned()),
+        values: Default::default(),
+        gaps: Default::default(),
+        earnings_per_share: None,
+        book_value_per_share: None,
+        dividends_12m: None,
+        total_shares: None,
+        judicial_recovery: Some(false),
+    }
+}
+
+/// "Sim" em toda regra ligada às perguntas de empresas e de imóveis da
+/// pessoa, para cada símbolo (o cache que as rodadas enchem).
+async fn all_yes(store: &Store, user: uuid::Uuid, symbols: &[&str], now: OffsetDateTime) {
+    let rules: Vec<AutoRule> = store
+        .questions(user)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|q| {
+            Questionnaire::Stocks.contains(q.checklist)
+                || Questionnaire::RealEstate.contains(q.checklist)
+        })
+        .filter_map(|q| q.auto_rule.filter(|r| r.applies_to(q.checklist)))
+        .collect();
+    assert!(!rules.is_empty(), "a régua padrão liga regras");
+    for symbol in symbols {
+        let outcomes: Vec<(AutoRule, Outcome)> = rules
+            .iter()
+            .map(|rule| {
+                let mut outcome = Outcome::without_data(Reason::Pending);
+                outcome.answer = Some(true);
+                (*rule, outcome)
+            })
+            .collect();
+        store
+            .save_auto_answers(symbol, &outcomes, now)
+            .await
+            .unwrap();
+    }
+}
+
+/// A cesta traz candidatos das quatro origens (§ 4.3.6): ação e FII do
+/// universo da B3, ETF da lista da B3 e papel da lista de estudo dos EUA. O
+/// plano nunca dá dinheiro a quem está fora: `items` só tem ativos da
+/// carteira; os de fora que entraram na cesta vão para `study`.
+#[tokio::test]
+async fn the_basket_brings_the_four_origins_and_never_pays_an_outsider() {
+    let db = database().await;
+    let store = &db.store;
+    let now = OffsetDateTime::now_utc();
+    seed(store, now).await;
+    universe_round(store, now).await;
+    let rows = vec![
+        screen_row("WEGE3", Kind::Stock, "Maquinas", now),
+        screen_row("CCCC3", Kind::Stock, "Energia", now),
+        screen_row("KNRI11", Kind::Fund, "Logistica", now),
+        screen_row("DDDD11", Kind::Fund, "Lajes", now),
+    ];
+    store
+        .replace_market_screen(&rows, Some(today(now)), now)
+        .await
+        .unwrap();
+    for (symbol, price, currency) in [("XMPL", dec!(100), "USD"), ("USDBRL=X", dec!(5.5), "BRL")] {
+        store
+            .upsert_quote(
+                &Quote {
+                    symbol: symbol.to_owned(),
+                    price,
+                    currency: currency.to_owned(),
+                    name: Some(format!("{symbol} ficticio")),
+                    traded_at: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+    }
+
+    let dir = tempfile_dir::Dir::new();
+    let email = "quatro-origens@prumo.test";
+    let app = app(store, email, FakeQuotes::with_market(), &dir.path());
+    let goals = put(
+        &app.router,
+        "/api/v1/goals",
+        json!({ "targets": { "br_stocks": 30, "br_reits": 30, "intl_stocks": 40 } }),
+    )
+    .await;
+    assert_eq!(goals.status, StatusCode::OK, "{}", goals.text);
+    for body in [
+        json!({ "asset_class": "br_stocks", "symbol": "WEGE3", "quantity": 10, "score_override": 8 }),
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 10, "score_override": 8 }),
+        json!({ "asset_class": "intl_stocks", "symbol": "AAPL", "quantity": 2, "score_override": 8 }),
+    ] {
+        let reply = post(&app.router, "/api/v1/assets", body).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
+    }
+    let added = post(
+        &app.router,
+        "/api/v1/study-list",
+        json!({ "symbol": "XMPL", "asset_class": "intl_stocks" }),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
+    // A régua de imóveis padrão liga duas regras; a cesta pede três.
+    let checklists = get(&app.router, "/api/v1/portfolio").await.body["checklists"].clone();
+    let free = checklists["real_estate"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["auto_rule"].is_null())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let linked = patch(
+        &app.router,
+        &format!("/api/v1/checklist-questions/{free}"),
+        json!({ "auto_rule": AutoRule::LiquidityAbove1m.code() }),
+    )
+    .await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.text);
+    let user = store.ensure_user(email).await.unwrap();
+    all_yes(
+        store,
+        user,
+        &["WEGE3", "CCCC3", "KNRI11", "DDDD11", "AAPL", "XMPL"],
+        now,
+    )
+    .await;
+
+    // A régua de cada classe, com a origem de cada linha.
+    let ruler = |class: &'static str| {
+        let router = app.router.clone();
+        async move {
+            let reply = get(
+                &router,
+                &format!("/api/v1/strategies/candidates?class={class}&page_size=100"),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+            reply.body
+        }
+    };
+    let stocks = ruler("br_stocks").await;
+    assert_eq!(find(&stocks["rows"], "symbol", "CCCC3")["kind"], "stock");
+    let etf = find(&stocks["rows"], "symbol", "FICB11");
+    assert_eq!(etf["kind"], "etf", "{etf}");
+    assert_eq!(etf["in_portfolio"], false);
+    assert!(etf["criteria"]["rules"].as_u64().unwrap() > 0, "{etf}");
+    let reits = ruler("br_reits").await;
+    assert_eq!(
+        find(&reits["rows"], "symbol", "DDDD11")["kind"],
+        "fund",
+        "{reits}"
+    );
+    let intl = ruler("intl_stocks").await;
+    let study = find(&intl["rows"], "symbol", "XMPL");
+    assert_eq!(study["kind"], "stock", "{study}");
+    assert_eq!(study["market"], "us");
+    // Sem a SEC configurada no teste, a leitura ainda não deu a régua.
+    assert!(study["reading"].is_string(), "{study}");
+    assert_eq!(find(&intl["rows"], "symbol", "FICS11")["kind"], "etf");
+    assert!(find(&intl["rows"], "symbol", "AAPL")["in_portfolio"] == true);
+    // As fichas: o ETF da B3 pela régua de ETF; o papel dos EUA com a leitura.
+    let sheet = get(&app.router, "/api/v1/market/assets/FICB11/criteria").await;
+    assert_eq!(sheet.status, StatusCode::OK, "{}", sheet.text);
+    assert_eq!(sheet.body["criteria"]["scale"], "etf");
+    assert_eq!(sheet.body["asset_class"], "br_stocks");
+    let us = get(&app.router, "/api/v1/market/us/XMPL/criteria").await;
+    assert_eq!(us.status, StatusCode::OK, "{}", us.text);
+    assert_eq!(us.body["reading"], study["reading"]);
+
+    let objective = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 1000000, "monthly_contribution": 2500 }),
+    )
+    .await;
+    assert_eq!(objective.status, StatusCode::CREATED, "{}", objective.text);
+    let id = objective.body["id"].as_str().unwrap();
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    let held: Vec<String> = portfolio.body["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_owned())
+        .collect();
+    let plan = post(
+        &app.router,
+        "/api/v1/plans",
+        json!({ "amount": 6000, "strategy": { "kind": "basket", "objective_id": id,
+                "classes": [{ "asset_class": "br_stocks", "share": "30" },
+                            { "asset_class": "br_reits", "share": "30" },
+                            { "asset_class": "intl_stocks", "share": "40" }] } }),
+    )
+    .await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    let items = plan.body["items"].as_array().unwrap();
+    assert!(!items.is_empty(), "{}", plan.text);
+    let outsiders = ["CCCC3", "FICB11", "DDDD11", "XMPL", "FICS11"];
+    for item in items {
+        assert!(
+            held.contains(&item["asset_id"].as_str().unwrap().to_owned()),
+            "{item}"
+        );
+        let symbol = item["symbol"].as_str().unwrap_or_default();
+        assert!(!outsiders.contains(&symbol), "{symbol} recebeu dinheiro");
+    }
+    let study: Vec<&str> = plan.body["study"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["symbol"].as_str().unwrap())
+        .collect();
+    // Os de fora que entraram na cesta, de cada origem, ficam para estudar.
+    for symbol in ["CCCC3", "DDDD11", "FICB11", "XMPL"] {
+        assert!(
+            study.contains(&symbol),
+            "{symbol} em {study:?}: {}",
+            plan.text
+        );
+    }
+    for s in plan.body["study"].as_array().unwrap() {
+        assert!(
+            s.get("value").is_none() && s.get("quantity").is_none(),
+            "{s}"
+        );
+    }
 }

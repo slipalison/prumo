@@ -43,8 +43,10 @@ impl IncomeMarket {
     }
 }
 
-/// O tipo do papel, que diz quem grava a linha.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// O tipo do papel, que diz quem grava a linha (e o `kind` das linhas da
+/// cesta: `stock`, `unit`, `fund`, `etf`, `reit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PaperKind {
     /// Ação (B3: frente D; EUA: frente G).
     Stock,

@@ -49,7 +49,8 @@ pub fn class_of(kind: Kind) -> AssetClass {
     }
 }
 
-fn paper_kind(kind: Kind) -> PaperKind {
+/// O tipo de `market_income` de um papel do universo da B3.
+pub fn paper_kind(kind: Kind) -> PaperKind {
     match kind {
         Kind::Stock => PaperKind::Stock,
         Kind::Unit => PaperKind::Unit,

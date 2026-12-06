@@ -132,13 +132,14 @@ export function wireCandidate(c: Candidate, members = 0): WireCandidate {
   };
 }
 
-export function wireCandidatesPage(page: CandidatesPage, income: boolean): WireCandidatesPage {
+export function wireCandidatesPage(page: CandidatesPage, income: boolean, preview = false): WireCandidatesPage {
   const eligible = page.rows.filter((r) => r.excluded_reason === null).length;
   return {
     asset_class: page.asset_class,
     objective_id: page.objective_id,
     income_objective: income,
     settings: page.settings,
+    preview,
     criteria_count: Math.max(0, ...page.rows.map((r) => r.yes + r.no + r.no_data)),
     total: page.total,
     members: page.members,
