@@ -1439,7 +1439,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     id: "lista-de-estudo",
     term: "Lista de estudo",
     what: "Até 100 ações, REITs ou ETFs dos EUA que você quer estudar sem ter na carteira: o Prumo lê a SEC e o Yahoo deles e calcula as respostas automáticas e a renda por cota.",
-    how: "Estar na lista não é recomendação nem põe o papel num aporte: ele ganha a régua dos seus critérios e entra na cesta como papel de fora, para estudar. A régua cobre só as perguntas que o dado público responde; o resto do questionário é seu. Não há tabela de mercado inteira dos EUA.",
+    how: "Não é recomendação nem põe dinheiro no papel: ele ganha a régua dos seus critérios (só o que o dado público responde) e entra na cesta como papel de fora, para estudar.",
     group: "ativos",
     aliases: ["lista de estudo dos EUA"],
     auto: false,
