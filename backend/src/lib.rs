@@ -47,6 +47,7 @@ pub mod tax_selic;
 pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
+pub mod universe_answers;
 pub mod us_treasury;
 
 use std::sync::Arc;

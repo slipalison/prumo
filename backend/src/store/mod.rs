@@ -21,6 +21,7 @@ mod goal_history;
 pub mod health;
 pub mod icons;
 pub mod market;
+pub mod market_income;
 mod news;
 pub mod portfolios;
 pub mod results;

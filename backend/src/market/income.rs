@@ -1,0 +1,234 @@
+//! A renda por cota do universo (`market_income`, proposta de Metas § 3.1 e
+//! § 6.4): o passo que roda no fim da rodada do mercado, depois da tabela do
+//! rastreador, e grava o rendimento do cenário de cada papel de fora da
+//! carteira.
+//!
+//! **A mesma conta da carteira.** Cada papel passa por
+//! `domain::strategy::yields::scenario_of`, o caminho que a carteira usa
+//! (`crate::strategy`): a janela 0 das ações, units e FIIs da B3 pelos anúncios
+//! da B3 com rótulo (`market_dividends`, divididos pelos eventos em ações de
+//! `market_stock_events`), as janelas 1 a 4 pelo histórico do Yahoo
+//! (`dividend_cache`, que a rodada semanal do universo em `crate::income`
+//! enche). O mesmo papel, com os mesmos anúncios e o mesmo histórico, tem o
+//! mesmo número dentro e fora da carteira.
+//!
+//! **Nada vai à rede**, e o dado é lido em lotes de [`BATCH`] papéis (uma
+//! conexão por vez). A troca é uma transação só.
+//!
+//! **Quem acrescenta.** A frente F (ETFs da B3) e a G (EUA da lista de estudo)
+//! usam [`history_income`] (só o Yahoo, sem rótulo) e trocam as linhas do seu
+//! tipo com `Store::replace_market_income`; a F chama o passo dela em
+//! [`refresh`], ao lado do da D.
+
+use std::collections::{BTreeSet, HashMap};
+
+use time::OffsetDateTime;
+
+use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::income::estimate::b3_window_start;
+use crate::domain::income::today_in_brazil;
+use crate::domain::market::Kind;
+use crate::domain::strategy::yields::{self, Announced, Payout, TaxOrigin};
+use crate::quotes::fx_symbol;
+use crate::store::market_income::{IncomeMarket, MarketIncome, PaperKind, UniversePaper};
+use crate::store::{CachedDividends, Store, StoreError};
+
+/// Papéis por lote: o histórico do Yahoo de cada lote é lido e solto.
+pub const BATCH: usize = 100;
+
+/// Os tipos que a frente D grava.
+pub const B3_UNIVERSE_KINDS: [PaperKind; 3] = [PaperKind::Stock, PaperKind::Unit, PaperKind::Fund];
+
+/// A classe de um papel do universo da B3: FII é Fundos Imobiliários; ação e
+/// unit, Ações Nacionais (a mesma de `market::probe_asset`).
+pub fn class_of(kind: Kind) -> AssetClass {
+    match kind {
+        Kind::Fund => AssetClass::BrReits,
+        Kind::Stock | Kind::Unit => AssetClass::BrStocks,
+    }
+}
+
+fn paper_kind(kind: Kind) -> PaperKind {
+    match kind {
+        Kind::Stock => PaperKind::Stock,
+        Kind::Unit => PaperKind::Unit,
+        Kind::Fund => PaperKind::Fund,
+    }
+}
+
+/// Um papel que só tem o histórico do Yahoo (ETF da B3, EUA): frentes F e G.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryPaper {
+    /// O código como `market_income` guarda (`BOVA11`, `AAPL`).
+    pub symbol: String,
+    /// O código no Yahoo (`BOVA11.SA`, `AAPL`).
+    pub provider_symbol: String,
+    pub kind: PaperKind,
+    /// Quem retém o quê: `B3Other` no ETF da B3 (com a marca do imposto não
+    /// descontado), `UsEquity` nos EUA (30%).
+    pub origin: TaxOrigin,
+}
+
+/// O histórico do Yahoo de cada símbolo do provedor, em reais por cota de
+/// hoje, e quando foi lido. Sem câmbio para a moeda, o símbolo fica de fora.
+async fn histories(
+    store: &Store,
+    provider_symbols: &[String],
+) -> Result<HashMap<String, (Vec<Payout>, OffsetDateTime)>, StoreError> {
+    let cache = store.dividend_cache(provider_symbols).await?;
+    let currencies: Vec<String> = cache
+        .values()
+        .filter(|c| c.currency != "BRL")
+        .map(|c| fx_symbol(&c.currency))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let fx = store.quotes(&currencies).await?;
+    Ok(cache
+        .into_iter()
+        .filter_map(|(symbol, cached): (String, CachedDividends)| {
+            let rate = if cached.currency == "BRL" {
+                Some(rust_decimal::Decimal::ONE)
+            } else {
+                fx.get(&fx_symbol(&cached.currency)).map(|q| q.price)
+            }?;
+            let points =
+                yields::history_payouts(cached.events.iter().map(|e| (e.ex_date, e.amount)), rate);
+            Some((symbol, (points, cached.fetched_at)))
+        })
+        .collect())
+}
+
+/// A renda por cota de papéis que só têm o histórico do Yahoo (sem a B3 com
+/// rótulo): as cinco janelas do Yahoo, pela mesma função. Papel sem histórico
+/// lido fica de fora (ainda não há o que gravar; a rodada do Yahoo o lê).
+pub async fn history_income(
+    store: &Store,
+    market: IncomeMarket,
+    papers: &[HistoryPaper],
+    now: OffsetDateTime,
+) -> Result<Vec<MarketIncome>, StoreError> {
+    let today = today_in_brazil(now);
+    let mut out = Vec::with_capacity(papers.len());
+    for batch in papers.chunks(BATCH) {
+        let symbols: Vec<String> = batch.iter().map(|p| p.provider_symbol.clone()).collect();
+        let found = histories(store, &symbols).await?;
+        for paper in batch {
+            let Some((points, fetched_at)) = found.get(&paper.provider_symbol) else {
+                continue;
+            };
+            let sources = yields::Sources {
+                labeled: None,
+                history: Some(points),
+            };
+            if let Some(income) = yields::scenario(sources, paper.origin, today) {
+                out.push(MarketIncome {
+                    market,
+                    symbol: paper.symbol.clone(),
+                    kind: paper.kind,
+                    income,
+                    recent_source: yields::RecentSource::Yahoo,
+                    history_fetched_at: Some(*fetched_at),
+                    computed_at: now,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A renda por cota das ações, units e FIIs do universo da B3 (a tabela do
+/// rastreador), pelo caminho da carteira. Papel sem fonte nenhuma (nem a B3
+/// nem o Yahoo) fica de fora.
+pub async fn b3_universe_income(
+    store: &Store,
+    papers: &[UniversePaper],
+    now: OffsetDateTime,
+) -> Result<Vec<MarketIncome>, StoreError> {
+    let today = today_in_brazil(now);
+    let since = b3_window_start(today);
+    let mut out = Vec::with_capacity(papers.len());
+    for batch in papers.chunks(BATCH) {
+        let isins: Vec<String> = batch.iter().map(|p| p.isin.clone()).collect();
+        let issuers: Vec<String> = batch
+            .iter()
+            .map(|p| p.symbol.get(..4).unwrap_or(&p.symbol).to_owned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let provider: Vec<String> = batch
+            .iter()
+            .filter_map(|p| Market::B3.quote_symbol(&p.symbol))
+            .collect();
+        let cash = store.market_cash_announcements(&isins, since).await?;
+        let stock = store.market_stock_events(&isins).await?;
+        let fetched = store.market_issuer_fetches(&issuers).await?;
+        let found = histories(store, &provider).await?;
+        for paper in batch {
+            let Some(kind) = Kind::parse(&paper.kind) else {
+                continue;
+            };
+            let class = class_of(kind);
+            let Some(origin) = TaxOrigin::of(class, Market::B3) else {
+                continue;
+            };
+            let issuer = paper.symbol.get(..4).unwrap_or(&paper.symbol);
+            // A B3 tem o papel quando o emissor foi lido: sem anúncio nos 12
+            // meses, a lista vazia (não pagou) é a resposta dela.
+            let announced = fetched.get(issuer).map(|fetched_at| Announced {
+                cash: cash.get(&paper.isin).map_or(&[], Vec::as_slice),
+                stock: stock.get(&paper.isin).map_or(&[], Vec::as_slice),
+                fetched_at: *fetched_at,
+            });
+            let history = Market::B3
+                .quote_symbol(&paper.symbol)
+                .and_then(|s| found.get(&s));
+            let Some((income, source)) = yields::scenario_of(
+                announced,
+                history.map(|(points, _)| points.as_slice()),
+                class,
+                origin,
+                today,
+                now,
+            ) else {
+                continue;
+            };
+            out.push(MarketIncome {
+                market: IncomeMarket::B3,
+                symbol: paper.symbol.clone(),
+                kind: paper_kind(kind),
+                income,
+                recent_source: source,
+                history_fetched_at: history.map(|(_, at)| *at),
+                computed_at: now,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// O passo da rodada do mercado: refaz a renda por cota do universo e troca as
+/// linhas, numa transação. Devolve quantas gravou. (A frente F acrescenta aqui
+/// o passo dos ETFs da B3, com `PaperKind::Etf`.)
+pub async fn refresh(store: &Store, now: OffsetDateTime) -> Result<usize, StoreError> {
+    let papers = store.universe_papers().await?;
+    let rows = b3_universe_income(store, &papers, now).await?;
+    store
+        .replace_market_income(IncomeMarket::B3, &B3_UNIVERSE_KINDS, &rows)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_class_of_a_paper_follows_its_kind() {
+        assert_eq!(class_of(Kind::Fund), AssetClass::BrReits);
+        assert_eq!(class_of(Kind::Unit), AssetClass::BrStocks);
+        assert_eq!(class_of(Kind::Stock), AssetClass::BrStocks);
+        assert_eq!(paper_kind(Kind::Unit), PaperKind::Unit);
+        assert!(B3_UNIVERSE_KINDS.contains(&paper_kind(Kind::Fund)));
+        assert!(!B3_UNIVERSE_KINDS.contains(&PaperKind::Etf));
+    }
+}
