@@ -109,8 +109,8 @@ mudou continua respondendo 304, sem download.
 
 ### A renda por cota do universo
 
-Cada vez que a tabela do rastreador é refeita, o mesmo passo refaz
-`market_income` (migração `0058`, `market::income::refresh`): para cada ação,
+Uma tarefa própria refaz `market_income` (migração `0058`,
+`market::income::IncomeTask`, regra de 2026-12-06): para cada ação,
 unit e FII do rastreador, as cinco janelas de 365 dias, a média `ā`, os 12
 meses `a_0`, o fator líquido `f`, `u`, `u12`, o calendário por mês e as marcas
 (corte, parou, histórico curto...). A conta é **a mesma da carteira**
@@ -125,6 +125,30 @@ A troca é por mercado e por tipo (`kind`): a rodada da B3 troca só ações,
 units e FIIs, e as linhas de outro tipo (ETFs, EUA) ficam. Papéis em lotes de
 100, uma transação curta para gravar.
 
+**Quando refaz.** A cada 15 minutos a tarefa confere a impressão **do
+conteúdo** do que a conta lê (`Store::market_income_fingerprint`, mais o dia
+de hoje, porque as janelas andam com ele). Entram na impressão:
+
+- os papéis da tabela do rastreador;
+- os anúncios da B3, em dinheiro e em ações;
+- quantos emissores a B3 já leu;
+- o histórico do Yahoo: soma, contagem e data mais nova dos proventos, os
+  papéis lidos e os que o provedor não tem;
+- a lista e o dado dos ETFs da B3 (`etf_universe_fingerprint`).
+
+Ela refaz quando a impressão mudou, quando a última rodada passou de 24 horas,
+quando nunca rodou (`market_income_runs`, migração `0064`) ou quando a tabela
+ficou sem linhas da B3 depois de uma rodada que gravou. Uma releitura que não
+trouxe nada novo não refaz. A primeira volta é na subida do processo, então o
+deploy enche a tabela sem esperar a rodada do mercado.
+
+Antes, a renda por cota só era refeita junto com a tabela do rastreador. Num
+deploy sem pregão novo a tabela não mudava, e `market_income` ficava vazia
+(visto em produção em 06/12/2026; teste
+`the_income_task_fills_right_after_a_deploy_and_redoes_only_on_new_data`).
+Duas réplicas: a vez é de quem pega `job_leases`. Fora as consultas, a tarefa
+não segura conexão nenhuma.
+
 O histórico do Yahoo dos papéis que nenhuma carteira tem vem da **rodada
 semanal do universo** (`IncomeService::refresh_universe`, na tarefa de hora em
 hora dos proventos, depois da das carteiras): vale 7 dias, até 120 papéis por
@@ -137,7 +161,7 @@ conexão só delas, separado das três das telas (README, `DATABASE_MAX_CONNECTI
 continuam lidos todo dia. Os candidatos se juntam numa função só
 (`income::universe_candidates`): os ETFs da B3 entram ali, e o limite e o
 descanso valem para o total. Um histórico novo entra em `market_income` na
-próxima tabela do rastreador.
+volta seguinte da tarefa da renda por cota (até 15 minutos).
 
 **Medido** (teste `universe_measure`, ignorado no `cargo test` de sempre; banco
 com 661 papéis inventados, 370 ações, 11 units e 280 FIIs, 10 anos de

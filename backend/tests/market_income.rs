@@ -8,9 +8,14 @@ mod common;
 use std::borrow::Cow;
 
 use common::*;
+use prumo::dividends::{DividendEvent, DividendHistory};
 use prumo::domain::income::IncomeKind;
+use prumo::domain::market::{Kind, ScreenRow};
 use prumo::domain::strategy::yields::{self, Payout, RecentSource, Sources, TaxOrigin};
+use prumo::etf_data::b3::{EtfKind, ListedEtf};
+use prumo::market::income::IncomeTask;
 use prumo::store::market_income::{IncomeMarket, MarketIncome, PaperKind};
+use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::macros::{date, datetime};
@@ -239,4 +244,250 @@ async fn the_previous_version_starts_on_the_0058_database() {
         .await
         .unwrap();
     assert_eq!(kept, 1);
+}
+
+/// Uma linha do rastreador inventada, com o pregão de ontem.
+fn screen_row(symbol: &str, kind: Kind) -> ScreenRow {
+    ScreenRow {
+        symbol: symbol.to_owned(),
+        kind,
+        issuer: symbol[..4].to_owned(),
+        isin: format!("BR{}CTF000", &symbol[..4]),
+        name: format!("{} FICTICIA", &symbol[..4]),
+        price: dec!(50),
+        price_date: TODAY - Duration::days(1),
+        previous_close: Some(dec!(49)),
+        liquidity: Some(dec!(5000000)),
+        sessions: 30,
+        sector: None,
+        subsector: None,
+        segment: None,
+        values: Default::default(),
+        gaps: Default::default(),
+        earnings_per_share: None,
+        book_value_per_share: None,
+        dividends_12m: None,
+        total_shares: None,
+        judicial_recovery: Some(false),
+    }
+}
+
+/// O histórico do Yahoo de `symbol`: R$ `amount` por ano há 6 anos.
+async fn yearly(store: &Store, symbol: &str, amount: Decimal, at: OffsetDateTime) {
+    let events = (0..6)
+        .map(|k| DividendEvent {
+            ex_date: TODAY - Duration::days(365 * k + 100),
+            amount,
+        })
+        .collect();
+    store
+        .save_dividends(
+            symbol,
+            &DividendHistory {
+                currency: "BRL".into(),
+                events,
+            },
+            at,
+        )
+        .await
+        .unwrap();
+}
+
+async fn b3_rows(store: &Store) -> Vec<MarketIncome> {
+    store
+        .market_income_of_kind(
+            IncomeMarket::B3,
+            &[PaperKind::Fund, PaperKind::Stock, PaperKind::Etf],
+        )
+        .await
+        .unwrap()
+}
+
+/// Defeito de 06/12/2026: depois do deploy, sem pregão novo, a tabela do
+/// rastreador não era refeita e `market_income` ficava vazia (a renda só era
+/// refeita junto com ela). A tarefa própria enche com a tabela que já está
+/// pronta, os ETFs da lista que a tarefa de ETF gravou entram junto, e ela só
+/// refaz quando o dado muda.
+#[tokio::test]
+async fn the_income_task_fills_right_after_a_deploy_and_redoes_only_on_new_data() {
+    let db = database().await;
+    let store = &db.store;
+    // A tabela do rastreador pronta antes do deploy (nenhum pregão novo) e a
+    // lista de ETFs da B3, gravada pela tarefa de ETF.
+    store
+        .replace_market_screen(
+            &[
+                screen_row("FICT11", Kind::Fund),
+                screen_row("FICA3", Kind::Stock),
+            ],
+            Some(TODAY - Duration::days(1)),
+            NOW - Duration::hours(3),
+        )
+        .await
+        .unwrap();
+    store
+        .replace_etf_b3_listing(
+            &[ListedEtf {
+                b3_id: 1,
+                acronym: "FICB".into(),
+                kind: EtfKind::Equity,
+                name: "FICTICIO IBOVESPA FUNDO DE INDICE".into(),
+            }],
+            NOW - Duration::hours(10),
+        )
+        .await
+        .unwrap();
+    yearly(store, "FICT11.SA", dec!(1.2), NOW - Duration::days(2)).await;
+    yearly(store, "FICB11.SA", dec!(0.5), NOW - Duration::days(2)).await;
+    assert!(b3_rows(store).await.is_empty());
+
+    // A primeira volta (na subida do processo) enche sem esperar o mercado.
+    let task = IncomeTask::new(store.clone());
+    let first = task.round(NOW).await.unwrap();
+    let rows = b3_rows(store).await;
+    assert_eq!(first, Some(rows.len()), "{rows:?}");
+    let get = |rows: &[MarketIncome], s: &str| rows.iter().find(|r| r.symbol == s).cloned();
+    let fund = get(&rows, "FICT11").expect("FII do rastreador");
+    assert_eq!(fund.kind, PaperKind::Fund);
+    assert!(
+        fund.income.unit.is_some_and(|u| u > Decimal::ZERO),
+        "{fund:?}"
+    );
+    let etf = get(&rows, "FICB11").expect("ETF da lista da B3");
+    assert_eq!(etf.kind, PaperKind::Etf);
+
+    // Sem dado novo, nem meia hora depois nem no mesmo dia: não refaz.
+    assert_eq!(task.round(NOW + Duration::minutes(15)).await.unwrap(), None);
+    assert_eq!(task.round(NOW + Duration::hours(2)).await.unwrap(), None);
+    // Uma releitura do Yahoo que não trouxe nada novo também não.
+    yearly(store, "FICT11.SA", dec!(1.2), NOW + Duration::hours(2)).await;
+    assert_eq!(task.round(NOW + Duration::hours(3)).await.unwrap(), None);
+
+    // Histórico novo no cache do Yahoo (a ação passou a ter proventos):
+    // refaz, sem pregão novo nem tabela refeita.
+    yearly(store, "FICA3.SA", dec!(2), NOW + Duration::hours(3)).await;
+    let again = task.round(NOW + Duration::hours(4)).await.unwrap();
+    assert!(again.is_some());
+    let stock = get(&b3_rows(store).await, "FICA3").expect("ação com histórico");
+    assert!(
+        stock.income.unit.is_some_and(|u| u > Decimal::ZERO),
+        "{stock:?}"
+    );
+    assert_eq!(task.round(NOW + Duration::hours(5)).await.unwrap(), None);
+
+    // Um ETF novo na lista da B3 (dado de ETF): refaz.
+    store
+        .replace_etf_b3_listing(
+            &[
+                ListedEtf {
+                    b3_id: 1,
+                    acronym: "FICB".into(),
+                    kind: EtfKind::Equity,
+                    name: "FICTICIO IBOVESPA FUNDO DE INDICE".into(),
+                },
+                ListedEtf {
+                    b3_id: 2,
+                    acronym: "FICD".into(),
+                    kind: EtfKind::Equity,
+                    name: "FICTICIO DIVIDENDOS FUNDO DE INDICE".into(),
+                },
+            ],
+            NOW + Duration::hours(5),
+        )
+        .await
+        .unwrap();
+    yearly(store, "FICD11.SA", dec!(0.8), NOW + Duration::hours(5)).await;
+    assert!(task
+        .round(NOW + Duration::hours(6))
+        .await
+        .unwrap()
+        .is_some());
+    assert!(get(&b3_rows(store).await, "FICD11").is_some());
+
+    // Outro dia (as janelas andam): refaz uma vez.
+    let tomorrow = NOW + Duration::days(1);
+    assert!(task.round(tomorrow).await.unwrap().is_some());
+    assert_eq!(
+        task.round(tomorrow + Duration::minutes(15)).await.unwrap(),
+        None
+    );
+
+    // A tabela esvaziada depois de uma rodada que gravou: refaz na hora.
+    store
+        .replace_market_income(
+            IncomeMarket::B3,
+            &[
+                PaperKind::Fund,
+                PaperKind::Stock,
+                PaperKind::Unit,
+                PaperKind::Etf,
+            ],
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(task
+        .round(tomorrow + Duration::minutes(30))
+        .await
+        .unwrap()
+        .is_some());
+    assert!(!b3_rows(store).await.is_empty());
+
+    // Outra réplica com a vez: esta não roda.
+    let lock = store
+        .try_job_lock(prumo::market::income::LOCK_KEY)
+        .await
+        .unwrap()
+        .unwrap();
+    let other = IncomeTask::new(store.clone());
+    store
+        .replace_market_income(
+            IncomeMarket::B3,
+            &[
+                PaperKind::Fund,
+                PaperKind::Stock,
+                PaperKind::Unit,
+                PaperKind::Etf,
+            ],
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        other.round(tomorrow + Duration::hours(1)).await.unwrap(),
+        None
+    );
+    lock.release().await;
+    assert!(other
+        .round(tomorrow + Duration::hours(1))
+        .await
+        .unwrap()
+        .is_some());
+}
+
+/// A 0064 só acrescenta `market_income_runs`: a versão anterior sobe sobre o
+/// banco novo, com a rodada gravada.
+#[tokio::test]
+async fn the_previous_version_starts_on_the_0064_database() {
+    let db = database().await;
+    let store = &db.store;
+    IncomeTask::new(store.clone()).round(NOW).await.unwrap();
+    assert!(store.market_income_run().await.unwrap().is_some());
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let mut previous = sqlx::migrate!("./migrations");
+    previous.migrations = Cow::Owned(
+        previous
+            .migrations
+            .iter()
+            .filter(|m| m.version < 64)
+            .cloned()
+            .collect(),
+    );
+    previous.ignore_missing = true;
+    previous.run(&pool).await.unwrap();
+    let (runs,): (i64,) = sqlx::query_as("select count(*) from market_income_runs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(runs, 1);
 }
