@@ -15,15 +15,27 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 /// `per_window` pagamentos de `amount` em cada uma de 6 janelas de 365 dias
-/// (a mais velha incompleta: a média usa as 5 inteiras).
+/// (a mais velha incompleta: a média usa as 5 inteiras), espalhados por meses
+/// do calendário diferentes (um por mês com 12; de 3 em 3 meses com 4), em
+/// qualquer dia em que o teste rode: passo fixo em dias põe dois pagamentos
+/// no mesmo mês e deixa outro vazio conforme a data.
 async fn paid(db: &Database, symbol: &str, amount: Decimal, per_window: i64) {
     let today = prumo::domain::income::today_in_brazil(OffsetDateTime::now_utc());
-    let step = 360 / per_window;
+    let gap = 12 / per_window;
+    let day = today.day().min(28);
     let events = (0..6)
         .flat_map(|k| {
-            (0..per_window).map(move |j| DividendEvent {
-                ex_date: today - Duration::days(365 * k + 10 + step * j),
-                amount,
+            (0..per_window).map(move |j| {
+                let back = i32::try_from(gap * j).unwrap();
+                let months = today.year() * 12 + i32::from(u8::from(today.month())) - 1 - back;
+                let month = time::Month::try_from(u8::try_from(months.rem_euclid(12) + 1).unwrap())
+                    .unwrap();
+                let date =
+                    time::Date::from_calendar_date(months.div_euclid(12), month, day).unwrap();
+                DividendEvent {
+                    ex_date: date - Duration::days(365 * k),
+                    amount,
+                }
             })
         })
         .collect();
