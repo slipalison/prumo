@@ -42,6 +42,7 @@ pub mod sectors;
 pub mod service;
 pub mod store;
 pub mod strategy;
+pub mod study_list;
 pub mod tax_ptax;
 pub mod tax_selic;
 pub mod telegram;

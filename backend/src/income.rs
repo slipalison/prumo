@@ -207,23 +207,37 @@ impl IncomeService {
     }
 
     /// Enche o cache de todos os ativos que pagam provento, de todas as
-    /// carteiras.
+    /// carteiras, e dos papéis das listas de estudo dos EUA; depois refaz a
+    /// renda por cota da lista (`market_income`, `market = 'us'`).
     pub async fn refresh_all(&self, now: OffsetDateTime) -> usize {
-        match self.store.tracked_symbols().await {
-            Ok(tracked) => {
-                let symbols: Vec<String> = tracked
-                    .into_iter()
-                    .filter_map(|(market, symbol)| payer_symbol(market, Some(&symbol)))
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                self.fill(&symbols, now).await
-            }
+        let tracked = match self.store.tracked_symbols().await {
+            Ok(tracked) => tracked,
             Err(error) => {
                 tracing::error!(error = %error, "nao foi possivel listar os simbolos");
-                0
+                return 0;
+            }
+        };
+        let studied = crate::study_list::tracked(&self.store)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(error = %error, "lista de estudo ilegivel");
+                Vec::new()
+            });
+        let symbols: Vec<String> = tracked
+            .into_iter()
+            .chain(studied)
+            .filter_map(|(market, symbol)| payer_symbol(market, Some(&symbol)))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let fetched = self.fill(&symbols, now).await;
+        match crate::study_list::refresh_income(&self.store, now).await {
+            Ok(rows) => tracing::info!(rows, "renda por cota da lista de estudo refeita"),
+            Err(error) => {
+                tracing::error!(error = %error, "renda por cota da lista de estudo nao refeita");
             }
         }
+        fetched
     }
 
     /// Busca em segundo plano o histórico de um ativo recém-criado (ou que

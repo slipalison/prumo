@@ -85,14 +85,18 @@ impl Store {
             .collect())
     }
 
-    /// Os papéis dos EUA de alguma carteira e quando cada um foi lido.
+    /// Os papéis dos EUA de alguma carteira e das listas de estudo, e quando
+    /// cada um foi lido.
     pub async fn us_instrument_candidates(&self) -> Result<Vec<(String, ReadState)>, StoreError> {
         let rows: Vec<(String, Option<OffsetDateTime>, Option<OffsetDateTime>)> = sqlx::query_as(
-            "select distinct a.symbol, u.fetched_at, u.attempted_at
-               from assets a left join us_instruments u on u.symbol = a.symbol
-              where a.asset_class in ('intl_stocks', 'us_reits') and not a.listed_on_b3
-                and a.symbol ~ '^[A-Z0-9.-]{1,16}$'
-              order by a.symbol",
+            "select distinct w.symbol, u.fetched_at, u.attempted_at
+               from (select symbol from assets
+                      where asset_class in ('intl_stocks', 'us_reits') and not listed_on_b3
+                        and symbol ~ '^[A-Z0-9.-]{1,16}$'
+                     union
+                     select symbol from study_list) w
+               left join us_instruments u on u.symbol = w.symbol
+              order by w.symbol",
         )
         .fetch_all(&self.pool)
         .await?;

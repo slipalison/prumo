@@ -59,6 +59,9 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/follows/{symbol}",
     "/market/screens",
     "/market/screens/{id}",
+    // A lista de estudo dos EUA é da pessoa, como os seguidos.
+    "/study-list",
+    "/study-list/{symbol}",
     "/icons",
     "/icons/{symbol}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
