@@ -39,8 +39,9 @@ function criteriaPath(symbol: string, market: CriteriaMarket, assetClass?: Asset
 export const basketApi = {
   candidates: async (assetClass: AssetClass, objectiveId: string | null, page = 1, draft: BasketDraft = null) =>
     candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, page, draft))),
-  settings: () => request<BasketSettings>("GET", scoped("/settings/strategy")),
-  saveSettings: (settings: BasketSettings) => request<BasketSettings>("PUT", scoped("/settings/strategy"), settings),
+  /** Os números da cesta são da pessoa: rota sem prefixo de carteira. */
+  settings: () => request<BasketSettings>("GET", "/settings/strategy"),
+  saveSettings: (settings: BasketSettings) => request<BasketSettings>("PUT", "/settings/strategy", settings),
   /** A folha "De onde vem": B3 pelo `/market/assets`, EUA pelo `/market/us`. */
   criteria: async (symbol: string, market: CriteriaMarket, assetClass?: AssetClass): Promise<AssetCriteria> =>
     assetCriteriaOf(await request<WireAssetCriteria>("GET", criteriaPath(symbol, market, assetClass))),
