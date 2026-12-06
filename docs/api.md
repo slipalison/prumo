@@ -1154,7 +1154,7 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
     `missing_figure`, `young_registration`, `no_registration_date`,
     `private_control`, `no_control_data`, `mixed_dividends`, `no_dividend_data`,
     `no_quote`, `no_traded_value`, `wrong_kind`, `etf_data_pending` (ETF sem
-    símbolo), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
+    símbolo, ou da lista da B3 ainda sem o CNPJ), `not_an_etf`, `index_not_open`, `confidential_portfolio`,
     `no_ledger_data`, `estimate_near_threshold`, `not_an_index_fund`,
     `no_open_data`, `feeder_fund` ou `unadjusted_price` (as de ETF em
     [dados-etf.md](dados-etf.md)). `source` ganhou `yahoo_chart` (o primeiro

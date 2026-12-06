@@ -108,6 +108,35 @@ de cada papel do universo em `market_income` (ver `mercado.md`): a régua e a
 cesta leem de lá o mesmo `u`, `u12`, janelas e marcas que a carteira mostraria
 para o papel.
 
+## O ETF da B3 na régua
+
+Na fase 2 a cesta pelos seus critérios mede também ETFs da B3 de fora da
+carteira (proposta de Metas § 4.3.6). Os ~244 da lista da B3 têm respostas
+automáticas e renda por cota calculadas do dado que o Prumo já guarda
+([dados-etf.md](dados-etf.md#na-régua-de-quem-está-fora-metas-fase-2));
+`universe_answers::b3_etfs` diz, de cada um:
+
+- **A classe que o cadastro sugeriria**: ETF de renda fixa (ETF-RF) → Renda
+  Fixa; de cripto (ETF-CRIPTO) → Criptomoedas; renda variável com índice de
+  fora (o nome diz S&P, Nasdaq, MSCI, FTSE, EUA, China…, ou o ETF compra o de
+  lá: mais de 50% da carteira em cotas de fundo) → Ações Internacionais; o
+  resto → Ações Nacionais.
+- **O questionário**: o do mesmo ETF cadastrado nessa classe sem escolha de
+  tipo (o de ETF com o tipo sugerido: amplo, setorial, renda fixa ou cripto,
+  mais o complemento internacional na classe de fora). É por ele que as
+  perguntas da pessoa entram na régua, e por isso o ETF de fora tem os mesmos
+  Sim e Não automáticos que teria na carteira.
+- **Com quem ele não entra junto**: o mesmo índice (os da B3 e o S&P 500,
+  reconhecidos pelo nome); sem índice reconhecido, a mesma gestora do registro
+  da CVM. IMA-B e IRF-M não contam como índice reconhecido: o nome não separa
+  IMA-B, IMA-B 5 e IMA-B 5+. O tipo sugerido é o teto por tipo.
+- **O rendimento**: as cinco janelas do Yahoo com fator 1 e a marca
+  `tax_not_deducted`. O ETF que acumula conta zero (`never_paid`) e, num
+  objetivo de renda, sai da cesta como `stopped`.
+- **ETF ainda sem CNPJ** (o detalhe da B3 não foi lido): as regras da CVM ficam
+  com `etf_data_pending`, ele não tem respostas suficientes e fica fora da
+  cesta, com o motivo em cada regra.
+
 ## A capacidade de renda e o dinheiro novo
 
 **O objetivo de renda conta pelo recebido (decisão do dono, 2026-12-04).** O
