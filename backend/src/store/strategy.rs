@@ -45,11 +45,13 @@ impl StrategyKind {
     }
 }
 
-/// Uma estratégia guardada: o tipo e as classes com as partes.
+/// Uma estratégia guardada: o tipo e as classes com as partes; na cesta
+/// registrada num aporte, os símbolos da cesta daquele dia.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredStrategy {
     pub kind: StrategyKind,
     pub classes: Vec<ClassShare>,
+    pub symbols: Vec<String>,
 }
 
 impl StoredStrategy {
@@ -58,15 +60,23 @@ impl StoredStrategy {
             Strategy::Balanced => Self {
                 kind: StrategyKind::Balanced,
                 classes: Vec::new(),
+                symbols: Vec::new(),
             },
             Strategy::Directed(shares) => Self {
                 kind: StrategyKind::Directed,
                 classes: shares.clone(),
+                symbols: Vec::new(),
+            },
+            Strategy::Basket(mix) => Self {
+                kind: StrategyKind::Basket,
+                classes: mix.shares.clone(),
+                symbols: mix.symbols.clone(),
             },
         }
     }
 
-    /// A estratégia que a conta usa; `None` na cesta (fase 2).
+    /// A estratégia que a conta usa; `None` na cesta (os membros são os de
+    /// agora, montados por quem lê).
     pub fn strategy(&self) -> Option<Strategy> {
         match self.kind {
             StrategyKind::Balanced => Some(Strategy::Balanced),
@@ -97,17 +107,22 @@ struct ShareJson {
 struct ParamsJson {
     #[serde(default)]
     classes: Vec<ShareJson>,
+    /// Só na cesta registrada num aporte.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    symbols: Vec<String>,
 }
 
-fn params_json(classes: &[ClassShare]) -> ParamsJson {
+fn params_json(strategy: &StoredStrategy) -> ParamsJson {
     ParamsJson {
-        classes: classes
+        classes: strategy
+            .classes
             .iter()
             .map(|c| ShareJson {
                 asset_class: c.asset_class.as_str().to_owned(),
                 share: c.share,
             })
             .collect(),
+        symbols: strategy.symbols.clone(),
     }
 }
 
@@ -126,7 +141,11 @@ fn stored(kind: &str, params: &serde_json::Value) -> Option<StoredStrategy> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(StoredStrategy { kind, classes })
+    Some(StoredStrategy {
+        kind,
+        classes,
+        symbols: parsed.symbols,
+    })
 }
 
 /// As colunas de estratégia de um aporte, lidas de volta.
@@ -169,7 +188,7 @@ pub(super) async fn write_contribution_strategy(
     )
     .bind(id)
     .bind(record.strategy.kind.as_str())
-    .bind(Json(params_json(&record.strategy.classes)))
+    .bind(Json(params_json(&record.strategy)))
     .bind(record.objective_id)
     .bind(record.goal_distance_before)
     .bind(record.goal_distance_after)
@@ -218,7 +237,7 @@ impl Store {
         .bind(user)
         .bind(id)
         .bind(strategy.kind.as_str())
-        .bind(Json(params_json(&strategy.classes)))
+        .bind(Json(params_json(strategy)))
         .execute(&self.pool)
         .await?;
         Ok(done.rows_affected() > 0)
@@ -263,14 +282,20 @@ mod tests {
             asset_class: AssetClass::BrReits,
             share: dec!(100.00),
         }];
-        let json = serde_json::to_value(params_json(&classes)).unwrap();
-        assert_eq!(
-            stored("directed", &json),
-            Some(StoredStrategy {
-                kind: StrategyKind::Directed,
-                classes
-            })
-        );
+        let directed = StoredStrategy {
+            kind: StrategyKind::Directed,
+            classes: classes.clone(),
+            symbols: Vec::new(),
+        };
+        let json = serde_json::to_value(params_json(&directed)).unwrap();
+        assert_eq!(stored("directed", &json), Some(directed));
+        let basket = StoredStrategy {
+            kind: StrategyKind::Basket,
+            classes,
+            symbols: vec!["KNRI11".into(), "HGLG11".into()],
+        };
+        let json = serde_json::to_value(params_json(&basket)).unwrap();
+        assert_eq!(stored("basket", &json), Some(basket));
         assert_eq!(stored("cesta_nova", &json), None);
         let future = serde_json::json!({"classes": [{"asset_class": "gold", "share": "100"}]});
         assert_eq!(stored("directed", &future), None);

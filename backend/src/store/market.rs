@@ -989,6 +989,22 @@ impl Store {
             .collect()
     }
 
+    /// A tabela inteira de um universo, pelo ticker (a cesta e o filtro de
+    /// "Seus critérios" medem todas as linhas).
+    pub async fn market_screen_universe(
+        &self,
+        universe: Universe,
+    ) -> Result<Vec<ScreenRow>, StoreError> {
+        let kinds: Vec<String> = universe.kinds().iter().map(|k| (*k).to_owned()).collect();
+        let rows: Vec<ScreenDbRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select {SCREEN_COLUMNS} from market_screen where kind = any($1) order by symbol"
+        )))
+        .bind(&kinds)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(ScreenDbRow::into_row).collect()
+    }
+
     // ----------------------------------------------------------- seguidos --
 
     pub async fn market_follows(

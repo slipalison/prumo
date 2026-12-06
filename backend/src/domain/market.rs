@@ -800,12 +800,16 @@ pub enum SortField {
     Name,
     Sector,
     Segment,
+    /// A aderência de "Seus critérios" (só quando a pessoa toca no cabeçalho;
+    /// sem dado vai para o fim). Não é coluna da tabela: a API ordena depois
+    /// de medir, e o SQL fica com o ticker.
+    Criteria,
 }
 
 impl SortKey {
     pub fn column(self) -> &'static str {
         match self {
-            SortKey::Field(SortField::Symbol) => "symbol",
+            SortKey::Field(SortField::Symbol | SortField::Criteria) => "symbol",
             SortKey::Field(SortField::Name) => "name",
             SortKey::Field(SortField::Sector) => "sector",
             SortKey::Field(SortField::Segment) => "segment",
@@ -845,6 +849,13 @@ pub struct Criteria {
     pub sort: Option<SortKey>,
     #[serde(default)]
     pub direction: Direction,
+    /// "Seus critérios": aderência mínima, em % (vazia por padrão). A régua é
+    /// da pessoa: a API filtra depois de medir, não o SQL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adherence_min: Option<Decimal>,
+    /// "Seus critérios": cobertura mínima, em %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage_min: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -857,12 +868,22 @@ pub enum CriteriaError {
     TooMany,
     #[error("texto grande demais")]
     TooLong,
+    #[error("percentual de seus criterios fora de 0 a 100")]
+    PercentOutOfRange,
 }
 
 pub const MAX_LIST: usize = 60;
 const MAX_TEXT: usize = 120;
 
 impl Criteria {
+    /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
+    /// tabela inteira antes de paginar.
+    pub fn personal(&self) -> bool {
+        self.adherence_min.is_some()
+            || self.coverage_min.is_some()
+            || self.sort == Some(SortKey::Field(SortField::Criteria))
+    }
+
     pub fn validate(&self) -> Result<(), CriteriaError> {
         for (indicator, range) in &self.ranges {
             if !indicator.applies_to(self.universe) {
@@ -887,6 +908,13 @@ impl Criteria {
         if self.sectors.len() > MAX_LIST || self.segments.len() > MAX_LIST {
             return Err(CriteriaError::TooMany);
         }
+        if [self.adherence_min, self.coverage_min]
+            .into_iter()
+            .flatten()
+            .any(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED)
+        {
+            return Err(CriteriaError::PercentOutOfRange);
+        }
         if self
             .sectors
             .iter()
@@ -899,7 +927,9 @@ impl Criteria {
     }
 
     /// Se a linha passa (a mesma regra do SQL, para a demonstração e os
-    /// testes).
+    /// testes). Os mínimos de "Seus critérios" ficam de fora: dependem da
+    /// régua da pessoa, que a API aplica depois de medir
+    /// ([`Criteria::personal`]).
     pub fn accepts(&self, row: &ScreenRow) -> bool {
         if row.kind.universe() != self.universe {
             return false;
@@ -1441,6 +1471,8 @@ mod tests {
             exclude_judicial_recovery: false,
             sort: None,
             direction: Direction::Asc,
+            adherence_min: None,
+            coverage_min: None,
         }
     }
 

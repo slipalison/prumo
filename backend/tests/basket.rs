@@ -1,0 +1,853 @@
+//! A cesta pelos seus critérios (proposta § 4.3, `docs/estrategias.md`): a
+//! régua da pessoa dentro e fora da carteira, a régua inteira de uma classe,
+//! o caminho (c), o plano que nunca dá dinheiro a quem está fora, a coluna
+//! "Seus critérios" do Rastreador, os números da cesta e a migração `0060`
+//! sob a versão anterior.
+//!
+//! Fundos, tickers, respostas e números são inventados.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use axum::http::StatusCode;
+use common::*;
+use prumo::domain::auto_answers::{AutoRule, Outcome, Reason};
+use prumo::domain::income::{today_in_brazil, IncomeKind};
+use prumo::domain::market::{Kind, ScreenRow};
+use prumo::domain::questionnaire::Questionnaire;
+use prumo::domain::strategy::basket::polarity;
+use prumo::domain::strategy::yields::{self, Payout, RecentSource, Sources, TaxOrigin};
+use prumo::store::market_income::{IncomeMarket, MarketIncome, PaperKind};
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde_json::{json, Value};
+use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
+
+/// Como cada fundo de mentira responde às regras ligadas da pessoa.
+#[derive(Clone, Copy)]
+enum Answers {
+    AllYes,
+    /// O último "Não", o resto "Sim".
+    OneNo,
+    /// Metade "Sim", metade "Não".
+    Half,
+    AllNo,
+    /// Nenhuma resposta do dado.
+    Nothing,
+}
+
+struct Fund {
+    symbol: &'static str,
+    liquidity: Decimal,
+    kind_of: &'static str,
+    segment: &'static str,
+    answers: Answers,
+}
+
+const FUNDS: [Fund; 8] = [
+    Fund {
+        symbol: "KNRI11",
+        liquidity: dec!(5000000),
+        kind_of: "Tijolo",
+        segment: "Logistica",
+        answers: Answers::AllYes,
+    },
+    Fund {
+        symbol: "AAAA11",
+        liquidity: dec!(3000000),
+        kind_of: "Tijolo",
+        segment: "Lajes",
+        answers: Answers::AllYes,
+    },
+    Fund {
+        symbol: "BBBB11",
+        liquidity: dec!(2000000),
+        kind_of: "Papel",
+        segment: "Recebiveis",
+        answers: Answers::OneNo,
+    },
+    Fund {
+        symbol: "CCCC11",
+        liquidity: dec!(2000000),
+        kind_of: "Tijolo",
+        segment: "Shoppings",
+        answers: Answers::Half,
+    },
+    Fund {
+        symbol: "DDDD11",
+        liquidity: dec!(2500000),
+        kind_of: "Papel",
+        segment: "Recebiveis",
+        answers: Answers::OneNo,
+    },
+    Fund {
+        symbol: "EEEE11",
+        liquidity: dec!(2000000),
+        kind_of: "Tijolo",
+        segment: "Hibrido",
+        answers: Answers::AllNo,
+    },
+    Fund {
+        symbol: "FFFF11",
+        liquidity: dec!(10000),
+        kind_of: "Tijolo",
+        segment: "Agro",
+        answers: Answers::AllYes,
+    },
+    Fund {
+        symbol: "GGGG11",
+        liquidity: dec!(2000000),
+        kind_of: "Papel",
+        segment: "Hedge",
+        answers: Answers::Nothing,
+    },
+];
+
+fn screen_row(fund: &Fund, today: Date) -> ScreenRow {
+    ScreenRow {
+        symbol: fund.symbol.to_owned(),
+        kind: Kind::Fund,
+        issuer: fund.symbol[..4].to_owned(),
+        isin: format!("BR{}CTF000", &fund.symbol[..4]),
+        name: format!("FII {} FICTICIO", &fund.symbol[..4]),
+        price: dec!(100),
+        price_date: today,
+        previous_close: Some(dec!(99)),
+        liquidity: Some(fund.liquidity),
+        sessions: 30,
+        sector: Some(fund.kind_of.to_owned()),
+        subsector: None,
+        segment: Some(fund.segment.to_owned()),
+        values: Default::default(),
+        gaps: Default::default(),
+        earnings_per_share: None,
+        book_value_per_share: None,
+        dividends_12m: None,
+        total_shares: None,
+        judicial_recovery: Some(false),
+    }
+}
+
+/// As regras de imóveis da régua dos testes: as duas que o checklist padrão
+/// já liga e mais quatro, todas de dois lados.
+const RULES: [AutoRule; 6] = [
+    AutoRule::VacancyBelow10,
+    AutoRule::PriceToBookBelow1,
+    AutoRule::LiquidityAbove1m,
+    AutoRule::MoreThan5Properties,
+    AutoRule::ConsistentIncome4y,
+    AutoRule::YieldVsTypeMedian,
+];
+
+/// Uma pessoa com a régua dos testes: liga as regras que faltam às perguntas
+/// de imóveis ainda sem regra (como ela faria em Critérios).
+async fn person(db: &Database, dir: &tempfile_dir::Dir, email: &str) -> TestApp {
+    let app = app(&db.store, email, FakeQuotes::with_market(), &dir.path());
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    let questions = portfolio.body["checklists"]["real_estate"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let linked: Vec<&str> = questions
+        .iter()
+        .filter_map(|q| q["auto_rule"].as_str())
+        .collect();
+    let mut missing = RULES.iter().filter(|r| !linked.contains(&r.code()));
+    for q in questions.iter().filter(|q| q["auto_rule"].is_null()) {
+        let Some(rule) = missing.next() else { break };
+        let uri = format!("/api/v1/checklist-questions/{}", q["id"].as_str().unwrap());
+        let reply = patch(&app.router, &uri, json!({ "auto_rule": rule.code() })).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    }
+    assert!(missing.next().is_none(), "perguntas de imóveis de menos");
+    let user = db.store.ensure_user(email).await.unwrap();
+    let mine: Vec<AutoRule> = db
+        .store
+        .questions(user)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|q| Questionnaire::RealEstate.contains(q.checklist))
+        .filter_map(|q| q.auto_rule)
+        .collect();
+    for rule in RULES {
+        let p = polarity(rule);
+        assert!(p.can_yes && p.can_no && mine.contains(&rule), "{rule:?}");
+    }
+    app
+}
+
+/// Grava a resposta do cache `auto_answers` (a mesma tabela que a tarefa de
+/// 10 minutos e a rodada do universo enchem).
+async fn answer(pool: &sqlx::PgPool, symbol: &str, rule: AutoRule, value: bool) {
+    let mut evidence =
+        serde_json::to_value(Outcome::without_data(Reason::Pending).evidence).unwrap();
+    evidence["reason"] = Value::Null;
+    let now = OffsetDateTime::now_utc();
+    sqlx::query(
+        "insert into auto_answers (rule, symbol, answer, evidence, computed_at, answer_since)
+         values ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(rule.code())
+    .bind(symbol)
+    .bind(value)
+    .bind(evidence)
+    .bind(now)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn seed_answers(pool: &sqlx::PgPool, rules: &[AutoRule]) {
+    for fund in &FUNDS {
+        let n = rules.len();
+        for (i, rule) in rules.iter().enumerate() {
+            let value = match fund.answers {
+                Answers::AllYes => Some(true),
+                Answers::OneNo => Some(i + 1 < n),
+                Answers::Half => Some(i % 2 == 0),
+                Answers::AllNo => Some(false),
+                Answers::Nothing => None,
+            };
+            if let Some(v) = value {
+                answer(pool, fund.symbol, *rule, v).await;
+            }
+        }
+    }
+}
+
+/// A renda por cota de AAAA11 (`market_income`): R$ 1,00 por janela.
+async fn seed_income(db: &Database, today: Date) {
+    let points: Vec<Payout> = (0..6)
+        .map(|k| Payout {
+            ex_date: today - Duration::days(365 * k + 100),
+            pay_date: None,
+            gross: dec!(1.00),
+            kind: IncomeKind::Dividend,
+        })
+        .collect();
+    let income = yields::scenario(
+        Sources {
+            labeled: None,
+            history: Some(&points),
+        },
+        TaxOrigin::BrazilReit,
+        today,
+    )
+    .unwrap();
+    let row = MarketIncome {
+        market: IncomeMarket::B3,
+        symbol: "AAAA11".to_owned(),
+        kind: PaperKind::Fund,
+        income,
+        recent_source: RecentSource::Yahoo,
+        history_fetched_at: Some(OffsetDateTime::now_utc()),
+        computed_at: OffsetDateTime::now_utc(),
+    };
+    db.store
+        .replace_market_income(
+            IncomeMarket::B3,
+            &[PaperKind::Stock, PaperKind::Unit, PaperKind::Fund],
+            std::slice::from_ref(&row),
+        )
+        .await
+        .unwrap();
+}
+
+/// "Informa, não recomenda": nenhuma resposta da cesta usa as palavras que
+/// empurram uma escolha.
+fn informs_only(text: &str) {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .collect();
+    for banned in [
+        "compre",
+        "venda",
+        "recomendado",
+        "recomendados",
+        "melhor",
+        "melhores",
+        "top",
+        "oportunidade",
+        "deveria",
+        "garantido",
+        "barato",
+        "caro",
+    ] {
+        assert!(!words.contains(&banned), "{banned} em {text}");
+    }
+    for banned in [
+        "vale a pena",
+        "carteira ideal",
+        "preco justo",
+        "preço justo",
+    ] {
+        assert!(!lower.contains(banned), "{banned} em {text}");
+    }
+}
+
+async fn create(app: &TestApp, body: Value) -> Value {
+    let reply = post(&app.router, "/api/v1/assets", body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
+    reply.body
+}
+
+/// FIIs 14.200 (KNRI11, meta 50%) e renda fixa 10.000 (meta 50%), com um
+/// objetivo de renda.
+async fn holder(db: &Database, dir: &tempfile_dir::Dir, email: &str) -> (TestApp, String) {
+    let app = person(db, dir, email).await;
+    let goals = put(
+        &app.router,
+        "/api/v1/goals",
+        json!({ "targets": { "br_reits": 50, "fixed_income": 50 } }),
+    )
+    .await;
+    assert_eq!(goals.status, StatusCode::OK, "{}", goals.text);
+    create(
+        &app,
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 100, "score_override": 8 }),
+    )
+    .await;
+    create(
+        &app,
+        json!({ "asset_class": "fixed_income", "display_name": "Tesouro Selic", "amount": 10000, "score_override": 5 }),
+    )
+    .await;
+    let objective = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 500, "monthly_contribution": 1500 }),
+    )
+    .await;
+    assert_eq!(objective.status, StatusCode::CREATED, "{}", objective.text);
+    (app, objective.body["id"].as_str().unwrap().to_owned())
+}
+
+fn row<'a>(rows: &'a Value, symbol: &str) -> &'a Value {
+    find(rows, "symbol", symbol)
+}
+
+fn symbols(rows: &Value) -> Vec<String> {
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["symbol"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_basket_by_your_criteria() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let today = today_in_brazil(OffsetDateTime::now_utc());
+    let rows: Vec<ScreenRow> = FUNDS.iter().map(|f| screen_row(f, today)).collect();
+    db.store
+        .replace_market_screen(&rows, Some(today), OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let rules = RULES;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    seed_answers(&pool, &rules).await;
+    seed_income(&db, today).await;
+
+    the_same_symbol_measures_the_same_inside_and_outside(&db, &dir).await;
+    the_whole_ruler_of_a_class(&db, &dir, rules.len()).await;
+    an_outsider_never_receives_money(&db, &dir).await;
+    the_basket_path(&db, &dir).await;
+    your_criteria_in_the_screener(&db, &dir).await;
+    the_basket_settings(&db, &dir).await;
+    the_criteria_sheets(&db, &dir).await;
+    the_previous_version_runs_on_the_new_database(&db, &dir, &pool).await;
+}
+
+/// O mesmo símbolo tem a mesma aderência dentro e fora da carteira: a régua é
+/// a mesma função sobre o mesmo cache; só a nota completa vai ao lado.
+async fn the_same_symbol_measures_the_same_inside_and_outside(
+    db: &Database,
+    dir: &tempfile_dir::Dir,
+) {
+    let (inside, _) = holder(db, dir, "cesta-dentro@prumo.test").await;
+    let outside = person(db, dir, "cesta-fora@prumo.test").await;
+    let mine = get(&inside.router, "/api/v1/market/assets/KNRI11/criteria").await;
+    let theirs = get(&outside.router, "/api/v1/market/assets/KNRI11/criteria").await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.text);
+    informs_only(&mine.text);
+    let (a, b) = (&mine.body["criteria"], &theirs.body["criteria"]);
+    for field in [
+        "scale",
+        "yes",
+        "no",
+        "no_data",
+        "out_of_scale",
+        "rules",
+        "answered",
+        "calculable_score",
+        "adherence_percent",
+        "coverage_percent",
+        "sufficient",
+    ] {
+        assert_eq!(a[field], b[field], "{field}: {a} x {b}");
+    }
+    assert_eq!(a["adherence_percent"], 100.0, "{a}");
+    assert_eq!(mine.body["in_portfolio"], true);
+    assert_eq!(mine.body["needs_study"], false);
+    assert!(mine.body["asset_id"].is_string());
+    assert_eq!(a["full_score"], 8);
+    assert_eq!(theirs.body["in_portfolio"], false);
+    assert_eq!(theirs.body["needs_study"], true);
+    assert_eq!(b["full_score"], Value::Null);
+    // As perguntas com a resposta do dado, no texto da pessoa.
+    let questions = mine.body["questions"].as_array().unwrap();
+    assert!(questions.iter().any(|q| q["placement"] == "yes"));
+    // As mesmas respostas (os ids das perguntas são de cada pessoa).
+    let without_ids = |body: &Value| -> Vec<Value> {
+        body["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| {
+                let mut q = q.clone();
+                q.as_object_mut().unwrap().remove("question_id");
+                q
+            })
+            .collect()
+    };
+    assert_eq!(without_ids(&mine.body), without_ids(&theirs.body));
+
+    // O mesmo na régua da classe e no Rastreador.
+    let path = "/api/v1/strategies/candidates?class=br_reits";
+    let in_ruler = get(&inside.router, path).await;
+    let out_ruler = get(&outside.router, path).await;
+    assert_eq!(in_ruler.status, StatusCode::OK, "{}", in_ruler.text);
+    let (x, y) = (
+        &row(&in_ruler.body["rows"], "KNRI11")["criteria"],
+        &row(&out_ruler.body["rows"], "KNRI11")["criteria"],
+    );
+    assert_eq!(x["adherence_percent"], y["adherence_percent"]);
+    assert_eq!(x["coverage_percent"], y["coverage_percent"]);
+    let screen = json!({ "criteria": { "universe": "funds" } });
+    let in_screen = post(&inside.router, "/api/v1/market/screen", screen.clone()).await;
+    let out_screen = post(&outside.router, "/api/v1/market/screen", screen).await;
+    let (p, q) = (
+        &row(&in_screen.body["rows"], "KNRI11")["criteria"],
+        &row(&out_screen.body["rows"], "KNRI11")["criteria"],
+    );
+    assert_eq!(p["adherence_percent"], q["adherence_percent"]);
+    assert_eq!(p["in_portfolio"], true);
+    assert_eq!(q["in_portfolio"], false);
+}
+
+/// A régua inteira de uma classe: pelo ticker, cada linha com o porquê.
+async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, linked: usize) {
+    let (app, id) = holder(db, dir, "cesta-candidatos@prumo.test").await;
+    let reply = get(&app.router, "/api/v1/strategies/candidates?class=br_reits").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    informs_only(&reply.text);
+    let body = &reply.body;
+    let order = symbols(&body["rows"]);
+    let mut sorted = order.clone();
+    sorted.sort();
+    assert_eq!(order, sorted, "pelo ticker");
+    assert_eq!(body["total"], 8);
+    assert_eq!(body["settings"]["basket_size"], 5);
+    assert!(body["criteria_count"].as_u64().unwrap() >= linked as u64);
+    assert_eq!(body["income_objective"], false);
+    let rows = &body["rows"];
+    assert_eq!(
+        row(rows, "EEEE11")["excluded_reason"],
+        "negative_calculable_score"
+    );
+    assert_eq!(row(rows, "FFFF11")["excluded_reason"], "low_liquidity");
+    assert_eq!(row(rows, "GGGG11")["excluded_reason"], "insufficient_data");
+    assert_eq!(row(rows, "GGGG11")["criteria"]["sufficient"], false);
+    // Cinco membros: KNRI11 (na carteira) antes de AAAA11 no empate; os dois
+    // de "Recebiveis" cabem no teto de 2 por segmento.
+    let members: Vec<&Value> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["selected"] == true)
+        .collect();
+    assert_eq!(members.len(), 5, "{rows}");
+    assert_eq!(body["members"], 5);
+    assert_eq!(body["incomplete"], false);
+    assert_eq!(row(rows, "KNRI11")["rank"], 1);
+    assert_eq!(row(rows, "AAAA11")["rank"], 2);
+    for m in &members {
+        assert_eq!(m["weight_percent"], 20.0);
+        assert_eq!(m["status"], "selected");
+        assert_eq!(m["needs_study"], m["in_portfolio"] == false);
+    }
+    assert_eq!(row(rows, "EEEE11")["weight_percent"], Value::Null);
+    // A renda por cota de quem está fora vem de `market_income`.
+    let aaaa = row(rows, "AAAA11");
+    assert_eq!(aaaa["income_pending"], false, "{aaaa}");
+    assert!(aaaa["yield_percent"].as_f64().unwrap() > 0.0);
+    assert_eq!(row(rows, "BBBB11")["income_pending"], true);
+
+    // Com o objetivo de renda; o objetivo de outro é 404; "Todas" mede junto.
+    let with = get(
+        &app.router,
+        &format!("/api/v1/strategies/candidates?class=br_reits&objective_id={id}"),
+    )
+    .await;
+    assert_eq!(with.status, StatusCode::OK, "{}", with.text);
+    assert_eq!(with.body["income_objective"], true);
+    let stranger = get(
+        &app.router,
+        &format!(
+            "/api/v1/strategies/candidates?class=br_reits&objective_id={}",
+            Uuid::new_v4()
+        ),
+    )
+    .await;
+    assert_eq!(stranger.status, StatusCode::NOT_FOUND);
+    let all = get(
+        &app.router,
+        "/api/v1/portfolios/all/strategies/candidates?class=br_reits",
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text);
+    assert_eq!(row(&all.body["rows"], "KNRI11")["in_portfolio"], true);
+    let missing = get(&app.router, "/api/v1/strategies/candidates").await;
+    assert_eq!(missing.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Classe sem régua: todos de fora da cesta, com o motivo.
+    let fixed = get(
+        &app.router,
+        "/api/v1/strategies/candidates?class=fixed_income",
+    )
+    .await;
+    assert_eq!(fixed.status, StatusCode::OK, "{}", fixed.text);
+    assert_eq!(fixed.body["members"], 0);
+    assert_eq!(
+        fixed.body["rows"][0]["excluded_reason"],
+        "no_calculable_score"
+    );
+}
+
+/// Ativo de fora nunca aparece em `items` do plano: só os membros que já
+/// estão na carteira recebem; os de fora vão para `study`, sem valor.
+async fn an_outsider_never_receives_money(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = holder(db, dir, "cesta-plano@prumo.test").await;
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    let held: Vec<String> = portfolio.body["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_owned())
+        .collect();
+    let plan = post(
+        &app.router,
+        "/api/v1/plans",
+        json!({ "amount": 2000, "strategy": { "kind": "basket", "objective_id": id,
+                "classes": [{ "asset_class": "br_reits", "share": "100" }] } }),
+    )
+    .await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    informs_only(&plan.text);
+    let items = plan.body["items"].as_array().unwrap();
+    assert!(!items.is_empty(), "{}", plan.text);
+    let study = symbols(&plan.body["study"]);
+    assert!(!study.is_empty());
+    assert!(!study.contains(&"KNRI11".to_owned()));
+    for item in items {
+        assert!(held.contains(&item["asset_id"].as_str().unwrap().to_owned()));
+        assert!(!study.contains(&item["symbol"].as_str().unwrap_or_default().to_owned()));
+    }
+    for s in plan.body["study"].as_array().unwrap() {
+        assert_eq!(s["needs_study"], true);
+        assert!(s.get("value").is_none() && s.get("quantity").is_none());
+    }
+    assert_eq!(plan.body["strategy"]["kind"], "basket");
+    let members: Vec<String> = plan.body["strategy"]["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_owned())
+        .collect();
+    assert!(members.contains(&"KNRI11".to_owned()));
+    assert!(study.iter().all(|s| members.contains(s)));
+
+    // O aporte registrado com a cesta guarda os membros do dia.
+    let knri = held
+        .iter()
+        .find(|id| find(&portfolio.body["assets"], "id", id)["symbol"] == "KNRI11")
+        .unwrap();
+    let recorded = post(
+        &app.router,
+        "/api/v1/contributions",
+        json!({ "amount": 142, "items": [{ "asset_id": knri, "quantity": 1, "unit_price": 142 }],
+                "strategy": { "kind": "basket", "objective_id": id,
+                              "classes": [{ "asset_class": "br_reits", "share": "100" }] } }),
+    )
+    .await;
+    assert_eq!(recorded.status, StatusCode::CREATED, "{}", recorded.text);
+    let history = get(&app.router, "/api/v1/contributions").await;
+    let kept = find(&history.body, "id", recorded.body["id"].as_str().unwrap());
+    assert_eq!(kept["strategy"]["kind"], "basket");
+    assert!(kept["strategy"]["symbols"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("AAAA11")));
+    // A escolha da cesta guarda as classes.
+    let chosen = put(
+        &app.router,
+        &format!("/api/v1/objectives/{id}/strategy"),
+        json!({ "kind": "basket", "classes": [{ "asset_class": "br_reits", "share": 100 }] }),
+    )
+    .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+}
+
+/// O caminho (c) ao lado dos outros: o cenário conta os membros de fora, a
+/// compra só tem ativos da carteira.
+async fn the_basket_path(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = holder(db, dir, "cesta-caminho@prumo.test").await;
+    let reply = get(
+        &app.router,
+        &format!("/api/v1/objectives/{id}/strategies?basket=br_reits%3A100"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    informs_only(&reply.text);
+    let strategies = reply.body["strategies"].as_array().unwrap();
+    let basket = strategies.iter().find(|s| s["kind"] == "basket").unwrap();
+    assert_eq!(basket["custom"], true);
+    let entry = &basket["basket"];
+    assert_eq!(entry["in_portfolio"], 1, "{entry}");
+    assert_eq!(entry["outside"], 4);
+    assert_eq!(entry["classes"][0]["asset_class"], "br_reits");
+    assert_eq!(entry["classes"][0]["members"].as_array().unwrap().len(), 5);
+    let buys = symbols(&basket["buys"]);
+    assert_eq!(buys, vec!["KNRI11".to_owned()]);
+    assert!(strategies
+        .iter()
+        .filter(|s| s["kind"] != "basket")
+        .all(|s| s["basket"].is_null()));
+    let bad = get(
+        &app.router,
+        &format!("/api/v1/objectives/{id}/strategies?basket=br_reits%3A60"),
+    )
+    .await;
+    assert_eq!(bad.body["code"], "shares_must_sum_100");
+}
+
+/// "Seus critérios" no Rastreador: a tabela abre pelo ticker, o título é a
+/// contagem, e os mínimos e a ordem só valem quando a pessoa pede.
+async fn your_criteria_in_the_screener(db: &Database, dir: &tempfile_dir::Dir) {
+    let app = person(db, dir, "cesta-rastreador@prumo.test").await;
+    let all = post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({ "criteria": { "universe": "funds" } }),
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text);
+    informs_only(&all.text);
+    let order = symbols(&all.body["rows"]);
+    let mut sorted = order.clone();
+    sorted.sort();
+    assert_eq!(order, sorted, "pelo ticker");
+    assert_eq!(all.body["total"], 8);
+    assert_eq!(all.body["facets"]["universe"], 8);
+    assert!(all.body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["criteria"].is_object()));
+
+    let min = post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({ "criteria": { "universe": "funds", "adherence_min": 60, "coverage_min": 50 },
+                "page": 1, "page_size": 2 }),
+    )
+    .await;
+    assert_eq!(min.status, StatusCode::OK, "{}", min.text);
+    // Fora: EEEE11 (0%), GGGG11 (sem dado) e CCCC11 (metade).
+    assert_eq!(min.body["total"], 5, "{}", min.text);
+    assert_eq!(symbols(&min.body["rows"]), vec!["AAAA11", "BBBB11"]);
+    assert_eq!(min.body["facets"]["universe"], 8);
+
+    let by = post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({ "criteria": { "universe": "funds", "sort": "criteria", "direction": "asc" } }),
+    )
+    .await;
+    assert_eq!(by.status, StatusCode::OK, "{}", by.text);
+    assert_eq!(by.body["rows"][0]["symbol"], "EEEE11");
+    assert_eq!(by.body["total"], 8);
+
+    let wrong = post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({ "criteria": { "universe": "funds", "adherence_min": 101 } }),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Os números da cesta são da pessoa, e mudam a caminhada.
+async fn the_basket_settings(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, _) = holder(db, dir, "cesta-numeros@prumo.test").await;
+    let first = get(&app.router, "/api/v1/settings/strategy").await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.text);
+    assert_eq!(
+        first.body,
+        json!({ "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 })
+    );
+    let saved = put(
+        &app.router,
+        "/api/v1/settings/strategy",
+        json!({ "basket_size": 4, "min_liquidity": "2100000", "max_per_segment": 1 }),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    assert_eq!(saved.body["basket_size"], 4);
+    let again = get(&app.router, "/api/v1/settings/strategy").await;
+    assert_eq!(again.body, saved.body);
+    // Com 2,1 milhões, os de 2 milhões saem; um por segmento: DDDD11 (mais
+    // líquido) fica com "Recebiveis" e BBBB11 sairia pelo segmento.
+    let ruler = get(&app.router, "/api/v1/strategies/candidates?class=br_reits").await;
+    let rows = &ruler.body["rows"];
+    assert_eq!(ruler.body["members"], 3, "{rows}");
+    assert_eq!(ruler.body["incomplete"], false);
+    assert_eq!(row(rows, "BBBB11")["excluded_reason"], "low_liquidity");
+    assert_eq!(row(rows, "DDDD11")["selected"], true);
+    let loose = put(
+        &app.router,
+        "/api/v1/settings/strategy",
+        json!({ "basket_size": 4, "min_liquidity": 2000000, "max_per_segment": 1 }),
+    )
+    .await;
+    assert_eq!(loose.status, StatusCode::OK, "{}", loose.text);
+    let ruler = get(&app.router, "/api/v1/strategies/candidates?class=br_reits").await;
+    let rows = &ruler.body["rows"];
+    assert_eq!(ruler.body["members"], 4, "{rows}");
+    assert_eq!(row(rows, "BBBB11")["status"], "skipped");
+    assert_eq!(
+        row(rows, "BBBB11")["skipped_reason"],
+        json!({ "code": "segment_full", "segment": "Papel · Recebiveis" })
+    );
+    assert_eq!(row(rows, "CCCC11")["selected"], true);
+    for bad in [
+        json!({ "basket_size": 11, "min_liquidity": 0, "max_per_segment": 2 }),
+        json!({ "basket_size": 5, "min_liquidity": -1, "max_per_segment": 2 }),
+        json!({ "basket_size": 5, "min_liquidity": "0.001", "max_per_segment": 2 }),
+        json!({ "basket_size": 5, "min_liquidity": 0, "max_per_segment": 0 }),
+        json!({ "basket_size": 5, "min_liquidity": 0 }),
+        json!({ "basket_size": 5, "min_liquidity": 0, "max_per_segment": 2, "top": 1 }),
+    ] {
+        let reply = put(&app.router, "/api/v1/settings/strategy", bad.clone()).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}
+
+/// A ficha "Seus critérios" de qualquer ativo, na B3 e nos EUA.
+async fn the_criteria_sheets(db: &Database, dir: &tempfile_dir::Dir) {
+    let app = person(db, dir, "cesta-ficha@prumo.test").await;
+    let fund = get(&app.router, "/api/v1/market/assets/bbbb11/criteria").await;
+    assert_eq!(fund.status, StatusCode::OK, "{}", fund.text);
+    assert_eq!(fund.body["symbol"], "BBBB11");
+    assert_eq!(fund.body["criteria"]["scale"], "real_estate");
+    assert_eq!(fund.body["criteria"]["no"], 1);
+    assert!(fund.body["manual_questions"].as_u64().unwrap() > 0);
+    let unknown = get(&app.router, "/api/v1/market/assets/ZZZZ11/criteria").await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    let us = get(&app.router, "/api/v1/market/us/FAKE/criteria").await;
+    assert_eq!(us.status, StatusCode::OK, "{}", us.text);
+    assert_eq!(us.body["market"], "us");
+    assert_eq!(us.body["asset_class"], "intl_stocks");
+    assert_eq!(us.body["needs_study"], true);
+    assert_eq!(us.body["criteria"]["scale"], "stocks");
+    let reit = get(
+        &app.router,
+        "/api/v1/market/us/FAKE/criteria?class=us_reits",
+    )
+    .await;
+    assert_eq!(reit.body["criteria"]["scale"], "real_estate");
+    let wrong = get(
+        &app.router,
+        "/api/v1/market/us/FAKE/criteria?class=br_reits",
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A versão anterior não conhece `strategy_settings` nem os símbolos da
+/// cesta: as consultas dela (copiadas como estavam) continuam valendo sobre o
+/// banco da `0060`, e apagar a pessoa leva os números da cesta junto.
+async fn the_previous_version_runs_on_the_new_database(
+    db: &Database,
+    dir: &tempfile_dir::Dir,
+    pool: &sqlx::PgPool,
+) {
+    let email = "cesta-versao-anterior@prumo.test";
+    let (app, _) = holder(db, dir, email).await;
+    put(
+        &app.router,
+        "/api/v1/settings/strategy",
+        json!({ "basket_size": 4, "min_liquidity": 0, "max_per_segment": 2 }),
+    )
+    .await;
+    let user = db.store.ensure_user(email).await.unwrap();
+
+    // O `strategy_params` que a versão anterior lê, com o struct dela.
+    #[derive(serde::Deserialize, Default)]
+    struct ShareJson {
+        asset_class: String,
+        #[allow(dead_code)]
+        share: Decimal,
+    }
+    #[derive(serde::Deserialize, Default)]
+    struct ParamsJson {
+        #[serde(default)]
+        classes: Vec<ShareJson>,
+    }
+    let params: Vec<(Option<String>, Option<Value>)> = sqlx::query_as(
+        "select strategy_kind, strategy_params from contributions where strategy_kind = 'basket'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(!params.is_empty());
+    for (kind, value) in params {
+        assert_eq!(kind.as_deref(), Some("basket"));
+        let parsed: ParamsJson =
+            serde_json::from_value(value.unwrap_or(Value::Null)).unwrap_or_default();
+        assert_eq!(parsed.classes[0].asset_class, "br_reits");
+    }
+    // O Rastreador da versão anterior: as colunas de sempre.
+    let (count,): (i64,) =
+        sqlx::query_as("select count(*) from market_screen where kind = any($1)")
+            .bind(vec!["fund".to_owned()])
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 8);
+    // Apagar a pessoa (como sempre): os números da cesta vão junto.
+    let (before,): (i64,) =
+        sqlx::query_as("select count(*) from strategy_settings where user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(before, 1);
+    sqlx::query("delete from users where id = $1")
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (after,): (i64,) =
+        sqlx::query_as("select count(*) from strategy_settings where user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(after, 0);
+}

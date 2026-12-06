@@ -9,6 +9,7 @@ mod auto_answers;
 mod b3_import;
 mod cash;
 mod compare;
+mod criteria;
 pub mod dto;
 mod fund_properties;
 mod fundamentals;
@@ -358,6 +359,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route("/auto-answers/adopt", post(auto_answers::adopt))
         .route("/plans", post(handlers::plan))
         .route("/plans/paths", post(strategy::paths))
+        .route("/strategies/candidates", get(criteria::candidates))
+        .route(
+            "/settings/strategy",
+            get(criteria::settings).put(criteria::save_settings),
+        )
         .route(
             "/contributions",
             get(handlers::contributions).post(handlers::record_contribution),
@@ -408,6 +414,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             get(market::fundamentals),
         )
         .route("/market/us/{symbol}", get(us_fundamentals::asset))
+        .route(
+            "/market/assets/{symbol}/criteria",
+            get(criteria::asset_criteria),
+        )
+        .route("/market/us/{symbol}/criteria", get(criteria::us_criteria))
         .route("/market/follows", get(market::follows))
         .route("/study-list", get(study_list::list).post(study_list::add))
         .route(

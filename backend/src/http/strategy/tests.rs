@@ -60,13 +60,24 @@ fn shares_are_checked() {
         share(AssetClass::BrStocks, dec!(41.67))
     ])
     .is_ok());
-    let basket = StrategyRequest {
+    // A cesta pede as classes, como o direcionado, e sai sem membros (quem
+    // faz a conta a monta com o dado de agora).
+    let basket = |classes| StrategyRequest {
         kind: StrategyKind::Basket,
-        classes: None,
+        classes,
         objective_id: None,
     };
     assert_eq!(
-        checked_strategy(Some(basket)).unwrap_err().code,
-        "strategy_unavailable"
+        checked_strategy(Some(basket(None))).unwrap_err().code,
+        "strategy_class_required"
     );
+    let (Strategy::Basket(mix), _) = checked_strategy(Some(basket(Some(vec![share(
+        AssetClass::BrReits,
+        dec!(100),
+    )]))))
+    .unwrap() else {
+        panic!("cesta");
+    };
+    assert_eq!(mix.shares.len(), 1);
+    assert!(mix.members.is_empty() && mix.symbols.is_empty());
 }
