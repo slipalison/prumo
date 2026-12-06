@@ -21,7 +21,7 @@ use crate::domain::strategy::{ClassShare, Strategy};
 pub enum StrategyKind {
     Balanced,
     Directed,
-    /// A cesta (fase 2): o banco já aceita, a API ainda recusa.
+    /// A cesta pelos seus critérios (fase 2): o servidor monta os membros.
     Basket,
 }
 
