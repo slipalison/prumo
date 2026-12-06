@@ -1,5 +1,6 @@
 import type { AssetClass } from "./types";
 import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
+import type { WireBasket } from "./basketWire";
 import type { GoalVerdict, StoredStrategy, StrategyCurvePoint, StrategySensitivityRow } from "./strategyTypes";
 
 /*
@@ -115,6 +116,8 @@ export type ServerStrategyEntry = ServerStrategy & {
   curve: StrategyCurvePoint[];
   /** Os avisos do plano daquele caminho (o mesmo formato de `notices` do `POST /plans`). */
   notices: unknown[];
+  /** Só na cesta (frente H): os membros por classe (contrato da H-back); `null` nos outros. */
+  basket?: WireBasket | null;
 };
 
 export type ServerMark = {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useChooseStrategy, useClearStrategy } from "../../api/strategyQueries";
-import type { GoalEffect, StrategiesResponse, StrategyClassShare, StrategyEntry } from "../../api/strategyTypes";
+import type { BasketClassMembers, GoalEffect, StrategiesResponse, StrategyClassShare, StrategyEntry } from "../../api/strategyTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
@@ -12,6 +12,8 @@ import { cx } from "../../lib/cx";
 import { formatPercent, joinNames } from "../../lib/format";
 import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { jumpTo } from "../../lib/jumpTo";
+import { BASKET_ANCHOR, boardClassesLine, boardOutsideLine } from "./basketStory";
 import { ClassShareChips, type ShareClass } from "./ClassShareChips";
 import { COPY } from "./strategyCopy";
 import {
@@ -98,7 +100,7 @@ function useColumns(data: StrategiesResponse): Column[] {
       const effect = effectOf(e);
       if (!effect) return { top: dash };
       if (effect.needs_selling_after.length > 0) return { top: "não volta sem vender" };
-      const outside = e.params.kind === "directed" ? `fora de ${joinNames(e.params.classes.map((c) => pathNameOfClass(c)))}` : undefined;
+      const outside = e.params.kind === "balanced" ? undefined : `fora de ${joinNames(e.params.classes.map((c) => pathNameOfClass(c)))}`;
       return { top: money.brl(effect.back_to_target_after), bottom: outside };
     },
     sort: (e) => effectOf(e)?.back_to_target_after ?? null,
@@ -345,6 +347,7 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                         onde o Aportar poria: {joinNames(entry.receiving_classes.map((c) => CLASS_META[c].label))}
                       </span>
                     )}
+                    {entry.basket && entry.basket.length > 0 && <BasketNote basket={entry.basket} />}
                     {chosen && (
                       <span className="paths-table__chosen">
                         <IconCheck width={14} height={14} aria-hidden="true" /> {COPY.board.chosenNote}
@@ -415,6 +418,22 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
 }
 
 /** Montar um direcionado com mais de uma classe: à vista, embaixo do quadro. */
+/** A célula do nome da cesta: os membros por classe e quantos estão fora, com a âncora da visão 7. */
+function BasketNote({ basket }: Readonly<{ basket: BasketClassMembers[] }>) {
+  const outside = boardOutsideLine(basket);
+  return (
+    <>
+      <span className="paths-table__note">{boardClassesLine(basket)}</span>
+      <span className="paths-table__note">
+        {outside}{" "}
+        <button type="button" className="link-btn" onClick={() => jumpTo(BASKET_ANCHOR)}>
+          Ver a cesta ↓
+        </button>
+      </span>
+    </>
+  );
+}
+
 function MixBuilder({ classes, mix, onMix }: Readonly<{ classes: ShareClass[]; mix: StrategyClassShare[] | null; onMix: (mix: StrategyClassShare[] | null) => void }>) {
   const [draft, setDraft] = useState<StrategyClassShare[]>(mix ?? []);
   const problem = sharesProblem(draft, "board");

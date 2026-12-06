@@ -3,15 +3,20 @@ import { errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
 import type { Criteria, Facet, Indicator, MarketRow, SavedScreen, Universe } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { HowToRead } from "../../components/HowToRead";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
+import { navigate } from "../../lib/route";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useViewChoice } from "../../lib/viewChoice";
+import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
+import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "./CriteriaParts";
+import { CRITERIA_HOW, SCREEN_NOTICE, screenerYours } from "./criteriaStory";
 import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
 import { assetPath, criterionUnit, INDICATOR, INDICATORS, KIND_LABEL, LIST_LABEL, marked, UNIVERSE_LABEL } from "./marketText";
@@ -208,6 +213,8 @@ type TableProps = {
   sort: Sort;
   direction: "asc" | "desc";
   onSort: (key: Sort) => void;
+  /** Abre a folha "De onde vem" de um papel. */
+  onOpen: (symbol: string) => void;
   /** Critério ou ordem mudou e a tabela nova ainda não chegou: a de agora fica um tom abaixo. */
   refreshing: boolean;
 };
@@ -222,10 +229,11 @@ function SortHeader({
   label,
   title,
   term,
+  sub,
   active,
   direction,
   onClick,
-}: Readonly<{ label: string; title: string; term?: string; active: boolean; direction: "asc" | "desc"; onClick: () => void }>) {
+}: Readonly<{ label: string; title: string; term?: string; sub?: string; active: boolean; direction: "asc" | "desc"; onClick: () => void }>) {
   const arrow = (
     <span aria-hidden="true" className="market-sort__arrow">
       {sortArrow(active, direction)}
@@ -247,6 +255,7 @@ function SortHeader({
       <button type="button" className="market-sort__button" aria-label={title} onClick={onClick}>
         {arrow}
       </button>
+      {sub && <span className="market-sort__sub">{sub}</span>}
     </span>
   );
 }
@@ -260,6 +269,36 @@ function sortArrow(active: boolean, direction: "asc" | "desc"): string {
 function sortState(active: boolean, direction: "asc" | "desc"): "ascending" | "descending" | "none" {
   if (!active) return "none";
   return direction === "asc" ? "ascending" : "descending";
+}
+
+/**
+ * A coluna Seus critérios, a última (telas-f2-h § 3): o resumo da evidência
+ * fecha a linha. Ordena só quando a pessoa toca no cabeçalho.
+ */
+function criteriaColumn(sort: Sort, direction: "asc" | "desc", onSort: (key: Sort) => void, onOpen: (symbol: string) => void): DataColumn<MarketRow> {
+  return {
+    key: "criteria",
+    label: "Seus critérios",
+    align: "end",
+    header: (
+      <SortHeader
+        label="Seus critérios"
+        sub="parte calculável"
+        title="Ordenar por Seus critérios (aderência)"
+        term="parte-calculavel"
+        active={sort === "criteria"}
+        direction={direction}
+        onClick={() => onSort("criteria")}
+      />
+    ),
+    sort: sortState(sort === "criteria", direction),
+    cell: (row) =>
+      row.criteria ? (
+        <CriteriaCell criteria={row.criteria} symbol={row.symbol} onOpen={() => onOpen(row.symbol)} />
+      ) : (
+        <span className="criteria-cell__counts">nenhuma pergunta ligada</span>
+      ),
+  };
 }
 
 /** As colunas da tabela do rastreador, todas ordenáveis (o cabeçalho é um botão). */
@@ -321,11 +360,14 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
 }
 
 /** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, direction, onSort, refreshing }: Readonly<TableProps>) {
+function ScreenTable({ universe, rows, sort, direction, onSort, onOpen, refreshing }: Readonly<TableProps>) {
+  // Servidor de antes da coluna: as linhas vêm sem `criteria`, e a coluna não aparece.
+  const withCriteria = rows.some((row) => row.criteria !== undefined);
+  const columns = screenColumns(universe, sort, direction, onSort);
   return (
     <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
-      columns={screenColumns(universe, sort, direction, onSort)}
+      columns={withCriteria ? [...columns, criteriaColumn(sort, direction, onSort, onOpen)] : columns}
       rows={rows}
       rowKey={(row) => row.symbol}
       className={refreshing ? "market-table is-refreshing" : "market-table"}
@@ -351,6 +393,9 @@ export function ScreenerScreen() {
   const update = (patch: Partial<Choice>) => setChoice((current) => ({ ...current, ...patch }));
   const criteriaTerms = marked(filterOrder(universe));
   const title = data ? screenerTitle(data.total, data.facets.universe, universe, applied) : `Rastreador de ${UNIVERSE_LABEL[universe].plural}`;
+  const [opened, setOpened] = useState<CriteriaTarget | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const yours = data ? screenerYours(data.rows) : null;
 
   return (
     <Page className="market">
@@ -360,8 +405,8 @@ export function ScreenerScreen() {
         info={
           <>
             Todas as ações e FIIs negociados na B3 nos últimos pregões, com os indicadores que o Prumo calcula dos balanços da CVM, dos proventos que a B3
-            lista e do fechamento de cada pregão. Os filtros são critérios seus: o Prumo não escolhe, não ordena por “melhor” e não recomenda. Indicador que
-            não existe para o papel aparece como “—”, com o motivo, e só entra no filtro se você marcar.
+            lista e do fechamento de cada pregão. Os filtros são critérios seus: o Prumo não escolhe por você nem monta lista pronta, e a ordem é a que
+            você escolher. Indicador que não existe para o papel aparece como “—”, com o motivo, e só entra no filtro se você marcar.
           </>
         }
         infoLabel="Sobre o rastreador"
@@ -414,6 +459,7 @@ export function ScreenerScreen() {
               Limpar os critérios
             </button>
           </div>
+          <ScaleFilter choice={choice} onChange={update} />
           <SavedBar
             universe={universe}
             current={criteria}
@@ -429,11 +475,14 @@ export function ScreenerScreen() {
         subtitle={screenerSubtitle(data?.as_of ?? null)}
         info={
           data?.computed_at
-            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim.`
-            : "A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim."
+            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim. ${CRITERIA_HOW.tableInfo}`
+            : `A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim. ${CRITERIA_HOW.tableInfo}`
         }
         infoLabel="Como ler a tabela"
       >
+        <p className="criteria-note" role="note">
+          {SCREEN_NOTICE}
+        </p>
         {screen.isPending && <Skeleton height={240} />}
         {screen.isError && (
           <p className="form-error" role="alert">
@@ -451,11 +500,82 @@ export function ScreenerScreen() {
             direction={choice.direction}
             refreshing={criteria !== applied || screen.isPlaceholderData}
             onSort={(key) =>
-              update(choice.sort === key ? { direction: choice.direction === "asc" ? "desc" : "asc" } : { sort: key, direction: "asc" })
+              update(choice.sort === key ? { direction: choice.direction === "asc" ? "desc" : "asc" } : { sort: key, direction: firstDirection(key) })
             }
+            onOpen={(symbol) => setOpened({ symbol, market: "b3" })}
           />
         )}
+        <HowToRead measures={CRITERIA_HOW.measures} scale={CRITERIA_HOW.scale} yours={yours ?? undefined} />
       </Panel>
+      <CriteriaSheet
+        target={opened}
+        onClose={() => setOpened(null)}
+        onAdd={(symbol) => {
+          setOpened(null);
+          setAdding(symbol);
+        }}
+      />
+      <AddAssetSheet
+        open={adding !== null}
+        initialClass={universe === "funds" ? "br_reits" : "br_stocks"}
+        initialSymbol={adding ?? undefined}
+        onClose={() => setAdding(null)}
+        onCreated={() => {
+          setAdding(null);
+          navigate("carteira");
+        }}
+      />
     </Page>
+  );
+}
+
+/** Seus critérios abre do maior para o menor no primeiro toque (o sem dado vai para o fim nos dois sentidos); o resto, do menor. */
+function firstDirection(key: Sort): "asc" | "desc" {
+  return key === "criteria" ? "desc" : "asc";
+}
+
+type ScaleFilterProps = { choice: Choice; onChange: (patch: Partial<Choice>) => void };
+
+/**
+ * O grupo "Pelas suas perguntas (parte calculável)" do filtro: aderência e
+ * cobertura mínimas, vazias por padrão (telas-f2-h § 3). Vão no filtro guardado,
+ * como os outros critérios.
+ */
+function ScaleFilter({ choice, onChange }: Readonly<ScaleFilterProps>) {
+  const ids = { adherence: useId(), coverage: useId() };
+  return (
+    <fieldset className="market-scale">
+      <legend className="field__label">
+        Pelas suas perguntas (<Term id="parte-calculavel">parte calculável</Term>)
+      </legend>
+      <div className="market-scale__fields">
+        <div className="field">
+          <label htmlFor={ids.adherence} className="field__label">
+            Aderência mínima (%)
+          </label>
+          <input
+            id={ids.adherence}
+            className="text-input"
+            inputMode="decimal"
+            placeholder="vazio: sem corte"
+            value={choice.adherenceMin}
+            onChange={(event) => onChange({ adherenceMin: event.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={ids.coverage} className="field__label">
+            Cobertura mínima (%)
+          </label>
+          <input
+            id={ids.coverage}
+            className="text-input"
+            inputMode="decimal"
+            placeholder="vazio: sem corte"
+            value={choice.coverageMin}
+            onChange={(event) => onChange({ coverageMin: event.target.value })}
+          />
+        </div>
+      </div>
+    </fieldset>
   );
 }

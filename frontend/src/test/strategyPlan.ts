@@ -2,6 +2,8 @@ import type { Objective } from "../api/objectivesTypes";
 import type { PathPlans } from "../api/strategy";
 import type { ObjectiveEffect, PlanGoalEffect, StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
 import { ASSET_CLASSES, type Asset, type AssetClass, type Contribution, type Plan, type PlanClass, type PlanItem } from "../api/types";
+import { candidatesPage, studyOf } from "./basketFake";
+import { basketSeeds, basketSettings } from "./basketHandlers";
 import { addMonths } from "./strategyFake";
 
 /*
@@ -175,16 +177,34 @@ export function objectiveEffects(plan: Plan, objectives: readonly Objective[], m
     });
 }
 
+/**
+ * A cesta no plano (proposta § 4.3.4, passo 6): só os membros que já estão na
+ * carteira recebem, divididos como no direcionado; os de fora vão para
+ * `study`, sem valor. A cesta é a da régua falsa (test/basketFake.ts).
+ */
+function basketPlan(base: Plan, strategy: Extract<StrategyChoice, { kind: "basket" }>, assets: readonly PlanAsset[]): Plan {
+  const rows = strategy.classes.flatMap((part) => candidatesPage(part.asset_class, basketSeeds(part.asset_class), basketSettings(), null, false).rows);
+  const inside = new Set(rows.filter((r) => r.selected && r.in_portfolio).map((r) => r.symbol));
+  const plan = directedPlan(base, { kind: "directed", classes: strategy.classes }, assets.filter((a) => inside.has(a.symbol ?? "")));
+  return { ...plan, study: studyOf(rows) };
+}
+
+function strategyPlan(base: Plan, strategy: StrategyChoice | undefined, assets: readonly PlanAsset[]): Plan {
+  if (strategy?.kind === "directed") return directedPlan(base, strategy, assets);
+  if (strategy?.kind === "basket") return basketPlan(base, strategy, assets);
+  return base;
+}
+
 /** O plano do banco falso com o caminho pedido, a distância e o efeito nos objetivos. */
 export function planWithStrategy(base: Plan, strategy: StrategyChoice | undefined, assets: readonly PlanAsset[], objectives: readonly Objective[]): Plan {
-  const plan = strategy?.kind === "directed" ? directedPlan(base, strategy, assets) : base;
+  const plan = strategyPlan(base, strategy, assets);
   const effects = objectiveEffects(plan, objectives);
   const chosen = strategy?.objective_id;
   return {
     ...plan,
     // O eco do servidor: a estratégia normalizada, com `classes` vazio no balanceado.
     strategy: strategy
-      ? { kind: strategy.kind, classes: strategy.kind === "directed" ? strategy.classes : [], objective_id: strategy.objective_id ?? null }
+      ? { kind: strategy.kind, classes: strategy.kind === "balanced" ? [] : strategy.classes, objective_id: strategy.objective_id ?? null }
       : null,
     goal_effect: planGoalEffect(plan, strategy ?? null),
     objective_effects: chosen ? [...effects.filter((e) => e.objective_id === chosen), ...effects.filter((e) => e.objective_id !== chosen)] : effects,
@@ -255,7 +275,7 @@ export function contributionStrategyOf(
   return {
     strategy: {
       kind: strategy.kind,
-      classes: strategy.kind === "directed" ? strategy.classes : [],
+      classes: strategy.kind === "balanced" ? [] : strategy.classes,
       objective_id: strategy.objective_id ?? null,
       goal_distance_before: distanceOf(plan.classes, "percent_before"),
       goal_distance_after: distanceOf(after, "percent_after"),

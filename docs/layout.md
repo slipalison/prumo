@@ -1706,3 +1706,27 @@ console. A captura de página inteira de Estratégias mostra o trilho da
 navegação só no topo: ele é `sticky` com `100dvh`, e a captura não rola.
 Rolado até o fim da página, o trilho está inteiro na tela (topo a 0 px,
 868 px de altura numa janela de 900).
+
+## 27. Metas, fase 2, frente H-front: a cesta pelos seus critérios
+
+Medido na demonstração (`vite --mode demo`, Chromium sem janela, Playwright),
+a 1440 e a 390 px, claro e escuro: Estratégias (visão 7 e a linha da cesta no
+quadro), Aportar com a cesta e Para estudar, Rastreador com a coluna Seus
+critérios e a Página do ativo da B3 (FAKE11) e dos EUA (ACME), mais os
+cenários `?cenario=cesta-vazia`, `cesta-carteira`, `sem-lista` e
+`sec-desligada`. Rolagem lateral 0 em todas; nenhum erro novo no console.
+
+- **Tabela da cesta a 1440**: oito colunas (Respostas e aderência juntas). O
+  intervalo da nota completa cabe em duas linhas; antes, com nove colunas,
+  quebrava em três.
+- **Para estudar a 1440**: duas colunas de membros (mínimo 30 rem cada); com
+  onze membros a lista caiu de cerca de 4.000 para 1.850 px. A 390, uma
+  coluna.
+- **Rastreador**: a coluna Seus critérios é a última, com largura máxima de
+  9,5 rem para a contagem; a tabela continua rolando dentro do próprio
+  contêiner, como antes, e a página não rola de lado.
+- **Cesta a 390**: cada linha empilha numa coluna, rótulo à esquerda e valor
+  à direita; o membro de fora leva o aviso inteiro logo abaixo, com Estudar e
+  Adicionar à carteira em largura inteira (alvo de 44 px).
+- **Segmentado "Como este aporte entra?" a 390**: "Cesta pelos seus
+  critérios" quebra em três linhas dentro da opção, sem rolagem lateral.

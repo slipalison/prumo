@@ -27,6 +27,8 @@ import { PlanObjectives } from "../objectives/PlanObjectives";
 import { SamePaths } from "./SamePaths";
 import { Onboarding } from "../onboarding/Onboarding";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
+import type { StudyMember } from "../../api/basketTypes";
+import { STUDY_RATE_INTRO } from "../strategy/basketStory";
 import { RateAssetSheet, type RatingTarget } from "../portfolio/RateAssetSheet";
 import { BalancePanel, type BalanceClass } from "./BalancePanel";
 import { ContributionSheet } from "./ContributionSheet";
@@ -148,7 +150,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const [confirming, setConfirming] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [rating, setRating] = useState<RatingTarget>(null);
-  const [adding, setAdding] = useState<AssetClass | null>(null);
+  // O cadastro: a classe e, vindo de "Para estudar", o ticker do membro da cesta.
+  const [adding, setAdding] = useState<{ assetClass: AssetClass; symbol?: string } | null>(null);
   const planMutation = usePlan();
   const contributions = useContributions();
   const objectivesQuery = useObjectives();
@@ -279,7 +282,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const assetActions = {
     onRateAsset: (asset: Asset) => setRating({ asset, intro: ratingIntro(asset) }),
     onEditAsset: (asset: Asset) => setRating({ asset }),
-    onAddAsset: setAdding,
+    onAddAsset: (assetClass: AssetClass) => setAdding({ assetClass }),
+    onAddStudy: (member: StudyMember) => setAdding({ assetClass: member.asset_class, symbol: member.symbol }),
   };
 
   return (
@@ -421,11 +425,14 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
           segue para o checklist; quem já tem nota refaz o plano na hora. */}
       <AddAssetSheet
         open={adding !== null}
-        initialClass={adding ?? undefined}
+        initialClass={adding?.assetClass}
+        initialSymbol={adding?.symbol}
         onClose={() => setAdding(null)}
         onCreated={(asset) => {
+          // De "Para estudar", o cadastro termina na nota (o questionário só existe depois dele).
+          const fromStudy = adding?.symbol !== undefined;
           setAdding(null);
-          if (needsRating(asset)) setRating({ asset, intro: ratingIntro(asset) });
+          if (needsRating(asset)) setRating({ asset, intro: fromStudy ? STUDY_RATE_INTRO : ratingIntro(asset) });
           else if (plan) calculate(plan.amount);
         }}
       />

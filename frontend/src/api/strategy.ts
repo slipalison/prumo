@@ -4,8 +4,12 @@ import { scoped } from "./scope";
 import type { ServerGoalEffect, ServerStrategies } from "./strategyServer";
 import type { StoredStrategy, StrategyClassShare, StrategyParams } from "./strategyTypes";
 
-/** O que muda a conta dos caminhos: o prazo "só para ver" e o sob medida montado na tela. */
-export type StrategiesQuery = { deadline: string | null; mix: StrategyClassShare[] | null };
+/**
+ * O que muda a conta dos caminhos: o prazo "só para ver", o sob medida montado
+ * na tela e as classes da cesta (sem elas, o servidor usa as que servem ao
+ * objetivo).
+ */
+export type StrategiesQuery = { deadline: string | null; mix: StrategyClassShare[] | null; basket?: StrategyClassShare[] | null };
 
 /** `br_reits:60,br_stocks:40`: o sob medida na consulta, na ordem em que foi montado. */
 export function mixParam(mix: readonly StrategyClassShare[]): string {
@@ -16,6 +20,7 @@ function strategiesPath(objectiveId: string, query: StrategiesQuery): string {
   const params = new URLSearchParams();
   if (query.deadline) params.set("deadline", query.deadline);
   if (query.mix && query.mix.length > 0) params.set("mix", mixParam(query.mix));
+  if (query.basket && query.basket.length > 0) params.set("basket", mixParam(query.basket));
   const search = params.toString();
   const suffix = search ? `?${search}` : "";
   return scoped(`/objectives/${encodeURIComponent(objectiveId)}/strategies${suffix}`);

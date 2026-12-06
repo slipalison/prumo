@@ -1,3 +1,4 @@
+import type { RowCriteria } from "./basketTypes";
 import type { AssetFundamentals, Rates } from "./fundamentalsTypes";
 
 /**
@@ -28,7 +29,8 @@ export type Indicator =
   | "vacancy"
   | "net_assets";
 
-export type SortField = "symbol" | "name" | "sector" | "segment";
+/** `adherence`: a coluna Seus critérios, só quando a pessoa toca no cabeçalho (nunca o padrão). */
+export type SortField = "symbol" | "name" | "sector" | "segment" | "criteria";
 
 export type Range = { min?: number | null; max?: number | null };
 
@@ -43,6 +45,9 @@ export type Criteria = {
   /** Ações: segmento da B3; FIIs: o segmento declarado. */
   segments?: string[];
   exclude_judicial_recovery?: boolean;
+  /** Seus critérios: aderência mínima e cobertura mínima, de 0 a 100 (vazios por padrão). */
+  adherence_min?: number | null;
+  coverage_min?: number | null;
   sort?: Indicator | SortField | null;
   direction?: "asc" | "desc";
 };
@@ -64,6 +69,8 @@ export type MarketRow = {
   judicial_recovery: boolean | null;
   followed: boolean;
   in_portfolio: boolean;
+  /** A régua da pessoa (Seus critérios); ausente em servidor de antes dela, `null` sem régua. */
+  criteria?: RowCriteria | null;
 };
 
 export type Facet = { name: string; count: number };

@@ -7,6 +7,7 @@ import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { buildStrategies, exampleModel, type FakeModel } from "../../test/strategyFake";
 import { fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
+import { offending, pageTexts } from "../../test/bannedWords";
 import { allCopy } from "./strategyCopy";
 import * as story from "./strategyStory";
 
@@ -14,50 +15,9 @@ import * as story from "./strategyStory";
  * O Prumo informa, nunca recomenda (proposta § 1.4): nenhum texto das
  * Estratégias e do caminho no Aportar pode mandar comprar, vender ou segurar,
  * prometer retorno ou dizer o que é bom. "Não é recomendação" (o rótulo de
- * estudo) é a única menção permitida, e sai antes da busca.
+ * estudo) é a única menção permitida, e sai antes da busca. A lista vive em
+ * test/bannedWords.ts.
  */
-const BANNED = new RegExp(
-  [
-    "compre",
-    "comprar",
-    "venda",
-    "segure",
-    "recomendad[oa]s?",
-    "recomendaç(ão|ões)",
-    "recomend\\w*",
-    "melhor(es)?",
-    "pior(es)?",
-    "oportunidades?",
-    "vale a pena",
-    "deveria",
-    "você deve",
-    "evite",
-    "carteira ideal",
-    "preço justo",
-    "preço-alvo",
-    "garantid[oa]s?",
-    "vai render",
-    "barat[oa]s?",
-    "car[oa]s?",
-  ]
-    .map((word) => `\\b${word}\\b`)
-    .join("|"),
-  "i",
-);
-
-const ALLOWED = /não é recomendação/gi;
-
-function offending(texts: readonly string[]): string[] {
-  return texts.map((t) => t.replace(ALLOWED, "")).filter((t) => BANNED.test(t));
-}
-
-/** Todo texto visível e o que só o leitor de tela ouve (aria-label, title). */
-function pageTexts(): string[] {
-  const main = document.querySelector("main") ?? document.body;
-  const labels = [...main.querySelectorAll("[aria-label],[title]")].flatMap((el) => [el.getAttribute("aria-label") ?? "", el.getAttribute("title") ?? ""]);
-  return [main.textContent ?? "", ...labels];
-}
-
 async function render(objectives: Objective[], models: FakeModel[]) {
   server.use(...fakeStrategies(models).handlers, ...fakeObjectives(withDeadlines(objectives, models)).handlers);
   renderApp("planejar/estrategias");

@@ -26,6 +26,7 @@ import { SensitivityTable } from "./SensitivityTable";
 import { COPY } from "./strategyCopy";
 import { noticeText, pageSummary, STUDY_LABEL } from "./strategyStory";
 import { YieldSources } from "./YieldSources";
+import { BasketView } from "./BasketView";
 import "./strategy.css";
 
 /** O objetivo do endereço (`?objetivo=<id>`, o atalho "Estratégias deste objetivo"), se ainda está em andamento. */
@@ -87,8 +88,8 @@ export function StrategiesScreen() {
 }
 
 /** O que muda a conta, por objetivo: o prazo "só para ver" (`null` segue o guardado) e o sob medida. */
-type View = { draft: string | null; mix: StrategyClassShare[] | null };
-const FRESH: View = { draft: null, mix: null };
+type View = { draft: string | null; mix: StrategyClassShare[] | null; basket: StrategyClassShare[] | null };
+const FRESH: View = { draft: null, mix: null, basket: null };
 
 function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Objective }>) {
   const money = useMoney();
@@ -102,7 +103,7 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
   const setView = (next: Partial<View>) => setViews((current) => ({ ...current, [objective.id]: { ...(current[objective.id] ?? FRESH), ...next } }));
   const today = currentMonth();
   const saved = objective.target_date;
-  const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix });
+  const strategies = useStrategies(objective.id, { deadline: askedDeadline(view.draft, saved, today), mix: view.mix, basket: view.basket });
   const saveDeadline = useSaveDeadline();
   const data = strategies.data;
   const name = objectiveName(objective);
@@ -186,7 +187,17 @@ function Loaded({ active, first }: Readonly<{ active: Objective[]; first: Object
           <MagneticButton onClick={() => void strategies.refetch()}>Tentar de novo</MagneticButton>
         </GlassCard>
       )}
-      {data && <Views data={data} mix={view.mix} onMix={(mix) => setView({ mix })} name={name} refreshing={strategies.isFetching} />}
+      {data && (
+        <Views
+          data={data}
+          mix={view.mix}
+          onMix={(mix) => setView({ mix })}
+          basket={view.basket}
+          onBasket={(basket) => setView({ basket })}
+          name={name}
+          refreshing={strategies.isFetching}
+        />
+      )}
     </>
   );
 }
@@ -198,11 +209,13 @@ type ViewsProps = {
   data: StrategiesResponse;
   mix: StrategyClassShare[] | null;
   onMix: (mix: StrategyClassShare[] | null) => void;
+  basket: StrategyClassShare[] | null;
+  onBasket: (basket: StrategyClassShare[] | null) => void;
   name: string;
   refreshing: boolean;
 };
 
-function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
+function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonly<ViewsProps>) {
   const money = useMoney();
   const income = data.kind === "monthly_income";
   return (
@@ -239,6 +252,7 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
         </div>
       )}
       <SensitivityTable data={data} />
+      <BasketView key={`cesta-${data.objective_id}`} data={data} shares={basket} onShares={onBasket} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "../api/objectivesTypes";
 import type {
+  BasketClassMembers,
   EtaPair,
   EtaRange,
   RequiredNote,
@@ -78,9 +79,15 @@ export type FakeModel = {
   /** O mês de hoje (`AAAA-MM`) e o dia dos preços. */
   month: string;
   asOf: string;
+  /**
+   * A cesta pelos seus critérios (frente H): os membros por classe. Ausente, o
+   * quadro não tem a linha da cesta (os testes da fase 1 seguem como eram).
+   */
+  basket?: BasketClassMembers[] | null;
 };
 
-export type FakeQuery = { deadline: string | null; mix: StrategyClassShare[] | null };
+/** `basket`: as classes da cesta pedidas na consulta; sem elas, as da cesta do modelo, pela proporção das metas. */
+export type FakeQuery = { deadline: string | null; mix: StrategyClassShare[] | null; basket?: StrategyClassShare[] | null };
 
 const MAX_MONTHS = 1200;
 const MAX_CAPITAL = 1e9;
@@ -205,10 +212,23 @@ function search(reaches: (x: number) => boolean): number | null {
 
 type Path = { params: StrategyParams; id: string; custom: boolean };
 
-function paths(model: FakeModel, mix: StrategyClassShare[] | null): Path[] {
+/** As classes da cesta do modelo, pela proporção das metas (iguais sem meta); a última fecha os 100. */
+export function defaultBasketShares(model: FakeModel): StrategyClassShare[] {
+  const classes = (model.basket ?? []).map((b) => b.asset_class);
+  const targets = classes.map((c) => classOf(model, c)?.target_percent ?? 0);
+  const sum = targets.reduce((s, t) => s + t, 0);
+  const shares = classes.map((c, i) => ({ asset_class: c, share: Math.round((sum > 0 ? (targets[i] ?? 0) / sum : 1 / classes.length) * 10000) / 100 }));
+  const last = shares.at(-1);
+  if (last) last.share = Math.round((100 - shares.slice(0, -1).reduce((s, x) => s + x.share, 0)) * 100) / 100;
+  return shares;
+}
+
+function paths(model: FakeModel, mix: StrategyClassShare[] | null, basket: StrategyClassShare[] | null = null): Path[] {
   const order = ASSET_CLASSES.filter((c) => model.classes.some((k) => k.asset_class === c && (k.value > 0 || k.target_percent > 0)));
   const list: Path[] = [{ params: { kind: "balanced" }, id: "balanced", custom: false }];
   for (const c of order) list.push({ params: { kind: "directed", classes: [{ asset_class: c, share: 100 }] }, id: `directed:${c}`, custom: false });
+  // A cesta depois dos direcionados e antes do sob medida (telas-f2-h § 1.1).
+  if (model.basket) list.push({ params: { kind: "basket", classes: basket && basket.length > 0 ? basket : defaultBasketShares(model) }, id: "basket", custom: false });
   if (mix && mix.length > 1) list.push({ params: { kind: "directed", classes: mix }, id: strategyId({ kind: "directed", classes: mix, custom: true }), custom: true });
   return list;
 }
@@ -234,6 +254,9 @@ function gapOf(model: FakeModel, params: StrategyParams, hasTargets: boolean): S
   if (params.kind === "balanced") return hasTargets ? null : { code: "no_targets" };
   if (model.objective.kind === "class_value" && !params.classes.some((c) => c.asset_class === model.objective.asset_class)) {
     return { code: "not_this_objective" };
+  }
+  if (params.kind === "basket" && params.classes.every((c) => (model.basket?.find((b) => b.asset_class === c.asset_class)?.members ?? 0) === 0)) {
+    return { code: "no_members" };
   }
   const classes = params.classes.map((c) => classOf(model, c.asset_class));
   if (income && classes.every((k) => !k || !k.yield)) return { code: "no_yield" };
@@ -467,6 +490,10 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     top3_income_percent_after: pathAlloc ? top3Income(model, pathAlloc) : null,
     months_after: income && pathAlloc ? monthsOf(model, pathAlloc, false) : null,
     curve,
+    basket:
+      path.params.kind === "basket"
+        ? path.params.classes.map((c) => model.basket?.find((b) => b.asset_class === c.asset_class) ?? { asset_class: c.asset_class, members: 0, outside: 0 })
+        : null,
   };
 }
 
@@ -556,7 +583,7 @@ export function buildStrategies(model: FakeModel, query: FakeQuery): StrategiesR
   const left = deadline ? monthsBetween(model.month, deadline) : null;
   // O prazo guardado que já passou não tem conta (o servidor diz `deadline_passed`).
   const months = left !== null && left > 0 ? left : null;
-  const entries = paths(model, query.mix).map((p) => entryOf(model, p, months, hasTargets));
+  const entries = paths(model, query.mix, query.basket ?? null).map((p) => entryOf(model, p, months, hasTargets));
   const floor = o.income_mode === "floor";
   const today = income ? monthsOf(model, null, false) : null;
   const today12 = income ? monthsOf(model, null, true) : null;
