@@ -449,6 +449,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
                   objectiveId={path.objectiveId}
                   current={path.params}
                   onPick={(params) => changePath({ ...path, params })}
+                  objective={objectiveOf(path.objectiveId)}
+                  board={strategies.data}
                 />
               }
               {...assetActions}

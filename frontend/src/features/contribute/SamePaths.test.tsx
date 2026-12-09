@@ -3,10 +3,14 @@ import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { MASK_BRL } from "../../lib/money";
+import { createMoney, MASK_BRL } from "../../lib/money";
+import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
 import { ADVICE } from "../../test/riskPages";
+import { buildStrategies, exampleModel } from "../../test/strategyFake";
+import { fakeStrategies } from "../../test/strategyHandlers";
+import { headlineMonths, timeDetail, timeMain } from "../strategy/headlineStory";
 
 /*
  * "O mesmo valor em cada caminho", no fim do plano do Aportar (telas-f1 § 3.3):
@@ -138,5 +142,71 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
     expect(screen.queryByRole("table", { name: "Caminhos para o mesmo valor" })).not.toBeInTheDocument();
     // O lugar da tabela não deixa vão: o invólucro vazio some pelo CSS.
     expect(document.querySelector(".plan-compare")?.childElementCount ?? 0).toBe(0);
+  });
+});
+
+describe("Aportar: Valor e Tempo de cada caminho na tabela (revisão do designer, I4)", () => {
+  const money = createMoney(false);
+  /** O real usa espaço que não quebra entre "R$" e o número; aqui, espaço comum para comparar. */
+  const plain = (text: string | null | undefined) => (text ?? "").replaceAll("\u00a0", " ");
+  const NO_QUERY = { deadline: null, mix: null, basket: null };
+
+  async function calculateFor(objectiveId: string) {
+    const rendered = renderApp("aportar");
+    await rendered.user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), objectiveId);
+    await rendered.user.type(screen.getByRole("textbox", { name: "Quanto você vai aportar?" }), "600000");
+    await rendered.user.click(screen.getByRole("button", { name: /Calcular/ }));
+    await screen.findByRole("region", { name: "Resultado do aporte" });
+    return rendered;
+  }
+
+  /** A linha de um caminho, pelo nome do botão. */
+  const rowOf = (table: HTMLElement, name: RegExp) => pick(table, name).closest("tr") as HTMLElement;
+  /** As células de Valor e Tempo (as duas últimas). */
+  const pair = (row: HTMLElement) => within(row).getAllByRole("cell").slice(-2).map((c) => plain(c.textContent));
+
+  it("renda: duas colunas com os nomes da faixa de Estratégias, o número de cada caminho e o Tempo pelo recebido", async () => {
+    // FICTÍCIO: a carteira de exemplo das estratégias, como objetivo de renda.
+    const model = exampleModel({ id: "g-1" });
+    const board = buildStrategies(model, NO_QUERY);
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fakeStrategies([model]).handlers);
+    await calculateFor("g-1");
+    const table = await panel();
+    await waitFor(() => expect(within(table).getAllByRole("columnheader")).toHaveLength(6));
+    expect(within(table).getAllByRole("columnheader").map((h) => plain(h.textContent))).toEqual([
+      "Caminho",
+      "Investido",
+      "Renda a mais por mêsmédia · 12 meses",
+      "Meta da carteira depois",
+      "Capital para a metaà vista, pela previsão dos ativos",
+      "Chega pelo recebidoaportando R$ 1.500,00 por mês",
+    ]);
+    // Pela meta da carteira: o capital do quadro e a duração pelo recebido, com a data dele e a da previsão, com o nome.
+    const balanced = board.strategies.find((e) => e.id === "balanced")?.headline;
+    if (!balanced?.capital) throw new Error("o exemplo precisa fechar a conta pela meta da carteira");
+    const months = timeMain(headlineMonths(balanced, { kind: "monthly_income" }));
+    expect(pair(rowOf(table, /^Pela meta da carteira$/))).toEqual([plain(money.brl(balanced.capital)), `${months}${timeDetail(balanced, { kind: "monthly_income" })}`]);
+    expect(timeDetail(balanced, { kind: "monthly_income" })).toMatch(/^pelo recebido em .+ · previsão dos ativos em /);
+    // A Renda Fixa não paga provento: sem conta, com o motivo, e o Tempo não inventa data (decisão do dono 3).
+    expect(pair(rowOf(table, /^Direcionado a Renda Fixa$/))).toEqual(["Sem contaa classe não paga proventos", "Sem conta"]);
+    // O caminho que o quadro não tem diz isso, em vez de uma célula vazia.
+    expect(pair(rowOf(table, /^Direcionado a Criptomoedas$/))).toEqual(["Sem contafora do quadro de Estratégias", "Sem conta"]);
+    expect(screen.getByText(/Valor e Tempo de cada caminho para Renda mensal \(média\), pelo quadro de Estratégias\./)).toBeInTheDocument();
+  });
+
+  it("patrimônio: Valor e Tempo são iguais em todo caminho, então ficam numa frase do subtítulo, sem as duas colunas", async () => {
+    const model = exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 });
+    server.use(...fakeObjectives([sampleObjective({ id: "o-1" })]).handlers, ...fakeStrategies([model]).handlers);
+    await calculateFor("o-1");
+    const table = await panel();
+    expect(await screen.findByText(/Valor e Tempo são iguais (em todos os caminhos|nos \d+ caminhos com conta): faltam R\$\s[\d.]+,\d{2} e a meta chega em \w{3}\/\d{4}, aportando R\$\s2\.400,00 por mês\./)).toBeInTheDocument();
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
+  });
+
+  it("sem objetivo, a tabela fica como era: nenhum número de Valor e Tempo inventado", async () => {
+    await calculate();
+    const table = await panel();
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
+    expect(screen.queryByText(/Valor e Tempo/)).not.toBeInTheDocument();
   });
 });

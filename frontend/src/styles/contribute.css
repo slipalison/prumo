@@ -1289,6 +1289,28 @@
   white-space: nowrap;
 }
 
+/* Valor e Tempo de cada caminho (revisão do designer, I4): o número na linha
+   dele e, embaixo, menor, o motivo ou a data; a linha menor quebra dentro da
+   coluna em vez de alargá-la. Um bloco só, para a tabela empilhada pôr o
+   rótulo de um lado e o par do outro. */
+.same-paths__cell {
+  display: inline-grid;
+  justify-items: end;
+  gap: calc(var(--space-1) / 2);
+}
+
+.same-paths__figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.same-paths__note {
+  max-inline-size: 16rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: end;
+  white-space: normal;
+}
+
 /* A linha de 40 px da casa: o botão do nome cabe nela sem esticar a linha. */
 .same-paths__table tbody th {
   padding-block: 4px;

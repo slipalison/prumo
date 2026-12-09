@@ -1,11 +1,16 @@
+import type { Objective } from "../../api/objectivesTypes";
 import type { PathPlan } from "../../api/strategy";
 import { usePathPlans } from "../../api/strategyQueries";
-import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
+import { paramsOf, type StrategiesResponse, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Panel } from "../../components/Layout";
 import { Term } from "../../components/Term";
+import type { Money } from "../../lib/money";
+import { objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { timeLabel, valueLabel } from "../strategy/headlineStory";
 import { pathName, sameParams, samePathDistance, samePathsTitle } from "../strategy/strategyStory";
+import { headlineOf, pathCells, pathColumnNotes, samePathsPair, type PathCell } from "./headline";
 
 type SamePathsProps = {
   /** O valor do plano na tela. */
@@ -20,6 +25,9 @@ type SamePathsProps = {
   current: StrategyParams;
   /** Tocar num caminho troca o seletor (e refaz o plano). */
   onPick: (params: StrategyParams) => void;
+  /** O objetivo do aporte e o quadro de Estratégias dele (o mesmo pedido do seletor): Valor e Tempo de cada caminho. */
+  objective?: Objective | null;
+  board?: StrategiesResponse | null;
 };
 
 /** Um caminho que dá para escolher: o plano do servidor e o caminho no formato do seletor. */
@@ -44,6 +52,58 @@ function PathCell({ row, onPick }: Readonly<{ row: Row; onPick: (params: Strateg
   );
 }
 
+/** Valor ou Tempo de um caminho: o número e, embaixo, menor, o motivo ou a data. */
+function HeadlineCell({ cell }: Readonly<{ cell: PathCell }>) {
+  return (
+    <span className="same-paths__cell">
+      <span className="same-paths__figure">{cell.figure}</span>
+      {cell.note && <span className="same-paths__note">{cell.note}</span>}
+    </span>
+  );
+}
+
+/**
+ * As duas colunas de Valor e Tempo, depois da meta da carteira, com os nomes
+ * da faixa de Estratégias e a base de cada uma no cabeçalho.
+ */
+function headlineColumns(board: StrategiesResponse, objective: Objective, money: Money): DataColumn<Row>[] {
+  const notes = pathColumnNotes(objective, board.monthly_contribution, money);
+  const cells = (row: Row) => pathCells(headlineOf(board.strategies, row.params), objective, money);
+  const value = valueLabel(objective);
+  const time = timeLabel(objective);
+  return [
+    {
+      key: "value",
+      label: `${value}, ${notes.value}`,
+      header: (
+        <>
+          {value}
+          <span className="same-paths__basis">{notes.value}</span>
+        </>
+      ),
+      align: "end",
+      cell: (row) => <HeadlineCell cell={cells(row).value} />,
+    },
+    {
+      key: "time",
+      label: `${time}, ${notes.time}`,
+      header: (
+        <>
+          {time}
+          <span className="same-paths__basis">{notes.time}</span>
+        </>
+      ),
+      align: "end",
+      cell: (row) => <HeadlineCell cell={cells(row).time} />,
+    },
+  ];
+}
+
+/** O que o subtítulo acrescenta sobre Valor e Tempo: o par de uma vez só, ou de quem são as duas colunas. */
+function headlineSubtitle(pair: string | null, objective: Objective): string {
+  return pair ?? `Valor e Tempo de cada caminho para ${objectiveName(objective)}, pelo quadro de Estratégias.`;
+}
+
 /**
  * "O mesmo valor em cada caminho" (telas-f1 § 3.3), em largura inteira depois
  * dos avisos e dos objetivos: uma linha por caminho, com quanto é investido, a
@@ -54,7 +114,7 @@ function PathCell({ row, onPick }: Readonly<{ row: Row; onPick: (params: Strateg
  * na carteira recebem. Uma chamada só (`POST /plans/paths`); se ela falha, o
  * painel some e o plano segue inteiro.
  */
-export function SamePaths({ amount, mix, basket, objectiveId, current, onPick }: Readonly<SamePathsProps>) {
+export function SamePaths({ amount, mix, basket, objectiveId, current, onPick, objective = null, board = null }: Readonly<SamePathsProps>) {
   const money = useMoney();
   const query = usePathPlans(amount, { mix, basket, objectiveId });
   const paths = query.data?.paths ?? [];
@@ -81,6 +141,10 @@ export function SamePaths({ amount, mix, basket, objectiveId, current, onPick }:
     },
     { key: "distance", label: "Meta da carteira depois", align: "end", cell: (row) => samePathDistance(row.plan.goal_effect) },
   ];
+  // O quadro é o do objetivo na tela (enquanto o do novo não chega, nenhum número de outro objetivo).
+  const goal = objective && board?.objective_id === objective.id ? { objective, board } : null;
+  const pair = goal ? samePathsPair(goal.board, money) : null;
+  if (goal && !pair) columns.push(...headlineColumns(goal.board, goal.objective, money));
 
   return (
     <Panel
@@ -88,8 +152,8 @@ export function SamePaths({ amount, mix, basket, objectiveId, current, onPick }:
       title={samePathsTitle(amount, paths, money)}
       subtitle={
         <>
-          O plano de cada caminho para o mesmo valor; a renda pela <Term id="media-5-anos">média de até 5 anos</Term> · 12 meses. Tocar
-          no nome de um caminho o escolhe no seletor.
+          O plano de cada caminho para o mesmo valor; a renda pela <Term id="media-5-anos">média de até 5 anos</Term> · 12 meses.
+          {goal && ` ${headlineSubtitle(pair, goal.objective)}`} Tocar no nome de um caminho o escolhe no seletor.
         </>
       }
     >
