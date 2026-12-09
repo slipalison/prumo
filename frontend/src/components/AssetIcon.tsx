@@ -1,6 +1,7 @@
 import { useCallback, useState, type ComponentType } from "react";
 import { iconUrl } from "../api/icons";
 import { useIconIndex } from "../api/iconsQueries";
+import type { IconEntry, IconFit, IconPlate } from "../api/iconsTypes";
 import type { AssetClass } from "../api/types";
 import { classColor } from "../lib/assetClasses";
 import { iconClass, iconKind, initialsOf, type IconKind } from "../lib/assetIcon";
@@ -34,6 +35,68 @@ const GLYPHS: Record<Exclude<IconKind, "initials">, ComponentType<{ className?: 
 };
 
 /**
+ * O logo guardado do ativo, com o encaixe e a placa já resolvidos (sem os
+ * campos, o servidor de antes do encaixe: cobre o círculo, placa clara). O
+ * título do Tesouro não tem ticker: nunca procura logo.
+ */
+function logoOf(kind: IconKind, symbol: string | null | undefined, logos: ReadonlyMap<string, IconEntry> | undefined) {
+  const key = kind === "treasury" ? undefined : symbol?.trim().toUpperCase();
+  const entry = key ? logos?.get(key) : undefined;
+  if (!key || !entry) return null;
+  return { src: iconUrl(key, entry.version), fit: entry.fit ?? "bleed", plate: entry.plate ?? "light" };
+}
+
+type LogoLayerProps = { src: string; fit: IconFit; plate: IconPlate; size: AssetIconSize; priority: boolean };
+
+/**
+ * O logo por cima das iniciais: transparente até o `load`, e some se a imagem
+ * falha (as iniciais ficam). O estado é por URL: um logo novo (outra versão)
+ * tem nova chance depois de um erro.
+ */
+function LogoLayer({ src, fit, plate, size, priority }: Readonly<LogoLayerProps>) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [instant, setInstant] = useState<string | null>(null);
+
+  // A imagem que já estava em cache vem completa no primeiro quadro: aparece
+  // sem o fade (que faria as iniciais piscarem ao voltar para uma tela).
+  const watch = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (!node?.complete || node.naturalWidth === 0) return;
+      setLoaded(src);
+      setInstant(src);
+    },
+    [src],
+  );
+
+  if (failed === src) return null;
+  return (
+    <span
+      className="asset-icon__logo"
+      data-fit={fit}
+      data-plate={fit === "inset" ? plate : undefined}
+      data-loaded={loaded === src ? "" : undefined}
+      data-instant={instant === src ? "" : undefined}
+    >
+      <img
+        ref={watch}
+        className="asset-icon__img"
+        src={src}
+        alt=""
+        width={PIXELS[size]}
+        height={PIXELS[size]}
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
+        decoding="async"
+        draggable={false}
+        onLoad={() => setLoaded(src)}
+        onError={() => setFailed(src)}
+      />
+    </span>
+  );
+}
+
+/**
  * O ícone de um ativo: o logo da empresa ou do fundo quando o servidor tem
  * (vem do domínio do Prumo, nunca de terceiro), e, sem ele, o ícone próprio do
  * Tesouro e da cripto ou as iniciais do ticker na cor da classe.
@@ -53,29 +116,8 @@ export function AssetIcon({ symbol, name, assetClass, treasury, size = "md", pri
   const subject = { symbol, assetClass, treasury };
   const kind = iconKind(subject);
   const tone = iconClass(subject);
-  // O título do Tesouro não tem ticker: nunca procura logo.
-  const key = kind === "treasury" ? undefined : symbol?.trim().toUpperCase();
-  const logo = key ? logos?.get(key) : undefined;
-  const src = key && logo ? iconUrl(key, logo.version) : null;
-
-  // Por URL: um logo novo (outra versão) tem nova chance depois de um erro.
-  const [failed, setFailed] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const [instant, setInstant] = useState<string | null>(null);
-
-  // A imagem que já estava em cache vem completa no primeiro quadro: aparece
-  // sem o fade (que faria as iniciais piscarem ao voltar para uma tela).
-  const watch = useCallback(
-    (node: HTMLImageElement | null) => {
-      if (!node || !src || !node.complete || node.naturalWidth === 0) return;
-      setLoaded(src);
-      setInstant(src);
-    },
-    [src],
-  );
-
+  const logo = logoOf(kind, symbol, logos);
   const Glyph = kind === "initials" ? null : GLYPHS[kind];
-  const fit = logo?.fit ?? "bleed";
   return (
     <span
       className={cx("asset-icon", `asset-icon--${size}`, className)}
@@ -88,30 +130,7 @@ export function AssetIcon({ symbol, name, assetClass, treasury, size = "md", pri
       ) : (
         <span className="asset-icon__initials">{initialsOf(symbol, name)}</span>
       )}
-      {src !== null && failed !== src && (
-        <span
-          className="asset-icon__logo"
-          data-fit={fit}
-          data-plate={fit === "inset" ? (logo?.plate ?? "light") : undefined}
-          data-loaded={loaded === src ? "" : undefined}
-          data-instant={instant === src ? "" : undefined}
-        >
-          <img
-            ref={watch}
-            className="asset-icon__img"
-            src={src}
-            alt=""
-            width={PIXELS[size]}
-            height={PIXELS[size]}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : undefined}
-            decoding="async"
-            draggable={false}
-            onLoad={() => setLoaded(src)}
-            onError={() => setFailed(src)}
-          />
-        </span>
-      )}
+      {logo && <LogoLayer {...logo} size={size} priority={priority} />}
     </span>
   );
 }
