@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import type { AssetClass } from "../../api/types";
+import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useFollows, useFollowToggle } from "../../api/market";
 import type { Follow } from "../../api/marketTypes";
@@ -68,6 +70,12 @@ function FollowSearch() {
   );
 }
 
+/** A classe do seguido, pelo tipo da linha do mercado; fora da tabela, o palpite pelo ticker. */
+function followClass(f: Follow): AssetClass | undefined {
+  if (!f.asset) return undefined;
+  return f.asset.kind === "fund" ? "br_reits" : "br_stocks";
+}
+
 /** As colunas da tabela de seguidos; `onUnfollow` deixa de seguir o ativo da linha. */
 function followColumns(money: Money, onUnfollow: (symbol: string) => void): DataColumn<Follow>[] {
   return [
@@ -76,7 +84,8 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       label: "Ativo",
       rowHeader: true,
       cell: (f) => (
-        <span className="market-asset">
+        <span className="market-asset market-asset--icon">
+          <AssetIcon symbol={f.symbol} name={f.asset?.name ?? f.symbol} assetClass={followClass(f)} size="sm" />
           <a className="market-asset__symbol" href={`#/${assetPath(f.symbol)}`}>
             {f.symbol}
           </a>
