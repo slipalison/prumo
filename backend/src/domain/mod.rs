@@ -41,6 +41,7 @@ pub mod panel;
 pub mod performance;
 pub mod portfolio;
 pub mod price_check;
+pub mod profile;
 pub mod profit;
 pub mod projection;
 pub mod questionnaire;

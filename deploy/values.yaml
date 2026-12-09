@@ -82,6 +82,9 @@ egress:
     port: 443
   - host: query2.finance.yahoo.com
     port: 443
+  # cadastro dos EUA (assetProfile): o cookie que o crumb do Yahoo exige
+  - host: fc.yahoo.com
+    port: 443
   # preco ao vivo: o WebSocket do streamer do Yahoo
   - host: streamer.finance.yahoo.com
     port: 443

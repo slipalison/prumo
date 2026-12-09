@@ -36,6 +36,7 @@ pub mod market;
 pub mod news;
 pub mod objectives;
 pub mod performance;
+pub mod profiles;
 pub mod projection;
 pub mod questionnaire;
 pub mod quotes;
@@ -189,6 +190,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals);
     let icons = spawn_icons(&config, &background)?;
+    spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
 
     let state = AppState::new(
@@ -516,6 +518,30 @@ fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, 
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
     }
     Ok(icons)
+}
+
+/// O cadastro dos papéis da página do ativo: a B3 e o informe da CVM com
+/// `FUNDAMENTALS_ENABLED`, o Yahoo (reserva da SEC) com `QUOTES_ENABLED`. A
+/// SEC entra pela leitura dos fundamentos dos EUA.
+fn spawn_profiles(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Result<(), StartError> {
+    let mut service = profiles::ProfileService::new(background.clone());
+    if config.fundamentals_enabled {
+        service = service
+            .with_b3(Arc::new(profiles::b3::B3Details::new(http.clone())))
+            .with_funds(Arc::new(sectors::cvm::CvmFunds::new(http.clone())));
+    }
+    if config.quotes_enabled {
+        service = service.with_yahoo(Arc::new(profiles::yahoo::YahooProfiles::new(
+            pinned_http_client()?,
+        )));
+    }
+    // Mesmo sem fonte nenhuma, a volta grava "desligada" para a página dizer.
+    Arc::new(service).spawn(profiles::CHECK_EVERY);
+    Ok(())
 }
 
 /// O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e
