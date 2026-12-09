@@ -1,5 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
+import type { StrategyChoice } from "../api/strategyTypes";
 import type {
   BenchmarkCode,
   ClassesPerformance,
@@ -28,6 +28,7 @@ import { demoStudyListHandlers } from "./demoStudyList";
 import { demoBenchmarkHandlers, withBenchmarkEffects } from "./demoBenchmarks";
 import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
+import type { PathsBody } from "../test/strategyPlan";
 import { demoResults } from "../test/resultsHandlers";
 import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
@@ -622,8 +623,8 @@ export const demoHandlers: HttpHandler[] = [
     return HttpResponse.json(serverPlan(withBenchmarkEffects(demoPlanWithStrategy(demoPlan(amount), strategy))));
   }),
   http.post("/api/v1/plans/paths", async ({ request }) => {
-    const { amount, mix, basket } = (await request.json()) as { amount: number; mix?: StrategyClassShare[]; basket?: StrategyClassShare[] };
-    return HttpResponse.json(demoPathPlans(demoPlan(amount), mix ?? null, basket ?? null));
+    const body = (await request.json()) as PathsBody;
+    return HttpResponse.json(demoPathPlans(demoPlan(body.amount), body));
   }),
   http.get("/api/v1/history/net-worth", ({ request }) => HttpResponse.json(demoNetWorth(asPeriod(request)))),
   http.get("/api/v1/performance", ({ request }) => HttpResponse.json(demoPerformance(asPeriod(request)))),

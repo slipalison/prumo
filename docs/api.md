@@ -5824,8 +5824,11 @@ Consulta (tudo opcional):
   dele na classe (a renda de hoje não muda). A Renda Fixa sem renda por cota
   (Tesouro, CDB, LCI) não paga: o direcionado a ela vem com `capital.reason:
   no_yield` e o aviso `class_blocked` com `reason: excluded` em `notices`.
-  Vale igual em `POST /plans` e `POST /plans/paths` com `objective_id` de um
-  objetivo de renda. Sem objetivo de renda, nada muda.
+  Isso vale também com a meta já coberta pela previsão. O caminho nunca vem
+  `already_there`: sai com `capital` e `capital_12m` `null`, `no_yield` nos
+  dois modos, `eta` `null`, `curve` vazia e `required_contribution` com
+  `reason: no_yield`. Vale igual em `POST /plans` e `POST /plans/paths` com
+  `objective_id` de um objetivo de renda. Sem objetivo de renda, nada muda.
 - `headline`: Valor e Tempo do caminho, já pela base do objetivo (previsão,
   cenário base). `null` só em `not_this_objective`.
   - `basis`: `average`, `floor` ou `value`, a base do objetivo.
@@ -5924,8 +5927,9 @@ escolha em `strategy` (`null` sem escolha).
 - `received` e `received_eta` (só em Estratégias, na meta de renda): o recebido
   nos 12 meses fechados no modo da meta e quando ele chega lá só com os ativos
   de hoje, como em `GET /objectives`. Com a capacidade na meta, todo caminho
-  vem com capital 0 (`already_there`), `eta` `reached` e a curva, mesmo o que
-  não rende.
+  de renda vem com capital 0 (`already_there`), `eta` `reached` e a curva,
+  mesmo rendendo pouco. O direcionado a uma classe onde ninguém paga provento
+  continua `no_yield` (abaixo).
 
   ```json
   { "monthly": 23.75, "monthly_12m": 23.75, "floor": 11.0, "floor_12m": 11.0, "floor_month": 1,
@@ -6109,7 +6113,18 @@ não muda com eles). Parâmetro desconhecido e valor fora da lista dão `422 val
 | `status` | `all` (padrão), `members`, `excluded` | `members`: `selected`; `excluded`: com `excluded_reason` |
 | `reason` | um código de `excluded_reason` | só os de fora por esse motivo |
 | `q` | texto | contém, sem diferenciar maiúscula, no ticker ou no nome |
-| `order` | `rule` (padrão), `symbol` | `rule`: os membros pela posição (`rank`), depois o resto pelo ticker; `symbol`: pelo ticker |
+| `order` | `rule` (padrão), `symbol` | `rule`: a ordem da regra da cesta, abaixo; `symbol`: pelo ticker |
+
+A ordem `rule` é a da regra da cesta, em quatro grupos:
+
+1. os membros, pela posição na caminhada (`rank`);
+2. os elegíveis que sobraram quando a cesta encheu (`status: eligible`);
+3. os pulados pela diversificação (`skipped`);
+4. os de fora (`excluded`).
+
+Dentro de cada grupo vale a ordem fixa da caminhada: aderência ↓, cobertura ↓, quem está na carteira
+antes, liquidez ↓ (sem o dado no fim), ticker ↑. Até a versão anterior, tudo depois dos membros vinha
+pelo ticker.
 
 A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e da ordem.
 
@@ -6119,6 +6134,8 @@ A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e 
   "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }, "preview": false,
   "criteria_count": 6, "total": 8, "matched": 8,
   "facets": { "total": 8, "members": 5, "in_portfolio": 1, "without_no": 7, "paying": 5,
+              "answers_out": { "with_no": 1, "no_criteria": 0 },
+              "answers_out_paying": { "with_no": 1, "no_criteria": 0 },
               "reasons": [{ "key": "insufficient_data", "count": 1 }, { "key": "low_liquidity", "count": 1 },
                           { "key": "negative_calculable_score", "count": 1 }] },
   "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
@@ -6140,6 +6157,13 @@ A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e 
   e `paying` contam o que `answers=without_no` e `payer=paying` manteriam; `reasons` traz os
   motivos de fora com pelo menos uma linha, do que tem mais linhas ao que tem menos (empate pelo
   código).
+- `facets.answers_out`: o que `answers=without_no` tira, separado pelo porquê. `with_no` é quem tem
+  algum "Não" na régua; `no_criteria`, quem não tem régua (`criteria` nulo, sem parte calculável).
+  Membro e da carteira nunca contam, porque o filtro não os tira. `with_no + no_criteria` é
+  `total − without_no`.
+- `facets.answers_out_paying`: o mesmo, só entre os que `payer=paying` mantém. Serve à frase do
+  objetivo de renda, que conta em sequência: primeiro os que não pagam, depois as respostas.
+  `answers_out` e `answers_out_paying` são campos novos; o resto da resposta não mudou.
 - `payer`: se o papel paga provento, pela regra única de [`estrategias.md`](estrategias.md) (§ "Quem
   paga provento"): `pays`, `young` (paga há menos de um ano), `stopped`, `never_paid` ou `unknown`
   (sem dado). Independe do motivo de fora: um papel `low_liquidity` ainda diz se paga.

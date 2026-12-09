@@ -9,7 +9,8 @@
 //!   a folha "De onde vem" da Página do ativo.
 //!
 //! Tudo informa: a régua é da pessoa, o dado é público, a ordem padrão é a
-//! da regra (os membros pela posição, depois o resto pelo ticker), os filtros
+//! da regra (os membros pela posição, depois os elegíveis que sobraram, os
+//! pulados e os de fora, cada grupo pela ordem fixa da caminhada), os filtros
 //! nunca escondem sem contar (`facets`), e quem está fora da carteira vem
 //! marcado para estudar (`needs_study`). Nada aqui entra num plano.
 
@@ -292,6 +293,10 @@ pub struct CandidateDto {
     /// `sec_disabled`, `no_sec_data`); ausente quando está pronta.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reading: Option<StudyStatus>,
+    /// A posição na ordem da regra da classe inteira (`order=rule`):
+    /// [`ClassBasket::rule_positions`].
+    #[serde(skip)]
+    pub rule_position: usize,
 }
 
 pub fn day(date: Date) -> String {
@@ -304,7 +309,9 @@ pub fn day(date: Date) -> String {
 }
 
 impl CandidateDto {
-    pub fn of(class: &ClassBasket, index: usize) -> Self {
+    /// A linha `index` da classe, na posição `rule_position` da ordem da
+    /// regra.
+    pub fn of(class: &ClassBasket, index: usize, rule_position: usize) -> Self {
         let row = &class.rows[index];
         let members = class.basket.members.len();
         let (status, rank, excluded, skipped) = match class.status(index) {
@@ -339,6 +346,7 @@ impl CandidateDto {
                 .map(|_| (HUNDRED / Decimal::from(members)).round_dp(2)),
             payer: row.candidate.payer,
             reading: row.reading,
+            rule_position,
         }
     }
 }
@@ -372,8 +380,9 @@ pub struct CandidatesDto {
     pub incomplete: bool,
     pub page: usize,
     pub page_size: usize,
-    /// Os filtrados, em `order` (`rule`: os membros pela posição, depois o
-    /// resto pelo ticker; `symbol`: pelo ticker), na página pedida.
+    /// Os filtrados, em `order` (`rule`: os membros pela posição, depois os
+    /// elegíveis que sobraram, os pulados e os de fora, cada grupo pela ordem
+    /// fixa da caminhada; `symbol`: pelo ticker), na página pedida.
     pub rows: Vec<CandidateDto>,
 }
 
@@ -387,8 +396,36 @@ pub struct FacetsDto {
     pub without_no: usize,
     /// O que `payer=paying` mantém.
     pub paying: usize,
+    /// O que `answers=without_no` tira, por quê: `with_no + no_criteria` é
+    /// `total − without_no`.
+    pub answers_out: AnswersOutDto,
+    /// O mesmo, só entre os que `payer=paying` mantém (a frase do objetivo de
+    /// renda conta em sequência: os que não pagam, depois as respostas).
+    pub answers_out_paying: AnswersOutDto,
     /// Os de fora por motivo, do motivo com mais linhas ao com menos.
     pub reasons: Vec<ReasonCountDto>,
+}
+
+/// Quem `answers=without_no` tira (membro e da carteira nunca saem).
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct AnswersOutDto {
+    /// Com algum "Não" na régua.
+    pub with_no: usize,
+    /// Sem régua (`criteria` nulo: sem parte calculável).
+    pub no_criteria: usize,
+}
+
+impl AnswersOutDto {
+    fn of<'r, 'a: 'r>(rows: impl Iterator<Item = &'r RowFacts<'a>>) -> Self {
+        let mut out = Self::default();
+        for row in rows.filter(|r| !r.without_no()) {
+            match row.no {
+                Some(_) => out.with_no += 1,
+                None => out.no_criteria += 1,
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -576,13 +613,10 @@ impl CandidateFilter {
             .filter(|r| self.keeps(&RowFacts::of(r)))
             .collect();
         match self.order {
-            // A ordem da régua do front (`ruleOrder`): os membros pela posição
-            // na caminhada, depois o resto pelo ticker.
-            Order::Rule => kept.sort_by(|a, b| {
-                (a.rank.is_none(), a.rank)
-                    .cmp(&(b.rank.is_none(), b.rank))
-                    .then_with(|| a.symbol.cmp(&b.symbol))
-            }),
+            // A ordem da regra da cesta: os membros pela posição na caminhada,
+            // depois os elegíveis que sobraram, os pulados e os de fora, cada
+            // grupo pela ordem fixa (`basket::order`).
+            Order::Rule => kept.sort_by_key(|r| r.rule_position),
             Order::Symbol => kept.sort_by(|a, b| a.symbol.cmp(&b.symbol)),
         }
         kept
@@ -607,6 +641,8 @@ fn facets_of(rows: &[RowFacts]) -> FacetsDto {
         in_portfolio: count(&|r| r.in_portfolio),
         without_no: count(&|r| r.without_no()),
         paying: count(&|r| r.payer.pays()),
+        answers_out: AnswersOutDto::of(rows.iter()),
+        answers_out_paying: AnswersOutDto::of(rows.iter().filter(|r| r.payer.pays())),
         reasons,
     }
 }
@@ -764,7 +800,12 @@ pub async fn candidates(
         .iter()
         .filter(|s| matches!(s, Status::Excluded(_)))
         .count();
-    let all: Vec<CandidateDto> = (0..total).map(|i| CandidateDto::of(&basket, i)).collect();
+    let positions = basket.rule_positions();
+    let all: Vec<CandidateDto> = positions
+        .iter()
+        .enumerate()
+        .map(|(i, position)| CandidateDto::of(&basket, i, *position))
+        .collect();
     let facets = facets_of(&all.iter().map(RowFacts::of).collect::<Vec<_>>());
     let kept = query.filter.apply(all);
     let matched = kept.len();
@@ -1217,6 +1258,76 @@ mod tests {
             ]
         );
         assert_eq!(facets_of(&[]).reasons, vec![]);
+    }
+
+    /// O que `answers=without_no` tira, separado entre "com algum Não" e "sem
+    /// régua", na classe inteira e só entre os que pagam; membro e carteira
+    /// nunca contam.
+    #[test]
+    fn the_facets_split_what_without_no_takes_out() {
+        let rows = [
+            facts("AAAA11"),
+            RowFacts {
+                no: Some(2),
+                ..facts("BBBB11")
+            },
+            RowFacts {
+                no: None,
+                ..facts("CCCC11")
+            },
+            RowFacts {
+                no: None,
+                payer: Payer::Unknown,
+                ..facts("DDDD11")
+            },
+            RowFacts {
+                no: Some(1),
+                payer: Payer::Stopped,
+                ..facts("EEEE11")
+            },
+            RowFacts {
+                no: Some(1),
+                selected: true,
+                payer: Payer::Unknown,
+                ..facts("FFFF11")
+            },
+            RowFacts {
+                no: None,
+                in_portfolio: true,
+                ..facts("GGGG11")
+            },
+        ];
+        let facets = facets_of(&rows);
+        assert_eq!(facets.without_no, 3);
+        assert_eq!(
+            facets.answers_out,
+            AnswersOutDto {
+                with_no: 2,
+                no_criteria: 2
+            }
+        );
+        let out = &facets.answers_out;
+        assert_eq!(
+            out.with_no + out.no_criteria,
+            facets.total - facets.without_no
+        );
+        assert_eq!(
+            facets.answers_out_paying,
+            AnswersOutDto {
+                with_no: 1,
+                no_criteria: 1
+            }
+        );
+        let json = serde_json::to_value(&facets).unwrap();
+        assert_eq!(
+            json["answers_out"],
+            serde_json::json!({ "with_no": 2, "no_criteria": 2 })
+        );
+        assert_eq!(
+            json["answers_out_paying"],
+            serde_json::json!({ "with_no": 1, "no_criteria": 1 })
+        );
+        assert_eq!(facets_of(&[]).answers_out, AnswersOutDto::default());
     }
 
     #[test]

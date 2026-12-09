@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Objective } from "../../api/objectivesTypes";
 import type { AssetClass } from "../../api/types";
 import { offending, pageTexts } from "../../test/bannedWords";
@@ -83,7 +83,8 @@ describe("Planejar › Cesta", () => {
     expect(fort).toHaveTextContent("tem 1 Não");
     // ALFA3 tem 1 Não e não é membro nem da carteira: fica fora, contado.
     expect(rows).not.toContain("ALFA3");
-    expect(within(ruler).getByText(/com algum Não ficaram fora/)).toBeInTheDocument();
+    // I5: quem não tem régua sai pelo filtro, mas não conta como "com algum Não".
+    expect(ruler.querySelector(".ruler-status-line")).toHaveTextContent(/^\d+ com algum Não e \d+ sem parte calculável ficaram fora/);
     expect(within(ruler).getByText("Membros da cesta e ativos da sua carteira aparecem sempre, mesmo com algum Não, marcados.")).toBeInTheDocument();
     // Nunca "nota negativa": um Não vale −1 e não deixa a nota negativa sozinho.
     expect(document.body).not.toHaveTextContent(/nota negativa/i);
@@ -113,11 +114,17 @@ describe("Planejar › Cesta", () => {
     expect(lastQuery().get("payer")).toBe("paying");
     // BOVX11 nunca pagou e RECU3 parou: fora da lista, contados na frase.
     expect(tickers(ruler)).not.toContain("BOVX11");
-    expect(within(ruler).getByText(/não pagam proventos e .* com algum Não ficaram fora/)).toBeInTheDocument();
+    // I6: "não pagam" diz o que conta, e os motivos de baixo contam pelo primeiro motivo.
+    expect(ruler.querySelector(".ruler-status-line")).toHaveTextContent(/^\d+ não pagam proventos \(nada em 12 meses ou sem dado de provento\)(, | e )\d+ com algum Não/);
+    expect(within(ruler).getByRole("list", { name: "Fora da cesta, pelo primeiro motivo:" })).toBeInTheDocument();
     await user.click(within(ruler).getByRole("button", { name: /^Ver todos os 13$/ }));
     await waitFor(() => expect(tickers(ruler)).toContain("BOVX11"));
-    // Mostrado, quem não paga leva a marca, com o motivo para o leitor de tela.
-    expect(within(ruler).getByRole("rowheader", { name: /^BOVX11/ })).toHaveTextContent("não paga: Nunca pagou proventos");
+    // Mostrado, quem não paga leva a marca; o motivo abre no toque (Toggletip) e já está no nome do gatilho.
+    const bovx = within(ruler).getByRole("rowheader", { name: /^BOVX11/ });
+    const tip = within(bovx).getByRole("button", { name: "não paga: Nunca pagou proventos" });
+    expect(tip).toHaveTextContent(/^não paga$/);
+    await user.click(tip);
+    expect(within(bovx).getByRole("status")).toHaveTextContent("Nunca pagou proventos");
   });
 
   it("no patrimônio, Pagam proventos fica disponível e desligado, e quem não paga é marcado", async () => {
@@ -153,18 +160,84 @@ describe("Planejar › Cesta", () => {
     expect(ruler.querySelector(".ruler-status-line")).toHaveTextContent(/^1 resultado para "varejo" em todos os 13/);
     await user.click(within(ruler).getByRole("button", { name: "Limpar busca" }));
     await waitFor(() => expect(tickers(ruler).length).toBeGreaterThan(1));
-    const reasons = within(ruler).getByRole("list", { name: "Fora da cesta, por motivo:" });
+    const reasons = within(ruler).getByRole("list", { name: "Fora da cesta, pelo primeiro motivo:" });
     await user.click(within(reasons).getByRole("button", { name: /parte calculável negativa/ }));
     await waitFor(() => expect(lastQuery().get("reason")).toBe("negative_calculable_score"));
     expect(lastQuery().get("answers")).toBeNull();
     expect(tickers(ruler)).toEqual(["BETA3"]);
   });
 
-  it("o aviso de estudar vai uma vez, e cada linha de fora tem Estudar", async () => {
+  it("E-I1: a busca espera desde a primeira tecla: nenhum chip solto sem o texto, e nenhuma contagem falsa", async () => {
+    const { user, ruler } = await openBasket("planejar/cesta?objetivo=o-1");
+    const status = () => ruler.querySelector(".ruler-status-line");
+    const before = status()?.textContent ?? "";
+    const asked = rulerQueries().length;
+    await user.type(within(ruler).getByRole("searchbox", { name: /Achar um ativo/ }), "v");
+    // Logo depois da tecla, a frase ainda descreve o filtro de antes (nada de "13 resultados para v").
+    expect(status()).toHaveTextContent(before);
+    expect(status()).not.toHaveTextContent(/resultados? para/);
+    await user.type(within(ruler).getByRole("searchbox", { name: /Achar um ativo/ }), "arejo");
+    await waitFor(() => expect(tickers(ruler)).toEqual(["BETA3"]));
+    expect(status()).toHaveTextContent(/^1 resultado para "varejo" em todos os 13/);
+    // Só a busca final saiu (uma por classe), e nenhuma consulta soltou os chips sem o texto.
+    const sent = rulerQueries()
+      .slice(asked)
+      .map((q) => new URLSearchParams(q));
+    expect(new Set(sent.map((q) => q.get("q")).filter((q) => q !== null))).toEqual(new Set(["varejo"]));
+    expect(sent.every((q) => q.get("q") !== null || q.get("answers") === "without_no")).toBe(true);
+  });
+
+  it("o aviso de estudar vai uma vez, e cada linha de fora tem Estudar, neutro (o dourado é da ação principal)", async () => {
     const { ruler } = await openBasket("planejar/cesta?objetivo=o-1");
     expect(within(ruler).getAllByText(/^Nesta tabela, quem está fora da sua carteira/)).toHaveLength(1);
-    expect(within(ruler).getByRole("link", { name: "Estudar DELT3" })).toHaveAttribute("href", "#/mercado/ativo/DELT3?secao=seus-criterios");
+    const study = within(ruler).getByRole("link", { name: "Estudar DELT3" });
+    expect(study).toHaveAttribute("href", "#/mercado/ativo/DELT3?secao=seus-criterios");
     expect(within(ruler).getAllByRole("link", { name: "Abrir na aba Nota" })[0]).toHaveAttribute("href", "#/carteira?ativo=ITSA4&aba=nota");
+    // E-I7: nenhum link da tabela usa o destaque dourado de link-btn.
+    expect(ruler.querySelectorAll(".ruler-table .link-btn")).toHaveLength(0);
+    expect(study).toHaveClass("ruler-link");
+  });
+
+  it("E-I6: o estado na cesta é StatusPill e a frase inteira abre no toque, não num title", async () => {
+    const { user, ruler } = await openBasket("planejar/cesta?objetivo=o-1");
+    const table = within(ruler).getByRole("table");
+    expect(table.querySelectorAll("[title]:not(.ruler-asset__name)")).toHaveLength(0);
+    const fort = within(table).getByRole("rowheader", { name: /^FORT3/ }).closest("tr");
+    if (!fort) throw new Error("sem a linha de FORT3");
+    const state = within(fort).getByRole("button", { name: /^Na cesta: / });
+    expect(state.querySelector(".status-pill--ok")).toHaveTextContent("Na cesta");
+    await user.click(state);
+    expect(within(fort).getByRole("status")).toHaveTextContent(/\S/);
+  });
+
+  it("P3: um chip desligado com contagem 0 fica desabilitado; ligado, continua tocável", async () => {
+    setBasketSeeds(
+      "br_stocks",
+      CANDIDATE_SEEDS.br_stocks.map((seed) => ({ ...seed, inPortfolio: undefined })),
+    );
+    const { ruler } = await openBasket("planejar/cesta?objetivo=o-1");
+    await waitFor(() => expect(chip(ruler, /^Na carteira 0$/)).toBeDisabled());
+    expect(chip(ruler, /^Sem nenhum Não/)).toBeEnabled();
+  });
+
+  it("P5: a página nova começa no topo da tabela, não no título da seção", async () => {
+    setBasketSeeds("br_stocks", [...CANDIDATE_SEEDS.br_stocks, ...manySeeds(60)]);
+    const scrolled: Element[] = [];
+    const scroll = vi.fn(function record(this: Element) {
+      scrolled.push(this);
+    });
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true, writable: true });
+    try {
+      const { user, ruler } = await openBasket("planejar/cesta?objetivo=o-1");
+      await user.click(within(within(ruler).getByRole("navigation", { name: "Páginas da régua" })).getByRole("button", { name: "Próxima" }));
+      expect(scrolled).toHaveLength(1);
+      expect(scrolled[0]).toHaveClass("ruler-table-top");
+      expect(scrolled[0]?.querySelector("table")).not.toBeNull();
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
   });
 
   it("o seletor de classe conta quantos passam em cada uma e troca a régua", async () => {

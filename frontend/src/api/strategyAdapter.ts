@@ -17,6 +17,7 @@ import type {
 } from "./strategyServer";
 import {
   paramsOf,
+  type BasketClassMembers,
   type GoalEffect,
   type HeadlineTime,
   type StrategyHeadline,
@@ -140,12 +141,26 @@ export function headlineOf(headline: ServerHeadline | null | undefined): Strateg
   };
 }
 
+/**
+ * A manchete da cesta leva junto quem ela supõe comprar (C2 da revisão do
+ * designer): o Valor e o Tempo da cesta contam com membros fora da carteira,
+ * e a faixa e o Aportar dizem quantos, embaixo dos dois números.
+ */
+function withBasket(headline: StrategyHeadline | null, params: StrategyParams, basket: BasketClassMembers[] | null): StrategyHeadline | null {
+  if (!headline || params.kind !== "basket" || !basket) return headline;
+  const members = basket.reduce((sum, b) => sum + b.members, 0);
+  const outside = basket.reduce((sum, b) => sum + b.outside, 0);
+  return { ...headline, basket: { members, outside, classes: params.classes } };
+}
+
 function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: boolean): StrategyEntry {
   const income = data.objective.kind === "monthly_income";
   const path = entry.goal_effect_path;
+  const params = paramsOfEntry(entry);
+  const basket = entry.kind === "basket" ? basketMembersOf(entry.basket) : null;
   return {
     id: strategyId(entry),
-    params: paramsOfEntry(entry),
+    params,
     // Com as classes pedidas na consulta o servidor marca a cesta `custom`; na tela, "sob medida" é só o direcionado montado.
     custom: entry.custom && entry.kind !== "basket",
     receiving_classes: receivingOf(entry),
@@ -174,8 +189,8 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
     top3_income_percent_after: path?.top_payers_percent_after ?? null,
     months_after: income && path ? path.months_after : null,
     curve: entry.curve,
-    basket: entry.kind === "basket" ? basketMembersOf(entry.basket) : null,
-    headline: headlineOf(entry.headline),
+    basket,
+    headline: withBasket(headlineOf(entry.headline), params, basket),
   };
 }
 

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { RULER_PAGE_SIZE, useBasketMembers, useBasketRuler, useBasketSettings, useSaveBasketSettings } from "../../api/basket";
-import type { BasketSettings, Candidate, CandidatesPage } from "../../api/basketTypes";
+import { RULER_PAGE_SIZE, SEARCH_DEBOUNCE_MS, useBasketMembers, useBasketRuler, useBasketSettings, useSaveBasketSettings } from "../../api/basket";
+import type { BasketSettings, Candidate, CandidatesPage, RulerFilter } from "../../api/basketTypes";
 import { errorMessage } from "../../api/client";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective } from "../../api/objectivesTypes";
@@ -20,6 +20,7 @@ import { listedName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { hashQuery, navigate } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { CriteriaSheet, type CriteriaTarget } from "../market/CriteriaParts";
@@ -337,11 +338,14 @@ type RulerProps = {
 function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }: Readonly<RulerProps>) {
   const money = useMoney();
   const titleId = useId();
-  const top = useRef<HTMLElement>(null);
+  const tableTop = useRef<HTMLDivElement>(null);
   const state = useRulerFilter(income);
+  // A busca espera a pessoa parar de digitar ANTES de mexer na consulta: a primeira tecla não solta os chips nem conta nada.
+  const q = useDebouncedValue(state.filter.q.trim(), SEARCH_DEBOUNCE_MS);
+  const settled: RulerFilter = { ...state.filter, q };
   const [remembered, chooseClass] = useViewChoice<AssetClass>("cesta.classe", BASKET_CLASSES, "br_stocks");
   const active = classes.includes(remembered) ? remembered : (classes[0] ?? remembered);
-  const queries = useBasketRuler(classes, objectiveId, effectiveFilter(state.filter), { active, page: state.page }, draft, enabled);
+  const queries = useBasketRuler(classes, objectiveId, effectiveFilter(settled), { active, page: state.page }, draft, enabled);
   const index = classes.indexOf(active);
   const query = queries[index];
   const page = query?.data;
@@ -349,9 +353,10 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
     chooseClass(assetClass);
     state.clear();
   };
+  // A página nova começa no topo da TABELA, não no título da seção: os filtros ficam para trás (P5 da revisão).
   const goTo = (next: number) => {
     state.setPage(next);
-    top.current?.scrollIntoView({ block: "start" });
+    tableTop.current?.scrollIntoView({ block: "start" });
   };
   const options = classes.map((c, i) => {
     const data = queries[i]?.data;
@@ -372,7 +377,7 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
   const usClass = active === "intl_stocks" || active === "us_reits";
   const noStudyList = usClass && page !== undefined && page.total > 0 && !page.rows.some((r) => r.origin.startsWith("us_")) && state.isDefault;
   return (
-    <section ref={top} className="ruler-section" aria-labelledby={titleId} aria-busy={query?.isFetching || undefined}>
+    <section className="ruler-section" aria-labelledby={titleId} aria-busy={query?.isFetching || undefined}>
       <header className="ruler-section__head">
         <h2 id={titleId} className="ruler-section__title">
           A régua inteira
@@ -405,7 +410,9 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
       )}
       {page && (
         <>
-          <RulerTable page={page} filter={state.filter} onOpen={onOpen} />
+          <div ref={tableTop} className="ruler-table-top">
+            <RulerTable page={page} filter={settled} onOpen={onOpen} />
+          </div>
           <RulerPager page={page.page} pageSize={RULER_PAGE_SIZE} matched={page.matched} onPage={goTo} />
         </>
       )}

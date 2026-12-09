@@ -460,6 +460,57 @@ fn the_tie_break_is_fixed_and_visible() {
     assert_eq!(names, vec!["WWWW3", "ZZZZ3", "YYYY3", "XXXX3", "AAAA3"]);
 }
 
+/// Os símbolos na ordem da regra.
+fn by_rule(list: &[Candidate], settings: &Settings) -> Vec<String> {
+    let basket = select(list, settings, false);
+    let mut shown: Vec<(usize, &str)> = rule_positions(list, &basket)
+        .into_iter()
+        .zip(list.iter().map(|c| c.symbol.as_str()))
+        .collect();
+    shown.sort_unstable();
+    shown.into_iter().map(|(_, s)| s.to_owned()).collect()
+}
+
+#[test]
+fn the_rule_order_shows_members_then_beyond_skipped_and_excluded() {
+    let list = vec![
+        candidate("AAAA3", 1, 3, 0),
+        candidate("BBBB3", 4, 1, 2),
+        candidate("CCCC3", 6, 0, 1),
+        candidate("CCCC4", 7, 0, 0),
+        candidate("DDDD3", 7, 0, 0),
+        candidate("EEEE3", 6, 0, 1),
+        candidate("YYYY3", 5, 0, 2),
+        Candidate {
+            has_price: false,
+            ..candidate("ZZZZ3", 7, 0, 0)
+        },
+    ];
+    let settings = Settings {
+        basket_size: 3,
+        ..Settings::default()
+    };
+    let basket = select(&list, &settings, false);
+    assert!(matches!(
+        basket.statuses[2],
+        Status::Skipped(Skipped::SameIssuer { .. })
+    ));
+    assert_eq!(basket.statuses[1], Status::Beyond);
+    assert_eq!(basket.statuses[6], Status::Beyond);
+    assert_eq!(basket.statuses[7], Status::Excluded(Excluded::NoPrice));
+    // Os membros pela posição; depois os elegíveis que sobraram (YYYY3, com
+    // aderência maior, antes de BBBB3), o pulado e os de fora (ZZZZ3, com
+    // aderência cheia, ainda depois do pulado; AAAA3 por último).
+    let expected = [
+        "CCCC4", "DDDD3", "EEEE3", "YYYY3", "BBBB3", "CCCC3", "ZZZZ3", "AAAA3",
+    ];
+    assert_eq!(by_rule(&list, &settings), expected);
+    // Não depende da ordem de entrada.
+    let mut reversed = list.clone();
+    reversed.reverse();
+    assert_eq!(by_rule(&reversed, &settings), expected);
+}
+
 #[test]
 fn fewer_than_three_members_is_incomplete() {
     let list = vec![candidate("AAAA3", 5, 0, 0), candidate("BBBB3", 1, 2, 0)];

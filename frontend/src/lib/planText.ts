@@ -17,6 +17,8 @@ export function looksMissingB3Flag(asset: Pick<Asset, "asset_class" | "symbol" |
 function blockedText(notice: Extract<PlanNotice, { code: "class_blocked" }>, money: Money): string {
   const lead = `${CLASS_META[notice.asset_class].label} precisa de ${money.compact(notice.amount)} para chegar na meta`;
   switch (notice.reason) {
+    case "excluded":
+      return `${lead}, mas nenhum ativo dela paga proventos, e no objetivo de renda só quem paga recebe.`;
     case "no_assets":
       return `${lead} e ainda não tem nenhum ativo.`;
     case "unrated":

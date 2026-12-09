@@ -502,14 +502,55 @@ fn directed_to_a_class_that_pays_nothing_warns_and_buys_no_income() {
         "{:?}",
         plan.notices
     );
-    // O motivo é o de antes: o caminho não compra renda.
+    // Um motivo só, na média e no piso: o caminho não compra renda (os meses
+    // sem pagamento são consequência, não a causa).
     let average = book.capital_for_average(&fixed, dec!(500), Basis::Scenario);
     assert_eq!(average.amount, Err(NoCapital::NoYield));
     let floor = book.capital_for_floor(&fixed, dec!(500), Basis::Scenario);
-    assert_eq!(floor.amount, Err(NoCapital::UncoveredMonths));
+    assert_eq!(floor.amount, Err(NoCapital::NoYield));
+    assert_eq!(
+        (average.unallocated, floor.unallocated),
+        (MAX_CAPITAL, MAX_CAPITAL)
+    );
     assert_eq!(
         book.yield_of(&fixed, dec!(1000), Basis::Scenario),
         Some(Decimal::ZERO)
+    );
+}
+
+/// A meta de renda que a carteira de hoje já paga (I0 = 390,83, o mesmo em
+/// todo mês): o direcionado à classe sem pagador continua fora dos caminhos
+/// de renda (`no_yield`), em vez de "já chegou"; o direcionado à classe que
+/// paga já chegou (capital zero).
+#[test]
+fn a_covered_income_goal_still_skips_the_class_that_pays_nothing() {
+    let book = example().paying_only(&EXAMPLE_PAYERS);
+    let fixed = directed_to(AssetClass::FixedIncome);
+    let target = dec!(300);
+    assert!(book.floor(Basis::Scenario) >= target);
+    for basis in [Basis::Scenario, Basis::Recent] {
+        let average = book.capital_for_average(&fixed, target, basis);
+        assert_eq!(average.amount, Err(NoCapital::NoYield), "{basis:?}");
+        let floor = book.capital_for_floor(&fixed, target, basis);
+        assert_eq!(floor.amount, Err(NoCapital::NoYield), "{basis:?}");
+        assert!(floor.binding_months.is_empty() && floor.uncovered_months.is_empty());
+        for strategy in [reits(), Strategy::Balanced] {
+            assert_eq!(
+                book.capital_for_average(&strategy, target, basis).amount,
+                Ok(Decimal::ZERO)
+            );
+            assert_eq!(
+                book.capital_for_floor(&strategy, target, basis).amount,
+                Ok(Decimal::ZERO)
+            );
+        }
+    }
+    // Fora do objetivo de renda, a renda fixa também já chegou.
+    assert_eq!(
+        example()
+            .capital_for_average(&fixed, target, Basis::Scenario)
+            .amount,
+        Ok(Decimal::ZERO)
     );
 }
 

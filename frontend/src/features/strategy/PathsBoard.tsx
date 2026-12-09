@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useChooseStrategy, useClearStrategy } from "../../api/strategyQueries";
-import type { BasketClassMembers, GoalEffect, StrategiesResponse, StrategyClassShare, StrategyEntry } from "../../api/strategyTypes";
+import type { BasketClassMembers, EtaPair, GoalEffect, StrategiesResponse, StrategyClassShare, StrategyEntry } from "../../api/strategyTypes";
+import type { AssetClass } from "../../api/types";
 import { HowToRead } from "../../components/HowToRead";
 import { IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
@@ -14,11 +15,8 @@ import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
 import { boardClassesLine, boardOutsideLine } from "./basketStory";
-import { basketPageHref } from "./rulerStory";
+import { basketPageHref, contributeHref } from "./rulerStory";
 import { ValueTimeStrip } from "./ValueTimeStrip";
-
-/** A seção do sob medida: a âncora é um botão (o hash é a rota da tela). */
-const MIX_ANCHOR = "estrategias-mix";
 import { ClassShareChips, type ShareClass } from "./ClassShareChips";
 import { COPY } from "./strategyCopy";
 import {
@@ -26,9 +24,10 @@ import {
   boardTitle,
   boardYours,
   distanceText,
-  etaPairText,
+  etaParts,
   etaRangeText,
   gapText,
+  notPayingClasses,
   pathName,
   requiredText,
   sameParams,
@@ -36,6 +35,9 @@ import {
   slightText,
   startsAbove,
 } from "./strategyStory";
+
+/** A seção do sob medida: a âncora é um botão (o hash é a rota da tela). */
+const MIX_ANCHOR = "estrategias-mix";
 
 /** `top` é a média de até 5 anos, `bottom` os 12 meses e `note` uma linha a mais (a faixa, "já basta"). */
 type Cell = { top: ReactNode; bottom?: ReactNode; note?: ReactNode } | { span: ReactNode };
@@ -53,6 +55,16 @@ type Column = {
 };
 
 const dash = <span aria-label="sem valor">—</span>;
+
+/** O prazo em reais de hoje e da época: cada parte inteira, a quebra só no "·" (E-I10). */
+function EtaText({ pair }: Readonly<{ pair: EtaPair }>) {
+  const [today, nominal] = etaParts(pair);
+  return (
+    <>
+      <span className="paths-table__nowrap">{today}</span> · <span className="paths-table__nowrap">{nominal}</span>
+    </>
+  );
+}
 
 function effectOf(entry: StrategyEntry): GoalEffect | null {
   return entry.goal_effect_path ?? entry.goal_effect_once;
@@ -177,12 +189,13 @@ function useColumns(data: StrategiesResponse): Column[] {
     ...(floor ? [capitalFloor, capitalAverage] : [capitalAverage, capitalFloor]),
     {
       key: "eta",
-      label: "Prazo com o aporte de hoje (hoje · época)",
+      // Na renda, o Tempo da faixa é o do recebido; esta coluna é a previsão, e diz (I8 da revisão do designer).
+      label: "Previsão com o aporte de hoje (hoje · época)",
       pair: true,
-      header: "Prazo com o aporte de hoje (hoje · época)",
+      header: "Previsão com o aporte de hoje (hoje · época)",
       cell: (e) => ({
-        top: e.eta ? etaPairText(e.eta) : dash,
-        bottom: e.eta_12m ? etaPairText(e.eta_12m) : dash,
+        top: e.eta ? <EtaText pair={e.eta} /> : dash,
+        bottom: e.eta_12m ? <EtaText pair={e.eta_12m} /> : dash,
         note: e.eta_range ? etaRangeText(e.eta_range) : undefined,
       }),
       sort: (e) => (e.eta?.today.state === "eta" ? (e.eta.today.months ?? null) : null),
@@ -410,6 +423,11 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                         Escolher
                       </button>
                     )}
+                    {entry.gap === null && (
+                      <a className="paths-table__go" href={contributeHref(data.objective_id, entry.params)} aria-label={`Aportar por este caminho: ${pathName(entry.params)}`}>
+                        Aportar por este caminho
+                      </a>
+                    )}
                   </td>
                 </tr>
               );
@@ -418,7 +436,7 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
         </table>
       </div>
 
-      <MixBuilder classes={shareClasses} mix={mix} onMix={onMix} />
+      <MixBuilder classes={shareClasses} mix={mix} onMix={onMix} notPaying={notPayingClasses(data.strategies)} />
 
       <HowToRead measures={COPY.board.measures} scale={COPY.board.scale} yours={yours ?? undefined} />
     </Panel>
@@ -443,7 +461,15 @@ function BasketNote({ basket, href }: Readonly<{ basket: BasketClassMembers[]; h
 
 /** Montar um direcionado com mais de uma classe: à vista, embaixo do quadro. */
 
-function MixBuilder({ classes, mix, onMix }: Readonly<{ classes: ShareClass[]; mix: StrategyClassShare[] | null; onMix: (mix: StrategyClassShare[] | null) => void }>) {
+type MixBuilderProps = {
+  classes: ShareClass[];
+  mix: StrategyClassShare[] | null;
+  onMix: (mix: StrategyClassShare[] | null) => void;
+  /** Objetivo de renda: as classes que não pagam proventos (o chip avisa). */
+  notPaying: readonly AssetClass[];
+};
+
+function MixBuilder({ classes, mix, onMix, notPaying }: Readonly<MixBuilderProps>) {
   const [draft, setDraft] = useState<StrategyClassShare[]>(mix ?? []);
   const problem = sharesProblem(draft, "board");
   if (classes.length < 2) return null;
@@ -453,7 +479,7 @@ function MixBuilder({ classes, mix, onMix }: Readonly<{ classes: ShareClass[]; m
         {COPY.mix.title}
       </h3>
       <p className="mix-builder__hint">{COPY.mix.hint}</p>
-      <ClassShareChips legend="Classes do direcionado" classes={classes} shares={draft} onChange={setDraft} context="board" />
+      <ClassShareChips legend="Classes do direcionado" classes={classes} shares={draft} onChange={setDraft} context="board" notPaying={notPaying} />
       <button type="button" className="btn btn--soft mix-builder__put" disabled={problem !== null} onClick={() => onMix(draft)}>
         {mix ? "Trocar no quadro" : "Pôr no quadro"}
       </button>

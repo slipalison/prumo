@@ -255,7 +255,7 @@
 .ruler-search__icon {
   position: absolute;
   top: 50%;
-  left: 14px;
+  left: calc(var(--space-3) + 2px);
   color: var(--text-subtle);
   transform: translateY(-50%);
   pointer-events: none;
@@ -263,8 +263,8 @@
 
 .ruler-search__input {
   width: 100%;
-  min-height: 40px;
-  padding: 0 var(--space-3) 0 38px;
+  min-height: var(--row-height);
+  padding: 0 var(--space-3) 0 calc(var(--space-8) + var(--space-1) + 2px);
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   background: var(--surface-sunken);
@@ -292,13 +292,14 @@
   border: 0;
 }
 
-/* 32 px à vista e 44 de alvo (o pseudo-elemento cobre o resto). */
+/* A barra inteira numa altura só (P2): busca, chips e ordem em 40 px; o
+   pseudo-elemento leva o alvo a 44. */
 .ruler-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
+  gap: calc(var(--space-1) + 2px);
+  min-height: var(--row-height);
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
@@ -317,17 +318,28 @@
 
 .ruler-chip::after {
   position: absolute;
-  inset: -6px 0;
+  inset: calc((var(--row-height) - var(--touch)) / 2) 0;
   content: "";
 }
 
-.ruler-chip:hover {
+.ruler-chip:hover:not(:disabled) {
   border-color: var(--border-strong);
   color: var(--text);
 }
 
-.ruler-chip:active {
+.ruler-chip:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+/* Contagem 0 e desligado: nada a mostrar, então não convida ao toque (P3). */
+.ruler-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A ordem com a altura dos chips: 2 + 36 + 2 = 40 px. */
+.ruler-filters .ruler-order {
+  padding: 2px;
 }
 
 .ruler-chip:focus-visible {
@@ -364,7 +376,7 @@
 
 .ruler-status-block {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .ruler-status-line {
@@ -411,6 +423,10 @@
   font-size: var(--text-xs);
 }
 
+.ruler-reason::after {
+  inset: calc((28px - var(--touch)) / 2) 0;
+}
+
 /* ---- A tabela de 40 px ---- */
 
 /* Cabeçalho preso ao rolar a página: só onde a tabela é tabela (empilhada não
@@ -441,12 +457,37 @@
   backdrop-filter: blur(8px);
 }
 
-/* Larga demais (rola de lado): o ativo fica preso à esquerda. */
+/* Larga demais (rola de lado): o ativo fica preso à esquerda, com o cabeçalho
+   dele junto, e num fundo opaco (nada do que passa por baixo vaza; E-I4). */
 .ruler-table[data-scrolls] th[scope="row"] {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface-popover);
+  background: linear-gradient(var(--surface-popover), var(--surface-popover)), var(--bg-2);
+}
+
+.ruler-table[data-scrolls] thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: linear-gradient(color-mix(in srgb, var(--surface-strong) 92%, transparent), color-mix(in srgb, var(--surface-strong) 92%, transparent)), var(--bg-2);
+}
+
+/* A página nova começa no topo da tabela, abaixo do que fica preso (P5). */
+.ruler-table-top {
+  scroll-margin-top: var(--space-4);
+}
+
+@media (max-width: 959px) {
+  .ruler-table-top {
+    scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-2));
+  }
+}
+
+/* Os traços já entraram uma vez no Nota: na tabela, trocar página, chip ou
+   ordem não os anima de novo (450 animações por troca; E-I2). */
+.ruler-table .ruler__tick {
+  animation: none;
 }
 
 /* Oito colunas em 1.440 px sem rolar de lado: o respiro entre colunas desce um degrau. */
@@ -462,10 +503,14 @@
   white-space: nowrap;
 }
 
+/* Linha de 44 px no toque só onde a tabela é tabela; empilhada, cada célula
+   viraria um bloco de 44 px (E-I3 da revisão). */
 @media (pointer: coarse) {
-  .ruler-table tbody td,
-  .ruler-table tbody th {
-    height: var(--touch);
+  @container (min-width: 561px) {
+    .ruler-table tbody td,
+    .ruler-table tbody th {
+      height: var(--touch);
+    }
   }
 }
 
@@ -503,26 +548,28 @@
   white-space: nowrap;
 }
 
-.ruler-pill {
+.ruler-asset .status-pill {
   flex: none;
-  padding: 1px 7px;
-  border: 1px solid var(--border);
+}
+
+/* O gatilho do Toggletip na linha: o selo é o botão, sem moldura própria. */
+.ruler-tip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
   border-radius: var(--r-pill);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.4;
+  color: inherit;
+  font: inherit;
 }
 
-.ruler-pill--no {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  color: var(--text);
+.ruler-tip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
-.ruler-pill--warn {
-  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
-  color: var(--text);
+.ruler-tip__line {
+  display: block;
 }
 
 .ruler-answers {
@@ -591,28 +638,41 @@
   font-size: var(--text-sm);
 }
 
-/* O estado na cesta: a palavra e a borda dizem (cheia, contorno, tracejada); a cor nunca vai sozinha. */
-.ruler-status {
+/* "Estudar" e "Abrir na aba Nota": neutros, 50 por página (o dourado fica no
+   hover e no foco; E-I7). 32 px à vista e 44 de alvo, para a linha ficar em
+   40 (P1). */
+.ruler-link {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.ruler-status--in {
-  border-color: var(--border-strong);
-  background: var(--surface-raised);
+  min-height: 32px;
   color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    text-decoration-color var(--dur-fast) var(--ease-out);
 }
 
-.ruler-status--out {
-  border-style: dashed;
+.ruler-link::after {
+  position: absolute;
+  inset: calc((32px - var(--touch)) / 2) 0;
+  content: "";
+}
+
+.ruler-link:hover,
+.ruler-link:focus-visible {
+  color: var(--gold-text);
+  text-decoration-color: currentColor;
+}
+
+.ruler-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* "51–100 de 103 · Anterior · Próxima". */
@@ -636,20 +696,41 @@
   font-size: var(--text-sm);
 }
 
-/* Empilhada (celular): quatro linhas curtas por ativo, em duas colunas: o
-   ativo e o estado; a régua e a aderência; a nota e o rendimento; a liquidez e
+/* Empilhada (celular): três linhas curtas por ativo (E-I3): o ativo e o
+   estado com a ação; a régua, a aderência e a nota; o rendimento, a liquidez e
    as marcas. O nome da coluna vai antes do valor, pequeno (a régua de traços
-   com "1 não" se explica sozinha). */
+   com "1 não" se explica sozinha). Nenhuma célula ganha os 44 px do toque. */
 @container (max-width: 560px) {
   .ruler-table.data-table--stack tbody tr {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-areas:
-      "asset state"
-      "answers adherence"
-      "full yield"
-      "liquidity marks";
-    gap: 4px var(--space-3);
+      "asset asset state"
+      "answers adherence full"
+      "yield liquidity marks";
+    gap: var(--space-1) var(--space-3);
     align-items: center;
+  }
+
+  .ruler-table.data-table--stack tbody td,
+  .ruler-table.data-table--stack tbody th {
+    height: auto;
+  }
+
+  /* O nome da coluna numa linha justa acima do valor, os dois à esquerda
+     (empilhada, a coluna de número não alinha à direita). */
+  .ruler-table.data-table--stack tbody td[data-label]::before {
+    flex-basis: 100%;
+    line-height: 1.2;
+    text-align: left;
+  }
+
+  /* A ação na altura do selo; o alvo de 44 px fica no pseudo-elemento. */
+  .ruler-table.data-table--stack .ruler-link {
+    min-height: 0;
+  }
+
+  .ruler-table.data-table--stack .ruler-link::after {
+    inset: calc(var(--space-3) * -1) 0;
   }
 
   .ruler-table.data-table--stack tbody th {
@@ -662,8 +743,10 @@
     flex-wrap: wrap;
     gap: 0 var(--space-1);
     align-items: baseline;
+    justify-content: flex-start;
     min-width: 0;
     font-size: var(--text-sm);
+    text-align: left;
   }
 
   .ruler-table.data-table--stack tbody td:nth-child(2) {
@@ -710,9 +793,11 @@
   .ruler-asset {
     flex-wrap: wrap;
     max-width: none;
+    min-width: 0;
   }
 
   .ruler-asset__name {
-    max-width: 9rem;
+    flex: 1 1 0;
+    max-width: none;
   }
 }

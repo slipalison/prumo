@@ -111,6 +111,14 @@ export type StrategyCurvePoint = { months: number; month: string; base: number; 
 /** Uma leitura de quando chega: em quantos meses, em que mês e a faixa do otimista ao pessimista (`AAAA-MM`). */
 export type HeadlineTime = { months: number; date: string; from: string | null; to: string | null };
 
+/**
+ * Só no caminho da cesta: os membros que a conta de Valor e Tempo supõe
+ * comprar, quantos estão fora da carteira e as classes (para o link da
+ * página Cesta). Sai do `basket` da entrada, no adaptador: o servidor não
+ * repete na manchete.
+ */
+export type HeadlineBasket = { members: number; outside: number; classes: StrategyClassShare[] };
+
 /** A base do objetivo na faixa de Valor e Tempo: renda pela média, renda todo mês, ou valor. */
 export type HeadlineBasis = "average" | "floor" | "value";
 
@@ -134,6 +142,8 @@ export type StrategyHeadline = {
   contributed: number | null;
   /** O aporte por mês até o prazo; só com prazo. */
   deadline_monthly: number | null;
+  /** Só na cesta: quem a conta supõe comprar (a linha "conta com N membros fora da sua carteira"). */
+  basket?: HeadlineBasket;
 };
 
 export type StrategyEntry = {

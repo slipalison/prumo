@@ -22,11 +22,13 @@ import {
   distanceText,
   effectLines,
   etaPairText,
+  etaParts,
   formatDistance,
   gapText,
   goalTitle,
   monthsLeftText,
   noticeText,
+  notPayingClasses,
   pageSummary,
   pathName,
   receivedLine,
@@ -74,11 +76,27 @@ describe("nomes e distância (telas-f1 § 1)", () => {
 
   it("a distância tem sempre duas casas e a direção vai em palavra, sem seta de cor", () => {
     expect(formatDistance(5)).toBe("5,00 p.p.");
-    expect(distanceText(effect())).toBe("aproxima: 5,00 → 4,41 p.p.");
-    expect(distanceText(effect({ distance_after: 5.45, verdict: "farther" }))).toBe("afasta: 5,00 → 5,45 p.p.");
-    expect(distanceText(effect({ distance_after: 4.98, verdict: "unchanged" }))).toBe("não muda: 5,00 → 4,98 p.p. (aproxima 0,02 p.p.)");
-    expect(distanceText(effect({ distance_after: 5.03, verdict: "unchanged" }))).toBe("não muda: 5,00 → 5,03 p.p. (afasta 0,03 p.p.)");
-    expect(distanceText(effect({ distance_after: 5, verdict: "unchanged" }))).toBe("não muda: 5,00 → 5,00 p.p.");
+    // Os números e o "p.p." não se separam na quebra (E-I10: nada de "→ 0,00 p.p." órfão na linha de baixo).
+    const nbsp = (text: string) => text.replaceAll(" → ", "\u00a0→\u00a0").replaceAll(" p.p.", "\u00a0p.p.");
+    expect(distanceText(effect())).toBe(nbsp("aproxima: 5,00 → 4,41 p.p."));
+    expect(distanceText(effect({ distance_after: 5.45, verdict: "farther" }))).toBe(nbsp("afasta: 5,00 → 5,45 p.p."));
+    expect(distanceText(effect({ distance_after: 4.98, verdict: "unchanged" }))).toBe(nbsp("não muda: 5,00 → 4,98 p.p. (aproxima 0,02 p.p.)"));
+    expect(distanceText(effect({ distance_after: 5.03, verdict: "unchanged" }))).toBe(nbsp("não muda: 5,00 → 5,03 p.p. (afasta 0,03 p.p.)"));
+    expect(distanceText(effect({ distance_after: 5, verdict: "unchanged" }))).toBe(nbsp("não muda: 5,00 → 5,00 p.p."));
+  });
+
+  it("E-I10: o prazo vem em duas partes que não quebram por dentro", () => {
+    const eta = (months: number) => ({ state: "eta" as const, months, month: "2027-01", ceiling: null });
+    expect(etaParts({ today: eta(14), nominal: eta(12) })).toEqual(["14", "12 meses"]);
+    expect(etaParts({ today: eta(40), nominal: eta(30) })).toEqual(["3 anos e 4 meses", "2 anos e 6 meses"]);
+    expect(etaPairText({ today: eta(14), nominal: eta(12) })).toBe("14 · 12 meses");
+  });
+
+  it("I13: as classes que não pagam proventos saem dos direcionados de uma classe com esse motivo", () => {
+    const data = buildStrategies(exampleModel(), NO_QUERY);
+    expect(notPayingClasses(data.strategies)).toEqual(["fixed_income"]);
+    expect(notPayingClasses(buildStrategies(exampleModel({ kind: "net_worth", income_mode: null, target: 1_000_000 }), NO_QUERY).strategies)).toEqual([]);
+    expect(notPayingClasses(undefined)).toEqual([]);
   });
 
   it("dois caminhos com as mesmas partes em outra ordem são o mesmo", () => {
@@ -133,20 +151,24 @@ describe("meta prevista e ainda não recebida (decisão do dono, 2026-12-04)", (
   const NEVER = /já paga|já atingiu|meta alcançada|meta é alcançada|já foi atingida/;
 
   it("o resumo diz o que falta pelo recebido, a previsão com a folga, que nenhum capital é preciso e quando o recebido chega", () => {
+    // I12 da revisão do designer: uma frase com a meta e o que falta, sem o parágrafo de quatro números.
     expect(pageSummary(data, money)).toBe(
       nb(
-        "Pelo recebido nos 12 meses fechados faltam R$ 500,00 por mês; os ativos que você já tem pagariam R$ 7.600,00 por mês pela média de até 5 anos, R$ 600,00 acima da meta (se repetir os 12 meses, faltariam R$ 250,00), então nenhum caminho precisa de capital a mais; o recebido passa da meta em mai/2027 só com os ativos de hoje, sem aporte. Os 6 caminhos mostram o efeito de um aporte na meta da carteira e na renda.",
+        "Para R$ 7.000,00 por mês, pelo recebido nos 12 meses fechados faltam R$ 500,00. A previsão dos ativos de hoje já cobre a meta, então nenhum caminho precisa de capital a mais; o recebido passa da meta em mai/2027 só com os ativos de hoje, sem aporte.",
       ),
     );
-    expect(pageSummary(both, money)).toMatch(/^O recebido nos 12 meses fechados \(R\$\s7\.200,00 por mês\) já passou da meta; os ativos/);
+    expect(pageSummary(both, money)).toMatch(/^Para R\$\s7\.000,00 por mês, o recebido nos 12 meses fechados \(R\$\s7\.200,00\) já passou da meta\. A previsão/);
     expect(pageSummary(both, money)).not.toMatch(/o recebido passa da meta em/);
   });
 
   it("o título do quadro: nenhum capital, a folga da previsão, o que falta pelo recebido e quantos afastam, com os que mexem pouco", () => {
+    // O título fala de Valor e Tempo: nenhum capital a mais, e quando o recebido chega.
     expect(boardTitle(data, money)).toBe(
-      nb(
-        "Nenhum caminho precisa de capital: pela média de até 5 anos, os ativos de hoje pagariam os R$ 7.000,00, com folga de R$ 600,00, e pelo recebido nos 12 meses fechados faltam R$ 500,00 por mês; 2 dos 6 caminhos afastam a carteira da meta (2 por menos de 0,05 p.p.). Pelos 12 meses, o capital vai de R$ 35.713,57 a R$ 749.985,00.",
-      ),
+      "Nenhum caminho precisa de capital a mais: a previsão dos ativos de hoje já cobre a meta, e o recebido chega à meta em 5 meses; 2 dos 6 caminhos afastam a carteira da meta (2 por menos de 0,05 p.p.).",
+    );
+    // O recebido que já passou da meta não "chega em 12 meses".
+    expect(nb(boardTitle(both, money))).toBe(
+      nb("Nenhum caminho precisa de capital a mais: a previsão dos ativos de hoje já cobre a meta, e o recebido nos 12 meses fechados (R$ 7.200,00 por mês) já passou da meta; 2 dos 6 caminhos afastam a carteira da meta (2 por menos de 0,05 p.p.)."),
     );
   });
 
@@ -156,8 +178,10 @@ describe("meta prevista e ainda não recebida (decisão do dono, 2026-12-04)", (
     );
     expect(timeTitle(both, "today", money)).not.toMatch(/recebido passa/);
     const months = monthsLeftText(data, money);
-    expect(months).toHaveLength(1);
-    expect(months[0]).toMatch(/^Pela média de até 5 anos, os ativos de hoje pagariam os R\$\s7\.000,00 por mês: nenhum caminho precisa de capital a mais para a média/);
+    // Cripto e Renda Fixa não pagam: ficam fora mesmo com a meta coberta (I1), com o motivo.
+    expect(months).toHaveLength(2);
+    expect(months[0]).toMatch(/^Pela média de até 5 anos, os ativos de hoje pagariam os R\$\s7\.000,00 por mês: 4 caminhos não precisam de capital a mais para a média/);
+    expect(months[1]).toBe("Sem faixa, porque não fecham a conta: Direcionado a Criptomoedas: a classe não paga proventos; Direcionado a Renda Fixa: a classe não paga proventos.");
     expect(sensitivityTitle(data.sensitivity, data.kind, money)).toBe(
       "Entre 0,40% e 12% ao ano de rendimento do dinheiro novo, nenhuma taxa pede capital: pela média de até 5 anos, os ativos de hoje pagariam a meta.",
     );
@@ -242,13 +266,10 @@ describe("o quadro (exemplo do § 4.0)", () => {
   const data = buildStrategies(exampleModel(), NO_QUERY);
 
   it("renda: o resumo diz quanto falta e quantos caminhos; o título, a faixa do capital e quantos afastam", () => {
-    expect(pageSummary(data, money)).toBe(
-      nb(
-        "Para R$ 500,00 por mês, pelo recebido nos 12 meses fechados faltam R$ 98,00 por mês; pela média de até 5 anos, os ativos de hoje pagariam R$ 390,83 e faltariam R$ 109,17, o que o capital dos caminhos cobre: 5 caminhos para estudar.",
-      ),
-    );
-    expect(boardTitle(data, money)).toBe(
-      nb("O capital para os R$ 500,00 vai de R$ 13.645,21 a R$ 62.378,10; 4 dos 5 caminhos afastam a carteira da meta. Pelos 12 meses, de R$ 8.807,12 a R$ 41.633,64."),
+    expect(pageSummary(data, money)).toBe(nb("Para R$ 500,00 por mês, pelo recebido nos 12 meses fechados faltam R$ 98,00. Abaixo, quanto cada caminho pede e quando chega."));
+    // Valor e Tempo no título (I12): quanto os caminhos pedem, quando o recebido chega e quantos afastam.
+    expect(boardTitle(data, money).replaceAll("\u00a0", " ")).toBe(
+      "Os caminhos pedem de R$ 13,6 mil a R$ 62,4 mil; aportando R$ 1.500,00 por mês, o recebido chega à meta entre 20 meses e 3 anos e 9 meses; 4 dos 5 caminhos afastam a carteira da meta.",
     );
     expect(goalTitle(data, "once", money)).toBe(
       nb("Depois de um aporte de R$ 1.500,00, a distância da meta vai de 4,41 a 5,89 p.p. entre os caminhos; hoje é 5,00 p.p."),
@@ -257,8 +278,11 @@ describe("o quadro (exemplo do § 4.0)", () => {
 
   it("patrimônio: o capital e o aporte são os mesmos em todo caminho, e o resumo diz por quê", () => {
     const value = buildStrategies(exampleModel({ kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 }), NO_QUERY);
-    expect(pageSummary(value, money)).toMatch(/^Para R\$\s1\.000\.000,00 faltam R\$\s900\.000,00\. Os caminhos pedem o mesmo capital/);
-    expect(boardTitle(value, money)).toBe(nb("Com R$ 900.000,00 de capital em qualquer caminho, 4 dos 5 caminhos afastam a carteira da meta."));
+    // O par igual aparece uma vez, na faixa; o título diz o que muda de um caminho para outro.
+    expect(pageSummary(value, money)).toBe(nb("Para R$ 1.000.000,00 faltam R$ 900.000,00."));
+    expect(boardTitle(value, money)).toBe(
+      nb("Com o mesmo valor e o mesmo tempo, muda a renda no fim: de R$ 390,83 a R$ 7.590,83 por mês; 4 dos 5 caminhos afastam a carteira da meta."),
+    );
   });
 
   it("a linha que não fecha diz por quê, e nunca some", () => {
@@ -446,7 +470,7 @@ describe("objetivo de renda só com quem paga e valor numa classe (2026-12-09)",
       deadline: null,
       mix: null,
     });
-    expect(boardTitle(data, money)).toMatch(/^O capital até FIIs chegar aos R\$\s200\.000,00 vai de R\$\s[\d.,]+ a R\$\s[\d.,]+ nos caminhos que somam/);
+    expect(boardTitle(data, money)).toMatch(/^Os caminhos que somam a FIIs pedem de R\$\s178\smil a R\$\s700\smil; aportando R\$\s800,00 por mês, FIIs chega à meta entre /);
     expect(pageSummary(data, money)).toMatch(/^Para R\$\s200\.000,00 em FIIs faltam R\$\s178\.000,00\. Só o que entra em FIIs soma/);
     expect(`${boardTitle(data, money)} ${pageSummary(data, money)}`).not.toMatch(/qualquer caminho|mesmo capital/);
   });

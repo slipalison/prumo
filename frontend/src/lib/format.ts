@@ -47,10 +47,25 @@ export function formatAxisBRL(value: number): string {
   return Number.isInteger(value) ? typographicMinus(brlWhole.format(value)) : formatBRL(value);
 }
 
+/**
+ * Um formatador por número de casas, criado uma vez: `toLocaleString` com
+ * opções monta um `Intl.NumberFormat` novo a cada chamada, e uma régua de 50
+ * linhas chama centenas de vezes por troca (perfil da Cesta em CPU ×4).
+ */
+const fixedDigits = new Map<number, Intl.NumberFormat>();
+
+function fixed(value: number, digits: number): string {
+  let format = fixedDigits.get(digits);
+  if (!format) {
+    format = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    fixedDigits.set(digits, format);
+  }
+  return typographicMinus(format.format(value));
+}
+
 /** `3,8%`. Percentuais chegam de 0 a 100, nunca de 0 a 1. */
 export function formatPercent(value: number, digits = 1): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  return `${typographicMinus(safe.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }))}%`;
+  return `${fixed(Number.isFinite(value) ? value : 0, digits)}%`;
 }
 
 /**
@@ -83,7 +98,7 @@ export function formatPoints(value: number, digits = 1): string {
 
 /** Múltiplo: `1,20×` (P/VP, dívida sobre EBITDA). */
 export function formatMultiple(value: number, digits = 2): string {
-  return `${typographicMinus(value.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }))}×`;
+  return `${fixed(value, digits)}×`;
 }
 
 const usd = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" });

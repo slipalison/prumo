@@ -14,6 +14,7 @@ import type {
 import { achievedObjective, defaultObjectivesResponse, noPremises, sampleAssumptions } from "../test/objectivesHandlers";
 import { QUARTERLY, STOCKS_CALENDAR } from "../test/strategyFake";
 import { reachedScenario } from "./demoScenario";
+import { DEMO_MONTH, demoNewMoneyYield } from "./demoIncomeModel";
 
 /*
  * Os objetivos da demonstração, com a curva e as datas saídas da MESMA conta,
@@ -25,9 +26,8 @@ import { reachedScenario } from "./demoScenario";
  * Tudo FICTÍCIO.
  */
 
-/** O mês de hoje da demonstração. */
-const START_YEAR = 2026;
-const START_MONTH = 11;
+/** O mês de hoje da demonstração: o mesmo de Estratégias e do plano (demo/demoIncomeModel.ts). */
+const [START_YEAR, START_MONTH] = DEMO_MONTH.split("-").map(Number) as [number, number];
 const MAX_MONTHS = 1200;
 
 type Simulation = {
@@ -41,6 +41,12 @@ type Simulation = {
   spread: number;
   /** Renda: o rendimento do dinheiro novo, % ao ano (reinvestindo). Valor: `null`. */
   incomeYield: number | null;
+  /**
+   * Renda todo mês: o menor mês sobre a média de hoje. O dinheiro novo segue o
+   * formato do ano da carteira, então o aporte sobe o menor mês nessa
+   * proporção (a mesma conta de Estratégias). Na média e no valor, 1.
+   */
+  floorRatio?: number;
 };
 
 const monthlyRate = (yearly: number) => (1 + yearly / 100) ** (1 / 12) - 1;
@@ -55,7 +61,7 @@ function simulate(sim: Simulation, shift: number, months: number): number[] {
     value =
       sim.incomeYield === null
         ? value * (1 + rate) + sim.contribution
-        : value * (1 + rate) + (sim.contribution + value) * (sim.incomeYield / 100 / 12);
+        : value * (1 + rate) + (sim.contribution * (sim.floorRatio ?? 1) + value) * (sim.incomeYield / 100 / 12);
     out.push(value);
   }
   return out;
@@ -154,10 +160,12 @@ const COMMON = { inflation: 4.25, spread: 2 };
 /** As contas da demonstração, por objetivo (as mesmas que geram a lista). */
 const WORTH: Simulation = { ...COMMON, start: 250_000, target: 1_000_000, contribution: 2400, rate: 5.1, incomeYield: null };
 const REITS: Simulation = { ...COMMON, start: 82_000, target: 200_000, contribution: 800, rate: 5.1, incomeYield: null };
-const INCOME: Simulation = { ...COMMON, start: 410.5, target: 500, contribution: 600, rate: 0, incomeYield: 7.9 };
+/** A renda todo mês de partida, pela média de até 5 anos e pelos 12 meses (o menor mês de cada base). FICTÍCIA. */
+const INCOME_START = 410.5;
+const INCOME_START_12M = 431.03;
 /** O cenário "meta já atingida": a renda da carteira grande de `reachedModel` (R$ 7.600 pela média contra R$ 7.000). */
 const INCOME_REACHED: Simulation = { ...COMMON, start: 7600, target: 7000, contribution: 1000, rate: 0, incomeYield: 4 };
-const incomeSimulation = () => (reachedScenario() ? INCOME_REACHED : INCOME);
+const incomeSimulation = () => (reachedScenario() ? INCOME_REACHED : income());
 const SIMULATIONS: Record<string, () => Simulation> = { "o-1": () => WORTH, "o-fii": () => REITS, "g-1": incomeSimulation };
 
 /** A renda de partida de cada mês na meta todo mês (o menor é o ponto de partida da curva). FICTÍCIA. */
@@ -185,6 +193,35 @@ const INCOME_CAPACITY: IncomeCapacity = {
   never_paid: [],
   no_data: [],
 };
+
+/** A meta de renda todo mês como Estratégias conta: a mesma carteira, a mesma renda de partida, a mesma meta e o mesmo aporte. */
+const INCOME_FAKE = { id: "g-1", kind: "monthly_income", income_mode: "floor", target: 500, monthly_contribution: 600, saved_deadline: "2029-12" } as const;
+
+/**
+ * O rendimento do dinheiro novo da meta de renda: o do caminho pela meta na
+ * carteira de Estratégias (o servidor faz igual, `new_money_yield`). Calcula
+ * uma vez.
+ */
+const incomeYields = (() => {
+  let cached: { average: number; recent: number } | null = null;
+  return () => {
+    cached ??= demoNewMoneyYield(INCOME_FAKE, { start: INCOME_START, start12: INCOME_START_12M, months: INCOME_MONTHS });
+    return cached;
+  };
+})();
+
+/** A conta da meta de renda: a partida, o aporte e o rendimento de Estratégias, com o menor mês sobre a média. */
+function income(): Simulation {
+  return {
+    ...COMMON,
+    start: INCOME_START,
+    target: INCOME_FAKE.target,
+    contribution: INCOME_FAKE.monthly_contribution,
+    rate: 0,
+    incomeYield: incomeYields().average,
+    floorRatio: INCOME_START / (INCOME_MONTHS.reduce((sum, v) => sum + v, 0) / INCOME_MONTHS.length),
+  };
+}
 
 /**
  * O que a carteira grande do cenário "meta já atingida" paga em cada mês, pelas
@@ -286,21 +323,22 @@ function baseObjectives(): Objective[] {
       asset_class: "br_reits",
       assumptions: { ...sampleAssumptions, monthly_contribution: REITS.contribution, starting_value: REITS.start, contribution_months: 7 },
     }),
-    demoObjective("g-1", INCOME, {
+    demoObjective("g-1", income(), {
       kind: "monthly_income",
       income_mode: "floor",
       basis: "estimate",
-      target_date: "2029-12",
+      target_date: INCOME_FAKE.saved_deadline,
       income_received_closed: 402,
-      missing: ceilCents(INCOME.target - 402),
+      missing: ceilCents(INCOME_FAKE.target - 402),
       income_capacity: INCOME_CAPACITY,
       assumptions: {
         ...sampleAssumptions,
-        monthly_contribution: 600,
-        starting_income: 410.5,
+        monthly_contribution: INCOME_FAKE.monthly_contribution,
+        starting_income: INCOME_START,
         income_yield_source: "scenario",
-        starting_income_12m: 431.03,
-        income_yield_12m_percent: 8.3,
+        income_yield_percent: incomeYields().average,
+        starting_income_12m: INCOME_START_12M,
+        income_yield_12m_percent: incomeYields().recent,
       },
     }),
     conqueredIncome(250, 268.4),

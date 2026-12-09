@@ -152,12 +152,20 @@ function backToTarget(values: Values, targets: Map<AssetClass, number>): { amoun
   return { amount: cents(Math.max(0, amount)), sale };
 }
 
-/** Onde o motor poria `x` pela meta: proporcional ao que falta em cada classe que tem ativo (§ 4.1). */
+/**
+ * Quem pode receber pela meta: a classe com ativo e, no objetivo de renda, só
+ * a que paga proventos (o servidor tira quem não paga do motor, `paying_only`).
+ */
+function receives(model: FakeModel, c: FakeClass): boolean {
+  return c.assets.length > 0 && (model.objective.kind !== "monthly_income" || Boolean(c.yield));
+}
+
+/** Onde o motor poria `x` pela meta: proporcional ao que falta em cada classe que pode receber (§ 4.1). */
 function balancedAllocation(model: FakeModel, x: number): Values {
   const targets = weights(model.classes);
   const total = model.classes.reduce((s, c) => s + c.value, 0) + x;
   const deficits = model.classes
-    .filter((c) => c.assets.length > 0)
+    .filter((c) => receives(model, c))
     .map((c) => ({ c: c.asset_class, d: Math.max(0, (targets.get(c.asset_class) ?? 0) * total - c.value) }));
   const sum = deficits.reduce((s, d) => s + d.d, 0);
   return new Map(deficits.map((d) => [d.c, sum > 0 ? (x * d.d) / sum : 0]));
@@ -195,21 +203,24 @@ function monthsOf(model: FakeModel, alloc: Values | null, twelve: boolean): numb
 const startIncome = (model: FakeModel, twelve: boolean) =>
   model.classes.reduce((s, c) => s + (c.value * (((twelve ? c.yield12 : c.yield) ?? 0) / 100)) / 12, 0);
 
-/** O menor `x` em que `reaches(x)` vale (dobra e bissecção ao centavo); `null` acima de R$ 10^9. */
+/**
+ * O menor centavo `x` em que `reaches(x)` vale (dobra e bissecção em
+ * centavos inteiros, como o servidor e o `/need`); `null` acima de R$ 10^9.
+ */
 function search(reaches: (x: number) => boolean): number | null {
   if (reaches(0)) return 0;
-  let hi = 100;
-  while (!reaches(hi)) {
+  let hi = 10_000;
+  while (!reaches(hi / 100)) {
     hi *= 2;
-    if (hi > MAX_CAPITAL) return null;
+    if (hi / 100 > MAX_CAPITAL) return null;
   }
   let lo = 0;
-  while (hi - lo > 0.01) {
-    const mid = (lo + hi) / 2;
-    if (reaches(mid)) hi = mid;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (reaches(mid / 100)) hi = mid;
     else lo = mid;
   }
-  return cents(hi);
+  return hi / 100;
 }
 
 type Path = { params: StrategyParams; id: string; custom: boolean };
@@ -240,10 +251,25 @@ function startMeasure(model: FakeModel, mode: IncomeMode, twelve: boolean): numb
   return mode === "floor" ? Math.min(...monthsOf(model, null, twelve)) : startIncome(model, twelve);
 }
 
-/** O que impede o caminho de fechar num modo (a linha fica, com o motivo); a meta já paga nesse modo fecha em todo caminho. */
+/**
+ * Objetivo de renda: o caminho que só compraria quem não paga proventos fica
+ * fora, coberta a meta ou não (o servidor responde `no_yield` antes de olhar
+ * a meta; o direcionado a uma classe traz o aviso `class_blocked`/`excluded`).
+ */
+function payerGap(model: FakeModel, params: StrategyParams): StrategyGap | null {
+  if (model.objective.kind !== "monthly_income" || params.kind === "balanced") return null;
+  if (params.classes.some((c) => classOf(model, c.asset_class)?.yield)) return null;
+  return params.kind === "directed" ? { code: "class_excluded" } : { code: "no_yield" };
+}
+
+/**
+ * O que impede o caminho de fechar num modo (a linha fica, com o motivo). A
+ * meta já paga nesse modo fecha em todo caminho de renda; o que só compraria
+ * quem não paga continua fora.
+ */
 function gapIn(model: FakeModel, params: StrategyParams, hasTargets: boolean, mode: IncomeMode): StrategyGap | null {
   const income = model.objective.kind === "monthly_income";
-  if (income && startMeasure(model, mode, false) >= model.objective.target - 0.005) return null;
+  if (income && startMeasure(model, mode, false) >= model.objective.target - 0.005) return payerGap(model, params);
   const gap = gapOf(model, params, hasTargets);
   if (gap || !income || mode !== "floor") return gap;
   const uncovered = uncoveredMonths(model, params);
@@ -252,7 +278,6 @@ function gapIn(model: FakeModel, params: StrategyParams, hasTargets: boolean, mo
 
 /** O que impede o caminho de fechar (a linha fica, com o motivo). */
 function gapOf(model: FakeModel, params: StrategyParams, hasTargets: boolean): StrategyGap | null {
-  const income = model.objective.kind === "monthly_income";
   if (params.kind === "balanced") return hasTargets ? null : { code: "no_targets" };
   if (model.objective.kind === "class_value" && !params.classes.some((c) => c.asset_class === model.objective.asset_class)) {
     return { code: "not_this_objective" };
@@ -261,8 +286,8 @@ function gapOf(model: FakeModel, params: StrategyParams, hasTargets: boolean): S
     return { code: "no_members" };
   }
   const classes = params.classes.map((c) => classOf(model, c.asset_class));
-  // Objetivo de renda: o direcionado a uma classe que não paga fica fora com o aviso `class_blocked`/`excluded`.
-  if (income && classes.every((k) => !k || !k.yield)) return params.kind === "directed" ? { code: "class_excluded" } : { code: "no_yield" };
+  const unpaid = payerGap(model, params);
+  if (unpaid) return unpaid;
   if (classes.every((k) => !k || k.assets.length === 0)) return { code: "no_assets" };
   return null;
 }
@@ -440,7 +465,7 @@ function uncoveredMonths(model: FakeModel, params: StrategyParams): number[] {
   const today = monthsOf(model, null, false);
   const receiving =
     params.kind === "balanced"
-      ? model.classes.filter((c) => c.assets.length > 0)
+      ? model.classes.filter((c) => receives(model, c))
       : params.classes.map((p) => classOf(model, p.asset_class)).filter((c): c is FakeClass => c !== undefined);
   return today
     .map((v, k) => ({ v, k }))
@@ -476,6 +501,10 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
   const required = gap || months === null ? null : requiredContribution(model, y ?? 0, months, false, share);
   const range = run ? rangeOf(model, y ?? 0, false, share) : null;
   const curveRun = run ?? simulate(model, 0, o.monthly_contribution, false, 120);
+  const basket =
+    path.params.kind === "basket"
+      ? path.params.classes.map((c) => model.basket?.find((b) => b.asset_class === c.asset_class) ?? { asset_class: c.asset_class, members: 0, outside: 0, total: 0 })
+      : null;
   const step = Math.max(1, Math.ceil(curveRun.curve.length / 120));
   const curve = curveRun.curve
     .map((v, m) => ({ months: m, month: addMonths(model.month, m), base_today: cents(v), base: cents(v * (1 + o.inflation / 100) ** (m / 12)) }))
@@ -515,12 +544,17 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     top3_income_percent_after: pathAlloc ? top3Income(model, pathAlloc) : null,
     months_after: income && pathAlloc ? monthsOf(model, pathAlloc, false) : null,
     curve,
-    basket:
-      path.params.kind === "basket"
-        ? path.params.classes.map((c) => model.basket?.find((b) => b.asset_class === c.asset_class) ?? { asset_class: c.asset_class, members: 0, outside: 0, total: 0 })
-        : null,
-    headline: headlineOf(model, { capital, run, range, required: months === null ? null : required }),
+    basket,
+    headline: basketHeadline(headlineOf(model, { capital, run, range, required: months === null ? null : required }), path.params, basket),
   };
+}
+
+/** A manchete da cesta com quem ela supõe comprar (o adaptador monta igual a partir do `basket`). */
+function basketHeadline(headline: StrategyHeadline, params: StrategyParams, basket: BasketClassMembers[] | null): StrategyHeadline {
+  if (params.kind !== "basket" || !basket) return headline;
+  const members = basket.reduce((sum, b) => sum + b.members, 0);
+  const outside = basket.reduce((sum, b) => sum + b.outside, 0);
+  return { ...headline, basket: { members, outside, classes: params.classes } };
 }
 
 /** Quanto do aporte chega à medida do objetivo: no valor numa classe, só a parte do caminho que cai nela. */

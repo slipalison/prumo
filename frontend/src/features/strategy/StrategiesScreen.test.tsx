@@ -39,8 +39,14 @@ describe("Planejar › Estratégias com a meta prevista e ainda não recebida", 
 
   it("o resumo e o quadro falam do recebido e da previsão, sem capital e sem dizer que chegou", async () => {
     const { user } = await openStrategies([goal()], [reachedModel()]);
-    expect(await screen.findByText(/^Pelo recebido nos 12 meses fechados faltam R\$\s500,00 por mês; os ativos que você já tem pagariam R\$\s7\.600,00/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /^Nenhum caminho precisa de capital: pela média de até 5 anos, os ativos de hoje pagariam os R\$\s7\.000,00, com folga de R\$\s600,00/ })).toBeInTheDocument();
+    expect(await screen.findByText(/^Para R\$\s7\.000,00 por mês, pelo recebido nos 12 meses fechados faltam R\$\s500,00\. A previsão dos ativos de hoje já cobre a meta/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Nenhum caminho precisa de capital a mais: a previsão dos ativos de hoje já cobre a meta, e o recebido chega à meta em 5 meses/ })).toBeInTheDocument();
+    // I1: "já coberta" uma vez só, e Cripto e Renda Fixa fora da conta com o motivo, não como caminhos de renda.
+    const pair = screen.getByRole("region", { name: "Valor e Tempo, iguais em todos os caminhos" });
+    expect(pair).toHaveTextContent(/Nenhum capital a mais/);
+    expect(pair).toHaveTextContent(/Iguais nos 4 caminhos: a previsão dos ativos de hoje já cobre a meta/);
+    expect(pair).toHaveTextContent("Fora da conta deste objetivo: Direcionado a Criptomoedas e Direcionado a Renda Fixa (a classe não paga proventos).");
+    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
     // O caminho que mexe menos de 0,05 p.p. diz o lado e o tamanho.
     const balanced = await pathRow("Pela meta da carteira");
     expect(balanced).toHaveTextContent(/(afasta|aproxima) 0,0\d p\.p\./);
@@ -88,7 +94,9 @@ describe("Planejar › Estratégias", () => {
     // A linha que não fecha a conta fica, com o porquê escrito.
     expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("a classe não paga proventos")).toBeInTheDocument();
     // O resumo, os avisos e todas as visões com nome.
-    expect(screen.getByText(/pelo recebido nos 12 meses fechados faltam R\$\s98,00 por mês; pela média de até 5 anos, os ativos de hoje pagariam R\$\s390,83 e faltariam R\$\s109,17, o que o capital dos caminhos cobre: 5 caminhos para estudar/)).toBeInTheDocument();
+    // I12: o resumo é uma frase com a meta e o que falta; o título do quadro fala de Valor e Tempo.
+    expect(screen.getByText(/^Para R\$\s500,00 por mês, pelo recebido nos 12 meses fechados faltam R\$\s98,00\. Abaixo, quanto cada caminho pede e quando chega\.$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Os caminhos pedem de R\$\s13,6\smil a R\$\s62,4\smil; aportando R\$\s1\.500,00 por mês, o recebido chega à meta entre / })).toBeInTheDocument();
     const notices = screen.getByRole("list", { name: "Avisos das premissas" });
     expect(within(notices).getByText(/XPTO3/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^Depois de um aporte de R\$\s1\.500,00, a distância da meta vai de 4,41 a 5,89 p\.p\./ })).toBeInTheDocument();
@@ -215,10 +223,10 @@ describe("Planejar › Estratégias", () => {
     expect(document.getElementById("estrategias-mix")).toHaveFocus();
   });
 
-  it("patrimônio: o mesmo capital em todo caminho, e o título diz isso", async () => {
+  it("patrimônio: o mesmo valor e o mesmo tempo em todo caminho, e o título diz o que muda", async () => {
     const objective = sampleObjective({ id: "o-1" });
     await openStrategies([objective], [exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 })]);
-    expect(await screen.findByRole("heading", { name: /de capital em qualquer caminho/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Com o mesmo valor e o mesmo tempo, muda a renda no fim: de R\$\s390,83 a R\$\s7\.590,83 por mês/ })).toBeInTheDocument();
     // Sem renda, sem o mês a mês.
     expect(screen.queryByRole("heading", { name: /de 12 meses/ })).toBeNull();
   });
@@ -269,9 +277,27 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
   it("valor numa classe: cada caminho pede um capital, nunca \"em qualquer caminho\"", async () => {
     const objective = sampleObjective({ id: "o-fii", kind: "class_value", asset_class: "br_reits", target: 200_000 });
     await openStrategies([objective], [exampleModel({ id: "o-fii", kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800 })]);
-    expect(await screen.findByRole("heading", { name: /^O capital até FIIs chegar aos R\$\s200\.000,00 vai de/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Os caminhos que somam a FIIs pedem de R\$\s178\smil a R\$\s700\smil/ })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/em qualquer caminho/);
     expect(stripRow(await strip(), "Direcionado a Ações Nacionais")).toHaveTextContent("não soma a este objetivo");
+  });
+
+  it("I3: cada caminho que fecha leva ao Aportar com objetivo, caminho e classes; quem não fecha, não", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const go = (name: string) => screen.queryByRole("link", { name: `Aportar por este caminho: ${name}` });
+    await pathRow("Pela meta da carteira");
+    expect(go("Pela meta da carteira")?.getAttribute("href")).toBe("#/aportar?objetivo=g-1&caminho=balanced");
+    expect(go("Direcionado a FIIs")?.getAttribute("href")).toBe("#/aportar?objetivo=g-1&caminho=directed&cesta=br_reits%3A100");
+    expect(go("Direcionado a Renda Fixa")).toBeNull();
+  });
+
+  it("I8: a coluna do prazo diz que é previsão; I13: o chip da Renda Fixa avisa que não paga proventos", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const table = await screen.findByRole("table", { name: /lado a lado/ });
+    expect(within(table).getByRole("columnheader", { name: /^Previsão com o aporte de hoje \(hoje · época\)/ })).toBeInTheDocument();
+    const chips = screen.getByRole("group", { name: "Classes do direcionado" });
+    expect(chips).toHaveTextContent(/Renda Fixa.*não paga proventos/);
+    expect(within(chips).getAllByText(/não paga proventos/)).toHaveLength(1);
   });
 
   it("Escolher é botão neutro: o dourado fica com o dinheiro e a ação principal", async () => {
@@ -321,6 +347,16 @@ describe("Planejar › Estratégias › a cesta de hoje", () => {
     expect(screen.queryByRole("region", { name: "A régua inteira" })).toBeNull();
     // A linha da cesta no quadro leva à mesma página.
     expect(within(await pathRow("Cesta pelos seus critérios")).getByRole("link", { name: "Ver a cesta" }).getAttribute("href")).toMatch(/^#\/planejar\/cesta\?objetivo=g-1&cesta=/);
+  });
+
+  it("C2: a faixa diz quantos membros a conta da cesta supõe comprar fora da carteira, com o aviso de estudar", async () => {
+    await openStrategies([income()], [withBasket()]);
+    const table = await strip();
+    const note = within(table).getByText(/^Conta com \d+ membros? fora da sua carteira/).closest("td") as HTMLElement;
+    expect(note).toHaveTextContent(
+      "Conta com 8 membros fora da sua carteira: no Aportar, só os da carteira recebem (hoje, 2). Estude e responda as perguntas de cada um antes de qualquer aporte. Ver a cesta",
+    );
+    expect(within(note).getByRole("link", { name: "Ver a cesta" }).getAttribute("href")).toMatch(/^#\/planejar\/cesta\?objetivo=g-1&cesta=br_stocks%3A/);
   });
 
   it("as classes escolhidas na página Cesta chegam pelo endereço e vão para a conta", async () => {
