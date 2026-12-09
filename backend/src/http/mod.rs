@@ -5,6 +5,7 @@ mod alerts;
 mod allocation;
 mod allocation_history;
 mod analysis;
+mod answers;
 mod auto_answers;
 mod b3_import;
 mod benchmark_objectives;
@@ -353,6 +354,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             post(handlers::reset_checklist),
         )
         .route(
+            "/checklists/{checklist}/reset-preview",
+            get(handlers::reset_preview),
+        )
+        .route(
             "/checklist-questions/{id}",
             patch(handlers::update_question).delete(handlers::delete_question),
         )
@@ -513,6 +518,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/taxpayers/{id}",
             patch(taxpayers::rename).delete(taxpayers::remove),
         )
+        .merge(answers::routes())
         .fallback(|| async { ApiError::not_found() })
         .layer(RequestBodyLimitLayer::new(64 * 1024))
         // Depois do teto geral: a importacao da B3 tem o corpo maior, so dela.

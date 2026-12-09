@@ -64,6 +64,15 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/study-list/{symbol}",
     "/market/assets/{symbol}/criteria",
     "/market/us/{symbol}/criteria",
+    // As respostas de estudo, o histórico e os assistentes são da pessoa.
+    "/market/assets/{symbol}/answers",
+    "/market/us/{symbol}/answers",
+    "/market/assets/{symbol}/answers/{question_id}",
+    "/market/us/{symbol}/answers/{question_id}",
+    "/market/assets/{symbol}/answers/clear",
+    "/market/us/{symbol}/answers/clear",
+    "/market/answers/undo",
+    "/checklists/{checklist}/reset-preview",
     // Os números da cesta são da pessoa.
     "/settings/strategy",
     "/icons",
