@@ -267,6 +267,12 @@ FII esconde a troca de juro que move o preço dele).
   um dia; o símbolo que o Yahoo não tem fica em `dividend_misses`, lido como
   "sem histórico na fonte" e pedido de novo só depois de um dia): com 5, o primeiro dividendo do histórico era sempre depois do começo da
   quinta janela, e a média nunca passava de 4 anos.
+- **Bazin dos EUA**: a mesma conta, em dólar, para ação e REIT dos EUA (página
+  do ativo), com um rendimento-alvo **próprio** (`bazin_yield_us`, padrão **3%
+  ao ano**, a mesma validação do da B3) sobre o dividendo **bruto** por ação do
+  Yahoo, antes dos 30% retidos lá. O juro de lá é outro: com os 6% da B3, a
+  referência sairia baixa demais para quase toda ação americana. Editável no
+  mesmo lugar que o da B3 (`PUT /analysis/rules`).
 - **Graham**: `√(22,5 × LPA × VPA)`, com lucro e patrimônio **por ação**: o LPA é
   o lucro dos controladores dos últimos 12 meses ÷ ações e o VPA, o patrimônio
   deles ÷ ações (balanços da CVM e número de ações da B3, `fundamentos.md`). Só
@@ -376,6 +382,8 @@ FII esconde a troca de juro que move o preço dele).
 - A **migração 0022** só amplia o `check` de `health_rules` com as oito regras de
   Qualidade (linhas existentes intactas); quem nunca mexeu nelas as vê ligadas, com
   70%.
+- A **migração 0065** acrescenta `analysis_settings.bazin_yield_us` (nulo = o
+  padrão de 3%), só uma coluna nova que a versão anterior ignora.
 - A **migração 0024** guarda a escolha do teto em `assets.ceiling_method` (o
   valor próprio continua em `max_price`, então quem tinha teto fica com ele como
   valor próprio) e os prêmios dos FIIs em `analysis_settings` (o `bazin_yield`
@@ -395,13 +403,13 @@ FII esconde a troca de juro que move o preço dele).
 
 ## Várias carteiras
 
-As regras são de cada carteira; o rendimento-alvo do Bazin e os prêmios dos
-FIIs são da pessoa e valem em todas (o teto de um papel é o mesmo em qualquer
+As regras são de cada carteira; o rendimento-alvo do Bazin (o da B3 e o dos
+EUA) e os prêmios dos FIIs são da pessoa e valem em todas (o teto de um papel é o mesmo em qualquer
 carteira). `PUT /analysis/rules` com o prefixo de uma carteira grava as regras
 nela e o Bazin e os prêmios na pessoa — o corpo é o mesmo de antes. Em
 "Todas", a Análise avalia a soma das carteiras com as regras da carteira 1, o
-mesmo papel (classe e símbolo) somado; o `PUT` de "Todas" só aceita o Bazin e
-os prêmios (regra é `422 portfolio_required`), e o `GET` mostra as regras da
+mesmo papel (classe e símbolo) somado; o `PUT` de "Todas" só aceita os dois
+Bazin e os prêmios (regra é `422 portfolio_required`), e o `GET` mostra as regras da
 carteira 1.
 
 ## Limites conhecidos
