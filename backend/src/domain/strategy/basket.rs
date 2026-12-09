@@ -325,6 +325,26 @@ pub enum Excluded {
 }
 
 impl Excluded {
+    pub const ALL: [Excluded; 12] = [
+        Excluded::NoCalculableScore,
+        Excluded::InsufficientData,
+        Excluded::NegativeCalculableScore,
+        Excluded::NegativeFullScore,
+        Excluded::AboveCeiling,
+        Excluded::CeilingUnavailable,
+        Excluded::NoPrice,
+        Excluded::LowLiquidity,
+        Excluded::JudicialRecovery,
+        Excluded::Stopped,
+        Excluded::InsufficientHistory,
+        Excluded::NoIncomeData,
+    ];
+
+    /// O motivo pelo código (`code`); `None` se não é um motivo.
+    pub fn parse(code: &str) -> Option<Excluded> {
+        Excluded::ALL.into_iter().find(|e| e.code() == code)
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Excluded::NoCalculableScore => "no_calculable_score",

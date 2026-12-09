@@ -484,11 +484,21 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
     informs_only(&reply.text);
     let body = &reply.body;
-    let order = symbols(&body["rows"]);
-    let mut sorted = order.clone();
+    // A ordem padrão é a da regra: os membros pela posição, depois o resto
+    // pelo ticker (a `ruleOrder` do front, agora no servidor).
+    let ranked: Vec<u64> = body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map_while(|r| r["rank"].as_u64())
+        .collect();
+    assert_eq!(ranked, vec![1, 2, 3, 4, 5], "{body}");
+    let rest: Vec<String> = symbols(&body["rows"]).split_off(5);
+    let mut sorted = rest.clone();
     sorted.sort();
-    assert_eq!(order, sorted, "pelo ticker");
+    assert_eq!(rest, sorted, "o resto pelo ticker");
     assert_eq!(body["total"], 8);
+    assert_eq!(body["matched"], 8);
     assert_eq!(body["settings"]["basket_size"], 5);
     assert!(body["criteria_count"].as_u64().unwrap() >= linked as u64);
     assert_eq!(body["income_objective"], false);
@@ -532,6 +542,7 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
     assert_eq!(row(rows, "GGGG11")["payer"], "unknown");
     // Sem objetivo de renda, quem não paga ainda entra na cesta.
     assert_eq!(row(rows, "CCCC11")["selected"], true);
+    the_ruler_filters(&app, body).await;
 
     // Com o objetivo de renda; o objetivo de outro é 404; "Todas" mede junto.
     let with = get(
@@ -583,6 +594,111 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
         fixed.body["rows"][0]["excluded_reason"],
         "no_calculable_score"
     );
+}
+
+/// Os filtros da régua (combinados com E, em memória) e as contagens dos
+/// chips, sobre a classe inteira.
+async fn the_ruler_filters(app: &TestApp, whole: &Value) {
+    let ruler = |query: &'static str| {
+        let router = app.router.clone();
+        async move {
+            let uri = format!("/api/v1/strategies/candidates?class=br_reits&{query}");
+            let reply = get(&router, &uri).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            assert_eq!(reply.body["total"], 8, "{query}");
+            reply.body
+        }
+    };
+    let rows = whole["rows"].as_array().unwrap();
+    let count = |keep: &dyn Fn(&Value) -> bool| rows.iter().filter(|r| keep(r)).count();
+    let without_no =
+        |r: &Value| r["criteria"]["no"] == 0 || r["selected"] == true || r["in_portfolio"] == true;
+    let paying = |r: &Value| r["payer"] == "pays" || r["payer"] == "young";
+    let facets = &whole["facets"];
+    assert_eq!(facets["total"], 8);
+    assert_eq!(facets["members"], 5);
+    assert_eq!(facets["in_portfolio"], 1);
+    assert_eq!(facets["without_no"], count(&without_no));
+    assert_eq!(facets["paying"], count(&paying));
+    assert_eq!(
+        facets["reasons"],
+        json!([{ "key": "insufficient_data", "count": 1 },
+               { "key": "low_liquidity", "count": 1 },
+               { "key": "negative_calculable_score", "count": 1 }])
+    );
+
+    // Sem nenhum "Não": o membro com um "Não" continua à vista; quem só tem
+    // "Não" e não é membro nem da carteira sai.
+    let clean = ruler("answers=without_no").await;
+    assert_eq!(clean["matched"], facets["without_no"]);
+    assert_eq!(
+        clean["facets"], *facets,
+        "as contagens não mudam com o filtro"
+    );
+    let bbbb = row(&clean["rows"], "BBBB11");
+    assert_eq!(bbbb["criteria"]["no"], 1, "{bbbb}");
+    assert_eq!(bbbb["selected"], true);
+    assert!(!symbols(&clean["rows"]).contains(&"EEEE11".to_owned()));
+    // Pagam proventos: sem exceção para membro ou carteira.
+    let payers = ruler("payer=paying").await;
+    assert_eq!(payers["matched"], facets["paying"]);
+    assert!(payers["rows"].as_array().unwrap().iter().all(paying));
+    assert!(!symbols(&payers["rows"]).contains(&"CCCC11".to_owned()));
+    // Na carteira ou fora.
+    assert_eq!(symbols(&ruler("holding=in").await["rows"]), ["KNRI11"]);
+    let out = ruler("holding=out").await;
+    assert_eq!(out["matched"], 7);
+    assert!(out["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["in_portfolio"] == false));
+    // Membros ("A cesta de hoje"), pela posição; e os de fora.
+    let members = ruler("status=members").await;
+    assert_eq!(members["matched"], 5);
+    assert_eq!(symbols(&members["rows"])[..2], ["KNRI11", "AAAA11"]);
+    let excluded = ruler("status=excluded&order=symbol").await;
+    assert_eq!(symbols(&excluded["rows"]), ["EEEE11", "FFFF11", "GGGG11"]);
+    // Um motivo; o texto no ticker ou no nome, sem diferenciar maiúscula.
+    assert_eq!(
+        symbols(&ruler("reason=low_liquidity").await["rows"]),
+        ["FFFF11"]
+    );
+    assert_eq!(symbols(&ruler("q=bBbB").await["rows"]), ["BBBB11"]);
+    assert_eq!(symbols(&ruler("q=dddd%20fict").await["rows"]), ["DDDD11"]);
+    // Pelo ticker.
+    let by_symbol = symbols(&ruler("order=symbol").await["rows"]);
+    let mut sorted = by_symbol.clone();
+    sorted.sort();
+    assert_eq!(by_symbol, sorted);
+    // Combinados com E, e a página depois dos filtros.
+    let both = ruler("answers=without_no&holding=out&payer=paying").await;
+    for r in both["rows"].as_array().unwrap() {
+        assert!(
+            without_no(r) && paying(r) && r["in_portfolio"] == false,
+            "{r}"
+        );
+    }
+    let page = ruler("status=members&page=2&page_size=2").await;
+    assert_eq!(page["matched"], 5);
+    let ranks: Vec<u64> = page["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["rank"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ranks, [3, 4]);
+    // Valor fora da lista e parâmetro desconhecido: 422.
+    for query in [
+        "answers=some",
+        "reason=nope",
+        "order=adherence",
+        "colour=red",
+    ] {
+        let uri = format!("/api/v1/strategies/candidates?class=br_reits&{query}");
+        let reply = get(&app.router, &uri).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+    }
 }
 
 /// Ativo de fora nunca aparece em `items` do plano: só os membros que já
