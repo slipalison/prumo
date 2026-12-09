@@ -298,3 +298,44 @@ export function insideAnswersText(counts: AnswerCounts): string {
 
 /** A linha do assistente no rodapé da seção (designer.md D2.12), antes do link. */
 export const ASSISTANT_LINE = "Também dá para responder por um assistente de IA:";
+
+/**
+ * A leitura do dado ainda não pronta, pelo motivo das respostas em branco:
+ * SEC desligada, tudo em leitura ou a SEC sem balanço (`null` com o dado pronto).
+ */
+export function readingOf(questions: ReadonlyArray<{ auto: { answer: boolean | null; reason: EvidenceReason | null } | null }>): "pending" | "sec_disabled" | "no_sec_data" | null {
+  const ruled = questions.flatMap((q) => (q.auto ? [q.auto] : []));
+  if (ruled.length === 0) return null;
+  if (ruled.some((a) => a.answer === null && a.reason === "sec_disabled")) return "sec_disabled";
+  if (ruled.every((a) => a.answer === null && a.reason === "pending")) return "pending";
+  if (ruled.every((a) => a.answer === null && a.reason === "no_sec_data")) return "no_sec_data";
+  return null;
+}
+
+/** O rótulo do botão de um lote do histórico: Refazer (lote de desfeito), "Desfazer as 6" ou "Desfazer". */
+export function batchActionLabel(events: ReadonlyArray<Pick<AnswerEvent, "action" | "undone">>): string | null {
+  const open = events.filter((e) => !e.undone);
+  if (open.length === 0) return null;
+  if (open.every((e) => e.action === "undo")) return "Refazer";
+  return undoCountLabel(open.length);
+}
+
+/** Depois de desfazer um lote pelo histórico: quantas voltaram e quantas já tinham mudado de novo. */
+export function undoneResultText(undone: number, skipped: number): string {
+  const head = undone === 1 ? "1 resposta desfeita." : `${undone} respostas desfeitas.`;
+  if (skipped === 0) return head;
+  const kept = skipped === 1 ? "1 já tinha mudado de novo e ficou como está." : `${skipped} já tinham mudado de novo e ficaram como estão.`;
+  return `${head} ${kept}`;
+}
+
+/** A filtragem "Faltam": sem resposta que valha (nem da pessoa, nem do dado). */
+export function isMissing(question: { effective: boolean | null }): boolean {
+  return question.effective === null;
+}
+
+/** O seletor do questionário: "Todas · 20" e "Faltam · 8". */
+export function filterLabels(counts: Pick<AnswerCounts, "total" | "unanswered">): { all: string; missing: string } {
+  return { all: `Todas · ${counts.total}`, missing: `Faltam · ${counts.unanswered}` };
+}
+
+export const NOTHING_MISSING = "Nenhuma pergunta falta: todas têm resposta.";

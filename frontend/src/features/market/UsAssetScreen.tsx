@@ -122,7 +122,12 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
       />
       <StatStrip items={stats(asset, brlValue)} />
       {!asset.asset_id && <StudyListAction symbol={asset.symbol} assetClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"} />}
-      <CriteriaSection symbol={asset.symbol} market="us" onAdd={() => setAdding(true)} />
+      <CriteriaSection
+        symbol={asset.symbol}
+        market="us"
+        usClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"}
+        onAdd={() => setAdding(true)}
+      />
       <Grid cols={2}>
         <Panel className="market-fundamentals">
           <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now?.price ?? null} />

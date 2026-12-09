@@ -63,7 +63,12 @@ function refreshAfterAnswer(client: QueryClient, portfolio: boolean): Promise<un
     client.invalidateQueries({ queryKey: strategyKeys.all }),
   ];
   if (portfolio) {
-    pending.push(client.invalidateQueries({ queryKey: keys.portfolio }), client.invalidateQueries({ queryKey: analysisKeys.all }));
+    pending.push(
+      client.invalidateQueries({ queryKey: keys.portfolio }),
+      client.invalidateQueries({ queryKey: analysisKeys.all }),
+      // A atividade de Ajustes › Assistentes de IA mostra o lote desfeito.
+      client.invalidateQueries({ queryKey: ["assistants"] }),
+    );
   }
   return Promise.all(pending);
 }
