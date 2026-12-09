@@ -141,9 +141,20 @@ export type BasketFacets = {
   without_no: number;
   /** Os que `payer=paying` manteria: `pays` ou `young`, sem exceção para membro. */
   paying: number;
+  /**
+   * O que `answers=without_no` tira, por quê: com algum Não na régua, ou sem
+   * régua (sem parte calculável). `with_no + no_criteria = total − without_no`.
+   * Ausente no servidor de antes.
+   */
+  answers_out?: AnswersOut;
+  /** O mesmo, só entre os que `payer=paying` mantém (a frase da renda conta em sequência). */
+  answers_out_paying?: AnswersOut;
   /** Quantos ficaram fora da cesta por motivo (`excluded_reason`), do maior para o menor. */
   reasons: Array<{ key: string; count: number }>;
 };
+
+/** Quem o filtro de respostas tira: com algum Não, ou sem régua. */
+export type AnswersOut = { with_no: number; no_criteria: number };
 
 /** A régua inteira de uma classe. */
 export type CandidatesPage = {
@@ -163,6 +174,12 @@ export type CandidatesPage = {
   /** O dia dos preços e das respostas (`AAAA-MM-DD`). */
   as_of: string | null;
   rows: Candidate[];
+  /**
+   * O filtro que esta página respondeu (a régua da página Cesta põe): com as
+   * linhas de antes na tela enquanto as novas chegam, a frase de status
+   * descreve este, nunca o que a pessoa ainda está digitando.
+   */
+  filter?: RulerFilter;
 };
 
 /** Respostas: todas, ou só quem tem questionário calculável e nenhum Não (membros e carteira ficam sempre). */

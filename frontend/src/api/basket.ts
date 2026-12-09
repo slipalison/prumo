@@ -1,10 +1,9 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { request } from "./client";
 import { scoped } from "./scope";
 import { strategyKeys } from "./strategy";
 import { assetCriteriaOf, candidatesPageOf } from "./basketAdapter";
-import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CriteriaMarket, type RulerFilter } from "./basketTypes";
+import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CandidatesPage, type CriteriaMarket, type RulerFilter } from "./basketTypes";
 import type { WireAssetCriteria, WireCandidatesPage } from "./basketWire";
 import type { AssetClass } from "./types";
 
@@ -99,10 +98,12 @@ export type RulerPage = { active: AssetClass | null; page: number };
 /**
  * A régua da página Cesta: uma consulta paginada por classe, com os filtros
  * (chave: classe, objetivo, filtros e página). As outras classes vêm na
- * primeira página, para o seletor dizer quantas passam em cada uma. A busca
- * vai assentada (`SEARCH_DEBOUNCE_MS`): digitar não dispara uma consulta por
- * tecla. Trocar filtro ou página mantém as linhas de antes na tela até as
- * novas chegarem.
+ * primeira página, para o seletor dizer quantas passam em cada uma. O filtro
+ * chega com a busca já assentada (`SEARCH_DEBOUNCE_MS`, quem chama espera):
+ * se a espera ficasse aqui, a primeira tecla já soltaria os chips e trocaria
+ * a consulta sem o texto. Trocar filtro ou página mantém as linhas de antes
+ * na tela até as novas chegarem; cada página volta com o filtro que ela
+ * respondeu (`filter`), para a frase de status nunca descrever outro.
  */
 export function useBasketRuler(
   classes: readonly AssetClass[],
@@ -112,14 +113,13 @@ export function useBasketRuler(
   draft: BasketDraft = null,
   enabled = true,
 ) {
-  const q = useDebouncedValue(filter.q.trim(), SEARCH_DEBOUNCE_MS);
-  const settled: RulerFilter = { ...filter, q };
+  const sent: RulerFilter = { ...filter, q: filter.q.trim() };
   return useQueries({
     queries: classes.map((c) => {
       const page = c === at.active ? at.page : 1;
       return {
-        queryKey: basketKeys.ruler(c, objectiveId, settled, page, draft),
-        queryFn: () => basketApi.ruler(c, objectiveId, settled, page, draft),
+        queryKey: basketKeys.ruler(c, objectiveId, sent, page, draft),
+        queryFn: async (): Promise<CandidatesPage> => ({ ...(await basketApi.ruler(c, objectiveId, sent, page, draft)), filter: sent }),
         staleTime: 60_000,
         retry: false,
         placeholderData: keepPreviousData,

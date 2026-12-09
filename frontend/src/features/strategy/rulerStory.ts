@@ -1,8 +1,8 @@
-import type { BasketFacets, Candidate, CandidatePayer, CandidatesPage, RulerFilter } from "../../api/basketTypes";
+import type { AnswersOut, BasketFacets, Candidate, CandidatePayer, CandidatesPage, RulerFilter } from "../../api/basketTypes";
 import { mixParam } from "../../api/strategy";
 import type { StrategyClassShare, StrategyParams, YieldMark } from "../../api/strategyTypes";
 import { ASSET_CLASSES, type AssetClass } from "../../api/types";
-import { formatPercent, plural } from "../../lib/format";
+import { formatPercent, joinNames, plural } from "../../lib/format";
 import { answeredOf, formatAdherence, isSufficient, signed } from "../market/criteriaStory";
 import { BASKET_ANCHOR, basketSummary } from "./basketStory";
 import { pathClassName } from "./strategyStory";
@@ -116,19 +116,39 @@ export function chipCounts(facets: BasketFacets) {
   };
 }
 
-/** A frase de quem ficou fora pelos chips padrão, com os números em sequência (primeiro proventos, depois respostas). */
+/**
+ * O que o filtro de respostas tirou, separado (I5 da revisão do designer):
+ * "39 com algum Não" e "6 sem parte calculável". Sem a faceta (servidor de
+ * antes), um número só, com as duas coisas no nome.
+ */
+function answersParts(out: AnswersOut | undefined, left: number, matched: number): string[] {
+  if (!out) {
+    const gone = left - matched;
+    return gone > 0 ? [`${gone} com algum Não ou sem parte calculável`] : [];
+  }
+  const parts: string[] = [];
+  if (out.with_no > 0) parts.push(`${out.with_no} com algum Não`);
+  if (out.no_criteria > 0) parts.push(`${out.no_criteria} sem parte calculável`);
+  return parts;
+}
+
+/**
+ * A frase de quem ficou fora pelos chips padrão, com os números em sequência
+ * (primeiro proventos, depois respostas). "Não pagam" diz o que conta (I6):
+ * nada em 12 meses ou sem dado, que é mais que o motivo "não pagou em 12
+ * meses" dos chips de baixo.
+ */
 function hiddenParts(page: CandidatesPage, filter: RulerFilter, facets: BasketFacets): string[] {
   const parts: string[] = [];
   let left = facets.total;
+  let out = facets.answers_out;
   if (filter.payer === "paying") {
     const notPaying = facets.total - facets.paying;
-    if (notPaying > 0) parts.push(`${notPaying} não ${plural(notPaying, ["paga", "pagam"])} proventos`);
+    if (notPaying > 0) parts.push(`${notPaying} não ${plural(notPaying, ["paga", "pagam"])} proventos (nada em 12 meses ou sem dado de provento)`);
     left = facets.paying;
+    out = facets.answers_out_paying;
   }
-  if (filter.answers === "without_no") {
-    const withNo = left - page.matched;
-    if (withNo > 0) parts.push(`${withNo} com algum Não`);
-  }
+  if (filter.answers === "without_no") parts.push(...answersParts(out, left, page.matched));
   return parts;
 }
 
@@ -159,7 +179,7 @@ export function rulerStatus(page: CandidatesPage, filter: RulerFilter, isDefault
   if (filter.holding !== "all" || !facets) return { text: `Mostrando ${page.matched} de ${total}`, action: all };
   const parts = hiddenParts(page, filter, facets);
   if (parts.length === 0) return { text: `Nenhum ficou fora: ${plural(total, ["o", "os"])} ${total} passam`, action: null };
-  return { text: `${parts.join(" e ")} ${plural(total - page.matched, ["ficou", "ficaram"])} fora`, action: all };
+  return { text: `${joinNames(parts)} ${plural(total - page.matched, ["ficou", "ficaram"])} fora`, action: all };
 }
 
 /** "Objetivo de renda: a lista traz só quem pagou proventos nos últimos 12 meses." (só com o chip ligado). */

@@ -20,10 +20,14 @@ const ORDER_OPTIONS = [
 
 type ChipProps = { on: boolean; count: number | null; onClick: () => void; children: ReactNode };
 
-/** Um chip de mostrar: o texto, a contagem tabular e o ✓ quando ligado. */
+/**
+ * Um chip de mostrar: o texto, a contagem tabular e o ✓ quando ligado.
+ * Desligado com contagem 0, fica desabilitado: tocar só levaria a uma lista
+ * vazia (P3 da revisão). Ligado, continua tocável, para poder desligar.
+ */
 function FilterChip({ on, count, onClick, children }: Readonly<ChipProps>) {
   return (
-    <button type="button" className="ruler-chip" aria-pressed={on} onClick={onClick}>
+    <button type="button" className="ruler-chip" aria-pressed={on} disabled={count === 0 && !on} onClick={onClick}>
       {on && <IconCheck width={14} height={14} aria-hidden="true" />}
       <span>{children}</span>
       {count !== null && <span className="ruler-chip__count">{count}</span>}
@@ -78,10 +82,15 @@ export function RulerFilterBar({ page, state, income }: Readonly<Props>) {
   );
 }
 
-/** A frase de quantos ficaram fora, com o número em destaque, e o link que desfaz. */
+/**
+ * A frase de quantos ficaram fora, com o número em destaque, e o link que
+ * desfaz. Descreve o filtro que a página respondeu (`page.filter`): com as
+ * linhas de antes na tela, nunca conta o que a pessoa ainda está digitando.
+ */
 export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>) {
   if (!page) return <p className="ruler-status-line" aria-live="polite" />;
-  const status = rulerStatus(page, state.filter, state.isDefault, state.filter.reason ? exclusionLabel(state.filter.reason) : null);
+  const filter = page.filter ?? state.filter;
+  const status = rulerStatus(page, filter, state.isDefault, filter.reason ? exclusionLabel(filter.reason) : null);
   const [lead, ...rest] = status.text.split(" ");
   const number = Number(lead);
   const act = { all: state.showAll, reset: state.reset, clear: state.clear };
@@ -105,12 +114,16 @@ export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>
           </>
         )}
       </p>
-      {state.filter.answers === "without_no" && state.filter.q.trim() === "" && state.filter.reason === null && <p className="ruler-always">{ALWAYS_SHOWN}</p>}
+      {filter.answers === "without_no" && filter.q.trim() === "" && filter.reason === null && <p className="ruler-always">{ALWAYS_SHOWN}</p>}
     </div>
   );
 }
 
-/** "Fora da cesta, por motivo:": os motivos em chips pequenos; tocar filtra (e mostra com ou sem Não). */
+/**
+ * "Fora da cesta, pelo primeiro motivo:": os motivos em chips pequenos (cada
+ * ativo conta no primeiro motivo que o tirou, por isso o número pode diferir
+ * do chip de proventos); tocar filtra (e mostra com ou sem Não).
+ */
 export function RulerReasons({ page, state }: Readonly<Omit<Props, "income">>) {
   const labelId = useId();
   const reasons = page?.facets?.reasons ?? [];
@@ -119,7 +132,7 @@ export function RulerReasons({ page, state }: Readonly<Omit<Props, "income">>) {
   return (
     <div className="ruler-reasons">
       <span className="ruler-reasons__label" id={labelId}>
-        Fora da cesta, por motivo:
+        Fora da cesta, pelo primeiro motivo:
       </span>
       <ul className="ruler-reasons__list" aria-labelledby={labelId}>
         {reasons.map((r) => (

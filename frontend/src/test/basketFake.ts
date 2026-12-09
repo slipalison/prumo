@@ -2,6 +2,7 @@ import {
   OPEN_FILTER,
   paysIncome,
   type AssetCriteria,
+  type AnswersOut,
   type BasketExclusion,
   type BasketFacets,
   type BasketSettings,
@@ -394,9 +395,22 @@ export type RulerQuery = { filter: RulerFilter; page: number; pageSize: number }
 
 const OPEN_QUERY: RulerQuery = { filter: OPEN_FILTER, page: 1, pageSize: 500 };
 
-/** Passa no filtro de respostas: sem nenhum Não, ou membro, ou da carteira (decisão do dono 2). */
+/** Tem régua: alguma parte calculável (o servidor manda `criteria` nulo para quem não tem). */
+const hasRuler = (row: Candidate) => row.excluded_reason !== "no_calculable_score";
+
+/**
+ * Passa no filtro de respostas: com régua e nenhum Não, ou membro, ou da
+ * carteira (decisão do dono 2). Sem régua não é "sem nenhum Não": sai, e a
+ * frase conta à parte (`answers_out.no_criteria`).
+ */
 function keepsAnswers(row: Candidate, filter: RulerFilter): boolean {
-  return filter.answers === "all" || row.no === 0 || row.selected || row.in_portfolio;
+  return filter.answers === "all" || row.selected || row.in_portfolio || (hasRuler(row) && row.no === 0);
+}
+
+/** O que o filtro de respostas tira, por quê: com algum Não ou sem régua. */
+function answersOut(rows: readonly Candidate[]): AnswersOut {
+  const out = rows.filter((r) => !keepsAnswers(r, { ...OPEN_FILTER, answers: "without_no" }));
+  return { with_no: out.filter(hasRuler).length, no_criteria: out.filter((r) => !hasRuler(r)).length };
 }
 
 /** Os filtros da régua, com E, como o servidor (contrato do brief de 2026-12-09). */
@@ -412,12 +426,22 @@ function keeps(row: Candidate, filter: RulerFilter): boolean {
   );
 }
 
-/** A ordem da regra (membros e pulados pela posição, os outros pelo ticker) ou só pelo ticker. */
+/** O grupo da linha na ordem da regra: membros, elegíveis que sobraram (cesta cheia), pulados, de fora. */
+function ruleGroup(row: Candidate): number {
+  if (row.selected) return 0;
+  if (row.skipped?.code === "basket_full") return 1;
+  return row.skipped ? 2 : 3;
+}
+
+/**
+ * A ordem da regra em toda a régua, como o servidor (`rule_positions`): os
+ * grupos na ordem acima, e dentro de cada um a ordem da caminhada (aderência,
+ * cobertura, carteira antes, liquidez, ticker), que é a de `selectBasket`;
+ * ou só pelo ticker.
+ */
 function ordered(rows: readonly Candidate[], filter: RulerFilter): Candidate[] {
-  const bySymbol = (a: Candidate, b: Candidate) => a.symbol.localeCompare(b.symbol);
-  if (filter.order === "symbol") return [...rows].sort(bySymbol);
-  const ranked = rows.filter((r) => r.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-  return [...ranked, ...rows.filter((r) => r.rank === null).sort(bySymbol)];
+  if (filter.order === "symbol") return [...rows].sort((a, b) => a.symbol.localeCompare(b.symbol));
+  return [...rows].sort((a, b) => ruleGroup(a) - ruleGroup(b));
 }
 
 /** As contagens da classe inteira, sem filtro (`facets`): cada chip conta o que ele manteria, como o servidor. */
@@ -432,6 +456,8 @@ export function facetsOf(rows: readonly Candidate[]): BasketFacets {
     in_portfolio: rows.filter((r) => r.in_portfolio).length,
     without_no: rows.filter((r) => keepsAnswers(r, { ...OPEN_FILTER, answers: "without_no" })).length,
     paying: rows.filter((r) => paysIncome(r.payer)).length,
+    answers_out: answersOut(rows),
+    answers_out_paying: answersOut(rows.filter((r) => paysIncome(r.payer))),
     reasons: [...reasons].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)),
   };
 }
