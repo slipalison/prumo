@@ -29,4 +29,16 @@ describe("CopyButton: o Copiar que confirma no próprio botão", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copiar" }));
     expect(screen.getByRole("button", { name: "Copiar" })).not.toHaveAttribute("data-copied");
   });
+
+  it("com announce, o leitor de tela ouve a confirmação numa região educada (sem aviso flutuante)", async () => {
+    render(
+      <CopyButton onCopy={() => Promise.resolve(true)} label="Copiar o CNPJ de FORT3" announce="CNPJ copiado.">
+        Copiar CNPJ
+      </CopyButton>,
+    );
+    const region = document.querySelector('[aria-live="polite"]');
+    expect(region).toHaveTextContent("");
+    await userEvent.click(screen.getByRole("button", { name: "Copiar o CNPJ de FORT3" }));
+    expect(region).toHaveTextContent("CNPJ copiado.");
+  });
 });
