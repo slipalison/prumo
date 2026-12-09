@@ -103,6 +103,8 @@ export function slightText(effect: Distances): string | null {
 
 /** O espaço que não quebra: a conta "7,80 → 59,80 p.p." fica inteira numa linha. */
 const NBSP = "\u00a0";
+/** "p.p." colado no número, sem quebra antes. */
+const NBSP_PP = `${NBSP}p.p.`;
 
 /**
  * `aproxima: 5,00 → 0,00 p.p.`; no "não muda", o lado ao fim: `não muda:
@@ -112,9 +114,9 @@ const NBSP = "\u00a0";
  */
 export function distanceText(effect: GoalEffect): string {
   const slight = slightText(effect);
-  const tail = slight ? ` (${slight.replace(" p.p.", `${NBSP}p.p.`)})` : "";
+  const tail = slight ? ` (${slight.replace(" p.p.", NBSP_PP)})` : "";
   const before = formatDistance(effect.distance_before).replace(" p.p.", "");
-  const after = formatDistance(effect.distance_after).replace(" p.p.", `${NBSP}p.p.`);
+  const after = formatDistance(effect.distance_after).replace(" p.p.", NBSP_PP);
   return `${verdictWord(effect)}: ${before}${NBSP}→${NBSP}${after}${tail}`;
 }
 

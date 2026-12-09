@@ -47,7 +47,7 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Caminho",
       "Investido",
-      "Renda a mais por mêsmédia · 12 meses",
+      "Renda a mais por mês média · 12 meses",
       "Meta da carteira depois",
     ]);
     const buttons = within(table).getAllByRole("button");
@@ -176,7 +176,7 @@ describe("Aportar: Valor e Tempo de cada caminho na tabela (revisão do designer
     expect(within(table).getAllByRole("columnheader").map((h) => plain(h.textContent))).toEqual([
       "Caminho",
       "Investido",
-      "Renda a mais por mêsmédia · 12 meses",
+      "Renda a mais por mês média · 12 meses",
       "Meta da carteira depois",
       "Capital para a metaà vista, pela previsão dos ativos",
       "Chega pelo recebidoaportando R$ 1.500,00 por mês",

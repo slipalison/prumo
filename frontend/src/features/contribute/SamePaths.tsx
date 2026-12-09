@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Objective } from "../../api/objectivesTypes";
 import type { PathPlan } from "../../api/strategy";
 import { usePathPlans } from "../../api/strategyQueries";
@@ -104,6 +105,11 @@ function headlineSubtitle(pair: string | null, objective: Objective): string {
   return pair ?? `Valor e Tempo de cada caminho para ${objectiveName(objective)}, pelo quadro de Estratégias.`;
 }
 
+/** A célula do caminho, fora do componente da tabela (a coluna só a chama). */
+function pathCell(row: Row, onPick: (params: StrategyParams) => void): ReactNode {
+  return <PathCell row={row} onPick={onPick} />;
+}
+
 /**
  * "O mesmo valor em cada caminho" (telas-f1 § 3.3), em largura inteira depois
  * dos avisos e dos objetivos: uma linha por caminho, com quanto é investido, a
@@ -125,14 +131,14 @@ export function SamePaths({ amount, mix, basket, objectiveId, current, onPick, o
   });
 
   const columns: DataColumn<Row>[] = [
-    { key: "path", label: "Caminho", rowHeader: true, cell: (row) => <PathCell row={row} onPick={onPick} /> },
+    { key: "path", label: "Caminho", rowHeader: true, cell: (row) => pathCell(row, onPick) },
     { key: "invested", label: "Investido", align: "end", cell: (row) => money.brl(row.plan.goal_effect.invested) },
     {
       key: "income",
       label: "Renda a mais por mês, média · 12 meses",
       header: (
         <>
-          Renda a mais por mês
+          Renda a mais por mês{" "}
           <span className="same-paths__basis">média · 12 meses</span>
         </>
       ),

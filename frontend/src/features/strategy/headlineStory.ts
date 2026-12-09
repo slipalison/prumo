@@ -31,9 +31,10 @@ export function headlineMonths(headline: StrategyHeadline, data: Pick<Strategies
 export function headlineRows(data: StrategiesResponse): HeadlineRow[] {
   return data.strategies.map((entry) => {
     const headline = entry.headline;
+    const capital = headline?.capital ?? null;
     if (entry.gap) return { entry, reason: gapText(entry.gap) };
-    if (!headline || headline.capital === null) return { entry, reason: "sem conta para este caminho" };
-    return { entry, headline, capital: headline.capital, months: headlineMonths(headline, data) };
+    if (!headline || capital === null) return { entry, reason: "sem conta para este caminho" };
+    return { entry, headline, capital, months: headlineMonths(headline, data) };
   });
 }
 

@@ -48,7 +48,7 @@ export function useRulerFilter(income: boolean): RulerFilterState {
   const [payer, choosePayer] = useViewChoice(income ? "cesta.proventos.renda" : "cesta.proventos", PAYERS, income ? "pagam" : "todos");
   const [holding, chooseHolding] = useViewChoice("cesta.carteira", HOLDINGS, "todos");
   const [order, chooseOrder] = useViewChoice("estrategias.cesta", ORDERS, "rule");
-  const [reason, setReasonNow] = useState<string | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
 
@@ -75,14 +75,14 @@ export function useRulerFilter(income: boolean): RulerFilterState {
     setPayer: first((on: boolean) => choosePayer(on ? "pagam" : "todos")),
     setHolding: first((value: RulerFilter["holding"]) => chooseHolding(HOLDING_KEY[value])),
     setOrder: first((value: RulerFilter["order"]) => chooseOrder(value === "symbol" ? "ticker" : "rule")),
-    setReason: first(setReasonNow),
+    setReason: first(setReason),
     setQuery: first(setQ),
     setPage,
     showAll: () => {
       chooseAnswers("todas");
       choosePayer("todos");
       chooseHolding("todos");
-      setReasonNow(null);
+      setReason(null);
       setQ("");
       setPage(1);
     },
@@ -90,12 +90,12 @@ export function useRulerFilter(income: boolean): RulerFilterState {
       chooseAnswers("sem-nao");
       choosePayer(fallback.payer === "paying" ? "pagam" : "todos");
       chooseHolding("todos");
-      setReasonNow(null);
+      setReason(null);
       setQ("");
       setPage(1);
     },
     clear: () => {
-      setReasonNow(null);
+      setReason(null);
       setQ("");
       setPage(1);
     },
