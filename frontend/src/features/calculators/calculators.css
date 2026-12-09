@@ -43,22 +43,34 @@
 }
 
 /* O resultado é o número: sem caixa dentro do painel. O principal ocupa a linha
-   inteira e em tamanho de resposta; os de apoio vêm embaixo, lado a lado. */
+   inteira e em tamanho de resposta; os de apoio vêm embaixo, lado a lado.
+
+   Em linha flexível, não na grade da faixa de números: na grade
+   `repeat(auto-fit, minmax(150px, 1fr))`, o principal ocupando `1 / -1` impede
+   as trilhas vazias de sumir, e os de apoio ficavam com ~160 px num painel de
+   900; o número (que se mede pela própria caixa) quebrava no meio, "R$
+   1.083.066," numa linha e "21" na outra. Aqui, cada um de apoio divide a
+   linha com os outros e só desce quando não cabe inteiro (frente C,
+   2026-12-09). */
 .calc-result {
   --calc-hero: clamp(1.6rem, 9cqi, 2.2rem);
 }
 
 .calc-result .stat-strip--inset {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3) var(--space-6);
 }
 
 .calc-result .stat-strip--inset .stat {
+  flex: 1 1 12rem;
   padding: 0;
-  background: transparent;  box-shadow: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .calc-result .stat-strip--inset .stat:first-child {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 
 .calc-result .stat-strip--inset .stat:first-child .stat__value {

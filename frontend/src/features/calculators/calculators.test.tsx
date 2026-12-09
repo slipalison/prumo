@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -319,5 +321,38 @@ describe("a folha do ativo", () => {
     await user.click(screen.getByRole("tab", { name: "Notícias" }));
     expect(await screen.findByRole("heading", { name: "Notícias" })).toBeInTheDocument();
     expect(await screen.findByText("3 notícias de KNRI11 nos últimos 30 dias")).toBeInTheDocument();
+  });
+});
+
+/*
+ * O número de apoio quebrava no meio ("R$ 1.083.066," numa linha, "21" na
+ * outra): na grade da faixa de números, o principal em `1 / -1` impedia as
+ * trilhas vazias de sumir, e os de apoio ficavam com ~160 px num painel de 900.
+ * Sem leiaute no jsdom, o teste lê a regra; a medida no navegador está no
+ * registro da frente C em docs/design.md (frente C, 2026-12-09).
+ */
+describe("Calculadoras: o número do resultado não quebra no meio", () => {
+  const css = readFileSync(resolve(__dirname, "calculators.css"), "utf8");
+  /** O corpo da regra de um seletor exato, sem os comentários. */
+  const rule = (selector: string) => {
+    const clean = css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
+    const at = clean.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return clean.slice(at, clean.indexOf("}", at));
+  };
+
+  it("os de apoio dividem a linha em caixas de pelo menos 12rem, e o principal ocupa a linha sem prender a grade", () => {
+    expect(rule(".calc-result .stat-strip--inset")).toMatch(/display:\s*flex;[\s\S]*flex-wrap:\s*wrap/);
+    expect(rule(".calc-result .stat-strip--inset .stat")).toMatch(/flex:\s*1 1 12rem/);
+    expect(rule(".calc-result .stat-strip--inset .stat:first-child")).toMatch(/flex-basis:\s*100%/);
+    expect(css).not.toMatch(/\.calc-result[^{]*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  });
+
+  // O Número mágico abre sem fundo escolhido (o resultado espera o ticker); o painel dele é o mesmo `calc-result` com a mesma faixa.
+  const opened = Object.entries(CALCULATORS).filter(([name]) => name !== "Número mágico");
+  it.each(opened)("%s usa a faixa de números do resultado", async (_name, path) => {
+    renderApp(path);
+    await waitFor(() => expect(document.querySelector(".calc-result .stat-strip--inset")).not.toBeNull());
+    expect(document.querySelectorAll(".calc-result .stat-strip--inset .stat").length).toBeGreaterThan(1);
   });
 });
