@@ -644,7 +644,7 @@ async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
 }
 
 /// No objetivo de renda, quem não paga provento fica fora de todo caminho
-/// (decisão do dono, 2026-12-08): pela meta nenhum real vai para ele, e
+/// (decisão do dono, 2026-12-09): pela meta nenhum real vai para ele, e
 /// direcionado a uma classe sem pagador o plano avisa. Sem objetivo de renda,
 /// nada muda.
 async fn income_paths_skip_who_pays_nothing(db: &Database, dir: &tempfile_dir::Dir) {

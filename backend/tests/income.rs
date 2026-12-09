@@ -958,7 +958,7 @@ async fn income_goal_crud_and_progress(env: &Env, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(next.status, StatusCode::CREATED, "{}", next.text);
     assert_eq!(next.body["missing"], 10.0);
-    // Amortização devolve capital, não é renda (decisão do dono, 2026-12-08):
+    // Amortização devolve capital, não é renda (decisão do dono, 2026-12-09):
     // fica no livro e fora do recebido. Contada, os 360 dela levariam o mês a
     // 60 e conquistariam o degrau de 40.
     let amortization = post(
