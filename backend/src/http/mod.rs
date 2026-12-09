@@ -24,6 +24,7 @@ mod income_history;
 mod ledger;
 mod live;
 mod market;
+mod market_references;
 mod news;
 mod objective_need;
 mod objectives;
@@ -415,6 +416,14 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             get(market::fundamentals),
         )
         .route("/market/us/{symbol}", get(us_fundamentals::asset))
+        .route(
+            "/market/assets/{symbol}/references",
+            get(market_references::b3_references),
+        )
+        .route(
+            "/market/us/{symbol}/references",
+            get(market_references::us_references),
+        )
         .route(
             "/market/assets/{symbol}/criteria",
             get(criteria::asset_criteria),

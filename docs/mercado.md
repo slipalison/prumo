@@ -255,6 +255,15 @@ pelo símbolo e pela classe, `FundamentalsSection`) e a rentabilidade comparada
 do comparador com o CDI e o Ibovespa. Seções novas de outras áreas recebem
 `symbol` e a classe e entram aqui com uma linha.
 
+**Referências de preço de qualquer papel** (`GET /market/assets/{symbol}/references`):
+Bazin e Graham na ação e na unit, VP e Rendimento no FII, com a conta aberta
+(as cinco janelas do Bazin, LPA e VPA, patrimônio e cotas), o preço de agora
+(o mesmo de `GET /market/assets/{symbol}`) e o teto quando o papel está na
+carteira. Só lê o banco: o histórico de dividendos de um papel que a rodada do
+universo ainda não leu vem como `dividends_pending` e abrir a página pede a
+leitura ao Yahoo (a mesma busca de quando um ativo é criado). Regras em
+[analise.md](analise.md#qualquer-papel-na-página-do-ativo).
+
 ## Página de um papel dos EUA
 
 `#/mercado/ativo/AAPL` (o endereço que não é ticker da B3 abre a página dos
@@ -264,7 +273,10 @@ Fundamentos com os números da SEC (o FFO primeiro no REIT), o histórico ano a
 ano, os meses em que costuma pagar e a rentabilidade comparada. Abrir a página
 pede a leitura da SEC do papel (em até um minuto); sem `SEC_USER_AGENT`, a
 seção diz que a leitura está desligada. Sem "Seguir" (a lista dos seguidos é a
-da tabela da B3) e sem teto. Contas e limites em
+da tabela da B3). As referências de preço (`GET /market/us/{symbol}/references`)
+são o Bazin em dólar com a taxa própria dos EUA (`bazin_yield_us`) e o Graham
+pelo LPA diluído da SEC (o REIT fica sem Graham, com o porquê); o teto, só de
+valor próprio e só para o papel da carteira. Contas e limites em
 [fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec); rota em
 [api.md](api.md#get-apiv1marketussymbol).
 

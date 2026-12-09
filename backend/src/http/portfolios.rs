@@ -87,6 +87,10 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/day-reference"),
     ("GET", "/assets/{id}/references"),
     ("GET", "/assets/{id}/us-treasury"),
+    // As referências de qualquer papel: em "Todas" vêm sem o teto (o teto é
+    // de cada carteira) e "na carteira" é estar em alguma delas.
+    ("GET", "/market/assets/{symbol}/references"),
+    ("GET", "/market/us/{symbol}/references"),
     ("GET", "/contributions"),
     ("GET", "/transactions"),
     ("GET", "/income"),

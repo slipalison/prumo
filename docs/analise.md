@@ -371,6 +371,42 @@ FII esconde a troca de juro que move o preço dele).
   [`fundamentos.md`](fundamentos.md#fii-completo-liquidez-crescimento-e-rendimento);
   nenhuma delas vira veredito, regra ou nota.
 
+### Qualquer papel, na página do ativo
+
+As mesmas referências saem para **qualquer** papel do universo, na carteira ou
+não (`GET /market/assets/{symbol}/references` e
+`GET /market/us/{symbol}/references`, contrato em
+[`api.md`](api.md#página-do-ativo-cadastro-e-referências-de-preço)), com a
+conta aberta para a tela mostrar:
+
+- **Mesma conta**: o papel fora da carteira entra como o ativo "de mentira" do
+  rastreador (`market::probe_asset`) com o setor da referência pública, e passa
+  por `ceiling::references_of`, a mesma função da Análise (que agora recebe o
+  ativo e o setor, `ceiling::Subject`). O papel que está na carteira do
+  prefixo usa o próprio ativo: os números batem com `GET /assets/{id}/references`.
+- **As cinco janelas do Bazin** (`domain::analysis::references::bazin_windows`):
+  sempre cinco, da mais nova para a mais velha, cada uma com o dividendo da
+  janela ou `null` quando ela **não entrou** na média. O Bazin soma as que
+  entraram; não há uma segunda regra.
+- **O Graham com as entradas**: LPA, VPA, a data do balanço e as ações, mesmo
+  quando o valor não sai (o LPA negativo é o motivo à vista). Nos EUA, o LPA é
+  o **diluído**: o lucro de 12 meses ÷ as ações diluídas médias do trimestre
+  mais novo (`ttm`) ou, sem elas, o LPA diluído do último 10-K (`annual`); o VPA
+  é o patrimônio dos controladores ÷ as ações da capa (`domain::analysis::references::graham_of`
+  é a conta das duas bolsas).
+- **Motivos mais finos** só nesta rota: `dividends_pending` (o histórico do
+  papel ainda não foi lido; abrir a página já pede a leitura ao Yahoo) e
+  `fundamentals_pending` (os balanços ainda não chegaram) no lugar de
+  `no_dividends` e `no_fundamentals`; `unit` no Graham da unit (o preço é de
+  uma cesta de ações e o LPA é por ação; o Bazin da unit vale); nos EUA,
+  `not_for_reit` no Graham do REIT ("pelas duas" do REIT é só o Bazin),
+  `foreign_issuer` e `share_classes` (as mesmas faltas dos fundamentos de lá).
+- **O teto** vem só para o papel da carteira do prefixo (o `CeilingDto` da
+  Análise, com o motivo da Análise); fora da carteira e em "Todas", `null`.
+  Nos EUA o teto é só de valor próprio.
+- **Limite conhecido**: a Análise e o teto por método ainda calculam o Graham
+  da unit (o motivo `unit` existe só na página do ativo).
+
 ## Configuração e migração
 
 - As regras da pessoa ficam em `health_rules` (só o que ela mexeu; o resto vale

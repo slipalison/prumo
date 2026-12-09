@@ -1126,3 +1126,218 @@ async fn a_followed_symbol_joins_the_live_price_without_touching_the_portfolio()
     .expect("assinatura sem o seguido")
     .unwrap();
 }
+
+/// O histórico de dividendos de `symbol` no cache do Yahoo: `amount` por ação,
+/// `back` dias antes de hoje (a página conta as janelas a partir de hoje).
+async fn yahoo_dividends(store: &Store, symbol: &str, events: &[(i64, Decimal)]) {
+    let today = prumo::domain::income::today_in_brazil(OffsetDateTime::now_utc());
+    store
+        .save_dividends(
+            symbol,
+            &prumo::dividends::DividendHistory {
+                currency: "BRL".into(),
+                events: events
+                    .iter()
+                    .map(|(back, amount)| prumo::dividends::DividendEvent {
+                        ex_date: today - time::Duration::days(*back),
+                        amount: *amount,
+                    })
+                    .collect(),
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_references_of_any_paper_open_the_math() {
+    let db = database().await;
+    seed_fundamentals(&db.store).await;
+    let (sessions, issuers) = sources();
+    service(&db.store, &sessions, &issuers).round(NOW).await;
+    // Uma unit da FORTE, que a tabela do rastreador já tem.
+    sqlx::query(
+        "insert into market_screen
+            (symbol, kind, issuer, isin, name, price, price_date, sessions, liquidity, computed_at)
+         values ('FORT11', 'unit', 'FORT', 'BRFORTCDAM10', 'FORTE UNT', 120, '2026-11-30', 2, 1000, $1)",
+    )
+    .bind(NOW)
+    .execute(&sqlx::PgPool::connect(&db.url).await.unwrap())
+    .await
+    .unwrap();
+    // Três janelas de 12 meses: 3,00, 2,40 e 1,80 (média 2,40); o de 1,20, de
+    // quase 4 anos atrás, mostra que a 3ª entra inteira e cai numa 4ª que não
+    // entra.
+    yahoo_dividends(
+        &db.store,
+        "FORT3.SA",
+        &[
+            (100, dec!(3.0)),
+            (465, dec!(2.4)),
+            (830, dec!(1.8)),
+            (1200, dec!(1.2)),
+        ],
+    )
+    .await;
+    let dir = tempfile_dir::Dir::new();
+    let quotes = FakeQuotes::with_market();
+    quotes
+        .prices
+        .lock()
+        .unwrap()
+        .insert("FORT3.SA".into(), (dec!(42), "BRL", "Forte"));
+    let app = app(&db.store, "referencias@teste.local", quotes, &dir.path());
+
+    // Fora da carteira: o preço do rastreador, Bazin e Graham com as entradas.
+    let page = get(&app.router, "/api/v1/market/assets/fort3/references").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    let body = &page.body;
+    assert_eq!(body["symbol"], "FORT3");
+    assert_eq!(
+        (body["kind"].as_str(), body["family"].as_str()),
+        (Some("stock"), Some("stock"))
+    );
+    assert_eq!(body["currency"], "BRL");
+    assert!(close(number(&body["price"]), 42.0));
+    assert!(body["price_as_of"].is_string());
+    assert_eq!(body["bazin_yield"], 6.0);
+    assert_eq!(body["in_portfolio"], false);
+    assert_eq!(body["asset_id"], serde_json::Value::Null);
+    assert_eq!(body["ceiling"], serde_json::Value::Null);
+    assert_eq!(body["fund"], serde_json::Value::Null);
+    assert!(body["market"].is_object());
+    let bazin = &body["stock"]["bazin"];
+    assert_eq!(bazin["years"], 3, "{bazin}");
+    assert!(close(number(&bazin["annual_average"]), 2.4));
+    assert_eq!(bazin["value"], 40.0);
+    assert_eq!(bazin["target_yield"], 6.0);
+    let amounts: Vec<serde_json::Value> = bazin["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["amount"].clone())
+        .collect();
+    assert_eq!(
+        amounts,
+        vec![json!(3.0), json!(2.4), json!(1.8), json!(null), json!(null)]
+    );
+    let today = prumo::domain::income::today_in_brazil(OffsetDateTime::now_utc());
+    assert_eq!(bazin["windows"][0]["to"], today.to_string());
+    assert_eq!(bazin["windows"].as_array().unwrap().len(), 5);
+    // Graham: lucro 180 e patrimônio 1.000 sobre 100 ações; √(22,5 × 1,8 × 10).
+    assert_eq!(
+        body["stock"]["graham"],
+        json!({
+            "value": 20.12, "gap": null, "factor": 22.5, "eps": 1.8, "bvps": 10.0,
+            "period_end": "2025-12-31", "shares": 100.0
+        })
+    );
+    assert_eq!(
+        body["stock"]["combined"],
+        json!({ "value": 20.12, "gap": null, "source": "graham" })
+    );
+
+    // O FII: VP com o patrimônio e as cotas; sem taxa de mercado, sem Rendimento.
+    let fund = get(&app.router, "/api/v1/market/assets/FAKE11/references").await;
+    assert_eq!(fund.status, StatusCode::OK, "{}", fund.text);
+    assert_eq!(fund.body["family"], "fund");
+    assert_eq!(fund.body["stock"], serde_json::Value::Null);
+    let block = &fund.body["fund"];
+    assert_eq!(block["fund_type"], "brick");
+    assert_eq!(
+        block["nav"],
+        json!({
+            "value": 100.0, "gap": null, "net_assets": 1000000.0, "shares": 10000.0,
+            "as_of": "2026-10-31", "price_to_book": 0.95
+        })
+    );
+    assert_eq!(block["fund_yield"]["gap"], "no_market_rate");
+    assert_eq!(
+        block["combined"],
+        json!({ "value": 100.0, "gap": null, "source": "nav" })
+    );
+
+    // A unit: Graham não vale (o LPA é por ação); o histórico ainda não lido
+    // é "pendente", e o provedor sem o papel é "sem dividendos".
+    let unit = get(&app.router, "/api/v1/market/assets/FORT11/references").await;
+    assert_eq!(unit.status, StatusCode::OK, "{}", unit.text);
+    assert_eq!(unit.body["kind"], "unit");
+    assert_eq!(unit.body["stock"]["graham"]["gap"], "unit");
+    assert_eq!(unit.body["stock"]["graham"]["eps"], 1.8);
+    assert_eq!(unit.body["stock"]["bazin"]["gap"], "dividends_pending");
+    assert_eq!(unit.body["stock"]["combined"]["gap"], "no_reference");
+    db.store
+        .save_dividend_miss("FORT11.SA", OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let unit = get(&app.router, "/api/v1/market/assets/FORT11/references").await;
+    assert_eq!(unit.body["stock"]["bazin"]["gap"], "no_dividends");
+    for missing in ["NADA3", "xx"] {
+        assert_eq!(
+            get(
+                &app.router,
+                &format!("/api/v1/market/assets/{missing}/references")
+            )
+            .await
+            .status,
+            StatusCode::NOT_FOUND,
+            "{missing}"
+        );
+    }
+
+    // Na carteira, com teto pelo Bazin: os mesmos números da Análise e o teto.
+    let created = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_stocks", "symbol": "FORT3", "quantity": 10 }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let chosen = patch(
+        &app.router,
+        &format!("/api/v1/assets/{id}"),
+        json!({ "ceiling": { "method": "bazin" } }),
+    )
+    .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+    let held = get(&app.router, "/api/v1/market/assets/FORT3/references").await;
+    assert_eq!(held.body["in_portfolio"], true);
+    assert_eq!(held.body["asset_id"], id.as_str());
+    assert_eq!(
+        held.body["ceiling"],
+        json!({ "method": "bazin", "value": 40.0, "unavailable_reason": null })
+    );
+    let analysis = get(&app.router, &format!("/api/v1/assets/{id}/references")).await;
+    let same = &analysis.body["stocks"][0];
+    assert_eq!(same["bazin"]["value"], held.body["stock"]["bazin"]["value"]);
+    assert_eq!(
+        same["graham"]["value"],
+        held.body["stock"]["graham"]["value"]
+    );
+    assert_eq!(
+        same["combined"]["value"],
+        held.body["stock"]["combined"]["value"]
+    );
+    // Em "Todas" o teto é de cada carteira: não vem.
+    let all = get(
+        &app.router,
+        "/api/v1/portfolios/all/market/assets/FORT3/references",
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text);
+    assert_eq!(all.body["in_portfolio"], true);
+    assert_eq!(all.body["ceiling"], serde_json::Value::Null);
+    // Outra pessoa: o mesmo papel, sem a carteira nem o teto de quem tem.
+    let other = common::app(
+        &db.store,
+        "referencias-outra@teste.local",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let theirs = get(&other.router, "/api/v1/market/assets/FORT3/references").await;
+    assert_eq!(theirs.body["in_portfolio"], false);
+    assert_eq!(theirs.body["ceiling"], serde_json::Value::Null);
+    assert_eq!(theirs.body["stock"]["bazin"]["value"], 40.0);
+}
