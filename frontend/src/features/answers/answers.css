@@ -12,6 +12,11 @@
   container-type: inline-size;
 }
 
+/* O filtro Todas | Faltam no tamanho dele (na grade, o fieldset esticaria até a borda). */
+.study-answers > .segmented {
+  justify-self: start;
+}
+
 /* ---- A linha de contagem ---- */
 
 .answer-count {
@@ -159,6 +164,11 @@
   min-height: 32px;
   padding: 0 2px;
   font-size: var(--text-sm);
+}
+
+/* Frase corrida (o dado, o motivo): texto em bloco, para a sigla com glossário não virar item solto da linha flexível. */
+.answer-trace--prose {
+  display: block;
 }
 
 .answer-trace--note {

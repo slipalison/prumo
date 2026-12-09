@@ -65,16 +65,16 @@ function MineTrace({ question, justAnswered, seen, onUndo, before }: Readonly<Pi
 function DataTrace({ question, symbol, market, seen }: Readonly<Pick<RowProps, "question" | "symbol" | "market" | "seen">>) {
   const money = useMoney();
   const auto = question.auto;
-  if (!auto) return <Trace>{ONLY_YOU_LINE}</Trace>;
+  if (!auto) return <Trace className="answer-trace--prose">{ONLY_YOU_LINE}</Trace>;
   if (auto.answer === null) {
     return (
-      <Trace className="answer-trace--blank">
+      <Trace className="answer-trace--prose answer-trace--blank">
         <TermText seen={seen}>{blankDataLine(auto.evidence, auto.reason, symbol, market)}</TermText>
       </Trace>
     );
   }
   return (
-    <Trace>
+    <Trace className="answer-trace--prose">
       <TermText seen={seen}>{`Pelo dado: ${answerWord(auto.answer)} — ${evidenceDetail(auto.evidence, money)}`}</TermText>
     </Trace>
   );
@@ -163,7 +163,7 @@ export function AnswerRow({ question, symbol, market, state, justAnswered, flash
       >
         <StateTrace state={state} onRedo={onRedo} />
         {mine && <MineTrace question={question} justAnswered={justAnswered} seen={seen} onUndo={onUndo} before={before} />}
-        {mine?.note && <p className="answer-trace answer-trace--note">Motivo dado pelo assistente: “{mine.note}”</p>}
+        {mine?.note && <p className="answer-trace answer-trace--prose answer-trace--note">Motivo dado pelo assistente: “{mine.note}”</p>}
         {!momentary && !question.mine && <DataTrace question={question} symbol={symbol} market={market} seen={seen} />}
         {mine && <Divergence question={question} seen={seen} onAnswer={onAnswer} />}
       </AnswerToggle>

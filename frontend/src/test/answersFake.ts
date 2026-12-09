@@ -407,10 +407,13 @@ export function progressOf(market: AnswerMarket, symbol: string, assetClass: Ass
 export function mcpBatches(since: Date | null): Array<{ batchId: string; events: AnswerEvent[] }> {
   const mcp = state.events.filter((e) => e.origin === "mcp" && (since === null || new Date(e.at) >= since));
   const ids = [...new Set(mcp.map((e) => e.batch_id))].reverse();
-  return ids.map((batchId) => ({
+  const batches = ids.map((batchId) => ({
     batchId,
     events: mcp.filter((e) => e.batch_id === batchId).map(({ undoneBy, ...event }) => ({ ...event, undone: undoneBy !== null })),
   }));
+  // Pela hora do lote, como no servidor (a demonstração grava lotes com hora no passado, fora de ordem).
+  const at = (batch: (typeof batches)[number]) => batch.events[0]?.at ?? "";
+  return batches.sort((x, y) => at(y).localeCompare(at(x)));
 }
 
 /** Quem desfez um lote (o "Refazer" da atividade). */
