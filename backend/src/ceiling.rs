@@ -20,8 +20,8 @@ use crate::domain::analysis::references;
 use crate::domain::ceiling::{self, AssetReferences, Ceiling, CeilingChoice, ReferenceFamily};
 use crate::domain::fundamentals::AssetFundamentals;
 use crate::domain::income::DividendPoint;
-use crate::domain::sector::{reference_key, FundType};
-use crate::income::estimate_assets;
+use crate::domain::sector::{reference_key, FundType, SectorInfo};
+use crate::income::estimate_for_assets;
 use crate::service::{AssetView, PortfolioView};
 use crate::store::{Asset, Store, StoreError};
 
@@ -66,6 +66,25 @@ fn quote_symbol(asset: &Asset) -> Option<String> {
     asset.market().quote_symbol(asset.symbol.as_deref()?)
 }
 
+/// O que a conta das referências lê de um ativo: o ativo e o setor da fonte
+/// pública (o tipo do FII sai dele). A carteira passa o [`AssetView`]; a página
+/// de um papel fora da carteira passa o ativo "de mentira"
+/// (`market::probe_asset`) e o setor lido da referência, e a conta é a mesma.
+#[derive(Debug, Clone, Copy)]
+pub struct Subject<'a> {
+    pub asset: &'a Asset,
+    pub sector: Option<&'a SectorInfo>,
+}
+
+impl<'a> From<&'a AssetView> for Subject<'a> {
+    fn from(view: &'a AssetView) -> Self {
+        Self {
+            asset: &view.asset,
+            sector: view.sector.as_ref(),
+        }
+    }
+}
+
 /// As referências de cada ativo dado que tem família ([`family`]): Bazin e
 /// Graham nas ações, VP e Rendimento nos FIIs. `fundamentals` é o que o
 /// chamador já leu (a Análise lê os da carteira inteira de uma vez).
@@ -76,11 +95,23 @@ pub async fn references(
     today: Date,
     fundamentals: &HashMap<String, AssetFundamentals>,
 ) -> Result<HashMap<Uuid, AssetReferences>, StoreError> {
-    let of = |wanted: ReferenceFamily| -> Vec<&AssetView> {
-        assets
+    let subjects: Vec<Subject<'_>> = assets.iter().map(|a| Subject::from(*a)).collect();
+    references_of(store, ctx, &subjects, today, fundamentals).await
+}
+
+/// [`references`] sobre o ativo e o setor, sem a carteira em volta.
+pub async fn references_of(
+    store: &Store,
+    ctx: &ReferenceContext,
+    subjects: &[Subject<'_>],
+    today: Date,
+    fundamentals: &HashMap<String, AssetFundamentals>,
+) -> Result<HashMap<Uuid, AssetReferences>, StoreError> {
+    let of = |wanted: ReferenceFamily| -> Vec<Subject<'_>> {
+        subjects
             .iter()
             .copied()
-            .filter(|a| family(&a.asset) == Some(wanted))
+            .filter(|a| family(a.asset) == Some(wanted))
             .collect()
     };
     let stocks = of(ReferenceFamily::Stock);
@@ -96,14 +127,14 @@ pub async fn references(
     if !stocks.is_empty() {
         let symbols: Vec<String> = stocks
             .iter()
-            .filter_map(|a| quote_symbol(&a.asset))
+            .filter_map(|a| quote_symbol(a.asset))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
         let cache = store.dividend_cache(&symbols).await?;
         for asset in stocks {
             // O Bazin é em reais: histórico em outra moeda não entra.
-            let points: Option<Vec<DividendPoint>> = quote_symbol(&asset.asset)
+            let points: Option<Vec<DividendPoint>> = quote_symbol(asset.asset)
                 .and_then(|symbol| cache.get(&symbol))
                 .filter(|cached| cached.currency == "BRL")
                 .map(|cached| {
@@ -118,7 +149,7 @@ pub async fn references(
                 });
             let refs = references::price_references(
                 points.as_deref(),
-                fundamentals_of(&asset.asset),
+                fundamentals_of(asset.asset),
                 today,
                 ctx.bazin_yield,
             );
@@ -129,13 +160,14 @@ pub async fn references(
     if !funds.is_empty() {
         // Os proventos de 12 meses por cota: a mesma conta (fonte, janela e
         // base de cotas) da estimativa de renda.
-        let income = estimate_assets(store, None, &funds, today).await;
+        let rows: Vec<&Asset> = funds.iter().map(|a| a.asset).collect();
+        let income = estimate_for_assets(store, &rows, today).await;
         let code = |asset: &Asset| {
             reference_key(asset.asset_class, asset.symbol.as_deref()?).map(|(_, code)| code)
         };
         let codes: Vec<String> = funds
             .iter()
-            .filter_map(|a| code(&a.asset))
+            .filter_map(|a| code(a.asset))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -144,13 +176,10 @@ pub async fn references(
             let dividends = income
                 .asset(asset.asset.id)
                 .map(|found| found.estimate.per_unit_12m.net);
-            let fund_type = asset
-                .sector
-                .as_ref()
-                .and_then(|s| FundType::from_label(&s.sector));
-            let composition = code(&asset.asset).and_then(|c| compositions.get(&c).copied());
+            let fund_type = asset.sector.and_then(|s| FundType::from_label(&s.sector));
+            let composition = code(asset.asset).and_then(|c| compositions.get(&c).copied());
             let refs = fund_references::fund_references(
-                fundamentals_of(&asset.asset),
+                fundamentals_of(asset.asset),
                 dividends,
                 fund_type,
                 composition,
