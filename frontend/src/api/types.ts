@@ -201,6 +201,8 @@ export type Asset = {
    * Ausente em servidor de antes do questionário de ETF: o da classe.
    */
   questionnaire?: AssetQuestionnaire;
+  /** Só na resposta do `POST /assets`: quantas respostas de estudo foram copiadas para o ativo novo. */
+  answers_copied?: number;
 };
 
 /** A parte de uma carteira numa posição (em "Todas", a quebra da linha juntada). */
@@ -309,6 +311,8 @@ export type CreateAssetRequest = {
   average_price?: number;
   /** Renda fixa por valor: quanto foi aplicado. */
   invested?: number;
+  /** Leva as respostas de estudo do símbolo para o ativo novo (o interruptor do cadastro); ausente = não leva. */
+  bring_study_answers?: boolean;
 };
 
 export type UpdateAssetRequest = {

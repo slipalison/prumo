@@ -35,7 +35,10 @@ import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
 import { serverPlan } from "./basketWire";
 import { basketHandlers } from "./basketHandlers";
-import { marketHandlers } from "./marketHandlers";
+import { marketHandlers, marketSymbolState } from "./marketHandlers";
+import { answersHandlers } from "./answersHandlers";
+import { copyStudyToPortfolio } from "./answersFake";
+import { assistantsHandlers } from "./assistantsHandlers";
 import { studyListHandlers } from "./studyListHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
@@ -510,7 +513,10 @@ const handlers = [
     };
     stored.ceiling = ceilingFor(stored.id, body.ceiling);
     db.assets.push(stored);
-    return HttpResponse.json(assetView(db, stored), { status: 201 });
+    // As respostas de estudo do símbolo vão junto quando a pessoa deixa o interruptor ligado.
+    const market = isNativeB3(body.asset_class) ? "b3" : "us";
+    const copied = body.bring_study_answers === true && symbol ? copyStudyToPortfolio(market, symbol, stored.id) : 0;
+    return HttpResponse.json({ ...assetView(db, stored), answers_copied: copied }, { status: 201 });
   }),
 
   http.patch("/api/v1/assets/:id", async ({ request, params }) => {
@@ -892,6 +898,16 @@ const handlers = [
 ];
 
 /**
+ * O ativo da carteira que tem o papel, para as respostas pelo símbolo: na B3,
+ * o mercado falso diz quem está na carteira (o mesmo `a-<símbolo>` da página do
+ * ativo); nos EUA, a carteira 1.
+ */
+function heldOf(market: "b3" | "us", symbol: string): string | null {
+  if (market === "b3") return marketSymbolState(symbol).held ? `a-${symbol.toLowerCase()}` : null;
+  return getDb().assets.find((a) => a.symbol === symbol && (a.asset_class === "intl_stocks" || a.asset_class === "us_reits"))?.id ?? null;
+}
+
+/**
  * Todos os handlers do banco falso, na ordem em que valem. Os testes os servem
  * pelo `msw/node` (`server.ts`); o modo de demonstração (`src/demo/`), pelo
  * service worker do navegador.
@@ -932,6 +948,8 @@ export const allHandlers: HttpHandler[] = [
   ...performanceHandlers,
   // Antes do mercado: a folha "De onde vem" (`/market/assets/{s}/criteria`).
   ...basketHandlers,
+  ...answersHandlers(heldOf),
+  ...assistantsHandlers,
   ...marketHandlers,
   ...studyListHandlers,
 ];
