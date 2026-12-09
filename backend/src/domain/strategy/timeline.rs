@@ -88,10 +88,10 @@ pub fn simulate_two(
     out
 }
 
-/// O piso de cada mês de `states`: o menor pago dos 12 seguintes (ele
-/// inclusive). A série sai 11 meses mais curta.
-pub fn floor_series(states: &[TwoParts], calendars: &Calendars, start: YearMonth) -> Vec<f64> {
-    let paid: Vec<f64> = states
+/// O pago em cada mês de `states` (`pago[m]`), em reais de hoje: a renda da
+/// carteira de hoje no calendário dela e a nova no da estratégia.
+pub fn paid_series(states: &[TwoParts], calendars: &Calendars, start: YearMonth) -> Vec<f64> {
+    states
         .iter()
         .enumerate()
         .map(|(m, s)| {
@@ -103,7 +103,13 @@ pub fn floor_series(states: &[TwoParts], calendars: &Calendars, start: YearMonth
             ) - 1;
             s.old * calendars.portfolio[month] + s.new * calendars.strategy[month]
         })
-        .collect();
+        .collect()
+}
+
+/// O piso de cada mês de `states`: o menor pago dos 12 seguintes (ele
+/// inclusive). A série sai 11 meses mais curta.
+pub fn floor_series(states: &[TwoParts], calendars: &Calendars, start: YearMonth) -> Vec<f64> {
+    let paid = paid_series(states, calendars, start);
     paid.windows(12)
         .map(|w| w.iter().copied().fold(f64::INFINITY, f64::min))
         .collect()

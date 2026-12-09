@@ -944,6 +944,13 @@ impl<'a> Evaluator<'a> {
         }))
     }
 
+    /// O recebido em cada um dos 12 meses fechados antes do mês de hoje, do
+    /// mais velho para o mais novo.
+    pub(super) async fn closed_received(&mut self) -> ApiResult<[Decimal; 12]> {
+        let today = self.today;
+        Ok(closed_received(self.entries().await?, today))
+    }
+
     /// Na meta de renda, no modo dela: o recebido nos 12 meses fechados (a
     /// média, ou o menor mês).
     pub(super) async fn income_received(
