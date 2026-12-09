@@ -83,6 +83,8 @@ describe("Seguidos › lista de estudo dos EUA", () => {
     expect(within(xmpl).getByText("0,47% pela média de 5 anos")).toBeInTheDocument();
     expect(within(xmpl).getByText("0,52% nos 12 meses")).toBeInTheDocument();
     expect(within(xmpl).getByRole("link", { name: "XMPL" })).toHaveAttribute("href", "#/mercado/ativo/XMPL");
+    // O andamento do questionário, que leva à seção onde se responde.
+    expect(within(xmpl).getByRole("link", { name: "2 de 8 perguntas respondidas de XMPL" })).toHaveAttribute("href", "#/mercado/ativo/XMPL?secao=seus-criterios");
     // O papel ainda sem dado: em leitura, sem régua e sem renda, com a frase.
     const reit = within(table).getByRole("row", { name: /XREIT/ });
     expect(within(reit).getByText(/lendo: a SEC e o Yahoo leem na próxima volta/)).toBeInTheDocument();

@@ -2,6 +2,7 @@ import type { Asset, AssetClass } from "../../api/types";
 import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/toastContext";
 import { assetName } from "../../lib/rating";
+import { broughtText } from "../answers/answersStory";
 import { AssetForm } from "./AssetForm";
 
 type AddAssetSheetProps = {
@@ -22,7 +23,8 @@ export function AddAssetSheet({ open, initialClass, initialSymbol, onClose, onCr
         initialClass={initialClass}
         initialSymbol={initialSymbol}
         onCreated={(asset) => {
-          toast({ tone: "success", message: `${assetName(asset)} entrou na carteira.` });
+          const copied = asset.answers_copied ?? 0;
+          toast({ tone: "success", message: copied > 0 ? broughtText(assetName(asset), copied) : `${assetName(asset)} entrou na carteira.` });
           onCreated(asset);
         }}
       />

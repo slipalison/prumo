@@ -210,3 +210,36 @@ describe("Seus critérios › na carteira", () => {
     expect(within(section).getByText(/^Na sua carteira: 2 de 6 perguntas respondidas \(2 pelo dado\)\./)).toBeInTheDocument();
   });
 });
+
+describe("Seus critérios › adicionar à carteira", () => {
+  it("o cadastro leva as respostas de estudo por padrão, com a nota que o ativo teria", async () => {
+    followSymbols(["FORT3"]);
+    simulateMcpAnswers(FORT3, [
+      { questionId: "q-s5", answer: true },
+      { questionId: "q-s6", answer: true },
+    ], "Claude");
+    const { section, user } = await openSection("mercado/ativo/FORT3");
+    await user.click(within(section).getByRole("button", { name: "Adicionar à carteira" }));
+    const sheet = await screen.findByRole("dialog", { name: "Novo ativo" });
+    const bring = await within(sheet).findByRole("switch", { name: /^Levar as minhas 2 respostas do questionário/ });
+    expect(bring).toBeChecked();
+    expect(within(sheet).getByText(/^Com elas, FORT3 entra com nota \+4 e já recebe aporte pela nota\./)).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Adicionar à carteira" }));
+    expect(await screen.findByText("FORT3 entrou na carteira com as suas 2 respostas.")).toBeInTheDocument();
+    const created = getDb().requests.filter((r) => r.method === "POST" && r.path === "/api/v1/assets").at(-1);
+    expect(created?.body).toMatchObject({ symbol: "FORT3", bring_study_answers: true });
+  });
+
+  it("desligado, o ativo entra sem as respostas", async () => {
+    followSymbols(["FORT3"]);
+    simulateMcpAnswers(FORT3, [{ questionId: "q-s5", answer: false }], "Claude");
+    const { section, user } = await openSection("mercado/ativo/FORT3");
+    await user.click(within(section).getByRole("button", { name: "Adicionar à carteira" }));
+    const sheet = await screen.findByRole("dialog", { name: "Novo ativo" });
+    await user.click(await within(sheet).findByRole("switch", { name: /^Levar a minha resposta do questionário/ }));
+    await user.click(within(sheet).getByRole("button", { name: "Adicionar à carteira" }));
+    expect(await screen.findByText("FORT3 entrou na carteira.")).toBeInTheDocument();
+    const created = getDb().requests.filter((r) => r.method === "POST" && r.path === "/api/v1/assets").at(-1);
+    expect(created?.body).not.toHaveProperty("bring_study_answers");
+  });
+});

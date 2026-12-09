@@ -383,3 +383,57 @@
   min-height: 32px;
   padding: 0 2px;
 }
+
+/* ---- A coluna "Questionário" (Seguidos e lista de estudo) ---- */
+
+.q-cell {
+  display: inline-grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-cell__main {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.q-cell__link {
+  text-decoration: none;
+}
+
+.q-cell__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A barrinha neutra: trilho afundado, preenchimento na tinta de contexto dos gráficos. */
+.q-cell__bar {
+  display: inline-block;
+  flex: none;
+  width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.q-cell__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--series-context);
+  transform: scaleX(var(--share, 0));
+  transform-origin: left center;
+}
+
+.q-cell__detail {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
