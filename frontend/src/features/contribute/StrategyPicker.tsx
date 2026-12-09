@@ -10,7 +10,7 @@ import { COPY } from "../strategy/strategyCopy";
 import { BASKET_CLASSES } from "../strategy/basketStory";
 import { BASKET_NAME } from "../strategy/strategyStory";
 import { BasketClasses } from "./BasketClasses";
-import type { StrategyHeadline } from "./headline";
+import type { PathHeadlineSource } from "./headline";
 import { PathHeadline } from "./PathHeadline";
 import type { PathChoice } from "./pathChoice";
 import { paramsFor } from "./pathChoice";
@@ -31,7 +31,7 @@ type StrategyPickerProps = {
   /** O `id` da frase do problema das classes (o botão Calcular aponta para ela). */
   problemId: string;
   /** Valor e Tempo do caminho na tela, pelo quadro de Estratégias; sem ele, a linha não aparece. */
-  headline?: StrategyHeadline | null;
+  headline?: PathHeadlineSource | null;
 };
 
 /**

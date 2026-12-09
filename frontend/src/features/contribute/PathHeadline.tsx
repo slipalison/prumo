@@ -1,10 +1,10 @@
 import type { Objective } from "../../api/objectivesTypes";
 import { useMoney } from "../../lib/privacy";
-import { headlineStory, type HeadlineFigure, type StrategyHeadline } from "./headline";
+import { pathHeadlineStory, type HeadlineFigure, type PathHeadlineSource } from "./headline";
 
 type PathHeadlineProps = {
-  /** O destaque do caminho do seletor (`headline` do `GET /strategies`); sem ele, nada aparece. */
-  headline?: StrategyHeadline | null;
+  /** O destaque do caminho do seletor (`headline` da entrada do `GET /strategies`, com o motivo dela); sem ele, nada aparece. */
+  headline?: PathHeadlineSource | null;
   /** O objetivo do aporte; sem objetivo, nada aparece. */
   objective: Objective | null;
 };
@@ -31,7 +31,7 @@ function Figure({ figure }: Readonly<{ figure: HeadlineFigure }>) {
 export function PathHeadline({ headline, objective }: Readonly<PathHeadlineProps>) {
   const money = useMoney();
   if (!headline || !objective) return null;
-  const story = headlineStory(headline, objective, money);
+  const story = pathHeadlineStory(headline, objective, money);
   return (
     <div className="path-headline" aria-live="polite">
       <p className="path-headline__lead">{story.lead}</p>
