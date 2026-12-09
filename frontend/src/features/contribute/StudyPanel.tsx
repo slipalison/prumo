@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useBasketPages } from "../../api/basket";
+import { useBasketMembers } from "../../api/basket";
 import type { StudyMember } from "../../api/basketTypes";
 import type { AssetClass } from "../../api/types";
 import { HowToRead } from "../../components/HowToRead";
@@ -68,8 +68,8 @@ function StudyLine({ member, onOpen, onAdd }: Readonly<{ member: StudyMember; on
 
 export function StudyPanel({ study, classes, objectiveId, onAdd }: Readonly<StudyPanelProps>) {
   const [opened, setOpened] = useState<CriteriaTarget | null>(null);
-  // Os membros de hoje, para a frase de quando ninguém está fora (o cache é o da visão 7).
-  const pages = useBasketPages(classes, objectiveId, null, study.length === 0);
+  // Os membros de hoje, para a frase de quando ninguém está fora: só os membros (`status=members`), sem a régua inteira.
+  const pages = useBasketMembers(classes, objectiveId, null, study.length === 0);
   const members = pages.reduce((sum, q) => sum + (q.data?.members ?? 0), 0);
   return (
     <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} subtitle={SUBTITLE} className="study-panel">

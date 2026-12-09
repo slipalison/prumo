@@ -4,13 +4,13 @@ import { request } from "./client";
 import { scoped } from "./scope";
 import { strategyKeys } from "./strategy";
 import { assetCriteriaOf, candidatesPageOf } from "./basketAdapter";
-import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CandidatesPage, type CriteriaMarket, type RulerFilter } from "./basketTypes";
+import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CriteriaMarket, type RulerFilter } from "./basketTypes";
 import type { WireAssetCriteria, WireCandidatesPage } from "./basketWire";
 import type { AssetClass } from "./types";
 
 const enc = encodeURIComponent;
 
-/** Linhas por página da régua: a classe inteira cabe numa (o universo de FIIs tem ~280). */
+/** Linhas por página dos membros da cesta: os de uma classe cabem numa (a cesta tem até 10 por classe). */
 export const CANDIDATES_PAGE_SIZE = 500;
 
 /**
@@ -58,10 +58,6 @@ function criteriaPath(symbol: string, market: CriteriaMarket, assetClass?: Asset
 }
 
 export const basketApi = {
-  candidates: async (assetClass: AssetClass, objectiveId: string | null, page = 1, draft: BasketDraft = null) =>
-    candidatesPageOf(
-      await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: CANDIDATES_PAGE_SIZE, draft, filter: OPEN_FILTER })),
-    ),
   /** Uma página da régua com os filtros (a página Cesta): 50 linhas, as contagens da classe em `facets`. */
   ruler: async (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
     candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: RULER_PAGE_SIZE, draft, filter }))),
@@ -86,8 +82,6 @@ export const basketApi = {
  * aporte (o papel entra na carteira) refaz a régua junto com os caminhos.
  */
 export const basketKeys = {
-  candidates: (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) =>
-    [...strategyKeys.all, "candidates", assetClass, objectiveId, draft] as const,
   /** Uma página da régua: classe, objetivo, filtros (a busca já assentada) e página; a regra "só para ver" junto. */
   ruler: (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
     [...strategyKeys.all, "ruler", assetClass, objectiveId, filter, page, draft] as const,
@@ -95,34 +89,6 @@ export const basketKeys = {
   settings: ["basket-settings"] as const,
   criteria: (symbol: string, market: CriteriaMarket) => ["market", "criteria", market, symbol] as const,
 };
-
-/** A régua inteira de uma classe: as páginas seguintes, se houver, vêm na mesma consulta. */
-async function allPages(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft): Promise<CandidatesPage> {
-  const first = await basketApi.candidates(assetClass, objectiveId, 1, draft);
-  const pages = Math.ceil(first.total / first.page_size);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => basketApi.candidates(assetClass, objectiveId, i + 2, draft)));
-  return { ...first, rows: [...first.rows, ...rest.flatMap((page) => page.rows)] };
-}
-
-function candidatesQuery(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft) {
-  return {
-    queryKey: basketKeys.candidates(assetClass, objectiveId, draft),
-    queryFn: () => allPages(assetClass, objectiveId, draft),
-    staleTime: 60_000,
-    retry: false,
-    placeholderData: keepPreviousData,
-  };
-}
-
-/** A régua inteira de uma classe. */
-export function useCandidates(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
-  return useQuery({ ...candidatesQuery(assetClass, objectiveId, draft), enabled });
-}
-
-/** A régua de várias classes de uma vez (a visão 7 e a linha do Aportar), na ordem pedida. */
-export function useBasketPages(classes: readonly AssetClass[], objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
-  return useQueries({ queries: classes.map((c) => ({ ...candidatesQuery(c, objectiveId, draft), enabled })) });
-}
 
 /** Quanto a busca espera a pessoa parar de digitar antes de consultar. */
 export const SEARCH_DEBOUNCE_MS = 300;

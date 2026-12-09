@@ -1,6 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
+import { rulerQueries } from "../../test/basketHandlers";
 import { renderApp } from "../../test/render";
+import { server } from "../../test/server";
 import { STUDY_NOTICE } from "./aportarStory";
 
 /*
@@ -56,12 +59,25 @@ describe("Aportar › A cesta de hoje", () => {
     await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
     await user.click(within(screen.getByRole("group", { name: "Como este aporte entra?" })).getByRole("button", { name: "Cesta pelos seus critérios" }));
     const lead = await screen.findByText(/^A cesta de hoje: \d+ membros em 3 classes/);
-    expect(within(lead).getByRole("link", { name: "Ver a cesta" })).toHaveAttribute("href", expect.stringMatching(/^#\/planejar\/estrategias\?secao=estrategias-cesta/));
+    expect(within(lead).getByRole("link", { name: "Ver a cesta" })).toHaveAttribute("href", expect.stringMatching(/^#\/planejar\/cesta(\?|$)/));
     const list = screen.getByRole("list", { name: "A cesta de hoje, por classe" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       expect.stringMatching(/^Ações Nacionais: (\d+ membros?, (\d+ na sua carteira|todos na sua carteira)|nenhum membro)$/),
       expect.stringMatching(/^FIIs: (\d+ membros?, (\d+ na sua carteira|todos na sua carteira)|nenhum membro)$/),
       expect.stringMatching(/^Ações Internacionais: (\d+ membros?, (\d+ na sua carteira|todos na sua carteira)|nenhum membro)$/),
     ]);
+    // Só os membros de cada classe (`status=members`), sem baixar a régua inteira.
+    expect(rulerQueries().length).toBeGreaterThan(0);
+    expect(rulerQueries().map((q) => new URLSearchParams(q).get("status"))).toEqual(rulerQueries().map(() => "members"));
+  });
+
+  it("o caminho para a cesta leva o objetivo do aporte à página Cesta", async () => {
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers);
+    const { user } = renderApp("aportar");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
+    await user.click(within(screen.getByRole("group", { name: "Como este aporte entra?" })).getByRole("button", { name: "Cesta pelos seus critérios" }));
+    const lead = await screen.findByText(/^A cesta de hoje: /);
+    expect(within(lead).getByRole("link", { name: "Ver a cesta" })).toHaveAttribute("href", "#/planejar/cesta?objetivo=g-1");
+    expect(rulerQueries().every((q) => new URLSearchParams(q).get("status") === "members")).toBe(true);
   });
 });

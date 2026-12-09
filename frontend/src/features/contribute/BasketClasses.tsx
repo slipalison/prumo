@@ -1,8 +1,8 @@
-import { useBasketPages } from "../../api/basket";
+import { useBasketMembers } from "../../api/basket";
 import type { StrategyClassShare } from "../../api/strategyTypes";
 import { joinNames } from "../../lib/format";
 import { ClassShareChips, type ShareClass } from "../strategy/ClassShareChips";
-import { BASKET_ANCHOR } from "../strategy/basketStory";
+import { basketPageHref } from "../strategy/rulerStory";
 import { pathClassName } from "../strategy/strategyStory";
 import { basketTodayClasses, basketTodayLine, basketTodayTotal } from "./aportarStory";
 
@@ -11,7 +11,8 @@ import { basketTodayClasses, basketTodayLine, basketTodayTotal } from "./aportar
  * só com as classes que têm régua; as outras ficam escritas com o motivo. E "A
  * cesta de hoje": a soma numa frase, com o caminho para a cesta, e uma linha
  * por classe embaixo (frente C, 2026-12-09), em vez de uma frase corrida que
- * quebrava em quatro linhas na coluna estreita.
+ * quebrava em quatro linhas na coluna estreita. "Ver a cesta" leva à página
+ * Cesta de Planejar, com o objetivo do aporte.
  */
 
 type BasketClassesProps = {
@@ -23,16 +24,10 @@ type BasketClassesProps = {
   onChange: (shares: StrategyClassShare[]) => void;
 };
 
-/** O endereço da visão 7 com o objetivo do aporte (a visão vem para a tela). */
-function basketHref(objectiveId: string | null): string {
-  const query = new URLSearchParams({ secao: BASKET_ANCHOR });
-  if (objectiveId) query.set("objetivo", objectiveId);
-  return `#/planejar/estrategias?${query.toString()}`;
-}
-
 export function BasketClasses({ classes, unmeasured, shares, objectiveId, problemId, onChange }: Readonly<BasketClassesProps>) {
   const chosen = shares.map((s) => s.asset_class);
-  const queries = useBasketPages(chosen, objectiveId);
+  // Só os membros de cada classe (`status=members`): a frase não precisa da régua inteira.
+  const queries = useBasketMembers(chosen, objectiveId);
   const pages = queries.flatMap((q) => (q.data ? [q.data] : []));
   const today = pages.length === chosen.length && pages.length > 0 ? basketTodayClasses(pages) : null;
   return (
@@ -45,7 +40,7 @@ export function BasketClasses({ classes, unmeasured, shares, objectiveId, proble
         <div className="basket-today">
           <p className="basket-today__lead">
             A cesta de hoje: {basketTodayTotal(today)} ·{" "}
-            <a className="link-btn" href={basketHref(objectiveId)}>
+            <a className="link-btn" href={basketPageHref(objectiveId)}>
               Ver a cesta
             </a>
           </p>
