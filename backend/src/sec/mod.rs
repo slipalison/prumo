@@ -21,6 +21,7 @@
 pub mod answers;
 pub mod client;
 pub mod parse;
+pub mod profile;
 pub mod views;
 
 use std::collections::BTreeSet;
@@ -146,9 +147,19 @@ impl SecService {
         let ciks: BTreeSet<i32> = self.store.sec_ciks(&wanted).await?.into_values().collect();
         let ciks: Vec<i32> = ciks.into_iter().collect();
         let states = self.store.sec_company_states(&ciks).await?;
+        // A empresa lida antes do cadastro da página do ativo existir entra de
+        // novo uma vez, para gravá-lo.
+        let keys: Vec<String> = ciks.iter().map(|c| profile::key(*c)).collect();
+        let profiled: BTreeSet<String> = self
+            .store
+            .profile_fetches("sec", &keys)
+            .await?
+            .into_keys()
+            .collect();
+        let without_profile = |cik: &i32| !profiled.contains(&profile::key(*cik));
         let mut due: Vec<(i32, Option<OffsetDateTime>)> = ciks
             .iter()
-            .filter(|cik| due_company(states.get(cik), now))
+            .filter(|cik| due_with_profile(states.get(cik), without_profile(cik), now))
             .map(|cik| (*cik, states.get(cik).and_then(|s| s.checked_at)))
             .collect();
         // As nunca lidas primeiro, depois a leitura mais velha.
@@ -157,7 +168,7 @@ impl SecService {
             let Some(state) = self.store.claim_sec_company(cik, now, CLAIM_FOR).await? else {
                 continue;
             };
-            if !due_company(Some(&state), now) {
+            if !due_with_profile(Some(&state), without_profile(&cik), now) {
                 // Outra réplica acabou de ler: só solta a reserva.
                 self.store.release_sec_company(cik).await?;
                 continue;
@@ -209,8 +220,11 @@ impl SecService {
         now: OffsetDateTime,
     ) -> Result<(), String> {
         let cik = state.cik;
-        let filer = match client.get(&client.bases.submissions(cik), None).await? {
-            Fetched::Body { body, .. } => parse::submissions(cik, &body)?,
+        let (filer, registry) = match client.get(&client.bases.submissions(cik), None).await? {
+            Fetched::Body { body, .. } => (
+                parse::submissions(cik, &body)?,
+                profile::parse_profile(cik, &body),
+            ),
             Fetched::NotFound => return Err("submissions: 404".to_owned()),
             Fetched::NotModified => {
                 return Err("submissions: 304 sem pedido condicional".to_owned())
@@ -228,7 +242,23 @@ impl SecService {
                     .await
             }
         };
-        result.map_err(|e| format!("banco: {e}"))
+        result.map_err(|e| format!("banco: {e}"))?;
+        // O cadastro da página do ativo: falha dele não desfaz os fundamentos.
+        match registry.map(|r| serde_json::to_value(r).map_err(|e| e.to_string())) {
+            Ok(Ok(value)) => self
+                .store
+                .save_profile("sec", &profile::key(cik), Some(&value), now)
+                .await
+                .map_err(|e| format!("banco: {e}")),
+            // Gravado como "sem cadastro": a empresa não volta a cada rodada.
+            Ok(Err(error)) | Err(error) => {
+                tracing::warn!(cik, error = %error, "SEC: cadastro nao lido");
+                self.store
+                    .save_profile("sec", &profile::key(cik), None, now)
+                    .await
+                    .map_err(|e| format!("banco: {e}"))
+            }
+        }
     }
 
     /// A volta periódica, até o processo encerrar (a primeira na hora).
@@ -267,15 +297,28 @@ pub fn tickers_due(source: &SecSourceState, nothing_wanted: bool, now: OffsetDat
     stale && !failed_recently && (!nothing_wanted || source.checked_at.is_none())
 }
 
+fn failed_recently(state: &SecCompanyState, now: OffsetDateTime) -> bool {
+    state.last_error.as_deref().is_some_and(|e| !e.is_empty())
+        && state.attempted_at.is_some_and(|at| now - at < RETRY_AFTER)
+}
+
+/// [`due_company`], ou lida mas sem o cadastro da página do ativo (e sem falha
+/// recente).
+pub fn due_with_profile(
+    state: Option<&SecCompanyState>,
+    without_profile: bool,
+    now: OffsetDateTime,
+) -> bool {
+    due_company(state, now) || (without_profile && state.is_none_or(|s| !failed_recently(s, now)))
+}
+
 /// Se a empresa precisa ser lida agora: nunca lida, ou lida há mais de
 /// [`REVALIDATE_AFTER`], e sem falha nas últimas [`RETRY_AFTER`].
 pub fn due_company(state: Option<&SecCompanyState>, now: OffsetDateTime) -> bool {
     let Some(state) = state else {
         return true;
     };
-    let failed_recently = state.last_error.as_deref().is_some_and(|e| !e.is_empty())
-        && state.attempted_at.is_some_and(|at| now - at < RETRY_AFTER);
-    if failed_recently {
+    if failed_recently(state, now) {
         return false;
     }
     state
