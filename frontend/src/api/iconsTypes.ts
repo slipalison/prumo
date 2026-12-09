@@ -18,8 +18,8 @@ export type IconEntry = {
   version: string;
   /** Sem o campo (servidor de antes do encaixe), o logo cobre o círculo, como sempre. */
   fit?: IconFit;
-  /** Só no `inset`; sem o campo, a placa clara. */
-  plate?: IconPlate;
+  /** Só no `inset` (`null` no `bleed`); sem o campo, a placa clara. */
+  plate?: IconPlate | null;
 };
 
 export type IconIndex = { icons: IconEntry[] };

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { setScope } from "../api/scope";
 import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
+import { resetAssetPage } from "./assetPageHandlers";
 import { resetCompare } from "./compareHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
@@ -49,6 +50,7 @@ afterEach(() => {
   server.resetHandlers();
   resetDb();
   resetIcons();
+  resetAssetPage();
   resetPanel();
   resetAgenda();
   resetAnalysis();

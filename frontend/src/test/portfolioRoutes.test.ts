@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import source from "../../../backend/src/http/portfolios.rs?raw";
-import { ALL_ROUTES, allowedInAll, isPersonPath, PENDING_PERSON_ROUTES, PERSON_ROUTES } from "./portfolioRoutes";
+import { ALL_ROUTES, allowedInAll, isPersonPath, PENDING_ALL_ROUTES, PENDING_PERSON_ROUTES, PERSON_ROUTES } from "./portfolioRoutes";
 
 /** O corpo de `pub const NAME: … = &[ … ];` no arquivo do servidor. */
 function constBody(name: string): string {
@@ -23,6 +23,8 @@ describe("listas de rota do servidor", () => {
   it("as rotas de \"Todas\" são as do servidor, com o método", () => {
     const pairs = [...constBody("ALL_ROUTES").matchAll(/\("([A-Z]+)",\s*"([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
     expect(ALL_ROUTES).toEqual(pairs);
+    // Rota pendente que o servidor já ganhou sai da lista de pendentes.
+    for (const [method, route] of PENDING_ALL_ROUTES) expect(pairs).not.toContainEqual([method, route]);
   });
 
   it("casa caminho com parâmetro e o HEAD vale como GET", () => {

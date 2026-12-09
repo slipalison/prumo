@@ -51,9 +51,9 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje, nenhuma.
+ * entrarem na lista de cima. Hoje, o cadastro da Página do ativo.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [];
+export const PENDING_PERSON_ROUTES: readonly string[] = ["/market/assets/{symbol}/profile", "/market/us/{symbol}/profile"];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -118,6 +118,16 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["PUT", "/tax/carryforward"],
 ];
 
+/**
+ * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
+ * não tem (as referências de preço da Página do ativo: o teto vem da carteira
+ * do prefixo, e em "Todas" vem nulo). Mesma regra das pendentes da pessoa.
+ */
+export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ["GET", "/market/assets/{symbol}/references"],
+  ["GET", "/market/us/{symbol}/references"],
+];
+
 /** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
 function matches(route: string, path: string): boolean {
   const pattern = route
@@ -135,5 +145,5 @@ export function isPersonPath(path: string): boolean {
 /** Se "Todas" aceita o método neste caminho (`HEAD` vale como `GET`). */
 export function allowedInAll(method: string, path: string): boolean {
   const wanted = method === "HEAD" ? "GET" : method;
-  return ALL_ROUTES.some(([m, route]) => m === wanted && matches(route, path));
+  return [...ALL_ROUTES, ...PENDING_ALL_ROUTES].some(([m, route]) => m === wanted && matches(route, path));
 }
