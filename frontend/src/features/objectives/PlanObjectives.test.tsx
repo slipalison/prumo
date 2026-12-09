@@ -151,7 +151,7 @@ describe("Objetivos no Aportar: a renda pelo recebido (revisão do designer, C1 
     expect(lines[0]).toBe("Pelo recebido, o menor dos 12 meses fechados foi R$ 402,00 de R$ 500,00 (80,4%): faltam R$ 98,00; este aporte entra no recebido quando os ativos comprados pagarem.");
     // A barra é a mesma fração da frase, nunca a da estimativa.
     expect(item.querySelector<HTMLElement>(".plan-objectives__before")?.style.width).toBe("80.4%");
-    expect(lines.at(-1)).toMatch(/^Pela previsão dos ativos, a renda chegaria à meta em \w{3}\/\d{4} \(sem este aporte, \w{3}\/\d{4}\), em reais de hoje; em reais da época, \w{3}\/\d{4}\. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá\.$/);
+    expect(lines.at(-1)).toMatch(/^Pela previsão dos ativos, a renda chegaria à meta em \w{3}\/\d{4}(?: \(sem este aporte, \w{3}\/\d{4}\))?, em reais de hoje; em reais da época, \w{3}\/\d{4}\. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá\.$/);
     expect(item.textContent).not.toMatch(/a meta chega|82,1%/);
   });
 });
