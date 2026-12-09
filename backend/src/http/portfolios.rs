@@ -55,6 +55,9 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
     "/market/us/{symbol}",
+    // O cadastro de qualquer papel é do mercado.
+    "/market/assets/{symbol}/profile",
+    "/market/us/{symbol}/profile",
     "/market/follows",
     "/market/follows/{symbol}",
     "/market/screens",

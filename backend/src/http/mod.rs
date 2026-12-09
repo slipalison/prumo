@@ -33,6 +33,7 @@ mod panel;
 mod performance;
 pub mod portfolios;
 mod price_references;
+mod profile;
 mod profit;
 mod projection;
 mod questionnaire;
@@ -424,6 +425,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/market/us/{symbol}/references",
             get(market_references::us_references),
         )
+        .route("/market/assets/{symbol}/profile", get(profile::b3_profile))
+        .route("/market/us/{symbol}/profile", get(profile::us_profile))
         .route(
             "/market/assets/{symbol}/criteria",
             get(criteria::asset_criteria),

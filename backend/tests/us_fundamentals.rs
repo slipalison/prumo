@@ -620,6 +620,17 @@ async fn the_references_of_a_us_paper_use_their_own_rate_and_the_diluted_eps() {
     );
     assert_eq!(page.body["combined"]["source"], "bazin");
     assert_eq!(page.body["in_portfolio"], false);
+    // A mesma leitura da SEC gravou o cadastro da página do ativo.
+    let profile = get(&app.router, "/api/v1/market/us/XMPL/profile").await;
+    assert_eq!(profile.status, StatusCode::OK, "{}", profile.text);
+    assert_eq!(profile.body["status"], "ready");
+    let company = &profile.body["company"];
+    assert_eq!(company["cik"], "0000000001");
+    assert_eq!(company["legal_name"], "Exemplo Corp");
+    assert_eq!(company["sic"], "3571");
+    assert_eq!(company["exchanges"], json!(["NYSE"]));
+    assert_eq!(company["fiscal_year_end"], "1231");
+    assert_eq!(profile.body["sources"][0]["status"], "found");
     assert_eq!(page.body["ceiling"], Value::Null);
 
     // A taxa dos EUA é própria: mexer nela não mexe na da B3.
