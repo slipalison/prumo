@@ -147,6 +147,12 @@ export type BasketFacets = {
    * Ausente no servidor de antes.
    */
   answers_out?: AnswersOut;
+  /**
+   * As réguas da classe inteira, uma por questionário, com o máximo de regras
+   * de cada uma: a página vem cortada, e o título e o chip da classe leem
+   * daqui. Ausente no servidor de antes (aí a conta sai das linhas).
+   */
+  scales?: Array<{ scale: CriteriaScale; rules: number }>;
   /** O mesmo, só entre os que `payer=paying` mantém (a frase da renda conta em sequência). */
   answers_out_paying?: AnswersOut;
   /** Quantos ficaram fora da cesta por motivo (`excluded_reason`), do maior para o menor. */

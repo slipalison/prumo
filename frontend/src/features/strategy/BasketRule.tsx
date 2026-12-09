@@ -6,8 +6,7 @@ import { IconCheck } from "../../components/icons";
 import { MoneyInput } from "../../components/MoneyInput";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
-import { answeredOf } from "../market/criteriaStory";
-import { BASKET_CLASSES, segmentProblem, sizeProblem } from "./basketStory";
+import { BASKET_CLASSES, classRules, segmentProblem, sizeProblem } from "./basketStory";
 import { pathClassName } from "./strategyStory";
 
 /*
@@ -21,7 +20,7 @@ import { pathClassName } from "./strategyStory";
 function chipLabel(assetClass: AssetClass, page: CandidatesPage | undefined): string {
   const name = pathClassName(assetClass);
   if (!page) return name;
-  const rules = Math.max(0, ...page.rows.map((r) => answeredOf(r).rules));
+  const rules = classRules(page);
   return rules > 0 ? `${name} · ${rules} ${plural(rules, ["critério", "critérios"])}` : `${name} · sem pergunta ligada`;
 }
 

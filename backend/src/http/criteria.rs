@@ -404,6 +404,42 @@ pub struct FacetsDto {
     pub answers_out_paying: AnswersOutDto,
     /// Os de fora por motivo, do motivo com mais linhas ao com menos.
     pub reasons: Vec<ReasonCountDto>,
+    /// As réguas da classe inteira ("6 critérios de ação e 8 de ETF"): a
+    /// página vem cortada pelos filtros, e o título e o chip da classe não
+    /// podem contar só as linhas dela.
+    pub scales: Vec<ScaleRulesDto>,
+}
+
+/// Uma régua da classe: o questionário e quantas regras ele tem (o máximo
+/// entre as linhas medidas por ele).
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct ScaleRulesDto {
+    pub scale: &'static str,
+    pub rules: u32,
+}
+
+/// A ordem das réguas no título: a do papel da classe antes da do ETF.
+const SCALE_ORDER: [&str; 6] = [
+    "stocks",
+    "real_estate",
+    "etf",
+    "us_stocks",
+    "us_reits",
+    "us_etf",
+];
+
+/// As réguas presentes nas linhas, com o máximo de regras de cada uma.
+fn scales_of(rows: &[RowFacts]) -> Vec<ScaleRulesDto> {
+    SCALE_ORDER
+        .into_iter()
+        .filter_map(|scale| {
+            rows.iter()
+                .filter_map(|r| r.scale.filter(|(s, _)| *s == scale).map(|(_, rules)| rules))
+                .max()
+                .filter(|rules| *rules > 0)
+                .map(|rules| ScaleRulesDto { scale, rules })
+        })
+        .collect()
 }
 
 /// Quem `answers=without_no` tira (membro e da carteira nunca saem).
@@ -443,6 +479,8 @@ struct RowFacts<'a> {
     selected: bool,
     /// Os "Não" da régua; `None` sem régua.
     no: Option<u32>,
+    /// A régua que mediu e quantas regras ela tem; `None` sem régua.
+    scale: Option<(&'static str, u32)>,
     payer: Payer,
     excluded_reason: Option<&'static str>,
 }
@@ -455,6 +493,7 @@ impl<'a> RowFacts<'a> {
             in_portfolio: row.in_portfolio,
             selected: row.selected,
             no: row.criteria.as_ref().map(|c| c.no),
+            scale: row.criteria.as_ref().map(|c| (c.scale, c.rules)),
             payer: row.payer,
             excluded_reason: row.excluded_reason,
         }
@@ -644,6 +683,7 @@ fn facets_of(rows: &[RowFacts]) -> FacetsDto {
         answers_out: AnswersOutDto::of(rows.iter()),
         answers_out_paying: AnswersOutDto::of(rows.iter().filter(|r| r.payer.pays())),
         reasons,
+        scales: scales_of(rows),
     }
 }
 
@@ -1109,6 +1149,7 @@ mod tests {
             in_portfolio: false,
             selected: false,
             no: Some(0),
+            scale: Some(("real_estate", 4)),
             payer: Payer::Pays,
             excluded_reason: None,
         }
@@ -1263,6 +1304,47 @@ mod tests {
     /// O que `answers=without_no` tira, separado entre "com algum Não" e "sem
     /// régua", na classe inteira e só entre os que pagam; membro e carteira
     /// nunca contam.
+    #[test]
+    fn the_scales_come_from_the_whole_class_not_from_the_page() {
+        // A página vem cortada pelos filtros: a régua da classe é o máximo de
+        // regras entre todas as linhas medidas, uma por questionário.
+        let rows = [
+            RowFacts {
+                scale: Some(("stocks", 5)),
+                ..facts("AAAA3")
+            },
+            RowFacts {
+                scale: Some(("stocks", 6)),
+                no: Some(2),
+                ..facts("BBBB3")
+            },
+            RowFacts {
+                scale: Some(("etf", 8)),
+                ..facts("CCCC11")
+            },
+            RowFacts {
+                scale: None,
+                no: None,
+                ..facts("DDDD3")
+            },
+        ];
+        assert_eq!(
+            facets_of(&rows).scales,
+            vec![
+                ScaleRulesDto {
+                    scale: "stocks",
+                    rules: 6
+                },
+                ScaleRulesDto {
+                    scale: "etf",
+                    rules: 8
+                },
+            ]
+        );
+        assert_eq!(facets_of(&rows[..1]).scales[0].rules, 5);
+        assert!(facets_of(&[]).scales.is_empty());
+    }
+
     #[test]
     fn the_facets_split_what_without_no_takes_out() {
         let rows = [

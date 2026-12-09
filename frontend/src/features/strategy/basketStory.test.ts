@@ -37,6 +37,17 @@ describe("basketStory: a cesta pelos seus critérios", () => {
     expect(story.basketTodayLine(basket)).toBe("A cesta de hoje: Ações Nacionais 5 (1 na carteira) · FIIs 5 (1 na carteira).");
   });
 
+  it("o título e o chip contam a régua da classe inteira, não a da página cortada pelos filtros", () => {
+    const reits = page("br_reits");
+    // A primeira página filtrada só traz linhas medidas com 5 regras; a classe tem régua de 7.
+    const cut = { ...reits, rows: reits.rows.map((r) => ({ ...r, yes: Math.min(r.yes, 5), no: 0, no_data: 0 })) };
+    expect(story.classRules(cut)).toBe(7);
+    expect(story.basketClassTitle(cut)).toBe("5 de 10 FIIs entram na cesta pelos seus 7 critérios calculáveis");
+    // O servidor de antes não manda `facets.scales`: a conta sai das linhas.
+    const old = { ...cut, facets: cut.facets ? { ...cut.facets, scales: undefined } : null };
+    expect(story.classRules(old)).toBe(5);
+  });
+
   it("cabeçalho e título de cada classe: duas réguas, uma régua, incompleta e vazia", () => {
     const stocks = page("br_stocks");
     const reits = page("br_reits");
