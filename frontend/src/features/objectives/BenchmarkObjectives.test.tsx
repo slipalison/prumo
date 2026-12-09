@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -59,7 +61,9 @@ describe("Ganhar de um índice em Objetivos", () => {
     expect(within(first as HTMLElement).getByRole("rowheader")).toHaveTextContent("12 meses (principal)");
     expect(within(sixty as HTMLElement).getByText(/A carteira começa em 10\/03\/2023/)).toBeInTheDocument();
     expect(within(start as HTMLElement).getByText("empate")).toBeInTheDocument();
-    expect(within(band).getByRole("link", { name: /Estratégias deste objetivo/ })).toHaveAttribute("href", "#/planejar/estrategias?objetivo=b-1");
+    const strategies = within(band).getByRole("link", { name: /Estratégias deste objetivo/ });
+    expect(strategies).toHaveAttribute("href", "#/planejar/estrategias?objetivo=b-1");
+    expect(strategies).toHaveClass("btn--ghost");
     expect(screen.getByText(/Contra os índices, a carteira está acima de 0 de 1 alvo/)).toBeInTheDocument();
   });
 
@@ -287,5 +291,12 @@ describe("Ganhar de um índice no Aportar", () => {
     const card = await screen.findByRole("region", { name: "Seus objetivos" });
     expect(await within(card).findByText("O aporte não muda o placar: −2,16% contra 110% do CDI em 12 meses (a cota não mexe com aporte).")).toBeInTheDocument();
     expect(within(card).getByText("Renda Fixa vai de 40,0% para 35,0% da carteira; para empatar em 12 meses, o resto precisa render +14,83% → +14,50%.")).toBeInTheDocument();
+  });
+});
+
+describe("Ganhar de um índice: as seis janelas não alargam a página", () => {
+  it("a tabela montada à mão rola por dentro quando não cabe (a 1024 px, a do CDI passava 46 px da faixa)", () => {
+    const css = readFileSync(resolve(__dirname, "benchmark.css"), "utf8");
+    expect(css).toMatch(/\.benchmark-table__wrap\s*\{\s*overflow-x:\s*auto;\s*\}/);
   });
 });

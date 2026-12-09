@@ -20,6 +20,7 @@ import { askedDeadline, currentMonth, forecastAhead, forecastText, missingStory,
 import { DeadlineBlock, WhatIfBlock } from "./ObjectiveNeed";
 import { dateRows, premiseSummary } from "./objectivesStory";
 import { ProjectionChart, type CurveBasis } from "./ProjectionChart";
+import { bandAnchor } from "./scoreboardStory";
 
 /** Editar e remover (com a confirmação no lugar). */
 export function ObjectiveActions({ objective, onEdit }: Readonly<{ objective: Objective; onEdit: (objective: Objective) => void }>) {
@@ -181,7 +182,7 @@ export function ObjectiveBand({ objective, defaults, onEdit, index, step = null 
 
   return (
     <Reveal as="li" index={index}>
-      <GlassCard as="article" className="objective-band" aria-label={name}>
+      <GlassCard as="article" className="objective-band" aria-label={name} id={bandAnchor(objective.id)} tabIndex={-1}>
         <header className="objective-band__head">
           <div>
             <h3 className="objective-card__name">
@@ -207,7 +208,7 @@ export function ObjectiveBand({ objective, defaults, onEdit, index, step = null 
             </p>
           </div>
           <div className="objective-band__head-actions">
-            <a className="btn btn--soft objective-band__strategies" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(objective.id)}`}>
+            <a className="btn btn--ghost objective-band__strategies" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(objective.id)}`}>
               Estratégias deste objetivo <IconArrowRight width={16} height={16} aria-hidden="true" />
             </a>
             <ObjectiveActions objective={objective} onEdit={onEdit} />

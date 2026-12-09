@@ -3729,3 +3729,38 @@ Erros dizem o que fazer, não o código.
 | 2026-12-06 | Para estudar em duas colunas onde cabem 30 rem por membro, separados só por espaço. | Onze membros com o aviso inteiro davam uma lista de 4.000 px; a caixa por membro seria caixa dentro de caixa, porque o aviso já é superfície. |
 | 2026-12-06 | Tabela da cesta empilhada (até 560 px) em uma coluna, rótulo à esquerda e valor à direita. | Na grade de duas colunas da pilha comum, "Respostas e aderência" quebrava palavra por palavra. |
 | 2026-12-06 | Motivo sem dado nos EUA cita a SEC; na B3, a CVM. | O texto do autopreenchimento é o da B3 e dizia "a CVM não traz o número" num papel dos EUA. |
+
+### 2026-12-09 — frente C
+
+Aportar, Objetivos e calculadoras, pela análise do designer e do design-engineer
+(BRIEF-ux-planejar). Medido no demo, tema escuro, 1709×1123, com R$ 1.000,00
+calculado no Aportar.
+
+| Decisão | Motivo |
+|---|---|
+| Aportar: "Para qual objetivo?" vem antes de "Como este aporte entra?". | Primeiro para quê, depois como: o caminho guardado vem do objetivo. |
+| Aportar: lugar do Valor e Tempo embaixo do seletor (`PathHeadline`, `features/contribute/headline.ts`). Recebe o `headline` opcional do caminho (de `GET /strategies`) e não mostra nada até ele chegar: dois números lado a lado com rótulo ("Falta investir" e "Chega pelo recebido" ou "Quando chega"), o aporte para o prazo embaixo e, no patrimônio, a frase de por que é igual em todo caminho. Números em `--text`, não dourados. | Valor e Tempo eram a parte que faltava no seletor. Sem o dado, linha vazia ou número inventado enganaria. Na renda, o tempo principal é o do recebido; a previsão vem com o nome. |
+| Aportar: "O mesmo valor em cada caminho" vira tabela de largura inteira depois de Avisos e Seus objetivos (`DataTable`, uma linha por caminho; tocar no nome escolhe o caminho; a linha do seletor com fundo dourado suave). | Na terceira coluna, os números quebravam e a comparação de cima para baixo não existia. |
+| Aportar: com Avisos e Seus objetivos lado a lado (contêiner da página ≥ 1100 px), a grade é 1fr / 2fr. | As frases de "Seus objetivos" quebravam em duas linhas e decidiam a altura da linha, com um vão embaixo de Avisos. |
+| Aportar › Para estudar: o aviso inteiro uma vez no alto; uma linha por membro com o ativo, a régua, a nota completa possível, a parte do aviso que é dele ("Fora da sua carteira. Esta nota é só a parte que o dado público responde: N de M perguntas dos seus critérios.") e "Estudar" / "Adicionar à carteira" neutros. Fica no fim do plano. A fonte dos dados é a mesma. | Onze membros com o aviso inteiro em cada um davam ~1.000 px. Nada sai: cada linha mantém o que é dela. Onze pares dourados apagariam o aporte. Ninguém compra a partir dele. |
+| Aportar › "A cesta de hoje": a soma numa frase ("13 membros em 3 classes · Ver a cesta") e uma linha por classe ("Ações Nacionais: 5 membros, 2 na sua carteira"). Conta pela régua inteira ou pela resposta só com os membros. | A frase única com todas as classes quebrava sem ordem. |
+| Objetivos: placar "Como está cada objetivo" no alto (`ObjectiveScoreboard`). Uma linha por objetivo em andamento, na ordem das faixas, com Quanto falta, Quando chega, Para o prazo e Andamento. O nome leva até a faixa, que recebe o foco. As conquistas são contadas embaixo. O título do placar é a conclusão da página, e o cabeçalho não a repete. | "Como estou em cada um?" pedia rolar faixa por faixa. As faixas ficam inteiras: o placar só junta o número de cada uma. |
+| Objetivos › placar, renda: quanto falta, andamento e quando chega saem do recebido nos 12 meses fechados. A data da previsão leva o nome "previsão pelos ativos". Com a previsão acima da meta e o recebido abaixo, a data é a do recebido; sem ela, "Espera o recebido". | Renda conta pelo recebido: nada diz que a meta chegou antes de ele chegar. |
+| Objetivos › placar, índice: a janela principal com a palavra e a cor ("abaixo: −2,16%"), o empate em 12 meses (CDI e IPCA) ou "sem conta para frente", e as janelas acima do alvo. | O mesmo dado da faixa, em uma linha. A cor nunca vai sozinha. |
+| Objetivos: a barra do placar é fina e neutra. O aporte para o prazo usa a mesma consulta da faixa (mesma chave, uma ida ao servidor). | O dourado da faixa é o "Faltam". Cinco barras douradas a mais seriam ruído. |
+| Objetivos: "Estratégias deste objetivo" vira botão neutro (`btn--ghost`, sem sublinhado). A meta no cabeçalho da faixa sai do dourado. | Dourado só para dinheiro e ação principal. Repetido em cada faixa, disputava com o "Faltam". |
+| Objetivos › Ganhar de um índice: a tabela das seis janelas rola por dentro (`overflow-x: auto` no invólucro) quando não cabe. | Montada à mão (a linha sem placar ocupa várias colunas), ela não ganhava o `data-scrolls` do `DataTable`. A 1024 px, a do CDI (dez colunas, ~930 px) passava da faixa e a página rolava 46 px de lado; já acontecia antes desta frente. |
+| Calculadoras: no resultado, a faixa de números é linha flexível. O principal ocupa a linha (`flex-basis: 100%`) e os de apoio dividem a seguinte em caixas de pelo menos 12rem. | Na grade `repeat(auto-fit, minmax(150px, 1fr))`, o principal em `1 / -1` impedia as trilhas vazias de sumir. Os de apoio ficavam com 161 px num painel de 908, e "R$ 1.083.066,21" quebrava no meio (Juros compostos). Agora: 441 px (Juros, Reserva, Renda) e 285 px (Número mágico), em uma linha; a 390 px, 324 px. |
+
+Alturas, antes → depois (1709×1123, escuro):
+
+- Aportar com R$ 1.000,00: 2.240 → 1.966 px.
+- Com a cesta: 4.331 → 3.544 px.
+- Objetivos: 6.347 → 6.913 px (o placar, ~570 px).
+- Calculadoras: sem mudança de altura (1.139 px).
+
+Fica para a integração, sem depender desta frente:
+
+- o `headline` de `GET /strategies` ligado ao `StrategyPicker` (`headlineOf` em `headline.ts`);
+- `status=members` na régua de "A cesta de hoje" e de Para estudar;
+- "Ver a cesta" apontando para a página própria da cesta.

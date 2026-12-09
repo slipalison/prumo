@@ -10,6 +10,8 @@ import { COPY } from "../strategy/strategyCopy";
 import { BASKET_CLASSES } from "../strategy/basketStory";
 import { BASKET_NAME } from "../strategy/strategyStory";
 import { BasketClasses } from "./BasketClasses";
+import type { StrategyHeadline } from "./headline";
+import { PathHeadline } from "./PathHeadline";
 import type { PathChoice } from "./pathChoice";
 import { paramsFor } from "./pathChoice";
 
@@ -28,15 +30,19 @@ type StrategyPickerProps = {
   fromStrategies: boolean;
   /** O `id` da frase do problema das classes (o botão Calcular aponta para ela). */
   problemId: string;
+  /** Valor e Tempo do caminho na tela, pelo quadro de Estratégias; sem ele, a linha não aparece. */
+  headline?: StrategyHeadline | null;
 };
 
 /**
- * "Como este aporte entra?" (telas-f1 § 3.1), no painel do campo: o caminho é
- * parte do pedido. Duas opções na fase 1; "Direcionado" abre as classes com a
- * fatia e a meta escritas e, com duas ou mais, a parte de cada uma. Embaixo,
- * "Para qual objetivo?", que traz o caminho guardado em Estratégias.
+ * "Para qual objetivo?" e "Como este aporte entra?" (telas-f1 § 3.1), no painel
+ * do campo: o caminho é parte do pedido. O objetivo vem primeiro porque traz o
+ * caminho guardado em Estratégias: escolhido depois, ele trocaria o caminho que
+ * a pessoa acabou de marcar (frente C, 2026-12-09). "Direcionado" abre as
+ * classes com a fatia e a meta escritas e, com duas ou mais, a parte de cada
+ * uma. Embaixo do caminho, o Valor e o Tempo dele para o objetivo.
  */
-export function StrategyPicker({ value, onChange, classes, noTargets, objectives, fromStrategies, problemId }: Readonly<StrategyPickerProps>) {
+export function StrategyPicker({ value, onChange, classes, noTargets, objectives, fromStrategies, problemId, headline }: Readonly<StrategyPickerProps>) {
   const money = useMoney();
   const labelId = useId();
   const selectId = useId();
@@ -48,11 +54,32 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
     { id: "basket", label: BASKET_NAME, disabled: measured.length === 0 },
   ];
   const shares: StrategyClassShare[] = value.params.kind === "balanced" ? [] : value.params.classes;
+  const chosen = objectives.find((o) => o.id === value.objectiveId) ?? null;
 
   const setKind = (kind: Kind) => onChange({ ...value, params: paramsFor(kind, shares, measured) });
 
   return (
     <div className="path-picker">
+      {objectives.length > 0 && (
+        <div className="path-picker__objective">
+          <label htmlFor={selectId} className="field__label">
+            Para qual objetivo?
+          </label>
+          <select
+            id={selectId}
+            className="text-input"
+            value={value.objectiveId ?? ""}
+            onChange={(event) => onChange({ ...value, objectiveId: event.target.value || null })}
+          >
+            <option value="">Nenhum</option>
+            {objectives.map((o) => (
+              <option key={o.id} value={o.id}>
+                {listedName(o, objectives, money)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="path-picker__head">
         <span id={labelId} className="field__label">
           Como este aporte entra?
@@ -83,33 +110,14 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
           onChange={(next) => onChange({ ...value, params: { kind: "directed", classes: next } })}
         />
       )}
-      {objectives.length > 0 && (
-        <div className="path-picker__objective">
-          <label htmlFor={selectId} className="field__label">
-            Para qual objetivo?
-          </label>
-          <select
-            id={selectId}
-            className="text-input"
-            value={value.objectiveId ?? ""}
-            onChange={(event) => onChange({ ...value, objectiveId: event.target.value || null })}
-          >
-            <option value="">Nenhum</option>
-            {objectives.map((o) => (
-              <option key={o.id} value={o.id}>
-                {listedName(o, objectives, money)}
-              </option>
-            ))}
-          </select>
-          {fromStrategies && value.objectiveId && (
-            <p className="path-picker__from">
-              {COPY.picker.fromStrategies}{" "}
-              <a className="link-btn" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(value.objectiveId)}`}>
-                Ver
-              </a>
-            </p>
-          )}
-        </div>
+      <PathHeadline headline={headline} objective={chosen} />
+      {fromStrategies && value.objectiveId && (
+        <p className="path-picker__from">
+          {COPY.picker.fromStrategies}{" "}
+          <a className="link-btn" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(value.objectiveId)}`}>
+            Ver
+          </a>
+        </p>
       )}
     </div>
   );

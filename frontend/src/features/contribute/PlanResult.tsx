@@ -213,8 +213,10 @@ type PlanResultProps = AssetActions & {
   onMarkAll: () => void;
   /** Abre a conferência para registrar os marcados. */
   onConfirm: () => void;
-  /** A terceira coluna do que fica abaixo (os objetivos); some se não vier nada. */
+  /** A coluna ao lado dos avisos (os objetivos); some se não vier nada. */
   children?: ReactNode;
+  /** A comparação dos caminhos para o mesmo valor, em largura inteira, depois dos avisos e dos objetivos. */
+  comparison?: ReactNode;
   /** "Direcionado a FIIs · para Renda mensal (média)": o caminho e o objetivo, embaixo do valor. */
   strategyLine?: string;
 };
@@ -223,11 +225,13 @@ type PlanResultProps = AssetActions & {
  * O resultado do aporte, em uma região só, sem caixa própria (`display:
  * contents`): os filhos entram direto na grade da tela. Na linha de cima, a
  * carteira antes e depois ao lado do campo do valor; embaixo, na largura
- * inteira, o que comprar (um cartão por ativo, cada um com o seu "Comprei") e,
- * depois, os avisos e os objetivos. "Registrar N comprados" fica no cabeçalho
- * do painel; no celular ele flutua no rodapé (contribute.css).
+ * inteira, o que comprar (um cartão por ativo, cada um com o seu "Comprei");
+ * depois, os avisos e os objetivos lado a lado, a comparação dos caminhos em
+ * largura inteira e, por último, "Para estudar" (só na cesta: ninguém compra a
+ * partir dele). "Registrar N comprados" fica no cabeçalho do painel; no
+ * celular ele flutua no rodapé (contribute.css).
  */
-export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, strategyLine, onAddStudy, ...actions }: PlanResultProps) {
+export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, onConfirm, children, comparison, strategyLine, onAddStudy, ...actions }: PlanResultProps) {
   const money = useMoney();
   const reduce = useReducedMotion();
   const count = plan.items.length;
@@ -438,15 +442,17 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
         )}
       </motion.div>
 
+      <PlanBelow plan={plan} assets={assets} {...actions}>
+        {children}
+      </PlanBelow>
+
+      {comparison && <div className="plan-compare">{comparison}</div>}
+
       {basket && (
         <div className="plan-study">
           <StudyPanel study={plan.study ?? []} classes={basket} objectiveId={plan.strategy?.objective_id ?? null} onAdd={(member) => onAddStudy?.(member)} />
         </div>
       )}
-
-      <PlanBelow plan={plan} assets={assets} {...actions}>
-        {children}
-      </PlanBelow>
 
       {/* Sempre montada: quem a abre precisa dela fechada antes, para a folha
           guardar o foco do botão e devolvê-lo ao fechar. */}
@@ -470,7 +476,7 @@ type PlanBelowProps = AssetActions & {
   plan: Plan;
   /** Os ativos da carteira, para cada aviso achar quem abrir. */
   assets: Asset[];
-  /** A terceira coluna (os objetivos); some se não vier nada. */
+  /** A coluna ao lado dos avisos (os objetivos); some se não vier nada. */
   children?: ReactNode;
 };
 

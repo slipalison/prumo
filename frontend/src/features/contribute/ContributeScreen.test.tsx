@@ -29,7 +29,9 @@ describe("Aportar", () => {
 
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
-    expect(outsidePaths(await within(result).findAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
+    // Conta depois de a tabela dos caminhos chegar: ela repete o total de propósito, e a conta não depende de quem chega primeiro.
+    await within(result).findByRole("table", { name: "Caminhos para o mesmo valor" });
+    expect(outsidePaths(within(result).getAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
     expect(within(result).getByText(/troco de R\$\s52,08/)).toBeInTheDocument();
     // O que é o troco: o ⓘ ao lado da frase, com o texto do glossário.
     await user.click(within(result).getByRole("button", { name: "O que é o troco" }));

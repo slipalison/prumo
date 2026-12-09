@@ -404,17 +404,19 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               }
               onConfirm={() => setConfirming(true)}
               strategyLine={plan.strategy || path.objectiveId ? planStrategyLine(path.params, objectiveOf(path.objectiveId)) : undefined}
+              comparison={
+                <SamePaths
+                  amount={plan.amount}
+                  mix={customMix(path.params, pathProblem)}
+                  basket={basketMix(path.params, pathProblem)}
+                  objectiveId={path.objectiveId}
+                  current={path.params}
+                  onPick={(params) => changePath({ ...path, params })}
+                />
+              }
               {...assetActions}
             >
               <PlanObjectives plan={plan} />
-              <SamePaths
-                amount={plan.amount}
-                mix={customMix(path.params, pathProblem)}
-                basket={basketMix(path.params, pathProblem)}
-                objectiveId={path.objectiveId}
-                current={path.params}
-                onPick={(params) => changePath({ ...path, params })}
-              />
             </PlanResult>
           )}
         </AnimatePresence>
