@@ -224,7 +224,7 @@ fn candidate(symbol: &str, yes: u32, no: u32, no_data: u32) -> Candidate {
         has_price: true,
         liquidity: Some(dec!(5000000)),
         judicial_recovery: false,
-        income: IncomeCheck::Paying,
+        payer: Payer::Pays,
         issuer: b3_issuer(symbol),
         index: None,
         segment: None,
@@ -300,17 +300,33 @@ fn each_exclusion_has_its_reason() {
         ),
         (
             Candidate {
-                income: IncomeCheck::Stopped,
+                payer: Payer::Stopped,
                 ..base.clone()
             },
             Excluded::Stopped,
         ),
         (
             Candidate {
-                income: IncomeCheck::InsufficientHistory,
+                payer: Payer::NeverPaid,
+                ..base.clone()
+            },
+            Excluded::Stopped,
+        ),
+        (
+            Candidate {
+                payer: Payer::Young,
                 ..base.clone()
             },
             Excluded::InsufficientHistory,
+        ),
+        // Sem dado de provento (não lido, sem fonte, C-6): fora da cesta de
+        // renda, com o motivo dito.
+        (
+            Candidate {
+                payer: Payer::Unknown,
+                ..base.clone()
+            },
+            Excluded::NoIncomeData,
         ),
     ];
     for (c, reason) in cases {
@@ -320,7 +336,7 @@ fn each_exclusion_has_its_reason() {
     // renda; liquidez mínima zero desliga; sem o dado de liquidez não tira.
     let outside = Candidate {
         ceiling: CeilingCheck::Above,
-        income: IncomeCheck::Stopped,
+        payer: Payer::Unknown,
         liquidity: None,
         ..base.clone()
     };
@@ -527,7 +543,7 @@ fn arb_candidates() -> impl Strategy<Value = Vec<Candidate>> {
                         has_price: priced || i % 7 != 0,
                         liquidity: liquidity.map(Decimal::from),
                         judicial_recovery: false,
-                        income: IncomeCheck::Paying,
+                        payer: Payer::Pays,
                         issuer: b3_issuer(&symbol),
                         index: (issuer == 5).then(|| format!("I{}", i % 2)),
                         segment: segment.map(|s| format!("S{s}")),

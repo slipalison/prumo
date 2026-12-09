@@ -112,7 +112,7 @@ pub async fn record_achieved_for(
     };
     let received = if open.iter().any(|o| o.kind == ObjectiveKind::MonthlyIncome) {
         let ledger = store.income_ledger(&scope).await?;
-        let entries: Vec<_> = ledger.iter().map(IncomeEvent::entry).collect();
+        let entries: Vec<_> = ledger.iter().filter_map(IncomeEvent::entry).collect();
         Some(received_income(&entries, today_in_brazil(now)))
     } else {
         None

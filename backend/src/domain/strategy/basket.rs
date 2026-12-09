@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
+use super::payer::Payer;
 use crate::domain::auto_answers::{AutoRule, Reason};
 
 /// Cobertura mínima para entrar na cesta (metade das regras na régua).
@@ -264,18 +265,6 @@ pub enum CeilingCheck {
     Unavailable,
 }
 
-/// O que se sabe da renda do ativo (só pesa em objetivo de renda).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum IncomeCheck {
-    /// Paga, com pelo menos uma janela inteira (ou ainda não lido).
-    #[default]
-    Paying,
-    /// Não pagou nada nos 12 meses.
-    Stopped,
-    /// Paga há menos de 12 meses.
-    InsufficientHistory,
-}
-
 /// Um candidato da classe: da carteira ou do universo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
@@ -291,7 +280,8 @@ pub struct Candidate {
     /// tira o ativo; vai para o fim no desempate).
     pub liquidity: Option<Decimal>,
     pub judicial_recovery: bool,
-    pub income: IncomeCheck,
+    /// Se paga proventos ([`payer`]); só pesa em objetivo de renda.
+    pub payer: Payer,
     /// O emissor: no máximo um papel de cada (B3: os quatro primeiros
     /// caracteres do ticker; ETF sem índice reconhecido: a gestora; EUA: o
     /// CIK da SEC).
@@ -325,13 +315,36 @@ pub enum Excluded {
     LowLiquidity,
     /// Empresa em recuperação judicial.
     JudicialRecovery,
-    /// Objetivo de renda: não pagou nos 12 meses.
+    /// Objetivo de renda: não pagou nos 12 meses (ou nunca pagou).
     Stopped,
     /// Objetivo de renda: paga há menos de 12 meses.
     InsufficientHistory,
+    /// Objetivo de renda: sem dado de provento para dizer se paga (ainda não
+    /// lido, sem fonte, fontes discordando com zero).
+    NoIncomeData,
 }
 
 impl Excluded {
+    pub const ALL: [Excluded; 12] = [
+        Excluded::NoCalculableScore,
+        Excluded::InsufficientData,
+        Excluded::NegativeCalculableScore,
+        Excluded::NegativeFullScore,
+        Excluded::AboveCeiling,
+        Excluded::CeilingUnavailable,
+        Excluded::NoPrice,
+        Excluded::LowLiquidity,
+        Excluded::JudicialRecovery,
+        Excluded::Stopped,
+        Excluded::InsufficientHistory,
+        Excluded::NoIncomeData,
+    ];
+
+    /// O motivo pelo código (`code`); `None` se não é um motivo.
+    pub fn parse(code: &str) -> Option<Excluded> {
+        Excluded::ALL.into_iter().find(|e| e.code() == code)
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Excluded::NoCalculableScore => "no_calculable_score",
@@ -345,7 +358,19 @@ impl Excluded {
             Excluded::JudicialRecovery => "judicial_recovery",
             Excluded::Stopped => "stopped",
             Excluded::InsufficientHistory => "insufficient_history",
+            Excluded::NoIncomeData => "no_income_data",
         }
+    }
+}
+
+/// O motivo de renda que tira da cesta de um objetivo de renda: só `Pays`
+/// fica (o FII novo, `Young`, sai pelo histórico curto).
+fn income_exclusion(payer: Payer) -> Option<Excluded> {
+    match payer {
+        Payer::Pays => None,
+        Payer::Young => Some(Excluded::InsufficientHistory),
+        Payer::Stopped | Payer::NeverPaid => Some(Excluded::Stopped),
+        Payer::Unknown => Some(Excluded::NoIncomeData),
     }
 }
 
@@ -387,14 +412,10 @@ pub fn eligibility(
     if candidate.judicial_recovery {
         return Err(Excluded::JudicialRecovery);
     }
-    if income_objective {
-        match candidate.income {
-            IncomeCheck::Stopped => return Err(Excluded::Stopped),
-            IncomeCheck::InsufficientHistory => return Err(Excluded::InsufficientHistory),
-            IncomeCheck::Paying => {}
-        }
+    match income_exclusion(candidate.payer) {
+        Some(reason) if income_objective => Err(reason),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// A ordem fixa e visível: aderência ↓; cobertura ↓; quem está na carteira

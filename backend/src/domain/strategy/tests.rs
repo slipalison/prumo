@@ -439,6 +439,107 @@ fn directed_merges_the_limit_and_keeps_only_the_chosen_notices() {
     }));
 }
 
+fn directed_to(class: AssetClass) -> Strategy {
+    Strategy::Directed(vec![ClassShare {
+        asset_class: class,
+        share: dec!(100),
+    }])
+}
+
+/// O exemplo no objetivo de renda: o CDB (renda fixa, sem renda por cota) não
+/// paga provento.
+const EXAMPLE_PAYERS: [Payer; 4] = [Payer::Pays, Payer::Young, Payer::Pays, Payer::Unknown];
+const CDB: usize = 3;
+
+#[test]
+fn in_the_income_goal_no_path_buys_who_pays_nothing() {
+    let book = example().paying_only(&EXAMPLE_PAYERS);
+    let cdb = book.holdings[CDB].asset_id;
+    let half = Strategy::Directed(vec![
+        ClassShare {
+            asset_class: AssetClass::BrReits,
+            share: dec!(50),
+        },
+        ClassShare {
+            asset_class: AssetClass::FixedIncome,
+            share: dec!(50),
+        },
+    ]);
+    for strategy in [Strategy::Balanced, reits(), half] {
+        let d = book.desired(&strategy, dec!(100000));
+        assert_eq!(d.per_holding[CDB], Decimal::ZERO, "{strategy:?}");
+        assert!(d.per_holding.iter().any(|v| *v > Decimal::ZERO));
+        let plan = book.plan(&strategy, dec!(1500));
+        assert!(plan.items.iter().all(|i| i.asset_id != cdb), "{strategy:?}");
+        assert!(plan.invested > Decimal::ZERO, "{strategy:?}");
+    }
+    // O CDB guarda o espaço dele: a renda de hoje e o valor das classes não
+    // mudam, e o FII novo (paga há menos de um ano) continua recebendo.
+    assert_eq!(
+        book.capacity(Basis::Scenario),
+        example().capacity(Basis::Scenario)
+    );
+    assert_eq!(book.class_values(), example().class_values());
+    let d = book.desired(&reits(), dec!(1000));
+    assert_eq!(d.per_holding[1], dec!(1000));
+}
+
+#[test]
+fn directed_to_a_class_that_pays_nothing_warns_and_buys_no_income() {
+    let book = example().paying_only(&EXAMPLE_PAYERS);
+    let fixed = directed_to(AssetClass::FixedIncome);
+    let plan = book.plan(&fixed, dec!(1500));
+    assert!(plan.items.is_empty());
+    assert!(
+        plan.notices.iter().any(|n| matches!(
+            n,
+            Notice::ClassBlocked {
+                asset_class: AssetClass::FixedIncome,
+                reason: crate::domain::allocation::BlockReason::Excluded,
+                ..
+            }
+        )),
+        "{:?}",
+        plan.notices
+    );
+    // O motivo é o de antes: o caminho não compra renda.
+    let average = book.capital_for_average(&fixed, dec!(500), Basis::Scenario);
+    assert_eq!(average.amount, Err(NoCapital::NoYield));
+    let floor = book.capital_for_floor(&fixed, dec!(500), Basis::Scenario);
+    assert_eq!(floor.amount, Err(NoCapital::UncoveredMonths));
+    assert_eq!(
+        book.yield_of(&fixed, dec!(1000), Basis::Scenario),
+        Some(Decimal::ZERO)
+    );
+}
+
+#[test]
+fn without_the_income_goal_nothing_changes() {
+    let book = example();
+    let everyone = book.paying_only(&[Payer::Pays; 4]);
+    assert!(everyone.holdings.iter().all(|h| !h.excluded));
+    let fixed = directed_to(AssetClass::FixedIncome);
+    for strategy in [Strategy::Balanced, reits(), fixed.clone()] {
+        assert_eq!(
+            book.desired(&strategy, dec!(20000)),
+            everyone.desired(&strategy, dec!(20000))
+        );
+        assert_eq!(
+            book.plan(&strategy, dec!(1500)),
+            everyone.plan(&strategy, dec!(1500))
+        );
+    }
+    // Fora do objetivo de renda, o CDB recebe no direcionado à renda fixa.
+    let plan = book.plan(&fixed, dec!(1500));
+    assert_eq!(plan.items.len(), 1);
+    assert_eq!(plan.items[0].asset_id, book.holdings[CDB].asset_id);
+    assert_eq!(
+        book.capital_for_average(&fixed, dec!(500), Basis::Scenario)
+            .amount,
+        Err(NoCapital::NoYield)
+    );
+}
+
 mod properties {
     use super::super::Strategy;
     use super::*;
@@ -459,6 +560,33 @@ mod properties {
             let reach = |x: Decimal| book.capacity(Basis::Scenario) + book.income_added(&book.desired(&strategy, x).per_holding, Basis::Scenario);
             prop_assert!(reach(x) + dec!(0.000000000001) >= target);
             prop_assert!(reach(x - CENT) < target);
+        }
+
+        /// No objetivo de renda, nenhum caminho (pela meta ou direcionado)
+        /// põe um real em quem não paga provento.
+        #[test]
+        fn no_path_buys_who_pays_nothing(
+            pays in proptest::collection::vec(any::<bool>(), 4),
+            amount in 1u32..1_000_000,
+            class in 0usize..4,
+        ) {
+            let payers: Vec<Payer> = pays
+                .iter()
+                .map(|p| if *p { Payer::Pays } else { Payer::Stopped })
+                .collect();
+            let book = example().paying_only(&payers);
+            let class = book.holdings[class].asset_class;
+            let amount = Decimal::from(amount);
+            for strategy in [Strategy::Balanced, directed_to(class)] {
+                let d = book.desired(&strategy, amount);
+                let plan = book.plan(&strategy, amount);
+                for (i, (h, v)) in book.holdings.iter().zip(&d.per_holding).enumerate() {
+                    if !pays[i] {
+                        prop_assert_eq!(*v, Decimal::ZERO, "{} recebeu", h.label);
+                        prop_assert!(plan.items.iter().all(|it| it.asset_id != h.asset_id));
+                    }
+                }
+            }
         }
 
         /// Sem limite, a renda que o balanceado compra é monótona no aporte.

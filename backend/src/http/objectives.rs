@@ -783,7 +783,7 @@ impl<'a> Evaluator<'a> {
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
         if self.entries.is_none() {
             let ledger = self.state.store.income_ledger(&self.scope).await?;
-            self.entries = Some(ledger.iter().map(IncomeEvent::entry).collect());
+            self.entries = Some(ledger.iter().filter_map(IncomeEvent::entry).collect());
         }
         Ok(self.entries.as_deref().unwrap_or(&[]))
     }
@@ -850,8 +850,9 @@ impl<'a> Evaluator<'a> {
             if objective.kind == ObjectiveKind::MonthlyIncome {
                 // A meta de renda parte da capacidade do cenário (a média de até 5
                 // anos) e o dinheiro novo rende o do balanceado nessa base: a
-                // mesma conta da tela Estratégias (proposta § 3.2, P3).
-                let book = &self.scenario().await?.book;
+                // mesma conta da tela Estratégias (proposta § 3.2, P3), com quem
+                // não paga provento fora do caminho.
+                let book = &self.scenario().await?.income_book();
                 let scenario = super::strategy::new_money_yield(
                     book,
                     objective.target,
@@ -941,6 +942,13 @@ impl<'a> Evaluator<'a> {
             month: when(Basis::Scenario),
             month_12m: when(Basis::Recent),
         }))
+    }
+
+    /// O recebido em cada um dos 12 meses fechados antes do mês de hoje, do
+    /// mais velho para o mais novo.
+    pub(super) async fn closed_received(&mut self) -> ApiResult<[Decimal; 12]> {
+        let today = self.today;
+        Ok(closed_received(self.entries().await?, today))
     }
 
     /// Na meta de renda, no modo dela: o recebido nos 12 meses fechados (a

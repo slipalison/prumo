@@ -84,9 +84,23 @@ Três regras só respondem um lado: `founded_30_years` só Sim, `state_control` 
   pessoa);
 - `no_price`, `low_liquidity` (a liquidez mínima da pessoa) e
   `judicial_recovery`;
-- `stopped` e `insufficient_history`, só em objetivo de renda.
+- `stopped`, `insufficient_history` e `no_income_data`, só em objetivo de
+  renda, pela regra única de quem paga provento (§ "Quem paga provento",
+  abaixo): `stopped` e `never_paid` saem como `stopped`, `young` sai como
+  `insufficient_history` (a cesta segue pedindo um ano de histórico) e
+  `unknown` sai como `no_income_data`.
 
 Papel sem dado de liquidez (fora do universo, EUA) não sai por isso.
+
+**A régua com filtros** (`GET /strategies/candidates`, decisão do dono,
+2026-12-09). Os filtros rodam em memória sobre a cesta montada e não mudam a
+regra da cesta. "Sem nenhum Não" (`answers=without_no`) mantém quem tem régua e
+nenhum Não, e mantém sempre à vista os membros e os ativos da carteira, mesmo
+com um Não (a tela marca "tem ao menos um Não", nunca "nota negativa": um Não
+vale −1 e sozinho não deixa a nota negativa). "Pagam proventos"
+(`payer=paying`) segue a regra de quem paga, sem exceção. As contagens
+(`facets`) são sempre da classe inteira: nada some sem contagem. A ordem padrão
+é a da regra: os membros pela posição na caminhada, depois o resto pelo ticker.
 
 **A ordem**, fixa e visível: aderência ↓, cobertura ↓, na carteira antes,
 liquidez ↓ (sem dado no fim), ticker ↑. A caminhada desce essa ordem e pega
@@ -342,10 +356,61 @@ automáticas e renda por cota calculadas do dado que o Prumo já guarda
 - **O rendimento**: as cinco janelas do Yahoo com o IR do ETF da B3 (15% no
   de renda variável, 25% com `etf_tax_by_duration` no de renda fixa), o mesmo
   fator que o ETF tem na carteira. O ETF que acumula conta zero (`never_paid`) e, num
-  objetivo de renda, sai da cesta como `stopped`.
+  objetivo de renda, sai da cesta como `stopped` e dos caminhos.
 - **ETF ainda sem CNPJ** (o detalhe da B3 não foi lido): as regras da CVM ficam
   com `etf_data_pending`, ele não tem respostas suficientes e fica fora da
   cesta, com o motivo em cada regra.
+
+## Quem paga provento
+
+Uma regra só, pura, em `domain/strategy/payer.rs` (`payer`), lida do cenário do
+rendimento (`ScenarioIncome`) do ativo. Ela decide a cesta do objetivo de
+renda, os caminhos do objetivo de renda e o selo `payer` da régua e das fontes
+de renda. Em ordem:
+
+| `payer` | Quando | Paga? |
+|---|---|---|
+| `unknown` | sem cenário: renda ainda não lida, renda fixa sem renda por cota (Tesouro, CDB, LCI), cripto | não |
+| `never_paid` | marca `never_paid`: nenhum provento conhecido no histórico | não |
+| `stopped` | marca `stopped`; ou nada nos 12 meses (`u12 = 0`) sem dúvida de fonte (o Treasury sem cupom pela frente) | não |
+| `unknown` | nada nos 12 meses com a fonte em dúvida (`no_source_history`, ou `sources_disagree` com a B3 em zero) | não |
+| `young` | pagou nos 12 meses, há menos de um ano (`insufficient_history`) | sim |
+| `pays` | pagou nos 12 meses | sim |
+
+`Pays` e `Young` pagam: quem paga tem `u12 > 0` (proptest
+`who_pays_paid_in_the_twelve_months`). O FII novo que já paga (`young`) fica
+nos caminhos do objetivo de renda; da cesta ele sai pela regra de sempre, de
+histórico insuficiente.
+
+**Objetivo de renda: quem não paga fica fora dos caminhos** (decisão do dono,
+2026-12-09). No `GET /objectives/{id}/strategies`, no `POST /plans` e no
+`POST /plans/paths` de um objetivo de renda, o `Book` marca quem não paga como
+fora do motor (`Holding.excluded`, `Book::paying_only`, montado por
+`Loaded::for_income`): ele nunca recebe, no balanceado, no direcionado, no sob
+medida ou na cesta, e guarda o espaço dele na classe, então a renda de hoje e o
+valor das classes não mudam. A premissa do objetivo de renda (o rendimento do
+dinheiro novo no balanceado) usa o mesmo `Book`. Consequências:
+
+- Renda Fixa sem renda por cota não paga. O direcionado a ela não compra nada,
+  vem com o motivo `no_yield` no capital e o aviso `class_blocked` com
+  `excluded` no plano (`BlockReason::Excluded`): a classe não paga provento.
+- O balanceado não completa a Renda Fixa: o caminho inteiro pode afastar da
+  meta da carteira, e o efeito na meta diz isso.
+- As fontes de renda listam todos os ativos da carteira com `payer`; os que não
+  pagam vêm sem caminho nenhum, num grupo com nome na tela.
+- Sem objetivo de renda (patrimônio, classe, ou sem objetivo), nada muda.
+
+Tesouro com cupom (NTN-B, NTN-F) ainda não tem cenário e fica `unknown` na v1;
+o recebido do objetivo conta o cupom lançado. A previsão do cupom é trabalho
+separado.
+
+**Amortização não é renda** (decisão do dono, 2026-12-09). Ela devolve
+capital. Continua no livro de proventos e na lista da Renda, rotulada como
+"devolução de capital", e fica fora de toda soma de renda recebida: o recebido
+do objetivo de renda (o "faltam", a conquista, o "quando o recebido chega"), o
+resumo e o histórico da Renda, o mapa de calor, o yield on cost e as regras de
+renda da Saúde e da Análise (`IncomeKind::is_income`, usado em
+`IncomeEvent::entry`). No cenário ela já ficava fora (`amortization_excluded`).
 
 ## A capacidade de renda e o dinheiro novo
 
@@ -398,6 +463,21 @@ de `projection/need.rs` (`least_contribution`, o menor centavo que chega até o
 prazo), a mesma de `GET /objectives/{id}/need`; no piso,
 `required_floor_contribution` a roda sobre os dois calendários. O prazo é o da
 consulta ("só para ver") ou, sem ele, o guardado no objetivo (`target_date`).
+
+**Valor e Tempo** (`headline`, decisão do dono, 2026-12-09). Cada caminho traz
+o par já escolhido pela base do objetivo: o capital à vista que falta neste
+caminho (no patrimônio, o mesmo em todos), o prazo do cenário base com o aporte
+da premissa (nas duas leituras, com a faixa do otimista ao pessimista), o
+aporte somado até lá (`aporte × meses`), o aporte por mês até o prazo, quando
+há prazo, e, na renda, **quando o recebido chega neste caminho**. Essa última
+data sai de `received_reaches_along` (`domain/projection/progress.rs`): a
+janela parte dos 12 meses fechados recebidos de verdade e cada mês novo entra
+com o que a simulação do caminho paga nele (a renda média do mês; no piso, com
+os dois calendários), em reais de hoje. Ela generaliza o `received_reaches` do
+objetivo, que é o caso dos ativos de hoje, sem aporte. O recebido chega depois
+da previsão, porque a janela precisa se encher da renda nova; a tela diz as
+duas datas com nome. `headline_of` fica separado de `Context::entry`
+(`http/strategy/board.rs`).
 
 **No tempo e "e se".** Cada caminho que rende traz a curva do cenário base
 (`curve`), mês a mês, na mesma grade em todos: a medida do objetivo com o

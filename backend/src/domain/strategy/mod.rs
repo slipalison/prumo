@@ -24,8 +24,11 @@ pub mod basket;
 mod basket_plan;
 pub mod distance;
 pub mod need;
+pub mod payer;
 pub mod timeline;
 pub mod yields;
+
+pub use payer::{payer, Payer};
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -390,11 +393,46 @@ impl Book {
         Some(TWELVE * self.income_added(&d.per_holding, basis) / amount)
     }
 
+    /// O `Book` do objetivo de renda: quem não paga provento (`payers`, na
+    /// ordem de `holdings`) fica fora do motor (`excluded`). Nunca recebe e
+    /// guarda o espaço dele na classe; a renda de hoje não muda. Quem já está
+    /// fora continua fora.
+    #[must_use]
+    pub fn paying_only(&self, payers: &[Payer]) -> Book {
+        let mut out = self.clone();
+        for (h, p) in out.holdings.iter_mut().zip(payers) {
+            h.excluded = h.excluded || !p.pays();
+        }
+        out
+    }
+
+    /// Nada recebe porque quem receberia está fora do motor (no objetivo de
+    /// renda, quem não paga provento): a estratégia não compra renda. A cesta
+    /// sem membro continua "nada a comprar".
+    fn only_excluded_would_receive(&self, strategy: &Strategy) -> bool {
+        let classes: Vec<AssetClass> = match strategy {
+            Strategy::Basket(_) => return false,
+            Strategy::Balanced => AssetClass::ALL
+                .into_iter()
+                .filter(|c| self.targets.get(*c) > 0)
+                .collect(),
+            Strategy::Directed(_) => strategy.classes(),
+        };
+        let mut members = self
+            .holdings
+            .iter()
+            .filter(|h| classes.contains(&h.asset_class))
+            .peekable();
+        members.peek().is_some() && members.all(|h| h.excluded)
+    }
+
     /// Por que a busca não chegou, olhando o maior aporte.
     fn why_not(&self, strategy: &Strategy, basis: Basis) -> (NoCapital, Decimal) {
         let d = self.desired(strategy, MAX_CAPITAL);
         let given: Decimal = d.per_holding.iter().copied().sum();
-        let reason = if given <= Decimal::ZERO {
+        let reason = if given <= Decimal::ZERO && self.only_excluded_would_receive(strategy) {
+            NoCapital::NoYield
+        } else if given <= Decimal::ZERO {
             NoCapital::NothingToBuy
         } else if self.income_added(&d.per_holding, basis) <= Decimal::ZERO {
             NoCapital::NoYield

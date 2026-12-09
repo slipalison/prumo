@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use super::{Store, StoreError};
 use crate::domain::health::{HealthConfig, IncomeHistory, RuleId, RuleSetting};
-use crate::domain::income::Entry;
 use crate::domain::portfolio::{PortfolioId, Scope};
+use crate::store::IncomeEvent;
 use time::Date;
 
 impl Store {
@@ -16,7 +16,8 @@ impl Store {
     }
 
     /// Os proventos do alcance como as regras de renda os leem: o livro todo,
-    /// do mais velho ao mais novo, com `today` para separar o recebido.
+    /// do mais velho ao mais novo, com `today` para separar o recebido. A
+    /// amortização devolve capital e fica fora (`IncomeEvent::entry`).
     pub async fn income_history(
         &self,
         scope: &Scope,
@@ -26,12 +27,7 @@ impl Store {
             .income_ledger(scope)
             .await?
             .iter()
-            .map(|event| Entry {
-                pay_date: event.pay_date,
-                net: event.net,
-                payer_key: event.payer_key(),
-                payer_label: event.payer_label(),
-            })
+            .filter_map(IncomeEvent::entry)
             .collect();
         Ok(IncomeHistory { today, entries })
     }

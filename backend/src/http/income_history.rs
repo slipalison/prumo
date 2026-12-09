@@ -238,10 +238,12 @@ pub struct HeatmapDto {
 type Classification = HashMap<Uuid, (AssetClass, Option<String>)>;
 
 /// Os proventos do livro como o histórico os lê. O ativo apagado (ou fora de
-/// `classes`) fica sem classe.
+/// `classes`) fica sem classe. A amortização devolve capital: fica na lista de
+/// proventos, fora das somas do histórico e do mapa de calor.
 fn history_events(ledger: &[IncomeEvent], classes: &Classification) -> Vec<HistoryEvent> {
     ledger
         .iter()
+        .filter(|event| event.kind.is_income())
         .map(|event| {
             let found = event.asset_id.and_then(|id| classes.get(&id));
             HistoryEvent {
