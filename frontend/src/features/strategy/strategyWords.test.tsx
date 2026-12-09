@@ -80,7 +80,7 @@ describe("palavras banidas (proposta § 1.4)", () => {
     texts.push(ruler.INCOME_LIST_LINE, ruler.ALWAYS_SHOWN, ruler.rulerLinkText(873, 3));
     // Todo motivo de linha, mesmo os que estes exemplos não produzem.
     texts.push(
-      ...(["no_targets", "no_yield", "no_assets", "not_this_objective", "not_reached"] as const).map((code) => story.gapText({ code })),
+      ...(["no_targets", "no_yield", "class_excluded", "no_assets", "not_this_objective", "not_reached"] as const).map((code) => story.gapText({ code })),
       story.gapText({ code: "uncovered_months", months: [2, 5] }),
     );
     expect(offending(texts)).toEqual([]);

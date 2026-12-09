@@ -1,3 +1,4 @@
+import type { CandidatePayer } from "./basketTypes";
 import type { AssetClass } from "./types";
 import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { WireBasket } from "./basketWire";
@@ -93,21 +94,27 @@ export type ServerRequired = { today: ServerRequiredEntry; nominal: ServerRequir
 
 export type ServerBuy = { asset_id: string; symbol: string; asset_class: AssetClass; value_once: number; value_path: number };
 
-/** Dinheiro no fio: o servidor manda número (`decimal_out`); o exemplo do contrato, texto. A tela aceita os dois. */
-export type ServerMoney = number | string;
-
 export type ServerHeadlineTime = { months: number; date: string; from?: string | null; to?: string | null };
 
-/** `headline` (brief 2026-12-09, contrato de Valor e Tempo). */
+/**
+ * `headline` (brief 2026-12-09, contrato de Valor e Tempo): o dinheiro vem em
+ * número, como o resto da API (`decimal_out`). `capital` é `null` sem capital
+ * (o motivo fica em `capital.reason` da entrada); `time`, `null` quando a
+ * leitura de hoje ou a nominal não chega; `from`/`to`, `null` quando o
+ * otimista ou o pessimista não chega em 100 anos.
+ */
 export type ServerHeadline = {
   basis: HeadlineBasis;
-  capital: ServerMoney | null;
-  monthly: ServerMoney;
+  capital: number | null;
+  monthly: number;
   time: { today: ServerHeadlineTime; nominal: ServerHeadlineTime } | null;
   received: { months: number; date: string } | null;
-  contributed: ServerMoney | null;
-  deadline_monthly: ServerMoney | null;
+  contributed: number | null;
+  deadline_monthly: number | null;
 };
+
+/** Um aviso do plano do caminho; a tela só lê `class_blocked` (`reason: excluded` = a classe não paga, no objetivo de renda). */
+export type ServerEntryNotice = { code: string; asset_class?: AssetClass; amount?: number; reason?: string };
 
 export type ServerStrategyEntry = ServerStrategy & {
   custom: boolean;
@@ -130,8 +137,8 @@ export type ServerStrategyEntry = ServerStrategy & {
    * da época (`base`) e de hoje (`base_today`).
    */
   curve: StrategyCurvePoint[];
-  /** Os avisos do plano daquele caminho (o mesmo formato de `notices` do `POST /plans`). */
-  notices: unknown[];
+  /** Os avisos do plano daquele caminho (o mesmo formato de `notices` do `POST /plans`); a tela lê o `class_blocked`. */
+  notices: ServerEntryNotice[];
   /** Só na cesta (frente H): os membros por classe (contrato da H-back); `null` nos outros. */
   basket?: WireBasket | null;
   /** Valor e Tempo do caminho; ausente no servidor de antes, `null` sem objetivo. */
@@ -163,8 +170,10 @@ export type ServerAssetYield = {
   yield_percent: number | null;
   yield_12m_percent: number | null;
   marks: ServerMark[];
-  /** Os índices em `strategies` dos caminhos que compram o ativo. */
+  /** Os índices em `strategies` dos caminhos que compram o ativo; no objetivo de renda, vazio para quem não paga. */
   in_strategies: number[];
+  /** Se paga provento; ausente no servidor de antes do campo. */
+  payer?: CandidatePayer | null;
 };
 
 export type ServerStrategies = {

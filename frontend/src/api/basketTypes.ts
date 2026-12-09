@@ -137,11 +137,11 @@ export type BasketFacets = {
   total: number;
   members: number;
   in_portfolio: number;
-  /** Com questionário calculável e nenhum Não. */
+  /** Os que `answers=without_no` manteria: nenhum Não, mais membros e ativos da carteira (decisão do dono 2). */
   without_no: number;
-  /** Que pagam proventos (`pays` ou `young`). */
+  /** Os que `payer=paying` manteria: `pays` ou `young`, sem exceção para membro. */
   paying: number;
-  /** Quantos ficaram fora da cesta por motivo (`excluded_reason`). */
+  /** Quantos ficaram fora da cesta por motivo (`excluded_reason`), do maior para o menor. */
   reasons: Array<{ key: string; count: number }>;
 };
 

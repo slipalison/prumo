@@ -34,12 +34,12 @@ import { pathName, sameParams } from "./strategyStory";
 
 type Range = { from: number; to: number } | null;
 
-/** A faixa da previsão em meses a partir de hoje (as pontas do otimista e do pessimista). */
+/** A faixa da previsão em meses a partir de hoje; o pessimista que não chega em 100 anos leva o traço até o fim. */
 function forecastRange(headline: StrategyHeadline): Range {
   const today = headline.time?.today;
-  if (!today?.from || !today.to) return null;
+  if (!today?.from) return null;
   const from = today.months + monthsUntil(today.date, today.from);
-  const to = today.months + monthsUntil(today.date, today.to);
+  const to = today.to ? today.months + monthsUntil(today.date, today.to) : Number.POSITIVE_INFINITY;
   return to > from ? { from, to } : null;
 }
 

@@ -44,16 +44,16 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
     expect(fromServer(toServer(screen))).toEqual(screen);
   });
 
-  it("Valor e Tempo: o dinheiro chega em texto ou número e vira número; sem headline, null", () => {
+  it("Valor e Tempo: o dinheiro chega em número; faixa que não chega e capital sem conta ficam null; sem headline, null", () => {
     expect(
       headlineOf({
         basis: "average",
-        capital: "180000.00",
+        capital: 180_000,
         monthly: 1000,
-        time: { today: { months: 44, date: "2030-08", from: "2030-03", to: "2031-02" }, nominal: { months: 47, date: "2030-11" } },
+        time: { today: { months: 44, date: "2030-08", from: "2030-03", to: "2031-02" }, nominal: { months: 47, date: "2030-11", from: null, to: null } },
         received: { months: 52, date: "2031-04" },
-        contributed: "44000.00",
-        deadline_monthly: "1500.5",
+        contributed: 44_000,
+        deadline_monthly: 1500.5,
       }),
     ).toEqual({
       basis: "average",
@@ -64,11 +64,31 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
       contributed: 44_000,
       deadline_monthly: 1500.5,
     });
+    // Renda Fixa direcionada no objetivo de renda: sem capital (o motivo vai em `capital.reason`) e sem prazo.
+    const blocked = headlineOf({ basis: "average", capital: null, monthly: 1000, time: null, received: null, contributed: null, deadline_monthly: null });
+    expect(blocked).toMatchObject({ capital: null, time: null, received: null, contributed: null, deadline_monthly: null });
     expect(headlineOf(null)).toBeNull();
     expect(headlineOf(undefined)).toBeNull();
     const old = toServer(buildStrategies(exampleModel(), { deadline: null, mix: null }));
     const withoutHeadline = { ...old, strategies: old.strategies.map((entry) => ({ ...entry, headline: undefined })) };
     expect(fromServer(withoutHeadline).strategies.every((e) => e.headline === null)).toBe(true);
+  });
+
+  it("objetivo de renda: o aviso class_blocked/excluded vira a classe que não paga; o payer chega em cada ativo", () => {
+    const wire = toServer(buildStrategies(exampleModel(), { deadline: null, mix: null }));
+    const fixed = wire.strategies.find((e) => e.kind === "directed" && e.classes.some((c) => c.asset_class === "fixed_income"));
+    expect(fixed?.capital.reason).toBe("no_yield");
+    expect(fixed?.notices).toEqual([{ code: "class_blocked", asset_class: "fixed_income", amount: 0, reason: "excluded" }]);
+    const data = fromServer(wire);
+    expect(data.strategies.find((e) => e.id === "directed:fixed_income")?.gap).toEqual({ code: "class_excluded" });
+    // Sem o aviso, o mesmo motivo é só "não rende".
+    const plain = fromServer({ ...wire, strategies: wire.strategies.map((e) => ({ ...e, notices: [] })) });
+    expect(plain.strategies.find((e) => e.id === "directed:fixed_income")?.gap).toEqual({ code: "no_yield" });
+    expect(data.buys.find((b) => b.symbol === "XPTO3")?.payer).toBe("stopped");
+    expect(data.buys.find((b) => b.symbol === "XPTO3")?.paths).toEqual([]);
+    // Servidor de antes do campo: `payer` null.
+    const old = fromServer({ ...wire, assets: wire.assets.map((asset) => ({ ...asset, payer: undefined })) });
+    expect(old.buys.every((b) => b.payer === null)).toBe(true);
   });
 
   it("no valor numa classe o capital é por caminho; no patrimônio, o mesmo em todos", () => {

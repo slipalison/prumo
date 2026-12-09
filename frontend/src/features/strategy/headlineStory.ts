@@ -82,11 +82,16 @@ export function valueDetail(entry: Pick<StrategyEntry, "capital_12m">, data: Pic
   return income(data) && entry.capital_12m !== null ? `12 meses: ${money.brl(entry.capital_12m)}` : "à vista";
 }
 
-/** "nov/2037 a nov/2042": a faixa da previsão, do otimista ao pessimista (só com as duas pontas). */
+/**
+ * "faixa nov/2037 a nov/2042": a faixa da previsão, do otimista ao pessimista.
+ * O pessimista que não chega em 100 anos vem `null` e a frase diz; sem o
+ * otimista (o base também não chegaria), nada.
+ */
 function rangeOf(headline: StrategyHeadline): string | null {
   const from = headline.time?.today.from;
   const to = headline.time?.today.to;
-  if (!from || !to || from === to) return null;
+  if (!from || from === to) return null;
+  if (!to) return `faixa a partir de ${formatMonth(from)}; o pessimista não chega em 100 anos`;
   return `faixa ${formatMonth(from)} a ${formatMonth(to)}`;
 }
 
@@ -137,7 +142,7 @@ export function pairReason(data: Pick<StrategiesResponse, "sensitivity">, count:
 }
 
 /** As cores do caminho: a da carteira na meta, a da classe no direcionado, listras nas várias classes. */
-export function pathColors(params: StrategyParams): string[] {
+function pathColors(params: StrategyParams): string[] {
   if (params.kind === "balanced") return ["var(--series-portfolio)"];
   return params.classes.map((c) => `var(--c-${c.asset_class})`);
 }

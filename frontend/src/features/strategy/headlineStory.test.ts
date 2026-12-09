@@ -54,6 +54,11 @@ describe("headlineStory", () => {
     expect(timeLabel(worth)).toBe("Chega aportando o de hoje");
     expect(timeDetail(headline(), worth)).toBe("ago/2027 · faixa jul/2027 a set/2027");
     expect(timeDetail(headline({ time: null }), worth)).toBe("não chega no horizonte");
+    // O pessimista que não chega em 100 anos vem null (contrato da frente A): a frase diz.
+    const far = { months: 8, date: "2027-08", from: "2027-07", to: null };
+    expect(timeDetail(headline({ time: { today: far, nominal: far } }), worth)).toBe("ago/2027 · faixa a partir de jul/2027; o pessimista não chega em 100 anos");
+    const none = { ...far, from: null };
+    expect(timeDetail(headline({ time: { today: none, nominal: none } }), worth)).toBe("ago/2027");
   });
 
   it("o nome do Valor por tipo de objetivo, e o detalhe só mostra a outra base na renda", () => {
@@ -103,7 +108,7 @@ describe("headlineStory", () => {
     const rows = headlineRows(data);
     expect(rows).toHaveLength(data.strategies.length);
     const fixed = rows.find((r) => r.entry.id === "directed:fixed_income");
-    expect(fixed && "reason" in fixed ? fixed.reason : null).toBe("não paga proventos: sem capital para renda");
+    expect(fixed && "reason" in fixed ? fixed.reason : null).toBe("a classe não paga proventos");
     expect(stripCaption(data, money)).toMatch(/^Capital à vista pela média de até 5 anos; o tempo conta pelo recebido \(12 meses fechados\), aportando R\$\s1\.500,00 por mês\./);
   });
 

@@ -1,3 +1,4 @@
+import type { CandidatePayer } from "../api/basketTypes";
 import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "../api/objectivesTypes";
 import type {
   BasketClassMembers,
@@ -260,7 +261,8 @@ function gapOf(model: FakeModel, params: StrategyParams, hasTargets: boolean): S
     return { code: "no_members" };
   }
   const classes = params.classes.map((c) => classOf(model, c.asset_class));
-  if (income && classes.every((k) => !k || !k.yield)) return { code: "no_yield" };
+  // Objetivo de renda: o direcionado a uma classe que não paga fica fora com o aviso `class_blocked`/`excluded`.
+  if (income && classes.every((k) => !k || !k.yield)) return params.kind === "directed" ? { code: "class_excluded" } : { code: "no_yield" };
   if (classes.every((k) => !k || k.assets.length === 0)) return { code: "no_assets" };
   return null;
 }
@@ -586,6 +588,13 @@ function averageYield(a: FakeAsset, average: number | null, head: number | null)
   return average === null ? null : pp((average / a.price) * 100);
 }
 
+/** O `payer` do servidor: parou, nunca pagou, paga há menos de um ano (paga) ou paga. */
+function payerOf(a: FakeAsset): CandidatePayer {
+  if (hasMark(a, "stopped")) return "stopped";
+  if (hasMark(a, "never_paid")) return "never_paid";
+  return hasMark(a, "insufficient_history") ? "young" : "pays";
+}
+
 function buyOf(a: FakeAsset, assetClass: AssetClass, ids: string[]): StrategyBuy {
   const full = youngOrNever(a) ? [] : a.windows.filter((w): w is number => w !== null);
   const average = full.length > 0 ? full.reduce((s, v) => s + v, 0) / full.length : null;
@@ -600,6 +609,7 @@ function buyOf(a: FakeAsset, assetClass: AssetClass, ids: string[]): StrategyBuy
     yield_percent: averageYield(a, average, head),
     yield_12m_percent: head === null ? null : pp((head / a.price) * 100),
     marks: a.marks ?? [],
+    payer: payerOf(a),
   };
 }
 

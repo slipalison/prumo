@@ -78,7 +78,7 @@ const EXCLUSION_SHORT: Record<string, string> = {
   judicial_recovery: "em recuperação judicial",
   stopped: "não pagou em 12 meses",
   insufficient_history: "paga há menos de 12 meses",
-  no_income_data: "sem dado de provento",
+  no_income_data: "sem dado de provento ainda",
   sec_disabled: "leitura da SEC desligada",
   pending: "régua em leitura",
 };
@@ -140,27 +140,6 @@ export function basketClassTitle(page: CandidatesPage): string {
 export function membersLine(rows: readonly Candidate[]): string {
   const members = rows.filter((r) => r.selected).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
   return members.map((r) => (r.in_portfolio ? `${r.symbol} (na carteira)` : r.symbol)).join(" · ");
-}
-
-/** A régua da linha: "7 critérios de FII", "EUA: 8 de empresa dos EUA", "sem régua". */
-export function scaleCell(row: Candidate): string {
-  const { rules } = answeredOf(row);
-  if (rules === 0) return "sem régua";
-  return `${rules} ${plural(rules, ["critério", "critérios"])} de ${SCALE_NOUN[row.scale]}`;
-}
-
-/** A nota completa da linha: "+12 (sua)" na carteira; "de −10 a +18 possível" fora. */
-export function fullScoreCell(row: Pick<Candidate, "in_portfolio" | "full_score" | "full_score_range">, signed: (n: number) => string): string {
-  if (row.in_portfolio) return row.full_score === null ? "ainda sem nota sua" : `${signed(row.full_score)} (sua)`;
-  if (!row.full_score_range) return "—";
-  return `de ${signed(row.full_score_range[0])} a ${signed(row.full_score_range[1])} possível`;
-}
-
-/** A ordem da regra: membros e pulados pela posição, os elegíveis além do tamanho, depois os de fora pelo ticker. */
-export function ruleOrder(rows: readonly Candidate[]): Candidate[] {
-  const ranked = rows.filter((r) => r.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-  const rest = rows.filter((r) => r.rank === null).sort((a, b) => a.symbol.localeCompare(b.symbol));
-  return [...ranked, ...rest];
 }
 
 /** O estado de cada linha, para a coluna "Na cesta" (a mesma frase de `criteriaStory`). */

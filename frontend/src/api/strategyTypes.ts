@@ -1,3 +1,4 @@
+import type { CandidatePayer } from "./basketTypes";
 import type { IncomeMode, NoContribution, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { ServerGoalEffect } from "./strategyServer";
 import type { AssetClass } from "./types";
@@ -73,8 +74,14 @@ export type RequiredNote = { already_enough: boolean; reason: NoContribution | n
 export type StrategyGap =
   /** Pela meta da carteira, sem metas por classe: não há como dividir. */
   | { code: "no_targets" }
-  /** A classe não paga proventos (Renda Fixa, Cripto): sem capital para renda. */
+  /** O dinheiro novo do caminho não rende proventos: sem capital para renda. */
   | { code: "no_yield" }
+  /**
+   * Objetivo de renda: a classe do direcionado não paga proventos (Renda Fixa
+   * sem renda por cota). No fio, `capital.reason: no_yield` com o aviso
+   * `class_blocked`/`excluded` nos `notices` do caminho.
+   */
+  | { code: "class_excluded" }
   /** Nenhum ativo avaliado na classe: nada a pôr. */
   | { code: "no_assets" }
   /** Renda todo mês: nada no caminho paga nestes meses (1 a 12). */
@@ -228,6 +235,8 @@ export type StrategyBuy = {
   yield_percent: number | null;
   yield_12m_percent: number | null;
   marks: YieldMark[];
+  /** Se paga provento (`AssetYieldDto.payer`); `null` no servidor de antes do campo. */
+  payer: CandidatePayer | null;
 };
 
 /** Uma linha do "E se o rendimento (renda) ou a rentabilidade (patrimônio) for outro". */

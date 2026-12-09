@@ -6,10 +6,10 @@ import type {
   ServerCapitalReason,
   ServerGoalEffect,
   ServerEta,
+  ServerEntryNotice,
   ServerHeadline,
   ServerHeadlineTime,
   ServerMark,
-  ServerMoney,
   ServerRequired,
   ServerSensitivityRow,
   ServerStrategies,
@@ -54,6 +54,8 @@ function paramsOfEntry(entry: ServerStrategyEntry): StrategyParams {
   return paramsOf(entry) ?? { kind: "balanced" };
 }
 
+const isClassExcluded = (notice: ServerEntryNotice) => notice.code === "class_blocked" && notice.reason === "excluded";
+
 function gapOf(capital: ServerCapital, entry: ServerStrategyEntry, noTargets: boolean): StrategyGap | null {
   const reason: ServerCapitalReason | null = capital.reason;
   switch (reason) {
@@ -67,6 +69,9 @@ function gapOf(capital: ServerCapital, entry: ServerStrategyEntry, noTargets: bo
       return entry.kind === "basket" && (basketMembersOf(entry.basket) ?? []).every((b) => b.members === 0) ? { code: "no_members" } : { code: "no_assets" };
     case "uncovered_months":
       return { code: "uncovered_months", months: capital.uncovered_months };
+    case "no_yield":
+      // Objetivo de renda: a classe toda fora (Renda Fixa sem renda por cota) vem com o aviso `class_blocked`/`excluded`.
+      return entry.notices.some(isClassExcluded) ? { code: "class_excluded" } : { code: "no_yield" };
     default:
       return { code: reason };
   }
@@ -117,28 +122,21 @@ function incomeAfter(path: ServerGoalEffect | null, income: boolean): Pick<Strat
   return { income_after: path.income_after, income_after_12m: path.income_after_12m };
 }
 
-/** Dinheiro do fio (número ou texto) como número; `null` fica `null`. */
-function moneyOf(value: ServerMoney | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
 function headlineTimeOf(time: ServerHeadlineTime): HeadlineTime {
   return { months: time.months, date: time.date, from: time.from ?? null, to: time.to ?? null };
 }
 
-/** Valor e Tempo do caminho, com o dinheiro em número. */
+/** Valor e Tempo do caminho; sem `headline` (servidor antigo ou caminho que não serve ao objetivo), `null`. */
 export function headlineOf(headline: ServerHeadline | null | undefined): StrategyHeadline | null {
   if (!headline) return null;
   return {
     basis: headline.basis,
-    capital: moneyOf(headline.capital),
-    monthly: moneyOf(headline.monthly) ?? 0,
+    capital: headline.capital ?? null,
+    monthly: headline.monthly,
     time: headline.time ? { today: headlineTimeOf(headline.time.today), nominal: headlineTimeOf(headline.time.nominal) } : null,
-    received: headline.received,
-    contributed: moneyOf(headline.contributed),
-    deadline_monthly: moneyOf(headline.deadline_monthly),
+    received: headline.received ?? null,
+    contributed: headline.contributed ?? null,
+    deadline_monthly: headline.deadline_monthly ?? null,
   };
 }
 
@@ -214,6 +212,7 @@ function buyOf(asset: ServerAssetYield, ids: readonly string[]): StrategyBuy {
     yield_percent: asset.yield_percent,
     yield_12m_percent: asset.yield_12m_percent,
     marks: asset.marks.map(markOf),
+    payer: asset.payer ?? null,
   };
 }
 

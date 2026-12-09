@@ -16,7 +16,7 @@ import { pathClassName } from "./strategyStory";
  */
 
 /** O endereço da página Cesta. */
-export const BASKET_PAGE = "planejar/cesta";
+const BASKET_PAGE = "planejar/cesta";
 
 /** A consulta comum dos dois endereços: o objetivo e, quando a pessoa escolheu outras, as classes da cesta. */
 function addressQuery(objectiveId: string | null, shares: readonly StrategyClassShare[] | null): string {

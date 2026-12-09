@@ -157,7 +157,9 @@ describe("a régua filtrada e paginada do banco falso (o contrato de 2026-12-09)
     expect(page.rows.every((r) => r.no === 0 || r.selected || r.in_portfolio)).toBe(true);
     expect(page.rows.map((r) => r.symbol)).toEqual(expect.arrayContaining(["FORT3", "ITSA4"]));
     expect(page.matched).toBe(page.rows.length);
-    expect(page.facets).toMatchObject({ total: 13, members: 5, in_portfolio: 1, without_no: 4 });
+    // O chip conta o que ele manteria: os sem Não, mais membros e carteira (contrato da frente A).
+    expect(page.facets).toMatchObject({ total: 13, members: 5, in_portfolio: 1, without_no: page.matched });
+    expect(page.matched).toBeGreaterThan(page.rows.filter((r) => r.no === 0).length);
     // A regra da cesta não muda com o filtro.
     expect(page.members).toBe(ruler({}).members);
   });

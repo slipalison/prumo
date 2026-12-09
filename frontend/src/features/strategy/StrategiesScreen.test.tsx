@@ -86,7 +86,7 @@ describe("Planejar › Estratégias", () => {
       expect(await pathRow(name)).toBeInTheDocument();
     }
     // A linha que não fecha a conta fica, com o porquê escrito.
-    expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("não paga proventos: sem capital para renda")).toBeInTheDocument();
+    expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("a classe não paga proventos")).toBeInTheDocument();
     // O resumo, os avisos e todas as visões com nome.
     expect(screen.getByText(/pelo recebido nos 12 meses fechados faltam R\$\s98,00 por mês; pela média de até 5 anos, os ativos de hoje pagariam R\$\s390,83 e faltariam R\$\s109,17, o que o capital dos caminhos cobre: 5 caminhos para estudar/)).toBeInTheDocument();
     const notices = screen.getByRole("list", { name: "Avisos das premissas" });
@@ -245,7 +245,7 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
     expect(reits).toHaveTextContent(/R\$\s13\.645,21/);
     expect(reits).toHaveTextContent(/pelo recebido em [a-z]{3}\/\d{4} · previsão dos ativos em [a-z]{3}\/\d{4}/);
     // Quem não fecha fica, com o motivo no lugar dos números.
-    expect(stripRow(table, "Direcionado a Renda Fixa")).toHaveTextContent("não paga proventos: sem capital para renda");
+    expect(stripRow(table, "Direcionado a Renda Fixa")).toHaveTextContent("a classe não paga proventos");
   });
 
   it("com prazo, o aporte por mês até ele aparece ao lado; sem prazo, a coluna some", async () => {

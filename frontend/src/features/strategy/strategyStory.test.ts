@@ -263,7 +263,9 @@ describe("o quadro (exemplo do § 4.0)", () => {
 
   it("a linha que não fecha diz por quê, e nunca some", () => {
     const fixed = data.strategies.find((e) => e.id === "directed:fixed_income");
-    expect(fixed?.gap).toEqual({ code: "no_yield" });
+    // Objetivo de renda: o direcionado à Renda Fixa vem com o aviso `class_blocked`/`excluded` (contrato da frente A).
+    expect(fixed?.gap).toEqual({ code: "class_excluded" });
+    expect(gapText({ code: "class_excluded" })).toBe("a classe não paga proventos");
     expect(gapText({ code: "no_yield" })).toBe("não paga proventos: sem capital para renda");
     expect(gapText({ code: "no_targets" })).toBe("sem metas por classe: não há como dividir");
     expect(gapText({ code: "uncovered_months", months: [1, 2] })).toBe("não fecha: nada aqui paga em jan e fev");
@@ -423,11 +425,18 @@ describe("objetivo de renda só com quem paga e valor numa classe (2026-12-09)",
   });
 
   it("decisão 3: quem não paga vai para o grupo com nome e contagem; o novo que já paga fica", () => {
-    expect(notPayingBuy({ marks: [{ code: "stopped" }], paths: ["balanced"] })).toBe(true);
-    expect(notPayingBuy({ marks: [{ code: "never_paid" }], paths: [] })).toBe(true);
-    expect(notPayingBuy({ marks: [], paths: [] })).toBe(true);
-    expect(notPayingBuy({ marks: [{ code: "insufficient_history" }], paths: [] })).toBe(false);
-    expect(notPayingBuy({ marks: [{ code: "cut", value: 47 }], paths: ["balanced"] })).toBe(false);
+    // Vale o `payer` do servidor: só `pays` e `young` pagam, com ou sem caminho.
+    expect(notPayingBuy({ marks: [], paths: [], payer: "stopped" })).toBe(true);
+    expect(notPayingBuy({ marks: [], paths: [], payer: "never_paid" })).toBe(true);
+    expect(notPayingBuy({ marks: [], paths: [], payer: "unknown" })).toBe(true);
+    expect(notPayingBuy({ marks: [], paths: [], payer: "young" })).toBe(false);
+    expect(notPayingBuy({ marks: [{ code: "stopped" }], paths: ["balanced"], payer: "pays" })).toBe(false);
+    // Servidor de antes do `payer`: as marcas, ou nenhum caminho comprar sem ser o novo que já paga.
+    expect(notPayingBuy({ marks: [{ code: "stopped" }], paths: ["balanced"], payer: null })).toBe(true);
+    expect(notPayingBuy({ marks: [{ code: "never_paid" }], paths: [], payer: null })).toBe(true);
+    expect(notPayingBuy({ marks: [], paths: [], payer: null })).toBe(true);
+    expect(notPayingBuy({ marks: [{ code: "insufficient_history" }], paths: [], payer: null })).toBe(false);
+    expect(notPayingBuy({ marks: [{ code: "cut", value: 47 }], paths: ["balanced"], payer: null })).toBe(false);
     expect(notPayingLine([{ symbol: "XPTO3" }])).toBe("Não paga proventos, fora dos caminhos deste objetivo de renda: 1 (XPTO3)");
     expect(notPayingLine([{ symbol: "A11" }, { symbol: "B3" }])).toBe("Não pagam proventos, fora dos caminhos deste objetivo de renda: 2 (A11 e B3)");
   });

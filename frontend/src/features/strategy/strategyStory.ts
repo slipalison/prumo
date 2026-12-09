@@ -16,6 +16,7 @@ import type {
   YieldMark,
 } from "../../api/strategyTypes";
 import type { AssetClass, Contribution } from "../../api/types";
+import { paysIncome } from "../../api/basketTypes";
 import { paramsOf } from "../../api/strategyTypes";
 import { CLASS_META } from "../../lib/assetClasses";
 import { MONTH_SHORT } from "../../lib/dates";
@@ -327,6 +328,8 @@ export function gapText(gap: StrategyGap): string {
       return "sem metas por classe: não há como dividir";
     case "no_yield":
       return "não paga proventos: sem capital para renda";
+    case "class_excluded":
+      return "a classe não paga proventos";
     case "no_assets":
       return "sem ativo avaliado nesta classe: o aporte não tem onde entrar";
     case "uncovered_months":
@@ -639,11 +642,14 @@ export function yieldsYours(buys: readonly StrategyBuy[], money: Money): string 
 }
 
 /**
- * Objetivo de renda: o ativo que não paga provento (parou, nunca pagou, ou
- * nenhum caminho o compra sem ser o novo que já paga) fica fora dos caminhos
- * (decisão do dono 3). A tabela "De onde vem o rendimento" o agrupa à parte.
+ * Objetivo de renda: o ativo que não paga provento fica fora dos caminhos
+ * (decisão do dono 3), e a tabela "De onde vem o rendimento" o agrupa à parte.
+ * Vale o `payer` do servidor (só `pays` e `young` pagam); sem ele (servidor de
+ * antes), as marcas de parou e nunca pagou, ou nenhum caminho o comprar sem
+ * ser o novo que já paga.
  */
-export function notPayingBuy(buy: Pick<StrategyBuy, "marks" | "paths">): boolean {
+export function notPayingBuy(buy: Pick<StrategyBuy, "marks" | "paths" | "payer">): boolean {
+  if (buy.payer !== null) return !paysIncome(buy.payer);
   const marked = buy.marks.some((m) => m.code === "stopped" || m.code === "never_paid");
   const young = buy.marks.some((m) => m.code === "insufficient_history");
   return marked || (buy.paths.length === 0 && !young);

@@ -420,7 +420,7 @@ function ordered(rows: readonly Candidate[], filter: RulerFilter): Candidate[] {
   return [...ranked, ...rows.filter((r) => r.rank === null).sort(bySymbol)];
 }
 
-/** As contagens da classe inteira, sem filtro (`facets`). */
+/** As contagens da classe inteira, sem filtro (`facets`): cada chip conta o que ele manteria, como o servidor. */
 export function facetsOf(rows: readonly Candidate[]): BasketFacets {
   const reasons = new Map<string, number>();
   for (const r of rows) {
@@ -430,7 +430,7 @@ export function facetsOf(rows: readonly Candidate[]): BasketFacets {
     total: rows.length,
     members: rows.filter((r) => r.selected).length,
     in_portfolio: rows.filter((r) => r.in_portfolio).length,
-    without_no: rows.filter((r) => r.no === 0).length,
+    without_no: rows.filter((r) => keepsAnswers(r, { ...OPEN_FILTER, answers: "without_no" })).length,
     paying: rows.filter((r) => paysIncome(r.payer)).length,
     reasons: [...reasons].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)),
   };
