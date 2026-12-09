@@ -19,6 +19,7 @@ import {
   type StudyMember,
 } from "../api/basketTypes";
 import type { EvidenceReason } from "../api/autoAnswersTypes";
+import { scalesOf } from "../features/strategy/basketStory";
 import type { BasketClassMembers, YieldMark } from "../api/strategyTypes";
 import type { AssetClass } from "../api/types";
 
@@ -459,6 +460,7 @@ export function facetsOf(rows: readonly Candidate[]): BasketFacets {
     answers_out: answersOut(rows),
     answers_out_paying: answersOut(rows.filter((r) => paysIncome(r.payer))),
     reasons: [...reasons].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)),
+    scales: scalesOf(rows),
   };
 }
 

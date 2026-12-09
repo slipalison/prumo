@@ -56,14 +56,34 @@ function universeNoun(assetClass: AssetClass, total: number): string {
   return `${plural(total, ["ativo", "ativos"])} de ${pathClassName(assetClass)}`;
 }
 
-/** As réguas de uma classe, na ordem em que aparecem: `9 critérios de ação`, `6 de ETF`. */
-function scalesOf(rows: readonly Candidate[]): Array<{ scale: CriteriaScale; rules: number }> {
+/** A ordem das réguas, a mesma do servidor: a do papel da classe antes da do ETF. */
+const SCALE_ORDER: readonly CriteriaScale[] = ["stocks", "real_estate", "etf", "us_stocks", "us_reits", "us_etf"];
+
+/** As réguas de uma classe, na ordem do servidor: `9 critérios de ação`, `6 de ETF`. */
+export function scalesOf(rows: readonly Candidate[]): Array<{ scale: CriteriaScale; rules: number }> {
   const seen = new Map<CriteriaScale, number>();
   for (const r of rows) {
     const { rules } = answeredOf(r);
     if (rules > 0) seen.set(r.scale, Math.max(seen.get(r.scale) ?? 0, rules));
   }
-  return [...seen].map(([scale, rules]) => ({ scale, rules }));
+  // A ordem do servidor (`facets.scales`): a régua do papel da classe antes da do ETF.
+  return SCALE_ORDER.flatMap((scale) => {
+    const rules = seen.get(scale);
+    return rules === undefined ? [] : [{ scale, rules }];
+  });
+}
+
+/**
+ * As réguas da classe inteira: as do servidor (`facets.scales`), porque a
+ * página vem cortada pelos filtros; do servidor de antes, as das linhas.
+ */
+export function classScales(page: Pick<CandidatesPage, "facets" | "rows">): Array<{ scale: CriteriaScale; rules: number }> {
+  return page.facets?.scales ?? scalesOf(page.rows);
+}
+
+/** Quantas regras tem a maior régua da classe (o "· 6 critérios" do chip). */
+export function classRules(page: Pick<CandidatesPage, "facets" | "rows">): number {
+  return Math.max(0, ...classScales(page).map((s) => s.rules));
 }
 
 const EXCLUSION_SHORT: Record<string, string> = {
@@ -126,7 +146,7 @@ export function basketClassTitle(page: CandidatesPage): string {
   if (members < settings.basket_size) {
     return `Só ${members} de ${total} ${noun} ${plural(members, ["passa", "passam"])} nas regras da cesta: ela sai com ${members} dos ${settings.basket_size}.`;
   }
-  const scales = scalesOf(rows);
+  const scales = classScales(page);
   const [only] = scales;
   if (scales.length === 1 && only) {
     return `${members} de ${total} ${noun} entram na cesta pelos seus ${only.rules} ${plural(only.rules, ["critério calculável", "critérios calculáveis"])}`;

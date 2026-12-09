@@ -6137,7 +6137,8 @@ A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e 
               "answers_out": { "with_no": 1, "no_criteria": 0 },
               "answers_out_paying": { "with_no": 1, "no_criteria": 0 },
               "reasons": [{ "key": "insufficient_data", "count": 1 }, { "key": "low_liquidity", "count": 1 },
-                          { "key": "negative_calculable_score", "count": 1 }] },
+                          { "key": "negative_calculable_score", "count": 1 }],
+              "scales": [{ "scale": "real_estate", "rules": 6 }] },
   "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
   "page": 1, "page_size": 1000,
   "rows": [{
@@ -6164,6 +6165,10 @@ A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e 
 - `facets.answers_out_paying`: o mesmo, só entre os que `payer=paying` mantém. Serve à frase do
   objetivo de renda, que conta em sequência: primeiro os que não pagam, depois as respostas.
   `answers_out` e `answers_out_paying` são campos novos; o resto da resposta não mudou.
+- `facets.scales`: as réguas da classe inteira, uma por questionário (`stocks`, `real_estate`, `etf`,
+  `us_stocks`, `us_reits`, `us_etf`, nessa ordem), com o máximo de regras entre as linhas medidas por
+  ela. O título ("pelos seus 6 critérios calculáveis") e o chip da classe leem daqui, porque a
+  página vem cortada pelos filtros e as linhas dela não dizem a régua inteira.
 - `payer`: se o papel paga provento, pela regra única de [`estrategias.md`](estrategias.md) (§ "Quem
   paga provento"): `pays`, `young` (paga há menos de um ano), `stopped`, `never_paid` ou `unknown`
   (sem dado). Independe do motivo de fora: um papel `low_liquidity` ainda diz se paga.
