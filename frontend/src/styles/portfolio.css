@@ -1096,10 +1096,12 @@
   min-height: 34px;
 }
 
-/* A resposta marcada leva a tinta da escolha do app (sobre o dourado do
-   segmentado), nos dois temas. */
+/* A resposta marcada fica sobre o botão neutro do segmentado (a superfície um
+   passo acima): a tinta é a do texto, nos dois temas. A tinta escura de quem
+   ficava sobre o dourado sumia no escuro (1,79:1); o teste de contraste confere
+   o par (styles/palette.test.ts). */
 .answer__pills .answer__pill.is-active {
-  color: var(--gold-ink);
+  color: var(--text);
 }
 
 /* Salvar e remover numa barra que acompanha a rolagem da folha. */
