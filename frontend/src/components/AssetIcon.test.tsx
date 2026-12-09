@@ -10,6 +10,7 @@ const ITSA4 = { symbol: "ITSA4", version: "9a3f6c0de2" };
 
 const icon = (container: HTMLElement) => container.querySelector<HTMLElement>(".asset-icon");
 const image = (container: HTMLElement) => container.querySelector<HTMLImageElement>("img");
+const frame = (container: HTMLElement) => container.querySelector<HTMLElement>(".asset-icon__logo");
 
 describe("AssetIcon", () => {
   it("mostra o logo do domínio do Prumo, sem alt, preguiçoso e com a versão na URL", async () => {
@@ -30,10 +31,12 @@ describe("AssetIcon", () => {
     const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" assetClass="br_stocks" />);
     await waitFor(() => expect(image(container)).not.toBeNull());
     // Antes do `load`: a imagem existe mas ainda não aparece, e as iniciais estão lá.
-    expect(image(container)).not.toHaveAttribute("data-loaded");
+    expect(frame(container)).not.toHaveAttribute("data-loaded");
     expect(container).toHaveTextContent("IT");
     fireEvent.load(image(container) as HTMLImageElement);
-    expect(image(container)).toHaveAttribute("data-loaded");
+    expect(frame(container)).toHaveAttribute("data-loaded");
+    // Veio da rede: entra com o fade (sem a marca de "já estava em cache").
+    expect(frame(container)).not.toHaveAttribute("data-instant");
   });
 
   it("se a imagem falha, sai e ficam as iniciais", async () => {
@@ -117,8 +120,73 @@ describe("AssetIcon", () => {
     expect(icon(container)?.style.getPropertyValue("--icon-bg")).toBe("var(--text-muted)");
   });
 
-  it("o tamanho é uma das três medidas do desenho", () => {
+  it("o tamanho é uma das medidas do desenho", () => {
     const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" size="sm" className="extra" />);
     expect(icon(container)).toHaveClass("asset-icon--sm", "extra");
+  });
+});
+
+describe("AssetIcon: o encaixe do logo", () => {
+  it("logo com fundo próprio (bleed) cobre o círculo, sem placa", async () => {
+    setIcons([{ ...ITSA4, fit: "bleed" }]);
+    const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" assetClass="br_stocks" />);
+    await waitFor(() => expect(frame(container)).not.toBeNull());
+    expect(frame(container)).toHaveAttribute("data-fit", "bleed");
+    expect(frame(container)).not.toHaveAttribute("data-plate");
+  });
+
+  it("servidor de antes do encaixe: o logo cobre o círculo, como sempre", async () => {
+    setIcons([ITSA4]);
+    const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" assetClass="br_stocks" />);
+    await waitFor(() => expect(frame(container)).toHaveAttribute("data-fit", "bleed"));
+  });
+
+  it("logo transparente (inset) pousa na placa que o servidor escolheu pelo logo", async () => {
+    setIcons([
+      { symbol: "XMPL", version: "x1", fit: "inset", plate: "dark" },
+      { symbol: "XREIT", version: "r1", fit: "inset" },
+    ]);
+    const dark = renderWithProviders(<AssetIcon symbol="XMPL" assetClass="intl_stocks" />);
+    await waitFor(() => expect(frame(dark.container)).toHaveAttribute("data-fit", "inset"));
+    expect(frame(dark.container)).toHaveAttribute("data-plate", "dark");
+    dark.unmount();
+
+    // Sem `plate`, a placa clara (a marca escura é o caso comum).
+    const light = renderWithProviders(<AssetIcon symbol="XREIT" assetClass="us_reits" />);
+    await waitFor(() => expect(frame(light.container)).toHaveAttribute("data-plate", "light"));
+  });
+
+  it("sem logo, as iniciais na cor da classe e nenhuma moldura", async () => {
+    setIcons([ITSA4]);
+    const { container } = renderWithProviders(<AssetIcon symbol="TIJO11" assetClass="br_reits" size="xl" />);
+    await waitFor(() => expect(container).toHaveTextContent("TI"));
+    expect(frame(container)).toBeNull();
+    expect(icon(container)).toHaveClass("asset-icon--xl");
+    expect(icon(container)?.style.getPropertyValue("--icon-bg")).toBe("var(--c-br_reits)");
+  });
+
+  it("no cabeçalho (prioridade) pede a imagem já, com a medida certa", async () => {
+    setIcons([ITSA4]);
+    const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" size="xl" priority />);
+    await waitFor(() => expect(image(container)).not.toBeNull());
+    expect(image(container)).toHaveAttribute("loading", "eager");
+    expect(image(container)).toHaveAttribute("fetchpriority", "high");
+    expect(image(container)).toHaveAttribute("width", "56");
+  });
+
+  it("imagem já em cache aparece no primeiro quadro, sem fade", async () => {
+    setIcons([ITSA4]);
+    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete");
+    const natural = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth");
+    Object.defineProperty(HTMLImageElement.prototype, "complete", { configurable: true, get: () => true });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => 56 });
+    try {
+      const { container } = renderWithProviders(<AssetIcon symbol="ITSA4" />);
+      await waitFor(() => expect(frame(container)).toHaveAttribute("data-loaded"));
+      expect(frame(container)).toHaveAttribute("data-instant");
+    } finally {
+      if (complete) Object.defineProperty(HTMLImageElement.prototype, "complete", complete);
+      if (natural) Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", natural);
+    }
   });
 });

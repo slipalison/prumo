@@ -39,13 +39,19 @@ type PageHeaderProps = {
   actions?: ReactNode;
   /** `id` do título, para `aria-labelledby` de quem precisar. */
   titleId?: string;
+  /**
+   * O logo do assunto da tela (o `AssetIcon` de 56 px da Página do ativo), à
+   * esquerda do sobretítulo e do título. É enfeite: o nome está no título.
+   */
+  icon?: ReactNode;
 };
 
 /** O topo da tela: título em uma linha, o resto sob demanda ou à direita. */
-export function PageHeader({ title, eyebrow, summary, info, infoLabel = "Sobre esta tela", actions, titleId }: Readonly<PageHeaderProps>) {
+export function PageHeader({ title, eyebrow, summary, info, infoLabel = "Sobre esta tela", actions, titleId, icon }: Readonly<PageHeaderProps>) {
   return (
     <header className="page-header">
-      <div className="page-header__titles">
+      <div className={cx("page-header__titles", icon !== undefined && "page-header__titles--icon")}>
+        {icon}
         {eyebrow && <span className="eyebrow">{eyebrow}</span>}
         <div className="page-header__heading">
           <h1 id={titleId} className="page-header__title">
