@@ -31,6 +31,8 @@ use crate::store::{Asset, Store, StoreError};
 pub struct ReferenceContext {
     /// Em % ao ano.
     pub bazin_yield: Decimal,
+    /// O rendimento-alvo do Bazin dos papéis dos EUA, em % ao ano.
+    pub bazin_yield_us: Decimal,
     pub premiums: Premiums,
     pub rates: MarketRates,
 }
@@ -44,6 +46,7 @@ pub async fn context(
     let settings = store.reference_settings(user).await?;
     Ok(ReferenceContext {
         bazin_yield: settings.bazin_yield,
+        bazin_yield_us: settings.bazin_yield_us,
         premiums: settings.premiums,
         rates: MarketRates {
             real_rate: store.real_rate().await?,

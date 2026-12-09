@@ -23,6 +23,9 @@ use crate::domain::performance::months_before;
 
 /// Rendimento-alvo de fábrica do Bazin, em percentual.
 pub const DEFAULT_BAZIN_YIELD: Decimal = Decimal::from_parts(6, 0, 0, false, 0);
+/// O dos papéis dos EUA (dividendo bruto em dólar), em percentual: o juro de
+/// lá é outro, e 6% deixaria quase toda ação americana sem referência útil.
+pub const DEFAULT_BAZIN_YIELD_US: Decimal = Decimal::from_parts(3, 0, 0, false, 0);
 /// Quantos anos de dividendo entram, no máximo.
 pub const MAX_YEARS: u32 = 5;
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
