@@ -18,6 +18,8 @@ import { paramsFor } from "./pathChoice";
 
 type Kind = StrategyParams["kind"];
 
+const NO_OBJECTIVE_HINT = "Escolha um objetivo para ver quanto este caminho pede e quando chega.";
+
 type StrategyPickerProps = {
   value: PathChoice;
   onChange: (next: PathChoice) => void;
@@ -111,6 +113,8 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
         />
       )}
       <PathHeadline headline={headline} objective={chosen} />
+      {/* Sem objetivo, o lugar do Valor e Tempo diz por que está vazio (revisão do designer, P8). */}
+      {objectives.length > 0 && !chosen && <p className="path-picker__reason">{NO_OBJECTIVE_HINT}</p>}
       {fromStrategies && value.objectiveId && (
         <p className="path-picker__from">
           {COPY.picker.fromStrategies}{" "}

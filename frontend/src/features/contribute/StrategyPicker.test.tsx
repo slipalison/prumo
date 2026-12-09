@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import { objectivesKeys } from "../../api/objectivesQueries";
 import type { StrategyChoice } from "../../api/strategyTypes";
 import type { Contribution } from "../../api/types";
 import { samplePlan } from "../../test/fixtures";
@@ -112,7 +113,7 @@ describe("Aportar: como este aporte entra?", () => {
     expect(items[0]).toHaveTextContent("Objetivo deste aporte");
     expect(items[0]).toHaveTextContent(/Pela média de até 5 anos, a renda vai de/);
     // Na renda, a primeira frase é a do recebido, que marca o objetivo (decisão do dono, 2026-12-04).
-    expect(items[0]?.querySelector(".plan-objectives__lines p")).toHaveTextContent(/^Pelo recebido nos 12 meses fechados, R\$\s1\.402,00 de .+: faltam R\$\s1\.598,00;/);
+    expect(items[0]?.querySelector(".plan-objectives__lines p")).toHaveTextContent(/^Pelo recebido nos 12 meses fechados, R\$\s1\.402,00 de R\$\s3\.000,00 por mês \(46,7%\): faltam R\$\s1\.598,00;/);
     expect(items).toHaveLength(2);
     // Lembrado para o próximo aporte.
     expect(window.localStorage.getItem("prumo.aportar.objetivo")).toBe("g-1");
@@ -182,6 +183,24 @@ describe("Aportar: Valor e Tempo do caminho escolhido", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Para qual objetivo?" }), "");
     await waitFor(() => expect(headlineBox()).toBeNull());
     expect(strategies.requests.every((r) => r.url.includes("/objectives/g-1/strategies"))).toBe(true);
+  });
+
+  it("sem objetivo escolhido, o lugar do Valor e Tempo diz por que está vazio (revisão do designer, P8)", async () => {
+    const model = exampleModel({ id: "g-1" });
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fakeStrategies([model]).handlers);
+    const { user } = await openCalculator();
+    const hint = "Escolha um objetivo para ver quanto este caminho pede e quando chega.";
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
+    await screen.findByText("Para Renda mensal (média), por este caminho:");
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it("sem nenhum objetivo em andamento, nem o campo nem o convite aparecem", async () => {
+    const { client } = await openCalculator();
+    await waitFor(() => expect(client.getQueryState(objectivesKeys.list)?.status).toBe("success"));
+    expect(screen.queryByRole("combobox", { name: "Para qual objetivo?" })).toBeNull();
+    expect(screen.queryByText(/Escolha um objetivo para ver/)).toBeNull();
   });
 
   it("objetivo sem prazo: sem a linha do aporte até o prazo", async () => {
