@@ -77,6 +77,25 @@ export function questionnaireOf(assetClass: AssetClass): string {
 type Stored = MyAnswer;
 type StoredEvent = AnswerEvent & { undoneBy: string | null };
 
+/**
+ * O ativo da carteira no banco falso da carteira: as perguntas do questionário
+ * dele e as respostas que a aba Nota mostra. Com ele, a resposta do assistente
+ * num ativo da carteira aparece na aba Nota, como no servidor.
+ */
+export type PortfolioSource = {
+  questions: (assetId: string) => FakeQuestion[] | null;
+  answers: (assetId: string) => Record<string, boolean | null> | null;
+  setAnswer: (assetId: string, questionId: string, answer: boolean | null) => void;
+};
+
+const NO_SOURCE: PortfolioSource = { questions: () => null, answers: () => null, setAnswer: () => undefined };
+let source: PortfolioSource = NO_SOURCE;
+
+/** Liga as respostas da carteira ao banco falso da carteira (o `handlers.ts` faz isso). */
+export function setPortfolioSource(next: PortfolioSource): void {
+  source = next;
+}
+
 type State = {
   /** `b3:FORT3` → pergunta → resposta. */
   study: Map<string, Map<string, Stored>>;
@@ -115,6 +134,61 @@ function bucket(map: Map<string, Map<string, Stored>>, key: string): Map<string,
     map.set(key, found);
   }
   return found;
+}
+
+/** Onde as respostas de um lado ficam: um mapa (estudo) ou o ativo da carteira, com a origem de cada uma ao lado. */
+type Store = {
+  get: (questionId: string) => Stored | undefined;
+  set: (questionId: string, value: Stored | null) => void;
+  entries: () => Array<[string, Stored]>;
+};
+
+function mapStore(map: Map<string, Stored>): Store {
+  return {
+    get: (q) => map.get(q),
+    set: (q, value) => {
+      if (value === null) map.delete(q);
+      else map.set(q, value);
+    },
+    entries: () => [...map.entries()],
+  };
+}
+
+/** A resposta salva no ativo da carteira, com a origem guardada aqui (mudada na aba Nota, vale "na tela"). */
+function portfolioStore(meta: Map<string, Stored>, assetId: string, saved: Record<string, boolean | null>): Store {
+  const read = (q: string): Stored | undefined => {
+    const answer = source.answers(assetId)?.[q] ?? saved[q];
+    if (typeof answer !== "boolean") return undefined;
+    const known = meta.get(q);
+    return known?.answer === answer ? known : { answer, origin: "app", client_name: null, note: null, at: null };
+  };
+  return {
+    get: read,
+    set: (q, value) => {
+      source.setAnswer(assetId, q, value?.answer ?? null);
+      if (value === null) meta.delete(q);
+      else meta.set(q, value);
+    },
+    entries: () =>
+      Object.keys(source.answers(assetId) ?? {}).flatMap((q) => {
+        const found = read(q);
+        return found ? [[q, found] as [string, Stored]] : [];
+      }),
+  };
+}
+
+function storeOf(scope: "study" | "portfolio", market: AnswerMarket, symbol: string, assetId: string | null): Store {
+  const key = keyOf(market, symbol);
+  if (scope === "study") return mapStore(bucket(state.study, key));
+  const saved = assetId ? source.answers(assetId) : null;
+  if (assetId && saved) return portfolioStore(bucket(state.portfolio, `${key}:${assetId}`), assetId, saved);
+  return mapStore(bucket(state.portfolio, key));
+}
+
+/** As perguntas de quem responde: as do ativo da carteira (o banco da carteira), ou as fictícias do questionário. */
+function questionsFor(ctx: Pick<AnswersContext, "held" | "assetId" | "assetClass">): FakeQuestion[] {
+  const fromPortfolio = ctx.held && ctx.assetId ? source.questions(ctx.assetId) : null;
+  return fromPortfolio ?? fakeQuestions(questionnaireOf(ctx.assetClass));
 }
 
 function id(prefix: string): string {
@@ -167,13 +241,12 @@ function record(ctx: Pick<AnswersContext, "market" | "symbol" | "assetId">, chan
   return batch;
 }
 
-function promptOf(questionnaire: string, questionId: string): string | null {
-  return fakeQuestions(questionnaire).find((q) => q.question_id === questionId)?.prompt ?? null;
+function promptOf(questions: readonly FakeQuestion[], questionId: string): string | null {
+  return questions.find((q) => q.question_id === questionId)?.prompt ?? null;
 }
 
-function setStored(target: Map<string, Stored>, questionId: string, value: boolean | null, meta: BatchMeta, at: string): void {
-  if (value === null) target.delete(questionId);
-  else target.set(questionId, { answer: value, origin: meta.origin, client_name: meta.clientName, note: meta.note, at });
+function setStored(target: Store, questionId: string, value: boolean | null, meta: BatchMeta, at: string): void {
+  target.set(questionId, value === null ? null : { answer: value, origin: meta.origin, client_name: meta.clientName, note: meta.note, at });
 }
 
 /**
@@ -182,13 +255,13 @@ function setStored(target: Map<string, Stored>, questionId: string, value: boole
  * (é o que o assistente pode fazer; a tela recebe 409 antes de chegar aqui).
  */
 export function writeAnswers(ctx: AnswersContext, answers: ReadonlyArray<{ questionId: string; answer: boolean | null }>, meta: BatchMeta): { batchId: string | null; eventId: string | null } {
-  const questionnaire = questionnaireOf(ctx.assetClass);
+  const questions = questionsFor(ctx);
   const scope = ctx.held ? "portfolio" : "study";
-  const target = bucket(ctx.held ? state.portfolio : state.study, keyOf(ctx.market, ctx.symbol));
+  const target = storeOf(scope, ctx.market, ctx.symbol, ctx.assetId);
   const at = meta.at ?? new Date().toISOString();
   const changes = answers.map(({ questionId, answer }) => ({
     questionId,
-    prompt: promptOf(questionnaire, questionId),
+    prompt: promptOf(questions, questionId),
     before: target.get(questionId)?.answer ?? null,
     after: answer,
     scope,
@@ -201,17 +274,17 @@ export function writeAnswers(ctx: AnswersContext, answers: ReadonlyArray<{ quest
 
 /** Limpa todas as respostas de estudo do papel, num lote. */
 export function clearAnswers(ctx: AnswersContext): { cleared: number; batchId: string | null } {
-  const questionnaire = questionnaireOf(ctx.assetClass);
-  const target = bucket(state.study, keyOf(ctx.market, ctx.symbol));
-  const changes: Change[] = [...target.entries()].map(([questionId, stored]) => ({
+  const questions = questionsFor(ctx);
+  const target = storeOf("study", ctx.market, ctx.symbol, null);
+  const changes: Change[] = target.entries().map(([questionId, stored]) => ({
     questionId,
-    prompt: promptOf(questionnaire, questionId),
+    prompt: promptOf(questions, questionId),
     before: stored.answer,
     after: null,
     scope: "study",
   }));
   const batchId = record(ctx, changes, { origin: "app", action: "clear", clientName: null, note: null });
-  target.clear();
+  for (const change of changes) target.set(change.questionId, null);
   return { cleared: changes.length, batchId };
 }
 
@@ -221,18 +294,15 @@ export function undoAnswers(what: UndoTarget): { status: 200 | 404 | 409; undone
   if (picked.length === 0) return { status: 404, undone: 0, skipped: 0, batchId: null };
   const first = picked[0];
   if (!first) return { status: 404, undone: 0, skipped: 0, batchId: null };
-  const key = keyOf(first.market, first.symbol);
-  const doable = picked.filter((e) => {
-    const target = bucket(e.scope === "portfolio" ? state.portfolio : state.study, key);
-    return e.question_id !== null && (target.get(e.question_id)?.answer ?? null) === e.after;
-  });
+  const storeFor = (e: StoredEvent) => storeOf(e.scope, e.market, e.symbol, e.asset_id);
+  const doable = picked.filter((e) => e.question_id !== null && (storeFor(e).get(e.question_id)?.answer ?? null) === e.after);
   if ("event_id" in what && doable.length === 0) return { status: 409, undone: 0, skipped: 1, batchId: null };
   const changes: Change[] = doable.map((e) => ({ questionId: e.question_id ?? "", prompt: e.prompt, before: e.after, after: e.before, scope: e.scope }));
   const meta: BatchMeta = { origin: "app", action: "undo", clientName: null, note: null };
   const batchId = record({ market: first.market, symbol: first.symbol, assetId: first.asset_id }, changes, meta);
   const at = new Date().toISOString();
   for (const e of doable) {
-    setStored(bucket(e.scope === "portfolio" ? state.portfolio : state.study, key), e.question_id ?? "", e.before, meta, at);
+    setStored(storeFor(e), e.question_id ?? "", e.before, meta, at);
     e.undoneBy = batchId;
   }
   return { status: 200, undone: doable.length, skipped: picked.length - doable.length, batchId };
@@ -240,10 +310,10 @@ export function undoAnswers(what: UndoTarget): { status: 200 | 404 | 409; undone
 
 /** Leva as respostas de estudo para o ativo novo da carteira (o interruptor do cadastro). */
 export function copyStudyToPortfolio(market: AnswerMarket, symbol: string, assetId: string): number {
-  const study = state.study.get(keyOf(market, symbol));
-  if (!study || study.size === 0) return 0;
-  const target = bucket(state.portfolio, keyOf(market, symbol));
-  const changes: Change[] = [...study.entries()].map(([questionId, stored]) => ({
+  const study = storeOf("study", market, symbol, null).entries();
+  if (study.length === 0) return 0;
+  const target = storeOf("portfolio", market, symbol, assetId);
+  const changes: Change[] = study.map(([questionId, stored]) => ({
     questionId,
     prompt: null,
     before: target.get(questionId)?.answer ?? null,
@@ -252,7 +322,7 @@ export function copyStudyToPortfolio(market: AnswerMarket, symbol: string, asset
   }));
   record({ market, symbol, assetId }, changes, { origin: "app", action: "from_study", clientName: null, note: null });
   for (const [questionId, stored] of study) target.set(questionId, { ...stored });
-  return study.size;
+  return study.length;
 }
 
 const SEVEN_DAYS = 7 * 24 * 3600 * 1000;
@@ -283,11 +353,10 @@ function eventsOf(market: AnswerMarket, symbol: string): AnswerEvent[] {
 /** `GET …/answers`: o questionário inteiro com a resposta de cada pergunta, as contagens e o histórico. */
 export function answersView(ctx: AnswersContext, now: Date = new Date()): AssetAnswers {
   const questionnaire = questionnaireOf(ctx.assetClass);
-  const key = keyOf(ctx.market, ctx.symbol);
-  const mineMap = (ctx.held ? state.portfolio : state.study).get(key) ?? new Map<string, Stored>();
+  const mineStore = storeOf(ctx.held ? "portfolio" : "study", ctx.market, ctx.symbol, ctx.assetId);
   const events = eventsOf(ctx.market, ctx.symbol);
-  const questions: AnswerQuestion[] = fakeQuestions(questionnaire).map((q) => {
-    const mine = mineMap.get(q.question_id) ?? null;
+  const questions: AnswerQuestion[] = questionsFor(ctx).map((q) => {
+    const mine = mineStore.get(q.question_id) ?? null;
     const auto = q.auto?.answer ?? null;
     return {
       ...q,

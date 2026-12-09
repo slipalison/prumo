@@ -37,7 +37,7 @@ import { serverPlan } from "./basketWire";
 import { basketHandlers } from "./basketHandlers";
 import { marketHandlers, marketSymbolState } from "./marketHandlers";
 import { answersHandlers } from "./answersHandlers";
-import { copyStudyToPortfolio } from "./answersFake";
+import { copyStudyToPortfolio, setPortfolioSource } from "./answersFake";
 import { assistantsHandlers } from "./assistantsHandlers";
 import { studyListHandlers } from "./studyListHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
@@ -903,9 +903,44 @@ const handlers = [
  * ativo); nos EUA, a carteira 1.
  */
 function heldOf(market: "b3" | "us", symbol: string): string | null {
+  const us = (a: StoredAsset) => (a.asset_class === "intl_stocks" || a.asset_class === "us_reits") && !a.listed_on_b3;
+  const found = [...dbs.values()].flatMap((db) => db.assets).find((a) => a.symbol === symbol && (market === "us") === us(a));
+  if (found) return found.id;
   if (market === "b3") return marketSymbolState(symbol).held ? `a-${symbol.toLowerCase()}` : null;
-  return getDb().assets.find((a) => a.symbol === symbol && (a.asset_class === "intl_stocks" || a.asset_class === "us_reits"))?.id ?? null;
+  return null;
 }
+
+function storedAsset(assetId: string): StoredAsset | undefined {
+  return [...dbs.values()].flatMap((db) => db.assets).find((a) => a.id === assetId);
+}
+
+// As respostas pelo símbolo de um ativo da carteira são as do banco da carteira (as da aba Nota).
+setPortfolioSource({
+  questions: (assetId) => {
+    const stored = storedAsset(assetId);
+    if (!stored) return null;
+    const questionnaire = resolveQuestionnaire(stored, checklists());
+    return questionsIn(questionnaire, checklists()).map((q) => {
+      const auto = q.auto_rule ? stored.auto_answers?.[q.id] : undefined;
+      return {
+        question_id: q.id,
+        checklist: questionnaire.kind ?? "",
+        order: q.position,
+        prompt: q.prompt,
+        rule: q.auto_rule,
+        rule_label: q.auto_rule,
+        auto: auto ? { answer: auto.answer, reason: auto.evidence.reason, evidence: auto.evidence, computed_at: auto.computed_at } : null,
+      };
+    });
+  },
+  answers: (assetId) => storedAsset(assetId)?.answers ?? null,
+  setAnswer: (assetId, questionId, answer) => {
+    const stored = storedAsset(assetId);
+    if (!stored) return;
+    const rest = Object.fromEntries(Object.entries(stored.answers).filter(([id]) => id !== questionId));
+    stored.answers = answer === null ? rest : { ...rest, [questionId]: answer };
+  },
+});
 
 /**
  * Todos os handlers do banco falso, na ordem em que valem. Os testes os servem

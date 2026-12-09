@@ -243,3 +243,31 @@ describe("Seus critérios › adicionar à carteira", () => {
     expect(created?.body).not.toHaveProperty("bring_study_answers");
   });
 });
+
+describe("Aba Nota › lote do assistente", () => {
+  it("as respostas do assistente levam a etiqueta, e o lote se desfaz dali, só sem rascunho por salvar", async () => {
+    // KNRI11 tem tudo Sim na carteira fictícia: o assistente muda duas para Não.
+    simulateMcpAnswers({ market: "b3", symbol: "KNRI11", assetClass: "br_reits", followed: false, held: true, assetId: "a-knri" }, [
+      { questionId: "r3", answer: false },
+      { questionId: "r4", answer: false },
+    ], "ChatGPT");
+    const { user } = renderApp("carteira?ativo=KNRI11&aba=nota");
+    const dialog = await screen.findByRole("dialog", { name: "KNRI11" });
+    expect(await within(dialog).findByText(/^O assistente respondeu 2 perguntas de KNRI11 em/)).toBeInTheDocument();
+    const r3 = within(dialog).getByRole("group", { name: "Os imóveis são modernos e sem reformas pesadas pela frente?" });
+    expect(r3).toHaveTextContent(/via MCP · ChatGPT/);
+    expect(pressed(r3)).toEqual(["Não"]);
+    // Com uma resposta mudada no rascunho, o Desfazer espera (desfazer apagaria o que a pessoa mudou).
+    await user.click(within(r3).getByRole("button", { name: "Sim" }));
+    const [undoAll] = within(dialog).getAllByRole("button", { name: "Desfazer as 2" });
+    if (!undoAll) throw new Error("Desfazer as 2");
+    expect(undoAll).toBeDisabled();
+    expect(within(dialog).getByText("Salve ou desfaça as respostas mudadas antes de desfazer as do assistente.")).toBeInTheDocument();
+    await user.click(within(r3).getByRole("button", { name: "Não" }));
+    expect(undoAll).toBeEnabled();
+    await user.click(undoAll);
+    expect(await within(dialog).findAllByText(/^As 2 respostas de .* foram desfeitas\.$/)).not.toHaveLength(0);
+    await waitFor(() => expect(pressed(r3)).toEqual(["Sim"]));
+    expect(getDb().assets.find((a) => a.id === "a-knri")?.answers).toMatchObject({ r3: true, r4: true });
+  });
+});
