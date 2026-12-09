@@ -1,0 +1,306 @@
+/*
+ * Ajustes › Assistentes de IA (design-engineer.md § 7). Estado em palavra
+ * antes de cor; o único botão principal é o de ligar; o endereço e os trechos
+ * em fonte de código, para copiar ao pé da letra; nada vermelho (desligar,
+ * bloquear e recusar são proteção, não erro). Os lotes da atividade usam o
+ * mesmo desenho do histórico da Página do ativo (features/answers/answers.css).
+ */
+
+.mcp-subtitle {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+/* ---- Acesso ---- */
+
+.mcp-access .panel__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.mcp-access__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mcp-access__state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Ligado: o ponto cheio no verde de sucesso; desligado: o anel vazado neutro. A palavra diz antes. */
+.mcp-access__dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.mcp-access__state.is-on .mcp-access__dot {
+  background: var(--success);
+}
+
+.mcp-access__state.is-off .mcp-access__dot {
+  box-shadow: inset 0 0 0 1.5px var(--text-subtle);
+}
+
+.mcp-access__undo {
+  min-height: 32px;
+  font-weight: 600;
+}
+
+.mcp-access__off {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* O endereço: caixa afundada, mono, selecionável inteiro num toque; quebra na borda, nunca no hífen. */
+.mcp-address {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mcp-address__label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.mcp-address__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.mcp-address__code {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+  line-break: anywhere;
+  user-select: all;
+}
+
+.mcp-clients {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mcp-client {
+  display: grid;
+  gap: 2px;
+}
+
+.mcp-client__name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mcp-client__note {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* Bloquear é quieto: texto de apoio, não vermelho (é reversível). */
+.mcp-client__action {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.mcp-client__action:hover {
+  color: var(--text);
+}
+
+.mcp-clients__head {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+/* ---- Como conectar ---- */
+
+.mcp-connect .panel__body,
+.mcp-guide {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Passos numerados à vista (o base.css zera list-style). */
+.mcp-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.4em;
+  list-style: decimal;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.mcp-steps ::marker {
+  color: var(--text-subtle);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcp-inline-code {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* O trecho de configuração: tudo à vista, sem rolagem lateral; uma chave por linha. */
+.code-block {
+  display: grid;
+  margin: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.code-block__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-2) 0 var(--space-4);
+}
+
+.code-block__title {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.code-block .copy-btn {
+  min-height: 36px;
+  font-size: var(--text-sm);
+}
+
+.code-block__body {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mcp-later,
+.mcp-footnote {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+/* ---- Pode e não pode ---- */
+
+.mcp-can .panel__body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.mcp-can section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mcp-marks {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+/* Marcadores neutros: o título diz qual lista é qual; verde e vermelho são de direção de valor. */
+.mcp-marks li {
+  display: grid;
+  grid-template-columns: 1.2em minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.mcp-marks li::before {
+  color: var(--text-subtle);
+  font-weight: 600;
+}
+
+.mcp-marks--yes li::before {
+  content: "✓";
+}
+
+.mcp-marks--no li::before {
+  content: "✕";
+}
+
+/* ---- Atividade ---- */
+
+.mcp-activity .panel__body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.mcp-activity__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.mcp-activity__asset {
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: var(--text-sm);
+}
+
+.mcp-activity__when {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mcp-activity__refused {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.mcp-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---- Como desconectar ---- */
+
+.mcp-disconnect strong {
+  color: var(--text);
+  font-weight: 650;
+}
