@@ -1,13 +1,18 @@
 import { useState } from "react";
+import { useMarketProfile } from "../../api/assetProfile";
 import { errorMessage } from "../../api/client";
+import { useIconIndex } from "../../api/iconsQueries";
 import { useFollowToggle, useMarketAsset } from "../../api/market";
+import { useMarketReferences } from "../../api/priceReferences";
 import type { Indicator, MarketAsset } from "../../api/marketTypes";
 import type { AssetClass } from "../../api/types";
+import { AssetIcon } from "../../components/AssetIcon";
 import { Delta } from "../../components/Delta";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { CriteriaSection } from "./CriteriaSection";
 import { MagneticButton } from "../../components/MagneticButton";
+import { NearViewport } from "../../components/NearViewport";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { TermById } from "../../components/TermText";
@@ -26,6 +31,12 @@ import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
 import { gapText, INDICATOR, INDICATORS, KIND_LABEL, marked } from "./marketText";
+import { PageIndex, type IndexItem } from "./PageIndex";
+import { COMPANY_SECTION_ID, FUND_SECTION_ID, MarketProfilePanel } from "./ProfilePanel";
+import { MarketReferencesPanel } from "./ReferencesPanel";
+import { REFERENCES_SECTION_ID } from "./referencesText";
+import { useCriteriaArrival } from "./useCriteriaArrival";
+import "./assetPage.css";
 import "./market.css";
 
 function classOf(asset: MarketAsset): AssetClass {
@@ -95,33 +106,167 @@ function IndicatorGrid({ asset }: Readonly<{ asset: MarketAsset }>) {
           </div>
         );
       })}
-      <div>
-        <dt>{universe === "funds" ? "Tipo pelo balanço" : "Setor da B3"}</dt>
-        <dd>{asset.sector ?? "—"}</dd>
-      </div>
-      <div>
-        <dt>{universe === "funds" ? "Segmento declarado" : "Segmento da B3"}</dt>
-        <dd>{asset.segment ?? "—"}</dd>
-      </div>
     </dl>
   );
 }
 
 type MarketAssetScreenProps = { symbol: string };
 
+/** As âncoras dos blocos de baixo (o índice "Nesta página" e os lugares reservados). */
+const SECTION = {
+  criteria: "seus-criterios",
+  indicators: "indicadores",
+  yearly: "historico-anual",
+  income: "proventos",
+  news: "noticias",
+  properties: "imoveis",
+  returns: "rentabilidade",
+} as const;
+
+/** O índice da página, na ordem dos blocos (D1.1 e D1.3). */
+function indexItems(fund: boolean): IndexItem[] {
+  return [
+    { id: fund ? FUND_SECTION_ID : COMPANY_SECTION_ID, label: fund ? "O fundo" : "A empresa" },
+    { id: REFERENCES_SECTION_ID, label: "Referências de preço" },
+    { id: SECTION.criteria, label: "Seus critérios" },
+    { id: SECTION.indicators, label: "Indicadores" },
+    { id: SECTION.yearly, label: "Histórico anual" },
+    { id: SECTION.income, label: "Proventos" },
+    { id: SECTION.news, label: "Notícias", within: SECTION.income },
+    ...(fund ? [{ id: SECTION.properties, label: "Imóveis", within: SECTION.income }] : []),
+    { id: SECTION.returns, label: "Rentabilidade" },
+  ];
+}
+
+/** O papel que não abriu: não está na B3 (404) ou o servidor falhou. */
+function AssetNotFound({ symbol, error }: Readonly<{ symbol: string; error: Error | null }>) {
+  const notFound = error !== null && "status" in error && error.status === 404;
+  return (
+    <Page className="market">
+      <PageHeader title={symbol} />
+      <Panel title={notFound ? `Não encontrei ${symbol} entre as ações e FIIs da B3` : "Não consegui abrir o ativo agora"}>
+        <p className="field__hint">
+          {notFound
+            ? "A página cobre os papéis negociados nos últimos pregões (ações, units e FIIs). Confira o ticker ou busque de novo."
+            : errorMessage(error)}
+        </p>
+        <MarketSearch />
+      </Panel>
+    </Page>
+  );
+}
+
+type AssetActionsProps = { asset: MarketAsset; following: boolean; onFollow: () => void; onAdd: () => void };
+
+/** Seguir, Adicionar à carteira (ou o caminho para ela) e Comparar. */
+function AssetActions({ asset, following, onFollow, onAdd }: Readonly<AssetActionsProps>) {
+  return (
+    <>
+      <MagneticButton variant={asset.followed ? "ghost" : "soft"} magnetic={false} loading={following} aria-pressed={asset.followed} onClick={onFollow}>
+        {asset.followed ? "Seguindo" : "Seguir"}
+      </MagneticButton>
+      {asset.asset_id ? (
+        <a className="link-btn" href="#/carteira">
+          Na sua carteira
+        </a>
+      ) : (
+        <button type="button" className="link-btn" onClick={onAdd}>
+          Adicionar à carteira
+        </button>
+      )}
+      <a className="link-btn" href={`#/mercado/comparar?ativos=${asset.symbol}`}>
+        Comparar
+      </a>
+    </>
+  );
+}
+
+type AssetSectionsProps = {
+  asset: MarketAsset;
+  assetClass: AssetClass;
+  fund: boolean;
+  ready: boolean;
+};
+
+/** Os blocos de baixo da página, cada um montando perto da tela. */
+function AssetSections({ asset, assetClass, fund, ready }: Readonly<AssetSectionsProps>) {
+  return (
+    <>
+      {/* As seções do ativo na mesma ordem da folha do ativo (docs/design.md,
+        "Página do ativo e seções da folha"): indicadores e fundamentos,
+        histórico anual (e o desconto de holding), proventos (os meses e, no
+        FII, o número mágico), notícias e, no FII, os imóveis. A
+        rentabilidade, que a folha não tem, fecha a página. Cada bloco monta
+        perto da tela, com o lugar reservado na altura de costume. */}
+      <NearViewport id={SECTION.indicators} height={460} ready={ready}>
+        <Grid cols={2}>
+          <Panel title="Indicadores" subtitle="Razões em %, múltiplos em ×; o ⓘ de um “—” diz por que falta o número.">
+            <IndicatorGrid asset={asset} />
+          </Panel>
+          <Panel className="market-fundamentals">
+            <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now.price} />
+          </Panel>
+        </Grid>
+      </NearViewport>
+      <NearViewport id={SECTION.yearly} height={fund ? 520 : 1100} ready={ready}>
+        <FundamentalsYearly symbol={asset.symbol} assetClass={assetClass} />
+      </NearViewport>
+      {/* Os meses (a mais alta) à esquerda; o número mágico e as notícias,
+        curtos, empilhados à direita, na mesma altura; os imóveis, uma tabela
+        larga, na linha inteira (já vêm num painel próprio). */}
+      <NearViewport id={SECTION.income} height={fund ? 760 : 300} ready={ready}>
+        <Grid cols={2} className="market-sections">
+          <Panel className="market-section">
+            <TypicalMonthsSection symbol={asset.symbol} assetClass={assetClass} listedOnB3 />
+          </Panel>
+          <div className="market-stack">
+            {fund && (
+              <Panel className="market-section">
+                <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
+              </Panel>
+            )}
+            <Panel id={SECTION.news} tabIndex={-1} className="market-section">
+              <NewsSection symbol={asset.symbol} />
+            </Panel>
+          </div>
+          {fund && (
+            <div id={SECTION.properties} tabIndex={-1} className="span-full market-properties">
+              <FundPropertiesSection symbol={asset.symbol} assetClass={assetClass} />
+            </div>
+          )}
+        </Grid>
+      </NearViewport>
+      <NearViewport id={SECTION.returns} height={420} ready={ready}>
+        <ReturnsPanel keys={[`${asset.symbol}:${assetClass}`]} />
+      </NearViewport>
+    </>
+  );
+}
+
 /**
- * A página de qualquer ação ou FII da B3 (`#/mercado/ativo/<SÍMBOLO>`): o preço
- * de agora, os indicadores, a rentabilidade e as mesmas seções da folha do
- * ativo, montadas pelo símbolo. Sem teto, sem referências de preço e sem
- * "comprar": dá para seguir e para adicionar à carteira pelo cadastro.
+ * A página de qualquer ação ou FII da B3 (`#/mercado/ativo/<SÍMBOLO>`), na
+ * ordem do resumo para o detalhe (ativo/designer.md § 1.1): o preço de agora,
+ * o que a empresa ou o fundo é e as referências de preço lado a lado, os seus
+ * critérios, os indicadores e fundamentos, o histórico anual, os proventos, as
+ * notícias (e os imóveis do FII) e a rentabilidade. Referência é pública (vale
+ * dentro e fora da carteira); o teto continua só da carteira; "comprar", nunca.
+ *
+ * A primeira tela pede tudo de uma vez (o papel, o cadastro, as referências e
+ * o índice dos logos); os blocos de baixo montam perto da tela.
  */
 export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) {
   const upper = symbol.toUpperCase();
   const query = useMarketAsset(upper);
+  // Saem junto com o papel, não depois: só precisam do símbolo.
+  const profile = useMarketProfile(upper);
+  const references = useMarketReferences(upper);
+  useIconIndex();
   const toggle = useFollowToggle();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const asset = query.data;
+  const firstScreen = asset !== undefined && !profile.query.isPending && !references.isPending;
+  useCriteriaArrival(asset !== undefined);
 
   if (query.isPending) {
     return (
@@ -131,57 +276,27 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
       </Page>
     );
   }
-  if (!asset) {
-    const notFound = query.error && "status" in query.error && query.error.status === 404;
-    return (
-      <Page className="market">
-        <PageHeader title={upper} />
-        <Panel title={notFound ? `Não encontrei ${upper} entre as ações e FIIs da B3` : "Não consegui abrir o ativo agora"}>
-          <p className="field__hint">
-            {notFound
-              ? "A página cobre os papéis negociados nos últimos pregões (ações, units e FIIs). Confira o ticker ou busque de novo."
-              : errorMessage(query.error)}
-          </p>
-          <MarketSearch />
-        </Panel>
-      </Page>
-    );
-  }
+  if (!asset) return <AssetNotFound symbol={upper} error={query.error} />;
 
   const assetClass = classOf(asset);
+  const fund = asset.kind === "fund";
   const eyebrow = [KIND_LABEL[asset.kind], asset.sector, asset.segment].filter(Boolean).join(" · ");
   return (
-    <Page className="market">
+    <Page className="market asset-page">
       <PageHeader
         eyebrow={eyebrow}
+        icon={<AssetIcon symbol={asset.symbol} name={asset.name} assetClass={assetClass} size="xl" priority />}
         title={`${asset.symbol} · ${asset.name}`}
         summary={assetSummary(asset, money)}
         info="Os números vêm do que o Prumo guarda: o fechamento de cada pregão da B3, o preço ao vivo, os balanços da CVM e os proventos que a B3 lista. Nada aqui é recomendação."
         infoLabel="De onde vêm os números"
         actions={
-          <>
-            <MagneticButton
-              variant={asset.followed ? "ghost" : "soft"}
-              magnetic={false}
-              loading={toggle.isPending}
-              aria-pressed={asset.followed}
-              onClick={() => toggle.mutate({ symbol: asset.symbol, follow: !asset.followed })}
-            >
-              {asset.followed ? "Seguindo" : "Seguir"}
-            </MagneticButton>
-            {asset.asset_id ? (
-              <a className="link-btn" href="#/carteira">
-                Na sua carteira
-              </a>
-            ) : (
-              <button type="button" className="link-btn" onClick={() => setAdding(true)}>
-                Adicionar à carteira
-              </button>
-            )}
-            <a className="link-btn" href={`#/mercado/comparar?ativos=${asset.symbol}`}>
-              Comparar
-            </a>
-          </>
+          <AssetActions
+            asset={asset}
+            following={toggle.isPending}
+            onFollow={() => toggle.mutate({ symbol: asset.symbol, follow: !asset.followed })}
+            onAdd={() => setAdding(true)}
+          />
         }
       />
       {toggle.isError && (
@@ -191,45 +306,13 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
       )}
       {asset.judicial_recovery && <p className="inline-notice">Em recuperação judicial, segundo o cadastro da CVM.</p>}
       <StatStrip items={stats(asset)} />
+      <PageIndex items={indexItems(fund)} />
+      <Grid cols={2} className="asset-page__top">
+        <MarketProfilePanel symbol={asset.symbol} fund={fund} />
+        <MarketReferencesPanel symbol={asset.symbol} livePrice={asset.now.price} />
+      </Grid>
       <CriteriaSection symbol={asset.symbol} market="b3" onAdd={() => setAdding(true)} />
-      {/* As seções do ativo na mesma ordem da folha do ativo (docs/design.md,
-          "Página do ativo e seções da folha"): indicadores e fundamentos,
-          histórico anual (e o desconto de holding), proventos (os meses e, no
-          FII, o número mágico), notícias e, no FII, os imóveis. A
-          rentabilidade, que a folha não tem, fecha a página. */}
-      <Grid cols={2}>
-        <Panel title="Indicadores" subtitle="Razões em %, múltiplos em ×; o ⓘ de um “—” diz por que falta o número.">
-          <IndicatorGrid asset={asset} />
-        </Panel>
-        <Panel className="market-fundamentals">
-          <FundamentalsSection symbol={asset.symbol} assetClass={assetClass} price={asset.now.price} />
-        </Panel>
-      </Grid>
-      <FundamentalsYearly symbol={asset.symbol} assetClass={assetClass} />
-      {/* Os meses (a mais alta) à esquerda; o número mágico e as notícias,
-          curtos, empilhados à direita, na mesma altura; os imóveis, uma tabela
-          larga, na linha inteira (já vêm num painel próprio). */}
-      <Grid cols={2} className="market-sections">
-        <Panel className="market-section">
-          <TypicalMonthsSection symbol={asset.symbol} assetClass={assetClass} listedOnB3 />
-        </Panel>
-        <div className="market-stack">
-          {assetClass === "br_reits" && (
-            <Panel className="market-section">
-              <MagicNumberSection symbol={asset.symbol} assetClass={assetClass} />
-            </Panel>
-          )}
-          <Panel className="market-section">
-            <NewsSection symbol={asset.symbol} />
-          </Panel>
-        </div>
-        {assetClass === "br_reits" && (
-          <div className="span-full market-properties">
-            <FundPropertiesSection symbol={asset.symbol} assetClass={assetClass} />
-          </div>
-        )}
-      </Grid>
-      <ReturnsPanel keys={[`${asset.symbol}:${assetClass}`]} />
+      <AssetSections asset={asset} assetClass={assetClass} fund={fund} ready={firstScreen} />
       <AddAssetSheet
         open={adding}
         initialClass={assetClass}

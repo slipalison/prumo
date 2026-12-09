@@ -1,8 +1,8 @@
 /*
  * O Prumo informa, nunca recomenda (proposta § 1.4): a lista de palavras que
  * nenhum texto pode ter. "Não é recomendação" / "não recomendação" (o rótulo
- * de estudo e a nota do Rastreador) é a única menção permitida, e sai antes
- * da busca. Usada pelos testes das Estratégias, do Rastreador, da Página do
+ * de estudo e a nota do Rastreador) e o aviso fixo das referências de preço
+ * são as únicas menções permitidas, e saem antes da busca. Usada pelos testes das Estratégias, do Rastreador, da Página do
  * ativo e da cesta.
  */
 export const BANNED = new RegExp(
@@ -36,7 +36,12 @@ export const BANNED = new RegExp(
   "i",
 );
 
-export const ALLOWED = /não (é )?recomendação/gi;
+/**
+ * As menções permitidas: o rótulo "não é recomendação" e o aviso fixo das
+ * referências de preço (Análise e Página do ativo), que nomeia o que a
+ * referência não diz justamente para dizer que não diz.
+ */
+export const ALLOWED = /não (é )?recomendação|não diz se o ativo está barato, caro ou se vale comprar/gi;
 
 export function offending(texts: readonly string[]): string[] {
   return texts.map((t) => t.replace(ALLOWED, "")).filter((t) => BANNED.test(t));

@@ -224,8 +224,11 @@ describe("Página de um ativo do mercado", () => {
     // A seção da folha, montada pelo símbolo (o servidor falso ainda não tem os balanços).
     expect(await screen.findByRole("region", { name: "Fundamentos" })).toBeInTheDocument();
     expect(await screen.findByText(/Buscando os dados na CVM/)).toBeInTheDocument();
-    // Sem teto nem "comprar".
-    expect(document.body.textContent).not.toMatch(/teto|comprar|barat|caro/i);
+    // Referência de preço entra (pública, dentro e fora da carteira); conselho, nunca: fora o aviso fixo,
+    // nenhum "comprar", "barato" ou "caro" no painel.
+    const references = await screen.findByRole("region", { name: /^FORT3 está/ });
+    const note = within(references).getByRole("note").textContent ?? "";
+    expect((references.textContent ?? "").replace(note, "")).not.toMatch(/comprar|barat|caro|desconto|oportunidade|upside|preço justo|margem de segurança/i);
     expect(screen.getByRole("link", { name: "Comparar" })).toHaveAttribute("href", "#/mercado/comparar?ativos=FORT3");
   });
 
@@ -250,7 +253,9 @@ describe("Página de um ativo do mercado", () => {
     expect(await screen.findByRole("heading", { name: "FAKE11 · FII FAKE LOGÍSTICA", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Na sua carteira" })).toHaveAttribute("href", "#/carteira");
     expect(screen.getAllByText("0,95×").length).toBeGreaterThan(0);
-    expect(screen.getByText("Tipo pelo balanço")).toBeInTheDocument();
+    // O tipo pelo balanço e o segmento declarado saíram dos indicadores para "O fundo".
+    const fund = await screen.findByRole("region", { name: "O fundo" });
+    expect(await within(fund).findByText("Tijolo pelo balanço · Segmento declarado: Logística")).toBeInTheDocument();
     // As seções da folha que servem a qualquer ativo, montadas pelo símbolo.
     expect(await screen.findByRole("region", { name: "Meses em que costuma pagar" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Notícias" })).toBeInTheDocument();

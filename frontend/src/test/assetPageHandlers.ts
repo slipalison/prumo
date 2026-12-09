@@ -143,20 +143,33 @@ function stockReferences(row: MarketRow): MarketReferences {
   };
 }
 
-function fundReferences(row: MarketRow, request: Request): MarketReferences {
-  const type = row.sector ? (TYPE_BY_SECTOR[row.sector] ?? null) : null;
+/** Sem VP, o teto pelo VP fica sem valor: o motivo que a Análise usa. */
+const navCeilingReason = (gap: PageReferenceGap | null) => (gap === null ? null : ("no_fundamentals" as const));
+
+/** O VP do FII pelo P/VP da linha; sem P/VP, o informe ainda não foi lido. */
+function navOf(row: MarketRow) {
   const pvp = row.values.price_to_book;
   const netAssets = row.values.net_assets ?? null;
-  const vp = pvp ? round2(row.price / pvp) : null;
-  const nav = vp
-    ? { value: vp, gap: null, net_assets: netAssets, shares: netAssets ? Math.round(netAssets / vp) : null, as_of: "2026-10-31", price_to_book: pvp ?? null }
-    : { value: null, gap: "fundamentals_pending" as const, net_assets: null, shares: null, as_of: null, price_to_book: null };
+  if (!pvp) return { value: null, gap: "fundamentals_pending" as const, net_assets: null, shares: null, as_of: null, price_to_book: null };
+  const vp = round2(row.price / pvp);
+  return { value: vp, gap: null, net_assets: netAssets, shares: netAssets ? Math.round(netAssets / vp) : null, as_of: "2026-10-31", price_to_book: pvp };
+}
+
+/** O Rendimento do FII: os proventos de 12 meses pelo alvo do tipo. */
+function fundYieldOf(row: MarketRow, type: FundType | null) {
   const target = targetOf(type);
   const dividends = row.values.dividend_yield ? round2(row.values.dividend_yield * row.price) : null;
-  let yieldGap: PageReferenceGap | null = null;
-  if (!target) yieldGap = "unknown_fund_type";
-  else if (!dividends) yieldGap = "no_dividends";
-  const fundYield = { value: target && dividends ? round2(dividends / (target.percent / 100)) : null, gap: yieldGap, dividends_12m: dividends, target };
+  let gap: PageReferenceGap | null = null;
+  if (!target) gap = "unknown_fund_type";
+  else if (!dividends) gap = "no_dividends";
+  const value = target && dividends ? round2(dividends / (target.percent / 100)) : null;
+  return { value, gap, dividends_12m: dividends, target };
+}
+
+function fundReferences(row: MarketRow, request: Request): MarketReferences {
+  const type = row.sector ? (TYPE_BY_SECTOR[row.sector] ?? null) : null;
+  const nav = navOf(row);
+  const fundYield = fundYieldOf(row, type);
   const assetId = heldAssetId(row.symbol);
   return {
     symbol: row.symbol,
@@ -169,7 +182,7 @@ function fundReferences(row: MarketRow, request: Request): MarketReferences {
     in_portfolio: assetId !== null,
     asset_id: assetId,
     // O FII da carteira falsa tem teto pelo VP (em "Todas", o teto é de cada carteira: nenhum).
-    ceiling: assetId && !inAll(request) ? { method: "nav", value: nav.value, unavailable_reason: nav.gap === null ? null : "no_fundamentals" } : null,
+    ceiling: assetId && !inAll(request) ? { method: "nav", value: nav.value, unavailable_reason: navCeilingReason(nav.gap) } : null,
     stock: null,
     fund: {
       fund_type: type,
