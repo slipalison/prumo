@@ -426,13 +426,23 @@ impl Book {
         members.peek().is_some() && members.all(|h| h.excluded)
     }
 
-    /// Por que a busca não chegou, olhando o maior aporte.
+    /// O capital de renda de quem só tem gente de fora do motor (no objetivo
+    /// de renda, quem não paga provento): `no_yield`, antes de olhar a meta.
+    /// Nem com a renda de hoje já cobrindo a meta o caminho vira "já chegou",
+    /// porque ele não é um caminho de renda. `None` no resto.
+    fn buys_no_income(&self, strategy: &Strategy) -> Option<Capital> {
+        self.only_excluded_would_receive(strategy).then(|| Capital {
+            unallocated: self.desired(strategy, MAX_CAPITAL).unallocated.round_dp(2),
+            ..Capital::found(Err(NoCapital::NoYield))
+        })
+    }
+
+    /// Por que a busca não chegou, olhando o maior aporte (quem só tem gente
+    /// de fora do motor já saiu antes, em [`Book::buys_no_income`]).
     fn why_not(&self, strategy: &Strategy, basis: Basis) -> (NoCapital, Decimal) {
         let d = self.desired(strategy, MAX_CAPITAL);
         let given: Decimal = d.per_holding.iter().copied().sum();
-        let reason = if given <= Decimal::ZERO && self.only_excluded_would_receive(strategy) {
-            NoCapital::NoYield
-        } else if given <= Decimal::ZERO {
+        let reason = if given <= Decimal::ZERO {
             NoCapital::NothingToBuy
         } else if self.income_added(&d.per_holding, basis) <= Decimal::ZERO {
             NoCapital::NoYield
@@ -449,6 +459,9 @@ impl Book {
         target: Decimal,
         basis: Basis,
     ) -> Capital {
+        if let Some(none) = self.buys_no_income(strategy) {
+            return none;
+        }
         let start = self.capacity(basis);
         let reach =
             |x: Decimal| start + self.income_added(&self.desired(strategy, x).per_holding, basis);
@@ -466,6 +479,9 @@ impl Book {
 
     /// O capital para o **piso** (todo mês) chegar a `target`.
     pub fn capital_for_floor(&self, strategy: &Strategy, target: Decimal, basis: Basis) -> Capital {
+        if let Some(none) = self.buys_no_income(strategy) {
+            return none;
+        }
         let income = *self.months(basis);
         let floor_after = |x: Decimal| {
             let add = self.calendar_added(&self.desired(strategy, x).per_holding, basis);

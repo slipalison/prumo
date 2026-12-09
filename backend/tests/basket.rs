@@ -484,8 +484,9 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
     informs_only(&reply.text);
     let body = &reply.body;
-    // A ordem padrão é a da regra: os membros pela posição, depois o resto
-    // pelo ticker (a `ruleOrder` do front, agora no servidor).
+    // A ordem padrão é a da regra: os membros pela posição, depois os de
+    // fora pela ordem fixa da caminhada (aderência primeiro: FFFF11 só tem
+    // "Sim", GGGG11 nenhuma resposta, EEEE11 só "Não"), e não pelo ticker.
     let ranked: Vec<u64> = body["rows"]
         .as_array()
         .unwrap()
@@ -494,9 +495,7 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
         .collect();
     assert_eq!(ranked, vec![1, 2, 3, 4, 5], "{body}");
     let rest: Vec<String> = symbols(&body["rows"]).split_off(5);
-    let mut sorted = rest.clone();
-    sorted.sort();
-    assert_eq!(rest, sorted, "o resto pelo ticker");
+    assert_eq!(rest, ["FFFF11", "GGGG11", "EEEE11"], "{body}");
     assert_eq!(body["total"], 8);
     assert_eq!(body["matched"], 8);
     assert_eq!(body["settings"]["basket_size"], 5);
@@ -620,6 +619,16 @@ async fn the_ruler_filters(app: &TestApp, whole: &Value) {
     assert_eq!(facets["in_portfolio"], 1);
     assert_eq!(facets["without_no"], count(&without_no));
     assert_eq!(facets["paying"], count(&paying));
+    // O que `answers=without_no` tira: só EEEE11 (só "Não", e paga); todo
+    // fundo tem régua.
+    assert_eq!(
+        facets["answers_out"],
+        json!({ "with_no": 1, "no_criteria": 0 })
+    );
+    assert_eq!(
+        facets["answers_out_paying"],
+        json!({ "with_no": 1, "no_criteria": 0 })
+    );
     assert_eq!(
         facets["reasons"],
         json!([{ "key": "insufficient_data", "count": 1 },
@@ -1040,6 +1049,12 @@ async fn the_basket_settings(db: &Database, dir: &tempfile_dir::Dir) {
         json!({ "code": "segment_full", "segment": "Papel · Recebiveis" })
     );
     assert_eq!(row(rows, "CCCC11")["selected"], true);
+    // A ordem da regra: os membros pela posição, depois o pulado, depois os
+    // de fora (cada grupo pela ordem fixa da caminhada).
+    assert_eq!(
+        symbols(rows),
+        ["KNRI11", "AAAA11", "DDDD11", "CCCC11", "BBBB11", "FFFF11", "GGGG11", "EEEE11"]
+    );
     // A regra "só para ver": a consulta monta a cesta sem gravar.
     let preview = get(
         &app.router,

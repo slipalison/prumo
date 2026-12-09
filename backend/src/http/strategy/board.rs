@@ -624,10 +624,17 @@ impl PathSim {
         )
     }
 
-    fn required_dto(&self, months: u32) -> RequiredDto {
+    /// O aporte para o prazo nas duas leituras da meta. O caminho que não
+    /// compra renda (capital `no_yield`) fica sem conta pelo mesmo motivo,
+    /// também com a meta já coberta pela previsão: ele não é caminho de renda.
+    fn required_dto(&self, months: u32, capital: Option<Reason>) -> RequiredDto {
+        let one = |basis| match capital {
+            Some(Reason::NoYield) => Err(NoContribution::NoYield),
+            _ => self.required(basis, months),
+        };
         RequiredDto {
-            today: self.required(TargetBasis::Today, months).into(),
-            nominal: self.required(TargetBasis::Nominal, months).into(),
+            today: one(TargetBasis::Today).into(),
+            nominal: one(TargetBasis::Nominal).into(),
         }
     }
 
@@ -970,7 +977,9 @@ impl Context<'_> {
         let y_12m = self.path_yield(&strategy, x_12m, Basis::Recent);
         // Sem rendimento na renda, o prazo não anda; o aporte para o prazo
         // ainda sai, com o motivo (`no_yield`). A meta já alcançada nessa base
-        // tem prazo (já chega) e curva em qualquer caminho, rendendo ou não.
+        // (`already_there`) tem prazo (já chega) e curva, rendendo ou não; o
+        // caminho que só teria quem não paga provento nunca é `already_there`
+        // (é `no_yield`, coberta a meta ou não).
         let there = |reason: Option<Reason>| reason == Some(Reason::AlreadyThere);
         let (there_now, there_12m) = (there(capital.reason), there(capital.reason_12m));
         let yields = |y: Option<Decimal>, there: bool| {
@@ -1000,12 +1009,13 @@ impl Context<'_> {
             .as_ref()
             .filter(|_| yields(y_12m, there_12m))
             .map(|s| s.eta_dto(self.today));
-        let required = |s: &Option<PathSim>| {
+        let required = |s: &Option<PathSim>, reason: Option<Reason>| {
             s.as_ref()
                 .zip(self.deadline)
-                .map(|(s, months)| s.required_dto(months))
+                .map(|(s, months)| s.required_dto(months, reason))
         };
-        let required_now = required(&sim);
+        let required_now = required(&sim, capital.reason);
+        let required_12m = required(&sim_12m, capital.reason_12m);
         let headline = (!not_this).then(|| {
             self.headline_of(&capital, sim.as_ref(), eta.is_some(), required_now.as_ref())
         });
@@ -1030,7 +1040,7 @@ impl Context<'_> {
             eta,
             eta_12m,
             required_contribution: required_now,
-            required_contribution_12m: required(&sim_12m),
+            required_contribution_12m: required_12m,
             goal_effect_once: goal_effect(self.loaded, &strategy, &once, plan.unallocated),
             goal_effect_path: path
                 .as_ref()

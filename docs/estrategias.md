@@ -99,8 +99,11 @@ nenhum Não, e mantém sempre à vista os membros e os ativos da carteira, mesmo
 com um Não (a tela marca "tem ao menos um Não", nunca "nota negativa": um Não
 vale −1 e sozinho não deixa a nota negativa). "Pagam proventos"
 (`payer=paying`) segue a regra de quem paga, sem exceção. As contagens
-(`facets`) são sempre da classe inteira: nada some sem contagem. A ordem padrão
-é a da regra: os membros pela posição na caminhada, depois o resto pelo ticker.
+(`facets`) são sempre da classe inteira: nada some sem contagem; o que "Sem
+nenhum Não" tira vem separado entre quem tem algum Não e quem não tem régua
+(`answers_out`, e `answers_out_paying` só entre os que pagam). A ordem padrão é
+a da regra: os membros pela posição na caminhada, depois os elegíveis que
+sobraram, os pulados e os de fora, cada grupo pela ordem fixa abaixo.
 
 **A ordem**, fixa e visível: aderência ↓, cobertura ↓, na carteira antes,
 liquidez ↓ (sem dado no fim), ticker ↑. A caminhada desce essa ordem e pega
@@ -394,6 +397,10 @@ dinheiro novo no balanceado) usa o mesmo `Book`. Consequências:
 - Renda Fixa sem renda por cota não paga. O direcionado a ela não compra nada,
   vem com o motivo `no_yield` no capital e o aviso `class_blocked` com
   `excluded` no plano (`BlockReason::Excluded`): a classe não paga provento.
+  Vale também com a meta já coberta pela previsão: o caminho só com quem não
+  paga sai `no_yield` antes de olhar a meta (`Book::buys_no_income`), nunca
+  `already_there`, nos dois modos e nas duas bases, sem prazo, curva nem
+  aporte para o prazo.
 - O balanceado não completa a Renda Fixa: o caminho inteiro pode afastar da
   meta da carteira, e o efeito na meta diz isso.
 - As fontes de renda listam todos os ativos da carteira com `payer`; os que não
@@ -487,12 +494,15 @@ capital, o aporte para o prazo e o prazo com o dinheiro novo rendendo 4, 6, 8,
 10 e 12% ao ano, mais uma linha por caminho com os números dele; no valor e na
 classe, a rentabilidade real de 0 a 8% e a premissa.
 
-**Meta já coberta pela previsão.** Com a capacidade na meta, todo caminho tem
-capital 0 com o motivo `already_there`, o prazo `reached` nas duas leituras e
-a curva desde o mês de hoje, inclusive no caminho que não rende (renda fixa sem
-cupom, cripto): quem já está na meta não precisa render para estar lá. Não há
-faixa no mês a mês nem `goal_effect_path` (x = 0); o quadro mostra o efeito de
-um aporte (`goal_effect_once`). O "e se" fica sem capital em toda taxa.
+**Meta já coberta pela previsão.** Com a capacidade na meta, todo caminho de
+renda tem capital 0 com o motivo `already_there`, o prazo `reached` nas duas
+leituras e a curva desde o mês de hoje, mesmo rendendo pouco: quem já está na
+meta não precisa render para estar lá. O caminho só com quem não paga provento
+(renda fixa sem cupom, cripto) não é caminho de renda e continua `no_yield`,
+como com a meta descoberta (§ "Objetivo de renda: quem não paga fica fora dos
+caminhos"). Não há faixa no mês a mês nem `goal_effect_path` (x = 0); o quadro
+mostra o efeito de um aporte (`goal_effect_once`). O "e se" fica sem capital em
+toda taxa.
 
 **O mesmo valor em cada caminho.** `POST /plans/paths` devolve, numa chamada,
 o plano de cada caminho para o mesmo valor, com o efeito na meta da carteira e

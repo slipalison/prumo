@@ -100,11 +100,13 @@ impl BasketEntryDto {
                     total: b.rows.len(),
                     eligible: b.rows.len() - excluded,
                     incomplete: b.basket.incomplete,
+                    // Na ordem da caminhada, que abre a ordem da regra.
                     members: b
                         .basket
                         .members
                         .iter()
-                        .map(|i| CandidateDto::of(b, *i))
+                        .enumerate()
+                        .map(|(position, i)| CandidateDto::of(b, *i, position))
                         .collect(),
                 }
             })

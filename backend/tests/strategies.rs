@@ -408,8 +408,10 @@ async fn curves_and_what_if(db: &Database, dir: &tempfile_dir::Dir) {
 
 /// A meta de renda que a carteira de hoje já paga pela média de até 5 anos
 /// (I0 = 23,75 contra a meta de 20), com um ETF que nunca distribuiu: capital
-/// zero em todo caminho (`already_there`), prazo "já chega" e curva também no
-/// caminho que não rende, e o ETF conta zero com a marca própria.
+/// zero (`already_there`), prazo "já chega" e curva em todo caminho que
+/// compra renda; o direcionado à renda fixa, onde ninguém paga provento,
+/// continua fora dos caminhos de renda (`no_yield`, como com a meta
+/// descoberta); e o ETF conta zero com a marca própria.
 async fn already_reached_by_the_average(db: &Database, dir: &tempfile_dir::Dir) {
     let (app, id) = portfolio(db, dir, "estrategias-atingida@prumo.test").await;
     db.store
@@ -447,17 +449,49 @@ async fn already_reached_by_the_average(db: &Database, dir: &tempfile_dir::Dir) 
     assert_eq!(body["capacity"]["missing"], 0.0);
     assert_eq!(body["capacity"]["never_paid"], json!(["IMAB11"]));
     assert_eq!(body["capacity"]["insufficient_history"], json!([]));
+    let fixed = entry(body, "directed", Some("fixed_income"));
     for e in body["strategies"].as_array().unwrap() {
+        if e == fixed {
+            continue;
+        }
         assert_eq!(e["capital"]["capital"], 0.0, "{e}");
         assert_eq!(e["capital"]["reason"], "already_there", "{e}");
         assert_eq!(e["eta"]["base"]["today"]["state"], "reached", "{e}");
         assert!(e["goal_effect_path"].is_null(), "{e}");
         assert!(!e["curve"].as_array().unwrap().is_empty(), "{e}");
     }
-    // A renda fixa não rende, mas a meta já chegou: prazo e curva também ali.
-    let fixed = entry(body, "directed", Some("fixed_income"));
+    let reits = entry(body, "directed", Some("br_reits"));
+    assert_eq!(reits["capital"]["capital"], 0.0, "{reits}");
+    assert_eq!(reits["capital"]["reason"], "already_there", "{reits}");
+    // Na renda fixa ninguém paga provento (o Tesouro Selic não tem renda por
+    // cota, o IMAB11 nunca distribuiu): a previsão cobrir a meta não faz dele
+    // um caminho de renda. Sai como sai com a meta descoberta: sem capital,
+    // `no_yield` nas duas bases e nos dois modos, o aviso da classe fora, sem
+    // prazo, curva nem aporte para o prazo.
+    assert_eq!(fixed["capital"]["capital"], Value::Null, "{fixed}");
+    assert_eq!(fixed["capital"]["reason"], "no_yield", "{fixed}");
+    assert_eq!(fixed["capital"]["capital_12m"], Value::Null, "{fixed}");
+    assert_eq!(fixed["capital"]["reason_12m"], "no_yield", "{fixed}");
+    assert_eq!(fixed["capital_other_mode"]["reason"], "no_yield", "{fixed}");
+    assert!(
+        fixed["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["code"] == "class_blocked"
+                && n["asset_class"] == "fixed_income"
+                && n["reason"] == "excluded"),
+        "{fixed}"
+    );
     assert_eq!(fixed["net_yield_percent"], 0.0);
-    assert_eq!(fixed["curve"][0]["base_today"], 23.75);
+    assert!(fixed["eta"].is_null(), "{fixed}");
+    assert_eq!(fixed["curve"], json!([]));
+    let required = &fixed["required_contribution"]["today"];
+    assert!(required["amount"].is_null(), "{fixed}");
+    assert_eq!(required["reason"], "no_yield", "{fixed}");
+    assert!(fixed["headline"]["capital"].is_null(), "{fixed}");
+    assert!(fixed["headline"]["time"].is_null(), "{fixed}");
+    assert!(fixed["headline"]["deadline_monthly"].is_null(), "{fixed}");
     let etf = body["assets"]
         .as_array()
         .unwrap()

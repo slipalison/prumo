@@ -24,7 +24,7 @@ use crate::domain::ceiling::Ceiling;
 use crate::domain::market::{Kind, ScreenRow, Universe};
 use crate::domain::questionnaire::EtfType;
 use crate::domain::strategy::basket::{
-    b3_issuer, select, Basket, Candidate, CeilingCheck, Settings, Status,
+    b3_issuer, rule_positions, select, Basket, Candidate, CeilingCheck, Settings, Status,
 };
 use crate::domain::strategy::yields::ScenarioIncome;
 use crate::domain::strategy::{payer, AssetYield, BasketMix, Book, ClassShare};
@@ -114,6 +114,13 @@ impl ClassBasket {
 
     pub fn status(&self, index: usize) -> &Status {
         &self.basket.statuses[index]
+    }
+
+    /// A posição de cada linha (na ordem de `rows`) na ordem da regra
+    /// ([`rule_positions`]): membros, elegíveis que sobraram, pulados, de fora.
+    pub fn rule_positions(&self) -> Vec<usize> {
+        let candidates: Vec<&Candidate> = self.rows.iter().map(|r| &r.candidate).collect();
+        rule_positions(&candidates, &self.basket)
     }
 }
 

@@ -22,6 +22,7 @@
 //! Regra pura: sem banco, sem rede. Nada aqui é "o melhor": é a régua da
 //! pessoa aplicada ao dado público, para ela estudar.
 
+use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -539,6 +540,31 @@ pub fn select(candidates: &[Candidate], settings: &Settings, income_objective: b
         statuses,
         members,
     }
+}
+
+/// A ordem da regra na régua inteira da classe: os membros pela posição na
+/// caminhada; depois os elegíveis que sobraram quando a cesta encheu
+/// (`Beyond`), os pulados e os de fora, cada grupo pela ordem fixa
+/// ([`order`]). Devolve a posição (0, 1, …) de cada candidato, na ordem de
+/// entrada (a de `basket.statuses`).
+pub fn rule_positions<C: Borrow<Candidate>>(candidates: &[C], basket: &Basket) -> Vec<usize> {
+    let group = |i: usize| match &basket.statuses[i] {
+        Status::Selected { rank } => (0, *rank),
+        Status::Beyond => (1, 0),
+        Status::Skipped(_) => (2, 0),
+        Status::Excluded(_) => (3, 0),
+    };
+    let mut walk: Vec<usize> = (0..candidates.len()).collect();
+    walk.sort_by(|a, b| {
+        group(*a)
+            .cmp(&group(*b))
+            .then_with(|| order(candidates[*a].borrow(), candidates[*b].borrow()))
+    });
+    let mut positions = vec![0; candidates.len()];
+    for (position, i) in walk.into_iter().enumerate() {
+        positions[i] = position;
+    }
+    positions
 }
 
 /// O emissor de um papel da B3: os quatro primeiros caracteres do ticker (ON,
