@@ -783,7 +783,7 @@ impl<'a> Evaluator<'a> {
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
         if self.entries.is_none() {
             let ledger = self.state.store.income_ledger(&self.scope).await?;
-            self.entries = Some(ledger.iter().map(IncomeEvent::entry).collect());
+            self.entries = Some(ledger.iter().filter_map(IncomeEvent::entry).collect());
         }
         Ok(self.entries.as_deref().unwrap_or(&[]))
     }

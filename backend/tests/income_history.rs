@@ -146,6 +146,12 @@ async fn income_history_and_heatmap() {
         json!({ "asset_id": knri, "kind": "reit_income", "ex_date": "2026-02-02", "pay_date": "2026-02-13", "amount_per_unit": 1, "quantity": 10 }),
     )
     .await;
+    // Amortização em fevereiro: devolve capital, fica fora das somas.
+    income(
+        router,
+        json!({ "asset_id": knri, "kind": "amortization", "ex_date": "2026-02-16", "pay_date": "2026-02-20", "amount_per_unit": 5, "quantity": 10 }),
+    )
+    .await;
     // JCP de 2026: 17,5% retidos (50 bruto, 41,25 líquido); data com 19/02.
     income(
         router,

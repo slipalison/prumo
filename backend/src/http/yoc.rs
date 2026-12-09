@@ -178,7 +178,7 @@ pub async fn show(
 ) -> ApiResult<Json<YieldReportDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let ledger = state.store.income_ledger(&scope).await?;
-    let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
+    let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
     let summary = summarize(&entries, today);
     let view = service::portfolio(&state.store, user.id, &scope).await?;
     let estimate = state

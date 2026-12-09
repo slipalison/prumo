@@ -15,6 +15,13 @@ import { useIsAllScope, usePortfolioName, useShowsPortfolioOfItems } from "../..
 
 const payer = (event: IncomeEvent) => event.symbol ?? event.display_name;
 
+/**
+ * O tipo do provento na linha. Amortização devolve capital: fica no livro, fora
+ * de toda soma de renda recebida, e a linha diz isso.
+ */
+const kindLabel = (event: IncomeEvent) =>
+  event.kind === "amortization" ? `${KIND_LABEL.amortization} (devolução de capital)` : KIND_LABEL[event.kind];
+
 /** Em "Todas" com várias carteiras, a carteira do provento depois do tipo. */
 function usePortfolioSuffix(): (event: IncomeEvent) => string {
   const shows = useShowsPortfolioOfItems();
@@ -70,7 +77,7 @@ export function UpcomingList({
             <strong>{payer(event)}</strong>
             <span className="muted">
               {" "}
-              · {KIND_LABEL[event.kind]}
+              · {kindLabel(event)}
               {suffix(event)}
             </span>
             <AutoTag event={event} />
@@ -130,7 +137,7 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
               <strong>{payer(event)}</strong>
               <span className="muted">
                 {" "}
-                · {KIND_LABEL[event.kind]}
+                · {kindLabel(event)}
                 {suffix(event)}
                 {event.withholding > 0 && ` · IR ${money.brl(event.withholding)}`}
               </span>

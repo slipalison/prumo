@@ -958,8 +958,35 @@ async fn income_goal_crud_and_progress(env: &Env, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(next.status, StatusCode::CREATED, "{}", next.text);
     assert_eq!(next.body["missing"], 10.0);
+    // Amortização devolve capital, não é renda (decisão do dono, 2026-12-08):
+    // fica no livro e fora do recebido. Contada, os 360 dela levariam o mês a
+    // 60 e conquistariam o degrau de 40.
+    let amortization = post(
+        &me.router,
+        "/api/v1/income",
+        json!({ "asset_id": asset, "kind": "amortization", "pay_date": days_from_today(-35), "amount_per_unit": 36, "quantity": 10 }),
+    )
+    .await;
+    assert_eq!(
+        amortization.status,
+        StatusCode::CREATED,
+        "{}",
+        amortization.text
+    );
+    let listed = get(&me.router, "/api/v1/income").await;
+    assert!(listed.text.contains("\"amortization\""), "{}", listed.text);
+    let still = get(&me.router, "/api/v1/objectives").await;
+    let open = find(
+        &still.body["objectives"],
+        "id",
+        next.body["id"].as_str().unwrap(),
+    );
+    assert_eq!(open["missing"], 10.0, "{open}");
+    assert_eq!(open["status"], "active", "{open}");
     let summary = get(&me.router, "/api/v1/income/summary").await;
     assert_eq!(summary.body["goal"]["target"], 40.0);
+    assert_eq!(summary.body["goal"]["current_monthly"], 30.0);
+    assert_eq!(money(&summary.body["total_12m"]), dec!(360.00));
     let steps = summary.body["goal_steps"].as_array().unwrap();
     assert_eq!(steps.len(), 2);
     assert_eq!(steps[0]["target"], 25.0);
