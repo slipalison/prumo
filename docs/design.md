@@ -1469,6 +1469,49 @@ pela busca de ticker, pelo rastreador e pelos seguidos
 - R$ passa por `useMoney()` em tudo: tabelas, resumo, faixa de números e
   leitor de tela (o campo de filtro mostra o que a pessoa digitou).
 
+### 5.4 Página do ativo › Seus critérios: responder fora da carteira
+
+O painel "Seus critérios" da Página do ativo (B3 e papel dos EUA) lê só
+`GET /market/assets/{símbolo}/answers` (`features/answers/`). Texto em
+`answersStory.ts`; o fluxo de gravar, desfazer e refazer em `useAnswerFlow.ts`.
+
+- **Fora da carteira** (seguido ou na lista de estudo): título-conclusão
+  ("5 de 8 perguntas respondidas (3 por você, 2 pelo dado): 4 sim e 1 não."), a
+  régua de traços com a nota até agora e a parte calculável, o aviso de quem
+  está fora da carteira, o aviso do lote do assistente quando houver, o filtro
+  "Todas · N | Faltam · M" (lembrado) e a lista. Cada pergunta é uma linha com
+  o par Sim/Não à esquerda (132 px; tocar o ativo limpa) e, à direita, o
+  enunciado e o rastro: "Sua resposta · via MCP · Claude · 09/12 18:36 ·
+  Desfazer", o motivo do assistente entre aspas, a linha do dado ("Pelo dado:
+  Sim — ROE médio…" ou "Só você responde.") e a divergência com "Usar o dado".
+  Grava no toque; o anel "Gravando…" só aparece depois de 300 ms; a falha fica
+  na linha com "Tentar de novo"; o Desfazer de uma resposta vira "Desfeito ·
+  Refazer" ali mesmo. Duas colunas a partir de 30 rem por coluna.
+- **Responder segue o ativo**: a primeira resposta de um ativo não seguido o
+  segue, com o aviso e o toast ("ALFA4 entrou nos seus seguidos."). Deixar de seguir com
+  respostas diz que elas ficam guardadas.
+- **Histórico** ("Mudanças nas suas respostas · N"): por lote, com hora, origem
+  (na tela, via MCP e o nome), "na carteira" quando foi lá, a contagem e
+  "Desfazer as N" ou "Refazer"; cada mudança "“enunciado”: antes → **depois**".
+  Limpar tudo pede confirmação na própria linha.
+- **Lote do assistente**: aviso em superfície tingida de informação com ícone de
+  histórico, "O assistente respondeu N perguntas de X em … via MCP · Claude" e
+  "Desfazer as N" (botão neutro). As linhas do lote piscam uma vez por sessão
+  (opacidade, 1,6 s, nunca com menos movimento). Desfeito, o aviso diz o que
+  voltou e oferece "Refazer".
+- **Na carteira**: o painel diz que as respostas moram na aba Nota (link
+  "Abrir na aba Nota") e repete ali o aviso do lote e o histórico. Na aba Nota
+  da folha, cada resposta do assistente leva a etiqueta "via MCP · nome" e o
+  aviso do lote fica sobre o checklist; o Desfazer espera enquanto houver
+  resposta mudada no rascunho ("Salve ou desfaça as respostas mudadas antes de
+  desfazer as do assistente.").
+- **Coluna Questionário** em Seguidos e na lista de estudo dos EUA: "5 de 8" com
+  barra fina neutra (link para a Página do ativo) e o detalhe embaixo ("via MCP
+  09/12", "nenhuma resposta"); na carteira, "na carteira: aba Nota".
+- **Cadastrar leva as respostas**: em Adicionar ativo, com respostas de estudo
+  do símbolo digitado, o interruptor "Levar as minhas N respostas do
+  questionário" (ligado) manda `bring_study_answers`; o toast diz quantas foram.
+
 ### 5. Análise (tela de topo) e suas regras (seção de Ajustes)
 
 A Análise (`#/analise`) fica na barra principal, entre Desempenho e Ajustes. Ela
@@ -3286,6 +3329,48 @@ exemplo do resumo, e ali cada `R$` vira `R$ ••••`, inclusive para o leit
 tela. O olho **não** muda o que o servidor envia: isso é "Sem valores no
 resumo".
 
+### 11.1 Ajustes › Assistentes de IA
+
+Página `#/ajustes/assistentes` (`features/assistants/`), com nome na navegação
+de Ajustes logo depois de Alertas. Texto em `assistantsStory.ts`; os passos de
+cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
+(`server.url`); o front nunca o escreve (o repositório é público).
+
+- **Cabeçalho**: "Assistentes de IA" com o ⓘ do que é MCP e o resumo em uma
+  frase pelo estado ("Nenhum assistente pode entrar agora: o acesso está
+  desligado." / "2 assistentes já entraram (Claude e ChatGPT); 5 respostas via
+  MCP nos últimos 7 dias.").
+- **Acesso**: o estado em palavra com um ponto (cheio e verde ligado, anel
+  vazado desligado) e um botão só ao lado: "Ligar o acesso dos assistentes"
+  (o único primário da tela) ou "Desligar o acesso" (neutro). Desligar não pede
+  confirmação: a linha vira "Desligado agora. Desfazer". O endereço em fonte de
+  código, selecionável num toque, com "Copiar endereço" (a confirmação aparece
+  no botão e é anunciada: "Endereço copiado."). Embaixo, "Assistentes que já
+  entraram" (`DataTable`: nome informado pelo assistente, primeira vez, último
+  uso, respostas, Bloquear/Desbloquear em texto neutro). Sem o MCP no servidor,
+  o painel mostra os três passos de quem administra com as variáveis que faltam
+  e nenhum botão.
+- **Como conectar**: uma aba com nome por cliente (Claude, Claude Code,
+  ChatGPT, Codex, Copilot (VS Code), Gemini CLI, OpenCode, Outro cliente; a
+  escolha é lembrada), passos numerados e, quando há, o trecho de configuração
+  com o endereço já dentro e "Copiar" no cabeçalho do bloco. Uma chave por
+  linha; o bloco quebra em vez de rolar de lado. Os clientes que só entram com
+  token de serviço (agente do Copilot no github.com, API Responses, Gemini
+  Enterprise) ficam nomeados como próxima etapa.
+- **O que o assistente pode e não pode fazer**: duas listas com título e
+  marcador neutro (✓ e ✕ no tom atenuado; o título diz qual é qual). Pela
+  decisão do dono, ele também responde ativos da carteira (e isso muda a nota do
+  aporte). O rodapé diz para onde vai o que ele lê e o limite de gravações por
+  minuto (do servidor).
+- **Atividade**: título-conclusão pela visão ("5 respostas via MCP nos últimos 7
+  dias, em 2 ativos"), "Respostas | Todos os acessos" (lembrado) e o período em
+  chips com a conta ("7 dias · 5"). Respostas: os lotes com o desenho do
+  histórico da Página do ativo, o ativo como link e "Desfazer as N"/"Refazer".
+  Acessos: tabela com quando, assistente, o que fez (frase pela ferramenta; a
+  desconhecida aparece pelo nome) e o resultado, com ícone e palavra na recusa,
+  nunca vermelho.
+- **Como desconectar**: quatro passos à vista no fim da página.
+
 ### 12. Ajustes › Proventos automáticos
 
 Página de Ajustes, `#/ajustes/proventos-automaticos` (uma linha em `NAV_AREAS`).
@@ -3785,3 +3870,21 @@ Estratégias e a página nova **Planejar › Cesta** (brief de UX do Planejar).
 | "Escolher" vira um botão neutro (`btn--ghost`). | O dourado fica só para o dinheiro e para a ação principal. |
 | No objetivo de renda, quem não paga sai dos caminhos. O aviso diz "fica fora dos caminhos deste objetivo de renda", e "De onde vem o rendimento" põe esses ativos num grupo com nome, contagem e "ver". O grupo segue o `payer` do servidor. O direcionado à Renda Fixa diz "a classe não paga proventos". | Nada some sem nome. O grupo fecha a conta da tabela. |
 | No objetivo de valor numa classe, o título diz que o capital "vai de A a B nos caminhos que somam", nunca "em qualquer caminho". | Cada caminho pede um capital. A frase antiga afirmava um número único que não existia. |
+
+### 2026-12-09 — frente mcp-front
+
+Responder o questionário fora da carteira, o lote do assistente e Ajustes ›
+Assistentes de IA (`ativo/designer.md` § 3 e `ativo/design-engineer.md` § 7).
+
+| Decisão | Motivo |
+|---|---|
+| O Sim escolhido no escuro usa `--text` sobre o botão neutro (era `--gold-ink`, 1,79:1); o par entra no teste de contraste. | O dourado escuro sobre a superfície neutra do botão some no tema escuro. |
+| Pergunta é linha, não cartão: o par Sim/Não à esquerda, o rastro em partes que não quebram no meio ("·" em `::after`). | Oito cartões seriam caixa dentro de caixa; o rastro quebrado com "·" no começo da linha lia como item novo. |
+| "Gravando…" só depois de 300 ms, na linha; a falha fica na linha com "Tentar de novo"; o Desfazer vira "Desfeito · Refazer" ali. | Gravar costuma levar menos que isso: um anel a cada toque piscaria. O retorno fica onde o olho está. |
+| O lote do assistente é um aviso tingido de informação, com um único piscar das linhas por sessão (opacidade, 1,6 s, desligado com menos movimento). | Mostra o que mudou sem cor de alerta; repetido a cada visita, viraria ruído. |
+| "Respondida agora" no filtro Faltam: a pergunta respondida fica até trocar o filtro. | Sumir no toque tiraria a linha de baixo do dedo e o Desfazer junto. |
+| Copiar confirma no próprio botão e anuncia por região viva (`CopyButton` com `announce`); `CopyButton` e `SheetTabs` saem de `features/` para `components/`. | Toast para um copiar é ruído; as duas peças agora servem a mais de uma tela. |
+| `--font-mono` nos tokens para o endereço e os trechos; os trechos quebram (`pre-wrap`) em vez de rolar. | Endereço e configuração se copiam ao pé da letra; rolagem lateral esconde a parte que muda. |
+| Assistentes de IA: desligar não pede confirmação e traz o Desfazer na linha; bloquear é texto neutro; recusa tem ícone e palavra, sem vermelho. | Desligar é proteção e volta; vermelho diria erro de quem lê. |
+| O filtro "Todas | Faltam" fica no tamanho dele (`justify-self: start`). | Na grade do painel, o `fieldset` esticava até a borda e virava uma barra vazia. |
+
