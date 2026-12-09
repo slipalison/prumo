@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from "react";
 import type { CandidatesPage } from "../../api/basketTypes";
-import { CountUp } from "../../components/CountUp";
 import { IconCheck, IconSearch } from "../../components/icons";
 import { Segmented } from "../../components/Segmented";
 import { exclusionLabel } from "./basketStory";
@@ -79,7 +78,7 @@ export function RulerFilterBar({ page, state, income }: Readonly<Props>) {
   );
 }
 
-/** A frase de quantos ficaram fora, com o número que muda contando, e o link que desfaz. */
+/** A frase de quantos ficaram fora, com o número em destaque, e o link que desfaz. */
 export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>) {
   if (!page) return <p className="ruler-status-line" aria-live="polite" />;
   const status = rulerStatus(page, state.filter, state.isDefault, state.filter.reason ? exclusionLabel(state.filter.reason) : null);
@@ -91,9 +90,7 @@ export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>
       <p className="ruler-status-line" aria-live="polite">
         {Number.isFinite(number) && lead !== "" ? (
           <>
-            <strong className="ruler-status-line__number">
-              <CountUp value={number} format={(n) => String(Math.round(n))} />
-            </strong>{" "}
+            <strong className="ruler-status-line__number">{lead}</strong>{" "}
             {rest.join(" ")}
           </>
         ) : (

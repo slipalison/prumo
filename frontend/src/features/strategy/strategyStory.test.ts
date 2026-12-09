@@ -12,7 +12,10 @@ import {
   samePathDistance,
   samePathsTitle,
   backLine,
+  boardSubtitle,
   boardTitle,
+  notPayingBuy,
+  notPayingLine,
   contributionStrategyLine,
   defaultShares,
   directedLine,
@@ -405,5 +408,42 @@ describe("as marcas do imposto do ETF da B3", () => {
     expect(markTone({ code: "etf_tax_by_duration" })).toBe("info");
     expect(markText({ code: "tax_not_deducted" }, money)).toBe("IR da declaração não descontado");
     expect(markText({ code: "no_source_history" }, money)).toBe("Sem histórico de proventos na fonte");
+  });
+});
+
+describe("objetivo de renda só com quem paga e valor numa classe (2026-12-09)", () => {
+  it("decisão 3: na renda, quem parou ou nunca pagou fica fora dos caminhos; fora da renda, conta zero", () => {
+    const notice = { code: "stopped" as const, symbols: ["XPTO3"] };
+    const base = { missing: 0, missing_12m: null };
+    expect(noticeText(notice, { ...base, kind: "monthly_income" }, money)).toBe("1 ativo não pagou nada em 12 meses e fica fora dos caminhos deste objetivo de renda: XPTO3.");
+    expect(noticeText(notice, { ...base, kind: "net_worth" }, money)).toBe("1 ativo não pagou nada em 12 meses e conta zero: XPTO3.");
+    expect(noticeText({ code: "never_paid", symbols: ["A11", "B11"] }, { ...base, kind: "monthly_income" }, money)).toBe(
+      "2 ativos não pagaram provento nenhum no histórico e ficam fora dos caminhos deste objetivo de renda: A11 e B11.",
+    );
+  });
+
+  it("decisão 3: quem não paga vai para o grupo com nome e contagem; o novo que já paga fica", () => {
+    expect(notPayingBuy({ marks: [{ code: "stopped" }], paths: ["balanced"] })).toBe(true);
+    expect(notPayingBuy({ marks: [{ code: "never_paid" }], paths: [] })).toBe(true);
+    expect(notPayingBuy({ marks: [], paths: [] })).toBe(true);
+    expect(notPayingBuy({ marks: [{ code: "insufficient_history" }], paths: [] })).toBe(false);
+    expect(notPayingBuy({ marks: [{ code: "cut", value: 47 }], paths: ["balanced"] })).toBe(false);
+    expect(notPayingLine([{ symbol: "XPTO3" }])).toBe("Não paga proventos, fora dos caminhos deste objetivo de renda: 1 (XPTO3)");
+    expect(notPayingLine([{ symbol: "A11" }, { symbol: "B3" }])).toBe("Não pagam proventos, fora dos caminhos deste objetivo de renda: 2 (A11 e B3)");
+  });
+
+  it("valor numa classe: o título e o resumo nunca dizem 'em qualquer caminho'", () => {
+    const data = buildStrategies(exampleModel({ kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800 }), {
+      deadline: null,
+      mix: null,
+    });
+    expect(boardTitle(data, money)).toMatch(/^O capital até FIIs chegar aos R\$\s200\.000,00 vai de R\$\s[\d.,]+ a R\$\s[\d.,]+ nos caminhos que somam/);
+    expect(pageSummary(data, money)).toMatch(/^Para R\$\s200\.000,00 em FIIs faltam R\$\s178\.000,00\. Só o que entra em FIIs soma/);
+    expect(`${boardTitle(data, money)} ${pageSummary(data, money)}`).not.toMatch(/qualquer caminho|mesmo capital/);
+  });
+
+  it("o subtítulo do quadro leva o aporte de hoje (saiu do cabeçalho da coluna do prazo)", () => {
+    expect(boardSubtitle({ kind: "monthly_income", monthly_contribution: 1500 }, money)).toMatch(/aporte de hoje: R\$\s1\.500,00 por mês/);
+    expect(boardSubtitle({ kind: "net_worth", monthly_contribution: 2400 }, money)).toMatch(/aporte de hoje: R\$\s2\.400,00 por mês/);
   });
 });

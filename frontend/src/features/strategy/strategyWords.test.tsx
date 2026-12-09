@@ -9,6 +9,8 @@ import { buildStrategies, exampleModel, type FakeModel } from "../../test/strate
 import { fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
 import { allCopy } from "./strategyCopy";
+import * as headline from "./headlineStory";
+import * as ruler from "./rulerStory";
 import * as story from "./strategyStory";
 
 /*
@@ -65,7 +67,17 @@ describe("palavras banidas (proposta § 1.4)", () => {
         story.concentrationText(e) ?? "",
       ]),
       ...data.buys.flatMap((b) => b.marks.map((m) => story.markText(m, money))),
+      // Valor e Tempo (decisão do dono 1, 2026-12-09).
+      headline.valueLabel(data),
+      headline.timeLabel(data),
+      headline.deadlineLabel(data) ?? "",
+      headline.stripCaption(data, money),
+      headline.pairReason(data, data.strategies.length),
+      ...headline.headlineRows(data).flatMap((r) => ("reason" in r ? [r.reason] : [headline.timeDetail(r.headline, data), headline.valueDetail(r.entry, data, money)])),
+      story.notPayingLine(data.buys),
     ]);
+    // A página Cesta: os textos fixos.
+    texts.push(ruler.INCOME_LIST_LINE, ruler.ALWAYS_SHOWN, ruler.rulerLinkText(873, 3));
     // Todo motivo de linha, mesmo os que estes exemplos não produzem.
     texts.push(
       ...(["no_targets", "no_yield", "no_assets", "not_this_objective", "not_reached"] as const).map((code) => story.gapText({ code })),
