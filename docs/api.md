@@ -5738,7 +5738,7 @@ dele, como em `GET /market/assets/{symbol}`).
     "cvm_status": "ATIVO",
     "issuer_status": "FASE OPERACIONAL",
     "situation": "operational",
-    "website": "https://forteindustria.com.br",
+    "website": "https://forteindustria.test",
     "other_codes": [{ "ticker": "FORT4", "isin": "BRFORTACNPR1" }]
   },
   "fund": null,
@@ -5817,8 +5817,8 @@ dele, como em `GET /market/assets/{symbol}`).
 ### `GET /api/v1/market/us/{symbol}/profile`
 
 O cadastro de um papel dos EUA (`AAPL`, `O`, `BRK-B`; o mesmo formato de
-símbolo de `GET /market/us/{symbol}`, outro: `404`). Pede a leitura da SEC e,
-quando a SEC não tem descrição, site ou número de funcionários, a do Yahoo.
+símbolo de `GET /market/us/{symbol}`, outro: `404`). Pede a leitura da SEC e a
+do Yahoo (a SEC nunca traz o número de funcionários e quase nunca a descrição).
 
 ```json
 {
@@ -5831,8 +5831,8 @@ quando a SEC não tem descrição, site ou número de funcionários, a do Yahoo.
     "sic": "3571",
     "sic_description": "Electronic Computers",
     "exchanges": ["Nasdaq"],
-    "state_of_incorporation": "California",
-    "business_location": { "city": "Cupertino", "state": "CA" },
+    "state_of_incorporation": "CA",
+    "business_location": { "city": "EXEMPLO CITY", "state": "CA" },
     "fiscal_year_end": "0928",
     "filer_category": "Large accelerated filer",
     "former_names": [{ "name": "Exemplo Computer, Inc.", "until": "2007-01-04" }],
@@ -5861,8 +5861,11 @@ quando a SEC não tem descrição, site ou número de funcionários, a do Yahoo.
   `employees` e `description` levam `source` (`sec` ou `yahoo`): a SEC vem
   primeiro, o Yahoo só preenche o que ela não tem (descrição e funcionários
   quase sempre). `description.language` é `en` (texto inteiro, sem tradução).
-  `former_names[].until` é a data em que o nome deixou de valer. `null` no
-  bloco inteiro quando nenhuma fonte tem nada.
+  `former_names[].until` é a data em que o nome deixou de valer.
+  `state_of_incorporation` é o código da SEC (`CA`, `DE`; a descrição só
+  quando ela não manda o código) e `business_location`, a sede como a SEC
+  escreve (cidade em maiúsculas). `null` no bloco inteiro quando nenhuma fonte
+  tem nada.
 
 ### `GET /api/v1/market/assets/{symbol}/references`
 
