@@ -142,53 +142,9 @@
   gap: var(--space-4);
 }
 
-/* Dois membros por linha onde cabe (cada um com o aviso inteiro, a lista fica
-   com metade da altura); separados só por espaço: o aviso de cada um já é uma
-   superfície tingida, e caixa por membro seria caixa dentro de caixa. */
-.study-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
-  gap: var(--space-6) var(--space-5);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.study-row {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-}
-
-.study-row__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.study-row__name {
-  display: grid;
-  gap: 2px;
-}
-
-.study-row__range {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
 .basket-classes {
   display: grid;
   gap: var(--space-2);
-}
-
-.basket-classes__today {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
 }
 
 
