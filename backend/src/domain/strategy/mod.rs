@@ -24,8 +24,11 @@ pub mod basket;
 mod basket_plan;
 pub mod distance;
 pub mod need;
+pub mod payer;
 pub mod timeline;
 pub mod yields;
+
+pub use payer::{payer, Payer};
 
 use rust_decimal::Decimal;
 use serde::Serialize;

@@ -36,6 +36,7 @@ use crate::domain::strategy::basket::{
     Placement, Settings, Skipped, Status, BASKET_SIZE_RANGE, MAX_PER_SEGMENT_RANGE,
 };
 use crate::domain::strategy::yields::MAX_WINDOWS;
+use crate::domain::strategy::Payer;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
 use crate::store::market_income::PaperKind;
@@ -282,6 +283,10 @@ pub struct CandidateDto {
     /// A parte dentro da classe no cenário (partes iguais entre os membros).
     #[serde(with = "decimal_out::option")]
     pub weight_percent: Option<Decimal>,
+    /// Se paga proventos (`pays`, `young`, `stopped`, `never_paid`,
+    /// `unknown`): a regra única de `domain::strategy::payer`, independente
+    /// do primeiro motivo de fora.
+    pub payer: Payer,
     /// EUA: a leitura da SEC ainda não deu a régua (`pending`,
     /// `sec_disabled`, `no_sec_data`); ausente quando está pronta.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -331,6 +336,7 @@ impl CandidateDto {
             weight_percent: rank
                 .filter(|_| members > 0)
                 .map(|_| (HUNDRED / Decimal::from(members)).round_dp(2)),
+            payer: row.candidate.payer,
             reading: row.reading,
         }
     }
@@ -340,7 +346,8 @@ impl CandidateDto {
 pub struct CandidatesDto {
     pub asset_class: AssetClass,
     pub objective_id: Option<Uuid>,
-    /// Objetivo de renda: `stopped` e `insufficient_history` tiram da cesta.
+    /// Objetivo de renda: `stopped`, `insufficient_history` e
+    /// `no_income_data` tiram da cesta.
     pub income_objective: bool,
     /// A regra que montou a cesta: a guardada, ou a "só para ver" da consulta.
     pub settings: StrategySettingsDto,

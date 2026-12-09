@@ -11,6 +11,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
+use prumo::dividends::{DividendEvent, DividendHistory};
 use prumo::domain::auto_answers::{AutoRule, Outcome, Reason};
 use prumo::domain::income::{today_in_brazil, IncomeKind};
 use prumo::domain::market::{Kind, ScreenRow};
@@ -217,7 +218,36 @@ async fn seed_answers(pool: &sqlx::PgPool, rules: &[AutoRule]) {
     }
 }
 
-/// A renda por cota de AAAA11 (`market_income`): R$ 1,00 por janela.
+/// Os fundos que pagam (R$ 1,00 por janela) e o que nunca pagou, na renda
+/// por cota de quem está fora (`market_income`). CCCC11 e GGGG11 ficam sem
+/// linha: sem dado para dizer se pagam.
+const PAYING: [&str; 4] = ["AAAA11", "BBBB11", "DDDD11", "EEEE11"];
+const NEVER_PAID: &str = "FFFF11";
+
+fn fund_income(symbol: &str, points: &[Payout], today: Date) -> MarketIncome {
+    let income = yields::scenario(
+        Sources {
+            labeled: None,
+            history: Some(points),
+            history_as_of: None,
+        },
+        TaxOrigin::BrazilReit,
+        today,
+    )
+    .unwrap();
+    MarketIncome {
+        market: IncomeMarket::B3,
+        symbol: symbol.to_owned(),
+        kind: PaperKind::Fund,
+        income,
+        recent_source: RecentSource::Yahoo,
+        history_fetched_at: Some(OffsetDateTime::now_utc()),
+        computed_at: OffsetDateTime::now_utc(),
+    }
+}
+
+/// A renda por cota de quem está fora (`market_income`) e o histórico de
+/// proventos da KNRI11, que está na carteira (R$ 1,20 por janela).
 async fn seed_income(db: &Database, today: Date) {
     let points: Vec<Payout> = (0..6)
         .map(|k| Payout {
@@ -227,30 +257,33 @@ async fn seed_income(db: &Database, today: Date) {
             kind: IncomeKind::Dividend,
         })
         .collect();
-    let income = yields::scenario(
-        Sources {
-            labeled: None,
-            history: Some(&points),
-            history_as_of: None,
-        },
-        TaxOrigin::BrazilReit,
-        today,
-    )
-    .unwrap();
-    let row = MarketIncome {
-        market: IncomeMarket::B3,
-        symbol: "AAAA11".to_owned(),
-        kind: PaperKind::Fund,
-        income,
-        recent_source: RecentSource::Yahoo,
-        history_fetched_at: Some(OffsetDateTime::now_utc()),
-        computed_at: OffsetDateTime::now_utc(),
-    };
+    let mut rows: Vec<MarketIncome> = PAYING
+        .iter()
+        .map(|s| fund_income(s, &points, today))
+        .collect();
+    rows.push(fund_income(NEVER_PAID, &[], today));
     db.store
         .replace_market_income(
             IncomeMarket::B3,
             &[PaperKind::Stock, PaperKind::Unit, PaperKind::Fund],
-            std::slice::from_ref(&row),
+            &rows,
+        )
+        .await
+        .unwrap();
+    let events = (0..6)
+        .map(|k| DividendEvent {
+            ex_date: today - Duration::days(365 * k + 100),
+            amount: dec!(1.20),
+        })
+        .collect();
+    db.store
+        .save_dividends(
+            "KNRI11.SA",
+            &DividendHistory {
+                currency: "BRL".into(),
+                events,
+            },
+            OffsetDateTime::now_utc(),
         )
         .await
         .unwrap();
@@ -490,7 +523,15 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
     let aaaa = row(rows, "AAAA11");
     assert_eq!(aaaa["income_pending"], false, "{aaaa}");
     assert!(aaaa["yield_percent"].as_f64().unwrap() > 0.0);
-    assert_eq!(row(rows, "BBBB11")["income_pending"], true);
+    assert_eq!(row(rows, "GGGG11")["income_pending"], true);
+    // Se paga proventos: a regra única, ao lado do motivo de fora.
+    assert_eq!(aaaa["payer"], "pays");
+    assert_eq!(row(rows, "KNRI11")["payer"], "pays");
+    assert_eq!(row(rows, NEVER_PAID)["payer"], "never_paid");
+    assert_eq!(row(rows, "CCCC11")["payer"], "unknown");
+    assert_eq!(row(rows, "GGGG11")["payer"], "unknown");
+    // Sem objetivo de renda, quem não paga ainda entra na cesta.
+    assert_eq!(row(rows, "CCCC11")["selected"], true);
 
     // Com o objetivo de renda; o objetivo de outro é 404; "Todas" mede junto.
     let with = get(
@@ -500,6 +541,18 @@ async fn the_whole_ruler_of_a_class(db: &Database, dir: &tempfile_dir::Dir, link
     .await;
     assert_eq!(with.status, StatusCode::OK, "{}", with.text);
     assert_eq!(with.body["income_objective"], true);
+    // No objetivo de renda, quem não tem dado de provento sai da cesta, com
+    // o motivo dito; a linha continua na régua.
+    let cccc = row(&with.body["rows"], "CCCC11");
+    assert_eq!(cccc["excluded_reason"], "no_income_data", "{cccc}");
+    assert_eq!(cccc["payer"], "unknown");
+    assert_eq!(with.body["members"], 4);
+    assert!(with.body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["selected"] == true)
+        .all(|r| r["payer"] == "pays"));
     let stranger = get(
         &app.router,
         &format!(
@@ -753,10 +806,11 @@ async fn the_basket_path(db: &Database, dir: &tempfile_dir::Dir) {
     let basket = strategies.iter().find(|s| s["kind"] == "basket").unwrap();
     assert_eq!(basket["custom"], true);
     let entry = &basket["basket"];
+    // CCCC11, sem dado de provento, sai da cesta do objetivo de renda.
     assert_eq!(entry["in_portfolio"], 1, "{entry}");
-    assert_eq!(entry["outside"], 4);
+    assert_eq!(entry["outside"], 3);
     assert_eq!(entry["classes"][0]["asset_class"], "br_reits");
-    assert_eq!(entry["classes"][0]["members"].as_array().unwrap().len(), 5);
+    assert_eq!(entry["classes"][0]["members"].as_array().unwrap().len(), 4);
     let buys = symbols(&basket["buys"]);
     assert_eq!(buys, vec!["KNRI11".to_owned()]);
     assert!(strategies
