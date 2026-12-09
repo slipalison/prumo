@@ -8,7 +8,7 @@ import { pathClassName } from "./strategyStory";
 
 /*
  * O texto da cesta pelos critérios (telas-f2-h §§ 1 e 2): a linha do quadro,
- * o cabeçalho e os títulos da visão 7, o "O seu número" e "Para estudar".
+ * o cabeçalho e os títulos da página Cesta, o "O seu número" e "Para estudar".
  * Funções puras, testadas. A ordem é a regra da cesta, nunca um juízo: nenhum
  * "melhor", posição ou "top".
  */
@@ -39,7 +39,7 @@ function onlyInside(inside: number): string {
   return `no Aportar, só ${who} da carteira ${plural(inside, ["recebe", "recebem"])}`;
 }
 
-/** O resumo do cabeçalho da visão 7. */
+/** O resumo do cabeçalho da página Cesta. */
 export function basketSummary(pages: readonly CandidatesPage[]): string {
   const members = pages.reduce((sum, p) => sum + p.members, 0);
   const outside = pages.reduce((sum, p) => sum + p.rows.filter((r) => r.selected && !r.in_portfolio).length, 0);
@@ -193,7 +193,7 @@ export function studyOrigin(member: Pick<StudyMember, "asset_class" | "origin">)
   return `${pathClassName(member.asset_class)} · ${where}`;
 }
 
-/** A âncora da visão 7 (o "Ver a cesta ↓" do quadro e do Aportar). */
+/** A âncora antiga da cesta em Estratégias: `?secao=estrategias-cesta` agora leva à página Cesta. */
 export const BASKET_ANCHOR = "estrategias-cesta";
 
 /** As classes que têm régua (questionário com regra automática). */

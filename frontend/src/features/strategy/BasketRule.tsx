@@ -11,7 +11,7 @@ import { BASKET_CLASSES, segmentProblem, sizeProblem } from "./basketStory";
 import { pathClassName } from "./strategyStory";
 
 /*
- * "A regra da cesta" (telas-f2-h § 1.2), no topo da visão 7: as classes em
+ * "A regra da cesta" (telas-f2-h § 1.2), no topo da página Cesta: as classes em
  * chips com a régua escrita e os três ajustes. Mesmo padrão do Prazo: trocar
  * refaz a cesta sem guardar ("só para ver"); guardar é um toque a mais, e
  * "Voltar à guardada" desfaz.

@@ -324,7 +324,7 @@ export function insideSummary(data: InsideData): string {
 }
 
 /**
- * O aviso inteiro, uma vez acima de uma tabela de universo (a visão 7): as
+ * O aviso inteiro, uma vez acima de uma tabela de universo (a régua da página Cesta): as
  * linhas de fora levam só a forma curta (telas-f2-h § 0).
  */
 export const TABLE_OUTSIDE_NOTICE =
