@@ -153,6 +153,7 @@ async fn strategies_plans_and_contributions() {
     already_reached_by_the_average(&db, &dir).await;
     the_saved_deadline(&db, &dir).await;
     the_same_amount_in_each_path(&db, &dir).await;
+    income_paths_skip_who_pays_nothing(&db, &dir).await;
     the_chosen_strategy(&db, &dir).await;
     plans_by_strategy(&db, &dir).await;
     directed_notices_and_value_effects(&db, &dir).await;
@@ -223,7 +224,19 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     assert_eq!(fixed["capital"]["reason"], "no_yield");
     let balanced = entry(body, "balanced", None);
     assert!(balanced["capital"]["capital"].as_f64().unwrap() > 676275.0);
-    assert_eq!(balanced["goal_effect_path"]["distance_after"], 0.0);
+    // No objetivo de renda, o balanceado não compra a renda fixa (não paga
+    // provento): o caminho inteiro não volta à meta da carteira.
+    assert!(balanced["buys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["asset_class"] != "fixed_income"));
+    assert!(
+        balanced["goal_effect_path"]["distance_after"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
     // De onde vem o rendimento: as cinco janelas e as marcas.
     let knri = find(&body["assets"], "symbol", "KNRI11");
     assert_eq!(knri["windows"], json!([1.2, 1.2, 1.2, 1.2, 1.2]));
@@ -627,6 +640,110 @@ async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(all.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(all.body["code"], "portfolio_required");
+}
+
+/// No objetivo de renda, quem não paga provento fica fora de todo caminho
+/// (decisão do dono, 2026-12-08): pela meta nenhum real vai para ele, e
+/// direcionado a uma classe sem pagador o plano avisa. Sem objetivo de renda,
+/// nada muda.
+async fn income_paths_skip_who_pays_nothing(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "renda-sem-quem-nao-paga@prumo.test").await;
+    let fixed_buys = |items: &Value| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["asset_class"] == "fixed_income")
+            .count()
+    };
+    let directed = |class: &str, objective: Option<&str>| {
+        json!({ "amount": 1500, "strategy": { "kind": "directed", "objective_id": objective,
+                "classes": [{ "asset_class": class, "share": 100 }] } })
+    };
+    // Sem o objetivo, o balanceado de 1.500 completa a renda fixa (29% de 30%).
+    let plain = post(&app.router, "/api/v1/plans", json!({ "amount": 1500 })).await;
+    assert_eq!(fixed_buys(&plain.body["items"]), 1, "{}", plain.text);
+    let balanced = post(
+        &app.router,
+        "/api/v1/plans",
+        json!({ "amount": 1500, "strategy": { "kind": "balanced", "objective_id": id } }),
+    )
+    .await;
+    assert_eq!(balanced.status, StatusCode::OK, "{}", balanced.text);
+    assert_eq!(fixed_buys(&balanced.body["items"]), 0, "{}", balanced.text);
+    assert!(balanced.body["invested"].as_f64().unwrap() > 0.0);
+    // Direcionado à renda fixa, ninguém ali paga: nada comprado, com o aviso.
+    let fixed = post(
+        &app.router,
+        "/api/v1/plans",
+        directed("fixed_income", Some(&id)),
+    )
+    .await;
+    assert_eq!(fixed.status, StatusCode::OK, "{}", fixed.text);
+    assert_eq!(fixed.body["items"], json!([]), "{}", fixed.text);
+    assert!(
+        fixed.body["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["code"] == "class_blocked"
+                && n["asset_class"] == "fixed_income"
+                && n["reason"] == "excluded"),
+        "{}",
+        fixed.text
+    );
+    let outside = post(&app.router, "/api/v1/plans", directed("fixed_income", None)).await;
+    assert_eq!(fixed_buys(&outside.body["items"]), 1, "{}", outside.text);
+    // O mesmo valor em cada caminho, com o objetivo de renda.
+    let paths = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 1500, "objective_id": id }),
+    )
+    .await;
+    assert_eq!(paths.status, StatusCode::OK, "{}", paths.text);
+    let list = paths.body["paths"].as_array().unwrap();
+    assert_eq!(list[0]["goal_effect"], balanced.body["goal_effect"]);
+    let to_fixed = list
+        .iter()
+        .find(|p| p["strategy"]["classes"][0]["asset_class"] == "fixed_income")
+        .unwrap();
+    assert_eq!(to_fixed["goal_effect"]["invested"], 0.0, "{to_fixed}");
+    // O quadro: cada ativo diz se paga; quem não paga não está em caminho.
+    let board = get(&app.router, &format!("/api/v1/objectives/{id}/strategies")).await;
+    assert_eq!(board.status, StatusCode::OK, "{}", board.text);
+    let selic = find(&board.body["assets"], "asset_class", "fixed_income");
+    assert_eq!(selic["payer"], "unknown", "{selic}");
+    assert_eq!(selic["in_strategies"], json!([]), "{selic}");
+    assert_eq!(
+        find(&board.body["assets"], "symbol", "KNRI11")["payer"],
+        "pays"
+    );
+    for e in board.body["strategies"].as_array().unwrap() {
+        assert_eq!(fixed_buys(&e["buys"]), 0, "{e}");
+    }
+    // Patrimônio não é objetivo de renda: o direcionado compra a renda fixa.
+    let worth = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000, "monthly_contribution": 1000 }),
+    )
+    .await;
+    let worth_id = worth.body["id"].as_str().unwrap();
+    let value = post(
+        &app.router,
+        "/api/v1/plans",
+        directed("fixed_income", Some(worth_id)),
+    )
+    .await;
+    assert_eq!(fixed_buys(&value.body["items"]), 1, "{}", value.text);
+    let value_board = get(
+        &app.router,
+        &format!("/api/v1/objectives/{worth_id}/strategies"),
+    )
+    .await;
+    let to_fixed = entry(&value_board.body, "directed", Some("fixed_income"));
+    assert_eq!(fixed_buys(&to_fixed["buys"]), 1, "{to_fixed}");
 }
 
 async fn the_chosen_strategy(db: &Database, dir: &tempfile_dir::Dir) {

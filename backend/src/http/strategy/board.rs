@@ -40,7 +40,9 @@ use crate::domain::strategy::timeline::{
     floor_curve, months_to_floor, required_floor_contribution, Calendars, FloorGoal,
 };
 use crate::domain::strategy::yields::{Mark, MAX_WINDOWS};
-use crate::domain::strategy::{shares_by_target, Basis, Book, ClassShare, NoCapital, Strategy};
+use crate::domain::strategy::{
+    payer, shares_by_target, Basis, Book, ClassShare, NoCapital, Payer, Strategy,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::store::{Objective, StoredStrategy, StrategyKind};
 use crate::strategy::Loaded;
@@ -261,6 +263,10 @@ pub struct AssetYieldDto {
     #[serde(with = "decimal_out::option")]
     yield_12m_percent: Option<Decimal>,
     marks: Vec<MarkDto>,
+    /// Se paga proventos (`pays`, `young`, `stopped`, `never_paid`,
+    /// `unknown`). No objetivo de renda, quem não paga fica fora dos
+    /// caminhos (`in_strategies` vazio).
+    payer: Payer,
     /// Os caminhos que compram o ativo (na ordem de `strategies`).
     in_strategies: Vec<usize>,
 }
@@ -993,6 +999,7 @@ fn asset_dto(loaded: &Loaded, index: usize, in_strategies: Vec<usize>) -> AssetY
         yield_percent: yield_of(income.and_then(|i| i.unit)),
         yield_12m_percent: yield_of(income.map(|i| i.unit_12m)),
         marks: income.map_or_else(Vec::new, |i| i.marks.iter().map(MarkDto::from).collect()),
+        payer: payer(income),
         in_strategies,
     }
 }
@@ -1040,8 +1047,9 @@ pub(super) fn path_list(
 }
 
 /// Os ativos com rendimento ou que algum caminho compra, com os caminhos de
-/// cada um.
-fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto]) -> Vec<AssetYieldDto> {
+/// cada um e se pagam provento. No objetivo de renda vêm todos os ativos: os
+/// que não pagam, sem caminho nenhum, para a tela dizer quantos e quais.
+fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto], income: bool) -> Vec<AssetYieldDto> {
     let mut in_strategies: HashMap<Uuid, Vec<usize>> = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
         for b in &e.buys {
@@ -1051,7 +1059,7 @@ fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto]) -> Vec<AssetYieldDto
     (0..loaded.assets.len())
         .filter(|i| {
             let a = &loaded.assets[*i];
-            a.income.is_some() || in_strategies.contains_key(&a.asset_id)
+            income || a.income.is_some() || in_strategies.contains_key(&a.asset_id)
         })
         .map(|i| {
             let tags = in_strategies
@@ -1109,7 +1117,10 @@ pub async fn strategies(
     } else {
         (None, None)
     };
-    let loaded = evaluator.scenario().await?;
+    let scenario = evaluator.scenario().await?;
+    // No objetivo de renda, quem não paga provento fica fora dos caminhos.
+    let paying = income.then(|| scenario.for_income());
+    let loaded = paying.as_ref().unwrap_or(scenario);
     // O calendário do piso pelo cenário: o de `Evaluator::measure` com a
     // carteira das estratégias já carregada.
     let measure = match objective.income_mode.unwrap_or_default() {
@@ -1206,7 +1217,7 @@ pub async fn strategies(
             needs_selling: back.needs_selling,
         },
         classes: classes_now(book),
-        assets: assets_of(loaded, &strategies),
+        assets: assets_of(loaded, &strategies, income),
         strategies,
         chosen: chosen.as_ref().map(|c| StrategyDto::stored(c, id)),
         sources: SourcesDto {
