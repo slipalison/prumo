@@ -116,6 +116,9 @@ egress:
     port: 443
   - host: icons.brapi.dev
     port: 443
+  # logo dos ativos dos EUA: o PNG publico da Financial Modeling Prep (sem chave)
+  - host: images.financialmodelingprep.com
+    port: 443
   # fundamentos dos EUA: lista de tickers (www) e submissions/companyfacts
   # (data) da SEC EDGAR; os pedidos levam o SEC_USER_AGENT (segredo do cluster)
   - host: www.sec.gov

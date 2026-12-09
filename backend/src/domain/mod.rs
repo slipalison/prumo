@@ -25,6 +25,8 @@ pub mod fund_properties;
 pub mod fundamentals;
 pub mod health;
 pub mod icon;
+pub mod icon_fit;
+pub mod icon_png;
 pub mod income;
 pub mod income_auto;
 pub mod income_history;

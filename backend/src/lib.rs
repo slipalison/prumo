@@ -52,6 +52,7 @@ pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
 pub mod universe_answers;
+pub mod us_logos;
 pub mod us_treasury;
 
 use std::sync::Arc;
@@ -489,8 +490,10 @@ fn spawn_yahoo_and_news(background: &Store, http: &reqwest::Client) {
     Arc::new(etf::EtfService::new(background.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
 }
 
-/// Logos dos ativos: só com o token da brapi. Sem ele, o que já está no
-/// cache continua servido e os ativos novos ficam com as iniciais.
+/// Logos dos ativos: os da B3 só com o token da brapi; os dos EUA (Financial
+/// Modeling Prep, sem chave) com as cotações ligadas (`QUOTES_ENABLED`, o
+/// mesmo interruptor das outras fontes de mercado de fora). Sem fonte, o que
+/// já está no cache continua servido e os ativos novos ficam com as iniciais.
 fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, StartError> {
     let logos = config
         .brapi_token
@@ -502,7 +505,13 @@ fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, 
     if logos.is_none() {
         tracing::info!("BRAPI_TOKEN ausente: logos dos ativos desligados");
     }
-    let icons = Arc::new(IconService::new(background.clone(), logos));
+    let mut service = IconService::new(background.clone(), logos);
+    if config.quotes_enabled {
+        service = service.with_us_source(Arc::new(us_logos::FmpLogos::new(pinned_http_client()?)));
+    } else {
+        tracing::info!("QUOTES_ENABLED=false: logos dos EUA desligados");
+    }
+    let icons = Arc::new(service);
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
     }

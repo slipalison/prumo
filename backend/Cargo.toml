@@ -35,6 +35,10 @@ metrics-exporter-prometheus = { version = "0.17", default-features = false }
 # Só o derive: a mensagem do streamer do Yahoo tem três campos que importam e
 # o esquema mora em `live/yahoo.rs`, sem `.proto` nem build script.
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+# Logo PNG dos EUA (docs/icones.md): lido com limite de memoria, conferido e
+# escrito de novo (so os pixels, sem os blocos de texto do arquivo de fora);
+# tambem decide o encaixe (fit/plate) pelos cantos e pela luminancia.
+png = "0.18"
 # Planilha de classificacao setorial da B3 (.xlsx e um zip de XML).
 quick-xml = "0.42"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "http2"] }

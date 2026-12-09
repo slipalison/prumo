@@ -1,9 +1,11 @@
-//! Logos dos ativos: `GET /api/v1/icons` (quais símbolos têm logo) e
-//! `GET /api/v1/icons/{symbol}` (o logo, do cache do banco). A busca na brapi é
-//! da tarefa em segundo plano (`crate::icons`); aqui só se lê.
+//! Logos dos ativos: `GET /api/v1/icons` (quais símbolos têm logo, com o
+//! encaixe de cada um) e `GET /api/v1/icons/{symbol}` (o logo, do cache do
+//! banco). A busca na brapi e na Financial Modeling Prep é da tarefa em segundo
+//! plano (`crate::icons`); aqui só se lê.
 //!
-//! O SVG é de terceiro e sai do domínio do Prumo, então a resposta o trata como
-//! conteúdo hostil, mesmo já saneado (`domain::icon`): CSP que proíbe tudo e
+//! O logo é de terceiro e sai do domínio do Prumo, então a resposta o trata
+//! como conteúdo hostil, mesmo já saneado (`domain::icon`) ou reescrito
+//! (`domain::icon_png`): CSP que proíbe tudo e
 //! sandbox, `nosniff`, `Content-Disposition: inline` (a tela só o usa em
 //! `<img>`, onde o navegador não executa script de SVG de qualquer jeito) e
 //! `Cross-Origin-Resource-Policy: same-origin`.
@@ -43,6 +45,10 @@ pub struct IconEntry {
     /// A versão do logo (o `ETag` sem aspas): vai na URL como `?v=` e faz o
     /// navegador buscar de novo quando o logo muda.
     pub version: String,
+    /// `bleed` (o logo cobre o círculo) ou `inset` (sobre uma placa).
+    pub fit: &'static str,
+    /// No `inset`: `light` ou `dark`; no `bleed`, `null`.
+    pub plate: Option<&'static str>,
 }
 
 /// Os símbolos que têm logo, sem os bytes. A tela usa a lista para não pedir
@@ -53,7 +59,12 @@ pub async fn index(State(state): State<AppState>, _user: CurrentUser) -> ApiResu
         .icon_versions()
         .await?
         .into_iter()
-        .map(|(symbol, version)| IconEntry { symbol, version })
+        .map(|v| IconEntry {
+            symbol: v.symbol,
+            version: v.version,
+            fit: v.framing.fit.as_str(),
+            plate: v.framing.plate.map(|p| p.as_str()),
+        })
         .collect();
     let mut response = Json(IconIndex { icons }).into_response();
     response
