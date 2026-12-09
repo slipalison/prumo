@@ -78,9 +78,15 @@ const EXCLUSION_SHORT: Record<string, string> = {
   judicial_recovery: "em recuperação judicial",
   stopped: "não pagou em 12 meses",
   insufficient_history: "paga há menos de 12 meses",
+  no_income_data: "sem dado de provento",
   sec_disabled: "leitura da SEC desligada",
   pending: "régua em leitura",
 };
+
+/** O nome curto de um motivo de fora ("liquidez abaixo do mínimo"); o código, se o servidor mandar um novo. */
+export function exclusionLabel(key: string): string {
+  return EXCLUSION_SHORT[key] ?? key;
+}
 
 /** A chave do motivo de fora de uma linha (o estado da leitura vence o motivo do servidor). */
 export function exclusionKey(row: Candidate): string | null {
@@ -111,7 +117,8 @@ export function basketClassTitle(page: CandidatesPage): string {
   const { total, members, settings, rows, asset_class: assetClass } = page;
   const noun = universeNoun(assetClass, total);
   if (members === 0) {
-    const [common] = exclusionCounts(rows);
+    // Com a página cortada, o motivo mais comum sai das contagens da classe inteira.
+    const [common] = page.facets ? page.facets.reasons.map((r) => ({ ...r, label: exclusionLabel(r.key) })) : exclusionCounts(rows);
     const why = common ? `; o motivo mais comum é ${common.label} (${common.count})` : "";
     if (total === 0) return `Nenhum ativo de ${pathClassName(assetClass)} para medir pela régua dos seus critérios.`;
     return `Nenhum dos ${total} ${noun} passa nas regras da cesta${why}.`;

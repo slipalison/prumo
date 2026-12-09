@@ -66,11 +66,11 @@ export const basketApi = {
   ruler: async (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
     candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: RULER_PAGE_SIZE, draft, filter }))),
   /** Só os membros da cesta (`status=members`), sem baixar a régua: "A cesta de hoje" e "Para estudar". */
-  members: async (assetClass: AssetClass, objectiveId: string | null) =>
+  members: async (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) =>
     candidatesPageOf(
       await request<WireCandidatesPage>(
         "GET",
-        candidatesPath(assetClass, objectiveId, { page: 1, pageSize: CANDIDATES_PAGE_SIZE, draft: null, filter: { ...OPEN_FILTER, status: "members" } }),
+        candidatesPath(assetClass, objectiveId, { page: 1, pageSize: CANDIDATES_PAGE_SIZE, draft, filter: { ...OPEN_FILTER, status: "members" } }),
       ),
     ),
   /** Os números da cesta são da pessoa: rota sem prefixo de carteira. */
@@ -91,7 +91,7 @@ export const basketKeys = {
   /** Uma página da régua: classe, objetivo, filtros (a busca já assentada) e página; a regra "só para ver" junto. */
   ruler: (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
     [...strategyKeys.all, "ruler", assetClass, objectiveId, filter, page, draft] as const,
-  members: (assetClass: AssetClass, objectiveId: string | null) => [...strategyKeys.all, "members", assetClass, objectiveId] as const,
+  members: (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) => [...strategyKeys.all, "members", assetClass, objectiveId, draft] as const,
   settings: ["basket-settings"] as const,
   criteria: (symbol: string, market: CriteriaMarket) => ["market", "criteria", market, symbol] as const,
 };
@@ -165,13 +165,14 @@ export function useBasketRuler(
 
 /**
  * Só os membros da cesta de cada classe (`status=members`): para o Aportar
- * dizer "A cesta de hoje" e montar "Para estudar" sem baixar a régua inteira.
+ * dizer "A cesta de hoje" e montar "Para estudar" sem baixar a régua inteira,
+ * e para a lista "Membros da cesta" da página Cesta (com a regra "só para ver").
  */
-export function useBasketMembers(classes: readonly AssetClass[], objectiveId: string | null, enabled = true) {
+export function useBasketMembers(classes: readonly AssetClass[], objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
   return useQueries({
     queries: classes.map((c) => ({
-      queryKey: basketKeys.members(c, objectiveId),
-      queryFn: () => basketApi.members(c, objectiveId),
+      queryKey: basketKeys.members(c, objectiveId, draft),
+      queryFn: () => basketApi.members(c, objectiveId, draft),
       staleTime: 60_000,
       retry: false,
       enabled,

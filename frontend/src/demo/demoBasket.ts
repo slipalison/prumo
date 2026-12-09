@@ -70,7 +70,8 @@ const UNIVERSE: Partial<Record<AssetClass, number>> = { br_stocks: 96, br_reits:
 /** Um papel gerado: respostas, liquidez e rendimento sorteados; um em cada sete parou de pagar. */
 function generated(family: Family, n: number): CandidateSeed {
   const seed = n * 7 + family.rules;
-  const answered = 3 + Math.floor(draw(seed) * (family.rules - 2));
+  // Ao menos uma sem dado: a régua gerada não passa de ~89% e as sementes dos testes seguem à frente.
+  const answered = 3 + Math.floor(draw(seed) * (family.rules - 4));
   const no = draw(seed + 1) < 0.55 ? Math.floor(draw(seed + 2) * 3) : 0;
   const yes = Math.max(0, answered - no);
   const stopped = n % 7 === 3;
