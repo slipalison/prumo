@@ -546,10 +546,11 @@
   text-decoration-color: currentColor;
 }
 
+/* --focus-ring é uma cor, não uma sombra: o anel é o contorno (revisão do design-engineer, C1). */
 .objective-score__jump:focus-visible {
-  outline: none;
-  border-radius: 4px;
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-2xs);
 }
 
 @media (pointer: coarse) {
@@ -577,8 +578,8 @@
 .objective-score__bar {
   display: block;
   height: 4px;
-  margin-block: 8px 4px;
-  border-radius: 2px;
+  margin-block: var(--space-2) var(--space-1);
+  border-radius: var(--r-2xs);
   background: var(--surface-sunken);
   box-shadow: inset 0 0 0 1px var(--border);
   overflow: hidden;
@@ -588,7 +589,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: color-mix(in oklab, var(--text) 62%, transparent);
+  background: var(--text-muted);
   transition: width var(--dur-base) var(--ease-out);
 }
 
@@ -613,15 +614,15 @@
   color: var(--text-muted);
 }
 
-/* As faixas recebem o foco quando o placar leva até elas: o anel aparece só pelo teclado. */
-.objective-band:focus {
+/* As faixas e o título das conquistas recebem o foco quando o placar leva até
+   eles: o anel aparece só pelo teclado (pelo toque ou pelo mouse, nenhum). */
+.objective-band:focus:not(:focus-visible),
+#objectives-achieved:focus:not(:focus-visible) {
   outline: none;
 }
 
-.objective-band:focus-visible {
-  box-shadow: var(--focus-ring);
-}
-
-#objectives-achieved:focus {
-  outline: none;
+.objective-band:focus-visible,
+#objectives-achieved:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
