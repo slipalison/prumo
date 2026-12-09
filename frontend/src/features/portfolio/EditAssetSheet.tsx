@@ -51,7 +51,7 @@ import { EtfScoreHow, GuaranteesBand, LayerTitle, QuestionReading } from "../etf
 import { etfScoreReading, isEtfKind, layersOf, questionnaireOf, questionsOf } from "../etf/etfQuestionnaire";
 import { QuestionnaireHeader } from "../etf/QuestionnaireHeader";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
-import { SheetTabPanel, SheetTabs } from "./SheetTabs";
+import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
 type EditAssetSheetProps = {

@@ -29,7 +29,7 @@ import {
   variableIncomeCsv,
 } from "./programFields";
 import { abroadAssetFields, abroadCsv, abroadFormatters, type AbroadFormatters, financialFields, summaryRows } from "./abroadFields";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../components/CopyButton";
 import { downloadText, printSheets } from "./programExport";
 import { monthName } from "./taxText";
 import { ABROAD_FIRST_YEAR, useTaxAbroad } from "./useTax";

@@ -1789,3 +1789,37 @@
 .delta--neutral {
   color: var(--text-muted);
 }
+
+/* ================= Copiar (components/CopyButton.tsx) ================= */
+
+/* A confirmação no próprio botão, onde o olho está: o rótulo cede ao visto por
+   1,6 s e volta. O leitor de tela ouve o aviso pela região viva ao lado. */
+.copy-btn {
+  position: relative;
+}
+
+.copy-btn__label {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.copy-btn[data-copied] .copy-btn__label {
+  opacity: 0;
+}
+
+/* O visto no lugar do rótulo (a largura do botão não muda e a linha não pula). */
+.copy-btn__done {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--success);
+  animation: copy-done var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes copy-done {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}

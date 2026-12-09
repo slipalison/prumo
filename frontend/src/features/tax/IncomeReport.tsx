@@ -4,7 +4,7 @@ import { useToast } from "../../components/toastContext";
 import { formatBRL } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../components/CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { irpfLabel, monthName } from "./taxText";
 
