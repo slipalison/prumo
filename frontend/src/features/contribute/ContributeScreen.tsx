@@ -7,6 +7,7 @@ import { incomeKeys } from "../../api/incomeQueries";
 import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
 import { useContributions, usePlan } from "../../api/queries";
 import { strategyKeys } from "../../api/strategy";
+import { useStrategies } from "../../api/strategyQueries";
 import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
 import type { Asset, AssetClass, Plan, Portfolio } from "../../api/types";
 import { GlassCard } from "../../components/GlassCard";
@@ -34,6 +35,7 @@ import { BalancePanel, type BalanceClass } from "./BalancePanel";
 import { ContributionSheet } from "./ContributionSheet";
 import { suggested, type Marks } from "./marks";
 import { PlanResult } from "./PlanResult";
+import { headlineOf } from "./headline";
 import { choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
 import { StrategyPicker } from "./StrategyPicker";
 import { planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
@@ -191,6 +193,14 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
 
   const objectiveOf = (id: string | null) => activeObjectives.find((o) => o.id === id) ?? null;
   const pathProblem = pathProblemOf(path);
+  // Valor e Tempo do caminho na tela: o quadro de Estratégias do objetivo, com
+  // o sob medida e as classes da cesta do seletor (sem eles, o quadro não teria
+  // a linha deste caminho).
+  const strategies = useStrategies(path.objectiveId, {
+    deadline: null,
+    mix: customMix(path.params, pathProblem),
+    basket: basketMix(path.params, pathProblem),
+  });
 
   const calculate = (value: number = amount, choice: PathChoice = path) => {
     if (value <= 0 || planMutation.isPending || pathProblemOf(choice) !== null) return;
@@ -348,6 +358,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               objectives={activeObjectives}
               fromStrategies={fromStrategies}
               problemId={pathProblemId}
+              headline={headlineOf(strategies.data?.strategies, path.params)}
             />
             {cleared && plan && (
               <output className="path-picker__cleared">{COPY.picker.marksCleared}</output>

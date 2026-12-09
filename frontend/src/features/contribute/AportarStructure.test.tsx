@@ -53,7 +53,7 @@ describe("Aportar: estrutura e explicações", () => {
     const objective = await screen.findByRole("combobox", { name: "Para qual objetivo?" });
     const kinds = screen.getByRole("group", { name: "Como este aporte entra?" });
     expect(objective.compareDocumentPosition(kinds) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Sem o destaque de Estratégias (ainda não ligado), nada de linha vazia nem de número inventado.
+    // Sem objetivo escolhido, não há quadro de Estratégias: nada de linha vazia nem de número inventado.
     expect(document.querySelector(".path-headline")).toBeNull();
   });
 

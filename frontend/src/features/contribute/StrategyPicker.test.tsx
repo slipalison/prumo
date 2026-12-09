@@ -9,6 +9,11 @@ import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../te
 import { renderApp } from "../../test/render";
 import { getDb, resetDb, server } from "../../test/server";
 import { planWithStrategy } from "../../test/strategyPlan";
+import { buildStrategies, exampleModel } from "../../test/strategyFake";
+import { fakeStrategies } from "../../test/strategyHandlers";
+import { createMoney } from "../../lib/money";
+import { headlineMonths, timeMain } from "../strategy/headlineStory";
+import { requiredText } from "../strategy/strategyStory";
 
 const plansBodies = () => getDb().requests.filter((r) => r.path === "/api/v1/plans").map((r) => r.body);
 
@@ -133,6 +138,59 @@ describe("Aportar: como este aporte entra?", () => {
     const recorded = getDb().contributions[0]?.strategy;
     const comma = (v: number | null | undefined) => v?.toFixed(2).replace(".", ",");
     expect([comma(recorded?.goal_distance_before), comma(recorded?.goal_distance_after)]).toEqual([before, after]);
+  });
+});
+
+describe("Aportar: Valor e Tempo do caminho escolhido", () => {
+  const money = createMoney(false);
+  /** O real usa espaço que não quebra entre "R$" e o número; aqui, espaço comum para comparar. */
+  const plain = (text: string | null | undefined) => (text ?? "").replaceAll("\u00a0", " ");
+  const headlineBox = () => document.querySelector<HTMLElement>(".path-headline");
+  const figures = () => within(headlineBox() as HTMLElement).getAllByRole("definition").map((d) => plain(d.textContent));
+
+  it("com objetivo, o seletor mostra o Valor e o Tempo do caminho na tela, pelo quadro de Estratégias, e acompanha a troca", async () => {
+    // FICTÍCIO: a carteira de exemplo do banco falso, com prazo guardado em dez/2028.
+    const model = exampleModel({ id: "g-1" });
+    const board = buildStrategies(model, { deadline: null, mix: null, basket: null });
+    const entry = (id: string) => board.strategies.find((e) => e.id === id);
+    const balanced = entry("balanced");
+    const reits = entry("directed:br_reits");
+    if (!balanced?.headline?.capital || !reits?.headline?.capital) throw new Error("o exemplo precisa fechar a conta nos dois caminhos");
+    expect(reits.headline.capital).not.toBe(balanced.headline.capital);
+    const strategies = fakeStrategies([model]);
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1", target_date: "2028-12" })]).handlers, ...strategies.handlers);
+
+    const { user } = await openCalculator();
+    expect(headlineBox()).toBeNull();
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
+    await screen.findByText("Para Renda mensal (média), por este caminho:");
+    // Valor = o capital que falta pela previsão; Tempo = pelo recebido, na renda.
+    expect(within(headlineBox() as HTMLElement).getAllByRole("term").map((t) => t.textContent)).toEqual(["Capital para a meta", "Chega pelo recebido"]);
+    expect(figures()).toContain(plain(money.brl(balanced.headline.capital)));
+    expect(figures()).toContain(timeMain(headlineMonths(balanced.headline, { kind: "monthly_income" })));
+    // Com prazo, o aporte por mês até ele, menor.
+    const deadline = within(headlineBox() as HTMLElement).getByText(/^Aporte por mês até dez\/2028: /);
+    expect(plain(deadline.textContent)).toBe(`Aporte por mês até dez/2028: ${plain(requiredText(balanced.headline.deadline_monthly, balanced.required_note, money))}`);
+
+    // Trocar o caminho troca os números.
+    await user.click(within(kinds()).getByRole("button", { name: "Direcionado" }));
+    await user.click(screen.getByRole("button", { name: /^FIIs/ }));
+    await waitFor(() => expect(figures()).toContain(plain(money.brl(reits.headline?.capital ?? 0))));
+    expect(figures()).not.toContain(plain(money.brl(balanced.headline.capital)));
+
+    // Sem objetivo, nada de número inventado.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Para qual objetivo?" }), "");
+    await waitFor(() => expect(headlineBox()).toBeNull());
+    expect(strategies.requests.every((r) => r.url.includes("/objectives/g-1/strategies"))).toBe(true);
+  });
+
+  it("objetivo sem prazo: sem a linha do aporte até o prazo", async () => {
+    const model = exampleModel({ id: "g-1", saved_deadline: null });
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fakeStrategies([model]).handlers);
+    const { user } = await openCalculator();
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
+    await screen.findByText("Para Renda mensal (média), por este caminho:");
+    expect(within(headlineBox() as HTMLElement).queryByText(/^Aporte por mês até/)).toBeNull();
   });
 });
 
