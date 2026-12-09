@@ -73,6 +73,8 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
     expect(notices.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const css = readFileSync(resolve(__dirname, "../../styles/contribute.css"), "utf8");
     expect(css).toMatch(/\.plan-compare\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+    // Empilhada (celular), uma coluna só: na grade de duas da pilha comum, os rótulos longos se sobrepunham.
+    expect(css).toMatch(/\.same-paths__table\.data-table--stack tbody tr\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);/);
   });
 
   it("tocar no nome de um caminho troca o seletor e refaz o plano por aquele caminho", async () => {

@@ -1301,12 +1301,27 @@
   }
 }
 
-/* Na tabela empilhada (celular), o valor vai à direita do rótulo. */
+/* Na tabela empilhada (celular), uma coluna só: cada número numa linha, o
+   rótulo à esquerda (quebra se precisar) e o valor à direita, inteiro. Na
+   grade de duas colunas da pilha comum, a segunda pegava a sobra toda e os
+   rótulos longos se sobrepunham. */
 @container (max-width: 560px) {
+  .same-paths__table.data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .same-paths__table.data-table--stack td[data-label] {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--space-3);
+    white-space: nowrap;
+  }
+
+  .same-paths__table.data-table--stack td[data-label]::before {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: start;
     white-space: normal;
   }
 }
