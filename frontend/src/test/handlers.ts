@@ -45,8 +45,8 @@ import { defaultObjectivesResponse, objectivesHandlers } from "./objectivesHandl
 import { strategyHandlers } from "./strategyHandlers";
 import { defaultAlertsHandlers } from "./alertsHandlers";
 import { benchmarkHandlers } from "./benchmarkHandlers";
-import { contributionStrategyOf, pathPlans, planAssetOf, planWithStrategy, type PlanAsset } from "./strategyPlan";
-import type { StrategyChoice, StrategyClassShare } from "../api/strategyTypes";
+import { contributionStrategyOf, incomeObjective, pathPlans, planAssetOf, planWithStrategy, type PathsBody, type PlanAsset } from "./strategyPlan";
+import type { StrategyChoice } from "../api/strategyTypes";
 import { panelHandlers } from "./panelHandlers";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
@@ -679,8 +679,9 @@ const handlers = [
 
   // O mesmo valor em cada caminho (o painel do fim do plano no Aportar).
   http.post("/api/v1/plans/paths", async ({ request }) => {
-    const { amount, mix, basket } = (await request.json()) as { amount: number; mix?: StrategyClassShare[]; basket?: StrategyClassShare[] };
-    return HttpResponse.json(pathPlans(samplePlan(amount), mix ?? null, planAssetsOf(dbOf(request)), basket ?? null));
+    const { amount, mix, basket, objective_id } = (await request.json()) as PathsBody;
+    const income = incomeObjective(objective_id, defaultObjectivesResponse.objectives);
+    return HttpResponse.json(pathPlans(samplePlan(amount), mix ?? null, planAssetsOf(dbOf(request)), basket ?? null, income));
   }),
 
   http.post("/api/v1/contributions", async ({ request }) => {

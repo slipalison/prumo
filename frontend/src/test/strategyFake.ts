@@ -203,21 +203,24 @@ function monthsOf(model: FakeModel, alloc: Values | null, twelve: boolean): numb
 const startIncome = (model: FakeModel, twelve: boolean) =>
   model.classes.reduce((s, c) => s + (c.value * (((twelve ? c.yield12 : c.yield) ?? 0) / 100)) / 12, 0);
 
-/** O menor `x` em que `reaches(x)` vale (dobra e bissecção ao centavo); `null` acima de R$ 10^9. */
+/**
+ * O menor centavo `x` em que `reaches(x)` vale (dobra e bissecção em
+ * centavos inteiros, como o servidor e o `/need`); `null` acima de R$ 10^9.
+ */
 function search(reaches: (x: number) => boolean): number | null {
   if (reaches(0)) return 0;
-  let hi = 100;
-  while (!reaches(hi)) {
+  let hi = 10_000;
+  while (!reaches(hi / 100)) {
     hi *= 2;
-    if (hi > MAX_CAPITAL) return null;
+    if (hi / 100 > MAX_CAPITAL) return null;
   }
   let lo = 0;
-  while (hi - lo > 0.01) {
-    const mid = (lo + hi) / 2;
-    if (reaches(mid)) hi = mid;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (reaches(mid / 100)) hi = mid;
     else lo = mid;
   }
-  return cents(hi);
+  return hi / 100;
 }
 
 type Path = { params: StrategyParams; id: string; custom: boolean };

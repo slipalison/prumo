@@ -369,9 +369,11 @@ export type PlanClass = {
 /**
  * Por que a classe abaixo da meta não recebe: sem ativo, sem nota, só notas
  * negativas entre os avaliados, sem preço, acima do teto de preço, com o teto
- * pelo método sem valor ou com os ativos todos no limite de concentração.
+ * pelo método sem valor, com os ativos todos no limite de concentração ou,
+ * no objetivo de renda, só com quem não paga proventos (`excluded`).
  */
 export type BlockReason =
+  | "excluded"
   | "no_assets"
   | "unrated"
   | "negative_scores"

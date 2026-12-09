@@ -381,6 +381,12 @@ describe("planText", () => {
     expect(noticeText({ code: "assets_without_score", symbols: ["ITSA4"] }, [], shown)).toContain("nota 0 já recebe");
   });
 
+  it("objetivo de renda: a classe só com quem não paga proventos diz o motivo (o servidor manda `excluded`)", () => {
+    expect(nbsp(noticeText({ code: "class_blocked", asset_class: "fixed_income", amount: 1000, reason: "excluded" }, [], shown))).toBe(
+      "Renda Fixa precisa de R$ 1 mil para chegar na meta, mas nenhum ativo dela paga proventos, e no objetivo de renda só quem paga recebe.",
+    );
+  });
+
   it("as referências do ativo sem teto: o preço de cada método e se ele aprova o preço de hoje", () => {
     const checks = (price: number, bazin: number | null, graham: number | null, money = shown) =>
       referenceChecks(
