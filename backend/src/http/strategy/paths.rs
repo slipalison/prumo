@@ -28,8 +28,8 @@ use crate::strategy::Loaded;
 
 /// O valor e, se a pessoa montou, o direcionado sob medida, as classes da
 /// cesta (sem elas, as que servem à cesta e têm meta ou valor, pela meta) e
-/// o objetivo do aporte (a cesta de um objetivo de renda tira quem parou de
-/// pagar).
+/// o objetivo do aporte (num objetivo de renda, quem não paga provento fica
+/// fora de todo caminho e da cesta).
 #[derive(Debug, Deserialize)]
 pub struct PathsRequest {
     #[serde(deserialize_with = "decimal")]
@@ -94,13 +94,15 @@ pub async fn paths(
     }
     let now = time::OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user.id, &Scope::One(portfolio), now).await?;
+    // No objetivo de renda, quem não paga provento fica fora de todo caminho.
+    let income = income_flag(&state, user.id, portfolio, body.objective_id).await?;
+    let loaded = if income { loaded.for_income() } else { loaded };
     let book = &loaded.book;
     let mut paths: Vec<PathPlanDto> = path_list(book, &[], mix, None)
         .into_iter()
         .map(|(strategy, custom)| path_plan(&loaded, book, &strategy, custom, amount))
         .collect();
     if let Some(shares) = chosen_basket.or_else(|| default_basket(book)) {
-        let income = income_flag(&state, user.id, portfolio, body.objective_id).await?;
         let resolved =
             basket::resolve(&state, user.id, &loaded, basket::unresolved(shares), income).await?;
         let entry = path_plan(

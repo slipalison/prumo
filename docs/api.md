@@ -2943,6 +2943,12 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 - `portfolio_id`: a carteira do provento (em "Todas", de qual delas veio).
 - `kind`: `dividend`, `jcp`, `reit_income`, `amortization`, `other` ou
   `interest` (juro de título: o cupom do Treasury americano).
+- **Amortização não é renda.** Ela devolve capital: continua no livro (`GET
+  /income`, a lista da tela, onde aparece como "devolução de capital"), mas
+  fica fora de toda soma de renda recebida: o recebido do objetivo de renda, o
+  resumo (`total_12m`, `months`, `by_payer`, `years`, `upcoming_total`, a
+  meta), o histórico e o mapa de calor, o yield on cost e as regras de renda da
+  Saúde e da Análise (`domain::income::IncomeKind::is_income`).
 - `gross = amount_per_unit × quantity` (centavos). `withholding` é o IR retido
   na fonte: **no JCP, 15% do bruto até 2025 e 17,5% desde 2026** (pela
   `pay_date`; LC 224/2025); **no dividendo de ação e no rendimento de REIT dos
@@ -5750,14 +5756,21 @@ Consulta (tudo opcional):
       "buys": [{ "asset_id": "…", "symbol": "KNRI11", "asset_class": "br_reits", "value_once": 1420.0, "value_path": 676275.01 }],
       "notices": [],
       "curve": [{ "months": 0, "month": "2026-12", "base": 23.75, "base_today": 23.75 },
-                { "months": 6, "month": "2027-06", "base": 32.4, "base_today": 31.73 }]
+                { "months": 6, "month": "2027-06", "base": 32.4, "base_today": 31.73 }],
+      "headline": {
+        "basis": "average", "capital": 676275.01, "monthly": 1500.0,
+        "time": { "today": { "months": 613, "date": "2078-01", "from": "2071-05", "to": null },
+                  "nominal": { "months": 640, "date": "2080-04", "from": "2073-02", "to": null } },
+        "received": { "months": 624, "date": "2078-12" },
+        "contributed": 919500.0, "deadline_monthly": 534.73
+      }
     }
   ],
   "assets": [
     { "asset_id": "…", "symbol": "KNRI11", "asset_class": "br_reits", "price": 142.0,
       "windows": [1.2, 1.2, 1.2, 1.2, 1.2], "years": 5, "average_gross": 1.2, "recent_gross": 1.2,
       "net_factor": 1.0, "unit_income": 1.2, "unit_income_12m": 1.2,
-      "yield_percent": 0.85, "yield_12m_percent": 0.85, "marks": [], "in_strategies": [0, 1] }
+      "yield_percent": 0.85, "yield_12m_percent": 0.85, "marks": [], "payer": "pays", "in_strategies": [0, 1] }
   ],
   "chosen": { "kind": "directed", "classes": [{ "asset_class": "br_reits", "share": 100.0 }], "objective_id": "…" },
   "sources": { "income_updated_at": "…", "quotes_updated_at": "…", "tax_rule_year": 2026 },
@@ -5804,6 +5817,39 @@ Consulta (tudo opcional):
   `out_of_reach`), como em `GET /objectives/{id}/need`.
 - `buys`: o que cada caminho compra, no aporte de hoje (`value_once`, cotas
   inteiras) e no caminho inteiro (`value_path`, sem arredondar).
+- **Objetivo de renda: quem não paga provento fica fora de todo caminho.** O
+  ativo cujo `payer` não é `pays` nem `young` (a regra de
+  [`estrategias.md`](estrategias.md), § "Quem paga provento") nunca recebe no
+  balanceado, nos direcionados, no sob medida nem na cesta, e guarda o espaço
+  dele na classe (a renda de hoje não muda). A Renda Fixa sem renda por cota
+  (Tesouro, CDB, LCI) não paga: o direcionado a ela vem com `capital.reason:
+  no_yield` e o aviso `class_blocked` com `reason: excluded` em `notices`.
+  Isso vale também com a meta já coberta pela previsão. O caminho nunca vem
+  `already_there`: sai com `capital` e `capital_12m` `null`, `no_yield` nos
+  dois modos, `eta` `null`, `curve` vazia e `required_contribution` com
+  `reason: no_yield`. Vale igual em `POST /plans` e `POST /plans/paths` com
+  `objective_id` de um objetivo de renda. Sem objetivo de renda, nada muda.
+- `headline`: Valor e Tempo do caminho, já pela base do objetivo (previsão,
+  cenário base). `null` só em `not_this_objective`.
+  - `basis`: `average`, `floor` ou `value`, a base do objetivo.
+  - `capital`: o que falta investir à vista neste caminho (o `capital.capital`
+    do modo do objetivo); no patrimônio, o mesmo em todo caminho. `null` sem
+    capital, com o motivo em `capital.reason`.
+  - `monthly`: o aporte por mês da premissa.
+  - `time`: quando a previsão chega com esse aporte, em `today` (meta em reais
+    de hoje) e `nominal` (da época): `months`, `date` (`AAAA-MM`), `from` (o
+    otimista) e `to` (o pessimista). `from` e `to` vêm `null` quando aquele
+    cenário não chega em 100 anos; `time` vem `null` quando o base não chega
+    numa das leituras, ou o caminho não tem prazo (`eta: null`).
+  - `received`: só na renda, quando os 12 meses fechados **recebidos** chegam à
+    meta neste caminho (`months`, `date`). A janela parte do recebido de
+    verdade e cada mês novo entra com o que a simulação do caminho paga nele
+    (a renda média do mês; no piso, com os dois calendários), em reais de
+    hoje. Chega depois da previsão: a janela precisa se encher da renda nova.
+    `null` no patrimônio e na classe, ou quando não chega em 100 anos.
+  - `contributed`: `monthly × time.today.months`; `null` sem `time`.
+  - `deadline_monthly`: o aporte por mês até o prazo (o
+    `required_contribution.today.amount`); `null` sem prazo ou sem conta.
 - `curve`: o cenário base do caminho mês a mês, com o aporte das premissas e
   o rendimento do caminho (pela média de até 5 anos): a renda média por mês, o
   menor mês dos 12 seguintes (piso, com os dois calendários) ou o valor. A
@@ -5831,6 +5877,10 @@ Consulta (tudo opcional):
     (o que nunca pagou ou paga há menos de um ano).
   - `in_strategies`: os índices em `strategies` dos caminhos que compram o
     ativo.
+  - `payer`: se o ativo paga provento (`pays`, `young`, `stopped`,
+    `never_paid`, `unknown`). No objetivo de renda vêm todos os ativos da
+    carteira, mesmo os que não pagam (com `in_strategies` vazio), para a tela
+    dizer quantos e quais ficaram fora.
 
 **O efeito na meta da carteira** (`goal_effect`, `goal_effect_once`,
 `goal_effect_path`):
@@ -5877,8 +5927,9 @@ escolha em `strategy` (`null` sem escolha).
 - `received` e `received_eta` (só em Estratégias, na meta de renda): o recebido
   nos 12 meses fechados no modo da meta e quando ele chega lá só com os ativos
   de hoje, como em `GET /objectives`. Com a capacidade na meta, todo caminho
-  vem com capital 0 (`already_there`), `eta` `reached` e a curva, mesmo o que
-  não rende.
+  de renda vem com capital 0 (`already_there`), `eta` `reached` e a curva,
+  mesmo rendendo pouco. O direcionado a uma classe onde ninguém paga provento
+  continua `no_yield` (abaixo).
 
   ```json
   { "monthly": 23.75, "monthly_12m": 23.75, "floor": 11.0, "floor_12m": 11.0, "floor_month": 1,
@@ -5919,8 +5970,9 @@ cada caminho" do Aportar). Não grava nada; "Todas" responde
 - `basket`: opcional, as classes da cesta (validadas como a estratégia). Sem
   ele, as classes que servem à cesta e têm meta ou valor, pela meta. Sem
   nenhuma, não há linha da cesta.
-- `objective_id`: opcional, o objetivo do aporte. Num objetivo de renda, a
-  cesta tira quem parou de pagar. Objetivo de outra pessoa: `404`.
+- `objective_id`: opcional, o objetivo do aporte. Num objetivo de renda, quem
+  não paga provento fica fora de todo caminho e da cesta (ver
+  `GET /objectives/{id}/strategies`). Objetivo de outra pessoa: `404`.
 
 ```json
 {
@@ -6042,18 +6094,51 @@ Detalhes:
 - Aceita o prefixo de carteira e "Todas" (lá, "na carteira" é estar em alguma).
 - `class` é obrigatório.
 - Classe sem régua: todas as linhas vêm `excluded` com `no_calculable_score`.
-- Objetivo de renda em `objective_id` liga `stopped` e `insufficient_history`. Objetivo de outra
-  pessoa ou de outra carteira dá 404.
+- Objetivo de renda em `objective_id` liga `stopped`, `insufficient_history` e `no_income_data`
+  (quem não paga provento sai da cesta, pela regra única de `payer`). Objetivo de outra pessoa ou
+  de outra carteira dá 404.
 - A regra "só para ver": `basket_size`, `min_liquidity` e `max_per_segment` na consulta montam a
   cesta com esses números sem gravar (`preview: true`, e `settings` traz os números usados). Os
   três vão juntos e passam pelas mesmas conferências do `PUT`; faltando um ou fora da faixa,
   `422 validation`.
 
+Filtros, todos opcionais, combinados com E e aplicados em memória sobre a cesta montada (a cesta
+não muda com eles). Parâmetro desconhecido e valor fora da lista dão `422 validation`.
+
+| param | valores | o que mantém |
+|---|---|---|
+| `answers` | `all` (padrão), `without_no` | `criteria` presente e `no` zero, **ou** membro (`selected`), **ou** `in_portfolio`: o membro e o da carteira com um "Não" ficam à vista |
+| `payer` | `all` (padrão), `paying` | `payer` `pays` ou `young`, sem exceção para membro ou carteira |
+| `holding` | `all` (padrão), `in`, `out` | na carteira, ou fora |
+| `status` | `all` (padrão), `members`, `excluded` | `members`: `selected`; `excluded`: com `excluded_reason` |
+| `reason` | um código de `excluded_reason` | só os de fora por esse motivo |
+| `q` | texto | contém, sem diferenciar maiúscula, no ticker ou no nome |
+| `order` | `rule` (padrão), `symbol` | `rule`: a ordem da regra da cesta, abaixo; `symbol`: pelo ticker |
+
+A ordem `rule` é a da regra da cesta, em quatro grupos:
+
+1. os membros, pela posição na caminhada (`rank`);
+2. os elegíveis que sobraram quando a cesta encheu (`status: eligible`);
+3. os pulados pela diversificação (`skipped`);
+4. os de fora (`excluded`).
+
+Dentro de cada grupo vale a ordem fixa da caminhada: aderência ↓, cobertura ↓, quem está na carteira
+antes, liquidez ↓ (sem o dado no fim), ticker ↑. Até a versão anterior, tudo depois dos membros vinha
+pelo ticker.
+
+A página (`page`, `page_size`; sem `page_size`, 1000) vem depois dos filtros e da ordem.
+
 ```json
 {
   "asset_class": "br_reits", "objective_id": null, "income_objective": false,
   "settings": { "basket_size": 5, "min_liquidity": 1000000.0, "max_per_segment": 2 }, "preview": false,
-  "criteria_count": 6, "total": 8, "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
+  "criteria_count": 6, "total": 8, "matched": 8,
+  "facets": { "total": 8, "members": 5, "in_portfolio": 1, "without_no": 7, "paying": 5,
+              "answers_out": { "with_no": 1, "no_criteria": 0 },
+              "answers_out_paying": { "with_no": 1, "no_criteria": 0 },
+              "reasons": [{ "key": "insufficient_data", "count": 1 }, { "key": "low_liquidity", "count": 1 },
+                          { "key": "negative_calculable_score", "count": 1 }] },
+  "members": 5, "eligible": 5, "excluded": 3, "incomplete": false,
   "page": 1, "page_size": 1000,
   "rows": [{
     "symbol": "AAAA11", "market": "b3", "name": "FII AAAA FICTICIO", "kind": "fund", "asset_class": "br_reits",
@@ -6062,10 +6147,26 @@ Detalhes:
     "yield_percent": 1.0, "yield_12m_percent": 1.0, "windows": [1.0, 1.0, 1.0, 1.0, 1.0], "years": 5,
     "marks": [], "income_pending": false,
     "status": "selected", "selected": true, "rank": 2, "excluded_reason": null, "skipped_reason": null,
-    "weight_percent": 20.0
+    "weight_percent": 20.0, "payer": "pays"
   }]
 }
 ```
+
+- `total`: a classe inteira. `matched`: as linhas depois dos filtros, antes da página.
+- `facets`: as contagens dos chips, sempre sobre a classe inteira e sem filtro nenhum. `without_no`
+  e `paying` contam o que `answers=without_no` e `payer=paying` manteriam; `reasons` traz os
+  motivos de fora com pelo menos uma linha, do que tem mais linhas ao que tem menos (empate pelo
+  código).
+- `facets.answers_out`: o que `answers=without_no` tira, separado pelo porquê. `with_no` é quem tem
+  algum "Não" na régua; `no_criteria`, quem não tem régua (`criteria` nulo, sem parte calculável).
+  Membro e da carteira nunca contam, porque o filtro não os tira. `with_no + no_criteria` é
+  `total − without_no`.
+- `facets.answers_out_paying`: o mesmo, só entre os que `payer=paying` mantém. Serve à frase do
+  objetivo de renda, que conta em sequência: primeiro os que não pagam, depois as respostas.
+  `answers_out` e `answers_out_paying` são campos novos; o resto da resposta não mudou.
+- `payer`: se o papel paga provento, pela regra única de [`estrategias.md`](estrategias.md) (§ "Quem
+  paga provento"): `pays`, `young` (paga há menos de um ano), `stopped`, `never_paid` ou `unknown`
+  (sem dado). Independe do motivo de fora: um papel `low_liquidity` ainda diz se paga.
 
 - `kind`: `stock`, `unit`, `fund` ou `etf` na B3; `stock`, `reit` ou `etf` nos EUA; `null` só para
   ativo da carteira sem tipo conhecido.
@@ -6082,7 +6183,8 @@ Detalhes:
 - `reading` (só nos EUA, ausente quando pronta): `pending` (a primeira leitura da SEC ainda não
   terminou), `sec_disabled` (sem `SEC_USER_AGENT`) ou `no_sec_data` (a SEC não tem o papel), os
   mesmos estados de `GET /study-list`.
-- `excluded_reason`: os códigos de [`estrategias.md`](estrategias.md).
+- `excluded_reason`: os códigos de [`estrategias.md`](estrategias.md), com `no_income_data` (no
+  objetivo de renda, sem dado de provento para dizer se paga).
 - `rank`: a posição na caminhada, só de quem entrou.
 - `weight_percent`: a parte na classe no cenário.
 - `income_pending`: a renda por cota (`market_income`) ainda não foi lida. Sem rendimento na conta,

@@ -3,13 +3,13 @@ import { request } from "./client";
 import { scoped } from "./scope";
 import { strategyKeys } from "./strategy";
 import { assetCriteriaOf, candidatesPageOf } from "./basketAdapter";
-import type { AssetCriteria, BasketSettings, CandidatesPage, CriteriaMarket } from "./basketTypes";
+import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CandidatesPage, type CriteriaMarket, type RulerFilter } from "./basketTypes";
 import type { WireAssetCriteria, WireCandidatesPage } from "./basketWire";
 import type { AssetClass } from "./types";
 
 const enc = encodeURIComponent;
 
-/** Linhas por página da régua: a classe inteira cabe numa (o universo de FIIs tem ~280). */
+/** Linhas por página dos membros da cesta: os de uma classe cabem numa (a cesta tem até 10 por classe). */
 export const CANDIDATES_PAGE_SIZE = 500;
 
 /**
@@ -18,14 +18,34 @@ export const CANDIDATES_PAGE_SIZE = 500;
  */
 export type BasketDraft = BasketSettings | null;
 
-function candidatesPath(assetClass: AssetClass, objectiveId: string | null, page: number, draft: BasketDraft): string {
-  const params = new URLSearchParams({ class: assetClass, page: String(page), page_size: String(CANDIDATES_PAGE_SIZE) });
+/** Linhas por página da régua na página Cesta: 50, com a paginação nomeada ("51–100 de 103"). */
+export const RULER_PAGE_SIZE = 50;
+
+/** O que vai na consulta além da classe e do objetivo: a página, os filtros e a regra "só para ver". */
+type CandidatesOptions = { page: number; pageSize: number; draft: BasketDraft; filter: RulerFilter };
+
+const FILTER_KEYS = ["answers", "payer", "holding", "status", "order"] as const;
+
+/** Os filtros fora do padrão vão na consulta; o padrão não vai (o servidor de antes recusaria o parâmetro). */
+function setFilter(params: URLSearchParams, filter: RulerFilter) {
+  for (const key of FILTER_KEYS) {
+    if (filter[key] !== OPEN_FILTER[key]) params.set(key, filter[key]);
+  }
+  if (filter.reason) params.set("reason", filter.reason);
+  const q = filter.q.trim();
+  if (q) params.set("q", q);
+}
+
+function candidatesPath(assetClass: AssetClass, objectiveId: string | null, options: CandidatesOptions): string {
+  const params = new URLSearchParams({ class: assetClass, page: String(options.page), page_size: String(options.pageSize) });
   if (objectiveId) params.set("objective_id", objectiveId);
+  const draft = options.draft;
   if (draft) {
     params.set("basket_size", String(draft.basket_size));
     params.set("min_liquidity", String(draft.min_liquidity));
     params.set("max_per_segment", String(draft.max_per_segment));
   }
+  setFilter(params, options.filter);
   return scoped(`/strategies/candidates?${params.toString()}`);
 }
 
@@ -37,8 +57,17 @@ function criteriaPath(symbol: string, market: CriteriaMarket, assetClass?: Asset
 }
 
 export const basketApi = {
-  candidates: async (assetClass: AssetClass, objectiveId: string | null, page = 1, draft: BasketDraft = null) =>
-    candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, page, draft))),
+  /** Uma página da régua com os filtros (a página Cesta): 50 linhas, as contagens da classe em `facets`. */
+  ruler: async (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
+    candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: RULER_PAGE_SIZE, draft, filter }))),
+  /** Só os membros da cesta (`status=members`), sem baixar a régua: "A cesta de hoje" e "Para estudar". */
+  members: async (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) =>
+    candidatesPageOf(
+      await request<WireCandidatesPage>(
+        "GET",
+        candidatesPath(assetClass, objectiveId, { page: 1, pageSize: CANDIDATES_PAGE_SIZE, draft, filter: { ...OPEN_FILTER, status: "members" } }),
+      ),
+    ),
   /** Os números da cesta são da pessoa: rota sem prefixo de carteira. */
   settings: () => request<BasketSettings>("GET", "/settings/strategy"),
   saveSettings: (settings: BasketSettings) => request<BasketSettings>("PUT", "/settings/strategy", settings),
@@ -52,38 +81,69 @@ export const basketApi = {
  * aporte (o papel entra na carteira) refaz a régua junto com os caminhos.
  */
 export const basketKeys = {
-  candidates: (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) =>
-    [...strategyKeys.all, "candidates", assetClass, objectiveId, draft] as const,
+  /** Uma página da régua: classe, objetivo, filtros (a busca já assentada) e página; a regra "só para ver" junto. */
+  ruler: (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
+    [...strategyKeys.all, "ruler", assetClass, objectiveId, filter, page, draft] as const,
+  members: (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) => [...strategyKeys.all, "members", assetClass, objectiveId, draft] as const,
   settings: ["basket-settings"] as const,
   criteria: (symbol: string, market: CriteriaMarket) => ["market", "criteria", market, symbol] as const,
 };
 
-/** A régua inteira de uma classe: as páginas seguintes, se houver, vêm na mesma consulta. */
-async function allPages(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft): Promise<CandidatesPage> {
-  const first = await basketApi.candidates(assetClass, objectiveId, 1, draft);
-  const pages = Math.ceil(first.total / first.page_size);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => basketApi.candidates(assetClass, objectiveId, i + 2, draft)));
-  return { ...first, rows: [...first.rows, ...rest.flatMap((page) => page.rows)] };
+/** Quanto a busca espera a pessoa parar de digitar antes de consultar. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
+/** A página de cada classe: a classe à vista na página escolhida, as outras na primeira (só a contagem delas importa). */
+export type RulerPage = { active: AssetClass | null; page: number };
+
+/**
+ * A régua da página Cesta: uma consulta paginada por classe, com os filtros
+ * (chave: classe, objetivo, filtros e página). As outras classes vêm na
+ * primeira página, para o seletor dizer quantas passam em cada uma. O filtro
+ * chega com a busca já assentada (`SEARCH_DEBOUNCE_MS`, quem chama espera):
+ * se a espera ficasse aqui, a primeira tecla já soltaria os chips e trocaria
+ * a consulta sem o texto. Trocar filtro ou página mantém as linhas de antes
+ * na tela até as novas chegarem; cada página volta com o filtro que ela
+ * respondeu (`filter`), para a frase de status nunca descrever outro.
+ */
+export function useBasketRuler(
+  classes: readonly AssetClass[],
+  objectiveId: string | null,
+  filter: RulerFilter,
+  at: RulerPage,
+  draft: BasketDraft = null,
+  enabled = true,
+) {
+  const sent: RulerFilter = { ...filter, q: filter.q.trim() };
+  return useQueries({
+    queries: classes.map((c) => {
+      const page = c === at.active ? at.page : 1;
+      return {
+        queryKey: basketKeys.ruler(c, objectiveId, sent, page, draft),
+        queryFn: async (): Promise<CandidatesPage> => ({ ...(await basketApi.ruler(c, objectiveId, sent, page, draft)), filter: sent }),
+        staleTime: 60_000,
+        retry: false,
+        placeholderData: keepPreviousData,
+        enabled,
+      };
+    }),
+  });
 }
 
-function candidatesQuery(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft) {
-  return {
-    queryKey: basketKeys.candidates(assetClass, objectiveId, draft),
-    queryFn: () => allPages(assetClass, objectiveId, draft),
-    staleTime: 60_000,
-    retry: false,
-    placeholderData: keepPreviousData,
-  };
-}
-
-/** A régua inteira de uma classe. */
-export function useCandidates(assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
-  return useQuery({ ...candidatesQuery(assetClass, objectiveId, draft), enabled });
-}
-
-/** A régua de várias classes de uma vez (a visão 7 e a linha do Aportar), na ordem pedida. */
-export function useBasketPages(classes: readonly AssetClass[], objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
-  return useQueries({ queries: classes.map((c) => ({ ...candidatesQuery(c, objectiveId, draft), enabled })) });
+/**
+ * Só os membros da cesta de cada classe (`status=members`): para o Aportar
+ * dizer "A cesta de hoje" e montar "Para estudar" sem baixar a régua inteira,
+ * e para a lista "Membros da cesta" da página Cesta (com a regra "só para ver").
+ */
+export function useBasketMembers(classes: readonly AssetClass[], objectiveId: string | null, draft: BasketDraft = null, enabled = true) {
+  return useQueries({
+    queries: classes.map((c) => ({
+      queryKey: basketKeys.members(c, objectiveId, draft),
+      queryFn: () => basketApi.members(c, objectiveId, draft),
+      staleTime: 60_000,
+      retry: false,
+      enabled,
+    })),
+  });
 }
 
 export function useBasketSettings() {

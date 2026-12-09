@@ -473,12 +473,14 @@ fn goal_effect(
         }
         _ => (None, false),
     };
-    // Os membros de fora da cesta (fora do motor) não são posição de ninguém.
+    // As posições de verdade são as da carteira: os membros de fora da cesta
+    // entram depois delas (`basket::scenario_book`) e não são posição de
+    // ninguém. Quem está fora do motor por não pagar provento continua sendo.
     let largest = book
         .holdings
         .iter()
         .zip(per_holding)
-        .filter(|(h, _)| !h.excluded)
+        .take(loaded.assets.len())
         .map(|(h, a)| (h, h.value + *a))
         .max_by(|a, b| a.1.cmp(&b.1))
         .filter(|(_, v)| *v > Decimal::ZERO)
@@ -859,7 +861,8 @@ pub struct StrategyPlanDto {
     study: Vec<basket::StudyDto>,
 }
 
-/// Se o objetivo pedido é de renda (a cesta tira `stopped` só nele).
+/// Se o objetivo pedido é de renda: a cesta tira quem não paga provento só
+/// nele, e os caminhos usam o [`Loaded::income_book`].
 async fn income_flag(
     state: &AppState,
     user: Uuid,
@@ -887,6 +890,8 @@ pub async fn plan(
     let now = time::OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user, &Scope::One(portfolio), now).await?;
     let income = income_flag(state, user, portfolio, objective_id).await?;
+    // No objetivo de renda, quem não paga provento fica fora do plano.
+    let loaded = if income { loaded.for_income() } else { loaded };
     let resolved = basket::resolve(state, user, &loaded, strategy, income).await?;
     let strategy = &resolved.strategy;
     let plan = resolved.book(&loaded).plan(strategy, amount);

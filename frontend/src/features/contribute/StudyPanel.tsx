@@ -1,22 +1,27 @@
 import { useState } from "react";
-import { useBasketPages } from "../../api/basket";
+import { useBasketMembers } from "../../api/basket";
 import type { StudyMember } from "../../api/basketTypes";
 import type { AssetClass } from "../../api/types";
 import { HowToRead } from "../../components/HowToRead";
+import { IconInfo } from "../../components/icons";
 import { Panel } from "../../components/Layout";
-import { MagneticButton } from "../../components/MagneticButton";
-import { CriteriaCell, CriteriaSheet, OutsideNotice, type CriteriaTarget } from "../market/CriteriaParts";
+import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "../market/CriteriaParts";
 import { isSufficient, rangeText, studyHref } from "../market/criteriaStory";
 import { studyEmpty, studyOrigin, studyTitle } from "../strategy/basketStory";
+import { STUDY_NOTICE, studyLineNotice } from "./aportarStory";
 import "../strategy/basket.css";
 
 /*
  * "Para estudar" no Aportar (telas-f2-h § 2.2): os membros da cesta que estão
- * fora da carteira, sem valor em reais nem quantidade, cada um com o aviso
- * fixo inteiro e o caminho para estudar e cadastrar. Nunca recebem no plano.
+ * fora da carteira, sem valor em reais nem quantidade. O aviso de estudar vem
+ * inteiro uma vez, acima da lista; cada membro é uma linha com a régua, o
+ * intervalo da nota completa, a parte do aviso que é dele (quantas perguntas o
+ * dado público responde) e o caminho para estudar e cadastrar (frente C,
+ * 2026-12-09: antes, o aviso de três linhas e dois botões grandes se repetia
+ * em cada membro). Nunca recebem no plano. Sem subtítulo: o aviso já diz que
+ * só entram no plano depois de cadastrados e avaliados (revisão do designer,
+ * P7, a mesma frase vinha duas vezes).
  */
-
-const SUBTITLE = "Sem valor em reais: só entram no plano depois de cadastrados e avaliados por você.";
 
 type StudyPanelProps = {
   study: readonly StudyMember[];
@@ -27,57 +32,66 @@ type StudyPanelProps = {
   onAdd: (member: StudyMember) => void;
 };
 
-function StudyRow({ member, onOpen, onAdd }: Readonly<{ member: StudyMember; onOpen: () => void; onAdd: () => void }>) {
+function StudyLine({ member, onOpen, onAdd }: Readonly<{ member: StudyMember; onOpen: () => void; onAdd: () => void }>) {
   const counts = { yes: (member.answered + member.calculable_score) / 2, no: (member.answered - member.calculable_score) / 2, no_data: member.rules - member.answered, out_of_scale: 0 };
   return (
-    <li className="study-row">
-      <div className="study-row__head">
-        <span className="study-row__name">
-          <a className="basket-asset__symbol" href={studyHref(member.symbol)}>
-            {member.symbol}
-          </a>
-          <span className="basket-asset__name">{member.name}</span>
-          <span className="basket-asset__meta">{studyOrigin(member)}</span>
+    <li className="study-line">
+      <span className="study-line__asset">
+        <a className="study-line__symbol" href={studyHref(member.symbol)}>
+          {member.symbol}
+        </a>
+        <span className="study-line__name" title={member.name}>
+          {member.name}
         </span>
+        <span className="study-line__origin">{studyOrigin(member)}</span>
+      </span>
+      <span className="study-line__criteria">
         <CriteriaCell
           criteria={{ ...counts, adherence_percent: member.adherence_percent, coverage_percent: 0, sufficient: isSufficient(counts), in_portfolio: false, full_score: null }}
           symbol={member.symbol}
           onOpen={onOpen}
         />
-      </div>
-      <p className="study-row__range">nota completa possível {rangeText(member.full_score_range)}</p>
-      <OutsideNotice answered={member.answered} questions={member.questions}>
-        <a className="btn btn--soft" href={studyHref(member.symbol)}>
+      </span>
+      <span className="study-line__range">nota completa possível {rangeText(member.full_score_range)}</span>
+      <p className="study-line__notice">{studyLineNotice(member.answered, member.questions)}</p>
+      <span className="study-line__actions">
+        <a className="link-btn" href={studyHref(member.symbol)}>
           Estudar
         </a>
-        <MagneticButton variant="ghost" magnetic={false} onClick={onAdd}>
+        <button type="button" className="link-btn" onClick={onAdd}>
           Adicionar à carteira
-        </MagneticButton>
-      </OutsideNotice>
+        </button>
+      </span>
     </li>
   );
 }
 
 export function StudyPanel({ study, classes, objectiveId, onAdd }: Readonly<StudyPanelProps>) {
   const [opened, setOpened] = useState<CriteriaTarget | null>(null);
-  // Os membros de hoje, para a frase de quando ninguém está fora (o cache é o da visão 7).
-  const pages = useBasketPages(classes, objectiveId, null, study.length === 0);
+  // Os membros de hoje, para a frase de quando ninguém está fora: só os membros (`status=members`), sem a régua inteira.
+  const pages = useBasketMembers(classes, objectiveId, null, study.length === 0);
   const members = pages.reduce((sum, q) => sum + (q.data?.members ?? 0), 0);
   return (
-    <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} subtitle={SUBTITLE} className="study-panel">
+    <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} className="study-panel">
       {study.length === 0 ? (
         <p className="muted">{studyEmpty(members)}</p>
       ) : (
-        <ol className="study-list">
-          {study.map((member) => (
-            <StudyRow
-              key={member.symbol}
-              member={member}
-              onOpen={() => setOpened({ symbol: member.symbol, market: member.market, assetClass: member.asset_class })}
-              onAdd={() => onAdd(member)}
-            />
-          ))}
-        </ol>
+        <>
+          <p className="outside-notice study-notice">
+            <IconInfo className="outside-notice__icon" width={16} height={16} aria-hidden="true" />
+            <span className="outside-notice__text">{STUDY_NOTICE}</span>
+          </p>
+          <ol className="study-lines">
+            {study.map((member) => (
+              <StudyLine
+                key={member.symbol}
+                member={member}
+                onOpen={() => setOpened({ symbol: member.symbol, market: member.market, assetClass: member.asset_class })}
+                onAdd={() => onAdd(member)}
+              />
+            ))}
+          </ol>
+        </>
       )}
       <HowToRead
         measures="Os membros da cesta que não estão na sua carteira, com o que o dado público responde das suas perguntas."

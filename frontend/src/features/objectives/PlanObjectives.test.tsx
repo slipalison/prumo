@@ -1,9 +1,13 @@
 import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { fakeObjectives, sampleAssumptions, sampleImpact, sampleObjective } from "../../test/objectivesHandlers";
+import type { StrategyChoice } from "../../api/strategyTypes";
+import { samplePlan } from "../../test/fixtures";
+import { planAssetsOf } from "../../test/handlers";
+import { fakeObjectives, sampleAssumptions, sampleImpact, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
-import { server } from "../../test/server";
+import { getDb, server } from "../../test/server";
+import { planWithStrategy } from "../../test/strategyPlan";
 
 async function calculate(user: ReturnType<typeof renderApp>["user"]) {
   const input = await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
@@ -114,5 +118,40 @@ describe("Objetivos no Aportar", () => {
     const result = await calculate(user);
     expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Seus objetivos" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Objetivos no Aportar: a renda pelo recebido (revisão do designer, C1 e I10)", () => {
+  it("a fração do recebido é a do próprio número, e a data da previsão vem no condicional, com o nome", async () => {
+    // FICTÍCIO: R$ 402,00 recebidos de R$ 500,00; a faixa diz 82,1% pela estimativa.
+    const goal = sampleIncomeObjective({
+      id: "g-1",
+      income_mode: "floor",
+      target: 500,
+      current: 410.5,
+      percent: 82.1,
+      basis: "estimate",
+      missing: 98,
+      income_received_closed: 402,
+      assumptions: { ...sampleAssumptions, starting_income: 410.5 },
+    });
+    const objectives = [goal];
+    server.use(
+      ...fakeObjectives(objectives).handlers,
+      http.post("/api/v1/plans", async ({ request }) => {
+        const { amount, strategy } = (await request.json()) as { amount: number; strategy?: StrategyChoice };
+        return HttpResponse.json(planWithStrategy(samplePlan(amount), strategy, planAssetsOf(getDb()), objectives));
+      }),
+    );
+    const { user } = renderApp("aportar");
+    await calculate(user);
+    const card = await screen.findByRole("region", { name: "Seus objetivos" });
+    const item = within(card).getAllByRole("listitem")[0] as HTMLElement;
+    const lines = [...item.querySelectorAll(".plan-objectives__lines p")].map((p) => (p.textContent ?? "").replaceAll("\u00a0", " "));
+    expect(lines[0]).toBe("Pelo recebido, o menor dos 12 meses fechados foi R$ 402,00 de R$ 500,00 (80,4%): faltam R$ 98,00; este aporte entra no recebido quando os ativos comprados pagarem.");
+    // A barra é a mesma fração da frase, nunca a da estimativa.
+    expect(item.querySelector<HTMLElement>(".plan-objectives__before")?.style.width).toBe("80.4%");
+    expect(lines.at(-1)).toMatch(/^Pela previsão dos ativos, a renda chegaria à meta em \w{3}\/\d{4}(?: \(sem este aporte, \w{3}\/\d{4}\))?, em reais de hoje; em reais da época, \w{3}\/\d{4}\. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá\.$/);
+    expect(item.textContent).not.toMatch(/a meta chega|82,1%/);
   });
 });

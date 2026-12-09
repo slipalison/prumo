@@ -41,6 +41,7 @@ import {
   type Row,
 } from "./benchmarkStory";
 import { useFirstSight } from "./useFirstSight";
+import { bandAnchor } from "./scoreboardStory";
 import "./benchmark.css";
 
 /** O veredito escrito, com o tom na própria palavra (a cor nunca vai sozinha). */
@@ -347,7 +348,7 @@ export function BenchmarkBand({ objective, onEdit, index, step, today, cdi12m }:
   const name = benchmarkName(objective);
   return (
     <Reveal as="li" index={index}>
-      <GlassCard as="article" className="objective-band benchmark-band" aria-label={name}>
+      <GlassCard as="article" className="objective-band benchmark-band" aria-label={name} id={bandAnchor(objective.id)} tabIndex={-1}>
         <header className="objective-band__head">
           <div>
             <h3 className="objective-card__name">
@@ -364,7 +365,7 @@ export function BenchmarkBand({ objective, onEdit, index, step, today, cdi12m }:
             </p>
           </div>
           <div className="objective-band__head-actions">
-            <a className="btn btn--soft objective-band__strategies" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(objective.id)}`}>
+            <a className="btn btn--ghost objective-band__strategies" href={`#/planejar/estrategias?objetivo=${encodeURIComponent(objective.id)}`}>
               Estratégias deste objetivo <IconArrowRight width={16} height={16} aria-hidden="true" />
             </a>
             <BenchmarkActions objective={objective} onEdit={onEdit} />

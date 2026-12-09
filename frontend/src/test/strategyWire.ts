@@ -1,8 +1,10 @@
 import type {
   ServerCapital,
   ServerCapitalReason,
+  ServerEntryNotice,
   ServerEta,
   ServerGoalEffect,
+  ServerHeadline,
   ServerMark,
   ServerRequired,
   ServerStrategies,
@@ -18,6 +20,7 @@ import type {
   StrategyClassEffect,
   StrategyEntry,
   StrategyGap,
+  StrategyHeadline,
   StrategyParams,
   YieldMark,
 } from "../api/strategyTypes";
@@ -39,6 +42,7 @@ function stored(params: StrategyParams, objectiveId: string | null): StoredStrat
 function reasonOf(gap: StrategyGap | null): ServerCapitalReason | null {
   if (!gap) return null;
   if (gap.code === "no_targets" || gap.code === "no_assets" || gap.code === "no_members") return "nothing_to_buy";
+  if (gap.code === "class_excluded") return "no_yield";
   return gap.code;
 }
 
@@ -138,9 +142,25 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | nu
       .filter((b) => b.paths.includes(e.id))
       .map((b) => ({ asset_id: b.symbol, symbol: b.symbol, asset_class: b.asset_class, value_once: 0, value_path: 0 })),
     curve: e.curve,
-    notices: [],
+    notices: noticesOf(e),
     basket: e.basket ? wireBasketFromCounts(e.basket.map((b) => ({ ...b, share: shareIn(e.params, b.asset_class) }))) : null,
+    headline: headlineOf(e.headline),
   };
+}
+
+/** O aviso do plano do caminho: a classe que não paga, no objetivo de renda (`class_blocked`/`excluded`). */
+function noticesOf(e: StrategyEntry): ServerEntryNotice[] {
+  const excluded = e.gap?.code === "class_excluded" || e.gap_other_mode?.code === "class_excluded";
+  if (!excluded || e.params.kind === "balanced") return [];
+  return e.params.classes.map((c) => ({ code: "class_blocked", asset_class: c.asset_class, amount: 0, reason: "excluded" }));
+}
+
+/** `headline` na forma do fio: o dinheiro em número, como o servidor (`decimal_out`). */
+function headlineOf(h: StrategyHeadline | null): ServerHeadline | null {
+  if (!h) return null;
+  // Sem `basket`: o servidor não manda; o adaptador monta a partir do `basket` da entrada.
+  const { basis, capital, monthly, time, received, contributed, deadline_monthly } = h;
+  return { basis, capital, monthly, time, received, contributed, deadline_monthly };
 }
 
 /** Como o servidor manda: o corte negativo (−47), o crescimento positivo. */
@@ -263,6 +283,7 @@ export function toServer(data: StrategiesResponse): ServerStrategies {
       yield_12m_percent: b.yield_12m_percent,
       marks: b.marks.map(markOf),
       in_strategies: b.paths.map((id) => ids.indexOf(id)).filter((i) => i >= 0),
+      payer: b.payer,
     })),
     chosen: data.chosen ? stored(data.chosen, data.objective_id) : null,
     sensitivity: data.sensitivity.map(({ path_id, eta, ...row }) => ({

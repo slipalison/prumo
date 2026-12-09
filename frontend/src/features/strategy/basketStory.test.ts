@@ -3,7 +3,6 @@ import type { CandidatesPage } from "../../api/basketTypes";
 import { createMoney } from "../../lib/money";
 import { offending } from "../../test/bannedWords";
 import { CANDIDATE_SEEDS, DEFAULT_SETTINGS, candidatesPage, studyOf } from "../../test/basketFake";
-import { signed } from "../market/criteriaStory";
 import * as story from "./basketStory";
 
 /*
@@ -56,24 +55,16 @@ describe("basketStory: a cesta pelos seus critérios", () => {
     expect(story.basketSummary([inside])).toMatch(/^(O membro já está|Os \d+ membros já estão) na sua carteira\.$/);
   });
 
-  it("membros, motivos de fora, ordem da regra e as células", () => {
+  it("membros, motivos de fora e o estado da linha", () => {
     const stocks = page("br_stocks");
     expect(story.membersLine(stocks.rows)).toBe("DELT3 · BOVX11 · FORT3 · ITSA4 (na carteira) · ALFA4");
     const reasons = story.exclusionCounts(stocks.rows);
     expect(reasons.map((r) => r.label)).toEqual(["sem parte calculável", "dado insuficiente", "parte calculável negativa", "liquidez abaixo do mínimo"]);
     expect(reasons.every((r) => r.count === 1)).toBe(true);
-    const ordered = story.ruleOrder(stocks.rows);
-    expect(ordered.slice(0, 5).map((r) => r.symbol)).toEqual(["DELT3", "BOVX11", "FORT3", "ITSA4", "ALFA4"]);
-    const unranked = ordered.filter((r) => r.rank === null).map((r) => r.symbol);
-    expect(unranked).toEqual([...unranked].sort((a, b) => a.localeCompare(b)));
-    const itsa = stocks.rows.find((r) => r.symbol === "ITSA4");
     const delt = stocks.rows.find((r) => r.symbol === "DELT3");
-    expect(itsa && story.fullScoreCell(itsa, signed)).toBe("+9 (sua)");
-    expect(delt && story.fullScoreCell(delt, signed)).toBe("de −10 a +20 possível");
-    expect(story.fullScoreCell({ in_portfolio: true, full_score: null, full_score_range: null }, signed)).toBe("ainda sem nota sua");
-    expect(story.fullScoreCell({ in_portfolio: false, full_score: null, full_score_range: null }, signed)).toBe("—");
-    expect(delt && story.scaleCell(delt)).toBe("7 critérios de ação");
     expect(delt && story.stateCell(delt, DEFAULT_SETTINGS, money)).toBe("na cesta");
+    // Sem dado de provento, só no objetivo de renda (contrato da frente A, 2026-12-09).
+    expect(story.exclusionLabel("no_income_data")).toBe("sem dado de provento ainda");
   });
 
   it("o seu número: em reais pela média e pelos 12 meses; olho fechado em %", () => {
@@ -115,7 +106,8 @@ describe("basketStory: a cesta pelos seus critérios", () => {
         story.basketYours(p, money) ?? "",
         story.basketYours(p, hidden) ?? "",
         ...story.exclusionCounts(p.rows).map((r) => r.label),
-        ...p.rows.flatMap((r) => [story.scaleCell(r), story.fullScoreCell(r, signed), story.stateCell(r, DEFAULT_SETTINGS, money)]),
+        ...p.rows.map((r) => story.stateCell(r, DEFAULT_SETTINGS, money)),
+        story.exclusionLabel("no_income_data"),
       ]),
       story.studyTitle(studyOf(pages.flatMap((p) => p.rows))),
       story.basketEmptyPlan(["br_reits"], 0).title,

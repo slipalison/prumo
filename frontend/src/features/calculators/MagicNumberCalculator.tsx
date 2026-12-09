@@ -25,12 +25,16 @@ const integerText = (value: number) => String(Math.round(value));
  * Número mágico de FII: quantas cotas fazem o rendimento de um mês comprar uma
  * cota nova (`⌈preço ÷ último rendimento por cota⌉`). Escolhe um FII da carteira
  * (preço, rendimento e cotas já preenchidos) ou digita os valores; tudo editável.
+ * Abre no primeiro FII da carteira, para a calculadora nunca abrir vazia
+ * (revisão do designer, P15); sem FII, abre para digitar.
  * É uma conta, não um conselho: a frase diz quantas cotas faltam, nunca o que fazer.
  */
 export function MagicNumberCalculator({ funds }: Readonly<{ funds: readonly string[] }>) {
   const money = useMoney();
   const ids = { fund: useId(), price: useId(), owned: useId() };
-  const [symbol, setSymbol] = useState("");
+  // `null` até a pessoa escolher: vale o primeiro FII da carteira (a lista chega depois da tela).
+  const [picked, setPicked] = useState<string | null>(null);
+  const symbol = picked ?? funds[0] ?? "";
   const [edits, setEdits] = useState<Edits>(NO_EDITS);
   const inputs = useMagicNumberInputs(symbol || null);
   const source = inputs.data;
@@ -42,7 +46,7 @@ export function MagicNumberCalculator({ funds }: Readonly<{ funds: readonly stri
 
   // Trocar de fundo larga o que foi editado: os valores do outro fundo não valem neste.
   const choose = (next: string) => {
-    setSymbol(next);
+    setPicked(next);
     setEdits(NO_EDITS);
   };
 

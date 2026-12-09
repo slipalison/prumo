@@ -537,7 +537,7 @@ async fn summary_of(
     today: Date,
 ) -> ApiResult<(IncomeSummary, Vec<IncomeEvent>)> {
     let ledger = state.store.income_ledger(scope).await?;
-    let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
+    let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
     Ok((summarize(&entries, today), ledger))
 }
 
@@ -552,7 +552,7 @@ async fn goal_for(
 ) -> ApiResult<GoalDto> {
     let (today, now) = today_and_now();
     let ledger = state.store.income_ledger(scope).await?;
-    let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
+    let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
     let received = received_income(&entries, today);
     let estimated = if needs_estimate(&objective, received) {
         let view = service::portfolio(&state.store, user, scope).await?;
@@ -773,7 +773,7 @@ pub async fn summary(
 
     let goal = match state.store.income_goal(&scope).await? {
         Some(objective) => {
-            let entries: Vec<Entry> = ledger.iter().map(IncomeEvent::entry).collect();
+            let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
             Some(
                 goal_with_progress(
                     &state,

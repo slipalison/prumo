@@ -33,6 +33,7 @@ import { RiskScreen } from "../features/risk/RiskScreen";
 import { RiskSourcesScreen } from "../features/risk/RiskSourcesScreen";
 import { RiskTogetherScreen } from "../features/risk/RiskTogetherScreen";
 import { StrategiesScreen } from "../features/strategy/StrategiesScreen";
+import { BasketScreen } from "../features/strategy/BasketScreen";
 import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
 import type { NavArea } from "./navigation";
 import { IconAll, IconMarket, IconTax } from "./navIcons";
@@ -334,6 +335,15 @@ export const NAV_AREAS = [
         keywords: ["caminho", "direcionado", "como chegar", "aporte por mês", "capital necessário", "prazo", "meta da carteira", "rendimento", "ganhar do CDI", "conta de empate", "frequência histórica"],
         Screen: StrategiesScreen,
         singleReason: "Os caminhos seguem as metas por classe e os ativos de uma carteira: cada uma tem os seus.",
+      },
+      {
+        id: "cesta",
+        label: "Cesta",
+        description:
+          "A régua dos seus critérios em cada classe, dentro e fora da carteira: quem entra na cesta, por que os outros ficaram fora, com filtros e busca. Para estudar, não é recomendação.",
+        keywords: ["régua", "aderência", "perguntas", "sim e não", "fora da carteira", "estudar", "filtrar ativos", "cesta pelos seus critérios", "pagam proventos"],
+        Screen: BasketScreen,
+        singleReason: "A régua marca quem já está numa carteira e segue os caminhos dela: cada uma tem a sua.",
       },
       {
         id: "juros-compostos",

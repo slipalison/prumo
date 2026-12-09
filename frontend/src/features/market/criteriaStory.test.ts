@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Candidate } from "../../api/basketTypes";
+import type { BasketExclusion, Candidate } from "../../api/basketTypes";
 import { ASSET_CLASSES } from "../../api/types";
 import { createMoney } from "../../lib/money";
 import { offending } from "../../test/bannedWords";
@@ -110,21 +110,28 @@ describe("criteriaStory: a régua dos seus critérios", () => {
   it("todo motivo de fora e de pulado tem frase própria", () => {
     const [row] = candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, null, false).rows as [Candidate];
     const base: Candidate = { ...row, selected: false, skipped: null, reading: "ready", market: "b3" };
-    const reasons = [
-      "no_calculable_score",
-      "insufficient_data",
-      "negative_calculable_score",
-      "negative_full_score",
-      "above_ceiling",
-      "ceiling_unavailable",
-      "no_price",
-      "low_liquidity",
-      "judicial_recovery",
-      "stopped",
-      "insufficient_history",
-    ] as const;
+    // Um por código do contrato: código novo sem entrada aqui não compila.
+    const every: Record<BasketExclusion, true> = {
+      no_calculable_score: true,
+      insufficient_data: true,
+      negative_calculable_score: true,
+      negative_full_score: true,
+      above_ceiling: true,
+      ceiling_unavailable: true,
+      no_price: true,
+      low_liquidity: true,
+      judicial_recovery: true,
+      stopped: true,
+      insufficient_history: true,
+      no_income_data: true,
+    };
+    const reasons = Object.keys(every) as BasketExclusion[];
     const texts = reasons.map((excluded_reason) => story.exclusionText({ ...base, excluded_reason }, DEFAULT_SETTINGS, money));
     expect(new Set(texts).size).toBe(reasons.length);
+    // Nenhum motivo cai no "fora" sem frase.
+    expect(texts.filter((t) => t === "fora")).toEqual([]);
+    // Objetivo de renda: quem não tem dado de provento sai da cesta (decisão do dono 3).
+    expect(story.exclusionText({ ...base, excluded_reason: "no_income_data" }, DEFAULT_SETTINGS, money)).toBe("fora: sem dado de provento ainda");
     expect(story.exclusionText({ ...base, excluded_reason: null }, DEFAULT_SETTINGS, money)).toBe("fora");
     expect(story.exclusionText({ ...base, reading: "sec_disabled" }, DEFAULT_SETTINGS, money)).toBe("fora: a leitura da SEC está desligada");
     expect(story.exclusionText({ ...base, reading: "pending", market: "us" }, DEFAULT_SETTINGS, money)).toBe("fora: régua em leitura (lista de estudo)");

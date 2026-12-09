@@ -24,10 +24,10 @@ use crate::domain::ceiling::Ceiling;
 use crate::domain::market::{Kind, ScreenRow, Universe};
 use crate::domain::questionnaire::EtfType;
 use crate::domain::strategy::basket::{
-    b3_issuer, select, Basket, Candidate, CeilingCheck, IncomeCheck, Settings, Status,
+    b3_issuer, rule_positions, select, Basket, Candidate, CeilingCheck, Settings, Status,
 };
 use crate::domain::strategy::yields::ScenarioIncome;
-use crate::domain::strategy::{AssetYield, BasketMix, Book, ClassShare};
+use crate::domain::strategy::{payer, AssetYield, BasketMix, Book, ClassShare};
 use crate::market::income::paper_kind;
 use crate::sec::views::USD_BRL;
 use crate::store::auto_answers::CachedAnswer;
@@ -115,6 +115,13 @@ impl ClassBasket {
     pub fn status(&self, index: usize) -> &Status {
         &self.basket.statuses[index]
     }
+
+    /// A posição de cada linha (na ordem de `rows`) na ordem da regra
+    /// ([`rule_positions`]): membros, elegíveis que sobraram, pulados, de fora.
+    pub fn rule_positions(&self) -> Vec<usize> {
+        let candidates: Vec<&Candidate> = self.rows.iter().map(|r| &r.candidate).collect();
+        rule_positions(&candidates, &self.basket)
+    }
 }
 
 /// O que a cesta lê do banco uma vez por pedido.
@@ -168,14 +175,6 @@ fn us_issuer(symbol: &str, reading: Option<&UsReading>) -> String {
         .map_or_else(|| symbol.to_owned(), |cik| format!("cik:{cik}"))
 }
 
-fn income_check(income: Option<&ScenarioIncome>) -> IncomeCheck {
-    match income {
-        Some(i) if i.has("stopped") || i.has("never_paid") => IncomeCheck::Stopped,
-        Some(i) if i.has("insufficient_history") => IncomeCheck::InsufficientHistory,
-        _ => IncomeCheck::Paying,
-    }
-}
-
 fn ceiling_check(holding: &Holding) -> CeilingCheck {
     if holding.ceiling_unavailable().is_some() {
         CeilingCheck::Unavailable
@@ -192,7 +191,8 @@ fn fresh(date: Date, today: Date) -> bool {
 
 /// A renda por cota dos papéis de fora da carteira de um mercado
 /// (`market_income`, refeita pelas rodadas com a mesma função da carteira).
-/// Sem linha, o papel fica sem rendimento na conta (não sai da cesta).
+/// Sem linha, o papel fica sem rendimento na conta e sem dado para dizer se
+/// paga ([`payer`]): no objetivo de renda, sai da cesta (`no_income_data`).
 pub async fn outside_incomes(
     store: &Store,
     market: IncomeMarket,
@@ -434,7 +434,7 @@ fn held_rows(
                     has_price: view.unit_price.is_some_and(|p| p > Decimal::ZERO),
                     liquidity: screen.and_then(|r| r.liquidity),
                     judicial_recovery: screen.and_then(|r| r.judicial_recovery) == Some(true),
-                    income: income_check(income.as_ref()),
+                    payer: payer(income.as_ref()),
                     issuer,
                     index,
                     segment,
@@ -487,7 +487,7 @@ fn universe_rows(
                         && fresh(screen.price_date, inputs.today),
                     liquidity: screen.liquidity,
                     judicial_recovery: screen.judicial_recovery == Some(true),
-                    income: income_check(income.as_ref()),
+                    payer: payer(income.as_ref()),
                     issuer: b3_issuer(&screen.symbol),
                     index: None,
                     segment: segment_of(screen),
@@ -532,7 +532,7 @@ fn etf_rows(inputs: &Inputs<'_>, data: &ClassData, class: AssetClass, held: &[St
                     }),
                     liquidity: market.and_then(|m| m.volume_30.value()),
                     judicial_recovery: false,
-                    income: income_check(income.as_ref()),
+                    payer: payer(income.as_ref()),
                     issuer: etf.diversification_key(),
                     index: etf.index.map(|x| x.code.to_owned()),
                     segment: etf_segment(etf),
@@ -577,7 +577,7 @@ fn study_rows(inputs: &Inputs<'_>, data: &ClassData, class: AssetClass) -> Vec<R
                     has_price: price.is_some_and(|(_, day)| fresh(day, inputs.today)),
                     liquidity: None,
                     judicial_recovery: false,
-                    income: income_check(income.as_ref()),
+                    payer: payer(income.as_ref()),
                     issuer: us_issuer(symbol, reading),
                     index: None,
                     segment: reading.and_then(|r| us_segment(r, class)),

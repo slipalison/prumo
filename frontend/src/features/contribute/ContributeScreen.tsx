@@ -7,8 +7,11 @@ import { incomeKeys } from "../../api/incomeQueries";
 import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
 import { useContributions, usePlan } from "../../api/queries";
 import { strategyKeys } from "../../api/strategy";
+import { useStrategies } from "../../api/strategyQueries";
 import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
+import type { Objective } from "../../api/objectivesTypes";
 import type { Asset, AssetClass, Plan, Portfolio } from "../../api/types";
+import type { ShareClass } from "../strategy/ClassShareChips";
 import { GlassCard } from "../../components/GlassCard";
 import { IconArrowRight, IconSparkle } from "../../components/icons";
 import { Grid, Page } from "../../components/Layout";
@@ -28,15 +31,17 @@ import { SamePaths } from "./SamePaths";
 import { Onboarding } from "../onboarding/Onboarding";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import type { StudyMember } from "../../api/basketTypes";
-import { STUDY_RATE_INTRO } from "../strategy/basketStory";
+import { BASKET_CLASSES, STUDY_RATE_INTRO } from "../strategy/basketStory";
 import { RateAssetSheet, type RatingTarget } from "../portfolio/RateAssetSheet";
 import { BalancePanel, type BalanceClass } from "./BalancePanel";
 import { ContributionSheet } from "./ContributionSheet";
 import { suggested, type Marks } from "./marks";
 import { PlanResult } from "./PlanResult";
-import { choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
+import { headlineOf } from "./headline";
+import { aportarHref, choiceFromAddress, choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
+import { hashQuery } from "../../lib/route";
 import { StrategyPicker } from "./StrategyPicker";
-import { planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
+import { notPayingClasses, planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
 import { COPY } from "../strategy/strategyCopy";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000];
@@ -52,6 +57,14 @@ function readLastObjective(): string | null {
   }
 }
 
+/**
+ * O endereço acompanha o caminho na tela, sem entrada nova no histórico: o
+ * link copiado (ou a recarga) abre no mesmo objetivo e no mesmo caminho.
+ */
+function rememberInAddress(choice: PathChoice): void {
+  window.history.replaceState(null, "", aportarHref(choice));
+}
+
 function saveLastObjective(id: string | null): void {
   try {
     if (id) window.localStorage.setItem(LAST_OBJECTIVE_KEY, id);
@@ -61,6 +74,18 @@ function saveLastObjective(id: string | null): void {
   }
 }
 
+
+/**
+ * O caminho de partida, quando a lista de objetivos chega: o do endereço (o
+ * link de Estratégias), senão o último objetivo deste navegador com o caminho
+ * guardado dele; `null` para seguir o padrão.
+ */
+function startingChoice(objectives: readonly Objective[], measured: readonly ShareClass[], current: StrategyParams): PathChoice | null {
+  const asked = choiceFromAddress(hashQuery(window.location.hash), objectives, measured);
+  if (asked) return asked;
+  const last = objectives.find((o) => o.id === readLastObjective());
+  return last ? { objectiveId: last.id, params: paramsOf(last.strategy) ?? current } : null;
+}
 
 /** `R$ 500`, `R$ 1.000`: os atalhos fixos não são dado da pessoa, e aparecem sempre. */
 const formatQuick = (value: number) => formatBRL(value).replace(",00", "");
@@ -191,6 +216,14 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
 
   const objectiveOf = (id: string | null) => activeObjectives.find((o) => o.id === id) ?? null;
   const pathProblem = pathProblemOf(path);
+  // Valor e Tempo do caminho na tela: o quadro de Estratégias do objetivo, com
+  // o sob medida e as classes da cesta do seletor (sem eles, o quadro não teria
+  // a linha deste caminho).
+  const strategies = useStrategies(path.objectiveId, {
+    deadline: null,
+    mix: customMix(path.params, pathProblem),
+    basket: basketMix(path.params, pathProblem),
+  });
 
   const calculate = (value: number = amount, choice: PathChoice = path) => {
     if (value <= 0 || planMutation.isPending || pathProblemOf(choice) !== null) return;
@@ -217,6 +250,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
       if (saved) chosen = { ...next, params: saved };
     }
     setChosenPath(chosen);
+    rememberInAddress(chosen);
     const amountOnScreen = plan?.amount ?? awaiting;
     if (amountOnScreen === null) return;
     if (plan) setCleared(Object.keys(marks).length > 0);
@@ -229,22 +263,24 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
     }
   };
 
+  const shareClasses = portfolio.classes
+    .filter((c) => c.target_percent > 0 || c.current_percent > 0)
+    .map((c) => ({ asset_class: c.asset_class, percent: c.current_percent, target_percent: c.target_percent }));
+  // Quando a lista chega (uma vez só): o objetivo e o caminho do endereço
+  // (o link de Estratégias); sem eles, o último objetivo deste navegador.
   if (!seeded && objectivesQuery.data) {
     setSeeded(true);
-    const last = readLastObjective();
-    const found = activeObjectives.find((o) => o.id === last);
-    if (found) {
-      const saved = paramsOf(found.strategy);
-      setChosenPath((current) => ({ objectiveId: found.id, params: saved ?? current.params }));
+    const measured = shareClasses.filter((c) => BASKET_CLASSES.includes(c.asset_class));
+    const start = startingChoice(activeObjectives, measured, chosenPath.params);
+    if (start) {
+      setChosenPath(start);
+      saveLastObjective(start.objectiveId);
     }
   }
   const fromStrategies = (() => {
     const saved = paramsOf(objectiveOf(path.objectiveId)?.strategy);
     return saved !== null && sameParams(saved, path.params);
   })();
-  const shareClasses = portfolio.classes
-    .filter((c) => c.target_percent > 0 || c.current_percent > 0)
-    .map((c) => ({ asset_class: c.asset_class, percent: c.current_percent, target_percent: c.target_percent }));
 
   // O valor muda por digitação, chip ou caixa incluído: o plano na tela deixa
   // de valer em qualquer um dos três. Valor menor que o caixa incluído desfaz
@@ -348,6 +384,8 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               objectives={activeObjectives}
               fromStrategies={fromStrategies}
               problemId={pathProblemId}
+              headline={headlineOf(strategies.data?.strategies, path.params)}
+              notPaying={notPayingClasses(strategies.data?.strategies)}
             />
             {cleared && plan && (
               <output className="path-picker__cleared">{COPY.picker.marksCleared}</output>
@@ -404,17 +442,21 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               }
               onConfirm={() => setConfirming(true)}
               strategyLine={plan.strategy || path.objectiveId ? planStrategyLine(path.params, objectiveOf(path.objectiveId)) : undefined}
+              comparison={
+                <SamePaths
+                  amount={plan.amount}
+                  mix={customMix(path.params, pathProblem)}
+                  basket={basketMix(path.params, pathProblem)}
+                  objectiveId={path.objectiveId}
+                  current={path.params}
+                  onPick={(params) => changePath({ ...path, params })}
+                  objective={objectiveOf(path.objectiveId)}
+                  board={strategies.data}
+                />
+              }
               {...assetActions}
             >
               <PlanObjectives plan={plan} />
-              <SamePaths
-                amount={plan.amount}
-                mix={customMix(path.params, pathProblem)}
-                basket={basketMix(path.params, pathProblem)}
-                objectiveId={path.objectiveId}
-                current={path.params}
-                onPick={(params) => changePath({ ...path, params })}
-              />
             </PlanResult>
           )}
         </AnimatePresence>

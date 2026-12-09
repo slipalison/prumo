@@ -153,6 +153,8 @@ async fn strategies_plans_and_contributions() {
     already_reached_by_the_average(&db, &dir).await;
     the_saved_deadline(&db, &dir).await;
     the_same_amount_in_each_path(&db, &dir).await;
+    income_paths_skip_who_pays_nothing(&db, &dir).await;
+    the_headline_of_each_path(&db, &dir).await;
     the_chosen_strategy(&db, &dir).await;
     plans_by_strategy(&db, &dir).await;
     directed_notices_and_value_effects(&db, &dir).await;
@@ -223,7 +225,19 @@ async fn the_paths_side_by_side(db: &Database, dir: &tempfile_dir::Dir) {
     assert_eq!(fixed["capital"]["reason"], "no_yield");
     let balanced = entry(body, "balanced", None);
     assert!(balanced["capital"]["capital"].as_f64().unwrap() > 676275.0);
-    assert_eq!(balanced["goal_effect_path"]["distance_after"], 0.0);
+    // No objetivo de renda, o balanceado não compra a renda fixa (não paga
+    // provento): o caminho inteiro não volta à meta da carteira.
+    assert!(balanced["buys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b["asset_class"] != "fixed_income"));
+    assert!(
+        balanced["goal_effect_path"]["distance_after"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
     // De onde vem o rendimento: as cinco janelas e as marcas.
     let knri = find(&body["assets"], "symbol", "KNRI11");
     assert_eq!(knri["windows"], json!([1.2, 1.2, 1.2, 1.2, 1.2]));
@@ -394,8 +408,10 @@ async fn curves_and_what_if(db: &Database, dir: &tempfile_dir::Dir) {
 
 /// A meta de renda que a carteira de hoje já paga pela média de até 5 anos
 /// (I0 = 23,75 contra a meta de 20), com um ETF que nunca distribuiu: capital
-/// zero em todo caminho (`already_there`), prazo "já chega" e curva também no
-/// caminho que não rende, e o ETF conta zero com a marca própria.
+/// zero (`already_there`), prazo "já chega" e curva em todo caminho que
+/// compra renda; o direcionado à renda fixa, onde ninguém paga provento,
+/// continua fora dos caminhos de renda (`no_yield`, como com a meta
+/// descoberta); e o ETF conta zero com a marca própria.
 async fn already_reached_by_the_average(db: &Database, dir: &tempfile_dir::Dir) {
     let (app, id) = portfolio(db, dir, "estrategias-atingida@prumo.test").await;
     db.store
@@ -433,17 +449,49 @@ async fn already_reached_by_the_average(db: &Database, dir: &tempfile_dir::Dir) 
     assert_eq!(body["capacity"]["missing"], 0.0);
     assert_eq!(body["capacity"]["never_paid"], json!(["IMAB11"]));
     assert_eq!(body["capacity"]["insufficient_history"], json!([]));
+    let fixed = entry(body, "directed", Some("fixed_income"));
     for e in body["strategies"].as_array().unwrap() {
+        if e == fixed {
+            continue;
+        }
         assert_eq!(e["capital"]["capital"], 0.0, "{e}");
         assert_eq!(e["capital"]["reason"], "already_there", "{e}");
         assert_eq!(e["eta"]["base"]["today"]["state"], "reached", "{e}");
         assert!(e["goal_effect_path"].is_null(), "{e}");
         assert!(!e["curve"].as_array().unwrap().is_empty(), "{e}");
     }
-    // A renda fixa não rende, mas a meta já chegou: prazo e curva também ali.
-    let fixed = entry(body, "directed", Some("fixed_income"));
+    let reits = entry(body, "directed", Some("br_reits"));
+    assert_eq!(reits["capital"]["capital"], 0.0, "{reits}");
+    assert_eq!(reits["capital"]["reason"], "already_there", "{reits}");
+    // Na renda fixa ninguém paga provento (o Tesouro Selic não tem renda por
+    // cota, o IMAB11 nunca distribuiu): a previsão cobrir a meta não faz dele
+    // um caminho de renda. Sai como sai com a meta descoberta: sem capital,
+    // `no_yield` nas duas bases e nos dois modos, o aviso da classe fora, sem
+    // prazo, curva nem aporte para o prazo.
+    assert_eq!(fixed["capital"]["capital"], Value::Null, "{fixed}");
+    assert_eq!(fixed["capital"]["reason"], "no_yield", "{fixed}");
+    assert_eq!(fixed["capital"]["capital_12m"], Value::Null, "{fixed}");
+    assert_eq!(fixed["capital"]["reason_12m"], "no_yield", "{fixed}");
+    assert_eq!(fixed["capital_other_mode"]["reason"], "no_yield", "{fixed}");
+    assert!(
+        fixed["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["code"] == "class_blocked"
+                && n["asset_class"] == "fixed_income"
+                && n["reason"] == "excluded"),
+        "{fixed}"
+    );
     assert_eq!(fixed["net_yield_percent"], 0.0);
-    assert_eq!(fixed["curve"][0]["base_today"], 23.75);
+    assert!(fixed["eta"].is_null(), "{fixed}");
+    assert_eq!(fixed["curve"], json!([]));
+    let required = &fixed["required_contribution"]["today"];
+    assert!(required["amount"].is_null(), "{fixed}");
+    assert_eq!(required["reason"], "no_yield", "{fixed}");
+    assert!(fixed["headline"]["capital"].is_null(), "{fixed}");
+    assert!(fixed["headline"]["time"].is_null(), "{fixed}");
+    assert!(fixed["headline"]["deadline_monthly"].is_null(), "{fixed}");
     let etf = body["assets"]
         .as_array()
         .unwrap()
@@ -627,6 +675,275 @@ async fn the_same_amount_in_each_path(db: &Database, dir: &tempfile_dir::Dir) {
     .await;
     assert_eq!(all.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(all.body["code"], "portfolio_required");
+}
+
+/// No objetivo de renda, quem não paga provento fica fora de todo caminho
+/// (decisão do dono, 2026-12-09): pela meta nenhum real vai para ele, e
+/// direcionado a uma classe sem pagador o plano avisa. Sem objetivo de renda,
+/// nada muda.
+async fn income_paths_skip_who_pays_nothing(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "renda-sem-quem-nao-paga@prumo.test").await;
+    let fixed_buys = |items: &Value| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["asset_class"] == "fixed_income")
+            .count()
+    };
+    let directed = |class: &str, objective: Option<&str>| {
+        json!({ "amount": 1500, "strategy": { "kind": "directed", "objective_id": objective,
+                "classes": [{ "asset_class": class, "share": 100 }] } })
+    };
+    // Sem o objetivo, o balanceado de 1.500 completa a renda fixa (29% de 30%).
+    let plain = post(&app.router, "/api/v1/plans", json!({ "amount": 1500 })).await;
+    assert_eq!(fixed_buys(&plain.body["items"]), 1, "{}", plain.text);
+    let balanced = post(
+        &app.router,
+        "/api/v1/plans",
+        json!({ "amount": 1500, "strategy": { "kind": "balanced", "objective_id": id } }),
+    )
+    .await;
+    assert_eq!(balanced.status, StatusCode::OK, "{}", balanced.text);
+    assert_eq!(fixed_buys(&balanced.body["items"]), 0, "{}", balanced.text);
+    assert!(balanced.body["invested"].as_f64().unwrap() > 0.0);
+    // Direcionado à renda fixa, ninguém ali paga: nada comprado, com o aviso.
+    let fixed = post(
+        &app.router,
+        "/api/v1/plans",
+        directed("fixed_income", Some(&id)),
+    )
+    .await;
+    assert_eq!(fixed.status, StatusCode::OK, "{}", fixed.text);
+    assert_eq!(fixed.body["items"], json!([]), "{}", fixed.text);
+    assert!(
+        fixed.body["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["code"] == "class_blocked"
+                && n["asset_class"] == "fixed_income"
+                && n["reason"] == "excluded"),
+        "{}",
+        fixed.text
+    );
+    let outside = post(&app.router, "/api/v1/plans", directed("fixed_income", None)).await;
+    assert_eq!(fixed_buys(&outside.body["items"]), 1, "{}", outside.text);
+    // O mesmo valor em cada caminho, com o objetivo de renda.
+    let paths = post(
+        &app.router,
+        "/api/v1/plans/paths",
+        json!({ "amount": 1500, "objective_id": id }),
+    )
+    .await;
+    assert_eq!(paths.status, StatusCode::OK, "{}", paths.text);
+    let list = paths.body["paths"].as_array().unwrap();
+    assert_eq!(list[0]["goal_effect"], balanced.body["goal_effect"]);
+    let to_fixed = list
+        .iter()
+        .find(|p| p["strategy"]["classes"][0]["asset_class"] == "fixed_income")
+        .unwrap();
+    assert_eq!(to_fixed["goal_effect"]["invested"], 0.0, "{to_fixed}");
+    // O quadro: cada ativo diz se paga; quem não paga não está em caminho.
+    let board = get(&app.router, &format!("/api/v1/objectives/{id}/strategies")).await;
+    assert_eq!(board.status, StatusCode::OK, "{}", board.text);
+    let selic = find(&board.body["assets"], "asset_class", "fixed_income");
+    assert_eq!(selic["payer"], "unknown", "{selic}");
+    assert_eq!(selic["in_strategies"], json!([]), "{selic}");
+    assert_eq!(
+        find(&board.body["assets"], "symbol", "KNRI11")["payer"],
+        "pays"
+    );
+    for e in board.body["strategies"].as_array().unwrap() {
+        assert_eq!(fixed_buys(&e["buys"]), 0, "{e}");
+    }
+    // Patrimônio não é objetivo de renda: o direcionado compra a renda fixa.
+    let worth = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000, "monthly_contribution": 1000 }),
+    )
+    .await;
+    let worth_id = worth.body["id"].as_str().unwrap();
+    let value = post(
+        &app.router,
+        "/api/v1/plans",
+        directed("fixed_income", Some(worth_id)),
+    )
+    .await;
+    assert_eq!(fixed_buys(&value.body["items"]), 1, "{}", value.text);
+    let value_board = get(
+        &app.router,
+        &format!("/api/v1/objectives/{worth_id}/strategies"),
+    )
+    .await;
+    let to_fixed = entry(&value_board.body, "directed", Some("fixed_income"));
+    assert_eq!(fixed_buys(&to_fixed["buys"]), 1, "{to_fixed}");
+}
+
+/// Os meses do prazo base de um caminho numa leitura (`reached` é zero);
+/// `None` sem prazo.
+fn eta_months(entry: &Value, basis: &str) -> Option<u64> {
+    let p = &entry["eta"]["base"][basis];
+    match p["state"].as_str()? {
+        "reached" => Some(0),
+        "eta" => p["months"].as_u64(),
+        _ => None,
+    }
+}
+
+/// `AAAA-MM`, `months` meses depois do mês de `today` (`AAAA-MM-DD`).
+fn month_after(today: &str, months: u64) -> String {
+    let year: u64 = today[..4].parse().unwrap();
+    let month: u64 = today[5..7].parse().unwrap();
+    let total = year * 12 + month - 1 + months;
+    format!("{:04}-{:02}", total / 12, total % 12 + 1)
+}
+
+/// A manchete de cada caminho bate com os campos de onde sai: o capital no
+/// modo do objetivo, o prazo base, o aporte somado até lá e o do prazo.
+fn headline_agrees(body: &Value, basis: &str, monthly: f64) {
+    let today = body["today"].as_str().unwrap();
+    for e in body["strategies"].as_array().unwrap() {
+        let h = &e["headline"];
+        assert_eq!(h["basis"], basis, "{e}");
+        assert_eq!(h["capital"], e["capital"]["capital"], "{e}");
+        assert_eq!(h["monthly"], monthly, "{h}");
+        assert_eq!(
+            h["deadline_monthly"], e["required_contribution"]["today"]["amount"],
+            "{h}"
+        );
+        let Some(months) = eta_months(e, "today").filter(|_| eta_months(e, "nominal").is_some())
+        else {
+            assert!(h["time"].is_null(), "{h}");
+            assert!(h["contributed"].is_null(), "{h}");
+            continue;
+        };
+        let time = &h["time"]["today"];
+        assert_eq!(time["months"], months, "{h}");
+        assert_eq!(time["date"], month_after(today, months), "{h}");
+        assert!(time["from"].as_str().unwrap() <= time["date"].as_str().unwrap());
+        if let Some(to) = time["to"].as_str() {
+            assert!(to >= time["date"].as_str().unwrap(), "{h}");
+        }
+        assert_eq!(
+            h["time"]["nominal"]["months"],
+            eta_months(e, "nominal").unwrap(),
+            "{h}"
+        );
+        let contributed = h["contributed"].as_f64().unwrap();
+        assert!((contributed - monthly * months as f64).abs() < 0.005, "{h}");
+    }
+}
+
+/// Valor e Tempo por caminho (`headline`, decisão do dono, 2026-12-09), em
+/// cada tipo de objetivo, com e sem prazo.
+async fn the_headline_of_each_path(db: &Database, dir: &tempfile_dir::Dir) {
+    let (app, id) = portfolio(db, dir, "manchete@prumo.test").await;
+    let board = |objective: String, query: &'static str| {
+        let router = app.router.clone();
+        async move {
+            let uri = format!("/api/v1/objectives/{objective}/strategies{query}");
+            let reply = get(&router, &uri).await;
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+            informs_only(&reply.text);
+            reply.body
+        }
+    };
+    // Renda média, com prazo: o aporte para o prazo é o do caminho.
+    let average = board(id.clone(), "?deadline=2060-12").await;
+    headline_agrees(&average, "average", 1500.0);
+    let today = average["today"].as_str().unwrap();
+    let reits = entry(&average, "directed", Some("br_reits"));
+    assert!(reits["headline"]["deadline_monthly"].is_number(), "{reits}");
+    // Nada recebido ainda: o recebido chega depois da previsão (a janela de
+    // 12 meses fechados precisa se encher da renda nova).
+    let received = &reits["headline"]["received"];
+    let months = received["months"].as_u64().unwrap();
+    assert!(
+        months
+            >= reits["headline"]["time"]["today"]["months"]
+                .as_u64()
+                .unwrap()
+    );
+    assert_eq!(received["date"], month_after(today, months));
+    // O balanceado compra menos renda por real que o direcionado a FIIs: o
+    // recebido dele chega depois.
+    let balanced = entry(&average, "balanced", None);
+    assert!(balanced["headline"]["received"]["months"].as_u64().unwrap() > months);
+    // A renda fixa não compra renda: sem prazo nem aporte somado.
+    let fixed = entry(&average, "directed", Some("fixed_income"));
+    assert!(fixed["headline"]["time"].is_null(), "{fixed}");
+    assert!(fixed["headline"]["contributed"].is_null(), "{fixed}");
+    // Sem prazo: nenhum aporte para o prazo.
+    let open = board(id.clone(), "").await;
+    headline_agrees(&open, "average", 1500.0);
+    for e in open["strategies"].as_array().unwrap() {
+        assert!(e["headline"]["deadline_monthly"].is_null(), "{e}");
+    }
+
+    // Renda todo mês: o recebido conta o menor mês da janela.
+    let floor = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 300, "monthly_contribution": 1500, "income_mode": "floor" }),
+    )
+    .await;
+    assert_eq!(floor.status, StatusCode::CREATED, "{}", floor.text);
+    let floor_id = floor.body["id"].as_str().unwrap().to_owned();
+    let every = board(floor_id.clone(), "?deadline=2060-12").await;
+    headline_agrees(&every, "floor", 1500.0);
+    let monthly = entry(&every, "directed", Some("br_reits"));
+    let floor_months = monthly["headline"]["received"]["months"].as_u64().unwrap();
+    // Com tudo zero nos 12 fechados, o menor mês só sai de zero quando a
+    // janela inteira é da renda nova.
+    assert!(floor_months >= 11, "{monthly}");
+    headline_agrees(&board(floor_id, "").await, "floor", 1500.0);
+
+    // Patrimônio: o mesmo capital e o mesmo prazo em todo caminho, sem
+    // recebido.
+    let worth = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000, "monthly_contribution": 1000 }),
+    )
+    .await;
+    let worth_id = worth.body["id"].as_str().unwrap().to_owned();
+    for query in ["", "?deadline=2040-12"] {
+        let value = board(worth_id.clone(), query).await;
+        headline_agrees(&value, "value", 1000.0);
+        let list = value["strategies"].as_array().unwrap();
+        for e in list {
+            assert_eq!(
+                e["headline"]["capital"], list[0]["headline"]["capital"],
+                "{e}"
+            );
+            assert_eq!(e["headline"]["time"], list[0]["headline"]["time"], "{e}");
+            assert!(e["headline"]["received"].is_null(), "{e}");
+            assert_eq!(
+                e["headline"]["deadline_monthly"].is_null(),
+                query.is_empty()
+            );
+        }
+        assert!(
+            list[0]["headline"]["time"]["today"]["months"].is_u64(),
+            "{value}"
+        );
+    }
+    // Objetivo de classe: o direcionado a outra classe não serve a ele e fica
+    // sem manchete.
+    let class = post(
+        &app.router,
+        "/api/v1/objectives",
+        json!({ "kind": "class_value", "asset_class": "br_reits", "target": 30000, "monthly_contribution": 500 }),
+    )
+    .await;
+    let class_board = board(class.body["id"].as_str().unwrap().to_owned(), "").await;
+    let other = entry(&class_board, "directed", Some("br_stocks"));
+    assert_eq!(other["capital"]["reason"], "not_this_objective");
+    assert!(other["headline"].is_null(), "{other}");
+    let own = entry(&class_board, "directed", Some("br_reits"));
+    assert_eq!(own["headline"]["basis"], "value", "{own}");
 }
 
 async fn the_chosen_strategy(db: &Database, dir: &tempfile_dir::Dir) {

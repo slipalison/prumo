@@ -82,6 +82,14 @@ impl IncomeKind {
     pub fn parse(value: &str) -> Option<Self> {
         IncomeKind::ALL.into_iter().find(|k| k.as_str() == value)
     }
+
+    /// Se conta como renda. Amortização devolve capital: fica no livro e na
+    /// lista de proventos, fora de toda soma de renda recebida (o recebido do
+    /// objetivo de renda, o resumo, o histórico, o yield on cost e as regras
+    /// de renda da Saúde).
+    pub fn is_income(self) -> bool {
+        self != IncomeKind::Amortization
+    }
 }
 
 /// De onde o evento veio. `Estimate` existe no esquema para a projeção ser

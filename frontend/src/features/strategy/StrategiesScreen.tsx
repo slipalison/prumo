@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useBenchmarkObjectives } from "../../api/benchmarkQueries";
 import type { BenchmarkListResponse, BenchmarkObjective } from "../../api/benchmarkTypes";
@@ -9,7 +9,7 @@ import type { StrategiesResponse, StrategyClassShare } from "../../api/strategyT
 import { GlassCard } from "../../components/GlassCard";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { IconAlert, IconArrowRight } from "../../components/icons";
-import { Page, PageHeader } from "../../components/Layout";
+import { Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
@@ -31,7 +31,8 @@ import { SensitivityTable } from "./SensitivityTable";
 import { COPY } from "./strategyCopy";
 import { noticeText, pageSummary, STUDY_LABEL } from "./strategyStory";
 import { YieldSources } from "./YieldSources";
-import { BasketView } from "./BasketView";
+import { basketTodayLine } from "./basketStory";
+import { basketPageHref, legacyBasketHref, parseShares, rulerLinkText } from "./rulerStory";
 import "./strategy.css";
 
 /** Uma opção do seletor: um objetivo de valor ou renda em andamento, ou um de índice (em andamento ou conquistado: o placar segue mudando). */
@@ -53,9 +54,19 @@ function rememberObjective(id: string) {
  * Planejar › Estratégias (telas-f1 § 2): para um objetivo, quanto cada
  * caminho de aporte pede (capital, prazo, aporte) e o que ele faz com a meta
  * da carteira. Página de estudo: não há botão principal; a única ação é
- * escolher, no quadro, o caminho que vem selecionado no Aportar.
+ * escolher, no quadro, o caminho que vem selecionado no Aportar. A régua
+ * inteira da cesta tem página própria (Planejar › Cesta); o endereço antigo
+ * dela (`?secao=estrategias-cesta`) leva para lá.
  */
 export function StrategiesScreen() {
+  const legacy = legacyBasketHref(window.location.hash);
+  useEffect(() => {
+    if (legacy) window.location.replace(legacy);
+  }, [legacy]);
+  return legacy ? null : <StrategiesPage />;
+}
+
+function StrategiesPage() {
   const objectives = useObjectives();
   const benchmarks = useBenchmarkObjectives();
   const money = useMoney();
@@ -107,9 +118,17 @@ export function StrategiesScreen() {
   );
 }
 
-/** O que muda a conta, por objetivo: o prazo "só para ver" (`null` segue o guardado) e o sob medida. */
+/** O que muda a conta, por objetivo: o prazo "só para ver" (`null` segue o guardado), o sob medida e as classes da cesta. */
 type View = { draft: string | null; mix: StrategyClassShare[] | null; basket: StrategyClassShare[] | null };
 const FRESH: View = { draft: null, mix: null, basket: null };
+
+/** As classes da cesta que vêm no endereço (`?cesta=`, escolhidas na página Cesta), para o objetivo do endereço. */
+function viewsFromAddress(): Record<string, View> {
+  const query = hashQuery(window.location.hash);
+  const id = query.get("objetivo");
+  const basket = parseShares(query.get("cesta"));
+  return id && basket ? { [id]: { ...FRESH, basket } } : {};
+}
 
 type LoadedProps = { choices: Choice[]; first: Choice; benchmarks: BenchmarkListResponse | null };
 
@@ -118,7 +137,7 @@ function Loaded({ choices, first, benchmarks }: Readonly<LoadedProps>) {
   const narrow = useMediaQuery("(max-width: 640px)");
   const selectId = useId();
   const [chosenId, setChosenId] = useState<string>(() => objectiveFromAddress(choices) ?? first.id);
-  const [views, setViews] = useState<Record<string, View>>({});
+  const [views, setViews] = useState<Record<string, View>>(viewsFromAddress);
   const chosen = choices.find((c) => c.id === chosenId) ?? first;
 
   const pick = (id: string) => {
@@ -256,15 +275,7 @@ function ValueStrategies({ objective, picker, view, setView }: Readonly<ValuePro
         </GlassCard>
       )}
       {data && (
-        <Views
-          data={data}
-          mix={view.mix}
-          onMix={(mix) => setView({ mix })}
-          basket={view.basket}
-          onBasket={(basket) => setView({ basket })}
-          name={name}
-          refreshing={strategies.isFetching}
-        />
+        <Views data={data} mix={view.mix} onMix={(mix) => setView({ mix })} name={name} refreshing={strategies.isFetching} />
       )}
     </>
   );
@@ -279,13 +290,11 @@ type ViewsProps = {
   data: StrategiesResponse;
   mix: StrategyClassShare[] | null;
   onMix: (mix: StrategyClassShare[] | null) => void;
-  basket: StrategyClassShare[] | null;
-  onBasket: (basket: StrategyClassShare[] | null) => void;
   name: string;
   refreshing: boolean;
 };
 
-function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonly<ViewsProps>) {
+function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
   const money = useMoney();
   const income = data.kind === "monthly_income";
   return (
@@ -326,7 +335,26 @@ function Views({ data, mix, onMix, basket, onBasket, name, refreshing }: Readonl
         </div>
       )}
       <SensitivityTable data={data} />
-      <BasketView key={`cesta-${data.objective_id}`} data={data} shares={basket} onShares={onBasket} />
+      <BasketToday data={data} />
     </div>
+  );
+}
+
+/**
+ * A cesta de hoje: os membros por classe e o link com contagem para a régua
+ * inteira, na página Cesta (com o objetivo e as classes no endereço). A régua
+ * saiu daqui (decisão do coordenador, 2026-12-09).
+ */
+function BasketToday({ data }: Readonly<{ data: StrategiesResponse }>) {
+  const entry = data.strategies.find((e) => e.params.kind === "basket");
+  if (entry?.params.kind !== "basket" || !entry.basket || entry.basket.length === 0) return null;
+  const total = entry.basket.reduce((sum, b) => sum + b.total, 0);
+  return (
+    <Panel title="A cesta pelos seus critérios" titleAs="h2" className="basket-today">
+      <p className="basket-today__line">{basketTodayLine(entry.basket)}</p>
+      <a className="basket-today__link" href={basketPageHref(data.objective_id, entry.params.classes)}>
+        {rulerLinkText(total, entry.basket.length)} <IconArrowRight aria-hidden="true" />
+      </a>
+    </Panel>
   );
 }

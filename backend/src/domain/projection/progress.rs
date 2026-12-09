@@ -113,7 +113,7 @@ fn window_measure(window: &[Decimal], mode: IncomeMode) -> Decimal {
 /// (`calendar[k]`, janeiro a dezembro). Devolve quantos meses depois do de
 /// hoje fecha a primeira janela que chega à meta (0 = o próprio mês de hoje),
 /// ou `None` se nem 12 meses só com o calendário chegam (a estimativa não
-/// cobre a meta).
+/// cobre a meta). É o [`received_reaches_along`] de 12 meses do calendário.
 pub fn received_reaches(
     closed: &[Decimal; 12],
     calendar: &[Decimal; 12],
@@ -121,15 +121,34 @@ pub fn received_reaches(
     mode: IncomeMode,
     target: Decimal,
 ) -> Option<u32> {
-    let mut window: std::collections::VecDeque<Decimal> = closed.iter().copied().collect();
     let current = YearMonth::of(today);
-    (0..FLOOR_MONTHS).find_map(|m| {
-        let month = current.shift(m);
+    let projected: Vec<Decimal> = (0..FLOOR_MONTHS)
+        .map(|m| calendar[usize::from(current.shift(m).month) - 1])
+        .collect();
+    received_reaches_along(closed, &projected, mode, target)
+}
+
+/// Quando o **recebido** chega à meta ao longo de uma série projetada: a
+/// janela começa nos 12 meses fechados (`closed`, do mais velho para o mais
+/// novo) e cada mês a partir do de hoje entra com o que a série diz que ele
+/// paga (`projected[0]` é o mês de hoje). Devolve quantos meses depois do de
+/// hoje fecha a primeira janela que chega à meta, ou `None` se a série acaba
+/// antes. A série de um caminho de estratégia sai da simulação dele, com o
+/// aporte (`http::strategy::board`); a dos ativos de hoje, do calendário
+/// ([`received_reaches`]).
+pub fn received_reaches_along(
+    closed: &[Decimal; 12],
+    projected: &[Decimal],
+    mode: IncomeMode,
+    target: Decimal,
+) -> Option<u32> {
+    let mut window: std::collections::VecDeque<Decimal> = closed.iter().copied().collect();
+    projected.iter().enumerate().find_map(|(m, paid)| {
         window.pop_front();
-        window.push_back(calendar[usize::from(month.month) - 1]);
+        window.push_back(*paid);
         let (front, back) = window.as_slices();
         let all: Vec<Decimal> = front.iter().chain(back).copied().collect();
-        (window_measure(&all, mode) >= target).then(|| u32::try_from(m).unwrap_or(0))
+        (window_measure(&all, mode) >= target).then(|| u32::try_from(m).unwrap_or(u32::MAX))
     })
 }
 
@@ -175,6 +194,46 @@ mod tests {
     }
 
     const TODAY: Date = date!(2026 - 11 - 27);
+
+    #[test]
+    fn received_reaches_along_a_path_that_grows() {
+        // Recebeu 300 por mês nos 12 fechados; o caminho paga 400 no mês de
+        // hoje e 50 a mais a cada mês (o aporte comprando renda).
+        let closed = [dec!(300); 12];
+        let growing: Vec<Decimal> = (0..60)
+            .map(|m| dec!(400) + dec!(50) * Decimal::from(m))
+            .collect();
+        // Média: (12 − k) × 300 + Σ 400..400+50(k−1) ≥ 12 × 500 no 9º mês
+        // (m = 8): 3 × 300 + 9 × 400 + 50 × 36 = 6.300.
+        let average = received_reaches_along(&closed, &growing, IncomeMode::Average, dec!(500));
+        assert_eq!(average, Some(8));
+        // Piso: o menor mês da janela é o mais velho; os 300 saem todos no
+        // 12º mês (m = 11), e o menor dos novos já é 400 < 500. Chega quando o
+        // mês mais velho da janela paga 500: o 3º novo (m = 2) é o mais velho
+        // da janela em m = 13.
+        let floor = received_reaches_along(&closed, &growing, IncomeMode::Floor, dec!(500));
+        assert_eq!(floor, Some(13));
+        // A série constante de hoje é o caso particular do calendário.
+        let flat = [dec!(600); 12];
+        assert_eq!(
+            received_reaches_along(&closed, &flat, IncomeMode::Average, dec!(500)),
+            received_reaches(&closed, &flat, TODAY, IncomeMode::Average, dec!(500))
+        );
+        // A série que não chega, ou que acaba antes: `None`.
+        assert_eq!(
+            received_reaches_along(&closed, &[dec!(400); 120], IncomeMode::Average, dec!(500)),
+            None
+        );
+        assert_eq!(
+            received_reaches_along(&closed, &growing[..5], IncomeMode::Average, dec!(500)),
+            None
+        );
+        // Já recebido acima da meta, e o mês de hoje também: ele mesmo.
+        assert_eq!(
+            received_reaches_along(&[dec!(600); 12], &flat, IncomeMode::Floor, dec!(500)),
+            Some(0)
+        );
+    }
 
     #[test]
     fn received_reaches_the_target_when_todays_calendar_fills_the_window() {

@@ -1,5 +1,5 @@
 import type { BasketSettings, Candidate, CandidatesPage, CriteriaScale, StudyMember } from "../../api/basketTypes";
-import type { BasketClassMembers } from "../../api/strategyTypes";
+import type { BasketMemberCounts } from "../../api/strategyTypes";
 import type { AssetClass } from "../../api/types";
 import { formatPercent, joinNames, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
@@ -8,13 +8,13 @@ import { pathClassName } from "./strategyStory";
 
 /*
  * O texto da cesta pelos critérios (telas-f2-h §§ 1 e 2): a linha do quadro,
- * o cabeçalho e os títulos da visão 7, o "O seu número" e "Para estudar".
+ * o cabeçalho e os títulos da página Cesta, o "O seu número" e "Para estudar".
  * Funções puras, testadas. A ordem é a regra da cesta, nunca um juízo: nenhum
  * "melhor", posição ou "top".
  */
 
 /** `FIIs: 5 · Ações Nacionais: 5, em partes iguais`: os membros por classe, na linha do quadro. */
-export function boardClassesLine(basket: readonly BasketClassMembers[]): string {
+export function boardClassesLine(basket: readonly BasketMemberCounts[]): string {
   const classes = basket.map((b) => pathClassName(b.asset_class) + ": " + String(b.members)).join(" · ");
   return `${classes}, em partes iguais`;
 }
@@ -23,7 +23,7 @@ export function boardClassesLine(basket: readonly BasketClassMembers[]): string 
  * `3 de 10 fora da carteira: o cenário conta com eles; no Aportar, só os 7 da
  * carteira recebem.` (`null` sem membro nenhum: a medida já diz "sem membros").
  */
-export function boardOutsideLine(basket: readonly BasketClassMembers[]): string | null {
+export function boardOutsideLine(basket: readonly BasketMemberCounts[]): string | null {
   const members = basket.reduce((sum, b) => sum + b.members, 0);
   const outside = basket.reduce((sum, b) => sum + b.outside, 0);
   if (members === 0) return null;
@@ -39,7 +39,7 @@ function onlyInside(inside: number): string {
   return `no Aportar, só ${who} da carteira ${plural(inside, ["recebe", "recebem"])}`;
 }
 
-/** O resumo do cabeçalho da visão 7. */
+/** O resumo do cabeçalho da página Cesta. */
 export function basketSummary(pages: readonly CandidatesPage[]): string {
   const members = pages.reduce((sum, p) => sum + p.members, 0);
   const outside = pages.reduce((sum, p) => sum + p.rows.filter((r) => r.selected && !r.in_portfolio).length, 0);
@@ -78,9 +78,15 @@ const EXCLUSION_SHORT: Record<string, string> = {
   judicial_recovery: "em recuperação judicial",
   stopped: "não pagou em 12 meses",
   insufficient_history: "paga há menos de 12 meses",
+  no_income_data: "sem dado de provento ainda",
   sec_disabled: "leitura da SEC desligada",
   pending: "régua em leitura",
 };
+
+/** O nome curto de um motivo de fora ("liquidez abaixo do mínimo"); o código, se o servidor mandar um novo. */
+export function exclusionLabel(key: string): string {
+  return EXCLUSION_SHORT[key] ?? key;
+}
 
 /** A chave do motivo de fora de uma linha (o estado da leitura vence o motivo do servidor). */
 export function exclusionKey(row: Candidate): string | null {
@@ -111,7 +117,8 @@ export function basketClassTitle(page: CandidatesPage): string {
   const { total, members, settings, rows, asset_class: assetClass } = page;
   const noun = universeNoun(assetClass, total);
   if (members === 0) {
-    const [common] = exclusionCounts(rows);
+    // Com a página cortada, o motivo mais comum sai das contagens da classe inteira.
+    const [common] = page.facets ? page.facets.reasons.map((r) => ({ ...r, label: exclusionLabel(r.key) })) : exclusionCounts(rows);
     const why = common ? `; o motivo mais comum é ${common.label} (${common.count})` : "";
     if (total === 0) return `Nenhum ativo de ${pathClassName(assetClass)} para medir pela régua dos seus critérios.`;
     return `Nenhum dos ${total} ${noun} passa nas regras da cesta${why}.`;
@@ -133,27 +140,6 @@ export function basketClassTitle(page: CandidatesPage): string {
 export function membersLine(rows: readonly Candidate[]): string {
   const members = rows.filter((r) => r.selected).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
   return members.map((r) => (r.in_portfolio ? `${r.symbol} (na carteira)` : r.symbol)).join(" · ");
-}
-
-/** A régua da linha: "7 critérios de FII", "EUA: 8 de empresa dos EUA", "sem régua". */
-export function scaleCell(row: Candidate): string {
-  const { rules } = answeredOf(row);
-  if (rules === 0) return "sem régua";
-  return `${rules} ${plural(rules, ["critério", "critérios"])} de ${SCALE_NOUN[row.scale]}`;
-}
-
-/** A nota completa da linha: "+12 (sua)" na carteira; "de −10 a +18 possível" fora. */
-export function fullScoreCell(row: Pick<Candidate, "in_portfolio" | "full_score" | "full_score_range">, signed: (n: number) => string): string {
-  if (row.in_portfolio) return row.full_score === null ? "ainda sem nota sua" : `${signed(row.full_score)} (sua)`;
-  if (!row.full_score_range) return "—";
-  return `de ${signed(row.full_score_range[0])} a ${signed(row.full_score_range[1])} possível`;
-}
-
-/** A ordem da regra: membros e pulados pela posição, os elegíveis além do tamanho, depois os de fora pelo ticker. */
-export function ruleOrder(rows: readonly Candidate[]): Candidate[] {
-  const ranked = rows.filter((r) => r.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-  const rest = rows.filter((r) => r.rank === null).sort((a, b) => a.symbol.localeCompare(b.symbol));
-  return [...ranked, ...rest];
 }
 
 /** O estado de cada linha, para a coluna "Na cesta" (a mesma frase de `criteriaStory`). */
@@ -194,7 +180,7 @@ export function studyEmpty(members: number): string {
 }
 
 /** "A cesta de hoje: FIIs 5 (2 na carteira) · Ações Nacionais 5 (5 na carteira)." */
-export function basketTodayLine(basket: readonly BasketClassMembers[]): string {
+export function basketTodayLine(basket: readonly BasketMemberCounts[]): string {
   const classes = basket
     .map((b) => pathClassName(b.asset_class) + " " + String(b.members) + " (" + String(b.members - b.outside) + " na carteira)")
     .join(" · ");
@@ -207,7 +193,7 @@ export function studyOrigin(member: Pick<StudyMember, "asset_class" | "origin">)
   return `${pathClassName(member.asset_class)} · ${where}`;
 }
 
-/** A âncora da visão 7 (o "Ver a cesta ↓" do quadro e do Aportar). */
+/** A âncora antiga da cesta em Estratégias: `?secao=estrategias-cesta` agora leva à página Cesta. */
 export const BASKET_ANCHOR = "estrategias-cesta";
 
 /** As classes que têm régua (questionário com regra automática). */

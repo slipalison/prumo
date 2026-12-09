@@ -24,7 +24,7 @@ use crate::domain::portfolio::Scope;
 use crate::domain::strategy::yields::{
     self, Announced, Payout, RecentSource, ScenarioIncome, TaxOrigin,
 };
-use crate::domain::strategy::{AssetYield, Book};
+use crate::domain::strategy::{payer, AssetYield, Book, Payer};
 
 use crate::income::payer_symbol;
 use crate::quotes::fx_symbol;
@@ -59,6 +59,33 @@ pub struct Loaded {
     /// O dado mais velho que entrou na conta.
     pub updated_at: Option<OffsetDateTime>,
     pub today: Date,
+}
+
+impl Loaded {
+    /// Se cada ativo paga proventos, na ordem de `book.holdings`
+    /// (`domain::strategy::payer`).
+    pub fn payers(&self) -> Vec<Payer> {
+        self.assets
+            .iter()
+            .map(|a| payer(a.income.as_ref()))
+            .collect()
+    }
+
+    /// O `Book` do objetivo de renda: quem não paga provento (sem cenário,
+    /// parou, nunca pagou ou sem dado) fica fora do motor nos caminhos.
+    pub fn income_book(&self) -> Book {
+        self.book.paying_only(&self.payers())
+    }
+
+    /// A carteira das estratégias de um objetivo de renda: a mesma, com o
+    /// [`Loaded::income_book`].
+    #[must_use]
+    pub fn for_income(&self) -> Loaded {
+        Loaded {
+            book: self.income_book(),
+            ..self.clone()
+        }
+    }
 }
 
 /// Carrega a carteira do alcance e o rendimento do cenário de cada ativo. Em

@@ -36,7 +36,10 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     const { band } = await openBand([timed()]);
     const link = within(band).getByRole("link", { name: "Estratégias deste objetivo" });
     expect(link).toHaveAttribute("href", "#/planejar/estrategias?objetivo=o-1");
-    expect(link).toHaveClass("btn--soft");
+    // Neutro: o dourado da faixa é do "Faltam" (dinheiro); repetido em cada faixa, deixaria de dizer algo (frente C, 2026-12-09).
+    expect(link).toHaveClass("btn--ghost");
+    expect(link).not.toHaveClass("btn--soft");
+    expect(band).toHaveAttribute("id", "objetivo-o-1");
   });
 
   it("livro curto: o aviso das premissas diz de quantos meses sai a média do aporte", async () => {
@@ -236,10 +239,11 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     }));
     const rates = await within(band).findByRole("table", { name: "Se o rendimento for outro" });
     expect(within(rates).getByRole("columnheader", { name: "Capital à vista para a meta" })).toBeInTheDocument();
-    expect(within(rates).getByRole("columnheader", { name: "Chega com o aporte de hoje" })).toBeInTheDocument();
+    // Na renda, a data é previsão: a coluna diz (revisão do designer, C1).
+    expect(within(rates).getByRole("columnheader", { name: "Previsão com o aporte de hoje" })).toBeInTheDocument();
     expect(within(rates).getByRole("rowheader", { name: "7,90% (sua premissa)" })).toBeInTheDocument();
     expect(
-      within(band).getByRole("heading", { level: 4, name: "Entre 4% e 12% ao ano de rendimento do dinheiro novo, a meta chega em dez/2031." }),
+      within(band).getByRole("heading", { level: 4, name: "Entre 4% e 12% ao ano de rendimento do dinheiro novo, pela previsão, a renda chegaria à meta em dez/2031." }),
     ).toBeInTheDocument();
     expect(await within(band).findByRole("heading", { level: 4, name: /^Para chegar em dez\/2030, a conta pede/ })).toBeInTheDocument();
     expect(within(band).getByLabelText(/^Aporte por mês para o prazo/)).toHaveTextContent("Otimista (proventos crescendo 2,00% ao ano)");

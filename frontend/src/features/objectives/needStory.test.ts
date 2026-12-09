@@ -79,6 +79,20 @@ describe("meses e prazo", () => {
     expect(whenText(none("beyond"), "2034-12", money, false)).toBe("Cenário base: mais de 100 anos. Revise o aporte ou as premissas.");
   });
 
+  it("na renda, o título de quando chega é a previsão, no condicional e com o nome, e diz que o objetivo espera o recebido (revisão do designer, C1)", () => {
+    expect(whenText(etaAt("2027-12"), "2028-12", money, true)).toBe(
+      "Previsão dos ativos, cenário base: a renda chegaria à meta em dez/2027, 1 ano antes do seu prazo. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá.",
+    );
+    expect(whenText(etaAt("2027-12"), null, money, true)).toMatch(
+      /^Previsão dos ativos, cenário base: a renda chegaria à meta em dez\/2027 \(daqui a .+\)\. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá\.$/,
+    );
+    // Sem data, a frase de sempre; nenhuma diz que a meta chega pela previsão.
+    expect(whenText(none("beyond"), null, money, true)).toBe("Cenário base: mais de 100 anos. Revise o aporte ou as premissas.");
+    for (const projection of [etaAt("2027-12"), none("beyond"), none("unreachable"), none("reached")]) {
+      expect(whenText(projection, "2028-12", money, true)).not.toMatch(/a meta chega/);
+    }
+  });
+
   it("chega a tempo: até o mês do prazo, ou já chegou", () => {
     expect(arrivesInTime(etaAt("2034-12"), "2034-12")).toBe(true);
     expect(arrivesInTime(etaAt("2035-01"), "2034-12")).toBe(false);
@@ -193,10 +207,17 @@ describe("as tabelas e se", () => {
       "Entre 0% e 8% ao ano acima da inflação, a meta chega entre abr/2037 e jan/2053.",
     );
     const rows = need.sensitivity.rows.map((r) => ({ ...r, eta: etaAt("2040-01") }));
-    expect(sensitivityTitle("income_yield", rows)).toBe("Entre 0% e 8% ao ano de rendimento do dinheiro novo, a meta chega em jan/2040.");
+    // Na renda, a data é previsão: o condicional e o nome (revisão do designer, C1).
+    expect(sensitivityTitle("income_yield", rows)).toBe("Entre 0% e 8% ao ano de rendimento do dinheiro novo, pela previsão, a renda chegaria à meta em jan/2040.");
+    expect(sensitivityTitle("income_yield", need.sensitivity.rows)).toBe(
+      "Entre 0% e 8% ao ano de rendimento do dinheiro novo, pela previsão, a renda chegaria à meta entre abr/2037 e jan/2053.",
+    );
     const row = (rate: number, eta: Projection) => ({ rate_percent: rate, premise: false, required_contribution: null, eta, capital: null });
     const ends = [row(0, none("unreachable")), row(2, etaAt("2040-01"))];
     expect(sensitivityTitle("real_return", ends)).toBe("Entre 0% e 2% ao ano acima da inflação, a meta fica em jan/2040 com a maior taxa e não chega com a menor.");
+    expect(sensitivityTitle("income_yield", ends)).toBe(
+      "Entre 0% e 2% ao ano de rendimento do dinheiro novo, pela previsão, a data fica em jan/2040 com a maior taxa e não chega com a menor.",
+    );
     expect(sensitivityTitle("real_return", [])).toBe("");
     // Na renda já na meta pela previsão: a conta parte acima, e o objetivo espera o recebido.
     const above = [row(4, none("reached")), row(12, none("reached"))];
@@ -209,6 +230,7 @@ describe("as tabelas e se", () => {
   it("o título do aporte: o que o dobro faz com a data", () => {
     const rows = sampleNeed().months_by_contribution;
     expect(contributionTitle(rows)).toBe("Com o dobro do aporte de hoje, a meta chega em ago/2035, 4 anos e 4 meses antes.");
+    expect(contributionTitle(rows, true)).toBe("Com o dobro do aporte de hoje, a previsão chegaria à meta em ago/2035, 4 anos e 4 meses antes.");
     expect(contributionTitle(rows.map((r) => ({ ...r, monthly_contribution: 0 })))).toBe(
       "Com aporte zero nas premissas, mudar o aporte não muda a data.",
     );

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -144,6 +146,20 @@ describe("Calculadoras (Planejar)", () => {
     expect(within(table).getAllByRole("row").length).toBeGreaterThan(4);
   });
 
+  it("número mágico: abre no primeiro FII da carteira, nunca vazio (revisão do designer, P15)", async () => {
+    // FICTÍCIO: todo fundo com preço e rendimento guardados (100 ÷ 1 = 100 cotas).
+    server.use(
+      http.get("/api/v1/fii/magic-number", ({ request }) =>
+        HttpResponse.json({ symbol: new URL(request.url).searchParams.get("symbol"), price: 100, price_at: "2026-11-25T17:00:00Z", last_yield: 1, last_yield_ex_date: "2026-11-28", owned: 40 }),
+      ),
+    );
+    await openCalculator("Número mágico");
+    // O primeiro FII da carteira, em ordem alfabética.
+    await waitFor(() => expect(screen.getByLabelText("Fundo")).toHaveValue("BTLG11"));
+    await waitFor(() => expect(resultTitle()).toBe("O número mágico de BTLG11 é de 100 cotas"));
+    expect(screen.queryByText("Preencha o preço da cota e o rendimento por cota (maiores que zero).")).toBeNull();
+  });
+
   it("número mágico: escolhe um FII da carteira e o resultado é um fato", async () => {
     const { user } = await openCalculator("Número mágico");
     await user.selectOptions(screen.getByLabelText("Fundo"), "KNRI11");
@@ -167,6 +183,7 @@ describe("Calculadoras (Planejar)", () => {
 
   it("número mágico digitando os valores, sem fundo escolhido", async () => {
     const { user } = await openCalculator("Número mágico");
+    await user.selectOptions(screen.getByLabelText("Fundo"), "");
     expect(screen.getByText("Preencha o preço da cota e o rendimento por cota (maiores que zero).")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Preço da cota"));
     await user.keyboard("1000");
@@ -188,6 +205,7 @@ describe("Calculadoras (Planejar)", () => {
     expect(within(pages).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Objetivos",
       "Estratégias",
+      "Cesta",
       "Juros compostos",
       "Reserva de emergência",
       "Renda com proventos",
@@ -319,5 +337,38 @@ describe("a folha do ativo", () => {
     await user.click(screen.getByRole("tab", { name: "Notícias" }));
     expect(await screen.findByRole("heading", { name: "Notícias" })).toBeInTheDocument();
     expect(await screen.findByText("3 notícias de KNRI11 nos últimos 30 dias")).toBeInTheDocument();
+  });
+});
+
+/*
+ * O número de apoio quebrava no meio ("R$ 1.083.066," numa linha, "21" na
+ * outra): na grade da faixa de números, o principal em `1 / -1` impedia as
+ * trilhas vazias de sumir, e os de apoio ficavam com ~160 px num painel de 900.
+ * Sem leiaute no jsdom, o teste lê a regra; a medida no navegador está no
+ * registro da frente C em docs/design.md (frente C, 2026-12-09).
+ */
+describe("Calculadoras: o número do resultado não quebra no meio", () => {
+  const css = readFileSync(resolve(__dirname, "calculators.css"), "utf8");
+  /** O corpo da regra de um seletor exato, sem os comentários. */
+  const rule = (selector: string) => {
+    const clean = css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
+    const at = clean.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return clean.slice(at, clean.indexOf("}", at));
+  };
+
+  it("os de apoio dividem a linha em caixas de pelo menos 12rem, e o principal ocupa a linha sem prender a grade", () => {
+    expect(rule(".calc-result .stat-strip--inset")).toMatch(/display:\s*flex;[\s\S]*flex-wrap:\s*wrap/);
+    expect(rule(".calc-result .stat-strip--inset .stat")).toMatch(/flex:\s*1 1 12rem/);
+    expect(rule(".calc-result .stat-strip--inset .stat:first-child")).toMatch(/flex-basis:\s*100%/);
+    expect(css).not.toMatch(/\.calc-result[^{]*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  });
+
+  // O Número mágico abre no primeiro FII da carteira, que no banco falso não tem preço guardado: o teste dele está acima.
+  const opened = Object.entries(CALCULATORS).filter(([name]) => name !== "Número mágico");
+  it.each(opened)("%s usa a faixa de números do resultado", async (_name, path) => {
+    renderApp(path);
+    await waitFor(() => expect(document.querySelector(".calc-result .stat-strip--inset")).not.toBeNull());
+    expect(document.querySelectorAll(".calc-result .stat-strip--inset .stat").length).toBeGreaterThan(1);
   });
 });

@@ -3729,3 +3729,59 @@ Erros dizem o que fazer, não o código.
 | 2026-12-06 | Para estudar em duas colunas onde cabem 30 rem por membro, separados só por espaço. | Onze membros com o aviso inteiro davam uma lista de 4.000 px; a caixa por membro seria caixa dentro de caixa, porque o aviso já é superfície. |
 | 2026-12-06 | Tabela da cesta empilhada (até 560 px) em uma coluna, rótulo à esquerda e valor à direita. | Na grade de duas colunas da pilha comum, "Respostas e aderência" quebrava palavra por palavra. |
 | 2026-12-06 | Motivo sem dado nos EUA cita a SEC; na B3, a CVM. | O texto do autopreenchimento é o da B3 e dizia "a CVM não traz o número" num papel dos EUA. |
+
+### 2026-12-09 — frente C
+
+Aportar, Objetivos e calculadoras, pela análise do designer e do design-engineer
+(BRIEF-ux-planejar). Medido no demo, tema escuro, 1709×1123, com R$ 1.000,00
+calculado no Aportar.
+
+| Decisão | Motivo |
+|---|---|
+| Aportar: "Para qual objetivo?" vem antes de "Como este aporte entra?". | Primeiro para quê, depois como: o caminho guardado vem do objetivo. |
+| Aportar: lugar do Valor e Tempo embaixo do seletor (`PathHeadline`, `features/contribute/headline.ts`). Recebe o `headline` opcional do caminho (de `GET /strategies`) e não mostra nada até ele chegar: dois números lado a lado com rótulo ("Falta investir" e "Chega pelo recebido" ou "Quando chega"), o aporte para o prazo embaixo e, no patrimônio, a frase de por que é igual em todo caminho. Números em `--text`, não dourados. | Valor e Tempo eram a parte que faltava no seletor. Sem o dado, linha vazia ou número inventado enganaria. Na renda, o tempo principal é o do recebido; a previsão vem com o nome. |
+| Aportar: "O mesmo valor em cada caminho" vira tabela de largura inteira depois de Avisos e Seus objetivos (`DataTable`, uma linha por caminho; tocar no nome escolhe o caminho; a linha do seletor com fundo dourado suave). | Na terceira coluna, os números quebravam e a comparação de cima para baixo não existia. |
+| Aportar: com Avisos e Seus objetivos lado a lado (contêiner da página ≥ 1100 px), a grade é 1fr / 2fr. | As frases de "Seus objetivos" quebravam em duas linhas e decidiam a altura da linha, com um vão embaixo de Avisos. |
+| Aportar › Para estudar: o aviso inteiro uma vez no alto; uma linha por membro com o ativo, a régua, a nota completa possível, a parte do aviso que é dele ("Fora da sua carteira. Esta nota é só a parte que o dado público responde: N de M perguntas dos seus critérios.") e "Estudar" / "Adicionar à carteira" neutros. Fica no fim do plano. A fonte dos dados é a mesma. | Onze membros com o aviso inteiro em cada um davam ~1.000 px. Nada sai: cada linha mantém o que é dela. Onze pares dourados apagariam o aporte. Ninguém compra a partir dele. |
+| Aportar › "A cesta de hoje": a soma numa frase ("13 membros em 3 classes · Ver a cesta") e uma linha por classe ("Ações Nacionais: 5 membros, 2 na sua carteira"). Conta pela régua inteira ou pela resposta só com os membros. | A frase única com todas as classes quebrava sem ordem. |
+| Objetivos: placar "Como está cada objetivo" no alto (`ObjectiveScoreboard`). Uma linha por objetivo em andamento, na ordem das faixas, com Quanto falta, Quando chega, Para o prazo e Andamento. O nome leva até a faixa, que recebe o foco. As conquistas são contadas embaixo. O título do placar é a conclusão da página, e o cabeçalho não a repete. | "Como estou em cada um?" pedia rolar faixa por faixa. As faixas ficam inteiras: o placar só junta o número de cada uma. |
+| Objetivos › placar, renda: quanto falta, andamento e quando chega saem do recebido nos 12 meses fechados. A data da previsão leva o nome "previsão pelos ativos". Com a previsão acima da meta e o recebido abaixo, a data é a do recebido; sem ela, "Espera o recebido". | Renda conta pelo recebido: nada diz que a meta chegou antes de ele chegar. |
+| Objetivos › placar, índice: a janela principal com a palavra e a cor ("abaixo: −2,16%"), o empate em 12 meses (CDI e IPCA) ou "sem conta para frente", e as janelas acima do alvo. | O mesmo dado da faixa, em uma linha. A cor nunca vai sozinha. |
+| Objetivos: a barra do placar é fina e neutra. O aporte para o prazo usa a mesma consulta da faixa (mesma chave, uma ida ao servidor). | O dourado da faixa é o "Faltam". Cinco barras douradas a mais seriam ruído. |
+| Objetivos: "Estratégias deste objetivo" vira botão neutro (`btn--ghost`, sem sublinhado). A meta no cabeçalho da faixa sai do dourado. | Dourado só para dinheiro e ação principal. Repetido em cada faixa, disputava com o "Faltam". |
+| Objetivos › Ganhar de um índice: a tabela das seis janelas rola por dentro (`overflow-x: auto` no invólucro) quando não cabe. | Montada à mão (a linha sem placar ocupa várias colunas), ela não ganhava o `data-scrolls` do `DataTable`. A 1024 px, a do CDI (dez colunas, ~930 px) passava da faixa e a página rolava 46 px de lado; já acontecia antes desta frente. |
+| Calculadoras: no resultado, a faixa de números é linha flexível. O principal ocupa a linha (`flex-basis: 100%`) e os de apoio dividem a seguinte em caixas de pelo menos 12rem. | Na grade `repeat(auto-fit, minmax(150px, 1fr))`, o principal em `1 / -1` impedia as trilhas vazias de sumir. Os de apoio ficavam com 161 px num painel de 908, e "R$ 1.083.066,21" quebrava no meio (Juros compostos). Agora: 441 px (Juros, Reserva, Renda) e 285 px (Número mágico), em uma linha; a 390 px, 324 px. |
+
+Alturas, antes → depois (1709×1123, escuro):
+
+- Aportar com R$ 1.000,00: 2.240 → 1.966 px.
+- Com a cesta: 4.331 → 3.544 px.
+- Objetivos: 6.347 → 6.913 px (o placar, ~570 px).
+- Calculadoras: sem mudança de altura (1.139 px).
+
+Fica para a integração, sem depender desta frente:
+
+- o `headline` de `GET /strategies` ligado ao `StrategyPicker` (`headlineOf` em `headline.ts`);
+- `status=members` na régua de "A cesta de hoje" e de Para estudar;
+- "Ver a cesta" apontando para a página própria da cesta.
+
+### 2026-12-09 — frente B
+
+Estratégias e a página nova **Planejar › Cesta** (brief de UX do Planejar).
+
+| Decisão | Motivo |
+|---|---|
+| A régua inteira sai de Estratégias e ganha a página **Cesta**, com nome e descrição na navegação, logo depois de Estratégias. Em Estratégias fica a cesta de hoje e o link "Ver a régua inteira: N ativos em K classes". O endereço antigo (`?secao=estrategias-cesta`) leva à página nova. | 873 linhas dentro do quadro de caminhos davam uma página de 29 mil px no celular. Funcionalidade com nome, nunca escondida. |
+| Os links entre as duas páginas levam o objetivo e as classes no endereço (`?objetivo=g-1&cesta=br_stocks:60,br_reits:40`). | Quem vai e volta continua no mesmo objetivo e na mesma cesta, e pode compartilhar o endereço. |
+| A régua vem em páginas de 50, sem virtualizar, com "1–50 de 103" e Anterior/Próxima. Ao trocar o filtro, volta à página 1. | Decisão do coordenador. A paginação preserva o leitor de tela, o Ctrl+F e a impressão. |
+| **Sem nenhum Não** vem ligado por padrão e só filtra a lista. Membros e ativos da carteira aparecem sempre, com a marca "tem 1 Não". A tela nunca diz "nota negativa". (Decisão do dono 2) | Um Não vale −1 e, sozinho, não deixa a nota negativa. Esconder um membro tiraria a explicação da própria cesta. |
+| No objetivo de renda, **Pagam proventos** vem ligado, com a linha "a lista traz só quem pagou nos últimos 12 meses". Desligado, quem não paga leva "não paga" e o motivo, para o leitor de tela. Pays e Young pagam; Stopped, NeverPaid e Unknown não. (Decisão do dono 3) | O objetivo é renda. Quem não paga não serve aos caminhos, mas não pode sumir sem contagem. |
+| Nada some sem contagem. A frase de estado diz quantos ficaram fora e por quê ("7 não pagam proventos e 41 com algum Não ficaram fora"), e o link ao lado desfaz o filtro ("Ver todos os 109", "Voltar ao padrão", "Limpar busca", "Tirar o motivo"). Os motivos de fora são chips com a contagem. A busca e o motivo passam por cima dos chips. | Filtro ligado por padrão só é honesto se a conta do que ele tirou fica à vista. |
+| As escolhas da régua (classe, respostas, proventos, carteira e ordem) ficam lembradas no navegador, como as visões. A busca não fica. | A pessoa volta e encontra a régua como deixou. Buscar é coisa de uma visita. |
+| Linha de 40 px a 1440, com o estado e as marcas em selos curtos ("Na cesta", "Cortou 47%"). A frase inteira vai no balão. O cabeçalho da tabela fica preso ao rolar. A 390 px, cada linha empilha em quatro pares de células. | Com 50 linhas, a frase longa em cada célula dobrava a altura. O selo continua nomeado. |
+| **Valor e Tempo** por caminho, antes do quadro, numa tabela própria: "Capital para a meta" e "Chega pelo recebido" na renda, "Falta investir" e "Chega aportando o de hoje" no valor. Na renda, a previsão dos ativos vem menor e com nome. O aporte por mês até o prazo só aparece quando há prazo. (Decisão do dono 1) | O dono quer ver primeiro quanto custa e quando chega. Na renda, o que conta é o recebido, e a previsão é uma estimativa. |
+| No patrimônio, onde todos os caminhos pedem o mesmo capital e chegam no mesmo mês, aparece **um par só**, com o motivo escrito: a conta usa a rentabilidade das premissas, não a dos ativos. | Seis linhas iguais pareceriam um defeito. O motivo explica a igualdade. |
+| As barras do Tempo usam a cor do caminho: a da carteira no balanceado, a da classe no direcionado e listras nas várias classes. Crescem do zero em até 240 ms, com cascata, e com menos movimento já nascem prontas. A faixa do otimista ao pessimista é um traço sobre a barra. Quando o pessimista não chega em 100 anos, o traço vai até o fim e a frase diz. | A cor nunca vem sozinha: a linha tem o nome e o número escritos. O movimento fica dentro do teto. |
+| "Escolher" vira um botão neutro (`btn--ghost`). | O dourado fica só para o dinheiro e para a ação principal. |
+| No objetivo de renda, quem não paga sai dos caminhos. O aviso diz "fica fora dos caminhos deste objetivo de renda", e "De onde vem o rendimento" põe esses ativos num grupo com nome, contagem e "ver". O grupo segue o `payer` do servidor. O direcionado à Renda Fixa diz "a classe não paga proventos". | Nada some sem nome. O grupo fecha a conta da tabela. |
+| No objetivo de valor numa classe, o título diz que o capital "vai de A a B nos caminhos que somam", nunca "em qualquer caminho". | Cada caminho pede um capital. A frase antiga afirmava um número único que não existia. |

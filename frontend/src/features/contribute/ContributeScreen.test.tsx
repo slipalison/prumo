@@ -29,7 +29,9 @@ describe("Aportar", () => {
 
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     expect(within(result).getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
-    expect(outsidePaths(await within(result).findAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
+    // Conta depois de a tabela dos caminhos chegar: ela repete o total de propósito, e a conta não depende de quem chega primeiro.
+    await within(result).findByRole("table", { name: "Caminhos para o mesmo valor" });
+    expect(outsidePaths(within(result).getAllByText(/R\$\s5\.947,92/))).toHaveLength(1);
     expect(within(result).getByText(/troco de R\$\s52,08/)).toBeInTheDocument();
     // O que é o troco: o ⓘ ao lado da frase, com o texto do glossário.
     await user.click(within(result).getByRole("button", { name: "O que é o troco" }));
@@ -489,6 +491,24 @@ describe("avisos do plano", () => {
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     const notice = within(result).getByText(/têm todos nota negativa/).closest("li") as HTMLElement;
     expect(within(notice).getByRole("button", { name: /Dar nota ao MXRF11/ })).toBeInTheDocument();
+  });
+
+  it("objetivo de renda, classe sem quem pague proventos: o aviso diz o porquê e não oferece o que abrir", async () => {
+    server.use(
+      http.post("/api/v1/plans", () =>
+        HttpResponse.json({
+          ...samplePlan(),
+          notices: [{ code: "class_blocked", asset_class: "fixed_income", amount: 1000, reason: "excluded" }],
+        }),
+      ),
+    );
+    const { user, input } = await openCalculator();
+    await user.type(input, "600000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    const notice = within(result).getByText(/nenhum ativo dela paga proventos/).closest("li") as HTMLElement;
+    expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("sem nota, vários ativos: leva para a Carteira", async () => {

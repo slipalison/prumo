@@ -25,7 +25,7 @@ use super::{
 use crate::domain::allocation::{class_index, Desired};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{ObjectiveKind, YearMonth};
-use crate::domain::objectives::{Eta, MAX_MONTHS};
+use crate::domain::objectives::{month_label, Eta, MAX_MONTHS};
 use crate::domain::portfolio::Scope;
 use crate::domain::projection::goal::{
     ceiling, chart_horizon, chart_step, measure_series, months_to, simulate, IncomeMode, Measure,
@@ -34,13 +34,17 @@ use crate::domain::projection::goal::{
 use crate::domain::projection::need::{
     parse_month, required_contribution, sensitivity, NoContribution, Required, INCOME_YIELD_STEPS,
 };
+use crate::domain::projection::progress::received_reaches_along;
 use crate::domain::projection::{growth, percent, to_decimal, to_f64, Scenario};
 use crate::domain::strategy::distance;
 use crate::domain::strategy::timeline::{
-    floor_curve, months_to_floor, required_floor_contribution, Calendars, FloorGoal,
+    floor_curve, months_to_floor, paid_series, required_floor_contribution, simulate_two,
+    Calendars, FloorGoal,
 };
 use crate::domain::strategy::yields::{Mark, MAX_WINDOWS};
-use crate::domain::strategy::{shares_by_target, Basis, Book, ClassShare, NoCapital, Strategy};
+use crate::domain::strategy::{
+    payer, shares_by_target, Basis, Book, ClassShare, NoCapital, Payer, Strategy,
+};
 use crate::error::{ApiError, ApiResult};
 use crate::store::{Objective, StoredStrategy, StrategyKind};
 use crate::strategy::Loaded;
@@ -261,6 +265,10 @@ pub struct AssetYieldDto {
     #[serde(with = "decimal_out::option")]
     yield_12m_percent: Option<Decimal>,
     marks: Vec<MarkDto>,
+    /// Se paga proventos (`pays`, `young`, `stopped`, `never_paid`,
+    /// `unknown`). No objetivo de renda, quem não paga fica fora dos
+    /// caminhos (`in_strategies` vazio).
+    payer: Payer,
     /// Os caminhos que compram o ativo (na ordem de `strategies`).
     in_strategies: Vec<usize>,
 }
@@ -390,6 +398,70 @@ pub struct StrategyEntryDto {
     curve: Vec<StrategyCurvePointDto>,
     /// Só na cesta: as classes e os membros.
     basket: Option<BasketEntryDto>,
+    /// Valor e Tempo do caminho, já escolhidos pela base do objetivo;
+    /// `null` no caminho que não serve ao objetivo (`not_this_objective`).
+    headline: Option<HeadlineDto>,
+}
+
+/// A base da manchete: a do objetivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeadlineBasis {
+    Average,
+    Floor,
+    Value,
+}
+
+/// Valor e Tempo de um caminho (previsão, cenário base).
+#[derive(Debug, Serialize)]
+pub struct HeadlineDto {
+    basis: HeadlineBasis,
+    /// O que falta investir à vista neste caminho, pela previsão (no
+    /// patrimônio, igual em todos); `null` sem capital (com o motivo em
+    /// `capital.reason`).
+    #[serde(with = "decimal_out::option")]
+    capital: Option<Decimal>,
+    /// O aporte por mês da premissa.
+    #[serde(with = "decimal_out")]
+    monthly: Decimal,
+    /// Quando a previsão chega com o aporte da premissa, nas duas leituras
+    /// da meta; `null` se alguma não chega no horizonte.
+    time: Option<HeadlineTimeDto>,
+    /// Só renda: quando os 12 meses fechados recebidos chegam à meta neste
+    /// caminho, em reais de hoje.
+    received: Option<ReceivedPointDto>,
+    /// `monthly × time.today.months`.
+    #[serde(with = "decimal_out::option")]
+    contributed: Option<Decimal>,
+    /// O aporte por mês até o prazo (o `required_contribution.today`); só
+    /// com prazo.
+    #[serde(with = "decimal_out::option")]
+    deadline_monthly: Option<Decimal>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HeadlineTimeDto {
+    today: TimePointDto,
+    nominal: TimePointDto,
+}
+
+/// Um prazo do cenário base, com a faixa do otimista ao pessimista.
+#[derive(Debug, Serialize)]
+pub struct TimePointDto {
+    months: u32,
+    /// `AAAA-MM`.
+    date: String,
+    /// O otimista; `null` se não chega no horizonte.
+    from: Option<String>,
+    /// O pessimista; `null` se não chega no horizonte.
+    to: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReceivedPointDto {
+    months: u32,
+    /// `AAAA-MM`.
+    date: String,
 }
 
 /// Um ponto da curva de um caminho: a medida do objetivo (valor, renda média
@@ -552,10 +624,17 @@ impl PathSim {
         )
     }
 
-    fn required_dto(&self, months: u32) -> RequiredDto {
+    /// O aporte para o prazo nas duas leituras da meta. O caminho que não
+    /// compra renda (capital `no_yield`) fica sem conta pelo mesmo motivo,
+    /// também com a meta já coberta pela previsão: ele não é caminho de renda.
+    fn required_dto(&self, months: u32, capital: Option<Reason>) -> RequiredDto {
+        let one = |basis| match capital {
+            Some(Reason::NoYield) => Err(NoContribution::NoYield),
+            _ => self.required(basis, months),
+        };
         RequiredDto {
-            today: self.required(TargetBasis::Today, months).into(),
-            nominal: self.required(TargetBasis::Nominal, months).into(),
+            today: one(TargetBasis::Today).into(),
+            nominal: one(TargetBasis::Nominal).into(),
         }
     }
 
@@ -566,6 +645,47 @@ impl PathSim {
         }
         let states = simulate(self.start, &self.premises, Scenario::Base, horizon);
         measure_series(&states, self.measure())
+    }
+
+    /// Os meses até a meta num cenário e numa leitura; `None` se não chega
+    /// no horizonte.
+    fn months(&self, scenario: Scenario, basis: TargetBasis) -> Option<u32> {
+        match self.eta(scenario, basis).0 {
+            Eta::Reached => Some(0),
+            Eta::In(months) => Some(months),
+            Eta::Unreachable | Eta::Beyond => None,
+        }
+    }
+
+    /// O prazo do cenário base numa leitura, com a faixa.
+    fn time_point(&self, basis: TargetBasis, today: Date) -> Option<TimePointDto> {
+        let months = self.months(Scenario::Base, basis)?;
+        let label = |m: u32| month_label(today, m);
+        Some(TimePointDto {
+            months,
+            date: label(months),
+            from: self.months(Scenario::Optimistic, basis).map(label),
+            to: self.months(Scenario::Pessimistic, basis).map(label),
+        })
+    }
+
+    /// O que o caminho paga em cada mês a partir do de hoje (`[0]`), no
+    /// cenário base e em reais de hoje: a renda média de cada mês, e no piso
+    /// a dos dois calendários.
+    fn paid_series(&self, horizon: u32) -> Vec<f64> {
+        if self.mode == Some(IncomeMode::Floor) {
+            let states = simulate_two(
+                self.floor.start_income,
+                &self.premises,
+                Scenario::Base,
+                horizon,
+            );
+            return paid_series(&states, &self.floor.calendars, self.floor.start);
+        }
+        simulate(self.start, &self.premises, Scenario::Base, horizon)
+            .iter()
+            .map(|s| s.monthly_income)
+            .collect()
     }
 
     /// A curva do cenário base na grade da tela: `(meses, reais de hoje,
@@ -596,6 +716,9 @@ struct Context<'a> {
     amount: Decimal,
     deadline: Option<u32>,
     today: Date,
+    /// Só renda: o recebido nos 12 meses fechados, do mais velho ao mais
+    /// novo (de onde a janela do "recebido chega" parte).
+    closed: Option<[Decimal; 12]>,
 }
 
 impl<'a> Context<'a> {
@@ -609,6 +732,7 @@ impl<'a> Context<'a> {
             amount: self.amount,
             deadline: self.deadline,
             today: self.today,
+            closed: self.closed,
         }
     }
 }
@@ -782,6 +906,57 @@ impl Context<'_> {
             .collect()
     }
 
+    /// Valor e Tempo de um caminho: o capital no modo do objetivo, o prazo
+    /// da previsão (só onde o caminho tem prazo, `timed`), o aporte somado
+    /// até lá e, na renda, quando o recebido chega.
+    fn headline_of(
+        &self,
+        capital: &CapitalDto,
+        sim: Option<&PathSim>,
+        timed: bool,
+        required: Option<&RequiredDto>,
+    ) -> HeadlineDto {
+        let monthly = to_decimal(self.premises.monthly_contribution, 2).max(Decimal::ZERO);
+        let time = sim.filter(|_| timed).and_then(|s| {
+            Some(HeadlineTimeDto {
+                today: s.time_point(TargetBasis::Today, self.today)?,
+                nominal: s.time_point(TargetBasis::Nominal, self.today)?,
+            })
+        });
+        HeadlineDto {
+            basis: match self.mode() {
+                Some(IncomeMode::Average) => HeadlineBasis::Average,
+                Some(IncomeMode::Floor) => HeadlineBasis::Floor,
+                None => HeadlineBasis::Value,
+            },
+            capital: capital.capital,
+            monthly,
+            contributed: time
+                .as_ref()
+                .map(|t| (monthly * Decimal::from(t.today.months)).round_dp(2)),
+            time,
+            received: sim.and_then(|s| self.received_along(s)),
+            deadline_monthly: required.and_then(|r| r.today.amount),
+        }
+    }
+
+    /// Só renda: o mês em que os 12 meses fechados recebidos chegam à meta
+    /// ao longo do caminho (a série da simulação, em reais de hoje).
+    fn received_along(&self, sim: &PathSim) -> Option<ReceivedPointDto> {
+        let mode = self.mode()?;
+        let closed = self.closed.as_ref()?;
+        let projected: Vec<Decimal> = sim
+            .paid_series(MAX_MONTHS + 12)
+            .into_iter()
+            .map(|v| to_decimal(v, 2))
+            .collect();
+        let months = received_reaches_along(closed, &projected, mode, self.objective.target)?;
+        Some(ReceivedPointDto {
+            months,
+            date: month_label(self.today, months),
+        })
+    }
+
     fn other_mode(&self, strategy: &Strategy) -> Option<CapitalDto> {
         self.mode().map(|m| {
             let other = match m {
@@ -802,7 +977,9 @@ impl Context<'_> {
         let y_12m = self.path_yield(&strategy, x_12m, Basis::Recent);
         // Sem rendimento na renda, o prazo não anda; o aporte para o prazo
         // ainda sai, com o motivo (`no_yield`). A meta já alcançada nessa base
-        // tem prazo (já chega) e curva em qualquer caminho, rendendo ou não.
+        // (`already_there`) tem prazo (já chega) e curva, rendendo ou não; o
+        // caminho que só teria quem não paga provento nunca é `already_there`
+        // (é `no_yield`, coberta a meta ou não).
         let there = |reason: Option<Reason>| reason == Some(Reason::AlreadyThere);
         let (there_now, there_12m) = (there(capital.reason), there(capital.reason_12m));
         let yields = |y: Option<Decimal>, there: bool| {
@@ -832,11 +1009,16 @@ impl Context<'_> {
             .as_ref()
             .filter(|_| yields(y_12m, there_12m))
             .map(|s| s.eta_dto(self.today));
-        let required = |s: &Option<PathSim>| {
+        let required = |s: &Option<PathSim>, reason: Option<Reason>| {
             s.as_ref()
                 .zip(self.deadline)
-                .map(|(s, months)| s.required_dto(months))
+                .map(|(s, months)| s.required_dto(months, reason))
         };
+        let required_now = required(&sim, capital.reason);
+        let required_12m = required(&sim_12m, capital.reason_12m);
+        let headline = (!not_this).then(|| {
+            self.headline_of(&capital, sim.as_ref(), eta.is_some(), required_now.as_ref())
+        });
         let plan = book.plan(&strategy, self.amount);
         let once = bought(book, &plan);
         let path = x.map(|x| book.desired(&strategy, x));
@@ -857,8 +1039,8 @@ impl Context<'_> {
             bases_diverge,
             eta,
             eta_12m,
-            required_contribution: required(&sim),
-            required_contribution_12m: required(&sim_12m),
+            required_contribution: required_now,
+            required_contribution_12m: required_12m,
             goal_effect_once: goal_effect(self.loaded, &strategy, &once, plan.unallocated),
             goal_effect_path: path
                 .as_ref()
@@ -867,6 +1049,7 @@ impl Context<'_> {
             notices: plan.notices.iter().map(NoticeDto::from).collect(),
             curve: Vec::new(),
             basket: None,
+            headline,
         };
         Computed {
             entry,
@@ -993,6 +1176,7 @@ fn asset_dto(loaded: &Loaded, index: usize, in_strategies: Vec<usize>) -> AssetY
         yield_percent: yield_of(income.and_then(|i| i.unit)),
         yield_12m_percent: yield_of(income.map(|i| i.unit_12m)),
         marks: income.map_or_else(Vec::new, |i| i.marks.iter().map(MarkDto::from).collect()),
+        payer: payer(income),
         in_strategies,
     }
 }
@@ -1040,8 +1224,9 @@ pub(super) fn path_list(
 }
 
 /// Os ativos com rendimento ou que algum caminho compra, com os caminhos de
-/// cada um.
-fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto]) -> Vec<AssetYieldDto> {
+/// cada um e se pagam provento. No objetivo de renda vêm todos os ativos: os
+/// que não pagam, sem caminho nenhum, para a tela dizer quantos e quais.
+fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto], income: bool) -> Vec<AssetYieldDto> {
     let mut in_strategies: HashMap<Uuid, Vec<usize>> = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
         for b in &e.buys {
@@ -1051,7 +1236,7 @@ fn assets_of(loaded: &Loaded, entries: &[StrategyEntryDto]) -> Vec<AssetYieldDto
     (0..loaded.assets.len())
         .filter(|i| {
             let a = &loaded.assets[*i];
-            a.income.is_some() || in_strategies.contains_key(&a.asset_id)
+            income || a.income.is_some() || in_strategies.contains_key(&a.asset_id)
         })
         .map(|i| {
             let tags = in_strategies
@@ -1101,15 +1286,19 @@ pub async fn strategies(
     let assumptions = evaluator.assumptions(&objective).await?;
     let chosen = state.store.objective_strategies(&[id]).await?.remove(&id);
     let income = objective.kind == ObjectiveKind::MonthlyIncome;
-    let (received, received_eta) = if income {
+    let (received, received_eta, closed) = if income {
         (
             evaluator.income_received(&objective).await?,
             evaluator.received_eta(&objective).await?,
+            Some(evaluator.closed_received().await?),
         )
     } else {
-        (None, None)
+        (None, None, None)
     };
-    let loaded = evaluator.scenario().await?;
+    let scenario = evaluator.scenario().await?;
+    // No objetivo de renda, quem não paga provento fica fora dos caminhos.
+    let paying = income.then(|| scenario.for_income());
+    let loaded = paying.as_ref().unwrap_or(scenario);
     // O calendário do piso pelo cenário: o de `Evaluator::measure` com a
     // carteira das estratégias já carregada.
     let measure = match objective.income_mode.unwrap_or_default() {
@@ -1131,6 +1320,7 @@ pub async fn strategies(
             .unwrap_or_else(|| assumptions_amount(&assumptions)),
         deadline: deadline.months.map(|m| m.min(MAX_MONTHS)),
         today,
+        closed,
     };
     let mut computed: Vec<Computed> = path_list(book, &query.directed, query.mix, chosen.as_ref())
         .into_iter()
@@ -1206,7 +1396,7 @@ pub async fn strategies(
             needs_selling: back.needs_selling,
         },
         classes: classes_now(book),
-        assets: assets_of(loaded, &strategies),
+        assets: assets_of(loaded, &strategies, income),
         strategies,
         chosen: chosen.as_ref().map(|c| StrategyDto::stored(c, id)),
         sources: SourcesDto {

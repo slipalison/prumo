@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ASSET_CLASSES } from "./types";
-import { assetCriteriaOf as sheetOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, studyOf as studyRows } from "../test/basketFake";
+import { assetCriteriaOf as sheetOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, payerOf, studyOf as studyRows } from "../test/basketFake";
 import { wireAssetCriteria, wireBasketFromCounts, wireCandidatesPage, wireCriteria, wireStudyOf } from "../test/basketWire";
 import { assetCriteriaOf, basketMembersOf, candidatesPageOf, originOf, rowCriteriaOf, scaleOf, studyOf } from "./basketAdapter";
+import { OPEN_FILTER, paysIncome, type RulerFilter } from "./basketTypes";
 
 /*
  * A tela lê a forma de `basketAdapter`; o servidor manda a do contrato da
@@ -82,13 +83,13 @@ describe("basketAdapter: a régua do servidor na forma da tela", () => {
 
   it("a cesta do caminho vira a contagem por classe", () => {
     const wire = wireBasketFromCounts([
-      { asset_class: "br_reits", share: 60, members: 5, outside: 3 },
-      { asset_class: "br_stocks", share: 40, members: 0, outside: 0 },
+      { asset_class: "br_reits", share: 60, members: 5, outside: 3, total: 365 },
+      { asset_class: "br_stocks", share: 40, members: 0, outside: 0, total: 458 },
     ]);
     expect(wire.outside).toBe(3);
     expect(basketMembersOf(wire)).toEqual([
-      { asset_class: "br_reits", members: 5, outside: 3 },
-      { asset_class: "br_stocks", members: 0, outside: 0 },
+      { asset_class: "br_reits", members: 5, outside: 3, total: 365 },
+      { asset_class: "br_stocks", members: 0, outside: 0, total: 458 },
     ]);
     expect(basketMembersOf(null)).toBeNull();
   });
@@ -110,4 +111,98 @@ describe("basketAdapter: a régua do servidor na forma da tela", () => {
     expect(sheet.items).toEqual([]);
     expect(sheet.computed_at).toBeNull();
   });
+
+  it("o servidor de antes (sem payer, matched e facets): tudo o que veio passa, e as contagens ficam vazias", () => {
+    const page = candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, null, false);
+    const old = { ...wireCandidatesPage(page, false), matched: undefined, facets: undefined };
+    const adapted = candidatesPageOf({ ...old, rows: old.rows.map((row) => ({ ...row, payer: undefined })) });
+    expect(adapted.matched).toBe(page.total);
+    expect(adapted.facets).toBeNull();
+    expect(adapted.rows.every((r) => r.payer === null)).toBe(true);
+  });
 });
+
+describe("a régua filtrada e paginada do banco falso (o contrato de 2026-12-09)", () => {
+  const ruler = (filter: Partial<RulerFilter>, income = false, page = 1, pageSize = 50) =>
+    candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, "g-1", income, { filter: { ...OPEN_FILTER, ...filter }, page, pageSize });
+
+  it("payer segue a regra do servidor: paga, novo, parou, nunca pagou, sem dado", () => {
+    const of = (symbol: string) => {
+      const seed = Object.values(CANDIDATE_SEEDS)
+        .flat()
+        .find((s) => s.symbol === symbol);
+      if (!seed) throw new Error(`sem semente ${symbol}`);
+      return payerOf(seed);
+    };
+    expect(of("ITSA4")).toBe("pays");
+    expect(of("NOVO11")).toBe("young");
+    expect(of("RECU3")).toBe("stopped");
+    expect(of("BOVX11")).toBe("never_paid");
+    expect(of("NOVA3")).toBe("unknown");
+    expect(paysIncome("young")).toBe(true);
+    expect(paysIncome("unknown")).toBe(false);
+  });
+
+  it("decisão do dono 3: no objetivo de renda, quem não paga sai da cesta (nunca pagou e sem dado também)", () => {
+    const rows = candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, "g-1", true).rows;
+    expect(rows.find((r) => r.symbol === "BOVX11")?.excluded_reason).toBe("stopped");
+    expect(rows.filter((r) => r.selected).every((r) => paysIncome(r.payer))).toBe(true);
+    // Fora do objetivo de renda, a regra da cesta não muda: o ETF que nunca pagou entra.
+    expect(candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, null, false).rows.find((r) => r.symbol === "BOVX11")?.selected).toBe(true);
+  });
+
+  it("decisão do dono 2: sem nenhum Não filtra a lista, mas membro e carteira ficam, e as contagens são da classe inteira", () => {
+    const page = ruler({ answers: "without_no" });
+    expect(page.total).toBe(13);
+    expect(page.rows.every((r) => r.no === 0 || r.selected || r.in_portfolio)).toBe(true);
+    expect(page.rows.map((r) => r.symbol)).toEqual(expect.arrayContaining(["FORT3", "ITSA4"]));
+    expect(page.matched).toBe(page.rows.length);
+    // O chip conta o que ele manteria: os sem Não, mais membros e carteira (contrato da frente A).
+    expect(page.facets).toMatchObject({ total: 13, members: 5, in_portfolio: 1, without_no: page.matched });
+    expect(page.matched).toBeGreaterThan(page.rows.filter((r) => r.no === 0).length);
+    // A regra da cesta não muda com o filtro.
+    expect(page.members).toBe(ruler({}).members);
+  });
+
+  it("pagam proventos não tem exceção: o membro que nunca pagou some", () => {
+    const page = ruler({ payer: "paying" });
+    expect(page.rows.some((r) => r.symbol === "BOVX11")).toBe(false);
+    expect(page.rows.every((r) => paysIncome(r.payer))).toBe(true);
+    expect(page.matched).toBe(page.facets?.paying);
+  });
+
+  it("carteira, situação, motivo, busca e ordem", () => {
+    expect(ruler({ holding: "in" }).rows.map((r) => r.symbol)).toEqual(["ITSA4"]);
+    expect(ruler({ holding: "out" }).matched).toBe(12);
+    expect(ruler({ status: "members" }).rows.every((r) => r.selected)).toBe(true);
+    expect(ruler({ status: "excluded" }).rows.some((r) => r.selected)).toBe(false);
+    expect(ruler({ reason: "negative_calculable_score" }).rows.map((r) => r.symbol)).toEqual(["BETA3"]);
+    expect(ruler({ q: "alfa" }).rows.map((r) => r.symbol)).toEqual(["ALFA4", "ALFA3"]);
+    expect(ruler({ q: "ALFA", order: "symbol" }).rows.map((r) => r.symbol)).toEqual(["ALFA3", "ALFA4"]);
+    // A ordem da regra: os membros pela posição, depois os outros pelo ticker.
+    const rule = ruler({}).rows;
+    expect(rule.slice(0, 5).every((r) => r.selected)).toBe(true);
+  });
+
+  it("a página corta depois do filtro; matched conta antes da página", () => {
+    const first = ruler({}, false, 1, 5);
+    const third = ruler({}, false, 3, 5);
+    expect(first.rows).toHaveLength(5);
+    expect(third.rows).toHaveLength(3);
+    expect(first.matched).toBe(13);
+    expect(third.page).toBe(3);
+    expect(new Set([...first.rows, ...ruler({}, false, 2, 5).rows, ...third.rows].map((r) => r.symbol)).size).toBe(13);
+  });
+
+  it("os motivos de fora em facets, do mais comum ao menos", () => {
+    const facets = ruler({}, true).facets;
+    expect(facets?.reasons.reduce((s, r) => s + r.count, 0)).toBeGreaterThan(0);
+    expect(facets?.reasons.map((r) => r.key)).toEqual(expect.arrayContaining(["stopped", "no_calculable_score"]));
+  });
+
+  it("filtros e página voltam iguais do fio", () => {
+    const page = ruler({ answers: "without_no", payer: "paying" }, true, 1, 3);
+    expect(candidatesPageOf(wireCandidatesPage(page, true))).toEqual({ ...page, as_of: null });
+  });
+});
+

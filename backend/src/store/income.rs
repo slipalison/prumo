@@ -48,14 +48,15 @@ impl IncomeEvent {
         status(self.pay_date, today)
     }
 
-    /// O provento como o resumo de renda o lê.
-    pub fn entry(&self) -> Entry {
-        Entry {
+    /// O provento como as somas de renda o leem; `None` na amortização, que
+    /// devolve capital e não é renda ([`IncomeKind::is_income`]).
+    pub fn entry(&self) -> Option<Entry> {
+        self.kind.is_income().then(|| Entry {
             pay_date: self.pay_date,
             net: self.net,
             payer_key: self.payer_key(),
             payer_label: self.payer_label(),
-        }
+        })
     }
 
     /// A chave do pagador: o ativo, ou o símbolo/nome quando o ativo já foi
