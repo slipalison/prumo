@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -289,5 +291,12 @@ describe("Ganhar de um índice no Aportar", () => {
     const card = await screen.findByRole("region", { name: "Seus objetivos" });
     expect(await within(card).findByText("O aporte não muda o placar: −2,16% contra 110% do CDI em 12 meses (a cota não mexe com aporte).")).toBeInTheDocument();
     expect(within(card).getByText("Renda Fixa vai de 40,0% para 35,0% da carteira; para empatar em 12 meses, o resto precisa render +14,83% → +14,50%.")).toBeInTheDocument();
+  });
+});
+
+describe("Ganhar de um índice: as seis janelas não alargam a página", () => {
+  it("a tabela montada à mão rola por dentro quando não cabe (a 1024 px, a do CDI passava 46 px da faixa)", () => {
+    const css = readFileSync(resolve(__dirname, "benchmark.css"), "utf8");
+    expect(css).toMatch(/\.benchmark-table__wrap\s*\{\s*overflow-x:\s*auto;\s*\}/);
   });
 });

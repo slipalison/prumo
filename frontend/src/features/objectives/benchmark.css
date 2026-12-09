@@ -120,6 +120,16 @@
 
 /* ---------- As seis janelas ---------- */
 
+/* A tabela é montada à mão (a linha sem placar ocupa várias colunas, o que o
+   `DataTable` não faz), então não ganha o `data-scrolls` dele. Entre a pilha
+   (até 560 px) e a largura das dez colunas do CDI (~930 px), ela passava da
+   faixa e a página rolava 46 px de lado a 1024 px. Rola por dentro, como o
+   `DataTable` que não cabe; a última coluna não tem ⓘ, então a tabela que cabe
+   não ganha rolagem fantasma (frente C, 2026-12-09). */
+.benchmark-table__wrap {
+  overflow-x: auto;
+}
+
 .benchmark-table {
   width: 100%;
   font-variant-numeric: tabular-nums;
