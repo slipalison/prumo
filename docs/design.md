@@ -3756,7 +3756,7 @@ Alturas, antes → depois (1709×1123, escuro):
 
 - Aportar com R$ 1.000,00: 2.240 → 1.966 px.
 - Com a cesta: 4.331 → 3.544 px.
-- Objetivos: 6.347 → 6.953 px (o placar, ~600 px).
+- Objetivos: 6.347 → 6.913 px (o placar, ~570 px).
 - Calculadoras: sem mudança de altura (1.139 px).
 
 Fica para a integração, sem depender desta frente:
