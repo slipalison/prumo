@@ -113,7 +113,9 @@ export function Toggletip({ label, content, children, className, placement = "to
   useLayoutEffect(() => {
     const element = bubble.current;
     if (!open || !element) {
-      setFit({ shift: 0, flipped: false });
+      // Fechado e já no lugar: devolve o mesmo objeto, e o React não desenha de
+      // novo (numa tabela de 50 linhas com três balões cada, são 150 renders a menos).
+      setFit((previous) => (previous.shift === 0 && !previous.flipped ? previous : { shift: 0, flipped: false }));
       return;
     }
     if (topLayer) {
