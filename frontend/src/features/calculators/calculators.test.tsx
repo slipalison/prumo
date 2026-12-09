@@ -146,6 +146,20 @@ describe("Calculadoras (Planejar)", () => {
     expect(within(table).getAllByRole("row").length).toBeGreaterThan(4);
   });
 
+  it("número mágico: abre no primeiro FII da carteira, nunca vazio (revisão do designer, P15)", async () => {
+    // FICTÍCIO: todo fundo com preço e rendimento guardados (100 ÷ 1 = 100 cotas).
+    server.use(
+      http.get("/api/v1/fii/magic-number", ({ request }) =>
+        HttpResponse.json({ symbol: new URL(request.url).searchParams.get("symbol"), price: 100, price_at: "2026-11-25T17:00:00Z", last_yield: 1, last_yield_ex_date: "2026-11-28", owned: 40 }),
+      ),
+    );
+    await openCalculator("Número mágico");
+    // O primeiro FII da carteira, em ordem alfabética.
+    await waitFor(() => expect(screen.getByLabelText("Fundo")).toHaveValue("BTLG11"));
+    await waitFor(() => expect(resultTitle()).toBe("O número mágico de BTLG11 é de 100 cotas"));
+    expect(screen.queryByText("Preencha o preço da cota e o rendimento por cota (maiores que zero).")).toBeNull();
+  });
+
   it("número mágico: escolhe um FII da carteira e o resultado é um fato", async () => {
     const { user } = await openCalculator("Número mágico");
     await user.selectOptions(screen.getByLabelText("Fundo"), "KNRI11");
@@ -169,6 +183,7 @@ describe("Calculadoras (Planejar)", () => {
 
   it("número mágico digitando os valores, sem fundo escolhido", async () => {
     const { user } = await openCalculator("Número mágico");
+    await user.selectOptions(screen.getByLabelText("Fundo"), "");
     expect(screen.getByText("Preencha o preço da cota e o rendimento por cota (maiores que zero).")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Preço da cota"));
     await user.keyboard("1000");
@@ -349,7 +364,7 @@ describe("Calculadoras: o número do resultado não quebra no meio", () => {
     expect(css).not.toMatch(/\.calc-result[^{]*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   });
 
-  // O Número mágico abre sem fundo escolhido (o resultado espera o ticker); o painel dele é o mesmo `calc-result` com a mesma faixa.
+  // O Número mágico abre no primeiro FII da carteira, que no banco falso não tem preço guardado: o teste dele está acima.
   const opened = Object.entries(CALCULATORS).filter(([name]) => name !== "Número mágico");
   it.each(opened)("%s usa a faixa de números do resultado", async (_name, path) => {
     renderApp(path);

@@ -18,10 +18,10 @@ import "../strategy/basket.css";
  * intervalo da nota completa, a parte do aviso que é dele (quantas perguntas o
  * dado público responde) e o caminho para estudar e cadastrar (frente C,
  * 2026-12-09: antes, o aviso de três linhas e dois botões grandes se repetia
- * em cada membro). Nunca recebem no plano.
+ * em cada membro). Nunca recebem no plano. Sem subtítulo: o aviso já diz que
+ * só entram no plano depois de cadastrados e avaliados (revisão do designer,
+ * P7, a mesma frase vinha duas vezes).
  */
-
-const SUBTITLE = "Sem valor em reais: só entram no plano depois de cadastrados e avaliados por você.";
 
 type StudyPanelProps = {
   study: readonly StudyMember[];
@@ -72,7 +72,7 @@ export function StudyPanel({ study, classes, objectiveId, onAdd }: Readonly<Stud
   const pages = useBasketMembers(classes, objectiveId, null, study.length === 0);
   const members = pages.reduce((sum, q) => sum + (q.data?.members ?? 0), 0);
   return (
-    <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} subtitle={SUBTITLE} className="study-panel">
+    <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} className="study-panel">
       {study.length === 0 ? (
         <p className="muted">{studyEmpty(members)}</p>
       ) : (

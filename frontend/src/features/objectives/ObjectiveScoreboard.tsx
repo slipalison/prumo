@@ -12,6 +12,7 @@ import {
   bandAnchor,
   conquestsLine,
   indexScore,
+  SCOREBOARD_SUBTITLE,
   scoreboardHeading,
   scoreDeadline,
   scoreMissing,
@@ -124,7 +125,7 @@ export function ObjectiveScoreboard({ goals, indexes, all, allIndexes, conquests
     <Panel
       className="objective-scoreboard"
       title={scoreboardHeading(all, allIndexes)}
-      subtitle="Uma linha por objetivo em andamento. Na renda, quanto falta, quando chega e o andamento saem do recebido; a previsão vem com o nome. Tocar no nome leva até a faixa dele."
+      subtitle={SCOREBOARD_SUBTITLE}
     >
       <DataTable caption="Como está cada objetivo" columns={COLUMNS} rows={rows} rowKey={(row) => row.objective.id} className="objective-score" />
       {conquests > 0 && (

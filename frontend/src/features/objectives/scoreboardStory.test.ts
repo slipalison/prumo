@@ -55,8 +55,24 @@ describe("Placar: a renda sai do recebido", () => {
     expect(scoreProgress(floor).text).toBe("0,0%");
   });
 
-  it("abaixo da meta pela previsão: a data é da previsão, com o nome", () => {
-    expect(scoreWhen(sampleIncomeObjective()).note).toMatch(/^previsão pelos ativos, /);
+  it("abaixo da meta pela previsão: o recebido não tem data, e a da previsão vem com o nome no próprio número (revisão do designer, I9)", () => {
+    expect(scoreWhen(sampleIncomeObjective())).toEqual({
+      figure: "Previsão: mai/2032",
+      note: "pelos ativos; o recebido chega depois, quando os 12 meses fechados cobrirem a meta",
+    });
+    expect(scoreWhen(sampleIncomeObjective({ target_date: "2034-12" }))).toEqual({
+      figure: "Previsão: mai/2032",
+      note: "pelos ativos, 2 anos e 7 meses antes do seu prazo; o recebido chega depois, quando os 12 meses fechados cobrirem a meta",
+    });
+    // A data nunca aparece sozinha, como se fosse a chegada da meta.
+    const beyond = { state: "beyond" as const, months: null, month: null, ceiling: null };
+    const far = sampleIncomeObjective({ scenarios: null, projection: beyond });
+    expect(scoreWhen(far).figure).toBe("Previsão: mais de 100 anos");
+  });
+
+  it("o andamento da renda é a fração do recebido: R$ 402,00 de R$ 500,00 são 80,4%, e não o percentual da estimativa (I10)", () => {
+    const objective = sampleIncomeObjective({ target: 500, missing: 98, income_received_closed: 402, percent: 82.1, basis: "estimate" });
+    expect(scoreProgress(objective).text).toBe("80,4%");
   });
 
   it("a previsão cobre a meta e o recebido não: a data é a do recebido; sem ela, espera o recebido; nunca diz que chegou", () => {

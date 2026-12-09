@@ -46,12 +46,15 @@ describe("Objetivos › o placar", () => {
     expect(header.textContent).not.toMatch(/chega a tempo|Contra os índices/);
   });
 
-  it("na renda, quanto falta, quando chega e o andamento saem do recebido", async () => {
+  it("na renda, quanto falta e o andamento saem do recebido; quando chega mostra a previsão com o nome no número", async () => {
     const { table } = await openObjectives();
     const row = within(table).getByRole("rowheader", { name: /Renda mensal/ }).closest("tr") as HTMLElement;
     const [missing, when, , progress] = within(row).getAllByRole("cell");
     expect(text(missing as HTMLElement)).toBe("R$ 1.598,00 por mêspelo recebido nos 12 meses fechados");
-    expect(text(when as HTMLElement)).toMatch(/previsão pelos ativos/);
+    // O recebido ainda não tem data: a previsão leva o nome no número, e a nota diz que o recebido chega depois (I9).
+    expect(within(when as HTMLElement).getByText(/^Previsão: \w{3}\/\d{4}$/)).toHaveClass("objective-score__figure");
+    expect(text(when as HTMLElement)).toMatch(/o recebido chega depois, quando os 12 meses fechados cobrirem a meta$/);
+    expect(screen.getByText(/^Uma linha por objetivo em andamento\. Na renda, quanto falta e o andamento saem do recebido; quando chega mostra a previsão, com o nome, até o recebido ter data\./)).toBeInTheDocument();
     expect(text(progress as HTMLElement)).toBe("46,7%pelo recebido");
     expect(row.textContent).not.toMatch(/atingi|chegou|conclu/i);
   });
