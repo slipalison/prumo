@@ -5,6 +5,7 @@ import { offending } from "../../test/bannedWords";
 import {
   basketPageHref,
   classCountLabel,
+  contributeHref,
   defaultFilter,
   effectiveFilter,
   hasNoMark,
@@ -123,6 +124,12 @@ describe("rulerStory", () => {
     expect(basketPageHref(null)).toBe("#/planejar/cesta");
     expect(basketPageHref("g-1", shares)).toBe("#/planejar/cesta?objetivo=g-1&cesta=br_stocks%3A60%2Cbr_reits%3A40");
     expect(strategiesHref("g-1", shares)).toBe("#/planejar/estrategias?objetivo=g-1&cesta=br_stocks%3A60%2Cbr_reits%3A40");
+    // I3: o Aportar por um caminho, com as classes só quando o caminho tem (o formato do brief: mixParam).
+    expect(contributeHref("g-1", { kind: "balanced" })).toBe("#/aportar?objetivo=g-1&caminho=balanced");
+    expect(contributeHref("g-1", { kind: "directed", classes: shares })).toBe("#/aportar?objetivo=g-1&caminho=directed&cesta=br_stocks%3A60%2Cbr_reits%3A40");
+    expect(contributeHref("g-1", { kind: "basket", classes: shares })).toBe("#/aportar?objetivo=g-1&caminho=basket&cesta=br_stocks%3A60%2Cbr_reits%3A40");
+    expect(contributeHref("g-1", { kind: "basket", classes: [] })).toBe("#/aportar?objetivo=g-1&caminho=basket");
+    expect(new URLSearchParams(contributeHref("g-1", { kind: "directed", classes: shares }).split("?")[1]).get("cesta")).toBe("br_stocks:60,br_reits:40");
     expect(parseShares("br_stocks:60,br_reits:40")).toEqual(shares);
     expect(parseShares("ouro:50,br_reits:x,br_stocks:0")).toBeNull();
     expect(parseShares(null)).toBeNull();

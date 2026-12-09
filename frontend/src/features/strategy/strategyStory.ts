@@ -101,11 +101,21 @@ export function slightText(effect: Distances): string | null {
   return `${lean === "farther" ? "afasta" : "aproxima"} ${step}`;
 }
 
-/** `aproxima: 5,00 → 0,00 p.p.`; no "não muda", o lado ao fim: `não muda: 32,98 → 33,00 p.p. (afasta 0,02 p.p.)`. */
+/** O espaço que não quebra: a conta "7,80 → 59,80 p.p." fica inteira numa linha. */
+const NBSP = "\u00a0";
+
+/**
+ * `aproxima: 5,00 → 0,00 p.p.`; no "não muda", o lado ao fim: `não muda:
+ * 32,98 → 33,00 p.p. (afasta 0,02 p.p.)`. Dentro da conta, o espaço não
+ * quebra: a quebra cai depois de "aproxima:", nunca antes de "0,00 p.p."
+ * (E-I10 da revisão do design-engineer).
+ */
 export function distanceText(effect: GoalEffect): string {
   const slight = slightText(effect);
-  const tail = slight ? ` (${slight})` : "";
-  return `${verdictWord(effect)}: ${formatDistance(effect.distance_before).replace(" p.p.", "")} → ${formatDistance(effect.distance_after)}${tail}`;
+  const tail = slight ? ` (${slight.replace(" p.p.", `${NBSP}p.p.`)})` : "";
+  const before = formatDistance(effect.distance_before).replace(" p.p.", "");
+  const after = formatDistance(effect.distance_after).replace(" p.p.", `${NBSP}p.p.`);
+  return `${verdictWord(effect)}: ${before}${NBSP}→${NBSP}${after}${tail}`;
 }
 
 /** Quantos caminhos aproximam, afastam ou mexem menos que o limite (e para que lado). */
@@ -178,11 +188,6 @@ function surplusTail(data: Pick<StrategiesResponse, "surplus">, money: Money): s
   return data.surplus && data.surplus >= 0.01 ? `, com folga de ${money.brl(data.surplus)}` : "";
 }
 
-/** A base do título da renda: a média de até 5 anos, no menor mês quando a meta é todo mês. */
-function incomeBasis(data: Pick<StrategiesResponse, "income_mode">): string {
-  return data.income_mode === "floor" ? "no menor mês, pela média de até 5 anos" : "pela média de até 5 anos";
-}
-
 /** "por mês", ou "no menor mês" na meta todo mês. */
 function perMonth(data: Pick<StrategiesResponse, "income_mode">): string {
   return data.income_mode === "floor" ? "no menor mês" : "por mês";
@@ -208,27 +213,29 @@ function receivedEtaTail(data: Pick<StrategiesResponse, "received_eta">): string
   return `; o recebido passa da meta em ${formatMonth(month)} só com os ativos de hoje, sem aporte${basis}`;
 }
 
-/** A previsão cobre a meta: as duas leituras juntas, sem dizer que a meta chegou antes do recebido (§ 3.6: "a tela mostra a folga"). */
-function reachedSummary(data: StrategiesResponse, money: Money): string {
-  const count = data.strategies.length;
-  const forecast = money.brl(data.target + (data.surplus ?? 0));
-  const slack = surplusTail(data, money).replace(", com folga de", ",");
-  const twelve = data.missing_12m !== null && data.missing_12m > 0 ? ` (se repetir os 12 meses, faltariam ${money.brl(data.missing_12m)})` : "";
-  const lead = receivedClause(data, money);
-  const above = slack ? slack + " acima da meta" : "";
-  const head = `${lead.charAt(0).toUpperCase()}${lead.slice(1)}; os ativos que você já tem pagariam ${forecast} ${perMonth(data)} pela média de até 5 anos${above}${twelve}, então nenhum caminho precisa de capital a mais`;
-  const eta = data.reached_received ? "" : receivedEtaTail(data);
-  return `${head}${eta}. Os ${count} caminhos mostram o efeito de um aporte na meta da carteira e na renda.`;
+/** "pelo recebido nos 12 meses fechados faltam R$ 98,00" (sem o "por mês": a meta, antes, já diz). */
+function receivedShort(data: Pick<StrategiesResponse, "target" | "received" | "income_mode">, money: Money): string {
+  const received = data.received ?? 0;
+  if (received >= data.target) return `o recebido nos 12 meses fechados (${money.brl(received)}) já passou da meta`;
+  return `pelo recebido nos 12 meses fechados faltam ${money.brl(data.target - received)}`;
 }
 
-/** O resumo do cabeçalho: quanto falta (na renda, pelo recebido, com a previsão ao lado) e o que os caminhos comparam. */
+/** A previsão cobre a meta: o que falta pelo recebido e quando ele chega, sem dizer que a meta chegou (§ 3.6). */
+function reachedSummary(data: StrategiesResponse, money: Money): string {
+  const eta = data.reached_received ? "" : receivedEtaTail(data);
+  return `Para ${money.brl(data.target)} ${perMonth(data)}, ${receivedShort(data, money)}. A previsão dos ativos de hoje já cobre a meta, então nenhum caminho precisa de capital a mais${eta}.`;
+}
+
+/**
+ * O resumo do cabeçalho (I12 da revisão do designer): uma frase com a meta e
+ * quanto falta (na renda, pelo recebido); os números de cada caminho ficam
+ * na faixa de Valor e Tempo, logo abaixo, e não num parágrafo de quatro
+ * números.
+ */
 export function pageSummary(data: StrategiesResponse, money: Money): string {
-  const count = data.strategies.length;
   if (data.kind === "monthly_income") {
     if (data.reached) return reachedSummary(data, money);
-    const twelve = data.missing_12m === 0 ? "; se repetir os 12 meses, os ativos de hoje pagariam a meta" : "";
-    const forecast = `pela média de até 5 anos, os ativos de hoje pagariam ${money.brl(data.target - data.missing)} e faltariam ${money.brl(data.missing)}, o que o capital dos caminhos cobre`;
-    return `Para ${money.brl(data.target)} ${perMonth(data)}, ${receivedClause(data, money)}; ${forecast}${twelve}: ${count} ${plural(count, ["caminho", "caminhos"])} para estudar.`;
+    return `Para ${money.brl(data.target)} ${perMonth(data)}, ${receivedShort(data, money)}. Abaixo, quanto cada caminho pede e quando chega.`;
   }
   if (data.reached) {
     return `O valor de hoje já passou dos ${money.brl(data.target)}${surplusTail(data, money)}. Os caminhos mostram o efeito de um aporte na meta da carteira, na renda e na concentração.`;
@@ -237,7 +244,7 @@ export function pageSummary(data: StrategiesResponse, money: Money): string {
     const name = data.asset_class ? pathClassName(data.asset_class) : "na classe";
     return `Para ${money.brl(data.target)} em ${name} faltam ${money.brl(data.missing)}. Só o que entra em ${name} soma: cada caminho pede um capital, e os que não põem nada lá ficam fora da conta.`;
   }
-  return `Para ${money.brl(data.target)} faltam ${money.brl(data.missing)}. Os caminhos pedem o mesmo capital e o mesmo aporte, porque a conta depende da rentabilidade suposta, não do ativo; muda o efeito na meta da carteira, a renda e a concentração.`;
+  return `Para ${money.brl(data.target)} faltam ${money.brl(data.missing)}.`;
 }
 
 const closes = (entry: StrategyEntry) => entry.gap === null && entry.capital !== null;
@@ -262,55 +269,78 @@ function range(values: number[], money: Money): string | null {
   return Math.abs(high - low) < 0.005 ? `é ${money.brl(low)}` : `vai de ${money.brl(low)} a ${money.brl(high)}`;
 }
 
-/** O título do quadro "Lado a lado". */
-export function boardTitle(data: StrategiesResponse, money: Money): string {
-  const away = data.goal_distance === null ? "" : awayPhrase(data.strategies);
-  if (data.kind === "monthly_income" && data.reached) return reachedBoardTitle(data, away, money);
-  if (data.kind === "class_value") return classBoardTitle(data, away, money);
-  if (data.kind !== "monthly_income") {
-    const head = `Com ${money.brl(data.missing)} de capital em qualquer caminho`;
-    return away ? `${head}, ${away}.` : `${head}, muda a renda e a concentração de cada um.`;
-  }
-  const closing = data.strategies.filter(closes);
-  const span = range(
-    closing.map((e) => e.capital as number),
-    money,
-  );
-  const awayTail = away ? `; ${away}` : "";
-  if (!span) return `Nenhum caminho fecha a conta com os ativos de hoje${awayTail}.`;
-  const main = `O capital para os ${money.brl(data.target)} ${span}${awayTail}.`;
-  if (!data.bases_diverge) return main;
-  const twelve = closing.map((e) => e.capital_12m).filter((v): v is number => v !== null);
-  const low = twelve.length > 0 ? Math.min(...twelve) : null;
-  const high = twelve.length > 0 ? Math.max(...twelve) : null;
-  if (low === null || high === null) return main;
-  return `${main} Pelos 12 meses, de ${money.brl(low)} a ${money.brl(high)}.`;
+/** "de R$ 29,8 mil a R$ 136,1 mil" (ou "R$ 13,6 mil", quando todos pedem o mesmo): o dinheiro curto do título. */
+function moneySpan(values: number[], money: Money): string | null {
+  if (values.length === 0) return null;
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  return Math.abs(high - low) < 0.005 ? money.compact(low) : `de ${money.compact(low)} a ${money.compact(high)}`;
+}
+
+/** "entre 3 anos e 3 meses e 10 anos e 11 meses" (ou "em 5 meses", quando todos chegam no mesmo mês). */
+function timeSpan(months: number[]): string | null {
+  if (months.length === 0) return null;
+  const low = Math.min(...months);
+  const high = Math.max(...months);
+  return low === high ? `em ${durationShort(low)}` : `entre ${durationShort(low)} e ${durationShort(high)}`;
+}
+
+/** "8 meses", "2 anos e 9 meses" (a mesma duração da faixa de Valor e Tempo). */
+function durationShort(months: number): string {
+  return months <= 24 ? `${months} ${plural(months, ["mês", "meses"])}` : formatDuration(months);
+}
+
+/** O Tempo de cada caminho que fecha: pelo recebido na renda, pela previsão no valor (o da faixa). */
+function closingMonths(data: StrategiesResponse): number[] {
+  const income = data.kind === "monthly_income";
+  return data.strategies
+    .filter(closes)
+    .map((e) => (income ? e.headline?.received?.months : e.headline?.time?.today.months))
+    .filter((m): m is number => m !== undefined && m !== null && m > 0);
 }
 
 /**
- * Valor numa classe: só o que entra na classe soma, então cada caminho pede um
- * capital (o direcionado à classe, o que falta; a meta da carteira, mais, porque
- * divide). Nunca "em qualquer caminho".
+ * O título do quadro "Lado a lado" (I12 da revisão do designer): fala de
+ * Valor e Tempo. Na renda e na classe, quanto os caminhos pedem e quando
+ * chegam aportando o de hoje; no patrimônio, onde os dois são iguais em todo
+ * caminho, o que muda: a renda no fim. Depois, quantos afastam a carteira da
+ * meta.
  */
-function classBoardTitle(data: StrategiesResponse, away: string, money: Money): string {
-  const span = range(
+export function boardTitle(data: StrategiesResponse, money: Money): string {
+  const away = data.goal_distance === null ? "" : awayPhrase(data.strategies);
+  const awayTail = away ? `; ${away}` : "";
+  if (data.kind === "monthly_income" && data.reached) return reachedBoardTitle(data, awayTail, money);
+  if (data.kind === "net_worth") return worthBoardTitle(data, awayTail, money);
+  const span = moneySpan(
     data.strategies.filter(closes).map((e) => e.capital as number),
     money,
   );
-  const awayTail = away ? `; ${away}` : "";
   const name = data.asset_class ? pathClassName(data.asset_class) : "a classe";
-  if (!span) return `Nenhum caminho leva ${name} à meta${awayTail}.`;
-  return `O capital até ${name} chegar aos ${money.brl(data.target)} ${span} nos caminhos que somam${awayTail}.`;
+  if (!span) return data.kind === "class_value" ? `Nenhum caminho leva ${name} à meta${awayTail}.` : `Nenhum caminho fecha a conta com os ativos de hoje${awayTail}.`;
+  const lead = data.kind === "class_value" ? `Os caminhos que somam a ${name} pedem ${span}` : `Os caminhos pedem ${span}`;
+  const when = timeSpan(closingMonths(data));
+  const arrives = data.kind === "monthly_income" ? "o recebido chega à meta" : `${name} chega à meta`;
+  const time = when ? `; aportando ${money.brl(data.monthly_contribution)} por mês, ${arrives} ${when}` : "";
+  return `${lead}${time}${awayTail}.`;
 }
 
-/** O título do quadro com a previsão acima da meta: nenhum capital, a folga da previsão, o que falta pelo recebido e o que pelos 12 meses. */
-function reachedBoardTitle(data: StrategiesResponse, away: string, money: Money): string {
-  const awayTail = away ? `; ${away}` : "";
-  const forecast = `${incomeBasis(data)}, os ativos de hoje pagariam os ${money.brl(data.target)}${surplusTail(data, money)}`;
-  const main = `Nenhum caminho precisa de capital: ${forecast}, e ${receivedClause(data, money)}${awayTail}.`;
-  const twelve = data.strategies.map((e) => e.capital_12m).filter((v): v is number => v !== null && v > 0);
-  const span = range(twelve, money);
-  return span ? `${main} Pelos 12 meses, o capital ${span}.` : main;
+/** Patrimônio: o mesmo valor e o mesmo tempo em todo caminho; muda a renda no fim. */
+function worthBoardTitle(data: StrategiesResponse, awayTail: string, money: Money): string {
+  const incomes = data.strategies.filter(closes).map((e) => e.income_after).filter((v): v is number => v !== null);
+  const low = incomes.length > 0 ? Math.min(...incomes) : null;
+  const high = incomes.length > 0 ? Math.max(...incomes) : null;
+  if (low === null || high === null || Math.abs(high - low) < 0.005) {
+    return `Com o mesmo valor e o mesmo tempo, muda a concentração de cada caminho${awayTail}.`;
+  }
+  return `Com o mesmo valor e o mesmo tempo, muda a renda no fim: de ${money.brl(low)} a ${money.brl(high)} por mês${awayTail}.`;
+}
+
+/** O título do quadro com a previsão acima da meta: nenhum capital a mais, e quando o recebido chega. */
+function reachedBoardTitle(data: StrategiesResponse, awayTail: string, money: Money): string {
+  // O recebido que já passou da meta não "chega": a frase diz que passou.
+  const when = data.reached_received ? null : timeSpan(closingMonths(data));
+  const received = when ? `, e o recebido chega à meta ${when}` : `, e ${receivedClause(data, money)}`;
+  return `Nenhum caminho precisa de capital a mais: a previsão dos ativos de hoje já cobre a meta${received}${awayTail}.`;
 }
 
 /** O subtítulo do quadro: o que é igual em todos os caminhos, com o aporte de hoje (saiu do cabeçalho da coluna do prazo). */
@@ -363,14 +393,23 @@ export function etaShort(projection: Projection): string {
   }
 }
 
-/** `14 · 12 meses`: o prazo em reais de hoje e em reais da época, lado a lado. */
-export function etaPairText(pair: EtaPair): string {
+/**
+ * As duas partes do prazo, em reais de hoje e em reais da época: `["14",
+ * "12 meses"]` quando as duas são meses, senão cada uma inteira. A tela
+ * põe cada parte num `span` que não quebra (a quebra cai no "·").
+ */
+export function etaParts(pair: EtaPair): [string, string] {
   const { today, nominal } = pair;
   const short = (p: Projection) => p.state === "eta" && (p.months ?? 0) <= 24;
   if (short(today) && short(nominal) && (today.months ?? 0) > 1 && (nominal.months ?? 0) > 1) {
-    return `${today.months} · ${nominal.months} meses`;
+    return [String(today.months), `${nominal.months} meses`];
   }
-  return `${etaShort(today)} · ${etaShort(nominal)}`;
+  return [etaShort(today), etaShort(nominal)];
+}
+
+/** `14 · 12 meses`: o prazo em reais de hoje e em reais da época, lado a lado. */
+export function etaPairText(pair: EtaPair): string {
+  return etaParts(pair).join(" · ");
 }
 
 /**
@@ -505,6 +544,19 @@ export function boardYours(data: StrategiesResponse, money: Money): string | nul
   const per100 = (yieldPercent: number) => money.brl(yieldPercent / 12);
   const tail = other ? `; ${otherName}, ${per100(other.net_yield_percent as number)}` : "";
   return `${head}, cada ${money.brl(100)} de capital paga ${per100(firstYield)} por mês${tail}.`;
+}
+
+/**
+ * As classes que não pagam proventos neste objetivo de renda: as do
+ * direcionado a uma classe que o servidor diz `class_excluded` (Renda Fixa sem
+ * renda por cota, cripto). O chip do direcionado avisa (I13 da revisão do
+ * designer); fora da renda, nenhuma.
+ */
+export function notPayingClasses(entries: ReadonlyArray<Pick<StrategyEntry, "params" | "gap">> | undefined): AssetClass[] {
+  return (entries ?? []).flatMap((e) => {
+    const [only] = e.params.kind === "directed" ? e.params.classes : [];
+    return only && e.params.kind === "directed" && e.params.classes.length === 1 && e.gap?.code === "class_excluded" ? [only.asset_class] : [];
+  });
 }
 
 /** Dois caminhos são o mesmo: o mesmo tipo, as mesmas classes e as mesmas partes, em qualquer ordem. */

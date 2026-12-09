@@ -157,7 +157,10 @@ function noticesOf(e: StrategyEntry): ServerEntryNotice[] {
 
 /** `headline` na forma do fio: o dinheiro em número, como o servidor (`decimal_out`). */
 function headlineOf(h: StrategyHeadline | null): ServerHeadline | null {
-  return h ? { ...h } : null;
+  if (!h) return null;
+  // Sem `basket`: o servidor não manda; o adaptador monta a partir do `basket` da entrada.
+  const { basis, capital, monthly, time, received, contributed, deadline_monthly } = h;
+  return { basis, capital, monthly, time, received, contributed, deadline_monthly };
 }
 
 /** Como o servidor manda: o corte negativo (−47), o crescimento positivo. */

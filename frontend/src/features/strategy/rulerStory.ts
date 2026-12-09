@@ -1,6 +1,6 @@
 import type { BasketFacets, Candidate, CandidatePayer, CandidatesPage, RulerFilter } from "../../api/basketTypes";
 import { mixParam } from "../../api/strategy";
-import type { StrategyClassShare, YieldMark } from "../../api/strategyTypes";
+import type { StrategyClassShare, StrategyParams, YieldMark } from "../../api/strategyTypes";
 import { ASSET_CLASSES, type AssetClass } from "../../api/types";
 import { formatPercent, plural } from "../../lib/format";
 import { answeredOf, formatAdherence, isSufficient, signed } from "../market/criteriaStory";
@@ -35,6 +35,18 @@ export function basketPageHref(objectiveId: string | null, shares: readonly Stra
 /** O caminho de volta: Estratégias do mesmo objetivo, com a mesma cesta. */
 export function strategiesHref(objectiveId: string, shares: readonly StrategyClassShare[] | null): string {
   return `#/planejar/estrategias${addressQuery(objectiveId, shares)}`;
+}
+
+/**
+ * "Aportar por este caminho" (I3 da revisão do designer): o Aportar abre com o
+ * objetivo e o caminho, `#/aportar?objetivo=<id>&caminho=<balanced|directed|basket>&cesta=<classes>`.
+ * As classes (do direcionado ou da cesta) vão em `cesta`, no formato do
+ * `mixParam`, só quando o caminho tem classes.
+ */
+export function contributeHref(objectiveId: string, params: StrategyParams): string {
+  const query = new URLSearchParams({ objetivo: objectiveId, caminho: params.kind });
+  if (params.kind !== "balanced" && params.classes.length > 0) query.set("cesta", mixParam(params.classes));
+  return `#/aportar?${query.toString()}`;
 }
 
 /** As classes da cesta escritas no endereço (`br_stocks:60,br_reits:40`); `null` sem nenhuma válida. */

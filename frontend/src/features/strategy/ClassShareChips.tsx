@@ -20,6 +20,12 @@ type ClassShareChipsProps = {
   context: "board" | "aportar";
   /** O `id` da frase do problema, para o botão que ela desliga apontar para ela (`aria-describedby`). */
   problemId?: string;
+  /**
+   * Objetivo de renda: as classes que não pagam proventos (Renda Fixa sem
+   * renda por cota, cripto). O chip diz "não paga proventos" antes de a pessoa
+   * escolher (I13 da revisão do designer); a escolha continua livre.
+   */
+  notPaying?: readonly AssetClass[];
 };
 
 /**
@@ -27,7 +33,7 @@ type ClassShareChipsProps = {
  * diz a fatia de hoje e a meta; marcado, ganha um campo de %, com a divisão
  * padrão pela proporção das metas. A validação fica em linha, embaixo, à vista.
  */
-export function ClassShareChips({ legend, classes, shares, onChange, context, problemId: givenId }: Readonly<ClassShareChipsProps>) {
+export function ClassShareChips({ legend, classes, shares, onChange, context, problemId: givenId, notPaying = [] }: Readonly<ClassShareChipsProps>) {
   const ownId = useId();
   const problemId = givenId ?? ownId;
   const chosen = new Set(shares.map((s) => s.asset_class));
@@ -66,6 +72,7 @@ export function ClassShareChips({ legend, classes, shares, onChange, context, pr
                 <span className="share-chip__name">{name}</span>
                 <span className="share-chip__figures">
                   {formatPercent(c.percent)} · meta {formatPercent(c.target_percent)}
+                  {notPaying.includes(c.asset_class) && <span className="share-chip__unpaid"> · não paga proventos</span>}
                 </span>
               </button>
               {on && showShares && share && (

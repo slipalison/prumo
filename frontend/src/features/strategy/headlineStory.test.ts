@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { StrategyHeadline } from "../../api/strategyTypes";
 import { createMoney } from "../../lib/money";
-import { buildStrategies, exampleModel } from "../../test/strategyFake";
+import { buildStrategies, exampleModel, reachedModel } from "../../test/strategyFake";
 import {
+  basketOutsideLine,
   deadlineLabel,
   headlineMonths,
   headlineRows,
   monthsShort,
   monthsUntil,
+  NO_MORE_CAPITAL,
+  pairOutside,
   pairReason,
+  pairValueDetail,
   pathFill,
   samePair,
   scaleOf,
@@ -18,6 +22,7 @@ import {
   timeMain,
   valueDetail,
   valueLabel,
+  valueMain,
 } from "./headlineStory";
 
 /*
@@ -121,6 +126,33 @@ describe("headlineStory", () => {
       "Iguais nos 5 caminhos: a conta usa a rentabilidade das suas premissas (5,10% ao ano acima da inflação), não a dos ativos. Os caminhos mudam a renda, a meta da carteira e a concentração.",
     );
     expect(pairReason({ sensitivity: [] }, 3)).toMatch(/^Iguais nos 3 caminhos: a conta usa a rentabilidade das suas premissas, não a dos ativos\./);
+  });
+
+  it("I1, renda já coberta pela previsão: o par uma vez só, com quem não paga fora da conta e o motivo certo", () => {
+    const data = buildStrategies(reachedModel(), { deadline: null, mix: null });
+    const pair = samePair(data);
+    // Cripto e Renda Fixa não pagam: não fecham, e o par vale para os 4 caminhos de renda.
+    expect(pair?.count).toBe(4);
+    expect(pair?.headline.capital).toBe(0);
+    expect(valueMain(0, money)).toBe(NO_MORE_CAPITAL);
+    expect(pair ? pairValueDetail(pair.headline) : null).toBe("a previsão dos ativos de hoje já cobre a meta");
+    expect(pairReason(data, pair?.count ?? 0, pair?.headline ?? null)).toBe(
+      "Iguais nos 4 caminhos: a previsão dos ativos de hoje já cobre a meta, e o recebido chega em mai/2027 de qualquer jeito. Os caminhos mudam a renda pelos 12 meses, a meta da carteira e a concentração.",
+    );
+    expect(pairOutside(data)).toBe("Fora da conta deste objetivo: Direcionado a Criptomoedas e Direcionado a Renda Fixa (a classe não paga proventos).");
+    expect(pairOutside(buildStrategies(exampleModel({ kind: "net_worth", income_mode: null, target: 1_000_000 }), { deadline: null, mix: null }))).toBeNull();
+  });
+
+  it("C2: a linha da cesta conta quem fica fora da carteira, e some com todos dentro", () => {
+    const classes = [{ asset_class: "br_stocks" as const, share: 100 }];
+    expect(basketOutsideLine({ members: 10, outside: 10, classes })).toBe(
+      "Conta com 10 membros fora da sua carteira: no Aportar, só os da carteira recebem (hoje, nenhum). Estude e responda as perguntas de cada um antes de qualquer aporte.",
+    );
+    expect(basketOutsideLine({ members: 5, outside: 1, classes })).toBe(
+      "Conta com 1 membro fora da sua carteira: no Aportar, só os da carteira recebem (hoje, 4). Estude e responda as perguntas dele antes de qualquer aporte.",
+    );
+    expect(basketOutsideLine({ members: 5, outside: 0, classes })).toBeNull();
+    expect(basketOutsideLine(undefined)).toBeNull();
   });
 
   it("valor numa classe: os capitais diferem, e a faixa fica por caminho", () => {
