@@ -15,9 +15,9 @@ import { objectiveName, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { BenchmarkBand, BenchmarkConquestCard } from "./BenchmarkBand";
 import { BenchmarkSheet } from "./BenchmarkSheet";
-import { benchmarkStep, benchmarkSummary, orderedBenchmarks, todayIso } from "./benchmarkStory";
-import { pageSummary } from "./needStory";
+import { benchmarkStep, orderedBenchmarks, todayIso } from "./benchmarkStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
+import { ObjectiveScoreboard } from "./ObjectiveScoreboard";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
 import { useFirstSight } from "./useFirstSight";
@@ -38,11 +38,12 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
 };
 
 /**
- * Planejar › Objetivos: patrimônio, valor numa classe e renda mensal. Cada
- * objetivo em andamento é uma faixa de largura inteira com quanto falta,
- * quando chega (três cenários), o aporte para o prazo e o "e se". Vários do
- * mesmo tipo são degraus, do menor valor para o maior; os que chegaram ficam
- * em "Conquistas", no fim, até a pessoa apagar.
+ * Planejar › Objetivos: patrimônio, valor numa classe e renda mensal. No alto,
+ * o placar: uma linha por objetivo em andamento ("como estou em cada um?").
+ * Embaixo, cada objetivo em andamento é uma faixa de largura inteira com
+ * quanto falta, quando chega (três cenários), o aporte para o prazo e o "e
+ * se". Vários do mesmo tipo são degraus, do menor valor para o maior; os que
+ * chegaram ficam em "Conquistas", no fim, até a pessoa apagar.
  */
 export function ObjectivesScreen() {
   const objectives = useObjectives();
@@ -56,9 +57,10 @@ export function ObjectivesScreen() {
       <PageHeader
         title="Para onde a carteira vai?"
         summary={
+          // A conclusão (quantos chegam a tempo, os índices) é o título do placar: aqui, sem a mesma frase duas vezes.
           <>
-            {pageSummary(objectives.data?.objectives ?? [])} {benchmarkSummary(benchmarks.data?.objectives ?? [])} A meta de renda também aparece em{" "}
-            <a href="#/renda">Renda</a>.
+            Cenários com premissas à vista, não promessa: com um prazo, cada objetivo mostra quanto aportar por mês para chegar lá. A meta de renda
+            também aparece em <a href="#/renda">Renda</a>.
           </>
         }
         infoLabel="Como a data de cada objetivo é estimada"
@@ -139,6 +141,13 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
 
   return (
     <>
+      <ObjectiveScoreboard
+        goals={active.map((objective) => ({ objective, step: stepLabel(objective, data.objectives) }))}
+        indexes={indexActive.map((objective) => ({ objective, step: benchmarkStep(objective, indexes) }))}
+        all={data.objectives}
+        allIndexes={indexes}
+        conquests={achieved.length + indexAchieved.length}
+      />
       {active.length + indexActive.length > 0 && (
         <section aria-labelledby="objectives-active">
           <h2 id="objectives-active" className="section-title">
@@ -189,7 +198,7 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
       )}
       {achieved.length + indexAchieved.length > 0 && (
         <section aria-labelledby="objectives-achieved">
-          <h2 id="objectives-achieved" className="section-title">
+          <h2 id="objectives-achieved" className="section-title" tabIndex={-1}>
             Conquistas
           </h2>
           <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">

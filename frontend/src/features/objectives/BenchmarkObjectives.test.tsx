@@ -59,7 +59,9 @@ describe("Ganhar de um índice em Objetivos", () => {
     expect(within(first as HTMLElement).getByRole("rowheader")).toHaveTextContent("12 meses (principal)");
     expect(within(sixty as HTMLElement).getByText(/A carteira começa em 10\/03\/2023/)).toBeInTheDocument();
     expect(within(start as HTMLElement).getByText("empate")).toBeInTheDocument();
-    expect(within(band).getByRole("link", { name: /Estratégias deste objetivo/ })).toHaveAttribute("href", "#/planejar/estrategias?objetivo=b-1");
+    const strategies = within(band).getByRole("link", { name: /Estratégias deste objetivo/ });
+    expect(strategies).toHaveAttribute("href", "#/planejar/estrategias?objetivo=b-1");
+    expect(strategies).toHaveClass("btn--ghost");
     expect(screen.getByText(/Contra os índices, a carteira está acima de 0 de 1 alvo/)).toBeInTheDocument();
   });
 

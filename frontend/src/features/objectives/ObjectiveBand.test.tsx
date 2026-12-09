@@ -36,7 +36,10 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     const { band } = await openBand([timed()]);
     const link = within(band).getByRole("link", { name: "Estratégias deste objetivo" });
     expect(link).toHaveAttribute("href", "#/planejar/estrategias?objetivo=o-1");
-    expect(link).toHaveClass("btn--soft");
+    // Neutro: o dourado da faixa é do "Faltam" (dinheiro); repetido em cada faixa, deixaria de dizer algo (frente C, 2026-12-09).
+    expect(link).toHaveClass("btn--ghost");
+    expect(link).not.toHaveClass("btn--soft");
+    expect(band).toHaveAttribute("id", "objetivo-o-1");
   });
 
   it("livro curto: o aviso das premissas diz de quantos meses sai a média do aporte", async () => {
