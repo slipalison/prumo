@@ -1,9 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
 import { rulerQueries } from "../../test/basketHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
+import { parseShares } from "../strategy/rulerStory";
 import { STUDY_NOTICE } from "./aportarStory";
 
 /*
@@ -41,6 +42,8 @@ describe("Aportar › Para estudar", () => {
     }
     // Nada dourado repetido por membro: as ações da linha são caminhos neutros, não botões dourados.
     expect(study.querySelectorAll(".btn--soft, .btn--primary")).toHaveLength(0);
+    // O aviso já diz que só entram no plano depois de cadastrados e avaliados: sem subtítulo repetindo (P7).
+    expect(within(study).getAllByText(/depois de cadastrados? e avaliados? por você/)).toHaveLength(1);
   });
 
   it("vem no fim do resultado, depois da comparação dos caminhos: ninguém compra a partir dele", async () => {
@@ -71,13 +74,20 @@ describe("Aportar › A cesta de hoje", () => {
     expect(rulerQueries().map((q) => new URLSearchParams(q).get("status"))).toEqual(rulerQueries().map(() => "members"));
   });
 
-  it("o caminho para a cesta leva o objetivo do aporte à página Cesta", async () => {
+  it("o caminho para a cesta leva o objetivo e as classes do seletor: a página abre na mesma cesta (revisão do designer, I2)", async () => {
     server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers);
     const { user } = renderApp("aportar");
     await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
     await user.click(within(screen.getByRole("group", { name: "Como este aporte entra?" })).getByRole("button", { name: "Cesta pelos seus critérios" }));
-    const lead = await screen.findByText(/^A cesta de hoje: /);
-    expect(within(lead).getByRole("link", { name: "Ver a cesta" })).toHaveAttribute("href", "#/planejar/cesta?objetivo=g-1");
+    const lead = await screen.findByText(/^A cesta de hoje: \d+ membros em 3 classes/);
+    const linkQuery = () => new URLSearchParams((within(lead).getByRole("link", { name: "Ver a cesta" }).getAttribute("href") ?? "").split("?")[1]);
+    expect(linkQuery().get("objetivo")).toBe("g-1");
+    const shares = parseShares(linkQuery().get("cesta"));
+    expect(shares?.map((s) => s.asset_class)).toEqual(["br_stocks", "br_reits", "intl_stocks"]);
+    expect(shares?.reduce((sum, s) => sum + s.share, 0)).toBeCloseTo(100, 6);
+    // Tirar uma classe no seletor tira a classe do link.
+    await user.click(screen.getByRole("button", { name: /^Ações Internacionais/ }));
+    await waitFor(() => expect(parseShares(linkQuery().get("cesta"))?.map((s) => s.asset_class)).toEqual(["br_stocks", "br_reits"]));
     expect(rulerQueries().every((q) => new URLSearchParams(q).get("status") === "members")).toBe(true);
   });
 });

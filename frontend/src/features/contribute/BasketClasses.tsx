@@ -12,7 +12,9 @@ import { basketTodayClasses, basketTodayLine, basketTodayTotal } from "./aportar
  * cesta de hoje": a soma numa frase, com o caminho para a cesta, e uma linha
  * por classe embaixo (frente C, 2026-12-09), em vez de uma frase corrida que
  * quebrava em quatro linhas na coluna estreita. "Ver a cesta" leva à página
- * Cesta de Planejar, com o objetivo do aporte.
+ * Cesta de Planejar com o objetivo do aporte e as classes do seletor
+ * (`?cesta=`): a pessoa chega na mesma cesta, com o mesmo número (revisão do
+ * designer, I2).
  */
 
 type BasketClassesProps = {
@@ -40,7 +42,7 @@ export function BasketClasses({ classes, unmeasured, shares, objectiveId, proble
         <div className="basket-today">
           <p className="basket-today__lead">
             A cesta de hoje: {basketTodayTotal(today)} ·{" "}
-            <a className="link-btn" href={basketPageHref(objectiveId)}>
+            <a className="link-btn" href={basketPageHref(objectiveId, shares)}>
               Ver a cesta
             </a>
           </p>
