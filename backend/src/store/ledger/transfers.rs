@@ -152,8 +152,10 @@ async fn copy_asset(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
-        "insert into asset_answers (asset_id, question_id, answer)
-         select $1, question_id, answer from asset_answers where asset_id = $2",
+        "insert into asset_answers (asset_id, question_id, answer, origin, client_key,
+                                    client_name, note, updated_at)
+         select $1, question_id, answer, origin, client_key, client_name, note, updated_at
+           from asset_answers where asset_id = $2",
     )
     .bind(created.id)
     .bind(source.id)
