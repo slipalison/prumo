@@ -17,6 +17,64 @@ pub enum AuthConfig {
     Dev { email: String },
 }
 
+/// O servidor MCP em `/mcp` (docs/mcp.md). Ligado no modo Access com
+/// `CF_ACCESS_MCP_AUD` e `MCP_PUBLIC_URL`; no modo dev, só com
+/// `MCP_PUBLIC_URL`. Desligado, `/mcp` responde `404 mcp_disabled`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpConfig {
+    /// `CF_ACCESS_MCP_AUD`: o AUD da aplicação do Access do MCP, outra que a
+    /// do site. Um token de um não abre o outro.
+    pub audience: Option<String>,
+    /// `MCP_PUBLIC_URL`: o endereço público do servidor
+    /// (`https://<host do MCP>/mcp`). O host é o único aceito no cabeçalho
+    /// `Host` do `/mcp`, e a tela de Ajustes mostra o endereço.
+    pub public_url: Option<String>,
+    /// `APP_PUBLIC_URL`: o endereço do site, para as respostas das ferramentas
+    /// apontarem a Página do ativo ("para conferir ou desfazer").
+    pub app_url: Option<String>,
+    /// `MCP_WRITES_PER_MINUTE`: escritas aceitas por pessoa por minuto
+    /// (padrão 60).
+    pub writes_per_minute: u32,
+}
+
+impl McpConfig {
+    /// As variáveis que faltam para ligar o MCP, na ordem da documentação.
+    pub fn missing(&self, auth: &AuthConfig) -> Vec<&'static str> {
+        let mut missing = Vec::new();
+        if matches!(auth, AuthConfig::CloudflareAccess { .. }) && self.audience.is_none() {
+            missing.push("CF_ACCESS_MCP_AUD");
+        }
+        if self.public_url.is_none() {
+            missing.push("MCP_PUBLIC_URL");
+        }
+        missing
+    }
+
+    /// O host do endereço público (o `Host` aceito no `/mcp`).
+    pub fn public_host(&self) -> Option<String> {
+        self.public_url.as_deref().and_then(url_host)
+    }
+}
+
+fn url_host(raw: &str) -> Option<String> {
+    reqwest::Url::parse(raw)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "https" | "http"))
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+}
+
+/// Um endereço público (`https://…`, ou `http://` em desenvolvimento), sem a
+/// barra do fim.
+fn public_url(name: &'static str, value: Option<String>) -> Result<Option<String>, ConfigError> {
+    match value {
+        None => Ok(None),
+        Some(value) if url_host(&value).is_some() => {
+            Ok(Some(value.trim_end_matches('/').to_owned()))
+        }
+        Some(value) => Err(ConfigError::Invalid { name, value }),
+    }
+}
+
 /// Um segredo do ambiente. O `Debug` não o mostra: a `Config` inteira vai parar
 /// em log de arranque e em mensagem de teste que falha.
 #[derive(Clone, PartialEq, Eq)]
@@ -71,6 +129,7 @@ pub struct Config {
     /// ele, os fundamentos dos EUA ficam desligados (a tela diz o motivo).
     /// Nunca vai a log: é nome e e-mail de uma pessoa.
     pub sec_user_agent: Option<Secret>,
+    pub mcp: McpConfig,
     pub version: String,
     pub commit: String,
 }
@@ -177,6 +236,18 @@ impl Config {
             telegram_bot_token: get("TELEGRAM_BOT_TOKEN").map(Secret::new),
             brapi_token: get("BRAPI_TOKEN").map(Secret::new),
             sec_user_agent: get("SEC_USER_AGENT").map(Secret::new),
+            mcp: McpConfig {
+                audience: get("CF_ACCESS_MCP_AUD"),
+                public_url: public_url("MCP_PUBLIC_URL", get("MCP_PUBLIC_URL"))?,
+                app_url: public_url("APP_PUBLIC_URL", get("APP_PUBLIC_URL"))?,
+                writes_per_minute: u32::try_from(number("MCP_WRITES_PER_MINUTE", 60)?)
+                    .ok()
+                    .filter(|n| (1..=1000).contains(n))
+                    .ok_or_else(|| ConfigError::Invalid {
+                        name: "MCP_WRITES_PER_MINUTE",
+                        value: get("MCP_WRITES_PER_MINUTE").unwrap_or_default(),
+                    })?,
+            },
             version: get("APP_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             commit: get("GIT_SHA").unwrap_or_else(|| "unknown".to_owned()),
         })
@@ -319,6 +390,61 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn mcp_needs_its_own_audience_and_public_url() {
+        let access = |pairs: &[(&str, &str)]| {
+            let mut all = vec![
+                ("DATABASE_URL", "postgres://x"),
+                ("AUTH_MODE", "cloudflare-access"),
+                ("CF_ACCESS_TEAM_DOMAIN", "time.cloudflareaccess.com"),
+                ("CF_ACCESS_AUD", "site"),
+            ];
+            all.extend_from_slice(pairs);
+            Config::from_lookup(lookup(&all))
+        };
+        let off = access(&[]).unwrap();
+        assert_eq!(
+            off.mcp.missing(&off.auth),
+            vec!["CF_ACCESS_MCP_AUD", "MCP_PUBLIC_URL"]
+        );
+        assert_eq!(off.mcp.writes_per_minute, 60);
+        let on = access(&[
+            ("CF_ACCESS_MCP_AUD", "mcp"),
+            ("MCP_PUBLIC_URL", "https://mcp.exemplo.com/mcp/"),
+            ("APP_PUBLIC_URL", "https://app.exemplo.com"),
+            ("MCP_WRITES_PER_MINUTE", "30"),
+        ])
+        .unwrap();
+        assert!(on.mcp.missing(&on.auth).is_empty());
+        assert_eq!(
+            on.mcp.public_url.as_deref(),
+            Some("https://mcp.exemplo.com/mcp")
+        );
+        assert_eq!(on.mcp.public_host().as_deref(), Some("mcp.exemplo.com"));
+        assert_eq!(on.mcp.writes_per_minute, 30);
+        assert!(matches!(
+            access(&[("MCP_PUBLIC_URL", "mcp.exemplo.com")]),
+            Err(ConfigError::Invalid {
+                name: "MCP_PUBLIC_URL",
+                ..
+            })
+        ));
+        assert!(matches!(
+            access(&[("MCP_WRITES_PER_MINUTE", "0")]),
+            Err(ConfigError::Invalid {
+                name: "MCP_WRITES_PER_MINUTE",
+                ..
+            })
+        ));
+        let dev = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("AUTH_MODE", "dev"),
+            ("MCP_PUBLIC_URL", "http://localhost:8081/mcp"),
+        ]))
+        .unwrap();
+        assert!(dev.mcp.missing(&dev.auth).is_empty());
     }
 
     #[test]

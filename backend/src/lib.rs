@@ -34,6 +34,7 @@ pub mod income;
 pub mod income_auto;
 pub mod live;
 pub mod market;
+pub mod mcp;
 pub mod news;
 pub mod objectives;
 pub mod performance;
@@ -77,6 +78,7 @@ use crate::income::IncomeService;
 use crate::income_auto::{B3Listed, IncomeAutoService};
 use crate::live::yahoo::YahooStreamer;
 use crate::live::LiveQuotes;
+use crate::mcp::McpSettings;
 use crate::news::google::GoogleNews;
 use crate::news::NewsService;
 use crate::quotes::{QuoteError, QuoteProvider, SymbolMatch, YahooProvider};
@@ -206,7 +208,8 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_icon_service(icons)
     .with_fundamentals_service(fundamentals)
     .with_history_provider(history)
-    .with_us_treasury_service(us_treasury);
+    .with_us_treasury_service(us_treasury)
+    .with_mcp(mcp_settings(&config, &http));
     serve(&config, state).await
 }
 
@@ -225,6 +228,33 @@ fn authenticator(config: &Config, http: &reqwest::Client) -> Arc<dyn Authenticat
             tracing::warn!(email = %email, "AUTH_MODE=dev: toda requisicao entra como esta pessoa");
             Arc::new(DevAuthenticator::new(email.clone()))
         }
+    }
+}
+
+/// O servidor MCP (docs/mcp.md): ligado com o AUD próprio (modo Access) e o
+/// endereço público; o token é conferido só no cabeçalho.
+pub fn mcp_settings(config: &Config, http: &reqwest::Client) -> McpSettings {
+    let missing = config.mcp.missing(&config.auth);
+    if !missing.is_empty() {
+        tracing::info!(faltam = ?missing, "MCP desligado");
+        return McpSettings::disabled(missing);
+    }
+    let auth: Arc<dyn Authenticator> = match (&config.auth, &config.mcp.audience) {
+        (AuthConfig::CloudflareAccess { team_domain, .. }, Some(audience)) => {
+            Arc::new(AccessAuthenticator::new(team_domain, audience, http.clone()).header_only())
+        }
+        (AuthConfig::CloudflareAccess { .. }, None) => {
+            return McpSettings::disabled(vec!["CF_ACCESS_MCP_AUD"]);
+        }
+        (AuthConfig::Dev { email }, _) => Arc::new(DevAuthenticator::new(email.clone())),
+    };
+    McpSettings {
+        auth: Some(auth),
+        public_url: config.mcp.public_url.clone(),
+        public_host: config.mcp.public_host(),
+        app_url: config.mcp.app_url.clone(),
+        writes_per_minute: config.mcp.writes_per_minute,
+        missing: Vec::new(),
     }
 }
 

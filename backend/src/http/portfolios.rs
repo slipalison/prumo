@@ -73,6 +73,9 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/us/{symbol}/answers/clear",
     "/market/answers/undo",
     "/checklists/{checklist}/reset-preview",
+    "/settings/assistants",
+    "/settings/assistants/clients/{id}",
+    "/assistants/activity",
     // Os números da cesta são da pessoa.
     "/settings/strategy",
     "/icons",

@@ -9,6 +9,7 @@ mod alerts;
 mod allocation;
 mod analysis;
 pub mod answers;
+pub mod assistants;
 pub mod auto_answers;
 mod b3_import;
 mod cash;
