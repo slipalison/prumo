@@ -232,6 +232,10 @@ export function pageSummary(data: StrategiesResponse, money: Money): string {
   if (data.reached) {
     return `O valor de hoje já passou dos ${money.brl(data.target)}${surplusTail(data, money)}. Os caminhos mostram o efeito de um aporte na meta da carteira, na renda e na concentração.`;
   }
+  if (data.kind === "class_value") {
+    const name = data.asset_class ? pathClassName(data.asset_class) : "na classe";
+    return `Para ${money.brl(data.target)} em ${name} faltam ${money.brl(data.missing)}. Só o que entra em ${name} soma: cada caminho pede um capital, e os que não põem nada lá ficam fora da conta.`;
+  }
   return `Para ${money.brl(data.target)} faltam ${money.brl(data.missing)}. Os caminhos pedem o mesmo capital e o mesmo aporte, porque a conta depende da rentabilidade suposta, não do ativo; muda o efeito na meta da carteira, a renda e a concentração.`;
 }
 
@@ -261,6 +265,7 @@ function range(values: number[], money: Money): string | null {
 export function boardTitle(data: StrategiesResponse, money: Money): string {
   const away = data.goal_distance === null ? "" : awayPhrase(data.strategies);
   if (data.kind === "monthly_income" && data.reached) return reachedBoardTitle(data, away, money);
+  if (data.kind === "class_value") return classBoardTitle(data, away, money);
   if (data.kind !== "monthly_income") {
     const head = `Com ${money.brl(data.missing)} de capital em qualquer caminho`;
     return away ? `${head}, ${away}.` : `${head}, muda a renda e a concentração de cada um.`;
@@ -281,6 +286,22 @@ export function boardTitle(data: StrategiesResponse, money: Money): string {
   return `${main} Pelos 12 meses, de ${money.brl(low)} a ${money.brl(high)}.`;
 }
 
+/**
+ * Valor numa classe: só o que entra na classe soma, então cada caminho pede um
+ * capital (o direcionado à classe, o que falta; a meta da carteira, mais, porque
+ * divide). Nunca "em qualquer caminho".
+ */
+function classBoardTitle(data: StrategiesResponse, away: string, money: Money): string {
+  const span = range(
+    data.strategies.filter(closes).map((e) => e.capital as number),
+    money,
+  );
+  const awayTail = away ? `; ${away}` : "";
+  const name = data.asset_class ? pathClassName(data.asset_class) : "a classe";
+  if (!span) return `Nenhum caminho leva ${name} à meta${awayTail}.`;
+  return `O capital até ${name} chegar aos ${money.brl(data.target)} ${span} nos caminhos que somam${awayTail}.`;
+}
+
 /** O título do quadro com a previsão acima da meta: nenhum capital, a folga da previsão, o que falta pelo recebido e o que pelos 12 meses. */
 function reachedBoardTitle(data: StrategiesResponse, away: string, money: Money): string {
   const awayTail = away ? `; ${away}` : "";
@@ -291,11 +312,12 @@ function reachedBoardTitle(data: StrategiesResponse, away: string, money: Money)
   return span ? `${main} Pelos 12 meses, o capital ${span}.` : main;
 }
 
-/** O subtítulo do quadro: o que é igual em todos os caminhos. */
-export function boardSubtitle(kind: ObjectiveKind): string {
-  return kind === "monthly_income"
-    ? "Mesmo objetivo e mesmas premissas em todos; capital à vista; prazo com o aporte de hoje; média de até 5 anos em cima, 12 meses embaixo."
-    : "Mesmo objetivo e mesmas premissas em todos; o capital e o aporte são os do resumo; média de até 5 anos em cima, 12 meses embaixo.";
+/** O subtítulo do quadro: o que é igual em todos os caminhos, com o aporte de hoje (saiu do cabeçalho da coluna do prazo). */
+export function boardSubtitle(data: Pick<StrategiesResponse, "kind" | "monthly_contribution">, money: Money): string {
+  const contribution = `aporte de hoje: ${money.brl(data.monthly_contribution)} por mês`;
+  return data.kind === "monthly_income"
+    ? `Mesmo objetivo e mesmas premissas em todos; capital à vista; ${contribution}; média de até 5 anos em cima, 12 meses embaixo.`
+    : `Mesmo objetivo e mesmas premissas em todos; ${contribution}; média de até 5 anos em cima, 12 meses embaixo.`;
 }
 
 /** Por que a linha não fecha, na célula (a linha nunca some). */
@@ -616,6 +638,23 @@ export function yieldsYours(buys: readonly StrategyBuy[], money: Money): string 
   return `Em ${widest.symbol}, cada ${money.brl(100)} em cotas pagou ${money.brl(recent)} nos 12 meses, contra ${money.brl(average)} pela média.`;
 }
 
+/**
+ * Objetivo de renda: o ativo que não paga provento (parou, nunca pagou, ou
+ * nenhum caminho o compra sem ser o novo que já paga) fica fora dos caminhos
+ * (decisão do dono 3). A tabela "De onde vem o rendimento" o agrupa à parte.
+ */
+export function notPayingBuy(buy: Pick<StrategyBuy, "marks" | "paths">): boolean {
+  const marked = buy.marks.some((m) => m.code === "stopped" || m.code === "never_paid");
+  const young = buy.marks.some((m) => m.code === "insufficient_history");
+  return marked || (buy.paths.length === 0 && !young);
+}
+
+/** A linha do grupo de quem não paga: "Não pagam proventos, fora dos caminhos de renda: 2 (XPTO3 e ACUM11)". */
+export function notPayingLine(buys: readonly Pick<StrategyBuy, "symbol">[]): string {
+  const n = buys.length;
+  return `${plural(n, ["Não paga", "Não pagam"])} proventos, fora dos caminhos deste objetivo de renda: ${n} (${joinNames(buys.map((b) => b.symbol))})`;
+}
+
 /** O nome curto de um caminho por classes: `FIIs`, `FIIs 60% · Ações Nacionais 40%`, `Cesta`. */
 function shortPathName(params: StrategyParams): string {
   return params.kind === "basket" ? "Cesta" : pathName(params).replace(/^Direcionado( a|:) /, "");
@@ -735,26 +774,25 @@ function missingPhrase(missing: number, money: Money): string {
 }
 
 /** O aviso de premissa, em frase inteira. */
-export function noticeText(notice: StrategyNotice, data: Pick<StrategiesResponse, "missing" | "missing_12m">, money: Money): string {
+export function noticeText(
+  notice: StrategyNotice,
+  data: Pick<StrategiesResponse, "missing" | "missing_12m"> & Partial<Pick<StrategiesResponse, "kind">>,
+  money: Money,
+): string {
+  const n = "symbols" in notice ? notice.symbols.length : 0;
+  // Objetivo de renda: quem não paga provento sai dos caminhos (decisão do dono 3), não "conta zero".
+  const zero = data.kind === "monthly_income" ? plural(n, ["fica fora dos caminhos deste objetivo de renda", "ficam fora dos caminhos deste objetivo de renda"]) : plural(n, ["conta zero", "contam zero"]);
   switch (notice.code) {
     case "bases_diverge":
       return `As duas bases diferem em mais de 10%: pela média de até 5 anos, ${missingPhrase(data.missing, money)}; pelos 12 meses, ${missingPhrase(data.missing_12m ?? 0, money)}.`;
-    case "stopped": {
-      const n = notice.symbols.length;
-      return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} nada em 12 meses e ${plural(n, ["conta", "contam"])} zero: ${joinNames(notice.symbols)}.`;
-    }
-    case "history_pending": {
-      const n = notice.symbols.length;
+    case "stopped":
+      return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} nada em 12 meses e ${zero}: ${joinNames(notice.symbols)}.`;
+    case "history_pending":
       return `O histórico de 5 anos de ${n} ${plural(n, ["ativo", "ativos"])} ainda está em leitura; por ora, ${plural(n, ["ele entra", "eles entram"])} pelos 12 meses.`;
-    }
-    case "never_paid": {
-      const n = notice.symbols.length;
-      return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} provento nenhum no histórico e ${plural(n, ["conta", "contam"])} zero: ${joinNames(notice.symbols)}.`;
-    }
-    case "insufficient_history": {
-      const n = notice.symbols.length;
+    case "never_paid":
+      return `${n} ${plural(n, ["ativo não pagou", "ativos não pagaram"])} provento nenhum no histórico e ${zero}: ${joinNames(notice.symbols)}.`;
+    case "insufficient_history":
       return `${n} ${plural(n, ["ativo paga", "ativos pagam"])} há menos de 1 ano: sem média, ${plural(n, ["entra", "entram"])} pelo que ${plural(n, ["pagou", "pagaram"])} nos 12 meses: ${joinNames(notice.symbols)}.`;
-    }
     default:
       return "Estimativa de renda indisponível agora: a conta parte de zero.";
   }

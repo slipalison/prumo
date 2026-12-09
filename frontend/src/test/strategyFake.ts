@@ -280,7 +280,12 @@ function simulate(
   const income = o.kind === "monthly_income";
   const startValue =
     o.kind === "class_value" ? (classOf(model, o.asset_class as AssetClass)?.value ?? 0) : model.classes.reduce((s, c) => s + c.value, 0);
-  let measure = income ? startIncome(model, twelve) : startValue;
+  // Meta todo mês: a conta anda pelo menor mês, na proporção dele para a média de hoje (o brinquedo
+  // supõe que o dinheiro novo segue o formato do ano da carteira). Na média, a proporção é 1.
+  let average = income ? startIncome(model, twelve) : 0;
+  const lowest = income && o.income_mode === "floor" ? Math.min(...monthsOf(model, null, twelve)) : average;
+  const ratio = average > 0 ? lowest / average : 1;
+  let measure = income ? average * ratio : startValue;
   // O cenário: na renda, o crescimento dos proventos ± a amplitude; no valor, a rentabilidade.
   const r = (1 + (o.real_return + shift) / 100) ** (1 / 12) - 1;
   const growth = (1 + shift / 100) ** (1 / 12) - 1;
@@ -288,8 +293,10 @@ function simulate(
   let today: number | null = measure >= o.target ? 0 : null;
   let nominal: number | null = today;
   for (let m = 1; m <= limit; m += 1) {
-    if (income) measure = measure * (1 + growth) + ((contribution + measure) * pathYield) / 100 / 12;
-    else measure = measure * (1 + r) + contribution * share;
+    if (income) {
+      average = average * (1 + growth) + ((contribution + average) * pathYield) / 100 / 12;
+      measure = average * ratio;
+    } else measure = measure * (1 + r) + contribution * share;
     curve.push(measure);
     if (today === null && measure >= o.target) today = m;
     if (nominal === null && measure >= o.target / (1 + pi) ** (m / 12)) nominal = m;
@@ -617,7 +624,11 @@ function buysOf(model: FakeModel, entries: StrategyEntry[]): StrategyBuy[] {
 function sensitivityOf(model: FakeModel, entries: StrategyEntry[], months: number | null): StrategySensitivityRow[] {
   const o = model.objective;
   if (o.kind === "monthly_income") {
-    const missing = Math.max(0, o.target - startIncome(model, false));
+    // Meta todo mês: o que falta no menor mês, levado à média na proporção de hoje (a mesma conta de `simulate`).
+    const average = startIncome(model, false);
+    const lowest = o.income_mode === "floor" ? Math.min(...monthsOf(model, null, false)) : average;
+    const ratio = average > 0 ? lowest / average : 1;
+    const missing = ratio > 0 ? Math.max(0, (o.target - lowest) / ratio) : 0;
     const rows: StrategySensitivityRow[] = [4, 6, 8, 10, 12].map((r) => ({ rate_percent: r, path_id: null, premise: false, capital: null, required_contribution: null, eta: null }));
     for (const e of entries) if (e.net_yield_percent && e.gap === null) rows.push({ rate_percent: e.net_yield_percent, path_id: e.id, premise: false, capital: null, required_contribution: null, eta: null });
     return rows

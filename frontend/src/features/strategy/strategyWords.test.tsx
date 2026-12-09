@@ -52,7 +52,7 @@ describe("palavras banidas (proposta § 1.4)", () => {
     const texts = cases.flatMap((data) => [
       story.pageSummary(data, money),
       story.boardTitle(data, money),
-      story.boardSubtitle(data.kind),
+      story.boardSubtitle(data, money),
       story.goalTitle(data, "once", money) ?? "",
       story.goalTitle(data, "path", money) ?? "",
       story.boardYours(data, money) ?? "",

@@ -26,7 +26,7 @@ import { CriteriaSheet, type CriteriaTarget } from "../market/CriteriaParts";
 import { CRITERIA_HOW, EMPTY_STUDY_LIST, SEC_OFF_PANEL, TABLE_OUTSIDE_NOTICE } from "../market/criteriaStory";
 import { BasketRule } from "./BasketRule";
 import { BASKET_CLASSES, basketClassTitle, basketYours, membersLine } from "./basketStory";
-import { classCountLabel, effectiveFilter, rulerSummary, strategiesHref } from "./rulerStory";
+import { classCountLabel, effectiveFilter, parseShares, rulerSummary, strategiesHref } from "./rulerStory";
 import { RulerFilterBar, RulerReasons, RulerStatusLine } from "./RulerFilters";
 import { RulerPager, RulerTable } from "./RulerTable";
 import { defaultShares, pathClassName, STUDY_LABEL } from "./strategyStory";
@@ -46,15 +46,7 @@ const TITLE = "Que ativos passam nos seus critérios?";
 
 /** As classes da cesta pelo endereço (`?cesta=br_stocks:60,br_reits:40`), se a pessoa escolheu outras. */
 function sharesFromAddress(): StrategyClassShare[] | null {
-  const asked = hashQuery(window.location.hash).get("cesta");
-  if (!asked) return null;
-  const shares = asked.split(",").flatMap((part) => {
-    const [assetClass, share] = part.split(":");
-    const found = ASSET_CLASSES.find((c) => c === assetClass);
-    const value = Number(share);
-    return found && Number.isFinite(value) ? [{ asset_class: found, share: value }] : [];
-  });
-  return shares.length > 0 ? shares : null;
+  return parseShares(hashQuery(window.location.hash).get("cesta"));
 }
 
 /** O objetivo do endereço, se ainda está na lista; senão o primeiro. */

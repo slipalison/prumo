@@ -1,10 +1,10 @@
 import type { BasketFacets, Candidate, CandidatePayer, CandidatesPage, RulerFilter } from "../../api/basketTypes";
 import { mixParam } from "../../api/strategy";
 import type { StrategyClassShare, YieldMark } from "../../api/strategyTypes";
-import type { AssetClass } from "../../api/types";
+import { ASSET_CLASSES, type AssetClass } from "../../api/types";
 import { formatPercent, plural } from "../../lib/format";
 import { answeredOf, formatAdherence, isSufficient, signed } from "../market/criteriaStory";
-import { basketSummary } from "./basketStory";
+import { BASKET_ANCHOR, basketSummary } from "./basketStory";
 import { pathClassName } from "./strategyStory";
 
 /*
@@ -35,6 +35,31 @@ export function basketPageHref(objectiveId: string | null, shares: readonly Stra
 /** O caminho de volta: Estratégias do mesmo objetivo, com a mesma cesta. */
 export function strategiesHref(objectiveId: string, shares: readonly StrategyClassShare[] | null): string {
   return `#/planejar/estrategias${addressQuery(objectiveId, shares)}`;
+}
+
+/** As classes da cesta escritas no endereço (`br_stocks:60,br_reits:40`); `null` sem nenhuma válida. */
+export function parseShares(text: string | null): StrategyClassShare[] | null {
+  if (!text) return null;
+  const shares = text.split(",").flatMap((part) => {
+    const [assetClass, share] = part.split(":");
+    const found = ASSET_CLASSES.find((c) => c === assetClass);
+    const value = Number(share);
+    return found && share !== undefined && Number.isFinite(value) && value > 0 ? [{ asset_class: found, share: value }] : [];
+  });
+  return shares.length > 0 ? shares : null;
+}
+
+/**
+ * O endereço antigo da cesta (`#/planejar/estrategias?secao=estrategias-cesta`,
+ * o "Ver a cesta" do Aportar) leva à página nova, com o objetivo e as classes;
+ * `null` para qualquer outro endereço.
+ */
+export function legacyBasketHref(hash: string): string | null {
+  const [path, search = ""] = hash.replace(/^#\/?/, "").split("?");
+  if (path !== "planejar/estrategias") return null;
+  const query = new URLSearchParams(search);
+  if (query.get("secao") !== BASKET_ANCHOR) return null;
+  return basketPageHref(query.get("objetivo"), parseShares(query.get("cesta")));
 }
 
 /** O resumo do topo da página: os membros e quanto a régua mediu ("A régua mediu 873 ativos."). */

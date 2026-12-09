@@ -167,7 +167,7 @@ describe("meta prevista e ainda não recebida (decisão do dono, 2026-12-04)", (
 
   it("o que nunca pagou e o que paga há menos de 1 ano têm aviso e marca próprios", () => {
     expect(data.notices.map((n) => noticeText(n, data, money))).toEqual([
-      "1 ativo não pagou provento nenhum no histórico e conta zero: ACUM11.",
+      "1 ativo não pagou provento nenhum no histórico e fica fora dos caminhos deste objetivo de renda: ACUM11.",
       "1 ativo paga há menos de 1 ano: sem média, entra pelo que pagou nos 12 meses: NOVO11.",
     ]);
     expect(yieldsTitle(data.buys)).toMatch(/ACUM11 não pagou proventos no histórico e conta zero/);
