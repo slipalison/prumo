@@ -6,7 +6,10 @@ import type {
   ServerCapitalReason,
   ServerGoalEffect,
   ServerEta,
+  ServerHeadline,
+  ServerHeadlineTime,
   ServerMark,
+  ServerMoney,
   ServerRequired,
   ServerSensitivityRow,
   ServerStrategies,
@@ -15,6 +18,8 @@ import type {
 import {
   paramsOf,
   type GoalEffect,
+  type HeadlineTime,
+  type StrategyHeadline,
   type StrategiesResponse,
   type StrategyBuy,
   type StrategyClassEffect,
@@ -112,6 +117,31 @@ function incomeAfter(path: ServerGoalEffect | null, income: boolean): Pick<Strat
   return { income_after: path.income_after, income_after_12m: path.income_after_12m };
 }
 
+/** Dinheiro do fio (número ou texto) como número; `null` fica `null`. */
+function moneyOf(value: ServerMoney | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function headlineTimeOf(time: ServerHeadlineTime): HeadlineTime {
+  return { months: time.months, date: time.date, from: time.from ?? null, to: time.to ?? null };
+}
+
+/** Valor e Tempo do caminho, com o dinheiro em número. */
+export function headlineOf(headline: ServerHeadline | null | undefined): StrategyHeadline | null {
+  if (!headline) return null;
+  return {
+    basis: headline.basis,
+    capital: moneyOf(headline.capital),
+    monthly: moneyOf(headline.monthly) ?? 0,
+    time: headline.time ? { today: headlineTimeOf(headline.time.today), nominal: headlineTimeOf(headline.time.nominal) } : null,
+    received: headline.received,
+    contributed: moneyOf(headline.contributed),
+    deadline_monthly: moneyOf(headline.deadline_monthly),
+  };
+}
+
 function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: boolean): StrategyEntry {
   const income = data.objective.kind === "monthly_income";
   const path = entry.goal_effect_path;
@@ -147,6 +177,7 @@ function entryOf(entry: ServerStrategyEntry, data: ServerStrategies, noTargets: 
     months_after: income && path ? path.months_after : null,
     curve: entry.curve,
     basket: entry.kind === "basket" ? basketMembersOf(entry.basket) : null,
+    headline: headlineOf(entry.headline),
   };
 }
 

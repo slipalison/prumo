@@ -1,8 +1,8 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { BasketSettings } from "../api/basketTypes";
+import { OPEN_FILTER, type BasketSettings, type RulerFilter } from "../api/basketTypes";
 import type { WireAssetCriteria } from "../api/basketWire";
 import { ASSET_CLASSES, type AssetClass } from "../api/types";
-import { assetCriteriaOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, seedOf, type CandidateSeed } from "./basketFake";
+import { assetCriteriaOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, seedOf, type CandidateSeed, type RulerQuery } from "./basketFake";
 import { wireAssetCriteria, wireCandidatesPage } from "./basketWire";
 
 /*
@@ -20,6 +20,8 @@ type BasketState = {
   incomeObjectives: Set<string>;
   /** Os ajustes que chegaram (o teste confere o que a tela mandou). */
   saved: BasketSettings[];
+  /** As consultas da régua que chegaram (`?class=…&answers=…`), para o teste conferir filtros e página. */
+  queries: string[];
 };
 
 function freshSeeds(): Record<AssetClass, CandidateSeed[]> {
@@ -27,7 +29,7 @@ function freshSeeds(): Record<AssetClass, CandidateSeed[]> {
 }
 
 function fresh(): BasketState {
-  return { seeds: freshSeeds(), settings: { ...DEFAULT_SETTINGS }, failing: false, incomeObjectives: new Set(["g-1"]), saved: [] };
+  return { seeds: freshSeeds(), settings: { ...DEFAULT_SETTINGS }, failing: false, incomeObjectives: new Set(["g-1"]), saved: [], queries: [] };
 }
 
 let state = fresh();
@@ -55,6 +57,11 @@ export function failBasket(on: boolean): void {
 
 export function savedBasketSettings(): BasketSettings[] {
   return state.saved;
+}
+
+/** As consultas da régua que chegaram, na ordem. */
+export function rulerQueries(): string[] {
+  return state.queries;
 }
 
 /** O estado de borda "só ativos da carteira": cada classe fica só com quem já está nela. */
@@ -92,6 +99,32 @@ function draftOf(url: URL): BasketSettings | null | string {
   return { basket_size: size ?? Number.NaN, min_liquidity: liquidity ?? Number.NaN, max_per_segment: segment ?? Number.NaN };
 }
 
+/** Os valores que cada filtro aceita (o servidor recusa o resto com 422). */
+const FILTER_VALUES: Record<"answers" | "payer" | "holding" | "status" | "order", readonly string[]> = {
+  answers: ["all", "without_no"],
+  payer: ["all", "paying"],
+  holding: ["all", "in", "out"],
+  status: ["all", "members", "excluded"],
+  order: ["rule", "symbol"],
+};
+
+/** Os filtros e a página da consulta, ou o erro (como o servidor). Sem `page_size`, o padrão do servidor (1000). */
+function rulerQueryOf(url: URL): RulerQuery | string {
+  const filter: RulerFilter = { ...OPEN_FILTER };
+  for (const [key, allowed] of Object.entries(FILTER_VALUES) as Array<[keyof typeof FILTER_VALUES, readonly string[]]>) {
+    const value = url.searchParams.get(key);
+    if (value === null) continue;
+    if (!allowed.includes(value)) return `${key} invalido`;
+    Object.assign(filter, { [key]: value });
+  }
+  filter.reason = url.searchParams.get("reason");
+  filter.q = url.searchParams.get("q") ?? "";
+  const page = Number(url.searchParams.get("page") ?? "1");
+  const pageSize = Number(url.searchParams.get("page_size") ?? "1000");
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1) return "pagina invalida";
+  return { filter, page, pageSize };
+}
+
 const problem = (status: number, code: string, detail: string) => HttpResponse.json({ code, title: detail, detail, status }, { status });
 
 function settingsProblem(body: BasketSettings): string | null {
@@ -113,7 +146,10 @@ export const basketHandlers: HttpHandler[] = [
     if (typeof draft === "string") return problem(422, "validation", draft);
     const wrong = draft && settingsProblem(draft);
     if (wrong) return problem(422, "validation", wrong);
-    const page = candidatesPage(assetClass, state.seeds[assetClass], draft ?? state.settings, objectiveId, income);
+    const query = rulerQueryOf(url);
+    if (typeof query === "string") return problem(422, "validation", query);
+    state.queries.push(url.search);
+    const page = candidatesPage(assetClass, state.seeds[assetClass], draft ?? state.settings, objectiveId, income, query);
     return HttpResponse.json(wireCandidatesPage(page, income, draft !== null));
   }),
   http.get("/api/v1/settings/strategy", () => HttpResponse.json(state.settings)),

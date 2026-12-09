@@ -3,6 +3,7 @@ import type {
   ServerCapitalReason,
   ServerEta,
   ServerGoalEffect,
+  ServerHeadline,
   ServerMark,
   ServerRequired,
   ServerStrategies,
@@ -18,6 +19,7 @@ import type {
   StrategyClassEffect,
   StrategyEntry,
   StrategyGap,
+  StrategyHeadline,
   StrategyParams,
   YieldMark,
 } from "../api/strategyTypes";
@@ -140,7 +142,17 @@ function entryOf(e: StrategyEntry, data: StrategiesResponse, months: number | nu
     curve: e.curve,
     notices: [],
     basket: e.basket ? wireBasketFromCounts(e.basket.map((b) => ({ ...b, share: shareIn(e.params, b.asset_class) }))) : null,
+    headline: headlineOf(e.headline),
   };
+}
+
+/** Dinheiro como o exemplo do contrato (texto com duas casas); o adaptador aceita texto e número. */
+const moneyText = (value: number | null) => (value === null ? null : value.toFixed(2));
+
+/** `headline` na forma do fio: o capital e o aportado em texto, o resto em número (as duas formas passam). */
+function headlineOf(h: StrategyHeadline | null): ServerHeadline | null {
+  if (!h) return null;
+  return { ...h, capital: moneyText(h.capital), contributed: moneyText(h.contributed) };
 }
 
 /** Como o servidor manda: o corte negativo (−47), o crescimento positivo. */

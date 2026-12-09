@@ -23,7 +23,7 @@ import { reachedScenario } from "./demoScenario";
 
 /** O modelo com a cesta pelos critérios nas classes dele (demo/demoBasket.ts). */
 function withBasket(model: FakeModel, classes: AssetClass[]): FakeModel {
-  return { ...model, basket: demoBasketMembers(classes) };
+  return { ...model, basket: demoBasketMembers(classes, model.objective.kind === "monthly_income") };
 }
 
 function demoModels(): FakeModel[] {

@@ -129,11 +129,14 @@ export function wireCandidate(c: Candidate, members = 0): WireCandidate {
     skipped_reason: skipOf(c.skipped),
     weight_percent: c.selected && members > 0 ? Math.round((100 / members) * 100) / 100 : null,
     ...(c.reading === "ready" ? {} : { reading: c.reading }),
+    ...(c.payer ? { payer: c.payer } : {}),
   };
 }
 
 export function wireCandidatesPage(page: CandidatesPage, income: boolean, preview = false): WireCandidatesPage {
-  const eligible = page.rows.filter((r) => r.excluded_reason === null).length;
+  // Com a página cortada, os elegíveis saem das contagens da classe inteira.
+  const excluded = page.facets ? page.facets.reasons.reduce((sum, r) => sum + r.count, 0) : page.rows.filter((r) => r.excluded_reason !== null).length;
+  const eligible = page.total - excluded;
   return {
     asset_class: page.asset_class,
     objective_id: page.objective_id,
@@ -146,6 +149,8 @@ export function wireCandidatesPage(page: CandidatesPage, income: boolean, previe
     eligible,
     excluded: page.total - eligible,
     incomplete: page.members < page.settings.basket_size,
+    matched: page.matched,
+    ...(page.facets ? { facets: page.facets } : {}),
     page: page.page,
     page_size: page.page_size,
     rows: page.rows.map((r) => wireCandidate(r, page.members)),
@@ -265,7 +270,7 @@ export function serverPlan<P extends { study?: StudyMember[] }>(plan: P): Omit<P
 }
 
 /** `basket` do caminho pela contagem (os testes de Estratégias dizem só quantos membros e quantos fora). */
-export function wireBasketFromCounts(classes: ReadonlyArray<{ asset_class: AssetClass; share: number; members: number; outside: number }>): WireBasket {
+export function wireBasketFromCounts(classes: ReadonlyArray<{ asset_class: AssetClass; share: number; members: number; outside: number; total: number }>): WireBasket {
   const stub = (assetClass: AssetClass, n: number, inPortfolio: boolean): WireCandidate => ({
     symbol: `${assetClass.slice(0, 2).toUpperCase()}${inPortfolio ? "C" : "F"}${n}`,
     market: "b3",
@@ -299,6 +304,6 @@ export function wireBasketFromCounts(classes: ReadonlyArray<{ asset_class: Asset
   return {
     in_portfolio: classes.reduce((s, c) => s + c.members - c.outside, 0),
     outside: classes.reduce((s, c) => s + c.outside, 0),
-    classes: classes.map((c) => ({ asset_class: c.asset_class, share: c.share, total: c.members, eligible: c.members, incomplete: false, members: rows(c) })),
+    classes: classes.map((c) => ({ asset_class: c.asset_class, share: c.share, total: c.total, eligible: c.members, incomplete: false, members: rows(c) })),
   };
 }

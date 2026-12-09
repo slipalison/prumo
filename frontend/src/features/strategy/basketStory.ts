@@ -1,5 +1,5 @@
 import type { BasketSettings, Candidate, CandidatesPage, CriteriaScale, StudyMember } from "../../api/basketTypes";
-import type { BasketClassMembers } from "../../api/strategyTypes";
+import type { BasketMemberCounts } from "../../api/strategyTypes";
 import type { AssetClass } from "../../api/types";
 import { formatPercent, joinNames, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
@@ -14,7 +14,7 @@ import { pathClassName } from "./strategyStory";
  */
 
 /** `FIIs: 5 · Ações Nacionais: 5, em partes iguais`: os membros por classe, na linha do quadro. */
-export function boardClassesLine(basket: readonly BasketClassMembers[]): string {
+export function boardClassesLine(basket: readonly BasketMemberCounts[]): string {
   const classes = basket.map((b) => pathClassName(b.asset_class) + ": " + String(b.members)).join(" · ");
   return `${classes}, em partes iguais`;
 }
@@ -23,7 +23,7 @@ export function boardClassesLine(basket: readonly BasketClassMembers[]): string 
  * `3 de 10 fora da carteira: o cenário conta com eles; no Aportar, só os 7 da
  * carteira recebem.` (`null` sem membro nenhum: a medida já diz "sem membros").
  */
-export function boardOutsideLine(basket: readonly BasketClassMembers[]): string | null {
+export function boardOutsideLine(basket: readonly BasketMemberCounts[]): string | null {
   const members = basket.reduce((sum, b) => sum + b.members, 0);
   const outside = basket.reduce((sum, b) => sum + b.outside, 0);
   if (members === 0) return null;
@@ -194,7 +194,7 @@ export function studyEmpty(members: number): string {
 }
 
 /** "A cesta de hoje: FIIs 5 (2 na carteira) · Ações Nacionais 5 (5 na carteira)." */
-export function basketTodayLine(basket: readonly BasketClassMembers[]): string {
+export function basketTodayLine(basket: readonly BasketMemberCounts[]): string {
   const classes = basket
     .map((b) => pathClassName(b.asset_class) + " " + String(b.members) + " (" + String(b.members - b.outside) + " na carteira)")
     .join(" · ");

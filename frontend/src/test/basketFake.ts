@@ -1,16 +1,21 @@
-import type {
-  AssetCriteria,
-  BasketExclusion,
-  BasketSettings,
-  BasketSkip,
-  Candidate,
-  CandidateOrigin,
-  CandidatesPage,
-  CriteriaItem,
-  CriteriaReading,
-  CriteriaScale,
-  RowCriteria,
-  StudyMember,
+import {
+  OPEN_FILTER,
+  paysIncome,
+  type AssetCriteria,
+  type BasketExclusion,
+  type BasketFacets,
+  type BasketSettings,
+  type BasketSkip,
+  type Candidate,
+  type CandidateOrigin,
+  type CandidatePayer,
+  type CandidatesPage,
+  type CriteriaItem,
+  type CriteriaReading,
+  type CriteriaScale,
+  type RowCriteria,
+  type RulerFilter,
+  type StudyMember,
 } from "../api/basketTypes";
 import type { EvidenceReason } from "../api/autoAnswersTypes";
 import type { BasketClassMembers, YieldMark } from "../api/strategyTypes";
@@ -173,7 +178,7 @@ const B3_FUNDS: CandidateSeed[] = [
   },
   {
     symbol: "NOVO11", name: "FII NOVO", asset_class: "br_reits", origin: "b3_fund", scale: "real_estate",
-    yes: 2, no: 0, noData: 4, canYes: 6, canNo: 7, questions: 18, liquidity: 150_000, price: 10.1, yield: 0, yield12: 0, windows: 0,
+    yes: 2, no: 0, noData: 4, canYes: 6, canNo: 7, questions: 18, liquidity: 150_000, price: 10.1, yield: 0, yield12: 0.6, windows: 0,
     marks: [{ code: "insufficient_history" }], segment: "Sem tipo", reading: "pending",
   },
 ];
@@ -253,6 +258,35 @@ function unansweredOf(seed: CandidateSeed): number {
   return Math.max(0, seed.questions - seed.yes - seed.no);
 }
 
+/**
+ * Se o papel paga proventos, como `payer()` do servidor (`domain/strategy/payer.rs`):
+ * sem leitura do provento, `unknown`; a marca `never_paid` ou `stopped` vence;
+ * 12 meses acima de zero paga (`young` se o histórico é curto); zero sem marca
+ * de dúvida parou.
+ */
+export function payerOf(seed: CandidateSeed): CandidatePayer {
+  if (seed.yield === null && seed.yield12 === null) return "unknown";
+  const has = (code: string) => (seed.marks ?? []).some((m) => m.code === code);
+  if (has("never_paid")) return "never_paid";
+  if (has("stopped")) return "stopped";
+  if ((seed.yield12 ?? 0) <= 0) return has("no_source_history") || has("sources_disagree") ? "unknown" : "stopped";
+  return has("insufficient_history") ? "young" : "pays";
+}
+
+/** O motivo de renda que tira da cesta num objetivo de renda: só quem paga fica (o novo sai pelo histórico curto). */
+function incomeExclusion(payer: CandidatePayer): BasketExclusion | null {
+  switch (payer) {
+    case "pays":
+      return null;
+    case "young":
+      return "insufficient_history";
+    case "unknown":
+      return "no_income_data";
+    default:
+      return "stopped";
+  }
+}
+
 function exclusionOf(seed: CandidateSeed, settings: BasketSettings, income: boolean): BasketExclusion | null {
   const s = seed.yes - seed.no;
   if (rulesOf(seed) === 0) return "no_calculable_score";
@@ -262,9 +296,7 @@ function exclusionOf(seed: CandidateSeed, settings: BasketSettings, income: bool
   if (seed.price === null) return "no_price";
   if ((seed.liquidity ?? 0) < settings.min_liquidity) return "low_liquidity";
   if (seed.recovery) return "judicial_recovery";
-  if (income && seed.marks?.some((m) => m.code === "stopped")) return "stopped";
-  if (income && seed.marks?.some((m) => m.code === "insufficient_history")) return "insufficient_history";
-  return null;
+  return income ? incomeExclusion(payerOf(seed)) : null;
 }
 
 /** O emissor da regra "um por emissor": os quatro primeiros caracteres na B3; o CIK nos EUA. */
@@ -317,6 +349,7 @@ function candidateOf(seed: CandidateSeed, excluded: BasketExclusion | null, skip
     excluded_reason: excluded,
     skipped,
     reading: seed.reading ?? "ready",
+    payer: payerOf(seed),
   };
 }
 
@@ -356,25 +389,80 @@ export function selectBasket(seeds: readonly CandidateSeed[], settings: BasketSe
   return rows;
 }
 
-/** A página do `GET /strategies/candidates` para uma classe. */
+/** O que a consulta pede além da classe: os filtros e a página (sem ela, a régua inteira numa página). */
+export type RulerQuery = { filter: RulerFilter; page: number; pageSize: number };
+
+const OPEN_QUERY: RulerQuery = { filter: OPEN_FILTER, page: 1, pageSize: 500 };
+
+/** Passa no filtro de respostas: sem nenhum Não, ou membro, ou da carteira (decisão do dono 2). */
+function keepsAnswers(row: Candidate, filter: RulerFilter): boolean {
+  return filter.answers === "all" || row.no === 0 || row.selected || row.in_portfolio;
+}
+
+/** Os filtros da régua, com E, como o servidor (contrato do brief de 2026-12-09). */
+function keeps(row: Candidate, filter: RulerFilter): boolean {
+  const q = filter.q.trim().toLowerCase();
+  return (
+    keepsAnswers(row, filter) &&
+    (filter.payer === "all" || paysIncome(row.payer)) &&
+    (filter.holding === "all" || (filter.holding === "in") === row.in_portfolio) &&
+    (filter.status === "all" || (filter.status === "members") === row.selected) &&
+    (filter.reason === null || (!row.selected && !row.skipped && row.excluded_reason === filter.reason)) &&
+    (q === "" || row.symbol.toLowerCase().includes(q) || row.name.toLowerCase().includes(q))
+  );
+}
+
+/** A ordem da regra (membros e pulados pela posição, os outros pelo ticker) ou só pelo ticker. */
+function ordered(rows: readonly Candidate[], filter: RulerFilter): Candidate[] {
+  const bySymbol = (a: Candidate, b: Candidate) => a.symbol.localeCompare(b.symbol);
+  if (filter.order === "symbol") return [...rows].sort(bySymbol);
+  const ranked = rows.filter((r) => r.rank !== null).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+  return [...ranked, ...rows.filter((r) => r.rank === null).sort(bySymbol)];
+}
+
+/** As contagens da classe inteira, sem filtro (`facets`). */
+export function facetsOf(rows: readonly Candidate[]): BasketFacets {
+  const reasons = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.selected && !r.skipped && r.excluded_reason) reasons.set(r.excluded_reason, (reasons.get(r.excluded_reason) ?? 0) + 1);
+  }
+  return {
+    total: rows.length,
+    members: rows.filter((r) => r.selected).length,
+    in_portfolio: rows.filter((r) => r.in_portfolio).length,
+    without_no: rows.filter((r) => r.no === 0).length,
+    paying: rows.filter((r) => paysIncome(r.payer)).length,
+    reasons: [...reasons].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)),
+  };
+}
+
+/** A página do `GET /strategies/candidates` para uma classe: filtra, ordena e corta a página. */
 export function candidatesPage(
   assetClass: AssetClass,
   seeds: readonly CandidateSeed[],
   settings: BasketSettings,
   objectiveId: string | null,
   income: boolean,
+  query: RulerQuery = OPEN_QUERY,
 ): CandidatesPage {
   const rows = selectBasket(seeds, settings, income);
+  const matched = ordered(
+    rows.filter((r) => keeps(r, query.filter)),
+    query.filter,
+  );
+  const start = (query.page - 1) * query.pageSize;
   return {
     asset_class: assetClass,
     objective_id: objectiveId,
     settings,
     total: rows.length,
     members: rows.filter((r) => r.selected).length,
-    page: 1,
-    page_size: 500,
+    matched: matched.length,
+    facets: facetsOf(rows),
+    page: query.page,
+    page_size: query.pageSize,
     as_of: seeds.length > 0 ? "2026-12-04" : null,
-    rows,
+    rows: query === OPEN_QUERY ? rows : matched.slice(start, start + query.pageSize),
   };
 }
 
@@ -516,8 +604,9 @@ export function assetCriteriaOf(seed: CandidateSeed): AssetCriteria {
   };
 }
 
-/** Quantos membros a cesta de uma classe tem e quantos estão fora da carteira (a célula do quadro). */
-export function basketMembersOf(assetClass: AssetClass, seeds: readonly CandidateSeed[], settings: BasketSettings): BasketClassMembers {
-  const chosen = selectBasket(seeds, settings, false).filter((r) => r.selected);
-  return { asset_class: assetClass, members: chosen.length, outside: chosen.filter((r) => !r.in_portfolio).length };
+/** Quantos membros a cesta de uma classe tem, quantos estão fora da carteira e quantos a régua mediu (a célula do quadro). */
+export function basketMembersOf(assetClass: AssetClass, seeds: readonly CandidateSeed[], settings: BasketSettings, income = false): BasketClassMembers {
+  const rows = selectBasket(seeds, settings, income);
+  const chosen = rows.filter((r) => r.selected);
+  return { asset_class: assetClass, members: chosen.length, outside: chosen.filter((r) => !r.in_portfolio).length, total: rows.length };
 }

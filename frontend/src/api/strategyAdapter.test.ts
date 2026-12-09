@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildStrategies, exampleModel, reachedModel, type FakeModel, type FakeQuery } from "../test/strategyFake";
 import { toServer } from "../test/strategyWire";
-import { fromServer, strategyId } from "./strategyAdapter";
+import { fromServer, headlineOf, strategyId } from "./strategyAdapter";
 import type { ServerStrategies } from "./strategyServer";
 
 /*
@@ -15,8 +15,8 @@ function withBasket(members = 5): FakeModel {
   return {
     ...exampleModel(),
     basket: [
-      { asset_class: "br_stocks", members, outside: Math.min(members, 2) },
-      { asset_class: "br_reits", members, outside: Math.min(members, 1) },
+      { asset_class: "br_stocks", members, outside: Math.min(members, 2), total: 13 },
+      { asset_class: "br_reits", members, outside: Math.min(members, 1), total: 10 },
     ],
   };
 }
@@ -42,6 +42,43 @@ describe("fromServer: a resposta do servidor na forma da tela", () => {
   it.each(cases())("%s: a volta devolve a mesma coisa", (_name, model, query) => {
     const screen = buildStrategies(model, query);
     expect(fromServer(toServer(screen))).toEqual(screen);
+  });
+
+  it("Valor e Tempo: o dinheiro chega em texto ou número e vira número; sem headline, null", () => {
+    expect(
+      headlineOf({
+        basis: "average",
+        capital: "180000.00",
+        monthly: 1000,
+        time: { today: { months: 44, date: "2030-08", from: "2030-03", to: "2031-02" }, nominal: { months: 47, date: "2030-11" } },
+        received: { months: 52, date: "2031-04" },
+        contributed: "44000.00",
+        deadline_monthly: "1500.5",
+      }),
+    ).toEqual({
+      basis: "average",
+      capital: 180_000,
+      monthly: 1000,
+      time: { today: { months: 44, date: "2030-08", from: "2030-03", to: "2031-02" }, nominal: { months: 47, date: "2030-11", from: null, to: null } },
+      received: { months: 52, date: "2031-04" },
+      contributed: 44_000,
+      deadline_monthly: 1500.5,
+    });
+    expect(headlineOf(null)).toBeNull();
+    expect(headlineOf(undefined)).toBeNull();
+    const old = toServer(buildStrategies(exampleModel(), { deadline: null, mix: null }));
+    const withoutHeadline = { ...old, strategies: old.strategies.map((entry) => ({ ...entry, headline: undefined })) };
+    expect(fromServer(withoutHeadline).strategies.every((e) => e.headline === null)).toBe(true);
+  });
+
+  it("no valor numa classe o capital é por caminho; no patrimônio, o mesmo em todos", () => {
+    const fii = buildStrategies(exampleModel({ kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, saved_deadline: null }), { deadline: null, mix: null });
+    const capitals = new Set(fii.strategies.filter((e) => e.gap === null).map((e) => e.capital));
+    expect(capitals.size).toBeGreaterThan(1);
+    expect(fii.strategies.find((e) => e.id === "directed:br_reits")?.capital).toBe(178_000);
+    const worth = buildStrategies(exampleModel({ kind: "net_worth", income_mode: null, target: 1_000_000, saved_deadline: "2036-12" }), { deadline: null, mix: null });
+    expect(new Set(worth.strategies.filter((e) => e.gap === null).map((e) => e.headline?.capital)).size).toBe(1);
+    expect(worth.strategies.every((e) => e.headline?.deadline_monthly === e.required_contribution)).toBe(true);
   });
 
   it("o caminho tem chave estável pela estratégia", () => {

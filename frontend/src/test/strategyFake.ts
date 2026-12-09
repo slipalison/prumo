@@ -11,6 +11,7 @@ import type {
   StrategyClassShare,
   StrategyEntry,
   StrategyGap,
+  StrategyHeadline,
   StrategyNotice,
   StrategyParams,
   StrategySensitivityRow,
@@ -272,6 +273,7 @@ function simulate(
   twelve: boolean,
   limit = MAX_MONTHS,
   shift = 0,
+  share = 1,
 ): { today: number | null; nominal: number | null; curve: number[] } {
   const o = model.objective;
   const pi = o.inflation / 100;
@@ -287,7 +289,7 @@ function simulate(
   let nominal: number | null = today;
   for (let m = 1; m <= limit; m += 1) {
     if (income) measure = measure * (1 + growth) + ((contribution + measure) * pathYield) / 100 / 12;
-    else measure = measure * (1 + r) + contribution;
+    else measure = measure * (1 + r) + contribution * share;
     curve.push(measure);
     if (today === null && measure >= o.target) today = m;
     if (nominal === null && measure >= o.target / (1 + pi) ** (m / 12)) nominal = m;
@@ -306,11 +308,11 @@ function etaPair(model: FakeModel, run: { today: number | null; nominal: number 
 /** A amplitude dos cenários pessimista e otimista, em pontos ao ano (o padrão do servidor). */
 const SPREAD = 2;
 
-function rangeOf(model: FakeModel, pathYield: number, twelve: boolean): EtaRange {
+function rangeOf(model: FakeModel, pathYield: number, twelve: boolean, share = 1): EtaRange {
   const contribution = model.objective.monthly_contribution;
   return {
-    pessimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, -SPREAD)),
-    optimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, SPREAD)),
+    pessimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, -SPREAD, share)),
+    optimistic: etaPair(model, simulate(model, pathYield, contribution, twelve, MAX_MONTHS, SPREAD, share)),
   };
 }
 
@@ -321,10 +323,10 @@ function noteOf(model: FakeModel, required: number | null): RequiredNote {
 }
 
 /** O aporte por mês que faz a meta chegar até o prazo (reais de hoje, base). */
-function requiredContribution(model: FakeModel, pathYield: number, months: number, twelve: boolean): number | null {
+function requiredContribution(model: FakeModel, pathYield: number, months: number, twelve: boolean, share = 1): number | null {
   if (months <= 0) return null;
   const reaches = (c: number) => {
-    const run = simulate(model, pathYield, c, twelve, months);
+    const run = simulate(model, pathYield, c, twelve, months, 0, share);
     return run.today !== null && run.today <= months;
   };
   return search(reaches);
@@ -399,8 +401,20 @@ function top3Income(model: FakeModel, alloc: Values): number | null {
   return Math.round((top.reduce((s, v) => s + v, 0) / total) * 100);
 }
 
+/**
+ * O capital à vista que fecha a meta. Patrimônio: o que falta, igual em todo
+ * caminho (a conta usa a rentabilidade da premissa). Valor numa classe: o
+ * menor capital cuja divisão pelo caminho leva a classe à meta (o servidor
+ * busca igual, `capital_for_value`): pela meta da carteira, só a parte que
+ * cai na classe conta.
+ */
 function capitalFor(model: FakeModel, params: StrategyParams, mode: IncomeMode, twelve: boolean): number | null {
   const o = model.objective;
+  if (o.kind === "class_value") {
+    const start = startValue(model);
+    const target = o.asset_class as AssetClass;
+    return search((x) => start + (allocation(model, params, x).get(target) ?? 0) >= o.target - 0.005);
+  }
   if (o.kind !== "monthly_income") return cents(Math.max(0, o.target - startValue(model)));
   const start = startIncome(model, twelve);
   if (mode === "average") return search((x) => start + addedIncome(model, allocation(model, params, x), twelve) >= o.target - 0.005);
@@ -447,9 +461,11 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
   };
   const y = yieldOf(false);
   const y12 = yieldOf(true);
-  const run = gap ? null : simulate(model, y ?? 0, o.monthly_contribution, false);
-  const run12 = gap ? null : simulate(model, y12 ?? 0, o.monthly_contribution, true);
-  const required = gap || months === null ? null : requiredContribution(model, y ?? 0, months, false);
+  const share = shareOf(model, path.params);
+  const run = gap ? null : simulate(model, y ?? 0, o.monthly_contribution, false, MAX_MONTHS, 0, share);
+  const run12 = gap ? null : simulate(model, y12 ?? 0, o.monthly_contribution, true, MAX_MONTHS, 0, share);
+  const required = gap || months === null ? null : requiredContribution(model, y ?? 0, months, false, share);
+  const range = run ? rangeOf(model, y ?? 0, false, share) : null;
   const curveRun = run ?? simulate(model, 0, o.monthly_contribution, false, 120);
   const step = Math.max(1, Math.ceil(curveRun.curve.length / 120));
   const curve = curveRun.curve
@@ -471,9 +487,9 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     gap_other_mode: gapOther,
     eta: run ? etaPair(model, run) : null,
     eta_12m: run12 ? etaPair(model, run12) : null,
-    eta_range: run ? rangeOf(model, y ?? 0, false) : null,
+    eta_range: range,
     required_contribution: required,
-    required_contribution_12m: gap || months === null ? null : requiredContribution(model, y12 ?? 0, months, true),
+    required_contribution_12m: gap || months === null ? null : requiredContribution(model, y12 ?? 0, months, true, share),
     required_note: gap || months === null ? null : noteOf(model, required),
     goal_effect_once: hasTargets && gap?.code !== "no_assets" ? goalEffect(model, path.params, once) : null,
     goal_effect_path: hasTargets && pathAlloc ? goalEffect(model, path.params, pathAlloc) : null,
@@ -492,9 +508,65 @@ function entryOf(model: FakeModel, path: Path, months: number | null, hasTargets
     curve,
     basket:
       path.params.kind === "basket"
-        ? path.params.classes.map((c) => model.basket?.find((b) => b.asset_class === c.asset_class) ?? { asset_class: c.asset_class, members: 0, outside: 0 })
+        ? path.params.classes.map((c) => model.basket?.find((b) => b.asset_class === c.asset_class) ?? { asset_class: c.asset_class, members: 0, outside: 0, total: 0 })
         : null,
+    headline: headlineOf(model, { capital, run, range, required: months === null ? null : required }),
   };
+}
+
+/** Quanto do aporte chega à medida do objetivo: no valor numa classe, só a parte do caminho que cai nela. */
+function shareOf(model: FakeModel, params: StrategyParams): number {
+  const o = model.objective;
+  if (o.kind !== "class_value" || o.monthly_contribution <= 0) return 1;
+  return (allocation(model, params, o.monthly_contribution).get(o.asset_class as AssetClass) ?? 0) / o.monthly_contribution;
+}
+
+/** Uma leitura de quando chega, com a faixa do otimista ao pessimista. */
+function headlineTime(model: FakeModel, months: number | null, optimistic: Projection | undefined, pessimistic: Projection | undefined) {
+  if (months === null) return null;
+  const at = (p: Projection | undefined) => (p?.state === "eta" ? p.month : null);
+  return { months, date: addMonths(model.month, months), from: at(optimistic), to: at(pessimistic) };
+}
+
+type HeadlineParts = {
+  capital: number | null;
+  run: { today: number | null; nominal: number | null } | null;
+  range: EtaRange | null;
+  required: number | null;
+};
+
+/**
+ * Valor e Tempo do caminho (`headline`). Na renda, o recebido (12 meses
+ * fechados) chega à meta um ano depois da previsão, ou no `received_eta` do
+ * modelo quando a previsão de hoje já cobre a meta. Uma aproximação do
+ * brinquedo; o servidor anda o recebido pela curva (`received_reaches_along`).
+ */
+function headlineOf(model: FakeModel, parts: HeadlineParts): StrategyHeadline {
+  const o = model.objective;
+  const income = o.kind === "monthly_income";
+  const today = headlineTime(model, parts.run?.today ?? null, parts.range?.optimistic.today, parts.range?.pessimistic.today);
+  const nominal = headlineTime(model, parts.run?.nominal ?? null, parts.range?.optimistic.nominal, parts.range?.pessimistic.nominal);
+  const time = today && nominal ? { today, nominal } : null;
+  let basis: StrategyHeadline["basis"] = "value";
+  if (income) basis = o.income_mode === "floor" ? "floor" : "average";
+  return {
+    basis,
+    capital: parts.capital,
+    monthly: o.monthly_contribution,
+    time,
+    received: income ? receivedOf(model, today?.months ?? null) : null,
+    contributed: time ? cents(o.monthly_contribution * time.today.months) : null,
+    deadline_monthly: parts.required,
+  };
+}
+
+function receivedOf(model: FakeModel, forecast: number | null): { months: number; date: string } | null {
+  const known = model.objective.received_eta?.month;
+  const months = known ? monthsBetween(model.month, known) : null;
+  if (months !== null && months > 0 && (forecast === null || forecast <= 0)) return { months, date: addMonths(model.month, months) };
+  if (forecast === null) return null;
+  const lagged = Math.max(1, forecast + 12);
+  return { months: lagged, date: addMonths(model.month, lagged) };
 }
 
 const hasMark = (a: FakeAsset, code: YieldMark["code"]) => a.marks?.some((m) => m.code === code) ?? false;
@@ -524,14 +596,19 @@ function buyOf(a: FakeAsset, assetClass: AssetClass, ids: string[]): StrategyBuy
   };
 }
 
+/** Não paga provento (`payer()` do servidor): parou ou nunca pagou. O que paga há menos de um ano paga. */
+const notPaying = (a: FakeAsset) => hasMark(a, "stopped") || hasMark(a, "never_paid");
+
 function buysOf(model: FakeModel, entries: StrategyEntry[]): StrategyBuy[] {
+  const income = model.objective.kind === "monthly_income";
   const out: StrategyBuy[] = [];
   for (const c of model.classes) {
     const ids = entries.filter((e) => e.gap === null && e.receiving_classes.includes(c.asset_class)).map((e) => e.id);
     for (const a of c.assets) {
       // O servidor lista quem tem rendimento (quem nunca pagou e quem paga há menos de um ano também) e quem algum caminho compra.
       if (!youngOrNever(a) && (!c.yield || ids.length === 0)) continue;
-      out.push(buyOf(a, c.asset_class, ids));
+      // Objetivo de renda: quem não paga provento sai dos caminhos (decisão do dono 3); continua listado, com zero.
+      out.push(buyOf(a, c.asset_class, income && notPaying(a) ? [] : ids));
     }
   }
   return out;

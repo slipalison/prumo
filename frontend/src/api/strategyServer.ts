@@ -1,7 +1,7 @@
 import type { AssetClass } from "./types";
 import type { IncomeMode, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { WireBasket } from "./basketWire";
-import type { GoalVerdict, StoredStrategy, StrategyCurvePoint, StrategySensitivityRow } from "./strategyTypes";
+import type { GoalVerdict, HeadlineBasis, StoredStrategy, StrategyCurvePoint, StrategySensitivityRow } from "./strategyTypes";
 
 /*
  * A resposta de `GET /objectives/{id}/strategies` como o servidor a manda
@@ -93,6 +93,22 @@ export type ServerRequired = { today: ServerRequiredEntry; nominal: ServerRequir
 
 export type ServerBuy = { asset_id: string; symbol: string; asset_class: AssetClass; value_once: number; value_path: number };
 
+/** Dinheiro no fio: o servidor manda número (`decimal_out`); o exemplo do contrato, texto. A tela aceita os dois. */
+export type ServerMoney = number | string;
+
+export type ServerHeadlineTime = { months: number; date: string; from?: string | null; to?: string | null };
+
+/** `headline` (brief 2026-12-09, contrato de Valor e Tempo). */
+export type ServerHeadline = {
+  basis: HeadlineBasis;
+  capital: ServerMoney | null;
+  monthly: ServerMoney;
+  time: { today: ServerHeadlineTime; nominal: ServerHeadlineTime } | null;
+  received: { months: number; date: string } | null;
+  contributed: ServerMoney | null;
+  deadline_monthly: ServerMoney | null;
+};
+
 export type ServerStrategyEntry = ServerStrategy & {
   custom: boolean;
   chosen: boolean;
@@ -118,6 +134,8 @@ export type ServerStrategyEntry = ServerStrategy & {
   notices: unknown[];
   /** Só na cesta (frente H): os membros por classe (contrato da H-back); `null` nos outros. */
   basket?: WireBasket | null;
+  /** Valor e Tempo do caminho; ausente no servidor de antes, `null` sem objetivo. */
+  headline?: ServerHeadline | null;
 };
 
 export type ServerMark = {

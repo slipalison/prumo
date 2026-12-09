@@ -56,7 +56,7 @@ describe("Estratégias › A cesta, a régua inteira", () => {
     const { user } = await openStrategies();
     expect(await screen.findByText("10 membros em 2 classes; 8 estão fora da sua carteira e ficam para estudar.")).toBeInTheDocument();
     const stocks = await classPanel(/^5 de 13 ativos de Ações Nacionais entram na cesta/);
-    expect(stocks).toHaveTextContent("Membros: DELT3 · BOVX11 · FORT3 · ITSA4 (na carteira) · ALFA4");
+    expect(stocks).toHaveTextContent("Membros: DELT3 · FORT3 · ITSA4 (na carteira) · ALFA4 · GAMA11");
     // Os 4 membros de fora levam o aviso inteiro, cada um com Estudar.
     const notices = within(stocks).getAllByText(OUTSIDE);
     expect(notices).toHaveLength(4);

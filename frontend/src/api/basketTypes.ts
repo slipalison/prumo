@@ -40,7 +40,9 @@ export type BasketExclusion =
   | "low_liquidity"
   | "judicial_recovery"
   | "stopped"
-  | "insufficient_history";
+  | "insufficient_history"
+  /** Objetivo de renda: sem dado de provento para dizer se paga (`payer` = `unknown`). */
+  | "no_income_data";
 
 /** Por que um papel elegível ficou de fora na diversificação (§ 4.3.4, passo 4). */
 export type BasketSkip =
@@ -65,6 +67,19 @@ export type BasketSettings = {
   /** No máximo quantos por subsetor (ações) ou por tipo e segmento (FIIs), 1 a 10. */
   max_per_segment: number;
 };
+
+/**
+ * Se o papel paga proventos, pela regra única do servidor (`payer()` no
+ * domínio): `pays` pagou nos 12 meses fechados; `young` paga há menos de um
+ * ano; `stopped` já pagou e parou; `never_paid` nunca pagou; `unknown` não dá
+ * para dizer (provento não lido, sem fonte). Só `pays` e `young` pagam.
+ */
+export type CandidatePayer = "pays" | "young" | "stopped" | "never_paid" | "unknown";
+
+/** Os de quem paga, na leitura da tela (o servidor classifica; a tela só agrupa). */
+export function paysIncome(payer: CandidatePayer | null): boolean {
+  return payer === "pays" || payer === "young";
+}
 
 /** Uma linha da régua de uma classe (`GET /strategies/candidates`). */
 export type Candidate = CriteriaCounts & {
@@ -110,6 +125,24 @@ export type Candidate = CriteriaCounts & {
   excluded_reason: BasketExclusion | null;
   skipped: BasketSkip | null;
   reading: CriteriaReading;
+  /** Se paga proventos (`null`: o servidor ainda não manda). */
+  payer: CandidatePayer | null;
+};
+
+/**
+ * As contagens da classe inteira, sem filtro nenhum (`facets`): os chips e a
+ * frase de quantos ficaram fora continuam exatos com a página de 50.
+ */
+export type BasketFacets = {
+  total: number;
+  members: number;
+  in_portfolio: number;
+  /** Com questionário calculável e nenhum Não. */
+  without_no: number;
+  /** Que pagam proventos (`pays` ou `young`). */
+  paying: number;
+  /** Quantos ficaram fora da cesta por motivo (`excluded_reason`). */
+  reasons: Array<{ key: string; count: number }>;
 };
 
 /** A régua inteira de uma classe. */
@@ -121,12 +154,43 @@ export type CandidatesPage = {
   total: number;
   /** Quantos entraram na cesta. */
   members: number;
+  /** Quantas linhas passam nos filtros, antes da página (sem filtro, `total`). */
+  matched: number;
+  /** As contagens da classe inteira (`null`: o servidor ainda não manda). */
+  facets: BasketFacets | null;
   page: number;
   page_size: number;
   /** O dia dos preços e das respostas (`AAAA-MM-DD`). */
   as_of: string | null;
   rows: Candidate[];
 };
+
+/** Respostas: todas, ou só quem tem questionário calculável e nenhum Não (membros e carteira ficam sempre). */
+export type RulerAnswers = "all" | "without_no";
+/** Proventos: todos, ou só quem paga (sem exceção). */
+export type RulerPayer = "all" | "paying";
+/** Carteira: todos, só os da carteira, ou só os de fora. */
+export type RulerHolding = "all" | "in" | "out";
+/** Situação: todos, só os membros da cesta, ou só os de fora da cesta. */
+export type RulerStatus = "all" | "members" | "excluded";
+/** A ordem: a da regra da cesta, ou a do ticker. */
+export type RulerOrder = "rule" | "symbol";
+
+/** Os filtros da régua (`GET /strategies/candidates`): combinam com E, no servidor. */
+export type RulerFilter = {
+  answers: RulerAnswers;
+  payer: RulerPayer;
+  holding: RulerHolding;
+  status: RulerStatus;
+  /** Um motivo de fora (`excluded_reason`), como os chips. */
+  reason: string | null;
+  /** Ticker ou nome, sem diferenciar maiúscula. */
+  q: string;
+  order: RulerOrder;
+};
+
+/** Sem filtro nenhum: a régua inteira, na ordem da regra (o que o cliente antigo recebe). */
+export const OPEN_FILTER: RulerFilter = { answers: "all", payer: "all", holding: "all", status: "all", reason: null, q: "", order: "rule" };
 
 /**
  * Um membro da cesta de fora da carteira (`study` do `POST /plans`): sem valor
