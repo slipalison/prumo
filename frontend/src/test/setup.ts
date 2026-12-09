@@ -11,6 +11,7 @@ import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
 import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
+import { VisibleIntersectionObserver } from "./intersection";
 import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
@@ -30,6 +31,9 @@ vi.mock("canvas-confetti", () => ({ default: vi.fn(() => null) }));
 // O happy-dom não fala SSE, e o msw não intercepta `EventSource`: o stream da
 // carteira é este falso, dirigido pelo teste.
 vi.stubGlobal("EventSource", FakeEventSource);
+
+// As seções que montam perto da tela montam logo (test/intersection.ts).
+vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 
