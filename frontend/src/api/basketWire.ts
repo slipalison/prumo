@@ -1,5 +1,5 @@
 import type { Evidence, EvidenceReason } from "./autoAnswersTypes";
-import type { BasketExclusion, BasketSettings, CriteriaMarket, CriteriaReading, OffClass } from "./basketTypes";
+import type { BasketExclusion, BasketFacets, BasketSettings, CandidatePayer, CriteriaMarket, CriteriaReading, OffClass } from "./basketTypes";
 import type { YieldMark } from "./strategyTypes";
 import type { AssetClass } from "./types";
 
@@ -73,7 +73,12 @@ export type WireCandidate = WireRowYield & {
   weight_percent: number | null;
   /** O estado da leitura da SEC (`study_list::{company_status, etf_status}`); ausente = pronta. */
   reading?: CriteriaReading;
+  /** Se paga proventos (`payer()` do domínio); ausente no servidor de antes. */
+  payer?: CandidatePayer;
 };
+
+/** `facets`: as contagens da classe inteira, sem filtro. */
+export type WireFacets = BasketFacets;
 
 export type WireCandidatesPage = {
   asset_class: AssetClass;
@@ -89,6 +94,9 @@ export type WireCandidatesPage = {
   eligible: number;
   excluded: number;
   incomplete: boolean;
+  /** Linhas depois dos filtros, antes da página; ausente no servidor de antes. */
+  matched?: number;
+  facets?: WireFacets;
   page: number;
   page_size: number;
   rows: WireCandidate[];

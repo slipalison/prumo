@@ -1,39 +1,11 @@
 /*
- * Visão 7 de Estratégias, "A cesta, a régua inteira" (telas-f2-h § 1.2). A
- * régua, a célula e o aviso fixo vêm de features/market/criteriaScale.css.
- * Nada aqui marca posição: o membro da cesta se diz pela palavra "na cesta"
- * e por um fio à esquerda da linha (forma, nunca só cor).
+ * A cesta pelos seus critérios: a regra, "Para estudar" no Aportar e a página
+ * Planejar › Cesta (a régua inteira saiu de Estratégias em 2026-12-09). A
+ * régua de traços, a célula e o aviso fixo vêm de
+ * features/market/criteriaScale.css. Nada aqui marca posição: o membro da
+ * cesta se diz pela palavra "Na cesta" e por um fio à esquerda da linha
+ * (forma, nunca só cor).
  */
-
-.basket {
-  display: grid;
-  gap: var(--gap-grid);
-  min-width: 0;
-  scroll-margin-top: var(--space-6);
-}
-
-.basket:focus {
-  outline: none;
-}
-
-.basket__head {
-  display: grid;
-  gap: var(--space-1);
-  padding-top: var(--space-4);
-}
-
-.basket__title {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.basket__summary {
-  max-width: 72ch;
-  margin: 0;
-  color: var(--text-muted);
-}
 
 /* ---- A regra da cesta ---- */
 
@@ -92,43 +64,7 @@
   font-size: var(--text-xs);
 }
 
-/* ---- Painel de uma classe ---- */
-
-.basket-panel .panel__body {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.basket-members {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.basket-members__label {
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.basket-reasons {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.basket-reasons__title {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.basket-reasons__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+/* ---- Os motivos de fora (página Cesta) ---- */
 
 /* Cada motivo é um filtro: a contagem em tinta cheia, o nome atenuado.
    Ligado, a superfície sobe um passo (elevação por tom, sem cor de destaque). */
@@ -160,9 +96,11 @@
   transform: scale(0.97);
 }
 
+/* O "escolhido" fala igual ao chip e ao Segmented (design-engineer § 4). */
 .basket-reason[aria-pressed="true"] {
   border-color: var(--border-strong);
-  background: var(--surface-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
   color: var(--text);
 }
 
@@ -177,32 +115,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.basket-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-4);
-  align-items: flex-end;
-  justify-content: space-between;
-}
-
-.basket-tools__search {
-  flex: 1 1 16rem;
-  max-width: 24rem;
-}
-
-.basket-showing {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-/* ---- Tabela ---- */
-
-.basket-asset {
-  display: grid;
-  gap: 2px;
-  min-width: 10rem;
-}
+/* ---- O ativo em "Para estudar" ---- */
 
 .basket-asset__symbol {
   color: var(--text);
@@ -216,56 +129,10 @@
 }
 
 .basket-asset__name,
-.basket-asset__meta,
-.basket-muted {
+.basket-asset__meta {
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: 400;
-}
-
-.basket-two {
-  display: inline-grid;
-  justify-items: end;
-  gap: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.basket-state {
-  display: grid;
-  gap: 2px;
-  justify-items: start;
-  min-width: 9rem;
-  font-size: var(--text-sm);
-}
-
-.basket-state__in {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.basket-state__text {
-  color: var(--text-muted);
-}
-
-/* O membro: um fio de 2 px na borda de dentro da primeira célula (forma, além
-   da palavra "na cesta"). Neutro, como a régua. */
-.basket-table .basket-row.is-member > :first-child {
-  box-shadow: inset 2px 0 0 var(--text-muted);
-}
-
-.basket-table .data-table__detail td {
-  padding-top: 0;
-}
-
-/* No cartão do celular, a palavra já basta e o fio iria para o topo do cartão. */
-@media (max-width: 959px) {
-  .basket-table .basket-row.is-member > :first-child {
-    box-shadow: none;
-  }
-
-  .basket-two {
-    justify-items: start;
-  }
 }
 
 /* ---- "Para estudar" no Aportar ---- */
@@ -324,38 +191,572 @@
   font-size: var(--text-sm);
 }
 
-.basket-nowrap {
+
+/* ================= Página Cesta (brief de 2026-12-09) =================
+ * A régua saiu de Estratégias: membros e regra no alto, a régua de uma classe
+ * por vez embaixo, com filtros, cabeçalho preso e paginação nomeada de 50.
+ * Linha de 40 px (44 com ponteiro grosso): o detalhe de leitura única vai no
+ * `title` do selo e no leitor de tela; os rótulos repetidos sobem para o
+ * cabeçalho (design-engineer § 3). */
+
+.basket-members-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.basket-members-list__row {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+}
+
+.basket-members-list dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.basket-members-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 560px) {
+  .basket-members-list__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ruler-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  scroll-margin-top: var(--space-6);
+}
+
+.ruler-section__head {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+}
+
+.ruler-section__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.ruler-section__count {
+  margin: 0;
+  font-weight: 650;
+}
+
+/* O seletor de classe: o ponto da cor da classe, o nome e "61 de 458" (o
+   primeiro número segue o filtro). Quebra linha em vez de rolar de lado. */
+.ruler-classes {
+  flex-wrap: wrap;
+  justify-self: start;
+  max-width: 100%;
+}
+
+.ruler-class {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ruler-class__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--class-color, var(--text-muted));
+}
+
+.ruler-class__count {
+  color: var(--text-subtle);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Barra de filtros: busca, chips com contagem e a ordem à direita ---- */
+
+.ruler-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.ruler-search {
+  position: relative;
+  flex: 1 1 14rem;
+  max-width: 20rem;
+}
+
+.ruler-search__icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--text-subtle);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.ruler-search__input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--space-3) 0 38px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.ruler-search__input:hover {
+  border-color: var(--border-strong);
+}
+
+.ruler-search__input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ruler-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 32 px à vista e 44 de alvo (o pseudo-elemento cobre o resto). */
+.ruler-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
+}
+
+.ruler-chip::after {
+  position: absolute;
+  inset: -6px 0;
+  content: "";
+}
+
+.ruler-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.ruler-chip:active {
+  transform: scale(0.97);
+}
+
+.ruler-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Ligado: a superfície "escolhida" do Segmented, a borda forte e o ✓ (a forma, além da cor). */
+.ruler-chip[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+}
+
+.ruler-chip__count {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-order {
+  margin-left: auto;
+}
+
+.ruler-income {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- A frase de quantos ficaram fora e os motivos, um degrau abaixo ---- */
+
+.ruler-status-block {
+  display: grid;
+  gap: 2px;
+}
+
+.ruler-status-line {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.ruler-status-line__number {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-always {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.ruler-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ruler-reasons__label {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.ruler-reasons__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ruler-reason {
+  min-height: 28px;
+  font-size: var(--text-xs);
+}
+
+/* ---- A tabela de 40 px ---- */
+
+/* Cabeçalho preso ao rolar a página: só onde a tabela é tabela (empilhada não
+   tem cabeçalho). A superfície opaca e o desfoque só existem porque as linhas
+   passam por baixo. */
+@container (min-width: 561px) {
+  .ruler-table:not([data-scrolls]) thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}
+
+@media (max-width: 959px) {
+  .ruler-table:not([data-scrolls]) thead {
+    top: var(--sticky-top-mobile);
+  }
+}
+
+/* Os nomes longos ("Rendimento média · 12 meses") quebram em até duas linhas: a coluna fica da largura do número. */
+.ruler-table thead th {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  white-space: normal;
+  line-height: 1.25;
+  background: color-mix(in srgb, var(--surface-strong) 92%, transparent);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+  backdrop-filter: blur(8px);
+}
+
+/* Larga demais (rola de lado): o ativo fica preso à esquerda. */
+.ruler-table[data-scrolls] th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface-popover);
+}
+
+/* Oito colunas em 1.440 px sem rolar de lado: o respiro entre colunas desce um degrau. */
+.ruler-table th,
+.ruler-table td {
+  padding-inline: var(--space-2);
+}
+
+.ruler-table tbody td,
+.ruler-table tbody th {
+  padding-top: 0;
+  padding-bottom: 0;
   white-space: nowrap;
 }
 
-/* Empilhada (até 560 px): uma linha por número, o nome da coluna à esquerda e
-   o valor à direita (o padrão das tabelas "e se"); na grade de duas colunas o
-   rótulo "Respostas e aderência" quebrava palavra por palavra. */
+@media (pointer: coarse) {
+  .ruler-table tbody td,
+  .ruler-table tbody th {
+    height: var(--touch);
+  }
+}
+
+/* O membro: o fio de 2 px à esquerda e o selo "Na cesta" (forma e palavra). */
+.ruler-table .ruler-row.is-member > :first-child {
+  box-shadow: inset 2px 0 0 var(--text-muted);
+}
+
+.ruler-asset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 22rem;
+}
+
+.ruler-asset__symbol {
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.ruler-asset__symbol:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ruler-asset__name {
+  min-width: 0;
+  max-width: 7.5rem;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ruler-pill {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ruler-pill--no {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.ruler-pill--warn {
+  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
+  color: var(--text);
+}
+
+.ruler-answers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ruler-answers:hover {
+  background: var(--surface-hover);
+}
+
+.ruler-answers:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ruler-answers .ruler {
+  min-width: 4.6rem;
+}
+
+.ruler-answers__no {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-answers__no.is-zero {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.ruler-adherence__value {
+  font-weight: 600;
+}
+
+.ruler-muted {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.ruler-nowrap {
+  white-space: nowrap;
+}
+
+.ruler-marks {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.ruler-mark {
+  white-space: nowrap;
+}
+
+.ruler-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* O estado na cesta: a palavra e a borda dizem (cheia, contorno, tracejada); a cor nunca vai sozinha. */
+.ruler-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ruler-status--in {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.ruler-status--out {
+  border-style: dashed;
+}
+
+/* "51–100 de 103 · Anterior · Próxima". */
+.ruler-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ruler-pager__range {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-pager .btn {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  font-size: var(--text-sm);
+}
+
+/* Empilhada (celular): quatro linhas curtas por ativo, em duas colunas: o
+   ativo e o estado; a régua e a aderência; a nota e o rendimento; a liquidez e
+   as marcas. O nome da coluna vai antes do valor, pequeno (a régua de traços
+   com "1 não" se explica sozinha). */
 @container (max-width: 560px) {
-  .basket-table.data-table--stack tbody tr {
-    grid-template-columns: minmax(0, 1fr);
+  .ruler-table.data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "asset state"
+      "answers adherence"
+      "full yield"
+      "liquidity marks";
+    gap: 4px var(--space-3);
+    align-items: center;
   }
 
-  .basket-table.data-table--stack td[data-label] {
+  .ruler-table.data-table--stack tbody th {
+    grid-area: asset;
+    grid-column: auto;
+  }
+
+  .ruler-table.data-table--stack tbody td {
     display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-1);
     align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    text-align: right;
+    min-width: 0;
+    font-size: var(--text-sm);
   }
 
-  .basket-table.data-table--stack td[data-label]::before {
-    flex: 0 0 auto;
-    max-width: 45%;
-    text-align: left;
+  .ruler-table.data-table--stack tbody td:nth-child(2) {
+    grid-area: answers;
   }
 
-  .basket-table.data-table--stack .criteria-cell {
-    justify-items: end;
-    text-align: right;
+  .ruler-table.data-table--stack tbody td:nth-child(2)::before {
+    content: none;
   }
 
-  .basket-table.data-table--stack .criteria-cell__counts {
+  .ruler-table.data-table--stack tbody td:nth-child(3) {
+    grid-area: adherence;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(4) {
+    grid-area: full;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(5) {
+    grid-area: yield;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(6) {
+    grid-area: liquidity;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(7) {
+    grid-area: marks;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(8) {
+    grid-area: state;
     justify-content: flex-end;
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(8)::before {
+    content: none;
+  }
+
+  .ruler-table .ruler-row.is-member > :first-child {
+    box-shadow: none;
+  }
+
+  .ruler-asset {
+    flex-wrap: wrap;
+    max-width: none;
+  }
+
+  .ruler-asset__name {
+    max-width: 9rem;
   }
 }

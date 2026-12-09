@@ -190,6 +190,7 @@ describe("Calculadoras (Planejar)", () => {
     expect(within(pages).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Objetivos",
       "Estratégias",
+      "Cesta",
       "Juros compostos",
       "Reserva de emergência",
       "Renda com proventos",

@@ -13,7 +13,9 @@ import { formatPercent, joinNames } from "../../lib/format";
 import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
-import { BASKET_ANCHOR, boardClassesLine, boardOutsideLine } from "./basketStory";
+import { boardClassesLine, boardOutsideLine } from "./basketStory";
+import { basketPageHref } from "./rulerStory";
+import { ValueTimeStrip } from "./ValueTimeStrip";
 
 /** A seção do sob medida: a âncora é um botão (o hash é a rota da tela). */
 const MIX_ANCHOR = "estrategias-mix";
@@ -175,9 +177,9 @@ function useColumns(data: StrategiesResponse): Column[] {
     ...(floor ? [capitalFloor, capitalAverage] : [capitalAverage, capitalFloor]),
     {
       key: "eta",
-      label: `Prazo com ${money.brl(data.monthly_contribution)} por mês (hoje · época)`,
+      label: "Prazo com o aporte de hoje (hoje · época)",
       pair: true,
-      header: `Prazo com ${money.brl(data.monthly_contribution)} por mês (hoje · época)`,
+      header: "Prazo com o aporte de hoje (hoje · época)",
       cell: (e) => ({
         top: e.eta ? etaPairText(e.eta) : dash,
         bottom: e.eta_12m ? etaPairText(e.eta_12m) : dash,
@@ -312,10 +314,11 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
     <Panel
       className="paths-board"
       title={boardTitle(data, money)}
-      subtitle={boardSubtitle(data.kind)}
+      subtitle={boardSubtitle(data, money)}
       infoLabel="De onde vêm os números do quadro"
       info={COPY.board.info}
     >
+      <ValueTimeStrip data={data} />
       <div className="paths-board__wrap">
         <table className="paths-table">
           <caption className="sr-only">Caminhos de aporte para {name}, lado a lado</caption>
@@ -350,7 +353,9 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                         onde o Aportar poria: {joinNames(entry.receiving_classes.map((c) => CLASS_META[c].label))}
                       </span>
                     )}
-                    {entry.basket && entry.basket.length > 0 && <BasketNote basket={entry.basket} />}
+                    {entry.basket && entry.basket.length > 0 && entry.params.kind === "basket" && (
+                      <BasketNote basket={entry.basket} href={basketPageHref(data.objective_id, entry.params.classes)} />
+                    )}
                     {chosen && (
                       <span className="paths-table__chosen">
                         <IconCheck width={14} height={14} aria-hidden="true" /> {COPY.board.chosenNote}
@@ -397,7 +402,7 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
                     ) : (
                       <button
                         type="button"
-                        className="btn btn--soft paths-table__choose"
+                        className="btn btn--ghost paths-table__choose"
                         onClick={() => onChoose(entry)}
                         disabled={choose.isPending}
                         aria-label={`Escolher para o Aportar: ${pathName(entry.params)}`}
@@ -420,22 +425,23 @@ export function PathsBoard({ data, mix, onMix, objectiveName: name }: Readonly<P
   );
 }
 
-/** Montar um direcionado com mais de uma classe: à vista, embaixo do quadro. */
-/** A célula do nome da cesta: os membros por classe e quantos estão fora, com a âncora da visão 7. */
-function BasketNote({ basket }: Readonly<{ basket: BasketClassMembers[] }>) {
+/** A célula do nome da cesta: os membros por classe e quantos estão fora, com o link para a página Cesta (mesmo objetivo e classes). */
+function BasketNote({ basket, href }: Readonly<{ basket: BasketClassMembers[]; href: string }>) {
   const outside = boardOutsideLine(basket);
   return (
     <>
       <span className="paths-table__note">{boardClassesLine(basket)}</span>
       <span className="paths-table__note">
         {outside}{" "}
-        <button type="button" className="link-btn" onClick={() => jumpTo(BASKET_ANCHOR)}>
-          Ver a cesta ↓
-        </button>
+        <a className="link-btn" href={href}>
+          Ver a cesta
+        </a>
       </span>
     </>
   );
 }
+
+/** Montar um direcionado com mais de uma classe: à vista, embaixo do quadro. */
 
 function MixBuilder({ classes, mix, onMix }: Readonly<{ classes: ShareClass[]; mix: StrategyClassShare[] | null; onMix: (mix: StrategyClassShare[] | null) => void }>) {
   const [draft, setDraft] = useState<StrategyClassShare[]>(mix ?? []);

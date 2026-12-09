@@ -1,3 +1,4 @@
+import type { CandidatePayer } from "./basketTypes";
 import type { IncomeMode, NoContribution, ObjectiveKind, Projection, ReceivedEta } from "./objectivesTypes";
 import type { ServerGoalEffect } from "./strategyServer";
 import type { AssetClass } from "./types";
@@ -73,8 +74,14 @@ export type RequiredNote = { already_enough: boolean; reason: NoContribution | n
 export type StrategyGap =
   /** Pela meta da carteira, sem metas por classe: não há como dividir. */
   | { code: "no_targets" }
-  /** A classe não paga proventos (Renda Fixa, Cripto): sem capital para renda. */
+  /** O dinheiro novo do caminho não rende proventos: sem capital para renda. */
   | { code: "no_yield" }
+  /**
+   * Objetivo de renda: a classe do direcionado não paga proventos (Renda Fixa
+   * sem renda por cota). No fio, `capital.reason: no_yield` com o aviso
+   * `class_blocked`/`excluded` nos `notices` do caminho.
+   */
+  | { code: "class_excluded" }
   /** Nenhum ativo avaliado na classe: nada a pôr. */
   | { code: "no_assets" }
   /** Renda todo mês: nada no caminho paga nestes meses (1 a 12). */
@@ -89,11 +96,45 @@ export type StrategyGap =
 /** A maior fatia de um ativo depois, contra o limite por ativo de Ajustes. */
 export type LargestAsset = { symbol: string; percent: number; limit_percent: number | null };
 
-/** A cesta de uma classe no caminho "Cesta pelos seus critérios": quantos membros e quantos de fora da carteira. */
-export type BasketClassMembers = { asset_class: AssetClass; members: number; outside: number };
+/**
+ * A cesta de uma classe no caminho "Cesta pelos seus critérios": quantos
+ * membros, quantos de fora da carteira e quantos ativos a régua mediu.
+ */
+export type BasketClassMembers = { asset_class: AssetClass; members: number; outside: number; total: number };
+
+/** Só as contagens de membros (o Aportar monta a linha "A cesta de hoje" sem o tamanho da régua). */
+export type BasketMemberCounts = Omit<BasketClassMembers, "total">;
 
 /** Um ponto da curva do caminho no tempo (a medida do objetivo, cenário base). */
 export type StrategyCurvePoint = { months: number; month: string; base: number; base_today: number };
+
+/** Uma leitura de quando chega: em quantos meses, em que mês e a faixa do otimista ao pessimista (`AAAA-MM`). */
+export type HeadlineTime = { months: number; date: string; from: string | null; to: string | null };
+
+/** A base do objetivo na faixa de Valor e Tempo: renda pela média, renda todo mês, ou valor. */
+export type HeadlineBasis = "average" | "floor" | "value";
+
+/**
+ * Valor e Tempo de um caminho (`headline`, decisão do dono 1, 2026-12-09):
+ * quanto falta investir à vista (`capital`) e quando chega aportando o de hoje
+ * (`time`). Na renda, o objetivo conta pelo recebido: `received` diz quando os
+ * 12 meses fechados chegam à meta. `deadline_monthly` só com prazo.
+ */
+export type StrategyHeadline = {
+  basis: HeadlineBasis;
+  /** Quanto falta investir à vista neste caminho, pela previsão; no patrimônio, igual em todos. */
+  capital: number | null;
+  /** O aporte da premissa, por mês. */
+  monthly: number;
+  /** Cenário base; `null` quando não chega no horizonte. */
+  time: { today: HeadlineTime; nominal: HeadlineTime } | null;
+  /** Só renda: quando o recebido (12 meses fechados) chega à meta neste caminho. */
+  received: { months: number; date: string } | null;
+  /** `monthly` × meses até chegar, em reais de hoje. */
+  contributed: number | null;
+  /** O aporte por mês até o prazo; só com prazo. */
+  deadline_monthly: number | null;
+};
 
 export type StrategyEntry = {
   /** Chave estável: `balanced`, `directed:br_reits`, `mix`. */
@@ -145,6 +186,8 @@ export type StrategyEntry = {
   curve: StrategyCurvePoint[];
   /** Só na cesta: os membros por classe (na ordem das classes do caminho); `null` nos outros caminhos. */
   basket: BasketClassMembers[] | null;
+  /** Valor e Tempo do caminho; `null` sem objetivo ou no servidor de antes. */
+  headline: StrategyHeadline | null;
 };
 
 /** As marcas de um ativo na conta do rendimento (proposta § 3.1); o número vai em `value` quando a frase o cita. */
@@ -192,6 +235,8 @@ export type StrategyBuy = {
   yield_percent: number | null;
   yield_12m_percent: number | null;
   marks: YieldMark[];
+  /** Se paga provento (`AssetYieldDto.payer`); `null` no servidor de antes do campo. */
+  payer: CandidatePayer | null;
 };
 
 /** Uma linha do "E se o rendimento (renda) ou a rentabilidade (patrimônio) for outro". */

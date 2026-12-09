@@ -120,6 +120,7 @@ export function candidateOf(row: WireCandidate): Candidate {
     excluded_reason: row.excluded_reason,
     skipped: skipOf(row),
     reading: row.reading ?? "ready",
+    payer: row.payer ?? null,
   };
 }
 
@@ -130,6 +131,9 @@ export function candidatesPageOf(page: WireCandidatesPage): CandidatesPage {
     settings: page.settings,
     total: page.total,
     members: page.members,
+    // O servidor de antes não filtra: tudo o que ele manda passa.
+    matched: page.matched ?? page.total,
+    facets: page.facets ?? null,
     page: page.page,
     page_size: page.page_size,
     as_of: null,
@@ -176,7 +180,7 @@ export function basketMembersOf(basket: WireBasket | null | undefined): BasketCl
   if (!basket) return null;
   return basket.classes.map((c) => {
     const members = c.members.filter((m) => m.selected);
-    return { asset_class: c.asset_class, members: members.length, outside: members.filter((m) => !m.in_portfolio).length };
+    return { asset_class: c.asset_class, members: members.length, outside: members.filter((m) => !m.in_portfolio).length, total: c.total };
   });
 }
 

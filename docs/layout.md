@@ -1730,3 +1730,46 @@ cenários `?cenario=cesta-vazia`, `cesta-carteira`, `sem-lista` e
   Adicionar à carteira em largura inteira (alvo de 44 px).
 - **Segmentado "Como este aporte entra?" a 390**: "Cesta pelos seus
   critérios" quebra em três linhas dentro da opção, sem rolagem lateral.
+
+## 28. Planejar › Estratégias e a página Cesta (frente B, 2026-12-09)
+
+O contrato está em [design.md](design.md), nas decisões de 2026-12-09 da
+frente B. O que muda no layout:
+
+- **A régua sai de Estratégias** e ganha a página **Cesta**, que mostra 50
+  linhas por página. No lugar, Estratégias fica com o painel "A cesta pelos
+  seus critérios": a cesta de hoje e um link com a contagem.
+- **Valor e Tempo** (`.vt`) vem antes do quadro, numa tabela de layout fixo:
+  nome 26%, Valor 28%, Tempo e prazo no resto. Os números usam a fonte de
+  exibição em `--text-2xl`, com barras de 8 px. Abaixo de 760 px de
+  contêiner, cada caminho empilha, e o "sem conta" do caminho que não fecha
+  fica só no motivo. No patrimônio, um par só ocupa o lugar da tabela.
+- **Tabela da régua** (`.ruler-table`): linhas de 40 px a 1440, com o
+  cabeçalho preso ao rolar a partir de 561 px de contêiner (abaixo de 960 px,
+  preso sob a barra do celular, `--sticky-top-mobile`). O nome do ativo tem
+  no máximo 7,5 rem. Até 560 px, cada linha empilha em quatro pares de
+  células: ativo e estado, respostas e aderência, nota e rendimento, liquidez
+  e marcas.
+- **Filtros** (`.ruler-filters`): a busca, os chips com contagem num
+  `fieldset` "Mostrar", a ordem e, embaixo, a frase de estado com o link que
+  desfaz. Os motivos de fora são chips numa lista. Os botões de página têm
+  40 px.
+
+Medido na demonstração (`vite --mode demo`, Chromium sem janela, Playwright
+1.65.1, `scripts/measure-layout.mjs` com as quatro telas novas), a 1440 e a
+390 px, nos temas escuro e claro, com as mesmas alturas nos dois. Rolagem
+lateral 0 em todas as telas. No teclado, todo controle da Cesta recebe o
+anel de foco, Enter e Espaço ligam e desligam os chips, e o link de
+Estratégias abre a Cesta com o objetivo e as classes.
+
+| Tela | 1440 antes | 1440 depois | 390 antes | 390 depois |
+|---|---|---|---|---|
+| Estratégias, renda (`?objetivo=g-1`) | 11.389 | 7.035 | 29.608 | 16.395 |
+| Estratégias, patrimônio (`?objetivo=o-1`) | 9.676 | 4.629 | 25.061 | 11.464 |
+| A cesta, antes dentro de Estratégias | 6.428 | — | 15.588 | — |
+| Cesta, renda (`planejar/cesta?objetivo=g-1`) | — | 3.847 | — | 11.592 |
+| Cesta, patrimônio (`planejar/cesta?objetivo=o-1`) | — | 3.833 | — | 11.759 |
+
+Alturas em px. A meta era Estratégias abaixo de 10 mil px a 1440 e no máximo
+50 linhas por página na Cesta. Estratégias com o objetivo de FIIs (valor numa
+classe) mede cerca de 5.060 px a 1440.

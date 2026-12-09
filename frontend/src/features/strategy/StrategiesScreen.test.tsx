@@ -4,17 +4,18 @@ import type { Objective } from "../../api/objectivesTypes";
 import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
+import { CANDIDATE_SEEDS, DEFAULT_SETTINGS, basketMembersOf } from "../../test/basketFake";
 import { exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
 import { deadlineHandler, fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
 import { STUDY_LABEL } from "./strategyStory";
 
 const income = () => sampleIncomeObjective({ id: "g-1" });
 
-async function openStrategies(objectives: Objective[], models: FakeModel[], options: { fail?: boolean } = {}) {
+async function openStrategies(objectives: Objective[], models: FakeModel[], options: { fail?: boolean; hash?: string } = {}) {
   const strategies = fakeStrategies(models, options);
   const fake = fakeObjectives(withDeadlines(objectives, models));
   server.use(deadlineHandler(strategies, fake), ...strategies.handlers, ...fake.handlers);
-  const rendered = renderApp("planejar/estrategias");
+  const rendered = renderApp(options.hash ?? "planejar/estrategias");
   await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
   return { ...rendered, strategies };
 }
@@ -85,7 +86,7 @@ describe("Planejar › Estratégias", () => {
       expect(await pathRow(name)).toBeInTheDocument();
     }
     // A linha que não fecha a conta fica, com o porquê escrito.
-    expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("não paga proventos: sem capital para renda")).toBeInTheDocument();
+    expect(within(await pathRow("Direcionado a Renda Fixa")).getByText("a classe não paga proventos")).toBeInTheDocument();
     // O resumo, os avisos e todas as visões com nome.
     expect(screen.getByText(/pelo recebido nos 12 meses fechados faltam R\$\s98,00 por mês; pela média de até 5 anos, os ativos de hoje pagariam R\$\s390,83 e faltariam R\$\s109,17, o que o capital dos caminhos cobre: 5 caminhos para estudar/)).toBeInTheDocument();
     const notices = screen.getByRole("list", { name: "Avisos das premissas" });
@@ -220,5 +221,110 @@ describe("Planejar › Estratégias", () => {
     expect(await screen.findByRole("heading", { name: /de capital em qualquer caminho/ })).toBeInTheDocument();
     // Sem renda, sem o mês a mês.
     expect(screen.queryByRole("heading", { name: /de 12 meses/ })).toBeNull();
+  });
+});
+
+/** A faixa de Valor e Tempo e a linha de um caminho nela. */
+async function strip() {
+  return screen.findByRole("table", { name: "Valor e Tempo de cada caminho" });
+}
+
+function stripRow(table: HTMLElement, name: string): HTMLElement {
+  return within(table).getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr") as HTMLElement;
+}
+
+const worth = () => exampleModel({ id: "o-1", kind: "net_worth", income_mode: null, target: 1_000_000, monthly_contribution: 2400 });
+
+describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-12-09)", () => {
+  it("renda: o Valor é o capital do caminho e o Tempo conta pelo recebido, com a previsão menor e com nome", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const table = await strip();
+    expect(within(table).getByRole("columnheader", { name: "Capital para a meta" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Chega pelo recebido" })).toBeInTheDocument();
+    const reits = stripRow(table, "Direcionado a FIIs");
+    expect(reits).toHaveTextContent(/R\$\s13\.645,21/);
+    expect(reits).toHaveTextContent(/pelo recebido em [a-z]{3}\/\d{4} · previsão dos ativos em [a-z]{3}\/\d{4}/);
+    // Quem não fecha fica, com o motivo no lugar dos números.
+    expect(stripRow(table, "Direcionado a Renda Fixa")).toHaveTextContent("a classe não paga proventos");
+  });
+
+  it("com prazo, o aporte por mês até ele aparece ao lado; sem prazo, a coluna some", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    expect(within(await strip()).getByRole("columnheader", { name: "Aporte por mês até dez/2028" })).toBeInTheDocument();
+  });
+
+  it("sem prazo, nenhuma coluna de aporte até o prazo", async () => {
+    await openStrategies([income()], [exampleModel({ saved_deadline: null })]);
+    expect(within(await strip()).queryByRole("columnheader", { name: /^Aporte por mês até/ })).toBeNull();
+  });
+
+  it("patrimônio: o par aparece uma vez, com o motivo escrito", async () => {
+    await openStrategies([sampleObjective({ id: "o-1" })], [worth()]);
+    const pair = await screen.findByRole("region", { name: "Valor e Tempo, iguais em todos os caminhos" });
+    expect(pair).toHaveTextContent(/Falta investirR\$\s900\.000,00/);
+    expect(pair).toHaveTextContent(/^.*Iguais nos 5 caminhos: a conta usa a rentabilidade das suas premissas \(5,10% ao ano acima da inflação\), não a dos ativos\./);
+    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
+  });
+
+  it("valor numa classe: cada caminho pede um capital, nunca \"em qualquer caminho\"", async () => {
+    const objective = sampleObjective({ id: "o-fii", kind: "class_value", asset_class: "br_reits", target: 200_000 });
+    await openStrategies([objective], [exampleModel({ id: "o-fii", kind: "class_value", income_mode: null, asset_class: "br_reits", target: 200_000, monthly_contribution: 800 })]);
+    expect(await screen.findByRole("heading", { name: /^O capital até FIIs chegar aos R\$\s200\.000,00 vai de/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/em qualquer caminho/);
+    expect(stripRow(await strip(), "Direcionado a Ações Nacionais")).toHaveTextContent("não soma a este objetivo");
+  });
+
+  it("Escolher é botão neutro: o dourado fica com o dinheiro e a ação principal", async () => {
+    await openStrategies([income()], [exampleModel()]);
+    const button = within(await pathRow("Direcionado a FIIs")).getByRole("button", { name: "Escolher para o Aportar: Direcionado a FIIs" });
+    expect(button).toHaveClass("btn--ghost");
+    expect(button).not.toHaveClass("btn--soft");
+  });
+});
+
+describe("Planejar › Estratégias › renda só com quem paga (decisão do dono 3)", () => {
+  it("quem não paga sai dos caminhos: o aviso diz, e De onde vem o rendimento agrupa com nome, contagem e ver", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const notices = await screen.findByRole("list", { name: "Avisos das premissas" });
+    expect(notices).toHaveTextContent("1 ativo não pagou nada em 12 meses e fica fora dos caminhos deste objetivo de renda: XPTO3.");
+    const yields = screen.getByRole("table", { name: /^De onde vem o rendimento de cada ativo/ });
+    expect(within(yields).queryByRole("rowheader", { name: /^XPTO3/ })).toBeNull();
+    const group = within(yields).getByRole("rowheader", { name: /^Não paga proventos, fora dos caminhos deste objetivo de renda: 1 \(XPTO3\)/ });
+    await user.click(within(group).getByRole("button", { name: "ver" }));
+    expect(within(yields).getByRole("rowheader", { name: /^XPTO3/ })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "esconder" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("no patrimônio, quem parou continua na tabela e conta zero", async () => {
+    await openStrategies([sampleObjective({ id: "o-1" })], [worth()]);
+    const notices = await screen.findByRole("list", { name: "Avisos das premissas" });
+    expect(notices).toHaveTextContent("1 ativo não pagou nada em 12 meses e conta zero: XPTO3.");
+    const yields = screen.getByRole("table", { name: /^De onde vem o rendimento de cada ativo/ });
+    expect(within(yields).getByRole("rowheader", { name: /^XPTO3/ })).toBeInTheDocument();
+  });
+});
+
+describe("Planejar › Estratégias › a cesta de hoje", () => {
+  const withBasket = (): FakeModel => ({
+    ...exampleModel(),
+    basket: (["br_stocks", "br_reits"] as const).map((c) => basketMembersOf(c, CANDIDATE_SEEDS[c], DEFAULT_SETTINGS, true)),
+  });
+
+  it("fica a cesta de hoje e o link com contagem para a régua inteira, com objetivo e classes", async () => {
+    await openStrategies([income()], [withBasket()]);
+    const today = await screen.findByRole("region", { name: "A cesta pelos seus critérios" });
+    expect(today).toHaveTextContent(/^A cesta pelos seus critériosA cesta de hoje: Ações Nacionais 5 \(1 na carteira\) · FIIs 5/);
+    const total = CANDIDATE_SEEDS.br_stocks.length + CANDIDATE_SEEDS.br_reits.length;
+    const link = within(today).getByRole("link", { name: `Ver a régua inteira: ${total} ativos em 2 classes` });
+    expect(link.getAttribute("href")).toMatch(/^#\/planejar\/cesta\?objetivo=g-1&cesta=br_stocks%3A[\d.]+%2Cbr_reits%3A[\d.]+$/);
+    // A régua não está mais aqui.
+    expect(screen.queryByRole("region", { name: "A régua inteira" })).toBeNull();
+    // A linha da cesta no quadro leva à mesma página.
+    expect(within(await pathRow("Cesta pelos seus critérios")).getByRole("link", { name: "Ver a cesta" }).getAttribute("href")).toMatch(/^#\/planejar\/cesta\?objetivo=g-1&cesta=/);
+  });
+
+  it("as classes escolhidas na página Cesta chegam pelo endereço e vão para a conta", async () => {
+    const { strategies } = await openStrategies([income()], [withBasket()], { hash: "planejar/estrategias?objetivo=g-1&cesta=br_reits:100" });
+    await waitFor(() => expect(strategies.requests.some((r) => r.url.includes("basket=br_reits"))).toBe(true));
   });
 });

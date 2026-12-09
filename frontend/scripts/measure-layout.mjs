@@ -125,6 +125,11 @@ const SCREENS = [
   { id: "ajustes-metas", path: "ajustes/metas" },
   { id: "ajustes-criterios", path: "ajustes/criterios" },
   { id: "ajustes-objetivos", path: "planejar/objetivos" },
+  // Estratégias (renda e patrimônio) e a régua da cesta, que ganhou página própria (frente B, 2026-12-09).
+  { id: "planejar-estrategias-renda", path: "planejar/estrategias?objetivo=g-1" },
+  { id: "planejar-estrategias-patrimonio", path: "planejar/estrategias?objetivo=o-1" },
+  { id: "planejar-cesta-renda", path: "planejar/cesta?objetivo=g-1" },
+  { id: "planejar-cesta-patrimonio", path: "planejar/cesta?objetivo=o-1" },
   { id: "planejar-juros-compostos", path: "planejar/juros-compostos" },
   { id: "ajustes-calc-reserva", path: "planejar/reserva-de-emergencia" },
   { id: "ajustes-calc-renda", path: "planejar/renda-com-proventos" },
