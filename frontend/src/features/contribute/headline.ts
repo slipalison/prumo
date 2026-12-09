@@ -2,7 +2,7 @@ import type { Objective } from "../../api/objectivesTypes";
 import type { RequiredNote, StrategiesResponse, StrategyEntry, StrategyGap, StrategyHeadline, StrategyParams } from "../../api/strategyTypes";
 import type { Money } from "../../lib/money";
 import { formatMonth, objectiveName } from "../../lib/objectives";
-import { deadlineLabel, deadlineText, headlineMonths, headlineRows, timeDetail, timeLabel, timeMain, valueLabel } from "../strategy/headlineStory";
+import { NO_MORE_CAPITAL, deadlineLabel, deadlineText, headlineMonths, headlineRows, timeDetail, timeLabel, timeMain, valueLabel } from "../strategy/headlineStory";
 import { gapText, sameParams } from "../strategy/strategyStory";
 
 /*
@@ -38,8 +38,6 @@ export type HeadlineStory = {
 /** No patrimônio, o capital e a data não mudam de um caminho para outro (a conta usa a rentabilidade das premissas). */
 export const SAME_IN_EVERY_PATH = "Igual em todos os caminhos: a conta usa a rentabilidade das suas premissas, não a dos ativos.";
 
-/** O capital que falta é zero: a previsão (ou o valor de hoje) já cobre a meta. */
-export const NO_MORE_CAPITAL = "Nenhum capital a mais";
 
 /** O caminho não fecha a conta: o Valor diz o motivo, e o prazo não o repete. */
 const noAccount = (source: PathHeadlineSource) => source.gap !== null || source.headline.capital === null;

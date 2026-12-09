@@ -56,7 +56,8 @@ type NoticeTarget =
   | { kind: "limit" }
   | { kind: "add"; assetClass: AssetClass }
   | { kind: "rate" | "open"; asset: Asset }
-  | { kind: "portfolio" };
+  | { kind: "portfolio" }
+  | { kind: "none" };
 
 const PORTFOLIO_TARGET: NoticeTarget = { kind: "portfolio" };
 
@@ -67,6 +68,8 @@ function assetTarget(kind: "rate" | "open", asset: Asset | undefined): NoticeTar
 
 /** A classe abaixo da meta que não recebe: o que a destrava, pelo motivo. */
 function blockedClassTarget(notice: Extract<PlanNotice, { code: "class_blocked" }>, assets: Asset[]): NoticeTarget {
+  // No objetivo de renda a classe não paga proventos: não há o que abrir, o aviso já diz o porquê.
+  if (notice.reason === "excluded") return { kind: "none" };
   if (notice.reason === "no_assets") return { kind: "add", assetClass: notice.asset_class };
   if (notice.reason === "concentration_limit") return { kind: "limit" };
   const members = assets.filter((a) => a.asset_class === notice.asset_class);
@@ -112,6 +115,8 @@ function NoticeAction({
   const target = noticeTarget(notice, assets);
 
   switch (target.kind) {
+    case "none":
+      return null;
     case "goals":
       return (
         <a className="link-btn" href="#/ajustes/metas">

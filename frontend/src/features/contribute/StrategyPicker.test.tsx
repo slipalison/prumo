@@ -185,6 +185,20 @@ describe("Aportar: Valor e Tempo do caminho escolhido", () => {
     expect(strategies.requests.every((r) => r.url.includes("/objectives/g-1/strategies"))).toBe(true);
   });
 
+  it("objetivo de renda: no direcionado, o chip da classe que não paga proventos diz isso, como em Estratégias", async () => {
+    // FICTÍCIO: no exemplo do banco falso, a Renda Fixa não tem quem pague proventos.
+    const model = exampleModel({ id: "g-1" });
+    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fakeStrategies([model]).handlers);
+    const { user } = await openCalculator();
+    await user.click(within(kinds()).getByRole("button", { name: "Direcionado" }));
+    expect(screen.getByRole("button", { name: /^Renda Fixa/ })).not.toHaveTextContent("não paga proventos");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
+    // O objetivo traz o caminho guardado dele; volta ao direcionado para ver as classes.
+    if (!screen.queryByRole("button", { name: /^Renda Fixa/ })) await user.click(within(kinds()).getByRole("button", { name: "Direcionado" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Renda Fixa/ })).toHaveTextContent("não paga proventos"));
+    expect(screen.getByRole("button", { name: /^FIIs/ })).not.toHaveTextContent("não paga proventos");
+  });
+
   it("sem objetivo escolhido, o lugar do Valor e Tempo diz por que está vazio (revisão do designer, P8)", async () => {
     const model = exampleModel({ id: "g-1" });
     server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers, ...fakeStrategies([model]).handlers);

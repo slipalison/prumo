@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContributionStrategy, GoalEffect, ObjectiveEffect } from "../../api/strategyTypes";
+import type { ContributionStrategy, GoalEffect } from "../../api/strategyTypes";
 import type { Contribution } from "../../api/types";
 import { createMoney, MASK_BRL } from "../../lib/money";
 import { ADVICE } from "../../test/riskPages";
@@ -20,7 +20,6 @@ import {
   defaultShares,
   directedLine,
   distanceText,
-  effectLines,
   etaPairText,
   etaParts,
   formatDistance,
@@ -31,7 +30,6 @@ import {
   notPayingClasses,
   pageSummary,
   pathName,
-  receivedLine,
   planGoalTitle,
   registeredLine,
   sameParams,
@@ -198,67 +196,6 @@ describe("meta prevista e ainda não recebida (decisão do dono, 2026-12-04)", (
       "1 ativo paga há menos de 1 ano: sem média, entra pelo que pagou nos 12 meses: NOVO11.",
     ]);
     expect(yieldsTitle(data.buys)).toMatch(/ACUM11 não pagou proventos no histórico e conta zero/);
-  });
-});
-
-describe("Seus objetivos no Aportar: a renda é previsão até o recebido chegar", () => {
-  const reached = { state: "reached" as const, months: null, month: null, ceiling: null };
-  const eta = (month: string) => ({ state: "eta" as const, months: 6, month, ceiling: null });
-  const income = (overrides: Partial<ObjectiveEffect> = {}): ObjectiveEffect => ({
-    objective_id: "g-1",
-    kind: "monthly_income",
-    income_mode: "average",
-    asset_class: null,
-    target: 7000,
-    before: 7600,
-    after: 7612,
-    missing_after: 0,
-    before_12m: 6750,
-    after_12m: 6760,
-    projection_before: { today: reached, nominal: reached },
-    projection_after: { today: reached, nominal: reached },
-    ...overrides,
-  });
-
-  it("a primeira frase da renda é o recebido, com quanto falta, e o aporte não muda esse número", () => {
-    const base = { income_mode: "average" as const, income_received_closed: 6500, missing: 500, percent: 92.86, target: 7000 };
-    expect(nb(receivedLine(base, money))).toBe(
-      nb("Pelo recebido nos 12 meses fechados, R$ 6.500,00 de R$ 7.000,00 por mês (92,9%): faltam R$ 500,00; este aporte entra no recebido quando os ativos comprados pagarem."),
-    );
-    expect(nb(receivedLine({ ...base, income_mode: "floor", income_received_closed: 300, missing: 200, percent: 60 }, money))).toMatch(
-      /^Pelo recebido, o menor dos 12 meses fechados foi R\$\s300,00 de R\$\s7\.000,00 \(60,0%\): faltam R\$\s200,00;/,
-    );
-    expect(nb(receivedLine({ ...base, income_received_closed: null, missing: 7000, percent: 0 }, money))).toMatch(/R\$\s0,00 de R\$\s7\.000,00 por mês \(0,0%\): faltam R\$\s7\.000,00/);
-    expect(receivedLine({ ...base, income_received_closed: 7100, missing: 0, percent: 101.43 }, money)).toMatch(/: o recebido já chegou à meta\.$/);
-  });
-
-  it("previsão já acima antes do aporte: folga da previsão e que o objetivo espera o recebido", () => {
-    expect(effectLines(income(), money).map(nb)).toEqual(
-      [
-        "Pela média de até 5 anos, a renda vai de R$ 7.600,00 para R$ 7.612,00 por mês; a carteira pagaria os R$ 7.000,00 antes deste aporte, e a folga da previsão vai a R$ 612,00.",
-        "Pelos 12 meses, de R$ 6.750,00 para R$ 6.760,00.",
-        "Pela previsão, os ativos de hoje pagariam a meta antes deste aporte; o objetivo é marcado quando o recebido nos 12 meses fechados chegar lá.",
-      ].map(nb),
-    );
-  });
-
-  it("o aporte leva a previsão à meta: nunca diz que a meta é alcançada", () => {
-    const lines = effectLines(income({ before: 6900, after: 7010, projection_before: { today: eta("2027-03"), nominal: eta("2027-02") } }), money);
-    expect(lines[0]).toMatch(/com este aporte, a carteira pagaria os R\$\s7\.000,00, com folga de R\$\s10,00 na previsão\.$/);
-    expect(lines.at(-1)).toBe("Com este aporte, a previsão passa da meta; o objetivo é marcado quando o recebido nos 12 meses fechados chegar lá.");
-    for (const line of lines) expect(line).not.toMatch(/meta é alcançada|já paga|já atingiu/);
-  });
-
-  it("ainda abaixo: o que faltaria, no condicional; no todo mês, o menor mês", () => {
-    const below = income({ before: 6000, after: 6100, missing_after: 900, projection_before: { today: eta("2028-03"), nominal: eta("2028-01") }, projection_after: { today: eta("2028-01"), nominal: eta("2027-12") } });
-    expect(effectLines(below, money)[0]).toMatch(/faltariam R\$\s900,00 dos R\$\s7\.000,00\.$/);
-    const floor = effectLines({ ...below, income_mode: "floor", floor_month: 2, months_reaching_after: 4 }, money);
-    expect(floor[0]).toMatch(/^O menor mês vai de R\$\s6\.000,00 para R\$\s6\.100,00 \(fev\); faltariam R\$\s900,00 dos R\$\s7\.000,00\. 4 de 12 meses chegam à meta\.$/);
-  });
-
-  it("patrimônio continua dizendo que a meta é alcançada quando o valor chega", () => {
-    const value = income({ kind: "net_worth", income_mode: null, target: 100_000, before: 90_000, after: 101_000, projection_before: { today: eta("2027-01"), nominal: eta("2027-01") } });
-    expect(effectLines(value, money).at(-1)).toBe("Com este aporte, a meta é alcançada.");
   });
 });
 

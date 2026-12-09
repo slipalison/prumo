@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { AssetClass } from "../../api/types";
 import type { Objective } from "../../api/objectivesTypes";
 import type { StrategyClassShare, StrategyParams } from "../../api/strategyTypes";
 import { InfoTip } from "../../components/InfoTip";
@@ -34,6 +35,8 @@ type StrategyPickerProps = {
   problemId: string;
   /** Valor e Tempo do caminho na tela, pelo quadro de Estratégias; sem ele, a linha não aparece. */
   headline?: PathHeadlineSource | null;
+  /** No objetivo de renda, as classes que não pagam proventos (o chip diz isso, como em Estratégias). */
+  notPaying?: readonly AssetClass[];
 };
 
 /**
@@ -44,7 +47,7 @@ type StrategyPickerProps = {
  * classes com a fatia e a meta escritas e, com duas ou mais, a parte de cada
  * uma. Embaixo do caminho, o Valor e o Tempo dele para o objetivo.
  */
-export function StrategyPicker({ value, onChange, classes, noTargets, objectives, fromStrategies, problemId, headline }: Readonly<StrategyPickerProps>) {
+export function StrategyPicker({ value, onChange, classes, noTargets, objectives, fromStrategies, problemId, headline, notPaying = [] }: Readonly<StrategyPickerProps>) {
   const money = useMoney();
   const labelId = useId();
   const selectId = useId();
@@ -109,6 +112,7 @@ export function StrategyPicker({ value, onChange, classes, noTargets, objectives
           shares={shares}
           context="aportar"
           problemId={problemId}
+          notPaying={notPaying}
           onChange={(next) => onChange({ ...value, params: { kind: "directed", classes: next } })}
         />
       )}

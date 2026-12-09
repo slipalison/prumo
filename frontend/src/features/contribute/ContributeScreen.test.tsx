@@ -493,6 +493,24 @@ describe("avisos do plano", () => {
     expect(within(notice).getByRole("button", { name: /Dar nota ao MXRF11/ })).toBeInTheDocument();
   });
 
+  it("objetivo de renda, classe sem quem pague proventos: o aviso diz o porquê e não oferece o que abrir", async () => {
+    server.use(
+      http.post("/api/v1/plans", () =>
+        HttpResponse.json({
+          ...samplePlan(),
+          notices: [{ code: "class_blocked", asset_class: "fixed_income", amount: 1000, reason: "excluded" }],
+        }),
+      ),
+    );
+    const { user, input } = await openCalculator();
+    await user.type(input, "600000");
+    await user.click(screen.getByRole("button", { name: /Calcular/ }));
+    const result = await screen.findByRole("region", { name: "Resultado do aporte" });
+    const notice = within(result).getByText(/nenhum ativo dela paga proventos/).closest("li") as HTMLElement;
+    expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("sem nota, vários ativos: leva para a Carteira", async () => {
     server.use(http.post("/api/v1/plans", () => planWith(["MXRF11", "TRXF11"])));
     const { user, input } = await openCalculator();

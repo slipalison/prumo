@@ -41,7 +41,7 @@ import { headlineOf } from "./headline";
 import { aportarHref, choiceFromAddress, choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
 import { hashQuery } from "../../lib/route";
 import { StrategyPicker } from "./StrategyPicker";
-import { planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
+import { notPayingClasses, planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
 import { COPY } from "../strategy/strategyCopy";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000];
@@ -385,6 +385,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               fromStrategies={fromStrategies}
               problemId={pathProblemId}
               headline={headlineOf(strategies.data?.strategies, path.params)}
+              notPaying={notPayingClasses(strategies.data?.strategies)}
             />
             {cleared && plan && (
               <output className="path-picker__cleared">{COPY.picker.marksCleared}</output>
