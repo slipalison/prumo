@@ -9,8 +9,10 @@ import { Panel } from "../../components/Layout";
 import { formatPercent } from "../../lib/format";
 import { assumptionLines, formatMonth, listedName, objectiveName, projectionText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { effectLines, progressOf, receivedLine } from "../strategy/strategyStory";
+import { progressOf } from "../strategy/strategyStory";
 import { benchmarkName, effectLines as benchmarkLines, todayIso } from "./benchmarkStory";
+import { receivedPercent } from "./needStory";
+import { effectLines, receivedLine } from "./planEffectStory";
 
 /**
  * O que este aporte faz com os objetivos, abaixo do resultado do plano: o
@@ -154,14 +156,16 @@ type EffectItemProps = { effect: ObjectiveEffect; name: string; chosen: boolean;
 /**
  * Um objetivo em "Seus objetivos". Na renda, a barra e a primeira frase são
  * do recebido, o que marca o objetivo (decisão do dono, 2026-12-04); o efeito
- * do aporte, pela previsão, vem nas frases de baixo.
+ * do aporte, pela previsão, vem nas frases de baixo. A barra da renda usa a
+ * mesma fração da frase (o recebido sobre a meta), nunca o `percent` da
+ * estimativa.
  */
 function EffectItem({ effect, name, chosen, objective }: Readonly<EffectItemProps>) {
   const money = useMoney();
   const income = incomeObjective(effect, objective);
   const clamp = (value: number) => Math.min(Math.max(value, 0), 100);
-  const before = clamp(income ? income.percent : progressOf(effect, "before"));
-  const after = clamp(income ? income.percent : progressOf(effect, "after"));
+  const before = clamp(income ? receivedPercent(income) : progressOf(effect, "before"));
+  const after = clamp(income ? receivedPercent(income) : progressOf(effect, "after"));
   const lines = income ? [receivedLine(income, money), ...effectLines(effect, money)] : effectLines(effect, money);
   return (
     <li className="plan-objectives__item">

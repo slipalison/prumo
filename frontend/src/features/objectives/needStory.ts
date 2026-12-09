@@ -60,11 +60,29 @@ export function deadlineRelation(month: string, deadline: string): string | null
   return eta > limit ? `${gap} depois do seu prazo` : `${gap} antes do seu prazo`;
 }
 
+/** Na renda, a data da conta é previsão: o objetivo só é marcado com o recebido (decisão do dono, 2026-12-04). */
+export const RECEIVED_MARKS = "O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá.";
+
+/**
+ * O título de "Quando chega" na renda com a previsão abaixo da meta: a data é
+ * a da previsão pelos ativos, no condicional e com o nome, e a frase diz que o
+ * objetivo espera o recebido. Nunca "a meta chega" pela previsão (revisão do
+ * designer, C1). Sem data, a frase de sempre.
+ */
+function incomeWhenText(projection: Projection, deadline: string | null, money: Money): string {
+  if (projection.state !== "eta" || !projection.month) return baseText(projection, money, true);
+  const relation = deadline ? deadlineRelation(projection.month, deadline) : null;
+  const tail = relation ? `, ${relation}` : ` (daqui a ${formatDuration(projection.months ?? 0)})`;
+  return `Previsão dos ativos, cenário base: a renda chegaria à meta em ${formatMonth(projection.month)}${tail}. ${RECEIVED_MARKS}`;
+}
+
 /**
  * O título do bloco "Quando chega", na leitura escolhida: a data do base e,
  * com prazo, a distância até ele. Sem prazo (ou sem data), a frase de sempre.
+ * Na renda, a data é a da previsão, com o nome.
  */
 export function whenText(projection: Projection, deadline: string | null, money: Money, income: boolean): string {
+  if (income) return incomeWhenText(projection, deadline, money);
   if (projection.state === "eta" && projection.month && deadline) {
     const relation = deadlineRelation(projection.month, deadline);
     if (relation) return `Cenário base: a meta chega em ${formatMonth(projection.month)}, ${relation}.`;
@@ -205,13 +223,16 @@ function etaText(projection: Projection): string {
  * "entre abr/2037 e jan/2053", "em jun/2041" ou, quando uma ponta não chega,
  * as duas pontas por extenso.
  */
-function spanPhrase(low: Projection, high: Projection): string {
+function spanPhrase(low: Projection, high: Projection, income: boolean): string {
   if (low.state === "eta" && high.state === "eta") {
     const a = formatMonth(high.month);
     const b = formatMonth(low.month);
-    return a === b ? `chega em ${a}` : `chega entre ${a} e ${b}`;
+    const where = a === b ? `em ${a}` : `entre ${a} e ${b}`;
+    // Na renda, a data é previsão: o condicional e o nome (revisão do designer, C1).
+    return income ? `pela previsão, a renda chegaria à meta ${where}` : `a meta chega ${where}`;
   }
-  return `fica em ${etaText(high)} com a maior taxa e ${etaText(low)} com a menor`;
+  const ends = `${etaText(high)} com a maior taxa e ${etaText(low)} com a menor`;
+  return income ? `pela previsão, a data fica em ${ends}` : `a meta fica em ${ends}`;
 }
 
 /** Na renda, a conta "já na meta" é a previsão: o objetivo espera o recebido (decisão do dono, 2026-12-04). */
@@ -227,7 +248,7 @@ export function sensitivityTitle(lever: NeedResponse["sensitivity"]["lever"], ro
   if (first.eta.state === "reached" && last.eta.state === "reached") {
     return `${span}, a conta já parte acima da meta${lever === "income_yield" ? INCOME_FORECAST_TAIL : ""}.`;
   }
-  return `${span}, a meta ${spanPhrase(first.eta, last.eta)}.`;
+  return `${span}, ${spanPhrase(first.eta, last.eta, lever === "income_yield")}.`;
 }
 
 /** O nome de cada linha da tabela do aporte. */
@@ -248,7 +269,8 @@ export function contributionTitle(rows: readonly ContributionRow[], income = fal
   if (double.eta.state !== "eta") {
     return `Com o dobro do aporte de hoje, a conta ${double.eta.state === "beyond" ? "leva mais de 100 anos" : "não chega à meta"}.`;
   }
-  const lead = `Com o dobro do aporte de hoje, a meta chega em ${formatMonth(double.eta.month)}`;
+  const arrives = income ? "a previsão chegaria à meta em" : "a meta chega em";
+  const lead = `Com o dobro do aporte de hoje, ${arrives} ${formatMonth(double.eta.month)}`;
   const now = monthNumber(today.eta.month);
   const then = monthNumber(double.eta.month);
   if (today.eta.state !== "eta" || now === null || then === null || now <= then) {
@@ -311,6 +333,18 @@ function capacityIn(capacity: IncomeCapacity, floor: boolean): number {
 /** O mesmo, pelos 12 meses. */
 function capacity12In(capacity: IncomeCapacity, floor: boolean): number {
   return floor ? capacity.floor_12m : capacity.monthly_12m;
+}
+
+/**
+ * O andamento da renda pelo recebido nos 12 meses fechados, em % da meta (pode
+ * passar de 100). É a conta do número que a tela mostra ao lado: o `percent`
+ * do objetivo é o da barra da faixa, que na base "estimate" vem da previsão, e
+ * por isso não serve a uma frase sobre o recebido (revisão do designer, I10:
+ * "R$ 402,00 de R$ 500,00 (82,1%)", quando o certo é 80,4%).
+ */
+export function receivedPercent(objective: Pick<Objective, "income_received_closed" | "target">): number {
+  const received = objective.income_received_closed ?? 0;
+  return objective.target > 0 ? (received / objective.target) * 100 : 0;
 }
 
 /** A estimativa cobre a meta, mas o recebido ainda não: o caso em que as duas leituras precisam vir juntas. */

@@ -152,7 +152,7 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
   const rateLabel = lever === "real_return" ? "Rentabilidade real ao ano" : "Rendimento do dinheiro novo ao ano";
 
   const rateColumns = rateColumnsOf({ rateLabel, income, deadline, contribution, money });
-  const contributionColumns = contributionColumnsOf(money);
+  const contributionColumns = contributionColumnsOf(money, income);
 
   return (
     <div className="objective-band__tables">
@@ -235,15 +235,16 @@ function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: Rat
   }
   columns.push({
     key: "eta",
-    label: income ? "Chega com o aporte de hoje" : `Chega com ${contribution} por mês`,
+    // Na renda, a data é previsão: a coluna diz (revisão do designer, C1).
+    label: income ? "Previsão com o aporte de hoje" : `Chega com ${contribution} por mês`,
     align: "end",
     cell: (row) => <Bold on={row.premise}>{shortDate(row.eta)}</Bold>,
   });
   return columns;
 }
 
-/** As colunas da tabela "se o aporte for outro". */
-function contributionColumnsOf(money: TablesProps["money"]): DataColumn<ContributionRow>[] {
+/** As colunas da tabela "se o aporte for outro"; na renda, a data é a da previsão, com o nome. */
+function contributionColumnsOf(money: TablesProps["money"], income: boolean): DataColumn<ContributionRow>[] {
   return [
     {
       key: "amount",
@@ -254,7 +255,7 @@ function contributionColumnsOf(money: TablesProps["money"]): DataColumn<Contribu
         return row.factor === 1 ? <strong>{text}</strong> : text;
       },
     },
-    { key: "eta", label: "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
+    { key: "eta", label: income ? "Previsão (base)" : "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
   ];
 }
 

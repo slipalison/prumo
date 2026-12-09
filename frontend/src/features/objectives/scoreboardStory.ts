@@ -4,7 +4,7 @@ import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { formatMonth, shortDate, targetText } from "../../lib/objectives";
 import { benchmarkSummary, indexLabel, mainWindow, objectiveTarget, verdictWord, windowLabel, windowPhrase } from "./benchmarkStory";
-import { deadlineRelation, forecastAhead, pageSummary, requiredValue } from "./needStory";
+import { deadlineRelation, forecastAhead, pageSummary, receivedPercent, requiredValue } from "./needStory";
 
 /*
  * O placar de Objetivos (frente C, 2026-12-09): uma linha por objetivo em
@@ -15,6 +15,14 @@ import { deadlineRelation, forecastAhead, pageSummary, requiredValue } from "./n
  * a previsão aparece com o nome, e nada diz que a meta chegou antes de o
  * recebido chegar.
  */
+
+/**
+ * O subtítulo do placar. Na renda, quanto falta e o andamento saem do
+ * recebido; o recebido só tem data quando a previsão já cobre a meta. Antes
+ * disso, "Quando chega" mostra a previsão com o nome (revisão do designer, I9).
+ */
+export const SCOREBOARD_SUBTITLE =
+  "Uma linha por objetivo em andamento. Na renda, quanto falta e o andamento saem do recebido; quando chega mostra a previsão, com o nome, até o recebido ter data. Tocar no nome leva até a faixa dele.";
 
 /** Uma célula do placar: o número e, embaixo, a base dele. */
 export type ScoreCell = { figure: string; note: string | null };
@@ -57,26 +65,37 @@ export function scoreMissing(objective: Objective, money: Money): ScoreCell {
 /** O andamento: a fração da meta; na renda, a do recebido, mesmo quando a faixa mostra a estimativa. */
 export function scoreProgress(objective: Objective): ScoreProgress {
   if (objective.kind !== "monthly_income") return { percent: objective.percent, text: formatPercent(objective.percent, 1), note: null };
-  const received = objective.income_received_closed ?? 0;
-  const percent = objective.target > 0 ? (received / objective.target) * 100 : 0;
+  const percent = receivedPercent(objective);
   return { percent, text: formatPercent(percent, 1), note: "pelo recebido" };
 }
 
 /** A data do cenário base, em reais de hoje, e a distância até o prazo quando há. */
-function projectionCell(projection: Projection, deadline: string | null, lead: string): ScoreCell {
+function projectionCell(projection: Projection, deadline: string | null): ScoreCell {
   const relation = projection.state === "eta" && projection.month && deadline ? deadlineRelation(projection.month, deadline) : null;
-  return { figure: shortDate(projection), note: relation ? `${lead}, ${relation}` : `${lead}, em reais de hoje` };
+  return { figure: shortDate(projection), note: relation ? `cenário base, ${relation}` : "cenário base, em reais de hoje" };
+}
+
+/**
+ * Na renda com a previsão abaixo da meta, o recebido ainda não tem data: a
+ * célula mostra a previsão com o nome no próprio número ("Previsão: dez/2027")
+ * e diz que o recebido chega depois (revisão do designer, I9). A data nunca
+ * aparece sozinha, como se fosse a chegada da meta.
+ */
+function forecastCell(projection: Projection, deadline: string | null): ScoreCell {
+  const relation = projection.state === "eta" && projection.month && deadline ? deadlineRelation(projection.month, deadline) : null;
+  const lead = relation ? `pelos ativos, ${relation}` : "pelos ativos";
+  return { figure: `Previsão: ${shortDate(projection)}`, note: `${lead}; o recebido chega depois, quando os 12 meses fechados cobrirem a meta` };
 }
 
 /**
  * Quando chega. Na renda com a previsão já acima da meta, a data é a do
  * recebido só com os ativos de hoje; sem ela, o placar diz que espera o
- * recebido. Abaixo, a data é a da previsão, com o nome.
+ * recebido. Abaixo, a data é a da previsão, com o nome no número.
  */
 export function scoreWhen(objective: Objective): ScoreCell {
   const projection = objective.scenarios?.base.today ?? objective.projection;
-  if (objective.kind !== "monthly_income") return projectionCell(projection, objective.target_date, "cenário base");
-  if (!forecastAhead(objective)) return projectionCell(projection, objective.target_date, "previsão pelos ativos");
+  if (objective.kind !== "monthly_income") return projectionCell(projection, objective.target_date);
+  if (!forecastAhead(objective)) return forecastCell(projection, objective.target_date);
   const eta = objective.received_eta;
   if (eta?.month) return { figure: formatMonth(eta.month), note: "pelo recebido, só com os ativos de hoje" };
   if (eta?.month_12m) return { figure: formatMonth(eta.month_12m), note: "pelo recebido, se repetir os 12 meses" };
