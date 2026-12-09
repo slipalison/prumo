@@ -63,9 +63,11 @@ export function serverOffSteps(missing: readonly string[]): string[] {
 
 /** O que o assistente pode e não pode fazer (D3.5, com a decisão do dono: ele também responde quem está na carteira). */
 export const CAN = [
-  "Listar os ativos que você segue na B3 e os da sua lista de estudo dos EUA, com quantas perguntas faltam em cada um.",
+  "Listar os ativos que você segue na B3 e os da sua lista de estudo dos EUA, dizendo quais estão na carteira e quantas perguntas faltam em cada um.",
+  "Ler a ficha pública de um desses ativos: nome, classe, setor, preço de fechamento e os indicadores do rastreador.",
   "Ler o questionário de um ativo seguido ou da carteira: as suas perguntas, a sua resposta e a do dado público, com a evidência.",
   "Responder Sim, Não ou limpar uma pergunta de um ativo seguido ou da carteira. A resposta grava na hora, marcada via MCP com data, hora e o nome do assistente, e você pode desfazer. Na carteira, ela muda a nota do aporte.",
+  "Desfazer o lote mais novo que um assistente gravou.",
 ] as const;
 
 export const CANNOT = [
@@ -107,23 +109,24 @@ export function periodChip(period: ActivityPeriod, count: ActivityCount, view: A
 
 export const NO_ACTIVITY = "Nenhum acesso de assistente ainda.";
 
-/** O que o assistente fez, pela ferramenta (o nome da ferramenta é código, em inglês). */
+/**
+ * O que o assistente fez, pela ferramenta (docs/mcp.md § Ferramentas; o nome é
+ * código, em inglês). Ferramenta nova que o front ainda não conhece aparece
+ * pelo nome, nunca some.
+ */
 export function toolText(entry: Pick<AccessEntry, "tool" | "symbol" | "count">): string {
   const of = entry.symbol ? ` de ${entry.symbol}` : "";
   const count = entry.count ?? 0;
   switch (entry.tool) {
-    case "list_followed":
-    case "list_follows":
-      return "Listou os seguidos";
-    case "get_questionnaire":
-    case "read_questionnaire":
-      return `Leu o questionário${of}`;
-    case "get_asset":
+    case "list_followed_assets":
+      return "Listou os seus ativos";
     case "get_asset_profile":
       return `Leu a ficha${of}`;
+    case "get_questionnaire":
+      return `Leu o questionário${of}`;
     case "answer_questions":
       return `Respondeu ${count} ${plural(count, ["pergunta", "perguntas"])}${of}`;
-    case "undo_answers":
+    case "undo_last_batch":
       return `Desfez ${count} ${plural(count, ["resposta", "respostas"])}${of}`;
     default:
       return `Usou ${entry.tool}${of}`;

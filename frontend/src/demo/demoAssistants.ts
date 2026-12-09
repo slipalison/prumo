@@ -47,7 +47,7 @@ export function seedDemoAssistants(): void {
   const accesses: AccessEntry[] = [
     { at: ago(2), client_name: "Claude", tool: "answer_questions", market: "b3", symbol: "ALFA4", outcome: "ok", count: 3 },
     { at: ago(2.1), client_name: "Claude", tool: "get_questionnaire", market: "b3", symbol: "ALFA4", outcome: "ok", count: null },
-    { at: ago(2.2), client_name: "Claude", tool: "list_followed", market: null, symbol: null, outcome: "ok", count: null },
+    { at: ago(2.2), client_name: "Claude", tool: "list_followed_assets", market: null, symbol: null, outcome: "ok", count: null },
     { at: ago(5), client_name: "Claude", tool: "answer_questions", market: "b3", symbol: "QBTC11", outcome: "refused_not_followed", count: null },
     { at: ago(26), client_name: "ChatGPT", tool: "answer_questions", market: "b3", symbol: "KNRI11", outcome: "ok", count: 2 },
     { at: ago(26.1), client_name: "ChatGPT", tool: "get_questionnaire", market: "b3", symbol: "KNRI11", outcome: "ok", count: null },

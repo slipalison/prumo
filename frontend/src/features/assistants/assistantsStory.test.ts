@@ -65,7 +65,9 @@ describe("a atividade", () => {
   it("a ferramenta vira frase, e uma desconhecida aparece pelo nome", () => {
     expect(toolText({ tool: "answer_questions", symbol: "FORT3", count: 3 })).toBe("Respondeu 3 perguntas de FORT3");
     expect(toolText({ tool: "answer_questions", symbol: "FORT3", count: 1 })).toBe("Respondeu 1 pergunta de FORT3");
-    expect(toolText({ tool: "list_followed", symbol: null, count: null })).toBe("Listou os seguidos");
+    expect(toolText({ tool: "list_followed_assets", symbol: null, count: null })).toBe("Listou os seus ativos");
+    expect(toolText({ tool: "get_asset_profile", symbol: "FORT3", count: null })).toBe("Leu a ficha de FORT3");
+    expect(toolText({ tool: "undo_last_batch", symbol: "FORT3", count: 2 })).toBe("Desfez 2 respostas de FORT3");
     expect(toolText({ tool: "get_questionnaire", symbol: "FAKE11", count: null })).toBe("Leu o questionário de FAKE11");
     expect(toolText({ tool: "nova_ferramenta", symbol: null, count: null })).toBe("Usou nova_ferramenta");
   });
