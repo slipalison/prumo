@@ -1,3 +1,4 @@
+import type { QuestionnaireProgress } from "./answersTypes";
 import type { ServerMark } from "./strategyServer";
 
 /** O estado da leitura de um papel da lista (docs/api.md § Lista de estudo). */
@@ -57,6 +58,8 @@ export type StudyItem = {
   answers: StudyAnswers | null;
   /** `null`: o histórico de proventos ainda não foi lido. */
   income: StudyIncome | null;
+  /** O andamento do questionário (o de Seguidos); `null` na carteira; ausente em servidor de antes. */
+  questionnaire?: QuestionnaireProgress | null;
 };
 
 /** A resposta de pôr na lista: 201 entrou agora; 200 já estava (com a classe trocada se veio outra). */

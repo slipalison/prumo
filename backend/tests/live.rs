@@ -566,6 +566,7 @@ impl Authenticator for ShortLived {
         Ok(Identity {
             email: "curta@prumo.test".into(),
             expires_at: Some(OffsetDateTime::now_utc() + self.lasts),
+            client: None,
         })
     }
 }

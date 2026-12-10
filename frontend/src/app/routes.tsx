@@ -2,6 +2,7 @@ import { IconChart, IconCoins, IconSliders, IconTarget, IconWallet } from "../co
 import { IconAgenda } from "../features/agenda/AgendaIcon";
 import { AgendaScreen } from "../features/agenda/AgendaScreen";
 import { AlertsScreen } from "../features/alerts/AlertsScreen";
+import { AssistantsScreen } from "../features/assistants/AssistantsScreen";
 import { AnalysisScreen } from "../features/analysis/AnalysisScreen";
 import { AnalysisSettings } from "../features/analysis/AnalysisSettings";
 import { ReferencesScreen } from "../features/analysis/ReferencesScreen";
@@ -467,6 +468,32 @@ export const NAV_AREAS = [
         description: "Um resumo por dia no Telegram, só quando há algo a dizer: você escolhe o que avisar, a hora e se ele leva valores. Vale quando o Telegram estiver ligado.",
         keywords: ["Telegram", "bot", "vincular", "avisos", "notificações", "resumo diário", "sem valores", "hora do resumo"],
         Screen: AlertsScreen,
+      },
+      {
+        id: "assistentes",
+        label: "Assistentes de IA",
+        description:
+          "Conecte o Claude, o ChatGPT, o Copilot, o Gemini ou outro assistente com MCP para ler os seus seguidos e responder o questionário deles; veja o que ele respondeu e desconecte.",
+        keywords: [
+          "MCP",
+          "Model Context Protocol",
+          "Claude",
+          "ChatGPT",
+          "OpenAI",
+          "Codex",
+          "Copilot",
+          "GitHub",
+          "Gemini",
+          "OpenCode",
+          "inteligência artificial",
+          "conector",
+          "conectar assistente",
+          "responder questionário pela IA",
+          "revogar",
+          "desconectar",
+          "bloquear",
+        ],
+        Screen: AssistantsScreen,
       },
       {
         id: "proventos-automaticos",

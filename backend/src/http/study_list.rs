@@ -33,11 +33,11 @@ use crate::study_list::{company_status, etf_status, kinds, StudyStatus};
 
 /// O símbolo cabe na lista: o de `valid_us_symbol`, com até 10 caracteres (a
 /// regra da migração 0059).
-fn study_symbol(raw: &str) -> Option<String> {
+pub(super) fn study_symbol(raw: &str) -> Option<String> {
     valid_us_symbol(raw).filter(|s| s.len() <= 10)
 }
 
-fn study_list_full() -> ApiError {
+pub(super) fn study_list_full() -> ApiError {
     ApiError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
         code: "study_list_full",
@@ -129,6 +129,9 @@ pub struct StudyItemDto {
     pub answers: Option<StudyAnswersDto>,
     /// `null`: o histórico de proventos ainda não foi lido.
     pub income: Option<StudyIncomeDto>,
+    /// O andamento do questionário de estudo; `null` na carteira (lá vale a
+    /// nota).
+    pub questionnaire: Option<super::answers::QuestionnaireProgressDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -257,6 +260,7 @@ pub async fn list(
         }
     }
     let cache = store.auto_answers_for(&symbols).await?;
+    let progress = crate::answers::us_progress(store, user.id, &pairs).await?;
 
     let items = entries
         .into_iter()
@@ -305,6 +309,10 @@ pub async fn list(
                 .flatten();
             let asset_id = held.get(&sec_ticker(&entry.symbol)).copied();
             StudyItemDto {
+                questionnaire: asset_id
+                    .is_none()
+                    .then(|| progress.get(&entry.symbol).map(Into::into))
+                    .flatten(),
                 kind: kind.as_str(),
                 name,
                 added_at: entry.created_at,

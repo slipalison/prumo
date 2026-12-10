@@ -34,7 +34,7 @@ use crate::store::StoreError;
 /// Linhas por página do rastreador: a tabela inteira de um tipo cabe em uma.
 pub const MAX_PAGE_SIZE: u32 = 500;
 const DEFAULT_PAGE_SIZE: u32 = 500;
-const MAX_FOLLOWS: usize = 200;
+pub(super) const MAX_FOLLOWS: usize = 200;
 
 fn number(value: Decimal) -> f64 {
     value.to_f64().unwrap_or(0.0)
@@ -465,6 +465,9 @@ pub struct FollowDto {
     /// `null` quando o papel não está na tabela (deixou de negociar, ou a
     /// tabela ainda não foi montada).
     pub asset: Option<MarketAssetDto>,
+    /// O andamento do questionário de estudo; `null` na carteira (lá vale a
+    /// nota) ou fora da tabela.
+    pub questionnaire: Option<super::answers::QuestionnaireProgressDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -483,6 +486,12 @@ pub async fn follows(
     let rows = state.store.market_screen_rows(&symbols).await?;
     let run = state.store.market_screen_run().await?;
     let (_, held) = marks(&state, user.id).await?;
+    let outside: Vec<String> = symbols
+        .iter()
+        .filter(|s| !held.contains_key(*s))
+        .cloned()
+        .collect();
+    let progress = crate::answers::b3_progress(&state.store, user.id, &outside).await?;
     let mut priced_rows: HashMap<String, (ScreenRow, PriceNowDto)> =
         priced(&state, rows.into_values().collect())
             .await?
@@ -503,6 +512,7 @@ pub async fn follows(
                         computed_at: run.computed_at,
                     });
                 FollowDto {
+                    questionnaire: progress.get(&symbol).map(Into::into),
                     symbol,
                     followed_at,
                     asset,

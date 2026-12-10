@@ -166,7 +166,11 @@ describe("Seguidos", () => {
     expect(within(fort).getByText("23,30×")).toBeInTheDocument();
     const fake = screen.getByRole("row", { name: /FAKE11/ });
     expect(within(fake).getByText("P/VP")).toBeInTheDocument();
-    expect(within(fake).getByText(/na carteira/)).toBeInTheDocument();
+    expect(within(fake).getByText(/· na carteira/)).toBeInTheDocument();
+    // A coluna Questionário: o andamento de quem está fora, e o caminho da aba Nota de quem está na carteira.
+    expect(within(fort).getByRole("link", { name: "2 de 8 perguntas respondidas de FORT3" })).toHaveAttribute("href", "#/mercado/ativo/FORT3?secao=seus-criterios");
+    expect(within(fort).getByText("nenhuma resposta")).toBeInTheDocument();
+    expect(within(fake).getByRole("link", { name: "na carteira: aba Nota de FAKE11" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11&aba=nota");
     await user.click(within(fort).getByRole("button", { name: /Deixar de seguir/ }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /FORT3/ })).not.toBeInTheDocument());
   });

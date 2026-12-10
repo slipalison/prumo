@@ -5,6 +5,7 @@ pub mod alerts;
 pub mod allocation;
 pub mod allocation_history;
 pub mod analysis;
+pub mod answers;
 pub mod asset_class;
 pub mod attribution;
 pub mod auto_answers;

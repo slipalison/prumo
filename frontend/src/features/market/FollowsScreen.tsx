@@ -13,6 +13,7 @@ import { isoDay } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { QuestionnaireCell } from "../answers/QuestionnaireCell";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
@@ -139,6 +140,11 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       align: "end",
       wideOnly: true,
       cell: (f) => (f.asset ? <IndicatorValue row={f.asset} indicator="liquidity" /> : "—"),
+    },
+    {
+      key: "questionnaire",
+      label: "Questionário",
+      cell: (f) => <QuestionnaireCell symbol={f.symbol} progress={f.questionnaire} inPortfolio={f.asset?.in_portfolio === true} />,
     },
     {
       key: "unfollow",

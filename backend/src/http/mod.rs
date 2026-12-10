@@ -5,6 +5,8 @@ mod alerts;
 mod allocation;
 mod allocation_history;
 mod analysis;
+mod answers;
+mod assistants;
 mod auto_answers;
 mod b3_import;
 mod benchmark_objectives;
@@ -25,6 +27,7 @@ mod ledger;
 mod live;
 mod market;
 mod market_references;
+mod mcp;
 mod news;
 mod objective_need;
 mod objectives;
@@ -109,6 +112,8 @@ pub struct AppState {
     pub us_treasury: Arc<UsTreasuryService>,
     pub info: Arc<BuildInfo>,
     pub metrics: Option<PrometheusHandle>,
+    /// O servidor MCP em `/mcp` (desligado por padrão).
+    pub mcp: Arc<crate::mcp::McpSettings>,
     users: Arc<RwLock<HashMap<String, Uuid>>>,
     refreshes: Arc<Mutex<HashMap<Uuid, Instant>>>,
     stop: Arc<watch::Sender<bool>>,
@@ -137,6 +142,7 @@ impl AppState {
             quotes,
             info: Arc::new(info),
             metrics,
+            mcp: Arc::new(crate::mcp::McpSettings::disabled(Vec::new())),
             users: Arc::default(),
             refreshes: Arc::default(),
             stop: Arc::new(watch::channel(false).0),
@@ -192,6 +198,25 @@ impl AppState {
         self
     }
 
+    /// Liga o servidor MCP (`/mcp`) com o que o `run` montou.
+    pub fn with_mcp(mut self, settings: crate::mcp::McpSettings) -> Self {
+        self.mcp = Arc::new(settings);
+        self
+    }
+
+    /// O id da pessoa do e-mail (criada na primeira vez), pelo cache.
+    pub(crate) async fn user_id(&self, email: &str) -> Result<Uuid, ApiError> {
+        if let Some(id) = self.users.read().await.get(email) {
+            return Ok(*id);
+        }
+        let id = self.store.ensure_user(email).await.map_err(|error| {
+            tracing::error!(error = %error, "nao foi possivel garantir a carteira");
+            ApiError::internal()
+        })?;
+        self.users.write().await.insert(email.to_owned(), id);
+        Ok(id)
+    }
+
     /// Começa o encerramento: os servidores param de aceitar conexão e as
     /// conexões longas (o stream da carteira) terminam, para o desligamento
     /// gracioso não esperar por elas.
@@ -239,22 +264,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             return Ok(user.clone());
         }
         let identity = state.auth.authenticate(&parts.headers).await?;
-        if let Some(id) = state.users.read().await.get(&identity.email) {
-            return Ok(CurrentUser {
-                id: *id,
-                email: identity.email,
-                expires_at: identity.expires_at,
-            });
-        }
-        let id = state
-            .store
-            .ensure_user(&identity.email)
-            .await
-            .map_err(|error| {
-                tracing::error!(error = %error, "nao foi possivel garantir a carteira");
-                ApiError::internal()
-            })?;
-        state.users.write().await.insert(identity.email.clone(), id);
+        let id = state.user_id(&identity.email).await?;
         Ok(CurrentUser {
             id,
             email: identity.email,
@@ -353,6 +363,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route(
             "/checklists/{checklist}/reset",
             post(handlers::reset_checklist),
+        )
+        .route(
+            "/checklists/{checklist}/reset-preview",
+            get(handlers::reset_preview),
         )
         .route(
             "/checklist-questions/{id}",
@@ -525,6 +539,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/taxpayers/{id}",
             patch(taxpayers::rename).delete(taxpayers::remove),
         )
+        .merge(answers::routes())
+        .merge(assistants::routes())
         .fallback(|| async { ApiError::not_found() })
         .layer(RequestBodyLimitLayer::new(64 * 1024))
         // Depois do teto geral: a importacao da B3 tem o corpo maior, so dela.
@@ -552,6 +568,8 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         // `Cache-Control` (um dia, com validador), e a camada acima o trocaria
         // por `no-store`. Mesmo prefixo, mesma autenticação.
         .merge(icons::router())
+        // O MCP fica fora do `api`: outro AUD do Access, só o cabeçalho.
+        .merge(mcp::router(&state))
         .nest("/api/v1", api)
         .route("/api", get(|| async { ApiError::not_found() }))
         .route(

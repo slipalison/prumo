@@ -194,7 +194,12 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         <UsProfilePanel symbol={asset.symbol} />
         <UsReferencesPanel symbol={asset.symbol} livePrice={asset.now?.currency === "USD" ? asset.now.price : null} />
       </Grid>
-      <CriteriaSection symbol={asset.symbol} market="us" onAdd={() => setAdding(true)} />
+      <CriteriaSection
+        symbol={asset.symbol}
+        market="us"
+        usClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"}
+        onAdd={() => setAdding(true)}
+      />
       <UsAssetSections asset={asset} ready={firstScreen} />
       <AddAssetSheet
         open={adding}

@@ -342,8 +342,46 @@ pub async fn create_asset(
     state.income.prefetch(market, asset.symbol.as_deref());
     state.icons.prefetch(market, asset.symbol.as_deref());
     state.fundamentals.prefetch(market, asset.symbol.as_deref());
-    let dto = asset_response(&state, user.id, portfolio, asset.id).await?;
-    Ok((StatusCode::CREATED, Json(dto)))
+    let answers_copied = if body.bring_study_answers == Some(true) {
+        bring_study_answers(&state, user.id, portfolio, &asset).await?
+    } else {
+        0
+    };
+    let asset = asset_response(&state, user.id, portfolio, asset.id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedAssetDto {
+            asset,
+            answers_copied,
+        }),
+    ))
+}
+
+/// A resposta de `POST /assets`: o ativo e quantas respostas de estudo vieram
+/// junto.
+#[derive(Debug, serde::Serialize)]
+pub struct CreatedAssetDto {
+    #[serde(flatten)]
+    asset: AssetDto,
+    answers_copied: u32,
+}
+
+/// Copia as respostas de estudo do símbolo para o ativo novo (as do
+/// questionário dele), num lote "veio do estudo".
+async fn bring_study_answers(
+    state: &AppState,
+    user: Uuid,
+    portfolio: PortfolioId,
+    asset: &crate::store::Asset,
+) -> ApiResult<u32> {
+    let checklists = crate::questionnaire::resolve_one(&state.store, user, portfolio, asset)
+        .await?
+        .checklists();
+    let meta = crate::store::answers::EventMeta::app(time::OffsetDateTime::now_utc());
+    Ok(state
+        .store
+        .copy_study_to_asset(user, asset, &checklists, &meta)
+        .await?)
 }
 
 pub async fn update_asset(
@@ -494,6 +532,26 @@ pub async fn reset_checklist(
     let checklist = checklist(&name)?;
     let questions = state.store.reset_checklist(user.id, checklist).await?;
     Ok(Json(questions.iter().map(QuestionDto::from).collect()))
+}
+
+/// A resposta de `GET /checklists/{checklist}/reset-preview`.
+#[derive(Debug, serde::Serialize)]
+pub struct ResetPreviewDto {
+    study_answers_affected: u32,
+}
+
+/// `GET /checklists/{checklist}/reset-preview`: quantas respostas de estudo o
+/// "Restaurar padrão" apagaria (as perguntas saem, e as respostas com elas).
+pub async fn reset_preview(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(name): ApiPath<String>,
+) -> ApiResult<Json<ResetPreviewDto>> {
+    let checklist = checklist(&name)?;
+    let study_answers_affected = state.store.study_answers_in(user.id, checklist).await?;
+    Ok(Json(ResetPreviewDto {
+        study_answers_affected,
+    }))
 }
 
 pub async fn update_question(

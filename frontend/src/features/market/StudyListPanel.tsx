@@ -12,6 +12,7 @@ import { Term } from "../../components/Term";
 import { moneyIn } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { QuestionnaireCell } from "../answers/QuestionnaireCell";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { assetPath } from "./marketText";
 import {
@@ -170,6 +171,11 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
     },
     { key: "income", label: "Rendimento", cell: (item) => <StudyIncomeCell item={item} money={money} /> },
     { key: "price", label: "Preço", align: "end", cell: (item) => <StudyPriceCell item={item} money={money} /> },
+    {
+      key: "questionnaire",
+      label: "Questionário",
+      cell: (item) => <QuestionnaireCell symbol={item.symbol} progress={item.questionnaire} inPortfolio={item.in_portfolio} />,
+    },
     {
       key: "remove",
       label: "Ação",

@@ -1,0 +1,450 @@
+/*
+ * Responder o questionário na Página do ativo (design-engineer.md § 6): as
+ * perguntas em lista (não em cartões), o rastro de cada resposta, o lote do
+ * assistente e o histórico. Texto sobre o painel, separado por espaço e por
+ * um fio entre perguntas; a única faixa tingida é a do lote do assistente,
+ * porque é notícia. Sim e Não são neutros: a resposta não é juízo.
+ */
+
+.study-answers {
+  display: grid;
+  gap: var(--space-4);
+  container-type: inline-size;
+}
+
+/* O filtro Todas | Faltam no tamanho dele (na grade, o fieldset esticaria até a borda). */
+.study-answers > .segmented {
+  justify-self: start;
+}
+
+/* ---- A linha de contagem ---- */
+
+.answer-count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.answer-count__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.35em;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cada parte inteira numa linha; o "·" fica no fim da parte, para nenhuma linha começar com ponto. */
+.answer-count__part {
+  white-space: nowrap;
+}
+
+.answer-count__part:not(:last-child)::after {
+  content: " ·";
+}
+
+.answer-follow-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- As perguntas ---- */
+
+/* Duas colunas a partir de ~1000 px de seção: a leitura desce a primeira e depois a
+   segunda, na ordem do questionário (uma grade leria em zigue-zague). */
+.answer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 30rem 2;
+  column-gap: var(--space-6);
+}
+
+.answer-row {
+  position: relative;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  break-inside: avoid;
+}
+
+/* A pergunta da lista não é cartão: sem fundo nem moldura (o fio entre perguntas separa). */
+.answer-list .answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.answer-list .answer__prompt {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+/* As pílulas compactas, as mesmas da aba Nota. */
+.answer-list .answer__pills {
+  width: 132px;
+  padding: 3px;
+}
+
+.answer-list .answer__pill {
+  min-height: 34px;
+  font-size: var(--text-sm);
+}
+
+/* Com espaço, as pílulas vão à esquerda, onde o olho varre as respostas de cima a
+   baixo, e o texto (pergunta e rastro) à direita. */
+@container (min-width: 30rem) {
+  .answer-list .answer {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .answer-list .answer > * {
+    grid-column: 2;
+  }
+
+  .answer-list .answer > .answer__pills {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    align-self: start;
+    width: 112px;
+  }
+
+  /* A primeira linha da pergunta no meio da altura das pílulas (ajuste óptico). */
+  .answer-list .answer__prompt {
+    padding-top: var(--space-2);
+  }
+}
+
+/* No toque, o alvo volta aos 44 px. */
+@media (pointer: coarse) {
+  .answer-list .answer__pill {
+    min-height: var(--touch);
+  }
+}
+
+/* ---- O rastro ---- */
+
+.answer-trace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.35em;
+  align-items: center;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-trace__part {
+  white-space: nowrap;
+}
+
+.answer-trace__part:not(:last-child)::after {
+  content: " ·";
+}
+
+.answer-trace__origin {
+  margin-left: 0;
+}
+
+.answer-trace__action {
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: var(--text-sm);
+}
+
+/* Frase corrida (o dado, o motivo): texto em bloco, para a sigla com glossário não virar item solto da linha flexível. */
+.answer-trace--prose {
+  display: block;
+}
+
+.answer-trace--note {
+  color: var(--text-muted);
+}
+
+.answer-trace--failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Gravando há mais de 300 ms: um anel pequeno junto da palavra que o explica. Giro
+   contínuo, por isso linear; com menos movimento, o anel fica parado. */
+.answer-trace__spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-1);
+  border: 1.5px solid var(--text-subtle);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+/* ---- O lampejo do lote novo do assistente ---- */
+
+/* Uma vez por lote, por sessão: as linhas que o assistente mudou ganham o tingido
+   de informação, que fica 400 ms e se apaga em 1,2 s. Só a opacidade do
+   pseudo-elemento anima (no compositor). Com menos movimento, nada pisca: a
+   etiqueta "via MCP" e o aviso já dizem o que mudou. */
+.answer-row.is-flash::before,
+.answer-history__batch.is-flash::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(var(--space-2) * -1);
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--info) 10%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: answer-flash 1600ms var(--ease-out);
+}
+
+@keyframes answer-flash {
+  0%,
+  25% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- O lote do assistente ---- */
+
+.batch-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--r-md);
+  background: color-mix(in oklab, var(--info) 10%, transparent);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.batch-notice__icon {
+  flex: none;
+  color: var(--info);
+}
+
+.batch-notice__text {
+  display: block;
+  flex: 1 1 18rem;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.batch-notice__text .auto-answer__tag {
+  margin-left: 0;
+}
+
+.batch-notice .btn.batch-notice__action {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--text-sm);
+}
+
+.batch-notice .link-btn.batch-notice__action {
+  min-height: 36px;
+  font-size: var(--text-sm);
+}
+
+.batch-notice__blocked {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* ---- O histórico ---- */
+
+.answer-history {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.answer-history__title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.answer-history__empty,
+.answer-history__more {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.answer-history__batches {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.answer-history__batch {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.answer-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.answer-history__head .auto-answer__tag {
+  margin-left: 0;
+}
+
+.answer-history__when {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.answer-history__meta {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* O Desfazer encosta à direita; no estreito, desce para a direita da segunda linha. */
+.answer-history__action {
+  min-height: 32px;
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.answer-history__changes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.answer-history__changes b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.answer-history__batch.is-undone .answer-history__when,
+.answer-history__change.is-undone b {
+  color: var(--text-muted);
+}
+
+/* ---- Limpar e o rodapé ---- */
+
+.answer-clear {
+  justify-self: start;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.answer-clear__confirm {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  font-size: var(--text-sm);
+}
+
+.answer-clear__confirm p {
+  margin: 0;
+}
+
+.answer-clear__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.answer-assistant-line {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.answer-assistant-line .link-btn {
+  min-height: 32px;
+  padding: 0 2px;
+}
+
+/* ---- A coluna "Questionário" (Seguidos e lista de estudo) ---- */
+
+.q-cell {
+  display: inline-grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-cell__main {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.q-cell__link {
+  text-decoration: none;
+}
+
+.q-cell__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A barrinha neutra: trilho afundado, preenchimento na tinta de contexto dos gráficos. */
+.q-cell__bar {
+  display: inline-block;
+  flex: none;
+  width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.q-cell__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--series-context);
+  transform: scaleX(var(--share, 0));
+  transform-origin: left center;
+}
+
+.q-cell__detail {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}

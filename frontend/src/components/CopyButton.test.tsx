@@ -20,6 +20,20 @@ describe("CopyButton: o Copiar que confirma no próprio botão", () => {
     expect(screen.getByText("Copiar")).toBeInTheDocument();
   });
 
+  it("com o aviso, o leitor de tela ouve a cópia numa região viva ao lado do botão", async () => {
+    render(
+      <CopyButton onCopy={() => Promise.resolve(true)} label="Copiar endereço do servidor" announce="Endereço copiado.">
+        Copiar endereço
+      </CopyButton>,
+    );
+    const button = screen.getByRole("button", { name: "Copiar endereço do servidor" });
+    const live = button.nextElementSibling;
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("");
+    await userEvent.click(button);
+    expect(live).toHaveTextContent("Endereço copiado.");
+  });
+
   it("não copiou (a área de transferência recusou): nada de visto", async () => {
     render(
       <CopyButton onCopy={() => Promise.resolve(false)} label="Copiar">

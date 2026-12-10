@@ -1,4 +1,6 @@
 import { useId, useState, type SubmitEvent } from "react";
+import { useAssetAnswers } from "../../api/answers";
+import type { AnswersTarget } from "../../api/answersTypes";
 import { errorMessage } from "../../api/client";
 import { useCreateAsset } from "../../api/queries";
 import type { Asset, AssetClass, CreateAssetRequest, SymbolSuggestion } from "../../api/types";
@@ -16,6 +18,8 @@ import {
   unitOf,
 } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { bringHint, bringLabel } from "../answers/answersStory";
 import { UsTreasuryForm } from "../usTreasury/UsTreasuryForm";
 import { SymbolCombobox } from "./SymbolCombobox";
 
@@ -57,6 +61,8 @@ type AssetDraft = {
   treasury: boolean;
   needsManualScore: boolean;
   listedOnB3: boolean;
+  /** Levar as respostas de estudo do símbolo (o interruptor ligado, com respostas guardadas). */
+  bringStudyAnswers: boolean;
 };
 
 /** O mínimo para cadastrar: o nome (por valor), o título escolhido (Tesouro) ou o ticker. */
@@ -99,8 +105,49 @@ function createRequest(draft: AssetDraft): CreateAssetRequest {
     ...(draft.displayName ? { display_name: draft.displayName } : {}),
     ...(draft.needsManualScore ? { score_override: draft.score } : {}),
     ...(draft.listedOnB3 ? { listed_on_b3: true } : {}),
+    ...(draft.bringStudyAnswers ? { bring_study_answers: true } : {}),
     ...entryCost(draft.units, draft.averagePrice),
   };
+}
+
+/**
+ * De onde vêm as respostas de estudo do papel que está sendo cadastrado: ação e
+ * FII da B3 pelos seguidos, ação e REIT dos EUA pela lista de estudo (`null`
+ * nas classes sem questionário, por valor, Tesouro e BDR da B3).
+ */
+function studyTargetOf(assetClass: AssetClass, symbol: string, listedOnB3: boolean): AnswersTarget | null {
+  if (symbol.length === 0) return null;
+  if (assetClass === "br_stocks" || assetClass === "br_reits") return { symbol, market: "b3" };
+  if (listedOnB3) return null;
+  if (assetClass === "intl_stocks" || assetClass === "us_reits") return { symbol, market: "us", usClass: assetClass };
+  return null;
+}
+
+/**
+ * As respostas de estudo do ticker escrito, lidas depois de a pessoa parar de
+ * digitar; `null` sem resposta guardada, com o papel já na carteira ou quando
+ * o cadastro é por valor ou Tesouro (`skip`).
+ */
+function useStudiedAnswers(assetClass: AssetClass, symbol: string, listedOnB3: boolean, skip: boolean) {
+  const typed = useDebouncedValue(cleanSymbol(symbol), 400);
+  const target = skip ? null : studyTargetOf(assetClass, typed, listedOnB3);
+  const { data } = useAssetAnswers(target ?? { symbol: "", market: "b3" }, target !== null);
+  if (!data || data.in_portfolio || data.counts.mine === 0) return null;
+  return data;
+}
+
+type BringProps = { id: string; symbol: string; count: number; score: number; checked: boolean; onChange: (on: boolean) => void };
+
+/** "Levar as minhas 12 respostas do questionário", ligado por padrão, com a consequência embaixo (designer.md § 2.3). */
+function BringAnswers({ id, symbol, count, score, checked, onChange }: Readonly<BringProps>) {
+  return (
+    <div className="switch-row asset-form__bring">
+      <label htmlFor={id} className="switch-row__label">
+        {bringLabel(count)} <span className="field__hint">{bringHint(symbol, score)}</span>
+      </label>
+      <input id={id} type="checkbox" role="switch" className="switch" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </div>
+  );
 }
 
 /**
@@ -121,6 +168,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
     b3: useId(),
     averagePrice: useId(),
     invested: useId(),
+    bring: useId(),
   };
   const [assetClass, setAssetClass] = useState<AssetClass>(initialClass ?? "br_stocks");
   const [classTouched, setClassTouched] = useState(Boolean(initialClass));
@@ -141,6 +189,8 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
   // Internacional também: por valor ou o Treasury americano, pelo CUSIP.
   const [bondMode, setBondMode] = useState(false);
   const [treasuryKey, setTreasuryKey] = useState<string | null>(null);
+  // As respostas de estudo do papel vão junto por padrão; a pessoa pode desligar.
+  const [bring, setBring] = useState(true);
   const create = useCreateAsset();
 
   const meta = CLASS_META[assetClass];
@@ -154,6 +204,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
   const needsManualScore = meta.checklist === null;
   // O campo de cota inteira mostra o número arredondado; é ele que vai.
   const units = unit === "fraction" ? quantity : Math.round(quantity);
+  const studied = useStudiedAnswers(assetClass, symbol, b3Choice && onB3, valueBased || treasury);
   const draft: AssetDraft = {
     assetClass,
     symbol,
@@ -168,6 +219,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
     treasury,
     needsManualScore,
     listedOnB3: b3Choice && onB3,
+    bringStudyAnswers: studied !== null && bring,
   };
   const valid = isComplete(draft);
   // O Tesouro troca o rótulo e o exemplo da busca.
@@ -357,6 +409,17 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
           value={score}
           onChange={setScore}
           hint="Esta classe não tem checklist. Nota 0 ainda recebe aporte, com o menor peso (nota + 1)."
+        />
+      )}
+
+      {studied && (
+        <BringAnswers
+          id={ids.bring}
+          symbol={studied.symbol}
+          count={studied.counts.mine}
+          score={studied.score_so_far}
+          checked={bring}
+          onChange={setBring}
         />
       )}
 

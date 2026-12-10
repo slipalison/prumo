@@ -46,7 +46,8 @@ const US_REASON_TEXT: Partial<Record<EvidenceReason, string>> = {
   missing_figure: "a SEC não traz o número de algum dos anos",
 };
 
-function reasonOf(evidence: Evidence, market: CriteriaMarket): string {
+/** O motivo de uma resposta em branco, pela fonte do mercado (sem motivo: só a pessoa responde). */
+export function reasonOf(evidence: Evidence, market: CriteriaMarket): string {
   if (!evidence.reason) return ONLY_YOU;
   return (market === "us" ? US_REASON_TEXT[evidence.reason] : undefined) ?? REASON_TEXT[evidence.reason];
 }

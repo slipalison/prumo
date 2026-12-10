@@ -570,6 +570,18 @@ async fn using_the_data_in_bulk_shows_the_preview_then_follows_the_data() {
     let a = asset(&app, "RESP3").await;
     assert_eq!(a["score"], -3);
     assert_eq!(a["answers"].as_object().unwrap().len(), 6);
+    // As 5 respostas entregues ficam no histórico, num lote que se desfaz.
+    let history = get(&app.router, "/api/v1/market/assets/RESP3/answers").await;
+    let handed: Vec<&Value> = history.body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["after"].is_null() && e["scope"] == "portfolio")
+        .collect();
+    assert_eq!(handed.len(), 5, "{}", history.text);
+    assert!(handed
+        .iter()
+        .all(|e| e["batch_id"] == handed[0]["batch_id"]));
     // De novo: nada a entregar.
     let again = post(
         &app.router,

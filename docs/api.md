@@ -24,6 +24,12 @@ montar. Requisição sem token válido recebe `401`.
 Em desenvolvimento, `AUTH_MODE=dev` aceita toda requisição como
 `DEV_USER_EMAIL`. O binário só entra nesse modo quando a variável diz isso.
 
+O servidor MCP (`/mcp`, fora de `/api/v1`) é outra aplicação do Access, com
+**outro AUD** (`CF_ACCESS_MCP_AUD`): `/api` aceita só o AUD do site e `/mcp` só o
+do MCP, e um token não abre o outro (`401`). Arquitetura, ferramentas e como
+conectar em [mcp.md](mcp.md); o que o app lê e controla em
+[Assistentes de IA](#assistentes-de-ia-mcp).
+
 ## Carteiras
 
 A pessoa pode ter várias carteiras independentes e ver a soma delas
@@ -649,6 +655,9 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 | `portfolio_limit` | 422 | `POST /portfolios` com a pessoa já no limite de carteiras |
 | `first_portfolio_not_archivable` | 422 | `PATCH /portfolios/{id}` arquivando a carteira 1 |
 | `study_list_full` | 422 | `POST /study-list` com 100 papéis na lista e um símbolo novo (quem já está troca de classe; ver [Lista de estudo](#lista-de-estudo-dos-eua-apiv1study-list)) |
+| `asset_in_portfolio` | 409 | responder ou limpar pela rota de estudo um ativo que está em alguma carteira (lá a resposta vai por `PATCH /assets/{id}`; ver [Respostas do questionário](#respostas-do-questionário-estudo-histórico-e-desfazer)) |
+| `answer_changed` | 409 | `POST /market/answers/undo` de uma mudança cuja resposta já mudou de novo depois dela |
+| `mcp_disabled` | 404 | `/mcp` num servidor sem o MCP configurado (ver [mcp.md](mcp.md)) |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |
@@ -956,6 +965,14 @@ maiúsculas, sem `.SA`. Responde
 `201` com o ativo no mesmo formato de `portfolio.assets[]`. Mesmo símbolo na
 mesma classe: `409 asset_already_exists`.
 
+`bring_study_answers` (opcional, padrão `false`): com `true`, as respostas de
+estudo do símbolo ([Respostas do questionário](#respostas-do-questionário-estudo-histórico-e-desfazer))
+que são de perguntas do questionário do ativo novo são copiadas para ele, num
+lote do histórico (`action: "from_study"`); as de estudo continuam guardadas
+(servem para outra carteira). A resposta traz `answers_copied` (quantas foram
+copiadas; `0` sem o campo, sem resposta de estudo ou em ativo sem
+questionário).
+
 ### `PATCH /api/v1/assets/{id}`
 
 Qualquer subconjunto de:
@@ -982,7 +999,10 @@ hoje, com a diferença (o custo não muda). Compra e venda vão por `POST
 `null` em `manual_price`/`score_override` limpa o campo; `"ceiling": null` tira o
 teto (ausente, fica como está). O campo antigo `max_price` não existe mais e é
 `422` como qualquer campo desconhecido. Em `answers`, `true`/
-`false` grava e `null` apaga a resposta. Trocar `listed_on_b3` cota o ativo no
+`false` grava e `null` apaga a resposta; cada resposta que muda entra no
+histórico (um lote por pedido, `origin: "app"`; ver
+[Respostas do questionário](#respostas-do-questionário-estudo-histórico-e-desfazer)).
+Trocar `listed_on_b3` cota o ativo no
 mercado novo na hora; se a unidade passa a ser inteira, a quantidade que fica
 (a enviada ou a atual) tem de ser inteira. Responde `200` com o ativo.
 
@@ -998,7 +1018,10 @@ nota de volta. `answers` no mesmo pedido vale para o questionário novo.
 
 ### `DELETE /api/v1/assets/{id}`
 
-`204`.
+`204`. As respostas do questionário do ativo apagado (B3 e EUA) voltam para as
+respostas de estudo do símbolo, num lote do histórico (`action:
+"from_portfolio"`, "veio da carteira"); pergunta que já tinha resposta de estudo
+fica com a da carteira, e o lote se desfaz como os outros.
 
 ### Teto de preço (`ceiling`)
 
@@ -1128,7 +1151,11 @@ guardado, sem rede.
   outro checklist: `422`.
 - `DELETE /api/v1/checklist-questions/{id}` → `204` (as respostas vão junto).
 - `POST /api/v1/checklists/{checklist}/reset` → `200` com a lista padrão
-  (apaga as perguntas da pessoa e as respostas delas).
+  (apaga as perguntas da pessoa e as respostas delas, as de estudo também; o
+  histórico fica, com a pergunta como `null`).
+- `GET /api/v1/checklists/{checklist}/reset-preview` → `200
+  { "study_answers_affected": 34 }`: quantas respostas de estudo o "Restaurar
+  padrão" apagaria (a confirmação conta).
 
 `{checklist}` é `stocks`, `real_estate` ou uma parte do questionário de ETF
 (`etf_core`, `etf_broad`, `etf_sector`, `etf_fixed_income`, `etf_crypto`,
@@ -5618,9 +5645,14 @@ classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
 
 ### Seguidos: `/api/v1/market/follows`
 
-- `GET /market/follows` → `{ follows: [{ symbol, followed_at, asset }],
-  computed_at }`, com `asset` no formato de `GET /market/assets/{symbol}` (ou
-  `null` se o papel saiu da tabela).
+- `GET /market/follows` → `{ follows: [{ symbol, followed_at, asset,
+  questionnaire }], computed_at }`, com `asset` no formato de `GET
+  /market/assets/{symbol}` (ou `null` se o papel saiu da tabela) e
+  `questionnaire` o andamento do questionário (abaixo).
+  - `questionnaire`: `{ answered, total, last_answer: { origin: "app" | "mcp",
+    at } | null }` — `answered` conta as respostas de estudo da pessoa e as do
+    dado público, `total` as perguntas do questionário do papel. `null` quando
+    o papel está em alguma carteira (lá vale a aba Nota) ou saiu da tabela.
 - `PUT /market/follows/{symbol}` → `204` (seguir de novo não muda nada). Fora do
   universo, ou mais de 200 seguidos: `422`. O símbolo passa a ser cotado na
   rodada de 15 minutos e entra na assinatura do preço ao vivo.
@@ -5681,6 +5713,8 @@ papel num aporte; tirar da lista não toca no que é de carteira.
     a marca é `no_source_history` (a tela diz "sem histórico de proventos na
     fonte").
   - `needs_study`: fora da carteira (`!in_portfolio`).
+  - `questionnaire`: o mesmo andamento de `GET /market/follows` (`null` na
+    carteira).
 - `POST /study-list` `{ "symbol": "XMPL", "asset_class": "intl_stocks" | "us_reits" }`
   → `201 { symbol, asset_class, created: true }`; já na lista →
   `200 { …, created: false }` com a classe trocada. Símbolo fora de
@@ -6608,6 +6642,226 @@ da régua.
 petróleo) ou `currency` (dólar). Ele fica fora da cesta e da régua das
 classes, e `asset_class` é a do questionário (a que o nome daria). Ausente no
 resto. Ver [`estrategias.md`](estrategias.md#o-etf-da-b3-na-régua).
+
+## Respostas do questionário: estudo, histórico e Desfazer
+
+A pessoa responde o questionário de um ativo **fora da carteira** (seguido da
+B3 ou da lista de estudo dos EUA) na Página do ativo ou por um assistente de IA
+([mcp.md](mcp.md)). São as **respostas de estudo**: da pessoa, por mercado e
+símbolo, separadas das da carteira (que são por ativo de cada carteira e mudam a
+nota do aporte). Toda resposta dada à mão, de estudo ou de carteira, entra no
+**histórico**, com antes e depois, origem, cliente, nota curta e lote; qualquer
+mudança e qualquer lote se desfazem. Nada apaga o histórico.
+
+Rotas da pessoa (sem prefixo de carteira). "Na carteira" é estar em qualquer
+carteira da pessoa. Nenhuma rota daqui vai à rede: as respostas do dado público
+vêm do cache das respostas automáticas.
+
+### O questionário de um ativo
+
+- B3 (ação, unit, FII do universo do mercado, ou qualquer papel da B3 que está
+  numa carteira): ação e unit usam o questionário de empresas (`stocks`), FII o
+  de imóveis (`real_estate`). Fora do universo e fora da carteira: `404`.
+- EUA: o da lista de estudo (ou o da carteira), pela classe: `intl_stocks`
+  (padrão) ou `us_reits`, com o ETF pelo tipo do Yahoo, como em
+  `GET /market/us/{symbol}/criteria?class=`. A classe guardada na lista de estudo
+  vence a do pedido.
+- Na carteira: o questionário do ativo (o "Trocar tipo" vale). Com o mesmo
+  símbolo em mais de uma carteira, a leitura mostra o da primeira (pela ordem
+  das carteiras) e a escrita do assistente grava em todas que têm a pergunta.
+
+A pergunta respondida tem de ser da pessoa e de um checklist do questionário do
+ativo; outra é `422`.
+
+### `GET /api/v1/market/assets/{symbol}/answers` e `GET /api/v1/market/us/{symbol}/answers?class=intl_stocks|us_reits`
+
+```json
+{
+  "symbol": "FORT3", "market": "b3", "asset_class": "br_stocks",
+  "questionnaire": "stocks",
+  "followed": true, "in_portfolio": false, "asset_id": null,
+  "auto_follow_on_answer": false,
+  "questions": [{
+    "question_id": "…", "checklist": "stocks", "order": 1,
+    "prompt": "Pergunta fictícia 1?",
+    "rule": "roe_avg", "rule_label": "…",
+    "auto": { "answer": true, "reason": null, "evidence": { "…": "…" }, "computed_at": "…" },
+    "mine": { "answer": false, "origin": "mcp", "client_name": "Claude",
+              "note": "Motivo curto em texto simples.", "at": "2026-12-09T17:32:00Z" },
+    "effective": false,
+    "last_event_id": "…"
+  }],
+  "counts": { "total": 20, "answered": 12, "mine": 4, "by_data": 8,
+              "yes": 9, "no": 3, "unanswered": 8 },
+  "score_so_far": 6,
+  "full_score_range": { "min": -2, "max": 14 },
+  "calculable": { "rules": 9, "yes": 7, "no": 1, "no_data": 1 },
+  "latest_mcp_batch": { "batch_id": "…", "at": "…", "client_name": "Claude",
+                        "count": 6, "undone": false, "undo_batch_id": null },
+  "events_total": 9,
+  "events": [ { "…": "um evento (abaixo)" } ]
+}
+```
+
+- `questions`: **todas** as perguntas do questionário, na ordem da pessoa.
+  `rule`/`rule_label`: a regra ligada (`null`: só a pessoa responde). `auto`: a
+  resposta do dado (`answer: null` com `reason`, o mesmo `Reason` da folha de
+  critérios) e a evidência como o cache guarda; `null` sem regra. `mine`: a
+  resposta da pessoa (`origin`: `app` = na tela, `mcp` = via MCP; `client_name`
+  `null` quando o cliente não se identificou: a tela diz só "via MCP"; `at`
+  `null` em resposta de carteira de antes do histórico). `effective`: a que
+  vale (a da pessoa vence a do dado). `last_event_id`: a última mudança da
+  pessoa nessa pergunta (o "Desfazer" da linha).
+- Na carteira (`in_portfolio: true`, `asset_id` do primeiro ativo): `mine` são
+  as respostas do ativo da carteira, e as rotas de escrita daqui respondem
+  `409 asset_in_portfolio` (na tela, a resposta vai pela aba Nota).
+- `auto_follow_on_answer`: `true` fora da carteira e sem seguir: responder
+  segue o ativo (B3) ou o põe na lista de estudo (EUA), e a tela avisa antes.
+- `counts`: `answered = mine + by_data` (cada pergunta conta uma vez);
+  `yes`/`no` pelas que valem. `score_so_far = yes − no`; `full_score_range` é
+  `[score − unanswered, score + unanswered]`. `calculable`: a parte calculável
+  (as perguntas ligadas a regra, pelo dado), como em `criteria`.
+- `latest_mcp_batch`: o lote mais novo do assistente neste ativo nos últimos 7
+  dias (desfeito ou não; `undo_batch_id` é o lote que o desfez, e desfazê-lo é o
+  "Refazer"); `null` sem nenhum.
+- `events`: as mudanças deste símbolo, de estudo e de carteira, da mais nova
+  para a mais velha (até 200; `events_total` conta todas).
+
+#### O evento
+
+```json
+{
+  "id": "…", "batch_id": "…", "at": "2026-12-09T17:32:00Z",
+  "scope": "study", "asset_id": null, "portfolio_id": null,
+  "market": "b3", "symbol": "FORT3",
+  "question_id": "…", "prompt": "Pergunta fictícia 2?",
+  "before": null, "after": true,
+  "origin": "mcp", "action": "answer", "client_name": "Claude",
+  "note": null, "undone": false
+}
+```
+
+- `scope`: `study` (resposta de estudo) ou `portfolio` (resposta de um ativo de
+  carteira: `asset_id` e `portfolio_id`).
+- `before`/`after`: `true`, `false` ou `null` (sem resposta).
+- `action`: `answer` (resposta dada), `undo` (desfeita), `clear` (limpas de uma
+  vez), `from_portfolio` (veio da carteira: o ativo saiu dela), `from_study`
+  (foi para a carteira ao adicionar o ativo). Com `origin` (`app` | `mcp`), as
+  palavras da tela: "na tela", "via MCP · <cliente>", "desfeito na tela",
+  "desfeito via MCP", "limpas na tela", "veio da carteira", "veio do estudo".
+- `question_id`/`prompt` `null`: a pergunta foi apagada (a tela diz "(pergunta
+  apagada)").
+- `undone`: um lote posterior desfez este evento.
+
+### `PUT /api/v1/market/assets/{symbol}/answers/{question_id}` e `PUT /api/v1/market/us/{symbol}/answers/{question_id}?class=`
+
+`{ "answer": true | false | null }` (`null` limpa) → `200`
+`{ "followed_now": false, "event_id": "…" | null, "batch_id": "…" | null }`.
+Grava no toque, um lote por pedido (`origin: "app"`); a mesma resposta de antes
+não cria evento (`event_id: null`). Fora da carteira e sem seguir, segue (ou põe
+na lista de estudo) antes de gravar: `followed_now: true`; com 200 seguidos,
+`422`; lista de estudo cheia, `422 study_list_full`. Na carteira: `409
+asset_in_portfolio`. Pergunta de outro questionário: `422`.
+
+### `POST /api/v1/market/assets/{symbol}/answers/clear` e `POST /api/v1/market/us/{symbol}/answers/clear?class=`
+
+Limpa todas as respostas de estudo do ativo num lote (`action: "clear"`), que se
+desfaz como os outros → `200 { "cleared": 12, "batch_id": "…" | null }`. Na
+carteira: `409 asset_in_portfolio`.
+
+### `POST /api/v1/market/answers/undo`
+
+`{ "event_id": "…" }` ou `{ "batch_id": "…" }` (um dos dois) → `200
+{ "undone": 6, "skipped": 0, "batch_id": "…" | null }`. Cada mudança volta ao
+`before` num lote novo (`action: "undo"`, `origin: "app"`), de estudo ou de
+carteira (a nota do aporte muda junto). Desfazer um lote de `undo` é o
+"Refazer". No lote, a pergunta cuja resposta já mudou de novo depois fica como
+está (`skipped`); com `event_id`, isso é `409 answer_changed`. Evento ou lote de
+outra pessoa, ou inexistente: `404`. Ativo de carteira que já foi apagado:
+`skipped`.
+
+## Assistentes de IA (MCP)
+
+O servidor MCP e as ferramentas estão em [mcp.md](mcp.md). Aqui, o que a tela
+**Ajustes › Assistentes de IA** lê e controla. Rotas da pessoa. O acesso nasce
+**desligado**: só a própria pessoa liga.
+
+### `GET /api/v1/settings/assistants`
+
+```json
+{
+  "server": { "enabled": true, "url": "https://<host do MCP>/mcp", "missing": [] },
+  "access": { "enabled": true, "since": "2026-12-09T12:00:00Z" },
+  "rate_limit_per_minute": 60,
+  "access_log_days": 90,
+  "clients": [{
+    "id": "unknown", "name": null,
+    "first_seen": "…", "last_seen": "…", "answers": 14, "blocked_at": null
+  }]
+}
+```
+
+- `server.enabled`: o MCP está configurado neste servidor. Desligado, `url` é
+  `null` e `missing` lista as variáveis que faltam (`CF_ACCESS_MCP_AUD`,
+  `MCP_PUBLIC_URL`) para a tela mostrar os passos a quem administra.
+- `access`: o interruptor da pessoa. Desligado, toda chamada de ferramenta é
+  recusada na hora, com qualquer token (o "Desligar o acesso" da tela).
+- `rate_limit_per_minute`: escritas por minuto aceitas da pessoa (todas as
+  ferramentas que gravam, somadas, nas duas réplicas).
+- `clients`: quem já entrou. `id` é `oauth:<client_id>` ou `service:<id do
+  token de serviço>` quando o token do Access identifica o cliente, ou
+  `unknown` quando não (hoje o Access não manda o cliente OAuth: os clientes
+  sem identificação ficam juntos em `unknown`, e bloqueá-lo bloqueia todos
+  eles). `name`: o nome que o próprio assistente informou (`null`: a tela diz
+  "assistente via MCP"). `answers`: respostas gravadas por ele.
+
+### `PUT /api/v1/settings/assistants`
+
+`{ "access_enabled": true | false }` → `200` com o mesmo formato do `GET`.
+
+### `PUT /api/v1/settings/assistants/clients/{id}`
+
+`{ "blocked": true | false }` → `200` com o cliente. Bloqueado, só ele passa a
+ser recusado. Cliente que nunca entrou: `404`.
+
+### `GET /api/v1/assistants/activity?period=7d|30d|all&view=answers|access`
+
+```json
+{
+  "period": "7d", "view": "answers",
+  "counts": {
+    "7d":  { "answers": 14, "assets": 3, "accesses": 40 },
+    "30d": { "answers": 40, "assets": 8, "accesses": 120 },
+    "all": { "answers": 52, "assets": 9, "accesses": 160 }
+  },
+  "batches": [{
+    "batch_id": "…", "at": "…", "client_name": "Claude",
+    "market": "b3", "symbol": "FORT3", "count": 6,
+    "undone": false, "undo_batch_id": null,
+    "events": [ { "…": "eventos no formato de cima" } ]
+  }],
+  "accesses": []
+}
+```
+
+- Padrão: `period=7d`, `view=answers`. `counts` traz os três períodos de uma vez
+  (os chips com contagem). `answers` conta respostas gravadas via MCP; `assets`,
+  os ativos delas; `accesses`, as chamadas de ferramenta (guardadas por
+  `access_log_days` dias; as respostas, para sempre).
+- `view=answers`: `batches`, os lotes do assistente do período, do mais novo
+  (até 100), e `accesses` vazio.
+- `view=access`: `accesses`, do mais novo (até 200), e `batches` vazio:
+
+  ```json
+  { "at": "…", "client_name": "Claude", "tool": "answer_questions",
+    "market": "b3", "symbol": "FORT3", "outcome": "ok", "count": 6 }
+  ```
+
+  `tool`: o nome da ferramenta MCP. `outcome`: `ok`, `refused_disabled` (acesso
+  desligado), `refused_blocked` (cliente bloqueado), `refused_rate_limit`,
+  `refused_not_followed` (ativo fora dos seguidos, da lista de estudo e da
+  carteira), `refused_invalid` (pergunta de outro questionário, símbolo
+  inválido) ou `failed`. `count`: respostas gravadas ou desfeitas.
 
 ## Ganhar de um índice
 

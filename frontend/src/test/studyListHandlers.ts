@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { StudyClass, StudyItem, StudyStatus } from "../api/studyListTypes";
+import { progressOf } from "./answersFake";
 
 /*
  * A lista de estudo dos EUA no banco falso (testes e demonstração): até 100
@@ -109,6 +110,16 @@ export function disableStudySec() {
   state.items = state.items.map((item) => ({ ...item, status: "sec_disabled", answers: null }));
 }
 
+/** O papel na lista (a classe dele escolhe o questionário). */
+export function studyEntry(symbol: string): StudyItem | undefined {
+  return state.items.find((item) => item.symbol === symbol);
+}
+
+/** Responder um papel dos EUA fora da lista o põe nela (como o servidor). */
+export function addStudyEntry(symbol: string, assetClass: StudyClass): void {
+  if (!studyEntry(symbol)) state.items = [...state.items, newItem(symbol, assetClass)];
+}
+
 export function failStudyList(on: boolean) {
   state.failing = on;
 }
@@ -143,7 +154,9 @@ function newItem(symbol: string, assetClass: StudyClass): StudyItem {
 export const studyListHandlers = [
   http.get("/api/v1/study-list", () => {
     if (state.failing) return problem(500, "internal", "falso fora do ar");
-    const items = [...state.items].sort((a, b) => a.symbol.localeCompare(b.symbol));
+    const items = [...state.items]
+      .sort((a, b) => a.symbol.localeCompare(b.symbol))
+      .map((item) => ({ ...item, questionnaire: progressOf("us", item.symbol, item.asset_class, item.in_portfolio) }));
     return HttpResponse.json({ limit: LIMIT, count: items.length, sec_disabled: state.secDisabled, items });
   }),
   http.post("/api/v1/study-list", async ({ request }) => {

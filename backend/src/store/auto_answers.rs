@@ -505,30 +505,18 @@ impl Store {
     }
 
     /// Apaga as respostas da pessoa nas perguntas dadas (o lote de "usar o
-    /// dado": a automática passa a valer). Só ativos e perguntas dela.
+    /// dado": a automática passa a valer), num lote do histórico. Só ativos e
+    /// perguntas dela.
     pub async fn clear_answers(
         &self,
         user: Uuid,
         pairs: &[(Uuid, Uuid)],
     ) -> Result<u64, StoreError> {
-        if pairs.is_empty() {
-            return Ok(0);
-        }
-        let assets: Vec<Uuid> = pairs.iter().map(|(a, _)| *a).collect();
-        let questions: Vec<Uuid> = pairs.iter().map(|(_, q)| *q).collect();
-        let done = sqlx::query(
-            "delete from asset_answers a
-              using unnest($2::uuid[], $3::uuid[]) as p (asset_id, question_id),
-                    assets s, checklist_questions q
-              where a.asset_id = p.asset_id and a.question_id = p.question_id
-                and s.id = a.asset_id and s.user_id = $1
-                and q.id = a.question_id and q.user_id = $1",
+        self.clear_portfolio_answers(
+            user,
+            pairs,
+            &super::answers::EventMeta::app(OffsetDateTime::now_utc()),
         )
-        .bind(user)
-        .bind(&assets)
-        .bind(&questions)
-        .execute(&self.pool)
-        .await?;
-        Ok(done.rows_affected())
+        .await
     }
 }
