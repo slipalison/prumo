@@ -385,7 +385,7 @@ async fn the_list_holds_one_hundred_and_then_answers_study_list_full() {
     let app = api(&db, "cheia@teste.local");
     for n in 0..99 {
         db.store
-            .add_to_study_list(user, &format!("FIC{n}"), AssetClass::IntlStocks, NOW)
+            .add_to_study_list(user, &format!("FIC{n}"), AssetClass::IntlStocks, NOW, None)
             .await
             .unwrap();
     }
@@ -540,7 +540,7 @@ async fn the_list_joins_what_the_tasks_already_read_and_an_etf_gets_the_etf_rule
         ("XREIT", AssetClass::UsReits),
     ] {
         db.store
-            .add_to_study_list(user, symbol, class, NOW)
+            .add_to_study_list(user, symbol, class, NOW, None)
             .await
             .unwrap();
     }
@@ -594,7 +594,7 @@ async fn the_previous_version_starts_on_the_0059_database() {
     let db = database().await;
     let user = db.store.ensure_user("anterior@teste.local").await.unwrap();
     db.store
-        .add_to_study_list(user, "XMPL", AssetClass::IntlStocks, NOW)
+        .add_to_study_list(user, "XMPL", AssetClass::IntlStocks, NOW, None)
         .await
         .unwrap();
     let pool = sqlx::PgPool::connect(&db.url).await.unwrap();

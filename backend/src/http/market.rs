@@ -540,7 +540,7 @@ pub async fn follow(
 ) -> ApiResult<StatusCode> {
     let symbol = valid_symbol(&symbol).map_err(|_| ApiError::validation("Simbolo invalido."))?;
     let now = OffsetDateTime::now_utc();
-    match follows::follow_b3(&state.store, &state.quotes, user.id, &symbol, now).await? {
+    match follows::follow_b3(&state.store, &state.quotes, user.id, &symbol, now, None).await? {
         Some(Follow::Added | Follow::Kept) => Ok(StatusCode::NO_CONTENT),
         Some(Follow::Full) => Err(follow_limit()),
         None => Err(ApiError::validation(
@@ -564,7 +564,7 @@ pub async fn unfollow(
     ApiPath(symbol): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
     let symbol = valid_symbol(&symbol)?;
-    if follows::unfollow_b3(&state.store, &state.quotes, user.id, &symbol).await? {
+    if follows::unfollow_b3(&state.store, &state.quotes, user.id, &symbol, None).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())

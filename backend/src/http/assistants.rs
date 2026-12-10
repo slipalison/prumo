@@ -14,9 +14,9 @@ use super::answers::{BatchDto, EventDto};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::answers::Origin;
 use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::assistant_changes::{Blocked, ChangeAction};
+use crate::domain::assistant_changes::{Blocked, ChangeAction, UndoSkip};
 use crate::error::{ApiError, ApiResult};
-use crate::mcp::changes::{self, UndoSkip};
+use crate::mcp::changes;
 use crate::store::assistant_changes::AssistantChange;
 use crate::store::assistants::{AccessEntry, AssistantClient, ACCESS_LOG_DAYS};
 
@@ -511,6 +511,7 @@ mod tests {
             asset_id: None,
             before: Some(serde_json::json!({ "method": "none", "value": null })),
             after: None,
+            ceiling: None,
             undone: None,
         }
     }

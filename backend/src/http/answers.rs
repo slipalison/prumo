@@ -380,10 +380,10 @@ async fn follow_first(state: &AppState, user: Uuid, t: &Target) -> ApiResult<boo
     let now = OffsetDateTime::now_utc();
     let followed = match t.market {
         // O alvo da B3 já saiu do universo (`resolve_b3`): fora dele, 404.
-        Market::B3 => follows::follow_b3(&state.store, &state.quotes, user, &t.symbol, now)
+        Market::B3 => follows::follow_b3(&state.store, &state.quotes, user, &t.symbol, now, None)
             .await?
             .ok_or_else(ApiError::not_found)?,
-        _ => follows::follow_us(&state.store, user, &t.symbol, t.class, now).await?,
+        _ => follows::follow_us(&state.store, user, &t.symbol, t.class, now, None).await?,
     };
     match followed {
         Follow::Added => Ok(true),

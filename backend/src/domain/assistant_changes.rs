@@ -5,11 +5,13 @@
 //! cima do que a pessoa mudou depois.
 //!
 //! Aqui só a regra pura: os nomes, o formato do antes e do depois (o mesmo que
-//! a tela lê) e quando o "Desfazer" pula a mudança ([`blocked`]).
+//! a tela lê), o teto exato que o desfazer confere e restaura
+//! ([`ceiling_code`]) e quando o "Desfazer" pula a mudança ([`blocked`]).
 
-use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
+use time::OffsetDateTime;
 
 use super::ceiling::{CeilingChoice, CeilingMethod};
 
@@ -67,6 +69,33 @@ impl Blocked {
     }
 }
 
+/// Por que um pedido de desfazer não desfez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoSkip {
+    /// A regra pula a mudança (fica como está).
+    Blocked(Blocked),
+    /// Já tinha sido desfeita.
+    AlreadyUndone,
+}
+
+impl UndoSkip {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UndoSkip::Blocked(reason) => reason.as_str(),
+            UndoSkip::AlreadyUndone => "already_undone",
+        }
+    }
+
+    /// O motivo de a mudança, como está, não se desfazer (a tela mostra só
+    /// o da não desfeita).
+    pub fn blocked(self) -> Option<Blocked> {
+        match self {
+            UndoSkip::Blocked(reason) => Some(reason),
+            UndoSkip::AlreadyUndone => None,
+        }
+    }
+}
+
 /// O que um ativo da carteira já tem no livro e na renda.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Records {
@@ -87,38 +116,75 @@ impl Records {
     }
 }
 
-/// Como a mudança está hoje, para decidir o "Desfazer".
-#[derive(Debug, Clone, PartialEq)]
-pub enum Today {
-    /// Seguir e deixar de seguir: se segue agora e se a lista está cheia.
-    Follow { followed: bool, full: bool },
-    /// Adicionar: o ativo, se ainda existe, com o que ele já tem.
-    Asset(Option<Records>),
-    /// Teto: a escolha de agora ([`ceiling_value`]); `None`: o ativo saiu.
-    Ceiling(Option<Value>),
+/// Seguir e deixar de seguir, hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FollowToday {
+    /// Desde quando a pessoa segue o papel agora; `None`: não segue.
+    pub since: Option<OffsetDateTime>,
+    /// Os seguidos (ou a lista de estudo) estão no limite.
+    pub full: bool,
+    /// O papel ainda pode ser seguido (na B3, está no universo).
+    pub available: bool,
+    /// Há, no mesmo papel, uma ação de seguir ou deixar de seguir do
+    /// assistente mais nova e ainda não desfeita.
+    pub newer: bool,
 }
 
-/// Por que desfazer `action` pularia, ou `None` se desfaz. `after` é o depois
-/// gravado (o do teto, no formato de [`ceiling_value`]).
-pub fn blocked(action: ChangeAction, after: Option<&Value>, today: &Today) -> Option<Blocked> {
+/// Um ativo adicionado, hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssetToday {
+    pub records: Records,
+    /// O ativo e o livro dele estão exatamente como a adição gravou (nome,
+    /// teto, preço manual, saldo inicial…).
+    pub as_added: bool,
+}
+
+/// Como a mudança está hoje, para decidir o "Desfazer".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Today {
+    Follow(FollowToday),
+    /// Adicionar: o ativo, se ainda existe.
+    Asset(Option<AssetToday>),
+    /// Teto: a escolha de agora; `None`: o ativo saiu.
+    Ceiling(Option<CeilingChoice>),
+}
+
+/// Por que desfazer a mudança `action`, feita em `at`, pularia, ou `None` se
+/// desfaz. `after_ceiling`: o teto que o assistente gravou (só no teto).
+pub fn blocked(
+    action: ChangeAction,
+    at: OffsetDateTime,
+    after_ceiling: Option<CeilingChoice>,
+    today: &Today,
+) -> Option<Blocked> {
     match (action, today) {
-        (ChangeAction::Follow, Today::Follow { followed, .. }) => {
-            (!followed).then_some(Blocked::ChangedLater)
-        }
-        (ChangeAction::Unfollow, Today::Follow { followed: true, .. }) => {
-            Some(Blocked::ChangedLater)
-        }
-        (ChangeAction::Unfollow, Today::Follow { full, .. }) => full.then_some(Blocked::Limit),
-        (ChangeAction::AddAsset, Today::Asset(None)) => Some(Blocked::ChangedLater),
-        (ChangeAction::AddAsset, Today::Asset(Some(records))) => {
-            records.beyond_opening().then_some(Blocked::HasRecords)
-        }
-        (ChangeAction::SetCeiling, Today::Ceiling(current)) => {
-            (current.as_ref() != after).then_some(Blocked::ChangedLater)
-        }
+        (ChangeAction::Follow, Today::Follow(follow)) => match follow.since {
+            // Não segue mais, ou segue de novo por conta própria depois.
+            None => Some(Blocked::ChangedLater),
+            Some(since) => (since > at).then_some(Blocked::ChangedLater),
+        },
+        (ChangeAction::Unfollow, Today::Follow(follow)) => unfollow_blocked(follow),
+        (ChangeAction::AddAsset, Today::Asset(asset)) => match asset {
+            None => Some(Blocked::ChangedLater),
+            Some(asset) if asset.records.beyond_opening() => Some(Blocked::HasRecords),
+            Some(asset) => (!asset.as_added).then_some(Blocked::ChangedLater),
+        },
+        (ChangeAction::SetCeiling, Today::Ceiling(current)) => match (current, after_ceiling) {
+            (Some(current), Some(after)) => (*current != after).then_some(Blocked::ChangedLater),
+            _ => Some(Blocked::ChangedLater),
+        },
         // Estado que não é da ação: ninguém mexe no que não conhece.
         _ => Some(Blocked::ChangedLater),
     }
+}
+
+/// Voltar a seguir: só se não segue agora, nenhuma ação mais nova do
+/// assistente mexeu no papel, ele ainda pode ser seguido e há lugar.
+fn unfollow_blocked(follow: &FollowToday) -> Option<Blocked> {
+    if follow.since.is_some() || follow.newer || !follow.available {
+        return Some(Blocked::ChangedLater);
+    }
+    follow.full.then_some(Blocked::Limit)
 }
 
 /// O nome do método de teto no contrato (`none`, `manual` ou o método).
@@ -139,21 +205,23 @@ pub fn ceiling_value(choice: CeilingChoice) -> Value {
     })
 }
 
-/// A escolha guardada por [`ceiling_value`]; `None` se o formato não é esse.
-pub fn ceiling_from_value(value: &Value) -> Option<CeilingChoice> {
-    match value.get("method")?.as_str()? {
-        "none" => Some(CeilingChoice::None),
-        "manual" => {
-            let number = value.get("value")?.as_f64()?;
-            // Pelo texto do número: 30.1 volta 30.1, sem a cauda do binário.
-            let manual = number
-                .to_string()
-                .parse::<Decimal>()
-                .ok()
-                .or_else(|| Decimal::from_f64(number))?;
-            Some(CeilingChoice::Manual(manual))
-        }
-        method => CeilingMethod::parse(method).map(CeilingChoice::Method),
+/// A escolha do teto exata, em texto, para o desfazer conferir e restaurar
+/// sem passar pelo número de ponto flutuante da tela: `none`, `manual:12.5`
+/// ou o método.
+pub fn ceiling_code(choice: CeilingChoice) -> String {
+    match choice {
+        CeilingChoice::Manual(value) => format!("manual:{}", value.normalize()),
+        other => ceiling_method_name(other).to_owned(),
+    }
+}
+
+/// A escolha de [`ceiling_code`]; `None` se o texto não é desse formato.
+pub fn ceiling_from_code(code: &str) -> Option<CeilingChoice> {
+    match code.split_once(':') {
+        Some(("manual", value)) => value.parse::<Decimal>().ok().map(CeilingChoice::Manual),
+        Some(_) => None,
+        None if code == "none" => Some(CeilingChoice::None),
+        None => CeilingMethod::parse(code).map(CeilingChoice::Method),
     }
 }
 
@@ -180,6 +248,9 @@ pub fn added_value(
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+    use time::Duration;
+
+    const AT: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
     #[test]
     fn actions_go_both_ways() {
@@ -190,17 +261,21 @@ mod tests {
     }
 
     #[test]
-    fn the_ceiling_round_trips_through_the_history() {
+    fn the_ceiling_reads_as_the_screen_and_round_trips_exactly() {
         for choice in [
             CeilingChoice::None,
             CeilingChoice::Manual(dec!(30.1)),
-            CeilingChoice::Manual(dec!(12.34567891)),
+            CeilingChoice::Manual(dec!(123456789012345.12345678)),
             CeilingChoice::Method(CeilingMethod::Graham),
             CeilingChoice::Method(CeilingMethod::FundYield),
         ] {
-            let value = ceiling_value(choice);
-            assert_eq!(ceiling_from_value(&value), Some(choice), "{value}");
+            let code = ceiling_code(choice);
+            assert_eq!(ceiling_from_code(&code), Some(choice), "{code}");
         }
+        assert_eq!(
+            ceiling_code(CeilingChoice::Manual(dec!(30.50))),
+            "manual:30.5"
+        );
         assert_eq!(
             ceiling_value(CeilingChoice::Manual(dec!(30.5))),
             json!({ "method": "manual", "value": 30.5 })
@@ -209,8 +284,18 @@ mod tests {
             ceiling_value(CeilingChoice::None),
             json!({ "method": "none", "value": null })
         );
-        assert_eq!(ceiling_from_value(&json!({ "method": "talvez" })), None);
-        assert_eq!(ceiling_from_value(&json!({ "method": "manual" })), None);
+        for bad in ["talvez", "manual:", "manual:x", "graham:1"] {
+            assert_eq!(ceiling_from_code(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn undo_skips_read_as_the_contract() {
+        assert_eq!(UndoSkip::AlreadyUndone.as_str(), "already_undone");
+        assert_eq!(UndoSkip::AlreadyUndone.blocked(), None);
+        let limit = UndoSkip::Blocked(Blocked::Limit);
+        assert_eq!(limit.as_str(), "limit");
+        assert_eq!(limit.blocked(), Some(Blocked::Limit));
     }
 
     #[test]
@@ -224,64 +309,81 @@ mod tests {
         assert_eq!(with_ceiling["ceiling"]["method"], "bazin");
     }
 
+    fn follow(since: Option<OffsetDateTime>) -> Today {
+        Today::Follow(FollowToday {
+            since,
+            full: false,
+            available: true,
+            newer: false,
+        })
+    }
+
     #[test]
-    fn follow_undoes_only_while_still_followed() {
-        let followed = Today::Follow {
-            followed: true,
-            full: false,
-        };
-        let gone = Today::Follow {
-            followed: false,
-            full: false,
-        };
-        assert_eq!(blocked(ChangeAction::Follow, None, &followed), None);
+    fn follow_undoes_only_the_follow_the_assistant_made() {
+        let undo = |today: &Today| blocked(ChangeAction::Follow, AT, None, today);
+        assert_eq!(undo(&follow(Some(AT))), None);
+        assert_eq!(undo(&follow(Some(AT - Duration::days(1)))), None);
+        assert_eq!(undo(&follow(None)), Some(Blocked::ChangedLater));
+        // A pessoa deixou de seguir e seguiu de novo depois: o seguir é dela.
         assert_eq!(
-            blocked(ChangeAction::Follow, None, &gone),
+            undo(&follow(Some(AT + Duration::seconds(1)))),
             Some(Blocked::ChangedLater)
         );
     }
 
     #[test]
-    fn unfollow_undoes_while_not_followed_and_under_the_limit() {
-        let free = Today::Follow {
-            followed: false,
+    fn unfollow_undoes_while_not_followed_untouched_available_and_under_the_limit() {
+        let undo =
+            |today: FollowToday| blocked(ChangeAction::Unfollow, AT, None, &Today::Follow(today));
+        let free = FollowToday {
+            since: None,
             full: false,
+            available: true,
+            newer: false,
         };
-        let full = Today::Follow {
-            followed: false,
-            full: true,
-        };
-        let back = Today::Follow {
-            followed: true,
-            full: true,
-        };
-        assert_eq!(blocked(ChangeAction::Unfollow, None, &free), None);
+        assert_eq!(undo(free), None);
         assert_eq!(
-            blocked(ChangeAction::Unfollow, None, &full),
+            undo(FollowToday { full: true, ..free }),
             Some(Blocked::Limit)
         );
-        assert_eq!(
-            blocked(ChangeAction::Unfollow, None, &back),
-            Some(Blocked::ChangedLater)
-        );
+        for changed in [
+            FollowToday {
+                since: Some(AT),
+                full: true,
+                ..free
+            },
+            FollowToday {
+                newer: true,
+                ..free
+            },
+            FollowToday {
+                available: false,
+                ..free
+            },
+        ] {
+            assert_eq!(undo(changed), Some(Blocked::ChangedLater), "{changed:?}");
+        }
     }
 
     #[test]
-    fn an_addition_undoes_only_without_records() {
+    fn an_addition_undoes_only_as_added_and_without_records() {
         let opening = Records {
             openings: 1,
             ..Records::default()
         };
+        let undo = |asset: Option<AssetToday>| {
+            blocked(ChangeAction::AddAsset, AT, None, &Today::Asset(asset))
+        };
+        let as_added = AssetToday {
+            records: opening,
+            as_added: true,
+        };
+        assert_eq!(undo(Some(as_added)), None);
         assert_eq!(
-            blocked(ChangeAction::AddAsset, None, &Today::Asset(Some(opening))),
-            None
-        );
-        assert_eq!(
-            blocked(
-                ChangeAction::AddAsset,
-                None,
-                &Today::Asset(Some(Records::default()))
-            ),
+            undo(Some(AssetToday {
+                records: Records::default(),
+                as_added: true
+            })),
             None
         );
         for records in [
@@ -302,39 +404,61 @@ mod tests {
                 ..opening
             },
         ] {
+            // Um lançamento depois é o motivo mais claro, mesmo com o resto mudado.
             assert_eq!(
-                blocked(ChangeAction::AddAsset, None, &Today::Asset(Some(records))),
+                undo(Some(AssetToday {
+                    records,
+                    as_added: false
+                })),
                 Some(Blocked::HasRecords),
                 "{records:?}"
             );
         }
         assert_eq!(
-            blocked(ChangeAction::AddAsset, None, &Today::Asset(None)),
+            undo(Some(AssetToday {
+                as_added: false,
+                ..as_added
+            })),
             Some(Blocked::ChangedLater)
         );
+        assert_eq!(undo(None), Some(Blocked::ChangedLater));
     }
 
     #[test]
     fn a_ceiling_undoes_only_while_it_is_still_the_one_set() {
-        let after = ceiling_value(CeilingChoice::Method(CeilingMethod::Graham));
-        let same = Today::Ceiling(Some(after.clone()));
-        let other = Today::Ceiling(Some(ceiling_value(CeilingChoice::None)));
-        assert_eq!(blocked(ChangeAction::SetCeiling, Some(&after), &same), None);
-        assert_eq!(
-            blocked(ChangeAction::SetCeiling, Some(&after), &other),
-            Some(Blocked::ChangedLater)
-        );
-        assert_eq!(
+        let after = CeilingChoice::Method(CeilingMethod::Graham);
+        let undo = |current: Option<CeilingChoice>, after: Option<CeilingChoice>| {
             blocked(
                 ChangeAction::SetCeiling,
-                Some(&after),
-                &Today::Ceiling(None)
+                AT,
+                after,
+                &Today::Ceiling(current),
+            )
+        };
+        assert_eq!(undo(Some(after), Some(after)), None);
+        assert_eq!(
+            undo(
+                Some(CeilingChoice::Manual(dec!(12.50))),
+                Some(CeilingChoice::Manual(dec!(12.5)))
             ),
+            None
+        );
+        assert_eq!(
+            undo(Some(CeilingChoice::None), Some(after)),
             Some(Blocked::ChangedLater)
         );
-        // Estado de outra ação: não desfaz.
+        assert_eq!(undo(None, Some(after)), Some(Blocked::ChangedLater));
+        assert_eq!(undo(Some(after), None), Some(Blocked::ChangedLater));
+    }
+
+    #[test]
+    fn a_state_of_another_action_never_undoes() {
         assert_eq!(
-            blocked(ChangeAction::SetCeiling, Some(&after), &Today::Asset(None)),
+            blocked(ChangeAction::Follow, AT, None, &Today::Asset(None)),
+            Some(Blocked::ChangedLater)
+        );
+        assert_eq!(
+            blocked(ChangeAction::SetCeiling, AT, None, &follow(Some(AT))),
             Some(Blocked::ChangedLater)
         );
     }

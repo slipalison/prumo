@@ -1,32 +1,30 @@
 //! As ações do assistente com histórico e "Desfazer" (docs/mcp.md,
-//! "Desfazer"): o registro de cada ação aceita que mudou alguma coisa, o
+//! "Desfazer"): a ação nova que cada escrita grava junto com o que mudou, o
 //! estado de hoje de cada uma (se desfaz, ou por que pula) e o desfazer, que
 //! a tela (`POST /assistants/changes/{id}/undo`) e o próprio assistente
-//! (`undo_last_batch`) usam. A regra pura mora em `domain::assistant_changes`.
-
-use std::collections::{HashMap, HashSet};
+//! (`undo_last_batch`) usam. A regra pura mora em `domain::assistant_changes`;
+//! a transação do desfazer, em `store::assistant_changes`.
 
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::tools::{undo_batch, Ctx, Outcome, Refusal};
+use super::tools::{batch_outcome, Ctx, Outcome, Refusal};
 use crate::domain::answers::Origin;
-use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::assistant_changes::{
-    blocked, ceiling_from_value, ceiling_value, Blocked, ChangeAction, Records, Today,
-};
-use crate::domain::ceiling::CeilingChoice;
-use crate::domain::portfolio::{PortfolioId, Scope};
-use crate::follows::{self, Follow, MAX_FOLLOWS};
+use crate::domain::asset_class::Market;
+use crate::domain::assistant_changes::{Blocked, ChangeAction, UndoSkip};
 use crate::http::assistants::ChangeDto;
 use crate::service::QuoteService;
+use crate::store::answers::{BatchSummary, UndoTarget};
 use crate::store::assistant_changes::{AssistantChange, NewChange};
-use crate::store::study_list::STUDY_LIST_LIMIT;
-use crate::store::{AssetPatch, Store, StoreError};
+use crate::store::{Store, StoreError};
 
-/// Uma ação nova do assistente da chamada, sem carteira, ativo, antes nem
-/// depois (quem chama completa).
+/// Quantas mudanças abertas de cada tipo o `undo_last_batch` olha, da mais
+/// nova, atrás de uma que se desfaça.
+const OPEN_LOOKED: i64 = 100;
+
+/// Uma ação nova do assistente da chamada, com id novo e sem carteira, ativo,
+/// antes nem depois (a escrita completa com o que gravou).
 pub(super) fn new_change<'a>(
     ctx: &'a Ctx<'_>,
     action: ChangeAction,
@@ -34,6 +32,7 @@ pub(super) fn new_change<'a>(
     symbol: &'a str,
 ) -> NewChange<'a> {
     NewChange {
+        id: Uuid::new_v4(),
         user: ctx.user,
         client: ctx.client,
         action,
@@ -44,35 +43,20 @@ pub(super) fn new_change<'a>(
         asset_id: None,
         before: None,
         after: None,
+        ceiling: None,
         at: ctx.now,
     }
 }
 
-/// Por que um desfazer não desfez.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UndoSkip {
-    Blocked(Blocked),
-    AlreadyUndone,
-}
-
-impl UndoSkip {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            UndoSkip::Blocked(reason) => reason.as_str(),
-            UndoSkip::AlreadyUndone => "already_undone",
+/// A frase de um motivo de não desfazer, para o assistente repassar.
+fn skip_sentence(skip: UndoSkip) -> &'static str {
+    match skip {
+        UndoSkip::Blocked(Blocked::HasRecords) => {
+            "o ativo já tem lançamento, aporte ou provento depois da adição"
         }
-    }
-
-    /// A frase para o assistente repassar.
-    fn sentence(self) -> &'static str {
-        match self {
-            UndoSkip::Blocked(Blocked::HasRecords) => {
-                "o ativo já tem lançamento, aporte ou provento depois da adição"
-            }
-            UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
-            UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
-            UndoSkip::AlreadyUndone => "essa mudança já tinha sido desfeita",
-        }
+        UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
+        UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
+        UndoSkip::AlreadyUndone => "essa mudança já tinha sido desfeita",
     }
 }
 
@@ -86,132 +70,13 @@ pub struct UndoReport {
     pub blocked: Option<Blocked>,
 }
 
-impl UndoReport {
-    fn skipped(change: AssistantChange, skip: UndoSkip) -> Self {
-        let blocked = match skip {
-            UndoSkip::Blocked(reason) => Some(reason),
-            UndoSkip::AlreadyUndone => None,
-        };
-        Self {
-            undone: false,
-            skip: Some(skip),
-            change,
-            blocked,
-        }
-    }
-}
-
-/// O que o estado de hoje das ações precisa ler, só do que elas pedem.
-#[derive(Debug, Default)]
-struct World {
-    follows: HashSet<String>,
-    study: HashSet<String>,
-    ceilings: HashMap<Uuid, CeilingChoice>,
-    records: HashMap<Uuid, Records>,
-}
-
-impl World {
-    async fn load(
-        store: &Store,
-        user: Uuid,
-        changes: &[AssistantChange],
-    ) -> Result<Self, StoreError> {
-        let mut world = World::default();
-        let pending: Vec<&AssistantChange> =
-            changes.iter().filter(|c| c.undone.is_none()).collect();
-        let follows = pending
-            .iter()
-            .any(|c| matches!(c.action, ChangeAction::Follow | ChangeAction::Unfollow));
-        if follows {
-            world.follows = store
-                .market_follows(user)
-                .await?
-                .into_iter()
-                .map(|(symbol, _)| symbol)
-                .collect();
-            world.study = store
-                .study_list(user)
-                .await?
-                .into_iter()
-                .map(|entry| entry.symbol)
-                .collect();
-        }
-        if pending.iter().any(|c| c.action == ChangeAction::SetCeiling) {
-            // Todas as carteiras, arquivadas inclusive: o ativo não sumiu.
-            let ids = store
-                .portfolios(user)
-                .await?
-                .into_iter()
-                .map(|p| p.id)
-                .collect();
-            world.ceilings = store
-                .assets(&Scope::All { user, ids })
-                .await?
-                .into_iter()
-                .map(|a| (a.id, a.ceiling))
-                .collect();
-        }
-        let added: Vec<Uuid> = pending
-            .iter()
-            .filter(|c| c.action == ChangeAction::AddAsset)
-            .filter_map(|c| c.asset_id)
-            .collect();
-        world.records = store.asset_records(user, &added).await?;
-        Ok(world)
-    }
-
-    fn today(&self, change: &AssistantChange) -> Today {
-        match change.action {
-            ChangeAction::Follow | ChangeAction::Unfollow => match change.market() {
-                Market::B3 => Today::Follow {
-                    followed: self.follows.contains(&change.symbol),
-                    full: self.follows.len() >= MAX_FOLLOWS,
-                },
-                _ => Today::Follow {
-                    followed: self.study.contains(&change.symbol),
-                    full: self.study.len() >= STUDY_LIST_LIMIT,
-                },
-            },
-            ChangeAction::AddAsset => Today::Asset(
-                change
-                    .asset_id
-                    .and_then(|id| self.records.get(&id).copied()),
-            ),
-            ChangeAction::SetCeiling => Today::Ceiling(
-                change
-                    .asset_id
-                    .and_then(|id| self.ceilings.get(&id))
-                    .map(|choice| ceiling_value(*choice)),
-            ),
-        }
-    }
-
-    /// Por que a ação não se desfaz hoje (`None` também na já desfeita).
-    fn blocked(&self, change: &AssistantChange) -> Option<Blocked> {
-        if change.undone.is_some() {
-            return None;
-        }
-        blocked(change.action, change.after.as_ref(), &self.today(change))
-    }
-}
-
-/// Por que cada ação não se desfaz hoje, na ordem dada.
-pub async fn blocked_now(
-    store: &Store,
-    user: Uuid,
-    changes: &[AssistantChange],
-) -> Result<Vec<Option<Blocked>>, StoreError> {
-    let world = World::load(store, user, changes).await?;
-    Ok(changes.iter().map(|c| world.blocked(c)).collect())
-}
-
 /// As ações com o estado de hoje, como a tela e o assistente leem.
 pub async fn change_dtos(
     store: &Store,
     user: Uuid,
     changes: &[AssistantChange],
 ) -> Result<Vec<ChangeDto>, StoreError> {
-    let blocked = blocked_now(store, user, changes).await?;
+    let blocked = store.assistant_changes_blocked(user, changes).await?;
     Ok(changes
         .iter()
         .zip(blocked)
@@ -219,7 +84,8 @@ pub async fn change_dtos(
         .collect())
 }
 
-/// Desfaz a ação `id` da pessoa, se a regra deixa; `None`: não existe.
+/// Desfaz a ação `id` da pessoa, se a regra deixa (numa transação só, no
+/// banco); `None`: não existe. A cotação e o streamer vêm depois de gravado.
 pub async fn undo(
     store: &Store,
     quotes: &QuoteService,
@@ -228,128 +94,28 @@ pub async fn undo(
     origin: Origin,
     now: OffsetDateTime,
 ) -> Result<Option<UndoReport>, StoreError> {
-    let Some(change) = store.assistant_change(user, id).await? else {
+    let Some((change, skip)) = store.undo_assistant_change(user, id, origin, now).await? else {
         return Ok(None);
     };
-    if change.undone.is_some() {
-        return Ok(Some(UndoReport::skipped(change, UndoSkip::AlreadyUndone)));
-    }
-    let world = World::load(store, user, std::slice::from_ref(&change)).await?;
-    if let Some(reason) = world.blocked(&change) {
-        return Ok(Some(UndoReport::skipped(change, UndoSkip::Blocked(reason))));
-    }
-    // Marca antes de mexer: dois desfazer ao mesmo tempo não desfazem duas vezes.
-    if !store.claim_assistant_undo(user, id, origin, now).await? {
-        return Ok(Some(UndoReport::skipped(change, UndoSkip::AlreadyUndone)));
-    }
-    match apply(store, quotes, user, &change, now).await {
-        Ok(None) => {}
-        Ok(Some(reason)) => {
-            store.release_assistant_undo(user, id).await?;
-            return Ok(Some(UndoReport::skipped(change, UndoSkip::Blocked(reason))));
-        }
-        Err(error) => {
-            if let Err(release) = store.release_assistant_undo(user, id).await {
-                tracing::error!(error = %release, "marca de desfazer nao voltou");
+    if skip.is_none() && change.market() == Market::B3 {
+        match change.action {
+            // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
+            // falha não é erro.
+            ChangeAction::Unfollow => {
+                let _ = quotes.quote_now(Market::B3, &change.symbol).await;
             }
-            return Err(error);
+            // Deixou de seguir, ou o ativo saiu: o streamer deixa de
+            // acompanhar o símbolo, se ninguém mais o tem.
+            ChangeAction::Follow | ChangeAction::AddAsset => quotes.live().resync(),
+            ChangeAction::SetCeiling => {}
         }
     }
-    let change = store.assistant_change(user, id).await?.unwrap_or(change);
     Ok(Some(UndoReport {
-        undone: true,
-        skip: None,
+        undone: skip.is_none(),
+        skip,
+        blocked: skip.and_then(UndoSkip::blocked),
         change,
-        blocked: None,
     }))
-}
-
-/// Volta a ação; `Some`: no meio do caminho, a regra pulou.
-async fn apply(
-    store: &Store,
-    quotes: &QuoteService,
-    user: Uuid,
-    change: &AssistantChange,
-    now: OffsetDateTime,
-) -> Result<Option<Blocked>, StoreError> {
-    let portfolio = change.portfolio.as_ref().map(|(id, _)| *id);
-    match change.action {
-        ChangeAction::Follow => {
-            let removed = match change.market() {
-                Market::B3 => follows::unfollow_b3(store, quotes, user, &change.symbol).await?,
-                _ => follows::unfollow_us(store, user, &change.symbol).await?,
-            };
-            Ok((!removed).then_some(Blocked::ChangedLater))
-        }
-        ChangeAction::Unfollow => {
-            let followed = match change.market() {
-                Market::B3 => follows::follow_b3(store, quotes, user, &change.symbol, now).await?,
-                _ => {
-                    let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
-                    Some(follows::follow_us(store, user, &change.symbol, class, now).await?)
-                }
-            };
-            Ok(follow_again(followed))
-        }
-        ChangeAction::AddAsset => undo_add(store, quotes, portfolio, change.asset_id).await,
-        ChangeAction::SetCeiling => {
-            undo_ceiling(
-                store,
-                user,
-                portfolio,
-                change.asset_id,
-                change.before.as_ref(),
-            )
-            .await
-        }
-    }
-}
-
-/// Voltar a seguir: entrou agora, ou por que não.
-fn follow_again(followed: Option<Follow>) -> Option<Blocked> {
-    match followed {
-        Some(Follow::Added) => None,
-        Some(Follow::Full) => Some(Blocked::Limit),
-        // Já seguia de novo, ou o papel saiu do universo.
-        Some(Follow::Kept) | None => Some(Blocked::ChangedLater),
-    }
-}
-
-async fn undo_add(
-    store: &Store,
-    quotes: &QuoteService,
-    portfolio: Option<PortfolioId>,
-    asset: Option<Uuid>,
-) -> Result<Option<Blocked>, StoreError> {
-    let (Some(portfolio), Some(asset)) = (portfolio, asset) else {
-        return Ok(Some(Blocked::ChangedLater));
-    };
-    if !store.delete_asset(portfolio, asset).await? {
-        return Ok(Some(Blocked::ChangedLater));
-    }
-    // O streamer deixa de acompanhar o símbolo, se ninguém mais o tem.
-    quotes.live().resync();
-    Ok(None)
-}
-
-async fn undo_ceiling(
-    store: &Store,
-    user: Uuid,
-    portfolio: Option<PortfolioId>,
-    asset: Option<Uuid>,
-    before: Option<&Value>,
-) -> Result<Option<Blocked>, StoreError> {
-    let (Some(portfolio), Some(asset), Some(before)) =
-        (portfolio, asset, before.and_then(ceiling_from_value))
-    else {
-        return Ok(Some(Blocked::ChangedLater));
-    };
-    let patch = AssetPatch {
-        ceiling: Some(before),
-        ..AssetPatch::default()
-    };
-    let updated = store.update_asset(user, portfolio, asset, &patch).await?;
-    Ok(updated.is_none().then_some(Blocked::ChangedLater))
 }
 
 // ------------------------------------------------------ undo_last_batch --
@@ -370,6 +136,16 @@ fn undone_sentence(change: &AssistantChange) -> String {
     }
 }
 
+/// O nome de uma ação na frase do que ficou como está.
+fn action_words(action: ChangeAction) -> &'static str {
+    match action {
+        ChangeAction::Follow => "seguir",
+        ChangeAction::Unfollow => "deixar de seguir",
+        ChangeAction::AddAsset => "adicionar à carteira",
+        ChangeAction::SetCeiling => "teto",
+    }
+}
+
 /// O resultado de um desfazer, como o assistente lê.
 pub(super) fn report_json(report: &UndoReport) -> Value {
     let message = match report.skip {
@@ -377,7 +153,7 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
         Some(skip) => format!(
             "Nada foi desfeito em {}: {}.",
             report.change.symbol,
-            skip.sentence()
+            skip_sentence(skip)
         ),
     };
     json!({
@@ -390,63 +166,221 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
     })
 }
 
-/// `undo_last_batch`: desfaz a mudança mais nova de assistente ainda não
-/// desfeita, de qualquer tipo — um lote de respostas ou uma ação.
-pub(super) async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
-    let batch = ctx.store.latest_open_mcp_batch(ctx.user).await?;
-    let change = ctx.store.latest_open_assistant_change(ctx.user).await?;
-    let change = match (batch, change) {
-        (None, None) => {
-            let mut outcome = Outcome::ok(json!({
-                "kind": null, "undone": 0, "skipped": 0, "undo_batch_id": null,
-                "message": "Não há mudança de assistente para desfazer.",
-            }));
-            outcome.count = Some(0);
-            return Ok(outcome);
+/// Uma mudança mais nova que o `undo_last_batch` deixou como está.
+#[derive(Debug, Clone, PartialEq)]
+struct PassedOver {
+    json: Value,
+    sentence: String,
+}
+
+impl PassedOver {
+    fn change(change: &AssistantChange, skip: UndoSkip) -> Self {
+        Self {
+            json: json!({
+                "kind": "change", "id": change.id, "action": change.action.as_str(),
+                "market": change.market, "symbol": change.symbol, "reason": skip.as_str(),
+            }),
+            sentence: format!(
+                "{} ({}: {})",
+                change.symbol,
+                action_words(change.action),
+                skip_sentence(skip)
+            ),
         }
-        (Some(batch), Some(change)) if batch.at >= change.at => {
-            return undo_batch(ctx, batch).await
+    }
+
+    fn batch(batch: &BatchSummary) -> Self {
+        Self {
+            json: json!({
+                "kind": "answers", "batch_id": batch.batch_id, "market": batch.market,
+                "symbol": batch.symbol, "reason": Blocked::ChangedLater.as_str(),
+            }),
+            sentence: format!("{} (respostas: a pessoa mudou todas depois)", batch.symbol),
         }
-        (Some(batch), None) => return undo_batch(ctx, batch).await,
-        (_, Some(change)) => change,
+    }
+}
+
+/// Uma mudança de assistente ainda aberta: um lote de respostas ou uma ação.
+enum Open {
+    Batch(BatchSummary),
+    Change(AssistantChange),
+}
+
+impl Open {
+    fn at(&self) -> OffsetDateTime {
+        match self {
+            Open::Batch(batch) => batch.at,
+            Open::Change(change) => change.at,
+        }
+    }
+}
+
+/// As mudanças abertas, da mais nova; no empate, o lote antes da ação.
+async fn open_changes(ctx: &Ctx<'_>) -> Result<Vec<Open>, StoreError> {
+    let batches = ctx.store.open_mcp_batches(ctx.user, OPEN_LOOKED).await?;
+    let changes = ctx
+        .store
+        .open_assistant_changes(ctx.user, OPEN_LOOKED)
+        .await?;
+    let mut open: Vec<Open> = batches
+        .into_iter()
+        .map(Open::Batch)
+        .chain(changes.into_iter().map(Open::Change))
+        .collect();
+    // Estável: no mesmo instante, o lote (que veio antes) fica antes.
+    open.sort_by_key(|o| std::cmp::Reverse(o.at()));
+    Ok(open)
+}
+
+/// Junta ao resultado o que ficou como está, na resposta e na frase.
+fn with_passed_over(mut outcome: Outcome, passed: &[PassedOver]) -> Outcome {
+    let Ok(Value::Object(object)) = &mut outcome.result else {
+        return outcome;
     };
-    let report = undo(
-        ctx.store,
-        &ctx.services.quotes,
-        ctx.user,
-        change.id,
-        Origin::Mcp,
-        ctx.now,
-    )
-    .await?
-    .ok_or_else(|| Refusal::new("refused_not_found", "A mudança não existe mais."))?;
-    let mut outcome = Outcome::ok(report_json(&report)).about(change.market(), &change.symbol);
-    outcome.count = Some(u32::from(report.undone));
-    Ok(outcome)
+    object.insert(
+        "passed_over".to_owned(),
+        Value::Array(passed.iter().map(|p| p.json.clone()).collect()),
+    );
+    if !passed.is_empty() {
+        let sentences: Vec<&str> = passed.iter().map(|p| p.sentence.as_str()).collect();
+        let message = object
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        object.insert(
+            "message".to_owned(),
+            Value::String(format!(
+                "{message} Mudanças mais novas ficaram como estão, porque não se desfazem mais: \
+                 {}.",
+                sentences.join("; ")
+            )),
+        );
+    }
+    outcome
+}
+
+/// `undo_last_batch`: desfaz a mudança de assistente mais nova que ainda se
+/// desfaz — um lote de respostas ou uma ação. As mais novas que não se
+/// desfazem (a regra pula, ou o lote mudou inteiro depois) ficam como estão e
+/// voltam em `passed_over`, para o assistente contar à pessoa.
+pub(super) async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
+    let open = open_changes(ctx).await?;
+    let mut passed: Vec<PassedOver> = Vec::new();
+    for item in open {
+        match item {
+            Open::Change(change) => {
+                let quotes = &ctx.services.quotes;
+                let now = ctx.now;
+                let Some(report) =
+                    undo(ctx.store, quotes, ctx.user, change.id, Origin::Mcp, now).await?
+                else {
+                    continue;
+                };
+                match report.skip {
+                    None => {
+                        let mut outcome = Outcome::ok(report_json(&report))
+                            .about(change.market(), &change.symbol);
+                        outcome.count = Some(1);
+                        return Ok(with_passed_over(outcome, &passed));
+                    }
+                    // Outro pedido desfez agora: já não está aberta.
+                    Some(UndoSkip::AlreadyUndone) => {}
+                    Some(skip) => passed.push(PassedOver::change(&report.change, skip)),
+                }
+            }
+            Open::Batch(batch) => {
+                let target = UndoTarget::Batch(batch.batch_id);
+                let done = ctx
+                    .store
+                    .undo_answers(ctx.user, target, &ctx.meta())
+                    .await?;
+                if done.undone > 0 {
+                    return Ok(with_passed_over(batch_outcome(ctx, &batch, done), &passed));
+                }
+                passed.push(PassedOver::batch(&batch));
+            }
+        }
+    }
+    let message = if passed.is_empty() {
+        "Não há mudança de assistente para desfazer.".to_owned()
+    } else {
+        "Nada foi desfeito: nenhuma mudança de assistente ainda se desfaz.".to_owned()
+    };
+    let mut outcome = Outcome::ok(json!({
+        "kind": null, "undone": 0, "skipped": passed.len(), "undo_batch_id": null,
+        "message": message,
+    }));
+    outcome.count = Some(0);
+    Ok(with_passed_over(outcome, &passed))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::portfolio::PortfolioId;
 
-    #[test]
-    fn following_again_says_why_it_did_not() {
-        assert_eq!(follow_again(Some(Follow::Added)), None);
-        assert_eq!(follow_again(Some(Follow::Full)), Some(Blocked::Limit));
-        assert_eq!(
-            follow_again(Some(Follow::Kept)),
-            Some(Blocked::ChangedLater)
-        );
-        assert_eq!(follow_again(None), Some(Blocked::ChangedLater));
+    fn change(action: ChangeAction) -> AssistantChange {
+        AssistantChange {
+            id: Uuid::from_u128(9),
+            at: OffsetDateTime::UNIX_EPOCH,
+            client_name: None,
+            action,
+            market: "b3".to_owned(),
+            symbol: "FORT3".to_owned(),
+            asset_class: None,
+            portfolio: Some((PortfolioId(Uuid::from_u128(1)), "Renda".to_owned())),
+            asset_id: None,
+            before: None,
+            after: None,
+            ceiling: None,
+            undone: None,
+        }
     }
 
     #[test]
-    fn skip_reasons_read_as_the_contract() {
-        assert_eq!(UndoSkip::AlreadyUndone.as_str(), "already_undone");
-        assert_eq!(
-            UndoSkip::Blocked(Blocked::HasRecords).as_str(),
-            "has_records"
+    fn skip_reasons_read_as_sentences() {
+        for (skip, words) in [
+            (UndoSkip::Blocked(Blocked::HasRecords), "lançamento"),
+            (UndoSkip::Blocked(Blocked::ChangedLater), "mudou"),
+            (UndoSkip::Blocked(Blocked::Limit), "limite"),
+            (UndoSkip::AlreadyUndone, "já tinha"),
+        ] {
+            assert!(skip_sentence(skip).contains(words), "{skip:?}");
+        }
+    }
+
+    #[test]
+    fn what_was_passed_over_says_what_and_why() {
+        let passed = PassedOver::change(
+            &change(ChangeAction::Unfollow),
+            UndoSkip::Blocked(Blocked::Limit),
         );
-        assert_eq!(UndoSkip::Blocked(Blocked::Limit).as_str(), "limit");
+        assert_eq!(passed.json["kind"], "change");
+        assert_eq!(passed.json["action"], "unfollow");
+        assert_eq!(passed.json["symbol"], "FORT3");
+        assert_eq!(passed.json["reason"], "limit");
+        assert!(passed.sentence.starts_with("FORT3 (deixar de seguir"));
+        let outcome = with_passed_over(
+            Outcome::ok(json!({ "message": "Desfeito." })),
+            std::slice::from_ref(&passed),
+        );
+        let value = outcome.result.unwrap();
+        let text = value["message"].as_str().unwrap();
+        assert!(text.starts_with("Desfeito. Mudanças mais novas"), "{text}");
+        assert_eq!(value["passed_over"][0], passed.json);
+        let none = with_passed_over(Outcome::ok(json!({ "message": "Desfeito." })), &[]);
+        let value = none.result.unwrap();
+        assert_eq!(value["message"], "Desfeito.");
+        assert_eq!(value["passed_over"], json!([]));
+    }
+
+    #[test]
+    fn an_undone_change_reads_as_a_sentence() {
+        assert_eq!(
+            undone_sentence(&change(ChangeAction::AddAsset)),
+            "Desfeito: FORT3 saiu da carteira Renda."
+        );
+        assert!(undone_sentence(&change(ChangeAction::Unfollow)).contains("voltou a seguir"));
     }
 }

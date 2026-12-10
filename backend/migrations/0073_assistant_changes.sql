@@ -10,6 +10,10 @@
 -- `portfolio_id`/`asset_id`: a carteira e o ativo da adição e do teto; ficam
 -- nulos se a carteira ou o ativo saírem (o histórico fica).
 --
+-- `undo_state`: o que o desfazer confere e restaura, exato e só do servidor
+-- (a tela lê `before`/`after`). Na adição, o retrato do ativo e do livro dele
+-- como a adição gravou; no teto, a escolha de antes e a de depois em texto.
+--
 -- `undone_at`/`undone_origin`: quando e por onde a ação foi desfeita (`app`,
 -- na tela; `mcp`, pelo próprio assistente). Nada apaga histórico.
 --
@@ -33,6 +37,7 @@ create table assistant_changes (
     asset_id uuid references assets (id) on delete set null,
     before jsonb,
     after jsonb,
+    undo_state jsonb,
     at timestamptz not null,
     undone_at timestamptz,
     undone_origin text check (undone_origin in ('app', 'mcp')),
@@ -41,6 +46,11 @@ create table assistant_changes (
 
 create index assistant_changes_by_user on assistant_changes (user_id, at desc);
 create index assistant_changes_by_symbol on assistant_changes (user_id, market, symbol, at desc);
+-- Apagar um ativo ou uma carteira anula a referência daqui: sem estes
+-- índices, cada exclusão varreria a tabela inteira.
+create index assistant_changes_by_asset on assistant_changes (asset_id) where asset_id is not null;
+create index assistant_changes_by_portfolio on assistant_changes (portfolio_id)
+    where portfolio_id is not null;
 
 alter table assistant_access_log drop constraint assistant_access_log_outcome_check;
 alter table assistant_access_log add constraint assistant_access_log_outcome_check check (

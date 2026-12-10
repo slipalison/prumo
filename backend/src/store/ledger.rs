@@ -26,8 +26,10 @@ use sqlx::{FromRow, Postgres, Transaction as DbTransaction};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::{record_change, NewChange};
 use super::{decode_error, Asset, AssetRow, NewAsset, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
+use crate::domain::assistant_changes::added_value;
 use crate::domain::ledger::{self, Entry, Kind, Position};
 use crate::domain::portfolio::{PortfolioId, Scope};
 
@@ -277,6 +279,56 @@ pub(crate) async fn today(tx: &mut DbTransaction<'_, Postgres>) -> Result<Date, 
         .fetch_one(&mut **tx)
         .await?;
     Ok(today)
+}
+
+/// Grava o saldo inicial do ativo recém-cadastrado, datado hoje, pelo custo
+/// de entrada; devolve o preço médio gravado, quando há. Não refaz a posição:
+/// quem chama termina com [`rebuild`].
+async fn insert_opening(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    asset: &Asset,
+    quantity: Decimal,
+    cost: OpeningCost,
+) -> Result<Option<Decimal>, StoreError> {
+    let date = today(tx).await?;
+    let opening = |quantity, price| {
+        NewTransaction::manual(
+            asset.id,
+            TransactionFields::brl(Kind::Opening, date, quantity, price),
+        )
+    };
+    match cost {
+        OpeningCost::Unknown => {
+            insert_row(tx, user, portfolio, asset, &opening(quantity, None)).await?;
+            Ok(None)
+        }
+        OpeningCost::AveragePrice(price) => {
+            let row =
+                insert_row(tx, user, portfolio, asset, &opening(quantity, Some(price))).await?;
+            Ok(row.fields.unit_price)
+        }
+        OpeningCost::Invested(invested) => {
+            insert_row(
+                tx,
+                user,
+                portfolio,
+                asset,
+                &opening(invested, Some(Decimal::ONE)),
+            )
+            .await?;
+            let growth = quantity - invested;
+            if !growth.is_zero() {
+                let adjustment = NewTransaction::manual(
+                    asset.id,
+                    TransactionFields::brl(Kind::Adjustment, date, growth, None),
+                );
+                insert_row(tx, user, portfolio, asset, &adjustment).await?;
+            }
+            Ok(None)
+        }
+    }
 }
 
 /// O ativo da carteira, travado até o fim da transação.
@@ -679,66 +731,38 @@ impl Store {
         Ok(true)
     }
 
-    /// Cadastra o ativo e, com quantidade, o saldo inicial dele no livro.
+    /// Cadastra o ativo e, com quantidade, o saldo inicial dele no livro. Com
+    /// `change` (o assistente), a adição entra no histórico na mesma
+    /// transação, com o depois lido do que foi gravado e o retrato do ativo e
+    /// do livro que o desfazer confere.
     pub async fn insert_asset_with_opening(
         &self,
         user: Uuid,
         portfolio: PortfolioId,
         new: &NewAsset,
         cost: OpeningCost,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Asset, StoreError> {
         let mut tx = self.pool.begin().await?;
         let asset = super::insert_asset_row(&mut tx, user, portfolio, new).await?;
-        if new.quantity.is_zero() {
-            tx.commit().await?;
-            return Ok(asset);
-        }
-        let date = today(&mut tx).await?;
-        let opening = |quantity, price| {
-            NewTransaction::manual(
-                asset.id,
-                TransactionFields::brl(Kind::Opening, date, quantity, price),
-            )
+        let (quantity, average_price) = if new.quantity.is_zero() {
+            (asset.quantity, None)
+        } else {
+            let price =
+                insert_opening(&mut tx, user, portfolio, &asset, new.quantity, cost).await?;
+            (rebuild(&mut tx, asset.id).await?.quantity, price)
         };
-        match cost {
-            OpeningCost::Unknown => {
-                insert_row(
-                    &mut tx,
-                    user,
-                    portfolio,
-                    &asset,
-                    &opening(new.quantity, None),
-                )
-                .await?;
-            }
-            OpeningCost::AveragePrice(price) => {
-                let row = opening(new.quantity, Some(price));
-                insert_row(&mut tx, user, portfolio, &asset, &row).await?;
-            }
-            OpeningCost::Invested(invested) => {
-                insert_row(
-                    &mut tx,
-                    user,
-                    portfolio,
-                    &asset,
-                    &opening(invested, Some(Decimal::ONE)),
-                )
-                .await?;
-                let growth = new.quantity - invested;
-                if !growth.is_zero() {
-                    let adjustment = NewTransaction::manual(
-                        asset.id,
-                        TransactionFields::brl(Kind::Adjustment, date, growth, None),
-                    );
-                    insert_row(&mut tx, user, portfolio, &asset, &adjustment).await?;
-                }
-            }
+        if let Some(change) = change {
+            let change = NewChange {
+                asset_class: Some(asset.asset_class),
+                portfolio: Some(portfolio),
+                asset_id: Some(asset.id),
+                after: Some(added_value(quantity, average_price, asset.ceiling)),
+                ..change.clone()
+            };
+            record_change(&mut tx, &change).await?;
         }
-        let position = rebuild(&mut tx, asset.id).await?;
         tx.commit().await?;
-        Ok(Asset {
-            quantity: position.quantity,
-            ..asset
-        })
+        Ok(Asset { quantity, ..asset })
     }
 }

@@ -3,8 +3,10 @@
 //! interruptor da pessoa, o cliente bloqueado, o limite de escritas, as
 //! respostas com histórico e o "Desfazer" do lote; as leituras da carteira e
 //! do mercado; seguir, adicionar e escolher teto com histórico e as regras do
-//! "Desfazer" (pelo assistente e pela tela). JWKS falso, chave gerada no
-//! teste; carteira, papéis e perguntas fictícios.
+//! "Desfazer" (pelo assistente e pela tela), a ação e o histórico numa
+//! transação só e o desfazer que não passa por cima do que a pessoa fez
+//! depois. JWKS falso, chave gerada no teste; carteira, papéis e perguntas
+//! fictícios.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -1194,4 +1196,531 @@ async fn the_switch_and_the_write_limit_cover_the_new_tools() {
     let log = outcomes(&f).await;
     assert!(log.iter().any(|o| o == "refused_rate_limit"), "{log:?}");
     assert!(log.iter().any(|o| o == "refused_disabled"), "{log:?}");
+}
+
+/// O desfazer de uma ação pela tela.
+async fn undo_by_app(f: &Fixture, id: &str) -> Reply {
+    let reply = site(
+        f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    reply
+}
+
+/// O id da ação que a ferramenta devolveu.
+fn change_id(result: &Value) -> String {
+    result["change_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("sem change_id: {result}"))
+        .to_owned()
+}
+
+/// Escrita e histórico numa transação só: se o registro falha, nada muda (e a
+/// nova tentativa não esbarra num "já existe"); dois desfazer ao mesmo tempo
+/// desfazem uma vez; o limite de seguidos aguenta pedidos em paralelo.
+#[tokio::test]
+async fn assistant_writes_and_their_history_are_one_transaction() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    for symbol in ["FORT3", "LONG3"] {
+        screen(&db.url, symbol).await;
+    }
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let followed = site(&f, "PUT", "/api/v1/market/follows/FORT3", None).await;
+    assert_eq!(followed.status, StatusCode::NO_CONTENT, "{}", followed.text);
+    add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "LONG3", "quantity": "4",
+                "ceiling": { "method": "manual", "value": 20 } }),
+    )
+    .await;
+
+    // O registro do histórico falha: cada escrita volta inteira.
+    sqlx::raw_sql(
+        "create function assistant_changes_fail() returns trigger language plpgsql as
+           $$ begin raise exception 'falha de teste'; end $$;
+         create trigger assistant_changes_fail before insert on assistant_changes
+           for each row execute function assistant_changes_fail();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (name, arguments) in [
+        ("follow_asset", json!({ "symbol": "LONG3" })),
+        (
+            "follow_asset",
+            json!({ "symbol": "XMPL", "market": "us", "asset_class": "us_reits" }),
+        ),
+        ("unfollow_asset", json!({ "symbol": "FORT3" })),
+        (
+            "add_to_portfolio",
+            json!({ "symbol": "FORT3", "quantity": 3, "average_price": 7 }),
+        ),
+        (
+            "set_ceiling",
+            json!({ "symbol": "LONG3", "ceiling": { "method": "graham" } }),
+        ),
+    ] {
+        let result = tool(&f.router, &f.mcp(), name, arguments).await;
+        assert_eq!(result["isError"], true, "{name}: {result}");
+    }
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    let symbols: Vec<&str> = follows.body["follows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(symbols, vec!["FORT3"], "{}", follows.text);
+    let study = site(&f, "GET", "/api/v1/study-list", None).await;
+    assert_eq!(study.body["items"], json!([]), "{}", study.text);
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let assets = portfolio.body["assets"].as_array().unwrap();
+    assert_eq!(assets.len(), 1, "{}", portfolio.text);
+    let ceiling = &assets[0]["ceiling"];
+    assert_eq!(ceiling["method"], "manual", "o teto ficou o de antes");
+    assert_eq!(ceiling["value"], 20.0);
+    let (book,): (i64,) =
+        sqlx::query_as("select count(*) from transactions where symbol = 'FORT3'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(book, 0, "nem o saldo inicial da adição ficou");
+    let (history,): (i64,) = sqlx::query_as("select count(*) from assistant_changes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(history, 0);
+
+    // Sem a falha, a mesma adição entra: nada ficou pela metade.
+    sqlx::raw_sql(
+        "drop trigger assistant_changes_fail on assistant_changes;
+         drop function assistant_changes_fail();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let added = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "FORT3", "quantity": 3, "average_price": 7 }),
+    )
+    .await;
+    assert_eq!(added["changed"], true, "{added}");
+
+    // Dois desfazer da mesma ação ao mesmo tempo: um desfaz, o outro não.
+    let unfollowed = ok(&f, "unfollow_asset", json!({ "symbol": "FORT3" })).await;
+    let id = change_id(&unfollowed);
+    let uri = format!("/api/v1/assistants/changes/{id}/undo");
+    let (one, two) = tokio::join!(site(&f, "POST", &uri, None), site(&f, "POST", &uri, None));
+    let mut undone: Vec<bool> = [&one, &two]
+        .iter()
+        .map(|r| r.body["undone"].as_bool().unwrap())
+        .collect();
+    undone.sort_unstable();
+    assert_eq!(undone, vec![false, true], "{} / {}", one.text, two.text);
+    let late = if one.body["undone"] == true {
+        &two
+    } else {
+        &one
+    };
+    assert_eq!(late.body["reason"], "already_undone", "{}", late.text);
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "FORT3");
+
+    // Um desfazer pulado não marca nada: a ação segue aberta.
+    let follow_long = ok(&f, "follow_asset", json!({ "symbol": "LONG3" })).await;
+    let long_id = change_id(&follow_long);
+    let gone = site(&f, "DELETE", "/api/v1/market/follows/LONG3", None).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.text);
+    let skipped = undo_by_app(&f, &long_id).await;
+    assert_eq!(skipped.body["undone"], false);
+    assert_eq!(skipped.body["change"]["undone"], Value::Null);
+    let (marked,): (bool,) =
+        sqlx::query_as("select undone_at is not null from assistant_changes where id = $1")
+            .bind(uuid::Uuid::parse_str(&long_id).unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!marked);
+
+    // O limite de seguidos com pedidos em paralelo (outra pessoa): só um
+    // passa do 199.
+    let other = db.store.ensure_user("paralelo@teste.local").await.unwrap();
+    sqlx::query(
+        "insert into market_follows (user_id, symbol, created_at)
+         select $1, 'F' || lpad(g::text, 3, '0') || '3', now() from generate_series(1, 199) g",
+    )
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let now = time::OffsetDateTime::now_utc();
+    let tries =
+        futures_util::future::join_all(["PARA3", "PARB3", "PARC3", "PARD3"].map(|symbol| {
+            db.store
+                .follow_symbol(other, symbol, now, prumo::follows::MAX_FOLLOWS, None)
+        }))
+        .await;
+    let added = tries
+        .iter()
+        .filter(|t| matches!(t, Ok(prumo::store::ListAdd::Added)))
+        .count();
+    assert_eq!(added, 1, "{tries:?}");
+    let (total,): (i64,) = sqlx::query_as("select count(*) from market_follows where user_id = $1")
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 200);
+
+    // Apagar um ativo ou uma carteira não varre o histórico inteiro.
+    let indexes: Vec<(String,)> = sqlx::query_as(
+        "select indexdef from pg_indexes where tablename = 'assistant_changes' order by indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let indexes: Vec<String> = indexes.into_iter().map(|(d,)| d).collect();
+    for wanted in [
+        "(asset_id) WHERE (asset_id IS NOT NULL)",
+        "(portfolio_id) WHERE (portfolio_id IS NOT NULL)",
+    ] {
+        assert!(
+            indexes.iter().any(|d| d.ends_with(wanted)),
+            "{wanted} em {indexes:?}"
+        );
+    }
+
+    // Um desfazer abandonado no meio (o pedido caiu enquanto voltava a ação):
+    // nada fica marcado como desfeito sem ter voltado. Por último, porque a
+    // transação abandonada segura a pessoa até a conexão ser limpa.
+    let user = db.store.ensure_user(EMAIL).await.unwrap();
+    let follow_again = ok(&f, "follow_asset", json!({ "symbol": "LONG3" })).await;
+    let again_id = uuid::Uuid::parse_str(&change_id(&follow_again)).unwrap();
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("select 1 from market_follows where user_id = $1 and symbol = 'LONG3' for update")
+        .bind(user)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let dropped = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        db.store.undo_assistant_change(
+            user,
+            again_id,
+            prumo::domain::answers::Origin::App,
+            time::OffsetDateTime::now_utc(),
+        ),
+    )
+    .await;
+    assert!(dropped.is_err(), "o desfazer devia esperar a trava");
+    holder.rollback().await.unwrap();
+    let (marked, still): (bool, bool) = sqlx::query_as(
+        "select c.undone_at is not null,
+                exists (select 1 from market_follows m
+                         where m.user_id = c.user_id and m.symbol = 'LONG3')
+           from assistant_changes c where c.id = $1",
+    )
+    .bind(again_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!marked, "nada marcado como desfeito");
+    assert!(still, "e o seguir continua");
+}
+
+/// O desfazer não passa por cima do que a pessoa fez depois: seguir de novo
+/// pela tela, editar o ativo ou o saldo inicial; desfazer a adição leva o
+/// saldo inicial junto (sem posição fantasma no IR); o teto de valor próprio
+/// guarda as casas do banco; o `undo_last_batch` passa pelas mudanças que não
+/// se desfazem mais e as lista; e o nome da carteira não vira palpite.
+#[tokio::test]
+async fn undo_respects_what_the_person_did_later() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    for symbol in ["OLDF3", "FORT3", "LONG3", "MOLD3", "DEMO3"] {
+        screen(&db.url, symbol).await;
+    }
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+
+    // A ação mais antiga, que ninguém mexe depois.
+    let oldest = ok(&f, "follow_asset", json!({ "symbol": "OLDF3" })).await;
+    let oldest_id = change_id(&oldest);
+
+    // Seguir do assistente; a pessoa deixa de seguir e segue de novo: o
+    // seguir agora é dela, o desfazer pula.
+    let follow = ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await;
+    for method in ["DELETE", "PUT"] {
+        let reply = site(&f, method, "/api/v1/market/follows/FORT3", None).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.text);
+    }
+    let kept = undo_by_app(&f, &change_id(&follow)).await;
+    assert_eq!(kept.body["undone"], false, "{}", kept.text);
+    assert_eq!(kept.body["reason"], "changed_later");
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "FORT3");
+
+    // O mesmo na lista de estudo dos EUA.
+    let listed = ok(
+        &f,
+        "follow_asset",
+        json!({ "symbol": "XMPL", "market": "us" }),
+    )
+    .await;
+    let out = site(&f, "DELETE", "/api/v1/study-list/XMPL", None).await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT, "{}", out.text);
+    let back = site(
+        &f,
+        "POST",
+        "/api/v1/study-list",
+        Some(json!({ "symbol": "XMPL", "asset_class": "intl_stocks" })),
+    )
+    .await;
+    assert_eq!(back.status, StatusCode::CREATED, "{}", back.text);
+    let kept = undo_by_app(&f, &change_id(&listed)).await;
+    assert_eq!(kept.body["reason"], "changed_later", "{}", kept.text);
+    let study = site(&f, "GET", "/api/v1/study-list", None).await;
+    find(&study.body["items"], "symbol", "XMPL");
+
+    // Deixar de seguir com outra ação do assistente depois no mesmo papel:
+    // só a mais nova se desfaz.
+    let mine = site(&f, "PUT", "/api/v1/market/follows/LONG3", None).await;
+    assert_eq!(mine.status, StatusCode::NO_CONTENT, "{}", mine.text);
+    let first = ok(&f, "unfollow_asset", json!({ "symbol": "LONG3" })).await;
+    ok(&f, "follow_asset", json!({ "symbol": "LONG3" })).await;
+    let last = ok(&f, "unfollow_asset", json!({ "symbol": "LONG3" })).await;
+    let older = undo_by_app(&f, &change_id(&first)).await;
+    assert_eq!(older.body["reason"], "changed_later", "{}", older.text);
+    let newest = undo_by_app(&f, &change_id(&last)).await;
+    assert_eq!(newest.body["undone"], true, "{}", newest.text);
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "LONG3");
+
+    // Adicionar; a pessoa troca o nome: o desfazer pula e o ativo fica.
+    let added = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "MOLD3", "quantity": 10, "average_price": 9.5 }),
+    )
+    .await;
+    let add_id = change_id(&added);
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let mold = find(&portfolio.body["assets"], "symbol", "MOLD3").clone();
+    let mold_id = mold["id"].as_str().unwrap().to_owned();
+    let name = mold["display_name"].as_str().unwrap().to_owned();
+    let renamed = site(
+        &f,
+        "PATCH",
+        &format!("/api/v1/assets/{mold_id}"),
+        Some(json!({ "display_name": "Nome escolhido pela pessoa" })),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.text);
+    let kept = undo_by_app(&f, &add_id).await;
+    assert_eq!(kept.body["undone"], false, "{}", kept.text);
+    assert_eq!(kept.body["reason"], "changed_later");
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    assert_eq!(
+        find(&portfolio.body["assets"], "symbol", "MOLD3")["display_name"],
+        "Nome escolhido pela pessoa"
+    );
+
+    // Com o nome de volta, o ativo está como a adição o deixou: o desfazer
+    // tira o ativo e o saldo inicial que ela gravou (nada sobra no livro nem
+    // no IR).
+    let restored = site(
+        &f,
+        "PATCH",
+        &format!("/api/v1/assets/{mold_id}"),
+        Some(json!({ "display_name": name })),
+    )
+    .await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.text);
+    let removed = undo_by_app(&f, &add_id).await;
+    assert_eq!(removed.body["undone"], true, "{}", removed.text);
+    let (book,): (i64,) =
+        sqlx::query_as("select count(*) from transactions where symbol = 'MOLD3'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(book, 0, "o saldo inicial da adição saiu junto");
+    let year = time::OffsetDateTime::now_utc().year();
+    let irpf = site(&f, "GET", &format!("/api/v1/tax/irpf/{year}"), None).await;
+    assert_eq!(irpf.status, StatusCode::OK, "{}", irpf.text);
+    assert!(
+        irpf.body["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["symbol"] != "MOLD3"),
+        "{}",
+        irpf.text
+    );
+
+    // A pessoa corrige a quantidade do saldo inicial: o desfazer pula.
+    let demo = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "DEMO3", "quantity": 10 }),
+    )
+    .await;
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let demo_asset = find(&portfolio.body["assets"], "symbol", "DEMO3")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let opening = site(
+        &f,
+        "GET",
+        &format!("/api/v1/transactions?asset_id={demo_asset}"),
+        None,
+    )
+    .await;
+    let opening_id = opening.body[0]["id"].as_str().unwrap().to_owned();
+    let fixed = site(
+        &f,
+        "PATCH",
+        &format!("/api/v1/transactions/{opening_id}"),
+        Some(json!({ "quantity": 12 })),
+    )
+    .await;
+    assert_eq!(fixed.status, StatusCode::OK, "{}", fixed.text);
+    let kept = undo_by_app(&f, &change_id(&demo)).await;
+    assert_eq!(kept.body["reason"], "changed_later", "{}", kept.text);
+
+    // Teto de valor próprio com mais casas que o banco: o depois é o
+    // gravado, o mesmo valor de novo não muda nada, e o desfazer volta.
+    let precise = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "DEMO3", "ceiling": { "method": "manual", "value": 12.123456789 } }),
+    )
+    .await;
+    assert_eq!(precise["changed"], true, "{precise}");
+    assert_eq!(precise["after"]["value"], 12.12345679);
+    let again = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "DEMO3", "ceiling": { "method": "manual", "value": 12.123456789 } }),
+    )
+    .await;
+    assert_eq!(again["changed"], false, "{again}");
+    let on_demo = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/changes?market=b3&symbol=DEMO3",
+        None,
+    )
+    .await;
+    assert_eq!(on_demo.body[0]["action"], "set_ceiling");
+    assert_eq!(on_demo.body[0]["can_undo"], true, "{}", on_demo.text);
+    let back = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(back["change"]["action"], "set_ceiling", "{back}");
+    assert_eq!(back["undone"], 1);
+    assert_eq!(back["passed_over"], json!([]));
+
+    // Um lote de respostas que a pessoa trocou inteiro depois.
+    let q = question(&f, "Pergunta fictícia de teste?").await;
+    let answered = ok(
+        &f,
+        "answer_questions",
+        json!({ "symbol": "FORT3", "answers": [{ "question_id": q, "answer": "yes" }] }),
+    )
+    .await;
+    let batch = answered["batch_id"].as_str().unwrap().to_owned();
+    site(
+        &f,
+        "PUT",
+        &format!("/api/v1/market/assets/FORT3/answers/{q}"),
+        Some(json!({ "answer": false })),
+    )
+    .await;
+
+    // O teto escolhido pelo assistente e trocado pela pessoa depois.
+    let graham = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "DEMO3", "ceiling": { "method": "graham" } }),
+    )
+    .await;
+    let patched = site(
+        &f,
+        "PATCH",
+        &format!("/api/v1/assets/{demo_asset}"),
+        Some(json!({ "ceiling": { "method": "bazin" } })),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.text);
+
+    // undo_last_batch passa pelas mais novas que não se desfazem, lista cada
+    // uma com o motivo, e desfaz a mais nova que ainda se desfaz.
+    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(undone["undone"], 1, "{undone}");
+    assert_eq!(undone["change"]["id"], oldest_id.as_str());
+    assert_eq!(undone["change"]["action"], "follow");
+    let passed = undone["passed_over"].as_array().unwrap();
+    assert_eq!(passed.len(), 7, "{undone}");
+    assert_eq!(
+        passed[0],
+        json!({ "kind": "change", "id": change_id(&graham), "action": "set_ceiling",
+                "market": "b3", "symbol": "DEMO3", "reason": "changed_later" })
+    );
+    assert_eq!(
+        passed[1],
+        json!({ "kind": "answers", "batch_id": batch, "market": "b3", "symbol": "FORT3",
+                "reason": "changed_later" })
+    );
+    assert!(passed.iter().all(|p| p["reason"] == "changed_later"));
+    let message = undone["message"].as_str().unwrap();
+    assert!(message.contains("DEMO3 (teto"), "{message}");
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    assert!(follows.body["follows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["symbol"] != "OLDF3"));
+
+    // Sem nada que se desfaça: diz isso, com a lista.
+    let nothing = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(nothing["undone"], 0, "{nothing}");
+    assert_eq!(nothing["kind"], Value::Null);
+    assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 7);
+    assert!(nothing["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("Nada foi desfeito"));
+
+    // Nomes de carteira que só mudam nas maiúsculas: o exato vale; sem
+    // exato, recusa com os nomes em vez de escolher uma.
+    for name in ["Caixa fictícia", "caixa fictícia"] {
+        let created = site(
+            &f,
+            "POST",
+            "/api/v1/portfolios",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    }
+    let guess = refused(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "FORT3", "portfolio": "CAIXA FICTÍCIA" }),
+    )
+    .await;
+    assert!(guess.contains("Caixa fictícia, caixa fictícia"), "{guess}");
+    let exact = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "FORT3", "portfolio": "caixa fictícia" }),
+    )
+    .await;
+    assert_eq!(exact["portfolio"]["name"], "caixa fictícia");
 }

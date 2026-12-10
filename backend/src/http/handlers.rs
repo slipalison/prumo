@@ -36,6 +36,7 @@ use crate::income::IncomeService;
 use crate::quotes::QuoteProvider;
 use crate::service::{self, QuoteService};
 use crate::store::answers::EventMeta;
+use crate::store::assistant_changes::NewChange;
 use crate::store::{AssetPatch, NewAsset, NewContributionItem, OpeningCost, Store, StoreError};
 
 /// Teto de valores aceitos (10^15), para número absurdo não virar overflow de `numeric`.
@@ -233,6 +234,7 @@ pub async fn create_asset(
         portfolio,
         &body,
         &meta,
+        None,
     )
     .await?;
     let asset = asset_response(&state.store, user.id, portfolio, created.asset.id).await?;
@@ -274,7 +276,9 @@ pub(crate) struct CreatedAsset {
 /// Cadastra o ativo do pedido na carteira, com o saldo inicial: a mesma
 /// validação e as mesmas buscas de `POST /assets`, que o assistente também usa
 /// pelo MCP (`add_to_portfolio`). `meta` diz quem trouxe as respostas de
-/// estudo (na tela ou via MCP).
+/// estudo (na tela ou via MCP); com `change` (o assistente), a adição entra
+/// no histórico na mesma transação do cadastro. As buscas e as respostas de
+/// estudo vêm depois de gravado.
 pub(crate) async fn create_asset_in(
     store: &Store,
     feeds: &AssetFeeds<'_>,
@@ -282,11 +286,12 @@ pub(crate) async fn create_asset_in(
     portfolio: PortfolioId,
     body: &CreateAssetRequest,
     meta: &EventMeta,
+    change: Option<&NewChange<'_>>,
 ) -> ApiResult<CreatedAsset> {
     let (new, cost) = draft_asset(feeds.quotes, body).await?;
     let market = new.asset_class.market_of(new.listed_on_b3, new.treasury);
     let asset = store
-        .insert_asset_with_opening(user, portfolio, &new, cost)
+        .insert_asset_with_opening(user, portfolio, &new, cost, change)
         .await?;
     // O histórico de dividendos chega em segundo plano, para a estimativa de
     // renda já o encontrar; a resposta não espera.

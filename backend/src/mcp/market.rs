@@ -389,55 +389,43 @@ fn limit_refusal(market: Market) -> Refusal {
 pub(super) async fn follow(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     let a: FollowArgs = args(arguments)?;
     let (market, symbol) = market_symbol(&a.symbol, a.market.as_deref())?;
-    let (followed, class) = match market {
-        Market::B3 => {
-            let followed =
-                follows::follow_b3(ctx.store, &ctx.services.quotes, ctx.user, &symbol, ctx.now)
-                    .await?
-                    .ok_or_else(|| {
-                        Refusal::new(
-                            "refused_not_found",
-                            format!(
-                                "{symbol} não está no universo de ações e FIIs da B3 que o \
-                                 Prumo acompanha."
-                            ),
-                        )
-                    })?;
-            (followed, None)
-        }
+    let mut change = new_change(ctx, ChangeAction::Follow, market, &symbol);
+    let followed = match market {
+        Market::B3 => follows::follow_b3(
+            ctx.store,
+            &ctx.services.quotes,
+            ctx.user,
+            &symbol,
+            ctx.now,
+            Some(&change),
+        )
+        .await?
+        .ok_or_else(|| {
+            Refusal::new(
+                "refused_not_found",
+                format!(
+                    "{symbol} não está no universo de ações e FIIs da B3 que o Prumo acompanha."
+                ),
+            )
+        })?,
         _ => {
             let class = study_class(a.asset_class.as_deref())?;
-            let present = ctx
-                .store
-                .study_list(ctx.user)
-                .await?
-                .iter()
-                .any(|e| e.symbol == symbol);
+            change.asset_class = Some(class);
             // Já na lista: nada muda (nem a classe).
-            let followed = if present {
-                Follow::Kept
-            } else {
-                follows::follow_us(ctx.store, ctx.user, &symbol, class, ctx.now).await?
-            };
-            (followed, Some(class))
+            follows::follow_us(ctx.store, ctx.user, &symbol, class, ctx.now, Some(&change)).await?
         }
     };
     let (changed, change_id, message) = match followed {
         Follow::Full => return Err(limit_refusal(market)),
         Follow::Kept => (false, None, format!("Nada mudou: {symbol} já era seguido.")),
-        Follow::Added => {
-            let mut change = new_change(ctx, ChangeAction::Follow, market, &symbol);
-            change.asset_class = class;
-            let id = ctx.store.record_assistant_change(&change).await?;
-            (
-                true,
-                Some(id),
-                format!(
-                    "Agora a pessoa segue {symbol}. Para desfazer: undo_last_batch, ou o \
-                     Desfazer no app."
-                ),
-            )
-        }
+        Follow::Added => (
+            true,
+            Some(change.id),
+            format!(
+                "Agora a pessoa segue {symbol}. Para desfazer: undo_last_batch, ou o Desfazer \
+                 no app."
+            ),
+        ),
     };
     let mut outcome = Outcome::ok(json!({
         "symbol": symbol, "market": market_text(market), "changed": changed,
@@ -458,30 +446,19 @@ struct UnfollowArgs {
 pub(super) async fn unfollow(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     let a: UnfollowArgs = args(arguments)?;
     let (market, symbol) = market_symbol(&a.symbol, a.market.as_deref())?;
-    let (removed, class) = match market {
-        Market::B3 => (
-            follows::unfollow_b3(ctx.store, &ctx.services.quotes, ctx.user, &symbol).await?,
-            None,
-        ),
-        _ => {
-            let class = ctx
-                .store
-                .study_list(ctx.user)
-                .await?
-                .into_iter()
-                .find(|e| e.symbol == symbol)
-                .map(|e| e.asset_class);
-            let removed =
-                class.is_some() && follows::unfollow_us(ctx.store, ctx.user, &symbol).await?;
-            (removed, class)
+    let change = new_change(ctx, ChangeAction::Unfollow, market, &symbol);
+    let removed = match market {
+        Market::B3 => {
+            let quotes = &ctx.services.quotes;
+            follows::unfollow_b3(ctx.store, quotes, ctx.user, &symbol, Some(&change)).await?
         }
+        _ => follows::unfollow_us(ctx.store, ctx.user, &symbol, Some(&change))
+            .await?
+            .is_some(),
     };
     let (change_id, message) = if removed {
-        let mut change = new_change(ctx, ChangeAction::Unfollow, market, &symbol);
-        change.asset_class = class;
-        let id = ctx.store.record_assistant_change(&change).await?;
         (
-            Some(id),
+            Some(change.id),
             format!(
                 "A pessoa deixou de seguir {symbol}. Para desfazer: undo_last_batch, ou o \
                  Desfazer no app."

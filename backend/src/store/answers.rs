@@ -1273,21 +1273,24 @@ impl Store {
         Ok(rows.into_iter().map(BatchSummary::from).collect())
     }
 
-    /// O lote mais novo do assistente que ainda não foi desfeito.
-    pub async fn latest_open_mcp_batch(
+    /// Os lotes do assistente com alguma resposta ainda não desfeita, do mais
+    /// novo, até `limit`.
+    pub async fn open_mcp_batches(
         &self,
         user: Uuid,
-    ) -> Result<Option<BatchSummary>, StoreError> {
-        let row: Option<BatchRow> = sqlx::query_as(concat!(
+        limit: i64,
+    ) -> Result<Vec<BatchSummary>, StoreError> {
+        let rows: Vec<BatchRow> = sqlx::query_as(concat!(
             batch_select!(),
             " where e.user_id = $1 and e.origin = 'mcp' and e.action = 'answer'
               group by e.batch_id having bool_or(e.undone_by is null)
-              order by min(e.at) desc limit 1"
+              order by min(e.at) desc limit $2"
         ))
         .bind(user)
-        .fetch_optional(&self.pool)
+        .bind(limit)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(row.map(BatchSummary::from))
+        Ok(rows.into_iter().map(BatchSummary::from).collect())
     }
 
     /// Quantas respostas o assistente gravou e em quantos ativos, desde
