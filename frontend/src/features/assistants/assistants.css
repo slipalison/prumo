@@ -38,7 +38,8 @@
   font-weight: 600;
 }
 
-/* Ligado: o ponto cheio no verde de sucesso; desligado: o anel vazado neutro. A palavra diz antes. */
+/* O ponto do estado. Ligado é o ponto cheio no verde de sucesso, desligado é o
+   anel vazado neutro, e a palavra vem antes dele. */
 .mcp-access__dot {
   display: inline-block;
   flex: none;

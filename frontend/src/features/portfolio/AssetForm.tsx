@@ -123,6 +123,19 @@ function studyTargetOf(assetClass: AssetClass, symbol: string, listedOnB3: boole
   return null;
 }
 
+/**
+ * As respostas de estudo do ticker escrito, lidas depois de a pessoa parar de
+ * digitar; `null` sem resposta guardada, com o papel já na carteira ou quando
+ * o cadastro é por valor ou Tesouro (`skip`).
+ */
+function useStudiedAnswers(assetClass: AssetClass, symbol: string, listedOnB3: boolean, skip: boolean) {
+  const typed = useDebouncedValue(cleanSymbol(symbol), 400);
+  const target = skip ? null : studyTargetOf(assetClass, typed, listedOnB3);
+  const { data } = useAssetAnswers(target ?? { symbol: "", market: "b3" }, target !== null);
+  if (!data || data.in_portfolio || data.counts.mine === 0) return null;
+  return data;
+}
+
 type BringProps = { id: string; symbol: string; count: number; score: number; checked: boolean; onChange: (on: boolean) => void };
 
 /** "Levar as minhas 12 respostas do questionário", ligado por padrão, com a consequência embaixo (designer.md § 2.3). */
@@ -191,11 +204,7 @@ export function AssetForm({ initialClass, initialSymbol, submitLabel = "Adiciona
   const needsManualScore = meta.checklist === null;
   // O campo de cota inteira mostra o número arredondado; é ele que vai.
   const units = unit === "fraction" ? quantity : Math.round(quantity);
-  // As respostas de estudo do ticker escrito (lidas depois de a pessoa parar de digitar).
-  const typed = useDebouncedValue(cleanSymbol(symbol), 400);
-  const studyTarget = valueBased || treasury ? null : studyTargetOf(assetClass, typed, b3Choice && onB3);
-  const study = useAssetAnswers(studyTarget ?? { symbol: "", market: "b3" }, studyTarget !== null);
-  const studied = study.data && !study.data.in_portfolio && study.data.counts.mine > 0 ? study.data : null;
+  const studied = useStudiedAnswers(assetClass, symbol, b3Choice && onB3, valueBased || treasury);
   const draft: AssetDraft = {
     assetClass,
     symbol,

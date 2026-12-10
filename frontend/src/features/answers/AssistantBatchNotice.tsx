@@ -23,18 +23,22 @@ type NoticeProps = {
 export function AssistantBatchNotice({ batch, symbol, onUndo, onRedo, busy, blockedReason = null, seen }: Readonly<NoticeProps>) {
   const undoBatchId = batch.undo_batch_id;
   return (
-    <div className="batch-notice" role="status">
+    <div className="batch-notice">
       <IconHistory className="batch-notice__icon" width={18} height={18} aria-hidden="true" />
-      {batch.undone ? (
-        <p className="batch-notice__text">{batchUndoneText(batch)}</p>
-      ) : (
-        <p className="batch-notice__text">
-          {batchNotice(batch, symbol)}{" "}
-          <span className="auto-answer__tag">
-            <TermText seen={seen}>{originLabel("mcp", batch.client_name)}</TermText>
-          </span>
-        </p>
-      )}
+      {/* Só o texto é região viva: desfazer e refazer trocam a frase, e o leitor
+          de tela ouve a frase nova sem repetir os botões. */}
+      <output className="batch-notice__text">
+        {batch.undone ? (
+          batchUndoneText(batch)
+        ) : (
+          <>
+            {batchNotice(batch, symbol)}{" "}
+            <span className="auto-answer__tag">
+              <TermText seen={seen}>{originLabel("mcp", batch.client_name)}</TermText>
+            </span>
+          </>
+        )}
+      </output>
       {batch.undone && undoBatchId && (
         <button type="button" className="link-btn batch-notice__action" disabled={busy} onClick={() => onRedo(undoBatchId)}>
           Refazer

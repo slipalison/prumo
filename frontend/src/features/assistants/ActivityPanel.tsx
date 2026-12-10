@@ -120,13 +120,13 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
           value={view}
           onChange={setView}
         />
-        <div className="chips" role="group" aria-label="Período">
+        <fieldset className="chips" aria-label="Período">
           {PERIODS.map((p) => (
             <button key={p} type="button" className={cx("chip", "chip--quick", p === period && "is-active")} aria-pressed={p === period} onClick={() => setPeriod(p)}>
               {periodChip(p, data?.counts[p] ?? NO_COUNT, view)}
             </button>
           ))}
-        </div>
+        </fieldset>
       </div>
       {query.isPending && <Skeleton height={140} />}
       {query.isError && (

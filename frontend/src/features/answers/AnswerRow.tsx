@@ -85,7 +85,8 @@ function Divergence({ question, seen, onAnswer }: Readonly<Pick<RowProps, "quest
   const money = useMoney();
   const auto = question.auto;
   const mine = question.mine;
-  if (!auto || auto.answer === null || !mine || mine.answer === auto.answer) return null;
+  if (!auto || !mine) return null;
+  if (auto.answer === null || mine.answer === auto.answer) return null;
   return (
     <p className="auto-answer__line auto-answer__line--diverges">
       <span>
@@ -105,7 +106,7 @@ function StateTrace({ state, onRedo }: Readonly<{ state: RowState | undefined; o
     return (
       <Trace className="answer-trace--saving">
         <span className="answer-trace__spinner" aria-hidden="true" />
-        Gravando…
+        <span>Gravando…</span>
       </Trace>
     );
   }

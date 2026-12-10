@@ -170,7 +170,7 @@ function ClearAnswers({ data, target, onLive }: Readonly<ClearProps>) {
     );
   }
   return (
-    <div className="answer-clear__confirm" role="group" aria-label={clearLinkText(data.symbol)}>
+    <fieldset className="answer-clear__confirm" aria-label={clearLinkText(data.symbol)}>
       <p>{clearConfirmText(data.symbol, data.counts.mine)}</p>
       <div className="answer-clear__actions">
         <button
@@ -197,7 +197,7 @@ function ClearAnswers({ data, target, onLive }: Readonly<ClearProps>) {
           {errorMessage(clear.error)}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 }
 

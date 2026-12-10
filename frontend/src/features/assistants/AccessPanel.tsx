@@ -96,7 +96,7 @@ function clientColumns(onBlock: (client: AssistantClient, blocked: boolean) => v
 
 function ServerOff({ missing }: Readonly<{ missing: readonly string[] }>) {
   return (
-    <div className="mcp-access__off" role="status">
+    <div className="mcp-access__off">
       <p className="mcp-access__state">O acesso por assistentes está desligado neste servidor.</p>
       <p className="field__hint">Para quem administra o Prumo:</p>
       <ol className="mcp-steps">
