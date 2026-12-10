@@ -7,10 +7,12 @@
 
 use std::collections::HashMap;
 
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{Store, StoreError};
+use super::assistant_changes::{record_change, NewChange};
+use super::{lock_user, ListAdd, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::fundamentals::us::sec_ticker;
 
@@ -24,17 +26,6 @@ pub struct StudyEntry {
     /// Ações Internacionais ou REITs: a que a pessoa escolheu.
     pub asset_class: AssetClass,
     pub created_at: OffsetDateTime,
-}
-
-/// O que pôr na lista fez.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StudyAdd {
-    /// Entrou.
-    Added,
-    /// Já estava: só a classe foi regravada (não conta no limite).
-    Kept,
-    /// A lista já tem [`STUDY_LIST_LIMIT`] papéis.
-    Full,
 }
 
 /// Onde está a leitura da SEC de um ETF dos EUA (a lista de fundos, o N-PORT e
@@ -79,64 +70,70 @@ impl Store {
 
     /// Põe um papel na lista (ou troca a classe de quem já está). O limite é
     /// conferido numa transação que trava a pessoa: dois pedidos ao mesmo tempo
-    /// não passam de [`STUDY_LIST_LIMIT`].
+    /// não passam de [`STUDY_LIST_LIMIT`]. Com `change` (o assistente), a ação
+    /// entra no histórico na mesma transação, só quando o papel entra; e a
+    /// classe de quem já está fica a que a pessoa escolheu, porque o histórico
+    /// só guarda o que a ação mudou.
     pub async fn add_to_study_list(
         &self,
         user: Uuid,
         symbol: &str,
         class: AssetClass,
         now: OffsetDateTime,
-    ) -> Result<StudyAdd, StoreError> {
+        change: Option<&NewChange<'_>>,
+    ) -> Result<ListAdd, StoreError> {
         class_of(class.as_str())?;
         let mut tx = self.pool.begin().await?;
-        let person: Option<(i32,)> = sqlx::query_as("select 1 from users where id = $1 for update")
-            .bind(user)
-            .fetch_optional(&mut *tx)
-            .await?;
-        person.ok_or(StoreError::NotFound)?;
-        let (count, present): (i64, bool) = sqlx::query_as(
-            "select count(*), coalesce(bool_or(symbol = $2), false)
-               from study_list where user_id = $1",
-        )
-        .bind(user)
-        .bind(symbol)
-        .fetch_one(&mut *tx)
-        .await?;
-        let full = usize::try_from(count).unwrap_or(usize::MAX) >= STUDY_LIST_LIMIT;
-        if full && !present {
-            return Ok(StudyAdd::Full);
+        lock_user(&mut tx, user).await?;
+        let listed = study_since(&mut tx, user).await?;
+        if listed.contains_key(symbol) {
+            if change.is_none() {
+                sqlx::query(
+                    "update study_list set asset_class = $3 where user_id = $1 and symbol = $2",
+                )
+                .bind(user)
+                .bind(symbol)
+                .bind(class.as_str())
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+            }
+            return Ok(ListAdd::Kept);
         }
-        sqlx::query(
-            "insert into study_list (user_id, symbol, asset_class, created_at)
-             values ($1, $2, $3, $4)
-             on conflict (user_id, symbol) do update set asset_class = excluded.asset_class",
-        )
-        .bind(user)
-        .bind(symbol)
-        .bind(class.as_str())
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
+        if listed.len() >= STUDY_LIST_LIMIT {
+            return Ok(ListAdd::Full);
+        }
+        insert_study(&mut tx, user, symbol, class, now).await?;
+        if let Some(change) = change {
+            record_change(&mut tx, change).await?;
+        }
         tx.commit().await?;
-        Ok(if present {
-            StudyAdd::Kept
-        } else {
-            StudyAdd::Added
-        })
+        Ok(ListAdd::Added)
     }
 
-    /// Tira um papel da lista. Só a linha da lista: o que é de carteira (o
-    /// ativo, o cache das respostas, a leitura da SEC) fica.
-    pub async fn remove_from_study_list(&self, user: Uuid, symbol: &str) -> Result<(), StoreError> {
-        let deleted = sqlx::query("delete from study_list where user_id = $1 and symbol = $2")
-            .bind(user)
-            .bind(symbol)
-            .execute(&self.pool)
-            .await?;
-        if deleted.rows_affected() == 0 {
-            return Err(StoreError::NotFound);
+    /// Tira um papel da lista e devolve a classe que ele tinha. Só a linha da
+    /// lista: o que é de carteira (o ativo, o cache das respostas, a leitura
+    /// da SEC) fica. Com `change` (o assistente), a ação entra no histórico,
+    /// com a classe, na mesma transação. `NotFound`: não estava.
+    pub async fn remove_from_study_list(
+        &self,
+        user: Uuid,
+        symbol: &str,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<AssetClass, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let class = delete_study(&mut tx, user, symbol)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        if let Some(change) = change {
+            let change = NewChange {
+                asset_class: Some(class),
+                ..change.clone()
+            };
+            record_change(&mut tx, &change).await?;
         }
-        Ok(())
+        tx.commit().await?;
+        Ok(class)
     }
 
     /// Os papéis das listas de todo mundo, com a classe (um símbolo com duas
@@ -194,4 +191,54 @@ impl Store {
             })
             .collect())
     }
+}
+
+/// A lista da pessoa, com desde quando cada papel está nela.
+pub(super) async fn study_since(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<HashMap<String, OffsetDateTime>, StoreError> {
+    let rows: Vec<(String, OffsetDateTime)> =
+        sqlx::query_as("select symbol, created_at from study_list where user_id = $1")
+            .bind(user)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Põe o papel na lista, desde `now`. `false`: já estava (nada muda).
+pub(super) async fn insert_study(
+    conn: &mut PgConnection,
+    user: Uuid,
+    symbol: &str,
+    class: AssetClass,
+    now: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    let inserted = sqlx::query(
+        "insert into study_list (user_id, symbol, asset_class, created_at)
+         values ($1, $2, $3, $4) on conflict (user_id, symbol) do nothing",
+    )
+    .bind(user)
+    .bind(symbol)
+    .bind(class_of(class.as_str())?.as_str())
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(inserted.rows_affected() > 0)
+}
+
+/// Tira o papel da lista; a classe que ele tinha, ou `None` se não estava.
+pub(super) async fn delete_study(
+    conn: &mut PgConnection,
+    user: Uuid,
+    symbol: &str,
+) -> Result<Option<AssetClass>, StoreError> {
+    let class: Option<(String,)> = sqlx::query_as(
+        "delete from study_list where user_id = $1 and symbol = $2 returning asset_class",
+    )
+    .bind(user)
+    .bind(symbol)
+    .fetch_optional(conn)
+    .await?;
+    class.map(|(class,)| class_of(&class)).transpose()
 }

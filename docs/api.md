@@ -6904,9 +6904,11 @@ ser recusado. Cliente que nunca entrou: `404`.
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia
   agora; `blocked` diz por quê (só na não desfeita): `has_records` (o ativo
   adicionado já tem lançamento além do saldo inicial, aporte ou provento),
-  `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido, ou
-  voltou a seguir / deixou de seguir, ou o ativo saiu) ou `limit` (voltar a
-  seguir passaria do limite). As regras estão em
+  `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
+  de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
+  a seguir, ou há ação mais nova do assistente no mesmo papel; o ativo
+  adicionado saiu ou foi editado — nome, teto, preço manual, saldo inicial) ou
+  `limit` (voltar a seguir passaria do limite). As regras estão em
   [mcp.md](mcp.md#desfazer).
 
 ### `GET /api/v1/assistants/changes?market=b3|us&symbol=FORT3`
@@ -6926,7 +6928,9 @@ Desfaz pela tela uma ação de assistente (origem `app`), se a regra deixa →
 
 `reason`: `null` (desfeita agora), `has_records`, `changed_later`, `limit` ou
 `already_undone`. `change` é a ação como ficou. Ação de outra pessoa ou
-inexistente: `404`.
+inexistente: `404`. Uma transação só: confere a regra com o que a ação mudou
+travado, volta e marca desfeita; pulada, nada muda. O desfazer de uma adição
+tira também o saldo inicial que ela gravou.
 
 ## Ganhar de um índice
 

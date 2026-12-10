@@ -14,14 +14,14 @@ use super::inputs::{self, market_symbol, number, optional_decimal, PortfolioRef}
 use super::portfolio::ceiling_json;
 use super::tools::{args, page_url, schema, Ctx, Outcome, Refusal, ToolName};
 use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::assistant_changes::{added_value, ceiling_value, ChangeAction};
+use crate::domain::assistant_changes::{ceiling_value, ChangeAction};
 use crate::domain::market::Kind;
 use crate::domain::portfolio::Scope;
 use crate::http::dto::CreateAssetRequest;
 use crate::http::handlers::{asset_response, create_asset_in, AssetFeeds};
 use crate::http::references::{ceiling_choice, CeilingRequest};
 use crate::store::answers::market_text;
-use crate::store::{Asset, AssetPatch};
+use crate::store::Asset;
 
 /// A frase do que fica fora do assistente.
 const OUT_OF_SCOPE: &str = "Renda fixa por valor e título do Tesouro ficam fora do assistente: \
@@ -264,6 +264,7 @@ pub(super) async fn add(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome
         icons: &ctx.services.icons,
         fundamentals: &ctx.services.fundamentals,
     };
+    let change = new_change(ctx, ChangeAction::AddAsset, market, &symbol);
     let created = create_asset_in(
         ctx.store,
         &feeds,
@@ -271,19 +272,11 @@ pub(super) async fn add(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome
         portfolio.id,
         &body,
         &ctx.meta(),
+        Some(&change),
     )
     .await?;
     let asset = &created.asset;
-    let mut change = new_change(ctx, ChangeAction::AddAsset, market, &symbol);
-    change.asset_class = Some(asset.asset_class);
-    change.portfolio = Some(portfolio.id);
-    change.asset_id = Some(asset.id);
-    change.after = Some(added_value(
-        asset.quantity,
-        a.average_price.filter(|_| !asset.quantity.is_zero()),
-        asset.ceiling,
-    ));
-    let change_id = ctx.store.record_assistant_change(&change).await?;
+    let change_id = change.id;
     let dto = asset_response(ctx.store, ctx.user, portfolio.id, asset.id).await?;
     let mut outcome = Outcome::ok(json!({
         "symbol": symbol,
@@ -384,28 +377,15 @@ pub(super) async fn set_ceiling(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result
         .collect();
     let (portfolio, asset) = held_asset(held, chosen.as_ref(), &symbol)?;
     let choice = ceiling_choice(request.as_ref(), asset.asset_class, asset.market())?;
-    let changed = choice != asset.ceiling;
-    let change_id = if changed {
-        let patch = AssetPatch {
-            ceiling: Some(choice),
-            ..AssetPatch::default()
-        };
-        ctx.store
-            .update_asset(ctx.user, portfolio.id, asset.id, &patch)
-            .await?
-            .ok_or_else(|| {
-                Refusal::new("refused_not_held", format!("{symbol} saiu da carteira."))
-            })?;
-        let mut change = new_change(ctx, ChangeAction::SetCeiling, market, &symbol);
-        change.asset_class = Some(asset.asset_class);
-        change.portfolio = Some(portfolio.id);
-        change.asset_id = Some(asset.id);
-        change.before = Some(ceiling_value(asset.ceiling));
-        change.after = Some(ceiling_value(choice));
-        Some(ctx.store.record_assistant_change(&change).await?)
-    } else {
-        None
-    };
+    let change = new_change(ctx, ChangeAction::SetCeiling, market, &symbol);
+    // O antes é lido com o ativo travado, na transação que troca e registra.
+    let (before, after) = ctx
+        .store
+        .set_asset_ceiling(ctx.user, portfolio.id, asset.id, choice, &change)
+        .await?
+        .ok_or_else(|| Refusal::new("refused_not_held", format!("{symbol} saiu da carteira.")))?;
+    let changed = before != after.ceiling;
+    let change_id = changed.then_some(change.id);
     let dto = asset_response(ctx.store, ctx.user, portfolio.id, asset.id).await?;
     let message = if changed {
         format!(
@@ -420,8 +400,8 @@ pub(super) async fn set_ceiling(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result
         "symbol": symbol,
         "market": market_text(market),
         "portfolio": portfolio.json(),
-        "before": ceiling_value(asset.ceiling),
-        "after": ceiling_value(choice),
+        "before": ceiling_value(before),
+        "after": ceiling_value(after.ceiling),
         "today": dto.ceiling.as_ref().map(ceiling_json),
         "changed": changed,
         "change_id": change_id,

@@ -365,8 +365,15 @@ pub async fn add(
         ));
     }
     let now = OffsetDateTime::now_utc();
-    let followed =
-        follows::follow_us(&state.store, user.id, &symbol, request.asset_class, now).await?;
+    let followed = follows::follow_us(
+        &state.store,
+        user.id,
+        &symbol,
+        request.asset_class,
+        now,
+        None,
+    )
+    .await?;
     let status = match followed {
         Follow::Full => return Err(study_list_full()),
         Follow::Added => StatusCode::CREATED,
@@ -389,7 +396,10 @@ pub async fn remove(
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
     let symbol = study_symbol(&raw).ok_or_else(ApiError::not_found)?;
-    if follows::unfollow_us(&state.store, user.id, &symbol).await? {
+    if follows::unfollow_us(&state.store, user.id, &symbol, None)
+        .await?
+        .is_some()
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())

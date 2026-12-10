@@ -5,14 +5,15 @@
 //! Toda escrita da tarefa é uma transação curta com `pg_advisory_xact_lock`, e
 //! a vez de cada réplica é uma reserva (`claimed_until`), como nos fundamentos.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rust_decimal::Decimal;
-use sqlx::{FromRow, Postgres, QueryBuilder};
+use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use super::{decode_error, Store, StoreError};
+use super::assistant_changes::{record_change, NewChange};
+use super::{decode_error, lock_user, ListAdd, Store, StoreError};
 use crate::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use crate::domain::market::{
     Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
@@ -1040,34 +1041,52 @@ impl Store {
         .await?)
     }
 
-    /// Segue um símbolo. `false`: já seguia.
+    /// Segue um símbolo, até `limit` seguidos. O limite é conferido numa
+    /// transação que trava a pessoa: dois pedidos ao mesmo tempo não passam
+    /// dele. Com `change` (o assistente), a ação entra no histórico na mesma
+    /// transação, só quando passa a seguir.
     pub async fn follow_symbol(
         &self,
         user: Uuid,
         symbol: &str,
         now: OffsetDateTime,
-    ) -> Result<bool, StoreError> {
-        let inserted = sqlx::query(
-            "insert into market_follows (user_id, symbol, created_at) values ($1, $2, $3)
-             on conflict do nothing",
-        )
-        .bind(user)
-        .bind(symbol)
-        .bind(now)
-        .execute(&self.pool)
-        .await?;
-        Ok(inserted.rows_affected() > 0)
+        limit: usize,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<ListAdd, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock_user(&mut tx, user).await?;
+        let followed = followed_since(&mut tx, user).await?;
+        // Quem já segue não esbarra no limite: seguir de novo não muda nada.
+        if followed.contains_key(symbol) {
+            return Ok(ListAdd::Kept);
+        }
+        if followed.len() >= limit {
+            return Ok(ListAdd::Full);
+        }
+        insert_follow(&mut tx, user, symbol, now).await?;
+        if let Some(change) = change {
+            record_change(&mut tx, change).await?;
+        }
+        tx.commit().await?;
+        Ok(ListAdd::Added)
     }
 
-    pub async fn unfollow_symbol(&self, user: Uuid, symbol: &str) -> Result<(), StoreError> {
-        let deleted = sqlx::query("delete from market_follows where user_id = $1 and symbol = $2")
-            .bind(user)
-            .bind(symbol)
-            .execute(&self.pool)
-            .await?;
-        if deleted.rows_affected() == 0 {
+    /// Deixa de seguir; com `change` (o assistente), a ação entra no
+    /// histórico na mesma transação. `NotFound`: não seguia.
+    pub async fn unfollow_symbol(
+        &self,
+        user: Uuid,
+        symbol: &str,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        if !delete_follow(&mut tx, user, symbol).await? {
             return Err(StoreError::NotFound);
         }
+        if let Some(change) = change {
+            record_change(&mut tx, change).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -1149,4 +1168,66 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Os seguidos da pessoa, com desde quando.
+pub(super) async fn followed_since(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<HashMap<String, OffsetDateTime>, StoreError> {
+    let rows: Vec<(String, OffsetDateTime)> =
+        sqlx::query_as("select symbol, created_at from market_follows where user_id = $1")
+            .bind(user)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Grava o seguido, desde `now`. `false`: já seguia.
+pub(super) async fn insert_follow(
+    conn: &mut PgConnection,
+    user: Uuid,
+    symbol: &str,
+    now: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    let inserted = sqlx::query(
+        "insert into market_follows (user_id, symbol, created_at) values ($1, $2, $3)
+         on conflict do nothing",
+    )
+    .bind(user)
+    .bind(symbol)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(inserted.rows_affected() > 0)
+}
+
+/// Apaga o seguido. `false`: não seguia.
+pub(super) async fn delete_follow(
+    conn: &mut PgConnection,
+    user: Uuid,
+    symbol: &str,
+) -> Result<bool, StoreError> {
+    let deleted = sqlx::query("delete from market_follows where user_id = $1 and symbol = $2")
+        .bind(user)
+        .bind(symbol)
+        .execute(conn)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
+/// Os papéis do universo do rastreador entre `symbols`.
+pub(super) async fn in_universe(
+    conn: &mut PgConnection,
+    symbols: &[String],
+) -> Result<HashSet<String>, StoreError> {
+    if symbols.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows: Vec<(String,)> =
+        sqlx::query_as("select symbol from market_screen where symbol = any($1)")
+            .bind(symbols)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows.into_iter().map(|(symbol,)| symbol).collect())
 }

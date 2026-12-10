@@ -27,7 +27,7 @@ use crate::domain::portfolio::Scope;
 use crate::error::ApiError;
 use crate::service;
 use crate::store::answers::{
-    market_text, BatchSummary, EventMeta, PortfolioWrite, Requested, UndoTarget,
+    market_text, BatchSummary, EventMeta, PortfolioWrite, Requested, UndoOutcome,
 };
 use crate::store::{Store, StoreError};
 
@@ -222,10 +222,12 @@ fn questionnaire_tools() -> Vec<Tool> {
         ),
         Tool::new(
             ToolName::UndoLastBatch.as_str(),
-            "Desfaz a mudança mais nova feita por assistente nesta conta e ainda não \
-             desfeita, de qualquer tipo: um lote de respostas ou uma ação (seguir, deixar de \
+            "Desfaz a mudança mais nova feita por assistente nesta conta que ainda se \
+             desfaz, de qualquer tipo: um lote de respostas ou uma ação (seguir, deixar de \
              seguir, adicionar à carteira, escolher teto). A resposta diz qual foi. O que a \
-             pessoa mudou depois fica como está.",
+             pessoa mudou depois fica como está: mudanças mais novas que por isso não se \
+             desfazem mais são puladas e listadas em passed_over, com o motivo, para contar \
+             à pessoa.",
             schema(json!({ "type": "object", "properties": {} })),
         )
         .with_title("Desfazer a última mudança")
@@ -877,14 +879,9 @@ async fn answer(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusa
 
 // ------------------------------------------------------------- desfazer --
 
-/// Desfaz um lote de respostas (o `undo_last_batch` quando o mais novo é um
-/// lote).
-pub(super) async fn undo_batch(ctx: &Ctx<'_>, batch: BatchSummary) -> Result<Outcome, Refusal> {
-    let meta = ctx.meta();
-    let done = ctx
-        .store
-        .undo_answers(ctx.user, UndoTarget::Batch(batch.batch_id), &meta)
-        .await?;
+/// O resultado de desfazer um lote de respostas (o `undo_last_batch` quando a
+/// mudança que se desfaz é um lote).
+pub(super) fn batch_outcome(ctx: &Ctx<'_>, batch: &BatchSummary, done: UndoOutcome) -> Outcome {
     let message = if done.skipped > 0 {
         format!(
             "{} resposta(s) desfeita(s) em {}; {} ficaram como estão porque mudaram depois.",
@@ -911,7 +908,7 @@ pub(super) async fn undo_batch(ctx: &Ctx<'_>, batch: BatchSummary) -> Result<Out
     outcome.symbol = Some(batch.symbol.clone());
     outcome.count = Some(done.undone);
     outcome.batch_id = done.batch_id;
-    Ok(outcome)
+    outcome
 }
 
 #[cfg(test)]

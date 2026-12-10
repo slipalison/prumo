@@ -1,27 +1,73 @@
 //! O histórico das ações de um assistente pelo MCP (migração 0073;
 //! docs/mcp.md, "Desfazer"): seguir, deixar de seguir, adicionar à carteira e
-//! escolher teto. Uma linha por ação aceita que mudou alguma coisa, com o
-//! antes e o depois (`domain::assistant_changes`) e, quando desfeita, quando e
-//! por onde. As respostas do questionário continuam em `answer_events`.
+//! escolher teto. Uma linha por ação aceita que mudou alguma coisa, gravada na
+//! mesma transação da ação ([`record_change`]), com o antes e o depois
+//! (`domain::assistant_changes`) e, quando desfeita, quando e por onde. As
+//! respostas do questionário continuam em `answer_events`.
+//!
+//! O desfazer ([`Store::undo_assistant_change`]) é uma transação só: trava o
+//! que a ação mudou, confere a regra com o estado travado, volta e marca
+//! desfeita. A tela e o assistente leem o estado de hoje pela mesma conta
+//! ([`Store::assistant_changes_blocked`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::types::Json;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection, Postgres, Transaction as DbTransaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{Store, StoreError};
+use super::market::{delete_follow, followed_since, in_universe, insert_follow};
+use super::study_list::{delete_study, insert_study, study_since, STUDY_LIST_LIMIT};
+use super::{
+    ceiling_choice, delete_asset_in, ledger, lock_user, update_locked, AssetPatch, Store,
+    StoreError,
+};
 use crate::domain::answers::{Client, Origin};
 use crate::domain::asset_class::{AssetClass, Market};
-use crate::domain::assistant_changes::{ChangeAction, Records};
+use crate::domain::assistant_changes::{
+    blocked, ceiling_code, ceiling_from_code, AssetToday, Blocked, ChangeAction, FollowToday,
+    Records, Today, UndoSkip,
+};
+use crate::domain::ceiling::CeilingChoice;
 use crate::domain::portfolio::PortfolioId;
+use crate::follows::MAX_FOLLOWS;
 use crate::store::answers::market_text;
 
-/// Uma ação a registrar.
+/// O retrato de um ativo e do livro dele, para o desfazer da adição conferir
+/// que nada mudou desde ela: a linha do ativo (sem a hora da última edição,
+/// que o refazer da posição também mexe) e os lançamentos dele, na ordem. É
+/// montado e comparado só no banco, para os números não passarem por ponto
+/// flutuante.
+macro_rules! asset_snapshot {
+    ($id:literal) => {
+        concat!(
+            "(select jsonb_build_object(
+                    'asset', to_jsonb(sa) - 'updated_at',
+                    'book', coalesce((select jsonb_agg(to_jsonb(st) order by st.seq)
+                                        from transactions st where st.asset_id = sa.id),
+                                     '[]'::jsonb))
+                from assets sa where sa.id = ",
+            $id,
+            ")"
+        )
+    };
+}
+
+/// O teto de antes e o de depois, exatos, que o desfazer confere e restaura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CeilingUndo {
+    pub before: CeilingChoice,
+    pub after: CeilingChoice,
+}
+
+/// Uma ação a registrar. O `id` vem de quem chama, que o devolve ao
+/// assistente; a carteira, o ativo, o antes e o depois a escrita completa com
+/// o que gravou.
 #[derive(Debug, Clone)]
 pub struct NewChange<'a> {
+    pub id: Uuid,
     pub user: Uuid,
     pub client: &'a Client,
     pub action: ChangeAction,
@@ -32,6 +78,8 @@ pub struct NewChange<'a> {
     pub asset_id: Option<Uuid>,
     pub before: Option<Value>,
     pub after: Option<Value>,
+    /// Só no teto.
+    pub ceiling: Option<CeilingUndo>,
     pub at: OffsetDateTime,
 }
 
@@ -50,6 +98,9 @@ pub struct AssistantChange {
     pub asset_id: Option<Uuid>,
     pub before: Option<Value>,
     pub after: Option<Value>,
+    /// O teto exato de antes e de depois (só no teto; a tela lê `before` e
+    /// `after`).
+    pub ceiling: Option<CeilingUndo>,
     pub undone: Option<(OffsetDateTime, Origin)>,
 }
 
@@ -60,6 +111,10 @@ impl AssistantChange {
         } else {
             Market::B3
         }
+    }
+
+    fn follows(&self) -> bool {
+        matches!(self.action, ChangeAction::Follow | ChangeAction::Unfollow)
     }
 }
 
@@ -77,6 +132,8 @@ struct ChangeRow {
     asset_id: Option<Uuid>,
     before: Option<Json<Value>>,
     after: Option<Json<Value>>,
+    ceiling_before: Option<String>,
+    ceiling_after: Option<String>,
     undone_at: Option<OffsetDateTime>,
     undone_origin: Option<String>,
 }
@@ -94,6 +151,13 @@ impl TryFrom<ChangeRow> for AssistantChange {
             (Some(at), Some(origin)) => Some((at, origin)),
             _ => None,
         };
+        let ceiling = match (
+            r.ceiling_before.as_deref().and_then(ceiling_from_code),
+            r.ceiling_after.as_deref().and_then(ceiling_from_code),
+        ) {
+            (Some(before), Some(after)) => Some(CeilingUndo { before, after }),
+            _ => None,
+        };
         Ok(AssistantChange {
             id: r.id,
             at: r.at,
@@ -109,6 +173,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
             asset_id: r.asset_id,
             before: r.before.map(|j| j.0),
             after: r.after.map(|j| j.0),
+            ceiling,
             undone,
         })
     }
@@ -119,6 +184,8 @@ macro_rules! change_select {
     () => {
         "select c.id, c.at, c.client_name, c.action, c.market, c.symbol, c.asset_class,
                 c.portfolio_id, p.name as portfolio_name, c.asset_id, c.before, c.after,
+                c.undo_state ->> 'ceiling_before' as ceiling_before,
+                c.undo_state ->> 'ceiling_after' as ceiling_after,
                 c.undone_at, c.undone_origin
            from assistant_changes c
            left join portfolios p on p.id = c.portfolio_id"
@@ -133,37 +200,307 @@ fn count(value: i64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-impl Store {
-    /// Registra uma ação do assistente; devolve o id.
-    pub async fn record_assistant_change(
-        &self,
-        change: &NewChange<'_>,
-    ) -> Result<Uuid, StoreError> {
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "insert into assistant_changes (id, user_id, client_key, client_name, action, market,
-                                            symbol, asset_class, portfolio_id, asset_id, before,
-                                            after, at)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+/// Registra a ação na transação que a fez. Na adição, guarda junto o retrato
+/// do ativo como ficou ([`asset_snapshot`]); no teto, as duas escolhas exatas.
+pub(crate) async fn record_change(
+    conn: &mut PgConnection,
+    change: &NewChange<'_>,
+) -> Result<(), StoreError> {
+    let ceiling = change.ceiling.map(|c| {
+        json!({
+            "ceiling_before": ceiling_code(c.before),
+            "ceiling_after": ceiling_code(c.after),
+        })
+    });
+    sqlx::query(concat!(
+        "insert into assistant_changes (id, user_id, client_key, client_name, action, market,
+                                        symbol, asset_class, portfolio_id, asset_id, before,
+                                        after, undo_state, at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                 case when $5 = 'add_asset' then ",
+        asset_snapshot!("$10"),
+        " else $14 end, $13)"
+    ))
+    .bind(change.id)
+    .bind(change.user)
+    .bind(&change.client.key)
+    .bind(&change.client.name)
+    .bind(change.action.as_str())
+    .bind(market_text(change.market))
+    .bind(change.symbol)
+    .bind(change.asset_class.map(AssetClass::as_str))
+    .bind(change.portfolio.map(PortfolioId::as_uuid))
+    .bind(change.asset_id)
+    .bind(change.before.as_ref().map(Json))
+    .bind(change.after.as_ref().map(Json))
+    .bind(change.at)
+    .bind(ceiling.map(Json))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+// ------------------------------------------------------- estado de hoje --
+
+/// O que a conta do estado de hoje lê dos seguidos e da lista de estudo.
+#[derive(Debug, Default)]
+struct Lists {
+    b3: HashMap<String, OffsetDateTime>,
+    us: HashMap<String, OffsetDateTime>,
+    universe: HashSet<String>,
+    newer: HashSet<Uuid>,
+}
+
+impl Lists {
+    async fn load(
+        conn: &mut PgConnection,
+        user: Uuid,
+        pending: &[&AssistantChange],
+    ) -> Result<Self, StoreError> {
+        let mut lists = Lists::default();
+        let follows: Vec<&&AssistantChange> = pending.iter().filter(|c| c.follows()).collect();
+        if follows.is_empty() {
+            return Ok(lists);
+        }
+        if follows.iter().any(|c| c.market() == Market::B3) {
+            lists.b3 = followed_since(conn, user).await?;
+            let symbols: Vec<String> = follows
+                .iter()
+                .filter(|c| c.market() == Market::B3)
+                .map(|c| c.symbol.clone())
+                .collect();
+            lists.universe = in_universe(conn, &symbols).await?;
+        }
+        if follows.iter().any(|c| c.market() == Market::Us) {
+            lists.us = study_since(conn, user).await?;
+        }
+        let ids: Vec<Uuid> = follows.iter().map(|c| c.id).collect();
+        let newer: Vec<(Uuid,)> = sqlx::query_as(
+            "select c.id from assistant_changes c
+              where c.id = any($1)
+                and exists (select 1 from assistant_changes n
+                             where n.user_id = c.user_id and n.market = c.market
+                               and n.symbol = c.symbol and n.action in ('follow', 'unfollow')
+                               and n.undone_at is null and n.at > c.at)",
         )
-        .bind(id)
-        .bind(change.user)
-        .bind(&change.client.key)
-        .bind(&change.client.name)
-        .bind(change.action.as_str())
-        .bind(market_text(change.market))
-        .bind(change.symbol)
-        .bind(change.asset_class.map(AssetClass::as_str))
-        .bind(change.portfolio.map(PortfolioId::as_uuid))
-        .bind(change.asset_id)
-        .bind(change.before.as_ref().map(Json))
-        .bind(change.after.as_ref().map(Json))
-        .bind(change.at)
-        .execute(&self.pool)
+        .bind(&ids)
+        .fetch_all(&mut *conn)
         .await?;
-        Ok(id)
+        lists.newer = newer.into_iter().map(|(id,)| id).collect();
+        Ok(lists)
     }
 
+    fn today(&self, change: &AssistantChange) -> FollowToday {
+        let (list, limit, available) = match change.market() {
+            Market::B3 => (
+                &self.b3,
+                MAX_FOLLOWS,
+                self.universe.contains(&change.symbol),
+            ),
+            _ => (&self.us, STUDY_LIST_LIMIT, true),
+        };
+        FollowToday {
+            since: list.get(&change.symbol).copied(),
+            full: list.len() >= limit,
+            available,
+            newer: self.newer.contains(&change.id),
+        }
+    }
+}
+
+/// Os ativos adicionados, como estão hoje, pela ação.
+async fn assets_today(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, AssetToday>, StoreError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, i64, i64, i64, i64, bool)> = sqlx::query_as(concat!(
+        "select c.id,
+                (select count(*) from transactions t
+                  where t.asset_id = a.id and t.kind = 'opening'),
+                (select count(*) from transactions t
+                  where t.asset_id = a.id and t.kind <> 'opening'),
+                (select count(*) from contribution_items i where i.asset_id = a.id),
+                (select count(*) from income_events e where e.asset_id = a.id),
+                coalesce(c.undo_state = ",
+        asset_snapshot!("a.id"),
+        ", false)
+           from assistant_changes c
+           join assets a on a.id = c.asset_id and a.user_id = c.user_id
+          where c.user_id = $1 and c.id = any($2)"
+    ))
+    .bind(user)
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, openings, others, contributions, income, as_added)| {
+            let records = Records {
+                openings: count(openings),
+                others: count(others),
+                contributions: count(contributions),
+                income: count(income),
+            };
+            (id, AssetToday { records, as_added })
+        })
+        .collect())
+}
+
+/// O teto de hoje dos ativos das ações de teto, pela ação.
+async fn ceilings_today(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, CeilingChoice>, StoreError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Option<String>, Option<rust_decimal::Decimal>)> = sqlx::query_as(
+        "select c.id, a.ceiling_method, a.max_price
+           from assistant_changes c
+           join assets a on a.id = c.asset_id and a.user_id = c.user_id
+          where c.user_id = $1 and c.id = any($2)",
+    )
+    .bind(user)
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|(id, method, value)| Ok((id, ceiling_choice(method.as_deref(), value)?)))
+        .collect()
+}
+
+/// Por que cada ação não se desfaz hoje, na ordem dada (`None` também na já
+/// desfeita). A mesma conta da tela, do assistente e do desfazer, que a faz
+/// com o estado travado.
+async fn blocked_on(
+    conn: &mut PgConnection,
+    user: Uuid,
+    changes: &[AssistantChange],
+) -> Result<Vec<Option<Blocked>>, StoreError> {
+    let pending: Vec<&AssistantChange> = changes.iter().filter(|c| c.undone.is_none()).collect();
+    let of = |action: ChangeAction| -> Vec<Uuid> {
+        pending
+            .iter()
+            .filter(|c| c.action == action)
+            .map(|c| c.id)
+            .collect()
+    };
+    let lists = Lists::load(conn, user, &pending).await?;
+    let assets = assets_today(conn, user, &of(ChangeAction::AddAsset)).await?;
+    let ceilings = ceilings_today(conn, user, &of(ChangeAction::SetCeiling)).await?;
+    Ok(changes
+        .iter()
+        .map(|change| {
+            if change.undone.is_some() {
+                return None;
+            }
+            let today = match change.action {
+                ChangeAction::Follow | ChangeAction::Unfollow => Today::Follow(lists.today(change)),
+                ChangeAction::AddAsset => Today::Asset(assets.get(&change.id).copied()),
+                ChangeAction::SetCeiling => Today::Ceiling(ceilings.get(&change.id).copied()),
+            };
+            let after = change.ceiling.map(|c| c.after);
+            blocked(change.action, change.at, after, &today)
+        })
+        .collect())
+}
+
+// ------------------------------------------------------------- desfazer --
+
+/// Trava o que a ação mudou: a pessoa (os limites e as listas dela) ou o
+/// ativo, se ainda existe. Antes da própria ação, na mesma ordem de quem
+/// apaga um ativo (o ativo, depois o histórico que aponta para ele).
+async fn lock_target(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    change: &AssistantChange,
+) -> Result<(), StoreError> {
+    if change.follows() {
+        return lock_user(tx, user).await;
+    }
+    if let Some(asset) = change.asset_id {
+        sqlx::query("select 1 from assets where id = $1 and user_id = $2 for update")
+            .bind(asset)
+            .bind(user)
+            .fetch_optional(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Volta a ação, já conferida com o estado travado. `false`: o que ela mudou
+/// não estava mais lá (nada se faz).
+async fn revert(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    change: &AssistantChange,
+    now: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    let symbol = change.symbol.as_str();
+    let portfolio = change.portfolio.as_ref().map(|(id, _)| *id);
+    match (change.action, change.market()) {
+        (ChangeAction::Follow, Market::B3) => delete_follow(tx, user, symbol).await,
+        (ChangeAction::Follow, _) => Ok(delete_study(tx, user, symbol).await?.is_some()),
+        (ChangeAction::Unfollow, Market::B3) => insert_follow(tx, user, symbol, now).await,
+        (ChangeAction::Unfollow, _) => {
+            let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
+            insert_study(tx, user, symbol, class, now).await
+        }
+        (ChangeAction::AddAsset, _) => {
+            let (Some(portfolio), Some(asset)) = (portfolio, change.asset_id) else {
+                return Ok(false);
+            };
+            // O livro do ativo é só o que a adição gravou (o retrato confere):
+            // sai junto, para não ficar posição fantasma no IR.
+            sqlx::query("delete from transactions where asset_id = $1 and portfolio_id = $2")
+                .bind(asset)
+                .bind(portfolio.as_uuid())
+                .execute(&mut **tx)
+                .await?;
+            delete_asset_in(tx, portfolio, asset, now).await
+        }
+        (ChangeAction::SetCeiling, _) => {
+            let (Some(portfolio), Some(asset), Some(ceiling)) =
+                (portfolio, change.asset_id, change.ceiling)
+            else {
+                return Ok(false);
+            };
+            let Some(current) = ledger::lock_asset(tx, portfolio, asset).await? else {
+                return Ok(false);
+            };
+            let patch = AssetPatch {
+                ceiling: Some(ceiling.before),
+                ..AssetPatch::default()
+            };
+            update_locked(tx, user, portfolio, &current, &patch).await?;
+            Ok(true)
+        }
+    }
+}
+
+/// Uma ação travada até o fim da transação.
+async fn lock_change(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    id: Uuid,
+) -> Result<Option<AssistantChange>, StoreError> {
+    let row: Option<ChangeRow> = sqlx::query_as(concat!(
+        change_select!(),
+        " where c.user_id = $1 and c.id = $2 for update of c"
+    ))
+    .bind(user)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(AssistantChange::try_from).transpose()
+}
+
+impl Store {
     /// As ações desde `since` (todas com `None`), da mais nova.
     pub async fn assistant_changes(
         &self,
@@ -223,56 +560,22 @@ impl Store {
         row.map(AssistantChange::try_from).transpose()
     }
 
-    /// A ação mais nova ainda não desfeita.
-    pub async fn latest_open_assistant_change(
+    /// As ações ainda não desfeitas, da mais nova, até `limit`.
+    pub async fn open_assistant_changes(
         &self,
         user: Uuid,
-    ) -> Result<Option<AssistantChange>, StoreError> {
-        let row: Option<ChangeRow> = sqlx::query_as(concat!(
+        limit: i64,
+    ) -> Result<Vec<AssistantChange>, StoreError> {
+        let rows: Vec<ChangeRow> = sqlx::query_as(concat!(
             change_select!(),
             " where c.user_id = $1 and c.undone_at is null
-              order by c.at desc, c.id limit 1"
+              order by c.at desc, c.id limit $2"
         ))
         .bind(user)
-        .fetch_optional(&self.pool)
+        .bind(limit)
+        .fetch_all(&self.pool)
         .await?;
-        row.map(AssistantChange::try_from).transpose()
-    }
-
-    /// Marca a ação como desfeita, se ainda não estava. `false`: outro pedido
-    /// já desfez (ou desfaz agora).
-    pub async fn claim_assistant_undo(
-        &self,
-        user: Uuid,
-        id: Uuid,
-        origin: Origin,
-        at: OffsetDateTime,
-    ) -> Result<bool, StoreError> {
-        let done = sqlx::query(
-            "update assistant_changes set undone_at = $3, undone_origin = $4
-              where user_id = $1 and id = $2 and undone_at is null",
-        )
-        .bind(user)
-        .bind(id)
-        .bind(at)
-        .bind(origin.as_str())
-        .execute(&self.pool)
-        .await?;
-        Ok(done.rows_affected() == 1)
-    }
-
-    /// Desfaz a marca de [`Store::claim_assistant_undo`] (o desfazer não
-    /// aconteceu).
-    pub async fn release_assistant_undo(&self, user: Uuid, id: Uuid) -> Result<(), StoreError> {
-        sqlx::query(
-            "update assistant_changes set undone_at = null, undone_origin = null
-              where user_id = $1 and id = $2",
-        )
-        .bind(user)
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        changes(rows)
     }
 
     /// Quantas ações desde `since` (todas com `None`).
@@ -292,44 +595,65 @@ impl Store {
         Ok(count(total))
     }
 
-    /// O que cada ativo da pessoa já tem no livro e na renda (só os que
-    /// existem aparecem).
-    pub async fn asset_records(
+    /// Por que cada ação não se desfaz hoje, na ordem dada (`None` também na
+    /// já desfeita).
+    pub async fn assistant_changes_blocked(
         &self,
         user: Uuid,
-        ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Records>, StoreError> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
+        changes: &[AssistantChange],
+    ) -> Result<Vec<Option<Blocked>>, StoreError> {
+        let mut conn = self.pool.acquire().await?;
+        blocked_on(&mut conn, user, changes).await
+    }
+
+    /// Desfaz a ação `id` da pessoa, se a regra deixa, numa transação só:
+    /// trava o que ela mudou e a própria ação, confere a regra com o estado
+    /// travado, volta e marca desfeita. Pulada, nada muda. Devolve a ação como
+    /// ficou e, se não desfez, por quê; `None`: a ação não existe.
+    pub async fn undo_assistant_change(
+        &self,
+        user: Uuid,
+        id: Uuid,
+        origin: Origin,
+        now: OffsetDateTime,
+    ) -> Result<Option<(AssistantChange, Option<UndoSkip>)>, StoreError> {
+        let Some(seen) = self.assistant_change(user, id).await? else {
+            return Ok(None);
+        };
+        let mut tx = self.pool.begin().await?;
+        lock_target(&mut tx, user, &seen).await?;
+        let Some(mut change) = lock_change(&mut tx, user, id).await? else {
+            return Ok(None);
+        };
+        if change.undone.is_some() {
+            return Ok(Some((change, Some(UndoSkip::AlreadyUndone))));
         }
-        let rows: Vec<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(
-            "select a.id,
-                    (select count(*) from transactions t
-                      where t.asset_id = a.id and t.kind = 'opening'),
-                    (select count(*) from transactions t
-                      where t.asset_id = a.id and t.kind <> 'opening'),
-                    (select count(*) from contribution_items i where i.asset_id = a.id),
-                    (select count(*) from income_events e where e.asset_id = a.id)
-               from assets a
-              where a.user_id = $1 and a.id = any($2)",
+        let reason = blocked_on(&mut tx, user, std::slice::from_ref(&change))
+            .await?
+            .pop()
+            .flatten();
+        if let Some(reason) = reason {
+            return Ok(Some((change, Some(UndoSkip::Blocked(reason)))));
+        }
+        if !revert(&mut tx, user, &change, now).await? {
+            // A conta acima já o teria visto; sob a trava, não acontece.
+            return Ok(Some((
+                change,
+                Some(UndoSkip::Blocked(Blocked::ChangedLater)),
+            )));
+        }
+        sqlx::query(
+            "update assistant_changes set undone_at = $3, undone_origin = $4
+              where user_id = $1 and id = $2",
         )
         .bind(user)
-        .bind(ids)
-        .fetch_all(&self.pool)
+        .bind(id)
+        .bind(now)
+        .bind(origin.as_str())
+        .execute(&mut *tx)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, openings, others, contributions, income)| {
-                (
-                    id,
-                    Records {
-                        openings: count(openings),
-                        others: count(others),
-                        contributions: count(contributions),
-                        income: count(income),
-                    },
-                )
-            })
-            .collect())
+        tx.commit().await?;
+        change.undone = Some((now, origin));
+        Ok(Some((change, None)))
     }
 }

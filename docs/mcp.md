@@ -144,11 +144,11 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
 | `answer_questions` | `symbol`, `market?`, `answers`: 1 a 50 de `{ question_id, answer: yes\|no\|clear, note? }` | `changed`, `batch_id` (o lote), `saved_to` e uma frase com como desfazer. |
-| `undo_last_batch` | nada | Desfaz a mudança mais nova de assistente ainda não desfeita, de qualquer tipo. Lote de respostas: `kind: "answers"`, `undone`, `skipped`, `undo_batch_id` e o lote. Ação: `kind: "change"`, `undone` (0 ou 1), `skipped`, `reason` e `change` (como a tela lê, abaixo). |
+| `undo_last_batch` | nada | Desfaz a mudança de assistente mais nova que ainda se desfaz, de qualquer tipo; as mais novas que não se desfazem mais ficam como estão e vêm em `passed_over` (abaixo). Lote de respostas: `kind: "answers"`, `undone`, `skipped`, `undo_batch_id` e o lote. Ação: `kind: "change"`, `undone` (1), `skipped`, `reason` e `change` (como a tela lê, abaixo). Nada que se desfaça: `kind: null`, `undone: 0` e a lista. |
 | `follow_asset` | `symbol`, `market?`, `asset_class?` (EUA: `intl_stocks`, padrão, ou `us_reits`) | B3: entra nos seguidos (até 200; só ação ou FII do universo). EUA: entra na lista de estudo (até 100). Já seguido: `changed: false`, sem registro (nem troca de classe). `change_id` quando mudou. |
 | `unfollow_asset` | `symbol`, `market?` | Sai dos seguidos ou da lista de estudo. Não seguido: `changed: false`. O que é da carteira fica. |
 | `add_to_portfolio` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `quantity?`, `average_price?`, `ceiling?`, `bring_study_answers?` (padrão: sim) | A validação de `POST /assets` (a mesma função), com as buscas de proventos, logo e fundamentos. Sem compra: só o saldo inicial. Classe: a pedida; sem ela, a do rastreador (B3) ou da lista de estudo (EUA, padrão `intl_stocks`). `portfolio` é obrigatório com mais de uma carteira ativa (recusa com os nomes); já na carteira: `refused_duplicate`. Renda fixa por valor e Tesouro: `refused_out_of_scope` ("adicione pelo app"). Devolve classe, carteira, quantidade, preço médio, teto de hoje e `answers_copied`. |
-| `set_ceiling` | `symbol`, `market?`, `portfolio?`, `ceiling: { method: none\|manual\|bazin\|graham\|combined\|nav\|fund_yield, value? }` | Num ativo da carteira, com a validação do teto da tela. Em mais de uma carteira sem `portfolio`: recusa com os nomes. O mesmo teto: `changed: false`. Devolve `before`, `after` e o teto de hoje (`today`). |
+| `set_ceiling` | `symbol`, `market?`, `portfolio?`, `ceiling: { method: none\|manual\|bazin\|graham\|combined\|nav\|fund_yield, value? }` | Num ativo da carteira, com a validação do teto da tela (o valor próprio com as 8 casas que o banco guarda, como na tela). Em mais de uma carteira sem `portfolio`: recusa com os nomes. O mesmo teto: `changed: false`. Devolve `before` (lido com o ativo travado), `after` (o gravado) e o teto de hoje (`today`). |
 
 - **Uma chamada de `answer_questions` é um lote.** Pergunta repetida, resposta
   fora de `yes`/`no`/`clear`, nota com mais de 280 caracteres ou pergunta de
@@ -161,6 +161,17 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
 - **A recusa de uma regra da tela** (quantidade quebrada, teto que não cabe na
   classe) volta como `refused_invalid` com o detalhe da API, que vem sem
   acento.
+- **A carteira pelo nome:** o id ou o nome exato; sem nome exato, o nome sem
+  diferença de maiúsculas, se só uma carteira se chama assim. Os nomes só são
+  únicos com as maiúsculas ("Renda" e "renda" podem coexistir): sem o exato,
+  as duas viram `refused_ambiguous` com os nomes, nunca uma escolha calada.
+- **Ação e histórico numa transação só.** Seguir, deixar de seguir, adicionar e
+  escolher teto gravam a mudança e a linha do histórico juntas: se uma falha,
+  nada muda (e a nova tentativa não esbarra num `refused_duplicate`). A
+  cotação na hora, as buscas de proventos, logo e fundamentos e as respostas de
+  estudo levadas ao ativo vêm depois de gravado. O limite de seguidos da B3,
+  como o da lista de estudo, é conferido com a pessoa travada: pedidos em
+  paralelo não passam dele (vale também para a tela).
 - **Texto de fora** (nome e descrição de empresa, setor, resultado de busca)
   vai curto (até 120 caracteres) e numa linha, e as instruções dizem ao
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
@@ -177,21 +188,42 @@ cima do que a pessoa mudou depois.
 - **Respostas:** cada uma volta ao que era antes, menos a que a pessoa mudou
   depois (fica como está e conta em `skipped`). Na tela, o lote se desfaz pela
   Página do ativo e por Ajustes.
-- **Seguir** → deixa de seguir, se ainda segue.
+- **Seguir** → deixa de seguir, se ainda segue desde o seguir do assistente.
+  Se a pessoa deixou de seguir e seguiu de novo depois (o seguido ou a lista
+  de estudo têm data posterior à da ação), o seguir agora é dela:
+  `changed_later`.
 - **Deixar de seguir** → volta a seguir (nos EUA, com a mesma classe), se não
-  voltou a seguir e há lugar (senão, `limit`).
-- **Adicionar** → tira o ativo da carteira (as respostas voltam ao estudo), só
-  se ele ainda existe e não tem lançamento além do saldo inicial, nem aporte,
-  nem provento; senão, `has_records`.
+  voltou a seguir, se nenhuma ação mais nova do assistente no mesmo papel
+  segue aberta, se o papel ainda está no universo (B3) e se há lugar (senão,
+  `limit`). Limite conhecido: a pessoa voltar a seguir e deixar de seguir de
+  novo pela tela não deixa rastro (a tela não tem histórico de seguidos), e o
+  desfazer então volta a seguir.
+- **Adicionar** → tira o ativo da carteira junto com o saldo inicial que a
+  adição gravou (sem ele, o IR leria uma posição fantasma; as respostas voltam
+  ao estudo), só se o ativo ainda existe, não tem lançamento além do saldo
+  inicial, nem aporte, nem provento (senão, `has_records`) e está exatamente
+  como a adição o deixou — nome, teto, preço manual, quantidade e preço do
+  saldo inicial (senão, `changed_later`). A conferência compara um retrato do
+  ativo e do livro dele, guardado na adição, sem passar pela tela.
 - **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
-  escolheu; senão, `changed_later`.
+  escolheu (o valor exato, guardado em texto); senão, `changed_later`.
 - **Já desfeita** → nada (`already_undone`).
 
+O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
+seguidos e na lista; o ativo, na adição e no teto) e a própria ação, confere a
+regra com o estado travado, volta e marca desfeita. Pulada, nada muda e a ação
+segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
+`already_undone`).
+
 Pela tela, `POST /assistants/changes/{id}/undo` desfaz uma ação qualquer
-([api.md](api.md#assistentes-de-ia-mcp)); pelo assistente, `undo_last_batch`
-desfaz a mais nova ainda não desfeita, comparando o lote de respostas mais
-novo com a ação mais nova. Uma mudança que a regra pula continua aberta: o
-`undo_last_batch` seguinte a encontra de novo e diz por que não desfaz.
+([api.md](api.md#assistentes-de-ia-mcp)). Pelo assistente, `undo_last_batch`
+olha as mudanças abertas da mais nova para a mais antiga (até 100 lotes e 100
+ações) e desfaz a primeira que se desfaz. As mais novas que não se desfazem
+mais — a ação que a regra pula, o lote em que a pessoa mudou todas as
+respostas — ficam como estão e voltam em `passed_over`, cada uma com `kind`
+(`change` ou `answers`), `id` e `action` (ação) ou `batch_id` (lote),
+`market`, `symbol` e `reason`, e a frase do resultado as cita, para o
+assistente contar à pessoa.
 
 ## Travas
 
@@ -263,9 +295,28 @@ inicial e teto, recusar a repetição e o Tesouro; o teto que a pessoa mudou
 depois pula com `changed_later`; o teto ainda igual volta ao de antes; a
 adição com compra depois pula com `has_records`, e a sem lançamento sai da
 carteira; com duas carteiras, adicionar e escolher teto pedem a carteira pelo
-nome. Os testes de unidade cobrem as regras puras do desfazer
-(`domain::assistant_changes`), a leitura da carteira pedida, o mercado pelo
-símbolo, a janela dos proventos, os critérios com filtro guardado e a classe
-pedida para cada mercado. `backend/tests/study_answers.rs` cobre as rotas
+nome. Transação: com o registro do histórico falhando de propósito, seguir,
+deixar de seguir, adicionar e escolher teto não mudam nada, e a mesma adição
+entra depois; dois desfazer da mesma ação ao mesmo tempo desfazem uma vez; o
+desfazer pulado não marca a ação; o desfazer abandonado no meio (o pedido cai
+enquanto espera a trava) não deixa a ação marcada nem o seguir desfeito; pedidos de seguir em paralelo com 199
+seguidos deixam 200; os índices das chaves do ativo e da carteira existem.
+Respeito ao que a pessoa fez depois: seguir de novo pela tela (B3 e EUA) bloqueia
+o desfazer do seguir; deixar de seguir com uma ação mais nova no mesmo papel
+só desfaz a mais nova; o nome trocado e o saldo inicial corrigido bloqueiam o
+desfazer da adição, e com o nome de volta ela sai junto com o saldo inicial
+(nada no livro nem no IR do ano); o teto de valor próprio com mais casas que o
+banco grava 8, não registra o mesmo valor de novo e se desfaz;
+`undo_last_batch` passa por um teto trocado pela pessoa e por um lote
+de respostas trocado inteiro, lista os dois com o motivo e desfaz a ação mais
+antiga que ainda se desfaz; sem nada que se desfaça, diz isso com a lista;
+"Caixa" e "caixa" como carteiras: o nome exato vale, o resto recusa com os
+nomes. Os testes de unidade cobrem as regras puras do desfazer
+(`domain::assistant_changes`: o seguir pela data, o deixar de seguir com ação
+mais nova, a adição pelo retrato, o teto exato), a leitura da carteira pedida
+(nome exato antes, sem palpite entre maiúsculas), o arredondamento do teto de
+valor próprio, a lista do que ficou como está, o mercado pelo símbolo, a
+janela dos proventos, os critérios com filtro guardado e a classe pedida para
+cada mercado. `backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver
 as respostas ao entrar e sair da carteira).
