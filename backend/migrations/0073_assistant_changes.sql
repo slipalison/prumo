@@ -12,7 +12,9 @@
 --
 -- `undo_state`: o que o desfazer confere e restaura, exato e só do servidor
 -- (a tela lê `before`/`after`). Na adição, o retrato do ativo e do livro dele
--- como a adição gravou; no teto, a escolha de antes e a de depois em texto.
+-- como a adição gravou, só com colunas nomeadas (store/assistant_changes.rs:
+-- uma coluna nova não muda o retrato); no teto, a escolha de antes e a de
+-- depois em texto.
 --
 -- `undone_at`/`undone_origin`: quando e por onde a ação foi desfeita (`app`,
 -- na tela; `mcp`, pelo próprio assistente). Nada apaga histórico.

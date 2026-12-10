@@ -1543,6 +1543,15 @@ async fn undo_respects_what_the_person_did_later() {
     )
     .await;
     assert_eq!(restored.status, StatusCode::OK, "{}", restored.text);
+    // Uma migração futura que soma colunas ao ativo e ao livro não faz a
+    // adição antiga parecer mudada: o retrato é de colunas nomeadas.
+    sqlx::raw_sql(
+        "alter table assets add column future_note text not null default 'nova';
+         alter table transactions add column future_flag boolean not null default true;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let removed = undo_by_app(&f, &add_id).await;
     assert_eq!(removed.body["undone"], true, "{}", removed.text);
     let (book,): (i64,) =
@@ -1723,4 +1732,175 @@ async fn undo_respects_what_the_person_did_later() {
     )
     .await;
     assert_eq!(exact["portfolio"]["name"], "caixa fictícia");
+}
+
+/// Desfazer uma mudança mais antiga nunca passa por cima de uma mais nova do
+/// assistente, ainda aberta, no mesmo alvo — mesmo quando a pessoa voltou ao
+/// valor que a antiga deixou: o teto (duas trocas), as respostas (dois lotes
+/// na mesma pergunta) e a adição com um teto do assistente depois. Vale pela
+/// tela e pelo `undo_last_batch`; desfeita a mais nova, a antiga volta a se
+/// desfazer, na ordem.
+#[tokio::test]
+async fn undo_never_jumps_over_a_newer_assistant_change() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    for symbol in ["FORT3", "LONG3", "DEMO3"] {
+        screen(&db.url, symbol).await;
+    }
+
+    // Teto: o assistente troca nenhum → Bazin (A) e Bazin → Graham (B); a
+    // pessoa volta a Bazin. Desfazer A pela tela pula: B está aberta.
+    let long = add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "LONG3", "quantity": "4" }),
+    )
+    .await;
+    let set = |method: &str| json!({ "symbol": "LONG3", "ceiling": { "method": method } });
+    let ceiling_a = ok(&f, "set_ceiling", set("bazin")).await;
+    let ceiling_b = ok(&f, "set_ceiling", set("graham")).await;
+    patch_ceiling(&f, &long, json!({ "method": "bazin" })).await;
+    let held = undo_by_app(&f, &change_id(&ceiling_a)).await;
+    assert_eq!(held.body["undone"], false, "{}", held.text);
+    assert_eq!(held.body["reason"], "changed_later");
+    assert_eq!(held.body["change"]["can_undo"], false);
+
+    // Respostas: o lote A diz sim, o lote B diz não, a pessoa volta ao sim.
+    // Desfazer A pela tela pula a pergunta (B está aberto).
+    let followed = site(&f, "PUT", "/api/v1/market/follows/FORT3", None).await;
+    assert_eq!(followed.status, StatusCode::NO_CONTENT, "{}", followed.text);
+    let q = question(&f, "Pergunta fictícia de teste?").await;
+    let answer = |value: &str| json!({ "symbol": "FORT3", "answers": [{ "question_id": q, "answer": value }] });
+    let batch_a = ok(&f, "answer_questions", answer("yes")).await["batch_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let batch_b = ok(&f, "answer_questions", answer("no")).await["batch_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let back = site(
+        &f,
+        "PUT",
+        &format!("/api/v1/market/assets/FORT3/answers/{q}"),
+        Some(json!({ "answer": true })),
+    )
+    .await;
+    assert!(back.status.is_success(), "{}", back.text);
+    let by_app = site(
+        &f,
+        "POST",
+        "/api/v1/market/answers/undo",
+        Some(json!({ "batch_id": batch_a })),
+    )
+    .await;
+    assert_eq!(by_app.status, StatusCode::OK, "{}", by_app.text);
+    assert_eq!(by_app.body["undone"], 0);
+    assert_eq!(by_app.body["skipped"], 1);
+    assert_eq!(my_answer(&f, &q).await, true, "a resposta da pessoa fica");
+
+    // Adição (sem teto) e teto do assistente depois; a pessoa tira o teto: o
+    // ativo está como a adição deixou, mas o teto do assistente está aberto.
+    let add = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "DEMO3", "quantity": 5 }),
+    )
+    .await;
+    let demo_ceiling = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "DEMO3", "ceiling": { "method": "graham" } }),
+    )
+    .await;
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let demo = find(&portfolio.body["assets"], "symbol", "DEMO3")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    patch_ceiling(&f, &demo, Value::Null).await;
+    assert_eq!(ceiling_of(&f, "DEMO3").await, "none");
+    let kept = undo_by_app(&f, &change_id(&add)).await;
+    assert_eq!(kept.body["reason"], "changed_later", "{}", kept.text);
+
+    // O undo_last_batch não acha nada que se desfaça sem passar por cima de
+    // alguém: lista tudo, da mais nova, e nada muda.
+    let nothing = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(nothing["undone"], 0, "{nothing}");
+    let passed: Vec<(String, String)> = nothing["passed_over"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let id = p.get("id").or_else(|| p.get("batch_id")).unwrap();
+            (
+                p["kind"].as_str().unwrap().to_owned(),
+                id.as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let change = |name: &str, result: &Value| (name.to_owned(), change_id(result));
+    let answers = |batch: &str| ("answers".to_owned(), batch.to_owned());
+    assert_eq!(
+        passed,
+        vec![
+            change("change", &demo_ceiling),
+            change("change", &add),
+            answers(&batch_b),
+            answers(&batch_a),
+            change("change", &ceiling_b),
+            change("change", &ceiling_a),
+        ],
+        "{nothing}"
+    );
+    assert_eq!(ceiling_of(&f, "LONG3").await, "bazin");
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    find(&portfolio.body["assets"], "symbol", "DEMO3");
+    assert_eq!(my_answer(&f, &q).await, true);
+
+    // A pessoa volta o teto de LONG3 ao Graham de B: B se desfaz (volta ao
+    // Bazin de A); com B desfeita, A também se desfaz (volta a nenhum).
+    patch_ceiling(&f, &long, json!({ "method": "graham" })).await;
+    let undo_b = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(
+        undo_b["change"]["id"],
+        change_id(&ceiling_b).as_str(),
+        "{undo_b}"
+    );
+    assert_eq!(undo_b["passed_over"].as_array().unwrap().len(), 4);
+    assert_eq!(ceiling_of(&f, "LONG3").await, "bazin");
+    let undo_a = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(
+        undo_a["change"]["id"],
+        change_id(&ceiling_a).as_str(),
+        "{undo_a}"
+    );
+    assert_eq!(ceiling_of(&f, "LONG3").await, "none");
+}
+
+/// A pessoa escolhe o teto pela tela (`null` tira).
+async fn patch_ceiling(f: &Fixture, asset: &str, ceiling: Value) {
+    let patched = site(
+        f,
+        "PATCH",
+        &format!("/api/v1/assets/{asset}"),
+        Some(json!({ "ceiling": ceiling })),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.text);
+}
+
+/// O método do teto de hoje do ativo da carteira (`none` sem teto).
+async fn ceiling_of(f: &Fixture, symbol: &str) -> String {
+    let portfolio = site(f, "GET", "/api/v1/portfolio", None).await;
+    find(&portfolio.body["assets"], "symbol", symbol)["ceiling"]["method"]
+        .as_str()
+        .unwrap_or("none")
+        .to_owned()
+}
+
+/// A resposta da pessoa de agora numa pergunta de FORT3.
+async fn my_answer(f: &Fixture, question: &str) -> Value {
+    let page = site(f, "GET", "/api/v1/market/assets/FORT3/answers", None).await;
+    find(&page.body["questions"], "question_id", question)["mine"]["answer"].clone()
 }
