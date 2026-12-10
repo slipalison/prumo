@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import type { ChangeCeiling } from "../api/assistantsTypes";
 import type { Criteria, Facet, Indicator, MarketAsset, MarketKind, MarketRow, SavedScreen } from "../api/marketTypes";
 import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
 import { wireCriteria } from "./basketWire";
@@ -226,13 +227,15 @@ type State = {
   follows: Map<string, string>;
   screens: SavedScreen[];
   held: Set<string>;
+  /** O teto escolhido de um papel da carteira falsa (`null` = sem teto); sem entrada, o de exemplo. */
+  ceilings: Map<string, ChangeCeiling | null>;
   failing: boolean;
   /** O servidor de antes da coluna Seus critérios: as linhas vêm sem `criteria`. */
   noCriteria: boolean;
 };
 
 function fresh(): State {
-  return { universe: sampleUniverse(), follows: new Map(), screens: [], held: new Set(["FAKE11"]), failing: false, noCriteria: false };
+  return { universe: sampleUniverse(), follows: new Map(), screens: [], held: new Set(["FAKE11"]), ceilings: new Map(), failing: false, noCriteria: false };
 }
 
 let state = fresh();
@@ -259,6 +262,31 @@ export function failMarket(on: boolean) {
 
 export function followSymbols(symbols: string[]) {
   for (const symbol of symbols) state.follows.set(symbol, "2026-11-30T12:00:00Z");
+}
+
+export function unfollowSymbols(symbols: string[]) {
+  for (const symbol of symbols) state.follows.delete(symbol);
+}
+
+/** Papéis na carteira falsa (o `held` da página do ativo e das referências). */
+export function holdSymbols(symbols: string[]) {
+  for (const symbol of symbols) state.held.add(symbol);
+}
+
+/** Tira o papel da carteira falsa (o Desfazer de uma entrada feita pelo assistente). */
+export function releaseSymbol(symbol: string) {
+  state.held.delete(symbol);
+  state.ceilings.delete(symbol);
+}
+
+/** O teto de um papel da carteira falsa; `null` tira o teto. */
+export function setFakeCeiling(symbol: string, ceiling: ChangeCeiling | null) {
+  state.ceilings.set(symbol, ceiling);
+}
+
+/** O teto escolhido; `undefined` quando o teste não mexeu (vale o de exemplo). */
+export function fakeCeilingOf(symbol: string): ChangeCeiling | null | undefined {
+  return state.ceilings.get(symbol);
 }
 
 /** O que o mercado falso sabe de um papel: se está no universo (e de que tipo), seguido e na carteira. */

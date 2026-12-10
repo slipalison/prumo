@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useUsProfile } from "../../api/assetProfile";
+import { useAssetChanges } from "../../api/assistants";
 import { errorMessage } from "../../api/client";
 import { useIconIndex } from "../../api/iconsQueries";
 import { useUsReferences } from "../../api/priceReferences";
@@ -21,13 +22,14 @@ import { ReturnsPanel } from "../compare/ReturnsPanel";
 import { FundamentalsYearly } from "../fundamentals/FundamentalsHistory";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
+import { AssistantChangesNotice } from "../assistants/AssistantChangesNotice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { MarketSearch } from "./MarketParts";
 import { PageIndex, type IndexItem } from "./PageIndex";
 import { COMPANY_SECTION_ID, UsProfilePanel } from "./ProfilePanel";
 import { UsReferencesPanel } from "./ReferencesPanel";
 import { REFERENCES_SECTION_ID } from "./referencesText";
-import { useCriteriaArrival } from "./useCriteriaArrival";
+import { useSectionArrival } from "./useSectionArrival";
 import { StudyListAction } from "./StudyListAction";
 import { usAssetSummary } from "./usAssetStory";
 import "./assetPage.css";
@@ -156,12 +158,14 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
   // Saem junto com o papel: só precisam do símbolo.
   const profile = useUsProfile(upper);
   const references = useUsReferences(upper);
+  // O que o assistente mudou aqui (a faixa e o rastro do teto leem da mesma chave).
+  useAssetChanges("us", upper);
   useIconIndex();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const asset = query.data;
   const firstScreen = asset !== undefined && !profile.query.isPending && !references.isPending;
-  useCriteriaArrival(asset !== undefined);
+  useSectionArrival(asset !== undefined);
 
   if (query.isPending) {
     return (
@@ -187,6 +191,8 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         infoLabel="De onde vêm os números"
         actions={<UsAssetActions asset={asset} onAdd={() => setAdding(true)} />}
       />
+      {/* O que o assistente mudou aqui, antes do painel Lista de estudo que mostra o estado. */}
+      <AssistantChangesNotice key={asset.symbol} market="us" symbol={asset.symbol} />
       <StatStrip items={stats(asset, brlValue)} />
       {!asset.asset_id && <StudyListAction symbol={asset.symbol} assetClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"} />}
       <PageIndex items={INDEX} />

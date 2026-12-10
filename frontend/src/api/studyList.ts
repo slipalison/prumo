@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { request } from "./client";
 import type { StudyAdded, StudyClass, StudyList } from "./studyListTypes";
 
@@ -10,6 +10,11 @@ export const studyListApi = {
 };
 
 export const studyListKeys = { all: ["study-list"] as const };
+
+/** Pôr ou tirar da lista muda também o que vale das mudanças do assistente (a faixa da Página do ativo). */
+function refreshStudy(client: QueryClient): Promise<unknown> {
+  return Promise.all([client.invalidateQueries({ queryKey: studyListKeys.all }), client.invalidateQueries({ queryKey: ["assistants"] })]);
+}
 
 /** A lista com o estado da leitura: as tarefas leem na volta seguinte, então confere de minuto em minuto. */
 export function useStudyList() {
@@ -27,7 +32,7 @@ export function useStudyListAdd() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ symbol, assetClass }: { symbol: string; assetClass: StudyClass }) => studyListApi.add(symbol, assetClass),
-    onSuccess: () => client.invalidateQueries({ queryKey: studyListKeys.all }),
+    onSuccess: () => refreshStudy(client),
   });
 }
 
@@ -36,6 +41,6 @@ export function useStudyListRemove() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (symbol: string) => studyListApi.remove(symbol),
-    onSuccess: () => client.invalidateQueries({ queryKey: studyListKeys.all }),
+    onSuccess: () => refreshStudy(client),
   });
 }

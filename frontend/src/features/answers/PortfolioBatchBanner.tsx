@@ -24,9 +24,7 @@ export function PortfolioBatchBanner({ target, data, dirty }: Readonly<BannerPro
   return (
     <>
       <BatchSlot data={data} flow={flow} seen={seen} blockedReason={dirty ? "Salve ou desfaça as respostas mudadas antes de desfazer as do assistente." : null} />
-      <p className="sr-only" aria-live="polite">
-        {flow.live}
-      </p>
+      <output className="sr-only">{flow.live}</output>
     </>
   );
 }

@@ -1487,7 +1487,31 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   Ajustes › Análise); no REIT, "Graham não vale para REIT". A linha do teto
   fecha o painel: só para ativo da carteira, "Mudar o teto" abre a mesma folha
   da Análise; fora da carteira, a frase diz que o teto é escolha da pessoa; nos
-  EUA o teto é valor próprio e o link leva à folha do ativo.
+  EUA o teto é valor próprio e o link leva à folha do ativo. Quando o teto de
+  agora foi escolhido pelo assistente (a `set_ceiling` mais nova do ativo nessa
+  carteira, nem desfeita nem superada), a linha ganha o rastro "Escolhido
+  [via MCP · Claude] · 10/12/2026 11:32" em `--text-subtle`, entre o texto e o
+  botão, cada parte inteira numa linha a 390 px. Sem Desfazer ali (o da faixa
+  basta), e nunca na visão "Todas" nem no teto que entrou junto com o ativo.
+  `?secao=referencias-de-preco` leva direto à seção (o link que o assistente
+  devolve).
+- **O que o assistente mudou aqui** (`AssistantChangesNotice.tsx`, mcp2 § 3.2):
+  logo abaixo do cabeçalho (na B3, depois do erro do Seguir e antes da
+  recuperação judicial e da faixa de números; nos EUA, antes da faixa de
+  números), a superfície do aviso do lote (tingida de informação, nunca de
+  alerta) com o ícone uma vez e uma linha por mudança dos últimos 7 dias que
+  ainda vale, da mais nova: "O assistente adicionou FORT3 à carteira
+  Aposentadoria em … [via MCP · Claude]", o detalhe atenuado embaixo ("100
+  ações · PM R$ 38,50 · teto pelo Bazin" ou "Valor próprio · R$ 92,00 →
+  **Rendimento**") e "Desfazer" neutro de 36 px. Só a frase é região viva
+  (`<output>`). Desfazer a entrada na carteira pede confirmação na linha
+  ("Remover da carteira", o vermelho da remoção do app); os outros desfazem no
+  toque. Desfeita, a linha fica com a frase do retorno, um tom abaixo, até sair
+  da página, e a página se refaz (Seguir, Adicionar à carteira, o teto de
+  antes). Bloqueada, o motivo em texto atenuado com o caminho ("Abrir na
+  Carteira", "Abrir Seguidos"). Sem nenhuma, ou com o pedido falhando, a faixa
+  não existe. Abaixo de ~26 rem de largura, o Desfazer desce para depois do
+  detalhe (consulta de contêiner).
 - **Página do ativo e seções da folha**: indicadores e fundamentos, histórico
   anual (com o desconto de holding), proventos (meses em que costuma pagar e,
   no FII, o número mágico), notícias e, no FII, os imóveis, na mesma ordem nas
@@ -3382,14 +3406,21 @@ de Ajustes logo depois de Alertas. Texto em `assistantsStory.ts`; os passos de
 cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
 (`server.url`); o front nunca o escreve (o repositório é público).
 
-- **Cabeçalho**: "Assistentes de IA" com o ⓘ do que é MCP e o resumo em uma
-  frase pelo estado ("Nenhum assistente pode entrar agora: o acesso está
-  desligado." / "2 assistentes já entraram (Claude e ChatGPT); 5 respostas via
-  MCP nos últimos 7 dias.").
+- **Cabeçalho**: "Assistentes de IA" com o ⓘ do que é MCP (lê a carteira com
+  valores, busca, usa o Rastreador e responde; segue, adiciona e escolhe teto;
+  toda mudança marcada e com Desfazer) e o resumo em uma frase pelo estado
+  ("Nenhum assistente pode entrar agora: o acesso está desligado." / "2
+  assistentes já entraram (Claude e ChatGPT); 5 respostas e 11 mudanças via MCP
+  nos últimos 7 dias.").
 - **Acesso**: o estado em palavra com um ponto (cheio e verde ligado, anel
   vazado desligado) e um botão só ao lado: "Ligar o acesso dos assistentes"
   (o único primário da tela) ou "Desligar o acesso" (neutro). Desligar não pede
-  confirmação: a linha vira "Desligado agora. Desfazer". O endereço em fonte de
+  confirmação: a linha vira "Desligado agora. Desfazer". Logo embaixo, o que
+  ligar abre, em corpo de texto (`--text`, não dica atenuada) e como descrição
+  acessível do botão de ligar: a carteira com valores, preço médio, aportes,
+  proventos recebidos e impostos, o que ele pode mudar e para onde vai o que
+  ele lê. Ligado, o parágrafo diz que pode ler e mudar e onde desfazer. Sem
+  diálogo: o consentimento é lido antes do toque. O endereço em fonte de
   código, selecionável num toque, com "Copiar endereço" (a confirmação aparece
   no botão e é anunciada: "Endereço copiado."). Embaixo, "Assistentes que já
   entraram" (`DataTable`: nome informado pelo assistente, primeira vez, último
@@ -3403,16 +3434,29 @@ cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
   linha; o bloco quebra em vez de rolar de lado. Os clientes que só entram com
   token de serviço (agente do Copilot no github.com, API Responses, Gemini
   Enterprise) ficam nomeados como próxima etapa.
-- **O que o assistente pode e não pode fazer**: duas listas com título e
-  marcador neutro (✓ e ✕ no tom atenuado; o título diz qual é qual). Pela
-  decisão do dono, ele também responde ativos da carteira (e isso muda a nota do
-  aporte). O rodapé diz para onde vai o que ele lê e o limite de gravações por
-  minuto (do servidor).
+- **O que o assistente pode e não pode fazer**: três listas com título, "Pode
+  ler", "Pode mudar, com Desfazer" (com uma frase antes) e "Não pode", e
+  marcador neutro (✓ nas duas primeiras, ✕ na última, no tom atenuado; o título
+  diz qual é qual). As siglas passam pelo glossário uma vez no painel. O rodapé
+  diz para onde vai o que ele lê e o limite de gravações por minuto (do
+  servidor), somando respostas e mudanças.
 - **Atividade**: título-conclusão pela visão ("5 respostas via MCP nos últimos 7
-  dias, em 2 ativos"), "Respostas | Todos os acessos" (lembrado) e o período em
-  chips com a conta ("7 dias · 5"). Respostas: os lotes com o desenho do
-  histórico da Página do ativo, o ativo como link e "Desfazer as N"/"Refazer".
-  Acessos: tabela com quando, assistente, o que fez (frase pela ferramenta; a
+  dias, em 2 ativos", "11 mudanças via MCP nos últimos 7 dias"), "Respostas ·
+  5 | Mudanças · 11 | Todos os acessos · 23" (lembrado; a conta num peso
+  abaixo, com algarismos de largura fixa, e nenhuma conta enquanto carrega) e o
+  período em chips com a conta da visão ("7 dias · 5"). Respostas: os lotes com
+  o desenho do histórico da Página do ativo, o ativo como link e "Desfazer as
+  N"/"Refazer". Mudanças: a mesma forma do lote, com quando, a etiqueta, o
+  ativo como link (no teto, direto às referências de preço) e "Desfazer" no
+  cabeçalho; embaixo a frase com o ativo como sujeito ("Entrou na carteira
+  Aposentadoria (Ações Nacionais): 100 ações · PM R$ 38,50 · teto pelo
+  Bazin."; no teto, o depois em negrito). Desfeita: "desfeita por você em …" no
+  lugar do botão, a linha um tom abaixo. Bloqueada: o motivo em
+  `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A entrada na
+  carteira pede confirmação na linha (`fieldset`, foco no "Remover da
+  carteira", Cancelar devolve o foco). O retorno é anunciado por um `<output>`
+  do painel. Acessos: tabela com quando, assistente, o que fez (frase pela
+  ferramenta, no passado quando aceito e "Pediu para…" quando recusado; a
   desconhecida aparece pelo nome) e o resultado, com ícone e palavra na recusa,
   nunca vermelho.
 - **Como desconectar**: quatro passos à vista no fim da página.
@@ -3951,3 +3995,22 @@ Assistentes de IA (`ativo/designer.md` § 3 e `ativo/design-engineer.md` § 7).
 | Assistentes de IA: desligar não pede confirmação e traz o Desfazer na linha; bloquear é texto neutro; recusa tem ícone e palavra, sem vermelho. | Desligar é proteção e volta; vermelho diria erro de quem lê. |
 | O filtro "Todas | Faltam" fica no tamanho dele (`justify-self: start`). | Na grade do painel, o `fieldset` esticava até a borda e virava uma barra vazia. |
 
+### 2026-12-10 — frente mcp2-front
+
+O assistente lê a carteira com valores e muda seguidos, carteira e teto, com
+Desfazer (`mcp2-design.md` do designer; acabamento do design-engineer).
+
+| Decisão | Motivo |
+|---|---|
+| O que ligar abre fica escrito ao lado do botão de ligar, com `aria-describedby`, sem diálogo. | O consentimento é lido antes do toque; um diálogo repetiria o texto e ensinaria a clicar sem ler. Desligar volta na hora. |
+| "Pode" vira "Pode ler" e "Pode mudar, com Desfazer". | Ler e mudar são decisões diferentes para quem consente. |
+| Atividade ganha "Mudanças" entre Respostas e Todos os acessos, com a conta em cada opção. | Uma visão nova sem número ficaria escondida atrás da aba lembrada. |
+| A linha da mudança copia o lote de respostas: cabeçalho (quando, origem, ativo, ação) e a frase com o ativo como sujeito. | Uma forma só nas duas visões; o símbolo não se repete. |
+| Desfazer a entrada na carteira pede confirmação na linha; os outros desfazem no toque. | É o único que tira um ativo da carteira e não tem Refazer; os outros voltam pela ação comum. |
+| O "Remover da carteira" da confirmação é o botão vermelho (`btn--danger`), como o "Remover" da folha do ativo. | A mesma consequência com a mesma cara; o vermelho fica só no gesto que tira da carteira. |
+| Recusa em "Todos os acessos" diz "Pediu para…". | "Adicionou FORT3 · Recusado" contradizia a si mesmo. |
+| Página do ativo: uma faixa com o que o assistente mudou ali nos últimos 7 dias e ainda vale, logo abaixo do cabeçalho. | Quem chega pelo link do assistente vê a mudança na primeira dobra, ao lado dos botões que ela explica. |
+| A faixa entra uma vez (a subida de 6 px do `Reveal`), sem cascata nas linhas; desfeita, a linha só troca a frase. | Duas ou três linhas não pedem cascata; a troca do texto já é o retorno. |
+| Teto escolhido pelo assistente leva "Escolhido via MCP" na linha do teto, sem segundo Desfazer. | A origem fica onde o valor está; um Desfazer por mudança por tela. |
+| Desfazer bloqueado é estado em texto atenuado, sem cor de erro. | É proteção funcionando (não apagar o que mudou depois), não erro de quem lê. |
+| Sem o interruptor voltar a desligado no deploy, sem Refazer de mudança, sem coluna de mudanças por assistente e sem marca "via MCP" no lançamento de abertura (P1 a P4). | Decisões do coordenador para esta entrega. |

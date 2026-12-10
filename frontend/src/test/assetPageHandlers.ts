@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { CompanyProfile, FundProfile, MarketProfile, UsProfile } from "../api/assetProfileTypes";
-import type { FundComposition, FundType, TargetYield } from "../api/ceilingTypes";
+import type { Ceiling, CeilingMethod, FundComposition, FundType, TargetYield } from "../api/ceilingTypes";
 import type { MarketRow } from "../api/marketTypes";
 import type {
   BazinDetail,
@@ -14,7 +14,7 @@ import type {
 } from "../api/priceReferencesTypes";
 import { ALL_PORTFOLIOS } from "../api/scope";
 import { analysisState } from "./analysisHandlers";
-import { heldAssetId, marketRowOf } from "./marketHandlers";
+import { fakeCeilingOf, heldAssetId, marketRowOf } from "./marketHandlers";
 import { defaultMarket } from "./referencesFixtures";
 import { portfolioOf } from "./scope";
 
@@ -120,11 +120,25 @@ function inAll(request: Request): boolean {
   return portfolioOf(request) === ALL_PORTFOLIOS;
 }
 
-function stockReferences(row: MarketRow): MarketReferences {
+/**
+ * O teto escolhido (pelo teste, pela demonstração ou pelo Desfazer do
+ * assistente), com o valor de hoje do método; sem escolha, o de exemplo.
+ */
+function chosenCeiling(symbol: string, values: Partial<Record<CeilingMethod, PageRefValue>>, fallback: Ceiling | null): Ceiling | null {
+  const choice = fakeCeilingOf(symbol);
+  if (choice === undefined) return fallback;
+  if (choice === null || choice.method === "none") return null;
+  if (choice.method === "manual") return { method: "manual", value: choice.value, unavailable_reason: null };
+  const value = values[choice.method]?.value ?? null;
+  return { method: choice.method, value, unavailable_reason: value === null ? "no_reference" : null };
+}
+
+function stockReferences(row: MarketRow, request: Request): MarketReferences {
   const scenario = STOCKS[row.symbol] ?? { dividends: [0.5, 0.48, 0.45, 0.42, 0.4], eps: 1, bvps: 9, shares: 1_000_000_000 };
   const bazinYield = analysisState().analysis.references.bazin_yield;
   const bazin = bazinOf(scenario.dividends, bazinYield);
   const graham = grahamOf(scenario);
+  const combined = combinedOf(["bazin", bazin], ["graham", graham]);
   const assetId = heldAssetId(row.symbol);
   return {
     symbol: row.symbol,
@@ -136,8 +150,8 @@ function stockReferences(row: MarketRow): MarketReferences {
     bazin_yield: bazinYield,
     in_portfolio: assetId !== null,
     asset_id: assetId,
-    ceiling: null,
-    stock: { bazin, graham, combined: combinedOf(["bazin", bazin], ["graham", graham]) },
+    ceiling: assetId && !inAll(request) ? chosenCeiling(row.symbol, { bazin, graham, combined }, null) : null,
+    stock: { bazin, graham, combined },
     fund: null,
     market: defaultMarket(),
   };
@@ -170,6 +184,7 @@ function fundReferences(row: MarketRow, request: Request): MarketReferences {
   const type = row.sector ? (TYPE_BY_SECTOR[row.sector] ?? null) : null;
   const nav = navOf(row);
   const fundYield = fundYieldOf(row, type);
+  const combined = combinedOf(["nav", nav], ["fund_yield", fundYield]);
   const assetId = heldAssetId(row.symbol);
   return {
     symbol: row.symbol,
@@ -182,14 +197,17 @@ function fundReferences(row: MarketRow, request: Request): MarketReferences {
     in_portfolio: assetId !== null,
     asset_id: assetId,
     // O FII da carteira falsa tem teto pelo VP (em "Todas", o teto é de cada carteira: nenhum).
-    ceiling: assetId && !inAll(request) ? { method: "nav", value: nav.value, unavailable_reason: navCeilingReason(nav.gap) } : null,
+    ceiling:
+      assetId && !inAll(request)
+        ? chosenCeiling(row.symbol, { nav, fund_yield: fundYield, combined }, { method: "nav", value: nav.value, unavailable_reason: navCeilingReason(nav.gap) })
+        : null,
     stock: null,
     fund: {
       fund_type: type,
       composition: type === "hybrid" ? COMPOSITION : null,
       nav,
       fund_yield: fundYield,
-      combined: combinedOf(["nav", nav], ["fund_yield", fundYield]),
+      combined,
     },
     market: defaultMarket(),
   };
@@ -199,7 +217,7 @@ function fundReferences(row: MarketRow, request: Request): MarketReferences {
 export function sampleMarketReferences(symbol: string, request: Request = new Request("http://test")): MarketReferences | null {
   const row = marketRowOf(symbol);
   if (!row) return null;
-  return row.kind === "fund" ? fundReferences(row, request) : stockReferences(row);
+  return row.kind === "fund" ? fundReferences(row, request) : stockReferences(row, request);
 }
 
 /** XMPL (ação) e XREIT (REIT) em dólar, com o Bazin dos EUA da pessoa. */
