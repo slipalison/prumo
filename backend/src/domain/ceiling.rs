@@ -362,6 +362,40 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_unit_by_graham_is_unavailable_and_by_both_follows_the_bazin() {
+        use crate::domain::analysis::references::graham_reference;
+        use crate::domain::market::Kind;
+        // A regra do Graham da unit é a do domínio das referências: o teto só
+        // a lê, nunca a refaz.
+        let unit = AssetReferences::Stock(PriceReferences {
+            bazin: Ok(Bazin {
+                annual_average: dec!(1.2),
+                years: 1,
+                price: dec!(20),
+            }),
+            graham: graham_reference(Some(Kind::Unit), None),
+        });
+        assert_eq!(
+            effective(CeilingChoice::Method(CeilingMethod::Graham), Some(&unit)),
+            Ceiling::Unavailable {
+                method: CeilingMethod::Graham,
+                reason: ReferenceGap::Unit
+            }
+        );
+        assert_eq!(
+            effective(CeilingChoice::Method(CeilingMethod::Combined), Some(&unit)),
+            Ceiling::Price {
+                source: CeilingSource::Method(CeilingMethod::Combined),
+                value: dec!(20)
+            }
+        );
+        assert_eq!(
+            effective(CeilingChoice::Method(CeilingMethod::Bazin), Some(&unit)).value(),
+            Some(dec!(20))
+        );
+    }
+
     proptest! {
         /// Escolha de método nunca dá `Ceiling::None`: ou há valor, ou há motivo.
         #[test]

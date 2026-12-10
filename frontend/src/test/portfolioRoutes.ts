@@ -31,6 +31,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/assets/{symbol}",
   "/market/assets/{symbol}/fundamentals",
   "/market/us/{symbol}",
+  "/market/assets/{symbol}/profile",
+  "/market/us/{symbol}/profile",
   "/market/follows",
   "/market/follows/{symbol}",
   "/market/screens",
@@ -63,6 +65,8 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/portfolio/day-reference"],
   ["GET", "/assets/{id}/references"],
   ["GET", "/assets/{id}/us-treasury"],
+  ["GET", "/market/assets/{symbol}/references"],
+  ["GET", "/market/us/{symbol}/references"],
   ["GET", "/contributions"],
   ["GET", "/transactions"],
   ["GET", "/income"],
@@ -118,6 +122,12 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["PUT", "/tax/carryforward"],
 ];
 
+/**
+ * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
+ * não tem. Mesma regra das pendentes da pessoa. Hoje, nenhuma.
+ */
+export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [];
+
 /** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
 function matches(route: string, path: string): boolean {
   const pattern = route
@@ -135,5 +145,5 @@ export function isPersonPath(path: string): boolean {
 /** Se "Todas" aceita o método neste caminho (`HEAD` vale como `GET`). */
 export function allowedInAll(method: string, path: string): boolean {
   const wanted = method === "HEAD" ? "GET" : method;
-  return ALL_ROUTES.some(([m, route]) => m === wanted && matches(route, path));
+  return [...ALL_ROUTES, ...PENDING_ALL_ROUTES].some(([m, route]) => m === wanted && matches(route, path));
 }

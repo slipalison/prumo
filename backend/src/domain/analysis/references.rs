@@ -6,11 +6,14 @@
 //!   dividida pelo rendimento-alvo da pessoa (padrão 6%). É o preço em que a
 //!   cota pagaria o rendimento-alvo se repetisse a média.
 //! - **Graham**: `√(22,5 × LPA × VPA)`. Precisa do lucro (LPA) e do patrimônio
-//!   (VPA) por ação, que vêm dos fundamentos da CVM; sem eles, fica de fora.
-//! - **Pelas duas** ([`combined_ceiling`]): o menor dos dois.
+//!   (VPA) por ação, que vêm dos fundamentos da CVM; sem eles, fica de fora. A
+//!   **unit** não tem Graham ([`graham_reference`]): o preço dela é de uma cesta
+//!   de ações.
+//! - **Pelas duas** ([`combined_ceiling`]): o menor dos dois (na unit, o Bazin).
 //!
-//! Valem para ações. Os FIIs têm as próprias referências (valor patrimonial e
-//! rendimento contra o juro de mercado), em [`super::fund_references`].
+//! Valem para ações e units. Os FIIs têm as próprias referências (valor
+//! patrimonial e rendimento contra o juro de mercado), em
+//! [`super::fund_references`].
 
 use rust_decimal::{Decimal, MathematicalOps};
 use serde::Serialize;
@@ -19,10 +22,14 @@ use time::Date;
 use crate::domain::allocation::round_cents;
 use crate::domain::fundamentals::{AssetFundamentals, CompanyMetrics};
 use crate::domain::income::DividendPoint;
+use crate::domain::market::Kind;
 use crate::domain::performance::months_before;
 
 /// Rendimento-alvo de fábrica do Bazin, em percentual.
 pub const DEFAULT_BAZIN_YIELD: Decimal = Decimal::from_parts(6, 0, 0, false, 0);
+/// O dos papéis dos EUA (dividendo bruto em dólar), em percentual: o juro de
+/// lá é outro, e 6% deixaria quase toda ação americana sem referência útil.
+pub const DEFAULT_BAZIN_YIELD_US: Decimal = Decimal::from_parts(3, 0, 0, false, 0);
 /// Quantos anos de dividendo entram, no máximo.
 pub const MAX_YEARS: u32 = 5;
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
@@ -51,33 +58,62 @@ pub struct Bazin {
     pub price: Decimal,
 }
 
-/// O Bazin de um papel pelo histórico de dividendos por cota (já em reais).
-///
-/// A média é sobre janelas de 12 meses que terminam hoje, hoje − 12 meses, e
-/// assim por diante, até [`MAX_YEARS`]. A janela de agora entra sempre; as
-/// mais velhas só entram **inteiras**, isto é, se o primeiro dividendo
-/// conhecido é de antes do início delas — uma janela em que o papel ainda nem
-/// existia (ou o histórico não chega) não vira "zero dividendo". `None` sem
-/// nenhum dividendo, ou com média zero.
+/// Uma janela de 12 meses do Bazin: de `from` (exclusive) a `to` (inclusive),
+/// pela data ex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BazinWindow {
+    pub from: Date,
+    pub to: Date,
+    /// O dividendo por cota da janela; `None` quando a janela **não entra** na
+    /// média (o papel ainda nem existia, ou o histórico não chega até ela).
+    pub amount: Option<Decimal>,
+}
+
+/// As [`MAX_YEARS`] janelas de 12 meses que terminam hoje, hoje − 12 meses, e
+/// assim por diante, da mais nova para a mais velha. A janela de agora entra
+/// sempre; as mais velhas só entram **inteiras**, isto é, se o primeiro
+/// dividendo conhecido é de antes do início delas — uma janela em que o papel
+/// ainda nem existia (ou o histórico não chega) não vira "zero dividendo". Sem
+/// nenhum dividendo, nenhuma entra.
+pub fn bazin_windows(points: &[DividendPoint], today: Date) -> Vec<BazinWindow> {
+    let first = points.iter().map(|p| p.ex_date).min();
+    (0..MAX_YEARS)
+        .map(|back| {
+            let to = months_before(today, 12 * back);
+            let from = months_before(today, 12 * (back + 1));
+            let enters = first.is_some_and(|first| back == 0 || first <= from);
+            let amount = enters.then(|| {
+                points
+                    .iter()
+                    .filter(|p| p.ex_date > from && p.ex_date <= to)
+                    .map(|p| p.amount)
+                    .sum::<Decimal>()
+            });
+            BazinWindow { from, to, amount }
+        })
+        .collect()
+}
+
+/// O Bazin de um papel pelo histórico de dividendos por cota (já em reais):
+/// a média das janelas que entram ([`bazin_windows`]) dividida pelo
+/// rendimento-alvo. `None` sem nenhum dividendo, ou com média zero.
 pub fn bazin(points: &[DividendPoint], today: Date, target_yield: Decimal) -> Option<Bazin> {
     if target_yield <= Decimal::ZERO {
         return None;
     }
-    let first = points.iter().map(|p| p.ex_date).min()?;
     let mut total = Decimal::ZERO;
     let mut years = 0u32;
-    for back in 0..MAX_YEARS {
-        let end = months_before(today, 12 * back);
-        let start = months_before(today, 12 * (back + 1));
-        if back > 0 && first > start {
-            break;
-        }
-        total += points
-            .iter()
-            .filter(|p| p.ex_date > start && p.ex_date <= end)
-            .map(|p| p.amount)
-            .sum::<Decimal>();
+    // As janelas que entram são as primeiras: depois da primeira que fica de
+    // fora, nenhuma mais velha entra.
+    for amount in bazin_windows(points, today)
+        .into_iter()
+        .map_while(|w| w.amount)
+    {
+        total += amount;
         years += 1;
+    }
+    if years == 0 {
+        return None;
     }
     let annual_average = total / Decimal::from(years);
     (annual_average > Decimal::ZERO).then(|| Bazin {
@@ -133,6 +169,20 @@ pub enum ReferenceGap {
     NonPositiveTarget,
     /// "Pelas duas" sem nenhuma das duas.
     NoReference,
+    /// O histórico de dividendos do papel ainda não foi lido (a rodada do
+    /// universo lê aos poucos); `NoDividends` é "lido, e sem pagamento".
+    DividendsPending,
+    /// Os balanços (ou o informe do FII) ainda não foram lidos.
+    FundamentalsPending,
+    /// Graham de uma unit: o preço é de uma cesta de ações e o LPA é por ação
+    /// ([`graham_reference`], a regra de todo o app).
+    Unit,
+    /// Graham de um REIT: o lucro contábil do REIT não mede o que ele paga.
+    NotForReit,
+    /// Emissor estrangeiro nos EUA (20-F/40-F, ou balanço em outra moeda).
+    ForeignIssuer,
+    /// Mais de uma classe de ação listada: o "por ação" não fecha.
+    ShareClasses,
 }
 
 impl ReferenceGap {
@@ -147,6 +197,12 @@ impl ReferenceGap {
             ReferenceGap::NoMarketRate => "no_market_rate",
             ReferenceGap::NonPositiveTarget => "non_positive_target",
             ReferenceGap::NoReference => "no_reference",
+            ReferenceGap::DividendsPending => "dividends_pending",
+            ReferenceGap::FundamentalsPending => "fundamentals_pending",
+            ReferenceGap::Unit => "unit",
+            ReferenceGap::NotForReit => "not_for_reit",
+            ReferenceGap::ForeignIssuer => "foreign_issuer",
+            ReferenceGap::ShareClasses => "share_classes",
         }
     }
 }
@@ -173,17 +229,43 @@ impl PriceReferences {
     }
 }
 
-/// O Graham de um ativo pelos fundamentos, ou o motivo de não haver: sem
-/// fundamentos de companhia (ou sem as ações, que dão o "por ação"), lucro não
-/// positivo ou patrimônio não positivo.
-pub fn graham_reference(fundamentals: Option<&AssetFundamentals>) -> Result<Decimal, ReferenceGap> {
+/// O Graham de um papel da B3 pelo tipo dele e pelos fundamentos, ou o motivo
+/// de não haver. É a **regra única** do Graham na B3: a Análise, o teto que
+/// segue o método, o aviso do aporte e a página do ativo passam por aqui (via
+/// [`price_references`]).
+///
+/// - **Unit** ([`Kind::Unit`], o tipo da tabela do rastreador, que sai do ISIN
+///   `CDA` da COTAHIST): não tem Graham ([`ReferenceGap::Unit`]), com ou sem
+///   balanço. O preço da unit é o de uma cesta de ações (1 ON e 2 PN, por
+///   exemplo) e o LPA e o VPA são por ação: a raiz sairia por ação e seria
+///   comparada com o preço da cesta. "Pelas duas" fica só com o Bazin, e o teto
+///   pelo Graham fica sem valor, com o motivo.
+/// - Ação, ou papel fora da tabela (`None`, tipo desconhecido): sem
+///   fundamentos de companhia (ou sem as ações, que dão o "por ação"), lucro
+///   não positivo ou patrimônio não positivo dizem o motivo.
+pub fn graham_reference(
+    kind: Option<Kind>,
+    fundamentals: Option<&AssetFundamentals>,
+) -> Result<Decimal, ReferenceGap> {
+    if kind == Some(Kind::Unit) {
+        return Err(ReferenceGap::Unit);
+    }
     let Some(AssetFundamentals::Company(metrics)) = fundamentals else {
         return Err(ReferenceGap::NoFundamentals);
     };
-    let (Some(earnings), Some(book)) = (
+    graham_of(
         metrics.earnings_per_share.value(),
         metrics.book_value_per_share.value(),
-    ) else {
+    )
+}
+
+/// O Graham pelas entradas (LPA e VPA), ou o motivo: sem alguma delas, lucro
+/// não positivo ou patrimônio não positivo. A B3 e os EUA usam esta conta.
+pub fn graham_of(
+    earnings_per_share: Option<Decimal>,
+    book_value_per_share: Option<Decimal>,
+) -> Result<Decimal, ReferenceGap> {
+    let (Some(earnings), Some(book)) = (earnings_per_share, book_value_per_share) else {
         return Err(ReferenceGap::NoFundamentals);
     };
     if earnings <= Decimal::ZERO {
@@ -195,13 +277,15 @@ pub fn graham_reference(fundamentals: Option<&AssetFundamentals>) -> Result<Deci
     graham(earnings, book).ok_or(ReferenceGap::NoFundamentals)
 }
 
-/// As referências de uma ação a partir do que já está guardado: o histórico de
-/// dividendos por cota (em reais; `None` se nunca foi buscado) e os
-/// fundamentos. A Análise, o aviso do aporte e o teto que segue o método
-/// chamam esta mesma conta.
+/// As referências de uma ação (ou unit) da B3 a partir do que já está
+/// guardado: o histórico de dividendos por cota (em reais; `None` se nunca foi
+/// buscado), os fundamentos e o tipo do papel na tabela do rastreador (`None`
+/// fora dela). A Análise, o aviso do aporte, o teto que segue o método e a
+/// página do ativo chamam esta mesma conta.
 pub fn price_references(
     dividends: Option<&[DividendPoint]>,
     fundamentals: Option<&AssetFundamentals>,
+    kind: Option<Kind>,
     today: Date,
     target_yield: Decimal,
 ) -> PriceReferences {
@@ -210,7 +294,7 @@ pub fn price_references(
         .ok_or(ReferenceGap::NoDividends);
     PriceReferences {
         bazin,
-        graham: graham_reference(fundamentals),
+        graham: graham_reference(kind, fundamentals),
     }
 }
 
@@ -372,6 +456,7 @@ mod tests {
         let both = price_references(
             Some(&points),
             Some(&company(Some(dec!(4)), Some(dec!(10)))),
+            Some(Kind::Stock),
             TODAY,
             dec!(6),
         );
@@ -384,7 +469,7 @@ mod tests {
         assert_eq!(both.graham.ok(), graham(dec!(4), dec!(10)));
         // Só o Bazin: sem fundamentos, ou fundamentos sem lucro e patrimônio.
         for fundamentals in [None, Some(company(None, Some(dec!(10))))] {
-            let only = price_references(Some(&points), fundamentals.as_ref(), TODAY, dec!(6));
+            let only = price_references(Some(&points), fundamentals.as_ref(), None, TODAY, dec!(6));
             assert_eq!(only.graham, Err(ReferenceGap::NoFundamentals));
             assert_eq!(only.bazin.map(|b| b.price), Ok(dec!(10)));
             assert_eq!(only.combined(), Ok(dec!(10)));
@@ -394,6 +479,7 @@ mod tests {
             let only = price_references(
                 dividends,
                 Some(&company(Some(dec!(4)), Some(dec!(10)))),
+                None,
                 TODAY,
                 dec!(6),
             );
@@ -404,8 +490,46 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_has_no_graham_and_the_combined_is_the_bazin() {
+        let points = [
+            point(date!(2026 - 08 - 10), dec!(0.30)),
+            point(date!(2026 - 02 - 10), dec!(0.30)),
+        ];
+        let forte = company(Some(dec!(4)), Some(dec!(10)));
+        // A unit tem o balanço da companhia (LPA 4, VPA 10), mas o preço dela
+        // é de uma cesta: nada de Graham, com o motivo, e "pelas duas" é o
+        // Bazin (0,60 ÷ 6% = 10).
+        let unit = price_references(
+            Some(&points),
+            Some(&forte),
+            Some(Kind::Unit),
+            TODAY,
+            dec!(6),
+        );
+        assert_eq!(unit.graham, Err(ReferenceGap::Unit));
+        assert_eq!(unit.bazin.map(|b| b.price), Ok(dec!(10)));
+        assert_eq!(unit.combined(), Ok(dec!(10)));
+        // O motivo vale com ou sem balanço, e com prejuízo também.
+        for fundamentals in [None, Some(company(Some(dec!(-1)), Some(dec!(10))))] {
+            assert_eq!(
+                graham_reference(Some(Kind::Unit), fundamentals.as_ref()),
+                Err(ReferenceGap::Unit)
+            );
+        }
+        // Sem Bazin, a unit fica sem nenhuma das duas.
+        let bare = price_references(None, Some(&forte), Some(Kind::Unit), TODAY, dec!(6));
+        assert_eq!(bare.combined(), Err(ReferenceGap::NoReference));
+        assert!(!bare.any());
+        // A mesma companhia pela ação (ou papel fora da tabela do rastreador)
+        // tem o Graham de sempre.
+        for kind in [Some(Kind::Stock), None] {
+            assert_eq!(graham_reference(kind, Some(&forte)), Ok(dec!(30)));
+        }
+    }
+
+    #[test]
     fn each_missing_reference_says_why() {
-        let none = price_references(None, None, TODAY, dec!(6));
+        let none = price_references(None, None, None, TODAY, dec!(6));
         assert_eq!(none.bazin, Err(ReferenceGap::NoDividends));
         assert_eq!(none.graham, Err(ReferenceGap::NoFundamentals));
         assert_eq!(none.combined(), Err(ReferenceGap::NoReference));
@@ -413,16 +537,16 @@ mod tests {
         // Prejuízo (LPA negativo ou zero): a raiz não existe.
         for eps in [dec!(-1), dec!(0)] {
             let loss = company(Some(eps), Some(dec!(10)));
-            assert_eq!(graham_reference(Some(&loss)), Err(ReferenceGap::Loss));
+            assert_eq!(graham_reference(None, Some(&loss)), Err(ReferenceGap::Loss));
         }
         let negative = company(Some(dec!(2)), Some(dec!(-3)));
         assert_eq!(
-            graham_reference(Some(&negative)),
+            graham_reference(None, Some(&negative)),
             Err(ReferenceGap::NegativeEquity)
         );
         let unsupported = AssetFundamentals::Unsupported(Unsupported::NotListedOnB3);
         assert_eq!(
-            graham_reference(Some(&unsupported)),
+            graham_reference(None, Some(&unsupported)),
             Err(ReferenceGap::NoFundamentals)
         );
         for gap in [
@@ -435,12 +559,64 @@ mod tests {
             ReferenceGap::NoMarketRate,
             ReferenceGap::NonPositiveTarget,
             ReferenceGap::NoReference,
+            ReferenceGap::DividendsPending,
+            ReferenceGap::FundamentalsPending,
+            ReferenceGap::Unit,
+            ReferenceGap::NotForReit,
+            ReferenceGap::ForeignIssuer,
+            ReferenceGap::ShareClasses,
         ] {
             assert_eq!(
                 serde_json::to_value(gap).unwrap(),
                 serde_json::Value::String(gap.as_str().to_owned())
             );
         }
+    }
+
+    #[test]
+    fn the_five_windows_say_which_entered_the_average() {
+        // O primeiro dividendo conhecido é de 2024-01: entram a janela de agora
+        // e a de 2024-11 a 2025-11 (que começa depois dele); a de 2023-11 a
+        // 2024-11 começa antes dele e fica de fora, com as mais velhas.
+        let points = [
+            point(date!(2026 - 03 - 10), dec!(1.20)),
+            point(date!(2025 - 03 - 10), dec!(0.90)),
+            point(date!(2024 - 01 - 10), dec!(0.30)),
+        ];
+        let windows = bazin_windows(&points, TODAY);
+        assert_eq!(windows.len(), 5);
+        assert_eq!(windows[0].to, TODAY);
+        assert_eq!(windows[0].from, date!(2025 - 11 - 25));
+        assert_eq!(windows[4].from, date!(2021 - 11 - 25));
+        let amounts: Vec<Option<Decimal>> = windows.iter().map(|w| w.amount).collect();
+        assert_eq!(
+            amounts,
+            [Some(dec!(1.20)), Some(dec!(0.90)), None, None, None]
+        );
+        // O Bazin é a média das que entraram: (1,20 + 0,90) ÷ 2 ÷ 6%.
+        let b = bazin(&points, TODAY, dec!(6)).unwrap();
+        assert_eq!((b.years, b.annual_average), (2, dec!(1.05)));
+        assert_eq!(b.price, dec!(17.50));
+        // Sem dividendo nenhum: nenhuma janela entra, e não há Bazin.
+        assert!(bazin_windows(&[], TODAY).iter().all(|w| w.amount.is_none()));
+        assert_eq!(bazin(&[], TODAY, dec!(6)), None);
+    }
+
+    #[test]
+    fn graham_of_the_inputs_says_why_not() {
+        assert_eq!(graham_of(Some(dec!(4)), Some(dec!(25))), Ok(dec!(47.43)));
+        assert_eq!(
+            graham_of(None, Some(dec!(25))),
+            Err(ReferenceGap::NoFundamentals)
+        );
+        assert_eq!(
+            graham_of(Some(dec!(-1)), Some(dec!(25))),
+            Err(ReferenceGap::Loss)
+        );
+        assert_eq!(
+            graham_of(Some(dec!(1)), Some(dec!(-2))),
+            Err(ReferenceGap::NegativeEquity)
+        );
     }
 
     #[test]

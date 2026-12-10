@@ -728,7 +728,6 @@ ul.tax-facts {
 /* O "Copiar" é ação repetida cem vezes na página: tinta de apoio (o dourado volta no ponteiro
    e no foco), e a confirmação no próprio botão. */
 .tax .copy-btn {
-  position: relative;
   color: var(--text-muted);
   font-weight: 500;
   transition: color var(--dur-fast) var(--ease-out);
@@ -736,32 +735,6 @@ ul.tax-facts {
 
 .tax .copy-btn:hover {
   color: var(--gold-text);
-}
-
-.copy-btn__label {
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.copy-btn[data-copied] .copy-btn__label {
-  opacity: 0;
-}
-
-/* O visto no lugar do rótulo (a largura do botão não muda e a linha não pula). */
-.copy-btn__done {
-  position: absolute;
-  inset: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--success);
-  animation: copy-done var(--dur-base) var(--ease-out) backwards;
-}
-
-@keyframes copy-done {
-  from {
-    opacity: 0;
-    scale: 0.9;
-  }
 }
 
 .tax-field--long .tax-field__copy {

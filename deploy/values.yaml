@@ -82,6 +82,9 @@ egress:
     port: 443
   - host: query2.finance.yahoo.com
     port: 443
+  # cadastro dos EUA (assetProfile): o cookie que o crumb do Yahoo exige
+  - host: fc.yahoo.com
+    port: 443
   # preco ao vivo: o WebSocket do streamer do Yahoo
   - host: streamer.finance.yahoo.com
     port: 443
@@ -115,6 +118,9 @@ egress:
   - host: brapi.dev
     port: 443
   - host: icons.brapi.dev
+    port: 443
+  # logo dos ativos dos EUA: o PNG publico da Financial Modeling Prep (sem chave)
+  - host: images.financialmodelingprep.com
     port: 443
   # fundamentos dos EUA: lista de tickers (www) e submissions/companyfacts
   # (data) da SEC EDGAR; os pedidos levam o SEC_USER_AGENT (segredo do cluster)

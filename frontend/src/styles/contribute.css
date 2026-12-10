@@ -1478,10 +1478,16 @@
 
 .study-line__asset {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 24px auto minmax(0, 1fr);
   gap: 0 var(--space-2);
   align-items: baseline;
   min-width: 0;
+}
+
+/* O logo (24 px) ocupa as duas linhas, centrado; o resto encosta na coluna do ticker. */
+.study-line__asset > .asset-icon {
+  grid-row: 1 / span 2;
+  align-self: center;
 }
 
 .study-line__symbol {
@@ -1504,7 +1510,7 @@
 }
 
 .study-line__origin {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   color: var(--text-subtle);
   font-size: var(--text-xs);
 }

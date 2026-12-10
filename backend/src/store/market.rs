@@ -989,6 +989,26 @@ impl Store {
             .collect()
     }
 
+    /// O tipo (ação, unit, FII) de cada símbolo dado que está na tabela do
+    /// rastreador; símbolo fora dela não volta. É de onde a página do ativo e
+    /// as referências de preço da carteira tiram que o papel é uma unit.
+    pub async fn market_kinds(
+        &self,
+        symbols: &[String],
+    ) -> Result<HashMap<String, Kind>, StoreError> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("select symbol, kind from market_screen where symbol = any($1)")
+                .bind(symbols)
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|(symbol, kind)| {
+                let parsed = Kind::parse(&kind).ok_or_else(|| decode_error(&kind))?;
+                Ok((symbol, parsed))
+            })
+            .collect()
+    }
+
     /// A tabela inteira de um universo, pelo ticker (a cesta e o filtro de
     /// "Seus critérios" medem todas as linhas).
     pub async fn market_screen_universe(

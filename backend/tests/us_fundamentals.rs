@@ -96,6 +96,11 @@ fn company_facts() -> Value {
             fact(None, &end, json!(1000 * k), "10-K", &filed),
         );
         add(
+            "WeightedAverageNumberOfDilutedSharesOutstanding",
+            "shares",
+            fact(start.clone(), &end, json!(100), "10-K", &filed),
+        );
+        add(
             "LongTermDebtNoncurrent",
             "USD",
             fact(None, &end, json!(300), "10-K", &filed),
@@ -536,4 +541,159 @@ async fn the_tickers_claim_returns_the_state_it_reserved_and_the_wait_counts_fro
         .unwrap();
     assert_eq!(retry.attempted_at, Some(failed_at));
     assert!(tickers_due(&retry, false, later));
+}
+
+/// Os dividendos brutos por ação de `symbol` no cache do Yahoo, em dólar,
+/// `back` dias antes de hoje.
+async fn usd_dividends(store: &Store, symbol: &str, events: &[(i64, rust_decimal::Decimal)]) {
+    let today = prumo::domain::income::today_in_brazil(OffsetDateTime::now_utc());
+    store
+        .save_dividends(
+            symbol,
+            &prumo::dividends::DividendHistory {
+                currency: "USD".into(),
+                events: events
+                    .iter()
+                    .map(|(back, amount)| prumo::dividends::DividendEvent {
+                        ex_date: today - time::Duration::days(*back),
+                        amount: *amount,
+                    })
+                    .collect(),
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_references_of_a_us_paper_use_their_own_rate_and_the_diluted_eps() {
+    let db = database().await;
+    let sec = FakeSec::start().await;
+    sec.standard().await;
+    db.store.ensure_user("refeua@teste.local").await.unwrap();
+    let app = api(&db, "refeua@teste.local");
+    let service = sec.service(&db.store, Some(UA));
+    // 1,50, 1,20 e 0,90 por ação em três janelas (média 1,20); o de 0,60, de
+    // quase 4 anos atrás, abre a 3ª janela e não entra.
+    usd_dividends(
+        &db.store,
+        "XMPL",
+        &[
+            (100, dec!(1.5)),
+            (465, dec!(1.2)),
+            (830, dec!(0.9)),
+            (1200, dec!(0.6)),
+        ],
+    )
+    .await;
+
+    // Antes da SEC: o Bazin já sai (3% ao ano: 1,20 ÷ 3% = 40) e o Graham espera.
+    let first = get(&app.router, "/api/v1/market/us/xmpl/references").await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.text);
+    assert_eq!(first.body["sec_reason"], "pending");
+    assert_eq!(first.body["currency"], "USD");
+    assert_eq!(first.body["price"], 150.0);
+    assert_eq!(first.body["usd_brl"]["rate"], 5.5);
+    assert_eq!(first.body["bazin_yield_us"], 3.0);
+    assert_eq!(first.body["bazin"]["value"], 40.0, "{}", first.text);
+    assert_eq!(first.body["bazin"]["years"], 3);
+    assert_eq!(first.body["bazin"]["windows"].as_array().unwrap().len(), 5);
+    assert_eq!(first.body["bazin"]["windows"][3]["amount"], Value::Null);
+    assert_eq!(first.body["graham"]["gap"], "fundamentals_pending");
+    assert_eq!(
+        first.body["combined"],
+        json!({ "value": 40.0, "gap": null, "source": "bazin" })
+    );
+    service.round(NOW).await.unwrap();
+
+    // Com a SEC: LPA diluído de 12 meses (750 ÷ 100) e VPA (5.000 ÷ 100).
+    let page = get(&app.router, "/api/v1/market/us/XMPL/references").await;
+    assert_eq!(page.body["sec_reason"], Value::Null, "{}", page.text);
+    assert_eq!(page.body["class"], "intl_stocks");
+    assert_eq!(
+        page.body["graham"],
+        json!({
+            "value": 91.86, "gap": null, "factor": 22.5, "eps": 7.5, "eps_basis": "ttm",
+            "bvps": 50.0, "period_end": "2025-12-31", "shares": 100.0
+        })
+    );
+    assert_eq!(page.body["combined"]["source"], "bazin");
+    assert_eq!(page.body["in_portfolio"], false);
+    // A mesma leitura da SEC gravou o cadastro da página do ativo.
+    let profile = get(&app.router, "/api/v1/market/us/XMPL/profile").await;
+    assert_eq!(profile.status, StatusCode::OK, "{}", profile.text);
+    assert_eq!(profile.body["status"], "ready");
+    let company = &profile.body["company"];
+    assert_eq!(company["cik"], "0000000001");
+    assert_eq!(company["legal_name"], "Exemplo Corp");
+    assert_eq!(company["sic"], "3571");
+    assert_eq!(company["exchanges"], json!(["NYSE"]));
+    assert_eq!(company["fiscal_year_end"], "1231");
+    assert_eq!(profile.body["sources"][0]["status"], "found");
+    assert_eq!(page.body["ceiling"], Value::Null);
+
+    // A taxa dos EUA é própria: mexer nela não mexe na da B3.
+    let tuned = put(
+        &app.router,
+        "/api/v1/analysis/rules",
+        json!({ "bazin_yield_us": 4 }),
+    )
+    .await;
+    assert_eq!(tuned.status, StatusCode::OK, "{}", tuned.text);
+    let page = get(&app.router, "/api/v1/market/us/XMPL/references").await;
+    assert_eq!(page.body["bazin_yield_us"], 4.0);
+    assert_eq!(page.body["bazin"]["value"], 30.0);
+
+    // REIT: a linha do Graham fica, com o porquê; "pelas duas" é só o Bazin
+    // (aqui sem dividendos lidos ainda).
+    let reit = get(&app.router, "/api/v1/market/us/XREIT/references").await;
+    assert_eq!(reit.status, StatusCode::OK, "{}", reit.text);
+    service.round(NOW).await.unwrap();
+    let reit = get(&app.router, "/api/v1/market/us/XREIT/references").await;
+    assert_eq!(reit.body["class"], "us_reits", "{}", reit.text);
+    assert_eq!(reit.body["graham"]["gap"], "not_for_reit");
+    assert_eq!(reit.body["bazin"]["gap"], "dividends_pending");
+    assert_eq!(reit.body["combined"]["gap"], "no_reference");
+
+    // Na carteira, com teto de valor próprio; em "Todas" o teto não vem.
+    let created = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "intl_stocks", "symbol": "XMPL", "quantity": 1, "listed_on_b3": false }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let id = created.body["id"].as_str().unwrap().to_owned();
+    let chosen = patch(
+        &app.router,
+        &format!("/api/v1/assets/{id}"),
+        json!({ "ceiling": { "method": "manual", "value": 120 } }),
+    )
+    .await;
+    assert_eq!(chosen.status, StatusCode::OK, "{}", chosen.text);
+    let held = get(&app.router, "/api/v1/market/us/XMPL/references").await;
+    assert_eq!(held.body["in_portfolio"], true);
+    assert_eq!(held.body["asset_id"], id.as_str());
+    assert_eq!(
+        held.body["ceiling"],
+        json!({ "method": "manual", "value": 120.0, "unavailable_reason": null })
+    );
+    let all = get(
+        &app.router,
+        "/api/v1/portfolios/all/market/us/XMPL/references",
+    )
+    .await;
+    assert_eq!(all.body["in_portfolio"], true);
+    assert_eq!(all.body["ceiling"], Value::Null);
+
+    // Sem cotação e sem a SEC: 404; símbolo que não é ticker também.
+    for missing in ["ZZZZ", "%3Bdrop"] {
+        let reply = get(
+            &app.router,
+            &format!("/api/v1/market/us/{missing}/references"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{missing}");
+    }
 }

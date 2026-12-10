@@ -65,6 +65,15 @@ describe("textos do teto e do limite", () => {
       shown,
     );
     expect(fund).toContain("o teto pelas duas referências está sem valor hoje");
+    // A unit pelo Graham fica fora com o motivo dela, nunca calada.
+    const unit = noticeText(
+      { code: "asset_ceiling_unavailable", asset_id: "a-gama", symbol: "GAMA11", method: "graham", reason: "unit" },
+      [],
+      shown,
+    );
+    expect(unit).toBe(
+      "GAMA11 fica fora deste aporte: o teto pelo Graham está sem valor hoje (o preço da unit é de uma cesta de ações, e o lucro é por ação). Troque o teto ou escolha Sem teto.",
+    );
   });
 
   it("o limite diz quem parou nele e, se for o caso, quanto ficou sem destino", () => {

@@ -1,9 +1,9 @@
 # Logos dos ativos
 
-Cada ação e cada FII da B3 mostra o logo da empresa ou do fundo, como nos apps
-de carteira. O que não tem logo (Tesouro, cripto, renda fixa por valor, ativos
-dos EUA) usa um ícone próprio ou as iniciais do ticker na cor da classe
-([design.md](design.md#ícone-do-ativo)). Contrato das rotas em
+Cada ação e cada FII da B3, e cada ação e REIT dos EUA, mostra o logo da
+empresa ou do fundo, como nos apps de carteira. O que não tem logo (Tesouro,
+cripto, renda fixa por valor) usa um ícone próprio ou as iniciais do ticker na
+cor da classe ([design.md](design.md#ícone-do-ativo)). Contrato das rotas em
 [api.md](api.md#logos-dos-ativos).
 
 ## Como ligar
@@ -14,10 +14,30 @@ dos EUA) usa um ícone próprio ou as iniciais do ticker na cor da classe
    cluster, o Secret do app; **nunca** no front, no repositório ou numa URL).
 3. Libere a saída HTTPS para **`brapi.dev`** (a API) e **`icons.brapi.dev`** (os
    arquivos dos logos) no `egress` do deploy.
+4. Para os logos dos EUA, libere **`images.financialmodelingprep.com`**. Não há
+   chave: a busca liga junto com as cotações (`QUOTES_ENABLED`, ligado por
+   padrão).
 
-Sem `BRAPI_TOKEN` a funcionalidade fica **desligada**: o servidor não fala com a
-brapi, todo ativo novo usa o ícone de iniciais e nada dá erro. O que já estiver
-guardado no banco continua sendo servido.
+Sem `BRAPI_TOKEN` os logos da B3 ficam **desligados**: o servidor não fala com a
+brapi, todo ativo novo da B3 usa o ícone de iniciais e nada dá erro. O que já
+estiver guardado no banco continua sendo servido. Com `QUOTES_ENABLED=false`, o
+mesmo vale para os dos EUA.
+
+## Quais símbolos
+
+A tarefa de hora em hora busca, nesta ordem, até **40 símbolos por fonte** por
+rodada:
+
+1. os papéis das carteiras de todo mundo (`assets`);
+2. os seguidos (`market_follows`) e a lista de estudo dos EUA;
+3. o **universo do mercado**: as ações, units e FIIs do rastreador
+   (`market_screen`, umas 650 linhas), dos mais negociados aos menos.
+
+O primeiro enchimento do universo leva umas 16 horas e gasta umas 650 das 15
+mil chamadas do mês da brapi; depois, cada símbolo só volta à fonte depois de 30
+dias, o que dá umas 22 chamadas por dia. Um ativo novo continua disparando a
+busca do próprio símbolo na hora (B3 na brapi, EUA na FMP). As duas fontes têm
+fila e pausa próprias: o limite de uma não para a outra.
 
 ## De onde vem o logo
 
@@ -38,9 +58,76 @@ A [brapi](https://brapi.dev) (API de dados do mercado brasileiro). Medido em
    Só PETR4, MGLU3, VALE3 e ITUB4 respondem sem token (sandbox, 20 pedidos por
    minuto por IP); o Prumo não usa isso.
 
-Só o que está na B3 (`listed_on_b3`: ações, FIIs, ETFs, BDRs) vai à brapi. Ações
-e REITs dos EUA, cripto de verdade, títulos do Tesouro e renda fixa por valor
-**não** buscam logo: a brapi só cobre a B3.
+Só o que está na B3 (`listed_on_b3`: ações, FIIs, ETFs, BDRs) vai à brapi.
+Ações e REITs dos EUA vão à Financial Modeling Prep (abaixo). Cripto de verdade,
+títulos do Tesouro e renda fixa por valor **não** buscam logo.
+
+## Logo dos EUA: Financial Modeling Prep
+
+`GET https://images.financialmodelingprep.com/symbol/<TICKER>.png`, sem chave,
+sem conta, sem cabeçalho especial. Medido em 09/12/2026 com oito papéis
+conhecidos: `image/png` RGBA de 8 bits, 100×100 ou 250×250, de 0,9 a 31 kB, só
+os blocos `IHDR`, `IDAT`, `IEND` e `bKGD`/`sRGB`; ticker que ela não conhece
+responde `404`. O ticker vai como o Prumo o guarda (`BRK-B`; `BRK.B` também
+responde).
+
+**Por que ela, e não outra** (pesquisa de 09/12/2026):
+
+- **Financial Modeling Prep** (escolhida): não pede conta nem chave (nada de
+  segredo novo), responde pelo ticker e devolve 404 quando não tem. Os termos
+  permitem o uso **pessoal** ("personal capacity") e proíbem redistribuir o
+  dado a terceiros; pedem apagar o cache se o acesso acabar. Não achei exigência
+  de atribuição. O Prumo é uso pessoal de uma pessoa só, mostra o logo só a ela,
+  e o cache é a tabela `asset_icons` (apagável por `delete from asset_icons
+  where source = 'fmp'`).
+- **logo.dev**: permite guardar o logo no próprio servidor em todos os planos,
+  mas exige conta e uma chave secreta (`sk_…`) no servidor
+  (`api.logo.dev/v2/brands/logo?ticker=`), com créditos mensais. **É o caminho
+  se o Prumo abrir para outras pessoas**: aí o uso deixa de ser pessoal.
+- **Parqet/Elbstream**: guardar no próprio servidor pede licença paga; o uso
+  gratuito exige atribuição visível. Descartada.
+
+**Segurança**: o PNG é de terceiro e sai do domínio do Prumo, então nunca é
+repassado como chegou. O servidor confere o tipo (`image/png`) e o tamanho (até
+128 KiB, lido aos poucos) na resposta, e depois **decodifica com limite de
+memória (16 MiB) e escreve de novo** (`domain/icon_png.rs`): só os pixels, em
+RGBA de 8 bits, sem nenhum bloco do arquivo de fora (texto, perfil de cor, dado
+privado, quadros de animação). Recusa o arquivo inteiro (vira "sem logo") o que
+não começa pela assinatura do PNG, não decodifica, tem um lado maior que 1024
+pixels (conferido antes de alocar os pixels) ou passa de 128 KiB depois de
+reescrito. O cliente HTTP não segue redirecionamento, o ticker só vai no caminho
+se estiver no formato do cache (`^[A-Z0-9][A-Z0-9.-]{0,15}$`), e a resposta tem
+os mesmos cabeçalhos do SVG. Os testes usam PNG feito no próprio teste
+(fictício), nunca um logo real.
+
+## Encaixe no círculo (`fit` e `plate`)
+
+O índice `GET /api/v1/icons` diz como a tela encaixa cada logo, decidido **ao
+guardar** (gravado em `asset_icons.fit` e `plate`, nunca recalculado a cada
+pedido; `domain/icon_fit.rs`):
+
+- **`bleed`**: o logo tem fundo próprio e cobre o círculo inteiro.
+  - SVG: o **primeiro elemento que pinta** (fora de `defs`, `clipPath`,
+    gradientes; com tinta, sem opacidade zero) cobre a `viewBox`: retângulo do
+    tamanho dela (canto arredondado conta, porque a moldura redonda não mostra
+    os cantos), caminho ou polígono que é esse retângulo (só retas), ou círculo
+    e elipse centrados que cobrem o círculo inscrito. Com `transform` nele ou
+    num grupo acima, não se arrisca: `inset`. Todo SVG da brapi começa por
+    `<path d="M0 0h56v56H0z">`.
+  - PNG: os **quatro cantos opacos** (alfa ≥ 250).
+- **`inset`**: o logo é transparente e pousa numa placa, com margem. `plate` é
+  a placa: **`light`** para marca escura, **`dark`** para marca clara, pela
+  **luminância relativa média** da marca — dos pixels com alfa ≥ 128 no PNG, das
+  cores de preenchimento reconhecidas no SVG (`#rgb`, `#rrggbb`, `rgb()` e
+  alguns nomes; sem `fill`, preto; gradiente fica de fora). O corte é **0,186**:
+  a luminância em que a placa clara do tema escuro (`#e4e8f1`) e a placa escura
+  (`#1a2034`) dão o mesmo contraste com a marca. Sem marca medida, `light`.
+
+A migração 0066 só acrescenta as colunas (e `framed_etag`, a versão dos bytes
+para a qual o encaixe foi decidido). O logo guardado antes, ou regravado por
+uma réplica antiga durante o deploy, ganha o encaixe na volta seguinte da
+tarefa (até 200 por volta, só leitura e conta); até lá o índice manda o padrão
+do tipo: SVG `bleed`, PNG `inset` com placa clara.
 
 ### Limites do plano gratuito e como o Prumo os respeita
 
@@ -135,6 +222,7 @@ lista, o caminho é rasterizar só esse caso.
 
 ## O que ficou de fora
 
-- Logo de ativo dos EUA: a brapi não cobre; ficam as iniciais.
 - Logo de título do Tesouro e de cripto: ícone próprio (desenhado no front).
 - Revalidação sob demanda: só a rodada de hora em hora (e a busca de ativo novo).
+- Logo de papel dos EUA que não está em carteira nem na lista de estudo: não há
+  universo dos EUA no Prumo; ele entra quando o papel entra na lista.

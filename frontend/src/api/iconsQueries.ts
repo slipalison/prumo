@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { iconsApi } from "./icons";
-import type { IconIndex } from "./iconsTypes";
+import type { IconEntry, IconIndex } from "./iconsTypes";
 
 export const iconKeys = {
   index: ["icons"] as const,
 };
 
-/** Símbolo → versão do logo, só dos que o servidor tem guardados. */
-const byVersion = (index: IconIndex): ReadonlyMap<string, string> =>
-  new Map(index.icons.map((icon) => [icon.symbol, icon.version]));
+/** Símbolo → o logo (versão, encaixe e placa), só dos que o servidor tem guardados. */
+const bySymbol = (index: IconIndex): ReadonlyMap<string, IconEntry> => new Map(index.icons.map((icon) => [icon.symbol, icon]));
 
 /**
  * Quais símbolos têm logo. Uma consulta para a tela toda: o ícone só pede a
@@ -20,7 +19,7 @@ export function useIconIndex() {
   return useQuery({
     queryKey: iconKeys.index,
     queryFn: iconsApi.index,
-    select: byVersion,
+    select: bySymbol,
     staleTime: 60_000,
     retry: false,
   });

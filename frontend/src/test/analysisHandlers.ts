@@ -388,10 +388,12 @@ type State = {
   rules: RuleConfig[];
   /** O que a tela mandou em `PUT /analysis/rules`. */
   saved: ConfigRequest[];
+  /** O rendimento-alvo do Bazin dos EUA (padrão 3% ao ano), que a Análise não mostra. */
+  bazinYieldUs: number;
 };
 
 function fresh(): State {
-  return { analysis: defaultAnalysis(), rules: defaultAnalysisRules(), saved: [] };
+  return { analysis: defaultAnalysis(), rules: defaultAnalysisRules(), saved: [], bazinYieldUs: 3 };
 }
 
 let state = fresh();
@@ -430,7 +432,7 @@ export function recordCeiling(id: string, choice: CeilingChoice | null) {
 }
 
 function config(): AnalysisConfig {
-  return { rules: state.rules, bazin_yield: references().bazin_yield, market: references().market };
+  return { rules: state.rules, bazin_yield: references().bazin_yield, bazin_yield_us: state.bazinYieldUs, market: references().market };
 }
 
 const problem = (detail: string) =>
@@ -446,6 +448,9 @@ function configError(body: ConfigRequest): string | null {
   }
   if (body.bazin_yield !== undefined && (body.bazin_yield <= 0 || body.bazin_yield > 100)) {
     return "bazin_yield: o rendimento-alvo precisa ser maior que 0 e até 100.";
+  }
+  if (body.bazin_yield_us !== undefined && (body.bazin_yield_us <= 0 || body.bazin_yield_us > 100)) {
+    return "bazin_yield_us: o rendimento-alvo precisa ser maior que 0 e até 100.";
   }
   for (const [name, value] of [
     ["brick_premium", body.brick_premium],
@@ -494,6 +499,7 @@ export const analysisHandlers: HttpHandler[] = [
     const error = configError(body);
     if (error !== null) return problem(error);
     applyRuleChanges(body.rules);
+    state.bazinYieldUs = body.bazin_yield_us ?? state.bazinYieldUs;
     const all = references();
     const market = marketWith(all.market, body);
     state.analysis = {

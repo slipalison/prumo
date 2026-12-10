@@ -260,6 +260,16 @@ export function followSymbols(symbols: string[]) {
   for (const symbol of symbols) state.follows.set(symbol, "2026-11-30T12:00:00Z");
 }
 
+/** A linha do universo falso (para o cadastro e as referências da página); `undefined` fora dele. */
+export function marketRowOf(symbol: string): MarketRow | undefined {
+  return state.universe.find((r) => r.symbol === symbol.toUpperCase());
+}
+
+/** Se o papel está na carteira falsa, e com que id (o mesmo de `GET /market/assets/{symbol}`). */
+export function heldAssetId(symbol: string): string | null {
+  return state.held.has(symbol.toUpperCase()) ? `a-${symbol.toLowerCase()}` : null;
+}
+
 const KINDS: Record<Criteria["universe"], MarketKind[]> = { stocks: ["stock", "unit"], funds: ["fund"] };
 
 /**

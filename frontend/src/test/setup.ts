@@ -1,16 +1,18 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { setScope } from "../api/scope";
 import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
+import { resetAssetPage } from "./assetPageHandlers";
 import { resetCompare } from "./compareHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
 import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
+import { VisibleIntersectionObserver } from "./intersection";
 import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
@@ -24,12 +26,27 @@ import { resetTaxDb } from "./taxHandlers";
 // Animação pulada: o teste mede o estado final, não o caminho até ele.
 MotionGlobalConfig.skipAnimations = true;
 
+// O prazo dos `findBy*` e do `waitFor`: 3 s em vez de 1 s. Medido no Aportar
+// ("calcula e mostra o que comprar…", o primeiro teste do arquivo), sem nada
+// evitável no teste nem na tela: uma renderização por tecla (~5 ms), o banco
+// falso responde em 5–15 ms e cada `getByRole` custa menos de 1 ms. O que
+// espera é a primeira montagem do app (GET /portfolio → tela → caixa, aportes
+// e objetivos): 130–170 ms com o arquivo sozinho, 260 ms com a suíte inteira
+// em paralelo, e às vezes estourava o 1 s com a máquina ocupada. No Windows o
+// relógio anda em degraus de 15,6 ms, e cada `setTimeout(0)` do user-event, do
+// React Query e do Testing Library custa um degrau. 3 s é ~11× o pior medido
+// na suíte e fica abaixo dos 5 s do teste no Vitest.
+configure({ asyncUtilTimeout: 3000 });
+
 // O happy-dom não desenha em canvas; o confete é conferido pela chamada.
 vi.mock("canvas-confetti", () => ({ default: vi.fn(() => null) }));
 
 // O happy-dom não fala SSE, e o msw não intercepta `EventSource`: o stream da
 // carteira é este falso, dirigido pelo teste.
 vi.stubGlobal("EventSource", FakeEventSource);
+
+// As seções que montam perto da tela montam logo (test/intersection.ts).
+vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 
@@ -45,6 +62,7 @@ afterEach(() => {
   server.resetHandlers();
   resetDb();
   resetIcons();
+  resetAssetPage();
   resetPanel();
   resetAgenda();
   resetAnalysis();

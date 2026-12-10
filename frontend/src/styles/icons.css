@@ -47,24 +47,69 @@
   --icon-size: 44px;
 }
 
+/* O cabeçalho da Página do ativo: a arte da brapi nasce em 56 × 56 e aparece
+   pixel a pixel; o logo fecha a altura do sobretítulo e do título juntos. */
+.asset-icon--xl {
+  --icon-size: 56px;
+}
+
 .asset-icon__glyph {
   width: 62%;
   height: 62%;
 }
 
-/* O logo cobre o círculo, mas só aparece depois de carregado: sem piscar. */
-.asset-icon__img {
+/* O logo, por cima das iniciais, só aparece depois de carregado: sem piscar.
+   Da rede, entra com um fade curto; já em cache, aparece no primeiro quadro. */
+.asset-icon__logo {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.asset-icon__logo[data-loaded] {
+  opacity: 1;
+}
+
+.asset-icon__logo[data-instant] {
+  transition: none;
+}
+
+/* `bleed`: o fundo é do próprio logo e cobre o círculo inteiro. */
+.asset-icon__img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: var(--surface-strong);
-  opacity: 0;
 }
 
-.asset-icon__img[data-loaded] {
-  opacity: 1;
+/* `inset`: o logo transparente pousa na placa (clara para marca escura, escura
+   para marca branca), com folga: a marca nunca fica sobre o fundo do app. */
+.asset-icon__logo[data-fit="inset"] {
+  background: var(--logo-plate);
+}
+
+.asset-icon__logo[data-fit="inset"][data-plate="dark"] {
+  background: var(--logo-plate-dark);
+}
+
+.asset-icon__logo[data-fit="inset"] .asset-icon__img {
+  box-sizing: border-box;
+  padding: 16%;
+  object-fit: contain;
+}
+
+/* O anel de 1 px, pintado por cima da imagem: desenha o contorno do logo que
+   tem a cor do painel (quase preto no escuro, quase branco no claro). É forma,
+   não exigência de contraste: o nome do ativo está sempre ao lado. */
+.asset-icon__logo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  pointer-events: none;
 }
 
 /* --- Onde o ícone entra nas listas de ativos --- */

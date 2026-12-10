@@ -755,6 +755,17 @@ async fn price_references_follow_the_dividend_history(db: &Database, dir: &tempf
     .await;
     assert_eq!(tuned.status, StatusCode::OK, "{}", tuned.text);
     assert_eq!(tuned.body["bazin_yield"], 8.0);
+    // O Bazin dos EUA não mexido fica no padrão; mexido, só ele muda.
+    assert_eq!(tuned.body["bazin_yield_us"], 3.0);
+    let us = put(
+        &app.router,
+        "/api/v1/analysis/rules",
+        json!({ "bazin_yield_us": 3.5 }),
+    )
+    .await;
+    assert_eq!(us.status, StatusCode::OK, "{}", us.text);
+    assert_eq!(us.body["bazin_yield_us"], 3.5);
+    assert_eq!(us.body["bazin_yield"], 8.0);
     assert_eq!(tuned.body["market"]["brick_premium"], 3.0);
     assert_eq!(tuned.body["market"]["paper_premium"], 1.0);
     close(&tuned.body["market"]["brick_target"], 10.12);
@@ -892,6 +903,9 @@ async fn configuration_is_validated_shared_with_health_and_owned(
         ),
         (json!({ "bazin_yield": 0 }), "validation_failed"),
         (json!({ "bazin_yield": 120 }), "validation_failed"),
+        (json!({ "bazin_yield_us": 0 }), "validation_failed"),
+        (json!({ "bazin_yield_us": 100.5 }), "validation_failed"),
+        (json!({ "bazin_yield_us": 3.333 }), "validation_failed"),
         (json!({}), "validation_failed"),
         (
             json!({ "rules": { "nota_final": { "enabled": true } } }),

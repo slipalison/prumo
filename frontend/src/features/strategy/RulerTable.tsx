@@ -1,4 +1,5 @@
 import type { Candidate, CandidatesPage, RulerFilter } from "../../api/basketTypes";
+import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, StatusPill, type DataColumn, type Status } from "../../components/DataTable";
 import { IconAlert, IconInfo } from "../../components/icons";
 import { Term } from "../../components/Term";
@@ -30,6 +31,7 @@ function AssetCell({ row, filter }: Readonly<{ row: Candidate; filter: RulerFilt
   const notPaying = notPayingMark(row);
   return (
     <span className="ruler-asset">
+      <AssetIcon symbol={row.symbol} name={row.name} assetClass={row.asset_class} size="sm" />
       <a className="ruler-asset__symbol" href={`#/${assetPath(row.symbol)}`}>
         {row.symbol}
       </a>

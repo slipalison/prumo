@@ -10,7 +10,7 @@ import { useToast } from "../../components/toastContext";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../components/CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { BalanceText } from "./MonthsPanel";
 import { IncomeReport } from "./IncomeReport";

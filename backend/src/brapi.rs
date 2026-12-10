@@ -42,22 +42,22 @@ const OWN_MARK: &str = "BRAPI";
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum LogoError {
-    /// A brapi não conhece o ticker ou não tem logo dele.
-    #[error("a brapi nao tem logo para o simbolo")]
+    /// A fonte não conhece o ticker ou não tem logo dele.
+    #[error("a fonte nao tem logo para o simbolo")]
     NotFound,
     /// 429: cota do mês ou pedido simultâneo; espere.
-    #[error("a brapi pediu para esperar {0:?}")]
+    #[error("a fonte pediu para esperar {0:?}")]
     RateLimited(Duration),
     /// 401: token ausente ou inválido.
-    #[error("a brapi recusou o token")]
+    #[error("a fonte recusou a credencial")]
     Unauthorized,
     /// 403: o plano não inclui o recurso.
-    #[error("o plano da brapi nao inclui o recurso")]
+    #[error("o plano da fonte nao inclui o recurso")]
     Forbidden,
     /// O arquivo do logo não serve (host de fora, tipo errado, grande demais).
     #[error("logo recusado: {0}")]
     Rejected(String),
-    #[error("brapi indisponivel: {0}")]
+    #[error("fonte de logos indisponivel: {0}")]
     Unavailable(String),
 }
 
@@ -230,12 +230,15 @@ impl BrapiLogos {
 }
 
 /// O erro de rede sem a URL (a do logo e a da API não vão para log).
-fn network(error: reqwest::Error) -> LogoError {
+pub(crate) fn network(error: reqwest::Error) -> LogoError {
     LogoError::Unavailable(error.without_url().to_string())
 }
 
 /// Lê o corpo até `max` bytes; passou disso, recusa sem terminar de baixar.
-async fn read_limited(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, LogoError> {
+pub(crate) async fn read_limited(
+    mut response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, LogoError> {
     if response.content_length().is_some_and(|n| n > max as u64) {
         return Err(LogoError::Rejected("corpo grande demais".to_owned()));
     }

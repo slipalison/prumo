@@ -330,6 +330,22 @@
   }
 }
 
+/* Com o logo (24 px, o tamanho de lista): ele ocupa as duas linhas, centrado
+   entre o ticker e o nome, e o texto encosta na mesma linha vertical. */
+.market-asset--icon {
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: center;
+}
+
+.market-asset--icon > .asset-icon {
+  grid-row: 1 / span 2;
+}
+
+.market-asset--icon > :not(.asset-icon) {
+  grid-column: 2;
+}
+
 .market-asset__symbol {
   color: var(--text);
   font-weight: 700;
