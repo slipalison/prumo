@@ -38,7 +38,7 @@ export function DividendWindows({ windows, average, unit, amount, hidden }: Read
   const label = `Dividendos por ação em cada 12 meses. ${spoken.join("; ")}${tail}.`;
   const averageStyle = { ["--y" as string]: average === null ? 0 : average / top } as CSSProperties;
   return (
-    <figure className="div-bars" role="img" aria-label={label}>
+    <div className="div-bars" role="img" aria-label={label}>
       {average !== null && <span className="div-bars__avg chart-fade" style={{ ...averageStyle, ...staggerIndex(ordered.length) }} aria-hidden="true" />}
       {ordered.map((w, index) => {
         const empty = w.amount === null;
@@ -77,6 +77,6 @@ export function DividendWindows({ windows, average, unit, amount, hidden }: Read
       <figcaption className="div-bars__legend" aria-hidden="true">
         Cada barra: 12 meses até o mês indicado, em {unit} por ação.
       </figcaption>
-    </figure>
+    </div>
   );
 }

@@ -161,11 +161,11 @@ fn plain(text: &str) -> String {
         .to_uppercase()
         .chars()
         .map(|c| match c {
-            'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'A',
-            'É' | 'Ê' | 'È' => 'E',
-            'Í' | 'Ì' => 'I',
-            'Ó' | 'Ô' | 'Õ' | 'Ò' => 'O',
-            'Ú' | 'Ü' | 'Ù' => 'U',
+            'À'..='Ä' => 'A',
+            'È'..='Ë' => 'E',
+            'Ì'..='Ï' => 'I',
+            'Ò'..='Ö' => 'O',
+            'Ù'..='Ü' => 'U',
             'Ç' => 'C',
             '-' | '_' => ' ',
             other => other,
@@ -359,7 +359,7 @@ pub fn website(raw: &str) -> Option<String> {
 /// pontuação); outro tamanho, `None`.
 pub fn cnpj(raw: &str) -> Option<String> {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
-    if digits.len() != 14 || raw.chars().any(|c| c.is_alphabetic()) {
+    if digits.len() != 14 || raw.chars().any(char::is_alphabetic) {
         return None;
     }
     Some(format!(

@@ -64,6 +64,43 @@ type PremiumKey = "brickPremium" | "paperPremium";
 /** O rendimento-alvo padrão do Bazin dos EUA (o mesmo do servidor). */
 const DEFAULT_BAZIN_YIELD_US = 3;
 
+/** Um número do rascunho que mudou e é válido; senão `undefined`. */
+function changedNumber(now: string, before: string): number | undefined {
+  const value = parseDecimal(now);
+  return now !== before && value !== null ? value : undefined;
+}
+
+/** As regras que mudaram em relação ao que está salvo (ligar/desligar e o limite). */
+function ruleChanges(rules: readonly RuleConfig[], draft: Draft, saved: Draft): NonNullable<ConfigRequest["rules"]> {
+  const changed: NonNullable<ConfigRequest["rules"]> = {};
+  for (const rule of rules) {
+    const now = draft.rules[rule.rule];
+    const before = saved.rules[rule.rule];
+    const change: RuleChange = {};
+    if (now.enabled !== before.enabled) change.enabled = now.enabled;
+    const threshold = rule.default_threshold === null ? undefined : changedNumber(now.threshold, before.threshold);
+    if (threshold !== undefined) change.threshold = threshold;
+    if (Object.keys(change).length > 0) changed[rule.rule] = change;
+  }
+  return changed;
+}
+
+/** O corpo do PUT: só o que mudou e está válido. */
+function changesOf(rules: readonly RuleConfig[], draft: Draft, saved: Draft): ConfigRequest {
+  const body: ConfigRequest = {};
+  const changedRules = ruleChanges(rules, draft, saved);
+  if (Object.keys(changedRules).length > 0) body.rules = changedRules;
+  const bazin = changedNumber(draft.bazinYield, saved.bazinYield);
+  if (bazin !== undefined) body.bazin_yield = bazin;
+  const bazinUs = changedNumber(draft.bazinYieldUs, saved.bazinYieldUs);
+  if (bazinUs !== undefined) body.bazin_yield_us = bazinUs;
+  const brick = changedNumber(draft.brickPremium, saved.brickPremium);
+  if (brick !== undefined) body.brick_premium = brick;
+  const paper = changedNumber(draft.paperPremium, saved.paperPremium);
+  if (paper !== undefined) body.paper_premium = paper;
+  return body;
+}
+
 /** O painel das referências: a Página do ativo leva para cá (`?secao=referencias-de-preco`). */
 const REFERENCES_PANEL_ID = "referencias-de-preco";
 
@@ -156,29 +193,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     return found;
   }, [config, draft]);
 
-  const changes = useMemo(() => {
-    const body: ConfigRequest = {};
-    const rules: NonNullable<ConfigRequest["rules"]> = {};
-    for (const rule of config.rules) {
-      const now = draft.rules[rule.rule];
-      const before = saved.rules[rule.rule];
-      const change: RuleChange = {};
-      if (now.enabled !== before.enabled) change.enabled = now.enabled;
-      const value = parseDecimal(now.threshold);
-      if (rule.default_threshold !== null && now.threshold !== before.threshold && value !== null) change.threshold = value;
-      if (Object.keys(change).length > 0) rules[rule.rule] = change;
-    }
-    if (Object.keys(rules).length > 0) body.rules = rules;
-    const bazin = parseDecimal(draft.bazinYield);
-    if (draft.bazinYield !== saved.bazinYield && bazin !== null) body.bazin_yield = bazin;
-    const bazinUs = parseDecimal(draft.bazinYieldUs);
-    if (draft.bazinYieldUs !== saved.bazinYieldUs && bazinUs !== null) body.bazin_yield_us = bazinUs;
-    const brick = parseDecimal(draft.brickPremium);
-    if (draft.brickPremium !== saved.brickPremium && brick !== null) body.brick_premium = brick;
-    const paper = parseDecimal(draft.paperPremium);
-    if (draft.paperPremium !== saved.paperPremium && paper !== null) body.paper_premium = paper;
-    return body;
-  }, [config, draft, saved]);
+  const changes = useMemo(() => changesOf(config.rules, draft, saved), [config, draft, saved]);
 
   const changeCount = countChanges(changes);
   const invalidCount = Object.keys(errors).length;

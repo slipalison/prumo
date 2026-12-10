@@ -334,9 +334,9 @@ function MarketReady({ symbol, profile }: Readonly<{ symbol: string; profile: Ma
 function MarketPending({ symbol, company }: Readonly<{ symbol: string; company: CompanyProfile | null }>) {
   return (
     <>
-      <p className="asset-facts__status" role="status">
+      <output className="asset-facts__status">
         {pendingText(symbol)}
-      </p>
+      </output>
       {company ? <CompanyFacts company={company} /> : <FactsSkeleton label={`Buscando o cadastro de ${symbol}`} />}
     </>
   );
@@ -369,9 +369,9 @@ export function UsProfilePanel({ symbol }: Readonly<{ symbol: string }>) {
       {stage === "loading" && <FactsSkeleton label={`Carregando o cadastro de ${symbol}`} />}
       {stage === "pending" && (
         <>
-          <p className="asset-facts__status" role="status">
+          <output className="asset-facts__status">
             {usPendingText(symbol)}
-          </p>
+          </output>
           <FactsSkeleton label={`Buscando o cadastro de ${symbol}`} />
         </>
       )}
@@ -380,9 +380,9 @@ export function UsProfilePanel({ symbol }: Readonly<{ symbol: string }>) {
       {stage === "ready" && profile && (
         <>
           {profile.sec_disabled && (
-            <p className="asset-facts__status" role="status">
+            <output className="asset-facts__status">
               {SEC_DISABLED_TEXT}
-            </p>
+            </output>
           )}
           {company && <UsCompanyFacts company={company} />}
           <Sources text={usSourcesText(profile)} />

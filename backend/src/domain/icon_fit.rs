@@ -290,82 +290,111 @@ fn view_box(attrs: &[(String, String)]) -> Option<ViewBox> {
 /// `H`, `V`, `Z`, absolutos ou relativos). `None` com curva, arco ou outro
 /// comando: aí o contorno não é tratado como retângulo.
 fn path_vertices(d: &str) -> Option<Vec<(f64, f64)>> {
-    let mut tokens: Vec<Result<char, f64>> = Vec::new();
-    let mut number = String::new();
-    let flush = |number: &mut String, tokens: &mut Vec<Result<char, f64>>| -> Option<()> {
-        if !number.is_empty() {
-            tokens.push(Err(number.parse::<f64>().ok()?));
-            number.clear();
-        }
-        Some(())
-    };
-    for c in d.chars() {
-        let starts_new =
-            (c == '-' || c == '+') && !number.is_empty() && !number.ends_with(['e', 'E']);
-        if c.is_ascii_digit() || (c == '.' && !number.contains('.')) || c == 'e' || c == 'E' {
-            if (c == 'e' || c == 'E') && number.is_empty() {
-                return None;
-            }
-            number.push(c);
-        } else if c == '.' {
-            flush(&mut number, &mut tokens)?;
-            number.push(c);
-        } else if c == '-' || c == '+' {
-            if starts_new {
-                flush(&mut number, &mut tokens)?;
-            }
-            number.push(c);
-        } else if c.is_ascii_alphabetic() {
-            flush(&mut number, &mut tokens)?;
-            tokens.push(Ok(c));
+    first_contour(&path_tokens(d)?)
+}
+
+/// Uma peça do `d`: a letra de um comando ou um número.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PathToken {
+    Command(char),
+    Number(f64),
+}
+
+/// O que fazer com um caractere diante do número que está sendo lido.
+enum Step {
+    /// O caractere continua o número.
+    Push,
+    /// O número acaba aqui e o caractere começa outro.
+    FlushThenPush,
+    /// O número acaba e vem um comando.
+    Command,
+    /// Separador (espaço, vírgula): só fecha o número.
+    Separator,
+    /// Expoente sem mantissa: o `d` está malformado.
+    Invalid,
+}
+
+fn number_step(number: &str, c: char) -> Step {
+    if c == 'e' || c == 'E' {
+        return if number.is_empty() {
+            Step::Invalid
         } else {
-            flush(&mut number, &mut tokens)?;
+            Step::Push
+        };
+    }
+    if c.is_ascii_digit() || (c == '.' && !number.contains('.')) {
+        return Step::Push;
+    }
+    if c == '.' {
+        return Step::FlushThenPush;
+    }
+    if c == '-' || c == '+' {
+        // O sinal começa outro número, salvo logo depois do expoente.
+        let starts_new = !number.is_empty() && !number.ends_with(['e', 'E']);
+        return if starts_new {
+            Step::FlushThenPush
+        } else {
+            Step::Push
+        };
+    }
+    if c.is_ascii_alphabetic() {
+        Step::Command
+    } else {
+        Step::Separator
+    }
+}
+
+fn flush_number(number: &mut String, tokens: &mut Vec<PathToken>) -> Option<()> {
+    if !number.is_empty() {
+        tokens.push(PathToken::Number(number.parse::<f64>().ok()?));
+        number.clear();
+    }
+    Some(())
+}
+
+/// Os comandos e os números do `d`, na ordem; `None` com número malformado.
+fn path_tokens(d: &str) -> Option<Vec<PathToken>> {
+    let mut tokens = Vec::new();
+    let mut number = String::new();
+    for c in d.chars() {
+        match number_step(&number, c) {
+            Step::Push => number.push(c),
+            Step::FlushThenPush => {
+                flush_number(&mut number, &mut tokens)?;
+                number.push(c);
+            }
+            Step::Command => {
+                flush_number(&mut number, &mut tokens)?;
+                tokens.push(PathToken::Command(c));
+            }
+            Step::Separator => flush_number(&mut number, &mut tokens)?,
+            Step::Invalid => return None,
         }
     }
-    flush(&mut number, &mut tokens)?;
+    flush_number(&mut number, &mut tokens)?;
+    Some(tokens)
+}
 
+/// Anda os comandos até o fim do primeiro contorno (`Z` ou um novo `M`).
+fn first_contour(tokens: &[PathToken]) -> Option<Vec<(f64, f64)>> {
     let mut points = Vec::new();
-    let (mut x, mut y) = (0.0_f64, 0.0_f64);
+    let mut at = (0.0_f64, 0.0_f64);
     let mut command = ' ';
     let mut i = 0;
-    let next = |i: &mut usize| -> Option<f64> {
-        match tokens.get(*i) {
-            Some(Err(n)) => {
-                *i += 1;
-                Some(*n)
-            }
-            _ => None,
-        }
-    };
     while i < tokens.len() {
-        if let Ok(c) = tokens[i] {
-            if c == 'Z' || c == 'z' {
-                return Some(points);
-            }
-            if (c == 'M' || c == 'm') && !points.is_empty() {
-                // Começou outro contorno: o primeiro acabou.
+        if let PathToken::Command(c) = tokens[i] {
+            let closes = c == 'Z' || c == 'z';
+            // Começou outro contorno: o primeiro acabou.
+            let starts_another = (c == 'M' || c == 'm') && !points.is_empty();
+            if closes || starts_another {
                 return Some(points);
             }
             command = c;
             i += 1;
             continue;
         }
-        match command {
-            'M' | 'L' => {
-                x = next(&mut i)?;
-                y = next(&mut i)?;
-            }
-            'm' | 'l' => {
-                x += next(&mut i)?;
-                y += next(&mut i)?;
-            }
-            'H' => x = next(&mut i)?,
-            'h' => x += next(&mut i)?,
-            'V' => y = next(&mut i)?,
-            'v' => y += next(&mut i)?,
-            _ => return None,
-        }
-        points.push((x, y));
+        at = line_to(command, at, tokens, &mut i)?;
+        points.push(at);
         // Depois do primeiro par, `M` vira `L` (e `m`, `l`).
         command = match command {
             'M' => 'L',
@@ -374,6 +403,32 @@ fn path_vertices(d: &str) -> Option<Vec<(f64, f64)>> {
         };
     }
     Some(points)
+}
+
+/// O ponto seguinte do comando de reta atual, lendo os números a partir de
+/// `i`; `None` com comando que não é reta ou número faltando.
+fn line_to(
+    command: char,
+    (x, y): (f64, f64),
+    tokens: &[PathToken],
+    i: &mut usize,
+) -> Option<(f64, f64)> {
+    let mut next = || match tokens.get(*i) {
+        Some(PathToken::Number(n)) => {
+            *i += 1;
+            Some(*n)
+        }
+        _ => None,
+    };
+    Some(match command {
+        'M' | 'L' => (next()?, next()?),
+        'm' | 'l' => (x + next()?, y + next()?),
+        'H' => (next()?, y),
+        'h' => (x + next()?, y),
+        'V' => (x, next()?),
+        'v' => (x, y + next()?),
+        _ => return None,
+    })
 }
 
 /// Os vértices formam um retângulo alinhado aos eixos que cobre a `viewBox`:
