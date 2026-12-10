@@ -2,15 +2,23 @@
 
 O Prumo tem um servidor [MCP](https://modelcontextprotocol.io) em `/mcp`: um
 assistente de IA da própria pessoa (Claude, ChatGPT, um agente de linha de
-comando) lê os ativos que ela segue, lê o questionário de cada um e responde as
-perguntas por ela, com nota curta do motivo. Toda resposta fica no histórico do
-Prumo e se desfaz. O que a tela mostra e controla está em
+comando) lê a carteira dela (posições, preço médio, valores, aportes,
+proventos e IR), busca ativos, usa o Rastreador, lê o questionário de cada
+ativo e, com a confirmação da pessoa, responde perguntas, segue e deixa de
+seguir, adiciona um ativo à carteira e escolhe o teto. Toda escrita fica no
+histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
 [api.md](api.md#respostas-do-questionário-estudo-histórico-e-desfazer)
 (respostas de estudo, histórico e Desfazer).
 
-**Nada da carteira sai pelo MCP**: nem quantidade, nem valor, nem total, nem
-lançamento. O assistente não apaga ativo, não edita pergunta e não vê notícia.
+**Um interruptor só.** O acesso da pessoa (Ajustes › Assistentes de IA, nasce
+desligado) liga tudo o que o MCP oferece; não há permissão por grupo.
+
+**O que fica fora**: registrar compra, venda, aporte ou provento; tirar ativo
+da carteira (só o desfazer de uma adição feita por assistente); editar dado do
+IR; criar ou editar pergunta; apagar histórico; notícia. Nenhum documento sai
+pelo MCP: nem CPF, nem CNPJ, nem conta de corretora, nem e-mail; o titular do
+IR aparece só pelo nome que a pessoa deu.
 
 ## Arquitetura do acesso
 
@@ -106,17 +114,41 @@ O nome é texto do assistente: entra cortado em 100 caracteres, numa linha.
 ## Ferramentas
 
 Nomes em inglês, descrições em português. As de leitura têm
-`readOnlyHint: true`. "Ativo permitido" é um ativo seguido (B3), da lista de
-estudo (EUA) ou de alguma carteira da pessoa; outro é recusado. `market` é
-`b3` ou `us`; sem ele, código no formato da B3 é da B3 e o resto, dos EUA.
+`readOnlyHint: true`; as escritas, `readOnlyHint: false`, e só
+`unfollow_asset` e `set_ceiling` têm `destructiveHint: true` (desfazem uma
+escolha da pessoa). `market` é `b3` ou `us`; sem ele, código no formato da B3 é
+da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
+o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
+ativas juntas, como "Todas" no app. Dinheiro e quantidade saem como número
+JSON, como no resto da API (a não ser o `after` da adição no histórico, abaixo).
+
+### Leitura
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
-| `list_followed_assets` (leitura) | nada | `assets`: símbolo, mercado, nome, `in_portfolio`, questionário, andamento (`total`, `answered`, `mine`, `by_data`, `unanswered`, `yes`, `no`) e a última resposta (origem e hora). Sem quantidade nem valor. |
-| `get_asset_profile` (leitura) | `symbol`, `market?` | Nome, classe, tipo, questionário; na B3, emissor, setor, subsetor, segmento, preço e data do fechamento, recuperação judicial e os indicadores do rastreador. Sem notícia. |
-| `get_questionnaire` (leitura) | `symbol`, `market?` | Cada pergunta: `question_id`, ordem, texto, regra ligada, resposta do dado (`yes`/`no`/`null`, evidência, quando calculou), resposta da pessoa (`yes`/`no`, origem `app`/`mcp`, cliente, nota, hora) e a que vale; o andamento, `score_so_far`, `full_score_range`, `answers_go_to` (`study` ou `portfolio`) e o link da página. |
-| `answer_questions` (escrita) | `symbol`, `market?`, `answers`: 1 a 50 de `{ question_id, answer: yes\|no\|clear, note? }` | `changed`, `batch_id` (o lote), `saved_to` e uma frase com como desfazer. |
-| `undo_last_batch` (escrita) | nada | Desfaz o lote de respostas mais novo de assistente ainda não desfeito: `undone`, `skipped`, `undo_batch_id` e o lote desfeito. |
+| `list_followed_assets` | nada | `assets`: símbolo, mercado, nome, `in_portfolio`, questionário, andamento (`total`, `answered`, `mine`, `by_data`, `unanswered`, `yes`, `no`) e a última resposta (origem e hora). |
+| `get_asset_profile` | `symbol`, `market?` | Qualquer ativo do universo público (ação ou FII do rastreador da B3, ou um código dos EUA): nome, classe, tipo, questionário, `followed`, `in_portfolio`; na B3, emissor, setor, subsetor, segmento, preço e data do fechamento, recuperação judicial e os indicadores do rastreador. Fora do universo da B3: `refused_not_found`. |
+| `get_questionnaire` | `symbol`, `market?` | Só ativo permitido (seguido, da lista de estudo ou da carteira). Cada pergunta: `question_id`, ordem, texto, regra ligada, resposta do dado (`yes`/`no`/`null`, evidência, quando calculou), resposta da pessoa (`yes`/`no`, origem `app`/`mcp`, cliente, nota, hora) e a que vale; o andamento, `score_so_far`, `full_score_range`, `answers_go_to` (`study` ou `portfolio`) e o link da página. |
+| `get_portfolio` | `portfolio?` | `portfolios` (id, nome), `scope`, `classes` (valor, % atual, meta, diferença, quantos ativos), `positions` (símbolo, mercado, nome, classe, quantidade, preço médio, custo, preço, moeda da cotação, valor (tudo em reais), `weight_percent` na carteira, % da classe e meta, ganho não realizado, rentabilidade, nota e teto: método, valor de hoje ou motivo de não haver; em "Todas", a parte de cada carteira) e `totals` (valor, custo conhecido, ganho não realizado e realizado, proventos recebidos, lucro total). Em "Todas", a meta por classe é zero, como no app. |
+| `list_contributions` | `portfolio?`, `limit?` (padrão 30, até 200) | Os aportes, do mais novo: data, carteira, valor, investido, caixa usado e os itens (símbolo, nome, quantidade, preço, valor); `more` diz se há mais. |
+| `get_income` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD), `symbol?` | Os proventos da janela por data de pagamento (padrão: os últimos 12 meses até hoje; até 500, com `truncated`): pagamento, data ex, símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido, situação. Os totais: da janela (líquido e bruto, sem amortização), de 12 meses e dos 12 anteriores, média mensal, a receber, por pagador e a estimativa mensal — os mesmos da Renda do app. |
+| `get_taxes` | `year?`, `portfolio?` | O IR do titular (o da carteira pedida; sem ela, o da pessoa): por mês, vendas, isenção, ganho ou prejuízo por tipo, ganho de capital, IR retido e DARFs (código, valor, vencimento, pago); prejuízo a compensar e DARF abaixo do mínimo em 31/12; `unpaid_darfs`; o resumo do exterior do ano (ou o motivo de não haver). |
+| `search_assets` | `query` (1 a 40 caracteres) | A busca da Página do ativo, até 20: símbolo, nome, bolsa, mercado, classe sugerida, `listed_on_b3`, `treasury`, `followed`, `in_portfolio`. `openWorldHint: true` (consulta o provedor de cotações). |
+| `screen_assets` | `universe` (`stocks`\|`funds`), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?`, `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela: `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, indicadores, recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa) e as facetas. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem. |
+
+### Escrita
+
+Antes de qualquer escrita, o assistente diz à pessoa o que vai mudar e espera
+a confirmação dela (está nas instruções que ele lê ao conectar).
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `answer_questions` | `symbol`, `market?`, `answers`: 1 a 50 de `{ question_id, answer: yes\|no\|clear, note? }` | `changed`, `batch_id` (o lote), `saved_to` e uma frase com como desfazer. |
+| `undo_last_batch` | nada | Desfaz a mudança mais nova de assistente ainda não desfeita, de qualquer tipo. Lote de respostas: `kind: "answers"`, `undone`, `skipped`, `undo_batch_id` e o lote. Ação: `kind: "change"`, `undone` (0 ou 1), `skipped`, `reason` e `change` (como a tela lê, abaixo). |
+| `follow_asset` | `symbol`, `market?`, `asset_class?` (EUA: `intl_stocks`, padrão, ou `us_reits`) | B3: entra nos seguidos (até 200; só ação ou FII do universo). EUA: entra na lista de estudo (até 100). Já seguido: `changed: false`, sem registro (nem troca de classe). `change_id` quando mudou. |
+| `unfollow_asset` | `symbol`, `market?` | Sai dos seguidos ou da lista de estudo. Não seguido: `changed: false`. O que é da carteira fica. |
+| `add_to_portfolio` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `quantity?`, `average_price?`, `ceiling?`, `bring_study_answers?` (padrão: sim) | A validação de `POST /assets` (a mesma função), com as buscas de proventos, logo e fundamentos. Sem compra: só o saldo inicial. Classe: a pedida; sem ela, a do rastreador (B3) ou da lista de estudo (EUA, padrão `intl_stocks`). `portfolio` é obrigatório com mais de uma carteira ativa (recusa com os nomes); já na carteira: `refused_duplicate`. Renda fixa por valor e Tesouro: `refused_out_of_scope` ("adicione pelo app"). Devolve classe, carteira, quantidade, preço médio, teto de hoje e `answers_copied`. |
+| `set_ceiling` | `symbol`, `market?`, `portfolio?`, `ceiling: { method: none\|manual\|bazin\|graham\|combined\|nav\|fund_yield, value? }` | Num ativo da carteira, com a validação do teto da tela. Em mais de uma carteira sem `portfolio`: recusa com os nomes. O mesmo teto: `changed: false`. Devolve `before`, `after` e o teto de hoje (`today`). |
 
 - **Uma chamada de `answer_questions` é um lote.** Pergunta repetida, resposta
   fora de `yes`/`no`/`clear`, nota com mais de 280 caracteres ou pergunta de
@@ -126,11 +158,40 @@ estudo (EUA) ou de alguma carteira da pessoa; outro é recusado. `market` é
   por mercado e símbolo). Num ativo de carteira, grava nas respostas do ativo
   (muda a nota do aporte); com o mesmo símbolo em mais de uma carteira, em todas
   que têm a pergunta, no mesmo lote.
-- **Desfazer** volta cada resposta ao que era antes, menos a que a pessoa mudou
-  depois (fica como está e conta em `skipped`). Na tela, o mesmo lote se desfaz
-  pela Página do ativo e por Ajustes.
-- **Texto de fora** (nome da empresa, setor) vai curto (até 120 caracteres) e
-  numa linha. O texto das perguntas é da própria pessoa.
+- **A recusa de uma regra da tela** (quantidade quebrada, teto que não cabe na
+  classe) volta como `refused_invalid` com o detalhe da API, que vem sem
+  acento.
+- **Texto de fora** (nome e descrição de empresa, setor, resultado de busca)
+  vai curto (até 120 caracteres) e numa linha, e as instruções dizem ao
+  assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
+  própria pessoa.
+
+## Desfazer
+
+Toda escrita aceita que mudou alguma coisa fica no histórico: as respostas em
+`answer_events` (um lote por chamada) e as ações (seguir, deixar de seguir,
+adicionar, teto) em `assistant_changes` (migração 0073), com o cliente, a hora,
+o antes e o depois. A regra é a mesma das respostas: o desfazer nunca passa por
+cima do que a pessoa mudou depois.
+
+- **Respostas:** cada uma volta ao que era antes, menos a que a pessoa mudou
+  depois (fica como está e conta em `skipped`). Na tela, o lote se desfaz pela
+  Página do ativo e por Ajustes.
+- **Seguir** → deixa de seguir, se ainda segue.
+- **Deixar de seguir** → volta a seguir (nos EUA, com a mesma classe), se não
+  voltou a seguir e há lugar (senão, `limit`).
+- **Adicionar** → tira o ativo da carteira (as respostas voltam ao estudo), só
+  se ele ainda existe e não tem lançamento além do saldo inicial, nem aporte,
+  nem provento; senão, `has_records`.
+- **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
+  escolheu; senão, `changed_later`.
+- **Já desfeita** → nada (`already_undone`).
+
+Pela tela, `POST /assistants/changes/{id}/undo` desfaz uma ação qualquer
+([api.md](api.md#assistentes-de-ia-mcp)); pelo assistente, `undo_last_batch`
+desfaz a mais nova ainda não desfeita, comparando o lote de respostas mais
+novo com a ação mais nova. Uma mudança que a regra pula continua aberta: o
+`undo_last_batch` seguinte a encontra de novo e diz por que não desfaz.
 
 ## Travas
 
@@ -143,12 +204,22 @@ Em toda chamada de ferramenta, nesta ordem:
 2. **Cliente bloqueado** (`refused_blocked`): só ele.
 3. **Limite de escritas** (`refused_rate_limit`): `MCP_WRITES_PER_MINUTE`
    escritas aceitas no último minuto, contadas no banco (valem as duas
-   réplicas). Leitura não conta.
+   réplicas). Escritas são `answer_questions`, `undo_last_batch`,
+   `follow_asset`, `unfollow_asset`, `add_to_portfolio` e `set_ceiling`.
+   Leitura não conta.
 
 A recusa volta como erro da ferramenta (`isError: true`), com a frase em
-português para o assistente repassar. Toda chamada fica registrada (ferramenta,
-ativo, resultado, quantas respostas), por 90 dias, e aparece na Atividade dos
-Ajustes; as respostas e o histórico delas ficam para sempre.
+português para o assistente repassar. Os motivos no registro: os das travas,
+`refused_not_followed` (questionário de ativo não permitido),
+`refused_not_found` (fora do universo, carteira ou filtro guardado que não
+existe), `refused_not_held` (teto de ativo fora da carteira),
+`refused_ambiguous` (falta dizer a carteira), `refused_duplicate` (já na
+carteira), `refused_limit` (seguidos ou lista de estudo cheios),
+`refused_out_of_scope` (renda fixa por valor e Tesouro), `refused_invalid`
+(argumento ou regra da tela) e `failed`. Toda chamada fica registrada
+(ferramenta, ativo, resultado, quantas mudanças), por 90 dias, e aparece na
+Atividade dos Ajustes; as respostas, as ações e o histórico delas ficam para
+sempre.
 
 ## Como conectar
 
@@ -170,13 +241,31 @@ sozinho, então só sirva-o a quem pode agir como ela.
 
 ## O que os testes provam
 
-`backend/tests/mcp.rs`, com Postgres de verdade e um JWKS falso: sem
-configuração, `404 mcp_disabled`; o token do site é recusado no `/mcp` e o do
-MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é recusado; o catálogo
-tem as cinco ferramentas com a leitura marcada; o interruptor desligado, o
-cliente bloqueado e o limite de escritas recusam com o motivo registrado; o
-lote do assistente aparece na página com origem, cliente e nota; o desfazer do
-lote pula a resposta que a pessoa mudou depois; num ativo de carteira, a
-resposta vai para a carteira. `backend/tests/study_answers.rs` cobre as rotas
+`backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
+fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
+`/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
+recusado; o catálogo tem as quinze ferramentas na ordem, com a leitura marcada e
+só deixar de seguir e escolher teto como destrutivas; o interruptor desligado
+recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
+recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
+o lote do assistente aparece na página com origem, cliente e nota; o desfazer
+do lote pula a resposta que a pessoa mudou depois; num ativo de carteira, a
+resposta vai para a carteira. Leituras: a posição com quantidade, preço,
+valor, peso e teto; o aporte com os itens; o provento com o filtro por símbolo
+e os totais; o IR com o titular e sem CPF, CNPJ, documento nem e-mail; a busca
+e o Rastreador com as marcas de seguido e na carteira, e com um filtro
+guardado; o perfil de um papel que a pessoa não segue, enquanto o questionário
+dele continua recusado. Ações: seguir de novo não registra; o histórico da tela
+(`view=changes`, contagem e a lista por ativo) mostra cada ação;
+`undo_last_batch` desfaz o seguir; deixar de seguir nos EUA desfeito pela tela
+volta com a mesma classe, e de novo diz `already_undone`; adicionar com saldo
+inicial e teto, recusar a repetição e o Tesouro; o teto que a pessoa mudou
+depois pula com `changed_later`; o teto ainda igual volta ao de antes; a
+adição com compra depois pula com `has_records`, e a sem lançamento sai da
+carteira; com duas carteiras, adicionar e escolher teto pedem a carteira pelo
+nome. Os testes de unidade cobrem as regras puras do desfazer
+(`domain::assistant_changes`), a leitura da carteira pedida, o mercado pelo
+símbolo, a janela dos proventos, os critérios com filtro guardado e a classe
+pedida para cada mercado. `backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver
 as respostas ao entrar e sair da carteira).

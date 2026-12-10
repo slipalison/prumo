@@ -1,6 +1,7 @@
 //! Um handler por rota. Validação aqui; regra de negócio em `service` e `domain`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -29,8 +30,13 @@ use crate::domain::ledger::{check_for_unit, Kind};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::treasury::Bond;
 use crate::error::{ApiError, ApiResult};
-use crate::service;
-use crate::store::{AssetPatch, NewAsset, NewContributionItem, OpeningCost, StoreError};
+use crate::fundamentals::FundamentalsService;
+use crate::icons::IconService;
+use crate::income::IncomeService;
+use crate::quotes::QuoteProvider;
+use crate::service::{self, QuoteService};
+use crate::store::answers::EventMeta;
+use crate::store::{AssetPatch, NewAsset, NewContributionItem, OpeningCost, Store, StoreError};
 
 /// Teto de valores aceitos (10^15), para número absurdo não virar overflow de `numeric`.
 fn max_money() -> Decimal {
@@ -118,14 +124,15 @@ fn today() -> time::Date {
     today_in_brazil(time::OffsetDateTime::now_utc())
 }
 
-pub(super) async fn asset_response(
-    state: &AppState,
+/// Um ativo da carteira como a API o devolve (com o teto de hoje).
+pub(crate) async fn asset_response(
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     id: Uuid,
 ) -> ApiResult<AssetDto> {
-    let view = service::portfolio(&state.store, user, &Scope::One(portfolio)).await?;
-    let ceilings = ceiling::resolve_ceilings(&state.store, user, &view, today()).await?;
+    let view = service::portfolio(store, user, &Scope::One(portfolio)).await?;
+    let ceilings = ceiling::resolve_ceilings(store, user, &view, today()).await?;
     view.asset(id)
         .map(|a| AssetDto::new(a, ceilings.get(&id).copied().unwrap_or_default()))
         .ok_or_else(ApiError::not_found)
@@ -218,6 +225,91 @@ pub async fn create_asset(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateAssetRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    let meta = EventMeta::app(time::OffsetDateTime::now_utc());
+    let created = create_asset_in(
+        &state.store,
+        &AssetFeeds::of(&state),
+        user.id,
+        portfolio,
+        &body,
+        &meta,
+    )
+    .await?;
+    let asset = asset_response(&state.store, user.id, portfolio, created.asset.id).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedAssetDto {
+            asset,
+            answers_copied: created.answers_copied,
+        }),
+    ))
+}
+
+/// O que cadastrar um ativo usa além do banco: a cotação (o nome do papel) e
+/// as buscas em segundo plano (histórico de dividendos, logo, fundamentos).
+pub(crate) struct AssetFeeds<'a> {
+    pub quotes: &'a QuoteService,
+    pub income: &'a Arc<IncomeService>,
+    pub icons: &'a Arc<IconService>,
+    pub fundamentals: &'a FundamentalsService,
+}
+
+impl<'a> AssetFeeds<'a> {
+    fn of(state: &'a AppState) -> Self {
+        Self {
+            quotes: &state.quotes,
+            income: &state.income,
+            icons: &state.icons,
+            fundamentals: &state.fundamentals,
+        }
+    }
+}
+
+/// O ativo cadastrado e quantas respostas de estudo vieram junto.
+pub(crate) struct CreatedAsset {
+    pub asset: crate::store::Asset,
+    pub answers_copied: u32,
+}
+
+/// Cadastra o ativo do pedido na carteira, com o saldo inicial: a mesma
+/// validação e as mesmas buscas de `POST /assets`, que o assistente também usa
+/// pelo MCP (`add_to_portfolio`). `meta` diz quem trouxe as respostas de
+/// estudo (na tela ou via MCP).
+pub(crate) async fn create_asset_in(
+    store: &Store,
+    feeds: &AssetFeeds<'_>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: &CreateAssetRequest,
+    meta: &EventMeta,
+) -> ApiResult<CreatedAsset> {
+    let (new, cost) = draft_asset(feeds.quotes, body).await?;
+    let market = new.asset_class.market_of(new.listed_on_b3, new.treasury);
+    let asset = store
+        .insert_asset_with_opening(user, portfolio, &new, cost)
+        .await?;
+    // O histórico de dividendos chega em segundo plano, para a estimativa de
+    // renda já o encontrar; a resposta não espera.
+    feeds.income.prefetch(market, asset.symbol.as_deref());
+    feeds.icons.prefetch(market, asset.symbol.as_deref());
+    feeds.fundamentals.prefetch(market, asset.symbol.as_deref());
+    let answers_copied = if body.bring_study_answers == Some(true) {
+        bring_study_answers(store, user, portfolio, &asset, meta).await?
+    } else {
+        0
+    };
+    Ok(CreatedAsset {
+        asset,
+        answers_copied,
+    })
+}
+
+/// O ativo que o pedido descreve, conferido: classe, mercado, quantidade,
+/// custo de entrada, teto e nome (o da cotação, sem um informado).
+async fn draft_asset(
+    quotes: &QuoteService,
+    body: &CreateAssetRequest,
+) -> ApiResult<(NewAsset, OpeningCost)> {
     let class = body.asset_class;
     let score_override = body.score_override.map(score_value).transpose()?;
     let treasury = body.treasury.unwrap_or(false);
@@ -236,8 +328,7 @@ pub async fn create_asset(
     }
     let listed_on_b3 = !treasury && b3_listing(class, body.listed_on_b3)?;
     let market = class.market_of(listed_on_b3, treasury);
-    let cost;
-    let new = match market.unit_kind() {
+    match market.unit_kind() {
         UnitKind::Value => {
             let display_name = text(
                 "O nome",
@@ -253,14 +344,14 @@ pub async fn create_asset(
             }
             // Sem preço por unidade, o teto não se aplica: a escolha recusa.
             ceiling_choice(body.ceiling.as_ref(), class, market)?;
-            cost = match body.invested {
+            let cost = match body.invested {
                 None => OpeningCost::Unknown,
                 Some(_) if amount.is_zero() => {
                     return Err(ApiError::validation(NO_OPENING));
                 }
                 Some(invested) => OpeningCost::Invested(positive("O valor aplicado", invested)?),
             };
-            NewAsset {
+            let new = NewAsset {
                 asset_class: class,
                 symbol: None,
                 display_name,
@@ -270,7 +361,8 @@ pub async fn create_asset(
                 listed_on_b3,
                 treasury,
                 ceiling: CeilingChoice::None,
-            }
+            };
+            Ok((new, cost))
         }
         UnitKind::Whole | UnitKind::Fractional | UnitKind::Hundredth => {
             let symbol = body
@@ -298,14 +390,14 @@ pub async fn create_asset(
                     "Ativo com cotacao tem preco medio (average_price), nao valor aplicado.",
                 ));
             }
-            cost = match body.average_price {
+            let cost = match body.average_price {
                 None => OpeningCost::Unknown,
                 Some(_) if quantity.is_zero() => {
                     return Err(ApiError::validation(NO_OPENING));
                 }
                 Some(price) => OpeningCost::AveragePrice(positive("O preco medio", price)?),
             };
-            let quote = state.quotes.quote_now(market, &symbol).await;
+            let quote = quotes.quote_now(market, &symbol).await;
             let display_name = match body
                 .display_name
                 .as_deref()
@@ -320,7 +412,7 @@ pub async fn create_asset(
                     .take(120)
                     .collect(),
             };
-            NewAsset {
+            let new = NewAsset {
                 asset_class: class,
                 symbol: Some(symbol),
                 display_name,
@@ -330,31 +422,10 @@ pub async fn create_asset(
                 listed_on_b3,
                 treasury,
                 ceiling,
-            }
+            };
+            Ok((new, cost))
         }
-    };
-    let asset = state
-        .store
-        .insert_asset_with_opening(user.id, portfolio, &new, cost)
-        .await?;
-    // O histórico de dividendos chega em segundo plano, para a estimativa de
-    // renda já o encontrar; a resposta não espera.
-    state.income.prefetch(market, asset.symbol.as_deref());
-    state.icons.prefetch(market, asset.symbol.as_deref());
-    state.fundamentals.prefetch(market, asset.symbol.as_deref());
-    let answers_copied = if body.bring_study_answers == Some(true) {
-        bring_study_answers(&state, user.id, portfolio, &asset).await?
-    } else {
-        0
-    };
-    let asset = asset_response(&state, user.id, portfolio, asset.id).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(CreatedAssetDto {
-            asset,
-            answers_copied,
-        }),
-    ))
+    }
 }
 
 /// A resposta de `POST /assets`: o ativo e quantas respostas de estudo vieram
@@ -369,18 +440,17 @@ pub struct CreatedAssetDto {
 /// Copia as respostas de estudo do símbolo para o ativo novo (as do
 /// questionário dele), num lote "veio do estudo".
 async fn bring_study_answers(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     asset: &crate::store::Asset,
+    meta: &EventMeta,
 ) -> ApiResult<u32> {
-    let checklists = crate::questionnaire::resolve_one(&state.store, user, portfolio, asset)
+    let checklists = crate::questionnaire::resolve_one(store, user, portfolio, asset)
         .await?
         .checklists();
-    let meta = crate::store::answers::EventMeta::app(time::OffsetDateTime::now_utc());
-    Ok(state
-        .store
-        .copy_study_to_asset(user, asset, &checklists, &meta)
+    Ok(store
+        .copy_study_to_asset(user, asset, &checklists, meta)
         .await?)
 }
 
@@ -492,7 +562,9 @@ pub async fn update_asset(
         state.icons.prefetch(market, asset.symbol.as_deref());
         state.fundamentals.prefetch(market, asset.symbol.as_deref());
     }
-    Ok(Json(asset_response(&state, user.id, portfolio, id).await?))
+    Ok(Json(
+        asset_response(&state.store, user.id, portfolio, id).await?,
+    ))
 }
 
 pub async fn delete_asset(
@@ -695,16 +767,28 @@ pub async fn symbols(
     _user: CurrentUser,
     ApiQuery(query): ApiQuery<SymbolQuery>,
 ) -> ApiResult<Json<Vec<SymbolDto>>> {
-    let term = query.query.trim();
+    Ok(Json(
+        search_symbols(&state.store, state.quotes.provider(), &query.query).await?,
+    ))
+}
+
+/// A busca de ativo (`GET /symbols`, a da Página do ativo), que o assistente
+/// também usa pelo MCP (`search_assets`): os títulos do Tesouro do banco na
+/// frente e o provedor completa. Se ele cair e o Tesouro já respondeu, a
+/// pessoa ainda escolhe o título.
+pub(crate) async fn search_symbols(
+    store: &Store,
+    provider: &dyn QuoteProvider,
+    query: &str,
+) -> ApiResult<Vec<SymbolDto>> {
+    let term = query.trim();
     if term.is_empty() || term.chars().count() > 40 {
         return Err(ApiError::validation(
             "A busca precisa ter de 1 a 40 caracteres.",
         ));
     }
-    // Os títulos do Tesouro vêm do banco e vão na frente; o provedor completa.
-    // Se ele cair e o Tesouro já respondeu, a pessoa ainda escolhe o título.
-    let mut found = treasury::suggestions(&state.store, term).await?;
-    match state.quotes.provider().search(term).await {
+    let mut found = treasury::suggestions(store, term).await?;
+    match provider.search(term).await {
         Ok(matches) => found.extend(matches.into_iter().map(|m| SymbolDto {
             symbol: m.symbol,
             display_name: m.display_name,
@@ -720,7 +804,7 @@ pub async fn symbols(
             }
         }
     }
-    Ok(Json(found))
+    Ok(found)
 }
 
 pub async fn refresh_quotes(

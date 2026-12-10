@@ -105,11 +105,13 @@ pub struct IncomeFields {
 }
 
 /// Filtros de `GET /income`. `today` fecha o que "recebido" quer dizer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct IncomeFilter {
     pub from: Option<Date>,
     pub to: Option<Date>,
     pub asset: Option<Uuid>,
+    /// Só os proventos deste símbolo (em maiúsculas), de qualquer ativo.
+    pub symbol: Option<String>,
     pub status: Option<IncomeStatus>,
     pub today: Date,
     pub limit: i64,
@@ -190,6 +192,7 @@ impl Store {
                 and ($5::text is null
                      or ($5 = 'received' and pay_date <= $6)
                      or ($5 = 'upcoming' and pay_date > $6))
+                and ($8::text is null or upper(symbol) = $8)
               order by pay_date desc, created_at desc, id
               limit $7"
         ))
@@ -200,6 +203,7 @@ impl Store {
         .bind(filter.status.map(IncomeStatus::as_str))
         .bind(filter.today)
         .bind(filter.limit)
+        .bind(filter.symbol.as_deref())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows

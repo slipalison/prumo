@@ -20,7 +20,7 @@ use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::store::taxpayers::{Taxpayer, TaxpayerPortfolios, TaxpayerRemoval};
-use crate::store::StoreError;
+use crate::store::{Store, StoreError};
 
 /// Tamanho do nome do titular (o mesmo da tabela).
 const NAME_LIMIT: usize = 60;
@@ -46,6 +46,37 @@ pub fn not_taxed() -> ApiError {
     }
 }
 
+impl TaxScope {
+    /// O titular do alcance: o da carteira (sem titular, `not_taxed`), ou o
+    /// "Eu" em "Todas". As rotas `/tax/*` e o assistente pelo MCP
+    /// (`get_taxes`) leem o IR por aqui.
+    pub async fn resolve(store: &Store, user: Uuid, scope: &Scope) -> ApiResult<Self> {
+        let taxpayer = match scope {
+            Scope::All { .. } => store.self_taxpayer(user).await?.ok_or_else(|| {
+                tracing::error!("pessoa sem o titular Eu");
+                ApiError::internal()
+            })?,
+            Scope::One(portfolio) => {
+                let portfolio = store
+                    .portfolio(user, *portfolio)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?;
+                let id = portfolio.taxpayer_id.ok_or_else(not_taxed)?;
+                store
+                    .taxpayer(user, id)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?
+            }
+        };
+        let portfolios = store.taxpayer_portfolios(taxpayer.id).await?;
+        Ok(TaxScope {
+            user,
+            taxpayer,
+            portfolios,
+        })
+    }
+}
+
 impl FromRequestParts<AppState> for TaxScope {
     type Rejection = ApiError;
 
@@ -55,31 +86,7 @@ impl FromRequestParts<AppState> for TaxScope {
     ) -> Result<Self, Self::Rejection> {
         let user = CurrentUser::from_request_parts(parts, state).await?;
         let scope = Scope::from_request_parts(parts, state).await?;
-        let taxpayer = match scope {
-            Scope::All { .. } => state.store.self_taxpayer(user.id).await?.ok_or_else(|| {
-                tracing::error!("pessoa sem o titular Eu");
-                ApiError::internal()
-            })?,
-            Scope::One(portfolio) => {
-                let portfolio = state
-                    .store
-                    .portfolio(user.id, portfolio)
-                    .await?
-                    .ok_or_else(ApiError::not_found)?;
-                let id = portfolio.taxpayer_id.ok_or_else(not_taxed)?;
-                state
-                    .store
-                    .taxpayer(user.id, id)
-                    .await?
-                    .ok_or_else(ApiError::not_found)?
-            }
-        };
-        let portfolios = state.store.taxpayer_portfolios(taxpayer.id).await?;
-        Ok(TaxScope {
-            user: user.id,
-            taxpayer,
-            portfolios,
-        })
+        TaxScope::resolve(&state.store, user.id, &scope).await
     }
 }
 

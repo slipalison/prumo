@@ -17,10 +17,10 @@ use crate::domain::answers::{Action, Origin, Tally};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::auto_answers::Reason;
 use crate::error::{ApiError, ApiResult};
+use crate::follows::{self, Follow};
 use crate::store::answers::{
     market_text, AnswerEvent, BatchSummary, EventMeta, Requested, UndoTarget,
 };
-use crate::store::study_list::StudyAdd;
 
 /// Quantos dias o "lote mais novo do assistente" da página olha para trás.
 const LATEST_BATCH_DAYS: i64 = 7;
@@ -378,27 +378,18 @@ async fn follow_first(state: &AppState, user: Uuid, t: &Target) -> ApiResult<boo
         return Ok(false);
     }
     let now = OffsetDateTime::now_utc();
-    match t.market {
-        Market::B3 => {
-            if state.store.market_follows(user).await?.len() >= super::market::MAX_FOLLOWS {
-                return Err(ApiError::validation("Limite de 200 ativos seguidos."));
-            }
-            let created = state.store.follow_symbol(user, &t.symbol, now).await?;
-            if created {
-                // Cotação agora e o streamer refaz a assinatura; falha não é erro.
-                let _ = state.quotes.quote_now(Market::B3, &t.symbol).await;
-            }
-            Ok(created)
-        }
-        _ => match state
-            .store
-            .add_to_study_list(user, &t.symbol, t.class, now)
+    let followed = match t.market {
+        // O alvo da B3 já saiu do universo (`resolve_b3`): fora dele, 404.
+        Market::B3 => follows::follow_b3(&state.store, &state.quotes, user, &t.symbol, now)
             .await?
-        {
-            StudyAdd::Full => Err(study_list_full()),
-            StudyAdd::Added => Ok(true),
-            StudyAdd::Kept => Ok(false),
-        },
+            .ok_or_else(ApiError::not_found)?,
+        _ => follows::follow_us(&state.store, user, &t.symbol, t.class, now).await?,
+    };
+    match followed {
+        Follow::Added => Ok(true),
+        Follow::Kept => Ok(false),
+        Follow::Full if t.market == Market::B3 => Err(super::market::follow_limit()),
+        Follow::Full => Err(study_list_full()),
     }
 }
 

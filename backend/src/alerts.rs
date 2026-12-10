@@ -678,6 +678,7 @@ impl AlertService {
                     from: Some(tomorrow),
                     to: Some(tomorrow),
                     asset: None,
+                    symbol: None,
                     status: None,
                     today,
                     limit: 200,

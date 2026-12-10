@@ -1,8 +1,10 @@
 //! O servidor MCP em `/mcp` (docs/mcp.md) de ponta a ponta: o token do Access
 //! com o AUD próprio (o do site não abre o MCP, o do MCP não abre a API), o
 //! interruptor da pessoa, o cliente bloqueado, o limite de escritas, as
-//! respostas com histórico e o "Desfazer" do lote. JWKS falso, chave gerada no
-//! teste; papéis e perguntas fictícios.
+//! respostas com histórico e o "Desfazer" do lote; as leituras da carteira e
+//! do mercado; seguir, adicionar e escolher teto com histórico e as regras do
+//! "Desfazer" (pelo assistente e pela tela). JWKS falso, chave gerada no
+//! teste; carteira, papéis e perguntas fictícios.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -304,7 +306,8 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: cinco ferramentas, leitura marcada.
+    // O catálogo: as quinze ferramentas, leitura marcada como leitura e só
+    // deixar de seguir e escolher teto como destrutivas.
     let list = rpc(
         &f.router,
         &f.mcp(),
@@ -320,15 +323,61 @@ async fn one_token_does_not_open_the_other_door() {
             "get_asset_profile",
             "get_questionnaire",
             "answer_questions",
-            "undo_last_batch"
+            "undo_last_batch",
+            "get_portfolio",
+            "list_contributions",
+            "get_income",
+            "get_taxes",
+            "search_assets",
+            "screen_assets",
+            "follow_asset",
+            "unfollow_asset",
+            "add_to_portfolio",
+            "set_ceiling",
         ]
     );
-    let questionnaire = tools
-        .iter()
-        .find(|t| t["name"] == "get_questionnaire")
-        .unwrap();
-    assert_eq!(questionnaire["annotations"]["readOnlyHint"], true);
+    assert_eq!(names.len(), READS.len() + WRITES.len());
+    let hint = |name: &str, key: &str| {
+        tools.iter().find(|t| t["name"] == name).unwrap()["annotations"][key].clone()
+    };
+    for name in READS {
+        assert_eq!(hint(name, "readOnlyHint"), true, "{name}");
+    }
+    for name in WRITES {
+        assert_eq!(hint(name, "readOnlyHint"), false, "{name}");
+    }
+    for (name, destructive) in [
+        ("follow_asset", false),
+        ("add_to_portfolio", false),
+        ("unfollow_asset", true),
+        ("set_ceiling", true),
+    ] {
+        assert_eq!(hint(name, "destructiveHint"), destructive, "{name}");
+    }
 }
+
+/// As leituras do catálogo.
+const READS: &[&str] = &[
+    "list_followed_assets",
+    "get_asset_profile",
+    "get_questionnaire",
+    "get_portfolio",
+    "list_contributions",
+    "get_income",
+    "get_taxes",
+    "search_assets",
+    "screen_assets",
+];
+
+/// As escritas do catálogo.
+const WRITES: &[&str] = &[
+    "answer_questions",
+    "undo_last_batch",
+    "follow_asset",
+    "unfollow_asset",
+    "add_to_portfolio",
+    "set_ceiling",
+];
 
 #[tokio::test]
 async fn the_assistant_answers_with_history_switch_block_and_limit() {
@@ -574,4 +623,575 @@ async fn the_assistant_answers_with_history_switch_block_and_limit() {
     ] {
         assert!(outcomes.contains(&expected), "{expected} em {outcomes:?}");
     }
+}
+
+/// Liga o acesso de assistentes da pessoa.
+async fn switch_on(f: &Fixture) {
+    let on = site(
+        f,
+        "PUT",
+        "/api/v1/settings/assistants",
+        Some(json!({ "access_enabled": true })),
+    )
+    .await;
+    assert_eq!(on.body["access"]["enabled"], true, "{}", on.text);
+}
+
+/// O `structuredContent` de uma chamada que deu certo.
+async fn ok(f: &Fixture, name: &str, arguments: Value) -> Value {
+    let result = tool(&f.router, &f.mcp(), name, arguments).await;
+    assert_eq!(result["isError"], false, "{name}: {result}");
+    result["structuredContent"].clone()
+}
+
+/// O texto de uma chamada recusada.
+async fn refused(f: &Fixture, name: &str, arguments: Value) -> String {
+    let result = tool(&f.router, &f.mcp(), name, arguments).await;
+    assert_eq!(result["isError"], true, "{name}: {result}");
+    tool_text(&result)
+}
+
+fn day(offset: i64) -> String {
+    (time::OffsetDateTime::now_utc().date() + time::Duration::days(offset)).to_string()
+}
+
+/// Um ativo da carteira, pela tela.
+async fn add_by_app(f: &Fixture, body: Value) -> String {
+    let created = site(f, "POST", "/api/v1/assets", Some(body)).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    created.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn outcomes(f: &Fixture) -> Vec<String> {
+    let log = site(
+        f,
+        "GET",
+        "/api/v1/assistants/activity?view=access&period=all",
+        None,
+    )
+    .await;
+    log.body["accesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["outcome"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_assistant_reads_portfolio_income_taxes_and_market() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    screen(&db.url, "FORT3").await;
+    let knri = add_by_app(
+        &f,
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 10, "average_price": 130,
+                "ceiling": { "method": "manual", "value": 150 } }),
+    )
+    .await;
+    add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "FORT3", "quantity": 4 }),
+    )
+    .await;
+    let contribution = site(
+        &f,
+        "POST",
+        "/api/v1/contributions",
+        Some(json!({ "amount": 1420, "items": [{ "asset_id": knri, "quantity": 10, "unit_price": 142 }] })),
+    )
+    .await;
+    assert_eq!(
+        contribution.status,
+        StatusCode::CREATED,
+        "{}",
+        contribution.text
+    );
+    let income = site(
+        &f,
+        "POST",
+        "/api/v1/income",
+        Some(json!({ "asset_id": knri, "kind": "reit_income", "pay_date": day(-20), "amount_per_unit": 1.1 })),
+    )
+    .await;
+    assert_eq!(income.status, StatusCode::CREATED, "{}", income.text);
+
+    // Carteira: posição, peso, teto e totais.
+    let portfolio = ok(&f, "get_portfolio", json!({})).await;
+    assert_eq!(portfolio["scope"], "all");
+    assert_eq!(portfolio["portfolios"].as_array().unwrap().len(), 1);
+    let position = find(&portfolio["positions"], "symbol", "KNRI11");
+    assert_eq!(position["market"], "b3");
+    assert_eq!(position["asset_class"], "br_reits");
+    assert_eq!(position["quantity"], 20.0, "{position}");
+    assert_eq!(position["price"], 142.0);
+    assert_eq!(position["current_value"], 2840.0);
+    assert!(position["average_price"].is_number());
+    assert!(position["weight_percent"].is_number());
+    assert!(position["unrealized_gain"].is_number());
+    assert_eq!(position["ceiling"]["method"], "manual");
+    assert_eq!(position["ceiling"]["value"], 150.0);
+    assert_eq!(position["portfolios"].as_array().unwrap().len(), 1);
+    assert!(find(&portfolio["classes"], "asset_class", "br_reits")["current_percent"].is_number());
+    assert_eq!(portfolio["totals"]["current_value"], 2840.0);
+    let one = ok(
+        &f,
+        "get_portfolio",
+        json!({ "portfolio": portfolio["portfolios"][0]["name"] }),
+    )
+    .await;
+    assert_eq!(one["scope"]["name"], portfolio["portfolios"][0]["name"]);
+    assert!(
+        refused(&f, "get_portfolio", json!({ "portfolio": "Outra" }))
+            .await
+            .contains("não encontrada")
+    );
+
+    // Aportes.
+    let contributions = ok(&f, "list_contributions", json!({ "limit": 5 })).await;
+    let first = &contributions["contributions"][0];
+    assert_eq!(first["amount"], 1420.0, "{contributions}");
+    assert_eq!(first["items"][0]["symbol"], "KNRI11");
+    assert!(first["portfolio"].is_string());
+    assert!(refused(&f, "list_contributions", json!({ "limit": 500 }))
+        .await
+        .contains("limite"));
+
+    // Proventos, com o filtro por símbolo.
+    let paid = ok(&f, "get_income", json!({})).await;
+    let event = &paid["events"][0];
+    assert_eq!(event["symbol"], "KNRI11", "{paid}");
+    assert_eq!(event["kind"], "reit_income");
+    assert_eq!(event["status"], "received");
+    assert_eq!(event["net"], 11.0);
+    assert_eq!(paid["window_total_net"], 11.0);
+    assert!(paid["total_12m"].is_number());
+    assert!(paid["monthly_average"].is_number());
+    assert!(paid["by_payer"].is_array());
+    let only = ok(&f, "get_income", json!({ "symbol": "knri11" })).await;
+    assert_eq!(only["count"], 1);
+    let none = ok(&f, "get_income", json!({ "symbol": "FORT3" })).await;
+    assert_eq!(none["count"], 0);
+    assert!(
+        refused(&f, "get_income", json!({ "from": day(1), "to": day(0) }))
+            .await
+            .contains("depois")
+    );
+
+    // IR: o titular pelo nome; nenhum documento, nem o e-mail.
+    let taxes = tool(&f.router, &f.mcp(), "get_taxes", json!({})).await;
+    assert_eq!(taxes["isError"], false, "{taxes}");
+    let content = &taxes["structuredContent"];
+    assert!(content["taxpayer"].is_string(), "{content}");
+    assert!(content["months"].is_array());
+    assert!(content["losses_carried_forward"].is_object());
+    assert!(content["unpaid_darfs"].is_array());
+    let text = taxes.to_string().to_lowercase();
+    for secret in ["cpf", "cnpj", "document", "e-mail", EMAIL] {
+        assert!(!text.contains(secret), "{secret} em {text}");
+    }
+
+    // Mercado: busca, rastreador (com filtro guardado) e o perfil de qualquer papel.
+    let found = ok(&f, "search_assets", json!({ "query": "fort3" })).await;
+    assert_eq!(found["results"][0]["symbol"], "FORT3", "{found}");
+    assert_eq!(found["results"][0]["in_portfolio"], true);
+    assert_eq!(found["results"][0]["followed"], false);
+    let screened = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "page_size": 5 }),
+    )
+    .await;
+    let row = find(&screened["rows"], "symbol", "FORT3");
+    assert_eq!(row["in_portfolio"], true, "{screened}");
+    assert_eq!(screened["page_size"], 5);
+    assert!(refused(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "page_size": 51 })
+    )
+    .await
+    .contains("page_size"));
+    let saved = site(
+        &f,
+        "POST",
+        "/api/v1/market/screens",
+        Some(json!({ "name": "Filtro fictício", "criteria": { "universe": "stocks" } })),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text);
+    let by_saved = ok(
+        &f,
+        "screen_assets",
+        json!({ "saved_screen": "filtro fictício" }),
+    )
+    .await;
+    assert!(by_saved["total"].as_i64().unwrap() >= 1);
+    assert!(
+        refused(&f, "screen_assets", json!({ "saved_screen": "Outro" }))
+            .await
+            .contains("Filtro fictício")
+    );
+    screen(&db.url, "LONG3").await;
+    let profile = ok(&f, "get_asset_profile", json!({ "symbol": "LONG3" })).await;
+    assert_eq!(profile["followed"], false);
+    assert_eq!(profile["in_portfolio"], false);
+    assert_eq!(profile["kind"], "stock");
+    assert!(
+        refused(&f, "get_asset_profile", json!({ "symbol": "ZZZZ3" }))
+            .await
+            .contains("universo")
+    );
+    // O questionário continua só do que a pessoa segue ou tem.
+    assert!(
+        refused(&f, "get_questionnaire", json!({ "symbol": "LONG3" }))
+            .await
+            .contains("seguidos")
+    );
+}
+
+#[tokio::test]
+async fn assistant_actions_go_to_the_history_and_undo_by_the_rules() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    screen(&db.url, "FORT3").await;
+    screen(&db.url, "LONG3").await;
+
+    // Seguir: muda uma vez; de novo, nada (e sem registro).
+    let followed = ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await;
+    assert_eq!(followed["changed"], true, "{followed}");
+    let again = ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await;
+    assert_eq!(again["changed"], false);
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "FORT3");
+    assert!(refused(&f, "follow_asset", json!({ "symbol": "ZZZZ3" }))
+        .await
+        .contains("universo"));
+    let activity = site(&f, "GET", "/api/v1/assistants/activity?view=changes", None).await;
+    assert_eq!(
+        activity.body["counts"]["7d"]["changes"], 1,
+        "{}",
+        activity.text
+    );
+    let change = &activity.body["changes"][0];
+    assert_eq!(change["action"], "follow");
+    assert_eq!(change["symbol"], "FORT3");
+    assert_eq!(change["market"], "b3");
+    assert_eq!(change["can_undo"], true);
+    assert_eq!(change["blocked"], Value::Null);
+    assert_eq!(change["portfolio"], Value::Null);
+    let answers_view = site(&f, "GET", "/api/v1/assistants/activity", None).await;
+    assert_eq!(answers_view.body["changes"], json!([]));
+
+    // undo_last_batch desfaz a ação mais nova: deixa de seguir.
+    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(undone["kind"], "change", "{undone}");
+    assert_eq!(undone["undone"], 1);
+    assert_eq!(undone["change"]["action"], "follow");
+    assert_eq!(undone["change"]["undone"]["origin"], "mcp");
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    assert_eq!(follows.body["follows"], json!([]), "{}", follows.text);
+    let nothing = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(nothing["undone"], 0, "{nothing}");
+
+    // EUA: tirar da lista e desfazer pela tela volta com a mesma classe.
+    ok(
+        &f,
+        "follow_asset",
+        json!({ "symbol": "XMPL", "market": "us", "asset_class": "us_reits" }),
+    )
+    .await;
+    let unfollowed = ok(
+        &f,
+        "unfollow_asset",
+        json!({ "symbol": "XMPL", "market": "us" }),
+    )
+    .await;
+    assert_eq!(unfollowed["changed"], true, "{unfollowed}");
+    let not_there = ok(
+        &f,
+        "unfollow_asset",
+        json!({ "symbol": "XMPL", "market": "us" }),
+    )
+    .await;
+    assert_eq!(not_there["changed"], false);
+    let id = unfollowed["change_id"].as_str().unwrap();
+    let by_app = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(by_app.status, StatusCode::OK, "{}", by_app.text);
+    assert_eq!(by_app.body["undone"], true);
+    assert_eq!(by_app.body["reason"], Value::Null);
+    assert_eq!(by_app.body["change"]["undone"]["origin"], "app");
+    assert_eq!(by_app.body["change"]["asset_class"], "us_reits");
+    let study = site(&f, "GET", "/api/v1/study-list", None).await;
+    assert_eq!(
+        find(&study.body["items"], "symbol", "XMPL")["asset_class"],
+        "us_reits"
+    );
+    let twice = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(twice.body["undone"], false);
+    assert_eq!(twice.body["reason"], "already_undone");
+    let ghost = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{}/undo", uuid::Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert_eq!(ghost.status, StatusCode::NOT_FOUND);
+
+    // Adicionar: com saldo inicial e teto; de novo, recusa; Tesouro, só pelo app.
+    let added = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "LONG3", "quantity": 10, "average_price": 9.5,
+                "ceiling": { "method": "manual", "value": 12 } }),
+    )
+    .await;
+    assert_eq!(added["changed"], true, "{added}");
+    assert_eq!(added["asset_class"], "br_stocks");
+    assert_eq!(added["ceiling"]["value"], 12.0);
+    assert!(
+        refused(&f, "add_to_portfolio", json!({ "symbol": "LONG3" }))
+            .await
+            .contains("já está na carteira")
+    );
+    assert!(refused(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "TD-IPCA-20350515" })
+    )
+    .await
+    .contains("adicione pelo app"));
+    let on_long = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/changes?market=b3&symbol=long3",
+        None,
+    )
+    .await;
+    assert_eq!(on_long.status, StatusCode::OK, "{}", on_long.text);
+    let add_change = &on_long.body[0];
+    assert_eq!(add_change["action"], "add_asset");
+    assert_eq!(
+        add_change["after"],
+        json!({ "quantity": "10", "average_price": "9.5",
+                "ceiling": { "method": "manual", "value": 12.0 } })
+    );
+    assert!(add_change["portfolio"]["name"].is_string());
+    assert_eq!(add_change["can_undo"], true);
+
+    // Teto: muda, o mesmo de novo não muda nada.
+    let ceiling = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "LONG3", "ceiling": { "method": "graham" } }),
+    )
+    .await;
+    assert_eq!(ceiling["changed"], true, "{ceiling}");
+    assert_eq!(
+        ceiling["before"],
+        json!({ "method": "manual", "value": 12.0 })
+    );
+    assert_eq!(
+        ceiling["after"],
+        json!({ "method": "graham", "value": null })
+    );
+    let same = ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "LONG3", "ceiling": { "method": "graham" } }),
+    )
+    .await;
+    assert_eq!(same["changed"], false);
+    assert!(refused(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "FORT3", "ceiling": { "method": "none" } })
+    )
+    .await
+    .contains("não está na carteira"));
+    assert!(refused(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "LONG3", "ceiling": { "method": "nav" } })
+    )
+    .await
+    .contains("recusou"));
+
+    // A pessoa muda o teto depois: o desfazer pula com changed_later.
+    let ceiling_id = ceiling["change_id"].as_str().unwrap().to_owned();
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let long = find(&portfolio.body["assets"], "symbol", "LONG3")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let patched = site(
+        &f,
+        "PATCH",
+        &format!("/api/v1/assets/{long}"),
+        Some(json!({ "ceiling": { "method": "bazin" } })),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.text);
+    let later = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{ceiling_id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(later.body["undone"], false, "{}", later.text);
+    assert_eq!(later.body["reason"], "changed_later");
+    assert_eq!(later.body["change"]["blocked"], "changed_later");
+    assert_eq!(later.body["change"]["can_undo"], false);
+
+    // Teto escolhido pelo assistente e ainda igual: undo_last_batch volta ao de antes.
+    ok(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "LONG3", "ceiling": { "method": "none" } }),
+    )
+    .await;
+    let back = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(back["change"]["action"], "set_ceiling", "{back}");
+    assert_eq!(back["undone"], 1);
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    assert_eq!(
+        find(&portfolio.body["assets"], "symbol", "LONG3")["ceiling"]["method"],
+        "bazin"
+    );
+
+    // Uma compra depois da adição: o desfazer pula com has_records.
+    let bought = site(
+        &f,
+        "POST",
+        "/api/v1/transactions",
+        Some(json!({ "asset_id": long, "kind": "buy", "trade_date": day(0), "quantity": 1, "unit_price": 10 })),
+    )
+    .await;
+    assert_eq!(bought.status, StatusCode::CREATED, "{}", bought.text);
+    let add_id = added["change_id"].as_str().unwrap();
+    let kept = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{add_id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(kept.body["undone"], false, "{}", kept.text);
+    assert_eq!(kept.body["reason"], "has_records");
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    find(&portfolio.body["assets"], "symbol", "LONG3");
+
+    // Adição sem lançamento depois: o desfazer tira o ativo da carteira.
+    let fort = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "FORT3", "quantity": 3 }),
+    )
+    .await;
+    let fort_id = fort["change_id"].as_str().unwrap();
+    let removed = site(
+        &f,
+        "POST",
+        &format!("/api/v1/assistants/changes/{fort_id}/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(removed.body["undone"], true, "{}", removed.text);
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    assert!(portfolio.body["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|a| a["symbol"] != "FORT3"));
+
+    // Duas carteiras: a escrita pede qual, com os nomes.
+    let renda = site(
+        &f,
+        "POST",
+        "/api/v1/portfolios",
+        Some(json!({ "name": "Renda fictícia" })),
+    )
+    .await;
+    assert_eq!(renda.status, StatusCode::CREATED, "{}", renda.text);
+    let ask = refused(&f, "add_to_portfolio", json!({ "symbol": "FORT3" })).await;
+    assert!(ask.contains("Renda fictícia"), "{ask}");
+    let in_renda = ok(
+        &f,
+        "add_to_portfolio",
+        json!({ "symbol": "LONG3", "portfolio": "renda fictícia" }),
+    )
+    .await;
+    assert_eq!(in_renda["portfolio"]["name"], "Renda fictícia");
+    let which = refused(
+        &f,
+        "set_ceiling",
+        json!({ "symbol": "LONG3", "ceiling": { "method": "none" } }),
+    )
+    .await;
+    assert!(which.contains("Renda fictícia"), "{which}");
+
+    // Todas as ações ficam no registro, e as recusas com o motivo.
+    let log = outcomes(&f).await;
+    for expected in [
+        "refused_not_found",
+        "refused_not_held",
+        "refused_duplicate",
+        "refused_out_of_scope",
+        "refused_ambiguous",
+        "refused_invalid",
+        "ok",
+    ] {
+        assert!(log.iter().any(|o| o == expected), "{expected} em {log:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_switch_and_the_write_limit_cover_the_new_tools() {
+    let db = database().await;
+    let f = fixture(&db, 2).await;
+    screen(&db.url, "FORT3").await;
+    screen(&db.url, "LONG3").await;
+
+    // Desligado: leitura e escrita novas recusadas.
+    for (name, arguments) in [
+        ("get_portfolio", json!({})),
+        ("search_assets", json!({ "query": "fort3" })),
+        ("follow_asset", json!({ "symbol": "FORT3" })),
+        ("add_to_portfolio", json!({ "symbol": "FORT3" })),
+    ] {
+        assert!(
+            refused(&f, name, arguments).await.contains("desligado"),
+            "{name}"
+        );
+    }
+    switch_on(&f).await;
+
+    // Duas escritas por minuto: seguir e deixar de seguir contam; a 3ª passa.
+    ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await;
+    ok(&f, "unfollow_asset", json!({ "symbol": "FORT3" })).await;
+    let third = refused(&f, "add_to_portfolio", json!({ "symbol": "LONG3" })).await;
+    assert!(third.contains("Limite de 2"), "{third}");
+    let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
+    assert_eq!(portfolio.body["assets"], json!([]), "{}", portfolio.text);
+    // Ler continua valendo.
+    ok(&f, "get_portfolio", json!({})).await;
+    let log = outcomes(&f).await;
+    assert!(log.iter().any(|o| o == "refused_rate_limit"), "{log:?}");
+    assert!(log.iter().any(|o| o == "refused_disabled"), "{log:?}");
 }

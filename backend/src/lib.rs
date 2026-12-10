@@ -24,6 +24,7 @@ pub mod error;
 pub mod etf;
 pub mod etf_data;
 pub mod focus;
+pub mod follows;
 pub mod fund_indicators;
 pub mod fund_properties;
 pub mod fundamentals;
