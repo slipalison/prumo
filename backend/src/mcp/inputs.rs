@@ -94,8 +94,10 @@ pub(super) fn names(portfolios: &[PortfolioRef]) -> String {
         .join(", ")
 }
 
-/// A carteira pedida, pelo id ou pelo nome (sem diferença de maiúsculas),
-/// entre `active`. `None` pedido: nenhuma.
+/// A carteira pedida entre `active`: pelo id, pelo nome exato ou, sem nome
+/// exato, pelo nome sem diferença de maiúsculas, se só uma carteira tem esse
+/// nome assim ("Renda" e "renda" podem coexistir: aí a pessoa diz qual).
+/// `None` pedido: nenhuma.
 pub(super) fn pick_portfolio(
     active: &[PortfolioRef],
     raw: Option<&str>,
@@ -104,21 +106,40 @@ pub(super) fn pick_portfolio(
         return Ok(None);
     };
     let by_id = raw.parse::<Uuid>().ok();
-    let lower = raw.to_lowercase();
-    active
+    let exact: Vec<&PortfolioRef> = active
         .iter()
-        .find(|p| Some(p.id.as_uuid()) == by_id || p.name.trim().to_lowercase() == lower)
-        .cloned()
-        .map(Some)
-        .ok_or_else(|| {
-            Refusal::new(
-                "refused_not_found",
+        .filter(|p| Some(p.id.as_uuid()) == by_id || p.name.trim() == raw)
+        .collect();
+    let found = if exact.is_empty() {
+        let lower = raw.to_lowercase();
+        active
+            .iter()
+            .filter(|p| p.name.trim().to_lowercase() == lower)
+            .collect()
+    } else {
+        exact
+    };
+    match found.as_slice() {
+        [only] => Ok(Some((*only).clone())),
+        [] => Err(Refusal::new(
+            "refused_not_found",
+            format!(
+                "Carteira \"{raw}\" não encontrada. As carteiras ativas: {}.",
+                names(active)
+            ),
+        )),
+        several => {
+            let several: Vec<PortfolioRef> = several.iter().map(|p| (*p).clone()).collect();
+            Err(Refusal::new(
+                "refused_ambiguous",
                 format!(
-                    "Carteira \"{raw}\" não encontrada. As carteiras ativas: {}.",
-                    names(active)
+                    "Mais de uma carteira se chama \"{raw}\", só com maiúsculas diferentes: \
+                     {}. Pergunte qual e mande portfolio com o nome exato.",
+                    names(&several)
                 ),
-            )
-        })
+            ))
+        }
+    }
 }
 
 /// O alcance de uma leitura: a carteira pedida (entre `active`), ou todas as
@@ -208,6 +229,36 @@ mod tests {
         let missing = pick_portfolio(&active, Some("Outra")).unwrap_err();
         assert_eq!(missing.outcome, "refused_not_found");
         assert!(missing.message.contains("Longo prazo, Renda"));
+    }
+
+    /// Os nomes são únicos só com as maiúsculas: o exato vence; sem exato,
+    /// dois que só mudam nas maiúsculas não viram uma escolha silenciosa.
+    #[test]
+    fn a_portfolio_name_matches_exactly_first_and_never_guesses() {
+        let active = [
+            portfolio(1, "Renda"),
+            portfolio(2, "renda"),
+            portfolio(3, "Longo prazo"),
+        ];
+        assert_eq!(
+            pick_portfolio(&active, Some("renda")).unwrap(),
+            Some(active[1].clone())
+        );
+        assert_eq!(
+            pick_portfolio(&active, Some(" Renda ")).unwrap(),
+            Some(active[0].clone())
+        );
+        assert_eq!(
+            pick_portfolio(&active, Some("LONGO PRAZO")).unwrap(),
+            Some(active[2].clone())
+        );
+        let guess = pick_portfolio(&active, Some("RENDA")).unwrap_err();
+        assert_eq!(guess.outcome, "refused_ambiguous");
+        assert!(guess.message.contains("Renda, renda"), "{}", guess.message);
+        assert_eq!(
+            writable(&active, Some("RENDA")).unwrap_err().outcome,
+            "refused_ambiguous"
+        );
     }
 
     #[test]
