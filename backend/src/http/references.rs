@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::Json;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
@@ -97,6 +97,9 @@ fn max_money() -> Decimal {
 const NO_CEILING_BY_VALUE: &str =
     "Renda fixa por valor nao tem preco por unidade; o teto de preco nao se aplica.";
 
+/// As casas do teto de valor próprio no banco.
+const CEILING_PLACES: u32 = 8;
+
 /// A escolha que o pedido descreve, conferida contra a classe e o mercado do
 /// ativo. Método de outra família (Graham em FII, VP em ação) ou de classe sem
 /// referência é recusado, como o valor próprio não positivo.
@@ -115,6 +118,11 @@ pub fn ceiling_choice(
         let value = request
             .value
             .ok_or_else(|| ApiError::validation("O teto de valor proprio precisa de value."))?;
+        // Com as casas que o banco guarda (`max_price numeric(24, 8)`, que
+        // arredonda metade para longe do zero): a escolha conferida é a gravada.
+        let value = value
+            .round_dp_with_strategy(CEILING_PLACES, RoundingStrategy::MidpointAwayFromZero)
+            .normalize();
         if value <= Decimal::ZERO || value > max_money() {
             return Err(ApiError::validation(
                 "O teto de preco precisa ser maior que zero.",
@@ -541,6 +549,32 @@ mod tests {
         )
         .is_ok());
         assert!(serde_json::from_str::<CeilingRequest>(r#"{"method": "nav", "x": 1}"#).is_err());
+    }
+
+    /// O valor próprio sai com as casas do banco: o que se confere (e o
+    /// histórico do assistente guarda) é o que fica gravado.
+    #[test]
+    fn a_manual_ceiling_keeps_the_places_the_database_keeps() {
+        let stock = (AssetClass::BrStocks, Market::B3);
+        let manual = |value: Decimal| {
+            let body = CeilingRequest {
+                method: "manual".to_owned(),
+                value: Some(value),
+            };
+            ceiling_choice(Some(&body), stock.0, stock.1)
+        };
+        assert_eq!(
+            manual(dec!(12.123456789)),
+            Ok(CeilingChoice::Manual(dec!(12.12345679)))
+        );
+        assert_eq!(
+            manual(dec!(12.123456785)),
+            Ok(CeilingChoice::Manual(dec!(12.12345679)))
+        );
+        assert_eq!(manual(dec!(30.50)), Ok(CeilingChoice::Manual(dec!(30.5))));
+        // Abaixo da última casa vira zero, e zero não é teto.
+        let error = manual(dec!(0.000000004)).unwrap_err();
+        assert_eq!(error.code, "validation_failed");
     }
 
     #[test]
