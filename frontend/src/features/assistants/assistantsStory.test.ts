@@ -36,9 +36,13 @@ describe("o resumo do topo", () => {
   });
 
   it("o último uso de hoje diz “hoje” com a hora", () => {
-    const now = new Date("2026-12-09T20:00:00");
-    expect(lastUseText(new Date("2026-12-09T14:32:00").toISOString(), now)).toBe("hoje, 14:32");
-    expect(lastUseText(new Date("2026-12-08T10:05:00").toISOString(), now)).toBe("08/12/2026 10:05");
+    // Instantes com o fuso de Brasília explícito: o texto sai no horário de
+    // Brasília, qualquer que seja o fuso da máquina que roda o teste.
+    const now = new Date("2026-12-09T20:00:00-03:00");
+    expect(lastUseText("2026-12-09T14:32:00-03:00", now)).toBe("hoje, 14:32");
+    expect(lastUseText("2026-12-08T10:05:00-03:00", now)).toBe("08/12/2026 10:05");
+    // 23:30 em Brasília já é o dia seguinte em UTC, e ainda é "hoje" aqui.
+    expect(lastUseText("2026-12-09T23:30:00-03:00", new Date("2026-12-09T23:45:00-03:00"))).toBe("hoje, 23:30");
   });
 
   it("os passos de quem administra citam as variáveis que faltam", () => {
