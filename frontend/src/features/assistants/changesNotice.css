@@ -1,0 +1,102 @@
+/*
+ * A faixa do que o assistente mudou na Página do ativo (mcp2 § 3.2). Herda a
+ * superfície do aviso do lote de respostas (`.batch-notice`, answers.css: o
+ * tingido de informação, nunca o de alerta) e vira grade: o ícone uma vez à
+ * esquerda, as linhas à direita, separadas só por espaço. Em cada linha, a
+ * primeira linha do texto fica na altura do centro do botão, com uma frase de
+ * uma linha ou de três.
+ */
+
+.batch-notice.changes-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Ajuste óptico: o ícone de 18 px no centro dos 36 px do botão da primeira linha. */
+.changes-notice > .batch-notice__icon {
+  margin-top: 9px;
+}
+
+.changes-notice__list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+.changes-notice__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: flex-start;
+  border-radius: var(--r-xs);
+}
+
+.changes-notice__item:focus-visible {
+  outline-offset: 2px;
+}
+
+/* 8 px em cima e embaixo: a primeira linha do texto (≈20 px) centrada nos 36 px do botão. */
+.changes-notice__item .batch-notice__text {
+  padding-block: var(--space-2);
+}
+
+/* Desfeita nesta visita: a frase do retorno fica, um tom abaixo, sem botão. */
+.changes-notice__item.is-done .batch-notice__text {
+  color: var(--text-muted);
+}
+
+.changes-notice__detail {
+  flex-basis: 100%;
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--text-muted);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.changes-notice__detail b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.changes-notice__item .batch-notice__blocked {
+  line-height: 1.45;
+}
+
+.changes-notice__confirm {
+  flex-basis: 100%;
+  padding-bottom: var(--space-1);
+}
+
+/* Os botões da confirmação na escala dos da faixa (36 px). */
+.changes-notice__confirm .btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--text-sm);
+}
+
+.changes-notice__confirm .link-btn,
+.change-blocked__link {
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: inherit;
+}
+
+/* No estreito (a 390 px a frase ocupa a linha), o Desfazer desce para depois do
+   detalhe: a frase e o que mudou ficam juntos, e o botão fecha a linha. A ordem
+   do teclado não muda (o detalhe não recebe foco). */
+@container (max-width: 26rem) {
+  .changes-notice__item .batch-notice__action {
+    order: 1;
+    margin-top: var(--space-2);
+  }
+
+  .changes-notice__item .batch-notice__blocked,
+  .changes-notice__confirm {
+    order: 2;
+  }
+}

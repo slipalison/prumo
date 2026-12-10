@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { PortfolioSummary } from "../api/portfoliosTypes";
-import { ALL_PORTFOLIOS } from "../api/scope";
+import { ALL_PORTFOLIOS, getScope } from "../api/scope";
 
 /** Onde a escolha da carteira fica guardada entre visitas. */
 export const PORTFOLIO_STORAGE_KEY = "prumo.portfolio";
@@ -40,6 +40,18 @@ export function usePortfolioScope(): PortfolioScopeValue {
 /** Em "Todas", que é só leitura. */
 export function useIsAllScope(): boolean {
   return usePortfolioScope().selection?.kind === "all";
+}
+
+/**
+ * O id da carteira de agora; `null` em "Todas". Sem seleção (tela montada fora
+ * da raiz), a carteira das chamadas, a mesma que o prefixo dos pedidos leva.
+ */
+export function useCurrentPortfolioId(): string | null {
+  const { selection } = usePortfolioScope();
+  if (selection?.kind === "one") return selection.portfolio.id;
+  if (selection?.kind === "all") return null;
+  const scope = getScope();
+  return scope === ALL_PORTFOLIOS ? null : scope;
 }
 
 /** As carteiras para onde se pode mandar algo desta (transferir): as ativas menos a de agora. */

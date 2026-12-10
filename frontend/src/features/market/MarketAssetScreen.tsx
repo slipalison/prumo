@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMarketProfile } from "../../api/assetProfile";
+import { useAssetChanges } from "../../api/assistants";
 import { errorMessage } from "../../api/client";
 import { useIconIndex } from "../../api/iconsQueries";
 import { useFollowToggle, useMarketAsset } from "../../api/market";
@@ -27,6 +28,7 @@ import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
+import { AssistantChangesNotice } from "../assistants/AssistantChangesNotice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
@@ -35,7 +37,7 @@ import { PageIndex, type IndexItem } from "./PageIndex";
 import { COMPANY_SECTION_ID, FUND_SECTION_ID, MarketProfilePanel } from "./ProfilePanel";
 import { MarketReferencesPanel } from "./ReferencesPanel";
 import { REFERENCES_SECTION_ID } from "./referencesText";
-import { useCriteriaArrival } from "./useCriteriaArrival";
+import { useSectionArrival } from "./useSectionArrival";
 import "./assetPage.css";
 import "./market.css";
 
@@ -260,13 +262,15 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
   // Saem junto com o papel, não depois: só precisam do símbolo.
   const profile = useMarketProfile(upper);
   const references = useMarketReferences(upper);
+  // O que o assistente mudou aqui (a faixa e o rastro do teto leem da mesma chave).
+  useAssetChanges("b3", upper);
   useIconIndex();
   const toggle = useFollowToggle();
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const asset = query.data;
   const firstScreen = asset !== undefined && !profile.query.isPending && !references.isPending;
-  useCriteriaArrival(asset !== undefined);
+  useSectionArrival(asset !== undefined);
 
   if (query.isPending) {
     return (
@@ -304,6 +308,8 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
           {errorMessage(toggle.error)}
         </p>
       )}
+      {/* O que o assistente mudou aqui, colado aos botões do cabeçalho que a faixa explica. */}
+      <AssistantChangesNotice key={asset.symbol} market="b3" symbol={asset.symbol} />
       {asset.judicial_recovery && <p className="inline-notice">Em recuperação judicial, segundo o cadastro da CVM.</p>}
       <StatStrip items={stats(asset)} />
       <PageIndex items={indexItems(fund)} />

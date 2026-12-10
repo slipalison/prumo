@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useIsAllScope } from "../../app/portfolioScope";
+import { useCurrentPortfolioId, useIsAllScope } from "../../app/portfolioScope";
+import { useAssetChanges } from "../../api/assistants";
+import type { AnswerMarket } from "../../api/answersTypes";
 import type { MarketRates } from "../../api/ceilingTypes";
 import { errorMessage } from "../../api/client";
 import { useMarketReferences, useUsReferences } from "../../api/priceReferences";
@@ -18,10 +20,12 @@ import { IconInfo } from "../../components/icons";
 import { Panel } from "../../components/Layout";
 import { PriceRefScale, type ScaleMark } from "../../components/PriceRefScale";
 import { Skeleton } from "../../components/Skeleton";
+import { TermText } from "../../components/TermText";
 import { METHOD_LABEL } from "../../lib/ceilingText";
 import { formatBRL, formatUSD } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { scaleMax } from "../../lib/refScale";
+import { ceilingOrigin, ceilingTrail } from "../assistants/changesStory";
 import { PriceToBook } from "../fundamentals/FundIndicators";
 import { DividendWindows } from "./DividendWindows";
 import { PageCeilingSheet } from "./PageCeilingSheet";
@@ -425,7 +429,13 @@ function Scale({ price, fmt, refs, pointed, onPoint }: Readonly<ScaleProps>) {
 const NAME_ID: Record<string, string> = { Bazin: "bazin", Graham: "graham", VP: "nav", Rendimento: "fund_yield" };
 const idOfName = (name: string) => NAME_ID[name] ?? name;
 
-function CeilingRow({ text, action, onAction, href }: Readonly<{ text: string; action: "change" | "choose" | null; onAction?: () => void; href?: string }>) {
+/** O teto de agora escolhido pelo assistente: "Escolhido via MCP · Claude · 10/12/2026 11:32". */
+type CeilingOrigin = { tag: string; when: string };
+
+type CeilingRowProps = { text: string; action: "change" | "choose" | null; onAction?: () => void; href?: string; origin?: CeilingOrigin | null };
+
+function CeilingRow({ text, action, onAction, href, origin = null }: Readonly<CeilingRowProps>) {
+  const [seen] = useState(() => new Set<string>());
   const label = action === "choose" ? "Escolher o teto" : "Mudar o teto";
   let control: ReactNode = null;
   if (action && href) {
@@ -443,10 +453,40 @@ function CeilingRow({ text, action, onAction, href }: Readonly<{ text: string; a
   }
   return (
     <p className="ref-ceiling">
-      <span>{text}</span>
+      <span className="ref-ceiling__text">
+        <span>{text}</span>
+        {origin && (
+          <>
+            {" "}
+            {/* A origem fica onde o valor está, como o rastro de cada resposta; sem Desfazer aqui (o da faixa basta). */}
+            <span className="ref-ceiling__origin">
+              <span className="ref-ceiling__part">
+                Escolhido{" "}
+                <span className="auto-answer__tag">
+                  <TermText seen={seen}>{origin.tag}</TermText>
+                </span>
+              </span>{" "}
+              <span className="ref-ceiling__part">· {origin.when}</span>
+            </span>
+          </>
+        )}
+      </span>
       {control}
     </p>
   );
+}
+
+/**
+ * O rastro do teto escolhido pelo assistente na carteira de agora: só com uma
+ * carteira escolhida (não "Todas"), com o ativo nela e a mudança de teto mais
+ * nova ainda valendo. O teto que entrou junto com o ativo não ganha rastro.
+ */
+function useCeilingOrigin(market: AnswerMarket, symbol: string, inPortfolio: boolean, allScope: boolean): CeilingOrigin | null {
+  const changes = useAssetChanges(market, symbol);
+  const portfolioId = useCurrentPortfolioId();
+  if (!inPortfolio || allScope || !changes.data) return null;
+  const trail = ceilingTrail(changes.data, portfolioId);
+  return trail ? ceilingOrigin(trail) : null;
 }
 
 function RefsSkeleton({ symbol }: Readonly<{ symbol: string }>) {
@@ -574,6 +614,7 @@ export function MarketReferencesPanel({ symbol, livePrice }: Readonly<{ symbol: 
   const [choosing, setChoosing] = useState(false);
   const refs = query.data;
   const pointing: Pointing = { pointed, onPoint: setPointed };
+  const origin = useCeilingOrigin("b3", symbol, refs?.in_portfolio === true, allScope);
 
   if (!refs) {
     return (
@@ -596,7 +637,7 @@ export function MarketReferencesPanel({ symbol, livePrice }: Readonly<{ symbol: 
       <ReferenceNote />
       {refs.stock && <StockBody refs={{ ...refs, stock: refs.stock }} price={price} pointing={pointing} />}
       {refs.fund && <FundBody refs={{ ...refs, fund: refs.fund }} price={price} pointing={pointing} />}
-      <CeilingRow text={ceiling.text} action={ceiling.action} onAction={() => setChoosing(true)} />
+      <CeilingRow text={ceiling.text} action={ceiling.action} onAction={() => setChoosing(true)} origin={origin} />
       <PageCeilingSheet refs={refs} open={choosing} onClose={() => setChoosing(false)} />
     </Panel>
   );
@@ -628,6 +669,7 @@ type UsBodyProps = { refs: UsReferences; price: number | null; fmt: Fmt; pointin
 
 function UsReferencesBody({ refs, price, fmt, pointing, allScope, usd }: Readonly<UsBodyProps>) {
   const reit = refs.graham.gap === "not_for_reit";
+  const origin = useCeilingOrigin("us", refs.symbol, refs.in_portfolio, allScope);
   const named: [NamedRef, NamedRef] = [
     { name: "Bazin", value: refs.bazin.value },
     { name: "Graham", value: refs.graham.value },
@@ -678,7 +720,7 @@ function UsReferencesBody({ refs, price, fmt, pointing, allScope, usd }: Readonl
         measures={HOW_TO_READ_STOCK.measures}
         scale={HOW_TO_READ_STOCK.scale}
       />
-      <CeilingRow text={ceiling.text} action={ceiling.action} href={`#/carteira?ativo=${encodeURIComponent(refs.symbol)}`} />
+      <CeilingRow text={ceiling.text} action={ceiling.action} href={`#/carteira?ativo=${encodeURIComponent(refs.symbol)}`} origin={origin} />
     </Panel>
   );
 }

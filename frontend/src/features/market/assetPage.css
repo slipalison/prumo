@@ -584,6 +584,27 @@
   font-size: var(--text-sm);
 }
 
+/* O texto do teto e, quando o assistente o escolheu, a origem logo depois,
+   um tom abaixo; cada parte da origem inteira numa linha (a 390 px, a data
+   desce sozinha, nunca partida no meio). */
+.ref-ceiling__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.ref-ceiling__origin {
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.ref-ceiling__part {
+  white-space: nowrap;
+}
+
+.ref-ceiling__origin .auto-answer__tag {
+  margin-left: 0;
+}
+
 .ref-skeleton {
   display: flex;
   flex-direction: column;
