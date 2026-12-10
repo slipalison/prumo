@@ -267,6 +267,12 @@ FII esconde a troca de juro que move o preço dele).
   um dia; o símbolo que o Yahoo não tem fica em `dividend_misses`, lido como
   "sem histórico na fonte" e pedido de novo só depois de um dia): com 5, o primeiro dividendo do histórico era sempre depois do começo da
   quinta janela, e a média nunca passava de 4 anos.
+- **Bazin dos EUA**: a mesma conta, em dólar, para ação e REIT dos EUA (página
+  do ativo), com um rendimento-alvo **próprio** (`bazin_yield_us`, padrão **3%
+  ao ano**, a mesma validação do da B3) sobre o dividendo **bruto** por ação do
+  Yahoo, antes dos 30% retidos lá. O juro de lá é outro: com os 6% da B3, a
+  referência sairia baixa demais para quase toda ação americana. Editável no
+  mesmo lugar que o da B3 (`PUT /analysis/rules`).
 - **Graham**: `√(22,5 × LPA × VPA)`, com lucro e patrimônio **por ação**: o LPA é
   o lucro dos controladores dos últimos 12 meses ÷ ações e o VPA, o patrimônio
   deles ÷ ações (balanços da CVM e número de ações da B3, `fundamentos.md`). Só
@@ -365,6 +371,42 @@ FII esconde a troca de juro que move o preço dele).
   [`fundamentos.md`](fundamentos.md#fii-completo-liquidez-crescimento-e-rendimento);
   nenhuma delas vira veredito, regra ou nota.
 
+### Qualquer papel, na página do ativo
+
+As mesmas referências saem para **qualquer** papel do universo, na carteira ou
+não (`GET /market/assets/{symbol}/references` e
+`GET /market/us/{symbol}/references`, contrato em
+[`api.md`](api.md#página-do-ativo-cadastro-e-referências-de-preço)), com a
+conta aberta para a tela mostrar:
+
+- **Mesma conta**: o papel fora da carteira entra como o ativo "de mentira" do
+  rastreador (`market::probe_asset`) com o setor da referência pública, e passa
+  por `ceiling::references_of`, a mesma função da Análise (que agora recebe o
+  ativo e o setor, `ceiling::Subject`). O papel que está na carteira do
+  prefixo usa o próprio ativo: os números batem com `GET /assets/{id}/references`.
+- **As cinco janelas do Bazin** (`domain::analysis::references::bazin_windows`):
+  sempre cinco, da mais nova para a mais velha, cada uma com o dividendo da
+  janela ou `null` quando ela **não entrou** na média. O Bazin soma as que
+  entraram; não há uma segunda regra.
+- **O Graham com as entradas**: LPA, VPA, a data do balanço e as ações, mesmo
+  quando o valor não sai (o LPA negativo é o motivo à vista). Nos EUA, o LPA é
+  o **diluído**: o lucro de 12 meses ÷ as ações diluídas médias do trimestre
+  mais novo (`ttm`) ou, sem elas, o LPA diluído do último 10-K (`annual`); o VPA
+  é o patrimônio dos controladores ÷ as ações da capa (`domain::analysis::references::graham_of`
+  é a conta das duas bolsas).
+- **Motivos mais finos** só nesta rota: `dividends_pending` (o histórico do
+  papel ainda não foi lido; abrir a página já pede a leitura ao Yahoo) e
+  `fundamentals_pending` (os balanços ainda não chegaram) no lugar de
+  `no_dividends` e `no_fundamentals`; `unit` no Graham da unit (o preço é de
+  uma cesta de ações e o LPA é por ação; o Bazin da unit vale); nos EUA,
+  `not_for_reit` no Graham do REIT ("pelas duas" do REIT é só o Bazin),
+  `foreign_issuer` e `share_classes` (as mesmas faltas dos fundamentos de lá).
+- **O teto** vem só para o papel da carteira do prefixo (o `CeilingDto` da
+  Análise, com o motivo da Análise); fora da carteira e em "Todas", `null`.
+  Nos EUA o teto é só de valor próprio.
+- **Limite conhecido**: a Análise e o teto por método ainda calculam o Graham
+  da unit (o motivo `unit` existe só na página do ativo).
+
 ## Configuração e migração
 
 - As regras da pessoa ficam em `health_rules` (só o que ela mexeu; o resto vale
@@ -376,6 +418,8 @@ FII esconde a troca de juro que move o preço dele).
 - A **migração 0022** só amplia o `check` de `health_rules` com as oito regras de
   Qualidade (linhas existentes intactas); quem nunca mexeu nelas as vê ligadas, com
   70%.
+- A **migração 0065** acrescenta `analysis_settings.bazin_yield_us` (nulo = o
+  padrão de 3%), só uma coluna nova que a versão anterior ignora.
 - A **migração 0024** guarda a escolha do teto em `assets.ceiling_method` (o
   valor próprio continua em `max_price`, então quem tinha teto fica com ele como
   valor próprio) e os prêmios dos FIIs em `analysis_settings` (o `bazin_yield`
@@ -395,13 +439,13 @@ FII esconde a troca de juro que move o preço dele).
 
 ## Várias carteiras
 
-As regras são de cada carteira; o rendimento-alvo do Bazin e os prêmios dos
-FIIs são da pessoa e valem em todas (o teto de um papel é o mesmo em qualquer
+As regras são de cada carteira; o rendimento-alvo do Bazin (o da B3 e o dos
+EUA) e os prêmios dos FIIs são da pessoa e valem em todas (o teto de um papel é o mesmo em qualquer
 carteira). `PUT /analysis/rules` com o prefixo de uma carteira grava as regras
 nela e o Bazin e os prêmios na pessoa — o corpo é o mesmo de antes. Em
 "Todas", a Análise avalia a soma das carteiras com as regras da carteira 1, o
-mesmo papel (classe e símbolo) somado; o `PUT` de "Todas" só aceita o Bazin e
-os prêmios (regra é `422 portfolio_required`), e o `GET` mostra as regras da
+mesmo papel (classe e símbolo) somado; o `PUT` de "Todas" só aceita os dois
+Bazin e os prêmios (regra é `422 portfolio_required`), e o `GET` mostra as regras da
 carteira 1.
 
 ## Limites conhecidos

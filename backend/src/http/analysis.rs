@@ -529,13 +529,16 @@ impl AnalysisDto {
     }
 }
 
-/// A configuração: as regras, o rendimento-alvo do Bazin e os prêmios dos
-/// FIIs, com as taxas de mercado de hoje (o que os prêmios somam).
+/// A configuração: as regras, o rendimento-alvo do Bazin (o da B3 e o dos
+/// EUA) e os prêmios dos FIIs, com as taxas de mercado de hoje (o que os
+/// prêmios somam).
 #[derive(Debug, Serialize)]
 pub struct ConfigDto {
     pub rules: Vec<RuleDto>,
     #[serde(with = "number")]
     pub bazin_yield: Decimal,
+    #[serde(with = "number")]
+    pub bazin_yield_us: Decimal,
     /// Os prêmios da pessoa, os padrões, as taxas e os alvos de hoje.
     pub market: MarketDto,
 }
@@ -548,6 +551,7 @@ impl ConfigDto {
                 .map(|rule| RuleDto::new(rule, config.get(rule)))
                 .collect(),
             bazin_yield: ctx.bazin_yield,
+            bazin_yield_us: ctx.bazin_yield_us,
             market: MarketDto::from(ctx),
         }
     }
@@ -562,6 +566,9 @@ pub struct ConfigRequest {
     pub rules: BTreeMap<RuleId, RuleChange>,
     #[serde(default, deserialize_with = "optional_decimal")]
     pub bazin_yield: Option<Decimal>,
+    /// O rendimento-alvo do Bazin dos papéis dos EUA (a mesma validação).
+    #[serde(default, deserialize_with = "optional_decimal")]
+    pub bazin_yield_us: Option<Decimal>,
     /// Prêmios do rendimento-alvo dos FIIs, em pontos percentuais.
     #[serde(default, deserialize_with = "optional_decimal")]
     pub brick_premium: Option<Decimal>,
@@ -625,6 +632,7 @@ pub async fn save_rules(
 ) -> ApiResult<Json<ConfigDto>> {
     if body.rules.is_empty()
         && body.bazin_yield.is_none()
+        && body.bazin_yield_us.is_none()
         && body.brick_premium.is_none()
         && body.paper_premium.is_none()
     {
@@ -670,6 +678,7 @@ pub async fn save_rules(
     };
     let settings = SettingsChange {
         bazin_yield: checked("bazin_yield", body.bazin_yield, validate_bazin_yield)?,
+        bazin_yield_us: checked("bazin_yield_us", body.bazin_yield_us, validate_bazin_yield)?,
         brick_premium: checked("brick_premium", body.brick_premium, validate_premium)?,
         paper_premium: checked("paper_premium", body.paper_premium, validate_premium)?,
     };
@@ -692,6 +701,7 @@ mod tests {
     fn the_rule_list_has_every_rule_with_its_default_and_direction() {
         let ctx = ReferenceContext {
             bazin_yield: dec!(6),
+            bazin_yield_us: dec!(3),
             premiums: crate::domain::analysis::fund_references::Premiums::default(),
             rates: crate::domain::analysis::fund_references::MarketRates::default(),
         };
@@ -699,6 +709,7 @@ mod tests {
         let json = serde_json::to_value(&response).unwrap();
         assert_eq!(json["market"]["brick_premium"], 2.5);
         assert_eq!(json["market"]["paper_premium"], 1.0);
+        assert_eq!(json["bazin_yield_us"], 3.0);
         assert!(json["market"]["real_rate"].is_null());
         let rules = json["rules"].as_array().unwrap();
         assert_eq!(rules.len(), 33);

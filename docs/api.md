@@ -1889,28 +1889,31 @@ não.
       "direction": "at_least", "threshold": null, "default_threshold": null }
   ],
   "bazin_yield": 6.0,
+  "bazin_yield_us": 3.0,
   "market": { "real_rate": { "percent": 7.12, "base_date": "2026-11-19", "…": "…" }, "brick_premium": 2.5, "…": "…" }
 }
 ```
 
 As 33 regras na ordem da tela, como a pessoa as deixou (o que ela nunca mexeu
-vale `default_threshold`), o rendimento-alvo do Bazin (padrão 6) e `market`, o
+vale `default_threshold`), o rendimento-alvo do Bazin (padrão 6), o do Bazin
+dos papéis dos EUA, em dólar (`bazin_yield_us`, padrão 3) e `market`, o
 mesmo bloco de `references.market` da Análise: os prêmios dos FIIs (padrões
 2,5 e 1,0) com as taxas e os alvos de hoje.
 
 ### `PUT /api/v1/analysis/rules`
 
 ```json
-{ "rules": { "min_abroad": { "threshold": 15 }, "max_loss": { "enabled": false } }, "bazin_yield": 7.5, "brick_premium": 3, "paper_premium": 0.5 }
+{ "rules": { "min_abroad": { "threshold": 15 }, "max_loss": { "enabled": false } }, "bazin_yield": 7.5, "bazin_yield_us": 3.5, "brick_premium": 3, "paper_premium": 0.5 }
 ```
 
 Muda só as regras e os campos enviados; o resto fica como está. Cada regra leva
-`enabled`, `threshold` ou os dois; `bazin_yield`, `brick_premium` e
-`paper_premium` são opcionais, mas o corpo precisa de ao menos uma regra ou um
-deles (vazio é `422`). Responde como o `GET`. As regras são da carteira do
-prefixo (sem prefixo, a carteira 1); `bazin_yield`, `brick_premium` e
-`paper_premium` são da pessoa e valem em todas as carteiras. Em "Todas"
-(`/portfolios/all/analysis/rules`) só esses três: mandar regra é `422
+`enabled`, `threshold` ou os dois; `bazin_yield`, `bazin_yield_us`,
+`brick_premium` e `paper_premium` são opcionais, mas o corpo precisa de ao
+menos uma regra ou um deles (vazio é `422`). Responde como o `GET`. As regras
+são da carteira do prefixo (sem prefixo, a carteira 1); `bazin_yield`,
+`bazin_yield_us`, `brick_premium` e `paper_premium` são da pessoa e valem em
+todas as carteiras. Em "Todas"
+(`/portfolios/all/analysis/rules`) só esses quatro: mandar regra é `422
 portfolio_required`; o `GET` de "Todas" mostra as regras da carteira 1, as que
 a Análise e a Saúde de "Todas" usam.
 Tudo ou nada: um valor inválido não grava nada.
@@ -1923,7 +1926,8 @@ Tudo ou nada: um valor inválido não grava nada.
   maior que 0 e até 100, com até duas casas (padrão 70).
 - Regra sem limite editável (`empty_class`, `income_growth`, `brick_reit`,
   `quality_recovery` e as seis `beat_*`): mandar `threshold` é `422`; elas só ligam e desligam.
-- `bazin_yield`: percentual maior que 0 e até 100, com até duas casas.
+- `bazin_yield` e `bazin_yield_us`: percentual maior que 0 e até 100, com até
+  duas casas (a mesma validação).
 - `brick_premium` e `paper_premium`: pontos percentuais de 0 a 20, com até duas
   casas.
 - Regra desconhecida, campo desconhecido ou corpo que não é objeto: `422`.
@@ -5400,13 +5404,16 @@ ordem da carteira. Números fictícios:
 
 ## Logos dos ativos
 
-Cada ativo da B3 mostra o logo da empresa ou do fundo. O navegador **nunca** fala
-com a brapi (nem com `icons.brapi.dev`): o servidor busca o logo uma vez, saneia
-o SVG, guarda no banco e o serve do próprio domínio do Prumo. Como funciona, a
-escolha de segurança e a nota sobre a licença da brapi: [icones.md](icones.md).
+Cada ativo da B3 e dos EUA mostra o logo da empresa ou do fundo. O navegador
+**nunca** fala com a fonte: o servidor busca o logo uma vez, confere (o SVG da
+brapi é saneado; o PNG dos EUA é validado), guarda no banco e o serve do próprio
+domínio do Prumo. Fontes: a brapi (`icons.brapi.dev`) para a B3 e a Financial
+Modeling Prep (`images.financialmodelingprep.com`) para os EUA. Como funciona,
+quais símbolos são buscados (o universo do mercado, os seguidos, a lista de
+estudo e a carteira), a escolha de segurança e as licenças: [icones.md](icones.md).
 
-Sem `BRAPI_TOKEN` no servidor, a busca está desligada: o que já estiver guardado
-continua sendo servido e nada disto dá erro. As duas rotas pedem a mesma
+Sem `BRAPI_TOKEN` no servidor, a busca da B3 está desligada (a dos EUA não pede
+chave): o que já estiver guardado continua sendo servido e nada disto dá erro. As duas rotas pedem a mesma
 autenticação do resto da API e **não** passam pela regra `Cache-Control:
 no-store` (o logo tem o próprio cache).
 
@@ -5416,21 +5423,41 @@ Quais símbolos têm logo guardado, sem os bytes. A tela faz esta consulta uma v
 e só pede a imagem do que está na lista (em vez de bater em 404 a cada linha).
 
 ```json
-{ "icons": [{ "symbol": "ITSA4", "version": "6ae93b13c1d04f5e9a1b7c2d3e4f5a6b" }] }
+{ "icons": [
+  { "symbol": "ITSA4", "version": "6ae93b13c1d04f5e9a1b7c2d3e4f5a6b", "fit": "bleed", "plate": null },
+  { "symbol": "XMPL", "version": "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e", "fit": "inset", "plate": "light" }
+] }
 ```
 
 `version` é o `ETag` do logo (sem aspas): a tela o põe na URL como `?v=` e o
 navegador busca a imagem de novo quando o logo muda. `Cache-Control: no-store`.
 
+`fit` e `plate` dizem como a tela encaixa o logo no círculo, decididos pelo
+servidor **ao guardar** o logo (gravados junto, não recalculados a cada
+pedido):
+
+- `fit: "bleed"`: o logo tem fundo próprio e cobre o círculo inteiro. É o SVG
+  cujo primeiro elemento que pinta cobre a `viewBox`, e o PNG com os quatro
+  cantos opacos. `plate` é `null`.
+- `fit: "inset"`: o logo é transparente e pousa numa placa, com margem.
+  `plate` diz qual: `light` (marca escura: placa clara) ou `dark` (marca clara:
+  placa escura), pela luminância média dos pixels opacos do PNG (no SVG, a das
+  cores de preenchimento). A conta está em [icones.md](icones.md).
+
+Logo guardado antes desta versão ganha os dois na primeira volta da tarefa
+dos logos; até lá vem `fit: "bleed"` e `plate: null` no SVG, e `fit: "inset"`
+e `plate: "light"` no PNG.
+
 ### `GET /api/v1/icons/{symbol}`
 
-O logo do símbolo (`ITSA4`, `KNRI11`; maiúsculas ou minúsculas, até 12 letras e
-dígitos), do cache do banco. A chave do Tesouro (`TD-…`), cripto de verdade e
-ativo dos EUA não têm logo: a tela usa o ícone próprio ou as iniciais.
+O logo do símbolo (`ITSA4`, `KNRI11`, `AAPL`, `BRK-B`; maiúsculas ou
+minúsculas, até 16 letras, dígitos, ponto e hífen, começando por letra ou
+dígito), do cache do banco. A chave do Tesouro (`TD-…`) e cripto de verdade não
+têm logo: a tela usa o ícone próprio ou as iniciais.
 
 | Status | Quando |
 |---|---|
-| `200` | há logo: corpo `image/svg+xml` já saneado |
+| `200` | há logo: corpo `image/svg+xml` já saneado (B3) ou `image/png` validado (EUA); o `Content-Type` é o guardado |
 | `304` | o `If-None-Match` cobre o `ETag` (aceita `*`, lista e `W/"…"`) |
 | `404` | sem logo guardado, símbolo inválido ou logo recusado no saneamento; `Cache-Control: no-store` (ele pode chegar a qualquer momento) |
 | `401` | sem credencial |
@@ -5439,7 +5466,7 @@ Cabeçalhos do `200` e do `304`:
 
 | Cabeçalho | Valor |
 |---|---|
-| `ETag` | `"<md5 do SVG>"` |
+| `ETag` | `"<md5 dos bytes>"` |
 | `Cache-Control` | `private, max-age=86400` |
 | `Content-Security-Policy` | `default-src 'none'; style-src 'unsafe-inline'; sandbox` |
 | `X-Content-Type-Options` | `nosniff` |
@@ -5668,6 +5695,321 @@ papel num aporte; tirar da lista não toca no que é de carteira.
   1 a 60 caracteres (aparado); critério inválido como no rastreador; mais de 50
   filtros: `422`. Nome repetido: `409` com `code: "screen_name_taken"`.
 - `DELETE /market/screens/{id}` → `204`; de outra pessoa ou inexistente: `404`.
+
+## Página do ativo: cadastro e referências de preço
+
+O que a página de qualquer ativo (B3 e EUA) mostra além do mercado: o cadastro
+da empresa ou do fundo ("A empresa", "O fundo") e as referências de preço
+(Bazin e Graham nas ações, VP e Rendimento nos FIIs), **para qualquer papel**,
+na carteira ou não. Referência pública, não é recomendação: o Prumo informa e
+nunca diz "comprar". Fontes, contas e limites em [mercado.md](mercado.md)
+(cadastro) e [analise.md](analise.md) (referências). Tudo sai do banco: nenhuma
+requisição espera a B3, a CVM, a SEC ou o Yahoo. O que ainda não foi lido vem
+`status: "pending"` e **a própria leitura fica pedida**: a tarefa busca em até
+um minuto (a tela pede de novo a cada 5 s, como em `GET /market/us/{symbol}`).
+
+Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
+`null` (a tela diz "Não informado"), nunca vazio nem inventado. Os códigos são
+estáveis; o texto que a pessoa lê é da tela.
+
+### `GET /api/v1/market/assets/{symbol}/profile`
+
+O cadastro de um papel do universo do mercado (ação, unit ou FII; `404` fora
+dele, como em `GET /market/assets/{symbol}`).
+
+```json
+{
+  "symbol": "FORT3",
+  "kind": "company",
+  "status": "ready",
+  "company": {
+    "legal_name": "FORTE INDÚSTRIA S.A.",
+    "trading_name": "FORTE IND",
+    "cnpj": "12.345.678/0001-90",
+    "cvm_code": 99901,
+    "activity": "Fabricação de motores elétricos, compressores e equipamentos de transmissão.",
+    "classification": { "sector": "Bens Industriais", "subsector": "Máquinas e Equipamentos",
+                        "segment": "Motores, Compressores e Outros" },
+    "listing_segment": { "code": "novo_mercado", "label": "Novo Mercado", "source_text": "NOVO MERCADO" },
+    "registrar": { "common": "Banco Fictício", "preferred": null, "same": false },
+    "trading_since": "2006-04-20",
+    "constituted_on": "1953-10-03",
+    "share_control": { "kind": "private", "holding": false, "source_text": "PRIVADO" },
+    "cvm_status": "ATIVO",
+    "issuer_status": "FASE OPERACIONAL",
+    "situation": "operational",
+    "website": "https://forteindustria.test",
+    "other_codes": [{ "ticker": "FORT4", "isin": "BRFORTACNPR1" }]
+  },
+  "fund": null,
+  "sources": [
+    { "name": "b3", "status": "found", "as_of": "2026-12-09T12:00:00Z" },
+    { "name": "cvm", "status": "found", "as_of": "2026-12-08T06:00:00Z" }
+  ]
+}
+```
+
+- `kind`: `company` (ação e unit) ou `fund` (FII); só o bloco do tipo vem
+  preenchido, o outro é `null`.
+- `status` da página: `pending` (a B3 ainda não foi lida para este papel: a
+  leitura foi pedida agora; o que a CVM já tem vem em `company` mesmo assim),
+  `ready` (ao menos uma fonte achou o cadastro) ou `unavailable` (nenhuma fonte
+  tem nada). No FII não há `pending`: tudo vem do que a CVM e a B3 já
+  guardaram.
+- `sources[]`: `name` `b3` (cadastro de companhias da B3, `GetDetail`; no FII,
+  a lista de fundos que dá o CNPJ e o nome de pregão), `cvm` (cadastro de
+  companhias abertas `cad_cia_aberta`; no FII, o informe mensal) e, no FII,
+  `cvm_fund` (a parte cadastral do informe mensal: administrador, público-alvo,
+  prazo, site). `status`: `found`, `missing` (a fonte respondeu e não tem o
+  papel), `pending` (nunca lido), `failed` (a última tentativa falhou e não há
+  leitura anterior) ou `disabled` (a leitura está desligada no servidor:
+  `FUNDAMENTALS_ENABLED=false`). `as_of`: quando o dado que veio foi lido
+  (`null` sem dado). "Sem cadastro na B3" = `b3.status` `missing` com
+  `cvm.status` `found`.
+- `company`:
+  - `legal_name`: a razão social da B3 (com acento); sem ela, a da CVM.
+  - `activity`: a atividade principal, já normalizada no servidor (a B3 troca a
+    vírgula por ponto, "Pesquisa. lavra. refinação", e às vezes manda o acento
+    quebrado; texto todo em maiúsculas vira frase).
+  - `classification`: os três níveis da B3 (`null` sem o dado).
+  - `listing_segment.code`: `novo_mercado`, `level_2`, `level_1`,
+    `bovespa_mais`, `bovespa_mais_level_2`, `basic` (Tradicional/Básico) ou
+    `other`; `label` é o nome à vista ("Nível 2"; no `basic` e no `other`, o
+    nome da B3 em caixa de título); `source_text`, como a B3 escreve.
+  - `registrar`: o escriturador das ações ON (`common`) e PN (`preferred`);
+    `same: true` quando é a mesma instituição (a tela mostra uma linha só).
+  - `share_control.kind`: `state`, `private` ou `foreign` (`CONTROLE_ACIONARIO`
+    da CVM); `holding: true` com "HOLDING" no texto. `null` sem o dado.
+  - `cvm_status` e `issuer_status`: `SIT` e `SIT_EMISSOR` da CVM, como ela
+    escreve. `situation` é o resumo: `operational`, `pre_operational`,
+    `judicial_recovery`, `extrajudicial_recovery`, `liquidation`, `bankrupt`,
+    `suspended`, `cancelled` ou `other` (`null` sem cadastro na CVM).
+  - `website`: só `https://` com domínio válido (o servidor completa o
+    `https://` quando a B3 manda só o domínio); senão `null`.
+  - `other_codes`: os outros códigos de ação e unit do emissor na B3, sem o da
+    página e sem debênture.
+- `fund` (FII):
+
+  ```json
+  {
+    "name": "FII TIJOLO LAJES", "trading_name": "TIJOLO LAJES",
+    "cnpj": "12.345.678/0001-90", "type_by_balance": "brick",
+    "declared_segment": "Lajes Corporativas", "mandate": null,
+    "management": { "code": "active", "source_text": "Ativa" },
+    "administrator": { "name": "FICTÍCIA DTVM S.A.", "cnpj": "00.000.000/0001-91" },
+    "manager": null,
+    "shares": { "count": 11234567, "as_of": "2026-10-31" },
+    "audience": { "code": "general", "source_text": "INVESTIDORES EM GERAL" },
+    "operating_since": "2012-03-15",
+    "duration": { "indefinite": true, "until": null },
+    "website": null
+  }
+  ```
+
+  `type_by_balance`: `brick`, `paper`, `hybrid`, `fund_of_funds` (o tipo pelo
+  balanço, o mesmo de `sector` na linha do mercado) ou `null`.
+  `management.code`: `active`, `passive`, `defined` ou `other`.
+  `audience.code`: `general`, `qualified`, `professional` ou `other`.
+  `mandate`: o texto do informe (a CVM quase sempre manda vazio: `null`).
+  `manager` (o gestor) vem `null` nesta versão: o informe mensal não traz o
+  gestor, e o cadastro de fundos da CVM ainda não é lido para FII.
+
+### `GET /api/v1/market/us/{symbol}/profile`
+
+O cadastro de um papel dos EUA (`AAPL`, `O`, `BRK-B`; o mesmo formato de
+símbolo de `GET /market/us/{symbol}`, outro: `404`). Pede a leitura da SEC e a
+do Yahoo (a SEC nunca traz o número de funcionários e quase nunca a descrição).
+
+```json
+{
+  "symbol": "XMPL",
+  "status": "ready",
+  "sec_disabled": false,
+  "company": {
+    "cik": "0000999901",
+    "legal_name": "Exemplo Corp",
+    "sic": "3571",
+    "sic_description": "Electronic Computers",
+    "exchanges": ["Nasdaq"],
+    "state_of_incorporation": "CA",
+    "business_location": { "city": "EXEMPLO CITY", "state": "CA" },
+    "fiscal_year_end": "0928",
+    "filer_category": "Large accelerated filer",
+    "former_names": [{ "name": "Exemplo Computer, Inc.", "until": "2007-01-04" }],
+    "website": { "url": "https://exemplo.test", "source": "yahoo" },
+    "employees": { "count": 164000, "source": "yahoo", "as_of": "2026-12-09T12:00:00Z" },
+    "latest_annual": { "form": "10-K", "filed": "2025-11-01" },
+    "description": { "text": "Exemplo Corp designs…", "source": "yahoo", "language": "en",
+                     "as_of": "2026-12-09T12:00:00Z" }
+  },
+  "sources": [
+    { "name": "sec", "status": "found", "as_of": "2026-12-09T11:00:00Z" },
+    { "name": "yahoo", "status": "found", "as_of": "2026-12-09T12:00:00Z" }
+  ]
+}
+```
+
+- `status`: `pending` (nem a SEC nem o Yahoo leram ainda: as duas leituras
+  ficam pedidas), `ready` (ao menos uma fonte tem dado) ou `unavailable`.
+- `sec_disabled`: a leitura da SEC está desligada no servidor (sem
+  `SEC_USER_AGENT`): só o que veio do Yahoo.
+- `sources[]`: `sec` e `yahoo`, com os mesmos `status` do cadastro da B3 (o
+  `sec` usa `disabled` com `sec_disabled`). O Yahoo é reserva e é lido no
+  servidor uma vez por mês (o navegador nunca fala com ele); falha dele só deixa
+  os campos dele `null`.
+- `company`: tudo da SEC (`submissions`) quando ela tem; `website`,
+  `employees` e `description` levam `source` (`sec` ou `yahoo`): a SEC vem
+  primeiro, o Yahoo só preenche o que ela não tem (descrição e funcionários
+  quase sempre). `description.language` é `en` (texto inteiro, sem tradução).
+  `former_names[].until` é a data em que o nome deixou de valer.
+  `state_of_incorporation` é o código da SEC (`CA`, `DE`; a descrição só
+  quando ela não manda o código) e `business_location`, a sede como a SEC
+  escreve (cidade em maiúsculas). `null` no bloco inteiro quando nenhuma fonte
+  tem nada.
+
+### `GET /api/v1/market/assets/{symbol}/references`
+
+As referências de preço de um papel do universo (`404` fora dele), com as
+entradas abertas para a tela mostrar a conta. A mesma regra da Análise
+(`domain::analysis::references` e `fund_references`): o papel que está na
+carteira tem **os mesmos números** de `GET /assets/{id}/references`.
+
+```json
+{
+  "symbol": "FORT3",
+  "kind": "stock",
+  "family": "stock",
+  "currency": "BRL",
+  "price": 42.0,
+  "price_as_of": "2026-12-09T19:00:00Z",
+  "bazin_yield": 6.0,
+  "in_portfolio": true,
+  "asset_id": "…",
+  "ceiling": { "method": "graham", "value": 44.73, "unavailable_reason": null },
+  "stock": {
+    "bazin": {
+      "value": 35.53, "gap": null, "annual_average": 2.13, "years": 5,
+      "target_yield": 6.0,
+      "windows": [
+        { "from": "2025-12-09", "to": "2026-12-09", "amount": 2.40 },
+        { "from": "2024-12-09", "to": "2025-12-09", "amount": 2.20 },
+        { "from": "2023-12-09", "to": "2024-12-09", "amount": 2.10 },
+        { "from": "2022-12-09", "to": "2023-12-09", "amount": 2.05 },
+        { "from": "2021-12-09", "to": "2022-12-09", "amount": 1.90 }
+      ]
+    },
+    "graham": {
+      "value": 44.73, "gap": null, "factor": 22.5,
+      "eps": 3.50, "bvps": 25.40, "period_end": "2026-09-30", "shares": 1200000000
+    },
+    "combined": { "value": 35.53, "gap": null, "source": "bazin" }
+  },
+  "fund": null,
+  "market": { "real_rate": { "…": "…" }, "cdi_12m": { "…": "…" }, "brick_premium": 2.5, "…": "…" }
+}
+```
+
+- `kind`: `stock`, `unit` ou `fund` (o da linha do mercado); `family`: `stock`
+  (Bazin e Graham, em `stock`) ou `fund` (VP e Rendimento, em `fund`); o bloco
+  da outra família é `null`.
+- `price` e `price_as_of`: o preço de agora de `GET /market/assets/{symbol}`
+  (`now`: o ao vivo quando é do dia, senão o fechamento). `null` sem preço (a
+  tela diz "sem preço de hoje para comparar"); as referências vêm mesmo assim.
+- `bazin_yield`: o rendimento-alvo do Bazin da pessoa (`GET /analysis/rules`).
+- `in_portfolio` e `asset_id`: o papel numa carteira da pessoa (qualquer
+  uma). `ceiling`: o teto escolhido na carteira do prefixo, com o valor de hoje
+  (o mesmo `CeilingDto` da Análise); `null` sem teto, fora da carteira e em
+  "Todas" (o teto é de cada carteira).
+- **Bazin** (`stock.bazin`): `windows` são sempre as **cinco** janelas de 12
+  meses que terminam hoje, hoje − 12 meses…, da mais nova para a mais velha;
+  `amount` é o dividendo bruto por ação da janela (data ex, do histórico do
+  Yahoo, em reais), ou `null` na janela que **não entrou** na média (o papel
+  não existia, ou o histórico não chega até ela). `years` é quantas entraram;
+  `annual_average` = soma ÷ `years`; `value` = `annual_average` ÷
+  `target_yield` %. `target_yield` é o `bazin_yield` (repetido para a conta).
+- **Graham** (`stock.graham`): `eps` (LPA) e `bvps` (VPA) dos controladores
+  dos últimos 12 meses até `period_end` (balanços da CVM), divididos por
+  `shares` (ações ON + PN, da B3); `value` = √(`factor` × `eps` × `bvps`).
+  As entradas vêm mesmo quando o valor não sai (o LPA negativo é o motivo à
+  vista).
+- **Pelas duas** (`combined`): o menor dos dois; `source` diz qual (`bazin`,
+  `graham`, ou `null` sem nenhum).
+- **FII** (`fund`):
+
+  ```json
+  {
+    "fund_type": "brick",
+    "composition": null,
+    "nav": { "value": 109.82, "gap": null, "net_assets": 1234000000, "shares": 11234567,
+             "as_of": "2026-10-31", "price_to_book": 0.96 },
+    "fund_yield": { "value": 137.21, "gap": null, "dividends_12m": 13.20,
+                    "target": { "percent": 9.62, "brick": 9.62, "paper": null,
+                                "brick_weight": 1, "paper_weight": 0 } },
+    "combined": { "value": 109.82, "gap": null, "source": "nav" }
+  }
+  ```
+
+  `fund_type`, `composition`, `fund_yield.target` e `market` nos formatos de
+  `GET /assets/{id}/references`. `nav.price_to_book` é preço ÷ VP (`null` sem
+  preço ou sem VP). `combined.source`: `nav`, `fund_yield` ou `null`.
+- `gap` (o motivo de "sem valor"): os de sempre (`no_dividends`,
+  `no_fundamentals`, `loss`, `negative_equity`, `unknown_fund_type`,
+  `no_composition`, `no_market_rate`, `non_positive_target`, `no_reference`)
+  e os novos:
+  - `dividends_pending`: o histórico de dividendos do papel ainda não foi lido
+    (a rodada do universo lê aos poucos); `no_dividends` passa a ser "lido, e
+    sem pagamento nos últimos 5 anos" (no FII, "nos últimos 12 meses");
+  - `fundamentals_pending`: os balanços (ou o informe do FII) ainda não foram
+    lidos; `no_fundamentals`: lidos, e sem o que a conta pede;
+  - `unit`: Graham de uma unit (o preço é de uma cesta de ações, e o LPA é por
+    ação). O Bazin da unit vale.
+
+### `GET /api/v1/market/us/{symbol}/references`
+
+As referências de um papel dos EUA (ação ou REIT), em dólar. Pede a leitura da
+SEC, como `GET /market/us/{symbol}`.
+
+```json
+{
+  "symbol": "XREIT",
+  "class": "us_reits",
+  "currency": "USD",
+  "price": 54.0,
+  "price_as_of": "2026-12-09T20:00:00Z",
+  "usd_brl": { "rate": 5.5, "as_of": "2026-12-09T20:00:00Z" },
+  "bazin_yield_us": 3.0,
+  "in_portfolio": false,
+  "asset_id": null,
+  "ceiling": null,
+  "sec_reason": null,
+  "bazin": { "value": 160.33, "gap": null, "annual_average": 4.81, "years": 5,
+             "target_yield": 3.0, "windows": [{ "from": "…", "to": "…", "amount": 4.95 }] },
+  "graham": { "value": null, "gap": "not_for_reit", "factor": 22.5, "eps": 1.12,
+              "eps_basis": "ttm", "bvps": 27.4, "period_end": "2026-09-30", "shares": 870000000 },
+  "combined": { "value": 160.33, "gap": null, "source": "bazin" }
+}
+```
+
+- `class`: o da carteira; fora dela, `us_reits` pelo SIC 6798, senão
+  `intl_stocks` (como `GET /market/us/{symbol}`).
+- Valores em `currency` (dólar). `usd_brl` é o câmbio do dia (a tela mostra
+  "≈ R$"); `null` sem ele.
+- **Bazin** com a taxa própria dos EUA, `bazin_yield_us` (padrão 3% ao ano,
+  editável em `PUT /analysis/rules`), sobre os dividendos **brutos** por ação do
+  Yahoo (antes dos 30% retidos lá). Mesmas cinco janelas da B3.
+- **Graham** pelo LPA diluído: `eps_basis` `ttm` (lucro dos controladores dos
+  quatro trimestres mais novos ÷ ações diluídas médias do trimestre mais novo,
+  da SEC) ou `annual` (sem os trimestres: o LPA diluído do último 10-K, como a
+  empresa reporta); `bvps`: patrimônio dos controladores ÷ ações da capa do
+  documento mais novo. Motivos: `not_for_reit` (REIT: a linha fica, com o
+  porquê), `foreign_issuer` (20-F/40-F ou balanço em outra moeda),
+  `share_classes` (mais de uma classe listada), `negative_equity`, `loss`,
+  `no_fundamentals`, `fundamentals_pending` (a SEC ainda não foi lida).
+- **Pelas duas** no REIT é só o Bazin.
+- `ceiling`: o teto de valor próprio do papel na carteira do prefixo (nos EUA
+  o teto é só por valor próprio); `null` fora da carteira e em "Todas".
+- `sec_reason`: o estado da SEC (`pending`, `sec_disabled`, `not_in_sec`;
+  `null` com a leitura pronta), o mesmo `reason` de `GET /market/us/{symbol}`.
 
 ## Estratégias de aporte
 

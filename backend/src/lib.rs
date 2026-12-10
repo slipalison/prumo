@@ -36,6 +36,7 @@ pub mod market;
 pub mod news;
 pub mod objectives;
 pub mod performance;
+pub mod profiles;
 pub mod projection;
 pub mod questionnaire;
 pub mod quotes;
@@ -52,6 +53,7 @@ pub mod telegram;
 pub mod telemetry;
 pub mod treasury;
 pub mod universe_answers;
+pub mod us_logos;
 pub mod us_treasury;
 
 use std::sync::Arc;
@@ -188,6 +190,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals);
     let icons = spawn_icons(&config, &background)?;
+    spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
 
     let state = AppState::new(
@@ -489,8 +492,10 @@ fn spawn_yahoo_and_news(background: &Store, http: &reqwest::Client) {
     Arc::new(etf::EtfService::new(background.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);
 }
 
-/// Logos dos ativos: só com o token da brapi. Sem ele, o que já está no
-/// cache continua servido e os ativos novos ficam com as iniciais.
+/// Logos dos ativos: os da B3 só com o token da brapi; os dos EUA (Financial
+/// Modeling Prep, sem chave) com as cotações ligadas (`QUOTES_ENABLED`, o
+/// mesmo interruptor das outras fontes de mercado de fora). Sem fonte, o que
+/// já está no cache continua servido e os ativos novos ficam com as iniciais.
 fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, StartError> {
     let logos = config
         .brapi_token
@@ -502,11 +507,41 @@ fn spawn_icons(config: &Config, background: &Store) -> Result<Arc<IconService>, 
     if logos.is_none() {
         tracing::info!("BRAPI_TOKEN ausente: logos dos ativos desligados");
     }
-    let icons = Arc::new(IconService::new(background.clone(), logos));
+    let mut service = IconService::new(background.clone(), logos);
+    if config.quotes_enabled {
+        service = service.with_us_source(Arc::new(us_logos::FmpLogos::new(pinned_http_client()?)));
+    } else {
+        tracing::info!("QUOTES_ENABLED=false: logos dos EUA desligados");
+    }
+    let icons = Arc::new(service);
     if icons.enabled() {
         Arc::clone(&icons).spawn_refresher(icons::CHECK_EVERY);
     }
     Ok(icons)
+}
+
+/// O cadastro dos papéis da página do ativo: a B3 e o informe da CVM com
+/// `FUNDAMENTALS_ENABLED`, o Yahoo (reserva da SEC) com `QUOTES_ENABLED`. A
+/// SEC entra pela leitura dos fundamentos dos EUA.
+fn spawn_profiles(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Result<(), StartError> {
+    let mut service = profiles::ProfileService::new(background.clone());
+    if config.fundamentals_enabled {
+        service = service
+            .with_b3(Arc::new(profiles::b3::B3Details::new(http.clone())))
+            .with_funds(Arc::new(sectors::cvm::CvmFunds::new(http.clone())));
+    }
+    if config.quotes_enabled {
+        service = service.with_yahoo(Arc::new(profiles::yahoo::YahooProfiles::new(
+            pinned_http_client()?,
+        )));
+    }
+    // Mesmo sem fonte nenhuma, a volta grava "desligada" para a página dizer.
+    Arc::new(service).spawn(profiles::CHECK_EVERY);
+    Ok(())
 }
 
 /// O Treasury americano: o título pelo CUSIP, a curva do Tesouro americano e

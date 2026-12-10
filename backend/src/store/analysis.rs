@@ -1,8 +1,8 @@
 //! O que a Análise guarda: as regras que a pessoa mexeu em cada carteira (a
 //! mesma tabela `health_rules` da Saúde, agora com as regras de dividendos e
 //! de rentabilidade) e, da pessoa (valem em todas as carteiras), o
-//! rendimento-alvo da referência de Bazin e os prêmios do rendimento-alvo dos
-//! FIIs. "Todas" não tem regra própria: avalia com as da carteira 1
+//! rendimento-alvo da referência de Bazin (o da B3 e o dos EUA) e os prêmios
+//! do rendimento-alvo dos FIIs. "Todas" não tem regra própria: avalia com as da carteira 1
 //! ([`rules_portfolio`]).
 
 use rust_decimal::Decimal;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{decode_error, Store, StoreError};
 use crate::domain::analysis::fund_references::Premiums;
-use crate::domain::analysis::references::DEFAULT_BAZIN_YIELD;
+use crate::domain::analysis::references::{DEFAULT_BAZIN_YIELD, DEFAULT_BAZIN_YIELD_US};
 use crate::domain::analysis::{AnalysisConfig, RuleId};
 use crate::domain::health::RuleSetting;
 use crate::domain::portfolio::{PortfolioId, Scope};
@@ -81,10 +81,12 @@ impl Store {
         }
         if settings != SettingsChange::default() {
             sqlx::query(
-                "insert into analysis_settings (user_id, bazin_yield, brick_premium, paper_premium)
-                 values ($1, $2, $3, $4)
+                "insert into analysis_settings
+                    (user_id, bazin_yield, brick_premium, paper_premium, bazin_yield_us)
+                 values ($1, $2, $3, $4, $5)
                  on conflict (user_id) do update set
                     bazin_yield = coalesce(excluded.bazin_yield, analysis_settings.bazin_yield),
+                    bazin_yield_us = coalesce(excluded.bazin_yield_us, analysis_settings.bazin_yield_us),
                     brick_premium = coalesce(excluded.brick_premium, analysis_settings.brick_premium),
                     paper_premium = coalesce(excluded.paper_premium, analysis_settings.paper_premium)",
             )
@@ -92,6 +94,7 @@ impl Store {
             .bind(settings.bazin_yield)
             .bind(settings.brick_premium)
             .bind(settings.paper_premium)
+            .bind(settings.bazin_yield_us)
             .execute(&mut *tx)
             .await?;
         }
@@ -102,17 +105,24 @@ impl Store {
     /// O rendimento-alvo do Bazin e os prêmios dos FIIs da pessoa; o que ela
     /// não mexeu vale o padrão do código.
     pub async fn reference_settings(&self, user: Uuid) -> Result<ReferenceSettings, StoreError> {
-        let row: Option<(Option<Decimal>, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
-            "select bazin_yield, brick_premium, paper_premium
+        type Row = (
+            Option<Decimal>,
+            Option<Decimal>,
+            Option<Decimal>,
+            Option<Decimal>,
+        );
+        let row: Option<Row> = sqlx::query_as(
+            "select bazin_yield, brick_premium, paper_premium, bazin_yield_us
                from analysis_settings where user_id = $1",
         )
         .bind(user)
         .fetch_optional(&self.pool)
         .await?;
-        let (bazin_yield, brick, paper) = row.unwrap_or_default();
+        let (bazin_yield, brick, paper, bazin_yield_us) = row.unwrap_or_default();
         let defaults = Premiums::default();
         Ok(ReferenceSettings {
             bazin_yield: bazin_yield.map_or(DEFAULT_BAZIN_YIELD, |v| v.normalize()),
+            bazin_yield_us: bazin_yield_us.map_or(DEFAULT_BAZIN_YIELD_US, |v| v.normalize()),
             premiums: Premiums {
                 brick: brick.map_or(defaults.brick, |v| v.normalize()),
                 paper: paper.map_or(defaults.paper, |v| v.normalize()),
@@ -126,6 +136,8 @@ impl Store {
 pub struct ReferenceSettings {
     /// O rendimento-alvo do Bazin, em % ao ano.
     pub bazin_yield: Decimal,
+    /// O dos papéis dos EUA, em dólar, em % ao ano.
+    pub bazin_yield_us: Decimal,
     pub premiums: Premiums,
 }
 
@@ -133,6 +145,7 @@ pub struct ReferenceSettings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SettingsChange {
     pub bazin_yield: Option<Decimal>,
+    pub bazin_yield_us: Option<Decimal>,
     pub brick_premium: Option<Decimal>,
     pub paper_premium: Option<Decimal>,
 }

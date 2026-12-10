@@ -371,12 +371,26 @@ fn escape(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// O símbolo como o cache de logos o guarda: maiúsculas e dígitos, até 12.
+/// O símbolo como o cache de logos o guarda: maiúsculas, dígitos, ponto e
+/// hífen (o formato dos EUA, `BRK-B`), até 16, começando por letra ou dígito.
 pub fn icon_symbol(raw: &str) -> Option<String> {
     let upper = raw.trim().to_ascii_uppercase();
-    let valid =
-        !upper.is_empty() && upper.len() <= 12 && upper.chars().all(|c| c.is_ascii_alphanumeric());
+    let valid = !upper.is_empty()
+        && upper.len() <= 16
+        && upper
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && upper
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
     valid.then_some(upper)
+}
+
+/// O símbolo de um papel da B3 no cache de logos (a brapi): só maiúsculas e
+/// dígitos, até 12.
+pub fn b3_icon_symbol(raw: &str) -> Option<String> {
+    icon_symbol(raw).filter(|s| s.len() <= 12 && s.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 #[cfg(test)]
@@ -574,15 +588,23 @@ mod tests {
     fn symbols_are_upper_case_and_short() {
         assert_eq!(icon_symbol(" itsa4 ").as_deref(), Some("ITSA4"));
         assert_eq!(icon_symbol("KNRI11").as_deref(), Some("KNRI11"));
+        assert_eq!(icon_symbol("brk-b").as_deref(), Some("BRK-B"));
+        assert_eq!(icon_symbol("BF.B").as_deref(), Some("BF.B"));
         for bad in [
             "",
-            "TD-IPCA-20350515",
+            "TD-IPCA-20350515X",
             "A/B",
             "../x",
-            "ABCDEFGHIJKLM",
+            "-AB",
+            ".AB",
+            "ABCDEFGHIJKLMNOPQ",
             "ação",
         ] {
             assert_eq!(icon_symbol(bad), None, "{bad}");
+        }
+        assert_eq!(b3_icon_symbol(" itsa4 ").as_deref(), Some("ITSA4"));
+        for bad in ["BRK-B", "BF.B", "ABCDEFGHIJKLM"] {
+            assert_eq!(b3_icon_symbol(bad), None, "{bad}");
         }
     }
 

@@ -348,7 +348,11 @@ pub async fn for_assets(
 }
 
 /// O ativo da carteira da pessoa com este símbolo dos EUA.
-async fn held(state: &AppState, user: Uuid, symbol: &str) -> ApiResult<Option<(Uuid, AssetClass)>> {
+pub(super) async fn held(
+    state: &AppState,
+    user: Uuid,
+    symbol: &str,
+) -> ApiResult<Option<(Uuid, AssetClass)>> {
     let wanted = sec_ticker(symbol);
     Ok(state
         .store

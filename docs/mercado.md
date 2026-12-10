@@ -255,6 +255,39 @@ pelo símbolo e pela classe, `FundamentalsSection`) e a rentabilidade comparada
 do comparador com o CDI e o Ibovespa. Seções novas de outras áreas recebem
 `symbol` e a classe e entram aqui com uma linha.
 
+**Referências de preço de qualquer papel** (`GET /market/assets/{symbol}/references`):
+Bazin e Graham na ação e na unit, VP e Rendimento no FII, com a conta aberta
+(as cinco janelas do Bazin, LPA e VPA, patrimônio e cotas), o preço de agora
+(o mesmo de `GET /market/assets/{symbol}`) e o teto quando o papel está na
+carteira. Só lê o banco: o histórico de dividendos de um papel que a rodada do
+universo ainda não leu vem como `dividends_pending` e abrir a página pede a
+leitura ao Yahoo (a mesma busca de quando um ativo é criado). Regras em
+[analise.md](analise.md#qualquer-papel-na-página-do-ativo).
+
+### Cadastro: a empresa e o fundo
+
+`GET /market/assets/{symbol}/profile` ("A empresa", "O fundo"; contrato em
+[api.md](api.md#get-apiv1marketassetssymbolprofile)). Só lê o banco; a tarefa
+`crate::profiles` (uma réplica por vez, `job_leases`) olha a cada minuto os
+pedidos que as páginas abertas deixaram (`profile_requests`) e grava cada
+leitura com a data (`profile_fetches`, migração 0067).
+
+| Fonte | Endereço | Quando | O que dá |
+|---|---|---|---|
+| Cadastro da companhia na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetDetail/<base64>` (código CVM do emissor; host que os proventos já usam) | quando a página pede, depois renovado a cada 30 dias, 10 por volta | razão social, nome de pregão, CNPJ, atividade, classificação, segmento de listagem, escriturador, início de negociação, site, outros códigos |
+| Cadastro de companhias abertas da CVM | o `cad_cia_aberta` de [fundamentos.md](fundamentos.md) | o mesmo | constituição, controle acionário, situação |
+| Informe mensal de FII da CVM | o `inf_mensal_fii_AAAA.zip` de [saude.md](saude.md), a parte cadastral (`_geral_`) | uma vez por mês, o arquivo inteiro | administrador, público-alvo, gestão, prazo, início de funcionamento, segmento declarado, cotas, site |
+
+O texto da B3 é limpo no servidor (`domain::profile`): o acento quebrado
+(UTF-8 lido como Latin-1) é desfeito, o ponto no lugar da vírgula ("motores.
+compressores") volta a vírgula, o texto em maiúsculas vira frase, o site só
+passa com `https://` e domínio válido. Segmento de listagem, situação, controle
+acionário, gestão e público-alvo saem também em código (o texto da fonte vem
+junto). O gestor do FII fica `null`: o informe mensal não traz.
+
+Falha nunca apaga a leitura boa: grava o erro, espera uma hora e tenta de novo.
+Com `FUNDAMENTALS_ENABLED=false`, B3 e CVM ficam `disabled`.
+
 ## Página de um papel dos EUA
 
 `#/mercado/ativo/AAPL` (o endereço que não é ticker da B3 abre a página dos
@@ -264,9 +297,25 @@ Fundamentos com os números da SEC (o FFO primeiro no REIT), o histórico ano a
 ano, os meses em que costuma pagar e a rentabilidade comparada. Abrir a página
 pede a leitura da SEC do papel (em até um minuto); sem `SEC_USER_AGENT`, a
 seção diz que a leitura está desligada. Sem "Seguir" (a lista dos seguidos é a
-da tabela da B3) e sem teto. Contas e limites em
+da tabela da B3). As referências de preço (`GET /market/us/{symbol}/references`)
+são o Bazin em dólar com a taxa própria dos EUA (`bazin_yield_us`) e o Graham
+pelo LPA diluído da SEC (o REIT fica sem Graham, com o porquê); o teto, só de
+valor próprio e só para o papel da carteira. Contas e limites em
 [fundamentos.md](fundamentos.md#eua-ações-e-reits-pela-sec); rota em
 [api.md](api.md#get-apiv1marketussymbol).
+
+**Cadastro** (`GET /market/us/{symbol}/profile`): a parte cadastral da mesma
+`submissions` que a leitura dos fundamentos já baixa (nome, SIC, bolsas, estado
+de incorporação, sede, fim do exercício, categoria, nomes anteriores, último
+relatório anual), gravada junto, sem pedido a mais à SEC. A SEC não traz o
+número de funcionários e quase nunca a descrição; para isso, e para o site
+quando ela não tem, o servidor lê o `assetProfile` do Yahoo
+(`query2.finance.yahoo.com/v10/finance/quoteSummary/<S>?modules=assetProfile`):
+o Yahoo exige um cookie de `fc.yahoo.com` e um crumb (`/v1/test/getcrumb`), que
+o servidor guarda por 6 horas e refaz uma vez quando recusado. Lido quando a
+página pede e renovado a cada 30 dias; o navegador nunca fala com o Yahoo, e
+falha dele só deixa os campos dele `null`. Descrição em inglês, inteira. Liga
+com `QUOTES_ENABLED`. **Host novo: `fc.yahoo.com`** (só o cookie).
 
 **Rastreador dos EUA: não entregue**, e por quê (a fonte de preço em lote que
 falta) em [fundamentos.md](fundamentos.md#limites-1).
