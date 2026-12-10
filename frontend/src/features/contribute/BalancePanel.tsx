@@ -1,5 +1,5 @@
 import { useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { hasDistance, type GoalEffect, type PlanGoalEffect, type StrategyParams } from "../../api/strategyTypes";
 import type { PlanClass } from "../../api/types";
 import { ClassBar } from "../../components/ClassBar";
@@ -205,13 +205,21 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey, 
   const planned = mode === "plan";
   const [view, setView] = useViewChoice<BalanceView>("aportar.classes", ["bars", "donut"], "bars");
   const [moment, setMoment] = useState<Moment>(planned && reduce ? "after" : "before");
+  const slide = useRef<number | undefined>(undefined);
 
   // Na rosca, o plano nasce no "antes" e escorrega para o "depois" sozinho.
   useEffect(() => {
     if (!planned || reduce) return undefined;
     const timer = window.setTimeout(() => setMoment("after"), 400);
+    slide.current = timer;
     return () => window.clearTimeout(timer);
   }, [planned, reduce, planKey]);
+
+  // A escolha da pessoa vence o escorregão: tocar no Antes ou no Depois cancela o que falta dele.
+  const chooseMoment = useCallback((next: Moment) => {
+    window.clearTimeout(slide.current);
+    setMoment(next);
+  }, []);
 
   const shown = classes.filter((c) => c.target_percent > 0 || c.percent_before > 0 || c.percent_after > 0);
   if (shown.length === 0) return null;
@@ -243,7 +251,7 @@ export function BalancePanel({ classes, totalBefore, totalAfter, mode, planKey, 
           label={donutTitle ?? fallback}
           total={showAfter ? totalAfter : totalBefore}
           showAfter={showAfter}
-          moment={planned ? { value: moment, onChange: setMoment } : null}
+          moment={planned ? { value: moment, onChange: chooseMoment } : null}
         />
       )}
     </Panel>

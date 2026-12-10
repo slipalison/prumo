@@ -952,7 +952,8 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
    "23,3% → 24,4%" (o depois em dourado só onde entra dinheiro; a fatia de
    quem não recebe também muda, porque o total cresce), o pedaço dourado do
    aporte e a distância **depois** do aporte. Na rosca, a alternância
-   **Antes/Depois** (nasce no antes e escorrega para o depois) e o título
+   **Antes/Depois** (nasce no antes e escorrega para o depois; se a pessoa
+   tocar numa das duas antes disso, a escolha dela fica) e o título
    "Renda Fixa é 67,4% da carteira depois do aporte".
    Sem carteira para mostrar, o campo fica sozinho e centrado. Em uma coluna só
    (celular, iPad em pé) a ordem é a mesma do desktop e a do DOM, sem `order`
