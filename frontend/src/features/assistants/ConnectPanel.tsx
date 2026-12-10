@@ -1,12 +1,13 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { CopyButton } from "../../components/CopyButton";
 import { Panel } from "../../components/Layout";
 import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { copyText } from "../../lib/clipboard";
 import { useViewChoice } from "../../lib/viewChoice";
 import { CLIENT_GUIDES, fillUrl, type ClientGuide, type StepPart } from "./clientGuides";
-import { CAN, CANNOT, canFooter, LATER_CLIENTS } from "./assistantsStory";
+import { CAN_CHANGE, CAN_CHANGE_LEAD, CAN_READ, CANNOT, canFooter, LATER_CLIENTS } from "./assistantsStory";
 
 /*
  * "Como conectar" e "O que o assistente pode e não pode fazer" (designer.md
@@ -87,32 +88,52 @@ export function ConnectPanel({ url }: Readonly<{ url: string | null }>) {
   );
 }
 
+type MarksProps = { id: string; title: string; lines: readonly string[]; tone: "yes" | "no"; seen: Set<string>; lead?: string };
+
+/** Uma das listas, com o título (sem termo: título não leva a marca) e as siglas marcadas na primeira vez do painel. */
+function Marks({ id, title, lines, tone, seen, lead }: Readonly<MarksProps>) {
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id} className="mcp-subtitle">
+        {title}
+      </h3>
+      {lead && (
+        <p className="mcp-can__lead">
+          <TermText seen={seen}>{lead}</TermText>
+        </p>
+      )}
+      <ul className={`mcp-marks mcp-marks--${tone}`}>
+        {lines.map((line) => (
+          <li key={line}>
+            <span>
+              <TermText seen={seen}>{line}</TermText>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * O que o assistente pode e não pode fazer (mcp2 § 2.3): ler e mudar são
+ * decisões diferentes para quem consente, então são duas listas com título,
+ * mais a do que ele não pode. ✓ nas duas primeiras, ✕ na terceira, no tom
+ * atenuado (o título diz qual é qual).
+ */
 export function CanPanel({ perMinute }: Readonly<{ perMinute: number }>) {
-  const yesId = useId();
+  const readId = useId();
+  const changeId = useId();
   const noId = useId();
+  const [seen] = useState(() => new Set<string>());
   return (
     <Panel title="O que o assistente pode e não pode fazer" className="mcp-can">
-      <section aria-labelledby={yesId}>
-        <h3 id={yesId} className="mcp-subtitle">
-          Pode
-        </h3>
-        <ul className="mcp-marks mcp-marks--yes">
-          {CAN.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-      <section aria-labelledby={noId}>
-        <h3 id={noId} className="mcp-subtitle">
-          Não pode
-        </h3>
-        <ul className="mcp-marks mcp-marks--no">
-          {CANNOT.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-      <p className="mcp-footnote">{canFooter(perMinute)}</p>
+      <Marks id={readId} title="Pode ler" lines={CAN_READ} tone="yes" seen={seen} />
+      <Marks id={changeId} title="Pode mudar, com Desfazer" lines={CAN_CHANGE} tone="yes" seen={seen} lead={CAN_CHANGE_LEAD} />
+      <Marks id={noId} title="Não pode" lines={CANNOT} tone="no" seen={seen} />
+      <p className="mcp-footnote">
+        <TermText seen={seen}>{canFooter(perMinute)}</TermText>
+      </p>
     </Panel>
   );
 }

@@ -1508,7 +1508,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: "MCP",
     name: "Model Context Protocol",
     what: "O padrão aberto que deixa um assistente de IA usar ferramentas de outro app, com a sua permissão.",
-    how: "Uma resposta via MCP foi dada pelo assistente que você conectou, não por você na tela; dá para desfazer.",
+    how: "Uma resposta ou mudança via MCP foi feita pelo assistente que você conectou, não por você na tela; dá para desfazer.",
     group: "carteira",
     search: ["assistente de IA", "conector", "Claude", "ChatGPT", "Copilot", "Gemini"],
   },

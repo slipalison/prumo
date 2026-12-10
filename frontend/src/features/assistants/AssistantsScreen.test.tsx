@@ -125,7 +125,7 @@ describe("Assistentes de IA: atividade", () => {
     await user.click(within(activity).getByRole("button", { name: "Desfazer as 2 de FORT3" }));
     expect(await within(activity).findByText("desfeito")).toBeInTheDocument();
     expect(within(activity).getByRole("button", { name: /^Refazer as respostas de FORT3/ })).toBeInTheDocument();
-    await user.click(within(activity).getByRole("button", { name: "Todos os acessos" }));
+    await user.click(within(activity).getByRole("button", { name: /^Todos os acessos/ }));
     const accesses = await screen.findByRole("region", { name: "2 acessos de assistentes nos últimos 7 dias" });
     await waitFor(() => expect(within(accesses).getByText("Recusado: QBTC11 não é seguido")).toBeInTheDocument());
     expect(within(accesses).getByText("Respondeu 2 perguntas de FORT3")).toBeInTheDocument();
