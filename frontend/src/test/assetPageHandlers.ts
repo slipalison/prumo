@@ -365,8 +365,9 @@ export function sampleUsProfile(symbol: string): UsProfile {
       sic: reit ? "6798" : "3571",
       sic_description: reit ? "Real Estate Investment Trusts" : "Electronic Computers",
       exchanges: reit ? ["NYSE"] : ["Nasdaq"],
-      state_of_incorporation: reit ? "Maryland" : "California",
-      business_location: reit ? { city: "Baltimore", state: "MD" } : { city: "Springfield", state: "IL" },
+      // Como a SEC manda: o código do estado e a cidade em maiúsculas.
+      state_of_incorporation: reit ? "MD" : "CA",
+      business_location: reit ? { city: "BALTIMORE", state: "MD" } : { city: "EXEMPLO CITY", state: "CA" },
       fiscal_year_end: reit ? "1231" : "0928",
       filer_category: "Large accelerated filer",
       former_names: reit ? [] : [{ name: "Exemplo Computer, Inc.", until: "2007-01-04" }],

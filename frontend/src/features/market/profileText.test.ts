@@ -9,7 +9,9 @@ import {
   fiscalYearText,
   formerNameText,
   fundTypeText,
+  incorporationText,
   listingSentence,
+  locationText,
   registrarText,
   sentenceCase,
   siteLabel,
@@ -84,6 +86,16 @@ describe("O fundo e A empresa dos EUA", () => {
     expect(sourcesText([found("b3", "2026-12-09T12:00:00Z"), found("cvm", "2026-10-31"), found("cvm_fund", "2026-10-31")], true)).toBe(
       "Fontes: informe mensal da CVM (de 31/10/2026) e cadastro de fundos da B3 (lido em 09/12/2026).",
     );
+  });
+
+  it("estado e sede como a SEC manda (código e maiúsculas), escritos como se leem", () => {
+    expect(incorporationText("DE")).toBe("Delaware");
+    expect(incorporationText("CA")).toBe("Califórnia");
+    expect(incorporationText("Ontario")).toBe("Ontario");
+    expect(incorporationText(null)).toBeNull();
+    expect(locationText({ city: "SAN JOSE", state: "CA" })).toBe("San Jose, CA");
+    expect(locationText({ city: "WINSTON-SALEM", state: "NC" })).toBe("Winston-Salem, NC");
+    expect(locationText({ city: "Springfield", state: null })).toBe("Springfield");
   });
 
   it("ano fiscal, porte, nomes anteriores e a fonte de cada parte", () => {

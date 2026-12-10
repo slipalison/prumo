@@ -239,9 +239,34 @@ export function formerNameText(former: { name: string; until: string | null }): 
 }
 
 /** "Springfield, IL". */
+/** Os estados dos EUA pelo código da SEC (`DE` → Delaware); o que não está aqui sai como veio. */
+const US_STATES: Record<string, string> = {
+  AL: "Alabama", AK: "Alasca", AZ: "Arizona", AR: "Arkansas", CA: "Califórnia", CO: "Colorado", CT: "Connecticut",
+  DE: "Delaware", DC: "Distrito de Colúmbia", FL: "Flórida", GA: "Geórgia", HI: "Havaí", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Luisiana", ME: "Maine", MD: "Maryland",
+  MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "Nova Hampshire", NJ: "Nova Jersey", NM: "Novo México", NY: "Nova York",
+  NC: "Carolina do Norte", ND: "Dakota do Norte", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pensilvânia",
+  RI: "Rhode Island", SC: "Carolina do Sul", SD: "Dakota do Sul", TN: "Tennessee", TX: "Texas", UT: "Utah",
+  VT: "Vermont", VA: "Virgínia", WA: "Washington", WV: "Virgínia Ocidental", WI: "Wisconsin", WY: "Wyoming",
+};
+
+/** Onde a empresa foi constituída: o nome do estado pelo código da SEC (`DE` → Delaware). */
+export function incorporationText(state: string | null): string | null {
+  if (!state) return null;
+  return US_STATES[state.toUpperCase()] ?? state;
+}
+
+/** A cidade como se lê: a SEC escreve em maiúsculas ("SAN JOSE" → "San Jose"). */
+function cityText(city: string): string {
+  if (city !== city.toUpperCase()) return city;
+  return city.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+}
+
+/** A sede: a cidade como se lê e o código do estado ("San Jose, CA"). */
 export function locationText(location: UsCompanyProfile["business_location"]): string | null {
   if (!location) return null;
-  const parts = [location.city, location.state].filter((part): part is string => !!part);
+  const parts = [location.city ? cityText(location.city) : null, location.state].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(", ") : null;
 }
 

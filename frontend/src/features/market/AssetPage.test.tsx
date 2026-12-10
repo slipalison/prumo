@@ -183,6 +183,8 @@ describe("A empresa e O fundo", () => {
     expect(company.querySelector('[lang="en"]')?.textContent).toMatch(/^Exemplo Corp is a fictional company/);
     expect(within(company).getByText("3571 · Electronic Computers")).toBeInTheDocument();
     expect(within(company).getByText("setembro")).toBeInTheDocument();
+    expect(within(company).getByText("Califórnia")).toBeInTheDocument();
+    expect(within(company).getByText("Exemplo City, CA")).toBeInTheDocument();
     expect(within(company).getByText("Grande emissor (large accelerated filer)")).toBeInTheDocument();
   });
 

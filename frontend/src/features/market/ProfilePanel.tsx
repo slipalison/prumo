@@ -25,6 +25,7 @@ import {
   formerNameText,
   fundTypeText,
   listingSentence,
+  incorporationText,
   locationText,
   managementText,
   missingText,
@@ -236,7 +237,7 @@ export function UsCompanyFacts({ company }: Readonly<{ company: UsCompanyProfile
         missing={sec}
       />
       <Fact label="Bolsa" value={company.exchanges.join(" · ")} missing={sec} />
-      <Fact label="Constituída em" value={company.state_of_incorporation} missing={sec} />
+      <Fact label="Constituída em" value={incorporationText(company.state_of_incorporation)} missing={sec} />
       <Fact label="Sede" value={locationText(company.business_location)} missing={sec} />
       <Fact label="Fim do ano fiscal" value={company.fiscal_year_end && fiscalYearText(company.fiscal_year_end)} missing={sec} />
       <Fact
