@@ -1182,11 +1182,11 @@ async fn the_references_of_any_paper_open_the_math() {
     .await;
     let dir = tempfile_dir::Dir::new();
     let quotes = FakeQuotes::with_market();
-    quotes
-        .prices
-        .lock()
-        .unwrap()
-        .insert("FORT3.SA".into(), (dec!(42), "BRL", "Forte"));
+    {
+        let mut prices = quotes.prices.lock().unwrap();
+        prices.insert("FORT3.SA".into(), (dec!(42), "BRL", "Forte"));
+        prices.insert("FORT11.SA".into(), (dec!(120), "BRL", "Forte Unit"));
+    }
     let app = app(&db.store, "referencias@teste.local", quotes, &dir.path());
 
     // Fora da carteira: o preço do rastreador, Bazin e Graham com as entradas.
@@ -1340,4 +1340,126 @@ async fn the_references_of_any_paper_open_the_math() {
     assert_eq!(theirs.body["in_portfolio"], false);
     assert_eq!(theirs.body["ceiling"], serde_json::Value::Null);
     assert_eq!(theirs.body["stock"]["bazin"]["value"], 40.0);
+
+    the_unit_has_no_graham_anywhere(&db, &app).await;
+}
+
+/// A unit na carteira: a mesma regra da página do ativo na Análise, na escolha
+/// do teto, na carteira e no plano. Sem Graham, com o motivo `unit`; "pelas
+/// duas" é o Bazin; o teto pelo Graham fica sem valor e tira a unit do aporte
+/// dizendo por quê.
+async fn the_unit_has_no_graham_anywhere(db: &Database, app: &TestApp) {
+    // R$ 9,00 nos últimos 12 meses a 6%: Bazin de R$ 150, acima do preço (R$ 120).
+    yahoo_dividends(&db.store, "FORT11.SA", &[(100, dec!(9.0))]).await;
+    let goals = put(
+        &app.router,
+        "/api/v1/goals",
+        json!({ "targets": { "br_stocks": 100 } }),
+    )
+    .await;
+    assert_eq!(goals.status, StatusCode::OK, "{}", goals.text);
+    let created = post(
+        &app.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_stocks", "symbol": "FORT11", "quantity": 0, "score_override": 8 }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let unit = created.body["id"].as_str().unwrap().to_owned();
+    let no_graham = json!({ "value": null, "gap": "unit" });
+
+    // A Análise e a escolha do teto: sem Graham, e "pelas duas" é o Bazin. O
+    // balanço da FORTE está lá (o LPA da página), e mesmo assim não entra.
+    let analysis = get(&app.router, "/api/v1/analysis").await;
+    assert_eq!(analysis.status, StatusCode::OK, "{}", analysis.text);
+    let row = find(&analysis.body["references"]["stocks"], "label", "FORT11");
+    assert_eq!(row["graham"], no_graham, "{row}");
+    assert_eq!(row["bazin"]["value"], 150.0);
+    assert_eq!(row["combined"], json!({ "value": 150.0, "gap": null }));
+    let one = get(&app.router, &format!("/api/v1/assets/{unit}/references")).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.text);
+    assert_eq!(one.body["stocks"][0]["graham"], no_graham);
+    assert_eq!(one.body["stocks"][0]["combined"]["value"], 150.0);
+    let page = get(&app.router, "/api/v1/market/assets/FORT11/references").await;
+    assert_eq!(page.body["stock"]["graham"]["gap"], "unit");
+    assert_eq!(page.body["stock"]["graham"]["eps"], 1.8);
+    assert_eq!(
+        page.body["stock"]["combined"],
+        json!({ "value": 150.0, "gap": null, "source": "bazin" })
+    );
+
+    // Sem teto, o aviso do aporte tem só o Bazin.
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1000 })).await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    let item = find(&plan.body["items"], "symbol", "FORT11");
+    assert_eq!(
+        item["price_references"],
+        json!([{ "method": "bazin", "value": 150.0 }])
+    );
+
+    // O teto pelo Graham fica sem valor, com o motivo, e tira a unit do aporte.
+    let graham = patch(
+        &app.router,
+        &format!("/api/v1/assets/{unit}"),
+        json!({ "ceiling": { "method": "graham" } }),
+    )
+    .await;
+    assert_eq!(graham.status, StatusCode::OK, "{}", graham.text);
+    let unavailable = json!({ "method": "graham", "value": null, "unavailable_reason": "unit" });
+    assert_eq!(graham.body["ceiling"], unavailable);
+    let portfolio = get(&app.router, "/api/v1/portfolio").await;
+    assert_eq!(
+        find(&portfolio.body["assets"], "symbol", "FORT11")["ceiling"],
+        unavailable
+    );
+    let page = get(&app.router, "/api/v1/market/assets/FORT11/references").await;
+    assert_eq!(page.body["ceiling"], unavailable);
+    let analysis = get(&app.router, "/api/v1/analysis").await;
+    assert_eq!(
+        find(&analysis.body["references"]["stocks"], "label", "FORT11")["ceiling"],
+        unavailable
+    );
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1000 })).await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    assert!(
+        plan.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["symbol"] != "FORT11"),
+        "{}",
+        plan.body
+    );
+    let notices: Vec<&serde_json::Value> = plan.body["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "asset_ceiling_unavailable")
+        .collect();
+    assert_eq!(notices.len(), 1, "{}", plan.body);
+    assert_eq!(
+        (
+            notices[0]["symbol"].as_str(),
+            notices[0]["method"].as_str(),
+            notices[0]["reason"].as_str()
+        ),
+        (Some("FORT11"), Some("graham"), Some("unit"))
+    );
+
+    // Pelas duas: o Bazin, e a unit volta ao aporte (R$ 120 até R$ 150).
+    let both = patch(
+        &app.router,
+        &format!("/api/v1/assets/{unit}"),
+        json!({ "ceiling": { "method": "combined" } }),
+    )
+    .await;
+    assert_eq!(
+        both.body["ceiling"],
+        json!({ "method": "combined", "value": 150.0, "unavailable_reason": null })
+    );
+    let plan = post(&app.router, "/api/v1/plans", json!({ "amount": 1000 })).await;
+    assert_eq!(
+        find(&plan.body["items"], "symbol", "FORT11")["quantity"],
+        8.0
+    );
 }

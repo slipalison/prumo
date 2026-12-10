@@ -1046,6 +1046,7 @@ campo `gap`):
 | `no_fundamentals` | sem os dados da CVM (lucro e patrimônio por ação; o VP do FII) |
 | `loss` | lucro por ação zero ou negativo (Graham) |
 | `negative_equity` | patrimônio por ação (ou por cota) zero ou negativo |
+| `unit` | Graham de uma unit: o preço é de uma cesta de ações e o LPA é por ação ("pelas duas" da unit é o Bazin) |
 | `unknown_fund_type` | o tipo do FII não é conhecido (Rendimento) |
 | `no_composition` | FII híbrido sem a composição da carteira (Rendimento) |
 | `no_market_rate` | falta o juro real do Tesouro ou o CDI de 12 meses (Rendimento) |
@@ -5953,16 +5954,18 @@ carteira tem **os mesmos números** de `GET /assets/{id}/references`.
   `GET /assets/{id}/references`. `nav.price_to_book` é preço ÷ VP (`null` sem
   preço ou sem VP). `combined.source`: `nav`, `fund_yield` ou `null`.
 - `gap` (o motivo de "sem valor"): os de sempre (`no_dividends`,
-  `no_fundamentals`, `loss`, `negative_equity`, `unknown_fund_type`,
+  `no_fundamentals`, `loss`, `negative_equity`, `unit`, `unknown_fund_type`,
   `no_composition`, `no_market_rate`, `non_positive_target`, `no_reference`)
-  e os novos:
+  e os desta rota:
   - `dividends_pending`: o histórico de dividendos do papel ainda não foi lido
     (a rodada do universo lê aos poucos); `no_dividends` passa a ser "lido, e
     sem pagamento nos últimos 5 anos" (no FII, "nos últimos 12 meses");
   - `fundamentals_pending`: os balanços (ou o informe do FII) ainda não foram
-    lidos; `no_fundamentals`: lidos, e sem o que a conta pede;
-  - `unit`: Graham de uma unit (o preço é de uma cesta de ações, e o LPA é por
-    ação). O Bazin da unit vale.
+    lidos; `no_fundamentals`: lidos, e sem o que a conta pede.
+
+  `unit` (Graham de uma unit: o preço é de uma cesta de ações, e o LPA é por
+  ação; o Bazin da unit vale) é o mesmo motivo da Análise, de
+  `GET /assets/{id}/references` e do teto.
 
 ### `GET /api/v1/market/us/{symbol}/references`
 

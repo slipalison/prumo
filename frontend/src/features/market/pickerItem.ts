@@ -13,7 +13,6 @@ function analysisGap(gap: PageRefValue["gap"]): ReferenceGap | null {
     case "dividends_pending":
       return "no_dividends";
     case "fundamentals_pending":
-    case "unit":
     case "not_for_reit":
     case "foreign_issuer":
     case "share_classes":

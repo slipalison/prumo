@@ -86,8 +86,9 @@ impl<'a> From<&'a AssetView> for Subject<'a> {
 }
 
 /// As referências de cada ativo dado que tem família ([`family`]): Bazin e
-/// Graham nas ações, VP e Rendimento nos FIIs. `fundamentals` é o que o
-/// chamador já leu (a Análise lê os da carteira inteira de uma vez).
+/// Graham nas ações (sem Graham na unit), VP e Rendimento nos FIIs.
+/// `fundamentals` é o que o chamador já leu (a Análise lê os da carteira
+/// inteira de uma vez).
 pub async fn references(
     store: &Store,
     ctx: &ReferenceContext,
@@ -132,6 +133,15 @@ pub async fn references_of(
             .into_iter()
             .collect();
         let cache = store.dividend_cache(&symbols).await?;
+        // A unit sai do tipo da tabela do rastreador, como na página do ativo:
+        // o Graham dela não vale (`references::graham_reference`).
+        let listed: Vec<String> = stocks
+            .iter()
+            .filter_map(|a| a.asset.symbol.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let kinds = store.market_kinds(&listed).await?;
         for asset in stocks {
             // O Bazin é em reais: histórico em outra moeda não entra.
             let points: Option<Vec<DividendPoint>> = quote_symbol(asset.asset)
@@ -147,9 +157,15 @@ pub async fn references_of(
                         })
                         .collect()
                 });
+            let kind = asset
+                .asset
+                .symbol
+                .as_deref()
+                .and_then(|symbol| kinds.get(symbol).copied());
             let refs = references::price_references(
                 points.as_deref(),
                 fundamentals_of(asset.asset),
+                kind,
                 today,
                 ctx.bazin_yield,
             );

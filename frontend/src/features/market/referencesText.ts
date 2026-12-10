@@ -292,6 +292,7 @@ const CEILING_GAP: Partial<Record<ReferenceGap, string>> = {
   negative_equity: "patrimônio negativo",
   no_dividends: "sem dividendos",
   no_fundamentals: "sem balanço",
+  unit: "Graham não vale para unit",
   unknown_fund_type: "tipo do fundo desconhecido",
 };
 

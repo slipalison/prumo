@@ -6,11 +6,14 @@
 //!   dividida pelo rendimento-alvo da pessoa (padrão 6%). É o preço em que a
 //!   cota pagaria o rendimento-alvo se repetisse a média.
 //! - **Graham**: `√(22,5 × LPA × VPA)`. Precisa do lucro (LPA) e do patrimônio
-//!   (VPA) por ação, que vêm dos fundamentos da CVM; sem eles, fica de fora.
-//! - **Pelas duas** ([`combined_ceiling`]): o menor dos dois.
+//!   (VPA) por ação, que vêm dos fundamentos da CVM; sem eles, fica de fora. A
+//!   **unit** não tem Graham ([`graham_reference`]): o preço dela é de uma cesta
+//!   de ações.
+//! - **Pelas duas** ([`combined_ceiling`]): o menor dos dois (na unit, o Bazin).
 //!
-//! Valem para ações. Os FIIs têm as próprias referências (valor patrimonial e
-//! rendimento contra o juro de mercado), em [`super::fund_references`].
+//! Valem para ações e units. Os FIIs têm as próprias referências (valor
+//! patrimonial e rendimento contra o juro de mercado), em
+//! [`super::fund_references`].
 
 use rust_decimal::{Decimal, MathematicalOps};
 use serde::Serialize;
@@ -19,6 +22,7 @@ use time::Date;
 use crate::domain::allocation::round_cents;
 use crate::domain::fundamentals::{AssetFundamentals, CompanyMetrics};
 use crate::domain::income::DividendPoint;
+use crate::domain::market::Kind;
 use crate::domain::performance::months_before;
 
 /// Rendimento-alvo de fábrica do Bazin, em percentual.
@@ -170,7 +174,8 @@ pub enum ReferenceGap {
     DividendsPending,
     /// Os balanços (ou o informe do FII) ainda não foram lidos.
     FundamentalsPending,
-    /// Graham de uma unit: o preço é de uma cesta de ações e o LPA é por ação.
+    /// Graham de uma unit: o preço é de uma cesta de ações e o LPA é por ação
+    /// ([`graham_reference`], a regra de todo o app).
     Unit,
     /// Graham de um REIT: o lucro contábil do REIT não mede o que ele paga.
     NotForReit,
@@ -224,10 +229,27 @@ impl PriceReferences {
     }
 }
 
-/// O Graham de um ativo pelos fundamentos, ou o motivo de não haver: sem
-/// fundamentos de companhia (ou sem as ações, que dão o "por ação"), lucro não
-/// positivo ou patrimônio não positivo.
-pub fn graham_reference(fundamentals: Option<&AssetFundamentals>) -> Result<Decimal, ReferenceGap> {
+/// O Graham de um papel da B3 pelo tipo dele e pelos fundamentos, ou o motivo
+/// de não haver. É a **regra única** do Graham na B3: a Análise, o teto que
+/// segue o método, o aviso do aporte e a página do ativo passam por aqui (via
+/// [`price_references`]).
+///
+/// - **Unit** ([`Kind::Unit`], o tipo da tabela do rastreador, que sai do ISIN
+///   `CDA` da COTAHIST): não tem Graham ([`ReferenceGap::Unit`]), com ou sem
+///   balanço. O preço da unit é o de uma cesta de ações (1 ON e 2 PN, por
+///   exemplo) e o LPA e o VPA são por ação: a raiz sairia por ação e seria
+///   comparada com o preço da cesta. "Pelas duas" fica só com o Bazin, e o teto
+///   pelo Graham fica sem valor, com o motivo.
+/// - Ação, ou papel fora da tabela (`None`, tipo desconhecido): sem
+///   fundamentos de companhia (ou sem as ações, que dão o "por ação"), lucro
+///   não positivo ou patrimônio não positivo dizem o motivo.
+pub fn graham_reference(
+    kind: Option<Kind>,
+    fundamentals: Option<&AssetFundamentals>,
+) -> Result<Decimal, ReferenceGap> {
+    if kind == Some(Kind::Unit) {
+        return Err(ReferenceGap::Unit);
+    }
     let Some(AssetFundamentals::Company(metrics)) = fundamentals else {
         return Err(ReferenceGap::NoFundamentals);
     };
@@ -255,13 +277,15 @@ pub fn graham_of(
     graham(earnings, book).ok_or(ReferenceGap::NoFundamentals)
 }
 
-/// As referências de uma ação a partir do que já está guardado: o histórico de
-/// dividendos por cota (em reais; `None` se nunca foi buscado) e os
-/// fundamentos. A Análise, o aviso do aporte e o teto que segue o método
-/// chamam esta mesma conta.
+/// As referências de uma ação (ou unit) da B3 a partir do que já está
+/// guardado: o histórico de dividendos por cota (em reais; `None` se nunca foi
+/// buscado), os fundamentos e o tipo do papel na tabela do rastreador (`None`
+/// fora dela). A Análise, o aviso do aporte, o teto que segue o método e a
+/// página do ativo chamam esta mesma conta.
 pub fn price_references(
     dividends: Option<&[DividendPoint]>,
     fundamentals: Option<&AssetFundamentals>,
+    kind: Option<Kind>,
     today: Date,
     target_yield: Decimal,
 ) -> PriceReferences {
@@ -270,7 +294,7 @@ pub fn price_references(
         .ok_or(ReferenceGap::NoDividends);
     PriceReferences {
         bazin,
-        graham: graham_reference(fundamentals),
+        graham: graham_reference(kind, fundamentals),
     }
 }
 
@@ -432,6 +456,7 @@ mod tests {
         let both = price_references(
             Some(&points),
             Some(&company(Some(dec!(4)), Some(dec!(10)))),
+            Some(Kind::Stock),
             TODAY,
             dec!(6),
         );
@@ -444,7 +469,7 @@ mod tests {
         assert_eq!(both.graham.ok(), graham(dec!(4), dec!(10)));
         // Só o Bazin: sem fundamentos, ou fundamentos sem lucro e patrimônio.
         for fundamentals in [None, Some(company(None, Some(dec!(10))))] {
-            let only = price_references(Some(&points), fundamentals.as_ref(), TODAY, dec!(6));
+            let only = price_references(Some(&points), fundamentals.as_ref(), None, TODAY, dec!(6));
             assert_eq!(only.graham, Err(ReferenceGap::NoFundamentals));
             assert_eq!(only.bazin.map(|b| b.price), Ok(dec!(10)));
             assert_eq!(only.combined(), Ok(dec!(10)));
@@ -454,6 +479,7 @@ mod tests {
             let only = price_references(
                 dividends,
                 Some(&company(Some(dec!(4)), Some(dec!(10)))),
+                None,
                 TODAY,
                 dec!(6),
             );
@@ -464,8 +490,46 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_has_no_graham_and_the_combined_is_the_bazin() {
+        let points = [
+            point(date!(2026 - 08 - 10), dec!(0.30)),
+            point(date!(2026 - 02 - 10), dec!(0.30)),
+        ];
+        let forte = company(Some(dec!(4)), Some(dec!(10)));
+        // A unit tem o balanço da companhia (LPA 4, VPA 10), mas o preço dela
+        // é de uma cesta: nada de Graham, com o motivo, e "pelas duas" é o
+        // Bazin (0,60 ÷ 6% = 10).
+        let unit = price_references(
+            Some(&points),
+            Some(&forte),
+            Some(Kind::Unit),
+            TODAY,
+            dec!(6),
+        );
+        assert_eq!(unit.graham, Err(ReferenceGap::Unit));
+        assert_eq!(unit.bazin.map(|b| b.price), Ok(dec!(10)));
+        assert_eq!(unit.combined(), Ok(dec!(10)));
+        // O motivo vale com ou sem balanço, e com prejuízo também.
+        for fundamentals in [None, Some(company(Some(dec!(-1)), Some(dec!(10))))] {
+            assert_eq!(
+                graham_reference(Some(Kind::Unit), fundamentals.as_ref()),
+                Err(ReferenceGap::Unit)
+            );
+        }
+        // Sem Bazin, a unit fica sem nenhuma das duas.
+        let bare = price_references(None, Some(&forte), Some(Kind::Unit), TODAY, dec!(6));
+        assert_eq!(bare.combined(), Err(ReferenceGap::NoReference));
+        assert!(!bare.any());
+        // A mesma companhia pela ação (ou papel fora da tabela do rastreador)
+        // tem o Graham de sempre.
+        for kind in [Some(Kind::Stock), None] {
+            assert_eq!(graham_reference(kind, Some(&forte)), Ok(dec!(30)));
+        }
+    }
+
+    #[test]
     fn each_missing_reference_says_why() {
-        let none = price_references(None, None, TODAY, dec!(6));
+        let none = price_references(None, None, None, TODAY, dec!(6));
         assert_eq!(none.bazin, Err(ReferenceGap::NoDividends));
         assert_eq!(none.graham, Err(ReferenceGap::NoFundamentals));
         assert_eq!(none.combined(), Err(ReferenceGap::NoReference));
@@ -473,16 +537,16 @@ mod tests {
         // Prejuízo (LPA negativo ou zero): a raiz não existe.
         for eps in [dec!(-1), dec!(0)] {
             let loss = company(Some(eps), Some(dec!(10)));
-            assert_eq!(graham_reference(Some(&loss)), Err(ReferenceGap::Loss));
+            assert_eq!(graham_reference(None, Some(&loss)), Err(ReferenceGap::Loss));
         }
         let negative = company(Some(dec!(2)), Some(dec!(-3)));
         assert_eq!(
-            graham_reference(Some(&negative)),
+            graham_reference(None, Some(&negative)),
             Err(ReferenceGap::NegativeEquity)
         );
         let unsupported = AssetFundamentals::Unsupported(Unsupported::NotListedOnB3);
         assert_eq!(
-            graham_reference(Some(&unsupported)),
+            graham_reference(None, Some(&unsupported)),
             Err(ReferenceGap::NoFundamentals)
         );
         for gap in [

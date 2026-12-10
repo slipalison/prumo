@@ -284,21 +284,17 @@ fn open_bazin(
 }
 
 /// O bloco das ações da B3: os números de [`PriceReferences`] (a mesma conta
-/// da Análise) com as entradas e os motivos refinados.
+/// da Análise, com a unit sem Graham) com as entradas e os motivos de leitura
+/// pendente.
 fn stock_block(
     refs: &PriceReferences,
-    kind: Kind,
     fundamentals: Option<&AssetFundamentals>,
     dividends: &Dividends,
     ctx: &ReferenceContext,
     today: Date,
 ) -> StockBlockDto {
     let bazin_result = pending_dividends(refs.bazin, dividends.pending);
-    let graham_result = if kind == Kind::Unit {
-        Err(ReferenceGap::Unit)
-    } else {
-        pending_fundamentals(refs.graham, fundamentals)
-    };
+    let graham_result = pending_fundamentals(refs.graham, fundamentals);
     let refined = PriceReferences {
         bazin: bazin_result,
         graham: graham_result,
@@ -455,7 +451,7 @@ pub async fn b3_references(
     let (_, in_portfolio) = marks(&state, user.id).await?;
     let (stock, fund, family_name) = match &found {
         AssetReferences::Stock(refs) => (
-            Some(stock_block(refs, kind, facts, &dividends, &ctx, today)),
+            Some(stock_block(refs, facts, &dividends, &ctx, today)),
             None,
             "stock",
         ),

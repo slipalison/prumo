@@ -256,7 +256,8 @@ do comparador com o CDI e o Ibovespa. Seções novas de outras áreas recebem
 `symbol` e a classe e entram aqui com uma linha.
 
 **Referências de preço de qualquer papel** (`GET /market/assets/{symbol}/references`):
-Bazin e Graham na ação e na unit, VP e Rendimento no FII, com a conta aberta
+Bazin e Graham na ação, o Bazin na unit (o Graham dela fica sem valor, `unit`,
+como em todo o app), VP e Rendimento no FII, com a conta aberta
 (as cinco janelas do Bazin, LPA e VPA, patrimônio e cotas), o preço de agora
 (o mesmo de `GET /market/assets/{symbol}`) e o teto quando o papel está na
 carteira. Só lê o banco: o histórico de dividendos de um papel que a rodada do

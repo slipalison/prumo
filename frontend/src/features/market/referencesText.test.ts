@@ -231,6 +231,10 @@ describe("a linha do teto (D1.16): sem impor", () => {
     expect(ceilingLine({ ...base, inPortfolio: true, ceiling: { method: "graham", value: null, unavailable_reason: "loss" } }).text).toBe(
       "Seu teto: Graham, sem valor hoje (prejuízo). FORT3 fica fora do aporte até o método voltar a ter valor ou você trocar o teto.",
     );
+    // A unit pelo Graham: o mesmo motivo da Análise e do aporte, na linha curta.
+    expect(ceilingLine({ ...base, symbol: "GAMA11", inPortfolio: true, ceiling: { method: "graham", value: null, unavailable_reason: "unit" } }).text).toBe(
+      "Seu teto: Graham, sem valor hoje (Graham não vale para unit). GAMA11 fica fora do aporte até o método voltar a ter valor ou você trocar o teto.",
+    );
   });
 
   it("nos EUA, o teto é por valor próprio e as fórmulas são só referência", () => {

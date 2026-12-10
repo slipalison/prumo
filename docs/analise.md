@@ -278,11 +278,22 @@ FII esconde a troca de juro que move o preço dele).
   deles ÷ ações (balanços da CVM e número de ações da B3, `fundamentos.md`). Só
   tem valor com os **dois positivos**; prejuízo (`loss`) ou patrimônio negativo
   (`negative_equity`) zeram a raiz.
+- **Unit não tem Graham** (`unit`): o preço da unit é o de uma **cesta** de
+  ações (1 ON e 2 PN, por exemplo), e o LPA e o VPA são **por ação**; a raiz
+  sairia por ação e seria comparada com o preço da cesta. Vale com ou sem
+  balanço da companhia. O Bazin da unit vale (o histórico de dividendos é o do
+  próprio papel, por unit). A unit é o papel de tipo `unit` na tabela do rastreador
+  (`market_screen`, que sai do ISIN `CDA` da COTAHIST, `mercado.md`); papel fora
+  da tabela conta como ação. A regra é uma função só,
+  `domain::analysis::references::graham_reference`, e vale em todo lugar: a
+  Análise, `GET /assets/{id}/references`, a página do ativo, o teto pelo método
+  e os chips do aporte.
 - **Pelas duas**: o **menor** valor entre Bazin e Graham; com uma referência só,
-  é ela. Abaixo dele, o preço passa nos dois critérios (dividendos e lucro com
-  patrimônio). Não é a média: a média deixaria passar um preço acima de uma das
-  duas. Na tabela ele tem o **mesmo tom** das outras colunas: destacá-lo o faria
-  parecer "o preço certo", e o Prumo não diz preço justo.
+  é ela (na unit, sempre o Bazin, como no REIT dos EUA). Abaixo dele, o preço
+  passa nos dois critérios (dividendos e lucro com patrimônio). Não é a média:
+  a média deixaria passar um preço acima de uma das duas. Na tabela ele tem o
+  **mesmo tom** das outras colunas: destacá-lo o faria parecer "o preço certo",
+  e o Prumo não diz preço justo.
 
 ### FIIs: VP e Rendimento, pelo tipo do fundo
 
@@ -355,7 +366,9 @@ FII esconde a troca de juro que move o preço dele).
   duas nas ações; VP, Rendimento ou Pelas duas nos FIIs) ou um **valor próprio**.
   Com método, grava-se o método e o valor recalcula sozinho quando mudam o
   balanço, os proventos ou as taxas; método sem valor tira o ativo do aporte com
-  o motivo ([`alocacao.md`](alocacao.md#teto-de-preço-por-ativo-ceiling)).
+  o motivo ([`alocacao.md`](alocacao.md#teto-de-preço-por-ativo-ceiling)). A
+  unit pelo Graham é um desses casos, sempre (`unit`); pelas duas, o teto dela
+  é o Bazin.
 - **Na tela**: duas tabelas, Ações (Bazin, Graham, Pelas duas) e FIIs (Tipo, VP,
   Rendimento, Pelas duas), cada uma com "Seu teto" (valor e método, ou "Sem
   teto") e "Hoje". "Teto ▾" abre a escolha — Sem teto, cada método com o valor
@@ -397,15 +410,13 @@ conta aberta para a tela mostrar:
 - **Motivos mais finos** só nesta rota: `dividends_pending` (o histórico do
   papel ainda não foi lido; abrir a página já pede a leitura ao Yahoo) e
   `fundamentals_pending` (os balanços ainda não chegaram) no lugar de
-  `no_dividends` e `no_fundamentals`; `unit` no Graham da unit (o preço é de
-  uma cesta de ações e o LPA é por ação; o Bazin da unit vale); nos EUA,
-  `not_for_reit` no Graham do REIT ("pelas duas" do REIT é só o Bazin),
-  `foreign_issuer` e `share_classes` (as mesmas faltas dos fundamentos de lá).
+  `no_dividends` e `no_fundamentals`; nos EUA, `not_for_reit` no Graham do REIT
+  ("pelas duas" do REIT é só o Bazin), `foreign_issuer` e `share_classes` (as
+  mesmas faltas dos fundamentos de lá). O `unit` do Graham da unit não é
+  daqui: vem da conta comum, igual na Análise e no teto.
 - **O teto** vem só para o papel da carteira do prefixo (o `CeilingDto` da
   Análise, com o motivo da Análise); fora da carteira e em "Todas", `null`.
   Nos EUA o teto é só de valor próprio.
-- **Limite conhecido**: a Análise e o teto por método ainda calculam o Graham
-  da unit (o motivo `unit` existe só na página do ativo).
 
 ## Configuração e migração
 

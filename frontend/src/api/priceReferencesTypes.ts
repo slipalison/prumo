@@ -5,14 +5,14 @@ import type { Ceiling, FundComposition, FundType, MarketRates, ReferenceGap, Tar
 import type { Fx } from "./usFundamentalsTypes";
 
 /**
- * Por que uma referência da página está sem valor: os motivos da Análise e os
- * da página (leitura pedida e ainda não feita, unit, e os dos EUA).
+ * Por que uma referência da página está sem valor: os motivos da Análise (o
+ * `unit` incluso) e os da página (leitura pedida e ainda não feita, e os dos
+ * EUA).
  */
 export type PageReferenceGap =
   | ReferenceGap
   | "dividends_pending"
   | "fundamentals_pending"
-  | "unit"
   | "not_for_reit"
   | "foreign_issuer"
   | "share_classes";
