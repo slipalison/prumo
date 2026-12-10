@@ -123,9 +123,6 @@ export type UndoChangeReason = ChangeBlock | "already_undone";
 /** `POST /assistants/changes/{id}/undo`: a mudança como ficou, desfeita ou não. */
 export type UndoChangeResult = { undone: boolean; reason: UndoChangeReason | null; change: AssistantChange };
 
-/** `GET /assistants/changes?market=&symbol=`: as mudanças de um ativo, da mais nova (até 20). */
-export type AssetChanges = { changes: AssistantChange[] };
-
 /** `GET /assistants/activity?period=&view=`. */
 export type AssistantsActivity = {
   period: ActivityPeriod;

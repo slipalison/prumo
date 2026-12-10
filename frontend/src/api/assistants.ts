@@ -10,7 +10,6 @@ import type { AnswerMarket } from "./answersTypes";
 import type {
   ActivityPeriod,
   ActivityView,
-  AssetChanges,
   AssistantChange,
   AssistantClient,
   AssistantsActivity,
@@ -20,11 +19,6 @@ import type {
 
 const enc = encodeURIComponent;
 
-/** A lista de mudanças de um ativo: o contrato a traz em `{ changes }`; uma lista solta também serve. */
-function changesOf(body: AssetChanges | AssistantChange[]): AssistantChange[] {
-  return Array.isArray(body) ? body : body.changes;
-}
-
 /** Os assistentes de IA da pessoa: sem o prefixo de carteira (docs/api.md § Assistentes de IA). */
 export const assistantsApi = {
   settings: () => request<AssistantsSettings>("GET", "/settings/assistants"),
@@ -33,8 +27,8 @@ export const assistantsApi = {
     request<AssistantClient>("PUT", `/settings/assistants/clients/${encodeURIComponent(id)}`, { blocked }),
   activity: (period: ActivityPeriod, view: ActivityView) =>
     request<AssistantsActivity>("GET", `/assistants/activity?period=${period}&view=${view}`),
-  assetChanges: async (market: AnswerMarket, symbol: string) =>
-    changesOf(await request<AssetChanges | AssistantChange[]>("GET", `/assistants/changes?market=${market}&symbol=${enc(symbol)}`)),
+  assetChanges: (market: AnswerMarket, symbol: string) =>
+    request<AssistantChange[]>("GET", `/assistants/changes?market=${market}&symbol=${enc(symbol)}`),
   undoChange: (id: string) => request<UndoChangeResult>("POST", `/assistants/changes/${enc(id)}/undo`),
 };
 

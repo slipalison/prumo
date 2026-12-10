@@ -243,7 +243,7 @@ export const assistantsHandlers = [
     const market = query.get("market");
     const symbol = (query.get("symbol") ?? "").toUpperCase();
     const changes = state.changes.filter((c) => c.market === market && c.symbol === symbol).sort(newestFirst);
-    return HttpResponse.json({ changes: changes.slice(0, 20) });
+    return HttpResponse.json(changes.slice(0, 20));
   }),
   http.post("/api/v1/assistants/changes/:id/undo", ({ params }) => {
     const found = state.changes.find((c) => c.id === String(params.id));

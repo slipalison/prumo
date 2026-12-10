@@ -52,6 +52,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/settings/assistants",
   "/settings/assistants/clients/{id}",
   "/assistants/activity",
+  "/assistants/changes",
+  "/assistants/changes/{id}/undo",
   "/settings/strategy",
   "/icons",
   "/icons/{symbol}",
@@ -64,12 +66,9 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje: as mudanças do assistente (MCP 2).
+ * entrarem na lista de cima. Hoje: nenhuma.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [
-  "/assistants/changes",
-  "/assistants/changes/{id}/undo",
-];
+export const PENDING_PERSON_ROUTES: readonly string[] = [];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [

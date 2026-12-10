@@ -190,10 +190,10 @@ describe("a atividade", () => {
     expect(of("refused_ambiguous", "FORT3")).toBe("Recusado: faltou dizer qual carteira");
     expect(of("refused_not_found", "ZZZZ3")).toBe("Recusado: ZZZZ3 não encontrado");
     expect(of("refused_not_found")).toBe("Recusado: ativo não encontrado");
-    expect(of("refused_exists", "FORT3")).toBe("Recusado: FORT3 já está nessa carteira");
+    expect(of("refused_duplicate", "FORT3")).toBe("Recusado: FORT3 já está nessa carteira");
     expect(of("refused_limit", null, "us")).toBe("Recusado: lista de estudo cheia");
     expect(of("refused_limit", null, "b3")).toBe("Recusado: seguidos no limite");
-    expect(of("refused_app_only")).toBe("Recusado: esse ativo entra só pelo app");
+    expect(of("refused_out_of_scope")).toBe("Recusado: esse ativo entra só pelo app");
     expect(of("refused_qualquer")).toBe("Recusado (código refused_qualquer)");
     expect(of("estranho")).toBe("Resultado: estranho");
     expect(of("toString")).toBe("Resultado: toString");

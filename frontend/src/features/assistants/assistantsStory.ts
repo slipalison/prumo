@@ -246,9 +246,9 @@ const OUTCOME_TEXT: Record<string, (entry: OutcomeEntry) => string> = {
   refused_not_found: (e) => (e.symbol ? `Recusado: ${e.symbol} não encontrado` : "Recusado: ativo não encontrado"),
   refused_invalid: () => "Recusado: pedido inválido",
   // Os nomes que o backend pode criar (mcp2 § 8.4): já traduzidos, para não aparecerem como código.
-  refused_exists: (e) => (e.symbol ? `Recusado: ${e.symbol} já está nessa carteira` : "Recusado: o ativo já está nessa carteira"),
+  refused_duplicate: (e) => (e.symbol ? `Recusado: ${e.symbol} já está nessa carteira` : "Recusado: o ativo já está nessa carteira"),
   refused_limit: (e) => (e.market === "us" ? "Recusado: lista de estudo cheia" : "Recusado: seguidos no limite"),
-  refused_app_only: () => "Recusado: esse ativo entra só pelo app",
+  refused_out_of_scope: () => "Recusado: esse ativo entra só pelo app",
   failed: () => "Falhou",
 };
 
