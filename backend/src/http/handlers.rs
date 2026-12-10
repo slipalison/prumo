@@ -124,14 +124,15 @@ fn today() -> time::Date {
     today_in_brazil(time::OffsetDateTime::now_utc())
 }
 
-pub(super) async fn asset_response(
-    state: &AppState,
+/// Um ativo da carteira como a API o devolve (com o teto de hoje).
+pub(crate) async fn asset_response(
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     id: Uuid,
 ) -> ApiResult<AssetDto> {
-    let view = service::portfolio(&state.store, user, &Scope::One(portfolio)).await?;
-    let ceilings = ceiling::resolve_ceilings(&state.store, user, &view, today()).await?;
+    let view = service::portfolio(store, user, &Scope::One(portfolio)).await?;
+    let ceilings = ceiling::resolve_ceilings(store, user, &view, today()).await?;
     view.asset(id)
         .map(|a| AssetDto::new(a, ceilings.get(&id).copied().unwrap_or_default()))
         .ok_or_else(ApiError::not_found)
@@ -234,7 +235,7 @@ pub async fn create_asset(
         &meta,
     )
     .await?;
-    let asset = asset_response(&state, user.id, portfolio, created.asset.id).await?;
+    let asset = asset_response(&state.store, user.id, portfolio, created.asset.id).await?;
     Ok((
         StatusCode::CREATED,
         Json(CreatedAssetDto {
@@ -561,7 +562,9 @@ pub async fn update_asset(
         state.icons.prefetch(market, asset.symbol.as_deref());
         state.fundamentals.prefetch(market, asset.symbol.as_deref());
     }
-    Ok(Json(asset_response(&state, user.id, portfolio, id).await?))
+    Ok(Json(
+        asset_response(&state.store, user.id, portfolio, id).await?,
+    ))
 }
 
 pub async fn delete_asset(

@@ -7,6 +7,7 @@ pub mod allocation_history;
 pub mod analysis;
 pub mod answers;
 pub mod asset_class;
+pub mod assistant_changes;
 pub mod attribution;
 pub mod auto_answers;
 pub mod b3_import;

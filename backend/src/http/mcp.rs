@@ -15,7 +15,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 
 use super::AppState;
 use crate::error::ApiError;
-use crate::mcp::{McpCaller, PrumoMcp};
+use crate::mcp::{McpCaller, McpServices, PrumoMcp};
 
 /// O teto do corpo de um pedido ao `/mcp` (50 respostas com nota cabem com
 /// folga).
@@ -44,8 +44,21 @@ pub fn router(state: &AppState) -> Router<AppState> {
         config = config.with_allowed_hosts([host]);
     }
     let store = state.store.clone();
+    // Só os serviços que as ferramentas usam, não o estado inteiro.
+    let services = McpServices {
+        quotes: state.quotes.clone(),
+        income: state.income.clone(),
+        icons: state.icons.clone(),
+        fundamentals: state.fundamentals.clone(),
+    };
     let service = StreamableHttpService::new(
-        move || Ok(PrumoMcp::new(store.clone(), settings.clone())),
+        move || {
+            Ok(PrumoMcp::new(
+                store.clone(),
+                services.clone(),
+                settings.clone(),
+            ))
+        },
         Arc::new(NeverSessionManager::default()),
         config,
     );

@@ -612,6 +612,7 @@ pub async fn list(
         from: query.from,
         to: query.to,
         asset: query.asset,
+        symbol: None,
         status: query.status,
         today,
         limit,

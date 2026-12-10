@@ -636,7 +636,7 @@ pub async fn create(
     {
         tracing::warn!(error = %error, "treasury cadastrado sem preco ainda");
     }
-    let dto = asset_response(&state, user.id, portfolio, asset.id).await?;
+    let dto = asset_response(&state.store, user.id, portfolio, asset.id).await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
