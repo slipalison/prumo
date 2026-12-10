@@ -6775,7 +6775,8 @@ carteira: `409 asset_in_portfolio`.
 { "undone": 6, "skipped": 0, "batch_id": "…" | null }`. Cada mudança volta ao
 `before` num lote novo (`action: "undo"`, `origin: "app"`), de estudo ou de
 carteira (a nota do aporte muda junto). Desfazer um lote de `undo` é o
-"Refazer". No lote, a pergunta cuja resposta já mudou de novo depois fica como
+"Refazer". No lote, a pergunta cuja resposta já mudou de novo depois, ou que um
+lote mais novo do assistente (ainda não desfeito) respondeu de novo, fica como
 está (`skipped`); com `event_id`, isso é `409 answer_changed`. Evento ou lote de
 outra pessoa, ou inexistente: `404`. Ativo de carteira que já foi apagado:
 `skipped`.
@@ -6906,8 +6907,9 @@ ser recusado. Cliente que nunca entrou: `404`.
   adicionado já tem lançamento além do saldo inicial, aporte ou provento),
   `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
   de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
-  a seguir, ou há ação mais nova do assistente no mesmo papel; o ativo
-  adicionado saiu ou foi editado — nome, teto, preço manual, saldo inicial) ou
+  a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
+  saldo inicial; ou uma ação mais nova do assistente, ainda não desfeita,
+  mexeu no mesmo papel ou no mesmo ativo) ou
   `limit` (voltar a seguir passaria do limite). As regras estão em
   [mcp.md](mcp.md#desfazer).
 
