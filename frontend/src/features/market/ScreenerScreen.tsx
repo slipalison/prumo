@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
 import type { Criteria, Facet, Indicator, MarketRow, SavedScreen, Universe } from "../../api/marketTypes";
@@ -315,7 +316,8 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
       rowHeader: true,
       ...column("symbol", "Ativo", "Ordenar pelo ticker"),
       cell: (row) => (
-        <span className="market-asset">
+        <span className="market-asset market-asset--icon">
+          <AssetIcon symbol={row.symbol} name={row.name} assetClass={row.kind === "fund" ? "br_reits" : "br_stocks"} size="sm" />
           <a className="market-asset__symbol" href={`#/${assetPath(row.symbol)}`}>
             {row.symbol}
           </a>

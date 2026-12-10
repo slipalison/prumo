@@ -62,13 +62,21 @@ dourado da carteira, e o teste confere a distância (`styles/palette.test.ts`):
 ### Ícone do ativo
 
 Cada ativo, em qualquer lista (Carteira, plano e registro do aporte, Renda,
-busca de símbolo, Análise, Impostos), leva um círculo à esquerda do nome
-(`AssetIcon`, três tamanhos: 24, 36 e 44 px). O nome do ativo sempre está ao
-lado, então o ícone é **enfeite**: `aria-hidden`, e a imagem leva `alt=""`.
+busca de símbolo, Análise, Impostos, Rastreador, Seguidos, Lista de estudo, a
+régua da Cesta e Para estudar), leva um círculo à esquerda do nome
+(`AssetIcon`, quatro tamanhos: 24 px nas listas e tabelas, 36, 44 e 56 px no
+cabeçalho da Página do ativo). O nome do ativo sempre está ao lado, então o
+ícone é **enfeite**: `aria-hidden`, e a imagem leva `alt=""`.
 
-- **Logo**, quando o servidor tem (ações e FIIs da B3, via brapi): um `<img>`
-  de `/api/v1/icons/<símbolo>?v=<versão>` (mesmo domínio, CSP intacta), com
-  `loading="lazy"`, recortado no círculo (`--r-pill`).
+- **Logo**, quando o servidor tem: um `<img>` de
+  `/api/v1/icons/<símbolo>?v=<versão>` (mesmo domínio, CSP intacta), com
+  `loading="lazy"` (no cabeçalho da página, `eager` e prioridade alta),
+  recortado no círculo (`--r-pill`). O servidor diz o **encaixe**: `bleed`
+  (o SVG da brapi, com fundo próprio, cobre o círculo) ou `inset` (o logo
+  transparente dos EUA pousa numa **placa** com 16% de folga, `--logo-plate`
+  para marca escura e `--logo-plate-dark` para marca clara; a placa é do logo,
+  não do tema). Um **anel de 1 px** (`--border-strong`) por cima desenha a
+  borda do logo que tem a cor do painel.
 - **Iniciais do ticker** (`ITSA4` → IT; sem ticker, as do nome: `Caixa Reserva`
   → CR) no círculo **com a cor da classe**, quando não há logo. A tinta é
   `--icon-ink`: escura sobre as cores claras do tema escuro, branca sobre as
@@ -142,6 +150,8 @@ Tudo em `styles/tokens.css`; as telas usam só os nomes. Estrutura:
 | Categorias | `--cat-1` … `--cat-7`, `--cat-other`, `--cat-none` | setor, pagador: sem cor fixa no produto |
 | Sombra e véu | `--shadow-panel`, `--shadow-raised`, `--shadow-md`, `--shadow-lg`, `--scrim` | |
 | Gráfico | `--chart-grid`, `--chart-baseline`, `--chart-label`, `--chart-reference`, `--chart-dim` | estrutura e o recuo de quem não é apontado |
+| Logo | `--logo-plate`, `--logo-plate-dark` | a placa do logo transparente, escolhida pelo logo |
+| Fonte | `--font-display`, `--font-mono` | o mono só no que se copia ou confere caractere a caractere (CNPJ, ISIN) |
 
 Tamanho e raio também só por token: texto `--text-2xs` (0,7rem), `-xs`
 (0,75), `-sm` (0,85), `-md` (0,92), `-base` (1), `-lg` (1,05) e, para número e
@@ -1436,16 +1446,51 @@ pela busca de ticker, pelo rastreador e pelos seguidos
 - **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
   origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
-- **Página do ativo**: eyebrow com tipo, setor e segmento; resumo "FORT3 está a
-  R$ 42,00 (…), +5,00% sobre o fechamento de …"; ações Seguir/Seguindo
-  (`aria-pressed`), Adicionar à carteira (ou "Na sua carteira"), Comparar; faixa
-  de números (preço, DY, P/L, P/VP, liquidez). Sem teto, referências de preço ou
-  "comprar".
-- **Página do ativo e seções da folha, uma ordem só**: indicadores e
-  fundamentos, histórico anual (com o desconto de holding), proventos (meses em
-  que costuma pagar e, no FII, o número mágico), notícias e, no FII, os imóveis.
-  A página fecha com a rentabilidade comparada, que a folha não tem. As abas da
-  folha (F1) seguem a mesma ordem.
+- **Página do ativo**: logo de 56 px no cabeçalho, eyebrow com tipo, setor e
+  segmento; resumo "FORT3 está a R$ 42,00 (…), +5,00% sobre o fechamento de
+  …"; ações Seguir/Seguindo (`aria-pressed`), Adicionar à carteira (ou "Na sua
+  carteira"), Comparar; faixa de números (preço, DY, P/L, P/VP, liquidez).
+  Nunca "comprar".
+- **A ordem, do resumo para o detalhe** (`ativo/designer.md` §1): faixa de
+  números, o índice **Nesta página** (`PageIndex`, botões que levam à seção e
+  põem o foco nela), **A empresa** (ou **O fundo**) ao lado de **Referências
+  de preço** (empilham abaixo de ~60rem), Seus critérios, Indicadores,
+  Histórico anual, Proventos, Notícias, Imóveis (FII) e Rentabilidade. Nos EUA:
+  A empresa, Referências, Seus critérios, Fundamentos, Proventos, Histórico e
+  Rentabilidade. Setor e segmento saíram dos indicadores: estão na
+  classificação de A empresa. A primeira dobra faz até quatro pedidos (ativo,
+  cadastro, referências e o índice de logos); as seções de baixo montam perto
+  da tela (`NearViewport`, com a altura reservada) e o índice monta a que falta
+  antes de saltar.
+- **A empresa / O fundo** (`ProfilePanel.tsx`, textos em `profileText.ts`):
+  lista de definição em duas colunas (`.asset-facts`); CNPJ e site ocupam a
+  linha. O CNPJ em mono com "Copiar CNPJ" (a confirmação aparece no botão e no
+  leitor de tela, sem toast). O segmento de listagem é selo neutro com a frase
+  das regras à vista, sem juízo. Fato que a fonte não traz fica com o rótulo e
+  "Não informado pela B3/CVM/SEC". O rodapé diz a fonte e a data. Primeira
+  busca: frase em `role="status"`; erro: frase e "Tentar de novo". Nos EUA, a
+  descrição do Yahoo vem rotulada e com `lang="en"`.
+- **Referências de preço** (`ReferencesPanel.tsx`, textos em
+  `referencesText.ts`): o título é a conclusão com o preço como sujeito
+  ("FORT3 está 18,3% acima do Bazin e 6,1% abaixo do Graham"; uma casa;
+  "no valor" abaixo de 0,05%). Aviso fixo em superfície ("Referência pública,
+  não é recomendação"). A régua (`PriceRefScale`) é uma barra do zero até o
+  preço com um traço por referência e rótulo direto; rótulos que se encostam
+  sobem para a segunda faixa. Cada método mostra o valor, a distância com seta
+  e palavra, e a conta aberta (Bazin: as cinco janelas em `DividendWindows`,
+  rotuladas pelo mês em que terminam, "dez/22", com a unidade na legenda;
+  Graham: LPA, VPA e a raiz; FII: VP com o P/VP e Rendimento com o alvo do
+  tipo). Sem valor, a linha fica com o porquê e o número que causou o "não"
+  ("LPA de −R$ 0,42"); sem nenhuma, a régua sai. Nos EUA, os valores em US$
+  com "≈ R$" embaixo e o rendimento-alvo próprio dos EUA (3% padrão, em
+  Ajustes › Análise); no REIT, "Graham não vale para REIT". A linha do teto
+  fecha o painel: só para ativo da carteira, "Mudar o teto" abre a mesma folha
+  da Análise; fora da carteira, a frase diz que o teto é escolha da pessoa; nos
+  EUA o teto é valor próprio e o link leva à folha do ativo.
+- **Página do ativo e seções da folha**: indicadores e fundamentos, histórico
+  anual (com o desconto de holding), proventos (meses em que costuma pagar e,
+  no FII, o número mágico), notícias e, no FII, os imóveis, na mesma ordem nas
+  duas. A página fecha com a rentabilidade comparada, que a folha não tem.
 - **Papel dos EUA** (`UsAssetScreen`, o endereço que não é ticker da B3): o
   preço em dólar com o valor em reais na faixa de números ("Em reais", com o
   câmbio e a hora), a seção Fundamentos da SEC (valores com "US$", o valor de
@@ -3601,6 +3646,10 @@ junto do tema) mascara os valores em todas as telas e fica salvo no
 - Campo com foco: borda na cor do anel (3:1) e halo; o campo grande do Aportar troca a linha de baixo para a cor do anel (o dourado da marca tem 1,7:1 sobre o claro).
 - Ícone do ativo: só enfeite (`aria-hidden`, `alt` vazio); nenhuma informação
   depende dele. Iniciais com contraste ≥ 4,5:1 nos dois temas.
+- Régua das referências e barras do Bazin: `role="img"` com o resumo inteiro
+  no nome ("Hoje R$ 42,00: 18,3% acima do Bazin (R$ 35,50) e …"); o desenho
+  não carrega nada que o texto ao lado não diga. Link externo (site da
+  empresa) com o ícone e "(abre em outra aba)" para o leitor de tela.
 - Cor nunca sozinha: os avisos do teto e do limite são frase com ícone; o
   estado da chave do limite também vem escrito. O controle do limite anuncia
   o valor como "15% da carteira" (`aria-valuetext`).
@@ -3729,6 +3778,19 @@ Erros dizem o que fazer, não o código.
 | 2026-12-06 | Para estudar em duas colunas onde cabem 30 rem por membro, separados só por espaço. | Onze membros com o aviso inteiro davam uma lista de 4.000 px; a caixa por membro seria caixa dentro de caixa, porque o aviso já é superfície. |
 | 2026-12-06 | Tabela da cesta empilhada (até 560 px) em uma coluna, rótulo à esquerda e valor à direita. | Na grade de duas colunas da pilha comum, "Respostas e aderência" quebrava palavra por palavra. |
 | 2026-12-06 | Motivo sem dado nos EUA cita a SEC; na B3, a CVM. | O texto do autopreenchimento é o da B3 e dizia "a CVM não traz o número" num papel dos EUA. |
+
+### 2026-12-09 — Página do ativo (frente ap-front)
+
+| Decisão | Motivo |
+|---|---|
+| A régua das referências é uma barra do zero até o preço, com um traço fino por referência e o rótulo direto em cima; não um intervalo entre as duas. | Do zero, a distância vira comprimento proporcional e o olho compara as três coisas; o intervalo sugeriria uma faixa "certa" de preço. |
+| Só a barra do preço é dourada (`--series-focus`, o dinheiro de hoje); as referências são traços tracejados na tinta de texto, sem verde nem vermelho; "acima/abaixo" vem com seta e palavra. | A referência é pública e não é juízo do Prumo: cor de bom/ruim viraria recomendação. O dourado marca o que é dinheiro, como no resto do app. |
+| O valor de cada referência em `--font-display` no tamanho xl; a conta embaixo em texto atenuado, com os operadores (× = √) em peso maior. | O número que responde vem primeiro; a conta fica à vista sem disputar com ele. |
+| Janelas do Bazin rotuladas pelo mês em que terminam ("dez/22") e a unidade na legenda ("R$ por ação"); "sem histórico" é toco tracejado, zero é toco sólido. | Rótulo curto cabe em 390 px sem girar; zero e "sem dado" são coisas diferentes e a forma diz qual. |
+| A empresa e as referências lado a lado na primeira dobra em telas largas, empilhadas abaixo de ~60rem. | São as duas perguntas de quem chega ("o que é isso?" e "como está o preço?"); embaixo vêm os detalhes. |
+| Copiar o CNPJ confirma no próprio botão (ícone e texto por 1,6 s) e no leitor de tela; sem toast. | A confirmação aparece onde o olho já está. |
+| As seções de baixo montam perto da tela, com a altura reservada. | A primeira dobra faz até quatro pedidos e a página não pula quando o dado chega. |
+| Nos EUA, "Mudar o teto" leva à folha do ativo, não à folha de método. | O teto dos EUA é valor próprio; a folha de método mistura moedas. |
 
 ### 2026-12-09 — frente C
 

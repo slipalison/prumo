@@ -5,12 +5,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { setScope } from "../api/scope";
 import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
+import { resetAssetPage } from "./assetPageHandlers";
 import { resetCompare } from "./compareHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
 import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
+import { VisibleIntersectionObserver } from "./intersection";
 import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
 import { resetPanel } from "./panelHandlers";
@@ -31,6 +33,9 @@ vi.mock("canvas-confetti", () => ({ default: vi.fn(() => null) }));
 // carteira é este falso, dirigido pelo teste.
 vi.stubGlobal("EventSource", FakeEventSource);
 
+// As seções que montam perto da tela montam logo (test/intersection.ts).
+vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
+
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 
 // Toda chamada por carteira sai com o prefixo, como no app (a carteira 1, até o
@@ -45,6 +50,7 @@ afterEach(() => {
   server.resetHandlers();
   resetDb();
   resetIcons();
+  resetAssetPage();
   resetPanel();
   resetAgenda();
   resetAnalysis();
