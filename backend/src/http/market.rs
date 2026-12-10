@@ -26,15 +26,15 @@ use crate::domain::market::{
     change, reprice, Criteria, Direction, Kind, ScreenRow, SortField, SortKey,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::follows::{self, Follow};
 use crate::fund_indicators;
 use crate::market::probe_asset;
 use crate::store::market::{Facets, SavedScreen};
-use crate::store::StoreError;
+use crate::store::{Store, StoreError};
 
 /// Linhas por página do rastreador: a tabela inteira de um tipo cabe em uma.
 pub const MAX_PAGE_SIZE: u32 = 500;
 const DEFAULT_PAGE_SIZE: u32 = 500;
-pub(super) const MAX_FOLLOWS: usize = 200;
 
 fn number(value: Decimal) -> f64 {
     value.to_f64().unwrap_or(0.0)
@@ -158,19 +158,17 @@ pub struct ScreenRequest {
 
 /// O que a pessoa segue e o que tem na carteira, para marcar as linhas.
 pub(super) async fn marks(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
 ) -> ApiResult<(HashSet<String>, HashMap<String, Uuid>)> {
-    let followed = state
-        .store
+    let followed = store
         .market_follows(user)
         .await?
         .into_iter()
         .map(|(s, _)| s)
         .collect();
-    let held = state
-        .store
-        .assets(&state.store.person_scope(user).await?)
+    let held = store
+        .assets(&store.person_scope(user).await?)
         .await?
         .into_iter()
         .filter(|a| matches!(a.asset_class, AssetClass::BrStocks | AssetClass::BrReits))
@@ -182,18 +180,18 @@ pub(super) async fn marks(
 /// A régua da pessoa nas linhas do rastreador: quem ela tem é medido pela
 /// leitura da carteira (com a nota completa ao lado); o resto, pelo cache.
 async fn measured_rows(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     rows: &[ScreenRow],
     held: &HashMap<String, Uuid>,
 ) -> ApiResult<HashMap<String, Measured>> {
-    let questions = state.store.questions(user).await?;
+    let questions = store.questions(user).await?;
     let symbols: Vec<String> = rows.iter().map(|r| r.symbol.clone()).collect();
-    let cache = state.store.auto_answers_for(&symbols).await?;
+    let cache = store.auto_answers_for(&symbols).await?;
     let mut out = HashMap::with_capacity(rows.len());
     if rows.iter().any(|r| held.contains_key(&r.symbol)) {
-        let scope = state.store.person_scope(user).await?;
-        let view = crate::service::portfolio(&state.store, user, &scope).await?;
+        let scope = store.person_scope(user).await?;
+        let view = crate::service::portfolio(store, user, &scope).await?;
         for a in &view.assets {
             let Some(symbol) = a.asset.symbol.as_deref().map(str::to_uppercase) else {
                 continue;
@@ -236,25 +234,38 @@ pub async fn screen(
     user: CurrentUser,
     ApiJson(request): ApiJson<ScreenRequest>,
 ) -> ApiResult<Json<ScreenPageDto>> {
-    let criteria_in = &request.criteria;
-    criteria_in
-        .validate()
-        .map_err(|e| ApiError::validation(e.to_string()))?;
     let page = request.page.unwrap_or(1).max(1);
     let page_size = request
         .page_size
         .unwrap_or(DEFAULT_PAGE_SIZE)
         .clamp(1, MAX_PAGE_SIZE);
+    Ok(Json(
+        screen_page(&state.store, user.id, &request.criteria, page, page_size).await?,
+    ))
+}
+
+/// Uma página do rastreador com os critérios conferidos (`Criteria::validate`):
+/// a de `POST /market/screen`, que o assistente também lê pelo MCP
+/// (`screen_assets`, com páginas menores). `page` começa em 1.
+pub(crate) async fn screen_page(
+    store: &Store,
+    user: Uuid,
+    criteria_in: &Criteria,
+    page: u32,
+    page_size: u32,
+) -> ApiResult<ScreenPageDto> {
+    criteria_in
+        .validate()
+        .map_err(|e| ApiError::validation(e.to_string()))?;
     let offset = i64::from(page - 1) * i64::from(page_size);
-    let (followed, held) = marks(&state, user.id).await?;
+    let (followed, held) = marks(store, user).await?;
     let (total, rows, measured) = if criteria_in.personal() {
         // A régua é da pessoa: mede a tabela inteira (pelo ticker), filtra,
         // ordena se ela pediu, e só então pagina.
-        let (_, all) = state
-            .store
+        let (_, all) = store
             .market_screen_page(criteria_in, WHOLE_TABLE, 0)
             .await?;
-        let measured = measured_rows(&state, user.id, &all, &held).await?;
+        let measured = measured_rows(store, user, &all, &held).await?;
         let mut kept: Vec<ScreenRow> = all
             .into_iter()
             .filter(|r| {
@@ -286,19 +297,15 @@ pub async fn screen(
             .collect();
         (total, rows, measured)
     } else {
-        let (total, rows) = state
-            .store
+        let (total, rows) = store
             .market_screen_page(criteria_in, i64::from(page_size), offset)
             .await?;
-        let measured = measured_rows(&state, user.id, &rows, &held).await?;
+        let measured = measured_rows(store, user, &rows, &held).await?;
         (total, rows, measured)
     };
-    let facets = state
-        .store
-        .market_screen_facets(criteria_in.universe)
-        .await?;
-    let run = state.store.market_screen_run().await?;
-    Ok(Json(ScreenPageDto {
+    let facets = store.market_screen_facets(criteria_in.universe).await?;
+    let run = store.market_screen_run().await?;
+    Ok(ScreenPageDto {
         as_of: run.session.map(day),
         computed_at: run.computed_at,
         total,
@@ -317,7 +324,7 @@ pub async fn screen(
             })
             .collect(),
         facets: facets.into(),
-    }))
+    })
 }
 
 /// O preço de agora de um papel: o ao vivo (o mesmo `quotes` da carteira),
@@ -440,7 +447,7 @@ pub async fn asset(
         .await?;
     let row = found.remove(&symbol).ok_or_else(ApiError::not_found)?;
     let run = state.store.market_screen_run().await?;
-    let (followed, held) = marks(&state, user.id).await?;
+    let (followed, held) = marks(&state.store, user.id).await?;
     let (row, now) = priced(&state, vec![row])
         .await?
         .pop()
@@ -485,7 +492,7 @@ pub async fn follows(
     let symbols: Vec<String> = list.iter().map(|(s, _)| s.clone()).collect();
     let rows = state.store.market_screen_rows(&symbols).await?;
     let run = state.store.market_screen_run().await?;
-    let (_, held) = marks(&state, user.id).await?;
+    let (_, held) = marks(&state.store, user.id).await?;
     let outside: Vec<String> = symbols
         .iter()
         .filter(|s| !held.contains_key(*s))
@@ -532,27 +539,22 @@ pub async fn follow(
     ApiPath(symbol): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
     let symbol = valid_symbol(&symbol).map_err(|_| ApiError::validation("Simbolo invalido."))?;
-    let known = state
-        .store
-        .market_screen_rows(std::slice::from_ref(&symbol))
-        .await?;
-    if !known.contains_key(&symbol) {
-        return Err(ApiError::validation(
+    let now = OffsetDateTime::now_utc();
+    match follows::follow_b3(&state.store, &state.quotes, user.id, &symbol, now).await? {
+        Some(Follow::Added | Follow::Kept) => Ok(StatusCode::NO_CONTENT),
+        Some(Follow::Full) => Err(follow_limit()),
+        None => Err(ApiError::validation(
             "Simbolo fora do universo de acoes e FIIs da B3.",
-        ));
+        )),
     }
-    if state.store.market_follows(user.id).await?.len() >= MAX_FOLLOWS {
-        return Err(ApiError::validation("Limite de 200 ativos seguidos."));
-    }
-    let created = state
-        .store
-        .follow_symbol(user.id, &symbol, OffsetDateTime::now_utc())
-        .await?;
-    if created {
-        // Cotação agora e o streamer refaz a assinatura; falha não é erro.
-        let _ = state.quotes.quote_now(Market::B3, &symbol).await;
-    }
-    Ok(StatusCode::NO_CONTENT)
+}
+
+/// O limite de papéis seguidos da B3.
+pub(super) fn follow_limit() -> ApiError {
+    ApiError::validation(format!(
+        "Limite de {} ativos seguidos.",
+        follows::MAX_FOLLOWS
+    ))
 }
 
 /// `DELETE /market/follows/{symbol}`.
@@ -562,9 +564,11 @@ pub async fn unfollow(
     ApiPath(symbol): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
     let symbol = valid_symbol(&symbol)?;
-    state.store.unfollow_symbol(user.id, &symbol).await?;
-    state.quotes.live().resync();
-    Ok(StatusCode::NO_CONTENT)
+    if follows::unfollow_b3(&state.store, &state.quotes, user.id, &symbol).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found())
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -702,7 +706,7 @@ pub async fn fundamentals(
         .unwrap_or(AssetFundamentals::Unsupported(
             crate::domain::fundamentals::Unsupported::Pending,
         ));
-    let (_, held) = marks(&state, user.id).await?;
+    let (_, held) = marks(&state.store, user.id).await?;
     let today = today_in_brazil(OffsetDateTime::now_utc());
     let mut dto = AssetFundamentalsDto::new(
         held.get(&symbol).copied().unwrap_or(Uuid::nil()),

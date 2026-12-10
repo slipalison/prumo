@@ -26,12 +26,12 @@ use crate::domain::projection::goal::IncomeMode;
 use crate::domain::projection::progress::{Estimated, Received};
 use crate::domain::yoc::asset_yield;
 use crate::error::{ApiError, ApiResult};
-use crate::income::PortfolioIncome;
+use crate::income::{IncomeService, PortfolioIncome};
 use crate::objectives::{estimated_income, income_progress, needs_estimate, received_income};
 use crate::service;
 use crate::store::{
     Asset, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent, Objective, ObjectiveOwner,
-    StoreError,
+    Store, StoreError,
 };
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -513,7 +513,7 @@ fn goal_dto(objective: &Objective, progress: &GoalProgress) -> GoalDto {
 /// O progresso da meta, no modo dela. Quando o recebido já alcança a meta pela
 /// primeira vez, a data fica registrada.
 async fn goal_with_progress(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     objective: Objective,
     received: Received,
@@ -523,8 +523,7 @@ async fn goal_with_progress(
     let progress = income_progress(&objective, received, estimated);
     let mut objective = objective;
     if progress.reached && objective.achieved_at.is_none() {
-        objective.achieved_at = state
-            .store
+        objective.achieved_at = store
             .mark_objective_achieved(user, objective.id, now)
             .await?;
     }
@@ -532,11 +531,11 @@ async fn goal_with_progress(
 }
 
 async fn summary_of(
-    state: &AppState,
+    store: &Store,
     scope: &Scope,
     today: Date,
 ) -> ApiResult<(IncomeSummary, Vec<IncomeEvent>)> {
-    let ledger = state.store.income_ledger(scope).await?;
+    let ledger = store.income_ledger(scope).await?;
     let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
     Ok((summarize(&entries, today), ledger))
 }
@@ -560,7 +559,7 @@ async fn goal_for(
     } else {
         Estimated::default()
     };
-    goal_with_progress(state, user, objective, received, estimated, now).await
+    goal_with_progress(&state.store, user, objective, received, estimated, now).await
 }
 
 /// As cotas que davam direito ao provento: a posição do livro na data com. Em
@@ -762,22 +761,33 @@ pub async fn summary(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<IncomeSummaryDto>> {
+    Ok(Json(
+        summary_dto(&state.store, &state.income, user.id, &scope).await?,
+    ))
+}
+
+/// O resumo da Renda do alcance (`GET /income/summary`): o recebido, o a
+/// receber, os pagadores, a estimativa e a meta. Também é o que o assistente
+/// lê pelo MCP (`get_income`).
+pub(crate) async fn summary_dto(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+) -> ApiResult<IncomeSummaryDto> {
     let (today, now) = today_and_now();
-    let (summary, ledger) = summary_of(&state, &scope, today).await?;
-    let view = service::portfolio(&state.store, user.id, &scope).await?;
-    let estimate = state
-        .income
-        .estimate_with_ledger(&scope, &view, today)
-        .await;
+    let (summary, ledger) = summary_of(store, scope, today).await?;
+    let view = service::portfolio(store, user, scope).await?;
+    let estimate = income.estimate_with_ledger(scope, &view, today).await;
     let yields = YieldReport::build(&view, &summary, &estimate);
 
-    let goal = match state.store.income_goal(&scope).await? {
+    let goal = match store.income_goal(scope).await? {
         Some(objective) => {
             let entries: Vec<Entry> = ledger.iter().filter_map(IncomeEvent::entry).collect();
             Some(
                 goal_with_progress(
-                    &state,
-                    user.id,
+                    store,
+                    user,
                     objective,
                     received_income(&entries, today),
                     estimated_income(&estimate),
@@ -789,9 +799,8 @@ pub async fn summary(
         None => None,
     };
 
-    let mut goal_steps: Vec<GoalStepDto> = state
-        .store
-        .objectives(&scope)
+    let mut goal_steps: Vec<GoalStepDto> = store
+        .objectives(scope)
         .await?
         .into_iter()
         .filter(|o| o.kind == ObjectiveKind::MonthlyIncome)
@@ -841,7 +850,7 @@ pub async fn summary(
         .map(|e| IncomeEventDto::new(e, today))
         .collect();
 
-    Ok(Json(IncomeSummaryDto {
+    Ok(IncomeSummaryDto {
         today,
         total_12m: summary.total_12m,
         total_prev_12m: summary.total_prev_12m,
@@ -894,7 +903,7 @@ pub async fn summary(
         yield_on_cost: PortfolioYieldDto::from(&yields.portfolio),
         goal,
         goal_steps,
-    }))
+    })
 }
 
 /// Quantas cotas davam direito a um provento: a posição do livro na data com.

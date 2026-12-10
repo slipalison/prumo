@@ -448,7 +448,7 @@ pub async fn b3_references(
         state.income.prefetch(Market::B3, Some(&symbol));
     }
     let facts = fundamentals.get(&symbol);
-    let (_, in_portfolio) = marks(&state, user.id).await?;
+    let (_, in_portfolio) = marks(&state.store, user.id).await?;
     let (stock, fund, family_name) = match &found {
         AssetReferences::Stock(refs) => (
             Some(stock_block(refs, facts, &dividends, &ctx, today)),

@@ -1177,15 +1177,41 @@ async fn fill_payers(store: &Store, payments: &mut [(Payment, Option<String>)]) 
     Ok(())
 }
 
-async fn months_of(
-    state: &AppState,
-    scope: &TaxScope,
-    year: i32,
-) -> ApiResult<(Loaded, Assessment)> {
+async fn months_of(store: &Store, scope: &TaxScope, year: i32) -> ApiResult<(Loaded, Assessment)> {
     let year = check_year(year)?;
-    let loaded = load(&state.store, scope, today()).await?;
+    let loaded = load(store, scope, today()).await?;
     let assessment = assess(&loaded.input(), year).map_err(tax_error)?;
     Ok((loaded, assessment))
+}
+
+/// A apuração mensal do titular no ano (o de hoje, sem `year`): a mesma de
+/// `GET /tax/months`, que o assistente também lê pelo MCP (`get_taxes`).
+pub(crate) async fn months_dto(
+    store: &Store,
+    scope: &TaxScope,
+    year: Option<i32>,
+) -> ApiResult<MonthsDto> {
+    let today = today();
+    let year = year.unwrap_or(today.year());
+    let (loaded, assessment) = months_of(store, scope, year).await?;
+    let payments = store.darf_payments(scope.taxpayer.id, year).await?;
+    Ok(MonthsDto {
+        taxpayer: TaxpayerDto::from(&scope.taxpayer),
+        year,
+        since_year: loaded.since_year,
+        covered_years: covered_years(),
+        today,
+        months: assessment
+            .months
+            .iter()
+            .filter(|report| report.period.year == year)
+            .map(|report| MonthDto::new(report, &payments))
+            .collect(),
+        closing: BalanceDto::new(&assessment.closing.losses, &assessment.closing.pending_darf),
+        skipped: loaded.book.skipped.iter().map(SkippedDto::from).collect(),
+        pending_transfers: pending_of(&loaded),
+        doubts: loaded.doubts(),
+    })
 }
 
 /// A apuração de IR de `year` de cada titular da pessoa que tem carteira, para
@@ -1291,27 +1317,7 @@ pub async fn months(
     scope: TaxScope,
     ApiQuery(query): ApiQuery<YearQuery>,
 ) -> ApiResult<Json<MonthsDto>> {
-    let today = today();
-    let year = query.year.unwrap_or(today.year());
-    let (loaded, assessment) = months_of(&state, &scope, year).await?;
-    let payments = state.store.darf_payments(scope.taxpayer.id, year).await?;
-    Ok(Json(MonthsDto {
-        taxpayer: TaxpayerDto::from(&scope.taxpayer),
-        year,
-        since_year: loaded.since_year,
-        covered_years: covered_years(),
-        today,
-        months: assessment
-            .months
-            .iter()
-            .filter(|report| report.period.year == year)
-            .map(|report| MonthDto::new(report, &payments))
-            .collect(),
-        closing: BalanceDto::new(&assessment.closing.losses, &assessment.closing.pending_darf),
-        skipped: loaded.book.skipped.iter().map(SkippedDto::from).collect(),
-        pending_transfers: pending_of(&loaded),
-        doubts: loaded.doubts(),
-    }))
+    Ok(Json(months_dto(&state.store, &scope, query.year).await?))
 }
 
 /// `GET /tax/irpf/{year}`: Bens e Direitos, rendimentos e o saldo do ano.
@@ -1353,7 +1359,7 @@ pub async fn mark_paid(
 ) -> ApiResult<Json<DarfDto>> {
     let month = month_number(month)?;
     let code = darf_code(&body.code)?;
-    let (_, assessment) = months_of(&state, &scope, year).await?;
+    let (_, assessment) = months_of(&state.store, &scope, year).await?;
     let darf = assessment
         .months
         .iter()
@@ -1414,7 +1420,7 @@ pub async fn late(
     let month = month_number(month)?;
     let code = darf_code(&query.code)?;
     let pay_on = pay_date(query.pay_on.as_deref(), today())?;
-    let (_, assessment) = months_of(&state, &scope, year).await?;
+    let (_, assessment) = months_of(&state.store, &scope, year).await?;
     let darf = assessment
         .months
         .iter()

@@ -477,8 +477,13 @@ pub async fn abroad(
     scope: TaxScope,
     ApiPath(year): ApiPath<i32>,
 ) -> ApiResult<Json<AbroadDto>> {
+    Ok(Json(abroad_dto(&state.store, &scope, year).await?))
+}
+
+/// A apuração do exterior do titular no ano: a de `GET /tax/abroad/{year}`,
+/// que o assistente também lê pelo MCP (`get_taxes`).
+pub(crate) async fn abroad_dto(store: &Store, scope: &TaxScope, year: i32) -> ApiResult<AbroadDto> {
     let rules = abroad_rules(year).map_err(tax_error)?;
-    let store = &state.store;
     let ledger = store.tax_ledger(&scope.portfolios).await?;
     let pending: BTreeSet<String> = ledger
         .pending
@@ -513,7 +518,7 @@ pub async fn abroad(
     let mut skipped: Vec<AbroadSkippedDto> =
         book.skipped.iter().map(AbroadSkippedDto::from).collect();
     skipped.extend(report.skipped.iter().map(AbroadSkippedDto::from));
-    Ok(Json(AbroadDto {
+    Ok(AbroadDto {
         taxpayer: TaxpayerDto::from(&scope.taxpayer),
         year,
         covered_years: covered_years(),
@@ -531,7 +536,7 @@ pub async fn abroad(
         notices: report.notices,
         doubts: report.doubts,
         ptax_through: store.tax_ptax_span().await?.map(|(_, last)| last),
-    }))
+    })
 }
 
 #[cfg(test)]
