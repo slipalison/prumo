@@ -4,7 +4,7 @@
 //! (`asset_answers`, por ativo) e os eventos (`answer_events`). Toda escrita
 //! de resposta à mão passa por aqui e grava o evento na mesma transação.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::{FromRow, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -623,6 +623,34 @@ impl UndoRow {
     }
 }
 
+/// Dos eventos `ids`, os que têm uma resposta do assistente mais nova e ainda
+/// não desfeita na mesma pergunta do mesmo lugar (estudo do símbolo, ou o
+/// ativo da carteira).
+async fn newer_assistant_answers(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        "select e.id from answer_events e
+          where e.user_id = $1 and e.id = any($2) and e.question_id is not null
+            and exists (select 1 from answer_events n
+                         where n.user_id = e.user_id and n.market = e.market
+                           and n.symbol = e.symbol
+                           and n.asset_id is not distinct from e.asset_id
+                           and n.portfolio_id is not distinct from e.portfolio_id
+                           and n.question_id = e.question_id
+                           and n.origin = 'mcp' and n.action = 'answer'
+                           and n.undone_by is null and n.batch_id <> e.batch_id
+                           and n.at > e.at)",
+    )
+    .bind(user)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
 /// A resposta de agora no lugar do evento, travada para a transação;
 /// `Err(())` se o lugar não existe mais.
 async fn current_at(
@@ -1054,7 +1082,15 @@ impl Store {
                 current,
                 gone,
                 undone: row.undone_by.is_some(),
+                newer: false,
             });
+        }
+        // Depois de travadas as respostas de agora: nenhuma resposta nova do
+        // assistente entra entre a conferência e a volta.
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+        let newer = newer_assistant_answers(&mut tx, user, &ids).await?;
+        for candidate in &mut candidates {
+            candidate.newer = newer.contains(&candidate.event_id);
         }
         let plan = plan_undo(&candidates);
         let applied = plan

@@ -36,16 +36,35 @@ use crate::follows::MAX_FOLLOWS;
 use crate::store::answers::market_text;
 
 /// O retrato de um ativo e do livro dele, para o desfazer da adição conferir
-/// que nada mudou desde ela: a linha do ativo (sem a hora da última edição,
-/// que o refazer da posição também mexe) e os lançamentos dele, na ordem. É
-/// montado e comparado só no banco, para os números não passarem por ponto
-/// flutuante.
+/// que nada mudou desde ela. Só colunas nomeadas — a identidade e o que a
+/// pessoa edita —, as mesmas na gravação e na conferência: uma coluna nova
+/// numa migração futura não faz toda adição antiga parecer mudada. Do ativo,
+/// a identidade, o nome, o preço manual, a nota, a marca da B3, o teto, o
+/// instrumento fiscal e o questionário (a quantidade e o custo saem do livro);
+/// de cada lançamento, a identidade, o tipo, a data, a quantidade, o preço, a
+/// taxa, a moeda e o câmbio, na ordem do livro. Montado e comparado só no
+/// banco, para os números não passarem por ponto flutuante.
 macro_rules! asset_snapshot {
     ($id:literal) => {
         concat!(
             "(select jsonb_build_object(
-                    'asset', to_jsonb(sa) - 'updated_at',
-                    'book', coalesce((select jsonb_agg(to_jsonb(st) order by st.seq)
+                    'asset', jsonb_build_object(
+                        'id', sa.id, 'portfolio_id', sa.portfolio_id,
+                        'asset_class', sa.asset_class, 'symbol', sa.symbol,
+                        'treasury', sa.treasury, 'display_name', sa.display_name,
+                        'manual_price', sa.manual_price, 'score_override', sa.score_override,
+                        'listed_on_b3', sa.listed_on_b3, 'max_price', sa.max_price,
+                        'ceiling_method', sa.ceiling_method,
+                        'tax_instrument', sa.tax_instrument,
+                        'tax_instrument_custom', sa.tax_instrument_custom,
+                        'checklist_choice', sa.checklist_choice),
+                    'book', coalesce((select jsonb_agg(jsonb_build_object(
+                                                'id', st.id, 'kind', st.kind,
+                                                'trade_date', st.trade_date,
+                                                'quantity', st.quantity,
+                                                'unit_price', st.unit_price, 'fees', st.fees,
+                                                'currency', st.currency, 'fx_rate', st.fx_rate)
+                                            order by st.seq)
                                         from transactions st where st.asset_id = sa.id),
                                      '[]'::jsonb))
                 from assets sa where sa.id = ",
@@ -248,7 +267,6 @@ struct Lists {
     b3: HashMap<String, OffsetDateTime>,
     us: HashMap<String, OffsetDateTime>,
     universe: HashSet<String>,
-    newer: HashSet<Uuid>,
 }
 
 impl Lists {
@@ -274,19 +292,6 @@ impl Lists {
         if follows.iter().any(|c| c.market() == Market::Us) {
             lists.us = study_since(conn, user).await?;
         }
-        let ids: Vec<Uuid> = follows.iter().map(|c| c.id).collect();
-        let newer: Vec<(Uuid,)> = sqlx::query_as(
-            "select c.id from assistant_changes c
-              where c.id = any($1)
-                and exists (select 1 from assistant_changes n
-                             where n.user_id = c.user_id and n.market = c.market
-                               and n.symbol = c.symbol and n.action in ('follow', 'unfollow')
-                               and n.undone_at is null and n.at > c.at)",
-        )
-        .bind(&ids)
-        .fetch_all(&mut *conn)
-        .await?;
-        lists.newer = newer.into_iter().map(|(id,)| id).collect();
         Ok(lists)
     }
 
@@ -303,9 +308,38 @@ impl Lists {
             since: list.get(&change.symbol).copied(),
             full: list.len() >= limit,
             available,
-            newer: self.newer.contains(&change.id),
         }
     }
+}
+
+/// Das ações `ids`, as que têm uma ação do assistente mais nova, ainda não
+/// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
+/// mesmo ativo, em adicionar e teto.
+async fn newer_on_target(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, StoreError> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        "select c.id from assistant_changes c
+          where c.user_id = $1 and c.id = any($2)
+            and exists (select 1 from assistant_changes n
+                         where n.user_id = c.user_id and n.undone_at is null and n.at > c.at
+                           and ((c.action in ('follow', 'unfollow')
+                                 and n.action in ('follow', 'unfollow')
+                                 and n.market = c.market and n.symbol = c.symbol)
+                             or (c.action in ('add_asset', 'set_ceiling')
+                                 and n.action in ('add_asset', 'set_ceiling')
+                                 and n.asset_id = c.asset_id)))",
+    )
+    .bind(user)
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
 /// Os ativos adicionados, como estão hoje, pela ação.
@@ -391,6 +425,8 @@ async fn blocked_on(
             .collect()
     };
     let lists = Lists::load(conn, user, &pending).await?;
+    let ids: Vec<Uuid> = pending.iter().map(|c| c.id).collect();
+    let newer = newer_on_target(conn, user, &ids).await?;
     let assets = assets_today(conn, user, &of(ChangeAction::AddAsset)).await?;
     let ceilings = ceilings_today(conn, user, &of(ChangeAction::SetCeiling)).await?;
     Ok(changes
@@ -405,7 +441,8 @@ async fn blocked_on(
                 ChangeAction::SetCeiling => Today::Ceiling(ceilings.get(&change.id).copied()),
             };
             let after = change.ceiling.map(|c| c.after);
-            blocked(change.action, change.at, after, &today)
+            let newer = newer.contains(&change.id);
+            blocked(change.action, change.at, after, newer, &today)
         })
         .collect())
 }

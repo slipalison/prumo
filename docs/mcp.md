@@ -185,16 +185,25 @@ adicionar, teto) em `assistant_changes` (migração 0073), com o cliente, a hora
 o antes e o depois. A regra é a mesma das respostas: o desfazer nunca passa por
 cima do que a pessoa mudou depois.
 
+- **Nunca por cima de uma mais nova.** Uma mudança mais antiga não se desfaz
+  enquanto uma mais nova do assistente, ainda não desfeita, mexeu no mesmo
+  alvo — o mesmo papel (seguir e deixar de seguir), o mesmo ativo (adicionar e
+  teto; a adição e um teto depois nesse ativo), a mesma pergunta do mesmo
+  lugar (respostas) —, mesmo que o estado de hoje bata com o depois da antiga:
+  a pessoa pode ter voltado a esse valor depois da mais nova. A ação pula com
+  `changed_later`; nas respostas, a pergunta fica como está e conta em
+  `skipped`. Desfeita a mais nova, a antiga volta a se desfazer. Vale para a
+  tela e para o assistente.
 - **Respostas:** cada uma volta ao que era antes, menos a que a pessoa mudou
-  depois (fica como está e conta em `skipped`). Na tela, o lote se desfaz pela
-  Página do ativo e por Ajustes.
+  depois e a que um lote mais novo do assistente respondeu de novo (ficam como
+  estão e contam em `skipped`). Na tela, o lote se desfaz pela Página do ativo
+  e por Ajustes.
 - **Seguir** → deixa de seguir, se ainda segue desde o seguir do assistente.
   Se a pessoa deixou de seguir e seguiu de novo depois (o seguido ou a lista
   de estudo têm data posterior à da ação), o seguir agora é dela:
   `changed_later`.
 - **Deixar de seguir** → volta a seguir (nos EUA, com a mesma classe), se não
-  voltou a seguir, se nenhuma ação mais nova do assistente no mesmo papel
-  segue aberta, se o papel ainda está no universo (B3) e se há lugar (senão,
+  voltou a seguir, se o papel ainda está no universo (B3) e se há lugar (senão,
   `limit`). Limite conhecido: a pessoa voltar a seguir e deixar de seguir de
   novo pela tela não deixa rastro (a tela não tem histórico de seguidos), e o
   desfazer então volta a seguir.
@@ -204,7 +213,10 @@ cima do que a pessoa mudou depois.
   inicial, nem aporte, nem provento (senão, `has_records`) e está exatamente
   como a adição o deixou — nome, teto, preço manual, quantidade e preço do
   saldo inicial (senão, `changed_later`). A conferência compara um retrato do
-  ativo e do livro dele, guardado na adição, sem passar pela tela.
+  ativo e do livro dele, guardado na adição, sem passar pela tela: só colunas
+  nomeadas (a identidade e o que a pessoa edita; de cada lançamento, tipo,
+  data, quantidade, preço, taxa, moeda e câmbio), para uma coluna nova numa
+  migração futura não fazer toda adição antiga parecer mudada.
 - **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
   escolheu (o valor exato, guardado em texto); senão, `changed_later`.
 - **Já desfeita** → nada (`already_undone`).
@@ -304,16 +316,23 @@ seguidos deixam 200; os índices das chaves do ativo e da carteira existem.
 Respeito ao que a pessoa fez depois: seguir de novo pela tela (B3 e EUA) bloqueia
 o desfazer do seguir; deixar de seguir com uma ação mais nova no mesmo papel
 só desfaz a mais nova; o nome trocado e o saldo inicial corrigido bloqueiam o
-desfazer da adição, e com o nome de volta ela sai junto com o saldo inicial
+desfazer da adição, e com o nome de volta (e colunas novas somadas ao ativo e
+ao livro, como faria uma migração futura) ela sai junto com o saldo inicial
 (nada no livro nem no IR do ano); o teto de valor próprio com mais casas que o
 banco grava 8, não registra o mesmo valor de novo e se desfaz;
 `undo_last_batch` passa por um teto trocado pela pessoa e por um lote
 de respostas trocado inteiro, lista os dois com o motivo e desfaz a ação mais
 antiga que ainda se desfaz; sem nada que se desfaça, diz isso com a lista;
 "Caixa" e "caixa" como carteiras: o nome exato vale, o resto recusa com os
-nomes. Os testes de unidade cobrem as regras puras do desfazer
-(`domain::assistant_changes`: o seguir pela data, o deixar de seguir com ação
-mais nova, a adição pelo retrato, o teto exato), a leitura da carteira pedida
+nomes. Nunca por cima de uma mais nova: dois tetos do assistente com a pessoa
+de volta ao primeiro, dois lotes na mesma pergunta com a pessoa de volta à
+primeira resposta e a adição com um teto do assistente depois (e a pessoa
+tirando o teto) não se desfazem pela tela nem pelo `undo_last_batch`, que
+lista os seis na ordem; com a pessoa de volta ao teto da mais nova, ela se
+desfaz, e em seguida a mais antiga. Os testes de unidade cobrem as regras puras do desfazer
+(`domain::assistant_changes`: o seguir pela data, a ação mais nova aberta no
+mesmo alvo, a adição pelo retrato, o teto exato; `domain::answers`: a pergunta
+com resposta mais nova do assistente), a leitura da carteira pedida
 (nome exato antes, sem palpite entre maiúsculas), o arredondamento do teto de
 valor próprio, a lista do que ficou como está, o mercado pelo símbolo, a
 janela dos proventos, os critérios com filtro guardado e a classe pedida para

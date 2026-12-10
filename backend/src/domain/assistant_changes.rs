@@ -125,9 +125,6 @@ pub struct FollowToday {
     pub full: bool,
     /// O papel ainda pode ser seguido (na B3, está no universo).
     pub available: bool,
-    /// Há, no mesmo papel, uma ação de seguir ou deixar de seguir do
-    /// assistente mais nova e ainda não desfeita.
-    pub newer: bool,
 }
 
 /// Um ativo adicionado, hoje.
@@ -151,7 +148,28 @@ pub enum Today {
 
 /// Por que desfazer a mudança `action`, feita em `at`, pularia, ou `None` se
 /// desfaz. `after_ceiling`: o teto que o assistente gravou (só no teto).
+/// `newer`: uma ação do assistente mais nova, ainda não desfeita, mexeu no
+/// mesmo alvo (o mesmo papel, em seguir e deixar de seguir; o mesmo ativo, em
+/// adicionar e teto). Aí esta pula com `changed_later` mesmo que o estado de
+/// hoje bata com o depois dela: a pessoa pode ter voltado a esse valor depois
+/// da mais nova, e voltar esta passaria por cima dela.
 pub fn blocked(
+    action: ChangeAction,
+    at: OffsetDateTime,
+    after_ceiling: Option<CeilingChoice>,
+    newer: bool,
+    today: &Today,
+) -> Option<Blocked> {
+    match by_state(action, at, after_ceiling, today) {
+        // Um lançamento depois é o motivo mais claro, mesmo com ação mais nova.
+        Some(Blocked::HasRecords) => Some(Blocked::HasRecords),
+        _ if newer => Some(Blocked::ChangedLater),
+        state => state,
+    }
+}
+
+/// Por que o estado de hoje não deixa desfazer, sem olhar outras ações.
+fn by_state(
     action: ChangeAction,
     at: OffsetDateTime,
     after_ceiling: Option<CeilingChoice>,
@@ -178,10 +196,10 @@ pub fn blocked(
     }
 }
 
-/// Voltar a seguir: só se não segue agora, nenhuma ação mais nova do
-/// assistente mexeu no papel, ele ainda pode ser seguido e há lugar.
+/// Voltar a seguir: só se não segue agora, o papel ainda pode ser seguido e
+/// há lugar.
 fn unfollow_blocked(follow: &FollowToday) -> Option<Blocked> {
-    if follow.since.is_some() || follow.newer || !follow.available {
+    if follow.since.is_some() || !follow.available {
         return Some(Blocked::ChangedLater);
     }
     follow.full.then_some(Blocked::Limit)
@@ -314,13 +332,12 @@ mod tests {
             since,
             full: false,
             available: true,
-            newer: false,
         })
     }
 
     #[test]
     fn follow_undoes_only_the_follow_the_assistant_made() {
-        let undo = |today: &Today| blocked(ChangeAction::Follow, AT, None, today);
+        let undo = |today: &Today| blocked(ChangeAction::Follow, AT, None, false, today);
         assert_eq!(undo(&follow(Some(AT))), None);
         assert_eq!(undo(&follow(Some(AT - Duration::days(1)))), None);
         assert_eq!(undo(&follow(None)), Some(Blocked::ChangedLater));
@@ -332,14 +349,20 @@ mod tests {
     }
 
     #[test]
-    fn unfollow_undoes_while_not_followed_untouched_available_and_under_the_limit() {
-        let undo =
-            |today: FollowToday| blocked(ChangeAction::Unfollow, AT, None, &Today::Follow(today));
+    fn unfollow_undoes_while_not_followed_available_and_under_the_limit() {
+        let undo = |today: FollowToday| {
+            blocked(
+                ChangeAction::Unfollow,
+                AT,
+                None,
+                false,
+                &Today::Follow(today),
+            )
+        };
         let free = FollowToday {
             since: None,
             full: false,
             available: true,
-            newer: false,
         };
         assert_eq!(undo(free), None);
         assert_eq!(
@@ -350,10 +373,6 @@ mod tests {
             FollowToday {
                 since: Some(AT),
                 full: true,
-                ..free
-            },
-            FollowToday {
-                newer: true,
                 ..free
             },
             FollowToday {
@@ -372,7 +391,13 @@ mod tests {
             ..Records::default()
         };
         let undo = |asset: Option<AssetToday>| {
-            blocked(ChangeAction::AddAsset, AT, None, &Today::Asset(asset))
+            blocked(
+                ChangeAction::AddAsset,
+                AT,
+                None,
+                false,
+                &Today::Asset(asset),
+            )
         };
         let as_added = AssetToday {
             records: opening,
@@ -432,6 +457,7 @@ mod tests {
                 ChangeAction::SetCeiling,
                 AT,
                 after,
+                false,
                 &Today::Ceiling(current),
             )
         };
@@ -454,12 +480,75 @@ mod tests {
     #[test]
     fn a_state_of_another_action_never_undoes() {
         assert_eq!(
-            blocked(ChangeAction::Follow, AT, None, &Today::Asset(None)),
+            blocked(ChangeAction::Follow, AT, None, false, &Today::Asset(None)),
             Some(Blocked::ChangedLater)
         );
         assert_eq!(
-            blocked(ChangeAction::SetCeiling, AT, None, &follow(Some(AT))),
+            blocked(ChangeAction::SetCeiling, AT, None, false, &follow(Some(AT))),
             Some(Blocked::ChangedLater)
+        );
+    }
+
+    /// Uma ação mais nova e aberta do assistente no mesmo alvo segura a mais
+    /// antiga, mesmo com o estado de hoje igual ao depois dela (a pessoa
+    /// voltou a esse valor depois da mais nova).
+    #[test]
+    fn a_newer_open_action_on_the_same_target_holds_the_older_one() {
+        let bazin = CeilingChoice::Method(CeilingMethod::Bazin);
+        let as_left = [
+            (ChangeAction::Follow, None, follow(Some(AT))),
+            (
+                ChangeAction::Unfollow,
+                None,
+                Today::Follow(FollowToday {
+                    since: None,
+                    full: true,
+                    available: true,
+                }),
+            ),
+            (
+                ChangeAction::AddAsset,
+                None,
+                Today::Asset(Some(AssetToday {
+                    records: Records::default(),
+                    as_added: true,
+                })),
+            ),
+            (
+                ChangeAction::SetCeiling,
+                Some(bazin),
+                Today::Ceiling(Some(bazin)),
+            ),
+        ];
+        for (action, after, today) in as_left {
+            assert_eq!(
+                blocked(action, AT, after, true, &today),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+        }
+        // Sem a mais nova, o teto ainda igual se desfaz.
+        assert_eq!(
+            blocked(
+                ChangeAction::SetCeiling,
+                AT,
+                Some(bazin),
+                false,
+                &Today::Ceiling(Some(bazin))
+            ),
+            None
+        );
+        // O lançamento depois continua sendo o motivo dito.
+        let bought = Today::Asset(Some(AssetToday {
+            records: Records {
+                others: 1,
+                ..Records::default()
+            },
+            as_added: false,
+        }));
+        assert_eq!(
+            blocked(ChangeAction::AddAsset, AT, None, true, &bought),
+            Some(Blocked::HasRecords)
         );
     }
 }
