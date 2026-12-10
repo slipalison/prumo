@@ -267,6 +267,16 @@ export function marketSymbolState(symbol: string): { kind: MarketKind | null; fo
   return { kind: found?.kind ?? null, followed: state.follows.has(symbol), held: state.held.has(symbol) };
 }
 
+/** A linha do universo falso (para o cadastro e as referências da página); `undefined` fora dele. */
+export function marketRowOf(symbol: string): MarketRow | undefined {
+  return state.universe.find((r) => r.symbol === symbol.toUpperCase());
+}
+
+/** Se o papel está na carteira falsa, e com que id (o mesmo de `GET /market/assets/{symbol}`). */
+export function heldAssetId(symbol: string): string | null {
+  return state.held.has(symbol.toUpperCase()) ? `a-${symbol.toLowerCase()}` : null;
+}
+
 const KINDS: Record<Criteria["universe"], MarketKind[]> = { stocks: ["stock", "unit"], funds: ["fund"] };
 
 /**

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AssetIcon } from "../../components/AssetIcon";
 import { useBasketMembers } from "../../api/basket";
 import type { StudyMember } from "../../api/basketTypes";
 import type { AssetClass } from "../../api/types";
@@ -37,6 +38,7 @@ function StudyLine({ member, onOpen, onAdd }: Readonly<{ member: StudyMember; on
   return (
     <li className="study-line">
       <span className="study-line__asset">
+        <AssetIcon symbol={member.symbol} name={member.name} assetClass={member.asset_class} size="sm" />
         <a className="study-line__symbol" href={studyHref(member.symbol)}>
           {member.symbol}
         </a>

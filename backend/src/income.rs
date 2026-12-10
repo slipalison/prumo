@@ -40,7 +40,7 @@ use crate::domain::income::{DividendPoint, Origin};
 use crate::domain::portfolio::Scope;
 use crate::quotes::fx_symbol;
 use crate::service::{AssetView, PortfolioView};
-use crate::store::{CachedDividends, Store};
+use crate::store::{Asset, CachedDividends, Store};
 
 /// Quanto tempo o histórico guardado vale antes de buscar de novo. Dividendo
 /// novo aparece de poucos em poucos dias; um dia basta e poupa o provedor.
@@ -468,31 +468,80 @@ pub async fn estimate_assets(
     assets: &[&AssetView],
     today: Date,
 ) -> PortfolioIncome {
-    let now = OffsetDateTime::now_utc();
-    let ledgers = match scope {
+    let ledgers = ledgers_of(store, scope).await;
+    let rows: Vec<&Asset> = assets.iter().map(|a| &a.asset).collect();
+    let (mut income, mut missing) =
+        estimate_payers(store, scope.is_some(), &ledgers, &rows, today).await;
+    // O Treasury americano: o cupom é contrato, e a estimativa é o calendário
+    // dos próximos 12 meses (`crate::us_treasury::estimate`).
+    let (treasuries, unpriced) =
+        crate::us_treasury::estimate(store, assets, &ledgers, scope.is_some(), today).await;
+    income.payers += treasuries.len() + unpriced.len();
+    for found in treasuries {
+        income.monthly_total += found.estimate.monthly.net;
+        income.monthly_total_gross += found.estimate.monthly.gross;
+        income.assets.insert(found.asset_id, found);
+    }
+    missing.extend(unpriced);
+    finish(income, missing)
+}
+
+/// O que nem a B3 nem o Yahoo têm, sem o sufixo do Yahoo.
+fn finish(mut income: PortfolioIncome, missing: BTreeSet<String>) -> PortfolioIncome {
+    income.missing = missing
+        .into_iter()
+        .map(|s| s.trim_end_matches(".SA").to_owned())
+        .collect();
+    income
+}
+
+/// A estimativa dos papéis que pagam provento (sem o Treasury americano), só
+/// pelo ativo: a página de qualquer ativo usa esta conta com o ativo "de
+/// mentira" de um papel fora da carteira (`market::probe_asset`), e o número
+/// sai igual ao da carteira.
+pub async fn estimate_for_assets(store: &Store, assets: &[&Asset], today: Date) -> PortfolioIncome {
+    let (income, missing) = estimate_payers(store, false, &HashMap::new(), assets, today).await;
+    finish(income, missing)
+}
+
+async fn ledgers_of(
+    store: &Store,
+    scope: Option<&Scope>,
+) -> HashMap<Uuid, Vec<crate::domain::ledger::Entry>> {
+    match scope {
         Some(scope) => store.entries_by_asset(scope).await.unwrap_or_else(|error| {
             tracing::error!(error = %error, "livro ilegivel para a estimativa");
             HashMap::new()
         }),
         None => HashMap::new(),
-    };
+    }
+}
+
+async fn estimate_payers(
+    store: &Store,
+    with_ledger: bool,
+    ledgers: &HashMap<Uuid, Vec<crate::domain::ledger::Entry>>,
+    assets: &[&Asset],
+    today: Date,
+) -> (PortfolioIncome, BTreeSet<String>) {
+    let now = OffsetDateTime::now_utc();
     let payers: Vec<Payer> = assets
         .iter()
         .filter_map(|a| {
-            let provider_symbol = payer_symbol(a.asset.market(), a.asset.symbol.as_deref())?;
+            let provider_symbol = payer_symbol(a.market(), a.symbol.as_deref())?;
             Some(Payer {
-                asset_id: a.asset.id,
-                class: a.asset.asset_class,
-                market: a.asset.market(),
-                quantity: a.asset.quantity,
+                asset_id: a.id,
+                class: a.asset_class,
+                market: a.market(),
+                quantity: a.quantity,
                 provider_symbol,
             })
         })
         .collect();
     let b3_candidates: Vec<(Uuid, AssetClass, String)> = assets
         .iter()
-        .filter(|a| b3_sourced(a.asset.market(), a.asset.asset_class))
-        .filter_map(|a| Some((a.asset.id, a.asset.asset_class, a.asset.symbol.clone()?)))
+        .filter(|a| b3_sourced(a.market(), a.asset_class))
+        .filter_map(|a| Some((a.id, a.asset_class, a.symbol.clone()?)))
         .collect();
     let b3 = store
         .b3_income_sources(&b3_candidates, b3_window_start(today))
@@ -562,7 +611,7 @@ pub async fn estimate_assets(
                 EstimateSource::B3,
                 b3_unit_payments(&announced.cash, &announced.stock, payer.class, today),
                 announced.fetched_at,
-                scope.map(|_| {
+                with_ledger.then(|| {
                     b3_trailing_income(&announced.cash, payer.class, entries, today)
                         .map(|total| total.net)
                 }),
@@ -571,7 +620,7 @@ pub async fn estimate_assets(
                 EstimateSource::Yahoo,
                 history.clone(),
                 *fetched_at,
-                scope.map(|_| {
+                with_ledger.then(|| {
                     trailing_income(points, today, entries)
                         .map(|gross| round_cents(gross * rate * (Decimal::ONE - foreign)))
                 }),
@@ -614,20 +663,5 @@ pub async fn estimate_assets(
             },
         );
     }
-    // O Treasury americano: o cupom é contrato, e a estimativa é o calendário
-    // dos próximos 12 meses (`crate::us_treasury::estimate`).
-    let (treasuries, unpriced) =
-        crate::us_treasury::estimate(store, assets, &ledgers, scope.is_some(), today).await;
-    income.payers += treasuries.len() + unpriced.len();
-    for found in treasuries {
-        income.monthly_total += found.estimate.monthly.net;
-        income.monthly_total_gross += found.estimate.monthly.gross;
-        income.assets.insert(found.asset_id, found);
-    }
-    missing.extend(unpriced);
-    income.missing = missing
-        .into_iter()
-        .map(|s| s.trim_end_matches(".SA").to_owned())
-        .collect();
-    income
+    (income, missing)
 }

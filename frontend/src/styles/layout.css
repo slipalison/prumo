@@ -59,6 +59,49 @@
   gap: var(--space-2);
 }
 
+/* Com o logo do ativo (a Página do ativo): o logo de 56 px ocupa a altura do
+   sobretítulo e do título juntos (alinhamento por borda, em cima e embaixo), e
+   o resumo fica na coluna do texto. */
+.page-header__titles--icon {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 2px;
+}
+
+.page-header__titles--icon > .asset-icon {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+}
+
+.page-header__titles--icon > :not(.asset-icon) {
+  grid-column: 2;
+}
+
+/* No estreito o sobretítulo quebra em duas ou três linhas: ele sobe para a
+   linha inteira, o logo de 44 px fica ao lado do título e o resumo, embaixo,
+   também na linha inteira. */
+@container page (max-width: 30rem) {
+  .page-header__titles--icon > .eyebrow {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+
+  .page-header__titles--icon > .asset-icon {
+    --icon-size: 44px;
+    grid-row: 2;
+  }
+
+  .page-header__titles--icon > .page-header__heading {
+    grid-row: 2;
+  }
+
+  .page-header__titles--icon > .page-header__summary {
+    grid-column: 1 / -1;
+  }
+}
+
 /* O botão de ação do cabeçalho tem o mesmo tamanho em toda tela (Carteira,
    Renda, Objetivos): 44 px, o alvo de toque, e não os 48 px do botão solto. */
 .page-header__actions .btn {

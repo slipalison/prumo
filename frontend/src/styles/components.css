@@ -1792,8 +1792,8 @@
 
 /* ================= Copiar (components/CopyButton.tsx) ================= */
 
-/* A confirmação no próprio botão, onde o olho está: o rótulo cede ao visto por
-   1,6 s e volta. O leitor de tela ouve o aviso pela região viva ao lado. */
+/* O "Copiar" confirma no próprio botão, onde o olho está: o rótulo cede ao visto
+   por 1,6 s, sem aviso flutuante junto; o leitor de tela ouve a região viva ao lado. */
 .copy-btn {
   position: relative;
 }

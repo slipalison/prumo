@@ -173,13 +173,20 @@ export type Analysis = {
   sources: SectorSourceInfo[];
 };
 
-/** As regras, o rendimento-alvo do Bazin e os prêmios dos FIIs, com as taxas de hoje. */
-export type AnalysisConfig = { rules: RuleConfig[]; bazin_yield: number; market: MarketRates };
+/** As regras, o rendimento-alvo do Bazin (o da B3 e o dos EUA) e os prêmios dos FIIs, com as taxas de hoje. */
+export type AnalysisConfig = {
+  rules: RuleConfig[];
+  bazin_yield: number;
+  /** O rendimento-alvo do Bazin dos papéis dos EUA, em dólar (padrão 3% ao ano). */
+  bazin_yield_us: number;
+  market: MarketRates;
+};
 
 export type RuleChange = { enabled?: boolean; threshold?: number };
 export type ConfigRequest = {
   rules?: Partial<Record<AnalysisRuleId, RuleChange>>;
   bazin_yield?: number;
+  bazin_yield_us?: number;
   /** Prêmios do rendimento-alvo dos FIIs, em pontos percentuais (0 a 20). */
   brick_premium?: number;
   paper_premium?: number;

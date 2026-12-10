@@ -547,6 +547,7 @@ mod tests {
     fn the_references_carry_values_gaps_and_the_math() {
         let ctx = ReferenceContext {
             bazin_yield: dec!(6),
+            bazin_yield_us: dec!(3),
             premiums: Premiums::default(),
             rates: MarketRates {
                 real_rate: Some(RealRate {

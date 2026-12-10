@@ -106,6 +106,46 @@ fn service(store: &Store, source: &Arc<FakeLogos>) -> Arc<IconService> {
     ))
 }
 
+/// O serviço com as duas fontes: a brapi (B3) e a dos EUA.
+fn both(store: &Store, b3: &Arc<FakeLogos>, us: &Arc<FakeLogos>) -> Arc<IconService> {
+    Arc::new(
+        IconService::new(store.clone(), Some(Arc::clone(b3) as Arc<dyn LogoSource>))
+            .with_us_source(Arc::clone(us) as Arc<dyn LogoSource>),
+    )
+}
+
+/// Um PNG feito aqui (a fixture fictícia do logo dos EUA): `mark` pinta o
+/// miolo de 2×2 de um quadro 4×4; `background` pinta o resto.
+fn png_logo(mark: [u8; 4], background: [u8; 4]) -> Vec<u8> {
+    let mut pixels = Vec::new();
+    for y in 0..4 {
+        for x in 0..4 {
+            let inner = (1..3).contains(&x) && (1..3).contains(&y);
+            pixels.extend_from_slice(if inner { &mark } else { &background });
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, 4, 4);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .add_text_chunk("Comment".to_owned(), "dado de fora".to_owned())
+            .unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+    }
+    out
+}
+
+fn png_reply(symbol: &str, bytes: Vec<u8>) -> Result<FetchedLogo, LogoError> {
+    Ok(FetchedLogo {
+        url: format!("https://images.financialmodelingprep.com/symbol/{symbol}.png"),
+        bytes,
+    })
+}
+
 fn names(symbols: &[&str]) -> Vec<String> {
     symbols.iter().map(|s| (*s).to_owned()).collect()
 }
@@ -257,7 +297,7 @@ async fn a_refused_token_pauses_for_hours_and_a_dead_provider_ends_the_round() {
     let svc = service(&db.store, &source);
     let round = svc.fill(&names(&["AAAA3", "BBBB3"]), T0).await;
     assert_eq!(round.failed, 1);
-    assert!(round.stopped.unwrap().contains("token"));
+    assert!(round.stopped.unwrap().contains("credencial"));
     assert_eq!(source.calls().len(), 1);
     let hour_later = svc
         .fill(&names(&["BBBB3"]), T0 + time::Duration::hours(1))
@@ -650,7 +690,9 @@ async fn the_icon_route_serves_the_cache_with_hostile_content_headers() {
     assert_eq!(index.status, StatusCode::OK);
     assert_eq!(
         index.body,
-        json!({ "icons": [{ "symbol": "ITSA4", "version": etag.trim_matches('"') }] })
+        json!({ "icons": [{
+            "symbol": "ITSA4", "version": etag.trim_matches('"'), "fit": "bleed", "plate": null
+        }] })
     );
     assert_eq!(
         header_of(&fetch(&router, "/api/v1/icons", &[]).await, "cache-control"),
@@ -682,4 +724,214 @@ async fn the_icon_routes_need_a_signed_in_person() {
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{uri}");
         assert!(!String::from_utf8_lossy(&reply.body).contains("<svg"));
     }
+}
+
+// -------------------------------------------------- EUA, encaixe e universo --
+
+#[tokio::test]
+async fn us_logos_come_from_their_own_source_as_rewritten_png() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let (b3, us) = (FakeLogos::new(), FakeLogos::new());
+    b3.logo("ITSA4", LOGO);
+    // Marca preta em fundo transparente; marca branca; fundo opaco.
+    us.set(
+        "XMPL",
+        png_reply("XMPL", png_logo([0, 0, 0, 255], [0, 0, 0, 0])),
+    );
+    us.set(
+        "XLITE",
+        png_reply("XLITE", png_logo([255, 255, 255, 255], [0, 0, 0, 0])),
+    );
+    us.set(
+        "XFUL-B",
+        png_reply("XFUL-B", png_logo([0, 0, 0, 255], [200, 0, 0, 255])),
+    );
+    us.set("XBAD", png_reply("XBAD", b"<svg/>".to_vec()));
+    let svc = both(&db.store, &b3, &us);
+
+    let round = svc
+        .fill_us(&names(&["XMPL", "XLITE", "XFUL-B", "XBAD", "XNONE"]), T0)
+        .await;
+    assert_eq!(
+        (round.claimed, round.found, round.missing, round.failed),
+        (5, 3, 2, 0)
+    );
+    // A brapi não foi chamada para os EUA, nem a fonte dos EUA para a B3.
+    assert!(b3.calls().is_empty());
+    svc.fill(&names(&["ITSA4"]), T0).await;
+    assert_eq!(b3.calls(), names(&["ITSA4"]));
+    assert_eq!(us.calls_to("ITSA4"), 0);
+
+    // Guardado reescrito: só os pixels, sem o bloco de texto de fora.
+    let stored = db.store.icon("XMPL").await.unwrap().unwrap();
+    assert_eq!(stored.content_type, "image/png");
+    assert!(stored.bytes.starts_with(b"\x89PNG"));
+    assert!(!stored.bytes.windows(4).any(|w| w == b"tEXt"));
+    let failed = db.store.icon_state("XBAD").await.unwrap().unwrap();
+    assert_eq!(failed.outcome, IconOutcome::Missing);
+
+    // A rota serve o PNG com os mesmos cabeçalhos de defesa.
+    let router = app(
+        &db.store,
+        "eua@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    )
+    .router;
+    let served = fetch(&router, "/api/v1/icons/xful-b", &[]).await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(served.headers["content-type"], "image/png");
+    assert_eq!(
+        served.headers["content-security-policy"],
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    );
+    assert_eq!(served.headers["x-content-type-options"], "nosniff");
+
+    // O índice traz o encaixe decidido ao guardar.
+    let index = get(&router, "/api/v1/icons").await;
+    let entry = |symbol: &str| find(&index.body["icons"], "symbol", symbol).clone();
+    assert_eq!(entry("ITSA4")["fit"], "bleed");
+    assert!(entry("ITSA4")["plate"].is_null());
+    assert_eq!(
+        (entry("XMPL")["fit"].clone(), entry("XMPL")["plate"].clone()),
+        (json!("inset"), json!("light"))
+    );
+    assert_eq!(entry("XLITE")["plate"], "dark");
+    assert_eq!(entry("XFUL-B")["fit"], "bleed");
+    assert!(entry("XFUL-B")["plate"].is_null());
+}
+
+#[tokio::test]
+async fn logos_saved_before_the_framing_get_it_on_the_next_round() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    // Um logo transparente de marca branca, gravado como a versão anterior
+    // gravava: sem fit, plate nem a versão do encaixe.
+    let white = clean(
+        br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><path fill="#fff" d="M10 10h20v20H10z"/></svg>"##,
+    );
+    sqlx::query(
+        "insert into asset_icons (symbol, outcome, content_type, bytes, fetched_at, attempted_at)
+         values ('OLDW3', 'found', 'image/svg+xml', $1, $2, $2)",
+    )
+    .bind(&white)
+    .bind(T0)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let router = app(
+        &db.store,
+        "antigo@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    )
+    .router;
+    let entry = |body: &serde_json::Value| find(&body["icons"], "symbol", "OLDW3").clone();
+
+    // Antes da volta: o padrão do SVG.
+    let before = get(&router, "/api/v1/icons").await;
+    assert_eq!(entry(&before.body)["fit"], "bleed");
+
+    // A volta decide e grava; o índice passa a ler o gravado.
+    let svc = service(&db.store, &FakeLogos::new());
+    assert_eq!(svc.frame_unframed().await, 1);
+    assert_eq!(svc.frame_unframed().await, 0);
+    let after = get(&router, "/api/v1/icons").await;
+    assert_eq!(entry(&after.body)["fit"], "inset");
+    assert_eq!(entry(&after.body)["plate"], "dark");
+
+    // Uma réplica antiga regrava os bytes sem mexer no encaixe: a versão não
+    // bate, o índice volta ao padrão e a volta seguinte decide de novo.
+    sqlx::query("update asset_icons set bytes = $1 where symbol = 'OLDW3'")
+        .bind(clean(LOGO))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let stale = get(&router, "/api/v1/icons").await;
+    assert_eq!(entry(&stale.body)["fit"], "bleed");
+    assert!(entry(&stale.body)["plate"].is_null());
+    assert_eq!(svc.frame_unframed().await, 1);
+    let (fit, plate): (Option<String>, Option<String>) =
+        sqlx::query_as("select fit, plate from asset_icons where symbol = 'OLDW3'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((fit.as_deref(), plate), (Some("bleed"), None));
+
+    // O banco recusa placa sem `inset` e símbolo fora do formato.
+    let bad_plate =
+        sqlx::query("update asset_icons set fit = 'bleed', plate = 'dark' where symbol = 'OLDW3'")
+            .execute(&pool)
+            .await;
+    assert!(bad_plate.is_err());
+    let bad_symbol =
+        sqlx::query("insert into asset_icons (symbol, outcome) values ('-X', 'pending')")
+            .execute(&pool)
+            .await;
+    assert!(bad_symbol.is_err());
+}
+
+#[tokio::test]
+async fn the_periodic_round_puts_portfolios_first_and_caps_the_universe() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (b3, us) = (FakeLogos::new(), FakeLogos::new());
+    let svc = both(&db.store, &b3, &us);
+    // O universo do rastreador, mais que uma rodada; o menos negociado por último.
+    let universe: Vec<String> = (1..=prumo::icons::PER_ROUND + 5)
+        .map(|n| format!("UNV{n:02}3"))
+        .collect();
+    for (n, symbol) in universe.iter().enumerate() {
+        sqlx::query(
+            "insert into market_screen
+                (symbol, kind, issuer, isin, name, price, price_date, sessions, liquidity, computed_at)
+             values ($1, 'stock', substr($1, 1, 4), 'BR' || $1, $1, 10, '2026-11-25', 20, $2, $3)",
+        )
+        .bind(symbol)
+        .bind(1_000_000 - n as i64)
+        .bind(T0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // Um papel de carteira (fora do universo) e um da lista de estudo dos EUA.
+    let base = app(
+        &db.store,
+        "rodada@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let created = post(
+        &base.router,
+        "/api/v1/assets",
+        json!({ "asset_class": "br_stocks", "symbol": "CART3", "quantity": 1 }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let studied = post(
+        &base.router,
+        "/api/v1/study-list",
+        json!({ "symbol": "XMPL", "asset_class": "intl_stocks" }),
+    )
+    .await;
+    assert_eq!(studied.status, StatusCode::CREATED, "{}", studied.text);
+
+    let round = svc.refresh_all(T0).await;
+    // A brapi: a carteira primeiro, depois o universo até o limite da rodada.
+    assert_eq!(b3.calls().len(), prumo::icons::PER_ROUND);
+    assert_eq!(b3.calls_to("CART3"), 1);
+    assert_eq!(b3.calls_to(&universe[0]), 1);
+    assert_eq!(b3.calls_to(universe.last().unwrap()), 0);
+    // Os EUA na fonte deles, com o limite próprio.
+    assert_eq!(us.calls(), names(&["XMPL"]));
+    assert_eq!(round.claimed, prumo::icons::PER_ROUND + 1);
+
+    // A rodada seguinte pega o resto do universo, sem repetir nada.
+    svc.refresh_all(T0 + time::Duration::hours(1)).await;
+    assert_eq!(b3.calls().len(), universe.len() + 1);
+    assert_eq!(b3.calls_to(universe.last().unwrap()), 1);
+    assert_eq!(us.calls().len(), 1);
 }

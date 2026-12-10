@@ -395,7 +395,8 @@ toggletip.
   a pessoa se pergunta enquanto decide o valor. Sem nenhuma classe com meta ou
   valor, o campo volta a ficar centrado e sozinho.
 - **Com o plano:** o mesmo painel vira Antes/Depois (nasce no "antes" e
-  escorrega para o "depois" em 400 ms). Painel ≥ 620 px: as barras em duas colunas.
+  escorrega para o "depois" em 400 ms; um toque no Antes ou no Depois antes
+  disso cancela o escorregão). Painel ≥ 620 px: as barras em duas colunas.
 - **Embaixo, na largura inteira:** "Compre N ativos", os cartões em
   `Grid cols="auto" minWidth="200px"` com `auto-fill` (uma linha até onde couber;
   poucos ativos não esticam), depois Avisos e Objetivos lado a lado.

@@ -112,6 +112,19 @@ describe("cores das séries dos gráficos (3:1 sobre o painel, nos dois temas)",
 
 });
 
+describe("placas do logo transparente (a marca nunca pousa sobre o fundo do app)", () => {
+  for (const theme of THEMES) {
+    it(`no tema ${theme.name}: marca preta sobre a placa clara, marca branca sobre a escura`, () => {
+      const black: Rgb = [0, 0, 0];
+      const white: Rgb = [255, 255, 255];
+      expect(contrast(black, parseColor(value(theme.body, "--logo-plate")).rgb)).toBeGreaterThanOrEqual(12);
+      // A placa escura vale nos dois temas (vem do :root).
+      const dark = parseColor(value(THEMES[0]?.body ?? "", "--logo-plate-dark")).rgb;
+      expect(contrast(white, dark)).toBeGreaterThanOrEqual(12);
+    });
+  }
+});
+
 describe("movimento", () => {
   it("o CSS e o motion usam as mesmas durações", () => {
     const root = THEMES[0]?.body ?? "";

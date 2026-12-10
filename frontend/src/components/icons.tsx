@@ -271,3 +271,14 @@ export function IconChevronDown(props: IconProps) {
     </Svg>
   );
 }
+
+/** A saída para outro site (o site da empresa): sinal ao lado do texto do link, nunca sozinho. */
+export function IconExternal(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-9 9" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Svg>
+  );
+}

@@ -157,7 +157,7 @@ pub struct ScreenRequest {
 }
 
 /// O que a pessoa segue e o que tem na carteira, para marcar as linhas.
-async fn marks(
+pub(super) async fn marks(
     state: &AppState,
     user: Uuid,
 ) -> ApiResult<(HashSet<String>, HashMap<String, Uuid>)> {
@@ -360,7 +360,7 @@ fn close_time(date: Date) -> OffsetDateTime {
 }
 
 /// Põe o preço de agora nas linhas (o ao vivo, quando mais novo).
-async fn priced(
+pub(super) async fn priced(
     state: &AppState,
     rows: Vec<ScreenRow>,
 ) -> ApiResult<Vec<(ScreenRow, PriceNowDto)>> {
@@ -419,7 +419,7 @@ async fn priced(
     Ok(out)
 }
 
-fn valid_symbol(raw: &str) -> ApiResult<String> {
+pub(super) fn valid_symbol(raw: &str) -> ApiResult<String> {
     let upper = raw.trim().to_ascii_uppercase();
     match parse_ticker(&upper) {
         Some(ticker) if ticker.code == upper => Ok(upper),

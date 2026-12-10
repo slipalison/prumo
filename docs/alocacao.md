@@ -223,12 +223,13 @@ Com o preço de hoje **acima** do teto, o ativo sai da divisão daquele aporte
 método).
 
 **Método sem valor.** Se o método escolhido fica sem valor — prejuízo zera o
-Graham, FII sem proventos em 12 meses, sem VP, tipo do FII desconhecido, taxa de
-mercado que ainda não chegou —, o teto **não cai calado para "sem teto"**: o
-ativo sai do aporte, como o que está acima do teto, e o plano diz
-`asset_ceiling_unavailable` com o método e o motivo. Se todos os ativos com nota
-≥ 0 e preço da classe estiverem fora pelo teto e ao menos um por método sem
-valor, a classe fica bloqueada com `reason: "ceiling_unavailable"`. A pessoa
+Graham, unit não tem Graham (`unit`), FII sem proventos em 12 meses, sem VP,
+tipo do FII desconhecido, taxa de mercado que ainda não chegou —, o teto **não
+cai calado para "sem teto"**: o ativo sai do aporte, como o que está acima do
+teto, e o plano diz `asset_ceiling_unavailable` com o método e o motivo. Se
+todos os ativos com nota ≥ 0 e preço da classe estiverem fora pelo teto e ao
+menos um por método sem valor, a classe fica bloqueada com
+`reason: "ceiling_unavailable"`. A pessoa
 escolhe outro método, um valor próprio ou "sem teto" para o ativo voltar.
 Fora da divisão, ele continua ocupando o espaço dele na classe, como o ativo
 sem nota. Se todos os ativos com nota ≥ 0 e preço da classe estiverem acima do

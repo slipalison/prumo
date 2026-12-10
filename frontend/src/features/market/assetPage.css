@@ -1,0 +1,717 @@
+/*
+ * A Página do ativo: o índice "Nesta página", "A empresa"/"O fundo" e
+ * "Referências de preço" (ativo/design-engineer.md § 4 e § 5). Só tokens.
+ * Separação por espaço primeiro; a única linha é a de 1 px entre os métodos,
+ * onde o espaço sozinho não fechava o grupo.
+ */
+
+/* ---------- Nesta página ---------- */
+
+/* Anda dentro da página: menor e mais apagado que a SubNav (que troca de página). */
+.page-index {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  padding: 0 var(--space-1);
+}
+
+.page-index__label {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.page-index__list {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-index__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.page-index__link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.page-index__link:active {
+  color: var(--text);
+}
+
+/* No toque, o alvo cresce para 44 px sem mudar o desenho (o padrão do app). */
+@media (pointer: coarse) {
+  .page-index__link {
+    position: relative;
+  }
+
+  .page-index__link::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px;
+  }
+}
+
+/* As duas da primeira tela lado a lado, da mesma altura: os rodapés se alinham
+   embaixo. Abaixo de 60rem de página, cada uma ficaria com menos de 30rem (a
+   conta do Graham e o CNPJ quebrariam): empilham. */
+.asset-page__top > .panel {
+  min-width: 0;
+}
+
+@container page (max-width: 60rem) {
+  .asset-page__top.grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- A empresa / O fundo ---------- */
+
+/* Um dl sobre o painel, sem caixa por fato: fatos curtos aos pares (também no
+   celular), os longos ou com ação na linha inteira. */
+.asset-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.asset-facts > div,
+.asset-facts__skeleton-pair,
+.asset-facts__skeleton-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.asset-facts .is-wide {
+  grid-column: 1 / -1;
+}
+
+.asset-facts dt {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.asset-facts dd {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: break-word;
+}
+
+/* O texto inteiro, na coluna de leitura, sem viúva e com hifenização na língua do bloco. */
+.asset-facts__prose {
+  display: block;
+  max-inline-size: 68ch;
+  line-height: 1.6;
+  text-wrap: pretty;
+  hyphens: auto;
+}
+
+.asset-facts dd.asset-facts__none {
+  color: var(--text-subtle);
+}
+
+.asset-facts__source {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.asset-facts__explain {
+  display: block;
+  margin-top: var(--space-1);
+  max-inline-size: 68ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* CNPJ, datas, ISIN: algarismos de largura fixa, sem quebrar no meio. */
+.asset-facts__number,
+.asset-facts__isin {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.asset-facts__number-wrap {
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-facts__inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+
+.asset-facts__inline .link-btn {
+  min-height: 28px;
+  font-size: var(--text-sm);
+}
+
+/* A → B → C: o "›" vem daqui, e o leitor de tela não o lê. */
+.asset-facts__path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asset-facts__path li + li::before {
+  content: "›" / "";
+  margin-right: var(--space-1);
+  color: var(--text-subtle);
+}
+
+.asset-facts__codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.asset-facts__code {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.asset-facts__code a {
+  color: var(--gold-text);
+  font-weight: 650;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.asset-facts__code a:hover {
+  text-decoration: underline;
+}
+
+.asset-facts__isin {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.asset-facts__label-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* O rodapé fica embaixo: com os dois painéis lado a lado e da mesma altura, os rodapés se alinham. */
+.asset-facts__sources {
+  margin: auto 0 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.asset-facts__status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.asset-facts__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.asset-facts__error .form-error {
+  margin: 0;
+}
+
+.asset-profile .panel__body {
+  flex: 1;
+}
+
+/* O segmento: o mesmo selo neutro para todos (cor ali seria juízo). */
+.listing-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Link para fora: dourado como todo link; o sinal de saída apagado (é aviso, não chamariz). */
+.ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 100%;
+  border-radius: var(--r-2xs);
+  color: var(--gold-text);
+  font-weight: 600;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.ext-link__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ext-link:hover .ext-link__text {
+  text-decoration: underline;
+}
+
+.ext-link:active {
+  background: var(--surface-hover);
+}
+
+.ext-link svg {
+  flex: none;
+  color: var(--text-subtle);
+}
+
+/* ---------- Referências de preço ---------- */
+
+/* O aviso fixo: neutro (regra que vale sempre, não notícia). */
+.ref-note {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ref-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-subtle);
+}
+
+/* A régua: barra desde o zero até o preço de hoje e um traço por referência. */
+.price-ref-scale {
+  --lane: 18px;
+  --lanes: 1;
+  position: relative;
+  height: calc(var(--lanes) * var(--lane) + 58px);
+  margin-top: var(--space-1);
+}
+
+.price-ref-scale[data-lanes="2"] {
+  --lanes: 2;
+}
+
+.price-ref-scale__track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--lanes) * var(--lane) + 16px);
+}
+
+.price-ref-scale__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--r-pill);
+  background: var(--series-focus);
+}
+
+.price-ref-scale__marker {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: var(--r-2xs);
+  background: repeating-linear-gradient(to bottom, var(--chart-reference) 0 3px, transparent 3px 5px);
+  /* O recorte em volta faz o traço ler por cima do dourado. */
+  outline: 2px solid var(--surface-strong);
+}
+
+/* Um alvo de ponteiro maior que o traço de 2 px. */
+.price-ref-scale__marker::after {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+}
+
+.price-ref-scale__label,
+.price-ref-scale__today,
+.price-ref-scale__none {
+  position: absolute;
+  translate: -50% 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.price-ref-scale__label {
+  top: calc((var(--lanes) - 1) * var(--lane));
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.price-ref-scale__label[data-lane="1"] {
+  top: 0;
+}
+
+.price-ref-scale__label b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.price-ref-scale__today {
+  top: calc(var(--lanes) * var(--lane) + 38px);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+/* O fio que liga a ponta da barra ao "Hoje" quando o rótulo fica preso na borda. */
+.price-ref-scale__today::before {
+  content: "";
+  position: absolute;
+  left: var(--tick, 50%);
+  top: -10px;
+  width: 1px;
+  height: 8px;
+  background: var(--series-focus);
+}
+
+.price-ref-scale__none {
+  top: calc(var(--lanes) * var(--lane) + 38px);
+  left: 0;
+  translate: 0 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.price-ref-scale__marker,
+.price-ref-scale__label {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* No ponteiro (aqui ou na lista), os outros apagam: reforço, nada depende disso. */
+.price-ref-scale[data-pointing] [data-ref]:not([data-pointed]) {
+  opacity: var(--chart-dim);
+}
+
+/* Os métodos: uma lista, não cartões (o painel tem meia largura). */
+.ref-methods {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.ref-method {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  row-gap: 2px;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.ref-method > dd {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.ref-method > dt {
+  align-self: baseline;
+  font-weight: 650;
+}
+
+.ref-method > dd.ref-method__value {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: baseline;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ref-method > dd.ref-method__value--none {
+  color: var(--text-subtle);
+}
+
+.ref-method__reais {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.ref-method__gap {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ref-method__arrow {
+  color: var(--text-muted);
+}
+
+.ref-method__aside {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.ref-method__pvp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ref-method__pvp .pvp__value {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A conta aberta: os números que entram em destaque, os operadores apagados,
+   cada parte sem quebra por dentro; o link desce sozinho quando falta espaço. */
+.ref-math {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.ref-math b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ref-math__parts {
+  min-width: 0;
+}
+
+.ref-math__part {
+  white-space: nowrap;
+}
+
+.ref-math__op {
+  padding: 0 0.15em;
+  color: var(--text-subtle);
+}
+
+.ref-math .link-btn {
+  min-height: 28px;
+  font-size: var(--text-sm);
+}
+
+.ref-math--explain > span {
+  flex: 1 1 18rem;
+}
+
+.ref-math__lead {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ref-method__note {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.ref-method__why {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ref-method[data-pointed] > dt {
+  color: var(--text);
+}
+
+.ref-how {
+  margin-top: var(--space-1);
+}
+
+/* A ligação com o teto: a última linha, que fecha o raciocínio. */
+.ref-ceiling {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ref-ceiling .link-btn {
+  min-height: 32px;
+  font-size: var(--text-sm);
+}
+
+.ref-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ref-skeleton__row {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* ---------- As cinco janelas do Bazin ---------- */
+
+.div-bars {
+  --plot: 64px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  column-gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-1);
+}
+
+.div-bars__col {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: calc(var(--plot) + 16px);
+}
+
+/* O número passa por cima da linha da média (ela corre atrás dele). */
+.div-bars__value {
+  padding: 0 3px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-strong);
+  font-size: var(--text-2xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.div-bars__value--none {
+  color: var(--text-subtle);
+  font-weight: 500;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.div-bars__bar {
+  width: min(70%, 40px);
+  height: calc(var(--plot) * var(--h));
+  border-radius: var(--r-2xs) var(--r-2xs) 0 0;
+  background: var(--series-context);
+}
+
+/* Zero de provento é um valor: toco sólido na base. */
+.div-bars__bar[data-zero] {
+  height: 2px;
+  border-radius: 0;
+}
+
+/* Sem histórico (o papel não existia): toco tracejado, para não confundir com zero. */
+.div-bars__bar[data-empty] {
+  height: 2px;
+  border-radius: 0;
+  background: none;
+  border-top: 1px dashed var(--chart-label);
+}
+
+/* Medida do topo: a primeira linha da grade são as colunas (a área do desenho e o número acima). */
+.div-bars__avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--plot) + 16px - var(--plot) * var(--y));
+  z-index: 0;
+  border-top: 1.5px dashed var(--chart-reference);
+}
+
+.div-bars__avg-label {
+  grid-column: 6;
+  grid-row: 1;
+  align-self: end;
+  margin-bottom: calc(var(--plot) * var(--y) - 0.6em);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.div-bars__axis {
+  grid-column: 1 / span 5;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: var(--space-2);
+  padding-top: 2px;
+  border-top: 1px solid var(--chart-baseline);
+}
+
+.div-bars__axis span {
+  color: var(--chart-label);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.div-bars__legend {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+}
+
+/* Painel estreito: a unidade sai de cima das barras e fica só na legenda. */
+@container (max-width: 30rem) {
+  .div-bars__unit {
+    display: none;
+  }
+}
+
+/* ---------- Celular ---------- */
+
+@container page (max-width: 30rem) {
+  .page-index {
+    gap: 0 var(--space-3);
+  }
+}

@@ -55,6 +55,9 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
     "/market/us/{symbol}",
+    // O cadastro de qualquer papel é do mercado.
+    "/market/assets/{symbol}/profile",
+    "/market/us/{symbol}/profile",
     "/market/follows",
     "/market/follows/{symbol}",
     "/market/screens",
@@ -99,6 +102,10 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/day-reference"),
     ("GET", "/assets/{id}/references"),
     ("GET", "/assets/{id}/us-treasury"),
+    // As referências de qualquer papel: em "Todas" vêm sem o teto (o teto é
+    // de cada carteira) e "na carteira" é estar em alguma delas.
+    ("GET", "/market/assets/{symbol}/references"),
+    ("GET", "/market/us/{symbol}/references"),
     ("GET", "/contributions"),
     ("GET", "/transactions"),
     ("GET", "/income"),

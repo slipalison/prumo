@@ -84,6 +84,19 @@ impl CvmFunds {
             self.base
         )
     }
+
+    /// O `.zip` do informe do ano mais novo que existe, e o ano (o cadastro
+    /// dos FIIs da página do ativo, `crate::profiles`, lê o mesmo arquivo).
+    pub(crate) async fn archive(&self) -> Result<(Vec<u8>, i32), SectorError> {
+        let mut last_error = SectorError::Unavailable("nenhum ano tentado".to_owned());
+        for year in self.years() {
+            match download(&self.http, &self.url(year)).await {
+                Ok(bytes) => return Ok((bytes, year)),
+                Err(error) => last_error = error,
+            }
+        }
+        Err(last_error)
+    }
 }
 
 #[async_trait]
@@ -121,7 +134,7 @@ pub(crate) fn latin1(bytes: &[u8]) -> String {
 }
 
 /// Um CSV do informe: nome da coluna → texto, uma linha por vez.
-fn read_csv(
+pub(crate) fn read_csv(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
     name: &str,
 ) -> Result<Vec<HashMap<String, String>>, SectorError> {
@@ -156,7 +169,7 @@ fn read_csv(
     Ok(rows)
 }
 
-fn field<'a>(row: &'a HashMap<String, String>, name: &str) -> &'a str {
+pub(crate) fn field<'a>(row: &'a HashMap<String, String>, name: &str) -> &'a str {
     row.get(name).map(String::as_str).unwrap_or_default()
 }
 
@@ -166,7 +179,9 @@ fn amount(row: &HashMap<String, String>, name: &str) -> Decimal {
 
 /// A referência mais nova de cada fundo: `Data_Referencia` (ISO, ordena como
 /// texto) e, no empate, a versão mais alta (reapresentação do informe).
-fn latest_by_fund(rows: Vec<HashMap<String, String>>) -> HashMap<String, HashMap<String, String>> {
+pub(crate) fn latest_by_fund(
+    rows: Vec<HashMap<String, String>>,
+) -> HashMap<String, HashMap<String, String>> {
     let key = |row: &HashMap<String, String>| {
         (
             field(row, "Data_Referencia").to_owned(),

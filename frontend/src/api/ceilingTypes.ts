@@ -13,6 +13,7 @@ export type ReferenceGap =
   | "no_fundamentals"
   | "loss"
   | "negative_equity"
+  | "unit"
   | "unknown_fund_type"
   | "no_composition"
   | "no_market_rate"

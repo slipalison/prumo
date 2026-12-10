@@ -12,6 +12,8 @@ import { useToast } from "../../components/toastContext";
 import { COUNT_MAX, DIMENSION_TEXT, RULE_TEXT, ruleName } from "../../lib/analysisText";
 import { brickTargetMath, cdiText, paperTargetMath, realRateText } from "../../lib/ceilingText";
 import { parseDecimal } from "../../lib/format";
+import { jumpTo } from "../../lib/jumpTo";
+import { hashQuery } from "../../lib/route";
 import { formatRuleValue, thresholdError } from "../../lib/healthText";
 import { countChanges } from "./settingsStory";
 import { useAnalysisConfig, useSaveAnalysisConfig } from "./useAnalysis";
@@ -29,6 +31,7 @@ const COLUMNS: [DimensionId[], DimensionId[]] = [
 type Draft = {
   rules: Record<AnalysisRuleId, { enabled: boolean; threshold: string }>;
   bazinYield: string;
+  bazinYieldUs: string;
   brickPremium: string;
   paperPremium: string;
 };
@@ -39,6 +42,7 @@ function toDraft(config: AnalysisConfig): Draft {
   return {
     rules: Object.fromEntries(config.rules.map((r) => [r.rule, { enabled: r.enabled, threshold: text(r.threshold) }])) as Draft["rules"],
     bazinYield: text(config.bazin_yield),
+    bazinYieldUs: text(config.bazin_yield_us),
     brickPremium: text(config.market.brick_premium),
     paperPremium: text(config.market.paper_premium),
   };
@@ -56,6 +60,12 @@ function premiumError(value: string): string | null {
 }
 
 type PremiumKey = "brickPremium" | "paperPremium";
+
+/** O rendimento-alvo padrão do Bazin dos EUA (o mesmo do servidor). */
+const DEFAULT_BAZIN_YIELD_US = 3;
+
+/** O painel das referências: a Página do ativo leva para cá (`?secao=referencias-de-preco`). */
+const REFERENCES_PANEL_ID = "referencias-de-preco";
 
 /**
  * Ajustes, Análise: liga, desliga e escolhe o limite de cada regra da Análise
@@ -123,8 +133,13 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     if (!touched) setDraft(saved);
   }, [saved, touched]);
 
+  // Vindo de "Mudar o rendimento-alvo" na Página do ativo, o painel das referências vem para a tela.
+  useEffect(() => {
+    if (hashQuery(window.location.hash).get("secao") === REFERENCES_PANEL_ID) jumpTo(REFERENCES_PANEL_ID);
+  }, []);
+
   const errors = useMemo(() => {
-    const found: Partial<Record<AnalysisRuleId | "bazin" | PremiumKey, string>> = {};
+    const found: Partial<Record<AnalysisRuleId | "bazin" | "bazinUs" | PremiumKey, string>> = {};
     for (const rule of config.rules) {
       if (rule.default_threshold === null || !draft.rules[rule.rule].enabled) continue;
       const message = thresholdError(rule.unit, parseDecimal(draft.rules[rule.rule].threshold), COUNT_MAX[rule.rule]);
@@ -132,6 +147,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     }
     const bazin = bazinError(draft.bazinYield);
     if (bazin) found.bazin = bazin;
+    const bazinUs = bazinError(draft.bazinYieldUs);
+    if (bazinUs) found.bazinUs = bazinUs;
     for (const key of ["brickPremium", "paperPremium"] as const) {
       const message = premiumError(draft[key]);
       if (message) found[key] = message;
@@ -154,6 +171,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     if (Object.keys(rules).length > 0) body.rules = rules;
     const bazin = parseDecimal(draft.bazinYield);
     if (draft.bazinYield !== saved.bazinYield && bazin !== null) body.bazin_yield = bazin;
+    const bazinUs = parseDecimal(draft.bazinYieldUs);
+    if (draft.bazinYieldUs !== saved.bazinYieldUs && bazinUs !== null) body.bazin_yield_us = bazinUs;
     const brick = parseDecimal(draft.brickPremium);
     if (draft.brickPremium !== saved.brickPremium && brick !== null) body.brick_premium = brick;
     const paper = parseDecimal(draft.paperPremium);
@@ -253,11 +272,13 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
     onChange: (value: string) => void;
     /** O padrão de fábrica, para o "Voltar para". */
     defaultValue?: number;
+    /** Como o padrão se escreve depois do número: " p.p." (prêmio) ou "%" (rendimento-alvo). */
+    defaultSuffix?: string;
     tip?: ReactNode;
   };
 
   /** Uma linha com campo numérico (o rendimento-alvo, um prêmio). */
-  const valueRow = ({ id, label, unit, value, error, onChange, defaultValue, tip }: ValueRow, seen: Set<string>) => (
+  const valueRow = ({ id, label, unit, value, error, onChange, defaultValue, defaultSuffix = " p.p.", tip }: ValueRow, seen: Set<string>) => (
     <li className="rule-row">
       <div className="rule-row__main">
         <div className="rule-row__sentence">
@@ -300,7 +321,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                 onChange(text(defaultValue));
               }}
             >
-              Voltar para {text(defaultValue)} p.p.
+              Voltar para {text(defaultValue)}
+              {defaultSuffix}
             </button>
           </div>
         )}
@@ -325,6 +347,8 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
         <div className="rules-column">
           {COLUMNS[0].map(panel)}
           <Panel
+            id={REFERENCES_PANEL_ID}
+            tabIndex={-1}
             className="rules-panel"
             title="Referências de preço"
             infoLabel="Sobre o rendimento-alvo e os prêmios"
@@ -338,6 +362,17 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
                 value: draft.bazinYield,
                 error: errors.bazin,
                 onChange: (value) => setDraft((current) => ({ ...current, bazinYield: value })),
+              }, referenceSeen)}
+              {valueRow({
+                id: `${baseId}-bazin-yield-us`,
+                label: "Rendimento-alvo do Bazin nos EUA",
+                unit: "% ao ano",
+                value: draft.bazinYieldUs,
+                error: errors.bazinUs,
+                onChange: (value) => setDraft((current) => ({ ...current, bazinYieldUs: value })),
+                defaultValue: DEFAULT_BAZIN_YIELD_US,
+                defaultSuffix: "%",
+                tip: "O Bazin dos papéis dos EUA, em dólar, na Página do ativo: a média de dividendos por ação dividida por este alvo. Separado do da B3 porque o dividendo de lá rende outra coisa (e tem 30% retidos na fonte).",
               }, referenceSeen)}
               {valueRow({
                 id: `${baseId}-brick-premium`,

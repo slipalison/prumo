@@ -33,6 +33,7 @@ import { fundPropertiesHandlers } from "./fundPropertiesHandlers";
 import { fundamentalsHistoryHandlers } from "./fundamentalsHistoryHandlers";
 import { usFundamentalsHandlers } from "./usFundamentalsHandlers";
 import { iconsHandlers } from "./iconsHandlers";
+import { assetPageHandlers } from "./assetPageHandlers";
 import { serverPlan } from "./basketWire";
 import { basketHandlers } from "./basketHandlers";
 import { marketHandlers, marketSymbolState } from "./marketHandlers";
@@ -962,6 +963,7 @@ export const allHandlers: HttpHandler[] = [
   ...analysisHandlers,
   ...compareHandlers,
   ...iconsHandlers,
+  ...assetPageHandlers,
   ...fundamentalsHandlers,
   ...fundPropertiesHandlers,
   ...fundamentalsHistoryHandlers,

@@ -1,4 +1,5 @@
 import { useId, useState, type SubmitEvent } from "react";
+import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useStudyList, useStudyListAdd, useStudyListRemove } from "../../api/studyList";
 import type { StudyClass, StudyItem, StudyList } from "../../api/studyListTypes";
@@ -145,7 +146,8 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
       label: "Papel",
       rowHeader: true,
       cell: (item) => (
-        <span className="market-asset">
+        <span className="market-asset market-asset--icon">
+          <AssetIcon symbol={item.symbol} name={item.name ?? item.symbol} assetClass={item.asset_class} size="sm" />
           <a className="market-asset__symbol" href={`#/${assetPath(item.symbol)}`}>
             {item.symbol}
           </a>

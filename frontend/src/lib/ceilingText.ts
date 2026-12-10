@@ -35,6 +35,7 @@ export const GAP_TEXT: Record<ReferenceGap, string> = {
   no_fundamentals: "sem os dados da CVM",
   loss: "prejuízo: lucro por ação zero ou negativo",
   negative_equity: "patrimônio zero ou negativo",
+  unit: "o preço da unit é de uma cesta de ações, e o lucro é por ação",
   unknown_fund_type: "tipo do FII ainda desconhecido",
   no_composition: "sem a composição da carteira do FII",
   no_market_rate: "sem a taxa de mercado do alvo",
