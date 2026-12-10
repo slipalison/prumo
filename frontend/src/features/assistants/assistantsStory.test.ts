@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
 import type { AssistantsSettings } from "../../api/assistantsTypes";
-import { activityTitle, assistantsSummary, clientName, lastUseText, outcomeText, periodChip, serverOffSteps, toolText } from "./assistantsStory";
+import { offending } from "../../test/bannedWords";
+import {
+  ACCESS_SCOPE_OFF,
+  ACCESS_SCOPE_ON,
+  activityTitle,
+  assistantsSummary,
+  CAN_CHANGE,
+  CAN_CHANGE_LEAD,
+  CAN_READ,
+  canFooter,
+  CANNOT,
+  clientName,
+  EMPTY_ACCESS,
+  EMPTY_ANSWERS,
+  EMPTY_CHANGES,
+  lastUseText,
+  outcomeText,
+  periodChip,
+  retentionText,
+  serverOffSteps,
+  toolText,
+  viewOption,
+} from "./assistantsStory";
 import { CLIENT_GUIDES, fillUrl } from "./clientGuides";
 
 const URL_FICTICIA = "https://mcp.exemplo.invalid/mcp";
@@ -23,12 +45,29 @@ describe("o resumo do topo", () => {
     expect(assistantsSummary(settings({ server: { enabled: false, url: null, missing: ["X"] } }), null)).toBe("O acesso por assistentes está desligado neste servidor.");
     expect(assistantsSummary(settings({ access: { enabled: false, since: null } }), null)).toBe("Nenhum assistente pode entrar agora: o acesso está desligado.");
     expect(assistantsSummary(settings(), null)).toBe("O acesso está ligado; nenhum assistente entrou ainda.");
-    expect(assistantsSummary(settings({ clients: [client("oauth:a", "Claude")] }), { answers: 0, assets: 0, accesses: 2 })).toBe(
-      "1 assistente já entrou (Claude); nenhuma resposta via MCP nos últimos 7 dias.",
+    expect(assistantsSummary(settings({ clients: [client("oauth:a", "Claude")] }), { answers: 0, assets: 0, accesses: 2, changes: 0 })).toBe(
+      "1 assistente já entrou (Claude); nenhuma resposta nem mudança via MCP nos últimos 7 dias.",
     );
     expect(
-      assistantsSummary(settings({ clients: [client("oauth:a", "Claude"), client("oauth:b", "ChatGPT"), client("unknown", null)] }), { answers: 14, assets: 3, accesses: 30 }),
+      assistantsSummary(settings({ clients: [client("oauth:a", "Claude"), client("oauth:b", "ChatGPT"), client("unknown", null)] }), {
+        answers: 14,
+        assets: 3,
+        accesses: 30,
+        changes: 0,
+      }),
     ).toBe("3 assistentes já entraram (Claude, ChatGPT e assistente via MCP); 14 respostas via MCP nos últimos 7 dias.");
+  });
+
+  it("conta respostas e mudanças dos últimos 7 dias, só as partes que existem, no singular e no plural", () => {
+    const two = settings({ clients: [client("oauth:a", "Claude"), client("oauth:b", "ChatGPT")] });
+    const week = (answers: number, changes: number) => ({ answers, assets: 1, accesses: 9, changes });
+    const head = "2 assistentes já entraram (Claude e ChatGPT); ";
+    expect(assistantsSummary(two, week(0, 0))).toBe(`${head}nenhuma resposta nem mudança via MCP nos últimos 7 dias.`);
+    expect(assistantsSummary(two, week(5, 0))).toBe(`${head}5 respostas via MCP nos últimos 7 dias.`);
+    expect(assistantsSummary(two, week(1, 0))).toBe(`${head}1 resposta via MCP nos últimos 7 dias.`);
+    expect(assistantsSummary(two, week(0, 3))).toBe(`${head}3 mudanças via MCP nos últimos 7 dias.`);
+    expect(assistantsSummary(two, week(0, 1))).toBe(`${head}1 mudança via MCP nos últimos 7 dias.`);
+    expect(assistantsSummary(two, week(5, 3))).toBe(`${head}5 respostas e 3 mudanças via MCP nos últimos 7 dias.`);
   });
 
   it("o cliente sem nome vira “assistente via MCP”", () => {
@@ -52,34 +91,137 @@ describe("o resumo do topo", () => {
 });
 
 describe("a atividade", () => {
-  const count = { answers: 14, assets: 3, accesses: 52 };
+  const count = { answers: 14, assets: 3, accesses: 52, changes: 11 };
 
   it("o título conclui pela visão escolhida, e o vazio diz o período", () => {
     expect(activityTitle(count, "7d", "answers")).toBe("14 respostas via MCP nos últimos 7 dias, em 3 ativos");
     expect(activityTitle(count, "30d", "access")).toBe("52 acessos de assistentes nos últimos 30 dias");
-    expect(activityTitle({ answers: 0, assets: 0, accesses: 0 }, "all", "answers")).toBe("Nenhuma resposta via MCP desde o começo");
-    expect(activityTitle({ answers: 1, assets: 1, accesses: 1 }, "7d", "access")).toBe("1 acesso de assistentes nos últimos 7 dias");
+    expect(activityTitle({ answers: 0, assets: 0, accesses: 0, changes: 0 }, "all", "answers")).toBe("Nenhuma resposta via MCP desde o começo");
+    expect(activityTitle({ answers: 1, assets: 1, accesses: 1, changes: 1 }, "7d", "access")).toBe("1 acesso de assistentes nos últimos 7 dias");
   });
 
-  it("o chip do período leva a conta da visão", () => {
+  it("a visão Mudanças: título por período, no singular e no plural", () => {
+    const none = { answers: 3, assets: 1, accesses: 5, changes: 0 };
+    expect(activityTitle(none, "7d", "changes")).toBe("Nenhuma mudança via MCP nos últimos 7 dias");
+    expect(activityTitle(none, "30d", "changes")).toBe("Nenhuma mudança via MCP nos últimos 30 dias");
+    expect(activityTitle(none, "all", "changes")).toBe("Nenhuma mudança via MCP desde o começo");
+    expect(activityTitle({ ...none, changes: 1 }, "7d", "changes")).toBe("1 mudança via MCP nos últimos 7 dias");
+    expect(activityTitle(count, "7d", "changes")).toBe("11 mudanças via MCP nos últimos 7 dias");
+  });
+
+  it("o chip do período leva a conta da visão; sem o dado, só o período", () => {
     expect(periodChip("7d", count, "answers")).toBe("7 dias · 14");
     expect(periodChip("all", count, "access")).toBe("Tudo · 52");
+    expect(periodChip("30d", count, "changes")).toBe("30 dias · 11");
+    expect(periodChip("7d", null, "changes")).toBe("7 dias");
+  });
+
+  it("a opção do seletor leva a conta; sem o dado, só o nome", () => {
+    expect(viewOption("changes", 3)).toBe("Mudanças · 3");
+    expect(viewOption("answers", 0)).toBe("Respostas · 0");
+    expect(viewOption("access", null)).toBe("Todos os acessos");
+  });
+
+  it("o vazio de cada visão diz o que vem, e a guarda vale para respostas e mudanças", () => {
+    expect(EMPTY_ANSWERS).toContain("o lote aparece aqui");
+    expect(EMPTY_CHANGES).toContain("a mudança aparece aqui, com Desfazer");
+    expect(EMPTY_ACCESS).toContain("aceito ou recusado");
+    expect(retentionText(90)).toBe("Os acessos ficam guardados por 90 dias; as respostas e as mudanças, para sempre.");
   });
 
   it("a ferramenta vira frase, e uma desconhecida aparece pelo nome", () => {
-    expect(toolText({ tool: "answer_questions", symbol: "FORT3", count: 3 })).toBe("Respondeu 3 perguntas de FORT3");
-    expect(toolText({ tool: "answer_questions", symbol: "FORT3", count: 1 })).toBe("Respondeu 1 pergunta de FORT3");
-    expect(toolText({ tool: "list_followed_assets", symbol: null, count: null })).toBe("Listou os seus ativos");
-    expect(toolText({ tool: "get_asset_profile", symbol: "FORT3", count: null })).toBe("Leu a ficha de FORT3");
-    expect(toolText({ tool: "undo_last_batch", symbol: "FORT3", count: 2 })).toBe("Desfez 2 respostas de FORT3");
-    expect(toolText({ tool: "get_questionnaire", symbol: "FAKE11", count: null })).toBe("Leu o questionário de FAKE11");
-    expect(toolText({ tool: "nova_ferramenta", symbol: null, count: null })).toBe("Usou nova_ferramenta");
+    const ok = (tool: string, symbol: string | null = null, count: number | null = null, market: "b3" | "us" | null = null) =>
+      toolText({ tool, symbol, count, market, outcome: "ok" });
+    expect(ok("answer_questions", "FORT3", 3)).toBe("Respondeu 3 perguntas de FORT3");
+    expect(ok("answer_questions", "FORT3", 1)).toBe("Respondeu 1 pergunta de FORT3");
+    expect(ok("list_followed_assets")).toBe("Listou os seus ativos");
+    expect(ok("get_asset_profile", "FORT3")).toBe("Leu a ficha de FORT3");
+    expect(ok("undo_last_batch", "FORT3", 2)).toBe("Desfez 2 respostas de FORT3");
+    expect(ok("get_questionnaire", "FAKE11")).toBe("Leu o questionário de FAKE11");
+    expect(ok("nova_ferramenta")).toBe("Usou nova_ferramenta");
   });
 
-  it("a recusa diz o motivo em palavra", () => {
-    expect(outcomeText({ outcome: "ok", symbol: null })).toBe("Feito");
-    expect(outcomeText({ outcome: "refused_not_followed", symbol: "FORT3" })).toBe("Recusado: FORT3 não é seguido");
-    expect(outcomeText({ outcome: "refused_disabled", symbol: null })).toBe("Recusado: acesso desligado");
+  it("as ferramentas do MCP 2: o aceito no passado, o recusado como pedido", () => {
+    const entry = (tool: string, outcome: string, symbol: string | null = null, market: "b3" | "us" | null = null, count: number | null = null) =>
+      toolText({ tool, symbol, count, market, outcome });
+    expect(entry("get_portfolio", "ok")).toBe("Leu a carteira");
+    expect(entry("get_portfolio", "refused_disabled")).toBe("Pediu para ler a carteira");
+    expect(entry("list_contributions", "ok")).toBe("Leu os aportes");
+    expect(entry("list_contributions", "failed")).toBe("Pediu para ler os aportes");
+    expect(entry("get_income", "ok")).toBe("Leu os proventos recebidos");
+    expect(entry("get_income", "ok", "FAKE11", "b3")).toBe("Leu os proventos de FAKE11");
+    expect(entry("get_income", "refused_blocked")).toBe("Pediu para ler os proventos");
+    expect(entry("get_taxes", "ok")).toBe("Leu os impostos");
+    expect(entry("get_taxes", "refused_invalid")).toBe("Pediu para ler os impostos");
+    expect(entry("search_assets", "ok")).toBe("Buscou ativos");
+    expect(entry("search_assets", "refused_disabled")).toBe("Pediu para buscar ativos");
+    expect(entry("screen_assets", "ok")).toBe("Usou o Rastreador");
+    expect(entry("screen_assets", "refused_invalid")).toBe("Pediu para usar o Rastreador");
+    expect(entry("follow_asset", "ok", "FORT3", "b3")).toBe("Seguiu FORT3");
+    expect(entry("follow_asset", "ok", "XREIT", "us")).toBe("Pôs XREIT na lista de estudo");
+    expect(entry("follow_asset", "refused_limit", "FORT3", "b3")).toBe("Pediu para seguir FORT3");
+    expect(entry("follow_asset", "refused_limit", "XREIT", "us")).toBe("Pediu para pôr XREIT na lista de estudo");
+    expect(entry("unfollow_asset", "ok", "BETA3", "b3")).toBe("Deixou de seguir BETA3");
+    expect(entry("unfollow_asset", "ok", "XETF", "us")).toBe("Tirou XETF da lista de estudo");
+    expect(entry("unfollow_asset", "refused_not_found", "BETA3", "b3")).toBe("Pediu para deixar de seguir BETA3");
+    expect(entry("unfollow_asset", "refused_not_found", "XETF", "us")).toBe("Pediu para tirar XETF da lista de estudo");
+    expect(entry("add_to_portfolio", "ok", "FORT3", "b3")).toBe("Adicionou FORT3 a uma carteira");
+    expect(entry("add_to_portfolio", "refused_ambiguous", "FORT3", "b3")).toBe("Pediu para adicionar FORT3 a uma carteira");
+    expect(entry("set_ceiling", "ok", "FAKE11", "b3")).toBe("Mudou o teto de FAKE11");
+    expect(entry("set_ceiling", "refused_not_held", "XMPL", "us")).toBe("Pediu para mudar o teto de XMPL");
+    expect(entry("answer_questions", "refused_not_followed", "QBTC11", "b3")).toBe("Pediu para responder perguntas de QBTC11");
+    expect(entry("undo_last_batch", "ok", "FORT3", "b3", 3)).toBe("Desfez 3 respostas de FORT3");
+    expect(entry("undo_last_batch", "ok", "NOVA3", "b3", null)).toBe("Desfez a mudança mais nova de NOVA3");
+    expect(entry("undo_last_batch", "ok")).toBe("Desfez a mudança mais nova");
+    expect(entry("undo_last_batch", "refused_rate_limit")).toBe("Pediu para desfazer a mudança mais nova");
+    expect(entry("ferramenta_nova", "refused_invalid", "FORT3")).toBe("Pediu ferramenta_nova de FORT3");
+    // Um nome que coincide com propriedade de objeto não vira função.
+    expect(entry("constructor", "ok")).toBe("Usou constructor");
+  });
+
+  it("a recusa diz o motivo em palavra; código novo aparece pelo nome, nunca como undefined", () => {
+    const of = (outcome: string, symbol: string | null = null, market: "b3" | "us" | null = null) => outcomeText({ outcome, symbol, market });
+    expect(of("ok")).toBe("Feito");
+    expect(of("refused_not_followed", "FORT3")).toBe("Recusado: FORT3 não é seguido");
+    expect(of("refused_disabled")).toBe("Recusado: acesso desligado");
+    expect(of("refused_rate_limit")).toBe("Recusado: limite de gravações por minuto");
+    expect(of("refused_not_held", "XMPL")).toBe("Recusado: XMPL não está na carteira");
+    expect(of("refused_not_held")).toBe("Recusado: ativo fora da carteira");
+    expect(of("refused_ambiguous", "FORT3")).toBe("Recusado: faltou dizer qual carteira");
+    expect(of("refused_not_found", "ZZZZ3")).toBe("Recusado: ZZZZ3 não encontrado");
+    expect(of("refused_not_found")).toBe("Recusado: ativo não encontrado");
+    expect(of("refused_duplicate", "FORT3")).toBe("Recusado: FORT3 já está nessa carteira");
+    expect(of("refused_limit", null, "us")).toBe("Recusado: lista de estudo cheia");
+    expect(of("refused_limit", null, "b3")).toBe("Recusado: seguidos no limite");
+    expect(of("refused_out_of_scope")).toBe("Recusado: esse ativo entra só pelo app");
+    expect(of("refused_qualquer")).toBe("Recusado (código refused_qualquer)");
+    expect(of("estranho")).toBe("Resultado: estranho");
+    expect(of("toString")).toBe("Resultado: toString");
+  });
+});
+
+describe("o que o assistente pode e não pode fazer", () => {
+  it("o que ligar abre fala da carteira com valores, das mudanças e de para onde vai o que ele lê", () => {
+    for (const word of ["carteira com valores", "preço médio", "aportes", "proventos recebidos", "impostos", "empresa que oferece o assistente"]) {
+      expect(ACCESS_SCOPE_OFF).toContain(word);
+    }
+    expect(ACCESS_SCOPE_ON).toContain("Atividade › Mudanças");
+  });
+
+  it("três listas, com o que não pode por extenso e nenhum “nunca vê”", () => {
+    expect(CAN_READ).toHaveLength(4);
+    expect(CAN_CHANGE).toHaveLength(5);
+    expect(CANNOT).toContain("Registrar compras, vendas, aportes ou proventos.");
+    expect(CANNOT).toContain("Ver CPF, documentos, e-mail ou número de conta da corretora.");
+    const all = [...CAN_READ, CAN_CHANGE_LEAD, ...CAN_CHANGE, ...CANNOT, ACCESS_SCOPE_OFF, ACCESS_SCOPE_ON, canFooter(60)];
+    for (const line of all) expect(line).not.toContain("nunca vê");
+    expect(offending(all)).toEqual([]);
+  });
+
+  it("o rodapé traz o limite do servidor, somando respostas e mudanças", () => {
+    expect(canFooter(60)).toContain("60 gravações por minuto");
+    expect(canFooter(60)).toContain("respostas e mudanças");
+    expect(canFooter(30)).toContain("30 gravações por minuto");
   });
 });
 

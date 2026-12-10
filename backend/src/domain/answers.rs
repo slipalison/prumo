@@ -245,6 +245,10 @@ pub struct UndoCandidate {
     pub gone: bool,
     /// Um lote anterior já desfez esta mudança.
     pub undone: bool,
+    /// Uma resposta do assistente mais nova, ainda não desfeita, mexeu na mesma
+    /// pergunta do mesmo lugar: voltar esta passaria por cima dela (mesmo que a
+    /// resposta de agora seja igual ao `after`, porque a pessoa voltou a ela).
+    pub newer: bool,
 }
 
 /// O que fazer com cada mudança.
@@ -256,18 +260,19 @@ pub enum UndoStep {
         from: Option<bool>,
         to: Option<bool>,
     },
-    /// A resposta mudou depois (ou o lugar sumiu, ou já foi desfeita): fica
-    /// como está.
+    /// A resposta mudou depois (ou o lugar sumiu, ou já foi desfeita, ou o
+    /// assistente respondeu de novo depois): fica como está.
     Skip { event_id: Uuid },
 }
 
-/// O plano de um "Desfazer": só volta o que ainda está como a mudança deixou,
-/// para não apagar uma resposta dada depois dela.
+/// O plano de um "Desfazer": só volta o que ainda está como a mudança deixou
+/// e que nenhuma resposta do assistente mais nova e aberta tocou, para não
+/// apagar uma resposta dada depois dela.
 pub fn plan_undo(candidates: &[UndoCandidate]) -> Vec<UndoStep> {
     candidates
         .iter()
         .map(|c| {
-            if c.undone || c.gone || c.current != c.after {
+            if c.undone || c.gone || c.newer || c.current != c.after {
                 UndoStep::Skip {
                     event_id: c.event_id,
                 }
@@ -414,12 +419,19 @@ mod tests {
             current,
             gone,
             undone,
+            newer: false,
         };
         let plan = plan_undo(&[
             candidate(1, Some(true), false, false),
             candidate(2, Some(false), false, false),
             candidate(3, Some(true), true, false),
             candidate(4, Some(true), false, true),
+            // A resposta de agora é a desta mudança, mas o assistente respondeu
+            // de novo depois (e a pessoa voltou a ela): fica.
+            UndoCandidate {
+                newer: true,
+                ..candidate(5, Some(true), false, false)
+            },
         ]);
         assert_eq!(
             plan,
@@ -432,6 +444,7 @@ mod tests {
                 UndoStep::Skip { event_id: id(2) },
                 UndoStep::Skip { event_id: id(3) },
                 UndoStep::Skip { event_id: id(4) },
+                UndoStep::Skip { event_id: id(5) },
             ]
         );
     }

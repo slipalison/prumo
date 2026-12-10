@@ -79,6 +79,8 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/settings/assistants",
     "/settings/assistants/clients/{id}",
     "/assistants/activity",
+    "/assistants/changes",
+    "/assistants/changes/{id}/undo",
     // Os números da cesta são da pessoa.
     "/settings/strategy",
     "/icons",

@@ -31,9 +31,10 @@ export type AssistantsSettings = {
 
 export type ActivityPeriod = "7d" | "30d" | "all";
 
-export type ActivityView = "answers" | "access";
+export type ActivityView = "answers" | "changes" | "access";
 
-export type ActivityCount = { answers: number; assets: number; accesses: number };
+/** As contas de um período; `changes` são as mudanças via MCP (seguir, carteira, teto), desfeitas inclusive. */
+export type ActivityCount = { answers: number; assets: number; accesses: number; changes: number };
 
 /** Um lote do assistente: uma chamada de ferramenta que gravou respostas. */
 export type ActivityBatch = {
@@ -48,14 +49,21 @@ export type ActivityBatch = {
   events: AnswerEvent[];
 };
 
-export type AccessOutcome =
+/** Os códigos que a tela traduz. */
+export type KnownAccessOutcome =
   | "ok"
   | "refused_disabled"
   | "refused_blocked"
   | "refused_rate_limit"
   | "refused_not_followed"
+  | "refused_not_held"
+  | "refused_ambiguous"
+  | "refused_not_found"
   | "refused_invalid"
   | "failed";
+
+/** Um código novo do servidor chega como texto e aparece pelo nome (nunca some). */
+export type AccessOutcome = KnownAccessOutcome | (string & Record<never, never>);
 
 /** Uma chamada de ferramenta, aceita ou recusada. */
 export type AccessEntry = {
@@ -70,6 +78,51 @@ export type AccessEntry = {
   count: number | null;
 };
 
+/** O que o assistente mudou fora do questionário. */
+export type ChangeAction = "follow" | "unfollow" | "add_asset" | "set_ceiling";
+
+/**
+ * Um teto do histórico de mudanças (`CeilingValue` do contrato; outro nome para
+ * não colidir com `Ceiling` de `ceilingTypes.ts`). `value` é o valor próprio;
+ * nos métodos vem nulo, e a tela o ignora se vier.
+ */
+export type ChangeCeiling = {
+  method: "none" | "manual" | "bazin" | "graham" | "combined" | "nav" | "fund_yield";
+  value: number | null;
+};
+
+/** A entrada na carteira: quantidade e preço médio em texto decimal, como o resto da API. */
+export type ChangeAdded = { quantity: string; average_price: string | null; ceiling: ChangeCeiling | null };
+
+/** Por que o Desfazer não vale agora (quando a mudança ainda não foi desfeita). */
+export type ChangeBlock = "has_records" | "changed_later" | "limit";
+
+/** Uma mudança gravada por um assistente (`ChangeDto`). */
+export type AssistantChange = {
+  id: string;
+  at: string;
+  /** `null`: a tela diz "assistente via MCP". */
+  client_name: string | null;
+  action: ChangeAction;
+  market: AnswerMarket;
+  symbol: string;
+  asset_class: string | null;
+  /** `null` em seguir e deixar de seguir, ou com a carteira apagada. */
+  portfolio: { id: string; name: string } | null;
+  /** Só no teto. */
+  before: ChangeCeiling | null;
+  /** O teto novo (`set_ceiling`) ou a entrada (`add_asset`). */
+  after: ChangeCeiling | ChangeAdded | null;
+  undone: { at: string; origin: "app" | "mcp" } | null;
+  can_undo: boolean;
+  blocked: ChangeBlock | null;
+};
+
+export type UndoChangeReason = ChangeBlock | "already_undone";
+
+/** `POST /assistants/changes/{id}/undo`: a mudança como ficou, desfeita ou não. */
+export type UndoChangeResult = { undone: boolean; reason: UndoChangeReason | null; change: AssistantChange };
+
 /** `GET /assistants/activity?period=&view=`. */
 export type AssistantsActivity = {
   period: ActivityPeriod;
@@ -77,4 +130,6 @@ export type AssistantsActivity = {
   counts: Record<ActivityPeriod, ActivityCount>;
   batches: ActivityBatch[];
   accesses: AccessEntry[];
+  /** Só na visão `changes` (da mais nova, até 100); nas outras, vazia. */
+  changes: AssistantChange[];
 };

@@ -52,6 +52,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/settings/assistants",
   "/settings/assistants/clients/{id}",
   "/assistants/activity",
+  "/assistants/changes",
+  "/assistants/changes/{id}/undo",
   "/settings/strategy",
   "/icons",
   "/icons/{symbol}",
@@ -66,8 +68,7 @@ export const PERSON_ROUTES: readonly string[] = [
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
  * entrarem na lista de cima. Hoje: nenhuma.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [
-];
+export const PENDING_PERSON_ROUTES: readonly string[] = [];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [

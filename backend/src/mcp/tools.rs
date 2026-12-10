@@ -1,7 +1,9 @@
 //! As ferramentas do MCP (docs/mcp.md, "Ferramentas"): o catálogo (nomes em
-//! inglês, descrições em português) e o que cada uma faz. Só lê e grava o
-//! questionário; nada da carteira (posição, valor, lançamento) sai daqui, e o
-//! texto de fora (nome de empresa, setor) vai curto e numa linha.
+//! inglês, descrições em português), o despacho de cada chamada e as do
+//! questionário (listar, perfil, perguntas, responder, desfazer). As da
+//! carteira moram em `portfolio`, as do mercado em `market`, as da carteira
+//! que gravam em `assets` e o histórico das ações em `changes`. O texto de
+//! fora (nome de empresa, setor) vai curto e numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,15 +16,18 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::answers::{b3_symbol, resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
+use super::inputs::market_symbol;
+use super::{assets, changes, market, portfolio, McpServices};
+use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
     clean_note, parse_answer, short_text, Answered, Client, Origin, Tally,
 };
 use crate::domain::asset_class::Market;
 use crate::domain::portfolio::Scope;
+use crate::error::ApiError;
 use crate::service;
 use crate::store::answers::{
-    market_text, study_symbol_ok, EventMeta, PortfolioWrite, Requested, UndoTarget,
+    market_text, BatchSummary, EventMeta, PortfolioWrite, Requested, UndoOutcome,
 };
 use crate::store::{Store, StoreError};
 
@@ -31,7 +36,7 @@ pub const MAX_ANSWERS: usize = 50;
 /// O tamanho máximo do texto de fora (nome, setor) numa resposta.
 const OUTSIDE_TEXT_MAX: usize = 120;
 
-/// As ferramentas.
+/// As ferramentas, na ordem do catálogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolName {
     ListFollowedAssets,
@@ -39,15 +44,35 @@ pub enum ToolName {
     GetQuestionnaire,
     AnswerQuestions,
     UndoLastBatch,
+    GetPortfolio,
+    ListContributions,
+    GetIncome,
+    GetTaxes,
+    SearchAssets,
+    ScreenAssets,
+    FollowAsset,
+    UnfollowAsset,
+    AddToPortfolio,
+    SetCeiling,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 5] = [
+    pub const ALL: [ToolName; 15] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
         ToolName::AnswerQuestions,
         ToolName::UndoLastBatch,
+        ToolName::GetPortfolio,
+        ToolName::ListContributions,
+        ToolName::GetIncome,
+        ToolName::GetTaxes,
+        ToolName::SearchAssets,
+        ToolName::ScreenAssets,
+        ToolName::FollowAsset,
+        ToolName::UnfollowAsset,
+        ToolName::AddToPortfolio,
+        ToolName::SetCeiling,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +82,16 @@ impl ToolName {
             ToolName::GetQuestionnaire => "get_questionnaire",
             ToolName::AnswerQuestions => "answer_questions",
             ToolName::UndoLastBatch => "undo_last_batch",
+            ToolName::GetPortfolio => "get_portfolio",
+            ToolName::ListContributions => "list_contributions",
+            ToolName::GetIncome => "get_income",
+            ToolName::GetTaxes => "get_taxes",
+            ToolName::SearchAssets => "search_assets",
+            ToolName::ScreenAssets => "screen_assets",
+            ToolName::FollowAsset => "follow_asset",
+            ToolName::UnfollowAsset => "unfollow_asset",
+            ToolName::AddToPortfolio => "add_to_portfolio",
+            ToolName::SetCeiling => "set_ceiling",
         }
     }
 
@@ -66,11 +101,19 @@ impl ToolName {
 
     /// Grava (conta no limite de escritas).
     pub fn writes(self) -> bool {
-        matches!(self, ToolName::AnswerQuestions | ToolName::UndoLastBatch)
+        matches!(
+            self,
+            ToolName::AnswerQuestions
+                | ToolName::UndoLastBatch
+                | ToolName::FollowAsset
+                | ToolName::UnfollowAsset
+                | ToolName::AddToPortfolio
+                | ToolName::SetCeiling
+        )
     }
 }
 
-fn schema(value: Value) -> Arc<JsonObject> {
+pub(super) fn schema(value: Value) -> Arc<JsonObject> {
     match value {
         Value::Object(map) => Arc::new(map),
         _ => Arc::new(JsonObject::new()),
@@ -94,7 +137,7 @@ fn asset_schema() -> Value {
     })
 }
 
-fn read_only(title: &str) -> ToolAnnotations {
+pub(super) fn read_only(title: &str) -> ToolAnnotations {
     ToolAnnotations::with_title(title)
         .read_only(true)
         .destructive(false)
@@ -102,8 +145,17 @@ fn read_only(title: &str) -> ToolAnnotations {
         .open_world(false)
 }
 
-/// O catálogo, como `tools/list` devolve.
+/// O catálogo, como `tools/list` devolve: as do questionário, as leituras da
+/// carteira, as do mercado e as escritas da carteira.
 pub fn catalog() -> Vec<Tool> {
+    let mut all = questionnaire_tools();
+    all.extend(portfolio::tools());
+    all.extend(market::tools());
+    all.extend(assets::tools());
+    all
+}
+
+fn questionnaire_tools() -> Vec<Tool> {
     let answer_item = json!({
         "type": "object",
         "properties": {
@@ -135,9 +187,10 @@ pub fn catalog() -> Vec<Tool> {
         .with_annotations(read_only("Ativos seguidos")),
         Tool::new(
             ToolName::GetAssetProfile.as_str(),
-            "O perfil resumido de um ativo seguido, da lista de estudo ou da carteira: nome, \
-             tipo, setor, preço de fechamento e os indicadores do rastreador (B3). Sem \
-             notícias e sem dados da carteira.",
+            "O perfil resumido de qualquer ativo do universo público (ação ou FII do \
+             rastreador da B3, ou um código dos EUA): nome, tipo, setor, preço de fechamento \
+             e os indicadores do rastreador (B3), e se a pessoa segue ou tem. Sem notícias e \
+             sem valores da carteira.",
             schema(asset_schema()),
         )
         .with_title("Perfil do ativo")
@@ -169,13 +222,17 @@ pub fn catalog() -> Vec<Tool> {
         ),
         Tool::new(
             ToolName::UndoLastBatch.as_str(),
-            "Desfaz o último lote de respostas dado por assistente nesta conta (o mais novo \
-             ainda não desfeito). Uma resposta que a pessoa mudou depois fica como está.",
+            "Desfaz a mudança mais nova feita por assistente nesta conta que ainda se \
+             desfaz, de qualquer tipo: um lote de respostas ou uma ação (seguir, deixar de \
+             seguir, adicionar à carteira, escolher teto). A resposta diz qual foi. O que a \
+             pessoa mudou depois fica como está: mudanças mais novas que por isso não se \
+             desfazem mais são puladas e listadas em passed_over, com o motivo, para contar \
+             à pessoa.",
             schema(json!({ "type": "object", "properties": {} })),
         )
-        .with_title("Desfazer o último lote")
+        .with_title("Desfazer a última mudança")
         .with_annotations(
-            ToolAnnotations::with_title("Desfazer o último lote")
+            ToolAnnotations::with_title("Desfazer a última mudança")
                 .read_only(false)
                 .destructive(false)
                 .idempotent(false)
@@ -187,10 +244,23 @@ pub fn catalog() -> Vec<Tool> {
 /// O que uma ferramenta precisa.
 pub struct Ctx<'a> {
     pub store: &'a Store,
+    pub services: &'a McpServices,
     pub user: Uuid,
     pub client: &'a Client,
     pub app_url: Option<&'a str>,
     pub now: OffsetDateTime,
+}
+
+impl Ctx<'_> {
+    /// O evento de quem grava: o assistente desta chamada.
+    pub(super) fn meta(&self) -> EventMeta {
+        EventMeta {
+            origin: Origin::Mcp,
+            client_key: Some(self.client.key.clone()),
+            client_name: self.client.name.clone(),
+            at: self.now,
+        }
+    }
 }
 
 /// Por que a ferramenta não fez: o código do registro e a frase para o
@@ -209,8 +279,48 @@ impl Refusal {
         }
     }
 
-    fn invalid(message: impl Into<String>) -> Self {
+    pub(super) fn invalid(message: impl Into<String>) -> Self {
         Self::new("refused_invalid", message)
+    }
+
+    fn failed() -> Self {
+        Refusal::new(
+            "failed",
+            "Não deu para falar com o Prumo agora. Tente de novo em instantes.",
+        )
+    }
+}
+
+/// O detalhe da API (sem acento, como no log), sem o ponto do fim.
+fn detail_of(error: &ApiError) -> &str {
+    error.detail.trim().trim_end_matches('.')
+}
+
+/// A regra que a tela também usa recusou: o assistente lê o motivo.
+impl From<ApiError> for Refusal {
+    fn from(error: ApiError) -> Self {
+        let status = error.status.as_u16();
+        match status {
+            404 => Refusal::new(
+                "refused_not_found",
+                format!("O Prumo não encontrou o pedido: {}.", detail_of(&error)),
+            ),
+            409 => Refusal::new(
+                "refused_duplicate",
+                format!("O Prumo recusou o pedido: {}.", detail_of(&error)),
+            ),
+            400..=499 => {
+                Refusal::invalid(format!("O Prumo recusou o pedido: {}.", detail_of(&error)))
+            }
+            502..=504 => Refusal::new(
+                "failed",
+                "O provedor de cotações não respondeu agora. Tente de novo em instantes.",
+            ),
+            _ => {
+                tracing::error!(code = error.code, detail = %error.detail, "ferramenta do MCP falhou");
+                Refusal::failed()
+            }
+        }
     }
 }
 
@@ -222,10 +332,7 @@ impl From<StoreError> for Refusal {
             }
             other => {
                 tracing::error!(error = %other, "ferramenta do MCP falhou no banco");
-                Refusal::new(
-                    "failed",
-                    "Não deu para falar com o Prumo agora. Tente de novo em instantes.",
-                )
+                Refusal::failed()
             }
         }
     }
@@ -252,7 +359,7 @@ impl Outcome {
         }
     }
 
-    fn ok(value: Value) -> Self {
+    pub(super) fn ok(value: Value) -> Self {
         Self {
             result: Ok(value),
             market: None,
@@ -262,7 +369,7 @@ impl Outcome {
         }
     }
 
-    fn about(mut self, market: Market, symbol: &str) -> Self {
+    pub(super) fn about(mut self, market: Market, symbol: &str) -> Self {
         self.market = Some(market_text(market).to_owned());
         self.symbol = Some(symbol.to_owned());
         self
@@ -284,7 +391,7 @@ impl Outcome {
     }
 }
 
-fn args<T: for<'de> Deserialize<'de>>(arguments: &JsonObject) -> Result<T, Refusal> {
+pub(super) fn args<T: for<'de> Deserialize<'de>>(arguments: &JsonObject) -> Result<T, Refusal> {
     serde_json::from_value(Value::Object(arguments.clone())).map_err(|error| {
         Refusal::invalid(format!(
             "Argumentos inválidos ({error}). Confira o formato da ferramenta."
@@ -299,12 +406,22 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::GetAssetProfile => profile(arguments, ctx).await,
         ToolName::GetQuestionnaire => questionnaire(arguments, ctx).await,
         ToolName::AnswerQuestions => answer(arguments, ctx).await,
-        ToolName::UndoLastBatch => undo_last(ctx).await,
+        ToolName::UndoLastBatch => changes::undo_last(ctx).await,
+        ToolName::GetPortfolio => portfolio::get_portfolio(arguments, ctx).await,
+        ToolName::ListContributions => portfolio::list_contributions(arguments, ctx).await,
+        ToolName::GetIncome => portfolio::get_income(arguments, ctx).await,
+        ToolName::GetTaxes => portfolio::get_taxes(arguments, ctx).await,
+        ToolName::SearchAssets => market::search(arguments, ctx).await,
+        ToolName::ScreenAssets => market::screen(arguments, ctx).await,
+        ToolName::FollowAsset => market::follow(arguments, ctx).await,
+        ToolName::UnfollowAsset => market::unfollow(arguments, ctx).await,
+        ToolName::AddToPortfolio => assets::add(arguments, ctx).await,
+        ToolName::SetCeiling => assets::set_ceiling(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }
 
-fn rfc3339(at: OffsetDateTime) -> Value {
+pub(super) fn rfc3339(at: OffsetDateTime) -> Value {
     at.format(&Rfc3339)
         .map(Value::String)
         .unwrap_or(Value::Null)
@@ -318,7 +435,7 @@ fn yes_no(answer: Option<bool>) -> Value {
     }
 }
 
-fn page_url(ctx: &Ctx<'_>, symbol: &str) -> Value {
+pub(super) fn page_url(ctx: &Ctx<'_>, symbol: &str) -> Value {
     ctx.app_url.map_or(Value::Null, |url| {
         json!(format!(
             "{url}/#/mercado/ativo/{symbol}?secao=seus-criterios"
@@ -480,52 +597,47 @@ struct AssetArgs {
     market: Option<String>,
 }
 
-/// O ativo pedido, que tem de ser seguido, da lista de estudo ou da
-/// carteira.
-async fn target(ctx: &Ctx<'_>, raw: &str, market: Option<&str>) -> Result<Target, Refusal> {
-    let upper = raw.trim().to_ascii_uppercase();
-    let market = match market.map(str::trim) {
-        Some("b3") => Market::B3,
-        Some("us") => Market::Us,
-        None | Some("") => {
-            if b3_symbol(&upper).is_some() {
-                Market::B3
-            } else {
-                Market::Us
-            }
-        }
-        Some(_) => return Err(Refusal::invalid("O mercado é b3 ou us.")),
-    };
+/// Até onde a ferramenta alcança.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Só o que a pessoa segue, estuda ou tem (o questionário).
+    Followed,
+    /// Qualquer ativo do universo público (o perfil).
+    Public,
+}
+
+/// O ativo pedido, dentro do alcance da ferramenta.
+async fn target(
+    ctx: &Ctx<'_>,
+    raw: &str,
+    market: Option<&str>,
+    reach: Reach,
+) -> Result<Target, Refusal> {
+    let (market, symbol) = market_symbol(raw, market)?;
     let found = match market {
-        Market::B3 => {
-            let symbol = b3_symbol(&upper)
-                .ok_or_else(|| Refusal::invalid(format!("{upper} não é um código da B3.")))?;
-            resolve_b3(ctx.store, ctx.user, &symbol).await?
-        }
-        _ => {
-            if !study_symbol_ok(Market::Us, &upper) {
-                return Err(Refusal::invalid(format!(
-                    "{upper} não é um código dos EUA."
-                )));
-            }
-            Some(resolve_us(ctx.store, ctx.user, &upper, None).await?)
-        }
+        Market::B3 => resolve_b3(ctx.store, ctx.user, &symbol).await?,
+        _ => Some(resolve_us(ctx.store, ctx.user, &symbol, None).await?),
     };
     match found {
-        Some(t) if t.followed || t.in_portfolio() => Ok(t),
-        _ => Err(Refusal::new(
+        Some(t) if reach == Reach::Public || t.followed || t.in_portfolio() => Ok(t),
+        Some(_) => Err(Refusal::new(
             "refused_not_followed",
             format!(
-                "{upper} não está nos ativos seguidos, na lista de estudo nem na carteira. \
-                 A pessoa precisa seguir o ativo no Prumo antes."
+                "{symbol} não está nos ativos seguidos, na lista de estudo nem na carteira. \
+                 A pessoa precisa seguir o ativo no Prumo antes (follow_asset, com a \
+                 confirmação dela)."
             ),
+        )),
+        None => Err(Refusal::new(
+            "refused_not_found",
+            format!("{symbol} não está no universo de ações e FIIs da B3 que o Prumo acompanha."),
         )),
     }
 }
 
 async fn profile(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     let a: AssetArgs = args(arguments)?;
-    let t = target(ctx, &a.symbol, a.market.as_deref()).await?;
+    let t = target(ctx, &a.symbol, a.market.as_deref(), Reach::Public).await?;
     let mut out = json!({
         "symbol": t.symbol, "market": market_text(t.market),
         "name": t.name.as_deref().and_then(|n| short_text(n, OUTSIDE_TEXT_MAX)),
@@ -616,7 +728,7 @@ fn sheet_json(t: &Target, s: &Sheet, ctx: &Ctx<'_>) -> Value {
 
 async fn questionnaire(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     let a: AssetArgs = args(arguments)?;
-    let t = target(ctx, &a.symbol, a.market.as_deref()).await?;
+    let t = target(ctx, &a.symbol, a.market.as_deref(), Reach::Followed).await?;
     let s = sheet(ctx.store, ctx.user, &t).await?;
     Ok(Outcome::ok(sheet_json(&t, &s, ctx)).about(t.market, &t.symbol))
 }
@@ -677,7 +789,7 @@ fn requested(items: &[AnswerItem]) -> Result<Vec<Requested>, Refusal> {
 async fn answer(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     let a: AnswerArgs = args(arguments)?;
     let requested = requested(&a.answers)?;
-    let t = target(ctx, &a.symbol, a.market.as_deref()).await?;
+    let t = target(ctx, &a.symbol, a.market.as_deref(), Reach::Followed).await?;
     let about = |outcome: Outcome| outcome.about(t.market, &t.symbol);
     let questions = ctx.store.questions(ctx.user).await?;
     let checklist_of: HashMap<Uuid, _> = questions
@@ -694,12 +806,7 @@ async fn answer(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusa
             stranger.question_id, t.symbol
         )));
     }
-    let meta = EventMeta {
-        origin: Origin::Mcp,
-        client_key: Some(ctx.client.key.clone()),
-        client_name: ctx.client.name.clone(),
-        at: ctx.now,
-    };
+    let meta = ctx.meta();
     let batch = Uuid::new_v4();
     let events = if t.in_portfolio() {
         let per_asset: Vec<Vec<Requested>> = t
@@ -772,25 +879,9 @@ async fn answer(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusa
 
 // ------------------------------------------------------------- desfazer --
 
-async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
-    let Some(batch) = ctx.store.latest_open_mcp_batch(ctx.user).await? else {
-        let mut outcome = Outcome::ok(json!({
-            "undone": 0, "skipped": 0, "undo_batch_id": null,
-            "message": "Não há lote de assistente para desfazer.",
-        }));
-        outcome.count = Some(0);
-        return Ok(outcome);
-    };
-    let meta = EventMeta {
-        origin: Origin::Mcp,
-        client_key: Some(ctx.client.key.clone()),
-        client_name: ctx.client.name.clone(),
-        at: ctx.now,
-    };
-    let done = ctx
-        .store
-        .undo_answers(ctx.user, UndoTarget::Batch(batch.batch_id), &meta)
-        .await?;
+/// O resultado de desfazer um lote de respostas (o `undo_last_batch` quando a
+/// mudança que se desfaz é um lote).
+pub(super) fn batch_outcome(ctx: &Ctx<'_>, batch: &BatchSummary, done: UndoOutcome) -> Outcome {
     let message = if done.skipped > 0 {
         format!(
             "{} resposta(s) desfeita(s) em {}; {} ficaram como estão porque mudaram depois.",
@@ -803,6 +894,7 @@ async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
         )
     };
     let mut outcome = Outcome::ok(json!({
+        "kind": "answers",
         "undone": done.undone, "skipped": done.skipped,
         "undo_batch_id": done.batch_id,
         "batch": {
@@ -816,7 +908,7 @@ async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
     outcome.symbol = Some(batch.symbol.clone());
     outcome.count = Some(done.undone);
     outcome.batch_id = done.batch_id;
-    Ok(outcome)
+    outcome
 }
 
 #[cfg(test)]
@@ -832,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn names_go_both_ways_and_only_answer_and_undo_write() {
+    fn names_go_both_ways_and_only_the_writes_write() {
         for tool in ToolName::ALL {
             assert_eq!(ToolName::parse(tool.as_str()), Some(tool));
         }
@@ -840,23 +932,66 @@ mod tests {
         let writes: Vec<_> = ToolName::ALL.into_iter().filter(|t| t.writes()).collect();
         assert_eq!(
             writes,
-            vec![ToolName::AnswerQuestions, ToolName::UndoLastBatch]
+            vec![
+                ToolName::AnswerQuestions,
+                ToolName::UndoLastBatch,
+                ToolName::FollowAsset,
+                ToolName::UnfollowAsset,
+                ToolName::AddToPortfolio,
+                ToolName::SetCeiling,
+            ]
         );
     }
 
     #[test]
-    fn the_catalog_marks_reads_as_read_only() {
+    fn the_catalog_follows_the_names_and_marks_reads_as_read_only() {
         let catalog = catalog();
-        assert_eq!(catalog.len(), ToolName::ALL.len());
+        let names: Vec<&str> = catalog.iter().map(|t| t.name.as_ref()).collect();
+        let expected: Vec<&str> = ToolName::ALL.iter().map(|t| t.as_str()).collect();
+        assert_eq!(names, expected);
         for tool in &catalog {
             let name = ToolName::parse(&tool.name).unwrap();
-            let read_only = tool
-                .annotations
-                .as_ref()
-                .and_then(|a| a.read_only_hint)
-                .unwrap_or(false);
-            assert_eq!(read_only, !name.writes(), "{}", tool.name);
+            let hints = tool.annotations.as_ref().unwrap();
+            assert_eq!(hints.read_only_hint, Some(!name.writes()), "{}", tool.name);
         }
+    }
+
+    #[test]
+    fn only_unfollow_and_ceiling_are_destructive_among_the_new_writes() {
+        let destructive = |name: ToolName| {
+            catalog()
+                .into_iter()
+                .find(|t| t.name == name.as_str())
+                .and_then(|t| t.annotations)
+                .and_then(|a| a.destructive_hint)
+        };
+        assert_eq!(destructive(ToolName::FollowAsset), Some(false));
+        assert_eq!(destructive(ToolName::AddToPortfolio), Some(false));
+        assert_eq!(destructive(ToolName::UnfollowAsset), Some(true));
+        assert_eq!(destructive(ToolName::SetCeiling), Some(true));
+    }
+
+    #[test]
+    fn api_errors_become_refusals_by_status() {
+        assert_eq!(
+            Refusal::from(ApiError::not_found()).outcome,
+            "refused_not_found"
+        );
+        assert_eq!(
+            Refusal::from(ApiError::asset_already_exists("ja existe")).outcome,
+            "refused_duplicate"
+        );
+        let invalid = Refusal::from(ApiError::validation("Quantidade invalida."));
+        assert_eq!(invalid.outcome, "refused_invalid");
+        assert_eq!(
+            invalid.message,
+            "O Prumo recusou o pedido: Quantidade invalida."
+        );
+        assert_eq!(
+            Refusal::from(ApiError::quote_provider_unavailable()).outcome,
+            "failed"
+        );
+        assert_eq!(Refusal::from(ApiError::internal()).outcome, "failed");
     }
 
     #[test]

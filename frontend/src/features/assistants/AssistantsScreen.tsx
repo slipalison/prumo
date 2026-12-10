@@ -17,7 +17,7 @@ import "./assistants.css";
  */
 
 const ABOUT =
-  "MCP (Model Context Protocol) é o padrão que deixa um assistente de IA usar ferramentas de outro app. Conectado, o assistente lê os seus ativos seguidos e responde o questionário deles, sempre com o seu login do Cloudflare. Ele nunca vê quantidades, valores nem proventos.";
+  "MCP (Model Context Protocol) é o padrão que deixa um assistente de IA usar ferramentas de outro app. Conectado, o assistente lê a sua carteira com valores, busca ativos, usa o Rastreador e responde o questionário; também pode seguir ativos, adicioná-los a uma carteira e escolher o teto. Tudo passa pelo seu login do Cloudflare, e toda mudança fica marcada e se desfaz.";
 
 function Disconnect() {
   return (

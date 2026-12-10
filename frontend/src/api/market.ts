@@ -98,13 +98,17 @@ export function useFollows() {
   });
 }
 
-/** Seguir ou deixar de seguir: a lista, a página do ativo e a tabela se refazem. */
+/**
+ * Seguir ou deixar de seguir: a lista, a página do ativo e a tabela se refazem,
+ * e as mudanças do assistente (seguir de novo o que ele deixou de seguir tira o
+ * Desfazer dele da faixa).
+ */
 export function useFollowToggle() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ symbol, follow }: { symbol: string; follow: boolean }) =>
       follow ? marketApi.follow(symbol) : marketApi.unfollow(symbol),
-    onSuccess: () => client.invalidateQueries({ queryKey: marketKeys.all }),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: marketKeys.all }), client.invalidateQueries({ queryKey: ["assistants"] })]),
   });
 }
 

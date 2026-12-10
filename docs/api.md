@@ -6775,7 +6775,8 @@ carteira: `409 asset_in_portfolio`.
 { "undone": 6, "skipped": 0, "batch_id": "…" | null }`. Cada mudança volta ao
 `before` num lote novo (`action: "undo"`, `origin: "app"`), de estudo ou de
 carteira (a nota do aporte muda junto). Desfazer um lote de `undo` é o
-"Refazer". No lote, a pergunta cuja resposta já mudou de novo depois fica como
+"Refazer". No lote, a pergunta cuja resposta já mudou de novo depois, ou que um
+lote mais novo do assistente (ainda não desfeito) respondeu de novo, fica como
 está (`skipped`); com `event_id`, isso é `409 answer_changed`. Evento ou lote de
 outra pessoa, ou inexistente: `404`. Ativo de carteira que já foi apagado:
 `skipped`.
@@ -6824,15 +6825,15 @@ O servidor MCP e as ferramentas estão em [mcp.md](mcp.md). Aqui, o que a tela
 `{ "blocked": true | false }` → `200` com o cliente. Bloqueado, só ele passa a
 ser recusado. Cliente que nunca entrou: `404`.
 
-### `GET /api/v1/assistants/activity?period=7d|30d|all&view=answers|access`
+### `GET /api/v1/assistants/activity?period=7d|30d|all&view=answers|access|changes`
 
 ```json
 {
   "period": "7d", "view": "answers",
   "counts": {
-    "7d":  { "answers": 14, "assets": 3, "accesses": 40 },
-    "30d": { "answers": 40, "assets": 8, "accesses": 120 },
-    "all": { "answers": 52, "assets": 9, "accesses": 160 }
+    "7d":  { "answers": 14, "assets": 3, "accesses": 40, "changes": 2 },
+    "30d": { "answers": 40, "assets": 8, "accesses": 120, "changes": 5 },
+    "all": { "answers": 52, "assets": 9, "accesses": 160, "changes": 7 }
   },
   "batches": [{
     "batch_id": "…", "at": "…", "client_name": "Claude",
@@ -6840,17 +6841,22 @@ ser recusado. Cliente que nunca entrou: `404`.
     "undone": false, "undo_batch_id": null,
     "events": [ { "…": "eventos no formato de cima" } ]
   }],
-  "accesses": []
+  "accesses": [],
+  "changes": []
 }
 ```
 
 - Padrão: `period=7d`, `view=answers`. `counts` traz os três períodos de uma vez
   (os chips com contagem). `answers` conta respostas gravadas via MCP; `assets`,
   os ativos delas; `accesses`, as chamadas de ferramenta (guardadas por
-  `access_log_days` dias; as respostas, para sempre).
+  `access_log_days` dias; as respostas e as ações, para sempre); `changes`, as
+  ações de assistente (seguir, deixar de seguir, adicionar, teto).
 - `view=answers`: `batches`, os lotes do assistente do período, do mais novo
-  (até 100), e `accesses` vazio.
-- `view=access`: `accesses`, do mais novo (até 200), e `batches` vazio:
+  (até 100); `accesses` e `changes` vazios.
+- `view=changes`: `changes`, as ações do período, da mais nova (até 100), no
+  formato de `ChangeDto` (abaixo); `batches` e `accesses` vazios.
+- `view=access`: `accesses`, do mais novo (até 200); `batches` e `changes`
+  vazios:
 
   ```json
   { "at": "…", "client_name": "Claude", "tool": "answer_questions",
@@ -6859,9 +6865,74 @@ ser recusado. Cliente que nunca entrou: `404`.
 
   `tool`: o nome da ferramenta MCP. `outcome`: `ok`, `refused_disabled` (acesso
   desligado), `refused_blocked` (cliente bloqueado), `refused_rate_limit`,
-  `refused_not_followed` (ativo fora dos seguidos, da lista de estudo e da
-  carteira), `refused_invalid` (pergunta de outro questionário, símbolo
-  inválido) ou `failed`. `count`: respostas gravadas ou desfeitas.
+  `refused_not_followed` (questionário de ativo fora dos seguidos, da lista de
+  estudo e da carteira), `refused_not_found` (fora do universo, carteira ou
+  filtro guardado inexistente), `refused_not_held` (teto de ativo fora da
+  carteira), `refused_ambiguous` (falta dizer a carteira), `refused_duplicate`
+  (já na carteira), `refused_limit` (seguidos ou lista de estudo cheios),
+  `refused_out_of_scope` (renda fixa por valor e Tesouro), `refused_invalid`
+  (argumento ou regra da tela) ou `failed`. `count`: respostas ou ações
+  gravadas ou desfeitas.
+
+### `ChangeDto`: uma ação de assistente
+
+```json
+{
+  "id": "…", "at": "2026-12-10T12:00:00Z", "client_name": "Claude",
+  "action": "set_ceiling", "market": "b3", "symbol": "FORT3",
+  "asset_class": "br_stocks",
+  "portfolio": { "id": "…", "name": "Carteira" },
+  "before": { "method": "manual", "value": 12.0 },
+  "after": { "method": "graham", "value": null },
+  "undone": null, "can_undo": true, "blocked": null
+}
+```
+
+- `action`: `follow`, `unfollow`, `add_asset` ou `set_ceiling`. `market`: `b3`
+  ou `us`. `client_name`: `null` → a tela diz "assistente via MCP".
+- `asset_class`: nos EUA, a classe da lista de estudo; na adição e no teto, a
+  do ativo; `null` no seguir da B3.
+- `portfolio`: a carteira da adição e do teto; `null` no seguir e no deixar de
+  seguir, e se a carteira foi apagada.
+- `before`: só no teto, `{ "method": "none" | "manual" | "bazin" | "graham" |
+  "combined" | "nav" | "fund_yield", "value": número | null }` (`value` só no
+  `manual`). `after`: no teto, o mesmo formato; na adição, o saldo inicial em
+  texto decimal e o teto,
+  `{ "quantity": "10", "average_price": "9.5" | null, "ceiling": teto | null }`;
+  `null` no seguir e no deixar de seguir.
+- `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
+  pelo próprio assistente).
+- `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia
+  agora; `blocked` diz por quê (só na não desfeita): `has_records` (o ativo
+  adicionado já tem lançamento além do saldo inicial, aporte ou provento),
+  `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
+  de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
+  a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
+  saldo inicial; ou uma ação mais nova do assistente, ainda não desfeita,
+  mexeu no mesmo papel ou no mesmo ativo) ou
+  `limit` (voltar a seguir passaria do limite). As regras estão em
+  [mcp.md](mcp.md#desfazer).
+
+### `GET /api/v1/assistants/changes?market=b3|us&symbol=FORT3`
+
+As ações de assistente num ativo, da mais nova (até 20), para a Página do
+ativo: uma lista de `ChangeDto`. `market` fora de `b3`/`us`, ou símbolo vazio
+ou com mais de 20 caracteres: `422`.
+
+### `POST /api/v1/assistants/changes/{id}/undo`
+
+Desfaz pela tela uma ação de assistente (origem `app`), se a regra deixa →
+`200`:
+
+```json
+{ "undone": false, "reason": "changed_later", "change": { "…": "ChangeDto" } }
+```
+
+`reason`: `null` (desfeita agora), `has_records`, `changed_later`, `limit` ou
+`already_undone`. `change` é a ação como ficou. Ação de outra pessoa ou
+inexistente: `404`. Uma transação só: confere a regra com o que a ação mudou
+travado, volta e marca desfeita; pulada, nada muda. O desfazer de uma adição
+tira também o saldo inicial que ela gravou.
 
 ## Ganhar de um índice
 

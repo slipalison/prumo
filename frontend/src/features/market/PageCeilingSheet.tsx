@@ -51,6 +51,8 @@ export function PageCeilingSheet({ refs, open, onClose }: Readonly<PageCeilingSh
           void client.invalidateQueries({ queryKey: analysisKeys.all });
           void client.invalidateQueries({ queryKey: ceilingKeys.all });
           void client.invalidateQueries({ queryKey: priceReferencesKeys.all });
+          // O teto trocado aqui deixa de ser o do assistente: o rastro "Escolhido via MCP" sai.
+          void client.invalidateQueries({ queryKey: ["assistants"] });
           toast({ tone: "success", message: draft.kind === "none" ? `Teto de ${refs.symbol} removido.` : `Teto de ${refs.symbol} atualizado.` });
           onClose();
         },

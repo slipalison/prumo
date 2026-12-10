@@ -14,9 +14,21 @@ export function assistantsSummary(settings: AssistantsSettings, week: ActivityCo
   if (settings.clients.length === 0) return "O acesso está ligado; nenhum assistente entrou ainda.";
   const names = [...new Set(settings.clients.map(clientName))];
   const who = settings.clients.length === 1 ? `1 assistente já entrou (${names.join(" e ")})` : `${settings.clients.length} assistentes já entraram (${joinNames(names)})`;
+  return `${who}; ${recentText(week)}.`;
+}
+
+/** "5 respostas e 3 mudanças via MCP nos últimos 7 dias", só com as partes que existem. */
+function recentText(week: ActivityCount | null): string {
   const answers = week?.answers ?? 0;
-  const recent = answers === 0 ? "nenhuma resposta via MCP nos últimos 7 dias" : `${answers} ${plural(answers, ["resposta", "respostas"])} via MCP nos últimos 7 dias`;
-  return `${who}; ${recent}.`;
+  // Servidor de antes das mudanças: a conta não vem, e vale zero.
+  const changes = week?.changes ?? 0;
+  const tail = "via MCP nos últimos 7 dias";
+  if (answers === 0 && changes === 0) return `nenhuma resposta nem mudança ${tail}`;
+  const parts = [
+    answers > 0 ? `${answers} ${plural(answers, ["resposta", "respostas"])}` : null,
+    changes > 0 ? `${changes} ${plural(changes, ["mudança", "mudanças"])}` : null,
+  ].filter((part): part is string => part !== null);
+  return `${parts.join(" e ")} ${tail}`;
 }
 
 /** "Claude, ChatGPT e Codex". */
@@ -47,7 +59,16 @@ export function accessLine(access: AssistantsSettings["access"]): string {
 }
 
 export const ADDRESS_HINT = "Cole este endereço no seu assistente. Ele vai pedir o seu login do Cloudflare (o mesmo e-mail do Prumo).";
-export const TURN_ON_HINT = "Ligue o acesso para o assistente conseguir entrar.";
+/**
+ * O que ligar abre, colado ao botão de ligar (é o consentimento: lido antes do
+ * toque, e ouvido pelo `aria-describedby`). Sem diálogo de confirmação.
+ */
+export const ACCESS_SCOPE_OFF =
+  "Ligue o acesso para o assistente conseguir entrar. Ligado, ele lê a sua carteira com valores (quantidades, preço médio, aportes, proventos recebidos e impostos) e pode seguir ativos, adicioná-los a uma carteira e escolher o teto. Cada mudança fica marcada via MCP, com Desfazer aqui. O que ele ler vai para a empresa que oferece o assistente.";
+
+/** O mesmo, com o acesso ligado: onde ver e desfazer cada mudança. */
+export const ACCESS_SCOPE_ON =
+  "O assistente lê a sua carteira com valores e pode seguir ativos, adicioná-los a uma carteira e escolher o teto. Cada mudança aparece em Atividade › Mudanças, com Desfazer.";
 export const NO_CLIENTS = "Nenhum assistente entrou ainda. Escolha o seu em Como conectar e siga os passos.";
 export const CLIENT_NAME_INFO = "O nome é o que o próprio assistente informou ao se conectar.";
 
@@ -61,36 +82,70 @@ export function serverOffSteps(missing: readonly string[]): string[] {
   ];
 }
 
-/** O que o assistente pode e não pode fazer (D3.5, com a decisão do dono: ele também responde quem está na carteira). */
-export const CAN = [
-  "Listar os ativos que você segue na B3 e os da sua lista de estudo dos EUA, dizendo quais estão na carteira e quantas perguntas faltam em cada um.",
-  "Ler a ficha pública de um desses ativos: nome, classe, setor, preço de fechamento e os indicadores do rastreador.",
-  "Ler o questionário de um ativo seguido ou da carteira: as suas perguntas, a sua resposta e a do dado público, com a evidência.",
-  "Responder Sim, Não ou limpar uma pergunta de um ativo seguido ou da carteira. A resposta grava na hora, marcada via MCP com data, hora e o nome do assistente, e você pode desfazer. Na carteira, ela muda a nota do aporte.",
-  "Desfazer o lote mais novo que um assistente gravou.",
+/** O que o assistente lê (MCP 2: a carteira com valores, a busca e o Rastreador). */
+export const CAN_READ = [
+  "A sua carteira com valores: cada posição com quantidade, preço médio, valor de hoje, peso na carteira e na classe, ganho, nota e teto.",
+  "Os aportes, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
+  "Os seus seguidos, a sua lista de estudo e o questionário deles e dos ativos da carteira, com a sua resposta e a do dado público.",
+  "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
+] as const;
+
+/** Antes da lista do que ele muda: toda mudança grava na hora, marcada, e se desfaz. */
+export const CAN_CHANGE_LEAD =
+  "Cada mudança grava na hora, marcada via MCP com data, hora e o nome do assistente. Você desfaz em Atividade › Mudanças ou na página do ativo, desde que nada tenha mudado depois.";
+
+export const CAN_CHANGE = [
+  "Responder Sim, Não ou limpar perguntas do questionário. Num ativo da carteira, a resposta muda a nota do aporte.",
+  "Seguir e deixar de seguir ativos da B3; pôr e tirar ativos dos EUA da lista de estudo.",
+  "Adicionar um ativo a uma carteira, com a quantidade e o preço médio que você já tem.",
+  "Escolher o teto de um ativo da carteira: sem teto, um valor seu ou um método (Bazin, Graham, VP, Rendimento).",
+  "Desfazer a mudança mais nova que um assistente fez, seja resposta ou ação.",
 ] as const;
 
 export const CANNOT = [
-  "Ver quantidades, preço médio, valores, aportes, proventos recebidos ou impostos.",
+  "Registrar compras, vendas, aportes ou proventos.",
+  "Tirar um ativo da carteira. A exceção é desfazer um ativo que um assistente adicionou e que ainda não tem lançamento.",
+  "Adicionar renda fixa ou Tesouro: esses entram só pelo app.",
+  "Mudar dados de impostos.",
   "Criar, mudar ou apagar perguntas do questionário.",
-  "Seguir, deixar de seguir, adicionar à carteira ou escolher teto.",
-  "Apagar o histórico das respostas.",
+  "Apagar o histórico das respostas e das mudanças.",
+  "Ver CPF, documentos, e-mail ou número de conta da corretora.",
 ] as const;
 
 /** O rodapé do "pode e não pode", com o limite que vem do servidor. */
 export function canFooter(perMinute: number): string {
-  return `O que o assistente lê vai para a empresa que o oferece (Anthropic, OpenAI, Microsoft, Google…), pelas regras de cada uma. O Prumo aceita até ${perMinute} gravações de respostas por minuto, somando todos os assistentes.`;
+  return `O que o assistente lê, inclusive os valores da carteira, vai para a empresa que o oferece (Anthropic, OpenAI, Microsoft, Google…), pelas regras de cada uma. O Prumo aceita até ${perMinute} gravações por minuto, somando respostas e mudanças de todos os assistentes.`;
 }
 
 const PERIOD_PHRASE: Record<ActivityPeriod, string> = { "7d": "nos últimos 7 dias", "30d": "nos últimos 30 dias", all: "desde o começo" };
 
 export const PERIOD_LABEL: Record<ActivityPeriod, string> = { "7d": "7 dias", "30d": "30 dias", all: "Tudo" };
 
+/** O nome de cada visão da atividade, na ordem do seletor. */
+export const VIEW_LABEL: Record<ActivityView, string> = { answers: "Respostas", changes: "Mudanças", access: "Todos os acessos" };
+
+/** A conta de uma visão no período. */
+export function viewCount(count: ActivityCount, view: ActivityView): number {
+  if (view === "access") return count.accesses;
+  // Servidor de antes das mudanças: a conta não vem, e vale zero.
+  return view === "changes" ? (count.changes ?? 0) : count.answers;
+}
+
+/** A opção do seletor com a conta do período ("Mudanças · 3"); sem o dado ainda, só o nome. */
+export function viewOption(view: ActivityView, count: number | null): string {
+  return count === null ? VIEW_LABEL[view] : `${VIEW_LABEL[view]} · ${count}`;
+}
+
 /** O título-conclusão da atividade (D3.7), pela visão escolhida. */
 export function activityTitle(count: ActivityCount, period: ActivityPeriod, view: ActivityView): string {
   if (view === "access") {
     if (count.accesses === 0) return `Nenhum acesso de assistente ${PERIOD_PHRASE[period]}`;
     return `${count.accesses} ${plural(count.accesses, ["acesso", "acessos"])} de assistentes ${PERIOD_PHRASE[period]}`;
+  }
+  if (view === "changes") {
+    const changes = viewCount(count, "changes");
+    if (changes === 0) return `Nenhuma mudança via MCP ${PERIOD_PHRASE[period]}`;
+    return `${changes} ${plural(changes, ["mudança", "mudanças"])} via MCP ${PERIOD_PHRASE[period]}`;
   }
   if (count.answers === 0) return `Nenhuma resposta via MCP ${PERIOD_PHRASE[period]}`;
   const assets = `${count.assets} ${plural(count.assets, ["ativo", "ativos"])}`;
@@ -99,58 +154,109 @@ export function activityTitle(count: ActivityCount, period: ActivityPeriod, view
 
 /** O subtítulo: por quanto tempo cada coisa fica guardada. */
 export function retentionText(days: number): string {
-  return `Os acessos ficam guardados por ${days} dias; as respostas, para sempre.`;
+  return `Os acessos ficam guardados por ${days} dias; as respostas e as mudanças, para sempre.`;
 }
 
-/** O chip do período com a conta da visão: "7 dias · 14". */
-export function periodChip(period: ActivityPeriod, count: ActivityCount, view: ActivityView): string {
-  return `${PERIOD_LABEL[period]} · ${view === "access" ? count.accesses : count.answers}`;
+/** O chip do período com a conta da visão: "7 dias · 14"; sem o dado ainda, só o período. */
+export function periodChip(period: ActivityPeriod, count: ActivityCount | null, view: ActivityView): string {
+  return count === null ? PERIOD_LABEL[period] : `${PERIOD_LABEL[period]} · ${viewCount(count, view)}`;
 }
 
-export const NO_ACTIVITY = "Nenhum acesso de assistente ainda.";
+/** O vazio de cada visão: o título já diz "Nenhuma…"; aqui, o que vem. */
+export const EMPTY_ANSWERS = "Quando um assistente responder o questionário, o lote aparece aqui, com Desfazer.";
+export const EMPTY_CHANGES = "Quando um assistente seguir um ativo, adicioná-lo a uma carteira ou escolher um teto, a mudança aparece aqui, com Desfazer.";
+export const EMPTY_ACCESS = "Quando um assistente usar o Prumo, cada pedido aparece aqui, aceito ou recusado.";
+
+type ToolContext = {
+  /** " de FORT3", ou nada sem símbolo. */
+  of: string;
+  /** O símbolo, ou "um ativo". */
+  s: string;
+  symbol: string | null;
+  count: number | null;
+  us: boolean;
+};
+
+/** O pedido aceito (no passado) e o recusado ou que falhou (como pedido). */
+type ToolPhrase = { done: (c: ToolContext) => string; asked: (c: ToolContext) => string };
+
+const fixed = (done: string, asked: string): ToolPhrase => ({ done: () => done, asked: () => asked });
+
+/** As ferramentas do MCP (docs/mcp.md § Ferramentas; o nome é código, em inglês). */
+const TOOL_TEXT: Record<string, ToolPhrase> = {
+  list_followed_assets: fixed("Listou os seus ativos", "Pediu para listar os seus ativos"),
+  get_asset_profile: { done: (c) => `Leu a ficha${c.of}`, asked: (c) => `Pediu para ler a ficha${c.of}` },
+  get_questionnaire: { done: (c) => `Leu o questionário${c.of}`, asked: (c) => `Pediu para ler o questionário${c.of}` },
+  answer_questions: {
+    done: (c) => `Respondeu ${c.count ?? 0} ${plural(c.count ?? 0, ["pergunta", "perguntas"])}${c.of}`,
+    asked: (c) => `Pediu para responder perguntas${c.of}`,
+  },
+  undo_last_batch: {
+    done: (c) => (c.count !== null && c.count >= 1 ? `Desfez ${c.count} ${plural(c.count, ["resposta", "respostas"])}${c.of}` : `Desfez a mudança mais nova${c.of}`),
+    asked: () => "Pediu para desfazer a mudança mais nova",
+  },
+  get_portfolio: fixed("Leu a carteira", "Pediu para ler a carteira"),
+  list_contributions: fixed("Leu os aportes", "Pediu para ler os aportes"),
+  get_income: { done: (c) => (c.symbol ? `Leu os proventos de ${c.symbol}` : "Leu os proventos recebidos"), asked: () => "Pediu para ler os proventos" },
+  get_taxes: fixed("Leu os impostos", "Pediu para ler os impostos"),
+  search_assets: fixed("Buscou ativos", "Pediu para buscar ativos"),
+  screen_assets: fixed("Usou o Rastreador", "Pediu para usar o Rastreador"),
+  follow_asset: {
+    done: (c) => (c.us ? `Pôs ${c.s} na lista de estudo` : `Seguiu ${c.s}`),
+    asked: (c) => (c.us ? `Pediu para pôr ${c.s} na lista de estudo` : `Pediu para seguir ${c.s}`),
+  },
+  unfollow_asset: {
+    done: (c) => (c.us ? `Tirou ${c.s} da lista de estudo` : `Deixou de seguir ${c.s}`),
+    asked: (c) => (c.us ? `Pediu para tirar ${c.s} da lista de estudo` : `Pediu para deixar de seguir ${c.s}`),
+  },
+  add_to_portfolio: { done: (c) => `Adicionou ${c.s} a uma carteira`, asked: (c) => `Pediu para adicionar ${c.s} a uma carteira` },
+  set_ceiling: { done: (c) => `Mudou o teto de ${c.s}`, asked: (c) => `Pediu para mudar o teto de ${c.s}` },
+};
 
 /**
- * O que o assistente fez, pela ferramenta (docs/mcp.md § Ferramentas; o nome é
- * código, em inglês). Ferramenta nova que o front ainda não conhece aparece
- * pelo nome, nunca some.
+ * O que o assistente fez, pela ferramenta: o aceito no passado ("Seguiu FORT3"),
+ * o recusado ou que falhou como pedido ("Pediu para seguir FORT3"). Ferramenta
+ * nova que o front ainda não conhece aparece pelo nome, nunca some.
  */
-export function toolText(entry: Pick<AccessEntry, "tool" | "symbol" | "count">): string {
-  const of = entry.symbol ? ` de ${entry.symbol}` : "";
-  const count = entry.count ?? 0;
-  switch (entry.tool) {
-    case "list_followed_assets":
-      return "Listou os seus ativos";
-    case "get_asset_profile":
-      return `Leu a ficha${of}`;
-    case "get_questionnaire":
-      return `Leu o questionário${of}`;
-    case "answer_questions":
-      return `Respondeu ${count} ${plural(count, ["pergunta", "perguntas"])}${of}`;
-    case "undo_last_batch":
-      return `Desfez ${count} ${plural(count, ["resposta", "respostas"])}${of}`;
-    default:
-      return `Usou ${entry.tool}${of}`;
-  }
+export function toolText(entry: Pick<AccessEntry, "tool" | "symbol" | "count" | "market" | "outcome">): string {
+  const context: ToolContext = {
+    of: entry.symbol ? ` de ${entry.symbol}` : "",
+    s: entry.symbol ?? "um ativo",
+    symbol: entry.symbol,
+    count: entry.count,
+    us: entry.market === "us",
+  };
+  const done = entry.outcome === "ok";
+  const phrase = Object.hasOwn(TOOL_TEXT, entry.tool) ? TOOL_TEXT[entry.tool] : undefined;
+  if (phrase) return done ? phrase.done(context) : phrase.asked(context);
+  return done ? `Usou ${entry.tool}${context.of}` : `Pediu ${entry.tool}${context.of}`;
 }
 
-/** O resultado de um acesso: "Feito" ou a recusa com o motivo (a palavra vem sempre, além do ícone). */
-export function outcomeText(entry: Pick<AccessEntry, "outcome" | "symbol">): string {
-  switch (entry.outcome) {
-    case "ok":
-      return "Feito";
-    case "refused_disabled":
-      return "Recusado: acesso desligado";
-    case "refused_blocked":
-      return "Recusado: assistente bloqueado";
-    case "refused_rate_limit":
-      return "Recusado: limite de pedidos";
-    case "refused_not_followed":
-      return entry.symbol ? `Recusado: ${entry.symbol} não é seguido` : "Recusado: ativo não seguido";
-    case "refused_invalid":
-      return "Recusado: pedido inválido";
-    case "failed":
-      return "Falhou";
-  }
+type OutcomeEntry = Pick<AccessEntry, "outcome" | "symbol" | "market">;
+
+/** O motivo de cada recusa que a tela conhece; com o símbolo quando ele ajuda. */
+const OUTCOME_TEXT: Record<string, (entry: OutcomeEntry) => string> = {
+  ok: () => "Feito",
+  refused_disabled: () => "Recusado: acesso desligado",
+  refused_blocked: () => "Recusado: assistente bloqueado",
+  refused_rate_limit: () => "Recusado: limite de gravações por minuto",
+  refused_not_followed: (e) => (e.symbol ? `Recusado: ${e.symbol} não é seguido` : "Recusado: ativo não seguido"),
+  refused_not_held: (e) => (e.symbol ? `Recusado: ${e.symbol} não está na carteira` : "Recusado: ativo fora da carteira"),
+  refused_ambiguous: () => "Recusado: faltou dizer qual carteira",
+  refused_not_found: (e) => (e.symbol ? `Recusado: ${e.symbol} não encontrado` : "Recusado: ativo não encontrado"),
+  refused_invalid: () => "Recusado: pedido inválido",
+  // Os nomes que o backend pode criar (mcp2 § 8.4): já traduzidos, para não aparecerem como código.
+  refused_duplicate: (e) => (e.symbol ? `Recusado: ${e.symbol} já está nessa carteira` : "Recusado: o ativo já está nessa carteira"),
+  refused_limit: (e) => (e.market === "us" ? "Recusado: lista de estudo cheia" : "Recusado: seguidos no limite"),
+  refused_out_of_scope: () => "Recusado: esse ativo entra só pelo app",
+  failed: () => "Falhou",
+};
+
+/** O resultado de um acesso: "Feito" ou a recusa com o motivo (a palavra vem sempre, além do ícone); código novo, pelo nome. */
+export function outcomeText(entry: OutcomeEntry): string {
+  const known = Object.hasOwn(OUTCOME_TEXT, entry.outcome) ? OUTCOME_TEXT[entry.outcome] : undefined;
+  if (known) return known(entry);
+  return entry.outcome.startsWith("refused_") ? `Recusado (código ${entry.outcome})` : `Resultado: ${entry.outcome}`;
 }
 
 /** Como desconectar (D3.7), aberto no fim da página. */

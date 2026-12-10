@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSetAssistantBlocked, useSetAssistantsAccess } from "../../api/assistants";
 import type { AssistantClient, AssistantsSettings } from "../../api/assistantsTypes";
 import { errorMessage } from "../../api/client";
@@ -8,11 +8,14 @@ import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
+import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { copyText } from "../../lib/clipboard";
 import { cx } from "../../lib/cx";
 import { day } from "../answers/answersStory";
 import {
+  ACCESS_SCOPE_OFF,
+  ACCESS_SCOPE_ON,
   accessLine,
   ADDRESS_HINT,
   CLIENT_NAME_INFO,
@@ -20,7 +23,6 @@ import {
   lastUseText,
   NO_CLIENTS,
   serverOffSteps,
-  TURN_ON_HINT,
   TURNED_OFF_NOW,
   UNKNOWN_CLIENT_NOTE,
 } from "./assistantsStory";
@@ -108,10 +110,17 @@ function ServerOff({ missing }: Readonly<{ missing: readonly string[] }>) {
   );
 }
 
-type StateRowProps = { settings: AssistantsSettings; turnedOff: boolean; onToggle: (on: boolean) => void; pending: boolean };
+type StateRowProps = {
+  settings: AssistantsSettings;
+  turnedOff: boolean;
+  onToggle: (on: boolean) => void;
+  pending: boolean;
+  /** O parágrafo do que ligar abre: vem depois no DOM, e o botão de ligar o tem como descrição. */
+  scopeId: string;
+};
 
 /** "Ligado desde 09/12/2026" com o ponto, ou "Desligado" com o anel; o botão do lado. */
-function StateRow({ settings, turnedOff, onToggle, pending }: Readonly<StateRowProps>) {
+function StateRow({ settings, turnedOff, onToggle, pending, scopeId }: Readonly<StateRowProps>) {
   const on = settings.access.enabled;
   return (
     <div className="mcp-access__row">
@@ -129,7 +138,7 @@ function StateRow({ settings, turnedOff, onToggle, pending }: Readonly<StateRowP
           Desligar o acesso
         </MagneticButton>
       ) : (
-        <MagneticButton loading={pending} onClick={() => onToggle(true)}>
+        <MagneticButton loading={pending} aria-describedby={scopeId} onClick={() => onToggle(true)}>
           Ligar o acesso dos assistentes
         </MagneticButton>
       )}
@@ -142,6 +151,8 @@ export function AccessPanel({ settings }: Readonly<{ settings: AssistantsSetting
   const block = useSetAssistantBlocked();
   const toast = useToast();
   const [turnedOff, setTurnedOff] = useState(false);
+  const scopeId = useId();
+  const [seen] = useState(() => new Set<string>());
   const toggle = (on: boolean) =>
     access.mutate(on, {
       // Desligado, a linha de estado diz "Desligado agora" com o Desfazer, até sair da página (sem aviso com prazo).
@@ -156,8 +167,11 @@ export function AccessPanel({ settings }: Readonly<{ settings: AssistantsSetting
       {!settings.server.enabled && <ServerOff missing={settings.server.missing} />}
       {settings.server.enabled && (
         <>
-          <StateRow settings={settings} turnedOff={turnedOff} onToggle={toggle} pending={access.isPending} />
-          {!settings.access.enabled && <p className="field__hint">{TURN_ON_HINT}</p>}
+          <StateRow settings={settings} turnedOff={turnedOff} onToggle={toggle} pending={access.isPending} scopeId={scopeId} />
+          {/* O consentimento, colado ao botão: corpo de texto, não dica atenuada. */}
+          <p id={scopeId} className="mcp-access__scope">
+            <TermText seen={seen}>{settings.access.enabled ? ACCESS_SCOPE_ON : ACCESS_SCOPE_OFF}</TermText>
+          </p>
           {settings.server.url && (
             <Reveal>
               <Address url={settings.server.url} />

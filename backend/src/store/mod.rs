@@ -9,6 +9,7 @@ mod alerts;
 mod allocation;
 mod analysis;
 pub mod answers;
+pub mod assistant_changes;
 pub mod assistants;
 pub mod auto_answers;
 mod b3_import;
@@ -40,12 +41,13 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 use sqlx::postgres::{PgPool, PgPoolOptions};
-use sqlx::{FromRow, Postgres, Transaction as DbTransaction};
+use sqlx::{FromRow, PgConnection, Postgres, Transaction as DbTransaction};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::domain::allocation::{round_cents, Targets};
 use crate::domain::asset_class::{AssetClass, Checklist, Market, UnitKind};
+use crate::domain::assistant_changes::ceiling_value;
 use crate::domain::auto_answers::{rule_for_prompt, AutoRule};
 use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
@@ -68,6 +70,8 @@ pub use alerts::{AchievedObjective, AlertSettings};
 pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
 pub use job_lease::{JobLock, LEASE, RENEW_EVERY};
+
+use assistant_changes::{record_change, CeilingUndo, NewChange};
 pub use performance::{Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
 pub use us_treasury::{AssetCoupon, CouponOutcome, DownloadMark, Purchase, UsTreasuryHolding};
@@ -361,6 +365,29 @@ fn decode_error(what: &str) -> sqlx::Error {
     sqlx::Error::Decode(format!("valor desconhecido no banco: {what}").into())
 }
 
+/// O que pôr papel numa lista da pessoa (os seguidos da B3, a lista de estudo
+/// dos EUA) fez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListAdd {
+    /// Entrou.
+    Added,
+    /// Já estava: não conta no limite (na lista de estudo, a pessoa regrava a
+    /// classe).
+    Kept,
+    /// A lista já está no limite.
+    Full,
+}
+
+/// Trava a pessoa até o fim da transação: quem confere um limite dela e grava
+/// em seguida não corre com outro pedido. `NotFound`: a pessoa não existe.
+pub(crate) async fn lock_user(conn: &mut PgConnection, user: Uuid) -> Result<(), StoreError> {
+    let person: Option<(i32,)> = sqlx::query_as("select 1 from users where id = $1 for update")
+        .bind(user)
+        .fetch_optional(conn)
+        .await?;
+    person.map(|_| ()).ok_or(StoreError::NotFound)
+}
+
 /// A escolha do teto pelas duas colunas (`ceiling_method`, `max_price`); o
 /// banco garante que as duas não coexistem.
 fn ceiling_choice(
@@ -384,6 +411,99 @@ fn ceiling_columns(choice: CeilingChoice) -> (Option<&'static str>, Option<Decim
         CeilingChoice::Method(method) => (Some(method.as_str()), None),
         CeilingChoice::Manual(value) => (None, Some(value)),
     }
+}
+
+/// Edita o ativo já travado (`current`, como estava) pelo pedido: a
+/// quantidade vira ajuste no livro, o instrumento fiscal segue o padrão sem
+/// escolha da pessoa. Devolve o ativo como ficou.
+async fn update_locked(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    current: &Asset,
+    patch: &AssetPatch,
+) -> Result<Asset, StoreError> {
+    let id = current.id;
+    if let Some(quantity) = patch.quantity {
+        if ledger::adjust_to(tx, user, portfolio, current, quantity).await? {
+            ledger::rebuild(tx, id).await?;
+        }
+    }
+    // Sem escolha da pessoa, o instrumento fiscal segue o padrão, que
+    // depende da marca da B3 e do nome.
+    let default = Asset {
+        listed_on_b3: patch.listed_on_b3.unwrap_or(current.listed_on_b3),
+        display_name: patch
+            .display_name
+            .clone()
+            .unwrap_or_else(|| current.display_name.clone()),
+        ..current.clone()
+    }
+    .tax_instrument_default();
+    let (tax_instrument, tax_instrument_custom) = match patch.tax_instrument {
+        Some(Some(chosen)) => (chosen, chosen != default),
+        Some(None) => (default, false),
+        None if current.tax_instrument_custom => (current.tax_instrument, true),
+        None => (default, false),
+    };
+    let (ceiling_method, ceiling_value) = ceiling_columns(patch.ceiling.unwrap_or_default());
+    let row: AssetRow = sqlx::query_as(concat!(
+        "update assets set
+            display_name = coalesce($3, display_name),
+            manual_price = case when $4 then $5 else manual_price end,
+            score_override = case when $6 then $7 else score_override end,
+            listed_on_b3 = coalesce($8, listed_on_b3),
+            max_price = case when $9 then $10 else max_price end,
+            ceiling_method = case when $9 then $13 else ceiling_method end,
+            tax_instrument = $11,
+            tax_instrument_custom = $12,
+            checklist_choice = case when $14 then $15 else checklist_choice end,
+            updated_at = now()
+         where portfolio_id = $1 and id = $2
+         returning ",
+        asset_columns!(),
+        ""
+    ))
+    .bind(portfolio.as_uuid())
+    .bind(id)
+    .bind(&patch.display_name)
+    .bind(patch.manual_price.is_some())
+    .bind(patch.manual_price.flatten())
+    .bind(patch.score_override.is_some())
+    .bind(patch.score_override.flatten().map(i16::from))
+    .bind(patch.listed_on_b3)
+    .bind(patch.ceiling.is_some())
+    .bind(ceiling_value)
+    .bind(tax_instrument.as_str())
+    .bind(tax_instrument_custom)
+    .bind(ceiling_method)
+    .bind(patch.checklist_choice.is_some())
+    .bind(
+        patch
+            .checklist_choice
+            .flatten()
+            .map(|choice| choice.code(current.asset_class)),
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(Asset::try_from(row)?)
+}
+
+/// Apaga o ativo da carteira na transação; as respostas do questionário dele
+/// voltam para as de estudo do símbolo. `false`: não existia.
+async fn delete_asset_in(
+    tx: &mut DbTransaction<'_, Postgres>,
+    portfolio: PortfolioId,
+    id: Uuid,
+    at: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    answers::return_to_study(tx, portfolio.as_uuid(), id, at).await?;
+    let done = sqlx::query("delete from assets where portfolio_id = $1 and id = $2")
+        .bind(portfolio.as_uuid())
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 impl TryFrom<AssetRow> for Asset {
@@ -665,7 +785,7 @@ impl Store {
         portfolio: PortfolioId,
         new: &NewAsset,
     ) -> Result<Asset, StoreError> {
-        self.insert_asset_with_opening(user, portfolio, new, OpeningCost::Unknown)
+        self.insert_asset_with_opening(user, portfolio, new, OpeningCost::Unknown, None)
             .await
     }
 
@@ -682,85 +802,60 @@ impl Store {
         let Some(current) = ledger::lock_asset(&mut tx, portfolio, id).await? else {
             return Ok(None);
         };
-        if let Some(quantity) = patch.quantity {
-            if ledger::adjust_to(&mut tx, user, portfolio, &current, quantity).await? {
-                ledger::rebuild(&mut tx, id).await?;
-            }
-        }
-        // Sem escolha da pessoa, o instrumento fiscal segue o padrão, que
-        // depende da marca da B3 e do nome.
-        let default = Asset {
-            listed_on_b3: patch.listed_on_b3.unwrap_or(current.listed_on_b3),
-            display_name: patch
-                .display_name
-                .clone()
-                .unwrap_or_else(|| current.display_name.clone()),
-            ..current.clone()
-        }
-        .tax_instrument_default();
-        let (tax_instrument, tax_instrument_custom) = match patch.tax_instrument {
-            Some(Some(chosen)) => (chosen, chosen != default),
-            Some(None) => (default, false),
-            None if current.tax_instrument_custom => (current.tax_instrument, true),
-            None => (default, false),
-        };
-        let (ceiling_method, ceiling_value) = ceiling_columns(patch.ceiling.unwrap_or_default());
-        let row: AssetRow = sqlx::query_as(concat!(
-            "update assets set
-                display_name = coalesce($3, display_name),
-                manual_price = case when $4 then $5 else manual_price end,
-                score_override = case when $6 then $7 else score_override end,
-                listed_on_b3 = coalesce($8, listed_on_b3),
-                max_price = case when $9 then $10 else max_price end,
-                ceiling_method = case when $9 then $13 else ceiling_method end,
-                tax_instrument = $11,
-                tax_instrument_custom = $12,
-                checklist_choice = case when $14 then $15 else checklist_choice end,
-                updated_at = now()
-             where portfolio_id = $1 and id = $2
-             returning ",
-            asset_columns!(),
-            ""
-        ))
-        .bind(portfolio.as_uuid())
-        .bind(id)
-        .bind(&patch.display_name)
-        .bind(patch.manual_price.is_some())
-        .bind(patch.manual_price.flatten())
-        .bind(patch.score_override.is_some())
-        .bind(patch.score_override.flatten().map(i16::from))
-        .bind(patch.listed_on_b3)
-        .bind(patch.ceiling.is_some())
-        .bind(ceiling_value)
-        .bind(tax_instrument.as_str())
-        .bind(tax_instrument_custom)
-        .bind(ceiling_method)
-        .bind(patch.checklist_choice.is_some())
-        .bind(
-            patch
-                .checklist_choice
-                .flatten()
-                .map(|choice| choice.code(current.asset_class)),
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let asset = update_locked(&mut tx, user, portfolio, &current, patch).await?;
         tx.commit().await?;
-        Ok(Some(Asset::try_from(row)?))
+        Ok(Some(asset))
+    }
+
+    /// Troca o teto do ativo, lido e trocado com o ativo travado; com a mesma
+    /// escolha, nada se grava. Com mudança, a ação do assistente (`change`)
+    /// entra no histórico na mesma transação, com o antes lido sob a trava.
+    /// Devolve o teto de antes (lido sob a trava) e o ativo como ficou;
+    /// `None`: o ativo não existe.
+    pub async fn set_asset_ceiling(
+        &self,
+        user: Uuid,
+        portfolio: PortfolioId,
+        id: Uuid,
+        choice: CeilingChoice,
+        change: &NewChange<'_>,
+    ) -> Result<Option<(CeilingChoice, Asset)>, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let Some(current) = ledger::lock_asset(&mut tx, portfolio, id).await? else {
+            return Ok(None);
+        };
+        if current.ceiling == choice {
+            return Ok(Some((current.ceiling, current)));
+        }
+        let patch = AssetPatch {
+            ceiling: Some(choice),
+            ..AssetPatch::default()
+        };
+        let asset = update_locked(&mut tx, user, portfolio, &current, &patch).await?;
+        let change = NewChange {
+            asset_class: Some(asset.asset_class),
+            portfolio: Some(portfolio),
+            asset_id: Some(asset.id),
+            before: Some(ceiling_value(current.ceiling)),
+            after: Some(ceiling_value(asset.ceiling)),
+            ceiling: Some(CeilingUndo {
+                before: current.ceiling,
+                after: asset.ceiling,
+            }),
+            ..change.clone()
+        };
+        record_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        Ok(Some((current.ceiling, asset)))
     }
 
     /// Apaga o ativo da carteira; as respostas do questionário dele voltam
     /// para as de estudo do símbolo (`answers::return_to_study`).
     pub async fn delete_asset(&self, portfolio: PortfolioId, id: Uuid) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin().await?;
-        answers::return_to_study(&mut tx, portfolio.as_uuid(), id, OffsetDateTime::now_utc())
-            .await?;
-        let done = sqlx::query("delete from assets where portfolio_id = $1 and id = $2")
-            .bind(portfolio.as_uuid())
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        let done = delete_asset_in(&mut tx, portfolio, id, OffsetDateTime::now_utc()).await?;
         tx.commit().await?;
-        Ok(done.rows_affected() == 1)
+        Ok(done)
     }
 
     /// As respostas dos checklists dos ativos do alcance.

@@ -305,3 +305,71 @@
   color: var(--text);
   font-weight: 650;
 }
+
+/* ---- MCP 2: o que ligar abre, o que muda e as mudanças ---- */
+
+/* O que ligar abre: corpo, não dica atenuada. É o consentimento, lido antes do
+   toque; a linha curta (até ~72 caracteres) para ser lida inteira. */
+.mcp-access__scope {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* O parágrafo antes da lista do que o assistente muda: um tom abaixo dos itens. */
+.mcp-can__lead {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+/* A conta dentro da opção do seletor de visão: mesmo tom do nome, peso abaixo,
+   algarismos de largura fixa (a opção não dança quando a conta muda). */
+.mcp-view__count {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A linha da mudança: a forma do lote de respostas (answers.css), com o
+   bloqueio e a confirmação alinhados à frase. */
+.mcp-change:focus-visible {
+  border-radius: var(--r-xs);
+  outline-offset: 2px;
+}
+
+.mcp-change.is-undone .answer-history__changes b {
+  color: var(--text-muted);
+}
+
+.mcp-change__undone {
+  animation: m-enter var(--dur-base) var(--ease-out) backwards;
+}
+
+/* Bloqueado é proteção funcionando: texto atenuado, sem ícone nem vermelho. */
+.mcp-change__blocked {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.mcp-change__confirm {
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+}
+
+.mcp-change__confirm .btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--text-sm);
+}
+
+.mcp-change__confirm .link-btn,
+.mcp-change__blocked .change-blocked__link {
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: inherit;
+}

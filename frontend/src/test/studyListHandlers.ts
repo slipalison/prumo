@@ -120,6 +120,11 @@ export function addStudyEntry(symbol: string, assetClass: StudyClass): void {
   if (!studyEntry(symbol)) state.items = [...state.items, newItem(symbol, assetClass)];
 }
 
+/** Tira o papel da lista (o Desfazer de um "pôr na lista" do assistente). */
+export function removeStudyEntry(symbol: string): void {
+  state.items = state.items.filter((item) => item.symbol !== symbol);
+}
+
 export function failStudyList(on: boolean) {
   state.failing = on;
 }

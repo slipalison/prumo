@@ -24,10 +24,11 @@ use crate::domain::asset_class::{AssetClass, Checklist, Market};
 use crate::domain::auto_answers::AutoRule;
 use crate::domain::fundamentals::us::sec_ticker;
 use crate::error::{ApiError, ApiResult};
+use crate::follows::{self, Follow};
 use crate::sec::views::USD_BRL;
 use crate::store::auto_answers::CachedAnswer;
 use crate::store::market_income::{IncomeMarket, MarketIncome, PaperKind};
-use crate::store::study_list::{StudyAdd, StudyEntry, STUDY_LIST_LIMIT};
+use crate::store::study_list::{StudyEntry, STUDY_LIST_LIMIT};
 use crate::store::us_fundamentals::{UsStored, TICKERS_KEY};
 use crate::study_list::{company_status, etf_status, kinds, StudyStatus};
 
@@ -363,34 +364,29 @@ pub async fn add(
             "A lista de estudo aceita Acoes Internacionais ou REITs.",
         ));
     }
-    match state
-        .store
-        .add_to_study_list(
-            user.id,
-            &symbol,
-            request.asset_class,
-            OffsetDateTime::now_utc(),
-        )
-        .await?
-    {
-        StudyAdd::Full => Err(study_list_full()),
-        added => {
-            let created = matches!(added, StudyAdd::Added);
-            let status = if created {
-                StatusCode::CREATED
-            } else {
-                StatusCode::OK
-            };
-            Ok((
-                status,
-                Json(AddedDto {
-                    symbol,
-                    asset_class: request.asset_class,
-                    created,
-                }),
-            ))
-        }
-    }
+    let now = OffsetDateTime::now_utc();
+    let followed = follows::follow_us(
+        &state.store,
+        user.id,
+        &symbol,
+        request.asset_class,
+        now,
+        None,
+    )
+    .await?;
+    let status = match followed {
+        Follow::Full => return Err(study_list_full()),
+        Follow::Added => StatusCode::CREATED,
+        Follow::Kept => StatusCode::OK,
+    };
+    Ok((
+        status,
+        Json(AddedDto {
+            symbol,
+            asset_class: request.asset_class,
+            created: status == StatusCode::CREATED,
+        }),
+    ))
 }
 
 /// `DELETE /study-list/{symbol}`: tira da lista. O que é de carteira fica.
@@ -400,8 +396,14 @@ pub async fn remove(
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
     let symbol = study_symbol(&raw).ok_or_else(ApiError::not_found)?;
-    state.store.remove_from_study_list(user.id, &symbol).await?;
-    Ok(StatusCode::NO_CONTENT)
+    if follows::unfollow_us(&state.store, user.id, &symbol, None)
+        .await?
+        .is_some()
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found())
+    }
 }
 
 #[cfg(test)]
