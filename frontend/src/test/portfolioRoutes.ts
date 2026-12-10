@@ -31,6 +31,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/assets/{symbol}",
   "/market/assets/{symbol}/fundamentals",
   "/market/us/{symbol}",
+  "/market/assets/{symbol}/profile",
+  "/market/us/{symbol}/profile",
   "/market/follows",
   "/market/follows/{symbol}",
   "/market/screens",
@@ -51,9 +53,9 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje, o cadastro da Página do ativo.
+ * entrarem na lista de cima. Hoje, nenhuma.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = ["/market/assets/{symbol}/profile", "/market/us/{symbol}/profile"];
+export const PENDING_PERSON_ROUTES: readonly string[] = [];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -63,6 +65,8 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/portfolio/day-reference"],
   ["GET", "/assets/{id}/references"],
   ["GET", "/assets/{id}/us-treasury"],
+  ["GET", "/market/assets/{symbol}/references"],
+  ["GET", "/market/us/{symbol}/references"],
   ["GET", "/contributions"],
   ["GET", "/transactions"],
   ["GET", "/income"],
@@ -120,13 +124,9 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
- * não tem (as referências de preço da Página do ativo: o teto vem da carteira
- * do prefixo, e em "Todas" vem nulo). Mesma regra das pendentes da pessoa.
+ * não tem. Mesma regra das pendentes da pessoa. Hoje, nenhuma.
  */
-export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
-  ["GET", "/market/assets/{symbol}/references"],
-  ["GET", "/market/us/{symbol}/references"],
-];
+export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [];
 
 /** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
 function matches(route: string, path: string): boolean {
