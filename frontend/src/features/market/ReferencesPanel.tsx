@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useIsAllScope } from "../../app/portfolioScope";
 import type { MarketRates } from "../../api/ceilingTypes";
 import { errorMessage } from "../../api/client";
@@ -158,19 +158,20 @@ function Note({ children }: Readonly<{ children: ReactNode }>) {
   return <dd className="ref-method__note">{children}</dd>;
 }
 
-/** A conta aberta: cada parte sem quebra por dentro, a quebra cai entre as partes; o link à direita. */
-function MathLine({ parts, action }: Readonly<{ parts: ReactNode[]; action?: ReactNode }>) {
+/** Uma parte da conta: sem quebra por dentro; o espaço depois dela é onde a linha quebra. */
+function MathPart({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <>
+      <span className="ref-math__part">{children}</span>{" "}
+    </>
+  );
+}
+
+/** A conta aberta: as partes (`MathPart`) na ordem fixa da fórmula; o link à direita. */
+function MathLine({ children, action }: Readonly<{ children: ReactNode; action?: ReactNode }>) {
   return (
     <dd className="ref-math">
-      <span className="ref-math__parts">
-        {parts.map((part, index) => (
-          // A conta tem ordem fixa: a posição é a identidade da parte. O
-          // espaço fica fora da parte sem quebra: é ali que a linha quebra.
-          <Fragment key={index}>
-            <span className="ref-math__part">{part}</span>{" "}
-          </Fragment>
-        ))}
-      </span>
+      <span className="ref-math__parts">{children}</span>
       {action}
     </dd>
   );
@@ -204,24 +205,23 @@ function BazinRow({ symbol, bazin, price, fmt, targetName, lead, pointed, onPoin
       {bazin.value !== null && bazin.annual_average !== null && (
         <>
           <MathLine
-            parts={[
-              <>
-                média {yearsText} <b>{fmt.money(bazin.annual_average)}</b>
-              </>,
-              <>
-                <Op>÷</Op> <b>{target}</b> ao ano
-              </>,
-              <>({targetName})</>,
-              <>
-                <Op>=</Op> <b>{fmt.money(bazin.value)}</b>
-              </>,
-            ]}
             action={
               <a className="link-btn" href={SETTINGS_HREF}>
                 Mudar o rendimento-alvo
               </a>
             }
-          />
+          >
+            <MathPart>
+              média {yearsText} <b>{fmt.money(bazin.annual_average)}</b>
+            </MathPart>
+            <MathPart>
+              <Op>÷</Op> <b>{target}</b> ao ano
+            </MathPart>
+            <MathPart>({targetName})</MathPart>
+            <MathPart>
+              <Op>=</Op> <b>{fmt.money(bazin.value)}</b>
+            </MathPart>
+          </MathLine>
           <Note>É o preço em que a média de dividendos renderia {target} ao ano.</Note>
         </>
       )}
@@ -245,19 +245,17 @@ function GrahamRow({ symbol, graham, price, fmt, market, pointed, onPoint }: Rea
       {graham.value === null && <Why>{grahamGapText(graham.gap, ctx)}</Why>}
       {graham.value !== null && graham.eps !== null && graham.bvps !== null && (
         <>
-          <MathLine
-            parts={[
-              <>
-                √(22,5 <Op>×</Op> LPA <b>{fmt.money(graham.eps)}</b>
-              </>,
-              <>
-                <Op>×</Op> VPA <b>{fmt.money(graham.bvps)}</b>)
-              </>,
-              <>
-                <Op>=</Op> <b>{fmt.money(graham.value)}</b>
-              </>,
-            ]}
-          />
+          <MathLine>
+            <MathPart>
+              √(22,5 <Op>×</Op> LPA <b>{fmt.money(graham.eps)}</b>
+            </MathPart>
+            <MathPart>
+              <Op>×</Op> VPA <b>{fmt.money(graham.bvps)}</b>)
+            </MathPart>
+            <MathPart>
+              <Op>=</Op> <b>{fmt.money(graham.value)}</b>
+            </MathPart>
+          </MathLine>
           <Note>{grahamSourceText({ periodEnd: graham.period_end, shares: graham.shares, market, epsBasis })}</Note>
         </>
       )}
@@ -326,19 +324,17 @@ function NavRow({ symbol, fund, price, fmt, pointed, onPoint }: Readonly<FundRow
     >
       {nav.value === null && <Why>{navGapText(nav.gap, { symbol, money: fmt.money, reportDate: nav.as_of })}</Why>}
       {nav.value !== null && nav.net_assets !== null && nav.shares !== null && (
-        <MathLine
-          parts={[
-            <>
-              Patrimônio líquido <b>{fmt.hidden ? fmt.money(0) : `R$ ${countText(nav.net_assets)}`}</b>
-            </>,
-            <>
-              <Op>÷</Op> <b>{countText(nav.shares)}</b> cotas
-            </>,
-            <>
-              <Op>=</Op> <b>{fmt.money(nav.value)}</b> por cota
-            </>,
-          ]}
-        />
+        <MathLine>
+          <MathPart>
+            Patrimônio líquido <b>{fmt.hidden ? fmt.money(0) : `R$ ${countText(nav.net_assets)}`}</b>
+          </MathPart>
+          <MathPart>
+            <Op>÷</Op> <b>{countText(nav.shares)}</b> cotas
+          </MathPart>
+          <MathPart>
+            <Op>=</Op> <b>{fmt.money(nav.value)}</b> por cota
+          </MathPart>
+        </MathLine>
       )}
       {nav.value !== null && <Note>{nav.as_of ? `Informe mensal da CVM de ${dayText(nav.as_of)}. ` : ""}É o preço de P/VP 1.</Note>}
     </MethodRow>
@@ -355,19 +351,17 @@ function FundYieldRow({ symbol, fund, market, price, fmt, pointed, onPoint }: Re
       {found.value === null && <Why>{fundYieldGapText(found.gap, { symbol, money: fmt.money })}</Why>}
       {found.value !== null && found.dividends_12m !== null && target && (
         <>
-          <MathLine
-            parts={[
-              <>
-                Proventos por cota em 12 meses <b>{fmt.money(found.dividends_12m)}</b>
-              </>,
-              <>
-                <Op>÷</Op> {fundTargetName(fund)} <b>{targetText(target.percent)}</b>
-              </>,
-              <>
-                <Op>=</Op> <b>{fmt.money(found.value)}</b>
-              </>,
-            ]}
-          />
+          <MathLine>
+            <MathPart>
+              Proventos por cota em 12 meses <b>{fmt.money(found.dividends_12m)}</b>
+            </MathPart>
+            <MathPart>
+              <Op>÷</Op> {fundTargetName(fund)} <b>{targetText(target.percent)}</b>
+            </MathPart>
+            <MathPart>
+              <Op>=</Op> <b>{fmt.money(found.value)}</b>
+            </MathPart>
+          </MathLine>
           {explain && (
             <dd className="ref-math ref-math--explain">
               <span>{explain}</span>

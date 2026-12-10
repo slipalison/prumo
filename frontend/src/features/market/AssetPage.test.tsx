@@ -150,7 +150,9 @@ describe("A empresa e O fundo", () => {
 
   it("buscando pela primeira vez, e erro com Tentar de novo", async () => {
     renderApp("mercado/ativo/NOVA3");
-    expect(await screen.findByText("Buscando o cadastro de NOVA3 na B3 e na CVM; aparece em alguns segundos.")).toHaveAttribute("role", "status");
+    // `<output>`: o leitor de tela ouve o aviso pelo papel implícito de status.
+    const pending = await screen.findByText("Buscando o cadastro de NOVA3 na B3 e na CVM; aparece em alguns segundos.");
+    expect(screen.getAllByRole("status")).toContain(pending);
   });
 
   it("erro do cadastro: a frase e Tentar de novo, que pede de novo", async () => {
