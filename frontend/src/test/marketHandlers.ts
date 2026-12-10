@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { Criteria, Facet, Indicator, MarketAsset, MarketKind, MarketRow, SavedScreen } from "../api/marketTypes";
 import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
 import { wireCriteria } from "./basketWire";
+import { progressOf } from "./answersFake";
 
 /*
  * O mercado falso (docs/api.md § Mercado): um universo pequeno de ações e FIIs
@@ -260,6 +261,12 @@ export function followSymbols(symbols: string[]) {
   for (const symbol of symbols) state.follows.set(symbol, "2026-11-30T12:00:00Z");
 }
 
+/** O que o mercado falso sabe de um papel: se está no universo (e de que tipo), seguido e na carteira. */
+export function marketSymbolState(symbol: string): { kind: MarketKind | null; followed: boolean; held: boolean } {
+  const found = state.universe.find((r) => r.symbol === symbol);
+  return { kind: found?.kind ?? null, followed: state.follows.has(symbol), held: state.held.has(symbol) };
+}
+
 const KINDS: Record<Criteria["universe"], MarketKind[]> = { stocks: ["stock", "unit"], funds: ["fund"] };
 
 /**
@@ -419,7 +426,9 @@ export const marketHandlers = [
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([symbol, followed_at]) => {
           const found = state.universe.find((r) => r.symbol === symbol);
-          return { symbol, followed_at, asset: found ? asset(found) : null };
+          const assetClass = found?.kind === "fund" ? "br_reits" : "br_stocks";
+          const questionnaire = found ? progressOf("b3", symbol, assetClass, state.held.has(symbol)) : null;
+          return { symbol, followed_at, asset: found ? asset(found) : null, questionnaire };
         }),
     }),
   ),

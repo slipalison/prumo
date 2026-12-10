@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SheetTabPanel, SheetTabs } from "./SheetTabs";
+import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
 type Tab = "a" | "b" | "c";

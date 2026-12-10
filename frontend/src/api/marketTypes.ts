@@ -1,3 +1,4 @@
+import type { QuestionnaireProgress } from "./answersTypes";
 import type { RowCriteria } from "./basketTypes";
 import type { AssetFundamentals, Rates } from "./fundamentalsTypes";
 
@@ -102,7 +103,13 @@ export type MarketAsset = MarketRow & {
   computed_at: string | null;
 };
 
-export type Follow = { symbol: string; followed_at: string; asset: MarketAsset | null };
+export type Follow = {
+  symbol: string;
+  followed_at: string;
+  asset: MarketAsset | null;
+  /** O andamento do questionário; `null` na carteira (lá vale a aba Nota) ou fora da tabela; ausente em servidor de antes. */
+  questionnaire?: QuestionnaireProgress | null;
+};
 
 export type Follows = { follows: Follow[]; computed_at: string | null };
 

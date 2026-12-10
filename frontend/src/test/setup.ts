@@ -13,6 +13,8 @@ import { resetFundamentalsHistory } from "./fundamentalsHistoryHandlers";
 import { resetIcons } from "./iconsHandlers";
 import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
+import { resetAnswers } from "./answersFake";
+import { resetAssistants } from "./assistantsHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
 import { resetStrategies } from "./strategyHandlers";
@@ -56,6 +58,8 @@ afterEach(() => {
   resetStrategies();
   resetTaxDb();
   resetMarket();
+  resetAnswers();
+  resetAssistants();
   resetStudyList();
   resetBasket();
   window.localStorage.clear();

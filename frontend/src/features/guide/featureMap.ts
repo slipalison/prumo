@@ -199,6 +199,22 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         href: "#/planejar/estrategias",
         keywords: ["estratégia", "caminho escolhido", "guardar caminho"],
       },
+      {
+        key: "botoes.responder-seguido",
+        label: "Responder o questionário de um ativo seguido",
+        where: "Mercado › Página do ativo › Seus critérios",
+        description: "Responda Sim ou Não às suas perguntas de um ativo que você segue (ou da lista de estudo dos EUA): grava no toque, com o histórico e o Desfazer; ao adicionar à carteira, as respostas vão junto.",
+        href: "#/mercado/seguidos",
+        keywords: ["estudar", "seguidos", "lista de estudo", "questionário", "responder fora da carteira", "histórico das respostas"],
+      },
+      {
+        key: "botoes.desfazer-assistente",
+        label: "Desfazer respostas do assistente",
+        where: "Mercado › Página do ativo › Seus critérios, a aba Nota e Ajustes › Assistentes de IA",
+        description: "O que o assistente de IA respondeu fica marcado via MCP, com o nome e a hora; um toque desfaz o lote inteiro.",
+        href: "#/ajustes/assistentes",
+        keywords: ["via MCP", "MCP", "assistente de IA", "Claude", "ChatGPT", "desfazer lote", "refazer"],
+      },
     ],
   },
 ];

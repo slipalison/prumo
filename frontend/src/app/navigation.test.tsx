@@ -34,8 +34,8 @@ describe("A arquitetura de informação (NAV_AREAS)", () => {
   it("nenhum nome da navegação é sigla solta ou nome interno", () => {
     const names = NAV_AREAS.flatMap((area) => [area.label, ...area.pages.map((page) => page.label)]);
     for (const name of names) {
-      // "B3" é o nome próprio da bolsa; fora isso, nada de palavra só em maiúsculas.
-      expect(name.replace("B3", "")).not.toMatch(/\b[A-Z]{2,}\b/);
+      // "B3" é o nome próprio da bolsa e "IA" é palavra do dia a dia (como "TV"); fora isso, nada de palavra só em maiúsculas.
+      expect(name.replace("B3", "").replace(/\bde IA$/, "")).not.toMatch(/\b[A-Z]{2,}\b/);
       expect(name).not.toMatch(/[_/]/);
     }
   });
@@ -186,7 +186,7 @@ describe("Navegação em dois níveis", () => {
     renderApp("ajustes");
     expect(await screen.findByRole("heading", { name: GOALS_HEADING })).toBeInTheDocument();
     expect(document.title).toBe("Metas por classe · Ajustes · Prumo");
-    expect(labels(pagesOf("Ajustes"))).toEqual(["Metas por classe", "Critérios", "Regras da análise", "Alertas", "Proventos automáticos"]);
+    expect(labels(pagesOf("Ajustes"))).toEqual(["Metas por classe", "Critérios", "Regras da análise", "Alertas", "Assistentes de IA", "Proventos automáticos"]);
   });
 
   it("trocar de página troca o conteúdo e o endereço, sem sair da área", async () => {

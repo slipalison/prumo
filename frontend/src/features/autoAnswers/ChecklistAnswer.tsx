@@ -18,6 +18,8 @@ type ChecklistAnswerProps = {
   onChange: (value: Answer) => void;
   /** As siglas já marcadas no checklist (uma marca por bloco). */
   seen: Set<string>;
+  /** A resposta salva veio do assistente: a etiqueta "via MCP · Claude" enquanto ela não mudar no rascunho. */
+  origin?: { answer: boolean; label: string };
 };
 
 /**
@@ -32,15 +34,23 @@ type ChecklistAnswerProps = {
  * - **Sem resposta**: o motivo; quando o Prumo não tem como saber, diz que só
  *   a pessoa responde.
  */
-export function ChecklistAnswer({ question, value, auto, changes, onChange, seen }: Readonly<ChecklistAnswerProps>) {
+export function ChecklistAnswer({ question, value, auto, changes, onChange, seen, origin }: Readonly<ChecklistAnswerProps>) {
   const money = useMoney();
   const data = auto?.answer ?? null;
   const mine = typeof value === "boolean";
 
   if (mine) {
     const diverges = data !== null && data !== value;
+    const viaAssistant = origin?.answer === value ? origin.label : null;
     return (
-      <AnswerToggle questionId={question.id} prompt={question.prompt} value={value} onChange={onChange} seen={seen}>
+      <AnswerToggle
+        questionId={question.id}
+        prompt={question.prompt}
+        value={value}
+        onChange={onChange}
+        seen={seen}
+        tag={viaAssistant ? <span className="auto-answer__tag">{viaAssistant}</span> : undefined}
+      >
         {diverges && auto && (
           <p className="auto-answer__line auto-answer__line--diverges">
             <span>

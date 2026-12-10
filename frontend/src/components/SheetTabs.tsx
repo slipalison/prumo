@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import { cx } from "../../lib/cx";
-import { useSlidingMark } from "../../lib/useSlidingMark";
+import { cx } from "../lib/cx";
+import { useSlidingMark } from "../lib/useSlidingMark";
 
 type TabOption<T extends string> = { id: T; label: string };
 

@@ -48,6 +48,8 @@ const FRIENDLY: Partial<Record<string, string>> = {
   taxpayer_in_use: "Esse titular ainda tem carteira. Troque o titular da carteira antes de tirá-lo.",
   taxpayer_name_taken: "Já existe um titular com esse nome. Escolha outro.",
   study_list_full: "A lista de estudo está cheia (100 papéis). Tire um papel da lista para pôr outro.",
+  asset_in_portfolio: "Este ativo está na sua carteira: lá a resposta muda a nota do aporte e se dá na aba Nota.",
+  answer_changed: "Essa resposta mudou de novo depois desta mudança. Desfaça a mais nova primeiro, no histórico.",
   internal: INTERNAL,
   network: NETWORK,
 };

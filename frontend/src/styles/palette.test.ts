@@ -88,6 +88,14 @@ function surface(vars: Map<string, string>, name: string): Rgb {
   return top.rgb.map((c, i) => c * top.alpha + (base[i] ?? 0) * (1 - top.alpha)) as Rgb;
 }
 
+/** Camadas translúcidas pousadas uma sobre a outra, a partir do fundo da página. */
+function stacked(vars: Map<string, string>, layers: readonly string[]): Rgb {
+  return layers.reduce<Rgb>((under, name) => {
+    const top = parseColor(vars.get(name) ?? "");
+    return top.rgb.map((c, i) => c * top.alpha + (under[i] ?? 0) * (1 - top.alpha)) as Rgb;
+  }, color(vars, "--bg"));
+}
+
 /** Onde uma marca ou um campo pousa: a página, o vidro do painel e o painel opaco. */
 const SURFACES = ["--surface", "--surface-strong", "--surface-popover"];
 const CLASSES = ["--c-br_stocks", "--c-br_reits", "--c-intl_stocks", "--c-us_reits", "--c-crypto", "--c-fixed_income", "--c-intl_fixed_income"];
@@ -128,6 +136,27 @@ describe("componentes (3:1, nos dois temas)", () => {
       const ink = color(theme.vars, "--gold-ink");
       for (const stop of ["--gold-1", "--gold", "--gold-2"]) {
         expect(contrast(ink, color(theme.vars, stop)), stop).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
+
+describe("a resposta marcada do Sim e Não (styles/portfolio.css), 4,5:1 nos dois temas", () => {
+  // A pílula escolhida pousa no botão neutro do segmentado (`--surface-raised`),
+  // dentro do trilho afundado, num painel ou numa folha. A tinta vem do CSS de
+  // verdade: com a tinta escura do dourado, o "Sim" escolhido sumia no escuro.
+  const portfolioCss = read("./portfolio.css");
+  const ink = /color:\s*var\((--[\w-]+)\)/.exec(block(portfolioCss, ".answer__pills .answer__pill.is-active"))?.[1] ?? "";
+
+  it("a tinta é um token", () => {
+    expect(ink).toMatch(/^--/);
+  });
+
+  for (const theme of THEMES) {
+    it(`o texto da pílula escolhida sobre o botão, no painel e na folha, no tema ${theme.name}`, () => {
+      for (const base of ["--surface-strong", "--surface-popover"]) {
+        const knob = stacked(theme.vars, [base, "--surface-sunken", "--surface-raised"]);
+        expect(contrast(color(theme.vars, ink), knob), `${ink} sobre o botão em ${base}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }

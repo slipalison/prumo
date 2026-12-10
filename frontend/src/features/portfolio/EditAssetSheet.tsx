@@ -47,11 +47,13 @@ import { assetName } from "../../lib/rating";
 import { answeredCount, answerOrigins, answersDiff, checklistScore, type Answer } from "../../lib/score";
 import { AdoptPreview } from "../autoAnswers/AdoptPreview";
 import { ChecklistAnswer } from "../autoAnswers/ChecklistAnswer";
+import { PortfolioBatchBanner } from "../answers/PortfolioBatchBanner";
+import { mcpOrigins, usePortfolioAnswers } from "../answers/portfolioAnswers";
 import { EtfScoreHow, GuaranteesBand, LayerTitle, QuestionReading } from "../etf/EtfNotes";
 import { etfScoreReading, isEtfKind, layersOf, questionnaireOf, questionsOf } from "../etf/etfQuestionnaire";
 import { QuestionnaireHeader } from "../etf/QuestionnaireHeader";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
-import { SheetTabPanel, SheetTabs } from "./SheetTabs";
+import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
 type EditAssetSheetProps = {
@@ -511,11 +513,15 @@ function ScoreFields({
   // O conjunto das siglas já marcadas no checklist (uma marca por bloco); o `TermText` sabe quem é dono de cada uma entre desenhos.
   const [checklistSeen] = useState(() => new Set<string>());
   const etf = isEtfKind(questionnaire.kind);
+  // As respostas pelo símbolo dizem quais vieram do assistente e trazem o lote mais novo dele.
+  const study = usePortfolioAnswers(asset, hasChecklist);
+  const origins = mcpOrigins(study.data);
   const answer = (q: ChecklistQuestion) => (
     <div key={q.id}>
       <ChecklistAnswer
         question={q}
         seen={checklistSeen}
+        origin={origins[q.id]}
         value={answers[q.id] ?? null}
         auto={asset.auto_answers[q.id]}
         changes={asset.auto_changes.filter((c) => c.question_id === q.id)}
@@ -528,6 +534,7 @@ function ScoreFields({
   return (
     <>
       <QuestionnaireHeader asset={asset} dirty={dirty} />
+      {hasChecklist && <PortfolioBatchBanner target={study.target} data={study.data} dirty={dirty} />}
       {etf && <GuaranteesBand q={questionnaire} />}
       {hasChecklist && (
         <section className="edit-asset__checklist" aria-label="Checklist">
