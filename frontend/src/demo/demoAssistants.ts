@@ -169,6 +169,6 @@ export function seedDemoAssistants(): void {
     { at: ago(6.2), client_name: "ChatGPT", tool: "list_contributions", market: null, symbol: null, outcome: "ok", count: null },
     { at: ago(71.9), client_name: "Claude", tool: "undo_last_batch", market: "b3", symbol: "NOVA3", outcome: "ok", count: null },
   ];
-  setAssistantAccesses(accesses.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)));
+  setAssistantAccesses(accesses.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)));
   applyDemoChanges();
 }

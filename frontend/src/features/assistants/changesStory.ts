@@ -118,7 +118,8 @@ export function changeLine(change: AssistantChange, money: Money): Phrase {
       return { text: us(change) ? "Saiu da sua lista de estudo." : "Saiu dos seus seguidos.", strong: null };
     case "add_asset": {
       const where = change.portfolio ? `Entrou na carteira ${change.portfolio.name}` : "Entrou numa carteira já apagada";
-      return { text: `${where}${klass ? ` (${klass})` : ""}: ${addDetail(change, money)}.`, strong: null };
+      const kind = klass ? ` (${klass})` : "";
+      return { text: `${where}${kind}: ${addDetail(change, money)}.`, strong: null };
     }
     case "set_ceiling": {
       const where = change.portfolio ? `Teto na carteira ${change.portfolio.name}` : "Teto numa carteira já apagada";
