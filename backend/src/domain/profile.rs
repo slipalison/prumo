@@ -184,21 +184,25 @@ pub struct ListingSegment {
     pub source_text: String,
 }
 
-/// O segmento pelo texto da B3 (`market`: "NOVO MERCADO", "NIVEL 2",
-/// "BOVESPA MAIS", "TRADICIONAL"...). Nível 2 do Bovespa Mais antes do
-/// Bovespa Mais, que é prefixo dele.
+/// O segmento pelo texto da B3 (`market`). O GetDetail escreve "NOVO
+/// MERCADO", "BOVESPA NIVEL 1", "BOVESPA NIVEL 2", "BOVESPA MAIS" e "BOLSA"
+/// (o segmento básico, sem regra extra); as siglas e "NIVEL 2" sem o
+/// "BOVESPA" valem também. Nível 2 do Bovespa Mais antes do Bovespa Mais, que
+/// é prefixo dele.
 pub fn listing_segment(source: &str) -> Option<ListingSegment> {
     let source_text = tidy(&fix_mojibake(source))?;
     let key = plain(&source_text);
-    let (code, label): (&'static str, Option<&str>) = match key.as_str() {
+    let level = key.strip_prefix("BOVESPA ").unwrap_or(&key);
+    let (code, label): (&'static str, Option<&str>) = match level {
         "NOVO MERCADO" | "NM" => ("novo_mercado", Some("Novo Mercado")),
         "NIVEL 2" | "N2" => ("level_2", Some("Nível 2")),
         "NIVEL 1" | "N1" => ("level_1", Some("Nível 1")),
-        k if k.starts_with("BOVESPA MAIS") && k.contains('2') => {
+        k if k.starts_with("MAIS") && k.contains('2') => {
             ("bovespa_mais_level_2", Some("Bovespa Mais Nível 2"))
         }
-        k if k.starts_with("BOVESPA MAIS") || k == "MA" => ("bovespa_mais", Some("Bovespa Mais")),
-        "TRADICIONAL" | "BASICO" | "TRADICIONAL BASICO" => ("basic", None),
+        k if k.starts_with("MAIS") || k == "MA" => ("bovespa_mais", Some("Bovespa Mais")),
+        "BOLSA" | "TRADICIONAL" | "BASICO" | "TRADICIONAL BASICO" => ("basic", Some("Tradicional")),
+        "BALCAO ORGANIZADO" | "MB" => ("other", Some("Balcão organizado")),
         _ => ("other", None),
     };
     Some(ListingSegment {
@@ -460,6 +464,10 @@ mod tests {
         );
         assert_eq!(code("NÍVEL 2"), Some(("level_2", "Nível 2".into())));
         assert_eq!(code("Nivel 1"), Some(("level_1", "Nível 1".into())));
+        // Como o GetDetail da B3 escreve de fato.
+        assert_eq!(code("BOVESPA NIVEL 1"), Some(("level_1", "Nível 1".into())));
+        assert_eq!(code("BOVESPA NIVEL 2"), Some(("level_2", "Nível 2".into())));
+        assert_eq!(code("BOLSA"), Some(("basic", "Tradicional".into())));
         assert_eq!(
             code("BOVESPA MAIS NIVEL 2"),
             Some(("bovespa_mais_level_2", "Bovespa Mais Nível 2".into()))
@@ -471,8 +479,9 @@ mod tests {
         assert_eq!(code("TRADICIONAL"), Some(("basic", "Tradicional".into())));
         assert_eq!(
             code("BALCAO ORGANIZADO"),
-            Some(("other", "Balcao Organizado".into()))
+            Some(("other", "Balcão organizado".into()))
         );
+        assert_eq!(code("MERCADO X"), Some(("other", "Mercado X".into())));
         assert_eq!(code(""), None);
     }
 
