@@ -141,6 +141,9 @@ pub struct CreateAssetRequest {
     /// Renda fixa por valor: quanto foi aplicado.
     #[serde(default, deserialize_with = "optional_decimal")]
     pub invested: Option<Decimal>,
+    /// Levar as respostas de estudo do símbolo para o ativo (padrão: não).
+    #[serde(default)]
+    pub bring_study_answers: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -38,6 +38,10 @@ prost = { version = "0.14", default-features = false, features = ["derive", "std
 # Planilha de classificacao setorial da B3 (.xlsx e um zip de XML).
 quick-xml = "0.42"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "http2"] }
+# O servidor MCP em `/mcp` (docs/mcp.md): o SDK oficial, só o lado servidor e o
+# transporte Streamable HTTP. Roda sem sessão (`NeverSessionManager`): são duas
+# réplicas e cada pedido se resolve sozinho.
+rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rust_decimal = { version = "1", features = ["serde-with-float", "maths"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

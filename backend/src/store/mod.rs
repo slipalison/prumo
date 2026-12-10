@@ -8,6 +8,8 @@ pub mod agenda;
 mod alerts;
 mod allocation;
 mod analysis;
+pub mod answers;
+pub mod assistants;
 pub mod auto_answers;
 mod b3_import;
 mod cash;
@@ -745,12 +747,18 @@ impl Store {
         Ok(Some(Asset::try_from(row)?))
     }
 
+    /// Apaga o ativo da carteira; as respostas do questionário dele voltam
+    /// para as de estudo do símbolo (`answers::return_to_study`).
     pub async fn delete_asset(&self, portfolio: PortfolioId, id: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        answers::return_to_study(&mut tx, portfolio.as_uuid(), id, OffsetDateTime::now_utc())
+            .await?;
         let done = sqlx::query("delete from assets where portfolio_id = $1 and id = $2")
             .bind(portfolio.as_uuid())
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(done.rows_affected() == 1)
     }
 
@@ -774,9 +782,10 @@ impl Store {
             .collect())
     }
 
-    /// Grava (`Some`) ou apaga (`None`) respostas. A pergunta tem de ser da
-    /// pessoa e de um dos checklists do questionário do ativo (`checklists`,
-    /// de `domain::questionnaire::checklist_for`).
+    /// Grava (`Some`) ou apaga (`None`) respostas, na tela, num lote do
+    /// histórico. A pergunta tem de ser da pessoa e de um dos checklists do
+    /// questionário do ativo (`checklists`, de
+    /// `domain::questionnaire::checklist_for`).
     pub async fn set_answers(
         &self,
         user: Uuid,
@@ -791,46 +800,23 @@ impl Store {
                 Err(StoreError::Invalid("essa classe nao tem checklist".into()))
             };
         }
-        let allowed: Vec<&str> = checklists.iter().map(|c| c.as_str()).collect();
-        let mut tx = self.pool.begin().await?;
-        for (question_id, answer) in answers {
-            let owned: Option<(Uuid,)> = sqlx::query_as(
-                "select id from checklist_questions where id = $1 and user_id = $2 and checklist = any($3)",
-            )
-            .bind(question_id)
-            .bind(user)
-            .bind(&allowed)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if owned.is_none() {
-                return Err(StoreError::Invalid(format!(
-                    "pergunta {question_id} nao pertence a este checklist"
-                )));
-            }
-            match answer {
-                Some(value) => {
-                    sqlx::query(
-                        "insert into asset_answers (asset_id, question_id, answer) values ($1, $2, $3)
-                         on conflict (asset_id, question_id) do update set answer = excluded.answer",
-                    )
-                    .bind(asset.id)
-                    .bind(question_id)
-                    .bind(value)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                None => {
-                    sqlx::query(
-                        "delete from asset_answers where asset_id = $1 and question_id = $2",
-                    )
-                    .bind(asset.id)
-                    .bind(question_id)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-            }
-        }
-        tx.commit().await?;
+        let requested: Vec<answers::Requested> = answers
+            .iter()
+            .map(|(question_id, answer)| answers::Requested {
+                question_id: *question_id,
+                answer: *answer,
+                note: None,
+            })
+            .collect();
+        self.write_portfolio_answers(
+            user,
+            asset,
+            checklists,
+            &requested,
+            &answers::EventMeta::app(OffsetDateTime::now_utc()),
+            Uuid::new_v4(),
+        )
+        .await?;
         Ok(())
     }
 

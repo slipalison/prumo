@@ -32,6 +32,11 @@ pub struct Identity {
     /// Quando a credencial vence. Uma conexão longa (o stream da carteira)
     /// termina aqui, e a reconexão passa pelo Access de novo.
     pub expires_at: Option<OffsetDateTime>,
+    /// O cliente que o token identifica, quando identifica: `oauth:<id>` (a
+    /// claim `client_id` ou `azp` de um token OAuth) ou `service:<id>` (a
+    /// `common_name` de um token de serviço do Access). O MCP guarda quem
+    /// respondeu por aqui (docs/mcp.md); o site não usa.
+    pub client: Option<String>,
 }
 
 #[async_trait]
@@ -58,6 +63,7 @@ impl Authenticator for DevAuthenticator {
         Ok(Identity {
             email: self.email.clone(),
             expires_at: None,
+            client: None,
         })
     }
 }
@@ -79,6 +85,28 @@ struct Jwk {
 struct AccessClaims {
     email: Option<String>,
     exp: Option<i64>,
+    /// OAuth: o cliente que pediu o token (o Access não documenta mandar; se
+    /// um dia mandar, o MCP passa a separar os clientes).
+    client_id: Option<String>,
+    azp: Option<String>,
+    /// Token de serviço do Access: o Client ID dele.
+    common_name: Option<String>,
+}
+
+impl AccessClaims {
+    /// A chave do cliente que o token identifica (ver [`Identity::client`]).
+    fn client(&self) -> Option<String> {
+        let clean = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.len() <= 150 && !v.chars().any(char::is_control))
+                .map(str::to_owned)
+        };
+        clean(&self.client_id)
+            .or_else(|| clean(&self.azp))
+            .map(|id| format!("oauth:{id}"))
+            .or_else(|| clean(&self.common_name).map(|id| format!("service:{id}")))
+    }
 }
 
 #[derive(Default)]
@@ -94,6 +122,10 @@ pub struct AccessAuthenticator {
     http: reqwest::Client,
     cache: RwLock<KeyCache>,
     fetching: Mutex<()>,
+    /// Só o cabeçalho, sem o cookie: o `/mcp` não é aberto por navegador, e
+    /// sem cookie um site de fora não chama a ferramenta com a sessão de
+    /// quem está logado no Prumo.
+    header_only: bool,
 }
 
 impl AccessAuthenticator {
@@ -122,7 +154,15 @@ impl AccessAuthenticator {
             http,
             cache: RwLock::new(KeyCache::default()),
             fetching: Mutex::new(()),
+            header_only: false,
         }
+    }
+
+    /// Lê o token só do cabeçalho `Cf-Access-Jwt-Assertion` (o `/mcp`).
+    #[must_use]
+    pub fn header_only(mut self) -> Self {
+        self.header_only = true;
+        self
     }
 
     async fn key_for(&self, kid: &str) -> Option<DecodingKey> {
@@ -181,8 +221,12 @@ impl AccessAuthenticator {
 #[async_trait]
 impl Authenticator for AccessAuthenticator {
     async fn authenticate(&self, headers: &HeaderMap) -> Result<Identity, ApiError> {
-        let token = token_from(headers)
-            .ok_or_else(|| ApiError::unauthenticated("Sem credencial do Access."))?;
+        let token = if self.header_only {
+            header_token(headers)
+        } else {
+            token_from(headers)
+        }
+        .ok_or_else(|| ApiError::unauthenticated("Sem credencial do Access."))?;
         let kid = decode_header(&token)
             .ok()
             .and_then(|h| h.kid)
@@ -195,6 +239,7 @@ impl Authenticator for AccessAuthenticator {
             tracing::info!(error = %error, "token do Access recusado");
             ApiError::unauthenticated("Credencial invalida ou expirada.")
         })?;
+        let client = data.claims.client();
         let email = data
             .claims
             .email
@@ -205,16 +250,26 @@ impl Authenticator for AccessAuthenticator {
             .claims
             .exp
             .and_then(|exp| OffsetDateTime::from_unix_timestamp(exp).ok());
-        Ok(Identity { email, expires_at })
+        Ok(Identity {
+            email,
+            expires_at,
+            client,
+        })
     }
 }
 
+fn header_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(ACCESS_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+}
+
 fn token_from(headers: &HeaderMap) -> Option<String> {
-    if let Some(value) = headers.get(ACCESS_HEADER).and_then(|v| v.to_str().ok()) {
-        let value = value.trim();
-        if !value.is_empty() {
-            return Some(value.to_owned());
-        }
+    if let Some(token) = header_token(headers) {
+        return Some(token);
     }
     headers
         .get_all(header::COOKIE)
@@ -251,5 +306,33 @@ mod tests {
         assert_eq!(token_from(&headers).as_deref(), Some("header-token"));
         headers.insert(ACCESS_HEADER, HeaderValue::from_static("  "));
         assert_eq!(token_from(&headers).as_deref(), Some("cookie-token"));
+        assert_eq!(header_token(&headers), None);
+    }
+
+    #[test]
+    fn the_client_comes_from_oauth_or_service_claims() {
+        let claims =
+            |client_id: Option<&str>, azp: Option<&str>, common_name: Option<&str>| AccessClaims {
+                email: None,
+                exp: None,
+                client_id: client_id.map(str::to_owned),
+                azp: azp.map(str::to_owned),
+                common_name: common_name.map(str::to_owned),
+            };
+        assert_eq!(claims(None, None, None).client(), None);
+        assert_eq!(
+            claims(Some("abc"), Some("xyz"), Some("svc"))
+                .client()
+                .as_deref(),
+            Some("oauth:abc")
+        );
+        assert_eq!(
+            claims(Some(" "), Some("xyz"), None).client().as_deref(),
+            Some("oauth:xyz")
+        );
+        assert_eq!(
+            claims(None, None, Some("svc.access")).client().as_deref(),
+            Some("service:svc.access")
+        );
     }
 }
