@@ -11,6 +11,7 @@ import {
   setHoldingView,
 } from "../../test/fundamentalsHistoryHandlers";
 import { failMarket, followSymbols, screenRequests, setMarketUniverse } from "../../test/marketHandlers";
+import { INDICATOR } from "./marketText";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { choiceOf, criteriaOf, EMPTY } from "./criteria";
@@ -84,19 +85,54 @@ describe("Rastreador", () => {
     await waitFor(async () => expect(await tickers()).toHaveLength(8));
   });
 
-  it("ordena pela coluna escolhida, com o sem-número no fim", async () => {
+  it("ordena pela coluna escolhida, com o sem-número no fim, e lembra a ordem", async () => {
     const { user } = renderApp("analise/rastreador");
     await tickers();
+    // Na ordem padrão, o Ativo é a coluna ativa; as outras não levam `aria-sort`.
+    const table = screen.getByRole("table", { name: /Rastreador de/ });
+    expect(within(table).getByRole("columnheader", { name: /^Ativo/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(table.querySelector("caption")).toHaveTextContent("Ordenada por Ativo, de A a Z. Os cabeçalhos com botão ordenam.");
     const header = screen.getByRole("button", { name: "Ordenar por Preço sobre lucro (P/L)" });
-    expect(header.closest("th")).toHaveAttribute("aria-sort", "none");
+    expect(header.closest("th")).not.toHaveAttribute("aria-sort");
+    // Número abre do maior; o sem-número fica no fim nos dois sentidos.
     await user.click(header);
+    await waitFor(() => expect(lastCriteria()).toMatchObject({ sort: "price_to_earnings", direction: "desc" }));
+    await waitFor(async () => expect((await tickers())[0]).toBe("FORT3"));
+    expect((await tickers()).slice(-4).sort()).toEqual(["BETA3", "GAMA11", "NOVA3", "RECU3"]);
+    expect(header.closest("th")).toHaveAttribute("aria-sort", "descending");
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.acoes")).toBe('{"by":"price_to_earnings","dir":"desc"}'));
+    expect(screen.getByText("Ordenado por Preço sobre lucro (P/L), maior primeiro.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sentido: Maior primeiro" }));
     await waitFor(async () => expect((await tickers()).slice(0, 3)).toEqual(["ALFA4", "HOLD4", "DELT3"]));
     expect(screen.getByRole("button", { name: "Ordenar por Preço sobre lucro (P/L)" }).closest("th")).toHaveAttribute("aria-sort", "ascending");
+    // "Limpar os critérios" não mexe na ordem.
+    await user.click(screen.getByRole("button", { name: "Limpar os critérios" }));
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toHaveValue("price_to_earnings");
+  });
+
+  it("abre na ordem lembrada e volta ao padrão pelo Ordenar por", async () => {
+    window.localStorage.setItem("prumo.sort.v1.mercado.rastreador.acoes", '{"by":"price_to_earnings","dir":"desc"}');
+    const { user } = renderApp("analise/rastreador");
+    await waitFor(async () => expect((await tickers())[0]).toBe("FORT3"));
+    expect(lastCriteria()).toMatchObject({ sort: "price_to_earnings", direction: "desc" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Ativo (padrão)");
+    await waitFor(async () => expect(await tickers()).toEqual(["ALFA4", "BETA3", "DELT3", "FORT3", "GAMA11", "HOLD4", "NOVA3", "RECU3"]));
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.acoes")).toBeNull());
+  });
+
+  it("ordem que falha no servidor: a lista fica, o controle volta e dá para tentar de novo", async () => {
+    const { user } = renderApp("analise/rastreador");
+    await tickers();
+    failMarket(true);
     await user.click(screen.getByRole("button", { name: "Ordenar por Preço sobre lucro (P/L)" }));
-    await waitFor(() => expect(lastCriteria()).toMatchObject({ sort: "price_to_earnings", direction: "desc" }));
-    const order = await tickers();
-    expect(order[0]).toBe("FORT3");
-    expect(order.slice(-4).sort()).toEqual(["BETA3", "GAMA11", "NOVA3", "RECU3"]);
+    expect(await screen.findByText(/Não deu para ordenar agora/)).toBeInTheDocument();
+    expect(await tickers()).toEqual(["ALFA4", "BETA3", "DELT3", "FORT3", "GAMA11", "HOLD4", "NOVA3", "RECU3"]);
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toHaveValue("symbol");
+    expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.acoes")).toBeNull();
+    failMarket(false);
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(async () => expect((await tickers())[0]).toBe("FORT3"));
+    expect(screen.queryByText(/Não deu para ordenar agora/)).not.toBeInTheDocument();
   });
 
   it("troca para os FIIs com os critérios deles", async () => {
@@ -173,6 +209,64 @@ describe("Seguidos", () => {
     expect(within(fake).getByRole("link", { name: "na carteira: aba Nota de FAKE11" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11&aba=nota");
     await user.click(within(fort).getByRole("button", { name: /Deixar de seguir/ }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /FORT3/ })).not.toBeInTheDocument());
+  });
+
+  it("ordena pela coluna: número abre do maior, o segundo clique inverte, e não há terceiro estado", async () => {
+    followSymbols(["FORT3", "ALFA4", "DELT3", "HOLD4", "RECU3"]);
+    const { user } = renderApp("analise/seguidos");
+    const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
+    const symbols = () => within(table).getAllByRole("rowheader").map((cell) => /[A-Z]{4}\d{1,2}/.exec(cell.textContent ?? "")?.[0]);
+    expect(symbols()).toEqual(["ALFA4", "DELT3", "FORT3", "HOLD4", "RECU3"]);
+    expect(within(table).getByRole("columnheader", { name: /^Ativo/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(table.querySelector("caption")).toHaveTextContent(/Ordenada por Ativo, de A a Z\. Os cabeçalhos com botão ordenam\.$/);
+    // Ao abrir, a região de status não diz nada.
+    expect(screen.queryByText(/^Ordenado por/)).not.toBeInTheDocument();
+
+    const price = within(table).getByRole("button", { name: "Preço" });
+    await user.click(price);
+    expect(price).toHaveFocus();
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+    expect(within(table).getByRole("columnheader", { name: /^Preço/ })).toHaveAttribute("aria-sort", "descending");
+    expect(price.querySelector(".sort-head__arrow")).toHaveAttribute("data-dir", "desc");
+    expect(symbols()).toEqual(["FORT3", "DELT3", "ALFA4", "HOLD4", "RECU3"]);
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toHaveValue("price");
+    expect(screen.getByRole("button", { name: "Sentido: Maior primeiro" })).toBeInTheDocument();
+    expect(screen.getByText("Ordenado por Preço, maior primeiro.")).toBeInTheDocument();
+    expect(table.querySelector("caption")).toHaveTextContent(/Ordenada por Preço, maior primeiro\. Os cabeçalhos com botão ordenam\.$/);
+
+    await user.click(price);
+    expect(within(table).getByRole("columnheader", { name: /^Preço/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(price.querySelector(".sort-head__arrow")).toHaveAttribute("data-dir", "asc");
+    expect(symbols()).toEqual(["RECU3", "HOLD4", "ALFA4", "DELT3", "FORT3"]);
+    expect(screen.getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+    await user.click(price);
+    expect(within(table).getByRole("columnheader", { name: /^Preço/ })).toHaveAttribute("aria-sort", "descending");
+    expect(window.localStorage.getItem("prumo.sort.v1.mercado.seguidos")).toBe('{"by":"price","dir":"desc"}');
+
+    // Ordenar não numera, não destaca a primeira e não julga.
+    const bar = screen.getByRole("combobox", { name: "Ordenar por" }).closest(".sort-bar");
+    expect(bar?.textContent).not.toMatch(/melhor|pior|1º/i);
+    expect(table.querySelector("tbody tr:first-child")?.className ?? "").not.toMatch(/first|top|highlight/);
+  });
+
+  it("ordenando por uma coluna só das telas largas, a célula aparece na linha empilhada", async () => {
+    followSymbols(["FORT3", "ALFA4"]);
+    const { user } = renderApp("analise/seguidos");
+    const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
+    const liquidityCells = () => [...table.querySelectorAll("tbody td")].filter((cell) => cell.getAttribute("data-label") === "Liquidez");
+    expect(liquidityCells().every((cell) => cell.classList.contains("is-wide-only"))).toBe(true);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), INDICATOR.liquidity.long);
+    expect(liquidityCells().length).toBeGreaterThan(0);
+    expect(liquidityCells().every((cell) => !cell.classList.contains("is-wide-only") && cell.classList.contains("is-sorted"))).toBe(true);
+  });
+
+  it("com um ativo só, nada ordena: nem seta nem Ordenar por", async () => {
+    followSymbols(["FORT3"]);
+    renderApp("analise/seguidos");
+    const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
+    expect(within(table).queryByRole("button", { name: "Preço" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Ordenar por" })).not.toBeInTheDocument();
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(0);
   });
 
   it("com o olho fechado, o preço é máscara", async () => {

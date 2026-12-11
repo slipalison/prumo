@@ -551,6 +551,15 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     aliases: ["preço médio", "custo médio"],
   },
   {
+    id: "no-dia",
+    term: "No dia",
+    name: "variação do dia",
+    what: "Quanto o preço andou contra o fechamento do pregão anterior, no preço ao vivo. Fora do pregão, vale a última cotação contra o fechamento antes dela.",
+    how: "Ativo com preço manual ou renda fixa por valor fica com “—”, porque o preço não vem da bolsa. É um retrato do dia, não um sinal de compra ou venda.",
+    group: "carteira",
+    auto: false,
+  },
+  {
     id: "lucro-realizado",
     term: "Lucro realizado",
     what: "O ganho ou a perda das vendas que você já fez: preço de venda menos o preço médio.",

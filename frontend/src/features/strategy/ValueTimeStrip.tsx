@@ -1,7 +1,12 @@
-import type { StrategiesResponse, StrategyHeadline } from "../../api/strategyTypes";
+import { useRef } from "react";
+import type { StrategiesResponse, StrategyEntry, StrategyHeadline } from "../../api/strategyTypes";
 import { IconCheck } from "../../components/icons";
+import { SortHeader } from "../../components/SortHeader";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, orderSentence, SORT_HEADERS_HINT } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { ariaSortFor, type SortControl } from "../../lib/useSort";
 import {
   basketOutsideLine,
   deadlineLabel,
@@ -72,12 +77,17 @@ function StripBar({ share, fill, range, mark }: Readonly<Bar>) {
   );
 }
 
-type StripProps = { data: StrategiesResponse };
+type StripProps = {
+  /** Os caminhos na ordem do quadro (uma ordem só para as duas tabelas). */
+  data: StrategiesResponse;
+  /** A ordem do quadro: os cabeçalhos daqui mudam a mesma. Sem ela, só os nomes. */
+  sort?: SortControl<StrategyEntry>;
+};
 
 /** Valor e Tempo: a faixa por caminho, ou o par uma vez só quando todo caminho que fecha pede o mesmo (patrimônio, renda já coberta). */
-export function ValueTimeStrip({ data }: Readonly<StripProps>) {
+export function ValueTimeStrip({ data, sort }: Readonly<StripProps>) {
   const pair = samePair(data);
-  return pair ? <ValueTimePair data={data} pair={pair} /> : <ValueTimeRows data={data} />;
+  return pair ? <ValueTimePair data={data} pair={pair} /> : <ValueTimeRows data={data} sort={sort} />;
 }
 
 /** A barra do Tempo de uma linha: na renda, o recebido com a marca da previsão; no valor, a previsão com a faixa. */
@@ -90,9 +100,12 @@ function timeBar(row: Extract<HeadlineRow, { headline: StrategyHeadline }>, data
   return <StripBar share={share} fill={fill} range={scaledRange(forecastRange(row.headline), maxMonths)} />;
 }
 
-function ValueTimeRows({ data }: Readonly<StripProps>) {
+function ValueTimeRows({ data, sort }: Readonly<StripProps>) {
   const money = useMoney();
   const rows = headlineRows(data);
+  const body = useRef<HTMLTableSectionElement>(null);
+  const sorted = sort?.enabled ? sort : undefined;
+  useReorderGlide(body, sorted ? sorted.spec.id : "", `${orderKey(sorted?.state ?? null)}#${rows.map((row) => row.entry.id).join(",")}`);
   const deadline = deadlineLabel(data);
   const columns = deadline ? 4 : 3;
   const closing = rows.filter((r): r is Extract<HeadlineRow, { headline: StrategyHeadline }> => "headline" in r);
@@ -106,15 +119,20 @@ function ValueTimeRows({ data }: Readonly<StripProps>) {
       </h3>
       <p className="vt__caption">{stripCaption(data, money)}</p>
       <table className={cx("vt-table", deadline && "vt-table--deadline")}>
-        <caption className="sr-only">Valor e Tempo de cada caminho</caption>
+        <caption className="sr-only">
+          Valor e Tempo de cada caminho
+          {sorted && ` ${orderSentence(sorted.spec, sorted.state)} ${SORT_HEADERS_HINT}`}
+        </caption>
         <thead>
           <tr>
-            <th scope="col">Caminho</th>
-            <th scope="col" className="is-end">
-              {valueLabel(data)}
+            <th scope="col" aria-sort={ariaSortFor(sorted, "path")}>
+              {sorted ? <SortHeader sort={sorted} by="path" label="Caminho" markTerms={false} /> : "Caminho"}
             </th>
-            <th scope="col" className="is-end">
-              {timeLabel(data)}
+            <th scope="col" className="is-end" aria-sort={ariaSortFor(sorted, "capital")}>
+              {sorted ? <SortHeader sort={sorted} by="capital" label={valueLabel(data)} markTerms={false} align="end" /> : valueLabel(data)}
+            </th>
+            <th scope="col" className="is-end" aria-sort={ariaSortFor(sorted, "time")}>
+              {sorted ? <SortHeader sort={sorted} by="time" label={timeLabel(data)} markTerms={false} align="end" /> : timeLabel(data)}
             </th>
             {deadline && (
               <th scope="col" className="is-end">
@@ -123,14 +141,19 @@ function ValueTimeRows({ data }: Readonly<StripProps>) {
             )}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {rows.map((row, index) => {
             const chosen = data.chosen !== null && sameParams(row.entry.params, data.chosen);
             const fill = pathFill(row.entry.params);
             const basket = "headline" in row ? row.headline.basket : undefined;
             const outside = basketOutsideLine(basket);
             return [
-              <tr key={row.entry.id} className={cx("vt-row", chosen && "is-chosen")} style={{ ["--row" as string]: index, ["--fill" as string]: fill }}>
+              <tr
+                key={row.entry.id}
+                data-key={row.entry.id}
+                className={cx("vt-row", chosen && "is-chosen")}
+                style={{ ["--row" as string]: index, ["--fill" as string]: fill }}
+              >
                 <th scope="row" className="vt-row__name">
                   <span className="vt-row__label">
                     <span className="vt-row__title">{pathName(row.entry.params)}</span>
@@ -177,7 +200,7 @@ function ValueTimeRows({ data }: Readonly<StripProps>) {
                 )}
               </tr>,
               outside && basket && (
-                <tr key={`${row.entry.id}:fora`} className="vt-note">
+                <tr key={`${row.entry.id}:fora`} data-key={`${row.entry.id}:fora`} className="vt-note">
                   <td colSpan={columns}>
                     {outside}{" "}
                     <a className="vt-note__link" href={basketPageHref(data.objective_id, basket.classes)}>

@@ -124,6 +124,12 @@
   min-width: 150px;
 }
 
+/* O "Ordenar por" fecha a linha dos filtros, na altura dos campos. */
+.agenda-filters__sort {
+  align-self: flex-end;
+  min-height: var(--touch);
+}
+
 /* Escolhido é neutro (a superfície um passo acima, como o segmentado): a cor do
    tipo fica só no ponto. Sete pílulas de borda e fundo coloridos competiam com
    tudo; agora a cor é a legenda, não o enfeite. Desligado, o ponto vira um
@@ -321,6 +327,16 @@
   background: var(--chip-color);
 }
 
+/* A data no começo da linha, na lista sem os dias: a coluna estreita dos
+   números (algarismos tabulares), atenuada; hoje leva o mesmo selo do dia. */
+.agenda-item__date {
+  flex: none;
+  min-width: 6ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .agenda-item__icon {
   width: 28px;
   height: 28px;
@@ -515,7 +531,8 @@
     min-width: 0;
   }
 
-  .agenda-filters__selects .link-btn {
+  .agenda-filters__selects .link-btn,
+  .agenda-filters__selects .agenda-filters__sort {
     grid-column: 1 / -1;
   }
 }

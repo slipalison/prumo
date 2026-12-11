@@ -19,12 +19,14 @@ import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { benchmarkName, INDEX_STUDY_LABEL, mainWindow, orderedBenchmarks, todayIso, windowTitle } from "../objectives/benchmarkStory";
 import { DeadlineField } from "../objectives/DeadlineField";
 import { askedDeadline, currentMonth } from "../objectives/needStory";
 import { BenchmarkPanel } from "./BenchmarkPanel";
 import { GoalMultiples } from "./GoalMultiples";
 import { MonthsView } from "./MonthsView";
+import { pathsSortSpec, useColumns } from "./pathColumns";
 import { PathsBoard } from "./PathsBoard";
 import { PathsTimeChart } from "./PathsTimeChart";
 import { SensitivityTable } from "./SensitivityTable";
@@ -297,6 +299,11 @@ type ViewsProps = {
 function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
   const money = useMoney();
   const income = data.kind === "monthly_income";
+  // Uma ordem para os caminhos: o quadro, a faixa de Valor e Tempo, os pequenos múltiplos e o Mês a mês a seguem.
+  const pathsSpec = pathsSortSpec(data, useColumns(data));
+  const sort = useSort(pathsSpec, { count: data.strategies.length });
+  const strategies = useStableOrder(data.strategies, (entry) => entry.id, pathsSpec, sort.state);
+  const ordered: StrategiesResponse = { ...data, strategies };
   return (
     <div className="strategies__views" aria-busy={refreshing || undefined}>
       {data.notices.length > 0 && (
@@ -323,14 +330,14 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
       )}
       {!data.deadline && <p className="strategies__no-deadline">{COPY.states.noDeadline}</p>}
       {data.deadline_passed && data.deadline && <p className="strategies__no-deadline">{COPY.states.deadlinePassed(data.deadline)}</p>}
-      <PathsBoard key={data.objective_id} data={data} mix={mix} onMix={onMix} objectiveName={name} />
-      <GoalMultiples data={data} />
+      <PathsBoard key={data.objective_id} data={ordered} sort={sort} mix={mix} onMix={onMix} objectiveName={name} />
+      <GoalMultiples data={ordered} />
       <div id={YIELD_ANCHOR} tabIndex={-1}>
         <YieldSources data={data} />
       </div>
       {income && (
         <div className="strategies__pair">
-          <MonthsView data={data} />
+          <MonthsView data={ordered} />
           <PathsTimeChart data={data} />
         </div>
       )}

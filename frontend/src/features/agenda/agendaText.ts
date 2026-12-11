@@ -311,12 +311,14 @@ function eventSignature(event: AgendaEvent): string {
 
 /**
  * Os eventos de uma lista com a chave do React: o conteúdo do evento e, se dois
- * saírem iguais, a ordem entre os iguais (é só o que os distingue).
+ * saírem iguais, a ordem entre os iguais (é só o que os distingue). `dated`
+ * põe a data na chave, para listas que juntam dias.
  */
-export function keyedEvents(events: AgendaEvent[]): { key: string; event: AgendaEvent }[] {
+export function keyedEvents(events: AgendaEvent[], dated = false): { key: string; event: AgendaEvent }[] {
   const seen = new Map<string, number>();
   return events.map((event) => {
-    const signature = eventSignature(event);
+    // Numa lista de vários dias (a ordem por outro campo), a data entra na chave: o mesmo evento em dois dias é outro.
+    const signature = dated ? `${event.date}|${eventSignature(event)}` : eventSignature(event);
     const repeat = seen.get(signature) ?? 0;
     seen.set(signature, repeat + 1);
     return { key: repeat === 0 ? signature : `${signature}#${repeat}`, event };

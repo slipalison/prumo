@@ -355,17 +355,21 @@
 }
 
 .asset-list__label--id,
-.asset-list__label--value {
+.asset-list__label--value,
+.asset-list__label--day {
   display: none;
 }
 
 /* Celular e painel estreito: três linhas por ativo (nome · valor · nota,
-   quantidade · rentabilidade, atual × ideal). */
+   quantidade · rentabilidade, atual × ideal). O dia fica logo abaixo do valor,
+   em texto menor, com "hoje" no lugar do rótulo da coluna; sem dia, a faixa
+   dele não ocupa altura. */
 .asset-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
     "id value score"
+    "id day score"
     "qty return return"
     "ideal ideal ideal";
   align-items: center;
@@ -455,8 +459,10 @@
   display: none;
 }
 
+/* O valor no fim da faixa de cima e o dia no começo da de baixo: lidos juntos. */
 .asset-row__value {
   grid-area: value;
+  align-self: end;
   justify-self: end;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -466,6 +472,33 @@
 .asset-row__return-cell {
   grid-area: return;
   justify-self: end;
+}
+
+/* "No dia": a mesma variação de "Altas e baixas de hoje" (seta, sinal e
+   palavra), menor, sob o valor. A seta é a do preço que andou, colorida e
+   com o sinal; a do cabeçalho é a seta fina de ordem, na tinta do texto. */
+.asset-row__day {
+  grid-area: day;
+  align-self: start;
+  justify-self: end;
+  font-size: var(--text-2xs);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.asset-row__day .delta-arrow {
+  width: 12px;
+  height: 12px;
+}
+
+.asset-row__day-word {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+/* Sem dado no estreito: nada à vista sob o valor (o motivo continua para o leitor de tela). */
+.asset-row__day.is-empty > [aria-hidden="true"] {
+  display: none;
 }
 
 .asset-row__return {
@@ -515,6 +548,7 @@
   grid-area: score;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -551,32 +585,118 @@
   color: var(--gold-text);
 }
 
-/* Painel largo: tudo numa linha só, em colunas. */
-@container (min-width: 640px) {
+/* Painel médio e largo: tudo numa linha só, em colunas. Dois degraus, pela
+   soma das larguras mínimas (colunas, vãos de 8 px e o recheio): de 740 px, o
+   dia fica sob o valor, como no celular (a 1280 px de janela o painel tem
+   755 px); de 840 px, "No dia" ganha coluna própria entre Valor e
+   Rentabilidade. Abaixo de 740 px a linha empilha, em vez de passar da
+   moldura ou cortar coluna. O vão é de 8 px: as colunas de número são mais
+   largas que o número, e o respiro entre eles fica maior que o vão. */
+@container (min-width: 740px) {
+  .asset-list__head,
+  .asset-row {
+    grid-template-columns: minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(176px, 1.3fr) 40px;
+    grid-template-areas:
+      "id qty value return ideal score"
+      "id qty day return ideal score";
+    gap: 0 var(--space-2);
+  }
+
   .asset-list__head {
     display: grid;
-    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
-    gap: var(--space-3);
+    align-items: end;
+  }
+
+  .asset-list__label--id {
+    grid-area: id;
+  }
+
+  .asset-list__label--qty {
+    grid-area: qty;
+  }
+
+  .asset-list__label--value {
+    grid-area: value;
+  }
+
+  .asset-list__label--day {
+    grid-area: day;
+  }
+
+  .asset-list__label--return {
+    grid-area: return;
+  }
+
+  .asset-list__label--ideal {
+    grid-area: ideal;
+  }
+
+  /* "Nota" com a seta passa da coluna de 40 px: encosta na direita e sobra para o vão. */
+  .asset-list__label--score {
+    grid-area: score;
+    justify-self: end;
+    max-width: none;
+    white-space: nowrap;
   }
 
   .asset-list__label--id,
-  .asset-list__label--value {
-    display: block;
-  }
-
   .asset-list__label--value,
-  .asset-list__label--return {
-    text-align: right;
+  .asset-list__label--day {
+    display: inline-flex;
   }
 
   .asset-row {
-    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 88px minmax(180px, 1.3fr) 40px;
-    grid-template-areas: "id qty value return ideal score";
-    gap: var(--space-3);
     min-height: 52px;
     padding-block: 6px;
   }
 
+  .asset-row__value {
+    align-self: end;
+  }
+
+  .asset-row__day {
+    align-self: start;
+  }
+}
+
+@container (min-width: 840px) {
+  .asset-list__head,
+  .asset-row {
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(180px, 1.3fr) 40px;
+    grid-template-areas: "id qty value day return ideal score";
+  }
+
+  .asset-row__value,
+  .asset-row__day {
+    align-self: center;
+  }
+
+  .asset-row__day {
+    font-size: var(--text-xs);
+  }
+
+  .asset-row__day .delta-arrow {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* O cabeçalho já diz "No dia": a palavra fica para o leitor de tela. */
+  .asset-row__day-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .asset-row__day.is-empty > [aria-hidden="true"] {
+    display: inline;
+    color: var(--text-subtle);
+  }
+}
+
+@container (min-width: 740px) {
   .asset-row--ticker .asset-row__name {
     display: block;
   }

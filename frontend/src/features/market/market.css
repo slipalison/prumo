@@ -138,120 +138,17 @@
 
 /* ---- Tabelas ---- */
 
-.market-sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  /* O nome por extenso ("Margem EBITDA") quebra em duas linhas: os 13
-     indicadores cabem em 1440 sem rolar de lado. */
-  white-space: normal;
-  text-align: inherit;
-}
-
-.market-sort:hover {
-  color: var(--text);
-}
-
-.market-sort__arrow {
-  color: var(--text-subtle);
-  font-size: 0.85em;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-/* Os nomes em duas linhas assentam na mesma base: a seta fica na altura da
-   última linha do nome, e a linha do cabeçalho termina reta sobre os números. */
+/* O nome por extenso ("Margem EBITDA") quebra em duas linhas, com a seta
+   de ordem logo depois da última palavra: os 13 indicadores cabem em 1440
+   sem rolar de lado. Os nomes em duas linhas assentam na mesma base, e a
+   linha do cabeçalho termina reta sobre os números. A tabela um tom abaixo
+   enquanto a ordem nova chega do servidor é da `DataTable` (sort.css). */
 .market-table thead th {
   vertical-align: bottom;
 }
 
-.market-sort,
-.market-sort--term {
-  align-items: flex-end;
-}
-
-/* A coluna que ordena agora: o nome e a seta na tinta cheia (a seta diz o
-   sentido; a cor só reforça). */
-.market-table th[aria-sort="ascending"],
-.market-table th[aria-sort="descending"] {
-  color: var(--text);
-}
-
-.market-table th[aria-sort="ascending"] .market-sort__arrow,
-.market-table th[aria-sort="descending"] .market-sort__arrow {
-  color: var(--text);
-}
-
-/* Com termo: o nome (o Term, que pode quebrar em duas linhas) e a seta, que é
-   o botão de ordenar, com a área de toque de 24 px. */
-.market-sort--term {
-  cursor: default;
+.market-table thead .sort-head {
   white-space: normal;
-  text-align: inherit;
-}
-
-.market-sort__button {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* A seta é um alvo próprio (o nome ao lado explica o termo): fundo no
-   ponteiro, afunda ao pressionar, anel de foco do produto. */
-.market-sort__button {
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    scale var(--dur-instant) var(--ease-out);
-}
-
-.market-sort__button:hover {
-  background: var(--surface-hover);
-}
-
-.market-sort__button:hover .market-sort__arrow {
-  color: var(--text);
-}
-
-.market-sort__button:active {
-  scale: 0.9;
-}
-
-/* No toque o alvo da seta volta aos 44 px pela margem, sem crescer o cabeçalho. */
-@media (pointer: coarse) {
-  .market-sort__button {
-    position: relative;
-  }
-
-  .market-sort__button::after {
-    content: "";
-    position: absolute;
-    inset: -10px;
-  }
-}
-
-/* Enquanto a ordem nova chega do servidor, a tabela de agora fica um tom
-   abaixo (a seta já mudou no clique): a resposta é imediata e o dado não
-   pisca para vazio. */
-.market-table {
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.market-table.is-refreshing {
-  opacity: 0.6;
 }
 
 /* Cabeçalho preso ao rolar a página (dezenas de linhas, treze colunas): o

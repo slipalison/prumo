@@ -1,0 +1,302 @@
+/* ================= Ordenar tabelas e listas =================
+   docs/design.md, "Ordenar tabelas e listas". Quieto: superfícies neutras,
+   setas finas na tinta do texto, nada dourado (o dourado é dinheiro e ação
+   principal). A ordem atual se lê sem cor: a forma da seta muda e o
+   "Ordenar por" a escreve em palavras. */
+
+/* A tabela com o "Ordenar por" logo acima. */
+.data-table-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Painel de borda a borda (a tabela encosta na moldura): o controle mantém o recheio. */
+.panel--flush .data-table-block > .sort-bar {
+  padding-inline: var(--pad-panel);
+}
+
+/* ---- "Ordenar por" ----
+   Sempre no fim da linha: sozinho (bloco que alinha à direita) ou depois dos
+   filtros (empurrado pela margem). Quebra linha em vez de cortar. */
+.sort-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+/* O rótulo e o seletor encolhem juntos: o seletor corta o nome longo
+   ("Padrão: na ordem em que…") em vez de passar da largura. */
+.sort-bar__pick {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sort-bar__label {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* O seletor e o sentido: a mesma cápsula neutra do segmentado, 32 px no
+   ponteiro fino, 44 px no toque. */
+.sort-bar__select,
+.sort-bar__direction {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+.sort-bar__select {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.sort-bar__direction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.sort-bar__direction:active {
+  scale: 0.97;
+}
+
+.sort-bar .sort-bar__arrow {
+  color: inherit;
+  font-size: 0.95em;
+}
+
+@media (hover: hover) {
+  .sort-bar__select:hover,
+  .sort-bar__direction:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+  }
+}
+
+@media (pointer: coarse) {
+  .sort-bar__select,
+  .sort-bar__direction {
+    min-height: var(--touch);
+  }
+}
+
+/* A falha da lista do servidor: texto atenuado e o "Tentar de novo" ao lado (a
+   lista anterior continua na tela; nada de vermelho para um pedido que volta). */
+.sort-bar__error {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.sort-bar__retry {
+  min-height: 32px;
+}
+
+/* Estreito (celular, coluna lateral): o seletor ocupa a linha com o rótulo, e
+   o sentido desce para a linha de baixo, no começo. */
+@container (max-width: 560px) {
+  .sort-bar {
+    justify-content: flex-start;
+  }
+
+  .sort-bar__pick {
+    flex: 1 1 100%;
+  }
+
+  .sort-bar__select {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---- Cabeçalho que ordena ----
+   Nome sem termo: o nome e a seta são um botão só. Nome com termo: o termo
+   explica, e a seta ao lado (8 px de vão) é o botão. */
+.sort-head {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.sort-head--end {
+  align-items: flex-end;
+  text-align: right;
+}
+
+/* O nome e a seta em fluxo de texto: a seta vem logo depois da última
+   palavra, mesmo quando o nome quebra ("Quantidade · preço · / PM ↕"). Numa
+   caixa flexível ela ia para a borda da coluna. */
+.sort-head__row {
+  display: block;
+  max-width: 100%;
+}
+
+.sort-head__button {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+/* A seta fina: dupla e de apoio na coluna que ordena; cheia na ativa. */
+.sort-head__arrow {
+  color: var(--text-subtle);
+  font-size: 0.85em;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+/* As setas finas de ordem, escritas pelo CSS (são desenho: fora do texto e
+   do nome acessível). ↕ ordena, ↑ crescente, ↓ decrescente; ▲ ▼ ficam para
+   o preço que subiu e caiu. */
+.sort-head__arrow::before {
+  content: "↕";
+}
+
+.sort-head__arrow[data-dir="asc"]::before {
+  content: "↑";
+}
+
+.sort-head__arrow[data-dir="desc"]::before {
+  content: "↓";
+}
+
+.sort-head__button .sort-head__arrow {
+  margin-inline-start: var(--space-1);
+}
+
+/* A seta como alvo próprio: 24 × 24, com a seta encostada no lado do termo
+   (o vão que se vê é o de 8 px; o resto do alvo fica do lado de fora). A
+   margem negativa não deixa o alvo esticar a altura da linha. */
+.sort-head__arrow-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center start;
+  width: 24px;
+  height: 24px;
+  margin-block: -6px;
+  margin-inline-start: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: scale var(--dur-instant) var(--ease-out);
+}
+
+/* A coluna ativa: o nome e a seta na tinta cheia (o peso é o do cabeçalho:
+   trocar peso faria o nome mudar de largura a cada clique). */
+.sort-head.is-active,
+.sort-head.is-active .sort-head__arrow {
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .sort-head__button:hover,
+  .sort-head__button:hover .sort-head__arrow,
+  .sort-head__arrow-button:hover .sort-head__arrow {
+    color: var(--text);
+  }
+}
+
+.sort-head__button:active {
+  scale: 0.97;
+}
+
+.sort-head__arrow-button:active {
+  scale: 0.9;
+}
+
+/* O ⓘ depois do botão: o vão cobre a área de toque dele (12 px para cada lado). */
+.sort-head__info {
+  display: inline-flex;
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+}
+
+.sort-head__sub {
+  color: var(--text-subtle);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+}
+
+/* No toque, 44 × 44 pela margem invisível, só para fora do vão: mais para
+   cima (o espaço do cabeçalho) que para baixo (a primeira linha), e para o
+   lado contrário ao termo. Nunca cobre o termo nem o ⓘ. */
+@media (pointer: coarse) {
+  .sort-head__button::after,
+  .sort-head__arrow-button::after {
+    content: "";
+    position: absolute;
+    top: -16px;
+    right: 0;
+    bottom: -4px;
+    left: 0;
+  }
+
+  .sort-head__arrow-button:not(:has(+ .sort-head__info))::after {
+    right: -20px;
+  }
+}
+
+/* ---- Na tabela ---- */
+
+/* Empilhada (celular): a coluna que ordena aparece sempre, com o rótulo um tom acima. */
+@container (max-width: 560px) {
+  .data-table--stack td.is-sorted[data-label]::before {
+    color: var(--text-muted);
+  }
+}
+
+/* A lista nova a caminho (servidor): a de agora fica, um tom abaixo; a seta já mudou. */
+.data-table {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.data-table.is-refreshing {
+  opacity: 0.6;
+}
