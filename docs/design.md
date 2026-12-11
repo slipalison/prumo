@@ -603,6 +603,12 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
   (`isLoading`: "Para o prazo" no placar, "No dia" na Carteira) reordena
   quando o valor chega; o valor que a pessoa dá a quem não tinha (o teto, na
   linha) não move a linha.
+- **Várias tabelas iguais** (as classes da Carteira, as seis janelas de cada
+  objetivo de índice): uma ordem e um "Ordenar por" só, acima da primeira;
+  o cabeçalho de qualquer uma muda a mesma ordem. Quando as tabelas têm
+  colunas diferentes, o seletor junta os campos de todas (com o nome comum,
+  "Alvo", quando cada uma tem o seu) e cada tabela lê a ordem pelos nomes das
+  suas colunas (`withSpec`).
 - **Coluna ativa**: só o cabeçalho e a seta mudam de tinta (texto atenuado →
   texto). O dourado nunca marca a coluna: dourado é a ação, não o estado da
   tabela. Empilhada no estreito, a coluna ativa só das telas largas aparece

@@ -180,6 +180,18 @@ export function withCount<T>(control: SortControl<T>, count: number): SortContro
 }
 
 /**
+ * A mesma ordem lida pelos campos de uma das tabelas que a dividem: o "Ordenar
+ * por" único das seis janelas usa os campos de todas as faixas, e cada tabela
+ * lê a ordem pelos seus (os nomes das colunas dela, na legenda e no
+ * `aria-sort`). Campo que a tabela não tem a deixa no padrão. Os gestos são
+ * os do controle dividido.
+ */
+export function withSpec<T>(control: SortControl<T>, spec: SortSpec<T>): SortControl<T> {
+  const state = normalizeState(spec, control.state);
+  return { ...control, spec, state, order: effectiveOrder(spec, state) };
+}
+
+/**
  * Grava a ordem de outra tabela, que não está na tela agora: o filtro guardado
  * do Rastreador que troca Ações por FIIs leva a ordem dele para a tabela nova.
  */
