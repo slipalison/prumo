@@ -18,6 +18,7 @@ import { BenchmarkSheet } from "./BenchmarkSheet";
 import { benchmarkStep, orderedBenchmarks, todayIso } from "./benchmarkStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
 import { ObjectiveScoreboard } from "./ObjectiveScoreboard";
+import { useScoreboard } from "./scoreboardSort";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
 import { useFirstSight } from "./useFirstSight";
@@ -126,6 +127,11 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
   const indexAchieved = indexes.filter((o) => o.status === "achieved");
   const today = todayIso();
   const cdi12m = benchmarks?.forward.cdi_12m_percent ?? null;
+  // O placar e as faixas "Em andamento" dividem a ordem (padrão: a das faixas, degraus juntos).
+  const board = useScoreboard(
+    active.map((objective) => ({ objective, step: stepLabel(objective, data.objectives) })),
+    indexActive.map((objective) => ({ objective, step: benchmarkStep(objective, indexes) })),
+  );
 
   if (data.objectives.length === 0 && indexes.length === 0) {
     return (
@@ -142,8 +148,7 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
   return (
     <>
       <ObjectiveScoreboard
-        goals={active.map((objective) => ({ objective, step: stepLabel(objective, data.objectives) }))}
-        indexes={indexActive.map((objective) => ({ objective, step: benchmarkStep(objective, indexes) }))}
+        board={board}
         all={data.objectives}
         allIndexes={indexes}
         conquests={achieved.length + indexAchieved.length}
@@ -154,27 +159,21 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
             Em andamento
           </h2>
           <ul className="objective-bands objective-list">
-            {active.map((objective, index) => (
-              <ObjectiveBand
-                key={objective.id}
-                objective={objective}
-                defaults={data.defaults}
-                onEdit={onEdit}
-                index={index}
-                step={stepLabel(objective, data.objectives)}
-              />
-            ))}
-            {indexActive.map((objective, index) => (
-              <BenchmarkBand
-                key={objective.id}
-                objective={objective}
-                onEdit={onEditBenchmark}
-                index={active.length + index}
-                step={benchmarkStep(objective, indexes)}
-                today={today}
-                cdi12m={cdi12m}
-              />
-            ))}
+            {board.rows.map((row, index) =>
+              row.kind === "goal" ? (
+                <ObjectiveBand key={row.objective.id} objective={row.objective} defaults={data.defaults} onEdit={onEdit} index={index} step={row.step} />
+              ) : (
+                <BenchmarkBand
+                  key={row.objective.id}
+                  objective={row.objective}
+                  onEdit={onEditBenchmark}
+                  index={index}
+                  step={row.step}
+                  today={today}
+                  cdi12m={cdi12m}
+                />
+              ),
+            )}
           </ul>
           {/* Um "como ler" por tipo de desenho, embaixo da lista: é o mesmo em toda faixa, e repetir o texto em cada uma seria ruído. */}
           <HowToRead

@@ -1,5 +1,4 @@
 import type { BenchmarkObjective } from "../../api/benchmarkTypes";
-import { useObjectiveNeed } from "../../api/objectivesQueries";
 import type { Objective } from "../../api/objectivesTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { IconArrowRight } from "../../components/icons";
@@ -21,9 +20,7 @@ import {
   scoreWhen,
   type ScoreCell,
 } from "./scoreboardStory";
-
-/** Uma linha do placar: um objetivo de valor ou um "ganhar de um índice", com o degrau quando há. */
-type Row = { kind: "goal"; objective: Objective; step: string | null } | { kind: "index"; objective: BenchmarkObjective; step: string | null };
+import type { ScoreRow as Row, Scoreboard } from "./scoreboardSort";
 
 /** O número e a base dele, embaixo. */
 function Figure({ cell, tone }: Readonly<{ cell: ScoreCell; tone?: string | null }>) {
@@ -64,15 +61,10 @@ function WhenCell({ row }: Readonly<{ row: Row }>) {
   return <Figure cell={row.kind === "goal" ? scoreWhen(row.objective) : indexScore(row.objective).when} />;
 }
 
-/** O aporte para o prazo: a mesma consulta da faixa (a mesma chave, então uma ida ao servidor só). */
-function GoalDeadline({ objective }: Readonly<{ objective: Objective }>) {
-  const money = useMoney();
-  const need = useObjectiveNeed(objective.id, null, objective.target_date !== null);
-  return <Figure cell={scoreDeadline(objective, { data: need.data, failed: need.isError }, money)} />;
-}
-
+/** O aporte para o prazo: a mesma consulta da faixa (a mesma chave, então uma ida ao servidor só), pedida pelo placar. */
 function DeadlineCell({ row }: Readonly<{ row: Row }>) {
-  if (row.kind === "goal") return <GoalDeadline objective={row.objective} />;
+  const money = useMoney();
+  if (row.kind === "goal") return <Figure cell={scoreDeadline(row.objective, row.need, money)} />;
   return <Figure cell={indexScore(row.objective).deadline} />;
 }
 
@@ -93,18 +85,16 @@ function ProgressCell({ row }: Readonly<{ row: Row }>) {
 }
 
 const COLUMNS: DataColumn<Row>[] = [
-  { key: "name", label: "Objetivo", rowHeader: true, cell: (row) => <NameCell row={row} /> },
-  { key: "missing", label: "Quanto falta", cell: (row) => <MissingCell row={row} /> },
-  { key: "when", label: "Quando chega", cell: (row) => <WhenCell row={row} /> },
-  { key: "deadline", label: "Para o prazo", cell: (row) => <DeadlineCell row={row} /> },
-  { key: "progress", label: "Andamento", cell: (row) => <ProgressCell row={row} /> },
+  { key: "name", label: "Objetivo", rowHeader: true, sortBy: "name", cell: (row) => <NameCell row={row} /> },
+  { key: "missing", label: "Quanto falta", sortBy: "missing", cell: (row) => <MissingCell row={row} /> },
+  { key: "when", label: "Quando chega", sortBy: "when", cell: (row) => <WhenCell row={row} /> },
+  { key: "deadline", label: "Para o prazo", sortBy: "deadline", cell: (row) => <DeadlineCell row={row} /> },
+  { key: "progress", label: "Andamento", sortBy: "progress", cell: (row) => <ProgressCell row={row} /> },
 ];
 
 type Props = {
-  /** Os objetivos de valor em andamento, na ordem das faixas, com o degrau. */
-  goals: ReadonlyArray<{ objective: Objective; step: string | null }>;
-  /** Os "ganhar de um índice" em andamento, na ordem das faixas, com o degrau. */
-  indexes: ReadonlyArray<{ objective: BenchmarkObjective; step: string | null }>;
+  /** As linhas em andamento na ordem escolhida e o controle da ordem (`useScoreboard`): as faixas usam a mesma ordem. */
+  board: Scoreboard;
   /** Todos os objetivos de valor e de índice (o título conta os prazos e os índices). */
   all: readonly Objective[];
   allIndexes: readonly BenchmarkObjective[];
@@ -114,12 +104,13 @@ type Props = {
 
 /**
  * "Como estou em cada objetivo?", no alto de Objetivos (frente C,
- * 2026-12-09): uma linha por objetivo em andamento, na ordem das faixas, com o
- * nome levando até a faixa inteira. Nada sai das faixas; o placar junta o
- * número principal de cada uma para comparar sem rolar.
+ * 2026-12-09): uma linha por objetivo em andamento, com o nome levando até a
+ * faixa inteira. Nada sai das faixas; o placar junta o número principal de
+ * cada uma para comparar sem rolar. Ordena pela coluna (padrão: a ordem das
+ * faixas), e as faixas logo abaixo seguem a ordem dele.
  */
-export function ObjectiveScoreboard({ goals, indexes, all, allIndexes, conquests }: Readonly<Props>) {
-  const rows: Row[] = [...goals.map((g) => ({ kind: "goal" as const, ...g })), ...indexes.map((i) => ({ kind: "index" as const, ...i }))];
+export function ObjectiveScoreboard({ board, all, allIndexes, conquests }: Readonly<Props>) {
+  const { rows, sort } = board;
   if (rows.length === 0) return null;
   return (
     <Panel
@@ -127,7 +118,14 @@ export function ObjectiveScoreboard({ goals, indexes, all, allIndexes, conquests
       title={scoreboardHeading(all, allIndexes)}
       subtitle={SCOREBOARD_SUBTITLE}
     >
-      <DataTable caption="Como está cada objetivo" columns={COLUMNS} rows={rows} rowKey={(row) => row.objective.id} className="objective-score" />
+      <DataTable
+        caption="Como está cada objetivo"
+        columns={COLUMNS}
+        rows={rows}
+        rowKey={(row) => row.objective.id}
+        className="objective-score"
+        sorting={sort}
+      />
       {conquests > 0 && (
         <p className="objective-score__conquests">
           {conquestsLine(conquests)} ·{" "}

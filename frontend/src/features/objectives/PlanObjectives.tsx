@@ -13,23 +13,43 @@ import { progressOf } from "../strategy/strategyStory";
 import { benchmarkName, effectLines as benchmarkLines, todayIso } from "./benchmarkStory";
 import { receivedPercent } from "./needStory";
 import { effectLines, receivedLine } from "./planEffectStory";
+import { inScoreboardOrder, useScoreboardRank } from "./scoreboardSort";
 
 /**
  * O que este aporte faz com os objetivos, abaixo do resultado do plano: o
  * percentual da meta com ele e o mês estimado de conclusão. Sem objetivo
  * ativo, ou se a consulta falha, o painel não aparece e o plano segue inteiro.
  * As premissas da conta de cada data ficam no ⓘ do objetivo.
+ *
+ * Os objetivos vêm na ordem do placar de Objetivos (a que a pessoa escolheu
+ * lá, `objetivos.placar`), sem controle próprio; o objetivo deste aporte fica
+ * fixo no topo.
  */
 export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
   const items = plan.items.map((item) => ({ asset_class: item.asset_class, value: item.value }));
   // O servidor das estratégias já manda o efeito em todos os objetivos (renda
   // inclusive); o de antes, não: aí vale o `/objectives/impact` de sempre.
   const effects = plan.objective_effects ?? null;
-  const impact = useObjectiveImpact(effects ? [] : items);
-  if (effects) return <EffectsPanel effects={effects} benchmarks={plan.benchmark_effects ?? []} chosen={plan.strategy?.objective_id ?? null} />;
-  const entries = impact.data?.objectives ?? [];
   const benchmarks = plan.benchmark_effects ?? [];
+  const impact = useObjectiveImpact(effects ? [] : items);
+  const objectives = useObjectives().data?.objectives ?? [];
+  const indexes = useBenchmarkObjectives(benchmarks.length > 0).data?.objectives ?? [];
+  const rank = useScoreboardRank(objectives, indexes);
+  if (effects) {
+    return (
+      <EffectsPanel
+        effects={effects}
+        benchmarks={benchmarks}
+        chosen={plan.strategy?.objective_id ?? null}
+        objectives={objectives}
+        indexes={indexes}
+        rank={rank}
+      />
+    );
+  }
+  const entries = impact.data?.objectives ?? [];
   if (entries.length + benchmarks.length === 0) return null;
+  const listed = inScoreboardOrder(itemsOf(entries, benchmarks), rank, null);
 
   return (
     <Panel
@@ -44,13 +64,27 @@ export function PlanObjectives({ plan }: Readonly<{ plan: Plan }>) {
       }
     >
       <ul className="plan-objectives__list">
-        {entries.map((entry) => (
-          <Entry key={entry.id} entry={entry} />
-        ))}
-        <BenchmarkEffectItems effects={benchmarks} />
+        {listed.map((item) =>
+          item.kind === "goal" ? (
+            <Entry key={item.id} entry={item.value} />
+          ) : (
+            <BenchmarkEffectItem key={item.id} effect={item.value} objective={indexes.find((o) => o.id === item.id)} />
+          ),
+        )}
       </ul>
     </Panel>
   );
+}
+
+/** Um item de "Seus objetivos": de valor (o efeito ou a entrada do `/impact`) ou de índice. */
+type Item<G> = { kind: "goal"; id: string; value: G } | { kind: "index"; id: string; value: BenchmarkEffect };
+
+/** Os de valor e os de índice numa lista só, para seguir a ordem do placar (que mistura os dois quando ordenado). */
+function itemsOf<G extends { id: string }>(goals: readonly G[], benchmarks: readonly BenchmarkEffect[]): Item<G>[] {
+  return [
+    ...goals.map((value): Item<G> => ({ kind: "goal", id: value.id, value })),
+    ...benchmarks.map((value): Item<G> => ({ kind: "index", id: value.objective_id, value })),
+  ];
 }
 
 function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
@@ -108,15 +142,21 @@ function Entry({ entry }: Readonly<{ entry: ImpactEntry }>) {
 const INFO =
   "A data é a do cenário base, uma conta com as premissas de cada objetivo (todas, com o pessimista e o otimista, em Planejar › Objetivos), em reais de hoje, com a leitura em reais da época ao lado. Na renda, a média de até 5 anos do que cada ativo pagou, com os 12 meses ao lado. Nos objetivos de índice, o aporte só muda a fatia em Renda Fixa e, com ela, a conta de empate. É um cenário, não uma promessa.";
 
-/** "Seus objetivos" pelo `objective_effects`: todos os ativos, o do aporte primeiro e com o rótulo. */
-type EffectsPanelProps = { effects: ObjectiveEffect[]; benchmarks: BenchmarkEffect[]; chosen: string | null };
+/** "Seus objetivos" pelo `objective_effects`: todos os ativos, o do aporte primeiro e com o rótulo, os outros na ordem do placar. */
+type EffectsPanelProps = {
+  effects: ObjectiveEffect[];
+  benchmarks: BenchmarkEffect[];
+  chosen: string | null;
+  objectives: readonly Objective[];
+  indexes: readonly BenchmarkObjective[];
+  rank: (id: string) => number;
+};
 
-function EffectsPanel({ effects, benchmarks, chosen }: Readonly<EffectsPanelProps>) {
+function EffectsPanel({ effects, benchmarks, chosen, objectives, indexes, rank }: Readonly<EffectsPanelProps>) {
   const money = useMoney();
-  const objectives = useObjectives().data?.objectives ?? [];
   if (effects.length + benchmarks.length === 0) return null;
-  const ordered = chosen ? [...effects.filter((e) => e.objective_id === chosen), ...effects.filter((e) => e.objective_id !== chosen)] : effects;
-  const listed = ordered.map((e) => ({ ...e, id: e.objective_id }));
+  const named = effects.map((e) => ({ ...e, id: e.objective_id }));
+  const ordered = inScoreboardOrder(itemsOf(named, benchmarks), rank, chosen);
   return (
     <Panel
       title="Seus objetivos"
@@ -130,16 +170,19 @@ function EffectsPanel({ effects, benchmarks, chosen }: Readonly<EffectsPanelProp
       }
     >
       <ul className="plan-objectives__list">
-        {ordered.map((effect) => (
-          <EffectItem
-            key={effect.objective_id}
-            effect={effect}
-            name={listedName({ ...effect, id: effect.objective_id }, listed, money)}
-            chosen={effect.objective_id === chosen}
-            objective={objectives.find((o) => o.id === effect.objective_id) ?? null}
-          />
-        ))}
-        <BenchmarkEffectItems effects={benchmarks} />
+        {ordered.map((item) =>
+          item.kind === "goal" ? (
+            <EffectItem
+              key={item.id}
+              effect={item.value}
+              name={listedName(item.value, named, money)}
+              chosen={item.id === chosen}
+              objective={objectives.find((o) => o.id === item.id) ?? null}
+            />
+          ) : (
+            <BenchmarkEffectItem key={item.id} effect={item.value} objective={indexes.find((o) => o.id === item.id)} />
+          ),
+        )}
       </ul>
     </Panel>
   );
@@ -186,22 +229,12 @@ function EffectItem({ effect, name, chosen, objective }: Readonly<EffectItemProp
   );
 }
 
-/** Os objetivos de índice em "Seus objetivos", com o placar de cada um (a lista de `/benchmark-objectives`). */
-function BenchmarkEffectItems({ effects }: Readonly<{ effects: BenchmarkEffect[] }>) {
-  const indexes = useBenchmarkObjectives(effects.length > 0).data?.objectives ?? [];
-  return (
-    <>
-      {effects.map((effect) => (
-        <BenchmarkEffectItem key={effect.objective_id} effect={effect} objective={indexes.find((o) => o.id === effect.objective_id)} />
-      ))}
-    </>
-  );
-}
-
 /**
- * Um objetivo de índice em "Seus objetivos", depois dos outros e sem barra
- * (não há percentual): o aporte não muda o placar; muda a fatia em Renda Fixa
- * e, com ela, a conta de empate (telas-e § 5). Nunca é "Objetivo deste aporte".
+ * Um objetivo de índice em "Seus objetivos", sem barra (não há percentual),
+ * com o placar de cada um (a lista de `/benchmark-objectives`): o aporte não
+ * muda o placar; muda a fatia em Renda Fixa e, com ela, a conta de empate
+ * (telas-e § 5). Nunca é "Objetivo deste aporte". Na ordem padrão do placar,
+ * vem depois dos de valor.
  */
 function BenchmarkEffectItem({ effect, objective }: Readonly<{ effect: BenchmarkEffect; objective: BenchmarkObjective | undefined }>) {
   return (
