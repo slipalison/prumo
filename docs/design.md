@@ -489,7 +489,9 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 - **Casas decimais por tipo**, iguais na série inteira: rentabilidade e
   retorno com 2 (faixa, tabela, rótulo, balão); eixo com as casas do passo
   (`signedPercentTick`: "+5%", "+2,5%", "0,0%" num passo de 0,5); peso e
-  participação com 1; p.p. com 1; "% do CDI" sem casa; R$ com centavos em
+  participação com 1; p.p. com 1 (com 2 quando a diferença subtrai ou soma
+  números escritos com 2 na mesma tela: a atribuição do Desempenho e a coluna
+  Contra do Rastreador); "% do CDI" sem casa; R$ com centavos em
   posição e lançamento, compacto ("R$ 1,2 mil") em título, aviso e eixo
   (`axis`: "R$ 750", sem centavo à toa).
 - **Sinal sempre escrito** em variação (`+`, e o menos tipográfico `−`); o que
@@ -1522,8 +1524,43 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   que vira fichas e os filtros guardados. A busca de ativo saiu do painel (não
   é critério): mora em Mercado › Página do ativo. Embaixo, a tabela inteira com
   toda coluna ordenável (`aria-sort`, seta escrita); nas ações o setor vai sob
-  o nome, para os 13 indicadores caberem em 1440 sem rolar de lado. Nenhum
-  número leva cor de bom ou ruim.
+  o nome (a tabela das ações cabe inteira a partir de 1920; abaixo, rola de
+  lado com o Ativo preso). Nenhum número leva cor de bom ou ruim.
+- **Retorno no período** (`#/mercado/rastreador`, 2026-12-11): o grupo "Retorno
+  no período" abre o painel Seus critérios, com:
+  - o período ("No ano" | "12 meses", com 12 meses de padrão, lembrado);
+  - "Comparar com" em fichas de alternar: Ibovespa, IBrX 100, SMLL, IDIV,
+    IFIX, CDI e outro ativo da B3 pela busca (ação, unit, FII ou ETF). Escolhe-se
+    uma ou mais, até 6, nunca nenhuma; a padrão da tabela leva "· padrão", e a
+    escolha fica lembrada por tabela;
+  - as três faixas.
+
+  As colunas vêm logo depois de Preço:
+  - "Valorização" (só o preço) e "Retorno total" (proventos reinvestidos na
+    data ex), em % com 2 casas;
+  - "Contra o Ibovespa", em p.p. com 2 casas. Com várias referências, é a
+    diferença para a maior, com "a maior de N" embaixo do nome.
+
+  O resto:
+  - linha que foge da janela leva a data escrita sob o número ("desde
+    23/12/2025"), sem botão;
+  - o subtítulo diz a janela, o retorno de cada referência e quantos ficaram
+    acima e abaixo;
+  - o papel de referência continua na lista, com "· referência";
+  - nenhuma cor de bom ou ruim; as palavras são "acima" e "abaixo";
+  - "Limpar os critérios" não mexe em período nem em referência, e o filtro
+    guardado guarda e aplica os dois;
+  - o índice vale por qualquer nome que o servidor aceita (`IBrX`, `ibrx_100`,
+    `Small Caps`; a mesma lista e a mesma dobra de `ReferenceIndex::from_name`,
+    conferidas por teste): o filtro guardado pelo assistente vira a ficha do
+    índice, nunca um ticker;
+  - a escolha que o servidor recusa (a referência sem número ou um dado
+    inválido na comparação) volta ao que a tabela mostra, com a frase, e os
+    controles seguem vivos.
+
+  A tabela das ações cabe a partir de 1920 px. Abaixo disso, ela rola de lado
+  com o Ativo preso, a borda avisa que há mais e a rolagem fica ao alcance sem
+  descer até o fim.
 - **Siglas no rastreador**: cada indicador tem o seu termo do glossário
   (`INDICATOR[…].term`). O nome por extenso do critério ("Preço sobre lucro
   (P/L)") e o cabeçalho curto ("P/L") são o `Term`; o termo marca uma vez por
@@ -3997,6 +4034,7 @@ Erros dizem o que fazer, não o código.
 | 2026-12-06 | Para estudar em duas colunas onde cabem 30 rem por membro, separados só por espaço. | Onze membros com o aviso inteiro davam uma lista de 4.000 px; a caixa por membro seria caixa dentro de caixa, porque o aviso já é superfície. |
 | 2026-12-06 | Tabela da cesta empilhada (até 560 px) em uma coluna, rótulo à esquerda e valor à direita. | Na grade de duas colunas da pilha comum, "Respostas e aderência" quebrava palavra por palavra. |
 | 2026-12-06 | Motivo sem dado nos EUA cita a SEC; na B3, a CVM. | O texto do autopreenchimento é o da B3 e dizia "a CVM não traz o número" num papel dos EUA. |
+| 2026-12-11 | Rastreador, retorno no período: abaixo de 1920 px a tabela das ações rola de lado com o Ativo preso, e a rolagem se mostra: a borda direita esmaece o que continua, o Ativo preso ganha sombra depois de rolar, uma barra de rolagem fica presa ao pé da janela (acima da barra de navegação no celular) e o cabeçalho acompanha a rolagem da página (animação ligada à rolagem, sem script). As fichas de referência são de alternar, com a marca de escolhida antes do nome além do tom; a linha que foge da janela leva a data escrita sob o número, na tinta de apoio. | Nada escondido (recolher conta como tirar) e nada cortado sem aviso; a cor não diz sozinha o que está escolhido; a data é fato da linha, não um botão a mais. |
 
 ### 2026-12-09 — Página do ativo (frente ap-front)
 

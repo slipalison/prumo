@@ -46,6 +46,7 @@ pub(super) fn study_list_full() -> ApiError {
         detail: format!(
             "A lista de estudo tem o limite de {STUDY_LIST_LIMIT} papeis. Tire um para por outro."
         ),
+        extensions: Vec::new(),
     }
 }
 

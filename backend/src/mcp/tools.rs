@@ -23,8 +23,10 @@ use crate::domain::answers::{
     clean_note, parse_answer, short_text, Answered, Client, Origin, Tally,
 };
 use crate::domain::asset_class::Market;
+use crate::domain::market::{Indicator, ScreenRow};
 use crate::domain::portfolio::Scope;
 use crate::error::ApiError;
+use crate::period_returns;
 use crate::service;
 use crate::store::answers::{
     market_text, BatchSummary, EventMeta, PortfolioWrite, Requested, UndoOutcome,
@@ -189,8 +191,11 @@ fn questionnaire_tools() -> Vec<Tool> {
             ToolName::GetAssetProfile.as_str(),
             "O perfil resumido de qualquer ativo do universo público (ação ou FII do \
              rastreador da B3, ou um código dos EUA): nome, tipo, setor, preço de fechamento \
-             e os indicadores do rastreador (B3), e se a pessoa segue ou tem. Sem notícias e \
-             sem valores da carteira.",
+             e os indicadores do rastreador (B3), e se a pessoa segue ou tem. Na B3, o retorno \
+             no ano (ytd) e em 12 meses (12m): pelo preço e com os proventos, as datas da \
+             conta, o benchmark da classe (Ibovespa nas ações, IFIX nos FIIs) e a diferença \
+             para ele, com o motivo de cada número que falta. Sem notícias e sem valores da \
+             carteira.",
             schema(asset_schema()),
         )
         .with_title("Perfil do ativo")
@@ -673,6 +678,7 @@ async fn profile(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refus
             out["close_date"] = json!(row.price_date.to_string());
             out["judicial_recovery"] = json!(row.judicial_recovery);
             out["indicators"] = Value::Object(indicators);
+            out["returns"] = profile_returns(ctx.store, &row).await?;
         }
     } else {
         let readings =
@@ -682,6 +688,69 @@ async fn profile(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refus
         }
     }
     Ok(Outcome::ok(out).about(t.market, &t.symbol))
+}
+
+/// O retorno no período de um papel da tabela nos dois períodos, cada um
+/// contra o benchmark da classe (`period_returns::asset_returns`): os três
+/// números da tabela (com o motivo de cada um que falta), as datas e o
+/// benchmark. A rodada e os retornos vêm de uma leitura só
+/// (`Store::market_snapshot`).
+async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusal> {
+    let mut market = store.market_snapshot().await?;
+    let session = market.screen_run().await?.session;
+    let periods =
+        period_returns::asset_returns(&mut market, &row.symbol, row.kind.universe(), session)
+            .await?;
+    market.finish().await?;
+    let mut out = serde_json::Map::new();
+    for p in periods {
+        let mut cells = row.clone();
+        cells.values.clear();
+        cells.gaps.clear();
+        cells.set_returns(p.stored.as_ref(), p.benchmark.total_return);
+        let value = |indicator: Indicator| {
+            cells
+                .values
+                .get(&indicator)
+                .and_then(ToPrimitive::to_f64)
+                .map_or(Value::Null, |v| json!(v))
+        };
+        let gaps: serde_json::Map<String, Value> = cells
+            .gaps
+            .iter()
+            .map(|(indicator, gap)| (indicator.column().to_owned(), json!(gap)))
+            .collect();
+        let day = |d: Option<time::Date>| d.map_or(Value::Null, |d| json!(d.to_string()));
+        let stored = p.stored.as_ref();
+        let decimal = |d: Option<rust_decimal::Decimal>| {
+            d.and_then(|d| d.to_f64()).map_or(Value::Null, |v| json!(v))
+        };
+        let b = &p.benchmark;
+        out.insert(
+            p.period.as_str().to_owned(),
+            json!({
+                "base_date": day(p.window.map(|w| w.base_date)),
+                "end_date": day(p.window.map(|w| w.end_date)),
+                "base_price_date": day(stored.and_then(|r| r.base_price_date)),
+                "price_date": day(stored.and_then(|r| r.price_date)),
+                "price_return": value(Indicator::PriceReturn),
+                "total_return": value(Indicator::TotalReturn),
+                "excess_return": value(Indicator::ExcessReturn),
+                "dividends": decimal(stored.and_then(|r| r.dividends)),
+                "split_factor": decimal(stored.and_then(|r| r.split_factor)),
+                "gaps": gaps,
+                "benchmark": {
+                    "code": b.benchmark.code(),
+                    "label": b.label,
+                    "kind": b.kind(),
+                    "total_return": decimal(b.total_return),
+                    "value_as_of": day(b.value_as_of),
+                    "gap": b.gap.map(|g| g.as_str()),
+                },
+            }),
+        );
+    }
+    Ok(Value::Object(out))
 }
 
 fn sheet_json(t: &Target, s: &Sheet, ctx: &Ctx<'_>) -> Value {

@@ -176,6 +176,7 @@ pub fn portfolio_required() -> ApiError {
         code: "portfolio_required",
         title: "Escolha uma carteira",
         detail: "Esta operacao vale para uma carteira so, nao para todas.".to_owned(),
+        extensions: Vec::new(),
     }
 }
 
@@ -408,6 +409,7 @@ fn refused(refusal: PortfolioRefusal) -> ApiError {
             code: "portfolio_name_taken",
             title: "Carteira com esse nome ja existe",
             detail: "Ja ha uma carteira com esse nome. Escolha outro.".to_owned(),
+            extensions: Vec::new(),
         },
         PortfolioRefusal::FirstNotArchived => ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
@@ -415,6 +417,7 @@ fn refused(refusal: PortfolioRefusal) -> ApiError {
             title: "A primeira carteira nao e arquivada",
             detail: "A primeira carteira e a das telas sem carteira escolhida; ela nao pode ser arquivada."
                 .to_owned(),
+            extensions: Vec::new(),
         },
         PortfolioRefusal::UnknownTaxpayer => ApiError::validation("Esse titular nao existe."),
         PortfolioRefusal::Limit => ApiError {
@@ -422,6 +425,7 @@ fn refused(refusal: PortfolioRefusal) -> ApiError {
             code: "portfolio_limit",
             title: "Limite de carteiras",
             detail: format!("Cada pessoa tem ate {MAX_PORTFOLIOS} carteiras, arquivadas inclusive."),
+            extensions: Vec::new(),
         },
     }
 }

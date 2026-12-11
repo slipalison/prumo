@@ -4,7 +4,9 @@
 //! paginar. Um banco do tamanho do de produção (~700 papéis, 26 respostas
 //! automáticas por papel com a evidência, uma carteira com 12 FIIs e 8
 //! ações do universo) e a régua de FIIs tem de abrir em menos de 2 s (aqui
-//! em build de depuração, mais lenta que a de produção). Papéis inventados.
+//! em build de depuração, mais lenta que a de produção). O retorno no
+//! período entra na consulta (junção com `market_returns` e o excesso sobre
+//! o benchmark), com e sem a régua. Papéis e números inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -13,10 +15,15 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use common::*;
+use prumo::domain::returns::ReturnPeriod;
 use serde_json::json;
+use time::macros::date;
+use time::Date;
 
 const STOCKS: i32 = 420;
 const FUNDS: i32 = 280;
+/// O pregão da tabela.
+const SESSION: Date = date!(2026 - 11 - 30);
 
 /// O universo e o cache, por SQL: ações `S0001` a `S0420` (final 3) e FIIs
 /// `F0001` a `F0280` (final 11), cada um com as 26 regras respondidas e a
@@ -64,6 +71,60 @@ async fn seed(pool: &sqlx::PgPool) {
     .execute(pool)
     .await
     .unwrap();
+    seed_returns(pool).await;
+}
+
+/// O retorno no período dos dois períodos para todo papel (um em cada dez
+/// ainda à espera do histórico) e dos seis índices, na janela do pregão da
+/// tabela.
+async fn seed_returns(pool: &sqlx::PgPool) {
+    let windows = ReturnPeriod::ALL.map(|p| p.window(SESSION));
+    let periods: Vec<&str> = windows.iter().map(|w| w.period.as_str()).collect();
+    let bases: Vec<Date> = windows.iter().map(|w| w.base_date).collect();
+    let ends: Vec<Date> = windows.iter().map(|w| w.end_date).collect();
+    sqlx::query(
+        "insert into market_screen_runs (id, computed_at, session) values (true, now(), $1)
+         on conflict (id) do update set computed_at = now(), session = $1",
+    )
+    .bind(SESSION)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_returns (symbol, isin, period, base_date, end_date, base_price_date,
+                                     base_close, price_date, close, split_factor, dividends,
+                                     price_return, total_return, gaps, computed_at)
+         select m.symbol, m.isin, p.period, p.base_date, p.end_date, p.base_date - 1, 10, p.end_date,
+                11, 1, 0.5,
+                case when m.n % 10 = 0 then null else ((m.n % 40) - 15)::numeric / 100 end,
+                case when m.n % 10 = 0 then null else ((m.n % 40) - 12)::numeric / 100 end,
+                case when m.n % 10 = 0
+                     then '{\"price_return\":\"history_pending\",\"total_return\":\"history_pending\"}'
+                     else '{}' end::jsonb,
+                now()
+           from (select symbol, isin, row_number() over (order by symbol) as n from market_screen) m
+          cross join unnest($1::text[], $2::date[], $3::date[]) as p (period, base_date, end_date)",
+    )
+    .bind(&periods)
+    .bind(&bases)
+    .bind(&ends)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_benchmark_returns (benchmark, period, base_date, end_date, value_as_of,
+                                               total_return, computed_at)
+         select b.code, p.period, p.base_date, p.end_date, p.end_date, b.total, now()
+           from unnest(array['ibov', 'ifix', 'smll', 'idiv', 'ibxx', 'cdi'],
+                       array[0.08, 0.05, 0.03, 0.10, 0.09, 0.12]::numeric[]) as b (code, total)
+          cross join unnest($1::text[], $2::date[], $3::date[]) as p (period, base_date, end_date)",
+    )
+    .bind(&periods)
+    .bind(&bases)
+    .bind(&ends)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -107,6 +168,14 @@ async fn the_screener_with_your_criteria_opens_the_funds_in_under_two_seconds() 
         json!({ "criteria": { "universe": "funds", "adherence_min": 50 } }),
         json!({ "criteria": { "universe": "funds", "coverage_min": 60, "sort": "criteria", "direction": "desc" } }),
         json!({ "criteria": { "universe": "stocks", "adherence_min": 40, "sort": "criteria" } }),
+        // O retorno no período: sem a régua (paginado no banco) e com ela.
+        json!({ "criteria": { "universe": "stocks", "period": "ytd",
+                              "ranges": { "excess_return": { "min": 0 } },
+                              "sort": "excess_return", "direction": "desc" } }),
+        json!({ "criteria": { "universe": "funds", "beat": ["IFIX", "CDI"], "adherence_min": 50,
+                              "ranges": { "total_return": { "min": 0 } } } }),
+        json!({ "criteria": { "universe": "stocks", "benchmark": "S00023", "sort": "excess_return",
+                              "ranges": { "excess_return": { "min": 0 } } } }),
     ];
     let mut slowest = Duration::ZERO;
     for body in cases {

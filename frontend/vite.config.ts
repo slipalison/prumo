@@ -37,9 +37,11 @@ export default defineConfig(({ mode }) => ({
       : { proxy: { "/api": { target: process.env.PRUMO_API ?? "http://127.0.0.1:8080", changeOrigin: false } } }),
     // Nos testes, o teste das listas de rota lê `backend/src/http/portfolios.rs`
     // (`?raw`) para conferir que o banco falso responde ao prefixo de carteira
-    // como o servidor. Só nos testes: o servidor de desenvolvimento não serve
-    // nada fora do `frontend/`.
-    ...(process.env.VITEST ? { fs: { allow: [".", "../backend/src/http"] } } : {}),
+    // como o servidor, e o do Rastreador lê `backend/src/domain/returns.rs`
+    // para conferir que a tela dobra os nomes dos índices como o servidor. Só
+    // nos testes: o servidor de desenvolvimento não serve nada fora do
+    // `frontend/`.
+    ...(process.env.VITEST ? { fs: { allow: [".", "../backend/src/http", "../backend/src/domain"] } } : {}),
   },
   build: {
     target: "es2022",

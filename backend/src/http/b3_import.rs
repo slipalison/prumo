@@ -81,6 +81,7 @@ fn too_large() -> ApiError {
             "Os arquivos juntos passam de {} MiB. Envie menos arquivos ou um periodo menor.",
             MAX_BODY / (1024 * 1024)
         ),
+        extensions: Vec::new(),
     }
 }
 
@@ -91,6 +92,7 @@ fn preview_stale() -> ApiError {
         code: "preview_stale",
         title: "A previa mudou",
         detail: "A carteira ou as planilhas mudaram desde a previa. Confira a previa de novo antes de importar.".to_owned(),
+        extensions: Vec::new(),
     }
 }
 
@@ -105,6 +107,7 @@ fn import_blocked(summary: &PlanSummary, needs_portfolio: usize) -> ApiError {
             "Resolva antes de importar: {} ativo(s) com conflito, {} com a classe por confirmar e {} corretora(s) sem carteira.",
             summary.conflicts, summary.needs_confirmation, needs_portfolio
         ),
+        extensions: Vec::new(),
     }
 }
 
@@ -810,6 +813,7 @@ fn unreadable_file(name: &str) -> ApiError {
         code: "unreadable_file",
         title: "Arquivo ilegivel",
         detail: format!("Nao consegui ler este arquivo ({name}). Baixe de novo na Area do Investidor ou tire-o do envio."),
+        extensions: Vec::new(),
     }
 }
 

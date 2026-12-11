@@ -25,6 +25,8 @@ pub mod health;
 pub mod icons;
 pub mod market;
 pub mod market_income;
+pub mod market_returns;
+pub mod market_snapshot;
 mod news;
 pub mod portfolios;
 pub mod profiles;

@@ -865,7 +865,7 @@ async fn a_session_read_without_etfs_is_read_again_once() {
         .unwrap();
     let states = db.store.market_sessions(day).await.unwrap();
     assert!(!states[&day].etf_read);
-    assert_eq!(prumo::market::etf_sessions_due(&states), vec![day]);
+    assert_eq!(prumo::market::etf_sessions_due(&states, day), vec![day]);
     let lease = time::Duration::hours(6);
     assert!(db.store.claim_etf_session(day, now, lease).await.unwrap());
     assert!(
@@ -875,7 +875,7 @@ async fn a_session_read_without_etfs_is_read_again_once() {
     db.store.save_etf_session(day, &[]).await.unwrap();
     let states = db.store.market_sessions(day).await.unwrap();
     assert!(states[&day].etf_read);
-    assert!(prumo::market::etf_sessions_due(&states).is_empty());
+    assert!(prumo::market::etf_sessions_due(&states, day).is_empty());
     assert!(!db
         .store
         .claim_etf_session(day, now + lease, lease)

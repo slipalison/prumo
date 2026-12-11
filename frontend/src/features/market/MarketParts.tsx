@@ -13,7 +13,7 @@ export function IndicatorValue({ row, indicator }: Readonly<{ row: Pick<MarketRo
   const money = useMoney();
   const value = row.values[indicator];
   if (value !== undefined) return <>{formatIndicator(indicator, value, money)}</>;
-  const text = gapText(row.gaps[indicator]);
+  const text = gapText(row.gaps[indicator], indicator);
   return (
     <>
       <span aria-hidden="true" title={text}>

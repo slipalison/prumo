@@ -4,6 +4,7 @@ import { formatSignedPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { direction } from "../../lib/story";
 import { UNIVERSE_LABEL } from "./marketText";
+import { returnsSentence, type ReturnsView } from "./returnsText";
 
 /*
  * Os títulos-conclusão do mercado (docs/design.md, "Gráficos e números"):
@@ -38,10 +39,16 @@ export function screenerTitle(total: number, universeSize: number, universe: Uni
   return `${total} de ${universeSize} ${label.plural} ${total === 1 ? "passa" : "passam"} nos seus critérios`;
 }
 
-/** O que a tabela mede, a unidade e de quando. */
-export function screenerSubtitle(asOf: string | null): string {
+/**
+ * O que a tabela mede, a unidade e de quando; com o retorno no período, a
+ * segunda frase é a legenda dele: a janela, o retorno de cada referência e
+ * quantos papéis ficaram acima e abaixo.
+ */
+export function screenerSubtitle(asOf: string | null, returns?: ReturnsView): string {
   const when = asOf ? `Fechamento de ${isoDay(asOf, true)}` : "Fechamento do último pregão lido";
-  return `${when}; liquidez média diária dos últimos 30 pregões; DY pelos proventos que a B3 lista em 12 meses.`;
+  const measures = `${when}; liquidez média diária dos últimos 30 pregões; DY pelos proventos que a B3 lista em 12 meses.`;
+  const period = returns ? returnsSentence(returns) : "";
+  return period ? `${measures} ${period}` : measures;
 }
 
 /** "Você segue 4 ativos fora da carteira: 3 subiram e 1 caiu hoje." */

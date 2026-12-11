@@ -23,7 +23,7 @@ import { demoAttribution } from "./demoAttribution";
 import { demoFundPropertiesHandlers } from "./demoFundProperties";
 import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
-import { demoSymbolFundamentals } from "./demoMarket";
+import { demoReturnHandlers, demoSymbolFundamentals } from "./demoMarket";
 import { demoUsHandlers } from "./demoUsFundamentals";
 import { demoStudyListHandlers } from "./demoStudyList";
 import { demoBenchmarkHandlers, withBenchmarkEffects } from "./demoBenchmarks";
@@ -648,6 +648,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),
   ...demoUsHandlers,
   ...demoStudyListHandlers,
+  ...demoReturnHandlers,
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),
   // Antes dos objetivos de sempre: a lista leva o caminho escolhido em Estratégias.

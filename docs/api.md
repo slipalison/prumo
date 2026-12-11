@@ -630,6 +630,10 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 }
 ```
 
+Alguns problemas levam **membros de extensão** (RFC 9457 § 3.2) ao lado de
+`code`, cada um no seu campo, para a tela montar a frase sem ler o `detail`:
+hoje, os do benchmark do Rastreador (`benchmark` e `gap`; abaixo).
+
 | `code` | status | quando |
 |---|---|---|
 | `unauthenticated` | 401 | sem token, token inválido ou de outra aplicação |
@@ -657,6 +661,9 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 | `study_list_full` | 422 | `POST /study-list` com 100 papéis na lista e um símbolo novo (quem já está troca de classe; ver [Lista de estudo](#lista-de-estudo-dos-eua-apiv1study-list)) |
 | `asset_in_portfolio` | 409 | responder ou limpar pela rota de estudo um ativo que está em alguma carteira (lá a resposta vai por `PATCH /assets/{id}`; ver [Respostas do questionário](#respostas-do-questionário-estudo-histórico-e-desfazer)) |
 | `answer_changed` | 409 | `POST /market/answers/undo` de uma mudança cuja resposta já mudou de novo depois dela |
+| `benchmark_unknown` | 422 | `POST /market/screen` (e o filtro guardado) com um `benchmark`/`beat` que não é índice, CDI nem ação, unit, FII ou ETF da B3; extensão `benchmark` (o que veio, até 20 caracteres) |
+| `benchmark_without_return` | 422 | `POST /market/screen` com um papel escolhido como benchmark sem retorno total no período; extensões `benchmark` (o ticker) e `gap` (o motivo, de [mercado.md](mercado.md#sem-número-os-motivos)) |
+| `benchmark_unavailable` | 422 | `POST /market/screen` com um índice ou o CDI escolhido como benchmark ainda sem número no período; extensões `benchmark` (`IBOV`...) e `gap`. O padrão da classe sem número **não** recusa (ver o Rastreador) |
 | `mcp_disabled` | 404 | `/mcp` num servidor sem o MCP configurado (ver [mcp.md](mcp.md)) |
 | `darf_not_due` | 422 | marcar como pago um DARF que o Prumo não apurou a pagar |
 | `too_many_requests` | 429 | pedido repetido cedo demais (só `POST /alerts/test`) |
@@ -5680,17 +5687,35 @@ requisição espera a B3 ou a CVM.
 balanço em `sector` e o segmento declarado em `segment`), `price` (fechamento do
 lote padrão, por unidade), `price_date`, `liquidity` (média diária de
 `sessions` pregões), `sessions`, `values` e `gaps`, `judicial_recovery`,
-`followed`, `in_portfolio`. `values` traz o número de cada indicador que existe
-para o papel; `gaps`, o motivo de cada um que não existe — nunca os dois, nunca
-zero no lugar. Indicadores: `price`, `liquidity`, `price_to_earnings`,
-`price_to_book`, `dividend_yield`, `roe`, `net_margin`, `ebitda_margin`,
-`net_debt_to_ebitda`, `net_debt_to_equity`, `revenue_cagr`, `earnings_cagr`,
-`market_cap` (ações); `price`, `liquidity`, `price_to_book`, `dividend_yield`,
-`vacancy`, `net_assets` (FIIs). Razões em fração (`0.05` é 5%). Motivos: os de
-`GET /fundamentals` (`gap` e `reason`) mais `unit` (P/L, P/VP e valor de
-mercado de uma unit), `no_dividend_data` (página do emissor na B3 ainda não
-lida), `no_trades`, `no_price`, `no_shares`, `non_positive_base` (prejuízo ou
-patrimônio ≤ 0 no P/L e no P/VP).
+`followed`, `in_portfolio`, `return_dates` e `is_benchmark`. `values` traz o
+número de cada indicador que existe para o papel; `gaps`, o motivo de cada um
+que não existe — nunca os dois, nunca zero no lugar. Indicadores: `price`,
+`liquidity`, `price_to_earnings`, `price_to_book`, `dividend_yield`, `roe`,
+`net_margin`, `ebitda_margin`, `net_debt_to_ebitda`, `net_debt_to_equity`,
+`revenue_cagr`, `earnings_cagr`, `market_cap` (ações); `price`, `liquidity`,
+`price_to_book`, `dividend_yield`, `vacancy`, `net_assets` (FIIs); e, só no
+Rastreador, nas duas tabelas, o **retorno no período** do pedido:
+`price_return` (pelo preço), `total_return` (com os proventos reinvestidos) e
+`excess_return` (`total_return` menos o do benchmark). Razões e retornos em
+fração (`0.05` é 5%); o `excess_return` também, em pontos percentuais
+(`0.04` é 4 p.p. acima). Motivos: os de `GET /fundamentals` (`gap` e
+`reason`) mais `unit` (P/L, P/VP e valor de mercado de uma unit),
+`no_dividend_data` (página do emissor na B3 ainda não lida), `no_trades`,
+`no_price`, `no_shares`, `non_positive_base` (prejuízo ou patrimônio ≤ 0 no P/L
+e no P/VP); nos retornos, os de [mercado.md](mercado.md#sem-número-os-motivos)
+(`listed_after_base_date`, `no_trade_near_base_date`, `history_pending`,
+`no_dividend_data`, `unadjusted_corporate_event`, `session_unavailable`) e,
+só no `excess_return`,
+`benchmark_unavailable` (o benchmark da classe sem número); papel sem retorno
+total leva o motivo dele também no `excess_return`.
+
+- `return_dates`: `{ base, end }`, os pregões efetivos da conta (o
+  fechamento-base e o do fim), para dizer quando a linha foge da janela comum
+  (`period.base_session` e `period.end_date`); `null` sem a base ou o fim (o
+  motivo vai em `gaps`) e fora do Rastreador.
+- `is_benchmark`: o papel é um dos benchmarks do pedido. Ele fica na lista
+  (com `excess_return` 0 quando é o único), nunca escondido; `false` fora do
+  Rastreador.
 
 ### `POST /api/v1/market/screen`
 
@@ -5700,19 +5725,46 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
 ```json
 {
   "universe": "stocks",
-  "ranges": { "dividend_yield": { "min": 0.06 }, "liquidity": { "min": 1000000 } },
+  "period": "ytd",
+  "benchmark": "IBOV",
+  "ranges": { "dividend_yield": { "min": 0.06 }, "liquidity": { "min": 1000000 },
+              "excess_return": { "min": 0 } },
   "include_missing": ["dividend_yield"],
   "sectors": ["Utilidade Pública"],
   "segments": [],
   "exclude_judicial_recovery": false,
-  "sort": "price_to_earnings",
-  "direction": "asc"
+  "sort": "excess_return",
+  "direction": "desc"
 }
 ```
 
 - `universe`: `stocks` ou `funds`. Faixa com indicador de outra tabela, faixa
   invertida (`min > max`), lista com mais de 60 itens ou texto com mais de 120
   caracteres: `422`.
+- `period`: `ytd` (no ano) ou `12m` (padrão): o período de `price_return`,
+  `total_return` e `excess_return`. Outro valor: `422 validation_failed`.
+- `benchmark` **ou** `beat`, nunca os dois (`422 validation_failed`): contra o
+  que o `excess_return` mede.
+  - `benchmark`: um só. Um índice da B3 pelo código ou nome, sem caixa
+    (`IBOV`/`Ibovespa`, `IFIX`, `SMLL`/`Small Cap`, `IDIV`, `IBXX`/`IBrX-100`),
+    o `CDI`, ou o ticker de uma ação, unit, FII ou ETF da B3 (`ITUB4`,
+    `BOVA11`, `IVVB11`): o retorno total dele no mesmo período e na mesma
+    janela.
+  - `beat`: de 1 a 6, sem repetir (o mesmo índice por dois nomes conta como
+    repetido). O `excess_return` mede contra o **maior** retorno total entre
+    eles: `excess_return` `min: 0` traz quem ficou acima de todos.
+  - Sem os dois: o padrão da classe, `IBOV` nas ações e units, `IFIX` nos
+    FIIs.
+  - Escolhido e sem número: `422` com o código e o motivo em campos próprios
+    (`benchmark_unknown`, `benchmark_without_return`, `benchmark_unavailable`;
+    [Erros](#erros)), nunca uma lista vazia no lugar. O **padrão sem número
+    não recusa**: a tabela vem, o benchmark em `benchmarks` com
+    `total_return: null` e o `gap`, e o `excess_return` de toda linha sem
+    número (`benchmark_unavailable`); a faixa do `excess_return` fica sem
+    ninguém, a menos que ele esteja em `include_missing`.
+  - Exemplo, os bancos que no ano ficaram acima do Itaú:
+    `{ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
+    "benchmark": "ITUB4", "ranges": { "excess_return": { "min": 0 } } }`.
 - Sem número, o papel **sai** de uma faixa, a menos que o indicador esteja em
   `include_missing`. Sem faixa, nada é cortado (não há liquidez mínima
   escondida).
@@ -5725,10 +5777,52 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
   sempre: sem `direction`, `asc`.
 
 Resposta: `{ as_of, computed_at, total, page, page_size, rows: MarketRow[],
-facets: { sectors: [{name, count}], segments: [...], universe } }`. `as_of` é o
-pregão mais novo da tabela (`null` antes da primeira montagem); `facets` são as
-opções da tabela inteira do tipo (para a pessoa escolher), e `universe`, quantos
-papéis ela tem sem filtro.
+facets: { sectors: [{name, count}], segments: [...], universe,
+returns_pending }, period, benchmarks }`. `as_of` é o pregão mais novo da
+tabela (`null` antes da primeira montagem); `facets` são as opções da tabela
+inteira do tipo (para a pessoa escolher), `universe`, quantos papéis ela tem
+sem filtro, e `returns_pending`, quantos desses ainda esperam o histórico para
+o `price_return` do período (`history_pending`; o aviso "N papéis ainda sem
+número", antes dos critérios).
+
+```json
+{
+  "as_of": "2026-11-30", "total": 2,
+  "rows": [{ "symbol": "CRED3", "values": { "price_return": 0.18, "total_return": 0.2,
+             "excess_return": 0.1 }, "gaps": {},
+             "return_dates": { "base": "2025-12-30", "end": "2026-11-30" },
+             "is_benchmark": false, "...": "..." }],
+  "facets": { "sectors": [], "segments": [], "universe": 361, "returns_pending": 0 },
+  "period": { "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
+              "end_date": "2026-11-30" },
+  "benchmarks": [{ "code": "IBOV", "label": "Ibovespa", "kind": "index",
+                   "total_return": 0.1, "base_date": "2025-12-31",
+                   "end_date": "2026-11-30", "value_as_of": "2026-11-30", "gap": null }]
+}
+```
+
+- `period`: `code` e a janela **nominal**, a mesma de todo papel e benchmark
+  (`base_date`, `end_date`: o pregão da tabela), e `base_session`, a base
+  **efetiva comum** (o último pregão em ou antes de `base_date`: no ano, o
+  31/12 não tem pregão). `null` antes da primeira montagem da tabela.
+- `benchmarks`: os do pedido, na ordem pedida (sem escolha, o padrão da
+  classe): `code` (`IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker),
+  `label` (o nome do índice, o nome de pregão do papel ou o nome do ETF na
+  lista da B3), `kind` (`index`, `rate` no CDI, `asset` no papel),
+  `total_return` (fração), a janela, `value_as_of` (até quando vai o dado: o
+  fechamento do fim, ou no CDI o pregão até onde as taxas rendem; antes de
+  `end_date` quando a fonte ainda não publicou) e `gap` (só o padrão da classe
+  sem número; senão `null`).
+
+Recusa de benchmark (`422`):
+
+```json
+{ "type": "urn:prumo:error:benchmark_without_return", "status": 422,
+  "title": "O benchmark nao tem retorno no periodo",
+  "detail": "NOVO3 sem retorno total no periodo ytd: estreou na bolsa depois da data-base (listed_after_base_date).",
+  "code": "benchmark_without_return", "benchmark": "NOVO3",
+  "gap": "listed_after_base_date" }
+```
 
 ### `GET /api/v1/market/assets/{symbol}`
 
@@ -5839,8 +5933,13 @@ papel num aporte; tirar da lista não toca no que é de carteira.
 - `GET /market/screens` → `{ screens: [{ id, name, criteria, created_at }] }`,
   em ordem de nome.
 - `POST /market/screens` com `{ name, criteria }` → `201` com o filtro. Nome de
-  1 a 60 caracteres (aparado); critério inválido como no rastreador; mais de 50
-  filtros: `422`. Nome repetido: `409` com `code: "screen_name_taken"`.
+  1 a 60 caracteres (aparado); critério inválido como no rastreador (um
+  `benchmark` que não é índice, CDI nem ticker: `benchmark_unknown`; o ticker
+  fora da B3 do Prumo e o benchmark sem número no período são recusados só ao
+  aplicar); mais de 50 filtros: `422`. Nome repetido: `409` com
+  `code: "screen_name_taken"`. O critério volta como foi guardado, com
+  `period`, `benchmark` e `beat`; o filtro de antes deles abre em 12 meses e
+  no padrão da classe.
 - `DELETE /market/screens/{id}` → `204`; de outra pessoa ou inexistente: `404`.
 
 ## Página do ativo: cadastro e referências de preço

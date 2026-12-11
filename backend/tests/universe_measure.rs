@@ -1,7 +1,7 @@
 //! A medida da rodada do universo (proposta § 6.4, relatório da frente D):
 //! um banco cheio como o de produção (~660 ações, units e FIIs, com balanços,
-//! informes, proventos e 10 anos de histórico do Yahoo, tudo inventado) e o
-//! pool de 4 conexões de uma réplica. Mede o tempo, o pico de memória do heap,
+//! informes, proventos, 10 anos de histórico do Yahoo e ~290 pregões da
+//! COTAHIST, tudo inventado) e o pool de 4 conexões de uma réplica. Mede o tempo, o pico de memória do heap,
 //! as conexões em uso e os pedidos ao Yahoo de cada passo.
 //!
 //! Pesado: fica fora do `cargo test` de sempre. Rodar com
@@ -61,8 +61,14 @@ fn resident() -> Option<u64> {
 // ------------------------------------------------- o banco cheio --
 
 const STOCKS: usize = 370;
+/// Dias úteis da COTAHIST guardada: os 420 dias de calendário do retorno de 12
+/// meses (`market::HISTORY_DAYS`).
+const SESSIONS: usize = 290;
 const UNITS: usize = 11;
 const FUNDS: usize = 280;
+/// ETFs da B3 com pregão guardado (a lista da B3 tem ~150, de ações, de
+/// renda fixa e de cripto).
+const ETFS: usize = 150;
 
 fn issuer(i: usize) -> String {
     let letter = |n: usize| char::from(b'A' + u8::try_from(n % 26).unwrap());
@@ -195,8 +201,9 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
     let now = OffsetDateTime::now_utc();
     let today = today();
     let v = Validators::default();
-    // A COTAHIST: 35 pregões de cada papel.
-    let dates = weekdays(35);
+    // A COTAHIST: ~290 pregões de cada papel (os 420 dias de calendário do
+    // retorno de 12 meses), todos lidos.
+    let dates = weekdays(SESSIONS);
     let symbols: Vec<&str> = papers.iter().map(|p| p.symbol.as_str()).collect();
     let isins: Vec<&str> = papers.iter().map(|p| p.isin.as_str()).collect();
     let kinds: Vec<&str> = papers.iter().map(|p| p.kind).collect();
@@ -209,6 +216,49 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
     .bind(&isins)
     .bind(&kinds)
     .bind(&dates)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_sessions (trade_date, status, rows, attempted_at, etf_read, etf_rows)
+         select d, 'read', 1, now(), true, $2 from unnest($1::date[]) as t (d)",
+    )
+    .bind(&dates)
+    .bind(i32::try_from(ETFS).unwrap())
+    .execute(pool)
+    .await
+    .unwrap();
+    // Os ETFs da B3 nos mesmos pregões (o mesmo tempo da série: o ETF como
+    // benchmark do retorno no período), com o histórico do Yahoo baixado
+    // (acumulam: nada pago).
+    let etfs: Vec<String> = (1..=ETFS).map(|i| format!("E{i:03}11")).collect();
+    sqlx::query(
+        "insert into etf_sessions (symbol, trade_date, close, traded_value, trades)
+         select s, d, 100, 2000000, 50 from unnest($1::text[]) as e (s), unnest($2::date[]) as t (d)",
+    )
+    .bind(&etfs)
+    .bind(&dates)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into dividend_fetches (symbol, currency, fetched_at)
+         select s || '.SA', 'BRL', now() from unnest($1::text[]) as e (s)",
+    )
+    .bind(&etfs)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Os índices de referência do retorno: um valor por dia útil.
+    sqlx::query(
+        "insert into index_history (code, date, value)
+         select c, d::date, case when c = 'cdi' then 0.05 else 1000 + extract(doy from d) end
+           from unnest(array['ibov', 'ifix', 'smll', 'idiv', 'ibxx', 'cdi']) as c,
+                generate_series($1::date, $2::date, interval '1 day') as d
+          where extract(isodow from d) < 6",
+    )
+    .bind(dates[dates.len() - 1])
+    .bind(dates[0])
     .execute(pool)
     .await
     .unwrap();
@@ -555,6 +605,41 @@ async fn measure_the_universe_round() {
         "MEDIDA universo: {} papeis ({STOCKS} acoes, {UNITS} units, {FUNDS} FIIs)",
         papers.len()
     );
+
+    // O retorno no período: a leitura e a conta de todos os papéis nos dois
+    // períodos, e a troca da tabela com eles.
+    let sessions = store.market_read_sessions(30).await.unwrap();
+    let screen = prumo::market::build_screen(&store, &sessions, now)
+        .await
+        .unwrap();
+    let returns = measure(
+        &db.url,
+        "retornos no periodo (market::returns::build_returns)",
+        async {
+            prumo::market::returns::build_returns(&store, &screen, sessions[0])
+                .await
+                .unwrap()
+        },
+    )
+    .await;
+    println!(
+        "MEDIDA retornos: {} linhas de papel ({} com retorno total; {} de ETF), {} de indice",
+        returns.assets.len(),
+        returns
+            .assets
+            .iter()
+            .filter(|r| r.value.total_return.is_some())
+            .count(),
+        returns.assets.iter().filter(|r| r.isin.is_none()).count(),
+        returns.benchmarks.len()
+    );
+    measure(&db.url, "troca da tabela com os retornos", async {
+        store
+            .replace_market_screen_and_returns(&screen, &returns, Some(sessions[0]), now)
+            .await
+            .unwrap()
+    })
+    .await;
 
     let rows = measure(&db.url, "renda por cota (market::income::refresh)", async {
         prumo::market::income::refresh(&store, now).await.unwrap()

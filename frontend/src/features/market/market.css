@@ -84,6 +84,168 @@
   font-size: var(--text-sm);
 }
 
+/* ---- Retorno no período ----
+   O grupo abre Seus critérios: período, referências e as três faixas juntos
+   (a faixa Contra só tem sentido junto da referência). Na superfície
+   rebaixada do bloco "Pelas suas perguntas"; dentro dele, as faixas não levam
+   a caixa delas (seria caixa dentro de caixa). O título sobe um degrau acima
+   dos rótulos de dentro ("Período", "Comparar com"), pelo peso e pela tinta. */
+.market-returns {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.market-returns > legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.market-returns__title {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.market-returns__period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* A janela do período: as datas são o que a pessoa confere, em algarismos
+   tabulares; um tom abaixo enquanto a tabela do período novo não chega. */
+.market-returns__window {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.market-returns__window.is-refreshing {
+  opacity: 0.6;
+}
+
+.market-returns__refs {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.market-returns__refs > legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+
+/* As fichas das referências: na densidade das fichas de Setor (36 px), que
+   sobem a 44 px no toque. A escolhida se distingue da solta pela forma, não
+   só pela cor: o preenchimento e a marca de "escolhida" na frente do nome. */
+.market-returns__chip {
+  min-height: 36px;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.market-returns__check {
+  flex: none;
+  margin-left: -2px;
+  animation: market-check-in var(--dur-fast) var(--ease-out);
+}
+
+@keyframes market-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+.market-returns__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.market-returns__search .combo {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+
+/* "Voltar ao padrão" na altura do campo, ao lado dele: a mesma linha de base
+   da busca, sem uma linha só para ele. */
+.market-returns__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+.market-returns__notes {
+  display: grid;
+  max-width: 80ch;
+}
+
+/* A frase do grupo (limite, mínimo, recusa): um fato do dado, no tom
+   atenuado, não um erro de quem lê. Vazia, não ocupa linha. */
+.market-returns__notice {
+  display: block;
+  color: var(--text-muted);
+}
+
+.market-returns__notice:not(:empty) {
+  margin-bottom: var(--space-1);
+}
+
+.market-returns__help {
+  margin: 0;
+}
+
+/* Aqui as caixas vêm logo depois do nome (a ajuda da Contra vai por último,
+   embaixo da marca): os nomes cabem numa linha lado a lado, e as caixas e as
+   marcas ficam alinhadas. */
+.market-returns__ranges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+
+.market-returns .market-range {
+  padding: 0;
+  background: none;
+}
+
+.market-returns .market-range__inputs {
+  margin-top: 0;
+}
+
+.market-range__hint {
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  .market-returns__chip,
+  .market-list__chip,
+  .market-returns__back {
+    min-height: var(--touch);
+  }
+}
+
 .market-criteria__lists {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
@@ -175,9 +337,17 @@
   transition: background var(--dur-fast) var(--ease-out);
 }
 
+/* O que fica preso sobre as linhas (o cabeçalho, o Ativo, a barra de baixo):
+   a superfície do que flutua sobre o fundo da página, opaca de fato. Sozinha
+   (97%), ela deixava o texto que passa por baixo aparecer em fantasma. */
+.market-table,
+.wide-table {
+  --market-pin: linear-gradient(var(--surface-popover), var(--surface-popover)), var(--bg-2);
+}
+
 @container scroll-state(stuck: top) {
   .market-table thead th {
-    background: var(--surface-popover);
+    background: var(--market-pin);
     box-shadow: inset 0 -1px 0 var(--border-strong);
   }
 }
@@ -186,17 +356,18 @@
    linhas nunca passarem por trás dos nomes. */
 @supports not (container-type: scroll-state) {
   .market-table:not([data-scrolls]) thead th {
-    background: var(--surface-popover);
+    background: var(--market-pin);
   }
 }
 
 /* Larga demais (rola de lado): o ativo fica preso à esquerda, a linha não
    perde o nome. */
-.market-table[data-scrolls] th[scope="row"] {
+.market-table[data-scrolls] th[scope="row"],
+.market-table[data-scrolls] thead th:first-child {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface-popover);
+  background: var(--market-pin);
 }
 
 /* "Deixar de seguir" é ação secundária repetida em cada linha: no tom do
@@ -217,12 +388,30 @@
   min-width: 9rem;
 }
 
-/* Com a janela larga sobra respiro nas colunas de número (o cabeçalho de duas
-   linhas é que as alarga): a coluna do ativo fica com ele (13rem é o máximo
-   antes de a tabela rolar de lado, medido em 1440), e metade das linhas passa
-   a ter o nome e o setor numa linha só (75 → 57 px). */
-@media (min-width: 1380px) {
-  .market-asset {
+/* O texto que quebra na largura da coluna (Tipo e Segmento dos FIIs, as
+   frases de Seus critérios): com o retorno no período, a tabela dos FIIs cabe
+   em 1440 e a das ações em 1920 sem rolar de lado. O que sobra de largura vai
+   para as colunas, pela distribuição da própria tabela. */
+.market-wrap,
+.market-table .criteria-cell__adherence,
+.market-table .criteria-cell__badge {
+  white-space: normal;
+  text-wrap: balance;
+}
+
+/* Na tabela que rola de lado, a coluna não encolhe abaixo do que a frase
+   pede para ficar em poucas linhas. */
+.market-table .criteria-cell,
+.market-table td > .criteria-cell__counts {
+  min-width: 8.5rem;
+}
+
+/* Entre 1380 e 1920 a tabela das ações rola de lado de qualquer jeito: o
+   Ativo preso fica com o respiro de antes, e o nome e o setor cabem em duas
+   linhas em vez de quatro. A partir de 1920 ela cabe inteira com o Ativo
+   mais estreito. */
+@media (min-width: 1380px) and (max-width: 1919.98px) {
+  .market-table--stocks .market-asset {
     min-width: 13rem;
   }
 }
@@ -270,6 +459,32 @@
 .market-price {
   display: inline-grid;
   justify-items: end;
+}
+
+/* O retorno com a data da linha que foge da janela comum embaixo do número,
+   na tinta de apoio do nome do Ativo: a linha já tem duas de altura, então a
+   nota cabe sem crescer a linha. */
+.market-return {
+  display: grid;
+  justify-items: end;
+}
+
+/* A nota não alarga a coluna com a frase inteira (`contain`): quebra na
+   largura que o número e o cabeçalho dão, com cada data inteira numa linha
+   ("de 17/12/2025" / "a 25/11/2026"); o mínimo é o de uma data com a
+   palavra dela. */
+.market-return__note {
+  contain: inline-size;
+  justify-self: stretch;
+  min-width: 7.75em;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  text-align: end;
+  white-space: normal;
+}
+
+.market-return__piece {
+  white-space: nowrap;
 }
 
 .market-price__source,
@@ -351,7 +566,185 @@
   .market-table.data-table--stack td {
     white-space: normal;
   }
+
+  .market-table.data-table--stack .market-return {
+    display: inline;
+  }
+
+  .market-table.data-table--stack .market-return__note {
+    display: block;
+  }
 }
+
+/* ---- A tabela larga (WideTable) ----
+   Abaixo de 1920 px a tabela das ações rola de lado com o Ativo preso. A
+   rolagem se mostra: a borda direita esmaece o que continua; depois de rolar,
+   o Ativo preso ganha a sombra do que ficou para trás; e a barra de rolagem
+   fica presa ao pé da janela enquanto a tabela está na tela (a do bloco some:
+   seriam duas). A sombra do Ativo preso é tingida pelo fundo de cada tema. */
+.wide-table {
+  position: relative;
+  min-width: 0;
+  --wide-shade: rgba(0, 0, 0, 0.45);
+}
+
+.wide-table .data-table[data-scrolls] {
+  scrollbar-width: none;
+}
+
+.wide-table .data-table[data-scrolls]::-webkit-scrollbar {
+  display: none;
+}
+
+.wide-table[data-more-end] .data-table[data-scrolls] {
+  mask-image: linear-gradient(to left, transparent, #000 var(--space-8));
+}
+
+[data-theme="light"] .wide-table {
+  --wide-shade: rgba(30, 41, 80, 0.28);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .wide-table {
+    --wide-shade: rgba(30, 41, 80, 0.28);
+  }
+}
+
+.wide-table[data-more-start] .market-table[data-scrolls] th[scope="row"],
+.wide-table[data-more-start] .market-table[data-scrolls] thead th:first-child {
+  --wide-edge: inset -1px 0 0 var(--border-strong), 10px 0 12px -10px var(--wide-shade);
+
+  box-shadow: var(--wide-edge);
+}
+
+.wide-table__rail {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 3px;
+  border-top: 1px solid var(--border);
+  background: var(--market-pin);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.wide-table__track {
+  height: 1px;
+}
+
+/* No celular e no tablet, a barra de baixo da navegação flutua no pé da
+   janela: a de rolagem para logo acima dela, como a barra de salvar. */
+@media (max-width: 959px) {
+  .wide-table__rail {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+/* O cabeçalho preso também quando a tabela rola de lado. O bloco que rola de
+   lado não deixa o `sticky` da página chegar ao cabeçalho, então ele
+   acompanha a rolagem da página por uma animação ligada a ela (no
+   compositor, sem script a cada quadro): enquanto o alto da tabela passa do
+   alto da janela, o cabeçalho desce o mesmo tanto, e para no fim da tabela.
+   É posição, não movimento próprio: vale também com menos movimento. Sem o
+   recurso, o cabeçalho fica no alto da tabela, como antes. */
+@supports (animation-timeline: view()) {
+  .market-table[data-scrolls] {
+    view-timeline: --market-rows block;
+  }
+
+  .market-table[data-scrolls] thead,
+  .market-table[data-scrolls] thead th {
+    animation-duration: auto;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: --market-rows;
+    animation-range: exit-crossing 0% exit-crossing calc(100% - var(--head-h, 0px));
+  }
+
+  .market-table[data-scrolls] thead {
+    position: relative;
+    z-index: 2;
+    animation-name: market-head-follow;
+  }
+
+  /* Parado no lugar, o cabeçalho de sempre, sem faixa; acompanhando, a
+     superfície do que flutua e o fio de baixo (como o preso de sempre). */
+  .market-table[data-scrolls] thead th {
+    animation-name: market-head-band;
+  }
+
+  .market-table[data-scrolls] thead th:first-child {
+    animation-name: market-head-corner;
+  }
+
+  @media (max-width: 959px) {
+    .market-table[data-scrolls] {
+      view-timeline-inset: var(--sticky-top-mobile) 0px;
+    }
+  }
+
+  /* O "menos movimento" do produto zera toda animação; esta é posição, não
+     movimento, e continua. */
+  @media (prefers-reduced-motion: reduce) {
+    .market-table[data-scrolls] thead,
+    .market-table[data-scrolls] thead th {
+      animation-duration: auto !important;
+      animation-timing-function: linear !important;
+      animation-fill-mode: both !important;
+      animation-timeline: --market-rows !important;
+      animation-range: exit-crossing 0% exit-crossing calc(100% - var(--head-h, 0px)) !important;
+    }
+
+    .market-table[data-scrolls] thead {
+      animation-name: market-head-follow !important;
+    }
+
+    .market-table[data-scrolls] thead th {
+      animation-name: market-head-band !important;
+    }
+
+    .market-table[data-scrolls] thead th:first-child {
+      animation-name: market-head-corner !important;
+    }
+  }
+}
+
+@keyframes market-head-follow {
+  to {
+    translate: 0 calc(var(--wide-h, 0px) - var(--head-h, 0px));
+  }
+}
+
+@keyframes market-head-band {
+  from {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  0.5%,
+  to {
+    background: var(--market-pin);
+    box-shadow: inset 0 -1px 0 var(--border-strong);
+  }
+}
+
+/* O canto (o "Ativo" preso dos dois lados) leva o fio de baixo junto com a
+   sombra da borda esquerda, quando há. */
+@keyframes market-head-corner {
+  from {
+    box-shadow: var(--wide-edge, 0 0 transparent);
+  }
+
+  0.5%,
+  to {
+    box-shadow:
+      inset 0 -1px 0 var(--border-strong),
+      var(--wide-edge, 0 0 transparent);
+  }
+}
+
 
 /* ---- Lista de estudo dos EUA (Seguidos e a página do ativo dos EUA) ---- */
 

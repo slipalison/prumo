@@ -8,19 +8,20 @@
 
 mod common;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::http::StatusCode;
+use common::market::*;
 use common::*;
 use prumo::domain::fundamentals::{
     Column, Figure, Filing, FilingKind, FundReport, Line, Registration, Scope, Statement, Vacancy,
 };
-use prumo::domain::income_auto::{CashAnnouncement, StockAnnouncement};
+use prumo::domain::income_auto::StockAnnouncement;
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fundamentals::download::Validators;
 use prumo::market::b3::{B3Series, B3Supplements, IssuerSource, SessionSource};
@@ -39,122 +40,6 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Segunda, 30/11/2026, 20h30 em Brasília: os dois pregões já saíram.
 const NOW: OffsetDateTime = datetime!(2026-11-30 23:30 UTC);
-
-// ------------------------------------------------------------ COTAHIST --
-
-struct Paper<'a> {
-    bdi: &'a str,
-    symbol: &'a str,
-    market: &'a str,
-    close_cents: i64,
-    volume_cents: i64,
-    isin: &'a str,
-}
-
-fn paper<'a>(symbol: &'a str, isin: &'a str, close_cents: i64, volume_cents: i64) -> Paper<'a> {
-    let bdi = if isin.contains("CTF") { "12" } else { "02" };
-    Paper {
-        bdi,
-        symbol,
-        market: "010",
-        close_cents,
-        volume_cents,
-        isin,
-    }
-}
-
-fn line(date: Date, p: &Paper<'_>) -> String {
-    let mut s = format!(
-        "01{:04}{:02}{:02}{}{:<12}{}{:<12}{:<10}   R$  ",
-        date.year(),
-        u8::from(date.month()),
-        date.day(),
-        p.bdi,
-        p.symbol,
-        p.market,
-        "FICTICIA",
-        "ON",
-    );
-    for _ in 0..7 {
-        s.push_str(&format!("{:013}", p.close_cents));
-    }
-    s.push_str(&format!("{:05}{:018}{:018}", 10, 1000, p.volume_cents));
-    s.push_str(&format!(
-        "{:013}0{}{:07}{:013}{:<12}100",
-        0, "99991231", 1, 0, p.isin
-    ));
-    assert_eq!(s.len(), 245);
-    s
-}
-
-fn session(date: Date, papers: &[Paper<'_>]) -> Vec<u8> {
-    let stamp = format!(
-        "{:04}{:02}{:02}",
-        date.year(),
-        u8::from(date.month()),
-        date.day()
-    );
-    let mut text = format!("{:<245}\r\n", format!("00COTAHIST.2026BOVESPA {stamp}"));
-    for p in papers {
-        text.push_str(&line(date, p));
-        text.push_str("\r\n");
-    }
-    text.push_str(&format!(
-        "{:<245}\r\n",
-        format!("99COTAHIST.2026BOVESPA {stamp}")
-    ));
-    text.into_bytes()
-}
-
-#[derive(Default)]
-struct FakeSessions {
-    files: Mutex<HashMap<Date, Result<Vec<u8>, String>>>,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl SessionSource for FakeSessions {
-    async fn session(&self, date: Date) -> Result<Option<Vec<u8>>, String> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        match self.files.lock().unwrap().get(&date) {
-            None => Ok(None),
-            Some(Ok(text)) => Ok(Some(text.clone())),
-            Some(Err(e)) => Err(e.clone()),
-        }
-    }
-}
-
-#[derive(Default)]
-struct FakeIssuers {
-    facts: Mutex<HashMap<String, IssuerFacts>>,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl IssuerSource for FakeIssuers {
-    async fn issuer(&self, issuer: &str, _venue: &'static str) -> Result<IssuerFacts, String> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.facts
-            .lock()
-            .unwrap()
-            .get(issuer)
-            .cloned()
-            .ok_or_else(|| "B3 fora do ar".to_owned())
-    }
-}
-
-fn cash(issuer: &str, isin: &str, record: Date, rate: Decimal) -> CashAnnouncement {
-    CashAnnouncement {
-        issuer: issuer.to_owned(),
-        isin: isin.to_owned(),
-        label: "DIVIDENDO".to_owned(),
-        record_date: record,
-        rate,
-        pay_date: None,
-        approved_on: None,
-        related_to: None,
-    }
-}
 
 // --------------------------------------------------------- fundamentos --
 
@@ -399,6 +284,8 @@ fn sources() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
     (sessions, issuers)
 }
 
+/// A rodada só com a janela recente: o preenchimento dos pregões antigos tem
+/// teste próprio (`tests/market_returns.rs`).
 fn service(
     store: &Store,
     sessions: &Arc<FakeSessions>,
@@ -410,6 +297,7 @@ fn service(
         Arc::clone(issuers) as Arc<dyn IssuerSource>,
     )
     .with_pause(Duration::ZERO)
+    .with_backfill(0)
 }
 
 fn number(value: &serde_json::Value) -> f64 {
@@ -968,6 +856,7 @@ async fn a_session_or_issuer_another_replica_just_read_is_not_read_again() {
         Arc::clone(&racing_issuers) as Arc<dyn IssuerSource>,
     )
     .with_pause(Duration::ZERO)
+    .with_backfill(0)
     .round(NOW)
     .await;
 

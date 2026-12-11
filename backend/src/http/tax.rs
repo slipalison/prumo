@@ -1018,6 +1018,7 @@ pub(crate) fn tax_error(error: TaxError) -> ApiError {
                 "O Prumo tem a regra de IR de {} e ainda nao a de {year}. Ele nao usa a regra de outro ano.",
                 years_text()
             ),
+            extensions: Vec::new(),
         },
         TaxError::InvalidYearRange { first, last } => ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
@@ -1026,6 +1027,7 @@ pub(crate) fn tax_error(error: TaxError) -> ApiError {
             detail: format!(
                 "O saldo de prejuizo informado vale em 1/1/{first}; {last} vem antes. Informe o saldo de 1/1/{last} para apurar esse ano."
             ),
+            extensions: Vec::new(),
         },
         TaxError::IncompleteRules { .. } => {
             tracing::error!(error = %error, "tabela de regras de IR incompleta");
@@ -1036,6 +1038,7 @@ pub(crate) fn tax_error(error: TaxError) -> ApiError {
             code: "tax_book_invalid",
             title: "O livro nao fecha para o IR",
             detail: other.to_string(),
+            extensions: Vec::new(),
         },
     }
 }
@@ -1261,6 +1264,7 @@ fn not_due(code: &str, year: i32, month: u8) -> ApiError {
         code: "darf_not_due",
         title: "Nao ha DARF a pagar",
         detail: format!("O Prumo nao apurou DARF {code} a pagar em {month:02}/{year}."),
+        extensions: Vec::new(),
     }
 }
 

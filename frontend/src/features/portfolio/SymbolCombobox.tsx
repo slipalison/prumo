@@ -15,6 +15,10 @@ type SymbolComboboxProps = {
   focusOnMount?: boolean;
   label?: string;
   placeholder?: string;
+  /** O campo existe mas não vale agora (um limite): quem o usa escreve o motivo ao lado. */
+  disabled?: boolean;
+  /** O texto que explica o campo (a ajuda ou o motivo de estar desligado). */
+  describedBy?: string;
 };
 
 /** O índice anterior na lista, dando a volta do primeiro para o último; -1 com a lista vazia. */
@@ -35,6 +39,8 @@ export function SymbolCombobox({
   focusOnMount,
   label = "Ticker ou nome",
   placeholder = "KNRI11, PETR4, BTC…",
+  disabled = false,
+  describedBy,
 }: Readonly<SymbolComboboxProps>) {
   const listId = useId();
   const inputRef = useFocusOnMount<HTMLInputElement>(focusOnMount);
@@ -89,6 +95,8 @@ export function SymbolCombobox({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={showList && active >= 0 ? optionId(active) : undefined}
+          aria-describedby={describedBy}
+          disabled={disabled}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}

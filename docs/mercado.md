@@ -29,6 +29,22 @@ O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 | Página do emissor na B3 | `sistemaswebb3-listados.b3.com.br/.../GetListedSupplementCompany` e `.../GetListedSupplementFunds` (as mesmas dos proventos automáticos e dos fundamentos) | ~10 KB | cada emissor do universo a cada 3 dias | total de ações (ou de cotas), código CVM, nome de pregão e os proventos em dinheiro de ~12 meses, por ISIN |
 | Dados abertos da CVM | os mesmos arquivos de [fundamentos.md](fundamentos.md) | — | os mesmos | balanços das companhias e informes dos FIIs |
 | Classificação setorial da B3 e tipo de FII pelo balanço | os mesmos de [saude.md](saude.md) (`sector_reference`) | — | os mesmos | setor, subsetor e segmento; tipo e segmento declarado |
+| Estatísticas históricas dos índices da B3 | `sistemaswebb3-listados.b3.com.br/indexStatisticsProxy/IndexCall/GetPortfolioDay/<base64>` (o mesmo do IFIX do Desempenho, [desempenho.md](desempenho.md)), códigos `IFIX`, `SMLL`, `IDIV` e `IBXX` | ~9 KB por índice e ano | no refazer da tabela, só o que falta até o pregão dela (perto de um pedido por índice por dia) | o fechamento de cada pregão: IFIX, Small Cap, Dividendos e IBrX 100 |
+| Ibovespa (`^BVSP` no Yahoo) | o mesmo do Desempenho | — | junto com os da B3 | o fechamento de cada pregão |
+| SGS do Banco Central (série 12) | o mesmo do Desempenho | — | junto com os índices | o CDI de cada dia útil |
+| Histórico de proventos do Yahoo (`dividend_cache`) | o mesmo da Renda ([renda.md](renda.md)) | — | não é pedido pelo mercado: usa o que a Renda guardou | proventos antes do que a B3 cobre, no retorno total |
+
+O retorno no período não traz host novo: a B3 dos índices, o SGS e o Yahoo já
+eram usados pelo Desempenho e pela Renda. A metodologia de cada índice, na B3
+(conferida em 11/12/2026; os cinco são índices de **retorno total**, que
+reinvestem os proventos):
+[Ibovespa](https://www.b3.com.br/data/files/9C/15/76/F6/3F6947102255C247AC094EA8/IBOV-Metodologia-pt-br__Novo_.pdf),
+[IFIX](https://www.b3.com.br/data/files/70/36/38/B2/F9E615107623A41592D828A8/IFIX-Metodologia-pt-br.pdf),
+[SMLL](https://www.b3.com.br/data/files/4C/70/8E/79/75B217102C51CE07DC0D8AA8/MetodologiaSMLL_PT.pdf),
+[IDIV](https://www.b3.com.br/data/files/15/D0/4D/4A/4E5D061099BE5706790D8AA8/MetodologiaIDIV_PT1.pdf) e
+[IBrX 100](https://www.b3.com.br/data/files/CA/41/5A/43/96D947102255C247AC094EA8/IBXX-Metodologia-pt-br__Modelo_Novo_.pdf).
+A primeira data de cada série na B3: SMLL 31/08/2005, IDIV 29/12/2005 (1.000
+pontos), IBrX 100 desde 1995; o Prumo guarda só os últimos 420 dias dos três.
 
 **Host novo: só `bvmf.bmfbovespa.com.br`** (para o `egress` do deploy). Pública,
 sem login, chave nem cadastro; responde 200 direto (está atrás da Cloudflare,
@@ -67,22 +83,59 @@ continua valendo.
 1. **Pregões.** Os dias de pregão (calendário do Prumo, `domain::tax::calendar`)
    dos últimos 45 dias que ainda não foram lidos: na primeira vez, ~30 arquivos;
    depois, um por dia. O do dia só depois das 20h de Brasília. Arquivo ausente
-   (404) tenta de novo em 3 horas, só nos últimos 5 dias (um feriado que o
-   calendário não conhece não fica tentando para sempre); falha, em 1 hora. Fica
-   guardada a janela de 120 dias (`market_quotes`), ~800 linhas por pregão.
+   (404) tenta de novo em 3 horas nos últimos 5 dias; o mais velho (o do
+   preenchimento), em 12 horas, até a B3 responder 3 vezes que não há arquivo
+   (`market_sessions.absent_tries`, migração `0078`): um 404 de uma hora não
+   vira feriado para sempre. Enquanto a resposta não vale, o dia conta como
+   ainda não lido (`history_pending`). Depois, o dia em que o Ibovespa fechou
+   (`index_history`) é pregão cujo arquivo a B3 não tem mais
+   (`session_unavailable`); sem fechamento do Ibovespa, um feriado que o
+   calendário não conhece (não é pregão). Falha, em 1 hora.
+   Depois, o **preenchimento** dos pregões de 46 a 420 dias atrás (o retorno de
+   12 meses precisa deles): até 40 arquivos por rodada, do mais velho para o
+   mais novo (as datas-base primeiro), um por vez, com a mesma reserva e o mesmo
+   registro; o primeiro preenchimento (~250 pregões) leva umas 7 rodadas. Fica
+   guardada a janela de 420 dias (`market_quotes`, `market::KEEP_DAYS`), ~800
+   linhas por pregão, e a dos ETFs do mesmo arquivo (`etf_sessions`: o
+   fechamento e o volume, ~150 linhas por pregão) pelo mesmo tempo: o
+   questionário de ETF lê 30 pregões, o ETF como benchmark do retorno no
+   período, 13 meses. Pregão lido sem os ETFs guardados (por uma versão que os
+   deixava de fora, ou que guardava só 120 dias e apagou o resto) é lido de
+   novo só para eles, do mais novo ao mais velho, até 40 por rodada
+   (`market::ETF_REREAD_PER_ROUND`; ~200 na primeira vez). O pregão guarda
+   quantos ETFs gravou (`market_sessions.etf_rows`, migração `0076`): o que
+   gravou algum e não tem mais as linhas volta para a releitura.
 2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
    para `b3_issuer_cvm`, o mesmo lugar dos fundamentos; os proventos, para
    `market_dividends`, e os eventos em ações (bonificação, desdobramento,
-   grupamento), para `market_stock_events` (migração `0055`), os dois trocados
-   inteiros a cada leitura. Emissor com código CVM
+   grupamento), para `market_stock_events` (migração `0055`). Os dois
+   **acumulam**, como os proventos da carteira: sai só o que a B3 deixou de
+   listar dentro do período que a resposta cobre (data com a partir da mais
+   velha dela), e resposta sem nenhum não apaga nada. Emissor com código CVM
    novo acorda a tarefa dos fundamentos.
-3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão,
-   quando um emissor foi lido ou a cada 6 horas (os balanços mudam sem aviso). Os
-   fundamentos são lidos em lotes de 50 papéis pelo mesmo caminho da carteira
-   (`Store::fundamentals_for_assets`) e soltos; a troca da tabela é uma
-   transação (quem lê no meio vê a velha).
+3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão
+   (também o do preenchimento), quando um emissor foi lido, quando um índice
+   guardado ficou mais novo que o do retorno no período, ou a cada 6 horas (os
+   balanços mudam sem aviso). Antes, os índices de referência (Ibovespa, IFIX,
+   SMLL, IDIV, IBrX 100) são completados até o pregão da tabela e o CDI até o
+   anterior, desde 420 dias atrás (`index_sync`, com as fontes de cotação
+   ligadas, `QUOTES_ENABLED`; não depende de `SNAPSHOT_AT`). Os fundamentos são
+   lidos em lotes de 50 papéis pelo mesmo caminho da carteira
+   (`Store::fundamentals_for_assets`) e soltos; o retorno no período
+   ([abaixo](#retorno-no-período)), em lotes de 100 ISINs. A troca da tabela e
+   dos retornos é uma transação (quem lê no meio vê a velha). Quem lê também
+   lê de uma vez: o Rastreador (`POST /market/screen`, `screen_assets`) e o
+   retorno do perfil do MCP leem a rodada, os retornos dos benchmarks, a
+   página e as contagens numa transação `repeatable read` só de leitura
+   (`Store::market_snapshot`), então uma troca no meio nunca faz a rodada de
+   um pregão encontrar os benchmarks de outro (o falso
+   `benchmark_unavailable`). E a linha só leva o retorno da janela da rodada
+   (o `join` com `market_returns` confere `base_date` e `end_date`): uma
+   réplica da versão anterior, que refaz a tabela sem refazer os retornos,
+   não mistura janelas; o retorno de outra janela conta como ainda não
+   calculado (`history_pending`).
 
 Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco
 (`claimed_until`, 30 minutos) e cada gravação é uma transação curta com
@@ -221,6 +274,151 @@ balanço são as de [fundamentos.md](fundamentos.md) (`company_metrics`,
   variação do dia é contra o último fechamento da série antes do dia da
   cotação. O rastreador usa sempre o fechamento (uma régua só para a tabela).
 
+## Retorno no período
+
+Quanto o papel rendeu **no ano** (`ytd`) e **em 12 meses** (`12m`), só pelo
+preço e com os proventos, e quanto renderam os índices de referência na mesma
+janela. Calculado no refazer da tabela do rastreador e trocado **na mesma
+transação** que ela (`Store::replace_market_screen_and_returns`): quem lê nunca
+vê a tabela de um pregão com o retorno de outro. Regra pura em
+`backend/src/domain/returns.rs`, leitura do banco em
+`backend/src/market/returns.rs`, gravação em
+`backend/src/store/market_returns.rs` (migração `0075`). Nenhuma chamada
+externa na requisição: tudo vem do que a tarefa guardou.
+
+### A janela
+
+- **Nominal e comum**: termina no pregão da tabela (`end_date`) e começa na
+  data-base do período (`base_date`), a mesma do comparador
+  (`compare::Period::start`): 31/12 do ano anterior no "no ano", o mesmo dia
+  de 12 meses antes no "12 meses" (de 29/02, 28/02). Sem período escolhido, 12
+  meses.
+- **Fechamento-base**: o último fechamento do lote padrão em ou antes da
+  data-base, até **10 pregões** antes dela; a data efetiva fica guardada
+  (`base_price_date`). Dia em que a B3 não teve pregão (arquivo 404) não conta
+  nos 10; dia ainda não lido interrompe a busca (`history_pending`).
+- **Fechamento do fim**: o último até `end_date`; papel sem negócio no dia usa
+  o anterior, com a data (`price_date`).
+- **Pelo ISIN**: a série é a do ISIN do papel (o ticker pode mudar).
+- **A base efetiva comum** (`base_session` na resposta do Rastreador): o
+  último pregão em ou antes da data-base (dia de pregão no calendário que a B3
+  não disse que ficou sem pregão). É a base de todo papel que negociou nesse
+  pregão; o papel que não negociou tem a dele em `base_price_date`.
+
+### ETF como benchmark
+
+Os ETFs da B3 (BOVA11, IVVB11, SMAL11...) ficam fora da tabela do Rastreador,
+mas o retorno de cada um é calculado na mesma troca e gravado em
+`market_returns` (sem ISIN: a série é a do ticker, de `etf_sessions`), só para
+o benchmark por ticker. A conta é a do papel, com duas diferenças
+(`domain::returns::etf_return`):
+
+- **Proventos só do Yahoo** (`dividend_cache` de `XXXX11.SA`, baixado na
+  rodada semanal do universo, `crate::income`): a página de emissor da B3,
+  de onde vêm os proventos do universo, não é lida para ETF. O que acumula (a
+  maioria) volta sem nada pago, e o retorno total é o da cota. Sem o histórico baixado, `no_dividend_data` no retorno total.
+- **Sem fonte de eventos em ações**: um salto maior que 25% entre dois
+  fechamentos seguidos na janela (`etf_metrics::MAX_DAILY_MOVE`, a mesma regra
+  da diferença para o índice) é tomado por desdobramento ou grupamento não
+  ajustado, e a janela fica sem número (`unadjusted_corporate_event`), nunca
+  um número errado. ETF de cripto que se mova mais que isso num dia também
+  fica sem número na janela.
+- **Pregão sem os ETFs guardados** (a releitura ainda não chegou) conta como
+  ainda não lido (`history_pending`), não como dia sem negócio.
+- **Um ticker, uma linha**: o ticker que negociou como ETF (BDI 14) e como
+  ação, unit ou FII dentro da janela fica com a linha da tabela (a classe de
+  agora vence). Duas linhas do mesmo ticker violariam a chave de
+  `market_returns` e derrubariam a troca inteira (teste
+  `a_ticker_that_was_an_etf_and_is_now_in_the_table_keeps_one_return`).
+- **Medida** (`tests/universe_measure.rs`, 661 papéis e 150 ETFs com 290
+  pregões, pool de 4): a conta dos retornos passa de 1,65 s e +2,7 MiB de pico
+  (sem ETF) para 2,00 s e +4,1 MiB, com 300 linhas de ETF a mais; a troca da
+  tabela fica em 0,70 s.
+
+### As contas
+
+| Medida | Conta |
+|---|---|
+| `price_return` | `close × split_factor ÷ base_close − 1` |
+| `total_return` | o índice de retorno total do papel: os fechamentos de `[base, fim]` ajustados pelos eventos em ações, com cada provento entrando **na data ex**, bruto, e reinvestido no fechamento dela (`compare::total_return_levels`, a mesma conta do comparador e dos índices de retorno total da B3); `nível do fim ÷ nível da base − 1` |
+| Índice de nível (Ibovespa, IFIX, SMLL, IDIV, IBrX 100) | `fechamento do fim ÷ fechamento da base − 1`, base pela mesma regra dos 10 pregões. Os cinco são de **retorno total** pela metodologia da B3 (reinvestem os proventos), comparáveis ao `total_return` |
+| CDI | a taxa diária acumulada de `[base, fim)` (a taxa de um dia rende até o pregão seguinte, `performance::daily_rate_accrued`), com a base no último pregão em ou antes da data-base |
+
+- **Eventos em ações** com data ex dentro da janela: bonificação e
+  desdobramento `1 + fator ÷ 100`, grupamento o fator; `split_factor` é o
+  produto (quantas cotas do fim uma cota da base virou). Os fechamentos antes
+  de cada evento são divididos por ele (`compare::adjust_for_splits`).
+- **Proventos**: os que a B3 lista para o ISIN, com data ex (o pregão seguinte
+  à data com) em `(base_price_date, price_date]`; cada um dividido pelos
+  eventos em ações com data com no mesmo dia ou depois (a regra do DY,
+  `shares_after`), então vem por cota do fim. JCP bruto, como no DY: o
+  retorno total fica um pouco acima do que o investidor pessoa física recebe
+  (viés documentado). `dividends` é a soma, por cota do fim.
+- **A borda dos 12 meses**: a página do emissor lista ~12 meses (365 dias
+  antes da leitura, ou a data com mais antiga dela, a mesma premissa do DY), e
+  os proventos (e os eventos em ações) **acumulam** entre leituras. A
+  cobertura também: `market_issuers.dividends_since` guarda desde que data com
+  a B3 cobre tudo, somando as leituras seguidas (a página nova alcança o dia
+  da anterior; com um buraco maior que a página, recomeça na leitura nova;
+  `domain::returns::extend_b3_coverage`, migração `0077`). Assim o emissor
+  relido depois do fim da janela (ou a janela de 366 dias) continua com a
+  borda coberta. O emissor gravado por uma versão anterior, sem a coluna,
+  volta à conta de uma leitura só (`b3_coverage`: a data com mais antiga
+  guardada ou 365 dias antes da última leitura). Janela que começa antes da
+  cobertura usa o histórico do Yahoo (`dividend_cache`, o dos ativos da
+  carteira) **só** para as datas ex anteriores à cobertura, com o
+  valor levado da cota do dia em que foi baixado (o Yahoo ajusta pelos eventos
+  até ali) para a do fim: dividido pelos eventos em ações com data ex entre o
+  dia baixado e o fim; baixado depois do fim, multiplicado pelos eventos entre
+  o fim e o dia baixado. Sem ele, `no_dividend_data` no retorno total. Na
+  borda, o provento que o Yahoo data pela data com (o pregão antes da data ex)
+  cai antes da cobertura: o do Yahoo num dia entre a data com e a data ex de
+  um registro da B3 é o mesmo provento e não conta de novo (a não ser que o
+  Yahoo traga também a data ex do registro: aí são dois). Sem a cobertura
+  conhecida, tudo vem do Yahoo e nada da B3 soma por cima.
+- **Arredondamento**: retornos com 8 casas (fração: 0,12 = 12%); fator e soma
+  de proventos com 12.
+
+### Sem número: os motivos
+
+`gaps` é um objeto da medida para o motivo, só com as medidas sem número:
+`{"total_return": "no_dividend_data"}`. Nos índices, uma coluna `gap`.
+
+| Código | Quando |
+|---|---|
+| `listed_after_base_date` | o papel não tem pregão guardado até a data-base: estreou depois dela (ou trocou de ISIN) |
+| `no_trade_near_base_date` | o papel já negociava, mas sem fechamento do lote padrão nos 10 pregões até a data-base |
+| `history_pending` | a série guardada ainda não chega à data-base (o preenchimento dos pregões antigos, ou o índice, ainda não terminou); no retorno total, também um pregão ainda não lido no meio da janela (o provento seria reinvestido no fechamento errado; o retorno pelo preço sai, porque só precisa da base e do fim) |
+| `no_dividend_data` | só no retorno total: o emissor ainda não foi lido na B3, ou a janela começa antes do que a B3 cobre e o Yahoo não tem o papel |
+| `unadjusted_corporate_event` | evento em ações que o Prumo não ajusta (cisão, resgate, qualquer rótulo além de bonificação, desdobramento e grupamento) com data ex na janela: as duas medidas ficam sem número |
+| `session_unavailable` | um pregão que houve (o Ibovespa fechou no dia) e cujo arquivo a B3 não tem mais, depois de 3 tentativas: na busca do fechamento-base, as duas medidas; no meio da janela, só o retorno total (o provento seria reinvestido no fechamento errado). Não passa sozinho, ao contrário do `history_pending` |
+
+### As tabelas
+
+- `market_returns`: uma linha por papel e período (`symbol`, `period`), com a
+  janela nominal (`base_date`, `end_date`), as datas e os fechamentos efetivos,
+  `split_factor`, `dividends`, `price_return`, `total_return` e `gaps`. Os
+  ETFs da B3 também, com `isin` nulo (migração `0076`).
+- `market_benchmark_returns`: uma linha por índice (`ibov`, `ifix`, `smll`,
+  `idiv`, `ibxx`, `cdi`) e período, com `value_as_of` (até quando o dado do
+  índice vai dentro da janela: o fechamento do fim, ou no CDI o pregão até onde
+  as taxas rendem; antes de `end_date` quando a fonte ainda não publicou),
+  `total_return` e `gap`.
+- `period` aceita `ytd`, `12m` ou um ano fechado (`2025`): o ano fechado cabe
+  sem migração, mas ainda não é calculado (precisaria da COTAHIST do ano
+  inteiro anterior). A troca diária apaga só `ytd` e `12m`.
+- **Índice mais novo refaz**: a tabela é refeita também quando um índice
+  guardado tem dado mais novo que o usado no retorno, dentro da janela
+  (`Store::market_returns_behind`), por exemplo o Ibovespa do dia gravado pela
+  tarefa do Desempenho depois da tabela.
+
+### A conferência
+
+Pendente: a conferência de ±0,5 p.p. contra fontes públicas (PETR4, VALE3,
+ITUB4, ITSA4 com a bonificação de 18/12/2025, KNRI11; Ibovespa e IFIX na B3;
+CDI na Calculadora do Cidadão) é feita depois do deploy, com os números do
+banco de produção, e registrada aqui.
+
 ## Rastreador
 
 - **Critérios da pessoa**: faixa (mínimo e máximo) de cada indicador da tabela,
@@ -237,6 +435,18 @@ balanço são as de [fundamentos.md](fundamentos.md) (`company_metrics`,
   361 ações passam nos seus critérios"), nunca quais são "os melhores".
 - **Filtros guardados**: os critérios com um nome (até 50 por pessoa),
   aplicados num toque.
+- **Retorno no período**: no ano ou em 12 meses (o padrão), três números por
+  papel ([Retorno no período](#retorno-no-período)): pelo preço, total e a
+  diferença para um **benchmark** (`excess_return`, em pontos percentuais). O
+  benchmark é um índice (Ibovespa, IFIX, SMLL, IDIV, IBrX 100), o CDI ou
+  qualquer ação, unit, FII ou ETF da B3, sempre na mesma janela; vários ao
+  mesmo tempo (até 6) medem contra o maior, então "acima de 0" é acima de
+  todos. Sem escolha, o da classe: Ibovespa nas ações, IFIX nos FIIs. O papel
+  escolhido como benchmark fica na lista, marcado. Texto neutro: acima ou
+  abaixo do benchmark, nunca "melhor".
+- **Sem número no benchmark**: o escolhido recusa o pedido com o motivo (a
+  tabela de antes fica); o da classe não derruba a tabela: ela vem, e a
+  diferença fica sem número, com o motivo.
 
 ## Seguidos
 
@@ -329,7 +539,15 @@ falta) em [fundamentos.md](fundamentos.md#limites-1).
 - **Primeira montagem**: depois do deploy, a série leva uma rodada (~30
   arquivos pequenos) e as páginas dos ~800 emissores, duas rodadas; até lá o
   DY vem como `no_dividend_data`, e os balanços das companhias novas para os
-  fundamentos chegam na rodada seguinte deles (`pending`).
+  fundamentos chegam na rodada seguinte deles (`pending`). O retorno no
+  período espera o preenchimento dos pregões antigos (umas 7 rodadas de hora
+  em hora): o retorno pelo preço sai assim que chegam os pregões perto da
+  data-base (o preenchimento vai do mais velho, então as datas-base vêm nas
+  primeiras rodadas); o retorno total, quando a janela inteira está lida. Até
+  lá, `history_pending`.
+- **Retorno no período**: os eventos em ações que não são bonificação,
+  desdobramento ou grupamento (cisão, resgate) deixam o papel sem número
+  (`unadjusted_corporate_event`); o JCP entra bruto; BDR fica fora do universo.
 - **ON e PN**: o LPA e o VPA são da companhia (total de ações); o P/L de cada
   classe usa o preço dela, como nos sites de cotação.
 - **Ações em tesouraria** contam no total (a B3 não as separa).

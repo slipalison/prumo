@@ -1,7 +1,7 @@
 //! Séries históricas de fontes públicas: os índices de referência (CDI, Selic
-//! e IPCA do Banco Central; Ibovespa do Yahoo; IFIX das estatísticas da B3; S&P
-//! 500 e Bitcoin em reais, feitos dos fechamentos do Yahoo e do dólar) e o
-//! fechamento diário dos ativos (Yahoo `chart`).
+//! e IPCA do Banco Central; Ibovespa do Yahoo; IFIX, SMLL, IDIV e IBrX 100 das
+//! estatísticas da B3; S&P 500 e Bitcoin em reais, feitos dos fechamentos do
+//! Yahoo e do dólar) e o fechamento diário dos ativos (Yahoo `chart`).
 //!
 //! Fica atrás de [`HistoryProvider`], separado do [`crate::quotes::QuoteProvider`]
 //! (que cota o preço de agora): os testes trocam a rede por um falso, e a troca
@@ -36,6 +36,16 @@ pub enum IndexCode {
     /// Bitcoin em reais: o fechamento do `BTC-USD` vezes o dólar do dia, a
     /// referência de cripto.
     BtcBrl,
+    /// SMLL, o índice das empresas de menor valor de mercado da B3
+    /// (estatísticas históricas da B3). Só para o retorno no período do
+    /// Rastreador ([`IndexCode::screener_only`]).
+    Smll,
+    /// IDIV, o índice das ações que mais pagam proventos da B3 (estatísticas
+    /// históricas da B3). Só para o Rastreador.
+    Idiv,
+    /// IBrX 100, as 100 ações mais negociadas da B3 (código `IBXX` nas
+    /// estatísticas históricas da B3). Só para o Rastreador.
+    Ibxx,
 }
 
 /// De onde vem cada índice.
@@ -60,7 +70,7 @@ pub enum IndexSource {
 }
 
 impl IndexCode {
-    pub const ALL: [IndexCode; 7] = [
+    pub const ALL: [IndexCode; 10] = [
         IndexCode::Cdi,
         IndexCode::Selic,
         IndexCode::Ipca,
@@ -68,6 +78,9 @@ impl IndexCode {
         IndexCode::Ifix,
         IndexCode::Sp500Brl,
         IndexCode::BtcBrl,
+        IndexCode::Smll,
+        IndexCode::Idiv,
+        IndexCode::Ibxx,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -79,6 +92,9 @@ impl IndexCode {
             IndexCode::Ifix => "ifix",
             IndexCode::Sp500Brl => "sp500_brl",
             IndexCode::BtcBrl => "btc_brl",
+            IndexCode::Smll => "smll",
+            IndexCode::Idiv => "idiv",
+            IndexCode::Ibxx => "ibxx",
         }
     }
 
@@ -96,6 +112,9 @@ impl IndexCode {
             IndexCode::Ifix => "IFIX",
             IndexCode::Sp500Brl => "S&P 500 em reais",
             IndexCode::BtcBrl => "Bitcoin em reais",
+            IndexCode::Smll => "SMLL",
+            IndexCode::Idiv => "IDIV",
+            IndexCode::Ibxx => "IBrX 100",
         }
     }
 
@@ -114,12 +133,49 @@ impl IndexCode {
                 symbol: BITCOIN_SYMBOL,
                 fx: USD_BRL_SYMBOL,
             },
+            IndexCode::Smll => IndexSource::B3(b3::SMLL),
+            IndexCode::Idiv => IndexSource::B3(b3::IDIV),
+            IndexCode::Ibxx => IndexSource::B3(b3::IBXX),
         }
     }
 
     /// O IPCA sai uma vez por mês; os outros, por dia útil.
     pub fn monthly(self) -> bool {
         self == IndexCode::Ipca
+    }
+
+    /// Índice da B3, fechado com o pregão: o valor do dia só vale depois do
+    /// fechamento (o do meio do pregão não entra). O Ibovespa vem do Yahoo,
+    /// mas é o mesmo índice da B3.
+    pub fn b3_close(self) -> bool {
+        match self {
+            IndexCode::Ibov
+            | IndexCode::Ifix
+            | IndexCode::Smll
+            | IndexCode::Idiv
+            | IndexCode::Ibxx => true,
+            IndexCode::Cdi
+            | IndexCode::Selic
+            | IndexCode::Ipca
+            | IndexCode::Sp500Brl
+            | IndexCode::BtcBrl => false,
+        }
+    }
+
+    /// Índice que só o retorno no período do Rastreador usa (decisão de
+    /// 11/12/2026): fica fora do Desempenho, do comparador e dos objetivos, e
+    /// é guardado só pelos últimos [`crate::market::HISTORY_DAYS`] dias.
+    pub fn screener_only(self) -> bool {
+        match self {
+            IndexCode::Smll | IndexCode::Idiv | IndexCode::Ibxx => true,
+            IndexCode::Cdi
+            | IndexCode::Selic
+            | IndexCode::Ipca
+            | IndexCode::Ibov
+            | IndexCode::Ifix
+            | IndexCode::Sp500Brl
+            | IndexCode::BtcBrl => false,
+        }
     }
 }
 
@@ -308,6 +364,32 @@ mod tests {
         assert!(IndexCode::Ipca.monthly());
         assert!(!IndexCode::Cdi.monthly());
         assert!(!IndexCode::Sp500Brl.monthly());
+        // Os três da B3 só do Rastreador, com o código da página da B3.
+        assert_eq!(IndexCode::Smll.source(), IndexSource::B3(b3::SMLL));
+        assert_eq!(IndexCode::Idiv.source(), IndexSource::B3(b3::IDIV));
+        assert_eq!(IndexCode::Ibxx.source(), IndexSource::B3(b3::IBXX));
+        assert_eq!(b3::IBXX.code, "IBXX");
+        assert_eq!(IndexCode::parse("ibxx"), Some(IndexCode::Ibxx));
+        assert_eq!(IndexCode::Ibxx.label(), "IBrX 100");
+        let only: Vec<IndexCode> = IndexCode::ALL
+            .into_iter()
+            .filter(|c| c.screener_only())
+            .collect();
+        assert_eq!(only, [IndexCode::Smll, IndexCode::Idiv, IndexCode::Ibxx]);
+        let b3: Vec<IndexCode> = IndexCode::ALL
+            .into_iter()
+            .filter(|c| c.b3_close())
+            .collect();
+        assert_eq!(
+            b3,
+            [
+                IndexCode::Ibov,
+                IndexCode::Ifix,
+                IndexCode::Smll,
+                IndexCode::Idiv,
+                IndexCode::Ibxx
+            ]
+        );
     }
 
     #[tokio::test]

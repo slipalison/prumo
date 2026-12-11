@@ -259,6 +259,7 @@ fn lookup_error(error: LookupError, cusip: &str) -> ApiError {
                 title: "Fonte do Tesouro americano indisponivel",
                 detail: "Nao foi possivel consultar o Tesouro americano agora. Tente de novo em instantes."
                     .to_owned(),
+                extensions: Vec::new(),
             }
         }
         LookupError::Store(detail) => {

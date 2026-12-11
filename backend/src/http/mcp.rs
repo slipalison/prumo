@@ -27,6 +27,7 @@ fn mcp_disabled() -> ApiError {
         code: "mcp_disabled",
         title: "MCP desligado neste servidor",
         detail: "O servidor MCP nao esta configurado aqui (docs/mcp.md).".to_owned(),
+        extensions: Vec::new(),
     }
 }
 

@@ -83,6 +83,7 @@ fn shares_must_sum_100(detail: impl Into<String>) -> ApiError {
         code: "shares_must_sum_100",
         title: "As partes precisam somar 100%",
         detail: detail.into(),
+        extensions: Vec::new(),
     }
 }
 
@@ -92,6 +93,7 @@ fn strategy_class_required() -> ApiError {
         code: "strategy_class_required",
         title: "Escolha pelo menos uma classe",
         detail: "O direcionado e a cesta precisam de pelo menos uma classe.".into(),
+        extensions: Vec::new(),
     }
 }
 

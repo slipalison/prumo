@@ -298,7 +298,7 @@ fn year_end_closed(day: Date) -> bool {
 /// Se a B3 tem pregão no dia ([`is_trading_day`]: sem pregão em feriado
 /// nacional, Carnaval, Corpus Christi, 24/12 e 31/12). Fora do calendário
 /// conhecido, pulam o sábado, o domingo e os feriados fixos do fim de ano.
-fn trading_session(day: Date) -> bool {
+pub fn trading_session(day: Date) -> bool {
     is_trading_day(day).unwrap_or_else(|_| {
         !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) && !year_end_closed(day)
     })

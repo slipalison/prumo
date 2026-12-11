@@ -122,16 +122,21 @@ pub fn shares_after(record_date: Date, stock: &[StockAnnouncement], today: Date)
     stock
         .iter()
         .filter(|s| s.record_date >= record_date && ex_date_after(s.record_date) <= today)
-        .filter_map(|s| {
-            let multiplier = match StockEventKind::of_label(&s.label)? {
-                StockEventKind::Bonus | StockEventKind::Split => {
-                    Decimal::ONE + s.factor / Decimal::ONE_HUNDRED
-                }
-                StockEventKind::ReverseSplit => s.factor,
-            };
-            (multiplier > Decimal::ZERO).then_some(multiplier)
-        })
+        .filter_map(stock_multiplier)
         .fold(Decimal::ONE, |acc, m| acc.checked_mul(m).unwrap_or(acc))
+}
+
+/// Quantas cotas uma cota vira no evento: `1 + fator ÷ 100` na bonificação e
+/// no desdobramento, o fator no grupamento. `None`: evento que não é nenhum
+/// dos três (cisão, resgate) ou fator inválido.
+pub fn stock_multiplier(event: &StockAnnouncement) -> Option<Decimal> {
+    let multiplier = match StockEventKind::of_label(&event.label)? {
+        StockEventKind::Bonus | StockEventKind::Split => {
+            Decimal::ONE + event.factor / Decimal::ONE_HUNDRED
+        }
+        StockEventKind::ReverseSplit => event.factor,
+    };
+    (multiplier > Decimal::ZERO).then_some(multiplier)
 }
 
 /// A alíquota do IR na fonte de um provento por cota: a do JCP pela data do

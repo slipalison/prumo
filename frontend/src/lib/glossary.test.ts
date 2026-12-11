@@ -88,6 +88,20 @@ describe("glossário", () => {
     expect(searchGlossary("  ")).toHaveLength(GLOSSARY.length);
   });
 
+  it("tem os termos do retorno no período, achados pelos outros nomes", () => {
+    for (const term of ["Valorização", "Retorno total", "Contra a referência", "Data-base", "SMLL", "IDIV", "IBrX 100"]) {
+      expect(GLOSSARY.some((entry) => entry.term === term), term).toBe(true);
+    }
+    expect(searchGlossary("retorno no período")[0]?.id).toBe("valorizacao");
+    expect(searchGlossary("IBXX").map((entry) => entry.id)).toContain("ibrx100");
+    expect(searchGlossary("small caps").map((entry) => entry.id)).toContain("smll");
+    expect(searchGlossary("versus").map((entry) => entry.id)).toContain("contra-referencia");
+    // Palavras comuns: no glossário, mas não marcadas sozinhas em qualquer rótulo.
+    for (const id of ["valorizacao", "retorno-total", "contra-referencia", "data-base"]) {
+      expect(glossaryEntry(id)?.auto, id).toBe(false);
+    }
+  });
+
   it("o endereço do termo abre o glossário nele", () => {
     expect(glossaryHref("dy")).toBe("#/tudo/glossario?termo=dy");
   });

@@ -43,6 +43,7 @@ pub fn not_taxed() -> ApiError {
         detail:
             "Esta carteira nao tem titular no IR. Escolha um titular para ela para ver o imposto."
                 .to_owned(),
+        extensions: Vec::new(),
     }
 }
 
@@ -175,6 +176,7 @@ fn name_taken() -> ApiError {
         code: "taxpayer_name_taken",
         title: "Titular com esse nome ja existe",
         detail: "Ja ha um titular com esse nome. Escolha outro.".to_owned(),
+        extensions: Vec::new(),
     }
 }
 
@@ -237,6 +239,7 @@ pub async fn remove(
             title: "O titular Eu nao sai",
             detail: "O titular da propria pessoa nao pode ser removido; o nome dele pode mudar."
                 .to_owned(),
+            extensions: Vec::new(),
         }),
         TaxpayerRemoval::InUse => Err(ApiError {
             status: StatusCode::CONFLICT,
@@ -244,6 +247,7 @@ pub async fn remove(
             title: "Titular com carteira",
             detail: "Ainda ha carteira com este titular. Troque o titular dela antes de remover."
                 .to_owned(),
+            extensions: Vec::new(),
         }),
     }
 }
