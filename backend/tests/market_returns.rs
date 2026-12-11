@@ -1,7 +1,10 @@
 //! O retorno no período do Rastreador contra uma B3 falsa, índices falsos e um
 //! Postgres de verdade: os índices de referência completados no refazer da
 //! tabela, o preenchimento dos pregões antigos da COTAHIST, os proventos que
-//! acumulam e o retorno no período gravado no refazer da tabela.
+//! acumulam e o retorno no período gravado no refazer da tabela. E o
+//! Rastreador pela API: o período, o benchmark (índice, CDI, papel; um ou
+//! vários), o `excess_return` na faixa e na ordem, as recusas com código e o
+//! filtro guardado.
 //!
 //! Companhias, fundos, tickers e números são inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -13,11 +16,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::http::StatusCode;
 use common::market::cash as cash_of;
 use common::market::*;
 use common::*;
 use prumo::domain::income_auto::{trading_session, CashAnnouncement, StockAnnouncement};
-use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod};
+use prumo::domain::market::{Kind, ScreenRow};
+use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Sessions};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
@@ -26,6 +31,7 @@ use prumo::store::market_returns::{MarketBenchmarkReturn, MarketReturn, ReturnsS
 use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use serde_json::json;
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime, Weekday};
 
@@ -803,4 +809,711 @@ async fn a_newer_index_rebuilds_the_returns() {
     let value = ibov(&db).await;
     assert_eq!(value.value_as_of, Some(date!(2026 - 11 - 30)));
     assert_eq!(value.total_return, Some(dec!(0.25120308)));
+}
+
+// ------------------------------------------------- o Rastreador pela API --
+
+/// O pregão da tabela dos testes do Rastreador.
+const SESSION: Date = date!(2026 - 11 - 30);
+
+/// Uma linha inventada da tabela do Rastreador.
+fn screen_line(symbol: &str, kind: Kind, sector: &str, name: &str) -> ScreenRow {
+    ScreenRow {
+        symbol: symbol.into(),
+        kind,
+        issuer: symbol[..4].into(),
+        isin: format!("BR{}000", &symbol[..4]),
+        name: name.into(),
+        price: dec!(10),
+        price_date: SESSION,
+        previous_close: Some(dec!(10)),
+        liquidity: Some(dec!(1000000)),
+        sessions: 30,
+        sector: Some(sector.into()),
+        subsector: None,
+        segment: None,
+        values: Default::default(),
+        gaps: Default::default(),
+        earnings_per_share: None,
+        book_value_per_share: None,
+        dividends_12m: None,
+        total_shares: None,
+        judicial_recovery: Some(false),
+    }
+}
+
+/// O retorno inventado de um papel: preço e total, ou o motivo dos dois.
+fn period_return(
+    symbol: &str,
+    period: ReturnPeriod,
+    price: Option<Decimal>,
+    total: Option<Decimal>,
+    gap: Gap,
+) -> MarketReturn {
+    let window = period.window(SESSION);
+    let base_session = Sessions::default()
+        .last_on_or_before(window.base_date)
+        .unwrap();
+    let mut gaps = std::collections::BTreeMap::new();
+    if price.is_none() {
+        gaps.insert(Measure::PriceReturn, gap);
+    }
+    if total.is_none() {
+        gaps.insert(Measure::TotalReturn, gap);
+    }
+    MarketReturn {
+        symbol: symbol.into(),
+        isin: format!("BR{}000", &symbol[..4]),
+        value: AssetReturn {
+            window,
+            base_price_date: price.map(|_| base_session),
+            base_close: price.map(|_| dec!(10)),
+            price_date: price.map(|_| SESSION),
+            close: price.map(|p| dec!(10) * (Decimal::ONE + p)),
+            split_factor: price.map(|_| Decimal::ONE),
+            dividends: total.map(|_| dec!(0.4)),
+            price_return: price,
+            total_return: total,
+            gaps,
+        },
+    }
+}
+
+fn index_return(
+    code: IndexCode,
+    period: ReturnPeriod,
+    total: Option<Decimal>,
+) -> MarketBenchmarkReturn {
+    MarketBenchmarkReturn {
+        benchmark: code,
+        value: BenchmarkReturn {
+            window: period.window(SESSION),
+            value_as_of: total.map(|_| SESSION),
+            total_return: total,
+            gap: total.is_none().then_some(Gap::HistoryPending),
+        },
+    }
+}
+
+/// A tabela do Rastreador com o retorno no período, inventada (frações):
+///
+/// | papel  | setor            | ytd preço/total | 12m preço/total |
+/// | BANC4  | Financeiro       | 0,12 / 0,15     | 0,20 / 0,25     |
+/// | CRED3  | Financeiro       | 0,18 / 0,20     | 0,08 / 0,10     |
+/// | POUP3  | Financeiro       | 0,03 / 0,05     | 0,35 / 0,40     |
+/// | NOVO3  | Financeiro       | estreou depois  | estreou depois  |
+/// | FORT3  | Bens Industriais | 0,10 / 0,12     | 0,26 / 0,30     |
+/// | LENT3  | Bens Industriais | 0,01 / 0,02     | 0,04 / 0,05     | (base antes)
+/// | PEND3  | Bens Industriais | 0,08 / sem prov.| não calculado   |
+/// | FAKE11 | Tijolo           | 0,04 / 0,09     | 0,05 / 0,14     |
+/// | PAPL11 | Papel            | -0,02 / 0,01    | -0,05 / 0,03    | (fim antes)
+///
+/// O LENT3 não negociou no pregão-base comum do ano (a base dele é
+/// 23/12/2025) e o PAPL11 não negociou no fim (o fim dele é 25/11/2026).
+///
+/// Índices (ytd / 12m): IBOV 0,10 / 0,20; IFIX 0,05 / 0,08; SMLL 0,07 /
+/// 0,15; IDIV sem dado / 0,18; IBXX 0,11 / 0,19; CDI 0,13 / 0,14.
+async fn returns_table(store: &Store) {
+    let rows = vec![
+        screen_line("BANC4", Kind::Stock, "Financeiro", "BANCO FICTICIO"),
+        screen_line("CRED3", Kind::Stock, "Financeiro", "CREDITO FICTICIO"),
+        screen_line("POUP3", Kind::Stock, "Financeiro", "POUPANCA FICTICIA"),
+        screen_line("NOVO3", Kind::Stock, "Financeiro", "NOVO FICTICIO"),
+        screen_line("FORT3", Kind::Stock, "Bens Industriais", "FORTE"),
+        screen_line("LENT3", Kind::Stock, "Bens Industriais", "LENTA FICTICIA"),
+        screen_line(
+            "PEND3",
+            Kind::Stock,
+            "Bens Industriais",
+            "PENDENTE FICTICIA",
+        ),
+        screen_line("FAKE11", Kind::Fund, "Tijolo", "FII FAKE"),
+        screen_line("PAPL11", Kind::Fund, "Papel", "FII PAPEL FICTICIO"),
+    ];
+    let ytd = ReturnPeriod::YearToDate;
+    let twelve = ReturnPeriod::TwelveMonths;
+    let both = |symbol: &str, y: (Decimal, Decimal), t: (Decimal, Decimal)| {
+        [
+            period_return(symbol, ytd, Some(y.0), Some(y.1), Gap::HistoryPending),
+            period_return(symbol, twelve, Some(t.0), Some(t.1), Gap::HistoryPending),
+        ]
+    };
+    let mut assets = Vec::new();
+    assets.extend(both(
+        "BANC4",
+        (dec!(0.12), dec!(0.15)),
+        (dec!(0.20), dec!(0.25)),
+    ));
+    assets.extend(both(
+        "CRED3",
+        (dec!(0.18), dec!(0.20)),
+        (dec!(0.08), dec!(0.10)),
+    ));
+    assets.extend(both(
+        "POUP3",
+        (dec!(0.03), dec!(0.05)),
+        (dec!(0.35), dec!(0.40)),
+    ));
+    for period in ReturnPeriod::ALL {
+        assets.push(period_return(
+            "NOVO3",
+            period,
+            None,
+            None,
+            Gap::ListedAfterBaseDate,
+        ));
+    }
+    assets.extend(both(
+        "FORT3",
+        (dec!(0.10), dec!(0.12)),
+        (dec!(0.26), dec!(0.30)),
+    ));
+    assets.extend(both(
+        "LENT3",
+        (dec!(0.01), dec!(0.02)),
+        (dec!(0.04), dec!(0.05)),
+    ));
+    assets.push(period_return(
+        "PEND3",
+        ytd,
+        Some(dec!(0.08)),
+        None,
+        Gap::NoDividendData,
+    ));
+    assets.extend(both(
+        "FAKE11",
+        (dec!(0.04), dec!(0.09)),
+        (dec!(0.05), dec!(0.14)),
+    ));
+    assets.extend(both(
+        "PAPL11",
+        (dec!(-0.02), dec!(0.01)),
+        (dec!(-0.05), dec!(0.03)),
+    ));
+    for asset in &mut assets {
+        match (asset.symbol.as_str(), asset.value.window.period) {
+            ("LENT3", ReturnPeriod::YearToDate) => {
+                asset.value.base_price_date = Some(date!(2025 - 12 - 23));
+            }
+            ("PAPL11", _) => asset.value.price_date = Some(date!(2026 - 11 - 25)),
+            _ => {}
+        }
+    }
+    let mut benchmarks = Vec::new();
+    for (code, y, t) in [
+        (IndexCode::Ibov, Some(dec!(0.10)), dec!(0.20)),
+        (IndexCode::Ifix, Some(dec!(0.05)), dec!(0.08)),
+        (IndexCode::Smll, Some(dec!(0.07)), dec!(0.15)),
+        (IndexCode::Idiv, None, dec!(0.18)),
+        (IndexCode::Ibxx, Some(dec!(0.11)), dec!(0.19)),
+        (IndexCode::Cdi, Some(dec!(0.13)), dec!(0.14)),
+    ] {
+        benchmarks.push(index_return(code, ytd, y));
+        benchmarks.push(index_return(code, twelve, Some(t)));
+    }
+    store
+        .replace_market_screen_and_returns(
+            &rows,
+            &ReturnsSnapshot { assets, benchmarks },
+            Some(SESSION),
+            NOW,
+        )
+        .await
+        .unwrap();
+}
+
+fn number(value: &serde_json::Value) -> f64 {
+    value
+        .as_f64()
+        .unwrap_or_else(|| panic!("sem numero: {value}"))
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+fn symbols(page: &serde_json::Value) -> Vec<&str> {
+    page["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["symbol"].as_str().unwrap())
+        .collect()
+}
+
+async fn screener(store: &Store, dir: &tempfile_dir::Dir) -> TestApp {
+    returns_table(store).await;
+    app(
+        store,
+        "retornos@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    )
+}
+
+async fn screen(app: &TestApp, criteria: serde_json::Value) -> Reply {
+    post(
+        &app.router,
+        "/api/v1/market/screen",
+        json!({ "criteria": criteria }),
+    )
+    .await
+}
+
+/// Os critérios de aceite do retorno no período: acima do benchmark padrão
+/// da classe no ano, acima de vários ao mesmo tempo em 12 meses e os bancos
+/// acima de um banco no ano, cada resposta com o retorno do benchmark usado.
+#[tokio::test]
+async fn the_screener_compares_the_period_return_with_the_benchmark() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+
+    // (a) No ano, acima do benchmark, sem escolher: o Ibovespa nas ações...
+    let above = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd",
+                "ranges": { "excess_return": { "min": 0 } }, "sort": "excess_return" }),
+    )
+    .await;
+    assert_eq!(above.status, StatusCode::OK, "{}", above.text);
+    assert_eq!(symbols(&above.body), vec!["CRED3", "BANC4", "FORT3"]);
+    // A janela nominal e a base efetiva comum (o 31/12 não tem pregão).
+    assert_eq!(
+        above.body["period"],
+        json!({ "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
+                "end_date": "2026-11-30" })
+    );
+    assert_eq!(
+        above.body["benchmarks"],
+        json!([{ "code": "IBOV", "label": "Ibovespa", "kind": "index", "total_return": 0.1,
+                 "base_date": "2025-12-31", "end_date": "2026-11-30",
+                 "value_as_of": "2026-11-30", "gap": null }])
+    );
+    let cred = &above.body["rows"][0];
+    assert!(close(number(&cred["values"]["price_return"]), 0.18));
+    assert!(close(number(&cred["values"]["total_return"]), 0.20));
+    assert!(close(number(&cred["values"]["excess_return"]), 0.10));
+    assert_eq!(cred["is_benchmark"], false);
+    // As datas efetivas de cada linha: a comum, ou a do papel quando foge.
+    assert_eq!(
+        cred["return_dates"],
+        json!({ "base": "2025-12-30", "end": "2026-11-30" })
+    );
+    let lent = screen(&app, json!({ "universe": "stocks", "period": "ytd" })).await;
+    assert_eq!(
+        find(&lent.body["rows"], "symbol", "LENT3")["return_dates"],
+        json!({ "base": "2025-12-23", "end": "2026-11-30" })
+    );
+    // ... e o IFIX nos FIIs.
+    let funds = screen(
+        &app,
+        json!({ "universe": "funds", "period": "ytd",
+                "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(funds.status, StatusCode::OK, "{}", funds.text);
+    assert_eq!(symbols(&funds.body), vec!["FAKE11"]);
+    let papel = screen(&app, json!({ "universe": "funds", "period": "ytd" })).await;
+    assert_eq!(
+        find(&papel.body["rows"], "symbol", "PAPL11")["return_dates"],
+        json!({ "base": "2025-12-30", "end": "2026-11-25" })
+    );
+    assert_eq!(funds.body["benchmarks"][0]["code"], "IFIX");
+    assert!(close(
+        number(&funds.body["benchmarks"][0]["total_return"]),
+        0.05
+    ));
+    assert!(close(
+        number(&funds.body["rows"][0]["values"]["excess_return"]),
+        0.04
+    ));
+
+    // (b) Em 12 meses, acima do Ibovespa e do CDI ao mesmo tempo: a folga é
+    // sobre o maior (0,20).
+    let both = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "12m", "beat": ["IBOV", "CDI"],
+                "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(both.status, StatusCode::OK, "{}", both.text);
+    assert_eq!(symbols(&both.body), vec!["BANC4", "FORT3", "POUP3"]);
+    let codes: Vec<(&str, &str)> = both.body["benchmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["code"].as_str().unwrap(), b["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(codes, vec![("IBOV", "index"), ("CDI", "rate")]);
+    assert!(close(
+        number(&both.body["benchmarks"][1]["total_return"]),
+        0.14
+    ));
+    let fort = find(&both.body["rows"], "symbol", "FORT3");
+    assert!(close(number(&fort["values"]["excess_return"]), 0.10));
+    // Sem período, 12 meses: a mesma resposta.
+    let default = screen(
+        &app,
+        json!({ "universe": "stocks", "beat": ["ibovespa", "cdi"],
+                "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(default.body["period"]["code"], "12m");
+    assert_eq!(default.body["period"]["base_date"], "2025-11-30");
+    // 30/11/2025 é domingo: a base efetiva é a sexta.
+    assert_eq!(default.body["period"]["base_session"], "2025-11-28");
+    assert_eq!(symbols(&default.body), symbols(&both.body));
+
+    // (c) No ano, os bancos acima de um banco: o próprio benchmark aparece,
+    // marcado, com folga zero (nenhum filtro escondido).
+    let banks = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "benchmark": "banc4",
+                "sectors": ["Financeiro"], "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(banks.status, StatusCode::OK, "{}", banks.text);
+    assert_eq!(symbols(&banks.body), vec!["BANC4", "CRED3"]);
+    assert_eq!(
+        banks.body["benchmarks"],
+        json!([{ "code": "BANC4", "label": "BANCO FICTICIO", "kind": "asset",
+                 "total_return": 0.15, "base_date": "2025-12-31", "end_date": "2026-11-30",
+                 "value_as_of": "2026-11-30", "gap": null }])
+    );
+    let bank = find(&banks.body["rows"], "symbol", "BANC4");
+    assert_eq!(bank["is_benchmark"], true);
+    assert!(close(number(&bank["values"]["excess_return"]), 0.0));
+    assert_eq!(
+        find(&banks.body["rows"], "symbol", "CRED3")["is_benchmark"],
+        false
+    );
+
+    // O excesso contra cada tipo: índice da B3, CDI e papel.
+    for (benchmark, period, expected) in [
+        ("SMLL", "12m", 0.15),
+        ("IBrX-100", "12m", 0.11),
+        ("cdi", "ytd", -0.01),
+        ("POUP3", "12m", -0.10),
+        ("FAKE11", "ytd", 0.03),
+    ] {
+        let page = screen(
+            &app,
+            json!({ "universe": "stocks", "period": period, "benchmark": benchmark }),
+        )
+        .await;
+        assert_eq!(page.status, StatusCode::OK, "{benchmark}: {}", page.text);
+        let fort = find(&page.body["rows"], "symbol", "FORT3");
+        assert!(
+            close(number(&fort["values"]["excess_return"]), expected),
+            "{benchmark}: {fort}"
+        );
+    }
+}
+
+/// Ordenar pelo excesso abre do maior e deixa quem não tem número no fim, nas
+/// duas direções; com `include_missing`, quem não tem número passa na faixa,
+/// com o motivo.
+#[tokio::test]
+async fn the_excess_return_sorts_with_the_missing_last_and_can_include_them() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let desc = screen(
+        &app,
+        json!({ "universe": "stocks", "sort": "excess_return" }),
+    )
+    .await;
+    assert_eq!(desc.status, StatusCode::OK, "{}", desc.text);
+    assert_eq!(
+        symbols(&desc.body),
+        vec!["POUP3", "FORT3", "BANC4", "CRED3", "LENT3", "NOVO3", "PEND3"]
+    );
+    let asc = screen(
+        &app,
+        json!({ "universe": "stocks", "sort": "excess_return", "direction": "asc" }),
+    )
+    .await;
+    assert_eq!(
+        symbols(&asc.body),
+        vec!["LENT3", "CRED3", "BANC4", "FORT3", "POUP3", "NOVO3", "PEND3"]
+    );
+    // Os motivos: estreou depois da data-base; em 12 meses, ainda não
+    // calculado (e sem a conta).
+    let novo = find(&desc.body["rows"], "symbol", "NOVO3");
+    assert_eq!(novo["gaps"]["price_return"], "listed_after_base_date");
+    assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
+    assert!(novo["values"].get("excess_return").is_none());
+    assert_eq!(novo["return_dates"], serde_json::Value::Null);
+    let pending = find(&desc.body["rows"], "symbol", "PEND3");
+    assert_eq!(pending["gaps"]["total_return"], "history_pending");
+    assert_eq!(pending["return_dates"], serde_json::Value::Null);
+    // Quantos papéis da tabela (antes dos critérios) esperam o histórico:
+    // em 12 meses, o PEND3 (o NOVO3 tem outro motivo); no ano, nenhum.
+    assert_eq!(desc.body["facets"]["universe"], 7);
+    assert_eq!(desc.body["facets"]["returns_pending"], 1);
+    let with_missing = screen(
+        &app,
+        json!({ "universe": "stocks", "ranges": { "excess_return": { "min": 0 } },
+                "include_missing": ["excess_return"], "sort": "excess_return" }),
+    )
+    .await;
+    assert_eq!(
+        symbols(&with_missing.body),
+        vec!["POUP3", "FORT3", "BANC4", "NOVO3", "PEND3"]
+    );
+    // No ano, o PEND3 tem o preço e não o total (proventos desconhecidos).
+    let ytd = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "sort": "price_return" }),
+    )
+    .await;
+    let pending = find(&ytd.body["rows"], "symbol", "PEND3");
+    assert!(close(number(&pending["values"]["price_return"]), 0.08));
+    assert_eq!(pending["gaps"]["total_return"], "no_dividend_data");
+    assert_eq!(pending["gaps"]["excess_return"], "no_dividend_data");
+    assert_eq!(symbols(&ytd.body)[0], "CRED3");
+    assert_eq!(ytd.body["facets"]["returns_pending"], 0);
+    // Fora do rastreador a linha não tem o retorno do pedido.
+    let page = get(&app.router, "/api/v1/market/assets/FORT3").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(
+        page.body.get("return_dates"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(page.body["is_benchmark"], false);
+}
+
+/// Benchmark escolhido que não existe, sem retorno ou sem dado: `422` com o
+/// código, e o benchmark e o motivo em campos próprios do problema; nunca uma
+/// lista vazia no lugar.
+#[tokio::test]
+async fn a_chosen_benchmark_without_a_number_is_refused_with_its_code() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let none = serde_json::Value::Null;
+    for (criteria, code, benchmark, gap) in [
+        (
+            json!({ "universe": "stocks", "benchmark": "XPTO" }),
+            "benchmark_unknown",
+            json!("XPTO"),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks", "beat": ["IBOV", "selic"] }),
+            "benchmark_unknown",
+            json!("selic"),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks", "benchmark": "ZZZZ3" }),
+            "benchmark_unknown",
+            json!("ZZZZ3"),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ytd", "benchmark": "NOVO3" }),
+            "benchmark_without_return",
+            json!("NOVO3"),
+            &json!("listed_after_base_date"),
+        ),
+        (
+            json!({ "universe": "funds", "benchmark": "PEND3" }),
+            "benchmark_without_return",
+            json!("PEND3"),
+            &json!("history_pending"),
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ytd", "benchmark": "PEND3" }),
+            "benchmark_without_return",
+            json!("PEND3"),
+            &json!("no_dividend_data"),
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ytd", "benchmark": "IDIV" }),
+            "benchmark_unavailable",
+            json!("IDIV"),
+            &json!("history_pending"),
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ytd", "beat": ["IBOV", "idiv"] }),
+            "benchmark_unavailable",
+            json!("IDIV"),
+            &json!("history_pending"),
+        ),
+        (
+            json!({ "universe": "stocks", "benchmark": "IBOV", "beat": ["CDI"] }),
+            "validation_failed",
+            none.clone(),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks", "beat": ["IBOV", "Ibovespa"] }),
+            "validation_failed",
+            none.clone(),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks",
+                    "beat": ["IBOV", "IFIX", "SMLL", "IDIV", "IBXX", "CDI", "FORT3"] }),
+            "validation_failed",
+            none.clone(),
+            &none,
+        ),
+        (
+            json!({ "universe": "stocks", "period": "5y" }),
+            "validation_failed",
+            none.clone(),
+            &none,
+        ),
+    ] {
+        let refused = screen(&app, criteria.clone()).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{criteria}"
+        );
+        assert_eq!(refused.body["code"], code, "{criteria}: {}", refused.text);
+        assert_eq!(
+            refused.body["benchmark"], benchmark,
+            "{criteria}: {}",
+            refused.text
+        );
+        assert_eq!(&refused.body["gap"], gap, "{criteria}: {}", refused.text);
+        assert!(refused.body["detail"]
+            .as_str()
+            .is_some_and(|d| !d.is_empty()));
+    }
+}
+
+/// O benchmark padrão da classe sem número não derruba a tabela: ela sai com
+/// o benchmark sem `total_return` (e o motivo) e o `excess_return` de toda
+/// linha sem número. A faixa do excesso fica sem ninguém, a menos que o
+/// pedido inclua quem não tem o dado. Escolhido, o mesmo índice recusa.
+#[tokio::test]
+async fn the_class_benchmark_without_a_number_keeps_the_table() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("delete from market_benchmark_returns where benchmark = 'ibov'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let plain = screen(&app, json!({ "universe": "stocks" })).await;
+    assert_eq!(plain.status, StatusCode::OK, "{}", plain.text);
+    assert_eq!(plain.body["total"], 7);
+    assert_eq!(
+        plain.body["benchmarks"],
+        json!([{ "code": "IBOV", "label": "Ibovespa", "kind": "index", "total_return": null,
+                 "base_date": "2025-11-30", "end_date": "2026-11-30",
+                 "value_as_of": null, "gap": "history_pending" }])
+    );
+    let fort = find(&plain.body["rows"], "symbol", "FORT3");
+    assert_eq!(fort["gaps"]["excess_return"], "benchmark_unavailable");
+    assert!(fort["values"].get("excess_return").is_none());
+    assert!(close(number(&fort["values"]["total_return"]), 0.30));
+    // O papel sem retorno total guarda o motivo dele.
+    let novo = find(&plain.body["rows"], "symbol", "NOVO3");
+    assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
+
+    let ranged = screen(
+        &app,
+        json!({ "universe": "stocks", "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(ranged.status, StatusCode::OK, "{}", ranged.text);
+    assert_eq!(ranged.body["total"], 0);
+    assert_eq!(ranged.body["benchmarks"][0]["gap"], "history_pending");
+    let included = screen(
+        &app,
+        json!({ "universe": "stocks", "ranges": { "excess_return": { "min": 0 } },
+                "include_missing": ["excess_return"] }),
+    )
+    .await;
+    assert_eq!(included.body["total"], 7);
+    let sorted = screen(
+        &app,
+        json!({ "universe": "stocks", "sort": "excess_return" }),
+    )
+    .await;
+    assert_eq!(sorted.status, StatusCode::OK, "{}", sorted.text);
+    assert_eq!(
+        symbols(&sorted.body),
+        vec!["BANC4", "CRED3", "FORT3", "LENT3", "NOVO3", "PEND3", "POUP3"]
+    );
+
+    let chosen = screen(&app, json!({ "universe": "stocks", "benchmark": "IBOV" })).await;
+    assert_eq!(chosen.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(chosen.body["code"], "benchmark_unavailable");
+    assert_eq!(chosen.body["benchmark"], "IBOV");
+    assert_eq!(chosen.body["gap"], "history_pending");
+}
+
+/// O filtro guardado leva o período e o benchmark de ida e volta; o filtro
+/// de antes (sem eles) continua abrindo, nos 12 meses e no padrão da classe.
+#[tokio::test]
+async fn saved_screens_keep_the_period_and_the_benchmark() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let criteria = json!({ "universe": "stocks", "period": "ytd", "benchmark": "BANC4",
+                           "sectors": ["Financeiro"],
+                           "ranges": { "excess_return": { "min": 0 } },
+                           "sort": "excess_return", "direction": "desc" });
+    let saved = post(
+        &app.router,
+        "/api/v1/market/screens",
+        json!({ "name": "Bancos acima do BANC4", "criteria": criteria }),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text);
+    let list = get(&app.router, "/api/v1/market/screens").await;
+    let back = &find(&list.body["screens"], "name", "Bancos acima do BANC4")["criteria"];
+    assert_eq!(back, &criteria);
+    let page = screen(&app, back.clone()).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(symbols(&page.body), vec!["CRED3", "BANC4"]);
+
+    let old = json!({ "universe": "funds", "sort": "dividend_yield", "direction": "desc" });
+    let saved = post(
+        &app.router,
+        "/api/v1/market/screens",
+        json!({ "name": "FIIs de antes", "criteria": old }),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text);
+    let page = screen(&app, old).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.body["period"]["code"], "12m");
+    assert_eq!(page.body["benchmarks"][0]["code"], "IFIX");
+
+    for (criteria, code) in [
+        (
+            json!({ "universe": "stocks", "benchmark": "o melhor" }),
+            "benchmark_unknown",
+        ),
+        (
+            json!({ "universe": "stocks", "benchmark": "IBOV", "beat": ["CDI"] }),
+            "validation_failed",
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ontem" }),
+            "validation_failed",
+        ),
+    ] {
+        let refused = post(
+            &app.router,
+            "/api/v1/market/screens",
+            json!({ "name": "Recusado", "criteria": criteria }),
+        )
+        .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{criteria}"
+        );
+        assert_eq!(refused.body["code"], code, "{criteria}");
+    }
 }
