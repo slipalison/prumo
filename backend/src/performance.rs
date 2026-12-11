@@ -36,7 +36,8 @@ use crate::domain::price_check;
 use crate::domain::retro::{self, AssetHistory, Series, Start};
 use crate::domain::risk;
 use crate::domain::treasury::Bond;
-use crate::history::{HistoryError, HistoryProvider, IndexCode, IndexSource, IBOV_SYMBOL};
+use crate::history::{HistoryError, HistoryProvider, IndexCode, IndexSource};
+use crate::index_sync::{self, Revise, Want};
 use crate::quotes::fx_symbol;
 use crate::service::{self, AssetView, PriceSource};
 use crate::store::{DirtySeries, Snapshot, Store, StoreError};
@@ -108,15 +109,6 @@ pub struct RebuildReport {
     pub prices: usize,
 }
 
-/// Se a sincronia pede de novo os últimos dias para corrigir o que a fonte
-/// mudou: só a tarefa diária (a reconstrução, que roda a qualquer hora, só
-/// pede o que falta).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Revise {
-    Recent,
-    No,
-}
-
 /// O que um símbolo precisa de histórico: desde quando e de quem é.
 #[derive(Debug, Default)]
 struct Need {
@@ -149,9 +141,48 @@ fn deep_index(code: IndexCode) -> bool {
     )
 }
 
-/// A folga do começo do histórico fundo: a primeira data guardada até uma
-/// semana depois do começo pedido conta como o começo.
-const DEEP_START_SLACK_DAYS: i64 = 7;
+/// O que a tarefa diária quer de um índice: desde um pouco antes da primeira
+/// foto (`first`), o CDI desde [`CDI_LOOKBACK_DAYS`] com ou sem foto, os do
+/// histórico fundo ([`deep_index`]) desde 2011 e os só do Rastreador desde
+/// [`crate::market::HISTORY_DAYS`] dias atrás. `None`: o índice feito de
+/// fechamentos (vem com os preços, `sync_prices`) e, sem foto, os que só
+/// servem à carteira.
+fn index_want(code: IndexCode, first: Option<Date>, today: Date) -> Option<Want> {
+    if matches!(code.source(), IndexSource::Closes { .. }) {
+        return None;
+    }
+    if code.screener_only() {
+        return Some(Want {
+            code,
+            start: today - Duration::days(crate::market::HISTORY_DAYS),
+            floor: true,
+            to: today,
+        });
+    }
+    let cdi_floor = today - Duration::days(CDI_LOOKBACK_DAYS);
+    // CDI, IPCA, Ibovespa e IFIX vêm desde 2011 (a frequência histórica do
+    // objetivo de índice, `crate::benchmark`), com ou sem série.
+    let deep = deep_index(code).then_some(crate::benchmark::HISTORY_START);
+    let start = match (code, first) {
+        (IndexCode::Cdi, first) => first.map_or(cdi_floor, |f| f.min(cdi_floor)),
+        (_, Some(first)) => first,
+        (_, None) => deep?,
+    };
+    let start = deep.map_or(start, |deep| start.min(deep));
+    let start = if code.monthly() {
+        start.replace_day(1).unwrap_or(start)
+    } else if code == IndexCode::Ibov {
+        start.min(risk::history_start(today))
+    } else {
+        start
+    };
+    Some(Want {
+        code,
+        start,
+        floor: deep.is_some(),
+        to: today,
+    })
+}
 
 /// O símbolo e o câmbio dos índices feitos de fechamentos entram como os de um
 /// ativo, desde `start`.
@@ -651,85 +682,17 @@ impl Performance {
     /// (a volatilidade e a queda dele ficam ao lado das da carteira, e as
     /// datas dele são os pregões). Sem nenhuma foto, só o CDI: os 12 meses
     /// dele são o alvo do FII de papel (`domain::market_rates`), então ele
-    /// cobre sempre pelo menos [`CDI_LOOKBACK_DAYS`], com ou sem carteira.
+    /// cobre sempre pelo menos [`CDI_LOOKBACK_DAYS`], com ou sem carteira. Os
+    /// índices só do Rastreador ([`IndexCode::screener_only`]) ficam nos
+    /// últimos [`crate::market::HISTORY_DAYS`] dias, com ou sem foto.
     async fn sync_indexes(&self, now: OffsetDateTime, revise: Revise) -> Result<usize, StoreError> {
         let today = local_date(now);
         let first = self.index_start().await?;
-        let cdi_floor = today - Duration::days(CDI_LOOKBACK_DAYS);
-        let mut stored = 0;
-        for code in IndexCode::ALL {
-            // O índice feito de fechamentos não tem série na fonte: os
-            // fechamentos dele vêm com os preços (`sync_prices`).
-            if matches!(code.source(), IndexSource::Closes { .. }) {
-                continue;
-            }
-            // CDI, IPCA, Ibovespa e IFIX vêm desde 2011 (a frequência histórica
-            // do objetivo de índice, `crate::benchmark`), com ou sem série.
-            let deep = deep_index(code).then_some(crate::benchmark::HISTORY_START);
-            let start = match (code, first) {
-                (IndexCode::Cdi, first) => first.map_or(cdi_floor, |f| f.min(cdi_floor)),
-                (_, Some(first)) => first,
-                (_, None) => match deep {
-                    Some(deep) => deep,
-                    None => continue,
-                },
-            };
-            let start = deep.map_or(start, |deep| start.min(deep));
-            let start = if code.monthly() {
-                start.replace_day(1).unwrap_or(start)
-            } else if code == IndexCode::Ibov {
-                start.min(risk::history_start(today))
-            } else {
-                start
-            };
-            // O que falta antes do que já está guardado (a série pode passar a
-            // começar mais cedo) e depois dele.
-            // Na tarefa diária, os últimos dias de novo (o upsert corrige).
-            let ranges = match self.store.index_bounds(code).await? {
-                None => vec![(start, today)],
-                Some((first, last)) => {
-                    // O começo de 2011 cai em feriado e fim de semana: a fonte
-                    // começa uns dias depois, e pedir esse buraco todo dia não traz nada.
-                    let start = if deep.is_some_and(|deep| start <= deep)
-                        && first <= start + Duration::days(DEEP_START_SLACK_DAYS)
-                    {
-                        first
-                    } else {
-                        start
-                    };
-                    let next = last + Duration::days(1);
-                    let next = match revise {
-                        Revise::Recent if !code.monthly() => {
-                            next.min(price_check::revise_from(now))
-                        }
-                        _ => next,
-                    };
-                    vec![(start, first - Duration::days(1)), (next, today)]
-                }
-            };
-            for (from, to) in ranges.into_iter().filter(|(from, to)| from <= to) {
-                match self.history.index(code, from, to).await {
-                    Ok(values) => {
-                        // Índice da B3 (Ibovespa, IFIX) do pregão aberto não
-                        // entra: é o valor do meio do dia, não o fechamento. O
-                        // horário de fechamento é o da B3, o mesmo do Ibovespa.
-                        let values: Series = values
-                            .into_iter()
-                            .filter(|(date, _)| {
-                                !matches!(code, IndexCode::Ibov | IndexCode::Ifix)
-                                    || price_check::settled(IBOV_SYMBOL, *date, now)
-                            })
-                            .collect();
-                        stored += values.len();
-                        self.store.upsert_index(code, &values).await?;
-                    }
-                    Err(error) => {
-                        tracing::warn!(index = code.as_str(), error = %error, "indice nao baixado");
-                    }
-                }
-            }
-        }
-        Ok(stored)
+        let wants: Vec<Want> = IndexCode::ALL
+            .into_iter()
+            .filter_map(|code| index_want(code, first, today))
+            .collect();
+        index_sync::sync(&self.store, self.history.as_ref(), &wants, now, revise).await
     }
 
     /// Desde quando os índices são guardados: um pouco antes da primeira foto
@@ -1273,9 +1236,13 @@ pub fn accrue(code: IndexCode, values: &[(Date, Decimal)], from: Date, to: Date)
     match code {
         IndexCode::Cdi | IndexCode::Selic => rules::daily_rate_accrued(values, from, to),
         IndexCode::Ipca => rules::monthly_rate_accrued(values, from, to),
-        IndexCode::Ibov | IndexCode::Ifix | IndexCode::Sp500Brl | IndexCode::BtcBrl => {
-            rules::level_accrued(values, from, to)
-        }
+        IndexCode::Ibov
+        | IndexCode::Ifix
+        | IndexCode::Sp500Brl
+        | IndexCode::BtcBrl
+        | IndexCode::Smll
+        | IndexCode::Idiv
+        | IndexCode::Ibxx => rules::level_accrued(values, from, to),
     }
 }
 

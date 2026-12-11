@@ -33,6 +33,7 @@ pub mod http;
 pub mod icons;
 pub mod income;
 pub mod income_auto;
+pub mod index_sync;
 pub mod live;
 pub mod market;
 pub mod mcp;
@@ -192,7 +193,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     spawn_income_auto(&config, &background, &http);
     let alerts = spawn_alerts(&config, &store, &background, &http);
     let fundamentals = spawn_fundamentals(&config, &background, &http);
-    spawn_public_data(&config, &background, &http, &fundamentals);
+    spawn_public_data(&config, &background, &http, &fundamentals, &history);
     let icons = spawn_icons(&config, &background)?;
     spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
@@ -428,9 +429,13 @@ fn spawn_public_data(
     background: &Store,
     http: &reqwest::Client,
     fundamentals: &Arc<FundamentalsService>,
+    history: &Arc<dyn HistoryProvider>,
 ) {
     if config.fundamentals_enabled {
-        spawn_cvm_and_b3(background, http, fundamentals);
+        // Os índices do retorno no período só com as cotações ligadas (a
+        // mesma chave do resto do histórico).
+        let history = config.quotes_enabled.then(|| Arc::clone(history));
+        spawn_cvm_and_b3(background, http, fundamentals, history);
     }
     if config.quotes_enabled {
         spawn_yahoo_and_news(background, http);
@@ -470,19 +475,22 @@ fn spawn_cvm_and_b3(
     background: &Store,
     http: &reqwest::Client,
     fundamentals: &Arc<FundamentalsService>,
+    history: Option<Arc<dyn HistoryProvider>>,
 ) {
     // Mercado: o universo de ações e FIIs da B3 (COTAHIST e a página de cada
     // emissor) e a tabela do rastreador; lê os balanços das companhias do
-    // universo.
-    Arc::new(
-        market::MarketService::new(
-            background.clone(),
-            Arc::new(market::b3::B3Series::new(http.clone())),
-            Arc::new(market::b3::B3Supplements::new(http.clone())),
-        )
-        .with_fundamentals(Arc::clone(fundamentals)),
+    // universo e, com as cotações ligadas, completa os índices de referência
+    // do retorno no período.
+    let mut market = market::MarketService::new(
+        background.clone(),
+        Arc::new(market::b3::B3Series::new(http.clone())),
+        Arc::new(market::b3::B3Supplements::new(http.clone())),
     )
-    .spawn(market::CHECK_EVERY);
+    .with_fundamentals(Arc::clone(fundamentals));
+    if let Some(history) = history {
+        market = market.with_history(history);
+    }
+    Arc::new(market).spawn(market::CHECK_EVERY);
     // A renda por cota do universo (ações, units, FIIs e ETFs da B3 fora da
     // carteira): só o banco, quando o dado que ela lê muda; a primeira volta
     // é na subida.

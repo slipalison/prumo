@@ -1,7 +1,7 @@
 //! A medida da rodada do universo (proposta § 6.4, relatório da frente D):
 //! um banco cheio como o de produção (~660 ações, units e FIIs, com balanços,
-//! informes, proventos e 10 anos de histórico do Yahoo, tudo inventado) e o
-//! pool de 4 conexões de uma réplica. Mede o tempo, o pico de memória do heap,
+//! informes, proventos, 10 anos de histórico do Yahoo e ~290 pregões da
+//! COTAHIST, tudo inventado) e o pool de 4 conexões de uma réplica. Mede o tempo, o pico de memória do heap,
 //! as conexões em uso e os pedidos ao Yahoo de cada passo.
 //!
 //! Pesado: fica fora do `cargo test` de sempre. Rodar com
@@ -61,6 +61,9 @@ fn resident() -> Option<u64> {
 // ------------------------------------------------- o banco cheio --
 
 const STOCKS: usize = 370;
+/// Dias úteis da COTAHIST guardada: os 420 dias de calendário do retorno de 12
+/// meses (`market::HISTORY_DAYS`).
+const SESSIONS: usize = 290;
 const UNITS: usize = 11;
 const FUNDS: usize = 280;
 
@@ -195,8 +198,9 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
     let now = OffsetDateTime::now_utc();
     let today = today();
     let v = Validators::default();
-    // A COTAHIST: 35 pregões de cada papel.
-    let dates = weekdays(35);
+    // A COTAHIST: ~290 pregões de cada papel (os 420 dias de calendário do
+    // retorno de 12 meses), todos lidos.
+    let dates = weekdays(SESSIONS);
     let symbols: Vec<&str> = papers.iter().map(|p| p.symbol.as_str()).collect();
     let isins: Vec<&str> = papers.iter().map(|p| p.isin.as_str()).collect();
     let kinds: Vec<&str> = papers.iter().map(|p| p.kind).collect();
@@ -209,6 +213,27 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
     .bind(&isins)
     .bind(&kinds)
     .bind(&dates)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_sessions (trade_date, status, rows, attempted_at, etf_read)
+         select d, 'read', 1, now(), true from unnest($1::date[]) as t (d)",
+    )
+    .bind(&dates)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Os índices de referência do retorno: um valor por dia útil.
+    sqlx::query(
+        "insert into index_history (code, date, value)
+         select c, d::date, case when c = 'cdi' then 0.05 else 1000 + extract(doy from d) end
+           from unnest(array['ibov', 'ifix', 'smll', 'idiv', 'ibxx', 'cdi']) as c,
+                generate_series($1::date, $2::date, interval '1 day') as d
+          where extract(isodow from d) < 6",
+    )
+    .bind(dates[dates.len() - 1])
+    .bind(dates[0])
     .execute(pool)
     .await
     .unwrap();
@@ -555,6 +580,40 @@ async fn measure_the_universe_round() {
         "MEDIDA universo: {} papeis ({STOCKS} acoes, {UNITS} units, {FUNDS} FIIs)",
         papers.len()
     );
+
+    // O retorno no período: a leitura e a conta de todos os papéis nos dois
+    // períodos, e a troca da tabela com eles.
+    let sessions = store.market_read_sessions(30).await.unwrap();
+    let screen = prumo::market::build_screen(&store, &sessions, now)
+        .await
+        .unwrap();
+    let returns = measure(
+        &db.url,
+        "retornos no periodo (market::returns::build_returns)",
+        async {
+            prumo::market::returns::build_returns(&store, &screen, sessions[0])
+                .await
+                .unwrap()
+        },
+    )
+    .await;
+    println!(
+        "MEDIDA retornos: {} linhas de papel ({} com retorno total), {} de indice",
+        returns.assets.len(),
+        returns
+            .assets
+            .iter()
+            .filter(|r| r.value.total_return.is_some())
+            .count(),
+        returns.benchmarks.len()
+    );
+    measure(&db.url, "troca da tabela com os retornos", async {
+        store
+            .replace_market_screen_and_returns(&screen, &returns, Some(sessions[0]), now)
+            .await
+            .unwrap()
+    })
+    .await;
 
     let rows = measure(&db.url, "renda por cota (market::income::refresh)", async {
         prumo::market::income::refresh(&store, now).await.unwrap()

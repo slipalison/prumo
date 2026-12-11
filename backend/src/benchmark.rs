@@ -170,9 +170,13 @@ pub fn series_kind(code: IndexCode) -> SeriesKind {
     match code {
         IndexCode::Cdi | IndexCode::Selic => SeriesKind::DailyRate,
         IndexCode::Ipca => SeriesKind::MonthlyRate,
-        IndexCode::Ibov | IndexCode::Ifix | IndexCode::Sp500Brl | IndexCode::BtcBrl => {
-            SeriesKind::Level
-        }
+        IndexCode::Ibov
+        | IndexCode::Ifix
+        | IndexCode::Sp500Brl
+        | IndexCode::BtcBrl
+        | IndexCode::Smll
+        | IndexCode::Idiv
+        | IndexCode::Ibxx => SeriesKind::Level,
     }
 }
 

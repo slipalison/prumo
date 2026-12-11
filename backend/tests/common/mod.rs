@@ -2,6 +2,8 @@
 //! major do CloudNativePG do cluster) e um provedor de cotações falso.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod market;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

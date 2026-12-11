@@ -26,6 +26,9 @@ const IFIX_2010: &str = include_str!("fixtures/history/b3_ifix_2010.json");
 const IFIX_2025: &str = include_str!("fixtures/history/b3_ifix_2025.json");
 const IFIX_2026: &str = include_str!("fixtures/history/b3_ifix_2026.json");
 const IFIX_EMPTY: &str = include_str!("fixtures/history/b3_ifix_empty.json");
+const SMLL_2026: &str = include_str!("fixtures/history/b3_smll_2026.json");
+const IDIV_2026: &str = include_str!("fixtures/history/b3_idiv_2026.json");
+const IBXX_2026: &str = include_str!("fixtures/history/b3_ibxx_2026.json");
 
 fn json(status: u16, body: &str) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_raw(body.as_bytes().to_vec(), "application/json")
@@ -435,4 +438,59 @@ async fn public_history_asks_the_b3_for_ifix() {
         .unwrap();
     assert_eq!(ifix.first(), Some(&(date!(2026 - 11 - 23), dec!(3440.08))));
     assert_eq!(ifix.len(), 4);
+}
+
+/// SMLL, IDIV e IBrX 100 (`IBXX`): a mesma tabela da B3 do IFIX, pelo mesmo
+/// caminho do provedor público. Respostas de 2026 gravadas em 11/12/2026 (o
+/// último dia era 10/12; o pregão do dia ainda não fechara).
+#[tokio::test]
+async fn public_history_asks_the_b3_for_the_screener_indexes() {
+    let server = MockServer::start().await;
+    for (index, body) in [
+        (b3::SMLL, SMLL_2026),
+        (b3::IDIV, IDIV_2026),
+        (b3::IBXX, IBXX_2026),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/indexStatisticsProxy/IndexCall/GetPortfolioDay/{}",
+                b3::query(index, 2026)
+            )))
+            .respond_with(json(200, body))
+            .expect(2)
+            .mount(&server)
+            .await;
+    }
+    let provider = PublicHistory::with_bases(reqwest::Client::new(), &server.uri(), &server.uri())
+        .with_b3(
+            B3Indexes::with_base(reqwest::Client::new(), &server.uri())
+                .with_pause(std::time::Duration::ZERO),
+        );
+    let year = (date!(2026 - 01 - 01), date!(2026 - 12 - 31));
+    let week = (date!(2026 - 11 - 23), date!(2026 - 11 - 27));
+    for (code, last, monday, friday) in [
+        (IndexCode::Smll, dec!(1991.31), dec!(1979.60), dec!(2226.89)),
+        (
+            IndexCode::Idiv,
+            dec!(11602.52),
+            dec!(11605.99),
+            dec!(12434.28),
+        ),
+        (
+            IndexCode::Ibxx,
+            dec!(69705.02),
+            dec!(69406.96),
+            dec!(74241.92),
+        ),
+    ] {
+        let all = provider.index(code, year.0, year.1).await.unwrap();
+        // 235 pregões de 02/01 a 10/12/2026.
+        assert_eq!(all.len(), 235, "{code:?}");
+        assert_eq!(all.first().map(|(d, _)| *d), Some(date!(2026 - 01 - 02)));
+        assert_eq!(all.last(), Some(&(date!(2026 - 12 - 10), last)), "{code:?}");
+        let days = provider.index(code, week.0, week.1).await.unwrap();
+        assert_eq!(days.len(), 5, "{code:?}");
+        assert_eq!(days.first(), Some(&(week.0, monday)), "{code:?}");
+        assert_eq!(days.last(), Some(&(week.1, friday)), "{code:?}");
+    }
 }
