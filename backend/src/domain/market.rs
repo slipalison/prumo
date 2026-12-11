@@ -21,6 +21,7 @@ use time::{Date, Duration};
 use super::fundamentals::{AssetFundamentals, Figure};
 use super::income::estimate::shares_after;
 use super::income_auto::{parse_ticker, StockAnnouncement};
+use super::returns::{AssetReturn, Benchmark, Gap, Measure, ReturnPeriod, BENCHMARK_UNAVAILABLE};
 
 /// O tamanho de uma linha da COTAHIST (sem a quebra).
 pub const LINE: usize = 245;
@@ -408,7 +409,9 @@ pub fn change(price: Decimal, previous: Option<Decimal>) -> Option<Decimal> {
 
 // ------------------------------------------------------------ indicadores --
 
-/// Um indicador do rastreador. O nome é também a coluna de `market_screen`.
+/// Um indicador do rastreador. O nome é também a coluna de `market_screen`,
+/// menos os três do retorno no período ([`Indicator::is_period_return`]), que
+/// a consulta lê de `market_returns` no período pedido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Indicator {
@@ -427,10 +430,17 @@ pub enum Indicator {
     MarketCap,
     Vacancy,
     NetAssets,
+    /// Retorno do preço no período (ajustado pelos eventos em ações).
+    PriceReturn,
+    /// Retorno total no período: o preço e os proventos reinvestidos.
+    TotalReturn,
+    /// O retorno total menos o do benchmark, em pontos percentuais (fração:
+    /// 0,04 = 4 p.p.); com vários benchmarks, a folga sobre o maior.
+    ExcessReturn,
 }
 
 impl Indicator {
-    pub const ALL: [Indicator; 15] = [
+    pub const ALL: [Indicator; 18] = [
         Indicator::Price,
         Indicator::Liquidity,
         Indicator::PriceToEarnings,
@@ -446,9 +456,12 @@ impl Indicator {
         Indicator::MarketCap,
         Indicator::Vacancy,
         Indicator::NetAssets,
+        Indicator::PriceReturn,
+        Indicator::TotalReturn,
+        Indicator::ExcessReturn,
     ];
 
-    /// A coluna em `market_screen` (só estes nomes vão para o SQL).
+    /// A coluna da consulta do rastreador (só estes nomes vão para o SQL).
     pub fn column(self) -> &'static str {
         match self {
             Indicator::Price => "price",
@@ -466,7 +479,19 @@ impl Indicator {
             Indicator::MarketCap => "market_cap",
             Indicator::Vacancy => "vacancy",
             Indicator::NetAssets => "net_assets",
+            Indicator::PriceReturn => "price_return",
+            Indicator::TotalReturn => "total_return",
+            Indicator::ExcessReturn => "excess_return",
         }
+    }
+
+    /// Os três do retorno no período: dependem do período (e o
+    /// `excess_return`, do benchmark) do pedido.
+    pub fn is_period_return(self) -> bool {
+        matches!(
+            self,
+            Indicator::PriceReturn | Indicator::TotalReturn | Indicator::ExcessReturn
+        )
     }
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -479,7 +504,10 @@ impl Indicator {
             Indicator::Price
             | Indicator::Liquidity
             | Indicator::PriceToBook
-            | Indicator::DividendYield => true,
+            | Indicator::DividendYield
+            | Indicator::PriceReturn
+            | Indicator::TotalReturn
+            | Indicator::ExcessReturn => true,
             Indicator::Vacancy | Indicator::NetAssets => universe == Universe::Funds,
             _ => universe == Universe::Stocks,
         }
@@ -529,6 +557,33 @@ impl ScreenRow {
                 self.gaps.insert(indicator, gap);
             }
         }
+    }
+
+    /// Põe os três do retorno no período do pedido, cada um número ou
+    /// motivo. `stored`: o retorno guardado do papel (`None`: ainda não
+    /// calculado, `history_pending`); `over`: o retorno total do benchmark
+    /// que o `excess_return` desconta (com vários, o maior; `None`: o
+    /// benchmark sem número, `benchmark_unavailable`). Sem retorno total, o
+    /// `excess_return` leva o motivo dele.
+    pub fn set_returns(&mut self, stored: Option<&AssetReturn>, over: Option<Decimal>) {
+        let cell = |measure: Measure| {
+            stored.and_then(|r| r.value(measure)).ok_or_else(|| {
+                stored
+                    .and_then(|r| r.gaps.get(&measure).copied())
+                    .unwrap_or(Gap::HistoryPending)
+                    .as_str()
+                    .to_owned()
+            })
+        };
+        let total = cell(Measure::TotalReturn);
+        let excess = match (&total, over) {
+            (Ok(total), Some(over)) => Ok((*total - over).normalize()),
+            (Ok(_), None) => Err(BENCHMARK_UNAVAILABLE.to_owned()),
+            (Err(gap), _) => Err(gap.clone()),
+        };
+        self.set(Indicator::PriceReturn, cell(Measure::PriceReturn));
+        self.set(Indicator::TotalReturn, total);
+        self.set(Indicator::ExcessReturn, excess);
     }
 }
 
@@ -885,6 +940,19 @@ pub struct Criteria {
     /// "Seus critérios": cobertura mínima, em %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coverage_min: Option<Decimal>,
+    /// O período de `price_return`, `total_return` e `excess_return` (`ytd`
+    /// ou `12m`); sem ele, 12 meses ([`ReturnPeriod::DEFAULT`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period: Option<ReturnPeriod>,
+    /// O benchmark do `excess_return`, como a pessoa escreveu
+    /// ([`Benchmark::parse`]); sem ele (e sem `beat`), o padrão da classe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub benchmark: Option<String>,
+    /// Vários benchmarks ao mesmo tempo (de 1 a [`MAX_BEAT`], sem repetir;
+    /// nunca junto com `benchmark`): o `excess_return` é a folga sobre o
+    /// maior deles (`min: 0` é acima de todos).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -899,12 +967,68 @@ pub enum CriteriaError {
     TooLong,
     #[error("percentual de seus criterios fora de 0 a 100")]
     PercentOutOfRange,
+    #[error("use benchmark ou beat, nao os dois")]
+    BenchmarkAndBeat,
+    #[error("beat aceita de 1 a {MAX_BEAT} benchmarks")]
+    TooManyBenchmarks,
+    #[error("benchmark repetido em beat: {0}")]
+    RepeatedBenchmark(String),
+    /// Nem índice nem ticker da B3 (o código da API é `benchmark_unknown`).
+    #[error(
+        "benchmark desconhecido: {0} (use IBOV, IFIX, SMLL, IDIV, IBXX, CDI ou o ticker \
+         de uma acao ou FII da B3)"
+    )]
+    UnknownBenchmark(String),
 }
 
 pub const MAX_LIST: usize = 60;
 const MAX_TEXT: usize = 120;
+/// Quantos benchmarks `beat` aceita.
+pub const MAX_BEAT: usize = 6;
+/// Quanto do texto de um benchmark desconhecido volta no erro.
+const ECHO_TEXT: usize = 20;
 
 impl Criteria {
+    /// O período do retorno do pedido.
+    pub fn return_period(&self) -> ReturnPeriod {
+        self.period.unwrap_or(ReturnPeriod::DEFAULT)
+    }
+
+    /// Os benchmarks que a pessoa escolheu (`benchmark` ou `beat`), lidos e
+    /// na ordem dela. Vazio: nenhum escolhido (vale o padrão da classe,
+    /// [`Benchmark::default_for`]).
+    pub fn chosen_benchmarks(&self) -> Result<Vec<Benchmark>, CriteriaError> {
+        if self.benchmark.is_some() && !self.beat.is_empty() {
+            return Err(CriteriaError::BenchmarkAndBeat);
+        }
+        if self.beat.len() > MAX_BEAT {
+            return Err(CriteriaError::TooManyBenchmarks);
+        }
+        let mut out: Vec<Benchmark> = Vec::new();
+        for text in self.benchmark.iter().chain(&self.beat) {
+            let benchmark = Benchmark::parse(text).ok_or_else(|| {
+                CriteriaError::UnknownBenchmark(text.trim().chars().take(ECHO_TEXT).collect())
+            })?;
+            if out.contains(&benchmark) {
+                return Err(CriteriaError::RepeatedBenchmark(
+                    benchmark.code().to_owned(),
+                ));
+            }
+            out.push(benchmark);
+        }
+        Ok(out)
+    }
+
+    /// Se o pedido filtra (uma faixa com algum lado) ou ordena pelo
+    /// `excess_return`: aí o benchmark precisa ter número no período.
+    pub fn uses_excess_return(&self) -> bool {
+        let ranged = self
+            .ranges
+            .get(&Indicator::ExcessReturn)
+            .is_some_and(|r| r.min.is_some() || r.max.is_some());
+        ranged || self.sort == Some(SortKey::Indicator(Indicator::ExcessReturn))
+    }
+
     /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
     /// tabela inteira antes de paginar.
     pub fn personal(&self) -> bool {
@@ -952,6 +1076,7 @@ impl Criteria {
         {
             return Err(CriteriaError::TooLong);
         }
+        self.chosen_benchmarks()?;
         Ok(())
     }
 
@@ -989,6 +1114,7 @@ mod tests {
     use crate::domain::fundamentals::{
         CompanyMetrics, FundMetrics, Gap, PeriodFigures, Template, Unsupported, YearCount,
     };
+    use crate::domain::returns::Gap as ReturnGap;
     use proptest::prelude::*;
     use rust_decimal_macros::dec;
     use time::macros::date;
@@ -1522,6 +1648,9 @@ mod tests {
             direction: Direction::Asc,
             adherence_min: None,
             coverage_min: None,
+            period: None,
+            benchmark: None,
+            beat: Vec::new(),
         }
     }
 
@@ -1584,6 +1713,188 @@ mod tests {
         let mut c = criteria(Universe::Stocks);
         c.segments = vec!["x".repeat(200)];
         assert_eq!(c.validate(), Err(CriteriaError::TooLong));
+    }
+
+    #[test]
+    fn the_period_return_is_in_both_tables_and_opens_from_the_largest() {
+        for indicator in [
+            Indicator::PriceReturn,
+            Indicator::TotalReturn,
+            Indicator::ExcessReturn,
+        ] {
+            assert!(indicator.is_period_return());
+            assert!(indicator.applies_to(Universe::Stocks));
+            assert!(indicator.applies_to(Universe::Funds));
+            assert_eq!(
+                SortKey::Indicator(indicator).first_direction(),
+                Direction::Desc
+            );
+        }
+        assert!(!Indicator::DividendYield.is_period_return());
+        let c: Criteria = serde_json::from_value(serde_json::json!({
+            "universe": "funds",
+            "period": "ytd",
+            "ranges": {"excess_return": {"min": 0}, "total_return": {"max": 0.5}},
+            "include_missing": ["price_return"],
+            "sort": "excess_return"
+        }))
+        .unwrap();
+        assert_eq!(c.return_period(), ReturnPeriod::YearToDate);
+        assert!(c.validate().is_ok());
+        assert!(c.uses_excess_return());
+        // Sem período, 12 meses; período desconhecido, recusado.
+        assert_eq!(
+            criteria(Universe::Stocks).return_period(),
+            ReturnPeriod::TwelveMonths
+        );
+        assert!(serde_json::from_value::<Criteria>(
+            serde_json::json!({"universe": "stocks", "period": "5y"})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn the_excess_return_counts_as_used_only_with_a_bound_or_the_order() {
+        let mut c = criteria(Universe::Stocks);
+        assert!(!c.uses_excess_return());
+        c.ranges.insert(Indicator::ExcessReturn, Range::default());
+        c.include_missing.insert(Indicator::ExcessReturn);
+        assert!(!c.uses_excess_return());
+        c.ranges.insert(
+            Indicator::ExcessReturn,
+            Range {
+                min: None,
+                max: Some(dec!(0)),
+            },
+        );
+        assert!(c.uses_excess_return());
+        let mut sorted = criteria(Universe::Funds);
+        sorted.sort = Some(SortKey::Indicator(Indicator::ExcessReturn));
+        assert!(sorted.uses_excess_return());
+    }
+
+    #[test]
+    fn the_benchmark_is_one_or_a_list_of_up_to_six_without_repeats() {
+        let mut c = criteria(Universe::Stocks);
+        assert_eq!(c.chosen_benchmarks(), Ok(Vec::new()));
+        c.benchmark = Some("fict4".into());
+        assert_eq!(
+            c.chosen_benchmarks(),
+            Ok(vec![Benchmark::Asset("FICT4".into())])
+        );
+        c.beat = vec!["IBOV".into()];
+        assert_eq!(c.validate(), Err(CriteriaError::BenchmarkAndBeat));
+        c.benchmark = None;
+        c.beat = vec!["IBOV".into(), "cdi".into(), "FICT4".into()];
+        assert_eq!(c.chosen_benchmarks().map(|b| b.len()), Ok(3));
+        assert!(c.validate().is_ok());
+        // A mesma referência por outro nome é repetição.
+        c.beat = vec!["IBOV".into(), "Ibovespa".into()];
+        assert_eq!(
+            c.validate(),
+            Err(CriteriaError::RepeatedBenchmark("IBOV".into()))
+        );
+        c.beat = ["IBOV", "IFIX", "SMLL", "IDIV", "IBXX", "CDI", "FICT4"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(c.validate(), Err(CriteriaError::TooManyBenchmarks));
+        c.beat.pop();
+        assert!(c.validate().is_ok());
+        c.beat = vec!["o melhor de todos os tempos, sem dúvida".into()];
+        let refused = c.validate();
+        assert_eq!(
+            refused,
+            Err(CriteriaError::UnknownBenchmark(
+                "o melhor de todos os".into()
+            ))
+        );
+        c.beat = Vec::new();
+        c.benchmark = Some(String::new());
+        assert!(matches!(
+            c.validate(),
+            Err(CriteriaError::UnknownBenchmark(_))
+        ));
+        // O filtro guardado de antes (sem os campos novos) continua valendo
+        // e não ganha campo nenhum ao voltar para JSON.
+        let old = serde_json::json!({"universe": "funds", "sort": "dividend_yield"});
+        let read: Criteria = serde_json::from_value(old).unwrap();
+        assert!(read.validate().is_ok());
+        let back = serde_json::to_value(&read).unwrap();
+        for field in ["period", "benchmark", "beat"] {
+            assert!(back.get(field).is_none(), "{field}");
+        }
+    }
+
+    fn stored(total: Option<Decimal>, gaps: &[(Measure, ReturnGap)]) -> AssetReturn {
+        let window = ReturnPeriod::YearToDate.window(date!(2026 - 11 - 30));
+        AssetReturn {
+            window,
+            base_price_date: Some(date!(2025 - 12 - 30)),
+            base_close: Some(dec!(10)),
+            price_date: Some(date!(2026 - 11 - 30)),
+            close: Some(dec!(11)),
+            split_factor: Some(dec!(1)),
+            dividends: total.map(|_| dec!(0.5)),
+            price_return: Some(dec!(0.1)),
+            total_return: total,
+            gaps: gaps.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn the_period_return_cells_are_a_number_or_a_reason() {
+        let fundamentals = company(figure(dec!(2)));
+        let mut row = screen_row(&input(Kind::Stock, Some(&fundamentals), None));
+        row.set_returns(Some(&stored(Some(dec!(0.15)), &[])), Some(dec!(0.12)));
+        assert_eq!(row.value(Indicator::PriceReturn), Some(dec!(0.1)));
+        assert_eq!(row.value(Indicator::TotalReturn), Some(dec!(0.15)));
+        assert_eq!(row.value(Indicator::ExcessReturn), Some(dec!(0.03)));
+        assert!(!row.gaps.contains_key(&Indicator::ExcessReturn));
+        // Abaixo do benchmark: negativo, e a faixa da pessoa vale nele.
+        row.set_returns(Some(&stored(Some(dec!(0.05)), &[])), Some(dec!(0.12)));
+        assert_eq!(row.value(Indicator::ExcessReturn), Some(dec!(-0.07)));
+        let mut c = criteria(Universe::Stocks);
+        c.ranges.insert(
+            Indicator::ExcessReturn,
+            Range {
+                min: Some(Decimal::ZERO),
+                max: None,
+            },
+        );
+        assert!(!c.accepts(&row));
+        // Sem retorno total, o excesso leva o motivo dele.
+        row.set_returns(
+            Some(&stored(
+                None,
+                &[(Measure::TotalReturn, ReturnGap::NoDividendData)],
+            )),
+            Some(dec!(0.12)),
+        );
+        assert_eq!(row.value(Indicator::PriceReturn), Some(dec!(0.1)));
+        assert_eq!(
+            row.gaps[&Indicator::TotalReturn],
+            ReturnGap::NoDividendData.as_str()
+        );
+        assert_eq!(
+            row.gaps[&Indicator::ExcessReturn],
+            ReturnGap::NoDividendData.as_str()
+        );
+        assert!(!c.accepts(&row));
+        c.include_missing.insert(Indicator::ExcessReturn);
+        assert!(c.accepts(&row));
+        // O benchmark sem número no período.
+        row.set_returns(Some(&stored(Some(dec!(0.15)), &[])), None);
+        assert_eq!(row.gaps[&Indicator::ExcessReturn], BENCHMARK_UNAVAILABLE);
+        // Ainda não calculado: os três pendentes.
+        row.set_returns(None, Some(dec!(0.12)));
+        for indicator in [
+            Indicator::PriceReturn,
+            Indicator::TotalReturn,
+            Indicator::ExcessReturn,
+        ] {
+            assert_eq!(row.gaps[&indicator], "history_pending");
+            assert_eq!(row.value(indicator), None);
+        }
     }
 
     #[test]

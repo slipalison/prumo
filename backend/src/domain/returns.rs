@@ -23,6 +23,12 @@
 //!   `[base, fim)`.
 //!
 //! Sem número, sempre com o motivo ([`Gap`]), nunca zero no lugar.
+//!
+//! **O benchmark** do Rastreador ([`Benchmark`]) é um índice de referência,
+//! o CDI ou um papel do universo; sem escolha, o padrão da classe
+//! ([`Benchmark::default_for`]). O `excess_return` (a diferença em pontos
+//! percentuais, `total_return` do papel menos o do benchmark) é feito na
+//! consulta, com o período e o benchmark do pedido.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -32,8 +38,8 @@ use time::{Date, Duration};
 
 use super::compare::{self, adjust_for_splits, total_return_levels};
 use super::income::estimate::{shares_after, stock_multiplier};
-use super::income_auto::{ex_date_after, trading_session, StockAnnouncement};
-use super::market::DIVIDEND_WINDOW_DAYS;
+use super::income_auto::{ex_date_after, parse_ticker, trading_session, StockAnnouncement};
+use super::market::{Universe, DIVIDEND_WINDOW_DAYS};
 use super::market_rates::CDI_START_SLACK_DAYS;
 use super::performance::daily_rate_accrued;
 
@@ -153,7 +159,25 @@ impl Gap {
     pub fn parse(value: &str) -> Option<Self> {
         Gap::ALL.into_iter().find(|g| g.as_str() == value)
     }
+
+    /// O motivo numa frase (sem acento: vai também ao log, como o detalhe
+    /// dos erros da API).
+    pub fn describe(self) -> &'static str {
+        match self {
+            Gap::ListedAfterBaseDate => "estreou na bolsa depois da data-base",
+            Gap::NoTradeNearBaseDate => "sem negocio nos 10 pregoes ate a data-base",
+            Gap::HistoryPending => "a serie guardada ainda nao cobre o periodo",
+            Gap::NoDividendData => "os proventos do periodo ainda nao sao conhecidos",
+            Gap::UnadjustedCorporateEvent => {
+                "evento em acoes que o Prumo nao ajusta (cisao, resgate) no periodo"
+            }
+        }
+    }
 }
+
+/// O motivo do `excess_return` de quem tem retorno total quando o benchmark
+/// (o padrão da classe, sem escolha) ainda não tem número no período.
+pub const BENCHMARK_UNAVAILABLE: &str = "benchmark_unavailable";
 
 /// As duas medidas de um papel. O nome é a chave em `gaps` e a coluna de
 /// `market_returns`.
@@ -589,6 +613,143 @@ pub fn rate_return(rates: &[(Date, Decimal)], window: Window) -> BenchmarkReturn
     let covered = first.is_some_and(|d| d <= from + Duration::days(CDI_START_SLACK_DAYS));
     let total = covered.then(|| daily_rate_accrued(rates, from, to).ret);
     BenchmarkReturn::of(window, value_as_of, total)
+}
+
+// --------------------------------------------------------------- benchmark --
+
+/// Os índices de referência do retorno no período, os que a tarefa grava em
+/// `market_benchmark_returns` (os mesmos códigos de `index_history`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ReferenceIndex {
+    Ibov,
+    Ifix,
+    Smll,
+    Idiv,
+    Ibxx,
+    Cdi,
+}
+
+impl ReferenceIndex {
+    pub const ALL: [ReferenceIndex; 6] = [
+        ReferenceIndex::Ibov,
+        ReferenceIndex::Ifix,
+        ReferenceIndex::Smll,
+        ReferenceIndex::Idiv,
+        ReferenceIndex::Ibxx,
+        ReferenceIndex::Cdi,
+    ];
+
+    /// O código guardado.
+    pub fn code(self) -> &'static str {
+        match self {
+            ReferenceIndex::Ibov => "ibov",
+            ReferenceIndex::Ifix => "ifix",
+            ReferenceIndex::Smll => "smll",
+            ReferenceIndex::Idiv => "idiv",
+            ReferenceIndex::Ibxx => "ibxx",
+            ReferenceIndex::Cdi => "cdi",
+        }
+    }
+
+    /// O código da resposta: o da B3, em maiúsculas.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            ReferenceIndex::Ibov => "IBOV",
+            ReferenceIndex::Ifix => "IFIX",
+            ReferenceIndex::Smll => "SMLL",
+            ReferenceIndex::Idiv => "IDIV",
+            ReferenceIndex::Ibxx => "IBXX",
+            ReferenceIndex::Cdi => "CDI",
+        }
+    }
+
+    /// O nome que a pessoa lê.
+    pub fn label(self) -> &'static str {
+        match self {
+            ReferenceIndex::Ibov => "Ibovespa",
+            ReferenceIndex::Ifix => "IFIX",
+            ReferenceIndex::Smll => "SMLL",
+            ReferenceIndex::Idiv => "IDIV",
+            ReferenceIndex::Ibxx => "IBrX 100",
+            ReferenceIndex::Cdi => "CDI",
+        }
+    }
+
+    /// O CDI é taxa acumulada; os outros, índices da B3 por nível.
+    pub fn is_rate(self) -> bool {
+        self == ReferenceIndex::Cdi
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        ReferenceIndex::ALL.into_iter().find(|i| i.code() == code)
+    }
+
+    /// O da classe: o Ibovespa nas ações e units, o IFIX nos FIIs.
+    pub fn default_for(universe: Universe) -> Self {
+        match universe {
+            Universe::Stocks => ReferenceIndex::Ibov,
+            Universe::Funds => ReferenceIndex::Ifix,
+        }
+    }
+
+    /// O índice pelo código ou por uma grafia comum do nome, sem diferença
+    /// de maiúsculas, espaço, hífen, ponto ou sublinhado (`IBrX-100`,
+    /// `ibovespa`, `Small Caps`).
+    fn from_name(text: &str) -> Option<Self> {
+        let folded: String = text
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '-' | '_' | '.'))
+            .collect::<String>()
+            .to_lowercase();
+        match folded.as_str() {
+            "ibov" | "ibovespa" => Some(ReferenceIndex::Ibov),
+            "ifix" => Some(ReferenceIndex::Ifix),
+            "smll" | "small" | "smallcap" | "smallcaps" => Some(ReferenceIndex::Smll),
+            "idiv" => Some(ReferenceIndex::Idiv),
+            "ibxx" | "ibrx" | "ibrx100" => Some(ReferenceIndex::Ibxx),
+            "cdi" => Some(ReferenceIndex::Cdi),
+            _ => None,
+        }
+    }
+}
+
+/// Contra o que o `excess_return` mede: um índice de referência (ou o CDI),
+/// ou um papel do universo do Rastreador (o retorno total dele no mesmo
+/// período).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Benchmark {
+    Index(ReferenceIndex),
+    /// O ticker, em maiúsculas.
+    Asset(String),
+}
+
+impl Benchmark {
+    /// O que a pessoa escreveu: primeiro o índice ([`ReferenceIndex`], pelo
+    /// código ou pelo nome), senão um ticker da B3 (`ITUB4`, `KNRI11`; sem o
+    /// `.SA` e sem o `F` do fracionário). `None`: nenhum dos dois.
+    pub fn parse(text: &str) -> Option<Self> {
+        if let Some(index) = ReferenceIndex::from_name(text) {
+            return Some(Benchmark::Index(index));
+        }
+        let upper = text.trim().to_ascii_uppercase();
+        match parse_ticker(&upper) {
+            Some(ticker) if ticker.code == upper => Some(Benchmark::Asset(upper)),
+            _ => None,
+        }
+    }
+
+    /// Sem escolha: o índice da classe ([`ReferenceIndex::default_for`]).
+    pub fn default_for(universe: Universe) -> Self {
+        Benchmark::Index(ReferenceIndex::default_for(universe))
+    }
+
+    /// O código da resposta: `IBOV`, `CDI`, o ticker.
+    pub fn code(&self) -> &str {
+        match self {
+            Benchmark::Index(index) => index.symbol(),
+            Benchmark::Asset(symbol) => symbol,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -581,3 +581,60 @@ fn the_cdi_accrues_from_the_base_session_up_to_the_day_before_the_end() {
     assert_eq!(out.gap, Some(Gap::HistoryPending));
     assert_eq!(out.value_as_of, Some(END));
 }
+
+#[test]
+fn a_benchmark_is_an_index_by_code_or_name_or_a_b3_ticker() {
+    for (text, index) in [
+        ("IBOV", ReferenceIndex::Ibov),
+        ("ibovespa", ReferenceIndex::Ibov),
+        (" Ibov ", ReferenceIndex::Ibov),
+        ("IFIX", ReferenceIndex::Ifix),
+        ("smll", ReferenceIndex::Smll),
+        ("Small Caps", ReferenceIndex::Smll),
+        ("IDIV", ReferenceIndex::Idiv),
+        ("IBrX-100", ReferenceIndex::Ibxx),
+        ("IBrX 100", ReferenceIndex::Ibxx),
+        ("ibxx", ReferenceIndex::Ibxx),
+        ("cdi", ReferenceIndex::Cdi),
+    ] {
+        assert_eq!(
+            Benchmark::parse(text),
+            Some(Benchmark::Index(index)),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        Benchmark::parse("fict4"),
+        Some(Benchmark::Asset("FICT4".into()))
+    );
+    assert_eq!(
+        Benchmark::parse("FAKE11"),
+        Some(Benchmark::Asset("FAKE11".into()))
+    );
+    // Nem índice nem ticker: o fracionário, o `.SA`, texto solto.
+    for text in ["FICT4F", "FICT4.SA", "selic", "", "melhor", "IPCA"] {
+        assert_eq!(Benchmark::parse(text), None, "{text}");
+    }
+    for index in ReferenceIndex::ALL {
+        assert_eq!(ReferenceIndex::from_code(index.code()), Some(index));
+        assert_eq!(
+            Benchmark::parse(index.symbol()),
+            Some(Benchmark::Index(index))
+        );
+        assert_eq!(Benchmark::Index(index).code(), index.symbol());
+    }
+    assert!(ReferenceIndex::Cdi.is_rate());
+    assert!(!ReferenceIndex::Ibov.is_rate());
+}
+
+#[test]
+fn without_a_choice_the_benchmark_is_the_class_one() {
+    assert_eq!(
+        Benchmark::default_for(Universe::Stocks),
+        Benchmark::Index(ReferenceIndex::Ibov)
+    );
+    assert_eq!(
+        Benchmark::default_for(Universe::Funds),
+        Benchmark::Index(ReferenceIndex::Ifix)
+    );
+}
