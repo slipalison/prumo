@@ -355,19 +355,6 @@
   gap: var(--space-3);
 }
 
-.market-sort__sub {
-  flex-basis: 100%;
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-  font-weight: 400;
-  text-align: end;
-}
-
-.market-sort--term:has(.market-sort__sub) {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
 /* No Rastreador a coluna é a 15ª: a contagem quebra no "·" em vez de
    alargar a tabela (a linha de baixo continua inteira). */
 .market-table .criteria-cell__counts {

@@ -128,14 +128,37 @@ function EventBody({ event }: Readonly<{ event: AgendaEvent }>) {
   );
 }
 
+type AgendaEventItemProps = {
+  event: AgendaEvent;
+  past: boolean;
+  /**
+   * Hoje (`AAAA-MM-DD`) quando a linha leva a própria data no começo: na lista
+   * sem os dias (ordem por Ativo, Tipo ou Valor). Hoje sai com o selo "hoje".
+   */
+  datedFrom?: string;
+  /** A chave da linha no DOM (`data-key`), para o deslize quando a ordem muda. */
+  rowKey?: string;
+};
+
 /**
  * Uma linha da Agenda: o tipo (o selo com o ponto da mesma cor do filtro e o
  * nome escrito), quem, o quê e (no provento) quanto.
  */
-export function AgendaEventItem({ event, past }: Readonly<{ event: AgendaEvent; past: boolean }>) {
+export function AgendaEventItem({ event, past, datedFrom, rowKey }: Readonly<AgendaEventItemProps>) {
   const first = event.assets[0];
   return (
-    <li className={cx("agenda-item", `agenda-item--${event.type}`, past && "is-past")}>
+    <li className={cx("agenda-item", `agenda-item--${event.type}`, past && "is-past")} data-key={rowKey}>
+      {datedFrom !== undefined && (
+        <span className="agenda-item__date">
+          {event.date === datedFrom ? (
+            <time dateTime={event.date} className="agenda-day__today">
+              hoje
+            </time>
+          ) : (
+            <time dateTime={event.date}>{isoDay(event.date)}</time>
+          )}
+        </span>
+      )}
       <span className={cx("agenda-type", `agenda-type--${event.type}`)}>
         <span className="agenda-type__dot" aria-hidden="true" />
         {badgeLabel(event)}

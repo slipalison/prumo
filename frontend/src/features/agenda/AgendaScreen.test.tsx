@@ -287,6 +287,59 @@ describe("Agenda", () => {
     expect((await screen.findAllByText(/Corte de 25% no rendimento de MXRF11/)).length).toBeGreaterThan(0);
   });
 
+  it("ordenar por Ativo desfaz os dias numa lista com a data em cada linha; Data (padrão) refaz os dias", async () => {
+    const { user } = await openAgenda();
+    const list = timeline();
+    const select = screen.getByRole("combobox", { name: "Ordenar por" });
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Data (padrão)", "Ativo", "Tipo", "Valor"]);
+    expect(screen.getByRole("button", { name: "Sentido: Mais próximo primeiro" })).toBeInTheDocument();
+    await user.selectOptions(select, "Ativo");
+    // Os dias somem; o bloco "Antes de hoje" fica, com a mesma ordem dentro dele.
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    expect(within(list).getAllByRole("heading", { level: 3 })).toEqual([within(past).getByRole("heading", { level: 3 })]);
+    expect(within(list).queryByText("Nada hoje.")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    for (const item of items) expect(item.querySelector("time")).not.toBeNull();
+    // Sem ativo ("Sem pregão") vai para o fim do bloco.
+    expect(within(past).getAllByRole("listitem").at(-1)).toHaveTextContent("Sem pregão na B3");
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBe('{"by":"assets","dir":"asc"}');
+    // A volta ao padrão refaz os dias, com hoje primeiro, e esquece a escolha.
+    await user.selectOptions(select, "Data (padrão)");
+    const days = within(list)
+      .getAllByRole("heading", { level: 3 })
+      .filter((heading) => !within(list).getByRole("region", { name: "Antes de hoje em novembro" }).contains(heading));
+    expect(days[0]).toHaveTextContent(/15 de nov.*hoje/i);
+    expect(within(list).getByText("Nada hoje.")).toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBeNull();
+  });
+
+  it("Data no inverso: os dias vão do mais distante ao mais próximo, e hoje cai no lugar dele", async () => {
+    const { user } = await openAgenda();
+    const list = timeline();
+    await user.click(screen.getByRole("button", { name: "Sentido: Mais próximo primeiro" }));
+    expect(screen.getByRole("button", { name: "Sentido: Mais distante primeiro" })).toBeInTheDocument();
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    const days = within(list)
+      .getAllByRole("heading", { level: 3 })
+      .filter((heading) => !past.contains(heading));
+    expect(days[0]).toHaveTextContent(/14 de dez/);
+    expect(days.at(-1)).toHaveTextContent(/15 de nov.*hoje/i);
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBe('{"by":"date","dir":"desc"}');
+  });
+
+  it("com o olho fechado, ordenar por Valor funciona e nenhuma opção mostra R$", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    const { user } = await openAgenda();
+    const list = timeline();
+    const select = screen.getByRole("combobox", { name: "Ordenar por" });
+    for (const option of within(select).getAllByRole("option")) expect(option.textContent).not.toMatch(/R\$/);
+    await user.selectOptions(select, "Valor");
+    // O maior provento da janela (o JCP estimado) abre a lista; o valor segue mascarado.
+    const first = within(list).getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent(`~${MASK_BRL}`);
+    expect(list.textContent).not.toMatch(MONEY);
+  });
+
   it("com o olho fechado, nenhum valor aparece nem é lido", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     await openAgenda();

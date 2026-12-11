@@ -46,7 +46,7 @@ describe("Planejar › Estratégias com a meta prevista e ainda não recebida", 
     expect(pair).toHaveTextContent(/Nenhum capital a mais/);
     expect(pair).toHaveTextContent(/Iguais nos 4 caminhos: a previsão dos ativos de hoje já cobre a meta/);
     expect(pair).toHaveTextContent("Fora da conta deste objetivo: Direcionado a Criptomoedas e Direcionado a Renda Fixa (a classe não paga proventos).");
-    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^Valor e Tempo de cada caminho/ })).toBeNull();
     // O caminho que mexe menos de 0,05 p.p. diz o lado e o tamanho.
     const balanced = await pathRow("Pela meta da carteira");
     expect(balanced).toHaveTextContent(/(afasta|aproxima) 0,0\d p\.p\./);
@@ -167,10 +167,43 @@ describe("Planejar › Estratégias", () => {
     const { user } = await openStrategies([income()], [exampleModel()]);
     const table = await screen.findByRole("table", { name: /lado a lado/ });
     expect(table.querySelectorAll("button button")).toHaveLength(0);
+    // Na ordem padrão nenhuma coluna leva `aria-sort` (nem `none`).
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(0);
+    expect(table.querySelector("caption")).toHaveTextContent("Na ordem padrão: na ordem fixa dos caminhos. Os cabeçalhos com botão ordenam.");
+    // Número abre do maior; o segundo clique inverte, e não há terceiro estado.
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
+    expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "descending");
     await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
     expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "ascending");
     await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
     expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "descending");
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBe('{"by":"back","dir":"desc"}');
+  });
+
+  it("uma ordem para o quadro e a faixa de Valor e Tempo, e o padrão volta pelo Ordenar por", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const board = await screen.findByRole("table", { name: /lado a lado/ });
+    const strip = await screen.findByRole("table", { name: /^Valor e Tempo de cada caminho/ });
+    const names = (table: HTMLElement) => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector(".paths-table__title, .vt-row__title")?.textContent);
+    const before = names(board);
+    expect(names(strip)).toEqual(before);
+    // Pelo Ordenar por: o Caminho, de A a Z, vale para as duas tabelas.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Caminho");
+    const sorted = [...before].sort((a, b) => (a ?? "").localeCompare(b ?? "", "pt-BR"));
+    expect(names(board)).toEqual(sorted);
+    expect(names(strip)).toEqual(sorted);
+    expect(screen.getByRole("button", { name: "Sentido: De A a Z" })).toBeInTheDocument();
+    expect(within(strip).getByRole("columnheader", { name: /^Caminho/ })).toHaveAttribute("aria-sort", "ascending");
+    // Os pequenos múltiplos seguem a mesma ordem; no Mês a mês, "Hoje" fica fixo no começo.
+    const multiples = [...document.querySelectorAll(".goal-multiple__title")].map((title) => title.firstChild?.textContent);
+    expect(multiples).toEqual(sorted);
+    const strips = [...document.querySelectorAll(".months-strip__title")].map((title) => title.textContent ?? "");
+    if (strips.length > 0) expect(strips[0]).toMatch(/^Hoje: /);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem fixa dos caminhos");
+    expect(names(board)).toEqual(before);
+    expect(screen.queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBeNull();
   });
 
   it("sem prazo: o aporte por mês espera um mês no campo", async () => {
@@ -234,7 +267,7 @@ describe("Planejar › Estratégias", () => {
 
 /** A faixa de Valor e Tempo e a linha de um caminho nela. */
 async function strip() {
-  return screen.findByRole("table", { name: "Valor e Tempo de cada caminho" });
+  return screen.findByRole("table", { name: /^Valor e Tempo de cada caminho/ });
 }
 
 function stripRow(table: HTMLElement, name: string): HTMLElement {
@@ -271,7 +304,7 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
     const pair = await screen.findByRole("region", { name: "Valor e Tempo, iguais em todos os caminhos" });
     expect(pair).toHaveTextContent(/Falta investirR\$\s900\.000,00/);
     expect(pair).toHaveTextContent(/^.*Iguais nos 5 caminhos: a conta usa a rentabilidade das suas premissas \(5,10% ao ano acima da inflação\), não a dos ativos\./);
-    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^Valor e Tempo de cada caminho/ })).toBeNull();
   });
 
   it("valor numa classe: cada caminho pede um capital, nunca \"em qualquer caminho\"", async () => {

@@ -535,9 +535,10 @@ tela empilhar as duas abertas.
 - As outras ficam a um clique, no **seletor de visão** do canto de ações do
   `Panel`: o `Segmented` (`components/Segmented.tsx`) com a escolha lembrada
   por `useViewChoice` (`lib/viewChoice.ts`, chave `<tela>.<painel>`). Um
-  componente só, no mesmo lugar, em todo o produto. A ordem de uma tabela ou
-  de uma matriz (pela parte do risco ou pelo peso, por grupo ou pelo peso)
-  também é visão: mesmo seletor, também lembrada.
+  componente só, no mesmo lugar, em todo o produto. A ordem de uma matriz ou
+  de um gráfico (por grupo ou pelo peso) também é visão: mesmo seletor, também
+  lembrada. A ordem de uma tabela ou de uma lista não é visão: é ordenação
+  (§ "Ordenar tabelas e listas").
 - Quando trocar de visão esconderia algo de que a tela depende (o anel das
   Metas libera o Salvar), as duas ficam **à vista** no mesmo painel, uma
   embaixo da outra, em vez de uma esconder a outra.
@@ -545,6 +546,61 @@ tela empilhar as duas abertas.
   coisa, rótulo direto. A rosca nomeia as fatias junto delas.
 - Caso degenerado não é visão: uma rosca de uma fatia só (100% num setor)
   vira frase.
+
+### Ordenar tabelas e listas
+
+Toda tabela e toda lista de itens comparáveis com duas linhas ou mais ordena
+por qualquer campo que está escrito na linha.
+
+- **Cabeçalho**: o nome da coluna é o botão. Se o nome é um termo do
+  glossário, a seta ao lado é o botão. Setas finas: `↕` ordena, `↑`
+  crescente, `↓` decrescente. `▲ ▼` ficam para subiu e caiu.
+- **Ciclo**: o primeiro clique usa a direção natural do tipo (número, maior
+  primeiro; data passada, mais recente; data futura, mais próxima; texto, de A
+  a Z; estado, o que pede atenção). Os outros cliques invertem. O clique nunca
+  volta sozinho ao padrão.
+- **Ordenar por**: sempre à vista, em toda largura, acima da tabela ou da
+  lista e no fim da linha dos filtros. Tem um `<select>` com os campos e um
+  botão com o sentido em palavras. A ordem padrão tem nome: é a opção
+  "Padrão: …" ou o campo marcado "(padrão)", e é por ela que se volta.
+- **Comparação**: sem dado vai para o fim nos dois sentidos. Empate mantém a
+  ordem padrão. Texto em pt-BR, sem acento nem caixa, com números em ordem
+  natural. Moedas diferentes não se comparam.
+- **Estrutura**: total, linha fixa e "Outros" não se movem. Grupo de
+  categoria fica, e a ordem vale dentro dele. Grupo de tempo cede. Linha
+  marcada se move com a ordem. Preço ao vivo e edição na linha não movem a
+  linha.
+- **Lembrar**: por tabela, neste aparelho (`prumo.sort.v1.<id>`). Na ordem
+  padrão, nada fica gravado.
+- **Lista paginada ou com teto**: o servidor ordena antes de cortar (`sort` +
+  `direction`), e o subtítulo diz o recorte ("Os 30 maiores proventos").
+  Trocar a ordem pede de novo, sem piscar para vazio.
+- **Nunca recomenda**: a ordem não numera linhas, não destaca a primeira e não
+  diz "melhor".
+- **Fora**: gráficos e legendas (a ordem é a mensagem), rankings ("as 5
+  maiores": a ordem é a lista), grades de dois eixos, matrizes com unidade por
+  linha, contas em sequência e formulários.
+
+As peças (`lib/sort.ts`, `lib/useSort.ts`, `lib/sortStore.ts`,
+`lib/useReorderGlide.ts`, `components/SortHeader.tsx`,
+`components/SortBar.tsx` e as props `sortBy`/`sorting` do `DataTable`):
+
+- **Movimento**: ao trocar a ordem por gesto, as linhas deslizam da posição
+  antiga à nova (FLIP, só `transform`, 200 ms, `EASE_IN_OUT`). Sem deslize
+  acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto.
+- **Servidor**: o controle mostra a ordem nova na hora, a lista anterior fica
+  um tom abaixo (`aria-busy`) até a nova chegar, e nada é gravado antes disso.
+  Na falha, o controle volta à ordem mostrada e aparece "Não deu para ordenar
+  agora." com "Tentar de novo", em texto atenuado (não é erro de quem lê).
+- **Coluna ativa**: só o cabeçalho e a seta mudam de tinta (texto atenuado →
+  texto). O dourado nunca marca a coluna: dourado é a ação, não o estado da
+  tabela. Empilhada no estreito, a coluna ativa só das telas largas aparece
+  em cada linha, e o rótulo dela sobe um tom.
+- **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px,
+  e a área de toque do cabeçalho cresce para cima sem cobrir o termo vizinho.
+- **Legenda**: a `<caption>` termina com a ordem em frase ("Ordenada por
+  Preço, maior primeiro. Os cabeçalhos com botão ordenam."), e a região de
+  status diz a ordem nova uma vez, só quando a pessoa troca.
 
 ### Recolher, cortar ou apagar conta como tirar
 
@@ -564,7 +620,7 @@ esconder informação que ele usa.
   passou no mês na Agenda também ficam à vista (varredura final da revisão de
   usabilidade, 2026-12-01).
 - **Tabela inteira.** Nada de "mostrar os outros N": a tabela traz todas as
-  linhas, na ordem que responde a pergunta, com a outra ordem no seletor.
+  linhas, na ordem que responde a pergunta, com as outras ordens no Ordenar por.
 - **Cinza não tira o nome.** "Cinza por padrão" vale para a cor; o nome de
   quem está no gráfico fica à vista. Quando todos os nomes pesam demais, a
   leitura limpa (só os destaques) é a **outra** visão do seletor, não a única.
@@ -1169,11 +1225,17 @@ nenhuma, o resumo diz isso e leva às Metas.
   vermelho, com o **sinal escrito** (cor nunca sozinha; a seta ▲/▼ continua
   sendo só do preço que acabou de andar, para as duas coisas não se
   confundirem). O **preço médio** entra na coluna de quantidade ("10 cotas ·
-  R$ 142,00 · PM R$ 130,00"). A linha responde à largura do painel (≥ 640 px:
-  uma linha em colunas; abaixo, três linhas: nome · valor · nota, quantidade ·
-  rentabilidade, atual × ideal). Sem custo conhecido, nem PM nem rentabilidade
-  aparecem — nada de "0%" que não é verdade. A rentabilidade anda com o preço
-  ao vivo.
+  R$ 142,00 · PM R$ 130,00"). A linha responde à largura do painel (≥ 840 px:
+  uma linha em colunas, com "No dia" na coluna dela; de 740 a 840 px, as
+  mesmas colunas com "No dia" embaixo do valor; abaixo, três linhas: nome ·
+  valor e dia · nota, quantidade · rentabilidade, atual × ideal). Sem custo
+  conhecido, nem PM nem rentabilidade aparecem — nada de "0%" que não é
+  verdade. A rentabilidade anda com o preço ao vivo.
+- A **variação do dia** é a coluna "No dia", entre Valor e Rentabilidade (no
+  estreito, abaixo do valor, com "hoje"). É o mesmo número de "Altas e baixas
+  de hoje", com a mesma seta e o sinal escrito. O ▲ ▼ em texto continua sendo
+  só do preço que acabou de andar. Sem cotação da bolsa, "—". Ordenável; o
+  preço ao vivo não move a linha.
 - O botão **Adicionar ativo** abre uma folha (sheet) com **um campo só**: digita o
   ticker, aparece o autocompletar (`/symbols`), escolhe, a classe já vem
   sugerida em chips (troca com um toque), informa a quantidade, pronto. Para
@@ -4014,3 +4076,20 @@ Desfazer (`mcp2-design.md` do designer; acabamento do design-engineer).
 | Teto escolhido pelo assistente leva "Escolhido via MCP" na linha do teto, sem segundo Desfazer. | A origem fica onde o valor está; um Desfazer por mudança por tela. |
 | Desfazer bloqueado é estado em texto atenuado, sem cor de erro. | É proteção funcionando (não apagar o que mudou depois), não erro de quem lê. |
 | Sem o interruptor voltar a desligado no deploy, sem Refazer de mudança, sem coluna de mudanças por assistente e sem marca "via MCP" no lançamento de abertura (P1 a P4). | Decisões do coordenador para esta entrega. |
+
+### 2026-12-10 — frente ordenar-front
+
+Ordenar toda tabela e lista pela coluna (`ordenar-design.md` do designer;
+acabamento do design-engineer). Fase 1: as peças e os pilotos Seguidos,
+Carteira (com "No dia"), Rastreador, Caminhos, Risco › Por ativo e Agenda.
+
+| Decisão | Motivo |
+|---|---|
+| Setas finas `↕ ↑ ↓` desenhadas pelo CSS (`::before` com `data-dir`), fora do texto da célula e do nome acessível. | A seta é desenho; o `aria-sort` e a legenda dizem a ordem. No texto, ela sujava o nome da coluna para leitor de tela e testes. |
+| Coluna ativa só sobe um tom de tinta (atenuado → texto), sem fundo, sem dourado. | Dourado é a ação; uma coluna pintada competiria com o botão principal e pareceria destaque de "melhor". |
+| Deslize FLIP de 200 ms com `EASE_IN_OUT`, só no gesto e até 50 linhas; nada com movimento reduzido. | Mostra para onde cada linha foi sem atrasar a próxima ação; mais de 50 linhas andando viram ruído. |
+| Lista do servidor: um tom abaixo (opacidade .6) enquanto espera; falha em texto atenuado com "Tentar de novo". | A lista não pisca para vazio; falha de rede não é erro de quem lê, então sem vermelho. |
+| "Ordenar por" com rótulo na linha, `<select>` e sentido em pílulas da superfície rebaixada; no contêiner estreito, o `<select>` ocupa a linha e o sentido desce. | O mesmo desenho dos filtros de pílula; a opção longa não estoura a largura de 390 px. |
+| Carteira em três larguras (≥ 840 coluna própria; 740–840 "No dia" embaixo do valor; estreito embaixo do valor com "hoje"), em vez de "≥ 640 em colunas". | Com "No dia", sete colunas não cabem em 755 px (o painel a 1280 px de janela); embaixo do valor, o dia fica junto do número que ele move. |
+| Risco › Por ativo: sai o segmentado "Ordem da tabela"; o subtítulo diz a ordem em frase ("por Peso, maior primeiro"). | As duas ordens viraram campos do "Ordenar por"; o subtítulo continua dizendo como a tabela está. |
+| Agenda: o "Ordenar por" fecha a linha dos filtros; por Ativo, Tipo ou Valor os dias viram uma lista com a data (ou o selo "hoje") no começo de cada linha. | Grupo de tempo cede à ordem; a data escrita na linha mantém o que o cabeçalho do dia dizia. |

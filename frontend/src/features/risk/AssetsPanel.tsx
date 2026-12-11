@@ -2,22 +2,15 @@ import type { AssetRisk, Risk, RiskMetrics } from "../../api/riskTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
-import { Segmented } from "../../components/Segmented";
 import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
-import { useViewChoice } from "../../lib/viewChoice";
+import { orderPhrase, type SortSpec } from "../../lib/sort";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { usePointedAsset } from "./pointedAsset";
 import { drawdownDates, drawdownShort, windowLabel } from "./riskFormat";
 import { ASSETS_HOW } from "./riskHowTo";
-import { assetsReading, byRiskShare, byWeight } from "./riskStory";
-
-/** A ordem da tabela por ativo: pela parte do risco (a pergunta da página) ou pelo peso (como na Carteira). */
-type TableOrder = "risco" | "peso";
-const TABLE_ORDERS: ReadonlyArray<{ id: TableOrder; label: string }> = [
-  { id: "risco", label: "Parte do risco" },
-  { id: "peso", label: "Peso" },
-];
+import { assetsReading, byWeight } from "./riskStory";
 
 type Row =
   | { kind: "reference"; key: string; label: string; metrics: RiskMetrics | null }
@@ -56,6 +49,27 @@ function DrawdownCell({ metrics }: Readonly<{ metrics: RiskMetrics | null }>) {
 
 const metricsOf = (row: Row) => (row.kind === "asset" ? row.asset.metrics : row.metrics);
 
+/** O ativo da linha; `undefined` nas linhas de referência, que ficam no topo e não entram na ordem. */
+const assetOf = (row: Row) => (row.kind === "asset" ? row.asset : undefined);
+
+/**
+ * A ordem da tabela por ativo (`risco.ativos`): o padrão é a parte do risco, a
+ * pergunta da página, do maior para o menor; o empate fica pelo peso (a ordem
+ * de entrada). A escolha antiga "Peso" do segmentado vira a ordem pelo peso.
+ */
+const ASSETS_SORT: SortSpec<Row> = {
+  id: "risco.ativos",
+  defaultIs: { by: "share", dir: "desc" },
+  fields: [
+    { key: "label", label: "Ativo", kind: "text", value: (row) => assetOf(row)?.label },
+    { key: "share", label: "Parte do risco", kind: "number", value: (row) => assetOf(row)?.risk_share_percent },
+    { key: "weight", label: "Peso", kind: "number", value: (row) => assetOf(row)?.weight_percent },
+    { key: "volatility", label: "Volatilidade ao ano", kind: "number", value: (row) => metricsOf(row)?.volatility_percent },
+    { key: "return", label: "Retorno", kind: "number", value: (row) => metricsOf(row)?.return_percent },
+    { key: "drawdown", label: "Maior queda", kind: "number", value: (row) => metricsOf(row)?.drawdown?.depth_percent },
+  ],
+};
+
 /** A classe da linha: a carteira e o Ibovespa de referência (o último deles fecha o bloco), o ativo sem número esmaecido. */
 function rowClass(row: Row, lastReference: string, pointed: string | null): string | undefined {
   if (row.kind === "reference") return row.key === lastReference ? "risk-row--reference risk-row--last-reference" : "risk-row--reference";
@@ -72,6 +86,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
   return [
     {
       key: "label",
+      sortBy: "label",
       label: "Ativo",
       rowHeader: true,
       cell: (row) => {
@@ -87,6 +102,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
     },
     {
       key: "share",
+      sortBy: "share",
       label: "Parte do risco",
       align: "end",
       cell: (row) => {
@@ -105,12 +121,14 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
     },
     {
       key: "weight",
+      sortBy: "weight",
       label: "Peso",
       align: "end",
       cell: (row) => (row.kind === "asset" ? formatPercent(row.asset.weight_percent, 1) : "—"),
     },
     {
       key: "volatility",
+      sortBy: "volatility",
       label: "Volatilidade",
       header: <Term>Volatilidade ao ano</Term>,
       align: "end",
@@ -118,6 +136,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
     },
     {
       key: "return",
+      sortBy: "return",
       label: "Retorno",
       header: <Term id="rentabilidade">Retorno</Term>,
       align: "end",
@@ -128,6 +147,7 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
     },
     {
       key: "drawdown",
+      sortBy: "drawdown",
       label: "Maior queda",
       align: "end",
       cell: (row) => <DrawdownCell metrics={metricsOf(row)} />,
@@ -137,31 +157,30 @@ function assetColumns(risk: Risk): DataColumn<Row>[] {
 
 /**
  * A tabela por ativo, inteira: todos os ativos, com a carteira e o Ibovespa de
- * referência no topo. A ordem principal é a da parte do risco (a pergunta da
- * página); a outra, a do peso, é a da Carteira.
+ * referência fixos no topo. A ordem padrão é a da parte do risco (a pergunta da
+ * página); qualquer coluna ordena, e a escolha fica lembrada.
  */
 export function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
-  const [order, setOrder] = useViewChoice<TableOrder>("risco.por-ativo", ["risco", "peso"], "risco");
   const pointed = usePointedAsset();
-  const assets = order === "risco" ? byRiskShare(risk.assets) : byWeight(risk.assets);
+  const sort = useSort(ASSETS_SORT, { count: risk.assets.length });
+  // Entram pelo peso (a ordem da Carteira): é ele que desempata a parte do risco.
+  const assetRows: Row[] = byWeight(risk.assets).map((asset) => ({ kind: "asset", key: asset.asset_id, asset }));
+  const ordered = useStableOrder(assetRows, (row) => row.key, ASSETS_SORT, sort.state);
   const rows: Row[] = [
     { kind: "reference", key: "portfolio", label: "Sua carteira", metrics: risk.portfolio },
     ...(risk.benchmark ? [{ kind: "reference" as const, key: "benchmark", label: risk.benchmark.label, metrics: risk.benchmark }] : []),
-    ...assets.map((asset) => ({ kind: "asset" as const, key: asset.asset_id, asset })),
+    ...ordered,
   ];
-  const sorted = order === "risco" ? "da maior parte do risco para a menor" : "do maior peso para o menor";
   const lastReference = risk.benchmark ? "benchmark" : "portfolio";
-  // A linha apontada, pela ordem das linhas do corpo da tabela (o DataTable não leva evento por linha).
+  // A linha apontada, pela chave da linha (a ordem do DOM muda com a ordem da tabela; o DataTable não leva evento por linha).
   const pointRow = (target: EventTarget | null) => {
-    const tr = target instanceof Element ? target.closest("tbody tr") : null;
-    const index = tr?.parentElement ? [...tr.parentElement.children].indexOf(tr) : -1;
-    const row = rows[index];
-    pointed.set(row?.kind === "asset" ? row.key : null);
+    const key = target instanceof Element ? target.closest<HTMLElement>("tbody tr[data-key]")?.dataset.key : undefined;
+    pointed.set(key !== undefined && assetRows.some((row) => row.key === key) ? key : null);
   };
   return (
     <Panel
       title="Por ativo"
-      subtitle={`${risk.assets.length} ativos, ${sorted}`}
+      subtitle={`${risk.assets.length} ativos, ${orderPhrase(ASSETS_SORT, sort.state)}`}
       flush
       info={
         <>
@@ -171,15 +190,15 @@ export function AssetsPanel({ risk }: Readonly<{ risk: Risk }>) {
         </>
       }
       infoLabel="Como se calcula cada coluna"
-      actions={<Segmented label="Ordem da tabela" options={TABLE_ORDERS} value={order} onChange={setOrder} />}
     >
       <div className="risk-table__rows" onPointerOver={(event) => pointRow(event.target)} onPointerLeave={() => pointed.set(null)}>
         <DataTable
           className="risk-table"
-          caption={`Risco por ativo em ${windowLabel(risk.window)}, ${sorted}, com a carteira e o Ibovespa de referência`}
+          caption={`Risco por ativo em ${windowLabel(risk.window)}, com a carteira e o Ibovespa de referência no topo.`}
           columns={assetColumns(risk)}
           rows={rows}
           rowKey={(row) => row.key}
+          sorting={sort}
           rowClassName={(row) => rowClass(row, lastReference, pointed.key)}
         />
       </div>

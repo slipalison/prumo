@@ -612,57 +612,6 @@
   letter-spacing: 0.01em;
 }
 
-.paths-table__sort {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: inherit;
-  cursor: pointer;
-}
-
-.paths-table__sort:hover {
-  color: var(--text);
-}
-
-/* Com Term no nome: a seta ao lado é o botão de ordenar (24 px de toque). */
-.paths-table__sort-term {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.paths-table__sort-arrow {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: none;
-  color: var(--text-subtle);
-  font: inherit;
-  cursor: pointer;
-}
-
-.paths-table__sort-arrow:hover,
-.paths-table th[aria-sort="ascending"] .paths-table__sort-arrow,
-.paths-table th[aria-sort="descending"] .paths-table__sort-arrow {
-  color: var(--text);
-}
-
-.paths-table th[aria-sort="ascending"] .paths-table__sort::after {
-  content: " ↑";
-}
-
-.paths-table th[aria-sort="descending"] .paths-table__sort::after {
-  content: " ↓";
-}
-
 /* Cada linha é o cartão do caminho (pares nome · valor); o container de
    1100 px, abaixo, volta à tabela. */
 .paths-table tbody tr {

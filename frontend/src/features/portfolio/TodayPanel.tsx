@@ -1,35 +1,15 @@
 import { useMemo, useState } from "react";
-import { useDayReferences } from "../../api/panel";
-import type { Asset, AssetClass } from "../../api/types";
+import type { AssetClass } from "../../api/types";
 import { Panel } from "../../components/Layout";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { classDays, dayMovers, dayTotal, signDirection, topMovers, type Direction, type PricedMover } from "../../lib/panel";
+import { classDays, dayDirection, dayTotal, topMovers, type DayMover, type PricedMover } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
-import { formatSignedPercent } from "../../lib/format";
 import { signedMoney } from "../../lib/money";
-import { DeltaArrow } from "./DeltaArrow";
+import { DayChange } from "./DayChange";
 import "./panel.css";
 
 const SHOWN = 5;
-
-/** O sentido da variação escrito para o leitor de tela, antes do número. */
-const SPOKEN_DIRECTION: Record<Direction, string> = {
-  above: "alta de ",
-  below: "baixa de ",
-  equal: "sem variação, ",
-};
-
-function Change({ percent, direction }: Readonly<{ percent: number; direction?: Direction }>) {
-  const kind = direction ?? signDirection(Math.round(percent * 10) / 10, 0.05);
-  return (
-    <span className={cx("day-change", `day-change--${kind}`)}>
-      <DeltaArrow direction={kind} />
-      <span className="sr-only">{SPOKEN_DIRECTION[kind]}</span>
-      {formatSignedPercent(percent)}
-    </span>
-  );
-}
 
 function MoverList({ title, movers, showClass }: Readonly<{ title: string; movers: PricedMover[]; showClass: boolean }>) {
   return (
@@ -46,7 +26,7 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
                 {m.label}
                 {showClass && <span className="sr-only"> ({CLASS_META[m.assetClass].label})</span>}
               </span>
-              <Change percent={m.changePercent} />
+              <DayChange percent={m.changePercent} />
             </li>
           ))}
         </ol>
@@ -57,18 +37,19 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
 
 /**
  * "Altas e baixas de hoje": como o preço dos ativos andou contra o fechamento
- * anterior, por classe, com as maiores altas e baixas. Fica aberto na coluna ao
+ * anterior, por classe, com as maiores altas e baixas. Os `movers` vêm da tela
+ * (`dayMovers`, calculado uma vez), os mesmos da coluna "No dia" da lista: os
+ * dois números são sempre o mesmo. `ready` falso (referências carregando ou com
+ * erro): o painel não aparece. Fica aberto na coluna ao
  * lado das classes (o total do dia já está no cartão "Resultado do dia" da
  * faixa, e não se repete aqui). A variação usa o preço ao vivo (a tela se
  * atualiza com o stream); o fechamento anterior vem da série diária. Informa o
  * que aconteceu; não diz o que fazer.
  */
-export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
-  const references = useDayReferences();
+export function TodayPanel({ movers, ready }: Readonly<{ movers: DayMover[]; ready: boolean }>) {
   const money = useMoney();
   const [filter, setFilter] = useState<AssetClass | null>(null);
 
-  const movers = useMemo(() => dayMovers(assets, references.data?.assets ?? []), [assets, references.data]);
   const byClass = useMemo(() => classDays(movers, ASSET_CLASSES), [movers]);
   const total = useMemo(() => dayTotal(movers), [movers]);
   // A classe escolhida some do tema se deixou de ter ativo medido.
@@ -78,7 +59,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
     [movers, active],
   );
 
-  if (references.isPending || references.isError) return null;
+  if (!ready) return null;
 
   return (
     <Panel
@@ -93,7 +74,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
         <div className="today__body">
           <ul className="today__classes" aria-label="Variação do dia por classe">
             {byClass.map((c) => {
-              const direction = signDirection(Math.round(c.percent * 10) / 10, 0.05);
+              const direction = dayDirection(c.percent);
               return (
                 <li key={c.assetClass}>
                   <button
@@ -108,7 +89,7 @@ export function TodayPanel({ assets }: Readonly<{ assets: Asset[] }>) {
                       {CLASS_META[c.assetClass].shortLabel}
                     </span>
                     <span className="today__class-numbers">
-                      <Change percent={c.percent} direction={direction} />
+                      <DayChange percent={c.percent} direction={direction} />
                       <span className="today__class-money">{signedMoney(money, c.delta)}</span>
                     </span>
                   </button>
