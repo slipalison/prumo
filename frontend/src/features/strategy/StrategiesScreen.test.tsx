@@ -1,13 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Objective } from "../../api/objectivesTypes";
 import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { CANDIDATE_SEEDS, DEFAULT_SETTINGS, basketMembersOf } from "../../test/basketFake";
-import { exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
-import { deadlineHandler, fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
-import { STUDY_LABEL } from "./strategyStory";
+import { buildStrategies, exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
+import { deadlineHandler, fakeStrategies, parseMix, withDeadlines } from "../../test/strategyHandlers";
+import { toServer } from "../../test/strategyWire";
+import { pathName, STUDY_LABEL } from "./strategyStory";
 
 const income = () => sampleIncomeObjective({ id: "g-1" });
 
@@ -207,6 +209,49 @@ describe("Planejar › Estratégias", () => {
     expect(names(board)).toEqual(before);
     expect(within(panel).queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBeNull();
+  });
+
+  it("trocar o prazo refaz a conta e a ordem: o quadro, a faixa e os pequenos múltiplos seguem o que o Ordenar por diz", async () => {
+    window.localStorage.setItem("prumo.sort.v1.estrategias.caminhos", '{"by":"required","dir":"asc"}');
+    const model = exampleModel();
+    await openStrategies([income()], [model]);
+    const board = await screen.findByRole("table", { name: /lado a lado/ });
+    const names = () => within(board).getAllByRole("rowheader").map((cell) => cell.querySelector(".paths-table__title")?.textContent ?? "");
+    await waitFor(() => expect(within(board).getAllByRole("rowheader").length).toBeGreaterThan(2));
+    // Com o prazo mais longo, quem pedia menos por mês passa a pedir mais: a ordem pelo aporte vira.
+    let served: string[] = [];
+    server.use(
+      http.get("/api/v1/objectives/:id/strategies", ({ request }) => {
+        const url = new URL(request.url);
+        const data = buildStrategies(model, { deadline: url.searchParams.get("deadline"), mix: parseMix(url.searchParams.get("mix")), basket: parseMix(url.searchParams.get("basket")) });
+        const priced = data.strategies.filter((e) => e.required_note !== null && (e.required_contribution ?? 0) > 0);
+        const amounts = priced.map((e) => e.required_contribution ?? 0).sort((a, b) => b - a);
+        const ranked = [...priced].sort((a, b) => (a.required_contribution ?? 0) - (b.required_contribution ?? 0));
+        ranked.forEach((entry, index) => {
+          entry.required_contribution = amounts[index] ?? null;
+        });
+        served = [...priced].sort((a, b) => (a.required_contribution ?? 0) - (b.required_contribution ?? 0)).map((e) => pathName(e.params));
+        return HttpResponse.json(toServer(data));
+      }),
+    );
+    const before = names();
+    const panel = board.closest<HTMLElement>(".panel");
+    if (!panel) throw new Error("o quadro saiu do painel");
+    expect(within(panel).getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+
+    const field = await screen.findByLabelText("Prazo");
+    await waitFor(() => expect(field).toHaveValue("2028-12"));
+    fireEvent.change(field, { target: { value: "2030-06" } });
+    await waitFor(() => expect(served.length).toBeGreaterThan(1));
+    // A ordem nova é a do aporte recalculado, do menor para o maior, como o controle diz.
+    await waitFor(() => expect(names().filter((name) => served.includes(name))).toEqual(served));
+    expect(names()).not.toEqual(before);
+    expect(within(panel).getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+    // Quem segue o quadro segue a ordem nova.
+    const multiples = [...document.querySelectorAll(".goal-multiple__title")].map((title) => title.firstChild?.textContent);
+    expect(multiples).toEqual(names());
+    const stripNames = within(await strip()).getAllByRole("rowheader").map((cell) => cell.querySelector(".vt-row__title")?.textContent ?? "");
+    expect(stripNames).toEqual(names());
   });
 
   it("E se as premissas forem outras: da menor taxa para a maior; o capital ordena, e as linhas com nome vão junto", async () => {

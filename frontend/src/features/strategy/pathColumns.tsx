@@ -212,6 +212,24 @@ const TIME_PHRASES = ["Mais cedo primeiro", "Mais tarde primeiro"] as const;
 export const PATHS_SORT_ID = "estrategias.caminhos";
 
 /**
+ * A premissa de uma conta dos caminhos: o objetivo (meta, modo da renda,
+ * aporte da premissa), o prazo e as classes de cada caminho (o sob medida e a
+ * cesta). Outra premissa é outra conta: cada caminho dela é uma linha nova, e
+ * a ordem é recalculada (§ 2.10 da spec, como quando entram linhas). A mesma
+ * premissa calculada de novo em segundo plano não move as linhas.
+ */
+export function pathsPremise(data: StrategiesResponse): string {
+  const classes = (params: StrategyEntry["params"]) => (params.kind === "balanced" ? [] : params.classes.map((part) => `${part.asset_class}=${part.share}`));
+  const paths = data.strategies.map((entry) => `${entry.params.kind}:${classes(entry.params).join(",")}`);
+  return [data.objective_id, data.target, data.income_mode ?? "", data.monthly_contribution, data.deadline ?? "", ...paths].join("|");
+}
+
+/** A chave de um caminho dentro da conta: muda com a premissa (`pathsPremise`), para a ordem acompanhar a conta nova. */
+export function pathRowKey(premise: string, entry: Pick<StrategyEntry, "id">): string {
+  return `${premise}#${entry.id}`;
+}
+
+/**
  * A ordem dos caminhos (caso B, "na ordem fixa dos caminhos"): o Caminho, o
  * Valor e o Tempo da faixa de cima (quando ela tem linhas) e as colunas do
  * quadro que ordenam, pelo número de cima. Os números de 12 meses entram só
