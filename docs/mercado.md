@@ -399,6 +399,18 @@ banco de produção, e registrada aqui.
   361 ações passam nos seus critérios"), nunca quais são "os melhores".
 - **Filtros guardados**: os critérios com um nome (até 50 por pessoa),
   aplicados num toque.
+- **Retorno no período**: no ano ou em 12 meses (o padrão), três números por
+  papel ([Retorno no período](#retorno-no-período)): pelo preço, total e a
+  diferença para um **benchmark** (`excess_return`, em pontos percentuais). O
+  benchmark é um índice (Ibovespa, IFIX, SMLL, IDIV, IBrX 100), o CDI ou
+  qualquer ação, unit, FII ou ETF da B3, sempre na mesma janela; vários ao
+  mesmo tempo (até 6) medem contra o maior, então "acima de 0" é acima de
+  todos. Sem escolha, o da classe: Ibovespa nas ações, IFIX nos FIIs. O papel
+  escolhido como benchmark fica na lista, marcado. Texto neutro: acima ou
+  abaixo do benchmark, nunca "melhor".
+- **Sem número no benchmark**: o escolhido recusa o pedido com o motivo (a
+  tabela de antes fica); o da classe não derruba a tabela: ela vem, e a
+  diferença fica sem número, com o motivo.
 
 ## Seguidos
 
