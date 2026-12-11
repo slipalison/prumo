@@ -108,7 +108,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const references = useDayReferences();
   const movers = useMemo(() => dayMovers(portfolio.assets, references.data?.assets ?? []), [portfolio.assets, references.data]);
   const days = useMemo(() => (references.isSuccess ? dayReadings(portfolio.assets, movers) : undefined), [references.isSuccess, portfolio.assets, movers]);
-  const dayState: DayState = references.isPending ? "loading" : references.isError ? "error" : "ready";
+  const dayState = dayStateOf(references);
   // Uma ordem para todas as classes: o "Ordenar por" fica acima da primeira, e o cabeçalho de qualquer uma muda a mesma.
   const sort = useSort(assetSortSpec({ assets: portfolio.assets, withIdeal: !all, days }), { count: portfolio.assets.length });
 
@@ -252,6 +252,12 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 /** As referências do dia: carregando (célula vazia, com a largura guardada), com erro ("—" em todas) ou prontas. */
 type DayState = "loading" | "error" | "ready";
 
+/** O estado das referências do dia, pela consulta delas. */
+function dayStateOf(query: { isPending: boolean; isError: boolean }): DayState {
+  if (query.isPending) return "loading";
+  return query.isError ? "error" : "ready";
+}
+
 /** O que a célula "No dia" recebe: a leitura do ativo, ou o estado das referências. */
 type DayCellState = DayReading | Exclude<DayState, "ready"> | undefined;
 
@@ -273,7 +279,8 @@ function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, on
   const headingId = `class-${summary.asset_class}`;
   const gap = summary.current_percent - summary.target_percent;
   // A classe fica no lugar dela (a distância da meta); a ordem vale dentro dela, e o preço ao vivo não move a linha.
-  const ordered = useStableOrder(assets, (asset) => asset.id, sort.spec, sort.state);
+  // Enquanto as referências do dia carregam, "No dia" espera: a ordem se refaz uma vez quando chegam.
+  const ordered = useStableOrder(assets, (asset) => asset.id, sort.spec, sort.state, { isLoading: (_, by) => by === "day" && dayState === "loading" });
   const list = useRef<HTMLUListElement>(null);
   useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.state)}#${ordered.map((asset) => asset.id).join(",")}`);
 

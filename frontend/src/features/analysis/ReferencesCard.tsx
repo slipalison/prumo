@@ -304,7 +304,8 @@ export function ReferencesCard({ references, reading }: Readonly<{ references: R
   // da Análise não cresce, docs/layout.md § 7.6).
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   // Cada tabela ordena por si e lembra a sua ordem. O padrão é a do servidor (a da Carteira);
-  // mudar o teto na linha não move a linha (a ordem fica até a pessoa escolher de novo).
+  // mudar o teto na linha não move a linha, nem dar teto a quem não tinha (nada aqui carrega
+  // aos poucos: a ordem fica até a pessoa escolher de novo).
   const stockSort = useSort(STOCK_REFERENCES_SORT, { count: references.stocks.length });
   const stocks = useStableOrder(references.stocks, (item) => item.asset_id, STOCK_REFERENCES_SORT, stockSort.state);
   const fundSort = useSort(FUND_REFERENCES_SORT, { count: references.funds.length });

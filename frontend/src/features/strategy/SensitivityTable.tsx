@@ -3,16 +3,17 @@ import type { StrategiesResponse, StrategySensitivityRow } from "../../api/strat
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { formatPercent } from "../../lib/format";
 import { formatMonth } from "../../lib/objectives";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortField, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortField, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { etaMonths, TIME_PHRASES } from "../objectives/needSort";
 import { COPY } from "./strategyCopy";
 import { etaShort, pathName, requiredText, sensitivityTitle } from "./strategyStory";
@@ -89,26 +90,15 @@ export function SensitivityTable({ data }: Readonly<{ data: StrategiesResponse }
         <SortBar sort={sort} />
         <div className="sensitivity__wrap">
           <table className="sensitivity-table">
-            <caption className="sr-only">
-              E se {income ? "o rendimento" : "a rentabilidade"} for outro
-              {sort.enabled && ` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
-            </caption>
+            <SortCaption sort={sort}>
+              {`E se ${income ? "o rendimento" : "a rentabilidade"} for outro`}
+            </SortCaption>
             <thead>
               <tr>
-                <th scope="col" aria-sort={ariaSortFor(sort, "rate")}>
-                  <SortHeader sort={sort} by="rate" label={rateLabel} markTerms={false} />
-                </th>
-                {income && (
-                  <th scope="col" className="is-end" aria-sort={ariaSortFor(sort, "capital")}>
-                    <SortHeader sort={sort} by="capital" label="Capital à vista para a meta" markTerms={false} align="end" />
-                  </th>
-                )}
-                <th scope="col" className="is-end" aria-sort={ariaSortFor(sort, "required")}>
-                  <SortHeader sort={sort} by="required" label={deadline ? `Aporte por mês para ${deadline}` : "Aporte por mês para o prazo"} markTerms={false} align="end" />
-                </th>
-                <th scope="col" className="is-end" aria-sort={ariaSortFor(sort, "eta")}>
-                  <SortHeader sort={sort} by="eta" label={`Chega com ${money.brl(data.monthly_contribution)} por mês`} markTerms={false} align="end" />
-                </th>
+                <SortTh sort={sort} by="rate" label={rateLabel} />
+                {income && <SortTh sort={sort} by="capital" label="Capital à vista para a meta" align="end" />}
+                <SortTh sort={sort} by="required" label={deadline ? `Aporte por mês para ${deadline}` : "Aporte por mês para o prazo"} align="end" />
+                <SortTh sort={sort} by="eta" label={`Chega com ${money.brl(data.monthly_contribution)} por mês`} align="end" />
               </tr>
             </thead>
             <tbody ref={body}>

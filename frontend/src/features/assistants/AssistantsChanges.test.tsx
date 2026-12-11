@@ -62,6 +62,11 @@ async function openChanges(user: Awaited<ReturnType<typeof open>>["user"]) {
   return screen.findByRole("region", { name: /mudanças? via MCP|Nenhuma mudança via MCP/ });
 }
 
+/** A região viva dos Desfazer do painel; o `<output>` do "Ordenar por" é outra, a que anuncia a ordem. */
+function undoLive(panel: HTMLElement) {
+  return Array.from(panel.querySelectorAll("output.sr-only")).find((output) => !output.closest(".sort-bar")) ?? null;
+}
+
 function rowOf(panel: HTMLElement, symbol: string, when: string) {
   const list = within(panel).getByRole("list", { name: "Mudanças dos assistentes" });
   const row = within(list)
@@ -156,7 +161,7 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     await user.click(within(rowOf(panel, "HOLD4", "09/12/2026")).getByRole("button", { name: /^Desfazer a mudança de HOLD4/ }));
     await waitFor(() => expect(within(rowOf(panel, "HOLD4", "09/12/2026")).getByText(/^desfeita por você em \d{2}\/\d{2} às \d{2}:\d{2}$/)).toBeInTheDocument());
     expect(within(rowOf(panel, "HOLD4", "09/12/2026")).queryByRole("button")).not.toBeInTheDocument();
-    const live = panel.querySelector("output.sr-only");
+    const live = undoLive(panel);
     expect(live).toHaveTextContent("Desfeito: HOLD4 saiu dos seus seguidos.");
     expect(marketSymbolState("HOLD4").followed).toBe(false);
   });
@@ -175,7 +180,7 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     expect(within(rowOf(panel, "FORT3", "10/12/2026 13:32")).getByRole("button", { name: /^Desfazer a mudança de FORT3/ })).toHaveFocus();
     await user.click(within(rowOf(panel, "FORT3", "10/12/2026 13:32")).getByRole("button", { name: /^Desfazer a mudança de FORT3/ }));
     await user.click(within(panel).getByRole("button", { name: "Remover da carteira" }));
-    await waitFor(() => expect(panel.querySelector("output.sr-only")).toHaveTextContent("Desfeito: FORT3 saiu da carteira Aposentadoria."));
+    await waitFor(() => expect(undoLive(panel)).toHaveTextContent("Desfeito: FORT3 saiu da carteira Aposentadoria."));
   });
 
   it("corrida: o servidor diz que já tem lançamento; a linha passa ao bloqueio com o link", async () => {
@@ -192,7 +197,7 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     const panel = await openChanges(user);
     await user.click(within(rowOf(panel, "FORT3", "10/12/2026 13:32")).getByRole("button", { name: /^Desfazer a mudança de FORT3/ }));
     await user.click(within(panel).getByRole("button", { name: "Remover da carteira" }));
-    await waitFor(() => expect(panel.querySelector("output.sr-only")?.textContent).toMatch(/^Não deu para desfazer:/));
+    await waitFor(() => expect(undoLive(panel)?.textContent).toMatch(/^Não deu para desfazer:/));
     const row = rowOf(panel, "FORT3", "10/12/2026 13:32");
     expect(await within(row).findByRole("link", { name: "Abrir na Carteira" })).toHaveAttribute("href", "#/carteira?ativo=FORT3");
   });
@@ -210,7 +215,7 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     const { user } = await open();
     const panel = await openChanges(user);
     await user.click(within(rowOf(panel, "BETA3", "09/12/2026")).getByRole("button", { name: /^Desfazer a mudança de BETA3/ }));
-    await waitFor(() => expect(panel.querySelector("output.sr-only")).toHaveTextContent("Já estava desfeita, pelo assistente em 10/12 às 14:40."));
+    await waitFor(() => expect(undoLive(panel)).toHaveTextContent("Já estava desfeita, pelo assistente em 10/12 às 14:40."));
   });
 
   it("os bloqueios da semente, sem botão; desfeita pelo assistente; carteira apagada", async () => {

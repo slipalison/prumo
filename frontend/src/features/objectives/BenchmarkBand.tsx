@@ -8,15 +8,17 @@ import { IconArrowRight, IconEdit, IconTrash, IconTrophy } from "../../component
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
 import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortField, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { useSort } from "../../lib/useSort";
+import { useSort, withSpec, type SortControl } from "../../lib/useSort";
 import {
   achievedGoal,
   BASE_TEXT,
@@ -46,8 +48,7 @@ import {
 } from "./benchmarkStory";
 import { useFirstSight } from "./useFirstSight";
 import { bandAnchor } from "./scoreboardStory";
-import { SortTh } from "./SortTh";
-import { windowField } from "./windowSort";
+import { scored, showsIndex, windowsSpec } from "./windowSort";
 import "./benchmark.css";
 
 /** O veredito escrito, com o tom na própria palavra (a cor nunca vai sozinha). */
@@ -120,45 +121,6 @@ export function BenchmarkActions({ objective, onEdit }: Readonly<{ objective: Be
 const dash = "—";
 const pct = (value: number | null, digits = 2) => (value === null ? dash : formatSignedPercent(value, digits));
 
-/** A janela tem placar: a linha de números (a outra é a frase do motivo, sem números). */
-const scored = (w: BenchmarkWindow) => w.state === "scored" && w.verdict !== null;
-/** O número de uma coluna, só na janela com placar. */
-const ifScored = (pick: (w: BenchmarkWindow) => number | null) => (w: BenchmarkWindow) => (scored(w) ? pick(w) : null);
-
-/**
- * A ordem das seis janelas (`objetivos.janelas`): todas as faixas de índice e
- * o Placar de Estratégias dividem a mesma. O padrão é a ordem do servidor, da
- * janela mais curta à mais longa. A coluna do índice e a do % do CDI só
- * existem em parte dos objetivos: onde faltam, a tabela abre no padrão e a
- * ordem fica lembrada para as outras.
- */
-function windowsSpec(objective: BenchmarkObjective, showIndex: boolean): SortSpec<BenchmarkWindow> {
-  const fields: SortField<BenchmarkWindow>[] = [
-    windowField(objective),
-    { key: "from", label: "Período", kind: "date", value: (w) => (scored(w) ? w.from : null) },
-    { key: "portfolio", label: "Carteira", kind: "number", value: ifScored((w) => w.portfolio_return_percent) },
-    { key: "target", label: objectiveTarget(objective), kind: "number", value: ifScored((w) => w.target_return_percent) },
-  ];
-  if (showIndex) fields.push({ key: "index", label: indexLabel(objective.index_code), kind: "number", value: ifScored((w) => w.index_return_percent) });
-  fields.push(
-    { key: "excess", label: "Excesso", kind: "number", value: ifScored((w) => w.excess_percent) },
-    { key: "excess_annual", label: "Ao ano", kind: "number", value: ifScored((w) => w.excess_annual_percent) },
-  );
-  if (objective.index_code === "cdi") fields.push({ key: "percent_of_index", label: "% do CDI", kind: "number", value: ifScored((w) => w.percent_of_index) });
-  fields.push(
-    {
-      key: "verdict",
-      label: "Resultado",
-      kind: "status",
-      rank: ["below", "tie", "above"],
-      phrases: ["Abaixo do alvo primeiro", "Acima do alvo primeiro"],
-      value: (w) => (scored(w) ? w.verdict : null),
-    },
-    { key: "shadow", label: "Em reais", kind: "number", value: ifScored((w) => w.shadow?.difference ?? null) },
-  );
-  return { id: "objetivos.janelas", defaultIs: { by: "window", dir: "asc" }, fields };
-}
-
 /** Uma linha da tabela das seis janelas. */
 function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkObjective; w: BenchmarkWindow; showIndex: boolean }>) {
   const money = useMoney();
@@ -220,43 +182,52 @@ function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkO
   );
 }
 
+type WindowsTableProps = {
+  objective: BenchmarkObjective;
+  /** A ordem das janelas, a mesma de todas as faixas (`objetivos.janelas`). */
+  sort: SortControl<BenchmarkWindow>;
+  /** O "Ordenar por" fica nesta tabela (a primeira do conjunto, ou a única). */
+  bar: boolean;
+};
+
 /**
  * As seis janelas, sempre as seis e nunca recolhidas (telas-e § 2): a
  * principal marcada pelo nome, e ela se move com a ordem (não vai para o
  * topo). Qualquer coluna ordena; a janela sem placar (a frase do motivo) vai
  * para o fim nas colunas de número. No celular, cada linha vira um bloco com
- * o nome da coluna antes do valor, e o "Ordenar por" fica à vista.
+ * o nome da coluna antes do valor. Várias faixas dividem a ordem e um
+ * "Ordenar por" só, acima da primeira tabela; o cabeçalho de qualquer uma
+ * muda a mesma ordem.
  */
-export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: BenchmarkObjective }>) {
+function WindowsTable({ objective, sort: shared, bar }: Readonly<WindowsTableProps>) {
   const body = useRef<HTMLTableSectionElement>(null);
   const target = objectiveTarget(objective);
-  const showIndex = target !== indexLabel(objective.index_code);
+  const showIndex = showsIndex(objective);
   const cdi = objective.index_code === "cdi";
-  const spec = windowsSpec(objective, showIndex);
-  const sort = useSort(spec, { count: objective.windows.length });
+  const spec = windowsSpec(objective);
+  const sort = withSpec(shared, spec);
   const rows = sortRows(objective.windows, spec, sort.state);
   useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((w) => w.window).join(",")}`);
   return (
     <div className="data-table-block">
-      <SortBar sort={sort} />
+      {bar && <SortBar sort={shared} />}
       <div className="data-table data-table--stack benchmark-table__wrap">
         <table className="data-table__table benchmark-table">
-          <caption className="data-table__caption">
+          <SortCaption sort={sort} visible className="data-table__caption">
             As seis janelas
-            {sort.enabled && <span className="sr-only">{` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}</span>}
-          </caption>
+          </SortCaption>
           <thead>
             <tr>
               <SortTh sort={sort} by="window" label="Janela" />
               <SortTh sort={sort} by="from" label="Período" />
-              <SortTh sort={sort} by="portfolio" label="Carteira" end />
-              <SortTh sort={sort} by="target" label={target} end />
-              {showIndex && <SortTh sort={sort} by="index" label={indexLabel(objective.index_code)} end />}
-              <SortTh sort={sort} by="excess" label="Excesso" end name={<Term id="excesso">Excesso</Term>} />
-              <SortTh sort={sort} by="excess_annual" label="Ao ano" end />
-              {cdi && <SortTh sort={sort} by="percent_of_index" label="% do CDI" end name={<Term id="percent-cdi">% do CDI</Term>} />}
+              <SortTh sort={sort} by="portfolio" label="Carteira" align="end" />
+              <SortTh sort={sort} by="target" label={target} align="end" />
+              {showIndex && <SortTh sort={sort} by="index" label={indexLabel(objective.index_code)} align="end" />}
+              <SortTh sort={sort} by="excess" label="Excesso" align="end" name={<Term id="excesso">Excesso</Term>} />
+              <SortTh sort={sort} by="excess_annual" label="Ao ano" align="end" />
+              {cdi && <SortTh sort={sort} by="percent_of_index" label="% do CDI" align="end" name={<Term id="percent-cdi">% do CDI</Term>} />}
               <SortTh sort={sort} by="verdict" label="Resultado" />
-              <SortTh sort={sort} by="shadow" label="Em reais" end />
+              <SortTh sort={sort} by="shadow" label="Em reais" align="end" />
             </tr>
           </thead>
           <tbody ref={body}>
@@ -268,6 +239,12 @@ export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: Bench
       </div>
     </div>
   );
+}
+
+/** As seis janelas de um objetivo só (Estratégias › Placar, visão Tabela), com o "Ordenar por" delas. */
+export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: BenchmarkObjective }>) {
+  const sort = useSort(windowsSpec(objective), { count: objective.windows.length });
+  return <WindowsTable objective={objective} sort={sort} bar />;
 }
 
 /** Bloco 1: o placar da janela principal; numa carteira nova, o "até agora" desde o começo. */
@@ -374,6 +351,10 @@ type BandProps = {
   step: string | null;
   today: string;
   cdi12m: number | null;
+  /** A ordem das seis janelas, dividida por todas as faixas de índice da tela. */
+  windowsSort: SortControl<BenchmarkWindow>;
+  /** Esta é a primeira faixa de índice: o "Ordenar por" das janelas fica nela. */
+  windowsBar: boolean;
 };
 
 /**
@@ -382,7 +363,7 @@ type BandProps = {
  * carteira-sombra em reais e a conta para frente lado a lado; as seis janelas
  * inteiras; a base no pé.
  */
-export function BenchmarkBand({ objective, onEdit, index, step, today, cdi12m }: Readonly<BandProps>) {
+export function BenchmarkBand({ objective, onEdit, index, step, today, cdi12m, windowsSort, windowsBar }: Readonly<BandProps>) {
   const name = benchmarkName(objective);
   return (
     <Reveal as="li" index={index}>
@@ -414,7 +395,7 @@ export function BenchmarkBand({ objective, onEdit, index, step, today, cdi12m }:
           <ShadowBlock objective={objective} />
           <ForwardBlock objective={objective} cdi12m={cdi12m} />
         </div>
-        <BenchmarkWindowsTable objective={objective} />
+        <WindowsTable objective={objective} sort={windowsSort} bar={windowsBar} />
         <footer className="objective-band__foot benchmark-band__foot">
           <span className="objective-premises__head">
             Base

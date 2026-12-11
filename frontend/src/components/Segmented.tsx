@@ -8,6 +8,12 @@ export type SegmentedOption<T extends string> = {
   label: ReactNode;
   /** A opção existe mas não vale agora: fica à vista, desligada, e quem a usa escreve o motivo ao lado. */
   disabled?: boolean;
+  /**
+   * O nome para o leitor de tela, quando o texto à vista repete o de outro
+   * botão da mesma tela (a visão "Ano" e o cabeçalho "Ano", que ordena). Começa
+   * pelo texto à vista: "Ano (visão)".
+   */
+  name?: string;
 };
 
 type SegmentedProps<T extends string> = {
@@ -46,6 +52,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, c
           type="button"
           className={cx("segmented__option", value === option.id && "is-active")}
           aria-pressed={value === option.id}
+          aria-label={option.name}
           disabled={option.disabled}
           onClick={() => onChange(option.id)}
         >

@@ -1,0 +1,40 @@
+# Exceções do Gitleaks. Cada uma é um DADO DE TESTE, conferido um a um e
+# aprovado pela pessoa dona do repositório em 2026-12-11, quando o portão do
+# Gitleaks da esteira (slipalison/github-workflows) acusou o PR #24 (ordenar).
+#
+# POR VALOR, E NÃO POR ARQUIVO. Uma exceção por caminho (`paths`) esconderia
+# também um segredo de verdade que alguém pusesse no mesmo arquivo depois. Aqui
+# cada exceção casa o valor EXATO do dado de teste (`^...$`), e só para a regra
+# que o acusou. Qualquer outro valor, em qualquer arquivo, continua sendo pego.
+#
+# Acrescentar uma exceção exige a mesma conferência: provar que o valor não é
+# credencial (não autentica nada) e dizer onde ele mora.
+#
+# Os quatro abaixo são NOMES de chave do localStorage onde o navegador guarda a
+# ordem escolhida de uma tabela (`prumo.sort.v1.<tabela>`, ver
+# frontend/src/lib/sortStore.ts). A regra generic-api-key acusa porque o teste
+# guardava o nome numa constante chamada `KEY`; as constantes passaram a se
+# chamar `STORAGE_ID`, mas os commits antigos continuam no histórico.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Nome da chave do localStorage da ordem dos lançamentos do ativo, em frontend/src/features/ledger/LedgerSort.test.tsx (commit bea181a). Não é credencial."
+targetRules = ["generic-api-key"]
+regexes = ['''^prumo\.sort\.v1\.ativo\.lancamentos$''']
+
+[[allowlists]]
+description = "Nome da chave do localStorage da ordem das janelas dos Objetivos, em frontend/src/features/objectives/BenchmarkObjectives.test.tsx (commit 0df0fc6). Não é credencial."
+targetRules = ["generic-api-key"]
+regexes = ['''^prumo\.sort\.v1\.objetivos\.janelas$''']
+
+[[allowlists]]
+description = "Nome da chave do localStorage da ordem do placar dos Objetivos, em frontend/src/features/objectives/ObjectiveScoreboard.test.tsx (commit cfe95d5). Não é credencial."
+targetRules = ["generic-api-key"]
+regexes = ['''^prumo\.sort\.v1\.objetivos\.placar$''']
+
+[[allowlists]]
+description = "Nome da chave do localStorage da ordem da régua da Cesta, em frontend/src/features/strategy/BasketScreen.test.tsx (commit ed58aa1). Não é credencial."
+targetRules = ["generic-api-key"]
+regexes = ['''^prumo\.sort\.v1\.cesta\.regua$''']

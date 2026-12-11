@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  captionOrder,
   compareValues,
+  directionParts,
   directionPhrase,
   firstDirection,
   lowerFirst,
@@ -58,6 +60,15 @@ describe("primeira direção e frases", () => {
     expect(directionPhrase({ kind: "status" }, "asc")).toBe("Pede atenção primeiro");
     expect(directionPhrase({ kind: "ordinal" }, "desc")).toBe("Na ordem inversa");
     expect(directionPhrase({ kind: "number", phrases: ["Mais perto primeiro", "Mais longe primeiro"] }, "asc")).toBe("Mais perto primeiro");
+  });
+
+  it("parte a frase em curta e resto para o botão estreito; frase própria e texto não encurtam", () => {
+    expect(directionParts({ kind: "number" }, "desc")).toEqual(["Maior", " primeiro"]);
+    expect(directionParts({ kind: "date" }, "asc")).toEqual(["Mais antigo", " primeiro"]);
+    expect(directionParts({ kind: "date", when: "future" }, "asc")).toEqual(["Mais próximo", " primeiro"]);
+    expect(directionParts({ kind: "text" }, "asc")).toEqual(["De A a Z", ""]);
+    expect(directionParts({ kind: "status" }, "asc")).toEqual(["Pede atenção primeiro", ""]);
+    expect(directionParts({ kind: "number", phrases: ["Mais perto primeiro", "Mais longe primeiro"] }, "asc")).toEqual(["Mais perto primeiro", ""]);
   });
 });
 
@@ -157,6 +168,12 @@ describe("frases da ordem", () => {
     expect(orderSentence(caseB, null)).toBe("Na ordem padrão: na ordem em que foram cadastrados.");
     expect(orderSentence(caseA, null)).toBe("Ordenada por Data, mais recente primeiro.");
     expect(statusSentence(caseB, { by: "name", dir: "desc" })).toBe("Ordenado por Ativo, de Z a A.");
+  });
+
+  it("fecha a frase da legenda antes de somar a ordem, sem ponto dobrado", () => {
+    expect(captionOrder("Ativos seguidos", caseA, null)).toBe(". Ordenada por Data, mais recente primeiro. Os cabeçalhos com botão ordenam.");
+    expect(captionOrder("Agrupado por ativo. Quem confirma é você.", caseA, null)).toBe(" Ordenada por Data, mais recente primeiro. Os cabeçalhos com botão ordenam.");
+    expect(captionOrder("Rentabilidade em cada mês. ", caseB, null)).toBe(" Na ordem padrão: na ordem em que foram cadastrados. Os cabeçalhos com botão ordenam.");
   });
 
   it("diz a ordem num pedaço de frase, sem baixar sigla", () => {

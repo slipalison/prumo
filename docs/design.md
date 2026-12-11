@@ -574,7 +574,9 @@ por qualquer campo que está escrito na linha.
   padrão, nada fica gravado.
 - **Lista paginada ou com teto**: o servidor ordena antes de cortar (`sort` +
   `direction`), e o subtítulo diz o recorte ("Os 30 maiores proventos").
-  Trocar a ordem pede de novo, sem piscar para vazio.
+  Trocar a ordem pede de novo, sem piscar para vazio. A lista paginada volta
+  à primeira página a cada gesto da ordem (`onGesture` do `useSort`): a
+  página 3 de outra ordem é outra lista.
 - **Nunca recomenda**: a ordem não numera linhas, não destaca a primeira e não
   diz "melhor".
 - **Fora**: gráficos e legendas (a ordem é a mensagem), rankings ("as 5
@@ -583,21 +585,46 @@ por qualquer campo que está escrito na linha.
 
 As peças (`lib/sort.ts`, `lib/useSort.ts`, `lib/sortStore.ts`,
 `lib/useReorderGlide.ts`, `components/SortHeader.tsx`,
-`components/SortBar.tsx` e as props `sortBy`/`sorting` do `DataTable`):
+`components/SortBar.tsx`, as props `sortBy`/`sorting` do `DataTable` e, para
+tabela própria, `components/SortTh.tsx` e `components/SortCaption.tsx`, que
+desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
 
 - **Movimento**: ao trocar a ordem por gesto, as linhas deslizam da posição
   antiga à nova (FLIP, só `transform`, 200 ms, `EASE_IN_OUT`). Sem deslize
   acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto.
 - **Servidor**: o controle mostra a ordem nova na hora, a lista anterior fica
   um tom abaixo (`aria-busy`) até a nova chegar, e nada é gravado antes disso.
+  Lista que não é `DataTable` leva a classe `sort-list` e o `aria-busy`; o tom
+  abaixo sai do `sort.css`, nunca de uma cópia na tela.
   Na falha, o controle volta à ordem mostrada e aparece "Não deu para ordenar
   agora." com "Tentar de novo", em texto atenuado (não é erro de quem lê).
+- **Ordem estável**: `useStableOrder` guarda a ordem das chaves enquanto
+  os números mudam. Só a linha que a tela marca como carregando
+  (`isLoading`: "Para o prazo" no placar, "No dia" na Carteira) reordena
+  quando o valor chega; o valor que a pessoa dá a quem não tinha (o teto, na
+  linha) não move a linha.
+- **Várias tabelas iguais** (as classes da Carteira, as seis janelas de cada
+  objetivo de índice): uma ordem e um "Ordenar por" só, acima da primeira;
+  o cabeçalho de qualquer uma muda a mesma ordem. Quando as tabelas têm
+  colunas diferentes, o seletor junta os campos de todas (com o nome comum,
+  "Alvo", quando cada uma tem o seu) e cada tabela lê a ordem pelos nomes das
+  suas colunas (`withSpec`).
 - **Coluna ativa**: só o cabeçalho e a seta mudam de tinta (texto atenuado →
   texto). O dourado nunca marca a coluna: dourado é a ação, não o estado da
   tabela. Empilhada no estreito, a coluna ativa só das telas largas aparece
   em cada linha, e o rótulo dela sobe um tom.
-- **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px,
-  e a área de toque do cabeçalho cresce para cima sem cobrir o termo vizinho.
+- **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px.
+  O cabeçalho que ordena ganha em cima o vão que falta para 44 px e a área de
+  toque cresce só até ali, dentro dele: não cobre a borda do "Ordenar por" de
+  cima, a primeira linha nem o termo da coluna vizinha (para o lado, só 4 px).
+  A linha de cabeçalho fica mais alta no toque; é o preço de acertar o alvo.
+- **Painel estreito** (contêiner até 560 px, inclusive a coluna de ~400 px do
+  layout largo): "Ordenar por", o seletor esticado e o sentido numa linha só,
+  com a frase curta ("↓ Maior"; o nome acessível tem a frase inteira). Quando
+  o seletor ficaria abaixo de 9 rem, o sentido desce para baixo dele, alinhado
+  com ele, e o rótulo fica na altura da primeira linha: o botão nunca desce
+  sozinho embaixo do rótulo. Seletor cortado ("Rentabil…") seria pior que
+  duas linhas.
 - **Legenda**: a `<caption>` termina com a ordem em frase ("Ordenada por
   Preço, maior primeiro. Os cabeçalhos com botão ordenam."), e a região de
   status diz a ordem nova uma vez, só quando a pessoa troca.

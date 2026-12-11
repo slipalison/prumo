@@ -1,7 +1,9 @@
 import { screen, within } from "@testing-library/react";
+import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp } from "../../test/render";
+import { server } from "../../test/server";
 
 /*
  * Ordenar a lista de ativos da Carteira (`carteira.ativos`, caso B): a ordem
@@ -50,6 +52,24 @@ describe("Carteira › ordenar os ativos", () => {
     expect(symbolsIn(fiis())).toEqual(before);
     expect(screen.queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("prumo.sort.v1.carteira.ativos")).toBeNull();
+  });
+
+  it("No dia lembrado: a lista espera as referências do dia e se refaz uma vez quando chegam", async () => {
+    window.localStorage.setItem("prumo.sort.v1.carteira.ativos", '{"by":"day","dir":"desc"}');
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Segura as referências; depois, a resposta de sempre (o handler de baixo).
+    server.use(http.get("/api/v1/portfolio/day-reference", async () => {
+      await gate;
+    }));
+    await openPortfolio();
+    // Carregando, ninguém tem o número: a ordem do cadastro desempata.
+    expect(symbolsIn(fiis())).toEqual(["KNRI11", "HGLG11", "BTLG11", "TRXF11", "MXRF11"]);
+    release();
+    await within(fiis()).findByText(/alta de/);
+    expect(symbolsIn(fiis())).toEqual(["KNRI11", "BTLG11", "MXRF11", "HGLG11", "TRXF11"]);
   });
 
   it("No dia: o mesmo percentual de Altas e baixas, a seta desenhada e o “—” de quem não tem fechamento", async () => {

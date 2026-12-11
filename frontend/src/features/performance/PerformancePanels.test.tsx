@@ -347,17 +347,23 @@ describe("Ano a ano", () => {
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
     const table = () => within(panel).getByRole("table");
     expect(within(table()).getByRole("columnheader", { name: "No ano" })).toBeInTheDocument();
-    await user.click(within(viewOf(panel)).getByRole("button", { name: "Acumulado" }));
-    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(viewOf(panel)).getByRole("button", { name: "Acumulado (visão)" }));
+    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado (visão)" })).toHaveAttribute("aria-pressed", "true");
     expect(panel).toHaveAccessibleDescription(
       "Rentabilidade acumulada do começo da série ao fim de cada mês, com o CDI nas mesmas janelas",
     );
     expect(within(table()).getByRole("columnheader", { name: "Acumulado" })).toBeInTheDocument();
+    // Um nome, um botão: o cabeçalho que ordena e a visão não se confundem no leitor de tela.
+    for (const name of ["Ano", "Acumulado"]) {
+      const buttons = within(panel).getAllByRole("button", { name });
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]?.closest("th")).not.toBeNull();
+    }
     const rows = within(table()).getAllByRole("row");
     // Uma casa no acumulado.
     expect(rows[1]).toHaveTextContent("+1,5%");
     expect(rows[1]).toHaveTextContent("+2,5%");
-    await user.click(within(viewOf(panel)).getByRole("button", { name: "Ano" }));
+    await user.click(within(viewOf(panel)).getByRole("button", { name: "Ano (visão)" }));
     expect(within(table()).getAllByRole("row")[1]).toHaveTextContent("+1,99%");
   });
 
@@ -366,9 +372,9 @@ describe("Ano a ano", () => {
     serve();
     const { user } = await open();
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
-    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado (visão)" })).toHaveAttribute("aria-pressed", "true");
     expect(within(within(panel).getByRole("table")).getByRole("columnheader", { name: "Acumulado" })).toBeInTheDocument();
-    await user.click(within(viewOf(panel)).getByRole("button", { name: "Ano" }));
+    await user.click(within(viewOf(panel)).getByRole("button", { name: "Ano (visão)" }));
     expect(window.localStorage.getItem(YEAR_VIEW_KEY)).toBe("year");
   });
 
@@ -377,12 +383,12 @@ describe("Ano a ano", () => {
     serve();
     const { user } = await open();
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
-    expect(within(viewOf(panel)).getByRole("button", { name: "Ano" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(viewOf(panel)).getByRole("button", { name: "Ano (visão)" })).toHaveAttribute("aria-pressed", "true");
     const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("bloqueado");
     });
-    await user.click(within(viewOf(panel)).getByRole("button", { name: "Acumulado" }));
-    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(viewOf(panel)).getByRole("button", { name: "Acumulado (visão)" }));
+    expect(within(viewOf(panel)).getByRole("button", { name: "Acumulado (visão)" })).toHaveAttribute("aria-pressed", "true");
     blocked.mockRestore();
   });
 

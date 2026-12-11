@@ -19,6 +19,9 @@ export type SortDirection = "asc" | "desc";
 /** O dado bruto de um campo, nunca o texto formatado. `null`/`undefined` é "sem dado". */
 export type SortValue = number | string | null | undefined;
 
+/** O valor que a ordenação compara (`sortValue`): número, texto ou `null` (sem dado). */
+export type ComparableValue = number | string | null;
+
 /** Um campo pelo qual a lista ordena: uma coluna, ou um valor que aparece no cartão. */
 export type SortField<T> = {
   /** Estável, em inglês (`value`, `pay_date`): é o que fica lembrado e o que vai ao servidor. */
@@ -79,6 +82,17 @@ const PHRASES: Record<"number" | "past" | "future" | "text" | "status" | "ordina
   ordinal: ["Na ordem do Prumo", "Na ordem inversa"],
 };
 
+/**
+ * A frase curta do botão de sentido em painel estreito: o comparativo, que ao
+ * lado da seta e do campo já diz a ordem ("↓ Maior", "↑ Mais próximo"). Só os
+ * tipos cuja frase é "comparativo + primeiro"; o resto não encurta.
+ */
+const SHORT: Partial<Record<keyof typeof PHRASES, readonly [string, string]>> = {
+  number: ["Menor", "Maior"],
+  past: ["Mais antigo", "Mais recente"],
+  future: ["Mais próximo", "Mais distante"],
+};
+
 /** "Maior primeiro" → "maior primeiro": a frase no meio de outra. Sigla fica como está ("P/L", "DY 12m"). */
 export function lowerFirst(text: string): string {
   const second = text.charAt(1);
@@ -98,10 +112,33 @@ export function firstDirection(field: Pick<SortField<unknown>, "kind" | "when" |
   return "asc";
 }
 
+/** O item do par que vale no sentido: o primeiro no crescente, o segundo no decrescente. */
+function byDirection<V>(pair: readonly [V, V], dir: SortDirection): V {
+  return dir === "asc" ? pair[0] : pair[1];
+}
+
+/** A chave das frases de um campo: a data se divide em passada (o padrão) e futura. */
+function phraseKey(field: Pick<SortField<unknown>, "kind" | "when">): keyof typeof PHRASES {
+  if (field.kind !== "date") return field.kind;
+  return field.when === "future" ? "future" : "past";
+}
+
 /** A frase do sentido, com maiúscula ("Maior primeiro", "De A a Z", "Mais próximo primeiro"). */
 export function directionPhrase(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): string {
-  const phrases = field.phrases ?? (field.kind === "date" ? PHRASES[field.when === "future" ? "future" : "past"] : PHRASES[field.kind]);
-  return dir === "asc" ? phrases[0] : phrases[1];
+  return byDirection(field.phrases ?? PHRASES[phraseKey(field)], dir);
+}
+
+/**
+ * A frase do sentido em duas partes, `[curta, resto]`, com `curta + resto` =
+ * `directionPhrase`: no painel estreito o botão mostra só a curta ("Maior"),
+ * e o nome acessível continua com a frase inteira. Frase própria do campo
+ * (`phrases`) e os tipos sem comparativo não encurtam (o resto é vazio).
+ */
+export function directionParts(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): readonly [string, string] {
+  const phrase = directionPhrase(field, dir);
+  const short = field.phrases ? undefined : SHORT[phraseKey(field)];
+  const lead = short ? byDirection(short, dir) : undefined;
+  return lead && phrase.startsWith(lead) ? [lead, phrase.slice(lead.length)] : [phrase, ""];
 }
 
 /** O `aria-sort` da coluna ativa: o sentido dos valores descendo a coluna (na `rank`, em estado e ordinal). */
@@ -165,7 +202,7 @@ export function stateAfterFlip<T>(spec: SortSpec<T>, state: SortState): SortStat
  * O valor que a ordenação compara: número finito, texto não vazio ou, com
  * `rank`, a posição nela. Qualquer outra coisa é "sem dado".
  */
-export function sortValue<T>(field: SortField<T>, row: T): number | string | null {
+export function sortValue<T>(field: SortField<T>, row: T): ComparableValue {
   const raw = field.value(row);
   if (raw === null || raw === undefined) return null;
   if (field.rank) {
@@ -181,7 +218,7 @@ export function sortValue<T>(field: SortField<T>, row: T): number | string | nul
  * fim nos dois sentidos; dois sem dado empatam (a ordem de entrada decide).
  * Data é o ISO, comparado como texto; texto, pelo `Intl.Collator` pt-BR.
  */
-export function compareValues(a: number | string | null, b: number | string | null, dir: SortDirection, kind: SortKind = "number"): number {
+export function compareValues(a: ComparableValue, b: ComparableValue, dir: SortDirection, kind: SortKind = "number"): number {
   if (a === null || b === null) {
     if (a === b) return 0;
     return a === null ? 1 : -1;
@@ -245,6 +282,18 @@ function sentence<T>(spec: SortSpec<T>, state: SortState, ordered: string): stri
  */
 export function orderSentence<T>(spec: SortSpec<T>, state: SortState): string {
   return sentence(spec, state, "Ordenada");
+}
+
+/**
+ * O que a legenda (`<caption>`) de uma tabela que ordena ganha no fim, só para
+ * o leitor de tela: a frase da ordem e o aviso de que os cabeçalhos ordenam.
+ * A legenda que não fecha a frase ganha o ponto antes ("Ativos seguidos.
+ * Ordenada por Preço, …"): sem ele, o leitor emenda as duas numa frase só.
+ * Quem escreve é o `SortCaption` (e a `DataTable`, por ele).
+ */
+export function captionOrder<T>(caption: string, spec: SortSpec<T>, state: SortState): string {
+  const closed = /[.!?…]$/.test(caption.trim());
+  return `${closed ? "" : "."} ${orderSentence(spec, state)} ${SORT_HEADERS_HINT}`;
 }
 
 /** A frase da região de status, dita uma vez a cada mudança: "Ordenado por Valor, maior primeiro.". */

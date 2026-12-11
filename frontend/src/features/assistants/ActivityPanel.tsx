@@ -139,7 +139,7 @@ function BatchList({ batches, sort, busy, seen, undoing, onUndo }: Readonly<Batc
   const list = useRef<HTMLOListElement>(null);
   useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.displayed)}#${batches.map((b) => b.batch_id).join(",")}`);
   return (
-    <ol ref={list} className={cx("answer-history__batches mcp-activity__batches", busy && "is-refreshing")} aria-busy={busy || undefined}>
+    <ol ref={list} className="answer-history__batches mcp-activity__batches sort-list" aria-busy={busy || undefined}>
       {batches.map((batch) => (
         <Batch key={batch.batch_id} batch={batch} busy={undoing} onUndo={onUndo} seen={seen} />
       ))}
@@ -196,6 +196,11 @@ function shownOf(data: AssistantsActivity, view: ActivityView): number {
 /** A consulta, para a ordem de uma visão que não está na tela: nada chega nem falha para ela. */
 const IDLE: ServerSortQuery = { isSuccess: false, isError: false, isPlaceholderData: false };
 
+/** A consulta que a ordem da visão `of` acompanha: a de verdade só quando ela é a da tela; senão, `IDLE`. */
+function queryFor(of: ActivityView, view: ActivityView, query: ServerSortQuery): ServerSortQuery {
+  return of === view ? query : IDLE;
+}
+
 export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: number }>) {
   const [view, setView] = useViewChoice<ActivityView>("assistentes.atividade", VIEWS, "answers");
   const [period, setPeriod] = useState<ActivityPeriod>("7d");
@@ -211,9 +216,9 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
   };
   const order = orders[view];
   const query = useAssistantsActivity(period, view, order);
-  useServerSort(answersOrder, view === "answers" ? query : IDLE);
-  useServerSort(changesOrder, view === "changes" ? query : IDLE);
-  useServerSort(accessOrder, view === "access" ? query : IDLE);
+  useServerSort(answersOrder, queryFor("answers", view, query));
+  useServerSort(changesOrder, queryFor("changes", view, query));
+  useServerSort(accessOrder, queryFor("access", view, query));
   // A ordem que falha não tira a lista da tela: fica a última que chegou.
   const [lastData, setLastData] = useState(query.data);
   if (query.data && query.data !== lastData) setLastData(query.data);

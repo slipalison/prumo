@@ -377,12 +377,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-/* A lista nova (outra ordem, outro pagador) a caminho: a de agora fica, um tom abaixo. */
-.income-list.is-refreshing {
-  opacity: 0.6;
 }
 
 .income-row {

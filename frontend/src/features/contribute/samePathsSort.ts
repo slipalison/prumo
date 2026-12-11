@@ -30,7 +30,8 @@ const TIME_PHRASES = ["Mais cedo primeiro", "Mais tarde primeiro"] as const;
 /** Valor e Tempo de uma linha, como as células os escrevem: o caminho que não fecha a conta ("Sem conta") não tem número. */
 function headlineFigures(row: SamePathRow, board: StrategiesResponse, objective: Objective): { capital: number | null; months: number | null } {
   const source = headlineOf(board.strategies, row.params);
-  if (!source || source.gap !== null || source.headline.capital === null) return { capital: null, months: null };
+  // Sem fonte, `source?.gap` é `undefined`, e também cai aqui.
+  if (source?.gap !== null || source.headline.capital === null) return { capital: null, months: null };
   return { capital: source.headline.capital, months: headlineMonths(source.headline, objective) };
 }
 

@@ -1,11 +1,13 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "../lib/cx";
-import { ariaSortOf, orderKey, orderSentence, SORT_HEADERS_HINT } from "../lib/sort";
+import { ariaSortOf, orderKey } from "../lib/sort";
 import { useReorderGlide } from "../lib/useReorderGlide";
 import type { SortControl } from "../lib/useSort";
 import { IconAlert, IconCheck, IconClose, IconInfo } from "./icons";
 import { SortBar } from "./SortBar";
+import { SortCaption } from "./SortCaption";
 import { SortHeader } from "./SortHeader";
+import { UnsortedHead } from "./SortTh";
 import { TermLabel } from "./Term";
 
 export type DataColumn<T> = {
@@ -162,10 +164,9 @@ export function DataTable<T>({
       className={cx("data-table", cozy && "data-table--cozy", stack && "data-table--stack", waiting && "is-refreshing", className)}
     >
       <table className="data-table__table" aria-busy={waiting || undefined}>
-        <caption className={showCaption ? "data-table__caption" : "sr-only"}>
+        <SortCaption sort={sorted} visible={showCaption} className={showCaption ? "data-table__caption" : undefined}>
           {caption}
-          {sorted && <span className="sr-only">{` ${orderSentence(sorted.spec, sorted.state)} ${SORT_HEADERS_HINT}`}</span>}
-        </caption>
+        </SortCaption>
         <thead>
           <tr>
             {columns.map((column) => (
@@ -188,11 +189,8 @@ export function DataTable<T>({
                     align={column.align}
                   />
                 ) : (
-                  <>
-                    {column.header ?? <TermLabel>{column.label}</TermLabel>}
-                    {column.headerInfo}
-                    {column.headerSub && <span className="sort-head__sub">{column.headerSub}</span>}
-                  </>
+                  // Sem ordem, o mesmo desenho: o ⓘ com o vão de sempre e a linha de baixo embaixo.
+                  <UnsortedHead name={column.header ?? <TermLabel>{column.label}</TermLabel>} info={column.headerInfo} sub={column.headerSub} align={column.align} />
                 )}
               </th>
             ))}

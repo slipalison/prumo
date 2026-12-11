@@ -99,16 +99,12 @@ function propertyColumns(usable: boolean): DataColumn<FundProperty>[] {
     {
       key: "revenue",
       label: "% da receita",
-      // O ⓘ fica ao lado do botão de ordenar (um botão não vai dentro do outro); o espaço o separa do nome
-      // quando a tabela tem uma linha só e o cabeçalho não ordena.
+      // O ⓘ fica ao lado do botão de ordenar (um botão não vai dentro do outro).
       headerInfo: (
-        <>
-          {" "}
-          <InfoTip label="Sobre a parte da receita" align="end">
-            A parte da receita do fundo que vem do imóvel, como o fundo declarou. Só aparece quando a soma dos imóveis faz
-            sentido: abaixo de 100% é normal (o resto vem de aplicações), e o fundo que não preenche fica sem número.
-          </InfoTip>
-        </>
+        <InfoTip label="Sobre a parte da receita" align="end">
+          A parte da receita do fundo que vem do imóvel, como o fundo declarou. Só aparece quando a soma dos imóveis faz
+          sentido: abaixo de 100% é normal (o resto vem de aplicações), e o fundo que não preenche fica sem número.
+        </InfoTip>
       ),
       align: "end",
       sortBy: "revenue",

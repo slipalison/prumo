@@ -32,6 +32,13 @@ export type SortOptions = {
    * `useServerSort(sort, query)` logo depois da consulta.
    */
   server?: boolean;
+  /**
+   * Chamado a cada gesto da pessoa (cabeçalho, "Ordenar por", sentido, volta
+   * ao padrão, ordem pronta, "Tentar de novo"), antes de a ordem mudar; nunca
+   * ao abrir a tela nem quando a lista do servidor chega ou falha. A Cesta
+   * volta à primeira página: a página 3 de outra ordem é outra lista.
+   */
+  onGesture?: (next: SortState) => void;
 };
 
 /** O estado de ordenação de uma tabela ou lista, e os gestos que o mudam. */
@@ -111,6 +118,7 @@ export function useSort<T>(spec: SortSpec<T>, options: SortOptions): SortControl
   const pending = server && requested !== undefined && !sameSortState(state, stored);
 
   const apply = (next: SortState) => {
+    options.onGesture?.(next);
     captureReorder(id);
     if (server) {
       setFailedState(undefined);
@@ -172,11 +180,15 @@ export function withCount<T>(control: SortControl<T>, count: number): SortContro
 }
 
 /**
- * Grava a ordem de outra tabela, que não está na tela agora: o filtro guardado
- * do Rastreador que troca Ações por FIIs leva a ordem dele para a tabela nova.
+ * A mesma ordem lida pelos campos de uma das tabelas que a dividem: o "Ordenar
+ * por" único das seis janelas usa os campos de todas as faixas, e cada tabela
+ * lê a ordem pelos seus (os nomes das colunas dela, na legenda e no
+ * `aria-sort`). Campo que a tabela não tem a deixa no padrão. Os gestos são
+ * os do controle dividido.
  */
-export function rememberSort(id: string, state: SortState): void {
-  writeStoredSort(id, state);
+export function withSpec<T>(control: SortControl<T>, spec: SortSpec<T>): SortControl<T> {
+  const state = normalizeState(spec, control.state);
+  return { ...control, spec, state, order: effectiveOrder(spec, state) };
 }
 
 /** O que o `useServerSort` lê da consulta (o resultado do `useQuery`, com `placeholderData: keepPreviousData`). */
@@ -200,12 +212,38 @@ export function useServerSort<T>(sort: SortControl<T>, query: ServerSortQuery): 
   });
 }
 
+/**
+ * Ordem por unidade de código UTF-16, a mesma do `sort()` sem função. Aqui não
+ * cabe o `Intl.Collator` pt-BR: ele iguala "Ação" e "acao", e duas chaves
+ * diferentes empatadas deixariam a assinatura depender da ordem de entrada.
+ */
+function byCodeUnit(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** A assinatura do conjunto de chaves (sem ordem): muda quando entra ou sai uma linha. */
 function keySetOf(keys: readonly string[]): string {
-  return [...keys].sort().join("\u0001");
+  return [...keys].sort(byCodeUnit).join("\u0001");
 }
 
 type Kept = { order: string; keySet: string; waiting: readonly string[]; keys: readonly string[] };
+
+export type StableOrderOptions<T> = {
+  /**
+   * O valor do campo `by` desta linha ainda está a caminho (a consulta do
+   * prazo, as referências do dia). Só a linha assim marcada, e ainda sem o
+   * valor, faz a ordem se refazer quando ele chega. Sem isto, nenhuma espera:
+   * o teto que a pessoa acabou de dar a quem não tinha não move a linha.
+   */
+  isLoading?: (row: T, by: string) => boolean;
+  /**
+   * Como pôr as linhas na ordem (padrão: `sortRows`, a lista inteira de uma
+   * vez). A árvore da Composição passa `sortTree`: a ordem vale entre irmãos
+   * e cada filho vem logo depois do pai.
+   */
+  arrange?: (rows: readonly T[], spec: SortSpec<T>, state: SortState) => T[];
+};
 
 /**
  * As linhas na ordem, estável (§ 2.10 da spec). A ordem só é recalculada:
@@ -213,22 +251,31 @@ type Kept = { order: string; keySet: string; waiting: readonly string[]; keys: r
  * - quando entra ou sai uma linha (filtro, ativo novo, troca de carteira);
  * - ao abrir a tela;
  * - quando o valor do campo que ordena chega pela primeira vez a uma linha
- *   que estava sem ele (carregando).
+ *   que estava carregando (`options.isLoading`).
  *
- * Nos outros casos (preço ao vivo, variação do dia, edição na linha) a ordem
- * das chaves fica e só o conteúdo de cada linha muda: linha que foge do
- * ponteiro durante o pregão é erro de clique garantido. `rows` chega na ordem
- * padrão (é ela que desempata).
+ * Nos outros casos (preço ao vivo, variação do dia, edição na linha, inclusive
+ * a que dá valor a quem não tinha) a ordem das chaves fica e só o conteúdo de
+ * cada linha muda: linha que foge do ponteiro durante o pregão é erro de
+ * clique garantido. `rows` chega na ordem padrão (é ela que desempata).
  */
-export function useStableOrder<T>(rows: readonly T[], rowKey: (row: T) => string, spec: SortSpec<T>, state: SortState): T[] {
+export function useStableOrder<T>(
+  rows: readonly T[],
+  rowKey: (row: T) => string,
+  spec: SortSpec<T>,
+  state: SortState,
+  options: StableOrderOptions<T> = {},
+): T[] {
   const effective = effectiveOrder(spec, state);
   const order = effective ? `${effective.by}:${effective.dir}` : "";
   const field = effective ? fieldOf(spec, effective.by) : undefined;
   const keys = rows.map(rowKey);
   const keySet = keySetOf(keys);
-  const waiting = field ? rows.filter((row) => sortValue(field, row) === null).map(rowKey) : [];
+  const { isLoading } = options;
+  const waiting =
+    field && effective && isLoading ? rows.filter((row) => isLoading(row, effective.by) && sortValue(field, row) === null).map(rowKey) : [];
 
-  const compute = (): Kept => ({ order, keySet, waiting, keys: sortRows(rows, spec, state).map(rowKey) });
+  const arrange = options.arrange ?? sortRows;
+  const compute = (): Kept => ({ order, keySet, waiting, keys: arrange(rows, spec, state).map(rowKey) });
   const [kept, setKept] = useState<Kept>(compute);
 
   const nowWaiting = new Set(waiting);

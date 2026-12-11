@@ -131,7 +131,7 @@ export function AnswerHistory({ target, initial, onUndoBatch, onUndoEvent, busy,
       )}
       {data?.events.length === 0 && <p className="answer-history__empty">{NO_HISTORY}</p>}
       {groups.length > 0 && (
-        <ol ref={list} className={cx("answer-history__batches", refreshing && "is-refreshing")} aria-busy={refreshing || undefined}>
+        <ol ref={list} className="answer-history__batches sort-list" aria-busy={refreshing || undefined}>
           {groups.map((group) => (
             <Batch
               key={group.batchId}

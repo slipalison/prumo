@@ -5,15 +5,16 @@ import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
-import { orderKey, orderSentence, SORT_HEADERS_HINT, sortRows, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { direction } from "../../lib/story";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { ROLLING_HOW } from "./performanceHowTo";
 import { monthsTitle, rollingRange, rollingReading, rollingTitle } from "./performanceStory";
@@ -28,10 +29,12 @@ const YEAR_VIEW = "desempenho.ano-a-ano";
 /** Onde essa escolha fica guardada neste navegador. */
 export const YEAR_VIEW_KEY = VIEW_CHOICE_PREFIX + YEAR_VIEW;
 
-const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: "year", label: "Ano" },
-  { id: "accumulated", label: "Acumulado" },
-  { id: "rolling", label: "12 meses móveis" },
+// Os nomes levam "(visão)": "Ano" e "Acumulado" são também os cabeçalhos que ordenam a tabela, e
+// "12 meses móveis" é o termo do subtítulo. O botão do cabeçalho fica com o nome da coluna (§ 2.9).
+const MODES: ReadonlyArray<{ id: Mode; label: string; name: string }> = [
+  { id: "year", label: "Ano", name: "Ano (visão)" },
+  { id: "accumulated", label: "Acumulado", name: "Acumulado (visão)" },
+  { id: "rolling", label: "12 meses móveis", name: "12 meses móveis (visão)" },
 ];
 
 const TABLE_INFO =
@@ -189,6 +192,15 @@ function Cell({ value, digits }: Readonly<{ value: number | null | undefined; di
   return <td className={`is-${direction(value)}`}>{formatSignedPercent(value, digits)}</td>;
 }
 
+/** A legenda da tabela do ano a ano: o que cada célula mede e, com a comparação, o índice nas mesmas janelas. */
+function yearTableCaption(accumulated: boolean, compare: Compare): string {
+  const measured = accumulated
+    ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
+    : "Rentabilidade da carteira em cada mês e no ano";
+  const index = compare ? `, com o ${compare.label} nas mesmas janelas` : "";
+  return `${measured}${index}.`;
+}
+
 function YearTable({
   perf,
   mode,
@@ -212,26 +224,16 @@ function YearTable({
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
-          <caption className="sr-only">
-            {accumulated
-              ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
-              : "Rentabilidade da carteira em cada mês e no ano"}
-            {compare ? `, com o ${compare.label} nas mesmas janelas` : ""}
-            {sort.enabled && `. ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
-          </caption>
+          <SortCaption sort={sort}>{yearTableCaption(accumulated, compare)}</SortCaption>
           <thead>
             <tr>
-              <th scope="col" aria-sort={ariaSortFor(sort, "year")}>
-                <SortHeader sort={sort} by="year" label="Ano" markTerms={false} />
-              </th>
+              <SortTh sort={sort} by="year" label="Ano" />
               {MONTH_ABBR.map((m, i) => (
                 <th key={m} scope="col">
                   <abbr title={MONTH_NAMES[i]}>{m}</abbr>
                 </th>
               ))}
-              <th scope="col" aria-sort={ariaSortFor(sort, "total")}>
-                <SortHeader sort={sort} by="total" label={totalLabel} markTerms={false} />
-              </th>
+              <SortTh sort={sort} by="total" label={totalLabel} />
             </tr>
           </thead>
           <tbody ref={body}>

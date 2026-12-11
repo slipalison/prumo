@@ -1,12 +1,13 @@
 import { useRef } from "react";
 import type { StrategiesResponse, StrategyEntry, StrategyHeadline } from "../../api/strategyTypes";
 import { IconCheck } from "../../components/icons";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, SORT_HEADERS_HINT } from "../../lib/sort";
+import { orderKey } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, type SortControl } from "../../lib/useSort";
+import { type SortControl } from "../../lib/useSort";
 import {
   basketOutsideLine,
   deadlineLabel,
@@ -119,21 +120,14 @@ function ValueTimeRows({ data, sort }: Readonly<StripProps>) {
       </h3>
       <p className="vt__caption">{stripCaption(data, money)}</p>
       <table className={cx("vt-table", deadline && "vt-table--deadline")}>
-        <caption className="sr-only">
+        <SortCaption sort={sorted}>
           Valor e Tempo de cada caminho
-          {sorted && ` ${orderSentence(sorted.spec, sorted.state)} ${SORT_HEADERS_HINT}`}
-        </caption>
+        </SortCaption>
         <thead>
           <tr>
-            <th scope="col" aria-sort={ariaSortFor(sorted, "path")}>
-              {sorted ? <SortHeader sort={sorted} by="path" label="Caminho" markTerms={false} /> : "Caminho"}
-            </th>
-            <th scope="col" className="is-end" aria-sort={ariaSortFor(sorted, "capital")}>
-              {sorted ? <SortHeader sort={sorted} by="capital" label={valueLabel(data)} markTerms={false} align="end" /> : valueLabel(data)}
-            </th>
-            <th scope="col" className="is-end" aria-sort={ariaSortFor(sorted, "time")}>
-              {sorted ? <SortHeader sort={sorted} by="time" label={timeLabel(data)} markTerms={false} align="end" /> : timeLabel(data)}
-            </th>
+            <SortTh sort={sorted} by="path" label="Caminho" />
+            <SortTh sort={sorted} by="capital" label={valueLabel(data)} align="end" />
+            <SortTh sort={sorted} by="time" label={timeLabel(data)} align="end" />
             {deadline && (
               <th scope="col" className="is-end">
                 {deadline}

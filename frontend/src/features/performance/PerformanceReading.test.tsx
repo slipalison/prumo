@@ -135,9 +135,9 @@ describe("Desempenho: como ler a contribuição e os 12 meses móveis", () => {
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
     // Na tabela (Ano), nada de "como ler": é consulta, e o título já conta os meses.
     expect(panel.querySelector(".how-to-read")).toBeNull();
-    await user.click(within(panel).getByRole("button", { name: "12 meses móveis" }));
+    await user.click(within(panel).getByRole("button", { name: "12 meses móveis (visão)" }));
     expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}desempenho.ano-a-ano`)).toBe("rolling");
-    // O seletor e o termo têm o mesmo texto: o termo é a marca do subtítulo.
+    // O seletor e o termo têm o mesmo texto à vista; o nome do seletor leva "(visão)", e o termo é a marca do subtítulo.
     const marks = within(panel).getAllByRole("button", { name: "12 meses móveis" }).filter((button) => button.classList.contains("term"));
     expect(marks).toHaveLength(1);
     await user.click(marks[0] as HTMLElement);

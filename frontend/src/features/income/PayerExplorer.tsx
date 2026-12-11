@@ -6,7 +6,8 @@ import { Panel } from "../../components/Layout";
 import { ViewSwap } from "../../components/Reveal";
 import { Segmented } from "../../components/Segmented";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { cx } from "../../lib/cx";
@@ -14,9 +15,9 @@ import { formatPercent } from "../../lib/format";
 import { OTHERS_KEY, payerSlices, type PayerSlice } from "../../lib/income";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { yieldText } from "../../lib/yieldOnCost";
 import { FilterChip } from "./FilterChip";
@@ -59,6 +60,13 @@ const PAYERS_SORT: SortSpec<PayerSlice> = {
   ],
 };
 
+/** Os nomes da tabela, na legenda e na região com rolagem; dentro de "Outros", com o nome do grupo. */
+function tableNames(group: PayerSlice | null): { caption: string; scroll: string } {
+  if (!group) return { caption: "Quem pagou nos últimos 12 meses", scroll: "Quem pagou, lista com rolagem" };
+  const inside = `Quem pagou dentro de ${group.label}`;
+  return { caption: inside, scroll: `${inside}, lista com rolagem` };
+}
+
 /**
  * "Quem pagou": a tabela dos 12 meses para explorar, com o título que diz a
  * concentração (o maior pagador e a parte dele). Duas visões do mesmo dado, no
@@ -98,6 +106,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
   const sorted = [...sortRows(rows.filter((s) => s.key !== OTHERS_KEY), PAYERS_SORT, sort.state), ...rows.filter((s) => s.key === OTHERS_KEY)];
   useReorderGlide(body, sort.enabled ? PAYERS_SORT.id : "", `${orderKey(sort.state)}#${sorted.map((s) => s.key).join(",")}`);
   const viewTotal = group ? group.total : total;
+  const names = tableNames(group);
   const selectedSlice = selected ? (slices.concat(others?.members ?? []).find((s) => s.key === selected) ?? null) : null;
 
   // O arco ou a linha da tela (e não de outra): o que o ponteiro toca vale mais que o filtro.
@@ -201,37 +210,26 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
           <ScrollRegion
             scrollRef={scroller}
             className="payers__scroll"
-            label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}
+            label={names.scroll}
           >
             <table className="payers__table">
-              <caption className="sr-only">
-                {group ? `Quem pagou dentro de ${group.label}` : "Quem pagou nos últimos 12 meses"}
-                {sort.enabled && ` ${orderSentence(PAYERS_SORT, sort.state)} ${SORT_HEADERS_HINT}`}
-              </caption>
+              <SortCaption sort={sort}>{names.caption}</SortCaption>
               <thead>
                 <tr>
-                  <th scope="col" aria-sort={ariaSortFor(sort, "label")}>
-                    <SortHeader sort={sort} by="label" label="Pagador" markTerms={false} />
-                  </th>
-                  <th scope="col" className="is-end" aria-sort={ariaSortFor(sort, "total")}>
-                    <SortHeader sort={sort} by="total" label="Recebido" markTerms={false} align="end" />
-                  </th>
-                  <th scope="col" className="payers__share-head" aria-sort={ariaSortFor(sort, "percent")}>
-                    <SortHeader sort={sort} by="percent" label="% da renda" markTerms={false} />
-                  </th>
-                  <th scope="col" className="is-end" aria-sort={ariaSortFor(sort, "yoc")}>
-                    <SortHeader
-                      sort={sort}
-                      by="yoc"
-                      label="Yield on cost"
-                      align="end"
-                      name={
-                        <Term id="yoc" align="end">
-                          Yield on cost
-                        </Term>
-                      }
-                    />
-                  </th>
+                  <SortTh sort={sort} by="label" label="Pagador" />
+                  <SortTh sort={sort} by="total" label="Recebido" align="end" />
+                  <SortTh sort={sort} by="percent" label="% da renda" className="payers__share-head" />
+                  <SortTh
+                    sort={sort}
+                    by="yoc"
+                    label="Yield on cost"
+                    align="end"
+                    name={
+                      <Term id="yoc" align="end">
+                        Yield on cost
+                      </Term>
+                    }
+                  />
                 </tr>
               </thead>
               <tbody ref={body}>

@@ -64,6 +64,8 @@ export function parseStoredSort(raw: string | null): SortOrder | null | "corrupt
 /** Grava a ordem escolhida; `null` (a ordem padrão) apaga a chave. */
 export function writeStoredSort(id: string, state: SortState): void {
   writeRaw(storageKey(id), state ? JSON.stringify({ by: state.by, dir: state.dir }) : null);
+  // A escolha antiga sai junto: sem a chave nova (a ordem padrão), ela voltaria a valer na leitura.
+  forgetLegacy(id);
   notify(id);
 }
 
@@ -104,6 +106,12 @@ function removeLegacy(key: string): void {
   }
 }
 
+/** Apaga a escolha antiga da tabela, se ela tinha uma. */
+function forgetLegacy(id: string): void {
+  const legacy = LEGACY[id];
+  if (legacy) removeLegacy(VIEW_CHOICE_PREFIX + legacy.key);
+}
+
 /**
  * A escolha antiga já traduzida, só lendo (nada é gravado): é o que a tabela
  * mostra no primeiro quadro, antes de `prepareStoredSort` gravar a chave nova
@@ -118,21 +126,19 @@ export function legacySortFor(id: string): string | null {
 }
 
 /**
- * O que roda uma vez, no efeito de montagem da tabela: traduz a escolha antiga e apaga a
- * chave corrompida (JSON inválido ou sentido desconhecido). Uma chave válida
- * com campo que não existe agora fica (a coluna pode só estar ausente nesta
+ * O que roda uma vez, no efeito de montagem da tabela: traduz a escolha antiga
+ * (e a apaga, mesmo quando a chave nova já existe e vence) e apaga a chave
+ * corrompida (JSON inválido ou sentido desconhecido). Uma chave válida com
+ * campo que não existe agora fica (a coluna pode só estar ausente nesta
  * visita); quem decide isso é o `useSort`, que conhece os campos.
  */
 export function prepareStoredSort(id: string): void {
   const legacy = LEGACY[id];
-  if (legacy && readRawSort(id) === null) {
-    const oldKey = VIEW_CHOICE_PREFIX + legacy.key;
-    const old = readLegacy(oldKey);
-    if (old !== null) {
-      const translated = legacy.values[old] ?? null;
-      if (translated) writeRaw(storageKey(id), JSON.stringify(translated));
-      removeLegacy(oldKey);
-    }
+  if (legacy) {
+    const old = readLegacy(VIEW_CHOICE_PREFIX + legacy.key);
+    const translated = old === null ? null : (legacy.values[old] ?? null);
+    if (translated && readRawSort(id) === null) writeRaw(storageKey(id), JSON.stringify(translated));
+    forgetLegacy(id);
   }
   if (parseStoredSort(readRawSort(id)) === "corrupt") writeRaw(storageKey(id), null);
 }

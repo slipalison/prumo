@@ -86,7 +86,7 @@ export function UpcomingList({
     );
   }
   return (
-    <ol ref={list} className={cx("income-list", busy && "is-refreshing")} aria-busy={busy || undefined}>
+    <ol ref={list} className="income-list sort-list" aria-busy={busy || undefined}>
       {events.map((event, index) => (
         <motion.li key={event.id} data-key={event.id} className="income-row" {...listItem(index)}>
           <span className="income-row__date">{isoDay(event.pay_date)}</span>
@@ -153,7 +153,7 @@ export function EventList({
     });
 
   return (
-    <ul ref={list} className={cx("income-list", busy && "is-refreshing")} aria-busy={busy || undefined}>
+    <ul ref={list} className="income-list sort-list" aria-busy={busy || undefined}>
       {events.map((event, index) => {
         const asking = confirming === event.id;
         return (

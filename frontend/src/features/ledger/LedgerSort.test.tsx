@@ -10,7 +10,7 @@ import { getDb, server } from "../../test/server";
  * Dados FICTÍCIOS do livro de teste.
  */
 
-const KEY = "prumo.sort.v1.ativo.lancamentos";
+const STORAGE_ID = "prumo.sort.v1.ativo.lancamentos";
 
 async function openKnri() {
   const paths: URL[] = [];
@@ -43,15 +43,15 @@ describe("Lançamentos: ordenar", () => {
 
     await user.click(within(ledger).getByRole("button", { name: /^Sentido:/ }));
     expect(dates(ledger)).toEqual(["03/03/2025", "10/02/2026"]);
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"trade_date","dir":"asc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"trade_date","dir":"asc"}');
     await user.click(within(ledger).getByRole("button", { name: /^Sentido:/ }));
     expect(dates(ledger)).toEqual(["10/02/2026", "03/03/2025"]);
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
 
     await user.selectOptions(select, "Quantidade");
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"quantity","dir":"desc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"quantity","dir":"desc"}');
     await user.selectOptions(select, "Data (padrão)");
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
 
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.every((url) => !url.searchParams.has("sort") && !url.searchParams.has("direction"))).toBe(true);
