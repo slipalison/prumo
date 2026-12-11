@@ -22,6 +22,7 @@ use super::fundamentals::{AssetFundamentals, Figure};
 use super::income::estimate::shares_after;
 use super::income_auto::{parse_ticker, StockAnnouncement};
 use super::returns::{AssetReturn, Benchmark, Gap, Measure, ReturnPeriod, BENCHMARK_UNAVAILABLE};
+use super::sorting::OrderError;
 
 /// O tamanho de uma linha da COTAHIST (sem a quebra).
 pub const LINE: usize = 245;
@@ -857,8 +858,10 @@ pub struct Range {
     pub max: Option<Decimal>,
 }
 
-/// Por onde ordenar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Por onde ordenar. Sai como o nome do campo ou do indicador; entra pelo
+/// mesmo nome, e o nome desconhecido é recusado com o texto das outras rotas
+/// que ordenam ("Valor desconhecido em sort: X."), não com o do serde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum SortKey {
     Field(SortField),
@@ -878,7 +881,34 @@ pub enum SortField {
     Criteria,
 }
 
+impl SortField {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "symbol" => Some(SortField::Symbol),
+            "name" => Some(SortField::Name),
+            "sector" => Some(SortField::Sector),
+            "segment" => Some(SortField::Segment),
+            "criteria" => Some(SortField::Criteria),
+            _ => None,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SortKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        SortKey::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(OrderError::UnknownKey(text).to_string()))
+    }
+}
+
 impl SortKey {
+    pub fn parse(value: &str) -> Option<Self> {
+        SortField::parse(value)
+            .map(SortKey::Field)
+            .or_else(|| Indicator::parse(value).map(SortKey::Indicator))
+    }
+
     /// A primeira direção do tipo da chave, quando o pedido HTTP não diz o
     /// sentido (`docs/api.md`, "Ordenar no servidor"): indicador e "Seus
     /// critérios" são números (maior primeiro); ticker, nome, setor e
@@ -902,12 +932,27 @@ impl SortKey {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     #[default]
     Asc,
     Desc,
+}
+
+/// `asc` ou `desc`; o resto é recusado com o texto das outras rotas que
+/// ordenam ("Valor desconhecido em direction: X.").
+impl<'de> Deserialize<'de> for Direction {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        match text.as_str() {
+            "asc" => Ok(Direction::Asc),
+            "desc" => Ok(Direction::Desc),
+            _ => Err(serde::de::Error::custom(
+                OrderError::UnknownDirection(text).to_string(),
+            )),
+        }
+    }
 }
 
 /// Os critérios da pessoa no rastreador. Nada aqui é "o melhor": são faixas,
@@ -1864,6 +1909,42 @@ mod tests {
             assert_eq!(row.gaps[&indicator], "history_pending");
             assert_eq!(row.value(indicator), None);
         }
+    }
+
+    #[test]
+    fn every_sort_key_round_trips_by_its_name() {
+        let fields = [
+            ("symbol", SortField::Symbol),
+            ("name", SortField::Name),
+            ("sector", SortField::Sector),
+            ("segment", SortField::Segment),
+            ("criteria", SortField::Criteria),
+        ]
+        .map(|(name, field)| (name, SortKey::Field(field)));
+        let indicators = Indicator::ALL.map(|i| (i.column(), SortKey::Indicator(i)));
+        for (name, key) in fields.into_iter().chain(indicators) {
+            let json = serde_json::to_value(key).unwrap();
+            assert_eq!(json, serde_json::json!(name), "{key:?}");
+            let back: SortKey = serde_json::from_value(json).unwrap();
+            assert_eq!(back, key);
+        }
+    }
+
+    #[test]
+    fn unknown_sort_and_direction_are_refused_with_the_shared_text() {
+        let sort = serde_json::from_value::<Criteria>(
+            serde_json::json!({"universe": "stocks", "sort": "nope"}),
+        )
+        .unwrap_err();
+        assert_eq!(sort.to_string(), "Valor desconhecido em sort: nope.");
+        let direction = serde_json::from_value::<Criteria>(
+            serde_json::json!({"universe": "stocks", "sort": "roe", "direction": "sideways"}),
+        )
+        .unwrap_err();
+        assert_eq!(
+            direction.to_string(),
+            "Valor desconhecido em direction: sideways."
+        );
     }
 
     #[test]
