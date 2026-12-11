@@ -12,12 +12,26 @@ export type NewsItem = {
   symbols: string[];
 };
 
+/** Quantas manchetes da janela citam um ticker. */
+export type NewsSymbolCount = { symbol: string; count: number };
+
+/** As chaves de ordem de `GET /news`: o servidor ordena depois de juntar a mesma notícia, e corta depois. */
+export const NEWS_SORT_KEYS = ["published_at", "title", "outlet"] as const;
+export type NewsSortKey = (typeof NEWS_SORT_KEYS)[number];
+
+/** A ordem pedida ao servidor: sempre os dois, inclusive na ordem padrão. */
+export type NewsOrder = { sort: NewsSortKey; direction: "asc" | "desc" };
+
 export type News = {
   /** Quantos dias para trás a resposta olha. */
   days: number;
   /** A busca mais velha entre os tickers; `null` se a fonte nunca foi conferida. */
   updated: string | null;
   items: NewsItem[];
+  /** Quantas manchetes há na janela, antes do corte (o título do painel sai daqui, não do que veio). */
+  total: number;
+  /** Quantas manchetes por ticker, na janela inteira, antes do corte. */
+  by_symbol: NewsSymbolCount[];
 };
 
 /** O que a conta do número mágico de um FII precisa do servidor. */

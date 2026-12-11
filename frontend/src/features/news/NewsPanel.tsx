@@ -1,14 +1,18 @@
 import { useId, useMemo, useState } from "react";
-import { useNews } from "../../api/news";
+import { useSortedNews } from "../../api/news";
 import { errorMessage } from "../../api/client";
 import type { Portfolio } from "../../api/types";
 import { GlassCard } from "../../components/GlassCard";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { formatDateTime } from "../../lib/format";
+import { effectiveOrder } from "../../lib/sort";
+import { useServerSort, useSort, withCount } from "../../lib/useSort";
 import { NewsList } from "./NewsList";
-import { newsAnswer } from "./newsStory";
+import { NEWS_SORT, newsOrder, newsSubtitle } from "./newsSort";
+import { newsHeadline } from "./newsStory";
 import "./news.css";
 
 /** Os tickers da B3 da carteira, sem repetir, em ordem. */
@@ -18,18 +22,30 @@ function heldSymbols(portfolio: Portfolio): string[] {
 }
 
 /**
- * O painel de Agenda › Notícias dos seus ativos: as manchetes dos ativos da carteira (da B3), da
- * mais nova para a mais velha, com o filtro por ativo. O título é a conclusão
- * (quantas, e qual ativo aparece mais).
+ * O painel de Agenda › Notícias dos seus ativos: as manchetes dos ativos da
+ * carteira (da B3), da mais nova para a mais velha ou na ordem escolhida (o
+ * servidor ordena antes de cortar nas 100), com o filtro por ativo. O título é
+ * a conclusão (quantas, e qual ativo aparece mais), contada na janela inteira:
+ * não muda com a ordem.
  */
 export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const selectId = useId();
   const [symbol, setSymbol] = useState<string | null>(null);
   const symbols = useMemo(() => heldSymbols(portfolio), [portfolio]);
-  const news = useNews(symbol);
+  const requested = useSort(NEWS_SORT, { count: 0, server: true });
+  const news = useSortedNews(symbol, newsOrder(requested.state));
+  useServerSort(requested, news);
+  // A ordem que falha não tira a lista da tela: no quadro da falha, antes de a ordem voltar, fica a última que chegou.
+  const [last, setLast] = useState(news.data);
+  if (news.data && news.data !== last) setLast(news.data);
+  const data = news.data ?? (requested.pending ? last : undefined);
+  // O "Ordenar por" conta as manchetes sem o filtro de ativo, para não piscar enquanto a pessoa filtra.
+  const [count, setCount] = useState(0);
+  if (symbol === null && news.data && !news.isPlaceholderData && news.data.items.length !== count) setCount(news.data.items.length);
+  const sort = withCount(requested, count);
 
-  if (news.isPending) return <Skeleton height={240} radius={22} />;
-  if (news.isError) {
+  if (!data && news.isPending) return <Skeleton height={240} radius={22} />;
+  if (!data) {
     return (
       <GlassCard as="section" className="state-card" role="alert">
         <h2 className="state-card__title">Não consegui carregar as notícias</h2>
@@ -38,11 +54,12 @@ export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
       </GlassCard>
     );
   }
-  const { items, days, updated } = news.data;
+  const { items, days, updated } = data;
+  const order = effectiveOrder(NEWS_SORT, requested.displayed) ?? NEWS_SORT.defaultIs;
   return (
     <Panel
-      title={newsAnswer(items, days, symbol)}
-      subtitle="Manchetes dos ativos da B3 na carteira, da mais nova para a mais velha"
+      title={newsHeadline(data.total, data.by_symbol, days, symbol)}
+      subtitle={order ? newsSubtitle(order, items.length, data.total, symbol) : undefined}
       info={
         <>
           Só o título, o veículo, a data e o link de cada matéria, do feed público de busca do Google Notícias; o texto fica
@@ -53,7 +70,6 @@ export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
       }
       infoLabel="De onde vêm as notícias"
       className="news-panel"
-      aria-busy={news.isPlaceholderData}
     >
       <div className="news-panel__filter">
         <div className="field">
@@ -69,6 +85,7 @@ export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
             ))}
           </select>
         </div>
+        <SortBar sort={sort} />
       </div>
       {items.length === 0 ? (
         <p className="field__hint">
@@ -85,7 +102,7 @@ export function NewsPanel({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
           )}
         </p>
       ) : (
-        <NewsList items={items} showSymbols={symbol === null} />
+        <NewsList items={items} showSymbols={symbol === null} sort={sort} busy={news.isPlaceholderData} />
       )}
     </Panel>
   );
