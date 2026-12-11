@@ -51,7 +51,9 @@ fn benchmarks(query: &PeriodQuery) -> ApiResult<Vec<IndexCode>> {
     };
     let mut codes: Vec<IndexCode> = Vec::new();
     for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let code = IndexCode::parse(item).ok_or_else(|| {
+        // Os índices só do Rastreador (SMLL, IDIV, IBrX 100) ficam fora do
+        // Desempenho nesta entrega (decisão de 11/12/2026).
+        let code = IndexCode::parse(item).filter(|c| !c.screener_only()).ok_or_else(|| {
             ApiError::validation(format!(
                 "Indice desconhecido: {item}. Use cdi, selic, ipca, ibov, ifix, sp500_brl ou btc_brl."
             ))

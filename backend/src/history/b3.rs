@@ -1,5 +1,5 @@
-//! Fechamento diário de um índice da B3 (o IFIX) pelas estatísticas
-//! históricas públicas do site da B3, sem login nem chave:
+//! Fechamento diário de um índice da B3 (IFIX, SMLL, IDIV e IBrX 100) pelas
+//! estatísticas históricas públicas do site da B3, sem login nem chave:
 //! `GET /indexStatisticsProxy/IndexCall/GetPortfolioDay/{base64}`, com o JSON
 //! `{"index":"IFIX","language":"pt-br","year":"2025"}` em base64 no caminho.
 //! É o que a página "Estatísticas históricas" de cada índice
@@ -18,6 +18,9 @@
 //! - o pregão em andamento não aparece: o dia entra depois do fechamento (às
 //!   14h de 27/11/2026 o último dia era 26/11; o Ibovespa da mesma tabela bate
 //!   com o fechamento do Yahoo).
+//!
+//! O SMLL, o IDIV e o IBrX 100 (`IBXX`) respondem no mesmo formato (medido em
+//! 11/12/2026: ~9 KB por ano, o último dia era 10/12/2026).
 //!
 //! A busca é gentil: um ano por vez, com uma pausa entre eles, e só os anos
 //! da janela pedida (a tarefa diária pede do dia seguinte ao último guardado,
@@ -49,6 +52,25 @@ pub struct B3Index {
 pub const IFIX: B3Index = B3Index {
     code: "IFIX",
     first_year: 2010,
+};
+
+/// O SMLL (Small Cap): a tabela da B3 começa em 31/08/2005 (conferido em
+/// 11/12/2026).
+pub const SMLL: B3Index = B3Index {
+    code: "SMLL",
+    first_year: 2005,
+};
+
+/// O IDIV (Dividendos): base de 1.000 pontos em 29/12/2005.
+pub const IDIV: B3Index = B3Index {
+    code: "IDIV",
+    first_year: 2005,
+};
+
+/// O IBrX 100: a tabela da B3 tem dado desde 1995 (conferido em 11/12/2026).
+pub const IBXX: B3Index = B3Index {
+    code: "IBXX",
+    first_year: 1995,
 };
 
 pub struct B3Indexes {
@@ -186,10 +208,16 @@ mod tests {
             query(IFIX, 2025),
             "eyJpbmRleCI6IklGSVgiLCJsYW5ndWFnZSI6InB0LWJyIiwieWVhciI6IjIwMjUifQ=="
         );
-        // Nenhum ano tem `/` ou `+` no caminho.
-        for year in 2000..2200 {
-            let q = query(IFIX, year);
-            assert!(!q.contains('/') && !q.contains('+'), "{year}: {q}");
+        assert_eq!(
+            query(IBXX, 2026),
+            "eyJpbmRleCI6IklCWFgiLCJsYW5ndWFnZSI6InB0LWJyIiwieWVhciI6IjIwMjYifQ=="
+        );
+        // Nenhum ano tem `/` ou `+` no caminho, com nenhum dos índices.
+        for index in [IFIX, SMLL, IDIV, IBXX] {
+            for year in 1990..2200 {
+                let q = query(index, year);
+                assert!(!q.contains('/') && !q.contains('+'), "{year}: {q}");
+            }
         }
     }
 

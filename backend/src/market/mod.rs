@@ -15,6 +15,9 @@
 //! 3. **A tabela.** Refeita quando chega pregão novo, quando um emissor foi
 //!    lido, ou a cada 6 horas (os balanços da CVM mudam sem aviso), em lotes de
 //!    50 papéis (os fundamentos de cada lote são lidos do banco e soltos).
+//!    Antes de refazer, os índices de referência do retorno no período
+//!    ([`RETURN_INDEXES`]) e o CDI são completados até o pregão da tabela
+//!    (com as fontes de cotação ligadas; [`crate::index_sync`]).
 //!
 //! A renda por cota do universo (`market_income`) é de outra tarefa
 //! ([`income::IncomeTask`]), que refaz quando o dado que ela lê muda.
@@ -43,6 +46,8 @@ use crate::domain::sector::SectorSource;
 use crate::domain::tax::calendar::is_trading_day;
 use crate::domain::tax_book::TaxInstrument;
 use crate::fundamentals::FundamentalsService;
+use crate::history::{HistoryProvider, IndexCode};
+use crate::index_sync::{self, Revise, Want};
 use crate::store::market::{IssuerState, ScreenRun, SessionState, UniverseQuote};
 use crate::store::{Asset, Store, StoreError};
 
@@ -72,6 +77,19 @@ pub const ETF_CLAIM_FOR: time::Duration = time::Duration::hours(6);
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Papéis por lote no refazer da tabela.
 const BATCH: usize = 50;
+/// Quantos dias de calendário de história o retorno no período precisa: os
+/// 12 meses, os 10 pregões de folga antes da data-base e um mês a mais para
+/// saber se o papel já negociava antes dela (docs/mercado.md).
+pub const HISTORY_DAYS: i64 = 420;
+/// Os índices de referência do retorno no período do Rastreador, e o CDI.
+pub const RETURN_INDEXES: [IndexCode; 6] = [
+    IndexCode::Ibov,
+    IndexCode::Ifix,
+    IndexCode::Smll,
+    IndexCode::Idiv,
+    IndexCode::Ibxx,
+    IndexCode::Cdi,
+];
 
 fn brazil(now: OffsetDateTime) -> OffsetDateTime {
     UtcOffset::from_hms(-3, 0, 0).map_or(now, |offset| now.to_offset(offset))
@@ -85,6 +103,39 @@ fn trading_day(date: Date) -> bool {
             time::Weekday::Saturday | time::Weekday::Sunday
         )
     })
+}
+
+/// O pregão anterior a `date` pelo calendário.
+fn previous_session(date: Date) -> Date {
+    let mut day = date;
+    for _ in 0..10 {
+        day = day.previous_day().unwrap_or(day);
+        if trading_day(day) {
+            break;
+        }
+    }
+    day
+}
+
+/// O que o refazer da tabela quer dos índices: os últimos [`HISTORY_DAYS`]
+/// dias até o pregão `latest` da tabela; o CDI, até o pregão anterior (a taxa
+/// de um dia rende até o pregão seguinte e sai no dia seguinte). Nada depois
+/// disso: a tabela não usa, e o pedido de um dia que a fonte ainda não
+/// publicou se repetiria a cada rodada.
+pub fn index_wants(latest: Date, today: Date) -> Vec<Want> {
+    RETURN_INDEXES
+        .into_iter()
+        .map(|code| Want {
+            code,
+            start: today - time::Duration::days(HISTORY_DAYS),
+            floor: true,
+            to: if code == IndexCode::Cdi {
+                previous_session(latest)
+            } else {
+                latest
+            },
+        })
+        .collect()
 }
 
 /// Se o pregão `date` precisa ser lido agora.
@@ -220,6 +271,7 @@ pub struct MarketService {
     sessions: Option<Arc<dyn SessionSource>>,
     issuers: Option<Arc<dyn IssuerSource>>,
     fundamentals: Option<Arc<FundamentalsService>>,
+    history: Option<Arc<dyn HistoryProvider>>,
     pause: Duration,
 }
 
@@ -234,8 +286,16 @@ impl MarketService {
             sessions: Some(sessions),
             issuers: Some(issuers),
             fundamentals: None,
+            history: None,
             pause: PAUSE,
         }
+    }
+
+    /// A fonte dos índices de referência (com `QUOTES_ENABLED`): o refazer da
+    /// tabela completa os índices do retorno no período antes de montar.
+    pub fn with_history(mut self, history: Arc<dyn HistoryProvider>) -> Self {
+        self.history = Some(history);
+        self
     }
 
     /// Avisa os fundamentos quando uma companhia nova do universo ganha código
@@ -520,6 +580,7 @@ impl MarketService {
             self.store.release_market_screen().await?;
             return Ok(None);
         }
+        self.sync_indexes(latest, now).await;
         let rows = match self.build_screen(&sessions, now).await {
             Ok(rows) => rows,
             Err(error) => {
@@ -531,6 +592,20 @@ impl MarketService {
             .replace_market_screen(&rows, Some(latest), now)
             .await?;
         Ok(Some(rows.len()))
+    }
+
+    /// Completa os índices de referência até o pregão `latest` ([`index_wants`]).
+    /// Falha vai ao log: a tabela sai com o que estiver guardado.
+    async fn sync_indexes(&self, latest: Date, now: OffsetDateTime) {
+        let Some(history) = &self.history else {
+            return;
+        };
+        let wants = index_wants(latest, brazil(now).date());
+        if let Err(error) =
+            index_sync::sync(&self.store, history.as_ref(), &wants, now, Revise::No).await
+        {
+            tracing::error!(error = %error, "indices do rastreador nao gravados");
+        }
     }
 
     /// Monta as linhas a partir do que está guardado (nada vai à rede).
@@ -774,6 +849,29 @@ mod tests {
             ]
         );
         assert_eq!(issuers_due(&universe, &states, now, 1).len(), 1);
+    }
+
+    #[test]
+    fn the_indexes_are_wanted_up_to_the_session_of_the_screen() {
+        // Segunda, 30/11/2026: o CDI até sexta, 27/11; os índices até a
+        // segunda; todos desde 420 dias antes de hoje.
+        let wants = index_wants(date!(2026 - 11 - 30), date!(2026 - 12 - 01));
+        assert_eq!(wants.len(), 6);
+        for want in &wants {
+            assert_eq!(want.start, date!(2025 - 10 - 07), "{want:?}");
+            assert!(want.floor);
+            let to = if want.code == IndexCode::Cdi {
+                date!(2026 - 11 - 27)
+            } else {
+                date!(2026 - 11 - 30)
+            };
+            assert_eq!(want.to, to, "{want:?}");
+        }
+        // Depois de um feriado (20/11/2026, sexta), o anterior é a quinta.
+        assert_eq!(
+            previous_session(date!(2026 - 11 - 23)),
+            date!(2026 - 11 - 19)
+        );
     }
 
     #[test]

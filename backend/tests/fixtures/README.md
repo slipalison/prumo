@@ -49,3 +49,12 @@ em **27/11/2026** às 14h de Brasília (sem login nem chave; é a tabela da pág
 - `b3_ifix_2010.json`: o primeiro ano, só com a base de 1.000 pontos em
   30/12/2010.
 - `b3_ifix_empty.json`: um ano antes do índice existir (1999).
+
+# Amostras do SMLL, do IDIV e do IBrX 100 (estatísticas históricas da B3)
+
+O mesmo endereço do IFIX, com `"index":"SMLL"`, `"IDIV"` e `"IBXX"` (o código
+do IBrX 100 nessa tabela) e `"year":"2026"`, gravadas em **11/12/2026** de
+manhã: o último dia é 10/12/2026. Dado público de índice, nenhum de carteira.
+
+- `b3_smll_2026.json`, `b3_idiv_2026.json`, `b3_ibxx_2026.json`: 235 pregões
+  cada, de 02/01 a 10/12/2026.
