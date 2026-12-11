@@ -13,6 +13,7 @@ import {
   ceilingWord,
   changeHref,
   changeLine,
+  changeSubject,
   isInForce,
   isRecent,
   noticeRows,
@@ -265,5 +266,84 @@ describe("o que ainda vale, o recente e o rastro do teto", () => {
       ["a", null],
       ["f", "Desfeito: FORT3 saiu dos seus seguidos."],
     ]);
+  });
+});
+
+describe("as mudanças de carteira, de metas e do livro", () => {
+  const RESERVE = { id: "33333333-3333-4333-8333-333333333333", name: "Reserva" };
+  const book = { id: "44444444-4444-4444-8444-444444444444", kind: "buy" as const, trade_date: "2026-12-01", quantity: "10", unit_price: "20", fees: "0", currency: "BRL", fx_rate: null, name: "Fort Ficticia" };
+  const at = (action: AssistantChange["action"], overrides: Partial<AssistantChange> = {}) =>
+    assistantChange({ action, portfolio: RETIREMENT, ...overrides });
+  const portfolio = (action: AssistantChange["action"], overrides: Partial<AssistantChange> = {}) =>
+    at(action, { market: null, symbol: null, asset_class: null, ...overrides });
+
+  it("a carteira criada e editada: a carteira no cabeçalho, o que mudou na frase", () => {
+    const created = portfolio("create_portfolio", { portfolio: RESERVE, after: { name: "Reserva", taxpayer_id: null } });
+    expect(changeSubject(created)).toBe("Reserva");
+    expect(changeLine(created, money)).toEqual({ text: "Carteira criada, sem titular no IR.", strong: null });
+    expect(changeHref(created)).toBe("#/carteira/gerenciar");
+    // Desfeita, a carteira some; o nome vem do que o assistente criou.
+    expect(changeSubject({ ...created, portfolio: null })).toBe("Reserva");
+    const edited = portfolio("update_portfolio", { portfolio: RESERVE, before: { name: "Caixa", archived: false }, after: { name: "Reserva", archived: true } });
+    expect(changeLine(edited, money).text).toBe("Carteira editada: nome Caixa → Reserva; arquivada.");
+    expect(undoResultText({ undone: true, reason: null, change: edited }, money)).toBe("Desfeito: a carteira Reserva voltou a como estava.");
+    expect(blockedText({ ...edited, can_undo: false, blocked: "changed_later" })?.text).toBe("Não dá para desfazer: a carteira já mudou depois, e o de agora fica.");
+    const records = blockedText({ ...created, can_undo: false, blocked: "has_records" });
+    expect(records?.text).toContain("já tem registros");
+    expect(records?.link).toEqual({ label: "Abrir Gerenciar carteiras", href: "#/carteira/gerenciar" });
+  });
+
+  it("as metas por classe: o antes → depois, em percentual", () => {
+    const targets = portfolio("set_class_targets", { before: { br_stocks: 100, fixed_income: 0 }, after: { br_stocks: 60, fixed_income: 40 } });
+    const line = changeLine(targets, money);
+    expect(line.text).toBe("Metas por classe na carteira Aposentadoria: Ações Nacionais 100% → ");
+    expect(line.strong).toBe("Ações Nacionais 60% · Renda Fixa 40%");
+    expect(changeHref(targets)).toBe("#/ajustes/metas");
+    expect(changeLine({ ...targets, after: {} }, money).strong).toBe("sem metas");
+  });
+
+  it("os lançamentos: o tipo, a quantidade, o preço e o dia, com o olho fechado escondendo os números", () => {
+    const added = at("add_transaction", { after: book });
+    expect(plain(changeLine(added, money).text)).toBe("Lançamento na carteira Aposentadoria: Compra · 10 ações a R$ 20,00 · 01/12/2026.");
+    expect(changeLine(added, hidden).text).toBe("Lançamento na carteira Aposentadoria: Compra · •• ações a R$ •••• · 01/12/2026.");
+    expect(changeHref(added)).toBe("#/carteira?ativo=FORT3");
+    const edited = at("update_transaction", { before: book, after: { ...book, quantity: "12" } });
+    const line = changeLine(edited, money);
+    expect(plain(line.text)).toBe("Lançamento editado na carteira Aposentadoria: Compra · 10 ações a R$ 20,00 · 01/12/2026 → ");
+    expect(plain(line.strong ?? "")).toBe("Compra · 12 ações a R$ 20,00 · 01/12/2026");
+    const deleted = at("delete_transaction", { before: { ...book, kind: "split", unit_price: null, quantity: "2" } });
+    expect(changeLine(deleted, money).text).toBe("Lançamento apagado na carteira Aposentadoria: Desdobramento · 2 ações · 01/12/2026.");
+    expect(pageChangeText(deleted)).toBe("O assistente apagou um lançamento de FORT3 na carteira Aposentadoria em 10/12/2026 às 13:32");
+    expect(pageChangeDetail(deleted, money)?.text).toBe("Desdobramento · 2 ações · 01/12/2026");
+    expect(undoResultText({ undone: true, reason: null, change: deleted }, money)).toBe("Desfeito: o lançamento de FORT3 voltou para a carteira Aposentadoria.");
+    expect(blockedText({ ...edited, can_undo: false, blocked: "has_records" })?.text).toContain("um lançamento posterior de FORT3 depende deste");
+    // Renda fixa sem código: o nome do lançamento é o assunto.
+    expect(changeSubject(at("add_transaction", { symbol: null, market: "manual", asset_class: "fixed_income", after: { ...book, name: "CDB Ficticio" } }))).toBe("CDB Ficticio");
+  });
+
+  it("o aporte registrado e a transferência", () => {
+    const contribution = portfolio("register_contribution", {
+      after: { contribution_id: "c", amount: "500", cash_used: "100", items: [{ symbol: "FORT3", name: "Fort", quantity: "5", unit_price: "100", value: "500" }] },
+    });
+    expect(changeSubject(contribution)).toBe("Aporte");
+    expect(plain(changeLine(contribution, money).text)).toBe("Aporte registrado na carteira Aposentadoria: R$ 500,00 · 1 compra · R$ 100,00 do caixa.");
+    expect(changeHref(contribution)).toBe("#/carteira");
+    expect(undoResultText({ undone: true, reason: null, change: contribution }, money)).toBe("Desfeito: o aporte e as compras saíram da carteira Aposentadoria.");
+    const transfer = at("transfer_position", {
+      after: { transfer_id: "t", to_portfolio_id: RESERVE.id, to_portfolio: "Reserva", trade_date: "2026-12-10", quantity: "2", created_asset: true },
+    });
+    expect(changeLine(transfer, money).text).toBe("Transferido da carteira Aposentadoria para a carteira Reserva: 2 ações.");
+    expect(pageChangeText(transfer)).toBe("O assistente transferiu FORT3 da carteira Aposentadoria para a carteira Reserva em 10/12/2026 às 13:32");
+    expect(isInForce(transfer)).toBe(true);
+    expect(isInForce({ ...transfer, portfolio: null })).toBe(false);
+  });
+
+  it("nenhuma frase nova usa palavra proibida", () => {
+    const all = [
+      changeLine(portfolio("create_portfolio", { after: { name: "Reserva", taxpayer_id: "x" } }), money).text,
+      changeLine(at("add_transaction", { after: book }), money).text,
+      undoResultText({ undone: false, reason: "changed_later", change: at("delete_transaction", { before: book, can_undo: false, blocked: "changed_later" }) }, money),
+    ];
+    expect(offending(all)).toEqual([]);
   });
 });

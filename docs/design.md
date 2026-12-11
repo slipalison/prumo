@@ -3573,10 +3573,20 @@ cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
   período em chips com a conta da visão ("7 dias · 5"). Respostas: os lotes com
   o desenho do histórico da Página do ativo, o ativo como link e "Desfazer as
   N"/"Refazer". Mudanças: a mesma forma do lote, com quando, a etiqueta, o
-  ativo como link (no teto, direto às referências de preço) e "Desfazer" no
-  cabeçalho; embaixo a frase com o ativo como sujeito ("Entrou na carteira
-  Aposentadoria (Ações Nacionais): 100 ações · PM R$ 38,50 · teto pelo
-  Bazin."; no teto, o depois em negrito). Desfeita: "desfeita por você em …" no
+  ativo como link (no teto, direto às referências de preço; nas do livro, a
+  folha do ativo na Carteira) e "Desfazer" no cabeçalho; embaixo a frase com o
+  ativo como sujeito ("Entrou na carteira Aposentadoria (Ações Nacionais): 100
+  ações · PM R$ 38,50 · teto pelo Bazin."; no teto, o depois em negrito). Nas
+  de carteira e de metas, a carteira é o sujeito e o link vai a Gerenciar
+  carteiras ou às metas ("Carteira editada: nome Caixa → Reserva; arquivada.",
+  "Metas por classe na carteira Aposentadoria: Ações Nacionais 100% → **Ações
+  Nacionais 60% · Renda Fixa 40%**"); no livro, o lançamento por extenso
+  ("Lançamento na carteira Aposentadoria: Compra · 10 ações a R$ 20,00 ·
+  01/12/2026.", a edição com o antes → depois), o aporte ("Aporte registrado
+  na carteira Aposentadoria: R$ 500,00 · 1 compra · R$ 100,00 do caixa.") e a
+  transferência ("Transferido da carteira Aposentadoria para a carteira
+  Reserva: 2 ações."). Renda fixa sem código: o nome do lançamento no lugar
+  do ativo; aporte com vários ativos: "Aporte". Desfeita: "desfeita por você em …" no
   lugar do botão, a linha um tom abaixo. Bloqueada: o motivo em
   `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A entrada na
   carteira pede confirmação na linha (`fieldset`, foco no "Remover da

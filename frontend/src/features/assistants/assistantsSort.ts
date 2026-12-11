@@ -45,8 +45,25 @@ export function outcomeRankOf(outcome: string): string {
   return OUTCOME_RANK.includes(outcome) ? outcome : "other";
 }
 
-/** A ordem em que as frases das mudanças começam: "Entrou na carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…". */
-export const ACTION_RANK: readonly ChangeAction[] = ["add_asset", "follow", "unfollow", "set_ceiling"];
+/**
+ * A ordem dos tipos de mudança, a mesma do servidor: as do ativo ("Entrou na
+ * carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…"), depois as de
+ * carteira e metas, depois as do livro.
+ */
+export const ACTION_RANK: readonly ChangeAction[] = [
+  "add_asset",
+  "follow",
+  "unfollow",
+  "set_ceiling",
+  "create_portfolio",
+  "update_portfolio",
+  "set_class_targets",
+  "add_transaction",
+  "update_transaction",
+  "delete_transaction",
+  "register_contribution",
+  "transfer_position",
+];
 
 /** Todos os acessos. "O que fez" não ordena (a frase é montada na tela); o ativo citado nela entra como campo. */
 export const ACCESS_SORT: SortSpec<AccessEntry> = {

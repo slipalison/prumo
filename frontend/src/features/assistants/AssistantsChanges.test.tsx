@@ -112,8 +112,8 @@ describe("Assistentes de IA: o que ligar abre", () => {
     const change = within(can).getByRole("region", { name: "Pode mudar, com Desfazer" });
     const no = within(can).getByRole("region", { name: "Não pode" });
     expect(within(read).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(change).getAllByRole("listitem")).toHaveLength(5);
-    expect(within(no).getByText("Registrar compras, vendas, aportes ou proventos.")).toBeInTheDocument();
+    expect(within(change).getAllByRole("listitem")).toHaveLength(9);
+    expect(within(no).getByText("Registrar ou mudar proventos, e importar da B3.")).toBeInTheDocument();
     expect(within(can).getByText(/gravações por minuto, somando respostas e mudanças/)).toBeInTheDocument();
   });
 });

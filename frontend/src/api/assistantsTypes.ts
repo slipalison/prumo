@@ -1,4 +1,5 @@
 import type { AnswerEvent, AnswerMarket } from "./answersTypes";
+import type { TransactionKind } from "./ledgerTypes";
 
 /*
  * Ajustes › Assistentes de IA (docs/api.md § Assistentes de IA (MCP)): o
@@ -79,8 +80,23 @@ export type AccessEntry = {
   count: number | null;
 };
 
-/** O que o assistente mudou fora do questionário. */
-export type ChangeAction = "follow" | "unfollow" | "add_asset" | "set_ceiling";
+/** O que o assistente mudou fora do questionário: um ativo, uma carteira, as metas ou o livro. */
+export type ChangeAction =
+  | "follow"
+  | "unfollow"
+  | "add_asset"
+  | "set_ceiling"
+  | "create_portfolio"
+  | "update_portfolio"
+  | "set_class_targets"
+  | "add_transaction"
+  | "update_transaction"
+  | "delete_transaction"
+  | "register_contribution"
+  | "transfer_position";
+
+/** O mercado do ativo da mudança (o do livro vai além da B3 e dos EUA). */
+export type ChangeMarket = AnswerMarket | "crypto" | "treasury" | "us_treasury" | "manual";
 
 /**
  * Um teto do histórico de mudanças (`CeilingValue` do contrato; outro nome para
@@ -95,6 +111,46 @@ export type ChangeCeiling = {
 /** A entrada na carteira: quantidade e preço médio em texto decimal, como o resto da API. */
 export type ChangeAdded = { quantity: string; average_price: string | null; ceiling: ChangeCeiling | null };
 
+/** Os campos da carteira: os que a criação deu, ou só os que a edição trocou. */
+export type ChangePortfolioFields = { name?: string; position?: number; taxpayer_id?: string | null; archived?: boolean };
+
+/** As metas por classe, em percentual (`{ "br_stocks": 60, … }`). */
+export type ChangeTargets = Record<string, number>;
+
+/** Um lançamento do livro, com os números em texto decimal. */
+export type ChangeTransaction = {
+  id: string;
+  kind: TransactionKind;
+  trade_date: string;
+  quantity: string;
+  unit_price: string | null;
+  fees: string;
+  currency: string;
+  fx_rate: string | null;
+  name: string;
+};
+
+/** O aporte registrado: o valor, o que veio do caixa e as compras. */
+export type ChangeContribution = {
+  contribution_id: string;
+  amount: string;
+  cash_used: string;
+  items: { symbol: string | null; name: string; quantity: string; unit_price: string; value: string }[];
+};
+
+/** A transferência entre carteiras, vista da origem. */
+export type ChangeTransfer = {
+  transfer_id: string;
+  to_portfolio_id: string;
+  to_portfolio: string;
+  trade_date: string;
+  quantity: string;
+  created_asset: boolean;
+};
+
+/** O antes ou o depois de uma mudança: a forma vem da ação. */
+export type ChangeValue = ChangeCeiling | ChangeAdded | ChangePortfolioFields | ChangeTargets | ChangeTransaction | ChangeContribution | ChangeTransfer;
+
 /** Por que o Desfazer não vale agora (quando a mudança ainda não foi desfeita). */
 export type ChangeBlock = "has_records" | "changed_later" | "limit";
 
@@ -105,15 +161,16 @@ export type AssistantChange = {
   /** `null`: a tela diz "assistente via MCP". */
   client_name: string | null;
   action: ChangeAction;
-  market: AnswerMarket;
-  symbol: string;
+  /** `null` nas mudanças de carteira e de metas (e no aporte com vários ativos). */
+  market: ChangeMarket | null;
+  symbol: string | null;
   asset_class: string | null;
   /** `null` em seguir e deixar de seguir, ou com a carteira apagada. */
   portfolio: { id: string; name: string } | null;
-  /** Só no teto. */
-  before: ChangeCeiling | null;
-  /** O teto novo (`set_ceiling`) ou a entrada (`add_asset`). */
-  after: ChangeCeiling | ChangeAdded | null;
+  /** O teto, os campos da carteira, as metas ou o lançamento de antes. */
+  before: ChangeValue | null;
+  /** O teto novo, a entrada na carteira, a carteira, as metas, o lançamento, o aporte ou a transferência. */
+  after: ChangeValue | null;
   undone: { at: string; origin: "app" | "mcp" } | null;
   can_undo: boolean;
   blocked: ChangeBlock | null;
