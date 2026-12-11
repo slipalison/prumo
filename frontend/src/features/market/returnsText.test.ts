@@ -10,9 +10,9 @@ import {
   addReference,
   backToDefaultLabel,
   chipLabel,
-  contraNames,
-  contraRangeHint,
-  contraRangeName,
+  excessNames,
+  excessRangeHint,
+  excessRangeName,
   dateNote,
   failureNotice,
   LIMIT_NOTICE,
@@ -157,22 +157,22 @@ describe("as referências", () => {
   });
 
   it("dão nome à coluna, à faixa e às fichas", () => {
-    expect(contraNames("stocks", undefined)).toEqual({ header: "Contra o Ibovespa", sort: "Diferença para o Ibovespa (p.p.)" });
-    expect(contraNames("funds", [bench("IFIX", 0.08)])).toEqual({ header: "Contra o IFIX", sort: "Diferença para o IFIX (p.p.)" });
-    expect(contraNames("stocks", [ITUB4])).toEqual({ header: "Contra ITUB4", sort: "Diferença para ITUB4 (p.p.)" });
-    expect(contraNames("stocks", [IBOV, CDI, ITUB4])).toEqual({
+    expect(excessNames("stocks", undefined)).toEqual({ header: "Contra o Ibovespa", sort: "Diferença para o Ibovespa (p.p.)" });
+    expect(excessNames("funds", [bench("IFIX", 0.08)])).toEqual({ header: "Contra o IFIX", sort: "Diferença para o IFIX (p.p.)" });
+    expect(excessNames("stocks", [ITUB4])).toEqual({ header: "Contra ITUB4", sort: "Diferença para ITUB4 (p.p.)" });
+    expect(excessNames("stocks", [IBOV, CDI, ITUB4])).toEqual({
       header: "Contra ITUB4",
       sub: "a maior de 3",
       sort: "Diferença para a maior referência, ITUB4 (p.p.)",
     });
-    expect(contraNames("stocks", [IBOV, CDI])).toMatchObject({ header: "Contra o Ibovespa", sub: "a maior de 2" });
+    expect(excessNames("stocks", [IBOV, CDI])).toMatchObject({ header: "Contra o Ibovespa", sub: "a maior de 2" });
     // No empate, a primeira na ordem das fichas.
     expect(topReference([bench("IBXX", 0.2), bench("CDI", 0.2)])?.code).toBe("IBXX");
-    expect(contraRangeName(["IBOV"])).toBe("Diferença para o Ibovespa");
-    expect(contraRangeName(["IBOV", "CDI"])).toBe("Diferença para a maior referência");
-    expect(contraRangeHint(["IBOV"])).toBe("Mínimo 0: acima do Ibovespa ou empatado; máximo 0: abaixo ou empatado.");
-    expect(contraRangeHint(["ITUB4"])).toBe("Mínimo 0: acima de ITUB4 ou empatado; máximo 0: abaixo ou empatado.");
-    expect(contraRangeHint(["IBOV", "CDI"])).toBe("Mínimo 0: acima de todas ou empatado com a maior; máximo 0: abaixo da maior ou empatado.");
+    expect(excessRangeName(["IBOV"])).toBe("Diferença para o Ibovespa");
+    expect(excessRangeName(["IBOV", "CDI"])).toBe("Diferença para a maior referência");
+    expect(excessRangeHint(["IBOV"])).toBe("Mínimo 0: acima do Ibovespa ou empatado; máximo 0: abaixo ou empatado.");
+    expect(excessRangeHint(["ITUB4"])).toBe("Mínimo 0: acima de ITUB4 ou empatado; máximo 0: abaixo ou empatado.");
+    expect(excessRangeHint(["IBOV", "CDI"])).toBe("Mínimo 0: acima de todas ou empatado com a maior; máximo 0: abaixo da maior ou empatado.");
     expect(chipLabel("stocks", "IBOV")).toBe("Ibovespa · padrão");
     expect(chipLabel("funds", "IBOV")).toBe("Ibovespa");
     expect(chipLabel("funds", "IFIX")).toBe("IFIX · padrão");
@@ -307,7 +307,7 @@ describe("informa, nunca recomenda", () => {
       failureNotice(without(), "ytd", { kind: "saved", name: "x", fallback: ["IBOV"] }),
       failureNotice(without(), "ytd", { kind: "period", from: "12m" }),
       referencesStatus([IBOV, CDI]),
-      contraRangeHint(["IBOV", "CDI"]),
+      excessRangeHint(["IBOV", "CDI"]),
       ...["valorizacao", "retorno-total", "contra-referencia", "data-base", "smll", "idiv", "ibrx100", "benchmark"].flatMap((id) => {
         const entry = GLOSSARY.find((one) => one.id === id);
         return entry ? [entry.what, entry.how] : [`falta ${id}`];

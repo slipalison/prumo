@@ -150,8 +150,8 @@ describe("Rastreador: o período e a referência", () => {
     await user.click(chip("CDI"));
     await settled({ beat: ["IBOV", "CDI"] });
     expect(chip("CDI")).toHaveAttribute("aria-pressed", "true");
-    const contra = (await headers()).find((text) => text.startsWith("Contra"));
-    expect(contra).toBe("Contra o Ibovespa a maior de 2");
+    const excessHeader = (await headers()).find((text) => text.startsWith("Contra"));
+    expect(excessHeader).toBe("Contra o Ibovespa a maior de 2");
     expect(subtitle()).toContain("no período, Ibovespa +22,10% (a maior) e CDI +14,35%.");
     expect(screen.getByText("Mínimo 0: acima de todas ou empatado com a maior; máximo 0: abaixo da maior ou empatado.")).toBeInTheDocument();
     expect(window.localStorage.getItem(STOCKS_STORAGE_ID)).toBe('["IBOV","CDI"]');
@@ -283,9 +283,9 @@ describe("Rastreador: quando a comparação não vale", () => {
   it("a padrão sem número não derruba a tabela: Contra em — com o motivo (16)", async () => {
     setIndexDown("IBOV", true);
     renderApp("mercado/rastreador");
-    const contra = await cell("FORT3", /^Contra/);
-    expect(contra.textContent).toContain("—");
-    expect(within(contra).getAllByText(/a referência está sem número no período/).length).toBeGreaterThan(0);
+    const excessCell = await cell("FORT3", /^Contra/);
+    expect(excessCell.textContent).toContain("—");
+    expect(within(excessCell).getAllByText(/a referência está sem número no período/).length).toBeGreaterThan(0);
     expect(subtitle()).toContain("Ibovespa sem número no período: a leitura do índice ainda não terminou.");
     expect(subtitle()).not.toMatch(/Dos 8 papéis/);
   });

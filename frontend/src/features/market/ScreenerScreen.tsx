@@ -24,7 +24,7 @@ import { screenerSubtitle, screenerTitle } from "./marketStory";
 import { assetPath, INDICATOR, INDICATORS, isReturnIndicator, KIND_LABEL, LIST_LABEL, marked, RETURN_INDICATORS, SCREEN_INDICATORS, UNIVERSE_LABEL } from "./marketText";
 import { RangeField } from "./RangeField";
 import { ReturnGroup } from "./ReturnGroup";
-import { BENCHMARK_PROBLEMS, contraNames, dateNote, pendingCount, pendingNotice, savedOptionLabel, type ContraNames } from "./returnsText";
+import { BENCHMARK_PROBLEMS, excessNames, dateNote, pendingCount, pendingNotice, savedOptionLabel, type ExcessNames } from "./returnsText";
 import { lensCriteria, useLensSettle, useReturnLens } from "./useReturnLens";
 import { WideTable } from "./WideTable";
 import "./market.css";
@@ -182,7 +182,7 @@ function screenSortId(universe: Universe): string {
  * número; o nome do campo é o por extenso ("Preço sobre lucro (P/L)"), que é o
  * que o "Ordenar por" e a seta de quem tem termo dizem.
  */
-function screenSortSpec(universe: Universe, contra: ContraNames): SortSpec<MarketRow> {
+function screenSortSpec(universe: Universe, excess: ExcessNames): SortSpec<MarketRow> {
   const text = (key: string, label: string, value: (row: MarketRow) => string | null): OrderField<MarketRow> => ({ key, label, kind: "text", value });
   return {
     id: screenSortId(universe),
@@ -194,7 +194,7 @@ function screenSortSpec(universe: Universe, contra: ContraNames): SortSpec<Marke
         (indicator): OrderField<MarketRow> => ({
           key: indicator,
           // A Contra leva o nome da referência da tabela na tela ("Diferença para o Ibovespa (p.p.)").
-          label: indicator === "excess_return" ? contra.sort : INDICATOR[indicator].long,
+          label: indicator === "excess_return" ? excess.sort : INDICATOR[indicator].long,
           kind: "number",
           value: (row) => row.values[indicator],
         }),
@@ -221,7 +221,7 @@ function withOrder(base: Criteria, sort: Sort | null, direction: "asc" | "desc" 
 }
 
 /** O que as colunas do retorno precisam da tabela na tela: o nome da Contra e a janela comum. */
-type ReturnsHead = { contra: ContraNames; window: ReturnWindow | null | undefined };
+type ReturnsHead = { excess: ExcessNames; window: ReturnWindow | null | undefined };
 
 type TableProps = {
   universe: Universe;
@@ -297,9 +297,9 @@ function notePieces(note: string): string[] {
 }
 
 /** O cabeçalho de um indicador: o `Term` do primeiro de cada termo; a Contra com o nome da referência. */
-function indicatorHead(indicator: Indicator, withTerm: boolean, contra: ContraNames): Pick<DataColumn<MarketRow>, "label" | "header" | "headerSub"> {
+function indicatorHead(indicator: Indicator, withTerm: boolean, excess: ExcessNames): Pick<DataColumn<MarketRow>, "label" | "header" | "headerSub"> {
   const meta = INDICATOR[indicator];
-  const label = indicator === "excess_return" ? contra.header : meta.label;
+  const label = indicator === "excess_return" ? excess.header : meta.label;
   const header = withTerm ? (
     <Term id={meta.term} align="end">
       {label}
@@ -307,7 +307,7 @@ function indicatorHead(indicator: Indicator, withTerm: boolean, contra: ContraNa
   ) : (
     label
   );
-  return { label, header, headerSub: indicator === "excess_return" ? contra.sub : undefined };
+  return { label, header, headerSub: indicator === "excess_return" ? excess.sub : undefined };
 }
 
 /**
@@ -361,7 +361,7 @@ function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<Mar
         key: indicator,
         align: "end",
         sortBy: indicator,
-        ...indicatorHead(indicator, withTerm.has(indicator), returns.contra),
+        ...indicatorHead(indicator, withTerm.has(indicator), returns.excess),
         cell: isReturnIndicator(indicator)
           ? (row) => <ReturnValue row={row} indicator={indicator} window={returns.window} />
           : (row) => <IndicatorValue row={row} indicator={indicator} />,
@@ -412,9 +412,9 @@ export function ScreenerScreen() {
   const [lastData, setLastData] = useState<ScreenPage | undefined>(undefined);
   // Os nomes da coluna Contra são os da tabela na tela (a de antes, enquanto a nova não chega).
   const shownBenchmarks = lens.shown?.universe === universe ? lastData?.benchmarks : undefined;
-  const contra = contraNames(universe, shownBenchmarks);
+  const excess = excessNames(universe, shownBenchmarks);
   // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação.
-  const spec = screenSortSpec(universe, contra);
+  const spec = screenSortSpec(universe, excess);
   const requested = useSort(spec, { count: 0, server: true });
   // O filtro guardado da outra tabela traz a ordem dele: vai no pedido da tabela nova e só fica
   // lembrada quando a lista dela chega (§ 6.5), pelo `set` logo depois da troca.
@@ -581,7 +581,7 @@ export function ScreenerScreen() {
           <ScreenTable
             universe={universe}
             rows={data.rows}
-            returns={{ contra, window: data.period }}
+            returns={{ excess, window: data.period }}
             sort={sort}
             refreshing={filters !== applied || screen.isPlaceholderData}
             onOpen={(symbol) => setOpened({ symbol, market: "b3" })}

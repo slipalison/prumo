@@ -13,8 +13,8 @@ import { RangeField, type RangeDraft } from "./RangeField";
 import {
   backToDefaultLabel,
   chipLabel,
-  contraRangeHint,
-  contraRangeName,
+  excessRangeHint,
+  excessRangeName,
   FIXED_REFERENCES,
   isDefaultOnly,
   isFixedReference,
@@ -43,8 +43,8 @@ type ReturnGroupProps = {
 /** O nome da faixa: as duas primeiras pelo indicador; a Contra, pela referência escolhida. */
 function rangeNames(indicator: ReturnIndicator, refs: readonly string[]): { legend?: string; fieldName: string; hint?: string } {
   if (indicator !== "excess_return") return { fieldName: INDICATOR[indicator].long };
-  const name = contraRangeName(refs);
-  return { legend: `${name} (p.p.)`, fieldName: name, hint: contraRangeHint(refs) };
+  const name = excessRangeName(refs);
+  return { legend: `${name} (p.p.)`, fieldName: name, hint: excessRangeHint(refs) };
 }
 
 /**

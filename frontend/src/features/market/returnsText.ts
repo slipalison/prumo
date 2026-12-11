@@ -219,7 +219,7 @@ export function topReference(benchmarks: readonly BenchmarkReturn[]): BenchmarkR
   return top;
 }
 
-export type ContraNames = {
+export type ExcessNames = {
   /** O cabeçalho: "Contra o Ibovespa", "Contra ITUB4". */
   header: string;
   /** Embaixo do nome, com várias: "a maior de 3". */
@@ -229,7 +229,7 @@ export type ContraNames = {
 };
 
 /** Os nomes da coluna Contra pela tabela que está na tela (as referências da resposta). */
-export function contraNames(universe: Universe, benchmarks: readonly BenchmarkReturn[] | undefined): ContraNames {
+export function excessNames(universe: Universe, benchmarks: readonly BenchmarkReturn[] | undefined): ExcessNames {
   const list = benchmarks && benchmarks.length > 0 ? benchmarks : null;
   if (!list || list.length === 1) {
     const code = normalizeReference(list?.[0]?.code ?? DEFAULT_REFERENCE[universe]);
@@ -243,13 +243,13 @@ export function contraNames(universe: Universe, benchmarks: readonly BenchmarkRe
 }
 
 /** A legenda da faixa Contra pela escolha de agora (sem depender da resposta). */
-export function contraRangeName(refs: readonly string[]): string {
+export function excessRangeName(refs: readonly string[]): string {
   if (refs.length === 1) return `Diferença para ${withArticle(refs[0] ?? "")}`;
   return "Diferença para a maior referência";
 }
 
 /** A ajuda sob a faixa Contra: o que o zero quer dizer. */
-export function contraRangeHint(refs: readonly string[]): string {
+export function excessRangeHint(refs: readonly string[]): string {
   if (refs.length === 1) return `Mínimo 0: acima ${ofReference(refs[0] ?? "")} ou empatado; máximo 0: abaixo ou empatado.`;
   return "Mínimo 0: acima de todas ou empatado com a maior; máximo 0: abaixo da maior ou empatado.";
 }
