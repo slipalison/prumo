@@ -19,6 +19,9 @@ export type SortDirection = "asc" | "desc";
 /** O dado bruto de um campo, nunca o texto formatado. `null`/`undefined` é "sem dado". */
 export type SortValue = number | string | null | undefined;
 
+/** O valor que a ordenação compara (`sortValue`): número, texto ou `null` (sem dado). */
+export type ComparableValue = number | string | null;
+
 /** Um campo pelo qual a lista ordena: uma coluna, ou um valor que aparece no cartão. */
 export type SortField<T> = {
   /** Estável, em inglês (`value`, `pay_date`): é o que fica lembrado e o que vai ao servidor. */
@@ -109,10 +112,20 @@ export function firstDirection(field: Pick<SortField<unknown>, "kind" | "when" |
   return "asc";
 }
 
+/** O item do par que vale no sentido: o primeiro no crescente, o segundo no decrescente. */
+function byDirection<V>(pair: readonly [V, V], dir: SortDirection): V {
+  return dir === "asc" ? pair[0] : pair[1];
+}
+
+/** A chave das frases de um campo: a data se divide em passada (o padrão) e futura. */
+function phraseKey(field: Pick<SortField<unknown>, "kind" | "when">): keyof typeof PHRASES {
+  if (field.kind !== "date") return field.kind;
+  return field.when === "future" ? "future" : "past";
+}
+
 /** A frase do sentido, com maiúscula ("Maior primeiro", "De A a Z", "Mais próximo primeiro"). */
 export function directionPhrase(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): string {
-  const phrases = field.phrases ?? (field.kind === "date" ? PHRASES[field.when === "future" ? "future" : "past"] : PHRASES[field.kind]);
-  return dir === "asc" ? phrases[0] : phrases[1];
+  return byDirection(field.phrases ?? PHRASES[phraseKey(field)], dir);
 }
 
 /**
@@ -123,9 +136,8 @@ export function directionPhrase(field: Pick<SortField<unknown>, "kind" | "when" 
  */
 export function directionParts(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): readonly [string, string] {
   const phrase = directionPhrase(field, dir);
-  const kind = field.kind === "date" ? (field.when === "future" ? "future" : "past") : field.kind;
-  const short = field.phrases ? undefined : SHORT[kind];
-  const lead = short ? (dir === "asc" ? short[0] : short[1]) : undefined;
+  const short = field.phrases ? undefined : SHORT[phraseKey(field)];
+  const lead = short ? byDirection(short, dir) : undefined;
   return lead && phrase.startsWith(lead) ? [lead, phrase.slice(lead.length)] : [phrase, ""];
 }
 
@@ -190,7 +202,7 @@ export function stateAfterFlip<T>(spec: SortSpec<T>, state: SortState): SortStat
  * O valor que a ordenação compara: número finito, texto não vazio ou, com
  * `rank`, a posição nela. Qualquer outra coisa é "sem dado".
  */
-export function sortValue<T>(field: SortField<T>, row: T): number | string | null {
+export function sortValue<T>(field: SortField<T>, row: T): ComparableValue {
   const raw = field.value(row);
   if (raw === null || raw === undefined) return null;
   if (field.rank) {
@@ -206,7 +218,7 @@ export function sortValue<T>(field: SortField<T>, row: T): number | string | nul
  * fim nos dois sentidos; dois sem dado empatam (a ordem de entrada decide).
  * Data é o ISO, comparado como texto; texto, pelo `Intl.Collator` pt-BR.
  */
-export function compareValues(a: number | string | null, b: number | string | null, dir: SortDirection, kind: SortKind = "number"): number {
+export function compareValues(a: ComparableValue, b: ComparableValue, dir: SortDirection, kind: SortKind = "number"): number {
   if (a === null || b === null) {
     if (a === b) return 0;
     return a === null ? 1 : -1;
