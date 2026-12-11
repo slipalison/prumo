@@ -3,7 +3,7 @@ import type { AssetClass } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useFollows, useFollowToggle } from "../../api/market";
-import type { Follow } from "../../api/marketTypes";
+import type { Follow, MarketAsset } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { Page, PageHeader, Panel } from "../../components/Layout";
@@ -74,6 +74,11 @@ function FollowSearch() {
   );
 }
 
+/** O múltiplo da coluna "P/L ou P/VP": P/VP no FII, P/L na ação. */
+function ratioIndicator(asset: MarketAsset): "price_to_book" | "price_to_earnings" {
+  return asset.kind === "fund" ? "price_to_book" : "price_to_earnings";
+}
+
 /** A classe do seguido, pelo tipo da linha do mercado; fora da tabela, o palpite pelo ticker. */
 function followClass(f: Follow): AssetClass | undefined {
   if (!f.asset) return undefined;
@@ -97,7 +102,7 @@ const FOLLOW_SORT: SortSpec<Follow> = {
       key: "ratio",
       label: "P/L ou P/VP",
       kind: "number",
-      value: (f) => (f.asset ? f.asset.values[f.asset.kind === "fund" ? "price_to_book" : "price_to_earnings"] : null),
+      value: (f) => (f.asset ? f.asset.values[ratioIndicator(f.asset)] : null),
     },
     { key: "liquidity", label: INDICATOR.liquidity.long, kind: "number", value: (f) => f.asset?.values.liquidity },
     { key: "questionnaire", label: "Questionário", kind: "number", value: (f) => answeredShare(f.questionnaire) },
@@ -156,7 +161,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       sortBy: "ratio",
       cell: (f) => {
         if (!f.asset) return "—";
-        const indicator = f.asset.kind === "fund" ? "price_to_book" : "price_to_earnings";
+        const indicator = ratioIndicator(f.asset);
         return (
           <span>
             <span className="market-ratio-label">{INDICATOR[indicator].label} </span>
