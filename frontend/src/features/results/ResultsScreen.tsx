@@ -116,16 +116,12 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
     {
       key: "top",
       label: "Receita",
-      // O ⓘ fica ao lado do botão de ordenar (um botão não vai dentro do outro); o espaço o separa do nome
-      // quando a tabela tem uma empresa só e o cabeçalho não ordena.
+      // O ⓘ fica ao lado do botão de ordenar (um botão não vai dentro do outro).
       headerInfo: (
-        <>
-          {" "}
-          <InfoTip label="O que é a receita aqui" align="end">
-            Receita líquida do trimestre. Em banco, o resultado bruto da intermediação financeira; em seguradora, o
-            resultado bruto de seguros: a receita deles não se compara com a de indústria.
-          </InfoTip>
-        </>
+        <InfoTip label="O que é a receita aqui" align="end">
+          Receita líquida do trimestre. Em banco, o resultado bruto da intermediação financeira; em seguradora, o
+          resultado bruto de seguros: a receita deles não se compara com a de indústria.
+        </InfoTip>
       ),
       align: "end",
       sortBy: "revenue",

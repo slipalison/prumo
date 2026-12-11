@@ -5,7 +5,7 @@ import { useReorderGlide } from "../lib/useReorderGlide";
 import type { SortControl } from "../lib/useSort";
 import { IconAlert, IconCheck, IconClose, IconInfo } from "./icons";
 import { SortBar } from "./SortBar";
-import { HeadSub, SortHeader } from "./SortHeader";
+import { ColumnHead, SortHeader } from "./SortHeader";
 import { TermLabel } from "./Term";
 
 export type DataColumn<T> = {
@@ -187,12 +187,11 @@ export function DataTable<T>({
                     sub={column.headerSub}
                     align={column.align}
                   />
+                ) : column.headerInfo !== undefined || column.headerSub !== undefined ? (
+                  // Sem ordem, o mesmo desenho: o ⓘ com o vão de sempre e a linha de baixo embaixo.
+                  <ColumnHead name={column.header ?? <TermLabel>{column.label}</TermLabel>} info={column.headerInfo} sub={column.headerSub} align={column.align} />
                 ) : (
-                  <>
-                    {column.header ?? <TermLabel>{column.label}</TermLabel>}
-                    {column.headerInfo}
-                    {column.headerSub && <HeadSub>{column.headerSub}</HeadSub>}
-                  </>
+                  (column.header ?? <TermLabel>{column.label}</TermLabel>)
                 )}
               </th>
             ))}

@@ -52,11 +52,12 @@ export function SortHeader<T>({ sort, by, label, name, markTerms = true, info, s
   const active = enabled && sort.order?.by === by;
   const withTerm = name !== undefined || (markTerms && termsIn(label).length > 0);
   // A seta é desenho (sort.css a escreve): fora do texto da célula e do nome acessível.
+  if (!enabled) {
+    return <ColumnHead name={name ?? (markTerms ? <TermLabel>{label}</TermLabel> : label)} info={info} sub={sub} align={align} className={className} />;
+  }
   const arrow = <span className="sort-head__arrow" data-dir={active && sort.order ? sort.order.dir : "none"} aria-hidden="true" />;
   let row: ReactNode;
-  if (!enabled) {
-    row = <span className="sort-head__name">{name ?? (markTerms ? <TermLabel>{label}</TermLabel> : label)}</span>;
-  } else if (!withTerm) {
+  if (!withTerm) {
     row = (
       <button type="button" className="sort-head__button" onClick={() => sort.toggle(by)}>
         <span className="sort-head__name">{label}</span>
@@ -80,9 +81,36 @@ export function SortHeader<T>({ sort, by, label, name, markTerms = true, info, s
     );
   }
   return (
-    <span className={cx("sort-head", !enabled && "is-static", enabled && withTerm && "sort-head--term", align === "end" && "sort-head--end", active && "is-active", className)}>
+    <span className={cx("sort-head", withTerm && "sort-head--term", align === "end" && "sort-head--end", active && "is-active", className)}>
       <span className="sort-head__row">
         {row}
+        {info && <span className="sort-head__info">{info}</span>}
+      </span>
+      {sub && <HeadSub>{sub}</HeadSub>}
+    </span>
+  );
+}
+
+type ColumnHeadProps = {
+  /** O nome, como na tela (texto, `TermLabel` ou `Term`). */
+  name: ReactNode;
+  info?: ReactNode;
+  sub?: ReactNode;
+  align?: "start" | "end" | "center";
+  className?: string;
+};
+
+/**
+ * O cabeçalho que não ordena (menos de duas linhas, ou coluna sem campo), com
+ * o mesmo desenho do que ordena: o ⓘ com o mesmo vão depois do nome e a linha
+ * de baixo no mesmo lugar. Assim o cabeçalho não muda de forma quando a
+ * tabela ganha a segunda linha, e ninguém precisa pôr espaço à mão.
+ */
+export function ColumnHead({ name, info, sub, align = "start", className }: Readonly<ColumnHeadProps>) {
+  return (
+    <span className={cx("sort-head", "is-static", align === "end" && "sort-head--end", className)}>
+      <span className="sort-head__row">
+        <span className="sort-head__name">{name}</span>
         {info && <span className="sort-head__info">{info}</span>}
       </span>
       {sub && <HeadSub>{sub}</HeadSub>}
