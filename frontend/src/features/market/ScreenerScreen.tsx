@@ -13,7 +13,7 @@ import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { orderParams, type SortField as OrderField, type SortSpec } from "../../lib/sort";
-import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { useTypingValue } from "../../lib/useDebouncedValue";
 import { rememberSort, useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
@@ -374,14 +374,16 @@ function ScreenTable({ universe, rows, sort, onOpen, refreshing }: Readonly<Tabl
 export function ScreenerScreen() {
   const [universe, setUniverse] = useViewChoice<Universe>("mercado.tabela", UNIVERSES, "stocks");
   const [choice, setChoice] = useState<Choice>(EMPTY);
-  // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação; os critérios esperam.
+  // Só o que se digita espera (350 ms); clique, escolha e marca vão na hora e levam junto o que esperava.
+  const [typing, setTyping] = useState(false);
+  // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação.
   const spec = screenSortSpec(universe);
   const requested = useSort(spec, { count: 0, server: true });
   const order = orderParams(spec, requested.state);
   const orderBy = screenSort(universe, order?.sort);
   const orderDirection = order?.direction;
   const filters = useMemo(() => criteriaOf(universe, choice), [universe, choice]);
-  const applied = useDebouncedValue(filters, 350);
+  const applied = useTypingValue(filters, typing, 350);
   // O que vai ao servidor (critérios com a espera da digitação) e o que se guarda (o que está nos campos agora).
   const criteria = useMemo(() => withOrder(applied, universe, orderBy, orderDirection), [applied, universe, orderBy, orderDirection]);
   const screen = useScreen(criteria);
@@ -393,7 +395,14 @@ export function ScreenerScreen() {
   // Há o que ordenar quando o universo inteiro (sem os critérios) tem duas linhas ou mais.
   const sort = withCount(requested, data?.facets.universe ?? 0);
   const lists = LIST_LABEL[universe];
-  const update = (patch: Partial<Choice>) => setChoice((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<Choice>, typed = false) => {
+    setTyping(typed);
+    setChoice((current) => ({ ...current, ...patch }));
+  };
+  const replace = (next: Choice) => {
+    setTyping(false);
+    setChoice(next);
+  };
   const criteriaTerms = marked(filterOrder(universe));
   const title = data ? screenerTitle(data.total, data.facets.universe, universe, applied) : `Rastreador de ${UNIVERSE_LABEL[universe].plural}`;
   const [opened, setOpened] = useState<CriteriaTarget | null>(null);
@@ -426,7 +435,7 @@ export function ScreenerScreen() {
             value={universe}
             onChange={(next) => {
               setUniverse(next);
-              setChoice(EMPTY);
+              replace(EMPTY);
             }}
           />
         }
@@ -440,7 +449,7 @@ export function ScreenerScreen() {
                 withTerm={criteriaTerms.has(indicator)}
                 draft={choice.drafts[indicator] ?? { min: "", max: "" }}
                 includeMissing={choice.includeMissing.includes(indicator)}
-                onDraft={(draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } })}
+                onDraft={(draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } }, true)}
                 onIncludeMissing={(on) =>
                   update({ includeMissing: on ? [...choice.includeMissing, indicator] : choice.includeMissing.filter((i) => i !== indicator) })
                 }
@@ -458,11 +467,11 @@ export function ScreenerScreen() {
                 </span>
               </label>
             )}
-            <button type="button" className="link-btn" onClick={() => setChoice(EMPTY)}>
+            <button type="button" className="link-btn" onClick={() => replace(EMPTY)}>
               Limpar os critérios
             </button>
           </div>
-          <ScaleFilter choice={choice} onChange={update} />
+          <ScaleFilter choice={choice} onChange={(patch) => update(patch, true)} />
           <SavedBar
             universe={universe}
             current={withOrder(filters, universe, orderBy, orderDirection)}
@@ -473,7 +482,7 @@ export function ScreenerScreen() {
               if (saved.criteria.universe === universe) sort.set(savedOrder);
               else rememberSort(screenSortId(saved.criteria.universe), savedOrder.by === "symbol" && savedOrder.dir === "asc" ? null : savedOrder);
               setUniverse(saved.criteria.universe);
-              setChoice(next);
+              replace(next);
             }}
           />
         </div>
